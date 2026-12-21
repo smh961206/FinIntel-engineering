@@ -247,7 +247,7 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       expect(body.base_revision).toBe(published.revision);
       expect(request.headers.get("Idempotency-Key")).toBeTruthy();
       expect(body.policy).toMatchObject({
-        routes: { "PT-025": { model: "pro", thinking: true } },
+        routes: { "PT-025": { model: "pro", thinking: true, timeout_seconds: 35 } },
         disabled_provider_ids: [],
         a_share_provider: "tushare",
         disabled_service_keys: ["deepseek.asr"],
@@ -275,10 +275,24 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
     "page",
   );
   expect(window.location.pathname).toBe("/settings/providers");
+  const guide = screen.getByText("直播逐字稿要怎么设置？");
+  await user.click(guide);
+  expect(screen.getByText(/已发布的校对设置使用 Flash/)).toBeVisible();
+  await user.click(guide);
   expect(screen.getByText("DeepSeek Search")).toBeVisible();
   expect(screen.getByText("当前 A 股来源")).toBeVisible();
   expect(screen.queryByRole("group", { name: "外部服务管理分区" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /DeepSeek ASR/ }));
+  expect(screen.getByRole("heading", { name: "常用设置" })).toBeVisible();
+  const advancedToggle = screen.getByRole("button", { name: "高级设置" });
+  expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: "版本历史" })).toBeNull();
+  await user.click(advancedToggle);
+  expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("combobox", { name: "选择外部服务" })).toHaveValue("deepseek.asr");
+  await user.click(screen.getByRole("button", { name: "查看配置" }));
+  const technical = screen.getByText(/技术信息 · 接口地址/);
+  expect(technical.closest("details")).not.toHaveAttribute("open");
+  await user.click(technical);
   expect(screen.getAllByText("https://api.deepseek.com/v1/tools/asr")[0]).toBeVisible();
   const rate = await screen.findByRole("textbox", { name: "每小时价格（元）" });
   await user.clear(rate);
@@ -290,16 +304,17 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(screen.queryByLabelText("更换 API Key")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "发布运行配置" }));
   await user.click(screen.getByRole("button", { name: "确认发布运行配置" }));
-  await screen.findByText("V2 已发布，等待 Worker 在安全窗口加载。");
-  expect(await screen.findByText("已加载 V1 · 待生效")).toBeVisible();
+  await screen.findByText("V2 已发布，等待后台切换到新配置。");
+  expect(await screen.findByText("仍在使用 V1 · 新版本待生效")).toBeVisible();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
+  await user.click(advancedToggle);
   await user.click(await screen.findByRole("button", { name: "更换共享密钥" }));
   const secret = screen.getByLabelText("DeepSeek API Key");
   expect(secret).toHaveValue("");
   await user.type(secret, "fixture-replacement");
   await user.click(screen.getByRole("button", { name: "发布共享密钥" }));
   await user.click(screen.getByRole("button", { name: "确认发布共享密钥" }));
-  await screen.findByText("待统一加载");
+  await screen.findByText("新密钥待生效");
   expect(screen.queryByLabelText("DeepSeek API Key")).not.toBeInTheDocument();
   const first = screen.getByRole("radio", { name: /同花顺/ });
   const second = screen.getByRole("radio", { name: "Tushare" });
@@ -307,6 +322,9 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(second).not.toBeChecked();
   expect(screen.queryByRole("switch", { name: /同花顺|Tushare/ })).toBeNull();
   expect(screen.getByRole("heading", { name: "DeepSeek 服务" })).toBeVisible();
+  const panelTitle = screen.getByRole("heading", { name: "财经数据服务" });
+  expect(panelTitle).toBeVisible();
+  expect(panelTitle.querySelector('svg[aria-hidden="true"]')).toHaveClass("text-accent");
   await user.click(await screen.findByRole("button", { name: "Tushare 配置凭据" }));
   const token = screen.getByLabelText("Pro Token");
   expect(token).toHaveAttribute("type", "password");
@@ -334,27 +352,51 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(screen.getByLabelText("搜索模型场景")).toHaveFocus();
   expect(screen.getByText(/500 Token/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: /实时校对/ }));
+  expect(screen.queryByText("人工对照评测")).toBeNull();
+  expect(screen.queryByRole("spinbutton", { name: /超时/ })).toBeNull();
   await user.selectOptions(screen.getByLabelText("默认模型"), "pro");
   await user.selectOptions(screen.getByLabelText("深度思考"), "true");
   await user.click(screen.getByRole("button", { name: "完成编辑" }));
+  await user.click(advancedToggle);
+  await user.click(screen.getByRole("button", { name: "模型参数" }));
+  await user.click(screen.getByRole("button", { name: /实时校对/ }));
+  expect(screen.getByText(/当前选择 Pro/)).toBeVisible();
+  expect(screen.getByText("人工对照评测")).toBeVisible();
+  const timeout = screen.getByRole("spinbutton", { name: /超时/ });
+  await user.clear(timeout);
+  await user.click(screen.getByRole("button", { name: "完成编辑" }));
+  await user.click(advancedToggle);
+  expect(screen.getByText(/请展开高级设置/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "发布策略" })).toBeDisabled();
+  await user.click(advancedToggle);
+  await user.click(screen.getByRole("button", { name: "模型参数" }));
+  await user.click(screen.getByRole("button", { name: /实时校对/ }));
+  const restoredTimeout = screen.getByRole("spinbutton", { name: /超时/ });
+  expect(restoredTimeout).toHaveValue(null);
+  await user.type(restoredTimeout, "35");
+  await user.click(screen.getByRole("button", { name: "完成编辑" }));
+  await user.click(advancedToggle);
+  expect(screen.getByText("未发布草稿")).toBeVisible();
   await user.click(second);
   expect(second).toBeChecked();
   expect(first).not.toBeChecked();
   expect(screen.getByText("待发布")).toBeVisible();
-  const toggle = screen.getByRole("switch", { name: "DeepSeek ASR 调用准入" });
+  const toggle = screen.getByRole("switch", { name: "DeepSeek ASR 允许调用" });
   expect(toggle).toHaveAttribute("aria-checked", "true");
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-checked", "false");
-  await user.click(screen.getByRole("button", { name: "调用策略" }));
-  await user.type(screen.getByRole("textbox", { name: /每日附加上限/ }), "0.5");
-  const monthly = screen.getByRole("textbox", { name: /每月附加上限/ });
+  await user.click(screen.getByRole("button", { name: "调用策略与预算" }));
+  await user.type(screen.getByRole("textbox", { name: /每日花费上限/ }), "0.5");
+  const monthly = screen.getByRole("textbox", { name: /每月花费上限/ });
   await user.type(monthly, "0.4");
-  expect(screen.getByText("每日附加上限不能超过每月附加上限。")).toBeVisible();
+  expect(screen.getByText("每日花费上限不能超过每月花费上限。")).toBeVisible();
   await user.clear(monthly);
   await user.type(monthly, "1.5");
   await user.selectOptions(screen.getByRole("combobox", { name: "调用范围" }), "sessions");
+  expect(screen.getByText(/按当前设置发布后/)).toBeVisible();
   await user.type(screen.getByRole("textbox", { name: "范围完整编号" }), session);
   await user.click(screen.getByRole("button", { name: "添加" }));
+  expect(screen.queryByText(/按当前设置发布后/)).toBeNull();
   expect(publishedCount).toBe(0);
   await user.click(screen.getByRole("button", { name: "完成编辑" }));
   await user.click(screen.getByRole("button", { name: "发布策略" }));
@@ -370,6 +412,7 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   await user.type(screen.getByLabelText("搜索调用记录"), "测试博主");
   expect(screen.getByText("0.0067 CNY", { exact: false })).toBeVisible();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
+  await user.click(advancedToggle);
   await user.click(screen.getByRole("button", { name: "版本历史" }));
   const dialog = screen.getByRole("dialog");
   await within(dialog).findByText("V0");

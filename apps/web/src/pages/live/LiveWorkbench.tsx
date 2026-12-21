@@ -1,4 +1,6 @@
+import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
+import { PanelHeading } from "../../components/PanelHeader";
 import {
   Component,
   useCallback,
@@ -10,6 +12,7 @@ import {
 } from "react";
 import {
   ListTree,
+  Film,
   AudioLines,
   Search,
   ChevronUp,
@@ -38,7 +41,7 @@ import type { ApiSchemas } from "../../api/client";
 import { expectsLiveMedia } from "../../api/live";
 import { Button } from "../../components/ui/button";
 import { TextSkeleton } from "../../components/Loading";
-import { InlineLoading, Skeleton } from "../../components/ui/skeleton";
+import { InlineLoading } from "../../components/ui/skeleton";
 import { Input } from "../../components/ui/input";
 import { cn } from "../../lib/utils";
 import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
@@ -1053,15 +1056,14 @@ export function LiveWorkbench({
         >
           {loading?.playback && (
             <div className="surface-panel flex items-center px-4 py-3">
-              <span role="status" className="inline-flex items-center gap-2 text-sm text-secondary">
-                <Skeleton className="size-4" />
-                正在读取录像索引
-              </span>
+              <InlineLoading label="正在读取录像索引" />
             </div>
           )}
           {!playback && failures?.playback && (
             <section aria-label="录像索引" className="surface-panel p-4">
-              <h2 className="mb-3 font-semibold">媒体回放</h2>
+              <PanelHeading icon={Film} className="mb-3">
+                媒体回放
+              </PanelHeading>
               {failures.playback}
             </section>
           )}
@@ -1116,10 +1118,9 @@ export function LiveWorkbench({
           )}
         >
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-xl">
-            <div
-              role="group"
+            <ContentTabs
               aria-label="切换工作区"
-              className="reading-tabs flex shrink-0 gap-1 bg-surface px-2 pt-3.5 pb-2 [&_button]:px-2"
+              className="reading-tabs bg-surface px-2 pt-3.5 pb-2"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel("时间轴");
                 else if (event.key === "End") switchPanel("逐字稿");
@@ -1130,15 +1131,14 @@ export function LiveWorkbench({
               }}
             >
               {(["时间轴", "逐字稿"] as const).map((name) => (
-                <Button
+                <ContentTab
                   key={name}
                   ref={name === "逐字稿" ? transcriptTab : timelineTab}
-                  variant="ghost"
-                  className="h-8 rounded-lg px-2.5 font-medium aria-pressed:bg-accent/10 aria-pressed:text-accent"
-                  aria-pressed={panelName === name}
+                  active={panelName === name}
                   tabIndex={panelName === name ? 0 : -1}
                   onClick={() => switchPanel(name)}
                 >
+                  {name === "时间轴" ? <ListTree aria-hidden /> : <AudioLines aria-hidden />}
                   {name}
                   {((name === "逐字稿" && failures?.transcript) ||
                     (name === "时间轴" && failures?.timeline)) && (
@@ -1146,9 +1146,9 @@ export function LiveWorkbench({
                       <span className="sr-only">加载异常</span>
                     </span>
                   )}
-                </Button>
+                </ContentTab>
               ))}
-            </div>
+            </ContentTabs>
             <SelectionActions root={root} id={session.id} />
             <span role="status" aria-label="逐字稿更新" className="sr-only">
               {unseen > 0 && `有 ${unseen} 段新内容`}

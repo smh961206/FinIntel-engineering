@@ -40,6 +40,7 @@ from finintel.db.models import (
     WorkflowBarrier,
     WorkflowRun,
 )
+from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.history import task_delete_blocker, visible
@@ -133,6 +134,12 @@ def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
             context_search(term),
             contains(Task.updated_at, term),
             contains(Task.available_at, term),
+            contains(
+                func.to_char(
+                    func.timezone("Asia/Shanghai", Task.available_at), "YYYY/MM/DD HH24:MI:SS"
+                ),
+                term,
+            ),
             contains(
                 func.to_char(
                     func.timezone("Asia/Shanghai", Task.updated_at), "YYYY/MM/DD HH24:MI:SS"
@@ -500,18 +507,23 @@ class TaskRuntime:
         self,
         *,
         state: TaskState | None = None,
+        kind: str | None = None,
         q: str | None = None,
         limit: int = 50,
         cursor: str | None = None,
-    ) -> tuple[list[TaskView], str | None]:
+    ) -> tuple[list[TaskView], str | None, int]:
         if not 1 <= limit <= 100:
             raise ValueError("task limit must be between 1 and 100")
         async with UnitOfWork(self.database.session_factory) as uow:
+            await page_snapshot(uow.session)
             query = select(Task).where(visible("task", Task.id))
+            if kind is not None:
+                query = query.where(Task.kind == kind)
             if state is not None:
                 query = query.where(Task.state == state.value)
             if (search := task_search_filter(q)) is not None:
                 query = query.where(search)
+            total = await count_matches(uow.session, query)
             if cursor is not None:
                 created_at, task_id = _decode_cursor(cursor)
                 query = query.where(
@@ -545,6 +557,7 @@ class TaskRuntime:
                     for row in rows
                 ],
                 next_cursor,
+                total,
             )
 
     async def list_attempts(
@@ -553,11 +566,12 @@ class TaskRuntime:
         *,
         limit: int = 50,
         cursor: str | None = None,
-    ) -> tuple[list[TaskAttempt], str | None]:
+    ) -> tuple[list[TaskAttempt], str | None, int]:
         if not 1 <= limit <= 100:
             raise ValueError("attempt limit must be between 1 and 100")
         after = int(cursor) if cursor is not None else None
         async with UnitOfWork(self.database.session_factory) as uow:
+            await page_snapshot(uow.session)
             if (
                 await uow.session.scalar(
                     select(Task.id).where(Task.id == task_id, visible("task", Task.id))
@@ -566,6 +580,7 @@ class TaskRuntime:
             ):
                 raise TaskNotFound(f"task does not exist: {task_id}")
             query = select(TaskAttempt).where(TaskAttempt.task_id == task_id)
+            total = await count_matches(uow.session, query)
             if after is not None:
                 query = query.where(TaskAttempt.attempt_no < after)
             attempts = list(
@@ -582,7 +597,7 @@ class TaskRuntime:
                 attempts = attempts[:limit]
                 next_cursor = str(attempts[-1].attempt_no)
             await uow.commit()
-            return attempts, next_cursor
+            return attempts, next_cursor, total
 
     async def claim(
         self,

@@ -146,6 +146,12 @@ def verify(browser, width, height):
     panel.get_by_role("button", name="更多操作").click()
     expect(panel.get_by_role("button", name="删除任务记录")).to_be_visible()
     panel.get_by_role("button", name="更多操作").click()
+    expect(panel.locator("header")).to_contain_text("抖音 · 海风财经")
+    expect(panel.get_by_text("第 1 次尝试")).to_have_count(0)
+    expect(panel.locator('p[aria-label="校对后逐字稿"]')).to_be_in_viewport(ratio=1)
+    for name in ("校对后", "原文", "差异对比"):
+        tab = panel.get_by_role("button", name=name, exact=True)
+        expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
     panel.get_by_role("button", name="差异对比").click()
     expect(panel.locator('p[aria-label="差异对比"] del')).to_have_count(2)
 
@@ -157,17 +163,55 @@ def verify(browser, width, height):
     check()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-detail-{width}.png")
-    panel.get_by_text("技术详情", exact=True).click()
+    technical = panel.get_by_text("技术详情", exact=True)
+    expect(technical.locator('svg[aria-hidden="true"]')).to_be_visible()
+    technical.click()
     panel.get_by_text("结果版本（1 个）", exact=True).click()
-    panel.get_by_text("第 1 次尝试").click()
+    panel.get_by_text("执行记录", exact=True).click()
+    expect(panel.get_by_text("执行 ID", exact=True)).to_be_visible()
     expect(panel.get_by_text("live_segment.correct", exact=True)).to_be_visible()
     check()
     panel.get_by_role("link", name="定位分片").click()
     expect(
         page.get_by_text("任务分片起点 00:27:31.779 暂无可用录像，未定位。")
     ).to_be_visible()
+    if width in (1440, 320):
+        item.update(
+            state="FAILED",
+            progress=None,
+            reason="音频分片不可用",
+            missing_inputs=["分片 #56"],
+            result_version_ids=[],
+        )
+        meta.update(result_detail=None, result_preview=None, result_summary=None)
+        attempt = api[endpoint + "/attempts"]["items"][0]
+        attempt.update(state="FAILED", error_code="MEDIA_MISSING")
+        page.goto("https://tasks.invalid" + task_path)
+        failure = panel.get_by_role("alert")
+        expect(failure).to_contain_text("MEDIA_MISSING")
+        expect(failure).to_be_in_viewport(ratio=1)
+        expect(panel.get_by_role("region", name="实际处理结果")).to_have_count(0)
+        check()
+        if len(sys.argv) > 1:
+            page.screenshot(path=Path(sys.argv[1]) / f"task-failure-{width}.png")
+        item.update(
+            state="RUNNING",
+            progress=0.42,
+            reason=None,
+            missing_inputs=[],
+            cancel_allowed=True,
+        )
+        attempt.update(state="RUNNING", error_code=None, ended_at=None, duration_ms=None)
+        page.reload()
+        expect(panel.get_by_role("progressbar")).to_be_in_viewport(ratio=1)
+        expect(panel.get_by_text("42%", exact=True)).to_be_visible()
+        assert panel.locator("h1").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        expect(panel.get_by_role("region", name="实际处理结果")).to_have_count(0)
+        check()
+        if len(sys.argv) > 1:
+            page.screenshot(path=Path(sys.argv[1]) / f"task-running-{width}.png")
     assert not errors, errors
-    print(f"{width}×{height} 任务详情布局、差异、折叠及缺口提示通过")
+    print(f"{width}×{height} 任务详情首屏、差异、折叠及缺口提示通过")
     context.close()
 
 

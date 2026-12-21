@@ -2532,7 +2532,18 @@ export interface components {
             /** @default true */
             active: boolean;
         };
+        /** @description 账号三个阶段合计的人民币上限。启用转写须设置三个正数，校对和分段均依赖转写，修改时提交读取到的版本。 */
+        AccountLiveAI: {
+            revision: number;
+            asr: boolean;
+            correction: boolean;
+            reading: boolean;
+            session_cny: string;
+            day_cny: string;
+            month_cny: string;
+        };
         Account: {
+            live_ai?: components["schemas"]["AccountLiveAI"];
             /** @description 博主账号列表，限定当前绑定。非空文本说明当前阻止删除的原因，null 表示可确认，提交时重新检查。 */
             delete_blocker?: string | null;
             /** Format: uuid */
@@ -2608,6 +2619,7 @@ export interface components {
             profile_url?: unknown;
         });
         AccountPatch: {
+            live_ai?: components["schemas"]["AccountLiveAI"];
             live_enabled?: boolean;
             publication_enabled?: boolean;
             /**
@@ -3599,6 +3611,8 @@ export interface components {
             items: components["schemas"]["Creator"][];
             /** @description 本页博主的已绑定账号，按 creator_id 关联 */
             accounts?: components["schemas"]["Account"][];
+            /** @description 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。 */
+            total_count: number;
             next_cursor: string | null;
         };
         AccountPage: {
@@ -3626,12 +3640,18 @@ export interface components {
             /** @enum {string} */
             state: "LIVE" | "OFFLINE" | "UNKNOWN";
             reason: ("PENDING" | "STALE" | "AUTH" | "AUTH_CHECKING" | "BINDING" | "LIMITED" | "VERIFY" | "ERROR" | "PAUSED") | null;
+            /** @description 固定中文原因，不含上游正文 */
+            readonly failure_detail?: string | null;
+            /** @description 连续检测失败或限频次数 */
+            readonly consecutive_failures?: number;
             checked_at: string | null;
             last_success_at: string | null;
             next_poll_at: string | null;
         };
         LiveSessionPage: {
             items: components["schemas"]["LiveSession"][];
+            /** @description 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。 */
+            total_count: number;
             next_cursor: string | null;
         };
         ContentPage: {
@@ -3688,6 +3708,8 @@ export interface components {
         };
         TaskPage: {
             items: components["schemas"]["Task"][];
+            /** @description 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。 */
+            total_count: number;
             next_cursor: string | null;
         };
         ConversationPage: {
@@ -3736,10 +3758,14 @@ export interface components {
         };
         AttemptPage: {
             items: components["schemas"]["Attempt"][];
+            /** @description 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。 */
+            total_count: number;
             next_cursor: string | null;
         };
         PromptVersionPage: {
             items: components["schemas"]["PromptVersion"][];
+            /** @description 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。 */
+            total_count: number;
             next_cursor: string | null;
         };
         SettingPage: {
@@ -4456,6 +4482,8 @@ export interface operations {
     listCreators: {
         parameters: {
             query?: {
+                /** @description 按档案状态、未绑定账号或最近一次下播操作已过期筛选。 */
+                status?: "enabled" | "disabled" | "unbound" | "expired";
                 limit?: number;
                 cursor?: string;
                 /** @description 按博主名称、编号或当前有效平台账号标识搜索全部博主。 */
@@ -5242,6 +5270,12 @@ export interface operations {
     listLive: {
         parameters: {
             query?: {
+                /** @description 直播所属平台。 */
+                platform?: "douyin" | "bilibili";
+                /** @description 进行中含疑似结束和封存中，已录制与录制异常按列表投影判断。 */
+                state?: "ACTIVE" | "CLOSED" | "INTERRUPTED" | "recorded" | "recording_error";
+                /** @description 在近期直播中排除已单列展示的场次。 */
+                exclude_id?: string[];
                 creator_id?: string;
                 from?: string;
                 to?: string;
@@ -6886,6 +6920,8 @@ export interface operations {
     listTasks: {
         parameters: {
             query?: {
+                /** @description 精确匹配业务任务类型。 */
+                kind?: string;
                 state?: "PENDING" | "QUEUED" | "RUNNING" | "WAITING_DEPENDENCY" | "WAITING_BUDGET" | "WAITING_AUTH" | "RETRY_WAITING" | "PARTIAL_SUCCESS" | "FAILED" | "CANCELLED" | "SUCCESS";
                 /** @description 按任务编号、类型、平台、状态或显示文案搜索全部任务。 */
                 q?: string;

@@ -10,6 +10,7 @@ import {
   type FakeTaskWrite,
 } from "../api/tasks";
 import { Button } from "../components/ui/button";
+import { PanelHeading } from "../components/PanelHeader";
 import {
   Dialog,
   DialogClose,
@@ -174,7 +175,7 @@ export function TaskCreateSheet({
       <DialogContent motion="right-sheet" className="max-w-md p-0">
         <div className="flex min-h-0 flex-1 flex-col">
           <DialogHeader className="py-5 pr-14">
-            <DialogTitle>新建模拟任务</DialogTitle>
+            <DialogTitle icon={FlaskConical}>新建模拟任务</DialogTitle>
             <DialogDescription>选择一种 Fake 任务，并设置仅用于本次运行的参数。</DialogDescription>
           </DialogHeader>
           <form
@@ -192,7 +193,11 @@ export function TaskCreateSheet({
               </p>
 
               <fieldset>
-                <legend className="text-sm font-medium">任务类型</legend>
+                <legend>
+                  <PanelHeading as="span" icon={ListChecks} className="text-sm">
+                    任务类型
+                  </PanelHeading>
+                </legend>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   {(
                     [

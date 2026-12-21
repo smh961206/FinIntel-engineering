@@ -53,6 +53,9 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
   window.history.replaceState({}, "", "/glossary");
   render(<App />);
   await screen.findByText("融资融券");
+  const panelTitle = screen.getByRole("heading", { name: "词条列表" });
+  expect(panelTitle).toBeVisible();
+  expect(panelTitle.querySelector('svg[aria-hidden="true"]')).toHaveClass("text-accent");
   const search = screen.getByRole("textbox", { name: "搜索词条" });
   await user.type(search, "融资容券");
   expect(screen.getByText("融资融券")).toBeVisible();

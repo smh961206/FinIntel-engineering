@@ -1,3 +1,5 @@
+import { PanelHeading } from "../../components/PanelHeader";
+import { Settings2 } from "lucide-react";
 import { Pagination } from "../../components/Pagination";
 import { usePagination } from "../../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -51,7 +53,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
       setValues(version.values);
       setConfirm(false);
       setHistory("");
-      setNotice(`V${version.revision} 已发布，等待 Worker 在安全窗口加载。`);
+      setNotice(`V${version.revision} 已发布，等待后台切换到新配置。`);
       await client.invalidateQueries({ queryKey: ["external-services"] });
     },
   });
@@ -71,22 +73,24 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
   return (
     <div className="rounded-lg border border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">运行配置</h3>
+        <PanelHeading as="h3" icon={Settings2} className="text-sm">
+          运行配置
+        </PanelHeading>
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{revision ? "已发布 V" + String(revision) : "尚未定价"}</Badge>
           <StatusBadge tone={state?.loaded_revision === revision ? "success" : "warning"}>
             {state?.loaded_revision === revision
-              ? `Worker 已加载 V${state.loaded_revision}`
+              ? `后台已使用 V${state.loaded_revision}`
               : state?.loaded_revision
-                ? `已加载 V${state.loaded_revision} · 待生效`
+                ? `仍在使用 V${state.loaded_revision} · 新版本待生效`
                 : revision
-                  ? "待 Worker 加载"
+                  ? "等待后台切换"
                   : "未发布"}
           </StatusBadge>
         </div>
       </div>
       <p className="mt-2 text-xs text-secondary">
-        发布后由 Worker 在安全窗口加载。执行中和待处理的任务保留原配置。
+        单价用于预估费用和检查预算。供应商调价时再修改，发布后等后台切换版本才生效。
       </p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full">
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">
@@ -137,8 +141,8 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
                   });
                 }}
               >
-                <option value="pcm16-v1">标准 PCM</option>
-                <option value="gain-v1">音量增强</option>
+                <option value="pcm16-v1">保留原音量</option>
+                <option value="gain-v1">增强偏小的声音</option>
               </Select>
             </label>
           </>
@@ -171,7 +175,10 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
           </>
         )}
         <p className="text-xs text-secondary sm:col-span-2">
-          API Key 由页面上的 DeepSeek 统一凭据管理，价格及运行参数独立发布。
+          价格版本用来区分调价记录，可填价目生效日期，例如 2026-12-21。
+          {asr
+            ? "录音声音偏小时可尝试音量增强，原录音保持不变。"
+            : "输入指发给模型的内容，输出指模型生成的回答。Token 是模型计算文本用量的单位。"}
         </p>
       </div>
       {dirty && !valid && (

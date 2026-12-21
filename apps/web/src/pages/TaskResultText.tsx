@@ -1,9 +1,17 @@
+import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
 import { Fragment, useMemo, useState } from "react";
+import { FileCheck2, FileText, GitCompareArrows } from "lucide-react";
+import { PanelHeading } from "../components/PanelHeader";
 import type { ApiSchemas } from "../api/client";
 import { CopyValue, ManualCopy } from "../components/CopyValue";
 import { changes } from "../lib/textChanges";
 
-type View = "校对后" | "原文" | "差异对比";
+const views = [
+  ["校对后", FileCheck2],
+  ["原文", FileText],
+  ["差异对比", GitCompareArrows],
+] as const;
+type View = (typeof views)[number][0];
 
 export function TaskResultText({
   result,
@@ -31,25 +39,23 @@ export function TaskResultText({
     <div className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         {blocks ? (
-          <div
-            role="group"
-            aria-label="逐字稿视图"
-            className="flex rounded-lg bg-surface-muted p-1"
-          >
-            {(["校对后", "原文", "差异对比"] as const).map((option) => (
-              <button
+          <ContentTabs aria-label="逐字稿视图">
+            {views.map(([option, Icon]) => (
+              <ContentTab
                 key={option}
-                type="button"
-                aria-pressed={option === current}
-                className="rounded-md px-2.5 py-1.5 font-medium text-secondary hover:text-ink aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
+                className="gap-1 px-1 text-xs sm:gap-1.5 sm:px-2 sm:text-sm"
+                active={option === current}
                 onClick={() => setView(option)}
               >
+                <Icon aria-hidden />
                 {option}
-              </button>
+              </ContentTab>
             ))}
-          </div>
+          </ContentTabs>
         ) : (
-          <h3 className="font-medium text-secondary">{label}</h3>
+          <PanelHeading as="h3" icon={FileText} className="text-secondary">
+            {label}
+          </PanelHeading>
         )}
         <CopyValue
           label={current === "校对后" ? label : current === "原文" ? "原文" : "前后文本"}

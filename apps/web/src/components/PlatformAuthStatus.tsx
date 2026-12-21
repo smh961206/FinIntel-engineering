@@ -1,4 +1,5 @@
 import { ReadFailure } from "./ReadFailure";
+import { PanelHeading } from "./PanelHeader";
 import { usePlatformAuthPanel } from "./platformAuthContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, QrCode, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -351,7 +352,7 @@ export function PlatformAuthStatus({
             <DialogHeader className="py-5">
               <div className="flex flex-wrap items-center gap-2">
                 <ShieldCheck aria-hidden="true" className="size-5 text-accent" />
-                <DialogTitle>平台授权</DialogTitle>
+                <DialogTitle icon={ShieldCheck}>平台授权</DialogTitle>
                 {fakeMode ? (
                   <Badge className="border-warning/30 bg-warning/10 text-warning">Fake 预览</Badge>
                 ) : null}
@@ -547,7 +548,9 @@ export function PlatformAuthStatus({
                   className="mt-5 rounded-[8px] border border-border bg-surface-muted/60 p-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-secondary">Fake 状态预览</h3>
+                    <PanelHeading as="h3" icon={ShieldCheck} className="text-xs text-secondary">
+                      Fake 状态预览
+                    </PanelHeading>
                     <Badge>仅本地</Badge>
                   </div>
                   <div className="mt-3 space-y-2">

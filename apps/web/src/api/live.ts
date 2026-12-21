@@ -1,3 +1,4 @@
+import type { operations } from "./schema";
 import { api, type ApiSchemas } from "./client";
 
 function required<T>(data: T | undefined) {
@@ -9,12 +10,10 @@ function page(cursor: string | null) {
   return { limit: 100, ...(cursor ? { cursor } : {}) };
 }
 
-export interface LiveListFilters {
-  q?: string;
-  from?: string;
-  to?: string;
-  limit?: number;
-}
+export type LiveListFilters = Omit<
+  NonNullable<operations["listLive"]["parameters"]["query"]>,
+  "cursor"
+>;
 
 export async function listLive(
   cursor: string | null,
@@ -27,10 +26,7 @@ export async function listLive(
         params: {
           query: {
             ...page(cursor),
-            ...(filters.limit === undefined ? {} : { limit: filters.limit }),
-            ...(filters.q ? { q: filters.q } : {}),
-            ...(filters.from ? { from: filters.from } : {}),
-            ...(filters.to ? { to: filters.to } : {}),
+            ...filters,
           },
         },
         signal,

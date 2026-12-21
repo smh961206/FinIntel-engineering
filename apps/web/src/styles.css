@@ -56,6 +56,18 @@
   --fi-shadow: 0 16px 44px rgb(0 0 0 / 36%);
 }
 
+/* 脚本尚未运行时跟随系统，挂载后由工作区的主题偏好接管。 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]):has(#root > .fi-boot) {
+    --fi-canvas: #141416;
+    --fi-text: #f4f4f5;
+    --fi-text-secondary: #c4c4cc;
+    --fi-accent: #60a5fa;
+    --fi-accent-foreground: #101827;
+    --fi-accent-soft: #1e304c;
+  }
+}
+
 @theme inline {
   --font-sans: var(--fi-font-sans);
   --font-mono: var(--fi-font-mono);
@@ -85,7 +97,21 @@
     transform: translateX(-100%);
   }
   to {
-    transform: translateX(300%);
+    transform: translateX(160%);
+  }
+}
+
+@keyframes fi-progress {
+  0% {
+    transform: translateX(-15%) scaleX(0.7);
+    animation-timing-function: ease-in;
+  }
+  50% {
+    transform: translateX(89%) scaleX(1.35);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translateX(193%) scaleX(0.7);
   }
 }
 
@@ -96,45 +122,54 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
+    gap: 12px;
+    background: var(--fi-canvas);
     color: var(--fi-text-secondary);
     font-size: 13px;
   }
 
-  .fi-boot > span:first-child {
+  .fi-boot strong {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    color: var(--fi-text);
+    font-size: 24px;
+    font-weight: 650;
+    letter-spacing: -0.035em;
+  }
+
+  .fi-boot strong span {
     display: grid;
     width: 44px;
     height: 44px;
     place-items: center;
-    border-radius: 11px;
+    border-radius: 12px;
     background: var(--fi-accent);
     color: var(--fi-accent-foreground);
     font-size: 18px;
-    font-weight: 650;
-  }
-
-  .fi-boot strong {
-    color: var(--fi-text);
-    font-size: 21px;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.02em;
+    box-shadow: 0 0 0 5px var(--fi-accent-soft);
   }
 
   .fi-boot .fi-track {
-    width: 152px;
+    width: 192px;
     height: 3px;
-    margin: 6px 0 2px;
   }
 
   .fi-track,
   .fi-skeleton {
     overflow: hidden;
-    background: color-mix(in srgb, var(--fi-border) 68%, var(--fi-surface));
+  }
+
+  .fi-skeleton {
+    background: color-mix(in srgb, var(--fi-border) 56%, var(--fi-surface));
   }
 
   .fi-track {
     display: block;
     border-radius: 999px;
-    background: var(--fi-accent-soft);
+    background: color-mix(in srgb, var(--fi-accent) 14%, transparent);
   }
 
   .fi-track::after,
@@ -142,34 +177,44 @@
     content: "";
     display: block;
     height: 100%;
-    width: 36%;
     border-radius: inherit;
+  }
+
+  .fi-track::after {
+    width: 36%;
     background: var(--fi-accent);
     transform: translateX(90%);
   }
 
   .fi-skeleton::after {
+    width: 64%;
     background: linear-gradient(
-      90deg,
+      105deg,
       transparent,
-      color-mix(in srgb, var(--fi-surface) 70%, transparent),
+      color-mix(in srgb, var(--fi-surface) 78%, transparent),
       transparent
     );
   }
 
+  /* 静态启动页和会话验证共用同一挂载点，避免重复淡入。 */
+  #root:has(> .fi-boot),
+  .fi-page-loading {
+    animation: fi-fade-in 150ms 120ms backwards;
+  }
+
   .fi-refresh {
-    animation: fi-fade-in 160ms 600ms both;
+    animation: fi-fade-in 160ms 600ms backwards;
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .fi-track::after {
-      animation: fi-sweep 1.3s ease-in-out infinite;
+      animation: fi-progress 1.2s infinite alternate;
+    }
+    .fi-refresh::after {
+      animation-delay: 600ms;
     }
     .fi-skeleton::after {
-      animation: fi-sweep 1.65s 180ms ease-in-out infinite backwards;
-    }
-    .fi-boot {
-      animation: fi-fade-in 160ms 120ms both;
+      animation: fi-sweep 1.75s 180ms ease-in-out infinite backwards;
     }
   }
 

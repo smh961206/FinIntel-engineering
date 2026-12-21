@@ -244,6 +244,9 @@ def verify(
         blank = page.get_by_role("region", name="AI 问答")
         expect(blank).to_be_empty()
         expect(video).to_be_visible()
+        for name in ("时间轴", "逐字稿"):
+            tab = tabs.get_by_role("button", name=name, exact=True)
+            expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
         for name in ("阅读设置", "导出逐字稿", "专注阅读"):
             expect(page.get_by_role("button", name=name, exact=True)).to_have_count(0)
         left, player, chat = (node.bounding_box() for node in (tabs, media, blank))

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTabState } from "../stores/tabState";
 
 interface RemotePages {
+  data: { pages: readonly { total_count: number }[] } | undefined;
   hasNextPage: boolean;
   isFetching: boolean;
   isFetchingNextPage: boolean;
@@ -30,25 +31,40 @@ export function usePagination<T>(items: readonly T[], key: string, scope = "", s
   const { page, go } = usePageIndex(key, scope, count);
   return {
     items: items.slice(page * size, (page + 1) * size),
-    controls: { page, count, previous: () => go(page - 1), next: () => go(page + 1) },
+    controls: {
+      page,
+      count,
+      total: items.length,
+      previous: () => go(page - 1),
+      next: () => go(page + 1),
+    },
   };
 }
 
-export function useCursorPagination(key: string, scope: string, count: number, query: RemotePages) {
-  const { page, go } = usePageIndex(key, scope, count);
+export function useCursorPagination(key: string, scope: string, query: RemotePages, size = 25) {
+  const pages = query.data?.pages;
+  const loaded = pages?.length ?? 0;
+  const total = pages?.at(-1)?.total_count;
+  // 总页数用于展示；只有已取回的页可以直接切换，后续页仍通过游标获取。
+  const count = total == null ? undefined : Math.ceil(total / size);
+  const available = Math.min(loaded, count ?? loaded);
+  const { page, go } = usePageIndex(key, scope, available);
+  const cached = page + 1 < available;
+  const canNext = cached || (query.hasNextPage && (count == null || page + 1 < count));
   return {
     page,
     controls: {
       page,
-      count: Math.max(1, count),
-      more: query.hasNextPage,
+      count,
+      total,
+      canNext,
       busy: query.isFetching,
       loading: query.isFetchingNextPage,
-      failed: query.isFetchNextPageError,
+      failed: !cached && query.isFetchNextPageError,
       previous: () => go(page - 1),
       next: async () => {
-        if (page + 1 < count) go(page + 1);
-        else if ((await query.fetchNextPage()).isSuccess) go(page + 1);
+        if (!canNext || query.isFetching) return;
+        if (cached || (await query.fetchNextPage()).isSuccess) go(page + 1);
       },
     },
   };

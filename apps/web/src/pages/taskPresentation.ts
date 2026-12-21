@@ -85,6 +85,13 @@ export function taskUpdateLabeler(now: Date) {
   };
 }
 
+export function hasAcceptedEdits(task: Task) {
+  return (
+    task.kind === "live_segment.correct" &&
+    /^采纳 [1-9]\d* 处校对修改$/.test(task.context?.result_summary ?? "")
+  );
+}
+
 export function compactTaskSummary(value: string) {
   if (value === "采纳 0 处校对修改") return "未采纳修改";
   return value.replace(/^采纳 (\d+) 处校对修改$/, "已采纳 $1 处修改");
@@ -125,7 +132,53 @@ export function taskAttemptLabel(attemptNo: number) {
   return attemptNo === 0 ? "尚未开始" : `${attemptNo} 次尝试`;
 }
 
-export function taskStateDescription(task: Pick<Task, "state">) {
+export const terminalTaskStates: readonly Task["state"][] = [
+  "SUCCESS",
+  "PARTIAL_SUCCESS",
+  "FAILED",
+  "CANCELLED",
+];
+
+const reasonLabels = new Map([
+  ["task_created", "任务已创建"],
+  ["worker_running", "正在执行任务"],
+  ["pause_requested", "已请求暂停"],
+  ["user_paused", "用户已暂停任务"],
+  ["user_resumed", "用户已恢复任务"],
+  ["cancel_requested", "用户已请求取消"],
+  ["awaiting_authorization", "等待平台授权验证"],
+  ["platform_auth_verified", "平台授权已通过验证"],
+  ["manual_retry", "用户已发起重试"],
+  ["dependencies_ready", "依赖项已就绪"],
+  ["success_dependencies_active", "正在等待前置任务完成"],
+  ["success_dependency_not_successful", "前置任务未成功完成"],
+]);
+
+const controlDescriptions = {
+  paused: "任务已暂停，恢复后将继续执行。",
+  pause_requested: "已请求暂停，正在等待确认。",
+  cancel_requested: "已请求取消，正在等待确认。",
+};
+
+export function taskStatusInfo(task: Task) {
+  const terminal = terminalTaskStates.includes(task.state);
+  const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
+  const retry = task.state === "RETRY_WAITING" && task.control === "none";
+  const reconcile = retry && task.reason === "unknown_external_side_effect";
+  const controlled =
+    !terminal && task.control !== "none" ? controlDescriptions[task.control] : null;
+  const redundant =
+    controlled &&
+    ["pause_requested", "user_paused", "cancel_requested"].includes(task.reason ?? "");
+  const reason =
+    !task.reason || reconcile || redundant ? null : (reasonLabels.get(task.reason) ?? task.reason);
+  const title = reconcile
+    ? "外部调用结果尚未确认，需先人工核对。"
+    : (controlled ?? taskStateDescription(task));
+  return { terminal, failed, retry, reconcile, controlled, reason, title };
+}
+
+function taskStateDescription(task: Pick<Task, "state">) {
   switch (task.state) {
     case "PENDING":
       return "任务已创建，正在完成登记。";
@@ -140,13 +193,13 @@ export function taskStateDescription(task: Pick<Task, "state">) {
     case "WAITING_AUTH":
       return "完成对应的平台授权验证后将继续执行。";
     case "RETRY_WAITING":
-      return "本次尝试未完成，将在计划时间自动重试。";
+      return "本次尝试未完成，正在等待系统重试。";
     case "PARTIAL_SUCCESS":
-      return "任务已经结束，但仍有缺失输入或未产出部分结果。";
+      return "任务仅部分完成";
     case "SUCCESS":
       return "任务已完成，结果版本与执行记录均已保留。";
     case "FAILED":
-      return "任务未能完成，请结合执行记录和状态说明排查。";
+      return "任务执行失败";
     case "CANCELLED":
       return "任务已取消，已有执行记录仍可查看。";
   }

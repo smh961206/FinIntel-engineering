@@ -27,6 +27,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.timeline import Batch, Gap, freeze_inputs
+from finintel.timeline.live_window import next_window
 from finintel.timeline.persistence import publish
 from finintel.timeline.revision import read_inputs
 
@@ -122,7 +123,21 @@ async def _publish() -> None:
                     "continuity_notes": [],
                 },
             )
+            live = await db.get(LiveSession, session)
+            assert live
+            live.state = "ACTIVE"
+            await db.flush()
+            assert await next_window(db, session) is None
+            live.state = "FINALIZING"
+            await db.flush()
+            window = await next_window(db, session)
+            assert window and window.anchor_ids == (anchor,) and window.fence == 5
+            assert window.replay(batch.delta).anchor_ids == batch.anchor_ids
+            with pytest.raises(ValueError, match="基线"):
+                window.replay({"base_version_ref": str(uuid4())})
             version = await publish(db, batch, content)
+            await db.flush()
+            assert await next_window(db, session) is None
             assert await publish(db, batch, content) == version
             entry = await db.scalar(
                 select(TimelineEntry).where(TimelineEntry.timeline_version_id == version)

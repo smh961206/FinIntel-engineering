@@ -1,4 +1,5 @@
 // 独立合成演练入口。正式应用不导入此模块。
+import { ShieldCheck } from "lucide-react";
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { connect, type Panel } from "../../../scripts/m101_handoff_client";
@@ -109,7 +110,7 @@ export function Trial() {
     >
       <DialogContent motion="right-sheet">
         <DialogHeader>
-          <DialogTitle className="font-semibold">抖音授权 · 离线演练</DialogTitle>
+          <DialogTitle icon={ShieldCheck}>抖音授权 · 离线演练</DialogTitle>
           <DialogDescription className="text-sm text-secondary">
             仅使用合成画面，不连接抖音。请勿扫码。
           </DialogDescription>

@@ -1,10 +1,12 @@
 """列表全量搜索的结构化条件离线验证。"""
 
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Dialect
 
 from finintel.collection.creator_api import creator_search_filter
 from finintel.collection.creator_query import creator_query
@@ -18,12 +20,12 @@ from finintel.live_read import (
 from finintel.runtime.service import TaskRuntime, task_search_filter
 from finintel.search import like_pattern, search_terms
 
+PG_DIALECT: type[Dialect] = postgresql.dialect
 
-def postgres(query: object) -> str:
+
+def postgres(query: Select[*tuple[Any, ...]]) -> str:
     return " ".join(
-        str(
-            query.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
-        ).split()
+        str(query.compile(dialect=PG_DIALECT(), compile_kwargs={"literal_binds": True})).split()
     )
 
 
@@ -82,11 +84,13 @@ def test_task_list_applies_search_before_pagination() -> None:
     runtime = TaskRuntime(Mock(), limits=Mock())
     with patch("finintel.runtime.service.UnitOfWork") as unit:
         uow = unit.return_value.__aenter__.return_value
+        uow.session.connection = AsyncMock()
         result = Mock()
+        result.scalar_one.return_value = 0
         result.scalars.return_value.all.return_value = []
         uow.session.execute = AsyncMock(return_value=result)
         uow.commit = AsyncMock()
-        assert asyncio.run(runtime.list_tasks(q="直播逐字稿校对 海风", limit=25)) == ([], None)
+        assert asyncio.run(runtime.list_tasks(q="直播逐字稿校对 海风", limit=25)) == ([], None, 0)
         query = postgres(uow.session.execute.await_args.args[0])
         assert "finintel.tasks.kind = 'live_segment.correct'" in query
         assert "海风" in query

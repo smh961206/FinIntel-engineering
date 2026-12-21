@@ -1,0 +1,640 @@
+# M1-03 全局词库增量。按标准词合并召回词，保留原有核准错词。
+version: 1
+terms:
+  # 市场、指数和交易所
+  - term: A股
+    cues: ["A股市场", "沪深京"]
+  - term: H股
+    cues: ["H股市场"]
+  - term: 沪深港通
+    cues: ["沪港通", "深港通"]
+  - term: 沪股通
+  - term: 深股通
+  - term: 港股通
+  - term: 上海证券交易所
+    cues: ["上交所", "沪市"]
+  - term: 深圳证券交易所
+    cues: ["深交所", "深市"]
+  - term: 北京证券交易所
+    cues: ["北交所"]
+  - term: 香港交易所
+    cues: ["港交所"]
+  - term: 科创板
+  - term: 创业板
+  - term: 新三板
+    cues: ["全国股转系统"]
+  - term: 上证综合指数
+    cues: ["上证指数", "沪指", "上证综指"]
+  - term: 深证成份指数
+    cues: ["深证成指", "深成指"]
+  - term: 创业板指数
+    cues: ["创业板指"]
+  - term: 中证500
+    cues: ["中证五百"]
+  - term: 中证800
+    cues: ["中证八百"]
+  - term: 中证2000
+    cues: ["中证两千"]
+  - term: 中证A500
+    cues: ["A500", "中证A五百"]
+  - term: 中证红利指数
+    cues: ["中证红利"]
+  - term: 北证50
+    cues: ["北证五十"]
+  - term: 恒生中国企业指数
+    cues: ["恒生国企指数", "国企指数"]
+  - term: 标普500指数
+    cues: ["标普500", "标普五百", "标准普尔500"]
+  - term: 纳斯达克综合指数
+    cues: ["纳斯达克综指", "纳指", "纳综指"]
+  - term: 纳斯达克100指数
+    cues: ["纳斯达克100", "纳指100", "纳指一百"]
+  - term: 道琼斯工业平均指数
+    cues: ["道琼斯指数", "道指"]
+  - term: 罗素2000指数
+    cues: ["罗素两千", "罗素2000"]
+  - term: 日经225指数
+    cues: ["日经指数", "日经225"]
+  - term: 富时中国A50指数
+    cues: ["富时A50", "A50期指"]
+  - term: 波动率指数
+    cues: ["VIX", "恐慌指数"]
+  # 宏观经济、政策和机构
+  - term: 中国人民银行
+    cues: ["中国央行", "人民银行", "央行"]
+  - term: 中国证券监督管理委员会
+    cues: ["中国证监会", "证监会"]
+  - term: 国家金融监督管理总局
+    cues: ["金融监管总局"]
+  - term: 国家外汇管理局
+    cues: ["外汇局"]
+  - term: 国家发展和改革委员会
+    cues: ["国家发改委", "发改委"]
+  - term: 财政部
+  - term: 国家统计局
+  - term: 全国社会保障基金
+    cues: ["社保基金"]
+  - term: 基本养老保险基金
+    cues: ["养老金入市"]
+  - term: 中央汇金投资有限责任公司
+    cues: ["中央汇金", "汇金公司"]
+  - term: 美联储议息会议
+    cues: ["美联储利率决议"]
+  - term: 美国联邦储备系统
+    cues: ["美联储", "美国联储"]
+  - term: 联邦公开市场委员会
+    cues: ["FOMC"]
+  - term: 欧洲中央银行
+    cues: ["欧洲央行"]
+  - term: 日本银行
+    cues: ["日本央行"]
+  - term: 国际货币基金组织
+    cues: ["IMF"]
+  - term: 国内生产总值
+    cues: ["GDP"]
+  - term: 居民消费价格指数
+    cues: ["CPI", "居民消费价格", "消费者物价指数"]
+  - term: 工业生产者出厂价格指数
+    cues: ["PPI", "工业品出厂价格指数"]
+  - term: 采购经理指数
+    cues: ["PMI", "采购经理人指数"]
+  - term: 社会消费品零售总额
+    cues: ["社零", "社会消费品零售"]
+  - term: 固定资产投资
+    cues: ["固投"]
+  - term: 规模以上工业增加值
+    cues: ["规上工业增加值"]
+  - term: 城镇调查失业率
+    cues: ["调查失业率"]
+  - term: 失业率
+  - term: 非农就业人数
+    cues: ["非农就业", "非农数据", "大非农"]
+  - term: 个人消费支出价格指数
+    cues: ["PCE"]
+  - term: 贸易顺差
+  - term: 贸易逆差
+  - term: 通货膨胀
+    cues: ["通胀"]
+  - term: 通货紧缩
+    cues: ["通缩"]
+  - term: 滞胀
+  - term: 同比增长
+    cues: ["同比增速"]
+  - term: 环比增长
+    cues: ["环比增速"]
+  - term: 居民人均可支配收入
+    cues: ["人均可支配收入"]
+  - term: 社会融资规模
+    cues: ["社融"]
+  - term: 新增人民币贷款
+    cues: ["新增信贷"]
+  - term: 广义货币供应量
+    cues: ["广义货币", "M2"]
+  - term: 狭义货币供应量
+    cues: ["狭义货币", "M1"]
+  - term: 货币政策
+  - term: 财政政策
+  - term: 存款准备金率
+    cues: ["降准", "提准", "存准率"]
+  - term: 贷款市场报价利率
+    cues: ["LPR"]
+  - term: 中期借贷便利
+    cues: ["MLF"]
+  - term: 常备借贷便利
+    cues: ["SLF"]
+  - term: 公开市场操作
+    cues: ["公开市场业务"]
+  - term: 逆回购
+  - term: 买断式逆回购
+  - term: 再贷款
+  - term: 再贴现
+  - term: 政策利率
+  - term: 联邦基金利率
+    cues: ["联邦基金目标利率"]
+  - term: 量化宽松
+    cues: ["QE政策"]
+  - term: 量化紧缩
+    cues: ["QT政策"]
+  - term: 降息
+  - term: 加息
+  - term: 基准利率
+  - term: 流动性
+  - term: 净投放
+  - term: 净回笼
+  - term: 缩表
+  - term: 扩表
+  - term: 财政赤字
+    cues: ["赤字率"]
+  - term: 地方政府专项债券
+    cues: ["地方专项债", "专项债"]
+  - term: 超长期特别国债
+    cues: ["特别国债"]
+  - term: 一揽子增量政策
+    cues: ["增量政策"]
+  - term: 扩大内需
+  - term: 以旧换新
+  - term: 供给侧结构性改革
+    cues: ["供给侧改革"]
+  - term: 新质生产力
+  - term: 中长期资金入市
+    cues: ["长期资金入市"]
+  - term: 耐心资本
+  # 行情、资金和交易
+  - term: 蓝筹股
+    cues: ["蓝筹"]
+  - term: 权重股
+  - term: 成长股
+  - term: 价值股
+  - term: 周期股
+  - term: 红利股
+    cues: ["高股息"]
+  - term: 龙头股
+  - term: 小盘股
+  - term: 大盘股
+  - term: 指数成份股
+    cues: ["成分股", "成份股"]
+  - term: 集合竞价
+    cues: ["开盘竞价", "收盘竞价"]
+  - term: 连续竞价
+  - term: 大宗交易
+  - term: 盘后固定价格交易
+    cues: ["盘后定价交易"]
+  - term: 涨停板
+    cues: ["涨停"]
+  - term: 跌停板
+    cues: ["跌停"]
+  - term: 封板
+    cues: ["封单"]
+  - term: 炸板
+  - term: 回封
+  - term: 连板
+  - term: 换手率
+    cues: ["换手"]
+  - term: 成交量
+  - term: 放量
+  - term: 缩量
+  - term: 成交额
+    cues: ["成交金额"]
+  - term: 量比
+  - term: 委比
+  - term: 振幅
+  - term: 量价关系
+    cues: ["量价配合"]
+  - term: 放量上涨
+    cues: ["放量上行"]
+  - term: 缩量下跌
+    cues: ["缩量下行"]
+  - term: 放量滞涨
+  - term: 缩量回调
+  - term: 跳空缺口
+    cues: ["跳空高开", "跳空低开"]
+  - term: 高开低走
+  - term: 低开高走
+  - term: 冲高回落
+  - term: 探底回升
+  - term: 横盘整理
+    cues: ["横盘震荡"]
+  - term: 支撑位
+    cues: ["支撑线"]
+  - term: 压力位
+    cues: ["阻力位", "阻力线"]
+  - term: 移动平均线
+    cues: ["均线", "五日线", "十日线", "二十日线"]
+  - term: K线
+    cues: ["蜡烛图", "日K", "周K", "月K"]
+  - term: 分时图
+    cues: ["分时线"]
+  - term: 平滑异同移动平均线
+    cues: ["MACD"]
+  - term: 相对强弱指数
+    cues: ["RSI"]
+  - term: 随机指标
+    cues: ["KDJ"]
+  - term: 布林线
+    cues: ["布林带", "BOLL"]
+  - term: 金叉
+    cues: ["黄金交叉"]
+  - term: 死叉
+    cues: ["死亡交叉"]
+  - term: 顶背离
+  - term: 底背离
+  - term: 板块轮动
+    cues: ["行业轮动"]
+  - term: 主力资金
+  - term: 北向资金
+    cues: ["北上资金", "北向净流入", "北向净流出"]
+  - term: 南向资金
+    cues: ["南下资金", "南向净流入", "南向净流出"]
+  - term: 资金净流入
+    cues: ["净流入"]
+  - term: 资金净流出
+    cues: ["净流出"]
+  - term: 净买入
+  - term: 净卖出
+  - term: 融资余额
+  - term: 融券余额
+  - term: 融资买入额
+  - term: 两融余额
+    cues: ["融资融券余额"]
+  - term: 龙虎榜
+  - term: 机构席位
+    cues: ["机构专用席位"]
+  - term: 建仓
+  - term: 加仓
+  - term: 减仓
+  - term: 清仓
+  - term: 调仓换股
+    cues: ["调仓"]
+  - term: 止盈
+  - term: 止损
+  - term: 做多
+  - term: 做空
+  - term: 平仓
+  - term: 强制平仓
+    cues: ["强平"]
+  - term: 追加保证金
+    cues: ["追保"]
+  - term: 多头
+  - term: 空头
+  - term: 期货合约
+  - term: 持仓量
+  - term: 主力合约
+  - term: 交割日
+  - term: 股指期货
+    cues: ["期指"]
+  - term: 国债期货
+  - term: 期权
+  - term: 看涨期权
+    cues: ["认购期权"]
+  - term: 看跌期权
+    cues: ["认沽期权"]
+  - term: 行权价
+    cues: ["执行价格"]
+  - term: 基差
+  - term: 升水
+  - term: 贴水
+  - term: 套期保值
+    cues: ["套保"]
+  # 财务、估值和公司行为
+  - term: 总市值
+  - term: 市值管理
+  - term: 流通市值
+  - term: 市盈率
+    cues: ["PE", "市盈倍数"]
+  - term: 滚动市盈率
+    cues: ["滚动PE", "PE-TTM"]
+  - term: 市净率
+    cues: ["PB"]
+  - term: 市销率
+    cues: ["PS估值"]
+  - term: 股息率
+    cues: ["股息收益率"]
+  - term: 分红率
+    cues: ["股利支付率", "派息率"]
+  - term: 市盈增长比率
+    cues: ["PEG"]
+  - term: 净资产收益率
+    cues: ["ROE"]
+  - term: 总资产收益率
+    cues: ["ROA"]
+  - term: 投入资本回报率
+    cues: ["ROIC"]
+  - term: 每股收益
+    cues: ["每股盈利", "EPS"]
+  - term: 每股净资产
+  - term: 营业收入
+    cues: ["营收"]
+  - term: 营业利润
+  - term: 利润总额
+  - term: 净利润
+  - term: 归属于上市公司股东的净利润
+    cues: ["归母净利", "归母净利润"]
+  - term: 扣除非经常性损益后的净利润
+    cues: ["扣非净利润", "扣非净利"]
+  - term: 非经常性损益
+  - term: 毛利率
+    cues: ["销售毛利率"]
+  - term: 净利率
+    cues: ["销售净利率"]
+  - term: 资产负债率
+  - term: 资产负债表
+  - term: 利润表
+    cues: ["损益表"]
+  - term: 现金流量表
+  - term: 经营活动产生的现金流量净额
+    cues: ["经营现金流净额", "经营性现金流净额"]
+  - term: 自由现金流
+  - term: 资本性支出
+    cues: ["资本开支"]
+  - term: 应收账款
+  - term: 存货周转率
+  - term: 商誉减值
+  - term: 资产减值
+  - term: 研发费用
+  - term: 业绩预告
+  - term: 业绩快报
+  - term: 盈利预测
+  - term: 首次公开发行股票
+    cues: ["IPO", "首发上市"]
+  - term: 上市公司再融资
+    cues: ["股权再融资"]
+  - term: 向特定对象发行股票
+    cues: ["定增", "定向增发"]
+  - term: 配股
+  - term: 限售股解禁
+    cues: ["解禁股", "限售解禁"]
+  - term: 可转债强制赎回
+    cues: ["转债强赎"]
+  - term: 股权质押
+    cues: ["股票质押"]
+  - term: 股权激励
+  - term: 员工持股计划
+  - term: 重大资产重组
+    cues: ["资产重组"]
+  - term: 并购重组
+  - term: 现金分红
+    cues: ["现金派息"]
+  - term: 送红股
+    cues: ["送股"]
+  - term: 资本公积金转增股本
+    cues: ["转增股本"]
+  - term: 除权除息
+    cues: ["除权", "除息"]
+  - term: 股权登记日
+  - term: 控股股东
+  - term: 实际控制人
+    cues: ["实控人"]
+  - term: 股东增持
+    cues: ["大股东增持"]
+  - term: 股东减持
+    cues: ["大股东减持"]
+  - term: 退市风险警示
+  # 基金、债券、外汇和大宗商品
+  - term: 交易型开放式指数基金
+    cues: ["ETF", "交易所交易基金"]
+  - term: 上市开放式基金
+    cues: ["LOF"]
+  - term: 基础设施公募REITs
+    cues: ["公募REITs", "基础设施REITs"]
+  - term: 合格境内机构投资者
+    cues: ["QDII"]
+  - term: 合格境外机构投资者
+    cues: ["QFII"]
+  - term: 公募基金
+  - term: 私募基金
+  - term: 宽基指数
+    cues: ["宽基ETF"]
+  - term: 指数基金
+    cues: ["指数型基金"]
+  - term: 货币市场基金
+    cues: ["货币基金"]
+  - term: 债券型基金
+    cues: ["债基", "债券基金"]
+  - term: 混合型基金
+    cues: ["混合基金"]
+  - term: 股票型基金
+    cues: ["股票基金"]
+  - term: 指数增强基金
+    cues: ["指数增强"]
+  - term: 基金份额净值
+    cues: ["单位净值"]
+  - term: 累计净值
+  - term: 基金申购
+    cues: ["申购份额"]
+  - term: 基金赎回
+    cues: ["赎回份额"]
+  - term: 折溢价率
+    cues: ["折价率", "溢价率"]
+  - term: 跟踪误差
+  - term: 最大回撤
+  - term: 夏普比率
+    cues: ["夏普指数"]
+  - term: 年化收益率
+    cues: ["年化回报率"]
+  - term: 资产配置
+  - term: 风险偏好
+  - term: 风险溢价
+    cues: ["风险补偿"]
+  - term: 无风险利率
+  - term: 国债收益率
+    cues: ["国债利率"]
+  - term: 到期收益率
+  - term: 收益率曲线
+    cues: ["利率曲线"]
+  - term: 信用利差
+  - term: 期限利差
+  - term: 信用债
+  - term: 利率债
+  - term: 可转换公司债券
+    cues: ["可转债", "转债"]
+  - term: 同业存单
+  - term: 国债逆回购
+  - term: 久期
+  - term: 基点
+  - term: 美元指数
+    cues: ["DXY"]
+  - term: 人民币汇率
+    cues: ["人民币兑美元", "美元兑人民币"]
+  - term: 在岸人民币
+    cues: ["CNY"]
+  - term: 离岸人民币
+    cues: ["CNH"]
+  - term: 人民币汇率中间价
+    cues: ["人民币中间价"]
+  - term: 外汇储备
+    cues: ["外储"]
+  - term: 现货黄金
+    cues: ["伦敦金"]
+  - term: 黄金期货
+    cues: ["期金"]
+  - term: 布伦特原油
+    cues: ["布油"]
+  - term: 西得克萨斯中质原油
+    cues: ["WTI", "美油"]
+  - term: 沪铜
+  - term: 螺纹钢
+  - term: 铁矿石
+  - term: 碳酸锂
+  # 行业、企业和人物
+  - term: 半导体设备
+  - term: 集成电路
+  - term: 晶圆代工
+  - term: 先进封装
+  - term: 存储芯片
+    cues: ["存储器芯片"]
+  - term: 高带宽存储器
+    cues: ["HBM"]
+  - term: 光刻机
+  - term: 光模块
+  - term: 大语言模型
+    cues: ["大模型"]
+  - term: 算力芯片
+    cues: ["AI芯片"]
+  - term: 人工智能
+    cues: ["AI产业", "AI算力"]
+  - term: 算力基础设施
+    cues: ["算力中心"]
+  - term: 数据中心
+  - term: 服务器
+  - term: 人形机器人
+  - term: 工业机器人
+  - term: 低空经济
+  - term: 新能源汽车
+    cues: ["新能源车"]
+  - term: 动力电池
+  - term: 锂离子电池
+    cues: ["锂电池"]
+  - term: 固态电池
+  - term: 储能系统
+    cues: ["新型储能"]
+  - term: 光伏组件
+  - term: 风力发电
+    cues: ["风电"]
+  - term: 特高压
+  - term: 稀土永磁
+  - term: 有色金属
+  - term: 创新药
+  - term: 医疗器械
+  - term: 房地产开发
+    cues: ["房地产板块"]
+  - term: 商业银行
+  - term: 证券公司
+    cues: ["券商"]
+  - term: 保险公司
+    cues: ["险企"]
+  - term: 贵州茅台
+    cues: ["茅台", "600519"]
+  - term: 招商银行
+    cues: ["招行", "600036"]
+  - term: 工商银行
+    cues: ["工行", "601398"]
+  - term: 农业银行
+    cues: ["农行", "601288"]
+  - term: 建设银行
+    cues: ["建行", "601939"]
+  - term: 中国平安
+    cues: ["601318"]
+  - term: 中国石油
+    cues: ["中石油", "601857"]
+  - term: 中国海油
+    cues: ["中海油", "600938"]
+  - term: 长江电力
+    cues: ["600900"]
+  - term: 中信证券
+    cues: ["600030"]
+  - term: 立讯精密
+    cues: ["002475"]
+  - term: 东方财富
+    cues: ["300059"]
+  - term: 中芯国际
+    cues: ["688981"]
+  - term: 海光信息
+    cues: ["688041"]
+  - term: 寒武纪
+    cues: ["688256"]
+  - term: 工业富联
+    cues: ["601138"]
+  - term: 紫金矿业
+    cues: ["601899"]
+  - term: 美的集团
+    cues: ["000333"]
+  - term: 五粮液
+    cues: ["000858"]
+  - term: 隆基绿能
+    cues: ["601012"]
+  - term: 腾讯控股
+    cues: ["腾讯"]
+  - term: 阿里巴巴
+    cues: ["阿里集团"]
+  - term: 小米集团
+    cues: ["小米汽车"]
+  - term: 美团
+  - term: 京东集团
+    cues: ["京东商城"]
+  - term: 台积电
+    cues: ["台积公司", "TSMC"]
+  - term: 英伟达
+    cues: ["NVIDIA", "NVDA"]
+  - term: 超威半导体
+    cues: ["AMD"]
+  - term: 英特尔
+    cues: ["Intel"]
+  - term: 特斯拉
+    cues: ["Tesla", "TSLA"]
+  - term: 苹果公司
+    cues: ["Apple公司", "AAPL"]
+  - term: 微软
+    cues: ["Microsoft", "MSFT"]
+  - term: 亚马逊
+    cues: ["Amazon", "AMZN"]
+  - term: 博通
+    cues: ["Broadcom", "AVGO"]
+  - term: SK海力士
+    cues: ["海力士"]
+  - term: 三星电子
+  - term: 美光科技
+    cues: ["美光公司"]
+  - term: 沃伦·巴菲特
+    cues: ["巴菲特"]
+  - term: 查理·芒格
+    cues: ["芒格"]
+  - term: 彼得·林奇
+    cues: ["彼得林奇"]
+  - term: 黄仁勋
+  - term: 埃隆·马斯克
+    cues: ["马斯克"]
+  # 原有标准词补充召回词
+  - term: 宁德时代
+    cues: ["300750"]
+  - term: 比亚迪
+    cues: ["002594"]
+  - term: 上证50
+    cues: ["上证五十"]
+  - term: 沪深300
+    cues: ["沪深三百"]
+  - term: 中证1000
+    cues: ["中证一千"]
+  - term: 科创50
+    cues: ["科创五十"]
+  - term: 恒生科技指数
+    cues: ["恒生科技", "恒科指"]

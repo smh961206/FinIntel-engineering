@@ -7,7 +7,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-
 from sticky_checks import check_columns
 
 web = Path(__file__).resolve().parents[1]
@@ -51,6 +50,17 @@ initial = {
 }
 
 
+def check_dialog_title(dialog, name: str) -> None:
+    expect(dialog).to_have_accessible_name(name)
+    title = dialog.get_by_role("heading", name=name, exact=True)
+    expect(title.locator("svg")).to_have_count(1)
+    icon = title.locator(':scope > svg:first-child[aria-hidden="true"]')
+    expect(icon).to_be_visible()
+    expect(icon).to_have_css("width", "16px")
+    expect(icon).to_have_css("height", "16px")
+    assert title.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+
 def verify(browser, width: int, height: int) -> None:
     context = browser.new_context(
         service_workers="block",
@@ -64,7 +74,14 @@ def verify(browser, width: int, height: int) -> None:
         "/api/v1/health": fixtures["healthFixture"],
         "/api/v1/snapshot": fixtures["snapshotFixture"],
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
-        "/api/v1/creators": {"items": [], "accounts": [], "next_cursor": None},
+        "/api/v1/creators": {
+            "items": [],
+            "accounts": [],
+            "total_count": 0,
+            "next_cursor": None,
+        },
+        "/api/v1/live-sessions": {"items": [], "total_count": 0, "next_cursor": None},
+        "/api/v1/tasks": {"items": [], "total_count": 0, "next_cursor": None},
         "/api/v1/glossary": initial,
         "/api/v1/glossary/versions": {"items": []},
         "/api/v1/live-monitors": {"items": []},
@@ -108,8 +125,11 @@ def verify(browser, width: int, height: int) -> None:
     page.get_by_role("button", name="新增词条").click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
+    check_dialog_title(dialog, "新增词条")
     body = dialog.locator('[data-dialog-section="body"]')
-    assert dialog.evaluate("el => el.offsetHeight < parseFloat(getComputedStyle(el).maxHeight)")
+    assert dialog.evaluate(
+        "el => el.offsetHeight < parseFloat(getComputedStyle(el).maxHeight)"
+    )
     assert dialog.evaluate("el => el.offsetWidth") == min(width - 24, 480)
     header = dialog.locator('[data-dialog-section="header"]')
     expect(header).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
@@ -149,7 +169,9 @@ def verify(browser, width: int, height: int) -> None:
     page.set_viewport_size({"width": width, "height": height})
     expect(header).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
     assert dialog.evaluate("el => el.offsetHeight") == natural_height
-    assert body.evaluate("el => el.scrollTop === 0 && el.scrollHeight === el.clientHeight")
+    assert body.evaluate(
+        "el => el.scrollTop === 0 && el.scrollHeight === el.clientHeight"
+    )
     first.fill("测试词")
     dialog.get_by_role("textbox", name="关联词、简称").fill("关联")
     dialog.get_by_role("textbox", name="核准错词").fill("测式词")
@@ -162,6 +184,7 @@ def verify(browser, width: int, height: int) -> None:
     page.keyboard.press("Control+k")
     search = page.get_by_label("全局搜索关键词")
     expect(search).to_be_visible()
+    check_dialog_title(dialog, "全局搜索")
     dialog.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
     before = search.bounding_box()["y"]
     expect(dialog.get_by_text("上一页", exact=True)).to_have_count(0)
@@ -173,6 +196,7 @@ def verify(browser, width: int, height: int) -> None:
     assert abs(search.bounding_box()["y"] - before) < 1
     initial_height = dialog.evaluate("el => el.offsetHeight")
     search.fill("不会匹配导航的关键词")
+    expect(dialog.get_by_text("没有匹配的页面、博主、直播场次或任务。")).to_be_visible()
     expect(dialog.get_by_text("导航入口", exact=True)).to_have_count(0)
     assert dialog.evaluate("el => el.offsetHeight") < initial_height
     assert body.evaluate("el => el.scrollTop === 0")

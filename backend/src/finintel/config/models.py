@@ -316,14 +316,14 @@ class FlashPilotPricing(StrictModel):
 
 
 class CorrectionPilot(FlashPilotPricing):
-    session_id: UUID
+    session_id: UUID | Literal["next_live", "account"]
     limit_cny: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
     max_calls: int = Field(ge=1, le=1000)
     auto_apply: bool = False
 
 
 class ReadingLayoutPilot(FlashPilotPricing):
-    session_id: UUID
+    session_id: UUID | Literal["next_live", "account"]
     limit_cny: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
     max_calls: int = Field(ge=1, le=1000)
 
@@ -349,6 +349,7 @@ class DeploymentSettings(StrictModel):
     asr_api_key_file: Path | None = None
     asr_sessions: tuple[UUID, ...] = ()
     asr_next_live: ASRNextLive | None = None
+    asr_accounts: bool = False
     asr_rate_per_hour: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
     asr_price_version: str | None = None
     asr_preprocessing: Literal["pcm16-v1", "gain-v1"] = "pcm16-v1"
@@ -362,6 +363,7 @@ class DeploymentSettings(StrictModel):
             self.asr_api_key_file
             or self.asr_sessions
             or self.asr_next_live
+            or self.asr_accounts
             or self.asr_rate_per_hour
             or self.asr_price_version
             or self.asr_preprocessing != "pcm16-v1"
@@ -370,6 +372,16 @@ class DeploymentSettings(StrictModel):
             or self.reading_layout_pilot is not None
         ):
             raise ValueError("ASR 授权配置仅属于 Worker")
+        if self.asr_accounts and (self.asr_sessions or self.asr_next_live):
+            raise ValueError("长期处理与单场授权不可混用")
+        for stage in (self.correction_pilot, self.reading_layout_pilot):
+            if self.asr_accounts != bool(stage and stage.session_id == "account"):
+                raise ValueError("长期处理必须单独配置账号校对与分段路由")
+        if self.asr_next_live is None and any(
+            p and p.session_id == "next_live"
+            for p in (self.correction_pilot, self.reading_layout_pilot)
+        ):
+            raise ValueError("跟随下一场的文字处理必须配置同一场 ASR 授权")
         if self.asr_sessions and self.asr_next_live:
             raise ValueError("指定场次和下一场试用授权不可同时使用")
         if self.asr_api_key_file and self.asr_api_key_file.name in {

@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -40,11 +40,18 @@ from finintel.collection.creator_models import (
     Page,
     RecordingStop,
 )
-from finintel.collection.creator_query import account_views, creator_query, load_history
+from finintel.collection.creator_query import (
+    AFTER_LIVE_EVENTS,
+    account_views,
+    creator_query,
+    load_history,
+)
 from finintel.collection.delete_checks import delete_blocker, require_deletable
 from finintel.collection.live_control import release_monitor, request_stop
 from finintel.db.models import ApiIdempotency, AuditLog, Creator, PlatformAccount
+from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
+from finintel.live_policy import save_policy
 from finintel.runtime.api import Dependency
 from finintel.search import contains, label_selected, search_terms
 
@@ -280,12 +287,35 @@ def build_creator_router(
         limit: Limit = 50,
         cursor: UUID | None = None,
         q: Annotated[str | None, Query(max_length=200)] = None,
+        status: Literal["enabled", "disabled", "unbound", "expired"] | None = None,
     ) -> CreatorPage:
-        query = creator_query().order_by(Creator.id).limit(limit + 1)
+        filtered = creator_query()
+        if status in ("enabled", "disabled"):
+            filtered = filtered.where(Creator.active.is_(status == "enabled"))
+        elif status == "unbound":
+            filtered = filtered.where(
+                ~exists()
+                .where(
+                    PlatformAccount.creator_id == Creator.id, PlatformAccount.archived_at.is_(None)
+                )
+                .correlate(Creator)
+            )
+        elif status == "expired":
+            # 与 load_history 取最新一次下播操作的排序和范围一致。
+            last = (
+                select(AuditLog.operation)
+                .where(AuditLog.object_id == Creator.id, AuditLog.operation.in_(AFTER_LIVE_EVENTS))
+                .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+                .limit(1)
+                .correlate(Creator)
+                .scalar_subquery()
+            )
+            filtered = filtered.where(last == "after_live.expired")
+        if (search := creator_search_filter(q)) is not None:
+            filtered = filtered.where(search)
+        query = filtered.order_by(Creator.id).limit(limit + 1)
         if cursor:
             query = query.where(Creator.id > cursor)
-        if (search := creator_search_filter(q)) is not None:
-            query = query.where(search)
         # 先按博主分页，再连接本页账号，避免双平台账号拆页或逐行读取。
         page = query.subquery()
         joined = (
@@ -299,6 +329,8 @@ def build_creator_router(
             .order_by(page.c.id, PlatformAccount.platform)
         )
         async with database.session() as db:
+            await page_snapshot(db)
+            total = await count_matches(db, filtered)
             items: dict[UUID, CreatorView] = {}
             accounts: list[PlatformAccount] = []
             cursor_out = None
@@ -315,6 +347,7 @@ def build_creator_router(
                 items=list(items.values()),
                 accounts=await account_views(db, accounts),
                 next_cursor=cursor_out,
+                total_count=total,
             )
 
     @router.get("/creators/{creator_id}")
@@ -451,6 +484,14 @@ def build_creator_router(
         async with database.session() as db, db.begin():
             creator, row = await lock_account(db, account_id, if_match)
             owner = creator.id
+            if body.live_ai is not None:
+                if body.live_ai.asr and not creator.active:
+                    raise HTTPException(409, "请先启用博主")
+                try:
+                    await save_policy(db, row, body.live_ai)
+                except ValueError as exc:
+                    raise HTTPException(409, str(exc)) from exc
+                await notify_creator(db, owner)
             if body.manual_room_id is not None:
                 if not creator.active or not can_edit_room(row):
                     raise HTTPException(409, "仅已启用且未自动绑定的账号可手动添加直播间")

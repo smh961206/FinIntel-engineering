@@ -51,7 +51,7 @@ it.each(cases)("$target 进行中禁用删除并说明原因", async ({ kind, pa
   );
   window.history.replaceState({}, "", "/" + path + "/" + id);
   render(<App />);
-  if (kind === "task") await screen.findByRole("region", { name: "任务内容" });
+  if (kind === "task") await screen.findByTestId("task-detail-page");
   else await screen.findByText("本场未录制", {}, { timeout: 5000 });
   if (kind === "task")
     await userEvent.setup().click(screen.getByRole("button", { name: "更多操作" }));
@@ -205,7 +205,7 @@ it("下游任务结束后可重新检查，确认期间新增阻碍则停止删�
   window.history.replaceState({}, "", "/tasks/" + id);
   render(<App />);
   const button = () => screen.getByRole("button", { name: "删除任务记录" });
-  await screen.findByRole("region", { name: "任务内容" });
+  await screen.findByTestId("task-detail-page");
   await user.click(screen.getByRole("button", { name: "更多操作" }));
   await user.click(button());
   expect(screen.getByRole("tooltip")).toHaveTextContent("下游任务");

@@ -2302,3 +2302,96 @@ def test_bilibili_temporary_media_failure_uses_shared_hot_retry_policy() -> None
     assert hot_retry_delay(run, now) is None
     run.process_info = {**run.process_info, "media_failure": "PERMISSION_DENIED"}
     assert hot_retry_delay(run, now) is None
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+def test_read_retry_and_legacy_pause_recovery(platform: Any) -> None:
+    async def exercise() -> None:
+        account = PlatformAccount(
+            id=uuid4(), platform=platform, live_enabled=True, room_binding_revision=1
+        )
+        cursor = Mock(cursor_data={"revision": 1, "errors": 3}, state="UNKNOWN")
+        db = Mock()
+        db.get = AsyncMock(
+            side_effect=lambda model, *args, **kwargs: (
+                account if model is PlatformAccount else Mock(active=True, archived_at=None)
+            )
+        )
+        db.scalar = AsyncMock(return_value=cursor)
+        db.begin.return_value = AsyncMock()
+        database = Mock()
+        database.session.return_value = AsyncMock()
+        database.session.return_value.__aenter__.return_value = db
+        poller = LivePoll(database, Mock(), Mock(), platform)
+        with patch("finintel.collection.live_poll.observe_session", AsyncMock(return_value={})):
+            for count in range(4, 13):
+                await poller.save(account, Observation(), "ERROR", None, diagnostic="READ_FAILED")
+                assert cursor.cursor_data["errors"] == count
+                assert cursor.cursor_data["reason"] == "ERROR"
+                assert 0 < (cursor.next_poll_at - datetime.now(UTC)).total_seconds() <= 300
+            await poller.save(account, Observation(), "LIMITED", 600)
+            assert (cursor.next_poll_at - datetime.now(UTC)).total_seconds() > 590
+            await poller.save(
+                account, Observation(), "PAUSED", None, diagnostic="PERMISSION_DENIED"
+            )
+            assert cursor.next_poll_at is None
+
+        rows = Mock()
+        rows.all.return_value = [(account, cursor)]
+        db.execute = AsyncMock(return_value=rows)
+        db.scalar = AsyncMock(return_value=None)
+        with patch.object(poller, "poll", AsyncMock()) as poll:
+            await poller.tick()
+            poll.assert_not_awaited()
+            cursor.cursor_data.update(diagnostic="READ_FAILED", errors=4)
+            await poller.tick()
+            poll.assert_awaited_once_with(account)
+
+    asyncio.run(exercise())
+
+
+def test_read_error_log_and_monitor_projection(caplog: pytest.LogCaptureFixture) -> None:
+    from finintel.live_read import monitor_page
+
+    async def exercise() -> None:
+        account = PlatformAccount(
+            id=uuid4(), creator_id=uuid4(), platform="bilibili", room_binding_revision=1
+        )
+        sessions = Mock()
+        sessions.acquire = AsyncMock()
+        poller = LivePoll(Mock(), sessions, Mock(), "bilibili")
+        with (
+            patch.object(poller, "current", AsyncMock()),
+            patch.object(
+                poller, "observe", AsyncMock(side_effect=OSError(54, "token=secret-fixture"))
+            ),
+            patch.object(poller, "save", AsyncMock(return_value=None)) as save,
+        ):
+            await poller.poll(account)
+            assert save.await_args
+            assert save.await_args.kwargs["diagnostic"] == "READ_FAILED"
+        assert "errno=54" in caplog.text
+        assert "secret-fixture" not in caplog.text
+
+        cursor = Mock(
+            cursor_data={
+                "revision": 1,
+                "reason": "ERROR",
+                "diagnostic": "READ_FAILED",
+                "errors": 4,
+            },
+            state="UNKNOWN",
+            last_success_at=None,
+            next_poll_at=datetime.now(UTC),
+        )
+        db = Mock()
+        credentials = Mock()
+        credentials.all.return_value = []
+        db.execute = AsyncMock(side_effect=[credentials, [(account, "示例", cursor)]] * 2)
+        item = (await monitor_page(db)).items[0]
+        assert item.failure_detail == "读取直播状态失败"
+        assert item.consecutive_failures == 4
+        cursor.cursor_data["diagnostic"] = "secret-fixture"
+        assert (await monitor_page(db)).items[0].failure_detail is None
+
+    asyncio.run(exercise())

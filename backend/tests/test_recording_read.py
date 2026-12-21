@@ -43,6 +43,7 @@ def api(*, allowed: bool = True) -> tuple[TestClient, MagicMock]:
     db = MagicMock(spec=AsyncSession)
     db.execute = AsyncMock(return_value=MagicMock())
     db.execute.return_value.mappings.return_value = []
+    db.execute.return_value.scalar_one.return_value = 0
     database.session.return_value.__aenter__.return_value = db
 
     async def require_session() -> None:
@@ -71,11 +72,15 @@ def test_access_denied_before_lookup() -> None:
 
 def test_empty_list_missing_detail_and_invalid_cursor() -> None:
     client, db = api()
-    assert client.get("/live-sessions").json() == {"items": [], "next_cursor": None}
+    assert client.get("/live-sessions").json() == {
+        "items": [],
+        "next_cursor": None,
+        "total_count": 0,
+    }
     assert client.get(f"/live-sessions/{uuid4()}").status_code == 404
     db.scalar.return_value = None
     assert client.get("/live-sessions", params={"cursor": str(uuid4())}).status_code == 422
-    assert db.execute.await_count == 2
+    assert db.execute.await_count == 4
 
 
 @pytest.mark.parametrize(
@@ -99,6 +104,7 @@ def test_invalid_filters(params: dict[str, str]) -> None:
 def test_pagination_tiebreak_and_half_open_range() -> None:
     client, db = api()
     db.execute.return_value.mappings.return_value = [row(3), row(2), row(1)]
+    db.execute.return_value.scalar_one.return_value = 3
     filters = {
         "limit": "2",
         "creator_id": str(CREATOR),
@@ -116,6 +122,7 @@ def test_pagination_tiebreak_and_half_open_range() -> None:
     db.scalar.return_value = DETECTED
     db.execute.return_value.mappings.return_value = [row(1)]
     second = client.get("/live-sessions", params={**filters, "cursor": first["next_cursor"]}).json()
+    assert first["total_count"] == second["total_count"] == 3
     assert second["next_cursor"] is None
     assert second["items"][0]["id"] == str(UUID(int=1))
     query = sql(db)
@@ -521,7 +528,7 @@ def test_transcript_requires_session_and_evidence() -> None:
 def test_transcript_pages_and_corrected_text_projection() -> None:
     content = uuid4()
     client, db = api()
-    db.scalar.return_value = content
+    db.scalar.side_effect = [content, None]  # 内容存在，未生成阅读排版版本。
     line = dict(
         id=uuid4(),
         part_no=1,

@@ -48,11 +48,12 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
   return (
     <>
       <DialogHeader>
-        <DialogTitle>DeepSeek 统一凭据</DialogTitle>
+        <DialogTitle icon={KeyRound}>DeepSeek 共享密钥</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <DialogDescription>
-          ASR、Flash、Search、Fetch、OCR、Pro 共用一个 API Key。发布后在安全窗口统一加载。
+          ASR、Flash、Search、Fetch、OCR、Pro 共用一个 API
+          Key。发布后，后台切换版本时才会使用新密钥。
         </DialogDescription>
         <label className="mt-5 block space-y-1.5 text-sm font-medium">
           新 API Key
@@ -121,8 +122,8 @@ export function DeepSeekCredentialCard() {
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <KeyRound aria-hidden className="size-4 text-accent" />
-          <h4 className="text-sm font-medium">DeepSeek 统一凭据</h4>
-          {state?.credential_configured && <Badge>已加密托管 V{state.published_revision}</Badge>}
+          <h4 className="text-sm font-medium">DeepSeek 共享密钥</h4>
+          {state?.credential_configured && <Badge>已加密保存 V{state.published_revision}</Badge>}
           {state && (
             <StatusBadge
               tone={
@@ -133,14 +134,14 @@ export function DeepSeekCredentialCard() {
             >
               {state.credential_configured
                 ? state.loaded_revision === state.published_revision
-                  ? `Worker 已加载 V${state.loaded_revision}`
-                  : "待统一加载"
+                  ? `后台已使用 V${state.loaded_revision}`
+                  : "新密钥待生效"
                 : "待配置"}
             </StatusBadge>
           )}
         </div>
         <p className="text-xs text-secondary">
-          所有 DeepSeek 服务共用一个 API Key，密钥更新后统一加载。
+          所有 DeepSeek 服务共用一个 API Key。只在首次配置或更换密钥时填写。
         </p>
         {query.isPending && <InlineLoading label="读取凭据状态" />}
         {query.isError && (

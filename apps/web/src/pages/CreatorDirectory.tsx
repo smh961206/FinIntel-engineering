@@ -1,9 +1,10 @@
+import { SegmentedControl } from "../components/ui/segmented-control";
+import { PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
-import { useCursorPagination, cursorPageItems, usePagination } from "../lib/usePagination";
-import { BatchManagement } from "./CreatorOperations";
+import { useCursorPagination, cursorPageItems } from "../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Plus, UsersRound, Search, X, Check, Radio } from "lucide-react";
+import { UserPlus, ChevronRight, Plus, UsersRound, Search, X, Check, Radio } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isProblemError } from "../api/client";
@@ -65,7 +66,7 @@ function CreateDialog() {
       </DialogTrigger>
       <DialogContent variant="form">
         <DialogHeader>
-          <DialogTitle>添加博主</DialogTitle>
+          <DialogTitle icon={UserPlus}>添加博主</DialogTitle>
         </DialogHeader>
         <form
           className="flex min-h-0 flex-1 flex-col"
@@ -262,20 +263,23 @@ export function CreatorDirectory({
   setFilter: (value: string) => void;
 }) {
   const serverQuery = useDebouncedValue(search.trim(), 220);
+  const status =
+    filter === "已启用"
+      ? "enabled"
+      : filter === "已停用"
+        ? "disabled"
+        : filter === "未绑定"
+          ? "unbound"
+          : undefined;
   const list = useInfiniteQuery({
-    queryKey: [...root, "list", serverQuery],
+    queryKey: [...root, "list", serverQuery, status],
     refetchInterval: 30000,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
-      listCreators(pageParam, signal, serverQuery || undefined, 25),
+      listCreators(pageParam, signal, serverQuery || undefined, 25, status),
     getNextPageParam: (page) => page.next_cursor,
   });
-  const pagination = useCursorPagination(
-    "creators.page",
-    JSON.stringify([search, filter]),
-    list.data?.pages.length ?? 0,
-    list,
-  );
+  const pagination = useCursorPagination("creators.page", JSON.stringify([search, filter]), list);
   const pages = (list.data?.pages ?? []).map((page) => ({
     items: page.items.map((row) => ({
       id: row.id,
@@ -284,50 +288,39 @@ export function CreatorDirectory({
     })),
   }));
   const rows = cursorPageItems(pages, pagination.page);
-  const allRows = [
-    ...new Map(
-      pages.flatMap((page) => page.items.map((item) => [item.id, item] as const)),
-    ).values(),
-  ];
-  const query = search.trim().toLowerCase();
-  const matches = allRows.filter(
-    ({ row, accounts }) =>
-      (filter === "全部" ||
-        (filter === "已启用"
-          ? row.active
-          : filter === "已停用"
-            ? !row.active
-            : accounts?.length === 0)) &&
-      (row.name.toLowerCase().includes(query) ||
-        row.id.toLowerCase().includes(query) ||
-        accounts?.some(
-          (a) =>
-            a.platform_nickname?.toLowerCase().includes(query) ||
-            a.external_id.toLowerCase().includes(query) ||
-            a.platform_user_id?.includes(query) ||
-            a.douyin_handle?.toLowerCase().includes(query) ||
-            (a.platform === "bilibili" ? "B站 bilibili" : "抖音 douyin")
-              .toLowerCase()
-              .includes(query),
-        )),
+  const query = search.trim();
+  const alerts = useInfiniteQuery({
+    queryKey: [...root, "expired", serverQuery],
+    refetchInterval: 30000,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      listCreators(pageParam, signal, serverQuery || undefined, 10, "expired"),
+    getNextPageParam: (page) => page.next_cursor,
+  });
+  const expiredPage = useCursorPagination("creators.alerts.page", search, alerts, 10);
+  const expired = cursorPageItems(alerts.data?.pages ?? [], expiredPage.page).filter(
+    (row) => row.after_live_history?.[0]?.status === "expired",
   );
-  const currentIds = new Set(rows.map(({ id }) => id));
-  const pageMatches = matches.filter(({ id }) => currentIds.has(id));
-  const expired = allRows.filter(({ row }) => row.after_live_history?.[0]?.status === "expired");
-  const expiredPage = usePagination(expired, "creators.alerts.page", search, 10);
   return (
     <div className="@container space-y-5">
       <PageHeader description="管理博主档案、平台账号与监控设置">
-        <BatchManagement items={matches} />
         <CreateDialog />
       </PageHeader>
+      {alerts.isError && !alerts.isFetchNextPageError && (
+        <ReadFailure
+          name="下播提醒"
+          retry={() => void alerts.refetch()}
+          stale={alerts.isRefetchError}
+          retrying={alerts.isFetching}
+        />
+      )}
       {expired.length > 0 && (
         <div
           role="alert"
           className="flex flex-wrap gap-2 rounded-md bg-danger/5 px-4 py-3 text-sm text-danger"
         >
           下播操作未执行，请查看原因
-          {expiredPage.items.map(({ row }) => (
+          {expired.map((row) => (
             <Link
               key={row.id}
               className="break-all font-medium underline"
@@ -336,35 +329,25 @@ export function CreatorDirectory({
               {row.name}
             </Link>
           ))}
-          <Pagination {...expiredPage.controls} />
+          {search.trim() === serverQuery && <Pagination {...expiredPage.controls} />}
         </div>
       )}
-      <section className="surface-panel relative overflow-clip">
+      <section className="surface-panel relative overflow-clip" aria-label="博主列表">
         <RefreshLine active={list.isRefetching} />
+        <PanelTitle icon={UsersRound} title="博主列表" />
         <div
           ref={measureToolbar}
-          className="list-toolbar rounded-t-[inherit] flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5"
+          className="list-toolbar flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5"
         >
           <span className="sr-only" aria-live="polite" aria-busy={list.isPending}>
-            本页 {pageMatches.length} 项
+            本页 {rows.length} 项
           </span>
-          <div
-            role="group"
-            aria-label="筛选博主"
-            className="flex flex-wrap rounded-lg bg-surface-muted p-1"
-          >
-            {["全部", "已启用", "已停用", "未绑定"].map((f) => (
-              <button
-                type="button"
-                key={f}
-                aria-pressed={filter === f}
-                onClick={() => setFilter(f)}
-                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm"
-              >
-                {f}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="筛选博主"
+            options={["全部", "已启用", "已停用", "未绑定"].map((name) => [name, name] as const)}
+            value={filter}
+            onChange={setFilter}
+          />
           <div className="relative w-full @[700px]:w-72">
             <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
             <Input
@@ -416,7 +399,7 @@ export function CreatorDirectory({
         ) : null}
         <div className="divide-y divide-border border-t border-border">
           {list.isPending && <RowSkeletons label="正在读取博主档案" layout="creators" rows={4} />}
-          {list.isSuccess && !pageMatches.length ? (
+          {list.isSuccess && !rows.length ? (
             <div className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-secondary">
               <UsersRound aria-hidden className="mb-2 size-9 text-muted" />
               <p className="font-medium text-ink">
@@ -445,11 +428,11 @@ export function CreatorDirectory({
               )}
             </div>
           ) : null}
-          {pageMatches.map(({ row, accounts }) => (
+          {rows.map(({ row, accounts }) => (
             <CreatorRow key={row.id} row={row} accounts={accounts} />
           ))}
         </div>
-        <Pagination sticky {...pagination.controls} />
+        {search.trim() === serverQuery && <Pagination sticky {...pagination.controls} />}
       </section>
     </div>
   );

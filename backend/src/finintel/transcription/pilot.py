@@ -5,8 +5,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.config.models import ASRNextLive
+from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import Creator, LiveSession, PlatformAccount, RecordingRun
+from finintel.live_policy import authorized_session
 
 
 async def _first_live(db: AsyncSession, scope: ASRNextLive) -> LiveSession | None:
@@ -77,3 +78,24 @@ async def resolve_correction_live(db: AsyncSession, scope: ASRNextLive) -> UUID 
         .limit(1)
     )
     return selected.id if original is not None and unfinished is None else None
+
+
+async def bind_text_pilot[P: (CorrectionPilot, ReadingLayoutPilot)](
+    db: AsyncSession, pilot: P, scope: ASRNextLive | None, content_id: UUID | None = None
+) -> P | None:
+    """自动跟随只接受当前有效绑定，历史场次例外仅适用于显式 UUID。"""
+    if pilot.session_id == "account":
+        if content_id is None or scope is not None:
+            raise ValueError("长期处理必须核对场次归属")
+        selected = await authorized_session(
+            db, content_id, "correction" if isinstance(pilot, CorrectionPilot) else "reading"
+        )
+        return pilot.model_copy(update={"session_id": selected}) if selected else None
+    if pilot.session_id == "next_live":
+        if scope is None:
+            raise ValueError("缺少下一场 ASR 授权")
+        selected = await resolve_next_live(db, scope)
+        return pilot.model_copy(update={"session_id": selected}) if selected else None
+    if scope is not None and await resolve_correction_live(db, scope) != pilot.session_id:
+        return None
+    return pilot

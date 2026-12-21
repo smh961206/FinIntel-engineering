@@ -3,8 +3,9 @@ import { Button } from "./ui/button";
 interface PaginationProps {
   sticky?: boolean;
   page: number;
-  count: number;
-  more?: boolean;
+  count: number | undefined;
+  total: number | undefined;
+  canNext?: boolean;
   busy?: boolean;
   loading?: boolean;
   failed?: boolean;
@@ -16,14 +17,15 @@ export function Pagination({
   sticky,
   page,
   count,
-  more,
+  total,
+  canNext = count !== undefined && page + 1 < count,
   busy,
   loading,
   failed,
   previous,
   next,
 }: PaginationProps) {
-  if (count <= 1 && !more) return null;
+  if (page === 0 && !canNext && (count ?? 1) <= 1) return null;
   return (
     <nav
       aria-label="分页"
@@ -31,8 +33,8 @@ export function Pagination({
       className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-secondary sm:px-5"
     >
       <span aria-live="polite">
-        第 {page + 1} 页 / {count}
-        {more ? "+" : ""} 页
+        {total != null && <span className="hidden sm:inline">共 {total} 条 · </span>}第 {page + 1}
+        {count != null && ` / ${count}`} 页
       </span>
       {failed && (
         <span role="alert" className="text-danger">
@@ -45,12 +47,12 @@ export function Pagination({
         </Button>
         <Button
           size="compact"
-          disabled={busy || (page + 1 >= count && !more)}
+          disabled={busy || !canNext}
           loading={!!loading}
           loadingLabel="加载中"
           onClick={() => void next()}
         >
-          {failed && page + 1 >= count ? "重试加载" : "下一页"}
+          {failed ? "重试加载" : "下一页"}
         </Button>
       </div>
     </nav>

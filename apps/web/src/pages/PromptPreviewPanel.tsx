@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
-import { TestTube } from "lucide-react";
+import { Braces, MessageSquareText, TestTube } from "lucide-react";
+import { PanelHeading } from "../components/PanelHeader";
 import { useMemo } from "react";
 import { previewPrompt, type PromptVersion } from "../api/prompts";
 import { CopyValue } from "../components/CopyValue";
@@ -64,7 +65,9 @@ export function PromptPreviewPanel({
   return (
     <div className="space-y-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">样本 JSON</h3>
+        <PanelHeading as="h3" icon={Braces} className="text-sm">
+          样本 JSON
+        </PanelHeading>
         <span className="text-xs text-secondary">本地编译 · 不调用模型</span>
       </div>
       <textarea
@@ -112,13 +115,15 @@ export function PromptPreviewPanel({
         preview.data &&
         (
           [
-            ["系统消息", preview.data.system_message],
-            ["样本数据消息", preview.data.data_message],
+            ["系统消息", preview.data.system_message, MessageSquareText],
+            ["样本数据消息", preview.data.data_message, Braces],
           ] as const
-        ).map(([label, content]) => (
+        ).map(([label, content, icon]) => (
           <div key={label}>
             <div className="flex items-center justify-between text-sm font-medium">
-              {label}
+              <PanelHeading as="h3" icon={icon}>
+                {label}
+              </PanelHeading>
               <CopyValue compact label={label} value={content} />
             </div>
             <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-muted p-3 text-xs leading-5">

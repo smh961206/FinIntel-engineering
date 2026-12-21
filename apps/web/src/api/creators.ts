@@ -1,4 +1,4 @@
-import type { paths } from "./schema";
+import type { operations, paths } from "./schema";
 import { api, type ApiSchemas, writeHeaders } from "./client";
 
 export type Creator = ApiSchemas["Creator"];
@@ -14,10 +14,12 @@ export async function listCreators(
   signal: AbortSignal,
   q?: string,
   limit?: number,
+  status?: NonNullable<operations["listCreators"]["parameters"]["query"]>["status"],
 ) {
   const { data } = await api.GET("/creators", {
     params: {
       query: {
+        ...(status ? { status } : {}),
         ...(cursor ? { cursor } : {}),
         ...(q ? { q } : {}),
         ...(limit === undefined ? {} : { limit }),
@@ -180,6 +182,21 @@ export async function setAfterLive(creator: Creator, csrf: string, body: ApiSche
       header: version(csrf, "creator", creator.revision),
     },
     body,
+  });
+  return required(data);
+}
+
+export async function saveLiveAI(
+  account: Account,
+  csrf: string,
+  live_ai: ApiSchemas["AccountLiveAI"],
+) {
+  const { data } = await api.PATCH("/accounts/{account_id}", {
+    params: {
+      path: { account_id: account.id },
+      header: version(csrf, "account", account.revision),
+    },
+    body: { live_ai },
   });
   return required(data);
 }

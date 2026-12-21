@@ -98,6 +98,7 @@ class EnvironmentOverrides(BaseSettings):
     asr_api_key_file: Path | None = None
     asr_sessions: str | None = None
     asr_next_live: str | None = None
+    asr_accounts: bool = False
     asr_rate_per_hour: str | None = None
     asr_price_version: str | None = None
     asr_preprocessing: str | None = None
@@ -227,6 +228,7 @@ def _environment_values(
         "asr_api_key_file": env.asr_api_key_file,
         "asr_sessions": _csv_tuple(env.asr_sessions) or (),
         "asr_next_live": asr_next_live,
+        "asr_accounts": env.asr_accounts,
         "asr_rate_per_hour": env.asr_rate_per_hour,
         "asr_price_version": env.asr_price_version,
         "asr_preprocessing": env.asr_preprocessing or "pcm16-v1",
@@ -353,7 +355,7 @@ def load_effective_settings(
         role is not Role.WORKER
         or env.mode != "live_asr"
         or env.paid_calls_enabled is not True
-        or not (deployment.asr_sessions or deployment.asr_next_live)
+        or not (deployment.asr_sessions or deployment.asr_next_live or deployment.asr_accounts)
         or (any(legacy_asr) and not all(legacy_asr))
         or effective.budget.currency != "CNY"
         or effective.budget.daily_limit <= 0
@@ -364,6 +366,7 @@ def load_effective_settings(
         deployment.asr_api_key_file
         or deployment.asr_sessions
         or deployment.asr_next_live
+        or deployment.asr_accounts
         or deployment.asr_rate_per_hour
         or deployment.asr_price_version
         or deployment.asr_preprocessing != "pcm16-v1"

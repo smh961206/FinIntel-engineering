@@ -1,4 +1,4 @@
-import { Command, LoaderCircle, Search, Sparkles } from "lucide-react";
+import { Command, Search, Sparkles } from "lucide-react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { Input } from "./ui/input";
+import { Spinner } from "./ui/skeleton";
 
 function ResultButton({
   children,
@@ -191,10 +192,7 @@ export function CommandPalette({
     >
       <DialogContent variant="search">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Command aria-hidden="true" className="size-5 text-accent" />
-            全局搜索
-          </DialogTitle>
+          <DialogTitle icon={Command}>全局搜索</DialogTitle>
           <DialogDescription>
             搜索并跳转页面、博主、直播场次或任务。情报、内容与知识库搜索 API
             尚未接入，当前不会返回或模拟业务结果。
@@ -216,12 +214,12 @@ export function CommandPalette({
               }}
               placeholder="搜索页面、博主、直播或任务…"
               aria-label="全局搜索关键词"
-              className="pl-9"
+              className="px-9"
             />
             {busy && (
-              <LoaderCircle
-                aria-label="正在搜索"
-                className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted"
+              <Spinner
+                label="正在搜索"
+                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-accent"
               />
             )}
           </div>

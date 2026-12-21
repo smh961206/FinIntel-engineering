@@ -248,6 +248,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   let restored: PromptVersion | null = null;
   let review: ApiSchemas["PromptReview"] | null = null;
   let published = false;
+  let sampleRequests = 0;
   server.use(
     http.get("*/api/v1/prompts", () =>
       HttpResponse.json({
@@ -272,9 +273,16 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
         params.id === draft.id ? draft : params.id === restored?.id ? restored : baseline,
       ),
     ),
-    http.get("*/api/v1/prompts/:id/samples", () => HttpResponse.json({ items: [] })),
+    http.get("*/api/v1/prompts/:id/samples", () => {
+      sampleRequests++;
+      return HttpResponse.json({ items: [] });
+    }),
     http.get("*/api/v1/prompts/:id/tests", () =>
-      HttpResponse.json({ items: review ? [review] : [] }),
+      HttpResponse.json({
+        items: review
+          ? [review, { ...review, id: "old-test", baseline_version_id: "old-baseline" }]
+          : [],
+      }),
     ),
     http.post("*/api/v1/prompts/:id/test", async ({ request }) => {
       const data = (await request.json()) as ApiSchemas["PromptTest"];
@@ -351,14 +359,17 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
     "aria-pressed",
     "true",
   );
-  await user.click(timeline.getByRole("button", { name: /草稿 V2.*最新/ }));
-  await waitFor(() =>
-    expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("新问答规则"),
-  );
   await user.click(screen.getByRole("button", { name: "评测与发布" }));
-  expect(screen.getByText(/草稿通过历史样本评测/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "确认发布" })).toBeDisabled();
-  expect(screen.getByText(/待完成/)).toHaveTextContent("待完成：知识库问答");
+  expect(await screen.findByText("暂无评测记录")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "新建评测" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "切换到草稿 V2" }));
+  expect(await screen.findByText(/发布前需通过离线回放校验/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "确认发布" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("历史输入版本 ID")).not.toBeInTheDocument();
+  expect(sampleRequests).toBe(0);
+  await user.click(screen.getByRole("button", { name: "新建评测" }));
+  expect(await screen.findByRole("dialog", { name: "新建 A/B 评测" })).toBeVisible();
+  expect(screen.queryByLabelText("本次费用上限")).not.toBeInTheDocument();
   await user.type(
     screen.getByRole("textbox", { name: "历史输入版本 ID" }),
     "00000000-0000-4000-8000-000000000420",
@@ -371,14 +382,19 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.paste('{"sections":[]}');
   await user.click(screen.getByRole("button", { name: "开始离线 A/B 校验" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
-  expect(screen.getByText("当前候选").closest("summary")).toHaveTextContent("知识库问答");
+  expect(screen.getByText("随发布提交").closest("summary")).toHaveTextContent("知识库问答");
+  expect(screen.getByText("随发布提交").closest("details")).toHaveAttribute("open");
+  expect(screen.getByText("#old-base → V2").closest("details")).not.toHaveAttribute("open");
   await user.click(screen.getByRole("button", { name: "确认发布" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "已核对");
   await user.click(within(dialog).getByRole("button", { name: "发布" }));
   await waitFor(() => expect(published).toBe(true));
   await user.click(await screen.findByRole("button", { name: /历史版本 V1/ }));
-  await user.click(await screen.findByRole("button", { name: "回滚至此版本" }));
+  const rollback = await screen.findByRole("button", { name: "回滚至此版本" });
+  expect(screen.getByRole("button", { name: "新建评测" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "确认发布" })).not.toBeInTheDocument();
+  await user.click(rollback);
   const rollbackDialog = await screen.findByRole("dialog");
   await user.type(
     within(rollbackDialog).getByRole("textbox", { name: "人工确认说明" }),

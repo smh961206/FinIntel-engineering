@@ -3,12 +3,14 @@ import { useTabState } from "../stores/tabState";
 import { Link } from "react-router-dom";
 import type { Task } from "../api/tasks";
 import { PlatformLogo } from "../components/PlatformLogo";
-import { TaskStatusBadge, taskStateLabels, terminalTaskStates } from "../components/taskStatus";
+import { TaskStatusBadge, taskStateLabels } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
 import {
   compactTaskRange,
   compactTaskSummary,
   groupPageTasks,
+  hasAcceptedEdits,
+  taskStatusInfo,
   taskUpdateLabeler,
   taskAttemptLabel,
   taskPlatform,
@@ -35,7 +37,7 @@ export function TaskColumns({ grouped = false }: { grouped?: boolean } = {}) {
       <span>{grouped ? "任务编号" : "任务"}</span>
       {!grouped && <span>关联内容</span>}
       <span>处理范围</span>
-      <span>实际结果 / 进度</span>
+      <span>处理结果 / 执行情况</span>
       <span>最近更新</span>
       <span>状态</span>
       <span />
@@ -136,6 +138,101 @@ function TaskField({
   );
 }
 
+function TaskHighlight({ task }: { task: Task }) {
+  const { terminal, failed, retry, reconcile, controlled, reason, title } = taskStatusInfo(task);
+  const preview = task.context?.result_preview;
+  const summary = task.context?.result_summary && compactTaskSummary(task.context.result_summary);
+  const missing = task.missing_inputs.length ? "缺失输入：" + task.missing_inputs.join("、") : null;
+  const issue = [reason, missing].filter(Boolean).join(" · ");
+  const result =
+    preview ||
+    summary ||
+    (task.result_version_ids.length
+      ? `${task.result_version_ids.length} 个已登记结果版本`
+      : task.result_resource_url
+        ? "已登记结果资源"
+        : null);
+  const progress = task.progress !== null && (!terminal || task.progress < 1);
+  const running = task.state === "RUNNING" && !controlled;
+  const showAttempts = task.attempt_no > 1 || (!terminal && task.attempt_no > 0);
+  const secondary: string[] = [];
+  let primary: string | null;
+  if (controlled || retry) {
+    primary = retry && !reconcile ? "最早重试 " + formatBeijingTime(task.available_at) : title;
+    if (issue) secondary.push(issue);
+  } else if (failed || missing) {
+    primary = issue || "未记录具体原因，查看执行记录";
+  } else if (terminal) {
+    primary = result || reason || (task.state === "CANCELLED" ? "任务已取消" : "暂无已登记结果");
+  } else if (running) {
+    primary = reason || (progress ? null : "正在执行，进度未知");
+  } else {
+    primary = title;
+    if (
+      reason &&
+      !["task_created", "awaiting_authorization", "success_dependencies_active"].includes(
+        task.reason ?? "",
+      )
+    )
+      secondary.push(reason);
+  }
+  if (preview && summary && summary !== preview) secondary.push(summary);
+  if (result && result !== primary) secondary.push(result);
+  const subline = secondary.join(" · ");
+  return (
+    <>
+      {primary && (
+        <span
+          className={cn(
+            "line-clamp-2 break-words text-sm leading-5",
+            terminal && !failed && !missing && "@[920px]:line-clamp-1",
+            failed
+              ? "font-medium text-danger"
+              : reconcile || missing
+                ? "font-medium text-warning"
+                : "text-ink",
+          )}
+          title={primary}
+        >
+          {primary}
+        </span>
+      )}
+      {(progress || showAttempts || subline || task.context?.simulated) && (
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-secondary">
+          {task.context?.simulated && <span className="shrink-0 text-warning">模拟结果</span>}
+          {progress && (
+            <span className="inline-flex shrink-0 items-center gap-2 font-semibold text-ink">
+              {running && (
+                <span className="h-1.5 w-20 overflow-hidden rounded-full bg-border" aria-hidden>
+                  <span
+                    className="block h-full rounded-full bg-accent"
+                    style={{ width: taskProgressLabel(task) }}
+                  />
+                </span>
+              )}
+              {taskProgressLabel(task)}
+            </span>
+          )}
+          {showAttempts && (
+            <span className="shrink-0 text-muted">{taskAttemptLabel(task.attempt_no)}</span>
+          )}
+          {subline && (
+            <span
+              title={subline}
+              className={cn(
+                "min-w-0 basis-16 grow truncate",
+                primary === preview && hasAcceptedEdits(task) && "text-accent",
+              )}
+            >
+              {subline}
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  );
+}
+
 function TaskRow({
   task,
   grouped,
@@ -146,12 +243,9 @@ function TaskRow({
   updateLabel: (full: string) => string;
 }) {
   const fullTime = formatBeijingTime(task.updated_at);
-  const control = terminalTaskStates.includes(task.state) ? "none" : task.control;
   const title = taskTitle(task.kind);
   const source = taskSource(task);
   const context = task.context;
-  const terminal = terminalTaskStates.includes(task.state);
-  const showProgress = !terminal || (task.progress !== null && task.progress < 1);
   const subject = context?.content_title || (task.content_id ? "关联内容名称未获取" : "未关联内容");
   return (
     <Link
@@ -210,44 +304,7 @@ function TaskRow({
             "@[600px]:@max-[920px]:col-start-2 @[600px]:@max-[920px]:col-end-3 @[600px]:@max-[920px]:row-start-1 @[600px]:@max-[920px]:row-end-3",
         )}
       >
-        {context?.result_preview && (
-          <span
-            className="line-clamp-2 break-words text-sm leading-5 text-ink @[920px]:line-clamp-1"
-            title={context.result_preview}
-          >
-            {context.result_preview}
-          </span>
-        )}
-        {context?.result_summary && (
-          <span
-            className={cn(
-              "line-clamp-2 break-words text-xs text-muted",
-              context.result_preview && "@[920px]:line-clamp-1",
-              /^采纳 [1-9]\d* 处校对修改$/.test(context.result_summary) && "text-accent",
-            )}
-            title={context.result_summary}
-          >
-            {compactTaskSummary(context.result_summary)}
-          </span>
-        )}
-        {showProgress && (
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-            <span className="font-medium text-ink">{taskProgressLabel(task)}</span>
-            {!terminal && task.attempt_no > 0 && (
-              <span className="text-xs text-muted">{taskAttemptLabel(task.attempt_no)}</span>
-            )}
-          </span>
-        )}
-        {context?.simulated === true && <span className="text-xs text-muted">模拟结果</span>}
-        {terminal && !context?.result_preview && !context?.result_summary && (
-          <span className="text-xs text-secondary">
-            {task.result_version_ids.length > 0
-              ? `${task.result_version_ids.length} 个已登记结果版本`
-              : task.result_resource_url
-                ? "已登记结果资源"
-                : "暂无已登记结果"}
-          </span>
-        )}
+        <TaskHighlight task={task} />
       </span>
       <span
         className={cn(
@@ -269,7 +326,7 @@ function TaskRow({
           grouped && "@[600px]:@max-[920px]:col-start-3",
         )}
       >
-        <TaskStatusBadge state={task.state} control={control} />
+        <TaskStatusBadge state={task.state} control={task.control} />
       </span>
       <ChevronRight
         aria-hidden
@@ -295,6 +352,7 @@ function TaskGroupHeader({
 }) {
   const counts = new Map<Task["state"], number>();
   for (const { state } of tasks) counts.set(state, (counts.get(state) ?? 0) + 1);
+  const changed = tasks.filter(hasAcceptedEdits).length;
   const subject = first.context?.content_title || "关联内容名称未获取";
   const source = taskSource(first);
   return (
@@ -327,6 +385,7 @@ function TaskGroupHeader({
       </span>
       <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 pl-7 text-xs tabular-nums text-secondary @[700px]:w-auto @[700px]:max-w-[42%] @[700px]:justify-end @[700px]:pl-0">
         <span>本页 {tasks.length} 条</span>
+        {changed > 0 && <span className="text-accent">有修改 {changed} 条</span>}
         {Array.from(counts, ([state, count]) => (
           <span
             key={state}

@@ -257,6 +257,7 @@ class AttemptDTO(BaseModel):
 
 
 class TaskPage(BaseModel):
+    total_count: int = Field(ge=0)
     model_config = ConfigDict(extra="forbid")
 
     items: list[TaskDTO]
@@ -264,6 +265,7 @@ class TaskPage(BaseModel):
 
 
 class AttemptPage(BaseModel):
+    total_count: int = Field(ge=0)
     model_config = ConfigDict(extra="forbid")
 
     items: list[AttemptDTO]

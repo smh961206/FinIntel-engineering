@@ -26,6 +26,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
+from finintel.live_policy import check_account_budget
 
 BUSINESS_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
@@ -92,6 +93,7 @@ class BudgetService:
     def __init__(self, database: Database, limits: BudgetLimits) -> None:
         self.database = database
         self.limits = limits
+        self.account_mode = False
 
     async def snapshot(self, *, at: datetime | None = None) -> BudgetSnapshot:
         moment = _aware(at)
@@ -187,8 +189,24 @@ class BudgetService:
                         self.limits.currency,
                         reason,
                     )
+            account_snapshot = None
             if scope is not None:
                 content_id, cap = scope[:2]
+                if self.account_mode:
+                    decision = await check_account_budget(
+                        uow.session, content_id, kind, amount, day.id, month.id
+                    )
+                    if isinstance(decision, str):
+                        snapshot = _snapshot(day, month)
+                        await uow.commit()
+                        return BudgetWaiting(
+                            max(Decimal(0), snapshot.day_available),
+                            max(Decimal(0), snapshot.month_available),
+                            amount,
+                            self.limits.currency,
+                            decision,
+                        )
+                    account_snapshot = decision.model_dump(mode="json")
                 # 按整场次累计预留上界，跨日/月与未知费用均不能增加授权额度。
                 total, calls = (
                     await uow.session.execute(
@@ -263,6 +281,15 @@ class BudgetService:
             reservation.agent_run_id = agent_run_id
             reservation.tool_call_id = tool_call_id
             await uow.flush()
+            if account_snapshot is not None:
+                uow.session.add(
+                    AuditLog(
+                        actor="worker",
+                        operation="account.live_ai_admitted",
+                        object_id=reservation.id,
+                        changes=account_snapshot,
+                    )
+                )
             if admission is not None:
                 uow.session.add(
                     AuditLog(

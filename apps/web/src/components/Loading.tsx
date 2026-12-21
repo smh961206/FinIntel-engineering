@@ -1,11 +1,12 @@
 import { cn } from "../lib/utils";
-import { Skeleton } from "./ui/skeleton";
+import { Skeleton, Spinner } from "./ui/skeleton";
 
 export function SessionLoading({ label }: { label: string }) {
   return (
     <main className="fi-boot" role="status">
-      <span aria-hidden>FI</span>
-      <strong>FinIntel</strong>
+      <strong>
+        <span aria-hidden>FI</span>FinIntel
+      </strong>
       <span className="fi-track" aria-hidden />
       {label}
     </main>
@@ -13,6 +14,22 @@ export function SessionLoading({ label }: { label: string }) {
 }
 
 const titleWidths = ["w-24", "w-32", "w-20", "w-28"];
+
+export function PanelLoading({ label }: { label: string }) {
+  return <RowSkeletons label={label} layout="panel" rows={4} className="surface-panel min-w-0" />;
+}
+
+export function PageLoading() {
+  return (
+    <div className="fi-page-loading space-y-5">
+      <div aria-hidden className="flex h-[60px] flex-col justify-center gap-3">
+        <Skeleton className="h-6 w-32" />
+        <Skeleton className="w-64 max-w-full" />
+      </div>
+      <PanelLoading label="正在加载页面…" />
+    </div>
+  );
+}
 
 export function RowSkeletons({
   label,
@@ -22,12 +39,18 @@ export function RowSkeletons({
 }: {
   label: string;
   rows?: number;
-  layout?: "compact" | "live" | "creators" | "tasks" | "history";
+  layout?: "compact" | "panel" | "live" | "creators" | "tasks" | "history";
   className?: string;
 }) {
   const table = layout === "live" || layout === "creators" || layout === "tasks";
   return (
     <div role="status" aria-label={label} className={cn("divide-y divide-border", className)}>
+      {layout === "panel" && (
+        <div className="flex min-h-14 items-center gap-2 px-4 text-sm text-secondary">
+          <Spinner className="text-accent" />
+          {label}
+        </div>
+      )}
       {Array.from({ length: rows }, (_, i) => (
         <div
           key={i}
@@ -39,10 +62,17 @@ export function RowSkeletons({
             layout === "creators" && "sm:px-5",
           )}
         >
-          {layout !== "history" && <Skeleton className="size-9 shrink-0 rounded-full" />}
+          {layout !== "history" && (
+            <Skeleton
+              className={cn(
+                "size-9 shrink-0 rounded-full",
+                layout === "panel" && "size-8 rounded-lg",
+              )}
+            />
+          )}
           <div className="grid min-w-0 flex-1 grid-cols-1 gap-2.5">
             <Skeleton className={cn("max-w-full", titleWidths[i % titleWidths.length])} />
-            <Skeleton className="h-2.5 w-36 max-w-full" />
+            <Skeleton className="h-2.5 w-3/5 max-w-52" />
           </div>
           {table && (
             <div

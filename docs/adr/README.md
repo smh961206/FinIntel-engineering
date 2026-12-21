@@ -201,6 +201,13 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-161](ADR-161.md) | 双平台直播监控独立开关 | accepted |
 | [ADR-162](ADR-162.md) | 同一博主双平台独立录制 | accepted |
 | [ADR-163](ADR-163.md) | DeepSeek 供应商统一凭据 | accepted |
+| [ADR-164](ADR-164.md) | M1-06 场景模型分配 | accepted |
 | [ADR-165](ADR-165.md) | 双平台自动录制优先高画质 | proposed_pending_user_review |
+| [ADR-166](ADR-166.md) | 博主管理入口精简 | accepted |
+| [ADR-167](ADR-167.md) | 直播读取失败持续重试 | accepted |
+| [ADR-168](ADR-168.md) | 直播全流程优先交付与逐字稿整场总结 | accepted |
+| [ADR-169](ADR-169.md) | 下一场授权直播的自动文字处理及尾窗恢复 | accepted |
+| [ADR-170](ADR-170.md) | 按博主平台账号长期自动处理直播 | accepted |
+| [ADR-171](ADR-171.md) | 业务列表与选择器显示实际总页数 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

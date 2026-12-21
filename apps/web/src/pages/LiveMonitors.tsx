@@ -63,6 +63,8 @@ function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
       description={
         <>
           {detail}
+          {m.failure_detail && " · " + m.failure_detail}
+          {!!m.consecutive_failures && ` · 连续失败 ${m.consecutive_failures} 次`}
           {retry && m.next_poll_at && " · " + formatBeijingTime(m.next_poll_at) + " 后重试"}
         </>
       }

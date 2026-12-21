@@ -169,10 +169,7 @@ function ScanPanel({
           onPointerDownOutside={(event) => event.preventDefault()}
         >
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ShieldCheck aria-hidden className="size-5 text-accent" />
-              抖音安全验证
-            </DialogTitle>
+            <DialogTitle icon={ShieldCheck}>抖音安全验证</DialogTitle>
           </DialogHeader>
           <DialogBody className="p-0">
             <ManualArea id={id} lease={lease} csrf={csrfToken} stop={stop} done={done} />

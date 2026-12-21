@@ -1,7 +1,29 @@
+import { SegmentedControl } from "./ui/segmented-control";
 import { ArrowRight, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Link } from "react-router-dom";
+
+export function PanelHeading({
+  as: Heading = "h2",
+  icon: Icon,
+  title,
+  children,
+  className,
+}: {
+  as?: "h2" | "h3" | "h4" | "span";
+  icon: LucideIcon;
+  title?: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <Heading title={title} className={cn("flex items-center gap-2 font-semibold", className)}>
+      <Icon className="size-4 shrink-0 text-accent" aria-hidden />
+      {children}
+    </Heading>
+  );
+}
 
 export function PanelTitle({
   icon: Icon,
@@ -23,10 +45,7 @@ export function PanelTitle({
         !collapsed && "border-b",
       )}
     >
-      <h2 className="flex items-center gap-2 font-semibold">
-        <Icon className="size-4 text-accent" aria-hidden />
-        {title}
-      </h2>
+      <PanelHeading icon={Icon}>{title}</PanelHeading>
       {link ? (
         <div className="flex items-center gap-3">
           {summary}
@@ -64,23 +83,12 @@ export function PanelHeader<T extends string>({
       <PanelTitle {...title} />
       {!title.collapsed && (
         <div className="list-toolbar flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-1">
-          <div
-            role="group"
-            aria-label={filterLabel}
-            className="flex w-fit max-w-full flex-wrap rounded-lg bg-surface-muted p-1"
-          >
-            {options.map(([key, label]) => (
-              <button
-                type="button"
-                key={key}
-                aria-pressed={value === key}
-                onClick={() => onChange(key)}
-                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-ink aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label={filterLabel}
+            options={options}
+            value={value}
+            onChange={onChange}
+          />
           {tools}
         </div>
       )}

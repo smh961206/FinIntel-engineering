@@ -1,4 +1,4 @@
-import { AudioLines, ClipboardClock, Ellipsis } from "lucide-react";
+import { Copy, AudioLines, ClipboardClock, Ellipsis } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue } from "../../components/CopyValue";
@@ -95,7 +95,9 @@ export function TranscriptCopy({
         >
           <DialogContent variant="confirm">
             <DialogHeader>
-              <DialogTitle>{manual !== null ? "手动复制逐字稿" : "复制" + label}</DialogTitle>
+              <DialogTitle icon={Copy}>
+                {manual !== null ? "手动复制逐字稿" : "复制" + label}
+              </DialogTitle>
             </DialogHeader>
             <DialogBody>
               {manual !== null ? (

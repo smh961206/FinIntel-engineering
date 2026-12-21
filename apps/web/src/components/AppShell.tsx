@@ -1,8 +1,10 @@
 import { Skeleton } from "./ui/skeleton";
+import { PageLoading } from "./Loading";
 import { ServiceDetails } from "./ServiceDetails";
 import { RealtimeStatus } from "./RealtimeStatus";
 import { queryOptions, useIsMutating, useQueries, useQuery } from "@tanstack/react-query";
 import {
+  TriangleAlert,
   Bell,
   ListChecks,
   WalletCards,
@@ -665,7 +667,7 @@ function AppTabs() {
       >
         <DialogContent variant="confirm">
           <DialogHeader>
-            <DialogTitle>关闭包含未保存提示词的标签？</DialogTitle>
+            <DialogTitle icon={TriangleAlert}>关闭包含未保存提示词的标签？</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <DialogDescription>可以取消关闭并保存草稿，或确认放弃这些修改。</DialogDescription>
@@ -1139,19 +1141,7 @@ function ShellContent() {
                     style={background ? { width: pinned?.width ?? "100vw" } : undefined}
                   >
                     <TabIdentityContext value={entry.identity}>
-                      <Suspense
-                        fallback={
-                          <div
-                            role="status"
-                            className="surface-panel flex min-h-56 items-center justify-center gap-2 text-sm text-secondary"
-                          >
-                            <Skeleton className="size-4" />
-                            正在加载页面…
-                          </div>
-                        }
-                      >
-                        {entry.node}
-                      </Suspense>
+                      <Suspense fallback={<PageLoading />}>{entry.node}</Suspense>
                     </TabIdentityContext>
                   </div>
                 );
@@ -1172,7 +1162,7 @@ function ShellContent() {
           }}
         >
           <DialogHeader className="flex h-14 items-center px-4 pr-12 py-0">
-            <DialogTitle className="font-semibold">FinIntel 导航</DialogTitle>
+            <DialogTitle icon={Menu}>FinIntel 导航</DialogTitle>
           </DialogHeader>
           <DialogDescription className="sr-only">
             选择工作台、财经研究或管理中心页面。

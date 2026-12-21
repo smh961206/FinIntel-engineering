@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, Columns2, Expand, Rows2 } from "lucide-react";
+import { SegmentedControl } from "../components/ui/segmented-control";
+import { GitCompareArrows, ArrowDown, ArrowUp, Columns2, Expand, Rows2 } from "lucide-react";
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import {
@@ -277,30 +278,15 @@ export function PromptDiff({
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-2 text-xs">
-        <div
-          role="group"
-          aria-label="对比布局"
-          className="inline-flex rounded-md bg-surface-muted p-0.5"
-        >
-          <Button
-            size="compact"
-            variant="ghost"
-            aria-pressed={!split}
-            onClick={() => setLayout("unified")}
-            className="h-7 gap-1 px-2 aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
-          >
-            <Rows2 /> 统一
-          </Button>
-          <Button
-            size="compact"
-            variant="ghost"
-            aria-pressed={split}
-            onClick={() => setLayout("split")}
-            className="h-7 gap-1 px-2 aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
-          >
-            <Columns2 /> 双栏
-          </Button>
-        </div>
+        <SegmentedControl
+          label="对比布局"
+          options={[
+            ["unified", "统一", Rows2],
+            ["split", "双栏", Columns2],
+          ]}
+          value={split ? "split" : "unified"}
+          onChange={setLayout}
+        />
         <label className="flex min-h-8 cursor-pointer items-center gap-1.5">
           <input
             type="checkbox"
@@ -415,7 +401,7 @@ export function PromptDiff({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{title} · 正文对比</DialogTitle>
+          <DialogTitle icon={GitCompareArrows}>{title} · 正文对比</DialogTitle>
           <DialogDescription>按 F7 查看下一处变更，Shift + F7 返回上一处。</DialogDescription>
         </DialogHeader>
         <DialogBody>{content}</DialogBody>

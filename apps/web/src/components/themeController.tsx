@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 import { useLayoutStore } from "../stores/layoutStore";
 
@@ -12,7 +12,7 @@ function applyTheme(theme: "light" | "dark"): void {
 export function ThemeController() {
   const preference = useLayoutStore((state) => state.theme);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (preference !== "system") {
       applyTheme(preference);
       return;

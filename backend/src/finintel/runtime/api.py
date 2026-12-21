@@ -83,12 +83,14 @@ def build_task_router(
     )
     async def list_tasks(
         state: TaskState | None = None,
+        kind: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
         q: Annotated[str | None, Query(max_length=200)] = None,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         cursor: str | None = None,
     ) -> TaskPage:
-        rows, next_cursor = await runtime.list_tasks(
+        rows, next_cursor, total = await runtime.list_tasks(
             state=state,
+            kind=kind,
             q=q,
             limit=limit,
             cursor=cursor,
@@ -96,6 +98,7 @@ def build_task_router(
         return TaskPage(
             items=[row.dto() for row in rows],
             next_cursor=next_cursor,
+            total_count=total,
         )
 
     @router.get(
@@ -119,7 +122,7 @@ def build_task_router(
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         cursor: str | None = None,
     ) -> AttemptPage:
-        rows, next_cursor = await runtime.list_attempts(
+        rows, next_cursor, total = await runtime.list_attempts(
             id,
             limit=limit,
             cursor=cursor,
@@ -127,6 +130,7 @@ def build_task_router(
         return AttemptPage(
             items=[_attempt_dto(row) for row in rows],
             next_cursor=next_cursor,
+            total_count=total,
         )
 
     @router.post(

@@ -83,3 +83,13 @@ event epoch、resource revision、API idempotency、workflow run/barrier、runti
 M0-03/M0-04。任何不可执行状态不应由伪造数据补足。
 
 参考：Procrastinate [API](https://procrastinate.readthedocs.io/en/stable/reference.html)、[queueing locks](https://procrastinate.readthedocs.io/en/main/howto/advanced/queueing_locks.html)、[external connection](https://procrastinate.readthedocs.io/en/main/howto/production/external_connection.html)。
+
+## 直播分阶段交付（ADR-168）
+
+同场校对与分段通过业务 Task 和输入版本协调，扫描器不相互等待，未就绪的窗口留待复扫。录制不依赖任何 AI 任务。M1-07 规划从封存、覆盖快照、最终时间轴进入逐字稿标准报告及索引，按场次与冻结输入幂等发布。增强流程继续沿用 live_final 的情报、事件与核验依赖，追加报告修订。现有运行契约不随排期变更。
+
+[ADR-169](../adr/ADR-169.md) 允许同场文字处理按授权自动绑定。自动分段尾窗等待录制封存、最新清单派发和 ASR 终态，重启重建内存进度，继续以业务 Task、版本、费用和原始证据为准。
+
+## 平台账号自动处理（ADR-170）
+
+长期 Worker 按平台账号、当前绑定及每阶段启用时间确定范围，活动场次优先，关场分页补偿。调用前复查归属，预留事务按账号串行校验单场与日月聚合额度，未知费用先对账，正常预算等待复用调度恢复。详情见[长期处理与验证](../development/M1-03/account-live-ai.md)。

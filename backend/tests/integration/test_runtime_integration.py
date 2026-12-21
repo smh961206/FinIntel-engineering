@@ -1510,7 +1510,7 @@ def test_http_api_sse_replay_disconnect_prune_and_epoch_reset() -> None:
                 f"/api/v1/tasks/{rerun['task_id']}/attempts",
             )
             assert status == 200
-            assert attempts == {"items": [], "next_cursor": None}
+            assert attempts == {"items": [], "next_cursor": None, "total_count": 0}
 
             generated = app.openapi()
             assert generated["paths"]["/api/v1/tasks"]["get"]["operationId"] == "listTasks"

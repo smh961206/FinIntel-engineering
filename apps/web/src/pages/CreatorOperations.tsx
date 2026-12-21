@@ -1,3 +1,5 @@
+import { PanelHeading } from "../components/PanelHeader";
+import { ListChecks, History } from "lucide-react";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -43,8 +45,10 @@ export function OperationHistory({ creator, accounts }: { creator: Creator; acco
         </p>
       )}
       <details>
-        <summary className="cursor-pointer font-medium">
-          下播操作记录 · 最近 {events.length} 条
+        <summary className="cursor-pointer">
+          <PanelHeading as="span" icon={History} className="inline-flex align-middle">
+            下播操作记录 · 最近 {events.length} 条
+          </PanelHeading>
         </summary>
         <ol className="mt-2 divide-y divide-border">
           {pagination.items.map((event) => {
@@ -148,7 +152,7 @@ export function BatchManagement({ items }: { items: Item[] }) {
       </DialogTrigger>
       <DialogContent variant="form">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle icon={ListChecks}>
             {results ? "批量操作结果" : preview ? "确认批量" + actions[mode] + "？" : "批量管理"}
           </DialogTitle>
         </DialogHeader>

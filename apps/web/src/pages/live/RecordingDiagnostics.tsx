@@ -1,4 +1,13 @@
-import { Activity, CircleAlert, CircleCheck, Info } from "lucide-react";
+import {
+  Activity,
+  CircleAlert,
+  CircleCheck,
+  ClipboardList,
+  Info,
+  Radio,
+  RotateCcw,
+} from "lucide-react";
+import { PanelHeading } from "../../components/PanelHeader";
 import { useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
@@ -143,8 +152,7 @@ export function RecordingDiagnostics({
         </DialogTrigger>
         <DialogContent variant="detail" className="text-sm tabular-nums">
           <DialogHeader className="flex items-center gap-2 pr-14 pl-4 sm:pl-5">
-            <DialogTitle className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-              <Activity aria-hidden className="size-5 text-accent" />
+            <DialogTitle icon={Activity} className="shrink-0 whitespace-nowrap">
               录制诊断
             </DialogTitle>
             <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-surface-muted px-1.5 text-xs text-muted">
@@ -221,6 +229,7 @@ function DiagnosticReport({
     ? [
         {
           title: "连接与取流",
+          icon: Radio,
           rows: [
             ["发现至首份媒体", seconds(q.first_media_ms)],
             ["FLV 候选 DNS 失败", `${q.dns_failed_candidates} 次`],
@@ -229,6 +238,7 @@ function DiagnosticReport({
         },
         {
           title: "续录与恢复",
+          icon: RotateCcw,
           rows: [
             ["最长续录接收间隔", seconds(q.longest_receipt_interval_ms)],
             ["最近一次恢复耗时", seconds(q.last_recovery_ms)],
@@ -293,7 +303,9 @@ function DiagnosticReport({
         )}
         {rows.length > 0 && (
           <section className="space-y-1">
-            <h3 className="font-semibold">录制结果与核验</h3>
+            <PanelHeading as="h3" icon={ClipboardList}>
+              录制结果与核验
+            </PanelHeading>
             <dl className="divide-y rounded-lg border px-3">
               {rows.map(([label, value]) => (
                 <div
@@ -309,9 +321,11 @@ function DiagnosticReport({
         )}
         {groups.length > 0 && (
           <div className="grid gap-3 sm:grid-cols-2">
-            {groups.map(({ title, rows }) => (
+            {groups.map(({ title, icon, rows }) => (
               <section key={title} className="min-w-0 rounded-lg border p-3">
-                <h3 className="mb-1 font-semibold">{title}</h3>
+                <PanelHeading as="h3" icon={icon} className="mb-1">
+                  {title}
+                </PanelHeading>
                 <dl className="divide-y">
                   {rows.map(([label, value]) => (
                     <div key={label} className="flex flex-wrap justify-between gap-x-3 py-2">

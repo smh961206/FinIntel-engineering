@@ -3,15 +3,19 @@ import { TaskResultText } from "./TaskResultText";
 import { Pagination } from "../components/Pagination";
 import { cursorPageItems, useCursorPagination, usePagination } from "../lib/usePagination";
 import { ReadFailure } from "../components/ReadFailure";
-import { PanelTitle } from "../components/PanelHeader";
+import { PanelHeading, PanelTitle } from "../components/PanelHeader";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   Activity,
+  CodeXml,
+  FilePenLine,
+  Files,
   ChevronDown,
   CircleAlert,
   ExternalLink,
   History,
-  FileText,
+  SquarePlay,
+  ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
 import { useState } from "react";
@@ -21,14 +25,12 @@ import { RowSkeletons } from "../components/Loading";
 import { CopyValue, ManualCopy } from "../components/CopyValue";
 import { RefreshLine } from "../components/ui/skeleton";
 import { Badge, StatusBadge } from "../components/ui/badge";
-import { terminalTaskStates } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
 import {
   compactTaskSummary,
   safeResultUrl,
   taskProgressLabel,
-  taskSource,
-  taskStateDescription,
+  taskStatusInfo,
 } from "./taskPresentation";
 
 export function TaskIdentifier({ id }: { id: string }) {
@@ -69,63 +71,43 @@ function CopyableReference({ label, value }: { label: string; value: string }) {
   );
 }
 
-const reasonLabels = new Map([
-  ["task_created", "任务已创建"],
-  ["worker_running", "正在执行任务"],
-  ["pause_requested", "已请求暂停"],
-  ["user_paused", "用户已暂停任务"],
-  ["user_resumed", "用户已恢复任务"],
-  ["cancel_requested", "用户已请求取消"],
-  ["awaiting_authorization", "等待平台授权验证"],
-  ["platform_auth_verified", "平台授权已通过验证"],
-  ["manual_retry", "用户已发起重试"],
-  ["dependencies_ready", "依赖项已就绪"],
-  ["success_dependencies_active", "正在等待前置任务完成"],
-  ["success_dependency_not_successful", "前置任务未成功完成"],
-]);
-
-export function TaskContent({ task }: { task: Task }) {
+function TaskContent({ task }: { task: Task }) {
   const context = task.context;
-  const source = taskSource(task);
+  const session = context?.live_session_id;
+  const title = context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
+  if (!session && !title && !context?.scope) return null;
   return (
     <section
-      className="surface-panel @container flex min-w-0 flex-col overflow-hidden"
+      className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 break-words text-sm"
       aria-label="任务内容"
     >
-      <PanelTitle
-        icon={FileText}
-        title="任务内容"
-        summary={
-          context?.simulated === true ? (
-            <Badge className="border-warning/35 text-warning">模拟结果</Badge>
-          ) : undefined
-        }
-        link={
-          context?.live_session_id
-            ? { to: `/live/${context.live_session_id}`, label: "查看直播详情" }
-            : undefined
-        }
-      />
-      <div className="space-y-2 px-4 py-3 text-sm">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="font-medium text-ink">
-            {context?.content_title || (task.content_id ? "关联内容名称未获取" : "未关联内容")}
+      {session ? (
+        <Link
+          aria-label="查看直播详情"
+          className="inline-flex min-w-0 max-w-full items-center gap-1 font-medium hover:text-accent hover:underline"
+          to={`/live/${session}`}
+        >
+          <span className="truncate" title={title ?? undefined}>
+            {title || "查看直播详情"}
           </span>
-          {source && <span className="text-xs text-muted">{source}</span>}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs tabular-nums text-secondary">
-          <span>{context?.scope || "未登记具体处理范围"}</span>
-          {context?.live_session_id && context.playback_start_ms != null && (
-            <Link
-              className="font-medium text-accent hover:underline"
-              to={`/live/${context.live_session_id}`}
-              state={{ taskSession: context.live_session_id, taskStart: context.playback_start_ms }}
-            >
-              定位分片
-            </Link>
-          )}
-        </div>
-      </div>
+          <ArrowUpRight className="size-3.5 shrink-0 text-muted" aria-hidden />
+        </Link>
+      ) : (
+        title && <span className="min-w-0 font-medium">{title}</span>
+      )}
+      {context?.scope && (
+        <span className="min-w-0 text-xs tabular-nums text-secondary">{context.scope}</span>
+      )}
+      {session && context.playback_start_ms != null && (
+        <Link
+          className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+          to={`/live/${session}`}
+          state={{ taskSession: session, taskStart: context.playback_start_ms }}
+        >
+          <SquarePlay className="size-3.5" aria-hidden />
+          定位分片
+        </Link>
+      )}
     </section>
   );
 }
@@ -136,86 +118,98 @@ function duration(attempt: Attempt) {
   return ms < 1000 ? `${ms} 毫秒` : `${ms / 1000} 秒`;
 }
 
-function TaskSummary({ task, latest }: { task: Task; latest: Attempt | undefined }) {
-  const terminal = terminalTaskStates.includes(task.state);
+interface ExecutionProps {
+  task: Task;
+  latest: Attempt | undefined;
+}
+
+function TaskStatus({ task, latest }: ExecutionProps) {
+  const { terminal, failed, retry, reconcile, reason, controlled, title } = taskStatusInfo(task);
+  const error = (failed || retry) && latest?.error_code;
+  const missing = task.missing_inputs.length > 0;
+  const waiting = task.state.startsWith("WAITING_") || retry || missing;
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
-  const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
-  const showProgress = !terminal || (percent !== null && percent < 100);
+  const showProgress = percent !== null && (!terminal || percent < 100);
+  const working = task.state === "RUNNING" && !controlled;
+  if (task.state === "SUCCESS" && !missing && !reason && !showProgress) return null;
   return (
     <section
-      className="surface-panel @container flex min-w-0 flex-col overflow-hidden"
-      aria-label="执行概况"
+      aria-label="任务状态"
+      role={failed ? "alert" : undefined}
+      className={cn(
+        "surface-panel space-y-3 p-4 text-sm",
+        failed ? "border-danger/25 bg-danger/5" : waiting && "border-warning/30 bg-warning/5",
+      )}
     >
-      <PanelTitle icon={Activity} title="执行概况" />
-      {(showProgress || (!failed && (task.reason || task.missing_inputs.length > 0))) && (
-        <div className="flex flex-1 flex-col justify-between p-4">
-          {showProgress && (
-            <div className="flex items-start justify-between gap-3">
-              <p className="min-w-0 text-sm leading-6 text-secondary">
-                {taskStateDescription(task)}
-              </p>
-              <div className="shrink-0 text-right tabular-nums">
-                <div
-                  className={cn(
-                    "font-semibold",
-                    percent === null
-                      ? "text-base text-secondary"
-                      : "text-2xl leading-none text-ink",
-                  )}
-                >
-                  {taskProgressLabel(task)}
-                </div>
-                {percent !== null && <div className="mt-1 text-[11px] text-muted">完成度</div>}
-              </div>
-            </div>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className={cn("flex items-start gap-2 font-medium leading-6", failed && "text-danger")}>
+          {failed || waiting ? (
+            <CircleAlert aria-hidden className="mt-1 size-4 shrink-0" />
+          ) : (
+            <Activity aria-hidden className="mt-1 size-4 shrink-0 text-accent" />
           )}
-          {percent === null && task.state === "RUNNING" && (
-            <div role="progressbar" aria-label="执行进度" className="fi-track mt-4 h-1.5" />
-          )}
-          {showProgress && percent !== null && (
-            <div
-              role="progressbar"
-              aria-label="执行进度"
-              aria-valuenow={percent}
-              className="mt-4 h-1.5 overflow-hidden rounded-full bg-surface-muted"
-            >
-              <div
-                className={cn(
-                  "h-full rounded-full transition-[width]",
-                  task.state === "SUCCESS" ? "bg-success" : failed ? "bg-danger" : "bg-accent",
-                )}
-                style={{ width: String(percent) + "%" }}
-              />
-            </div>
-          )}
-          {!failed && (task.reason || task.missing_inputs.length > 0) && (
-            <div
-              className={cn(
-                "mt-4 flex items-start gap-2 rounded-[6px] border px-3 py-2.5 text-sm",
-                task.missing_inputs.length
-                  ? "border-warning/20 bg-warning/10 text-warning"
-                  : "border-border bg-surface-muted/60 text-secondary",
-              )}
-            >
-              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <div className="min-w-0 space-y-1 break-all">
-                {task.reason && <p>状态说明：{reasonLabels.get(task.reason) ?? task.reason}</p>}
-                {task.missing_inputs.length > 0 && (
-                  <p>缺失输入：{task.missing_inputs.join("、")}</p>
-                )}
-              </div>
-            </div>
-          )}
+          {title}
+        </h2>
+        {(showProgress || (percent === null && working)) && (
+          <span
+            className={cn(
+              "shrink-0 tabular-nums",
+              percent === null ? "text-secondary" : "text-xl font-semibold",
+            )}
+          >
+            {taskProgressLabel(task)}
+          </span>
+        )}
+      </div>
+      {showProgress && (
+        <div
+          role="progressbar"
+          aria-label="执行进度"
+          aria-valuenow={percent}
+          className="h-1.5 overflow-hidden rounded-full bg-surface-muted"
+        >
+          <div
+            className={cn("h-full rounded-full", failed ? "bg-danger" : "bg-accent")}
+            style={{ width: String(percent) + "%" }}
+          />
         </div>
       )}
-      <dl className="space-y-3 px-4 pb-4 pt-3 text-sm tabular-nums">
+      {percent === null && working && (
+        <div role="progressbar" aria-label="执行进度" className="fi-track h-1.5" />
+      )}
+      <div className="space-y-1 break-words text-secondary empty:hidden">
+        {reason && <p>状态说明：{reason}</p>}
+        {missing && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
+        {error && error !== reason && <p>最近一次错误码：{error}</p>}
+        {retry && !reconcile && (
+          <p className="font-medium tabular-nums text-ink">
+            最早重试时间：{formatBeijingTime(task.available_at)}
+          </p>
+        )}
+        {failed && !reason && !error && !missing && <p>未记录具体原因，请检查执行记录。</p>}
+      </div>
+    </section>
+  );
+}
+
+function TaskSummary({ task, latest }: ExecutionProps) {
+  const elapsed = latest && duration(latest);
+  return (
+    <section className="surface-panel min-w-0" aria-label="执行概况">
+      <PanelTitle icon={Activity} title="执行概况" />
+      <dl className="space-y-3 p-4 text-sm tabular-nums">
+        {elapsed && (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <dt className="text-secondary">{task.attempt_no > 1 ? "最近一次耗时" : "执行耗时"}</dt>
+            <dd className="text-lg font-semibold text-ink">{elapsed}</dd>
+          </div>
+        )}
         {[
           ["尝试次数", task.attempt_no ? `${task.attempt_no} 次` : "尚未开始"],
-          [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", latest && duration(latest)],
           ["开始时间", latest?.started_at && formatBeijingTime(latest.started_at)],
           ["结束时间", latest?.ended_at && formatBeijingTime(latest.ended_at)],
           ["最近更新", latest?.ended_at !== task.updated_at && formatBeijingTime(task.updated_at)],
-          ["可调度时间", !terminal && formatBeijingTime(task.available_at)],
+          ["可调度时间", task.state === "QUEUED" && formatBeijingTime(task.available_at)],
         ].map(
           ([label, value]) =>
             value && (
@@ -239,40 +233,47 @@ const attemptLabels: Record<string, string> = {
   ABORTED: "已中止",
 };
 
-function AttemptRow({ attempt }: { attempt: Attempt }) {
+function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: boolean }) {
   const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
   return (
     <details className="group min-w-0">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors hover:bg-surface-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 flex-1 space-y-1.5">
-          <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            第 {attempt.attempt_no} 次尝试
-            <StatusBadge
-              tone={
-                failed
-                  ? "danger"
-                  : attempt.state === "SUCCEEDED"
-                    ? "success"
-                    : attempt.state === "RUNNING"
-                      ? "accent"
-                      : "neutral"
-              }
-            >
-              {attemptLabels[attempt.state] ?? attempt.state}
-            </StatusBadge>
+        {compact ? (
+          <span className="flex flex-1 items-center gap-2 py-1 text-sm font-semibold">
+            <History className="size-4 text-accent" aria-hidden />
+            执行记录
           </span>
-          <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
-            {attempt.started_at && (
-              <time dateTime={attempt.started_at}>{formatBeijingTime(attempt.started_at)}</time>
-            )}
-            {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
-          </span>
-          {attempt.error_code && (
-            <span className="block break-all font-mono text-xs text-danger">
-              错误码 {attempt.error_code}
+        ) : (
+          <span className="min-w-0 flex-1 space-y-1.5">
+            <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+              第 {attempt.attempt_no} 次尝试
+              <StatusBadge
+                tone={
+                  failed
+                    ? "danger"
+                    : attempt.state === "SUCCEEDED"
+                      ? "success"
+                      : attempt.state === "RUNNING"
+                        ? "accent"
+                        : "neutral"
+                }
+              >
+                {attemptLabels[attempt.state] ?? attempt.state}
+              </StatusBadge>
             </span>
-          )}
-        </span>
+            <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
+              {attempt.started_at && (
+                <time dateTime={attempt.started_at}>{formatBeijingTime(attempt.started_at)}</time>
+              )}
+              {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
+            </span>
+            {attempt.error_code && (
+              <span className="block break-all font-mono text-xs text-danger">
+                错误码 {attempt.error_code}
+              </span>
+            )}
+          </span>
+        )}
         <ChevronDown
           aria-hidden
           className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180"
@@ -291,6 +292,9 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
             {attempt.state}
           </dd>
         </div>
+        {compact && attempt.started_at && (
+          <div className="col-span-full">开始 {formatBeijingTime(attempt.started_at)}</div>
+        )}
         {attempt.ended_at && (
           <div className="col-span-full">结束 {formatBeijingTime(attempt.ended_at)}</div>
         )}
@@ -309,37 +313,40 @@ function useAttempts(taskId: string) {
 }
 
 function ExecutionHistory({
-  taskId,
+  task,
   history,
 }: {
-  taskId: string;
+  task: Task;
   history: ReturnType<typeof useAttempts>;
 }) {
-  const pagination = useCursorPagination(
-    "task.attempts.page",
-    taskId,
-    history.data?.pages.length ?? 0,
-    history,
-  );
+  const pagination = useCursorPagination("task.attempts.page", task.id, history);
   const attempts = cursorPageItems(history.data?.pages ?? [], pagination.page);
+  const singlePage = history.isSuccess && !history.hasNextPage && history.data.pages.length === 1;
+  if (singlePage && !attempts.length) return null;
+  const first = attempts[0];
+  if (
+    singlePage &&
+    attempts.length === 1 &&
+    task.state === "SUCCESS" &&
+    task.attempt_no === 1 &&
+    first?.attempt_no === 1 &&
+    first.state === "SUCCEEDED" &&
+    !first.error_code
+  ) {
+    return (
+      <section aria-label="执行记录" className="surface-panel relative overflow-clip">
+        <RefreshLine active={history.isRefetching} />
+        <AttemptRow attempt={first} compact />
+      </section>
+    );
+  }
   return (
     <section
       className="surface-panel relative flex min-w-0 flex-1 flex-col overflow-clip"
       aria-label="执行记录"
     >
       <RefreshLine active={history.isRefetching} />
-      <PanelTitle
-        icon={History}
-        title="执行记录"
-        summary={
-          history.data && (
-            <Badge>
-              {attempts.length}
-              {history.hasNextPage ? "+" : ""}
-            </Badge>
-          )
-        }
-      />
+      <PanelTitle icon={History} title="执行记录" />
       {history.isPending ? (
         <RowSkeletons label="正在读取执行记录" layout="history" />
       ) : (
@@ -355,11 +362,6 @@ function ExecutionHistory({
               />
             </div>
           )}
-          {!history.isError && attempts.length === 0 && (
-            <p className="grid flex-1 place-items-center px-4 py-10 text-center text-sm text-secondary">
-              暂无执行记录
-            </p>
-          )}
           <div className="divide-y divide-border">
             {attempts.map((attempt) => (
               <AttemptRow attempt={attempt} key={attempt.id} />
@@ -372,8 +374,16 @@ function ExecutionHistory({
   );
 }
 
-export function TaskOutputs({ task }: { task: Task }) {
-  const terminal = terminalTaskStates.includes(task.state);
+const resultTitles: Record<string, string> = {
+  "live_segment.correct": "校对结果",
+  "live_segment.asr": "转写结果",
+  "live.partial_report": "阶段报告",
+  "live_segment.classify_entities": "实体识别结果",
+  "live.partial_report.index": "索引结果",
+  "transcript.reading_layout": "分段结果",
+};
+
+function TaskOutputs({ task }: { task: Task }) {
   const resultUrl = safeResultUrl(task.result_resource_url);
   const versions = task.result_version_ids;
   const result = task.context?.result_detail;
@@ -394,6 +404,9 @@ export function TaskOutputs({ task }: { task: Task }) {
     task.id,
     10,
   );
+  const body = result || task.context?.result_preview;
+  const empty = !body && !versions.length && !resultUrl && !summary;
+  if (empty && task.state !== "SUCCESS") return null;
   return (
     <section
       className="surface-panel flex min-w-0 flex-1 flex-col overflow-clip"
@@ -401,13 +414,18 @@ export function TaskOutputs({ task }: { task: Task }) {
     >
       <PanelTitle
         icon={PackageCheck}
-        title={correction ? "校对结果" : "实际处理结果"}
+        title={resultTitles[task.kind] ?? "处理结果"}
         summary={
           <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-            {summary && (
-              <span className={cn("break-words", edits?.length ? "text-accent" : "text-secondary")}>
+            {body && summary && (
+              <Badge
+                className={cn(
+                  "break-words font-medium",
+                  edits?.length && "border-accent/20 bg-accent-soft text-accent",
+                )}
+              >
                 {summary}
-              </span>
+              </Badge>
             )}
             {resultUrl && (
               <a
@@ -422,7 +440,8 @@ export function TaskOutputs({ task }: { task: Task }) {
           </div>
         }
       />
-      <div className="flex-1 space-y-3 p-4 text-sm">
+      <div className="flex-1 space-y-4 p-4 text-sm empty:hidden">
+        {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
         {result && (
           <div className="space-y-4">
             <TaskResultText
@@ -437,12 +456,14 @@ export function TaskOutputs({ task }: { task: Task }) {
               }
             />
             {edits && edits.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="text-xs font-medium text-secondary">修改明细</h3>
+              <div className="border-t border-border pt-4">
+                <PanelHeading as="h3" icon={FilePenLine} className="mb-2 text-sm">
+                  修改明细
+                </PanelHeading>
                 {editPage.items.map((edit, index) => (
                   <div
                     key={`${editPage.controls.page}-${index}`}
-                    className="border-t border-border py-2"
+                    className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-1.5"
                   >
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-all">
                       <del className="text-danger">{edit.original}</del>
@@ -450,7 +471,7 @@ export function TaskOutputs({ task }: { task: Task }) {
                       <span className="font-medium text-success">{edit.replacement || "删除"}</span>
                     </div>
                     {edit.reason && (
-                      <p className="mt-1 break-words text-xs text-secondary">{edit.reason}</p>
+                      <p className="min-w-0 break-words text-xs text-secondary">{edit.reason}</p>
                     )}
                   </div>
                 ))}
@@ -464,13 +485,13 @@ export function TaskOutputs({ task }: { task: Task }) {
             {task.context.result_preview}
           </p>
         )}
-        {!versions.length && !result && !task.context?.result_preview && !resultUrl && !summary && (
-          <p className="text-sm text-secondary">{terminal ? "暂无结果版本" : "等待任务产出结果"}</p>
-        )}
+        {empty && <p className="text-secondary">该任务未登记可展示的结果。</p>}
         {versions.length > 0 && (
-          <details className="group/versions border-t border-border">
+          <details className="group/versions border-t border-border first:border-0 first:[&>summary]:pt-0">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 pt-3 text-xs font-medium text-secondary">
-              结果版本（{versions.length} 个）
+              <PanelHeading as="span" icon={Files}>
+                结果版本（{versions.length} 个）
+              </PanelHeading>
               <ChevronDown
                 aria-hidden
                 className="size-4 transition-transform group-open/versions:rotate-180"
@@ -499,7 +520,9 @@ function TaskTechnical({ task }: { task: Task }) {
   return (
     <details className="surface-panel group p-4 text-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between font-semibold">
-        技术详情{" "}
+        <PanelHeading as="span" icon={CodeXml}>
+          技术详情
+        </PanelHeading>
         <ChevronDown
           aria-hidden
           className="size-4 text-muted transition-transform group-open:rotate-180"
@@ -546,42 +569,20 @@ export function TaskPanels({ task }: { task: Task }) {
   const latest = history.data?.pages[0]?.items.find(
     (attempt) => attempt.attempt_no === task.attempt_no,
   );
-  const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
-  const reason = task.reason && (reasonLabels.get(task.reason) ?? task.reason);
   return (
-    <>
-      {failed && (
-        <section
-          role="alert"
-          className="flex items-start gap-3 rounded-lg border border-danger/25 bg-danger/5 p-4 text-sm text-danger"
-        >
-          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <div className="min-w-0 space-y-1 break-words">
-            <p className="font-semibold">
-              {task.state === "FAILED" ? "任务执行失败" : "任务仅部分完成"}
-            </p>
-            {reason && <p>状态说明：{reason}</p>}
-            {latest?.error_code && latest.error_code !== reason && (
-              <p>最近一次错误码：{latest.error_code}</p>
-            )}
-            {task.missing_inputs.length > 0 && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
-            {!reason && !latest?.error_code && !task.missing_inputs.length && (
-              <p>未记录具体原因，请检查执行记录。</p>
-            )}
-          </div>
-        </section>
-      )}
+    <div className="space-y-4">
+      <TaskContent task={task} />
       <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,7fr)_minmax(19rem,3fr)]">
         <div className="min-w-0 space-y-4">
-          <TaskContent task={task} />
+          <TaskStatus task={task} latest={latest} />
           <TaskOutputs task={task} />
         </div>
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-3">
           <TaskSummary task={task} latest={latest} />
-          <ExecutionHistory history={history} taskId={task.id} />
+          <ExecutionHistory history={history} task={task} />
           <TaskTechnical task={task} />
         </div>
       </div>
-    </>
+    </div>
   );
 }

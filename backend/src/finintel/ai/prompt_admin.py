@@ -43,6 +43,7 @@ from finintel.db.models import (
     UsageLedger,
     UsageReservation,
 )
+from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.runtime.api import Dependency
@@ -88,6 +89,7 @@ class Version(BaseModel):
 
 
 class VersionPage(BaseModel):
+    total_count: int = Field(ge=0)
     items: list[Version]
     next_cursor: str | None
 
@@ -180,6 +182,17 @@ class RunView(BaseModel):
 
 class RunPage(BaseModel):
     items: list[RunView]
+
+
+def same_review_model(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    """手动评测固定模型，编译后的输入长度随模板变化。旧快照仍须完全一致。"""
+    if left == right:
+        return True
+    for snapshot in (left, right):
+        chars = snapshot.get("input_chars")
+        if snapshot.get("selection") != "manual" or type(chars) is not int or chars < 0:
+            return False
+    return {**left, "input_chars": 0} == {**right, "input_chars": 0}
 
 
 def version_etag(version: PromptVersion) -> str:
@@ -295,7 +308,7 @@ async def check_release_evidence(
             if (
                 old_run is None
                 or new_run is None
-                or old_run.model_snapshot != new_run.model_snapshot
+                or not same_review_model(old_run.model_snapshot, new_run.model_snapshot)
                 or old_run.model_snapshot.get("provider") != "deepseek"
                 or old_run.state != "VALIDATED"
                 or new_run.state != "VALIDATED"
@@ -438,8 +451,10 @@ def build_prompt_admin_router(
     @router.get("/prompts/{id}/versions", operation_id="listPromptVersions")
     async def list_versions(id: UUID, limit: Limit = 50, cursor: str | None = None) -> VersionPage:
         async with database.session() as db:
+            await page_snapshot(db)
             template = await get_template(db, id)
             query = select(PromptVersion).where(PromptVersion.template_id == id)
+            total = await count_matches(db, query)
             if cursor is not None:
                 try:
                     before = int(cursor)
@@ -454,6 +469,7 @@ def build_prompt_admin_router(
                 ).all()
             )
             return VersionPage(
+                total_count=total,
                 items=[version_view(resources(), template, row) for row in rows[:limit]],
                 next_cursor=str(rows[limit - 1].revision) if len(rows) > limit else None,
             )

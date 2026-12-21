@@ -36,6 +36,19 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+if [[ "${1:-}" == "--next-live-text" ]]; then
+  python -m pytest -q --tb=short -m integration \
+    tests/integration/test_timeline.py \
+    tests/integration/test_live_pipeline.py::test_closed_archived_pilot_can_correct_but_cannot_resume_asr \
+    tests/integration/test_live_pipeline.py::test_next_asr_pipeline \
+    tests/integration/test_real_correction_pipeline.py::test_authorized_prompt_review_pipeline \
+    tests/integration/test_reading_layout_pipeline.py::test_reading_prompt_review \
+    tests/integration/test_real_correction_pipeline.py::test_real_correction_pipeline \
+    tests/integration/test_real_correction_pipeline.py::test_account_live_pipeline \
+    tests/integration/test_real_correction_pipeline.py::test_automatic_next_live_pipeline \
+    tests/integration/test_reading_layout_pipeline.py::test_reading_layout_publication_and_stale_version
+  exit 0
+fi
 # 仅故障注入到刚创建的测试容器，复用临时 PG 的网络命名空间和一次性账号。
 entry=
 capacity=32m

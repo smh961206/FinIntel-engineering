@@ -114,6 +114,7 @@ def account_view(row: PlatformAccount, status: Live = "UNKNOWN") -> AccountView:
                 for field in AccountView.model_fields
                 if field
                 not in {
+                    "live_ai",
                     "platform_nickname",
                     "recording_session_id",
                     "active_session_id",

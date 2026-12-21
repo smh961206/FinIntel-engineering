@@ -36,7 +36,9 @@ def runtime() -> Mock:
     agent.resources.tool.return_value.paid = True
     agent.resources.tool.return_value.timeout_seconds = 1
     agent.compiler.compile.return_value.prompt_version_ids = ()
-    agent.prompts.published_snapshot = AsyncMock()
+    agent.prompts.published_snapshot = AsyncMock(
+        return_value=Mock(versions=(), template=Mock(code="PT-001"))
+    )
     agent.tools.execute = AsyncMock()
     agent.tools.estimate.return_value = ProviderEstimate(
         amount=Decimal("0.02"), currency="CNY", pricing_snapshot={}, simulated=True
@@ -55,7 +57,12 @@ def runtime() -> Mock:
 
 
 def run_agent(agent: Mock) -> AgentOutcomeKind:
-    request = Mock(limits=AgentLimits(max_rounds=3, max_tool_calls=2), fake_chat_outputs=())
+    request = Mock(
+        task_code="PT-001",
+        model_role="fast",
+        limits=AgentLimits(max_rounds=3, max_tool_calls=2),
+        fake_chat_outputs=(),
+    )
     with (
         patch("finintel.ai.runtime._tool_context"),
         patch("finintel.ai.runtime._initial_messages", return_value=[]),

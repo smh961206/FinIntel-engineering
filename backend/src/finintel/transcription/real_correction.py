@@ -40,12 +40,13 @@ from finintel.db.models import (
 )
 from finintel.runtime.models import EventTopic, TranscriptPayload
 from finintel.runtime.service import TaskDraft, TaskRuntime
-from finintel.runtime.states import TaskState
+from finintel.runtime.states import TaskState, is_terminal_task_state
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
 from .candidates import Term, apply_proposals, load_seed, relevant_terms
 from .correction import CorrectionInput, _snapshot
-from .pilot import resolve_correction_live
+from .pilot import bind_text_pilot
+from .reading_layout import SourceLine
 
 KIND = "live_segment.correct"
 HANDLER = "live_correct_real"
@@ -211,6 +212,47 @@ async def _dictionary(
     return tuple(global_terms), tuple(creator_terms)
 
 
+async def remaining_corrections(db: AsyncSession, content_id: UUID, pilot: CorrectionPilot) -> int:
+    """与派发器共用次数上限，实际费用仍由预算账本控制。"""
+    scheduled = await db.scalar(
+        select(func.count(Task.id)).where(
+            Task.content_id == content_id,
+            Task.kind == KIND,
+            Task.input_manifest["runtime_handler"].astext == HANDLER,
+        )
+    )
+    return pilot.max_calls - int(scheduled or 0)
+
+
+async def corrections_pending(
+    db: AsyncSession, content_id: UUID, lines: tuple[SourceLine, ...], *, can_schedule: bool
+) -> bool:
+    """只等待本窗口及邻文，不让一处校对故障阻塞整场。"""
+    raw = {
+        task_id(line.raw_version_id): line
+        for line in lines
+        if line.corrected_version_id is None and line.text.strip()
+    }
+    if not raw:
+        return False
+    tasks = await db.execute(
+        select(Task.id, Task.state).where(
+            Task.content_id == content_id, Task.kind == KIND, Task.id.in_(raw)
+        )
+    )
+    for key, state in tasks:
+        # 成功时必定发布校对版本。若读到的仍为原稿，下一轮重读已提交版本。
+        if state == TaskState.SUCCESS or not is_terminal_task_state(state):
+            return True
+        del raw[key]
+    # ASR 已提交但校对扫描器可能尚未看见该原稿。
+    if can_schedule:
+        for line in raw.values():
+            if await _asr_source(db, content_id, line.id, line.raw_version_id, line.anchor_id):
+                return True
+    return False
+
+
 async def scan_real_correction(
     runtime: TaskRuntime, pilot: CorrectionPilot, seed: tuple[Term, ...], after: UUID | None = None
 ) -> UUID | None:
@@ -218,14 +260,7 @@ async def scan_real_correction(
     drafts: list[TaskDraft] = []
     async with runtime.database.session() as db:
         session = await _session(db, pilot)
-        scheduled = await db.scalar(
-            select(func.count(Task.id)).where(
-                Task.content_id == session.content_id,
-                Task.kind == KIND,
-                Task.input_manifest["runtime_handler"].astext == HANDLER,
-            )
-        )
-        remaining = pilot.max_calls - int(scheduled or 0)
+        remaining = await remaining_corrections(db, session.content_id, pilot)
         if remaining <= 0:
             return None
         rows = select(TranscriptSegment, DocumentVersion, SourceAnchor.id).join(
@@ -333,12 +368,10 @@ class RealCorrectionHandler:
         tuple[Term, ...],
         dict[str, str],
     ]:
-        session = await _session(db, self.pilot)
-        if (
-            self.next_live is not None
-            and await resolve_correction_live(db, self.next_live) != session.id
-        ):
+        bound = await bind_text_pilot(db, self.pilot, self.next_live, spec.content_id)
+        if bound is None:
             raise ValueError("真实识别授权场次已变化")
+        session = await _session(db, bound)
         if (session.id, session.content_id) != (
             spec.session_id,
             spec.content_id,
@@ -392,7 +425,9 @@ class RealCorrectionHandler:
                 != canonical_sha256(
                     {
                         "prompt": PROMPT,
-                        "pilot": self.pilot.model_dump(mode="json"),
+                        "pilot": self.pilot.model_copy(
+                            update={"session_id": spec.session_id}
+                        ).model_dump(mode="json"),
                         "seed": spec.seed_hash,
                     }
                 )
@@ -459,7 +494,12 @@ class RealCorrectionHandler:
         )
         if result.kind == AgentOutcomeKind.WAITING_BUDGET:
             return ExecutionOutcome(
-                TaskState.WAITING_BUDGET, {"wait_reason": "correction_budget_waiting"}
+                TaskState.WAITING_BUDGET,
+                {
+                    "wait_reason": result.reason
+                    if result.reason and result.reason.startswith("account_")
+                    else "correction_budget_waiting"
+                },
             )
         if (
             result.kind != AgentOutcomeKind.VALIDATED

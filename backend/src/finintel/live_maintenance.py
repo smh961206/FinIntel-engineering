@@ -9,6 +9,7 @@ from uuid import UUID
 
 from finintel.ai.providers import ProviderRegistry
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
+from finintel.live_policy import Stage, eligible_page
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
 from finintel.runtime.service import TaskRuntime
@@ -19,7 +20,7 @@ from finintel.timeline.trigger import scan_revisions
 from finintel.transcription.candidates import load_seed
 from finintel.transcription.entity import EntitySample, scan_entities
 from finintel.transcription.holds import release_terminal_holds
-from finintel.transcription.pilot import resolve_correction_live, resolve_next_live
+from finintel.transcription.pilot import bind_text_pilot, resolve_next_live
 from finintel.transcription.reading_layout_jobs import scan_reading_layouts
 from finintel.transcription.real_correction import scan_real_correction
 from finintel.transcription.schedule import CorrectionSample, scan_corrections
@@ -39,6 +40,35 @@ async def _poll(name: str, scan: Page, *, interval: float = 1) -> None:
         await asyncio.sleep(interval)
 
 
+type SessionScan = Callable[[UUID, UUID | None], Awaitable[UUID | None]]
+
+
+def account_scanner(runtime: TaskRuntime, stage: Stage, scan: SessionScan) -> Page:
+    """一轮每场处理一页。单场的异常不会使其余账号停在同一游标。"""
+    cursors: dict[UUID, UUID] = {}
+
+    async def run(after: UUID | None) -> UUID | None:
+        async with runtime.database.session() as db:
+            sessions, following = await eligible_page(db, stage, after)
+        for session in sessions:
+            try:
+                cursor = await scan(session, cursors.get(session))
+                if cursor:
+                    cursors[session] = cursor
+                else:
+                    cursors.pop(session, None)
+            except Exception as exc:
+                logger.warning(
+                    "账号自动处理失败 stage=%s session=%s error=%s",
+                    stage,
+                    session,
+                    type(exc).__name__,
+                )
+        return following
+
+    return run
+
+
 @asynccontextmanager
 async def live_maintenance(
     runtime: TaskRuntime,
@@ -50,12 +80,15 @@ async def live_maintenance(
     entities: tuple[EntitySample, ...] = (),
     real_asr_sessions: tuple[UUID, ...] = (),
     next_live: ASRNextLive | None = None,
+    account_mode: bool = False,
     correction_pilot: CorrectionPilot | None = None,
     reading_layout_pilot: ReadingLayoutPilot | None = None,
     correction_seed_path: Path | None = None,
 ) -> AsyncIterator[None]:
-    """启动和回收独立扫描器。只有显式注入的离线样本可触发校对、实体关联或时间轴修订。"""
-    completed_manifests: dict[UUID, str] | None = {} if real_asr_sessions or next_live else None
+    """启动和回收独立扫描器。真实校对和分段仅扫描各自授权场次，样本任务独立运行。"""
+    completed_manifests: dict[UUID, str] | None = (
+        {} if real_asr_sessions or next_live or account_mode else None
+    )
 
     async def audio(after: UUID | None) -> UUID | None:
         sessions = real_asr_sessions
@@ -94,31 +127,97 @@ async def live_maintenance(
         "index": lambda after: index_page(runtime, after=after),
         "reports": lambda after: schedule_page(runtime, after=after),
     }
+    if account_mode:
+        if (
+            next_live
+            or real_asr_sessions
+            or correction_pilot is None
+            or reading_layout_pilot is None
+            or correction_pilot.session_id != "account"
+            or reading_layout_pilot.session_id != "account"
+            or correction_seed_path is None
+        ):
+            raise ValueError("长期处理路由不完整")
+
+        async def account_audio(session: UUID, after: UUID | None) -> UUID | None:
+            return await recover_page(
+                runtime,
+                providers,
+                root,
+                after=after,
+                real_sessions=(session,),
+                completed_manifests=completed_manifests,
+            )
+
+        stages["audio"] = account_scanner(runtime, "asr", account_audio)
     if corrections:
         stages["correction"] = correct
     if correction_pilot is not None and correction_seed_path is not None:
         seed = load_seed(correction_seed_path)
 
         async def real_correct(after: UUID | None) -> UUID | None:
+            bound: CorrectionPilot | None = correction_pilot
             if next_live is not None:
                 async with runtime.database.session() as db:
-                    selected = await resolve_correction_live(db, next_live)
-                if selected != correction_pilot.session_id:
-                    return None
-            return await scan_real_correction(runtime, correction_pilot, seed, after)
+                    bound = await bind_text_pilot(db, correction_pilot, next_live)
+            if bound is None:
+                return None
+            return await scan_real_correction(runtime, bound, seed, after)
 
-        stages["real-correction"] = real_correct
+        async def account_correct(session: UUID, after: UUID | None) -> UUID | None:
+            return await scan_real_correction(
+                runtime, correction_pilot.model_copy(update={"session_id": session}), seed, after
+            )
+
+        stages["real-correction"] = (
+            account_scanner(runtime, "correction", account_correct)
+            if account_mode
+            else real_correct
+        )
     if reading_layout_pilot is not None:
 
         async def reading(after: UUID | None) -> UUID | None:
+            bound: ReadingLayoutPilot | None = reading_layout_pilot
+            paired = correction_pilot if correction_seed_path is not None else None
             if next_live is not None:
                 async with runtime.database.session() as db:
-                    selected = await resolve_correction_live(db, next_live)
-                if selected != reading_layout_pilot.session_id:
-                    return None
-            return await scan_reading_layouts(runtime, reading_layout_pilot, after)
+                    bound = await bind_text_pilot(db, reading_layout_pilot, next_live)
+                    if paired is not None:
+                        paired = await bind_text_pilot(db, paired, next_live)
+            if bound is None:
+                return None
+            return await scan_reading_layouts(
+                runtime,
+                bound,
+                after,
+                correction=paired,
+                completed_manifests=completed_manifests
+                if reading_layout_pilot.session_id == "next_live"
+                else None,
+            )
 
-        stages["reading-layout"] = reading
+        async def account_read(session: UUID, after: UUID | None) -> UUID | None:
+            from finintel.db.models import LiveSession
+            from finintel.live_policy import authorized_session
+
+            async with runtime.database.session() as db:
+                live = await db.get(LiveSession, session)
+                if not live:
+                    return None
+                paired = await authorized_session(db, live.content_id, "correction")
+            return await scan_reading_layouts(
+                runtime,
+                reading_layout_pilot.model_copy(update={"session_id": session}),
+                after,
+                correction=correction_pilot.model_copy(update={"session_id": session})
+                if correction_pilot and paired == session
+                else None,
+                completed_manifests=completed_manifests,
+            )
+
+        stages["reading-layout"] = (
+            account_scanner(runtime, "reading", account_read) if account_mode else reading
+        )
     if entities:
         stages["entities"] = classify
     if samples:

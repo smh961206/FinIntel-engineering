@@ -181,10 +181,13 @@ describe("application shell", () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/live-sessions", ({ request }) => {
-        const cursor = new URL(request.url).searchParams.get("cursor");
+        const params = new URL(request.url).searchParams;
+        const cursor = params.get("cursor");
+        const searchOld = params.get("q") === "旧记录";
         return HttpResponse.json(
-          cursor
+          cursor || searchOld
             ? {
+                total_count: searchOld ? 1 : 26,
                 items: [
                   {
                     ...active,
@@ -209,6 +212,7 @@ describe("application shell", () => {
                     ai_state: "FAILED",
                   },
                 ],
+                total_count: 26,
                 next_cursor: "next",
               },
         );
@@ -217,17 +221,22 @@ describe("application shell", () => {
     render(<App />);
     const overview = within(await screen.findByTestId("overview-page"));
     expect(await overview.findByRole("link", { name: /历史B站昵称/ })).toBeVisible();
+    expect(overview.getByRole("navigation", { name: "分页" })).toHaveTextContent(
+      "共 26 条 · 第 1 / 2 页",
+    );
+    await user.click(overview.getByRole("button", { name: "下一页" }));
+    expect(await overview.findByRole("link", { name: /旧场次平台昵称/ })).toBeVisible();
+    expect(overview.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 2 / 2 页");
     fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
       target: { value: "旧记录" },
     });
-    expect(overview.getByText("本页记录中没有匹配的直播")).toBeVisible();
-    await user.click(overview.getByRole("button", { name: "下一页" }));
     expect(await overview.findByRole("link", { name: /旧场次平台昵称/ })).toBeVisible();
+    expect(overview.queryByRole("navigation", { name: "分页" })).toBeNull();
     await user.click(overview.getByRole("button", { name: "清空搜索" }));
     fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
       target: { value: "B站历史分析" },
     });
-    expect(overview.getByRole("link", { name: /历史B站昵称/ })).toBeVisible();
+    expect(await overview.findByRole("link", { name: /历史B站昵称/ })).toBeVisible();
     expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
     await user.click(overview.getByRole("button", { name: "清空搜索" }));
     fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
@@ -241,7 +250,7 @@ describe("application shell", () => {
     await user.click(overview.getByRole("button", { name: "清空搜索" }));
     await user.click(overview.getByRole("button", { name: "B站" }));
     expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
-    expect(overview.getByRole("link", { name: /历史B站昵称/ })).toBeVisible();
+    expect(await overview.findByRole("link", { name: /历史B站昵称/ })).toBeVisible();
     expect(overview.queryByRole("button", { name: /刷新/ })).toBeNull();
   });
 

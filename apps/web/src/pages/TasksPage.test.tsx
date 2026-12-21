@@ -7,7 +7,7 @@ import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
 import { taskPlatform, compactTaskRange, taskUpdateLabeler } from "./taskPresentation";
 
-it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情", async () => {
+it("按平台搜索全部任务，翻页保留搜索，整行可进入详情", async () => {
   const user = userEvent.setup();
   const bili = {
     ...taskFixture,
@@ -29,10 +29,12 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
       const params = new URL(request.url).searchParams;
       if (params.get("state") === "FAILED")
         return HttpResponse.json({ items: [], next_cursor: null });
+      if (params.get("q") === "抖音")
+        return HttpResponse.json({ items: [dy], total_count: 1, next_cursor: null });
       return HttpResponse.json(
         params.has("cursor")
-          ? { items: [dy], next_cursor: null }
-          : { items: [bili], next_cursor: "next" },
+          ? { items: [dy], next_cursor: null, total_count: 26 }
+          : { items: [bili], next_cursor: "next", total_count: 26 },
       );
     }),
   );
@@ -60,8 +62,7 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   expect(first).toBeVisible();
   await user.click(list.getByLabelText("清空搜索"));
   await user.type(list.getByLabelText("搜索任务"), "抖音");
-  expect(list.getByText("没有匹配的任务")).toBeVisible();
-  await user.click(list.getByRole("button", { name: "下一页" }));
+  await waitFor(() => expect(list.queryByRole("button", { name: "下一页" })).toBeNull());
   const second = await list.findByRole("link", { name: /douyin.live/ });
   expect(second).toHaveAttribute("href", "/tasks/" + dy.id);
   expect(second.querySelector("svg rect[fill='#161823']")).toBeInTheDocument();
@@ -76,6 +77,54 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   expect(list.getByLabelText("状态筛选")).toHaveValue("");
 });
 
+it("列表使用已有数据展示部分产出，区分自动重试、人工核对和暂停", async () => {
+  const retry = {
+    ...taskFixture,
+    state: "RETRY_WAITING",
+    attempt_no: 2,
+    available_at: "2026-12-14T00:02:00Z",
+  };
+  const items = [
+    {
+      ...taskFixture,
+      id: "partial",
+      state: "PARTIAL_SUCCESS",
+      reason: "音频不可用",
+      missing_inputs: ["分片 #55"],
+      progress: 0.6,
+      context: { result_preview: "已完成前两段转写" },
+    },
+    { ...retry, id: "retry", reason: "转写超时" },
+    { ...retry, id: "manual", reason: "unknown_external_side_effect" },
+    { ...retry, id: "paused", control: "paused", reason: "user_paused" },
+    { ...taskFixture, id: "auth", state: "WAITING_AUTH", reason: "awaiting_authorization" },
+  ];
+  let extraRequests = 0;
+  server.use(
+    http.get("*/api/v1/tasks", () => HttpResponse.json({ items, next_cursor: null })),
+    http.get("*/api/v1/tasks/*", () => {
+      extraRequests++;
+      return HttpResponse.json({});
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  const [partial, automatic, manual, paused, auth] = await list.findAllByRole("link");
+  expect(partial).toHaveTextContent("音频不可用 · 缺失输入：分片 #55");
+  expect(partial).toHaveTextContent("已完成前两段转写");
+  expect(partial).toHaveTextContent("60%");
+  expect(automatic).toHaveTextContent("最早重试 2026/12/14 08:02:00");
+  expect(automatic).toHaveTextContent("2 次尝试");
+  expect(automatic).toHaveTextContent("转写超时");
+  expect(manual).toHaveTextContent("需先人工核对");
+  expect(paused).toHaveTextContent("恢复后将继续执行");
+  expect(auth).toHaveTextContent("完成对应的平台授权验证");
+  expect(list.getAllByText(/最早重试/)).toHaveLength(1);
+  expect(list.queryByText(/unknown_external_side_effect|user_paused|暂无已登记结果/)).toBeNull();
+  expect(extraRequests).toBe(0);
+});
+
 it("翻页等待时禁用重复请求，失败后保留已有任务并原地重试", async () => {
   const user = userEvent.setup();
   let release!: () => void;
@@ -86,7 +135,7 @@ it("翻页等待时禁用重复请求，失败后保留已有任务并原地重�
   server.use(
     http.get("*/api/v1/tasks", async ({ request }) => {
       if (!new URL(request.url).searchParams.has("cursor"))
-        return HttpResponse.json({ items: [taskFixture], next_cursor: "more" });
+        return HttpResponse.json({ items: [taskFixture], next_cursor: "more", total_count: 26 });
       requests++;
       await gate;
       if (requests === 1)
@@ -103,6 +152,7 @@ it("翻页等待时禁用重复请求，失败后保留已有任务并原地重�
         );
       return HttpResponse.json({
         items: [{ ...taskFixture, id: "added", kind: "douyin.live" }],
+        total_count: 26,
         next_cursor: null,
       });
     }),
@@ -111,6 +161,9 @@ it("翻页等待时禁用重复请求，失败后保留已有任务并原地重�
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
   const more = await list.findByRole("button", { name: "下一页" });
+  expect(list.getByRole("navigation", { name: "分页" })).toHaveTextContent(
+    "共 26 条 · 第 1 / 2 页",
+  );
   const first = list.getByRole("link", { name: /运行时模拟任务/ });
   expect(first.querySelector(".lucide-list-checks")?.parentElement).toHaveClass(
     "size-9",
@@ -293,16 +346,18 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   const summary = within(screen.getByRole("region", { name: "执行概况" }));
   expect(summary.queryByText("ai.fake")).toBeNull();
   expect(summary.queryByText("AI 模拟任务")).toBeNull();
-  expect(summary.getByText("42%")).toBeVisible();
-  expect(summary.getByText("最近更新", { exact: true })).toBeVisible();
-  expect(summary.getAllByText("2026/12/14 08:00:00")).toHaveLength(2);
-  expect(summary.getByText("可调度时间", { exact: true })).toBeVisible();
-  expect(summary.getByText("尚未开始")).toBeVisible();
-  const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
+  const status = screen.getByRole("region", { name: "任务状态" });
+  expect(within(status).getByText("42%")).toBeVisible();
   expect(
-    within(screen.getByRole("region", { name: "任务内容" })).getByText("未关联内容"),
-  ).toBeVisible();
-  expect(outputs.getByText("等待任务产出结果")).toBeVisible();
+    status.compareDocumentPosition(screen.getByRole("region", { name: "执行概况" })) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(summary.getByText("最近更新", { exact: true })).toBeVisible();
+  expect(summary.getByText("2026/12/14 08:00:00")).toBeVisible();
+  expect(summary.queryByText("可调度时间")).toBeNull();
+  expect(summary.getByText("尚未开始")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "任务内容" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "实际处理结果" })).toBeNull();
   expect(screen.getByText("第 0 版", { exact: true })).not.toBeVisible();
   await user.click(screen.getByText("技术详情"));
   expect(screen.getByText("ai.fake")).toBeVisible();
@@ -413,6 +468,10 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   await user.click(row);
   const content = within(await screen.findByRole("region", { name: "任务内容" }));
   expect(content.getByText("年度策略复盘")).toBeVisible();
+  expect(screen.getByTestId("task-detail-page").querySelector("header")).toHaveTextContent(
+    "B站 · 海风财经",
+  );
+  expect(screen.queryByRole("region", { name: "任务状态" })).toBeNull();
   expect(content.getByText(task.context.scope)).toBeVisible();
   expect(content.getByRole("link", { name: "查看直播详情" })).toHaveAttribute(
     "href",
@@ -484,7 +543,11 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
       const params = new URL(request.url).searchParams;
       requests.push(params);
       return HttpResponse.json({
-        items: items.filter((t) => !params.has("state") || t.state === params.get("state")),
+        items: items.filter(
+          (t) =>
+            (!params.has("state") || t.state === params.get("state")) &&
+            (!params.has("kind") || t.kind === params.get("kind")),
+        ),
         next_cursor: "more",
       });
     }),
@@ -509,7 +572,8 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   await user.selectOptions(list.getByLabelText("任务类型筛选"), "live_segment.correct");
   await user.selectOptions(list.getByLabelText("状态筛选"), "FAILED");
   await user.type(list.getByLabelText("搜索任务"), "海风");
-  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("直播逐字稿校对 海风"));
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("海风"));
+  expect(requests.at(-1)?.get("kind")).toBe("live_segment.correct");
   expect(requests.at(-1)?.get("state")).toBe("FAILED");
   expect(await list.findByRole("link")).toHaveAttribute("href", "/tasks/second");
 });
@@ -571,6 +635,11 @@ it.each([
   expect(screen.queryByRole("link", { name: "定位分片" })).toBeNull();
   expect(await screen.findByText("10 秒", { exact: true })).toBeVisible();
   expect(screen.queryByText("最近更新")).toBeNull();
+  const history = within(screen.getByRole("region", { name: "执行记录" }));
+  expect(history.queryByText("第 1 次尝试")).toBeNull();
+  expect(history.getByText("执行 ID")).not.toBeVisible();
+  await userEvent.setup().click(history.getByText("执行记录"));
+  expect(history.getByText("attempt")).toBeVisible();
 });
 
 it("失败原因与最新错误码突出展示，不将旧尝试时间当成任务耗时", async () => {
@@ -614,4 +683,82 @@ it("失败原因与最新错误码突出展示，不将旧尝试时间当成任�
   expect(screen.getByRole("alert")).toHaveTextContent("音频分片");
   expect(screen.getByRole("alert")).toHaveTextContent("输入不可用");
   expect(screen.getByRole("region", { name: "执行概况" })).not.toHaveTextContent("5 秒");
+});
+
+it("重试等待优先显示失败原因、计划时间，不显示空结果", async () => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        state: "RETRY_WAITING",
+        attempt_no: 1,
+        reason: "转写超时",
+        available_at: "2026-12-14T00:02:00Z",
+      }),
+    ),
+    http.get(endpoint + "/attempts", () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: "a",
+            state: "FAILED",
+            attempt_no: 1,
+            error_code: "TIMEOUT",
+            started_at: null,
+            ended_at: null,
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  renderDetail();
+  const status = await screen.findByRole("region", { name: "任务状态" });
+  expect(status).toHaveTextContent("转写超时");
+  expect(status).toHaveTextContent("最早重试时间：2026/12/14 08:02:00");
+  await waitFor(() => expect(status).toHaveTextContent("TIMEOUT"));
+  expect(screen.queryByRole("region", { name: "实际处理结果" })).toBeNull();
+  expect(screen.queryByText("暂无进度")).toBeNull();
+});
+
+it("部分完成时保留已有结果并在摘要前说明缺失输入", async () => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        state: "PARTIAL_SUCCESS",
+        kind: "live_segment.classify_entities",
+        progress: 0.6,
+        missing_inputs: ["分片 3"],
+        context: { result_summary: "登记 2 个实体关联" },
+      }),
+    ),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("分片 3");
+  expect(within(alert).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "60");
+  const summary = screen.getByText("登记 2 个实体关联");
+  expect(summary).toBeVisible();
+  expect(alert.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "实体识别结果" })).toBeVisible();
+});
+
+it("外部调用结果未知时要求先核对，不承诺自动重试时间", async () => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        state: "RETRY_WAITING",
+        attempt_no: 1,
+        reason: "unknown_external_side_effect",
+      }),
+    ),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const status = await screen.findByRole("region", { name: "任务状态" });
+  expect(status).toHaveTextContent("需先人工核对");
+  expect(status).not.toHaveTextContent(/重试时间|系统重试|unknown_external_side_effect/);
 });

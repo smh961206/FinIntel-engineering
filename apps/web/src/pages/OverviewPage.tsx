@@ -58,23 +58,10 @@ export function OverviewPage() {
   const to = invalidRange ? undefined : endOfDayExclusive(toDate);
   const dateFilterActive = !!fromDate || !!toDate;
   const activeSessions = useLiveSessions({ limit: 100 });
-  const sessions = useLiveSessions({
-    q: serverQuery,
-    ...(from ? { from } : {}),
-    ...(to ? { to } : {}),
-  });
-  const pagination = useCursorPagination(
-    "overview.recent.page",
-    JSON.stringify([search, site, fromDate, toDate]),
-    sessions.data?.pages.length ?? 0,
-    sessions,
-  );
-  const rows = liveSessionPageRows(sessions.data?.pages ?? [], pagination.page);
   const activeRows = useMemo(
     () => liveSessionRows(activeSessions.data?.pages ?? []),
     [activeSessions.data],
   );
-  const names = new Map(monitors.data?.map((monitor) => [sourceKey(monitor), monitor.name]));
   // 当前账号的确认开播状态决定直播区，只有实际存在的有效场次才链接到详情。
   const active = new Map<string, Session>();
   for (const row of activeRows) {
@@ -88,7 +75,25 @@ export function OverviewPage() {
       active.set(key, row);
   }
   const liveMonitors = (monitors.data ?? []).filter((monitor) => monitor.state === "LIVE");
-  const featuredIds = new Set(liveMonitors.map((monitor) => active.get(sourceKey(monitor))?.id));
+  const featuredIds = liveMonitors
+    .flatMap((monitor) => {
+      const session = active.get(sourceKey(monitor));
+      return session ? [session.id] : [];
+    })
+    .sort();
+  const sessions = useLiveSessions({
+    ...(serverQuery ? { q: serverQuery } : {}),
+    ...(site !== "all" ? { platform: site } : {}),
+    ...(featuredIds.length ? { exclude_id: featuredIds } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+  });
+  const pagination = useCursorPagination(
+    "overview.recent.page",
+    JSON.stringify([search, site, fromDate, toDate]),
+    sessions,
+  );
+  const rows = liveSessionPageRows(sessions.data?.pages ?? [], pagination.page);
   const live = liveMonitors.filter((monitor) => {
     const session = active.get(sourceKey(monitor));
     return (
@@ -109,12 +114,14 @@ export function OverviewPage() {
     "overview.active.page",
     JSON.stringify([search, site]),
   );
+  const preview = sessions.isPlaceholderData || search.trim() !== serverQuery;
   const groups = new Map<string, Session[]>();
   for (const row of rows) {
     if (
-      featuredIds.has(row.id) ||
-      (site !== "all" && row.platform !== site) ||
-      !matchesLiveSession(row, query, names.get(sourceKey(row)))
+      (preview || pagination.controls.total == null) &&
+      (featuredIds.includes(row.id) ||
+        (site !== "all" && row.platform !== site) ||
+        !matchesLiveSession(row, query))
     )
       continue;
     const date = formatBeijingTime(row.detected_at).slice(0, 10);
@@ -285,19 +292,19 @@ export function OverviewPage() {
               title={
                 query || site !== "all" || dateFilterActive
                   ? "本页记录中没有匹配的直播"
-                  : rows.length
+                  : featuredIds.length
                     ? "暂无其他直播记录"
                     : "暂无直播记录"
               }
               description={
                 query || site !== "all" || dateFilterActive
                   ? "请尝试其他关键词或筛选条件。"
-                  : rows.length
+                  : featuredIds.length
                     ? "开播场次已在正在直播中展示。"
                     : "发现直播并创建会话后，会在这里显示。"
               }
               action={
-                !query && site === "all" && !dateFilterActive && !rows.length ? (
+                !query && site === "all" && !dateFilterActive && !featuredIds.length ? (
                   <Link to="/creators" className="text-xs text-accent hover:underline">
                     管理关注的博主
                   </Link>
@@ -321,7 +328,7 @@ export function OverviewPage() {
             ))}
           </div>
         )}
-        <Pagination sticky {...pagination.controls} />
+        {!preview && <Pagination sticky {...pagination.controls} />}
       </section>
     </div>
   );

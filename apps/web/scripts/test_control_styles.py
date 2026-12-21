@@ -1,0 +1,125 @@
+"""合成数据下核对直播、博主筛选和直播工作区页签的实际样式。"""
+
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import Locator, Route, expect, sync_playwright
+from test_web_optimizations import fixture_state
+
+
+def selected_style(group: Locator) -> dict[str, str]:
+    selected = group.get_by_role("button", pressed=True)
+    expect(selected).to_have_count(1)
+    return selected.evaluate("""button => {
+      const style = getComputedStyle(button);
+      const group = button.parentElement;
+      const probe = document.createElement("span");
+      probe.style.color = "var(--fi-accent)";
+      group.append(probe);
+      const accent = getComputedStyle(probe).color;
+      probe.remove();
+      if (style.color !== accent || group.scrollWidth > group.clientWidth + 1)
+        throw new Error(group.ariaLabel + " 选中颜色或宽度异常");
+      return {color:style.color, background:style.backgroundColor, shadow:style.boxShadow,
+        height:style.height, radius:style.borderRadius, padding:style.padding, font:style.font,
+        surface:getComputedStyle(group).backgroundColor};
+    }""")
+
+
+def verify(bundle: Path) -> None:
+    data = fixture_state()
+    fixtures = data["fixtures"]
+    session = data["detail"]
+    path = "/live/" + session["id"]
+    detail = "/api/v1/live-sessions/" + session["id"]
+    content = "/api/v1/contents/" + session["content_id"]
+    empty = {"items": [], "next_cursor": None, "total_count": 0}
+    api = {
+        "/api/v1/session": fixtures["sessionFixture"],
+        "/api/v1/health": fixtures["healthFixture"],
+        "/api/v1/snapshot": fixtures["snapshotFixture"],
+        "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
+        "/api/v1/creators": {**empty, "accounts": []},
+        "/api/v1/live-monitors": {"items": []},
+        "/api/v1/live-sessions": empty,
+        detail: session,
+        detail + "/playback": {"session_id": session["id"], "items": []},
+        content + "/transcript": {"items": [], "next_cursor": None},
+    }
+    errors = []
+
+    def intercept(route: Route) -> None:
+        url = urlsplit(route.request.url)
+        asset = (bundle / url.path.lstrip("/")).resolve()
+        if url.netloc != "controls.invalid" or route.request.method != "GET":
+            route.abort()
+        elif url.path in ("/live", "/creators", path):
+            route.fulfill(path=bundle / "index.html")
+        elif url.path.startswith("/assets/") and asset.is_relative_to(bundle):
+            route.fulfill(path=asset)
+        elif url.path in api:
+            route.fulfill(json=api[url.path])
+        elif url.path in (
+            "/api/v1/stream",
+            content + "/timeline",
+            "/favicon.ico",
+            "/favicon.svg",
+        ):
+            route.fulfill(status=204)
+        else:
+            errors.append(url.path)
+            route.abort()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome", chromium_sandbox=True)
+        try:
+            for theme in ("light", "dark"):
+                page = browser.new_page(
+                    color_scheme=theme, reduced_motion="reduce", service_workers="block"
+                )
+                page.route("**/*", intercept)
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                for width in (1440, 320):
+                    page.set_viewport_size({"width": width, "height": 800})
+                    styles = []
+                    for route, group, name in (
+                        ("/live", "筛选监控账号", "未开播"),
+                        ("/creators", "筛选博主", "已启用"),
+                        (path, "切换工作区", "时间轴"),
+                    ):
+                        page.goto("https://controls.invalid" + route)
+                        controls = page.get_by_role("group", name=group)
+                        button = controls.get_by_role("button", name=name, exact=True)
+                        if route == path:
+                            controls.get_by_role("button", name="逐字稿").press("Home")
+                            expect(button).to_be_focused()
+                        else:
+                            button.click()
+                        expect(button).to_have_attribute("aria-pressed", "true")
+                        styles.append(selected_style(controls))
+                        assert page.evaluate(
+                            "document.documentElement.scrollWidth <= innerWidth"
+                        )
+                    live, creators, tabs = styles
+                    assert live == creators, styles
+                    assert (
+                        live["surface"] != live["background"]
+                        and live["shadow"] != "none"
+                    )
+                    assert tabs["color"] == live["color"] and tabs["shadow"] == "none"
+                    assert tabs["background"] not in (
+                        live["background"],
+                        "rgba(0, 0, 0, 0)",
+                    )
+                    assert not errors, errors
+                    print(
+                        theme, width, live["color"], "筛选样式、内容页签与键盘焦点通过"
+                    )
+                page.close()
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]).resolve())

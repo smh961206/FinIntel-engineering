@@ -96,6 +96,14 @@ async def scenario() -> None:
             assert result.status_code == 200, result.text
             draft = result.json()
             assert draft["state"] == "draft"
+            first = (await client.get(path + "/versions", params={"limit": 1})).json()
+            second = (
+                await client.get(
+                    path + "/versions", params={"limit": 1, "cursor": first["next_cursor"]}
+                )
+            ).json()
+            assert first["total_count"] == second["total_count"] == versions["total_count"] + 1
+            assert second["items"][0]["id"] == base["id"]
             assert draft["revision"] == base["revision"] + 1
             assert draft["output_schema"] == base["output_schema"]
             assert draft["change_reason"] == "临时测试"

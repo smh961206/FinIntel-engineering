@@ -820,6 +820,14 @@ class LivePoll:
             reason = "ERROR"
             diagnostic = exc.reason
         except (ValueError, OSError) as exc:
+            # 异常正文、文件名和 URL 可能包含凭据，只记录类型和系统错误号。
+            logging.getLogger(__name__).warning(
+                "直播读取异常 platform=%s account=%s type=%s errno=%s",
+                self.platform,
+                a.id,
+                type(exc).__name__,
+                exc.errno if isinstance(exc, OSError) and isinstance(exc.errno, int) else None,
+            )
             reason = "ERROR"
             diagnostic = "READ_INVALID" if isinstance(exc, ValueError) else "READ_FAILED"
         if reason:
@@ -1049,8 +1057,9 @@ class LivePoll:
                     # 退避超过录制守卫的有效期而停止。空闲房间仍有更宽的退避。
                     tracking = bool(session_data.get("session_id"))
                     wait = transient_poll_wait(errors, self.period, tracking, diagnostic)
-                elif reason == "ERROR" and errors >= 4:
-                    reason = "PAUSED"
+                elif reason == "ERROR" and not delay:
+                    # 普通读取失败不永久停检。平台限频与授权复核的明确等待时间优先。
+                    wait = min(wait, 10 if session_data.get("session_id") else 300)
             cursor.next_poll_at = (
                 None
                 if reason in ("PAUSED", "VERIFY", "BINDING")
@@ -1168,7 +1177,14 @@ class LivePoll:
                     and c.cursor_data.get("revision") == a.room_binding_revision
                     and c.cursor_data.get("diagnostic") == "SESSION_UNKNOWN"
                 )
-                return verified or direct_retry
+                # 兼容旧版连续读取失败留下的暂停，不触碰权限或验证暂停。
+                retry_read = (
+                    c.cursor_data.get("revision") == a.room_binding_revision
+                    and c.cursor_data.get("reason") == "PAUSED"
+                    and c.cursor_data.get("diagnostic") == "READ_FAILED"
+                    and c.next_poll_at is None
+                )
+                return verified or direct_retry or retry_read
 
             if any(
                 c

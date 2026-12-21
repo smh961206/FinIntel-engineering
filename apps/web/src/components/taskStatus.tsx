@@ -1,5 +1,5 @@
 import type { Task } from "../api/tasks";
-import { controlLabels } from "../pages/taskPresentation";
+import { controlLabels, terminalTaskStates } from "../pages/taskPresentation";
 import { StatusBadge } from "./ui/badge";
 
 export const taskStateLabels: Record<Task["state"], string> = {
@@ -15,13 +15,6 @@ export const taskStateLabels: Record<Task["state"], string> = {
   CANCELLED: "已取消",
   SUCCESS: "成功",
 };
-
-export const terminalTaskStates: readonly Task["state"][] = [
-  "SUCCESS",
-  "PARTIAL_SUCCESS",
-  "FAILED",
-  "CANCELLED",
-];
 
 export function TaskStatusBadge({
   state,

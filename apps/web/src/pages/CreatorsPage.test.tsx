@@ -1,9 +1,13 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
 import { App } from "../App";
+import { SessionProvider } from "../session/SessionProvider";
+import { BatchManagement } from "./CreatorOperations";
 import type { Account, Creator } from "../api/creators";
 import { credentialPageFixture, healthFixture, sessionFixture } from "../test/fixtures";
 import { server } from "../test/server";
@@ -210,6 +214,8 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   window.history.replaceState({}, "", "/creators");
   render(<App />);
   const record = within(await screen.findByRole("article", { name: "海风" }));
+  expect(screen.queryByRole("button", { name: "批量管理" })).toBeNull();
+  expect(screen.getByRole("button", { name: "添加博主" })).toBeVisible();
   const bili = record.getByRole("group", { name: /B站/ });
   const dy = record.getByRole("group", { name: /抖音/ });
   expect(bili).toHaveTextContent("UID · 12345678");
@@ -245,7 +251,7 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   const user = userEvent.setup();
   await user.type(screen.getByRole("textbox", { name: "搜索博主" }), "sea");
   await user.click(screen.getByRole("button", { name: "已启用" }));
-  await user.click(within(bili).getByRole("link", { name: "查看B站账号设置" }));
+  await user.click(await screen.findByRole("link", { name: "查看B站账号设置" }));
   await waitFor(() => expect(document.getElementById("account-" + second.id)).toHaveFocus());
   expect(screen.getByText("抖音号 · sea.77")).toBeVisible();
   expect(screen.getByText("UID · 12345678")).toBeVisible();
@@ -472,13 +478,23 @@ it("按账号 ID 搜索、筛选未绑定档案并一键重置", async () => {
     active: false,
   };
   server.use(
-    http.get(base, () =>
-      HttpResponse.json({
-        items: [creator, inactive],
+    http.get(base, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const status = params.get("status");
+      const items = [creator, inactive].filter(
+        (row) =>
+          status !== "expired" &&
+          (!params.get("q") || row.id === creator.id) &&
+          (status !== "disabled" || !row.active) &&
+          (status !== "unbound" || row.id !== creator.id),
+      );
+      return HttpResponse.json({
+        items,
+        total_count: items.length,
         accounts: [{ ...account, douyin_handle: "sea.77", platform_nickname: "投资日记" }],
         next_cursor: null,
-      }),
-    ),
+      });
+    }),
   );
   window.history.replaceState({}, "", "/creators");
   render(<App />);
@@ -488,17 +504,17 @@ it("按账号 ID 搜索、筛选未绑定档案并一键重置", async () => {
   await user.clear(input);
   await user.type(input, "SEA.77");
   expect(await screen.findByRole("link", { name: /海风/ })).toBeVisible();
-  expect(screen.queryByRole("link", { name: /山林/ })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("link", { name: /山林/ })).not.toBeInTheDocument());
   await user.clear(input);
   await user.type(input, "SEC-TEST");
   expect(await screen.findByRole("link", { name: /海风/ })).toBeVisible();
-  expect(screen.queryByRole("link", { name: /山林/ })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("link", { name: /山林/ })).not.toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "未绑定" }));
-  expect(screen.getByText("没有匹配的博主")).toBeVisible();
+  expect(await screen.findByText("没有匹配的博主")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "清除筛选" }));
   expect(input).toHaveValue("");
   await user.click(screen.getByRole("button", { name: "已停用" }));
-  expect(screen.getByRole("link", { name: /山林/ })).toBeVisible();
+  expect(await screen.findByRole("link", { name: /山林/ })).toBeVisible();
   expect(screen.queryByRole("link", { name: /海风/ })).not.toBeInTheDocument();
 });
 
@@ -738,9 +754,10 @@ it("抖音卡片仅保留公开抖音号和房间号复制，不展示头像、�
   window.history.replaceState({}, "", "/creators/" + creator.id);
   render(<App />);
   const card = within(await screen.findByRole("article"));
-  const links = card.getAllByRole("link");
-  expect(links).toHaveLength(1);
-  expect(links[0]).toHaveAttribute("href", `/glossary/${creator.id}`);
+  expect(card.queryByRole("link")).toBeNull();
+  const glossary = screen.getByRole("link", { name: "专用词库" });
+  expect(glossary.closest("header")).not.toBeNull();
+  expect(glossary).toHaveAttribute("href", `/glossary/${creator.id}`);
   expect(card.queryByText(/旧昵称|UID|sec-test|刷新平台资料|更多账号信息/)).toBeNull();
   expect(document.querySelector("article img")).toBeNull();
   expect(card.getByText("333")).toBeVisible();
@@ -1104,50 +1121,63 @@ it.each([["关闭直播监控", "本场结束后关闭", "disable"]])(
   },
 );
 
-it.each(["关闭直播监控", "停用博主"])("批量%s先预览，跳过录制并独立报告失败", async (label) => {
-  const user = userEvent.setup();
-  const items = ["甲", "乙", "丙"].map((name, i) => ({
-    ...creator,
-    name,
-    id: creator.id.slice(0, -1) + String(i),
-    live_platform: "douyin",
-    revision: i,
-  }));
-  const accounts = items.map((row, i) => ({
-    ...account,
-    id: account.id.slice(0, -1) + String(i),
-    creator_id: row.id,
-    live_enabled: true,
-    recording_session_id: i === 2 ? creator.id : null,
-  }));
-  const calls: string[] = [];
-  const suffix = label === "停用博主" ? "" : "/live-platform";
-  server.use(
-    http.get(base, () => HttpResponse.json({ items, accounts, next_cursor: null })),
-    http.patch(base + "/:id" + suffix, async ({ params, request }) => {
-      const row = items.find((r) => r.id === params.id);
-      if (!row) throw new Error("未选中该博主");
-      calls.push(row.name);
-      expect(request.headers.get("If-Match")).toBe(
-        '"creator-revision-' + String(row.revision) + '"',
-      );
-      expect(await request.json()).toEqual(suffix ? { account_id: null } : { active: false });
-      return row.name === "甲" ? HttpResponse.error() : HttpResponse.json(row);
-    }),
-  );
-  window.history.replaceState({}, "", "/creators");
-  render(<App />);
-  await screen.findByRole("article", { name: "甲" });
-  await user.click(screen.getByRole("button", { name: "批量管理" }));
-  await user.click(screen.getByRole("button", { name: label }));
-  expect(screen.getByRole("checkbox", { name: "选择丙" })).toBeDisabled();
-  await user.click(screen.getByRole("checkbox", { name: /全选可操作/ }));
-  await user.click(screen.getByRole("button", { name: "下一步（2）" }));
-  expect(calls).toEqual([]);
-  await user.click(screen.getByRole("button", { name: "确认" + label + "（2）" }));
-  expect(await screen.findByText("成功 1 项，未完成 1 项。")).toBeVisible();
-  expect(calls).toEqual(["甲", "乙"]);
-});
+it.each(["关闭直播监控", "停用博主"])(
+  "独立测试保留的批量%s组件，跳过录制并独立报告失败",
+  async (label) => {
+    const user = userEvent.setup();
+    const items: Creator[] = ["甲", "乙", "丙"].map((name, i) => ({
+      ...creator,
+      name,
+      id: creator.id.slice(0, -1) + String(i),
+      live_platform: "douyin",
+      revision: i,
+    }));
+    const accounts = items.map((row, i) => ({
+      ...account,
+      id: account.id.slice(0, -1) + String(i),
+      creator_id: row.id,
+      live_enabled: true,
+      recording_session_id: i === 2 ? creator.id : null,
+    }));
+    const calls: string[] = [];
+    const suffix = label === "停用博主" ? "" : "/live-platform";
+    server.use(
+      http.patch(base + "/:id" + suffix, async ({ params, request }) => {
+        const row = items.find((r) => r.id === params.id);
+        if (!row) throw new Error("未选中该博主");
+        calls.push(row.name);
+        expect(request.headers.get("If-Match")).toBe(
+          '"creator-revision-' + String(row.revision) + '"',
+        );
+        expect(await request.json()).toEqual(suffix ? { account_id: null } : { active: false });
+        return row.name === "甲" ? HttpResponse.error() : HttpResponse.json(row);
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <SessionProvider>
+            <BatchManagement
+              items={items.map((row) => ({
+                row,
+                accounts: accounts.filter((item) => item.creator_id === row.id),
+              }))}
+            />
+          </SessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "批量管理" }));
+    await user.click(screen.getByRole("button", { name: label }));
+    expect(screen.getByRole("checkbox", { name: "选择丙" })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /全选可操作/ }));
+    await user.click(screen.getByRole("button", { name: "下一步（2）" }));
+    expect(calls).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "确认" + label + "（2）" }));
+    expect(await screen.findByText("成功 1 项，未完成 1 项。")).toBeVisible();
+    expect(calls).toEqual(["甲", "乙"]);
+  },
+);
 
 it("未执行提醒跳转详情并按北京时间显示下播操作记录", async () => {
   const user = userEvent.setup();
@@ -1216,6 +1246,16 @@ it("录制阻止归档和本账号解绑，不影响另一平台，点按仅重�
   window.history.replaceState({}, "", "/creators/" + creator.id);
   render(<App />);
   const button = (name: string) => screen.getByRole("button", { name });
+  await screen.findByRole("button", { name: "删除B站账号" });
+  const cards = screen.getAllByRole("article");
+  expect(cards).toHaveLength(2);
+  for (const card of cards) {
+    expect(within(card).queryByText("专用词库")).toBeNull();
+  }
+  expect(screen.getByRole("link", { name: "专用词库" })).toHaveAttribute(
+    "href",
+    `/glossary/${creator.id}`,
+  );
   await screen.findByRole("button", { name: "删除博主" });
   for (const name of ["删除博主", "删除抖音账号"]) {
     expect(button(name)).toHaveAttribute("aria-disabled", "true");
@@ -1268,4 +1308,70 @@ it("解绑确认时新增未结费用，自动刷新并阻止重复删除", asyn
     ),
   );
   expect(writes).toBe(1);
+});
+
+it("平台账号独立保存自动处理，校对可跳过，关闭转写联动关闭分段", async () => {
+  const user = userEvent.setup();
+  let saved: Account = {
+    ...account,
+    live_enabled: true,
+    room_binding_state: "VERIFIED",
+    web_rid: "123",
+  };
+  server.use(
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [saved], next_cursor: null })),
+    http.patch("*/api/v1/accounts/" + account.id, async ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe('"account-revision-3"');
+      expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
+      const update = await request.json();
+      expect(update).toEqual({
+        live_ai: {
+          revision: 0,
+          asr: true,
+          correction: false,
+          reading: true,
+          session_cny: "1.2",
+          day_cny: "3",
+          month_cny: "30",
+        },
+      });
+      saved = {
+        ...saved,
+        live_ai: {
+          revision: 1,
+          asr: true,
+          correction: false,
+          reading: true,
+          session_cny: "1.2",
+          day_cny: "3",
+          month_cny: "30",
+        },
+      };
+      return HttpResponse.json(saved);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  await user.click(await screen.findByText("直播自动处理"));
+  const toggle = (name: string) => screen.getByRole("switch", { name: "抖音自动" + name });
+  expect(toggle("校对")).toBeDisabled();
+  await user.click(toggle("转写"));
+  await user.click(toggle("语义分段"));
+  const save = screen.getByRole("button", { name: "保存自动处理" });
+  expect(save).toBeDisabled();
+  for (const [period, amount] of [
+    ["单场", "1.2"],
+    ["单日", "3"],
+    ["单月", "30"],
+  ] as const) {
+    const field = screen.getByLabelText("抖音" + period + "预算");
+    await user.clear(field);
+    await user.type(field, amount);
+  }
+  await user.click(save);
+  expect(await screen.findByText("转写 · 语义分段")).toBeVisible();
+  await user.click(screen.getByText("直播自动处理"));
+  await user.click(toggle("转写"));
+  expect(toggle("语义分段")).toHaveAttribute("aria-checked", "false");
 });

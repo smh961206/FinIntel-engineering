@@ -8,7 +8,7 @@
 | AT-002 | 五场同时直播 | POC-01, M1-02 | PASS（POC-01 合成媒体/session范围） |
 | AT-003 | 短暂断流后恢复 | POC-01, M1-02 | PASS（POC-01 合成媒体/同session/arm64容器范围） |
 | AT-004 | ASR 故障 | M1-03 | NOT_RUN |
-| AT-005 | 下播 | M1-04, M3-04 | NOT_RUN |
+| AT-005 | 下播 | M1-04, M1-07, M3-04 | NOT_RUN |
 | AT-006 | 发布视频 | M2-01 | NOT_RUN |
 | AT-007 | 重复发现或提交 | M2-01 | NOT_RUN |
 | AT-008 | 财经公告图文 | M2-03 | NOT_RUN |

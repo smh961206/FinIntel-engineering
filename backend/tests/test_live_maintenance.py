@@ -80,3 +80,43 @@ def test_worker_stages_are_independent(tmp_path: Path) -> None:
             entities.assert_not_awaited()
 
     asyncio.run(run())
+
+
+def test_account_scanner_recovers_failed_page_without_blocking_other_accounts(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from unittest.mock import MagicMock
+
+    from finintel.live_maintenance import account_scanner
+
+    async def run() -> None:
+        first, second, page = uuid4(), uuid4(), uuid4()
+        calls: list[tuple[UUID, UUID | None]] = []
+
+        async def process(session: UUID, after: UUID | None) -> UUID | None:
+            calls.append((session, after))
+            if session == first:
+                if after is None:
+                    return page
+                if len(calls) == 3:
+                    raise OSError("不应记录的任务正文")
+            return None
+
+        runtime = Mock(spec=TaskRuntime)
+        runtime.database = MagicMock()
+        scan = account_scanner(runtime, "asr", process)
+        with patch("finintel.live_maintenance.eligible_page", return_value=([first, second], None)):
+            for _ in range(3):
+                await scan(None)
+        assert calls == [
+            (first, None),
+            (second, None),
+            (first, page),
+            (second, None),
+            (first, page),
+            (second, None),
+        ]
+
+    asyncio.run(run())
+    assert "OSError" in caplog.text
+    assert "不应记录的任务正文" not in caplog.text

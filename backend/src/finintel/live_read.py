@@ -38,6 +38,7 @@ from finintel.db.models import (
     ResourceRevision,
     Task,
 )
+from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
@@ -69,6 +70,23 @@ RECORDING_STATE_LABELS = {
 }
 
 
+_MONITOR_FAILURES = {
+    "READ_FAILED": "读取直播状态失败",
+    "READ_INVALID": "直播状态数据格式异常",
+    "INVALID_RESPONSE": "平台响应异常",
+    "NAV_TIMEOUT": "请求超时",
+    "SERVER_ERROR": "平台服务异常",
+    "NETWORK_INTERRUPTED": "网络中断",
+    "NO_RESPONSE": "平台未响应",
+    "OFFLINE_UNCONFIRMED": "尚未确认下播",
+    "STATUS_UNKNOWN": "平台未返回明确直播状态",
+    "REFLOW_UNKNOWN": "备用接口未确认直播状态",
+    "PERMISSION_DENIED": "访问权限被拒绝",
+    "SESSION_STALE": "授权会话已失效",
+    "SESSION_UNKNOWN": "授权状态待确认",
+}
+
+
 class LiveMonitor(BaseModel):
     account_id: UUID
     creator_id: UUID
@@ -93,6 +111,8 @@ class LiveMonitor(BaseModel):
     checked_at: AwareDatetime | None
     last_success_at: AwareDatetime | None
     next_poll_at: AwareDatetime | None
+    failure_detail: str | None = None
+    consecutive_failures: int = Field(default=0, ge=0)
 
 
 class LiveMonitorPage(BaseModel):
@@ -181,6 +201,10 @@ async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
                     platform=account.platform,
                     state=cursor.state if cursor and not reason else "UNKNOWN",
                     reason=reason,
+                    failure_detail=_MONITOR_FAILURES.get(data.get("diagnostic") or "")
+                    if reason in ("ERROR", "PAUSED")
+                    else None,
+                    consecutive_failures=data.get("errors", 0),
                     checked_at=data.get("checked"),
                     last_success_at=cursor.last_success_at if cursor else None,
                     next_poll_at=cursor.next_poll_at if cursor else None,
@@ -242,6 +266,7 @@ class SessionDetail(SessionView):
 
 
 class SessionPage(BaseModel):
+    total_count: int = Field(ge=0)
     items: list[SessionView]
     next_cursor: str | None
 
@@ -843,6 +868,48 @@ def confirmed_elapsed(
     return max(0, last - first)
 
 
+ListState = Literal["ACTIVE", "CLOSED", "INTERRUPTED", "recorded", "recording_error"]
+
+
+async def _filter_sessions(
+    db: AsyncSession, query: Select[*tuple[Any, ...]], state: ListState, latest: Any, duration: Any
+) -> Select[*tuple[Any, ...]]:
+    if state == "ACTIVE":
+        return query.where(LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")))
+    if state == "recorded":
+        # 仅未登记尾片可能由 _session_view 补足已确认时长。
+        candidates = query.where(
+            ~latest.c.registered,
+            or_(
+                latest.c.state.in_(("RECORDING", "STOPPING")),
+                and_(
+                    latest.c.state == "STOPPED", latest.c.run_info["deferred_archive"].is_not(None)
+                ),
+            ),
+        )
+        extra = [row.id for row in await sessions(db, candidates) if row.recorded_ms > 0]
+        return query.where(or_(duration > 0, LiveSession.id.in_(extra)))
+    if state == "recording_error":
+        errors = ("FAILED", "INTERRUPTED", "PERMISSION_REVIEW")
+        failures = query.where(latest.c.state.in_(errors))
+        # 等待自动续录和已恢复的尾片不属于异常，复用列表投影，避免复制重试规则。
+        candidates = failures.where(
+            or_(
+                LiveSession.state == "ACTIVE",
+                and_(
+                    LiveSession.state == "CLOSED",
+                    latest.c.state == "INTERRUPTED",
+                    latest.c.run_info["video_tail_recovery"].is_not(None),
+                ),
+            )
+        )
+        omit = [
+            row.id for row in await sessions(db, candidates) if row.recording_state not in errors
+        ]
+        return failures.where(LiveSession.id.not_in(omit))
+    return query.where(LiveSession.state == state)
+
+
 def build_live_router(
     database: Database, require_session: Callable[..., Awaitable[Any]]
 ) -> APIRouter:
@@ -855,6 +922,9 @@ def build_live_router(
 
     @router.get("/live-sessions", operation_id="listLive")
     async def list_live(
+        state: ListState | None = None,
+        platform: Literal["bilibili", "douyin"] | None = None,
+        exclude_id: Annotated[list[UUID] | None, Query(max_length=100)] = None,
         creator_id: UUID | None = None,
         since: Annotated[AwareDatetime | None, Query(alias="from")] = None,
         to: AwareDatetime | None = None,
@@ -865,6 +935,10 @@ def build_live_router(
         latest = _latest_run_query()
         duration = _recorded_duration_query()
         query = session_query(latest, duration)
+        if platform:
+            query = query.where(PlatformAccount.platform == platform)
+        if exclude_id:
+            query = query.where(LiveSession.id.not_in(exclude_id))
         if since and to and since >= to:
             raise HTTPException(422, "时间范围无效")
         if creator_id:
@@ -876,6 +950,10 @@ def build_live_router(
         if (search := live_search_filter(q, latest, duration)) is not None:
             query = query.where(search)
         async with database.session() as db:
+            await page_snapshot(db)
+            if state:
+                query = await _filter_sessions(db, query, state, latest, duration)
+            total = await count_matches(db, query)
             if cursor:
                 detected = await db.scalar(
                     select(LiveSession.detected_at).where(LiveSession.id == cursor)
@@ -887,7 +965,9 @@ def build_live_router(
                 )
             rows = await sessions(db, query.limit(limit + 1))
         return SessionPage(
-            items=rows[:limit], next_cursor=str(rows[limit - 1].id) if len(rows) > limit else None
+            total_count=total,
+            items=rows[:limit],
+            next_cursor=str(rows[limit - 1].id) if len(rows) > limit else None,
         )
 
     @router.get("/live-sessions/{session_id}", operation_id="getLive")

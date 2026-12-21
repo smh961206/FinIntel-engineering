@@ -1,3 +1,5 @@
+import { SegmentedControl } from "../components/ui/segmented-control";
+import { PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
@@ -5,7 +7,18 @@ import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import { Layers, List, Pause, Play, Plus, RotateCcw, Search, Square, X } from "lucide-react";
+import {
+  Layers,
+  List,
+  ListChecks,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Search,
+  Square,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -25,7 +38,7 @@ import {
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { EmptyState, ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
-import { taskStateLabels, TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
+import { taskStateLabels, TaskStatusBadge } from "../components/taskStatus";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/select";
@@ -45,9 +58,8 @@ import {
   DialogTrigger,
 } from "../components/ui/dialog";
 import {
-  controlLabels,
+  terminalTaskStates,
   taskKinds,
-  taskPlatform,
   taskSource,
   taskStateGroups,
   taskTitle,
@@ -56,7 +68,6 @@ import { Input } from "../components/ui/input";
 import { useLayoutStore } from "../stores/layoutStore";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
-import { formatBeijingTime } from "../lib/utils";
 import { TaskCreateSheet } from "./TaskCreateSheet";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
@@ -105,18 +116,16 @@ function TaskListPage() {
   const [kind, setKind] = useTabState("tasks.kind", "");
   const [search, setSearch] = useTabState("tasks.search", "");
   const query = search.trim().toLowerCase();
-  const keyword = useDebouncedValue(search.trim(), 220);
-  // 接口按空白拆分关键词，同时检索中文类型名；本页再按 kind 排除同名标题。
-  const typePrefix = taskKinds[kind] ? `${taskKinds[kind]} ` : "";
-  const serverQuery = (typePrefix + keyword).trim().slice(0, 200);
+  const serverQuery = useDebouncedValue(search.trim(), 220);
   const tasksQuery = useInfiniteQuery({
-    queryKey: [...queryKeys.tasks, "list", state, serverQuery],
+    queryKey: [...queryKeys.tasks, "list", state, kind, serverQuery],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
       listTasks({
         limit: 25,
         signal,
         ...(pageParam === null ? {} : { cursor: pageParam }),
+        ...(kind ? { kind } : {}),
         ...(state === "" ? {} : { state }),
         ...(serverQuery ? { q: serverQuery } : {}),
       }),
@@ -126,36 +135,9 @@ function TaskListPage() {
   const pagination = useCursorPagination(
     "tasks.page",
     JSON.stringify([state, kind, search]),
-    tasksQuery.data?.pages.length ?? 0,
     tasksQuery,
   );
-  const uniqueItems = cursorPageItems(tasksQuery.data?.pages ?? [], pagination.page);
-
-  const matches = uniqueItems.filter((task) => {
-    if (kind && task.kind !== kind) return false;
-    const platform = task.context?.platform ?? taskPlatform(task.kind);
-    const fields = [
-      `#${task.id}`,
-      task.kind,
-      taskTitle(task.kind),
-      task.state,
-      taskStateLabels[task.state],
-      controlLabels[task.control],
-      task.content_id ?? "",
-      task.context?.content_title ?? "",
-      task.context?.creator_name ?? "",
-      taskSource(task),
-      task.reason ?? "",
-      task.available_at,
-      formatBeijingTime(task.available_at),
-      task.updated_at,
-      formatBeijingTime(task.updated_at),
-      platform === "bilibili" ? "B站" : platform === "douyin" ? "抖音" : "",
-    ];
-    return query
-      .split(/\s+/)
-      .every((term) => fields.some((value) => value.toLowerCase().includes(term)));
-  });
+  const matches = cursorPageItems(tasksQuery.data?.pages ?? [], pagination.page);
   const reset = () => {
     setKind("");
     setSearch("");
@@ -192,40 +174,25 @@ function TaskListPage() {
         />
       )}
 
-      <section className="surface-panel relative overflow-clip">
+      <section className="surface-panel relative overflow-clip" aria-label="任务列表">
         <RefreshLine active={tasksQuery.isRefetching} />
-        <div ref={measureToolbar} className="list-toolbar rounded-t-[inherit] p-4 sm:px-5">
+        <PanelTitle icon={ListChecks} title="任务列表" />
+        <div ref={measureToolbar} className="list-toolbar p-4 sm:px-5">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[820px]:flex @[820px]:gap-3">
-            <div className="relative row-start-2 min-w-0 @[820px]:order-last @[820px]:w-72">
-              <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
-              <Input
-                aria-label="搜索任务"
-                maxLength={200 - typePrefix.length}
-                placeholder="搜索任务"
-                title="搜索任务、博主、直播标题或编号"
-                className="pl-9 pr-8"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && !event.nativeEvent.isComposing) setSearch("");
-                }}
-              />
-              {search && (
-                <Button
-                  variant="ghost"
-                  size="iconCompact"
-                  aria-label="清空搜索"
-                  className="absolute top-0.5 right-1"
-                  onClick={() => setSearch("")}
-                >
-                  <X aria-hidden />
-                </Button>
-              )}
-            </div>
-            <div className="col-span-full grid min-w-0 flex-1 grid-cols-[minmax(0,4fr)_minmax(0,5fr)] gap-2 [&>span]:min-w-0 @[820px]:flex @[820px]:gap-3">
+            <SegmentedControl
+              label="任务视图"
+              className="col-start-2 row-start-2 @max-[420px]:[&_svg]:hidden"
+              options={[
+                [true, "分组", Layers],
+                [false, "平铺", List],
+              ]}
+              value={grouped}
+              onChange={setGrouped}
+            />
+            <div className="col-span-full grid min-w-0 grid-cols-[minmax(0,4fr)_minmax(0,5fr)] gap-2 [&>span]:min-w-0 @[820px]:ml-auto @[820px]:flex @[820px]:gap-3">
               <Select
                 id="task-state-filter"
                 aria-label="状态筛选"
@@ -258,28 +225,31 @@ function TaskListPage() {
                 ))}
               </Select>
             </div>
-            <div
-              role="group"
-              aria-label="任务视图"
-              className="col-start-2 row-start-2 flex rounded-lg bg-surface-muted p-1"
-            >
-              {(
-                [
-                  [true, "分组", Layers],
-                  [false, "平铺", List],
-                ] as const
-              ).map(([value, label, Icon]) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={grouped === value}
-                  className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-ink aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
-                  onClick={() => setGrouped(value)}
+            <div className="relative col-start-1 row-start-2 min-w-0 @[820px]:w-72">
+              <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
+              <Input
+                aria-label="搜索任务"
+                maxLength={200}
+                placeholder="搜索任务"
+                title="搜索任务、博主、直播标题或编号"
+                className="pl-9 pr-8"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && !event.nativeEvent.isComposing) setSearch("");
+                }}
+              />
+              {search && (
+                <Button
+                  variant="ghost"
+                  size="iconCompact"
+                  aria-label="清空搜索"
+                  className="absolute top-0.5 right-1"
+                  onClick={() => setSearch("")}
                 >
-                  <Icon aria-hidden className="hidden size-3.5 @[420px]:block" />
-                  {label}
-                </button>
-              ))}
+                  <X aria-hidden />
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -328,7 +298,7 @@ function TaskListPage() {
                 )
               )}
             </div>
-            <Pagination sticky {...pagination.controls} />
+            {search.trim() === serverQuery && <Pagination sticky {...pagination.controls} />}
           </>
         )}
       </section>
@@ -405,12 +375,16 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const terminal = terminalTaskStates.includes(task.state);
   const paused = task.control === "paused" || task.control === "pause_requested";
   const cancelling = task.control === "cancel_requested";
+  const source = taskSource(task);
   const compact = "@max-[32rem]:size-8 @max-[32rem]:px-0";
   const blocked =
     taskQuery.isError || action.isPending || (!terminal && (!task.cancel_allowed || cancelling));
   const confirmLabel = terminal ? "重跑" : "取消";
   return (
-    <div className="@container relative space-y-5" data-testid="task-detail-page">
+    <div
+      className="@container relative space-y-3 [&_h1]:@max-[20rem]:text-base"
+      data-testid="task-detail-page"
+    >
       <DetailPageHeader
         title={taskTitle(task.kind)}
         avatar={<TaskIcon kind={task.kind} platform={task.context?.platform} large />}
@@ -451,7 +425,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
               </DialogTrigger>
               <DialogContent variant="confirm">
                 <DialogHeader>
-                  <DialogTitle>{confirmLabel}任务？</DialogTitle>
+                  <DialogTitle icon={terminal ? RotateCcw : Square}>
+                    {confirmLabel}任务？
+                  </DialogTitle>
                 </DialogHeader>
                 <DialogBody>
                   <DialogDescription className="break-all">
@@ -493,7 +469,17 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           </>
         }
       >
-        <TaskIdentifier id={task.id} />
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+          {source && (
+            <span className="truncate" title={source}>
+              {source}
+            </span>
+          )}
+          <TaskIdentifier id={task.id} />
+          {task.context?.simulated === true && (
+            <Badge className="border-warning/35 text-warning">模拟结果</Badge>
+          )}
+        </div>
       </DetailPageHeader>
       <RefreshWarning query={taskQuery} label="任务详情" />
       {action.isPending && (

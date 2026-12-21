@@ -22,7 +22,7 @@ from finintel.ai.models import (
 from finintel.ai.providers import FakeProvider
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import AgentRuntime
-from finintel.config.models import ReadingLayoutPilot
+from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
     AgentRun,
     Content,
@@ -31,6 +31,7 @@ from finintel.db.models import (
     LiveSession,
     PromptTemplate,
     PromptVersion,
+    RecordingRun,
     Task,
     TaskAttempt,
     TranscriptSegment,
@@ -39,9 +40,10 @@ from finintel.db.models import (
 )
 from finintel.runtime.models import EventTopic, ResourcePayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
-from finintel.runtime.states import TaskState
+from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
+from .pilot import bind_text_pilot
 from .reading_layout import (
     SCHEMA_VERSION,
     WINDOW_SIZE,
@@ -55,6 +57,7 @@ from .reading_layout import (
     input_digest,
     target_lines,
 )
+from .real_correction import corrections_pending, remaining_corrections
 
 KIND = "transcript.reading_layout"
 PROMPT = "PT-026"
@@ -136,6 +139,20 @@ async def enqueue_reading_layout(
             await _authorize(db, content_id, pilot)
         lines = await read_window(db, content_id, part_no, window)
         prompts = await prompt_versions(db)
+    return await runtime.create_task(
+        _layout_draft(content_id, part_no, window, lines, prompts, fake_output, pilot)
+    )
+
+
+def _layout_draft(
+    content_id: UUID,
+    part_no: int,
+    window: int,
+    lines: tuple[SourceLine, ...],
+    prompts: tuple[UUID, UUID, UUID],
+    fake_output: BoundarySelection | None,
+    pilot: ReadingLayoutPilot | None,
+) -> TaskDraft:
     if not target_lines(lines, window):
         raise ValueError("缺少目标逐字稿窗口")
     spec = Window(
@@ -147,20 +164,18 @@ async def enqueue_reading_layout(
         fake_output=fake_output,
         pilot_hash=canonical_sha256(pilot.model_dump(mode="json")) if pilot else None,
     )
-    return await runtime.create_task(
-        TaskDraft(
-            kind=KIND,
-            queue="realtime_analysis",
-            workflow_key="transcript_reading",
-            workflow_version="1.0",
-            scope_key=str(document_id(content_id, part_no, window)),
-            node_id="semantic_boundaries",
-            content_id=content_id,
-            handler=KIND,
-            semantic_inputs=spec.model_dump(mode="json"),
-            config_signature=spec.pilot_hash or SIGNATURE,
-            external_side_effects=pilot is not None,
-        )
+    return TaskDraft(
+        kind=KIND,
+        queue="realtime_analysis",
+        workflow_key="transcript_reading",
+        workflow_version="1.0",
+        scope_key=str(document_id(content_id, part_no, window)),
+        node_id="semantic_boundaries",
+        content_id=content_id,
+        handler=KIND,
+        semantic_inputs=spec.model_dump(mode="json"),
+        config_signature=spec.pilot_hash or SIGNATURE,
+        external_side_effects=pilot is not None,
     )
 
 
@@ -177,10 +192,36 @@ async def _authorize(db: AsyncSession, content_id: UUID, pilot: ReadingLayoutPil
         raise ValueError("分段授权场次或内容不符")
 
 
+async def audio_drained(db: AsyncSession, live: LiveSession, completed: dict[UUID, str]) -> bool:
+    """重启后由音频扫描器先复核终场清单，再允许无后文的尾窗入队。"""
+    runs = await db.scalars(select(RecordingRun).where(RecordingRun.session_id == live.id))
+    for run in runs:
+        info = run.process_info
+        if run.ended_at is None or info.get("deferred_archive"):
+            return False
+        if info.get("audio_batches") and (
+            not info.get("manifest_sha256") or completed.get(run.id) != info["manifest_sha256"]
+        ):
+            return False
+    pending = await db.scalar(
+        select(Task.id)
+        .where(
+            Task.content_id == live.content_id,
+            Task.kind == "live_segment.asr",
+            Task.state.not_in(TASK_TERMINAL_STATES),
+        )
+        .limit(1)
+    )
+    return pending is None
+
+
 async def scan_reading_layouts(
     runtime: TaskRuntime,
     pilot: ReadingLayoutPilot,
     after: UUID | None,
+    *,
+    correction: CorrectionPilot | None = None,
+    completed_manifests: dict[UUID, str] | None = None,
 ) -> UUID | None:
     """Each approved live window waits for following context; closing flushes the tail."""
     async with runtime.database.session() as db:
@@ -189,7 +230,13 @@ async def scan_reading_layouts(
             return None
         content_id = live.content_id
         await _authorize(db, content_id, pilot)
+        paired = correction if correction and correction.session_id == live.id else None
+        can_schedule: bool | None = None
         ended = live.ended_at is not None
+        if ended and completed_manifests is not None:
+            ended = live.state in ("CLOSED", "INTERRUPTED") and await audio_drained(
+                db, live, completed_manifests
+            )
         query = (
             select(TranscriptSegment.id, TranscriptSegment.part_no, TranscriptSegment.sequence_no)
             .where(TranscriptSegment.content_id == content_id)
@@ -200,7 +247,7 @@ async def scan_reading_layouts(
             query = query.where(TranscriptSegment.id > after)
         rows = (await db.execute(query)).all()
         keys = {(part, seq // WINDOW_SIZE) for _, part, seq in rows[:24]}
-        ready = []
+        ready: list[TaskDraft] = []
         for part, window in keys:
             lines = await read_window(db, content_id, part, window)
             targets = target_lines(lines, window)
@@ -248,9 +295,17 @@ async def scan_reading_layouts(
             )
             if pending:
                 continue
-            ready.append((part, window))
-    for part, window in ready:
-        await enqueue_reading_layout(runtime, content_id, part, window, pilot=pilot)
+            if paired:
+                if can_schedule is None:
+                    can_schedule = await remaining_corrections(db, content_id, paired) > 0
+                if await corrections_pending(db, content_id, lines, can_schedule=can_schedule):
+                    continue
+            # 冻结刚核对过的窗口，避免二次读取混入尚未校对的新邻文。
+            if not ready:
+                prompts = await prompt_versions(db)
+            ready.append(_layout_draft(content_id, part, window, lines, prompts, None, pilot))
+    for draft in ready:
+        await runtime.create_task(draft)
     return rows[23][0] if len(rows) > 24 else None
 
 
@@ -288,7 +343,14 @@ def build_reading_envelope(
 
 
 class ReadingLayoutHandler:
-    def __init__(self, runtime: AgentRuntime, pilot: ReadingLayoutPilot | None = None) -> None:
+    def __init__(
+        self,
+        runtime: AgentRuntime,
+        pilot: ReadingLayoutPilot | None = None,
+        *,
+        next_live: ASRNextLive | None = None,
+    ) -> None:
+        self.next_live = next_live
         self.runtime = runtime
         self.pilot = pilot
 
@@ -297,6 +359,9 @@ class ReadingLayoutHandler:
         try:
             spec = Window.model_validate(context.manifest["semantic_inputs"])
             pilot = self.pilot if spec.pilot_hash else None
+            if pilot and (self.next_live is not None or pilot.session_id == "account"):
+                async with self.runtime.database.session() as db:
+                    pilot = await bind_text_pilot(db, pilot, self.next_live, spec.content_id)
             simulated = spec.pilot_hash is None
             role = "fast" if simulated else MODEL_ROLE
             registration = self.runtime.providers.registration_for_role(role)
@@ -381,6 +446,13 @@ class ReadingLayoutHandler:
             context.lease.check()
             async with self.runtime.database.session() as db:
                 if pilot:
+                    if (
+                        self.pilot
+                        and (self.next_live or self.pilot.session_id == "account")
+                        and await bind_text_pilot(db, self.pilot, self.next_live, spec.content_id)
+                        != pilot
+                    ):
+                        raise ValueError("语义分段场次授权已变化")
                     await _authorize(db, spec.content_id, pilot)
                     if (
                         input_digest(
@@ -401,7 +473,14 @@ class ReadingLayoutHandler:
             frozen_snapshot=frozen,
         )
         if result.kind == AgentOutcomeKind.WAITING_BUDGET:
-            return ExecutionOutcome(TaskState.WAITING_BUDGET, {"wait_reason": "budget_waiting"})
+            return ExecutionOutcome(
+                TaskState.WAITING_BUDGET,
+                {
+                    "wait_reason": result.reason
+                    if result.reason and result.reason.startswith("account_")
+                    else "budget_waiting"
+                },
+            )
         if (
             result.kind != AgentOutcomeKind.VALIDATED
             or not result.output

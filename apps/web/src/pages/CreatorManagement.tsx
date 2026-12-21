@@ -159,7 +159,7 @@ export function ManagementAction({
       </DialogTrigger>
       <DialogContent variant="form">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle icon={replace ? Pencil : Trash2}>
             {label}
             {replace ? "" : "？"}
           </DialogTitle>

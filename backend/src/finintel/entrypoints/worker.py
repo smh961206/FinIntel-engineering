@@ -83,6 +83,7 @@ async def build_application_worker(
     real_asr: DeepSeekASRProvider | None = None,
     real_sessions: tuple[UUID, ...] = (),
     next_live: ASRNextLive | None = None,
+    account_mode: bool = False,
     real_correction: DeepSeekCorrectionProvider | None = None,
     real_reading: DeepSeekCorrectionProvider | None = None,
     real_pro: DeepSeekCorrectionProvider | None = None,
@@ -95,7 +96,12 @@ async def build_application_worker(
         repo_root=config_dir.parent,
         budget_limits=budget_limits,
     )
-    if bool(real_asr) != bool(real_sessions or next_live) or (real_sessions and next_live):
+    stack.budgets.account_mode = account_mode
+    if account_mode and (real_sessions or next_live or not real_correction or not real_reading):
+        raise ValueError("长期处理必须单独配置三个阶段")
+    if bool(real_asr) != bool(real_sessions or next_live or account_mode) or (
+        real_sessions and next_live
+    ):
         raise ValueError("真实识别适配器与授权场次必须同时配置")
     correction_pilot = real_correction.pilot if real_correction else None
     reading_pilot = real_reading.pilot if real_reading else None
@@ -116,6 +122,12 @@ async def build_application_worker(
                 selected = await resolve_correction_live(db, next_live)
             authorized = (selected,) if selected is not None else ()
         for pilot in (correction_pilot, reading_pilot):
+            if account_mode:
+                if pilot is None or pilot.session_id != "account":
+                    raise ValueError("长期处理场景配置不匹配")
+                continue
+            if pilot is not None and pilot.session_id == "next_live" and next_live is not None:
+                continue
             if pilot is not None and pilot.session_id not in authorized:
                 raise ValueError("真实文字处理必须属于已经明确授权的识别场次")
         if real_correction and real_reading and real_correction.pricing != real_reading.pricing:
@@ -267,7 +279,9 @@ async def build_application_worker(
             ENTITY_KIND: EntityHandler(),
             "live.partial_report": PartialReportHandler(stack.runtime),
             "live_correct": CorrectionHandler(stack.runtime),
-            READING_LAYOUT_KIND: ReadingLayoutHandler(stack.runtime, reading_pilot),
+            READING_LAYOUT_KIND: ReadingLayoutHandler(
+                stack.runtime, reading_pilot, next_live=next_live
+            ),
             **(
                 {
                     REAL_CORRECTION_HANDLER: RealCorrectionHandler(
@@ -427,6 +441,7 @@ async def run_worker() -> None:
         real_asr=real_asr,
         real_sessions=real_sessions,
         next_live=deployment.asr_next_live,
+        account_mode=deployment.asr_accounts,
         real_correction=real_correction,
         real_reading=real_reading,
         real_pro=real_pro,
@@ -457,6 +472,7 @@ async def run_worker() -> None:
                 context.settings.deployment.media_dir,
                 real_asr_sessions=real_sessions,
                 next_live=deployment.asr_next_live,
+                account_mode=deployment.asr_accounts,
                 correction_pilot=correction_pilot,
                 reading_layout_pilot=reading_pilot,
                 correction_seed_path=deployment.config_dir / "ai/correction-glossary.yaml",

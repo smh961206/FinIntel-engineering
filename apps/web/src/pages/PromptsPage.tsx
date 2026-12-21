@@ -1,3 +1,6 @@
+import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
+import { PanelLoading } from "../components/Loading";
+import { PanelHeading } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { PromptPreviewPanel } from "./PromptPreviewPanel";
 import { PromptDiff } from "./PromptDiff";
@@ -12,7 +15,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  TriangleAlert,
   Braces,
+  FolderTree,
   ChevronDown,
   ChevronRight,
   CircleHelp,
@@ -21,6 +26,8 @@ import {
   Check,
   X,
   FileText,
+  FileMinus2,
+  FilePlus2,
   History,
   Save,
   Search,
@@ -138,6 +145,7 @@ function VersionSummary({
 }
 
 function PromptEditor({
+  templates,
   template,
   copy,
   setCopy,
@@ -146,6 +154,7 @@ function PromptEditor({
   askDiscard,
   focused,
 }: {
+  templates: PromptTemplate[];
   template: PromptTemplate;
   copy: Copy | null;
   setCopy: (value: Copy | null) => void;
@@ -174,12 +183,7 @@ function PromptEditor({
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
-  const pagination = useCursorPagination(
-    "prompt.versions.page",
-    template.id,
-    versions.data?.pages.length ?? 0,
-    versions,
-  );
+  const pagination = useCursorPagination("prompt.versions.page", template.id, versions, 10);
   const rows = versions.data?.pages[pagination.page]?.items ?? [];
   const latest = versions.data?.pages[0]?.items[0];
   const activeId = selectedVersion ?? template.published_version_id ?? latest?.id;
@@ -275,11 +279,7 @@ function PromptEditor({
   }
 
   if (versions.isPending || (activeId && selected.isPending)) {
-    return (
-      <div className={cn(panel, "p-5")}>
-        <InlineLoading label="读取提示词版本" />
-      </div>
-    );
+    return <PanelLoading label="读取提示词版本" />;
   }
   if ((versions.isError && !versions.data) || selected.isError) {
     return (
@@ -441,9 +441,9 @@ function PromptEditor({
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 title={template.key} className="font-semibold text-ink">
+                <PanelHeading icon={FileText} title={template.key} className="min-w-0 text-ink">
                   {template.name}
-                </h2>
+                </PanelHeading>
                 <button
                   type="button"
                   className="flex min-h-8 items-center gap-1 rounded-md px-1 text-secondary hover:bg-surface-muted"
@@ -470,9 +470,8 @@ function PromptEditor({
             </div>
             {view !== "editor" && working && saveButton}
           </div>
-          <div
-            className="grid grid-cols-5 gap-1 border-b border-border bg-surface-muted/50 p-1.5 @xl:flex @xl:p-2"
-            role="group"
+          <ContentTabs
+            className="grid grid-cols-5 border-b border-border p-1.5 @xl:flex @xl:p-2"
             aria-label="编辑区域"
           >
             {(
@@ -484,25 +483,23 @@ function PromptEditor({
                 { key: "runs", label: "执行日志", short: "日志", icon: ListChecks },
               ] as const
             ).map(({ key, label, short, icon: Icon }) => (
-              <Button
+              <ContentTab
                 key={key}
-                size="compact"
-                variant="ghost"
                 aria-label={label}
                 title={label}
-                className="min-w-0 gap-1 px-0 @xl:gap-2 @xl:px-2.5 aria-pressed:border-accent/20 aria-pressed:bg-accent/10 aria-pressed:text-accent"
-                aria-pressed={view === key}
+                className="min-w-0 gap-1 px-0 @xl:gap-1.5 @xl:px-2"
+                active={view === key}
                 onClick={() => {
                   if (key !== view) revealEditorStart();
                   setView(key);
                 }}
               >
-                <Icon className="hidden @sm:block" />
+                <Icon aria-hidden className="hidden @sm:block" />
                 <span className="@xl:hidden">{short}</span>
                 <span className="hidden @xl:inline">{label}</span>
-              </Button>
+              </ContentTab>
             ))}
-          </div>
+          </ContentTabs>
         </div>
         {historyOpen && versionHistory}
         {view !== "editor" && feedback}
@@ -565,7 +562,7 @@ function PromptEditor({
               <div className="min-w-0 space-y-1 rounded-md border border-border p-1.5 @md:space-y-2 @md:p-2.5">
                 <div className="flex items-center justify-between gap-1 text-xs font-medium">
                   <span className="flex items-center gap-2">
-                    <span className="h-3 w-1 rounded bg-danger" />
+                    <FileMinus2 aria-hidden className="size-4 shrink-0 text-danger" />
                     对比基准
                   </span>
                   {baseline.data && (
@@ -590,7 +587,7 @@ function PromptEditor({
               <div className="min-w-0 space-y-1 rounded-md border border-border p-1.5 @md:space-y-2 @md:p-2.5">
                 <div className="flex items-center justify-between gap-1 text-xs font-medium">
                   <span className="flex items-center gap-2">
-                    <span className="h-3 w-1 rounded bg-success" />
+                    <FilePlus2 aria-hidden className="size-4 shrink-0 text-success" />
                     当前版本
                   </span>
                   <CopyValue compact label="当前正文" value={edited} />
@@ -675,17 +672,21 @@ function PromptEditor({
             />
           )}
         </div>
-        {view === "review" && (
-          <p className="px-4 pt-4 text-xs leading-5 text-secondary">{releaseNotice}</p>
-        )}
         {view === "review" &&
           (working ? (
             <p className="p-4 text-sm text-warning">请先保存修改或放弃修改，再进行评测与发布。</p>
           ) : (
             <PromptReviewPanel
               key={version.id}
+              templates={templates}
               template={template}
               version={version}
+              history={history}
+              onSelect={chooseVersion}
+              onEdit={() => {
+                revealEditorStart();
+                setView("editor");
+              }}
               onChanged={() => {
                 setSelectedVersion(null);
                 setCopy(null);
@@ -742,7 +743,7 @@ function PromptEditor({
               </DialogTrigger>
               <DialogContent variant="regular">
                 <DialogHeader>
-                  <DialogTitle>输出结构</DialogTitle>
+                  <DialogTitle icon={Braces}>输出结构</DialogTitle>
                   <DialogDescription>
                     {template.name} · V{version.revision}
                   </DialogDescription>
@@ -919,7 +920,7 @@ export function PromptsPage() {
         </DialogTrigger>
         <DialogContent variant="form">
           <DialogHeader>
-            <DialogTitle>提示词工程使用帮助</DialogTitle>
+            <DialogTitle icon={CircleHelp}>提示词工程使用帮助</DialogTitle>
             <DialogDescription>按名称或编号搜索模板，点击版本标记切换版本。</DialogDescription>
           </DialogHeader>
           <DialogBody className="text-sm text-secondary">
@@ -967,7 +968,7 @@ export function PromptsPage() {
       )}
 
       {query.isPending ? (
-        <InlineLoading label="读取提示词目录" />
+        <PanelLoading label="读取提示词目录" />
       ) : query.isError ? (
         <ReadFailure name="提示词目录" retry={() => void query.refetch()} />
       ) : !items.length ? (
@@ -984,7 +985,9 @@ export function PromptsPage() {
             className={cn(panel, "min-w-0 p-3")}
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="hidden text-sm font-semibold text-ink lg:block">模板目录</h2>
+              <PanelHeading icon={FolderTree} className="hidden text-sm text-ink lg:flex">
+                模板目录
+              </PanelHeading>
               <Button
                 className="lg:hidden"
                 variant="ghost"
@@ -993,6 +996,7 @@ export function PromptsPage() {
                 disabled={!current}
                 onClick={() => setDirectoryOpen(!directoryOpen)}
               >
+                <FolderTree aria-hidden className="text-accent" />
                 模板目录
                 <ChevronDown className={cn(directoryOpen && "rotate-180")} />
               </Button>
@@ -1036,6 +1040,7 @@ export function PromptsPage() {
             <PromptEditor
               key={current.id}
               focused={focused}
+              templates={items}
               template={current}
               copy={copy}
               setCopy={setCopy}
@@ -1058,7 +1063,7 @@ export function PromptsPage() {
       >
         <DialogContent variant="confirm">
           <DialogHeader>
-            <DialogTitle>放弃未保存的修改？</DialogTitle>
+            <DialogTitle icon={TriangleAlert}>放弃未保存的修改？</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <DialogDescription>当前修改尚未保存为草稿。</DialogDescription>

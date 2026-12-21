@@ -365,7 +365,7 @@ export function RoomBinding({
       <Failure error={refresh.error} />
       <DialogContent variant="form">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle icon={manual ? Pencil : Link2}>
             {manual ? "修改" : "手动添加"}
             {platform[account.platform]}直播间
           </DialogTitle>

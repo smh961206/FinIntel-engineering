@@ -91,7 +91,7 @@ export function ManualCopy({ text, close }: { text: string | null; close: () => 
     >
       <DialogContent variant="confirm">
         <DialogHeader>
-          <DialogTitle>手动复制</DialogTitle>
+          <DialogTitle icon={Copy}>手动复制</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <DialogDescription>浏览器无法直接写入剪贴板，请复制下方文字。</DialogDescription>

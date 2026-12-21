@@ -411,6 +411,13 @@ paths:
       - creators
       summary: listCreators
       parameters:
+      - name: status
+        in: query
+        required: false
+        description: 按档案状态、未绑定账号或最近一次下播操作已过期筛选。
+        schema:
+          type: string
+          enum: [enabled, disabled, unbound, expired]
       - name: limit
         in: query
         required: false
@@ -1435,6 +1442,30 @@ paths:
       - live
       summary: listLive
       parameters:
+      - name: platform
+        in: query
+        required: false
+        description: 直播所属平台。
+        schema:
+          type: string
+          enum: [douyin, bilibili]
+      - name: state
+        in: query
+        required: false
+        description: 进行中含疑似结束和封存中，已录制与录制异常按列表投影判断。
+        schema:
+          type: string
+          enum: [ACTIVE, CLOSED, INTERRUPTED, recorded, recording_error]
+      - name: exclude_id
+        in: query
+        required: false
+        description: 在近期直播中排除已单列展示的场次。
+        schema:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
       - name: creator_id
         in: query
         required: false
@@ -3750,6 +3781,14 @@ paths:
       - tasks
       summary: listTasks
       parameters:
+      - name: kind
+        in: query
+        required: false
+        description: 精确匹配业务任务类型。
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
       - name: state
         in: query
         required: false
@@ -7950,10 +7989,27 @@ components:
           default: true
       required:
       - name
+    AccountLiveAI:
+      type: object
+      additionalProperties: false
+      required: [revision, asr, correction, reading, session_cny, day_cny, month_cny]
+      properties:
+        revision: {type: integer, minimum: 0}
+        asr: {type: boolean}
+        correction: {type: boolean}
+        reading: {type: boolean}
+        session_cny: &liveAmount
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$'
+        day_cny: *liveAmount
+        month_cny: *liveAmount
+      description: 账号三个阶段合计的人民币上限。启用转写须设置三个正数，校对和分段均依赖转写，修改时提交读取到的版本。
     Account:
       type: object
       additionalProperties: false
       properties:
+        live_ai:
+          $ref: '#/components/schemas/AccountLiveAI'
         delete_blocker:
           description: 博主账号列表，限定当前绑定。非空文本说明当前阻止删除的原因，null 表示可确认，提交时重新检查。
           anyOf:
@@ -8069,6 +8125,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        live_ai:
+          $ref: '#/components/schemas/AccountLiveAI'
         live_enabled:
           type: boolean
         publication_enabled:
@@ -8079,6 +8137,8 @@ components:
           description: 单独提交未自动解析的 B站标准房间号或抖音长期 web_rid
           example: '123456'
       dependentSchemas:
+        live_ai:
+          maxProperties: 1
         manual_room_id:
           maxProperties: 1
       required: []
@@ -10387,12 +10447,17 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Account'
+        total_count:
+          type: integer
+          minimum: 0
+          description: 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。
         next_cursor:
           anyOf:
           - type: string
           - type: 'null'
       required:
       - items
+      - total_count
       - next_cursor
     AccountPage:
       type: object
@@ -10448,6 +10513,8 @@ components:
           anyOf:
           - {type: string, enum: [PENDING, STALE, AUTH, AUTH_CHECKING, BINDING, LIMITED, VERIFY, ERROR, PAUSED]}
           - {type: 'null'}
+        failure_detail: {type: [string, 'null'], readOnly: true, description: 固定中文原因，不含上游正文}
+        consecutive_failures: {type: integer, minimum: 0, readOnly: true, description: 连续检测失败或限频次数}
         checked_at:
           anyOf:
           - {type: string, format: date-time}
@@ -10468,12 +10535,17 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LiveSession'
+        total_count:
+          type: integer
+          minimum: 0
+          description: 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。
         next_cursor:
           anyOf:
           - type: string
           - type: 'null'
       required:
       - items
+      - total_count
       - next_cursor
     ContentPage:
       type: object
@@ -10678,12 +10750,17 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Task'
+        total_count:
+          type: integer
+          minimum: 0
+          description: 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。
         next_cursor:
           anyOf:
           - type: string
           - type: 'null'
       required:
       - items
+      - total_count
       - next_cursor
     ConversationPage:
       type: object
@@ -10858,12 +10935,17 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Attempt'
+        total_count:
+          type: integer
+          minimum: 0
+          description: 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。
         next_cursor:
           anyOf:
           - type: string
           - type: 'null'
       required:
       - items
+      - total_count
       - next_cursor
     PromptVersionPage:
       type: object
@@ -10873,12 +10955,17 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PromptVersion'
+        total_count:
+          type: integer
+          minimum: 0
+          description: 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。
         next_cursor:
           anyOf:
           - type: string
           - type: 'null'
       required:
       - items
+      - total_count
       - next_cursor
     SettingPage:
       type: object

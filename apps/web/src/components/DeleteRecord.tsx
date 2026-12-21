@@ -121,7 +121,7 @@ export function DeleteRecord({
       </DialogTrigger>
       <DialogContent variant="confirm">
         <DialogHeader>
-          <DialogTitle>删除{title}？</DialogTitle>
+          <DialogTitle icon={Trash2}>删除{title}？</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <DialogDescription>

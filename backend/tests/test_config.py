@@ -348,11 +348,37 @@ def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> N
             config_dir=CONFIG_DIR,
             environment={**env, "FININTEL_ASR_NEXT_LIVE": next_live},
         )
+    recurring = json.dumps({"session_id": "account", "limit_cny": "20", "max_calls": 300})
+    account_env = {
+        **env,
+        "FININTEL_ASR_ACCOUNTS": "true",
+        "FININTEL_CORRECTION_PILOT": recurring,
+        "FININTEL_READING_LAYOUT_PILOT": recurring,
+    }
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=account_env)
+    del account_env["FININTEL_ASR_SESSIONS"]
+    assert load_effective_settings(
+        role=Role.WORKER, config_dir=CONFIG_DIR, environment=account_env
+    ).deployment.asr_accounts
+    del account_env["FININTEL_READING_LAYOUT_PILOT"]
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=account_env)
     env.pop("FININTEL_ASR_SESSIONS")
     env["FININTEL_ASR_NEXT_LIVE"] = next_live
     settings = load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=env)
     assert settings.deployment.asr_next_live is not None
     assert settings.deployment.asr_next_live.limit_cny == 2
+    follow = json.dumps({"session_id": "next_live", "limit_cny": "0.2", "max_calls": 4})
+    armed = {**env, "FININTEL_CORRECTION_PILOT": follow, "FININTEL_READING_LAYOUT_PILOT": follow}
+    automatic = load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=armed)
+    for stage in (automatic.deployment.correction_pilot, automatic.deployment.reading_layout_pilot):
+        assert stage is not None
+        assert stage.session_id == "next_live"
+    del armed["FININTEL_ASR_NEXT_LIVE"]
+    armed["FININTEL_ASR_SESSIONS"] = "00000000-0000-0000-0000-000000000001"
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=armed)
     correction = json.dumps(
         {
             "session_id": "00000000-0000-0000-0000-000000000001",

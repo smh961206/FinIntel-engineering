@@ -8,7 +8,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-
 from sticky_checks import check_columns
 
 web = Path(__file__).resolve().parents[1]
@@ -66,6 +65,20 @@ def verify(browser, width: int, height: int) -> None:
         has_touch=width < 700,
         reduced_motion="reduce",
     )
+    items = [task(i) for i in range(1, 6)] + [task(6, "live_segment.asr")]
+    items[2].update(
+        state="FAILED",
+        attempt_no=2,
+        progress=None,
+        reason="音频分片不可用",
+        missing_inputs=["分片 #55"],
+    )
+    items[2]["context"].update(result_preview=None, result_summary=None)
+    items[3].update(attempt_no=1)
+    items[4].update(
+        state="RETRY_WAITING", attempt_no=2, progress=None, reason="转写服务超时"
+    )
+    items[4]["context"].update(result_preview=None, result_summary=None)
     api = {
         "/api/v1/session": fixtures["sessionFixture"],
         "/api/v1/health": fixtures["healthFixture"],
@@ -73,8 +86,9 @@ def verify(browser, width: int, height: int) -> None:
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/creators": {"items": [], "accounts": [], "next_cursor": None},
         "/api/v1/tasks": {
-            "items": [task(i) for i in range(1, 6)] + [task(6, "live_segment.asr")],
+            "items": items,
             "next_cursor": "next",
+            "total_count": 26,
         },
         "/api/v1/live-monitors": {"items": []},
     }
@@ -93,11 +107,13 @@ def verify(browser, width: int, height: int) -> None:
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif path == "/api/v1/tasks" and "kind=live_segment.asr" in urlsplit(route.request.url).query:
+            route.fulfill(json={"items": [items[-1]], "total_count": 1, "next_cursor": None})
         elif path == "/api/v1/tasks" and "cursor=next" in urlsplit(route.request.url).query:
             if fail_next:
                 route.fulfill(status=400, json={"detail": "分页失败"})
             else:
-                route.fulfill(json={"items": [{**task(1), "id": "00000009-0000-4000-8000-000000000101"}], "next_cursor": None})
+                route.fulfill(json={"items": [{**task(1), "id": "00000009-0000-4000-8000-000000000101"}], "total_count": 26, "next_cursor": None})
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
@@ -117,11 +133,22 @@ def verify(browser, width: int, height: int) -> None:
     rows = panel.get_by_role("link")
     group = panel.get_by_role("button", name="直播逐字稿校对", exact=False)
     expect(group).to_contain_text("本页 5 条")
-    expect(group).to_contain_text("成功 4")
+    expect(group).to_contain_text("成功 2")
+    expect(group).to_contain_text("有修改 1 条")
+    expect(group).to_contain_text("失败 1")
+    expect(group).to_contain_text("重试等待 1")
     expect(group).to_contain_text("运行中 1")
     expect(rows).to_have_count(6)
 
     def check_layout():
+        expect(rows.nth(2)).to_contain_text("音频分片不可用")
+        expect(rows.nth(2)).to_contain_text("缺失输入：分片 #55")
+        assert rows.nth(2).get_by_text("音频分片不可用", exact=False).evaluate(
+            "el => el.scrollHeight <= el.clientHeight + 1"
+        )
+        expect(rows.nth(3)).to_contain_text("72%")
+        expect(rows.nth(4)).to_contain_text("最早重试")
+        expect(rows.nth(4)).to_contain_text("转写服务超时")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert rows.evaluate_all(
             """items => items.every(el => el.scrollWidth <= el.clientWidth + 1)"""
@@ -140,8 +167,15 @@ def verify(browser, width: int, height: int) -> None:
     check_layout()
     if width >= 1280:
         check_columns(panel.locator(".column-heading").first)
-    # 临时加长列表，分别验证吸顶和矮屏退回自然滚动。
     toolbar = panel.locator(".list-toolbar").filter(has=page.get_by_label("搜索任务"))
+    if width >= 1280:
+        assert toolbar.evaluate("""bar => {
+          const controls = ["任务视图", "状态筛选", "任务类型筛选", "搜索任务"]
+            .map(label => bar.querySelector(`[aria-label="${label}"]`).getBoundingClientRect());
+          return controls.every((rect, i) => i === 0 ||
+            (controls[i - 1].right < rect.left && Math.abs(rect.top - controls[0].top) < 1));
+        }""")
+    # 临时加长列表，分别验证吸顶和矮屏退回自然滚动。
     assert toolbar.evaluate("""bar => {
       const workspace = document.getElementById("app-workspace");
       const spacer = document.createElement("div");
@@ -178,12 +212,15 @@ def verify(browser, width: int, height: int) -> None:
     group.click()
     expect(rows).to_have_count(6)
     pager = panel.get_by_role("navigation", name="分页")
+    expect(pager).to_contain_text("第 1 / 2 页")
+    expect(pager).not_to_contain_text("+")
+    assert ("共 26 条" in pager.inner_text()) == (width >= 640)
     pager.get_by_role("button", name="下一页").click()
     expect(pager.get_by_text("下一页加载失败")).to_be_visible()
     expect(rows).to_have_count(6)
     fail_next = False
     pager.get_by_role("button", name="重试加载").click()
-    expect(pager).to_contain_text("第 2 页")
+    expect(pager).to_contain_text("第 2 / 2 页")
     expect(rows).to_have_count(1)
     pager.get_by_role("button", name="上一页").click()
     expect(rows).to_have_count(6)

@@ -586,14 +586,17 @@ def test_account_binding() -> None:
             await poll.poll(target)
             async with context.database.session() as db:
                 assert (await monitor_page(db)).items[0].state == "OFFLINE"
-            # 已暂停的凭证异常游标在同一密文官方复核成功后自动恢复监听。
+            # 凭证复核中的异常游标在同一密文官方复核成功后自动恢复监听。
             record = await sessions.store.active("douyin")
             assert record
             assert await sessions.store.record_check(record, "UNKNOWN")
             for _ in range(4):
                 await poll.save(target, Observation(), "ERROR", None, diagnostic="SESSION_UNKNOWN")
             async with context.database.session() as db:
-                assert (await monitor_page(db)).items[0].reason == "PAUSED"
+                item = (await monitor_page(db)).items[0]
+                assert item.reason == "AUTH_CHECKING"
+                assert item.next_poll_at
+                assert item.consecutive_failures == 4
             await sessions.recheck_due("douyin")
             await poll.tick()
             async with context.database.session() as db:

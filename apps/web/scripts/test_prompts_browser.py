@@ -118,14 +118,15 @@ def verify(browser: Browser, width: int, height: int) -> None:
                 json={
                     "items": [
                         {
-                            "id": "00000000-0000-4000-8000-000000000325",
+                            "id": f"00000000-0000-4000-8000-{325 + i:012d}",
                             "task_code": "PT-025",
                             "content_id": TEMPLATE,
-                            "content_title": "合成历史样本",
+                            "content_title": "收盘复盘" if not i else "合成历史样本" * 8 + str(i),
                             "created_at": original["created_at"],
                             "provider": "deepseek",
                             "input_version_ids": [VERSION],
                         }
+                        for i in range(11)
                     ]
                 }
             )
@@ -135,6 +136,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
             data = route.request.post_data_json
             assert data["candidate_version_id"] == DRAFT
             assert data["max_cost_cny"] == "0.1"
+            assert data["source_run_id"] == "00000000-0000-4000-8000-000000000325"
+            assert data["review_model"] == "flash"
             side = {
                 "valid": True,
                 "output": {"segment_ref": "s01", "proposals": []},
@@ -160,8 +163,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     "mode": "provider",
                     "task_code": "PT-025",
                     "sample_version_ids": [VERSION],
-                    "baseline": side,
-                    "candidate": side,
+                    "baseline": {**side, "agent_run_id": "00000000-0000-4000-8000-000000000601"},
+                    "candidate": {**side, "agent_run_id": "00000000-0000-4000-8000-000000000602"},
                     "safe_to_review": True,
                 },
             }
@@ -187,12 +190,23 @@ def verify(browser: Browser, width: int, height: int) -> None:
 
     context.route("**/*", intercept)
     page = context.new_page()
+
+    def preview(name: str) -> None:
+        if path := os.environ.get("PROMPTS_WEB_PREVIEW"):
+            page.screenshot(path=Path(path) / f"{name}-{width}.png", animations="disabled")
+
     page.set_default_timeout(5000)
     page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
     page.goto("https://prompts.invalid/prompts")
     expect(page.get_by_role("heading", name="提示词工程")).to_be_visible()
     editor = page.get_by_role("textbox", name="模板正文")
     expect(editor).to_have_value(original["body"])
+    directory = page.get_by_role(
+        "heading" if width >= 1024 else "button", name="模板目录", exact=True
+    )
+    title = page.get_by_role("heading", name=template["name"], exact=True)
+    for heading in (directory, title):
+        expect(heading.locator('svg.text-accent[aria-hidden="true"]')).to_be_visible()
     if width >= 1280:
         expect(page.get_by_role("button", name="保存草稿")).to_be_in_viewport(ratio=1)
     # 拉长正文后同时检查顶部页签和底部保存区。
@@ -213,14 +227,19 @@ def verify(browser: Browser, width: int, height: int) -> None:
       ws.scrollTop = 0;
       return result;
     }""")
-    assert abs(bounds[0]) < 1 and abs(bounds[1]) < 1 and bounds[2] > 100 and abs(bounds[3]) < 1, bounds
+    assert abs(bounds[0]) < 1, bounds
+    assert abs(bounds[1]) < 1, bounds
+    assert bounds[2] > 100, bounds
+    assert abs(bounds[3]) < 1, bounds
+
     # 软换行后文本框和行号层必须同高并保持同步。
     def check_alignment() -> None:
         sizes = editor.evaluate("""el => {
           const mirror = el.previousElementSibling;
           return [el.scrollHeight, mirror.scrollHeight, el.scrollTop, mirror.scrollTop];
         }""")
-        assert abs(sizes[0] - sizes[1]) <= 1 and abs(sizes[2] - sizes[3]) <= 1, sizes
+        assert abs(sizes[0] - sizes[1]) <= 1, sizes
+        assert abs(sizes[2] - sizes[3]) <= 1, sizes
 
     check_alignment()
     page.get_by_role("button", name="行号", exact=True).click()
@@ -237,8 +256,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
     editor.press("Meta+f")
     keyword = page.get_by_role("textbox", name="查找内容")
     expect(keyword).to_have_value("PT-025")
-    keyword.fill("原词")
-    expect(page.locator(".prompt-mirror mark")).to_have_text("原词")
+    keyword.fill("实时财经逐字稿")
+    expect(page.locator(".prompt-mirror mark")).to_have_text("实时财经逐字稿")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     keyword.press("Escape")
     expect(keyword).to_be_hidden()
@@ -295,12 +314,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(entry).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # 保留三处分散修改，验证窄屏、换行、方向、首尾跳转和未保存内容。
-    changed = (
-        original["body"]
-        .replace("唯一目标片段", "当前指定片段")
-        .replace("不确定时标记", "证据不足时标记")
-        .replace("补充事实", "引入外部事实")
-    )
+    paragraphs = original["body"].split("\n\n")
+    paragraphs[1] += " 不纠正事实。"
+    paragraphs[len(paragraphs) // 2] += " 证据不足时标记疑点。"
+    paragraphs[-1] = "以下仅为示例。\n" + paragraphs[-1]
+    changed = "\n\n".join(paragraphs)
     editor.fill(changed)
     page.get_by_role("textbox", name="修改说明").fill("明确校对边界，补充不确定时的处理规则")
     page.get_by_role("button", name="版本对比").click()
@@ -313,8 +331,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(current).to_have_count(0)
     left = page.get_by_role("button", name="复制基准正文").bounding_box()
     right = page.get_by_role("button", name="复制当前正文").bounding_box()
-    assert left and right and abs(left["y"] - right["y"]) < 1
-    assert left["x"] < right["x"] and right["x"] + right["width"] <= width
+    assert left
+    assert right
+    assert abs(left["y"] - right["y"]) < 1
+    assert left["x"] < right["x"]
+    assert right["x"] + right["width"] <= width
     split = page.get_by_role("button", name="双栏", exact=True)
     unified = page.get_by_role("button", name="统一", exact=True)
     if width >= 1440:
@@ -399,15 +420,50 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="编译检查").click()
     expect(page.get_by_text("编译预览已生成")).to_be_visible()
     page.get_by_role("button", name="评测与发布").click()
-    page.get_by_label("历史运行").select_option("00000000-0000-4000-8000-000000000325")
-    assert page.get_by_label("历史运行").evaluate(
-        "el => el.getBoundingClientRect().right <= el.parentElement.parentElement.getBoundingClientRect().right"
+    switch.click()
+    page.get_by_role("button", name="已发布 V1").click()
+    expect(page.get_by_text("暂无评测记录")).to_be_visible()
+    expect(page.get_by_role("button", name="新建评测")).to_have_count(0)
+    preview("published")
+    page.get_by_role("button", name="切换到草稿 V2").click()
+    page.get_by_role("button", name="新建评测").click()
+    dialog = page.get_by_role("dialog", name="新建 A/B 评测")
+    history = dialog.get_by_label("历史运行", exact=True)
+    sample_id = "00000000-0000-4000-8000-000000000325"
+    history.select_option("00000000-0000-4000-8000-000000000326")
+    dialog.get_by_role("spinbutton", name="本次费用上限").fill("0.2")
+    history.select_option(sample_id)
+    expect(dialog.get_by_role("spinbutton", name="本次费用上限")).to_have_value("")
+    dialog.get_by_role("button", name="下一页").click()
+    expect(history).to_have_value(sample_id)
+    assert history.evaluate(
+        "el => el.getBoundingClientRect().right <= "
+        "el.parentElement.parentElement.getBoundingClientRect().right"
     )
-    page.get_by_role("spinbutton", name="本次费用上限").fill("0.1")
+    cost = dialog.get_by_role("spinbutton", name="本次费用上限")
+    cost.fill("0.2")
+    dialog.get_by_label("本次 A/B 共用模型").select_option("pro")
+    expect(cost).to_have_value("")
+    dialog.get_by_label("本次 A/B 共用模型").select_option("flash")
+    cost.fill("0.2")
+    dialog.get_by_role("button", name="离线回放").click()
+    expect(dialog.get_by_label("历史输入版本 ID")).to_be_visible()
+    expect(cost).to_have_count(0)
+    body = dialog.locator('[data-dialog-section="body"]')
+    assert body.evaluate("el => el.scrollWidth <= el.clientWidth")
+    dialog.get_by_role("button", name="真实模型").click()
+    expect(cost).to_have_value("")
+    cost.fill("0")
+    expect(dialog.get_by_role("button", name="授权并开始真实 A/B 测试")).to_be_disabled()
+    cost.fill("0.1")
+    assert body.evaluate("el => el.scrollWidth <= el.clientWidth")
+    preview("provider")
     page.get_by_role("button", name="授权并开始真实 A/B 测试").click()
     expect(page.get_by_role("button", name="确认发布")).to_be_enabled()
     expect(page.get_by_text("发布基线 A")).to_be_visible()
     expect(page.get_by_text("候选版本 B")).to_be_visible()
+    expect(page.get_by_text("随发布提交", exact=True)).to_be_visible()
+    preview("results")
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
     page.get_by_role("button", name="提示词正文").click()

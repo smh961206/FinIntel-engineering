@@ -1,4 +1,14 @@
-import { ArrowDown, ArrowUp, CodeXml, Expand, ListOrdered, Search, Undo2, X } from "lucide-react";
+import {
+  FileText,
+  ArrowDown,
+  ArrowUp,
+  CodeXml,
+  Expand,
+  ListOrdered,
+  Search,
+  Undo2,
+  X,
+} from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CopyValue } from "../components/CopyValue";
 import { Button } from "../components/ui/button";
@@ -349,7 +359,7 @@ export function PromptTextEditor({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle icon={FileText}>{title}</DialogTitle>
           <DialogDescription>关闭后保留当前修改，保存草稿后才会生成新版本。</DialogDescription>
         </DialogHeader>
         <DialogBody className="py-0">

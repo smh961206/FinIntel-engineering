@@ -1,3 +1,4 @@
+import type { operations } from "./schema";
 import { api, type ApiSchemas, writeHeaders } from "./client";
 import { newIdempotencyKey } from "../lib/utils";
 
@@ -10,30 +11,14 @@ export type FakeTaskWrite = ApiSchemas["FakeTaskWrite"];
 export type FakeTaskAccepted = ApiSchemas["FakeTaskAccepted"];
 export type FakeAITaskWrite = ApiSchemas["FakeAITaskWrite"];
 
-export interface TaskListQuery {
-  state?: Task["state"];
-  q?: string;
-  cursor?: string;
-  limit?: number;
+export type TaskListQuery = NonNullable<operations["listTasks"]["parameters"]["query"]> & {
   signal?: AbortSignal;
-}
+};
 
-export async function listTasks(query: TaskListQuery = {}): Promise<TaskPage> {
-  const params: { limit: number; state?: Task["state"]; q?: string; cursor?: string } = {
-    limit: query.limit ?? 25,
-  };
-  if (query.state !== undefined) {
-    params.state = query.state;
-  }
-  if (query.cursor !== undefined) {
-    params.cursor = query.cursor;
-  }
-  if (query.q) {
-    params.q = query.q;
-  }
+export async function listTasks({ signal, ...query }: TaskListQuery = {}): Promise<TaskPage> {
   const { data } = await api.GET("/tasks", {
-    params: { query: params },
-    signal: query.signal ?? null,
+    params: { query: { limit: 25, ...query } },
+    signal: signal ?? null,
   });
   if (data === undefined) {
     throw new Error("task list response was empty");

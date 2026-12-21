@@ -1,7 +1,7 @@
 import { Pagination } from "./Pagination";
 import { usePagination } from "../lib/usePagination";
 import { Spinner } from "./ui/skeleton";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Server } from "lucide-react";
 import { runtimeMode, type Health, type Snapshot } from "../api/session";
 import { cn, formatBeijingTime } from "../lib/utils";
 import {
@@ -61,7 +61,7 @@ export function ServiceDetails({
       </DialogTrigger>
       <DialogContent variant="form">
         <DialogHeader>
-          <DialogTitle>系统组件</DialogTitle>
+          <DialogTitle icon={Server}>系统组件</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <DialogDescription>

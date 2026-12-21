@@ -437,6 +437,8 @@ class PromptReviewHandler:
             if task.content_id != spec.content_id:
                 raise ValueError("历史样本归属已变化")
             assert task.content_id is not None
+            if isinstance(pilot.session_id, str):
+                raise ValueError("自动处理未授权历史样本评测")
             live = await db.get(LiveSession, pilot.session_id)
             if (
                 live is None

@@ -5,7 +5,8 @@ import { InlineLoading, RefreshLine } from "../components/ui/skeleton";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Power, Layers3, CircleHelp } from "lucide-react";
+import { RadioTower, Pencil, Power, Layers3, CircleHelp, Workflow } from "lucide-react";
+import { PanelHeading } from "../components/PanelHeader";
 import { useEffect, useId, useState } from "react";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { Link, useLocation, useParams } from "react-router-dom";
@@ -13,6 +14,7 @@ import {
   creatorDetail,
   editCreator,
   setLiveMonitor,
+  saveLiveAI,
   setAfterLive,
   setPublications,
   type Account,
@@ -57,10 +59,9 @@ function PlatformHeading({ updating }: { updating: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative flex items-center gap-1">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">
-        <Layers3 className="size-4 text-secondary" aria-hidden />
+      <PanelHeading icon={Layers3} className="text-sm">
         平台账号
-      </h2>
+      </PanelHeading>
       <div onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
         <button
           type="button"
@@ -90,6 +91,135 @@ function PlatformHeading({ updating }: { updating: boolean }) {
       </div>
       {updating && <InlineLoading className="ml-auto text-xs" label="正在更新设置" />}
     </div>
+  );
+}
+
+type LiveAI = NonNullable<Account["live_ai"]>;
+const initialAI: LiveAI = {
+  revision: 0,
+  asr: false,
+  correction: false,
+  reading: false,
+  session_cny: "0",
+  day_cny: "0",
+  month_cny: "0",
+};
+const stages = [
+  ["asr", "转写"],
+  ["correction", "校对"],
+  ["reading", "语义分段"],
+] as const;
+const periods = [
+  ["session_cny", "单场"],
+  ["day_cny", "单日"],
+  ["month_cny", "单月"],
+] as const;
+
+function LiveAISettings({
+  account,
+  disabled,
+  onSave,
+}: {
+  account: Account;
+  disabled: boolean;
+  onSave: (settings: LiveAI) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const current = account.live_ai ?? initialAI;
+  const [draft, setDraft] = useState<LiveAI | null>(null);
+  const value = draft ?? current;
+  const verified = account.room_binding_state === "VERIFIED";
+  const invalid = periods.some(
+    ([key]) =>
+      !/^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$/.test(value[key]) ||
+      (value.asr && !/[1-9]/.test(value[key])),
+  );
+  const label = platform[account.platform];
+  return (
+    <details
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+      className="mx-3 mb-3 border-t border-border text-sm @[360px]/account:mx-5"
+    >
+      <summary className="cursor-pointer py-3 font-medium">
+        <PanelHeading as="span" icon={Workflow} className="inline-flex align-middle">
+          直播自动处理
+        </PanelHeading>
+        <span className="ml-2 text-xs font-normal text-secondary">
+          {stages
+            .filter(([key]) => current[key])
+            .map(([, name]) => name)
+            .join(" · ") || "未开启"}
+        </span>
+      </summary>
+      {expanded && (
+        <fieldset className="min-w-0 space-y-3 pb-2" disabled={disabled}>
+          <legend className="sr-only">{label}直播自动处理</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {stages.map(([key, name]) => (
+              <button
+                type="button"
+                key={key}
+                role="switch"
+                aria-label={label + "自动" + name}
+                aria-checked={value[key]}
+                disabled={key === "asr" ? !verified && !value.asr : !value.asr}
+                className="flex min-h-9 items-center gap-2 disabled:opacity-50"
+                onClick={() =>
+                  setDraft(
+                    key === "asr" && value.asr
+                      ? { ...value, asr: false, correction: false, reading: false }
+                      : { ...value, [key]: !value[key] },
+                  )
+                }
+              >
+                <SwitchTrack checked={value[key]} />
+                {name}
+              </button>
+            ))}
+          </div>
+          <div className="rounded-md bg-surface-muted/65 p-3">
+            <p className="mb-2 text-xs font-medium">账号预算上限（元）</p>
+            <div className="grid gap-2 @[295px]/account:grid-cols-3">
+              {periods.map(([key, name]) => (
+                <label key={key} className="min-w-0 text-xs text-secondary">
+                  {name}
+                  <Input
+                    className="mt-1 px-2 tabular-nums"
+                    aria-label={label + name + "预算"}
+                    inputMode="decimal"
+                    value={value[key]}
+                    onChange={(event) => setDraft({ ...value, [key]: event.target.value })}
+                  />
+                </label>
+              ))}
+            </div>
+            {invalid && (
+              <p className="mt-2 text-xs text-warning">请填写三个正数，最多 8 位整数、8 位小数。</p>
+            )}
+          </div>
+          <p className="text-xs leading-5 text-secondary">
+            {!verified ? "请先核验直播间。" : !account.live_enabled ? "直播监控未开启。" : ""}
+            仅处理开启后的新直播，需已授权的后台服务。三个阶段共享预算，按北京时间结算。关闭转写也会关闭校对和分段，录制不受影响。
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            {draft && (
+              <Button type="button" size="compact" onClick={() => setDraft(null)}>
+                取消
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              type="button"
+              size="compact"
+              disabled={!draft || invalid || (value.asr && !verified)}
+              onClick={() => onSave(value)}
+            >
+              保存自动处理
+            </Button>
+          </div>
+        </fieldset>
+      )}
+    </details>
   );
 }
 
@@ -228,7 +358,7 @@ function Profile({ id }: { id: string }) {
               }}
             >
               <DialogHeader>
-                <DialogTitle>修改博主名称</DialogTitle>
+                <DialogTitle icon={Pencil}>修改博主名称</DialogTitle>
               </DialogHeader>
               {draft && (
                 <form
@@ -301,7 +431,7 @@ function Profile({ id }: { id: string }) {
               </DialogTrigger>
               <DialogContent variant="confirm">
                 <DialogHeader>
-                  <DialogTitle>{creator.active ? "停用" : "启用"}博主？</DialogTitle>
+                  <DialogTitle icon={Power}>{creator.active ? "停用" : "启用"}博主？</DialogTitle>
                 </DialogHeader>
                 <DialogBody>
                   <DialogDescription className="break-all">
@@ -382,7 +512,7 @@ function Profile({ id }: { id: string }) {
       >
         <DialogContent variant="confirm">
           <DialogHeader>
-            <DialogTitle>关闭直播监控？</DialogTitle>
+            <DialogTitle icon={RadioTower}>关闭直播监控？</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
@@ -518,9 +648,6 @@ function Profile({ id }: { id: string }) {
                   replace
                   disabled={disabled || !creator.active || !connected}
                 />
-                <Button asChild variant="secondary" size="compact">
-                  <Link to={`/glossary/${creator.id}`}>专用词库</Link>
-                </Button>
                 <ManagementAction creator={creator} account={account} disabled={disabled} />
               </PlatformHeader>
               <div className="mx-3 mb-2 space-y-2 rounded-lg bg-surface-muted/65 px-3 py-2.5 @max-[340px]/account:mx-2 @max-[340px]/account:px-2 @max-[270px]/account:mx-1 @max-[270px]/account:px-1 @[360px]/account:mx-5">
@@ -574,6 +701,12 @@ function Profile({ id }: { id: string }) {
                   直播监控
                 </button>
               </div>
+              <LiveAISettings
+                key={account.id + "-" + String(account.live_ai?.revision ?? 0)}
+                account={account}
+                disabled={disabled}
+                onSave={(value) => change.mutate(() => saveLiveAI(account, csrfToken, value))}
+              />
             </article>
           ))}
           {creator.active && (

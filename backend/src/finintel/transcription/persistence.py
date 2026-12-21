@@ -30,6 +30,7 @@ from finintel.db.models import (
     TaskAttempt,
     TranscriptSegment,
 )
+from finintel.live_policy import authorized_session
 from finintel.runtime.models import EventTopic, TranscriptPayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
 from finintel.runtime.states import TaskState
@@ -366,6 +367,9 @@ class ASRHandler:
                         )
                     )
                     allowed = self.real_sessions
+                    if self.budgets.account_mode:
+                        selected = await authorized_session(db, spec.content_id, "asr")
+                        allowed = (selected,) if selected else ()
                     if self.next_live is not None:
                         selected = await resolve_next_live(db, self.next_live)
                         allowed = (selected,) if selected is not None else ()
@@ -426,8 +430,13 @@ class ASRHandler:
                 request_key=f"asr:{context.claim.attempt_id}:{request.request_key}",
                 amount=estimate.amount,
                 agent_run_id=run.id,
-                asr_content_cap=(spec.content_id, self.next_live.limit_cny)
-                if not simulated and self.next_live
+                asr_content_cap=(
+                    spec.content_id,
+                    self.next_live.limit_cny
+                    if self.next_live
+                    else self.budgets.limits.monthly_limit,
+                )
+                if not simulated and (self.next_live or self.budgets.account_mode)
                 else None,
             )
             if isinstance(reservation, BudgetWaiting):
@@ -446,9 +455,13 @@ class ASRHandler:
             if not authority.valid:
                 state = AgentRunState.UNKNOWN_EXTERNAL
                 raise LeaseRevoked(authority.reason)
-            if not simulated and self.next_live is not None:
+            if not simulated and (self.next_live is not None or self.budgets.account_mode):
                 async with context.runtime.database.session() as db:
-                    still_allowed = await resolve_next_live(db, self.next_live)
+                    still_allowed = (
+                        await resolve_next_live(db, self.next_live)
+                        if self.next_live
+                        else await authorized_session(db, spec.content_id, "asr")
+                    )
                 if still_allowed != session_id:
                     await self.budgets.release_confirmed_not_sent(reservation.id)
                     raise WorkerExecutionError(

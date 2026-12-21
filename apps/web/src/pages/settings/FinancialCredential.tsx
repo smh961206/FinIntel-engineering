@@ -67,7 +67,7 @@ function Editor({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{service.name} 凭据</DialogTitle>
+        <DialogTitle icon={KeyRound}>{service.name} 凭据</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <DialogDescription>

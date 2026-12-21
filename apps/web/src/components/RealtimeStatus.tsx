@@ -65,7 +65,7 @@ export function RealtimeStatus({
       </DialogTrigger>
       <DialogContent variant="confirm">
         <DialogHeader>
-          <DialogTitle>实时更新说明</DialogTitle>
+          <DialogTitle icon={WifiOff}>实时更新说明</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <DialogDescription className="mt-3 leading-relaxed">

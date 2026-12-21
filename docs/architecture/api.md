@@ -15,7 +15,7 @@
 ## 公共规则
 
 - UUID / 证券代码 / SSE bigint 均字符串；UTC RFC3339 datetime，金融 NUMERIC 序列化十进制字符串，bytes/ms 安全整数范围内非负；超过 JS 安全范围应升级为字符串协议，不能四舍五入。缺失 null 不等于0。日期区间 `[from,to)`；源发表时间不等于入库时间。
-- GET 列表使用不透明签名 keyset cursor，排序固定 `(time DESC,id DESC)`（无业务时间用 created_at），时间空值统一 NULLS LAST；cursor 绑定排序/过滤条件和快照上界，改筛选重新开始。搜索结果 cursor 绑定检索快照/索引代次，过期返回409并重查；新数据不会导致同页重复，但跨请求非数据库长事务快照，版本变化需重新查询。limit默认50，max100。分页不返回虚假总量；可选单独 count 后续扩展。
+- GET 列表使用不透明签名 keyset cursor，排序固定 `(time DESC,id DESC)`（无业务时间用 created_at），时间空值统一 NULLS LAST；cursor 绑定排序/过滤条件和快照上界，改筛选重新开始。搜索结果 cursor 绑定检索快照/索引代次，过期返回409并重查；新数据不会导致同页重复，但跨请求非数据库长事务快照，版本变化需重新查询。limit默认50，max100。业务分页栏按 [ADR-171](../adr/ADR-171.md) 显示准确总条数与总页数。
 - 同源 session cookie（HttpOnly/SameSite Strict，HTTPS Secure）；默认宿主机 loopback、检查 Host/Origin 防 DNS rebinding；非 loopback 须显式启用私有局域网访问及密码，默认 HTTPS 和 Secure Cookie。ADR-035 于 2026-12-18 获批指定私有 IPv4 与精确 Origin 的 HTTP 例外，须同时启用 `lan_enabled`、`lan_http_enabled`、`password_required`；例外仅适用于可信局域网，公网远程仍拒绝。`GET /session` 发短 pre-auth session 和 CSRF token；loopback无密码模式仍建立 local session。登录需要 CSRF、限流，成功轮换 session；所有变更检查 CSRF 与 origin，SSE 同样校验 session，媒体访问也授权。不能把 Cookie/API Key/密钥、signed media URL、任意路径或未脱敏堆栈返回 UI。API key 仅写入，配置返回 secret_configured。二维码短时授权图片不得公开缓存。登录授权与被监控账号分离。
 - `POST` 长任务返回202 + Location + `{task_id,state,status_url,resource_id,resource_url}`；state 只代表持久登记后的真实任务状态。用户点击取消返回已接收控制请求，非即时终态。任务查询包含结果版本/资源 URL、缺失信息与可取消性。服务端控制研究暂停/恢复，页面关闭不取消。短读请求 GET 或只读复杂检索 POST 同步返回；登录、搜索不是异步任务。下载大文件不阻塞 API 业务事件循环。
 - 所有有副作用的 POST（除登录特殊流程）要求 `Idempotency-Key`；相同 actor scope + operationId + key + 同规范化请求 HMAC digest 返回相同已持久回执（含 Location），不同请求返回409；数据库同事务记录命令及回执，不能先登记 key 再独立创建任务。API ledger 初始保留7天候选；长期 task idempotency 保留；过期不保证客户端命令去重。客户端重试必须沿用同 key；不把随机 key 用作领域唯一性。敏感请求 digest 使用 server secret HMAC，不保存密码/API key/plaintext；敏感响应不进通用回执缓存。登录/logout 有专门 session 轮换处理，logout 幂等 no-op。
@@ -37,6 +37,12 @@
 | prompts/glossary/providers | 模板版本/测试/发布回滚、词库、供应商测试 |
 | settings | 预算、账本、调度、存储、备份恢复、通知、导出 |
 | events | 初始化 snapshot、持久 stream |
+
+### 分页计数
+
+`GET /creators`、`GET /live-sessions`、`GET /tasks`、`GET /tasks/{id}/attempts`、`GET /prompts/{id}/versions` 在 `items`、`next_cursor` 之外返回非负整数 `total_count`。计数与本页数据使用同一只读快照，计数包括游标之前的匹配记录。客户端将总条数除以请求的每页条数并向上取整。仅有一页或无结果时隐藏翻页栏。
+
+博主 `status` 支持 enabled、disabled、unbound、expired。任务 `kind` 精确匹配。直播场次可组合 `creator_id`、`platform`、`state`、时间范围和检索词。总览通过重复的 `exclude_id` 参数排除已单列展示的场次，最多 100 个。详情见 OpenAPI。
 
 ### 列表全量搜索与日期范围
 

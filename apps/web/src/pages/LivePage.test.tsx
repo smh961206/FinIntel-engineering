@@ -1464,6 +1464,19 @@ it("状态未知时右上角角标只显示极简原因，不显示独立提示�
             next_poll_at: null,
           },
           {
+            account_id: "retry-account",
+            creator_id: "creator-retry",
+            name: "重试博主",
+            platform: "bilibili",
+            state: "UNKNOWN",
+            reason: "ERROR",
+            failure_detail: "读取直播状态失败",
+            consecutive_failures: 4,
+            checked_at: "2026-12-17T00:03:00Z",
+            last_success_at: null,
+            next_poll_at: "2026-12-17T00:05:00Z",
+          },
+          {
             account_id: "paused-account",
             creator_id: "creator-paused",
             name: "暂停博主",
@@ -1502,9 +1515,14 @@ it("状态未知时右上角角标只显示极简原因，不显示独立提示�
     /检测失败|结果过期/,
   );
   expect(screen.queryByTestId(/^monitor-details-/)).toBeNull();
-  expect(screen.queryByText(/最近成功检测|检查连接|重新开启|检查监控设置|后重试/)).toBeNull();
+  expect(screen.queryByText(/最近成功检测|检查连接|重新开启|检查监控设置/)).toBeNull();
+  expect(screen.getByText(/后重试/)).not.toBeVisible();
   expect(screen.queryByRole("button", { name: "处理授权" })).toBeNull();
   expect(screen.queryByRole("link", { name: "核验直播间" })).toBeNull();
+  fireEvent.click(screen.getByTestId("monitor-status-retry-account"));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    /读取直播状态失败.*连续失败 4 次.*08:05.*后重试/,
+  );
 });
 
 it("仅回放索引报告核验未完成时，诊断弹窗可用且画面无核验浮层", async () => {
@@ -1533,4 +1551,34 @@ it("仅回放索引报告核验未完成时，诊断弹窗可用且画面无核�
   expect(screen.queryByText(/媒体缺口待核验|尚未核验完成/)).toBeNull();
   await userEvent.setup().click(await screen.findByRole("button", { name: "录制诊断" }));
   expect(screen.getByRole("dialog")).toHaveTextContent("回放索引存在待核验的媒体或归档记录");
+});
+
+it("按服务端全量筛选结果刷新直播总页数，筛选后不沿用上一页游标", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get(directory, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      const filtered = params.get("state") === "CLOSED";
+      const row = { ...session, session_state: "CLOSED", ended_at: "2026-12-17T01:00:00Z" };
+      return HttpResponse.json({
+        items: [params.has("cursor") ? { ...row, id: "another-id" } : row],
+        total_count: filtered ? 26 : 101,
+        next_cursor: "next",
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const records = within(await screen.findByRole("region", { name: "全部直播记录" }));
+  expect(await records.findByRole("navigation", { name: "分页" })).toHaveTextContent(
+    "共 101 条 · 第 1 / 5 页",
+  );
+  await user.click(records.getByRole("button", { name: "下一页" }));
+  await records.findByText("第 2 / 5 页");
+  await user.click(records.getByRole("button", { name: "已结束" }));
+  await records.findByText("第 1 / 2 页");
+  expect(requests.at(-1)?.get("state")).toBe("CLOSED");
+  expect(requests.at(-1)?.has("cursor")).toBe(false);
 });

@@ -1,8 +1,21 @@
+import { PanelHeading, PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, usePagination } from "../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpenText, History, Pencil, Plus, Search, Trash2, Save, Check } from "lucide-react";
+import {
+  TriangleAlert,
+  Send,
+  BookOpenText,
+  ListTree,
+  History,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Save,
+  Check,
+} from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { listCreators } from "../api/creators";
@@ -33,6 +46,7 @@ import {
   DialogClose,
 } from "../components/ui/dialog";
 import { InlineLoading } from "../components/ui/skeleton";
+import { PanelLoading } from "../components/Loading";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { useTabState } from "../stores/tabState";
@@ -116,7 +130,9 @@ function TermDialog({
     >
       <DialogContent variant="form">
         <DialogHeader>
-          <DialogTitle>{item.term ? "编辑词条" : "新增词条"}</DialogTitle>
+          <DialogTitle icon={item.term ? Pencil : Plus}>
+            {item.term ? "编辑词条" : "新增词条"}
+          </DialogTitle>
         </DialogHeader>
         <form
           className="flex min-h-0 flex-1 flex-col"
@@ -318,7 +334,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     else action();
   };
   const failure = saving.error ?? publishing.error ?? loadingVersion.error;
-  if (current.isPending) return <InlineLoading label="正在读取词库" />;
+  if (current.isPending) return <PanelLoading label="正在读取词库" />;
   if (!active)
     return (
       <ReadFailure
@@ -336,7 +352,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold">{owner ? "博主专用词库" : "全局词库"}</h2>
+              <PanelHeading icon={BookOpenText}>{owner ? "博主专用词库" : "全局词库"}</PanelHeading>
               <StatusBadge tone={active.state === "published" ? "success" : "neutral"}>
                 {active.state === "published" ? `已发布 V${active.revision}` : "初始词库"}
               </StatusBadge>
@@ -417,11 +433,20 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
         )}
       </div>
       <div className="surface-panel overflow-clip">
+        <PanelTitle
+          icon={ListTree}
+          title="词条列表"
+          summary={
+            <span className="text-xs text-secondary tabular-nums">
+              {filtered.length} / {terms.length} 条
+            </span>
+          }
+        />
         <div
           ref={measureToolbar}
-          className="list-toolbar rounded-t-[inherit] flex flex-wrap items-center gap-2 border-b border-border p-3 sm:p-4"
+          className="list-toolbar flex flex-wrap items-center gap-2 border-b border-border p-3 sm:p-4"
         >
-          <div className="relative min-w-44 flex-1 sm:max-w-sm">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
             <Search
               aria-hidden
               className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted"
@@ -436,9 +461,6 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
               }}
             />
           </div>
-          <span className="text-xs text-muted">
-            {filtered.length} / {terms.length} 条
-          </span>
           <Button
             className="ml-auto"
             variant="primary"
@@ -465,7 +487,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           </div>
         )}
         <div className="[overflow-wrap:anywhere]">
-          <table className="w-full text-left text-sm @max-2xl:block">
+          <table aria-label="词条列表" className="w-full text-left text-sm @max-2xl:block">
             <thead className="column-heading bg-surface-muted text-xs font-medium text-secondary @max-2xl:sr-only">
               <tr>
                 <th className="w-[23%] px-4 py-3">标准词</th>
@@ -552,7 +574,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
         >
           <DialogContent variant="confirm">
             <DialogHeader>
-              <DialogTitle>删除词条</DialogTitle>
+              <DialogTitle icon={Trash2}>删除词条</DialogTitle>
             </DialogHeader>
             <DialogBody>
               <DialogDescription>
@@ -584,7 +606,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>词库版本历史</DialogTitle>
+            <DialogTitle icon={History}>词库版本历史</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
@@ -659,7 +681,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       >
         <DialogContent variant="confirm">
           <DialogHeader>
-            <DialogTitle>放弃未保存的编辑？</DialogTitle>
+            <DialogTitle icon={TriangleAlert}>放弃未保存的编辑？</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <DialogDescription>当前词条的未保存修改将丢失。</DialogDescription>
@@ -688,7 +710,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       >
         <DialogContent variant="confirm">
           <DialogHeader>
-            <DialogTitle>发布词库 V{saved?.revision}</DialogTitle>
+            <DialogTitle icon={Send}>发布词库 V{saved?.revision}</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
@@ -731,12 +753,7 @@ export function GlossaryPage() {
     queryFn: ({ signal, pageParam }) => listCreators(pageParam, signal, undefined, 25),
     getNextPageParam: (page) => page.next_cursor,
   });
-  const pagination = useCursorPagination(
-    "glossary.creators.page",
-    "",
-    creators.data?.pages.length ?? 0,
-    creators,
-  );
+  const pagination = useCursorPagination("glossary.creators.page", "", creators);
   const options = creators.data?.pages[pagination.page]?.items ?? [];
   const selected = creators.data?.pages
     .flatMap((page) => page.items)

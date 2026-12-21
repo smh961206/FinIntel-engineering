@@ -8,7 +8,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from uuid import uuid4
+from unittest.mock import patch
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -18,29 +19,41 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from test_asr_persistence import fixture
 
-from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
+from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS, AIStack
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
 from finintel.ai.prompt_admin import build_prompt_admin_router
 from finintel.ai.resources import canonical_sha256
-from finintel.config.models import CorrectionPilot
+from finintel.collection.creator_api import build_creator_router
+from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
     AgentRun,
+    Content,
     DomainEvent,
     GlossaryVersion,
     LiveSession,
+    PlatformAccount,
     RecordingRun,
     Task,
     TaskAttempt,
     TranscriptSegment,
     UsageLedger,
+    UsageReservation,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import line_query
+from finintel.live_maintenance import Page, live_maintenance
 from finintel.live_media import seal_audio
+from finintel.live_policy import (
+    AccountLiveAI,
+    authorized_session,
+    check_account_budget,
+    save_policy,
+)
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.worker import RuntimeWorkerApp
 from finintel.transcription import AudioSegment
 from finintel.transcription.candidates import load_seed
 from finintel.transcription.persistence import enqueue_asr
@@ -61,13 +74,118 @@ def test_authorized_prompt_review_pipeline(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path, review=True))
 
 
-async def _scenario(root: Path, review: bool = False) -> None:
+def test_automatic_next_live_pipeline(tmp_path: Path) -> None:
+    asyncio.run(_scenario(tmp_path, automatic=True))
+
+
+def test_account_live_pipeline(tmp_path: Path) -> None:
+    asyncio.run(_scenario(tmp_path, automatic=True, account_mode=True))
+
+
+async def _account_session(database: Database, creator: UUID, session: UUID) -> tuple[UUID, UUID]:
+    async with database.session_factory.begin() as db:
+        old = await db.get(LiveSession, session)
+        assert old
+        account_id = old.account_id
+        old.state = "CLOSED"
+        old.ended_at = datetime.now(UTC)
+        old.platform_state = "OFFLINE"
+        other = PlatformAccount(
+            creator_id=creator,
+            platform="douyin",
+            external_uid=str(uuid4()),
+            live_enabled=True,
+            web_rid="888",
+            platform_user_id=str(creator.int),
+            room_binding_state="VERIFIED",
+        )
+        db.add(other)
+
+    async def authenticated() -> None:
+        return None
+
+    api = FastAPI()
+    api.include_router(
+        build_creator_router(
+            database, lambda raw: "test", require_session=authenticated, require_csrf=authenticated
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=api), base_url="http://fixture"
+    ) as client:
+        path = f"/accounts/{account_id}"
+        headers = {"If-Match": '"account-revision-0"'}
+        body = {
+            "live_ai": {
+                "asr": True,
+                "reading": True,
+                "correction": True,
+                "revision": 0,
+                "session_cny": "0.00000001",
+                "day_cny": "3",
+                "month_cny": "4",
+            }
+        }
+        saved = await client.patch(path, headers=headers, json=body)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["live_ai"]["revision"] == 1
+        assert (await client.patch(path, headers=headers, json=body)).status_code == 409
+        listing = (await client.get(f"/creators/{creator}/accounts")).json()["items"]
+        assert {a["platform"]: a["live_ai"]["asr"] for a in listing} == {
+            "bilibili": True,
+            "douyin": False,
+        }
+    async with database.session_factory.begin() as db:
+        assert await authorized_session(db, old.content_id, "asr") is None
+        content = uuid4()
+        db.add(
+            Content(id=content, creator_id=creator, kind="live", title="长期授权", state="active")
+        )
+        await db.flush()
+        now = datetime.now(UTC)
+        live = LiveSession(
+            id=uuid4(),
+            content_id=content,
+            creator_id=creator,
+            account_id=account_id,
+            room_id="123",
+            state="ACTIVE",
+            platform_state="LIVE",
+            detected_at=now,
+            clock_origin_at=now,
+        )
+        db.add(live)
+        await db.flush()
+        assert await authorized_session(db, content, "asr") == live.id
+        return content, live.id
+
+
+async def _scenario(
+    root: Path, review: bool = False, automatic: bool = False, account_mode: bool = False
+) -> None:
+    armed = datetime.now(UTC)
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     creator, content, session = await create_live(database)
+    scope = None
+    if account_mode:
+        content, session = await _account_session(database, creator, session)
+    elif automatic:
+        async with database.session() as db:
+            live = await db.get(LiveSession, session)
+            assert live
+            scope = ASRNextLive(
+                creator_id=creator,
+                creator_name="离线测试",
+                account_id=live.account_id,
+                platform="bilibili",
+                room_id="123",
+                armed_after=armed,
+                limit_cny=Decimal("2"),
+            )
     pilot = CorrectionPilot(
-        session_id=session,
-        limit_cny="0.2" if review else "0.04",
-        max_calls=5 if review else 2,
+        session_id="account" if account_mode else ("next_live" if automatic else session),
+        limit_cny="1" if automatic else ("0.2" if review else "0.04"),
+        max_calls=7 if automatic else (5 if review else 2),
         price_version="correction-fixture",
         input_per_million="2",
         output_per_million="8",
@@ -90,6 +208,34 @@ async def _scenario(root: Path, review: bool = False) -> None:
     def chat(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         data = json.loads(body["messages"][-1]["content"].split("\n", 1)[1])
+        if "boundary_refs" in data["payload"]:
+            refs = data["payload"]["boundary_refs"]
+            assert all(part["text"] == "融资融券" for part in data["payload"]["segments"])
+            chat_calls.append("reading")
+            return httpx.Response(
+                200,
+                json={
+                    "id": f"next-reading-{len(chat_calls)}",
+                    "model": "deepseek-flash",
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "decision": "final",
+                                        "output": {
+                                            "sentence_end_refs": refs,
+                                            "paragraph_end_refs": refs,
+                                        },
+                                    }
+                                )
+                            },
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+                },
+            )
         ref = data["payload"]["segment_refs"][0]
         assert data["payload"]["context"]
         assert "融资融券" in data["creator_context"]["terms"]
@@ -133,6 +279,15 @@ async def _scenario(root: Path, review: bool = False) -> None:
     correction = DeepSeekCorrectionProvider(
         SecretStr("fixture"), pilot, transport=httpx.MockTransport(chat)
     )
+    reading = (
+        DeepSeekCorrectionProvider(
+            SecretStr("fixture"),
+            ReadingLayoutPilot.model_validate(pilot.model_dump(exclude={"auto_apply"})),
+            transport=httpx.MockTransport(chat),
+        )
+        if automatic
+        else None
+    )
     try:
         run_id = uuid4()
         entries = {"terms": [{"term": "融资融券", "approved_aliases": ["融资容券"]}]}
@@ -156,17 +311,24 @@ async def _scenario(root: Path, review: bool = False) -> None:
                     checksum=canonical_sha256(entries),
                 )
             )
-        app, stack = await build_application_worker(
-            database=database,
-            queue_database_url=os.environ["M004_APP_SYNC_DSN"],
-            config=load_runtime_config(ROOT),
-            config_dir=ROOT / "config",
-            budget_limits=FAKE_BUDGET_LIMITS,
-            real_asr=provider,
-            real_sessions=(session,),
-            real_correction=correction,
-        )
-        for sequence in range(2):
+
+        async def build() -> tuple[RuntimeWorkerApp, AIStack]:
+            return await build_application_worker(
+                database=database,
+                queue_database_url=os.environ["M004_APP_SYNC_DSN"],
+                config=load_runtime_config(ROOT),
+                config_dir=ROOT / "config",
+                budget_limits=FAKE_BUDGET_LIMITS,
+                real_asr=provider,
+                real_sessions=() if automatic else (session,),
+                next_live=scope,
+                account_mode=account_mode,
+                real_reading=reading,
+                real_correction=correction,
+            )
+
+        app, stack = await build()
+        for sequence in range(7 if automatic else 2):
             sealed = replace(fixture(run_id), seq=sequence, start_ms=sequence)
             artifact = await seal_audio(database, root, sealed)
             audio = AudioSegment.from_wav(
@@ -181,6 +343,41 @@ async def _scenario(root: Path, review: bool = False) -> None:
                     sequence_no=sequence,
                 )
             ).task
+            if account_mode and sequence == 0:
+                assert (
+                    await app.task_worker.execute(
+                        task_id=queued.id,
+                        dispatch_generation=queued.dispatch_generation,
+                        worker_id="low-budget",
+                    )
+                    == "deferred:WAITING_BUDGET"
+                )
+                assert not audio_calls
+
+                async with database.session_factory.begin() as db:
+                    waiting = await db.get(Task, queued.id)
+                    assert waiting
+                    assert waiting.control_reason == "account_session_limit"
+                    live = await db.get(LiveSession, session)
+                    assert live
+                    account = await db.get(PlatformAccount, live.account_id)
+                    assert account
+                    await save_policy(
+                        db,
+                        account,
+                        AccountLiveAI(
+                            revision=1,
+                            asr=True,
+                            correction=True,
+                            reading=True,
+                            session_cny="2",
+                            day_cny="3",
+                            month_cny="4",
+                        ),
+                    )
+                    waiting.available_at = datetime.now(UTC)
+                await app.runtime.release_waiting_tasks()
+                queued = (await app.runtime.get_task(queued.id)).task
             assert (
                 await app.task_worker.execute(
                     task_id=queued.id,
@@ -189,6 +386,189 @@ async def _scenario(root: Path, review: bool = False) -> None:
                 )
                 == "completed:SUCCESS"
             )
+        if automatic:
+            assert reading
+            assert isinstance(reading.pilot, ReadingLayoutPilot)
+            stages: dict[str, Page] = {}
+
+            async def collect(name: str, scan: Page, *, interval: float) -> None:
+                stages[name] = scan
+
+            async def stage_tasks(kind: str) -> list[Task]:
+                async with database.session() as db:
+                    return list(
+                        await db.scalars(
+                            select(Task).where(Task.content_id == content, Task.kind == kind)
+                        )
+                    )
+
+            async def execute(task: Task) -> None:
+                assert (
+                    await app.task_worker.execute(
+                        task_id=task.id,
+                        dispatch_generation=task.dispatch_generation,
+                        worker_id="automatic-fixture",
+                    )
+                    == "completed:SUCCESS"
+                )
+
+            for cycle in range(3):
+                if cycle:
+                    app, stack = await build()
+                stages.clear()
+                with patch("finintel.live_maintenance._poll", side_effect=collect):
+                    async with live_maintenance(
+                        app.runtime,
+                        stack.providers,
+                        root,
+                        next_live=scope,
+                        account_mode=account_mode,
+                        correction_pilot=pilot,
+                        reading_layout_pilot=reading.pilot,
+                        correction_seed_path=ROOT / "config/ai/correction-glossary.yaml",
+                    ):
+                        await asyncio.sleep(0)
+                        await stages["real-correction"](None)
+                        work = await stage_tasks("live_segment.correct")
+                        assert len(work) == 7
+                        await stages["reading-layout"](None)
+                        if cycle == 0:
+                            await execute(work[0])
+                            assert not await stage_tasks("transcript.reading_layout")
+                            continue
+                        if cycle == 1:
+                            assert not await stage_tasks("transcript.reading_layout")
+                            for task in work:
+                                if task.state != "SUCCESS":
+                                    await execute(task)
+                            await stages["reading-layout"](None)
+                            (current,) = await stage_tasks("transcript.reading_layout")
+                            await execute(current)
+                            async with database.session_factory.begin() as db:
+                                live = await db.get(LiveSession, session)
+                                assert live
+                                live.state = "CLOSED"
+                                live.platform_state = "OFFLINE"
+                                live.ended_at = datetime.now(UTC)
+                            await stages["reading-layout"](None)
+                            assert len(await stage_tasks("transcript.reading_layout")) == 1
+                            async with database.session_factory.begin() as db:
+                                recording = await db.get(RecordingRun, run_id)
+                                assert recording
+                                recording.state = "STOPPED"
+                                recording.ended_at = datetime.now(UTC)
+                            continue
+                        layouts = await stage_tasks("transcript.reading_layout")
+                        assert len(layouts) == 2
+                        await execute(next(task for task in layouts if task.state != "SUCCESS"))
+                        await stages["reading-layout"](None)
+                        published = await stage_tasks("transcript.reading_layout")
+                        assert len(published) == 2
+                        assert all(task.state == "SUCCESS" for task in published)
+            assert chat_calls == ["s01"] * 7 + ["reading", "reading"]
+            assert len(audio_calls) == 7
+            if account_mode:
+                async with database.session_factory.begin() as db:
+                    entry = await db.scalar(
+                        select(UsageReservation)
+                        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                        .join(Task, Task.id == TaskAttempt.task_id)
+                        .where(Task.content_id == content)
+                    )
+                    assert entry
+
+                    async def reason(spend: str) -> str | AccountLiveAI:
+                        return await check_account_budget(
+                            db,
+                            content,
+                            "live_segment.asr",
+                            Decimal(spend),
+                            entry.day_budget_id,
+                            entry.month_budget_id,
+                        )
+
+                    assert await reason("2") == "account_session_limit"
+                    assert isinstance(await reason("0.01"), AccountLiveAI)
+                    live = await db.get(LiveSession, session)
+                    assert live
+
+                    account = await db.get(PlatformAccount, live.account_id)
+                    assert account
+                    updated = AccountLiveAI(
+                        revision=2,
+                        asr=True,
+                        correction=True,
+                        reading=True,
+                        session_cny="8",
+                        day_cny="3",
+                        month_cny="4",
+                    )
+                    await save_policy(db, account, updated)
+                    assert await reason("3") == "account_day_limit"
+                    # 同账号下一场继承开关与当日累计，但有独立单场额度。
+                    now = datetime.now(UTC)
+                    second_content = uuid4()
+                    db.add(
+                        Content(
+                            id=second_content,
+                            creator_id=creator,
+                            kind="live",
+                            title="第二场",
+                            state="active",
+                        )
+                    )
+                    await db.flush()
+                    second = LiveSession(
+                        id=uuid4(),
+                        content_id=second_content,
+                        creator_id=creator,
+                        account_id=account.id,
+                        room_id="123",
+                        state="ACTIVE",
+                        platform_state="LIVE",
+                        detected_at=now,
+                        clock_origin_at=now,
+                    )
+                    db.add(second)
+                    await db.flush()
+                    assert await authorized_session(db, second_content, "asr") == second.id
+                    assert (
+                        await check_account_budget(
+                            db,
+                            second_content,
+                            "live_segment.correct",
+                            Decimal(3),
+                            entry.day_budget_id,
+                            entry.month_budget_id,
+                        )
+                        == "account_day_limit"
+                    )
+                    assert (
+                        await check_account_budget(
+                            db,
+                            second_content,
+                            "live_segment.correct",
+                            Decimal(3),
+                            uuid4(),
+                            entry.month_budget_id,
+                        )
+                        == updated.model_copy(update={"revision": 3})
+                    )
+                    await save_policy(
+                        db, account, updated.model_copy(update={"revision": 3, "day_cny": "8"})
+                    )
+                    assert await reason("4") == "account_month_limit"
+                    await save_policy(
+                        db, account, updated.model_copy(update={"revision": 4, "correction": False})
+                    )
+                    assert await authorized_session(db, content, "correction") is None
+                    assert await authorized_session(db, content, "reading") == session
+                    account.room_id = "999"
+                    await db.flush()
+                    assert await authorized_session(db, second_content, "asr") is None
+
+            return
         seed = load_seed(ROOT / "config/ai/correction-glossary.yaml")
         await asyncio.gather(
             scan_real_correction(app.runtime, pilot, seed),
@@ -383,6 +763,8 @@ async def _scenario(root: Path, review: bool = False) -> None:
         assert len(chat_calls) == 1
         assert len(audio_calls) == 2
     finally:
+        if reading:
+            await reading.close()
         await correction.close()
         await provider.close()
         await database.dispose()

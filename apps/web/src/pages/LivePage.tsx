@@ -97,7 +97,7 @@ function StopRecording({ session }: { session: Session }) {
       </DialogTrigger>
       <DialogContent variant="confirm">
         <DialogHeader>
-          <DialogTitle>停止本场录制？</DialogTitle>
+          <DialogTitle icon={Square}>停止本场录制？</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <DialogDescription>
@@ -366,15 +366,28 @@ let lastVisitedSessionId: string | undefined;
 function Directory({ value, update }: { value: Filters; update: (value: Filters) => void }) {
   const monitors = useLiveMonitors();
   const serverQuery = useDebouncedValue(value.search.trim(), 220);
-  const list = useLiveSessions({ q: serverQuery });
-  const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
+  const list = useLiveSessions({
+    ...(serverQuery ? { q: serverQuery } : {}),
+    ...(value.scope ? { creator_id: value.scope.creator_id, platform: value.scope.platform } : {}),
+    ...(value.state !== "all" ? { state: value.state } : {}),
+  });
   const pagination = useCursorPagination(
     "live.page",
     JSON.stringify([value.search, value.scope, value.state]),
-    list.data?.pages.length ?? 0,
     list,
   );
-  const rows = liveSessionPageRows(list.data?.pages ?? [], pagination.page);
+  const pageRows = liveSessionPageRows(list.data?.pages ?? [], pagination.page);
+  const preview = list.isPlaceholderData || value.search.trim() !== serverQuery;
+  // 输入防抖与旧接口期间保留即时预览。正式查询完成后完全采用服务端筛选和计数。
+  const rows =
+    preview || pagination.controls.total == null
+      ? pageRows.filter(
+          (s) =>
+            (!value.scope || sameSource(value.scope, s)) &&
+            matchesSessionStateFilter(s, value.state) &&
+            matchesLiveSession(s, value.search),
+        )
+      : pageRows;
   const records = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const reset = () => update({ ...value, scope: null, state: "all", search: "" });
@@ -385,11 +398,6 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
     records.current?.scrollIntoView({ block: "start" });
   };
   const query = value.search.trim();
-  const matches = rows.filter((s) => {
-    if (value.scope && !sameSource(value.scope, s)) return false;
-    if (!matchesSessionStateFilter(s, value.state)) return false;
-    return matchesLiveSession(s, query, names.get(s.creator_id + s.platform));
-  });
   const clearSearch = () => {
     update({ ...value, search: "" });
     search.current?.focus();
@@ -429,8 +437,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
               summary={
                 list.data && (
                   <span role="status" className="text-xs text-secondary">
-                    {query ? `本页匹配 ${matches.length} 场` : `本页 ${rows.length} 场`}
-                    {!query && matches.length !== rows.length && <>，匹配 {matches.length} 场</>}
+                    {query ? `本页匹配 ${rows.length} 场` : `本页 ${rows.length} 场`}
                   </span>
                 )
               }
@@ -499,9 +506,11 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
             {list.isSuccess && !rows.length && (
               <EmptyState
                 title={
-                  query || value.state !== "all" || value.scope
-                    ? "没有匹配的直播记录"
-                    : "暂无直播会话"
+                  pageRows.length
+                    ? "本页记录中没有匹配结果"
+                    : query || value.state !== "all" || value.scope
+                      ? "没有匹配的直播记录"
+                      : "暂无直播会话"
                 }
                 description={
                   query || value.state !== "all" || value.scope
@@ -517,30 +526,15 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                 }
               />
             )}
-            {list.isSuccess && rows.length > 0 && !matches.length && (
-              <EmptyState
-                title="本页记录中没有匹配结果"
-                description={
-                  list.hasNextPage
-                    ? "可以查看下一页或更改筛选条件。"
-                    : "请尝试其他关键词或筛选条件。"
-                }
-                action={
-                  <Button size="compact" onClick={reset}>
-                    清除筛选
-                  </Button>
-                }
-              />
-            )}
-            {matches.length > 0 && (
+            {rows.length > 0 && (
               <div className="mt-3 divide-y divide-border border-t border-border">
                 <SessionColumns />
-                {matches.map((s) => (
+                {rows.map((s) => (
                   <SessionRecordRow key={s.id} session={s} />
                 ))}
               </div>
             )}
-            <Pagination sticky {...pagination.controls} />
+            {!preview && <Pagination sticky {...pagination.controls} />}
           </section>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { X, type LucideIcon } from "lucide-react";
 import type * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -86,14 +86,22 @@ export function DialogSheetContent({
 }
 
 export function DialogTitle({
+  icon: Icon,
+  children,
   className,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Title>) {
+}: React.ComponentProps<typeof DialogPrimitive.Title> & { icon: LucideIcon }) {
   return (
     <DialogPrimitive.Title
-      className={cn("text-lg leading-[1.3] font-semibold text-ink", className)}
+      className={cn(
+        "flex min-w-0 items-center gap-2 text-lg leading-[1.3] font-semibold wrap-anywhere text-ink",
+        className,
+      )}
       {...props}
-    />
+    >
+      <Icon aria-hidden className="size-4 shrink-0 text-accent" />
+      {children}
+    </DialogPrimitive.Title>
   );
 }
 

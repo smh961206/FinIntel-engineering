@@ -1,3 +1,4 @@
+import { ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { cancelAuth } from "../api/credentials";
@@ -61,7 +62,7 @@ export function DouyinVerification() {
         onPointerDownOutside={(event) => event.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>抖音安全验证</DialogTitle>
+          <DialogTitle icon={ShieldCheck}>抖音安全验证</DialogTitle>
         </DialogHeader>
         <DialogBody className="p-0">
           <ManualArea
