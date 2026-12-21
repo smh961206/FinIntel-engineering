@@ -13,6 +13,9 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTitle,
 } from "../../components/ui/dialog";
@@ -43,42 +46,47 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
   });
   return (
     <>
-      <DialogTitle>DeepSeek 统一凭据</DialogTitle>
-      <DialogDescription>
-        ASR、Flash、Search、Fetch、OCR、Pro 共用一个 API Key。发布后在安全窗口统一加载。
-      </DialogDescription>
-      <label className="mt-5 block space-y-1.5 text-sm font-medium">
-        新 API Key
-        <Input
-          aria-label="DeepSeek API Key"
-          type="password"
-          autoComplete="new-password"
-          maxLength={4096}
-          value={apiKey}
-          placeholder="输入完整 API Key"
-          onChange={(event) => {
-            setApiKey(event.target.value);
-            setConfirm(false);
-            mutation.reset();
-          }}
-        />
-      </label>
-      {stale && (
-        <p role="alert" className="mt-3 text-sm text-warning">
-          凭据版本已变化，请重新打开。
-        </p>
-      )}
-      {mutation.error && (
-        <p role="alert" className="mt-3 text-sm text-danger">
-          {mutation.error.message}
-        </p>
-      )}
-      {confirm && (
-        <p className="mt-3 text-sm text-secondary">
-          确认更换全部 DeepSeek 服务共用的密钥？原授权和预算限制继续生效。
-        </p>
-      )}
-      <div className="mt-5 flex justify-end gap-2">
+      <DialogHeader>
+        <DialogTitle>DeepSeek 统一凭据</DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <DialogDescription>
+          ASR、Flash、Search、Fetch、OCR、Pro 共用一个 API Key。发布后在安全窗口统一加载。
+        </DialogDescription>
+        <label className="mt-5 block space-y-1.5 text-sm font-medium">
+          新 API Key
+          <Input
+            aria-label="DeepSeek API Key"
+            type="password"
+            autoComplete="new-password"
+            maxLength={4096}
+            disabled={mutation.isPending}
+            value={apiKey}
+            placeholder="输入完整 API Key"
+            onChange={(event) => {
+              setApiKey(event.target.value);
+              setConfirm(false);
+              mutation.reset();
+            }}
+          />
+        </label>
+        {stale && (
+          <p role="alert" className="mt-3 text-sm text-warning">
+            凭据版本已变化，请重新打开。
+          </p>
+        )}
+        {mutation.error && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {mutation.error.message}
+          </p>
+        )}
+        {confirm && (
+          <p className="mt-3 text-sm text-secondary">
+            确认更换全部 DeepSeek 服务共用的密钥？原授权和预算限制继续生效。
+          </p>
+        )}
+      </DialogBody>
+      <DialogFooter>
         <DialogClose asChild>
           <Button disabled={mutation.isPending}>取消</Button>
         </DialogClose>
@@ -90,7 +98,7 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
         >
           {confirm ? "确认发布共享密钥" : "发布共享密钥"}
         </Button>
-      </div>
+      </DialogFooter>
     </>
   );
 }
@@ -100,11 +108,11 @@ export function DeepSeekCredentialCard() {
   const query = useQuery({ queryKey, queryFn: ({ signal }) => loadDeepSeekCredential(signal) });
   const state = query.data;
   return (
-    <section className="surface-panel flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
+    <section className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/50 px-4 py-3.5 sm:px-5">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <KeyRound aria-hidden className="size-4 text-accent" />
-          <h3 className="font-semibold">DeepSeek 统一凭据</h3>
+          <h4 className="text-sm font-medium">DeepSeek 统一凭据</h4>
           {state?.credential_configured && <Badge>已加密托管 V{state.published_revision}</Badge>}
           {state && (
             <StatusBadge
@@ -122,7 +130,9 @@ export function DeepSeekCredentialCard() {
             </StatusBadge>
           )}
         </div>
-        <p className="text-xs text-secondary">ASR、Flash、Search、Fetch、OCR、Pro 共用 API Key。</p>
+        <p className="text-xs text-secondary">
+          所有 DeepSeek 服务共用一个 API Key，密钥更新后统一加载。
+        </p>
         {query.isPending && <InlineLoading label="读取凭据状态" />}
         {query.isError && (
           <ReadFailure
@@ -133,11 +143,11 @@ export function DeepSeekCredentialCard() {
           />
         )}
       </div>
-      <Button disabled={!state} onClick={() => setOpen(true)}>
+      <Button size="compact" disabled={!state} onClick={() => setOpen(true)}>
         {state?.credential_configured ? "更换共享密钥" : "配置共享密钥"}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        {state && (
+        {state && open && (
           <DialogContent>
             <CredentialEditor state={state} finish={() => setOpen(false)} />
           </DialogContent>

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Text, or_, select
+from sqlalchemy import ColumnElement, Text, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.creator_events import bump_creator
@@ -50,8 +50,10 @@ def closing_monitor() -> ColumnElement[bool]:
     return or_(LiveSession.state.in_(("SUSPECT_END", "FINALIZING")), monitor_offline())
 
 
-async def tracked(db: AsyncSession, owner: UUID) -> LiveSession | None:
-    live = await db.scalar(
+async def tracked(
+    db: AsyncSession, owner: UUID, session_id: UUID | None = None
+) -> LiveSession | None:
+    query = (
         select(LiveSession)
         .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
         .outerjoin(
@@ -70,7 +72,9 @@ async def tracked(db: AsyncSession, owner: UUID) -> LiveSession | None:
             ),
         )
     )
-    return live
+    if session_id is not None:
+        query = query.where(LiveSession.id == session_id)
+    return await db.scalar(query.order_by(LiveSession.detected_at, LiveSession.id).limit(1))
 
 
 async def target_account(db: AsyncSession, owner: UUID, target: UUID) -> PlatformAccount | None:
@@ -123,7 +127,7 @@ async def configure(db: AsyncSession, owner: Creator, command: AfterLive) -> Non
             raise ValueError("待执行操作已变化，请刷新")
         await discard(db, owner.id)
     else:
-        live = await tracked(db, owner.id)
+        live = await tracked(db, owner.id, command.session_id)
         if not owner.active or not live or live.id != command.session_id:
             raise ValueError("当前直播场次已变化，请刷新")
         if row:
@@ -154,19 +158,41 @@ async def apply_after_live(
     if not row:
         return False
     action = AfterLive.model_validate(row.value)
+    if action.action == "deactivate":
+        # 停用整位博主须等所有平台的活动场次自然结束，不能截断另一平台。
+        if await db.scalar(
+            select(LiveSession.id)
+            .where(
+                LiveSession.creator_id == owner.id,
+                LiveSession.id != live.id,
+                LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
+            )
+            .limit(1)
+        ):
+            return False
+    elif action.session_id != live.id:
+        return False
     target = await target_account(db, owner.id, action.target_id) if action.target_id else None
     valid = (
-        action.session_id == live.id
+        (action.session_id == live.id or action.action == "deactivate")
         and owner.active
         and source.live_enabled
         and action.action != "cancel"
         and (action.action != "switch" or target is not None)
     )
     if valid:
-        source.room_binding_revision += 1
         if action.action == "deactivate":
             owner.active = False
+            await db.execute(
+                update(PlatformAccount)
+                .where(
+                    PlatformAccount.creator_id == owner.id,
+                    PlatformAccount.live_enabled,
+                )
+                .values(room_binding_revision=PlatformAccount.room_binding_revision + 1)
+            )
         else:
+            source.room_binding_revision += 1
             source.live_enabled = False
             if target:
                 target.live_enabled = True

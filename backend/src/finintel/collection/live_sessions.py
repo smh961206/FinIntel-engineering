@@ -138,7 +138,7 @@ async def observe_session(
     live = await db.scalar(
         select(LiveSession)
         .where(
-            LiveSession.creator_id == owner.id,
+            LiveSession.account_id == account.id,
             LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
         )
         .with_for_update()

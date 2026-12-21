@@ -94,17 +94,26 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   expect(screen.getByText("受控试用 · 1")).toBeVisible();
   await user.clear(editor);
   await user.type(editor, "新的校对指令");
+  await user.click(screen.getByRole("button", { name: "版本对比" }));
+  expect(screen.getByText("未保存草稿")).toBeVisible();
+  expect(screen.getByText("新的").tagName).toBe("INS");
+  await user.click(screen.getByRole("button", { name: "提示词正文" }));
   await user.type(screen.getByRole("textbox", { name: "修改说明" }), "加强术语");
   await user.click(screen.getByRole("button", { name: /PT-022\s*深度研究/ }));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "继续编辑" }));
-  expect(editor).toHaveValue("新的校对指令");
+  expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("新的校对指令");
   await user.click(screen.getByRole("button", { name: "保存草稿" }));
   await waitFor(() => expect(saves).toBe(1));
   await waitFor(() => expect(screen.queryByText("未保存修改")).not.toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "版本对比" }));
-  expect(await screen.findByText("原始校对指令")).toBeVisible();
-  expect(screen.getByText("新的校对指令")).toBeVisible();
+  expect((await screen.findByText("原始")).tagName).toBe("DEL");
+  expect(screen.getByText("新的").tagName).toBe("INS");
+  await user.selectOptions(
+    screen.getByLabelText("对比基准"),
+    "00000000-0000-4000-8000-000000000225",
+  );
+  expect(await screen.findByText(/两个版本的正文相同/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "编译预览" }));
   await user.click(screen.getByRole("button", { name: "编译检查" }));
   expect(await screen.findByText("编译后的校对规则")).toBeVisible();

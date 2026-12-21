@@ -24,6 +24,9 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTrigger,
   DialogClose,
@@ -361,43 +364,49 @@ export function RoomBinding({
       </div>
       <Failure error={refresh.error} />
       <DialogContent className="w-[min(440px,calc(100vw-24px))]">
-        <DialogTitle>
-          {manual ? "修改" : "手动添加"}
-          {platform[account.platform]}直播间
-        </DialogTitle>
-        <DialogDescription className="mt-2 text-sm text-secondary">
-          {account.platform === "douyin"
-            ? "请填写长期直播间号（web_rid），不要填单场直播 ID。"
-            : "请填写标准直播间号，不支持短号。"}
-          也可粘贴直播间直链。
-        </DialogDescription>
+        <DialogHeader>
+          <DialogTitle>
+            {manual ? "修改" : "手动添加"}
+            {platform[account.platform]}直播间
+          </DialogTitle>
+        </DialogHeader>
         <form
-          className="mt-4 space-y-3"
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             if (number && !busy && number !== current) save.mutate();
           }}
         >
-          <label className="block text-sm">
-            直播间号或链接
-            <Input
-              className="mt-1.5"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              autoComplete="off"
-              placeholder={roomBase(account.platform) + "123456"}
-              aria-invalid={!!input && !number}
-              disabled={busy}
-            />
-          </label>
-          {input && !number ? (
-            <p role="alert" className="text-sm text-danger">
-              请输入有效的{platform[account.platform]}直播间号或对应平台的直链。
+          <DialogBody>
+            <DialogDescription className="mt-2 text-sm text-secondary">
+              {account.platform === "douyin"
+                ? "请填写长期直播间号（web_rid），不要填单场直播 ID。"
+                : "请填写标准直播间号，不支持短号。"}
+              也可粘贴直播间直链。
+            </DialogDescription>
+            <label className="block text-sm">
+              直播间号或链接
+              <Input
+                className="mt-1.5"
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                autoComplete="off"
+                placeholder={roomBase(account.platform) + "123456"}
+                aria-invalid={!!input && !number}
+                disabled={busy}
+              />
+            </label>
+            {input && !number ? (
+              <p role="alert" className="text-sm text-danger">
+                请输入有效的{platform[account.platform]}直播间号或对应平台的直链。
+              </p>
+            ) : null}
+            <p className="text-xs text-muted">
+              核验成功后将自动替换手填值并锁定。未查到时保留原值。
             </p>
-          ) : null}
-          <p className="text-xs text-muted">核验成功后将自动替换手填值并锁定。未查到时保留原值。</p>
-          <Failure error={save.error} />
-          <div className="flex justify-end gap-2">
+            <Failure error={save.error} />
+          </DialogBody>
+          <DialogFooter>
             <DialogClose asChild>
               <Button type="button" disabled={save.isPending}>
                 取消
@@ -412,7 +421,7 @@ export function RoomBinding({
             >
               保存直播间
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

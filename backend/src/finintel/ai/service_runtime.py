@@ -1,5 +1,6 @@
 """Versioned published external-service runtime configuration and encrypted credentials."""
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -12,7 +13,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.ai.service_catalog import DEEPSEEK_CREDENTIAL_LOADED_KEY
+from finintel.ai.service_catalog import DEEPSEEK_CREDENTIAL_LOADED_KEY, SERVICES
 from finintel.ai.service_policy import MoneyText, policies_lock
 from finintel.auth.platform_sessions import installation_id
 from finintel.config.models import DeploymentSettings
@@ -524,3 +525,79 @@ async def publish_runtime(
     version = _make_version(request.values, previous.revision + 1)
     await save_version(db, version)
     return public(version)
+
+
+FinancialProvider = Literal["hithink", "tushare", "longbridge"]
+FINANCIAL_PROVIDERS: tuple[FinancialProvider, ...] = ("hithink", "tushare", "longbridge")
+
+
+class FinancialCredentialState(BaseModel):
+    provider: FinancialProvider
+    revision: int = Field(ge=0)
+    published_at: datetime | None
+
+
+class FinancialCredentialWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    provider: FinancialProvider
+    base_revision: int = Field(ge=0)
+    fields: dict[str, SecretStr] = Field(min_length=1, max_length=3, repr=False)
+
+    @model_validator(mode="after")
+    def validate_fields(self) -> "FinancialCredentialWrite":
+        expected = next(s.credential_fields for s in SERVICES if s.provider == self.provider)
+        if set(self.fields) != set(expected):
+            raise ValueError("请按对应财经服务完整填写凭据")
+        for secret in self.fields.values():
+            raw = secret.get_secret_value()
+            if not 1 <= len(raw) <= 4096 or not raw.isprintable() or any(c.isspace() for c in raw):
+                raise ValueError("凭据长度应为 1 至 4096，不能包含空白或控制字符")
+        return self
+
+    def payload(self) -> bytes:
+        return json.dumps(
+            {k: v.get_secret_value() for k, v in self.fields.items()}, sort_keys=True
+        ).encode()
+
+
+async def financial_credential_state(
+    db: AsyncSession, provider: FinancialProvider
+) -> FinancialCredentialState:
+    value = await _setting(db, f"external_services.credentials.{provider}.published")
+    version = SharedCredentialVersion.model_validate(value) if value is not None else None
+    return FinancialCredentialState(
+        provider=provider,
+        revision=version.revision if version else 0,
+        published_at=version.published_at if version else None,
+    )
+
+
+async def publish_financial_credential(
+    db: AsyncSession, body: FinancialCredentialWrite, cipher: CredentialCipher, installation: str
+) -> FinancialCredentialState:
+    await policies_lock(db, publish=True)
+    current = await financial_credential_state(db, body.provider)
+    if current.revision != body.base_revision:
+        raise ValueError("该服务的凭据已更新，请刷新后重试")
+    ref = uuid4()
+    context = AADContext(installation, str(ref), f"external-provider:{body.provider}")
+    version = SharedCredentialVersion(
+        revision=current.revision + 1,
+        published_at=datetime.now(UTC),
+        credential_ref=ref,
+        envelope=cipher.seal(body.payload(), context).to_storage().decode(),
+    )
+    prefix = f"external_services.credentials.{body.provider}."
+    value = version.model_dump(mode="json")
+    db.add(Setting(key=prefix + f"version.{version.revision}", value=value))
+    await _set(db, prefix + "published", value)
+    db.add(
+        AuditLog(
+            actor="local",
+            operation="external_services.financial_credential_published",
+            changes={"provider": body.provider, "revision": version.revision},
+        )
+    )
+    return FinancialCredentialState(
+        provider=body.provider, revision=version.revision, published_at=version.published_at
+    )

@@ -32,7 +32,7 @@ from .packet_edges import edges
 from .playback import LIMIT, _status, _videos
 from .reconcile import verify_prefix
 from .rolling import sealed_digest, spool_bounds
-from .supervisor import _claim, _sealed
+from .supervisor import _sealed, claim_recorded_runs
 from .tail import verify_tail
 
 
@@ -157,7 +157,7 @@ async def _snapshot(
         raise LeaseConflict("只允许核验已下播的可见场次")
     now = await db.scalar(select(func.clock_timestamp()))
     lease = await db.scalar(
-        select(RecordingLease).where(RecordingLease.creator_id == live.creator_id).with_for_update()
+        select(RecordingLease).where(RecordingLease.account_id == live.account_id).with_for_update()
     )
     if (
         not now
@@ -352,15 +352,11 @@ async def backfill(
         raise LeaseConflict("已有补登记，禁止追加新范围")
     if not apply:
         return sum(len(p.videos) - p.count for p in plans)
-    lock = root / f"{live.creator_id}.lock"
-    if lock.is_symlink() or not lock.is_file() or lock.stat().st_size != 32:
-        raise LeaseConflict("原录制锁不可用")
-    with _claim(root, live.creator_id) as (_, identity):
+    with claim_recorded_runs(root, live, [p.run for p in plans]):
         for p in plans:
             folder = root / p.run.id.hex
             if (
-                p.run.process_info.get("lock_id") != identity
-                or folder.is_symlink()
+                folder.is_symlink()
                 or await asyncio.to_thread(sealed_digest, folder / "video.csv") != p.csv_digest
             ):
                 raise LeaseConflict("复核期间清单或原锁变化")

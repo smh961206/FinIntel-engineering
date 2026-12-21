@@ -3,7 +3,15 @@ import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { connect, type Panel } from "../../../scripts/m101_handoff_client";
 import { AuthorizationScanView } from "./components/AuthorizationActions";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
+  DialogDescription,
+  DialogTitle,
+} from "./components/ui/dialog";
 import { pointerHandlers } from "./components/handoffPointer";
 import { Spinner } from "./components/ui/skeleton";
 import { Button } from "./components/ui/button";
@@ -99,72 +107,81 @@ export function Trial() {
         setOpen(value);
       }}
     >
-      <DialogContent motion="right-sheet" className="gap-4 p-6">
-        <DialogTitle className="font-semibold">抖音授权 · 离线演练</DialogTitle>
-        <DialogDescription className="text-sm text-secondary">
-          仅使用合成画面，不连接抖音。请勿扫码。
-        </DialogDescription>
-        {ended && unavailable ? (
-          <>
-            <p role="status">演练服务连接中断，未登录</p>
-            <p className="text-sm text-secondary">
-              操作结果未确认。服务恢复后，请重新打开演练并手动开始。
-            </p>
-            <Button onClick={() => window.location.reload()}>重新打开演练</Button>
-          </>
-        ) : ended ? (
-          <>
-            <p role="status">{ended}</p>
-            <p className="text-sm text-secondary">如需重试，请重新启动离线演练。</p>
-          </>
-        ) : !view ? (
-          <Button onClick={start}>开始离线验证</Button>
-        ) : (
-          <>
-            <AuthorizationScanView seconds={seconds}>
-              <p>
-                {view.mode === "manual" ? (
-                  round === 2 ? (
-                    "请再次在模拟区域内拖动"
-                  ) : (
-                    "请在模拟区域内拖动"
-                  )
-                ) : view.mode === "qr" ? (
-                  round === 2 ? (
-                    "已更新测试二维码，请勿扫码"
-                  ) : (
-                    "测试二维码，请勿扫码"
-                  )
-                ) : (
-                  <span className="inline-flex items-center gap-2">
-                    <Spinner />
-                    正在核验
-                  </span>
-                )}
+      <DialogContent motion="right-sheet">
+        <DialogHeader>
+          <DialogTitle className="font-semibold">抖音授权 · 离线演练</DialogTitle>
+          <DialogDescription className="text-sm text-secondary">
+            仅使用合成画面，不连接抖音。请勿扫码。
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          {ended && unavailable ? (
+            <>
+              <p role="status">演练服务连接中断，未登录</p>
+              <p className="text-sm text-secondary">
+                操作结果未确认。服务恢复后，请重新打开演练并手动开始。
               </p>
-              {view.image && (
-                <img
-                  key={view.generation || view.mode}
-                  id="frame"
-                  data-mode={view.mode}
-                  alt={view.mode === "qr" ? "合成二维码" : "模拟验证区域"}
-                  src={view.image}
-                  className="mx-auto my-5 max-w-full select-none data-[mode=manual]:cursor-grab data-[mode=manual]:touch-none"
-                  draggable={false}
-                  onError={stop}
-                  onPointerDown={(e) => handlers().onPointerDown(e)}
-                  onPointerMove={(e) => handlers().onPointerMove(e)}
-                  onPointerUp={(e) => handlers().onPointerUp(e)}
-                  onPointerCancel={() => handlers().onPointerCancel()}
-                  onLostPointerCapture={() => handlers().onLostPointerCapture()}
-                />
-              )}
-            </AuthorizationScanView>
+            </>
+          ) : ended ? (
+            <>
+              <p role="status">{ended}</p>
+              <p className="text-sm text-secondary">如需重试，请重新启动离线演练。</p>
+            </>
+          ) : !view ? null : (
+            <>
+              <AuthorizationScanView seconds={seconds}>
+                <p>
+                  {view.mode === "manual" ? (
+                    round === 2 ? (
+                      "请再次在模拟区域内拖动"
+                    ) : (
+                      "请在模拟区域内拖动"
+                    )
+                  ) : view.mode === "qr" ? (
+                    round === 2 ? (
+                      "已更新测试二维码，请勿扫码"
+                    ) : (
+                      "测试二维码，请勿扫码"
+                    )
+                  ) : (
+                    <span className="inline-flex items-center gap-2">
+                      <Spinner />
+                      正在核验
+                    </span>
+                  )}
+                </p>
+                {view.image && (
+                  <img
+                    key={view.generation || view.mode}
+                    id="frame"
+                    data-mode={view.mode}
+                    alt={view.mode === "qr" ? "合成二维码" : "模拟验证区域"}
+                    src={view.image}
+                    className="mx-auto my-5 max-w-full select-none data-[mode=manual]:cursor-grab data-[mode=manual]:touch-none"
+                    draggable={false}
+                    onError={stop}
+                    onPointerDown={(e) => handlers().onPointerDown(e)}
+                    onPointerMove={(e) => handlers().onPointerMove(e)}
+                    onPointerUp={(e) => handlers().onPointerUp(e)}
+                    onPointerCancel={() => handlers().onPointerCancel()}
+                    onLostPointerCapture={() => handlers().onLostPointerCapture()}
+                  />
+                )}
+              </AuthorizationScanView>
+            </>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          {ended && unavailable ? (
+            <Button onClick={() => window.location.reload()}>重新打开演练</Button>
+          ) : ended ? null : !view ? (
+            <Button onClick={start}>开始离线验证</Button>
+          ) : (
             <Button id="cancel" onClick={stop}>
               取消演练
             </Button>
-          </>
-        )}
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

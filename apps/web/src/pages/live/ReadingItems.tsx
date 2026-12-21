@@ -2,7 +2,15 @@ import { AudioLines, ClipboardClock, Ellipsis } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue } from "../../components/CopyValue";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
+  DialogDescription,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
 import { keywordPattern, type ReadingSentence } from "./transcriptGroups";
@@ -85,29 +93,33 @@ export function TranscriptCopy({
             }
           }}
         >
-          <DialogContent className="max-w-sm">
-            <DialogTitle>{manual !== null ? "手动复制逐字稿" : "复制" + label}</DialogTitle>
-            {manual !== null ? (
-              <>
-                <DialogDescription>浏览器无法直接写入剪贴板，请复制下方文字。</DialogDescription>
-                <textarea
-                  aria-label="待复制的逐字稿"
-                  className="mt-3 h-36 w-full resize-none rounded-lg border border-border p-3 text-sm text-ink"
-                  readOnly
-                  ref={selectManualText}
-                  value={manual}
-                />
-              </>
-            ) : (
-              <>
-                <DialogDescription className="line-clamp-2 break-words">
-                  {lines.length === 1 && lines[0]
-                    ? `[${offset(lines[0].start_ms - origin, true)}] ${lines[0].text}`
-                    : "带时间戳时，每段文字前会附上该段的起始时间。"}
-                </DialogDescription>
-                <div className="mt-3">{actions(true)}</div>
-              </>
-            )}
+          <DialogContent height="compact" className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>{manual !== null ? "手动复制逐字稿" : "复制" + label}</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              {manual !== null ? (
+                <>
+                  <DialogDescription>浏览器无法直接写入剪贴板，请复制下方文字。</DialogDescription>
+                  <textarea
+                    aria-label="待复制的逐字稿"
+                    className="mt-3 h-36 w-full resize-none rounded-lg border border-border p-3 text-sm text-ink"
+                    readOnly
+                    ref={selectManualText}
+                    value={manual}
+                  />
+                </>
+              ) : (
+                <>
+                  <DialogDescription className="line-clamp-2 break-words">
+                    {lines.length === 1 && lines[0]
+                      ? `[${offset(lines[0].start_ms - origin, true)}] ${lines[0].text}`
+                      : "带时间戳时，每段文字前会附上该段的起始时间。"}
+                  </DialogDescription>
+                </>
+              )}
+            </DialogBody>
+            {manual === null && <DialogFooter className="block">{actions(true)}</DialogFooter>}
           </DialogContent>
         </Dialog>
       )}

@@ -1,9 +1,14 @@
+import { Pagination } from "../components/Pagination";
+import { useCursorPagination } from "../lib/usePagination";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "../session/SessionProvider";
 import { stopRecording } from "../api/recordingStop";
 import {
   Dialog,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogTitle,
   DialogDescription,
   DialogTrigger,
@@ -12,7 +17,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
-import { liveSessionRows, useLiveSessions } from "./useLiveSessions";
+import { liveSessionPageRows, useLiveSessions } from "./useLiveSessions";
 import { useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import {
@@ -90,17 +95,21 @@ function StopRecording({ session }: { session: Session }) {
           <span className="@max-[32rem]:sr-only">停止本场录制</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
-        <DialogTitle>停止本场录制？</DialogTitle>
-        <DialogDescription>
-          保留已录内容，本场不会自动重新录制。直播监控和作品监控设置不变。
-        </DialogDescription>
-        {stop.isError && (
-          <p role="alert" className="text-sm text-danger">
-            {stop.error.message}
-          </p>
-        )}
-        <div className="mt-5 flex justify-end gap-2">
+      <DialogContent height="compact" className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>停止本场录制？</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <DialogDescription>
+            保留已录内容，本场不会自动重新录制。直播监控和作品监控设置不变。
+          </DialogDescription>
+          {stop.isError && (
+            <p role="alert" className="text-sm text-danger">
+              {stop.error.message}
+            </p>
+          )}
+        </DialogBody>
+        <DialogFooter>
           <DialogClose asChild>
             <Button disabled={stop.isPending}>取消</Button>
           </DialogClose>
@@ -112,7 +121,7 @@ function StopRecording({ session }: { session: Session }) {
           >
             确认停录
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -348,7 +357,13 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
   const serverQuery = useDebouncedValue(value.search.trim(), 220);
   const list = useLiveSessions({ q: serverQuery });
   const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
-  const rows = liveSessionRows(list.data?.pages ?? []);
+  const pagination = useCursorPagination(
+    "live.page",
+    JSON.stringify([value.search, value.scope, value.state]),
+    list.data?.pages.length ?? 0,
+    list,
+  );
+  const rows = liveSessionPageRows(list.data?.pages ?? [], pagination.page);
   const records = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const reset = () => update({ ...value, scope: null, state: "all", search: "" });
@@ -403,7 +418,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
               summary={
                 list.data && (
                   <span role="status" className="text-xs text-secondary">
-                    {query ? `匹配 ${matches.length} 场` : `已加载 ${rows.length} 场`}
+                    {query ? `本页匹配 ${matches.length} 场` : `本页 ${rows.length} 场`}
                     {!query && matches.length !== rows.length && <>，匹配 {matches.length} 场</>}
                   </span>
                 )
@@ -493,10 +508,10 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
             )}
             {list.isSuccess && rows.length > 0 && !matches.length && (
               <EmptyState
-                title="已加载的记录中没有匹配结果"
+                title="本页记录中没有匹配结果"
                 description={
                   list.hasNextPage
-                    ? "可以加载更多记录或更改筛选条件。"
+                    ? "可以查看下一页或更改筛选条件。"
                     : "请尝试其他关键词或筛选条件。"
                 }
                 action={
@@ -514,30 +529,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                 ))}
               </div>
             )}
-            {list.isFetchNextPageError && (
-              <div className="p-3">
-                <ReadFailure
-                  name="更多直播记录"
-                  message="更多直播记录加载失败"
-                  retrying={list.isFetching}
-                  retry={() => void list.fetchNextPage()}
-                />
-              </div>
-            )}
-            {list.hasNextPage && !list.isFetchNextPageError && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
-                <span>{query ? "继续加载更多匹配记录" : "继续加载更早的直播记录"}</span>
-                <Button
-                  size="compact"
-                  disabled={list.isFetching}
-                  loading={list.isFetchingNextPage}
-                  loadingLabel="加载中"
-                  onClick={() => void list.fetchNextPage()}
-                >
-                  加载更多会话
-                </Button>
-              </div>
-            )}
+            <Pagination {...pagination.controls} />
           </section>
         </div>
       </div>

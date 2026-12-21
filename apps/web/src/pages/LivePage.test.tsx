@@ -133,9 +133,9 @@ it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后�
   );
   window.history.replaceState({}, "", "/live");
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "加载更多会话" }, { timeout: 5000 }));
+  await user.click(await screen.findByRole("button", { name: "下一页" }, { timeout: 5000 }));
   const link = await screen.findByRole("link", { name: /abdcbabc/ });
-  expect(screen.getByRole("link", { name: /be2a7d15/ })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /be2a7d15/ })).toBeNull();
   await user.click(link);
   expect(await screen.findByText(first.text)).toBeVisible();
   expect(window.location.pathname).toBe("/live/" + session.id);
@@ -526,7 +526,7 @@ it("筛选已加载的直播记录，进入直播详情再返回时保留筛选�
   expect(screen.queryByRole("link", { name: /e42c62bb/ })).toBeNull();
   const input = screen.getByLabelText("搜索直播记录");
   await user.type(input, "抖音");
-  expect(screen.getByText("已加载的记录中没有匹配结果")).toBeVisible();
+  expect(screen.getByText("本页记录中没有匹配结果")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "已结束" }));
   await user.click(screen.getByRole("link", { name: /e42c62bb/ }));
   expect(await screen.findByRole("button", { name: "复制场次编号" })).toBeVisible();
@@ -667,7 +667,7 @@ it("同名博主与跨平台场次按身份筛选，折叠监控不影响结果�
   expect(original).toBeVisible();
   const search = screen.getByLabelText("搜索直播记录");
   await user.type(search, "#56788765");
-  expect(screen.getByText("已加载的记录中没有匹配结果")).toBeVisible();
+  expect(screen.getByText("本页记录中没有匹配结果")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "移除博主和平台筛选" }));
   expect(screen.getByRole("link", { name: /56788765/ })).toBeVisible();
   expect(search).toHaveValue("#56788765");
@@ -709,14 +709,15 @@ it("直播记录翻页失败后原地重试，重叠场次按较新版本展示�
   );
   window.history.replaceState({}, "", "/live");
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "加载更多会话" }));
-  const retry = await screen.findByRole("button", { name: "重试更多直播记录" });
+  await user.click(await screen.findByRole("button", { name: "下一页" }));
+  const retry = await screen.findByRole("button", { name: "重试加载" });
   const row = screen.getByRole("link", { name: /abdcbabc/ });
   expect(row).toBeVisible();
   await user.click(retry);
   expect(await screen.findByRole("link", { name: /bbccdde0/ })).toBeVisible();
-  expect(screen.getByRole("link", { name: /abdcbabc/ })).toBe(row);
-  expect(row).toHaveTextContent("等待重连");
+  expect(screen.queryByRole("link", { name: /abdcbabc/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "上一页" }));
+  expect(screen.getByRole("link", { name: /abdcbabc/ })).toHaveTextContent("等待重连");
   expect(cursors).toEqual([null, "next", "next"]);
 });
 

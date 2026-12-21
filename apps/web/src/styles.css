@@ -56,10 +56,6 @@
   --fi-shadow: 0 16px 44px rgb(0 0 0 / 36%);
 }
 
-:root[data-density="compact"] {
-  font-size: 15px;
-}
-
 @theme inline {
   --font-sans: var(--fi-font-sans);
   --font-mono: var(--fi-font-mono);

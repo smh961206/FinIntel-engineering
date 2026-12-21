@@ -635,6 +635,7 @@ async def verify(
                                 RecordingLease(
                                     session_id=session_id,
                                     creator_id=creator.id,
+                                    account_id=account.id,
                                     owner_id=str(failed_id),
                                     fence=1,
                                     expires_at=now,
@@ -1570,7 +1571,7 @@ async def verify(
                                 assert stale
                                 stale.heartbeat_at = datetime.now(UTC) - timedelta(seconds=40)
                                 stale.expires_at = datetime.now(UTC) - timedelta(seconds=10)
-                            with _claim(root, creator.id):
+                            with _claim(root, account.id):
                                 await reconcile_expired(database, root)
                                 async with database.session() as db:
                                     assert (

@@ -14,6 +14,9 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTitle,
 } from "../components/ui/dialog";
@@ -170,10 +173,10 @@ export function TaskCreateSheet({
     >
       <DialogContent motion="right-sheet" className="max-w-md p-0">
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="border-b border-border px-5 py-5 pr-14">
+          <DialogHeader className="py-5 pr-14">
             <DialogTitle>新建模拟任务</DialogTitle>
             <DialogDescription>选择一种 Fake 任务，并设置仅用于本次运行的参数。</DialogDescription>
-          </div>
+          </DialogHeader>
           <form
             className="flex min-h-0 flex-1 flex-col"
             noValidate
@@ -182,7 +185,7 @@ export function TaskCreateSheet({
               submit();
             }}
           >
-            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+            <DialogBody className="space-y-6 py-5">
               <p className="flex items-start gap-2 rounded-[6px] border border-border bg-surface-muted/60 px-3 py-2.5 text-xs leading-5 text-secondary">
                 <FlaskConical aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
                 此入口只在 Fake 环境出现，不会访问真实平台或付费模型。
@@ -376,9 +379,6 @@ export function TaskCreateSheet({
                   </div>
                 </div>
               )}
-            </div>
-
-            <div className="space-y-3 border-t border-border bg-surface px-5 py-4">
               {error && (
                 <p
                   role="alert"
@@ -387,6 +387,9 @@ export function TaskCreateSheet({
                   无法创建任务：{error}
                 </p>
               )}
+            </DialogBody>
+
+            <DialogFooter className="block py-4">
               <div className="flex items-center justify-end gap-2">
                 <DialogClose asChild>
                   <Button type="button" disabled={create.isPending}>
@@ -403,7 +406,7 @@ export function TaskCreateSheet({
                   开始运行
                 </Button>
               </div>
-            </div>
+            </DialogFooter>
           </form>
         </div>
       </DialogContent>

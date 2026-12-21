@@ -63,7 +63,7 @@ describe("layout preferences", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
-  it("忽略了已移除的市场颜色偏好，同时保留主题和密度", async () => {
+  it("忽略已移除的市场颜色和界面密度偏好，同时保留主题", async () => {
     window.localStorage.setItem(
       "finintel-layout-v1",
       JSON.stringify({
@@ -83,10 +83,10 @@ describe("layout preferences", () => {
 
     expect(useLayoutStore.getState()).toMatchObject({
       theme: "dark",
-      density: "compact",
       sidebarCollapsed: true,
     });
     expect("marketColors" in useLayoutStore.getState()).toBe(false);
+    expect("density" in useLayoutStore.getState()).toBe(false);
   });
 
   it("closes current, other and all tabs while keeping the overview pinned", () => {

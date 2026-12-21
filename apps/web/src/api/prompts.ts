@@ -36,7 +36,7 @@ export async function listPromptVersions(
   return required(
     (
       await api.GET("/prompts/{id}/versions", {
-        params: { path: { id }, query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+        params: { path: { id }, query: { limit: 10, ...(cursor ? { cursor } : {}) } },
         signal,
       })
     ).data,

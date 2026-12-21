@@ -28,32 +28,37 @@ async def release_monitor(
     )
     if account_id is not None:
         query = query.where(LiveSession.account_id == account_id)
-    result = (await db.execute(query if preview else query.with_for_update())).first()
-    if result is None:
-        if not preview:
-            await discard(db, creator_id, account_id)
-        return
-    live, offline = result
-    if preserve_closing and (offline or live.state in ("SUSPECT_END", "FINALIZING")):
-        raise ValueError("本场正在等待下播确认或封存，请选择本场结束后执行")
-    runs = select(RecordingRun).where(
-        RecordingRun.session_id == live.id, RecordingRun.ended_at.is_(None)
-    )
-    run = await db.scalar(runs if preview else runs.with_for_update())
-    if run and not offline:
-        raise ValueError("本场正在录制或封存，请刷新并确认停录后重试")
+    results = (
+        await db.execute(
+            query.order_by(LiveSession.id)
+            if preview
+            else query.order_by(LiveSession.id).with_for_update()
+        )
+    ).all()
+    releasable = []
+    for live, offline in results:
+        if preserve_closing and (offline or live.state in ("SUSPECT_END", "FINALIZING")):
+            raise ValueError("本场正在等待下播确认或封存，请选择本场结束后执行")
+        runs = select(RecordingRun).where(
+            RecordingRun.session_id == live.id, RecordingRun.ended_at.is_(None)
+        )
+        run = await db.scalar(runs if preview else runs.with_for_update())
+        if run and not offline:
+            raise ValueError("本场正在录制或封存，请刷新并确认停录后重试")
+        releasable.append((live, run))
     if preview:
         return
-    if run and not run.process_info.get("manual_stop"):
-        mark_stop(db, run)
-        await db.flush()
     await discard(db, creator_id, account_id)
     now = datetime.now(UTC)
-    live.state = "INTERRUPTED"
-    live.platform_state = "UNKNOWN"
-    live.ended_at = now
-    db.add(AuditLog(actor="local", operation="live.monitor_interrupted", object_id=live.id))
-    await notify_session(db, live, now, control=True)
+    for live, run in releasable:
+        if run and not run.process_info.get("manual_stop"):
+            mark_stop(db, run)
+            await db.flush()
+        live.state = "INTERRUPTED"
+        live.platform_state = "UNKNOWN"
+        live.ended_at = now
+        db.add(AuditLog(actor="local", operation="live.monitor_interrupted", object_id=live.id))
+        await notify_session(db, live, now, control=True)
 
 
 def mark_stop(db: AsyncSession, run: RecordingRun) -> None:

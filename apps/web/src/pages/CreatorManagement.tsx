@@ -19,6 +19,9 @@ import { Button } from "../components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
@@ -154,77 +157,81 @@ export function ManagementAction({
           {!account && "删除"}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[80dvh] max-w-md space-y-4 overflow-y-auto">
-        <DialogTitle>
-          {label}
-          {replace ? "" : "？"}
-        </DialogTitle>
-        <DialogDescription className="break-words">
-          「{target?.creator.name}」
-          {identifier && " · " + identifier.label + " " + identifier.value}
-          <br />
-          {replace
-            ? "新主页核验通过后才会解除原绑定。历史记录仍归原账号，新账号的作品和直播监控默认关闭。"
-            : old
-              ? "仅解除该平台的绑定并停止对应监控，保留历史记录和其他平台账号。"
-              : "将归档博主及全部平台账号，停止所有相关监控并保留历史记录，成功后关闭该档案标签。"}
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {label}
+            {replace ? "" : "？"}
+          </DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <DialogDescription className="break-words">
+            「{target?.creator.name}」
+            {identifier && " · " + identifier.label + " " + identifier.value}
+            <br />
+            {replace
+              ? "新主页核验通过后才会解除原绑定。历史记录仍归原账号，新账号的作品和直播监控默认关闭。"
+              : old
+                ? "仅解除该平台的绑定并停止对应监控，保留历史记录和其他平台账号。"
+                : "将归档博主及全部平台账号，停止所有相关监控并保留历史记录，成功后关闭该档案标签。"}
+            {replace &&
+              target?.recording &&
+              "将先停止并保存本场录制，再核验新主页。核验失败也不会自动恢复录制。"}
+          </DialogDescription>
           {replace &&
-            target?.recording &&
-            "将先停止并保存本场录制，再核验新主页。核验失败也不会自动恢复录制。"}
-        </DialogDescription>
-        {replace &&
-          old &&
-          (ready ? (
-            <label className="block space-y-2 text-sm">
-              <span>新{platform[old.platform]}主页</span>
-              <Input
-                type="url"
-                value={url}
-                maxLength={512}
-                disabled={pending}
-                placeholder={
-                  old.platform === "douyin"
-                    ? "https://www.douyin.com/user/sec_uid"
-                    : "https://space.bilibili.com/数字UID"
-                }
-                onChange={(e) => {
-                  setUrl(e.target.value);
-                  setKey(newIdempotencyKey());
-                  change.reset();
+            old &&
+            (ready ? (
+              <label className="block space-y-2 text-sm">
+                <span>新{platform[old.platform]}主页</span>
+                <Input
+                  type="url"
+                  value={url}
+                  maxLength={512}
+                  disabled={pending}
+                  placeholder={
+                    old.platform === "douyin"
+                      ? "https://www.douyin.com/user/sec_uid"
+                      : "https://space.bilibili.com/数字UID"
+                  }
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    setKey(newIdempotencyKey());
+                    change.reset();
+                  }}
+                  aria-invalid={!!url && !valid}
+                />
+                {url && !valid && (
+                  <span className="text-xs text-warning">
+                    请输入同平台其他账号的主页或官方分享短链。
+                  </span>
+                )}
+              </label>
+            ) : credentials.isPending ? (
+              <InlineLoading label="正在检查平台授权" />
+            ) : (
+              <Button
+                onClick={() => {
+                  setTarget(null);
+                  setPanel(old.platform);
                 }}
-                aria-invalid={!!url && !valid}
-              />
-              {url && !valid && (
-                <span className="text-xs text-warning">
-                  请输入同平台其他账号的主页或官方分享短链。
-                </span>
-              )}
-            </label>
-          ) : credentials.isPending ? (
-            <InlineLoading label="正在检查平台授权" />
-          ) : (
-            <Button
-              onClick={() => {
-                setTarget(null);
-                setPanel(old.platform);
-              }}
-            >
-              检查{platform[old.platform]}授权
-            </Button>
-          ))}
-        {!change.error && (reason || changed) && (
-          <p role="alert" className="text-sm text-danger">
-            {reason ?? "记录已更新，请关闭弹窗并重新核对。"}
-          </p>
-        )}
-        <Failure
-          error={change.error}
-          reload={() => {
-            setTarget(null);
-            void client.invalidateQueries({ queryKey: root });
-          }}
-        />
-        <div className="flex justify-end gap-2">
+              >
+                检查{platform[old.platform]}授权
+              </Button>
+            ))}
+          {!change.error && (reason || changed) && (
+            <p role="alert" className="text-sm text-danger">
+              {reason ?? "记录已更新，请关闭弹窗并重新核对。"}
+            </p>
+          )}
+          <Failure
+            error={change.error}
+            reload={() => {
+              setTarget(null);
+              void client.invalidateQueries({ queryKey: root });
+            }}
+          />
+        </DialogBody>
+        <DialogFooter>
           <Button disabled={pending} onClick={() => setTarget(null)}>
             取消
           </Button>
@@ -241,7 +248,7 @@ export function ManagementAction({
           >
             {replace ? (target?.recording ? "停录并核验换绑" : "核验并更换") : "确认删除"}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -1,3 +1,5 @@
+import { Pagination } from "../../components/Pagination";
+import { usePagination } from "../../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -25,6 +27,8 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
   const [values, setValues] = useState(state.published.values);
   const [confirm, setConfirm] = useState(false);
   const [history, setHistory] = useState("");
+  const historyPage = usePagination(state.versions, "services.runtime.history.page", state.key, 10);
+  const selectedHistory = state.versions.find((item) => String(item.revision) === history);
   const [notice, setNotice] = useState("");
   const mutation = useMutation({
     mutationFn: (key: string) =>
@@ -153,9 +157,10 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
         </p>
       </div>
       <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
-        <label className="min-w-[200px] space-y-1 text-xs text-secondary">
-          <span>历史运行配置</span>
+        <div className="min-w-[200px] space-y-1 text-xs text-secondary">
+          <label htmlFor="runtime-history">历史运行配置</label>
           <Select
+            id="runtime-history"
             aria-label="历史运行配置"
             value={history}
             onChange={(e) => {
@@ -170,13 +175,20 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
             }}
           >
             <option value="">载入历史参数</option>
-            {state.versions.map((version) => (
+            {selectedHistory &&
+              !historyPage.items.some((item) => item.revision === selectedHistory.revision) && (
+                <option value={selectedHistory.revision}>
+                  V{selectedHistory.revision} · {formatBeijingTime(selectedHistory.published_at)}
+                </option>
+              )}
+            {historyPage.items.map((version) => (
               <option key={version.revision} value={version.revision}>
                 V{version.revision} · {formatBeijingTime(version.published_at)}
               </option>
             ))}
           </Select>
-        </label>
+          <Pagination {...historyPage.controls} />
+        </div>
         <Button
           variant="primary"
           disabled={!valid || !dirty || stale || mutation.isPending}

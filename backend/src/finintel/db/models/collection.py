@@ -365,6 +365,7 @@ class LiveSession(Base):
     __table_args__ = (
         UniqueConstraint("content_id"),
         UniqueConstraint("id", "creator_id"),
+        UniqueConstraint("id", "account_id"),
         ForeignKeyConstraint(
             ("content_id", "creator_id"),
             ("finintel.contents.id", "finintel.contents.creator_id"),
@@ -379,7 +380,7 @@ class LiveSession(Base):
         ),
         Index(
             "uq_open_live_session",
-            "creator_id",
+            "account_id",
             unique=True,
             postgresql_where=text("state IN ('ACTIVE','SUSPECT_END','FINALIZING')"),
         ),
@@ -411,7 +412,12 @@ class LiveSession(Base):
 class RecordingLease(Base):
     __tablename__ = "recording_leases"
     __table_args__ = (
-        UniqueConstraint("creator_id"),
+        UniqueConstraint("account_id"),
+        ForeignKeyConstraint(
+            ("session_id", "account_id"),
+            ("finintel.live_sessions.id", "finintel.live_sessions.account_id"),
+            name="recording_leases_session_account_fkey",
+        ),
         ForeignKeyConstraint(
             ("session_id", "creator_id"),
             ("finintel.live_sessions.id", "finintel.live_sessions.creator_id"),
@@ -421,6 +427,7 @@ class RecordingLease(Base):
 
     id: Mapped[uuid.UUID] = uuid_primary_key()
     creator_id: Mapped[uuid.UUID] = mapped_column(UUIDType, nullable=False)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUIDType, nullable=False)
     session_id: Mapped[uuid.UUID] = mapped_column(UUIDType, nullable=False)
     owner_id: Mapped[str] = mapped_column(Text, nullable=False)
     fence: Mapped[int] = mapped_column(BigInteger, nullable=False)

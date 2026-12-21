@@ -115,6 +115,7 @@ python -m pytest -q --tb=short -m integration \
   tests/integration/test_asr_persistence.py \
   tests/integration/test_timeline.py \
   tests/integration/test_correction.py \
+  tests/integration/test_task_result_context.py \
   tests/integration/test_recording_reconcile.py \
   tests/integration/test_asr_holds.py \
   tests/integration/test_timeline_trigger.py \

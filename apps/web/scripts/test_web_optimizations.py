@@ -157,6 +157,54 @@ def fixture_state() -> dict[str, object]:
         "state": "SUCCESS",
         "progress": 1,
     }
+    corrected = {
+        **task,
+        "id": uuidish("6", 3),
+        "kind": "live_segment.correct",
+        "content_id": content_id,
+        "state": "SUCCESS",
+        "progress": 1,
+        "result_version_ids": [uuidish("2", 5)],
+        "context": {
+            "content_title": "年度策略复盘",
+            "creator_name": "海风财经",
+            "platform": "bilibili",
+            "live_session_id": detail_id,
+            "scope": "第 1 段 · 分片 #12 · 00:24:00–00:24:30",
+            "result_summary": "采纳 1 处校对修改",
+            "result_preview": "今日关注上证指数。",
+            "result_detail": {
+                "version_id": uuidish("2", 5),
+                "text": "今日关注上证指数。",
+                "source_text": "今日关注上正指数。",
+                "edits": [
+                    {
+                        "original": "上正指数",
+                        "replacement": "上证指数",
+                        "reason": "财经术语校对",
+                    }
+                ],
+            },
+            "simulated": False,
+        },
+    }
+    unchanged = {
+        **corrected,
+        "id": uuidish("6", 4),
+        "result_version_ids": [uuidish("2", 6)],
+        "context": {
+            **corrected["context"],
+            "scope": "第 1 段 · 分片 #13 · 00:24:30–00:25:00",
+            "result_summary": "采纳 0 处校对修改",
+            "result_preview": "继续观察量能变化。",
+            "result_detail": {
+                "version_id": uuidish("2", 6),
+                "text": "继续观察量能变化。",
+                "source_text": "继续观察量能变化。",
+                "edits": [],
+            },
+        },
+    }
     monitors = [
         {
             "account_id": uuidish("5", 1),
@@ -178,7 +226,7 @@ def fixture_state() -> dict[str, object]:
         "remote": remote,
         "creator": creator,
         "account": account,
-        "tasks": [running, success],
+        "tasks": [running, success, corrected, unchanged],
         "monitors": monitors,
         "large_history": False,
         "performance": False,
@@ -239,7 +287,15 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
             route.abort()
             return
         if (
-            path in {"/", "/live", "/tasks", "/creators", "/settings/appearance"}
+            path
+            in {
+                "/",
+                "/live",
+                "/tasks",
+                "/creators",
+                "/settings/appearance",
+                "/settings/providers",
+            }
             or (path.startswith("/live/") and path.count("/") == 2)
             or (path.startswith("/tasks/") and path.count("/") == 2)
         ):
@@ -264,6 +320,8 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
             route.fulfill(json=fixtures["snapshotFixture"])
         elif path == "/api/v1/fake/credentials":
             route.fulfill(json=fixtures["credentialPageFixture"])
+        elif path == "/api/v1/external-services":
+            route.fulfill(status=503, json={})
         elif path == "/api/v1/live-monitors":
             route.fulfill(json={"items": state["monitors"]})
         elif path == "/api/v1/live-sessions":
@@ -417,13 +475,11 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     content_box = page.get_by_role("region", name="任务内容").bounding_box()
     assert content_box
     assert abs(content_box["y"] - card_box["y"]) < 2
-    assert abs(content_box["height"] - card_box["height"]) < 2
-    outputs_box = page.get_by_role("region", name="产出与关联").bounding_box()
+    outputs_box = page.get_by_role("region", name="实际处理结果").bounding_box()
     history_box = page.get_by_role("region", name="执行记录").bounding_box()
-    assert outputs_box
-    assert history_box
-    assert abs(outputs_box["y"] - history_box["y"]) < 2
-    assert abs(outputs_box["height"] - history_box["height"]) < 2
+    assert outputs_box and history_box
+    assert outputs_box["y"] >= content_box["y"] + content_box["height"]
+    assert history_box["y"] >= card_box["y"] + card_box["height"]
     stat_tops = [
         summary.get_by_text(label, exact=True).bounding_box()["y"]
         for label in ("尝试次数", "最近更新", "可调度时间")
@@ -432,6 +488,25 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     gap_to_metrics = stat_tops[0] - (progress_box["y"] + progress_box["height"])
     assert 0 <= gap_to_metrics < 40, gap_to_metrics
     metrics["task_summary_metric_gap_px"] = round(gap_to_metrics, 1)
+
+    page.goto(ORIGIN + "/tasks/" + state["tasks"][2]["id"])
+    result = page.get_by_role("region", name="实际处理结果")
+    expect(result.get_by_text("今日关注上证指数。", exact=True)).to_be_visible()
+    expect(result.get_by_text("上正指数", exact=True)).to_be_visible()
+    expect(result.get_by_text("上证指数", exact=True)).to_be_visible()
+    expect(page.get_by_role("progressbar")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.goto(ORIGIN + "/tasks/" + state["tasks"][3]["id"])
+    expect(result.get_by_text("本次未采纳校对修改")).to_be_visible()
+    expect(result.get_by_text("校对前后文字一致。")).to_be_visible()
+    expect(result.get_by_text("继续观察量能变化。", exact=True)).to_have_count(1)
+    page.goto(ORIGIN + "/tasks")
+    page.get_by_label("搜索任务").fill("")
+    row = page.locator(f'a[href="/tasks/{state["tasks"][3]["id"]}"]')
+    expect(row.get_by_text("继续观察量能变化。", exact=True)).to_be_visible()
+    expect(row.get_by_text("直播逐字稿校对", exact=True)).to_have_class("sr-only")
+    expect(row.get_by_text("100%", exact=True)).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
     page.get_by_test_id("global-search-trigger").click()
     dialog = page.get_by_role("dialog", name="全局搜索")
@@ -548,21 +623,20 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     )
 
     page.goto(ORIGIN + "/settings/appearance")
-    settings = page.get_by_test_id("settings-appearance")
-    expect(settings).to_be_visible()
-    settings.get_by_role("group", name="界面主题").get_by_role(
-        "button", name="深色"
+    settings = page.get_by_role("navigation", name="设置分区")
+    expect(settings.get_by_role("link", name="外部服务")).to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(settings.get_by_role("link", name="外观")).to_have_count(0)
+    page.get_by_role("group", name="界面主题").get_by_role(
+        "button", name="深色主题"
     ).click()
     expect(page.locator("html")).to_have_class("dark")
-    settings.get_by_role("button", name="紧凑").click()
-    expect(page.locator("html")).to_have_attribute("data-density", "compact")
-    expect(settings.get_by_text("市场颜色", exact=True)).to_have_count(0)
-    expect(settings.get_by_role("button", name="恢复默认布局")).to_have_count(0)
+    expect(page.get_by_text("界面密度", exact=True)).to_have_count(0)
     page.reload()
-    expect(page.get_by_test_id("settings-appearance")).to_be_visible()
+    expect(settings).to_be_visible()
     expect(page.locator("html")).to_have_class("dark")
-    expect(page.locator("html")).to_have_attribute("data-density", "compact")
-    expect(page.locator("html")).not_to_have_attribute("data-market-colors", "green-up")
+    assert page.locator("html").get_attribute("data-density") is None
     page.evaluate(
         """() => {
             const saved = JSON.parse(localStorage.getItem('finintel-layout-v1'));
@@ -571,11 +645,11 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
         }"""
     )
     page.reload()
-    expect(page.get_by_test_id("settings-appearance")).to_be_visible()
+    expect(settings).to_be_visible()
     expect(page.locator("html")).to_have_class("dark")
-    expect(page.locator("html")).to_have_attribute("data-density", "compact")
+    assert page.locator("html").get_attribute("data-density") is None
     loaded_chunks: set[str] = set()
-    for path in ["/", "/live", "/tasks", "/creators", "/settings/appearance"]:
+    for path in ["/", "/live", "/tasks", "/creators", "/settings/providers"]:
         page.goto(ORIGIN + path)
         page.wait_for_timeout(150)
         assert page.locator("html").evaluate("n => n.classList.contains('dark')")
@@ -616,7 +690,7 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     page.goto(ORIGIN + "/live")
     page.wait_for_function(
         'document.querySelectorAll(\'[aria-label="全部直播记录"] a[id^="live-row-"]\')'
-        '.length >= 29',
+        ".length >= 29",
         timeout=15_000,
     )
     metrics["large_history_ms"] = round((time.monotonic() - started) * 1000)
@@ -637,19 +711,16 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     mobile_page.set_default_timeout(12_000)
     mobile_page.on("pageerror", lambda exc: errors.append(str(exc)))
     mobile_page.goto(ORIGIN + "/settings/appearance")
-    expect(mobile_page.get_by_test_id("settings-appearance")).to_be_visible()
-    mobile_page.get_by_test_id("settings-appearance").get_by_role(
-        "group", name="界面主题"
-    ).get_by_role("button", name="深色").click()
-    mobile_page.get_by_test_id("settings-appearance").get_by_role(
-        "button", name="紧凑"
+    expect(mobile_page.get_by_role("navigation", name="设置分区")).to_be_visible()
+    mobile_page.get_by_role("group", name="界面主题").get_by_role(
+        "button", name="深色主题"
     ).click()
     for path, ready in [
         ("/", "overview-page"),
         ("/live", None),
         ("/tasks", "tasks-page"),
         ("/creators", None),
-        ("/settings/appearance", "settings-appearance"),
+        ("/settings/providers", None),
     ]:
         mobile_page.goto(ORIGIN + path)
         if ready:
@@ -662,6 +733,10 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
         assert mobile_page.locator("html").evaluate(
             "n => n.classList.contains('dark')"
         ), path
+    mobile_page.goto(ORIGIN + "/tasks/" + state["tasks"][2]["id"])
+    mobile_result = mobile_page.get_by_role("region", name="实际处理结果")
+    expect(mobile_result.get_by_text("今日关注上证指数。", exact=True)).to_be_visible()
+    assert mobile_page.evaluate("document.documentElement.scrollWidth === innerWidth")
     mobile_page.goto(ORIGIN + "/live/" + detail_id)
     expect(mobile_page.get_by_label("逐字稿分片")).to_be_visible()
     expect(

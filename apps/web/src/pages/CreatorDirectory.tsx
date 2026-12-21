@@ -1,3 +1,5 @@
+import { Pagination } from "../components/Pagination";
+import { useCursorPagination, cursorPageItems, usePagination } from "../lib/usePagination";
 import { BatchManagement } from "./CreatorOperations";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Plus, UsersRound, Search, X, Check, Radio } from "lucide-react";
@@ -16,6 +18,9 @@ import {
   DialogTrigger,
   DialogTitle,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
 } from "../components/ui/dialog";
 import { cn, newIdempotencyKey } from "../lib/utils";
@@ -58,32 +63,36 @@ function CreateDialog() {
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-md">
-        <DialogTitle>添加博主</DialogTitle>
-        <DialogDescription>创建本地档案后，可继续绑定 B站和抖音账号。</DialogDescription>
+        <DialogHeader>
+          <DialogTitle>添加博主</DialogTitle>
+        </DialogHeader>
         <form
-          className="mt-5 space-y-5"
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             if (name.trim() && !create.isPending) create.mutate();
           }}
         >
-          <label className="grid gap-2 text-sm font-medium">
-            博主名称
-            <Input
-              value={name}
-              required
-              maxLength={120}
-              placeholder="输入博主名称"
-              disabled={create.isPending}
-              onChange={(e) => {
-                setName(e.target.value);
-                setKey(newIdempotencyKey());
-                create.reset();
-              }}
-            />
-          </label>
-          <Failure error={create.error} />
-          <div className="flex justify-end gap-2">
+          <DialogBody>
+            <DialogDescription>创建本地档案后，可继续绑定 B站和抖音账号。</DialogDescription>
+            <label className="grid gap-2 text-sm font-medium">
+              博主名称
+              <Input
+                value={name}
+                required
+                maxLength={120}
+                placeholder="输入博主名称"
+                disabled={create.isPending}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setKey(newIdempotencyKey());
+                  create.reset();
+                }}
+              />
+            </label>
+            <Failure error={create.error} />
+          </DialogBody>
+          <DialogFooter>
             <DialogClose asChild>
               <Button type="button" disabled={create.isPending}>
                 取消
@@ -98,7 +107,7 @@ function CreateDialog() {
             >
               创建档案
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -256,18 +265,31 @@ export function CreatorDirectory({
     queryKey: [...root, "list", serverQuery],
     refetchInterval: 30000,
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => listCreators(pageParam, signal, serverQuery || undefined),
+    queryFn: ({ pageParam, signal }) =>
+      listCreators(pageParam, signal, serverQuery || undefined, 25),
     getNextPageParam: (page) => page.next_cursor,
   });
-  const rows =
-    list.data?.pages.flatMap((page) =>
-      page.items.map((row) => ({
-        row,
-        accounts: page.accounts?.filter((a) => a.creator_id === row.id),
-      })),
-    ) ?? [];
+  const pagination = useCursorPagination(
+    "creators.page",
+    JSON.stringify([search, filter]),
+    list.data?.pages.length ?? 0,
+    list,
+  );
+  const pages = (list.data?.pages ?? []).map((page) => ({
+    items: page.items.map((row) => ({
+      id: row.id,
+      row,
+      accounts: page.accounts?.filter((account) => account.creator_id === row.id),
+    })),
+  }));
+  const rows = cursorPageItems(pages, pagination.page);
+  const allRows = [
+    ...new Map(
+      pages.flatMap((page) => page.items.map((item) => [item.id, item] as const)),
+    ).values(),
+  ];
   const query = search.trim().toLowerCase();
-  const matches = rows.filter(
+  const matches = allRows.filter(
     ({ row, accounts }) =>
       (filter === "全部" ||
         (filter === "已启用"
@@ -288,37 +310,39 @@ export function CreatorDirectory({
               .includes(query),
         )),
   );
+  const currentIds = new Set(rows.map(({ id }) => id));
+  const pageMatches = matches.filter(({ id }) => currentIds.has(id));
+  const expired = allRows.filter(({ row }) => row.after_live_history?.[0]?.status === "expired");
+  const expiredPage = usePagination(expired, "creators.alerts.page", search, 10);
   return (
     <div className="@container space-y-5">
       <PageHeader description="管理博主档案、平台账号与监控设置">
         <BatchManagement items={matches} />
         <CreateDialog />
       </PageHeader>
-      {rows.some(({ row }) => row.after_live_history?.[0]?.status === "expired") && (
+      {expired.length > 0 && (
         <div
           role="alert"
           className="flex flex-wrap gap-2 rounded-md bg-danger/5 px-4 py-3 text-sm text-danger"
         >
           下播操作未执行，请查看原因
-          {rows
-            .filter(({ row }) => row.after_live_history?.[0]?.status === "expired")
-            .map(({ row }) => (
-              <Link
-                key={row.id}
-                className="break-all font-medium underline"
-                to={"/creators/" + row.id}
-              >
-                {row.name}
-              </Link>
-            ))}
+          {expiredPage.items.map(({ row }) => (
+            <Link
+              key={row.id}
+              className="break-all font-medium underline"
+              to={"/creators/" + row.id}
+            >
+              {row.name}
+            </Link>
+          ))}
+          <Pagination {...expiredPage.controls} />
         </div>
       )}
       <section className="surface-panel relative overflow-hidden">
         <RefreshLine active={list.isRefetching} />
         <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
           <span className="sr-only" aria-live="polite" aria-busy={list.isPending}>
-            {matches.length}
-            {list.hasNextPage ? "+" : ""}项
+            本页 {pageMatches.length} 项
           </span>
           <div
             role="group"
@@ -388,17 +412,21 @@ export function CreatorDirectory({
         ) : null}
         <div className="divide-y divide-border border-t border-border">
           {list.isPending && <RowSkeletons label="正在读取博主档案" layout="creators" rows={4} />}
-          {list.isSuccess && !matches.length ? (
+          {list.isSuccess && !pageMatches.length ? (
             <div className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-secondary">
               <UsersRound aria-hidden className="mb-2 size-9 text-muted" />
               <p className="font-medium text-ink">
-                {!rows.length
+                {!query &&
+                filter === "全部" &&
+                !rows.length &&
+                !list.hasNextPage &&
+                pagination.page === 0
                   ? "还没有博主档案"
-                  : list.hasNextPage
-                    ? "没有匹配的博主"
-                    : "没有匹配的博主"}
+                  : "没有匹配的博主"}
               </p>
-              {!rows.length ? (
+              {list.hasNextPage ? (
+                <p>本页没有匹配结果，可以查看下一页。</p>
+              ) : !query && filter === "全部" && !rows.length && pagination.page === 0 ? (
                 <p>点击右上角「添加博主」，再绑定平台账号。</p>
               ) : (
                 <Button
@@ -413,30 +441,11 @@ export function CreatorDirectory({
               )}
             </div>
           ) : null}
-          {matches.map(({ row, accounts }) => (
+          {pageMatches.map(({ row, accounts }) => (
             <CreatorRow key={row.id} row={row} accounts={accounts} />
           ))}
         </div>
-        {list.hasNextPage ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
-            {list.isFetchNextPageError ? (
-              <span role="alert" className="text-danger">
-                更多档案加载失败
-              </span>
-            ) : (
-              <>状态筛选涵盖已加载的 {rows.length} 份档案</>
-            )}
-            <Button
-              size="compact"
-              disabled={list.isFetching}
-              loading={list.isFetchingNextPage}
-              loadingLabel="加载中"
-              onClick={() => void list.fetchNextPage()}
-            >
-              {list.isFetchNextPageError ? "重试加载" : "加载更多"}
-            </Button>
-          </div>
-        ) : null}
+        <Pagination {...pagination.controls} />
       </section>
     </div>
   );

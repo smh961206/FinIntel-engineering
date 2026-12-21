@@ -1,7 +1,9 @@
+import { Pagination } from "../components/Pagination";
+import { usePagination } from "../lib/usePagination";
 import { ReadFailure } from "../components/ReadFailure";
 import { LiveHint } from "./live/LiveHint";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { RowSkeletons } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { PanelHeader } from "../components/PanelHeader";
@@ -185,8 +187,7 @@ export function LiveMonitors({
   const sorted = rows
     .filter((m) => filter === "all" || m.state === filter)
     .sort((a, b) => rank[a.state] - rank[b.state]);
-  const [expanded, setExpanded] = useState(false);
-  const limit = overview ? 5 : 6;
+  const pagination = usePagination(sorted, "live.monitors.page", filter, overview ? 5 : 6);
   return (
     <section className="@container surface-panel relative min-w-0" aria-label="直播监控">
       <RefreshLine active={!collapsed && query.isRefetching} />
@@ -226,10 +227,7 @@ export function LiveMonitors({
           ] as const
         }
         value={filter}
-        onChange={(key) => {
-          setFilter(key);
-          setExpanded(false);
-        }}
+        onChange={setFilter}
       />
       {!collapsed && query.isPending && (
         <RowSkeletons
@@ -265,7 +263,7 @@ export function LiveMonitors({
                 "mt-3 border-t border-border @[640px]:grid-cols-2 [&>div+div]:border-t [&>div]:border-border @[640px]:[&>div:nth-child(2)]:border-t-0 @[640px]:[&>div:nth-child(even)]:border-l",
             )}
           >
-            {sorted.slice(0, expanded ? undefined : limit).map((m) => {
+            {pagination.items.map((m) => {
               const account = accounts.get(m.account_id);
               return (
                 <MonitorRow
@@ -292,17 +290,7 @@ export function LiveMonitors({
                   : "暂无状态未知的账号"}
             </p>
           )}
-          {sorted.length > limit && (
-            <Button
-              className="w-full"
-              size="compact"
-              variant="ghost"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? "收起" : "查看全部 " + String(sorted.length) + " 个账号"}
-            </Button>
-          )}
+          <Pagination {...pagination.controls} />
         </>
       )}
     </section>

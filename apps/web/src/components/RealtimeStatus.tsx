@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { Wifi, WifiOff } from "lucide-react";
 import { Spinner } from "./ui/skeleton";
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "./ui/dialog";
 import { sseLabels } from "../sse/labels";
 import { type SseStatus } from "../sse/SseCoordinator";
 import { formatBeijingTime } from "../lib/utils";
@@ -55,21 +63,25 @@ export function RealtimeStatus({
           <span aria-live="polite">{label}</span>
         </button>
       </DialogTrigger>
-      <DialogContent className="max-w-sm">
-        <DialogTitle>实时更新说明</DialogTitle>
-        <DialogDescription className="mt-3 leading-relaxed">
-          {needsSession
-            ? "等待重新认证后恢复实时更新。"
-            : "实时数据暂未同步，系统正在尝试恢复连接。连接恢复后会继续更新。"}
-        </DialogDescription>
-        <p className="mt-2 text-sm leading-relaxed text-secondary">
-          页面保留已加载的内容。直播和录制状态可能有延迟。
-        </p>
-        {lastEventAt && (
-          <p className="mt-3 text-xs tabular-nums text-muted">
-            上次收到实时事件 {formatBeijingTime(lastEventAt)}
+      <DialogContent height="compact" className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>实时更新说明</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <DialogDescription className="mt-3 leading-relaxed">
+            {needsSession
+              ? "等待重新认证后恢复实时更新。"
+              : "实时数据暂未同步，系统正在尝试恢复连接。连接恢复后会继续更新。"}
+          </DialogDescription>
+          <p className="mt-2 text-sm leading-relaxed text-secondary">
+            页面保留已加载的内容。直播和录制状态可能有延迟。
           </p>
-        )}
+          {lastEventAt && (
+            <p className="mt-3 text-xs tabular-nums text-muted">
+              上次收到实时事件 {formatBeijingTime(lastEventAt)}
+            </p>
+          )}
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

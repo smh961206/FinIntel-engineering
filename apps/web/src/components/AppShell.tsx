@@ -71,6 +71,9 @@ import { Button } from "./ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogSheetContent,
   DialogTitle,
@@ -84,72 +87,45 @@ function ThemeButton({
   value,
   label,
   icon: Icon,
-  showLabel = false,
 }: {
   preference: ThemePreference;
   value: ThemePreference;
   label: string;
   icon: typeof Sun;
-  showLabel?: boolean;
 }) {
   const setTheme = useLayoutStore((state) => state.setTheme);
   return (
     <Button
       type="button"
-      variant={showLabel && preference === value ? "secondary" : "ghost"}
-      size={showLabel ? "compact" : "iconCompact"}
+      variant="ghost"
+      size="iconCompact"
       aria-label={label}
       title={label}
       aria-pressed={preference === value}
       className={cn(
         "min-w-0",
-        showLabel
-          ? preference === value && "border-accent/35 bg-accent-soft text-accent"
-          : preference === value
-            ? "size-7 border-border bg-surface text-accent shadow-sm"
-            : "size-7 border-transparent text-muted hover:bg-surface/70 hover:text-ink",
+        preference === value
+          ? "size-7 border-border bg-surface text-accent shadow-sm"
+          : "size-7 border-transparent text-muted hover:bg-surface/70 hover:text-ink",
       )}
       onClick={() => setTheme(value)}
     >
       <Icon aria-hidden="true" />
-      {showLabel ? <span className="truncate">{label}</span> : null}
     </Button>
   );
 }
 
-function ThemeControls({ showLabels = false }: { showLabels?: boolean }) {
+function ThemeControls() {
   const preference = useLayoutStore((state) => state.theme);
   return (
     <div
       role="group"
       aria-label="界面主题"
-      className={cn(
-        showLabels
-          ? "grid grid-cols-1 gap-1"
-          : "flex items-center rounded-[8px] bg-surface-muted p-0.5",
-      )}
+      className="flex items-center rounded-[8px] bg-surface-muted p-0.5"
     >
-      <ThemeButton
-        preference={preference}
-        value="light"
-        label="浅色主题"
-        icon={Sun}
-        showLabel={showLabels}
-      />
-      <ThemeButton
-        preference={preference}
-        value="dark"
-        label="深色主题"
-        icon={Moon}
-        showLabel={showLabels}
-      />
-      <ThemeButton
-        preference={preference}
-        value="system"
-        label="跟随系统主题"
-        icon={Monitor}
-        showLabel={showLabels}
-      />
+      <ThemeButton preference={preference} value="light" label="浅色主题" icon={Sun} />
+      <ThemeButton preference={preference} value="dark" label="深色主题" icon={Moon} />
+      <ThemeButton preference={preference} value="system" label="跟随系统主题" icon={Monitor} />
     </div>
   );
 }
@@ -163,7 +139,10 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
   const isCollapsed = mobile ? false : collapsed;
 
   return (
-    <nav aria-label="主导航" className="app-scrollbar h-full overflow-y-auto px-2 py-3">
+    <nav
+      aria-label="主导航"
+      className={cn("app-scrollbar px-2 py-3", !mobile && "h-full overflow-y-auto")}
+    >
       {navigationGroups.map((group) => (
         <div key={group} className="mb-3">
           {!isCollapsed ? (
@@ -684,10 +663,14 @@ function AppTabs() {
           }
         }}
       >
-        <DialogContent>
-          <DialogTitle>关闭包含未保存提示词的标签？</DialogTitle>
-          <DialogDescription>可以取消关闭并保存草稿，或确认放弃这些修改。</DialogDescription>
-          <div className="mt-4 flex justify-end gap-2">
+        <DialogContent height="compact">
+          <DialogHeader>
+            <DialogTitle>关闭包含未保存提示词的标签？</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>可以取消关闭并保存草稿，或确认放弃这些修改。</DialogDescription>
+          </DialogBody>
+          <DialogFooter>
             <Button
               onClick={() => {
                 setPendingPromptClose(null);
@@ -705,7 +688,7 @@ function AppTabs() {
             >
               放弃并关闭
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -1082,9 +1065,7 @@ function ShellContent() {
             >
               <Bell aria-hidden="true" />
             </Button>
-            <div className="hidden sm:block">
-              <ThemeControls />
-            </div>
+            <ThemeControls />
             <span aria-hidden="true" className="mx-0.5 hidden h-5 w-px bg-border sm:block" />
             <Button
               type="button"
@@ -1190,19 +1171,15 @@ function ShellContent() {
             mobileNavigationButtonRef.current?.focus();
           }}
         >
-          <div className="flex h-14 items-center border-b border-border px-4 pr-12">
+          <DialogHeader className="flex h-14 items-center px-4 pr-12 py-0">
             <DialogTitle className="font-semibold">FinIntel 导航</DialogTitle>
-          </div>
+          </DialogHeader>
           <DialogDescription className="sr-only">
             选择工作台、财经研究或管理中心页面。
           </DialogDescription>
-          <div className="min-h-0 flex-1">
+          <DialogBody className="p-0">
             <SidebarNavigation mobile />
-          </div>
-          <div className="border-t border-border p-4">
-            <div className="mb-2 text-xs font-medium text-muted">界面主题</div>
-            <ThemeControls showLabels />
-          </div>
+          </DialogBody>
         </DialogSheetContent>
       </Dialog>
 

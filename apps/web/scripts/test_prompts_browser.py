@@ -1,6 +1,7 @@
 """使用离线构建及合成接口验证提示词工作区的桌面、手机布局。"""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -58,7 +59,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "/api/v1/live-monitors": {"items": []},
         f"/api/v1/prompt-versions/{VERSION}": original,
     }
-    bundle = WEB / "dist"
+    bundle = Path(os.environ.get("PROMPTS_WEB_DIST", WEB / "dist")).resolve()
     context = browser.new_context(
         service_workers="block",
         viewport={"width": width, "height": height},
@@ -197,7 +198,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="保存草稿").click()
     expect(page.get_by_text("草稿已保存，等待样本评测。")).to_be_visible()
     page.get_by_role("button", name="版本对比").click()
-    expect(page.get_by_text("浏览器测试提示词", exact=True)).to_be_visible()
+    expect(page.locator("ins")).to_have_text("浏览器测试提示词")
+    expect(page.locator("del").first).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="编译预览").click()
     page.get_by_role("button", name="编译检查").click()
     expect(page.get_by_text("编译预览已生成")).to_be_visible()

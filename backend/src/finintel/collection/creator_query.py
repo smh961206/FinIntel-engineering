@@ -44,6 +44,8 @@ def creator_query() -> Select[UUID, str, bool, datetime, str, int, JsonObject, U
             .where(
                 LiveSession.creator_id == Creator.id, LiveSession.state.in_(OPEN), closing_monitor()
             )
+            .order_by(LiveSession.detected_at, LiveSession.id)
+            .limit(1)
             .correlate(Creator)
             .scalar_subquery()
             .label("closing_session_id"),

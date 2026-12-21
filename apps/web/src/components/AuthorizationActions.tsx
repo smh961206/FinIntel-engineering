@@ -17,7 +17,15 @@ import { queryKeys } from "../api/queryKeys";
 import { useSession } from "../session/SessionProvider";
 import { ManualArea } from "./ManualArea";
 import { Button } from "./ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
+  DialogTitle,
+} from "./ui/dialog";
 
 type ScanInfo = Pick<AuthSession, "id" | "expires_at" | "platform"> & { lease: string | undefined };
 
@@ -156,18 +164,21 @@ function ScanPanel({
         }}
       >
         <DialogContent
-          className="app-scrollbar top-1/2 max-h-[calc(100dvh-24px)] w-[min(464px,calc(100vw-24px))] -translate-y-1/2 overflow-y-auto p-0"
+          height="large"
+          className="w-[min(464px,calc(100vw-24px))]"
           aria-describedby={undefined}
           onPointerDownOutside={(event) => event.preventDefault()}
         >
-          <div className="border-b border-border px-5 py-4 pr-12">
+          <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ShieldCheck aria-hidden className="size-5 text-accent" />
               抖音安全验证
             </DialogTitle>
-          </div>
-          <ManualArea id={id} lease={lease} csrf={csrfToken} stop={stop} done={done} />
-          <div className="flex items-center justify-between border-t border-border px-5 py-3">
+          </DialogHeader>
+          <DialogBody className="p-0">
+            <ManualArea id={id} lease={lease} csrf={csrfToken} stop={stop} done={done} />
+          </DialogBody>
+          <DialogFooter className="justify-between">
             <span className="flex items-center gap-1.5 text-sm text-secondary tabular-nums">
               <Clock3 aria-hidden className="size-4" />
               剩余 {seconds} 秒
@@ -175,7 +186,7 @@ function ScanPanel({
             <DialogClose asChild>
               <Button size="compact">取消扫码</Button>
             </DialogClose>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     );

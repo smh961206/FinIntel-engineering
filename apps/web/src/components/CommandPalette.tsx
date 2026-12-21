@@ -1,5 +1,5 @@
 import { Command, LoaderCircle, Search, Sparkles } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -7,14 +7,24 @@ import { listCreators } from "../api/creators";
 import { listLive } from "../api/live";
 import { listTasks } from "../api/tasks";
 import { formatBeijingTime } from "../lib/utils";
+import { useCursorPagination, cursorPageItems, usePagination } from "../lib/usePagination";
+import { Pagination } from "./Pagination";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { liveSessionPageRows } from "../pages/useLiveSessions";
 import { liveSourceName, liveTitle } from "../pages/live/sessionTitle";
 import { platform } from "../pages/creatorConfig";
 import { taskTitle } from "../pages/taskPresentation";
 import { taskStateLabels } from "./taskStatus";
 import { openedTabPath } from "../stores/layoutStore";
 import { navigationAvailable, navigationItems } from "./navigation";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogDescription,
+  DialogTitle,
+} from "./ui/dialog";
 import { Input } from "./ui/input";
 
 function ResultButton({
@@ -43,11 +53,20 @@ function ResultButton({
   );
 }
 
-function ResultSection({ title, children }: { title: string; children: ReactNode }) {
+function ResultSection({
+  title,
+  children,
+  footer,
+}: {
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
   return (
     <section aria-label={title} className="space-y-1">
       <h3 className="px-3 pt-2 text-[11px] font-medium tracking-wide text-muted">{title}</h3>
       <ul className="space-y-0.5">{children}</ul>
+      {footer}
     </section>
   );
 }
@@ -63,24 +82,32 @@ export function CommandPalette({
   const navigate = useNavigate();
   const normalized = query.trim().toLocaleLowerCase("zh-CN");
   const serverQuery = useDebouncedValue(query.trim(), 180);
-  const enabled = open && serverQuery.length > 0;
-  const creators = useQuery({
+  const waitingForQuery = open && normalized.length > 0 && query.trim() !== serverQuery;
+  const enabled = open && normalized.length > 0 && serverQuery.length > 0 && !waitingForQuery;
+  const creators = useInfiniteQuery({
     queryKey: ["command-search", "creators", serverQuery],
-    queryFn: ({ signal }) => listCreators(null, signal, serverQuery, 6),
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) => listCreators(pageParam, signal, serverQuery, 6),
+    getNextPageParam: (page) => page.next_cursor,
     enabled,
     retry: false,
     staleTime: 10_000,
   });
-  const live = useQuery({
+  const live = useInfiniteQuery({
     queryKey: ["command-search", "live", serverQuery],
-    queryFn: ({ signal }) => listLive(null, signal, { q: serverQuery, limit: 6 }),
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) => listLive(pageParam, signal, { q: serverQuery, limit: 6 }),
+    getNextPageParam: (page) => page.next_cursor,
     enabled,
     retry: false,
     staleTime: 10_000,
   });
-  const tasks = useQuery({
+  const tasks = useInfiniteQuery({
     queryKey: ["command-search", "tasks", serverQuery],
-    queryFn: ({ signal }) => listTasks({ q: serverQuery, limit: 6, signal }),
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) =>
+      listTasks({ q: serverQuery, limit: 6, signal, ...(pageParam ? { cursor: pageParam } : {}) }),
+    getNextPageParam: (page) => page.next_cursor,
     enabled,
     retry: false,
     staleTime: 10_000,
@@ -93,17 +120,41 @@ export function CommandPalette({
         item.description.toLocaleLowerCase("zh-CN").includes(normalized),
     );
   }, [normalized]);
-  const creatorItems = creators.data?.items ?? [];
-  const liveItems = live.data?.items ?? [];
-  const taskItems = tasks.data?.items ?? [];
-  const busy = enabled && (creators.isFetching || live.isFetching || tasks.isFetching);
-  const failed = enabled && (creators.isError || live.isError || tasks.isError);
+  const scope = JSON.stringify([open, query, serverQuery]);
+  const navigationPage = usePagination(filtered, "command.navigation.page", scope, 10);
+  const creatorPage = useCursorPagination(
+    "command.creators.page",
+    scope,
+    creators.data?.pages.length ?? 0,
+    creators,
+  );
+  const livePage = useCursorPagination(
+    "command.live.page",
+    scope,
+    live.data?.pages.length ?? 0,
+    live,
+  );
+  const taskPage = useCursorPagination(
+    "command.tasks.page",
+    scope,
+    tasks.data?.pages.length ?? 0,
+    tasks,
+  );
+  const creatorItems = enabled ? cursorPageItems(creators.data?.pages ?? [], creatorPage.page) : [];
+  const liveItems = enabled ? liveSessionPageRows(live.data?.pages ?? [], livePage.page) : [];
+  const taskItems = enabled ? cursorPageItems(tasks.data?.pages ?? [], taskPage.page) : [];
+  const busy =
+    waitingForQuery || (enabled && (creators.isFetching || live.isFetching || tasks.isFetching));
+  const failed =
+    enabled &&
+    [creators, live, tasks].some((result) => result.isError && !result.isFetchNextPageError);
   const empty =
     normalized.length > 0 &&
     !filtered.length &&
     !creatorItems.length &&
     !liveItems.length &&
-    !taskItems.length;
+    !taskItems.length &&
+    ![creatorPage, livePage, taskPage].some(({ controls }) => controls.count > 1 || controls.more);
 
   function select(path: string) {
     void navigate(openedTabPath(path));
@@ -120,44 +171,49 @@ export function CommandPalette({
       }}
     >
       <DialogContent>
-        <DialogTitle className="flex items-center gap-2">
-          <Command aria-hidden="true" className="size-5 text-accent" />
-          全局搜索
-        </DialogTitle>
-        <DialogDescription>
-          搜索并跳转页面、博主、直播场次或任务。情报、内容与知识库搜索 API
-          尚未接入，当前不会返回或模拟业务结果。
-        </DialogDescription>
-        <div className="relative mt-4">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
-          />
-          <Input
-            autoFocus
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                onOpenChange(false);
-                setQuery("");
-              }
-            }}
-            placeholder="搜索页面、博主、直播或任务…"
-            aria-label="全局搜索关键词"
-            className="pl-9"
-          />
-          {busy && (
-            <LoaderCircle
-              aria-label="正在搜索"
-              className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted"
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Command aria-hidden="true" className="size-5 text-accent" />
+            全局搜索
+          </DialogTitle>
+          <DialogDescription>
+            搜索并跳转页面、博主、直播场次或任务。情报、内容与知识库搜索 API
+            尚未接入，当前不会返回或模拟业务结果。
+          </DialogDescription>
+          <div className="relative mt-4">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
             />
-          )}
-        </div>
-        <div className="app-scrollbar mt-3 max-h-[56vh] space-y-2 overflow-y-auto">
+            <Input
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  onOpenChange(false);
+                  setQuery("");
+                }
+              }}
+              placeholder="搜索页面、博主、直播或任务…"
+              aria-label="全局搜索关键词"
+              className="pl-9"
+            />
+            {busy && (
+              <LoaderCircle
+                aria-label="正在搜索"
+                className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted"
+              />
+            )}
+          </div>
+        </DialogHeader>
+        <DialogBody className="space-y-2">
           {filtered.length > 0 && (
-            <ResultSection title={normalized ? "页面" : "导航入口"}>
-              {filtered.map((item, index) => {
+            <ResultSection
+              title={normalized ? "页面" : "导航入口"}
+              footer={<Pagination {...navigationPage.controls} />}
+            >
+              {navigationPage.items.map((item, index) => {
                 const Icon = item.icon;
                 const available = navigationAvailable(item.path);
                 return (
@@ -185,62 +241,67 @@ export function CommandPalette({
               })}
             </ResultSection>
           )}
-          {creatorItems.length > 0 && (
-            <ResultSection title="博主">
-              {creatorItems.map((creator) => {
-                const accounts = creators.data?.accounts?.filter(
-                  (account) => account.creator_id === creator.id,
-                );
-                return (
-                  <li key={creator.id} className="fi-command-item">
+          {enabled &&
+            (creatorItems.length > 0 ||
+              creatorPage.controls.count > 1 ||
+              creatorPage.controls.more) && (
+              <ResultSection title="博主" footer={<Pagination {...creatorPage.controls} />}>
+                {creatorItems.map((creator) => {
+                  const accounts = creators.data?.pages[creatorPage.page]?.accounts?.filter(
+                    (account) => account.creator_id === creator.id,
+                  );
+                  return (
+                    <li key={creator.id} className="fi-command-item">
+                      <ResultButton
+                        description={
+                          accounts?.length
+                            ? accounts
+                                .map(
+                                  (account) =>
+                                    `${platform[account.platform]} · ${account.platform_nickname ?? account.external_id}`,
+                                )
+                                .join(" / ")
+                            : "博主档案"
+                        }
+                        onClick={() => select(`/creators/${creator.id}`)}
+                      >
+                        {creator.name}
+                      </ResultButton>
+                    </li>
+                  );
+                })}
+              </ResultSection>
+            )}
+          {enabled &&
+            (liveItems.length > 0 || livePage.controls.count > 1 || livePage.controls.more) && (
+              <ResultSection title="直播场次" footer={<Pagination {...livePage.controls} />}>
+                {liveItems.map((session) => (
+                  <li key={session.id} className="fi-command-item">
                     <ResultButton
-                      description={
-                        accounts?.length
-                          ? accounts
-                              .map(
-                                (account) =>
-                                  `${platform[account.platform]} · ${account.platform_nickname ?? account.external_id}`,
-                              )
-                              .join(" / ")
-                          : "博主档案"
-                      }
-                      onClick={() => select(`/creators/${creator.id}`)}
+                      description={`${platform[session.platform]} · ${liveSourceName(session)} · ${formatBeijingTime(session.started_at ?? session.detected_at)} · #${session.id.slice(0, 8)}`}
+                      onClick={() => select(`/live/${session.id}`)}
                     >
-                      {creator.name}
+                      {liveTitle(session)}
                     </ResultButton>
                   </li>
-                );
-              })}
-            </ResultSection>
-          )}
-          {liveItems.length > 0 && (
-            <ResultSection title="直播场次">
-              {liveItems.map((session) => (
-                <li key={session.id} className="fi-command-item">
-                  <ResultButton
-                    description={`${platform[session.platform]} · ${liveSourceName(session)} · ${formatBeijingTime(session.started_at ?? session.detected_at)} · #${session.id.slice(0, 8)}`}
-                    onClick={() => select(`/live/${session.id}`)}
-                  >
-                    {liveTitle(session)}
-                  </ResultButton>
-                </li>
-              ))}
-            </ResultSection>
-          )}
-          {taskItems.length > 0 && (
-            <ResultSection title="任务">
-              {taskItems.map((task) => (
-                <li key={task.id} className="fi-command-item">
-                  <ResultButton
-                    description={`${taskStateLabels[task.state]} · #${task.id.slice(0, 8)} · ${formatBeijingTime(task.updated_at)}`}
-                    onClick={() => select(`/tasks/${task.id}`)}
-                  >
-                    {taskTitle(task.kind)}
-                  </ResultButton>
-                </li>
-              ))}
-            </ResultSection>
-          )}
+                ))}
+              </ResultSection>
+            )}
+          {enabled &&
+            (taskItems.length > 0 || taskPage.controls.count > 1 || taskPage.controls.more) && (
+              <ResultSection title="任务" footer={<Pagination {...taskPage.controls} />}>
+                {taskItems.map((task) => (
+                  <li key={task.id} className="fi-command-item">
+                    <ResultButton
+                      description={`${taskStateLabels[task.state]} · #${task.id.slice(0, 8)} · ${formatBeijingTime(task.updated_at)}`}
+                      onClick={() => select(`/tasks/${task.id}`)}
+                    >
+                      {taskTitle(task.kind)}
+                    </ResultButton>
+                  </li>
+                ))}
+              </ResultSection>
+            )}
           {busy && !creatorItems.length && !liveItems.length && !taskItems.length && (
             <p role="status" className="px-3 py-4 text-center text-xs text-muted">
               正在搜索博主、直播场次和任务…
@@ -259,7 +320,7 @@ export function CommandPalette({
               没有匹配的页面、博主、直播场次或任务。
             </div>
           )}
-        </div>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

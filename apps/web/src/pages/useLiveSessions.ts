@@ -6,11 +6,13 @@ export function useLiveSessions(filters: LiveListFilters = {}) {
   const q = filters.q?.trim() ?? "";
   const from = filters.from ?? "";
   const to = filters.to ?? "";
+  const limit = filters.limit ?? 25;
   return useInfiniteQuery({
-    queryKey: ["live", "list", { q, from, to }],
+    queryKey: ["live", "list", { q, from, to, limit }],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
       listLive(pageParam, signal, {
+        limit,
         ...(q ? { q } : {}),
         ...(from ? { from } : {}),
         ...(to ? { to } : {}),
@@ -34,4 +36,14 @@ export function liveSessionRows(pages: readonly ApiSchemas["LiveSessionPage"][])
     }
   }
   return [...byId.values()];
+}
+
+/** 重叠的游标页保留首次出现的位置，同时显示最新记录版本。 */
+export function liveSessionPageRows(
+  pages: readonly ApiSchemas["LiveSessionPage"][],
+  index: number,
+) {
+  const previous = new Set(pages.slice(0, index).flatMap((page) => page.items.map(({ id }) => id)));
+  const current = new Set(pages[index]?.items.map(({ id }) => id));
+  return liveSessionRows(pages).filter(({ id }) => current.has(id) && !previous.has(id));
 }

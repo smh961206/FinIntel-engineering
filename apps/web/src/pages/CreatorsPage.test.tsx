@@ -958,6 +958,51 @@ it.each(["STOPPED", "FAILED"])(
   },
 );
 
+it("双平台同时录制时停用博主须确认两个场次封存", async () => {
+  const user = userEvent.setup();
+  const biliId = "12345678-0000-4000-8000-000000000001";
+  const dyId = "12345678-0000-4000-8000-000000000002";
+  const stopped: string[] = [];
+  let item = { ...creator, active_session_id: biliId, live_platform: "bilibili" as const };
+  const bili: Account = {
+    ...account,
+    id: "12345678-0000-4000-8000-000000000003",
+    platform: "bilibili",
+    live_enabled: true,
+    active_session_id: biliId,
+    recording_session_id: biliId,
+  };
+  const dy: Account = {
+    ...account,
+    live_enabled: true,
+    active_session_id: dyId,
+    recording_session_id: dyId,
+  };
+  server.use(
+    http.get(profile, () => HttpResponse.json(item)),
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({ items: [bili, dy], next_cursor: null }),
+    ),
+    http.put("*/api/v1/live-sessions/:id/recording-stop", ({ params }) => {
+      stopped.push(String(params.id));
+      return HttpResponse.json({ state: "STOPPED" });
+    }),
+    http.patch(profile, async ({ request }) => {
+      expect(await request.json()).toEqual({ active: false });
+      expect(new Set(stopped)).toEqual(new Set([biliId, dyId]));
+      item = { ...item, active: false };
+      return HttpResponse.json(item);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "停用博主" }));
+  expect(screen.getByRole("button", { name: "全部场次结束后停用" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "停止录制并停用" }));
+  expect(await screen.findByRole("button", { name: "启用博主" })).toBeVisible();
+  expect(stopped).toHaveLength(2);
+});
+
 it.each([
   ["关闭直播监控", "本场结束后关闭", "disable", "关闭直播监控"],
   ["停用博主", "本场结束后停用", "deactivate", "停用博主"],

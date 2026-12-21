@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pagination } from "../components/Pagination";
+import { useCursorPagination, usePagination } from "../lib/usePagination";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpenText, History, Pencil, Plus, Search, Trash2, Save, Check } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -22,6 +24,9 @@ import { StatusBadge } from "../components/ui/badge";
 import {
   Dialog,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTitle,
   DialogClose,
@@ -109,67 +114,73 @@ function TermDialog({
       }}
     >
       <DialogContent className="max-w-lg">
-        <DialogTitle>{item.term ? "编辑词条" : "新增词条"}</DialogTitle>
-        <DialogDescription>关联词辅助召回，核准错词可作为保守自动校对的依据。</DialogDescription>
+        <DialogHeader>
+          <DialogTitle>{item.term ? "编辑词条" : "新增词条"}</DialogTitle>
+        </DialogHeader>
         <form
-          className="mt-5 space-y-4"
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             if (!invalid) onSave(parsed);
           }}
         >
-          <label className="grid gap-2 text-sm font-medium">
-            标准词
-            <Input
-              autoFocus
-              value={name}
-              maxLength={128}
-              required
-              onChange={(event) => setName(event.target.value)}
-              placeholder="例如：融资融券"
-            />
-          </label>
-          <label className="grid gap-2 text-sm font-medium">
-            关联词、简称
-            <Input
-              value={cues}
-              onChange={(event) => setCues(event.target.value)}
-              placeholder="融资，融券，两融"
-            />
-            <span className="text-xs font-normal text-muted">用逗号分隔，用于上下文召回。</span>
-          </label>
-          <label className="grid gap-2 text-sm font-medium">
-            核准错词
-            <Input
-              value={aliases}
-              onChange={(event) => setAliases(event.target.value)}
-              placeholder="融资容券，融资融劵"
-            />
-            <span className="text-xs font-normal text-muted">
-              仅填写确定的识别错误，仍需通过校对保护规则。
-            </span>
-          </label>
-          {duplicate ? (
-            <p role="alert" className="text-sm text-danger">
-              标准词已存在。
-            </p>
-          ) : parsed.approved_aliases.includes(parsed.term) ? (
-            <p role="alert" className="text-sm text-danger">
-              错词不能与标准词相同。
-            </p>
-          ) : invalid && parsed.term ? (
-            <p role="alert" className="text-sm text-danger">
-              词条数量或长度超出限制。
-            </p>
-          ) : null}
-          <div className="flex justify-end gap-2">
+          <DialogBody>
+            <DialogDescription>
+              关联词辅助召回，核准错词可作为保守自动校对的依据。
+            </DialogDescription>
+            <label className="grid gap-2 text-sm font-medium">
+              标准词
+              <Input
+                autoFocus
+                value={name}
+                maxLength={128}
+                required
+                onChange={(event) => setName(event.target.value)}
+                placeholder="例如：融资融券"
+              />
+            </label>
+            <label className="grid gap-2 text-sm font-medium">
+              关联词、简称
+              <Input
+                value={cues}
+                onChange={(event) => setCues(event.target.value)}
+                placeholder="融资，融券，两融"
+              />
+              <span className="text-xs font-normal text-muted">用逗号分隔，用于上下文召回。</span>
+            </label>
+            <label className="grid gap-2 text-sm font-medium">
+              核准错词
+              <Input
+                value={aliases}
+                onChange={(event) => setAliases(event.target.value)}
+                placeholder="融资容券，融资融劵"
+              />
+              <span className="text-xs font-normal text-muted">
+                仅填写确定的识别错误，仍需通过校对保护规则。
+              </span>
+            </label>
+            {duplicate ? (
+              <p role="alert" className="text-sm text-danger">
+                标准词已存在。
+              </p>
+            ) : parsed.approved_aliases.includes(parsed.term) ? (
+              <p role="alert" className="text-sm text-danger">
+                错词不能与标准词相同。
+              </p>
+            ) : invalid && parsed.term ? (
+              <p role="alert" className="text-sm text-danger">
+                词条数量或长度超出限制。
+              </p>
+            ) : null}
+          </DialogBody>
+          <DialogFooter>
             <DialogClose asChild>
               <Button type="button">取消</Button>
             </DialogClose>
             <Button variant="primary" type="submit" disabled={invalid}>
               确认
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -215,7 +226,6 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   });
   const [copy, setCopy] = useTabState<WorkingCopy | null>("glossary-copy", null);
   const [search, setSearch] = useTabState("glossary-search", "");
-  const [page, setPage] = useState(0);
   const [editing, setEditing] = useState<GlossaryTerm | null>(null);
   const [removing, setRemoving] = useState<GlossaryTerm | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -270,7 +280,6 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       });
       setShowHistory(false);
       setSearch("");
-      setPage(0);
       setNotice(
         resume
           ? `已打开草稿 V${version.revision}`
@@ -286,8 +295,18 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       value.toLocaleLowerCase().includes(normalized),
     ),
   );
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount - 1);
+  const pagination = usePagination(
+    filtered,
+    "glossary.terms.page",
+    JSON.stringify([owner, search, work]),
+    pageSize,
+  );
+  const historyPagination = usePagination(
+    history.data?.items ?? [],
+    "glossary.history.page",
+    owner ?? "global",
+    10,
+  );
   const changeTerms = (next: GlossaryTerm[]) => {
     setCopy({ base: work, terms: next, saved: null, dirty: true, key: newIdempotencyKey() });
     saving.reset();
@@ -410,7 +429,6 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setPage(0);
               }}
             />
           </div>
@@ -453,7 +471,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border @max-2xl:block">
-              {filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((item) => (
+              {pagination.items.map((item) => (
                 <tr
                   key={item.term}
                   className="hover:bg-surface-muted/50 @max-2xl:grid @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:gap-y-2 @max-2xl:px-4 @max-2xl:py-3"
@@ -504,25 +522,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             {terms.length ? "没有匹配的词条" : "还没有词条，点击新增词条开始维护。"}
           </div>
         )}
-        {pageCount > 1 && (
-          <div className="flex items-center justify-end gap-2 border-t border-border p-3 text-xs text-secondary">
-            <Button
-              size="compact"
-              disabled={currentPage === 0}
-              onClick={() => setPage(currentPage - 1)}
-            >
-              上一页
-            </Button>
-            {currentPage + 1} / {pageCount}
-            <Button
-              size="compact"
-              disabled={currentPage + 1 === pageCount}
-              onClick={() => setPage(currentPage + 1)}
-            >
-              下一页
-            </Button>
-          </div>
-        )}
+        <Pagination {...pagination.controls} />
       </div>
       {editing && (
         <TermDialog
@@ -546,12 +546,16 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             if (!open) setRemoving(null);
           }}
         >
-          <DialogContent className="max-w-md">
-            <DialogTitle>删除词条</DialogTitle>
-            <DialogDescription>
-              从当前草稿中删除「{removing.term}」。发布后对后续校对生效。
-            </DialogDescription>
-            <div className="mt-5 flex justify-end gap-2">
+          <DialogContent height="compact" className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>删除词条</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <DialogDescription>
+                从当前草稿中删除「{removing.term}」。发布后对后续校对生效。
+              </DialogDescription>
+            </DialogBody>
+            <DialogFooter>
               <DialogClose asChild>
                 <Button>取消</Button>
               </DialogClose>
@@ -564,7 +568,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
               >
                 删除
               </Button>
-            </div>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       )}
@@ -574,66 +578,73 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           if (!loadingVersion.isPending) setShowHistory(open);
         }}
       >
-        <DialogContent className="max-h-[75vh] overflow-y-auto">
-          <DialogTitle>词库版本历史</DialogTitle>
-          <DialogDescription>
-            打开草稿继续编辑，历史版本可载入为新草稿并重新发布。
-          </DialogDescription>
-          <div className="mt-4 divide-y divide-border">
-            {history.isPending && <InlineLoading label="正在读取历史" />}
-            {history.isError && (
-              <ReadFailure
-                name="词库版本"
-                retry={() => {
-                  void history.refetch();
-                }}
-              />
-            )}
-            {history.data?.items.length === 0 && (
-              <p className="py-5 text-sm text-secondary">暂无保存版本。</p>
-            )}
-            {history.data?.items.map((version) => (
-              <div key={version.id} className="flex flex-wrap items-center gap-2 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    V{version.revision}
-                    <StatusBadge
-                      tone={
-                        version.state === "published"
-                          ? "success"
-                          : version.state === "draft"
-                            ? "warning"
-                            : "neutral"
-                      }
-                    >
-                      {statusLabels[version.state]}
-                    </StatusBadge>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>词库版本历史</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>
+              打开草稿继续编辑，历史版本可载入为新草稿并重新发布。
+            </DialogDescription>
+            <div className="mt-4 divide-y divide-border">
+              {history.isPending && <InlineLoading label="正在读取历史" />}
+              {history.isError && (
+                <ReadFailure
+                  name="词库版本"
+                  retry={() => {
+                    void history.refetch();
+                  }}
+                />
+              )}
+              {history.data?.items.length === 0 && (
+                <p className="py-5 text-sm text-secondary">暂无保存版本。</p>
+              )}
+              {historyPagination.items.map((version) => (
+                <div key={version.id} className="flex flex-wrap items-center gap-2 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-sm font-medium">
+                      V{version.revision}
+                      <StatusBadge
+                        tone={
+                          version.state === "published"
+                            ? "success"
+                            : version.state === "draft"
+                              ? "warning"
+                              : "neutral"
+                        }
+                      >
+                        {statusLabels[version.state]}
+                      </StatusBadge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      {version.created_at ? formatBeijingTime(version.created_at) : ""}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-muted">
-                    {version.created_at ? formatBeijingTime(version.created_at) : ""}
-                  </p>
+                  <Button
+                    size="compact"
+                    disabled={!version.id || busy}
+                    onClick={() =>
+                      discardThen(() => {
+                        if (version.id) loadingVersion.mutate(version.id);
+                      })
+                    }
+                  >
+                    {version.state === "draft" && version.base_version_id === active.id
+                      ? "打开草稿"
+                      : "载入为新草稿"}
+                  </Button>
                 </div>
-                <Button
-                  size="compact"
-                  disabled={!version.id || busy}
-                  onClick={() =>
-                    discardThen(() => {
-                      if (version.id) loadingVersion.mutate(version.id);
-                    })
-                  }
-                >
-                  {version.state === "draft" && version.base_version_id === active.id
-                    ? "打开草稿"
-                    : "载入为新草稿"}
-                </Button>
-              </div>
-            ))}
-          </div>
-          {loadingVersion.error && (
-            <p role="alert" className="mt-2 text-sm text-danger">
-              {loadingVersion.error.message}
-            </p>
-          )}
+              ))}
+            </div>
+            {loadingVersion.error && (
+              <p role="alert" className="mt-2 text-sm text-danger">
+                {loadingVersion.error.message}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter className="block border-t-0 p-0">
+            <Pagination {...historyPagination.controls} />
+          </DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog
@@ -642,10 +653,14 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           if (!open) setConfirmDiscard(null);
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>放弃未保存的编辑？</DialogTitle>
-          <DialogDescription>当前词条的未保存修改将丢失。</DialogDescription>
-          <div className="mt-5 flex justify-end gap-2">
+        <DialogContent height="compact" className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>放弃未保存的编辑？</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>当前词条的未保存修改将丢失。</DialogDescription>
+          </DialogBody>
+          <DialogFooter>
             <DialogClose asChild>
               <Button>继续编辑</Button>
             </DialogClose>
@@ -658,7 +673,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             >
               放弃编辑
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog
@@ -667,17 +682,21 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           if (!publishing.isPending) setConfirmPublish(open);
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>发布词库 V{saved?.revision}</DialogTitle>
-          <DialogDescription>
-            发布 {terms.length} 条词条，后续校对任务使用此版本，已冻结的任务保持原版本。
-          </DialogDescription>
-          {publishing.error && (
-            <p role="alert" className="mt-3 text-sm text-danger">
-              {publishing.error.message}
-            </p>
-          )}
-          <div className="mt-5 flex justify-end gap-2">
+        <DialogContent height="compact" className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>发布词库 V{saved?.revision}</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>
+              发布 {terms.length} 条词条，后续校对任务使用此版本，已冻结的任务保持原版本。
+            </DialogDescription>
+            {publishing.error && (
+              <p role="alert" className="mt-3 text-sm text-danger">
+                {publishing.error.message}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter>
             <DialogClose asChild>
               <Button disabled={publishing.isPending}>取消</Button>
             </DialogClose>
@@ -691,7 +710,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             >
               确认发布
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </section>
@@ -702,19 +721,22 @@ export function GlossaryPage() {
   const { creatorId } = useParams();
   const owner = creatorId ?? null;
   const navigate = useNavigate();
-  const creators = useQuery({
+  const creators = useInfiniteQuery({
     queryKey: ["glossary", "creators"],
-    queryFn: async ({ signal }) => {
-      const items = [];
-      let cursor: string | null = null;
-      do {
-        const result = await listCreators(cursor, signal, undefined, 100);
-        items.push(...result.items);
-        cursor = result.next_cursor;
-      } while (cursor);
-      return items;
-    },
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) => listCreators(pageParam, signal, undefined, 25),
+    getNextPageParam: (page) => page.next_cursor,
   });
+  const pagination = useCursorPagination(
+    "glossary.creators.page",
+    "",
+    creators.data?.pages.length ?? 0,
+    creators,
+  );
+  const options = creators.data?.pages[pagination.page]?.items ?? [];
+  const selected = creators.data?.pages
+    .flatMap((page) => page.items)
+    .find((item) => item.id === owner);
   return (
     <div className="@container space-y-4">
       <PageHeader description="维护财经术语、博主专用词和自动校对错词映射。" />
@@ -731,17 +753,18 @@ export function GlossaryPage() {
           }}
         >
           <option value="">全局词库</option>
-          {owner && !creators.data?.some((item) => item.id === owner) && (
-            <option value={owner}>当前博主</option>
+          {owner && !options.some((item) => item.id === owner) && (
+            <option value={owner}>{selected ? `${selected.name} · 专用词库` : "当前博主"}</option>
           )}
-          {creators.data?.map((creator) => (
+          {options.map((creator) => (
             <option key={creator.id} value={creator.id}>
               {creator.name} · 专用词库
             </option>
           ))}
         </Select>
+        <Pagination {...pagination.controls} />
         {creators.isPending && <InlineLoading label="正在读取博主" />}
-        {creators.isError && (
+        {creators.isError && !creators.isFetchNextPageError && (
           <ReadFailure
             name="博主列表"
             retry={() => {

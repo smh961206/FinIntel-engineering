@@ -30,7 +30,7 @@ from .playback import _status, _videos
 from .reconcile import verify_prefix
 from .rolling import sealed_digest
 from .spool_recovery import _remux, closed_spool_inputs, verified_short_spool
-from .supervisor import _claim
+from .supervisor import claim_recorded_runs
 from .tail import verify_tail
 
 
@@ -102,19 +102,19 @@ async def _snapshot(db: AsyncSession, sid: UUID) -> tuple[LiveSession, list[Reco
         raise LeaseConflict("仅允许已停止跟踪的可见场次")
     now = await db.scalar(select(func.clock_timestamp()))
     lease = await db.scalar(
-        select(RecordingLease).where(RecordingLease.creator_id == live.creator_id)
+        select(RecordingLease).where(RecordingLease.account_id == live.account_id)
     )
     if not now or now - live.ended_at >= timedelta(days=7) or (lease and lease.expires_at > now):
         raise LeaseConflict("存在有效租约或超出保留期")
     if await db.scalar(
         select(LiveSession.id)
         .where(
-            LiveSession.creator_id == live.creator_id,
+            LiveSession.account_id == live.account_id,
             LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
         )
         .limit(1)
     ):
-        raise LeaseConflict("博主另有活动直播")
+        raise LeaseConflict("平台账号另有活动直播")
     runs = list(
         await db.scalars(
             select(RecordingRun).where(RecordingRun.session_id == sid).order_by(RecordingRun.run_no)
@@ -131,12 +131,7 @@ async def recover_stopped_spool(
     async with database.session_factory.begin() as db:
         live, runs = await _snapshot(db, sid)
     creator = live.creator_id
-    lock = root / f"{creator}.lock"
-    if lock.is_symlink() or not lock.is_file() or lock.stat().st_size != 32:
-        raise LeaseConflict("原录制锁不可用")
-    with _claim(root, creator) as (_, identity):
-        if any(r.process_info.get("lock_id") != identity for r in runs):
-            raise LeaseConflict("录制锁身份不匹配")
+    with claim_recorded_runs(root, live, runs):
         plans = [await asyncio.to_thread(prepare, root, r, apply=apply) for r in runs]
         if not apply or not any(p.added for p in plans):
             return plans

@@ -80,3 +80,87 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
   await screen.findByText("未保存草稿");
   expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled();
 });
+
+it("词条分页限制每页行数，切换搜索条件回到第一页", async () => {
+  const user = userEvent.setup();
+  const terms = Array.from({ length: 51 }, (_, index) => ({
+    term: `财经词条${String(index + 1).padStart(2, "0")}`,
+    cues: [],
+    approved_aliases: [],
+  }));
+  const glossary: Glossary = {
+    id: null,
+    creator_id: null,
+    base_version_id: null,
+    revision: 0,
+    state: "seed",
+    created_at: null,
+    published_at: null,
+    terms,
+  };
+  server.use(
+    http.get("*/api/v1/glossary", () => HttpResponse.json(glossary)),
+    http.get("*/api/v1/glossary/versions", () => HttpResponse.json({ items: [] })),
+  );
+  window.history.replaceState({}, "", "/glossary");
+  render(<App />);
+  expect(await screen.findByText("财经词条01")).toBeVisible();
+  expect(screen.queryByText("财经词条51")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "下一页" }));
+  expect(screen.getByText("财经词条51")).toBeVisible();
+  expect(screen.queryByText("财经词条01")).not.toBeInTheDocument();
+  const search = screen.getByRole("textbox", { name: "搜索词条" });
+  await user.type(search, "51");
+  expect(screen.getByText("财经词条51")).toBeVisible();
+  await user.clear(search);
+  expect(screen.getByText("财经词条01")).toBeVisible();
+  expect(screen.queryByText("财经词条51")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "上一页" })).toBeDisabled();
+});
+
+it("词库博主选择跨游标页可达，返回上一页仍显示当前选中的博主", async () => {
+  const user = userEvent.setup();
+  const first = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "第一页博主",
+    active: true,
+    created_at: "2026-12-21T00:00:00Z",
+    revision: 1,
+  };
+  const second = { ...first, id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name: "第二页博主" };
+  const glossary: Glossary = {
+    id: null,
+    creator_id: second.id,
+    base_version_id: null,
+    revision: 0,
+    state: "seed",
+    created_at: null,
+    published_at: null,
+    terms: [],
+  };
+  server.use(
+    http.get("*/api/v1/creators", ({ request }) => {
+      const next = new URL(request.url).searchParams.get("cursor") === "next";
+      return HttpResponse.json({
+        items: [next ? second : first],
+        accounts: [],
+        next_cursor: next ? null : "next",
+      });
+    }),
+    http.get("*/api/v1/glossary", () => HttpResponse.json(glossary)),
+    http.get("*/api/v1/glossary/versions", () => HttpResponse.json({ items: [] })),
+  );
+  window.history.replaceState({}, "", `/glossary/${second.id}`);
+  render(<App />);
+  const select = await screen.findByRole("combobox", { name: "词库范围" });
+  expect(select).toHaveValue(second.id);
+  await user.click(await screen.findByRole("button", { name: "下一页" }));
+  expect(
+    await within(select).findByRole("option", { name: "第二页博主 · 专用词库" }),
+  ).toBeInTheDocument();
+  expect(within(select).queryByRole("option", { name: "第一页博主 · 专用词库" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "上一页" }));
+  expect(within(select).getByRole("option", { name: "第一页博主 · 专用词库" })).toBeInTheDocument();
+  expect(within(select).getByRole("option", { name: "第二页博主 · 专用词库" })).toBeInTheDocument();
+  expect(select).toHaveValue(second.id);
+});

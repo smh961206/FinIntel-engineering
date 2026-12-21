@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { cancelAuth } from "../api/credentials";
 import { useSession } from "../session/SessionProvider";
 import { ManualArea } from "./ManualArea";
-import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogBody, DialogTitle } from "./ui/dialog";
 
 export function DouyinVerification() {
   const { csrfToken } = useSession();
@@ -56,18 +56,23 @@ export function DouyinVerification() {
       }}
     >
       <DialogContent
-        className="app-scrollbar top-1/2 max-h-[calc(100dvh-24px)] w-[min(464px,calc(100vw-24px))] -translate-y-1/2 overflow-y-auto p-0"
+        height="large"
+        className="w-[min(464px,calc(100vw-24px))]"
         aria-describedby={undefined}
         onPointerDownOutside={(event) => event.preventDefault()}
       >
-        <DialogTitle className="border-b border-border px-5 py-4 pr-12">抖音安全验证</DialogTitle>
-        <ManualArea
-          id={current.id}
-          lease={current.lease}
-          csrf={csrfToken}
-          stop={stop}
-          done={done}
-        />
+        <DialogHeader>
+          <DialogTitle>抖音安全验证</DialogTitle>
+        </DialogHeader>
+        <DialogBody className="p-0">
+          <ManualArea
+            id={current.id}
+            lease={current.lease}
+            csrf={csrfToken}
+            stop={stop}
+            done={done}
+          />
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

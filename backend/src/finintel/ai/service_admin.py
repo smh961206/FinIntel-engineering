@@ -27,12 +27,17 @@ from finintel.ai.service_policy import (
     registered_provider_join,
 )
 from finintel.ai.service_runtime import (
+    FINANCIAL_PROVIDERS,
+    FinancialCredentialState,
+    FinancialCredentialWrite,
     RuntimeServiceKey,
     RuntimeServiceState,
     RuntimeServiceVersion,
     RuntimeServiceWrite,
     SharedCredentialState,
     SharedCredentialWrite,
+    financial_credential_state,
+    publish_financial_credential,
     publish_runtime,
     publish_shared_credential,
     runtime_state,
@@ -228,6 +233,26 @@ async def recent_usage(db: AsyncSession) -> list[ServiceUsage]:
     return [ServiceUsage.model_validate(row) for row in rows]
 
 
+async def credential_receipt(
+    db: AsyncSession, identity: tuple[str, str, str], request_digest: str
+) -> ApiIdempotency:
+    await db.execute(
+        insert(ApiIdempotency)
+        .values(
+            actor_scope=identity[0],
+            operation_id=identity[1],
+            idempotency_key=identity[2],
+            request_digest=request_digest,
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+        )
+        .on_conflict_do_nothing()
+    )
+    receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+    if receipt is None or receipt.request_digest != request_digest:
+        raise HTTPException(409, "幂等键已用于其他请求")
+    return receipt
+
+
 def build_service_admin_router(
     database: Database,
     digest: Callable[[bytes], str],
@@ -258,14 +283,52 @@ def build_service_admin_router(
                     )
                 )
             )
+            published = await read_policy(db)
+            source = published.policy.a_share_provider or a_share_provider
             return ExternalServicesState(
-                catalog=project_catalog(rows, a_share_provider),
-                a_share_provider=a_share_provider,
+                catalog=project_catalog(rows, source),
+                a_share_provider=source,
                 providers=[provider_view(row) for row in rows],
-                published=await read_policy(db),
+                published=published,
                 budget=await SnapshotService._budget(db),
                 recent_usage=await recent_usage(db),
             )
+
+    @router.get("/external-services/financial-credentials", operation_id="getFinancialCredentials")
+    async def get_financial_credentials() -> list[FinancialCredentialState]:
+        async with database.session() as db:
+            return [
+                await financial_credential_state(db, provider) for provider in FINANCIAL_PROVIDERS
+            ]
+
+    @router.post(
+        "/external-services/financial-credentials",
+        operation_id="publishFinancialCredential",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def write_financial_credential(
+        body: FinancialCredentialWrite, key: Key
+    ) -> FinancialCredentialState:
+        if provider_cipher is None:
+            raise HTTPException(503, "凭据加密服务不可用")
+        install = await installation_id(database)
+        identity = (
+            "local",
+            "publishFinancialCredential",
+            digest(f"financial-credential:{key}".encode()),
+        )
+        request_digest = digest(f"{body.provider}:{body.base_revision}:".encode() + body.payload())
+        async with database.session_factory.begin() as db:
+            receipt = await credential_receipt(db, identity, request_digest)
+            if receipt.response_body is not None:
+                return FinancialCredentialState.model_validate(receipt.response_body)
+            try:
+                state = await publish_financial_credential(db, body, provider_cipher, install)
+            except ValueError:
+                raise HTTPException(409, "该服务的凭据已更新，请刷新后重试") from None
+            receipt.response_status = 200
+            receipt.response_body = state.model_dump(mode="json")
+            return state
 
     @router.get("/external-services/deepseek-credential", operation_id="getDeepSeekCredential")
     async def get_deepseek_credential() -> SharedCredentialState:
@@ -294,20 +357,7 @@ def build_service_admin_router(
             + digest(body.api_key.get_secret_value().encode()).encode()
         )
         async with database.session_factory.begin() as db:
-            await db.execute(
-                insert(ApiIdempotency)
-                .values(
-                    actor_scope=identity[0],
-                    operation_id=identity[1],
-                    idempotency_key=identity[2],
-                    request_digest=request_digest,
-                    expires_at=datetime.now(UTC) + timedelta(days=7),
-                )
-                .on_conflict_do_nothing()
-            )
-            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
-            if receipt is None or receipt.request_digest != request_digest:
-                raise HTTPException(409, "幂等键已用于其他请求")
+            receipt = await credential_receipt(db, identity, request_digest)
             if receipt.response_body is not None:
                 return SharedCredentialState.model_validate(receipt.response_body)
             try:
@@ -418,8 +468,27 @@ def build_service_admin_router(
             if body.base_revision != current.revision:
                 raise HTTPException(409, "调用策略已发生变化，请重新读取")
             await validate_references(db, body.policy)
+            previous = current.policy.a_share_provider or a_share_provider
+            source = body.policy.a_share_provider or previous
+            source_keys = {"hithink.financial", "tushare.financial"}
+            blocked = source_keys.intersection(body.policy.disabled_service_keys)
+            if blocked and (
+                source != previous
+                or blocked != source_keys.intersection(current.policy.disabled_service_keys)
+            ):
+                raise HTTPException(422, "请通过 A 股数据源单选切换，不能单独停用来源")
+            if source != previous:
+                running = await db.scalar(
+                    select(AgentRun.id)
+                    .join(ProviderConfig, registered_provider_join())
+                    .where(ProviderConfig.provider == previous, AgentRun.finished_at.is_(None))
+                    .limit(1)
+                )
+                if running:
+                    raise HTTPException(409, "原 A 股数据源仍有未完成调用，请结束后再切换")
+            policy = body.policy.model_copy(update={"a_share_provider": source})
             version = PolicyVersion(
-                revision=current.revision + 1, published_at=datetime.now(UTC), policy=body.policy
+                revision=current.revision + 1, published_at=datetime.now(UTC), policy=policy
             )
             value = version.model_dump(mode="json")
             db.add(Setting(key=f"{HISTORY_PREFIX}{version.revision}", value=value))
@@ -437,7 +506,7 @@ def build_service_admin_router(
                     changes={
                         "revision": version.revision,
                         "base_revision": current.revision,
-                        "policy": body.policy.model_dump(mode="json"),
+                        "policy": policy.model_dump(mode="json"),
                     },
                 )
             )

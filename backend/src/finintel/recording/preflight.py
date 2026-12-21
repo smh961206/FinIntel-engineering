@@ -81,6 +81,7 @@ async def _target(
             RecordingRun.ended_at.is_(None),
             RecordingRun.process_info.contains({"synthetic": not ticket.trial}),
             RecordingLease.creator_id == ticket.creator_id,
+            RecordingLease.account_id == binding.account_id,
             RecordingLease.owner_id == str(ticket.run_id),
             RecordingLease.fence == ticket.fence,
             RecordingLease.expires_at > func.clock_timestamp(),

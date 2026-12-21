@@ -80,3 +80,24 @@ export async function publishDeepSeekCredential(
     ).data,
   );
 }
+
+export type FinancialCredentialState = ApiSchemas["FinancialCredentialState"];
+
+export async function loadFinancialCredentials(signal: AbortSignal) {
+  return required((await api.GET("/external-services/financial-credentials", { signal })).data);
+}
+
+export async function publishFinancialCredential(
+  body: ApiSchemas["FinancialCredentialWrite"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/external-services/financial-credentials", {
+        params: { header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}

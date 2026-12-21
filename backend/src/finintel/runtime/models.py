@@ -191,6 +191,23 @@ class StreamResetPayload(BaseModel):
     snapshot_url: Literal["/api/v1/snapshot"] = "/api/v1/snapshot"
 
 
+class TaskCorrectionEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    original: str
+    replacement: str
+    reason: str
+
+
+class TaskResultDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: uuid.UUID
+    text: str
+    source_text: str | None
+    edits: list[TaskCorrectionEdit] | None
+
+
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -200,6 +217,8 @@ class TaskContext(BaseModel):
     live_session_id: uuid.UUID | None = None
     scope: str | None = None
     result_summary: str | None = None
+    result_preview: str | None = None
+    result_detail: TaskResultDetail | None = None
     simulated: bool | None = None
 
 

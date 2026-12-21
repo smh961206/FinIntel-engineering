@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 export type ThemePreference = "light" | "dark" | "system";
-export type DensityPreference = "comfortable" | "compact";
 
 export interface AppTab {
   path: string;
@@ -18,7 +17,6 @@ interface LayoutState {
   sidebarCollapsed: boolean;
   mobileNavigationOpen: boolean;
   theme: ThemePreference;
-  density: DensityPreference;
   tabs: AppTab[];
   taskStateFilter: string;
   viewStates: Record<string, TabViewState>;
@@ -26,7 +24,6 @@ interface LayoutState {
   toggleSidebar: () => void;
   setMobileNavigationOpen: (open: boolean) => void;
   setTheme: (theme: ThemePreference) => void;
-  setDensity: (density: DensityPreference) => void;
   setTabValue: (tab: string, key: string, value: string) => void;
   setTabScroll: (tab: string, scrollTop: number) => void;
   setTaskStateFilter: (state: string) => void;
@@ -115,7 +112,6 @@ export const useLayoutStore = create<LayoutState>()(
       sidebarCollapsed: false,
       mobileNavigationOpen: false,
       theme: "system",
-      density: "comfortable",
       tabs: [homeTab],
       taskStateFilter: "",
       viewStates: {},
@@ -123,7 +119,6 @@ export const useLayoutStore = create<LayoutState>()(
       toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
       setMobileNavigationOpen: (mobileNavigationOpen) => set({ mobileNavigationOpen }),
       setTheme: (theme) => set({ theme }),
-      setDensity: (density) => set({ density }),
       setTabValue: (tab, key, value) =>
         set((state) => ({
           viewStates: {
@@ -200,7 +195,7 @@ export const useLayoutStore = create<LayoutState>()(
         const persisted = (persistedState ?? {}) as Partial<
           Pick<
             LayoutState,
-            "sidebarCollapsed" | "theme" | "density" | "taskStateFilter" | "tabs" | "viewStates"
+            "sidebarCollapsed" | "theme" | "taskStateFilter" | "tabs" | "viewStates"
           >
         >;
         return {
@@ -209,7 +204,6 @@ export const useLayoutStore = create<LayoutState>()(
             ? {}
             : { sidebarCollapsed: persisted.sidebarCollapsed }),
           ...(persisted.theme === undefined ? {} : { theme: persisted.theme }),
-          ...(persisted.density === undefined ? {} : { density: persisted.density }),
           ...(persisted.taskStateFilter === undefined
             ? {}
             : { taskStateFilter: persisted.taskStateFilter }),
@@ -220,7 +214,6 @@ export const useLayoutStore = create<LayoutState>()(
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         theme: state.theme,
-        density: state.density,
         taskStateFilter: state.taskStateFilter,
         tabs: normalizeTabs(state.tabs),
         viewStates: state.viewStates,

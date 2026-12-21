@@ -22,7 +22,15 @@ import { PlatformLogo } from "./PlatformLogo";
 import { AuthorizationActions } from "./AuthorizationActions";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
+  DialogDescription,
+  DialogTitle,
+} from "./ui/dialog";
 
 const platformOrder: readonly CredentialPlatform[] = ["bilibili", "douyin"];
 const platformNames: Record<CredentialPlatform, string> = {
@@ -340,7 +348,7 @@ export function PlatformAuthStatus({
       >
         <DialogContent motion="right-sheet" className="p-0">
           <div className="flex h-full min-h-0 flex-col">
-            <div className="border-b border-border px-5 py-5 pr-12">
+            <DialogHeader className="py-5">
               <div className="flex flex-wrap items-center gap-2">
                 <ShieldCheck aria-hidden="true" className="size-5 text-accent" />
                 <DialogTitle>平台授权</DialogTitle>
@@ -351,9 +359,9 @@ export function PlatformAuthStatus({
               <DialogDescription>
                 仅在本地服务正常后读取 B站与抖音的授权状态；Cookie、密文和真实凭证不会在此展示。
               </DialogDescription>
-            </div>
+            </DialogHeader>
 
-            <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
+            <DialogBody className="space-y-0 p-5">
               {!serviceReady ? (
                 <div role="status" className="flex items-start gap-2 py-2 text-xs text-secondary">
                   <Spinner className="mt-0.5 text-accent" />
@@ -613,11 +621,12 @@ export function PlatformAuthStatus({
                   </p>
                 </section>
               ) : null}
-
-              <p className="mt-5 text-xs leading-5 text-muted">
+            </DialogBody>
+            <DialogFooter className="justify-start">
+              <p className="text-xs leading-5 text-muted">
                 这里显示用于访问平台的登录账号。博主的公开主页可在博主管理中绑定。
               </p>
-            </div>
+            </DialogFooter>
           </div>
         </DialogContent>
       </Dialog>

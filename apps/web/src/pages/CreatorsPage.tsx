@@ -30,6 +30,9 @@ import {
   DialogTrigger,
   DialogTitle,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
 } from "../components/ui/dialog";
 import { cn, formatBeijingTime } from "../lib/utils";
@@ -170,7 +173,13 @@ function Profile({ id }: { id: string }) {
       </div>
     );
   const { creator, accounts } = detail.data;
-  const recording = accounts.find((row) => row.recording_session_id)?.recording_session_id;
+  const recordings = accounts.flatMap((row) =>
+    row.recording_session_id ? [row.recording_session_id] : [],
+  );
+  const recording = recordings[0];
+  const activeSessions = new Set(
+    accounts.flatMap((row) => (row.active_session_id ? [row.active_session_id] : [])),
+  );
   const plan = creator.after_live;
   const target = accounts.find((account) => account.id === plan?.target_id);
   const sessionId = creator.active_session_id ?? creator.closing_session_id;
@@ -218,11 +227,12 @@ function Profile({ id }: { id: string }) {
                 if (event.isComposing) event.preventDefault();
               }}
             >
-              <DialogTitle>修改博主名称</DialogTitle>
-              <DialogDescription className="break-all">当前名称：{creator.name}</DialogDescription>
+              <DialogHeader>
+                <DialogTitle>修改博主名称</DialogTitle>
+              </DialogHeader>
               {draft && (
                 <form
-                  className="mt-5 space-y-4"
+                  className="flex min-h-0 flex-1 flex-col"
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (name.trim() && name.trim() !== draft.base.name && !locked && !reloadingName)
@@ -231,22 +241,27 @@ function Profile({ id }: { id: string }) {
                       );
                   }}
                 >
-                  <label className="grid gap-2 text-sm font-medium">
-                    博主名称
-                    <Input
-                      value={name}
-                      maxLength={120}
-                      required
-                      disabled={locked || reloadingName}
-                      onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                  <DialogBody>
+                    <DialogDescription className="break-all">
+                      当前名称：{creator.name}
+                    </DialogDescription>
+                    <label className="grid gap-2 text-sm font-medium">
+                      博主名称
+                      <Input
+                        value={name}
+                        maxLength={120}
+                        required
+                        disabled={locked || reloadingName}
+                        onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                      />
+                    </label>
+                    <Failure
+                      error={change.error ?? detail.error}
+                      retrying={detail.isFetching}
+                      reload={() => void refreshName()}
                     />
-                  </label>
-                  <Failure
-                    error={change.error ?? detail.error}
-                    retrying={detail.isFetching}
-                    reload={() => void refreshName()}
-                  />
-                  <div className="flex justify-end gap-2">
+                  </DialogBody>
+                  <DialogFooter>
                     <DialogClose asChild>
                       <Button type="button" disabled={change.isPending || reloadingName}>
                         取消
@@ -263,7 +278,7 @@ function Profile({ id }: { id: string }) {
                     >
                       保存名称
                     </Button>
-                  </div>
+                  </DialogFooter>
                 </form>
               )}
             </DialogContent>
@@ -284,17 +299,25 @@ function Profile({ id }: { id: string }) {
                   {creator.active ? "停用" : "启用"}
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-md">
-                <DialogTitle>{creator.active ? "停用" : "启用"}博主？</DialogTitle>
-                <DialogDescription className="break-all">
-                  「{creator.name}」
-                  {creator.active && recording && "立即停用将先停止本场录制并保存已录内容。"}
-                  {plan && "立即停用会取消已有安排。"}
-                  {creator.active
-                    ? "停用后会保留账号、监控设置和历史记录，可随时重新启用。"
-                    : "启用后可继续绑定和管理平台账号。"}
-                </DialogDescription>
-                <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <DialogContent height="compact" className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle>{creator.active ? "停用" : "启用"}博主？</DialogTitle>
+                </DialogHeader>
+                <DialogBody>
+                  <DialogDescription className="break-all">
+                    「{creator.name}」
+                    {creator.active &&
+                      recording &&
+                      (recordings.length > 1
+                        ? "立即停用将先停止两个平台的录制并保存已录内容。"
+                        : "立即停用将先停止本场录制并保存已录内容。")}
+                    {plan && "立即停用会取消已有安排。"}
+                    {creator.active
+                      ? "停用后会保留账号、监控设置和历史记录，可随时重新启用。"
+                      : "启用后可继续绑定和管理平台账号。"}
+                  </DialogDescription>
+                </DialogBody>
+                <DialogFooter>
                   <DialogClose asChild>
                     <Button>取消</Button>
                   </DialogClose>
@@ -311,7 +334,7 @@ function Profile({ id }: { id: string }) {
                         );
                       }}
                     >
-                      本场结束后停用
+                      {activeSessions.size > 1 ? "全部场次结束后停用" : "本场结束后停用"}
                     </Button>
                   )}
                   <Button
@@ -320,14 +343,20 @@ function Profile({ id }: { id: string }) {
                     onClick={() => {
                       setConfirming(false);
                       change.mutate(async () => {
-                        if (creator.active && recording) await stopRecording(recording, csrfToken);
+                        if (creator.active) {
+                          const results = await Promise.allSettled(
+                            recordings.map((id) => stopRecording(id, csrfToken)),
+                          );
+                          const failed = results.find((result) => result.status === "rejected");
+                          if (failed?.status === "rejected") throw failed.reason;
+                        }
                         return editCreator(creator, csrfToken, { active: !creator.active });
                       });
                     }}
                   >
                     {creator.active ? (recording ? "停止录制并停用" : "确认停用") : "确认启用"}
                   </Button>
-                </div>
+                </DialogFooter>
               </DialogContent>
             </Dialog>
             <Button asChild variant="secondary" size="compact">
@@ -351,24 +380,28 @@ function Profile({ id }: { id: string }) {
           if (!open) setSwitchTarget(null);
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>关闭直播监控？</DialogTitle>
-          <DialogDescription>
-            {closing
-              ? "本场正在等待下播确认或封存，为保证录像和正常关场状态，暂不能立即关闭监控。"
-              : switchTarget?.session
-                ? "立即操作会停止录制并保留已录内容。"
-                : switchTarget?.account.active_session_id
-                  ? "立即操作会中断当前直播跟踪。"
-                  : "操作立即生效，已录内容会保留。"}
-            {plan
-              ? closing
-                ? "已有待执行安排，可关闭弹窗后撤销。"
-                : "立即操作会取消已有安排。"
-              : (switchTarget?.account.active_session_id || closing) &&
-                "选择本场结束后执行，当前监控保持不变。"}
-          </DialogDescription>
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <DialogContent height="compact" className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>关闭直播监控？</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>
+              {closing
+                ? "本场正在等待下播确认或封存，为保证录像和正常关场状态，暂不能立即关闭监控。"
+                : switchTarget?.session
+                  ? "立即操作会停止录制并保留已录内容。"
+                  : switchTarget?.account.active_session_id
+                    ? "立即操作会中断当前直播跟踪。"
+                    : "操作立即生效，已录内容会保留。"}
+              {plan
+                ? closing
+                  ? "已有待执行安排，可关闭弹窗后撤销。"
+                  : "立即操作会取消已有安排。"
+                : (switchTarget?.account.active_session_id || closing) &&
+                  "选择本场结束后执行，当前监控保持不变。"}
+            </DialogDescription>
+          </DialogBody>
+          <DialogFooter>
             <DialogClose asChild>
               <Button>取消</Button>
             </DialogClose>
@@ -411,7 +444,7 @@ function Profile({ id }: { id: string }) {
                 {switchTarget?.session ? "停止录制并关闭" : "立即关闭"}
               </Button>
             )}
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
       {!draft && detail.isError && (
@@ -431,7 +464,7 @@ function Profile({ id }: { id: string }) {
         >
           <div>
             <p className="font-medium">
-              本场结束后
+              {plan.action === "deactivate" ? "全部场次结束后" : "本场结束后"}
               {plan.action === "deactivate"
                 ? "停用博主"
                 : plan.action === "disable"

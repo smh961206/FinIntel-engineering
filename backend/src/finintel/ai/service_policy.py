@@ -5,12 +5,17 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from finintel.ai.service_catalog import DEEPSEEK_CREDENTIAL_LOADED_KEY, ServiceKey, service_key_for
+from finintel.ai.service_catalog import (
+    DEEPSEEK_CREDENTIAL_LOADED_KEY,
+    AShareProvider,
+    ServiceKey,
+    service_key_for,
+)
 from finintel.db.models import (
     AgentRun,
     Content,
@@ -29,13 +34,22 @@ MoneyText = Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"),
 
 class ServicePolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+    a_share_provider: AShareProvider | None = Field(default=None, exclude_if=lambda v: v is None)
     paused: bool = False
+
     disabled_provider_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
     disabled_service_keys: tuple[ServiceKey, ...] = Field(default=(), max_length=100)
     scope: Literal["authorized", "creators", "sessions"] = "authorized"
     scope_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
     daily_limit: MoneyText | None = Field(default=None, ge=0, max_digits=24, decimal_places=8)
     monthly_limit: MoneyText | None = Field(default=None, ge=0, max_digits=24, decimal_places=8)
+
+    @field_validator("a_share_provider")
+    @classmethod
+    def require_source(cls, value: AShareProvider | None) -> AShareProvider:
+        if value is None:
+            raise ValueError("A 股数据源必须二选一")
+        return value
 
     @model_validator(mode="after")
     def validate_policy(self) -> "ServicePolicy":
@@ -162,6 +176,12 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
         and not (shared_revision == "1" and row.run_credential_revision is None)
     ):
         reason = "external_credential_stale"
+    elif (
+        row.provider in ("hithink", "tushare")
+        and policy.a_share_provider
+        and row.provider != policy.a_share_provider
+    ):
+        reason = "external_a_share_source_mismatch"
     elif policy.paused:
         reason = "external_services_paused"
     elif (

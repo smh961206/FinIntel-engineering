@@ -887,6 +887,7 @@ ALTER TABLE documents ADD CONSTRAINT fk_document_current_version FOREIGN KEY (cu
 CREATE UNIQUE INDEX uq_active_credential ON platform_credentials(platform) WHERE revoked_at IS NULL;
 -- 历史基线索引，正式迁移 m101_0005（ADR-161）移除。
 CREATE UNIQUE INDEX uq_creator_live_platform ON platform_accounts(creator_id) WHERE live_enabled;
+-- 历史基线索引，正式迁移 m102_0003（ADR-162）改为 account_id。
 CREATE UNIQUE INDEX uq_open_live_session ON live_sessions(creator_id) WHERE state IN ('ACTIVE','SUSPECT_END','FINALIZING');
 CREATE UNIQUE INDEX uq_external_session ON live_sessions(account_id,external_session_key) WHERE external_session_key IS NOT NULL;
 CREATE UNIQUE INDEX uq_ready_blob_hash ON media_blobs(sha256) WHERE state='ready';

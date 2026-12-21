@@ -130,6 +130,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
                     "retryable": False,
                 },
             )
+        elif path == "/api/v1/external-services":
+            route.fulfill(status=503, json={})
         elif path in api:
             route.fulfill(json=api[path])
         elif path in {"/api/v1/stream", content_path + "/timeline"}:
@@ -140,16 +142,14 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
 
     context.route("**/*", intercept)
     page.goto(ORIGIN + "/tasks")
-    row = page.get_by_role("link").filter(has_text="paused-task")
-    expect(row.get_by_text("已暂停", exact=True)).to_be_visible()
-    expect(row.get_by_text("运行中", exact=True)).to_be_visible()
+    row = page.locator('a[href="/tasks/paused-task"]')
+    expect(row.get_by_text("运行中 · 已暂停", exact=True)).to_be_visible()
+    expect(row.get_by_text("已暂停", exact=True)).to_have_count(0)
     expect(row.get_by_text("2026/12/14 08:00:00", exact=True)).to_be_visible()
     expect(page.get_by_text("控制状态", exact=True)).to_have_count(0)
     expect(page.get_by_text("取消中", exact=True)).to_have_count(0)
-    assert row.get_by_text("运行中", exact=True).evaluate("""node =>
-        node.parentElement.textContent.includes('已暂停')""")
     if width >= 1200:
-        updated = page.get_by_text("更新时间", exact=True)
+        updated = page.locator("[aria-hidden=true]").get_by_text("最近更新", exact=True)
         expect(updated).to_be_visible()
         header, value = updated.bounding_box(), row.locator("time").bounding_box()
         assert header and value and abs(header["x"] - value["x"]) < 2
@@ -184,7 +184,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(page.get_by_label("待复制内容")).to_have_value(task["id"])
     page.get_by_role("dialog").get_by_role("button", name="关闭").click()
     expect(page.get_by_text("最近更新", exact=True)).to_be_visible()
-    expect(page.get_by_text("可用时间", exact=True)).to_be_visible()
+    expect(page.get_by_text("可调度时间", exact=True)).to_be_visible()
     expect(page.get_by_text("北京时间", exact=False)).to_have_count(0)
     failures.remove(attempts_path)
     page.get_by_role("button", name="重试执行记录").click()
@@ -271,7 +271,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         settings = tabs.get_by_role("tab", name="系统设置", exact=True)
         expect(settings).to_have_text("系统设置")
         expect(settings).to_have_attribute("aria-selected", "true")
-        expect(settings).to_have_attribute("data-tab-path", "/settings/appearance")
+        expect(settings).to_have_attribute("data-tab-path", "/settings/providers")
         expect(tabs.get_by_role("tab")).to_have_count(len(paths))
         assert settings.locator("span").evaluate("n=>n.scrollWidth<=n.clientWidth"), (
             "系统设置标题不应出现省略号"

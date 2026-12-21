@@ -11,6 +11,9 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
@@ -116,29 +119,33 @@ export function DeleteRecord({
           {icon}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
-        <DialogTitle>删除{title}？</DialogTitle>
-        <DialogDescription>
-          删除后将从列表移除，原详情链接失效并关闭当前记录标签。
-          {task
-            ? "执行历史和任务结果仍保留。"
-            : "本场录播文件将永久删除，逐字稿、时间轴和任务历史仍保留，不影响后续直播监控。"}
-        </DialogDescription>
-        <div className="my-4 flex items-center gap-3 rounded-lg bg-surface-muted p-3">
-          <Trash2 aria-hidden className="size-5 shrink-0 text-danger" />
-          <div className="min-w-0">
-            <p className="break-all font-medium">{name}</p>
-            <p className="mt-1 break-all font-mono text-xs text-secondary">{id}</p>
+      <DialogContent height="compact" className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>删除{title}？</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <DialogDescription>
+            删除后将从列表移除，原详情链接失效并关闭当前记录标签。
+            {task
+              ? "执行历史和任务结果仍保留。"
+              : "本场录播文件将永久删除，逐字稿、时间轴和任务历史仍保留，不影响后续直播监控。"}
+          </DialogDescription>
+          <div className="my-4 flex items-center gap-3 rounded-lg bg-surface-muted p-3">
+            <Trash2 aria-hidden className="size-5 shrink-0 text-danger" />
+            <div className="min-w-0">
+              <p className="break-all font-medium">{name}</p>
+              <p className="mt-1 break-all font-mono text-xs text-secondary">{id}</p>
+            </div>
           </div>
-        </div>
-        {reason || stale || remove.isError ? (
-          <p role="alert" className="mb-3 text-sm text-danger">
-            {reason ??
-              conflict ??
-              (stale ? "记录已变化，请关闭弹窗并重新核对。" : "删除未确认，请检查连接后重试。")}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
+          {reason || stale || remove.isError ? (
+            <p role="alert" className="mb-3 text-sm text-danger">
+              {reason ??
+                conflict ??
+                (stale ? "记录已变化，请关闭弹窗并重新核对。" : "删除未确认，请检查连接后重试。")}
+            </p>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
           <DialogClose asChild>
             <Button disabled={remove.isPending}>取消</Button>
           </DialogClose>
@@ -154,7 +161,7 @@ export function DeleteRecord({
           >
             确认删除
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

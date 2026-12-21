@@ -18,7 +18,7 @@ Task/Attempt、Worker、Scheduler/Recovery 骨架与本地故障注入，72 小�
 
 Task.kind 对应 DAG node，input_manifest 冻结内容/媒体/原文版本、配置、模型、prompt、词库、schema、scope、依赖、时点；动态分片/claim 子任务按确定性 key 建立。idempotency_key = canonical JSON hash(workflow_key/version, scope, node, sorted semantic input IDs/hashes, config signature, rerun_generation)；hash 不能替代精确复用校验；金额/外部请求单独 request_key。显式重跑生成新 task ID，记录 rerun_of，按冻结配置或用户显式选择最新版；不重跑无关上游、不覆写历史版本。纯复用阶段生成成功任务及产物引用，无付费调用。
 
-任务中心 `/tasks` 与 `/tasks/{id}` 通过可缺省的 `Task.context` 提供只读业务展示：关联内容标题、博主名称、原直播平台及可见场次 ID、已登记的处理范围、允许展示的结果摘要和模拟结果标志。查询按页批量读取，搜索可匹配中文业务类型、博主及内容标题。分片范围源自已冻结输入或同内容真实逐字稿分片，缺失输入时返回空值；实际产出只使用允许展示的计数或明确的空结果标志。不暴露完整 manifest 或凭证，不影响执行、重跑、费用和结果晋升。
+任务中心 `/tasks` 与 `/tasks/{id}` 通过可缺省的 `Task.context` 提供只读业务展示：关联内容标题、博主名称、原直播平台及可见场次 ID、已登记的处理范围、允许展示的结果摘要和模拟结果标志。查询按页批量读取，搜索可匹配中文业务类型、博主及内容标题。分片范围源自已冻结输入或同内容真实逐字稿分片，缺失输入时返回空值；实际产出使用允许展示的计数、明确的空结果及冻结结果文本。针对 ASR、校对、阶段报告的单一文本版本，列表批量读取最多 160 字前缀，详情读取 Task.result_manifest 中登记的准确 DocumentVersion，核对 Document.content_id、文档类型及 Schema。校对详情从该版本的 raw_asr 输入关系读取原稿，并白名单投影已采纳修改的原词、替换词及理由；不使用当前文档版本。可缺省字段兼容旧版与缺失结果。不暴露完整 manifest 或凭证，不影响执行、重跑、费用和结果晋升。
 
 DAG 定义采用 `requires` 边，`join=success` 要求所有必要依赖 SUCCESS（或经验证的复用）；`terminal_available` 在所有必要子任务达到终态或到达 checkpoint deadline 后释放，必须检查可用输入并生成缺失清单。PARTIAL_SUCCESS 不自动等同 SUCCESS。若无可用原文/必要输入缺失则失败或阻塞；不能用空数组伪装完成。动态 fanout 先持久化子任务集合、随后 seal barrier；空可选集合明确记录 no-op。barrier 不占 Worker 等待槽，Scheduler 检查 `workflow_barriers` 后投递下游。迟到分片/核验生成新修订 workflow，旧 barrier 和版本保持不变；多次迟到合并待处理批次，避免修订风暴。全局依赖图创建时验证无环，扩展子节点前再验证依赖合法性。
 

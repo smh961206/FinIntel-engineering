@@ -2266,6 +2266,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/external-services/financial-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取 各财经服务的独立凭据状态 */
+        get: operations["getFinancialCredentials"];
+        put?: never;
+        /** 发布 一家财经服务的完整凭据 */
+        post: operations["publishFinancialCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/external-services/deepseek-credential": {
         parameters: {
             query?: never;
@@ -2474,7 +2492,10 @@ export interface components {
         AfterLive: {
             /** Format: uuid */
             session_id: string;
-            /** @enum {string} */
+            /**
+             * @description deactivate 等待该博主所有活动场次自然结束；disable 与 switch 仅绑定指定场次。
+             * @enum {string}
+             */
             action: "disable" | "deactivate" | "switch" | "cancel";
             /** Format: uuid */
             target_id?: string | null;
@@ -2487,11 +2508,14 @@ export interface components {
             name: string;
             /** @default true */
             active: boolean;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description 兼容博主汇总字段，多个活动场次时取发现时间最早的一场；完整场次按账号读取。
+             */
             readonly active_session_id?: string | null;
             /**
              * Format: uuid
-             * @description 正在等待自然下播确认或封存的场次；此时切换或关闭直播监控只能安排本场结束后执行。
+             * @description 兼容博主汇总字段，多个等待自然下播确认或封存的场次时取最早一场；按账号读取各自状态。
              */
             readonly closing_session_id?: string | null;
             /** @description 下播安排最新记录，列表最多一条，详情最多二十条 */
@@ -3204,8 +3228,24 @@ export interface components {
             scope: string | null;
             /** @description 基于已登记结果的实际产出摘要。 */
             result_summary: string | null;
+            /** @description 已登记单一文本产物的前 160 字，超出时附省略号。 */
+            result_preview?: string | null;
+            /** @description 仅详情返回与该任务冻结结果版本对应的可展示正文和校对依据。 */
+            result_detail?: components["schemas"]["TaskResultDetail"] | null;
             /** @description 已登记的模拟结果标志，未知时为 null。 */
             simulated: boolean | null;
+        };
+        TaskResultDetail: {
+            /** Format: uuid */
+            version_id: string;
+            text: string;
+            source_text: string | null;
+            edits: components["schemas"]["TaskCorrectionEdit"][] | null;
+        };
+        TaskCorrectionEdit: {
+            original: string;
+            replacement: string;
+            reason: string;
         };
         Attempt: {
             /** Format: uuid */
@@ -3754,6 +3794,22 @@ export interface components {
                 reason: string;
             }[];
         };
+        /** @enum {string} */
+        FinancialProvider: "hithink" | "tushare" | "longbridge";
+        FinancialCredentialState: {
+            provider: components["schemas"]["FinancialProvider"];
+            revision: number;
+            /** Format: date-time */
+            published_at: string | null;
+        };
+        FinancialCredentialWrite: {
+            provider: components["schemas"]["FinancialProvider"];
+            base_revision: number;
+            /** @description 按服务目录 credential_fields 完整提供，禁止混用不同供应商字段。 */
+            fields: {
+                [key: string]: string;
+            };
+        };
         ExternalSharedCredentialState: {
             published_revision: number | null;
             loaded_revision: number | null;
@@ -3803,6 +3859,11 @@ export interface components {
             api_key?: string | null;
         };
         ExternalServicePolicy: {
+            /**
+             * @description A 股唯一来源。旧策略缺省沿用当前选择，首次使用部署配置。
+             * @enum {string}
+             */
+            a_share_provider?: "hithink" | "tushare";
             paused: boolean;
             disabled_provider_ids: string[];
             disabled_service_keys?: components["schemas"]["ExternalServiceKey"][];
@@ -9256,6 +9317,60 @@ export interface operations {
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getFinancialCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialCredentialState"][];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+        };
+    };
+    publishFinancialCredential: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinancialCredentialWrite"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialCredentialState"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            409: components["responses"]["HTTP409"];
+            422: components["responses"]["HTTP422"];
             503: components["responses"]["HTTP503"];
         };
     };

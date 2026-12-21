@@ -1,0 +1,130 @@
+"""从冻结的结果版本读取任务实际产物，不绑定当前文稿。"""
+
+import asyncio
+import os
+from uuid import uuid4
+
+import pytest
+
+from finintel.db.models import Content, Creator, Document, DocumentVersion, Task, VersionInput
+from finintel.db.session import Database, DatabaseSettings
+from finintel.runtime.task_context import read_task_contexts
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+
+
+def test_task_result_uses_frozen_version() -> None:
+    asyncio.run(_read_frozen_version())
+
+
+async def _read_frozen_version() -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        async with database.session() as db, db.begin():
+            creator, content, other = uuid4(), uuid4(), uuid4()
+            db.add(Creator(id=creator, name="任务产出测试"))
+            await db.flush()
+            db.add_all(
+                [
+                    Content(
+                        id=key, creator_id=creator, kind="live", title="合成文稿", state="active"
+                    )
+                    for key in (content, other)
+                ]
+            )
+            await db.flush()
+            source_doc, corrected_doc = uuid4(), uuid4()
+            db.add_all(
+                [
+                    Document(id=source_doc, kind="raw_asr", content_id=content),
+                    Document(id=corrected_doc, kind="transcript", content_id=content),
+                ]
+            )
+            await db.flush()
+            raw, corrected, latest = uuid4(), uuid4(), uuid4()
+            old_text = "今日关注上证指数。" * 30
+            original = "今日关注上正指数。" * 30
+            db.add_all(
+                [
+                    DocumentVersion(
+                        id=raw,
+                        document_id=source_doc,
+                        revision=1,
+                        origin="source",
+                        body=original,
+                        schema_version="raw_asr.v1",
+                        input_hash="raw",
+                    ),
+                    DocumentVersion(
+                        id=corrected,
+                        document_id=corrected_doc,
+                        revision=1,
+                        origin="ai",
+                        body=old_text,
+                        schema_version="transcript-correction.v1",
+                        input_hash="old",
+                        payload={
+                            "segment": {
+                                "edits": [
+                                    {
+                                        "original": "上正指数",
+                                        "replacement": "上证指数",
+                                        "reason": "术语校对",
+                                        "internal": "不展示",
+                                    }
+                                ]
+                            },
+                            "proposals": {"private": "不展示"},
+                        },
+                    ),
+                    DocumentVersion(
+                        id=latest,
+                        document_id=corrected_doc,
+                        revision=2,
+                        parent_version_id=corrected,
+                        origin="human",
+                        body="人工最新修改",
+                        schema_version="transcript-correction.v1",
+                        input_hash="new",
+                    ),
+                ]
+            )
+            await db.flush()
+            current = await db.get(Document, corrected_doc)
+            assert current is not None
+            current.current_version_id = latest
+            db.add(VersionInput(version_id=corrected, input_version_id=raw, role="raw_asr"))
+            await db.flush()
+            task = Task(
+                id=uuid4(),
+                kind="live_segment.correct",
+                content_id=content,
+                input_manifest={},
+                result_manifest={"result_version_ids": [str(corrected)], "accepted_edits": 1},
+            )
+            foreign = Task(
+                id=uuid4(),
+                kind=task.kind,
+                content_id=other,
+                input_manifest={},
+                result_manifest=task.result_manifest,
+            )
+            list_contexts = await read_task_contexts(db, [task, foreign])
+            listed = list_contexts[task.id]
+            assert listed.result_preview == old_text[:160] + "…"
+            assert listed.result_detail is None
+            assert list_contexts[foreign.id].result_preview is None
+            detail = (await read_task_contexts(db, [task], detail=True))[task.id].result_detail
+            assert detail is not None
+            assert detail.version_id == corrected
+            assert detail.text == old_text
+            assert detail.source_text == original
+            assert detail.edits is not None
+            assert [edit.model_dump() for edit in detail.edits] == [
+                {"original": "上正指数", "replacement": "上证指数", "reason": "术语校对"}
+            ]
+    finally:
+        await database.dispose()

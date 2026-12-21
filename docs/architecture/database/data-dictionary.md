@@ -221,12 +221,15 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 - `FOREIGN KEY (content_id,creator_id) REFERENCES contents(id,creator_id)`
 - `FOREIGN KEY (account_id,creator_id) REFERENCES platform_accounts(id,creator_id)`
 - `UNIQUE (id,creator_id)`
+- `UNIQUE (id,account_id)`（ADR-162）
+- 活动场次部分唯一索引按 `account_id` 约束（`m102_0003`）。
 
 ## recording_leases — 唯一录制权及 fencing
 | 字段 | SQL 类型及约束 | 语义 |
 |---|---|---|
 | `id` | `uuid PRIMARY KEY DEFAULT gen_random_uuid()` | 内部稳定标识 |
-| `creator_id` | `uuid NOT NULL UNIQUE` | 博主互斥键 |
+| `creator_id` | `uuid NOT NULL` | 所属博主 |
+| `account_id` | `uuid NOT NULL UNIQUE` | 平台账号互斥键（ADR-162） |
 | `session_id` | `uuid NOT NULL` | 对应会话 |
 | `owner_id` | `text NOT NULL` | 进程实例ID |
 | `fence` | `bigint NOT NULL CHECK (fence>0)` | 单调增长代次（不删除重置） |
@@ -236,6 +239,7 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 
 表级约束：
 - `FOREIGN KEY (session_id,creator_id) REFERENCES live_sessions(id,creator_id)`
+- `FOREIGN KEY (session_id,account_id) REFERENCES live_sessions(id,account_id)`（ADR-162）
 
 ## recording_runs — 每次FFmpeg运行
 | 字段 | SQL 类型及约束 | 语义 |
@@ -1135,6 +1139,7 @@ Task INSERT/UPDATE 触发器自动登记新代次。
 ALTER TABLE documents ADD CONSTRAINT fk_document_current_version FOREIGN KEY (current_version_id,id) REFERENCES document_versions(id,document_id);
 CREATE UNIQUE INDEX uq_active_credential ON platform_credentials(platform) WHERE revoked_at IS NULL;
 -- 历史基线索引 uq_creator_live_platform 于 ADR-161 的 m101_0005 迁移移除。
+-- ADR-162 将正式库活动场次唯一索引从 creator_id 切换为 account_id。
 CREATE UNIQUE INDEX uq_open_live_session ON live_sessions(creator_id) WHERE state IN ('ACTIVE','SUSPECT_END','FINALIZING');
 CREATE UNIQUE INDEX uq_external_session ON live_sessions(account_id,external_session_key) WHERE external_session_key IS NOT NULL;
 CREATE UNIQUE INDEX uq_ready_blob_hash ON media_blobs(sha256) WHERE state='ready';

@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef } from "react";
+import { Pagination } from "../components/Pagination";
+import { useCursorPagination, usePagination } from "../lib/usePagination";
+import { useMemo } from "react";
 import { History, Radio, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useLiveMonitors } from "./useLiveMonitors";
-import { liveSessionRows, useLiveSessions } from "./useLiveSessions";
+import { liveSessionPageRows, liveSessionRows, useLiveSessions } from "./useLiveSessions";
 import { PageHeader } from "../components/PageHeader";
 import { PanelHeader, PanelTitle } from "../components/PanelHeader";
 import { EmptyState } from "../components/states";
@@ -55,13 +57,19 @@ export function OverviewPage() {
   const from = invalidRange ? undefined : startOfDay(fromDate);
   const to = invalidRange ? undefined : endOfDayExclusive(toDate);
   const dateFilterActive = !!fromDate || !!toDate;
-  const activeSessions = useLiveSessions();
+  const activeSessions = useLiveSessions({ limit: 100 });
   const sessions = useLiveSessions({
     q: serverQuery,
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
   });
-  const rows = useMemo(() => liveSessionRows(sessions.data?.pages ?? []), [sessions.data]);
+  const pagination = useCursorPagination(
+    "overview.recent.page",
+    JSON.stringify([search, site, fromDate, toDate]),
+    sessions.data?.pages.length ?? 0,
+    sessions,
+  );
+  const rows = liveSessionPageRows(sessions.data?.pages ?? [], pagination.page);
   const activeRows = useMemo(
     () => liveSessionRows(activeSessions.data?.pages ?? []),
     [activeSessions.data],
@@ -96,6 +104,11 @@ export function OverviewPage() {
           ]))
     );
   });
+  const livePagination = usePagination(
+    live,
+    "overview.active.page",
+    JSON.stringify([search, site]),
+  );
   const groups = new Map<string, Session[]>();
   for (const row of rows) {
     if (
@@ -109,32 +122,6 @@ export function OverviewPage() {
     group.push(row);
     groups.set(date, group);
   }
-
-  const sentinel = useRef<HTMLDivElement>(null);
-  const { hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
-    sessions;
-  useEffect(() => {
-    if (
-      !sentinel.current ||
-      !hasNextPage ||
-      isFetching ||
-      isFetchNextPageError ||
-      query ||
-      site !== "all" ||
-      dateFilterActive ||
-      typeof IntersectionObserver === "undefined"
-    )
-      return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting))
-          void fetchNextPage({ cancelRefetch: false });
-      },
-      { rootMargin: "240px" },
-    );
-    observer.observe(sentinel.current);
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, query, site, dateFilterActive]);
 
   return (
     <div className="@container space-y-5" data-testid="overview-page">
@@ -150,7 +137,7 @@ export function OverviewPage() {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="搜索标题、昵称、ID、平台、时间或状态"
-          title="搜索已加载的直播标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
+          title="搜索全部直播标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
           className="h-10 pr-10 pl-10 [&::-webkit-search-cancel-button]:hidden"
         />
         {search && (
@@ -195,7 +182,7 @@ export function OverviewPage() {
               {monitors.isPending && (
                 <RowSkeletons label="正在读取直播监控" rows={2} layout="live" />
               )}
-              {live.map((monitor) => {
+              {livePagination.items.map((monitor) => {
                 const session = active.get(sourceKey(monitor));
                 return session ? (
                   <SessionRecordRow key={monitor.account_id} session={session} />
@@ -205,6 +192,7 @@ export function OverviewPage() {
               })}
             </div>
           )}
+          <Pagination {...livePagination.controls} />
         </section>
       )}
 
@@ -296,7 +284,7 @@ export function OverviewPage() {
             <EmptyState
               title={
                 query || site !== "all" || dateFilterActive
-                  ? "已加载记录中没有匹配的直播"
+                  ? "本页记录中没有匹配的直播"
                   : rows.length
                     ? "暂无其他直播记录"
                     : "暂无直播记录"
@@ -333,35 +321,7 @@ export function OverviewPage() {
             ))}
           </div>
         )}
-        {sessions.isFetchNextPageError && (
-          <div className="p-3">
-            <ReadFailure
-              name="更多直播记录"
-              retry={() => void sessions.fetchNextPage()}
-              retrying={sessions.isFetchingNextPage}
-            />
-          </div>
-        )}
-        {hasNextPage && !sessions.isFetchNextPageError && (
-          <div
-            ref={sentinel}
-            className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:px-5"
-          >
-            <span>
-              {query || dateFilterActive ? "继续加载更多匹配记录" : "继续加载更早的直播记录"}
-            </span>
-            <Button
-              variant="ghost"
-              size="compact"
-              disabled={isFetching}
-              loading={isFetchingNextPage}
-              loadingLabel="正在加载"
-              onClick={() => void fetchNextPage({ cancelRefetch: false })}
-            >
-              加载更多直播记录
-            </Button>
-          </div>
-        )}
+        <Pagination {...pagination.controls} />
       </section>
     </div>
   );

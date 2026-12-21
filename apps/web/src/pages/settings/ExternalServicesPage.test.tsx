@@ -26,6 +26,7 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   let published = initial;
   const versions = [initial];
   let publishedCount = 0;
+  let financialRevision = 0;
   const state: ApiSchemas["ExternalServicesState"] = {
     a_share_provider: "hithink",
     catalog: [
@@ -76,6 +77,22 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
         registration_ids: [],
         registered_active: false,
         source_selected: true,
+      },
+      {
+        key: "tushare.financial",
+        name: "Tushare",
+        provider: "tushare",
+        category: "financial",
+        capabilities: ["financial"],
+        model_ids: [],
+        endpoint: "https://api.tushare.pro",
+        purpose: "A 股行情",
+        credential_fields: ["Pro Token"],
+        poc: "POC-07",
+        qualification: "A 股单选来源",
+        registration_ids: [],
+        registered_active: false,
+        source_selected: false,
       },
     ],
     providers: [
@@ -140,6 +157,25 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
     credential_configured: true,
   };
   server.use(
+    http.get("*/api/v1/external-services/financial-credentials", () =>
+      HttpResponse.json([
+        { provider: "hithink", revision: 0, published_at: null },
+        { provider: "tushare", revision: financialRevision, published_at: null },
+      ]),
+    ),
+    http.post("*/api/v1/external-services/financial-credentials", async ({ request }) => {
+      expect(await request.json()).toEqual({
+        provider: "tushare",
+        base_revision: 0,
+        fields: { "Pro Token": "fake-test-token" },
+      });
+      financialRevision++;
+      return HttpResponse.json({
+        provider: "tushare",
+        revision: financialRevision,
+        published_at: "2026-12-21T00:00:00Z",
+      });
+    }),
     http.get("*/api/v1/external-services/deepseek-credential", () =>
       HttpResponse.json(sharedState),
     ),
@@ -169,7 +205,13 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       runtimePublished = { ...runtimeVersion, revision: 2, values: body.values };
       return HttpResponse.json(runtimePublished);
     }),
-    http.get("*/api/v1/external-services", () => HttpResponse.json({ ...state, published })),
+    http.get("*/api/v1/external-services", () =>
+      HttpResponse.json({
+        ...state,
+        published,
+        a_share_provider: published.policy.a_share_provider ?? state.a_share_provider,
+      }),
+    ),
     http.get("*/api/v1/external-services/versions", () =>
       HttpResponse.json({ items: [...versions].reverse() }),
     ),
@@ -180,6 +222,7 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       expect(request.headers.get("Idempotency-Key")).toBeTruthy();
       expect(body.policy).toMatchObject({
         disabled_provider_ids: [],
+        a_share_provider: "tushare",
         disabled_service_keys: ["deepseek.asr"],
         daily_limit: "0.5",
         monthly_limit: "1.5",
@@ -198,10 +241,13 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   );
   window.history.replaceState({}, "", "/settings/appearance");
   render(<App />);
-  await screen.findByTestId("settings-appearance");
-  const settings = screen.getByRole("navigation", { name: "设置分区" });
-  await user.click(within(settings).getByRole("link", { name: "外部服务" }));
   await screen.findByRole("heading", { name: "外部服务管理" });
+  const settings = screen.getByRole("navigation", { name: "设置分区" });
+  expect(within(settings).getByRole("link", { name: "外部服务" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(window.location.pathname).toBe("/settings/providers");
   expect(screen.getByText("DeepSeek Search")).toBeVisible();
   expect(screen.getByText("当前 A 股来源")).toBeVisible();
   expect(screen.queryByRole("group", { name: "外部服务管理分区" })).not.toBeInTheDocument();
@@ -224,6 +270,27 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   await user.click(screen.getByRole("button", { name: "确认发布共享密钥" }));
   await screen.findByText("待统一加载");
   expect(screen.queryByLabelText("DeepSeek API Key")).not.toBeInTheDocument();
+  const first = screen.getByRole("radio", { name: /同花顺/ });
+  const second = screen.getByRole("radio", { name: "Tushare" });
+  expect(first).toBeChecked();
+  expect(second).not.toBeChecked();
+  expect(screen.queryByRole("switch", { name: /同花顺|Tushare/ })).toBeNull();
+  expect(screen.getByRole("heading", { name: "DeepSeek 服务" })).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Tushare 配置凭据" }));
+  const token = screen.getByLabelText("Pro Token");
+  expect(token).toHaveAttribute("type", "password");
+  await user.type(token, "fake-test-token");
+  await user.click(screen.getByRole("button", { name: "保存凭据" }));
+  await user.click(screen.getByRole("button", { name: "确认保存" }));
+  await user.click(await screen.findByRole("button", { name: "Tushare 更换凭据" }));
+  expect(screen.getByLabelText("Pro Token")).toHaveValue("");
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
+  expect(first).toBeChecked();
+  expect(screen.queryByText("未发布草稿")).toBeNull();
+  await user.click(second);
+  expect(second).toBeChecked();
+  expect(first).not.toBeChecked();
+  expect(screen.getByText("待发布")).toBeVisible();
   const toggle = screen.getByRole("switch", { name: "DeepSeek ASR 调用准入" });
   expect(toggle).toHaveAttribute("aria-checked", "true");
   await user.click(toggle);
@@ -239,6 +306,8 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   await user.click(screen.getByRole("button", { name: "发布策略" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认发布" }));
   await screen.findByText("V1 已发布");
+  expect(second).toBeChecked();
+  expect(screen.queryByText("待发布")).toBeNull();
   expect(publishedCount).toBe(1);
   await user.click(screen.getByRole("button", { name: "调用记录" }));
   expect(screen.getByText("0.0067 CNY", { exact: false })).toBeVisible();

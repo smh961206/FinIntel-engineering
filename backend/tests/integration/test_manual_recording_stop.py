@@ -110,7 +110,7 @@ async def exercise(root: Path, source: bytes, offline: bool) -> None:
                     # 旧的其他管理入口仍保留明确中断跟踪语义。
                     await release_monitor(db, creator)
                     await change_live(db, creator, None)
-                    assert not current.live_enabled
+                    assert not (await account_views(db, [current]))[0].live_enabled
                     assert run.state == "STOPPING"
                     assert run.ended_at is None
                 else:
@@ -208,7 +208,7 @@ async def _platform_switch_waits_for_natural_close(state: str) -> None:
             await db.flush()
             assert await apply_after_live(db, owner, source, live)
             await db.flush()
-            assert not source.live_enabled
+            assert not (await account_views(db, [source]))[0].live_enabled
             assert target.live_enabled
             assert (await detail(db, creator)).closing_session_id is None
             assert not await apply_after_live(db, owner, source, live)
@@ -301,6 +301,7 @@ async def _creator_delete_checks() -> None:
                     RecordingLease(
                         id=sid,
                         creator_id=creator,
+                        account_id=aid,
                         session_id=sid,
                         owner_id="fixture",
                         fence=1,

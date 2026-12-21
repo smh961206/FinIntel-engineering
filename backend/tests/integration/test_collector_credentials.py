@@ -621,6 +621,10 @@ def test_account_binding() -> None:
             from finintel.live_read import sessions as read_sessions
 
             live_rows = select(LiveSession).where(LiveSession.creator_id == creator)
+            dy_rows = live_rows.where(LiveSession.account_id == dy)
+            bili_open = live_rows.where(
+                LiveSession.account_id == bili, LiveSession.state == "ACTIVE"
+            )
 
             async def confirm_offline(poller: LivePoll, account: PlatformAccount) -> None:
                 start = datetime.now(UTC) + timedelta(seconds=1)
@@ -630,7 +634,7 @@ def test_account_binding() -> None:
                         clock.now.return_value = start + timedelta(seconds=seconds)
                         await poller.poll(account)
                     async with context.database.session() as db:
-                        latest = await db.scalar(live_rows.order_by(LiveSession.detected_at.desc()))
+                        latest = await db.scalar(dy_rows.order_by(LiveSession.detected_at.desc()))
                         assert latest
                         if seconds != 241:
                             assert await pending(db, creator)
@@ -675,7 +679,7 @@ def test_account_binding() -> None:
                 bound = await db.get(PlatformAccount, dy)
                 assert bound
                 assert bound.web_rid == "220"
-                first_live = (await db.scalars(live_rows)).one()
+                first_live = (await db.scalars(dy_rows)).one()
                 assert first_live.external_session_key == "111"
                 assert first_live.room_id == "220"
                 assert first_live.started_at is None
@@ -701,7 +705,11 @@ def test_account_binding() -> None:
             other_poll = LivePoll(context.database, sessions, profiles, "bilibili")
             await other_poll.poll(other_account)
             async with context.database.session() as db:
-                states = {item.account_id: item.state for item in (await monitor_page(db)).items}
+                states = {
+                    item.account_id: item.state
+                    for item in (await monitor_page(db)).items
+                    if item.creator_id == creator
+                }
                 assert states == {dy: "LIVE", bili: "OFFLINE"}
             lease = await sessions.acquire("bilibili")
             credential = await sessions.store.active("bilibili")
@@ -714,26 +722,34 @@ def test_account_binding() -> None:
                 verified=(lease, credential),
             )
             async with context.database.session_factory.begin() as db:
-                states = {item.account_id: item.state for item in (await monitor_page(db)).items}
+                states = {
+                    item.account_id: item.state
+                    for item in (await monitor_page(db)).items
+                    if item.creator_id == creator
+                }
                 assert states == {dy: "LIVE", bili: "LIVE"}
+                assert (
+                    len((await db.scalars(live_rows.where(LiveSession.state == "ACTIVE"))).all())
+                    == 2
+                )
                 await db.get(Creator, creator, with_for_update=True)
                 other_account = await db.get(PlatformAccount, bili, with_for_update=True)
                 assert other_account
                 await set_account_live(db, other_account, False)
-                assert (await db.scalars(live_rows)).one().state == "ACTIVE"
+                assert (await db.scalars(dy_rows)).one().state == "ACTIVE"
             async with context.database.session() as db:
                 await release_monitor(db, creator, bili)
-                assert (await db.scalars(live_rows)).one().state == "ACTIVE"
+                assert (await db.scalars(dy_rows)).one().state == "ACTIVE"
             await accounts.select_live(creator, None)
             async with context.database.session() as db:
-                assert (await db.scalars(live_rows)).one().state == "INTERRUPTED"
+                assert (await db.scalars(dy_rows)).one().state == "INTERRUPTED"
             await accounts.select_live(creator, dy)
             async with context.database.session() as db:
                 bound = await db.get(PlatformAccount, dy)
                 assert bound
             await poll.poll(bound)
             async with context.database.session() as db:
-                assert (await db.scalars(live_rows)).one().state == "ACTIVE"
+                assert (await db.scalars(dy_rows)).one().state == "ACTIVE"
             # AT-042 新场次必须重新核对主播和长期地址，旧场次的响应不能写回。
             profiles.provider_room_id = 112
             profiles.web_rid = "222"
@@ -747,7 +763,7 @@ def test_account_binding() -> None:
                 assert updated.room_id is None
                 assert updated.room_binding_revision == bound.room_binding_revision + 1
                 assert updated.room_id_source == "DOUYIN_PROFILE"
-                history = (await db.scalars(live_rows.order_by(LiveSession.detected_at))).all()
+                history = (await db.scalars(dy_rows.order_by(LiveSession.detected_at))).all()
                 assert [(s.external_session_key, s.state) for s in history] == [
                     ("111", "CLOSED"),
                     ("112", "ACTIVE"),
@@ -853,7 +869,7 @@ def test_account_binding() -> None:
             )
             async with context.database.session() as db:
                 assert (await monitor_page(db)).items[0].reason == "AUTH"
-                assert not await db.scalar(live_rows.where(LiveSession.account_id == bili))
+                assert not await db.scalar(bili_open)
             await poll_bili.poll(second)
             room_data = {"uid": 77, "room_id": 333, "live_status": 1}
             payload = {"code": 0, "data": room_data}
@@ -872,11 +888,11 @@ def test_account_binding() -> None:
                     await poll_bili.poll(second)
                 async with context.database.session() as db:
                     assert (await monitor_page(db)).items[0].state == "OFFLINE"
-                    assert not await db.scalar(live_rows.where(LiveSession.account_id == bili))
+                    assert not await db.scalar(bili_open)
                 room_info.return_value = payload
                 await asyncio.gather(poll_bili.poll(second), poll_bili.poll(second))
                 async with context.database.session() as db:
-                    scene = await db.scalar(live_rows.where(LiveSession.account_id == bili))
+                    scene = await db.scalar(bili_open)
                     assert scene
                     assert scene.platform_title is None
                 # 首次发现不等待可选标题补取；已有活动场次后才在该轮补标题。
@@ -902,8 +918,8 @@ def test_account_binding() -> None:
                     await db.execute(delete(RecordingRun).where(RecordingRun.id == run_id))
             async with context.database.session() as db:
                 rows_live = (await db.scalars(live_rows)).all()
-                assert len(rows_live) == 3
-                current = next(s for s in rows_live if s.account_id == bili)
+                assert len(rows_live) == 4
+                current = next(s for s in rows_live if s.account_id == bili and s.state == "ACTIVE")
                 assert current.room_id == "333"
                 assert current.external_session_key is None
                 assert current.platform_title == "B站直播标题"
@@ -925,7 +941,7 @@ def test_account_binding() -> None:
                         select(DomainEvent.topic).where(DomainEvent.object_id.in_(ids))
                     )
                 )
-                assert topics.count("live.started") == 3
+                assert topics.count("live.started") == 4
                 assert topics.count("live.ended") == 2
             from finintel.collection.creator_api import detail
 

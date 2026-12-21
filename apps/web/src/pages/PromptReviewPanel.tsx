@@ -1,3 +1,5 @@
+import { Pagination } from "../components/Pagination";
+import { usePagination } from "../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { FlaskConical, History, RotateCcw, Send } from "lucide-react";
@@ -22,6 +24,9 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTitle,
 } from "../components/ui/dialog";
@@ -83,9 +88,10 @@ function Side({ label, side }: { label: string; side: PromptReviewSide }) {
 }
 
 function ReviewList({ rows, candidate }: { rows: PromptReview[]; candidate: string }) {
+  const pagination = usePagination(rows, "prompt.reviews.page", candidate, 10);
   return (
     <div className="space-y-2">
-      {rows.map((row) => (
+      {pagination.items.map((row) => (
         <details
           key={row.id}
           className="rounded-md border border-border p-3"
@@ -116,6 +122,7 @@ function ReviewList({ rows, candidate }: { rows: PromptReview[]; candidate: stri
         </details>
       ))}
       {!rows.length && <p className="text-sm text-secondary">暂无评测记录</p>}
+      <Pagination {...pagination.controls} />
     </div>
   );
 }
@@ -165,6 +172,22 @@ export function PromptReviewPanel({
     enabled: true,
   });
   const current = taskOptions.find((item) => item.key === taskCode);
+  const taskPage = usePagination(taskOptions, "prompt.review.tasks.page", template.id, 10);
+  const samplePage = usePagination(
+    samples.data?.items ?? [],
+    "prompt.review.samples.page",
+    JSON.stringify([template.id, taskCode]),
+    10,
+  );
+  const selectedSample = samples.data?.items.find((item) => item.id === sourceRun);
+  const sampleOptions =
+    selectedSample && !samplePage.items.some((item) => item.id === selectedSample.id)
+      ? [selectedSample, ...samplePage.items]
+      : samplePage.items;
+  const taskPageOptions =
+    current && !taskPage.items.some((item) => item.key === current.key)
+      ? [current, ...taskPage.items]
+      : taskPage.items;
   const canProvider = taskCode === "PT-025" || taskCode === "PT-026";
   const starter = JSON.stringify(
     {
@@ -290,22 +313,25 @@ export function PromptReviewPanel({
       )}
       <div className="flex flex-wrap items-center gap-2">
         {template.integration === "shared" && (
-          <Select
-            aria-label="评测场景"
-            value={taskCode}
-            onChange={(e) => {
-              setTaskCode(e.target.value);
-              setSourceRun("");
-              setEnvelope(null);
-              if (!["PT-025", "PT-026"].includes(e.target.value)) setMode("replay");
-            }}
-          >
-            {taskOptions.map((item) => (
-              <option key={item.key} value={item.key}>
-                {item.key} {item.name}
-              </option>
-            ))}
-          </Select>
+          <div>
+            <Select
+              aria-label="评测场景"
+              value={taskCode}
+              onChange={(e) => {
+                setTaskCode(e.target.value);
+                setSourceRun("");
+                setEnvelope(null);
+                if (!["PT-025", "PT-026"].includes(e.target.value)) setMode("replay");
+              }}
+            >
+              {taskPageOptions.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.key} {item.name}
+                </option>
+              ))}
+            </Select>
+            <Pagination {...taskPage.controls} />
+          </div>
         )}
         <Select
           aria-label="评测方式"
@@ -324,25 +350,27 @@ export function PromptReviewPanel({
           {samples.isError ? (
             <ReadFailure name="历史样本" retry={() => void samples.refetch()} />
           ) : (
-            <label className="block space-y-1 text-sm">
-              <span>历史运行</span>
+            <div className="block space-y-1 text-sm">
+              <label htmlFor="prompt-sample">历史运行</label>
               <Select
+                id="prompt-sample"
                 aria-label="历史运行"
                 value={sourceRun}
                 onChange={(e) => setSourceRun(e.target.value)}
               >
                 <option value="">选择历史样本</option>
-                {samples.data?.items.map((item) => (
+                {sampleOptions.map((item) => (
                   <option key={item.id} value={item.id}>
                     {formatBeijingTime(item.created_at)} · {item.provider} ·{" "}
                     {item.content_id.slice(0, 8)}
                   </option>
                 ))}
               </Select>
+              <Pagination {...samplePage.controls} />
               {samples.isSuccess && !samples.data.items.length && (
                 <span className="text-xs text-secondary">暂无可选历史运行</span>
               )}
-            </label>
+            </div>
           )}
           <label className="block space-y-1 text-sm">
             <span>本次费用上限（元）</span>
@@ -367,9 +395,10 @@ export function PromptReviewPanel({
             输出，由系统执行结构及语义校验。回放不会发起真实调用，试用场景的正式发布仍需真实模型评测。
           </p>
           {samples.isSuccess && samples.data.items.length > 0 && (
-            <label className="block space-y-1 text-sm">
-              <span>历史运行参考（填充已登记版本 ID）</span>
+            <div className="block space-y-1 text-sm">
+              <label htmlFor="prompt-sample-reference">历史运行参考（填充已登记版本 ID）</label>
               <Select
+                id="prompt-sample-reference"
                 aria-label="历史运行参考"
                 value={sourceRun}
                 onChange={(event) => {
@@ -382,13 +411,14 @@ export function PromptReviewPanel({
                 }}
               >
                 <option value="">手动输入历史版本</option>
-                {samples.data.items.map((item) => (
+                {sampleOptions.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.content_title} · {formatBeijingTime(item.created_at)}
                   </option>
                 ))}
               </Select>
-            </label>
+              <Pagination {...samplePage.controls} />
+            </div>
           )}
           <label className="block space-y-1 text-sm">
             <span>历史输入版本 ID（逗号分隔）</span>
@@ -488,29 +518,33 @@ export function PromptReviewPanel({
         }}
       >
         <DialogContent>
-          <DialogTitle>
-            {confirmation === "publish" ? "确认发布提示词" : "确认回滚历史版本"}
-          </DialogTitle>
-          <DialogDescription>
-            {confirmation === "publish"
-              ? "确认已人工核对样本输出质量及安全约束。发布后新启动的 AI 任务使用新版本。"
-              : "恢复历史已发布正文并创建新的版本，历史记录继续保留。"}
-          </DialogDescription>
-          <label className="block space-y-1 text-sm">
-            <span>人工确认说明</span>
-            <Input
-              aria-label="人工确认说明"
-              value={reason}
-              maxLength={500}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </label>
-          {release.isError && (
-            <p role="alert" className="text-sm text-danger">
-              {release.error.message}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+          <DialogHeader>
+            <DialogTitle>
+              {confirmation === "publish" ? "确认发布提示词" : "确认回滚历史版本"}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>
+              {confirmation === "publish"
+                ? "确认已人工核对样本输出质量及安全约束。发布后新启动的 AI 任务使用新版本。"
+                : "恢复历史已发布正文并创建新的版本，历史记录继续保留。"}
+            </DialogDescription>
+            <label className="block space-y-1 text-sm">
+              <span>人工确认说明</span>
+              <Input
+                aria-label="人工确认说明"
+                value={reason}
+                maxLength={500}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            {release.isError && (
+              <p role="alert" className="text-sm text-danger">
+                {release.error.message}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter>
             <DialogClose asChild>
               <Button disabled={release.isPending}>取消</Button>
             </DialogClose>
@@ -522,7 +556,7 @@ export function PromptReviewPanel({
             >
               {confirmation === "publish" ? "发布" : "确认回滚"}
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
@@ -534,6 +568,7 @@ export function PromptRunsPanel({ template }: { template: PromptTemplate }) {
     queryKey: ["prompt-runs", template.id],
     queryFn: ({ signal }) => listPromptRuns(template.id, signal),
   });
+  const pagination = usePagination(runs.data?.items ?? [], "prompt.runs.page", template.id, 10);
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-center justify-between">
@@ -547,7 +582,7 @@ export function PromptRunsPanel({ template }: { template: PromptTemplate }) {
       ) : runs.isError ? (
         <ReadFailure name="执行记录" retry={() => void runs.refetch()} />
       ) : runs.data.items.length ? (
-        runs.data.items.map((run) => (
+        pagination.items.map((run) => (
           <details key={run.id} className="rounded-md border border-border p-3">
             <summary className="cursor-pointer flex flex-wrap items-center gap-2 text-sm">
               <Badge>V{run.revision}</Badge>
@@ -573,6 +608,7 @@ export function PromptRunsPanel({ template }: { template: PromptTemplate }) {
       ) : (
         <p className="text-sm text-secondary">暂无实际运行记录</p>
       )}
+      <Pagination {...pagination.controls} />
     </div>
   );
 }

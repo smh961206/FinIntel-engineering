@@ -29,7 +29,7 @@ ADR-021 已接受正式平台登录态持续复用与按需扫码。当前 `plat
 
 ## 2. 核心关系和生命周期
 
-Creator 1:N PlatformAccount（当前仅两平台，各至多一个），直播监控由各 PlatformAccount 独立配置（ADR-161）；PlatformCredential 独立，默认每平台一个未撤销凭证。启停账号须锁定 Creator 与目标账号，关闭时保护目标账号当前录制。场次与录制的既有单博主唯一约束继续生效。Publication 是平台外部身份，PublicationVersion 是不可变原文/文案元数据快照；Content 是逻辑作品，最早发布时间与原始表达时间分离，不能用转载时间刷新观点时间。首次来源被删除仍保留历史来源。ContentRelation 表示剪辑/改编；MergeOperation 保存可逆关系变更。LiveSession 1:N RecordingRun 1:N MediaSegment；RecordingGap 记录断流，媒体时钟与实际采样时间映射。Blob 表物理文件，Artifact 表逻辑引用和派生，7天到期规则在 Artifact 而非 Blob。
+Creator 1:N PlatformAccount（当前仅两平台，各至多一个），直播监控由各 PlatformAccount 独立配置（ADR-161）；PlatformCredential 独立，默认每平台一个未撤销凭证。启停账号须锁定 Creator 与目标账号，关闭时保护目标账号当前录制。活动场次、录制租约按平台账号唯一（ADR-162），复合 FK 校验租约账号与对应场次归属。Publication 是平台外部身份，PublicationVersion 是不可变原文/文案元数据快照；Content 是逻辑作品，最早发布时间与原始表达时间分离，不能用转载时间刷新观点时间。首次来源被删除仍保留历史来源。ContentRelation 表示剪辑/改编；MergeOperation 保存可逆关系变更。LiveSession 1:N RecordingRun 1:N MediaSegment；RecordingGap 记录断流，媒体时钟与实际采样时间映射。Blob 表物理文件，Artifact 表逻辑引用和派生，7天到期规则在 Artifact 而非 Blob。
 
 ADR-037 修订了 B站多 P 视频的目标逻辑模型：BV 是发布容器，每个以稳定 `cid` 识别的 P
 是独立内容单元，并可与另一平台的等价作品分别归并；P 号只是可变化顺序。当前物理基线仍
@@ -114,7 +114,7 @@ WHERE model_id = '<verified-model-uuid>'::uuid;
 | ID | 验证 | 通过条件 |
 |---|---|---|
 | DB-01 | PostgreSQL17+扩展真实迁移 | 空库执行 DDL，SQLAlchemy/Alembic upgrade，字段/约束一致 |
-| DB-02 | 双平台身份 | 同博主最多一个直播启用；重复平台ID拒绝；跨博主错绑拒绝 |
+| DB-02 | 双平台身份 | 同博主可双平台启用并同时录制；同账号活动场次与租约唯一；重复平台ID及跨博主错绑拒绝 |
 | DB-03 | 并发归并及拆分 | 50组并发重复候选测试无错误自动合并、无重复逻辑付费意图，旧引用可访问 |
 | DB-04 | 版本冲突 | 两个并发修订不得静默覆盖；旧报告仍引用旧版本，源稿不变 |
 | DB-05 | 分片与缺口 | 重启/迟到分片可恢复并重新生成时间轴，缺口不伪造 |

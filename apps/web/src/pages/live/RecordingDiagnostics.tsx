@@ -5,6 +5,9 @@ import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import {
   Dialog,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
@@ -138,8 +141,8 @@ export function RecordingDiagnostics({
           <Activity aria-hidden className="size-3.5" />
           录制诊断
         </DialogTrigger>
-        <DialogContent className="top-1/2 flex max-h-[90dvh] max-w-[34rem] -translate-y-1/2 flex-col overflow-hidden p-0 text-sm tabular-nums">
-          <header className="flex items-center gap-2 border-b py-4 pr-14 pl-4 sm:pl-5">
+        <DialogContent height="large" className="max-w-[34rem] text-sm tabular-nums">
+          <DialogHeader className="flex items-center gap-2 pr-14 pl-4 sm:pl-5">
             <DialogTitle className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
               <Activity aria-hidden className="size-5 text-accent" />
               录制诊断
@@ -155,7 +158,7 @@ export function RecordingDiagnostics({
               />
             </span>
             <DialogDescription className="sr-only">{liveTitle(s)}</DialogDescription>
-          </header>
+          </DialogHeader>
           <DiagnosticReport
             rows={rows}
             pending={gapPending || !!s.recording_validation_state}
@@ -250,11 +253,11 @@ function DiagnosticReport({
   }
   return (
     <>
-      <div
+      <DialogBody
         tabIndex={0}
         aria-label="诊断详情"
         role="region"
-        className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 focus-visible:-outline-offset-2 sm:p-5"
+        className="space-y-4 p-4 focus-visible:-outline-offset-2 sm:p-5"
       >
         <div className="space-y-3 rounded-lg border bg-surface-muted/60 p-3 sm:p-4">
           <div className="flex items-start gap-2">
@@ -323,8 +326,8 @@ function DiagnosticReport({
             ))}
           </div>
         )}
-      </div>
-      <footer className="flex shrink-0 justify-end border-t px-4 py-2">
+      </DialogBody>
+      <DialogFooter className="px-4 py-2">
         <CopyValue
           label="诊断信息"
           value={report}
@@ -332,7 +335,7 @@ function DiagnosticReport({
           onBlocked={onBlocked}
           className="min-h-9 gap-2 px-2 text-sm"
         />
-      </footer>
+      </DialogFooter>
     </>
   );
 }

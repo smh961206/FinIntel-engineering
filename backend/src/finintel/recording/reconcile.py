@@ -44,7 +44,7 @@ from .rolling import (
     spool_bounds,
     spool_gaps,
 )
-from .supervisor import _claim, verify_closed_videos
+from .supervisor import claim_existing, original_lock_scope, verify_closed_videos
 from .tail import Tail, verify_tail
 
 logger = logging.getLogger(__name__)
@@ -117,7 +117,12 @@ async def _finish(
 ) -> None:
     async with database.session() as db, db.begin():
         lease = await db.scalar(
-            select(RecordingLease).where(RecordingLease.creator_id == creator).with_for_update()
+            select(RecordingLease)
+            .where(
+                RecordingLease.session_id == snapshot.session_id,
+                RecordingLease.creator_id == creator,
+            )
+            .with_for_update()
         )
         run = await db.get(RecordingRun, snapshot.id, with_for_update=True)
         now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
@@ -166,9 +171,9 @@ async def reconcile_page(
     if not 1 <= limit <= 100:
         raise ValueError("对账批量无效")
     query = (
-        select(RecordingRun, LiveSession.creator_id)
+        select(RecordingRun, LiveSession)
         .join(LiveSession, LiveSession.id == RecordingRun.session_id)
-        .join(RecordingLease, RecordingLease.creator_id == LiveSession.creator_id)
+        .join(RecordingLease, RecordingLease.session_id == LiveSession.id)
         .where(
             RecordingLease.expires_at <= func.clock_timestamp(),
             RecordingLease.session_id == RecordingRun.session_id,
@@ -184,12 +189,11 @@ async def reconcile_page(
         query = query.where(RecordingRun.id > after)
     async with database.session() as db:
         page = (await db.execute(query)).all()
-    for run, creator in page:
+    for run, live in page:
         try:
-            lock = root / f"{creator}.lock"
-            if not lock.is_file() or lock.stat().st_size != 32:
-                raise LeaseConflict("缺少原录制锁")
-            with _claim(root, creator) as (_, lock_id):
+            with claim_existing(
+                root, original_lock_scope(live, run), account_scope=live.account_id
+            ) as (_, lock_id):
                 if (
                     lock_id != run.process_info["lock_id"]
                     or run.process_info.get("synthetic") is not True
@@ -197,7 +201,7 @@ async def reconcile_page(
                     raise LeaseConflict("锁或运行类型不符")
                 terminal = await asyncio.to_thread(verify_prefix, root, run)
                 tail = await asyncio.to_thread(verify_tail, root, run)
-                await _finish(database, creator, run, terminal, tail)
+                await _finish(database, live.creator_id, run, terminal, tail)
         except (
             LeaseConflict,
             OSError,
@@ -365,13 +369,12 @@ async def recover_real_prefix(
         if not live or not snapshot or snapshot.session_id != session_id:
             raise LeaseConflict("恢复场次与运行不匹配")
         creator_id = live.creator_id
-    lock = root / f"{creator_id}.lock"
-    if not lock.is_file() or lock.is_symlink() or lock.stat().st_size != 32:
-        raise LeaseConflict("缺少原录制锁")
-    with _claim(root, creator_id) as (fd, lock_id):
+        account_id = live.account_id
+        scope = original_lock_scope(live, snapshot)
+    with claim_existing(root, scope, account_scope=account_id) as (fd, lock_id):
         async with database.session() as db:
             lease = await db.scalar(
-                select(RecordingLease).where(RecordingLease.creator_id == creator_id)
+                select(RecordingLease).where(RecordingLease.account_id == account_id)
             )
             now = await db.scalar(select(func.clock_timestamp()))
             if (
@@ -629,7 +632,7 @@ async def recover_real_prefix(
             current = await db.get(LiveSession, session_id, with_for_update=True)
             lease = await db.scalar(
                 select(RecordingLease)
-                .where(RecordingLease.creator_id == creator_id)
+                .where(RecordingLease.account_id == account_id)
                 .with_for_update()
             )
             run = await db.get(RecordingRun, run_id, with_for_update=True)

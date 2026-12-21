@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from finintel.ai.budget import BudgetLimits, BudgetReservation, BudgetService, BudgetWaiting
 from finintel.ai.service_admin import build_service_admin_router
+from finintel.ai.service_policy import external_admission
 from finintel.db.models import (
     AgentRun,
     LiveSession,
@@ -197,7 +198,13 @@ async def scenario() -> None:
                     headers={"Idempotency-Key": key or str(uuid4())},
                 )
 
+            for invalid in (None, "disabled", ["hithink", "tushare"]):
+                assert (await publish(0, {"a_share_provider": invalid})).status_code == 422
+            assert (
+                await publish(0, {"disabled_service_keys": ["hithink.financial"]})
+            ).status_code == 422
             disabled = {
+                "a_share_provider": "tushare",
                 **policy,
                 "disabled_provider_ids": [str(real_id)],
                 "disabled_service_keys": ["deepseek.asr"],
@@ -208,6 +215,11 @@ async def scenario() -> None:
             assert (await publish(0, disabled, key)).json() == first.json()
             assert (await publish(0, policy, key)).status_code == 409
             assert (await publish(0, policy)).status_code == 409
+            changed = (await client.get("/external-services")).json()
+            assert changed["a_share_provider"] == "tushare"
+            assert [item["provider"] for item in changed["catalog"] if item["source_selected"]] == [
+                "tushare"
+            ]
             denied = await reserve(real_run)
             assert isinstance(denied, BudgetWaiting)
             assert denied.reason == "external_provider_disabled"
@@ -267,6 +279,43 @@ async def scenario() -> None:
             )
             assert sorted(item.status_code for item in published) == [200, 409]
             assert (await publish(6, policy)).status_code == 200
+            assert (await client.get("/external-services")).json()["a_share_provider"] == "tushare"
+            finance_id, finance_run = uuid4(), uuid4()
+            async with database.session_factory.begin() as db:
+                db.add(
+                    ProviderConfig(
+                        id=finance_id,
+                        provider="tushare",
+                        capability="financial",
+                        model_id="fixture",
+                    )
+                )
+                await db.flush()
+                db.add(
+                    AgentRun(
+                        id=finance_run,
+                        provider_config_id=finance_id,
+                        agent_kind="pipeline",
+                        model_snapshot={"provider": "tushare"},
+                        input_manifest={},
+                        state="RUNNING",
+                    )
+                )
+            switch: dict[str, object] = {"a_share_provider": "hithink"}
+            assert (await publish(7, switch)).status_code == 409
+            async with database.session_factory.begin() as db:
+                admission = await external_admission(db, finance_run)
+                assert admission
+                assert admission.blocked_reason is None
+                run = await db.get(AgentRun, finance_run)
+                assert run
+                run.finished_at = datetime.now(UTC)
+                run.state = "SUCCEEDED"
+            assert (await publish(7, switch)).status_code == 200
+            async with database.session() as db:
+                admission = await external_admission(db, finance_run)
+                assert admission
+                assert admission.blocked_reason == "external_a_share_source_mismatch"
             legacy_reservation = await reserve(legacy_asr)
             assert isinstance(legacy_reservation, BudgetReservation)
             usage = (await client.get("/external-services")).json()["recent_usage"]

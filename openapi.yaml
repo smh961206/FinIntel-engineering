@@ -7218,6 +7218,64 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ExternalServicePolicyWrite'
+  /external-services/financial-credentials:
+    get:
+      operationId: getFinancialCredentials
+      tags: [settings]
+      summary: 读取 各财经服务的独立凭据状态
+      responses:
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FinancialCredentialState'
+    post:
+      operationId: publishFinancialCredential
+      tags: [settings]
+      summary: 发布 一家财经服务的完整凭据
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinancialCredentialWrite'
+      responses:
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialCredentialState'
   /external-services/deepseek-credential:
     get:
       operationId: getDeepSeekCredential
@@ -7811,7 +7869,7 @@ components:
       required: [session_id, action]
       properties:
         session_id: {type: string, format: uuid}
-        action: {type: string, enum: [disable, deactivate, switch, cancel]}
+        action: {type: string, enum: [disable, deactivate, switch, cancel], description: deactivate 等待该博主所有活动场次自然结束；disable 与 switch 仅绑定指定场次。}
         target_id: {type: [string, 'null'], format: uuid}
       if:
         properties:
@@ -7841,12 +7899,12 @@ components:
         active:
           type: boolean
           default: true
-        active_session_id: {type: [string, 'null'], format: uuid, readOnly: true}
+        active_session_id: {type: [string, 'null'], format: uuid, readOnly: true, description: 兼容博主汇总字段，多个活动场次时取发现时间最早的一场；完整场次按账号读取。}
         closing_session_id:
           type: [string, 'null']
           format: uuid
           readOnly: true
-          description: 正在等待自然下播确认或封存的场次；此时切换或关闭直播监控只能安排本场结束后执行。
+          description: 兼容博主汇总字段，多个等待自然下播确认或封存的场次时取最早一场；按账号读取各自状态。
         after_live_history:
           type: array
           description: 下播安排最新记录，列表最多一条，详情最多二十条
@@ -9462,10 +9520,45 @@ components:
         result_summary:
           type: [string, 'null']
           description: 基于已登记结果的实际产出摘要。
+        result_preview:
+          type: [string, 'null']
+          description: 已登记单一文本产物的前 160 字，超出时附省略号。
+        result_detail:
+          oneOf:
+          - $ref: '#/components/schemas/TaskResultDetail'
+          - type: 'null'
+          description: 仅详情返回与该任务冻结结果版本对应的可展示正文和校对依据。
         simulated:
           type: [boolean, 'null']
           description: 已登记的模拟结果标志，未知时为 null。
       required: [content_title, creator_name, platform, live_session_id, scope, result_summary, simulated]
+    TaskResultDetail:
+      type: object
+      additionalProperties: false
+      required: [version_id, text, source_text, edits]
+      properties:
+        version_id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        source_text:
+          type: [string, 'null']
+        edits:
+          type: [array, 'null']
+          items:
+            $ref: '#/components/schemas/TaskCorrectionEdit'
+    TaskCorrectionEdit:
+      type: object
+      additionalProperties: false
+      required: [original, replacement, reason]
+      properties:
+        original:
+          type: string
+        replacement:
+          type: string
+        reason:
+          type: string
     Attempt:
       type: object
       additionalProperties: false
@@ -10968,6 +11061,43 @@ components:
       - content_id
       - entries
       - missing_ranges
+    FinancialProvider:
+      type: string
+      enum: [hithink, tushare, longbridge]
+    FinancialCredentialState:
+      type: object
+      additionalProperties: false
+      required: [provider, revision, published_at]
+      properties:
+        provider:
+          $ref: '#/components/schemas/FinancialProvider'
+        revision:
+          type: integer
+          minimum: 0
+        published_at:
+          type: [string, 'null']
+          format: date-time
+    FinancialCredentialWrite:
+      type: object
+      additionalProperties: false
+      required: [provider, base_revision, fields]
+      properties:
+        provider:
+          $ref: '#/components/schemas/FinancialProvider'
+        base_revision:
+          type: integer
+          minimum: 0
+        fields:
+          type: object
+          description: 按服务目录 credential_fields 完整提供，禁止混用不同供应商字段。
+          writeOnly: true
+          minProperties: 1
+          maxProperties: 3
+          additionalProperties:
+            type: string
+            minLength: 1
+            maxLength: 4096
+            pattern: '^\S+$'
     ExternalSharedCredentialState:
       type: object
       additionalProperties: false
@@ -11079,6 +11209,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        a_share_provider:
+          type: string
+          enum: [hithink, tushare]
+          description: A 股唯一来源。旧策略缺省沿用当前选择，首次使用部署配置。
         paused:
           type: boolean
         disabled_provider_ids:

@@ -8,13 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.db.models import (
     Content,
     Creator,
+    Document,
+    DocumentVersion,
     LiveSession,
     PlatformAccount,
     Task,
     TranscriptSegment,
+    VersionInput,
 )
 from finintel.history import visible
-from finintel.runtime.models import TaskContext
+from finintel.runtime.models import TaskContext, TaskCorrectionEdit, TaskResultDetail
 from finintel.search import contains, label_selected
 
 
@@ -138,7 +141,113 @@ def result_summary(task: Task) -> str | None:
     return None
 
 
-async def read_task_contexts(db: AsyncSession, tasks: list[Task]) -> dict[UUID, TaskContext]:
+_TEXT_RESULTS = {
+    "live_segment.asr": ("raw_asr", "raw_asr.v1"),
+    "live_segment.correct": ("transcript", "transcript-correction.v1"),
+    "live.partial_report": ("report", "live-partial-offline-v1"),
+}
+_PREVIEW_LENGTH = 160
+
+
+def _text_result_id(task: Task) -> UUID | None:
+    ids = task.result_manifest.get("result_version_ids")
+    if task.kind not in _TEXT_RESULTS or not isinstance(ids, list) or len(ids) != 1:
+        return None
+    try:
+        return UUID(ids[0]) if isinstance(ids[0], str) else None
+    except ValueError:
+        return None
+
+
+def _correction_edits(value: object) -> list[TaskCorrectionEdit] | None:
+    if not isinstance(value, list):
+        return None
+    edits = []
+    for item in value:
+        fields = _mapping(item)
+        original, replacement, reason = (
+            fields.get(key) for key in ("original", "replacement", "reason")
+        )
+        if (
+            not isinstance(original, str)
+            or not isinstance(replacement, str)
+            or not isinstance(reason, str)
+        ):
+            return None
+        edits.append(TaskCorrectionEdit(original=original, replacement=replacement, reason=reason))
+    return edits
+
+
+def _preview(body: str) -> str | None:
+    if not body.strip():
+        return None
+    return body[:_PREVIEW_LENGTH] + ("…" if len(body) > _PREVIEW_LENGTH else "")
+
+
+async def read_text_results(
+    db: AsyncSession, tasks: list[Task], *, detail: bool
+) -> dict[UUID, tuple[str | None, TaskResultDetail | None]]:
+    result_ids = {task.id: _text_result_id(task) for task in tasks}
+    ids = {key for key in result_ids.values() if key is not None}
+    if not ids:
+        return {}
+    body = DocumentVersion.body if detail else func.left(DocumentVersion.body, _PREVIEW_LENGTH + 1)
+    rows = await db.execute(
+        select(
+            DocumentVersion.id,
+            Document.content_id,
+            Document.kind,
+            DocumentVersion.schema_version,
+            body,
+        )
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .where(DocumentVersion.id.in_(ids))
+    )
+    versions = {row[0]: row for row in rows}
+    results = {}
+    for task in tasks:
+        key = result_ids[task.id]
+        row = versions.get(key) if key is not None else None
+        if row is None or row[1] != task.content_id or task.content_id is None:
+            continue
+        if (row[2], row[3]) != _TEXT_RESULTS.get(task.kind):
+            continue
+        text = row[4]
+        output = None
+        if detail:
+            source = None
+            edits = None
+            if task.kind == "live_segment.correct":
+                assert key is not None
+                raw_rows = await db.scalars(
+                    select(DocumentVersion.body)
+                    .join(VersionInput, VersionInput.input_version_id == DocumentVersion.id)
+                    .join(Document, Document.id == DocumentVersion.document_id)
+                    .where(
+                        VersionInput.version_id == key,
+                        VersionInput.role == "raw_asr",
+                        Document.content_id == task.content_id,
+                        Document.kind == "raw_asr",
+                        DocumentVersion.schema_version == "raw_asr.v1",
+                    )
+                    .limit(2)
+                )
+                raw = list(raw_rows)
+                source = raw[0] if len(raw) == 1 else None
+                payload = await db.scalar(
+                    select(DocumentVersion.payload["segment"]["edits"]).where(
+                        DocumentVersion.id == key
+                    )
+                )
+                edits = _correction_edits(payload)
+            output = TaskResultDetail(version_id=row[0], text=text, source_text=source, edits=edits)
+        results[task.id] = (_preview(text), output)
+    return results
+
+
+async def read_task_contexts(
+    db: AsyncSession, tasks: list[Task], *, detail: bool = False
+) -> dict[UUID, TaskContext]:
     content_ids = {task.content_id for task in tasks if task.content_id is not None}
     subjects = {}
     if content_ids:
@@ -165,17 +274,21 @@ async def read_task_contexts(db: AsyncSession, tasks: list[Task]) -> dict[UUID, 
                 )
             )
         )
+    text_results = await read_text_results(db, tasks, detail=detail)
     result = {}
     for task in tasks:
         subject = subjects.get(task.content_id) if task.content_id is not None else None
         segment_id = segment_ids[task.id]
         scope = task_scope(task, segments.get(segment_id) if segment_id is not None else None)
         summary = result_summary(task)
+        preview, result_detail = text_results.get(task.id, (None, None))
         simulated = task.result_manifest.get("simulated")
         if (
             subject is not None
             or scope is not None
             or summary is not None
+            or preview is not None
+            or result_detail is not None
             or isinstance(simulated, bool)
         ):
             result[task.id] = TaskContext(
@@ -185,6 +298,8 @@ async def read_task_contexts(db: AsyncSession, tasks: list[Task]) -> dict[UUID, 
                 platform=subject[4] if subject and subject[4] in ("bilibili", "douyin") else None,
                 scope=scope,
                 result_summary=summary,
+                result_preview=preview,
+                result_detail=result_detail,
                 simulated=simulated if isinstance(simulated, bool) else None,
             )
     return result

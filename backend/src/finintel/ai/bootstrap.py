@@ -22,6 +22,7 @@ from finintel.ai.providers import (
 from finintel.ai.resources import AIResources
 from finintel.ai.results import AgentResultPublisher
 from finintel.ai.runtime import AgentRuntime
+from finintel.ai.service_policy import read_policy
 from finintel.ai.tools import FakeToolAdapterImpl, ToolRegistry
 from finintel.ai.validation import OutputValidator
 from finintel.db.models import ProviderConfig
@@ -57,6 +58,10 @@ async def build_fake_ai_stack(
     resources = AIResources(repo_root)
     provider = fake_provider or FakeProvider(FakeProviderSettings())
     config_ids = await _ensure_fake_configs(database, model_id=model_id)
+    async with database.session() as db:
+        source = (await read_policy(db)).policy.a_share_provider
+    if source:
+        resources.models = resources.models.model_copy(update={"a_share_provider": source})
     providers = ProviderRegistry(resources.models)
     for capability in ProviderCapability:
         providers.register(

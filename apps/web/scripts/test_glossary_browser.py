@@ -54,6 +54,7 @@ def verify(browser, width: int, height: int) -> None:
         viewport={"width": width, "height": height},
         is_mobile=width < 700,
         has_touch=width < 700,
+        reduced_motion="reduce",
     )
     api = {
         "/api/v1/session": fixtures["sessionFixture"],
@@ -102,6 +103,27 @@ def verify(browser, width: int, height: int) -> None:
     page.get_by_role("button", name="新增词条").click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
+    # 缩短视口，验证长表单滚动时标题、操作区与整个弹窗位置保持不变。
+    page.set_viewport_size({"width": width, "height": 360})
+    page.wait_for_function("""() => {
+      const box = document.querySelector('[role="dialog"]').getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight;
+    }""")
+    geometry = dialog.evaluate("""dialog => {
+      const header = dialog.querySelector('[data-dialog-section="header"]');
+      const body = dialog.querySelector('[data-dialog-section="body"]');
+      const footer = dialog.querySelector('[data-dialog-section="footer"]');
+      const before = [header.getBoundingClientRect().top, footer.getBoundingClientRect().bottom];
+      body.scrollTop = body.scrollHeight;
+      const after = [header.getBoundingClientRect().top, footer.getBoundingClientRect().bottom];
+      const box = dialog.getBoundingClientRect();
+      return {before, after, scrollTop: body.scrollTop, top: box.top, bottom: box.bottom,
+              viewport: innerHeight, overflow: getComputedStyle(dialog).overflowY};
+    }""")
+    assert geometry["scrollTop"] > 0, geometry
+    assert geometry["before"] == geometry["after"], geometry
+    assert geometry["top"] >= 0 and geometry["bottom"] <= geometry["viewport"], geometry
+    assert geometry["overflow"] == "hidden", geometry
     dialog.get_by_role("textbox", name="标准词").fill("测试词")
     dialog.get_by_role("textbox", name="关联词、简称").fill("关联")
     dialog.get_by_role("textbox", name="核准错词").fill("测式词")
@@ -110,7 +132,7 @@ def verify(browser, width: int, height: int) -> None:
     expect(page.get_by_text("测试词", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="保存草稿")).to_be_enabled()
     assert not errors, errors
-    print(f"{width}×{height}：页面、编辑交互及无外部横向溢出通过")
+    print(f"{width}×{height}：页面、编辑交互、固定弹窗及内部滚动通过")
     context.close()
 
 

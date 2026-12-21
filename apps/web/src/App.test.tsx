@@ -220,8 +220,8 @@ describe("application shell", () => {
     fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
       target: { value: "旧记录" },
     });
-    expect(overview.getByText("已加载记录中没有匹配的直播")).toBeVisible();
-    await user.click(overview.getByRole("button", { name: "加载更多直播记录" }));
+    expect(overview.getByText("本页记录中没有匹配的直播")).toBeVisible();
+    await user.click(overview.getByRole("button", { name: "下一页" }));
     expect(await overview.findByRole("link", { name: /旧场次平台昵称/ })).toBeVisible();
     await user.click(overview.getByRole("button", { name: "清空搜索" }));
     fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
@@ -559,7 +559,7 @@ describe("application shell", () => {
     await screen.findByRole("heading", { name: "内容中心" });
     const nav = within(screen.getByRole("navigation", { name: "主导航" }));
     await user.click(nav.getByRole("button", { name: "系统设置" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/settings/appearance"));
+    await waitFor(() => expect(window.location.pathname).toBe("/settings/providers"));
     const tabs = within(screen.getByRole("tablist", { name: "应用标签页" }));
     expect(tabs.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "总览",
@@ -1062,13 +1062,15 @@ describe("application shell", () => {
     const creatorId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     server.use(
       http.get("*/api/v1/creators", ({ request }) => {
-        const q = new URL(request.url).searchParams.get("q");
+        const params = new URL(request.url).searchParams;
+        const q = params.get("q");
+        const next = params.get("cursor") === "search-next";
         return HttpResponse.json({
           items: q
             ? [
                 {
-                  id: creatorId,
-                  name: "海风说财经",
+                  id: next ? "dddddddd-dddd-4ddd-8ddd-dddddddddddd" : creatorId,
+                  name: next ? "海风第二位博主" : "海风说财经",
                   active: true,
                   created_at: "2026-12-17T00:00:00Z",
                   revision: 1,
@@ -1076,7 +1078,7 @@ describe("application shell", () => {
               ]
             : [],
           accounts: [],
-          next_cursor: null,
+          next_cursor: q && !next ? "search-next" : null,
         });
       }),
       http.get("*/api/v1/live-sessions", ({ request }) => {
@@ -1102,7 +1104,13 @@ describe("application shell", () => {
     expect(await within(dialog).findByRole("button", { name: /海风说财经/ })).toBeVisible();
     expect(within(dialog).getByRole("button", { name: /海风年度直播/ })).toBeVisible();
     expect(within(dialog).getByRole("button", { name: /AI 模拟任务/ })).toBeVisible();
-    await user.click(within(dialog).getByRole("button", { name: /海风说财经/ }));
+    const creatorResults = within(within(dialog).getByRole("region", { name: "博主" }));
+    await user.click(creatorResults.getByRole("button", { name: "下一页" }));
+    expect(await creatorResults.findByRole("button", { name: /海风第二位博主/ })).toBeVisible();
+    expect(creatorResults.queryByRole("button", { name: /海风说财经/ })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: /海风年度直播/ })).toBeVisible();
+    await user.click(creatorResults.getByRole("button", { name: "上一页" }));
+    await user.click(await creatorResults.findByRole("button", { name: /海风说财经/ }));
     await waitFor(() => expect(window.location.pathname).toBe("/creators/" + creatorId));
     expect(screen.queryByRole("dialog", { name: "全局搜索" })).toBeNull();
   });

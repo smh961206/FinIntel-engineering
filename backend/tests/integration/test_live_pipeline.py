@@ -813,10 +813,13 @@ async def _delete_history(session_state: str) -> None:
                 else:
                     now = datetime.now(UTC)
                     async with database.session() as db, db.begin():
+                        live = await db.get(LiveSession, sid)
+                        assert live
                         db.add(
                             RecordingLease(
                                 id=sid,
                                 creator_id=creator,
+                                account_id=live.account_id,
                                 session_id=sid,
                                 owner_id="fixture",
                                 fence=1,
@@ -1109,8 +1112,11 @@ async def _progress() -> None:
             )
             db.add(run)
             await db.flush()
+            live = await db.get(LiveSession, sid)
+            assert live
             lease = RecordingLease(
                 creator_id=creator,
+                account_id=live.account_id,
                 session_id=sid,
                 owner_id=str(run.id),
                 fence=1,

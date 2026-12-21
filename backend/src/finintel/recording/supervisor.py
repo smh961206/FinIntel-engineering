@@ -7,17 +7,19 @@ import fcntl
 import logging
 import os
 import subprocess
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from finintel.db.models import LiveSession, RecordingRun
+
 from .capacity import reserve_capacity
 from .input_journal import InputEvidence
 from .input_recovery import recover_input
-from .lease import LeaseConflict, LeaseStore, Ticket, Video
+from .lease import LeaseConflict, LeaseStore, PgLeaseStore, Ticket, Video
 from .media_discontinuity import media_gap_evidence
 from .packet_edges import edges
 from .rolling import (
@@ -81,9 +83,9 @@ class Capture:
 
 
 @contextmanager
-def _claim(root: Path, creator_id: UUID) -> Iterator[tuple[int, str]]:
+def _claim(root: Path, scope: UUID) -> Iterator[tuple[int, str]]:
     # 父进程被强制退出后，继承描述符的子进程继续持锁。不能显式 LOCK_UN。
-    fd = os.open(root / f"{creator_id}.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fd = os.open(root / f"{scope}.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -97,6 +99,48 @@ def _claim(root: Path, creator_id: UUID) -> Iterator[tuple[int, str]]:
         yield fd, UUID(hex=identity.decode()).hex
     finally:
         os.close(fd)
+
+
+def original_lock_scope(live: LiveSession, run: RecordingRun) -> UUID:
+    """历史运行保留原博主文件锁；新版使用已冻结的平台账号文件锁。"""
+    recorded = run.process_info.get("lock_account_id")
+    if recorded is None:
+        return live.creator_id
+    if recorded != str(live.account_id):
+        raise LeaseConflict("原录制锁账号不匹配")
+    return live.account_id
+
+
+@contextmanager
+def claim_existing(
+    root: Path, scope: UUID, *, account_scope: UUID | None = None
+) -> Iterator[tuple[int, str]]:
+    lock = root / f"{scope}.lock"
+    if lock.is_symlink() or not lock.is_file() or lock.stat().st_size != 32:
+        raise LeaseConflict("缺少原录制锁")
+    with ExitStack() as stack:
+        claimed = stack.enter_context(_claim(root, scope))
+        if account_scope is not None and account_scope != scope:
+            stack.enter_context(_claim(root, account_scope))
+        yield claimed
+
+
+@contextmanager
+def claim_recorded_runs(
+    root: Path, live: LiveSession, runs: Sequence[RecordingRun]
+) -> Iterator[None]:
+    """同场跨版本续录可能同时存在两种锁；逐一核对原身份。"""
+    scopes = {run.id: original_lock_scope(live, run) for run in runs}
+    with ExitStack() as stack:
+        identities = {
+            scope: stack.enter_context(claim_existing(root, scope))[1]
+            for scope in sorted(set(scopes.values()))
+        }
+        if live.account_id not in identities:
+            stack.enter_context(_claim(root, live.account_id))
+        if any(run.process_info.get("lock_id") != identities[scopes[run.id]] for run in runs):
+            raise LeaseConflict("原录制锁身份不匹配")
+        yield
 
 
 def _identity(pid: int, marker: str) -> dict[str, str | int]:
@@ -389,15 +433,25 @@ class RecorderSupervisor:
             raise ValueError("无效会话偏移")
         starting = session.begin_run(resume=resume)
         size = len(source) if isinstance(source, bytes) else 32 * 1024**2
+        scope = (
+            await self.store.lock_scope(creator_id, session.session_id)
+            if isinstance(self.store, PgLeaseStore)
+            else creator_id
+        )
         with (
             await reserve_capacity(self.root, self.policy, size) as capacity,
-            _claim(self.root, creator_id) as (fd, lock_id),
+            _claim(self.root, scope) as (fd, lock_id),
         ):
             ticket = await self.store.acquire(
                 creator_id,
                 session.session_id,
                 {
                     "lock_id": lock_id,
+                    **(
+                        {"lock_account_id": str(scope)}
+                        if isinstance(self.store, PgLeaseStore)
+                        else {}
+                    ),
                     "epoch": str(self.epoch),
                     "synthetic": not trial,
                     **({"continuous": True} if continuous else {}),

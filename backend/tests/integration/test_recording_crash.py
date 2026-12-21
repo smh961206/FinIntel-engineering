@@ -151,7 +151,7 @@ def test_lease_expires_after_start_before_first_heartbeat(tmp_path: Path) -> Non
                 assert old
                 assert old.ended_at is None
                 assert "pending_final_sha256" not in old.process_info
-            with _claim(tmp_path, creator):
+            with _claim(tmp_path, await PgLeaseStore(database).lock_scope(creator, session)):
                 pass
         finally:
             await database.dispose()
@@ -203,7 +203,10 @@ async def _crash(database: Database, root: Path, creator: UUID, session: UUID) -
                 lease.expires_at = (
                     await db.execute(select(func.clock_timestamp()))
                 ).scalar_one() - timedelta(seconds=1)
-            with pytest.raises(LeaseConflict, match="持锁"), _claim(root, creator):
+            with (
+                pytest.raises(LeaseConflict, match="持锁"),
+                _claim(root, await PgLeaseStore(database).lock_scope(creator, session)),
+            ):
                 pytest.fail("存活的 FFmpeg 未继承录制锁")
             await reconcile_page(database, root)
             async with database.session() as db:

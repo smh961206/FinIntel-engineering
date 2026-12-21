@@ -61,14 +61,14 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   await user.click(list.getByLabelText("清空搜索"));
   await user.type(list.getByLabelText("搜索任务"), "抖音");
   expect(list.getByText("没有匹配的任务")).toBeVisible();
-  await user.click(list.getByRole("button", { name: "加载更多" }));
+  await user.click(list.getByRole("button", { name: "下一页" }));
   const second = await list.findByRole("link", { name: /douyin.live/ });
   expect(second).toHaveAttribute("href", "/tasks/" + dy.id);
   expect(second.querySelector("svg rect[fill='#161823']")).toBeInTheDocument();
   expect(second).toHaveTextContent("已取消");
   expect(second).not.toHaveTextContent("取消中");
   await user.click(list.getByLabelText("清空搜索"));
-  expect(list.getAllByRole("link")).toHaveLength(2);
+  expect(list.getAllByRole("link")).toHaveLength(1);
   await user.selectOptions(list.getByLabelText("状态筛选"), "FAILED");
   expect(await list.findByText("当前筛选下没有任务")).toBeVisible();
   expect(list.getByLabelText("状态筛选")).toHaveValue("FAILED");
@@ -110,7 +110,7 @@ it("翻页等待时禁用重复请求，失败后保留已有任务并原地重�
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
-  const more = await list.findByRole("button", { name: "加载更多" });
+  const more = await list.findByRole("button", { name: "下一页" });
   const first = list.getByRole("link", { name: /运行时模拟任务/ });
   expect(first.querySelector(".lucide-list-checks")?.parentElement).toHaveClass(
     "size-9",
@@ -131,7 +131,9 @@ it("翻页等待时禁用重复请求，失败后保留已有任务并原地重�
   expect(first).toBeVisible();
   await user.click(retry);
   expect(await list.findByRole("link", { name: /douyin.live/ })).toBeVisible();
-  expect(first).toBeVisible();
+  expect(first).not.toBeInTheDocument();
+  await user.click(list.getByRole("button", { name: "上一页" }));
+  expect(list.getByRole("link", { name: /运行时模拟任务/ })).toBeVisible();
   expect(requests).toBe(2);
 });
 
@@ -298,9 +300,13 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   const metrics = summary.getByText("最近更新", { exact: true }).closest("dl");
   expect(metrics).toHaveClass("grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]");
   expect(metrics).not.toHaveClass("@3xl:grid-cols-1");
-  const outputs = within(screen.getByRole("region", { name: "产出与关联" }));
-  expect(outputs.getByText("未关联内容")).toBeVisible();
+  const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
+  expect(
+    within(screen.getByRole("region", { name: "任务内容" })).getByText("未关联内容"),
+  ).toBeVisible();
   expect(outputs.getByText("暂无结果版本")).toBeVisible();
+  expect(screen.getByText("第 0 版", { exact: true })).not.toBeVisible();
+  await user.click(outputs.getByText("任务信息与关联"));
   expect(screen.getByText("第 0 版", { exact: true })).toBeVisible();
   expect(screen.queryByText(/北京/)).toBeNull();
   expect(screen.getByRole("tab", { name: "任务详情 · AI 模拟任务 · #00000000" })).toHaveTextContent(
@@ -311,10 +317,10 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   expect(screen.queryByText("暂无执行记录")).not.toBeInTheDocument();
   failed = false;
   await user.click(screen.getByRole("button", { name: "重试执行记录" }));
-  await user.click(await screen.findByRole("button", { name: "加载更多记录" }));
+  await user.click(await screen.findByRole("button", { name: "下一页" }));
   await user.click(await screen.findByText(/错误码.*TIMEOUT/));
   expect(screen.getByText("older-id")).toBeVisible();
-  expect(screen.getByText("latest-id")).not.toBeVisible();
+  expect(screen.queryByText("latest-id")).not.toBeInTheDocument();
 });
 
 it.each(["取消", "重跑"])("%s 需确认，关闭确认框不会提交", async (label) => {
@@ -362,7 +368,14 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
       platform: "bilibili",
       live_session_id: "00000000-0000-4000-8000-000000000222",
       scope: "第 1 段 · 分片 #12 · 00:24:00–00:26:00",
-      result_summary: "采纳 3 处校对修改",
+      result_summary: "采纳 1 处校对修改",
+      result_preview: "今日关注上证指数。",
+      result_detail: {
+        version_id: versionId,
+        text: "今日关注上证指数。",
+        source_text: "今日关注上正指数。",
+        edits: [{ original: "上正指数", replacement: "上证指数", reason: "财经术语校对" }],
+      },
       simulated: false,
     },
   };
@@ -392,27 +405,36 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
     task.context.scope,
   );
   expect(rowFields.getByText("00:24:00–00:26:00", { exact: true })).toBeVisible();
-  expect(row).toHaveTextContent("采纳 3 处校对修改");
+  expect(row).toHaveTextContent("采纳 1 处校对修改");
+  expect(row).toHaveTextContent("今日关注上证指数。");
+  expect(row).not.toHaveTextContent("100%");
   await user.type(list.getByLabelText("搜索任务"), "海风财经 校对");
   expect(row).toBeVisible();
   await user.click(row);
   const content = within(await screen.findByRole("region", { name: "任务内容" }));
-  expect(content.getByText("校对后逐字稿")).toBeVisible();
   expect(content.getByText("年度策略复盘")).toBeVisible();
   expect(content.getByText(task.context.scope)).toBeVisible();
   expect(content.getByRole("link", { name: "查看直播详情" })).toHaveAttribute(
     "href",
     `/live/${task.context.live_session_id}`,
   );
-  const outputs = within(screen.getByRole("region", { name: "产出与关联" }));
-  expect(outputs.getByText("采纳 3 处校对修改")).toBeVisible();
-  expect(
-    within(outputs.getByRole("region", { name: "任务信息" })).getByText("任务版本"),
-  ).toBeVisible();
+  const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByText("采纳 1 处校对修改")).toBeVisible();
+  expect(outputs.getByText("校对后逐字稿")).toBeVisible();
+  expect(outputs.getByText("今日关注上证指数。")).toBeVisible();
+  expect(outputs.getByText("上正指数", { exact: true })).toBeVisible();
+  expect(outputs.getByText("上证指数", { exact: true })).toBeVisible();
+  await user.click(outputs.getByText("查看原始转写"));
+  expect(outputs.getByText("今日关注上正指数。")).toBeVisible();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(outputs.getByText("任务版本")).not.toBeVisible();
   const resultVersions = outputs.getByText("结果版本（1 个）");
   expect(resultVersions).toBeVisible();
   expect(outputs.getByText(versionId)).not.toBeVisible();
   await user.click(resultVersions);
+  expect(
+    within(outputs.getByRole("region", { name: "任务信息" })).getByText("任务版本"),
+  ).toBeVisible();
   expect(outputs.getByText(versionId)).toBeVisible();
   await user.click(outputs.getByRole("button", { name: "复制结果版本 1 ID" }));
   expect(await navigator.clipboard.readText()).toBe(versionId);

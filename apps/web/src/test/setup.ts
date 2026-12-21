@@ -55,7 +55,6 @@ afterEach(() => {
   cleanup();
   document.documentElement.classList.remove("dark");
   delete document.documentElement.dataset.theme;
-  delete document.documentElement.dataset.density;
   BrowserEventSource.instances.length = 0;
   server.resetHandlers();
   window.localStorage.clear();
@@ -64,7 +63,6 @@ afterEach(() => {
     sidebarCollapsed: false,
     mobileNavigationOpen: false,
     theme: "system",
-    density: "comfortable",
     tabs: [{ path: "/", title: "总览" }],
     taskStateFilter: "",
     viewStates: {},

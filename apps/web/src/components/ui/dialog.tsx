@@ -12,19 +12,27 @@ export function DialogContent({
   className,
   children,
   motion = "center",
+  height = "regular",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   motion?: "center" | "right-sheet";
+  height?: "compact" | "regular" | "large";
 }) {
   const isRightSheet = motion === "right-sheet";
+  const centerHeight = {
+    compact: "h-[min(320px,calc(100dvh-24px))]",
+    regular: "h-[min(560px,calc(100dvh-24px))]",
+    large: "h-[min(680px,calc(100dvh-24px))]",
+  }[height];
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fi-dialog-overlay fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
       <DialogPrimitive.Content
         className={cn(
           isRightSheet
-            ? "fi-sheet-right fixed inset-y-0 right-0 z-50 flex h-full w-[min(440px,calc(100vw-16px))] flex-col border-l border-border bg-surface text-ink shadow-[var(--fi-shadow)] sm:rounded-l-[12px]"
-            : "fi-dialog-center fixed top-[12vh] left-1/2 z-50 w-[min(620px,calc(100vw-24px))] -translate-x-1/2 rounded-[12px] border border-border bg-surface p-5 text-ink shadow-[var(--fi-shadow)]",
+            ? "fi-sheet-right fixed inset-y-0 right-0 z-50 flex h-dvh w-[min(440px,calc(100vw-16px))] flex-col overflow-hidden border-l border-border bg-surface text-ink shadow-[var(--fi-shadow)] sm:rounded-l-[12px]"
+            : "fi-dialog-center fixed top-1/2 left-1/2 z-50 flex w-[min(620px,calc(100vw-24px))] -translate-1/2 flex-col overflow-hidden rounded-[12px] border border-border bg-surface text-ink shadow-[var(--fi-shadow)]",
+          !isRightSheet && centerHeight,
           className,
         )}
         {...props}
@@ -32,7 +40,7 @@ export function DialogContent({
         {children}
         <DialogPrimitive.Close
           aria-label="关闭"
-          className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-[6px] text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90"
+          className="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-[6px] text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
@@ -54,7 +62,7 @@ export function DialogSheetContent({
       <DialogPrimitive.Overlay className="fi-dialog-overlay fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
       <DialogPrimitive.Content
         className={cn(
-          "fi-sheet-left fixed inset-y-0 left-0 z-50 flex w-[min(84vw,300px)] flex-col border-r border-border bg-sidebar text-ink shadow-[var(--fi-shadow)]",
+          "fi-sheet-left fixed inset-y-0 left-0 z-50 flex h-dvh w-[min(84vw,300px)] flex-col overflow-hidden border-r border-border bg-sidebar text-ink shadow-[var(--fi-shadow)]",
           className,
         )}
         {...props}
@@ -62,7 +70,7 @@ export function DialogSheetContent({
         {children}
         <DialogPrimitive.Close
           aria-label={closeLabel}
-          className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-[6px] text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90"
+          className="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-[6px] text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
@@ -90,6 +98,43 @@ export function DialogDescription({
   return (
     <DialogPrimitive.Description
       className={cn("mt-1 text-sm text-secondary", className)}
+      {...props}
+    />
+  );
+}
+
+/** 标题与操作区固定，只有正文参与滚动。 */
+export function DialogHeader({ className, ...props }: React.ComponentProps<"header">) {
+  return (
+    <header
+      data-dialog-section="header"
+      className={cn("shrink-0 border-b border-border px-5 py-4 pr-12", className)}
+      {...props}
+    />
+  );
+}
+
+export function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-dialog-section="body"
+      className={cn(
+        "app-scrollbar min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 py-4",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function DialogFooter({ className, ...props }: React.ComponentProps<"footer">) {
+  return (
+    <footer
+      data-dialog-section="footer"
+      className={cn(
+        "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface px-5 py-3",
+        className,
+      )}
       {...props}
     />
   );

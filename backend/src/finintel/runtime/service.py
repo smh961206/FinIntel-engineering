@@ -485,7 +485,9 @@ class TaskRuntime:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             attempt_no = await self._latest_attempt_no(uow.session, task_id)
             blocker = await task_delete_blocker(uow.session, task) if visible_only else None
-            contexts = await read_task_contexts(uow.session, [task]) if visible_only else {}
+            contexts = (
+                await read_task_contexts(uow.session, [task], detail=True) if visible_only else {}
+            )
             await uow.commit()
             return TaskView(
                 task=task,

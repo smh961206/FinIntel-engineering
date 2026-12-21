@@ -1,3 +1,5 @@
+import { Pagination } from "../components/Pagination";
+import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
 import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,12 +41,16 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogHeader,
+  DialogBody,
+  DialogFooter,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
 } from "../components/ui/dialog";
 import {
   controlLabels,
+  sameTaskContext,
   taskPlatform,
   taskSource,
   taskStateGroups,
@@ -116,8 +122,13 @@ function TaskListPage() {
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
   });
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
-  const items = tasksQuery.data?.pages.flatMap((page) => page.items) ?? [];
-  const uniqueItems = [...new Map(items.map((task) => [task.id, task])).values()];
+  const pagination = useCursorPagination(
+    "tasks.page",
+    JSON.stringify([state, search]),
+    tasksQuery.data?.pages.length ?? 0,
+    tasksQuery,
+  );
+  const uniqueItems = cursorPageItems(tasksQuery.data?.pages ?? [], pagination.page);
 
   const matches = uniqueItems.filter((task) => {
     const platform = task.context?.platform ?? taskPlatform(task.kind);
@@ -182,8 +193,7 @@ function TaskListPage() {
         <RefreshLine active={tasksQuery.isRefetching} />
         <div className="p-4 sm:px-5">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
-            {matches.length}
-            {tasksQuery.hasNextPage && !query ? "+" : ""}项
+            本页 {matches.length} 项
           </span>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative order-2 w-full @[700px]:w-72">
@@ -259,8 +269,12 @@ function TaskListPage() {
             <RefreshWarning query={tasksQuery} label="任务" />
             {matches.length > 0 && <TaskColumns />}
             <div className="divide-y divide-border border-t border-border">
-              {matches.map((task) => (
-                <TaskRow key={task.id} task={task} />
+              {matches.map((task, index) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  repeated={sameTaskContext(matches[index - 1], task)}
+                />
               ))}
               {!matches.length && !query && !state ? (
                 <EmptyState
@@ -280,29 +294,7 @@ function TaskListPage() {
                 )
               )}
             </div>
-            {(tasksQuery.hasNextPage || query) && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
-                <span>
-                  {query ? `匹配 ${matches.length} 项` : `已加载 ${uniqueItems.length} 项`}
-                </span>
-                {tasksQuery.isFetchNextPageError && (
-                  <span role="alert" className="text-danger">
-                    更多任务加载失败
-                  </span>
-                )}
-                {tasksQuery.hasNextPage && (
-                  <Button
-                    size="compact"
-                    disabled={tasksQuery.isFetching}
-                    loading={tasksQuery.isFetchingNextPage}
-                    loadingLabel="加载中"
-                    onClick={() => void tasksQuery.fetchNextPage()}
-                  >
-                    {tasksQuery.isFetchNextPageError ? "重试加载" : "加载更多"}
-                  </Button>
-                )}
-              </div>
-            )}
+            <Pagination {...pagination.controls} />
           </>
         )}
       </section>
@@ -423,18 +415,22 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                   <span className="@max-[32rem]:sr-only">{confirmLabel}</span>
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-md">
-                <DialogTitle>{confirmLabel}任务？</DialogTitle>
-                <DialogDescription className="break-all">
-                  {terminal
-                    ? "将从 " + task.kind + " 阶段使用最新配置创建新任务，原任务记录会保留。"
-                    : "将请求停止当前任务。已经执行的操作无法撤回。"}
-                </DialogDescription>
-                <div className="my-4 rounded-lg bg-surface-muted p-3 text-sm">
-                  <p className="break-all font-medium">{taskTitle(task.kind)}</p>
-                  <p className="mt-1 break-all font-mono text-xs text-muted">{task.id}</p>
-                </div>
-                <div className="flex justify-end gap-2">
+              <DialogContent height="compact" className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle>{confirmLabel}任务？</DialogTitle>
+                </DialogHeader>
+                <DialogBody>
+                  <DialogDescription className="break-all">
+                    {terminal
+                      ? "将从 " + task.kind + " 阶段使用最新配置创建新任务，原任务记录会保留。"
+                      : "将请求停止当前任务。已经执行的操作无法撤回。"}
+                  </DialogDescription>
+                  <div className="my-4 rounded-lg bg-surface-muted p-3 text-sm">
+                    <p className="break-all font-medium">{taskTitle(task.kind)}</p>
+                    <p className="mt-1 break-all font-mono text-xs text-muted">{task.id}</p>
+                  </div>
+                </DialogBody>
+                <DialogFooter>
                   <DialogClose asChild>
                     <Button>返回</Button>
                   </DialogClose>
@@ -447,7 +443,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                       确认{confirmLabel}
                     </Button>
                   </DialogClose>
-                </div>
+                </DialogFooter>
               </DialogContent>
             </Dialog>
             <DeleteRecord
@@ -487,18 +483,16 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           操作失败：{problemText(action.error)}
         </p>
       )}
-      <div className="relative grid items-stretch gap-4 @4xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)]">
+      <div className="relative grid items-start gap-4 @4xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)]">
         <RefreshLine active={action.isPending || taskQuery.isRefetching} />
-        <TaskContent task={task} />
-        <TaskSummary task={task} />
-      </div>
-      <div className="grid items-stretch gap-4 @4xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)]">
-        <div className="order-2 flex min-w-0 @4xl:order-1">
+        <div className="min-w-0 space-y-4">
+          <TaskContent task={task} />
+          <TaskOutputs task={task} />
+        </div>
+        <div className="min-w-0 space-y-4">
+          <TaskSummary task={task} />
           <ExecutionHistory taskId={task.id} />
         </div>
-        <aside className="order-1 flex min-w-0 @4xl:order-2" aria-label="任务产出与信息">
-          <TaskOutputs task={task} />
-        </aside>
       </div>
     </div>
   );

@@ -24,7 +24,12 @@ from finintel.db.models import AgentRun, AuditLog, ProviderConfig, Setting, Task
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker, load_managed_providers
 from finintel.runtime.config import load_runtime_config
-from finintel.secret_store.crypto import AADContext, CredentialCipher
+from finintel.secret_store.crypto import (
+    AADContext,
+    CredentialCipher,
+    CredentialDecryptionError,
+    EncryptedSecret,
+)
 from finintel.secret_store.keys import KeyMaterial, KeyRing, KeyRingDocument
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -95,7 +100,7 @@ async def scenario(tmp_path: Path) -> None:
         )
     )
 
-    async def start(settings: DeploymentSettings, *, build: bool = True):
+    async def start(settings: DeploymentSettings, *, build: bool = True) -> tuple[object, ...]:
         asr, flash, reading, versions, shared = await load_managed_providers(
             database, cipher, settings
         )
@@ -189,12 +194,12 @@ async def scenario(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="旧服务密钥不一致"):
             await start(deployment, build=False)
         async with database.session_factory.begin() as db:
-            row = await db.scalar(
+            flash_row = await db.scalar(
                 select(Setting).where(
                     Setting.key == "external_services.runtime.deepseek.flash.published"
                 )
             )
-            assert row is not None
+            assert flash_row is not None
             ref = uuid4()
             envelope = (
                 cipher.seal(
@@ -204,13 +209,90 @@ async def scenario(tmp_path: Path) -> None:
                 .to_storage()
                 .decode()
             )
-            row.value = {**row.value, "credential_ref": str(ref), "envelope": envelope}
+            flash_row.value = {**flash_row.value, "credential_ref": str(ref), "envelope": envelope}
         migrated = await start(deployment)
         assert migrated == initial
 
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
+            path = "/external-services/financial-credentials"
+            states = (await client.get(path)).json()
+            assert {v["provider"]: v["revision"] for v in states} == {
+                "hithink": 0,
+                "tushare": 0,
+                "longbridge": 0,
+            }
+            for provider, fields in (
+                ("hithink", {"API Key": "fixture-fin-a"}),
+                ("tushare", {"Pro Token": "fixture-fin-b"}),
+                (
+                    "longbridge",
+                    {
+                        "App Key": "fixture-fin-c",
+                        "App Secret": "fixture-fin-d",
+                        "Access Token": "fixture-fin-e",
+                    },
+                ),
+            ):
+                payload = {"provider": provider, "base_revision": 0, "fields": fields}
+                headers = {"Idempotency-Key": str(uuid4())}
+                saved = await client.post(path, json=payload, headers=headers)
+                assert saved.status_code == 200
+                assert saved.json()["revision"] == 1
+                assert "fixture-fin" not in saved.text
+                assert (
+                    await client.post(path, json=payload, headers=headers)
+                ).json() == saved.json()
+                assert (
+                    await client.post(path, json=payload, headers={"Idempotency-Key": str(uuid4())})
+                ).status_code == 409
+                async with database.session() as db:
+                    stored = await db.scalar(
+                        select(Setting).where(
+                            Setting.key == f"external_services.credentials.{provider}.published"
+                        )
+                    )
+                    assert stored
+                    assert "fixture-fin" not in json.dumps(stored.value)
+                    ref = stored.value["credential_ref"]
+                    encrypted = EncryptedSecret.from_storage(stored.value["envelope"].encode())
+                    assert (
+                        json.loads(
+                            cipher.open(
+                                encrypted, AADContext(install, ref, f"external-provider:{provider}")
+                            )
+                        )
+                        == fields
+                    )
+                    with pytest.raises(CredentialDecryptionError):
+                        cipher.open(
+                            encrypted, AADContext(install, ref, "external-provider:deepseek")
+                        )
+            bad = {
+                "provider": "longbridge",
+                "base_revision": 1,
+                "fields": {"App Key": "incomplete"},
+            }
+            assert (
+                await client.post(path, json=bad, headers={"Idempotency-Key": str(uuid4())})
+            ).status_code == 422
+            rotation = {
+                "provider": "tushare",
+                "base_revision": 1,
+                "fields": {"Pro Token": "fixture-fin-rotated"},
+            }
+            assert (
+                await client.post(path, json=rotation, headers={"Idempotency-Key": str(uuid4())})
+            ).status_code == 200
+            results = await client.get(path)
+            assert "fixture-fin" not in results.text
+            assert "envelope" not in results.text
+            assert {v["provider"]: v["revision"] for v in results.json()} == {
+                "hithink": 1,
+                "tushare": 2,
+                "longbridge": 1,
+            }
             response = await client.get("/external-services/runtime-config")
             assert response.status_code == 200
             assert "envelope" not in response.text
@@ -218,7 +300,9 @@ async def scenario(tmp_path: Path) -> None:
             config = {item["key"]: item for item in response.json()}
             assert all(item["loaded_revision"] == 1 for item in config.values())
 
-            async def publish(key: str, body: dict, idem: str | None = None):
+            async def publish(
+                key: str, body: dict[str, object], idem: str | None = None
+            ) -> httpx.Response:
                 return await client.post(
                     f"/external-services/runtime-config/{key}",
                     json=body,
@@ -278,6 +362,7 @@ async def scenario(tmp_path: Path) -> None:
                 )
             ).status_code == 409
 
+            assert isinstance(rotated["values"], dict)
             bad = {
                 **rotated,
                 "base_revision": 2,
@@ -442,6 +527,7 @@ async def scenario(tmp_path: Path) -> None:
                         select(AuditLog.changes).where(
                             AuditLog.operation.in_(
                                 (
+                                    "external_services.financial_credential_published",
                                     "external_services.runtime_published",
                                     "external_services.deepseek_credential_published",
                                 )
@@ -450,6 +536,7 @@ async def scenario(tmp_path: Path) -> None:
                     )
                 )
                 serialized = json.dumps(audit, default=str)
+                assert "fixture-fin" not in serialized
                 assert "fixture-new-shared" not in serialized
                 assert "fixture-per-service" not in serialized
                 assert "envelope" not in serialized

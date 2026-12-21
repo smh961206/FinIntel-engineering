@@ -1,4 +1,4 @@
-"""录制短事务。外层必须持有传给 FFmpeg 的同一博主排他锁。"""
+"""录制短事务。外层必须持有传给 FFmpeg 的同一平台账号排他锁。"""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -174,7 +174,7 @@ async def _sealed_end(db: AsyncSession, session_id: UUID) -> int | None:
 
 
 class PgLeaseStore:
-    """每博主保留租约行，释放只缩短到期时间，接管递增 fence。"""
+    """每平台账号保留租约行，释放只缩短到期时间，接管递增 fence。"""
 
     def __init__(
         self,
@@ -360,6 +360,18 @@ class PgLeaseStore:
             now: datetime = (await db.execute(select(func.clock_timestamp()))).scalar_one()
             return max(0, (now - origin) // timedelta(milliseconds=1))
 
+    async def lock_scope(self, creator_id: UUID, session_id: UUID) -> UUID:
+        async with self.database.session() as db:
+            account_id = await db.scalar(
+                select(LiveSession.account_id).where(
+                    LiveSession.id == session_id,
+                    LiveSession.creator_id == creator_id,
+                )
+            )
+            if account_id is None:
+                raise LeaseConflict("录制场次归属不符")
+            return account_id
+
     async def recovery_point(self, creator_id: UUID, session_id: UUID) -> int | None:
         """只读合成场次的最后可恢复偏移。接管时仍须重新检查文件锁、租约和起点。"""
         async with self.database.session() as db:
@@ -371,14 +383,15 @@ class PgLeaseStore:
                     or_(
                         select(RecordingLease.id)
                         .where(
-                            RecordingLease.creator_id == creator_id,
+                            RecordingLease.account_id == live.account_id,
                             RecordingLease.expires_at > func.clock_timestamp(),
                         )
                         .exists(),
                         select(RecordingRun.id)
                         .join(LiveSession, LiveSession.id == RecordingRun.session_id)
                         .where(
-                            LiveSession.creator_id == creator_id, RecordingRun.ended_at.is_(None)
+                            LiveSession.account_id == live.account_id,
+                            RecordingRun.ended_at.is_(None),
                         )
                         .exists(),
                     ),
@@ -402,6 +415,10 @@ class PgLeaseStore:
                 or live.platform_state != "LIVE"
             ):
                 raise LeaseConflict("博主或直播场次不可录制")
+            if info.get("lock_account_id") is not None and info["lock_account_id"] != str(
+                live.account_id
+            ):
+                raise LeaseConflict("录制锁账号不匹配")
             if await db.scalar(
                 select(RecordingRun.id).where(
                     RecordingRun.session_id == session_id,
@@ -411,7 +428,7 @@ class PgLeaseStore:
                 raise LeaseConflict("用户已停止本场录制")
             lease = await db.scalar(
                 select(RecordingLease)
-                .where(RecordingLease.creator_id == creator_id)
+                .where(RecordingLease.account_id == live.account_id)
                 .with_for_update()
             )
             now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
@@ -420,7 +437,7 @@ class PgLeaseStore:
             if await db.scalar(
                 select(RecordingRun.id)
                 .join(LiveSession, LiveSession.id == RecordingRun.session_id)
-                .where(LiveSession.creator_id == creator_id, RecordingRun.ended_at.is_(None))
+                .where(LiveSession.account_id == live.account_id, RecordingRun.ended_at.is_(None))
                 .limit(1)
             ):
                 raise LeaseConflict("旧录制尚未对账")
@@ -600,7 +617,7 @@ class PgLeaseStore:
                 ):
                     raise LeaseConflict("该场次已使用试录机会")
             if not lease:
-                lease = RecordingLease(creator_id=creator_id, fence=0)
+                lease = RecordingLease(creator_id=creator_id, account_id=live.account_id, fence=0)
                 db.add(lease)
             ticket = Ticket(
                 creator_id, session_id, uuid4(), (number or 0) + 1, lease.fence + 1, trial
@@ -629,7 +646,10 @@ class PgLeaseStore:
         async with self.database.session() as db, db.begin():
             lease = await db.scalar(
                 select(RecordingLease)
-                .where(RecordingLease.creator_id == ticket.creator_id)
+                .where(
+                    RecordingLease.session_id == ticket.session_id,
+                    RecordingLease.creator_id == ticket.creator_id,
+                )
                 .with_for_update()
             )
             run = await db.get(RecordingRun, ticket.run_id, with_for_update=True)

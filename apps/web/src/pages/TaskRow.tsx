@@ -13,21 +13,21 @@ import {
 } from "./taskPresentation";
 
 const desktopColumns =
-  "@[960px]:grid-cols-[minmax(9.75rem,1.05fr)_minmax(10.5rem,2fr)_minmax(8.75rem,1.05fr)_minmax(6.75rem,.8fr)_8.5rem_7.75rem_1rem]";
+  "@[1024px]:grid-cols-[minmax(10rem,1fr)_minmax(8.5rem,.85fr)_minmax(8rem,.9fr)_minmax(13rem,2fr)_8.5rem_7.75rem_1rem]";
 
 export function TaskColumns() {
   return (
     <div
       aria-hidden
       className={cn(
-        "hidden gap-3 border-t border-border bg-surface-muted/45 px-5 py-2.5 text-xs font-medium text-secondary @[960px]:grid @[960px]:gap-x-2.5",
+        "hidden gap-3 border-t border-border bg-surface-muted/45 px-5 py-2.5 text-xs font-medium text-secondary @[1024px]:grid @[1024px]:gap-x-2.5",
         desktopColumns,
       )}
     >
       <span>任务</span>
       <span>关联内容</span>
       <span>处理范围</span>
-      <span>执行情况</span>
+      <span>实际结果 / 进度</span>
       <span>最近更新</span>
       <span>状态</span>
       <span />
@@ -98,11 +98,11 @@ function TaskField({
   return (
     <span
       className={cn(
-        "grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 @[600px]:grid-cols-1 @[960px]:block",
+        "grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 @[600px]:grid-cols-1 @[1024px]:block",
         className,
       )}
     >
-      <span className="text-xs text-muted @[960px]:sr-only">{label}</span>
+      <span className="text-xs text-muted @[1024px]:sr-only">{label}</span>
       <span
         className="line-clamp-2 min-w-0 break-words text-xs leading-5 text-secondary"
         title={value}
@@ -129,25 +129,28 @@ function TaskField({
   );
 }
 
-export function TaskRow({ task }: { task: Task }) {
+export function TaskRow({ task, repeated = false }: { task: Task; repeated?: boolean }) {
   const control = terminalTaskStates.includes(task.state) ? "none" : task.control;
   const title = taskTitle(task.kind);
   const source = taskSource(task);
   const context = task.context;
+  const terminal = terminalTaskStates.includes(task.state);
+  const showProgress = !terminal || (task.progress !== null && task.progress < 1);
   const subject = context?.content_title || (task.content_id ? "关联内容名称未获取" : "未关联内容");
   return (
     <Link
       to={"/tasks/" + task.id}
+      title={repeated ? [title, subject, source].filter(Boolean).join(" · ") : undefined}
       className={cn(
-        "group grid grid-cols-[2.25rem_minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors hover:bg-surface-muted/65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5 @[960px]:gap-x-2.5",
+        "group grid grid-cols-[2.25rem_minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors hover:bg-surface-muted/65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5 @[1024px]:gap-x-2.5",
         desktopColumns,
       )}
     >
-      <span className="col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-3 @[960px]:col-span-1">
-        <TaskIcon kind={task.kind} platform={context?.platform} />
+      <span className="col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-3 @[1024px]:col-span-1">
+        {!repeated && <TaskIcon kind={task.kind} platform={context?.platform} />}
         <span className="grid min-w-0 gap-1">
           <span
-            className="truncate font-semibold group-hover:text-accent"
+            className={repeated ? "sr-only" : "truncate font-semibold group-hover:text-accent"}
             title={title === task.kind ? title : `${title} · ${task.kind}`}
           >
             {title}
@@ -157,52 +160,76 @@ export function TaskRow({ task }: { task: Task }) {
           </span>
         </span>
       </span>
-      <span className="col-span-3 col-start-2 row-start-2 grid min-w-0 gap-2 @[600px]:grid-cols-2 @[960px]:contents">
-        <TaskField
-          label="关联内容"
-          value={subject}
-          secondary={source}
-          className="@[960px]:col-start-2 @[960px]:row-start-1"
-        />
+      <span className="col-span-3 col-start-2 row-start-2 grid min-w-0 gap-2 @[600px]:grid-cols-2 @[1024px]:contents">
+        {repeated ? (
+          <span className="sr-only">
+            {subject} {source}
+          </span>
+        ) : (
+          <TaskField
+            label="关联内容"
+            value={subject}
+            secondary={source}
+            className="@[1024px]:col-start-2 @[1024px]:row-start-1"
+          />
+        )}
         <TaskField
           label="处理范围"
           value={context?.scope || "—"}
           split
-          className="tabular-nums @[960px]:col-start-3 @[960px]:row-start-1"
+          className="tabular-nums @[1024px]:col-start-3 @[1024px]:row-start-1"
         />
       </span>
-      <span className="col-span-3 col-start-2 row-start-3 flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums @[960px]:col-span-1 @[960px]:col-start-4 @[960px]:row-start-1 @[960px]:grid @[960px]:gap-1">
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-          <span className="font-medium text-ink">{taskProgressLabel(task)}</span>
-          <span className="text-xs text-muted">{taskAttemptLabel(task.attempt_no)}</span>
-        </span>
+      <span className="col-span-3 col-start-2 row-start-3 flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums @[1024px]:col-span-1 @[1024px]:col-start-4 @[1024px]:row-start-1 @[1024px]:grid @[1024px]:gap-1">
+        {context?.result_preview && (
+          <span
+            className="line-clamp-2 break-words text-sm leading-5 text-ink"
+            title={context.result_preview}
+          >
+            {context.result_preview}
+          </span>
+        )}
         {context?.result_summary && (
           <span
             className="line-clamp-2 break-words text-xs text-secondary"
             title={context.result_summary}
           >
-            {context.result_summary}
+            {context.result_summary === "采纳 0 处校对修改"
+              ? "本次未采纳校对修改"
+              : context.result_summary}
+          </span>
+        )}
+        {showProgress && (
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+            <span className="font-medium text-ink">{taskProgressLabel(task)}</span>
+            {!terminal && task.attempt_no > 0 && (
+              <span className="text-xs text-muted">{taskAttemptLabel(task.attempt_no)}</span>
+            )}
           </span>
         )}
         {context?.simulated === true && <span className="text-xs text-muted">模拟结果</span>}
-        {!context?.result_summary && task.result_version_ids.length > 0 && (
+        {terminal && !context?.result_preview && !context?.result_summary && (
           <span className="text-xs text-secondary">
-            {task.result_version_ids.length} 个结果版本
+            {task.result_version_ids.length > 0
+              ? `${task.result_version_ids.length} 个已登记结果版本`
+              : task.result_resource_url
+                ? "已登记结果资源"
+                : "暂无已登记结果"}
           </span>
         )}
       </span>
-      <span className="col-span-3 col-start-2 row-start-4 min-w-0 text-xs tabular-nums text-secondary @[960px]:col-span-1 @[960px]:col-start-5 @[960px]:row-start-1">
-        <span className="mr-2 text-muted @[960px]:sr-only">最近更新</span>
+      <span className="col-span-3 col-start-2 row-start-4 min-w-0 text-xs tabular-nums text-secondary @[1024px]:col-span-1 @[1024px]:col-start-5 @[1024px]:row-start-1">
+        <span className="mr-2 text-muted @[1024px]:sr-only">最近更新</span>
         <time dateTime={task.updated_at} title="最近更新">
           {formatBeijingTime(task.updated_at)}
         </time>
       </span>
-      <span className="col-start-3 row-start-1 flex min-w-0 items-center justify-end @[960px]:col-start-6 @[960px]:justify-start">
+      <span className="col-start-3 row-start-1 flex min-w-0 items-center justify-end @[1024px]:col-start-6 @[1024px]:justify-start">
         <TaskStatusBadge state={task.state} control={control} />
       </span>
       <ChevronRight
         aria-hidden
-        className="col-start-4 row-start-1 size-4 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent @[960px]:col-start-7"
+        className="col-start-4 row-start-1 size-4 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent @[1024px]:col-start-7"
       />
     </Link>
   );
