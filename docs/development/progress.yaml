@@ -1,4 +1,9 @@
 version: '2.25'
+workspace_release_sR1cvP:
+  scope: M1-02、M1-03。2026-12-21 门禁放行后统一提交 7671bf7，六个应用服务使用同一 Git 树。提交后的并行编辑不在发布范围。
+  checks: 改动 Python 文件 Ruff、pytest 的 test_deepseek_asr、test_recording_mapping、test_transcription_recording、test_live_maintenance、test_input_recovery、test_spool_tail_recovery、test_recording_rolling 共 53 项，scripts/validate_runtime_contracts.py 离线检查、tsc --noEmit 和 vite build 均退出 0。未验收真实付费调用与历史场次修复。
+  gate: 李大霄抖音录制于北京时间 22:13:32 结束。逐服务复查均无受保护对象，未使用豁免。22:17:13 至 22:22:28 未发现录制运行开始或结束。Worker 更新前一项校对租约过期超过 15 分钟，未见关联模型运行或在途预留。
+  release: data/releases/full-sR1cvP 下 release.py check 和 deploy 依次更新 collector、auth-egress、scheduler、worker、api、web，只更换只读挂载，数据库保持 m301_0001。七服务健康，verify.py 退出 0，健康接口与首页 200，40 份 JS/CSS 与构建一致。回滚需重新通过门禁，使用对应服务的 prior.json 参数文件逐个恢复。
 workspace_release_QBs8Ea:
   scope: M0-05、M1-03、M1-04、M1-06、M1-07、M1-08、M3-01。统一任务中心、直播处理、调用记录、总览与设置，纳入 9a966b0。后续总结历史接口另行开发。
   checks: Web 的 pnpm api:check、pnpm build、pnpm test --maxWorkers=2 --testTimeout=20000 退出 0，433 项通过，原 5 秒超时一项。后端 ruff check src tests 和 python -m pytest -q tests --ignore=tests/integration --tb=short 退出 0，1276 项通过。补齐语音起点查询测试数据，独立快照契约与录制读取 76 项通过。
