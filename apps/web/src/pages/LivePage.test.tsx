@@ -1584,6 +1584,32 @@ it("按服务端全量筛选结果刷新直播总页数，筛选后不沿用上�
   expect(requests.at(-1)?.has("cursor")).toBe(false);
 });
 
+it("总结读取失败时保留错误，空结果仅提供已有内容的入口", async () => {
+  const user = userEvent.setup();
+  const closed: ApiSchemas["LiveSession"] = {
+    ...session,
+    platform_state: "OFFLINE",
+    session_state: "CLOSED",
+    ended_at: "2026-12-17T01:00:00Z",
+  };
+  const props = { session: closed, timeline: null, segments: [] };
+  const { rerender } = render(<LiveWorkbench {...props} failures={{ summary: "读取失败" }} />);
+  await user.click(screen.getByRole("button", { name: /总结/ }));
+  const panel = within(screen.getByRole("region", { name: "整场总结" }));
+  expect(panel.getByText("读取失败")).toBeVisible();
+  expect(panel.queryByText("暂无整场总结")).toBeNull();
+  rerender(<LiveWorkbench {...props} />);
+  expect(panel.getByRole("heading", { name: "暂无整场总结" })).toBeVisible();
+  expect(panel.queryByRole("button")).toBeNull();
+  rerender(<LiveWorkbench {...props} timeline={timeline} segments={[first]} />);
+  await user.click(panel.getByRole("button", { name: "查看时间轴" }));
+  expect(screen.getByRole("button", { name: "时间轴" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: "总结" }));
+  rerender(<LiveWorkbench {...props} segments={[first]} />);
+  await user.click(panel.getByRole("button", { name: "查看逐字稿" }));
+  expect(screen.getByRole("region", { name: "逐字稿" })).toBeVisible();
+});
+
 it("仅下播后出现总结，支持键盘切换、冻结原稿搜索和场次隔离", async () => {
   const user = userEvent.setup();
   const closed: ApiSchemas["LiveSession"] = {

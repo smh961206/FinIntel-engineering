@@ -1192,7 +1192,21 @@ export function LiveWorkbench({
                   </p>
                 ) : !summary ? (
                   failures?.summary ? null : (
-                    <p className="p-5 text-sm text-muted">本场尚无可读取的整场总结。</p>
+                    <ReadingPlaceholder
+                      icon={FileText}
+                      title="暂无整场总结"
+                      description={aiHint ?? "总结发布后，可在这里查看本场要点和引用原文。"}
+                    >
+                      {topics.length > 0 ? (
+                        <Button size="compact" onClick={() => switchPanel("时间轴")}>
+                          查看时间轴 <ArrowRight aria-hidden />
+                        </Button>
+                      ) : lines.length > 0 ? (
+                        <Button size="compact" onClick={() => switchPanel("逐字稿")}>
+                          查看逐字稿 <ArrowRight aria-hidden />
+                        </Button>
+                      ) : null}
+                    </ReadingPlaceholder>
                   )
                 ) : summary.session_id !== session.id ||
                   summary.content_id !== session.content_id ? (
