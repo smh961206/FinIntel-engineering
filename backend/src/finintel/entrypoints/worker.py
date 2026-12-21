@@ -55,6 +55,8 @@ from finintel.runtime.bootstrap import (
     runtime_config_from_environment,
 )
 from finintel.runtime.config import RuntimeConfig
+from finintel.runtime.queue import ProcrastinateGateway
+from finintel.runtime.recovery import RecoveryManager
 from finintel.runtime.worker import RuntimeWorkerApp, build_runtime_worker
 from finintel.secret_store.crypto import CredentialCipher
 from finintel.timeline import TimelineHandler
@@ -492,6 +494,12 @@ async def run_worker() -> None:
                 worker.runtime,
                 stack.providers,
                 context.settings.deployment.media_dir,
+                recovery=RecoveryManager(
+                    context.database,
+                    worker.runtime,
+                    ProcrastinateGateway(queue_database_url(context.settings), app=worker.app),
+                    dispatch_reconcile_seconds=config.queues.limits.dispatch_reconcile_seconds,
+                ),
                 analysis=AnalysisHandler(stack, deployment.analysis_pilot)
                 if deployment.analysis_pilot
                 else None,

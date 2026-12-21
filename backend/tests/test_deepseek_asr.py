@@ -229,3 +229,45 @@ def test_packet_span_uses_pts(monkeypatch: pytest.MonkeyPatch, rate: int, count:
     packets[10]["pts"] = 12345 + round(10 * ticks) + 900
     with pytest.raises(ValueError, match="缺口"):
         _audio_span((b"fixture",))
+
+
+@pytest.mark.parametrize("jump_ticks", [-1970, 195548])
+def test_aac_single_clock_jump(monkeypatch: pytest.MonkeyPatch, jump_ticks: int) -> None:
+    from finintel.recording.dispatch import _packet_clock
+
+    ticks = Fraction(1024 * 90000, 44100)
+    packets = [
+        {
+            "pts": round(i * ticks) + (jump_ticks if i >= 112 else 0),
+            "duration": int(ticks),
+            "flags": "K_",
+            "data_hash": str(i),
+        }
+        for i in range(191)
+    ]
+    stream = {"time_base": "1/90000", "codec_name": "aac", "sample_rate": "44100"}
+
+    def probe(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(
+            [], 0, json.dumps({"streams": [stream], "packets": packets}).encode(), b""
+        )
+
+    monkeypatch.setattr(subprocess, "run", probe)
+    clock = _packet_clock((b"fixture",))
+    assert clock.boundary == 112
+    assert clock.cut_ms == 2601
+    assert abs(clock.pcm_span - Fraction(191 * 1024, 44100)) < Fraction(3, 90000)
+    assert clock.end - clock.first == clock.pcm_span + clock.jump
+    for key, value in (
+        ("flags", "C"),
+        ("data_hash", "111"),
+        ("pts", packets[111]["pts"]),
+        ("duration", 2000),
+    ):
+        with monkeypatch.context() as ctx:
+            ctx.setitem(packets[112], key, value)
+            with pytest.raises(ValueError, match="真实音轨"):
+                _packet_clock((b"fixture",))
+    stream["codec_name"] = "mp3"
+    with pytest.raises(ValueError, match="真实音轨"):
+        _packet_clock((b"fixture",))

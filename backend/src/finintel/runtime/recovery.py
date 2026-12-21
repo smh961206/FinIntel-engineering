@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 
 from finintel.db.invariants import task_and_outbox
-from finintel.db.models import Task, TaskAttempt
+from finintel.db.models import AgentRun, Task, TaskAttempt
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.runtime.events import DomainEventWriter
@@ -52,8 +52,10 @@ class RecoveryManager:
         self.dispatch_reconcile_seconds = dispatch_reconcile_seconds
         self.events = event_writer or DomainEventWriter()
 
-    async def recover_expired_leases(self, *, limit: int = 100) -> tuple[int, int, int, int, int]:
-        candidates = await self._expired_attempt_candidates(limit)
+    async def recover_expired_leases(
+        self, *, limit: int = 100, task_id: uuid.UUID | None = None, live_only: bool = False
+    ) -> tuple[int, int, int, int, int]:
+        candidates = await self._expired_attempt_candidates(limit, task_id, live_only)
         recovered = safe_retries = unknown_holds = cancelled = paused = 0
         for task_id, attempt_id in candidates:
             async with UnitOfWork(self.database.session_factory) as uow:
@@ -80,6 +82,23 @@ class RecoveryManager:
                 if attempt.lease_expires_at is None or attempt.lease_expires_at > now:
                     continue
                 side_effect_state = self._side_effect_state(task, attempt)
+                if (
+                    task.kind == "live_segment.correct"
+                    and task.input_manifest.get("runtime_handler") == "live_correct_real"
+                ):
+                    # 正式校对必须先提交 AgentRun，再预留、标记 submitted 和外呼。
+                    # 同一业务任务所有尝试都未建模型运行，才允许恢复尚未发出的请求。
+                    sent = await uow.session.scalar(
+                        select(AgentRun.id)
+                        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                        .where(TaskAttempt.task_id == task.id)
+                        .limit(1)
+                    )
+                    side_effect_state = correction_effect(task, attempt, sent is not None)
+                    task.result_manifest = {
+                        **task.result_manifest,
+                        "side_effect_state": side_effect_state,
+                    }
                 if task.kind == "live_segment.asr":
                     side_effect_state = await recover_asr_effect(uow.session, task, attempt)
                     task.result_manifest = {
@@ -215,6 +234,8 @@ class RecoveryManager:
     async def _expired_attempt_candidates(
         self,
         limit: int,
+        task_id: uuid.UUID | None = None,
+        live_only: bool = False,
     ) -> list[tuple[uuid.UUID, uuid.UUID]]:
         async with UnitOfWork(self.database.session_factory) as uow:
             rows = (
@@ -226,6 +247,22 @@ class RecoveryManager:
                         TaskAttempt.state == AttemptState.RUNNING.value,
                         TaskAttempt.lease_expires_at.is_not(None),
                         TaskAttempt.lease_expires_at <= func.clock_timestamp(),
+                        *([Task.id == task_id] if task_id else []),
+                        *(
+                            [
+                                Task.kind.in_(
+                                    (
+                                        "live_segment.asr",
+                                        "live_segment.correct",
+                                        "transcript.reading_layout",
+                                        "live.topics",
+                                        "live.summary",
+                                    )
+                                )
+                            ]
+                            if live_only
+                            else []
+                        ),
                     )
                     .order_by(TaskAttempt.lease_expires_at, Task.id)
                     .limit(limit)
@@ -309,3 +346,15 @@ class RecoveryManager:
 
 
 __all__ = ["RecoveryManager", "RecoveryReport"]
+
+
+def correction_effect(task: Task, attempt: TaskAttempt, has_run: bool) -> str:
+    """无调用证据与未决副作用分开。旧代过期后，提交外呼标记仍须通过 fence。"""
+    if (
+        has_run
+        or TaskRuntime._unknown_effect(task)
+        or task.result_manifest.get("side_effect_state") not in (None, "none", "not_sent")
+        or (attempt.error or {}).get("side_effect_state") not in (None, "none", "not_sent")
+    ):
+        return "unknown"
+    return "not_sent"

@@ -12,6 +12,7 @@ from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPi
 from finintel.live_policy import Stage, eligible_page
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
+from finintel.runtime.recovery import RecoveryManager
 from finintel.runtime.service import TaskRuntime
 from finintel.timeline import Batch
 from finintel.timeline.analysis import AnalysisHandler
@@ -77,6 +78,7 @@ async def live_maintenance(
     root: Path,
     *,
     analysis: AnalysisHandler | None = None,
+    recovery: RecoveryManager | None = None,
     samples: tuple[Batch, ...] = (),
     corrections: tuple[CorrectionSample, ...] = (),
     entities: tuple[EntitySample, ...] = (),
@@ -129,6 +131,12 @@ async def live_maintenance(
         "index": lambda after: index_page(runtime, after=after),
         "reports": lambda after: schedule_page(runtime, after=after),
     }
+    if recovery is not None:
+
+        async def leases(_: UUID | None) -> None:
+            await recovery.recover_expired_leases(limit=8, live_only=True)
+
+        stages["expired-leases"] = leases
     if account_mode:
         if (
             next_live
@@ -255,7 +263,12 @@ async def live_maintenance(
                 _poll(
                     name,
                     scan,
-                    interval={"topics": 15, "summary": 30, "reading-layout": 10}.get(name, 1),
+                    interval={
+                        "expired-leases": 15,
+                        "topics": 15,
+                        "summary": 30,
+                        "reading-layout": 10,
+                    }.get(name, 1),
                 ),
                 name=f"live-{name}",
             )
