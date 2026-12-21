@@ -1,6 +1,7 @@
 """使用 pnpm build 生成的静态资源和合成接口响应验证任务列表。"""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -8,8 +9,10 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from sticky_checks import check_columns
+
 web = Path(__file__).resolve().parents[1]
-bundle = web / "dist"
+bundle = Path(os.environ.get("FININTEL_UI_BUNDLE", web / "dist")).resolve()
 fixtures = json.loads(
     subprocess.check_output(
         [
@@ -119,7 +122,7 @@ def verify(browser, width: int, height: int) -> None:
         time_range = rows.first.get_by_text("28:31 – 29:01", exact=True)
         expect(time_range).to_be_visible()
         assert time_range.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-        if width >= 1440:
+        if width >= 1280:
             assert rows.first.evaluate("el => el.offsetHeight <= 68")
             assert rows.first.locator("time").evaluate("""el => {
               const label = [...el.closest("section").querySelectorAll('[aria-hidden="true"] span')]
@@ -128,6 +131,24 @@ def verify(browser, width: int, height: int) -> None:
             }""")
 
     check_layout()
+    if width >= 1280:
+        check_columns(panel.locator(".column-heading").first)
+    # 临时加长列表，分别验证吸顶和矮屏退回自然滚动。
+    toolbar = panel.locator(".list-toolbar").filter(has=page.get_by_label("搜索任务"))
+    assert toolbar.evaluate("""bar => {
+      const workspace = document.getElementById("app-workspace");
+      const spacer = document.createElement("div");
+      spacer.style.height = "150vh";
+      bar.after(spacer);
+      workspace.scrollTop = 400;
+      const delta = bar.getBoundingClientRect().top - workspace.getBoundingClientRect().top;
+      workspace.scrollTop = 0;
+      spacer.remove();
+      return Math.abs(delta) < 1;
+    }""")
+    page.set_viewport_size({"width": width, "height": 400})
+    expect(toolbar).to_have_css("position", "static")
+    page.set_viewport_size({"width": width, "height": height})
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"tasks-{width}.png")
     group.click()
@@ -135,6 +156,8 @@ def verify(browser, width: int, height: int) -> None:
     panel.get_by_role("button", name="平铺").click()
     expect(rows).to_have_count(6)
     check_layout()
+    if width >= 1280:
+        check_columns(panel.locator(".column-heading").first)
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"flat-{width}.png")
     page.reload()
@@ -162,6 +185,7 @@ if __name__ == "__main__":
             for width, height in [
                 (1440, 900),
                 (1280, 800),
+                (1024, 768),
                 (768, 1024),
                 (390, 844),
                 (320, 640),

@@ -1,11 +1,14 @@
 """使用独立构建和合成响应检查系统设置及外部服务管理的桌面/手机布局。"""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Browser, Route, expect, sync_playwright
+
+from sticky_checks import check_columns
 
 WEB = Path(__file__).resolve().parents[1]
 MODEL_ID = "00000000-0000-4000-8000-000000000091"
@@ -112,7 +115,36 @@ def verify(browser: Browser, width: int, height: int) -> None:
             "daily_limit": "2.00",
             "monthly_limit": "10.00",
         },
-        "recent_usage": [],
+        "scenes": [
+            {
+                "code": "PT-025",
+                "name": "实时财经逐字稿候选校对",
+                "integration": "pilot",
+                "vision": False,
+                "defaults": {
+                    "model": "flash",
+                    "thinking": False,
+                    "max_tokens": 2500,
+                    "timeout_seconds": 45,
+                    "upgrade_chars": 0,
+                    "comparisons": {},
+                },
+            },
+        ],
+        "recent_usage": [
+            {
+                "reservation_id": MODEL_ID,
+                "provider": "deepseek",
+                "model_id": "deepseek-tools-asr",
+                "task_kind": "live_segment.asr",
+                "creator_name": "测试博主",
+                "state": "settled",
+                "estimated_amount": "0.01",
+                "actual_amount": "0.008",
+                "currency": "CNY",
+                "created_at": "2026-12-21T00:00:00Z",
+            }
+        ],
     }
     runtime_version = {
         "key": "deepseek.asr",
@@ -156,7 +188,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         ],
         "/api/v1/external-services/versions": {"items": [initial]},
     }
-    bundle = WEB / "dist"
+    bundle = Path(os.environ.get("FININTEL_UI_BUNDLE", WEB / "dist")).resolve()
     context = browser.new_context(
         service_workers="block",
         viewport={"width": width, "height": height},
@@ -171,9 +203,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
             route.abort()
         elif url.path in ("/settings/appearance", "/settings/providers"):
             route.fulfill(path=bundle / "index.html")
-        elif url.path.startswith("/assets/") and (bundle / url.path[1:]).resolve().is_relative_to(
-            bundle
-        ):
+        elif url.path.startswith("/assets/") and (
+            bundle / url.path[1:]
+        ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / url.path[1:])
         elif url.path in responses:
             route.fulfill(json=responses[url.path])
@@ -201,10 +233,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
     theme.get_by_role("button", name="深色主题").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     page.reload()
-    expect(theme.get_by_role("button", name="深色主题")).to_have_attribute("aria-pressed", "true")
+    expect(theme.get_by_role("button", name="深色主题")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     assert page.locator("html").get_attribute("data-density") is None
     expect(
-        page.get_by_role("navigation", name="设置分区").get_by_role("link", name="外部服务")
+        page.get_by_role("navigation", name="设置分区").get_by_role(
+            "link", name="外部服务"
+        )
     ).to_have_attribute("aria-current", "page")
     expect(
         page.get_by_role("navigation", name="设置分区").get_by_role("link", name="外观")
@@ -231,17 +267,52 @@ def verify(browser: Browser, width: int, height: int) -> None:
     check_size(1000, True)
     assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
     dialog.get_by_role("button", name="关闭").click()
+    page.get_by_role("button", name="模型分配").click()
+    check_size(840, True)
+    assert dialog.evaluate("""el => {
+      const body = el.querySelector('[data-dialog-section="body"]');
+      const search = el.querySelector('[aria-label="搜索模型场景"]');
+      const filter = el.querySelector('[aria-label="场景筛选"]');
+      const spacer = document.createElement("div");
+      spacer.style.height = "150vh";
+      body.append(spacer);
+      const positions = () => [search, filter].map(n => n.getBoundingClientRect().top);
+      const before = positions();
+      body.scrollTop = 300;
+      const fixed = body.scrollTop > 0 && positions().every((y, i) => y === before[i]);
+      spacer.remove();
+      return fixed;
+    }""")
+    dialog.get_by_label("场景筛选").select_option("planned")
+    expect(dialog.get_by_text("没有匹配的场景")).to_be_visible()
+    dialog.get_by_label("场景筛选").select_option("pilot")
+    dialog.get_by_role("button", name="实时财经逐字稿候选校对").click()
+    expect(dialog.get_by_label("默认模型")).to_have_value("flash")
+    check_size(840, True)
+    dialog.get_by_role("button", name="完成编辑").click()
+    page.get_by_role("button", name="调用记录").click()
+    expect(dialog.get_by_text("0.008 CNY", exact=False)).to_be_visible()
+    check_size(1000, True)
+    if width >= 1440:
+        check_columns(dialog.locator("thead"))
+    dialog.get_by_label("结算状态").select_option("unknown")
+    expect(dialog.get_by_text("没有匹配的调用记录")).to_be_visible()
+    dialog.get_by_role("button", name="关闭").click()
     page.get_by_role("button", name="更换共享密钥").click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
     expect(page.get_by_label("DeepSeek API Key")).to_have_value("")
     check_size(480)
     page.get_by_role("dialog").get_by_role("button", name="取消").click()
 
-    expect(page.get_by_role("heading", name="DeepSeek 服务", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("heading", name="DeepSeek 服务", exact=True)
+    ).to_be_visible()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).to_be_checked()
     page.get_by_role("button", name="Longbridge（长桥） 配置凭据").click()
     for field in ("App Key", "App Secret", "Access Token"):
-        expect(dialog.get_by_label(field, exact=True)).to_have_attribute("type", "password")
+        expect(dialog.get_by_label(field, exact=True)).to_have_attribute(
+            "type", "password"
+        )
     expect(dialog.get_by_role("button", name="保存凭据")).to_be_disabled()
     assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
     dialog.get_by_role("button", name="取消").click()
@@ -250,6 +321,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("switch", name="DeepSeek ASR 调用准入").click()
     expect(page.get_by_text("未发布草稿")).to_be_visible()
+    expect(page.get_by_role("button", name="发布策略")).to_be_in_viewport()
     page.get_by_role("button", name="调用策略").click()
     expect(page.get_by_role("switch", name="暂停全部外部调用")).to_be_visible()
     check_size(840, True)
@@ -271,7 +343,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
 
 if __name__ == "__main__":
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
+        browser = playwright.chromium.launch(
+            channel="chrome", chromium_sandbox=True, headless=True
+        )
         try:
             for width, height in ((1440, 900), (768, 1024), (390, 844), (320, 640)):
                 verify(browser, width, height)

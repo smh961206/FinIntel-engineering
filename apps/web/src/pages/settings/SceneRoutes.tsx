@@ -1,3 +1,5 @@
+import { ChevronRight, Workflow } from "lucide-react";
+import { ServiceSearch } from "./ServiceControls";
 import { useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import type { ExternalServicesState, ServicePolicy } from "../../api/externalServices";
@@ -55,10 +57,10 @@ function Comparison({ route, change }: { route: Route; change: (next: Route) => 
     }
   }
   return (
-    <div className="space-y-3 rounded-lg border border-border p-3 text-sm">
+    <div className="space-y-3 rounded-lg border border-border p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong>人工对照评测</strong>
-        <span>
+        <h3 className="font-semibold">人工对照评测</h3>
+        <span className="text-xs text-secondary">
           Flash 胜 {count("flash")} · 平局 {count("tie")} · Pro 胜 {count("pro")}
         </span>
       </div>
@@ -78,7 +80,7 @@ function Comparison({ route, change }: { route: Route; change: (next: Route) => 
             key={m}
             aria-label={m + " 输出"}
             placeholder={m + " 输出"}
-            className="min-h-28 w-full rounded-md border border-border bg-transparent p-2"
+            className="min-h-28 w-full rounded-md border border-border bg-surface p-3 text-sm placeholder:text-muted focus:border-accent/60 focus:ring-2 focus:ring-accent/15 focus:outline-none"
             value={m === "Flash" ? flash : pro}
             onChange={(e) => (m === "Flash" ? setFlash : setPro)(e.target.value)}
           />
@@ -96,6 +98,7 @@ function Comparison({ route, change }: { route: Route; change: (next: Route) => 
         ))}
         {votes.length > 0 && (
           <Button
+            variant="danger"
             disabled={busy}
             onClick={() => change({ ...route, comparisons: {}, upgrade_chars: 0 })}
           >
@@ -117,13 +120,18 @@ export function SceneRoutes({
   policy: ServicePolicy;
   update: (policy: ServicePolicy) => void;
 }) {
+  const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [code, setCode] = useState("");
   const scenes = data.scenes ?? [];
   const filtered = scenes
+    .filter(
+      (s) =>
+        !filter || s.integration === filter || (filter === "custom" && policy.routes?.[s.code]),
+    )
     .filter((s) => (s.code + " " + s.name).toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => Number(b.integration === "pilot") - Number(a.integration === "pilot"));
-  const page = usePagination(filtered, "services.scenes.page", query, 6);
+  const page = usePagination(filtered, "services.scenes.page", JSON.stringify([filter, query]), 6);
   const scene = scenes.find((s) => s.code === code);
   const route = scene && (policy.routes?.[scene.code] ?? scene.defaults);
   const change = (next: Route) => update({ ...policy, routes: { ...policy.routes, [code]: next } });
@@ -135,15 +143,43 @@ export function SceneRoutes({
   return (
     <Dialog onOpenChange={() => setCode("")}>
       <DialogTrigger asChild>
-        <Button>模型分配</Button>
+        <Button>
+          <Workflow aria-hidden />
+          模型分配
+        </Button>
       </DialogTrigger>
       <DialogContent variant="large">
         <DialogHeader>
           <DialogTitle>{scene ? scene.name : "模型分配"}</DialogTitle>
+          {(!scene || !route) && (
+            <div className="mt-3 grid min-w-0 gap-2 sm:flex [&_select]:min-w-0 [&_select]:w-full">
+              <ServiceSearch
+                label="搜索模型场景"
+                placeholder="搜索场景名称或 PT 编号"
+                value={query}
+                onChange={setQuery}
+              />
+              <Select
+                aria-label="场景筛选"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              >
+                <option value="">全部场景</option>
+                {Object.entries(status).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+                <option value="custom">已自定义</option>
+              </Select>
+            </div>
+          )}
         </DialogHeader>
-        <DialogBody>
+        <DialogBody key={code}>
           <DialogDescription>
-            与提示词工程共用场景编号。仅受控试用场景可按已有授权调用。费用为历史已入账金额，含真实评测。
+            {scene
+              ? "修改保留在策略草稿中，返回外部服务后统一发布。"
+              : "按提示词场景设置模型。仅受控试用可按授权调用，已入账金额含真实评测。"}
           </DialogDescription>
           {!scene || !route ? (
             <div className="mt-4 space-y-3">
@@ -157,13 +193,7 @@ export function SceneRoutes({
                     直播转写 · ASR 专用 · {x.calls} 次 · {x.amount} {x.currency}
                   </div>
                 ))}
-              <Input
-                aria-label="搜索模型场景"
-                placeholder="搜索场景名称或 PT 编号"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <div className="divide-y divide-border">
+              <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
                 {page.items.map((s) => {
                   const r = policy.routes?.[s.code] ?? s.defaults;
                   return (
@@ -171,20 +201,21 @@ export function SceneRoutes({
                       type="button"
                       key={s.code}
                       onClick={() => setCode(s.code)}
-                      className="flex w-full flex-wrap items-center justify-between gap-2 py-3 text-left text-sm hover:bg-accent/5"
+                      className="group flex w-full flex-wrap items-center justify-between gap-2 px-3 py-3 text-left text-sm transition-colors hover:bg-surface-muted/60 focus-visible:outline-offset-[-2px]"
                     >
                       <div className="space-y-1">
-                        <div className="font-medium">{s.name}</div>
+                        <div className="font-medium group-hover:text-accent">{s.name}</div>
                         <div className="text-xs text-secondary">
                           {s.code} · {status[s.integration]}
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge>
                           {r.upgrade_chars ? "Flash → Pro" : r.model === "pro" ? "Pro" : "Flash"}
                         </Badge>
                         {r.thinking && <Badge>深度思考</Badge>}
                         {policy.routes?.[s.code] && <Badge>已自定义</Badge>}
+                        <ChevronRight aria-hidden className="size-4 text-muted" />
                       </div>
                       {spend
                         .filter((x) => x.code === s.code)
@@ -199,9 +230,10 @@ export function SceneRoutes({
                     </button>
                   );
                 })}
+                {!filtered.length && (
+                  <p className="py-10 text-center text-sm text-secondary">没有匹配的场景</p>
+                )}
               </div>
-              {!filtered.length && <p>没有匹配的场景</p>}
-              <Pagination {...page.controls} />
             </div>
           ) : (
             <div className="mt-4 space-y-4 text-sm">
@@ -210,7 +242,7 @@ export function SceneRoutes({
                 <StatusBadge tone="neutral">{status[scene.integration]}</StatusBadge>
                 {scene.vision && "视觉场景仅支持 Flash"}
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium [&_select]:w-full [&_select]:min-w-0">
                 <label>
                   默认模型
                   <Select
@@ -251,7 +283,7 @@ export function SceneRoutes({
                       type="number"
                       min={1}
                       max={max}
-                      value={route[k]}
+                      value={route[k] || ""}
                       onChange={(e) => change({ ...route, [k]: Number(e.target.value) })}
                     />
                   </label>
@@ -268,7 +300,7 @@ export function SceneRoutes({
                 <>
                   <Comparison key={code} route={route} change={change} />
                   {route.model === "flash" && (
-                    <label className="block">
+                    <label className="grid gap-1.5 font-medium">
                       自动升级至 Pro 的最少输入字符数
                       <Input
                         type="number"
@@ -295,6 +327,8 @@ export function SceneRoutes({
                 </p>
               )}
               <Button
+                size="compact"
+                disabled={!policy.routes?.[code]}
                 onClick={() => {
                   const routes = Object.fromEntries(
                     Object.entries(policy.routes ?? {}).filter(([key]) => key !== code),
@@ -307,8 +341,13 @@ export function SceneRoutes({
             </div>
           )}
         </DialogBody>
-        <DialogFooter>
-          {scene && <Button onClick={() => setCode("")}>返回场景列表</Button>}
+        <DialogFooter className="[&_nav]:border-0 [&_nav]:p-0">
+          {!scene && <Pagination {...page.controls} />}
+          {scene ? (
+            <Button onClick={() => setCode("")}>返回场景列表</Button>
+          ) : (
+            <span className="mr-auto text-xs text-secondary">共 {filtered.length} 个场景</span>
+          )}
           <DialogClose asChild>
             <Button variant="primary">完成编辑</Button>
           </DialogClose>

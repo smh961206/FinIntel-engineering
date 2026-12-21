@@ -53,6 +53,8 @@ it.each(cases)("$target 进行中禁用删除并说明原因", async ({ kind, pa
   render(<App />);
   if (kind === "task") await screen.findByRole("region", { name: "任务内容" });
   else await screen.findByText("本场未录制", {}, { timeout: 5000 });
+  if (kind === "task")
+    await userEvent.setup().click(screen.getByRole("button", { name: "更多操作" }));
   const trigger = screen.getByRole("button", { name: "删除" + target });
   expect(trigger).toHaveAttribute("aria-disabled", "true");
   const user = userEvent.setup();
@@ -111,6 +113,7 @@ it.each(cases)(
     });
     window.history.replaceState({}, "", detailPath + "?source=test");
     render(<App />);
+    if (kind === "task") await user.click(await screen.findByRole("button", { name: "更多操作" }));
     const trigger = await screen.findByRole("button", { name: "删除" + target }, { timeout: 5000 });
     expect(hasDetailTab()).toBe(true);
     expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();
@@ -158,6 +161,7 @@ it("删除请求成功时若已切换页面，只关闭被删除对象的标签"
   );
   window.history.replaceState({}, "", path);
   render(<App />);
+  await user.click(await screen.findByRole("button", { name: "更多操作" }));
   await user.click(await screen.findByRole("button", { name: "删除任务记录" }));
   await user.click(screen.getByRole("button", { name: "确认删除" }));
   try {
@@ -202,6 +206,7 @@ it("下游任务结束后可重新检查，确认期间新增阻碍则停止删�
   render(<App />);
   const button = () => screen.getByRole("button", { name: "删除任务记录" });
   await screen.findByRole("region", { name: "任务内容" });
+  await user.click(screen.getByRole("button", { name: "更多操作" }));
   await user.click(button());
   expect(screen.getByRole("tooltip")).toHaveTextContent("下游任务");
   expect(deletes).toBe(0);

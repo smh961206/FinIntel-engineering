@@ -1,5 +1,4 @@
 import { AudioLines, Bot, ChevronRight, FileText, ListChecks, ListTree } from "lucide-react";
-import { Fragment } from "react";
 import { useTabState } from "../stores/tabState";
 import { Link } from "react-router-dom";
 import type { Task } from "../api/tasks";
@@ -20,8 +19,8 @@ import {
 
 function desktopColumns(grouped: boolean) {
   return grouped
-    ? "@[1024px]:grid-cols-[7rem_11rem_minmax(0,1fr)_6rem_7.75rem_1rem]"
-    : "@[1024px]:grid-cols-[minmax(10rem,1fr)_minmax(8rem,.9fr)_10rem_minmax(0,1.75fr)_6rem_7.75rem_1rem]";
+    ? "@[920px]:grid-cols-[7rem_11rem_minmax(0,1fr)_6rem_7.75rem_1rem]"
+    : "@[920px]:grid-cols-[minmax(10rem,1fr)_minmax(8rem,.9fr)_10rem_minmax(0,1.75fr)_6rem_7.75rem_1rem]";
 }
 
 export function TaskColumns({ grouped = false }: { grouped?: boolean } = {}) {
@@ -29,7 +28,7 @@ export function TaskColumns({ grouped = false }: { grouped?: boolean } = {}) {
     <div
       aria-hidden
       className={cn(
-        "hidden gap-3 bg-surface-muted/35 px-5 py-2.5 text-xs font-medium text-secondary @[1024px]:grid @[1024px]:gap-x-2.5",
+        "column-heading hidden gap-3 bg-surface-muted px-5 py-2.5 text-xs font-medium text-secondary @[920px]:grid @[920px]:gap-x-2.5",
         desktopColumns(grouped),
       )}
     >
@@ -109,11 +108,11 @@ function TaskField({
   return (
     <span
       className={cn(
-        "grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 @[600px]:grid-cols-1 @[1024px]:block",
+        "grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 @[600px]:grid-cols-1 @[920px]:block",
         className,
       )}
     >
-      <span className="text-xs text-muted @[1024px]:sr-only">{label}</span>
+      <span className="text-xs text-muted @[920px]:sr-only">{label}</span>
       <span className="min-w-0 break-words text-xs leading-5 text-secondary" title={value}>
         {boundary >= 0 ? (
           <>
@@ -159,7 +158,9 @@ function TaskRow({
       to={"/tasks/" + task.id}
       title={grouped ? [title, subject, source].filter(Boolean).join(" · ") : undefined}
       className={cn(
-        "group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors hover:bg-surface-muted/65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5 @[1024px]:gap-x-2.5",
+        "group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors hover:bg-surface-muted/65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5 @[920px]:gap-x-2.5",
+        grouped &&
+          "@[600px]:@max-[920px]:grid-cols-[10rem_minmax(0,1fr)_auto_1rem] @[600px]:@max-[920px]:gap-y-1",
         desktopColumns(grouped),
       )}
     >
@@ -179,8 +180,8 @@ function TaskRow({
       </span>
       <span
         className={cn(
-          "col-span-full row-start-2 grid min-w-0 gap-2 @[1024px]:contents",
-          !grouped && "@[600px]:grid-cols-2",
+          "col-span-full row-start-2 grid min-w-0 gap-2 @[920px]:contents",
+          grouped ? "@[600px]:@max-[920px]:col-span-1" : "@[600px]:grid-cols-2",
         )}
       >
         {grouped ? (
@@ -192,20 +193,26 @@ function TaskRow({
             label="关联内容"
             value={subject}
             secondary={source}
-            className="@[1024px]:row-start-1"
+            className="@[920px]:row-start-1"
           />
         )}
         <TaskField
           label="处理范围"
           value={context?.scope || "—"}
           split
-          className="tabular-nums @[1024px]:row-start-1"
+          className="tabular-nums @[920px]:row-start-1"
         />
       </span>
-      <span className="col-span-full row-start-3 grid min-w-0 gap-1 tabular-nums @[1024px]:col-auto @[1024px]:row-start-1">
+      <span
+        className={cn(
+          "col-span-full row-start-3 grid min-w-0 gap-1 tabular-nums @[920px]:col-auto @[920px]:row-start-1",
+          grouped &&
+            "@[600px]:@max-[920px]:col-start-2 @[600px]:@max-[920px]:col-end-3 @[600px]:@max-[920px]:row-start-1 @[600px]:@max-[920px]:row-end-3",
+        )}
+      >
         {context?.result_preview && (
           <span
-            className="line-clamp-2 break-words text-sm leading-5 text-ink @[1024px]:line-clamp-1"
+            className="line-clamp-2 break-words text-sm leading-5 text-ink @[920px]:line-clamp-1"
             title={context.result_preview}
           >
             {context.result_preview}
@@ -215,7 +222,7 @@ function TaskRow({
           <span
             className={cn(
               "line-clamp-2 break-words text-xs text-muted",
-              context.result_preview && "@[1024px]:line-clamp-1",
+              context.result_preview && "@[920px]:line-clamp-1",
               /^采纳 [1-9]\d* 处校对修改$/.test(context.result_summary) && "text-accent",
             )}
             title={context.result_summary}
@@ -242,18 +249,34 @@ function TaskRow({
           </span>
         )}
       </span>
-      <span className="col-span-full row-start-4 min-w-0 text-xs tabular-nums text-secondary @[1024px]:col-auto @[1024px]:row-start-1">
-        <span className="mr-2 text-muted @[1024px]:sr-only">最近更新</span>
+      <span
+        className={cn(
+          "col-span-full row-start-4 min-w-0 text-xs tabular-nums text-secondary @[920px]:col-auto @[920px]:row-start-1",
+          grouped &&
+            "@[600px]:@max-[920px]:col-start-3 @[600px]:@max-[920px]:col-end-4 @[600px]:@max-[920px]:row-start-2 @[600px]:@max-[920px]:text-right",
+        )}
+      >
+        <span className={cn("mr-2 text-muted @[920px]:sr-only", grouped && "@[600px]:sr-only")}>
+          最近更新
+        </span>
         <time dateTime={task.updated_at} title={fullTime}>
           {updateLabel(fullTime)}
         </time>
       </span>
-      <span className="col-start-2 row-start-1 flex min-w-0 items-center justify-end @[1024px]:col-auto @[1024px]:justify-start">
+      <span
+        className={cn(
+          "col-start-2 row-start-1 flex min-w-0 items-center justify-end @[920px]:col-auto @[920px]:justify-start",
+          grouped && "@[600px]:@max-[920px]:col-start-3",
+        )}
+      >
         <TaskStatusBadge state={task.state} control={control} />
       </span>
       <ChevronRight
         aria-hidden
-        className="col-start-3 row-start-1 size-4 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent @[1024px]:col-auto"
+        className={cn(
+          "col-start-3 row-start-1 size-4 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent @[920px]:col-auto",
+          grouped && "@[600px]:@max-[920px]:col-start-4",
+        )}
       />
     </Link>
   );
@@ -326,17 +349,16 @@ export function TaskRows({ tasks, grouped }: { tasks: Task[]; grouped: boolean }
   const [collapsed, setCollapsed] = useTabState<string[]>("tasks.collapsed", []);
   const groups = grouped ? groupPageTasks(tasks) : tasks.map((task) => [task]);
   const updateLabel = taskUpdateLabeler(new Date());
-  return groups.map((items, index) => {
+  // 相邻单行任务共用表头。每段单独限定吸顶范围，避免跨组显示错误的列名。
+  const sections: { items: Task[]; grouped: boolean }[] = [];
+  for (const items of groups) {
+    const previous = sections.at(-1);
+    if (items.length === 1 && previous && !previous.grouped) previous.items.push(...items);
+    else sections.push({ items: [...items], grouped: items.length > 1 });
+  }
+  return sections.map(({ items, grouped }) => {
     const first = items[0];
     if (!first) return null;
-    if (items.length === 1) {
-      return (
-        <Fragment key={first.id}>
-          {groups[index - 1]?.length !== 1 && <TaskColumns />}
-          <TaskRow task={first} grouped={false} updateLabel={updateLabel} />
-        </Fragment>
-      );
-    }
     const id = JSON.stringify([
       first.kind,
       first.content_id,
@@ -345,26 +367,28 @@ export function TaskRows({ tasks, grouped }: { tasks: Task[]; grouped: boolean }
     ]);
     const expanded = !collapsed.includes(id);
     return (
-      <Fragment key={first.id}>
-        <TaskGroupHeader
-          first={first}
-          tasks={items}
-          expanded={expanded}
-          toggle={() =>
-            setCollapsed((previous) =>
-              expanded ? [...previous.slice(-99), id] : previous.filter((key) => key !== id),
-            )
-          }
-        />
-        {expanded && (
+      <div key={first.id} className="divide-y divide-border">
+        {grouped && (
+          <TaskGroupHeader
+            first={first}
+            tasks={items}
+            expanded={expanded}
+            toggle={() =>
+              setCollapsed((previous) =>
+                expanded ? [...previous.slice(-99), id] : previous.filter((key) => key !== id),
+              )
+            }
+          />
+        )}
+        {(!grouped || expanded) && (
           <>
-            <TaskColumns grouped />
+            <TaskColumns grouped={grouped} />
             {items.map((task) => (
-              <TaskRow key={task.id} task={task} grouped updateLabel={updateLabel} />
+              <TaskRow key={task.id} task={task} grouped={grouped} updateLabel={updateLabel} />
             ))}
           </>
         )}
-      </Fragment>
+      </div>
     );
   });
 }

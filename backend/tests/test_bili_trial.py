@@ -222,9 +222,9 @@ def test_adaptive_media_deadline_and_duplicate_timestamp() -> None:
 
 def test_trial_mode() -> None:
     assert RuntimeConfig(mode="bili_trial", capture_enabled=True).capture_enabled
-    with pytest.raises(ValueError, match="单场试录"):
+    with pytest.raises(ValueError, match="必须显式使用对应运行模式"):
         RuntimeConfig(capture_enabled=True)
-    with pytest.raises(ValueError, match="禁止付费"):
+    with pytest.raises(ValueError, match="必须显式使用对应运行模式"):
         RuntimeConfig(mode="bili_trial", capture_enabled=True, paid_calls_enabled=True)
 
 

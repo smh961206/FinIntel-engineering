@@ -97,7 +97,9 @@ function Editor({
           ))}
         </div>
         {Object.values(fields).some((value) => /\s/u.test(value)) && (
-          <p className="mt-3 text-sm text-danger">凭据不能包含空白字符。</p>
+          <p role="alert" className="mt-3 text-sm text-danger">
+            凭据不能包含空白字符。
+          </p>
         )}
         {stale && (
           <p role="alert" className="mt-3 text-sm text-warning">
@@ -110,7 +112,7 @@ function Editor({
           </p>
         )}
         {confirm && (
-          <p className="mt-3 text-sm text-secondary">
+          <p className="mt-3 rounded-md bg-surface-muted p-3 text-sm text-secondary">
             确认{base ? "替换" : "保存"} {service.name}{" "}
             的全部凭据？凭据独立保存，放弃策略草稿不会撤销此次修改。
           </p>

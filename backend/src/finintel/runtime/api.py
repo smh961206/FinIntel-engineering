@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
@@ -386,7 +387,11 @@ def _attempt_dto(attempt: TaskAttempt) -> AttemptDTO:
         raw_code = attempt.error.get("code")
         if isinstance(raw_code, str):
             error_code = raw_code
+    duration_ms = None
+    if attempt.started_at and attempt.ended_at and attempt.ended_at >= attempt.started_at:
+        duration_ms = (attempt.ended_at - attempt.started_at) // timedelta(milliseconds=1)
     return AttemptDTO(
+        duration_ms=duration_ms,
         id=attempt.id,
         attempt_no=attempt.attempt_no,
         state=attempt.state,

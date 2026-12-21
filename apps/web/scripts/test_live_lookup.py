@@ -378,6 +378,24 @@ def verify(
             print(width, "空文稿、进度条缺口、延迟分片及 429 自动恢复通过")
             return
         expect(media.get_by_label("播放速度")).to_be_visible()
+        # 补长工作区，验证外层滚动时页签紧贴工作区或播放器下沿。
+        delta = tabs.evaluate("""(tabs, mobile) => {
+          const panel = tabs.closest('[data-reading-panel]');
+          const ws = document.querySelector('#app-workspace');
+          const spacer = document.createElement('div');
+          spacer.style.height = '120vh';
+          panel.parentElement.after(spacer);
+          const start = ws.scrollTop;
+          const top = ws.getBoundingClientRect().top;
+          const media = document.querySelector('[aria-label="媒体回放"]');
+          const offset = mobile ? media.getBoundingClientRect().height : 0;
+          ws.scrollTop += panel.getBoundingClientRect().top - top - offset + 36;
+          const delta = tabs.getBoundingClientRect().top - top - offset;
+          spacer.remove();
+          ws.scrollTop = start;
+          return delta;
+        }""", mobile)
+        assert abs(delta) < 2, delta
         if mobile:
             workspace = page.locator("#app-workspace")
             workspace.evaluate("n=>n.scrollTop=n.scrollHeight")
@@ -430,6 +448,7 @@ def verify(
             workspace = page.locator("#app-workspace")
             before_panel, before_tabs = reading.bounding_box(), tabs.bounding_box()
             before_page = workspace.evaluate("n => n.scrollTop")
+        tabs_before_scroll = tabs.bounding_box()
         # 连续短段落共用段头。按内容实际高度选取离底部 80 像素的回看位置。
         expect(transcript).to_be_visible()
         transcript.dispatch_event("wheel", {"deltaY": 120})
@@ -439,6 +458,7 @@ def verify(
             "n => [n.scrollTop, n.scrollHeight, n.clientHeight, "
             "n.querySelectorAll('article').length]"
         )
+        assert tabs.bounding_box() == tabs_before_scroll
         assert geometry[0] > 0, geometry
         assert geometry[1] - geometry[0] - geometry[2] > 24, geometry
         if not mobile:

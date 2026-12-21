@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, urlsplit
 from finintel.auth.bili_media import DouyinHostRejected, media_host
 from finintel.collection.rooms import Observation, _paired, _success, _title, decimal_id
 
+from .bili_sources import preferred_routes
 from .candidates import _expiry
 from .preflight import PreflightBlocked
 
@@ -184,27 +185,15 @@ def _sdk_urls(
                     yield quality, main.get("hls" if hls else "flv"), _hevc(params.get("VCodec"))
 
 
-def _urls(
-    stream: dict[str, object], *, hls: bool = False, prefer_origin: bool = False
-) -> Iterator[tuple[object, bool]]:
-    sdk = list(_sdk_urls(stream, hls=hls))
+def _urls(stream: dict[str, object], *, hls: bool = False) -> Iterator[tuple[object, bool, int]]:
+    # 保留试录枚举顺序。自动录制在合并同址编码限制后按档位排序。
     urls = stream.get("hls_pull_url_map" if hls else "flv_pull_url")
-    if prefer_origin:
-        # 对齐官方响应的合并顺序：直链 ORIGIN、pull_datas 原画、核心原画。
-        # 同一 URL 的编码限制仍由 douyin_flvs 合并，不改写签名参数。
-        if isinstance(urls, dict):
-            yield urls.get("ORIGIN"), False
-        for quality, url, hevc in sdk:
-            if quality == "origin":
-                yield url, hevc
     if isinstance(urls, dict):
-        qualities = ("SD1", "SD2", "HD1", "FULL_HD1", "ORIGIN")
-        # 自动录制按官方直链映射的相邻档位降级，试录仍按既有固定顺序。
-        for quality in urls if prefer_origin else qualities:
-            if quality in qualities:
-                yield urls.get(quality), False
-    for _, url, hevc in sdk:
-        yield url, hevc
+        for name, rank in (("SD1", 2), ("SD2", 1), ("HD1", 3), ("FULL_HD1", 4), ("ORIGIN", 5)):
+            yield urls.get(name), False, rank
+    ranks = {"origin": 5, "uhd": 4, "hd": 3, "sd": 2, "ld": 1}
+    for quality, url, hevc in _sdk_urls(stream, hls=hls):
+        yield url, hevc, ranks[quality]
 
 
 def douyin_reflow_as_enter(
@@ -254,6 +243,8 @@ def douyin_flvs(
     attempt: int = 0,
     automatic: bool = False,
     include_hls: bool = False,
+    preferred_host: str | None = None,
+    discouraged_hosts: set[str] | None = None,
 ) -> list[str]:
     """返回当前授权响应内全部通过安全核验的 AVC 候选，并按重连次数轮换起点。"""
     data = payload.get("data")
@@ -277,10 +268,11 @@ def douyin_flvs(
     now = datetime.now(UTC)
     from finintel.auth.hls_media import hls_host
 
-    ordered = list(_urls(stream, prefer_origin=automatic))
+    qualities: dict[str, int] = {}
+    ordered = list(_urls(stream))
     if include_hls and automatic:
-        ordered.extend(_urls(stream, hls=True, prefer_origin=automatic))
-    for url, hevc in ordered:
+        ordered.extend(_urls(stream, hls=True))
+    for url, hevc, rank in ordered:
         if not isinstance(url, str):
             continue
         # 仅升级首部协议。路径、编码、查询串及其中可能出现的 http:// 均原样保留。
@@ -299,6 +291,7 @@ def douyin_flvs(
             continue
         expiry = _expiry(url)
         if not expiry or expiry > now:
+            qualities[url] = max(rank, qualities.get(url, 0))
             verified[url] = (
                 verified.get(url, False)
                 or hevc
@@ -320,7 +313,15 @@ def douyin_flvs(
     for group in (flvs, hls_urls):
         if group:
             offset = attempt % len(group)
-            result.extend(group[offset:] + group[:offset])
+            rotated = group[offset:] + group[:offset]
+            if automatic:
+                rotated = preferred_routes(
+                    rotated,
+                    preferred_host if group is flvs else None,
+                    discouraged_hosts,
+                    qualities=qualities,
+                )
+            result.extend(rotated)
     return result
 
 

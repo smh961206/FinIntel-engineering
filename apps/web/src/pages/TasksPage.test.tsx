@@ -285,7 +285,7 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   const heading = screen.getByRole("heading", { name: "AI 模拟任务", level: 1 });
   const header = heading.closest("header");
   if (!header) throw new Error("任务名称应位于详情页头");
-  expect(within(header).getByText("ai.fake")).toBeVisible();
+  expect(within(header).queryByText("ai.fake")).toBeNull();
   expect(within(header).getByText("#00000000")).toHaveAttribute("title", taskFixture.id);
   await user.click(within(header).getByRole("button", { name: "复制任务 ID" }));
   expect(await navigator.clipboard.readText()).toBe(taskFixture.id);
@@ -297,16 +297,15 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   expect(summary.getByText("最近更新", { exact: true })).toBeVisible();
   expect(summary.getAllByText("2026/12/14 08:00:00")).toHaveLength(2);
   expect(summary.getByText("可调度时间", { exact: true })).toBeVisible();
-  const metrics = summary.getByText("最近更新", { exact: true }).closest("dl");
-  expect(metrics).toHaveClass("grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]");
-  expect(metrics).not.toHaveClass("@3xl:grid-cols-1");
+  expect(summary.getByText("尚未开始")).toBeVisible();
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(
     within(screen.getByRole("region", { name: "任务内容" })).getByText("未关联内容"),
   ).toBeVisible();
-  expect(outputs.getByText("暂无结果版本")).toBeVisible();
+  expect(outputs.getByText("等待任务产出结果")).toBeVisible();
   expect(screen.getByText("第 0 版", { exact: true })).not.toBeVisible();
-  await user.click(outputs.getByText("任务信息与关联"));
+  await user.click(screen.getByText("技术详情"));
+  expect(screen.getByText("ai.fake")).toBeVisible();
   expect(screen.getByText("第 0 版", { exact: true })).toBeVisible();
   expect(screen.queryByText(/北京/)).toBeNull();
   expect(screen.getByRole("tab", { name: "任务详情 · AI 模拟任务 · #00000000" })).toHaveTextContent(
@@ -367,6 +366,7 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
       creator_name: "海风财经",
       platform: "bilibili",
       live_session_id: "00000000-0000-4000-8000-000000000222",
+      playback_start_ms: 1440000,
       scope: "第 1 段 · 分片 #12 · 00:24:00–00:26:00",
       result_summary: "采纳 1 处校对修改",
       result_preview: "今日关注上证指数。",
@@ -419,27 +419,39 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
     `/live/${task.context.live_session_id}`,
   );
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
-  expect(outputs.getByText("采纳 1 处校对修改")).toBeVisible();
-  expect(outputs.getByText("校对后逐字稿")).toBeVisible();
-  expect(outputs.getByText("今日关注上证指数。")).toBeVisible();
+  expect(content.getByRole("link", { name: "定位分片" })).toHaveAttribute(
+    "href",
+    `/live/${task.context.live_session_id}`,
+  );
+  expect(outputs.getByText("已采纳 1 处修改")).toBeVisible();
+  expect(outputs.getByLabelText("校对后逐字稿")).toHaveTextContent(task.context.result_detail.text);
+  await user.click(outputs.getByRole("button", { name: "复制校对后逐字稿" }));
+  expect(await navigator.clipboard.readText()).toBe(task.context.result_detail.text);
   expect(outputs.getByText("上正指数", { exact: true })).toBeVisible();
   expect(outputs.getByText("上证指数", { exact: true })).toBeVisible();
-  await user.click(outputs.getByText("查看原始转写"));
+  await user.click(outputs.getByRole("button", { name: "原文" }));
   expect(outputs.getByText("今日关注上正指数。")).toBeVisible();
+  await user.click(outputs.getByRole("button", { name: "复制原文" }));
+  expect(await navigator.clipboard.readText()).toBe(task.context.result_detail.source_text);
+  await user.click(outputs.getByRole("button", { name: "差异对比" }));
+  const diff = outputs.getByLabelText("差异对比");
+  expect(diff.querySelector("del")).toHaveTextContent("正");
+  expect(diff.querySelector("ins")).toHaveTextContent("证");
+  await user.click(outputs.getByRole("button", { name: "复制前后文本" }));
+  expect(await navigator.clipboard.readText()).toBe(
+    "原文\n今日关注上正指数。\n\n校对后\n今日关注上证指数。",
+  );
   expect(screen.queryByRole("progressbar")).toBeNull();
-  expect(outputs.getByText("任务版本")).not.toBeVisible();
+  expect(screen.getByText("任务版本")).not.toBeVisible();
   const resultVersions = outputs.getByText("结果版本（1 个）");
   expect(resultVersions).toBeVisible();
-  expect(outputs.getByText(versionId)).not.toBeVisible();
+  expect(outputs.getByTitle(versionId)).not.toBeVisible();
   await user.click(resultVersions);
-  expect(
-    within(outputs.getByRole("region", { name: "任务信息" })).getByText("任务版本"),
-  ).toBeVisible();
-  expect(outputs.getByText(versionId)).toBeVisible();
+  expect(outputs.getByTitle(versionId)).toBeVisible();
   await user.click(outputs.getByRole("button", { name: "复制结果版本 1 ID" }));
   expect(await navigator.clipboard.readText()).toBe(versionId);
   await user.click(resultVersions);
-  expect(outputs.getByText(versionId)).not.toBeVisible();
+  expect(outputs.getByTitle(versionId)).not.toBeVisible();
 });
 
 it("分组只合并本页同类型同场次任务，平铺保留原顺序，类型和状态可组合搜索", async () => {
@@ -517,4 +529,89 @@ it("按北京日期缩短更新时间，跨年仍能识别昨天", () => {
   expect(taskUpdateLabeler(new Date("2026-12-21T01:00:00Z"))("2026/12/01 08:01:02")).toBe(
     "12/01 08:01",
   );
+});
+
+it.each([
+  ["保持原文", "未发生修改"],
+  [null, "未采纳修改"],
+])("原文为 %s 时仅展示可核实结论", async (source, label) => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        kind: "live_segment.correct",
+        state: "SUCCESS",
+        attempt_no: 1,
+        context: {
+          result_summary: "采纳 0 处校对修改",
+          result_detail: { text: "保持原文", source_text: source, version_id: "v", edits: [] },
+        },
+      }),
+    ),
+    http.get(endpoint + "/attempts", () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: "attempt",
+            attempt_no: 1,
+            state: "SUCCEEDED",
+            started_at: "2026-12-13T23:59:50Z",
+            ended_at: taskFixture.updated_at,
+            duration_ms: 10000,
+            error_code: null,
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  renderDetail();
+  expect(await screen.findByText(label)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "差异对比" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "定位分片" })).toBeNull();
+  expect(await screen.findByText("10 秒", { exact: true })).toBeVisible();
+  expect(screen.queryByText("最近更新")).toBeNull();
+});
+
+it("失败原因与最新错误码突出展示，不将旧尝试时间当成任务耗时", async () => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        state: "FAILED",
+        attempt_no: 2,
+        reason: "输入不可用",
+        missing_inputs: ["音频分片"],
+      }),
+    ),
+    http.get(endpoint + "/attempts", () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: "latest",
+            attempt_no: 2,
+            state: "FAILED",
+            started_at: null,
+            ended_at: null,
+            error_code: "MEDIA_MISSING",
+          },
+          {
+            id: "older",
+            attempt_no: 1,
+            state: "FAILED",
+            started_at: null,
+            ended_at: null,
+            error_code: "TIMEOUT",
+            duration_ms: 5000,
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  renderDetail();
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("MEDIA_MISSING"));
+  expect(screen.getByRole("alert")).toHaveTextContent("音频分片");
+  expect(screen.getByRole("alert")).toHaveTextContent("输入不可用");
+  expect(screen.getByRole("region", { name: "执行概况" })).not.toHaveTextContent("5 秒");
 });

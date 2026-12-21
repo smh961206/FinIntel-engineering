@@ -1,3 +1,4 @@
+import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, usePagination } from "../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -415,8 +416,11 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           />
         )}
       </div>
-      <div className="surface-panel overflow-hidden">
-        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3 sm:p-4">
+      <div className="surface-panel overflow-clip">
+        <div
+          ref={measureToolbar}
+          className="list-toolbar rounded-t-[inherit] flex flex-wrap items-center gap-2 border-b border-border p-3 sm:p-4"
+        >
           <div className="relative min-w-44 flex-1 sm:max-w-sm">
             <Search
               aria-hidden
@@ -460,9 +464,9 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             />
           </div>
         )}
-        <div className="overflow-x-auto">
+        <div className="[overflow-wrap:anywhere]">
           <table className="w-full text-left text-sm @max-2xl:block">
-            <thead className="bg-surface-muted text-xs font-medium text-secondary @max-2xl:sr-only">
+            <thead className="column-heading bg-surface-muted text-xs font-medium text-secondary @max-2xl:sr-only">
               <tr>
                 <th className="w-[23%] px-4 py-3">标准词</th>
                 <th className="w-[35%] px-4 py-3">关联词、简称</th>

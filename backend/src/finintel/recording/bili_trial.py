@@ -49,7 +49,6 @@ from .bili_sources import (
     DouyinReflowReader,
     PlayReader,
     bili_routes,
-    preferred_routes,
     route_host_key,
 )
 from .candidates import _expiry
@@ -522,14 +521,6 @@ class BiliTrial:
                     self.preferred_host if connect_round == 0 and not hls_only else None
                 )
 
-                def order_flv(urls: list[str]) -> list[str]:
-                    flv = [url for url in urls if not urlsplit(url).path.endswith(".m3u8")]
-                    hls = [url for url in urls if urlsplit(url).path.endswith(".m3u8")]
-                    return [
-                        *preferred_routes(flv, preferred_host, discouraged),
-                        *preferred_routes(hls, None, discouraged),
-                    ]
-
                 alternate_consumed = False
                 try:
                     fallback_hls: list[str] = []
@@ -578,6 +569,8 @@ class BiliTrial:
                                 self.provider_room_id,
                                 room,
                                 attempt=selection_attempt,
+                                preferred_host=preferred_host,
+                                discouraged_hosts=discouraged,
                                 automatic=self.auto_identity is not None,
                                 include_hls=self.auto_identity is not None,
                             )
@@ -596,7 +589,7 @@ class BiliTrial:
                         except PollTemporary as exc:
                             await store.update(ticket, {"douyin_reflow_failure": exc.reason})
                         else:
-                            for url in order_flv(media_urls):
+                            for url in media_urls:
                                 if (
                                     self.auto_identity is not None
                                     and not hls_only
@@ -649,6 +642,8 @@ class BiliTrial:
                             self.provider_room_id,
                             room,
                             attempt=selection_attempt,
+                            preferred_host=preferred_host,
+                            discouraged_hosts=discouraged,
                             automatic=self.auto_identity is not None,
                             include_hls=self.auto_identity is not None,
                         )
@@ -666,7 +661,7 @@ class BiliTrial:
                         raise
                     # 每个地址都来自当前官方授权响应并通过同一主机/编码/期限校验。
                     # 单条线路在出口跳转处被拒时，可以尝试下一候选，但绝不复用被拒地址。
-                    for url in dict.fromkeys([*order_flv(urls), *fallback_hls]):
+                    for url in dict.fromkeys([*urls, *fallback_hls]):
                         yield "DOUYIN", url
                     return
                 finally:
@@ -683,6 +678,8 @@ class BiliTrial:
                                     self.provider_room_id,
                                     room,
                                     attempt=selection_attempt,
+                                    preferred_host=preferred_host,
+                                    discouraged_hosts=discouraged,
                                     automatic=True,
                                     include_hls=True,
                                 )

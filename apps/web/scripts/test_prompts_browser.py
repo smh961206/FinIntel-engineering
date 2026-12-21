@@ -195,6 +195,81 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(editor).to_have_value(original["body"])
     if width >= 1280:
         expect(page.get_by_role("button", name="保存草稿")).to_be_in_viewport(ratio=1)
+    # 拉长正文后同时检查顶部页签和底部保存区。
+    bounds = page.locator(".prompt-source").evaluate("""el => {
+      const ws = document.querySelector('#app-workspace');
+      const section = el.closest('section');
+      const toolbar = section.querySelector('.prompt-toolbar');
+      const save = section.querySelector('.prompt-save');
+      const tools = section.querySelector('.prompt-tools');
+      const initial = el.style.height;
+      el.style.height = '180vh';
+      ws.scrollTop += section.getBoundingClientRect().top - ws.getBoundingClientRect().top + 160;
+      const result = [toolbar.getBoundingClientRect().top - ws.getBoundingClientRect().top,
+        ws.getBoundingClientRect().bottom - save.getBoundingClientRect().bottom,
+        save.getBoundingClientRect().top - tools.getBoundingClientRect().bottom,
+        tools.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom];
+      el.style.height = initial;
+      ws.scrollTop = 0;
+      return result;
+    }""")
+    assert abs(bounds[0]) < 1 and abs(bounds[1]) < 1 and bounds[2] > 100 and abs(bounds[3]) < 1, bounds
+    # 软换行后文本框和行号层必须同高并保持同步。
+    def check_alignment() -> None:
+        sizes = editor.evaluate("""el => {
+          const mirror = el.previousElementSibling;
+          return [el.scrollHeight, mirror.scrollHeight, el.scrollTop, mirror.scrollTop];
+        }""")
+        assert abs(sizes[0] - sizes[1]) <= 1 and abs(sizes[2] - sizes[3]) <= 1, sizes
+
+    check_alignment()
+    page.get_by_role("button", name="行号", exact=True).click()
+    check_alignment()
+    page.get_by_role("button", name="行号", exact=True).click()
+    page.get_by_role("button", name="Markdown 高亮").click()
+    expect(editor).to_have_value(original["body"])
+    page.get_by_role("button", name="Markdown 高亮").click()
+    editor.evaluate("el => el.setSelectionRange(2, 8)")
+    page.get_by_role("button", name="放大正文").click()
+    expect(page.get_by_role("dialog", name=template["name"])).to_be_visible()
+    expect(editor).to_be_focused()
+    assert editor.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)") == "PT-025"
+    editor.press("Meta+f")
+    keyword = page.get_by_role("textbox", name="查找内容")
+    expect(keyword).to_have_value("PT-025")
+    keyword.fill("原词")
+    expect(page.locator(".prompt-mirror mark")).to_have_text("原词")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    keyword.press("Escape")
+    expect(keyword).to_be_hidden()
+    expect(editor).to_be_focused()
+    editor.fill("放大窗口中的未保存修改")
+    editor.press("Control+s")
+    expect(page.get_by_role("textbox", name="修改说明")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_be_hidden()
+    expect(editor).to_have_value("放大窗口中的未保存修改")
+    long_text = "# 起点\n" + ("中文测试 `payload.value` **约束** " * 8 + "\n\n") * 160 + "末尾定位"
+    editor.fill(long_text)
+    editor.press("Control+f")
+    keyword.fill("末尾定位")
+    hit = page.locator(".prompt-mirror mark")
+    expect(hit).to_be_in_viewport()
+    limits = hit.evaluate("""mark => {
+      const hit = mark.getBoundingClientRect();
+      return [hit.top - document.querySelector('.prompt-tools').getBoundingClientRect().bottom,
+        document.querySelector('.prompt-save').getBoundingClientRect().top - hit.bottom];
+    }""")
+    assert min(limits) >= -1, limits
+    check_alignment()
+    page.get_by_role("textbox", name="替换内容").fill("已修改")
+    page.get_by_role("button", name="替换", exact=True).click()
+    expect(editor).to_have_value(long_text.replace("末尾定位", "已修改"))
+    page.get_by_role("button", name="撤销替换").click()
+    expect(editor).to_have_value(long_text)
+    page.get_by_role("button", name="关闭查找").click()
+    editor.fill(original["body"])
+    expect(page.get_by_text("未保存修改")).to_be_hidden()
     search = page.get_by_role("textbox", name="搜索提示词")
     if width < 1024:
         expect(search).to_be_hidden()

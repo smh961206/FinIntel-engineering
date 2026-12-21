@@ -216,6 +216,7 @@ class TaskContext(BaseModel):
     platform: Literal["bilibili", "douyin"] | None = None
     live_session_id: uuid.UUID | None = None
     scope: str | None = None
+    playback_start_ms: int | None = Field(default=None, ge=0)
     result_summary: str | None = None
     result_preview: str | None = None
     result_detail: TaskResultDetail | None = None
@@ -251,6 +252,7 @@ class AttemptDTO(BaseModel):
     state: str
     started_at: AwareDatetime | None
     ended_at: AwareDatetime | None
+    duration_ms: int | None = Field(default=None, ge=0)
     error_code: str | None
 
 

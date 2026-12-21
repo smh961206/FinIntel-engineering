@@ -1,3 +1,4 @@
+import { measurePlayer } from "../../lib/stickyOffset";
 import {
   Component,
   useCallback,
@@ -32,7 +33,7 @@ import { useReading } from "./useReading";
 import { SelectionActions } from "./ReadingTools";
 import { Playback } from "./Playback";
 import { recordingInputStalled, sessionStatus } from "./sessionPresentation";
-import { playbackView, type PlaybackView } from "./playbackTime";
+import { offset, playbackView, type PlaybackView } from "./playbackTime";
 import type { ApiSchemas } from "../../api/client";
 import { expectsLiveMedia } from "../../api/live";
 import { Button } from "../../components/ui/button";
@@ -117,6 +118,7 @@ interface Props {
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
   timeline: ApiSchemas["Timeline"] | null | undefined;
+  taskStart?: number | null;
   playback?: ApiSchemas["LivePlayback"] | undefined;
   hasMore?: boolean;
   failures?: Partial<Record<"transcript" | "timeline" | "playback", React.ReactNode>>;
@@ -275,6 +277,7 @@ class TranscriptPanel extends Component<TranscriptProps> {
 }
 
 export function LiveWorkbench({
+  taskStart = null,
   playback: source,
   session,
   segments,
@@ -286,6 +289,7 @@ export function LiveWorkbench({
   pagination,
 }: Props) {
   const playback = useMemo(() => source && playbackView(source), [source]);
+  const taskAvailable = taskStart !== null && hasVideoAt(playback, taskStart);
   const hasVideo = !!(playback?.live || playback?.items.some((span) => span.kind === "VIDEO"));
   const lines = useMemo(
     () =>
@@ -1044,6 +1048,7 @@ export function LiveWorkbench({
         className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:h-full @[48rem]:min-h-[26rem] @[48rem]:grid-cols-[minmax(18rem,var(--split-left))_0.75rem_minmax(22rem,1fr)] @[48rem]:grid-rows-[auto_minmax(0,1fr)] @[48rem]:gap-x-0 @[48rem]:gap-y-0"
       >
         <div
+          ref={hasVideo ? measurePlayer : undefined}
           className={cn(
             "min-w-0 @[48rem]:col-start-3",
             hasVideo && "self-start [@media(min-height:620px)]:sticky top-0 z-10",
@@ -1065,12 +1070,17 @@ export function LiveWorkbench({
           )}
           {playback && (
             <div ref={player} className="scroll-my-3">
+              {taskStart !== null && !taskAvailable && request.revision === 0 && (
+                <p role="status" className="mb-2 rounded-md bg-warning/10 p-2 text-xs text-warning">
+                  任务分片起点 {offset(taskStart, true)} 暂无可用录像，未定位。
+                </p>
+              )}
               <Playback
                 topics={topics}
                 indexFailure={failures?.playback}
                 key={request.revision}
                 playback={playback}
-                start={request.ms}
+                start={request.ms ?? (taskAvailable ? taskStart : null)}
                 startPlaying={request.play}
                 startMuted={request.muted}
                 onReview={reviewPlayback}
@@ -1108,11 +1118,11 @@ export function LiveWorkbench({
               "@max-[48rem]:h-[max(15rem,calc(100dvh_-_11rem_-_clamp(13rem,56.25cqw,68vh)))]",
           )}
         >
-          <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-hidden rounded-xl">
+          <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-xl">
             <div
               role="group"
               aria-label="切换工作区"
-              className="flex shrink-0 gap-1 px-2 pt-3.5 pb-2 [&_button]:px-2"
+              className="reading-tabs flex shrink-0 gap-1 bg-surface px-2 pt-3.5 pb-2 [&_button]:px-2"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel("时间轴");
                 else if (event.key === "End") switchPanel("逐字稿");

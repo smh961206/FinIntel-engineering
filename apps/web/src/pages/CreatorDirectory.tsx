@@ -1,3 +1,4 @@
+import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, cursorPageItems, usePagination } from "../lib/usePagination";
 import { BatchManagement } from "./CreatorOperations";
@@ -338,9 +339,12 @@ export function CreatorDirectory({
           <Pagination {...expiredPage.controls} />
         </div>
       )}
-      <section className="surface-panel relative overflow-hidden">
+      <section className="surface-panel relative overflow-clip">
         <RefreshLine active={list.isRefetching} />
-        <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
+        <div
+          ref={measureToolbar}
+          className="list-toolbar rounded-t-[inherit] flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5"
+        >
           <span className="sr-only" aria-live="polite" aria-busy={list.isPending}>
             本页 {pageMatches.length} 项
           </span>
@@ -401,7 +405,7 @@ export function CreatorDirectory({
           <div
             aria-hidden
             className={cn(
-              "hidden gap-3 border-t border-border bg-surface-muted/60 px-5 py-3 text-xs font-medium text-secondary @[740px]:grid",
+              "column-heading hidden gap-3 border-t border-border bg-surface-muted px-5 py-3 text-xs font-medium text-secondary @[740px]:grid",
               columns,
             )}
           >

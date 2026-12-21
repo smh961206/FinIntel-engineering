@@ -1,3 +1,4 @@
+import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
 import { DeleteRecord } from "../components/DeleteRecord";
@@ -30,13 +31,8 @@ import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
-import {
-  TaskSummary,
-  TaskContent,
-  ExecutionHistory,
-  TaskIdentifier,
-  TaskOutputs,
-} from "./TaskDetails";
+import { TaskIdentifier, TaskPanels } from "./TaskDetails";
+import { TaskMore } from "./TaskMore";
 import {
   Dialog,
   DialogClose,
@@ -196,9 +192,9 @@ function TaskListPage() {
         />
       )}
 
-      <section className="surface-panel relative overflow-hidden">
+      <section className="surface-panel relative overflow-clip">
         <RefreshLine active={tasksQuery.isRefetching} />
-        <div className="p-4 sm:px-5">
+        <div ref={measureToolbar} className="list-toolbar rounded-t-[inherit] p-4 sm:px-5">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
@@ -208,8 +204,9 @@ function TaskListPage() {
               <Input
                 aria-label="搜索任务"
                 maxLength={200 - typePrefix.length}
-                placeholder="搜索任务、博主、直播标题或编号"
-                className="px-9"
+                placeholder="搜索任务"
+                title="搜索任务、博主、直播标题或编号"
+                className="pl-9 pr-8"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 onKeyDown={(event) => {
@@ -444,7 +441,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                     action.isPending &&
                     (action.variables === "cancel" || action.variables === "rerun")
                   }
-                  variant={terminal ? "primary" : "danger"}
+                  variant={terminal ? "secondary" : "danger"}
                   disabled={blocked}
                   className={compact}
                 >
@@ -483,28 +480,20 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 </DialogFooter>
               </DialogContent>
             </Dialog>
-            <DeleteRecord
-              kind="task"
-              id={task.id}
-              name={taskTitle(task.kind)}
-              revision={task.revision}
-              disabled={taskQuery.isError || action.isPending}
-              blocker={terminal ? task.delete_blocker : "任务尚未结束，请等待任务结束后再删除。"}
-            />
+            <TaskMore>
+              <DeleteRecord
+                kind="task"
+                id={task.id}
+                name={taskTitle(task.kind)}
+                revision={task.revision}
+                disabled={taskQuery.isError || action.isPending}
+                blocker={terminal ? task.delete_blocker : "任务尚未结束，请等待任务结束后再删除。"}
+              />
+            </TaskMore>
           </>
         }
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          {taskTitle(task.kind) !== task.kind && (
-            <>
-              <span className="font-mono">{task.kind}</span>
-              <span aria-hidden className="text-muted">
-                ·
-              </span>
-            </>
-          )}
-          <TaskIdentifier id={task.id} />
-        </div>
+        <TaskIdentifier id={task.id} />
       </DetailPageHeader>
       <RefreshWarning query={taskQuery} label="任务详情" />
       {action.isPending && (
@@ -520,16 +509,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           操作失败：{problemText(action.error)}
         </p>
       )}
-      <div className="relative grid items-start gap-4 @4xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)]">
+      <div className="relative">
         <RefreshLine active={action.isPending || taskQuery.isRefetching} />
-        <div className="min-w-0 space-y-4">
-          <TaskContent task={task} />
-          <TaskOutputs task={task} />
-        </div>
-        <div className="min-w-0 space-y-4">
-          <TaskSummary task={task} />
-          <ExecutionHistory taskId={task.id} />
-        </div>
+        <TaskPanels task={task} />
       </div>
     </div>
   );

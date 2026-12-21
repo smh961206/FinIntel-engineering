@@ -1,14 +1,17 @@
 """使用 pnpm build 生成的静态资源和合成接口响应验证词库管理页面。"""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from sticky_checks import check_columns
+
 web = Path(__file__).resolve().parents[1]
-bundle = web / "dist"
+bundle = Path(os.environ.get("FININTEL_UI_BUNDLE", web / "dist")).resolve()
 fixtures = json.loads(
     subprocess.check_output(
         [
@@ -96,6 +99,8 @@ def verify(browser, width: int, height: int) -> None:
     page.goto("https://glossary.invalid/glossary")
     expect(page.get_by_role("heading", name="财经词库", exact=True)).to_be_visible()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
+    if width >= 1440:
+        check_columns(page.locator("thead"))
     dims = page.evaluate("""() => [innerWidth,document.documentElement.scrollWidth]""")
     assert dims[1] <= dims[0], dims
     edit = page.get_by_role("button", name="编辑 融资融券")
@@ -159,10 +164,18 @@ def verify(browser, width: int, height: int) -> None:
     expect(search).to_be_visible()
     dialog.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
     before = search.bounding_box()["y"]
+    expect(dialog.get_by_text("上一页", exact=True)).to_have_count(0)
+    expect(dialog.get_by_text("下一页", exact=True)).to_have_count(0)
+    settings = dialog.get_by_text("系统设置", exact=True)
+    settings.scroll_into_view_if_needed()
+    expect(settings).to_be_in_viewport()
+    assert body.evaluate("el => el.scrollTop > 0")
+    assert abs(search.bounding_box()["y"] - before) < 1
     initial_height = dialog.evaluate("el => el.offsetHeight")
     search.fill("不会匹配导航的关键词")
     expect(dialog.get_by_text("导航入口", exact=True)).to_have_count(0)
     assert dialog.evaluate("el => el.offsetHeight") < initial_height
+    assert body.evaluate("el => el.scrollTop === 0")
     assert abs(search.bounding_box()["y"] - before) < 1
     assert not errors, errors
     print(f"{width}×{height}：页面、编辑交互、自适应弹窗及内部滚动通过")

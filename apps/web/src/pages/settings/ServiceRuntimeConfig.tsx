@@ -69,9 +69,9 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
     mutation.reset();
   };
   return (
-    <div className="surface-panel p-4">
+    <div className="rounded-lg border border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">运行配置</h3>
+        <h3 className="text-sm font-semibold">运行配置</h3>
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{revision ? "已发布 V" + String(revision) : "尚未定价"}</Badge>
           <StatusBadge tone={state?.loaded_revision === revision ? "success" : "warning"}>
@@ -86,14 +86,19 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
         </div>
       </div>
       <p className="mt-2 text-xs text-secondary">
-        发布后在安全窗口独立更新 Worker 时加载；正在执行和待处理的任务保留原配置。
+        发布后由 Worker 在安全窗口加载。执行中和待处理的任务保留原配置。
       </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-xs text-secondary">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full">
+        <label className="grid min-w-0 gap-1.5 text-sm font-medium">
           <span>模型</span>
-          <Input aria-label="运行模型" value={values.model_id} readOnly />
+          <Input
+            aria-label="运行模型"
+            value={values.model_id}
+            className="bg-surface-muted text-secondary"
+            readOnly
+          />
         </label>
-        <label className="space-y-1 text-xs text-secondary">
+        <label className="grid min-w-0 gap-1.5 text-sm font-medium">
           <span>价格版本</span>
           <Input
             aria-label="价格版本"
@@ -107,7 +112,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
         </label>
         {asr ? (
           <>
-            <label className="space-y-1 text-xs text-secondary">
+            <label className="grid min-w-0 gap-1.5 text-sm font-medium">
               <span>每小时价格（元）</span>
               <Input
                 aria-label="每小时价格（元）"
@@ -119,7 +124,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
                 }}
               />
             </label>
-            <label className="space-y-1 text-xs text-secondary">
+            <label className="grid min-w-0 gap-1.5 text-sm font-medium">
               <span>音频预处理</span>
               <Select
                 aria-label="音频预处理"
@@ -139,7 +144,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
           </>
         ) : (
           <>
-            <label className="space-y-1 text-xs text-secondary">
+            <label className="grid min-w-0 gap-1.5 text-sm font-medium">
               <span>百万输入 Token 价格（元）</span>
               <Input
                 aria-label="百万输入 Token 价格（元）"
@@ -151,7 +156,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
                 }}
               />
             </label>
-            <label className="space-y-1 text-xs text-secondary">
+            <label className="grid min-w-0 gap-1.5 text-sm font-medium">
               <span>百万输出 Token 价格（元）</span>
               <Input
                 aria-label="百万输出 Token 价格（元）"
@@ -169,46 +174,68 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
           API Key 由页面上的 DeepSeek 统一凭据管理，价格及运行参数独立发布。
         </p>
       </div>
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-[200px] space-y-1 text-xs text-secondary">
-          <label htmlFor="runtime-history">历史运行配置</label>
-          <Select
-            id="runtime-history"
-            aria-label="历史运行配置"
-            value={history}
-            onChange={(e) => {
-              const selected = e.target.value;
-              setHistory(selected);
-              const version = versions.find((item) => String(item.revision) === selected);
-              if (version) {
-                change();
-                setBase(revision);
-                setValues(version.values);
-              }
-            }}
-          >
-            <option value="">载入历史参数</option>
-            {selectedHistory &&
-              !historyPage.items.some((item) => item.revision === selectedHistory.revision) && (
-                <option value={selectedHistory.revision}>
-                  V{selectedHistory.revision} · {formatBeijingTime(selectedHistory.published_at)}
+      {dirty && !valid && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          请填写价格版本和大于 0 的单价。版本不能包含空格或冒号，单价最多 8 位小数。
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4">
+        {versions.length > 0 && (
+          <div className="grid min-w-0 max-w-full gap-1.5 text-sm font-medium [&_select]:w-full [&_select]:min-w-0 [&_select]:truncate">
+            <label htmlFor="runtime-history">历史运行配置</label>
+            <Select
+              id="runtime-history"
+              aria-label="历史运行配置"
+              value={history}
+              onChange={(e) => {
+                const selected = e.target.value;
+                setHistory(selected);
+                const version = versions.find((item) => String(item.revision) === selected);
+                if (version) {
+                  change();
+                  setBase(revision);
+                  setValues(version.values);
+                }
+              }}
+            >
+              <option value="">载入历史参数</option>
+              {selectedHistory &&
+                !historyPage.items.some((item) => item.revision === selectedHistory.revision) && (
+                  <option value={selectedHistory.revision}>
+                    V{selectedHistory.revision} · {formatBeijingTime(selectedHistory.published_at)}
+                  </option>
+                )}
+              {historyPage.items.map((version) => (
+                <option key={version.revision} value={version.revision}>
+                  V{version.revision} · {formatBeijingTime(version.published_at)}
                 </option>
-              )}
-            {historyPage.items.map((version) => (
-              <option key={version.revision} value={version.revision}>
-                V{version.revision} · {formatBeijingTime(version.published_at)}
-              </option>
-            ))}
-          </Select>
-          <Pagination {...historyPage.controls} />
+              ))}
+            </Select>
+            <Pagination {...historyPage.controls} />
+          </div>
+        )}
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
+          {dirty && (
+            <Button
+              disabled={mutation.isPending}
+              onClick={() => {
+                change();
+                setValues(initial);
+                setBase(revision);
+                setHistory("");
+              }}
+            >
+              重置参数
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            disabled={!valid || !dirty || stale || mutation.isPending || confirm}
+            onClick={() => setConfirm(true)}
+          >
+            发布运行配置
+          </Button>
         </div>
-        <Button
-          variant="primary"
-          disabled={!valid || !dirty || stale || mutation.isPending}
-          onClick={() => setConfirm(true)}
-        >
-          发布运行配置
-        </Button>
       </div>
       {stale && (
         <p role="alert" className="mt-3 text-sm text-warning">
@@ -220,7 +247,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
           <p className="text-sm">
             确认发布新的运行配置？现有授权与预算限制仍然生效，加载前保留当前运行版本。
           </p>
-          <div className="mt-3 flex justify-end gap-2">
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button disabled={mutation.isPending} onClick={() => setConfirm(false)}>
               继续编辑
             </Button>

@@ -9514,6 +9514,10 @@ components:
         live_session_id:
           type: [string, 'null']
           format: uuid
+        playback_start_ms:
+          type: [integer, 'null']
+          minimum: 0
+          description: 可见直播场次内已登记分片的会话起点（毫秒），仅用于定位，不代表录像可用。
         scope:
           type: [string, 'null']
           description: 已知处理范围（如分片、时间段或逐字稿窗口），未知时为 null。
@@ -9581,6 +9585,10 @@ components:
           - type: string
             format: date-time
           - type: 'null'
+        duration_ms:
+          type: [integer, 'null']
+          minimum: 0
+          description: 本次执行结束与开始的毫秒差，时间缺失或倒序时为空。
         error_code:
           anyOf:
           - type: string

@@ -71,6 +71,8 @@ BILI = "https://api.bilibili.com"
 DY = "https://www.douyin.com"
 LOGIN = {"bilibili": "https://passport.bilibili.com/login", "douyin": DY + "/"}
 COOKIE = {"bilibili": "SESSDATA", "douyin": "sessionid"}
+_BILI_ORIGINAL_QN = 10000
+
 type Document = dict[str, object]
 
 
@@ -733,7 +735,7 @@ class BrowserAdapter:
             raise ValueError("无效直播间或出口")
         url = (
             f"https://{BILI_LIVE}/xlive/web-room/v2/index/getRoomPlayInfo"
-            f"?room_id={room_id}&protocol=0%2C1&format=0%2C1%2C2&codec=0%2C1&qn=150&platform=web&ptype=8"
+            f"?room_id={room_id}&protocol=0%2C1&format=0%2C1%2C2&codec=0%2C1&qn={_BILI_ORIGINAL_QN}&platform=web&ptype=8"
         )
         return await self._play_api(room_id, state, url)
 
@@ -743,7 +745,7 @@ class BrowserAdapter:
             raise ValueError("无效直播间或出口")
         url = (
             f"https://{BILI_LIVE}/room/v1/Room/playUrl"
-            f"?cid={room_id}&qn=150&platform=web&https_url_req=1"
+            f"?cid={room_id}&qn={_BILI_ORIGINAL_QN}&platform=web&https_url_req=1"
         )
         return await self._play_api(room_id, state, url)
 

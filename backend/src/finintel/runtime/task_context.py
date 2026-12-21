@@ -78,6 +78,17 @@ def _segment_id(task: Task) -> UUID | None:
         return None
 
 
+def playback_start_ms(task: Task, segment: TranscriptSegment | None) -> int | None:
+    if segment is not None and task.content_id and segment.content_id == task.content_id:
+        return _number(segment.start_ms)
+    if task.kind == "live_segment.asr":
+        data = _mapping(task.input_manifest.get("semantic_inputs"))
+        audio = _mapping(data.get("audio"))
+        if _number(data.get("sequence_no")) is not None and _number(audio.get("sample_count")):
+            return _number(audio.get("start_ms"))
+    return None
+
+
 def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | None:
     data = _mapping(task.input_manifest.get("semantic_inputs"))
     if segment is not None and segment.content_id == task.content_id:
@@ -279,7 +290,9 @@ async def read_task_contexts(
     for task in tasks:
         subject = subjects.get(task.content_id) if task.content_id is not None else None
         segment_id = segment_ids[task.id]
-        scope = task_scope(task, segments.get(segment_id) if segment_id is not None else None)
+        segment = segments.get(segment_id) if segment_id is not None else None
+        scope = task_scope(task, segment)
+        session_id = subject[3] if subject and subject[3] in visible_sessions else None
         summary = result_summary(task)
         preview, result_detail = text_results.get(task.id, (None, None))
         simulated = task.result_manifest.get("simulated")
@@ -294,7 +307,10 @@ async def read_task_contexts(
             result[task.id] = TaskContext(
                 content_title=subject[1] if subject else None,
                 creator_name=subject[2] if subject else None,
-                live_session_id=subject[3] if subject and subject[3] in visible_sessions else None,
+                live_session_id=session_id,
+                playback_start_ms=playback_start_ms(task, segment)
+                if detail and session_id
+                else None,
                 platform=subject[4] if subject and subject[4] in ("bilibili", "douyin") else None,
                 scope=scope,
                 result_summary=summary,

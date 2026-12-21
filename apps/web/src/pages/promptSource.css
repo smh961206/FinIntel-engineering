@@ -1,0 +1,67 @@
+/* 两层使用同一套字形、软换行和滚动条宽度。行号仅标注逻辑行。 */
+.prompt-source {
+  position: relative;
+  --gutter: 0px;
+}
+.prompt-source[data-numbers="true"] {
+  --gutter: 3rem;
+  background: linear-gradient(
+    to right,
+    var(--fi-surface-muted) var(--gutter),
+    var(--fi-surface) var(--gutter)
+  );
+}
+.prompt-source :is(.prompt-mirror, textarea) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden scroll;
+  scrollbar-width: thin;
+  padding: 0.5rem 0.625rem 0.5rem calc(var(--gutter) + 0.625rem);
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--fi-text);
+  caret-color: var(--fi-text);
+  font: 0.875rem/1.5rem var(--fi-font-mono);
+  font-variant-ligatures: none;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.prompt-source .prompt-mirror {
+  pointer-events: none;
+  user-select: none;
+  scrollbar-color: transparent transparent;
+}
+.prompt-mirror > div {
+  position: relative;
+  min-height: 1.5rem;
+}
+.prompt-source[data-numbers="true"] [data-line]::before {
+  content: attr(data-line);
+  position: absolute;
+  right: calc(100% + 1.25rem);
+  font-size: 0.75rem;
+  color: var(--fi-text-secondary);
+}
+.prompt-mirror mark {
+  color: var(--fi-accent-foreground);
+  background: var(--fi-accent);
+}
+.prompt-source[data-painted="true"] textarea {
+  color: transparent;
+}
+.prompt-source[data-painted="false"] .prompt-mirror {
+  color: transparent;
+}
+@media (forced-colors: active) {
+  .prompt-source .prompt-mirror {
+    visibility: hidden;
+  }
+  .prompt-source[data-painted="true"] textarea {
+    color: CanvasText;
+  }
+}

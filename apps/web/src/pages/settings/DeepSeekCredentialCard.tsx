@@ -30,6 +30,7 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [base] = useState(state.published_revision ?? 0);
+  const [key, setKey] = useState(newIdempotencyKey);
   const [apiKey, setApiKey] = useState("");
   const [confirm, setConfirm] = useState(false);
   const stale = base !== (state.published_revision ?? 0);
@@ -58,6 +59,8 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
           <Input
             aria-label="DeepSeek API Key"
             type="password"
+            autoCapitalize="none"
+            spellCheck={false}
             autoComplete="new-password"
             maxLength={4096}
             disabled={mutation.isPending}
@@ -65,11 +68,17 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
             placeholder="输入完整 API Key"
             onChange={(event) => {
               setApiKey(event.target.value);
+              setKey(newIdempotencyKey());
               setConfirm(false);
               mutation.reset();
             }}
           />
         </label>
+        {apiKey && !valid && (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            凭据不能包含空白字符。
+          </p>
+        )}
         {stale && (
           <p role="alert" className="mt-3 text-sm text-warning">
             凭据版本已变化，请重新打开。
@@ -81,7 +90,7 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
           </p>
         )}
         {confirm && (
-          <p className="mt-3 text-sm text-secondary">
+          <p className="mt-3 rounded-md bg-surface-muted p-3 text-sm text-secondary">
             确认更换全部 DeepSeek 服务共用的密钥？原授权和预算限制继续生效。
           </p>
         )}
@@ -94,7 +103,7 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
           variant="primary"
           loading={mutation.isPending}
           disabled={!valid || stale || mutation.isPending}
-          onClick={() => (confirm ? mutation.mutate(newIdempotencyKey()) : setConfirm(true))}
+          onClick={() => (confirm ? mutation.mutate(key) : setConfirm(true))}
         >
           {confirm ? "确认发布共享密钥" : "发布共享密钥"}
         </Button>
@@ -148,7 +157,7 @@ export function DeepSeekCredentialCard() {
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {state && open && (
-          <DialogContent variant="form">
+          <DialogContent variant="form" onInteractOutside={(event) => event.preventDefault()}>
             <CredentialEditor state={state} finish={() => setOpen(false)} />
           </DialogContent>
         )}

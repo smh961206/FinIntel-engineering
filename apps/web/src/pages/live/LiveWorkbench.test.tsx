@@ -2158,3 +2158,35 @@ it("已有其他画中画时先关闭旧小窗再切换到当前直播源", asyn
     });
   }
 });
+
+it("任务分片按会话毫秒定位，真实缺口不跳到下一片", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 10000 },
+      { kind: "GAP", gap_cause: "DISCONNECT", segment_id: null, start_ms: 10000, end_ms: 14000 },
+      { kind: "VIDEO", segment_id: "b", start_ms: 14000, end_ms: 30000 },
+    ],
+  };
+  const view = render(
+    <LiveWorkbench
+      taskStart={15050}
+      session={session}
+      segments={[]}
+      timeline={null}
+      playback={playback}
+    />,
+  );
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("15050");
+  view.unmount();
+  render(
+    <LiveWorkbench
+      taskStart={12000}
+      session={session}
+      segments={[]}
+      timeline={null}
+      playback={playback}
+    />,
+  );
+  expect(screen.getByText(/暂无可用录像，未定位/)).toBeVisible();
+});

@@ -249,3 +249,62 @@ def test_trial_accepts_new_play_info_cdn_without_enabling_backup() -> None:
     urls = bili_routes(primary(), "456", "123", automatic=False, backup=backup)
     assert asyncio.run(first(urls)) == ("PLAY_INFO", "https://edge.example/live.flv?a=1")
     backup.assert_not_awaited()
+
+
+def test_play_requests_use_original_quality() -> None:
+    from pathlib import Path
+    from urllib.parse import parse_qs, urlsplit
+
+    pytest.importorskip("playwright.async_api")
+    from finintel.auth.browser import BrowserAdapter
+
+    async def check() -> None:
+        adapter = BrowserAdapter(Mock(), resolve=None, intercept=Path("fixture.sock"))
+        with patch.object(adapter, "_play_api", new_callable=AsyncMock) as read:
+            await adapter.play_status("123", b"fixture")
+            await adapter.play_backup("123", b"fixture")
+            assert read.await_count == 2
+            for call in read.await_args_list:
+                assert parse_qs(urlsplit(call.args[2]).query)["qn"] == ["10000"]
+
+    asyncio.run(check())
+
+
+def test_bili_quality_precedes_remembered_host_and_lower_backup() -> None:
+    async def check() -> None:
+        payload = primary()
+        codecs = payload["data"]["playurl_info"]["playurl"]["stream"][0]["format"][0]["codec"]
+        high = "https://high.example/live.flv?a=2"
+        low = "https://edge.example/live.flv?a=1"
+        codecs.append(
+            {
+                **codecs[0],
+                "current_qn": 10000,
+                "url_info": [{"host": "https://high.example", "extra": "?a=2"}],
+            }
+        )
+        spare = "https://spare.example/live.flv?a=3"
+        backup = AsyncMock(
+            return_value={"code": 0, "data": {"current_quality": 400, "durl": [{"url": spare}]}}
+        )
+        routes = bili_routes(
+            payload,
+            "456",
+            "123",
+            automatic=True,
+            backup=backup,
+            prefer_backup=True,
+            preferred_host=route_host_key(low),
+        )
+        assert [url async for _, url in routes] == [high, spare, low]
+        routes = bili_routes(
+            payload,
+            "456",
+            "123",
+            automatic=True,
+            backup=None,
+            discouraged_hosts={route_host_key(high)},
+        )
+        assert [url async for _, url in routes] == [low, high]
+
+    asyncio.run(check())

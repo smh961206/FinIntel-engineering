@@ -1,6 +1,17 @@
 version: '2.25'
 note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 的真实失效由独立测试身份在官方客户端下线后复验。未等待自然计时到期，正式 CAS 在临时 PG17 验证。 CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 按 ADR-048 通过技术验收，独立质量评测保留至上线前。 POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 按用户确认的授权和绑定范围通过，详见 acceptance_20261218。早期诊断的 historical_status 和各次命令结果仅描述当时环境。
+web_release_99b2fed4:
+  scope: 2026-12-21 代码快照 99b2fed4。M0-05、M1-04、M3-00 的全局搜索、吸顶布局、提示词正文高亮查找替换与阅读区独立更新。沿用 web-early-78ca3f5 接口与任务、外部服务页，先行包文件清单见 data/releases/web-early-99b2fed4/included。
+  checks:
+    - 两包 pnpm api:check、pnpm typecheck、Vite 构建均退出 0。Vitest 单进程首轮完整包 365/383、先行包 364/377，退出 1。隔离配置将异步等待延长至 6 秒、用例上限 20 秒，分别重跑失败的 8 个文件，120/120、140/140 退出 0。未改业务或测试断言。
+    - Ruff 通过。pytest 定向 auto_capture、bili_sources、bili_trial、douyin_route_selection、task_context 首轮本地套接字权限失败 1 项，沙箱外离线复跑 281 项通过。候选 API、Worker 本地入口导入通过。
+  deployment: 本次授权仅先行更新 Web，Compose --no-deps 退出 0。原李大霄抖音 LIVE、ACTIVE、RECORDING、租约有效，李大霄和奇点财情 B 站 UNKNOWN，仅申明辉 B 站符合豁免。前后是同一第 1 次录制。六个其他容器 ID、启动时间、重启次数及监控开关未变。七服务健康，127.0.0.1:8080 首页匹配，新旧资源及健康接口 200，未登录博主接口 401。
+  pending: 下播后再核验完整 API、Worker、Web 组合 unified-99b2fed4，涵盖 M1-06、任务分组与详情，排除 ADR-165 录制及浏览器改动。无迁移。真实登录、真机、真实双平台画质及高负载连续性未验。先行版可仅将 Web 静态目录切回 web-early-78ca3f5 并保留本机端口。
 unified_release_78ca3f5:
+  early_web_20261221:
+    scope: 用户授权录制期间先行部署独立 Web。data/releases/web-early-78ca3f5 采用 78ca3f5 提示词工作区与自适应弹窗，兼容 68bdab9 接口，暂缓模型选择、场景路由及任务筛选。完整版本仍待下播门禁。
+    checks: 隔离目录补齐交接客户端及生成类型后 pnpm api:check、pnpm typecheck、Vite 和 Vitest 27 文件 373 项通过。首次启动因本机已无 192.168.3.14 绑定失败，叠加 loopback.yaml 仅监听 127.0.0.1:8080 后 Web 启动成功。首页与构建一致，提示词路由、JS、CSS、健康接口 200，未登录博主接口 401。未验收登录后操作。
+    gate: 李大霄抖音 ACTIVE、LIVE、录制和有效租约，李大霄及奇点财情 B 站 UNKNOWN，仅申明辉 B 站符合豁免。只更新 Web，其他六服务 ID、启动时间、重启次数和账号直播开关未变，七服务健康。原录制第 1 次运行持续 RECORDING，租约有效。回退可保留本机端口并仅恢复 unified-5235f654 的 Web 静态目录。
   scope: 2026-12-21 M1-06 场景分配、提示词工作区与预览、任务搜索和自适应弹窗。无 DDL，未开启 Pro。
   checks:
     - pnpm api:check、pnpm typecheck、pnpm exec vite build 退出 0，保留大资源块提示。Vitest 初跑 375/376，提示词说明已移入使用帮助，更新对应页头断言。定向复测一次任务中心等待超时，重跑 23/23，最终 pnpm exec vitest run --maxWorkers=2 退出 0，27 文件 376 项通过。
@@ -1767,6 +1778,88 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    sticky_reading_editor_columns_20261221:
+      status: mock_only
+      scope: M0-05 联动 M1-04 与 M3-01，覆盖 UI-001、UI-005、UI-028、UI-032 部分布局。直播阅读页签跟随播放器高度，提示词编辑工具和保存区分层固定，任务、博主、词库与调用记录表头随所属列表滚动。
+      evidence:
+        - apps/web/src/lib/stickyOffset.ts
+        - apps/web/src/styles.css
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/PromptsPage.tsx
+        - apps/web/src/pages/PromptTextEditor.tsx
+        - apps/web/src/pages/PromptSource.tsx
+        - apps/web/src/pages/CreatorDirectory.tsx
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/TaskRow.tsx
+        - apps/web/src/pages/GlossaryPage.tsx
+        - apps/web/src/pages/settings/ExternalServicesPage.tsx
+        - apps/web/scripts/sticky_checks.py
+      checks:
+        - apps/web 独立 Vite 构建、pnpm typecheck、相关前端 ESLint 通过。pnpm test 指定 TasksPage、GlossaryPage、CreatorsPage、LivePage、PromptsPage、ExternalServicesPage 六组 --maxWorkers=1，101 项通过。
+        - Python Playwright 使用 Chrome 沙箱、合成接口及本地视频。scripts/test_live_lookup.py 覆盖 13 个场景，含 390 和 1440 宽度的内外层滚动检查。scripts/test_tasks_browser.py 六种尺寸，scripts/test_glossary_browser.py 和 scripts/test_external_services_browser.py 各四种尺寸，均退出 0。宽屏以实际坐标核对表头，博主列表另用临时合成数据在 1280、1440 宽度验证。
+        - 提示词编辑器同期改版后，重新执行 pnpm typecheck、提示词三文件 ESLint、pnpm test src/pages/PromptTextEditor.test.tsx src/pages/PromptsPage.test.tsx --maxWorkers=1（5 项）与 scripts/test_prompts_browser.py，退出 0。最终独立构建在 1440、1280、820、390、320 宽度验证长正文上下操作栏、放大编辑、查找命中未被固定栏遮挡、替换与撤销。编译与评测仅使用模拟响应。
+      remaining: 真机、200% 缩放及完整键盘路径未验。仅前端滚动交互，无数据库迁移。回滚时保留同期编辑器及任务展示功能，仅撤销固定定位、测量和分组容器调整。
+    sticky_list_controls_20261221:
+      status: mock_only
+      scope: UI-001、UI-028、UI-032 部分场景。总览搜索和近期直播筛选分层吸顶，直播监控、直播记录、博主、任务、词条列表工具栏在各自区域吸顶。低于 620px 高时保留自然滚动。模型分配搜索和筛选随弹窗标题固定。
+      evidence:
+        - apps/web/src/styles.css
+        - apps/web/src/components/PanelHeader.tsx
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/src/pages/CreatorDirectory.tsx
+        - apps/web/src/pages/GlossaryPage.tsx
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/settings/SceneRoutes.tsx
+        - apps/web/src/pages/settings/ExternalServicesPage.test.tsx
+        - apps/web/scripts/test_tasks_browser.py
+        - apps/web/scripts/test_external_services_browser.py
+      checks:
+        - apps/web 下 pnpm build、pnpm typecheck 和独立 Vite 构建退出 0。仍有大分块提示。
+        - pnpm test src/pages/{CreatorsPage,LivePage,settings/ExternalServicesPage,TasksPage,GlossaryPage}.test.tsx --maxWorkers=1 最终退出 0，99 项通过。早先运行出现异步查找超时，单项及最终整组复跑通过。
+        - Python Playwright 使用本地构建、合成响应和 Chrome 沙箱。scripts/test_tasks_browser.py 六种尺寸含矮屏降级、scripts/test_external_services_browser.py 四种尺寸含模型分配控件位置、scripts/test_glossary_browser.py 四种尺寸含长表单首尾固定均退出 0。
+        - 基于 test_overview.py 合成响应的临时几何检查退出 0。宽 320、390、768、1440 时总览搜索栏顶边与工作区、筛选栏顶边与搜索栏底边差值均为 0px。
+      remaining: 未部署，未在真机或真实账号验证。博主及直播列表未单独实测吸顶，200% 缩放与键盘焦点完整路径待验。无数据库迁移，回滚仅需还原本次前端改动。
+    command_search_scroll_20261221:
+      status: mock_only
+      scope: 全局搜索移除页码与翻页按钮，导航完整显示并在正文滚动，关键词变化回到顶部。博主、直播、任务用已有游标按需追加，保留已加载结果并去重，失败可重试。其他页面分页不变。
+      evidence:
+        - apps/web/src/components/CommandPalette.tsx
+        - apps/web/src/App.test.tsx
+        - apps/web/scripts/test_glossary_browser.py
+        - docs/design/ui-ux.md
+        - docs/development/backlog.yaml
+      checks:
+        - {command: "pnpm --dir apps/web build", exit_code: 0}
+        - {command: "pnpm --dir apps/web test src/App.test.tsx --maxWorkers=1", exit_code: 0, result: "35 项通过，覆盖无分页、追加博主后保留首项和跳转"}
+        - {command: "pnpm --dir apps/web exec eslint src/components/CommandPalette.tsx src/App.test.tsx --max-warnings 0", exit_code: 0}
+        - {command: "backend/.venv/bin/ruff check apps/web/scripts/test_glossary_browser.py", exit_code: 0}
+        - {command: "backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py", exit_code: 0, result: "Chrome 合成数据 1440、768、390、320px 验证末项可滚动到达、无翻页按钮、搜索框位置稳定及关键词切换回顶"}
+      remaining: 未部署或连接真实业务数据。无迁移，回退 CommandPalette 即可恢复原显示方式。
+    task_list_groups_20261221:
+      status: mock_only
+      scope: 任务中心默认按本页相同内容、场次、类型与来源分组，保留平铺顺序与整行详情链接。新增本页状态计数、展开收起、视图记忆、类型组合搜索、紧凑时间范围与结果摘要。修复有关键词时 SQLAlchemy 表达式误作布尔值判断。
+      evidence:
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/TaskRow.tsx
+        - apps/web/src/pages/taskPresentation.ts
+        - apps/web/src/pages/TasksPage.test.tsx
+        - apps/web/scripts/test_tasks_browser.py
+        - backend/src/finintel/runtime/service.py
+        - backend/tests/test_search_filters.py
+        - docs/design/ui-ux.md
+        - docs/development/backlog.yaml
+      checks:
+        - {command: "pnpm --dir apps/web build", exit_code: 0, result: "类型检查与构建通过，保留大块告警"}
+        - {command: "pnpm --dir apps/web lint", exit_code: 0, result: "初次外部服务页面两处冗余条件报错，复测通过"}
+        - {command: "pnpm --dir apps/web test src/pages/TasksPage.test.tsx --maxWorkers=1", exit_code: 0, result: "15 项通过"}
+        - {command: "pnpm --dir apps/web test --maxWorkers=2", exit_code: 1, result: "373/376，删除、详情不存在及页头异步等待失败，串行复测这三项通过"}
+        - {command: "pnpm --dir apps/web test --maxWorkers=1", exit_code: 1, result: "375/376，直播资料慢请求测试等待失败"}
+        - {command: "pnpm --dir apps/web test src/pages/LivePage.test.tsx --maxWorkers=1", exit_code: 0, result: "直播页单独复测 44/44，全量单轮稳定性未确认"}
+        - {command: "backend/.venv/bin/python apps/web/scripts/test_tasks_browser.py /private/tmp/fi-task-preview.wRvNcz", exit_code: 0, result: "独立 Chrome 合成接口，1440、1280、1024、768、390、320px 均通过，含刷新恢复、分组折叠、平铺、类型筛选、时间与宽屏列对齐"}
+        - {command: "cd backend && .venv/bin/python -m pytest -q tests/test_search_filters.py tests/test_task_context.py", exit_code: 0, result: "8 项通过，含模拟会话执行与 PostgreSQL 语句编译"}
+        - {command: "cd backend && .venv/bin/mypy src/finintel/runtime/service.py", exit_code: 0}
+        - {command: "backend/.venv/bin/ruff check apps/web/scripts/test_tasks_browser.py backend/tests/test_search_filters.py backend/src/finintel/runtime/service.py", exit_code: 0}
+      remaining: 未连接真实 PG 或运行实例。复用 q 检索类型名称后本页精确过滤，标题同名可能使本页不足 25 项。未部署，无迁移。回退时仅还原任务页相关改动，避免回退并行模块。下一步为授权环境的跨页搜索验收。
     adaptive_dialog_layout_20261221:
       status: mock_only
       scope: 替代同日固定高度规则。共享 Dialog 按用途设置宽度和最大高度，安全验证单独保留图片空间，手机大型表单与明细全屏。正文溢出时显示分隔线，搜索顶部稳定，支持原生校验定位与可见视口适配，左右抽屉保持全高。
@@ -4713,6 +4806,13 @@ tasks:
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
+    recording_quality_165:
+      status: mock_only
+      scope: 2026-12-21 B站主备请求原画，抖音直链与 SDK 统一按档位降序，保留失败主机降权和 FLV 优先。
+      evidence:
+        - "backend 下 .venv/bin/python -m pytest -q tests/test_{bili_sources,bili_trial,bili_timing,recording_bili,recording_candidates,route_feedback,douyin_route_selection,auto_capture,douyin_direct}.py 退出 0，347 passed。同步试录模式两条过期错误文案断言。"
+        - "Ruff check 和 format --check 退出 0。mypy 五个实现文件及两份选流测试退出 0。test_auto_capture.py 单独检查退出 1，与 HEAD shadow-file 对比同为 38 条且输出一致。"
+      remaining: 未部署，待授权验证实际画质、吞吐及断流恢复。
     dual_platform_recording_162:
       status: mock_only
       scope: 2026-12-21 用户确认同一博主 B 站与抖音同时录制。活动场次、租约和进程锁按账号隔离，旧租约保留 fence 与 owner 并迁移账号归属；旧博主锁运行与新账号锁运行均按原锁恢复、封存和补登记。单账号关停保护其他平台，整位博主延迟停用等待全部场次结束。
@@ -6536,6 +6636,23 @@ tasks:
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
     status: in_progress
+    external_service_ui:
+      status: mock_only
+      scope: 外部服务工具栏、服务行、策略草稿底栏、凭据与价格表单、场景分配及调用记录筛选、历史版本摘要。沿用原有准入、预算与独立发布契约。
+      evidence:
+        - apps/web/src/pages/settings/ExternalServicesPage.tsx
+        - apps/web/src/pages/settings/ServiceControls.tsx
+        - apps/web/src/pages/settings/SceneRoutes.tsx
+        - apps/web/src/pages/settings/ServiceRuntimeConfig.tsx
+        - apps/web/src/pages/settings/FinancialCredential.tsx
+        - apps/web/src/pages/settings/DeepSeekCredentialCard.tsx
+        - apps/web/src/pages/settings/ExternalServicesPage.test.tsx
+        - apps/web/scripts/test_external_services_browser.py
+      verification:
+        - apps/web 下 vitest run --maxWorkers=1 src/pages/settings/ExternalServicesPage.test.tsx 通过 1 项，覆盖重置、搜索清空、筛选、金额校验、撤销与确认发布。
+        - tsc --noEmit、eslint src/pages/settings --max-warnings 0、prettier --check src/pages/settings、vite build --outDir 独立临时目录，退出码 0。构建有大于 500 kB 的分块提示。
+        - Chrome 沙箱与本地合成响应，测试脚本副本增加截图，1440×900、768×1024、390×844、320×640 通过，退出码 0。仅模拟界面，不代表线上验收。
+      pending: 未部署、未调用真实服务，无数据库或 API 变更。回滚仅需还原 Web 静态资源。
     scene_routing:
       status: mock_only
       evidence: [docs/adr/ADR-164.md, docs/development/M1-06/scene-routing.md]
@@ -6662,6 +6779,14 @@ tasks:
     status: passed
     prompt_workspace_ui:
       status: mock_only
+      layout_round_4:
+        scope: M3-00 正文编辑器。逻辑行号、轻量 Markdown 高亮、单行字面查找、替换与单步撤销、独立放大和选区恢复。保留同期固定操作区及原有草稿和发布流程。
+        files: [PromptsPage.tsx, PromptTextEditor.tsx, PromptSource.tsx, promptSource.css, PromptTextEditor.test.tsx, test_prompts_browser.py]
+        verification:
+          - apps/web 下 pnpm exec vitest run src/pages/Prompt --maxWorkers=1 退出 0，3 个文件共 7 项通过，包含空行、文本安全显示、循环查找、字面替换与长度边界。
+          - apps/web 下 pnpm exec eslint src/pages/Prompt*.tsx、pnpm exec prettier --check src/pages/Prompt*.tsx src/pages/promptSource.css、pnpm exec tsc --noEmit 和 pnpm exec vite build --outDir /private/tmp/finintel-prompts.bla4GY/dist 退出 0，仍有大包提示。
+          - backend/.venv/bin/ruff check apps/web/scripts/test_prompts_browser.py 和 PROMPTS_WEB_DIST=/private/tmp/finintel-prompts.bla4GY/dist backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py 退出 0。Chrome 模拟接口 1440×900、1280×800、820×1024、390×844、320×700 验证放大选区、快捷键、退出保留、中文长文第 322 行定位和遮挡、替换撤销、保存草稿与模拟评测。
+        remaining: 未做真机输入法、跨浏览器及真实登录验收。无依赖、提示词或数据库变更，未部署，回滚只涉及 Web。下一步可离线优化版本对比。
       layout_round_3: 用户确认第三轮布局优化。仅模板导航取消分页，支持分组折叠、独立滚动、搜索展开和清空恢复。顶部说明进入使用帮助，评测时仍显示发布规则。右侧收起 Schema 路径，输出结构按当前版本查看，版本历史使用时间线并保留分页。
       layout_round_3_checks: 复跑下列命令，Vitest 4 项、ESLint、Prettier、全站 TypeScript、Vite、Ruff 及 Chrome 五种视口均退出 0。覆盖超过 10 个模板的分组、搜索和折叠恢复、帮助与输出结构弹窗、版本选择和草稿保护。前轮设置页类型错误此次未复现。仅离线构建与合成接口验证，无迁移或部署，回退 Web 即可。
       iteration_3: 目录单行展示名称，编辑器标题和详情隐藏编号，悬停可查编号，保留编号检索。评测场景、待完成项和历史优先展示名称，未登记的历史场景回退编号。正文、JSON、日志和接口标识不变。

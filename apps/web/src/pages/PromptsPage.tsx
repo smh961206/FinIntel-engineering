@@ -1,3 +1,4 @@
+import { measureToolbar } from "../lib/stickyOffset";
 import { PromptPreviewPanel } from "./PromptPreviewPanel";
 import { PromptDiff } from "./PromptDiff";
 import { Select } from "../components/ui/select";
@@ -40,7 +41,7 @@ import {
   type PromptVersion,
 } from "../api/prompts";
 import { PromptReviewPanel, PromptRunsPanel } from "./PromptReviewPanel";
-import { CopyValue } from "../components/CopyValue";
+import { PromptTextEditor } from "./PromptTextEditor";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
 import { ReadFailure } from "../components/ReadFailure";
@@ -74,8 +75,6 @@ const labels = { draft: "草稿", published: "已发布", retired: "历史版本
 const releaseNotice =
   "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
 const panel = "rounded-lg border border-border bg-surface";
-const textarea =
-  "w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
 const templateKey = ["prompts"] as const;
 const historyKey = (id: string) => ["prompts", id, "versions"] as const;
 
@@ -126,6 +125,14 @@ function PromptEditor({
   const [sample, setSample] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const reasonInput = useRef<HTMLInputElement>(null);
+  const editorSection = useRef<HTMLElement>(null);
+  function revealEditorStart() {
+    const editor = editorSection.current;
+    const bar = editor?.firstElementChild;
+    if (bar && bar.getBoundingClientRect().top > editor.getBoundingClientRect().top + 1) {
+      editor.scrollIntoView({ block: "start" });
+    }
+  }
   const [view, setView] = useState<View>("editor");
   const versions = useInfiniteQuery({
     queryKey: historyKey(template.id),
@@ -279,6 +286,25 @@ function PromptEditor({
       <Save /> 保存草稿
     </Button>
   );
+  const feedback = (
+    <>
+      {stale && (
+        <p role="alert" className="px-4 pt-3 text-sm text-warning">
+          版本基线已更新，请复制修改内容并重新选择最新版本。
+        </p>
+      )}
+      {save.isError && (
+        <p role="alert" className="px-4 pt-3 text-sm text-danger">
+          {save.error.message}
+        </p>
+      )}
+      {view === "editor" && save.isSuccess && !working && (
+        <p role="status" className="px-4 pt-3 text-sm text-success">
+          草稿已保存，等待样本评测。
+        </p>
+      )}
+    </>
+  );
   const versionHistory = (
     <section
       className={cn(
@@ -354,76 +380,70 @@ function PromptEditor({
         !focused && "xl:grid-cols-[minmax(0,1fr)_260px]",
       )}
     >
-      <section className={cn(panel, "min-w-0 @container")}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 title={template.key} className="font-semibold text-ink">
-                {template.name}
-              </h2>
-              <button
-                type="button"
-                className="flex min-h-8 items-center gap-1 rounded-md px-1 text-secondary hover:bg-surface-muted"
-                aria-label={`切换版本，当前为${labels[version.state]} V${version.revision}`}
-                title="切换版本"
-                aria-expanded={historyOpen}
-                onClick={() => setHistoryOpen(!historyOpen)}
-              >
-                <VersionBadge version={version} />
-                <ChevronDown className={cn("size-3.5", historyOpen && "rotate-180")} />
-              </button>
-              {working && <Badge className="text-warning">未保存修改</Badge>}
+      <section ref={editorSection} className={cn(panel, "min-w-0 @container")}>
+        <div ref={measureToolbar} className="prompt-toolbar rounded-t-[inherit] bg-surface">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 title={template.key} className="font-semibold text-ink">
+                  {template.name}
+                </h2>
+                <button
+                  type="button"
+                  className="flex min-h-8 items-center gap-1 rounded-md px-1 text-secondary hover:bg-surface-muted"
+                  aria-label={`切换版本，当前为${labels[version.state]} V${version.revision}`}
+                  title="切换版本"
+                  aria-expanded={historyOpen}
+                  onClick={() => {
+                    revealEditorStart();
+                    setHistoryOpen(!historyOpen);
+                  }}
+                >
+                  <VersionBadge version={version} />
+                  <ChevronDown className={cn("size-3.5", historyOpen && "rotate-180")} />
+                </button>
+                {working && <Badge className="text-warning">未保存修改</Badge>}
+              </div>
+              <p className="text-xs text-secondary">{integrations[template.integration]}</p>
             </div>
-            <p className="text-xs text-secondary">{integrations[template.integration]}</p>
+            {view !== "editor" && working && saveButton}
           </div>
-          {view !== "editor" && working && saveButton}
+          <div
+            className="grid grid-cols-5 gap-1 border-b border-border bg-surface-muted/50 p-1.5 @xl:flex @xl:p-2"
+            role="group"
+            aria-label="编辑区域"
+          >
+            {(
+              [
+                { key: "editor", label: "提示词正文", short: "正文", icon: FileText },
+                { key: "compare", label: "版本对比", short: "对比", icon: GitCompareArrows },
+                { key: "preview", label: "编译预览", short: "预览", icon: TestTube },
+                { key: "review", label: "评测与发布", short: "评测", icon: FlaskConical },
+                { key: "runs", label: "执行日志", short: "日志", icon: ListChecks },
+              ] as const
+            ).map(({ key, label, short, icon: Icon }) => (
+              <Button
+                key={key}
+                size="compact"
+                variant="ghost"
+                aria-label={label}
+                title={label}
+                className="min-w-0 gap-1 px-0 @xl:gap-2 @xl:px-2.5 aria-pressed:border-accent/20 aria-pressed:bg-accent/10 aria-pressed:text-accent"
+                aria-pressed={view === key}
+                onClick={() => {
+                  if (key !== view) revealEditorStart();
+                  setView(key);
+                }}
+              >
+                <Icon className="hidden @sm:block" />
+                <span className="@xl:hidden">{short}</span>
+                <span className="hidden @xl:inline">{label}</span>
+              </Button>
+            ))}
+          </div>
         </div>
         {historyOpen && versionHistory}
-        <div
-          className="grid grid-cols-5 gap-1 border-b border-border bg-surface-muted/50 p-1.5 @xl:flex @xl:p-2"
-          role="group"
-          aria-label="编辑区域"
-        >
-          {(
-            [
-              { key: "editor", label: "提示词正文", short: "正文", icon: FileText },
-              { key: "compare", label: "版本对比", short: "对比", icon: GitCompareArrows },
-              { key: "preview", label: "编译预览", short: "预览", icon: TestTube },
-              { key: "review", label: "评测与发布", short: "评测", icon: FlaskConical },
-              { key: "runs", label: "执行日志", short: "日志", icon: ListChecks },
-            ] as const
-          ).map(({ key, label, short, icon: Icon }) => (
-            <Button
-              key={key}
-              size="compact"
-              variant="ghost"
-              aria-label={label}
-              title={label}
-              className="min-w-0 gap-1 px-0 @xl:gap-2 @xl:px-2.5 aria-pressed:border-accent/20 aria-pressed:bg-accent/10 aria-pressed:text-accent"
-              aria-pressed={view === key}
-              onClick={() => setView(key)}
-            >
-              <Icon className="hidden @sm:block" />
-              <span className="@xl:hidden">{short}</span>
-              <span className="hidden @xl:inline">{label}</span>
-            </Button>
-          ))}
-        </div>
-        {stale && (
-          <p role="alert" className="px-4 pt-3 text-sm text-warning">
-            版本基线已更新，请复制修改内容并重新选择最新版本。
-          </p>
-        )}
-        {save.isError && (
-          <p role="alert" className="px-4 pt-3 text-sm text-danger">
-            {save.error.message}
-          </p>
-        )}
-        {view === "editor" && save.isSuccess && !working && (
-          <p role="status" className="px-4 pt-3 text-sm text-success">
-            草稿已保存，等待样本评测。
-          </p>
-        )}
+        {view !== "editor" && feedback}
         {view === "editor" && (
           <div
             className="space-y-2 px-4 pt-2 pb-4"
@@ -442,53 +462,39 @@ function PromptEditor({
               else if (working && !working.reason.trim()) reasonInput.current?.focus();
             }}
           >
-            <div className="flex items-center justify-between gap-2 text-sm font-medium text-ink">
-              模板正文
-              <div className="flex items-center gap-1 text-xs font-normal tabular-nums text-secondary">
-                {edited.length.toLocaleString("zh-CN")} / 100,000
-                <CopyValue compact label="模板正文" value={edited} />
-              </div>
-            </div>
-            <label className="block text-sm">
-              <textarea
-                aria-label="模板正文"
-                spellCheck={false}
-                rows={14}
-                className={cn(
-                  textarea,
-                  "min-h-64 resize-y font-mono leading-6",
-                  focused ? "h-[60dvh]" : "h-[42dvh] lg:h-[min(48dvh,calc(100dvh-514px))]",
+            <PromptTextEditor
+              title={template.name}
+              value={edited}
+              focused={focused}
+              disabled={save.isPending}
+              onChange={(text) => edit(text, working?.reason ?? "")}
+              feedback={feedback}
+            >
+              <div className="prompt-save flex flex-wrap items-end gap-2 bg-surface">
+                <label className="min-w-0 flex-[1_1_11rem] space-y-1.5 text-sm">
+                  <span className="font-medium text-ink">修改说明</span>
+                  <Input
+                    ref={reasonInput}
+                    aria-label="修改说明"
+                    maxLength={500}
+                    value={working?.reason ?? ""}
+                    disabled={save.isPending}
+                    onChange={(event) => edit(edited, event.target.value)}
+                    placeholder="保存草稿前，请填写本次调整的目标"
+                  />
+                </label>
+                {working && (
+                  <Button
+                    size="compact"
+                    variant="ghost"
+                    onClick={() => askDiscard(() => setCopy(null))}
+                  >
+                    放弃修改
+                  </Button>
                 )}
-                value={edited}
-                disabled={save.isPending}
-                maxLength={100000}
-                onChange={(event) => edit(event.target.value, working?.reason ?? "")}
-              />
-            </label>
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="min-w-0 flex-[1_1_11rem] space-y-1.5 text-sm">
-                <span className="font-medium text-ink">修改说明</span>
-                <Input
-                  ref={reasonInput}
-                  aria-label="修改说明"
-                  maxLength={500}
-                  value={working?.reason ?? ""}
-                  disabled={save.isPending}
-                  onChange={(event) => edit(edited, event.target.value)}
-                  placeholder="保存草稿前，请填写本次调整的目标"
-                />
-              </label>
-              {working && (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  onClick={() => askDiscard(() => setCopy(null))}
-                >
-                  放弃修改
-                </Button>
-              )}
-              {saveButton}
-            </div>
+                {saveButton}
+              </div>
+            </PromptTextEditor>
           </div>
         )}
         {view === "compare" && (
@@ -795,6 +801,11 @@ export function PromptsPage() {
             <p>
               修改正文并填写说明后，按 Ctrl + S 或 ⌘ + S
               保存草稿。草稿不影响已发布版本。编译预览只检查已保存版本，不调用模型。
+            </p>
+            <p>
+              在正文中按 Ctrl + F 或 ⌘ + F 查找，Enter 跳到下一处，Shift + Enter
+              返回上一处。查找区分大小写，替换内容留空会删除匹配文字。按 Esc
+              先关闭查找，再退出放大编辑。
             </p>
             <h3 className="font-medium text-ink">评测和发布</h3>
             <p>{releaseNotice}</p>

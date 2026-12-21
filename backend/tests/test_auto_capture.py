@@ -1878,7 +1878,7 @@ def test_douyin_automatic_prefers_verified_origin_flv() -> None:
         sd,
         hls,
     ]
-    assert douyin_flvs(payload, "fixture", "789", "123", automatic=True, attempt=1) == [sd, origin]
+    assert douyin_flvs(payload, "fixture", "789", "123", automatic=True, attempt=1) == [origin, sd]
     assert douyin_flv(payload, "fixture", "789", "123") == sd
 
 

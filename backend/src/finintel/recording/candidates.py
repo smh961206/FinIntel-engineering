@@ -149,5 +149,5 @@ def inspect_candidates(
             return CandidateReview("EXPIRY_UNKNOWN")
         return CandidateReview("EXPIRED" if seen else "UNAVAILABLE")
     priority = tuple(_PROTOCOLS.values())
-    items.sort(key=lambda item: (priority.index(item.protocol), item.quality))
+    items.sort(key=lambda item: (priority.index(item.protocol), -item.quality))
     return CandidateReview("READY", tuple(items))

@@ -126,7 +126,7 @@ export function OverviewPage() {
   return (
     <div className="@container space-y-5" data-testid="overview-page">
       <PageHeader description="浏览直播与近期记录" />
-      <div className="relative">
+      <div className="overview-search">
         <Search
           className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
           aria-hidden

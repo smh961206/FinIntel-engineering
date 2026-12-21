@@ -3,6 +3,14 @@ import { useCursorPagination, usePagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
+  AudioLines,
+  Bot,
+  Brain,
+  ChartCandlestick,
+  Globe,
+  ScanText,
+  FileSearch,
+  Sparkles,
   ChevronRight,
   CircleAlert,
   History,
@@ -46,6 +54,7 @@ import { useSession } from "../../session/SessionProvider";
 import { useTabState } from "../../stores/tabState";
 import { invalidRoute } from "./sceneValidation";
 import { SceneRoutes } from "./SceneRoutes";
+import { ServiceSearch } from "./ServiceControls";
 import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
 import { FinancialCredential } from "./FinancialCredential";
 import { DeepSeekCredentialCard } from "./DeepSeekCredentialCard";
@@ -89,6 +98,25 @@ const stateNames: Record<string, string> = {
 };
 type Draft = { base: number; policy: ServicePolicy; key: string };
 
+const serviceIcons: Partial<Record<ServiceCatalogEntry["key"], typeof Bot>> = {
+  "deepseek.asr": AudioLines,
+  "deepseek.flash": Sparkles,
+  "deepseek.pro": Brain,
+  "deepseek.ocr": ScanText,
+  "deepseek.search": FileSearch,
+  "deepseek.fetch": Globe,
+  "longbridge.financial": ChartCandlestick,
+};
+
+function ServiceIcon({ service }: { service: ServiceCatalogEntry }) {
+  const Icon = serviceIcons[service.key] ?? Bot;
+  return (
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent @max-sm:hidden">
+      <Icon aria-hidden className="size-[18px]" />
+    </span>
+  );
+}
+
 function Panel({
   title,
   description,
@@ -101,7 +129,7 @@ function Panel({
   return (
     <section className="surface-panel overflow-hidden">
       <div className="border-b border-border px-4 py-3 sm:px-5">
-        <h3 className="font-semibold">{title}</h3>
+        <h3 className="text-sm font-semibold">{title}</h3>
         {description && <p className="mt-1 text-xs text-secondary">{description}</p>}
       </div>
       {children}
@@ -252,13 +280,15 @@ function ServiceInventory({
           key={category}
           title={title}
           description={
-            category === "financial" ? "各服务独立保存凭据，备选来源也可提前配置。" : undefined
+            category === "financial"
+              ? "凭据按服务单独保存，配置备用来源不会切换当前来源。"
+              : "准入开关仅控制调用权限，实际使用仍需完成接入和授权。"
           }
         >
           {category === "ai" && <DeepSeekCredentialCard />}
           {category === "financial" && (
             <fieldset className="mt-4 min-w-0 border-b border-border px-4 pb-4 sm:px-5">
-              <legend className="font-medium">A 股数据源（必选其一）</legend>
+              <legend className="text-sm font-medium">A 股数据源（必选其一）</legend>
               <p className="mt-1 text-xs text-secondary">
                 行情、指数、财报和公告共用一个来源。发布策略后保存，缺失或失败时不会自动切换。
               </p>
@@ -289,7 +319,7 @@ function ServiceInventory({
                             })
                           }
                         />
-                        <span className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
                           {service.name}
                           {source === data.a_share_provider && <Badge>当前 A 股来源</Badge>}
                           {source === selected && source !== data.a_share_provider && (
@@ -326,20 +356,25 @@ function ServiceInventory({
             {(category === "ai" ? ai.items : financial.items).map((service) => (
               <div
                 key={service.key}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-muted/40 sm:px-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-surface-muted/50 sm:px-5 @3xl:grid-cols-[minmax(0,1fr)_auto_8rem]"
               >
                 <button
                   type="button"
                   onClick={() => openDetail(service.key)}
-                  className="min-w-0 rounded text-left focus-visible:ring-2 focus-visible:ring-accent"
+                  className="flex min-w-0 items-center gap-3 rounded text-left focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  <span className="flex flex-wrap items-center gap-2 font-medium">
-                    {service.name}
-                    <ChevronRight aria-hidden className="size-4 text-muted" />
+                  <ServiceIcon service={service} />
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-1 text-sm font-medium group-hover:text-accent">
+                      {service.name}
+                      <ChevronRight aria-hidden className="size-4 text-muted" />
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-5 text-secondary">
+                      {service.purpose}
+                    </span>
                   </span>
-                  <span className="mt-1 block text-xs text-secondary">{service.purpose}</span>
                 </button>
-                <div className="col-span-full col-start-1 row-start-2 flex flex-wrap items-center gap-2 @3xl:col-auto @3xl:row-auto">
+                <div className="col-span-full col-start-1 row-start-2 flex flex-wrap items-center gap-2 @sm:pl-12 @3xl:col-auto @3xl:row-auto @3xl:pl-0">
                   <StatusBadge tone={service.registered_active ? "success" : "neutral"}>
                     {service.registered_active
                       ? "已登记"
@@ -349,8 +384,8 @@ function ServiceInventory({
                   </StatusBadge>
                   {category === "financial" && <FinancialCredential service={service} />}
                 </div>
-                <div className="col-start-2 row-start-1 flex items-center gap-2 @3xl:col-auto @3xl:row-auto">
-                  <span className="hidden text-xs text-secondary sm:inline">
+                <div className="col-start-2 row-start-1 flex justify-end items-center gap-2 @3xl:col-auto @3xl:row-auto">
+                  <span className="hidden text-xs text-secondary @md:inline">
                     {disabled.includes(service.key) ? "限制调用" : "允许准入"}
                   </span>
                   <Switch
@@ -407,11 +442,14 @@ function ServiceDetail({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{service.name}</DialogTitle>
+        <DialogTitle className="flex items-center gap-3">
+          <ServiceIcon service={service} />
+          {service.name}
+        </DialogTitle>
       </DialogHeader>
       <DialogBody>
         <DialogDescription>{service.purpose}</DialogDescription>
-        <dl className="my-4 grid gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-[100px_minmax(0,1fr)]">
+        <dl className="my-4 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg bg-surface-muted/60 p-3 text-sm sm:grid-cols-[6rem_minmax(0,1fr)] sm:p-4 [&_dd]:break-words">
           <dt className="text-secondary">接口地址</dt>
           <dd className="break-all">{service.endpoint}</dd>
           <dt className="text-secondary">凭据类型</dt>
@@ -458,6 +496,12 @@ function ServiceDetail({
           <Pagination {...registrationPage.controls} />
         </Panel>
       </DialogBody>
+      <DialogFooter>
+        <span className="mr-auto text-xs text-secondary">价格单独发布，准入修改随策略发布。</span>
+        <DialogClose asChild>
+          <Button>完成</Button>
+        </DialogClose>
+      </DialogFooter>
     </>
   );
 }
@@ -525,7 +569,7 @@ function PolicyEditor({
     <div className="space-y-4">
       <Panel title="外部调用权限" description="仅收紧当前已授权的真实外部调用范围。录制照常运行。">
         <div className="divide-y divide-border">
-          <div className="flex flex-wrap justify-between items-center gap-3 p-4 sm:px-5">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 sm:px-5">
             <div>
               <h4 className="text-sm font-medium">暂停全部外部调用</h4>
               <p className="mt-1 text-xs text-secondary">
@@ -685,29 +729,69 @@ function UsagePanel({
   refresh: () => void;
   refreshing: boolean;
 }) {
-  const pagination = usePagination(data.recent_usage, "services.usage.page", "", 10);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const rows = data.recent_usage.filter(
+    (item) =>
+      (!status || item.state === status) &&
+      [
+        item.model_id,
+        item.provider,
+        providerNames[item.provider],
+        item.creator_name,
+        item.task_kind,
+        item.task_kind && taskNames[item.task_kind],
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const pagination = usePagination(
+    rows,
+    "services.usage.page",
+    JSON.stringify([query, status]),
+    10,
+  );
   return (
     <>
       <DialogHeader>
         <DialogTitle>调用记录</DialogTitle>
-      </DialogHeader>
-      <DialogBody>
-        <DialogDescription>实际调用费用与结算状态。</DialogDescription>
-        <Panel
-          title="最近外部调用"
-          description="最近 50 笔真实适配器的费用预留及账本金额。待对账费用保留；金额含供应商报告或系统估算。"
-        >
-          <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-5">
-            <span className="text-xs text-muted">共 {data.recent_usage.length} 笔</span>
-            <Button size="compact" loading={refreshing} onClick={refresh}>
+        <div className="mt-3 grid min-w-0 gap-2 @xl:flex @xl:items-center [&_select]:min-w-0 [&_select]:w-full">
+          <ServiceSearch
+            label="搜索调用记录"
+            placeholder="搜索服务、任务或博主"
+            value={query}
+            onChange={setQuery}
+          />
+          <div className="flex items-center gap-2 [&>span]:min-w-0 [&>span]:flex-1">
+            <Select
+              aria-label="结算状态"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="">全部状态</option>
+              {Object.entries(stateNames).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            <Button loading={refreshing} onClick={refresh}>
               <RefreshCw aria-hidden />
               刷新记录
             </Button>
           </div>
-          {data.recent_usage.length ? (
-            <div className="overflow-x-auto">
+        </div>
+      </DialogHeader>
+      <DialogBody className="pt-0">
+        <DialogDescription className="pt-4">
+          最近 50 笔真实服务预留及入账金额，含供应商报告或系统估算。待对账金额仍保留。
+        </DialogDescription>
+        <div className="overflow-clip rounded-lg border border-border">
+          {rows.length ? (
+            <div className="[overflow-wrap:anywhere]">
               <table className="w-full text-left text-xs @max-2xl:block">
-                <thead className="bg-surface-muted text-secondary @max-2xl:sr-only">
+                <thead className="column-heading bg-surface-muted text-secondary @max-2xl:sr-only">
                   <tr>
                     <th className="px-3 py-3">服务 / 任务</th>
                     <th className="px-3 py-3">状态</th>
@@ -716,7 +800,7 @@ function UsagePanel({
                     <th className="px-3 py-3">时间</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border @max-2xl:block">
+                <tbody className="divide-y divide-border @max-2xl:block [&_tr:hover]:bg-surface-muted/40">
                   {pagination.items.map((item) => (
                     <tr
                       key={item.reservation_id}
@@ -765,15 +849,39 @@ function UsagePanel({
               </table>
             </div>
           ) : (
-            <p className="px-4 py-10 text-center text-sm text-muted">暂无真实外部服务费用记录。</p>
+            <p className="px-4 py-10 text-center text-sm text-muted">
+              {data.recent_usage.length ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
+            </p>
           )}
-        </Panel>
+        </div>
       </DialogBody>
-      <DialogFooter className="block border-t-0 p-0">
+      <DialogFooter className="justify-between [&_nav]:border-0 [&_nav]:p-0">
+        <span className="text-xs text-secondary" role="status">
+          共 {rows.length} 笔
+        </span>
         <Pagination {...pagination.controls} />
       </DialogFooter>
     </>
   );
+}
+
+function policySignature(policy: ServicePolicy, source: ExternalServicesState["a_share_provider"]) {
+  return JSON.stringify({
+    source: policy.a_share_provider ?? source,
+    paused: policy.paused,
+    scope: policy.scope,
+    ids: [...policy.scope_ids].sort(),
+    providers: [...policy.disabled_provider_ids].sort(),
+    services: [...(policy.disabled_service_keys ?? [])].sort(),
+    day: policy.daily_limit,
+    month: policy.monthly_limit,
+    routes: Object.entries(policy.routes ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+  });
+}
+
+function limitUnits(amount: string) {
+  const [whole, decimal = ""] = amount.split(".");
+  return BigInt((whole ?? "0") + decimal.padEnd(8, "0"));
 }
 
 function PolicyWorkspace({
@@ -802,9 +910,16 @@ function PolicyWorkspace({
   const stale = draft !== null && draft.base !== published.revision;
   const moneyOk = (value: string | null) => value === null || /^\d{1,16}(\.\d{1,8})?$/.test(value);
   const invalidScene = Object.entries(policy.routes ?? {}).find(([, r]) => invalidRoute(r));
+  const invalidLimits =
+    policy.daily_limit &&
+    policy.monthly_limit &&
+    moneyOk(policy.daily_limit) &&
+    moneyOk(policy.monthly_limit) &&
+    limitUnits(policy.daily_limit) > limitUnits(policy.monthly_limit);
   const canPublish =
     !!draft &&
     !invalidScene &&
+    !invalidLimits &&
     !stale &&
     moneyOk(policy.daily_limit) &&
     moneyOk(policy.monthly_limit);
@@ -839,97 +954,117 @@ function PolicyWorkspace({
     },
   });
   const update = (next: ServicePolicy) => {
-    setDraft({
-      base: draft ? draft.base : published.revision,
-      policy: next,
-      key: newIdempotencyKey(),
-    });
+    setDraft(
+      !stale &&
+        policySignature(next, data.a_share_provider) ===
+          policySignature(published.policy, data.a_share_provider)
+        ? null
+        : {
+            base: draft ? draft.base : published.revision,
+            policy: next,
+            key: newIdempotencyKey(),
+          },
+    );
     mutation.reset();
     setNotice("");
   };
   return (
     <div className="@container space-y-4">
-      <div className="surface-panel p-4 sm:p-5">
-        <div className="flex flex-wrap justify-between items-start gap-3">
-          <div className="space-y-1">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <Plug aria-hidden className="size-5 text-accent" />
-              外部服务管理
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone={published.policy.paused ? "warning" : "success"}>
-                {published.policy.paused ? "调用已暂停" : "按授权准入"}
-              </StatusBadge>
-              <Badge>
-                {published.revision === 0 ? "初始策略 V0" : `已发布 V${published.revision}`}
-              </Badge>
-              {draft && <StatusBadge tone="warning">未发布草稿</StatusBadge>}
-            </div>
-            <p className="text-xs text-secondary">
-              凭据和价格单独保存。调整模型分配、调用准入或 A 股来源后，请发布策略。
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <SceneRoutes data={data} policy={policy} update={update} />
-            <Button onClick={() => setStrategyOpen(true)}>
-              <SlidersHorizontal aria-hidden />
-              调用策略
-            </Button>
-            <Button onClick={() => setUsageOpen(true)}>
-              <Activity aria-hidden />
-              调用记录
-            </Button>
-            <Button onClick={() => setHistoryOpen(true)}>
-              <History aria-hidden />
-              版本历史
-            </Button>
-            {draft && (
-              <Button disabled={mutation.isPending} onClick={() => setDiscard(true)}>
-                放弃草稿
-              </Button>
-            )}
-            <Button
-              variant="primary"
-              disabled={!canPublish || mutation.isPending}
-              onClick={() => setConfirm(true)}
-            >
-              <Save aria-hidden />
-              发布策略
-            </Button>
+      <div className="surface-panel space-y-3 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <Plug aria-hidden className="size-5 text-accent" />
+            外部服务管理
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge tone={published.policy.paused ? "warning" : "success"}>
+              {published.policy.paused ? "调用已暂停" : "按授权准入"}
+            </StatusBadge>
+            <Badge>
+              {published.revision === 0 ? "初始策略 V0" : `已发布 V${published.revision}`}
+            </Badge>
           </div>
         </div>
-        {stale && (
-          <p role="alert" className="mt-3 text-sm text-warning">
-            已发布版本发生变化，请放弃当前草稿或将历史版本载入为新草稿。
-          </p>
-        )}
-        {invalidScene && (
-          <p role="alert" className="text-sm text-danger">
-            {invalidScene[0]} 的模型参数或升级条件无效，请在模型分配中修改。
-          </p>
-        )}
-        {draft && !moneyOk(policy.daily_limit) && (
-          <p role="alert" className="mt-3 text-sm text-danger">
-            日额度金额格式无效。
-          </p>
-        )}
-        {draft && !moneyOk(policy.monthly_limit) && (
-          <p role="alert" className="mt-3 text-sm text-danger">
-            月额度金额格式无效。
-          </p>
-        )}
+        <div className="grid grid-cols-2 gap-2 @xl:grid-cols-4 [&_button]:px-1 @max-xs:[&_svg]:hidden">
+          <SceneRoutes data={data} policy={policy} update={update} />
+          <Button onClick={() => setStrategyOpen(true)}>
+            <SlidersHorizontal aria-hidden />
+            调用策略
+          </Button>
+          <Button onClick={() => setUsageOpen(true)}>
+            <Activity aria-hidden />
+            调用记录
+          </Button>
+          <Button onClick={() => setHistoryOpen(true)}>
+            <History aria-hidden />
+            版本历史
+          </Button>
+        </div>
         {notice && (
-          <p role="status" className="mt-3 text-sm text-success">
+          <p role="status" className="text-sm text-success">
             {notice}
-          </p>
-        )}
-        {mutation.error && (
-          <p role="alert" className="mt-3 text-sm text-danger">
-            {mutation.error.message}
           </p>
         )}
       </div>
       <ServiceInventory data={data} policy={policy} update={update} openDetail={setDetailKey} />
+      {draft && (
+        <section
+          aria-label="策略草稿"
+          className="z-10 [@media(min-height:620px)]:sticky bottom-2 rounded-lg border border-accent/40 bg-surface px-3 py-3 shadow-lg sm:px-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge tone="warning">未发布草稿</StatusBadge>
+              <span className="text-xs text-secondary @max-lg:hidden">
+                发布后生效，凭据与价格单独保存
+              </span>
+            </div>
+            <div className="flex items-center gap-2 @max-sm:grid @max-sm:w-full @max-sm:grid-cols-2 @max-sm:[&_button]:px-1">
+              <Button disabled={mutation.isPending} onClick={() => setDiscard(true)}>
+                放弃草稿
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!canPublish || mutation.isPending}
+                onClick={() => setConfirm(true)}
+              >
+                <Save className="@max-sm:hidden" aria-hidden />
+                发布策略
+              </Button>
+            </div>
+          </div>
+          {!strategyOpen && invalidLimits && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              每日附加上限不能超过每月附加上限。
+            </p>
+          )}
+          {stale && (
+            <p role="alert" className="mt-3 text-sm text-warning">
+              已发布版本发生变化，请放弃当前草稿或将历史版本载入为新草稿。
+            </p>
+          )}
+          {invalidScene && (
+            <p role="alert" className="text-sm text-danger">
+              {invalidScene[0]} 的模型参数或升级条件无效，请在模型分配中修改。
+            </p>
+          )}
+          {!moneyOk(policy.daily_limit) && (
+            <p role="alert" className="mt-3 text-sm text-danger">
+              日额度金额格式无效。
+            </p>
+          )}
+          {!moneyOk(policy.monthly_limit) && (
+            <p role="alert" className="mt-3 text-sm text-danger">
+              月额度金额格式无效。
+            </p>
+          )}
+          {mutation.error && !confirm && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {mutation.error.message}
+            </p>
+          )}
+        </section>
+      )}
       <Dialog
         open={!!detail}
         onOpenChange={(open) => {
@@ -951,6 +1086,16 @@ function PolicyWorkspace({
             <DialogDescription>调整调用范围及附加预算，完成编辑后可统一发布。</DialogDescription>
             <div className="mt-4">
               <PolicyEditor data={data} policy={policy} update={update} />
+              {invalidLimits && (
+                <p role="alert" className="mt-2 text-sm text-danger">
+                  每日附加上限不能超过每月附加上限。
+                </p>
+              )}
+              {(!moneyOk(policy.daily_limit) || !moneyOk(policy.monthly_limit)) && (
+                <p role="alert" className="mt-2 text-sm text-danger">
+                  请输入非负金额，最多 8 位小数。
+                </p>
+              )}
             </div>
           </DialogBody>
           <DialogFooter>
@@ -983,11 +1128,11 @@ function PolicyWorkspace({
                 }}
               />
             )}
-            <div className="mt-4 divide-y divide-border">
+            <div className="divide-y divide-border rounded-lg border border-border px-3">
               {historyPage.items.map((version) => (
                 <div
                   key={version.revision}
-                  className="flex items-center justify-between gap-2 py-3"
+                  className="flex flex-wrap items-center justify-between gap-2 py-3"
                 >
                   <div>
                     <div className="flex items-center gap-2 font-medium">
@@ -1002,13 +1147,20 @@ function PolicyWorkspace({
                         : "初始授权策略"}{" "}
                       · {version.policy.paused ? "暂停" : "允许准入"}
                     </p>
+                    <p className="mt-1 text-xs text-secondary">
+                      {version.policy.a_share_provider
+                        ? providerNames[version.policy.a_share_provider]
+                        : "沿用当前来源"}{" "}
+                      · 自定义场景 {Object.keys(version.policy.routes ?? {}).length} 项 · 限制服务{" "}
+                      {version.policy.disabled_service_keys?.length ?? 0} 项
+                    </p>
                   </div>
                   <Button
                     size="compact"
                     onClick={() => {
                       setHistoryOpen(false);
                       if (draft) setRestore(version);
-                      else update(version.policy);
+                      else update({ ...version.policy, routes: version.policy.routes ?? {} });
                     }}
                   >
                     载入为新草稿

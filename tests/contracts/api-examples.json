@@ -1,9 +1,10 @@
 [
+  {"schema":"Attempt","valid":true,"data":{"id":"00000000-0000-4000-8000-000000000123","state":"SUCCEEDED","attempt_no":1,"started_at":"2026-12-21T01:00:00Z","ended_at":"2026-12-21T01:00:10Z","duration_ms":10000,"error_code":null}},
   {"schema":"FinancialCredentialState","valid":true,"data":{"provider":"tushare","revision":0,"published_at":null}},
   {"schema":"FinancialCredentialState","valid":false,"data":{"provider":"tushare","revision":1,"published_at":null,"fields":{}}},
   {"schema":"FinancialCredentialWrite","valid":true,"data":{"provider":"longbridge","base_revision":0,"fields":{"App Key":"fixture-a","App Secret":"fixture-b","Access Token":"fixture-c"}}},
   {"schema":"FinancialCredentialWrite","valid":false,"data":{"provider":"deepseek","base_revision":0,"fields":{"API Key":"fixture"}}},
-  {"schema":"TaskContext","valid":true,"data":{"content_title":"年度策略复盘","creator_name":"海风财经","platform":"bilibili","live_session_id":"00000000-0000-4000-8000-000000000222","scope":"第 1 段 · 分片 #12 · 00:24:00–00:26:00","result_summary":"采纳 3 处校对修改","simulated":false}},
+  {"schema":"TaskContext","valid":true,"data":{"content_title":"年度策略复盘","creator_name":"海风财经","platform":"bilibili","live_session_id":"00000000-0000-4000-8000-000000000222","playback_start_ms":1440000,"scope":"第 1 段 · 分片 #12 · 00:24:00–00:26:00","result_summary":"采纳 3 处校对修改","simulated":false}},
   {"schema":"TaskResultDetail","valid":true,"data":{"version_id":"00000000-0000-4000-8000-000000000444","text":"今日关注上证指数。","source_text":"今日关注上正指数。","edits":[{"original":"上正指数","replacement":"上证指数","reason":"财经术语校对"}]}},
   {"schema":"TaskResultDetail","valid":false,"data":{"version_id":"00000000-0000-4000-8000-000000000444","text":"内容","source_text":null,"edits":null,"payload":{}}},
   {"schema":"TaskContext","valid":false,"data":{"content_title":null,"creator_name":null,"platform":null,"live_session_id":null,"scope":null,"result_summary":null,"simulated":null,"input_manifest":{}}},

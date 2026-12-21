@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { TaskResultText } from "./TaskResultText";
 import { Pagination } from "../components/Pagination";
 import { cursorPageItems, useCursorPagination, usePagination } from "../lib/usePagination";
 import { ReadFailure } from "../components/ReadFailure";
@@ -22,6 +24,7 @@ import { Badge, StatusBadge } from "../components/ui/badge";
 import { terminalTaskStates } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
 import {
+  compactTaskSummary,
   safeResultUrl,
   taskProgressLabel,
   taskSource,
@@ -50,9 +53,9 @@ export function TaskIdentifier({ id }: { id: string }) {
 function CopyableReference({ label, value }: { label: string; value: string }) {
   const [manual, setManual] = useState<string | null>(null);
   return (
-    <div className="flex min-w-0 items-center gap-1 rounded-[6px] border border-border bg-surface-muted/45 px-2 py-1.5">
-      <code className="min-w-0 flex-1 break-all font-mono text-xs leading-5 text-ink select-all">
-        {value}
+    <div className="flex min-w-0 items-center gap-1">
+      <code title={value} className="min-w-0 truncate font-mono text-xs leading-5 text-ink">
+        {value.length > 16 ? value.slice(0, 8) + "…" : value}
       </code>
       <CopyValue
         label={label}
@@ -110,15 +113,30 @@ export function TaskContent({ task }: { task: Task }) {
           </span>
           {source && <span className="text-xs text-muted">{source}</span>}
         </div>
-        <p className="text-xs tabular-nums text-secondary">
-          {context?.scope || "未登记具体处理范围"}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs tabular-nums text-secondary">
+          <span>{context?.scope || "未登记具体处理范围"}</span>
+          {context?.live_session_id && context.playback_start_ms != null && (
+            <Link
+              className="font-medium text-accent hover:underline"
+              to={`/live/${context.live_session_id}`}
+              state={{ taskSession: context.live_session_id, taskStart: context.playback_start_ms }}
+            >
+              定位分片
+            </Link>
+          )}
+        </div>
       </div>
     </section>
   );
 }
 
-export function TaskSummary({ task }: { task: Task }) {
+function duration(attempt: Attempt) {
+  const ms = attempt.duration_ms;
+  if (ms == null) return null;
+  return ms < 1000 ? `${ms} 毫秒` : `${ms / 1000} 秒`;
+}
+
+function TaskSummary({ task, latest }: { task: Task; latest: Attempt | undefined }) {
   const terminal = terminalTaskStates.includes(task.state);
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
   const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
@@ -129,7 +147,7 @@ export function TaskSummary({ task }: { task: Task }) {
       aria-label="执行概况"
     >
       <PanelTitle icon={Activity} title="执行概况" />
-      {(showProgress || task.reason || task.missing_inputs.length > 0) && (
+      {(showProgress || (!failed && (task.reason || task.missing_inputs.length > 0))) && (
         <div className="flex flex-1 flex-col justify-between p-4">
           {showProgress && (
             <div className="flex items-start justify-between gap-3">
@@ -170,11 +188,11 @@ export function TaskSummary({ task }: { task: Task }) {
               />
             </div>
           )}
-          {(task.reason || task.missing_inputs.length > 0) && (
+          {!failed && (task.reason || task.missing_inputs.length > 0) && (
             <div
               className={cn(
                 "mt-4 flex items-start gap-2 rounded-[6px] border px-3 py-2.5 text-sm",
-                failed || task.missing_inputs.length
+                task.missing_inputs.length
                   ? "border-warning/20 bg-warning/10 text-warning"
                   : "border-border bg-surface-muted/60 text-secondary",
               )}
@@ -190,28 +208,22 @@ export function TaskSummary({ task }: { task: Task }) {
           )}
         </div>
       )}
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-4 gap-y-3 border-t border-border bg-surface-muted/45 p-4 text-sm">
-        {(!terminal || task.attempt_no > 1) && (
-          <div className="min-w-0">
-            <dt className="text-xs text-secondary">尝试次数</dt>
-            <dd className="mt-1 font-medium text-ink tabular-nums">
-              {task.attempt_no === 0 ? "尚未开始" : `${task.attempt_no} 次`}
-            </dd>
-          </div>
-        )}
-        <div className="min-w-0">
-          <dt className="text-xs text-secondary">最近更新</dt>
-          <dd className="mt-1 font-medium text-ink tabular-nums">
-            <time dateTime={task.updated_at}>{formatBeijingTime(task.updated_at)}</time>
-          </dd>
-        </div>
-        {!terminal && (
-          <div className="min-w-0">
-            <dt className="text-xs text-secondary">可调度时间</dt>
-            <dd className="mt-1 font-medium text-ink tabular-nums">
-              <time dateTime={task.available_at}>{formatBeijingTime(task.available_at)}</time>
-            </dd>
-          </div>
+      <dl className="space-y-3 px-4 pb-4 pt-3 text-sm tabular-nums">
+        {[
+          ["尝试次数", task.attempt_no ? `${task.attempt_no} 次` : "尚未开始"],
+          [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", latest && duration(latest)],
+          ["开始时间", latest?.started_at && formatBeijingTime(latest.started_at)],
+          ["结束时间", latest?.ended_at && formatBeijingTime(latest.ended_at)],
+          ["最近更新", latest?.ended_at !== task.updated_at && formatBeijingTime(task.updated_at)],
+          ["可调度时间", !terminal && formatBeijingTime(task.available_at)],
+        ].map(
+          ([label, value]) =>
+            value && (
+              <div key={String(label)} className="flex flex-wrap justify-between gap-x-2 gap-y-1">
+                <dt className="text-secondary">{label}</dt>
+                <dd className="font-medium text-ink">{value}</dd>
+              </div>
+            ),
         )}
       </dl>
     </section>
@@ -249,19 +261,11 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
               {attemptLabels[attempt.state] ?? attempt.state}
             </StatusBadge>
           </span>
-          <span className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-secondary tabular-nums">
-            <span>
-              <span className="mr-2 text-muted">开始</span>
-              {attempt.started_at ? formatBeijingTime(attempt.started_at) : "未记录"}
-            </span>
-            <span>
-              <span className="mr-2 text-muted">结束</span>
-              {attempt.ended_at
-                ? formatBeijingTime(attempt.ended_at)
-                : attempt.state === "RUNNING"
-                  ? "执行中"
-                  : "未记录"}
-            </span>
+          <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
+            {attempt.started_at && (
+              <time dateTime={attempt.started_at}>{formatBeijingTime(attempt.started_at)}</time>
+            )}
+            {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
           </span>
           {attempt.error_code && (
             <span className="block break-all font-mono text-xs text-danger">
@@ -287,18 +291,30 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
             {attempt.state}
           </dd>
         </div>
+        {attempt.ended_at && (
+          <div className="col-span-full">结束 {formatBeijingTime(attempt.ended_at)}</div>
+        )}
       </dl>
     </details>
   );
 }
 
-export function ExecutionHistory({ taskId }: { taskId: string }) {
-  const history = useInfiniteQuery({
+function useAttempts(taskId: string) {
+  return useInfiniteQuery({
     queryKey: queryKeys.attempts(taskId),
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => listAttempts(taskId, signal, pageParam),
     getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
+}
+
+function ExecutionHistory({
+  taskId,
+  history,
+}: {
+  taskId: string;
+  history: ReturnType<typeof useAttempts>;
+}) {
   const pagination = useCursorPagination(
     "task.attempts.page",
     taskId,
@@ -362,6 +378,15 @@ export function TaskOutputs({ task }: { task: Task }) {
   const versions = task.result_version_ids;
   const result = task.context?.result_detail;
   const edits = result?.edits;
+  const correction = task.kind === "live_segment.correct";
+  const unchanged = result && result.source_text === result.text;
+  const summary = edits?.length
+    ? `已采纳 ${edits.length} 处修改`
+    : unchanged
+      ? "未发生修改"
+      : task.context?.result_summary
+        ? compactTaskSummary(task.context.result_summary)
+        : null;
   const editPage = usePagination(edits ?? [], "task.edits.page", task.id, 10);
   const versionPage = usePagination(
     versions.map((id, index) => ({ id, index })),
@@ -376,73 +401,57 @@ export function TaskOutputs({ task }: { task: Task }) {
     >
       <PanelTitle
         icon={PackageCheck}
-        title="实际处理结果"
+        title={correction ? "校对结果" : "实际处理结果"}
         summary={
-          resultUrl && (
-            <a
-              href={resultUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-            >
-              打开结果资源 <ExternalLink aria-hidden className="size-3.5" />
-            </a>
-          )
+          <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+            {summary && (
+              <span className={cn("break-words", edits?.length ? "text-accent" : "text-secondary")}>
+                {summary}
+              </span>
+            )}
+            {resultUrl && (
+              <a
+                href={resultUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+              >
+                打开结果资源 <ExternalLink aria-hidden className="size-3.5" />
+              </a>
+            )}
+          </div>
         }
       />
       <div className="flex-1 space-y-3 p-4 text-sm">
-        {task.context?.result_summary && !edits?.length && (
-          <div className="rounded-lg border border-border bg-surface-muted/45 px-3 py-3">
-            <p className="break-words font-semibold text-ink">
-              {task.context.result_summary === "采纳 0 处校对修改"
-                ? "本次未采纳校对修改"
-                : task.context.result_summary}
-            </p>
-          </div>
-        )}
         {result && (
           <div className="space-y-4">
-            <div className="min-w-0">
-              <h3 className="mb-2 text-xs font-medium text-secondary">
-                {task.kind === "live_segment.correct"
+            <TaskResultText
+              key={result.version_id}
+              result={result}
+              label={
+                correction
                   ? "校对后逐字稿"
                   : task.kind === "live_segment.asr"
                     ? "原始转写"
-                    : "结果正文"}
-              </h3>
-              <p className="whitespace-pre-wrap break-words rounded-lg border border-border px-3 py-3 leading-7 text-ink">
-                {result.text || "结果正文为空"}
-              </p>
-            </div>
-            {result.source_text !== null && result.source_text !== result.text && (
-              <details className="rounded-lg border border-border px-3 py-2">
-                <summary className="cursor-pointer font-medium text-secondary">
-                  查看原始转写
-                </summary>
-                <p className="mt-2 whitespace-pre-wrap break-words leading-7">
-                  {result.source_text}
-                </p>
-              </details>
-            )}
-            {result.source_text !== null && result.source_text === result.text && (
-              <p className="text-xs text-secondary">校对前后文字一致。</p>
-            )}
+                    : "结果正文"
+              }
+            />
             {edits && edits.length > 0 && (
               <div className="space-y-2">
-                <h3 className="text-xs font-medium text-secondary">
-                  采纳 {edits.length} 处校对修改
-                </h3>
+                <h3 className="text-xs font-medium text-secondary">修改明细</h3>
                 {editPage.items.map((edit, index) => (
                   <div
                     key={`${editPage.controls.page}-${index}`}
-                    className="rounded-lg border border-border p-3"
+                    className="border-t border-border py-2"
                   >
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-all">
                       <del className="text-danger">{edit.original}</del>
                       <span aria-hidden="true">→</span>
                       <span className="font-medium text-success">{edit.replacement || "删除"}</span>
                     </div>
-                    <p className="mt-1 break-words text-xs text-secondary">{edit.reason}</p>
+                    {edit.reason && (
+                      <p className="mt-1 break-words text-xs text-secondary">{edit.reason}</p>
+                    )}
                   </div>
                 ))}
                 <Pagination {...editPage.controls} />
@@ -455,64 +464,124 @@ export function TaskOutputs({ task }: { task: Task }) {
             {task.context.result_preview}
           </p>
         )}
-        {!versions.length && (
-          <div className="rounded-lg border border-dashed border-border px-3 py-3">
-            <p className="text-xs font-medium text-secondary">暂无结果版本</p>
-            <p className="mt-1 text-xs leading-5 text-muted">
-              {terminal ? "该任务没有单独登记结果版本。" : "任务产出结果后，版本标识会显示在这里。"}
-            </p>
-          </div>
+        {!versions.length && !result && !task.context?.result_preview && !resultUrl && !summary && (
+          <p className="text-sm text-secondary">{terminal ? "暂无结果版本" : "等待任务产出结果"}</p>
         )}
-        <details className="group/versions overflow-hidden rounded-lg border border-border">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-            <span>
-              {versions.length > 0 ? `结果版本（${versions.length} 个）` : "任务信息与关联"}
-            </span>
-            <ChevronDown
-              aria-hidden
-              className="size-4 shrink-0 text-muted transition-transform group-open/versions:rotate-180"
-            />
-          </summary>
-          <div className="space-y-3 border-t border-border bg-surface-muted/30 p-3">
-            {task.content_id && (
-              <div className="min-w-0">
-                <p className="mb-1.5 text-xs text-secondary">关联内容 ID</p>
-                <CopyableReference label="关联内容 ID" value={task.content_id} />
-              </div>
-            )}
-            {versions.length > 0 && (
-              <ul className="space-y-2">
-                {versionPage.items.map(({ id, index }) => (
-                  <li key={id} className="min-w-0">
-                    <p className="mb-1.5 text-xs text-secondary">版本 {index + 1}</p>
-                    <CopyableReference label={`结果版本 ${index + 1} ID`} value={id} />
-                  </li>
-                ))}
-              </ul>
-            )}
+        {versions.length > 0 && (
+          <details className="group/versions border-t border-border">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 pt-3 text-xs font-medium text-secondary">
+              结果版本（{versions.length} 个）
+              <ChevronDown
+                aria-hidden
+                className="size-4 transition-transform group-open/versions:rotate-180"
+              />
+            </summary>
+            <ul className="mt-2 space-y-2">
+              {versionPage.items.map(({ id, index }) => (
+                <li
+                  key={id}
+                  className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-secondary"
+                >
+                  <span>版本 {index + 1}</span>
+                  <CopyableReference label={`结果版本 ${index + 1} ID`} value={id} />
+                </li>
+              ))}
+            </ul>
             <Pagination {...versionPage.controls} />
-            <TaskInfo task={task} />
-          </div>
-        </details>
+          </details>
+        )}
       </div>
     </section>
   );
 }
 
-function TaskInfo({ task }: { task: Task }) {
+function TaskTechnical({ task }: { task: Task }) {
   return (
-    <section className="border-t border-border pt-3" aria-label="任务信息">
-      <dl className="grid grid-cols-2 gap-3 text-sm">
-        {[
-          ["任务版本", `第 ${task.revision} 版`],
-          ["允许取消", task.cancel_allowed ? "是" : "否"],
-        ].map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-xs text-secondary">{label}</dt>
-            <dd className="mt-1 break-words font-medium text-ink tabular-nums">{value}</dd>
+    <details className="surface-panel group p-4 text-sm">
+      <summary className="flex cursor-pointer list-none items-center justify-between font-semibold">
+        技术详情{" "}
+        <ChevronDown
+          aria-hidden
+          className="size-4 text-muted transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <dl className="mt-4 space-y-3 text-xs text-secondary [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:justify-between [&>div]:gap-2">
+        <div>
+          <dt>任务类型</dt>
+          <dd className="break-all font-mono">{task.kind}</dd>
+        </div>
+        <div>
+          <dt>任务 ID</dt>
+          <dd>
+            <CopyableReference label="完整任务 ID" value={task.id} />
+          </dd>
+        </div>
+        {task.content_id && (
+          <div>
+            <dt>关联内容 ID</dt>
+            <dd>
+              <CopyableReference label="关联内容 ID" value={task.content_id} />
+            </dd>
           </div>
-        ))}
+        )}
+        <div>
+          <dt>任务版本</dt>
+          <dd>第 {task.revision} 版</dd>
+        </div>
+        <div>
+          <dt>允许取消</dt>
+          <dd>{task.cancel_allowed ? "是" : "否"}</dd>
+        </div>
+        <div>
+          <dt>状态码</dt>
+          <dd className="font-mono">{task.state}</dd>
+        </div>
       </dl>
-    </section>
+    </details>
+  );
+}
+
+export function TaskPanels({ task }: { task: Task }) {
+  const history = useAttempts(task.id);
+  const latest = history.data?.pages[0]?.items.find(
+    (attempt) => attempt.attempt_no === task.attempt_no,
+  );
+  const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
+  const reason = task.reason && (reasonLabels.get(task.reason) ?? task.reason);
+  return (
+    <>
+      {failed && (
+        <section
+          role="alert"
+          className="flex items-start gap-3 rounded-lg border border-danger/25 bg-danger/5 p-4 text-sm text-danger"
+        >
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <div className="min-w-0 space-y-1 break-words">
+            <p className="font-semibold">
+              {task.state === "FAILED" ? "任务执行失败" : "任务仅部分完成"}
+            </p>
+            {reason && <p>状态说明：{reason}</p>}
+            {latest?.error_code && latest.error_code !== reason && (
+              <p>最近一次错误码：{latest.error_code}</p>
+            )}
+            {task.missing_inputs.length > 0 && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
+            {!reason && !latest?.error_code && !task.missing_inputs.length && (
+              <p>未记录具体原因，请检查执行记录。</p>
+            )}
+          </div>
+        </section>
+      )}
+      <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,7fr)_minmax(19rem,3fr)]">
+        <div className="min-w-0 space-y-4">
+          <TaskContent task={task} />
+          <TaskOutputs task={task} />
+        </div>
+        <div className="min-w-0 space-y-4">
+          <TaskSummary task={task} latest={latest} />
+          <ExecutionHistory history={history} taskId={task.id} />
+          <TaskTechnical task={task} />
+        </div>
+      </div>
+    </>
   );
 }

@@ -3224,6 +3224,8 @@ export interface components {
             platform: "bilibili" | "douyin" | null;
             /** Format: uuid */
             live_session_id: string | null;
+            /** @description 可见直播场次内已登记分片的会话起点（毫秒），仅用于定位，不代表录像可用。 */
+            playback_start_ms?: number | null;
             /** @description 已知处理范围（如分片、时间段或逐字稿窗口），未知时为 null。 */
             scope: string | null;
             /** @description 基于已登记结果的实际产出摘要。 */
@@ -3254,6 +3256,8 @@ export interface components {
             state: string;
             started_at: string | null;
             ended_at: string | null;
+            /** @description 本次执行结束与开始的毫秒差，时间缺失或倒序时为空。 */
+            duration_ms?: number | null;
             error_code: string | null;
         };
         Rerun: {

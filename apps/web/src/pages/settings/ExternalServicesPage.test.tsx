@@ -282,6 +282,10 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(screen.getAllByText("https://api.deepseek.com/v1/tools/asr")[0]).toBeVisible();
   const rate = await screen.findByRole("textbox", { name: "每小时价格（元）" });
   await user.clear(rate);
+  expect(screen.getByRole("button", { name: "发布运行配置" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "重置参数" }));
+  expect(rate).toHaveValue("0.8");
+  await user.clear(rate);
   await user.type(rate, "1.2");
   expect(screen.queryByLabelText("更换 API Key")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "发布运行配置" }));
@@ -314,7 +318,20 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
   expect(first).toBeChecked();
   expect(screen.queryByText("未发布草稿")).toBeNull();
+  await user.click(second);
+  expect(screen.getByText("未发布草稿")).toBeVisible();
+  await user.click(first);
+  expect(screen.queryByText("未发布草稿")).toBeNull();
   await user.click(screen.getByRole("button", { name: "模型分配" }));
+  expect(
+    screen.getByLabelText("搜索模型场景").closest('[data-dialog-section="header"]'),
+  ).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("场景筛选"), "planned");
+  expect(screen.getByText("没有匹配的场景")).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("场景筛选"), "pilot");
+  await user.type(screen.getByLabelText("搜索模型场景"), "不存在");
+  await user.click(screen.getByRole("button", { name: "清空搜索模型场景" }));
+  expect(screen.getByLabelText("搜索模型场景")).toHaveFocus();
   expect(screen.getByText(/500 Token/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: /实时校对/ }));
   await user.selectOptions(screen.getByLabelText("默认模型"), "pro");
@@ -330,7 +347,11 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(toggle).toHaveAttribute("aria-checked", "false");
   await user.click(screen.getByRole("button", { name: "调用策略" }));
   await user.type(screen.getByRole("textbox", { name: /每日附加上限/ }), "0.5");
-  await user.type(screen.getByRole("textbox", { name: /每月附加上限/ }), "1.5");
+  const monthly = screen.getByRole("textbox", { name: /每月附加上限/ });
+  await user.type(monthly, "0.4");
+  expect(screen.getByText("每日附加上限不能超过每月附加上限。")).toBeVisible();
+  await user.clear(monthly);
+  await user.type(monthly, "1.5");
   await user.selectOptions(screen.getByRole("combobox", { name: "调用范围" }), "sessions");
   await user.type(screen.getByRole("textbox", { name: "范围完整编号" }), session);
   await user.click(screen.getByRole("button", { name: "添加" }));
@@ -343,6 +364,10 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(screen.queryByText("待发布")).toBeNull();
   expect(publishedCount).toBe(1);
   await user.click(screen.getByRole("button", { name: "调用记录" }));
+  await user.selectOptions(screen.getByLabelText("结算状态"), "unknown");
+  expect(screen.getByText("没有匹配的调用记录")).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("结算状态"), "settled");
+  await user.type(screen.getByLabelText("搜索调用记录"), "测试博主");
   expect(screen.getByText("0.0067 CNY", { exact: false })).toBeVisible();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
   await user.click(screen.getByRole("button", { name: "版本历史" }));

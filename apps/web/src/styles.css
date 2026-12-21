@@ -342,6 +342,81 @@
       border-color 180ms ease;
   }
 
+  .overview-search {
+    position: relative;
+  }
+
+  /* 工作区是唯一的页面滚动容器，工具栏随所属列表结束而离开。 */
+  @media (min-height: 620px) {
+    .overview-search {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      padding-block: 0.5rem;
+      background: var(--fi-canvas);
+    }
+
+    .list-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--fi-surface);
+      box-shadow: 0 1px var(--fi-border);
+    }
+
+    .overview-search ~ section .list-toolbar {
+      top: 3.5rem;
+    }
+
+    .column-heading {
+      position: sticky;
+      top: var(--toolbar-height, 0px);
+      z-index: 5;
+      box-shadow: 0 1px var(--fi-border);
+    }
+
+    .reading-tabs,
+    .prompt-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+
+    @container (width < 48rem) {
+      .reading-tabs {
+        top: var(--player-height, 0px);
+      }
+    }
+
+    .prompt-tools {
+      position: sticky;
+      top: var(--toolbar-height, 0px);
+      z-index: 4;
+      padding-block: 0.25rem;
+    }
+
+    .prompt-save {
+      position: sticky;
+      bottom: 0;
+      z-index: 5;
+      margin-inline: -1rem;
+      padding: 0.5rem 1rem;
+      box-shadow: 0 -1px var(--fi-border);
+    }
+
+    .prompt-toolbar ~ * :focus {
+      scroll-margin-block: 10rem 8rem;
+    }
+
+    .list-toolbar ~ * :focus {
+      scroll-margin-top: 9rem;
+    }
+
+    .overview-search ~ section :focus {
+      scroll-margin-top: 14rem;
+    }
+  }
+
   .app-scrollbar {
     scrollbar-color: var(--fi-border) transparent;
     scrollbar-width: thin;

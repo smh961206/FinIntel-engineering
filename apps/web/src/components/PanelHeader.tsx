@@ -63,7 +63,7 @@ export function PanelHeader<T extends string>({
     <>
       <PanelTitle {...title} />
       {!title.collapsed && (
-        <div className="mx-4 mt-3 mb-1 flex flex-wrap items-center justify-between gap-3">
+        <div className="list-toolbar flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-1">
           <div
             role="group"
             aria-label={filterLabel}

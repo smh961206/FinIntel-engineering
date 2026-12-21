@@ -18,7 +18,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionPageRows, useLiveSessions } from "./useLiveSessions";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import {
   getLive,
@@ -128,6 +128,16 @@ function StopRecording({ session }: { session: Session }) {
 }
 
 function Documents({ session }: { session: Session }) {
+  const { state } = useLocation() as {
+    state: { taskSession?: unknown; taskStart?: unknown } | null;
+  };
+  const taskStart =
+    state?.taskSession === session.id &&
+    typeof state.taskStart === "number" &&
+    Number.isSafeInteger(state.taskStart) &&
+    state.taskStart >= 0
+      ? state.taskStart
+      : null;
   const id = session.content_id;
   const processing = ["PENDING", "RUNNING"].includes(session.ai_state);
   const wasProcessing = useRef(processing);
@@ -163,6 +173,7 @@ function Documents({ session }: { session: Session }) {
   const transcriptFailed = transcript.isError || !!repeated;
   return (
     <LiveWorkbench
+      taskStart={taskStart}
       failures={{
         transcript: transcriptFailed && (
           <ReadFailure

@@ -7,10 +7,8 @@ import { listCreators } from "../api/creators";
 import { listLive } from "../api/live";
 import { listTasks } from "../api/tasks";
 import { formatBeijingTime } from "../lib/utils";
-import { useCursorPagination, cursorPageItems, usePagination } from "../lib/usePagination";
-import { Pagination } from "./Pagination";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
-import { liveSessionPageRows } from "../pages/useLiveSessions";
+import { liveSessionRows } from "../pages/useLiveSessions";
 import { liveSourceName, liveTitle } from "../pages/live/sessionTitle";
 import { platform } from "../pages/creatorConfig";
 import { taskTitle } from "../pages/taskPresentation";
@@ -53,20 +51,50 @@ function ResultButton({
   );
 }
 
+function uniqueResults<T extends { id: string }>(items: T[]) {
+  return [...new Map(items.map((item) => [item.id, item])).values()];
+}
+
 function ResultSection({
   title,
   children,
-  footer,
+  results,
 }: {
   title: string;
   children: ReactNode;
-  footer?: ReactNode;
+  results?: {
+    hasNextPage: boolean;
+    isFetching: boolean;
+    isFetchingNextPage: boolean;
+    isFetchNextPageError: boolean;
+    fetchNextPage: () => Promise<unknown>;
+  };
 }) {
   return (
     <section aria-label={title} className="space-y-1">
       <h3 className="px-3 pt-2 text-[11px] font-medium tracking-wide text-muted">{title}</h3>
       <ul className="space-y-0.5">{children}</ul>
-      {footer}
+      {results?.hasNextPage && (
+        <div className="px-3 py-1 text-xs">
+          {results.isFetchNextPageError && (
+            <span role="alert" className="mr-2 text-danger">
+              加载失败
+            </span>
+          )}
+          <button
+            type="button"
+            className="py-1 font-medium text-accent hover:underline disabled:opacity-60"
+            disabled={results.isFetching}
+            onClick={() => void results.fetchNextPage()}
+          >
+            {results.isFetchingNextPage
+              ? "正在加载…"
+              : results.isFetchNextPageError
+                ? "重试加载"
+                : `显示更多${title}`}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -120,29 +148,20 @@ export function CommandPalette({
         item.description.toLocaleLowerCase("zh-CN").includes(normalized),
     );
   }, [normalized]);
-  const scope = JSON.stringify([open, query, serverQuery]);
-  const navigationPage = usePagination(filtered, "command.navigation.page", scope, 10);
-  const creatorPage = useCursorPagination(
-    "command.creators.page",
-    scope,
-    creators.data?.pages.length ?? 0,
-    creators,
-  );
-  const livePage = useCursorPagination(
-    "command.live.page",
-    scope,
-    live.data?.pages.length ?? 0,
-    live,
-  );
-  const taskPage = useCursorPagination(
-    "command.tasks.page",
-    scope,
-    tasks.data?.pages.length ?? 0,
-    tasks,
-  );
-  const creatorItems = enabled ? cursorPageItems(creators.data?.pages ?? [], creatorPage.page) : [];
-  const liveItems = enabled ? liveSessionPageRows(live.data?.pages ?? [], livePage.page) : [];
-  const taskItems = enabled ? cursorPageItems(tasks.data?.pages ?? [], taskPage.page) : [];
+  const creatorItems = enabled
+    ? uniqueResults(
+        creators.data?.pages.flatMap((page) =>
+          page.items.map((creator) => ({
+            ...creator,
+            accounts: page.accounts?.filter((account) => account.creator_id === creator.id),
+          })),
+        ) ?? [],
+      )
+    : [];
+  const liveItems = enabled ? liveSessionRows(live.data?.pages ?? []) : [];
+  const taskItems = enabled
+    ? uniqueResults(tasks.data?.pages.flatMap((page) => page.items) ?? [])
+    : [];
   const busy =
     waitingForQuery || (enabled && (creators.isFetching || live.isFetching || tasks.isFetching));
   const failed =
@@ -154,7 +173,7 @@ export function CommandPalette({
     !creatorItems.length &&
     !liveItems.length &&
     !taskItems.length &&
-    ![creatorPage, livePage, taskPage].some(({ controls }) => controls.count > 1 || controls.more);
+    !(enabled && (creators.hasNextPage || live.hasNextPage || tasks.hasNextPage));
 
   function select(path: string) {
     void navigate(openedTabPath(path));
@@ -207,13 +226,10 @@ export function CommandPalette({
             )}
           </div>
         </DialogHeader>
-        <DialogBody className="space-y-2">
+        <DialogBody key={normalized} className="space-y-2">
           {filtered.length > 0 && (
-            <ResultSection
-              title={normalized ? "页面" : "导航入口"}
-              footer={<Pagination {...navigationPage.controls} />}
-            >
-              {navigationPage.items.map((item, index) => {
+            <ResultSection title={normalized ? "页面" : "导航入口"}>
+              {filtered.map((item, index) => {
                 const Icon = item.icon;
                 const available = navigationAvailable(item.path);
                 return (
@@ -241,67 +257,60 @@ export function CommandPalette({
               })}
             </ResultSection>
           )}
-          {enabled &&
-            (creatorItems.length > 0 ||
-              creatorPage.controls.count > 1 ||
-              creatorPage.controls.more) && (
-              <ResultSection title="博主" footer={<Pagination {...creatorPage.controls} />}>
-                {creatorItems.map((creator) => {
-                  const accounts = creators.data?.pages[creatorPage.page]?.accounts?.filter(
-                    (account) => account.creator_id === creator.id,
-                  );
-                  return (
-                    <li key={creator.id} className="fi-command-item">
-                      <ResultButton
-                        description={
-                          accounts?.length
-                            ? accounts
-                                .map(
-                                  (account) =>
-                                    `${platform[account.platform]} · ${account.platform_nickname ?? account.external_id}`,
-                                )
-                                .join(" / ")
-                            : "博主档案"
-                        }
-                        onClick={() => select(`/creators/${creator.id}`)}
-                      >
-                        {creator.name}
-                      </ResultButton>
-                    </li>
-                  );
-                })}
-              </ResultSection>
-            )}
-          {enabled &&
-            (liveItems.length > 0 || livePage.controls.count > 1 || livePage.controls.more) && (
-              <ResultSection title="直播场次" footer={<Pagination {...livePage.controls} />}>
-                {liveItems.map((session) => (
-                  <li key={session.id} className="fi-command-item">
+          {enabled && (creatorItems.length > 0 || creators.hasNextPage) && (
+            <ResultSection title="博主" results={creators}>
+              {creatorItems.map((creator) => {
+                const { accounts } = creator;
+                return (
+                  <li key={creator.id} className="fi-command-item">
                     <ResultButton
-                      description={`${platform[session.platform]} · ${liveSourceName(session)} · ${formatBeijingTime(session.started_at ?? session.detected_at)} · #${session.id.slice(0, 8)}`}
-                      onClick={() => select(`/live/${session.id}`)}
+                      description={
+                        accounts?.length
+                          ? accounts
+                              .map(
+                                (account) =>
+                                  `${platform[account.platform]} · ${account.platform_nickname ?? account.external_id}`,
+                              )
+                              .join(" / ")
+                          : "博主档案"
+                      }
+                      onClick={() => select(`/creators/${creator.id}`)}
                     >
-                      {liveTitle(session)}
+                      {creator.name}
                     </ResultButton>
                   </li>
-                ))}
-              </ResultSection>
-            )}
-          {enabled &&
-            (taskItems.length > 0 || taskPage.controls.count > 1 || taskPage.controls.more) && (
-              <ResultSection title="任务" footer={<Pagination {...taskPage.controls} />}>
-                {taskItems.map((task) => (
-                  <li key={task.id} className="fi-command-item">
-                    <ResultButton
-                      description={`${taskStateLabels[task.state]} · #${task.id.slice(0, 8)} · ${formatBeijingTime(task.updated_at)}`}
-                      onClick={() => select(`/tasks/${task.id}`)}
-                    >
-                      {taskTitle(task.kind)}
-                    </ResultButton>
-                  </li>
-                ))}
-              </ResultSection>
-            )}
+                );
+              })}
+            </ResultSection>
+          )}
+          {enabled && (liveItems.length > 0 || live.hasNextPage) && (
+            <ResultSection title="直播场次" results={live}>
+              {liveItems.map((session) => (
+                <li key={session.id} className="fi-command-item">
+                  <ResultButton
+                    description={`${platform[session.platform]} · ${liveSourceName(session)} · ${formatBeijingTime(session.started_at ?? session.detected_at)} · #${session.id.slice(0, 8)}`}
+                    onClick={() => select(`/live/${session.id}`)}
+                  >
+                    {liveTitle(session)}
+                  </ResultButton>
+                </li>
+              ))}
+            </ResultSection>
+          )}
+          {enabled && (taskItems.length > 0 || tasks.hasNextPage) && (
+            <ResultSection title="任务" results={tasks}>
+              {taskItems.map((task) => (
+                <li key={task.id} className="fi-command-item">
+                  <ResultButton
+                    description={`${taskStateLabels[task.state]} · #${task.id.slice(0, 8)} · ${formatBeijingTime(task.updated_at)}`}
+                    onClick={() => select(`/tasks/${task.id}`)}
+                  >
+                    {taskTitle(task.kind)}
+                  </ResultButton>
+                </li>
+              ))}
+            </ResultSection>
+          )}
           {busy && !creatorItems.length && !liveItems.length && !taskItems.length && (
             <p role="status" className="px-3 py-4 text-center text-xs text-muted">
               正在搜索博主、直播场次和任务…
@@ -314,7 +323,7 @@ export function CommandPalette({
                 : "业务搜索暂不可用，请检查本地 API 后重试。"}
             </p>
           )}
-          {empty && !busy && (
+          {empty && !busy && !failed && (
             <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-secondary">
               <Sparkles aria-hidden="true" className="size-5 text-muted" />
               没有匹配的页面、博主、直播场次或任务。
