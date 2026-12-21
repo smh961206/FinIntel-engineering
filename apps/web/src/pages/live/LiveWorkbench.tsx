@@ -1,3 +1,4 @@
+import { SummaryStatus } from "./SummaryStatus";
 import { SearchInput } from "../../components/ui/search-input";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
@@ -1190,6 +1191,14 @@ export function LiveWorkbench({
                   <p role="status" className="p-5 text-sm text-muted">
                     正在读取整场总结…
                   </p>
+                ) : !summary &&
+                  !failures?.summary &&
+                  session.analysis_progress &&
+                  session.analysis_progress.summary_state !== "NONE" ? (
+                  <SummaryStatus
+                    progress={session.analysis_progress}
+                    open={() => switchPanel("逐字稿")}
+                  />
                 ) : !summary ? (
                   failures?.summary ? null : (
                     <ReadingPlaceholder

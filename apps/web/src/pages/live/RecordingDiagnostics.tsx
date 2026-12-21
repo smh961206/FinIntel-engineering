@@ -142,7 +142,7 @@ export function RecordingDiagnostics({
     input > (span ?? s.recorded_ms);
   const shown = raw ? input : span;
   const hasSpan = showsRecordedDuration(s) && shown !== undefined && shown > s.recorded_ms;
-  if (!hasSpan && !q && !rows.length) return null;
+  if (!hasSpan && !q && !rows.length && !s.analysis_progress) return null;
   return (
     <>
       <Dialog>
@@ -246,6 +246,22 @@ function DiagnosticReport({
         },
       ]
     : [];
+
+  const progress = s.analysis_progress;
+  if (progress) {
+    const percent = (bps: number | null) =>
+      bps === null ? "暂无数据" : (bps / 100).toFixed(2) + "%";
+    groups.unshift({
+      title: "已登记媒体覆盖率",
+      icon: Activity,
+      rows: [
+        ["音频覆盖", percent(progress.audio_bps)],
+        ["转写覆盖", percent(progress.transcript_bps)],
+        ["校对覆盖", percent(progress.correction_bps)],
+        ["时间轴引用覆盖", percent(progress.timeline_bps)],
+      ],
+    });
+  }
 
   function report() {
     return [

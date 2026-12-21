@@ -2978,7 +2978,31 @@ export interface components {
             /** @description 最近运行内最后一个取流候选的失败分类，格式为协议和固定错误码。独立于停录异常。 */
             last_candidate_failure?: string | null;
         };
+        /**
+         * @description 仅直播详情。按已登记媒体时长计算万分比，无分母时为空。任务提示不含供应商原始响应。
+         * @example {
+         *       "audio_bps": 9999,
+         *       "transcript_bps": 9999,
+         *       "correction_bps": 9999,
+         *       "timeline_bps": 7121,
+         *       "summary_state": "FAILED",
+         *       "summary_message": "总结输出达到长度上限，未发布不完整内容。",
+         *       "task_id": "3fc1a950-5308-44cf-a9f2-e98a4189c411"
+         *     }
+         */
+        LiveAnalysisProgress: {
+            audio_bps: number | null;
+            transcript_bps: number | null;
+            correction_bps: number | null;
+            timeline_bps: number | null;
+            /** @enum {string} */
+            summary_state: "NONE" | "WAITING" | "PROCESSING" | "FAILED" | "READY" | "CANCELLED";
+            summary_message: string;
+            /** Format: uuid */
+            task_id: string | null;
+        };
         LiveSession: {
+            analysis_progress?: components["schemas"]["LiveAnalysisProgress"] | null;
             recording_quality?: components["schemas"]["RecordingQuality"] | null;
             /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
             delete_blocker?: string | null;

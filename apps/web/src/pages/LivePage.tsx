@@ -176,6 +176,12 @@ function Documents({ session }: { session: Session }) {
     enabled: ended,
     refetchInterval: ({ state }) => (state.data === null || processing ? 30000 : false),
   });
+  const reportVersion = summary.data?.version;
+  useEffect(() => {
+    if (!reportVersion) return;
+    void client.invalidateQueries({ queryKey: ["documents", id, "timeline"] });
+    void client.invalidateQueries({ queryKey: ["live", "detail", session.id] });
+  }, [client, id, session.id, reportVersion]);
   const rows = useMemo(
     () => transcript.data?.pages.flatMap((p) => p.items) ?? [],
     [transcript.data],

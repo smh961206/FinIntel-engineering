@@ -157,6 +157,12 @@ export function livePlaybackInterval(session: ApiSchemas["LiveSession"], hasWind
 
 export function liveDetailInterval(session?: ApiSchemas["LiveSession"]) {
   if (session?.recording_validation_state === "PENDING") return 5000;
+  if (
+    session?.session_state === "CLOSED" &&
+    session.analysis_progress &&
+    ["WAITING", "PROCESSING", "FAILED"].includes(session.analysis_progress.summary_state)
+  )
+    return 30000;
   if (session?.session_state === "CLOSED")
     return ["PENDING", "RUNNING"].includes(session.ai_state) ? 30000 : false;
   if (session?.session_state === "INTERRUPTED" && session.delete_blocker === null) return false;
