@@ -7056,6 +7056,12 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    summary_preview_20261221:
+      status: mock_only
+      scope: 多引用冻结读取投影、工作台下播总结页签及独立离线预览。李大霄 53 段离线稿整理 8 章，51 个 PT-003 增量任务、2 个 PT-004 重建窗口，PT-010 标注输出校验通过。
+      evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/summary_view.py, apps/web/src/pages/live/LiveSummary.tsx, apps/web/scripts/build-summary-preview.mjs, backend/tests/integration/test_local_transcript.py]
+      checks: 本地标注回放 1 项通过，Chrome 沙箱断网三种宽度通过，pnpm api:check、typecheck、lint、build、test --maxWorkers=2 退出 0，397 项通过。静态契约 82 项样本与实际离线投影校验通过。Ruff 和定向 mypy 通过。
+      remaining: 离线样本未部署，不代表模型自动生成。待正式查询、任务发布与索引、录像联动实播验证。
     status: in_progress
     requirement_documents: [docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]

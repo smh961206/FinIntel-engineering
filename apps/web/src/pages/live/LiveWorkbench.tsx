@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import {
+  FileText,
   ListTree,
   Film,
   AudioLines,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 
 import { documentGaps, withGaps } from "./InlineGaps";
+import { LiveSummary } from "./LiveSummary";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
 import {
   groupTranscript,
@@ -117,7 +119,10 @@ interface Lookup {
   cursors: Set<string>;
 }
 
+type PanelName = "总结" | "时间轴" | "逐字稿";
+
 interface Props {
+  summary?: ApiSchemas["LiveTranscriptSummary"];
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
   timeline: ApiSchemas["Timeline"] | null | undefined;
@@ -280,6 +285,7 @@ class TranscriptPanel extends Component<TranscriptProps> {
 }
 
 export function LiveWorkbench({
+  summary,
   taskStart = null,
   playback: source,
   session,
@@ -431,10 +437,14 @@ export function LiveWorkbench({
     },
     [playback],
   );
-  const [panelName, setPanelName] = useTabState<"逐字稿" | "时间轴">(
-    "live.reading.panel",
-    "逐字稿",
-  );
+  const ended =
+    !!session.ended_at &&
+    session.platform_state === "OFFLINE" &&
+    ["FINALIZING", "CLOSED"].includes(session.session_state);
+  const panels: PanelName[] = ended ? ["总结", "时间轴", "逐字稿"] : ["时间轴", "逐字稿"];
+  const [savedPanel, setPanelName] = useTabState<PanelName>("live.reading.panel", "逐字稿");
+  const panelName: PanelName = panels.includes(savedPanel) ? savedPanel : "逐字稿";
+  const summaryTab = useRef<HTMLButtonElement>(null);
   const transcriptTab = useRef<HTMLButtonElement>(null);
   const timelineTab = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -517,7 +527,7 @@ export function LiveWorkbench({
   function switchPanel(name: typeof panelName) {
     stopLookup();
     setPanelName(name);
-    const tab = name === "逐字稿" ? transcriptTab : timelineTab;
+    const tab = name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab;
     tab.current?.focus({ preventScroll: true });
   }
 
@@ -1122,23 +1132,38 @@ export function LiveWorkbench({
               aria-label="切换工作区"
               className="reading-tabs bg-surface px-2 pt-3.5 pb-2"
               onKeyDown={(event) => {
-                if (event.key === "Home") switchPanel("时间轴");
+                if (event.key === "Home") switchPanel(ended ? "总结" : "时间轴");
                 else if (event.key === "End") switchPanel("逐字稿");
                 else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
-                  switchPanel(panelName === "逐字稿" ? "时间轴" : "逐字稿");
+                  switchPanel(
+                    panels[
+                      (panels.indexOf(panelName) +
+                        (event.key === "ArrowRight" ? 1 : -1) +
+                        panels.length) %
+                        panels.length
+                    ] ?? "逐字稿",
+                  );
                 else return;
                 event.preventDefault();
               }}
             >
-              {(["时间轴", "逐字稿"] as const).map((name) => (
+              {panels.map((name) => (
                 <ContentTab
                   key={name}
-                  ref={name === "逐字稿" ? transcriptTab : timelineTab}
+                  ref={
+                    name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab
+                  }
                   active={panelName === name}
                   tabIndex={panelName === name ? 0 : -1}
                   onClick={() => switchPanel(name)}
                 >
-                  {name === "时间轴" ? <ListTree aria-hidden /> : <AudioLines aria-hidden />}
+                  {name === "总结" ? (
+                    <FileText aria-hidden />
+                  ) : name === "时间轴" ? (
+                    <ListTree aria-hidden />
+                  ) : (
+                    <AudioLines aria-hidden />
+                  )}
                   {name}
                   {((name === "逐字稿" && failures?.transcript) ||
                     (name === "时间轴" && failures?.timeline)) && (
@@ -1149,6 +1174,32 @@ export function LiveWorkbench({
                 </ContentTab>
               ))}
             </ContentTabs>
+            {ended && (
+              <section
+                aria-label="整场总结"
+                className={
+                  panelName === "总结"
+                    ? "app-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                    : "hidden"
+                }
+              >
+                {!summary ? (
+                  <p className="p-5 text-sm text-muted">本场尚无可读取的整场总结。</p>
+                ) : summary.session_id !== session.id ||
+                  summary.content_id !== session.content_id ? (
+                  <p role="alert" className="p-5 text-sm text-warning">
+                    总结与当前场次不匹配。
+                  </p>
+                ) : (
+                  <LiveSummary
+                    key={summary.version}
+                    summary={summary}
+                    canSeek={canSeekLine}
+                    onSeek={showPlayback}
+                  />
+                )}
+              </section>
+            )}
             <SelectionActions root={root} id={session.id} />
             <span role="status" aria-label="逐字稿更新" className="sr-only">
               {unseen > 0 && `有 ${unseen} 段新内容`}

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 
+import { LiveWorkbench } from "./live/LiveWorkbench";
 import { readingText } from "./live/readingExport";
 import { liveDetailInterval, livePlaybackInterval } from "../api/live";
 import { App } from "../App";
@@ -1581,4 +1582,58 @@ it("按服务端全量筛选结果刷新直播总页数，筛选后不沿用上�
   await records.findByText("第 1 / 2 页");
   expect(requests.at(-1)?.get("state")).toBe("CLOSED");
   expect(requests.at(-1)?.has("cursor")).toBe(false);
+});
+
+it("仅下播后出现总结，支持键盘切换、冻结原稿搜索和场次隔离", async () => {
+  const user = userEvent.setup();
+  const closed: ApiSchemas["LiveSession"] = {
+    ...session,
+    platform_state: "OFFLINE",
+    session_state: "CLOSED",
+    ended_at: "2026-12-17T01:00:00Z",
+  };
+  const block = { heading: "观点", text: "情绪好转", anchor_ids: [first.anchor_id] };
+  const summary: ApiSchemas["LiveTranscriptSummary"] = {
+    session_id: session.id,
+    content_id: session.content_id,
+    version: "a".repeat(64),
+    title: "整场回顾",
+    brief: { ...block, heading: "核心摘要" },
+    sections: [block],
+    citations: [{ ...first, raw_text: "原稿中的检索词" }],
+    partial: true,
+    simulated: true,
+    limitations: ["未核验"],
+    gaps: [{ start_ms: 30100, end_ms: null, precision: "UNKNOWN", reason: "TAIL_UNVERIFIED" }],
+    transcribed_bps: 0,
+  };
+  const view = (live: ApiSchemas["LiveSession"], report = summary) => (
+    <LiveWorkbench session={live} summary={report} timeline={null} segments={[first]} />
+  );
+  const { rerender } = render(view(session));
+  expect(screen.queryByRole("button", { name: "总结" })).toBeNull();
+  rerender(view(closed));
+  const tab = screen.getByRole("button", { name: "总结" });
+  expect(tab).toHaveAttribute("aria-pressed", "false");
+  await user.click(tab);
+  expect(screen.getByText("整场回顾")).toBeVisible();
+  expect(screen.getByText("转写覆盖 0.00%")).toBeVisible();
+  await user.keyboard("{ArrowRight}");
+  expect(
+    screen.getByRole("group", { name: "切换工作区" }).querySelector('[aria-pressed="true"]'),
+  ).toHaveTextContent("时间轴");
+  await user.keyboard("{Home}");
+  const search = screen.getByRole("searchbox", { name: "搜索总结和引用原文" });
+  await user.type(search, "找不到");
+  expect(screen.getByText("未找到相关章节或原文。")).toBeVisible();
+  await user.clear(search);
+  await user.type(search, "检索词");
+  const [citation] = screen.getAllByText(/原文 00:00:00/);
+  if (!citation) throw new Error("缺少引用");
+  await user.click(citation);
+  expect(screen.getAllByText("原稿中的检索词")[0]).toBeVisible();
+  expect(screen.queryByRole("button", { name: "定位录像" })).toBeNull();
+  rerender(view(closed, { ...summary, session_id: "other" }));
+  expect(screen.getByText("总结与当前场次不匹配。")).toBeVisible();
+  expect(screen.queryByText("整场回顾")).toBeNull();
 });
