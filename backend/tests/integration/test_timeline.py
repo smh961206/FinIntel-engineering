@@ -3,7 +3,7 @@
 import asyncio
 import os
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -75,6 +75,15 @@ async def _publish() -> None:
                     origin="source",
                     schema_version="1",
                     input_hash="x" * 64,
+                ),
+                SourceAnchor(
+                    id=UUID(int=1),
+                    source_version_id=source,
+                    start_ms=100,
+                    end_ms=1500,
+                    part_no=1,
+                    precision="SEGMENT",
+                    quote_text="",
                 ),
                 SourceAnchor(
                     id=anchor,

@@ -47,7 +47,7 @@ async def exercise(root: Path) -> None:
     try:
         creator, _, sid = await create_live(database)
         capture = await RecorderSupervisor(root, PgLeaseStore(database)).capture(
-            Session(sid, datetime.now(UTC)), creator, synthetic(38), start_ms=0
+            Session(sid, datetime.now(UTC)), creator, synthetic(68), start_ms=0
         )
         async with database.session_factory.begin() as db:
             c = await db.get(Creator, creator)
@@ -74,7 +74,10 @@ async def exercise(root: Path) -> None:
         )
         args = (app.runtime, stack.providers, root, capture.run_id)
         with patch("finintel.recording.dispatch.pauses", return_value=[(64000, 80000)]):
-            tasks = await dispatch_audio(*args, real_sessions=(sid,), missing_only=True)
+            # 模拟第一批已投递、重启后同一轮补齐至少两批。
+            with patch("finintel.recording.dispatch._batches", return_value=[(0, 5)]):
+                tasks = await dispatch_audio(*args, real_sessions=(sid,), missing_only=True)
+            tasks += await dispatch_audio(*args, real_sessions=(sid,), missing_only=True)
         assert len(tasks) >= 3
         with patch(
             "finintel.recording.dispatch.pauses", side_effect=AssertionError("不能重新检测")
@@ -91,6 +94,7 @@ async def exercise(root: Path) -> None:
                 )
             )
             assert [a.sequence_no for a in parts] == list(range(len(tasks)))
+            assert 67000 <= parts[-1].end_ms <= 69000
             assert parts[0].end_ms == parts[1].start_ms
             assert parts[0].end_ms - parts[0].start_ms == 4880
     finally:

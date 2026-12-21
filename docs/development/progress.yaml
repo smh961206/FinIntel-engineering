@@ -6308,6 +6308,10 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    audio_window_recovery_20261221:
+      status: in_progress
+      evidence: [docs/adr/ADR-191.md]
+      result: 21:16:11 李大霄在播，转写 99 片，60 片非空均已校对，媒体、当前原文锚点和逐字稿时间不一致 0 片，未登记断流。申明辉 135 片中 84 片非空均已校对。 仅更新 Worker，未验收浏览器回放与下播总结。
     pause_replay_cf384e91:
       status: in_progress
       evidence: [docs/development/M1-03/pause-replay-20261221.md]
@@ -6455,6 +6459,10 @@ tasks:
     recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联
     remaining: 缺少可信检查点时的人工核查、人工对账界面、跨场自动校对真实验收与实体任务编排、多进程压测和常态真实识别（已有单场试用）
   M1-04:
+    audio_window_recovery_20261221:
+      status: in_progress
+      evidence: [docs/adr/ADR-191.md]
+      result: 李大霄分段窗口 0～15 中 14 个当前摘要匹配、2 个全空，窗口 16 在播等邻文。窗口 14 无效断点已核对结算并单独补算成功。21:16:11 时间轴 31 条覆盖 59/60 个非空锚点，最新 29.838 秒待满窗。申明辉时间轴保留 82/84 个非空锚点，另两个与媒体缺口相交。 仅更新 Worker，未验收浏览器回放与下播总结。
     transcript_plain_copy:
       status: mock_only
       scope: ADR-155 逐字稿仅复制纯文字，取消时间戳与选区引用，保留回放定位及手动复制。未部署。

@@ -2,6 +2,8 @@
 
 import asyncio
 import io
+import json
+import subprocess
 import wave
 from decimal import Decimal
 from fractions import Fraction
@@ -15,7 +17,7 @@ from pydantic import SecretStr
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.errors import FailureStage, ProviderCallError
 from finintel.ai.models import ASRRequest
-from finintel.recording.dispatch import _batches, _real_audio_start
+from finintel.recording.dispatch import _audio_span, _batches, _real_audio_start
 from finintel.transcription.audio import AudioSegment
 
 
@@ -205,3 +207,25 @@ def test_explicit_fake_route_remains_available_when_real_asr_is_default(tmp_path
             await provider.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(("rate", "count"), [(44100, 803), (48000, 1547)])
+def test_packet_span_uses_pts(monkeypatch: pytest.MonkeyPatch, rate: int, count: int) -> None:
+    ticks = Fraction(1024 * 90000, rate)
+    packets = [
+        {"pts": 12345 + round(i * ticks), "duration": int(ticks), "flags": "K_"}
+        for i in range(count)
+    ]
+
+    def probe(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        data = {"streams": [{"time_base": "1/90000"}], "packets": packets}
+        return subprocess.CompletedProcess([], 0, json.dumps(data).encode(), b"")
+
+    monkeypatch.setattr(subprocess, "run", probe)
+    first, span, end = _audio_span((b"fixture",))
+    assert first == Fraction(12345, 90000)
+    assert end == first + span
+    assert abs(span - Fraction(1024 * count, rate)) < Fraction(2, 90000)
+    packets[10]["pts"] = 12345 + round(10 * ticks) + 900
+    with pytest.raises(ValueError, match="缺口"):
+        _audio_span((b"fixture",))

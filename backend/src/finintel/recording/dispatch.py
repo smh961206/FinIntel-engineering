@@ -195,7 +195,12 @@ def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction, Fraction]
         previous = pts + length
         duration += length
     assert previous is not None
-    return first, duration, previous
+    # MPEG-TS 将 AAC 44.1 kHz 的每包时长截为 2089 个时钟刻度，
+    # 相加会累积舍入误差。首尾 PTS 只需使用一次末包时长。
+    span = previous - first
+    if abs(span - duration) > max(tolerance, len(data["packets"]) * time_base):
+        raise ValueError("真实音轨累计时间偏差超限")
+    return first, span, previous
 
 
 def _real_audio_start(offset: int, previous_end: int, gap: Fraction | None) -> int:
@@ -387,6 +392,9 @@ async def dispatch_audio(
             pts, span, next_packet_end = await asyncio.to_thread(_audio_span, parts)
             if packet_end is not None:
                 gap = pts - packet_end
+            # 同轮补投的下一批也必须与紧邻的上一批比较，不能一直沿用
+            # 已登记前缀的终点，否则整段已处理音频会被重复计入缺口。
+            packet_end = next_packet_end
         else:
             pts = await asyncio.to_thread(_audio_pts, parts[0])
         if origin is None:

@@ -90,6 +90,9 @@ async def next_window(
             a.part_no == s.part_no,
             a.start_ms == s.start_ms,
             a.end_ms == s.end_ms,
+            # 空识别保留原始证据，但不能充当 PT-003 引用。先过滤再分页，
+            # 后续仍按原序号和时间断开，不能将静音两侧拼成连续窗口。
+            a.quote_text.regexp_match("[^[:space:]]"),
             a.id.not_in(used),
         )
         .order_by(s.part_no, s.sequence_no, a.id)
