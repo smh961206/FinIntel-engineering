@@ -112,7 +112,7 @@ async def live_maintenance(
         return cursor
 
     async def revisions(_: UUID | None) -> None:
-        await scan_revisions(runtime, samples)
+        await scan_revisions(runtime, samples, include_new=True)
 
     async def correct(_: UUID | None) -> None:
         await scan_corrections(runtime, corrections)

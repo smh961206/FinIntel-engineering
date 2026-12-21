@@ -29,7 +29,7 @@ from finintel.entrypoints.worker import build_application_worker
 from finintel.live_maintenance import live_maintenance
 from finintel.runtime.config import load_runtime_config
 from finintel.timeline import Batch, freeze_inputs
-from finintel.timeline.persistence import publish
+from finintel.timeline.live_window import next_window
 from finintel.timeline.trigger import changed_anchors, scan_revisions
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -79,7 +79,7 @@ async def _trigger(root: Path) -> None:
                 raw_document_id=doc,
                 sequence_no=0,
                 start_ms=0,
-                end_ms=1200,
+                end_ms=30000,
                 part_no=1,
                 precision="SEGMENT",
             )
@@ -106,7 +106,7 @@ async def _trigger(root: Path) -> None:
                     source_version_id=raw,
                     part_no=1,
                     start_ms=0,
-                    end_ms=1200,
+                    end_ms=30000,
                     precision="SEGMENT",
                     quote_text="原文",
                 ),
@@ -116,7 +116,43 @@ async def _trigger(root: Path) -> None:
                 await db.flush()
             source.current_version_id = raw
             await db.flush()
-            base = await publish(db, batch, content)
+            window = await next_window(db, session)
+            assert window is not None
+            initial = window.replay(batch.delta)
+        assert not await scan_revisions(runtime, (initial,))
+        assert not await scan_revisions(
+            runtime, (initial.model_copy(update={"fence": 2}),), include_new=True
+        )
+        foreign = initial.model_copy(
+            update={
+                "delta": {
+                    **batch.delta,
+                    "operations": [
+                        {
+                            "op": "APPEND",
+                            "local_key": "a",
+                            "entry": {**entry, "anchor_refs": [str(uuid4())]},
+                        }
+                    ],
+                }
+            }
+        )
+        assert not await scan_revisions(runtime, (foreign,), include_new=True)
+        (first_id,) = await scan_revisions(runtime, (initial,), include_new=True)
+        assert await scan_revisions(runtime, (initial,), include_new=True) == (first_id,)
+        assert (
+            await worker.task_worker.execute(
+                task_id=first_id, dispatch_generation=1, worker_id="test"
+            )
+            == "completed:SUCCESS"
+        )
+        assert not await scan_revisions(runtime, (initial,), include_new=True)
+        base = UUID(
+            (await runtime.get_task(first_id)).task.result_manifest["result_version_ids"][0]
+        )
+        async with database.session_factory.begin() as db:
+            saved_line = await db.get(TranscriptSegment, line.id)
+            assert saved_line is not None
             key = await db.scalar(
                 select(TimelineEntry.entry_key).where(TimelineEntry.timeline_version_id == base)
             )
@@ -140,7 +176,7 @@ async def _trigger(root: Path) -> None:
                 db.add(item)
                 await db.flush()
             target.current_version_id = revision
-            line.corrected_document_id = corrected
+            saved_line.corrected_document_id = corrected
             await db.flush()
             assert await changed_anchors(db, content) == (anchor,)
 
@@ -174,7 +210,9 @@ async def _trigger(root: Path) -> None:
             async with asyncio.timeout(10):
                 while True:
                     async with database.session() as db:
-                        task_id = await db.scalar(select(Task.id).where(Task.content_id == content))
+                        task_id = await db.scalar(
+                            select(Task.id).where(Task.content_id == content, Task.id != first_id)
+                        )
                     if task_id:
                         break
                     await asyncio.sleep(0.05)

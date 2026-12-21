@@ -16,6 +16,7 @@ from finintel.runtime.service import TaskRuntime
 
 from . import timeline_draft
 from .delta import Batch
+from .live_window import next_window
 from .persistence import _lock_session, active_session_content
 from .revision import WINDOW_SIZE, Inputs, covers_entries, missing_entity_baselines, read_inputs
 
@@ -150,7 +151,35 @@ async def _match(db: AsyncSession, batch: Batch) -> UUID | None:
     return content if changed == ids else None
 
 
-async def scan_revisions(runtime: TaskRuntime, samples: tuple[Batch, ...]) -> tuple[UUID, ...]:
+async def _match_increment(db: AsyncSession, batch: Batch) -> UUID | None:
+    if batch.rebuild_entities:
+        return None
+    # 增量入口以已引用锚点作为进度，遗漏时不能推进基线或重复创建空版本。
+    cited: set[str] = set()
+    for operation in batch.delta["operations"]:
+        if operation["op"] in ("APPEND", "UPDATE", "MERGE"):
+            cited.update(operation["entry"]["anchor_refs"])
+        elif operation["op"] == "EXTEND":
+            cited.update(operation["anchor_refs"])
+        elif operation["op"] == "SPLIT":
+            for entry in operation["entries"]:
+                cited.update(entry["anchor_refs"])
+        elif operation["op"] != "CLOSE":
+            return None
+    if cited != set(map(str, batch.anchor_ids)):
+        return None
+    window = await next_window(db, batch.session_id)
+    if not window or window.anchor_ids != batch.anchor_ids:
+        return None
+    if window.replay(batch.delta) != batch:
+        return None
+    await _lock_session(db, batch, window.content_id)
+    return window.content_id
+
+
+async def scan_revisions(
+    runtime: TaskRuntime, samples: tuple[Batch, ...], *, include_new: bool = False
+) -> tuple[UUID, ...]:
     """每场每轮只选一个匹配批次。重复扫描沿用业务幂等键。"""
     if len(samples) > 32:
         raise ValueError("单页最多 32 个修订样本")
@@ -164,6 +193,8 @@ async def scan_revisions(runtime: TaskRuntime, samples: tuple[Batch, ...]) -> tu
         try:
             async with runtime.database.session() as db:
                 content = await _match(db, batch)
+                if content is None and include_new:
+                    content = await _match_increment(db, batch)
         except (KeyError, TypeError, ValueError):
             # 结构不合法或样本已过期，不能把旧模型输出套到新输入上。
             continue
