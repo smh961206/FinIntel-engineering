@@ -1,5 +1,13 @@
 version: '2.25'
 note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 的真实失效由独立测试身份在官方客户端下线后复验。未等待自然计时到期，正式 CAS 在临时 PG17 验证。 CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 按 ADR-048 通过技术验收，独立质量评测保留至上线前。 POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 按用户确认的授权和绑定范围通过，详见 acceptance_20261218。早期诊断的 historical_status 和各次命令结果仅描述当时环境。
+unified_release_78ca3f5:
+  scope: 2026-12-21 M1-06 场景分配、提示词工作区与预览、任务搜索和自适应弹窗。无 DDL，未开启 Pro。
+  checks:
+    - pnpm api:check、pnpm typecheck、pnpm exec vite build 退出 0，保留大资源块提示。Vitest 初跑 375/376，提示词说明已移入使用帮助，更新对应页头断言。定向复测一次任务中心等待超时，重跑 23/23，最终 pnpm exec vitest run --maxWorkers=2 退出 0，27 文件 376 项通过。
+    - pytest -q -m "not integration" 定向 scene_routing、real_correction、search_filters、ai_prompts、ai_providers、config 共 70 项，改动 Python 文件 Ruff 与 API、Worker 本地入口导入通过，退出 0。
+  deployment: blocked
+  gate: 三次核对李大霄抖音和 B 站、奇点财情 B 站直播监控均为 UNKNOWN，仅申明辉 B 站符合豁免。无活动场次、未结束运行及有效租约。保留原部署，待门禁通过或本次特批后复核。
+  pending: 未做临时 PG17 集成、登录后实测或真实供应商验收。发布候选位于 data/releases/unified-262c294e，回退遵循 ADR-164。
 unified_release_68bdab9:
   scope: 2026-12-21 M1-02、M1-06、M3-01、任务详情及 Web 分页与弹窗。仅覆盖 68bdab9，保留各服务既有运行差异，后续并行的 prompt_workspace_ui 未纳入。
   checks:
