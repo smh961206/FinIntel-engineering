@@ -30,6 +30,8 @@ import { documentGaps, withGaps } from "./InlineGaps";
 import { LiveSummary } from "./LiveSummary";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
 import {
+  anchorTime,
+  playingSentence,
   groupTranscript,
   keywordPattern,
   transcriptSentences,
@@ -313,9 +315,20 @@ export function LiveWorkbench({
   const gaps = useMemo(() => documentGaps(current, playback), [current, playback]);
   const sentences = useMemo(() => transcriptSentences(lines, gaps.transcript), [lines, gaps]);
   const paragraphs = useMemo(() => groupTranscript(sentences, gaps.transcript), [sentences, gaps]);
+  const byAnchor = useMemo(() => new Map(lines.map((line) => [line.anchor_id, line])), [lines]);
   const topics = useMemo(
-    () => [...(current?.entries ?? [])].sort((a, b) => a.position - b.position),
-    [current],
+    () =>
+      [...(current?.entries ?? [])]
+        .map((topic) => {
+          const line = byAnchor.get(topic.anchor_ids[0] ?? "");
+          if (!line || line.start_ms !== topic.start_ms) return topic;
+          const start = anchorTime(line);
+          return start === topic.start_ms || (topic.end_ms !== null && start >= topic.end_ms)
+            ? topic
+            : { ...topic, start_ms: start };
+        })
+        .sort((a, b) => a.position - b.position),
+    [current, byAnchor],
   );
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();
@@ -359,15 +372,12 @@ export function LiveWorkbench({
             (line) => preferredSentence.sourceIds.includes(line.id) && covers(line, ms),
           )) ??
         lines.find((line) => covers(line, ms));
-      const preferred =
-        source && preferredSentence?.sourceIds.includes(source.id) ? preferredSentence : undefined;
-      if (!preferred) preferredPlaybackLine.current = undefined;
-      setPlayingLine(
-        (
-          preferred ??
-          (source && sentences.find((sentence) => sentence.sourceIds.includes(source.id)))
-        )?.id,
-      );
+      const activeSentence =
+        source && ms !== null
+          ? playingSentence(sentences, source, ms, preferredSentence)
+          : undefined;
+      if (activeSentence?.id !== preferredId) preferredPlaybackLine.current = undefined;
+      setPlayingLine(activeSentence?.id);
       setPlayingTopic(topics.find((topic) => covers(topic, ms))?.entry_key);
     },
     [lines, sentences, topics, hasMore, loadedEnd],
@@ -488,7 +498,7 @@ export function LiveWorkbench({
     !!keyword &&
     (hasMore || !!loading?.transcript || !!pagination?.failed || !!failures?.transcript);
   const player = useRef<HTMLDivElement>(null);
-  const active = topics.find((topic) => topic.entry_key === selected?.topicKey);
+  const active = current?.entries.find((topic) => topic.entry_key === selected?.topicKey);
   const { available, total } = active ? references(active, lines) : { available: [], total: 0 };
   const index = available.findIndex((line) => line.anchor_id === selected?.anchorId);
   const match = available[index];
@@ -644,7 +654,7 @@ export function LiveWorkbench({
     setMissingRow(null);
     pause();
     setSearch("");
-    const ms = line?.start_ms ?? topic.start_ms;
+    const ms = line ? anchorTime(line) : topic.start_ms;
     if (ms !== null) seek(ms);
     setSelected({ topicKey: topic.entry_key, anchorId: line?.anchor_id ?? null });
     switchPanel("逐字稿");
@@ -676,7 +686,7 @@ export function LiveWorkbench({
       stopLookup();
       setMissingRow(null);
       holdTranscript("inspect");
-      seek(found.start_ms);
+      seek(anchorTime(found));
       setSelected({ topicKey: active.entry_key, anchorId: found.anchor_id });
       return;
     }
@@ -1226,6 +1236,7 @@ export function LiveWorkbench({
                   <LiveSummary
                     key={summary.version}
                     summary={summary}
+                    sources={byAnchor}
                     canSeek={canSeekLine}
                     onSeek={showPlayback}
                   />
@@ -1319,7 +1330,7 @@ export function LiveWorkbench({
                         <TranscriptCopy
                           className="-mr-1"
                           label={hasMore || pagination?.failed ? "已加载逐字稿" : "整场逐字稿"}
-                          lines={lines}
+                          lines={sentences.some((s) => s.timing) ? sentences : lines}
                           origin={playback?.origin_ms ?? 0}
                         />
                       )
@@ -1619,7 +1630,7 @@ export function LiveWorkbench({
                       keyword={term}
                       key={topic.entry_key}
                       topic={topic}
-                      selected={topic === active}
+                      selected={topic.entry_key === active?.entry_key}
                       playing={!!playback && !active && topic.entry_key === playingTopic}
                       onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
                       onLocate={() => locate(topic, references(topic, lines).available[0])}

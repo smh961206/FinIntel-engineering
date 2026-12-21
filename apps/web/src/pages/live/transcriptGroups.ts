@@ -4,7 +4,8 @@ type Segment = ApiSchemas["TranscriptSegment"];
 type Gap = { start_ms: number; end_ms: number | null };
 
 export interface ReadingSentence extends Segment {
-  /** 原始 ASR 分片未变，句子时间只能来自这些分片的真实区间。 */
+  /** 原始 ASR 分片不变。估计时间只用于回放。 */
+  timing?: "sentence" | "nearby";
   sourceIds: string[];
   firstSource: Segment;
   lastSource: Segment;
@@ -64,6 +65,56 @@ function validatedBreaks(line: Segment, size: number) {
   return item;
 }
 
+function wordStart(line: Segment, from: number, until: number) {
+  const words = line.word_times;
+  if (!words?.length) return undefined;
+  const index = words.findIndex((w) => w.offset >= from && w.offset < until);
+  const word = words[index];
+  if (
+    !word ||
+    word.until > until ||
+    word.start_ms < line.start_ms ||
+    word.end_ms > line.end_ms ||
+    word.end_ms <= word.start_ms
+  )
+    return undefined;
+  if (word.offset === from) return { start_ms: word.start_ms, timing: "sentence" as const };
+  const prior = words[index - 1]?.end_ms ?? line.start_ms;
+  if (word.offset === from + 1 && word.start_ms >= prior && word.start_ms - prior <= 900)
+    return { start_ms: word.start_ms, timing: "nearby" as const };
+  // 句首被噪声或叠音吞掉时，只允许回看紧邻标点前的已对齐词尾。
+  const previous = words[index - 1];
+  if (
+    previous &&
+    word.offset - from <= 2 &&
+    previous.until <= from &&
+    from - previous.until <= 2 &&
+    previous.end_ms <= word.start_ms &&
+    previous.end_ms > line.start_ms &&
+    previous.end_ms < line.end_ms &&
+    /^[，。！？、,.!?\s]*$/u.test(Array.from(line.text).slice(previous.until, from).join(""))
+  )
+    return { start_ms: previous.end_ms, timing: "nearby" as const };
+  return undefined;
+}
+
+export function anchorTime(line: Segment) {
+  return wordStart(line, 0, Array.from(line.text).length)?.start_ms ?? line.start_ms;
+}
+
+export function playingSentence(
+  sentences: readonly ReadingSentence[],
+  source: Segment,
+  ms: number,
+  preferred?: ReadingSentence,
+) {
+  const candidates = sentences.filter((sentence) => sentence.sourceIds.includes(source.id));
+  const aligned = candidates.filter((s) => s.timing && s.start_ms <= ms && ms < s.end_ms);
+  if (aligned.length) return aligned.at(-1);
+  if (preferred && !preferred.timing && preferred.sourceIds.includes(source.id)) return preferred;
+  return candidates[0]?.timing ? undefined : candidates[0];
+}
+
 // 句子可以跨 ASR 片。尚无语义结果时使用句末标点，末尾不完整的片段尽量向后承接。
 export function transcriptSentences(lines: readonly Segment[], gaps: readonly Gap[]) {
   const sentences: ReadingSentence[] = [];
@@ -102,6 +153,7 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
       if (!pending) {
         pending = {
           ...line,
+          ...wordStart(line, start, end),
           id: start === 0 ? line.id : `${line.id}:${start}`,
           text,
           sourceIds: [line.id],
@@ -130,6 +182,17 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
     }
   }
   finish(false, false, false);
+  // 相邻句首只划分跟随高亮区间，不能将其作为发音结束证据。
+  for (const [index, sentence] of sentences.entries()) {
+    const next = sentences[index + 1];
+    if (
+      sentence.timing &&
+      next?.timing &&
+      next.start_ms > sentence.start_ms &&
+      next.firstSource.id === sentence.lastSource.id
+    )
+      sentence.end_ms = next.start_ms;
+  }
   return sentences;
 }
 

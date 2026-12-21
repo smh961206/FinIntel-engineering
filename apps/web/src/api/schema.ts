@@ -3898,6 +3898,12 @@ export interface components {
         LivePlatformWrite: {
             account_id: string | null;
         };
+        TranscriptWordTime: {
+            offset: number;
+            until: number;
+            start_ms: number;
+            end_ms: number;
+        };
         TranscriptSegment: {
             /** Format: uuid */
             id: string;
@@ -3912,6 +3918,8 @@ export interface components {
             /** Format: uuid */
             anchor_id: string;
             text: string;
+            /** @description 本地强制对齐估计。Unicode 码点左闭右开，毫秒为会话坐标。空数组表示仅有分片时间。 */
+            word_times?: components["schemas"]["TranscriptWordTime"][];
             reading_breaks?: components["schemas"]["TranscriptReadingBreaks"] | null;
         };
         TranscriptReadingBreaks: {

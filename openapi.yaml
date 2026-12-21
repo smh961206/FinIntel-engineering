@@ -11280,6 +11280,15 @@ components:
           - type: 'null'
       required:
       - account_id
+    TranscriptWordTime:
+      type: object
+      additionalProperties: false
+      required: [offset, until, start_ms, end_ms]
+      properties:
+        offset: {type: integer, minimum: 0}
+        until: {type: integer, minimum: 1}
+        start_ms: {type: integer, minimum: 0}
+        end_ms: {type: integer, minimum: 1}
     TranscriptSegment:
       type: object
       additionalProperties: false
@@ -11314,6 +11323,11 @@ components:
           format: uuid
         text:
           type: string
+        word_times:
+          description: 本地强制对齐估计。Unicode 码点左闭右开，毫秒为会话坐标。空数组表示仅有分片时间。
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptWordTime'
         reading_breaks:
           anyOf:
           - $ref: '#/components/schemas/TranscriptReadingBreaks'

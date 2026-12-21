@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import type { ApiSchemas } from "../../api/client";
-import { groupTranscript, transcriptSentences } from "./transcriptGroups";
+import {
+  groupTranscript,
+  transcriptSentences,
+  playingSentence,
+  anchorTime,
+} from "./transcriptGroups";
 
 type Segment = ApiSchemas["TranscriptSegment"];
 
@@ -100,4 +105,43 @@ it("单个超长完整句子保持连续，其后的句子独立排段", () => {
     end_ms: 150_000,
     complete: true,
   });
+});
+
+it("同片语句按声学起点切换，保留原始分片与 Unicode 位置", () => {
+  const line = segment(0, ["先😀。", "后。"]);
+  line.word_times = [
+    { offset: 0, until: 1, start_ms: 1340, end_ms: 2020 },
+    { offset: 3, until: 4, start_ms: 6040, end_ms: 6320 },
+  ];
+  const parts = transcriptSentences([line], []);
+  expect(anchorTime(line)).toBe(1340);
+  expect(parts.map((s) => [s.start_ms, s.end_ms])).toEqual([
+    [1340, 6040],
+    [6040, 30000],
+  ]);
+  expect(playingSentence(parts, line, 1100)).toBeUndefined();
+  expect(playingSentence(parts, line, 6039)).toBe(parts[0]);
+  expect(playingSentence(parts, line, 6040, parts[0])).toBe(parts[1]);
+  expect(line.start_ms).toBe(0);
+});
+it("仅邻词可用时标注回看，未对齐则降回分片，跨片保留首词", () => {
+  const line = segment(0, ["开始。", "后来"]);
+  line.word_times = [
+    { offset: 0, until: 2, start_ms: 500, end_ms: 1600 },
+    { offset: 4, until: 5, start_ms: 4300, end_ms: 4800 },
+  ];
+  if (line.reading_breaks) line.reading_breaks.sentence_ends = [3];
+  const next = segment(1, ["结束。", "回顾。"]);
+  next.word_times = [{ offset: 3, until: 5, start_ms: 35800, end_ms: 36000 }];
+  const parts = transcriptSentences([line, next], []);
+  expect(parts[1]).toMatchObject({
+    text: "后来结束。",
+    start_ms: 1600,
+    end_ms: 35800,
+    timing: "nearby",
+  });
+  expect(playingSentence(parts, next, 31100)).toBe(parts[1]);
+  expect(playingSentence(parts, next, 36000)).toBe(parts[2]);
+  expect(anchorTime(next)).toBe(30000);
+  expect(transcriptSentences([line, next], [{ start_ms: 29900, end_ms: 30100 }])).toHaveLength(4);
 });

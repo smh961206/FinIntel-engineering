@@ -1,5 +1,6 @@
 """从不可变版本读取逐字稿和时间轴，禁止跨内容拼接。"""
 
+from asyncio import to_thread
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from finintel.db.models import (
 from finintel.db.session import Database
 from finintel.timeline.final_store import current
 from finintel.timeline.summary_view import LiveTranscriptSummary
+from finintel.transcription.alignment import TranscriptWordTime, read_alignment
 from finintel.transcription.reading_layout import (
     SCHEMA_VERSION,
     WINDOW_SIZE,
@@ -41,6 +43,7 @@ class Line(BaseModel):
     corrected_version_id: UUID | None
     anchor_id: UUID
     text: str
+    word_times: list[TranscriptWordTime] = Field(default_factory=list)
     reading_breaks: ReadingBreaks | None = None
 
 
@@ -208,7 +211,7 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                     continue
                 layout, sources = entry
                 if sources.get(line.id) != SourceLine.model_validate(
-                    line.model_dump(exclude={"reading_breaks"})
+                    line.model_dump(exclude={"reading_breaks", "word_times"})
                 ):
                     continue
                 annotations = layout.payload.get("annotations")
@@ -230,6 +233,20 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                 except ValidationError:
                     continue
                 line.reading_breaks = breaks
+
+        def attach_times() -> None:
+            for item in items:
+                item.word_times = read_alignment(
+                    content_id,
+                    item.id,
+                    item.raw_version_id,
+                    item.corrected_version_id,
+                    item.start_ms,
+                    item.end_ms,
+                    item.text,
+                )
+
+        await to_thread(attach_times)
         return Lines(items=items, next_cursor=str(items[-1].id) if len(rows) > limit else None)
 
     @router.get(

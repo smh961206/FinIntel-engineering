@@ -4,6 +4,7 @@ import { Play } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { SearchInput } from "../../components/ui/search-input";
+import { anchorTime } from "./transcriptGroups";
 import { offset } from "./playbackTime";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
@@ -20,10 +21,12 @@ const reasons: Record<string, string> = {
 
 export function LiveSummary({
   summary,
+  sources,
   canSeek,
   onSeek,
 }: {
   summary: Summary;
+  sources?: ReadonlyMap<string, ApiSchemas["TranscriptSegment"]>;
   canSeek?: (ms: number) => boolean;
   onSeek?: (ms: number) => void;
 }) {
@@ -35,6 +38,16 @@ export function LiveSummary({
       rows.set(row.anchor_id, rows.has(row.anchor_id) ? null : row);
     return rows;
   }, [summary]);
+  function seekTime(line: Citation) {
+    const source = sources?.get(line.anchor_id);
+    return source &&
+      source.raw_version_id === line.raw_version_id &&
+      source.corrected_version_id === line.corrected_version_id &&
+      source.start_ms === line.start_ms &&
+      source.end_ms === line.end_ms
+      ? anchorTime(source)
+      : line.start_ms;
+  }
   const blocks = [summary.brief, ...summary.sections]
     .map((block, index) => ({
       ...block,
@@ -130,10 +143,13 @@ export function LiveSummary({
                         <p>{line.text}</p>
                       </>
                     )}
-                    {onSeek && canSeek?.(line.start_ms) ? (
-                      <Button variant="ghost" size="compact" onClick={() => onSeek(line.start_ms)}>
+                    {onSeek && canSeek?.(seekTime(line)) ? (
+                      <Button variant="ghost" size="compact" onClick={() => onSeek(seekTime(line))}>
                         <Play aria-hidden />
                         定位录像
+                        {seekTime(line) !== line.start_ms
+                          ? " · 约 " + offset(seekTime(line), true)
+                          : ""}
                       </Button>
                     ) : (
                       <p className="text-xs text-muted">此处暂无可回放录像</p>
