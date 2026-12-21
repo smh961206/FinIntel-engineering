@@ -6809,7 +6809,12 @@ tasks:
           - apps/web 下 pnpm exec vitest run src/pages/Prompt --maxWorkers=1 --testTimeout=20000 退出 0，3 个文件共 10 项通过。覆盖重复行、空行、长段落、单侧空缺、折叠提示、快捷键、版本选择和草稿保护。
           - apps/web 下 pnpm exec eslint src/pages/Prompt*.tsx、pnpm exec prettier --check src/pages/Prompt*.tsx、pnpm exec tsc --noEmit 和 pnpm exec vite build --outDir /private/tmp/finintel-prompts.bla4GY/dist 均退出 0。构建仍有大包提示。
           - backend/.venv/bin/ruff check apps/web/scripts/test_prompts_browser.py 和 PROMPTS_WEB_DIST=/private/tmp/finintel-prompts.bla4GY/dist backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py 均退出 0。Chrome 模拟接口验证 1440×900、1280×800、820×1024、390×844、320×700 的自适应布局、双栏对齐、放大与跳转、正文与修改说明保留、双向选择版本、恢复发布基准、模拟编译和评测。
-        remaining: 本轮离线验收完成，未做真实登录、真机或跨浏览器验收。超出计算预算的差异按行或整块显示。无接口、提示词、依赖或数据库变更，未部署，回退相应 Web 变更即可。
+        web_release:
+          scope: 2026-12-21 12:15 北京时间，用户专项授权在所列保护对象仍存在时仅更新独立 Web。以 web-early-99b2fed4 快照为基线，合入 26547aa 的提示词对比页面与测试，保留旧静态资源。发布目录 data/releases/web-prompts-26547aa。
+          checks: 候选包 pnpm api:check、pnpm typecheck、Vite 构建和 pnpm exec vitest run --config vitest.slow.ts --maxWorkers=1 均退出 0，28 个文件 380 项通过。使用该包复跑 test_prompts_browser.py 五种视口模拟接口退出 0。
+          gate: 部署前后只读核对李大霄抖音 LIVE、ACTIVE、RECORDING 与有效租约，李大霄和奇点财情 B 站 UNKNOWN。仅申明辉 B 站指定房间 UNKNOWN 符合豁免。李大霄同一场次第 1 次录制、租约及 fence 未变，心跳推进，缺口记录均为 0，监控开关未变。
+          result: Compose up -d --no-deps --no-build --pull never --wait --wait-timeout 60 web 退出 0。仅切换 Web 只读静态目录，其余六服务容器 ID、启动时间和重启次数未变，七服务健康。本机 127.0.0.1:8080 首页、新旧入口脚本及样式、提示词页面脚本、健康检查均为 200，页面资源与发布包逐字节一致。
+        remaining: 未做真实登录、真机、跨浏览器或音视频逐帧验收。超出计算预算的差异按行或整块显示。无接口、提示词、依赖或数据库变更。回滚时重新核验录制门禁，仅将 Web 静态目录切回 web-early-99b2fed4。
       layout_round_4:
         scope: M3-00 正文编辑器。逻辑行号、轻量 Markdown 高亮、单行字面查找、替换与单步撤销、独立放大和选区恢复。保留同期固定操作区及原有草稿和发布流程。
         files: [PromptsPage.tsx, PromptTextEditor.tsx, PromptSource.tsx, promptSource.css, PromptTextEditor.test.tsx, test_prompts_browser.py]
