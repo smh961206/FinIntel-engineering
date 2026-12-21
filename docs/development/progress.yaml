@@ -6283,6 +6283,11 @@ tasks:
     recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联
     remaining: 缺少可信检查点时的人工核查、人工对账界面、跨场自动校对真实验收与实体任务编排、多进程压测和常态真实识别（已有单场试用）
   M1-04:
+    incremental_replay_20261221:
+      status: mock_only
+      scope: 显式 PT-003 样本可由直播维护扫描器创建首窗、后续增量和修订任务，使用冻结基线、原始引用、校对和实体输入，比对录制代次，重扫沿用任务幂等键。
+      evidence: [backend/src/finintel/timeline/trigger.py, backend/tests/integration/test_timeline_trigger.py, docs/development/M1-07.md]
+      remaining: 尚未启用真实供应商和无样本自动生成，待验证实时延迟、断线恢复和录像跳转。
     account_live_ai_170:
       status: mock_only
       scope: 逐账号控制语义分段，按同场校对开关协调处理及关场收尾。
@@ -7051,10 +7056,12 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
-    status: not_started
+    status: in_progress
     requirement_documents: [docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/product/PRD.md]
-    evidence: []
-    remaining: 逐字稿专用工作流和读取契约评审、整场生成与回查、补齐修订及真实 AT-005。
+    evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
+    scope: 离线逐字稿工作流与读取契约草案。复用 PT-004、PT-010 已发布版本编译，逐窗回放校验及冻结覆盖复核，不写正式报告。
+    checks: bash scripts/test_m1_pipeline.sh --next-live-text 临时 PG17 共 13 项通过，退出 0。包含提示词目录、PT-003 首窗及修订、PT-004/010 引用与缺口变化、第一阶段 HTTP Mock 回归。李大霄最近一场离线音轨样本额外 1 项通过，53 行、51 个任务、2 个重建窗口，部分完成。仅回放结构验证，未部署。
+    remaining: 契约评审、长场分层归并、正式任务与持久化、服务准入计费、索引和前端回查、人工版本保护、真实 AT-005。
   M2-01:
     status: not_started
     evidence: []

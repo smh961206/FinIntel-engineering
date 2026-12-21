@@ -52,6 +52,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-004
+  integration: offline
   name: 最终时间轴重建
   version: 1.0.0
   path: prompts/tasks/pt-004.md

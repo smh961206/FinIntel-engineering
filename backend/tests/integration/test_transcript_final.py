@@ -1,0 +1,129 @@
+"""M1-07 临时 PG17 完整编译、证据校验和迟到修订。"""
+
+import asyncio
+import os
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from test_coverage_db import seed_ended
+
+from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS, build_fake_ai_stack
+from finintel.ai.errors import SemanticValidationError
+from finintel.ai.prompts import PromptSeedImporter
+from finintel.db.models import RecordingGap
+from finintel.db.session import Database, DatabaseSettings
+from finintel.timeline.transcript_final import freeze_report, replay_report, windows
+
+ROOT = Path(__file__).resolve().parents[3]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+
+
+def test_final() -> None:
+    asyncio.run(_run())
+
+
+async def _run() -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        session = await seed_ended(database)
+        stack = await build_fake_ai_stack(
+            database,
+            repo_root=ROOT,
+            budget_limits=FAKE_BUDGET_LIMITS,
+        )
+        await PromptSeedImporter(database, stack.resources).import_all(publish=True)
+        frozen = await freeze_report(stack, session)
+        coverage = frozen.coverage
+        (line,) = coverage.lines
+        lines = tuple(
+            line.model_copy(
+                update={"anchor_id": uuid4(), "start_ms": i * 1000, "end_ms": (i + 1) * 1000}
+            )
+            for i in range(65)
+        )
+        assert (
+            tuple(x for page in windows(coverage.model_copy(update={"lines": lines})) for x in page)
+            == lines
+        )
+        with pytest.raises(ValueError, match="可信"):
+            windows(coverage.model_copy(update={"lines": ()}))
+        refs = [str(line.anchor_id)]
+        entry = {"heading": "回顾", "summary": "样本原文", "anchor_refs": refs, "state": "closed"}
+        final = {"entries": [entry], "coverage_notes": []}
+        section = {
+            "heading": "回顾",
+            "text": "样本原文",
+            "kind": "creator_statement",
+            "anchor_refs": refs,
+            "evidence_refs": [],
+        }
+        report = {
+            "title": "整场总结",
+            "brief": "样本原文",
+            "brief_anchor_refs": refs,
+            "brief_evidence_refs": [],
+            "sections": [section],
+            "limitations": [],
+        }
+        result = await replay_report(stack, frozen, finals=(final,), report=report)
+        assert result.coverage.partial
+        assert result.coverage.transcribed_bps == 3333
+        assert "未核验" in result.limitations[0]
+        assert set(result.prompt_versions) == {"PT-004", "PT-010"}
+        assert result == await replay_report(stack, frozen, finals=(final,), report=report)
+        with pytest.raises(ValueError, match="窗口"):
+            await replay_report(stack, frozen, finals=(), report=report)
+        with pytest.raises(ValueError, match="完整闭合"):
+            await replay_report(stack, frozen, finals=({**final, "entries": []},), report=report)
+        with pytest.raises(SemanticValidationError):
+            await replay_report(
+                stack,
+                frozen,
+                finals=(final,),
+                report={**report, "brief_anchor_refs": [str(uuid4())]},
+            )
+        with pytest.raises(ValueError, match="博主陈述"):
+            await replay_report(
+                stack,
+                frozen,
+                finals=(final,),
+                report={**report, "sections": [{**section, "kind": "ai_analysis"}]},
+            )
+        async with database.session_factory.begin() as db:
+            db.add(
+                RecordingGap(
+                    session_id=session,
+                    start_ms=3000,
+                    end_ms=4000,
+                    precision="SEGMENT",
+                    reason="迟到缺口",
+                )
+            )
+        with pytest.raises(ValueError, match="已变化"):
+            await replay_report(stack, frozen, finals=(final,), report=report)
+        fresh = await freeze_report(stack, session)
+        updated = await replay_report(stack, fresh, finals=(final,), report=report)
+        assert updated.input_hash != result.input_hash
+        assert result.coverage.duration_ms == 3000
+        assert updated.coverage.duration_ms == 4000
+        split = await seed_ended(
+            database, ((0, 1000, "开头"), (1000, 2000, ""), (2000, 3000, "下播"))
+        )
+        gap_input = await freeze_report(stack, split)
+        both = [str(x.anchor_id) for x in gap_input.coverage.lines]
+        with pytest.raises(ValueError, match="跨越缺失"):
+            await replay_report(
+                stack,
+                gap_input,
+                finals=({**final, "entries": [{**entry, "anchor_refs": both}]},),
+                report=report,
+            )
+        empty = await seed_ended(database, ((0, 1000, ""),))
+        with pytest.raises(ValueError, match="可信"):
+            await freeze_report(stack, empty)
+    finally:
+        await database.dispose()

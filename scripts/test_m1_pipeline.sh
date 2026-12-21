@@ -36,8 +36,17 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+if [[ "${1:-}" == "--offline-transcript" ]]; then
+  test -s "${2:?请传入本机授权样本的绝对路径}"
+  LOCAL_TRANSCRIPT_SAMPLE="$2" python -m pytest -q -s --tb=line -m integration tests/integration/test_local_transcript.py
+  exit 0
+fi
 if [[ "${1:-}" == "--next-live-text" ]]; then
+  export M301_PROMPT_TEST_DSN="$M004_APP_ASYNC_DSN"
   python -m pytest -q --tb=short -m integration \
+    tests/integration/test_prompt_admin.py \
+    tests/integration/test_transcript_final.py \
+    tests/integration/test_timeline_trigger.py \
     tests/integration/test_timeline.py \
     tests/integration/test_live_pipeline.py::test_closed_archived_pilot_can_correct_but_cannot_resume_asr \
     tests/integration/test_live_pipeline.py::test_next_asr_pipeline \

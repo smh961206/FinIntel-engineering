@@ -31,10 +31,13 @@ pytestmark = [
 ]
 
 
-async def seed_ended(database: Database) -> UUID:
+async def seed_ended(
+    database: Database,
+    segments: tuple[tuple[int, int, str], ...] = ((0, 1000, "样本原文"), (1000, 3000, "")),
+) -> UUID:
     _, content, session = await create_live(database)
     end = datetime.now(UTC) - timedelta(minutes=10)
-    start = end - timedelta(seconds=3)
+    start = end - timedelta(milliseconds=segments[-1][1])
     async with database.session_factory.begin() as db:
         live = await db.get(LiveSession, session)
         assert live
@@ -49,11 +52,11 @@ async def seed_ended(database: Database) -> UUID:
             state="STOPPED",
             started_at=start,
             ended_at=end + timedelta(seconds=1),
-            process_info={"synthetic": True, "last_end_ms": 3000},
+            process_info={"synthetic": True, "last_end_ms": segments[-1][1]},
         )
         db.add(run)
         await db.flush()
-        for seq, (left, right) in enumerate(((0, 1000), (1000, 3000))):
+        for seq, (left, right, text) in enumerate(segments):
             digest = uuid4().hex + uuid4().hex
             blob = MediaBlob(
                 sha256=digest,
@@ -87,7 +90,7 @@ async def seed_ended(database: Database) -> UUID:
             )
             db.add(segment)
             await db.flush()
-            if seq:
+            if not text:
                 continue
             raw = Document(kind="raw_asr", content_id=content)
             db.add(raw)
@@ -96,7 +99,7 @@ async def seed_ended(database: Database) -> UUID:
                 document_id=raw.id,
                 revision=1,
                 origin="source",
-                body="样本原文",
+                body=text,
                 schema_version="raw_asr.v1",
                 input_hash=digest,
             )
@@ -112,7 +115,7 @@ async def seed_ended(database: Database) -> UUID:
                     start_ms=left,
                     end_ms=right,
                     precision="SEGMENT",
-                    quote_text="样本原文",
+                    quote_text=text,
                 )
             )
             db.add(
