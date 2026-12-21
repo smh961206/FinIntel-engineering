@@ -485,19 +485,18 @@ it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等�
   const { base, draft, requests } = withDraft();
   const button = (name: string | RegExp) => screen.findByRole("button", { name });
   await user.click(await button(/切换版本，当前为已发布 V2/));
-  expect(screen.getAllByRole("button", { name: /的操作/ })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: /^丢弃 V/ })).toHaveLength(1);
   await user.click(await button(/草稿 V3/));
   const editor = await screen.findByRole("textbox", { name: "模板正文" });
+  expect(await button("丢弃草稿")).toBeEnabled();
   await user.type(editor, "本地编辑");
-  await user.click(await button("版本历史"));
-  await user.click(await button("版本 V3 的操作"));
   expect(await button("丢弃草稿")).toBeDisabled();
+  await user.click(await button("版本历史"));
+  expect(await button("丢弃 V3 草稿")).toBeDisabled();
   await user.keyboard("{Escape}");
   expect(editor).toHaveValue(draft.body + "本地编辑");
   await user.click(await button("放弃修改"));
   await user.click(await button("放弃修改"));
-  await user.click(await button("版本历史"));
-  await user.click(await button("版本 V3 的操作"));
   await user.click(await button("丢弃草稿"));
   expect(await screen.findByRole("dialog", { name: "丢弃草稿 V3？" })).toHaveTextContent(
     draft.change_reason ?? "",
@@ -517,7 +516,24 @@ it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等�
   await user.click(await button("已丢弃"));
   await user.click(await screen.findByText("已丢弃 V3"));
   expect(await screen.findByText(draft.body)).toBeVisible();
-  expect(screen.queryByRole("button", { name: /的操作/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^丢弃 V/ })).not.toBeInTheDocument();
+});
+
+it("发布版主区没有丢弃操作，历史列表可直接丢弃另一份草稿", async () => {
+  const user = userEvent.setup();
+  const { base, requests } = withDraft();
+  await screen.findByDisplayValue(base.body);
+  expect(screen.queryByRole("button", { name: "丢弃草稿" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(await screen.findByRole("button", { name: "丢弃 V3 草稿" }));
+  expect(await screen.findByRole("dialog", { name: "丢弃草稿 V3？" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "确认丢弃" }));
+  expect(await screen.findByText("服务暂时不可用")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "确认丢弃" }));
+  expect(await screen.findByText("已丢弃草稿，当前为发布版。")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(base.body);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toBe(requests[0]);
 });
 
 it("执行日志合并模板编号，保留精确费用、未知状态、任务来源、详情和翻页", async () => {

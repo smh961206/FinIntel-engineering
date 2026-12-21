@@ -7209,6 +7209,14 @@ tasks:
       - apps/web/scripts/test_prompts_browser.py
       - apps/web/src/pages/PromptDiff.test.tsx
     verification:
+      prompt_discard_buttons: >-
+        2026-12-21 M3-01 / UI-018、UI-026。选中已保存的草稿后，在主区版本号旁显示丢弃草稿。
+        版本历史直接显示丢弃按钮。两处复用确认、未保存保护和失败重试。隔离快照中 apps/web 下
+        pnpm exec vitest run src/pages/Prompt*.test.tsx --maxWorkers=1 --testTimeout=20000
+        通过 13 项，初次运行出现超时，低优先级重跑通过。pnpm build、定向 ESLint、Prettier、Ruff 和
+        backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py 均退出 0。
+        Chrome 合成接口覆盖 1440、1280、820、390、320 五种宽度，含主区及历史入口、取消、确认、切回发布版。
+        本轮仅前端，无新增迁移，可回退按钮改动。未部署，未修改实际草稿，正式库迁移仍未执行。
       prompt_workspace_discard: >-
         2026-12-21 M3-01 / UI-018、UI-019、UI-026、AI-04、AI-05。丢弃草稿并保留审计及评测快照，
         可折叠目录与主区两栏、按需抽屉、表格和卡片日志。隔离快照下 bash scripts/test_m1_pipeline.sh --prompt-workspace

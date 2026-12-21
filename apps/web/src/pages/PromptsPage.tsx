@@ -6,6 +6,7 @@ import { PromptPreviewPanel } from "./PromptPreviewPanel";
 import { PromptDiff } from "./PromptDiff";
 import { Select } from "../components/ui/select";
 import { historyKey, usePromptVersions, versionLabels as labels } from "./usePromptVersions";
+import { DiscardDraftButton } from "./DiscardDraftButton";
 import { PromptVersionSheet, VersionBadge } from "./PromptVersionSheet";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -217,6 +218,15 @@ function PromptEditor({
       ]);
     },
   });
+  function afterDiscard() {
+    setHistoryOpen(false);
+    setSelectedVersion(null);
+    setBaseChoice(null);
+    if (activeId !== publishedId) setSample(null);
+    save.reset();
+    setDiscarded(true);
+  }
+
   function chooseVersion(id: string, keepBase: string | null = null) {
     if (save.isPending) return;
     setHistoryOpen(false);
@@ -354,21 +364,31 @@ function PromptEditor({
               <PanelHeading icon={FileText} title={template.key} className="min-w-0 text-ink">
                 {template.name}
               </PanelHeading>
-              <button
-                type="button"
-                className="flex min-h-8 items-center gap-1 rounded-md px-1 text-secondary hover:bg-surface-muted"
-                aria-label={`切换版本，当前为${labels[version.state]} V${version.revision}`}
-                title="切换版本"
-                aria-haspopup="dialog"
-                aria-expanded={historyOpen}
-                onClick={() => {
-                  revealEditorStart();
-                  setHistoryOpen(!historyOpen);
-                }}
-              >
-                <VersionBadge version={version} />
-                <ChevronDown className={cn("size-3.5", historyOpen && "rotate-180")} />
-              </button>
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  className="flex min-h-8 items-center gap-1 rounded-md px-1 text-secondary hover:bg-surface-muted"
+                  aria-label={`切换版本，当前为${labels[version.state]} V${version.revision}`}
+                  title="切换版本"
+                  aria-haspopup="dialog"
+                  aria-expanded={historyOpen}
+                  onClick={() => {
+                    revealEditorStart();
+                    setHistoryOpen(!historyOpen);
+                  }}
+                >
+                  <VersionBadge version={version} />
+                  <ChevronDown className={cn("size-3.5", historyOpen && "rotate-180")} />
+                </button>
+                {version.state === "draft" && (
+                  <DiscardDraftButton
+                    template={template}
+                    draft={version}
+                    editing={!!working || save.isPending}
+                    onDiscarded={afterDiscard}
+                  />
+                )}
+              </div>
               {working && (
                 <Badge className={cn("text-warning", view === "compare" && "@max-md:hidden")}>
                   未保存修改
@@ -400,14 +420,7 @@ function PromptEditor({
                   selectedId={version.id}
                   editing={!!working || save.isPending}
                   onChoose={(id) => chooseVersion(id)}
-                  onDiscarded={() => {
-                    setHistoryOpen(false);
-                    setSelectedVersion(null);
-                    setBaseChoice(null);
-                    setSample(null);
-                    save.reset();
-                    setDiscarded(true);
-                  }}
+                  onDiscarded={afterDiscard}
                 />
               )}
             </Dialog>
@@ -893,7 +906,7 @@ export function PromptsPage() {
               先关闭查找，再退出放大编辑。
             </p>
             <p>
-              点击版本号或「版本历史」切换版本。展开草稿旁的「···」可丢弃草稿。在「已丢弃」中可查看原文。模型角色、必填变量和输出结构可在「模型与变量」中查看。
+              点击版本号或「版本历史」切换版本。选中已保存的草稿后，点击版本号旁的「丢弃草稿」，也可在版本历史中直接点击「丢弃」。在「已丢弃」中可查看原文。模型角色、必填变量和输出结构可在「模型与变量」中查看。
             </p>
             <h3 className="font-medium text-ink">版本对比</h3>
             <p>
