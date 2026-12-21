@@ -1,3 +1,4 @@
+import { measureDetail } from "../lib/stickyOffset";
 import type { ReactNode } from "react";
 
 export function DetailPageHeader({
@@ -18,7 +19,7 @@ export function DetailPageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="@container">
+    <header ref={measureDetail} className="detail-header @container">
       <div className="flex items-center gap-2 @sm:gap-4">
         {avatar && (
           <div

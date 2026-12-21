@@ -375,22 +375,62 @@
       box-shadow: 0 1px var(--fi-border);
     }
 
+    .detail-header {
+      padding-block: 0.375rem;
+    }
+
+    .detail-header[data-pinned] {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--fi-canvas);
+      box-shadow: 0 1px var(--fi-border);
+    }
+
+    .draft-actions {
+      position: sticky;
+      bottom: 0;
+      z-index: 15;
+    }
+
+    [data-list-pagination] {
+      position: sticky;
+      bottom: var(--draft-height, 0px);
+      z-index: 6;
+      background: var(--fi-surface);
+      border-bottom-left-radius: inherit;
+      border-bottom-right-radius: inherit;
+    }
+
+    :has(> [data-list-pagination]) :focus {
+      scroll-margin-bottom: calc(6rem + var(--draft-height, 0px));
+    }
+
+    .detail-header ~ * :focus {
+      scroll-margin-top: calc(var(--detail-height, 0px) + 0.75rem);
+    }
+
+    .live-player {
+      position: sticky;
+      top: var(--detail-height, 0px);
+    }
+
     .reading-tabs,
     .prompt-toolbar {
       position: sticky;
-      top: 0;
+      top: var(--detail-height, 0px);
       z-index: 5;
     }
 
     @container (width < 48rem) {
       .reading-tabs {
-        top: var(--player-height, 0px);
+        top: calc(var(--detail-height, 0px) + var(--player-height, 0px));
       }
     }
 
     .prompt-tools {
       position: sticky;
-      top: var(--toolbar-height, 0px);
+      top: calc(var(--detail-height, 0px) + var(--toolbar-height, 0px));
       z-index: 4;
       padding-block: 0.25rem;
     }
@@ -405,7 +445,7 @@
     }
 
     .prompt-toolbar ~ * :focus {
-      scroll-margin-block: 10rem 8rem;
+      scroll-margin-block: calc(10rem + var(--detail-height, 0px)) 8rem;
     }
 
     .list-toolbar ~ * :focus {

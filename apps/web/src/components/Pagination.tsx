@@ -1,6 +1,7 @@
 import { Button } from "./ui/button";
 
 interface PaginationProps {
+  sticky?: boolean;
   page: number;
   count: number;
   more?: boolean;
@@ -12,6 +13,7 @@ interface PaginationProps {
 }
 
 export function Pagination({
+  sticky,
   page,
   count,
   more,
@@ -25,6 +27,7 @@ export function Pagination({
   return (
     <nav
       aria-label="分页"
+      data-list-pagination={sticky || undefined}
       className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-secondary sm:px-5"
     >
       <span aria-live="polite">

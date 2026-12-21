@@ -1778,6 +1778,29 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    sticky_detail_draft_pagination_20261221:
+      status: mock_only
+      scope: M0-05 最后一轮滚动交互，覆盖 UI-001、UI-003、UI-028、UI-032 部分场景。详情页头和主要操作吸顶，外部服务策略草稿贴底，长列表分页避让草稿栏。620px 以下自然滚动，页头超过工作区四分之一时释放吸顶。
+      evidence:
+        - apps/web/src/components/DetailPageHeader.tsx
+        - apps/web/src/components/Pagination.tsx
+        - apps/web/src/lib/stickyOffset.ts
+        - apps/web/src/styles.css
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/settings/ExternalServicesPage.tsx
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/src/pages/LiveMonitors.tsx
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/CreatorDirectory.tsx
+        - apps/web/src/pages/CreatorOperations.tsx
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/TaskDetails.tsx
+        - apps/web/src/pages/GlossaryPage.tsx
+      checks:
+        - 独立 Vite 构建，Chrome 沙箱与合成响应。scripts/test_tasks_browser.py 六种尺寸验证列表吸顶、分页贴底、失败保留原页、重试和返回上一页。scripts/test_external_services_browser.py 四种尺寸验证草稿贴底及确认。scripts/test_live_lookup.py 合成视频和文稿 13 个场景，含 390、1440 宽度页头、播放器和阅读页签坐标，均退出 0。
+        - 另用临时 Playwright 脚本在 1440、390、320 宽度实测博主长名称、任务、提示词模板详情，页头与工作区顶边偏差及提示词工具栏与页头间距均为 0px。
+        - pnpm typecheck、Prettier 检查及 git diff --check 通过。pnpm test 指定 PageHeader、CreatorsPage、TasksPage、LivePage、GlossaryPage、PromptsPage、ExternalServicesPage 七组 --maxWorkers=1，首次 115/127 通过，四组默认复测 99/105 通过。两次出现超时的 14 个不同用例在临时配置下单独复测 14/14 通过（Testing Library 等待 5 秒、单项上限 15 秒，断言不变），未改仓库默认配置，默认整组未全绿。
+      remaining: 三轮合并快照 pnpm build 退出 0。正式部署被只读门禁阻止，李大霄抖音直播、监控、录制与有效租约受保护，李大霄和奇点财情 B 站监控 UNKNOWN，仅申明辉 B 站监控豁免。未替换线上 Web。未验证真机、200% 缩放和全部列表组合。无数据迁移，回滚仅撤销本轮前端固定定位、偏移测量及对应分页参数。
     sticky_reading_editor_columns_20261221:
       status: mock_only
       scope: M0-05 联动 M1-04 与 M3-01，覆盖 UI-001、UI-005、UI-028、UI-032 部分布局。直播阅读页签跟随播放器高度，提示词编辑工具和保存区分层固定，任务、博主、词库与调用记录表头随所属列表滚动。

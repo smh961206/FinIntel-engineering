@@ -526,7 +526,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             {terms.length ? "没有匹配的词条" : "还没有词条，点击新增词条开始维护。"}
           </div>
         )}
-        <Pagination {...pagination.controls} />
+        <Pagination sticky {...pagination.controls} />
       </div>
       {editing && (
         <TermDialog

@@ -290,7 +290,7 @@ export function LiveMonitors({
                   : "暂无状态未知的账号"}
             </p>
           )}
-          <Pagination {...pagination.controls} />
+          <Pagination sticky {...pagination.controls} />
         </>
       )}
     </section>

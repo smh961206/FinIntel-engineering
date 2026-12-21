@@ -328,7 +328,7 @@ function TaskListPage() {
                 )
               )}
             </div>
-            <Pagination {...pagination.controls} />
+            <Pagination sticky {...pagination.controls} />
           </>
         )}
       </section>

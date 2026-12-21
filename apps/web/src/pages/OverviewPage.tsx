@@ -192,7 +192,7 @@ export function OverviewPage() {
               })}
             </div>
           )}
-          <Pagination {...livePagination.controls} />
+          <Pagination sticky {...livePagination.controls} />
         </section>
       )}
 
@@ -321,7 +321,7 @@ export function OverviewPage() {
             ))}
           </div>
         )}
-        <Pagination {...pagination.controls} />
+        <Pagination sticky {...pagination.controls} />
       </section>
     </div>
   );

@@ -388,19 +388,22 @@ def verify(
           const start = ws.scrollTop;
           const top = ws.getBoundingClientRect().top;
           const media = document.querySelector('[aria-label="媒体回放"]');
-          const offset = mobile ? media.getBoundingClientRect().height : 0;
+          const header = ws.querySelector('.detail-header');
+          const offset = header.getBoundingClientRect().height +
+            (mobile ? media.getBoundingClientRect().height : 0);
           ws.scrollTop += panel.getBoundingClientRect().top - top - offset + 36;
-          const delta = tabs.getBoundingClientRect().top - top - offset;
+          const delta = [header.getBoundingClientRect().top - top,
+            tabs.getBoundingClientRect().top - top - offset];
           spacer.remove();
           ws.scrollTop = start;
           return delta;
         }""", mobile)
-        assert abs(delta) < 2, delta
+        assert max(map(abs, delta)) < 2, delta
         if mobile:
             workspace = page.locator("#app-workspace")
             workspace.evaluate("n=>n.scrollTop=n.scrollHeight")
             assert media.evaluate(
-                "n=>Math.abs(n.getBoundingClientRect().top-document.querySelector('#app-workspace').getBoundingClientRect().top)<2"
+                "n=>Math.abs(n.getBoundingClientRect().top-document.querySelector('.detail-header').getBoundingClientRect().bottom)<2"
             )
             assert tabs.evaluate(
                 """n=>n.getBoundingClientRect().top>=document.querySelector('[aria-label="媒体回放"]').getBoundingClientRect().bottom"""

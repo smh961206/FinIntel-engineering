@@ -1,3 +1,4 @@
+import { measureDraft } from "../../lib/stickyOffset";
 import { Pagination } from "../../components/Pagination";
 import { useCursorPagination, usePagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -127,7 +128,7 @@ function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="surface-panel overflow-hidden">
+    <section className="surface-panel overflow-clip">
       <div className="border-b border-border px-4 py-3 sm:px-5">
         <h3 className="text-sm font-semibold">{title}</h3>
         {description && <p className="mt-1 text-xs text-secondary">{description}</p>}
@@ -404,7 +405,7 @@ function ServiceInventory({
               </div>
             ))}
           </div>
-          <Pagination {...(category === "ai" ? ai.controls : financial.controls)} />
+          <Pagination sticky {...(category === "ai" ? ai.controls : financial.controls)} />
         </Panel>
       ))}
       {unmatched.length > 0 && (
@@ -414,7 +415,7 @@ function ServiceInventory({
               <ServiceRow key={service.id} service={service} policy={policy} onChange={update} />
             ))}
           </div>
-          <Pagination {...other.controls} />
+          <Pagination sticky {...other.controls} />
         </Panel>
       )}
     </div>
@@ -1009,8 +1010,9 @@ function PolicyWorkspace({
       <ServiceInventory data={data} policy={policy} update={update} openDetail={setDetailKey} />
       {draft && (
         <section
+          ref={measureDraft}
           aria-label="策略草稿"
-          className="z-10 [@media(min-height:620px)]:sticky bottom-2 rounded-lg border border-accent/40 bg-surface px-3 py-3 shadow-lg sm:px-4"
+          className="draft-actions rounded-lg border border-accent/40 bg-surface px-3 py-3 shadow-lg sm:px-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -1033,36 +1035,38 @@ function PolicyWorkspace({
               </Button>
             </div>
           </div>
-          {!strategyOpen && invalidLimits && (
-            <p role="alert" className="mt-2 text-sm text-danger">
-              每日附加上限不能超过每月附加上限。
-            </p>
-          )}
-          {stale && (
-            <p role="alert" className="mt-3 text-sm text-warning">
-              已发布版本发生变化，请放弃当前草稿或将历史版本载入为新草稿。
-            </p>
-          )}
-          {invalidScene && (
-            <p role="alert" className="text-sm text-danger">
-              {invalidScene[0]} 的模型参数或升级条件无效，请在模型分配中修改。
-            </p>
-          )}
-          {!moneyOk(policy.daily_limit) && (
-            <p role="alert" className="mt-3 text-sm text-danger">
-              日额度金额格式无效。
-            </p>
-          )}
-          {!moneyOk(policy.monthly_limit) && (
-            <p role="alert" className="mt-3 text-sm text-danger">
-              月额度金额格式无效。
-            </p>
-          )}
-          {mutation.error && !confirm && (
-            <p role="alert" className="mt-2 text-sm text-danger">
-              {mutation.error.message}
-            </p>
-          )}
+          <div className="app-scrollbar max-h-[18dvh] overflow-y-auto overscroll-contain empty:hidden">
+            {!strategyOpen && invalidLimits && (
+              <p role="alert" className="mt-2 text-sm text-danger">
+                每日附加上限不能超过每月附加上限。
+              </p>
+            )}
+            {stale && (
+              <p role="alert" className="mt-3 text-sm text-warning">
+                已发布版本发生变化，请放弃当前草稿或将历史版本载入为新草稿。
+              </p>
+            )}
+            {invalidScene && (
+              <p role="alert" className="text-sm text-danger">
+                {invalidScene[0]} 的模型参数或升级条件无效，请在模型分配中修改。
+              </p>
+            )}
+            {!moneyOk(policy.daily_limit) && (
+              <p role="alert" className="mt-3 text-sm text-danger">
+                日额度金额格式无效。
+              </p>
+            )}
+            {!moneyOk(policy.monthly_limit) && (
+              <p role="alert" className="mt-3 text-sm text-danger">
+                月额度金额格式无效。
+              </p>
+            )}
+            {mutation.error && !confirm && (
+              <p role="alert" className="mt-2 text-sm text-danger">
+                {mutation.error.message}
+              </p>
+            )}
+          </div>
         </section>
       )}
       <Dialog

@@ -322,6 +322,19 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("switch", name="DeepSeek ASR 调用准入").click()
     expect(page.get_by_text("未发布草稿")).to_be_visible()
     expect(page.get_by_role("button", name="发布策略")).to_be_in_viewport()
+    draft = page.get_by_role("region", name="策略草稿")
+    assert draft.evaluate("""bar => {
+      const ws = document.getElementById('app-workspace');
+      const spacer = document.createElement('div');
+      spacer.style.height = '150vh';
+      bar.before(spacer);
+      const start = ws.scrollTop;
+      ws.scrollTop = 200;
+      const delta = ws.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom;
+      spacer.remove();
+      ws.scrollTop = start;
+      return Math.abs(delta) < 1 && bar.scrollWidth <= bar.clientWidth + 1;
+    }""")
     page.get_by_role("button", name="调用策略").click()
     expect(page.get_by_role("switch", name="暂停全部外部调用")).to_be_visible()
     check_size(840, True)

@@ -324,7 +324,7 @@ function ExecutionHistory({
   const attempts = cursorPageItems(history.data?.pages ?? [], pagination.page);
   return (
     <section
-      className="surface-panel relative flex min-w-0 flex-1 flex-col overflow-hidden"
+      className="surface-panel relative flex min-w-0 flex-1 flex-col overflow-clip"
       aria-label="执行记录"
     >
       <RefreshLine active={history.isRefetching} />
@@ -365,7 +365,7 @@ function ExecutionHistory({
               <AttemptRow attempt={attempt} key={attempt.id} />
             ))}
           </div>
-          <Pagination {...pagination.controls} />
+          <Pagination sticky {...pagination.controls} />
         </>
       )}
     </section>
@@ -396,7 +396,7 @@ export function TaskOutputs({ task }: { task: Task }) {
   );
   return (
     <section
-      className="surface-panel flex min-w-0 flex-1 flex-col overflow-hidden"
+      className="surface-panel flex min-w-0 flex-1 flex-col overflow-clip"
       aria-label="实际处理结果"
     >
       <PanelTitle
@@ -454,7 +454,7 @@ export function TaskOutputs({ task }: { task: Task }) {
                     )}
                   </div>
                 ))}
-                <Pagination {...editPage.controls} />
+                <Pagination sticky {...editPage.controls} />
               </div>
             )}
           </div>
@@ -487,7 +487,7 @@ export function TaskOutputs({ task }: { task: Task }) {
                 </li>
               ))}
             </ul>
-            <Pagination {...versionPage.controls} />
+            <Pagination sticky {...versionPage.controls} />
           </details>
         )}
       </div>

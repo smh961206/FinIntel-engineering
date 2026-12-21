@@ -449,7 +449,7 @@ export function CreatorDirectory({
             <CreatorRow key={row.id} row={row} accounts={accounts} />
           ))}
         </div>
-        <Pagination {...pagination.controls} />
+        <Pagination sticky {...pagination.controls} />
       </section>
     </div>
   );

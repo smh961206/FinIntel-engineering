@@ -74,13 +74,15 @@ def verify(browser, width: int, height: int) -> None:
         "/api/v1/creators": {"items": [], "accounts": [], "next_cursor": None},
         "/api/v1/tasks": {
             "items": [task(i) for i in range(1, 6)] + [task(6, "live_segment.asr")],
-            "next_cursor": None,
+            "next_cursor": "next",
         },
         "/api/v1/live-monitors": {"items": []},
     }
     errors = []
+    fail_next = True
 
     def intercept(route):
+        nonlocal fail_next
         path = urlsplit(route.request.url).path
         if urlsplit(route.request.url).netloc != "tasks.invalid":
             route.abort()
@@ -91,6 +93,11 @@ def verify(browser, width: int, height: int) -> None:
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif path == "/api/v1/tasks" and "cursor=next" in urlsplit(route.request.url).query:
+            if fail_next:
+                route.fulfill(status=400, json={"detail": "分页失败"})
+            else:
+                route.fulfill(json={"items": [{**task(1), "id": "00000009-0000-4000-8000-000000000101"}], "next_cursor": None})
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
@@ -142,9 +149,11 @@ def verify(browser, width: int, height: int) -> None:
       bar.after(spacer);
       workspace.scrollTop = 400;
       const delta = bar.getBoundingClientRect().top - workspace.getBoundingClientRect().top;
+      const footer = bar.parentElement.querySelector('[data-list-pagination]');
+      const bottom = workspace.getBoundingClientRect().bottom - footer.getBoundingClientRect().bottom;
       workspace.scrollTop = 0;
       spacer.remove();
-      return Math.abs(delta) < 1;
+      return Math.abs(delta) < 1 && Math.abs(bottom) < 1;
     }""")
     page.set_viewport_size({"width": width, "height": 400})
     expect(toolbar).to_have_css("position", "static")
@@ -167,6 +176,16 @@ def verify(browser, width: int, height: int) -> None:
     panel.get_by_role("button", name="分组").click()
     expect(group).to_have_attribute("aria-expanded", "false")
     group.click()
+    expect(rows).to_have_count(6)
+    pager = panel.get_by_role("navigation", name="分页")
+    pager.get_by_role("button", name="下一页").click()
+    expect(pager.get_by_text("下一页加载失败")).to_be_visible()
+    expect(rows).to_have_count(6)
+    fail_next = False
+    pager.get_by_role("button", name="重试加载").click()
+    expect(pager).to_contain_text("第 2 页")
+    expect(rows).to_have_count(1)
+    pager.get_by_role("button", name="上一页").click()
     expect(rows).to_have_count(6)
     panel.get_by_label("任务类型筛选").select_option("live_segment.asr")
     expect(rows).to_have_count(1)

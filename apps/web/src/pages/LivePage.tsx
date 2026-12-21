@@ -540,7 +540,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                 ))}
               </div>
             )}
-            <Pagination {...pagination.controls} />
+            <Pagination sticky {...pagination.controls} />
           </section>
         </div>
       </div>

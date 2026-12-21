@@ -68,7 +68,7 @@ export function OperationHistory({ creator, accounts }: { creator: Creator; acco
             );
           })}
         </ol>
-        <Pagination {...pagination.controls} />
+        <Pagination sticky {...pagination.controls} />
       </details>
     </section>
   );

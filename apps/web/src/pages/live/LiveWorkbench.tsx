@@ -1049,10 +1049,7 @@ export function LiveWorkbench({
       >
         <div
           ref={hasVideo ? measurePlayer : undefined}
-          className={cn(
-            "min-w-0 @[48rem]:col-start-3",
-            hasVideo && "self-start [@media(min-height:620px)]:sticky top-0 z-10",
-          )}
+          className={cn("min-w-0 @[48rem]:col-start-3", hasVideo && "live-player self-start z-10")}
         >
           {loading?.playback && (
             <div className="surface-panel flex items-center px-4 py-3">
@@ -1115,7 +1112,7 @@ export function LiveWorkbench({
             "surface-panel relative min-w-0 rounded-xl @[48rem]:col-start-1 @[48rem]:row-span-2 @[48rem]:row-start-1 @[48rem]:h-auto @[48rem]:min-h-0",
             compact ? "h-64" : "h-[clamp(28rem,68dvh,46rem)]",
             hasVideo &&
-              "@max-[48rem]:h-[max(15rem,calc(100dvh_-_11rem_-_clamp(13rem,56.25cqw,68vh)))]",
+              "@max-[48rem]:h-[max(15rem,calc(100dvh_-_11rem_-_var(--detail-height,0px)_-_clamp(13rem,56.25cqw,68vh)))]",
           )}
         >
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-xl">
