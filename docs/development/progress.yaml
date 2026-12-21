@@ -2846,7 +2846,11 @@ tasks:
         - {command: 'pytest -q -m "not integration" tests/test_monitor_archive_cleanup.py tests/test_search_filters.py tests/test_recording_bili.py', exit_code: 0, result: 26 passed}
         - {command: 'pnpm --dir apps/web exec vitest run src/pages/CreatorsPage.test.tsx', exit_code: 0, result: 35 passed}
         - {command: '定向 Ruff、mypy、前端 typecheck、ESLint、api:check；validate_openapi_official.py、validate_runtime_contracts.py、无本地密钥的临时目录 validate_final_design.py', exit_code: 0, result: 通过}
-      deployment_gate: 隔离测试启动前只读检查正式部署，无受保护对象，未使用申明辉豁免。未部署、未迁移真实库、未启停任何正式监控或录制。
+      deployment_gate: 隔离测试、正式备份、逐项停启、迁移、恢复及最终发布后均只读核对四类保护对象，均 0 受保护、0 豁免。
+      deployment: >-
+        2026-12-21 北京时间 09:32 用户明确批准提交部署 ADR-161，提交 1d734fa。独立提交快照构建、生成 API、前端35项、后端26项、临时 PG17 先升级 m103_0001 再 m101_0005 和24项数据库/录制集成测试全部通过，alembic check 无漂移，设计、运行时和 AI 静态契约通过。各角色无网络容器导入通过。
+        实际数据库迁移前已核验 m103_0001、旧索引存在且无运行中任务，完成平台账号与版本表窄范围 pg_dump，pg_restore 目录核验通过。独立安全停止 Collector、Worker、Scheduler、API，执行 Alembic 正式 m103_0001→m101_0005，旧唯一索引移除；82 张表、角色权限与 Procrastinate 验证通过，Recovery 计数均 0。独立启动新版 API、Scheduler、Worker、Web、Collector；七服务健康，DB/auth-egress 容器不变，正式健康及99项首页/JS/CSS 摘要一致。
+        正式 API 只读验证3个博主、4个平台账号，博主无重复，独立监控和场次字段有效；博主页 HTTP 200、未登录接口401；ASR/Flash 管理 V1 已加载，新增 DeepSeek 费用记录0。无正式监控开关修改及真实平台试验。发布及回退基线目录 data/releases/independent-live-1d734fa；保留旧静态资源。并行的新双平台独立录制任务未纳入此次发布。
       limitations: 双平台真实开播与录制资源容量尚未验收。已有开启配置保留；双平台同时启用后回滚旧唯一索引会被数据库拒绝，需先明确调整配置。
     platform_domains_145:
       status: mock_only
