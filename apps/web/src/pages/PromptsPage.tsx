@@ -41,6 +41,7 @@ import {
   type PromptVersion,
 } from "../api/prompts";
 import { PromptReviewPanel, PromptRunsPanel } from "./PromptReviewPanel";
+import { CopyValue } from "../components/CopyValue";
 import { PromptTextEditor } from "./PromptTextEditor";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
@@ -100,6 +101,39 @@ function VersionBadge({ version }: { version: PromptVersion }) {
     >
       {labels[version.state]} V{version.revision}
     </StatusBadge>
+  );
+}
+
+function VersionSummary({
+  version,
+  body,
+  reason,
+}: {
+  version: PromptVersion;
+  body: string;
+  reason?: string | undefined;
+}) {
+  const note = reason === undefined ? version.change_reason : reason.trim();
+  return (
+    <div className="space-y-1 text-xs text-secondary">
+      <div className="flex flex-wrap gap-x-2 gap-y-1 tabular-nums">
+        {reason === undefined ? (
+          <time dateTime={version.created_at}>{formatBeijingTime(version.created_at)}</time>
+        ) : (
+          <span>基于 V{version.revision} 编辑</span>
+        )}
+        <span>{body.length.toLocaleString("zh-CN")} 字符</span>
+      </div>
+      {note &&
+        (note.length > 48 ? (
+          <details className="break-words text-ink">
+            <summary className="cursor-pointer text-accent">修改说明</summary>
+            {note}
+          </details>
+        ) : (
+          <p className="break-words text-ink">{note}</p>
+        ))}
+    </div>
   );
 }
 
@@ -208,7 +242,7 @@ function PromptEditor({
       ]);
     },
   });
-  function chooseVersion(id: string) {
+  function chooseVersion(id: string, keepBase: string | null = null) {
     if (save.isPending) return;
     if (id === version?.id) {
       setHistoryOpen(false);
@@ -219,7 +253,7 @@ function PromptEditor({
       setSelectedVersion(id);
       setSample(null);
       setHistoryOpen(false);
-      setBaseChoice(null);
+      setBaseChoice(keepBase);
       save.reset();
     });
   }
@@ -305,6 +339,23 @@ function PromptEditor({
       )}
     </>
   );
+  const versionOptions = view === "compare" && (
+    <>
+      {publishedId && !history.some((row) => row.id === publishedId) && (
+        <option value={publishedId}>
+          已发布{" "}
+          {version.id === publishedId
+            ? `V${version.revision}`
+            : baseline.data?.id === publishedId && `V${baseline.data.revision}`}
+        </option>
+      )}
+      {history.map((row) => (
+        <option key={row.id} value={row.id}>
+          {labels[row.state]} V{row.revision}
+        </option>
+      ))}
+    </>
+  );
   const versionHistory = (
     <section
       className={cn(
@@ -382,7 +433,12 @@ function PromptEditor({
     >
       <section ref={editorSection} className={cn(panel, "min-w-0 @container")}>
         <div ref={measureToolbar} className="prompt-toolbar rounded-t-[inherit] bg-surface">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3",
+              view === "compare" && "@max-md:flex-nowrap @max-md:px-3 @max-md:py-2",
+            )}
+          >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 title={template.key} className="font-semibold text-ink">
@@ -402,9 +458,15 @@ function PromptEditor({
                   <VersionBadge version={version} />
                   <ChevronDown className={cn("size-3.5", historyOpen && "rotate-180")} />
                 </button>
-                {working && <Badge className="text-warning">未保存修改</Badge>}
+                {working && (
+                  <Badge className={cn("text-warning", view === "compare" && "@max-md:hidden")}>
+                    未保存修改
+                  </Badge>
+                )}
               </div>
-              <p className="text-xs text-secondary">{integrations[template.integration]}</p>
+              <p className={cn("text-xs text-secondary", view === "compare" && "@max-md:hidden")}>
+                {integrations[template.integration]}
+              </p>
             </div>
             {view !== "editor" && working && saveButton}
           </div>
@@ -498,31 +560,88 @@ function PromptEditor({
           </div>
         )}
         {view === "compare" && (
-          <div className="space-y-3 p-4">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <Select
-                aria-label="对比基准"
-                value={baseId ?? ""}
-                disabled={!history.length}
-                onChange={(event) => setBaseChoice(event.target.value)}
-              >
-                {!baseId && <option value="">选择对比基准</option>}
-                {publishedId && !history.some((row) => row.id === publishedId) && (
-                  <option value={publishedId}>
-                    已发布 {baseline.data?.id === publishedId && `V${baseline.data.revision}`}
-                  </option>
+          <div className="space-y-3 p-3">
+            <div className="grid min-w-0 grid-cols-1 gap-2 @min-[280px]:grid-cols-2">
+              <div className="min-w-0 space-y-1 rounded-md border border-border p-1.5 @md:space-y-2 @md:p-2.5">
+                <div className="flex items-center justify-between gap-1 text-xs font-medium">
+                  <span className="flex items-center gap-2">
+                    <span className="h-3 w-1 rounded bg-danger" />
+                    对比基准
+                  </span>
+                  {baseline.data && (
+                    <CopyValue compact label="基准正文" value={baseline.data.body} />
+                  )}
+                </div>
+                <div className="grid grid-cols-1">
+                  <Select
+                    aria-label="对比基准"
+                    value={baseId ?? ""}
+                    className="h-8 w-full min-w-0 @max-md:pl-1.5 @max-md:text-xs"
+                    onChange={(event) => setBaseChoice(event.target.value)}
+                  >
+                    {!baseId && <option value="">选择对比基准</option>}
+                    {versionOptions}
+                  </Select>
+                </div>
+                {baseId && baseline.data && (
+                  <VersionSummary version={baseline.data} body={baseline.data.body} />
                 )}
-                {history.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {labels[row.state]} V{row.revision}
-                  </option>
-                ))}
-              </Select>
-              <span className="text-secondary">→</span>
-              <span className="font-medium">
-                {working ? "未保存草稿" : `${labels[version.state]} V${version.revision}`}
-              </span>
+              </div>
+              <div className="min-w-0 space-y-1 rounded-md border border-border p-1.5 @md:space-y-2 @md:p-2.5">
+                <div className="flex items-center justify-between gap-1 text-xs font-medium">
+                  <span className="flex items-center gap-2">
+                    <span className="h-3 w-1 rounded bg-success" />
+                    当前版本
+                  </span>
+                  <CopyValue compact label="当前正文" value={edited} />
+                </div>
+                {working ? (
+                  <div className="flex h-8 items-center">
+                    <Badge className="text-warning">未保存草稿</Badge>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1">
+                    <Select
+                      aria-label="当前对比版本"
+                      value={version.id}
+                      disabled={save.isPending}
+                      className="h-8 w-full min-w-0 @max-md:pl-1.5 @max-md:text-xs"
+                      onChange={(event) => chooseVersion(event.target.value, baseId ?? null)}
+                    >
+                      {versionOptions}
+                    </Select>
+                  </div>
+                )}
+                <VersionSummary version={version} body={edited} reason={working?.reason} />
+              </div>
             </div>
+            {(versions.hasNextPage ||
+              (baseId !== publishedId && publishedId) ||
+              (working && baseId !== version.id)) && (
+              <div className="flex flex-wrap gap-1">
+                {publishedId && baseId !== publishedId && (
+                  <Button size="compact" variant="ghost" onClick={() => setBaseChoice(publishedId)}>
+                    与发布版对比
+                  </Button>
+                )}
+                {working && baseId !== version.id && (
+                  <Button size="compact" variant="ghost" onClick={() => setBaseChoice(version.id)}>
+                    与编辑前对比
+                  </Button>
+                )}
+                {versions.hasNextPage && (
+                  <Button
+                    size="compact"
+                    variant="ghost"
+                    loading={versions.isFetchingNextPage}
+                    disabled={versions.isFetching}
+                    onClick={() => void versions.fetchNextPage()}
+                  >
+                    {versions.isFetchNextPageError ? "加载失败，点击重试" : "加载更早版本"}
+                  </Button>
+                )}
+              </div>
+            )}
             {!baseId ? (
               <p className="text-sm text-secondary">尚无发布版本，请选择对比基准。</p>
             ) : baseline.isError ? (
@@ -530,7 +649,14 @@ function PromptEditor({
             ) : baseline.isPending ? (
               <InlineLoading label="读取对比基准" />
             ) : (
-              <PromptDiff before={baseline.data.body} after={edited} />
+              <PromptDiff
+                key={`${baseline.data.id}/${version.id}`}
+                before={baseline.data.body}
+                after={edited}
+                title={template.name}
+                beforeLabel={`基准 V${baseline.data.revision}`}
+                afterLabel={working ? "当前修改" : `当前 V${version.revision}`}
+              />
             )}
           </div>
         )}
@@ -806,6 +932,11 @@ export function PromptsPage() {
               在正文中按 Ctrl + F 或 ⌘ + F 查找，Enter 跳到下一处，Shift + Enter
               返回上一处。查找区分大小写，替换内容留空会删除匹配文字。按 Esc
               先关闭查找，再退出放大编辑。
+            </p>
+            <h3 className="font-medium text-ink">版本对比</h3>
+            <p>
+              左侧选择基准，右侧跟随当前编辑版本。未保存时可直接对比当前修改。在差异区按 F7
+              跳到下一处，Shift + F7 返回上一处。新增、删除按行统计，连续变化的多行合并为一处。
             </p>
             <h3 className="font-medium text-ink">评测和发布</h3>
             <p>{releaseNotice}</p>

@@ -294,6 +294,67 @@ def verify(browser: Browser, width: int, height: int) -> None:
     group.click()
     expect(entry).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # 保留三处分散修改，验证窄屏、换行、方向、首尾跳转和未保存内容。
+    changed = (
+        original["body"]
+        .replace("唯一目标片段", "当前指定片段")
+        .replace("不确定时标记", "证据不足时标记")
+        .replace("补充事实", "引入外部事实")
+    )
+    editor.fill(changed)
+    page.get_by_role("textbox", name="修改说明").fill("明确校对边界，补充不确定时的处理规则")
+    page.get_by_role("button", name="版本对比").click()
+    region = page.get_by_role("region", name="正文差异")
+    expect(region).to_be_visible()
+    expect(page.get_by_text("未保存草稿", exact=True)).to_be_visible()
+    expect(page.get_by_text("1 / 3 处", exact=True)).to_be_visible()
+    baseline = page.get_by_role("combobox", name="对比基准")
+    current = page.get_by_role("combobox", name="当前对比版本")
+    expect(current).to_have_count(0)
+    left = page.get_by_role("button", name="复制基准正文").bounding_box()
+    right = page.get_by_role("button", name="复制当前正文").bounding_box()
+    assert left and right and abs(left["y"] - right["y"]) < 1
+    assert left["x"] < right["x"] and right["x"] + right["width"] <= width
+    split = page.get_by_role("button", name="双栏", exact=True)
+    unified = page.get_by_role("button", name="统一", exact=True)
+    if width >= 1440:
+        expect(split).to_have_attribute("aria-pressed", "true")
+    if width < 600:
+        expect(unified).to_have_attribute("aria-pressed", "true")
+    split.click()
+    first = region.locator('[data-change="1"]')
+    assert first.evaluate("""el => {
+      const a = el.firstElementChild.children[0].getBoundingClientRect();
+      const b = el.firstElementChild.children[1].getBoundingClientRect();
+      return Math.abs(a.top - b.top) < 1 && a.right <= b.left + 1;
+    }""")
+    assert region.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.get_by_role("button", name="下一处变更").click()
+    expect(region.locator('[data-change="2"]')).to_have_attribute("aria-current", "true")
+    unified.click()
+    page.get_by_label("只看变更").uncheck()
+    page.get_by_role("button", name="放大对比").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_text("2 / 3 处")).to_be_visible()
+    dialog.get_by_role("button", name="双栏").click()
+    page.keyboard.press("F7")
+    expect(dialog.get_by_text("3 / 3 处")).to_be_visible()
+    expect(region.locator('[data-change="3"]')).to_be_in_viewport()
+    dialog.get_by_label("跳到变更").select_option("1")
+    page.keyboard.press("Shift+F7")
+    expect(dialog.get_by_text("3 / 3 处")).to_be_visible()
+    assert region.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_text("3 / 3 处", exact=True)).to_be_visible()
+    page.get_by_label("只看变更").check()
+    page.get_by_role("button", name="提示词正文").click()
+    expect(editor).to_have_value(changed)
+    expect(page.get_by_role("textbox", name="修改说明")).to_have_value(
+        "明确校对边界，补充不确定时的处理规则"
+    )
+    page.get_by_role("textbox", name="修改说明").fill("")
     editor.fill("浏览器测试提示词")
     page.get_by_role("button", name="专注模式").click()
     expect(search).to_be_hidden()
@@ -318,6 +379,15 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="版本对比").click()
     expect(page.locator("ins")).to_have_text("浏览器测试提示词")
     expect(page.locator("del").first).to_be_visible()
+    baseline.select_option(DRAFT)
+    expect(page.get_by_text("两个版本的正文相同", exact=False)).to_be_visible()
+    current.select_option(VERSION)
+    expect(page.get_by_text("基准 V2", exact=True)).to_be_visible()
+    expect(page.get_by_text("当前 V1", exact=True)).to_be_visible()
+    current.select_option(DRAFT)
+    page.get_by_role("button", name="与发布版对比").click()
+    expect(page.get_by_text("当前 V2", exact=True)).to_be_visible()
+    expect(baseline).to_have_value(VERSION)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="编译预览").click()
     sample = page.get_by_role("textbox", name="样本 JSON")
@@ -353,7 +423,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
     assert not errors, errors
-    print(f"{width}×{height} 提示词编辑、编译、A/B、标签关闭保护及布局通过")
+    print(f"{width}×{height} 提示词编辑、双栏对比、跳转、编译、A/B、标签关闭保护及布局通过")
     context.close()
 
 

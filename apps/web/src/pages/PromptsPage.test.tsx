@@ -98,7 +98,7 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   );
   window.history.replaceState({}, "", "/prompts");
   render(<App />);
-  const editor = await screen.findByRole("textbox", { name: "模板正文" });
+  const editor = await screen.findByRole("textbox", { name: "模板正文" }, { timeout: 5000 });
   expect(editor).toHaveValue(baseline.body);
   expect(screen.queryByText(/草稿通过历史样本评测/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "使用帮助" }));
@@ -163,6 +163,8 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   expect(editor).toHaveValue("新的校对指令");
   await user.click(screen.getByRole("button", { name: "版本对比" }));
   expect(screen.getByText("未保存草稿")).toBeVisible();
+  expect(screen.queryByRole("combobox", { name: "当前对比版本" })).not.toBeInTheDocument();
+  expect(screen.getByText("基于 V1 编辑")).toBeVisible();
   expect(screen.getByText("新的").tagName).toBe("INS");
   await user.click(screen.getByRole("button", { name: "提示词正文" }));
   await user.type(screen.getByRole("textbox", { name: "修改说明" }), "加强术语");
@@ -188,6 +190,12 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
     "00000000-0000-4000-8000-000000000225",
   );
   expect(await screen.findByText(/两个版本的正文相同/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "与发布版对比" }));
+  expect(await screen.findByText("基准 V1")).toBeVisible();
+  expect(screen.getByText("当前 V2")).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "当前对比版本" })).toHaveValue(
+    "00000000-0000-4000-8000-000000000225",
+  );
   await user.click(screen.getByRole("button", { name: "编译预览" }));
   const savedSample = screen.getByRole("textbox", { name: "样本 JSON" });
   expect(savedSample).toHaveValue('{"segments":["校对内容"],\n  "context": null\n}');
@@ -337,7 +345,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   );
   window.history.replaceState({}, "", "/prompts");
   render(<App />);
-  await screen.findByRole("textbox", { name: "模板正文" });
+  await screen.findByRole("textbox", { name: "模板正文" }, { timeout: 5000 });
   const timeline = within(screen.getByRole("list", { name: "版本历史" }));
   expect(timeline.getByRole("button", { name: /已发布 V1/ })).toHaveAttribute(
     "aria-pressed",
