@@ -6,7 +6,7 @@ import { DetailNotFound } from "../components/DetailNotFound";
 import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RadioTower, Pencil, Power, Layers3 } from "lucide-react";
-import { CreatorSectionHeading } from "./CreatorSectionHeading";
+import { SectionHeading } from "../components/SectionHeading";
 import { useEffect, useState } from "react";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { Link, useLocation, useParams } from "react-router-dom";
@@ -435,14 +435,14 @@ function Profile({ id }: { id: string }) {
       <OperationHistory creator={creator} accounts={accounts} />
       <LiveAISettings key={id} profile={{ creator, accounts }} disabled={disabled} />
       <section aria-label="平台账号" className="relative space-y-2">
-        <CreatorSectionHeading
+        <SectionHeading
           icon={Layers3}
           title="平台账号"
           helpLabel="监控设置说明"
           description="作品监控和直播监控均可按平台独立开启或关闭。"
         >
           {change.isPending && !draft && <InlineLoading className="text-xs" label="正在更新设置" />}
-        </CreatorSectionHeading>
+        </SectionHeading>
         <RefreshLine active={detail.isRefetching && !change.isPending} />
         <div
           className={cn(

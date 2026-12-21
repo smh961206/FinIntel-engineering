@@ -1,3 +1,4 @@
+import { EmptyState } from "../components/states";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ListChecks, RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
@@ -33,7 +34,7 @@ function RunRow({ run, templateKey }: { run: ApiSchemas["PromptRun"]; templateKe
     <tbody className="block rounded-lg border border-border @2xl:table-row-group @2xl:border-0">
       <tr
         className={cn(
-          "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg p-3 hover:bg-surface-muted @2xl:table-row @2xl:border-b @2xl:border-border @2xl:[&>td]:px-2 @2xl:[&>td]:py-2",
+          "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg p-3 interactive-row @2xl:table-row @2xl:border-b @2xl:border-border @2xl:[&>td]:px-2 @2xl:[&>td]:py-2",
           expanded && "bg-surface-muted/60",
         )}
         onClick={() => setExpanded(!expanded)}
@@ -128,7 +129,7 @@ export function PromptRunsPanel({ template }: { template: PromptTemplate }) {
       ) : runs.data.items.length ? (
         <table
           aria-label="执行日志"
-          className="block w-full table-fixed space-y-2 text-left @2xl:table @2xl:space-y-0"
+          className="data-table block w-full table-fixed space-y-2 text-left @2xl:table @2xl:space-y-0"
         >
           <thead className="hidden bg-surface-muted text-xs text-secondary @2xl:table-header-group [&_th]:p-2 [&_th]:font-medium">
             <tr>
@@ -155,7 +156,7 @@ export function PromptRunsPanel({ template }: { template: PromptTemplate }) {
           ))}
         </table>
       ) : (
-        <p className="text-sm text-secondary">暂无实际运行记录</p>
+        <EmptyState compact title="暂无实际运行记录" />
       )}
       <Pagination {...pagination.controls} />
     </div>

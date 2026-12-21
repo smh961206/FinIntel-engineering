@@ -1,14 +1,14 @@
+import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, usePagination } from "../lib/usePagination";
 import { useMemo } from "react";
-import { History, Radio, Search, X } from "lucide-react";
+import { History, Radio } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionPageRows, liveSessionRows, useLiveSessions } from "./useLiveSessions";
 import { PageHeader } from "../components/PageHeader";
 import { PanelHeader, PanelTitle } from "../components/PanelHeader";
 import { EmptyState } from "../components/states";
-import { Input } from "../components/ui/input";
 import { DateRangePicker } from "../components/ui/date-range-picker";
 import { RowSkeletons } from "../components/Loading";
 import { ReadFailure } from "../components/ReadFailure";
@@ -134,29 +134,14 @@ export function OverviewPage() {
     <div className="@container space-y-5" data-testid="overview-page">
       <PageHeader description="浏览直播与近期记录" />
       <div className="overview-search">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
-          aria-hidden
-        />
-        <Input
-          type="search"
-          aria-label="搜索总览"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
+        <SearchInput
+          label="搜索总览"
           placeholder="搜索标题、昵称、ID、平台、时间或状态"
           title="搜索全部直播标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
-          className="h-10 pr-10 pl-10 [&::-webkit-search-cancel-button]:hidden"
+          value={search}
+          onChange={setSearch}
+          type="search"
         />
-        {search && (
-          <button
-            type="button"
-            aria-label="清空搜索"
-            onClick={() => setSearch("")}
-            className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted hover:bg-surface-muted"
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        )}
       </div>
 
       {(live.length > 0 || monitors.isPending || monitors.isError) && (

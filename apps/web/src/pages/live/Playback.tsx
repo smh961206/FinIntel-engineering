@@ -643,7 +643,7 @@ export function Playback({
     return (
       <div>
         {notice}
-        <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-xl">
+        <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
           <div className="relative isolate grid aspect-video max-h-[68vh] min-h-52 w-full place-items-center overflow-hidden rounded-[11px] bg-surface px-4 py-6 text-center">
             <div
               aria-hidden
@@ -659,7 +659,7 @@ export function Playback({
                 className="relative mb-3 grid h-14 w-24 place-items-center text-accent"
               >
                 <span className="absolute inset-x-5 inset-y-1 -rotate-6 rounded-xl bg-accent/10" />
-                <span className="relative grid h-12 w-14 place-items-center rounded-xl border border-accent/20 bg-gradient-to-tr from-accent-soft to-surface shadow-sm">
+                <span className="relative grid size-11 place-items-center rounded-lg bg-accent-soft">
                   <Film className="size-6" strokeWidth={1.6} />
                 </span>
                 <span className="absolute top-1 right-2 size-1.5 rounded-full bg-accent/30" />
@@ -716,7 +716,7 @@ export function Playback({
     : sources;
   const action = finished ? "重新播放" : wantsPlay ? "暂停" : "播放";
   return (
-    <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-xl">
+    <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
       {notice}
       <div
         ref={frame}

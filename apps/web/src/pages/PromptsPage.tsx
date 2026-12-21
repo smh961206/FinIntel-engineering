@@ -1,3 +1,4 @@
+import { SearchInput } from "../components/ui/search-input";
 import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
 import { PanelLoading } from "../components/Loading";
 import { PanelHeading } from "../components/PanelHeader";
@@ -21,19 +22,17 @@ import {
   Maximize2,
   Minimize2,
   Check,
-  X,
   FileText,
   FileMinus2,
   FilePlus2,
   History,
   Save,
-  Search,
   TestTube,
   GitCompareArrows,
   FlaskConical,
   ListChecks,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import {
@@ -78,7 +77,7 @@ const integrations = {
 const groups: PromptTemplate["integration"][] = ["pilot", "offline", "shared", "planned"];
 const releaseNotice =
   "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
-const panel = "rounded-lg border border-border bg-surface";
+const panel = "surface-panel";
 const templateKey = ["prompts"] as const;
 type Copy = {
   templateId: string;
@@ -838,15 +837,6 @@ export function PromptsPage() {
     `${item.key} ${item.name}`.toLowerCase().includes(keyword),
   );
 
-  useEffect(() => {
-    if (!copy) return;
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [copy]);
-
   function askDiscard(action: () => void) {
     if (saving) return;
     if (copy) setDiscard(() => action);
@@ -934,7 +924,7 @@ export function PromptsPage() {
   );
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="min-w-0 space-y-5">
       {templateId ? (
         <DetailPageHeader actions={actions} title={current?.name ?? "提示词模板详情"} />
       ) : (
@@ -995,25 +985,12 @@ export function PromptsPage() {
             </div>
             <div className={cn("mt-3", !directoryOpen && current && "hidden lg:block")}>
               <div className="relative mb-3">
-                <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted" />
-                <Input
-                  aria-label="搜索提示词"
-                  className="pl-9 pr-9"
+                <SearchInput
+                  label="搜索提示词"
                   placeholder="搜索模板名称或编号"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={setSearch}
                 />
-                {search && (
-                  <Button
-                    size="iconCompact"
-                    variant="ghost"
-                    aria-label="清空搜索"
-                    className="absolute right-0.5 top-0.5"
-                    onClick={() => setSearch("")}
-                  >
-                    <X />
-                  </Button>
-                )}
               </div>
               <TemplateGroups
                 key={keyword}

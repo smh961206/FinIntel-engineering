@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { Play, Search } from "lucide-react";
+import { Play } from "lucide-react";
 
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
+import { SearchInput } from "../../components/ui/search-input";
 import { offset } from "./playbackTime";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
@@ -95,17 +95,13 @@ export function LiveSummary({
           </details>
         )}
       </header>
-      <label className="relative block">
-        <Search className="absolute top-2.5 left-3 size-4 text-muted" aria-hidden />
-        <Input
-          type="search"
-          className="pl-9"
-          aria-label="搜索总结和引用原文"
-          placeholder="搜索总结和引用原文"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </label>
+      <SearchInput
+        type="search"
+        label="搜索总结和引用原文"
+        placeholder="搜索总结和引用原文"
+        value={search}
+        onChange={setSearch}
+      />
       {!blocks.length && (
         <p role="status" className="text-muted">
           未找到相关章节或原文。

@@ -1,3 +1,6 @@
+import { EmptyState } from "../components/states";
+import { useSaveShortcut } from "../lib/useSaveShortcut";
+import { SearchInput } from "../components/ui/search-input";
 import { PanelHeading, PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
@@ -11,7 +14,6 @@ import {
   History,
   Pencil,
   Plus,
-  Search,
   Trash2,
   Save,
   Check,
@@ -240,6 +242,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     queryFn: ({ signal }) => readGlossary(null, signal),
     enabled: owner !== null,
   });
+  const saveButton = useSaveShortcut();
   const [copy, setCopy] = useTabState<WorkingCopy | null>("glossary-copy", null);
   const [search, setSearch] = useTabState("glossary-search", "");
   const [editing, setEditing] = useState<GlossaryTerm | null>(null);
@@ -255,6 +258,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const stale = copy !== null && copy.base !== (active?.id ?? null);
   const saved = copy?.saved;
   const saving = useMutation({
+    mutationKey: ["save-draft", "glossary-copy"],
     mutationFn: (working: WorkingCopy) =>
       saveGlossary(
         { creator_id: owner, base_version_id: working.base, terms: working.terms },
@@ -346,7 +350,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       />
     );
   return (
-    <section className="space-y-3">
+    <section className="space-y-4">
       <div className="surface-panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
@@ -387,6 +391,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
               </Button>
             )}
             <Button
+              ref={saveButton}
               disabled={!copy?.dirty || busy || stale}
               loading={saving.isPending}
               onClick={() => {
@@ -412,7 +417,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           </p>
         )}
         {notice && (
-          <p role="status" className="mt-3 text-sm text-success">
+          <p role="status" className="mt-3 feedback-success">
             {notice}
           </p>
         )}
@@ -443,21 +448,14 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
         />
         <div
           ref={measureToolbar}
-          className="list-toolbar flex flex-wrap items-center gap-2 border-b border-border p-3 sm:p-4"
+          className="list-toolbar flex flex-wrap items-center gap-2 border-b border-border"
         >
           <div className="relative min-w-0 flex-1 sm:max-w-sm">
-            <Search
-              aria-hidden
-              className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted"
-            />
-            <Input
-              className="pl-9"
-              aria-label="搜索词条"
+            <SearchInput
+              label="搜索词条"
               placeholder="搜索标准词、关联词、错词"
               value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-              }}
+              onChange={setSearch}
             />
           </div>
           <Button
@@ -486,7 +484,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           </div>
         )}
         <div className="[overflow-wrap:anywhere]">
-          <table aria-label="词条列表" className="w-full text-left text-sm @max-2xl:block">
+          <table aria-label="词条列表" className="data-table w-full text-left @max-2xl:block">
             <thead className="column-heading bg-surface-muted text-xs font-medium text-secondary @max-2xl:sr-only">
               <tr>
                 <th className="w-[23%] px-4 py-3">标准词</th>
@@ -499,7 +497,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
               {pagination.items.map((item) => (
                 <tr
                   key={item.term}
-                  className="hover:bg-surface-muted/50 @max-2xl:grid @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:gap-y-2 @max-2xl:px-4 @max-2xl:py-3"
+                  className="interactive-row @max-2xl:grid @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:gap-y-2 @max-2xl:px-4 @max-2xl:py-3"
                 >
                   <td className="px-4 py-3 font-medium break-all @max-2xl:self-center @max-2xl:p-0">
                     {item.term}
@@ -542,10 +540,16 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           </table>
         </div>
         {!filtered.length && (
-          <div className="flex flex-col items-center gap-2 px-4 py-12 text-sm text-secondary">
-            <BookOpenText aria-hidden className="size-6 text-muted" />
-            {terms.length ? "没有匹配的词条" : "还没有词条，点击新增词条开始维护。"}
-          </div>
+          <EmptyState
+            title={terms.length ? "没有匹配的词条" : "还没有词条，点击新增词条开始维护。"}
+            action={
+              search ? (
+                <Button size="compact" onClick={() => setSearch("")}>
+                  清除筛选
+                </Button>
+              ) : null
+            }
+          />
         )}
         <Pagination sticky {...pagination.controls} />
       </div>
@@ -746,7 +750,7 @@ export function GlossaryPage() {
   const { creatorId } = useParams();
   const owner = creatorId ?? null;
   return (
-    <div className="@container space-y-4">
+    <div className="@container space-y-5">
       <PageHeader description="维护财经术语、博主专用词和自动校对错词映射。" />
       <GlossaryScope owner={owner} />
       <GlossaryEditor key={owner ?? "global"} owner={owner} />

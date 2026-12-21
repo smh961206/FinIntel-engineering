@@ -1,3 +1,4 @@
+import { SearchInput } from "../../components/ui/search-input";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
@@ -93,7 +94,7 @@ function ReadingPlaceholder({
     <div className="flex min-h-full flex-col items-center justify-center gap-3 px-3 py-4 text-center">
       <div aria-hidden className="relative mb-1 grid h-14 w-24 place-items-center text-accent">
         <span className="absolute inset-x-5 inset-y-1 -rotate-12 rounded-xl bg-accent/10" />
-        <span className="relative grid h-12 w-14 place-items-center rounded-xl border border-accent/20 bg-gradient-to-tr from-accent-soft to-surface shadow-sm">
+        <span className="relative grid size-11 place-items-center rounded-lg bg-accent-soft">
           <Icon className="size-6" strokeWidth={1.6} />
         </span>
         <span className="absolute top-1 right-1 size-1.5 rounded-full bg-accent/30" />
@@ -1121,13 +1122,13 @@ export function LiveWorkbench({
             } as React.CSSProperties
           }
           className={cn(
-            "surface-panel relative min-w-0 rounded-xl @[48rem]:col-start-1 @[48rem]:row-span-2 @[48rem]:row-start-1 @[48rem]:h-auto @[48rem]:min-h-0",
+            "surface-panel relative min-w-0 rounded-lg @[48rem]:col-start-1 @[48rem]:row-span-2 @[48rem]:row-start-1 @[48rem]:h-auto @[48rem]:min-h-0",
             compact ? "h-64" : "h-[clamp(28rem,68dvh,46rem)]",
             hasVideo &&
               "@max-[48rem]:h-[max(15rem,calc(100dvh_-_11rem_-_var(--detail-height,0px)_-_clamp(13rem,56.25cqw,68vh)))]",
           )}
         >
-          <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-xl">
+          <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-lg">
             <ContentTabs
               aria-label="切换工作区"
               className="reading-tabs bg-surface px-2 pt-3.5 pb-2"
@@ -1531,15 +1532,13 @@ export function LiveWorkbench({
             >
               {panelName === "时间轴" && topics.length > 0 && (
                 <div className="relative mx-4 my-1.5">
-                  <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
-                  <Input
+                  <SearchInput
                     type="search"
-                    aria-label="搜索时间轴"
+                    label="搜索时间轴"
                     placeholder="搜索主题或摘要"
-                    className="pl-9"
                     value={topicSearch}
-                    onChange={(e) => {
-                      setTopicSearch(e.target.value);
+                    onChange={(value) => {
+                      setTopicSearch(value);
                       if (chronology.current) chronology.current.scrollTop = 0;
                     }}
                   />

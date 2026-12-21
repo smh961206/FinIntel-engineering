@@ -147,7 +147,7 @@ def verify(
 
     context.route("**/*", intercept)
     page.goto(ORIGIN)
-    feed = page.get_by_role("region", name="时间流")
+    feed = page.get_by_role("region", name="近期直播")
     expect(feed).to_be_visible()
     live = page.get_by_role("region", name="正在直播")
     if empty:
@@ -211,7 +211,7 @@ def verify(
         expect(feed.get_by_text("市场研判")).to_have_count(0)
         expect(live.get_by_text("海风说财经")).to_have_count(0)
         feed.get_by_role("link", name="查看全部", exact=True).click()
-        records = page.get_by_role("region", name="直播记录")
+        records = page.get_by_role("region", name="全部直播记录")
         row = records.get_by_role("link", name="市场研判", exact=False)
         expect(row).to_be_visible()
         assert row.get_attribute("class") == row_class
@@ -229,7 +229,7 @@ def verify(
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not errors, errors
     context.close()
-    print(width, "空状态" if empty else "直播、时间流、搜索和筛选通过")
+    print(width, "空状态" if empty else "直播、近期直播、搜索和筛选通过")
 
 
 if __name__ == "__main__":

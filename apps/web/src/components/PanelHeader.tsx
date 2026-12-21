@@ -18,7 +18,10 @@ export function PanelHeading({
   className?: string;
 }) {
   return (
-    <Heading title={title} className={cn("flex items-center gap-2 font-semibold", className)}>
+    <Heading
+      title={title}
+      className={cn("flex items-center gap-2 text-sm font-semibold", className)}
+    >
       <Icon className="size-4 shrink-0 text-accent" aria-hidden />
       {children}
     </Heading>
@@ -41,7 +44,7 @@ export function PanelTitle({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-2 border-border p-4",
+        "flex flex-wrap items-center justify-between gap-2 border-border px-4 py-3",
         !collapsed && "border-b",
       )}
     >
@@ -82,7 +85,7 @@ export function PanelHeader<T extends string>({
     <>
       <PanelTitle {...title} />
       {!title.collapsed && (
-        <div className="list-toolbar flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-1">
+        <div className="list-toolbar flex flex-wrap items-center justify-between gap-3">
           <SegmentedControl
             label={filterLabel}
             options={options}

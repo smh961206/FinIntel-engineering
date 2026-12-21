@@ -1,3 +1,4 @@
+import { Textarea } from "../components/ui/textarea";
 import { useMutation } from "@tanstack/react-query";
 import { Bot, FlaskConical, ListChecks, Play } from "lucide-react";
 import { useState } from "react";
@@ -365,7 +366,7 @@ export function TaskCreateSheet({
                         {question.length}/500
                       </span>
                     </div>
-                    <textarea
+                    <Textarea
                       id="simulation-ai-question"
                       required
                       rows={5}

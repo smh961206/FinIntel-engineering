@@ -1,3 +1,6 @@
+import { EmptyState } from "../../components/states";
+import { useSaveShortcut } from "../../lib/useSaveShortcut";
+import { Switch } from "../../components/ui/switch-track";
 import { PanelHeading } from "../../components/PanelHeader";
 import { measureDraft } from "../../lib/stickyOffset";
 import { Pagination } from "../../components/Pagination";
@@ -140,7 +143,7 @@ function Panel({
 }) {
   return (
     <section className="surface-panel overflow-clip">
-      <div className="border-b border-border px-4 py-3 sm:px-5">
+      <div className="border-b border-border px-4 py-3">
         <PanelHeading as="h3" icon={icon}>
           {title}
         </PanelHeading>
@@ -148,41 +151,6 @@ function Panel({
       </div>
       {children}
     </section>
-  );
-}
-
-function Switch({
-  label,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        "relative h-5 w-9 shrink-0 rounded-full p-0.5 transition-colors focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50",
-        checked ? "bg-accent" : "bg-muted/50",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "block size-4 rounded-full bg-white shadow-sm transition-transform",
-          checked && "translate-x-4",
-        )}
-      />
-    </button>
   );
 }
 
@@ -198,7 +166,7 @@ function ServiceRow({
   const enabled = !policy.disabled_provider_ids.includes(service.id);
   const prices = Object.entries(service.pricing).filter(([key]) => pricingNames[key]);
   return (
-    <div className="grid gap-3 px-4 py-4 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @3xl:items-center sm:px-5">
+    <div className="grid gap-3 px-4 py-4 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @3xl:items-center">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="font-medium">{providerNames[service.provider] ?? service.provider}</h4>
@@ -297,7 +265,7 @@ function ServiceInventory({
           }
         >
           {category === "financial" && (
-            <fieldset className="mt-4 min-w-0 border-b border-border px-4 pb-4 sm:px-5">
+            <fieldset className="mt-4 min-w-0 border-b border-border px-4 pb-4">
               <legend>
                 <PanelHeading as="span" icon={Database} className="text-sm">
                   A 股数据源（必选其一）
@@ -370,7 +338,7 @@ function ServiceInventory({
             {(category === "ai" ? ai.items : financial.items).map((service) => (
               <div
                 key={service.key}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-surface-muted/50 sm:px-5 @3xl:grid-cols-[minmax(0,1fr)_auto_8rem]"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors interactive-row @3xl:grid-cols-[minmax(0,1fr)_auto_8rem]"
               >
                 <button
                   type="button"
@@ -454,7 +422,7 @@ function AdvancedSettings({
           aria-controls={contentId}
           aria-label="更多设置"
           onClick={() => setExpanded((value) => !value)}
-          className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-surface-muted/50 focus-visible:outline-offset-[-2px] sm:px-5"
+          className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors interactive-row focus-visible:outline-offset-[-2px]"
         >
           <Settings2 aria-hidden className="size-4 shrink-0 text-accent" />
           <span className="min-w-0 flex-1">
@@ -655,7 +623,7 @@ function ScopeEditor({
     setScopeId("");
   };
   return (
-    <div className="surface-panel space-y-3 px-4 py-4 sm:px-5">
+    <div className="surface-panel space-y-3 px-4 py-4">
       <label className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
         <PanelHeading as="span" icon={ShieldCheck}>
           调用范围
@@ -833,8 +801,8 @@ function UsagePanel({
         <div className="overflow-clip rounded-lg border border-border">
           {rows.length ? (
             <div className="[overflow-wrap:anywhere]">
-              <table className="w-full text-left text-xs @max-2xl:block">
-                <thead className="column-heading bg-surface-muted text-secondary @max-2xl:sr-only">
+              <table aria-label="调用记录" className="data-table w-full text-left @max-2xl:block">
+                <thead className="column-heading bg-surface-muted text-xs text-secondary @max-2xl:sr-only">
                   <tr>
                     <th className="px-3 py-3">服务 / 任务</th>
                     <th className="px-3 py-3">状态</th>
@@ -892,9 +860,23 @@ function UsagePanel({
               </table>
             </div>
           ) : (
-            <p className="px-4 py-10 text-center text-sm text-muted">
-              {data.recent_usage.length ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
-            </p>
+            <EmptyState
+              compact
+              title={data.recent_usage.length ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
+              action={
+                query || status ? (
+                  <Button
+                    size="compact"
+                    onClick={() => {
+                      setQuery("");
+                      setStatus("");
+                    }}
+                  >
+                    清除筛选
+                  </Button>
+                ) : null
+              }
+            />
           )}
         </div>
       </DialogBody>
@@ -1059,6 +1041,7 @@ function PolicyWorkspace({
 }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
+  const saveButton = useSaveShortcut();
   const [draft, setDraft] = useTabState<Draft | null>("external-service-policy-draft", null);
   const [usageOpen, setUsageOpen] = useState(false);
   const [detailKey, setDetailKey] = useState<ServiceCatalogEntry["key"] | null>(null);
@@ -1098,6 +1081,7 @@ function PolicyWorkspace({
     10,
   );
   const mutation = useMutation({
+    mutationKey: ["save-draft", "external-service-policy-draft"],
     mutationFn: (value: Draft) =>
       publishExternalPolicy(value.base, value.policy, csrfToken, value.key),
     onSuccess: async (version) => {
@@ -1133,7 +1117,7 @@ function PolicyWorkspace({
   };
   return (
     <div className="@container space-y-4">
-      <section aria-label="自动调用" className="surface-panel divide-y divide-border px-4 sm:px-5">
+      <section aria-label="自动调用" className="surface-panel divide-y divide-border px-4">
         <div className="py-4">
           <div className="flex items-center justify-between gap-3">
             <PanelHeading icon={ShieldCheck} className="text-sm">
@@ -1193,7 +1177,7 @@ function PolicyWorkspace({
         </div>
         <DeepSeekCredentialCard />
       </section>
-      <section className="surface-panel space-y-3 px-4 py-4 sm:px-5">
+      <section className="surface-panel space-y-3 px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <PanelHeading icon={Wallet} className="text-sm">
             费用上限
@@ -1212,7 +1196,7 @@ function PolicyWorkspace({
         </p>
       </section>
       {notice && (
-        <p role="status" className="text-sm text-success">
+        <p role="status" className="feedback-success">
           {notice}
         </p>
       )}
@@ -1227,7 +1211,7 @@ function PolicyWorkspace({
         <section
           ref={measureDraft}
           aria-label="设置修改"
-          className="draft-actions rounded-lg border border-accent/40 bg-surface px-3 py-3 shadow-lg sm:px-4"
+          className="draft-actions rounded-lg border border-accent/40 bg-surface px-3 py-3 sm:px-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -1240,6 +1224,7 @@ function PolicyWorkspace({
               </Button>
               <Button
                 variant="primary"
+                ref={saveButton}
                 disabled={!canPublish || mutation.isPending}
                 onClick={() => setConfirm(true)}
               >
@@ -1466,7 +1451,7 @@ export function ExternalServicesPage() {
   if (!query.data)
     return (
       <section className="surface-panel p-4">
-        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
           <CircleAlert aria-hidden className="size-5 text-warning" />
           外部服务管理
         </h2>

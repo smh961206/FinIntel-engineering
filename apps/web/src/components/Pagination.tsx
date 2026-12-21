@@ -30,7 +30,7 @@ export function Pagination({
     <nav
       aria-label="分页"
       data-list-pagination={sticky || undefined}
-      className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-secondary sm:px-5"
+      className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs tabular-nums text-secondary"
     >
       <span aria-live="polite">
         {total != null && <span className="hidden sm:inline">共 {total} 条 · </span>}第 {page + 1}

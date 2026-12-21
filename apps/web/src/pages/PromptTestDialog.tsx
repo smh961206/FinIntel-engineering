@@ -1,3 +1,4 @@
+import { Textarea } from "../components/ui/textarea";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
@@ -29,9 +30,6 @@ import { Select } from "../components/ui/select";
 import { InlineLoading } from "../components/ui/skeleton";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
-
-const textarea =
-  "w-full resize-y rounded-md border border-border bg-surface px-3 py-2 font-mono text-xs leading-5 text-ink focus-visible:ring-2 focus-visible:ring-accent/50";
 
 function objectJson(text: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(text);
@@ -329,9 +327,9 @@ export function PromptTestDialog({
                 </label>
                 <label className="block space-y-1 text-sm">
                   <span>历史输入 envelope</span>
-                  <textarea
+                  <Textarea
                     aria-label="历史输入 envelope"
-                    className={textarea}
+                    className="font-mono text-xs leading-5"
                     rows={5}
                     value={envelope ?? starter}
                     onChange={(e) => setEnvelope(e.target.value)}
@@ -340,9 +338,9 @@ export function PromptTestDialog({
                 <div className="grid gap-2 @xl:grid-cols-2">
                   <label className="space-y-1 text-sm">
                     <span>A 基线输出 JSON</span>
-                    <textarea
+                    <Textarea
                       aria-label="A 基线输出 JSON"
-                      className={textarea}
+                      className="font-mono text-xs leading-5"
                       rows={4}
                       value={baselineOutput}
                       onChange={(e) => setBaselineOutput(e.target.value)}
@@ -350,9 +348,9 @@ export function PromptTestDialog({
                   </label>
                   <label className="space-y-1 text-sm">
                     <span>B 候选输出 JSON</span>
-                    <textarea
+                    <Textarea
                       aria-label="B 候选输出 JSON"
-                      className={textarea}
+                      className="font-mono text-xs leading-5"
                       rows={4}
                       value={candidateOutput}
                       onChange={(e) => setCandidateOutput(e.target.value)}

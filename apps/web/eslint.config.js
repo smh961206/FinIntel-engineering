@@ -60,4 +60,41 @@ export default tseslint.config(
       ],
     },
   },
+
+  {
+    files: ["src/pages/**/*.tsx", "src/session/**/*.tsx"],
+    ignores: ["**/*.test.tsx", "src/pages/PromptSource.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXOpeningElement[name.name='textarea']",
+          message: "多行输入请复用 ui/textarea。语法镜像编辑器保留专用实现。",
+        },
+        {
+          selector: "JSXAttribute[name.name='role'][value.value='switch']",
+          message: "请复用 ui/switch-track 的 Switch，保持键盘和禁用行为一致。",
+        },
+        {
+          selector:
+            "JSXOpeningElement[name.name='table']:not(:has(JSXAttribute[name.name='className'][value.value=/data-table/]))",
+          message: "数据表使用 data-table 统一密度和数字样式。",
+        },
+        {
+          selector:
+            "JSXOpeningElement[name.name='table']:not(:has(JSXAttribute[name.name=/^aria-label(ledby)?$/]))",
+          message: "数据表须提供可访问名称。",
+        },
+        {
+          selector: "JSXOpeningElement[name.name='dialog']",
+          message: "使用 ui/dialog 的焦点、分区和响应式契约。",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='window'][callee.property.name=/^(alert|prompt|confirm)$/]",
+          message: "使用公共对话框和状态反馈。",
+        },
+      ],
+    },
+  },
 );

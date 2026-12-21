@@ -1,3 +1,4 @@
+import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination } from "../lib/usePagination";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -34,9 +35,8 @@ import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
-import { History, Search, X, Square } from "lucide-react";
+import { History, X, Square } from "lucide-react";
 import { PanelHeader } from "../components/PanelHeader";
-import { Input } from "../components/ui/input";
 import { platform } from "./creatorConfig";
 import {
   SessionAvatar,
@@ -409,7 +409,6 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
         )
       : pageRows;
   const records = useRef<HTMLElement>(null);
-  const search = useRef<HTMLInputElement>(null);
   const reset = () => update({ ...value, scope: null, state: "all", search: "" });
   const choose = ({ creator_id, platform }: Scope, name: string) => {
     const scope = { creator_id, platform, name };
@@ -418,10 +417,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
     records.current?.scrollIntoView({ block: "start" });
   };
   const query = value.search.trim();
-  const clearSearch = () => {
-    update({ ...value, search: "" });
-    search.current?.focus();
-  };
+
   return (
     <>
       <PageHeader description="点「场次」按博主和平台查看直播记录。" />
@@ -463,33 +459,14 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
               }
               tools={
                 <div className="relative w-full @[32rem]:w-72">
-                  <Search
-                    aria-hidden
-                    className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
-                  />
-                  <Input
-                    ref={search}
-                    aria-label="搜索直播记录"
+                  <SearchInput
+                    label="搜索直播记录"
                     placeholder="搜索标题、昵称、ID、平台、时间或状态"
                     title="搜索全部直播记录的标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
                     value={value.search}
-                    className={cn("h-9 pl-9", value.search ? "pr-9" : "pr-3")}
-                    onChange={(event) => update({ ...value, search: event.target.value })}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") clearSearch();
-                    }}
+                    onChange={(search) => update({ ...value, search })}
+                    clearLabel="清空直播搜索"
                   />
-                  {value.search && (
-                    <Button
-                      size="iconCompact"
-                      variant="ghost"
-                      aria-label="清空直播搜索"
-                      className="absolute top-0.5 right-1"
-                      onClick={clearSearch}
-                    >
-                      <X aria-hidden />
-                    </Button>
-                  )}
                 </div>
               }
             />

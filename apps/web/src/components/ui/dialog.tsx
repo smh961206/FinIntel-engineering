@@ -21,6 +21,7 @@ const dialogSizes = {
 export function DialogContent({
   className,
   children,
+  onEscapeKeyDown,
   motion = "center",
   variant = "regular",
   ...props
@@ -33,6 +34,19 @@ export function DialogContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fi-dialog-overlay fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
       <DialogPrimitive.Content
+        onEscapeKeyDown={(event) => {
+          const target = event.target;
+          if (
+            event.isComposing ||
+            (target instanceof HTMLInputElement &&
+              target.hasAttribute("data-search-field") &&
+              target.value)
+          ) {
+            event.preventDefault();
+            return;
+          }
+          onEscapeKeyDown?.(event);
+        }}
         data-variant={isRightSheet ? undefined : variant}
         className={cn(
           isRightSheet

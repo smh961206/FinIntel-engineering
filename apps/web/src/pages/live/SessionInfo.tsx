@@ -373,7 +373,7 @@ function SessionGrid({
 }
 
 const recordLinkClass =
-  "group block px-4 py-3.5 text-sm transition-colors hover:bg-surface-muted/60 focus-visible:bg-accent-soft focus-visible:-outline-offset-2";
+  "group block px-4 py-3.5 text-sm transition-colors interactive-row focus-visible:bg-accent-soft focus-visible:-outline-offset-2";
 
 export function SessionRecordRow({ session }: { session: Session }) {
   return (

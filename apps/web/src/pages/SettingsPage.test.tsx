@@ -100,3 +100,39 @@ it("专用全局设置校验金额与阶段依赖，单独保存默认值", asyn
   expect(save).toBeDisabled();
   expect(card.getByLabelText("单场预算")).toHaveValue("1.25");
 });
+
+it("设置分区保留草稿，关闭时可取消或只放弃本次编辑", async () => {
+  const user = userEvent.setup();
+  window.history.replaceState({}, "", "/settings/live-ai");
+  server.use(
+    http.get("*/api/v1/settings/live-ai", () =>
+      HttpResponse.json({
+        revision: 1,
+        settings: {
+          asr: false,
+          correction: false,
+          reading: false,
+          timeline: false,
+          summary: false,
+          session_cny: "1",
+          day_cny: "5",
+          month_cny: "20",
+        },
+      }),
+    ),
+  );
+  render(<App />);
+  const field = await screen.findByLabelText("单场预算");
+  await user.clear(field);
+  await user.type(field, "12");
+  await user.click(screen.getByRole("link", { name: "外部服务" }));
+  await user.click(await screen.findByRole("link", { name: "直播自动处理" }));
+  expect(await screen.findByLabelText("单场预算")).toHaveValue("12");
+  const close = screen.getByRole("button", { name: "关闭 系统设置" });
+  await user.click(close);
+  await user.click(await screen.findByRole("button", { name: "取消关闭" }));
+  expect(screen.getByLabelText("单场预算")).toHaveValue("12");
+  await user.click(close);
+  await user.click(await screen.findByRole("button", { name: "放弃并关闭" }));
+  expect(useLayoutStore.getState().viewStates["/settings"]?.values["live-ai-draft"]).toBe("null");
+});

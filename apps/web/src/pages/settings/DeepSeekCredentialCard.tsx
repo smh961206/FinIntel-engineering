@@ -1,3 +1,4 @@
+import { PanelHeading } from "../../components/PanelHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
@@ -130,8 +131,7 @@ export function DeepSeekCredentialCard() {
     <section className="flex items-center justify-between gap-3 py-4">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <KeyRound aria-hidden className="size-4 text-accent" />
-          <h2 className="text-sm font-semibold">DeepSeek 密钥</h2>
+          <PanelHeading icon={KeyRound}>DeepSeek 密钥</PanelHeading>
           {state && (
             <StatusBadge tone={loaded ? "success" : "warning"}>
               {!state.credential_configured

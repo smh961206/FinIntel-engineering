@@ -30,7 +30,7 @@ export function TaskColumns({ grouped = false }: { grouped?: boolean } = {}) {
     <div
       aria-hidden
       className={cn(
-        "column-heading hidden gap-3 bg-surface-muted px-5 py-2.5 text-xs font-medium text-secondary @[920px]:grid @[920px]:gap-x-2.5",
+        "column-heading hidden gap-3 bg-surface-muted px-4 py-2.5 text-xs font-medium text-secondary @[920px]:grid @[920px]:gap-x-2.5",
         desktopColumns(grouped),
       )}
     >
@@ -252,7 +252,7 @@ function TaskRow({
       to={"/tasks/" + task.id}
       title={grouped ? [title, subject, source].filter(Boolean).join(" · ") : undefined}
       className={cn(
-        "group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors hover:bg-surface-muted/65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5 @[920px]:gap-x-2.5",
+        "group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors interactive-row focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent @[920px]:gap-x-2.5",
         grouped &&
           "@[600px]:@max-[920px]:grid-cols-[10rem_minmax(0,1fr)_auto_1rem] @[600px]:@max-[920px]:gap-y-1",
         desktopColumns(grouped),
@@ -360,7 +360,7 @@ function TaskGroupHeader({
       type="button"
       aria-expanded={expanded}
       onClick={toggle}
-      className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 bg-surface-muted/65 px-4 py-3 text-left text-sm hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5"
+      className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 bg-surface-muted/65 px-4 py-3 text-left text-sm hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
     >
       <ChevronRight
         aria-hidden

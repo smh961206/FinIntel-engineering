@@ -5,19 +5,33 @@ import { ReadFailure } from "./ReadFailure";
 
 export function EmptyState({
   title,
+  compact = false,
   description,
   action,
 }: {
-  title: string;
-  description: string;
+  title: React.ReactNode;
+  compact?: boolean;
+  description?: React.ReactNode;
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-52 flex-col items-center justify-center gap-3 p-6 text-center">
-      <Inbox aria-hidden="true" className="size-7 text-muted" />
+    <div
+      className={
+        compact
+          ? "flex min-h-28 flex-col items-center justify-center gap-2 p-4 text-center text-sm"
+          : "flex min-h-52 flex-col items-center justify-center gap-3 p-6 text-center"
+      }
+    >
+      <Inbox aria-hidden="true" className={compact ? "size-5 text-muted" : "size-7 text-muted"} />
       <div>
-        <h2 className="font-semibold text-ink">{title}</h2>
-        <p className="mt-1 max-w-md text-sm text-secondary">{description}</p>
+        {compact ? (
+          <p role="status" className="text-secondary">
+            {title}
+          </p>
+        ) : (
+          <h2 className="font-semibold text-ink">{title}</h2>
+        )}
+        {description && <p className="mt-1 max-w-md text-sm text-secondary">{description}</p>}
       </div>
       {action}
     </div>

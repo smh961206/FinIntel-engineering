@@ -408,7 +408,9 @@ def run_checks(
                 route.fulfill(json={"items": segments(4000), "next_cursor": None})
             else:
                 route.fulfill(json={"items": segments(80), "next_cursor": None})
-        elif path.startswith("/api/v1/contents/") and path.endswith("/timeline"):
+        elif path.startswith("/api/v1/contents/") and path.endswith(
+            ("/timeline", "/live-summary")
+        ):
             route.fulfill(status=204)
         elif path == "/api/v1/tasks":
             state["task_queries"].append(q)
@@ -523,27 +525,22 @@ def run_checks(
     expect(detail_header.get_by_text("运行中 · 已暂停")).to_be_visible()
     expect(detail_header.get_by_text("已暂停", exact=True)).to_have_count(0)
     summary = page.get_by_role("region", name="执行概况")
-    progress = summary.get_by_role("progressbar")
+    status = page.get_by_role("region", name="任务状态")
+    progress = status.get_by_role("progressbar")
+    expect(progress).to_have_attribute("aria-valuenow", "42")
     card_box = summary.bounding_box()
-    progress_box = progress.bounding_box()
-    assert card_box
-    assert progress_box
-    content_box = page.get_by_role("region", name="任务内容").bounding_box()
-    assert content_box
-    assert abs(content_box["y"] - card_box["y"]) < 2
-    outputs_box = page.get_by_role("region", name="实际处理结果").bounding_box()
-    history_box = page.get_by_role("region", name="执行记录").bounding_box()
-    assert outputs_box and history_box
-    assert outputs_box["y"] >= content_box["y"] + content_box["height"]
-    assert history_box["y"] >= card_box["y"] + card_box["height"]
-    stat_tops = [
-        summary.get_by_text(label, exact=True).bounding_box()["y"]
-        for label in ("尝试次数", "最近更新", "可调度时间")
-    ]
-    assert max(stat_tops) - min(stat_tops) < 2, stat_tops
-    gap_to_metrics = stat_tops[0] - (progress_box["y"] + progress_box["height"])
-    assert 0 <= gap_to_metrics < 40, gap_to_metrics
-    metrics["task_summary_metric_gap_px"] = round(gap_to_metrics, 1)
+    status_box = status.bounding_box()
+    expect(page.get_by_role("region", name="执行记录")).to_have_count(0)
+    assert status_box and card_box
+    assert abs(status_box["y"] - card_box["y"]) < 2
+    assert status_box["x"] + status_box["width"] <= card_box["x"]
+    expect(page.get_by_role("region", name="实际处理结果")).to_have_count(0)
+    for label in ("尝试次数", "最近更新"):
+        expect(summary.get_by_text(label, exact=True)).to_be_visible()
+    expect(summary.get_by_text("可调度时间")).to_have_count(0)
+    metrics["task_column_gap_px"] = round(
+        card_box["x"] - status_box["x"] - status_box["width"], 1
+    )
 
     page.goto(ORIGIN + "/tasks/" + state["tasks"][2]["id"])
     result = page.get_by_role("region", name="实际处理结果")
@@ -553,8 +550,7 @@ def run_checks(
     expect(page.get_by_role("progressbar")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.goto(ORIGIN + "/tasks/" + state["tasks"][3]["id"])
-    expect(result.get_by_text("本次未采纳校对修改")).to_be_visible()
-    expect(result.get_by_text("校对前后文字一致。")).to_be_visible()
+    expect(result.get_by_text("未发生修改")).to_be_visible()
     expect(result.get_by_text("继续观察量能变化。", exact=True)).to_have_count(1)
     page.goto(ORIGIN + "/tasks")
     page.get_by_label("搜索任务").fill("")
@@ -575,7 +571,7 @@ def run_checks(
     expect(dialog).to_be_hidden()
 
     page.goto(ORIGIN + "/live")
-    live = page.get_by_role("region", name="直播记录")
+    live = page.get_by_role("region", name="全部直播记录")
     expect(live.get_by_role("link").filter(has_text="正在直播场次")).to_be_visible()
     monitor_id = state["monitors"][0]["account_id"]
     status = page.get_by_test_id("monitor-status-" + monitor_id)

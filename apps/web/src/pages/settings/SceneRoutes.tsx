@@ -1,3 +1,4 @@
+import { Textarea } from "../../components/ui/textarea";
 import { PanelHeading } from "../../components/PanelHeader";
 import { ChevronRight, GitCompareArrows, Workflow, SlidersHorizontal } from "lucide-react";
 import { ServiceSearch } from "./ServiceControls";
@@ -78,11 +79,11 @@ function Comparison({ route, change }: { route: Route; change: (next: Route) => 
       />
       <div className="grid gap-2 sm:grid-cols-2">
         {(["Flash", "Pro"] as const).map((m) => (
-          <textarea
+          <Textarea
             key={m}
             aria-label={m + " 输出"}
             placeholder={m + " 输出"}
-            className="min-h-28 w-full rounded-md border border-border bg-surface p-3 text-sm placeholder:text-muted focus:border-accent/60 focus:ring-2 focus:ring-accent/15 focus:outline-none"
+            className="min-h-28"
             value={m === "Flash" ? flash : pro}
             onChange={(e) => (m === "Flash" ? setFlash : setPro)(e.target.value)}
           />

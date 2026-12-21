@@ -18,3 +18,37 @@ export function SwitchTrack({ checked }: { checked: boolean }) {
     </span>
   );
 }
+
+export function Switch({
+  label,
+  checked,
+  disabled,
+  onChange,
+  children,
+  className,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+  children?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
+      disabled={disabled}
+      className={cn(
+        "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md disabled:cursor-not-allowed disabled:opacity-50",
+        className,
+      )}
+      onClick={() => onChange(!checked)}
+    >
+      {children}
+      <SwitchTrack checked={checked} />
+    </button>
+  );
+}

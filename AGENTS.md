@@ -23,6 +23,8 @@
 - 本节是 Codex 在对话中执行提交、构建和部署时的指令约束，不是运行时强制门禁。直接由人执行 Docker 命令不受仓库文件拦截，检查到重启命令执行之间也仍可能出现新直播；需要自动阻断或绝对并发保证时，必须另行实现只读检查 CLI 与部署包装脚本，或 Collector 的运行期排空/交接机制。
 
 ## 工程执行
+
+Web 页面开发和审查遵循 [全项目界面与交互规范](docs/design/web-consistency.md)，公共组件、专用交互例外、回归命令和验收清单见该文档。
 - 小步提交。先检查已有文件和测试，提供计划、实现、测试、更新文档；不批量生成空壳或伪实现。不存在的 endpoint/数据不可用应明确报错，不用虚假成功掩盖。
 - Python: uv锁定、Ruff、mypy、pytest；TypeScript strict、pnpm锁定、ESLint/Prettier、Vitest、Playwright。边界强类型，async I/O，CPU/FFmpeg隔离，不在事务内等待外部调用。所有时间 aware UTC，业务 Asia/Shanghai，金额 Decimal。
 - 新 API 先修改/评审 OpenAPI、DTO和契约样本；生成 TS 类型，禁止手写重复类型；数据库只用 Alembic 增量，原始参考 DDL 不直接用于正式库。改 Prompt/Schema 必须同步版本、manifest、评测。旧版本兼容或显式迁移。

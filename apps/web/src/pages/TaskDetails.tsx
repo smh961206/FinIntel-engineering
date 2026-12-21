@@ -237,7 +237,7 @@ function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: 
   const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
   return (
     <details className="group min-w-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors hover:bg-surface-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors interactive-row focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
         {compact ? (
           <span className="flex flex-1 items-center gap-2 py-1 text-sm font-semibold">
             <History className="size-4 text-accent" aria-hidden />

@@ -11,6 +11,9 @@ from test_web_optimizations import fixture_state
 def selected_style(group: Locator) -> dict[str, str]:
     selected = group.get_by_role("button", pressed=True)
     expect(selected).to_have_count(1)
+    selected.evaluate(
+        "button => Promise.all(button.getAnimations().map(a=>a.finished))"
+    )
     return selected.evaluate("""button => {
       const style = getComputedStyle(button);
       const group = button.parentElement;
@@ -20,7 +23,7 @@ def selected_style(group: Locator) -> dict[str, str]:
       const accent = getComputedStyle(probe).color;
       probe.remove();
       if (style.color !== accent || group.scrollWidth > group.clientWidth + 1)
-        throw new Error(group.ariaLabel + " 选中颜色或宽度异常");
+        throw new Error(JSON.stringify([innerWidth,group.ariaLabel,style.color,accent,group.scrollWidth,group.clientWidth]));
       return {color:style.color, background:style.backgroundColor, shadow:style.boxShadow,
         height:style.height, radius:style.borderRadius, padding:style.padding, font:style.font,
         surface:getComputedStyle(group).backgroundColor};
@@ -63,6 +66,7 @@ def verify(bundle: Path) -> None:
         elif url.path in (
             "/api/v1/stream",
             content + "/timeline",
+            content + "/live-summary",
             "/favicon.ico",
             "/favicon.svg",
         ):
@@ -93,6 +97,10 @@ def verify(bundle: Path) -> None:
                         button = controls.get_by_role("button", name=name, exact=True)
                         if route == path:
                             controls.get_by_role("button", name="逐字稿").press("Home")
+                            first = controls.get_by_role("button").first
+                            expect(first).to_be_focused()
+                            if first.inner_text() == "总结":
+                                first.press("ArrowRight")
                             expect(button).to_be_focused()
                         else:
                             button.click()

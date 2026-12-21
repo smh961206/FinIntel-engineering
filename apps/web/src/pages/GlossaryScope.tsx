@@ -1,5 +1,6 @@
+import { SearchInput } from "../components/ui/search-input";
 import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, Globe2, Search, UserRound, X } from "lucide-react";
+import { Check, ChevronDown, Globe2, UserRound } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { listCreators, readCreator } from "../api/creators";
 import { Pagination } from "../components/Pagination";
@@ -17,7 +18,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
 import { InlineLoading } from "../components/ui/skeleton";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
@@ -50,30 +50,15 @@ function CreatorPicker({ owner }: { owner: string | null }) {
         <DialogTitle icon={UserRound}>选择博主</DialogTitle>
         <DialogDescription className="sr-only">选择博主后打开其专用词库。</DialogDescription>
         <div className="relative mt-3">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted"
-          />
-          <Input
-            autoFocus
-            className="px-9"
-            aria-label="搜索博主"
+          <SearchInput
+            label="搜索博主"
             placeholder="搜索名称、抖音号或 UID"
-            maxLength={200}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={setSearch}
+            autoFocus
+            maxLength={200}
+            clearLabel="清空博主搜索"
           />
-          {search && (
-            <Button
-              variant="ghost"
-              size="iconCompact"
-              aria-label="清空博主搜索"
-              className="absolute top-0.5 right-1"
-              onClick={() => setSearch("")}
-            >
-              <X aria-hidden />
-            </Button>
-          )}
         </div>
       </DialogHeader>
       <DialogBody key={JSON.stringify([query, pagination.page])} className="space-y-1 px-3 py-2">

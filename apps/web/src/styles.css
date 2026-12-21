@@ -380,7 +380,7 @@
 
   .surface-panel {
     border: 1px solid var(--fi-border);
-    border-radius: 8px;
+    border-radius: var(--radius-panel, 8px);
     background: var(--fi-surface);
     transition:
       background-color 180ms ease,
@@ -410,7 +410,7 @@
     }
 
     .overview-search ~ section .list-toolbar {
-      top: 3.5rem;
+      top: 3.25rem;
     }
 
     .column-heading {
@@ -601,5 +601,57 @@
       border-radius: 0;
       padding-top: env(safe-area-inset-top);
     }
+  }
+}
+
+/* M0-05 同层级的列表、表单和工作区使用相同的尺寸和反馈。 */
+@layer components {
+  .list-toolbar {
+    padding: 0.75rem 1rem;
+  }
+  .interactive-row {
+    transition: background-color 150ms ease;
+  }
+  .interactive-row:is(:hover, :focus-within) {
+    background-color: color-mix(in srgb, var(--fi-surface-muted) 65%, transparent);
+  }
+  .data-table {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  @container (width >= 42rem) {
+    .data-table thead tr th {
+      font-weight: 500;
+      padding-block: 0.625rem;
+    }
+    .data-table tbody tr td {
+      padding-block: 0.75rem;
+    }
+  }
+  .feedback-success {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--fi-success);
+    font-size: 0.8125rem;
+  }
+  .feedback-success::before {
+    content: "✓";
+  }
+}
+@layer base {
+  button:enabled,
+  summary,
+  select:enabled,
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  :is(input, textarea, select)[aria-invalid="true"] {
+    outline: 1px solid var(--fi-danger);
+    outline-offset: -1px;
+  }
+  textarea:focus-visible {
+    outline-color: var(--fi-focus);
   }
 }

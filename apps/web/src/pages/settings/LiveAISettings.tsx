@@ -1,18 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, Save, Settings2, Workflow } from "lucide-react";
-import { useState } from "react";
+import { useTabState } from "../../stores/tabState";
+import { useSaveShortcut } from "../../lib/useSaveShortcut";
 import { Link } from "react-router-dom";
 
 import { isProblemError } from "../../api/client";
 import type { Account, Creator } from "../../api/creators";
 import { getLiveAI, saveLiveAI, type LiveAI, type LiveAIPolicy } from "../../api/liveAI";
-import { CreatorSectionHeading } from "../CreatorSectionHeading";
+import { SectionHeading } from "../../components/SectionHeading";
 import { ReadFailure } from "../../components/ReadFailure";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { SegmentedControl } from "../../components/ui/segmented-control";
 import { InlineLoading } from "../../components/ui/skeleton";
-import { SwitchTrack } from "../../components/ui/switch-track";
+import { Switch } from "../../components/ui/switch-track";
 import { useSession } from "../../session/SessionProvider";
 
 const stages = [
@@ -76,6 +77,12 @@ function InheritedSummary({ value }: { value: LiveAI }) {
   );
 }
 
+function invalidBudget(value: LiveAI, key: (typeof periods)[number][0]) {
+  return (
+    !/^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$/.test(value[key]) ||
+    (value.asr && !/[1-9]/.test(value[key]))
+  );
+}
 function ProcessingFields({
   value,
   invalid,
@@ -95,15 +102,13 @@ function ProcessingFields({
           className="grid gap-x-4 gap-y-1 @[352px]/policy:grid-cols-2 @[552px]/policy:grid-cols-3 @[840px]/policy:flex @[840px]/policy:justify-between"
         >
           {stages.map(([key, name]) => (
-            <button
-              type="button"
+            <Switch
               key={key}
-              role="switch"
-              aria-label={"自动" + name}
-              aria-checked={value[key]}
+              label={"自动" + name}
               disabled={key !== "asr" && !value.asr}
+              checked={value[key]}
               className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-md px-1 whitespace-nowrap hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent @[352px]/policy:justify-start @[840px]/policy:gap-3"
-              onClick={() =>
+              onChange={() =>
                 update(
                   key === "asr" && value.asr
                     ? {
@@ -118,9 +123,8 @@ function ProcessingFields({
                 )
               }
             >
-              <SwitchTrack checked={value[key]} />
               {name}
-            </button>
+            </Switch>
           ))}
         </div>
       </div>
@@ -138,6 +142,7 @@ function ProcessingFields({
                   className="tabular-nums"
                   aria-label={name + "预算"}
                   inputMode="decimal"
+                  aria-invalid={invalidBudget(value, key)}
                   value={value[key]}
                   onChange={(event) => update({ ...value, [key]: event.target.value })}
                 />
@@ -163,13 +168,15 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
   const queryKey = ["live-ai", creatorId ?? "global"];
   const client = useQueryClient();
   const { csrfToken } = useSession();
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useTabState<Draft | null>("live-ai-draft", null);
+  const saveButton = useSaveShortcut();
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => getLiveAI(creatorId, signal),
     refetchInterval: 30000,
   });
   const save = useMutation({
+    mutationKey: ["save-draft", "live-ai-draft"],
     mutationFn: (edit: Draft) =>
       saveLiveAI(creatorId, csrfToken, edit.base, edit.inherit ? null : edit.settings),
     onSuccess: async (saved) => {
@@ -184,7 +191,7 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
     },
   });
   if (query.isPending) return <InlineLoading label="读取直播自动处理设置" />;
-  if (!query.data || query.isError)
+  if (!query.data || (query.isError && isProblemError(query.error) && query.error.forbidden))
     return (
       <ReadFailure
         name="直播自动处理设置"
@@ -196,13 +203,7 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
   const { base, inherit, settings } = edit;
   const value = inherit && "global_policy" in base ? base.global_policy.settings : settings;
   const dirty = hasChanges(edit);
-  const invalid =
-    !inherit &&
-    periods.some(
-      ([key]) =>
-        !/^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$/.test(value[key]) ||
-        (value.asr && !/[1-9]/.test(value[key])),
-    );
+  const invalid = !inherit && periods.some(([key]) => invalidBudget(value, key));
   const update = (next: Draft) => {
     save.reset();
     setDraft(hasChanges(next) ? next : null);
@@ -223,7 +224,7 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
         : null;
   return (
     <section aria-label="直播自动处理" className="@container/policy space-y-2 text-sm">
-      <CreatorSectionHeading
+      <SectionHeading
         icon={Workflow}
         title={profile ? "直播自动处理" : "全局默认设置"}
         helpLabel="直播自动处理说明"
@@ -237,7 +238,15 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
             </Link>
           </Button>
         )}
-      </CreatorSectionHeading>
+      </SectionHeading>
+      {query.isRefetchError && (
+        <ReadFailure
+          name="直播自动处理设置"
+          stale
+          retrying={query.isFetching}
+          retry={() => void query.refetch()}
+        />
+      )}
       <fieldset
         className="surface-panel min-w-0 divide-y divide-border px-3 @[740px]/policy:px-4"
         disabled={disabled || save.isPending}
@@ -305,9 +314,14 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
                 </span>
               )}
               {dirty && (
-                <Button type="button" size="compact" onClick={cancel}>
-                  取消
-                </Button>
+                <>
+                  <span className="text-xs text-warning" role="status">
+                    未保存修改
+                  </span>
+                  <Button type="button" size="compact" onClick={cancel}>
+                    取消
+                  </Button>
+                </>
               )}
               {(dirty || !inherit) && (
                 <Button
@@ -315,7 +329,8 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
                   type="button"
                   size="compact"
                   loading={save.isPending}
-                  disabled={!dirty || invalid}
+                  ref={saveButton}
+                  disabled={!dirty || invalid || query.isError}
                   onClick={() => save.mutate(edit)}
                 >
                   <Save aria-hidden />

@@ -151,7 +151,12 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
     expect(summary).not_to_be_checked()
     panel.get_by_label("单日预算").fill("20")
     check_layout("global")
-    panel.get_by_role("button", name="保存全局设置").click()
+    if width == 1440:
+        page.keyboard.press("Meta+s")
+    elif width == 768:
+        page.keyboard.press("Control+s")
+    else:
+        panel.get_by_role("button", name="保存全局设置").click()
     expect(panel.get_by_text("设置已保存")).to_be_visible()
     page.goto(ORIGIN + PROFILE)
     expect(panel.get_by_label("单日预算")).to_have_value("5")

@@ -1,3 +1,4 @@
+import { Textarea } from "../components/ui/textarea";
 import { useMutation } from "@tanstack/react-query";
 import { Braces, MessageSquareText, TestTube } from "lucide-react";
 import { PanelHeading } from "../components/PanelHeader";
@@ -70,12 +71,12 @@ export function PromptPreviewPanel({
         </PanelHeading>
         <span className="text-xs text-secondary">本地编译 · 不调用模型</span>
       </div>
-      <textarea
+      <Textarea
         aria-label="样本 JSON"
         aria-invalid={!!checked.error}
         spellCheck={false}
         rows={8}
-        className="block w-full resize-y rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm leading-6 text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent/50 aria-invalid:border-danger"
+        className="font-mono"
         value={sample}
         onChange={(event) => update(event.target.value)}
       />

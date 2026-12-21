@@ -1,3 +1,4 @@
+import { pendingDrafts } from "../stores/drafts";
 import { Skeleton } from "./ui/skeleton";
 import { PageLoading } from "./Loading";
 import { ServiceDetails } from "./ServiceDetails";
@@ -237,7 +238,18 @@ function AppTabs() {
     x: number;
     y: number;
   } | null>(null);
-  const [pendingPromptClose, setPendingPromptClose] = useState<(() => void) | null>(null);
+  const [promptOnly, setPromptOnly] = useState(false);
+  useEffect(() => {
+    function warn(event: BeforeUnloadEvent) {
+      const { tabs, viewStates } = useLayoutStore.getState();
+      if (tabs.some((tab) => pendingDrafts(viewStates[tabIdentity(tab.path)]).length))
+        event.preventDefault();
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  const [pendingTabClose, setPendingTabClose] = useState<(() => void) | null>(null);
+  const savingDraft = useIsMutating({ mutationKey: ["save-draft"] }) > 0;
   const savingPrompt = useIsMutating({ mutationKey: ["prompt-draft-save"] }) > 0;
   const [draggedTab, setDraggedTab] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ path: string; side: "before" | "after" } | null>(
@@ -356,25 +368,29 @@ function AppTabs() {
     }
   }
 
-  function confirmPromptClose(paths: string[], action: () => void) {
+  function confirmTabClose(paths: string[], action: () => void) {
     const state = useLayoutStore.getState();
-    const hasEdits = paths.some((path) => {
-      const saved = state.viewStates[tabIdentity(path)]?.values["prompt-editor"];
-      return saved !== undefined && saved !== "null";
+    const changes = paths.flatMap((path) => {
+      const id = tabIdentity(path);
+      return pendingDrafts(state.viewStates[id]).map((key) => ({ id, key }));
     });
-    if (!hasEdits) {
+    if (!changes.length) {
       action();
       return;
     }
-    if (savingPrompt) return;
+    if (savingPrompt || savingDraft) return;
+    setPromptOnly(changes.every((change) => change.key === "prompt-editor"));
     setTabMenu(null);
-    setPendingPromptClose(() => action);
+    setPendingTabClose(() => () => {
+      for (const { id, key } of changes) state.setTabValue(id, key, "null");
+      action();
+    });
   }
 
   function closeSingleTab(index: number) {
     const tab = tabs[index];
     if (!tab || tab.path === "/") return;
-    confirmPromptClose([tab.path], () => closeSingleTabConfirmed(index));
+    confirmTabClose([tab.path], () => closeSingleTabConfirmed(index));
   }
 
   function closeSingleTabConfirmed(index: number) {
@@ -400,7 +416,7 @@ function AppTabs() {
       return;
     }
     const targetPath = tabMenu.tab.path;
-    confirmPromptClose(
+    confirmTabClose(
       tabs.filter((tab) => tab.path !== targetPath).map((tab) => tab.path),
       () => closeOthersConfirmed(targetPath),
     );
@@ -420,7 +436,7 @@ function AppTabs() {
     if (tabMenu === null) {
       return;
     }
-    confirmPromptClose(
+    confirmTabClose(
       tabs.map((tab) => tab.path),
       closeAllConfirmed,
     );
@@ -657,25 +673,29 @@ function AppTabs() {
       </div>
 
       <Dialog
-        open={pendingPromptClose !== null}
+        open={pendingTabClose !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setPendingPromptClose(null);
+            setPendingTabClose(null);
             focusCurrentTab();
           }
         }}
       >
         <DialogContent variant="confirm">
           <DialogHeader>
-            <DialogTitle icon={TriangleAlert}>关闭包含未保存提示词的标签？</DialogTitle>
+            <DialogTitle icon={TriangleAlert}>
+              {promptOnly ? "关闭包含未保存提示词的标签？" : "关闭包含未保存修改的标签？"}
+            </DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>可以取消关闭并保存草稿，或确认放弃这些修改。</DialogDescription>
+            <DialogDescription>
+              取消关闭可继续编辑。放弃并关闭将清除所选标签中尚未保存的修改。
+            </DialogDescription>
           </DialogBody>
           <DialogFooter>
             <Button
               onClick={() => {
-                setPendingPromptClose(null);
+                setPendingTabClose(null);
                 focusCurrentTab();
               }}
             >
@@ -684,8 +704,8 @@ function AppTabs() {
             <Button
               variant="danger"
               onClick={() => {
-                pendingPromptClose?.();
-                setPendingPromptClose(null);
+                pendingTabClose?.();
+                setPendingTabClose(null);
               }}
             >
               放弃并关闭

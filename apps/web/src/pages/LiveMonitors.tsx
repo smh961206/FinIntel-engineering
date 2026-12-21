@@ -1,3 +1,4 @@
+import { EmptyState } from "../components/states";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { ReadFailure } from "../components/ReadFailure";
@@ -93,7 +94,7 @@ function MonitorRow({
   return (
     <div
       className={cn(
-        "group relative flex min-w-0 items-center gap-2 bg-surface px-3 @[340px]:gap-3 @[340px]:px-4 py-3 transition-colors hover:bg-surface-muted/60 focus-within:bg-surface-muted/60",
+        "group relative flex min-w-0 items-center gap-2 bg-surface px-3 @[340px]:gap-3 @[340px]:px-4 py-3 transition-colors interactive-row",
         records?.selected(m) && "bg-accent-soft hover:bg-accent-soft focus-within:bg-accent-soft",
         !records && "rounded-lg",
       )}
@@ -284,13 +285,16 @@ export function LiveMonitors({
             })}
           </div>
           {!sorted.length && (
-            <p role="status" className="p-6 text-center text-sm text-secondary">
-              {filter === "LIVE"
-                ? "暂无确认开播的账号"
-                : filter === "OFFLINE"
-                  ? "暂无未开播的账号"
-                  : "暂无状态未知的账号"}
-            </p>
+            <EmptyState
+              compact
+              title={
+                filter === "LIVE"
+                  ? "暂无确认开播的账号"
+                  : filter === "OFFLINE"
+                    ? "暂无未开播的账号"
+                    : "暂无状态未知的账号"
+              }
+            />
           )}
           <Pagination sticky {...pagination.controls} />
         </>

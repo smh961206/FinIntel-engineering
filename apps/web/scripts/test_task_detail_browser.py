@@ -126,6 +126,7 @@ def verify(browser, width, height):
         elif path in (
             "/api/v1/stream",
             contents + "/timeline",
+            contents + "/live-summary",
             "/favicon.ico",
             "/favicon.svg",
         ):

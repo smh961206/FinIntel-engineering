@@ -1,10 +1,12 @@
+import { EmptyState } from "../components/states";
+import { SearchInput } from "../components/ui/search-input";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, cursorPageItems } from "../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { UserPlus, ChevronRight, Plus, UsersRound, Search, X, Check, Radio } from "lucide-react";
+import { UserPlus, ChevronRight, Plus, UsersRound, Check, Radio } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isProblemError } from "../api/client";
@@ -207,7 +209,7 @@ function CreatorRow({ row, accounts }: { row: Creator; accounts: Account[] | und
     <article
       aria-label={row.name}
       className={cn(
-        "group relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 px-4 text-sm transition-colors hover:bg-surface-muted/70 sm:px-5 @max-[740px]:pt-4",
+        "group relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 px-4 text-sm transition-colors interactive-row @max-[740px]:pt-4",
         columns,
       )}
     >
@@ -337,7 +339,7 @@ export function CreatorDirectory({
         <PanelTitle icon={UsersRound} title="博主列表" />
         <div
           ref={measureToolbar}
-          className="list-toolbar flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5"
+          className="list-toolbar flex flex-wrap items-center justify-between gap-3"
         >
           <span className="sr-only" aria-live="polite" aria-busy={list.isPending}>
             本页 {rows.length} 项
@@ -349,28 +351,12 @@ export function CreatorDirectory({
             onChange={setFilter}
           />
           <div className="relative w-full @[700px]:w-72">
-            <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
-            <Input
-              className="px-9"
-              aria-label="搜索博主"
+            <SearchInput
+              label="搜索博主"
               placeholder="搜索名称、抖音号或 UID"
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !event.nativeEvent.isComposing) setSearch("");
-              }}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={setSearch}
             />
-            {search ? (
-              <Button
-                variant="ghost"
-                size="iconCompact"
-                aria-label="清空搜索"
-                className="absolute top-0.5 right-1"
-                onClick={() => setSearch("")}
-              >
-                <X aria-hidden />
-              </Button>
-            ) : null}
           </div>
         </div>
         {list.isError && !list.isFetchNextPageError && (
@@ -388,7 +374,7 @@ export function CreatorDirectory({
           <div
             aria-hidden
             className={cn(
-              "column-heading hidden gap-3 border-t border-border bg-surface-muted px-5 py-3 text-xs font-medium text-secondary @[740px]:grid",
+              "column-heading hidden gap-3 border-t border-border bg-surface-muted px-4 py-2.5 text-xs font-medium text-secondary @[740px]:grid",
               columns,
             )}
           >
@@ -400,33 +386,33 @@ export function CreatorDirectory({
         <div className="divide-y divide-border border-t border-border">
           {list.isPending && <RowSkeletons label="正在读取博主档案" layout="creators" rows={4} />}
           {list.isSuccess && !rows.length ? (
-            <div className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-secondary">
-              <UsersRound aria-hidden className="mb-2 size-9 text-muted" />
-              <p className="font-medium text-ink">
-                {!query &&
-                filter === "全部" &&
-                !rows.length &&
-                !list.hasNextPage &&
-                pagination.page === 0
+            <EmptyState
+              title={
+                !query && filter === "全部" && !list.hasNextPage && pagination.page === 0
                   ? "还没有博主档案"
-                  : "没有匹配的博主"}
-              </p>
-              {list.hasNextPage ? (
-                <p>本页没有匹配结果，可以查看下一页。</p>
-              ) : !query && filter === "全部" && !rows.length && pagination.page === 0 ? (
-                <p>点击右上角「添加博主」，再绑定平台账号。</p>
-              ) : (
-                <Button
-                  size="compact"
-                  onClick={() => {
-                    setSearch("");
-                    setFilter("全部");
-                  }}
-                >
-                  清除筛选
-                </Button>
-              )}
-            </div>
+                  : "没有匹配的博主"
+              }
+              description={
+                list.hasNextPage
+                  ? "本页没有匹配结果，可以查看下一页。"
+                  : !query && filter === "全部" && pagination.page === 0
+                    ? "点击右上角「添加博主」，再绑定平台账号。"
+                    : null
+              }
+              action={
+                !list.hasNextPage && (query || filter !== "全部" || pagination.page !== 0) ? (
+                  <Button
+                    size="compact"
+                    onClick={() => {
+                      setSearch("");
+                      setFilter("全部");
+                    }}
+                  >
+                    清除筛选
+                  </Button>
+                ) : null
+              }
+            />
           ) : null}
           {rows.map(({ row, accounts }) => (
             <CreatorRow key={row.id} row={row} accounts={accounts} />

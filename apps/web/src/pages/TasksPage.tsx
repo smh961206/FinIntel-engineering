@@ -1,3 +1,4 @@
+import { SearchInput } from "../components/ui/search-input";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
@@ -7,18 +8,7 @@ import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import {
-  Layers,
-  List,
-  ListChecks,
-  Pause,
-  Play,
-  Plus,
-  RotateCcw,
-  Search,
-  Square,
-  X,
-} from "lucide-react";
+import { Layers, List, ListChecks, Pause, Play, Plus, RotateCcw, Square } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -64,7 +54,6 @@ import {
   taskStateGroups,
   taskTitle,
 } from "./taskPresentation";
-import { Input } from "../components/ui/input";
 import { useLayoutStore } from "../stores/layoutStore";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
@@ -177,7 +166,7 @@ function TaskListPage() {
       <section className="surface-panel relative overflow-clip" aria-label="任务列表">
         <RefreshLine active={tasksQuery.isRefetching} />
         <PanelTitle icon={ListChecks} title="任务列表" />
-        <div ref={measureToolbar} className="list-toolbar p-4 sm:px-5">
+        <div ref={measureToolbar} className="list-toolbar">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
@@ -226,30 +215,14 @@ function TaskListPage() {
               </Select>
             </div>
             <div className="relative col-start-1 row-start-2 min-w-0 @[820px]:w-72">
-              <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
-              <Input
-                aria-label="搜索任务"
-                maxLength={200}
+              <SearchInput
+                label="搜索任务"
                 placeholder="搜索任务"
                 title="搜索任务、博主、直播标题或编号"
-                className="pl-9 pr-8"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && !event.nativeEvent.isComposing) setSearch("");
-                }}
+                onChange={setSearch}
+                maxLength={200}
               />
-              {search && (
-                <Button
-                  variant="ghost"
-                  size="iconCompact"
-                  aria-label="清空搜索"
-                  className="absolute top-0.5 right-1"
-                  onClick={() => setSearch("")}
-                >
-                  <X aria-hidden />
-                </Button>
-              )}
             </div>
           </div>
         </div>

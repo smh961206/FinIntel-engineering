@@ -1797,6 +1797,34 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    web_consistency_20261221:
+      status: mock_only
+      scope: M0-05 八阶段。Web 基础样式、共享组件、列表表格与筛选、表单与草稿保护、详情弹窗、直播工作台及提示词专业视图、浏览器回归、开发规范与静态检查。
+      evidence:
+        - AGENTS.md
+        - docs/adr/ADR-175.md
+        - docs/design/web-consistency.md
+        - apps/web/src/styles.css
+        - apps/web/src/components/SectionHeading.tsx
+        - apps/web/src/components/ui/search-input.tsx
+        - apps/web/src/components/ui/search-input.test.tsx
+        - apps/web/src/components/ui/dialog.tsx
+        - apps/web/src/components/ui/switch-track.tsx
+        - apps/web/src/components/ui/textarea.tsx
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/stores/drafts.ts
+        - apps/web/src/lib/useSaveShortcut.ts
+        - apps/web/src/pages/SettingsPage.test.tsx
+        - apps/web/eslint.config.js
+        - apps/web/scripts/check_ui.sh
+      checks:
+        - Web 目录 pnpm exec vitest run --maxWorkers=1，32 个测试文件、412 项通过，退出 0。jsdom 提示未实现 HTMLMediaElement.load，媒体能力不据此验收。
+        - pnpm exec tsc --noEmit、pnpm lint、变更文件 prettier --check、临时目录 vite build 和变更脚本 Ruff 检查通过。构建仍提示大于 500 kB 的资源块。在 ESLint 标准输入中注入反例，6 项均按预期报错。
+        - bash apps/web/scripts/check_ui.sh 最终固定版本全程退出 0，沙箱 Chrome 12 组通过。覆盖 320 至 1440 像素、浅深色、减少动效、任务与直播列表和详情、搜索、日期、分栏及长文稿、词库、外部服务、直播自动处理、提示词、读取重试和快捷保存。先前运行中改动入口造成 EOF，已完整重跑。
+      limits: 界面回归采用合成接口和本地静态包，未使用真实平台、密钥、付费服务，未验收真机或完整浏览器缩放矩阵。部署目标四类录制保护对象初检为空，无豁免。
+      release: 统一提交以暂存树 bbe8dac6 的 Web 子树构建，pnpm api:check、lint、build 通过。Chrome 测试包与发布包的入口和 38 个运行资源逐字节一致。仅切换 Web 静态入口，保留旧资源。发布前后门禁、容器 ID、HTTP 回读及入口摘要以本机 data/releases/web-bbe8dac6/publish.log 为准，回退用同目录 previous.html。
+      rollback: 无数据库和接口迁移。回退前先保存所需本地草稿，旧版忽略新增直播自动处理编辑键。
+      next: 复核 ADR-175 与真机、浏览器缩放及多浏览器表现，新增页面沿用规范并扩充对应浏览器场景。
     date_range_picker_20261221:
       status: mock_only
       scope: UI-001、UI-028、UI-032 部分场景及 BR-13。总览近期直播改用公共 DateRangePicker，沿用 shadcn/ui 的 Popover、Calendar 组合，复用主题和按钮。支持单边、同日、跨月、手输、键盘、清空和取消，确认才应用。保留标签状态和北京时间半开区间查询。
@@ -7141,6 +7169,13 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    long_live_release_20261221:
+      status: in_progress
+      evidence: [docs/development/M1-07.md, docs/adr/ADR-174.md]
+      deployment: 仅 Worker 长期模式部署健康，管理中心策略 V2、五阶段全局 V2，单场 1 元，系统日 5 月 100 元。PT-025/026/003/004/010 发布版本及 Flash 路由已实读。
+      checks: backend 下 .venv/bin/python -m pytest -q tests/test_config.py tests/test_live_policy.py tests/test_live_maintenance.py tests/test_timeline_delta.py tests/test_timeline_trigger_inputs.py 49 项及 bash scripts/test_m1_pipeline.sh --next-live-text 临时 PG17 模拟 17 项通过，退出 0。
+      protection: 部署前后四类保护对象为空，未使用豁免，其他六容器 ID 未变。126 笔历史预留均已结算，无新增费用请求。
+      remaining: 无新场次，待实播页面、模型输出、长场额度及下播报告验收。
     summary_preview_20261221:
       status: mock_only
       scope: 多引用冻结读取投影、工作台下播总结页签及独立离线预览。李大霄 53 段离线稿整理 8 章，51 个 PT-003 增量任务、2 个 PT-004 重建窗口，PT-010 标注输出校验通过。
@@ -7152,7 +7187,7 @@ tasks:
     evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
     scope: 逐字稿整场工作流、长场分层归并、单场及长期任务和工作台联调。已部署代码，第二阶段正式付费保持关闭。
     checks: 真实 Flash 仅在隔离库单场评测，详见 flash_eval_20261221。
-    remaining: ADR-172/174 正式启用复核、跨章证据覆盖、主题收束、正式模型路由验收、工作台实播定位和 AT-005。
+    remaining: ADR-172 单场模式独立复核、跨章证据覆盖、主题收束、正式模型路由验收、工作台实播定位和 AT-005。
     flash_eval_20261221:
       status: in_progress
       evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/generation.py, backend/src/finintel/timeline/transcript_final.py, backend/src/finintel/timeline/analysis.py, backend/tests/integration/test_transcript_final.py]

@@ -95,6 +95,23 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/api/v1" + task_path: task,
         attempts_path: {"items": [], "next_cursor": None},
         "/api/v1" + creator_path: creator,
+        "/api/v1" + creator_path + "/live-ai": {
+            "revision": 0,
+            "custom": None,
+            "global_policy": {
+                "revision": 1,
+                "settings": {
+                    "asr": False,
+                    "correction": False,
+                    "reading": False,
+                    "timeline": False,
+                    "summary": False,
+                    "day_cny": "0",
+                    "month_cny": "0",
+                    "session_cny": "0",
+                },
+            },
+        },
         "/api/v1" + creator_path + "/accounts": {"items": [], "next_cursor": None},
         "/api/v1/live-sessions/" + session["id"]: session,
         "/api/v1/live-sessions/" + session["id"] + "/playback": {
@@ -134,7 +151,11 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             route.fulfill(status=503, json={})
         elif path in api:
             route.fulfill(json=api[path])
-        elif path in {"/api/v1/stream", content_path + "/timeline"}:
+        elif path in {
+            "/api/v1/stream",
+            content_path + "/timeline",
+            content_path + "/live-summary",
+        }:
             route.fulfill(status=204)
         else:
             errors.append(path)
@@ -145,7 +166,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     row = page.locator('a[href="/tasks/paused-task"]')
     expect(row.get_by_text("运行中 · 已暂停", exact=True)).to_be_visible()
     expect(row.get_by_text("已暂停", exact=True)).to_have_count(0)
-    expect(row.get_by_text("2026/12/14 08:00:00", exact=True)).to_be_visible()
+    expect(row.locator("time")).to_have_text("12/14 08:00")
+    expect(row.locator("time")).to_have_attribute("title", "2026/12/14 08:00:00")
     expect(page.get_by_text("控制状态", exact=True)).to_have_count(0)
     expect(page.get_by_text("取消中", exact=True)).to_have_count(0)
     if width >= 1200:
@@ -188,7 +210,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(page.get_by_text("北京时间", exact=False)).to_have_count(0)
     failures.remove(attempts_path)
     page.get_by_role("button", name="重试执行记录").click()
-    expect(page.get_by_text("暂无执行记录", exact=True)).to_be_visible()
+    expect(page.get_by_role("region", name="执行记录")).to_have_count(0)
     expect(page.get_by_role("dialog")).to_have_count(0)
     page.get_by_test_id("platform-auth-trigger").click()
     auth = page.get_by_role("dialog", name="平台授权")

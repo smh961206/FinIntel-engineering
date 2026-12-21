@@ -1,3 +1,4 @@
+import { Textarea } from "../../components/ui/textarea";
 import { Copy, AudioLines, ClipboardClock, Ellipsis } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
@@ -103,9 +104,9 @@ export function TranscriptCopy({
               {manual !== null ? (
                 <>
                   <DialogDescription>浏览器无法直接写入剪贴板，请复制下方文字。</DialogDescription>
-                  <textarea
+                  <Textarea
                     aria-label="待复制的逐字稿"
-                    className="mt-3 h-36 w-full resize-none rounded-lg border border-border p-3 text-sm text-ink"
+                    className="mt-3 h-36 resize-none"
                     readOnly
                     ref={selectManualText}
                     value={manual}
@@ -271,7 +272,7 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
           origin={origin}
         />
       </div>
-      <div className="whitespace-pre-wrap break-words text-[length:var(--read-size)] leading-[var(--read-line)] text-zinc-700 dark:text-zinc-200">
+      <div className="whitespace-pre-wrap break-words text-[length:var(--read-size)] leading-[var(--read-line)] text-ink">
         {lines.map((line, index) => {
           const current = line.id === currentId;
           const playing = line.id === playingId;
