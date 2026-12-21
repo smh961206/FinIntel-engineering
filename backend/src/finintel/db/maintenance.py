@@ -42,7 +42,7 @@ def grant_runtime_roles(dsn: str | None = None) -> None:
 def verify_database(
     *,
     dsn: str | None = None,
-    expected_revision: str = "m102_0003",
+    expected_revision: str = "m301_0001",
     expected_business_tables: int = 82,
 ) -> None:
     with psycopg.connect(dsn or _dsn()) as connection:
@@ -128,7 +128,7 @@ def main() -> None:
         "command",
         choices=("apply-queue-schema", "grant-runtime", "verify"),
     )
-    parser.add_argument("--expected-revision", default="m102_0003")
+    parser.add_argument("--expected-revision", default="m301_0001")
     parser.add_argument("--expected-business-tables", type=int, default=82)
     args = parser.parse_args()
     if args.command == "apply-queue-schema":

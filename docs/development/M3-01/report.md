@@ -42,3 +42,34 @@
 - 七个服务均健康。Collector、Scheduler、auth-egress、DB 容器 ID 和启动时间均保持不变。
 - 正式 `/prompts`、入口 JS 和 CSS 均 HTTP 200，响应逐字节匹配构建。新增五类 API 路由确认已加载，未登录 GET 返回 401，发布/回滚无凭据 POST 返回 403。
 - 正式 Chrome 页面仍要求本地密码，登录后业务界面及真实样本评测待验收。没有执行真实付费调用、修改正在使用的提示词或触发业务重跑。
+
+## 草稿丢弃、两栏工作区和执行日志（2026-12-21，离线）
+
+本节仅指本次增量，前文正式部署记录对应更早的版本。
+
+| 验收项 | 本次验证内容 |
+|---|---|
+| AI-04、UI-018 | 已保存草稿经「版本历史」中的「···」二次确认后丢弃。接口校验会话、CSRF、ETag 和发布基线。并发重试只记一次审计。当前及历史发布版不可丢弃。默认历史、总数和编辑基线排除已丢弃项，新草稿继续递增版本号。 |
+| AI-05、UI-019 | 已丢弃正文只读可查，不能新建预览或评测、发布及回滚。已排队的合成评测仍可按原快照完成，保留历史结果。 |
+| UI-018、UI-026 | 左目录可收起，版本标记和历史按钮共用抽屉，模型变量抽屉内展开 Schema。未保存修改阻止丢弃。日志保留分页和刷新，按可用宽度切换表格或卡片，区分待对账费用，展开可见编译内容。 |
+
+涉及后端 `ai/prompt_admin.py`、`ai/prompts.py`、`ai/prompt_review.py`、数据库状态约束和版本检查，前端 `PromptsPage.tsx`、`PromptVersionSheet.tsx`、`usePromptVersions.ts`、`PromptRunsPanel.tsx`、`PromptReviewPanel.tsx` 及 API 客户端。契约、样本、生成类型、ADR-158、提示词设计及交互规范同步更新。
+
+### 验证记录
+
+在隔离源码快照中执行，使用本机已有依赖、临时数据库和合成接口。以下最终命令均退出 0。
+
+| 命令 | 证据 |
+|---|---|
+| 根目录 `bash scripts/test_m1_pipeline.sh --prompt-workspace` | 一次性 PG 17.12，升级到 `m301_0001`，82 张业务表，提示词管理、发布与丢弃、旧版服务共 3 项集成测试通过。另在空临时库执行 `alembic upgrade head`、`alembic downgrade m102_0003`、`alembic upgrade head` 通过。 |
+| backend 下 `.venv/bin/python -m pytest -q tests/test_openapi_contract.py tests/test_ai_prompts.py tests/test_database_metadata.py` | 15 项通过。改动模块、迁移和集成测试的 Ruff、mypy 检查通过。 |
+| apps/web 下 `pnpm exec vitest run src/pages/Prompt*.test.tsx --maxWorkers=1` | 12 项通过，含取消、失败重试、仅查看已丢弃项、未保存保护及日志详情。 |
+| apps/web 下 `pnpm api:check`、`pnpm build`、定向 ESLint 与 Prettier | 类型及构建通过。构建保留主包和 HLS 分块体积提示。 |
+| 根目录 `backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py` | 保留 Chrome 沙箱，浏览器请求由合成接口拦截。1440、1280、820、390、320 五种宽度验证桌面和手机交互。 |
+| backend 下依次运行 `.venv/bin/python ../scripts/validate_openapi_official.py`、`validate_runtime_contracts.py`、`validate_ai_contracts.py`、`validate_final_design.py` | OpenAPI 正式校验及静态契约检查，不代表实际业务验收。 |
+
+### 迁移、回滚及运行边界
+
+- `m301_0001` 仅扩展 `prompt_versions.state` 检查约束。正式数据库未迁移，未部署，未对实际草稿执行操作。正式更新涉及短时表锁且后端按角色校验数据库版本，须在获得正式迁移授权、重新通过录制保护门禁后协调版本。无已丢弃记录可退回旧约束。有记录时旧约束会拒绝降级，应保留新约束并向前修复。
+- 隔离测试前只读检查正式库的直播会话、监控、未结束录制及有效租约，均无保护对象，未使用申明辉豁免。未启动真实平台或付费调用。
+- 保留 M3-01 的 M2-05、AI-14、AT-011 和登录后真实环境验收。当前可独立继续 M1-02 主流程验证。

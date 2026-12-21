@@ -5746,6 +5746,13 @@ paths:
         required: false
         schema:
           type: string
+      - name: discarded_only
+        in: query
+        required: false
+        description: 为真时仅列出已丢弃草稿，默认历史和总数均排除已丢弃版本。
+        schema:
+          type: boolean
+          default: false
       responses:
         '200':
           description: Success
@@ -5918,6 +5925,67 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /prompt-versions/{id}/discard:
+    post:
+      operationId: discardPromptDraft
+      tags:
+      - prompts
+      summary: 丢弃保存的提示词草稿，保留快照和评测记录
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromptDiscardWrite'
   /prompt-versions/{id}/publish:
     post:
       operationId: publishPrompt
@@ -9849,6 +9917,7 @@ components:
           enum:
           - draft
           - published
+          - discarded
           - retired
         body:
           type: string
@@ -9957,6 +10026,15 @@ components:
         model_label: {type: string, maxLength: 128}
         max_cost_cny: {type: string}
       required: [candidate_version_id, baseline_version_id, task_code, mode]
+    PromptDiscardWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        expected_published_version_id:
+          type: string
+          format: uuid
+      required:
+      - expected_published_version_id
     PromptReleaseWrite:
       type: object
       additionalProperties: false

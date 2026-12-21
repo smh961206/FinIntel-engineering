@@ -225,7 +225,11 @@ async def build_spec(
     if index is None or baseline.versions[index].id != body.baseline_version_id:
         raise ValueError("评测场景或发布基线已变化")
     candidate = await db.get(PromptVersion, body.candidate_version_id)
-    if candidate is None or candidate.template_id != template.id or candidate.state == "published":
+    if (
+        candidate is None
+        or candidate.template_id != template.id
+        or candidate.state not in ("draft", "retired")
+    ):
         raise ValueError("请选择当前模板的草稿或历史版本")
     candidate_rows = list(baseline.versions)
     candidate_rows[index] = candidate

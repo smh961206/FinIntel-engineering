@@ -88,6 +88,13 @@ async def scenario() -> None:
             assert (
                 await client.post(path + "/versions", json=body, headers=headers)
             ).status_code == 403
+            assert (
+                await client.post(
+                    f"/prompt-versions/{base['id']}/discard",
+                    json={"expected_published_version_id": base["id"]},
+                    headers={**headers, "If-Match": base["etag"]},
+                )
+            ).status_code == 403
             client.headers.update({"X-CSRF-Token": "ok"})
             unsafe = {**body, "body": "{{ dangerous() }}"}
             assert (

@@ -634,7 +634,7 @@ class PromptVersion(Base):
         UniqueConstraint("template_id", "revision"),
         CheckConstraint("revision > 0", name="ck_prompt_revision_positive"),
         CheckConstraint(
-            "state IN ('draft','published','retired')",
+            "state IN ('draft','published','retired','discarded')",
             name="ck_prompt_version_state",
         ),
         Index(

@@ -50,6 +50,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "etag": "fixture-published",
     }
     draft: dict[str, object] | None = None
+    discarded: dict[str, object] | None = None
     review: dict[str, object] | None = None
     responses = {
         "/api/v1/session": fixtures["sessionFixture"],
@@ -69,7 +70,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     errors: list[str] = []
 
     def intercept(route: Route) -> None:
-        nonlocal draft, review
+        nonlocal draft, review, discarded
         url = urlsplit(route.request.url)
         if url.netloc != "prompts.invalid":
             route.abort()
@@ -81,7 +82,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
             route.fulfill(path=bundle / url.path[1:])
         elif url.path == "/api/v1/prompts":
             route.fulfill(
-                json={"items": [{**template, "revision": 2 if draft else 1}], "next_cursor": None}
+                json={
+                    "items": [{**template, "revision": 2 if draft else 1}],
+                    "next_cursor": None,
+                }
             )
         elif url.path == f"/api/v1/prompts/{TEMPLATE}/versions":
             if route.request.method == "POST":
@@ -98,10 +102,51 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     "etag": "fixture-draft",
                 }
                 route.fulfill(json=draft)
+            elif "discarded_only=true" in url.query:
+                route.fulfill(
+                    json={
+                        "items": [discarded] if discarded else [],
+                        "next_cursor": None,
+                    }
+                )
             else:
                 route.fulfill(
-                    json={"items": [draft, original] if draft else [original], "next_cursor": None}
+                    json={
+                        "items": [draft, original] if draft else [original],
+                        "next_cursor": None,
+                    }
                 )
+        elif url.path == f"/api/v1/prompt-versions/{DRAFT}/discard":
+            assert draft is not None
+            assert route.request.headers["if-match"] == draft["etag"]
+            assert route.request.post_data_json == {"expected_published_version_id": VERSION}
+            discarded = {**draft, "state": "discarded", "etag": "fixture-discarded"}
+            draft = None
+            route.fulfill(json={"ok": True})
+        elif url.path == f"/api/v1/prompt-versions/{DRAFT}" and discarded:
+            route.fulfill(json=discarded)
+        elif url.path == f"/api/v1/prompts/{TEMPLATE}/runs":
+            route.fulfill(
+                json={
+                    "items": [
+                        {
+                            "id": f"00000000-0000-4000-8000-{720 + i:012d}",
+                            "task_code": "PT-025",
+                            "provider": "deepseek",
+                            "model": "deepseek-flash",
+                            "state": "VALIDATED" if i != 2 else "PARTIAL",
+                            "version_id": VERSION,
+                            "revision": 1,
+                            "created_at": f"2026-12-20T17:26:{59 - i:02d}Z",
+                            "finished_at": f"2026-12-20T17:27:{20 - i:02d}Z",
+                            "cost_cny": f"0.0030{74 - i}00",
+                            "cost_unknown": i == 2,
+                            "compiled_prompt": "编译文本示例 " + "a" * 256,
+                        }
+                        for i in range(12)
+                    ]
+                }
+            )
         elif url.path == f"/api/v1/prompt-versions/{DRAFT}" and draft:
             route.fulfill(json=draft)
         elif url.path == f"/api/v1/prompts/{TEMPLATE}/preview":
@@ -163,8 +208,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     "mode": "provider",
                     "task_code": "PT-025",
                     "sample_version_ids": [VERSION],
-                    "baseline": {**side, "agent_run_id": "00000000-0000-4000-8000-000000000601"},
-                    "candidate": {**side, "agent_run_id": "00000000-0000-4000-8000-000000000602"},
+                    "baseline": {
+                        **side,
+                        "agent_run_id": "00000000-0000-4000-8000-000000000601",
+                    },
+                    "candidate": {
+                        **side,
+                        "agent_run_id": "00000000-0000-4000-8000-000000000602",
+                    },
                     "safe_to_review": True,
                 },
             }
@@ -209,6 +260,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
         expect(heading.locator('svg.text-accent[aria-hidden="true"]')).to_be_visible()
     if width >= 1280:
         expect(page.get_by_role("button", name="保存草稿")).to_be_in_viewport(ratio=1)
+        initial_width = editor.evaluate("el => el.clientWidth")
+        page.get_by_role("button", name="收起目录").click()
+        assert editor.evaluate("el => el.clientWidth") > initial_width + 200
+        page.get_by_role("button", name="展开目录").click()
+        assert editor.evaluate("el => el.clientWidth") == initial_width
     # 拉长正文后同时检查顶部页签和底部保存区。
     bounds = page.locator(".prompt-source").evaluate("""el => {
       const ws = document.querySelector('#app-workspace');
@@ -296,6 +352,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="使用帮助").click()
     expect(page.get_by_role("dialog", name="提示词工程使用帮助")).to_be_visible()
     page.keyboard.press("Escape")
+    page.get_by_role("button", name="模型与变量").click()
+    expect(page.get_by_role("dialog", name="模型与变量")).to_be_visible()
+    preview("model")
     page.get_by_role("button", name="查看输出结构").click()
     expect(page.get_by_text(original["schema_ref"])).to_be_visible()
     page.keyboard.press("Escape")
@@ -467,9 +526,47 @@ def verify(browser: Browser, width: int, height: int) -> None:
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
     page.get_by_role("button", name="提示词正文").click()
-    editor.fill("未保存文本")
+    editor.fill("暂存的本地修改")
     switch.click()
     page.get_by_role("button", name="已发布 V1").click()
+    page.get_by_role("button", name="继续编辑").click()
+    expect(editor).to_have_value("暂存的本地修改")
+    editor.fill("浏览器测试提示词")
+    page.get_by_role("button", name="执行日志").click()
+    logs = page.get_by_role("table", name="执行日志")
+    expect(logs.get_by_text("校验通过")).to_have_count(9)
+    expect(logs.get_by_text("待对账")).to_be_visible()
+    if width >= 1280:
+        expect(logs.get_by_text("执行时间", exact=True)).to_be_visible()
+    if width < 700:
+        expect(logs.get_by_text("执行时间", exact=True)).to_be_hidden()
+    if width < 1024 and search.is_visible():
+        page.get_by_role("button", name="模板目录", exact=True).click()
+        expect(search).to_be_hidden()
+    preview("runs")
+    logs.get_by_text("¥0.00307400").click()
+    expect(logs.get_by_text("编译后的提示词")).to_be_visible()
+    assert logs.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.get_by_role("button", name="版本历史").click()
+    page.get_by_role("button", name="版本 V2 的操作").click()
+    preview("history")
+    page.get_by_role("button", name="丢弃草稿", exact=True).click()
+    expect(page.get_by_role("dialog", name="丢弃草稿 V2？")).to_be_visible()
+    page.get_by_role("button", name="确认丢弃").click()
+    expect(switch).to_have_accessible_name("切换版本，当前为已发布 V1")
+    switch.click()
+    expect(page.get_by_role("button", name="草稿 V2")).to_have_count(0)
+    page.get_by_role("button", name="已丢弃", exact=True).click()
+    page.get_by_text("已丢弃 V2").click()
+    expect(page.get_by_text("浏览器测试提示词", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="提示词正文").click()
+    expect(editor).to_have_value(original["body"])
+    switch.click()
+    page.get_by_role("button", name="已发布 V1").click()
+    editor.fill("未保存文本")
+    page.get_by_role("button", name="放弃修改", exact=True).click()
     page.get_by_role("button", name="继续编辑").click()
     expect(editor).to_have_value("未保存文本")
     page.get_by_role("button", name="关闭 提示词工程").click()
@@ -479,7 +576,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
     assert not errors, errors
-    print(f"{width}×{height} 提示词编辑、双栏对比、跳转、编译、A/B、标签关闭保护及布局通过")
+    print(
+        f"{width}×{height} 两栏布局、抽屉、草稿丢弃、日志、编辑、对比、编译、A/B 和标签关闭保护通过"
+    )
     context.close()
 
 

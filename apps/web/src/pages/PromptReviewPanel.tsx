@@ -8,13 +8,11 @@ import {
   FilePenLine,
   GitCompareArrows,
   History,
-  ListChecks,
   RotateCcw,
   Send,
   Tag,
 } from "lucide-react";
 import {
-  listPromptRuns,
   listPromptTests,
   publishPrompt,
   rollbackPrompt,
@@ -420,58 +418,6 @@ export function PromptReviewPanel({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-export function PromptRunsPanel({ template }: { template: PromptTemplate }) {
-  const runs = useQuery({
-    queryKey: ["prompt-runs", template.id],
-    queryFn: ({ signal }) => listPromptRuns(template.id, signal),
-  });
-  const pagination = usePagination(runs.data?.items ?? [], "prompt.runs.page", template.id, 10);
-  return (
-    <div className="space-y-3 p-4">
-      <div className="flex items-center justify-between">
-        <PanelHeading as="h3" icon={ListChecks} className="text-sm">
-          最近执行记录
-        </PanelHeading>
-        <Button size="compact" onClick={() => void runs.refetch()} loading={runs.isFetching}>
-          刷新
-        </Button>
-      </div>
-      {runs.isPending ? (
-        <InlineLoading label="读取 AI 执行记录" />
-      ) : runs.isError ? (
-        <ReadFailure name="执行记录" retry={() => void runs.refetch()} />
-      ) : runs.data.items.length ? (
-        pagination.items.map((run) => (
-          <details key={run.id} className="rounded-md border border-border p-3">
-            <summary className="cursor-pointer flex flex-wrap items-center gap-2 text-sm">
-              <Badge>V{run.revision}</Badge>
-              <span>{run.task_code}</span>
-              <StatusBadge tone={run.state === "VALIDATED" ? "success" : "neutral"}>
-                {run.state}
-              </StatusBadge>
-              <span className="text-xs text-secondary">
-                {run.provider} · {run.model}
-              </span>
-              <span className="text-xs text-secondary">
-                {formatBeijingTime(run.created_at)} ·{" "}
-                {run.cost_unknown ? "费用待对账" : `¥${run.cost_cny}`}
-              </span>
-            </summary>
-            {run.compiled_prompt && (
-              <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-muted p-3 text-xs leading-5">
-                {run.compiled_prompt}
-              </pre>
-            )}
-          </details>
-        ))
-      ) : (
-        <p className="text-sm text-secondary">暂无实际运行记录</p>
-      )}
-      <Pagination {...pagination.controls} />
     </div>
   );
 }

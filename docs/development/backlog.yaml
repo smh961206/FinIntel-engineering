@@ -654,7 +654,7 @@ tasks:
   - M2-05
   offline_depends_on: [M3-00, M0-06]
   scope: 用户批准提前完成提示词评测、发布回滚及运行记录；现有场景优先接入，保留 M2-05 与真实质量验收门槛。
-  deliverable: 模板树、测试、版本发布、rollback、schema、A/B评测
+  deliverable: 两栏模板工作区、草稿丢弃与只读历史、测试、版本发布、回滚、Schema、A/B 评测、响应式执行日志
   acceptance:
   - AT-011
   - AI-04

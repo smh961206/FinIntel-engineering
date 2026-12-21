@@ -32,11 +32,19 @@ export async function listPromptVersions(
   id: string,
   cursor: string | undefined,
   signal: AbortSignal,
+  discardedOnly = false,
 ) {
   return required(
     (
       await api.GET("/prompts/{id}/versions", {
-        params: { path: { id }, query: { limit: 10, ...(cursor ? { cursor } : {}) } },
+        params: {
+          path: { id },
+          query: {
+            limit: 10,
+            ...(cursor ? { cursor } : {}),
+            ...(discardedOnly ? { discarded_only: true } : {}),
+          },
+        },
         signal,
       })
     ).data,
@@ -131,6 +139,25 @@ export async function testPrompt(
     (
       await api.POST("/prompts/{id}/test", {
         params: { path: { id }, header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}
+
+export async function discardPromptDraft(
+  version: PromptVersion,
+  body: ApiSchemas["PromptDiscardWrite"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/prompt-versions/{id}/discard", {
+        params: {
+          path: { id: version.id },
+          header: { ...writeHeaders(csrf, key), "If-Match": version.etag },
+        },
         body,
       })
     ).data,

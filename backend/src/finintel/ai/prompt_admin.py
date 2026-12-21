@@ -52,7 +52,7 @@ from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 
 Integration = Literal["pilot", "offline", "planned", "shared"]
-State = Literal["draft", "published", "retired"]
+State = Literal["draft", "published", "discarded", "retired"]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 Match = Annotated[str, Header(alias="If-Match")]
@@ -120,6 +120,11 @@ class Preview(BaseModel):
     system_message: str
     data_message: str
     schema_hash: str
+
+
+class DiscardWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_published_version_id: UUID
 
 
 class ReleaseWrite(BaseModel):
@@ -238,15 +243,18 @@ async def claim_receipt(
 
 
 async def lock_template_versions(
-    db: AsyncSession, version_id: UUID, match: str, expected: UUID
+    db: AsyncSession, version_id: UUID, match: str, expected: UUID, *, single_template: bool = False
 ) -> tuple[PromptTemplate, PromptVersion, list[PromptVersion]]:
     # 公共层发布与任务模板发布在同一短事务内互斥，验证证据时基线稳定。
-    await db.execute(
-        select(PromptTemplate.id)
-        .where(PromptTemplate.creator_id.is_(None))
-        .order_by(PromptTemplate.code)
-        .with_for_update()
-    )
+    targets = select(PromptTemplate.id).where(PromptTemplate.creator_id.is_(None))
+    if single_template:
+        targets = targets.where(
+            PromptTemplate.id
+            == select(PromptVersion.template_id)
+            .where(PromptVersion.id == version_id)
+            .scalar_subquery()
+        )
+    await db.execute(targets.order_by(PromptTemplate.code).with_for_update())
     version = await get_version(db, version_id)
     template = await get_template(db, version.template_id)
     versions = list(
@@ -391,7 +399,7 @@ def template_view(
 def template_query() -> Select[PromptTemplate, int, UUID]:
     revision = (
         select(func.max(PromptVersion.revision))
-        .where(PromptVersion.template_id == PromptTemplate.id)
+        .where(PromptVersion.template_id == PromptTemplate.id, PromptVersion.state != "discarded")
         .correlate(PromptTemplate)
         .scalar_subquery()
     )
@@ -449,11 +457,18 @@ def build_prompt_admin_router(
             return template_view(resources(), row[0], row[1], row[2])
 
     @router.get("/prompts/{id}/versions", operation_id="listPromptVersions")
-    async def list_versions(id: UUID, limit: Limit = 50, cursor: str | None = None) -> VersionPage:
+    async def list_versions(
+        id: UUID, limit: Limit = 50, cursor: str | None = None, discarded_only: bool = False
+    ) -> VersionPage:
         async with database.session() as db:
             await page_snapshot(db)
             template = await get_template(db, id)
-            query = select(PromptVersion).where(PromptVersion.template_id == id)
+            query = select(PromptVersion).where(
+                PromptVersion.template_id == id,
+                PromptVersion.state == "discarded"
+                if discarded_only
+                else PromptVersion.state != "discarded",
+            )
             total = await count_matches(db, query)
             if cursor is not None:
                 try:
@@ -530,7 +545,11 @@ def build_prompt_admin_router(
         async with database.session() as db:
             template = await get_template(db, id)
             candidate = await get_version(db, body.version_id)
-            if candidate.template_id != id or template.layer != "task":
+            if (
+                candidate.template_id != id
+                or template.layer != "task"
+                or candidate.state == "discarded"
+            ):
                 raise HTTPException(422, "请选择当前任务模板的版本")
         service = PromptVersionService(database, resources())
         baseline = await service.published_snapshot(template.code)
@@ -666,6 +685,46 @@ def build_prompt_admin_router(
                 )
             ).all()
             return ReviewPage(items=[review_view(row) for row in rows])
+
+    @router.post(
+        "/prompt-versions/{id}/discard", operation_id="discardPromptDraft", dependencies=writes
+    )
+    async def discard_draft(
+        id: UUID, body: DiscardWrite, idempotency_key: Key, if_match: Match
+    ) -> Ack:
+        async with UnitOfWork(database.session_factory) as uow:
+            db = uow.session
+            receipt = await claim_receipt(
+                db,
+                digest,
+                "discardPromptDraft",
+                idempotency_key,
+                f"{id}:{if_match}:{body.model_dump_json()}",
+            )
+            if receipt.response_body is not None:
+                return Ack.model_validate(receipt.response_body)
+            template, candidate, _ = await lock_template_versions(
+                db, id, if_match, body.expected_published_version_id, single_template=True
+            )
+            if candidate.state != "draft" or candidate.published_at is not None:
+                raise HTTPException(409, "只能丢弃未发布的草稿")
+            candidate.state = "discarded"
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="prompt.draft_discarded",
+                    object_id=candidate.id,
+                    changes={
+                        "template_code": template.code,
+                        "revision": candidate.revision,
+                        "published_version_id": str(body.expected_published_version_id),
+                    },
+                )
+            )
+            receipt.response_status = 200
+            receipt.response_body = Ack().model_dump(mode="json")
+            await uow.commit()
+            return Ack()
 
     @router.post("/prompt-versions/{id}/publish", operation_id="publishPrompt", dependencies=writes)
     async def publish(id: UUID, body: ReleaseWrite, idempotency_key: Key, if_match: Match) -> Ack:

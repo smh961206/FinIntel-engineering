@@ -107,6 +107,9 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   expect(
     screen.queryByText("schemas/ai/transcript-term-proposals.schema.json"),
   ).not.toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "版本历史" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "模型与变量" }));
+  expect(await screen.findByRole("dialog", { name: "模型与变量" })).toHaveTextContent("segments");
   await user.click(screen.getByRole("button", { name: "查看输出结构" }));
   expect(await screen.findByText("schemas/ai/transcript-term-proposals.schema.json")).toBeVisible();
   await user.keyboard("{Escape}");
@@ -354,11 +357,13 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   window.history.replaceState({}, "", "/prompts");
   render(<App />);
   await screen.findByRole("textbox", { name: "模板正文" }, { timeout: 5000 });
-  const timeline = within(screen.getByRole("list", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  const timeline = within(await screen.findByRole("list", { name: "版本历史" }));
   expect(timeline.getByRole("button", { name: /已发布 V1/ })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
+  await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "评测与发布" }));
   expect(await screen.findByText("暂无评测记录")).toBeVisible();
   expect(screen.queryByRole("button", { name: "新建评测" })).not.toBeInTheDocument();
@@ -390,6 +395,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "已核对");
   await user.click(within(dialog).getByRole("button", { name: "发布" }));
   await waitFor(() => expect(published).toBe(true));
+  await user.click(await screen.findByRole("button", { name: "版本历史" }));
   await user.click(await screen.findByRole("button", { name: /历史版本 V1/ }));
   const rollback = await screen.findByRole("button", { name: "回滚至此版本" });
   expect(screen.getByRole("button", { name: "新建评测" })).toBeEnabled();
@@ -402,4 +408,156 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   );
   await user.click(within(rollbackDialog).getByRole("button", { name: "确认回滚" }));
   await waitFor(() => expect(restored?.revision).toBe(3));
+});
+
+function withDraft() {
+  const template: PromptTemplate = {
+    id: "00000000-0000-4000-8000-000000000025",
+    key: "PT-025",
+    name: "实时财经逐字稿候选校对",
+    integration: "pilot",
+    revision: 3,
+    published_version_id: "00000000-0000-4000-8000-000000000225",
+  };
+  const base: PromptVersion = {
+    id: template.published_version_id ?? "",
+    template_id: template.id,
+    revision: 2,
+    state: "published",
+    body: "当前发布指令",
+    model_role: "fast",
+    schema_ref: "schemas/ai/answer.schema.json",
+    output_schema: {},
+    required_payload_keys: ["segments"],
+    allowed_modes: ["pipeline"],
+    created_at: "2026-12-21T00:00:00Z",
+    change_reason: null,
+    etag: "published",
+  };
+  const draft: PromptVersion = {
+    ...base,
+    id: "00000000-0000-4000-8000-000000000325",
+    revision: 3,
+    state: "draft",
+    body: "单独保存的测试草稿",
+    change_reason: "测试",
+    etag: "draft",
+  };
+  let discarded = false;
+  const requests: string[] = [];
+  server.use(
+    http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [template], next_cursor: null })),
+    http.get("*/api/v1/prompts/:id/versions", ({ request }) => {
+      const archived = new URL(request.url).searchParams.get("discarded_only");
+      const items = archived
+        ? discarded
+          ? [{ ...draft, state: "discarded" }]
+          : []
+        : discarded
+          ? [base]
+          : [draft, base];
+      return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
+    }),
+    http.get("*/api/v1/prompt-versions/:id", ({ params }) =>
+      HttpResponse.json(
+        params.id === draft.id ? (discarded ? { ...draft, state: "discarded" } : draft) : base,
+      ),
+    ),
+    http.post("*/api/v1/prompt-versions/:id/discard", async ({ request, params }) => {
+      expect(params.id).toBe(draft.id);
+      expect(request.headers.get("If-Match")).toBe("draft");
+      expect(request.headers.get("X-CSRF-Token")).toBeTruthy();
+      expect(await request.json()).toEqual({ expected_published_version_id: base.id });
+      requests.push(request.headers.get("Idempotency-Key") ?? "");
+      if (requests.length === 1)
+        return HttpResponse.json({ detail: "服务暂时不可用" }, { status: 503 });
+      discarded = true;
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  window.history.replaceState({}, "", "/prompts");
+  render(<App />);
+  return { base, draft, requests };
+}
+
+it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等键，成功回到发布版并可只读查看", async () => {
+  const user = userEvent.setup();
+  const { base, draft, requests } = withDraft();
+  const button = (name: string | RegExp) => screen.findByRole("button", { name });
+  await user.click(await button(/切换版本，当前为已发布 V2/));
+  expect(screen.getAllByRole("button", { name: /的操作/ })).toHaveLength(1);
+  await user.click(await button(/草稿 V3/));
+  const editor = await screen.findByRole("textbox", { name: "模板正文" });
+  await user.type(editor, "本地编辑");
+  await user.click(await button("版本历史"));
+  await user.click(await button("版本 V3 的操作"));
+  expect(await button("丢弃草稿")).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(editor).toHaveValue(draft.body + "本地编辑");
+  await user.click(await button("放弃修改"));
+  await user.click(await button("放弃修改"));
+  await user.click(await button("版本历史"));
+  await user.click(await button("版本 V3 的操作"));
+  await user.click(await button("丢弃草稿"));
+  expect(await screen.findByRole("dialog", { name: "丢弃草稿 V3？" })).toHaveTextContent(
+    draft.change_reason ?? "",
+  );
+  await user.click(await button("取消"));
+  expect(requests).toHaveLength(0);
+  await user.click(await button("丢弃草稿"));
+  await user.click(await button("确认丢弃"));
+  expect(await screen.findByText("服务暂时不可用")).toBeVisible();
+  await user.click(await button("确认丢弃"));
+  expect(await screen.findByDisplayValue(base.body)).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toBeTruthy();
+  expect(requests[1]).toBe(requests[0]);
+  await user.click(await button("版本历史"));
+  expect(screen.queryByRole("button", { name: /草稿 V3/ })).not.toBeInTheDocument();
+  await user.click(await button("已丢弃"));
+  await user.click(await screen.findByText("已丢弃 V3"));
+  expect(await screen.findByText(draft.body)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /的操作/ })).not.toBeInTheDocument();
+});
+
+it("执行日志合并模板编号，保留精确费用、未知状态、任务来源、详情和翻页", async () => {
+  const user = userEvent.setup();
+  const { base } = withDraft();
+  const runs: ApiSchemas["PromptRun"][] = Array.from({ length: 11 }, (_, i) => ({
+    id: String(i),
+    task_code: i === 1 ? "PT-026" : "PT-025",
+    provider: "deepseek",
+    model: "deepseek-flash",
+    state: i === 10 ? "NEW_STATUS" : "VALIDATED",
+    version_id: base.id,
+    revision: base.revision,
+    created_at: base.created_at,
+    finished_at: base.created_at,
+    cost_cny: "0.00307400",
+    cost_unknown: i === 1,
+    compiled_prompt: i === 0 ? "日志内编译文本" : null,
+  }));
+  let reads = 0;
+  server.use(
+    http.get("*/api/v1/prompts/:id/runs", () => {
+      reads++;
+      return HttpResponse.json({ items: runs });
+    }),
+  );
+  await user.click(await screen.findByRole("button", { name: "执行日志" }));
+  const table = within(await screen.findByRole("table", { name: "执行日志" }));
+  expect(table.getAllByText("校验通过")).toHaveLength(10);
+  expect(screen.getAllByText("PT-025")).toHaveLength(1);
+  expect(table.getByText("PT-026")).toBeVisible();
+  expect(table.getAllByText("¥0.00307400")).toHaveLength(9);
+  await user.click(table.getByText("待对账"));
+  expect(table.getByText("暂无编译后的提示词")).toBeVisible();
+  const [expand] = table.getAllByRole("button", { name: /展开 V2/ });
+  if (!expand) throw new Error("缺少执行记录展开按钮");
+  await user.click(expand);
+  expect(table.getByText("日志内编译文本")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "下一页" }));
+  expect(table.getByText("NEW_STATUS")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "刷新" }));
+  await waitFor(() => expect(reads).toBe(2));
 });

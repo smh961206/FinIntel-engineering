@@ -225,7 +225,11 @@ class PromptVersionService:
         """Append an immutable review draft within the caller's receipt transaction."""
         _reject_unsafe_template(body)
         template, versions = await self._template_and_versions(session, code, lock=True)
-        latest = max(versions, key=lambda item: item.revision, default=None)
+        latest = max(
+            (item for item in versions if item.state != "discarded"),
+            key=lambda item: item.revision,
+            default=None,
+        )
         if latest is None or latest.id != base_version_id:
             raise ResultVersionConflict("基线版本已更新，请刷新后重新编辑")
         published = next((item for item in versions if item.state == "published"), latest)
@@ -236,7 +240,7 @@ class PromptVersionService:
             _validate_output_schema(schema)
         draft = PromptVersion(
             template_id=template.id,
-            revision=latest.revision + 1,
+            revision=max(item.revision for item in versions) + 1,
             body=body,
             variables={
                 **published.variables,
@@ -271,7 +275,7 @@ class PromptVersionService:
         if version.state == "published":
             return
         if version.state != "draft":
-            raise PromptVariableError("a retired prompt version cannot be republished")
+            raise PromptVariableError("只能发布未丢弃的草稿")
         _reject_unsafe_template(version.body)
         if version.output_schema:
             _validate_output_schema(version.output_schema)
@@ -308,6 +312,8 @@ class PromptVersionService:
         versions: list[PromptVersion],
         reason: str,
     ) -> PromptVersion:
+        if target.state != "retired":
+            raise PromptVariableError("只能回滚到曾发布的历史版本")
         _reject_unsafe_template(target.body)
         if target.output_schema:
             _validate_output_schema(target.output_schema)
@@ -425,7 +431,9 @@ class PromptVersionService:
         versions = list(
             (
                 await session.execute(
-                    select(PromptVersion).where(PromptVersion.template_id == template.id)
+                    select(PromptVersion)
+                    .where(PromptVersion.template_id == template.id)
+                    .execution_options(populate_existing=lock)
                 )
             )
             .scalars()

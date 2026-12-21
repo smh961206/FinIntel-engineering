@@ -13,11 +13,12 @@ from fastapi import FastAPI
 from sqlalchemy import func, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS, build_fake_ai_stack
+from finintel.ai.errors import PromptVariableError
 from finintel.ai.prompt_admin import build_prompt_admin_router
 from finintel.ai.prompt_review import PromptReviewHandler
 from finintel.ai.prompts import PromptSeedImporter
 from finintel.ai.resources import AIResources
-from finintel.db.models import AgentRun, Document, DocumentVersion, UsageLedger
+from finintel.db.models import AgentRun, AuditLog, Document, DocumentVersion, UsageLedger
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
@@ -175,7 +176,119 @@ async def scenario() -> None:
             after = await stack.prompts.published_snapshot("PT-020")
             assert after.task.body == original.task.body
             assert after.task.id != original.task.id
+            # 已排队的评测保留快照。丢弃后不能再创建新评测、发布或回滚该版本。
+            published = (await client.get(path + "/versions")).json()["items"][0]
+            for protected in [published, retired]:
+                refused = await client.post(
+                    f"/prompt-versions/{protected['id']}/discard",
+                    headers={**key(), "If-Match": protected["etag"]},
+                    json={"expected_published_version_id": published["id"]},
+                )
+                assert refused.status_code == 409
+            write = {
+                "base_version_id": published["id"],
+                "body": "待丢弃的合成草稿",
+                "model_role": published["model_role"],
+                "schema_ref": published["schema_ref"],
+                "change_reason": "验证丢弃",
+            }
+            created_draft = await client.post(path + "/versions", json=write, headers=key())
+            draft = created_draft.json()
+            body.update(candidate_version_id=draft["id"], baseline_version_id=published["id"])
+            queued = await client.post(path + "/test", json=body, headers=key())
+            assert queued.status_code == 202
+            version_path = f"/prompt-versions/{draft['id']}"
+            discard = version_path + "/discard"
+            expected = {"expected_published_version_id": published["id"]}
+            headers = {**key(), "If-Match": draft["etag"]}
+            assert (
+                await client.post(discard, headers={**key(), "If-Match": "old"}, json=expected)
+            ).status_code == 412
+            assert (
+                await client.post(
+                    discard,
+                    headers={**key(), "If-Match": draft["etag"]},
+                    json={"expected_published_version_id": base["id"]},
+                )
+            ).status_code == 412
+            results = await asyncio.gather(
+                *(client.post(discard, headers=headers, json=expected) for _ in range(2))
+            )
+            assert [item.status_code for item in results] == [200, 200]
+            assert (
+                await client.post(discard, headers={**headers, **key()}, json=expected)
+            ).status_code == 412
+            assert (
+                await client.post(
+                    discard, headers=headers, json={"expected_published_version_id": base["id"]}
+                )
+            ).status_code == 409
+            visible = (await client.get(path + "/versions?limit=1")).json()
+            assert visible["items"][0] == published
+            assert visible["total_count"] == len(history) + 1
+            assert (await client.get(path)).json()["revision"] == published["revision"]
+            archived = (await client.get(path + "/versions?discarded_only=true")).json()
+            discarded = archived["items"][0]
+            assert discarded["id"] == draft["id"]
+            assert discarded["state"] == "discarded"
+            assert discarded["body"] == draft["body"]
+            assert discarded["etag"] != draft["etag"]
+            assert (await client.post(path + "/test", json=body, headers=key())).status_code == 422
+            assert (
+                await client.post(
+                    path + "/preview",
+                    headers=key(),
+                    json={"version_id": draft["id"], "payload": {}},
+                )
+            ).status_code == 422
+            frozen = (await runtime.get_task(UUID(queued.json()["task_id"]))).task
+            assert (
+                await worker.execute(
+                    task_id=frozen.id,
+                    dispatch_generation=frozen.dispatch_generation,
+                    worker_id="after-discard",
+                )
+                == "completed:SUCCESS"
+            )
+            report = (await client.get(path + "/tests")).json()["items"][0]
+            assert report["candidate_version_id"] == draft["id"]
+            assert report["result"]["safe_to_review"]
+            attempts: list[tuple[str, dict[str, object]]] = [
+                ("publish", {"test_task_ids": [str(frozen.id)], "review_note": "评测已完成"}),
+                ("rollback", {"reason": "不是历史发布版本"}),
+            ]
+            for operation, data in attempts:
+                response = await client.post(
+                    version_path + "/" + operation,
+                    headers={**key(), "If-Match": discarded["etag"]},
+                    json={**expected, **data},
+                )
+                assert response.status_code == 409
+            with pytest.raises(PromptVariableError):
+                await stack.prompts.publish(UUID(draft["id"]))
+            with pytest.raises(PromptVariableError):
+                await stack.prompts.rollback(
+                    code="PT-020", target_revision=draft["revision"], reason="测试"
+                )
+            assert (await stack.prompts.published_snapshot("PT-020")).task.id == after.task.id
+            stale = {**write, "base_version_id": draft["id"]}
+            assert (
+                await client.post(path + "/versions", json=stale, headers=key())
+            ).status_code == 409
+            saved = await client.post(path + "/versions", json=write, headers=key())
+            assert saved.json()["revision"] == draft["revision"] + 1
             async with db.session() as session:
+                assert (
+                    await session.scalar(
+                        select(func.count())
+                        .select_from(AuditLog)
+                        .where(
+                            AuditLog.operation == "prompt.draft_discarded",
+                            AuditLog.object_id == UUID(draft["id"]),
+                        )
+                    )
+                    == 1
+                )
                 assert await session.scalar(select(func.count()).select_from(AgentRun)) == 0
                 assert await session.scalar(select(func.count()).select_from(UsageLedger)) == 0
     finally:

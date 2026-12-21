@@ -7209,6 +7209,13 @@ tasks:
       - apps/web/scripts/test_prompts_browser.py
       - apps/web/src/pages/PromptDiff.test.tsx
     verification:
+      prompt_workspace_discard: >-
+        2026-12-21 M3-01 / UI-018、UI-019、UI-026、AI-04、AI-05。丢弃草稿并保留审计及评测快照，
+        可折叠目录与主区两栏、按需抽屉、表格和卡片日志。隔离快照下 bash scripts/test_m1_pipeline.sh --prompt-workspace
+        通过临时 PG17 集成 3 项，Python 单测和契约 15 项、提示词 Vitest 12 项通过。Chrome 合成接口 1440、1280、
+        820、390、320 五种宽度通过。类型、构建、静态检查和契约记录见 M3-01/report.md。
+        Alembic m301_0001 仅在临时库验证。未部署、未迁移正式库、未操作真实草稿、无付费请求。
+        保留 M2-05、AI-14、AT-011 及正式环境验收。
       transcript_prompt_examples: >-
         2026-12-21 M3-01 / AI-05，prompts/manifest.yaml 1.3.1，PT-025 1.0.2 明确词对方向、
         重复定位与待核对条件，PT-026 1.0.1 区分必选边界、跨片续句与话题切换。

@@ -1829,6 +1829,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/prompt-versions/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 丢弃保存的提示词草稿，保留快照和评测记录 */
+        post: operations["discardPromptDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/prompt-versions/{id}/publish": {
         parameters: {
             query?: never;
@@ -3343,7 +3360,7 @@ export interface components {
             template_id: string;
             revision: number;
             /** @enum {string} */
-            state: "draft" | "published" | "retired";
+            state: "draft" | "published" | "discarded" | "retired";
             body: string;
             model_role: string;
             schema_ref: string;
@@ -3401,6 +3418,10 @@ export interface components {
             };
             model_label?: string;
             max_cost_cny?: string;
+        };
+        PromptDiscardWrite: {
+            /** Format: uuid */
+            expected_published_version_id: string;
         };
         PromptReleaseWrite: {
             /** Format: uuid */
@@ -8350,6 +8371,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
+                /** @description 为真时仅列出已丢弃草稿，默认历史和总数均排除已丢弃版本。 */
+                discarded_only?: boolean;
             };
             header?: never;
             path: {
@@ -8472,6 +8495,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PromptVersion"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    discardPromptDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptDiscardWrite"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ack"];
                 };
             };
             400: components["responses"]["HTTP400"];

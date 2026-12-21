@@ -14,6 +14,12 @@
 
 每个运行冻结 prompt version id、glossary version id、输出 schema $id/hash、model_config_snapshot、输入版本、模板编译器版本、最终请求参数；可回溯。草稿保存→变量/Schema lint→历史样本测试→人工确认→事务发布（旧版 retired）→新任务才使用。回滚生成新版本，不修改旧发布正文。模板、词库和配置改动使相应阶段复用 config_signature 变化；不重跑无关 ASR。用户编辑生成结果属于 DocumentVersion，不等同于修改 prompt。提示词测试默认不写正式情报，不改变真实知识库；付费测试照常走预算门。
 
+### 2.1 已保存草稿的丢弃（M3-01）
+
+丢弃需要确认目标版本及当前发布版。服务端锁定所属模板，核对 ETag 和发布基线，通过后将草稿状态从 `draft` 改为 `discarded`，同一事务写入幂等回执和审计。已发布版本和曾发布的 `retired` 历史版本不允许丢弃。旧请求不能覆盖新的发布结果。
+
+默认列表、总数、编辑基线和模板当前版本号忽略已丢弃项，`discarded_only=true` 可单独查询。下一次保存使用全部记录的最大版本号加一。丢弃保持正文、变量、输出契约及内容哈希不变，已冻结的评测可继续完成，费用仍按原任务处理。该版本不能再用于新评测、编译预览、发布或回滚。
+
 ## 3. 输出与来源契约
 
 模型输出是提案，JSON Schema Draft 2020-12 校验结构，Pydantic/领域校验负责语义。所有 ref 是 host 生成的短句柄，运行时解析到真实 UUID；不得相信模型生成的 UUID、时间戳、证据编号、URL。anchor_ref 必须属于本次范围，并固定 source_version、publication_version、原文定位；时间由分片/PTS映射，文本采用 Unicode code point 半开区间。引用缺失或错误时拒绝发布关键结论。输出 local_key 可用于同次操作依赖，不可作为数据库键。Markdown 从已验证结构生成，HTML 安全渲染。Schema 中金额/点位用十进制字符串转换 Decimal，禁止非有限数与隐式单位换算。
