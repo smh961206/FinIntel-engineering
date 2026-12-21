@@ -18,7 +18,7 @@ from uuid import UUID
 MODEL_REV = "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb"
 ROOT = Path(__file__).resolve().parents[1] / "data/finintel-demo"
 CACHE = ROOT / "exports/align-v2"
-GATE = """
+BUSY_SQL = """
 WITH busy AS (
  SELECT account_id FROM live_sessions WHERE state IN ('ACTIVE','SUSPECT_END','FINALIZING')
  UNION SELECT account_id FROM monitor_cursors WHERE kind='live'
@@ -27,11 +27,16 @@ WITH busy AS (
  WHERE r.ended_at IS NULL
  UNION SELECT account_id FROM recording_leases WHERE expires_at>clock_timestamp()
 )
+"""
+GATE = (
+    BUSY_SQL
+    + """
 SELECT count(*) FROM busy b LEFT JOIN platform_accounts a ON b.account_id=a.id
 LEFT JOIN creators c ON c.id=a.creator_id
 WHERE (c.name='申明辉' AND ((a.platform='bilibili' AND a.room_id='8877477')
  OR (a.platform='douyin' AND a.web_rid='15600057606'))) IS NOT TRUE
 """
+)
 SOURCE = """
 SELECT json_build_object('id',t.id,'content',t.content_id,'start',t.start_ms,'end',t.end_ms,
  'path',b.relative_path,'sha',b.sha256,'raw',r.current_version_id,
@@ -83,7 +88,7 @@ def identity(row: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()
 
 
-def pcm(row: dict[str, Any]) -> bytes:
+def verified_audio(row: dict[str, Any]) -> tuple[bytes, bytes]:
     root = (ROOT / "media/audio").resolve()
     path = (ROOT / "media" / row["path"]).resolve()
     if not path.is_relative_to(root) or path.stat().st_size > 2_000_000:
@@ -97,7 +102,11 @@ def pcm(row: dict[str, Any]) -> bytes:
         data = f.readframes(f.getnframes())
     if abs(len(data) / 32 - (row["end"] - row["start"])) > 3:
         raise ValueError("音频时长异常")
-    return data
+    return blob, data
+
+
+def pcm(row: dict[str, Any]) -> bytes:
+    return verified_audio(row)[1]
 
 
 class LocalWhisper:

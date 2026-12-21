@@ -6265,6 +6265,10 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    local_whisper_replay_cf384e91:
+      status: in_progress
+      evidence: [docs/development/M1-03/whisper-replay-20261221.md]
+      result: 38 片独立转写，7 片异常两轮复测。留出句首 13/17 唯一匹配，P95 2.882 秒。三模式仅离线复演，未达到线上替换要求。
     live_cf384e91_20261221:
       status: in_progress
       scope: 38 片真实转写及校对成功，4 条建议，未自动改稿。未验证故障恢复和逐字准确率。

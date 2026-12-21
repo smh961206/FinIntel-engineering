@@ -407,6 +407,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
+  local_whisper_replay: 真实同源音频离线对照及三种路由复演，见 docs/development/M1-03/whisper-replay-20261221.md。独立转写未通过替换条件。
   creator_live_ai: ADR-173，全局默认与博主独立策略、单场限额、同博主跨平台共享日月额度、等待恢复、跨场隔离。
   next_live_text: ADR-169，下一场校对跟随显式 ASR 授权，按实际 UUID 与已提交任务恢复。
   priority: P0
