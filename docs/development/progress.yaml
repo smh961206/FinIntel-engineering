@@ -7366,6 +7366,11 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    closed_summary_e7bef37b_20261221:
+      status: passed
+      scope: 李大霄本场下播后补算及尾段验收，未覆盖下一场自动触发
+      evidence: [docs/adr/ADR-197.md]
+      result: 472 片成功，389 非空均有校对及时间轴引用，77 个有效分段窗口版本匹配。报告 READY，因覆盖缺口为 PARTIAL_SUCCESS。12 节、292 引用、13 个检索块。仅更新 Worker 和 Web。
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]

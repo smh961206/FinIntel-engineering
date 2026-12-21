@@ -11,8 +11,8 @@ const stages: Record<Group["kind"], [Panel, string]> = {
   "live.topics": ["时间轴", "主题提取"],
 };
 const labels = {
-  FAILED: "失败",
-  PARTIAL_SUCCESS: "部分完成",
+  FAILED: "失败记录",
+  PARTIAL_SUCCESS: "部分完成记录",
   RUNNING: "处理中",
   PENDING: "等待处理",
 };
@@ -36,7 +36,13 @@ export function ReadingStatus({
           <a
             key={kind + state}
             href={"/tasks/" + task_id}
-            title={count > 1 ? "查看其中一项任务的详情" : "查看任务详情"}
+            title={
+              warning
+                ? "本场累计任务记录，包含后续已恢复的任务。点击查看任务详情"
+                : count > 1
+                  ? "查看其中一项任务的详情"
+                  : "查看任务详情"
+            }
             className={warning ? "text-warning underline underline-offset-2" : "hover:underline"}
           >
             {text}

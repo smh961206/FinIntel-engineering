@@ -1938,7 +1938,9 @@ it("分功能显示任务状态，保留已有正文，不用整场状态推断�
   };
   render(<LiveWorkbench session={detail} segments={[first]} timeline={null} />);
   expect(screen.getByText(first.text)).toBeVisible();
-  expect(screen.getByText("校对失败（2 项）")).toHaveAttribute("href", "/tasks/a");
+  const history = screen.getByText("校对失败记录（2 项）");
+  expect(history).toHaveAttribute("href", "/tasks/a");
+  expect(history).toHaveAttribute("title", expect.stringContaining("后续已恢复"));
   expect(screen.getByText("本场 AI 延迟 93.0 秒")).toBeVisible();
   expect(screen.queryByText("主题提取处理中")).toBeNull();
   await user.click(screen.getByRole("button", { name: "时间轴" }));
@@ -1963,7 +1965,7 @@ it("空稿只展示对应任务，正常延迟和整场状态不显示", () => {
     />,
   );
   expect(screen.getByText("转写等待处理")).toBeVisible();
-  expect(screen.getByText("排版部分完成")).toBeVisible();
+  expect(screen.getByText("排版部分完成记录")).toBeVisible();
   expect(screen.queryByText(/AI 延迟|本场 AI/)).toBeNull();
 });
 

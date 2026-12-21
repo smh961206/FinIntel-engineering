@@ -42,11 +42,12 @@ async def enable_standard_processing(db: AsyncSession) -> None:
     )
 
 
+SUMMARY_PREFIX = "live.ai.summary-recovery.v1."
 RECOVERY_PREFIX = "live.ai.backlog.v1."
 
 
-def monitoring_or_recovery() -> ColumnElement[bool]:
-    """限定已关场的四阶段补算授权，绑定当前账号和房间修订号，最多一天。"""
+def monitoring_or_recovery(*, summary: bool = False) -> ColumnElement[bool]:
+    """独立核验已关场的总结或前四阶段补算授权，绑定当前账号和房间修订号，最多一天。"""
     grant = aliased(Setting)
     return or_(
         PlatformAccount.live_enabled,
@@ -56,7 +57,8 @@ def monitoring_or_recovery() -> ColumnElement[bool]:
             LiveSession.ended_at.is_not(None),
             select(grant.id)
             .where(
-                grant.key == RECOVERY_PREFIX + cast(LiveSession.id, Text),
+                grant.key
+                == (SUMMARY_PREFIX if summary else RECOVERY_PREFIX) + cast(LiveSession.id, Text),
                 grant.updated_at >= LiveSession.ended_at,
                 grant.updated_at <= func.clock_timestamp(),
                 grant.updated_at > func.now() - timedelta(days=1),
@@ -112,7 +114,7 @@ def _eligible(stage: Stage) -> Select[UUID]:
             Content.archived_at.is_(None),
             Content.merged_into_id.is_(None),
             PlatformAccount.room_binding_state == "VERIFIED",
-            PlatformAccount.live_enabled if stage == "summary" else monitoring_or_recovery(),
+            monitoring_or_recovery(summary=stage == "summary"),
             LiveSession.room_id
             == case(
                 (PlatformAccount.platform == "douyin", PlatformAccount.web_rid),

@@ -57,6 +57,7 @@ from finintel.live_policy import (
     RECOVERY_PREFIX,
     STAGES,
     STANDARD_KEY,
+    SUMMARY_PREFIX,
     Admission,
     authorized_session,
     check_creator_access,
@@ -166,14 +167,35 @@ async def _closed_backlog() -> None:
                     None if stage == "summary" else session
                 )
             assert await eligible(db, session) is None
-            assert await eligible(db, session, backlog=True) == content
+            assert await eligible(db, session, backlog="timeline") == content
+            assert await eligible(db, session, backlog="summary") is None
+            summary = Setting(
+                key=SUMMARY_PREFIX + str(session),
+                value=dict(grant.value),
+                updated_at=func.clock_timestamp(),
+            )
+            grant.value = {**grant.value, "completed": True}
+            db.add(summary)
+            await db.flush()
+            await db.refresh(summary)
+            for stage in STAGES.values():
+                assert await authorized_session(db, content, stage) == (
+                    session if stage == "summary" else None
+                )
+            assert await eligible(db, session, backlog="summary") == content
+            assert await eligible(db, session, backlog="timeline") is None
+            assert await eligible(db, session) is None
+            grant.value = dict(summary.value)
             account.room_binding_revision += 1
             await db.flush()
             assert await authorized_session(db, content, "asr") is None
+            assert await authorized_session(db, content, "summary") is None
             account.room_binding_revision -= 1
+            summary.updated_at -= timedelta(days=2)
             grant.updated_at -= timedelta(days=2)
             await db.flush()
             assert await authorized_session(db, content, "timeline") is None
+            assert await authorized_session(db, content, "summary") is None
     finally:
         await database.dispose()
 

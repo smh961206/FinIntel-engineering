@@ -1,7 +1,7 @@
 """单场授权的实时增量与独立下播重建，扫描和执行都从本场重新装配输入。"""
 
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -60,7 +60,11 @@ KIND = "live.analysis"
 
 
 async def eligible(
-    db: AsyncSession, session: UUID, *, lock: bool = False, backlog: bool = False
+    db: AsyncSession,
+    session: UUID,
+    *,
+    lock: bool = False,
+    backlog: Literal["timeline", "summary"] | None = None,
 ) -> UUID | None:
     q = (
         active_session_content(session)
@@ -70,7 +74,9 @@ async def eligible(
             Creator.active,
             Creator.archived_at.is_(None),
             PlatformAccount.archived_at.is_(None),
-            monitoring_or_recovery() if backlog else PlatformAccount.live_enabled,
+            monitoring_or_recovery(summary=backlog == "summary")
+            if backlog
+            else PlatformAccount.live_enabled,
             LiveSession.room_id == func.coalesce(PlatformAccount.room_id, PlatformAccount.web_rid),
             PlatformAccount.room_binding_state == "VERIFIED",
             LiveSession.creator_id == Creator.id,
@@ -158,7 +164,12 @@ class AnalysisHandler:
         self, db: AsyncSession, session: UUID, live: bool, *, lock: bool = False
     ) -> UUID | None:
         content = await eligible(
-            db, session, lock=lock, backlog=live and self.pilot.session_id == "account"
+            db,
+            session,
+            lock=lock,
+            backlog=("timeline" if live else "summary")
+            if self.pilot.session_id == "account"
+            else None,
         )
         if (
             content
