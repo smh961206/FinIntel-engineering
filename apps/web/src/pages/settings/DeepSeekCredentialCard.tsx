@@ -148,7 +148,7 @@ export function DeepSeekCredentialCard() {
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {state && open && (
-          <DialogContent>
+          <DialogContent variant="form">
             <CredentialEditor state={state} finish={() => setOpen(false)} />
           </DialogContent>
         )}

@@ -663,7 +663,7 @@ function AppTabs() {
           }
         }}
       >
-        <DialogContent height="compact">
+        <DialogContent variant="confirm">
           <DialogHeader>
             <DialogTitle>关闭包含未保存提示词的标签？</DialogTitle>
           </DialogHeader>

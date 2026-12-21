@@ -203,7 +203,14 @@ async def scenario() -> None:
             assert (
                 await publish(0, {"disabled_service_keys": ["hithink.financial"]})
             ).status_code == 422
+            scenes = {s["code"]: s for s in state.json()["scenes"]}
+            route = {**scenes["PT-025"]["defaults"], "model": "pro", "thinking": True}
+            for code in ("PT-012", "PT-999"):
+                assert (await publish(0, {"routes": {code: route}})).status_code == 422
+            assert (await publish(0, {"routes": {"PT-025": route}})).status_code == 409
+            route["model"] = "flash"
             disabled = {
+                "routes": {"PT-025": route},
                 "a_share_provider": "tushare",
                 **policy,
                 "disabled_provider_ids": [str(real_id)],
@@ -212,6 +219,7 @@ async def scenario() -> None:
             key = str(uuid4())
             first = await publish(0, disabled, key)
             assert first.status_code == 200
+            assert first.json()["policy"]["routes"]["PT-025"] == route
             assert (await publish(0, disabled, key)).json() == first.json()
             assert (await publish(0, policy, key)).status_code == 409
             assert (await publish(0, policy)).status_code == 409

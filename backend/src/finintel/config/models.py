@@ -352,6 +352,7 @@ class DeploymentSettings(StrictModel):
     asr_rate_per_hour: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
     asr_price_version: str | None = None
     asr_preprocessing: Literal["pcm16-v1", "gain-v1"] = "pcm16-v1"
+    pro_authorized: bool = False
     correction_pilot: CorrectionPilot | None = None
     reading_layout_pilot: ReadingLayoutPilot | None = None
 
@@ -364,6 +365,7 @@ class DeploymentSettings(StrictModel):
             or self.asr_rate_per_hour
             or self.asr_price_version
             or self.asr_preprocessing != "pcm16-v1"
+            or self.pro_authorized
             or self.correction_pilot is not None
             or self.reading_layout_pilot is not None
         ):

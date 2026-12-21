@@ -1,5 +1,8 @@
 """列表全量搜索的结构化条件离线验证。"""
 
+import asyncio
+from unittest.mock import AsyncMock, Mock, patch
+
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -12,7 +15,7 @@ from finintel.live_read import (
     live_search_filter,
     session_query,
 )
-from finintel.runtime.service import task_search_filter
+from finintel.runtime.service import TaskRuntime, task_search_filter
 from finintel.search import like_pattern, search_terms
 
 
@@ -73,3 +76,18 @@ def test_task_search_correlates_content_creator_and_live_platform() -> None:
     assert "finintel.live_sessions.platform_title" in query
     assert "finintel.tasks.kind = 'live_segment.correct'" in query
     assert "finintel.platform_accounts.platform = 'bilibili'" in query
+
+
+def test_task_list_applies_search_before_pagination() -> None:
+    runtime = TaskRuntime(Mock(), limits=Mock())
+    with patch("finintel.runtime.service.UnitOfWork") as unit:
+        uow = unit.return_value.__aenter__.return_value
+        result = Mock()
+        result.scalars.return_value.all.return_value = []
+        uow.session.execute = AsyncMock(return_value=result)
+        uow.commit = AsyncMock()
+        assert asyncio.run(runtime.list_tasks(q="直播逐字稿校对 海风", limit=25)) == ([], None)
+        query = postgres(uow.session.execute.await_args.args[0])
+        assert "finintel.tasks.kind = 'live_segment.correct'" in query
+        assert "海风" in query
+        assert "LIMIT 26" in query

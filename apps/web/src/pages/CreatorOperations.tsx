@@ -146,7 +146,7 @@ export function BatchManagement({ items }: { items: Item[] }) {
       <DialogTrigger asChild>
         <Button disabled={!items.length}>批量管理</Button>
       </DialogTrigger>
-      <DialogContent className="max-w-lg">
+      <DialogContent variant="form">
         <DialogHeader>
           <DialogTitle>
             {results ? "批量操作结果" : preview ? "确认批量" + actions[mode] + "？" : "批量管理"}

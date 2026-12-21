@@ -93,7 +93,7 @@ export function TranscriptCopy({
             }
           }}
         >
-          <DialogContent height="compact" className="max-w-sm">
+          <DialogContent variant="confirm">
             <DialogHeader>
               <DialogTitle>{manual !== null ? "手动复制逐字稿" : "复制" + label}</DialogTitle>
             </DialogHeader>

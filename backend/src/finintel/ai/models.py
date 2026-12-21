@@ -185,6 +185,7 @@ class ProviderUsage(FrozenModel):
 
 
 class ChatRequest(FrozenModel):
+    thinking: bool = False
     request_key: str = Field(min_length=1, max_length=200)
     model_id: str = Field(min_length=1, max_length=200)
     messages: tuple[ChatMessage, ...]

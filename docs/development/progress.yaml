@@ -1759,6 +1759,25 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    adaptive_dialog_layout_20261221:
+      status: mock_only
+      scope: 替代同日固定高度规则。共享 Dialog 按用途设置宽度和最大高度，安全验证单独保留图片空间，手机大型表单与明细全屏。正文溢出时显示分隔线，搜索顶部稳定，支持原生校验定位与可见视口适配，左右抽屉保持全高。
+      evidence:
+        - apps/web/src/components/ui/dialog.tsx
+        - apps/web/src/styles.css
+        - apps/web/src/components/CommandPalette.tsx
+        - apps/web/src/pages/settings/ExternalServicesPage.tsx
+        - apps/web/scripts/test_glossary_browser.py
+        - apps/web/scripts/test_external_services_browser.py
+        - docs/design/ui-ux.md
+        - docs/development/backlog.yaml
+      checks:
+        - {command: "pnpm --dir apps/web build", exit_code: 0, result: "类型检查和构建通过，保留大资源块告警"}
+        - {command: "pnpm --dir apps/web lint", exit_code: 0, result: "修正视口像素字符串拼接后通过"}
+        - {command: "pnpm --dir apps/web test --maxWorkers=2", exit_code: 0, result: "27 文件 373 项通过"}
+        - {command: "backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py", exit_code: 0, result: "独立 Chrome 合成数据，修正分隔线样式优先级后 1440×900、768×1024、390×844、320×640 均通过，含短表单、360px 高视口正文滚动、恢复自然高度、校验定位、提交及搜索定位"}
+        - {command: "backend/.venv/bin/python apps/web/scripts/test_external_services_browser.py", exit_code: 0, result: "修正发布确认档位后，1440、768、390、320px 宽度的服务明细、凭据、策略编辑、发布确认及全屏布局通过，标题、正文和操作区无横向溢出"}
+      remaining: 未部署，未逐一验收全部弹窗，真机软键盘与安全区待验证。无迁移，回退共享组件、样式和调用点的弹窗参数即可。
     fixed_dialog_layout_20261221:
       status: mock_only
       scope: 用户要求所有弹窗采用固定高度，顶部和底部固定，仅中间可滚动。共享 DialogHeader、DialogBody、DialogFooter 覆盖 38 个弹窗及抽屉调用点。中心弹窗按紧凑 320px、常规 560px、大型 680px 选档，并受动态视口减 24px 约束；左右抽屉全高。表单提交、确认按钮、搜索框、独立分页和已有弹窗交互保持可达，只读内容保留关闭入口。
@@ -6509,6 +6528,11 @@ tasks:
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
     status: in_progress
+    scene_routing:
+      status: mock_only
+      evidence: [docs/adr/ADR-164.md, docs/development/M1-06/scene-routing.md]
+      scope: 26 个 PT 场景，PT-025/026 试用路由，独立 Pro 价目与部署授权、模型手动选择、参数快照、费用汇总、人工对照和按条件升级。后端 70 项及前端 3 项离线通过。
+      pending: 录制保护窗口结束后临时 PG17、浏览器验收。未经额外授权不启用真实 Pro。
     evidence: [docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
     provider_credential_groups:
       status: mock_only
@@ -6628,6 +6652,19 @@ tasks:
       - docs/ai/ai-workflows.md
   M3-00:
     status: passed
+    prompt_workspace_ui:
+      status: mock_only
+      layout_round_3: 用户确认第三轮布局优化。仅模板导航取消分页，支持分组折叠、独立滚动、搜索展开和清空恢复。顶部说明进入使用帮助，评测时仍显示发布规则。右侧收起 Schema 路径，输出结构按当前版本查看，版本历史使用时间线并保留分页。
+      layout_round_3_checks: 复跑下列命令，Vitest 4 项、ESLint、Prettier、全站 TypeScript、Vite、Ruff 及 Chrome 五种视口均退出 0。覆盖超过 10 个模板的分组、搜索和折叠恢复、帮助与输出结构弹窗、版本选择和草稿保护。前轮设置页类型错误此次未复现。仅离线构建与合成接口验证，无迁移或部署，回退 Web 即可。
+      iteration_3: 目录单行展示名称，编辑器标题和详情隐藏编号，悬停可查编号，保留编号检索。评测场景、待完成项和历史优先展示名称，未登记的历史场景回退编号。正文、JSON、日志和接口标识不变。
+      iteration_3_checks: 复跑下列 Vitest 4 项、ESLint、Prettier、Vite、Ruff 和 Chrome 五种视口均退出 0，覆盖名称、悬停标题、编号检索和评测提示。此轮 pnpm exec tsc --noEmit 两次退出 2，设置页 ServiceRuntimeConfig.tsx 第 274 行 TS2375，未改该并行工作。
+      scope: 模板目录按接入状态筛选、跨页计数、手机折叠、专注模式、正文计数与恢复原文后清除空修改。保留已有分页与草稿确认流程。
+      iteration_2: 版本标记展开历史，专注模式可选版本。编辑区 Ctrl/⌘+S 保存或定位修改说明，对比展示双侧行号。样本 JSON 预检可补齐缺失键，保存草稿保留输入，预览结果随版本隔离。收紧窄屏导航与评测表单，支持复制正文和编译消息。仅涉及 Web，无迁移，回滚前端即可。
+      verification:
+        - apps/web 下 pnpm exec vitest run src/pages/Prompt --maxWorkers=1 退出 0，4 项通过。
+        - apps/web 下 pnpm exec eslint src/pages/Prompt*.tsx、pnpm exec prettier --check src/pages/Prompt*.tsx、pnpm exec tsc --noEmit 和 pnpm exec vite build --outDir /private/tmp/finintel-prompts.bla4GY/dist 均退出 0，构建有大包提示。
+        - backend/.venv/bin/ruff check apps/web/scripts/test_prompts_browser.py 退出 0。PROMPTS_WEB_DIST=/private/tmp/finintel-prompts.bla4GY/dist backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py 退出 0，Chrome 合成接口 1440×900、1280×800、820×1024、390×844、320×700 验证目录、专注切换版本、快捷键保存、对比、缺失键补齐、模拟编译及评测、取消放弃修改、标签保护和横向溢出。
+      remaining: 未部署，未使用真实账号或模型。下一步为登录态页面复核，M3-01 真实验收门槛不变。
     scope: 已接入 AI 场景的模板目录、版本、审阅草稿、对比和离线编译预览。完整评测、发布及回滚由 M3-01 验收。
     evidence:
       - docs/adr/ADR-158.md

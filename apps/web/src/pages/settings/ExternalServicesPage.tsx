@@ -44,6 +44,8 @@ import { InlineLoading } from "../../components/ui/skeleton";
 import { cn, formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
 import { useSession } from "../../session/SessionProvider";
 import { useTabState } from "../../stores/tabState";
+import { invalidRoute } from "./sceneValidation";
+import { SceneRoutes } from "./SceneRoutes";
 import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
 import { FinancialCredential } from "./FinancialCredential";
 import { DeepSeekCredentialCard } from "./DeepSeekCredentialCard";
@@ -436,7 +438,9 @@ function ServiceDetail({
             </>
           )}
         </dl>
-        {(service.key === "deepseek.asr" || service.key === "deepseek.flash") && (
+        {(service.key === "deepseek.asr" ||
+          service.key === "deepseek.flash" ||
+          service.key === "deepseek.pro") && (
           <div className="mb-4">
             <ServiceRuntimeConfig serviceKey={service.key} />
           </div>
@@ -797,8 +801,13 @@ function PolicyWorkspace({
   const policy = draft?.policy ?? published.policy;
   const stale = draft !== null && draft.base !== published.revision;
   const moneyOk = (value: string | null) => value === null || /^\d{1,16}(\.\d{1,8})?$/.test(value);
+  const invalidScene = Object.entries(policy.routes ?? {}).find(([, r]) => invalidRoute(r));
   const canPublish =
-    !!draft && !stale && moneyOk(policy.daily_limit) && moneyOk(policy.monthly_limit);
+    !!draft &&
+    !invalidScene &&
+    !stale &&
+    moneyOk(policy.daily_limit) &&
+    moneyOk(policy.monthly_limit);
   const history = useQuery({
     queryKey: [...root, "history"],
     queryFn: ({ signal }) => loadPolicyHistory(signal),
@@ -857,10 +866,11 @@ function PolicyWorkspace({
               {draft && <StatusBadge tone="warning">未发布草稿</StatusBadge>}
             </div>
             <p className="text-xs text-secondary">
-              凭据单独保存。调整调用准入或 A 股来源后，请发布策略。
+              凭据和价格单独保存。调整模型分配、调用准入或 A 股来源后，请发布策略。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <SceneRoutes data={data} policy={policy} update={update} />
             <Button onClick={() => setStrategyOpen(true)}>
               <SlidersHorizontal aria-hidden />
               调用策略
@@ -893,6 +903,11 @@ function PolicyWorkspace({
             已发布版本发生变化，请放弃当前草稿或将历史版本载入为新草稿。
           </p>
         )}
+        {invalidScene && (
+          <p role="alert" className="text-sm text-danger">
+            {invalidScene[0]} 的模型参数或升级条件无效，请在模型分配中修改。
+          </p>
+        )}
         {draft && !moneyOk(policy.daily_limit) && (
           <p role="alert" className="mt-3 text-sm text-danger">
             日额度金额格式无效。
@@ -922,13 +937,13 @@ function PolicyWorkspace({
         }}
       >
         {detail && (
-          <DialogContent height="large" className="@container w-[min(840px,calc(100vw-24px))]">
+          <DialogContent variant="detail" className="@container">
             <ServiceDetail service={detail} data={data} policy={policy} update={update} />
           </DialogContent>
         )}
       </Dialog>
       <Dialog open={strategyOpen} onOpenChange={setStrategyOpen}>
-        <DialogContent height="large" className="@container w-[min(900px,calc(100vw-24px))]">
+        <DialogContent variant="large" className="@container">
           <DialogHeader>
             <DialogTitle>调用策略</DialogTitle>
           </DialogHeader>
@@ -946,7 +961,7 @@ function PolicyWorkspace({
         </DialogContent>
       </Dialog>
       <Dialog open={usageOpen} onOpenChange={setUsageOpen}>
-        <DialogContent height="large" className="@container w-[min(1000px,calc(100vw-24px))]">
+        <DialogContent variant="detail" className="@container">
           <UsagePanel data={data} refresh={refresh} refreshing={refreshing} />
         </DialogContent>
       </Dialog>
@@ -1008,7 +1023,7 @@ function PolicyWorkspace({
         </DialogContent>
       </Dialog>
       <Dialog open={discard} onOpenChange={setDiscard}>
-        <DialogContent height="compact" className="max-w-md">
+        <DialogContent variant="confirm">
           <DialogHeader>
             <DialogTitle>放弃未发布的策略草稿？</DialogTitle>
           </DialogHeader>
@@ -1040,7 +1055,7 @@ function PolicyWorkspace({
             if (!open) setRestore(null);
           }}
         >
-          <DialogContent height="compact" className="max-w-md">
+          <DialogContent variant="confirm">
             <DialogHeader>
               <DialogTitle>载入历史 V{restore.revision}</DialogTitle>
             </DialogHeader>
@@ -1056,7 +1071,7 @@ function PolicyWorkspace({
                 onClick={() => {
                   setDraft({
                     base: published.revision,
-                    policy: restore.policy,
+                    policy: { ...restore.policy, routes: restore.policy.routes ?? {} },
                     key: newIdempotencyKey(),
                   });
                   setRestore(null);
@@ -1074,7 +1089,7 @@ function PolicyWorkspace({
           if (!mutation.isPending) setConfirm(open);
         }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent variant="confirm">
           <DialogHeader>
             <DialogTitle>发布调用策略</DialogTitle>
           </DialogHeader>
@@ -1084,6 +1099,26 @@ function PolicyWorkspace({
             </DialogDescription>
             <div className="mt-4 space-y-1 text-sm text-secondary">
               <p>调用状态：{policy.paused ? "暂停全部" : "允许已授权调用"}</p>
+              <p>自定义模型分配 {Object.keys(policy.routes ?? {}).length} 项</p>
+              {data.scenes
+                ?.filter(
+                  (s) =>
+                    JSON.stringify(policy.routes?.[s.code]) !==
+                    JSON.stringify(published.policy.routes?.[s.code]),
+                )
+                .map((s) => {
+                  const r = policy.routes?.[s.code] ?? s.defaults;
+                  return (
+                    <p key={s.code}>
+                      {s.name} · {r.model === "pro" ? "Pro" : "Flash"}
+                      {r.upgrade_chars > 0
+                        ? " → Pro（" + String(r.upgrade_chars) + " 字符）"
+                        : ""}{" "}
+                      · 思考
+                      {r.thinking ? "开启" : "关闭"} · {r.max_tokens} Token · {r.timeout_seconds} 秒
+                    </p>
+                  );
+                })}
               <p>A 股数据源：{providerNames[policy.a_share_provider ?? data.a_share_provider]}</p>
               {published.policy.disabled_service_keys?.some(
                 (key) =>

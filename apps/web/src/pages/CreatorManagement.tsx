@@ -157,7 +157,7 @@ export function ManagementAction({
           {!account && "删除"}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent variant="form">
         <DialogHeader>
           <DialogTitle>
             {label}

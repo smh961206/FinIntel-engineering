@@ -22,8 +22,8 @@ from finintel.db.session import Database
 from finintel.secret_store.crypto import AADContext, CredentialCipher, EncryptedSecret
 from finintel.secret_store.files import read_private_text
 
-RuntimeServiceKey = Literal["deepseek.asr", "deepseek.flash"]
-SERVICE_KEYS: tuple[RuntimeServiceKey, ...] = ("deepseek.asr", "deepseek.flash")
+RuntimeServiceKey = Literal["deepseek.asr", "deepseek.flash", "deepseek.pro"]
+SERVICE_KEYS: tuple[RuntimeServiceKey, ...] = ("deepseek.asr", "deepseek.flash", "deepseek.pro")
 _PREFIX = "external_services.runtime."
 _CREDENTIAL_PREFIX = "external_services.credentials.deepseek."
 PositiveMoney = Annotated[MoneyText, Field(gt=0, max_digits=24, decimal_places=8)]
@@ -34,7 +34,7 @@ class RuntimeServiceValues(BaseModel):
     endpoint: Literal[
         "https://api.deepseek.com/v1/tools/asr", "https://api.deepseek.com/chat/completions"
     ]
-    model_id: Literal["deepseek-tools-asr", "deepseek-flash"]
+    model_id: Literal["deepseek-tools-asr", "deepseek-flash", "deepseek-v4-pro"]
     price_version: str = Field(min_length=1, max_length=128, pattern=r"^[^:\s]+$")
     rate_per_hour: PositiveMoney | None = None
     preprocessing: Literal["pcm16-v1", "gain-v1"] | None = None
@@ -60,11 +60,13 @@ class RuntimeServiceValues(BaseModel):
             or self.rate_per_hour is not None
             or self.preprocessing is not None
         ):
-            raise ValueError("Flash 配置字段不完整或接口未经批准")
+            raise ValueError("聊天配置字段不完整或接口未经批准")
         return self
 
     @property
     def service_key(self) -> RuntimeServiceKey:
+        if self.model_id == "deepseek-v4-pro":
+            return "deepseek.pro"
         return "deepseek.asr" if self.model_id == "deepseek-tools-asr" else "deepseek.flash"
 
 
@@ -118,7 +120,7 @@ class RuntimeServiceState(BaseModel):
 
 class RuntimeServiceWrite(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-    base_revision: int = Field(ge=1)
+    base_revision: int = Field(ge=0)
     values: RuntimeServiceValues
     api_key: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
 
@@ -154,7 +156,7 @@ async def latest(db: AsyncSession, key: RuntimeServiceKey) -> StoredRuntimeVersi
 
 async def loaded_revision(db: AsyncSession, key: RuntimeServiceKey) -> int | None:
     row = await _setting(db, _key(key, "loaded"))
-    return int(str(row["revision"])) if row is not None else None
+    return int(str(row["revision"])) if row and row.get("revision") else None
 
 
 async def _history(db: AsyncSession, key: RuntimeServiceKey) -> list[RuntimeServiceVersion]:
@@ -288,8 +290,12 @@ async def publish_shared_credential(
     )
 
 
-async def mark_shared_loaded(db: AsyncSession, version: SharedCredentialVersion) -> None:
+async def mark_shared_loaded(
+    db: AsyncSession, version: SharedCredentialVersion, *, pro_loaded: bool = False
+) -> None:
     await policies_lock(db, publish=True)
+    if not pro_loaded and await loaded_revision(db, "deepseek.pro"):
+        await _set(db, _key("deepseek.pro", "loaded"), {})
     await db.execute(
         update(ProviderConfig)
         .where(ProviderConfig.provider == "deepseek")
@@ -440,6 +446,8 @@ async def prepare_runtime(
         pending = {key: await pending_tasks(db, key) for key in SERVICE_KEYS}
         for key in SERVICE_KEYS:
             version = await latest(db, key)
+            if key == "deepseek.pro" and (version is None or not deployment.pro_authorized):
+                continue
             if version is None:
                 values = (
                     legacy_asr(deployment)
@@ -514,7 +522,9 @@ async def publish_runtime(
 ) -> RuntimeServiceVersion:
     await policies_lock(db, publish=True)
     previous = await latest(db, key)
-    if previous is None or previous.revision != request.base_revision:
+    if (previous is None and key != "deepseek.pro") or (
+        previous.revision if previous else 0
+    ) != request.base_revision:
         raise ValueError("配置版本已变化或尚未导入")
     if request.values.service_key != key:
         raise ValueError("服务标识与配置不一致")
@@ -522,7 +532,7 @@ async def publish_runtime(
         raise ValueError("请在 DeepSeek 统一凭据中更换 API Key")
     if await _latest_shared(db) is None:
         raise ValueError("请先完成 DeepSeek 统一凭据迁移")
-    version = _make_version(request.values, previous.revision + 1)
+    version = _make_version(request.values, request.base_revision + 1)
     await save_version(db, version)
     return public(version)
 

@@ -63,7 +63,7 @@ export function RealtimeStatus({
           <span aria-live="polite">{label}</span>
         </button>
       </DialogTrigger>
-      <DialogContent height="compact" className="max-w-sm">
+      <DialogContent variant="confirm">
         <DialogHeader>
           <DialogTitle>实时更新说明</DialogTitle>
         </DialogHeader>

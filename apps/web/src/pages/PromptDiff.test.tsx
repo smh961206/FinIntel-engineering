@@ -21,6 +21,8 @@ it("保留重复行和空行，只高亮中文段落中变化的字词", async (
     "补充",
   ]);
   expect(screen.queryByText("标题")).toBeNull();
+  expect(screen.getAllByTitle("基准行号").map((item) => item.textContent)).toEqual(["2", "", ""]);
+  expect(screen.getAllByTitle("当前行号").map((item) => item.textContent)).toEqual(["", "2", "4"]);
   await user.click(screen.getByLabelText("只看变更"));
   expect(screen.getByText("标题")).toBeVisible();
   expect(screen.getAllByText("结尾")).toHaveLength(2);

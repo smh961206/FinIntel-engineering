@@ -9836,6 +9836,7 @@ components:
           type: array
           maxItems: 100
           items: {type: string, format: uuid}
+        review_model: {type: string, enum: [flash, pro]}
         source_run_id: {type: string, format: uuid}
         envelope: {type: object, additionalProperties: true}
         baseline_output: {type: object, additionalProperties: true}
@@ -11129,7 +11130,7 @@ components:
       required: [base_revision, api_key]
     ExternalRuntimeServiceKey:
       type: string
-      enum: [deepseek.asr, deepseek.flash]
+      enum: [deepseek.asr, deepseek.flash, deepseek.pro]
     ExternalRuntimeServiceValues:
       type: object
       additionalProperties: false
@@ -11139,7 +11140,7 @@ components:
           enum: ['https://api.deepseek.com/v1/tools/asr', 'https://api.deepseek.com/chat/completions']
         model_id:
           type: string
-          enum: [deepseek-tools-asr, deepseek-flash]
+          enum: [deepseek-tools-asr, deepseek-flash, deepseek-v4-pro]
         price_version:
           type: string
           minLength: 1
@@ -11194,7 +11195,7 @@ components:
       properties:
         base_revision:
           type: integer
-          minimum: 1
+          minimum: 0
         values:
           $ref: '#/components/schemas/ExternalRuntimeServiceValues'
         api_key:
@@ -11205,10 +11206,51 @@ components:
           deprecated: true
           description: 请使用 DeepSeek 供应商统一凭据接口；单服务密钥修改会被拒绝。
       required: [base_revision, values]
+    SceneRoute:
+      type: object
+      additionalProperties: false
+      properties:
+        model: {type: string, enum: [flash, pro]}
+        thinking: {type: boolean}
+        max_tokens: {type: integer, minimum: 1, maximum: 2500}
+        timeout_seconds: {type: integer, minimum: 1, maximum: 600}
+        upgrade_chars: {type: integer, minimum: 0, maximum: 1000000}
+        comparisons:
+          type: object
+          maxProperties: 100
+          propertyNames: {pattern: '^[a-f0-9]{64}$'}
+          additionalProperties: {type: string, enum: [flash, pro, tie]}
+      required: [model, thinking, max_tokens, timeout_seconds, upgrade_chars, comparisons]
+      example: {model: flash, thinking: false, max_tokens: 2500, timeout_seconds: 45, upgrade_chars: 0, comparisons: {}}
+    ModelScene:
+      type: object
+      additionalProperties: false
+      properties:
+        code: {type: string}
+        name: {type: string}
+        integration: {type: string, enum: [pilot, offline, planned]}
+        vision: {type: boolean}
+        defaults: {$ref: '#/components/schemas/SceneRoute'}
+      required: [code, name, integration, vision, defaults]
+    SceneSpend:
+      type: object
+      additionalProperties: false
+      properties:
+        code: {type: string}
+        model: {type: string}
+        calls: {type: integer}
+        tokens: {type: integer}
+        amount: {type: string}
+        currency: {type: string}
+      required: [code, model, calls, tokens, amount, currency]
     ExternalServicePolicy:
       type: object
       additionalProperties: false
       properties:
+        routes:
+          type: object
+          maxProperties: 100
+          additionalProperties: {$ref: '#/components/schemas/SceneRoute'}
         a_share_provider:
           type: string
           enum: [hithink, tushare]
@@ -11381,6 +11423,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        scenes:
+          type: array
+          items: {$ref: '#/components/schemas/ModelScene'}
+        scene_spend:
+          type: array
+          items: {$ref: '#/components/schemas/SceneSpend'}
         catalog:
           type: array
           items:

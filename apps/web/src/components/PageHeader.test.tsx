@@ -4,7 +4,7 @@ import { App } from "../App";
 import { navigationItems } from "./navigation";
 
 it.each([...navigationItems, { path: "/notifications", title: "通知中心" }])(
-  "$title 使用带图标、标题和介绍的一级页头",
+  "$title 使用带图标、标题和说明入口的一级页头",
   async ({ path, title }) => {
     window.history.replaceState({}, "", path);
     render(<App />);
@@ -13,7 +13,11 @@ it.each([...navigationItems, { path: "/notifications", title: "通知中心" }])
     expect(main.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(heading.querySelector("svg[aria-hidden=true]")).toBeInTheDocument();
     const header = heading.closest("header");
-    expect(header?.querySelector("p")?.textContent.trim()).toBeTruthy();
+    if (path === "/prompts") {
+      expect(header).toContainElement(main.getByRole("button", { name: "使用帮助" }));
+    } else {
+      expect(header?.querySelector("p")?.textContent.trim()).toBeTruthy();
+    }
     if (path === "/creators")
       expect(header).toContainElement(main.getByRole("button", { name: "添加博主" }));
     if (path === "/") {

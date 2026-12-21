@@ -95,7 +95,7 @@ function StopRecording({ session }: { session: Session }) {
           <span className="@max-[32rem]:sr-only">停止本场录制</span>
         </Button>
       </DialogTrigger>
-      <DialogContent height="compact" className="max-w-md">
+      <DialogContent variant="confirm">
         <DialogHeader>
           <DialogTitle>停止本场录制？</DialogTitle>
         </DialogHeader>

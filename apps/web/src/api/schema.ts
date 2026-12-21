@@ -3353,6 +3353,8 @@ export interface components {
             /** @enum {string} */
             mode: "replay" | "provider";
             sample_version_ids?: string[];
+            /** @enum {string} */
+            review_model?: "flash" | "pro";
             /** Format: uuid */
             source_run_id?: string;
             envelope?: {
@@ -3822,12 +3824,12 @@ export interface components {
             api_key: string;
         };
         /** @enum {string} */
-        ExternalRuntimeServiceKey: "deepseek.asr" | "deepseek.flash";
+        ExternalRuntimeServiceKey: "deepseek.asr" | "deepseek.flash" | "deepseek.pro";
         ExternalRuntimeServiceValues: {
             /** @enum {string} */
             endpoint: "https://api.deepseek.com/v1/tools/asr" | "https://api.deepseek.com/chat/completions";
             /** @enum {string} */
-            model_id: "deepseek-tools-asr" | "deepseek-flash";
+            model_id: "deepseek-tools-asr" | "deepseek-flash" | "deepseek-v4-pro";
             price_version: string;
             rate_per_hour: string | null;
             /** @enum {string|null} */
@@ -3858,7 +3860,47 @@ export interface components {
              */
             api_key?: string | null;
         };
+        /**
+         * @example {
+         *       "model": "flash",
+         *       "thinking": false,
+         *       "max_tokens": 2500,
+         *       "timeout_seconds": 45,
+         *       "upgrade_chars": 0,
+         *       "comparisons": {}
+         *     }
+         */
+        SceneRoute: {
+            /** @enum {string} */
+            model: "flash" | "pro";
+            thinking: boolean;
+            max_tokens: number;
+            timeout_seconds: number;
+            upgrade_chars: number;
+            comparisons: {
+                [key: string]: "flash" | "pro" | "tie";
+            };
+        };
+        ModelScene: {
+            code: string;
+            name: string;
+            /** @enum {string} */
+            integration: "pilot" | "offline" | "planned";
+            vision: boolean;
+            defaults: components["schemas"]["SceneRoute"];
+        };
+        SceneSpend: {
+            code: string;
+            model: string;
+            calls: number;
+            tokens: number;
+            amount: string;
+            currency: string;
+        };
         ExternalServicePolicy: {
+            routes?: {
+                [key: string]: components["schemas"]["SceneRoute"];
+            };
             /**
              * @description A 股唯一来源。旧策略缺省沿用当前选择，首次使用部署配置。
              * @enum {string}
@@ -3935,6 +3977,8 @@ export interface components {
             created_at: string;
         };
         ExternalServicesState: {
+            scenes?: components["schemas"]["ModelScene"][];
+            scene_spend?: components["schemas"]["SceneSpend"][];
             catalog: components["schemas"]["ExternalServiceCatalogEntry"][];
             /** @enum {string} */
             a_share_provider: "hithink" | "tushare";

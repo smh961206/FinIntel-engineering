@@ -161,7 +161,7 @@ export function FinancialCredential({ service }: { service: ServiceCatalogEntry 
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {open && (
-          <DialogContent className="max-w-md" onInteractOutside={(event) => event.preventDefault()}>
+          <DialogContent variant="form" onInteractOutside={(event) => event.preventDefault()}>
             <Editor state={state} service={service} finish={() => setOpen(false)} />
           </DialogContent>
         )}

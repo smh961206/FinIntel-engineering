@@ -4,7 +4,7 @@ import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import { Pause, Play, Plus, RotateCcw, Search, Square, X } from "lucide-react";
+import { Layers, List, Pause, Play, Plus, RotateCcw, Search, Square, X } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -29,7 +29,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
-import { TaskColumns, TaskIcon, TaskRow } from "./TaskRow";
+import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import {
   TaskSummary,
   TaskContent,
@@ -50,7 +50,7 @@ import {
 } from "../components/ui/dialog";
 import {
   controlLabels,
-  sameTaskContext,
+  taskKinds,
   taskPlatform,
   taskSource,
   taskStateGroups,
@@ -105,9 +105,14 @@ function TaskListPage() {
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth(signal),
   });
+  const [grouped, setGrouped] = useTabState("tasks.grouped", true);
+  const [kind, setKind] = useTabState("tasks.kind", "");
   const [search, setSearch] = useTabState("tasks.search", "");
   const query = search.trim().toLowerCase();
-  const serverQuery = useDebouncedValue(search.trim(), 220);
+  const keyword = useDebouncedValue(search.trim(), 220);
+  // 接口按空白拆分关键词，同时检索中文类型名；本页再按 kind 排除同名标题。
+  const typePrefix = taskKinds[kind] ? `${taskKinds[kind]} ` : "";
+  const serverQuery = (typePrefix + keyword).trim().slice(0, 200);
   const tasksQuery = useInfiniteQuery({
     queryKey: [...queryKeys.tasks, "list", state, serverQuery],
     initialPageParam: null as string | null,
@@ -124,13 +129,14 @@ function TaskListPage() {
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
   const pagination = useCursorPagination(
     "tasks.page",
-    JSON.stringify([state, search]),
+    JSON.stringify([state, kind, search]),
     tasksQuery.data?.pages.length ?? 0,
     tasksQuery,
   );
   const uniqueItems = cursorPageItems(tasksQuery.data?.pages ?? [], pagination.page);
 
   const matches = uniqueItems.filter((task) => {
+    if (kind && task.kind !== kind) return false;
     const platform = task.context?.platform ?? taskPlatform(task.kind);
     const fields = [
       `#${task.id}`,
@@ -155,6 +161,7 @@ function TaskListPage() {
       .every((term) => fields.some((value) => value.toLowerCase().includes(term)));
   });
   const reset = () => {
+    setKind("");
     setSearch("");
     setStateFilter("");
   };
@@ -195,11 +202,12 @@ function TaskListPage() {
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative order-2 w-full @[700px]:w-72">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[820px]:flex @[820px]:gap-3">
+            <div className="relative row-start-2 min-w-0 @[820px]:order-last @[820px]:w-72">
               <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
               <Input
                 aria-label="搜索任务"
+                maxLength={200 - typePrefix.length}
                 placeholder="搜索任务、博主、直播标题或编号"
                 className="px-9"
                 value={search}
@@ -220,11 +228,11 @@ function TaskListPage() {
                 </Button>
               )}
             </div>
-            <div className="w-full [&>span]:w-full @[700px]:w-auto @[700px]:[&>span]:w-auto">
+            <div className="col-span-full grid min-w-0 flex-1 grid-cols-[minmax(0,4fr)_minmax(0,5fr)] gap-2 [&>span]:min-w-0 @[820px]:flex @[820px]:gap-3">
               <Select
                 id="task-state-filter"
                 aria-label="状态筛选"
-                className="w-full min-w-0 @[700px]:w-auto @[700px]:min-w-44"
+                className="w-full min-w-0 truncate @[820px]:w-36"
                 value={state}
                 onChange={(event) => setStateFilter(event.target.value as Task["state"] | "")}
               >
@@ -239,6 +247,42 @@ function TaskListPage() {
                   </optgroup>
                 ))}
               </Select>
+              <Select
+                aria-label="任务类型筛选"
+                className="w-full min-w-0 truncate @[820px]:w-48"
+                value={kind}
+                onChange={(event) => setKind(event.target.value)}
+              >
+                <option value="">全部任务类型</option>
+                {Object.entries(taskKinds).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div
+              role="group"
+              aria-label="任务视图"
+              className="col-start-2 row-start-2 flex rounded-lg bg-surface-muted p-1"
+            >
+              {(
+                [
+                  [true, "分组", Layers],
+                  [false, "平铺", List],
+                ] as const
+              ).map(([value, label, Icon]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={grouped === value}
+                  className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-ink aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
+                  onClick={() => setGrouped(value)}
+                >
+                  <Icon aria-hidden className="hidden size-3.5 @[420px]:block" />
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -267,16 +311,9 @@ function TaskListPage() {
         ) : (
           <>
             <RefreshWarning query={tasksQuery} label="任务" />
-            {matches.length > 0 && <TaskColumns />}
             <div className="divide-y divide-border border-t border-border">
-              {matches.map((task, index) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  repeated={sameTaskContext(matches[index - 1], task)}
-                />
-              ))}
-              {!matches.length && !query && !state ? (
+              <TaskRows tasks={matches} grouped={grouped} />
+              {!matches.length && !query && !state && !kind ? (
                 <EmptyState
                   title="暂无任务记录"
                   description="创建任务后，可在这里查看执行进度和结果。"
@@ -415,7 +452,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                   <span className="@max-[32rem]:sr-only">{confirmLabel}</span>
                 </Button>
               </DialogTrigger>
-              <DialogContent height="compact" className="max-w-md">
+              <DialogContent variant="confirm">
                 <DialogHeader>
                   <DialogTitle>{confirmLabel}任务？</DialogTitle>
                 </DialogHeader>

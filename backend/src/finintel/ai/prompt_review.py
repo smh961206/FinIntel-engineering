@@ -75,6 +75,9 @@ class ReviewWrite(BaseModel):
     task_code: str = Field(pattern=r"^PT-[0-9]{3}$")
     mode: Mode
     sample_version_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
+    review_model: Literal["flash", "pro"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     source_run_id: UUID | None = None
     envelope: PromptEnvelope | None = None
     baseline_output: dict[str, Any] | None = None
@@ -92,6 +95,7 @@ class ReviewWrite(BaseModel):
                 or self.candidate_output is None
                 or not self.model_label
                 or not self.model_label.strip()
+                or self.review_model is not None
                 or self.source_run_id is not None
                 or self.max_cost_cny is not None
             ):
@@ -503,7 +507,7 @@ class PromptReviewHandler:
             raise ValueError("无法精确重建历史输入，请选择其他样本")
         return AgentRequest(
             task_code=body.task_code,
-            model_role=role,
+            model_role=role + (".pro" if body.review_model == "pro" else ""),
             mode=RunMode.PIPELINE,
             envelope=envelope,
             input_version_ids=inputs,

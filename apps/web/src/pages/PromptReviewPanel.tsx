@@ -87,7 +87,15 @@ function Side({ label, side }: { label: string; side: PromptReviewSide }) {
   );
 }
 
-function ReviewList({ rows, candidate }: { rows: PromptReview[]; candidate: string }) {
+function ReviewList({
+  rows,
+  candidate,
+  tasks,
+}: {
+  rows: PromptReview[];
+  candidate: string;
+  tasks: ReadonlyMap<string, PromptTemplate>;
+}) {
   const pagination = usePagination(rows, "prompt.reviews.page", candidate, 10);
   return (
     <div className="space-y-2">
@@ -105,14 +113,14 @@ function ReviewList({ rows, candidate }: { rows: PromptReview[]; candidate: stri
             >
               {stateText[row.state] ?? row.state}
             </StatusBadge>
-            <span>{row.task_code}</span>
+            <span title={row.task_code}>{tasks.get(row.task_code)?.name ?? row.task_code}</span>
             <Badge>{row.mode === "provider" ? "真实模型" : "导入输出回放"}</Badge>
             <span className="text-xs text-secondary">{formatBeijingTime(row.created_at)}</span>
             {row.candidate_version_id === candidate && <Badge>当前候选</Badge>}
           </summary>
           {row.reason && <p className="mt-2 text-xs text-secondary">{row.reason}</p>}
           {row.result ? (
-            <div className="mt-3 grid gap-2 lg:grid-cols-2">
+            <div className="mt-3 grid gap-2 @xl:grid-cols-2">
               <Side label="发布基线 A" side={row.result.baseline} />
               <Side label="候选版本 B" side={row.result.candidate} />
             </div>
@@ -151,6 +159,7 @@ export function PromptReviewPanel({
   const [mode, setMode] = useState<"replay" | "provider">(
     template.integration === "pilot" ? "provider" : "replay",
   );
+  const [reviewModel, setReviewModel] = useState<"flash" | "pro">("flash");
   const [sourceRun, setSourceRun] = useState("");
   const [maxCost, setMaxCost] = useState("");
   const [sampleIds, setSampleIds] = useState("");
@@ -171,7 +180,8 @@ export function PromptReviewPanel({
     queryFn: ({ signal }) => listPromptSamples(template.id, taskCode, signal),
     enabled: true,
   });
-  const current = taskOptions.find((item) => item.key === taskCode);
+  const tasks = new Map(taskOptions.map((item) => [item.key, item]));
+  const current = tasks.get(taskCode);
   const taskPage = usePagination(taskOptions, "prompt.review.tasks.page", template.id, 10);
   const samplePage = usePagination(
     samples.data?.items ?? [],
@@ -206,8 +216,7 @@ export function PromptReviewPanel({
       item.baseline_version_id === template.published_version_id &&
       item.state === "SUCCESS" &&
       item.result?.safe_to_review &&
-      (taskOptions.find((t) => t.key === item.task_code)?.integration !== "pilot" ||
-        item.mode === "provider"),
+      (tasks.get(item.task_code)?.integration !== "pilot" || item.mode === "provider"),
   );
   const required =
     template.integration === "shared"
@@ -229,6 +238,7 @@ export function PromptReviewPanel({
         if (!sourceRun || !Number.isFinite(Number(maxCost)) || Number(maxCost) <= 0)
           throw new Error("请选择历史运行并输入评测费用上限");
         data.source_run_id = sourceRun;
+        data.review_model = reviewModel;
         data.max_cost_cny = maxCost;
       } else {
         data.sample_version_ids = sampleIds.split(/[\s,，]+/).filter(Boolean);
@@ -279,7 +289,7 @@ export function PromptReviewPanel({
     },
   });
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4 p-4 [&_span:has(>select)]:max-w-full [&_select]:min-w-0 [&_select]:truncate">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">历史样本 A/B 评测</h3>
         {version.state === "draft" && (
@@ -306,16 +316,28 @@ export function PromptReviewPanel({
           </Button>
         )}
       </div>
+      {version.state === "published" && (
+        <p className="rounded-md bg-surface-muted px-3 py-2 text-sm text-secondary">
+          V{version.revision} 是当前发布基线。请切换到草稿版本，或修改正文并保存草稿后再评测。
+        </p>
+      )}
       {version.state === "draft" && outstanding.length > 0 && (
         <p className="text-xs text-warning">
-          发布需通过基线一致的样本评测及人工确认。待完成：{outstanding.join("、")}
+          发布需通过基线一致的样本评测及人工确认。待完成：
+          {outstanding.map((code, index) => (
+            <span key={code} title={code}>
+              {index > 0 && "、"}
+              {tasks.get(code)?.name ?? code}
+            </span>
+          ))}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
         {template.integration === "shared" && (
-          <div>
+          <div className="min-w-0">
             <Select
               aria-label="评测场景"
+              title={taskCode}
               value={taskCode}
               onChange={(e) => {
                 setTaskCode(e.target.value);
@@ -325,8 +347,8 @@ export function PromptReviewPanel({
               }}
             >
               {taskPageOptions.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.key} {item.name}
+                <option key={item.key} value={item.key} title={item.key}>
+                  {item.name}
                 </option>
               ))}
             </Select>
@@ -347,12 +369,24 @@ export function PromptReviewPanel({
           <p className="text-xs text-secondary">
             使用已登记历史运行精确重建输入，向当前获批模型调用基线和候选各一次。费用计入原场次及系统预算，超限或无法重建时停止。
           </p>
+          <label className="block text-sm">
+            本次 A/B 共用模型
+            <Select
+              aria-label="本次 A/B 共用模型"
+              value={reviewModel}
+              onChange={(e) => setReviewModel(e.target.value === "pro" ? "pro" : "flash")}
+            >
+              <option value="flash">DeepSeek Flash</option>
+              <option value="pro">DeepSeek Pro（需另行授权）</option>
+            </Select>
+          </label>
           {samples.isError ? (
             <ReadFailure name="历史样本" retry={() => void samples.refetch()} />
           ) : (
-            <div className="block space-y-1 text-sm">
+            <div className="grid min-w-0 grid-cols-1 gap-1 text-sm">
               <label htmlFor="prompt-sample">历史运行</label>
               <Select
+                className="w-full"
                 id="prompt-sample"
                 aria-label="历史运行"
                 value={sourceRun}
@@ -395,9 +429,10 @@ export function PromptReviewPanel({
             输出，由系统执行结构及语义校验。回放不会发起真实调用，试用场景的正式发布仍需真实模型评测。
           </p>
           {samples.isSuccess && samples.data.items.length > 0 && (
-            <div className="block space-y-1 text-sm">
+            <div className="grid min-w-0 grid-cols-1 gap-1 text-sm">
               <label htmlFor="prompt-sample-reference">历史运行参考（填充已登记版本 ID）</label>
               <Select
+                className="w-full"
                 id="prompt-sample-reference"
                 aria-label="历史运行参考"
                 value={sourceRun}
@@ -448,7 +483,7 @@ export function PromptReviewPanel({
               onChange={(e) => setEnvelope(e.target.value)}
             />
           </label>
-          <div className="grid gap-2 lg:grid-cols-2">
+          <div className="grid gap-2 @xl:grid-cols-2">
             <label className="space-y-1 text-sm">
               <span>A 基线输出 JSON</span>
               <textarea
@@ -509,7 +544,7 @@ export function PromptReviewPanel({
       ) : tests.isError ? (
         <ReadFailure name="评测记录" retry={() => void tests.refetch()} />
       ) : (
-        <ReviewList rows={tests.data.items} candidate={version.id} />
+        <ReviewList rows={tests.data.items} candidate={version.id} tasks={tasks} />
       )}
       <Dialog
         open={confirmation !== null}
@@ -517,7 +552,7 @@ export function PromptReviewPanel({
           if (!open && !release.isPending) setConfirmation(null);
         }}
       >
-        <DialogContent>
+        <DialogContent variant="form">
           <DialogHeader>
             <DialogTitle>
               {confirmation === "publish" ? "确认发布提示词" : "确认回滚历史版本"}

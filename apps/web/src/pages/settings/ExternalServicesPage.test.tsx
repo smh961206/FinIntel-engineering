@@ -29,6 +29,32 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   let financialRevision = 0;
   const state: ApiSchemas["ExternalServicesState"] = {
     a_share_provider: "hithink",
+    scenes: [
+      {
+        code: "PT-025",
+        name: "实时校对",
+        integration: "pilot",
+        vision: false,
+        defaults: {
+          model: "flash",
+          thinking: false,
+          max_tokens: 2500,
+          timeout_seconds: 45,
+          upgrade_chars: 0,
+          comparisons: {},
+        },
+      },
+    ],
+    scene_spend: [
+      {
+        code: "PT-025",
+        model: "deepseek-flash",
+        tokens: 500,
+        calls: 2,
+        amount: "0.001",
+        currency: "CNY",
+      },
+    ],
     catalog: [
       {
         key: "deepseek.asr",
@@ -221,6 +247,7 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       expect(body.base_revision).toBe(published.revision);
       expect(request.headers.get("Idempotency-Key")).toBeTruthy();
       expect(body.policy).toMatchObject({
+        routes: { "PT-025": { model: "pro", thinking: true } },
         disabled_provider_ids: [],
         a_share_provider: "tushare",
         disabled_service_keys: ["deepseek.asr"],
@@ -287,6 +314,12 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
   expect(first).toBeChecked();
   expect(screen.queryByText("未发布草稿")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "模型分配" }));
+  expect(screen.getByText(/500 Token/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /实时校对/ }));
+  await user.selectOptions(screen.getByLabelText("默认模型"), "pro");
+  await user.selectOptions(screen.getByLabelText("深度思考"), "true");
+  await user.click(screen.getByRole("button", { name: "完成编辑" }));
   await user.click(second);
   expect(second).toBeChecked();
   expect(first).not.toBeChecked();

@@ -10,6 +10,7 @@ from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from finintel.ai.scene_routing import SceneRoute
 from finintel.ai.service_catalog import (
     DEEPSEEK_CREDENTIAL_LOADED_KEY,
     AShareProvider,
@@ -35,6 +36,9 @@ MoneyText = Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"),
 class ServicePolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     a_share_provider: AShareProvider | None = Field(default=None, exclude_if=lambda v: v is None)
+    routes: dict[str, SceneRoute] = Field(
+        default_factory=dict, max_length=100, exclude_if=lambda v: not v
+    )
     paused: bool = False
 
     disabled_provider_ids: tuple[UUID, ...] = Field(default=(), max_length=100)

@@ -170,7 +170,7 @@ export function CommandPalette({
         if (!next) setQuery("");
       }}
     >
-      <DialogContent>
+      <DialogContent variant="search">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Command aria-hidden="true" className="size-5 text-accent" />

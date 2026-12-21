@@ -510,7 +510,7 @@ class TaskRuntime:
             query = select(Task).where(visible("task", Task.id))
             if state is not None:
                 query = query.where(Task.state == state.value)
-            if search := task_search_filter(q):
+            if (search := task_search_filter(q)) is not None:
                 query = query.where(search)
             if cursor is not None:
                 created_at, task_id = _decode_cursor(cursor)

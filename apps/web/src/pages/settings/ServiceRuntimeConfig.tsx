@@ -7,6 +7,7 @@ import {
   publishRuntimeConfig,
   type RuntimeServiceKey,
   type RuntimeServiceState,
+  type RuntimeServiceValues,
 } from "../../api/externalServices";
 import { ReadFailure } from "../../components/ReadFailure";
 import { Badge, StatusBadge } from "../../components/ui/badge";
@@ -20,19 +21,31 @@ import { useSession } from "../../session/SessionProvider";
 const configQuery = ["external-services", "runtime-config"] as const;
 const priceValid = (value: string) => /^\d{1,16}(\.\d{1,8})?$/.test(value) && Number(value) > 0;
 
-function RuntimeForm({ state }: { state: RuntimeServiceState }) {
+function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
+  const key = state?.key ?? "deepseek.pro";
+  const revision = state?.published.revision ?? 0;
+  const versions = state?.versions ?? [];
+  const initial: RuntimeServiceValues = state?.published.values ?? {
+    endpoint: "https://api.deepseek.com/chat/completions",
+    model_id: "deepseek-v4-pro",
+    price_version: "",
+    input_per_million: null,
+    output_per_million: null,
+    rate_per_hour: null,
+    preprocessing: null,
+  };
   const client = useQueryClient();
   const { csrfToken } = useSession();
-  const [base, setBase] = useState(state.published.revision);
-  const [values, setValues] = useState(state.published.values);
+  const [base, setBase] = useState(revision);
+  const [values, setValues] = useState(initial);
   const [confirm, setConfirm] = useState(false);
   const [history, setHistory] = useState("");
-  const historyPage = usePagination(state.versions, "services.runtime.history.page", state.key, 10);
-  const selectedHistory = state.versions.find((item) => String(item.revision) === history);
+  const historyPage = usePagination(versions, "services.runtime.history.page", key, 10);
+  const selectedHistory = versions.find((item) => String(item.revision) === history);
   const [notice, setNotice] = useState("");
   const mutation = useMutation({
-    mutationFn: (key: string) =>
-      publishRuntimeConfig(state.key, { base_revision: base, values }, csrfToken, key),
+    mutationFn: (idempotencyKey: string) =>
+      publishRuntimeConfig(key, { base_revision: base, values }, csrfToken, idempotencyKey),
     onSuccess: async (version) => {
       setBase(version.revision);
       setValues(version.values);
@@ -42,14 +55,14 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
       await client.invalidateQueries({ queryKey: ["external-services"] });
     },
   });
-  const asr = state.key === "deepseek.asr";
+  const asr = key === "deepseek.asr";
   const valid =
     /^[^:\s]{1,128}$/.test(values.price_version) &&
     (asr
       ? priceValid(values.rate_per_hour ?? "")
       : priceValid(values.input_per_million ?? "") && priceValid(values.output_per_million ?? ""));
-  const dirty = JSON.stringify(values) !== JSON.stringify(state.published.values);
-  const stale = base !== state.published.revision;
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  const stale = base !== revision;
   const change = () => {
     setConfirm(false);
     setNotice("");
@@ -60,15 +73,15 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">运行配置</h3>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge>已发布 V{state.published.revision}</Badge>
-          <StatusBadge
-            tone={state.loaded_revision === state.published.revision ? "success" : "warning"}
-          >
-            {state.loaded_revision === state.published.revision
+          <Badge>{revision ? "已发布 V" + String(revision) : "尚未定价"}</Badge>
+          <StatusBadge tone={state?.loaded_revision === revision ? "success" : "warning"}>
+            {state?.loaded_revision === revision
               ? `Worker 已加载 V${state.loaded_revision}`
-              : state.loaded_revision
+              : state?.loaded_revision
                 ? `已加载 V${state.loaded_revision} · 待生效`
-                : "待 Worker 加载"}
+                : revision
+                  ? "待 Worker 加载"
+                  : "未发布"}
           </StatusBadge>
         </div>
       </div>
@@ -164,12 +177,12 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
             aria-label="历史运行配置"
             value={history}
             onChange={(e) => {
-              const revision = e.target.value;
-              setHistory(revision);
-              const version = state.versions.find((item) => String(item.revision) === revision);
+              const selected = e.target.value;
+              setHistory(selected);
+              const version = versions.find((item) => String(item.revision) === selected);
               if (version) {
                 change();
-                setBase(state.published.revision);
+                setBase(revision);
                 setValues(version.values);
               }
             }}
@@ -252,7 +265,7 @@ export function ServiceRuntimeConfig({ serviceKey }: { serviceKey: RuntimeServic
       />
     );
   const state = query.data.find((item) => item.key === serviceKey);
-  if (!state)
+  if (!state && serviceKey !== "deepseek.pro")
     return (
       <p className="rounded-lg border border-border p-3 text-sm text-secondary">
         待迁移现有运行配置。

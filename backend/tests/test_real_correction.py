@@ -213,30 +213,33 @@ def _chat_request() -> ChatRequest:
     )
 
 
-def test_real_chat_contract_and_cost() -> None:
+@pytest.mark.parametrize(
+    ("model", "thinking"), [("deepseek-flash", False), ("deepseek-v4-pro", True)]
+)
+def test_real_chat_contract_and_cost(model: str, thinking: bool) -> None:
     async def run() -> None:
         def respond(request: httpx.Request) -> httpx.Response:
             assert str(request.url) == "https://api.deepseek.com/chat/completions"
             body = json.loads(request.content)
-            assert body["model"] == "deepseek-flash"
-            assert body["thinking"] == {"type": "disabled"}
+            assert body["model"] == model
+            assert body["thinking"] == {"type": "enabled" if thinking else "disabled"}
             assert body["response_format"] == {"type": "json_object"}
             assert "tools" not in body
             return httpx.Response(
                 200,
                 json={
                     "id": "fixture",
-                    "model": "deepseek-flash",
+                    "model": model,
                     "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 10, "completion_tokens": 2},
                 },
             )
 
         provider = DeepSeekCorrectionProvider(
-            SecretStr("test-key"), _pilot(), transport=httpx.MockTransport(respond)
+            SecretStr("test-key"), _pilot(), model_id=model, transport=httpx.MockTransport(respond)
         )
         try:
-            request = _chat_request()
+            request = _chat_request().model_copy(update={"model_id": model, "thinking": thinking})
             result = await provider.complete(request)
             assert result.actual_cost == Decimal("0.00003600")
             assert result.actual_cost < provider.estimate_chat(request).amount

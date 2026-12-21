@@ -13,7 +13,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.ai.resources import DEFAULT_A_SHARE_PROVIDER, ModelRegistryConfig
+from finintel.ai.resources import DEFAULT_A_SHARE_PROVIDER, ModelRegistryConfig, PromptManifest
+from finintel.ai.scene_routing import ModelScene, model_scene
 from finintel.ai.service_catalog import SERVICES, AShareProvider, ServiceDefinition, service_key_for
 from finintel.ai.service_policy import (
     HISTORY_PREFIX,
@@ -37,6 +38,8 @@ from finintel.ai.service_runtime import (
     SharedCredentialState,
     SharedCredentialWrite,
     financial_credential_state,
+    loaded_revision,
+    pending_tasks,
     publish_financial_credential,
     publish_runtime,
     publish_shared_credential,
@@ -99,7 +102,48 @@ class ServiceCatalogEntry(ServiceDefinition):
     source_selected: bool | None
 
 
+class SceneSpend(BaseModel):
+    code: str
+    model: str
+    calls: int
+    tokens: int
+    amount: MoneyText
+    currency: str
+
+
+async def scene_spend(db: AsyncSession) -> list[SceneSpend]:
+    usage = UsageLedger.usage
+    tokens = func.coalesce(usage["input_tokens"].as_integer(), 0) + func.coalesce(
+        usage["output_tokens"].as_integer(), 0
+    )
+    model = AgentRun.model_snapshot["model_id"].astext
+    rows = await db.execute(
+        select(
+            AgentRun.agent_kind.label("code"),
+            model.label("model"),
+            func.count(func.distinct(UsageReservation.id)).label("calls"),
+            func.sum(tokens).label("tokens"),
+            func.sum(UsageLedger.budget_amount).label("amount"),
+            UsageLedger.budget_currency.label("currency"),
+        )
+        .select_from(UsageLedger)
+        .join(UsageReservation, UsageReservation.id == UsageLedger.reservation_id)
+        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+        .where(
+            usage["real_supplier_spend"].as_boolean().is_(True),
+            AgentRun.agent_kind.like("PT-%") | (AgentRun.agent_kind == "asr"),
+            model.is_not(None),
+            UsageLedger.provider == "deepseek",
+        )
+        .group_by(AgentRun.agent_kind, model, UsageLedger.budget_currency)
+        .order_by(AgentRun.agent_kind, model)
+    )
+    return [SceneSpend.model_validate(row) for row in rows.mappings()]
+
+
 class ExternalServicesState(BaseModel):
+    scenes: list[ModelScene]
+    scene_spend: list[SceneSpend]
     catalog: list[ServiceCatalogEntry]
     a_share_provider: AShareProvider
     providers: list[ServiceRegistration]
@@ -271,6 +315,14 @@ def build_service_admin_router(
         ).a_share_provider
     )
 
+    root = (
+        model_config_path.parents[2] if model_config_path else Path(__file__).resolve().parents[4]
+    )
+    manifest = PromptManifest.model_validate(
+        yaml.safe_load((root / "prompts/manifest.yaml").read_text(encoding="utf-8"))
+    )
+    scenes = {t.code: model_scene(t) for t in manifest.templates}
+
     @router.get("/external-services", operation_id="getExternalServices")
     async def get_services() -> ExternalServicesState:
         async with database.session() as db:
@@ -286,6 +338,8 @@ def build_service_admin_router(
             published = await read_policy(db)
             source = published.policy.a_share_provider or a_share_provider
             return ExternalServicesState(
+                scenes=list(scenes.values()),
+                scene_spend=await scene_spend(db),
                 catalog=project_catalog(rows, source),
                 a_share_provider=source,
                 providers=[provider_view(row) for row in rows],
@@ -445,7 +499,16 @@ def build_service_admin_router(
             if body.policy.disabled_service_keys
             else body.model_dump_json(exclude={"policy": {"disabled_service_keys"}})
         )
-        checksum = digest(serialized.encode())
+        checksum = digest(
+            (
+                serialized
+                + (
+                    "|reset_routes"
+                    if "routes" in body.policy.model_fields_set and not body.policy.routes
+                    else ""
+                )
+            ).encode()
+        )
         async with database.session() as db, db.begin():
             await db.execute(
                 insert(ApiIdempotency)
@@ -486,7 +549,28 @@ def build_service_admin_router(
                 )
                 if running:
                     raise HTTPException(409, "原 A 股数据源仍有未完成调用，请结束后再切换")
-            policy = body.policy.model_copy(update={"a_share_provider": source})
+            routes = (
+                body.policy.routes
+                if "routes" in body.policy.model_fields_set
+                else current.policy.routes
+            )
+            for code, route in routes.items():
+                if code not in scenes or (
+                    scenes[code].vision and (route.model == "pro" or route.upgrade_chars)
+                ):
+                    raise HTTPException(422, "场景未登记或模型不支持该场景")
+                if (
+                    scenes[code].integration == "pilot"
+                    and route != current.policy.routes.get(code)
+                    and (route.model == "pro" or route.upgrade_chars)
+                    and not await loaded_revision(db, "deepseek.pro")
+                ):
+                    raise HTTPException(409, "试用场景切换前请先完成 Pro 定价、授权及 Worker 加载")
+            if any(
+                routes.get(code) != current.policy.routes.get(code) for code in ("PT-025", "PT-026")
+            ) and await pending_tasks(db, "deepseek.flash"):
+                raise HTTPException(409, "存在待完成的真实文字处理任务，请稍后修改试用模型分配")
+            policy = body.policy.model_copy(update={"a_share_provider": source, "routes": routes})
             version = PolicyVersion(
                 revision=current.revision + 1, published_at=datetime.now(UTC), policy=policy
             )

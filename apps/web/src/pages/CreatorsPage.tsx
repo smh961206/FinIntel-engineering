@@ -222,7 +222,7 @@ function Profile({ id }: { id: string }) {
               </Button>
             </DialogTrigger>
             <DialogContent
-              className="max-w-md"
+              variant="form"
               onEscapeKeyDown={(event) => {
                 if (event.isComposing) event.preventDefault();
               }}
@@ -299,7 +299,7 @@ function Profile({ id }: { id: string }) {
                   {creator.active ? "停用" : "启用"}
                 </Button>
               </DialogTrigger>
-              <DialogContent height="compact" className="max-w-md">
+              <DialogContent variant="confirm">
                 <DialogHeader>
                   <DialogTitle>{creator.active ? "停用" : "启用"}博主？</DialogTitle>
                 </DialogHeader>
@@ -380,7 +380,7 @@ function Profile({ id }: { id: string }) {
           if (!open) setSwitchTarget(null);
         }}
       >
-        <DialogContent height="compact" className="max-w-md">
+        <DialogContent variant="confirm">
           <DialogHeader>
             <DialogTitle>关闭直播监控？</DialogTitle>
           </DialogHeader>

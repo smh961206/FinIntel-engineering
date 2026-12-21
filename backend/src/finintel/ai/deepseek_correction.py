@@ -73,8 +73,8 @@ class DeepSeekCorrectionProvider:
     ) -> None:
         if not api_key.get_secret_value():
             raise ValueError("缺少校对凭据")
-        if endpoint != _ENDPOINT or model_id != _MODEL:
-            raise ValueError("Flash 接口或模型未经批准")
+        if endpoint != _ENDPOINT or model_id not in (_MODEL, "deepseek-v4-pro"):
+            raise ValueError("聊天接口或模型未经批准")
         self.endpoint = endpoint
         self.model_id = model_id
         if (
@@ -82,7 +82,7 @@ class DeepSeekCorrectionProvider:
             or pilot.input_per_million is None
             or pilot.output_per_million is None
         ):
-            raise ValueError("缺少管理中心已加载的 Flash 价格")
+            raise ValueError("缺少管理中心已加载的 聊天价格")
         self.pilot = pilot
         self.price_version = pilot.price_version
         self.input_per_million = pilot.input_per_million
@@ -135,7 +135,7 @@ class DeepSeekCorrectionProvider:
         payload = {
             "model": self.model_id,
             "messages": [{"role": item.role, "content": item.content} for item in request.messages],
-            "thinking": {"type": "disabled"},
+            "thinking": {"type": "enabled" if request.thinking else "disabled"},
             "response_format": {"type": "json_object"},
             "max_tokens": request.max_output_tokens,
             "stream": False,

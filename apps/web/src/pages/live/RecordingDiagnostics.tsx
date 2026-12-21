@@ -141,7 +141,7 @@ export function RecordingDiagnostics({
           <Activity aria-hidden className="size-3.5" />
           录制诊断
         </DialogTrigger>
-        <DialogContent height="large" className="max-w-[34rem] text-sm tabular-nums">
+        <DialogContent variant="detail" className="text-sm tabular-nums">
           <DialogHeader className="flex items-center gap-2 pr-14 pl-4 sm:pl-5">
             <DialogTitle className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
               <Activity aria-hidden className="size-5 text-accent" />

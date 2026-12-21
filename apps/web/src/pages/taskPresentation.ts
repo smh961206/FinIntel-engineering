@@ -1,4 +1,5 @@
 import type { Task } from "../api/tasks";
+import { formatBeijingTime } from "../lib/utils";
 
 export const controlLabels = {
   none: "—",
@@ -7,9 +8,12 @@ export const controlLabels = {
   cancel_requested: "取消中",
 } satisfies Record<Task["control"], string>;
 
-const taskKinds: Record<string, string> = {
+export const taskKinds: Record<string, string> = {
   "runtime.fake": "运行时模拟任务",
   "ai.fake": "AI 模拟任务",
+  "prompt.test": "提示词样本回放",
+  "prompt.test.correction": "提示词校对 A/B 评测",
+  "prompt.test.reading": "提示词排版 A/B 评测",
   "live_segment.asr": "直播音频转写",
   "live_segment.correct": "直播逐字稿校对",
   "live_segment.classify_entities": "财经实体识别",
@@ -33,7 +37,7 @@ export function taskSource(task: Task) {
     .join(" · ");
 }
 
-export function sameTaskContext(previous: Task | undefined, task: Task) {
+function sameTaskContext(previous: Task | undefined, task: Task) {
   return (
     !!previous &&
     !!task.content_id &&
@@ -43,6 +47,47 @@ export function sameTaskContext(previous: Task | undefined, task: Task) {
     previous.context?.content_title === task.context?.content_title &&
     previous.context?.live_session_id === task.context?.live_session_id
   );
+}
+
+/** 仅对当前游标页分组，保留组首次出现顺序和组内原始顺序。 */
+export function groupPageTasks(tasks: Task[]) {
+  const groups: Task[][] = [];
+  for (const task of tasks) {
+    const group = groups.find(([first]) => sameTaskContext(first, task));
+    if (group) group.push(task);
+    else groups.push([task]);
+  }
+  return groups;
+}
+
+export function compactTaskRange(value: string) {
+  const match = /^(\d{2,}):(\d{2}:\d{2})(?:\.\d+)?–(\d{2,}):(\d{2}:\d{2})(?:\.\d+)?$/.exec(value);
+  if (!match) return value;
+  const [, startHour, start, endHour, end] = match;
+  // 不把同一秒内的不同端点显示成零时长。
+  if (startHour === endHour && start === end) return value;
+  return startHour === "00" && endHour === "00"
+    ? `${start} – ${end}`
+    : `${startHour}:${start} – ${endHour}:${end}`;
+}
+
+export function taskUpdateLabeler(now: Date) {
+  const today = formatBeijingTime(now.toISOString()).slice(0, 10);
+  const yesterday = formatBeijingTime(new Date(now.getTime() - 86400000).toISOString()).slice(
+    0,
+    10,
+  );
+  return (full: string) => {
+    const date = full.slice(0, 10);
+    if (date === today) return full.slice(11);
+    if (date === yesterday) return `昨天 ${full.slice(11, 16)}`;
+    return date.slice(0, 4) === today.slice(0, 4) ? full.slice(5, 16) : date;
+  };
+}
+
+export function compactTaskSummary(value: string) {
+  if (value === "采纳 0 处校对修改") return "未采纳修改";
+  return value.replace(/^采纳 (\d+) 处校对修改$/, "已采纳 $1 处修改");
 }
 
 export function taskPlatform(kind: string) {

@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { App } from "../App";
 import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
-import { taskPlatform } from "./taskPresentation";
+import { taskPlatform, compactTaskRange, taskUpdateLabeler } from "./taskPresentation";
 
 it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情", async () => {
   const user = userEvent.setup();
@@ -47,7 +47,7 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   expect(first).toHaveTextContent("1 次尝试");
   expect(within(first).getByText(`#${bili.id.slice(0, 8)}`)).toHaveAttribute("title", bili.id);
   expect(first).not.toHaveTextContent(bili.id);
-  expect(first).toHaveTextContent("2026/12/14 08:00:00");
+  expect(first.querySelector("time")).toHaveAttribute("title", "2026/12/14 08:00:00");
   expect(within(first).getByText("运行中 · 已暂停")).toBeVisible();
   expect(within(first).queryByText("已暂停")).toBeNull();
   expect(first.querySelector("svg rect[fill='#FB7299']")).toBeInTheDocument();
@@ -404,8 +404,8 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
     "title",
     task.context.scope,
   );
-  expect(rowFields.getByText("00:24:00–00:26:00", { exact: true })).toBeVisible();
-  expect(row).toHaveTextContent("采纳 1 处校对修改");
+  expect(rowFields.getByText("24:00 – 26:00", { exact: true })).toBeVisible();
+  expect(row).toHaveTextContent("已采纳 1 处修改");
   expect(row).toHaveTextContent("今日关注上证指数。");
   expect(row).not.toHaveTextContent("100%");
   await user.type(list.getByLabelText("搜索任务"), "海风财经 校对");
@@ -440,4 +440,81 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   expect(await navigator.clipboard.readText()).toBe(versionId);
   await user.click(resultVersions);
   expect(outputs.getByText(versionId)).not.toBeVisible();
+});
+
+it("分组只合并本页同类型同场次任务，平铺保留原顺序，类型和状态可组合搜索", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  const task = {
+    ...taskFixture,
+    kind: "live_segment.correct",
+    content_id: "content-1",
+    state: "SUCCESS",
+    progress: 1,
+    context: {
+      content_title: "收盘复盘",
+      creator_name: "海风",
+      live_session_id: "session-1",
+      platform: "douyin",
+      scope: "第 1 段 · 分片 #57 · 00:28:31.779–00:29:01.789",
+      result_summary: "采纳 0 处校对修改",
+    },
+  };
+  const items = [
+    { ...task, id: "first" },
+    { ...task, id: "other", kind: "live_segment.asr" },
+    { ...task, id: "second", state: "FAILED" },
+    { ...task, id: "another", context: { ...task.context, live_session_id: "session-2" } },
+    { ...task, id: "different", context: { ...task.context, platform: "bilibili" } },
+  ];
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      return HttpResponse.json({
+        items: items.filter((t) => !params.has("state") || t.state === params.get("state")),
+        next_cursor: "more",
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  const group = await list.findByRole("button", { name: /直播逐字稿校对.*本页 2 条/ });
+  expect(group).toHaveTextContent("成功 1");
+  expect(group).toHaveTextContent("失败 1");
+  expect(list.getAllByRole("link")[0]).toHaveAccessibleName(/海风/);
+  expect(list.getAllByRole("link")[0]).toHaveTextContent("未采纳修改");
+  expect(list.getAllByRole("link")[1]).toHaveAttribute("href", "/tasks/second");
+  await user.click(group);
+  expect(list.getAllByRole("link")).toHaveLength(3);
+  await user.click(list.getByRole("button", { name: "平铺" }));
+  expect(list.getAllByRole("link").map((el) => el.getAttribute("href"))).toEqual(
+    items.map((t) => "/tasks/" + t.id),
+  );
+  await user.click(list.getByRole("button", { name: "分组" }));
+  expect(list.getByRole("button", { name: /本页 2 条/ })).toHaveAttribute("aria-expanded", "false");
+  await user.selectOptions(list.getByLabelText("任务类型筛选"), "live_segment.correct");
+  await user.selectOptions(list.getByLabelText("状态筛选"), "FAILED");
+  await user.type(list.getByLabelText("搜索任务"), "海风");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("直播逐字稿校对 海风"));
+  expect(requests.at(-1)?.get("state")).toBe("FAILED");
+  expect(await list.findByRole("link")).toHaveAttribute("href", "/tasks/second");
+});
+
+it("时间范围保留跨小时端点，同秒精度和非时间范围保持原样", () => {
+  expect(compactTaskRange("00:28:31.779–00:29:01.789")).toBe("28:31 – 29:01");
+  expect(compactTaskRange("00:59:56.100–01:00:00")).toBe("00:59:56 – 01:00:00");
+  expect(compactTaskRange("00:00:01.123–00:00:01.456")).toBe("00:00:01.123–00:00:01.456");
+  expect(compactTaskRange("正常完成")).toBe("正常完成");
+});
+
+it("按北京日期缩短更新时间，跨年仍能识别昨天", () => {
+  const label = taskUpdateLabeler(new Date("2026-12-31T16:01:02Z"));
+  expect(label("2027/01/01 00:01:02")).toBe("00:01:02");
+  expect(label("2026/12/31 23:58:12")).toBe("昨天 23:58");
+  expect(label("2026/12/30 12:00:00")).toBe("2026/12/30");
+  expect(taskUpdateLabeler(new Date("2026-12-21T01:00:00Z"))("2026/12/01 08:01:02")).toBe(
+    "12/01 08:01",
+  );
 });

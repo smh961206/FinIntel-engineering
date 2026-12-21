@@ -164,8 +164,7 @@ function ScanPanel({
         }}
       >
         <DialogContent
-          height="large"
-          className="w-[min(464px,calc(100vw-24px))]"
+          variant="verification"
           aria-describedby={undefined}
           onPointerDownOutside={(event) => event.preventDefault()}
         >

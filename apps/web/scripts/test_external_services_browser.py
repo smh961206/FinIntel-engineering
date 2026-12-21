@@ -217,11 +217,24 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("dialog").get_by_text("Worker 已加载 V1")).to_be_visible()
     expect(page.get_by_label("更换 API Key")).to_have_count(0)
     dialog = page.get_by_role("dialog")
+
+    def check_size(desktop_width: int, fullscreen: bool = False) -> None:
+        actual = dialog.evaluate("el => [el.offsetWidth, el.offsetHeight]")
+        assert dialog.evaluate("""el => [...el.querySelectorAll('[data-dialog-section]')]
+          .every(section => section.scrollWidth <= section.clientWidth + 1)"""), actual
+        if width < 640 and fullscreen:
+            assert actual == [width, height], actual
+        else:
+            assert actual[0] == min(width - 24, desktop_width), actual
+            assert actual[1] <= height - 24, actual
+
+    check_size(1000, True)
     assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
     dialog.get_by_role("button", name="关闭").click()
     page.get_by_role("button", name="更换共享密钥").click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
     expect(page.get_by_label("DeepSeek API Key")).to_have_value("")
+    check_size(480)
     page.get_by_role("dialog").get_by_role("button", name="取消").click()
 
     expect(page.get_by_role("heading", name="DeepSeek 服务", exact=True)).to_be_visible()
@@ -239,10 +252,12 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_text("未发布草稿")).to_be_visible()
     page.get_by_role("button", name="调用策略").click()
     expect(page.get_by_role("switch", name="暂停全部外部调用")).to_be_visible()
+    check_size(840, True)
     page.get_by_role("textbox", name="每日附加上限（元）", exact=False).fill("1.25")
     page.get_by_role("button", name="完成编辑").click()
     page.get_by_role("button", name="发布策略").click()
     expect(page.get_by_role("dialog")).to_be_visible()
+    check_size(400)
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
     page.get_by_role("dialog").get_by_role("button", name="取消", exact=True).click()
@@ -258,7 +273,7 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
         try:
-            for width, height in ((1440, 900), (390, 844)):
+            for width, height in ((1440, 900), (768, 1024), (390, 844), (320, 640)):
                 verify(browser, width, height)
         finally:
             browser.close()

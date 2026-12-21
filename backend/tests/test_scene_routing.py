@@ -1,0 +1,180 @@
+import asyncio
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
+
+import httpx
+import pytest
+from pydantic import SecretStr, ValidationError
+
+from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.models import AgentLimits, AgentRequest, ApprovalSet, ProviderCapability, RunMode
+from finintel.ai.providers import ProviderRegistration, ProviderRegistry
+from finintel.ai.resources import AIResources
+from finintel.ai.runtime import AgentRuntime
+from finintel.ai.scene_routing import SceneRoute, model_scene
+from finintel.ai.service_policy import PolicyVersion, ServicePolicy
+from finintel.ai.service_runtime import RuntimeServiceValues
+from finintel.ai.tools import ToolRegistry
+from finintel.ai.validation import OutputValidator
+from finintel.db.models import DocumentVersion, TranscriptSegment
+from finintel.transcription.real_correction import RealCorrection, build_envelope
+from test_ai_prompts import resources, snapshot
+from test_real_correction import _pilot
+
+
+def test_scenes_and_upgrade() -> None:
+    manifest = AIResources(Path(__file__).resolve().parents[2]).manifest
+    scenes = {t.code: model_scene(t) for t in manifest.templates}
+    assert scenes["PT-025"].integration == "pilot"
+    assert scenes["PT-022"].defaults.model == "pro"
+    assert scenes["PT-012"].vision
+    route = scenes["PT-025"].defaults
+    assert route.model == "flash"
+    assert not route.thinking
+    values = {**route.model_dump(), "upgrade_chars": 500}
+    for votes in ({}, {"0" * 64: "tie"}, {"0" * 64: "pro", "1" * 64: "flash"}, {"bad": "pro"}):
+        with pytest.raises(ValidationError):
+            SceneRoute.model_validate({**values, "comparisons": votes})
+    eligible = SceneRoute.model_validate({**values, "comparisons": {"0" * 64: "pro"}})
+    assert eligible.choose(499) == "flash"
+    assert eligible.choose(500) == "pro"
+    policy = ServicePolicy(routes={"PT-025": eligible})
+    assert ServicePolicy.model_validate_json(policy.model_dump_json()) == policy
+    assert "routes" not in ServicePolicy().model_dump()
+
+
+def test_pro_independent_price() -> None:
+    values = RuntimeServiceValues.model_validate(
+        dict(
+            model_id="deepseek-v4-pro",
+            endpoint="https://api.deepseek.com/chat/completions",
+            price_version="test",
+            input_per_million="5",
+            output_per_million="12",
+        )
+    )
+    assert values.service_key == "deepseek.pro"
+    with pytest.raises(ValidationError):
+        RuntimeServiceValues.model_validate({**values.model_dump(), "input_per_million": None})
+
+
+@pytest.mark.parametrize(
+    ("manual", "expected"), [(False, "deepseek-v4-pro"), (True, "deepseek-flash")]
+)
+def test_correction_dispatch(manual: bool, expected: str) -> None:
+    async def run() -> None:
+        assets = resources()
+        tools = ToolRegistry(assets)
+        segment = TranscriptSegment(id=uuid4(), part_no=1, start_ms=0, end_ms=30000)
+        raw = DocumentVersion(id=uuid4(), body="现在关注融资融券。")
+        spec = RealCorrection(
+            session_id=uuid4(),
+            content_id=uuid4(),
+            segment_id=segment.id,
+            raw_version_id=raw.id,
+            anchor_id=uuid4(),
+            seed_hash="fixture",
+        )
+        envelope = build_envelope(segment, raw, spec, {}, (), ())
+        request = AgentRequest(
+            task_code="PT-025",
+            model_role="live_correction",
+            mode=RunMode.PIPELINE,
+            envelope=envelope,
+            limits=AgentLimits(max_rounds=1, max_output_tokens=1600),
+            approvals=ApprovalSet(
+                task_allowed_tools=frozenset(),
+                user_authorized_tools=frozenset(),
+                provider_capabilities=frozenset(),
+            ),
+        )
+        route = SceneRoute(
+            model="flash",
+            thinking=True,
+            max_tokens=900,
+            timeout_seconds=30,
+            upgrade_chars=1,
+            comparisons={"1" * 64: "pro"},
+        )
+        policy = PolicyVersion(
+            revision=5, published_at=None, policy=ServicePolicy(routes={"PT-025": route})
+        )
+        db = MagicMock()
+        db.session.return_value.__aenter__.return_value.scalar = AsyncMock(
+            return_value=policy.model_dump(mode="json")
+        )
+        budget = AsyncMock()
+        budget.reserve.return_value.id = uuid4()
+        providers = ProviderRegistry()
+        calls = []
+
+        def chat(req: httpx.Request) -> httpx.Response:
+            body = json.loads(req.content)
+            calls.append(body["model"])
+            assert body["thinking"] == {"type": "enabled"}
+            assert body["max_tokens"] == 900
+            assert req.extensions["timeout"]["read"] == 30
+            data = json.loads(body["messages"][-1]["content"].split("\n", 1)[1])
+            output = {"segment_ref": data["payload"]["segment_refs"][0], "proposals": []}
+            return httpx.Response(
+                200,
+                json={
+                    "id": "fixture",
+                    "model": expected,
+                    "choices": [
+                        {"message": {"content": json.dumps(output)}, "finish_reason": "stop"}
+                    ],
+                    "usage": {"prompt_tokens": 50, "completion_tokens": 6},
+                },
+            )
+
+        provider = DeepSeekCorrectionProvider(
+            SecretStr("fixture"), _pilot(), model_id=expected, transport=httpx.MockTransport(chat)
+        )
+        try:
+            providers.register(
+                ProviderRegistration(
+                    capability=ProviderCapability.CHAT,
+                    provider_name="deepseek",
+                    model_id=expected,
+                    config_version="v1",
+                    provider=provider,
+                )
+            )
+            providers.route_role(
+                "live_correction" if manual else "live_correction.pro",
+                provider_name="deepseek",
+                model_id=expected,
+            )
+            runtime = AgentRuntime(
+                db,
+                resources=assets,
+                prompts=MagicMock(),
+                providers=providers,
+                budgets=budget,
+                tools=tools,
+                validator=OutputValidator(assets, tools),
+            )
+            claim = MagicMock(
+                input_manifest={
+                    "runtime_handler": "prompt.review" if manual else "live_correct_real"
+                }
+            )
+            with (
+                patch.object(runtime, "_create_run", return_value=uuid4()) as create,
+                patch.object(runtime, "_finish_run"),
+            ):
+                result = await runtime.run(request, claim, frozen_snapshot=snapshot("PT-025"))
+                frozen = create.call_args.kwargs["provider_snapshot"]
+                assert frozen["model_id"] == expected
+                assert frozen["policy_revision"] == 5
+                assert frozen["thinking"]
+                assert result.output is not None, result.reason
+                assert calls == [expected]
+                budget.settle.assert_awaited_once()
+        finally:
+            await provider.close()
+
+    asyncio.run(run())

@@ -8,31 +8,37 @@ export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
+const dialogSizes = {
+  confirm: "w-[400px] [--limit:min(400px,80dvh)]",
+  form: "w-[480px] [--limit:min(640px,85dvh)]",
+  regular: "w-[620px] [--limit:min(640px,85dvh)]",
+  search: "w-[620px] [--limit:min(640px,85dvh)]",
+  verification: "w-[480px] [--limit:min(800px,90dvh)]",
+  large: "w-[840px] [--limit:min(800px,90dvh)]",
+  detail: "w-[1000px] [--limit:90dvh]",
+};
+
 export function DialogContent({
   className,
   children,
   motion = "center",
-  height = "regular",
+  variant = "regular",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   motion?: "center" | "right-sheet";
-  height?: "compact" | "regular" | "large";
+  variant?: keyof typeof dialogSizes;
 }) {
   const isRightSheet = motion === "right-sheet";
-  const centerHeight = {
-    compact: "h-[min(320px,calc(100dvh-24px))]",
-    regular: "h-[min(560px,calc(100dvh-24px))]",
-    large: "h-[min(680px,calc(100dvh-24px))]",
-  }[height];
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fi-dialog-overlay fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
       <DialogPrimitive.Content
+        data-variant={isRightSheet ? undefined : variant}
         className={cn(
           isRightSheet
             ? "fi-sheet-right fixed inset-y-0 right-0 z-50 flex h-dvh w-[min(440px,calc(100vw-16px))] flex-col overflow-hidden border-l border-border bg-surface text-ink shadow-[var(--fi-shadow)] sm:rounded-l-[12px]"
-            : "fi-dialog-center fixed top-1/2 left-1/2 z-50 flex w-[min(620px,calc(100vw-24px))] -translate-1/2 flex-col overflow-hidden rounded-[12px] border border-border bg-surface text-ink shadow-[var(--fi-shadow)]",
-          !isRightSheet && centerHeight,
+            : "fi-dialog-center fixed left-1/2 z-50 flex max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[12px] border border-border bg-surface text-ink shadow-[var(--fi-shadow)]",
+          !isRightSheet && dialogSizes[variant],
           className,
         )}
         {...props}
@@ -114,9 +120,57 @@ export function DialogHeader({ className, ...props }: React.ComponentProps<"head
   );
 }
 
+// 正文可能嵌在表单内，直接测量滚动容器，保留原有表单和分页结构。
+function observeDialogBody(body: HTMLDivElement | null) {
+  const dialog = body?.closest<HTMLElement>(".fi-dialog-center");
+  if (!body || !dialog || typeof ResizeObserver === "undefined") return;
+
+  const measure = () =>
+    dialog.toggleAttribute("data-overflow", body.scrollHeight > body.clientHeight);
+  const observer = new ResizeObserver(measure);
+  const observeContent = () => {
+    observer.disconnect();
+    observer.observe(body);
+    for (const child of body.children) observer.observe(child);
+    measure();
+  };
+  observeContent();
+  const changes = new MutationObserver(observeContent);
+  changes.observe(body, { childList: true });
+
+  const viewport = window.visualViewport;
+  const updateViewport = () => {
+    if (!viewport || viewport.scale !== 1) return;
+    dialog.style.setProperty("--visible-height", `${viewport.height}px`);
+    dialog.style.setProperty("--visible-top", `${viewport.offsetTop}px`);
+    const active = document.activeElement;
+    if (active && body.contains(active)) active.scrollIntoView({ block: "nearest" });
+  };
+  const revealInvalid = () => {
+    const invalid = body.querySelector<HTMLElement>(
+      ':invalid:not(form):not(fieldset), [aria-invalid="true"]',
+    );
+    invalid?.scrollIntoView({ block: "nearest" });
+  };
+  dialog.addEventListener("invalid", revealInvalid, true);
+  dialog.addEventListener("submit", revealInvalid, true);
+  updateViewport();
+  viewport?.addEventListener("resize", updateViewport);
+  viewport?.addEventListener("scroll", updateViewport);
+  return () => {
+    observer.disconnect();
+    changes.disconnect();
+    dialog.removeEventListener("invalid", revealInvalid, true);
+    dialog.removeEventListener("submit", revealInvalid, true);
+    viewport?.removeEventListener("resize", updateViewport);
+    viewport?.removeEventListener("scroll", updateViewport);
+  };
+}
+
 export function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
+      ref={observeDialogBody}
       data-dialog-section="body"
       className={cn(
         "app-scrollbar min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 py-4",

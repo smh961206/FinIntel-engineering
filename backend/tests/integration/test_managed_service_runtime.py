@@ -342,6 +342,23 @@ async def scenario(tmp_path: Path) -> None:
                 await publish("deepseek.flash", {**flash_body, "api_key": "fixture-per-service"})
             ).status_code == 409
             assert (await publish("deepseek.flash", flash_body)).status_code == 200
+            pro_body = {
+                "base_revision": 0,
+                "values": {
+                    **flash["values"],
+                    "model_id": "deepseek-v4-pro",
+                    "price_version": "fixture-pro",
+                    "input_per_million": "5",
+                },
+            }
+            assert (await publish("deepseek.pro", pro_body)).status_code == 200
+            assert (await publish("deepseek.pro", pro_body)).status_code == 409
+            config_after = {
+                item["key"]: item
+                for item in (await client.get("/external-services/runtime-config")).json()
+            }
+            assert config_after["deepseek.pro"]["loaded_revision"] is None
+            assert config_after["deepseek.flash"]["published"]["values"]["input_per_million"] == "3"
             shared_path = "/external-services/deepseek-credential"
             shared_before = (await client.get(shared_path)).json()
             assert shared_before["published_revision"] == shared_before["loaded_revision"] == 1

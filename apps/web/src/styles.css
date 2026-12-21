@@ -403,3 +403,43 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+@layer utilities {
+  .fi-dialog-center {
+    --available: min(100dvh, var(--visible-height, 100dvh));
+    --cap: min(var(--limit), var(--available) - 24px);
+    top: calc(var(--visible-top, 0px) + var(--available) / 2);
+    max-height: var(--cap);
+    translate: -50% -50%;
+  }
+
+  /* 搜索结果变化时固定输入框所在的顶部位置。 */
+  .fi-dialog-center[data-variant="search"] {
+    top: calc(var(--visible-top, 0px) + (var(--available) - var(--cap)) / 2);
+    translate: -50% 0;
+  }
+
+  .fi-dialog-center:not([data-overflow]) {
+    [data-dialog-section="header"],
+    [data-dialog-section="footer"],
+    [data-dialog-section="footer"] > nav {
+      border-color: transparent;
+    }
+  }
+
+  @media (width < 640px) {
+    .fi-dialog-center {
+      --cap: calc(var(--available) - 24px);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .fi-dialog-center:is([data-variant="large"], [data-variant="detail"]) {
+      --cap: var(--available);
+      width: 100%;
+      max-width: 100%;
+      height: var(--cap);
+      border-radius: 0;
+      padding-top: env(safe-area-inset-top);
+    }
+  }
+}

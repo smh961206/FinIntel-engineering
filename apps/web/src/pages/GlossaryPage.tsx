@@ -113,7 +113,7 @@ function TermDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent variant="form">
         <DialogHeader>
           <DialogTitle>{item.term ? "编辑词条" : "新增词条"}</DialogTitle>
         </DialogHeader>
@@ -546,7 +546,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             if (!open) setRemoving(null);
           }}
         >
-          <DialogContent height="compact" className="max-w-md">
+          <DialogContent variant="confirm">
             <DialogHeader>
               <DialogTitle>删除词条</DialogTitle>
             </DialogHeader>
@@ -653,7 +653,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           if (!open) setConfirmDiscard(null);
         }}
       >
-        <DialogContent height="compact" className="max-w-md">
+        <DialogContent variant="confirm">
           <DialogHeader>
             <DialogTitle>放弃未保存的编辑？</DialogTitle>
           </DialogHeader>
@@ -682,7 +682,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           if (!publishing.isPending) setConfirmPublish(open);
         }}
       >
-        <DialogContent height="compact" className="max-w-md">
+        <DialogContent variant="confirm">
           <DialogHeader>
             <DialogTitle>发布词库 V{saved?.revision}</DialogTitle>
           </DialogHeader>

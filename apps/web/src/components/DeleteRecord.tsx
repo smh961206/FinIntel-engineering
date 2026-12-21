@@ -119,7 +119,7 @@ export function DeleteRecord({
           {icon}
         </Button>
       </DialogTrigger>
-      <DialogContent height="compact" className="max-w-md">
+      <DialogContent variant="confirm">
         <DialogHeader>
           <DialogTitle>删除{title}？</DialogTitle>
         </DialogHeader>

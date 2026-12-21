@@ -45,7 +45,16 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   server.use(
     http.get("*/api/v1/prompts", () =>
       HttpResponse.json({
-        items: [planned, { ...template, revision: draft?.revision ?? 1 }],
+        items: [
+          planned,
+          ...Array.from({ length: 10 }, (_, i) => ({
+            ...planned,
+            id: planned.id.slice(0, -2) + String(30 + i),
+            key: "PT-0" + String(30 + i),
+            name: "规划任务" + String(i),
+          })),
+          { ...template, revision: draft?.revision ?? 1 },
+        ],
         next_cursor: null,
       }),
     ),
@@ -91,18 +100,83 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   render(<App />);
   const editor = await screen.findByRole("textbox", { name: "模板正文" });
   expect(editor).toHaveValue(baseline.body);
-  expect(screen.getByText("受控试用 · 1")).toBeVisible();
+  expect(screen.queryByText(/草稿通过历史样本评测/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "使用帮助" }));
+  expect(await screen.findByText(/草稿通过历史样本评测/)).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(
+    screen.queryByText("schemas/ai/transcript-term-proposals.schema.json"),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "查看输出结构" }));
+  expect(await screen.findByText("schemas/ai/transcript-term-proposals.schema.json")).toBeVisible();
+  await user.keyboard("{Escape}");
+  const directory = within(screen.getByRole("complementary", { name: "模板目录" }));
+  const search = screen.getByRole("textbox", { name: "搜索提示词" });
+  expect(directory.getByRole("button", { name: /受控试用.*1/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  expect(directory.getByRole("button", { name: /规划模板.*11/ })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(directory.queryByText(planned.name)).not.toBeInTheDocument();
+  await user.type(search, "pt-039");
+  expect(directory.getByText("规划任务9")).toBeVisible();
+  await user.clear(search);
+  expect(directory.queryByText("规划任务9")).not.toBeInTheDocument();
+  await user.type(search, "pt-025");
+  expect(directory.getByRole("button", { name: template.name })).toHaveAttribute(
+    "title",
+    "实时财经逐字稿候选校对（PT-025）",
+  );
+  expect(directory.queryByText(/PT-/)).not.toBeInTheDocument();
+  expect(directory.queryByRole("button", { name: planned.name })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: template.name })).toHaveAttribute(
+    "title",
+    template.key,
+  );
+  await user.clear(search);
+  await user.click(directory.getByRole("button", { name: /规划模板/ }));
+  expect(directory.queryByRole("button", { name: "下一页" })).not.toBeInTheDocument();
+  expect(directory.getByText(planned.name)).toBeVisible();
+  expect(directory.getByText("规划任务9")).toBeVisible();
+  await user.clear(editor);
+  await user.type(editor, baseline.body);
+  expect(screen.queryByText("未保存修改")).not.toBeInTheDocument();
   await user.clear(editor);
   await user.type(editor, "新的校对指令");
+  await user.keyboard("{Control>}s{/Control}");
+  expect(screen.getByRole("textbox", { name: "修改说明" })).toHaveFocus();
+  expect(saves).toBe(0);
+  await user.click(directory.getByRole("button", { name: /受控试用/ }));
+  expect(directory.queryByRole("button", { name: template.name })).not.toBeInTheDocument();
+  await user.type(search, "025");
+  expect(directory.getByText(template.name)).toBeVisible();
+  await user.type(search, "不存在");
+  await user.click(screen.getByRole("button", { name: "清空搜索条件" }));
+  expect(directory.queryByText(template.name)).not.toBeInTheDocument();
+  expect(search).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "专注模式" }));
+  expect(screen.queryByRole("complementary", { name: "模板目录" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "退出专注" }));
+  expect(editor).toHaveValue("新的校对指令");
   await user.click(screen.getByRole("button", { name: "版本对比" }));
   expect(screen.getByText("未保存草稿")).toBeVisible();
   expect(screen.getByText("新的").tagName).toBe("INS");
   await user.click(screen.getByRole("button", { name: "提示词正文" }));
   await user.type(screen.getByRole("textbox", { name: "修改说明" }), "加强术语");
-  await user.click(screen.getByRole("button", { name: /PT-022\s*深度研究/ }));
+  await user.click(screen.getByRole("button", { name: planned.name }));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "继续编辑" }));
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("新的校对指令");
+  await user.click(screen.getByRole("button", { name: "编译预览" }));
+  const sample = screen.getByRole("textbox", { name: "样本 JSON" });
+  await user.clear(sample);
+  await user.paste('{"segments":["校对内容"]}');
+  expect(screen.getByText("缺少必填变量：context")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "补齐缺失字段" }));
+  expect(screen.getByRole("button", { name: "编译检查" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "保存草稿" }));
   await waitFor(() => expect(saves).toBe(1));
   await waitFor(() => expect(screen.queryByText("未保存修改")).not.toBeInTheDocument());
@@ -115,10 +189,15 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   );
   expect(await screen.findByText(/两个版本的正文相同/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "编译预览" }));
+  const savedSample = screen.getByRole("textbox", { name: "样本 JSON" });
+  expect(savedSample).toHaveValue('{"segments":["校对内容"],\n  "context": null\n}');
   await user.click(screen.getByRole("button", { name: "编译检查" }));
   expect(await screen.findByText("编译后的校对规则")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "提示词正文" }));
   await user.type(screen.getByRole("textbox", { name: "模板正文" }), "未保存");
+  await user.click(screen.getByRole("button", { name: "编译预览" }));
+  expect(screen.queryByText("编译后的校对规则")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "提示词正文" }));
   await user.click(screen.getByRole("button", { name: "关闭 提示词工程" }));
   expect(await screen.findByText("关闭包含未保存提示词的标签？")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "取消关闭" }));
@@ -259,12 +338,19 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   window.history.replaceState({}, "", "/prompts");
   render(<App />);
   await screen.findByRole("textbox", { name: "模板正文" });
-  await user.click(screen.getByRole("button", { name: /草稿 V2/ }));
+  const timeline = within(screen.getByRole("list", { name: "版本历史" }));
+  expect(timeline.getByRole("button", { name: /已发布 V1/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await user.click(timeline.getByRole("button", { name: /草稿 V2.*最新/ }));
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("新问答规则"),
   );
   await user.click(screen.getByRole("button", { name: "评测与发布" }));
+  expect(screen.getByText(/草稿通过历史样本评测/)).toBeVisible();
   expect(screen.getByRole("button", { name: "确认发布" })).toBeDisabled();
+  expect(screen.getByText(/待完成/)).toHaveTextContent("待完成：知识库问答");
   await user.type(
     screen.getByRole("textbox", { name: "历史输入版本 ID" }),
     "00000000-0000-4000-8000-000000000420",
@@ -277,6 +363,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.paste('{"sections":[]}');
   await user.click(screen.getByRole("button", { name: "开始离线 A/B 校验" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
+  expect(screen.getByText("当前候选").closest("summary")).toHaveTextContent("知识库问答");
   await user.click(screen.getByRole("button", { name: "确认发布" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "已核对");

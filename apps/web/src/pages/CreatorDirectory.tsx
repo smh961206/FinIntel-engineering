@@ -62,7 +62,7 @@ function CreateDialog() {
           添加博主
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent variant="form">
         <DialogHeader>
           <DialogTitle>添加博主</DialogTitle>
         </DialogHeader>

@@ -103,12 +103,22 @@ def verify(browser, width: int, height: int) -> None:
     page.get_by_role("button", name="新增词条").click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
+    body = dialog.locator('[data-dialog-section="body"]')
+    assert dialog.evaluate("el => el.offsetHeight < parseFloat(getComputedStyle(el).maxHeight)")
+    assert dialog.evaluate("el => el.offsetWidth") == min(width - 24, 480)
+    header = dialog.locator('[data-dialog-section="header"]')
+    expect(header).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
+    assert body.evaluate("el => el.scrollHeight === el.clientHeight")
+    natural_height = dialog.evaluate("el => el.offsetHeight")
+    assert body.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     # 缩短视口，验证长表单滚动时标题、操作区与整个弹窗位置保持不变。
     page.set_viewport_size({"width": width, "height": 360})
     page.wait_for_function("""() => {
       const box = document.querySelector('[role="dialog"]').getBoundingClientRect();
-      return box.top >= 0 && box.bottom <= innerHeight;
+      const cap = innerWidth < 640 ? innerHeight - 24 : innerHeight * 0.85;
+      return Math.abs(box.height - cap) < 1;
     }""")
+    expect(header).not_to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
     geometry = dialog.evaluate("""dialog => {
       const header = dialog.querySelector('[data-dialog-section="header"]');
       const body = dialog.querySelector('[data-dialog-section="body"]');
@@ -124,15 +134,38 @@ def verify(browser, width: int, height: int) -> None:
     assert geometry["before"] == geometry["after"], geometry
     assert geometry["top"] >= 0 and geometry["bottom"] <= geometry["viewport"], geometry
     assert geometry["overflow"] == "hidden", geometry
-    dialog.get_by_role("textbox", name="标准词").fill("测试词")
+    first = dialog.get_by_role("textbox", name="标准词")
+    first.evaluate("""el => {
+      el.setCustomValidity("校验测试");
+      el.form.checkValidity();
+      el.setCustomValidity("");
+    }""")
+    expect(first).to_be_in_viewport()
+    page.set_viewport_size({"width": width, "height": height})
+    expect(header).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
+    assert dialog.evaluate("el => el.offsetHeight") == natural_height
+    assert body.evaluate("el => el.scrollTop === 0 && el.scrollHeight === el.clientHeight")
+    first.fill("测试词")
     dialog.get_by_role("textbox", name="关联词、简称").fill("关联")
     dialog.get_by_role("textbox", name="核准错词").fill("测式词")
 
     dialog.get_by_role("button", name="确认", exact=True).click()
     expect(page.get_by_text("测试词", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="保存草稿")).to_be_enabled()
+    page.set_viewport_size({"width": width, "height": height})
+    expect(dialog).to_have_count(0)
+    page.keyboard.press("Control+k")
+    search = page.get_by_label("全局搜索关键词")
+    expect(search).to_be_visible()
+    dialog.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    before = search.bounding_box()["y"]
+    initial_height = dialog.evaluate("el => el.offsetHeight")
+    search.fill("不会匹配导航的关键词")
+    expect(dialog.get_by_text("导航入口", exact=True)).to_have_count(0)
+    assert dialog.evaluate("el => el.offsetHeight") < initial_height
+    assert abs(search.bounding_box()["y"] - before) < 1
     assert not errors, errors
-    print(f"{width}×{height}：页面、编辑交互、固定弹窗及内部滚动通过")
+    print(f"{width}×{height}：页面、编辑交互、自适应弹窗及内部滚动通过")
     context.close()
 
 
@@ -142,7 +175,7 @@ if __name__ == "__main__":
             channel="chrome", chromium_sandbox=True, headless=True
         )
         try:
-            for width, height in [(1440, 900), (390, 844)]:
+            for width, height in [(1440, 900), (768, 1024), (390, 844), (320, 640)]:
                 verify(browser, width, height)
         finally:
             browser.close()

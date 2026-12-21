@@ -1,0 +1,171 @@
+"""使用 pnpm build 生成的静态资源和合成接口响应验证任务列表。"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+web = Path(__file__).resolve().parents[1]
+bundle = web / "dist"
+fixtures = json.loads(
+    subprocess.check_output(
+        [
+            "node",
+            "--experimental-strip-types",
+            "-e",
+            'import("./src/test/fixtures.ts").then(x=>console.log(JSON.stringify(x)))',
+        ],
+        cwd=web,
+    )
+)
+
+
+def task(index, kind="live_segment.correct"):
+    return {
+        **fixtures["taskFixture"],
+        "id": f"{index:08d}-0000-4000-8000-000000000101",
+        "kind": kind,
+        "content_id": "00000000-0000-4000-8000-000000000301",
+        "state": "SUCCESS" if index != 4 else "RUNNING",
+        "progress": 1 if index != 4 else 0.72,
+        "context": {
+            "content_title": "盘后复盘与下周市场展望",
+            "creator_name": "海风财经",
+            "platform": "douyin",
+            "live_session_id": "00000000-0000-4000-8000-000000000401",
+            "scope": f"第 1 段 · 分片 #{58 - index} · 00:{29 - index}:31.779–00:{30 - index}:01.789",
+            "result_preview": [
+                "先看今天的指数走势，再讨论板块轮动和成交量的变化。今天早盘的几次回调都值得回看。",
+                "回看上午的分时图，成交量主要集中在开盘后的半个小时。",
+                "我把这两个板块过去一周的走势放在一起，大家可以看一下。",
+                None,
+                "接下来我们看第二张图。",
+                "先把这段时间的成交数据按天列出来。",
+            ][index - 1],
+            "result_summary": (
+                "采纳 2 处校对修改" if index == 2 else "采纳 0 处校对修改"
+            )
+            if index != 4 and kind.endswith("correct")
+            else None,
+            "simulated": False,
+        },
+    }
+
+
+def verify(browser, width: int, height: int) -> None:
+    context = browser.new_context(
+        service_workers="block",
+        viewport={"width": width, "height": height},
+        is_mobile=width < 700,
+        has_touch=width < 700,
+        reduced_motion="reduce",
+    )
+    api = {
+        "/api/v1/session": fixtures["sessionFixture"],
+        "/api/v1/health": fixtures["healthFixture"],
+        "/api/v1/snapshot": fixtures["snapshotFixture"],
+        "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
+        "/api/v1/creators": {"items": [], "accounts": [], "next_cursor": None},
+        "/api/v1/tasks": {
+            "items": [task(i) for i in range(1, 6)] + [task(6, "live_segment.asr")],
+            "next_cursor": None,
+        },
+        "/api/v1/live-monitors": {"items": []},
+    }
+    errors = []
+
+    def intercept(route):
+        path = urlsplit(route.request.url).path
+        if urlsplit(route.request.url).netloc != "tasks.invalid":
+            route.abort()
+            return
+        if path == "/tasks":
+            route.fulfill(path=bundle / "index.html")
+        elif path.startswith("/assets/") and (
+            bundle / path[1:]
+        ).resolve().is_relative_to(bundle):
+            route.fulfill(path=bundle / path[1:])
+        elif path in api:
+            route.fulfill(json=api[path])
+        elif path == "/api/v1/stream":
+            route.fulfill(status=204)
+        elif path in ["/favicon.ico", "/favicon.svg"]:
+            route.fulfill(status=404)
+        else:
+            errors.append(path)
+            route.abort()
+
+    context.route("**/*", intercept)
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
+    page.goto("https://tasks.invalid/tasks")
+    panel = page.get_by_test_id("tasks-page")
+    rows = panel.get_by_role("link")
+    group = panel.get_by_role("button", name="直播逐字稿校对", exact=False)
+    expect(group).to_contain_text("本页 5 条")
+    expect(group).to_contain_text("成功 4")
+    expect(group).to_contain_text("运行中 1")
+    expect(rows).to_have_count(6)
+
+    def check_layout():
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert rows.evaluate_all(
+            """items => items.every(el => el.scrollWidth <= el.clientWidth + 1)"""
+        )
+        time_range = rows.first.get_by_text("28:31 – 29:01", exact=True)
+        expect(time_range).to_be_visible()
+        assert time_range.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if width >= 1440:
+            assert rows.first.evaluate("el => el.offsetHeight <= 68")
+            assert rows.first.locator("time").evaluate("""el => {
+              const label = [...el.closest("section").querySelectorAll('[aria-hidden="true"] span')]
+                .find(n => n.textContent === "最近更新");
+              return Math.abs(label.getBoundingClientRect().left - el.getBoundingClientRect().left) < 1;
+            }""")
+
+    check_layout()
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"tasks-{width}.png")
+    group.click()
+    expect(rows).to_have_count(1)
+    panel.get_by_role("button", name="平铺").click()
+    expect(rows).to_have_count(6)
+    check_layout()
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"flat-{width}.png")
+    page.reload()
+    expect(panel.get_by_role("button", name="平铺")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    panel.get_by_role("button", name="分组").click()
+    expect(group).to_have_attribute("aria-expanded", "false")
+    group.click()
+    expect(rows).to_have_count(6)
+    panel.get_by_label("任务类型筛选").select_option("live_segment.asr")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("直播音频转写")
+    assert not errors, errors
+    print(f"{width}×{height} 任务分组、平铺、展开状态及布局通过")
+    context.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            channel="chrome", chromium_sandbox=True, headless=True
+        )
+        try:
+            for width, height in [
+                (1440, 900),
+                (1280, 800),
+                (768, 1024),
+                (390, 844),
+                (320, 640),
+            ]:
+                verify(browser, width, height)
+        finally:
+            browser.close()

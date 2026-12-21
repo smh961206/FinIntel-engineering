@@ -101,6 +101,7 @@ class EnvironmentOverrides(BaseSettings):
     asr_rate_per_hour: str | None = None
     asr_price_version: str | None = None
     asr_preprocessing: str | None = None
+    pro_authorized: bool = False
     correction_pilot: str | None = None
     reading_layout_pilot: str | None = None
 
@@ -229,6 +230,7 @@ def _environment_values(
         "asr_rate_per_hour": env.asr_rate_per_hour,
         "asr_price_version": env.asr_price_version,
         "asr_preprocessing": env.asr_preprocessing or "pcm16-v1",
+        "pro_authorized": env.pro_authorized,
         "correction_pilot": correction_pilot,
         "reading_layout_pilot": reading_layout_pilot,
     }
@@ -365,6 +367,7 @@ def load_effective_settings(
         or deployment.asr_rate_per_hour
         or deployment.asr_price_version
         or deployment.asr_preprocessing != "pcm16-v1"
+        or deployment.pro_authorized
         or deployment.correction_pilot is not None
         or deployment.reading_layout_pilot is not None
     ):

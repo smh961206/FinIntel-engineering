@@ -49,6 +49,8 @@ from finintel.ai.models import (
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService
 from finintel.ai.providers import ProviderRegistry
 from finintel.ai.resources import AIResources, canonical_sha256
+from finintel.ai.scene_routing import model_scene
+from finintel.ai.service_policy import read_policy
 from finintel.ai.strict_json import strict_dumps
 from finintel.ai.tools import ToolRegistry, ToolRunContext
 from finintel.ai.validation import OutputValidator, SemanticContext
@@ -112,6 +114,50 @@ class AgentRuntime:
         if snapshot.template.code != request.task_code:
             raise ValueError("提示词快照与执行场景不符")
         compiled = self.compiler.compile(snapshot, request.envelope)
+        route_snapshot: dict[str, Any] = {}
+        thinking = False
+        if request.model_role.removesuffix(".pro") in ("live_correction", "live_reading_layout"):
+            async with self.database.session() as db:
+                version = await read_policy(db)
+            route = version.policy.routes.get(
+                request.task_code, model_scene(snapshot.template).defaults
+            )
+            chars = sum(len(message.content) for message in compiled.messages)
+            manual = claim.input_manifest.get("runtime_handler") == "prompt.review"
+            allowed = {
+                "PT-025": ("live_correction", "live_correct_real"),
+                "PT-026": ("live_reading_layout", "transcript.reading_layout"),
+            }
+            role = request.model_role
+            if request.task_code not in allowed:
+                raise AgentLimitExceeded("未授权的真实模型场景")
+            base_role, handler = allowed[request.task_code]
+            if (role.removesuffix(".pro") if manual else role) != base_role or (
+                not manual and claim.input_manifest.get("runtime_handler") != handler
+            ):
+                raise AgentLimitExceeded("真实模型角色与任务不匹配")
+            if not manual and route.choose(chars) == "pro":
+                role += ".pro"
+            limits = request.limits.model_copy(
+                update={
+                    "max_output_tokens": min(request.limits.max_output_tokens, route.max_tokens),
+                    "deadline_seconds": min(request.limits.deadline_seconds, route.timeout_seconds),
+                }
+            )
+            request = request.model_copy(update={"model_role": role, "limits": limits})
+            thinking = route.thinking
+            route_snapshot = {
+                "policy_revision": version.revision,
+                "thinking": thinking,
+                "max_tokens": limits.max_output_tokens,
+                "timeout_seconds": limits.deadline_seconds,
+                "selection": "manual"
+                if manual
+                else "conditional"
+                if route.upgrade_chars
+                else "fixed",
+                "input_chars": chars,
+            }
         registration = self.providers.registration_for_role(request.model_role)
         run_id = await self._create_run(
             request=request,
@@ -133,6 +179,7 @@ class AgentRuntime:
                     else {}
                 ),
                 "role": request.model_role,
+                **route_snapshot,
             },
         )
         reservation_ids: list[uuid.UUID] = []
@@ -157,6 +204,7 @@ class AgentRuntime:
                         else None
                     )
                     chat = await self._chat_with_budget(
+                        thinking=thinking,
                         request=request,
                         run_id=run_id,
                         call_no=rounds,
@@ -531,6 +579,7 @@ class AgentRuntime:
         self,
         *,
         request: AgentRequest,
+        thinking: bool,
         run_id: uuid.UUID,
         call_no: int,
         messages: list[ChatMessage],
@@ -545,6 +594,7 @@ class AgentRuntime:
         if registration.provider_name == "fake" and fake_output is not None:
             metadata["fake_chat_output"] = fake_output
         chat_request = ChatRequest(
+            thinking=thinking,
             request_key=f"{run_id}:chat:{call_no}",
             model_id=registration.model_id,
             messages=tuple(messages),

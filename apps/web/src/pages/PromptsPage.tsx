@@ -1,7 +1,8 @@
+import { PromptPreviewPanel } from "./PromptPreviewPanel";
 import { PromptDiff } from "./PromptDiff";
 import { Select } from "../components/ui/select";
 import { Pagination } from "../components/Pagination";
-import { usePagination, useCursorPagination } from "../lib/usePagination";
+import { useCursorPagination } from "../lib/usePagination";
 import {
   useInfiniteQuery,
   useIsMutating,
@@ -11,6 +12,9 @@ import {
 } from "@tanstack/react-query";
 import {
   Braces,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
   Maximize2,
   Minimize2,
   Check,
@@ -24,19 +28,19 @@ import {
   FlaskConical,
   ListChecks,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import {
   listPrompts,
   listPromptVersions,
-  previewPrompt,
   readPromptVersion,
   savePromptDraft,
   type PromptTemplate,
   type PromptVersion,
 } from "../api/prompts";
 import { PromptReviewPanel, PromptRunsPanel } from "./PromptReviewPanel";
+import { CopyValue } from "../components/CopyValue";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
 import { ReadFailure } from "../components/ReadFailure";
@@ -45,6 +49,7 @@ import { Button } from "../components/ui/button";
 import {
   Dialog,
   DialogClose,
+  DialogTrigger,
   DialogContent,
   DialogHeader,
   DialogBody,
@@ -61,11 +66,13 @@ import { useTabState } from "../stores/tabState";
 const integrations = {
   pilot: "受控试用",
   offline: "离线接入",
-  shared: "公共层",
+  shared: "公共规则",
   planned: "规划模板",
 } as const;
 const groups: PromptTemplate["integration"][] = ["pilot", "offline", "shared", "planned"];
 const labels = { draft: "草稿", published: "已发布", retired: "历史版本" } as const;
+const releaseNotice =
+  "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
 const panel = "rounded-lg border border-border bg-surface";
 const textarea =
   "w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
@@ -116,8 +123,10 @@ function PromptEditor({
 }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
-  const [view, setView] = useState<View>("editor");
   const [sample, setSample] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const reasonInput = useRef<HTMLInputElement>(null);
+  const [view, setView] = useState<View>("editor");
   const versions = useInfiniteQuery({
     queryKey: historyKey(template.id),
     queryFn: ({ pageParam, signal }) => listPromptVersions(template.id, pageParam, signal),
@@ -192,32 +201,18 @@ function PromptEditor({
       ]);
     },
   });
-  const preview = useMutation({
-    mutationFn: () => {
-      if (!version) throw new Error("未选择提示词版本");
-      const value: unknown = JSON.parse(sample ?? starter);
-      if (!value || typeof value !== "object" || Array.isArray(value))
-        throw new Error("样本必须是 JSON 对象");
-      return previewPrompt(
-        template.id,
-        { version_id: version.id, payload: value as Record<string, unknown> },
-        csrfToken,
-      );
-    },
-  });
-  const starter = JSON.stringify(
-    Object.fromEntries((version?.required_payload_keys ?? []).map((key) => [key, null])),
-    null,
-    2,
-  );
-
   function chooseVersion(id: string) {
-    if (id === version?.id || save.isPending) return;
+    if (save.isPending) return;
+    if (id === version?.id) {
+      setHistoryOpen(false);
+      return;
+    }
     askDiscard(() => {
       setCopy(null);
       setSelectedVersion(id);
       setSample(null);
-      preview.reset();
+      setHistoryOpen(false);
+      setBaseChoice(null);
       save.reset();
     });
   }
@@ -265,57 +260,152 @@ function PromptEditor({
       </div>
     );
   }
+  const canSave =
+    !!working &&
+    !stale &&
+    !save.isPending &&
+    !!working.body.trim() &&
+    !!working.reason.trim() &&
+    working.body !== version.body;
+  const saveButton = (
+    <Button
+      variant="primary"
+      loading={save.isPending}
+      disabled={!canSave}
+      aria-keyshortcuts="Control+s Meta+s"
+      title="保存草稿（Ctrl / ⌘ + S）"
+      onClick={() => working && save.mutate(working)}
+    >
+      <Save /> 保存草稿
+    </Button>
+  );
+  const versionHistory = (
+    <section
+      className={cn(
+        "p-3 [&>nav]:px-0 [&>nav]:pb-0",
+        historyOpen ? "border-b border-border bg-surface-muted/30" : panel,
+      )}
+    >
+      <h3 className="mb-2 flex items-center gap-2 px-1 text-sm font-semibold">
+        <History className="size-4 text-accent" /> 版本历史
+      </h3>
+      <ol
+        aria-label="版本历史"
+        key={pagination.page}
+        className="max-h-80 overflow-y-auto overscroll-contain"
+      >
+        {rows.map((row) => (
+          <li
+            key={row.id}
+            className="relative pl-5 pb-1 last:pb-0 before:absolute before:inset-y-0 before:left-2 before:w-px before:bg-border first:before:top-5 last:before:bottom-auto last:before:h-5 only:before:hidden"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute left-1 top-4 size-2 rounded-full ring-2 ring-surface",
+                row.state === "published"
+                  ? "bg-success"
+                  : row.state === "draft"
+                    ? "bg-warning"
+                    : "bg-muted",
+              )}
+            />
+            <button
+              type="button"
+              aria-pressed={row.id === version.id}
+              onClick={() => chooseVersion(row.id)}
+              className="block w-full rounded-md border border-transparent p-2 text-left hover:bg-surface-muted aria-pressed:border-accent/30 aria-pressed:bg-accent/5"
+            >
+              <span className="flex flex-wrap items-center gap-1.5">
+                <VersionBadge version={row} />
+                {row.id === latest.id && row.state === "draft" && (
+                  <span className="text-xs text-secondary">最新</span>
+                )}
+                {version.id === row.id && <Check className="ml-auto size-4 text-accent" />}
+              </span>
+              {row.change_reason && (
+                <span
+                  title={row.change_reason}
+                  className={cn(
+                    "mt-1 block break-words text-sm text-ink",
+                    row.id !== version.id && "line-clamp-2",
+                  )}
+                >
+                  {row.change_reason}
+                </span>
+              )}
+              <time
+                dateTime={row.created_at}
+                className="mt-1 block text-xs tabular-nums text-secondary"
+              >
+                {formatBeijingTime(row.created_at)}
+              </time>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <Pagination {...pagination.controls} />
+    </section>
+  );
   return (
-    <div className={cn("grid min-w-0 items-start gap-3", !focused && "xl:grid-cols-[minmax(0,1fr)_260px]")}>
-      <section className={cn(panel, "min-w-0")}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4">
+    <div
+      className={cn(
+        "grid min-w-0 items-start gap-3",
+        !focused && "xl:grid-cols-[minmax(0,1fr)_260px]",
+      )}
+    >
+      <section className={cn(panel, "min-w-0 @container")}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold text-ink">{template.name}</h2>
-              <VersionBadge version={version} />
+              <h2 title={template.key} className="font-semibold text-ink">
+                {template.name}
+              </h2>
+              <button
+                type="button"
+                className="flex min-h-8 items-center gap-1 rounded-md px-1 text-secondary hover:bg-surface-muted"
+                aria-label={`切换版本，当前为${labels[version.state]} V${version.revision}`}
+                title="切换版本"
+                aria-expanded={historyOpen}
+                onClick={() => setHistoryOpen(!historyOpen)}
+              >
+                <VersionBadge version={version} />
+                <ChevronDown className={cn("size-3.5", historyOpen && "rotate-180")} />
+              </button>
               {working && <Badge className="text-warning">未保存修改</Badge>}
             </div>
-            <p className="mt-1 text-xs text-secondary">
-              {template.key} · {integrations[template.integration]}
-            </p>
+            <p className="text-xs text-secondary">{integrations[template.integration]}</p>
           </div>
-          <Button
-            variant="primary"
-            loading={save.isPending}
-            disabled={
-              !working ||
-              stale ||
-              !working.body.trim() ||
-              !working.reason.trim() ||
-              working.body === version.body
-            }
-            onClick={() => working && save.mutate(working)}
-          >
-            <Save /> 保存草稿
-          </Button>
+          {view !== "editor" && working && saveButton}
         </div>
+        {historyOpen && versionHistory}
         <div
-          className="flex flex-wrap gap-1 border-b border-border bg-surface-muted/50 px-2 py-2" role="group"
+          className="grid grid-cols-5 gap-1 border-b border-border bg-surface-muted/50 p-1.5 @xl:flex @xl:p-2"
+          role="group"
           aria-label="编辑区域"
         >
           {(
             [
-              { key: "editor", label: "提示词正文", icon: FileText },
-              { key: "compare", label: "版本对比", icon: GitCompareArrows },
-              { key: "preview", label: "编译预览", icon: TestTube },
-              { key: "review", label: "评测与发布", icon: FlaskConical },
-              { key: "runs", label: "执行日志", icon: ListChecks },
+              { key: "editor", label: "提示词正文", short: "正文", icon: FileText },
+              { key: "compare", label: "版本对比", short: "对比", icon: GitCompareArrows },
+              { key: "preview", label: "编译预览", short: "预览", icon: TestTube },
+              { key: "review", label: "评测与发布", short: "评测", icon: FlaskConical },
+              { key: "runs", label: "执行日志", short: "日志", icon: ListChecks },
             ] as const
-          ).map(({ key, label, icon: Icon }) => (
+          ).map(({ key, label, short, icon: Icon }) => (
             <Button
               key={key}
               size="compact"
-              variant="ghost" className="aria-pressed:border-accent/20 aria-pressed:bg-accent/10 aria-pressed:text-accent"
+              variant="ghost"
+              aria-label={label}
+              title={label}
+              className="min-w-0 gap-1 px-0 @xl:gap-2 @xl:px-2.5 aria-pressed:border-accent/20 aria-pressed:bg-accent/10 aria-pressed:text-accent"
               aria-pressed={view === key}
               onClick={() => setView(key)}
             >
-              <Icon />
-              {label}
+              <Icon className="hidden @sm:block" />
+              <span className="@xl:hidden">{short}</span>
+              <span className="hidden @xl:inline">{label}</span>
             </Button>
           ))}
         </div>
@@ -329,48 +419,76 @@ function PromptEditor({
             {save.error.message}
           </p>
         )}
-        {save.isSuccess && !working && (
+        {view === "editor" && save.isSuccess && !working && (
           <p role="status" className="px-4 pt-3 text-sm text-success">
             草稿已保存，等待样本评测。
           </p>
         )}
         {view === "editor" && (
-          <div className="space-y-3 p-4">
-            <label className="block space-y-2 text-sm">
-              <span className="flex items-center justify-between gap-2 font-medium text-ink">模板正文
-                <span className="text-xs font-normal tabular-nums text-secondary">{edited.length.toLocaleString("zh-CN")} / 100,000</span>
-              </span>
+          <div
+            className="space-y-2 px-4 pt-2 pb-4"
+            onKeyDown={(event) => {
+              if (
+                !(event.ctrlKey || event.metaKey) ||
+                event.key.toLowerCase() !== "s" ||
+                event.altKey ||
+                event.shiftKey ||
+                event.nativeEvent.isComposing
+              )
+                return;
+              event.preventDefault();
+              if (event.repeat) return;
+              if (canSave) save.mutate(working);
+              else if (working && !working.reason.trim()) reasonInput.current?.focus();
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 text-sm font-medium text-ink">
+              模板正文
+              <div className="flex items-center gap-1 text-xs font-normal tabular-nums text-secondary">
+                {edited.length.toLocaleString("zh-CN")} / 100,000
+                <CopyValue compact label="模板正文" value={edited} />
+              </div>
+            </div>
+            <label className="block text-sm">
               <textarea
                 aria-label="模板正文"
                 spellCheck={false}
                 rows={14}
-                className={cn(textarea, "min-h-64 resize-y font-mono leading-6", focused ? "h-[60dvh]" : "h-[42dvh]")}
+                className={cn(
+                  textarea,
+                  "min-h-64 resize-y font-mono leading-6",
+                  focused ? "h-[60dvh]" : "h-[42dvh] lg:h-[min(48dvh,calc(100dvh-514px))]",
+                )}
                 value={edited}
                 disabled={save.isPending}
                 maxLength={100000}
                 onChange={(event) => edit(event.target.value, working?.reason ?? "")}
               />
             </label>
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-ink">修改说明</span>
-              <Input
-                aria-label="修改说明"
-                maxLength={500}
-                value={working?.reason ?? ""}
-                disabled={save.isPending}
-                onChange={(event) => edit(edited, event.target.value)}
-                placeholder="保存草稿前，请填写本次调整的目标"
-              />
-            </label>
-            {working && (
-              <Button
-                size="compact"
-                variant="ghost"
-                onClick={() => askDiscard(() => setCopy(null))}
-              >
-                放弃修改
-              </Button>
-            )}
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="min-w-0 flex-[1_1_11rem] space-y-1.5 text-sm">
+                <span className="font-medium text-ink">修改说明</span>
+                <Input
+                  ref={reasonInput}
+                  aria-label="修改说明"
+                  maxLength={500}
+                  value={working?.reason ?? ""}
+                  disabled={save.isPending}
+                  onChange={(event) => edit(edited, event.target.value)}
+                  placeholder="保存草稿前，请填写本次调整的目标"
+                />
+              </label>
+              {working && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  onClick={() => askDiscard(() => setCopy(null))}
+                >
+                  放弃修改
+                </Button>
+              )}
+              {saveButton}
+            </div>
           </div>
         )}
         {view === "compare" && (
@@ -410,62 +528,23 @@ function PromptEditor({
             )}
           </div>
         )}
-        {view === "preview" && (
-          <div className="space-y-3 p-4">
-            {template.integration === "shared" ? (
-              <p className="text-sm text-secondary">
-                公共层随任务模板一起编译。公共层草稿须经过跨任务评测。
-              </p>
-            ) : (
-              <>
-                <p className="text-sm text-secondary">
-                  使用自行填写的 JSON
-                  样本检查模板编译、必填变量和输出约束。预览仅在本地编译，不调用模型。
-                </p>
-                <textarea
-                  aria-label="样本 JSON"
-                  spellCheck={false}
-                  rows={10}
-                  className={cn(textarea, "font-mono")}
-                  value={sample ?? starter}
-                  onChange={(event) => {
-                    setSample(event.target.value);
-                    preview.reset();
-                  }}
-                />
-                <Button
-                  variant="primary"
-                  disabled={!!working}
-                  loading={preview.isPending}
-                  onClick={() => preview.mutate()}
-                >
-                  <TestTube /> 编译检查
-                </Button>
-                {working && <p className="text-xs text-warning">请先保存修改，再预览草稿版本。</p>}
-                {preview.isError && (
-                  <p role="alert" className="text-sm text-danger">
-                    {preview.error.message}
-                  </p>
-                )}
-                {preview.data && (
-                  <div className="space-y-3">
-                    <StatusBadge tone="success">编译成功</StatusBadge>
-                    {[
-                      ["系统消息", preview.data.system_message],
-                      ["样本数据消息", preview.data.data_message],
-                    ].map(([label, content]) => (
-                      <div key={label}>
-                        <p className="mb-1 text-sm font-medium">{label}</p>
-                        <pre className="max-h-96 overflow-auto rounded-md border border-border bg-surface-muted p-3 text-xs whitespace-pre-wrap break-words">
-                          {content}
-                        </pre>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+        <div hidden={view !== "preview"}>
+          {template.integration === "shared" ? (
+            <p className="p-4 text-sm text-secondary">
+              公共层随任务模板一起编译。公共层草稿须经过跨任务评测。
+            </p>
+          ) : (
+            <PromptPreviewPanel
+              key={version.id}
+              version={version}
+              working={!!working}
+              input={sample}
+              setSample={setSample}
+            />
+          )}
+        </div>
+        {view === "review" && (
+          <p className="px-4 pt-4 text-xs leading-5 text-secondary">{releaseNotice}</p>
         )}
         {view === "review" &&
           (working ? (
@@ -488,79 +567,157 @@ function PromptEditor({
           <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
             <Braces className="size-4 text-accent" /> 模型与变量
           </h3>
-          {template.integration === "pilot" && (
-            <p className="mb-3 text-xs text-secondary">实际试用模型由运行配置、授权及预算决定。</p>
-          )}
           <dl className="space-y-3 text-sm">
-            <div>
-              <dt className="text-xs text-secondary">模型角色</dt>
-              <dd className="mt-1 break-all text-ink">{version.model_role || "共享规则"}</dd>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="shrink-0 text-secondary">模型角色</dt>
+              <dd className="break-all text-ink">{version.model_role || "共享规则"}</dd>
             </div>
-            <div>
-              <dt className="text-xs text-secondary">支持模式</dt>
-              <dd className="mt-1 flex flex-wrap gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="shrink-0 text-secondary">支持模式</dt>
+              <dd className="flex flex-wrap justify-end gap-1">
                 {version.allowed_modes.length
-                  ? version.allowed_modes.map((mode) => <Badge key={mode}>{mode}</Badge>)
-                  : "随任务配置"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-secondary">必填业务变量</dt>
-              <dd className="mt-1 flex flex-wrap gap-1">
-                {version.required_payload_keys.length
-                  ? version.required_payload_keys.map((key) => (
-                      <Badge key={key} className="break-all">
-                        {key}
+                  ? version.allowed_modes.map((mode) => (
+                      <Badge key={mode} className="break-all">
+                        {mode}
                       </Badge>
                     ))
                   : "随任务配置"}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-secondary">输出 Schema</dt>
-              <dd className="mt-1 break-all text-xs text-ink">
-                {version.schema_ref || "随任务配置"}
+              <dt className="text-secondary">必填变量</dt>
+              <dd className="mt-1.5 flex flex-wrap gap-1">
+                {version.required_payload_keys.length
+                  ? version.required_payload_keys.map((key) => (
+                      <Badge key={key} className="break-all font-mono">
+                        {key}
+                      </Badge>
+                    ))
+                  : "随任务配置"}
               </dd>
             </div>
           </dl>
-          {version.schema_ref && (
-            <details className="mt-3 text-xs">
-              <summary className="cursor-pointer text-accent">查看 Schema</summary>
-              <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-muted p-2">
-                {JSON.stringify(version.output_schema, null, 2)}
-              </pre>
-            </details>
+          {version.schema_ref ? (
+            <Dialog key={version.id}>
+              <DialogTrigger asChild>
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  className="mt-3 w-full justify-between border-border px-2 text-accent"
+                >
+                  查看输出结构 <ChevronRight />
+                </Button>
+              </DialogTrigger>
+              <DialogContent variant="regular">
+                <DialogHeader>
+                  <DialogTitle>输出结构</DialogTitle>
+                  <DialogDescription>
+                    {template.name} · V{version.revision}
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogBody>
+                  <p className="break-all font-mono text-xs text-secondary">{version.schema_ref}</p>
+                  <pre className="whitespace-pre-wrap break-words rounded-md bg-surface-muted p-3 text-xs leading-5">
+                    {JSON.stringify(version.output_schema, null, 2)}
+                  </pre>
+                </DialogBody>
+              </DialogContent>
+            </Dialog>
+          ) : (
+            <p className="mt-3 text-xs text-secondary">输出结构随任务配置</p>
           )}
         </section>
-        <section className={cn(panel, "p-3")}>
-          <h3 className="mb-2 flex items-center gap-2 px-1 text-sm font-semibold">
-            <History className="size-4 text-accent" /> 版本历史
-          </h3>
-          <div className="max-h-80 space-y-1 overflow-y-auto">
-            {rows.map((row) => (
-              <button
-                key={row.id}
-                type="button"
-                aria-pressed={row.id === version.id}
-                onClick={() => chooseVersion(row.id)}
-                className={cn(
-                  "w-full rounded-md border px-2 py-2 text-left hover:bg-surface-muted",
-                  row.id === version.id ? "border-accent/40 bg-accent/5" : "border-transparent",
-                )}
-              >
-                <VersionBadge version={row} />
-                <p className="mt-1 text-xs text-secondary">{formatBeijingTime(row.created_at)}</p>
-                {row.change_reason && (
-                  <p className="mt-1 line-clamp-2 break-words text-xs text-secondary">
-                    {row.change_reason}
-                  </p>
-                )}
-              </button>
-            ))}
-          </div>
-          <Pagination {...pagination.controls} />
-        </section>
+        {!historyOpen && versionHistory}
       </aside>
+    </div>
+  );
+}
+
+function TemplateGroups({
+  matches,
+  current,
+  searching,
+  onSelect,
+  onClear,
+}: {
+  matches: PromptTemplate[];
+  current: PromptTemplate | undefined;
+  searching: boolean;
+  onSelect: (item: PromptTemplate) => void;
+  onClear: () => void;
+}) {
+  // 目录折叠状态跟随应用标签，搜索期间的开合只对当前关键词有效。
+  const [expanded, setExpanded] = useTabState<
+    Partial<Record<PromptTemplate["integration"], boolean>>
+  >("prompt-groups", {});
+  const [searchCollapsed, setSearchCollapsed] = useState<PromptTemplate["integration"][]>([]);
+  return (
+    <div className="max-h-64 overflow-y-auto overscroll-contain lg:max-h-[max(16rem,calc(100dvh-320px))]">
+      {groups.map((group) => {
+        const templates = matches.filter((item) => item.integration === group);
+        if (!templates.length) return null;
+        const open = searching
+          ? !searchCollapsed.includes(group)
+          : (expanded[group] ??
+            (group === "pilot" || group === "offline" || group === current?.integration));
+        return (
+          <section key={group} className="border-b border-border py-1 first:pt-0 last:border-0">
+            <h3>
+              <Button
+                size="compact"
+                variant="ghost"
+                className="w-full justify-start gap-1.5 px-2"
+                aria-expanded={open}
+                onClick={() => {
+                  if (searching)
+                    setSearchCollapsed(
+                      open
+                        ? [...searchCollapsed, group]
+                        : searchCollapsed.filter((key) => key !== group),
+                    );
+                  else setExpanded({ ...expanded, [group]: !open });
+                }}
+              >
+                <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
+                {integrations[group]}
+                <span className="ml-auto tabular-nums text-secondary">{templates.length}</span>
+              </Button>
+            </h3>
+            {open && (
+              <div className="space-y-0.5 pb-1">
+                {templates.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={`${item.name}（${item.key}）`}
+                    aria-pressed={current?.id === item.id}
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded-md border p-2 text-left hover:bg-surface-muted aria-pressed:hover:bg-accent/10",
+                      item.id === current?.id
+                        ? "border-accent/40 bg-accent/5"
+                        : "border-transparent",
+                    )}
+                    onClick={() => onSelect(item)}
+                  >
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                      {item.name}
+                    </span>
+                    {current?.id === item.id && <Check className="size-4 shrink-0 text-accent" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {!matches.length && (
+        <div className="py-4 text-center text-sm text-secondary">
+          <p>未找到匹配模板</p>
+          <Button variant="ghost" size="compact" className="text-accent" onClick={onClear}>
+            清空搜索条件
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -569,7 +726,7 @@ export function PromptsPage() {
   const { templateId } = useParams();
   const navigate = useNavigate();
   const [search, setSearch] = useTabState("prompt-search", "");
-  const [filter, setFilter] = useTabState<PromptTemplate["integration"] | "all">("prompt-integration", "all");
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [selected, setSelected] = useTabState<string | null>("prompt-template", null);
   const [version, setVersion] = useTabState<string | null>("prompt-version", null);
@@ -581,16 +738,11 @@ export function PromptsPage() {
   const current =
     items.find((item) => item.id === (templateId ?? selected)) ??
     (!templateId ? (items.find((item) => item.integration === "pilot") ?? items[0]) : undefined);
-  const results = items.filter((item) =>
-    `${item.key} ${item.name}`.toLowerCase().includes(search.trim().toLowerCase()),
+  const keyword = search.trim().toLowerCase();
+  const matches = items.filter((item) =>
+    `${item.key} ${item.name}`.toLowerCase().includes(keyword),
   );
-  const matches = filter === "all" ? results : results.filter(item => item.integration === filter);
-  const directory = usePagination(
-    groups.flatMap((group) => matches.filter((item) => item.integration === group)),
-    "prompt.directory.page",
-    JSON.stringify([filter,search]),
-    10,
-  );
+
   useEffect(() => {
     if (!copy) return;
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -606,23 +758,70 @@ export function PromptsPage() {
     else action();
   }
 
-  const focusToggle = current && (
-    <Button size="compact" aria-pressed={focused} onClick={() => setFocused(!focused)}>
-      {focused ? <Minimize2 /> : <Maximize2 />}
-      {focused ? "退出专注" : "专注模式"}
-    </Button>
+  function selectTemplate(item: PromptTemplate) {
+    if (current?.id === item.id) setDirectoryOpen(false);
+    else
+      askDiscard(() => {
+        setCopy(null);
+        setDirectoryOpen(false);
+        setVersion(null);
+        if (templateId) void navigate(`/prompts/${item.id}`);
+        else setSelected(item.id);
+      });
+  }
+
+  const actions = (
+    <>
+      <Dialog>
+        <DialogTrigger asChild>
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-label="使用帮助"
+            title="使用帮助"
+            className="px-2"
+          >
+            <CircleHelp />
+            <span className="hidden sm:inline">使用帮助</span>
+          </Button>
+        </DialogTrigger>
+        <DialogContent variant="form">
+          <DialogHeader>
+            <DialogTitle>提示词工程使用帮助</DialogTitle>
+            <DialogDescription>按名称或编号搜索模板，点击版本标记切换版本。</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="text-sm text-secondary">
+            <h3 className="font-medium text-ink">编辑和预览</h3>
+            <p>
+              修改正文并填写说明后，按 Ctrl + S 或 ⌘ + S
+              保存草稿。草稿不影响已发布版本。编译预览只检查已保存版本，不调用模型。
+            </p>
+            <h3 className="font-medium text-ink">评测和发布</h3>
+            <p>{releaseNotice}</p>
+            <p>实际试用模型由运行配置、授权及预算决定。公共规则的草稿需要跨任务评测。</p>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+      {current && (
+        <Button
+          size="compact"
+          aria-pressed={focused}
+          title={focused ? "退出专注" : "专注模式"}
+          onClick={() => setFocused(!focused)}
+        >
+          {focused ? <Minimize2 /> : <Maximize2 />}
+          <span className="max-[360px]:sr-only">{focused ? "退出专注" : "专注模式"}</span>
+        </Button>
+      )}
+    </>
   );
 
   return (
     <div className="min-w-0 space-y-4">
       {templateId ? (
-        <DetailPageHeader actions={focusToggle} title={current?.name ?? "提示词模板详情"}>
-          {current?.key}
-        </DetailPageHeader>
+        <DetailPageHeader actions={actions} title={current?.name ?? "提示词模板详情"} />
       ) : (
-        <PageHeader description="草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。">
-          {focusToggle}
-        </PageHeader>
+        <PageHeader description="">{actions}</PageHeader>
       )}
 
       {query.isPending ? (
@@ -634,82 +833,62 @@ export function PromptsPage() {
           暂无已注册模板，请检查 AI Worker 的模板导入状态。
         </div>
       ) : (
-        <div className={cn("grid items-start gap-3", !focused && "lg:grid-cols-[252px_minmax(0,1fr)]")}>
-          <aside hidden={focused && !!current} aria-label="模板目录" className={cn(panel, "min-w-0 p-3")}>
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-ink">模板目录</h2>
-              <span className="text-xs text-secondary tabular-nums" aria-live="polite">{matches.length} / {items.length} 个模板</span>
+        <div
+          className={cn("grid items-start gap-3", !focused && "lg:grid-cols-[252px_minmax(0,1fr)]")}
+        >
+          <aside
+            hidden={focused && !!current}
+            aria-label="模板目录"
+            className={cn(panel, "min-w-0 p-3")}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="hidden text-sm font-semibold text-ink lg:block">模板目录</h2>
+              <Button
+                className="lg:hidden"
+                variant="ghost"
+                size="compact"
+                aria-expanded={directoryOpen || !current}
+                disabled={!current}
+                onClick={() => setDirectoryOpen(!directoryOpen)}
+              >
+                模板目录
+                <ChevronDown className={cn(directoryOpen && "rotate-180")} />
+              </Button>
+              <span className="text-xs text-secondary tabular-nums" aria-live="polite">
+                {keyword ? `${matches.length} / ${items.length}` : items.length} 个模板
+              </span>
             </div>
-            <div className="relative mb-3">
-              <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted" />
-              <Input
-                aria-label="搜索提示词"
-                className="pl-9 pr-9"
-                placeholder="搜索模板名称或编号"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+            <div className={cn("mt-3", !directoryOpen && current && "hidden lg:block")}>
+              <div className="relative mb-3">
+                <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted" />
+                <Input
+                  aria-label="搜索提示词"
+                  className="pl-9 pr-9"
+                  placeholder="搜索模板名称或编号"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                {search && (
+                  <Button
+                    size="iconCompact"
+                    variant="ghost"
+                    aria-label="清空搜索"
+                    className="absolute right-0.5 top-0.5"
+                    onClick={() => setSearch("")}
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+              <TemplateGroups
+                key={keyword}
+                searching={!!keyword}
+                matches={matches}
+                current={current}
+                onSelect={selectTemplate}
+                onClear={() => setSearch("")}
               />
-              {search && (
-                <Button size="iconCompact" variant="ghost" aria-label="清空搜索" className="absolute right-0.5 top-0.5" onClick={() => setSearch("")}><X /></Button>
-              )}
             </div>
-            <div className="mb-3 grid grid-cols-2 gap-1.5" role="group" aria-label="按接入状态筛选">
-              {groups.map(group => (
-                <Button key={group} size="compact" aria-pressed={filter === group}
-                  className="justify-between px-2 aria-pressed:border-accent/40 aria-pressed:bg-accent/10 aria-pressed:text-accent"
-                  onClick={() => setFilter(filter === group ? "all" : group)}>
-                  {integrations[group]}
-                  <span className="tabular-nums">{results.filter(item => item.integration === group).length}</span>
-                </Button>
-              ))}
-            </div>
-            <div key={directory.controls.page} className="max-h-52 overflow-y-auto lg:max-h-[max(16rem,calc(100dvh-420px))]">
-              {groups.map((group) => {
-                const templates = directory.items.filter((item) => item.integration === group);
-                return (
-                  templates.length > 0 && (
-                    <div key={group} className="mb-3 space-y-1">
-                      <h2 className="px-2 py-1 text-xs font-medium text-secondary">
-                        {integrations[group]} · {matches.filter(item => item.integration === group).length}
-                      </h2>
-                      {templates.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          title={item.key}
-                          aria-label={`${item.key} ${item.name}`}
-                          aria-pressed={current?.id === item.id}
-                          className={cn(
-                            "flex w-full items-center gap-2 rounded-md border p-2 text-left hover:bg-surface-muted aria-pressed:hover:bg-accent/10",
-                            item.id === current?.id
-                              ? "border-accent/40 bg-accent/5"
-                              : "border-transparent",
-                          )}
-                          onClick={() => {
-                            if (current?.id !== item.id)
-                              askDiscard(() => {
-                                setCopy(null);
-                                setVersion(null);
-                                if (templateId) void navigate(`/prompts/${item.id}`);
-                                else setSelected(item.id);
-                              });
-                          }}
-                        >
-                          <span className="min-w-0 flex-1 break-words text-sm font-medium text-ink">
-                            <span className="block font-mono text-xs text-secondary">{item.key}</span>
-                            {item.name}
-                          </span>
-                          {current?.id === item.id && <Check className="size-4 shrink-0 text-accent" />}
-                        </button>
-                      ))}
-                    </div>
-                  )
-                );
-              })}
-              {!matches.length && <div className="py-4 text-center text-sm text-secondary"><p>未找到匹配模板</p>
-                <Button variant="ghost" size="compact" className="text-accent" onClick={() => {setSearch(""); setFilter("all");}}>重置筛选</Button></div>}
-            </div>
-            <Pagination {...directory.controls} />
           </aside>
           {current ? (
             <PromptEditor
@@ -735,7 +914,7 @@ export function PromptsPage() {
           if (!open) setDiscard(null);
         }}
       >
-        <DialogContent height="compact">
+        <DialogContent variant="confirm">
           <DialogHeader>
             <DialogTitle>放弃未保存的修改？</DialogTitle>
           </DialogHeader>

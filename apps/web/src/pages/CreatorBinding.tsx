@@ -363,7 +363,7 @@ export function RoomBinding({
         </div>
       </div>
       <Failure error={refresh.error} />
-      <DialogContent className="w-[min(440px,calc(100vw-24px))]">
+      <DialogContent variant="form">
         <DialogHeader>
           <DialogTitle>
             {manual ? "修改" : "手动添加"}

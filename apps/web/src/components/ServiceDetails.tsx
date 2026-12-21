@@ -59,7 +59,7 @@ export function ServiceDetails({
           {label}
         </button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent variant="form">
         <DialogHeader>
           <DialogTitle>系统组件</DialogTitle>
         </DialogHeader>

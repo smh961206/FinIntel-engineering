@@ -89,7 +89,7 @@ export function ManualCopy({ text, close }: { text: string | null; close: () => 
         if (!open) close();
       }}
     >
-      <DialogContent height="compact" className="max-w-sm">
+      <DialogContent variant="confirm">
         <DialogHeader>
           <DialogTitle>手动复制</DialogTitle>
         </DialogHeader>

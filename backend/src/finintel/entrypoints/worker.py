@@ -37,6 +37,7 @@ from finintel.app_runtime import (
     RuntimeContext,
     queue_database_url,
 )
+from finintel.auth.platform_sessions import installation_id
 from finintel.config.models import (
     ASRNextLive,
     CorrectionPilot,
@@ -84,6 +85,7 @@ async def build_application_worker(
     next_live: ASRNextLive | None = None,
     real_correction: DeepSeekCorrectionProvider | None = None,
     real_reading: DeepSeekCorrectionProvider | None = None,
+    real_pro: DeepSeekCorrectionProvider | None = None,
     runtime_configs: dict[RuntimeServiceKey, StoredRuntimeVersion] | None = None,
     shared_credential: SharedCredentialVersion | None = None,
 ) -> tuple[RuntimeWorkerApp, AIStack]:
@@ -118,63 +120,73 @@ async def build_application_worker(
                 raise ValueError("真实文字处理必须属于已经明确授权的识别场次")
         if real_correction and real_reading and real_correction.pricing != real_reading.pricing:
             raise ValueError("同一 Flash 路由须使用一致的已审核价格快照")
-        chat_version = managed_flash.adapter_version if managed_flash else "correction-chat-v1"
-        chat_snapshot = {"config_version": chat_version, **chat_provider.pricing}
-        if managed_flash and managed_flash.revision > 1:
-            chat_snapshot.update(
-                {
-                    "runtime_revision": str(managed_flash.revision),
-                    "endpoint": managed_flash.values.endpoint,
-                }
-            )
-        async with database.session_factory.begin() as db:
-            await db.execute(
-                insert(ProviderConfig)
-                .values(
-                    provider="deepseek",
-                    capability="chat",
-                    model_id=chat_provider.model_id,
-                    config=chat_snapshot,
-                    active=True,
+        for provider, managed_chat, suffix in (
+            (chat_provider, managed_flash, ""),
+            (real_pro, runtime_configs.get("deepseek.pro") if runtime_configs else None, ".pro"),
+        ):
+            if provider is None:
+                continue
+            if suffix and (not managed_chat or provider.model_id != managed_chat.values.model_id):
+                raise ValueError("Pro 缺少独立运行配置")
+            chat_version = managed_chat.adapter_version if managed_chat else "correction-chat-v1"
+            chat_snapshot = {"config_version": chat_version, **provider.pricing}
+            if managed_chat and managed_chat.revision > 1:
+                chat_snapshot.update(
+                    {
+                        "runtime_revision": str(managed_chat.revision),
+                        "endpoint": managed_chat.values.endpoint,
+                    }
                 )
-                .on_conflict_do_nothing()
-            )
-            chat_row = await db.scalar(
-                select(ProviderConfig).where(
-                    ProviderConfig.provider == "deepseek",
-                    ProviderConfig.capability == "chat",
-                    ProviderConfig.model_id == chat_provider.model_id,
+            async with database.session_factory.begin() as db:
+                await db.execute(
+                    insert(ProviderConfig)
+                    .values(
+                        provider="deepseek",
+                        capability="chat",
+                        model_id=provider.model_id,
+                        config=chat_snapshot,
+                        active=True,
+                    )
+                    .on_conflict_do_nothing()
+                )
+                chat_row = await db.scalar(
+                    select(ProviderConfig).where(
+                        ProviderConfig.provider == "deepseek",
+                        ProviderConfig.capability == "chat",
+                        ProviderConfig.model_id == provider.model_id,
+                    )
+                )
+                if chat_row is None or not chat_row.active:
+                    raise ValueError("文字处理适配器登记未启用")
+                if managed_chat:
+                    chat_row.config = chat_snapshot
+                    await mark_loaded(db, managed_chat)
+                elif chat_row.config != chat_snapshot:
+                    raise ValueError("文字处理配置与登记价格快照不一致")
+                chat_id = str(chat_row.id)
+            stack.providers.register(
+                ProviderRegistration(
+                    capability=ProviderCapability.CHAT,
+                    provider_name="deepseek",
+                    model_id=provider.model_id,
+                    config_version=chat_version,
+                    runtime_revision=managed_chat.revision if managed_chat else None,
+                    credential_revision=credential_revision,
+                    provider=provider,
+                    provider_config_id=chat_id,
+                    max_concurrency=1,
                 )
             )
-            if chat_row is None or not chat_row.active:
-                raise ValueError("文字处理适配器登记未启用")
-            if managed_flash:
-                chat_row.config = chat_snapshot
-                await mark_loaded(db, managed_flash)
-            elif chat_row.config != chat_snapshot:
-                raise ValueError("文字处理配置与登记价格快照不一致")
-            chat_id = str(chat_row.id)
-        stack.providers.register(
-            ProviderRegistration(
-                capability=ProviderCapability.CHAT,
-                provider_name="deepseek",
-                model_id=chat_provider.model_id,
-                config_version=chat_version,
-                runtime_revision=managed_flash.revision if managed_flash else None,
-                credential_revision=credential_revision,
-                provider=chat_provider,
-                provider_config_id=chat_id,
-                max_concurrency=1,
-            )
-        )
-        if correction_pilot:
-            stack.providers.route_role(
-                CORRECTION_ROLE, provider_name="deepseek", model_id=chat_provider.model_id
-            )
-        if reading_pilot:
-            stack.providers.route_role(
-                READING_LAYOUT_ROLE, provider_name="deepseek", model_id=chat_provider.model_id
-            )
+            if correction_pilot:
+                stack.providers.route_role(
+                    CORRECTION_ROLE + suffix, provider_name="deepseek", model_id=provider.model_id
+                )
+            if reading_pilot:
+                stack.providers.route_role(
+                    READING_LAYOUT_ROLE + suffix,
+                    provider_name="deepseek",
+                    model_id=provider.model_id,
+                )
     if real_asr is not None:
         model_id = real_asr.model_id
         config_version = managed_asr.adapter_version if managed_asr else "poc04-asr-v1"
@@ -277,7 +289,7 @@ async def build_application_worker(
     )
     if shared_credential is not None:
         async with database.session_factory.begin() as db:
-            await mark_shared_loaded(db, shared_credential)
+            await mark_shared_loaded(db, shared_credential, pro_loaded=real_pro is not None)
     return worker, stack
 
 
@@ -379,6 +391,32 @@ async def run_worker() -> None:
         if real_reading:
             assert isinstance(real_reading.pilot, ReadingLayoutPilot)
             reading_pilot = real_reading.pilot
+    real_pro = None
+    pilot = correction_pilot or reading_pilot
+    if (
+        deployment.pro_authorized
+        and runtime_configs
+        and "deepseek.pro" in runtime_configs
+        and pilot
+    ):
+        assert context.provider_cipher is not None
+        assert shared_credential is not None
+
+        pro = runtime_configs["deepseek.pro"].values
+        real_pro = DeepSeekCorrectionProvider(
+            open_shared_credential(
+                shared_credential, context.provider_cipher, await installation_id(context.database)
+            ),
+            pilot.model_copy(
+                update={
+                    "price_version": pro.price_version,
+                    "input_per_million": pro.input_per_million,
+                    "output_per_million": pro.output_per_million,
+                }
+            ),
+            endpoint=pro.endpoint,
+            model_id=pro.model_id,
+        )
     real_sessions = deployment.asr_sessions if real_asr else ()
     worker, stack = await build_application_worker(
         database=context.database,
@@ -391,6 +429,7 @@ async def run_worker() -> None:
         next_live=deployment.asr_next_live,
         real_correction=real_correction,
         real_reading=real_reading,
+        real_pro=real_pro,
         runtime_configs=runtime_configs,
         shared_credential=shared_credential,
     )
@@ -449,6 +488,8 @@ async def run_worker() -> None:
             await real_correction.close()
         if real_reading is not None:
             await real_reading.close()
+        if real_pro is not None:
+            await real_pro.close()
         await context.close()
 
 
