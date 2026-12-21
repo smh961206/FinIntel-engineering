@@ -213,7 +213,7 @@ async def _dictionary(
 
 
 async def remaining_corrections(db: AsyncSession, content_id: UUID, pilot: CorrectionPilot) -> int:
-    """与派发器共用次数上限，实际费用仍由预算账本控制。"""
+    """显式试用剩余次数，长期任务不累计。"""
     scheduled = await db.scalar(
         select(func.count(Task.id)).where(
             Task.content_id == content_id,
@@ -254,14 +254,21 @@ async def corrections_pending(
 
 
 async def scan_real_correction(
-    runtime: TaskRuntime, pilot: CorrectionPilot, seed: tuple[Term, ...], after: UUID | None = None
+    runtime: TaskRuntime,
+    pilot: CorrectionPilot,
+    seed: tuple[Term, ...],
+    after: UUID | None = None,
+    *,
+    account_mode: bool = False,
 ) -> UUID | None:
     """每轮最多八段；同一原稿版本的确定任务 ID 防止扫描竞态重付费。"""
     drafts: list[TaskDraft] = []
     async with runtime.database.session() as db:
         session = await _session(db, pilot)
-        remaining = await remaining_corrections(db, session.content_id, pilot)
-        if remaining <= 0:
+        remaining = (
+            None if account_mode else await remaining_corrections(db, session.content_id, pilot)
+        )
+        if remaining is not None and remaining <= 0:
             return None
         rows = select(TranscriptSegment, DocumentVersion, SourceAnchor.id).join(
             Document, Document.id == TranscriptSegment.raw_document_id
@@ -291,7 +298,7 @@ async def scan_real_correction(
             )
         ).all()
         for line, raw, anchor_id in page:
-            if len(drafts) >= remaining:
+            if remaining is not None and len(drafts) >= remaining:
                 break
             existing_task = await db.get(Task, task_id(raw.id))
             if not raw.body.strip() or existing_task is not None:

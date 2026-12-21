@@ -150,6 +150,22 @@ def _login(page: Page, base_url: str, password: str) -> None:
     _wait_heading(page, "总览")
 
 
+def _expect_readonly_task(page: Page) -> None:
+    detail = page.get_by_test_id("task-detail-page")
+    expect(detail.get_by_role("button", name="复制任务 ID", exact=True)).to_be_visible()
+    for action in ("重跑", "删除任务记录", "更多操作", "暂停", "恢复", "取消"):
+        expect(detail.get_by_role("button", name=action, exact=True)).to_have_count(0)
+
+
+def _start_fake_task(page: Page, scenario: str | None = None) -> None:
+    page.get_by_role("button", name="新建模拟任务").click()
+    dialog = page.get_by_role("dialog", name="新建模拟任务")
+    if scenario:
+        dialog.get_by_role("radio", name="AI 模拟任务").click()
+        dialog.get_by_label("费用场景").select_option(scenario)
+    dialog.get_by_role("button", name="开始运行").click()
+
+
 def _task_id_from_url(page: Page) -> str:
     match = re.search(r"/tasks/([0-9a-f-]{36})$", page.url)
     if match is None:
@@ -387,10 +403,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
         _navigate(page, "任务中心")
         _wait_heading(page, "任务中心")
-        page.get_by_role("button", name="创建 Fake 任务").click()
+        _start_fake_task(page)
         page.wait_for_url(re.compile(r"/tasks/[0-9a-f-]{36}$"), timeout=20_000)
         first_task = _task_id_from_url(page)
-        _wait_heading(page, "任务详情")
+        _expect_readonly_task(page)
         success = page.get_by_text("成功", exact=True).first
         expect(success).to_be_visible(timeout=40_000)
         expect(page.get_by_role("heading", name="执行记录", exact=True)).to_be_visible()
@@ -399,16 +415,6 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             task_id=first_task,
             final_state="SUCCESS",
         )
-
-        page.get_by_role("button", name="重跑").click()
-        page.get_by_role("button", name="确认重跑", exact=True).click()
-        page.wait_for_url(
-            lambda url: bool(re.search(r"/tasks/[0-9a-f-]{36}$", url)) and first_task not in url,
-            timeout=20_000,
-        )
-        rerun_task = _task_id_from_url(page)
-        assert rerun_task != first_task
-        expect(page.get_by_text("成功", exact=True).first).to_be_visible(timeout=40_000)
 
         cookies = {cookie["name"]: cookie["value"] for cookie in context.cookies()}
         csrf = page.evaluate(
@@ -422,29 +428,19 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             work_ms=12_000,
         )
         page.goto(f"{args.base_url}/tasks/{direct_task['task_id']}", wait_until="domcontentloaded")
-        _wait_heading(page, "任务详情")
+        _expect_readonly_task(page)
         expect(page.get_by_text("运行中", exact=True).first).to_be_visible(timeout=20_000)
-        page.get_by_role("button", name="暂停").click()
-        expect(page.get_by_text("等待依赖", exact=True).first).to_be_visible(timeout=20_000)
-        page.get_by_role("button", name="恢复").click()
-        page.get_by_role("button", name="取消").click()
-        page.get_by_role("button", name="确认取消", exact=True).click()
-        expect(page.get_by_text("已取消", exact=True).first).to_be_visible(timeout=20_000)
-        evidence.scenario(
-            "task_controls",
-            pause=True,
-            resume=True,
-            cancel=True,
-            terminal_state="CANCELLED",
-        )
+        _expect_readonly_task(page)
+        expect(page.get_by_text("成功", exact=True).first).to_be_visible(timeout=40_000)
+        _expect_readonly_task(page)
+        evidence.scenario("task_detail_readonly", running=True, success=True)
 
         page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")
         _wait_heading(page, "任务中心")
-        page.get_by_label("Fake AI 场景").select_option("success")
-        page.get_by_role("button", name="运行 Fake AI Agent").click()
+        _start_fake_task(page, "success")
         page.wait_for_url(re.compile(r"/tasks/[0-9a-f-]{36}$"), timeout=20_000)
         ai_task_id = _task_id_from_url(page)
-        _wait_heading(page, "任务详情")
+        _expect_readonly_task(page)
         expect(page.get_by_text("成功", exact=True).first).to_be_visible(timeout=60_000)
         ai_trace_json = compose.sql(
             "SELECT json_build_object("
@@ -488,11 +484,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
         page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")
         _wait_heading(page, "任务中心")
-        page.get_by_label("Fake AI 场景").select_option("budget_exhausted")
-        page.get_by_role("button", name="运行 Fake AI Agent").click()
+        _start_fake_task(page, "budget_exhausted")
         page.wait_for_url(re.compile(r"/tasks/[0-9a-f-]{36}$"), timeout=20_000)
         budget_task_id = _task_id_from_url(page)
-        _wait_heading(page, "任务详情")
+        _expect_readonly_task(page)
         expect(page.get_by_text("等待预算", exact=True).first).to_be_visible(timeout=60_000)
         budget_trace = json.loads(
             compose.sql(
@@ -520,11 +515,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
         page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")
         _wait_heading(page, "任务中心")
-        page.get_by_label("Fake AI 场景").select_option("unknown_cost")
-        page.get_by_role("button", name="运行 Fake AI Agent").click()
+        _start_fake_task(page, "unknown_cost")
         page.wait_for_url(re.compile(r"/tasks/[0-9a-f-]{36}$"), timeout=20_000)
         unknown_ai_task_id = _task_id_from_url(page)
-        _wait_heading(page, "任务详情")
+        _expect_readonly_task(page)
         expect(page.get_by_text("重试等待", exact=True).first).to_be_visible(timeout=60_000)
         unknown_trace = json.loads(
             compose.sql(

@@ -1,4 +1,4 @@
-import { ChevronDown, Plug, Settings, Workflow } from "lucide-react";
+import { ChevronDown, Plug, Settings } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 
@@ -6,28 +6,19 @@ import { PageHeader } from "../components/PageHeader";
 import { cn } from "../lib/utils";
 import { PlaceholderPage } from "./PlaceholderPage";
 import { ExternalServicesPage } from "./settings/ExternalServicesPage";
-import { LiveAISettings } from "./settings/LiveAISettings";
 
 const sections = [
   {
     key: "providers",
     title: "外部服务",
     icon: Plug,
-    description: "管理自动任务使用的外部服务和费用上限。",
+    description: "管理自动任务使用的外部服务和调用账单。",
     page: ExternalServicesPage,
-  },
-  {
-    key: "live-ai",
-    title: "直播自动处理",
-    icon: Workflow,
-    description: "设置每位博主的默认处理阶段和预算。独立配置的博主不受全局修改影响。",
-    page: LiveAISettings,
   },
 ];
 
 const pendingSections = new Map([
   ["platforms", "平台授权"],
-  ["budget", "预算"],
   ["storage", "存储"],
   ["backup", "备份恢复"],
   ["notifications", "通知"],

@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from test_tasks_browser import bundle, fixtures, task
@@ -108,6 +108,33 @@ def verify(browser, width, height):
         contents + "/transcript": {"items": [], "next_cursor": None},
     }
     errors = []
+    trace_reads = []
+    model = "fixture-model-" + "9" * 72
+    trace = {
+        "timeline": [
+            dict(point_id="event-1", state="QUEUED", recorded_at="2026-12-20T00:00:00Z", attempt_no=None, duration_ms=315),
+            dict(point_id="attempt-1", state="RUNNING", recorded_at="2026-12-20T00:00:00.315Z", attempt_no=1, duration_ms=1250),
+            dict(point_id="current", state="SUCCESS", recorded_at=None, attempt_no=None, duration_ms=None),
+        ],
+        "calls": [dict(id=version, run_id=live, attempt_no=1, created_at=item["updated_at"],
+                       provider="fixture", service="chat", tool=None, model_id=model,
+                       model_version="model-v3", input_tokens=123, output_tokens=42,
+                       pages=None, audio_seconds=None, state="settled", currency="CNY",
+                       estimated=False, amount="0.00000001"),
+                  dict(id=live, run_id=live, attempt_no=1, created_at=item["updated_at"],
+                       provider="fixture", service="chat", tool=None, model_id=model,
+                       model_version=None, input_tokens=None, output_tokens=None,
+                       pages=None, audio_seconds=None, state="unknown", currency="CNY",
+                       estimated=False, amount=None)],
+        "relations": [dict(id=version, relation="upstream", kind="live_segment.asr", state="SUCCESS")],
+        "versions": [dict(id=live, attempt_no=1, created_at=item["updated_at"], scene="PT-025",
+                          provider="fixture", model_id=model, model_versions=["model-v3"],
+                          config_version="fixture-v2", runtime_revision=2, simulated=False,
+                          prompts=[dict(id=version, template_id=live, code="PT-025", revision=3)])],
+    }
+    api["/api/v1/prompt-versions/" + version] = dict(
+        id=version, template_id=live, revision=3, body="历史校对模板", state="retired"
+    )
 
     def intercept(route):
         url = urlsplit(route.request.url)
@@ -121,6 +148,11 @@ def verify(browser, width, height):
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif path == endpoint + "/trace":
+            section = parse_qs(url.query)["section"][0]
+            trace_reads.append(section)
+            rows = trace[section]
+            route.fulfill(json={"items": rows, "next_cursor": None, "total_count": len(rows)})
         elif path in api:
             route.fulfill(json=api[path])
         elif path in (
@@ -141,20 +173,27 @@ def verify(browser, width, height):
     page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
     page.goto("https://tasks.invalid" + task_path)
     panel = page.get_by_test_id("task-detail-page")
+    expect(panel.get_by_text("0.00000001 CNY · 待对账")).to_be_visible()
     expect(panel.get_by_text("10 秒", exact=True)).to_be_visible()
     expect(panel.get_by_text("live_segment.correct", exact=True)).not_to_be_visible()
-    expect(panel.get_by_role("button", name="删除任务记录")).to_have_count(0)
-    panel.get_by_role("button", name="更多操作").click()
-    expect(panel.get_by_role("button", name="删除任务记录")).to_be_visible()
-    panel.get_by_role("button", name="更多操作").click()
+    for action in ("重跑", "删除任务记录", "更多操作", "暂停", "恢复", "取消"):
+        expect(panel.get_by_role("button", name=action, exact=True)).to_have_count(0)
     expect(panel.locator("header")).to_contain_text("抖音 · 海风财经")
     expect(panel.get_by_text("第 1 次尝试")).to_have_count(0)
     expect(panel.locator('p[aria-label="校对后逐字稿"]')).to_be_in_viewport(ratio=1)
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-default-{width}.png")
     for name in ("校对后", "原文", "差异对比"):
         tab = panel.get_by_role("button", name=name, exact=True)
         expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
     panel.get_by_role("button", name="差异对比").click()
     expect(panel.locator('p[aria-label="差异对比"] del')).to_have_count(2)
+
+    expect(panel.get_by_text("差异 1 / 2")).to_be_visible()
+    panel.get_by_role("button", name="上一处", exact=True).click()
+    expect(panel.get_by_text("差异 2 / 2")).to_be_visible()
+    panel.get_by_role("button", name="下一处", exact=True).click()
+    expect(panel.get_by_text("差异 1 / 2")).to_be_visible()
 
     def check():
         assert panel.evaluate(
@@ -164,6 +203,32 @@ def verify(browser, width, height):
     check()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-detail-{width}.png")
+    overview = panel.get_by_role("region", name="执行概况")
+    outputs = panel.get_by_role("region", name="实际处理结果")
+    assert abs(overview.bounding_box()["width"] - outputs.bounding_box()["width"]) < 2
+    assert overview.bounding_box()["y"] > outputs.bounding_box()["y"]
+    expect(panel.get_by_text("执行时间线", exact=True)).to_be_hidden()
+    panel.get_by_text("更多详情", exact=True).click()
+    assert not trace_reads
+    panel.get_by_text("外部服务调用明细", exact=True).click()
+    expect(panel.get_by_text("共 2 次调用")).to_be_visible()
+    expect(panel.get_by_text("输入 123 Token · 输出 42 Token")).to_be_visible()
+    panel.get_by_text("关联任务", exact=True).click()
+    expect(panel.get_by_role("link", name="上游", exact=False)).to_have_attribute("href", "/tasks/" + version)
+    panel.get_by_text("提示词与模型版本", exact=True).click()
+    panel.get_by_text("PT-025 · V3", exact=True).click()
+    expect(panel.get_by_text("历史校对模板")).to_be_visible()
+    panel.get_by_text("执行时间线", exact=True).click()
+    phases = panel.get_by_role("list", name="任务阶段")
+    expect(phases.get_by_text("耗时 315 毫秒")).to_be_visible()
+    expect(phases.get_by_text("第 1 次执行")).to_be_visible()
+    expect(phases.get_by_text("时间未知")).to_be_visible()
+    check()
+    panel.get_by_text("执行时间线", exact=True).click()
+    assert set(trace_reads) == set(trace)
+    check()
+    if len(sys.argv)>1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-trace-{width}.png")
     technical = panel.get_by_text("技术详情", exact=True)
     expect(technical.locator('svg[aria-hidden="true"]')).to_be_visible()
     technical.click()
@@ -184,17 +249,30 @@ def verify(browser, width, height):
             missing_inputs=["分片 #56"],
             result_version_ids=[],
         )
-        meta.update(result_detail=None, result_preview=None, result_summary=None)
+        meta.update(result_detail=None, result_preview=None, result_summary=None, bills=[])
         attempt = api[endpoint + "/attempts"]["items"][0]
         attempt.update(state="FAILED", error_code="MEDIA_MISSING")
         page.goto("https://tasks.invalid" + task_path)
         failure = panel.get_by_role("alert")
         expect(failure).to_contain_text("MEDIA_MISSING")
+        expect(failure).to_contain_text("请检查所需音频或逐字稿是否可用")
+        action = failure.get_by_role("link", name="前往处理 · 直播详情")
+        expect(action).to_have_attribute("href", "/live/" + meta["live_session_id"])
         expect(failure).to_be_in_viewport(ratio=1)
         expect(panel.get_by_role("region", name="实际处理结果")).to_have_count(0)
         check()
         if len(sys.argv) > 1:
             page.screenshot(path=Path(sys.argv[1]) / f"task-failure-{width}.png")
+        action.click()
+        expect(page).to_have_url("https://tasks.invalid/live/" + meta["live_session_id"])
+        item.update(
+            state="WAITING_AUTH", reason="platform_authorization_required", missing_inputs=[]
+        )
+        attempt.update(state="ABORTED", error_code="platform_authorization_required")
+        page.goto("https://tasks.invalid" + task_path)
+        panel.get_by_role("button", name="前往处理 · 平台授权").click()
+        expect(page.get_by_role("dialog", name="平台授权")).to_be_visible()
+        page.keyboard.press("Escape")
         item.update(
             state="RUNNING",
             progress=0.42,
@@ -211,6 +289,26 @@ def verify(browser, width, height):
         check()
         if len(sys.argv) > 1:
             page.screenshot(path=Path(sys.argv[1]) / f"task-running-{width}.png")
+    item.update(kind="live.summary", state="SUCCESS", progress=1, reason=None,
+                missing_inputs=[], result_version_ids=[], attempt_no=1)
+    meta.update(result_detail=None, result_preview=None, result_summary=None,
+                playback_start_ms=None, scope=None,
+                bills=[dict(currency="CNY", amount="0.053984", estimated=False,
+                            pending=False, unknown=False)])
+    api[endpoint + "/attempts"]["items"][0].update(
+        state="SUCCEEDED", error_code=None, ended_at=item["updated_at"], duration_ms=10000
+    )
+    page.goto("https://tasks.invalid" + task_path)
+    expect(panel.locator("h1")).to_contain_text("下播整场总结")
+    overview = panel.get_by_role("region", name="执行概况")
+    expect(overview).to_contain_text("0.053984 CNY")
+    expect(overview.get_by_text("10 秒", exact=True)).to_be_visible()
+    expect(overview.get_by_text("最近更新")).to_have_count(0)
+    expect(panel.get_by_role("link", name="查看直播详情")).to_have_attribute("href", "/live/" + live)
+    assert overview.evaluate("el => el.clientWidth >= el.closest('[data-testid]').clientWidth - 4")
+    check()
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-summary-{width}.png")
     assert not errors, errors
     print(f"{width}×{height} 任务详情首屏、差异、折叠及缺口提示通过")
     context.close()
@@ -223,12 +321,12 @@ if __name__ == "__main__":
         )
         try:
             for width, height in [
+                (320, 640),
                 (1440, 900),
                 (1280, 800),
                 (1024, 768),
                 (768, 1024),
                 (390, 844),
-                (320, 640),
             ]:
                 verify(browser, width, height)
         finally:

@@ -168,7 +168,11 @@ async def live_maintenance(
 
         async def account_correct(session: UUID, after: UUID | None) -> UUID | None:
             return await scan_real_correction(
-                runtime, correction_pilot.model_copy(update={"session_id": session}), seed, after
+                runtime,
+                correction_pilot.model_copy(update={"session_id": session}),
+                seed,
+                after,
+                account_mode=True,
             )
 
         stages["real-correction"] = (
@@ -211,6 +215,7 @@ async def live_maintenance(
                 runtime,
                 reading_layout_pilot.model_copy(update={"session_id": session}),
                 after,
+                account_mode=True,
                 correction=correction_pilot.model_copy(update={"session_id": session})
                 if correction_pilot and paired == session
                 else None,

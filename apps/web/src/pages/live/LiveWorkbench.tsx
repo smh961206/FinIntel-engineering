@@ -1,5 +1,5 @@
+import { ReadingStatus } from "./ReadingStatus";
 import { SummaryStatus } from "./SummaryStatus";
-import { SearchInput } from "../../components/ui/search-input";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
@@ -57,29 +57,6 @@ import { recall, remember } from "./preferences";
 type Segment = ApiSchemas["TranscriptSegment"];
 type Topic = ApiSchemas["TimelineEntry"];
 
-interface Selection {
-  topicKey: string;
-  anchorId: string | null;
-}
-
-function references(topic: Topic, lines: Segment[]) {
-  const ids = new Set(topic.anchor_ids);
-  const byAnchor = new Map<string, Segment | null>();
-  for (const line of lines) {
-    if (!ids.has(line.anchor_id) || (topic.part_no !== null && line.part_no !== topic.part_no))
-      continue;
-    // 不同分片共用同一锚点时，不能猜测该选哪一个。
-    byAnchor.set(line.anchor_id, byAnchor.has(line.anchor_id) ? null : line);
-  }
-  const available: Segment[] = [];
-  for (const id of ids) {
-    const line = byAnchor.get(id);
-    if (line) available.push(line);
-  }
-  return { available, total: ids.size };
-}
-
-const pageLimit = 5;
 const transcriptIdleMs = 5000;
 
 function ReadingPlaceholder({
@@ -112,15 +89,6 @@ function ReadingPlaceholder({
       {children}
     </div>
   );
-}
-
-interface Lookup {
-  sessionId: string;
-  timelineVersion: string;
-  topic: Topic;
-  loaded: Set<string>;
-  firstPageCount: number;
-  cursors: Set<string>;
 }
 
 type PanelName = "总结" | "时间轴" | "逐字稿";
@@ -465,16 +433,12 @@ export function LiveWorkbench({
   const restoreSearch = useRef<{ top: number; id?: string } | null>(null);
   const [resultId, setResultId] = useState<string | null>(null);
   const [clickedLine, setClickedLine] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Selection | null>(null);
-  const [lookup, setLookup] = useState<Lookup | null>(null);
-  const [notice, setNotice] = useState("");
   const [missingRow, setMissingRow] = useState<string | null>(null);
   // 原行重新出现即结束本次提示，避免它以后在别处消失时再次误报。
   if (missingRow && sentences.some((line) => line.id === missingRow)) setMissingRow(null);
   if (clickedLine && !sentences.some((line) => line.id === clickedLine)) setClickedLine(null);
   const transcript = useRef<HTMLDivElement>(null);
   const chronology = useRef<HTMLDivElement>(null);
-  const target = useRef<HTMLElement>(null);
   const keyword = search.trim();
   const results = useMemo(() => {
     if (!keyword) return [];
@@ -498,13 +462,7 @@ export function LiveWorkbench({
     !!keyword &&
     (hasMore || !!loading?.transcript || !!pagination?.failed || !!failures?.transcript);
   const player = useRef<HTMLDivElement>(null);
-  const active = current?.entries.find((topic) => topic.entry_key === selected?.topicKey);
-  const { available, total } = active ? references(active, lines) : { available: [], total: 0 };
-  const index = available.findIndex((line) => line.anchor_id === selected?.anchorId);
-  const match = available[index];
-  const matchedSentence =
-    match && sentences.find((sentence) => sentence.sourceIds.includes(match.id));
-  const currentLineId = clickedLine ?? matchedSentence?.id;
+  const currentLineId = clickedLine ?? undefined;
   const playingLineId = playback ? playingLine : undefined;
 
   const pause = useCallback(
@@ -515,29 +473,18 @@ export function LiveWorkbench({
     [lines],
   );
 
-  const stopLookup = useCallback(
-    (message = "") => {
-      setLookup(null);
-      setNotice(message);
-    },
-    [setLookup, setNotice],
-  );
-
   const reviewPlayback = useCallback(
     (reason?: "seek") => {
       pause(reason);
       if (reason === "seek") {
-        stopLookup();
-        setSelected(null);
         setClickedLine(null);
         resumeTranscript(true);
       }
     },
-    [pause, stopLookup, setSelected, resumeTranscript],
+    [pause, resumeTranscript],
   );
 
   function switchPanel(name: typeof panelName) {
-    stopLookup();
     setPanelName(name);
     const tab = name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab;
     tab.current?.focus({ preventScroll: true });
@@ -550,10 +497,8 @@ export function LiveWorkbench({
     pause();
     browsing.current = true;
     holdTranscript(value.trim() ? "inspect" : "manual");
-    stopLookup();
     setMissingRow(null);
     setSearch(value);
-    setSelected(null);
     setResultId(null);
     setClickedLine(null);
   }
@@ -586,41 +531,19 @@ export function LiveWorkbench({
   });
   const splitPercentRef = useRef(splitPercent);
   const reading = useReading();
-  const [topicSearch, setTopicSearch] = useTabState("live.reading.topicSearch", "");
-  const term = topicSearch.trim();
-  const filtered = term
-    ? topics.filter((t) =>
-        [t.heading, t.summary].some((s) => s.toLowerCase().includes(term.toLowerCase())),
-      )
-    : topics;
-  const aiHint = (
-    {
-      PENDING: "本场 AI 等待生成。",
-      WAITING: "本场 AI 等待生成。",
-      QUEUED: "本场 AI 等待生成。",
-      RUNNING: "本场 AI 正在处理中。",
-      PROCESSING: "本场 AI 正在处理中。",
-      PARTIAL_SUCCESS: "本场 AI 仅完成了部分处理。",
-      FAILED: "本场 AI 处理失败。",
-    } as Record<string, string>
-  )[session.ai_state];
   const showPlayback = useCallback(
     (ms: number) => {
-      stopLookup();
-      setSelected(null);
       setClickedLine(null);
       pause();
       resumeTranscript();
       seek(ms, true);
     },
-    [pause, seek, stopLookup, setSelected, resumeTranscript],
+    [pause, seek, resumeTranscript],
   );
 
   const canSeekLine = useCallback((ms: number) => hasVideoAt(playback, ms), [playback]);
   const selectLine = useCallback(
     (line: ReadingSentence) => {
-      stopLookup();
-      setSelected(null);
       pause();
       const playable = canSeekLine(line.start_ms);
       setClickedLine(playable ? null : line.id);
@@ -634,83 +557,8 @@ export function LiveWorkbench({
         seek(line.start_ms, true);
       } else holdTranscript("inspect");
     },
-    [
-      stopLookup,
-      pause,
-      canSeekLine,
-      keyword,
-      seek,
-      setSelected,
-      result?.lineId,
-      holdTranscript,
-      resumeTranscript,
-    ],
+    [pause, canSeekLine, keyword, seek, result?.lineId, holdTranscript, resumeTranscript],
   );
-
-  function locate(topic: Topic, line?: Segment) {
-    holdTranscript("inspect");
-    setClickedLine(null);
-    restoreSearch.current = null;
-    setMissingRow(null);
-    pause();
-    setSearch("");
-    const ms = line ? anchorTime(line) : topic.start_ms;
-    if (ms !== null) seek(ms);
-    setSelected({ topicKey: topic.entry_key, anchorId: line?.anchor_id ?? null });
-    switchPanel("逐字稿");
-  }
-
-  // 只在新的分页结果已经渲染后决定是否定位。旧请求仍可填充缓存。
-  useLayoutEffect(() => {
-    if (!lookup || !pagination) return;
-    if (
-      lookup.sessionId !== session.id ||
-      lookup.timelineVersion !== current?.version_id ||
-      lookup.topic !== active
-    ) {
-      stopLookup("时间轴已更新，已停止查找。");
-      return;
-    }
-    if (pagination.failed) {
-      stopLookup("逐字稿读取失败，已停止查找。");
-      return;
-    }
-    if (pagination.busy) return;
-    const pages = pagination.count - lookup.firstPageCount;
-    if (pages !== lookup.cursors.size) {
-      if (pages < 0 || pages > lookup.cursors.size) stopLookup("分页已变化，已停止查找。");
-      return;
-    }
-    const found = available.find((line) => !lookup.loaded.has(line.anchor_id));
-    if (found) {
-      stopLookup();
-      setMissingRow(null);
-      holdTranscript("inspect");
-      seek(anchorTime(found));
-      setSelected({ topicKey: active.entry_key, anchorId: found.anchor_id });
-      return;
-    }
-    if (!pagination.cursor || lookup.cursors.has(pagination.cursor)) {
-      stopLookup("未找到其他可定位的引用。");
-      return;
-    }
-    if (pages >= pageLimit) {
-      stopLookup(`已查找 ${pageLimit} 页，可继续查找。`);
-      return;
-    }
-    setLookup({ ...lookup, cursors: new Set(lookup.cursors).add(pagination.cursor) });
-    pagination.load();
-  }, [
-    lookup,
-    pagination,
-    session.id,
-    current?.version_id,
-    active,
-    available,
-    seek,
-    stopLookup,
-    holdTranscript,
-  ]);
 
   const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
 
@@ -719,8 +567,6 @@ export function LiveWorkbench({
     browsing.current = false;
     resumeTranscript(true);
     setMissingRow(null);
-    stopLookup();
-    setSelected(null);
     setClickedLine(null);
     setSearch("");
     if (transcriptHold !== "manual") setRead(null);
@@ -766,8 +612,6 @@ export function LiveWorkbench({
   );
 
   function returnToPlayback() {
-    stopLookup();
-    setSelected(null);
     setClickedLine(null);
     setMissingRow(null);
     resumeTranscript();
@@ -797,7 +641,6 @@ export function LiveWorkbench({
       panel.scrollHeight > panel.clientHeight &&
       (!isTranscript || !playingLine) &&
       !keyword &&
-      !selected &&
       !clickedLine &&
       !missingRow
     )
@@ -868,18 +711,18 @@ export function LiveWorkbench({
 
   // 暂停时拖动进度条也会报告位置。手动阅读期只刷新高亮和返回按钮。
   useLayoutEffect(() => {
-    syncTranscript(transcriptHold === null && !lookup);
-  }, [syncTranscript, playingLine, paragraphs, transcriptHold, lookup, loading?.transcript]);
+    syncTranscript(transcriptHold === null);
+  }, [syncTranscript, playingLine, paragraphs, transcriptHold, loading?.transcript]);
 
   useEffect(() => {
     const panel = transcript.current;
     if (panelName !== "逐字稿" || !panel || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => syncTranscript(transcriptHold === null && !lookup));
+    const observer = new ResizeObserver(() => syncTranscript(transcriptHold === null));
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [syncTranscript, panelName, transcriptHold, lookup]);
+  }, [syncTranscript, panelName, transcriptHold]);
 
-  // 目标时间超过当前分页范围时复用现有游标；搜索与引用仍拥有各自的分页控制权。
+  // 目标时间超过当前分页范围时复用现有游标；搜索仍拥有各自的分页控制权。
   useEffect(() => {
     if (!needsPlaybackPage) {
       lastPlaybackCursor.current = null;
@@ -888,7 +731,6 @@ export function LiveWorkbench({
     if (
       panelName !== "逐字稿" ||
       transcriptHold ||
-      lookup ||
       !pagination?.cursor ||
       pagination.busy ||
       pagination.failed ||
@@ -897,7 +739,7 @@ export function LiveWorkbench({
       return;
     lastPlaybackCursor.current = pagination.cursor;
     pagination.load();
-  }, [needsPlaybackPage, panelName, transcriptHold, lookup, pagination]);
+  }, [needsPlaybackPage, panelName, transcriptHold, pagination]);
 
   // 主题阅读区沿用独立的原有回放跟随行为。
   useLayoutEffect(() => {
@@ -906,7 +748,6 @@ export function LiveWorkbench({
       !replaying ||
       browsing.current ||
       keyword ||
-      selected ||
       clickedLine ||
       missingRow
     )
@@ -921,26 +762,7 @@ export function LiveWorkbench({
       panel,
       panel.scrollTop + rect.top - bounds.top - Math.max(0, (bounds.height - rect.height) / 4),
     );
-  }, [replaying, playingTopic, panelName, keyword, selected, clickedLine, missingRow, scrollPanel]);
-
-  useLayoutEffect(() => {
-    const panel = transcript.current;
-    const row = target.current;
-    if (selected && row && panel) {
-      if (panel.clientHeight) {
-        const bounds = panel.getBoundingClientRect();
-        const rect = row.getBoundingClientRect();
-        scrollPanel(
-          panel,
-          panel.scrollTop + rect.top - bounds.top - Math.max(8, (bounds.height - rect.height) / 4),
-        );
-      }
-      row.scrollIntoView({ block: "nearest" });
-      recordAutoScroll(panel);
-      syncTranscript(false);
-    }
-    // 仅响应显式定位，分页补载和时间轴修订不移动阅读位置。
-  }, [selected, recordAutoScroll, scrollPanel, syncTranscript]);
+  }, [replaying, playingTopic, panelName, keyword, clickedLine, missingRow, scrollPanel]);
 
   useLayoutEffect(() => {
     if (request.reveal) player.current?.scrollIntoView({ block: "nearest" });
@@ -975,8 +797,7 @@ export function LiveWorkbench({
     syncTranscript(false);
   }, [keyword, resultId, panelName, transcriptHold, scrollPanel, syncTranscript]);
 
-  const compact =
-    !lines.length && !topics.length && !gaps.topics.length && !selected && !missingRow;
+  const compact = !lines.length && !topics.length && !gaps.topics.length && !missingRow;
 
   const applySplit = useCallback((percent: number, total: number) => {
     const next = clampedSplit(percent, total);
@@ -1214,7 +1035,7 @@ export function LiveWorkbench({
                     <ReadingPlaceholder
                       icon={FileText}
                       title="暂无整场总结"
-                      description={aiHint ?? "生成后，可查看核心结论和专题详解。"}
+                      description="生成后，可查看核心结论和专题详解。"
                     >
                       {topics.length > 0 ? (
                         <Button size="compact" onClick={() => switchPanel("时间轴")}>
@@ -1249,6 +1070,7 @@ export function LiveWorkbench({
               }
               aria-label="逐字稿"
             >
+              {panelName === "逐字稿" && <ReadingStatus session={session} panel="逐字稿" />}
               <div className="space-y-2 px-4 pt-1 pb-1.5 empty:hidden">
                 {(lines.length > 0 || hasMore || !!search) && (
                   <div className="flex items-center justify-between gap-2">
@@ -1325,7 +1147,6 @@ export function LiveWorkbench({
                           className="-mr-1"
                           label={hasMore || pagination?.failed ? "已加载逐字稿" : "整场逐字稿"}
                           lines={sentences.some((s) => s.timing) ? sentences : lines}
-                          origin={playback?.origin_ms ?? 0}
                         />
                       )
                     )}
@@ -1335,96 +1156,6 @@ export function LiveWorkbench({
                   <p role="status" className="px-1 text-xs text-muted">
                     没有找到匹配的内容
                   </p>
-                )}
-                {selected && (
-                  <div className="space-y-1 rounded-lg bg-accent-soft px-3 py-2 text-xs leading-5 text-secondary">
-                    <Button
-                      variant="ghost"
-                      size="iconCompact"
-                      className="float-right -mt-1.5 -mr-2"
-                      aria-label="关闭引用定位"
-                      onClick={() => {
-                        stopLookup();
-                        setSelected(null);
-                        resumeTranscript(true);
-                        transcript.current?.focus({ preventScroll: true });
-                      }}
-                    >
-                      <X aria-hidden />
-                    </Button>
-                    <p role="status" className={cn("pr-6", !match && "min-h-10 max-sm:min-h-15")}>
-                      {loading?.transcript
-                        ? "正在读取引用分片…"
-                        : !active
-                          ? "当前时间轴中找不到所选主题，请重新选择。"
-                          : !total
-                            ? "该主题没有文字引用。"
-                            : !available.length
-                              ? `已加载分片中没有对应的文字锚点，或引用不唯一。${hasMore ? "可加载更多逐字稿后重试。" : ""}`
-                              : !match
-                                ? "引用已更新，请重新定位。"
-                                : `已定位第 ${index + 1} / ${available.length} 条可用引用`}
-                    </p>
-                    {lookup ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <InlineLoading className="text-xs" label="正在跨页查找" />
-                        <Button size="compact" onClick={() => stopLookup("已停止查找。")}>
-                          停止查找
-                        </Button>
-                      </div>
-                    ) : active && current && total > available.length && pagination?.cursor ? (
-                      <Button
-                        size="compact"
-                        disabled={pagination.busy || pagination.failed}
-                        onClick={() => {
-                          setNotice("");
-                          holdTranscript("inspect");
-                          setLookup({
-                            sessionId: session.id,
-                            timelineVersion: current.version_id,
-                            topic: active,
-                            loaded: new Set(available.map((line) => line.anchor_id)),
-                            firstPageCount: pagination.count,
-                            cursors: new Set(),
-                          });
-                        }}
-                      >
-                        跨页查找引用
-                      </Button>
-                    ) : null}
-                    {notice && <p role="status">{notice}</p>}
-                    {active && available.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {match && available.length > 1 && (
-                          <Button
-                            size="compact"
-                            disabled={index === 0}
-                            onClick={() => locate(active, available[index - 1])}
-                          >
-                            上一条引用
-                          </Button>
-                        )}
-                        <Button
-                          size="compact"
-                          onClick={() => locate(active, match ?? available[0])}
-                        >
-                          重新定位
-                        </Button>
-                        {match && available.length > 1 && (
-                          <Button
-                            size="compact"
-                            disabled={index === available.length - 1}
-                            onClick={() => locate(active, available[index + 1])}
-                          >
-                            下一条引用
-                          </Button>
-                        )}
-                        {total > available.length && (
-                          <span>另有 {total - available.length} 条引用暂不可定位</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
                 )}
               </div>
               {keyword && !composing && hasMore && pagination && (
@@ -1476,10 +1207,9 @@ export function LiveWorkbench({
                       icon={AudioLines}
                       title="暂无逐字稿"
                       description={
-                        aiHint ??
-                        (hasVideo
+                        hasVideo
                           ? "可以先通过播放器回看本场录像。"
-                          : "转写完成后，可在这里阅读和搜索原文。")
+                          : "转写完成后，可在这里阅读和搜索原文。"
                       }
                     >
                       {topics.length > 0 && (
@@ -1497,7 +1227,6 @@ export function LiveWorkbench({
                         key={paragraph.lines[0]?.id}
                         lines={paragraph.lines}
                         origin={playback?.origin_ms ?? 0}
-                        target={target}
                         currentId={
                           paragraph.lines.some((line) => line.id === currentLineId)
                             ? currentLineId
@@ -1540,7 +1269,7 @@ export function LiveWorkbench({
                   <Button
                     className="w-full"
                     variant="ghost"
-                    disabled={pagination.busy || !!lookup}
+                    disabled={pagination.busy}
                     loading={pagination.loadingMore ?? pagination.busy}
                     loadingLabel="加载中"
                     onClick={pagination.load}
@@ -1558,20 +1287,7 @@ export function LiveWorkbench({
               }
               aria-label="主题时间轴"
             >
-              {panelName === "时间轴" && topics.length > 0 && (
-                <div className="relative mx-4 my-1.5">
-                  <SearchInput
-                    type="search"
-                    label="搜索时间轴"
-                    placeholder="搜索主题或摘要"
-                    value={topicSearch}
-                    onChange={(value) => {
-                      setTopicSearch(value);
-                      if (chronology.current) chronology.current.scrollTop = 0;
-                    }}
-                  />
-                </div>
-              )}
+              {panelName === "时间轴" && <ReadingStatus session={session} panel="时间轴" />}
               {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
               <div
                 ref={chronology}
@@ -1595,10 +1311,9 @@ export function LiveWorkbench({
                             : "时间轴数据不可用"
                       }
                       description={
-                        aiHint ??
-                        (timeline === null && !session.ended_at
+                        timeline === null && !session.ended_at
                           ? "直播期间每 30 秒自动检查更新。"
-                          : "主题生成后，可按时间查看内容摘要。")
+                          : "主题生成后，可按时间查看内容摘要。"
                       }
                     >
                       {lines.length > 0 && (
@@ -1609,25 +1324,15 @@ export function LiveWorkbench({
                     </ReadingPlaceholder>
                   )
                 )}
-                {term && !!topics.length && !filtered.length && (
-                  <ReadingPlaceholder icon={Search} title="未找到匹配的主题">
-                    <Button size="compact" onClick={() => setTopicSearch("")}>
-                      清空搜索
-                    </Button>
-                  </ReadingPlaceholder>
-                )}
                 {withGaps(
-                  filtered,
-                  term ? [] : gaps.topics,
+                  topics,
+                  gaps.topics,
                   (topic) => (
                     <TimelineRow
-                      keyword={term}
                       key={topic.entry_key}
                       topic={topic}
-                      selected={topic.entry_key === active?.entry_key}
-                      playing={!!playback && !active && topic.entry_key === playingTopic}
+                      playing={!!playback && topic.entry_key === playingTopic}
                       onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
-                      onLocate={() => locate(topic, references(topic, lines).available[0])}
                     />
                   ),
                   playback?.origin_ms,

@@ -1,12 +1,7 @@
 import type { TabViewState } from "./layoutStore";
 
 // 只登记非敏感的编辑副本。服务凭据和授权信息禁止写入标签存储。
-const keys = [
-  "prompt-editor",
-  "glossary-copy",
-  "external-service-policy-draft",
-  "live-ai-draft",
-] as const;
+const keys = ["prompt-editor", "glossary-copy", "external-service-policy-draft"] as const;
 
 export function pendingDrafts(view?: TabViewState) {
   return keys.filter((key) => {

@@ -1,0 +1,206 @@
+"""在管理中心的临时 PG17 样本内验证任务追溯。"""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import select
+
+from finintel.db.invariants import append_domain_event
+from finintel.db.models import (
+    AgentPromptVersion,
+    PromptTemplate,
+    PromptVersion,
+    Setting,
+    Task,
+    TaskAttempt,
+    TaskDependency,
+    UsageLedger,
+    UsageReservation,
+)
+from finintel.db.session import Database
+from finintel.runtime.api import build_task_router
+from finintel.runtime.config import load_runtime_config
+from finintel.runtime.errors import InvalidTaskInput, TaskNotFound
+from finintel.runtime.service import TaskRuntime
+from finintel.runtime.task_trace import read_task_trace
+
+
+async def check_trace(database: Database, task_id: UUID, run_id: UUID, simulated: UUID) -> None:
+    original, rerun, hidden = uuid4(), uuid4(), uuid4()
+    template, old = uuid4(), uuid4()
+    async with database.session_factory.begin() as db:
+        # 同一笔请求附加一条对账流水，验证不会多算调用或丢失原回执用量。
+        reservation = await db.scalar(
+            select(UsageLedger.reservation_id)
+            .join(UsageReservation, UsageReservation.id == UsageLedger.reservation_id)
+            .where(
+                UsageReservation.agent_run_id == run_id,
+                UsageLedger.usage["input_tokens"].astext == "42",
+            )
+        )
+        assert reservation
+        db.add(
+            UsageLedger(
+                reservation_id=reservation,
+                entry_key=str(uuid4()),
+                provider="fixture",
+                native_amount=Decimal("0.01"),
+                native_currency="CNY",
+                budget_amount=Decimal("0.01"),
+                budget_currency="CNY",
+                fx_rate=Decimal("1"),
+                pricing_snapshot={},
+                usage={"real_supplier_spend": True},
+                quality="reconciled",
+            )
+        )
+        for key in (original, rerun, hidden):
+            db.add(
+                Task(
+                    id=key,
+                    kind="fixture",
+                    state="SUCCESS",
+                    idempotency_key=str(key),
+                    rerun_of_task_id=task_id if key == rerun else None,
+                )
+            )
+        db.add(PromptTemplate(id=template, code="PT-999", name="样本", layer="task"))
+        await db.flush()
+        task = await db.get(Task, task_id)
+        assert task
+        task.rerun_of_task_id = original
+        db.add_all(
+            [
+                TaskDependency(task_id=task_id, depends_on_id=original),
+                TaskDependency(task_id=rerun, depends_on_id=task_id),
+                TaskDependency(task_id=task_id, depends_on_id=hidden),
+                Setting(key=f"history.deleted.task.{hidden}", value={}),
+                PromptVersion(
+                    id=old, template_id=template, revision=1, state="retired", body="DO-NOT-RETURN"
+                ),
+                PromptVersion(template_id=template, revision=2, state="published", body="NEW"),
+            ]
+        )
+        await db.flush()
+        db.add(AgentPromptVersion(agent_run_id=run_id, prompt_version_id=old, position=0))
+
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        for n, offset in [(1, 3), (2, 10)]:
+            db.add(
+                TaskAttempt(
+                    task_id=original,
+                    attempt_no=n,
+                    fence=n,
+                    dispatch_generation=0,
+                    state="FAILED" if n == 1 else "SUCCEEDED",
+                    started_at=start + timedelta(seconds=offset),
+                    ended_at=start + timedelta(seconds=offset + 2),
+                )
+            )
+        for phase, n, offset in [
+            ("WAITING_DEPENDENCY", 0, 0),
+            ("QUEUED", 0, 1),
+            ("QUEUED", 0, 2),
+            ("RUNNING", 1, 3),
+            ("RETRY_WAITING", 1, 5),
+            ("QUEUED", 1, 8),
+            ("RUNNING", 2, 10),
+            ("SUCCESS", 2, 12),
+        ]:
+            event = await append_domain_event(
+                db,
+                topic="task.updated",
+                object_id=original,
+                payload={"state": phase, "attempt_no": n, "reason": "PRIVATE"},
+            )
+            event.created_at = start + timedelta(seconds=offset)
+
+    async def allow() -> None:
+        pass
+
+    app = FastAPI()
+    runtime = TaskRuntime(database, limits=load_runtime_config().queues.limits)
+    app.include_router(build_task_router(runtime, require_session=allow, require_csrf=allow))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        history = f"/tasks/{original}/trace"
+        response = await client.get(history, params={"section": "timeline", "limit": 4})
+        assert response.status_code == 200
+        assert "PRIVATE" not in response.text
+        first = response.json()
+        assert first["total_count"] == 7
+        second = (
+            await client.get(
+                history, params={"section": "timeline", "cursor": first["next_cursor"]}
+            )
+        ).json()
+        assert second["next_cursor"] is None
+        assert [(x["state"], x["duration_ms"]) for x in first["items"] + second["items"]] == [
+            ("WAITING_DEPENDENCY", 1000),
+            ("QUEUED", 2000),
+            ("RUNNING", 2000),
+            ("RETRY_WAITING", 3000),
+            ("QUEUED", 2000),
+            ("RUNNING", 2000),
+            ("SUCCESS", None),
+        ]
+        fallback = (
+            await client.get(f"/tasks/{task_id}/trace", params={"section": "timeline"})
+        ).json()
+        assert fallback["items"][0]["attempt_no"] == 1
+        assert all(x["duration_ms"] is None and x["recorded_at"] is None for x in fallback["items"])
+        with pytest.raises(TaskNotFound):
+            await read_task_trace(database, hidden, "timeline", 10, None)
+        with pytest.raises(InvalidTaskInput):
+            await read_task_trace(database, original, "timeline", 10, "bad")
+        url = f"/tasks/{task_id}/trace"
+        assert (await client.get(url, params={"section": "invalid"})).status_code == 422
+        page = (await client.get(url, params={"section": "calls", "limit": 1})).json()
+        assert page["total_count"] == 2
+        assert page["next_cursor"]
+        last = (
+            await client.get(
+                url, params={"section": "calls", "limit": 1, "cursor": page["next_cursor"]}
+            )
+        ).json()
+        assert last["next_cursor"] is None
+        calls = page["items"] + last["items"]
+        assert {c["amount"] for c in calls} == {"0.00000001", "6.13345678"}
+        assert next(c for c in calls if c["amount"] == "6.13345678")["input_tokens"] == 42
+        assert {c["state"] for c in calls} == {"settled"}
+        assert (await read_task_trace(database, simulated, "calls", 10, None)).total_count == 0
+        result = await client.get(url, params={"section": "versions"})
+        assert "DO-NOT-RETURN" not in result.text
+        run = result.json()["items"][0]
+        assert run["model_versions"] == ["model-2026"]
+        assert run["runtime_revision"] == 7
+        assert run["model_id"] == "frozen-model"
+        assert run["prompts"] == [
+            {"code": "PT-999", "template_id": str(template), "id": str(old), "revision": 1}
+        ]
+        historical = await read_task_trace(database, simulated, "versions", 10, None)
+        assert historical.model_dump()["items"][0]["runtime_revision"] is None
+        links = []
+        cursor = None
+        for _ in range(4):
+            batch = await read_task_trace(database, task_id, "relations", 1, cursor)
+            assert batch.total_count == 4
+            links.extend(batch.model_dump(mode="json")["items"])
+            cursor = batch.next_cursor
+        assert cursor is None
+        assert {link["relation"] for link in links} == {
+            "upstream",
+            "downstream",
+            "original",
+            "rerun",
+        }
+        assert {link["id"] for link in links} == {str(original), str(rerun)}
+        with pytest.raises(TaskNotFound):
+            await read_task_trace(database, hidden, "relations", 1, None)
+        with pytest.raises(InvalidTaskInput):
+            await read_task_trace(database, task_id, "calls", 1, "bad")

@@ -1,11 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 import { App } from "../../App";
 import type { ApiSchemas } from "../../api/client";
 import { server } from "../../test/server";
-import { snapshotFixture } from "../../test/fixtures";
 
 const id = "00000000-0000-4000-8000-000000000091";
 const session = "00000000-0000-4000-8000-000000000092";
@@ -146,21 +145,21 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       month_reserved: "0.00",
       revision: 1,
     },
-    recent_usage: [
-      {
-        reservation_id: "00000000-0000-4000-8000-000000000093",
-        provider: "deepseek",
-        model_id: "deepseek-tools-asr",
-        task_kind: "live_segment.asr",
-        creator_name: "测试博主",
-        state: "settled",
-        estimated_amount: "0.01",
-        actual_amount: "0.0067",
-        currency: "CNY",
-        created_at: "2026-12-21T00:00:00Z",
-      },
-    ],
   };
+  const usageRow: ApiSchemas["ExternalServiceUsage"] = {
+    reservation_id: "00000000-0000-4000-8000-000000000093",
+    provider: "deepseek",
+    model_id: "deepseek-tools-asr",
+    task_kind: "live_segment.asr",
+    creator_name: "测试博主",
+    state: "settled",
+    estimated_amount: "0.01",
+    actual_amount: "0.0067",
+    currency: "CNY",
+    created_at: "2026-12-21T00:00:00Z",
+  };
+  const requests: URLSearchParams[] = [];
+  let nextAttempts = 0;
   const runtimeVersion: ApiSchemas["ExternalRuntimeServiceVersion"] = {
     key: "deepseek.asr",
     revision: 1,
@@ -232,6 +231,27 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       runtimePublished = { ...runtimeVersion, revision: 2, values: body.values };
       return HttpResponse.json(runtimePublished);
     }),
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      if (params.get("state") === "unknown")
+        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+      if (params.get("cursor") === "page2") {
+        if (++nextAttempts === 1) return HttpResponse.json({}, { status: 400 });
+        return HttpResponse.json({
+          items: [{ ...usageRow, creator_name: "历史记录" }],
+          total_count: 11,
+          next_cursor: null,
+        });
+      }
+      if (params.has("task_kind"))
+        return HttpResponse.json({ items: [usageRow], total_count: 1, next_cursor: null });
+      return HttpResponse.json({
+        items: Array.from({ length: 10 }, (_, i) => ({ ...usageRow, reservation_id: String(i) })),
+        total_count: 11,
+        next_cursor: "page2",
+      });
+    }),
     http.get("*/api/v1/external-services", () =>
       HttpResponse.json({
         ...state,
@@ -252,8 +272,6 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
         disabled_provider_ids: [],
         a_share_provider: "tushare",
         disabled_service_keys: ["deepseek.asr"],
-        daily_limit: "0.5",
-        monthly_limit: "1.5",
         scope: "sessions",
         scope_ids: [session],
       });
@@ -269,22 +287,20 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   );
   window.history.replaceState({}, "", "/settings/appearance");
   render(<App />);
-  await screen.findByRole("heading", { name: "系统总预算" });
+  await screen.findByRole("heading", { name: "调用账单" });
   const settings = screen.getByRole("navigation", { name: "设置分区" });
   expect(within(settings).getByRole("link", { name: "外部服务" })).toHaveAttribute(
     "aria-current",
     "page",
   );
   expect(window.location.pathname).toBe("/settings/providers");
-  expect(within(settings).getByRole("link", { name: "直播自动处理" })).toHaveAttribute(
-    "href",
-    "/settings/live-ai",
-  );
-  expect(screen.getByRole("link", { name: "博主管理" })).toHaveAttribute("href", "/creators");
-  expect(screen.getByRole("switch", { name: "允许付费调用" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
+  expect(within(settings).queryByText("直播自动处理")).toBeNull();
+  expect(screen.queryByText("允许付费调用")).toBeNull();
+  expect(screen.queryByText("系统总预算")).toBeNull();
+  expect(screen.queryByLabelText(/每日上限|每月上限/)).toBeNull();
+  expect(
+    within(screen.getByRole("tabpanel", { name: "系统设置" })).getByText(/今日入账/),
+  ).toBeVisible();
   expect(screen.queryByText("DeepSeek Search")).toBeNull();
   expect(screen.queryByText("当前 A 股来源")).toBeNull();
   expect(screen.queryByRole("button", { name: "模型设置" })).toBeNull();
@@ -389,12 +405,6 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(toggle).toHaveAttribute("aria-checked", "true");
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-checked", "false");
-  await user.type(screen.getByRole("textbox", { name: /每日上限/ }), "0.5");
-  const monthly = screen.getByRole("textbox", { name: /每月上限/ });
-  await user.type(monthly, "0.4");
-  expect(screen.getByText("每日花费上限不能超过每月花费上限。")).toBeVisible();
-  await user.clear(monthly);
-  await user.type(monthly, "1.5");
   await user.selectOptions(screen.getByRole("combobox", { name: "调用范围" }), "sessions");
   expect(screen.getByText(/保存后所有新付费调用/)).toBeVisible();
   await user.click(screen.getByText("按编号添加"));
@@ -415,11 +425,39 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(screen.queryByText("待保存")).toBeNull();
   expect(publishedCount).toBe(1);
   await user.click(screen.getByRole("button", { name: "调用记录" }));
+  expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "下一页" }));
+  await user.click(await screen.findByRole("button", { name: "重试加载" }));
+  expect(await screen.findByText(/历史记录/)).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("任务类型"), "live_segment.asr");
+  expect(await screen.findByText("共 1 笔")).toBeVisible();
+  expect(requests.at(-1)?.has("cursor")).toBe(false);
+  await user.selectOptions(screen.getByLabelText("供应商"), "deepseek");
   await user.selectOptions(screen.getByLabelText("结算状态"), "unknown");
-  expect(screen.getByText("没有匹配的调用记录")).toBeVisible();
+  expect(await screen.findByText("没有匹配的调用记录")).toBeVisible();
   await user.selectOptions(screen.getByLabelText("结算状态"), "settled");
+  await user.click(screen.getByRole("button", { name: /调用日期/ }));
+  const calendar = within(await screen.findByRole("dialog", { name: "调用日期（北京时间）" }));
+  fireEvent.change(await calendar.findByLabelText("开始日期", {}, { timeout: 4000 }), {
+    target: { value: "2026-12-01" },
+  });
+  fireEvent.change(calendar.getByLabelText("结束日期"), { target: { value: "2026-12-21" } });
+  await user.click(calendar.getByRole("button", { name: "应用" }));
   await user.type(screen.getByLabelText("搜索调用记录"), "测试博主");
-  expect(screen.getByText("0.0067 CNY", { exact: false })).toBeVisible();
+  await waitFor(() =>
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
+      provider: "deepseek",
+      task_kind: "live_segment.asr",
+      state: "settled",
+      date_from: "2026-12-01",
+      date_to: "2026-12-21",
+      q: "测试博主",
+      limit: "10",
+    }),
+  );
+  expect(await screen.findByText("0.0067 CNY", { exact: false })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "清除筛选" }));
+  expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
   await user.click(advancedToggle);
   await user.click(screen.getByRole("button", { name: "版本历史" }));
@@ -430,99 +468,4 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   await user.click(initialVersion);
   await waitFor(() => expect(screen.getByText("有未保存的修改")).toBeVisible());
   expect(publishedCount).toBe(1);
-});
-
-it("首页可单独调整预算和暂停付费调用，确认前不写入，保存不改动折叠的配置", async () => {
-  const user = userEvent.setup();
-  const original: ApiSchemas["ExternalServicePolicy"] = {
-    paused: false,
-    a_share_provider: "tushare",
-    scope: "sessions",
-    scope_ids: [session],
-    disabled_provider_ids: [id],
-    disabled_service_keys: ["deepseek.search"],
-    routes: {
-      "PT-025": {
-        model: "flash",
-        thinking: true,
-        max_tokens: 1200,
-        timeout_seconds: 40,
-        upgrade_chars: 0,
-        comparisons: {},
-      },
-    },
-    daily_limit: null,
-    monthly_limit: "9.00",
-  };
-  let published: ApiSchemas["ExternalServicePolicyVersion"] = {
-    revision: 3,
-    published_at: "2026-12-21T00:00:00Z",
-    policy: original,
-  };
-  const writes: ApiSchemas["ExternalServicePolicyWrite"][] = [];
-  server.use(
-    http.get("*/api/v1/external-services", () =>
-      HttpResponse.json({
-        a_share_provider: "tushare",
-        catalog: [],
-        providers: [],
-        recent_usage: [],
-        published,
-        budget: snapshotFixture.budget,
-      } satisfies ApiSchemas["ExternalServicesState"]),
-    ),
-    http.get("*/api/v1/external-services/deepseek-credential", () =>
-      HttpResponse.json({
-        credential_configured: false,
-        published_revision: null,
-        loaded_revision: null,
-        published_at: null,
-      }),
-    ),
-    http.post("*/api/v1/external-services/versions", async ({ request }) => {
-      const write = (await request.json()) as ApiSchemas["ExternalServicePolicyWrite"];
-      writes.push(write);
-      published = { ...published, revision: published.revision + 1, policy: write.policy };
-      return HttpResponse.json(published);
-    }),
-  );
-  window.history.replaceState({}, "", "/settings/providers");
-  render(<App />);
-  const toggle = await screen.findByRole("switch", { name: "允许付费调用" });
-  expect(await screen.findByRole("button", { name: "配置密钥" })).toBeEnabled();
-  expect(screen.getByText(/仅限 1 个场次/)).toBeVisible();
-  expect(screen.getByText(/已限制 deepseek.search/)).toBeVisible();
-  const daily = screen.getByLabelText("每日上限（元）");
-  expect(screen.getByText(/所有博主和付费任务共享/)).toBeVisible();
-  expect(screen.getByText(/暂无已接入的外部服务/)).toBeVisible();
-  expect(daily).toHaveAttribute("placeholder", "未设置时暂停付费");
-  await user.type(daily, "-1");
-  expect(screen.getByRole("button", { name: "保存设置" })).toBeDisabled();
-  await user.clear(daily);
-  expect(screen.queryByText("有未保存的修改")).toBeNull();
-  await user.type(daily, "1.20");
-  await user.click(screen.getByRole("button", { name: "保存设置" }));
-  const changes = within(screen.getByRole("dialog"));
-  expect(changes.getByText("每日上限 · ¥1.20")).toBeVisible();
-  expect(changes.queryByText(/A 股|每月|调用范围|Flash/)).toBeNull();
-  await user.click(changes.getByRole("button", { name: "取消" }));
-  expect(writes).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: "保存设置" }));
-  await user.click(screen.getByRole("button", { name: "确认保存" }));
-  await screen.findByText("设置已保存");
-  expect(writes).toEqual([{ base_revision: 3, policy: { ...original, daily_limit: "1.20" } }]);
-  await user.click(toggle);
-  expect(toggle).toHaveAttribute("aria-checked", "false");
-  await user.click(screen.getByRole("button", { name: "保存设置" }));
-  expect(screen.getByText("暂停新付费调用，直播照常录制。")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "确认保存" }));
-  await screen.findByText("设置已保存");
-  expect(writes[1]).toEqual({
-    base_revision: 4,
-    policy: { ...original, daily_limit: "1.20", paused: true },
-  });
-  expect(screen.getByRole("button", { name: "更多设置" })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
 });

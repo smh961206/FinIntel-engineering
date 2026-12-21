@@ -36,6 +36,8 @@ from finintel.runtime.models import (
 from finintel.runtime.service import TaskRuntime
 from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
 from finintel.runtime.states import TaskState
+from finintel.runtime.task_trace import read_task_trace
+from finintel.runtime.trace_models import TaskTracePage, TraceSection
 
 Dependency = Callable[..., Awaitable[Any]]
 ConnectionValidator = Callable[[Request], Awaitable[bool]]
@@ -110,6 +112,15 @@ def build_task_router(
     async def get_task(id: uuid.UUID) -> TaskDetail:
         view = await runtime.get_task(id, visible_only=True)
         return TaskDetail(**view.dto().model_dump(), delete_blocker=view.delete_blocker)
+
+    @router.get("/tasks/{id}/trace", operation_id="getTaskTrace", dependencies=auth)
+    async def get_task_trace(
+        id: uuid.UUID,
+        section: TraceSection,
+        limit: Annotated[int, Query(ge=1, le=100)] = 10,
+        cursor: Annotated[str | None, Query(max_length=128)] = None,
+    ) -> TaskTracePage:
+        return await read_task_trace(runtime.database, id, section, limit, cursor)
 
     @router.get(
         "/tasks/{id}/attempts",

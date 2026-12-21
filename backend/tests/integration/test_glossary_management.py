@@ -62,6 +62,7 @@ async def _scenario() -> None:
             assert initial["state"] == "seed"
             assert initial["id"] is None
             assert initial["terms"]
+            assert set(initial["call_counts"]) == {item["term"] for item in initial["terms"]}
             term = {"term": "测试术语", "cues": ["关联"], "approved_aliases": ["测试错词"]}
 
             async def create(
@@ -83,6 +84,9 @@ async def _scenario() -> None:
             first = await create(None, None, [term], key)
             assert first.status_code == 200
             first_id = first.json()["id"]
+            assert "call_counts" not in first.json()
+            read = (await client.get(f"/glossary/versions/{first_id}")).json()
+            assert read["call_counts"] == {"测试术语": 0}
             assert (await create(None, None, [term], key)).json()["id"] == first_id
             assert (await create(None, None, [], key)).status_code == 409
             competing = await create(None, None, [], str(uuid4()))

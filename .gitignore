@@ -25,3 +25,5 @@ coverage/
 playwright-report/
 test-results/
 .DS_Store
+
+/apps/web/tsconfig.tsbuildinfo

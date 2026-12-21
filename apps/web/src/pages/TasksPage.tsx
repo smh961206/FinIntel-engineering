@@ -4,11 +4,10 @@ import { PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
-import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import { Layers, List, ListChecks, Pause, Play, Plus, RotateCcw, Square } from "lucide-react";
+import { Layers, List, ListChecks, Plus } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -16,15 +15,7 @@ import { PageHeader } from "../components/PageHeader";
 import { isProblemError } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { getHealth, runtimeMode } from "../api/session";
-import {
-  cancelTask,
-  getTask,
-  listTasks,
-  pauseTask,
-  rerunTask,
-  resumeTask,
-  type Task,
-} from "../api/tasks";
+import { getTask, listTasks, type Task } from "../api/tasks";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { EmptyState, ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
@@ -35,22 +26,11 @@ import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import { TaskIdentifier, TaskPanels } from "./TaskDetails";
-import { TaskMore } from "./TaskMore";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogBody,
-  DialogFooter,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from "../components/ui/dialog";
 import {
   terminalTaskStates,
   taskKinds,
   taskSource,
+  taskSections,
   taskStateGroups,
   taskTitle,
 } from "./taskPresentation";
@@ -127,6 +107,17 @@ function TaskListPage() {
     tasksQuery,
   );
   const matches = cursorPageItems(tasksQuery.data?.pages ?? [], pagination.page);
+  const [collapsed, setCollapsed] = useTabState<string[]>("tasks.collapsed", []);
+  const sections = taskSections(matches, grouped);
+  const groupIds = sections.flatMap(({ id }) => (id === null ? [] : [id]));
+  const collapsePage = groupIds.some((id) => !collapsed.includes(id));
+  const toggle = (ids: string[], collapse: boolean) => {
+    setCollapsed((previous) => {
+      const rest = previous.filter((id) => !ids.includes(id));
+      return collapse ? [...rest, ...ids].slice(-100) : rest;
+    });
+  };
+  const forbidden = isProblemError(tasksQuery.error) && tasksQuery.error.forbidden;
   const reset = () => {
     setKind("");
     setSearch("");
@@ -165,7 +156,34 @@ function TaskListPage() {
 
       <section className="surface-panel relative overflow-clip" aria-label="任务列表">
         <RefreshLine active={tasksQuery.isRefetching} />
-        <PanelTitle icon={ListChecks} title="任务列表" />
+        <PanelTitle
+          icon={ListChecks}
+          title="任务列表"
+          summary={
+            <div className="flex flex-wrap items-center gap-1 empty:hidden">
+              {!forbidden && groupIds.length > 0 && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  className="px-1.5"
+                  onClick={() => toggle(groupIds, collapsePage)}
+                >
+                  {collapsePage ? "收起本页" : "展开本页"}
+                </Button>
+              )}
+              {matches.length > 0 && (state || kind || query) && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  className="px-1.5 text-accent"
+                  onClick={reset}
+                >
+                  清除筛选
+                </Button>
+              )}
+            </div>
+          }
+        />
         <div ref={measureToolbar} className="list-toolbar">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
@@ -236,9 +254,8 @@ function TaskListPage() {
               className="border-t border-border"
             />
           </>
-        ) : tasksQuery.error &&
-          (!tasksQuery.data || (isProblemError(tasksQuery.error) && tasksQuery.error.forbidden)) ? (
-          isProblemError(tasksQuery.error) && tasksQuery.error.forbidden ? (
+        ) : tasksQuery.error && (!tasksQuery.data || forbidden) ? (
+          forbidden ? (
             <ForbiddenState description={problemText(tasksQuery.error)} />
           ) : (
             <ErrorState
@@ -252,7 +269,7 @@ function TaskListPage() {
           <>
             <RefreshWarning query={tasksQuery} label="任务" />
             <div className="divide-y divide-border border-t border-border">
-              <TaskRows tasks={matches} grouped={grouped} />
+              <TaskRows sections={sections} collapsed={collapsed} toggle={toggle} />
               {!matches.length && !query && !state && !kind ? (
                 <EmptyState
                   title="暂无任务记录"
@@ -280,46 +297,10 @@ function TaskListPage() {
 }
 
 function TaskDetailPage({ taskId }: { taskId: string }) {
-  const queryClient = useQueryClient();
-  const { csrfToken } = useSession();
-  const navigate = useNavigate();
   const taskQuery = useQuery({
     queryKey: queryKeys.task(taskId),
     queryFn: ({ signal }) => getTask(taskId, signal),
   });
-  const invalidateTaskQueries = async () => {
-    await Promise.all(
-      [queryKeys.task(taskId), queryKeys.attempts(taskId), queryKeys.tasks, queryKeys.snapshot].map(
-        (queryKey) => queryClient.invalidateQueries({ queryKey }),
-      ),
-    );
-  };
-  const action = useMutation({
-    mutationFn: async (command: "pause" | "resume" | "cancel" | "rerun") => {
-      const task = taskQuery.data;
-      if (!task) throw new Error("任务不可用");
-      if (command === "rerun") {
-        const accepted = await rerunTask(taskId, csrfToken, {
-          stage: task.kind,
-          use_latest_config: true,
-          reason: "用户从任务中心发起重跑",
-        });
-        return accepted.task_id;
-      }
-      await { pause: pauseTask, resume: resumeTask, cancel: cancelTask }[command](
-        taskId,
-        csrfToken,
-      );
-      return null;
-    },
-    onSuccess: async (newId) => {
-      if (newId) {
-        void invalidateTaskQueries();
-        void navigate("/tasks/" + newId);
-      } else await invalidateTaskQueries();
-    },
-  });
-
   if (
     !taskQuery.data ||
     (isProblemError(taskQuery.error) &&
@@ -346,13 +327,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
 
   const task = taskQuery.data;
   const terminal = terminalTaskStates.includes(task.state);
-  const paused = task.control === "paused" || task.control === "pause_requested";
-  const cancelling = task.control === "cancel_requested";
   const source = taskSource(task);
-  const compact = "@max-[32rem]:size-8 @max-[32rem]:px-0";
-  const blocked =
-    taskQuery.isError || action.isPending || (!terminal && (!task.cancel_allowed || cancelling));
-  const confirmLabel = terminal ? "重跑" : "取消";
   return (
     <div
       className="@container relative space-y-3 [&_h1]:@max-[20rem]:text-base"
@@ -363,84 +338,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         avatar={<TaskIcon kind={task.kind} platform={task.context?.platform} large />}
         showAvatarOnMobile
         status={<TaskStatusBadge state={task.state} control={terminal ? "none" : task.control} />}
-        actions={
-          <>
-            {!terminal && !cancelling && (
-              <Button
-                className={compact}
-                disabled={taskQuery.isError || action.isPending}
-                loading={
-                  action.isPending &&
-                  (action.variables === "pause" || action.variables === "resume")
-                }
-                title={paused ? "恢复" : "暂停"}
-                onClick={() => action.mutate(paused ? "resume" : "pause")}
-              >
-                {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
-                <span className="@max-[32rem]:sr-only">{paused ? "恢复" : "暂停"}</span>
-              </Button>
-            )}
-            <Dialog key={confirmLabel}>
-              <DialogTrigger asChild>
-                <Button
-                  title={confirmLabel}
-                  loading={
-                    action.isPending &&
-                    (action.variables === "cancel" || action.variables === "rerun")
-                  }
-                  variant={terminal ? "secondary" : "danger"}
-                  disabled={blocked}
-                  className={compact}
-                >
-                  {terminal ? <RotateCcw aria-hidden /> : <Square aria-hidden />}
-                  <span className="@max-[32rem]:sr-only">{confirmLabel}</span>
-                </Button>
-              </DialogTrigger>
-              <DialogContent variant="confirm">
-                <DialogHeader>
-                  <DialogTitle icon={terminal ? RotateCcw : Square}>
-                    {confirmLabel}任务？
-                  </DialogTitle>
-                </DialogHeader>
-                <DialogBody>
-                  <DialogDescription className="break-all">
-                    {terminal
-                      ? "将从 " + task.kind + " 阶段使用最新配置创建新任务，原任务记录会保留。"
-                      : "将请求停止当前任务。已经执行的操作无法撤回。"}
-                  </DialogDescription>
-                  <div className="my-4 rounded-lg bg-surface-muted p-3 text-sm">
-                    <p className="break-all font-medium">{taskTitle(task.kind)}</p>
-                    <p className="mt-1 break-all font-mono text-xs text-muted">{task.id}</p>
-                  </div>
-                </DialogBody>
-                <DialogFooter>
-                  <DialogClose asChild>
-                    <Button>返回</Button>
-                  </DialogClose>
-                  <DialogClose asChild>
-                    <Button
-                      disabled={blocked}
-                      variant={terminal ? "primary" : "danger"}
-                      onClick={() => action.mutate(terminal ? "rerun" : "cancel")}
-                    >
-                      确认{confirmLabel}
-                    </Button>
-                  </DialogClose>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-            <TaskMore>
-              <DeleteRecord
-                kind="task"
-                id={task.id}
-                name={taskTitle(task.kind)}
-                revision={task.revision}
-                disabled={taskQuery.isError || action.isPending}
-                blocker={terminal ? task.delete_blocker : "任务尚未结束，请等待任务结束后再删除。"}
-              />
-            </TaskMore>
-          </>
-        }
       >
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
           {source && (
@@ -455,21 +352,8 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         </div>
       </DetailPageHeader>
       <RefreshWarning query={taskQuery} label="任务详情" />
-      {action.isPending && (
-        <span role="status" className="sr-only">
-          正在提交操作并更新任务状态…
-        </span>
-      )}
-      {action.isError && (
-        <p
-          role="alert"
-          className="break-words rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger"
-        >
-          操作失败：{problemText(action.error)}
-        </p>
-      )}
       <div className="relative">
-        <RefreshLine active={action.isPending || taskQuery.isRefetching} />
+        <RefreshLine active={taskQuery.isRefetching} />
         <TaskPanels task={task} />
       </div>
     </div>

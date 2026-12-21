@@ -1,4 +1,3 @@
-import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, usePagination } from "../lib/usePagination";
 import { useMemo } from "react";
@@ -14,24 +13,15 @@ import { RowSkeletons } from "../components/Loading";
 import { ReadFailure } from "../components/ReadFailure";
 import { RefreshLine } from "../components/ui/skeleton";
 import { SessionColumns, SessionRecordRow, LiveMonitorRecordRow } from "./live/SessionInfo";
-import { liveSourceName } from "./live/sessionTitle";
-import { matchesLiveSession } from "./live/sessionPresentation";
 import { platform } from "./creatorConfig";
 import { formatBeijingTime } from "../lib/utils";
 import type { ApiSchemas } from "../api/client";
-import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
 
 type Session = ApiSchemas["LiveSession"];
 
 function sourceKey(row: Pick<Session, "creator_id" | "platform">) {
   return row.creator_id + "/" + row.platform;
-}
-
-function matches(query: string, values: (string | null | undefined)[]) {
-  return query
-    .split(/\s+/)
-    .every((term) => values.some((value) => value?.toLocaleLowerCase("zh-CN").includes(term)));
 }
 
 function startOfDay(value: string) {
@@ -47,12 +37,9 @@ function endOfDayExclusive(value: string) {
 
 export function OverviewPage() {
   const monitors = useLiveMonitors();
-  const [search, setSearch] = useTabState("overview.search", "");
   const [site, setSite] = useTabState<"all" | Session["platform"]>("overview.site", "all");
   const [fromDate, setFromDate] = useTabState("overview.fromDate", "");
   const [toDate, setToDate] = useTabState("overview.toDate", "");
-  const query = search.trim().toLocaleLowerCase("zh-CN");
-  const serverQuery = useDebouncedValue(search.trim(), 220);
   const invalidRange = !!fromDate && !!toDate && fromDate > toDate;
   const from = invalidRange ? undefined : startOfDay(fromDate);
   const to = invalidRange ? undefined : endOfDayExclusive(toDate);
@@ -82,7 +69,6 @@ export function OverviewPage() {
     })
     .sort();
   const sessions = useLiveSessions({
-    ...(serverQuery ? { q: serverQuery } : {}),
     ...(site !== "all" ? { platform: site } : {}),
     ...(featuredIds.length ? { exclude_id: featuredIds } : {}),
     ...(from ? { from } : {}),
@@ -90,38 +76,17 @@ export function OverviewPage() {
   });
   const pagination = useCursorPagination(
     "overview.recent.page",
-    JSON.stringify([search, site, fromDate, toDate]),
+    JSON.stringify([site, fromDate, toDate]),
     sessions,
   );
   const rows = liveSessionPageRows(sessions.data?.pages ?? [], pagination.page);
-  const live = liveMonitors.filter((monitor) => {
-    const session = active.get(sourceKey(monitor));
-    return (
-      (site === "all" || monitor.platform === site) &&
-      (session
-        ? matchesLiveSession(session, query, monitor.name, monitor.platform_nickname)
-        : matches(query, [
-            monitor.name,
-            liveSourceName(monitor),
-            platform[monitor.platform],
-            monitor.platform,
-            "直播中",
-          ]))
-    );
-  });
-  const livePagination = usePagination(
-    live,
-    "overview.active.page",
-    JSON.stringify([search, site]),
-  );
-  const preview = sessions.isPlaceholderData || search.trim() !== serverQuery;
+  const livePagination = usePagination(liveMonitors, "overview.active.page");
+  const preview = sessions.isPlaceholderData;
   const groups = new Map<string, Session[]>();
   for (const row of rows) {
     if (
       (preview || pagination.controls.total == null) &&
-      (featuredIds.includes(row.id) ||
-        (site !== "all" && row.platform !== site) ||
-        !matchesLiveSession(row, query))
+      (featuredIds.includes(row.id) || (site !== "all" && row.platform !== site))
     )
       continue;
     const date = formatBeijingTime(row.detected_at).slice(0, 10);
@@ -133,18 +98,8 @@ export function OverviewPage() {
   return (
     <div className="@container space-y-5" data-testid="overview-page">
       <PageHeader description="浏览直播与近期记录" />
-      <div className="overview-search">
-        <SearchInput
-          label="搜索总览"
-          placeholder="搜索标题、昵称、ID、平台、时间或状态"
-          title="搜索全部直播标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
-          value={search}
-          onChange={setSearch}
-          type="search"
-        />
-      </div>
 
-      {(live.length > 0 || monitors.isPending || monitors.isError) && (
+      {(liveMonitors.length > 0 || monitors.isPending || monitors.isError) && (
         <section aria-label="正在直播" className="@container surface-panel relative min-w-0">
           <RefreshLine active={monitors.isRefetching} />
           <PanelTitle
@@ -152,8 +107,10 @@ export function OverviewPage() {
             title="正在直播"
             link={{ to: "/live", label: "查看全部" }}
             summary={
-              live.length > 0 && (
-                <span className="text-xs tabular-nums text-secondary">{live.length} 个直播中</span>
+              liveMonitors.length > 0 && (
+                <span className="text-xs tabular-nums text-secondary">
+                  {liveMonitors.length} 个直播中
+                </span>
               )
             }
           />
@@ -168,7 +125,7 @@ export function OverviewPage() {
               />
             </div>
           )}
-          {(monitors.isPending || live.length > 0) && (
+          {(monitors.isPending || liveMonitors.length > 0) && (
             <div className="divide-y divide-border">
               <SessionColumns />
               {monitors.isPending && (
@@ -242,21 +199,21 @@ export function OverviewPage() {
           groups.size === 0 && (
             <EmptyState
               title={
-                query || site !== "all" || dateFilterActive
+                site !== "all" || dateFilterActive
                   ? "本页记录中没有匹配的直播"
                   : featuredIds.length
                     ? "暂无其他直播记录"
                     : "暂无直播记录"
               }
               description={
-                query || site !== "all" || dateFilterActive
-                  ? "请尝试其他关键词或筛选条件。"
+                site !== "all" || dateFilterActive
+                  ? "请调整平台或日期范围。"
                   : featuredIds.length
                     ? "开播场次已在正在直播中展示。"
                     : "发现直播并创建会话后，会在这里显示。"
               }
               action={
-                !query && site === "all" && !dateFilterActive && !featuredIds.length ? (
+                site === "all" && !dateFilterActive && !featuredIds.length ? (
                   <Link to="/creators" className="text-xs text-accent hover:underline">
                     管理关注的博主
                   </Link>

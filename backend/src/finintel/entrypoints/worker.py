@@ -464,6 +464,11 @@ async def run_worker() -> None:
         runtime_configs=runtime_configs,
         shared_credential=shared_credential,
     )
+    if deployment.asr_accounts:
+        from finintel.live_policy import enable_standard_processing
+
+        async with context.database.session_factory.begin() as db:
+            await enable_standard_processing(db)
     heartbeat_path = context.settings.deployment.heartbeat_file
 
     async def heartbeat_loop() -> None:

@@ -69,7 +69,7 @@ export function ServiceDetails({
           </DialogDescription>
           {budget && budget.revision !== 0 && (
             <p className="mt-3 break-words text-sm text-secondary">
-              今日已用 / 每日预算 {budget.day_spent} / {budget.daily_limit} {budget.currency}
+              今日入账 {budget.day_spent} {budget.currency}
             </p>
           )}
           {health && (

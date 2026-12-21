@@ -51,15 +51,6 @@ from finintel.collection.live_control import release_monitor, request_stop
 from finintel.db.models import ApiIdempotency, AuditLog, Creator, PlatformAccount
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
-from finintel.live_policy import (
-    CreatorLiveAI,
-    CreatorLiveAIWrite,
-    GlobalLiveAI,
-    LiveAISettings,
-    lock_policy,
-    read_policies,
-    save_policy,
-)
 from finintel.runtime.api import Dependency
 from finintel.search import contains, label_selected, search_terms
 
@@ -459,53 +450,6 @@ def build_creator_router(
                 ],
                 next_cursor=str(rows[limit - 1].id) if len(rows) > limit else None,
             )
-
-    def tag_ai[T: (GlobalLiveAI, CreatorLiveAI)](response: Response, value: T) -> T:
-        response.headers["ETag"] = f'"live-ai-revision-{value.revision}"'
-        return value
-
-    @router.get("/settings/live-ai", operation_id="getGlobalLiveAI")
-    async def global_live_ai(response: Response) -> GlobalLiveAI:
-        async with database.session() as db:
-            return tag_ai(response, (await read_policies(db)).global_view())
-
-    @router.put("/settings/live-ai", dependencies=writes, operation_id="putGlobalLiveAI")
-    async def update_global_live_ai(
-        body: LiveAISettings, response: Response, if_match: Match = None
-    ) -> GlobalLiveAI:
-        async with database.session() as db, db.begin():
-            await lock_policy(db, None)
-            prior = await read_policies(db)
-            check_match(if_match, "live-ai", prior.base.revision)
-            saved = await save_policy(db, None, prior, body)
-            return tag_ai(response, saved.global_view())
-
-    @router.get("/creators/{creator_id}/live-ai", operation_id="getCreatorLiveAI")
-    async def creator_live_ai(creator_id: UUID, response: Response) -> CreatorLiveAI:
-        async with database.session() as db:
-            creator = await db.get(Creator, creator_id)
-            if not creator or creator.archived_at is not None:
-                raise HTTPException(404, "博主不存在")
-            return tag_ai(response, (await read_policies(db, creator_id)).creator_view())
-
-    @router.put(
-        "/creators/{creator_id}/live-ai", dependencies=writes, operation_id="putCreatorLiveAI"
-    )
-    async def update_creator_live_ai(
-        creator_id: UUID, body: CreatorLiveAIWrite, response: Response, if_match: Match = None
-    ) -> CreatorLiveAI:
-        async with database.session() as db, db.begin():
-            await lock_creator(db, creator_id)
-            await lock_policy(db, creator_id)
-            prior = await read_policies(db, creator_id)
-            check_match(if_match, "live-ai", prior.local.revision)
-            if (prior.local.settings is None or body.custom is None) and (
-                body.global_revision != prior.base.revision
-            ):
-                raise HTTPException(412, "全局设置已更新，请重新加载后再修改")
-            saved = await save_policy(db, creator_id, prior, body.custom)
-            await notify_creator(db, creator_id)
-            return tag_ai(response, saved.creator_view())
 
     @router.put(
         "/creators/{creator_id}/after-live", dependencies=writes, operation_id="setAfterLive"

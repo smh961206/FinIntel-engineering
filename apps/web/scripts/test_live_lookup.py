@@ -1,4 +1,4 @@
-"""本地 Chromium 实测工作台跨页定位。所有响应由测试拦截，无服务器。"""
+"""本地 Chromium 实测工作台跨页阅读。所有响应由测试拦截，无服务器。"""
 
 import json
 import subprocess
@@ -434,18 +434,16 @@ def verify(
             ).to_be_visible()
             expect(
                 page.get_by_role("button", name="复制引用", exact=True)
-            ).to_be_visible()
+            ).to_have_count(0)
             page.evaluate("window.getSelection().removeAllRanges()")
         activate(tabs.get_by_role("button", name="时间轴", exact=True))
         expect(page.get_by_role("button", name="导出时间轴", exact=True)).to_have_count(
             0
         )
-        topic_search = page.get_by_label("搜索时间轴")
-        topic_search.fill("无结果")
-        expect(page.get_by_text("未找到匹配的主题")).to_be_visible()
-        topic_search.fill("合成")
-        expect(page.locator("mark")).to_have_text("合成")
-        topic_search.fill("")
+        timeline = page.get_by_role("region", name="主题时间轴")
+        expect(timeline.get_by_role("searchbox")).to_have_count(0)
+        expect(timeline.get_by_title("查看逐字稿引用")).to_have_count(0)
+        expect(timeline.get_by_role("button", name="复制主题和摘要")).to_have_count(1)
         activate(tabs.get_by_role("button", name="逐字稿", exact=True))
         expect(video).to_be_visible()
         transcript = page.get_by_label("逐字稿分片")
@@ -562,10 +560,8 @@ def verify(
         expect(topic).to_have_attribute("aria-current", "time")
         expect(transcript).to_be_hidden()
         activate(topic)
-        expect(transcript.locator('article[aria-current="true"]')).to_contain_text(
-            "离线分片 7"
-        )
-        activate(page.get_by_role("button", name="关闭引用定位"))
+        expect(transcript).to_be_hidden()
+        activate(tabs.get_by_role("button", name="逐字稿", exact=True))
         before_search = timeline_slider.input_value()
         search.fill("离线分片 51")
         expect(transcript.locator("mark")).to_have_text("离线分片 51")
@@ -577,16 +573,11 @@ def verify(
         active_paragraph = transcript.locator("[data-transcript-paragraph]").filter(
             has=page.locator("mark[data-active-search-hit]")
         )
-        if mobile:
-            activate(active_paragraph.get_by_role("button", name="本段逐字稿复制选项"))
-            activate(page.get_by_role("button", name="复制带时间戳的原文"))
-        else:
+        if not mobile:
             transcript.locator("mark[data-active-search-hit]").hover()
-            activate(
-                active_paragraph.get_by_role("button", name="复制本段逐字稿（带时间戳）")
-            )
-        area = page.get_by_role("textbox", name="待复制的逐字稿")
-        expect(area).to_have_value("[00:00:51] 离线分片 51")
+        activate(active_paragraph.get_by_role("button", name="复制本段逐字稿"))
+        area = page.get_by_role("textbox", name="待复制内容")
+        expect(area).to_have_value("离线分片 51")
         expect(area).to_be_focused()
         assert area.evaluate(
             "n => n.selectionStart === 0 && n.selectionEnd === n.value.length"
@@ -651,19 +642,22 @@ def verify(
     expect(page.get_by_label("逐字稿分片")).to_be_hidden()
     expect(page.get_by_text("跨页主题", exact=True)).to_be_visible()
     check_width()
-    activate(page.get_by_text("跨页主题", exact=True))
+    expect(page.get_by_role("button", name="跨页主题")).to_be_disabled()
     pane = page.get_by_label("逐字稿分片", exact=True)
+    expect(pane).to_be_hidden()
+    assert calls == [0], calls
+    activate(switch.get_by_role("button", name="逐字稿", exact=True))
     expect(pane).to_be_visible()
     check_width()
     pane.evaluate("node => node.scrollTop = 72")
     target = page.get_by_text("离线分片 51", exact=True)
     selected = pane.locator('article[aria-current="true"]')
-    lookup = page.get_by_role("button", name="跨页查找引用")
+    more = page.get_by_role("button", name="加载更多逐字稿")
+    activate(more)
+    expect(page.get_by_text("离线分片 25")).to_be_attached()
     if stop:
         with page.expect_request("**/transcript?*cursor=50*"):
-            activate(lookup)
-        activate(page.get_by_role("button", name="停止查找"))
-        expect(page.get_by_text("已停止查找。", exact=True)).to_be_visible()
+            activate(more)
         before = pane.evaluate("node => node.scrollTop")
         assert before > 0
         panel_y = pane.evaluate("node => node.getBoundingClientRect().top")
@@ -673,7 +667,8 @@ def verify(
         assert before == pane.evaluate("node => node.scrollTop")
         assert panel_y == pane.evaluate("node => node.getBoundingClientRect().top")
     else:
-        activate(lookup)
+        activate(more)
+        activate(target)
         expect(selected).to_contain_text("离线分片 51")
         expect(target).to_be_in_viewport(ratio=1)
         assert target.evaluate("""node => Array.from(node.getClientRects())
@@ -728,9 +723,9 @@ def verify(
     context.close()
     print(
         f"{width}×{height}",
-        "通过：停止后迟到响应不抢位置"
+        "通过：手动加载后迟到响应不抢位置"
         if stop
-        else "通过：跨页定位、快照恢复、分片缺失提示与返回",
+        else "通过：跨页阅读、快照恢复、分片缺失提示与返回",
     )
 
 
@@ -779,12 +774,12 @@ if __name__ == "__main__":
                 check=True,
                 timeout=15,
             )
+            for w, h in [(390, 844), (320, 640), (1440, 900)]:
+                for stopped in (False, True):
+                    verify(browser, root, stopped, w, h)
             for w, h in [(390, 844), (1440, 900)]:
                 verify(browser, root, True, w, h, clip)
             for w, h in [(320, 640), (390, 844), (768, 900), (1120, 800), (1440, 900)]:
                 verify(browser, root, True, w, h, clip, empty_documents=True)
-            for w, h in [(390, 844), (320, 640), (1440, 900)]:
-                for stopped in (False, True):
-                    verify(browser, root, stopped, w, h)
         finally:
             browser.close()

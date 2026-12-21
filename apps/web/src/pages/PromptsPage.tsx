@@ -74,7 +74,9 @@ const integrations = {
   shared: "公共规则",
   planned: "规划模板",
 } as const;
-const groups: PromptTemplate["integration"][] = ["pilot", "offline", "shared", "planned"];
+const groups: PromptTemplate["integration"][] = ["pilot", "offline"];
+// M3-00 只展示业务流程调用的任务。离线登记还包括校验和 Fake 示例。
+const businessTemplates = new Set(["PT-025", "PT-026", "PT-003", "PT-004", "PT-010"]);
 const releaseNotice =
   "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
 const panel = "surface-panel";
@@ -611,19 +613,13 @@ function PromptEditor({
         </div>
       )}
       <div hidden={view !== "preview"}>
-        {template.integration === "shared" ? (
-          <p className="p-4 text-sm text-secondary">
-            公共层随任务模板一起编译。公共层草稿须经过跨任务评测。
-          </p>
-        ) : (
-          <PromptPreviewPanel
-            key={version.id}
-            version={version}
-            working={!!working}
-            input={sample}
-            setSample={setSample}
-          />
-        )}
+        <PromptPreviewPanel
+          key={version.id}
+          version={version}
+          working={!!working}
+          input={sample}
+          setSample={setSample}
+        />
       </div>
       {view === "review" &&
         (working ? (
@@ -749,10 +745,7 @@ function TemplateGroups({
       {groups.map((group) => {
         const templates = matches.filter((item) => item.integration === group);
         if (!templates.length) return null;
-        const open = searching
-          ? !searchCollapsed.includes(group)
-          : (expanded[group] ??
-            (group === "pilot" || group === "offline" || group === current?.integration));
+        const open = searching ? !searchCollapsed.includes(group) : (expanded[group] ?? true);
         return (
           <section key={group} className="border-b border-border py-1 first:pt-0 last:border-0">
             <h3>
@@ -828,7 +821,9 @@ export function PromptsPage() {
   const saving = useIsMutating({ mutationKey: ["prompt-draft-save"] }) > 0;
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const query = useQuery({ queryKey: templateKey, queryFn: ({ signal }) => listPrompts(signal) });
-  const items = query.data ?? [];
+  const items = (query.data ?? []).filter(
+    (item) => businessTemplates.has(item.key) && groups.includes(item.integration),
+  );
   const current =
     items.find((item) => item.id === (templateId ?? selected)) ??
     (!templateId ? (items.find((item) => item.integration === "pilot") ?? items[0]) : undefined);
@@ -905,7 +900,7 @@ export function PromptsPage() {
             </p>
             <h3 className="font-medium text-ink">评测和发布</h3>
             <p>{releaseNotice}</p>
-            <p>实际试用模型由运行配置、授权及预算决定。公共规则的草稿需要跨任务评测。</p>
+            <p>实际试用模型由运行配置、授权及预算决定。</p>
           </DialogBody>
         </DialogContent>
       </Dialog>
@@ -937,7 +932,7 @@ export function PromptsPage() {
         <ReadFailure name="提示词目录" retry={() => void query.refetch()} />
       ) : !items.length ? (
         <div className={cn(panel, "p-6 text-sm text-secondary")}>
-          暂无已注册模板，请检查 AI Worker 的模板导入状态。
+          暂无可展示的业务模板，请检查 AI Worker 的模板导入状态。
         </div>
       ) : (
         <div
@@ -1016,7 +1011,7 @@ export function PromptsPage() {
             />
           ) : (
             <div className={cn(panel, "p-5 text-sm text-secondary")}>
-              指定模板不存在，请从目录选择。
+              该模板不在当前业务目录中，请从目录选择。
             </div>
           )}
         </div>

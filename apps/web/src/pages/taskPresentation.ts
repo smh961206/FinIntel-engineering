@@ -1,3 +1,4 @@
+import { isPlatformAuth, needsReconciliation, safeErrorCode } from "./taskGuidance";
 import type { Task } from "../api/tasks";
 import { formatBeijingTime } from "../lib/utils";
 
@@ -18,6 +19,9 @@ export const taskKinds: Record<string, string> = {
   "live_segment.correct": "直播逐字稿校对",
   "live_segment.classify_entities": "财经实体识别",
   "transcript.reading_layout": "逐字稿语义分段",
+  "live.analysis": "直播主题与整场总结",
+  "live.topics": "实时主题时间轴",
+  "live.summary": "下播整场总结",
   "timeline.delta": "直播主题时间轴更新",
   "live.partial_report": "直播阶段报告生成",
   "live.partial_report.index": "直播报告索引",
@@ -50,7 +54,7 @@ function sameTaskContext(previous: Task | undefined, task: Task) {
 }
 
 /** 仅对当前游标页分组，保留组首次出现顺序和组内原始顺序。 */
-export function groupPageTasks(tasks: Task[]) {
+function groupPageTasks(tasks: Task[]) {
   const groups: Task[][] = [];
   for (const task of tasks) {
     const group = groups.find(([first]) => sameTaskContext(first, task));
@@ -58,6 +62,36 @@ export function groupPageTasks(tasks: Task[]) {
     else groups.push([task]);
   }
   return groups;
+}
+
+export interface TaskSection {
+  items: Task[];
+  id: string | null;
+}
+
+// 相邻的单条任务共用表头。仅多条任务组成的分组支持收展。
+export function taskSections(tasks: Task[], grouped: boolean) {
+  const sections: TaskSection[] = [];
+  for (const items of grouped ? groupPageTasks(tasks) : tasks.map((task) => [task])) {
+    const first = items[0];
+    if (!first) continue;
+    const previous = sections.at(-1);
+    if (items.length === 1 && previous?.id === null) {
+      previous.items.push(first);
+      continue;
+    }
+    const id =
+      items.length > 1
+        ? JSON.stringify([
+            first.kind,
+            first.content_id,
+            first.context?.live_session_id,
+            first.context?.platform,
+          ])
+        : null;
+    sections.push({ items, id });
+  }
+  return sections;
 }
 
 export function compactTaskRange(value: string) {
@@ -140,12 +174,12 @@ export const terminalTaskStates: readonly Task["state"][] = [
 ];
 
 const reasonLabels = new Map([
-  ["creator_summary_reserve", "本场余额已为下播总结保留，可调整单场预算或下播预留。"],
-  ["creator_session_limit", "本场预算不足，请检查该博主的单场预算。"],
-  ["creator_day_limit", "该博主今日预算不足，跨平台合计。"],
-  ["creator_month_limit", "该博主本月预算不足，跨平台合计。"],
-  ["system_day_limit", "今日系统总预算不足，请查看外部服务设置。"],
-  ["system_month_limit", "本月系统总预算不足，请查看外部服务设置。"],
+  ["creator_summary_reserve", "曾为下播总结预留费用。"],
+  ["creator_session_limit", "历史任务达到原单场额度。"],
+  ["creator_day_limit", "历史任务达到原博主日额度。"],
+  ["creator_month_limit", "历史任务达到原博主月额度。"],
+  ["system_day_limit", "历史任务达到原系统日额度。"],
+  ["system_month_limit", "历史任务达到原系统月额度。"],
   ["daily_or_monthly_limit", "系统日或月预算不足。"],
   ["task_created", "任务已创建"],
   ["worker_running", "正在执行任务"],
@@ -153,6 +187,24 @@ const reasonLabels = new Map([
   ["user_paused", "用户已暂停任务"],
   ["user_resumed", "用户已恢复任务"],
   ["cancel_requested", "用户已请求取消"],
+  ["analysis_model_unavailable", "分析模型暂不可用"],
+  ["platform_authorization_required", "平台需要重新验证授权"],
+  ["ASR_CONFIG_CHANGED", "转写服务配置已变化"],
+  ["ASR_INPUT_INVALID", "转写输入无效"],
+  ["ASR_MEDIA_INVALID", "音频文件不可用"],
+  ["CORRECTION_INPUT_INVALID", "校对输入无效"],
+  ["CORRECTION_REFERENCE_INVALID", "校对结果引用无效"],
+  ["CORRECTION_DECISION_INVALID", "校对结果未通过校验"],
+  ["CORRECTION_OUTPUT_INCOMPLETE", "校对结果不完整"],
+  ["INVALID_ANALYSIS", "分析输入或引用未通过校验"],
+  ["SUMMARY_TRUNCATED", "总结输出达到长度上限"],
+  ["ANALYSIS_FAILED", "分析未完成"],
+  ["PUBLICATION_FAILED", "结果发布失败"],
+  ["PROMPT_NOT_PUBLISHED", "提示词尚未发布"],
+  ["OUTPUT_SCHEMA_INVALID", "输出格式未通过校验"],
+  ["PROVIDER_UNAUTHORIZED", "外部服务授权失败"],
+  ["unknown_price", "服务价格未确认"],
+  ["unknown_external_side_effect", "外部调用结果尚未确认"],
   ["awaiting_authorization", "等待平台授权验证"],
   ["platform_auth_verified", "平台授权已通过验证"],
   ["manual_retry", "用户已发起重试"],
@@ -167,25 +219,30 @@ const controlDescriptions = {
   cancel_requested: "已请求取消，正在等待确认。",
 };
 
-export function taskStatusInfo(task: Task) {
+export function taskStatusInfo(task: Task, error?: string | null) {
   const terminal = terminalTaskStates.includes(task.state);
   const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
   const retry = task.state === "RETRY_WAITING" && task.control === "none";
-  const reconcile = retry && task.reason === "unknown_external_side_effect";
+  const reconcile = needsReconciliation(task, error);
   const controlled =
     !terminal && task.control !== "none" ? controlDescriptions[task.control] : null;
   const redundant =
     controlled &&
     ["pause_requested", "user_paused", "cancel_requested"].includes(task.reason ?? "");
   const reason =
-    !task.reason || reconcile || redundant ? null : (reasonLabels.get(task.reason) ?? task.reason);
-  const title = reconcile
-    ? "外部调用结果尚未确认，需先人工核对。"
-    : (controlled ?? taskStateDescription(task));
+    !task.reason || redundant || (reconcile && task.reason === "unknown_external_side_effect")
+      ? null
+      : (reasonLabels.get(task.reason) ??
+        safeErrorCode(task.reason) ??
+        (/^[\p{Script=Han}，。、；！？ ]{1,80}$/u.test(task.reason) ? task.reason : null));
+  const title =
+    reconcile && retry
+      ? "外部调用结果尚未确认，需先人工核对。"
+      : (controlled ?? taskStateDescription(task));
   return { terminal, failed, retry, reconcile, controlled, reason, title };
 }
 
-function taskStateDescription(task: Pick<Task, "state">) {
+function taskStateDescription(task: Task) {
   switch (task.state) {
     case "PENDING":
       return "任务已创建，正在完成登记。";
@@ -196,9 +253,11 @@ function taskStateDescription(task: Pick<Task, "state">) {
     case "WAITING_DEPENDENCY":
       return "前置任务完成后将继续执行。";
     case "WAITING_BUDGET":
-      return "预算可用后将继续执行，已登记的执行上下文会保留。";
+      return "任务正在等待费用条件满足，已登记的执行上下文会保留。";
     case "WAITING_AUTH":
-      return "完成对应的平台授权验证后将继续执行。";
+      return isPlatformAuth(task)
+        ? "完成对应的平台授权验证后将继续执行。"
+        : "任务正在等待授权或服务就绪。";
     case "RETRY_WAITING":
       return "本次尝试未完成，正在等待系统重试。";
     case "PARTIAL_SUCCESS":

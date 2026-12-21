@@ -31,6 +31,7 @@ from finintel.ai.errors import (
     StrictJSONError,
     ToolBudgetRejected,
 )
+from finintel.ai.glossary_usage import glossary_snapshot
 from finintel.ai.models import (
     AgentDecision,
     AgentOutcomeKind,
@@ -556,6 +557,8 @@ class AgentRuntime:
             uuid.UUID(str(raw_provider_config_id)) if raw_provider_config_id is not None else None
         )
         async with UnitOfWork(self.database.session_factory) as uow:
+            if snapshot := await glossary_snapshot(uow.session, request):
+                input_manifest["glossary_hashes"] = snapshot
             run = AgentRun(
                 task_attempt_id=claim.attempt_id,
                 provider_config_id=provider_config_id,

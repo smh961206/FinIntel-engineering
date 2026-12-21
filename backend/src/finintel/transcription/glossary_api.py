@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.ai.glossary_usage import glossary_counts
 from finintel.ai.resources import canonical_sha256
 from finintel.db.models import ApiIdempotency, AuditLog, Creator, GlossaryVersion
 from finintel.db.session import Database
@@ -37,6 +38,15 @@ class GlossaryVersionInfo(BaseModel):
 
 class Glossary(GlossaryVersionInfo):
     terms: tuple[Term, ...]
+
+
+class GlossaryRead(Glossary):
+    call_counts: dict[str, int]
+
+
+async def with_counts(db: AsyncSession, result: Glossary) -> GlossaryRead:
+    counts = await glossary_counts(db, result.creator_id, (item.term for item in result.terms))
+    return GlossaryRead(**result.model_dump(), call_counts=counts)
 
 
 class GlossaryHistory(BaseModel):
@@ -167,12 +177,12 @@ def build_glossary_router(
     writes = [Depends(require_csrf)]
 
     @router.get("/glossary", operation_id="getGlossary")
-    async def get_glossary(response: Response, creator_id: UUID | None = None) -> Glossary:
+    async def get_glossary(response: Response, creator_id: UUID | None = None) -> GlossaryRead:
         async with database.session() as db:
             await require_scope(db, creator_id)
             result = view(await published(db, creator_id), creator_id, seed_path)
             response.headers["ETag"] = etag(result)
-            return result
+            return await with_counts(db, result)
 
     @router.get("/glossary/versions", operation_id="listGlossaryVersions")
     async def list_versions(creator_id: UUID | None = None) -> GlossaryHistory:
@@ -186,11 +196,11 @@ def build_glossary_router(
             return GlossaryHistory(items=[version_info(row) for row in rows])
 
     @router.get("/glossary/versions/{id}", operation_id="getGlossaryVersion")
-    async def read_version(id: UUID, response: Response) -> Glossary:
+    async def read_version(id: UUID, response: Response) -> GlossaryRead:
         async with database.session() as db:
             row = await get_version(db, id)
             response.headers["ETag"] = etag(row)
-            return view(row, row.creator_id, seed_path)
+            return await with_counts(db, view(row, row.creator_id, seed_path))
 
     @router.post("/glossary/versions", operation_id="createGlossaryVersion", dependencies=writes)
     async def create_version(body: GlossaryWrite, key: Key, response: Response) -> Glossary:

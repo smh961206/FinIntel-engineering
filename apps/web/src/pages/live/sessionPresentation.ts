@@ -125,15 +125,20 @@ export function sessionTimes(s: Session) {
   return { time, start, end, endLabel, startKind, interrupted, range };
 }
 
+export function liveDelay(s: Session) {
+  return !s.ended_at && s.session_state !== "CLOSED" && s.lag_ms !== null && s.lag_ms > 90000
+    ? `AI 延迟 ${(s.lag_ms / 1000).toFixed(1)} 秒`
+    : null;
+}
+
 export function sessionAINotices(s: Session) {
   const notices: { text: string; warning: boolean }[] = [];
   if (s.ai_state === "FAILED") notices.push({ text: "AI 处理失败", warning: true });
   else if (s.ai_state === "PARTIAL_SUCCESS") notices.push({ text: "AI 部分完成", warning: true });
   else if (["RUNNING", "PROCESSING"].includes(s.ai_state))
     notices.push({ text: "AI 处理中", warning: false });
-  if (!s.ended_at && s.session_state !== "CLOSED" && s.lag_ms !== null && s.lag_ms > 90000) {
-    notices.push({ text: `AI 延迟 ${(s.lag_ms / 1000).toFixed(1)} 秒`, warning: true });
-  }
+  const delay = liveDelay(s);
+  if (delay) notices.push({ text: delay, warning: true });
   return notices;
 }
 

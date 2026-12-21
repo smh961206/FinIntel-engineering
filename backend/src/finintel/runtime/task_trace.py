@@ -1,0 +1,271 @@
+"""任务追溯只读查询。每页在同一快照中完成可见性检查、计数及明细读取。"""
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import func, literal, select, tuple_, union_all
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.models import (
+    AgentPromptVersion,
+    AgentRun,
+    PromptTemplate,
+    PromptVersion,
+    Task,
+    TaskAttempt,
+    TaskDependency,
+    ToolCall,
+    UsageLedger,
+    UsageReservation,
+)
+from finintel.db.pagination import count_matches, page_snapshot
+from finintel.db.session import Database
+from finintel.history import visible
+from finintel.runtime.errors import InvalidTaskInput, TaskNotFound
+from finintel.runtime.states import TaskState
+from finintel.runtime.task_context import task_charge_entries
+from finintel.runtime.task_timeline import timeline
+from finintel.runtime.trace_models import (
+    TaskCall,
+    TaskPrompt,
+    TaskRelation,
+    TaskRun,
+    TaskTracePage,
+    TraceSection,
+)
+
+
+def _cursor(cursor: str) -> tuple[datetime, UUID]:
+    stamp, key = cursor.split("|")
+    at = datetime.fromisoformat(stamp)
+    if at.tzinfo is None:
+        raise ValueError
+    return at, UUID(key)
+
+
+async def _relations(
+    db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
+) -> TaskTracePage:
+    links = union_all(
+        select(
+            literal("upstream").label("relation"), TaskDependency.depends_on_id.label("target")
+        ).where(TaskDependency.task_id == task_id),
+        select(literal("downstream"), TaskDependency.task_id).where(
+            TaskDependency.depends_on_id == task_id
+        ),
+        select(literal("original"), Task.rerun_of_task_id).where(Task.id == task_id),
+        select(literal("rerun"), Task.id).where(Task.rerun_of_task_id == task_id),
+    ).subquery()
+    query = (
+        select(Task.id, Task.kind, Task.state, links.c.relation)
+        .join(links, links.c.target == Task.id)
+        .where(visible("task", Task.id))
+        .order_by(links.c.relation, Task.id)
+    )
+    total = await count_matches(db, query)
+    if cursor is not None:
+        try:
+            relation, key = cursor.split("|")
+            if relation not in ("upstream", "downstream", "original", "rerun"):
+                raise ValueError
+            query = query.where(tuple_(links.c.relation, Task.id) > (relation, UUID(key)))
+        except ValueError as exc:
+            raise InvalidTaskInput("任务关联游标无效") from exc
+    rows = (await db.execute(query.limit(limit + 1))).mappings().all()
+    items = [TaskRelation.model_validate(row) for row in rows[:limit]]
+    after = f"{items[-1].relation}|{items[-1].id}" if len(rows) > limit else None
+    return TaskTracePage(items=[*items], next_cursor=after, total_count=total)
+
+
+async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None) -> TaskTracePage:
+    entry = task_charge_entries([task_id]).c
+    # 以唯一请求为单位分页，再为本页读取用量，避免同一笔调用多次入账时重复计数。
+    columns = (
+        entry.id,
+        entry.run_id,
+        entry.created_at,
+        entry.attempt_no,
+        entry.state,
+        entry.currency,
+        entry.provider,
+        entry.model_id,
+        entry.service,
+        entry.tool_call_id,
+    )
+    charges = (
+        select(
+            *columns,
+            func.sum(entry.amount).label("amount"),
+            func.bool_or(entry.estimated).label("estimated"),
+        )
+        .group_by(*columns)
+        .subquery()
+    )
+    query = (
+        select(charges, ToolCall.tool_name.label("tool"))
+        .outerjoin(ToolCall, ToolCall.id == charges.c.tool_call_id)
+        .order_by(charges.c.created_at.desc(), charges.c.id.desc())
+    )
+    total = await count_matches(db, query)
+    if cursor is not None:
+        try:
+            query = query.where(tuple_(charges.c.created_at, charges.c.id) < _cursor(cursor))
+        except (ValueError, OverflowError) as exc:
+            raise InvalidTaskInput("调用游标无效") from exc
+    rows = (await db.execute(query.limit(limit + 1))).all()
+    ids = [row.id for row in rows[:limit]]
+    usage = UsageLedger.usage
+    records = await db.execute(
+        select(
+            UsageLedger.reservation_id,
+            usage["input_tokens"].astext,
+            usage["output_tokens"].astext,
+            usage["audio_seconds"].astext,
+            usage["pages"].astext,
+            usage["model_version"].astext,
+        )
+        .where(
+            UsageLedger.reservation_id.in_(ids), usage["real_supplier_spend"].as_boolean().is_(True)
+        )
+        .order_by(UsageLedger.created_at, UsageLedger.id)
+    )
+    by_id: dict[UUID, dict[str, str]] = {}
+    for key, inputs, outputs, seconds, pages, version in records:
+        values = by_id.setdefault(key, {})
+        for name, value in (("input_tokens", inputs), ("output_tokens", outputs), ("pages", pages)):
+            if value and value.isascii() and value.isdecimal() and len(value) <= 15:
+                values[name] = value
+        if seconds and seconds.replace(".", "", 1).isdecimal():
+            values["audio_seconds"] = seconds
+        if version:
+            values["model_version"] = version
+    items: list[TaskCall | TaskRun | TaskRelation] = []
+    for row in rows[:limit]:
+        data = by_id.get(row.id, {})
+        items.append(
+            TaskCall(
+                id=row.id,
+                run_id=row.run_id,
+                created_at=row.created_at,
+                attempt_no=row.attempt_no,
+                provider=row.provider,
+                model_id=row.model_id,
+                service=row.service,
+                tool=row.tool,
+                state=row.state,
+                currency=row.currency,
+                estimated=bool(row.estimated),
+                amount=format(row.amount, "f") if row.amount is not None else None,
+                input_tokens=int(data["input_tokens"]) if "input_tokens" in data else None,
+                output_tokens=int(data["output_tokens"]) if "output_tokens" in data else None,
+                pages=int(data["pages"]) if "pages" in data else None,
+                audio_seconds=data.get("audio_seconds"),
+                model_version=data.get("model_version"),
+            )
+        )
+    after = (
+        f"{rows[limit - 1].created_at.isoformat()}|{rows[limit - 1].id}"
+        if len(rows) > limit
+        else None
+    )
+    return TaskTracePage(items=items, next_cursor=after, total_count=total)
+
+
+async def _versions(
+    db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
+) -> TaskTracePage:
+    snapshot = AgentRun.model_snapshot
+    query = (
+        select(
+            AgentRun.id,
+            TaskAttempt.attempt_no,
+            AgentRun.created_at,
+            AgentRun.agent_kind,
+            snapshot["provider"].astext.label("provider"),
+            snapshot["model_id"].astext.label("model_id"),
+            snapshot["config_version"].astext.label("config_version"),
+            snapshot["runtime_revision"].astext.label("revision"),
+            snapshot["simulated"].astext.label("simulated"),
+        )
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(TaskAttempt.task_id == task_id)
+        .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+    )
+    total = await count_matches(db, query)
+    if cursor is not None:
+        try:
+            query = query.where(tuple_(AgentRun.created_at, AgentRun.id) < _cursor(cursor))
+        except (ValueError, OverflowError) as exc:
+            raise InvalidTaskInput("版本游标无效") from exc
+    rows = (await db.execute(query.limit(limit + 1))).all()
+    ids = [row.id for row in rows[:limit]]
+    prompts: dict[UUID, list[TaskPrompt]] = {}
+    for run, version, template, code, revision in await db.execute(
+        select(
+            AgentPromptVersion.agent_run_id,
+            PromptVersion.id,
+            PromptTemplate.id,
+            PromptTemplate.code,
+            PromptVersion.revision,
+        )
+        .join(PromptVersion, PromptVersion.id == AgentPromptVersion.prompt_version_id)
+        .join(PromptTemplate, PromptTemplate.id == PromptVersion.template_id)
+        .where(AgentPromptVersion.agent_run_id.in_(ids), PromptTemplate.creator_id.is_(None))
+        .order_by(AgentPromptVersion.position)
+    ):
+        prompts.setdefault(run, []).append(
+            TaskPrompt(id=version, template_id=template, code=code, revision=revision)
+        )
+    versions: dict[UUID, set[str]] = {}
+    for run, model in await db.execute(
+        select(UsageReservation.agent_run_id, UsageLedger.usage["model_version"].astext)
+        .join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+        .where(UsageReservation.agent_run_id.in_(ids), UsageReservation.tool_call_id.is_(None))
+        .distinct()
+    ):
+        if run and model:
+            versions.setdefault(run, set()).add(model)
+    items: list[TaskCall | TaskRun | TaskRelation] = []
+    for row in rows[:limit]:
+        items.append(
+            TaskRun(
+                id=row.id,
+                attempt_no=row.attempt_no,
+                created_at=row.created_at,
+                scene=row.agent_kind,
+                provider=row.provider,
+                model_id=row.model_id,
+                config_version=row.config_version,
+                runtime_revision=int(row.revision)
+                if row.revision and row.revision.isdecimal()
+                else None,
+                simulated=True
+                if row.provider == "fake"
+                else {"true": True, "false": False}.get(row.simulated),
+                model_versions=sorted(versions.get(row.id, set())),
+                prompts=prompts.get(row.id, []),
+            )
+        )
+    after = (
+        f"{rows[limit - 1].created_at.isoformat()}|{rows[limit - 1].id}"
+        if len(rows) > limit
+        else None
+    )
+    return TaskTracePage(items=items, next_cursor=after, total_count=total)
+
+
+async def read_task_trace(
+    database: Database, task_id: UUID, section: TraceSection, limit: int, cursor: str | None
+) -> TaskTracePage:
+    async with database.session() as db:
+        await page_snapshot(db)
+        state = await db.scalar(
+            select(Task.state).where(Task.id == task_id, visible("task", Task.id))
+        )
+        if state is None:
+            raise TaskNotFound("任务不存在")
+        if section == "timeline":
+            return await timeline(db, task_id, TaskState(state), limit, cursor)
+        return await {"calls": _calls, "relations": _relations, "versions": _versions}[section](
+            db, task_id, limit, cursor
+        )

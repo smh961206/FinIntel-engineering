@@ -112,7 +112,7 @@ it("直播资料各自加载，慢请求不误报空态且已到达的逐字稿�
   expect(screen.getByText(first.text)).toBeVisible();
 });
 
-it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后可定位", async () => {
+it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后显示主题", async () => {
   const user = userEvent.setup();
   let ready = false;
   let transcriptCount = 0;
@@ -145,8 +145,7 @@ it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后�
   const retry = await screen.findByRole("button", { name: "重试时间轴" });
   ready = true;
   await user.click(retry);
-  await user.click(await screen.findByRole("button", { name: /本周回顾/ }));
-  expect(screen.getByRole("article")).toHaveAttribute("aria-current", "true");
+  expect(await screen.findByText("本周回顾")).toBeInTheDocument();
   expect(transcriptCount).toBe(1);
 });
 
@@ -278,7 +277,7 @@ it("断线续接后遇到事件缺口，重建快照时保留回看分片及其�
   expect(reading.getBoundingClientRect().top).toBe(-12);
 });
 
-it("显式跨页查找跳过无关分片，命中后不再请求下一页", async () => {
+it("时间轴点击主题不触发逐字稿跨页查找", async () => {
   const user = userEvent.setup();
   const cursors: (string | null)[] = [];
   server.use(
@@ -295,13 +294,9 @@ it("显式跨页查找跳过无关分片，命中后不再请求下一页", asyn
   );
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: /本周回顾/ }));
-  const find = await screen.findByRole("button", { name: "跨页查找引用" });
+  await user.click(await screen.findByRole("button", { name: "时间轴" }));
+  await user.click(await screen.findByText("本周回顾"));
   expect(cursors).toEqual([null]);
-  await user.click(find);
-  expect(await screen.findByText(/已定位第/)).toBeVisible();
-  expect(screen.getByRole("article")).toHaveAttribute("aria-current", "true");
-  expect(cursors).toEqual([null, "2", "3"]);
 });
 
 it.each([
@@ -1214,7 +1209,7 @@ it.each(["STARTING", "RECORDING", "RETRY_WAIT", "RECONNECT_WAIT"])(
   },
 );
 
-it("整场搜索查到游标末尾，遇到已有命中仍查后页，不受引用查找五页限制", async () => {
+it("整场搜索查到游标末尾，遇到已有命中仍查后页", async () => {
   const user = userEvent.setup();
   const cursors: (string | null)[] = [];
   server.use(
@@ -1250,7 +1245,7 @@ it("整场搜索查到游标末尾，遇到已有命中仍查后页，不受引�
   expect(active).toHaveTextContent("关键词6");
   await user.keyboard("{Escape}");
   expect(screen.getAllByRole("article")).toHaveLength(7);
-  expect(screen.getByRole("button", { name: "复制整场逐字稿（带时间戳）" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "复制整场逐字稿" })).toBeVisible();
 });
 
 it("搜索未完成时不误报无结果，重试同一游标后继续，保留第一次找到的分片", async () => {

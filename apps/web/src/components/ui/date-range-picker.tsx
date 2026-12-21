@@ -1,6 +1,7 @@
 import { ArrowRight, CalendarDays, ChevronDown, X } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { cn } from "../../lib/utils";
+import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle } from "./dialog";
 import { Button } from "./button";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { InlineLoading } from "./skeleton";
@@ -13,15 +14,35 @@ export type DateRangePickerProps = {
   value: DateRange;
   onChange: (value: DateRange) => void;
   label?: string;
+  modal?: boolean;
 };
 
-export function DateRangePicker({ value, onChange, label = "日期范围筛选" }: DateRangePickerProps) {
+export function DateRangePicker({
+  value,
+  onChange,
+  label = "日期范围筛选",
+  modal = false,
+}: DateRangePickerProps) {
   const [open, setOpen] = useState(false);
   const hasDate = !!(value.from || value.to);
+  // 弹窗内沿用同一套焦点管理，避免外层对话框把焦点从日期输入框抢走。
+  const Root = modal ? Dialog : Popover;
+  const Trigger = modal ? DialogTrigger : PopoverTrigger;
+  const editor = (
+    <Suspense fallback={<InlineLoading className="p-4" label="正在加载日历" />}>
+      <DateRangeEditor
+        value={value}
+        onChange={(next) => {
+          onChange(next);
+          setOpen(false);
+        }}
+      />
+    </Suspense>
+  );
   return (
     <div className="flex max-w-full min-w-0 items-center gap-1">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
+      <Root open={open} onOpenChange={setOpen}>
+        <Trigger asChild>
           <Button
             type="button"
             className={cn(
@@ -36,24 +57,27 @@ export function DateRangePicker({ value, onChange, label = "日期范围筛选" 
             {value.to || "结束日期"}
             <ChevronDown aria-hidden className="text-muted" />
           </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          aria-label={label}
-          className="w-[300px] p-0"
-          onOpenAutoFocus={(event) => event.preventDefault()}
-        >
-          <Suspense fallback={<InlineLoading className="p-4" label="正在加载日历" />}>
-            <DateRangeEditor
-              value={value}
-              onChange={(next) => {
-                onChange(next);
-                setOpen(false);
-              }}
-            />
-          </Suspense>
-        </PopoverContent>
-      </Popover>
+        </Trigger>
+        {modal ? (
+          <DialogContent className="w-[320px] [&_form]:min-h-0" aria-describedby={undefined}>
+            <DialogHeader>
+              <DialogTitle icon={CalendarDays} className="text-sm">
+                {label}
+              </DialogTitle>
+            </DialogHeader>
+            {editor}
+          </DialogContent>
+        ) : (
+          <PopoverContent
+            align="end"
+            aria-label={label}
+            className="w-[300px] p-0"
+            onOpenAutoFocus={(event) => event.preventDefault()}
+          >
+            {editor}
+          </PopoverContent>
+        )}
+      </Root>
       {hasDate && (
         <Button
           type="button"

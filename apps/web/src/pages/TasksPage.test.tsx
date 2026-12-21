@@ -359,6 +359,7 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   expect(screen.queryByRole("region", { name: "任务内容" })).toBeNull();
   expect(screen.queryByRole("region", { name: "实际处理结果" })).toBeNull();
   expect(screen.getByText("第 0 版", { exact: true })).not.toBeVisible();
+  expect(await screen.findByText("执行记录加载失败")).toBeVisible();
   await user.click(screen.getByText("技术详情"));
   expect(screen.getByText("ai.fake")).toBeVisible();
   expect(screen.getByText("第 0 版", { exact: true })).toBeVisible();
@@ -377,33 +378,29 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   expect(screen.queryByText("latest-id")).not.toBeInTheDocument();
 });
 
-it.each(["取消", "重跑"])("%s 需确认，关闭确认框不会提交", async (label) => {
-  const user = userEvent.setup();
-  let writes = 0;
-  const terminal = label === "重跑";
+it.each([
+  ["SUCCESS", "none"],
+  ["FAILED", "none"],
+  ["RUNNING", "none"],
+  ["RUNNING", "paused"],
+])("任务详情只读（%s，%s）", async (state, control) => {
   server.use(
     http.get(endpoint, () =>
       HttpResponse.json({
         ...taskFixture,
-        state: terminal ? "SUCCESS" : "RUNNING",
-        cancel_allowed: !terminal,
+        state,
+        control,
+        cancel_allowed: state === "RUNNING",
+        delete_blocker: null,
       }),
     ),
     http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
-    http.post(endpoint + (terminal ? "/rerun" : "/cancel"), () => {
-      writes++;
-      return HttpResponse.json({ task_id: taskFixture.id });
-    }),
   );
   renderDetail();
-  const button = await screen.findByRole("button", { name: label });
-  expect(screen.queryByRole("button", { name: terminal ? "取消" : "重跑" })).toBeNull();
-  await user.click(button);
-  await user.keyboard("{Escape}");
-  expect(writes).toBe(0);
-  await user.click(button);
-  await user.click(screen.getByRole("button", { name: "确认" + label }));
-  await waitFor(() => expect(writes).toBe(1));
+  const detail = within(await screen.findByTestId("task-detail-page"));
+  expect(detail.getByRole("button", { name: /复制任务 ID/ })).toBeVisible();
+  expect(detail.queryByRole("button", { name: /重跑|删除|更多操作|暂停|恢复|取消/ })).toBeNull();
+  expect(detail.queryByText("允许取消")).toBeNull();
 });
 
 it("展示真实任务的处理对象、范围、产出并可按博主和任务名称搜索", async () => {
@@ -486,6 +483,8 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   expect(outputs.getByLabelText("校对后逐字稿")).toHaveTextContent(task.context.result_detail.text);
   await user.click(outputs.getByRole("button", { name: "复制校对后逐字稿" }));
   expect(await navigator.clipboard.readText()).toBe(task.context.result_detail.text);
+  expect(outputs.queryByText("修改明细")).toBeNull();
+  await user.click(outputs.getByRole("button", { name: "已采纳 1 处修改" }));
   expect(outputs.getByText("上正指数", { exact: true })).toBeVisible();
   expect(outputs.getByText("上证指数", { exact: true })).toBeVisible();
   await user.click(outputs.getByRole("button", { name: "原文" }));
@@ -493,6 +492,8 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   await user.click(outputs.getByRole("button", { name: "复制原文" }));
   expect(await navigator.clipboard.readText()).toBe(task.context.result_detail.source_text);
   await user.click(outputs.getByRole("button", { name: "差异对比" }));
+  expect(outputs.getByText("差异 1 / 1")).toBeVisible();
+  await user.click(outputs.getByRole("button", { name: "定位差异" }));
   const diff = outputs.getByLabelText("差异对比");
   expect(diff.querySelector("del")).toHaveTextContent("正");
   expect(diff.querySelector("ins")).toHaveTextContent("证");
@@ -502,15 +503,16 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   );
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.getByText("任务版本")).not.toBeVisible();
-  const resultVersions = outputs.getByText("结果版本（1 个）");
+  await user.click(screen.getByText("更多详情"));
+  const resultVersions = screen.getByText("结果版本（1 个）");
   expect(resultVersions).toBeVisible();
-  expect(outputs.getByTitle(versionId)).not.toBeVisible();
+  expect(screen.getByTitle(versionId)).not.toBeVisible();
   await user.click(resultVersions);
-  expect(outputs.getByTitle(versionId)).toBeVisible();
-  await user.click(outputs.getByRole("button", { name: "复制结果版本 1 ID" }));
+  expect(screen.getByTitle(versionId)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制结果版本 1 ID" }));
   expect(await navigator.clipboard.readText()).toBe(versionId);
   await user.click(resultVersions);
-  expect(outputs.getByTitle(versionId)).not.toBeVisible();
+  expect(screen.getByTitle(versionId)).not.toBeVisible();
 });
 
 it("分组只合并本页同类型同场次任务，平铺保留原顺序，类型和状态可组合搜索", async () => {
@@ -561,6 +563,10 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   expect(list.getAllByRole("link")[0]).toHaveAccessibleName(/海风/);
   expect(list.getAllByRole("link")[0]).toHaveTextContent("未采纳修改");
   expect(list.getAllByRole("link")[1]).toHaveAttribute("href", "/tasks/second");
+  await user.click(list.getByRole("button", { name: "收起本页" }));
+  expect(list.getAllByRole("link")).toHaveLength(3);
+  await user.click(list.getByRole("button", { name: "展开本页" }));
+  expect(list.getAllByRole("link")).toHaveLength(5);
   await user.click(group);
   expect(list.getAllByRole("link")).toHaveLength(3);
   await user.click(list.getByRole("button", { name: "平铺" }));
@@ -576,6 +582,10 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   expect(requests.at(-1)?.get("kind")).toBe("live_segment.correct");
   expect(requests.at(-1)?.get("state")).toBe("FAILED");
   expect(await list.findByRole("link")).toHaveAttribute("href", "/tasks/second");
+  await user.click(list.getByRole("button", { name: "清除筛选" }));
+  expect(list.getByLabelText("任务类型筛选")).toHaveValue("");
+  expect(list.getByLabelText("状态筛选")).toHaveValue("");
+  expect(list.getByLabelText("搜索任务")).toHaveValue("");
 });
 
 it("时间范围保留跨小时端点，同秒精度和非时间范围保持原样", () => {
@@ -635,6 +645,8 @@ it.each([
   expect(screen.queryByRole("link", { name: "定位分片" })).toBeNull();
   expect(await screen.findByText("10 秒", { exact: true })).toBeVisible();
   expect(screen.queryByText("最近更新")).toBeNull();
+  expect(screen.getByText("执行时间线")).not.toBeVisible();
+  await userEvent.click(screen.getByText("更多详情"));
   const history = within(screen.getByRole("region", { name: "执行记录" }));
   expect(history.queryByText("第 1 次尝试")).toBeNull();
   expect(history.getByText("执行 ID")).not.toBeVisible();
@@ -715,6 +727,7 @@ it("重试等待优先显示失败原因、计划时间，不显示空结果", a
   renderDetail();
   const status = await screen.findByRole("region", { name: "任务状态" });
   expect(status).toHaveTextContent("转写超时");
+  expect(status).toHaveTextContent("请等待系统自动重试");
   expect(status).toHaveTextContent("最早重试时间：2026/12/14 08:02:00");
   await waitFor(() => expect(status).toHaveTextContent("TIMEOUT"));
   expect(screen.queryByRole("region", { name: "实际处理结果" })).toBeNull();
@@ -761,4 +774,206 @@ it("外部调用结果未知时要求先核对，不承诺自动重试时间", a
   const status = await screen.findByRole("region", { name: "任务状态" });
   expect(status).toHaveTextContent("需先人工核对");
   expect(status).not.toHaveTextContent(/重试时间|系统重试|unknown_external_side_effect/);
+});
+
+it("任务列表和执行概况保留小额账单精度，分币种提示未结费用", async () => {
+  const task = {
+    ...taskFixture,
+    state: "SUCCESS",
+    context: {
+      bills: [
+        { currency: "CNY", amount: "0.00000001", estimated: true, pending: false, unknown: true },
+        { currency: "USD", amount: "1.20000000", estimated: false, pending: false, unknown: false },
+      ],
+    },
+  };
+  server.use(
+    http.get("*/api/v1/tasks", () => HttpResponse.json({ items: [task], next_cursor: null })),
+    http.get("*/api/v1/tasks/:id", () => HttpResponse.json(task)),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const amount = "0.00000001 CNY（含估算） · 待对账 / 1.20 USD";
+  const list = within(await screen.findByTestId("tasks-page"));
+  await userEvent.click(await list.findByText(amount));
+  const summary = within(await screen.findByRole("region", { name: "执行概况" }));
+  expect(summary.getByText("账单金额")).toBeVisible();
+  expect(summary.getByText(amount)).toBeVisible();
+  expect(summary.getByRole("link", { name: "前往处理 · 外部服务" })).toHaveAttribute(
+    "href",
+    "/settings/providers",
+  );
+  expect(screen.queryByLabelText("任务状态")).toBeNull();
+});
+
+it.each([
+  [
+    "WAITING_AUTH",
+    "analysis_model_unavailable",
+    "外部服务",
+    "/settings/providers",
+    "分析模型暂不可用",
+  ],
+  ["FAILED", "ASR_CONFIG_CHANGED", "外部服务", "/settings/providers", "转写服务配置已变化"],
+  ["FAILED", "OUTPUT_SCHEMA_INVALID", "提示词工程", "/prompts", "输出格式未通过校验"],
+  ["FAILED", "ASR_INPUT_INVALID", "直播详情", "/live/" + taskFixture.id, "转写输入无效"],
+])("按 %s 的 %s 提供已登记的处理入口", async (state, reason, destination, href, description) => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        kind: "live_segment.asr",
+        state,
+        reason,
+        context: { live_session_id: taskFixture.id },
+      }),
+    ),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const status = await screen.findByLabelText("任务状态");
+  expect(status).toHaveTextContent(description);
+  expect(status).not.toHaveTextContent("平台授权");
+  expect(within(status).getByRole("link", { name: "前往处理 · " + destination })).toHaveAttribute(
+    "href",
+    href,
+  );
+});
+
+it("平台授权仅打开现有面板，关闭后仍在任务详情", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        kind: "douyin.live",
+        state: "WAITING_AUTH",
+        reason: "platform_authorization_required",
+      }),
+    ),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  await user.click(await screen.findByRole("button", { name: "前往处理 · 平台授权" }));
+  expect(await screen.findByRole("dialog", { name: "平台授权" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(window.location.pathname).toBe("/tasks/" + taskFixture.id);
+});
+
+it("账单待对账优先于重试计划，忽略旧尝试的错误", async () => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        kind: "live_segment.correct",
+        state: "RETRY_WAITING",
+        attempt_no: 2,
+        reason: "CORRECTION_FAILED",
+        context: {
+          bills: [
+            { amount: null, currency: "CNY", unknown: true, pending: false, estimated: false },
+          ],
+        },
+      }),
+    ),
+    http.get(endpoint + "/attempts", () =>
+      HttpResponse.json({
+        items: [{ id: "older", attempt_no: 1, state: "FAILED", error_code: "PROMPT_NOT_FOUND" }],
+        next_cursor: null,
+      }),
+    ),
+  );
+  renderDetail();
+  const status = await screen.findByLabelText("任务状态");
+  expect(status).toHaveTextContent("核对费用");
+  expect(status).not.toHaveTextContent(/最早重试|自动重试|提示词工程/);
+  expect(within(status).getByRole("link")).toHaveAttribute("href", "/settings/providers");
+});
+
+it.each([null, "../settings/providers"])(
+  "未提供可见场次时保留安全错误码，不构造占位页或任意链接（%s）",
+  async (session) => {
+    server.use(
+      http.get(endpoint, () =>
+        HttpResponse.json({
+          ...taskFixture,
+          content_id: taskFixture.id,
+          state: "FAILED",
+          reason: "UNRECOGNIZED_CODE",
+          attempt_no: 1,
+          context: { live_session_id: session },
+        }),
+      ),
+      http.get(endpoint + "/attempts", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "latest",
+              attempt_no: 1,
+              state: "FAILED",
+              error_code: "https://invalid.example/private",
+            },
+          ],
+          next_cursor: null,
+        }),
+      ),
+    );
+    renderDetail();
+    const detail = await screen.findByTestId("task-detail-page");
+    await within(detail).findByLabelText("执行记录");
+    expect(detail).toHaveTextContent("UNRECOGNIZED_CODE");
+    expect(detail).not.toHaveTextContent("invalid.example");
+    expect(within(detail).queryByRole("link")).toBeNull();
+  },
+);
+
+it("模拟调用结果未知时不引导核对真实账单", async () => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        kind: "ai.fake",
+        state: "RETRY_WAITING",
+        reason: "unknown_external_side_effect",
+      }),
+    ),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const status = await screen.findByLabelText("任务状态");
+  expect(status).toHaveTextContent("模拟费用不计入真实账单");
+  expect(status).not.toHaveTextContent("最早重试");
+  expect(within(status).queryByRole("link")).toBeNull();
+});
+
+it("总结失败优先展示中文原因，悬停保留错误码，账单和尝试次数同行", async () => {
+  const items = ["INVALID_ANALYSIS", "SUMMARY_TRUNCATED"].map((reason) => ({
+    ...taskFixture,
+    id: reason,
+    kind: "live.summary",
+    state: "FAILED",
+    attempt_no: 4,
+    reason,
+    context: {
+      bills: [
+        { currency: "CNY", amount: "0.068668", estimated: false, pending: false, unknown: false },
+      ],
+    },
+  }));
+  server.use(http.get("*/api/v1/tasks", () => HttpResponse.json({ items, next_cursor: null })));
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  expect(await list.findByText("分析输入或引用未通过校验")).toHaveAttribute(
+    "title",
+    expect.stringContaining("INVALID_ANALYSIS"),
+  );
+  expect(list.getByText("总结输出达到长度上限")).toHaveAttribute(
+    "title",
+    expect.stringContaining("SUMMARY_TRUNCATED"),
+  );
+  for (const row of list.getAllByRole("link")) {
+    expect(row).toHaveTextContent("下播整场总结");
+    expect(within(row).getByText("4 次尝试").parentElement).toHaveTextContent("0.068668 CNY");
+  }
 });

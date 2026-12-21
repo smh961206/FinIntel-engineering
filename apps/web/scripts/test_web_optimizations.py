@@ -472,11 +472,9 @@ def run_checks(
     assert dates["from"] == ["2026-12-16T16:00:00.000Z"]
     assert dates["to"] == ["2026-12-17T16:00:00.000Z"]
 
-    overview.get_by_role("searchbox", name="搜索总览").fill("远端年度")
-    expect(overview.get_by_role("link", name="远端年度复盘")).to_be_visible()
-    expect(overview.get_by_text("远端账号")).to_be_visible()
+    expect(overview.get_by_role("searchbox")).to_have_count(0)
+    assert all("q" not in parse_qs(query) for query in state["live_queries"])
     page.get_by_role("button", name="清空日期范围").click()
-    page.get_by_role("button", name="清空搜索").click()
     if dates_only:
         check_calendar(page, bundle)
         assert not errors, errors
@@ -485,7 +483,6 @@ def run_checks(
     overview.get_by_role("group", name="筛选直播平台").get_by_role(
         "button", name="B站"
     ).click()
-    overview.get_by_role("searchbox", name="搜索总览").fill("历史")
     expect(overview.locator(f'a[href="/live/{uuidish("f", 1)}"]')).to_be_visible()
     page.wait_for_timeout(260)
     workspace = page.locator("#app-workspace")
@@ -505,9 +502,6 @@ def run_checks(
     assert "运行中" in state["task_queries"]
     expect(tasks.get_by_role("link").filter(has_text="运行时模拟任务")).to_be_visible()
     nav.get_by_role("button", name="总览").click()
-    expect(
-        page.get_by_test_id("overview-page").get_by_role("searchbox", name="搜索总览")
-    ).to_have_value("历史")
     expect(
         page.get_by_role("group", name="筛选直播平台").get_by_role("button", name="B站")
     ).to_have_attribute("aria-pressed", "true")
@@ -530,21 +524,22 @@ def run_checks(
     expect(progress).to_have_attribute("aria-valuenow", "42")
     card_box = summary.bounding_box()
     status_box = status.bounding_box()
-    expect(page.get_by_role("region", name="执行记录")).to_have_count(0)
+    expect(page.get_by_text("执行时间线", exact=True)).to_be_hidden()
     assert status_box and card_box
-    assert abs(status_box["y"] - card_box["y"]) < 2
-    assert status_box["x"] + status_box["width"] <= card_box["x"]
+    assert abs(status_box["width"] - card_box["width"]) < 2
+    assert status_box["y"] + status_box["height"] <= card_box["y"]
     expect(page.get_by_role("region", name="实际处理结果")).to_have_count(0)
     for label in ("尝试次数", "最近更新"):
         expect(summary.get_by_text(label, exact=True)).to_be_visible()
     expect(summary.get_by_text("可调度时间")).to_have_count(0)
-    metrics["task_column_gap_px"] = round(
-        card_box["x"] - status_box["x"] - status_box["width"], 1
+    metrics["task_row_gap_px"] = round(
+        card_box["y"] - status_box["y"] - status_box["height"], 1
     )
 
     page.goto(ORIGIN + "/tasks/" + state["tasks"][2]["id"])
     result = page.get_by_role("region", name="实际处理结果")
     expect(result.get_by_text("今日关注上证指数。", exact=True)).to_be_visible()
+    result.get_by_role("button", name="已采纳 1 处修改").click()
     expect(result.get_by_text("上正指数", exact=True)).to_be_visible()
     expect(result.get_by_text("上证指数", exact=True)).to_be_visible()
     expect(page.get_by_role("progressbar")).to_have_count(0)

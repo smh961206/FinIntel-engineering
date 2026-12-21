@@ -808,14 +808,14 @@ function StatusBar({
         </span>
         <span className="hidden items-center gap-1.5 md:inline-flex">
           <WalletCards aria-hidden className="size-4 text-muted" />
-          预算{" "}
+          今日入账{" "}
           <span className="font-medium text-ink">
             {snapshotQuery.isLoading ? (
               <Skeleton className="w-10" />
-            ) : snapshot?.budget.revision === 0 ? (
-              "未配置"
+            ) : snapshot ? (
+              `${snapshot.budget.day_spent} ${snapshot.budget.currency}`
             ) : (
-              (snapshot?.budget.currency ?? "不可用")
+              "不可用"
             )}
           </span>
         </span>

@@ -103,8 +103,6 @@ class AdmissionPolicy(BaseModel):
     model_config = ConfigDict(frozen=True)
     revision: int
     blocked_reason: str | None = None
-    daily_limit: Decimal | None = None
-    monthly_limit: Decimal | None = None
 
 
 def registered_provider_join() -> ColumnElement[bool]:
@@ -186,8 +184,6 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
         and row.provider != policy.a_share_provider
     ):
         reason = "external_a_share_source_mismatch"
-    elif policy.paused:
-        reason = "external_services_paused"
     elif (
         service_key_for(row.provider, row.capability, row.model_id) in policy.disabled_service_keys
     ):
@@ -201,6 +197,4 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
     return AdmissionPolicy(
         revision=version.revision,
         blocked_reason=reason,
-        daily_limit=policy.daily_limit,
-        monthly_limit=policy.monthly_limit,
     )

@@ -4,20 +4,27 @@ from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Subquery
 
 from finintel.db.models import (
+    AgentRun,
+    BudgetPeriod,
     Content,
     Creator,
     Document,
     DocumentVersion,
     LiveSession,
     PlatformAccount,
+    ProviderConfig,
     Task,
+    TaskAttempt,
     TranscriptSegment,
+    UsageLedger,
+    UsageReservation,
     VersionInput,
 )
 from finintel.history import visible
-from finintel.runtime.models import TaskContext, TaskCorrectionEdit, TaskResultDetail
+from finintel.runtime.models import TaskBill, TaskContext, TaskCorrectionEdit, TaskResultDetail
 from finintel.search import contains, label_selected
 
 
@@ -256,6 +263,78 @@ async def read_text_results(
     return results
 
 
+def task_charge_entries(ids: list[UUID]) -> Subquery:
+    """每笔真实入账一行，未决请求保留空金额。汇总和明细共用过滤条件。"""
+    from finintel.ai.service_policy import registered_provider_join
+
+    state = UsageReservation.state
+    currency = func.coalesce(UsageLedger.budget_currency, BudgetPeriod.currency)
+    return (
+        select(
+            TaskAttempt.task_id,
+            TaskAttempt.attempt_no,
+            UsageReservation.id,
+            UsageReservation.created_at,
+            state,
+            AgentRun.id.label("run_id"),
+            ProviderConfig.provider,
+            ProviderConfig.capability.label("service"),
+            AgentRun.model_snapshot["model_id"].astext.label("model_id"),
+            UsageReservation.tool_call_id,
+            currency.label("currency"),
+            UsageLedger.budget_amount.label("amount"),
+            (UsageLedger.quality == "estimated").label("estimated"),
+        )
+        .select_from(TaskAttempt)
+        .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+        .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+        .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
+        .join(ProviderConfig, registered_provider_join())
+        .outerjoin(
+            UsageLedger,
+            (UsageLedger.reservation_id == UsageReservation.id)
+            & UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True),
+        )
+        .where(
+            TaskAttempt.task_id.in_(ids),
+            ProviderConfig.provider != "fake",
+            AgentRun.model_snapshot["simulated"].as_boolean().is_not(True),
+            or_(UsageLedger.id.is_not(None), state.in_(("submitted", "unknown"))),
+        )
+        .subquery()
+    )
+
+
+async def read_task_bills(db: AsyncSession, tasks: list[Task]) -> dict[UUID, list[TaskBill]]:
+    if not tasks:
+        return {}
+    charges = task_charge_entries([task.id for task in tasks]).c
+    rows = await db.execute(
+        select(
+            charges.task_id,
+            charges.currency,
+            func.sum(charges.amount).label("amount"),
+            func.bool_or(charges.estimated).label("estimated"),
+            func.bool_or(charges.state == "submitted").label("pending"),
+            func.bool_or(charges.state == "unknown").label("unknown"),
+        )
+        .group_by(charges.task_id, charges.currency)
+        .order_by(charges.currency)
+    )
+    bills: dict[UUID, list[TaskBill]] = {}
+    for row in rows:
+        bills.setdefault(row.task_id, []).append(
+            TaskBill(
+                currency=row.currency,
+                amount=format(row.amount, "f") if row.amount is not None else None,
+                estimated=bool(row.estimated),
+                pending=row.pending,
+                unknown=row.unknown,
+            )
+        )
+    return bills
+
+
 async def read_task_contexts(
     db: AsyncSession, tasks: list[Task], *, detail: bool = False
 ) -> dict[UUID, TaskContext]:
@@ -285,6 +364,7 @@ async def read_task_contexts(
                 )
             )
         )
+    bills = await read_task_bills(db, tasks)
     text_results = await read_text_results(db, tasks, detail=detail)
     result = {}
     for task in tasks:
@@ -302,9 +382,11 @@ async def read_task_contexts(
             or summary is not None
             or preview is not None
             or result_detail is not None
+            or task.id in bills
             or isinstance(simulated, bool)
         ):
             result[task.id] = TaskContext(
+                bills=bills.get(task.id, []),
                 content_title=subject[1] if subject else None,
                 creator_name=subject[2] if subject else None,
                 live_session_id=session_id,

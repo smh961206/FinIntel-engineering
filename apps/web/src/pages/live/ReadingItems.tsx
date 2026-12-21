@@ -1,17 +1,7 @@
-import { Textarea } from "../../components/ui/textarea";
-import { Copy, AudioLines, ClipboardClock, Ellipsis } from "lucide-react";
-import { memo, useRef, useState } from "react";
+import { AudioLines } from "lucide-react";
+import { memo, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
-import { CopyValue } from "../../components/CopyValue";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogBody,
-  DialogFooter,
-  DialogDescription,
-  DialogTitle,
-} from "../../components/ui/dialog";
+import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
 import { keywordPattern, type ReadingSentence } from "./transcriptGroups";
@@ -23,112 +13,27 @@ type Seek = ((ms: number) => void) | undefined;
 const showOnHover =
   "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100";
 
-function selectManualText(node: HTMLTextAreaElement | null) {
-  node?.focus();
-  node?.select();
-}
-
-function copyStamp(line: Segment, origin: number) {
-  const kind = "timing" in line ? line.timing : undefined;
-  const label = kind === "sentence" ? "≈" : kind === "nearby" ? "片段 ≈" : "";
-  return `[${label}${offset(line.start_ms - origin, true)}] ${line.text}`;
-}
-
 export function TranscriptCopy({
   lines,
   label,
   className,
-  origin = 0,
 }: {
-  lines: readonly Segment[];
+  lines: readonly Pick<Segment, "text">[];
   label: string;
   className?: string;
-  origin?: number;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [options, setOptions] = useState(false);
   const [manual, setManual] = useState<string | null>(null);
-  function actions(expanded: boolean) {
-    const props = {
-      compact: !expanded,
-      showLabel: expanded,
-      onBlocked: setManual,
-      className: expanded ? "w-full gap-2 rounded-lg px-3 py-3 text-sm" : "",
-    };
-    return (
-      <>
-        <CopyValue
-          {...props}
-          label={expanded ? "原文" : label}
-          value={() => lines.map((line) => line.text).join("\n\n")}
-        />
-        <CopyValue
-          {...props}
-          icon={ClipboardClock}
-          label={expanded ? "带时间戳的原文" : label + "（带时间戳）"}
-          value={() => lines.map((line) => copyStamp(line, origin)).join("\n\n")}
-        />
-      </>
-    );
-  }
-
   return (
-    <div className={cn("shrink-0", className)}>
-      <div className="flex [@media(hover:none)]:hidden">{actions(false)}</div>
-      <button
-        type="button"
-        ref={trigger}
-        className="hidden size-8 place-items-center rounded-lg text-muted hover:bg-accent-soft [@media(hover:none)]:grid"
-        aria-label={label + "复制选项"}
-        aria-haspopup="dialog"
-        onClick={() => setOptions(true)}
-      >
-        <Ellipsis aria-hidden className="size-5" />
-      </button>
-      {(options || manual !== null) && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) {
-              setOptions(false);
-              setManual(null);
-              if (options) trigger.current?.focus({ preventScroll: true });
-            }
-          }}
-        >
-          <DialogContent variant="confirm">
-            <DialogHeader>
-              <DialogTitle icon={Copy}>
-                {manual !== null ? "手动复制逐字稿" : "复制" + label}
-              </DialogTitle>
-            </DialogHeader>
-            <DialogBody>
-              {manual !== null ? (
-                <>
-                  <DialogDescription>浏览器无法直接写入剪贴板，请复制下方文字。</DialogDescription>
-                  <Textarea
-                    aria-label="待复制的逐字稿"
-                    className="mt-3 h-36 resize-none"
-                    readOnly
-                    ref={selectManualText}
-                    value={manual}
-                  />
-                </>
-              ) : (
-                <>
-                  <DialogDescription className="line-clamp-2 break-words">
-                    {lines.length === 1 && lines[0]
-                      ? copyStamp(lines[0], origin)
-                      : "带时间戳时，每段文字前会附上该段的起始时间。"}
-                  </DialogDescription>
-                </>
-              )}
-            </DialogBody>
-            {manual === null && <DialogFooter className="block">{actions(true)}</DialogFooter>}
-          </DialogContent>
-        </Dialog>
-      )}
-    </div>
+    <>
+      <CopyValue
+        compact
+        className={className ?? ""}
+        label={label}
+        value={() => lines.map((line) => line.text).join("\n\n")}
+        onBlocked={setManual}
+      />
+      <ManualCopy text={manual} close={() => setManual(null)} />
+    </>
   );
 }
 
@@ -173,26 +78,6 @@ function ReadingTime({
   );
 }
 
-function highlight(text: string, keyword: string, selected: boolean) {
-  if (!keyword) return text;
-  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.split(new RegExp(`(${escaped})`, "iu")).map((part, index) =>
-    index % 2 === 1 ? (
-      <mark
-        key={index}
-        className={cn(
-          "inline-block max-w-full rounded-sm bg-accent/10 align-top [overflow-wrap:anywhere] text-accent-hover",
-          selected && "bg-accent text-accent-foreground",
-        )}
-      >
-        {part}
-      </mark>
-    ) : (
-      part
-    ),
-  );
-}
-
 function transcriptHighlight(text: string, keyword: string, activeHit: number | undefined) {
   if (!keyword) return text;
   const parts: React.ReactNode[] = [];
@@ -228,7 +113,6 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
   activeHit,
   onSelect,
   canSeek,
-  target,
   origin,
 }: {
   lines: readonly ReadingSentence[];
@@ -238,7 +122,6 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
   activeHit: { lineId: string; occurrence: number } | undefined;
   onSelect: (line: ReadingSentence) => void;
   canSeek: (ms: number) => boolean;
-  target: React.Ref<HTMLElement>;
   origin: number;
 }) {
   const first = lines[0];
@@ -274,7 +157,6 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
           className={cn("ml-auto -my-1", showOnHover)}
           label={copied.length === 1 ? "本段逐字稿" : "本大段逐字稿"}
           lines={copied}
-          origin={origin}
         />
       </div>
       <div className="whitespace-pre-wrap break-words text-[length:var(--read-size)] leading-[var(--read-line)] text-ink">
@@ -292,11 +174,9 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
             >
               {index > 0 && " "}
               <span
-                ref={current ? target : null}
                 role="button"
                 tabIndex={0}
                 data-source={line.start_ms}
-                data-display-source={line.start_ms - origin}
                 data-playing-transcript={playing ? "true" : undefined}
                 title={`${line.timing === "sentence" ? "句首估计" : line.timing === "nearby" ? "语音片段起点" : "分片级时间"} ${offset(line.start_ms - origin, true)}${line.timing ? "" : " – " + offset(line.end_ms - origin, true)}${line.complete ? "" : " · 句末待确认"}${canSeek(line.start_ms) ? " · 定位录像" : " · 录像不可用"}`}
                 aria-pressed={current || playing}
@@ -331,44 +211,39 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
 });
 
 export function TimelineRow({
-  keyword = "",
   topic,
-  selected,
   playing,
   onSeek,
-  onLocate,
 }: {
-  keyword?: string;
   topic: Topic;
-  selected: boolean;
   playing: boolean;
   onSeek: Seek;
-  onLocate: () => void;
 }) {
   return (
     <div
       className={cn(
         "group relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 rounded-xl px-2.5 py-2 text-zinc-700 hover:bg-surface-muted dark:text-zinc-300",
-        (selected || playing) &&
+        playing &&
           "bg-sky-100 text-blue-950 hover:bg-sky-100 dark:bg-accent-soft dark:text-blue-200 dark:hover:bg-accent-soft",
       )}
     >
       <ReadingTime item={topic} onSeek={onSeek} topic />
       <button
         type="button"
-        aria-pressed={selected}
+        aria-disabled={!onSeek}
         aria-current={playing ? "time" : undefined}
         data-source={topic.start_ms ?? ""}
-        className="select-text rounded text-left text-[length:var(--read-size)] leading-[var(--read-line)] break-words before:float-right before:h-6 before:w-7"
-        title="定位逐字稿引用"
+        className="select-text rounded text-left text-[length:var(--read-size)] leading-[var(--read-line)] break-words before:float-right before:h-8 before:w-8"
+        title={onSeek ? "定位主题录像" : "主题起点无可用录像"}
         onClick={(e) => {
-          if (!e.detail || !window.getSelection()?.toString()) onLocate();
+          if (e.detail && window.getSelection()?.toString()) return;
+          if (topic.start_ms !== null) onSeek?.(topic.start_ms);
         }}
       >
-        <strong className={cn("mr-1.5 font-semibold", !selected && !playing && "text-ink")}>
-          {highlight(topic.heading, keyword, false)}
+        <strong className={cn("mr-1.5 font-semibold", !playing && "text-ink")}>
+          {topic.heading}
         </strong>{" "}
-        {highlight(topic.summary, keyword, false)}
+        {topic.summary}
       </button>
       <CopyValue
         compact

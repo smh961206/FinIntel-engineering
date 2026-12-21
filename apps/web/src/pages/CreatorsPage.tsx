@@ -24,7 +24,6 @@ import { queryKeys } from "../api/queryKeys";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { SwitchTrack } from "../components/ui/switch-track";
-import { LiveAISettings } from "./settings/LiveAISettings";
 import { PlatformHeader } from "./CreatorPlatform";
 import { useTabState } from "../stores/tabState";
 import {
@@ -433,7 +432,6 @@ function Profile({ id }: { id: string }) {
         </section>
       )}
       <OperationHistory creator={creator} accounts={accounts} />
-      <LiveAISettings key={id} profile={{ creator, accounts }} disabled={disabled} />
       <section aria-label="平台账号" className="relative space-y-2">
         <SectionHeading
           icon={Layers3}

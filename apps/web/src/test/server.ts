@@ -19,25 +19,6 @@ const credentialErrors: Record<string, string | null> = {
 };
 
 export const handlers = [
-  http.get("*/api/v1/creators/:creator/live-ai", () =>
-    HttpResponse.json({
-      revision: 0,
-      custom: null,
-      global_policy: {
-        revision: 0,
-        settings: {
-          asr: false,
-          correction: false,
-          reading: false,
-          timeline: false,
-          summary: false,
-          session_cny: "0",
-          day_cny: "0",
-          month_cny: "0",
-        },
-      },
-    }),
-  ),
   http.get("*/api/v1/external-services", () => HttpResponse.json({}, { status: 503 })),
   http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/live-sessions/:session/playback", ({ params }) =>

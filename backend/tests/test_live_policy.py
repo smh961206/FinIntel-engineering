@@ -1,129 +1,63 @@
-"""博主继承、按阶段生效时间与跨平台共享预算，不访问平台。"""
+"""标准直播阶段和无额度账本的离线回归。"""
 
-from datetime import UTC, datetime, timedelta
+import asyncio
 from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.collection.creator_models import AccountPatch
-from finintel.live_policy import (
-    OFF,
-    CreatorLiveAIWrite,
-    LiveAISettings,
-    Policies,
-    Policy,
-    budget_limit,
-)
-
-START = datetime(2026, 12, 21, tzinfo=UTC)
-ON = LiveAISettings(
-    asr=True, correction=False, reading=True, session_cny="1.25", day_cny="3", month_cny="20"
-)
+from finintel.db.invariants import reserve_budget
+from finintel.db.models import BudgetPeriod
+from finintel.live_policy import STAGES, Admission, check_creator_access
 
 
-def test_inheritance_and_continuous_stages() -> None:
-    local = Policy(revision=0, settings=None, since={})
-    empty = Policies(Policy(revision=0, settings=OFF, since={}), local, None)
-    assert empty.creator_view().custom is None
-    assert not empty.global_view().settings.asr
-    base = empty.next_policy(ON, START, is_global=True)
-    switch = START + timedelta(seconds=1)
-    independent = Policies(base, local, None).next_policy(
-        ON.model_copy(update={"correction": True, "reading": False}), switch, is_global=False
+@pytest.mark.parametrize("kind", list(STAGES))
+def test_standard_stage(kind: str) -> None:
+    db = MagicMock(spec=AsyncSession)
+    creator = uuid4()
+    db.scalar = AsyncMock(side_effect=[creator, None])
+    content = uuid4()
+    assert asyncio.run(check_creator_access(db, content, kind)) == Admission(
+        creator_id=creator, stage=STAGES[kind]
     )
-    assert independent.since == {"asr": START, "correction": switch}
-    state = Policies(base, independent, switch)
-    later = switch + timedelta(seconds=5)
-    assert (
-        state.next_policy(ON.model_copy(update={"day_cny": "4"}), later, is_global=True).since
-        == base.since
+    assert asyncio.run(check_creator_access(db, content, kind)) == "creator_ai_disabled"
+
+
+@pytest.mark.parametrize("enforce", [False, True])
+def test_accounting_beyond_zero_limits(enforce: bool) -> None:
+    db = MagicMock(spec=AsyncSession)
+    periods = [
+        BudgetPeriod(
+            id=uuid4(),
+            kind=kind,
+            currency="CNY",
+            limit_amount=Decimal(0),
+            reserved_amount=Decimal("2"),
+            spent_amount=Decimal("5"),
+        )
+        for kind in ("day", "month")
+    ]
+    db.scalar = AsyncMock(side_effect=periods)
+    result = asyncio.run(
+        reserve_budget(
+            db,
+            request_key="fixture",
+            day_budget_id=periods[0].id,
+            month_budget_id=periods[1].id,
+            amount=Decimal("123.45678901"),
+            currency="CNY",
+            enforce_limits=enforce,
+        )
     )
-    inherited = state.next_policy(None, later, is_global=False)
-    assert inherited.settings is None
-    assert inherited.since == {"asr": START, "reading": later}
-    current = Policies(base, inherited, later)
-    assert (
-        current.next_policy(ON, later + timedelta(seconds=2), is_global=False).since
-        == inherited.since
-    )
-    disabled = current.next_policy(OFF, later, is_global=True)
-    assert not disabled.since
-    next_start = later + timedelta(seconds=3)
-    enabled = Policies(disabled, inherited, later).next_policy(ON, next_start, is_global=True)
-    assert Policies(enabled, inherited, later).next_policy(
-        ON, next_start + timedelta(seconds=1), is_global=False
-    ).since == {"asr": next_start, "reading": next_start}
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"asr": False},
-        {"day_cny": "0"},
-        {"month_cny": "1e3"},
-        {"session_cny": "0.000000001"},
-        {"revision": -1},
-        {"asr": 1},
-    ],
-)
-def test_invalid_settings(changes: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        LiveAISettings.model_validate({**ON.model_dump(), **changes})
-
-
-def test_only_explicit_null_restores_inheritance_and_account_write_is_retired() -> None:
-    assert CreatorLiveAIWrite(global_revision=1, custom=None).custom is None
-    with pytest.raises(ValidationError):
-        CreatorLiveAIWrite.model_validate({"global_revision": 1})
-    with pytest.raises(ValidationError):
-        AccountPatch.model_validate({"live_ai": {**ON.model_dump(), "revision": 0}})
-
-
-@pytest.mark.parametrize(
-    ("spent", "expected"),
-    [
-        (("1.24", "2.99", "19.99"), None),
-        (("1.24000001", "0", "0"), "creator_session_limit"),
-        (("0", "3", "0"), "creator_day_limit"),
-        (("0", "0", "20"), "creator_month_limit"),
-    ],
-)
-def test_exact_budget(spent: tuple[str, str, str], expected: str | None) -> None:
-    assert budget_limit(ON, tuple(map(Decimal, spent)), Decimal("0.01")) == expected
-
-
-@pytest.mark.parametrize("flag", ["timeline", "summary"])
-def test_analysis_switch_is_independent_and_not_retroactive(flag: str) -> None:
-    legacy = ON.model_dump(exclude={"timeline", "summary"})
-    settings = LiveAISettings.model_validate(legacy)
-    assert not settings.timeline
-    assert not settings.summary
-    with pytest.raises(ValidationError):
-        LiveAISettings.model_validate({**legacy, "asr": False, "reading": False, flag: True})
-    local = Policy(revision=0, settings=None, since={})
-    enabled = LiveAISettings.model_validate({**legacy, flag: True})
-    base = Policy(revision=1, settings=settings, since={"asr": START, "reading": START})
-    now = START + timedelta(days=1)
-    policy = Policies(base, local, None).next_policy(enabled, now, is_global=False)
-    assert dict(policy.since) == {"asr": START, "reading": START, flag: now}
-
-
-def test_summary_reserve_only_limits_other_stages() -> None:
-    fields = {**ON.model_dump(), "summary": True, "summary_reserve_cny": "0.25"}
-    policy = LiveAISettings.model_validate(fields)
-    used = (Decimal("1"), Decimal("1"), Decimal("1"))
-    assert (
-        budget_limit(policy, used, Decimal("0.01"), other_stages=Decimal("1"))
-        == "creator_summary_reserve"
-    )
-    assert budget_limit(policy, used, Decimal("0.25")) is None
-    assert budget_limit(policy, used, Decimal("0.26")) == "creator_session_limit"
-    assert budget_limit(policy, used, Decimal("0.1"), other_stages=Decimal("0.9")) is None
-    for patch in (
-        {"summary": False},
-        {"summary_reserve_cny": "1.25"},
-        {"summary_reserve_cny": "-1"},
-    ):
-        with pytest.raises(ValidationError):
-            LiveAISettings.model_validate({**fields, **patch})
+    if enforce:
+        assert result is None
+        db.add.assert_not_called()
+    else:
+        assert result is not None
+        db.add.assert_called_once_with(result)
+        assert result.state == "reserved"
+    for period in periods:
+        assert period.spent_amount == 5
+        assert period.reserved_amount == (Decimal(2) if enforce else Decimal("125.45678901"))

@@ -1,3 +1,4 @@
+import type { operations } from "./schema";
 import { api, type ApiSchemas, writeHeaders } from "./client";
 
 export type ServicePolicy = ApiSchemas["ExternalServicePolicy"];
@@ -14,6 +15,12 @@ function required<T>(value: T | undefined): T {
 
 export async function loadExternalServices(signal: AbortSignal) {
   return required((await api.GET("/external-services", { signal })).data);
+}
+
+export type UsageQuery = NonNullable<operations["listExternalServiceUsage"]["parameters"]["query"]>;
+
+export async function loadServiceUsage(query: UsageQuery, signal: AbortSignal) {
+  return required((await api.GET("/external-services/usage", { params: { query }, signal })).data);
 }
 
 export async function loadPolicyHistory(signal: AbortSignal) {

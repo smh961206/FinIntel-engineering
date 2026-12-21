@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -17,12 +17,12 @@ from fastapi import FastAPI
 from live_fixture import create_live
 from pydantic import SecretStr
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 from test_asr_persistence import fixture
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS, AIStack
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.glossary_usage import glossary_counts
 from finintel.ai.prompt_admin import build_prompt_admin_router
 from finintel.ai.resources import canonical_sha256
 from finintel.collection.creator_api import build_creator_router
@@ -36,6 +36,7 @@ from finintel.db.models import (
     LiveSession,
     PlatformAccount,
     RecordingRun,
+    Setting,
     Task,
     TaskAttempt,
     TranscriptSegment,
@@ -48,15 +49,14 @@ from finintel.live_documents import line_query
 from finintel.live_maintenance import Page, live_maintenance
 from finintel.live_media import seal_audio
 from finintel.live_policy import (
-    OFF,
+    CREATOR_PREFIX,
+    STAGES,
+    STANDARD_KEY,
     Admission,
-    LiveAISettings,
     authorized_session,
-    check_creator_budget,
+    check_creator_access,
     eligible_page,
-    lock_policy,
-    read_policies,
-    save_policy,
+    enable_standard_processing,
 )
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
@@ -89,55 +89,32 @@ def test_account_live_pipeline(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path, automatic=True, account_mode=True))
 
 
-def test_creator_inheritance() -> None:
-    asyncio.run(_inheritance())
+def test_standard_processing() -> None:
+    asyncio.run(_standard_processing())
 
 
-async def _inheritance() -> None:
+async def _standard_processing() -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
-    enabled = LiveAISettings(
-        asr=True, correction=False, reading=True, session_cny="1", day_cny="3", month_cny="4"
-    )
-
-    async def publish(settings: LiveAISettings) -> None:
-        async with database.session_factory.begin() as db:
-            await lock_policy(db, None)
-            await save_policy(db, None, await read_policies(db), settings)
-
-    await publish(enabled)
     try:
         creator, content, session = await create_live(database)
-        other, other_content, other_session = await create_live(database)
         async with database.session_factory.begin() as db:
-            assert await authorized_session(db, content, "asr") == session
-            assert await authorized_session(db, content, "correction") is None
-            assert await authorized_session(db, other_content, "asr") == other_session
-            await _set_custom(db, creator, OFF)
-            await _set_custom(db, other, enabled)
-        await publish(enabled.model_copy(update={"correction": True, "day_cny": "9"}))
-        async with database.session_factory.begin() as db:
-            assert await authorized_session(db, content, "asr") is None
-            assert await authorized_session(db, other_content, "asr") == other_session
-            assert await authorized_session(db, other_content, "correction") is None
-            await _set_custom(db, creator, None)
-            await _set_custom(db, other, None)
-            # 一个博主停用后恢复继承，不追溯。另一个连续开启，原场次可继续。
-            assert await authorized_session(db, content, "asr") is None
-            assert await authorized_session(db, other_content, "asr") == other_session
-            assert await authorized_session(db, other_content, "correction") is None
-            decision = await check_creator_budget(
-                db, other_content, "live_segment.asr", Decimal("0.1"), uuid4(), uuid4()
-            )
-            assert isinstance(decision, Admission)
-            assert decision.source == "global"
-            assert decision.settings.day_cny == "9"
-        await publish(OFF)
-        await publish(enabled)
-        async with database.session() as db:
-            assert await authorized_session(db, other_content, "asr") is None
-            assert other_session not in (await eligible_page(db, "asr", None))[0]
+            await enable_standard_processing(db)
+            cutoff = await db.scalar(select(Setting.updated_at).where(Setting.key == STANDARD_KEY))
+            assert cutoff
+            db.add(Setting(key=CREATOR_PREFIX + str(creator), value={"settings": {"asr": False}}))
+            await db.flush()
+            for stage in STAGES.values():
+                assert await authorized_session(db, content, stage) == session
+            live = await db.get(LiveSession, session)
+            assert live
+            live.ended_at = cutoff + timedelta(seconds=1)
+            await db.flush()
+            await enable_standard_processing(db)
+            assert await authorized_session(db, content, "summary") == session
+            live.ended_at = cutoff - timedelta(seconds=1)
+            await db.flush()
+            assert await authorized_session(db, content, "summary") is None
     finally:
-        await publish(OFF)
         await database.dispose()
 
 
@@ -174,56 +151,27 @@ async def _account_session(database: Database, creator: UUID, session: UUID) -> 
     ) as client:
         path = f"/creators/{creator}/live-ai"
         global_path = "/settings/live-ai"
-        before = await client.get(global_path)
-        assert before.json()["settings"] == OFF.model_dump()
-        initial = await client.get(path)
-        headers = {"If-Match": initial.headers["etag"]}
-        assert initial.json()["custom"] is None
-        enabled = LiveAISettings(
-            asr=True,
-            reading=True,
-            correction=True,
-            session_cny="0.00000001",
-            day_cny="3",
-            month_cny="4",
-        )
-        global_headers = {"If-Match": before.headers["etag"]}
-        first = await client.put(global_path, headers=global_headers, json=enabled.model_dump())
-        assert first.status_code == 200, first.text
-        assert (
-            await client.put(global_path, headers=global_headers, json=OFF.model_dump())
-        ).status_code == 412
-        assert (await client.get(path)).json()["global_policy"] == first.json()
-        body = {"custom": enabled.model_dump(), "global_revision": before.json()["revision"]}
-        assert (await client.put(path, headers=headers, json=body)).status_code == 412
-        body["global_revision"] = first.json()["revision"]
-        saved = await client.put(path, headers=headers, json=body)
-        assert saved.status_code == 200, saved.text
-        assert saved.json()["revision"] == 1
-        assert (await client.put(path, headers=headers, json=body)).status_code == 412
-        # 全局停用不影响独立博主。旧版账号入口不再接受开关。
-        disabled = await client.put(
-            global_path, headers={"If-Match": first.headers["etag"]}, json=OFF.model_dump()
-        )
-        assert disabled.status_code == 200
-        stale_restore = await client.put(
-            path,
-            headers={"If-Match": saved.headers["etag"]},
-            json={"global_revision": first.json()["revision"], "custom": None},
-        )
-        assert stale_restore.status_code == 412
-        assert (await client.get(path)).json()["custom"] == enabled.model_dump()
+        assert (await client.get(path)).status_code == 404
+        assert (await client.get(global_path)).status_code == 404
+        enabled = {"asr": True}
         assert (
             await client.patch(
                 f"/accounts/{account_id}",
                 headers={"If-Match": '"account-revision-0"'},
-                json={"live_ai": {**enabled.model_dump(), "revision": 0}},
+                json={"live_ai": {**enabled, "revision": 0}},
             )
         ).status_code == 422
         listing = (await client.get(f"/creators/{creator}/accounts")).json()["items"]
         assert len(listing) == 2
         assert all("live_ai" not in account for account in listing)
     async with database.session_factory.begin() as db:
+        await enable_standard_processing(db)
+        cutoff = await db.scalar(select(Setting.updated_at).where(Setting.key == STANDARD_KEY))
+        assert cutoff
+        previous = await db.get(LiveSession, session)
+        assert previous
+        previous.ended_at = cutoff - timedelta(seconds=1)
+        await db.flush()
         assert await authorized_session(db, old.content_id, "asr") is None
         content = uuid4()
         db.add(
@@ -246,11 +194,6 @@ async def _account_session(database: Database, creator: UUID, session: UUID) -> 
         await db.flush()
         assert await authorized_session(db, content, "asr") == live.id
         return content, live.id
-
-
-async def _set_custom(db: AsyncSession, creator_id: UUID, value: LiveAISettings | None) -> None:
-    await lock_policy(db, creator_id)
-    await save_policy(db, creator_id, await read_policies(db, creator_id), value)
 
 
 async def _scenario(
@@ -281,7 +224,7 @@ async def _scenario(
     pilot = CorrectionPilot(
         session_id="account" if account_mode else ("next_live" if automatic else session),
         limit_cny="1" if automatic else ("0.2" if review else "0.04"),
-        max_calls=7 if automatic else (5 if review else 2),
+        max_calls=1 if account_mode else 7 if automatic else (5 if review else 2),
         price_version="correction-fixture",
         input_per_million="2",
         output_per_million="8",
@@ -439,36 +382,6 @@ async def _scenario(
                     sequence_no=sequence,
                 )
             ).task
-            if account_mode and sequence == 0:
-                assert (
-                    await app.task_worker.execute(
-                        task_id=queued.id,
-                        dispatch_generation=queued.dispatch_generation,
-                        worker_id="low-budget",
-                    )
-                    == "deferred:WAITING_BUDGET"
-                )
-                assert not audio_calls
-
-                async with database.session_factory.begin() as db:
-                    waiting = await db.get(Task, queued.id)
-                    assert waiting
-                    assert waiting.control_reason == "creator_session_limit"
-                    await _set_custom(
-                        db,
-                        creator,
-                        LiveAISettings(
-                            asr=True,
-                            correction=True,
-                            reading=True,
-                            session_cny="2",
-                            day_cny="3",
-                            month_cny="4",
-                        ),
-                    )
-                    waiting.available_at = datetime.now(UTC)
-                await app.runtime.release_waiting_tasks()
-                queued = (await app.runtime.get_task(queued.id)).task
             assert (
                 await app.task_worker.execute(
                     task_id=queued.id,
@@ -576,21 +489,8 @@ async def _scenario(
                     )
                     snapshot = Admission.model_validate(admitted)
                     assert snapshot.creator_id == creator
-                    assert snapshot.source == "creator"
-                    assert snapshot.revision == 2
-
-                    async def reason(spend: str) -> str | Admission:
-                        return await check_creator_budget(
-                            db,
-                            content,
-                            "live_segment.asr",
-                            Decimal(spend),
-                            entry.day_budget_id,
-                            entry.month_budget_id,
-                        )
-
-                    assert await reason("2") == "creator_session_limit"
-                    assert isinstance(await reason("0.01"), Admission)
+                    assert snapshot.source == "standard"
+                    assert snapshot.unlimited
                     live = await db.get(LiveSession, session)
                     assert live
 
@@ -601,17 +501,6 @@ async def _scenario(
                         )
                     )
                     assert account
-                    updated = LiveAISettings(
-                        asr=True,
-                        correction=True,
-                        reading=True,
-                        session_cny="8",
-                        day_cny="3",
-                        month_cny="4",
-                    )
-                    await _set_custom(db, creator, updated)
-                    assert await reason("3") == "creator_day_limit"
-                    # 同博主另一平台继承开关与当日累计，但有独立单场额度。
                     now = datetime.now(UTC)
                     second_content = uuid4()
                     db.add(
@@ -638,46 +527,11 @@ async def _scenario(
                     db.add(second)
                     await db.flush()
                     assert await authorized_session(db, second_content, "asr") == second.id
-                    assert (
-                        await check_creator_budget(
-                            db,
-                            second_content,
-                            "live_segment.correct",
-                            Decimal(3),
-                            entry.day_budget_id,
-                            entry.month_budget_id,
-                        )
-                        == "creator_day_limit"
+                    assert isinstance(
+                        await check_creator_access(db, second_content, "live_segment.correct"),
+                        Admission,
                     )
-                    assert await check_creator_budget(
-                        db,
-                        second_content,
-                        "live_segment.correct",
-                        Decimal(3),
-                        uuid4(),
-                        entry.month_budget_id,
-                    ) == Admission(
-                        creator_id=creator,
-                        creator_revision=3,
-                        source="creator",
-                        revision=3,
-                        settings=updated,
-                    )
-                    await _set_custom(db, creator, updated.model_copy(update={"day_cny": "8"}))
-                    assert await reason("4") == "creator_month_limit"
-                    assert (
-                        await check_creator_budget(
-                            db,
-                            second_content,
-                            "live_segment.asr",
-                            Decimal(4),
-                            uuid4(),
-                            entry.month_budget_id,
-                        )
-                        == "creator_month_limit"
-                    )
-                    await _set_custom(db, creator, updated.model_copy(update={"correction": False}))
-                    assert await authorized_session(db, content, "correction") is None
+                    assert await authorized_session(db, content, "correction") == session
                     assert await authorized_session(db, content, "reading") == session
                     assert second.id in (await eligible_page(db, "reading", None))[0]
                     account.web_rid = "999"
@@ -688,8 +542,6 @@ async def _scenario(
                     await db.flush()
                     assert await authorized_session(db, second_content, "asr") is None
                     assert await authorized_session(db, content, "asr") == session
-                    await _set_custom(db, creator, None)
-                    assert await authorized_session(db, content, "asr") is None
 
             return
         seed = load_seed(ROOT / "config/ai/correction-glossary.yaml")
@@ -715,6 +567,9 @@ async def _scenario(
                 )
             ).all()
             assert len(tasks) == 2
+            names = ["融资融券", "宁德时代"]
+            before = await glossary_counts(db, None, names)
+            assert await glossary_counts(db, creator, names) == dict.fromkeys(names, 0)
         raw_version_ids = [row.raw_version_id for row in rows]
         assert len(lines) == 2
         assert (
@@ -725,6 +580,14 @@ async def _scenario(
             )
             == "completed:SUCCESS"
         )
+        async with database.session() as db:
+            expected = {"融资融券": 1, "宁德时代": 0}
+            assert await glossary_counts(db, creator, names) == expected
+            assert await glossary_counts(db, uuid4(), names) == dict.fromkeys(names, 0)
+            assert await glossary_counts(db, None, names) == {
+                **before,
+                "融资融券": before["融资融券"] + 1,
+            }
         if review:
             async with database.session_factory.begin() as db:
                 live = await db.get(LiveSession, session)

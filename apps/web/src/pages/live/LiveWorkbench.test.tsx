@@ -68,7 +68,7 @@ function livePlayback(run_id: string, end_ms = 80_000): ApiSchemas["LivePlayback
     live: { run_id, start_ms: 0, end_ms },
   };
 }
-it("分片按时间排序，搜索字面量并点击主题返回文字锚点，缺口及媒体限制明确展示", async () => {
+it("分片按时间排序，搜索字面量，缺口及媒体限制明确展示", async () => {
   const user = userEvent.setup();
   render(<LiveWorkbench session={session} segments={[last, first]} timeline={timeline} />);
   expect(screen.getAllByRole("article")[0]).toHaveTextContent("目标");
@@ -80,9 +80,6 @@ it("分片按时间排序，搜索字面量并点击主题返回文字锚点，�
   await user.type(input, "a+b");
   expect(screen.getByText("A+B").tagName).toBe("MARK");
   expect(screen.getByText("回顾")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /板块观察/ }));
-  expect(input).toHaveValue("");
-  expect(screen.getAllByRole("article")[0]).toHaveAttribute("aria-current", "true");
 });
 it.each([
   [true, null, "跳到当前页末尾"],
@@ -213,14 +210,10 @@ it("快照缺少回看分片时提示，不按时间猜测替代位置，原片�
   expect(screen.queryByText(warning)).toBeNull();
   expect(panel.scrollTop).toBe(600);
 });
-it("缺少锚点不按猜测时间定位，其他内容的时间轴不得串入", async () => {
-  const user = userEvent.setup();
+it("其他内容的时间轴不得串入", () => {
   const { rerender } = render(
     <LiveWorkbench session={session} segments={[last]} timeline={timeline} hasMore />,
   );
-  await user.click(screen.getByRole("button", { name: /板块观察/ }));
-  expect(screen.getByText(/没有对应的文字锚点/)).toBeVisible();
-  expect(screen.getByRole("article")).toHaveAttribute("aria-current", "false");
   rerender(
     <LiveWorkbench
       session={session}
@@ -233,135 +226,16 @@ it("缺少锚点不按猜测时间定位，其他内容的时间轴不得串入"
   expect(screen.getByText("暂无逐字稿")).toBeVisible();
 });
 
-it("窄屏切换到时间轴，选择主题后回到逐字稿", async () => {
+it("时间轴只保留复制操作，无搜索和逐字稿引用入口", async () => {
   const user = userEvent.setup();
   render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
   await user.click(screen.getByRole("button", { name: "时间轴" }));
+  const panel = within(screen.getByRole("region", { name: "主题时间轴" }));
+  expect(panel.queryByRole("searchbox")).toBeNull();
+  expect(panel.queryByRole("button", { name: /查看逐字稿引用/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "复制主题和摘要" })).toBeVisible();
+  await user.click(screen.getByText("板块观察"));
   expect(screen.getByRole("button", { name: "时间轴" })).toHaveAttribute("aria-pressed", "true");
-  await user.click(screen.getByRole("button", { name: /板块观察/ }));
-  expect(screen.getByRole("button", { name: "逐字稿" })).toHaveAttribute("aria-pressed", "true");
-});
-
-function withAnchors(...anchor_ids: string[]): ApiSchemas["Timeline"] {
-  return { ...timeline, entries: timeline.entries.map((entry) => ({ ...entry, anchor_ids })) };
-}
-
-it("按引用顺序切换，跳过重复引用和其他分 P，拒绝歧义锚点", async () => {
-  const user = userEvent.setup();
-  render(
-    <LiveWorkbench
-      session={session}
-      segments={[
-        first,
-        last,
-        { ...first, id: "c", part_no: 2, anchor_id: "other" },
-        { ...first, id: "d", anchor_id: "conflict" },
-        { ...last, id: "e", anchor_id: "conflict", text: "冲突" },
-      ]}
-      timeline={withAnchors("other", "conflict", "next", "next", "anchor")}
-    />,
-  );
-  await user.click(screen.getByRole("button", { name: /板块观察/ }));
-  expect(screen.getByText("回顾").closest("article")).toHaveAttribute("aria-current", "true");
-  expect(screen.getByText(/另有 2 条引用/)).toBeVisible();
-  const previous = screen.getByRole("button", { name: "上一条引用" });
-  const next = screen.getByRole("button", { name: "下一条引用" });
-  expect(previous).toBeDisabled();
-  await user.click(next);
-  expect(screen.getAllByRole("article")[0]).toHaveAttribute("aria-current", "true");
-  expect(next).toBeDisabled();
-  await user.click(previous);
-  expect(screen.getByText("回顾").closest("article")).toHaveAttribute("aria-current", "true");
-});
-
-it("补载与修订不会自动跳转，原引用失效后须显式重新定位", async () => {
-  const user = userEvent.setup();
-  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-  try {
-    const view = (segments: ApiSchemas["TranscriptSegment"][], ...anchors: string[]) => (
-      <LiveWorkbench
-        session={session}
-        segments={segments}
-        timeline={withAnchors(...anchors)}
-        hasMore
-      />
-    );
-    const { rerender } = render(view([last], "anchor"));
-    await user.click(screen.getByRole("button", { name: /板块观察/ }));
-    expect(screen.getByText(/加载更多逐字稿后重试/)).toBeVisible();
-    rerender(view([first, last], "anchor"));
-    expect(scroll).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "重新定位" }));
-    expect(scroll).toHaveBeenCalledTimes(1);
-    rerender(view([first, last], "next", "anchor"));
-    expect(screen.getAllByRole("article")[0]).toHaveAttribute("aria-current", "true");
-    rerender(view([first, last], "next"));
-    expect(screen.getByText(/引用已更新/)).toBeVisible();
-    expect(scroll).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "重新定位" }));
-    expect(scroll).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("回顾").closest("article")).toHaveAttribute("aria-current", "true");
-    rerender(view([first, last]));
-    expect(screen.getByText("该主题没有文字引用。")).toBeVisible();
-  } finally {
-    scroll.mockRestore();
-  }
-});
-
-it.each(["停止", "修订", "场次", "切换面板"])("%s后迟到的续页不抢位置", async (action) => {
-  const user = userEvent.setup();
-  const load = vi.fn();
-  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-  const view = (done: boolean) => (
-    <LiveWorkbench
-      session={done && action === "场次" ? { ...session, id: "other" } : session}
-      segments={done ? [last, first] : [last]}
-      hasMore
-      pagination={{
-        count: done ? 2 : 1,
-        cursor: done ? "two" : "one",
-        load,
-        busy: false,
-        failed: false,
-      }}
-      timeline={done && action === "修订" ? { ...timeline, version_id: "v2" } : timeline}
-    />
-  );
-  try {
-    const { rerender } = render(view(false));
-    await user.click(screen.getByRole("button", { name: /板块观察/ }));
-    await user.click(screen.getByRole("button", { name: "跨页查找引用" }));
-    if (action === "停止") await user.click(screen.getByRole("button", { name: "停止查找" }));
-    if (action === "切换面板") await user.click(screen.getByRole("button", { name: "时间轴" }));
-    rerender(view(true));
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(scroll).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "停止查找" })).not.toBeInTheDocument();
-  } finally {
-    scroll.mockRestore();
-  }
-});
-
-it("每次跨页最多五页，可显式继续", async () => {
-  const user = userEvent.setup();
-  const load = vi.fn();
-  const view = (count: number) => (
-    <LiveWorkbench
-      session={session}
-      segments={[last]}
-      hasMore
-      pagination={{ count, cursor: String(count), load, busy: false, failed: false }}
-      timeline={timeline}
-    />
-  );
-  const { rerender } = render(view(1));
-  await user.click(screen.getByRole("button", { name: /板块观察/ }));
-  await user.click(screen.getByRole("button", { name: "跨页查找引用" }));
-  for (let count = 2; count <= 6; count++) rerender(view(count));
-  expect(load).toHaveBeenCalledTimes(5);
-  expect(screen.getByText(/已查找 5 页/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "跨页查找引用" }));
-  expect(load).toHaveBeenCalledTimes(6);
 });
 
 function expectCompactPlayer() {
@@ -1283,7 +1157,7 @@ it("直播窗口增长只移动直播端点，暂停回看保留位置，归档�
   }
 });
 
-it("时间轴时间只定位录像，正文才跳转引用，播放高亮遵守分片边界和录像缺口", async () => {
+it("时间轴时间和正文均定位主题录像，播放高亮遵守分片边界和录像缺口", async () => {
   const user = userEvent.setup();
   const entry = timeline.entries[0];
   if (!entry) throw new Error("缺少主题样本");
@@ -1323,14 +1197,18 @@ it("时间轴时间只定位录像，正文才跳转引用，播放高亮遵守�
   expect(topics).toHaveAttribute("aria-pressed", "true");
   const slider = () => screen.getByRole("slider", { name: "会话回放位置" });
   expect(slider()).toHaveValue("1250");
-  const body = screen.getByRole("button", { name: /板块观察/ });
+  const body = screen.getByRole("button", { name: /^板块观察/ });
   expect(body).toHaveAttribute("aria-current", "time");
-  await user.click(body);
+  for (const text of ["板块观察", "市场表现"]) {
+    fireEvent.change(slider(), { target: { value: "3100" } });
+    expect(slider()).toHaveValue("3100");
+    await user.click(within(body).getByText(text));
+    expect(topics).toHaveAttribute("aria-pressed", "true");
+    expect(slider()).toHaveValue("1250");
+  }
+  await user.click(transcript);
   expect(transcript).toHaveFocus();
-  expect(slider()).toHaveValue("1100");
   const [one, two] = screen.getAllByRole("article");
-  expect(one).toHaveAttribute("aria-current", "true");
-  await user.click(screen.getByRole("button", { name: "关闭引用定位" }));
   expect(one).toHaveAttribute("aria-current", "time");
   fireEvent.timeUpdate(screen.getByLabelText("录像播放器"), { target: { currentTime: 3 } });
   expect(one).toHaveAttribute("aria-current", "false");
@@ -1506,7 +1384,7 @@ it("播放位置超过已加载文稿时逐页补载并高亮真实分片", () =
   );
 });
 
-it("时间未知或对应录像不可用时只展示时间，选择无对应媒体的引用不重置播放器", async () => {
+it("时间未知或对应录像不可用时只展示时间", async () => {
   const user = userEvent.setup();
   render(
     <LiveWorkbench
@@ -1524,11 +1402,14 @@ it("时间未知或对应录像不可用时只展示时间，选择无对应媒�
   );
   expect(screen.getByText("01:00:01")).toHaveAttribute("title", "01:00:01 – 01:00:02.500");
   expect(screen.getByText("时间未知")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "时间轴" }));
+  expect(screen.getByRole("button", { name: /^板块观察/ })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await user.click(screen.getByText("板块观察"));
+  expect(screen.getByRole("button", { name: "时间轴" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByRole("button", { name: /^定位(主题)?录像 / })).toBeNull();
-  const video = screen.getByLabelText("录像播放器");
-  await user.click(screen.getByRole("button", { name: /板块观察/ }));
-  expect(screen.getByLabelText("录像播放器")).toBe(video);
-  expect(screen.getAllByRole("article")[0]).toHaveAttribute("aria-current", "true");
 });
 
 it("复制按时间排序的已加载稿、单段原文和主题摘要，拒绝剪贴板时提供反馈", async () => {
@@ -1605,12 +1486,10 @@ it("连续小段接排为大段，单击正文高亮并定位录像，搜索保�
     "data-selected",
     "true",
   );
-  await user.click(screen.getByRole("button", { name: "复制本段逐字稿（带时间戳）" }));
-  expect(await navigator.clipboard.readText()).toBe("[00:00:31.250] 回顾");
-  await user.click(screen.getByRole("button", { name: "复制整场逐字稿（带时间戳）" }));
-  expect(await navigator.clipboard.readText()).toBe(
-    "[00:00:01.100] 目标 A+B\n\n[00:00:31.250] 回顾",
-  );
+  await user.click(screen.getByRole("button", { name: "复制本段逐字稿" }));
+  expect(await navigator.clipboard.readText()).toBe("回顾");
+  await user.click(screen.getByRole("button", { name: "复制整场逐字稿" }));
+  expect(await navigator.clipboard.readText()).toBe("目标 A+B\n\n回顾");
   await user.type(screen.getByRole("searchbox"), "回顾");
   expect(screen.getAllByText("说话人")).toHaveLength(1);
   expect(screen.getAllByRole("article")).toHaveLength(2);
@@ -1722,7 +1601,7 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
   expect(screen.getByText("再看白银。")).toBeVisible();
 });
 
-it("首录前等待已从播放器时间原点扣除，句子时间和复制时间戳与画面一致", async () => {
+it("首录前等待已从播放器时间原点扣除，句子时间与画面一致且仅复制文字", async () => {
   const user = userEvent.setup();
   const segment = { ...first, start_ms: 6000, end_ms: 9000, text: "第一句。第二句。" };
   render(
@@ -1743,14 +1622,13 @@ it("首录前等待已从播放器时间原点扣除，句子时间和复制时�
   expect(screen.getByRole("button", { name: "定位录像 00:00:01" })).toBeVisible();
   const second = screen.getByRole("button", { name: "第二句。" });
   expect(second).toHaveAttribute("data-source", "6000");
-  expect(second).toHaveAttribute("data-display-source", "1000");
   expect(second).toHaveAttribute("title", "分片级时间 00:00:01 – 00:00:04 · 定位录像");
   await user.click(second);
   const slider = screen.getByRole("slider", { name: "会话回放位置" });
   expect(slider).toHaveValue("6000");
   expect(slider).toHaveAttribute("aria-valuetext", "00:00:01");
-  await user.click(screen.getByRole("button", { name: "复制本段逐字稿（带时间戳）" }));
-  expect(await navigator.clipboard.readText()).toBe("[00:00:01] 第二句。");
+  await user.click(screen.getByRole("button", { name: "复制本段逐字稿" }));
+  expect(await navigator.clipboard.readText()).toBe("第二句。");
 });
 
 it("不跨分P、跳号、停顿、时间重叠或缺口折叠段头，长段落重新分组", () => {
@@ -1820,7 +1698,7 @@ it("整场搜索等待输入法结束，暂停、切页和清空期间不继续�
   expect(screen.queryByRole("button", { name: "暂停搜索" })).toBeNull();
 });
 
-it("触屏复制带时间戳时遇到剪贴板拒绝，可手动复制同一份文稿", async () => {
+it("复制纯文字时遇到剪贴板拒绝，可手动复制同一份文稿", async () => {
   const user = userEvent.setup();
   render(
     <LiveWorkbench
@@ -1833,13 +1711,13 @@ it("触屏复制带时间戳时遇到剪贴板拒绝，可手动复制同一份�
     .spyOn(navigator.clipboard, "writeText")
     .mockRejectedValueOnce(new Error("无权限"));
   try {
-    await user.click(screen.getByRole("button", { name: "本段逐字稿复制选项" }));
-    await user.click(screen.getByRole("button", { name: "复制带时间戳的原文" }));
-    const area = await screen.findByRole("textbox", { name: "待复制的逐字稿" });
-    expect(area).toHaveValue("[01:00:01] 目标 A+B");
+    expect(screen.queryByRole("button", { name: /带时间戳|逐字稿复制选项/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "复制本段逐字稿" }));
+    const area = await screen.findByRole("textbox", { name: "待复制内容" });
+    expect(area).toHaveValue("目标 A+B");
     expect(area).toHaveFocus();
     expect(area).toHaveProperty("selectionStart", 0);
-    expect(area).toHaveProperty("selectionEnd", "[01:00:01] 目标 A+B".length);
+    expect(area).toHaveProperty("selectionEnd", "目标 A+B".length);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
   } finally {
@@ -2028,7 +1906,7 @@ it("浏览器阻止有声自动播放时保持未静音并提示点击播放", a
   }
 });
 
-it("从选区复制原文和带分片起点的场次引用", async () => {
+it("逐字稿选区仅复制原文", async () => {
   const user = userEvent.setup();
   render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
   const range = document.createRange();
@@ -2043,20 +1921,50 @@ it("从选区复制原文和带分片起点的场次引用", async () => {
   fireEvent(document, new Event("selectionchange"));
   await user.click(screen.getByLabelText("复制选文"));
   expect(await navigator.clipboard.readText()).toBe("目标");
-  await user.click(screen.getByLabelText("复制引用"));
-  expect(await navigator.clipboard.readText()).toBe(
-    "> [00:00:01.100] 目标\n\n来源 · 直播场次 session",
-  );
+  expect(screen.queryByLabelText("复制引用")).toBeNull();
   selection.removeAllRanges();
 });
 
-it.each([
-  ["QUEUED", "本场 AI 等待生成。"],
-  ["RUNNING", "本场 AI 正在处理中。"],
-  ["FAILED", "本场 AI 处理失败。"],
-])("空稿显示整场处理状态 %s", (state, message) => {
-  render(<LiveWorkbench session={{ ...session, ai_state: state }} segments={[]} timeline={null} />);
-  expect(screen.getAllByText(message)).toHaveLength(2);
+it("分功能显示任务状态，保留已有正文，不用整场状态推断页签失败", async () => {
+  const user = userEvent.setup();
+  const detail: ApiSchemas["LiveSession"] = {
+    ...session,
+    ai_state: "PARTIAL_SUCCESS",
+    lag_ms: 93000,
+    task_groups: [
+      { kind: "live_segment.correct", state: "FAILED", count: 2, task_id: "a" },
+      { kind: "live.topics", state: "RUNNING", count: 1, task_id: "b" },
+    ],
+  };
+  render(<LiveWorkbench session={detail} segments={[first]} timeline={null} />);
+  expect(screen.getByText(first.text)).toBeVisible();
+  expect(screen.getByText("校对失败（2 项）")).toHaveAttribute("href", "/tasks/a");
+  expect(screen.getByText("本场 AI 延迟 93.0 秒")).toBeVisible();
+  expect(screen.queryByText("主题提取处理中")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "时间轴" }));
+  expect(screen.getByText("主题提取处理中")).toBeVisible();
+  expect(screen.queryByText(/校对失败|本场 AI 仅完成/)).toBeNull();
+});
+
+it("空稿只展示对应任务，正常延迟和整场状态不显示", () => {
+  render(
+    <LiveWorkbench
+      session={{
+        ...session,
+        lag_ms: 90000,
+        ai_state: "FAILED",
+        task_groups: [
+          { kind: "live_segment.asr", state: "PENDING", count: 1, task_id: "x" },
+          { kind: "transcript.reading_layout", state: "PARTIAL_SUCCESS", count: 1, task_id: "y" },
+        ],
+      }}
+      segments={[]}
+      timeline={null}
+    />,
+  );
+  expect(screen.getByText("转写等待处理")).toBeVisible();
+  expect(screen.getByText("排版部分完成")).toBeVisible();
+  expect(screen.queryByText(/AI 延迟|本场 AI/)).toBeNull();
 });
 
 it("画中画只操作正在显示的录像，退出调用浏览器接口", async () => {

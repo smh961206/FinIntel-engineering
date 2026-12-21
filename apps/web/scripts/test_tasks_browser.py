@@ -52,6 +52,15 @@ def task(index, kind="live_segment.correct"):
             )
             if index != 4 and kind.endswith("correct")
             else None,
+            "bills": [
+                {
+                    "currency": "CNY",
+                    "amount": "0.00000001",
+                    "estimated": False,
+                    "pending": False,
+                    "unknown": True,
+                }
+            ] if index == 2 else [],
             "simulated": False,
         },
     }
@@ -141,6 +150,8 @@ def verify(browser, width: int, height: int) -> None:
     expect(rows).to_have_count(6)
 
     def check_layout():
+        expect(rows.nth(1)).to_contain_text("0.00000001 CNY · 待对账")
+        expect(rows.first).not_to_contain_text("账单金额")
         expect(rows.nth(2)).to_contain_text("音频分片不可用")
         expect(rows.nth(2)).to_contain_text("缺失输入：分片 #55")
         assert rows.nth(2).get_by_text("音频分片不可用", exact=False).evaluate(

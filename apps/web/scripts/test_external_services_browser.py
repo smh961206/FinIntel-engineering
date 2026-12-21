@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Browser, Route, expect, sync_playwright
 from sticky_checks import check_columns
@@ -131,20 +131,18 @@ def verify(browser: Browser, width: int, height: int) -> None:
                 },
             },
         ],
-        "recent_usage": [
-            {
-                "reservation_id": MODEL_ID,
-                "provider": "deepseek",
-                "model_id": "deepseek-tools-asr",
-                "task_kind": "live_segment.asr",
-                "creator_name": "测试博主",
-                "state": "settled",
-                "estimated_amount": "0.01",
-                "actual_amount": "0.008",
-                "currency": "CNY",
-                "created_at": "2026-12-21T00:00:00Z",
-            }
-        ],
+    }
+    usage_row = {
+        "reservation_id": MODEL_ID,
+        "provider": "deepseek",
+        "model_id": "deepseek-tools-asr",
+        "task_kind": "live_segment.asr",
+        "creator_name": "测试博主",
+        "state": "settled",
+        "estimated_amount": "0.01",
+        "actual_amount": "0.008",
+        "currency": "CNY",
+        "created_at": "2026-12-21T00:00:00Z",
     }
     runtime_version = {
         "key": "deepseek.asr",
@@ -167,19 +165,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "/api/v1/snapshot": {**fixtures["snapshotFixture"], "budget": state["budget"]},
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/live-monitors": {"items": []},
-        "/api/v1/settings/live-ai": {
-            "revision": 1,
-            "settings": {
-                "asr": False,
-                "correction": False,
-                "reading": False,
-                "timeline": False,
-                "summary": False,
-                "session_cny": "0",
-                "day_cny": "0",
-                "month_cny": "0",
-            },
-        },
         "/api/v1/external-services": state,
         "/api/v1/external-services/financial-credentials": [
             {"provider": name, "revision": 0, "published_at": None}
@@ -220,6 +205,16 @@ def verify(browser: Browser, width: int, height: int) -> None:
             bundle / url.path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / url.path[1:])
+        elif url.path == "/api/v1/external-services/usage":
+            params = parse_qs(url.query)
+            empty = params.get("state") == ["unknown"]
+            route.fulfill(
+                json={
+                    "items": [] if empty else [usage_row],
+                    "total_count": 0 if empty else 1,
+                    "next_cursor": None,
+                }
+            )
         elif url.path in responses:
             route.fulfill(json=responses[url.path])
         elif url.path == "/api/v1/stream":
@@ -254,12 +249,12 @@ def verify(browser: Browser, width: int, height: int) -> None:
     external = nav.get_by_role("link", name="外部服务")
     live = nav.get_by_role("link", name="直播自动处理")
     toggle = nav.get_by_role("button")
-    expect(page.get_by_role("heading", name="系统总预算")).to_be_visible()
+    expect(page.get_by_role("heading", name="调用账单")).to_be_visible()
     if width < 900:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(live).not_to_be_visible()
         toggle.click()
-        live.focus()
+        external.focus()
         page.keyboard.press("Escape")
         expect(toggle).to_be_focused()
         expect(toggle).to_have_attribute("aria-expanded", "false")
@@ -275,11 +270,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
         assert menu and panel and menu["x"] + menu["width"] < panel["x"]
     expect(external).to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("link", name="外观")).to_have_count(0)
-    expect(live).to_have_attribute("href", "/settings/live-ai")
-    first, second = external.bounding_box(), live.bounding_box()
-    assert first and second and first["y"] + first["height"] <= second["y"]
+    expect(live).to_have_count(0)
     # 仅扩充测试页面中的导航列表，检查模块增多后末项仍可滚动到达。
-    assert live.evaluate("""link => {
+    assert external.evaluate("""link => {
       const list = link.parentElement;
       const extra = Array.from({ length: 30 }, () => link.cloneNode(true));
       list.append(...extra);
@@ -290,31 +283,25 @@ def verify(browser: Browser, width: int, height: int) -> None:
       list.scrollTop = 0;
       return fits;
     }""")
-    live.click()
-    expect(page.get_by_role("region", name="直播自动处理")).to_be_visible()
-    if width < 900:
-        expect(toggle).to_have_attribute("aria-expanded", "false")
-        expect(toggle).to_have_text("直播自动处理")
-        toggle.click()
-    expect(live).to_have_attribute("aria-current", "page")
     external.click()
     if width < 900:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(toggle).to_have_text("外部服务")
-    expect(page.get_by_role("heading", name="系统总预算")).to_be_visible()
+    expect(page.get_by_role("heading", name="调用账单")).to_be_visible()
     expect(page.get_by_text("后台已加载", exact=True)).to_be_visible()
     expect(page.get_by_text("Longbridge（长桥）", exact=True)).not_to_be_visible()
-    expect(page.get_by_role("link", name="博主管理", exact=True)).to_have_attribute(
-        "href", "/creators"
-    )
     advanced = page.get_by_role("button", name="更多设置", exact=True)
     expect(advanced).to_have_attribute("aria-expanded", "false")
     expect(page.get_by_role("button", name="版本历史")).not_to_be_visible()
     expect(page.get_by_role("button", name="模型设置")).not_to_be_visible()
     allow = page.get_by_role("switch", name="允许付费调用")
-    expect(allow).to_be_checked()
-    day = page.get_by_role("textbox", name="每日上限（元）")
-    expect(day).to_have_attribute("placeholder", "未设置时暂停付费")
+    expect(allow).to_have_count(0)
+    expect(page.get_by_role("textbox", name="每日上限（元）")).to_have_count(0)
+    expect(
+        page.get_by_role("tabpanel", name="系统设置").get_by_text(
+            "今日入账", exact=False
+        )
+    ).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.locator("#app-workspace").evaluate(
         "el => el.scrollWidth <= el.clientWidth + 1"
@@ -327,14 +314,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
         page.screenshot(
             path=Path(output) / f"settings-{width}.png", animations="disabled"
         )
-    day.fill("1.25")
-    expect(page.get_by_role("dialog")).to_have_count(0)
-    page.get_by_role("button", name="保存设置").click()
-    preview = page.get_by_role("dialog")
-    expect(preview.get_by_text("每日上限 · ¥1.25")).to_be_visible()
-    expect(preview.get_by_text("A 股数据源", exact=False)).to_have_count(0)
-    preview.get_by_role("button", name="取消", exact=True).click()
-    day.clear()
     expect(page.get_by_role("button", name="保存设置")).not_to_be_visible()
     advanced.click()
     expect(advanced).to_have_attribute("aria-expanded", "true")
@@ -394,8 +373,21 @@ def verify(browser: Browser, width: int, height: int) -> None:
     check_size(1000, True)
     if width >= 1440:
         check_columns(dialog.locator("thead"))
+    dialog.get_by_role("button", name="调用日期").click()
+    calendar = page.get_by_role("dialog", name="调用日期（北京时间）")
+    calendar.get_by_label("开始日期").fill("2026-12-01")
+    calendar.get_by_label("结束日期").fill("2026-12-21")
+    expect(calendar.get_by_label("开始日期")).to_have_value("2026-12-01")
+    expect(calendar.get_by_label("结束日期")).to_have_value("2026-12-21")
+    calendar.get_by_role("button", name="应用").click()
+    expect(dialog.get_by_role("button", name="调用日期")).to_contain_text("2026-12-01")
+    dialog.get_by_label("任务类型").select_option("live_segment.asr")
+    dialog.get_by_label("供应商").select_option("deepseek")
     dialog.get_by_label("结算状态").select_option("unknown")
     expect(dialog.get_by_text("没有匹配的调用记录")).to_be_visible()
+    check_size(1000, True)
+    dialog.get_by_role("button", name="清除筛选").click()
+    expect(dialog.get_by_text("0.008 CNY", exact=False)).to_be_visible()
     dialog.get_by_role("button", name="关闭").click()
     page.get_by_role("button", name="更换密钥").click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
@@ -441,9 +433,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
     }""")
     advanced.click()
     expect(page.get_by_text("已限制 DeepSeek ASR", exact=False)).to_be_visible()
-    allow.click()
-    expect(allow).not_to_be_checked()
-    day.fill("1.25")
     page.get_by_role("button", name="保存设置").click()
     expect(page.get_by_role("dialog")).to_be_visible()
     check_size(400)
@@ -453,10 +442,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="放弃修改").click()
     page.get_by_role("dialog").get_by_role("button", name="放弃修改").click()
     expect(page.get_by_text("有未保存的修改")).not_to_be_visible()
-    expect(allow).to_be_checked()
-    expect(day).to_have_value("")
     assert not errors, errors
-    print(f"{width}×{height} 分区导航、自动调用、预算、更多设置、保存确认及布局通过")
+    print(f"{width}×{height} 分区导航、调用账单、更多设置、保存确认及布局通过")
     context.close()
 
 

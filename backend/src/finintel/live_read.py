@@ -261,7 +261,21 @@ class SessionView(BaseModel):
     detected_at: AwareDatetime
 
 
+class LiveTaskGroup(BaseModel):
+    kind: Literal[
+        "live_segment.asr",
+        "live_segment.correct",
+        "transcript.reading_layout",
+        "timeline.delta",
+        "live.topics",
+    ]
+    state: Literal["PENDING", "RUNNING", "PARTIAL_SUCCESS", "FAILED"]
+    count: int = Field(ge=1)
+    task_id: UUID
+
+
 class SessionDetail(SessionView):
+    task_groups: list[LiveTaskGroup] = Field(default_factory=list)
     analysis_progress: LiveAnalysisProgress | None = None
     recording_quality: RecordingQuality | None = None
     delete_blocker: str | None
@@ -623,10 +637,27 @@ def session_query(
     )
 
 
+PENDING_STATES = {
+    "PENDING",
+    "QUEUED",
+    "WAITING_DEPENDENCY",
+    "WAITING_BUDGET",
+    "WAITING_AUTH",
+    "RETRY_WAITING",
+}
+
+
 def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
     # 只在详情按内容索引读取任务状态，避免列表和快照逐场扫描所有分片。
-    states = (
-        select(func.array_agg(Task.state.distinct()))
+    # 同一次扫描保留各阶段的状态，按组返回一个可查的任务，避免传输所有分片。
+    state = case((Task.state.in_(PENDING_STATES), "PENDING"), else_=Task.state)
+    groups = (
+        select(
+            Task.kind.label("kind"),
+            state.label("state"),
+            func.count().label("count"),
+            func.min(cast(Task.id, Text)).label("task_id"),
+        )
         .where(
             Task.content_id == LiveSession.content_id,
             Task.kind.in_(
@@ -640,9 +671,11 @@ def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
                 )
             ),
         )
+        .group_by(Task.kind, state)
         .correlate(LiveSession)
-        .scalar_subquery()
+        .subquery()
     )
+    states = select(func.jsonb_agg(groups.table_valued())).scalar_subquery()
     return (
         session_query()
         .add_columns(states.label("document_states"), *quality_columns())
@@ -655,14 +688,7 @@ def document_state(states: list[str]) -> str:
     observed = set(states) - {"CANCELLED"}
     if "RUNNING" in observed:
         return "RUNNING"
-    if observed & {
-        "PENDING",
-        "QUEUED",
-        "WAITING_DEPENDENCY",
-        "WAITING_BUDGET",
-        "WAITING_AUTH",
-        "RETRY_WAITING",
-    }:
+    if observed & PENDING_STATES:
         return "PENDING"
     if "PARTIAL_SUCCESS" in observed or {"SUCCESS", "FAILED"} <= observed:
         return "PARTIAL_SUCCESS"
@@ -763,7 +789,7 @@ def _session_view(row: Any) -> SessionView:
     elif _automatic_retry_pending(view, row):
         view.recording_state = "RETRY_WAIT"
     if row.get("document_states"):
-        view.ai_state = document_state(row["document_states"])
+        view.ai_state = document_state([group["state"] for group in row["document_states"]])
     if (
         view.recording_state in ("RECORDING", "STOPPING")
         and row["run_ended"] is None
@@ -995,6 +1021,12 @@ def build_live_router(
             )
             return SessionDetail(
                 **view.model_dump(),
+                task_groups=[
+                    LiveTaskGroup.model_validate(group)
+                    for group in row.get("document_states") or []
+                    if group["kind"] != "live.summary"
+                    and group["state"] not in ("SUCCESS", "CANCELLED")
+                ],
                 delete_blocker=blocker,
                 recording_quality=quality,
                 analysis_progress=await read_progress(db, session_id, view.content_id)

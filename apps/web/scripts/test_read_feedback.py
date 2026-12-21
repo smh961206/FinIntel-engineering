@@ -95,23 +95,6 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/api/v1" + task_path: task,
         attempts_path: {"items": [], "next_cursor": None},
         "/api/v1" + creator_path: creator,
-        "/api/v1" + creator_path + "/live-ai": {
-            "revision": 0,
-            "custom": None,
-            "global_policy": {
-                "revision": 1,
-                "settings": {
-                    "asr": False,
-                    "correction": False,
-                    "reading": False,
-                    "timeline": False,
-                    "summary": False,
-                    "day_cny": "0",
-                    "month_cny": "0",
-                    "session_cny": "0",
-                },
-            },
-        },
         "/api/v1" + creator_path + "/accounts": {"items": [], "next_cursor": None},
         "/api/v1/live-sessions/" + session["id"]: session,
         "/api/v1/live-sessions/" + session["id"] + "/playback": {

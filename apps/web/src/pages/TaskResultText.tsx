@@ -1,5 +1,6 @@
 import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
-import { Fragment, useMemo, useState } from "react";
+import { Button } from "../components/ui/button";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { FileCheck2, FileText, GitCompareArrows } from "lucide-react";
 import { PanelHeading } from "../components/PanelHeader";
 import type { ApiSchemas } from "../api/client";
@@ -29,6 +30,15 @@ export function TaskResultText({
     [source, text],
   );
   const current = blocks ? view : "校对后";
+  const body = useRef<HTMLParagraphElement>(null);
+  const [position, setPosition] = useState(0);
+  const differences = blocks?.filter((block) => block.old.length || block.added.length) ?? [];
+  const active = differences[position];
+  const move = (step: number) => {
+    const next = (position + step + differences.length) % differences.length;
+    setPosition(next);
+    body.current?.querySelectorAll("[data-change]")[next]?.scrollIntoView({ block: "center" });
+  };
   const copy =
     current === "原文"
       ? (source ?? "")
@@ -64,28 +74,57 @@ export function TaskResultText({
           onBlocked={setManual}
         />
       </div>
+      {current === "差异对比" && differences.length > 0 && (
+        <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-1 border-y border-border bg-surface py-1 text-xs text-secondary">
+          <span role="status" className="tabular-nums">
+            差异 {position + 1} / {differences.length}
+          </span>
+          <div className="flex items-center gap-1">
+            {differences.length > 1 && (
+              <Button size="compact" variant="ghost" onClick={() => move(-1)}>
+                上一处
+              </Button>
+            )}
+            <Button size="compact" variant="ghost" className="text-accent" onClick={() => move(1)}>
+              {differences.length > 1 ? "下一处" : "定位差异"}
+            </Button>
+          </div>
+        </div>
+      )}
       <p
+        ref={body}
         aria-label={current === "校对后" ? label : current}
         className="whitespace-pre-wrap break-words text-[15px] leading-7 text-ink"
       >
-        {blocks
-          ? blocks.map(({ old, added, common }, index) => (
-              <Fragment key={index}>
-                {old.length > 0 &&
-                  (current === "原文" ? (
-                    old.join("")
-                  ) : current === "差异对比" ? (
-                    <del className="rounded-sm bg-danger/10 text-danger">{old.join("")}</del>
-                  ) : null)}
-                {added.length > 0 && current !== "原文" && (
-                  <ins className="rounded-sm bg-success/10 text-success no-underline">
-                    {added.join("")}
-                  </ins>
-                )}
-                {common.join("")}
-              </Fragment>
-            ))
-          : text || "结果正文为空"}
+        {current === "原文"
+          ? source
+          : blocks
+            ? blocks.map((block, index) => {
+                const { old, added, common } = block;
+                return (
+                  <Fragment key={index}>
+                    <span
+                      data-change={old.length || added.length ? "" : undefined}
+                      className={
+                        current === "差异对比" && active === block
+                          ? "rounded-sm outline outline-2 outline-offset-2 outline-accent"
+                          : undefined
+                      }
+                    >
+                      {old.length > 0 && current === "差异对比" && (
+                        <del className="rounded-sm bg-danger/10 text-danger">{old.join("")}</del>
+                      )}
+                      {added.length > 0 && (
+                        <ins className="rounded-sm bg-success/10 text-success no-underline">
+                          {added.join("")}
+                        </ins>
+                      )}
+                    </span>
+                    {common.join("")}
+                  </Fragment>
+                );
+              })
+            : text || "结果正文为空"}
         {blocks && !copy && "正文为空"}
       </p>
       <ManualCopy text={manual} close={() => setManual(null)} />

@@ -18,6 +18,12 @@ Task/Attempt、Worker、Scheduler/Recovery 骨架与本地故障注入，72 小�
 
 Task.kind 对应 DAG node，input_manifest 冻结内容/媒体/原文版本、配置、模型、prompt、词库、schema、scope、依赖、时点；动态分片/claim 子任务按确定性 key 建立。idempotency_key = canonical JSON hash(workflow_key/version, scope, node, sorted semantic input IDs/hashes, config signature, rerun_generation)；hash 不能替代精确复用校验；金额/外部请求单独 request_key。显式重跑生成新 task ID，记录 rerun_of，按冻结配置或用户显式选择最新版；不重跑无关上游、不覆写历史版本。纯复用阶段生成成功任务及产物引用，无付费调用。
 
+`Task.context.bills` 按页一次查询任务的全部尝试，经 AgentRun 和 UsageReservation 关联外部服务管理中心认可的非 Fake 配置，兼容旧 ASR 登记快照。按预算币种汇总带有真实支出标志的 UsageLedger.budget_amount，使用十进制字符串返回。待结算和待对账调用分别来自 submitted 和 unknown，未入账时金额为 null。单纯预留、释放及模拟支出不计入。重跑生成独立任务时各自计费。
+
+任务详情通过 `GET /tasks/{id}/trace` 按需读取调用、关系、执行版本或执行时间线。每页在只读事务中统计和分页，任务及关联目标沿用可见性过滤。账单与调用明细共用费用筛选规则，对账追加流水不增加请求次数。接口不返回编译后的提示词和凭据。
+
+[任务诊断与重新处理](../development/M1-08.md)沿用 TaskAttempt、TaskDependency、rerun_of_task_id、AgentRun、AgentPromptVersion 和费用流水。详情按可见性和分页读取直接关系与历史快照，不能借当前配置推算旧版本。业务页按阶段预览并在提交时核验同一基线，仍由原有调度和费用机制受理。通用 rerun 不直接重放直播或提示词测试。
+
 任务中心 `/tasks` 与 `/tasks/{id}` 通过可缺省的 `Task.context` 提供只读业务展示：关联内容标题、博主名称、原直播平台及可见场次 ID、已登记的处理范围、允许展示的结果摘要和模拟结果标志。查询按页批量读取，搜索可匹配中文业务类型、博主及内容标题。分片范围源自已冻结输入或同内容真实逐字稿分片，缺失输入时返回空值；实际产出使用允许展示的计数、明确的空结果及冻结结果文本。针对 ASR、校对、阶段报告的单一文本版本，列表批量读取最多 160 字前缀，详情读取 Task.result_manifest 中登记的准确 DocumentVersion，核对 Document.content_id、文档类型及 Schema。校对详情从该版本的 raw_asr 输入关系读取原稿，并白名单投影已采纳修改的原词、替换词及理由；不使用当前文档版本。可缺省字段兼容旧版与缺失结果。不暴露完整 manifest 或凭证，不影响执行、重跑、费用和结果晋升。
 
 DAG 定义采用 `requires` 边，`join=success` 要求所有必要依赖 SUCCESS（或经验证的复用）；`terminal_available` 在所有必要子任务达到终态或到达 checkpoint deadline 后释放，必须检查可用输入并生成缺失清单。PARTIAL_SUCCESS 不自动等同 SUCCESS。若无可用原文/必要输入缺失则失败或阻塞；不能用空数组伪装完成。动态 fanout 先持久化子任务集合、随后 seal barrier；空可选集合明确记录 no-op。barrier 不占 Worker 等待槽，Scheduler 检查 `workflow_barriers` 后投递下游。迟到分片/核验生成新修订 workflow，旧 barrier 和版本保持不变；多次迟到合并待处理批次，避免修订风暴。全局依赖图创建时验证无环，扩展子节点前再验证依赖合法性。
@@ -90,6 +96,8 @@ M0-03/M0-04。任何不可执行状态不应由伪造数据补足。
 
 [ADR-169](../adr/ADR-169.md) 允许同场文字处理按授权自动绑定。自动分段尾窗等待录制封存、最新清单派发和 ASR 终态，重启重建内存进度，继续以业务 Task、版本、费用和原始证据为准。
 
-## 直播自动处理（ADR-173，修订 ADR-170）
+## 直播自动处理（ADR-179）
 
-长期 Worker 使用博主独立配置或当前全局默认值。各阶段按连续启用起点选择新场次，活动场次优先，关场分页补偿。扫描、单场准入和预留都核对档案、平台账号、直播监控、已核验房间和场次归属。预留事务持全局共享锁并按博主串行复查单场和跨平台日月用量，记录配置来源、版本和金额。未知费用先对账，正常预算等待复用调度恢复。平台录制链路不依赖此配置。详情见[长期处理与验证](../development/M1-03/account-live-ai.md)。
+长期 Worker 启动后按标准五阶段扫描，优先在播、关场分页补偿。首次生效时间持久化，历史已结束场次仅延续原授权阶段。扫描、单场准入和费用登记均核对档案、平台账号、直播监控、已核验房间和场次归属。按请求键登记估算，原子更新账期，结算追加流水。正式任务不比较金额上限，未知费用先对账。录制不依赖处理结果。
+
+按 ADR-182，长期校对的每轮扫描数量只控制单轮工作量。常规校对、语义分段、主题和总结均不受单场累计次数限制。保留单任务重试、模型并发、超时与未知费用对账。

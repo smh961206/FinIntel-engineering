@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.errors import AIError
-from finintel.ai.service_policy import external_admission, policies_lock, read_policy
+from finintel.ai.service_policy import external_admission
 from finintel.db.invariants import release_unsubmitted_reservation, reserve_budget
 from finintel.db.models import (
     AgentRun,
@@ -26,7 +26,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
-from finintel.live_policy import check_creator_budget
+from finintel.live_policy import check_creator_access
 
 BUSINESS_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
@@ -197,10 +197,6 @@ class BudgetService:
             day, month = await self._ensure_periods(uow.session, at=moment)
             if admission is not None:
                 reason = admission.blocked_reason
-                if self.limits.currency != "CNY" and (
-                    admission.daily_limit is not None or admission.monthly_limit is not None
-                ):
-                    reason = "external_budget_currency_mismatch"
                 if reason is not None:
                     snapshot = _snapshot(day, month)
                     await uow.commit()
@@ -212,24 +208,23 @@ class BudgetService:
                         reason,
                     )
             creator_snapshot = None
-            if scope is not None:
-                content_id, cap = scope[:2]
-                if self.account_mode:
-                    decision = await check_creator_budget(
-                        uow.session, content_id, kind, amount, day.id, month.id
+            if scope is not None and self.account_mode:
+                decision = await check_creator_access(uow.session, scope[0], kind)
+                if isinstance(decision, str):
+                    snapshot = _snapshot(day, month)
+                    await uow.commit()
+                    return BudgetWaiting(
+                        max(Decimal(0), snapshot.day_available),
+                        max(Decimal(0), snapshot.month_available),
+                        amount,
+                        self.limits.currency,
+                        decision,
                     )
-                    if isinstance(decision, str):
-                        snapshot = _snapshot(day, month)
-                        await uow.commit()
-                        return BudgetWaiting(
-                            max(Decimal(0), snapshot.day_available),
-                            max(Decimal(0), snapshot.month_available),
-                            amount,
-                            self.limits.currency,
-                            decision,
-                        )
-                    creator_snapshot = decision.model_dump(mode="json")
-                # 按整场次累计预留上界，跨日/月与未知费用均不能增加授权额度。
+                creator_snapshot = decision.model_dump(mode="json")
+            if scope is not None and not self.account_mode:
+                # 只有显式试用按场次核对金额与次数上限。
+                cap = scope[1]
+                content_id = scope[0]
                 total, calls = (
                     await uow.session.execute(
                         select(
@@ -278,31 +273,18 @@ class BudgetService:
                 month_budget_id=month.id,
                 amount=amount,
                 currency=self.limits.currency,
-                daily_cap=admission.daily_limit if admission is not None else None,
-                monthly_cap=admission.monthly_limit if admission is not None else None,
+                enforce_limits=not self.account_mode and (admission is None or scope is not None),
             )
             if reservation is None:
                 snapshot = _snapshot(day, month)
                 day_available = snapshot.day_available
                 month_available = snapshot.month_available
-                if admission is not None and admission.daily_limit is not None:
-                    day_available = min(
-                        day_available,
-                        admission.daily_limit - snapshot.day_reserved - snapshot.day_spent,
-                    )
-                if admission is not None and admission.monthly_limit is not None:
-                    month_available = min(
-                        month_available,
-                        admission.monthly_limit - snapshot.month_reserved - snapshot.month_spent,
-                    )
                 awaiting = BudgetWaiting(
                     day_available=max(Decimal("0"), day_available),
                     month_available=max(Decimal("0"), month_available),
                     requested_amount=amount,
                     currency=self.limits.currency,
-                    reason=("system_day_limit" if day_available < amount else "system_month_limit")
-                    if self.account_mode
-                    else "daily_or_monthly_limit",
+                    reason="daily_or_monthly_limit",
                 )
                 await uow.commit()
                 return awaiting
@@ -559,12 +541,6 @@ class BudgetService:
         day_start, day_end = _day_bounds(at)
         month_start, month_end = _month_bounds(at)
         daily, monthly = self.limits.daily_limit, self.limits.monthly_limit
-        if self.account_mode:
-            # 与策略发布串行，跨账期和重启也只使用已发布的系统总额。
-            await policies_lock(session)
-            policy = (await read_policy(session)).policy
-            daily = policy.daily_limit or Decimal(0)
-            monthly = policy.monthly_limit or Decimal(0)
         rows = (
             ("day", day_start, day_end, daily),
             ("month", month_start, month_end, monthly),

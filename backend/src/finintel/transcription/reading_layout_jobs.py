@@ -221,6 +221,7 @@ async def scan_reading_layouts(
     after: UUID | None,
     *,
     correction: CorrectionPilot | None = None,
+    account_mode: bool = False,
     completed_manifests: dict[UUID, str] | None = None,
 ) -> UUID | None:
     """Each approved live window waits for following context; closing flushes the tail."""
@@ -231,7 +232,7 @@ async def scan_reading_layouts(
         content_id = live.content_id
         await _authorize(db, content_id, pilot)
         paired = correction if correction and correction.session_id == live.id else None
-        can_schedule: bool | None = None
+        can_schedule: bool | None = True if account_mode else None
         ended = live.ended_at is not None
         if ended and completed_manifests is not None:
             ended = live.state in ("CLOSED", "INTERRUPTED") and await audio_drained(

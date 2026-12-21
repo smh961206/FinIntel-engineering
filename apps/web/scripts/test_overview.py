@@ -197,19 +197,13 @@ def verify(
     )
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert page.locator("main").evaluate("n => n.scrollWidth <= n.clientWidth")
+    expect(page.get_by_test_id("overview-page").get_by_role("searchbox")).to_have_count(0)
     if not empty:
-        search = page.get_by_role("searchbox", name="搜索总览")
-        search.fill("价值投资")
-        expect(feed.get_by_text("价值投资研究", exact=True)).to_be_visible()
-        expect(live).to_have_count(0)
-        search.fill("抖音 录制失败 07:00")
-        expect(history_row).to_be_visible()
-        expect(feed.get_by_text("价值投资研究", exact=True)).to_have_count(0)
-        page.get_by_role("button", name="清空搜索").click()
         page.get_by_role("button", name="B站", exact=True).click()
         expect(feed.get_by_text("价值投资研究", exact=True)).to_be_visible()
         expect(feed.get_by_text("市场研判")).to_have_count(0)
-        expect(live.get_by_text("海风说财经")).to_have_count(0)
+        expect(active_row).to_be_visible()
+        expect(fallback).to_be_visible()
         feed.get_by_role("link", name="查看全部", exact=True).click()
         records = page.get_by_role("region", name="全部直播记录")
         row = records.get_by_role("link", name="市场研判", exact=False)
@@ -229,7 +223,7 @@ def verify(
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not errors, errors
     context.close()
-    print(width, "空状态" if empty else "直播、近期直播、搜索和筛选通过")
+    print(width, "空状态" if empty else "直播、近期直播和筛选隔离通过")
 
 
 if __name__ == "__main__":

@@ -1,15 +1,16 @@
 """Local external-service inventory, policy publishing and redacted usage history."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import yaml
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -62,10 +63,13 @@ from finintel.db.models import (
     UsageLedger,
     UsageReservation,
 )
+from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.runtime.api import Dependency
 from finintel.runtime.models import BudgetDTO
+from finintel.runtime.service import TASK_KIND_LABELS
 from finintel.runtime.snapshot import SnapshotService
+from finintel.search import contains, search_terms
 from finintel.secret_store.crypto import CredentialCipher
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -149,7 +153,6 @@ class ExternalServicesState(BaseModel):
     providers: list[ServiceRegistration]
     published: PolicyVersion
     budget: BudgetDTO
-    recent_usage: list[ServiceUsage]
 
 
 class PolicyHistory(BaseModel):
@@ -233,48 +236,124 @@ async def validate_references(db: AsyncSession, policy: ServicePolicy) -> None:
             raise HTTPException(422, "存在无效的博主或直播场次编号")
 
 
-async def recent_usage(db: AsyncSession) -> list[ServiceUsage]:
-    actual = (
-        select(func.sum(UsageLedger.budget_amount))
-        .where(
-            UsageLedger.reservation_id == UsageReservation.id,
-            UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True),
+class ExternalServiceUsagePage(BaseModel):
+    items: list[ServiceUsage]
+    total_count: int = Field(ge=0)
+    next_cursor: str | None
+
+
+class UsageFilters(BaseModel):
+    date_from: date | None = None
+    date_to: date | None = None
+    provider: str | None = Field(None, max_length=128)
+    task_kind: str | None = Field(None, max_length=128)
+    state: Literal["reserved", "submitted", "unknown", "settled", "released"] | None = None
+    q: str | None = Field(None, max_length=120)
+    cursor: str | None = Field(None, max_length=128)
+    limit: int = Field(10, ge=1, le=100)
+
+
+async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalServiceUsagePage:
+    if filters.date_from and filters.date_to and filters.date_from > filters.date_to:
+        raise HTTPException(422, "开始日期不能晚于结束日期")
+    cursor = None
+    if filters.cursor is not None:
+        try:
+            stamp, identifier = filters.cursor.split("|")
+            at = datetime.fromisoformat(stamp)
+            if at.tzinfo is None:
+                raise ValueError
+            cursor = (at.astimezone(UTC), UUID(identifier))
+        except (ValueError, OverflowError) as error:
+            raise HTTPException(422, "调用记录游标无效") from error
+
+    # 先按调用汇总真实入账，避免一笔多条流水重复计数或逐条扫描整张账本。
+    billed = (
+        select(
+            UsageLedger.reservation_id, func.sum(UsageLedger.budget_amount).label("actual_amount")
         )
-        .correlate(UsageReservation)
-        .scalar_subquery()
+        .where(UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True))
+        .group_by(UsageLedger.reservation_id)
+        .subquery()
     )
-    # Only reservations of registered external (non-Fake) adapters are shown.
+    query = (
+        select(
+            UsageReservation.id.label("reservation_id"),
+            ProviderConfig.provider,
+            ProviderConfig.model_id,
+            Task.kind.label("task_kind"),
+            Creator.name.label("creator_name"),
+            UsageReservation.state,
+            UsageReservation.estimated_amount,
+            billed.c.actual_amount,
+            BudgetPeriod.currency,
+            UsageReservation.created_at,
+        )
+        .select_from(UsageReservation)
+        .outerjoin(billed, billed.c.reservation_id == UsageReservation.id)
+        .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
+        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+        .join(ProviderConfig, registered_provider_join())
+        .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .outerjoin(Task, Task.id == TaskAttempt.task_id)
+        .outerjoin(Content, Content.id == Task.content_id)
+        .outerjoin(Creator, Creator.id == Content.creator_id)
+        .where(ProviderConfig.provider != "fake")
+        .where(AgentRun.model_snapshot["simulated"].as_boolean().is_not(True))
+        .where(or_(UsageReservation.state != "settled", billed.c.reservation_id.is_not(None)))
+    )
+    zone = ZoneInfo("Asia/Shanghai")
+    if filters.date_from:
+        query = query.where(
+            UsageReservation.created_at >= datetime.combine(filters.date_from, time.min, zone)
+        )
+    if filters.date_to and filters.date_to < date.max:
+        end = datetime.combine(filters.date_to + timedelta(days=1), time.min, zone)
+        query = query.where(UsageReservation.created_at < end)
+    if filters.provider:
+        query = query.where(ProviderConfig.provider == filters.provider)
+    if filters.state:
+        query = query.where(UsageReservation.state == filters.state)
+    if filters.task_kind:
+        query = query.where(Task.kind == filters.task_kind)
+    labels = {
+        **TASK_KIND_LABELS,
+        "live_segment.asr": "实时语音识别 直播音频转写",
+        "live_segment.correct": "自动校对 直播逐字稿校对",
+    }
+    providers = {"hithink": "同花顺", "longbridge": "长桥"}
+    for term in search_terms(filters.q):
+        query = query.where(
+            or_(
+                contains(ProviderConfig.provider, term),
+                contains(ProviderConfig.model_id, term),
+                contains(Creator.name, term),
+                contains(Task.kind, term),
+                Task.kind.in_([k for k, v in labels.items() if term.lower() in v.lower()]),
+                ProviderConfig.provider.in_([k for k, v in providers.items() if term in v]),
+            )
+        )
+    await page_snapshot(db)
+    total = await count_matches(db, query)
+    if cursor:
+        query = query.where(tuple_(UsageReservation.created_at, UsageReservation.id) < cursor)
     rows = (
         (
             await db.execute(
-                select(
-                    UsageReservation.id.label("reservation_id"),
-                    ProviderConfig.provider,
-                    ProviderConfig.model_id,
-                    Task.kind.label("task_kind"),
-                    Creator.name.label("creator_name"),
-                    UsageReservation.state,
-                    UsageReservation.estimated_amount,
-                    actual.label("actual_amount"),
-                    BudgetPeriod.currency,
-                    UsageReservation.created_at,
-                )
-                .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
-                .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                .join(ProviderConfig, registered_provider_join())
-                .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                .outerjoin(Task, Task.id == TaskAttempt.task_id)
-                .outerjoin(Content, Content.id == Task.content_id)
-                .outerjoin(Creator, Creator.id == Content.creator_id)
-                .where(ProviderConfig.provider != "fake")
-                .order_by(UsageReservation.created_at.desc(), UsageReservation.id.desc())
-                .limit(50)
+                query.order_by(
+                    UsageReservation.created_at.desc(), UsageReservation.id.desc()
+                ).limit(filters.limit + 1)
             )
         )
         .mappings()
         .all()
     )
-    return [ServiceUsage.model_validate(row) for row in rows]
+    items = [ServiceUsage.model_validate(row) for row in rows[: filters.limit]]
+    following = None
+    if len(rows) > filters.limit:
+        last = items[-1]
+        following = f"{last.created_at.isoformat()}|{last.reservation_id}"
+    return ExternalServiceUsagePage(items=items, total_count=total, next_cursor=following)
 
 
 async def credential_receipt(
@@ -345,8 +424,12 @@ def build_service_admin_router(
                 providers=[provider_view(row) for row in rows],
                 published=published,
                 budget=await SnapshotService._budget(db),
-                recent_usage=await recent_usage(db),
             )
+
+    @router.get("/external-services/usage", operation_id="listExternalServiceUsage")
+    async def list_usage(filters: Annotated[UsageFilters, Query()]) -> ExternalServiceUsagePage:
+        async with database.session() as db:
+            return await usage_page(db, filters)
 
     @router.get("/external-services/financial-credentials", operation_id="getFinancialCredentials")
     async def get_financial_credentials() -> list[FinancialCredentialState]:

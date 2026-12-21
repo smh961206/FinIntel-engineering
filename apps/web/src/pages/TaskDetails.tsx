@@ -1,3 +1,8 @@
+import { usePlatformAuthPanel } from "../components/platformAuthContext";
+import { Button } from "../components/ui/button";
+import { needsReconciliation, safeErrorCode, taskGuidance, visibleSession } from "./taskGuidance";
+import { TaskTrace } from "./TaskTrace";
+import { taskBill } from "./taskBill";
 import { Link } from "react-router-dom";
 import { TaskResultText } from "./TaskResultText";
 import { Pagination } from "../components/Pagination";
@@ -18,7 +23,7 @@ import {
   ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
 import { RowSkeletons } from "../components/Loading";
@@ -29,6 +34,7 @@ import { cn, formatBeijingTime } from "../lib/utils";
 import {
   compactTaskSummary,
   safeResultUrl,
+  taskPlatform,
   taskProgressLabel,
   taskStatusInfo,
 } from "./taskPresentation";
@@ -73,7 +79,7 @@ function CopyableReference({ label, value }: { label: string; value: string }) {
 
 function TaskContent({ task }: { task: Task }) {
   const context = task.context;
-  const session = context?.live_session_id;
+  const session = visibleSession(task);
   const title = context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
   if (!session && !title && !context?.scope) return null;
   return (
@@ -98,7 +104,7 @@ function TaskContent({ task }: { task: Task }) {
       {context?.scope && (
         <span className="min-w-0 text-xs tabular-nums text-secondary">{context.scope}</span>
       )}
-      {session && context.playback_start_ms != null && (
+      {session && context?.playback_start_ms != null && (
         <Link
           className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
           to={`/live/${session}`}
@@ -123,11 +129,58 @@ interface ExecutionProps {
   latest: Attempt | undefined;
 }
 
+function TaskAdvice({ task, error }: { task: Task; error: string | null }) {
+  const { setPanel } = usePlatformAuthPanel();
+  const guidance = taskGuidance(task, error);
+  if (!guidance) return null;
+  const { destination, advice } = guidance;
+  const session = visibleSession(task);
+  const path =
+    destination === "外部服务"
+      ? "/settings/providers"
+      : destination === "提示词工程"
+        ? "/prompts"
+        : destination === "直播详情" && session
+          ? "/live/" + session
+          : null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+      <p className="min-w-0 flex-1 basis-64 break-words text-sm leading-6 text-secondary">
+        <span className="mr-2 font-medium text-ink">处理建议</span>
+        {advice}
+      </p>
+      {destination === "平台授权" ? (
+        <Button
+          type="button"
+          size="compact"
+          aria-haspopup="dialog"
+          onClick={() => setPanel(task.context?.platform ?? taskPlatform(task.kind) ?? "all")}
+        >
+          前往处理 · 平台授权
+          <ArrowUpRight aria-hidden />
+        </Button>
+      ) : (
+        path && (
+          <Button size="compact" asChild>
+            <Link to={path}>
+              前往处理 · {destination}
+              <ArrowUpRight aria-hidden />
+            </Link>
+          </Button>
+        )
+      )}
+    </div>
+  );
+}
+
 function TaskStatus({ task, latest }: ExecutionProps) {
-  const { terminal, failed, retry, reconcile, reason, controlled, title } = taskStatusInfo(task);
-  const error = (failed || retry) && latest?.error_code;
+  const error = safeErrorCode(latest?.error_code);
+  const { terminal, failed, retry, reconcile, reason, controlled, title } = taskStatusInfo(
+    task,
+    error,
+  );
   const missing = task.missing_inputs.length > 0;
-  const waiting = task.state.startsWith("WAITING_") || retry || missing;
+  const waiting = task.state.startsWith("WAITING_") || retry || missing || reconcile;
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
   const showProgress = percent !== null && (!terminal || percent < 100);
   const working = task.state === "RUNNING" && !controlled;
@@ -186,40 +239,43 @@ function TaskStatus({ task, latest }: ExecutionProps) {
             最早重试时间：{formatBeijingTime(task.available_at)}
           </p>
         )}
-        {failed && !reason && !error && !missing && <p>未记录具体原因，请检查执行记录。</p>}
+        {failed && !reason && !error && !missing && !reconcile && <p>未记录具体原因。</p>}
       </div>
+      {task.state !== "SUCCESS" && <TaskAdvice task={task} error={error} />}
     </section>
   );
 }
 
 function TaskSummary({ task, latest }: ExecutionProps) {
   const elapsed = latest && duration(latest);
+  const bill = taskBill(task);
   return (
-    <section className="surface-panel min-w-0" aria-label="执行概况">
-      <PanelTitle icon={Activity} title="执行概况" />
-      <dl className="space-y-3 p-4 text-sm tabular-nums">
-        {elapsed && (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-            <dt className="text-secondary">{task.attempt_no > 1 ? "最近一次耗时" : "执行耗时"}</dt>
-            <dd className="text-lg font-semibold text-ink">{elapsed}</dd>
-          </div>
-        )}
+    <section className="min-w-0 space-y-3" aria-label="执行概况">
+      <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs tabular-nums text-secondary">
         {[
+          [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", elapsed],
+          ["账单金额", bill],
           ["尝试次数", task.attempt_no ? `${task.attempt_no} 次` : "尚未开始"],
-          ["开始时间", latest?.started_at && formatBeijingTime(latest.started_at)],
-          ["结束时间", latest?.ended_at && formatBeijingTime(latest.ended_at)],
-          ["最近更新", latest?.ended_at !== task.updated_at && formatBeijingTime(task.updated_at)],
+          [
+            "最近更新",
+            (!latest?.ended_at ||
+              formatBeijingTime(latest.ended_at) !== formatBeijingTime(task.updated_at)) &&
+              formatBeijingTime(task.updated_at),
+          ],
           ["可调度时间", task.state === "QUEUED" && formatBeijingTime(task.available_at)],
         ].map(
           ([label, value]) =>
             value && (
-              <div key={String(label)} className="flex flex-wrap justify-between gap-x-2 gap-y-1">
-                <dt className="text-secondary">{label}</dt>
-                <dd className="font-medium text-ink">{value}</dd>
+              <div key={String(label)} className="flex min-w-0 items-baseline gap-1.5">
+                <dt className="shrink-0">{label}</dt>
+                <dd className="min-w-0 break-words font-medium text-ink">{value}</dd>
               </div>
             ),
         )}
       </dl>
+      {task.state === "SUCCESS" && needsReconciliation(task) && (
+        <TaskAdvice task={task} error={null} />
+      )}
     </section>
   );
 }
@@ -234,6 +290,7 @@ const attemptLabels: Record<string, string> = {
 };
 
 function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: boolean }) {
+  const code = safeErrorCode(attempt.error_code);
   const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
   return (
     <details className="group min-w-0">
@@ -267,10 +324,8 @@ function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: 
               )}
               {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
             </span>
-            {attempt.error_code && (
-              <span className="block break-all font-mono text-xs text-danger">
-                错误码 {attempt.error_code}
-              </span>
+            {code && (
+              <span className="block break-all font-mono text-xs text-danger">错误码 {code}</span>
             )}
           </span>
         )}
@@ -322,7 +377,20 @@ function ExecutionHistory({
   const pagination = useCursorPagination("task.attempts.page", task.id, history);
   const attempts = cursorPageItems(history.data?.pages ?? [], pagination.page);
   const singlePage = history.isSuccess && !history.hasNextPage && history.data.pages.length === 1;
-  if (singlePage && !attempts.length) return null;
+  const timeline = (
+    <TaskTrace
+      key={task.id}
+      id={task.id}
+      section="timeline"
+      phase={task.state + "/" + String(task.attempt_no)}
+    />
+  );
+  if (singlePage && !attempts.length)
+    return (
+      <section aria-label="执行记录" className="surface-panel">
+        {timeline}
+      </section>
+    );
   const first = attempts[0];
   if (
     singlePage &&
@@ -337,6 +405,7 @@ function ExecutionHistory({
       <section aria-label="执行记录" className="surface-panel relative overflow-clip">
         <RefreshLine active={history.isRefetching} />
         <AttemptRow attempt={first} compact />
+        {timeline}
       </section>
     );
   }
@@ -347,6 +416,7 @@ function ExecutionHistory({
     >
       <RefreshLine active={history.isRefetching} />
       <PanelTitle icon={History} title="执行记录" />
+      {timeline}
       {history.isPending ? (
         <RowSkeletons label="正在读取执行记录" layout="history" />
       ) : (
@@ -398,15 +468,17 @@ function TaskOutputs({ task }: { task: Task }) {
         ? compactTaskSummary(task.context.result_summary)
         : null;
   const editPage = usePagination(edits ?? [], "task.edits.page", task.id, 10);
-  const versionPage = usePagination(
-    versions.map((id, index) => ({ id, index })),
-    "task.outputs.page",
-    task.id,
-    10,
-  );
+  const [showEdits, setShowEdits] = useState(false);
   const body = result || task.context?.result_preview;
   const empty = !body && !versions.length && !resultUrl && !summary;
-  if (empty && task.state !== "SUCCESS") return null;
+  if (empty) {
+    if (task.state !== "SUCCESS") return null;
+    return (
+      <p aria-label="实际处理结果" className="text-sm text-muted">
+        暂无可展示的结果
+      </p>
+    );
+  }
   return (
     <section
       className="surface-panel flex min-w-0 flex-1 flex-col overflow-clip"
@@ -417,15 +489,22 @@ function TaskOutputs({ task }: { task: Task }) {
         title={resultTitles[task.kind] ?? "处理结果"}
         summary={
           <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-            {body && summary && (
-              <Badge
-                className={cn(
-                  "break-words font-medium",
-                  edits?.length && "border-accent/20 bg-accent-soft text-accent",
-                )}
+            {edits?.length ? (
+              <Button
+                variant="ghost"
+                size="compact"
+                aria-expanded={showEdits}
+                onClick={() => setShowEdits(!showEdits)}
+                className="text-accent"
               >
                 {summary}
-              </Badge>
+                <ChevronDown
+                  aria-hidden
+                  className={cn("transition-transform", showEdits && "rotate-180")}
+                />
+              </Button>
+            ) : (
+              body && summary && <Badge>{summary}</Badge>
             )}
             {resultUrl && (
               <a
@@ -441,6 +520,11 @@ function TaskOutputs({ task }: { task: Task }) {
         }
       />
       <div className="flex-1 space-y-4 p-4 text-sm empty:hidden">
+        {!body && !summary && versions.length > 0 && (
+          <p className="text-secondary">
+            已登记 {versions.length} 个结果版本，可在更多详情中查看。
+          </p>
+        )}
         {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
         {result && (
           <div className="space-y-4">
@@ -455,7 +539,7 @@ function TaskOutputs({ task }: { task: Task }) {
                     : "结果正文"
               }
             />
-            {edits && edits.length > 0 && (
+            {showEdits && edits && edits.length > 0 && (
               <div className="border-t border-border pt-4">
                 <PanelHeading as="h3" icon={FilePenLine} className="mb-2 text-sm">
                   修改明细
@@ -485,34 +569,44 @@ function TaskOutputs({ task }: { task: Task }) {
             {task.context.result_preview}
           </p>
         )}
-        {empty && <p className="text-secondary">该任务未登记可展示的结果。</p>}
-        {versions.length > 0 && (
-          <details className="group/versions border-t border-border first:border-0 first:[&>summary]:pt-0">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 pt-3 text-xs font-medium text-secondary">
-              <PanelHeading as="span" icon={Files}>
-                结果版本（{versions.length} 个）
-              </PanelHeading>
-              <ChevronDown
-                aria-hidden
-                className="size-4 transition-transform group-open/versions:rotate-180"
-              />
-            </summary>
-            <ul className="mt-2 space-y-2">
-              {versionPage.items.map(({ id, index }) => (
-                <li
-                  key={id}
-                  className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-secondary"
-                >
-                  <span>版本 {index + 1}</span>
-                  <CopyableReference label={`结果版本 ${index + 1} ID`} value={id} />
-                </li>
-              ))}
-            </ul>
-            <Pagination sticky {...versionPage.controls} />
-          </details>
-        )}
       </div>
     </section>
+  );
+}
+
+function ResultVersions({ task }: { task: Task }) {
+  const versions = task.result_version_ids;
+  const versionPage = usePagination(
+    versions.map((id, index) => ({ id, index })),
+    "task.outputs.page",
+    task.id,
+    10,
+  );
+  if (!versions.length) return null;
+  return (
+    <details className="group/versions surface-panel px-4 pb-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 pt-4 text-xs font-medium text-secondary">
+        <PanelHeading as="span" icon={Files}>
+          结果版本（{versions.length} 个）
+        </PanelHeading>
+        <ChevronDown
+          aria-hidden
+          className="size-4 transition-transform group-open/versions:rotate-180"
+        />
+      </summary>
+      <ul className="mt-2 space-y-2">
+        {versionPage.items.map(({ id, index }) => (
+          <li
+            key={id}
+            className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-secondary"
+          >
+            <span>版本 {index + 1}</span>
+            <CopyableReference label={`结果版本 ${index + 1} ID`} value={id} />
+          </li>
+        ))}
+      </ul>
+      <Pagination sticky {...versionPage.controls} />
+    </details>
   );
 }
 
@@ -552,10 +646,6 @@ function TaskTechnical({ task }: { task: Task }) {
           <dd>第 {task.revision} 版</dd>
         </div>
         <div>
-          <dt>允许取消</dt>
-          <dd>{task.cancel_allowed ? "是" : "否"}</dd>
-        </div>
-        <div>
           <dt>状态码</dt>
           <dd className="font-mono">{task.state}</dd>
         </div>
@@ -569,20 +659,41 @@ export function TaskPanels({ task }: { task: Task }) {
   const latest = history.data?.pages[0]?.items.find(
     (attempt) => attempt.attempt_no === task.attempt_no,
   );
+  const more = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (history.isError && more.current) more.current.open = true;
+  }, [history.isError]);
   return (
     <div className="space-y-4">
       <TaskContent task={task} />
-      <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,7fr)_minmax(19rem,3fr)]">
-        <div className="min-w-0 space-y-4">
-          <TaskStatus task={task} latest={latest} />
-          <TaskOutputs task={task} />
+      <TaskStatus task={task} latest={latest} />
+      <TaskOutputs task={task} />
+      <TaskSummary task={task} latest={latest} />
+      <details className="group/more border-t border-border" ref={more}>
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-3 text-sm font-medium text-secondary hover:text-accent">
+          更多详情
+          <ChevronDown
+            aria-hidden
+            className="size-4 transition-transform group-open/more:rotate-180"
+          />
+        </summary>
+        <div className="grid min-w-0 grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
+          <div className="min-w-0 space-y-3">
+            <ExecutionHistory history={history} task={task} />
+            <div className="surface-panel">
+              <TaskTrace id={task.id} section="calls" />
+            </div>
+          </div>
+          <div className="min-w-0 space-y-3">
+            <ResultVersions task={task} />
+            <div className="surface-panel min-w-0 divide-y divide-border">
+              <TaskTrace id={task.id} section="relations" />
+              <TaskTrace id={task.id} section="versions" />
+            </div>
+            <TaskTechnical task={task} />
+          </div>
         </div>
-        <div className="min-w-0 space-y-3">
-          <TaskSummary task={task} latest={latest} />
-          <ExecutionHistory history={history} task={task} />
-          <TaskTechnical task={task} />
-        </div>
-      </div>
+      </details>
     </div>
   );
 }

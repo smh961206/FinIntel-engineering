@@ -1683,6 +1683,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按需读取可见任务的调用、关联、冻结版本或执行时间线 */
+        get: operations["getTaskTrace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/attempts": {
         parameters: {
             query?: never;
@@ -2088,42 +2105,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/settings/live-ai": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 读取直播自动处理全局默认配置 */
-        get: operations["getGlobalLiveAI"];
-        /** 保存直播自动处理全局默认配置 */
-        put: operations["putGlobalLiveAI"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/creators/{creator_id}/live-ai": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 读取直播自动处理博主配置与继承来源 */
-        get: operations["getCreatorLiveAI"];
-        /** 保存直播自动处理博主配置与继承来源 */
-        put: operations["putCreatorLiveAI"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/settings/{key}": {
         parameters: {
             query?: never;
@@ -2310,6 +2291,23 @@ export interface paths {
         };
         /** getExternalServices */
         get: operations["getExternalServices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/external-services/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按调用时间倒序分页查询全部真实服务记录，起止日期均含当日（北京时间） */
+        get: operations["listExternalServiceUsage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2601,35 +2599,6 @@ export interface components {
             name: string;
             /** @default true */
             active: boolean;
-        };
-        /** @description 每位博主的五阶段合计上限。summary_reserve_cny 缺省为 0，仅在下播总结开启时可为正，必须小于单场金额，供下播重建与总结共用。单场分别计算，日月跨平台共享。启用转写须设置三个正数，校对、分段、实时主题和下播总结均依赖转写。 */
-        LiveAISettings: {
-            asr: boolean;
-            correction: boolean;
-            reading: boolean;
-            /** @default false */
-            timeline: boolean;
-            /** @default false */
-            summary: boolean;
-            session_cny: string;
-            day_cny: string;
-            month_cny: string;
-            summary_reserve_cny?: string;
-        };
-        GlobalLiveAI: {
-            revision: number;
-            settings: components["schemas"]["LiveAISettings"];
-        };
-        CreatorLiveAI: {
-            revision: number;
-            global_policy: components["schemas"]["GlobalLiveAI"];
-            /** @description null 表示继承全局，否则完整覆盖此博主的直播处理配置。 */
-            custom: components["schemas"]["LiveAISettings"] | null;
-        };
-        CreatorLiveAIWrite: {
-            global_revision: number;
-            /** @description null 表示继承全局，否则完整覆盖此博主的直播处理配置。 */
-            custom: components["schemas"]["LiveAISettings"] | null;
         };
         Account: {
             /** @description 博主账号列表，限定当前绑定。非空文本说明当前阻止删除的原因，null 表示可确认，提交时重新检查。 */
@@ -3001,7 +2970,21 @@ export interface components {
             /** Format: uuid */
             task_id: string | null;
         };
+        LiveTaskGroup: {
+            /** @enum {string} */
+            kind: "live_segment.asr" | "live_segment.correct" | "transcript.reading_layout" | "timeline.delta" | "live.topics";
+            /** @enum {string} */
+            state: "PENDING" | "RUNNING" | "PARTIAL_SUCCESS" | "FAILED";
+            count: number;
+            /**
+             * Format: uuid
+             * @description 该组中的一个任务，供查看原因及可用操作。
+             */
+            task_id: string;
+        };
         LiveSession: {
+            /** @description 仅详情返回逐字稿和时间轴任务，按类型与处理状态分组，省略成功和取消。 */
+            task_groups?: components["schemas"]["LiveTaskGroup"][];
             analysis_progress?: components["schemas"]["LiveAnalysisProgress"] | null;
             recording_quality?: components["schemas"]["RecordingQuality"] | null;
             /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
@@ -3340,7 +3323,87 @@ export interface components {
             missing_inputs: string[];
             cancel_allowed: boolean;
         };
+        TaskCall: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            run_id: string;
+            attempt_no: number;
+            /** Format: date-time */
+            created_at: string;
+            provider: string;
+            model_id: string | null;
+            service: string;
+            tool: string | null;
+            /** @enum {unknown} */
+            state: "submitted" | "unknown" | "settled";
+            amount: string | null;
+            currency: string;
+            estimated: boolean;
+            input_tokens: number | null;
+            output_tokens: number | null;
+            audio_seconds: string | null;
+            pages: number | null;
+            model_version: string | null;
+        };
+        TaskRelation: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            state: components["schemas"]["Task"]["state"];
+            /** @enum {unknown} */
+            relation: "upstream" | "downstream" | "original" | "rerun";
+        };
+        TaskPrompt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            template_id: string;
+            code: string;
+            revision: number;
+        };
+        TaskRun: {
+            /** Format: uuid */
+            id: string;
+            attempt_no: number;
+            /** Format: date-time */
+            created_at: string;
+            scene: string;
+            provider: string | null;
+            model_id: string | null;
+            config_version: string | null;
+            runtime_revision: number | null;
+            simulated: boolean | null;
+            model_versions: string[];
+            prompts: components["schemas"]["TaskPrompt"][];
+        };
+        TaskTimelinePoint: {
+            point_id: string;
+            state: components["schemas"]["Task"]["state"];
+            /** Format: date-time */
+            recorded_at: string | null;
+            attempt_no: number | null;
+            duration_ms: number | null;
+        };
+        TaskTracePage: {
+            items: (components["schemas"]["TaskCall"] | components["schemas"]["TaskRelation"] | components["schemas"]["TaskRun"] | components["schemas"]["TaskTimelinePoint"])[];
+            next_cursor: string | null;
+            total_count: number;
+        };
+        TaskBill: {
+            currency: string;
+            /** @description 同一任务历次尝试的真实服务入账合计，未入账时为 null。 */
+            amount: string | null;
+            /** @description 入账合计含估算费用。 */
+            estimated: boolean;
+            /** @description 存在已提交且待结算的调用。 */
+            pending: boolean;
+            /** @description 存在费用未知且待对账的调用。 */
+            unknown: boolean;
+        };
         TaskContext: {
+            /** @description 按预算币种汇总外部服务账单，排除模拟调用和单纯预留。 */
+            bills?: components["schemas"]["TaskBill"][];
             content_title: string | null;
             creator_name: string | null;
             /** @enum {unknown} */
@@ -3616,11 +3679,13 @@ export interface components {
             currency: string;
             daily_limit: string;
             monthly_limit: string;
-            /** @description 当日系统剩余额度，最低为零 */
+            /** @description 旧版兼容字段，不用于任务准入 */
             day_available?: string;
-            /** @description 当月系统剩余额度，最低为零 */
+            /** @description 旧版兼容字段，不用于任务准入 */
             month_available?: string;
+            /** @description 真实供应商费用按北京时间入账，排除模拟费用 */
             day_spent: string;
+            /** @description 真实供应商费用按北京时间入账，排除模拟费用 */
             month_spent: string;
             day_reserved: string;
             month_reserved: string;
@@ -4102,13 +4167,16 @@ export interface components {
              * @enum {string}
              */
             a_share_provider?: "hithink" | "tushare";
+            /** @description 历史兼容字段，不用于任务准入 */
             paused: boolean;
             disabled_provider_ids: string[];
             disabled_service_keys?: components["schemas"]["ExternalServiceKey"][];
             /** @enum {string} */
             scope: "authorized" | "creators" | "sessions";
             scope_ids: string[];
+            /** @description 历史兼容字段，不用于任务准入 */
             daily_limit: string | null;
+            /** @description 历史兼容字段，不用于任务准入 */
             monthly_limit: string | null;
         };
         ExternalServicePolicyVersion: {
@@ -4172,6 +4240,11 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        ExternalServiceUsagePage: {
+            items: components["schemas"]["ExternalServiceUsage"][];
+            total_count: number;
+            next_cursor: string | null;
+        };
         ExternalServicesState: {
             scenes?: components["schemas"]["ModelScene"][];
             scene_spend?: components["schemas"]["SceneSpend"][];
@@ -4181,7 +4254,6 @@ export interface components {
             providers: components["schemas"]["ExternalServiceRegistration"][];
             published: components["schemas"]["ExternalServicePolicyVersion"];
             budget: components["schemas"]["Budget"];
-            recent_usage: components["schemas"]["ExternalServiceUsage"][];
         };
         GlossaryTerm: {
             term: string;
@@ -4217,6 +4289,15 @@ export interface components {
             created_at: string | null;
             /** Format: date-time */
             published_at: string | null;
+            /**
+             * @description 读取时返回同一作用域下各标准词跨版本累计的已结算真实校对调用次数
+             * @example {
+             *       "融资融券": 3
+             *     }
+             */
+            readonly call_counts?: {
+                [key: string]: number;
+            };
             terms: components["schemas"]["GlossaryTerm"][];
         };
         GlossaryHistory: {
@@ -8279,6 +8360,41 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    getTaskTrace: {
+        parameters: {
+            query: {
+                section: "calls" | "relations" | "versions" | "timeline";
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTracePage"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     listAttempts: {
         parameters: {
             query?: {
@@ -9153,142 +9269,6 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
-    getGlobalLiveAI: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 当前直播自动处理配置 */
-            200: {
-                headers: {
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GlobalLiveAI"];
-                };
-            };
-            400: components["responses"]["HTTP400"];
-            401: components["responses"]["HTTP401"];
-            403: components["responses"]["HTTP403"];
-            404: components["responses"]["HTTP404"];
-            412: components["responses"]["HTTP412"];
-            422: components["responses"]["HTTP422"];
-            429: components["responses"]["HTTP429"];
-            503: components["responses"]["HTTP503"];
-        };
-    };
-    putGlobalLiveAI: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-CSRF-Token": string;
-                /** @description 当前作用域的 live-ai-revision-N 强标签 */
-                "If-Match": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LiveAISettings"];
-            };
-        };
-        responses: {
-            /** @description 当前直播自动处理配置 */
-            200: {
-                headers: {
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GlobalLiveAI"];
-                };
-            };
-            400: components["responses"]["HTTP400"];
-            401: components["responses"]["HTTP401"];
-            403: components["responses"]["HTTP403"];
-            404: components["responses"]["HTTP404"];
-            412: components["responses"]["HTTP412"];
-            422: components["responses"]["HTTP422"];
-            429: components["responses"]["HTTP429"];
-            503: components["responses"]["HTTP503"];
-        };
-    };
-    getCreatorLiveAI: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                creator_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 当前直播自动处理配置 */
-            200: {
-                headers: {
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreatorLiveAI"];
-                };
-            };
-            400: components["responses"]["HTTP400"];
-            401: components["responses"]["HTTP401"];
-            403: components["responses"]["HTTP403"];
-            404: components["responses"]["HTTP404"];
-            412: components["responses"]["HTTP412"];
-            422: components["responses"]["HTTP422"];
-            429: components["responses"]["HTTP429"];
-            503: components["responses"]["HTTP503"];
-        };
-    };
-    putCreatorLiveAI: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-CSRF-Token": string;
-                /** @description 当前作用域的 live-ai-revision-N 强标签 */
-                "If-Match": string;
-            };
-            path: {
-                creator_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreatorLiveAIWrite"];
-            };
-        };
-        responses: {
-            /** @description 当前直播自动处理配置 */
-            200: {
-                headers: {
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreatorLiveAI"];
-                };
-            };
-            400: components["responses"]["HTTP400"];
-            401: components["responses"]["HTTP401"];
-            403: components["responses"]["HTTP403"];
-            404: components["responses"]["HTTP404"];
-            412: components["responses"]["HTTP412"];
-            422: components["responses"]["HTTP422"];
-            429: components["responses"]["HTTP429"];
-            503: components["responses"]["HTTP503"];
-        };
-    };
     getSetting: {
         parameters: {
             query?: never;
@@ -9717,6 +9697,41 @@ export interface operations {
             404: components["responses"]["HTTP404"];
             409: components["responses"]["HTTP409"];
             412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listExternalServiceUsage: {
+        parameters: {
+            query?: {
+                date_from?: string;
+                date_to?: string;
+                task_kind?: string;
+                provider?: string;
+                state?: "reserved" | "submitted" | "unknown" | "settled" | "released";
+                q?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 筛选后的总数和当前页 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalServiceUsagePage"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
             503: components["responses"]["HTTP503"];

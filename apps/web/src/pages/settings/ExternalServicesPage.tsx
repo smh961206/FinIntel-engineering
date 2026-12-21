@@ -1,3 +1,6 @@
+import { DateRangePicker } from "../../components/ui/date-range-picker";
+import { SearchInput } from "../../components/ui/search-input";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { EmptyState } from "../../components/states";
 import { useSaveShortcut } from "../../lib/useSaveShortcut";
 import { Switch } from "../../components/ui/switch-track";
@@ -32,11 +35,12 @@ import {
   X,
 } from "lucide-react";
 import { useId, useState } from "react";
-import { Link } from "react-router-dom";
 import { listCreators } from "../../api/creators";
 import { listLive } from "../../api/live";
 import {
   loadExternalServices,
+  loadServiceUsage,
+  type UsageQuery,
   loadPolicyHistory,
   publishExternalPolicy,
   type ExternalServicesState,
@@ -67,7 +71,6 @@ import { useSession } from "../../session/SessionProvider";
 import { useTabState } from "../../stores/tabState";
 import { invalidRoute } from "./sceneValidation";
 import { SceneRoutes } from "./SceneRoutes";
-import { ServiceSearch } from "./ServiceControls";
 import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
 import { FinancialCredential } from "./FinancialCredential";
 import { DeepSeekCredentialCard } from "./DeepSeekCredentialCard";
@@ -94,6 +97,11 @@ const taskNames: Record<string, string> = {
   "live_segment.asr": "实时语音识别",
   "live_segment.correct": "自动校对",
   "transcript.reading_layout": "语义分段",
+  "live.topics": "实时主题时间轴",
+  "live.summary": "下播整场总结",
+  "live.analysis": "直播主题与整场总结",
+  "prompt.test.correction": "提示词校对 A/B 评测",
+  "prompt.test.reading": "提示词排版 A/B 评测",
 };
 const pricingNames: Record<string, string> = {
   price_version: "价格版本",
@@ -544,7 +552,7 @@ function ServiceDetail({
         <Panel
           icon={ReceiptText}
           title="后台接入与计费"
-          description="已接入表示系统已配置连接方式。实际使用还需要有效密钥、调用权限和足够的预算。"
+          description="已接入表示系统已配置连接方式。实际使用还需要有效密钥和调用权限。"
         >
           {registrations.length ? (
             <div className="divide-y divide-border">
@@ -730,54 +738,96 @@ function ScopeEditor({
   );
 }
 
-function UsagePanel({
-  data,
-  refresh,
-  refreshing,
-}: {
-  data: ExternalServicesState;
-  refresh: () => void;
-  refreshing: boolean;
-}) {
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const rows = data.recent_usage.filter(
-    (item) =>
-      (!status || item.state === status) &&
-      [
-        item.model_id,
-        item.provider,
-        providerNames[item.provider],
-        item.creator_name,
-        item.task_kind,
-        item.task_kind && taskNames[item.task_kind],
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
-  const pagination = usePagination(
-    rows,
+const initialUsageFilters = {
+  dates: { from: "", to: "" },
+  search: "",
+  provider: "",
+  kind: "",
+  state: "" as NonNullable<UsageQuery["state"]> | "",
+};
+
+function UsagePanel({ data }: { data: ExternalServicesState }) {
+  const client = useQueryClient();
+  const [filters, setFilters] = useTabState("services.usage.filters", initialUsageFilters);
+  const { dates, search, provider, kind, state } = filters;
+  const q = useDebouncedValue(search.trim());
+  const params: UsageQuery = {
+    ...(q && { q }),
+    ...(dates.from && { date_from: dates.from }),
+    ...(dates.to && { date_to: dates.to }),
+    ...(provider && { provider }),
+    ...(kind && { task_kind: kind }),
+    ...(state && { state }),
+  };
+  const filtered = Object.keys(params).length > 0;
+  const size = 10;
+  const usage = useInfiniteQuery({
+    queryKey: [...root, "usage", params],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      loadServiceUsage({ ...params, limit: size, ...(pageParam && { cursor: pageParam }) }, signal),
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  });
+  const pagination = useCursorPagination(
     "services.usage.page",
-    JSON.stringify([query, status]),
-    10,
+    JSON.stringify(params),
+    usage,
+    size,
   );
+  const rows = usage.data?.pages[pagination.page]?.items ?? [];
+  const searching = q !== search.trim();
+  const providers = [
+    ...new Set([...data.providers.map((item) => item.provider), ...(provider ? [provider] : [])]),
+  ];
   return (
     <>
       <DialogHeader>
         <DialogTitle icon={Activity}>调用记录</DialogTitle>
-        <div className="mt-3 grid min-w-0 gap-2 @xl:flex @xl:items-center [&_select]:min-w-0 [&_select]:w-full">
-          <ServiceSearch
-            label="搜索调用记录"
-            placeholder="搜索服务、任务或博主"
-            value={query}
-            onChange={setQuery}
-          />
-          <div className="flex items-center gap-2 [&>span]:min-w-0 [&>span]:flex-1">
+        <div className="mt-3 grid gap-2">
+          <div className="grid min-w-0 gap-2 @2xl:flex @2xl:items-center">
+            <SearchInput
+              label="搜索调用记录"
+              placeholder="搜索服务、模型、任务或博主"
+              maxLength={120}
+              value={search}
+              onChange={(value) => setFilters({ ...filters, search: value })}
+            />
+            <DateRangePicker
+              modal
+              label="调用日期（北京时间）"
+              value={dates}
+              onChange={(value) => setFilters({ ...filters, dates: value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:flex @2xl:items-center [&_select]:min-w-0 [&_select]:w-full [&>span]:min-w-0 [&>span]:flex-1">
+            <Select
+              aria-label="任务类型"
+              value={kind}
+              onChange={(e) => setFilters({ ...filters, kind: e.target.value })}
+            >
+              <option value="">全部任务类型</option>
+              {Object.entries(taskNames).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            <Select
+              aria-label="供应商"
+              value={provider}
+              onChange={(e) => setFilters({ ...filters, provider: e.target.value })}
+            >
+              <option value="">全部供应商</option>
+              {providers.map((key) => (
+                <option key={key} value={key}>
+                  {providerNames[key] ?? key}
+                </option>
+              ))}
+            </Select>
             <Select
               aria-label="结算状态"
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              value={state}
+              onChange={(e) => setFilters({ ...filters, state: e.target.value as typeof state })}
             >
               <option value="">全部状态</option>
               {Object.entries(stateNames).map(([key, label]) => (
@@ -786,105 +836,131 @@ function UsagePanel({
                 </option>
               ))}
             </Select>
-            <Button loading={refreshing} onClick={refresh}>
-              <RefreshCw aria-hidden />
-              刷新记录
-            </Button>
+            <div className="flex items-center justify-end gap-2 col-span-2 @md:col-span-3">
+              {(filtered || search) && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  onClick={() => setFilters(initialUsageFilters)}
+                >
+                  清除筛选
+                </Button>
+              )}
+              <Button
+                size="compact"
+                loading={usage.isRefetching}
+                disabled={usage.isFetching || searching}
+                onClick={() => void client.invalidateQueries({ queryKey: root })}
+              >
+                <RefreshCw aria-hidden />
+                刷新记录
+              </Button>
+            </div>
           </div>
         </div>
       </DialogHeader>
-      <DialogBody className="pt-0">
+      <DialogBody key={JSON.stringify([params, pagination.page])} className="pt-0">
         <DialogDescription className="pt-4">
-          显示最近 50
-          笔真实服务记录。预留是调用前暂时占用的预算，入账是系统根据用量记录的费用，可能包含估算。待对账表示费用尚未确认。
+          按调用时间倒序显示，日期以北京时间为准。预留为调用前估算，入账金额可能含估算费用，待对账表示费用尚未确认。
         </DialogDescription>
-        <div className="overflow-clip rounded-lg border border-border">
-          {rows.length ? (
-            <div className="[overflow-wrap:anywhere]">
-              <table aria-label="调用记录" className="data-table w-full text-left @max-2xl:block">
-                <thead className="column-heading bg-surface-muted text-xs text-secondary @max-2xl:sr-only">
-                  <tr>
-                    <th className="px-3 py-3">服务 / 任务</th>
-                    <th className="px-3 py-3">状态</th>
-                    <th className="px-3 py-3">预留</th>
-                    <th className="px-3 py-3">入账金额</th>
-                    <th className="px-3 py-3">时间</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border @max-2xl:block [&_tr:hover]:bg-surface-muted/40">
-                  {pagination.items.map((item) => (
-                    <tr
-                      key={item.reservation_id}
-                      className="@max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:px-3 @max-2xl:py-2"
-                    >
-                      <td className="px-3 py-2 @max-2xl:col-span-2 @max-2xl:px-0">
-                        <p className="font-medium">
-                          {providerNames[item.provider] ?? item.provider} · {item.model_id}
-                        </p>
-                        <p className="mt-1 text-muted">
-                          {[
-                            item.creator_name,
-                            item.task_kind ? (taskNames[item.task_kind] ?? item.task_kind) : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      </td>
-                      <td className="px-3 py-2 @max-2xl:px-0">
-                        <StatusBadge
-                          tone={
-                            item.state === "settled"
-                              ? "success"
-                              : item.state === "unknown"
-                                ? "warning"
-                                : "neutral"
-                          }
-                        >
-                          {stateNames[item.state] ?? item.state}
-                        </StatusBadge>
-                      </td>
-                      <td className="px-3 py-2 tabular-nums @max-2xl:px-0">
-                        <span className="text-muted @2xl:hidden">预留 </span>
-                        {item.estimated_amount} {item.currency}
-                      </td>
-                      <td className="px-3 py-2 tabular-nums @max-2xl:px-0">
-                        <span className="text-muted @2xl:hidden">入账 </span>
-                        {item.actual_amount ?? "—"} {item.currency}
-                      </td>
-                      <td className="px-3 py-2 text-muted @max-2xl:px-0">
-                        {formatBeijingTime(item.created_at)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <EmptyState
-              compact
-              title={data.recent_usage.length ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
-              action={
-                query || status ? (
-                  <Button
-                    size="compact"
-                    onClick={() => {
-                      setQuery("");
-                      setStatus("");
-                    }}
+        {usage.isError && !usage.isFetchNextPageError && (
+          <ReadFailure
+            name="调用记录"
+            stale={!!usage.data}
+            retrying={usage.isFetching}
+            retry={() => void usage.refetch()}
+          />
+        )}
+        {usage.isPending || searching ? (
+          <InlineLoading label="读取调用记录" />
+        ) : (
+          usage.data && (
+            <div className="overflow-clip rounded-lg border border-border">
+              {rows.length ? (
+                <div className="[overflow-wrap:anywhere]">
+                  <table
+                    aria-label="调用记录"
+                    className="data-table w-full text-left @max-2xl:block"
                   >
-                    清除筛选
-                  </Button>
-                ) : null
-              }
-            />
-          )}
-        </div>
+                    <thead className="column-heading bg-surface-muted text-xs text-secondary @max-2xl:sr-only">
+                      <tr>
+                        <th className="px-3 py-3">服务 / 任务</th>
+                        <th className="px-3 py-3">状态</th>
+                        <th className="px-3 py-3">预留</th>
+                        <th className="px-3 py-3">入账金额</th>
+                        <th className="px-3 py-3">时间</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border @max-2xl:block [&_tr:hover]:bg-surface-muted/40">
+                      {rows.map((item) => (
+                        <tr
+                          key={item.reservation_id}
+                          className="@max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:px-3 @max-2xl:py-2"
+                        >
+                          <td className="px-3 py-2 @max-2xl:col-span-2 @max-2xl:px-0">
+                            <p className="font-medium">
+                              {providerNames[item.provider] ?? item.provider} · {item.model_id}
+                            </p>
+                            <p className="mt-1 text-muted">
+                              {[
+                                item.creator_name,
+                                item.task_kind
+                                  ? (taskNames[item.task_kind] ?? item.task_kind)
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2 @max-2xl:px-0">
+                            <StatusBadge
+                              tone={
+                                item.state === "settled"
+                                  ? "success"
+                                  : item.state === "unknown"
+                                    ? "warning"
+                                    : "neutral"
+                              }
+                            >
+                              {stateNames[item.state] ?? item.state}
+                            </StatusBadge>
+                          </td>
+                          <td className="px-3 py-2 tabular-nums @max-2xl:px-0">
+                            <span className="text-muted @2xl:hidden">预留 </span>
+                            {item.estimated_amount} {item.currency}
+                          </td>
+                          <td className="px-3 py-2 tabular-nums @max-2xl:px-0">
+                            <span className="text-muted @2xl:hidden">入账 </span>
+                            {item.actual_amount ?? "—"} {item.currency}
+                          </td>
+                          <td className="px-3 py-2 text-muted @max-2xl:px-0">
+                            {formatBeijingTime(item.created_at)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <EmptyState
+                  compact
+                  title={filtered ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
+                />
+              )}
+            </div>
+          )
+        )}
       </DialogBody>
-      <DialogFooter className="justify-between [&_nav]:border-0 [&_nav]:p-0">
-        <span className="text-xs text-secondary" role="status">
-          共 {rows.length} 笔
-        </span>
-        <Pagination {...pagination.controls} />
+      <DialogFooter className="[&_nav]:w-full [&_nav]:border-0 [&_nav]:p-0">
+        {!searching &&
+          usage.data &&
+          ((pagination.controls.count ?? 0) > 1 ? (
+            <Pagination {...pagination.controls} />
+          ) : (
+            <span className="text-xs text-secondary" role="status">
+              共 {pagination.controls.total} 笔
+            </span>
+          ))}
       </DialogFooter>
     </>
   );
@@ -893,111 +969,18 @@ function UsagePanel({
 function policySignature(policy: ServicePolicy, source: ExternalServicesState["a_share_provider"]) {
   return JSON.stringify({
     source: policy.a_share_provider ?? source,
-    paused: policy.paused,
     scope: policy.scope,
     ids: [...policy.scope_ids].sort(),
     providers: [...policy.disabled_provider_ids].sort(),
     services: [...(policy.disabled_service_keys ?? [])].sort(),
-    day: policy.daily_limit,
-    month: policy.monthly_limit,
     routes: Object.entries(policy.routes ?? {}).sort(([a], [b]) => a.localeCompare(b)),
   });
-}
-
-function limitUnits(amount: string) {
-  const [whole, decimal = ""] = amount.split(".");
-  return BigInt((whole ?? "0") + decimal.padEnd(8, "0"));
 }
 
 function scopeLabel(policy: ServicePolicy) {
   if (policy.scope === "authorized") return "所有已授权的博主和场次";
   if (!policy.scope_ids.length) return "名单为空，所有新付费调用都会等待";
   return `仅限 ${policy.scope_ids.length} 个${policy.scope === "creators" ? "博主" : "场次"}`;
-}
-
-function Limits({
-  policy,
-  data,
-  update,
-}: {
-  policy: ServicePolicy;
-  data: ExternalServicesState;
-  update: (next: ServicePolicy) => void;
-}) {
-  const { budget, published } = data;
-  return (
-    <div className="grid gap-4 @lg:grid-cols-2">
-      {(
-        [
-          [
-            "daily_limit",
-            "每日",
-            "今日",
-            budget.day_spent,
-            budget.day_reserved,
-            budget.day_available,
-          ],
-          [
-            "monthly_limit",
-            "每月",
-            "本月",
-            budget.month_spent,
-            budget.month_reserved,
-            budget.month_available,
-          ],
-        ] as const
-      ).map(([key, period, scope, spent, reserved, available]) => {
-        const active = published.policy[key];
-        const changed = active !== policy[key];
-        const empty = active == null || Number(active) === 0;
-        const exhausted = empty || (available !== undefined && Number(available) <= 0);
-        const ratio =
-          empty || available === undefined
-            ? 0
-            : Math.max(0, Math.min(100, (1 - Number(available) / Number(active)) * 100));
-        return (
-          <div key={key} className="min-w-0 space-y-3 rounded-lg border border-border p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-secondary">
-              <span>{scope}可用</span>
-              <span>{active == null ? "尚未设置" : "生效上限 ¥" + active}</span>
-            </div>
-            <div className="break-all text-xl font-semibold tabular-nums">
-              {empty
-                ? "¥0.00"
-                : available === undefined
-                  ? "待更新"
-                  : "¥" + available.replace(/(\.\d{2}\d*?)0+$/, "$1")}
-            </div>
-            <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-surface-muted">
-              <div
-                className="h-full rounded-full bg-accent"
-                style={{ width: String(ratio) + "%" }}
-              />
-            </div>
-            <div className="flex flex-wrap justify-between gap-1 text-xs text-secondary tabular-nums">
-              <span>已用 ¥{spent}</span>
-              <span>调用中已预留 ¥{reserved}</span>
-            </div>
-            <label className="grid gap-1.5 text-sm font-medium">
-              <span>
-                {period}上限（元） {changed && <span className="text-xs text-warning">未保存</span>}
-              </span>
-              <Input
-                aria-label={period + "上限（元）"}
-                inputMode="decimal"
-                placeholder="未设置时暂停付费"
-                value={policy[key] ?? ""}
-                onChange={(e) => update({ ...policy, [key]: e.target.value || null })}
-              />
-            </label>
-            {exhausted && (
-              <p className="text-xs text-warning">{scope}暂无可用预算，新的付费请求等待。</p>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 function PolicyChanges({ data, policy }: { data: ExternalServicesState; policy: ServicePolicy }) {
@@ -1018,20 +1001,6 @@ function PolicyChanges({ data, policy }: { data: ExternalServicesState; policy: 
     policy.scope_ids.some((id) => !previous.scope_ids.includes(id));
   return (
     <div className="mt-3 space-y-2 text-sm wrap-anywhere">
-      {previous.paused !== policy.paused && (
-        <p>{policy.paused ? "暂停新付费调用，直播照常录制。" : "允许已授权的任务发起付费调用。"}</p>
-      )}
-      {previous.daily_limit !== policy.daily_limit && (
-        <p>
-          每日上限 · {policy.daily_limit === null ? "未设置，暂停付费" : "¥" + policy.daily_limit}
-        </p>
-      )}
-      {previous.monthly_limit !== policy.monthly_limit && (
-        <p>
-          每月上限 ·{" "}
-          {policy.monthly_limit === null ? "未设置，暂停付费" : "¥" + policy.monthly_limit}
-        </p>
-      )}
       {changedScope && <p>调用范围 · {scopeLabel(policy)}</p>}
       {source !== data.a_share_provider && <p>A 股数据源 · {providerNames[source]}</p>}
       {[...serviceKeys].map((key) => {
@@ -1082,15 +1051,7 @@ function PolicyChanges({ data, policy }: { data: ExternalServicesState; policy: 
   );
 }
 
-function PolicyWorkspace({
-  data,
-  refresh,
-  refreshing,
-}: {
-  data: ExternalServicesState;
-  refresh: () => void;
-  refreshing: boolean;
-}) {
+function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const saveButton = useSaveShortcut();
@@ -1106,21 +1067,8 @@ function PolicyWorkspace({
   const published = data.published;
   const policy = draft?.policy ?? published.policy;
   const stale = draft !== null && draft.base !== published.revision;
-  const moneyOk = (value: string | null) => value === null || /^\d{1,16}(\.\d{1,8})?$/.test(value);
   const invalidScene = Object.entries(policy.routes ?? {}).find(([, r]) => invalidRoute(r));
-  const invalidLimits =
-    policy.daily_limit &&
-    policy.monthly_limit &&
-    moneyOk(policy.daily_limit) &&
-    moneyOk(policy.monthly_limit) &&
-    limitUnits(policy.daily_limit) > limitUnits(policy.monthly_limit);
-  const canPublish =
-    !!draft &&
-    !invalidScene &&
-    !invalidLimits &&
-    !stale &&
-    moneyOk(policy.daily_limit) &&
-    moneyOk(policy.monthly_limit);
+  const canPublish = !!draft && !invalidScene && !stale;
   const history = useQuery({
     queryKey: [...root, "history"],
     queryFn: ({ signal }) => loadPolicyHistory(signal),
@@ -1135,7 +1083,12 @@ function PolicyWorkspace({
   const mutation = useMutation({
     mutationKey: ["save-draft", "external-service-policy-draft"],
     mutationFn: (value: Draft) =>
-      publishExternalPolicy(value.base, value.policy, csrfToken, value.key),
+      publishExternalPolicy(
+        value.base,
+        { ...value.policy, paused: false, daily_limit: null, monthly_limit: null },
+        csrfToken,
+        value.key,
+      ),
     onSuccess: async (version) => {
       client.setQueryData<ExternalServicesState>(root, (current) =>
         current
@@ -1170,42 +1123,10 @@ function PolicyWorkspace({
   return (
     <div className="@container space-y-4">
       <section aria-label="自动调用" className="surface-panel divide-y divide-border px-4">
-        <div className="py-4">
-          <div className="flex items-center justify-between gap-3">
-            <PanelHeading icon={ShieldCheck} className="text-sm">
-              允许付费调用
-            </PanelHeading>
-            <div className="flex items-center gap-2">
-              {published.policy.paused !== policy.paused && (
-                <span className="text-xs text-warning">
-                  {policy.paused ? "保存后暂停" : "保存后允许"}
-                </span>
-              )}
-              <Switch
-                label="允许付费调用"
-                checked={!policy.paused}
-                onChange={(allowed) => update({ ...policy, paused: !allowed })}
-              />
-            </div>
-          </div>
-          <p className="mt-1 text-xs leading-5 text-secondary">
-            仅限已授权任务。关闭后新付费任务等待，录制继续。
-          </p>
-          <p className="mt-1 text-xs leading-5 text-secondary">
-            转写和校对在「直播自动处理」中设置，也可在
-            <Link
-              className="mx-1 font-medium whitespace-nowrap text-accent hover:underline"
-              to="/creators"
-            >
-              博主管理
-            </Link>
-            单独调整。
-          </p>
+        <div className="py-4 empty:hidden">
           {!data.catalog.some((service) => service.registered_active) &&
             !data.providers.some((provider) => provider.registered_active) && (
-              <p className="mt-2 text-xs text-warning">
-                暂无已接入的外部服务，打开开关也不会发起调用。
-              </p>
+              <p className="mt-2 text-xs text-warning">暂无已接入的外部服务。</p>
             )}
           {policy.scope !== "authorized" && (
             <p className="mt-2 text-xs text-warning">
@@ -1232,23 +1153,24 @@ function PolicyWorkspace({
       <section className="surface-panel space-y-3 px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <PanelHeading icon={Wallet} className="text-sm">
-            系统总预算
+            调用账单
           </PanelHeading>
           <Button size="compact" onClick={() => setUsageOpen(true)}>
             <Activity aria-hidden />
             调用记录
           </Button>
         </div>
-        <p className="text-sm text-secondary">
-          所有博主和付费任务共享。保存后立即用于新请求，任一额度不足时暂停付费，录制继续。
-        </p>
-        <Limits policy={policy} data={data} update={update} />
-        <div className="flex flex-wrap justify-between gap-2 text-xs leading-5 text-secondary">
-          <span>按北京时间统计，含模拟任务。留空或填 0 将暂停付费。已发出的请求照常结算。</span>
-          <Link className="text-accent hover:underline" to="/settings/live-ai">
-            设置每位博主的直播预算 →
-          </Link>
+        <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm tabular-nums">
+          <span>
+            今日入账 {data.budget.day_spent} {data.budget.currency}
+          </span>
+          <span>
+            本月入账 {data.budget.month_spent} {data.budget.currency}
+          </span>
         </div>
+        <p className="text-xs text-secondary">
+          按北京时间统计真实服务的入账金额，含估算费用。待对账记录暂不计入。
+        </p>
       </section>
       {notice && (
         <p role="status" className="feedback-success">
@@ -1289,11 +1211,6 @@ function PolicyWorkspace({
             </div>
           </div>
           <div className="app-scrollbar max-h-[18dvh] overflow-y-auto overscroll-contain empty:hidden">
-            {invalidLimits && (
-              <p role="alert" className="mt-2 text-sm text-danger">
-                每日花费上限不能超过每月花费上限。
-              </p>
-            )}
             {stale && (
               <p role="alert" className="mt-3 text-sm text-warning">
                 设置已在其他页面更新，请放弃修改后重新编辑。
@@ -1302,16 +1219,6 @@ function PolicyWorkspace({
             {invalidScene && (
               <p role="alert" className="text-sm text-danger">
                 {invalidScene[0]} 的模型参数或升级条件无效，请在「更多设置」的「模型设置」中修正。
-              </p>
-            )}
-            {!moneyOk(policy.daily_limit) && (
-              <p role="alert" className="mt-3 text-sm text-danger">
-                每日上限须为非负金额，最多 8 位小数。
-              </p>
-            )}
-            {!moneyOk(policy.monthly_limit) && (
-              <p role="alert" className="mt-3 text-sm text-danger">
-                每月上限须为非负金额，最多 8 位小数。
               </p>
             )}
             {mutation.error && !confirm && (
@@ -1336,7 +1243,7 @@ function PolicyWorkspace({
       </Dialog>
       <Dialog open={usageOpen} onOpenChange={setUsageOpen}>
         <DialogContent variant="detail" className="@container">
-          <UsagePanel data={data} refresh={refresh} refreshing={refreshing} />
+          <UsagePanel data={data} />
         </DialogContent>
       </Dialog>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
@@ -1369,8 +1276,9 @@ function PolicyWorkspace({
                       )}
                     </div>
                     <p className="text-xs text-muted">
-                      {version.published_at ? formatBeijingTime(version.published_at) : "初始设置"}{" "}
-                      · {version.policy.paused ? "暂停" : "允许调用"}
+                      {version.published_at
+                        ? formatBeijingTime(version.published_at)
+                        : "初始设置"}{" "}
                     </p>
                     <p className="mt-1 text-xs text-secondary">
                       {version.policy.a_share_provider
@@ -1471,9 +1379,7 @@ function PolicyWorkspace({
             <DialogTitle icon={Save}>保存这些修改？</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>
-              保存后新请求使用新设置，已用和调用中已预留的金额不清零。
-            </DialogDescription>
+            <DialogDescription>保存后新请求使用新设置，已有调用记录保留。</DialogDescription>
             <PolicyChanges data={data} policy={policy} />
             {mutation.error && (
               <p role="alert" className="mt-3 text-sm text-danger">
@@ -1526,13 +1432,5 @@ export function ExternalServicesPage() {
         />
       </section>
     );
-  return (
-    <PolicyWorkspace
-      data={query.data}
-      refresh={() => {
-        void query.refetch();
-      }}
-      refreshing={query.isFetching}
-    />
-  );
+  return <PolicyWorkspace data={query.data} />;
 }

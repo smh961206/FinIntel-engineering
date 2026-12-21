@@ -55,8 +55,8 @@ def api(*, allowed: bool = True) -> tuple[TestClient, MagicMock]:
     return TestClient(app), db
 
 
-def sql(db: MagicMock) -> str:
-    query = db.execute.await_args.args[0]
+def sql(db: MagicMock, index: int = -1) -> str:
+    query = db.execute.await_args_list[index].args[0]
     return " ".join(
         str(query.compile(dialect=PG_DIALECT(), compile_kwargs={"literal_binds": True})).split()
     )
@@ -545,7 +545,9 @@ def test_transcript_pages_and_corrected_text_projection() -> None:
     page.mappings.return_value.all.return_value = [line, dict(line, id=uuid4(), sequence_no=2)]
     cursor = MagicMock()
     cursor.one_or_none.return_value = (1, 0)
-    db.execute.side_effect = [cursor, page]
+    timings = MagicMock()
+    timings.tuples.return_value.all.return_value = []
+    db.execute.side_effect = [cursor, page, timings]
     response = client.get(
         f"/contents/{content}/transcript",
         params={"limit": 1, "from_ms": 30, "to_ms": 450, "part_no": 1, "cursor": str(uuid4())},
@@ -553,7 +555,8 @@ def test_transcript_pages_and_corrected_text_projection() -> None:
     assert response.status_code == 200
     assert response.json()["next_cursor"] == str(line["id"])
     assert response.json()["items"][0]["text"] == "校对稿"
-    compiled = sql(db)
+    assert "source_pts" in sql(db)
+    compiled = sql(db, 1)
     assert "end_ms > 30" in compiled
     assert "start_ms < 450" in compiled
     assert "source_anchors.source_version_id = finintel.document_versions.id" in compiled
@@ -602,11 +605,21 @@ def test_timeline_requires_known_version_and_explicit_gaps() -> None:
 )
 def test_detail_document_state(states: list[str] | None, expected: str) -> None:
     client, db = api()
-    db.execute.return_value.mappings.return_value = [dict(row(1), document_states=states)]
+    groups = [
+        dict(
+            kind="live_segment.asr",
+            state="PENDING" if state in ("QUEUED", "WAITING_BUDGET") else state,
+            count=1,
+            task_id=str(UUID(int=2)),
+        )
+        for state in states or []
+    ]
+    db.execute.return_value.mappings.return_value = [dict(row(1), document_states=groups)]
     assert client.get(f"/live-sessions/{UUID(int=1)}").json()["ai_state"] == expected
     query = sql(db)
     assert "tasks.content_id = finintel.live_sessions.content_id" in query
-    assert "array_agg(DISTINCT" in query
+    assert "jsonb_agg" in query
+    assert "GROUP BY finintel.tasks.kind" in query
     assert "'live_segment.asr', 'live_segment.correct', 'timeline.delta'" in query
 
 
@@ -721,3 +734,17 @@ def test_progress_excludes_confirmed_and_unbatched_breaks_even_during_backfill()
     assert data["recording_estimate_ms"] == 106048
     assert data["recording_elapsed_ms"] == 505359
     assert data["recording_elapsed_estimate_ms"] == 917522
+
+
+def test_detail_task_groups_keep_failures_separate_from_summary() -> None:
+    client, db = api()
+    failed = dict(kind="live_segment.correct", state="FAILED", count=2, task_id=str(UUID(int=2)))
+    groups = [
+        failed,
+        dict(failed, kind="live.summary"),
+        dict(failed, kind="live.topics", state="SUCCESS"),
+    ]
+    db.execute.return_value.mappings.return_value = [dict(row(1), document_states=groups)]
+    data = client.get(f"/live-sessions/{UUID(int=1)}").json()
+    assert data["task_groups"] == [failed]
+    assert data["ai_state"] == "PARTIAL_SUCCESS"

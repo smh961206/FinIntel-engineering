@@ -1,4 +1,8 @@
 version: '2.25'
+workspace_release_QBs8Ea:
+  scope: M0-05、M1-03、M1-04、M1-06、M1-07、M1-08、M3-01。统一任务中心、直播处理、调用记录、总览与设置，纳入 9a966b0。后续总结历史接口另行开发。
+  checks: Web 的 pnpm api:check、pnpm build、pnpm test --maxWorkers=2 --testTimeout=20000 退出 0，433 项通过，原 5 秒超时一项。后端 ruff check src tests 和 python -m pytest -q tests --ignore=tests/integration --tb=short 退出 0，1276 项通过。补齐语音起点查询测试数据，独立快照契约与录制读取 76 项通过。
+  release: data/releases/workspace-QBs8Ea 保存发布快照和回滚配置。禁网导入通过，目标 Worker、API、Web，无迁移。真实直播和付费验收未执行。
 live_ai_unified_20261221:
   scope: M1-03、M1-04、M3-01。统一发布工作区代码，真实验收仅申明辉已核验 B 站 8877477 下一场，三项合计最多 2 元，不启用其他账号长期付费或 PT-003 付费。
   review: PT-025、PT-026 手动固定模型 A/B 允许模板长度变化，其余模型快照与发布条件保持严格核对。异长候选发布的 409 回归已通过，不自动发布正式库草稿。
@@ -1797,6 +1801,37 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    task_detail_simplified_20261221:
+      status: mock_only
+      scope: M0-05 详情概况精简为一行，点击采纳数展开修改。更多详情收纳执行记录、时间线、调用、版本和关联信息，执行记录读取失败自动展开。
+      evidence:
+        - apps/web 下 pnpm exec vitest run src/pages/TasksPage.test.tsx src/pages/TaskTrace.test.tsx 更新折叠入口测试后退出 0，42 项通过。任务相关文件定向 ESLint 退出 0。
+        - pnpm exec vite build --outDir 临时目录、scripts/test_task_detail_browser.py 六档离线 Chrome 和 scripts/test_web_optimizations.py 退出 0。
+      remaining: 最后 pnpm typecheck 退出 2，另有并行修改的 live/LiveSummary.tsx 第 80 行 TS2532，未改该文件。未部署，无迁移，回退本轮 Web 变更即可。
+    task_center_layout_20261221:
+      status: mock_only
+      scope: M0-05 任务列表精简账单、中文分析原因、分组收展与清空筛选。详情统一通栏结果和执行概况，保留只读及差异定位。
+      evidence:
+        - apps/web 下 pnpm typecheck、pnpm exec eslint 定向检查六个任务页文件、pnpm exec vite build --outDir 临时目录均退出 0，保留大包提示。
+        - pnpm exec vitest run src/pages/TasksPage.test.tsx src/pages/TaskTrace.test.tsx 退出 0，42 项通过。
+        - 使用临时构建与合成接口，scripts/test_task_detail_browser.py、scripts/test_tasks_browser.py 六档宽度及 scripts/test_web_optimizations.py 均退出 0。校验有正文与无正文的通栏布局、差异循环定位、运行状态与概况间距 16px。
+      remaining: 未部署，未接入真实服务验收。仅回退本次 Web 展示和测试变更即可，无迁移。
+    task_detail_readonly_20261221:
+      status: mock_only
+      scope: Web 任务详情全状态只读，保留账单、执行记录、复制、对比及跳转，直播删除和后端接口不变。见 ADR-070。
+      evidence:
+        - apps/web 下 pnpm test src/pages/TasksPage.test.tsx src/components/DeleteRecord.test.tsx 退出 0，29 项通过。
+        - pnpm exec vite build --outDir 临时目录、scripts/test_task_detail_browser.py 退出 0，Chrome 合成接口六档宽度通过。
+      remaining: 未部署，未运行 Compose 端到端验收。
+    task_bills_20261221:
+      status: mock_only
+      scope: 列表分组、平铺及详情执行概况按任务与预算币种汇总真实服务入账，区分含估算、待结算、待对账，排除模拟支出及单纯预留。
+      evidence:
+        - backend/.venv/bin/python scripts/validate_runtime_contracts.py 退出 0，86 个样本。后端 pytest tests/test_openapi_contract.py 6 项通过，相关 Ruff 和 mypy 退出 0。
+        - bash scripts/test_m1_pipeline.sh --system-budget 退出 0，临时 PG17 合成数据验证任务隔离、模拟过滤、待结算、待对账及对账后多笔累加。
+        - apps/web 下 pnpm api:check、pnpm typecheck、pnpm lint、pnpm test src/pages/TasksPage.test.tsx 均退出 0，23 项测试通过。
+        - pnpm exec vite build --outDir 临时目录及 scripts/test_tasks_browser.py、scripts/test_task_detail_browser.py 退出 0，Chrome 合成响应覆盖 320 至 1440 六档宽度。
+      remaining: 未部署，未调用付费服务，尚未以真实任务对照管理中心核验。
     navigation_groups_20261221:
       status: mock_only
       scope: 用户确认四分组。工作台前移博主管理和任务中心，内容与情报、财经研究默认折叠，系统管理保留词库、提示词和设置。桌面与窄屏共享展开偏好，图标模式保留全部入口。
@@ -5159,6 +5194,14 @@ tasks:
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
+    overview_search_184:
+      status: mock_only
+      scope: ADR-184 移除 Web 总览独立搜索、关键词查询及吸顶占位。近期直播的平台与日期筛选不影响正在直播，保留全局搜索及查看全部后的直播记录检索。
+      checks:
+        - apps/web 下 vitest run src/App.test.tsx src/components/PageHeader.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 --testTimeout=15000 首轮 104/106，直播页逐字稿和缺昵称用例未找到元素。相同参数单独重跑 LivePage.test.tsx 退出 0，48/48。
+        - vite build --outDir 临时目录、tsc --noEmit、改动 TSX 的 eslint、TSX 与 CSS 的 prettier --check 和两份浏览器脚本的 ruff check 均退出 0。
+        - 工作区沙箱内 Chrome 启动失败，外层执行 test_overview.py 和 test_web_optimizations.py --date-range 均退出 0。Chrome 沙箱开启，合成数据覆盖 320、390、768、1440px、空状态、筛选隔离、日期与跳转。
+      limitations: 未运行全站回归或真实服务，未部署，无迁移。回滚恢复总览组件与关联样式。
     live_retry_167:
       status: mock_only
       scope: ADR-167 双平台直播监控持续重试、历史读取暂停恢复、脱敏日志及角标说明。无迁移。
@@ -6317,6 +6360,15 @@ tasks:
         - 在 788eced 的 Web 临时快照仅叠加本次改动及原有手动接管类型依赖，pnpm build、同一组 Vitest（42 项）、pnpm exec eslint 和 pnpm exec prettier --check 定向检查均退出 0。保留原有大包警告。
         - backend/.venv/bin/ruff check 及 format --check 检查词库浏览器脚本均退出 0。用 FININTEL_UI_BUNDLE 指向独立构建运行 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py，退出 0。Chrome 合成响应在 1440、768、390、320px 验证搜索、长名称、切换、键盘焦点、编辑和弹窗，宽屏校验吸顶表头。首次浏览器启动受限，获准保留 Chrome 沙箱复测，切回页面的表头断言改为等待实际工具栏高度生效后通过。
       limits: 测试前只读门禁四类对象均为空，无豁免。未部署、未访问真实平台或修改词库数据，未验登录后实际页面。无迁移，回退仅需恢复词库筛选和对应 Web 读取适配器。下一步可离线验证多博主同名及双平台标识检索。
+    glossary_usage_181:
+      status: mock_only
+      scope: PT-025 入选标准词按全局及各博主独立累计真实结算请求，读取时返回 call_counts，历史无摘要不推算。
+      checks:
+        - "bash scripts/test_m1_pipeline.sh --glossary 退出 0，临时 PG17 与 HTTP Mock 2 passed，含同名词作用域隔离、未命中及版本读取。"
+        - "backend 下 .venv/bin/python -m pytest -q tests/test_real_correction.py tests/test_openapi_contract.py --tb=short，16 passed。相关 Ruff 与 mypy 退出 0。"
+        - "apps/web 下 pnpm exec vitest run src/pages/GlossaryPage.test.tsx，5 passed。pnpm api:check、页面 ESLint、pnpm exec tsc -b --pretty false 退出 0。"
+      remaining: 统计口径审核，独立发布后验证真实结算、待对账恢复、大账本性能及真机窄屏展示。无正式迁移或部署。
+      evidence: [docs/adr/ADR-181.md, backend/src/finintel/ai/glossary_usage.py, backend/tests/integration/test_real_correction_pipeline.py, backend/tests/integration/test_glossary_management.py, apps/web/src/pages/GlossaryPage.test.tsx]
     glossary_management_154:
       status: passed
       global_v2:
@@ -6403,10 +6455,39 @@ tasks:
     recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联
     remaining: 缺少可信检查点时的人工核查、人工对账界面、跨场自动校对真实验收与实体任务编排、多进程压测和常态真实识别（已有单场试用）
   M1-04:
+    transcript_plain_copy:
+      status: mock_only
+      scope: ADR-155 逐字稿仅复制纯文字，取消时间戳与选区引用，保留回放定位及手动复制。未部署。
+      evidence:
+        - apps/web 下 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 首轮 124/128 通过，4 项页面异步加载断言失败或超时，单独复跑这 4 项及整场搜索复制用例 5/5 通过。
+        - backend/.venv/bin/python -u apps/web/scripts/test_live_lookup.py 退出 0，390 和 1440 宽度 Chrome 离线验证手动复制仅含原文且全文选中。
+        - apps/web 下 pnpm typecheck 和 5 个相关 TSX 文件 ESLint 均退出 0。
+    timeline_actions_183:
+      status: mock_only
+      scope: ADR-183 时间轴取消搜索和逐字稿引用定位，保留主题及摘要复制、录像跳转与播放高亮。未部署。
+      evidence:
+        - apps/web 下 pnpm typecheck、四个相关 TSX 文件 ESLint 均退出 0。
+        - apps/web 下 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 最终退出 0，128 项通过。
+        - backend/.venv/bin/python -u apps/web/scripts/test_live_lookup.py 退出 0，离线 Chrome 合成回放覆盖 390 和 1440，空文稿覆盖 320 至 1440，手动分页和快照恢复覆盖 320、390 和 1440。
     alignment_180:
       status: in_progress
       scope: B 站 cf384e91 已验证 38 片、193 句，其中 186 句首估计、7 邻词定位。另取 17 句听辨 P95 约 0.8 秒。已部署 API 和 Web，新增外部费用 0。下一场实时增量待验。
       evidence: [docs/development/M1-04-alignment.md]
+    detail_task_status:
+      status: mock_only
+      scope: 详情页头移除全部 AI 提示。逐字稿与时间轴按 task_groups 展示任务状态和详情链接，实测超过 90 秒显示本场延迟。总结保留独立进度、缺失范围及任务入口。列表和录制诊断不变。
+      evidence:
+        - 在 apps/web 运行 node_modules/.bin/vitest run src/pages/live/{LiveWorkbench,RecordingNotice,SummaryStatus}.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1，首次新增用例定位错误已改用实际按钮角色，慢加载用例首次超时，整组重跑 182 项通过，退出 0。
+        - 在 backend 运行 .venv/bin/pytest -q tests/test_recording_read.py tests/test_openapi_contract.py，76 项通过，退出 0。Ruff、live_read.py mypy、运行契约样本校验、API 生成校验、tsc --noEmit、改动组件 ESLint 和 Prettier 检查退出 0。
+      remaining: 未实连 PostgreSQL、未部署、未验收登录后真实场次。无迁移，回滚前后端对应代码即可。
+    timeline_player_seek:
+      status: mock_only
+      scope: 点击时间、标题或摘要定位主题起点并保留时间轴，独立按钮查看逐字稿引用。
+      evidence:
+        - 在 apps/web 运行 node_modules/.bin/vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1，退出 0，136 项通过。主题起点 1250 ms 与引用起点 1100 ms 分别验证。
+        - 在 apps/web 运行 node_modules/.bin/eslint src/pages/live/ReadingItems.tsx src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx，退出 0。
+        - 2026-12-21 测试环境以 48d9335 加 ReadingItems.tsx 隔离发布，同一 Vitest 命令 135 项通过，pnpm build 和 python3 data/releases/timeline-seek-AE5nq6/publish.py 均退出 0。三次保护检查均为零，无豁免，8 入口和 38 资源一致，七服务健康且实例与启动时间未变。回退先复查门禁及线上版本，再恢复发布目录 previous.html。
+      remaining: 已部署测试环境，浏览器真实录像跳转待验。
     live_cf384e91_20261221:
       status: in_progress
       scope: 分段覆盖 38 片，实测自动追加、主题回查与录像跳转。实时轴第 15 次发布失败。ADR-178 下播重建已实测补回末 12 片，时间轴第 15 版 11 个主题覆盖 38 片。修复后的直播中连续发布待新场验收。
@@ -7099,6 +7180,24 @@ tasks:
     entry_gate: M1-02 passed 后按 ADR-168 安排 P1，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
+    usage_history_182:
+      status: mock_only
+      scope: ADR-182、AT-015、UI-014。长期 Worker 去除校对、语义分段、主题与总结三组单场次数限制。真实服务记录独立接口按调用时间及 ID 倒序分页，支持北京时间日期、任务类型、供应商、结算状态、关键词。
+      evidence: [docs/adr/ADR-182.md, backend/tests/integration/test_external_service_admin.py, backend/tests/integration/test_real_correction_pipeline.py, backend/tests/integration/test_analysis_pipeline.py, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+      checks:
+        - bash scripts/test_m1_pipeline.sh --system-budget 和 --next-live-text 分别通过 1 项与 19 项，退出码 0。临时 PG17 验证 53 条同时间记录翻 6 页、超出原限额和次数、单场试用保护，全部使用合成数据。
+        - pytest -q tests/test_live_policy.py tests/test_openapi_contract.py tests/test_live_maintenance.py 通过 16 项。Ruff、mypy 变更范围通过。
+        - pnpm exec vitest run 覆盖外部服务与日期组件 5 项，pnpm api:check、pnpm run build、ESLint、Prettier 和 test_external_services_browser.py 四种宽度通过，退出码 0。日期输入及组合筛选在独立构建上复核。
+      remaining: 未部署，未进行真实供应商调用、生产大账本性能和长场实播验收。无结构迁移，Web 和 API 需配套更新，发布前复查录制门禁。
+    standard_billing_179:
+      status: mock_only
+      scope: M1-06、M1-03、M1-04、M1-07，BR-09、UI-014、AT-014/015。直播五阶段默认启用。常规任务不再比较金额或读取旧暂停开关，按北京时间统计真实入账。下方 ADR-176 记录为历史版本。
+      evidence: [docs/adr/ADR-179.md, backend/tests/integration/test_external_service_admin.py, backend/tests/integration/test_real_correction_pipeline.py, backend/tests/integration/test_analysis_pipeline.py, apps/web/scripts/test_external_services_browser.py, apps/web/scripts/test_live_ai_browser.py]
+      checks:
+        - 后端 pytest -q tests/test_live_policy.py tests/test_openapi_contract.py tests/test_live_maintenance.py，16 项通过，退出码 0。变更范围 Ruff 和 mypy 通过。
+        - bash scripts/test_m1_pipeline.sh --system-budget 和 --next-live-text 分别通过 1 和 19 项，退出码 0。临时 PG17 合成数据与 HTTP 替身，包含模拟费用隔离、旧零限额、下播等待与 513 段总结。
+        - Web pnpm exec vitest run 覆盖 SettingsPage、CreatorsPage、ExternalServicesPage，39 项通过。pnpm api:check、pnpm run build、两套 Chrome 合成布局脚本退出码 0。
+      remaining: 未部署，未发真实请求。下次发布前重新检查录制保护，部署后核验真实账单和切换生效时间。无表结构迁移。
     system_budget_176:
       status: in_progress
       scope: M1-06、M1-03、M1-04、M1-07，按已发布策略准入，支持单场下播预留和费用等待提示。BR-09、UI-014、AT-014/015。
@@ -7312,6 +7411,54 @@ tasks:
       checks: bash scripts/test_m1_pipeline.sh --next-live-text 14 项通过，--offline-transcript 本机 annotated.json 1 项通过。Ruff、定向 mypy 243 文件及 pytest 配置、维护、时间轴与提示词 40 项通过，退出 0。
       web: 在 c3cb30c 加本次前端与 OpenAPI 的隔离副本执行 pnpm api:check、typecheck、lint、build、test --maxWorkers=2，398 项通过。独立 OAS 3.1.1 校验及 82 个 DTO 样本通过。并行设置页和提示词改动不在本轮验收范围。
       protection: 独立临时 PG17 前门禁无受保护对象，未使用豁免，未更新生产实例。本人 B 站原 2 元授权不变，第二阶段默认关闭。
+  M1-08:
+    status: in_progress
+    evidence:
+      - apps/web/src/pages/taskGuidance.ts
+      - apps/web/src/pages/taskPresentation.ts
+      - apps/web/src/pages/TaskDetails.tsx
+      - apps/web/src/pages/TasksPage.test.tsx
+      - apps/web/scripts/test_task_detail_browser.py
+      - backend/src/finintel/runtime/task_trace.py
+      - backend/src/finintel/runtime/trace_models.py
+      - backend/tests/integration/task_trace_checks.py
+      - apps/web/src/pages/TaskTrace.tsx
+      - apps/web/src/pages/TaskTrace.test.tsx
+      - backend/src/finintel/runtime/task_timeline.py
+    acceptance_20261221:
+      status: partial
+      release: finintel-demo，data/releases/m108-ESjfzF。基于 align179 API 和 digest185 Web 隔离合入任务中心，保留并行发布的 digest186 Worker。
+      build: 快照补齐演练模块依赖后 pnpm api:generate、pnpm typecheck、pnpm exec vite build、pnpm test --maxWorkers=1 src/pages/{TaskTrace,TasksPage}.test.tsx 退出 0，41 项通过。
+      deploy: deploy.py check 和 deploy 退出 0。首次 publish.py 因并行 Worker 切换停止，核对 digest186 后复跑退出 0。40 个资源和 8 个入口 HTTP 核对一致，健康接口 200，七服务健康。
+      verification: audit.py 只读抽查时可见 453 项，443 项账单与 443 笔明细按币种核对一致。28 项详情共 87 个时间点、27 条运行版本、48 次冻结模板引用，时间线查询最慢 7.8 毫秒。relations.py 验证一组双向可见、一组重跑记录隐藏。
+      browser: 已登录 Chrome 核对失败任务 7b94a10e 的建议、直播跳转、账单、执行时间线和 PT-010 V2 正文。任务详情只读。
+      protection: API 和 Web 各步门禁及事后复核均无保护对象，未使用豁免。Collector 实例 15c1c1a03c2a 未变。本次未触发业务重跑、付费请求或迁移。
+      remaining: 现场没有直接依赖、等待授权和重试后成功的样本，历史缺失仅离线验证。UI-037 保留部分验收。
+    p2_timeline_20261221:
+      status: mock_only
+      scope: UI-037 执行记录内按需分页展示入队、等待、尝试、重试和终态。保留事件缺失时仅展示可核实信息。
+      backend: validate_openapi_official.py、validate_runtime_contracts.py（94 个样本）、pytest -q tests/test_openapi_contract.py（6 项）、定向 Ruff 和 mypy 退出 0。bash scripts/test_m1_pipeline.sh --system-budget 在临时 PG17.12 通过 1 项，覆盖重试跨页耗时、合并重复事件、缺失时间、隐藏任务和错误游标。
+      web: apps/web 下 pnpm api:check、pnpm typecheck、pnpm lint、定向 Prettier、pnpm test --maxWorkers=1 src/pages/{TaskTrace,TasksPage}.test.tsx（41 项）、pnpm exec vite build --outDir 临时目录均退出 0。构建仍有大包提示。
+      regression: 首轮尝试请求完成时展开面板丢失，设置稳定的任务键后复测通过。test_task_detail_browser.py、test_tasks_browser.py 在沙箱 Chrome 拦截网络并模拟 GET，320、390、768、1024、1280、1440 像素通过。
+      protection: 三次只读门禁检查均无保护对象，无豁免。未更新实际服务、使用付费接口或调整录制。
+      remaining: P0 至 P2 离线开发完成。真实任务历史、费用和大事件表读取时延待验收，未部署。
+    p1_trace_20261221:
+      status: mock_only
+      scope: UI-037 三项 P1。按请求核对费用，分页查看直接依赖和重跑关系，按执行快照追溯提示词与模型。
+      checks: validate_openapi_official.py、validate_runtime_contracts.py、pytest tests/test_openapi_contract.py（6 项）、Ruff 和 mypy 定向检查退出 0。bash scripts/test_m1_pipeline.sh --system-budget 在临时 PG17 通过，覆盖追加对账不重复计次、隐藏任务和冻结版本。
+      web: pnpm api:check、pnpm typecheck、定向 ESLint、Vitest 39 项和临时目录 Vite 构建通过，存在大包提示。test_task_detail_browser.py 和 test_tasks_browser.py 在沙箱 Chrome 使用模拟接口通过六档宽度检查。
+      protection: 三次只读检查均无保护对象，无豁免。未部署、重启或调用真实外部服务。
+      remaining: P2 执行时间线待开发，真实任务及费用联调待验收。
+    p0_readonly_20261221:
+      status: mock_only
+      scope: UI-037 P0 复用已有任务和当前尝试。只读展示失败原因、建议及可用入口，费用未决优先，平台面板与模型设置分流。无后端和数据库变更。
+      checks: apps/web 下 pnpm test --maxWorkers=1 src/pages/TasksPage.test.tsx 34 项、pnpm typecheck、pnpm lint、最终四个相关文件 ESLint 和 Prettier 检查均退出 0。pnpm exec vite build --outDir 临时目录退出 0，存在大包提示。
+      regression: test_task_detail_browser.py 首轮 320 像素首屏失败，成功任务的待对账建议移至执行概况。保留原断言，重跑详情和 test_tasks_browser.py 均退出 0。
+      browser: 临时静态包，Chrome 保留沙箱，任务详情及列表六档宽度通过。320 和 1440 验证失败提示、直播跳转与平台授权面板，非 GET 请求即失败。
+      protection: 三次只读检查无保护对象，无豁免。未重启、部署、修改录制或调用外部服务。
+      remaining: 未部署，未验收真实任务。P1 调用明细、上下游、版本和 P2 时间线另行实施。
+    requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md]
+    planned: UI-037 真实样本补验见 acceptance_20261221。UI-038 归直播模块，内容重做沿用 AT-011、UI-020。原 M0-05 的离线验证不抵扣新增验收。
   M2-01:
     status: not_started
     evidence: []
@@ -7375,6 +7522,14 @@ tasks:
     status: passed
     prompt_workspace_ui:
       status: mock_only
+      business_directory:
+        status: mock_only
+        scope: 仅展示 PT-025/026/003/004/010，目录计数、搜索、默认选择与直接链接一致。保留后台注册、公共层编译和版本历史。
+        files: [PromptsPage.tsx, PromptsPage.test.tsx, ADR-158.md, ui-ux.md, backlog.yaml, progress.yaml]
+        verification:
+          - apps/web 下 pnpm exec vitest run src/pages/Prompt --maxWorkers=1 --testTimeout=20000 退出 0，3 文件 14 项通过，覆盖目录、隐藏链接、UI-019 缺变量及 UI-026 草稿保护相关交互。
+          - pnpm typecheck、pnpm exec prettier --check src/pages/PromptsPage{,.test}.tsx、pnpm exec eslint src/pages/PromptsPage{,.test}.tsx --max-warnings 0 均退出 0。
+        remaining: 未部署、未做真实浏览器或模型验收。无迁移，回退页面即可恢复全量展示。后续新增业务调用同步维护目录与测试。
       layout_round_5:
         scope: M3-00 提示词工作区收尾。支持双栏逐行对齐、统一视图、变更块跳转、放大、字词高亮和版本摘要。未保存修改固定在当前侧，支持切换基准及回到编辑前版本对照。
         files: [PromptDiff.tsx, PromptsPage.tsx, PromptDiff.test.tsx, PromptsPage.test.tsx, test_prompts_browser.py, docs/design/ui-ux.md, docs/development/progress.yaml]

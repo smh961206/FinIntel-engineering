@@ -9,7 +9,6 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from finintel.ai.service_policy import read_policy
 from finintel.collection.creator_models import CreatorView
 from finintel.collection.creator_query import creator_query, load_history
 from finintel.db.models import (
@@ -19,6 +18,7 @@ from finintel.db.models import (
     Notification,
     Task,
     TaskAttempt,
+    UsageLedger,
 )
 from finintel.db.session import Database
 from finintel.live_read import session_query, sessions
@@ -152,30 +152,32 @@ class SnapshotService:
         def amount(value: Decimal | None) -> str:
             return f"{(value or Decimal('0')):.2f}"
 
-        published = await read_policy(session)
-        managed = currency == "CNY" and published.revision > 0
-        daily = published.policy.daily_limit if managed else (day.limit_amount if day else None)
-        monthly = (
-            published.policy.monthly_limit if managed else (month.limit_amount if month else None)
-        )
-
-        def available(limit: Decimal | None, period: BudgetPeriod | None) -> str:
-            left = limit or Decimal(0)
-            if period:
-                left -= period.spent_amount + period.reserved_amount
-            return format(max(Decimal(0), left), "f")
+        # 按流水入账时间统计，跨日对账归入确认日。仅汇总真实供应商费用。
+        now = func.current_timestamp()
+        today = func.date_trunc("day", now, "Asia/Shanghai")
+        this_month = func.date_trunc("month", now, "Asia/Shanghai")
+        spent = func.sum(UsageLedger.budget_amount)
+        day_total, month_total = (
+            await session.execute(
+                select(spent.filter(UsageLedger.created_at >= today), spent).where(
+                    UsageLedger.created_at >= this_month,
+                    UsageLedger.created_at <= now,
+                    UsageLedger.budget_currency == currency,
+                    UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True),
+                )
+            )
+        ).one()
 
         return BudgetDTO(
             currency=currency,
-            daily_limit=amount(daily),
-            monthly_limit=amount(monthly),
-            day_available=available(daily, day),
-            month_available=available(monthly, month),
-            day_spent=amount(None if day is None else day.spent_amount),
-            month_spent=amount(None if month is None else month.spent_amount),
+            # 旧客户端保留字段，正式任务不使用这些额度。
+            daily_limit=amount(day.limit_amount if day else None),
+            monthly_limit=amount(month.limit_amount if month else None),
+            day_spent=format(day_total or Decimal("0.00"), "f"),
+            month_spent=format(month_total or Decimal("0.00"), "f"),
             day_reserved=amount(None if day is None else day.reserved_amount),
             month_reserved=amount(None if month is None else month.reserved_amount),
-            revision=1 if managed or (day is not None and month is not None) else 0,
+            revision=1 if selected is not None or month_total else 0,
         )
 
 

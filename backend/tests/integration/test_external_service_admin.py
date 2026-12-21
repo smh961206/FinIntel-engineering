@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from live_fixture import create_live
 from sqlalchemy import select
+from task_trace_checks import check_trace
 
 from finintel.ai.budget import BudgetLimits, BudgetReservation, BudgetService, BudgetWaiting
 from finintel.ai.service_admin import build_service_admin_router
@@ -25,6 +26,8 @@ from finintel.db.models import (
     UsageReservation,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.runtime.task_context import read_task_contexts
+from finintel.runtime.task_trace import read_task_trace
 
 pytestmark = [
     pytest.mark.integration,
@@ -42,6 +45,7 @@ async def scenario() -> None:
     actor, content, live = await create_live(database)
     _another, other_content, other_live = await create_live(database)
     real_id, fake_id, asr_id = uuid4(), uuid4(), uuid4()
+    task_ids: dict[UUID, UUID] = {}
     async with database.session_factory.begin() as db:
         db.add_all(
             [
@@ -106,9 +110,18 @@ async def scenario() -> None:
                 )
             )
             await db.flush()
+            task_ids[run_id] = task_id
             return run_id
 
-        real_run = await run_for(real_id, content)
+        real_run = await run_for(
+            real_id,
+            content,
+            snapshot={
+                "model_id": "frozen-model",
+                "runtime_revision": 7,
+                "private": "DO-NOT-RETURN",
+            },
+        )
         other_run = await run_for(real_id, other_content)
         fake_run = await run_for(fake_id, content)
         legacy_asr = await run_for(
@@ -259,7 +272,7 @@ async def scenario() -> None:
                 *(reserve(real_run, "0.1", budgets if i % 2 else budgets2) for i in range(5))
             )
             accepted = [item for item in outcomes if isinstance(item, BudgetReservation)]
-            assert len(accepted) == 2
+            assert len(accepted) == 5
             for item in accepted:
                 await budgets.release_before_send(item.id)
             assert (
@@ -274,8 +287,8 @@ async def scenario() -> None:
             ).status_code == 422
             assert (await publish(3, {**policy, "paused": True})).status_code == 200
             paused = await reserve(real_run)
-            assert isinstance(paused, BudgetWaiting)
-            assert paused.reason == "external_services_paused"
+            assert isinstance(paused, BudgetReservation)
+            await budgets.release_before_send(paused.id)
             assert (await publish(4, policy)).status_code == 200
             assert isinstance(await reserve(other_run), BudgetReservation)
             entries = (await client.get("/external-services/versions")).json()["items"]
@@ -326,7 +339,7 @@ async def scenario() -> None:
                 assert admission.blocked_reason == "external_a_share_source_mismatch"
             legacy_reservation = await reserve(legacy_asr)
             assert isinstance(legacy_reservation, BudgetReservation)
-            usage = (await client.get("/external-services")).json()["recent_usage"]
+            usage = (await client.get("/external-services/usage?limit=100")).json()["items"]
             assert any(
                 item["reservation_id"] == str(legacy_reservation.id)
                 and item["model_id"] == "management-asr-fixture"
@@ -340,27 +353,139 @@ async def scenario() -> None:
                     is not None
                 )
                 assert await db.get(LiveSession, other_live) is not None
-            # 同一长期 Worker 无需重启。新预算可超过旧部署值，调低保留已预留费用。
+            # 旧版本未设额度、发布低额度、全局暂停都不能阻止记账。
             budgets.account_mode = budgets2.account_mode = True
-            missing = await reserve(real_run)
-            assert isinstance(missing, BudgetWaiting)
-            higher = {**policy, "daily_limit": "15", "monthly_limit": "300"}
-            assert (await publish(8, higher)).status_code == 200
-            current = (await client.get("/external-services")).json()["budget"]
-            assert current["daily_limit"] == "15.00"
-            assert Decimal(current["day_available"]) == 15
             large = await reserve(real_run, "6")
             assert isinstance(large, BudgetReservation)
             before = await budgets.snapshot(at=moment)
-            assert before.day_limit == 15
-            assert before.month_limit == 300
-            assert (await publish(9, {**higher, "daily_limit": "1"})).status_code == 200
-            assert isinstance(await reserve(real_run, "0.01", budgets2), BudgetWaiting)
+            assert before.day_reserved >= 6
+            assert (
+                await publish(
+                    8, {**policy, "daily_limit": "0", "monthly_limit": "0", "paused": True}
+                )
+            ).status_code == 200
+            pending = await reserve(real_run, "0.01", budgets2)
+            assert isinstance(pending, BudgetReservation)
             after = await budgets2.snapshot(at=moment)
-            assert after.day_reserved == before.day_reserved
-            assert after.day_limit == 1
-            assert (await publish(10, higher)).status_code == 200
-            assert isinstance(await reserve(real_run, "0.01"), BudgetReservation)
+            assert after.day_reserved == before.day_reserved + Decimal("0.01")
+            assert after.month_reserved == before.month_reserved + Decimal("0.01")
+            initial = (await client.get("/external-services")).json()["budget"]
+            for entry, is_simulation in [(large, False), (legacy_reservation, True)]:
+                await budgets.mark_submitted(entry.id)
+                await budgets.settle(
+                    entry.id,
+                    actual_amount=Decimal("6.12345678"),
+                    provider="fixture",
+                    provider_request_id=None,
+                    pricing_snapshot={},
+                    usage={"input_tokens": 42, "model_version": "model-2026"},
+                    simulated=is_simulation,
+                )
+            invoice = (await client.get("/external-services")).json()["budget"]
+            for key in ("day_spent", "month_spent"):
+                assert Decimal(invoice[key]) == Decimal(initial[key]) + Decimal("6.12345678")
+            async with database.session_factory() as db:
+                tasks = list(await db.scalars(select(Task).where(Task.id.in_(task_ids.values()))))
+                contexts = await read_task_contexts(db, tasks)
+                billed = contexts[task_ids[real_run]].bills
+                assert len(billed) == 1
+                assert billed[0].amount == "6.12345678"
+                assert not billed[0].pending
+                assert not billed[0].unknown
+                assert not contexts[task_ids[legacy_asr]].bills
+                assert not contexts[task_ids[fake_run]].bills
+                await budgets2.mark_submitted(pending.id)
+                details = await read_task_contexts(db, tasks, detail=True)
+                assert details[task_ids[real_run]].bills[0].pending
+                await budgets2.mark_unknown(pending.id)
+                details = await read_task_contexts(db, tasks, detail=True)
+                bill = details[task_ids[real_run]].bills[0]
+                assert bill.unknown
+                assert not bill.pending
+                assert bill.amount == "6.12345678"
+                trace = await read_task_trace(database, task_ids[real_run], "calls", 10, None)
+                assert trace.total_count == 2
+                assert any(
+                    item["state"] == "unknown" and item["amount"] is None
+                    for item in trace.model_dump()["items"]
+                )
+                await budgets2.reconcile_unknown(
+                    pending.id,
+                    actual_amount=Decimal("0.00000001"),
+                    provider="fixture",
+                    provider_request_id=None,
+                    pricing_snapshot={},
+                    usage={},
+                    simulated=False,
+                )
+                details = await read_task_contexts(db, tasks, detail=True)
+                bill = details[task_ids[real_run]].bills[0]
+                assert not bill.unknown
+                assert bill.amount == "6.12345679"
+            await check_trace(database, task_ids[real_run], real_run, task_ids[legacy_asr])
+            records = (await client.get("/external-services/usage?limit=100")).json()["items"]
+            assert any(row["reservation_id"] == str(large.id) for row in records)
+            assert all(
+                row["reservation_id"] not in {str(legacy_reservation.id), str(simulated.id)}
+                for row in records
+            )
+            # 统一时间戳以验证同一微秒多条记录的分页顺序，北京时间零点按自然日归属。
+            start = datetime(2037, 2, 1, 16, tzinfo=UTC)
+            ids = {uuid4() for _ in range(53)}
+            async with database.session_factory.begin() as db:
+                template = await db.get(UsageReservation, large.id)
+                assert template
+                for record_id in ids:
+                    db.add(
+                        UsageReservation(
+                            id=record_id,
+                            request_key=str(record_id),
+                            agent_run_id=real_run,
+                            day_budget_id=template.day_budget_id,
+                            month_budget_id=template.month_budget_id,
+                            state="released",
+                            estimated_amount=Decimal("0.01"),
+                            created_at=start,
+                        )
+                    )
+            params = {
+                "date_from": "2037-02-02",
+                "date_to": "2037-02-02",
+                "task_kind": "live_segment.correct",
+                "provider": "deepseek",
+                "state": "released",
+                "q": "校对 离线测试",
+                "limit": "10",
+            }
+            url = "/external-services/usage"
+            found: list[UUID] = []
+            for _ in range(6):
+                response = await client.get(url, params=params)
+                assert response.status_code == 200, response.text
+                page = response.json()
+                assert page["total_count"] == 53
+                found.extend(UUID(x["reservation_id"]) for x in page["items"])
+                params["cursor"] = page["next_cursor"]
+            assert page["next_cursor"] is None
+            assert found == sorted(ids, reverse=True)
+            del params["cursor"]
+            for patch in (
+                {"date_from": "2037-02-01", "date_to": "2037-02-01"},
+                {"provider": "fake"},
+                {"state": "unknown"},
+                {"task_kind": "live.summary"},
+                {"q": "%"},
+            ):
+                assert (await client.get(url, params={**params, **patch})).json()[
+                    "total_count"
+                ] == 0
+            for patch in (
+                {"cursor": "bad"},
+                {"limit": "101"},
+                {"date_to": "2037-01-01"},
+                {"state": "bad"},
+            ):
+                assert (await client.get(url, params={**params, **patch})).status_code == 422
     finally:
         await database.dispose()
         await second.dispose()

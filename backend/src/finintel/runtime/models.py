@@ -208,9 +208,20 @@ class TaskResultDetail(BaseModel):
     edits: list[TaskCorrectionEdit] | None
 
 
+class TaskBill(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    amount: str | None = Field(pattern=r"^-?[0-9]+(\.[0-9]{1,8})?$")
+    estimated: bool
+    pending: bool
+    unknown: bool
+
+
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    bills: list[TaskBill] = Field(default_factory=list)
     content_title: str | None = None
     creator_name: str | None = None
     platform: Literal["bilibili", "douyin"] | None = None

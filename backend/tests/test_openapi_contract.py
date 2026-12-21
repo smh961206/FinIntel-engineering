@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
 
 from finintel.ai.fake_api import build_fake_ai_task_router
+from finintel.ai.service_admin import build_service_admin_router
 from finintel.auth.channel import AuthView
 from finintel.auth.fake_api import (
     FakeCredentialPage,
@@ -78,6 +79,12 @@ def _runtime_openapi() -> dict[str, Any]:
         build_fake_platform_auth_router(require_session=_allow, require_csrf=_allow),
         prefix="/api/v1",
     )
+    app.include_router(
+        build_service_admin_router(
+            database, lambda _: "fixture", require_session=_allow, require_csrf=_allow
+        ),
+        prefix="/api/v1",
+    )
     return app.openapi()
 
 
@@ -94,14 +101,12 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> Non
     formal = _formal_openapi()
     runtime = _runtime_openapi()
     expected = {
-        ("/settings/live-ai", "get"): ("getGlobalLiveAI", "200"),
-        ("/settings/live-ai", "put"): ("putGlobalLiveAI", "200"),
-        ("/creators/{creator_id}/live-ai", "get"): ("getCreatorLiveAI", "200"),
-        ("/creators/{creator_id}/live-ai", "put"): ("putCreatorLiveAI", "200"),
+        ("/external-services/usage", "get"): ("listExternalServiceUsage", "200"),
         ("/tasks", "get"): ("listTasks", "200"),
         ("/tasks/{id}", "get"): ("getTasksItem", "200"),
         ("/tasks/{id}", "delete"): ("deleteTaskRecord", "204"),
         ("/live-sessions/{session_id}", "delete"): ("deleteLiveRecord", "204"),
+        ("/tasks/{id}/trace", "get"): ("getTaskTrace", "200"),
         ("/tasks/{id}/attempts", "get"): ("listAttempts", "200"),
         ("/tasks/{id}/pause", "post"): ("pauseTask", "200"),
         ("/tasks/{id}/resume", "post"): ("resumeTask", "200"),

@@ -16,7 +16,7 @@ from pydantic import SecretStr
 from sqlalchemy import func, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
-from finintel.ai.budget import BudgetWaiting
+from finintel.ai.budget import BudgetReservation, BudgetWaiting
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
 from finintel.ai.service_runtime import (
@@ -25,17 +25,11 @@ from finintel.ai.service_runtime import (
     StoredRuntimeVersion,
 )
 from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
-from finintel.db.models import LiveSession, PlatformAccount, SearchChunk, VersionCitation
+from finintel.db.models import LiveSession, PlatformAccount, SearchChunk, Setting, VersionCitation
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import mount_documents
-from finintel.live_policy import (
-    LiveAISettings,
-    authorized_session,
-    lock_policy,
-    read_policies,
-    save_policy,
-)
+from finintel.live_policy import CREATOR_PREFIX
 from finintel.runtime.config import load_runtime_config
 from finintel.timeline.analysis import AnalysisHandler
 from finintel.timeline.final_store import current
@@ -126,32 +120,19 @@ async def automatic_report(
     recurring = len(finals) > 1
     topics = len(finals) <= 8
     if recurring:
-        from live_fixture import seed_system_budget
-
-        await seed_system_budget(database)
         async with database.session_factory.begin() as db:
             fixture = await db.get(LiveSession, session)
             assert fixture
-            await lock_policy(db, fixture.creator_id)
-            config_before = await read_policies(db, fixture.creator_id)
-            await save_policy(
-                db,
-                fixture.creator_id,
-                config_before,
-                LiveAISettings(
-                    asr=True,
-                    correction=False,
-                    reading=False,
-                    timeline=topics,
-                    summary=True,
-                    session_cny="10",
-                    day_cny="11",
-                    month_cny="12",
-                ),
+            # 升级前已开启总结的关场样本，应可延续原有处理，保留下播尾窗时间。
+            db.add(
+                Setting(
+                    key=CREATOR_PREFIX + str(fixture.creator_id),
+                    value={
+                        "settings": {"summary": True},
+                        "since": {"summary": fixture.created_at.isoformat()},
+                    },
+                )
             )
-            # 既有场次不会被补扣。仅在临时库把样本创建时间推进到授权之后。
-            assert await authorized_session(db, fixture.content_id, "summary") is None
-            fixture.created_at = (await db.execute(select(func.clock_timestamp()))).scalar_one()
     pilot = AnalysisPilot(
         session_id="account" if recurring else session, limit_cny=Decimal("5"), max_calls=100
     )
@@ -287,8 +268,6 @@ async def automatic_report(
                 return
             by_id = {str(line.anchor_id): line.text for line in coverage.lines}
             count = 0
-            if not topics:
-                assert not await handler.scan(worker.runtime, live=True, selected=session)
             while topics:
                 async with database.session() as db:
                     window = await next_window(db, session, simulated=False)
@@ -483,14 +462,18 @@ async def automatic_report(
                     .where(VersionCitation.version_id == head.id)
                 ) == len(by_id)
             for cap, limit in ((Decimal("5"), len(calls)), (Decimal("0.00000001"), 100)):
-                waiting = await stack.budgets.reserve(
+                reservation = await stack.budgets.reserve(
                     request_key=str(uuid4()),
                     amount=Decimal("0.001"),
                     agent_run_id=head.agent_run_id,
                     analysis_content_cap=(coverage.content_id, cap, limit),
                 )
-                assert isinstance(waiting, BudgetWaiting)
-                assert waiting.reason == "analysis_pilot_limit"
+                if recurring:
+                    assert isinstance(reservation, BudgetReservation)
+                    await stack.budgets.release_before_send(reservation.id)
+                else:
+                    assert isinstance(reservation, BudgetWaiting)
+                    assert reservation.reason == "analysis_pilot_limit"
             async with database.session_factory.begin() as db:
                 live = await db.get(LiveSession, session)
                 assert live

@@ -17,6 +17,7 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
     state: "seed",
     created_at: null,
     published_at: null,
+    call_counts: { 融资融券: 17 },
     terms: [{ term: "融资融券", cues: ["两融"], approved_aliases: ["融资容券"] }],
   };
   let draft: Glossary | null = null;
@@ -30,6 +31,7 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
     http.get("*/api/v1/glossary/versions/:id", () => HttpResponse.json(draft)),
     http.post("*/api/v1/glossary/versions", async ({ request }) => {
       const body = (await request.json()) as ApiSchemas["GlossaryWrite"];
+      expect(body).not.toHaveProperty("call_counts");
       expect(body.base_version_id).toBeNull();
       expect(body.creator_id).toBeNull();
       expect(request.headers.get("Idempotency-Key")).toBeTruthy();
@@ -53,6 +55,8 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
   window.history.replaceState({}, "", "/glossary");
   render(<App />);
   await screen.findByText("融资融券");
+  expect(screen.getByRole("columnheader", { name: "调用次数" })).toBeVisible();
+  expect(screen.getByText("17")).toBeVisible();
   const panelTitle = screen.getByRole("heading", { name: "词条列表" });
   expect(panelTitle).toBeVisible();
   expect(panelTitle.querySelector('svg[aria-hidden="true"]')).toHaveClass("text-accent");
@@ -81,6 +85,7 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
     await within(screen.getByRole("dialog")).findByRole("button", { name: "载入为新草稿" }),
   );
   await screen.findByText("未保存草稿");
+  expect(screen.getByText("17")).toBeVisible();
   expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled();
 });
 

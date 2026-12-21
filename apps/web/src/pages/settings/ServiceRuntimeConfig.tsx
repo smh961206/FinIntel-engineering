@@ -90,7 +90,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
         </div>
       </div>
       <p className="mt-2 text-xs text-secondary">
-        单价用于预估费用和检查预算。供应商调价时再修改，发布后等后台切换版本才生效。
+        单价用于预估费用。供应商调价时再修改，发布后等后台切换版本才生效。
       </p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full">
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">
@@ -252,7 +252,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
       {confirm && (
         <div className="mt-3 rounded-md border border-border bg-surface-muted p-3">
           <p className="text-sm">
-            确认发布新的运行配置？现有授权与预算限制仍然生效，加载前保留当前运行版本。
+            确认发布新的运行配置？现有授权范围仍然生效，加载前保留当前运行版本。
           </p>
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button disabled={mutation.isPending} onClick={() => setConfirm(false)}>

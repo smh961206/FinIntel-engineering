@@ -98,7 +98,7 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
         )}
         {confirm && (
           <p className="mt-3 rounded-md bg-surface-muted p-3 text-sm text-secondary">
-            确认{base ? "更换" : "保存"}所有 DeepSeek 服务共用的密钥？原授权和预算限制继续生效。
+            确认{base ? "更换" : "保存"}所有 DeepSeek 服务共用的密钥？原授权范围继续生效。
           </p>
         )}
       </DialogBody>

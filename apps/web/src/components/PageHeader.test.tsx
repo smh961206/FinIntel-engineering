@@ -23,7 +23,7 @@ it.each([...navigationItems, { path: "/notifications", title: "通知中心" }])
     if (path === "/") {
       const feed = within(main.getByRole("region", { name: "近期直播" }));
       expect(feed.getByRole("link", { name: "查看全部" })).toHaveAttribute("href", "/live");
-      expect(main.getByRole("searchbox", { name: "搜索总览" })).toBeVisible();
+      expect(main.queryByRole("searchbox")).toBeNull();
     }
   },
 );

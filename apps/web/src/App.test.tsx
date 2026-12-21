@@ -147,8 +147,9 @@ describe("application shell", () => {
     expect(feed.getByText("B站历史分析")).toBeVisible();
     expect(feed.queryByText("历史博主")).toBeNull();
     expect(feed.queryByText("开播账号")).toBeNull();
-    await user.type(screen.getByRole("searchbox", { name: "搜索总览" }), "历史B站昵称");
-    expect(feed.getByRole("link", { name: /历史B站昵称/ })).toBeVisible();
+    await user.click(feed.getByRole("button", { name: "B站" }));
+    expect(live.getByRole("link", { name: /本场抖音昵称/ })).toBeVisible();
+    expect(live.getByRole("link", { name: /候场平台昵称/ })).toBeVisible();
     await user.click(await screen.findByRole("button", { name: "本地服务正常" }));
     expect(screen.getByText("系统组件")).toBeVisible();
     expect(screen.getByRole("dialog", { name: "系统组件" })).toHaveTextContent(
@@ -177,17 +178,16 @@ describe("application shell", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "正在直播" })).toBeNull());
   });
 
-  it("总览搜索和平台筛选作用于可用直播记录，支持继续加载历史", async () => {
+  it("总览近期直播支持翻页，切换平台返回第一页", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/live-sessions", ({ request }) => {
         const params = new URL(request.url).searchParams;
         const cursor = params.get("cursor");
-        const searchOld = params.get("q") === "旧记录";
         return HttpResponse.json(
-          cursor || searchOld
+          cursor
             ? {
-                total_count: searchOld ? 1 : 26,
+                total_count: 26,
                 items: [
                   {
                     ...active,
@@ -227,30 +227,13 @@ describe("application shell", () => {
     await user.click(overview.getByRole("button", { name: "下一页" }));
     expect(await overview.findByRole("link", { name: /旧场次平台昵称/ })).toBeVisible();
     expect(overview.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 2 / 2 页");
-    fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
-      target: { value: "旧记录" },
-    });
-    expect(await overview.findByRole("link", { name: /旧场次平台昵称/ })).toBeVisible();
-    expect(overview.queryByRole("navigation", { name: "分页" })).toBeNull();
-    await user.click(overview.getByRole("button", { name: "清空搜索" }));
-    fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
-      target: { value: "B站历史分析" },
-    });
-    expect(await overview.findByRole("link", { name: /历史B站昵称/ })).toBeVisible();
-    expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
-    await user.click(overview.getByRole("button", { name: "清空搜索" }));
-    fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
-      target: { value: "B站 录制失败 23:59" },
-    });
-    const matched = overview.getByRole("link", { name: /历史B站昵称/ });
+    await user.click(overview.getByRole("button", { name: "B站" }));
+    const matched = await overview.findByRole("link", { name: /历史B站昵称/ });
+    expect(overview.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 1 / 2 页");
     expect(matched).toHaveTextContent("已结束 · 录制失败");
     expect(matched).toHaveTextContent("AI 处理失败");
     expect(matched).toHaveTextContent("2026/12/17 23:59:00 - 18 00:01:00");
     expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
-    await user.click(overview.getByRole("button", { name: "清空搜索" }));
-    await user.click(overview.getByRole("button", { name: "B站" }));
-    expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
-    expect(await overview.findByRole("link", { name: /历史B站昵称/ })).toBeVisible();
     expect(overview.queryByRole("button", { name: /刷新/ })).toBeNull();
   });
 
@@ -885,7 +868,7 @@ describe("application shell", () => {
     expect(trigger).toHaveTextContent("开始日期");
   });
 
-  it("总览搜索向服务端发出全量关键词并展示未加载前页的远端命中", async () => {
+  it("从总览查看全部后可搜索未加载的历史直播", async () => {
     const queries: string[] = [];
     server.use(
       http.get("*/api/v1/live-sessions", ({ request }) => {
@@ -902,16 +885,20 @@ describe("application shell", () => {
     );
     render(<App />);
     const overview = within(await screen.findByTestId("overview-page"));
-    await userEvent.type(overview.getByRole("searchbox", { name: "搜索总览" }), "远端年度");
+    await userEvent.click(
+      within(overview.getByRole("region", { name: "近期直播" })).getByRole("link", {
+        name: "查看全部",
+      }),
+    );
+    await userEvent.type(await screen.findByLabelText("搜索直播记录"), "远端年度");
     await waitFor(() => expect(queries).toContain("远端年度"));
-    expect(await overview.findByRole("link", { name: /远端年度复盘/ })).toBeVisible();
+    expect(await screen.findByRole("link", { name: /远端年度复盘/ })).toBeVisible();
   });
 
   it("切换标签页恢复总览和任务筛选以及工作区滚动位置", async () => {
     const user = userEvent.setup();
     render(<App />);
     const overview = within(await screen.findByTestId("overview-page"));
-    await user.type(overview.getByRole("searchbox", { name: "搜索总览" }), "历史");
     await user.click(overview.getByRole("button", { name: "B站" }));
     const workspace = document.getElementById("app-workspace");
     if (!workspace) throw new Error("缺少工作区滚动容器");
@@ -928,7 +915,7 @@ describe("application shell", () => {
     );
 
     await user.click(nav.getByRole("button", { name: "总览" }));
-    expect(await screen.findByRole("searchbox", { name: "搜索总览" })).toHaveValue("历史");
+    expect(await screen.findByTestId("overview-page")).toBeVisible();
     expect(screen.getByRole("button", { name: "B站" })).toHaveAttribute("aria-pressed", "true");
     expect(document.getElementById("app-workspace")?.scrollTop).toBe(460);
 

@@ -1,5 +1,14 @@
-import { AudioLines, Bot, ChevronRight, FileText, ListChecks, ListTree } from "lucide-react";
-import { useTabState } from "../stores/tabState";
+import { safeErrorCode } from "./taskGuidance";
+import { taskBill } from "./taskBill";
+import {
+  AudioLines,
+  Bot,
+  ChevronRight,
+  FileText,
+  ListChecks,
+  ListTree,
+  ReceiptText,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Task } from "../api/tasks";
 import { PlatformLogo } from "../components/PlatformLogo";
@@ -8,7 +17,7 @@ import { cn, formatBeijingTime } from "../lib/utils";
 import {
   compactTaskRange,
   compactTaskSummary,
-  groupPageTasks,
+  type TaskSection,
   hasAcceptedEdits,
   taskStatusInfo,
   taskUpdateLabeler,
@@ -140,6 +149,7 @@ function TaskField({
 
 function TaskHighlight({ task }: { task: Task }) {
   const { terminal, failed, retry, reconcile, controlled, reason, title } = taskStatusInfo(task);
+  const bill = taskBill(task);
   const preview = task.context?.result_preview;
   const summary = task.context?.result_summary && compactTaskSummary(task.context.result_summary);
   const missing = task.missing_inputs.length ? "缺失输入：" + task.missing_inputs.join("、") : null;
@@ -163,7 +173,7 @@ function TaskHighlight({ task }: { task: Task }) {
   } else if (failed || missing) {
     primary = issue || "未记录具体原因，查看执行记录";
   } else if (terminal) {
-    primary = result || reason || (task.state === "CANCELLED" ? "任务已取消" : "暂无已登记结果");
+    primary = result || reason || (task.state === "CANCELLED" ? "任务已取消" : "未登记结果");
   } else if (running) {
     primary = reason || (progress ? null : "正在执行，进度未知");
   } else {
@@ -188,16 +198,22 @@ function TaskHighlight({ task }: { task: Task }) {
             terminal && !failed && !missing && "@[920px]:line-clamp-1",
             failed
               ? "font-medium text-danger"
-              : reconcile || missing
+              : (reconcile && !terminal) || missing
                 ? "font-medium text-warning"
-                : "text-ink",
+                : task.state === "SUCCESS" && !result && !reason
+                  ? "text-xs text-muted"
+                  : "text-ink",
           )}
-          title={primary}
+          title={
+            reason && safeErrorCode(task.reason) && reason !== task.reason
+              ? [primary, task.reason].join(" · ")
+              : primary
+          }
         >
           {primary}
         </span>
       )}
-      {(progress || showAttempts || subline || task.context?.simulated) && (
+      {(progress || showAttempts || bill || subline || task.context?.simulated) && (
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-secondary">
           {task.context?.simulated && <span className="shrink-0 text-warning">模拟结果</span>}
           {progress && (
@@ -211,6 +227,19 @@ function TaskHighlight({ task }: { task: Task }) {
                 </span>
               )}
               {taskProgressLabel(task)}
+            </span>
+          )}
+          {bill && (
+            <span
+              className={cn(
+                "inline-flex min-w-0 items-start gap-1 break-words",
+                task.context?.bills?.some((item) => item.unknown || item.pending) && "text-warning",
+              )}
+              title={"账单金额 · " + bill}
+            >
+              <ReceiptText aria-hidden className="mt-px size-3.5 shrink-0" />
+              <span className="sr-only">账单金额</span>
+              <span className="min-w-0">{bill}</span>
             </span>
           )}
           {showAttempts && (
@@ -246,6 +275,7 @@ function TaskRow({
   const title = taskTitle(task.kind);
   const source = taskSource(task);
   const context = task.context;
+
   const subject = context?.content_title || (task.content_id ? "关联内容名称未获取" : "未关联内容");
   return (
     <Link
@@ -404,27 +434,21 @@ function TaskGroupHeader({
   );
 }
 
-export function TaskRows({ tasks, grouped }: { tasks: Task[]; grouped: boolean }) {
-  const [collapsed, setCollapsed] = useTabState<string[]>("tasks.collapsed", []);
-  const groups = grouped ? groupPageTasks(tasks) : tasks.map((task) => [task]);
+export function TaskRows({
+  sections,
+  collapsed,
+  toggle,
+}: {
+  sections: TaskSection[];
+  collapsed: string[];
+  toggle: (ids: string[], collapse: boolean) => void;
+}) {
   const updateLabel = taskUpdateLabeler(new Date());
-  // 相邻单行任务共用表头。每段单独限定吸顶范围，避免跨组显示错误的列名。
-  const sections: { items: Task[]; grouped: boolean }[] = [];
-  for (const items of groups) {
-    const previous = sections.at(-1);
-    if (items.length === 1 && previous && !previous.grouped) previous.items.push(...items);
-    else sections.push({ items: [...items], grouped: items.length > 1 });
-  }
-  return sections.map(({ items, grouped }) => {
+  return sections.map(({ items, id }) => {
     const first = items[0];
     if (!first) return null;
-    const id = JSON.stringify([
-      first.kind,
-      first.content_id,
-      first.context?.live_session_id,
-      first.context?.platform,
-    ]);
-    const expanded = !collapsed.includes(id);
+    const grouped = id !== null;
+    const expanded = !grouped || !collapsed.includes(id);
     return (
       <div key={first.id} className="divide-y divide-border">
         {grouped && (
@@ -432,14 +456,10 @@ export function TaskRows({ tasks, grouped }: { tasks: Task[]; grouped: boolean }
             first={first}
             tasks={items}
             expanded={expanded}
-            toggle={() =>
-              setCollapsed((previous) =>
-                expanded ? [...previous.slice(-99), id] : previous.filter((key) => key !== id),
-              )
-            }
+            toggle={() => toggle([id], expanded)}
           />
         )}
-        {(!grouped || expanded) && (
+        {expanded && (
           <>
             <TaskColumns grouped={grouped} />
             {items.map((task) => (

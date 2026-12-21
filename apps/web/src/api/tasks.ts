@@ -132,3 +132,23 @@ export async function rerunTask(
   }
   return data;
 }
+
+export type TraceSection = operations["getTaskTrace"]["parameters"]["query"]["section"];
+export const tracePageSize = 10;
+
+export async function getTaskTrace(
+  id: string,
+  section: TraceSection,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
+  const { data } = await api.GET("/tasks/{id}/trace", {
+    params: {
+      path: { id },
+      query: { section, limit: tracePageSize, ...(cursor ? { cursor } : {}) },
+    },
+    signal,
+  });
+  if (!data) throw new Error("未返回任务追溯记录");
+  return data;
+}

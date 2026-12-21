@@ -5455,6 +5455,63 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /tasks/{id}/trace:
+    get:
+      operationId: getTaskTrace
+      tags:
+      - tasks
+      summary: 按需读取可见任务的调用、关联、冻结版本或执行时间线
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: section
+        in: query
+        required: true
+        schema:
+          enum: [calls, relations, versions, timeline]
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskTracePage'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /tasks/{id}/attempts:
     get:
       operationId: listAttempts
@@ -6695,107 +6752,6 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
-  /settings/live-ai:
-    get:
-      operationId: getGlobalLiveAI
-      tags: [settings]
-      summary: 读取直播自动处理全局默认配置
-      responses:
-        '200':
-          description: 当前直播自动处理配置
-          headers:
-            ETag: {schema: {type: string}}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/GlobalLiveAI'}
-        '400': {$ref: '#/components/responses/HTTP400'}
-        '401': {$ref: '#/components/responses/HTTP401'}
-        '403': {$ref: '#/components/responses/HTTP403'}
-        '404': {$ref: '#/components/responses/HTTP404'}
-        '412': {$ref: '#/components/responses/HTTP412'}
-        '422': {$ref: '#/components/responses/HTTP422'}
-        '429': {$ref: '#/components/responses/HTTP429'}
-        '503': {$ref: '#/components/responses/HTTP503'}
-    put:
-      operationId: putGlobalLiveAI
-      tags: [settings]
-      summary: 保存直播自动处理全局默认配置
-      parameters:
-      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
-      - {name: If-Match, in: header, required: true, description: 当前作用域的 live-ai-revision-N 强标签, schema: {type: string}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/LiveAISettings'}
-      responses:
-        '200':
-          description: 当前直播自动处理配置
-          headers:
-            ETag: {schema: {type: string}}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/GlobalLiveAI'}
-        '400': {$ref: '#/components/responses/HTTP400'}
-        '401': {$ref: '#/components/responses/HTTP401'}
-        '403': {$ref: '#/components/responses/HTTP403'}
-        '404': {$ref: '#/components/responses/HTTP404'}
-        '412': {$ref: '#/components/responses/HTTP412'}
-        '422': {$ref: '#/components/responses/HTTP422'}
-        '429': {$ref: '#/components/responses/HTTP429'}
-        '503': {$ref: '#/components/responses/HTTP503'}
-  /creators/{creator_id}/live-ai:
-    get:
-      operationId: getCreatorLiveAI
-      tags: [creators]
-      summary: 读取直播自动处理博主配置与继承来源
-      parameters:
-      - {name: creator_id, in: path, required: true, schema: {type: string, format: uuid}}
-      responses:
-        '200':
-          description: 当前直播自动处理配置
-          headers:
-            ETag: {schema: {type: string}}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CreatorLiveAI'}
-        '400': {$ref: '#/components/responses/HTTP400'}
-        '401': {$ref: '#/components/responses/HTTP401'}
-        '403': {$ref: '#/components/responses/HTTP403'}
-        '404': {$ref: '#/components/responses/HTTP404'}
-        '412': {$ref: '#/components/responses/HTTP412'}
-        '422': {$ref: '#/components/responses/HTTP422'}
-        '429': {$ref: '#/components/responses/HTTP429'}
-        '503': {$ref: '#/components/responses/HTTP503'}
-    put:
-      operationId: putCreatorLiveAI
-      tags: [creators]
-      summary: 保存直播自动处理博主配置与继承来源
-      parameters:
-      - {name: creator_id, in: path, required: true, schema: {type: string, format: uuid}}
-      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
-      - {name: If-Match, in: header, required: true, description: 当前作用域的 live-ai-revision-N 强标签, schema: {type: string}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CreatorLiveAIWrite'}
-      responses:
-        '200':
-          description: 当前直播自动处理配置
-          headers:
-            ETag: {schema: {type: string}}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CreatorLiveAI'}
-        '400': {$ref: '#/components/responses/HTTP400'}
-        '401': {$ref: '#/components/responses/HTTP401'}
-        '403': {$ref: '#/components/responses/HTTP403'}
-        '404': {$ref: '#/components/responses/HTTP404'}
-        '412': {$ref: '#/components/responses/HTTP412'}
-        '422': {$ref: '#/components/responses/HTTP422'}
-        '429': {$ref: '#/components/responses/HTTP429'}
-        '503': {$ref: '#/components/responses/HTTP503'}
   /settings/{key}:
     get:
       operationId: getSetting
@@ -7390,6 +7346,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExternalServicesState'
+  /external-services/usage:
+    get:
+      operationId: listExternalServiceUsage
+      tags: [settings]
+      summary: 按调用时间倒序分页查询全部真实服务记录，起止日期均含当日（北京时间）
+      parameters:
+      - {name: date_from, in: query, schema: {type: string, format: date}}
+      - {name: date_to, in: query, schema: {type: string, format: date}}
+      - {name: task_kind, in: query, schema: {type: string, maxLength: 128}}
+      - {name: provider, in: query, schema: {type: string, maxLength: 128}}
+      - {name: state, in: query, schema: {type: string, enum: [reserved, submitted, unknown, settled, released]}}
+      - {name: q, in: query, schema: {type: string, maxLength: 120}}
+      - {name: cursor, in: query, schema: {type: string, maxLength: 128}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
+      responses:
+        '200':
+          description: 筛选后的总数和当前页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExternalServiceUsagePage'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
   /external-services/versions:
     get:
       operationId: listExternalServiceVersions
@@ -8203,49 +8185,6 @@ components:
           default: true
       required:
       - name
-    LiveAISettings:
-      type: object
-      additionalProperties: false
-      required: [asr, correction, reading, session_cny, day_cny, month_cny]
-      properties:
-        asr: {type: boolean}
-        correction: {type: boolean}
-        reading: {type: boolean}
-        timeline: {type: boolean, default: false}
-        summary: {type: boolean, default: false}
-        session_cny: &liveAmount
-          type: string
-          pattern: '^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$'
-        day_cny: *liveAmount
-        month_cny: *liveAmount
-        summary_reserve_cny: *liveAmount
-      description: 每位博主的五阶段合计上限。summary_reserve_cny 缺省为 0，仅在下播总结开启时可为正，必须小于单场金额，供下播重建与总结共用。单场分别计算，日月跨平台共享。启用转写须设置三个正数，校对、分段、实时主题和下播总结均依赖转写。
-    GlobalLiveAI:
-      type: object
-      additionalProperties: false
-      required: [revision, settings]
-      properties:
-        revision: {type: integer, minimum: 0}
-        settings: {$ref: '#/components/schemas/LiveAISettings'}
-    CreatorLiveAI:
-      type: object
-      additionalProperties: false
-      required: [revision, global_policy, custom]
-      properties:
-        revision: {type: integer, minimum: 0}
-        global_policy: {$ref: '#/components/schemas/GlobalLiveAI'}
-        custom: &liveOverride
-          description: null 表示继承全局，否则完整覆盖此博主的直播处理配置。
-          anyOf:
-          - {$ref: '#/components/schemas/LiveAISettings'}
-          - {type: 'null'}
-    CreatorLiveAIWrite:
-      type: object
-      additionalProperties: false
-      required: [global_revision, custom]
-      properties:
-        global_revision: {type: integer, minimum: 0}
-        custom: *liveOverride
     Account:
       type: object
       additionalProperties: false
@@ -8847,10 +8786,33 @@ components:
         summary_state: FAILED
         summary_message: 总结输出达到长度上限，未发布不完整内容。
         task_id: 3fc1a950-5308-44cf-a9f2-e98a4189c411
+    LiveTaskGroup:
+      type: object
+      additionalProperties: false
+      required: [kind, state, count, task_id]
+      properties:
+        kind:
+          type: string
+          enum: [live_segment.asr, live_segment.correct, transcript.reading_layout, timeline.delta, live.topics]
+        state:
+          type: string
+          enum: [PENDING, RUNNING, PARTIAL_SUCCESS, FAILED]
+        count:
+          type: integer
+          minimum: 1
+        task_id:
+          description: 该组中的一个任务，供查看原因及可用操作。
+          type: string
+          format: uuid
     LiveSession:
       type: object
       additionalProperties: false
       properties:
+        task_groups:
+          description: 仅详情返回逐字稿和时间轴任务，按类型与处理状态分组，省略成功和取消。
+          type: array
+          items:
+            $ref: "#/components/schemas/LiveTaskGroup"
         analysis_progress:
           anyOf:
           - $ref: "#/components/schemas/LiveAnalysisProgress"
@@ -9824,10 +9786,110 @@ components:
       - result_resource_url
       - missing_inputs
       - cancel_allowed
+    TaskCall:
+      type: object
+      additionalProperties: false
+      required: [id, run_id, attempt_no, created_at, provider, model_id, service, tool, state, amount, currency, estimated, input_tokens, output_tokens, audio_seconds, pages, model_version]
+      properties:
+        id: {type: string, format: uuid}
+        run_id: {type: string, format: uuid}
+        attempt_no: {type: integer}
+        created_at: {type: string, format: date-time}
+        provider: {type: string}
+        model_id: {type: [string, 'null']}
+        service: {type: string}
+        tool: {type: [string, 'null']}
+        state: {enum: [submitted, unknown, settled]}
+        amount: {type: [string, 'null']}
+        currency: {type: string}
+        estimated: {type: boolean}
+        input_tokens: {type: [integer, 'null']}
+        output_tokens: {type: [integer, 'null']}
+        audio_seconds: {type: [string, 'null']}
+        pages: {type: [integer, 'null']}
+        model_version: {type: [string, 'null']}
+    TaskRelation:
+      type: object
+      additionalProperties: false
+      required: [id, kind, state, relation]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string}
+        state: {$ref: '#/components/schemas/Task/properties/state'}
+        relation: {enum: [upstream, downstream, original, rerun]}
+    TaskPrompt:
+      type: object
+      additionalProperties: false
+      required: [id, template_id, code, revision]
+      properties:
+        id: {type: string, format: uuid}
+        template_id: {type: string, format: uuid}
+        code: {type: string}
+        revision: {type: integer}
+    TaskRun:
+      type: object
+      additionalProperties: false
+      required: [id, attempt_no, created_at, scene, provider, model_id, config_version, runtime_revision, simulated, model_versions, prompts]
+      properties:
+        id: {type: string, format: uuid}
+        attempt_no: {type: integer}
+        created_at: {type: string, format: date-time}
+        scene: {type: string}
+        provider: {type: [string, 'null']}
+        model_id: {type: [string, 'null']}
+        config_version: {type: [string, 'null']}
+        runtime_revision: {type: [integer, 'null']}
+        simulated: {type: [boolean, 'null']}
+        model_versions: {type: array, items: {type: string}}
+        prompts: {type: array, items: {$ref: '#/components/schemas/TaskPrompt'}}
+    TaskTimelinePoint:
+      type: object
+      additionalProperties: false
+      required: [point_id, state, recorded_at, attempt_no, duration_ms]
+      properties:
+        point_id: {type: string}
+        state: {$ref: '#/components/schemas/Task/properties/state'}
+        recorded_at: {type: [string, 'null'], format: date-time}
+        attempt_no: {type: [integer, 'null'], minimum: 1}
+        duration_ms: {type: [integer, 'null'], minimum: 0}
+    TaskTracePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, total_count]
+      properties:
+        items: {type: array, items: {oneOf: [{$ref: '#/components/schemas/TaskCall'}, {$ref: '#/components/schemas/TaskRelation'}, {$ref: '#/components/schemas/TaskRun'}, {$ref: '#/components/schemas/TaskTimelinePoint'}]}}
+        next_cursor: {type: [string, 'null']}
+        total_count: {type: integer}
+    TaskBill:
+      type: object
+      additionalProperties: false
+      required: [currency, amount, estimated, pending, unknown]
+      properties:
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        amount:
+          type: [string, 'null']
+          pattern: '^-?[0-9]+(\.[0-9]{1,8})?$'
+          description: 同一任务历次尝试的真实服务入账合计，未入账时为 null。
+        estimated:
+          type: boolean
+          description: 入账合计含估算费用。
+        pending:
+          type: boolean
+          description: 存在已提交且待结算的调用。
+        unknown:
+          type: boolean
+          description: 存在费用未知且待对账的调用。
     TaskContext:
       type: object
       additionalProperties: false
       properties:
+        bills:
+          type: array
+          description: 按预算币种汇总外部服务账单，排除模拟调用和单纯预留。
+          items:
+            $ref: '#/components/schemas/TaskBill'
         content_title:
           type: [string, 'null']
         creator_name:
@@ -10373,12 +10435,14 @@ components:
         monthly_limit:
           type: string
           pattern: ^-?\d+(\.\d+)?$
-        day_available: {type: string, description: 当日系统剩余额度，最低为零}
-        month_available: {type: string, description: 当月系统剩余额度，最低为零}
+        day_available: {type: string, description: 旧版兼容字段，不用于任务准入}
+        month_available: {type: string, description: 旧版兼容字段，不用于任务准入}
         day_spent:
+          description: 真实供应商费用按北京时间入账，排除模拟费用
           type: string
           pattern: ^-?\d+(\.\d+)?$
         month_spent:
+          description: 真实供应商费用按北京时间入账，排除模拟费用
           type: string
           pattern: ^-?\d+(\.\d+)?$
         day_reserved:
@@ -11702,6 +11766,7 @@ components:
           enum: [hithink, tushare]
           description: A 股唯一来源。旧策略缺省沿用当前选择，首次使用部署配置。
         paused:
+          description: 历史兼容字段，不用于任务准入
           type: boolean
         disabled_provider_ids:
           type: array
@@ -11727,9 +11792,11 @@ components:
             type: string
             format: uuid
         daily_limit:
+          description: 历史兼容字段，不用于任务准入
           type: [string, 'null']
           pattern: '^\d+(\.\d{1,8})?$'
         monthly_limit:
+          description: 历史兼容字段，不用于任务准入
           type: [string, 'null']
           pattern: '^\d+(\.\d{1,8})?$'
       required: [paused, disabled_provider_ids, scope, scope_ids, daily_limit, monthly_limit]
@@ -11865,6 +11932,16 @@ components:
           type: string
           format: date-time
       required: [reservation_id, provider, model_id, task_kind, creator_name, state, estimated_amount, actual_amount, currency, created_at]
+    ExternalServiceUsagePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ExternalServiceUsage'}
+        total_count: {type: integer, minimum: 0}
+        next_cursor: {type: [string, 'null']}
+      required: [items, total_count, next_cursor]
     ExternalServicesState:
       type: object
       additionalProperties: false
@@ -11890,11 +11967,7 @@ components:
           $ref: '#/components/schemas/ExternalServicePolicyVersion'
         budget:
           $ref: '#/components/schemas/Budget'
-        recent_usage:
-          type: array
-          items:
-            $ref: '#/components/schemas/ExternalServiceUsage'
-      required: [catalog, a_share_provider, providers, published, budget, recent_usage]
+      required: [catalog, a_share_provider, providers, published, budget]
     GlossaryTerm:
       type: object
       additionalProperties: false
@@ -11969,6 +12042,14 @@ components:
         published_at:
           type: [string, 'null']
           format: date-time
+        call_counts:
+          description: 读取时返回同一作用域下各标准词跨版本累计的已结算真实校对调用次数
+          type: object
+          readOnly: true
+          additionalProperties:
+            type: integer
+            minimum: 0
+          example: {融资融券: 3}
         terms:
           type: array
           items:

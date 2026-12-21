@@ -284,12 +284,6 @@ export function SessionInfo({
       <span title={offset(s.recorded_ms, true)}>{offset(s.recorded_ms)}</span>
     );
   const showDuration = showsRecordedDuration(s);
-  const ai = sessionAINotices(s).map(({ text, warning }) => (
-    <span key={text} className={warning ? "text-warning" : undefined}>
-      {text}
-    </span>
-  ));
-
   if (detail) {
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 tabular-nums text-secondary @max-[21rem]:gap-x-1.5">
@@ -302,11 +296,16 @@ export function SessionInfo({
             {duration}
           </span>
         )}
-        {ai}
         <RecordingDiagnostics key={s.id} session={s} gapPending={gapPending} />
       </div>
     );
   }
+  const ai = sessionAINotices(s).map(({ text, warning }) => (
+    <span key={text} className={warning ? "text-warning" : undefined}>
+      {text}
+    </span>
+  ));
+
   return (
     <SessionGrid
       identity={

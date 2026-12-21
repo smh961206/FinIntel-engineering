@@ -62,6 +62,7 @@ type WorkingCopy = {
   base: string | null;
   terms: GlossaryTerm[];
   saved: GlossaryVersion | null;
+  counts?: Glossary["call_counts"];
   dirty: boolean;
   key: string;
 };
@@ -253,6 +254,10 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const [publishKey, setPublishKey] = useState(newIdempotencyKey);
   const [notice, setNotice] = useState("");
   const active = current.data;
+  const counts = new Map([
+    ...Object.entries(copy?.counts ?? {}),
+    ...Object.entries(active?.call_counts ?? {}),
+  ]);
   const terms = copy?.terms ?? active?.terms ?? [];
   const work = copy ? copy.base : (active?.id ?? null);
   const stale = copy !== null && copy.base !== (active?.id ?? null);
@@ -270,6 +275,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
         base: version.base_version_id,
         terms: version.terms,
         saved: version,
+        counts: copy?.counts,
         dirty: false,
         key: newIdempotencyKey(),
       });
@@ -294,6 +300,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       setCopy({
         base: active?.id ?? null,
         terms: version.terms,
+        counts: version.call_counts,
         saved: resume ? version : null,
         dirty: !resume,
         key: newIdempotencyKey(),
@@ -328,7 +335,14 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     10,
   );
   const changeTerms = (next: GlossaryTerm[]) => {
-    setCopy({ base: work, terms: next, saved: null, dirty: true, key: newIdempotencyKey() });
+    setCopy({
+      base: work,
+      counts: copy?.counts,
+      terms: next,
+      saved: null,
+      dirty: true,
+      key: newIdempotencyKey(),
+    });
     saving.reset();
     setNotice("");
   };
@@ -488,8 +502,14 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             <thead className="column-heading bg-surface-muted text-xs font-medium text-secondary @max-2xl:sr-only">
               <tr>
                 <th className="w-[23%] px-4 py-3">标准词</th>
-                <th className="w-[35%] px-4 py-3">关联词、简称</th>
+                <th className="w-[28%] px-4 py-3">关联词、简称</th>
                 <th className="px-4 py-3">核准错词</th>
+                <th
+                  className="w-24 px-2 py-3 text-right whitespace-nowrap"
+                  title="本词库按标准词跨版本累计，每次已结算的真实校对请求计一次"
+                >
+                  调用次数
+                </th>
                 <th className="w-24 px-4 py-3 text-right">操作</th>
               </tr>
             </thead>
@@ -509,6 +529,10 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                   <td className="px-4 py-3 @max-2xl:col-span-2 @max-2xl:grid @max-2xl:grid-cols-[5rem_minmax(0,1fr)] @max-2xl:items-start @max-2xl:p-0">
                     <span className="text-xs leading-5 text-muted @2xl:hidden">核准错词</span>
                     <TokenList values={item.approved_aliases} conflicts={conflicts} />
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums @max-2xl:col-span-2 @max-2xl:grid @max-2xl:grid-cols-[5rem_minmax(0,1fr)] @max-2xl:p-0 @max-2xl:text-left">
+                    <span className="text-xs leading-5 text-muted @2xl:hidden">调用次数</span>
+                    {counts.get(item.term) ?? "—"}
                   </td>
                   <td className="px-3 py-2 @max-2xl:col-start-2 @max-2xl:row-start-1 @max-2xl:p-0">
                     <div className="flex justify-end gap-0.5">

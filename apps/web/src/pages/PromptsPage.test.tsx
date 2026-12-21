@@ -7,7 +7,7 @@ import type { ApiSchemas } from "../api/client";
 import type { PromptTemplate, PromptVersion } from "../api/prompts";
 import { server } from "../test/server";
 
-it("优先显示已接入场景，保存独立草稿、对比和编译预览，保护未保存修改", async () => {
+it("仅显示业务模板，保存独立草稿、对比和编译预览，保护未保存修改", async () => {
   const user = userEvent.setup();
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000025",
@@ -47,13 +47,24 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
       HttpResponse.json({
         items: [
           planned,
-          ...Array.from({ length: 10 }, (_, i) => ({
-            ...planned,
-            id: planned.id.slice(0, -2) + String(30 + i),
-            key: "PT-0" + String(30 + i),
-            name: "规划任务" + String(i),
-          })),
+          { ...template, id: "shared", key: "global", name: "全局规则", integration: "shared" },
+          { ...template, id: "qa", key: "PT-020", name: "知识库问答", integration: "offline" },
+          {
+            ...template,
+            id: "delta",
+            key: "PT-003",
+            name: "直播增量时间轴",
+            integration: "offline",
+          },
+          {
+            ...template,
+            id: "final",
+            key: "PT-004",
+            name: "最终时间轴重建",
+            integration: "offline",
+          },
           { ...template, revision: draft?.revision ?? 1 },
+          { ...template, id: "layout", key: "PT-026", name: "逐字稿语义句子与段落断点" },
         ],
         next_cursor: null,
       }),
@@ -115,19 +126,21 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   await user.keyboard("{Escape}");
   const directory = within(screen.getByRole("complementary", { name: "模板目录" }));
   const search = screen.getByRole("textbox", { name: "搜索提示词" });
-  expect(directory.getByRole("button", { name: /受控试用.*1/ })).toHaveAttribute(
+  expect(directory.getByRole("button", { name: /受控试用.*2/ })).toHaveAttribute(
     "aria-expanded",
     "true",
   );
-  expect(directory.getByRole("button", { name: /规划模板.*11/ })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  expect(directory.queryByText(planned.name)).not.toBeInTheDocument();
-  await user.type(search, "pt-039");
-  expect(directory.getByText("规划任务9")).toBeVisible();
+  expect(directory.queryByText(/规划模板|公共规则|知识库问答/)).not.toBeInTheDocument();
+  expect(directory.getByText("直播增量时间轴")).toBeVisible();
+  expect(directory.getByText("逐字稿语义句子与段落断点")).toBeVisible();
+  await user.click(directory.getByRole("button", { name: /离线接入.*2/ }));
+  await user.type(search, "pt-020");
+  expect(directory.getByText("未找到匹配模板")).toBeVisible();
   await user.clear(search);
-  expect(directory.queryByText("规划任务9")).not.toBeInTheDocument();
+  await user.type(search, "pt-004");
+  expect(directory.getByText("最终时间轴重建")).toBeVisible();
+  await user.clear(search);
+  expect(directory.queryByText("最终时间轴重建")).not.toBeInTheDocument();
   await user.type(search, "pt-025");
   expect(directory.getByRole("button", { name: template.name })).toHaveAttribute(
     "title",
@@ -140,10 +153,6 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
     template.key,
   );
   await user.clear(search);
-  await user.click(directory.getByRole("button", { name: /规划模板/ }));
-  expect(directory.queryByRole("button", { name: "下一页" })).not.toBeInTheDocument();
-  expect(directory.getByText(planned.name)).toBeVisible();
-  expect(directory.getByText("规划任务9")).toBeVisible();
   await user.clear(editor);
   await user.type(editor, baseline.body);
   expect(screen.queryByText("未保存修改")).not.toBeInTheDocument();
@@ -171,7 +180,8 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   expect(screen.getByText("新的").tagName).toBe("INS");
   await user.click(screen.getByRole("button", { name: "提示词正文" }));
   await user.type(screen.getByRole("textbox", { name: "修改说明" }), "加强术语");
-  await user.click(screen.getByRole("button", { name: planned.name }));
+  await user.click(screen.getByRole("button", { name: /受控试用/ }));
+  await user.click(screen.getByRole("button", { name: "逐字稿语义句子与段落断点" }));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "继续编辑" }));
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("新的校对指令");
@@ -219,8 +229,8 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   const user = userEvent.setup();
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000020",
-    key: "PT-020",
-    name: "知识库问答",
+    key: "PT-010",
+    name: "直播完整总结",
     integration: "offline",
     revision: 2,
     published_version_id: "00000000-0000-4000-8000-000000000120",
@@ -230,11 +240,11 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
     template_id: template.id,
     revision: 1,
     state: "published",
-    body: "原问答规则",
+    body: "原总结规则",
     model_role: "fast",
-    schema_ref: "schemas/ai/answer.schema.json",
+    schema_ref: "schemas/ai/report.schema.json",
     output_schema: { type: "object" },
-    required_payload_keys: ["question", "retrieval_results"],
+    required_payload_keys: ["content_meta", "timeline", "coverage", "intelligence"],
     allowed_modes: ["knowledge"],
     created_at: "2026-12-21T00:00:00Z",
     change_reason: null,
@@ -245,7 +255,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
     id: "00000000-0000-4000-8000-000000000220",
     revision: 2,
     state: "draft",
-    body: "新问答规则",
+    body: "新总结规则",
     etag: "candidate-etag",
   };
   let restored: PromptVersion | null = null;
@@ -308,13 +318,13 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
         state: "SUCCESS",
         candidate_version_id: draft.id,
         baseline_version_id: baseline.id,
-        task_code: "PT-020",
+        task_code: "PT-010",
         created_at: baseline.created_at,
         mode: "replay",
         reason: null,
         result: {
           mode: "replay",
-          task_code: "PT-020",
+          task_code: "PT-010",
           baseline: side,
           candidate: side,
           sample_version_ids: ["00000000-0000-4000-8000-000000000420"],
@@ -387,7 +397,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.paste('{"sections":[]}');
   await user.click(screen.getByRole("button", { name: "开始离线 A/B 校验" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
-  expect(screen.getByText("随发布提交").closest("summary")).toHaveTextContent("知识库问答");
+  expect(screen.getByText("随发布提交").closest("summary")).toHaveTextContent("直播完整总结");
   expect(screen.getByText("随发布提交").closest("details")).toHaveAttribute("open");
   expect(screen.getByText("#old-base → V2").closest("details")).not.toHaveAttribute("open");
   await user.click(screen.getByRole("button", { name: "确认发布" }));
@@ -426,7 +436,7 @@ function withDraft() {
     state: "published",
     body: "当前发布指令",
     model_role: "fast",
-    schema_ref: "schemas/ai/answer.schema.json",
+    schema_ref: "schemas/ai/report.schema.json",
     output_schema: {},
     required_payload_keys: ["segments"],
     allowed_modes: ["pipeline"],
@@ -576,4 +586,24 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   expect(table.getByText("NEW_STATUS")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "刷新" }));
   await waitFor(() => expect(reads).toBe(2));
+});
+
+it("旧链接不能打开仅供模拟的问答模板", async () => {
+  const id = "00000000-0000-4000-8000-000000000020";
+  server.use(
+    http.get("*/api/v1/prompts", () =>
+      HttpResponse.json({
+        items: [
+          { id, key: "PT-020", name: "知识库问答", integration: "offline" },
+          { id: "summary", key: "PT-010", name: "直播完整总结", integration: "offline" },
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", `/prompts/${id}`);
+  render(<App />);
+  expect(await screen.findByText(/该模板不在当前业务目录中/)).toBeVisible();
+  expect(screen.queryByText("知识库问答")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "直播完整总结" })).toBeVisible();
 });

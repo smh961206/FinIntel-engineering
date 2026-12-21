@@ -10,7 +10,7 @@ export function SelectionActions({
   id: string;
 }) {
   const [manual, setManual] = useState<string | null>(null);
-  const [selected, setSelected] = useState<{ text: string; quote: string }>();
+  const [selected, setSelected] = useState<{ text: string; quote: string | null }>();
   useEffect(() => {
     function update() {
       const selection = window.getSelection();
@@ -33,7 +33,8 @@ export function SelectionActions({
         const text = part.toString().trim();
         if (!text) continue;
         parts.push(text);
-        const stamp = node.dataset.displaySource ?? node.dataset.source;
+        if (node.closest("[data-transcript-paragraph]")) continue;
+        const stamp = node.dataset.source;
         quotes.push(
           "> " +
             (stamp ? "[" + offset(Number(stamp), true) + "] " : "") +
@@ -42,7 +43,13 @@ export function SelectionActions({
       }
       setSelected(
         parts.length
-          ? { text: parts.join("\n"), quote: quotes.join("\n") + "\n\n来源 · 直播场次 " + id }
+          ? {
+              text: parts.join("\n"),
+              quote:
+                quotes.length === parts.length
+                  ? quotes.join("\n") + "\n\n来源 · 直播场次 " + id
+                  : null,
+            }
           : undefined,
       );
     }
@@ -58,7 +65,9 @@ export function SelectionActions({
           className="absolute inset-x-0 bottom-3 z-20 mx-auto flex w-fit gap-3 rounded-lg border border-border bg-surface p-1 text-xs shadow-lg"
         >
           <CopyValue onBlocked={setManual} label="选文" showLabel value={selected.text} />
-          <CopyValue onBlocked={setManual} label="引用" showLabel value={selected.quote} />
+          {selected.quote && (
+            <CopyValue onBlocked={setManual} label="引用" showLabel value={selected.quote} />
+          )}
         </div>
       )}
     </>

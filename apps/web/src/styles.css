@@ -387,30 +387,14 @@
       border-color 180ms ease;
   }
 
-  .overview-search {
-    position: relative;
-  }
-
   /* 工作区是唯一的页面滚动容器，工具栏随所属列表结束而离开。 */
   @media (min-height: 620px) {
-    .overview-search {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      padding-block: 0.5rem;
-      background: var(--fi-canvas);
-    }
-
     .list-toolbar {
       position: sticky;
       top: 0;
       z-index: 10;
       background: var(--fi-surface);
       box-shadow: 0 1px var(--fi-border);
-    }
-
-    .overview-search ~ section .list-toolbar {
-      top: 3.25rem;
     }
 
     .column-heading {
@@ -495,10 +479,6 @@
 
     .list-toolbar ~ * :focus {
       scroll-margin-top: 9rem;
-    }
-
-    .overview-search ~ section :focus {
-      scroll-margin-top: 14rem;
     }
   }
 

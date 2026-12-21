@@ -573,29 +573,32 @@ it("相同估值不能续期，心跳缺失立即冻结，恢复后仍受确认�
   }
 });
 
-it("页头收起正常延迟和已完成的 AI，仅对超过目标上限的延迟提示", () => {
-  const session = {
-    ...sample,
-    recording_state: "RECORDING",
-    reconnect_attempt: 0,
-    lag_ms: 90000,
-    ai_state: "SUCCESS",
-  };
-  const view = render(
-    <>
-      <SessionStatusBadge session={session} />
-      <SessionInfo session={session} name="博主" detail />
-    </>,
-  );
-  expect(screen.queryByText(/延迟|AI/)).toBeNull();
-  expect(screen.getByText("直播中 · 录制中")).toBeVisible();
-  expect(screen.queryByText("录制中")).toBeNull();
-  view.rerender(
-    <SessionInfo session={{ ...session, lag_ms: 93000, ai_state: "FAILED" }} name="博主" detail />,
-  );
-  expect(screen.getByText("AI 处理失败")).toBeVisible();
-  expect(screen.getByText("AI 延迟 93.0 秒")).toBeVisible();
-});
+it.each(["FAILED", "PARTIAL_SUCCESS", "RUNNING", "PROCESSING"])(
+  "页头隐藏 AI 状态 %s 和超限延迟，保留录制信息",
+  (state) => {
+    const session = {
+      ...sample,
+      recording_state: "RECORDING",
+      reconnect_attempt: 0,
+      lag_ms: 90000,
+      ai_state: "SUCCESS",
+    };
+    const view = render(
+      <>
+        <SessionStatusBadge session={session} />
+        <SessionInfo session={session} name="博主" detail />
+      </>,
+    );
+    expect(screen.queryByText(/延迟|AI/)).toBeNull();
+    expect(screen.getByText("直播中 · 录制中")).toBeVisible();
+    expect(screen.queryByText("录制中")).toBeNull();
+    view.rerender(
+      <SessionInfo session={{ ...session, lag_ms: 93000, ai_state: state }} name="博主" detail />,
+    );
+    expect(screen.queryByText(/延迟|AI/)).toBeNull();
+    expect(screen.getByText("已录时长")).toBeVisible();
+  },
+);
 
 it("正常结束只保留时间范围和已录时长，跨日保留结束日期", () => {
   const session = {

@@ -1,0 +1,145 @@
+import type { Task } from "../api/tasks";
+
+const uncertainCalls = new Set([
+  "unknown_external_side_effect",
+  "UNKNOWN_EXTERNAL_RESULT",
+  "AGENT_UNKNOWN_EXTERNAL_EFFECT",
+  "ASR_USAGE_UNKNOWN",
+  "ASR_RESPONSE_UNKNOWN",
+  "ASR_HTTP_UNKNOWN",
+  "CORRECTION_USAGE_UNKNOWN",
+  "CORRECTION_RESPONSE_UNKNOWN",
+  "CORRECTION_HTTP_UNKNOWN",
+  "PROMPT_REVIEW_UNKNOWN_USAGE",
+  "PROVIDER_TIMEOUT_AFTER_SEND",
+  "PROVIDER_RESPONSE_LOST",
+  "ANALYSIS_PRIOR_USAGE",
+  "CORRECTION_PRIOR_USAGE",
+  "READING_PRIOR_USAGE",
+  "PROMPT_REVIEW_PRIOR_USAGE",
+]);
+
+export function needsReconciliation(task: Task, error?: string | null) {
+  return (
+    Boolean(task.context?.bills?.some((bill) => bill.unknown)) ||
+    uncertainCalls.has(task.reason ?? "") ||
+    uncertainCalls.has(error ?? "")
+  );
+}
+
+export function visibleSession(task: Task) {
+  const id = task.context?.live_session_id;
+  return id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id : null;
+}
+
+export function safeErrorCode(code?: string | null) {
+  return code && /^[a-z][a-z0-9_]{0,79}$/i.test(code) ? code : null;
+}
+
+export function isPlatformAuth(task: Task) {
+  return (
+    task.reason === "platform_authorization_required" || task.reason === "awaiting_authorization"
+  );
+}
+
+interface Guidance {
+  advice: string;
+  destination?: "平台授权" | "外部服务" | "提示词工程" | "直播详情";
+}
+
+export function taskGuidance(task: Task, error?: string | null): Guidance | null {
+  if (needsReconciliation(task, error)) {
+    if (task.context?.simulated || task.kind === "ai.fake") {
+      return { advice: "模拟调用结果未确认，请检查执行记录。模拟费用不计入真实账单。" };
+    }
+    return {
+      advice: "请在外部服务的「调用记录」中按任务类型和时间核对费用。确认前请勿重复提交。",
+      destination: "外部服务",
+    };
+  }
+  if (
+    task.state === "SUCCESS" ||
+    task.state === "CANCELLED" ||
+    (task.control !== "none" && task.state !== "FAILED" && task.state !== "PARTIAL_SUCCESS")
+  )
+    return null;
+  if (task.state === "RETRY_WAITING") {
+    return { advice: "请等待系统自动重试，无需重复提交。若多次失败，请查看执行记录。" };
+  }
+  if (task.state === "WAITING_DEPENDENCY") {
+    return { advice: "请等待前置任务结束，已生成的结果仍可查看。" };
+  }
+  if (!["FAILED", "PARTIAL_SUCCESS", "WAITING_AUTH", "WAITING_BUDGET"].includes(task.state))
+    return null;
+
+  if (isPlatformAuth(task)) {
+    return {
+      advice: "请在平台授权面板检查对应账号的授权状态，按提示完成验证。",
+      destination: "平台授权",
+    };
+  }
+  const session = visibleSession(task);
+  const live = (advice: string): Guidance =>
+    session
+      ? { advice: advice + " 可在直播详情核对处理进度和缺口。", destination: "直播详情" }
+      : { advice };
+  switch (error || task.reason) {
+    case "analysis_model_unavailable":
+    case "ASR_CONFIG_CHANGED":
+    case "PROVIDER_UNAUTHORIZED":
+    case "PROVIDER_NOT_FOUND":
+    case "PROVIDER_CAPABILITY_UNAVAILABLE":
+      return {
+        advice: "请在外部服务中核对该阶段的模型配置、服务能力和凭据状态。",
+        destination: "外部服务",
+      };
+    case "ASR_HTTP_REJECTED":
+    case "CORRECTION_HTTP_REJECTED":
+      return {
+        advice: "服务拒绝了请求，请检查对应服务的调用条件及凭据状态。",
+        destination: "外部服务",
+      };
+    case "ASR_CURRENCY_MISMATCH":
+    case "unknown_price":
+    case "PROVIDER_PRICE_UNKNOWN":
+    case "TOOL_PRICE_UNKNOWN":
+      return { advice: "请在外部服务中核对对应服务的价格和计费币种。", destination: "外部服务" };
+    case "PROMPT_NOT_FOUND":
+    case "PROMPT_NOT_PUBLISHED":
+    case "PROMPT_VARIABLE_INVALID":
+    case "PROMPT_TEMPLATE_UNSAFE":
+    case "PROMPT_REVIEW_SOURCE_UNAVAILABLE":
+    case "OUTPUT_SCHEMA_INVALID":
+    case "CORRECTION_DECISION_INVALID":
+    case "CORRECTION_REFERENCE_INVALID":
+    case "READING_LAYOUT_INVALID":
+      return {
+        advice: "请在提示词工程中找到对应场景，核对模板版本、输入变量与输出校验要求。",
+        destination: "提示词工程",
+      };
+    case "MEDIA_MISSING":
+    case "AUDIO_MISSING":
+    case "ASR_MEDIA_INVALID":
+    case "ASR_INPUT_INVALID":
+    case "CORRECTION_INPUT_INVALID":
+    case "INVALID_CORRECTION_INPUT":
+    case "READING_LAYOUT_INPUT_INVALID":
+    case "terminal_available_no_usable_input":
+    case "fanin_barrier_no_usable_input":
+      return live("请检查所需音频或逐字稿是否可用。");
+    case "success_dependency_not_successful":
+    case "dependency_failed":
+      return live("请先检查前置任务的执行结果和缺失输入。");
+    case "STALE_PARTIAL_REPORT":
+    case "STALE_TIMELINE_INPUT":
+      return live("处理依据已变化，请核对最新版本。");
+    case "SUMMARY_TRUNCATED":
+      return live("总结输出达到长度上限，请核对已生成的章节和费用。");
+  }
+  if (task.state === "WAITING_AUTH")
+    return { advice: "请查看执行记录，确认需要授权的服务或工具。" };
+  if (task.state === "WAITING_BUDGET")
+    return { advice: "请查看执行记录中的费用等待原因，确认前请勿重复提交。" };
+  if (task.missing_inputs.length) return live("请核对缺失输入和已有结果的覆盖范围。");
+  return live("请查看执行记录，核对任务编号和错误码。");
+}
