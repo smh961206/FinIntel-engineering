@@ -6311,7 +6311,7 @@ tasks:
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
-      result: Chrome 实测逐字稿跳转，抽查音视频包时间戳。未验收口型同步。 新增功能未部署。
+      result: Chrome 实测逐字稿跳转，抽查音视频包时间戳。未验收口型同步。已独立发布，李大霄第 176 批音频时间重叠待处理。
     replay_e6733a43_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
@@ -6470,7 +6470,7 @@ tasks:
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
-      result: 已结算的分析与发布失败按同一窗口生成本地摘录。验证失败回滚、未知费用保护和重建。 新增功能未部署。
+      result: 已结算的分析与发布失败按同一窗口生成本地摘录。验证失败回滚、未知费用保护和重建。已部署，Chrome 验证异常展示与任务回查。
     replay_e6733a43_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
@@ -7347,7 +7347,7 @@ tasks:
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
-      result: 申明辉场次首版报告已发布，部分完成。隔离库验证总结单独生成新版本。 新增功能未部署。
+      result: 申明辉场次首版报告已发布，部分完成。隔离库验证总结单独生成新版本。已部署并验证预览。另一场 f36e5083 封存超时待复核。
     replay_e6733a43_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
@@ -7447,7 +7447,7 @@ tasks:
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
-      result: 直播详情五阶段进度和逐阶段预览确认。隔离 PG17 共 5 项通过，前端 129 项通过。未测真实收费复算。 新增功能未部署。
+      result: 直播详情五阶段进度和逐阶段预览确认。隔离 PG17 共 5 项通过，前端 129 项通过。未测真实收费复算。已部署，Chrome 实测五阶段预览，未提交生产复算。
     status: in_progress
     evidence:
       - apps/web/src/pages/taskGuidance.ts
