@@ -1400,7 +1400,7 @@ it("时间未知或对应录像不可用时只展示时间", async () => {
       }}
     />,
   );
-  expect(screen.getByText("01:00:01")).toHaveAttribute("title", "01:00:01 – 01:00:02.500");
+  expect(screen.getByText("01:00:01")).toHaveAttribute("title", "01:00:01 – 01:00:02.500 · 分片 2");
   expect(screen.getByText("时间未知")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "时间轴" }));
   expect(screen.getByRole("button", { name: /^板块观察/ })).toHaveAttribute(

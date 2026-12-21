@@ -413,8 +413,11 @@ class TaskRuntime:
         dependency_ids: tuple[uuid.UUID, ...],
         join_policy: JoinPolicy,
         rerun_of_task_id: uuid.UUID | None = None,
+        guard: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> TaskView:
         async with UnitOfWork(self.database.session_factory) as uow:
+            if guard:
+                await guard(uow.session)
             task = Task(
                 id=draft.task_id or uuid.uuid4(),
                 kind=draft.kind,
@@ -1284,6 +1287,7 @@ class TaskRuntime:
         if source.task.kind in {
             "live_segment.asr",
             "live_segment.correct",
+            "transcript.reading_layout",
             "live_segment.classify_entities",
             "live.analysis",
             "live.topics",

@@ -5,7 +5,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.budget import BudgetService, BudgetWaiting
@@ -201,7 +201,25 @@ async def _authority(db: AsyncSession, spec: Input, task_id: UUID) -> tuple[Medi
             | (TranscriptSegment.artifact_id == spec.artifact_id),
         )
     )
-    if existing is not None:
+    task = await db.get(Task, task_id)
+    manual = task.input_manifest.get("manual_live") if task else None
+    if isinstance(manual, dict):
+        line = await db.get(TranscriptSegment, existing, with_for_update=True) if existing else None
+        doc = await db.get(Document, line.raw_document_id, with_for_update=True) if line else None
+        if (
+            not task
+            or str(task.rerun_of_task_id) != manual["source"]
+            or manual["stage"] != "asr"
+            or not doc
+            or not line
+            or line.artifact_id != spec.artifact_id
+            or line.sequence_no != spec.sequence_no
+            or doc.state != "active"
+            or doc.kind != "raw_asr"
+            or str(doc.current_version_id) != manual["base"]
+        ):
+            raise ValueError("重转写基线变化")
+    elif existing is not None:
         raise ValueError("原始识别已存在，禁止覆盖")
     return hold, segment_id
 
@@ -226,6 +244,50 @@ async def _publish(
         select(MediaArtifact.id).where(MediaArtifact.id == spec.artifact_id).with_for_update()
     )
     hold, segment_id = await _authority(db, spec, task.id)
+    manual = task.input_manifest.get("manual_live")
+    if isinstance(manual, dict):
+        prior = await db.get(DocumentVersion, UUID(manual["base"]))
+        if not prior or prior.origin != "source" or prior.input_hash != spec.audio.sha256:
+            raise ValueError("原稿已变化")
+        rev = await db.scalar(
+            select(func.max(DocumentVersion.revision)).where(
+                DocumentVersion.document_id == prior.document_id
+            )
+        )
+        candidate = DocumentVersion(
+            document_id=prior.document_id,
+            revision=(rev or 0) + 1,
+            parent_version_id=prior.id,
+            origin="source",
+            body=response.text,
+            payload=response.model_dump(mode="json"),
+            schema_version="raw_asr.v1",
+            input_hash=spec.audio.sha256,
+            agent_run_id=run_id,
+            change_reason="独立重转写候选，未替换当前原稿",
+        )
+        db.add(candidate)
+        await db.flush()
+        ref = SourceAnchor(
+            source_version_id=candidate.id,
+            artifact_id=spec.artifact_id,
+            media_segment_id=segment_id,
+            part_no=1,
+            start_ms=spec.audio.start_ms,
+            end_ms=spec.audio.end_ms,
+            precision="SEGMENT",
+            quote_text=response.text,
+        )
+        db.add(ref)
+        hold.released_at = datetime.now(UTC)
+        await db.flush()
+        return {
+            "result_version_ids": [str(candidate.id)],
+            "candidate": True,
+            "anchor_id": str(ref.id),
+            "ledger_id": str(ledger_id),
+            "simulated": response.simulated,
+        }
     doc = Document(kind="raw_asr", content_id=spec.content_id)
     db.add(doc)
     await db.flush()
@@ -315,7 +377,7 @@ class ASRHandler:
                 audio_ref=f"artifact:{spec.artifact_id}",
                 preprocessing_version=preprocessing,
                 provider_config_hash=signature,
-                generation=0,
+                generation=context.claim.task_id.int if context.manifest.get("manual_live") else 0,
                 timeout_seconds=60,
             )
             model_snapshot = {"signature": signature, "simulated": simulated}
@@ -381,6 +443,9 @@ class ASRHandler:
                         select(Task.id)
                         .where(
                             Task.id != context.claim.task_id,
+                            Task.state.not_in(("SUCCESS", "FAILED", "CANCELLED"))
+                            if context.manifest.get("manual_live")
+                            else true(),
                             Task.kind == "live_segment.asr",
                             Task.content_id == spec.content_id,
                             or_(

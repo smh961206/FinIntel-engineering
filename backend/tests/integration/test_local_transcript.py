@@ -65,6 +65,7 @@ async def _run(
     annotation: Annotation | None,
     *,
     automatic: bool = False,
+    manual: str = "",
 ) -> str:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
@@ -182,7 +183,7 @@ async def _run(
         if automatic:
             from test_analysis_pipeline import automatic_report
 
-            await automatic_report(database, session, finals, report)
+            await automatic_report(database, session, finals, report, manual=manual)
             return ""
         result = await replay_report(stack, frozen, finals=tuple(finals), report=report)
         assert len(result.timeline) == len(lines)

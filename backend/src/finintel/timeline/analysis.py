@@ -35,6 +35,7 @@ from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
 from .persistence import active_session_content, publish
+from .recovery import excerpt_draft, recoverable
 from .summary_plan import Pending, collect_entries, resolve_node, settled_failures
 from .summary_view import ASSEMBLY_NOTE
 from .transcript_final import (
@@ -371,6 +372,10 @@ class AnalysisHandler:
             )
             if pending:
                 return None
+            if live and plan.draft.kind == "live.topics":
+                failed = await recoverable(db, plan.draft)
+                if failed:
+                    plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
         return (await runtime.create_task(plan.draft)).task.id
 
     def republish(self, plan: Plan, context: ExecutionContext) -> ExecutionOutcome:
@@ -404,6 +409,12 @@ class AnalysisHandler:
             plan = await self.plan(
                 live=spec.get("code") == "PT-003", selected=UUID(str(spec.get("session_id")))
             )
+            if plan and plan.batch and "excerpt_after" in spec:
+                async with self.stack.runtime.database.session() as db:
+                    failed = await recoverable(db, plan.draft)
+                if not failed:
+                    raise ValueError("原任务尚未核实结算")
+                plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
             if (
                 not plan
                 or context.task_kind != plan.draft.kind
@@ -449,6 +460,26 @@ class AnalysisHandler:
                 return self.republish(plan, context)
             request = await plan.request(self.stack, context, self.pilot)
             run: UUID | None = None
+            if "excerpt_after" in plan.draft.semantic_inputs:
+                assert plan.batch
+                fallback = excerpt_batch(plan.batch, request, "SETTLED_ANALYSIS_FAILED")
+
+                async def recover(db: AsyncSession, task: Task) -> dict[str, object]:
+                    if (
+                        task.input_manifest != context.manifest
+                        or task.content_id != plan.content
+                        or await self.allowed(db, fallback.session_id, True, lock=True)
+                        != plan.content
+                    ):
+                        raise ValueError("摘录发布范围变化")
+                    version = await publish(db, fallback, plan.content, simulated=False)
+                    return {
+                        "result_version_ids": [str(version)],
+                        "timeline_warning": "SETTLED_ANALYSIS_FAILED",
+                        "source_task_id": plan.draft.semantic_inputs["excerpt_after"],
+                    }
+
+                return ExecutionOutcome(TaskState.SUCCESS, {}, publish=recover)
             if "assemble_from" in plan.draft.semantic_inputs:
                 assert plan.frozen
                 assert plan.node

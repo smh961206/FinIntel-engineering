@@ -382,7 +382,7 @@ class RealCorrectionHandler:
         if (session.id, session.content_id) != (
             spec.session_id,
             spec.content_id,
-        ) or spec.base_version_id is not None:
+        ):
             raise ValueError("真实校对授权或基线不匹配")
         if lock:
             content = await db.get(Content, spec.content_id, with_for_update=True)
@@ -392,15 +392,51 @@ class RealCorrectionHandler:
                 or content.merged_into_id is not None
             ):
                 raise ValueError("校对内容已归档或归并")
-        line, raw, _, _ = await _snapshot(db, spec.content_id, spec, lock=lock)
+        line, raw, _, _ = await _snapshot(
+            db, spec.content_id, spec, lock=lock, allow_calibrated=True
+        )
         if (
             raw.payload.get("simulated") is not False
             or not raw.body.strip()
-            or line.corrected_document_id is not None
+            or (line.corrected_document_id is not None and spec.base_version_id is None)
         ):
             raise ValueError("校对必须依据尚未校对的非空真实原稿")
         if await _asr_source(db, spec.content_id, line.id, raw.id, spec.anchor_id) is None:
-            raise ValueError("缺少真实识别任务成功凭据")
+            # 校时生成的原文版本沿用原始 AgentRun，必须能反查该分片的成功任务。
+            prior = (
+                await db.get(DocumentVersion, raw.parent_version_id)
+                if raw.parent_version_id
+                else None
+            )
+            if not (
+                prior
+                and prior.document_id == raw.document_id
+                and prior.agent_run_id
+                and prior.agent_run_id == raw.agent_run_id
+                and prior.input_hash == raw.input_hash
+                and prior.body == raw.body
+                and prior.payload == raw.payload
+                and spec.base_version_id
+                and await db.scalar(
+                    select(Task.id)
+                    .join(TaskAttempt, TaskAttempt.task_id == Task.id)
+                    .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+                    .where(
+                        AgentRun.id == prior.agent_run_id,
+                        Task.content_id == spec.content_id,
+                        Task.kind == "live_segment.asr",
+                        Task.state == "SUCCESS",
+                        Task.result_manifest.contains(
+                            {
+                                "raw_version_id": str(prior.id),
+                                "segment_id": str(line.id),
+                                "simulated": False,
+                            }
+                        ),
+                    )
+                )
+            ):
+                raise ValueError("缺少真实识别任务成功凭据")
         if spec.seed_hash != canonical_sha256(
             [entry.model_dump(mode="json") for entry in self.seed]
         ):
@@ -422,10 +458,28 @@ class RealCorrectionHandler:
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         try:
             spec = RealCorrection.model_validate(context.manifest["semantic_inputs"])
+            manual = context.manifest.get("manual_live")
+            frozen = None
+            if isinstance(manual, dict):
+                source = (await context.runtime.get_task(context.claim.task_id)).task
+                if (
+                    manual["stage"] != "correction"
+                    or str(source.rerun_of_task_id) != manual["source"]
+                    or not spec.base_version_id
+                    or manual["base"] != str(spec.base_version_id)
+                ):
+                    raise ValueError("校对来源不匹配")
+                frozen = await self.runtime.prompts.published_snapshot(PROMPT)
+                if sorted(map(str, (v.id for v in frozen.versions))) != sorted(
+                    manual["prompt_ids"]
+                ):
+                    raise ValueError("校对模板已变化")
+            elif spec.base_version_id:
+                raise ValueError("自动任务禁止替换校对版本")
             registration = self.runtime.providers.registration_for_role(MODEL_ROLE)
             if (
                 context.task_kind != KIND
-                or context.claim.task_id != task_id(spec.raw_version_id)
+                or (not manual and context.claim.task_id != task_id(spec.raw_version_id))
                 or not isinstance(registration.provider, DeepSeekCorrectionProvider)
                 or registration.provider.pilot != self.pilot
                 or context.manifest.get("config_signature")
@@ -497,7 +551,11 @@ class RealCorrectionHandler:
             await context.runtime.record_side_effect_state(context.claim, "submitted")
 
         result = await self.runtime.run(
-            request, context.claim, authority_check=check, before_send=before_send
+            request,
+            context.claim,
+            authority_check=check,
+            before_send=before_send,
+            frozen_snapshot=frozen,
         )
         if result.kind == AgentOutcomeKind.WAITING_BUDGET:
             return ExecutionOutcome(
@@ -547,13 +605,25 @@ class RealCorrectionHandler:
             if task.content_id != spec.content_id or task.input_manifest != context.manifest:
                 raise ValueError("校对任务输入变化")
             line, raw, _, _, _, _ = await self._inputs(db, spec, lock=True)
-            doc = Document(content_id=spec.content_id, kind="transcript")
-            db.add(doc)
-            await db.flush()
-            line.corrected_document_id = doc.id
+            prior = (
+                await db.get(DocumentVersion, spec.base_version_id)
+                if spec.base_version_id
+                else None
+            )
+            if prior:
+                existing = await db.get(Document, prior.document_id)
+                if not existing or existing.current_version_id != prior.id:
+                    raise ValueError("校对基线变化")
+                doc = existing
+            else:
+                doc = Document(content_id=spec.content_id, kind="transcript")
+                db.add(doc)
+                await db.flush()
+                line.corrected_document_id = doc.id
             version = DocumentVersion(
                 document_id=doc.id,
-                revision=1,
+                revision=prior.revision + 1 if prior else 1,
+                parent_version_id=spec.base_version_id,
                 origin="ai",
                 body=output["corrected_text"],
                 payload={

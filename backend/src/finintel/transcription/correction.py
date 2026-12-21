@@ -63,7 +63,12 @@ def correction_draft(content_id: UUID, spec: Correction) -> TaskDraft:
 
 
 async def _snapshot(
-    db: AsyncSession, content_id: UUID, spec: CorrectionInput, *, lock: bool
+    db: AsyncSession,
+    content_id: UUID,
+    spec: CorrectionInput,
+    *,
+    lock: bool,
+    allow_calibrated: bool = False,
 ) -> tuple[TranscriptSegment, DocumentVersion, Document | None, DocumentVersion | None]:
     line = await db.get(TranscriptSegment, spec.segment_id, with_for_update=lock)
     if not line or line.content_id != content_id:
@@ -102,8 +107,25 @@ async def _snapshot(
     ):
         raise ValueError("校对版本已变化")
     base = await db.get(DocumentVersion, spec.base_version_id)
-    if not base or base.document_id != doc.id or base.origin != "ai":
-        raise ValueError("不可自动覆盖人工或不兼容版本")
+    if not base or base.document_id != doc.id:
+        raise ValueError("不可自动覆盖不兼容版本")
+    if base.origin != "ai":
+        parent = (
+            await db.get(DocumentVersion, base.parent_version_id)
+            if allow_calibrated and base.origin == "system" and base.parent_version_id
+            else None
+        )
+        if not (
+            parent
+            and parent.origin == "ai"
+            and parent.document_id == doc.id
+            and parent.schema_version == base.schema_version == "transcript-correction.v1"
+            and parent.body == base.body
+            and parent.payload == base.payload
+            and parent.agent_run_id
+            and base.agent_run_id is None
+        ):
+            raise ValueError("不可自动覆盖人工或不兼容版本")
     source = await db.get(VersionInput, (base.id, raw.id, "raw_asr"))
     citation = await db.get(VersionCitation, (base.id, 0))
     if not source or not citation or citation.anchor_id != spec.anchor_id:

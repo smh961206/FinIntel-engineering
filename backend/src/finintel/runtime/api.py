@@ -14,8 +14,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from finintel.db.models import TaskAttempt
 from finintel.db.session import Database
 from finintel.history import delete_record
+from finintel.live_reprocess import LiveReprocessRequest, LiveReprocessResult, reprocess
 from finintel.runtime.config import RuntimeConfig
-from finintel.runtime.errors import RuntimeErrorBase
+from finintel.runtime.errors import IdempotencyConflict, RuntimeErrorBase
 from finintel.runtime.events import (
     EventStreamStore,
     format_heartbeat,
@@ -64,6 +65,23 @@ def build_task_router(
         id: uuid.UUID, if_match: Annotated[str, Header(alias="If-Match")]
     ) -> None:
         await delete_record(runtime.database, "task", id, if_match)
+
+    @router.post(
+        "/live-sessions/{session_id}/reprocess",
+        operation_id="reprocessLiveStage",
+        dependencies=write_auth,
+        tags=["live"],
+    )
+    async def reprocess_live_stage(
+        session_id: uuid.UUID,
+        body: LiveReprocessRequest,
+        idempotency_key: Annotated[
+            str, Header(alias="Idempotency-Key", min_length=1, max_length=128)
+        ],
+    ) -> LiveReprocessResult:
+        if body.confirm and body.confirm != idempotency_key:
+            raise IdempotencyConflict("确认标识与预览摘要不匹配。")
+        return await reprocess(runtime, session_id, body)
 
     @router.delete(
         "/live-sessions/{session_id}",

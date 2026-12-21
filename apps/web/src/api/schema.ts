@@ -477,6 +477,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live-sessions/{session_id}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 预览单阶段重新处理，提交原预览摘要后确认 */
+        post: operations["reprocessLiveStage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/live-sessions/{session_id}": {
         parameters: {
             query?: never;
@@ -2965,6 +2982,61 @@ export interface components {
             last_candidate_failure?: string | null;
         };
         /**
+         * @example {
+         *       "stage": "reading",
+         *       "sequence": 12
+         *     }
+         */
+        LiveReprocessRequest: {
+            /** @enum {string} */
+            stage: "asr" | "correction" | "reading" | "timeline" | "summary";
+            sequence?: number | null;
+            confirm?: string | null;
+        };
+        /**
+         * @example {
+         *       "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         *       "scope": "分片 12～17",
+         *       "impact": "仅重新分段",
+         *       "cost": "按实际用量结算",
+         *       "task_id": null
+         *     }
+         */
+        LiveReprocessResult: {
+            digest: string;
+            scope: string;
+            impact: string;
+            cost: string;
+            /** Format: uuid */
+            task_id: string | null;
+        };
+        /**
+         * @example {
+         *       "stage": "转写",
+         *       "pending": 1,
+         *       "running": 0,
+         *       "failures": 0,
+         *       "retries": 0,
+         *       "last_at": "2026-12-21T12:00:00Z",
+         *       "last_error": null,
+         *       "last_task_id": "3fc1a950-5308-44cf-a9f2-e98a4189c411",
+         *       "state": "QUEUED"
+         *     }
+         */
+        LiveStageHealth: {
+            stage: string;
+            pending: number;
+            running: number;
+            failures: number;
+            retries: number;
+            /** Format: date-time */
+            last_at: string;
+            last_error: string | null;
+            /** Format: uuid */
+            last_task_id: string;
+            state: string;
+        };
+        /**
          * @description 仅直播详情。按已登记媒体时长计算万分比，无分母时为空。任务提示不含供应商原始响应。
          * @example {
          *       "audio_bps": 9999,
@@ -3002,6 +3074,7 @@ export interface components {
         LiveSession: {
             /** @description 仅详情返回逐字稿和时间轴任务，按类型与处理状态分组，省略成功和取消。 */
             task_groups?: components["schemas"]["LiveTaskGroup"][];
+            stage_health?: components["schemas"]["LiveStageHealth"][];
             analysis_progress?: components["schemas"]["LiveAnalysisProgress"] | null;
             recording_quality?: components["schemas"]["RecordingQuality"] | null;
             /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
@@ -5584,6 +5657,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveSessionPage"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    reprocessLiveStage: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+                /** @description 预览使用独立请求标识，确认使用预览返回的 digest */
+                "Idempotency-Key": string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveReprocessRequest"];
+            };
+        };
+        responses: {
+            /** @description 预览或已提交任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveReprocessResult"];
                 };
             };
             400: components["responses"]["HTTP400"];

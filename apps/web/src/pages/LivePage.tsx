@@ -1,3 +1,4 @@
+import { LiveProcessing } from "./live/LiveProcessing";
 import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination } from "../lib/usePagination";
@@ -319,6 +320,7 @@ function LiveRecord({ id }: { id: string }) {
         actions={
           session && (
             <>
+              <LiveProcessing key={"process-" + session.id} session={session} />
               <StopRecording key={session.id} session={session} />
               <DeleteRecord
                 kind="live"

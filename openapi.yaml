@@ -1529,6 +1529,48 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /live-sessions/{session_id}/reprocess:
+    post:
+      operationId: reprocessLiveStage
+      tags: [live]
+      summary: 预览单阶段重新处理，提交原预览摘要后确认
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: 预览使用独立请求标识，确认使用预览返回的 digest
+        schema: {type: string, minLength: 1, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LiveReprocessRequest'}
+      responses:
+        '200':
+          description: 预览或已提交任务
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveReprocessResult'}
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /live-sessions/{session_id}:
     delete:
       operationId: deleteLiveRecord
@@ -8798,6 +8840,41 @@ components:
         last_protocol: FLV
         stop_error: {stage: CAPTURE, exception_type: OSError, errno: 5, errno_name: EIO}
         last_candidate_failure: FLV:IPC_TIMEOUT
+    LiveReprocessRequest:
+      type: object
+      additionalProperties: false
+      required: [stage]
+      properties:
+        stage: {type: string, enum: [asr, correction, reading, timeline, summary]}
+        sequence: {type: [integer, 'null'], minimum: 0}
+        confirm: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
+      example: {stage: reading, sequence: 12}
+    LiveReprocessResult:
+      type: object
+      additionalProperties: false
+      required: [digest, scope, impact, cost, task_id]
+      properties:
+        digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        scope: {type: string}
+        impact: {type: string}
+        cost: {type: string}
+        task_id: {type: [string, 'null'], format: uuid}
+      example: {digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', scope: '分片 12～17', impact: 仅重新分段, cost: 按实际用量结算, task_id: null}
+    LiveStageHealth:
+      type: object
+      additionalProperties: false
+      required: [stage, pending, running, failures, retries, last_at, last_error, last_task_id, state]
+      properties:
+        stage: {type: string}
+        pending: {type: integer, minimum: 0}
+        running: {type: integer, minimum: 0}
+        failures: {type: integer, minimum: 0}
+        retries: {type: integer, minimum: 0}
+        last_at: {type: string, format: date-time}
+        last_error: {type: [string, 'null']}
+        last_task_id: {type: string, format: uuid}
+        state: {type: string}
+      example: {stage: 转写, pending: 1, running: 0, failures: 0, retries: 0, last_at: '2026-12-21T12:00:00Z', last_error: null, last_task_id: 3fc1a950-5308-44cf-a9f2-e98a4189c411, state: QUEUED}
     LiveAnalysisProgress:
       type: object
       additionalProperties: false
@@ -8848,6 +8925,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LiveTaskGroup"
+        stage_health:
+          type: array
+          items: {$ref: '#/components/schemas/LiveStageHealth'}
         analysis_progress:
           anyOf:
           - $ref: "#/components/schemas/LiveAnalysisProgress"

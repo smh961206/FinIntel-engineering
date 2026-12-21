@@ -42,6 +42,7 @@ from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
+from finintel.live_health import StageHealth, stage_health
 from finintel.recording.live_hls import published_tail
 from finintel.recording.quality import RecordingQuality, quality_columns, summarize
 from finintel.recording.retry import automatic_retry
@@ -275,6 +276,7 @@ class LiveTaskGroup(BaseModel):
 
 
 class SessionDetail(SessionView):
+    stage_health: list[StageHealth] = Field(default_factory=list)
     task_groups: list[LiveTaskGroup] = Field(default_factory=list)
     analysis_progress: LiveAnalysisProgress | None = None
     recording_quality: RecordingQuality | None = None
@@ -1021,6 +1023,7 @@ def build_live_router(
             )
             return SessionDetail(
                 **view.model_dump(),
+                stage_health=await stage_health(db, view.content_id),
                 task_groups=[
                     LiveTaskGroup.model_validate(group)
                     for group in row.get("document_states") or []

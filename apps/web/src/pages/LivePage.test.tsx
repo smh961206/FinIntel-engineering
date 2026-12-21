@@ -1696,3 +1696,66 @@ it("事件静默时定时重读逐字稿，已跟到末页时自动接上新增�
     vi.useRealTimers();
   }
 });
+
+it("处理进度分开显示历史异常，确认只提交预览过的分片", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  const url = directory + "/" + session.id;
+  const digest = "a".repeat(64);
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({
+        ...session,
+        stage_health: [
+          {
+            stage: "转写",
+            pending: 2,
+            running: 1,
+            failures: 3,
+            retries: 4,
+            last_at: session.detected_at,
+            last_task_id: first.id,
+            state: "SUCCESS",
+            last_error: "ANALYSIS_FAILED",
+          },
+        ],
+      }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.post(url + "/reprocess", async ({ request }) => {
+      expect(request.headers.get("Idempotency-Key")).toBeTruthy();
+      if (requests.length) expect(request.headers.get("Idempotency-Key")).toBe(digest);
+      requests.push(await request.json());
+      return HttpResponse.json({
+        digest,
+        scope: "分片 0",
+        impact: "仅生成候选",
+        cost: "按用量",
+        task_id: requests.length === 2 ? first.id : null,
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "处理进度" }));
+  const modal = within(await screen.findByRole("dialog"));
+  expect(modal.getByText("重试 4")).toBeVisible();
+  expect(modal.getByText("历史异常 3")).toBeVisible();
+  expect(modal.getByText("积压 2")).toBeVisible();
+  expect(requests).toEqual([]);
+  await user.type(modal.getByLabelText(/分片序号/), "0");
+  await user.click(modal.getByRole("button", { name: "预览处理范围" }));
+  expect(await modal.findByText("仅生成候选")).toBeVisible();
+  await user.click(modal.getByRole("button", { name: "确认重新转写" }));
+  expect(await modal.findByRole("link", { name: "已受理，查看新任务" })).toHaveAttribute(
+    "href",
+    "/tasks/" + first.id,
+  );
+  expect(requests).toEqual([
+    { stage: "asr", sequence: 0, confirm: null },
+    { stage: "asr", sequence: 0, confirm: digest },
+  ]);
+});

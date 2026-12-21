@@ -56,11 +56,12 @@ function ReadingTime({
     offset(start - origin, estimated).replace(/^00:/, "");
   const range =
     offset(start - origin, true) + (end === null ? "" : " – " + offset(end - origin, true));
+  const sequence = "sequence_no" in item ? " · 分片 " + String(item.sequence_no) : "";
   const style = "whitespace-nowrap text-[13px] leading-6 tabular-nums";
   return onSeek ? (
     <button
       type="button"
-      title={`定位录像 · ${estimated ? "语音定位 " + offset(start - origin, true) : range}`}
+      title={`定位录像 · ${estimated ? "语音定位 " + offset(start - origin, true) : range}${sequence}`}
       aria-label={`${topic ? "定位主题录像" : "定位录像"} ${offset(start - origin)}`}
       onClick={() => onSeek(start)}
       className={cn(
@@ -72,7 +73,7 @@ function ReadingTime({
       {time}
     </button>
   ) : (
-    <span title={range} className={cn(style, "text-muted")}>
+    <span title={range + sequence} className={cn(style, "text-muted")}>
       {time}
     </span>
   );

@@ -156,6 +156,7 @@ export function livePlaybackInterval(session: ApiSchemas["LiveSession"], hasWind
 }
 
 export function liveDetailInterval(session?: ApiSchemas["LiveSession"]) {
+  if (session?.stage_health?.some((stage) => stage.pending + stage.running > 0)) return 5000;
   if (session?.recording_validation_state === "PENDING") return 5000;
   if (
     session?.session_state === "CLOSED" &&

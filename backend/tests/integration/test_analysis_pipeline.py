@@ -63,6 +63,23 @@ def test_analysis_pipeline() -> None:
 
 @pytest.mark.integration
 @pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
+@pytest.mark.parametrize("failure", ["ANALYSIS_FAILED", "PUBLICATION_FAILED"])
+def test_manual_report(failure: str) -> None:
+    from test_local_transcript import _run
+
+    asyncio.run(
+        _run(
+            ((0, 35000, "第一句"), (35000, 41000, "第二句")),
+            [],
+            None,
+            automatic=True,
+            manual=failure,
+        )
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
 def test_long_summary_without_topics() -> None:
     from test_local_transcript import _run
 
@@ -93,12 +110,13 @@ async def automatic_report(
     report: dict[str, Any],
     *,
     unknown: bool = False,
+    manual: str = "",
     truncate: bool = False,
     repeat_cut: bool = False,
 ) -> None:
     calls = []
     cut = False
-    reject_once = len(finals) == 1
+    reject_once = len(finals) == 1 and not manual
     reply: dict[str, Any] = {}
 
     def chat(req: httpx.Request) -> httpx.Response:
@@ -130,19 +148,24 @@ async def automatic_report(
             },
         )
 
-    recurring = len(finals) > 1
+    recurring = bool(manual) or len(finals) > 1
     topics = len(finals) <= 8
     if recurring:
         async with database.session_factory.begin() as db:
             fixture = await db.get(LiveSession, session)
             assert fixture
+            if manual:
+                fixture.state = "CLOSED"
             # 升级前已开启总结的关场样本，应可延续原有处理，保留下播尾窗时间。
             db.add(
                 Setting(
                     key=CREATOR_PREFIX + str(fixture.creator_id),
                     value={
-                        "settings": {"summary": True},
-                        "since": {"summary": fixture.created_at.isoformat()},
+                        "settings": {"summary": True, "timeline": bool(manual)},
+                        "since": {
+                            "summary": fixture.created_at.isoformat(),
+                            "timeline": fixture.created_at.isoformat(),
+                        },
                     },
                 )
             )
@@ -308,6 +331,29 @@ async def automatic_report(
                 if truncate and not count:
                     reply["operations"][0]["local_key"] = "duplicate"
                     reply["operations"].append(reply["operations"][0])
+                if manual and not count:
+                    task = await handler.scan(worker.runtime, live=True, selected=session)
+                    assert task
+                    from contextlib import nullcontext
+                    from unittest.mock import patch
+
+                    if manual == "ANALYSIS_FAILED":
+                        reply = {}
+                    with (
+                        patch(
+                            "finintel.timeline.analysis.publish",
+                            side_effect=ValueError("模拟写入冲突"),
+                        )
+                        if manual == "PUBLICATION_FAILED"
+                        else nullcontext()
+                    ):
+                        assert await worker.task_worker.execute(
+                            task_id=task, dispatch_generation=1, worker_id="invalid"
+                        ) == (
+                            "failed:publication_failed"
+                            if manual == "PUBLICATION_FAILED"
+                            else "failed:ANALYSIS_FAILED"
+                        )
                 await execute(True)
                 delta = reply
                 count += 1
@@ -570,6 +616,35 @@ async def automatic_report(
                     assert (
                         await stack.prompts.published_snapshot(code)
                     ).task.id == original.task.id
+            if manual:
+                from finintel.live_reprocess import LiveReprocessRequest, reprocess
+
+                reply = report
+                old_count = len(calls)
+                for request in (
+                    LiveReprocessRequest(stage="timeline"),
+                    LiveReprocessRequest(stage="summary"),
+                ):
+                    preview = await reprocess(worker.runtime, session, request)
+                    receipt = await reprocess(
+                        worker.runtime,
+                        session,
+                        request.model_copy(update={"confirm": preview.digest}),
+                    )
+                    assert receipt.task_id
+                    status = await worker.task_worker.execute(
+                        task_id=receipt.task_id, dispatch_generation=1, worker_id="manual"
+                    )
+                    assert status == (
+                        "completed:PARTIAL_SUCCESS"
+                        if request.stage == "summary" and coverage.partial
+                        else "completed:SUCCESS"
+                    ), (status, len(calls))
+                    assert len(calls) == old_count + int(request.stage == "summary")
+                async with database.session() as db:
+                    _, latest = await current(db, session, coverage.content_id)
+                    assert latest
+                    assert latest.parent_version_id == head.id
             async with database.session_factory.begin() as db:
                 live = await db.get(LiveSession, session)
                 assert live

@@ -59,6 +59,7 @@ from finintel.runtime.worker import RuntimeWorkerApp, build_runtime_worker
 from finintel.secret_store.crypto import CredentialCipher
 from finintel.timeline import TimelineHandler
 from finintel.timeline.analysis import AnalysisHandler
+from finintel.timeline.manual import ManualReport
 from finintel.timeline.partial_report import PartialReportHandler
 from finintel.timeline.report_index import KIND as INDEX_KIND
 from finintel.timeline.report_index import ReportIndexHandler
@@ -291,7 +292,7 @@ async def build_application_worker(
             ),
             INDEX_KIND: ReportIndexHandler(),
             ENTITY_KIND: EntityHandler(),
-            **({"live.analysis": AnalysisHandler(stack, analysis_pilot)} if analysis_pilot else {}),
+            **({"live.analysis": ManualReport(stack, analysis_pilot)} if analysis_pilot else {}),
             "live.partial_report": PartialReportHandler(stack.runtime),
             "live_correct": CorrectionHandler(stack.runtime),
             READING_LAYOUT_KIND: ReadingLayoutHandler(

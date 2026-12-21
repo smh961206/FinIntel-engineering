@@ -536,6 +536,9 @@ class ReadingLayoutHandler:
                 if doc.current_version_id
                 else None
             )
+            manual = context.manifest.get("manual_live")
+            if isinstance(manual, dict) and manual["base"] != (str(parent.id) if parent else None):
+                raise ValueError("排版基线已变化")
             if parent and (
                 parent.schema_version != SCHEMA_VERSION
                 or parent.origin == "human"

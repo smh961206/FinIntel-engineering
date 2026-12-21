@@ -31,6 +31,8 @@ from finintel.db.models import (
     AgentRun,
     AuditLog,
     Content,
+    Document,
+    DocumentVersion,
     DomainEvent,
     GlossaryVersion,
     LiveSession,
@@ -42,6 +44,8 @@ from finintel.db.models import (
     TranscriptSegment,
     UsageLedger,
     UsageReservation,
+    VersionCitation,
+    VersionInput,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
@@ -472,6 +476,83 @@ async def _scenario(
             assert chat_calls == ["s01"] * 7 + ["reading", "reading"]
             assert len(audio_calls) == 7
             if account_mode:
+                from finintel.live_health import stage_health
+                from finintel.live_reprocess import LiveReprocessRequest, reprocess
+                from finintel.runtime.errors import RerunNotAllowed
+
+                # ADR-191 校时产生的机器派生版沿用原文，模型运行保存在父版本。
+                async with database.session_factory.begin() as db:
+                    sample = await db.scalar(
+                        select(TranscriptSegment).where(
+                            TranscriptSegment.content_id == content,
+                            TranscriptSegment.sequence_no == 0,
+                        )
+                    )
+                    assert sample
+                    current_raw = await db.get(Document, sample.raw_document_id)
+                    assert current_raw
+                    assert current_raw.current_version_id
+                    current_corrected = await db.get(Document, sample.corrected_document_id)
+                    assert current_corrected
+                    previous = await db.get(DocumentVersion, current_corrected.current_version_id)
+                    assert previous
+                    ref = await db.get(VersionCitation, (previous.id, 0))
+                    assert ref
+                    calibrated = DocumentVersion(
+                        document_id=current_corrected.id,
+                        revision=previous.revision + 1,
+                        origin="system",
+                        parent_version_id=previous.id,
+                        body=previous.body,
+                        payload=previous.payload,
+                        schema_version=previous.schema_version,
+                        input_hash=previous.input_hash,
+                        change_reason="离线校时",
+                    )
+                    db.add(calibrated)
+                    await db.flush()
+                    db.add(
+                        VersionInput(
+                            version_id=calibrated.id,
+                            input_version_id=current_raw.current_version_id,
+                            role="raw_asr",
+                        )
+                    )
+                    db.add(
+                        VersionCitation(
+                            version_id=calibrated.id, anchor_id=ref.anchor_id, position=0
+                        )
+                    )
+                    current_corrected.current_version_id = calibrated.id
+                for operation in ("asr", "correction", "reading"):
+                    req = LiveReprocessRequest(stage=operation, sequence=0)
+                    preview = await reprocess(app.runtime, session, req)
+                    assert not preview.task_id
+                    with pytest.raises(RerunNotAllowed):
+                        await reprocess(
+                            app.runtime, session, req.model_copy(update={"confirm": "0" * 64})
+                        )
+                    confirmed = req.model_copy(update={"confirm": preview.digest})
+                    receipt = await reprocess(app.runtime, session, confirmed)
+                    assert receipt.task_id
+                    assert await reprocess(app.runtime, session, confirmed) == receipt
+                    job = (await app.runtime.get_task(receipt.task_id)).task
+                    assert job.rerun_of_task_id
+                    await execute(job)
+                    if operation == "asr":
+                        result = (await app.runtime.get_task(job.id)).task.result_manifest
+                        assert result["candidate"] is True
+                        async with database.session() as db:
+                            live_raw = await db.get(Document, sample.raw_document_id)
+                            assert live_raw
+                            assert live_raw.current_version_id == current_raw.current_version_id
+                            assert result["result_version_ids"] != [
+                                str(live_raw.current_version_id)
+                            ]
+                async with database.session() as db:
+                    health = await stage_health(db, content)
+                    assert len(health) == 3
+                    assert all(not x.failures for x in health)
                 async with database.session_factory.begin() as db:
                     entry = await db.scalar(
                         select(UsageReservation)
