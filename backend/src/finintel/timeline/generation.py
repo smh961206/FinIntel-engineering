@@ -19,13 +19,13 @@ from finintel.ai.runtime import AgentRuntime
 from finintel.db.models import (
     Document,
     DocumentVersion,
-    RecordingGap,
     SourceAnchor,
     TimelineEntry,
     TranscriptSegment,
 )
 from finintel.runtime.worker import ExecutionContext
 
+from .audio_gaps import audio_gaps
 from .delta import Batch, Gap
 from .persistence import _evidence, active_session_content
 from .revision import WINDOW_SIZE, covers, read_inputs
@@ -138,9 +138,7 @@ async def window_request(
                 .order_by(SourceAnchor.start_ms, SourceAnchor.id)
             )
         )
-        for gap in await db.scalars(
-            select(RecordingGap).where(RecordingGap.session_id == batch.session_id)
-        ):
+        for gap in await audio_gaps(db, batch.session_id):
             if gap.end_ms is not None:
                 item = MissingRange(start_ms=gap.start_ms, end_ms=gap.end_ms, reason=gap.reason)
                 if item not in gaps:

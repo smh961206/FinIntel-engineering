@@ -15,12 +15,12 @@ from finintel.db.models import (
     LiveSession,
     MediaArtifact,
     MediaSegment,
-    RecordingGap,
     RecordingRun,
     SourceAnchor,
     TranscriptSegment,
 )
 
+from .audio_gaps import audio_gaps
 from .revision import read_inputs
 
 type Span = tuple[int, int]
@@ -255,11 +255,9 @@ async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fals
         .where(RecordingRun.session_id == session_id)
         .order_by(MediaSegment.id)
     )
-    holes = select(RecordingGap).where(RecordingGap.session_id == session_id)
     if lock:
         runs = runs.with_for_update()
         media = media.with_for_update()
-        holes = holes.with_for_update()
     extent = 0
     sealed_at = live.ended_at
     tail = False
@@ -293,7 +291,7 @@ async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fals
             audio[item.artifact_id] = item
     gaps = [
         Missing(start_ms=g.start_ms, end_ms=g.end_ms, reason=g.reason, precision=g.precision)
-        for g in await db.scalars(holes.execution_options(populate_existing=True))
+        for g in await audio_gaps(db, session_id, lock=lock)
     ]
     if tail and not any(g.end_ms is None for g in gaps):
         gaps.append(

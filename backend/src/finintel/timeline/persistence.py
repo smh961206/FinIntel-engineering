@@ -11,7 +11,6 @@ from finintel.db.models import (
     Document,
     DocumentVersion,
     LiveSession,
-    RecordingGap,
     RecordingLease,
     RecordingRun,
     SourceAnchor,
@@ -23,6 +22,7 @@ from finintel.db.models import (
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .audio_gaps import audio_gaps
 from .delta import (
     Batch,
     Entry,
@@ -167,9 +167,7 @@ async def publish(
     evidence = await _evidence(db, content_id, ids)
     # 由宿主合并录制缺口，任何批次无法隐去已有录制断流。
     gaps = list(batch.missing_ranges)
-    for gap in await db.scalars(
-        select(RecordingGap).where(RecordingGap.session_id == batch.session_id)
-    ):
+    for gap in await audio_gaps(db, batch.session_id):
         if gap.end_ms is None:
             if any(ref.end_ms > gap.start_ms for ref in evidence.values()):
                 raise ValueError("断流结束时间未知")

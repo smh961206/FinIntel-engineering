@@ -11,12 +11,12 @@ from finintel.db.models import (
     Document,
     DocumentVersion,
     LiveSession,
-    RecordingGap,
     RecordingRun,
     SourceAnchor,
     TranscriptSegment,
 )
 
+from .audio_gaps import audio_gaps
 from .delta import Batch
 from .persistence import active_session_content
 from .revision import read_inputs
@@ -115,12 +115,9 @@ async def next_window(
             break
         ids.append(row.id)
         end = row.end_ms
-    if await db.scalar(
-        select(RecordingGap.id).where(
-            RecordingGap.session_id == session_id,
-            RecordingGap.start_ms < end,
-            (RecordingGap.end_ms.is_(None) | (RecordingGap.end_ms > first.start_ms)),
-        )
+    if any(
+        g.start_ms < end and (g.end_ms is None or g.end_ms > first.start_ms)
+        for g in await audio_gaps(db, session_id)
     ):
         return None
     state = await db.scalar(select(LiveSession.state).where(LiveSession.id == session_id))

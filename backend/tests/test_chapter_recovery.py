@@ -1,0 +1,60 @@
+"""分章校验失败只汇编已校验主题，不重发和伪造整场结论。"""
+
+import asyncio
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+import pytest
+
+from finintel.db.models import Task
+from finintel.runtime.service import TaskDraft
+from finintel.timeline.coverage import Coverage
+from finintel.timeline.hierarchy import SummaryNode
+from finintel.timeline.summary_plan import Pending, resolve_node, settled_failures
+
+
+@pytest.mark.parametrize("state", ["unknown", "reserved", "submitted", "settled"])
+def test_chapter_fallback(state: str) -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="summary",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "branch": "b"},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="FAILED",
+        control_reason="ANALYSIS_FAILED",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+    db = AsyncMock()
+    row = (task.id, "settled", {"finish_reason": "stop"}, "reported", {"side_effect_state": "none"})
+    db.execute.return_value = [row, (task.id, state, *row[2:])]
+    truncated, invalid = asyncio.run(settled_failures(db, [task]))
+    assert not truncated
+    assert invalid == ({key} if state == "settled" else set())
+    payload = {"timeline": [{"heading": "主题", "summary": "原文摘要", "anchor_refs": ["a"]}]}
+    for root in (True, False):
+        output = resolve_node(
+            Mock(spec=Coverage),
+            draft,
+            SummaryNode((), payload, root),
+            {key: task},
+            truncated,
+            [],
+            invalid=invalid,
+        )
+        if root or state != "settled":
+            assert isinstance(output, Pending)
+        else:
+            assert isinstance(output, dict)
+            assert output["brief_anchor_refs"] == ["a"]
+            assert output["brief"] == "原文摘要"
+            assert "未通过校验" in output["limitations"][-1]

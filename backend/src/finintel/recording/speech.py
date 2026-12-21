@@ -133,6 +133,12 @@ def speech_edges(pcm: bytes) -> list[int]:
     upper = ranked[9 * len(powers) // 10]
     low = ranked[len(powers) // 10]
     threshold = min(upper // 8, max(upper // 40, low * 5, 1200))
+    # 短发言不足片长一成时，P90 仍是环境声。用持续高能帧重新估计
+    # 门限，拒绝孤立的碰撞声。普通片沿用原来的低音量分句策略。
+    sustained = ranked[98 * len(powers) // 100]
+    if len(powers) >= 250 and sustained >= max(2000, upper * 9, low * 36):
+        upper = sustained
+        threshold = max(upper // 12, low * 9, 1200)
     active = [i for i, power in enumerate(powers) if power > threshold]
     if not active or upper < 2000 or low * 4 > upper:
         return []

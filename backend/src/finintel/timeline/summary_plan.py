@@ -17,14 +17,15 @@ from .transcript_final import summary_payload
 type Output = dict[str, Any]
 
 
-async def settled_lengths(db: AsyncSession, tasks: list[Task]) -> set[str]:
+async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str], set[str]]:
+    """截断允许拆窗。已结算的无效分章仅可复用当前冻结证据，不能重发。"""
     failed = {
         t.id: t.idempotency_key
         for t in tasks
         if t.state == "FAILED" and t.control_reason in ("ANALYSIS_FAILED", "SUMMARY_TRUNCATED")
     }
     if not failed:
-        return set()
+        return set(), set()
     rows = await db.execute(
         select(
             TaskAttempt.task_id,
@@ -39,6 +40,16 @@ async def settled_lengths(db: AsyncSession, tasks: list[Task]) -> set[str]:
         .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
         .where(TaskAttempt.task_id.in_(failed), UsageReservation.state != "released")
     )
+    chapters = {
+        t.idempotency_key
+        for t in tasks
+        if t.id in failed
+        and t.control_reason == "ANALYSIS_FAILED"
+        and t.kind == "live.summary"
+        and (spec := t.input_manifest.get("semantic_inputs", {})).get("code") == "PT-010"
+        and "edition" not in spec
+    }
+    invalid = set()
     known = set()
     blocked = set()
     for key, state, usage, quality, error in rows:
@@ -46,13 +57,18 @@ async def settled_lengths(db: AsyncSession, tasks: list[Task]) -> set[str]:
             state == "settled"
             and quality == "reported"
             and usage
-            and usage.get("finish_reason") == "length"
+            and usage.get("finish_reason") in ("length", "stop")
             and (error or {}).get("side_effect_state") == "none"
         ):
-            known.add(failed[key])
+            if usage["finish_reason"] == "length":
+                known.add(failed[key])
+            elif failed[key] in chapters:
+                invalid.add(failed[key])
+            else:
+                blocked.add(failed[key])
         else:
             blocked.add(failed[key])
-    return known - blocked
+    return known - blocked - invalid, invalid - blocked - known
 
 
 @dataclass(frozen=True)
@@ -111,12 +127,26 @@ def resolve_node(
     depth: int = 0,
     *,
     merged_input: bool = False,
+    invalid: set[str] | None = None,
 ) -> Pending | Output:
     key = job.idempotency_key()
     previous = tasks.get(key)
     if previous and previous.state == "SUCCESS":
         return dict(previous.result_manifest["output"])
     entries = node.payload["timeline"]
+    if (
+        invalid
+        and key in invalid
+        and previous
+        and previous.state == "FAILED"
+        and not node.root
+        and not merged_input
+        and "edition" not in node.payload
+    ):
+        # 只引用已校验的 PT-004 输出，不读取失败响应，不改写历史任务。
+        chapter = collect_entries(entries)
+        chapter["limitations"].append("分章生成未通过校验，已沿用对应的时间轴主题和原文引用。")
+        return chapter
     # 保留已创建的等待/取消/在途节点，不因布局升级换键重发。
     large = len(entries) > 3 and sum(len(line.text) for line in node.lines) > 300
     terminal = depth >= 3 or len(entries) < 2 or merged_input
@@ -150,7 +180,14 @@ def resolve_node(
     for i in range(0, len(entries), width):
         child = subnode(coverage, node, entries[i : i + width], root=False)
         result = resolve_node(
-            coverage, child_job(i, child), child, tasks, truncated, supplements, depth + 1
+            coverage,
+            child_job(i, child),
+            child,
+            tasks,
+            truncated,
+            supplements,
+            depth + 1,
+            invalid=invalid,
         )
         if isinstance(result, Pending):
             return result
@@ -180,5 +217,13 @@ def resolve_node(
         return combined
     supplements.extend(children)
     return resolve_node(
-        coverage, merge_job, merged, tasks, truncated, supplements, depth + 1, merged_input=True
+        coverage,
+        merge_job,
+        merged,
+        tasks,
+        truncated,
+        supplements,
+        depth + 1,
+        merged_input=True,
+        invalid=invalid,
     )

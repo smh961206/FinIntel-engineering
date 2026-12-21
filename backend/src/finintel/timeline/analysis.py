@@ -35,7 +35,7 @@ from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
 from .persistence import active_session_content, publish
-from .summary_plan import Pending, collect_entries, resolve_node, settled_lengths
+from .summary_plan import Pending, collect_entries, resolve_node, settled_failures
 from .summary_view import ASSEMBLY_NOTE
 from .transcript_final import (
     NO_TOOLS,
@@ -262,7 +262,7 @@ class AnalysisHandler:
                 )
             )
             tasks = {t.idempotency_key: t for t in records}
-            truncated = await settled_lengths(db, records)
+            truncated, invalid = await settled_failures(db, records)
         structured = edition.MARKER in frozen.summary.task.body
 
         def synthesize(
@@ -329,6 +329,7 @@ class AnalysisHandler:
                 truncated,
                 supplements,
                 merged_input=len(saved) >= len(pages),
+                invalid=invalid,
             )
             if isinstance(result, Pending):
                 return Plan(

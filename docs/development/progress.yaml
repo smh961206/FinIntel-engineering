@@ -6308,6 +6308,10 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    replay_e6733a43_20261221:
+      status: in_progress
+      evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
+      result: 本场 97 句定位回查无倒退和越界，94 句估计、3 句附近片段，Chrome 实测 4 处。未全量人工听校。
     audio_window_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-191.md]
@@ -6459,6 +6463,10 @@ tasks:
     recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联
     remaining: 缺少可信检查点时的人工核查、人工对账界面、跨场自动校对真实验收与实体任务编排、多进程压测和常态真实识别（已有单场试用）
   M1-04:
+    replay_e6733a43_20261221:
+      status: in_progress
+      evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
+      result: 补回 46、114 两片，增量 27 条、最终 14 条，均覆盖 84 个非空锚点。
     audio_window_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-191.md]
@@ -7328,6 +7336,10 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    replay_e6733a43_20261221:
+      status: in_progress
+      evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
+      result: 正式报告已发布，12 节、73 个可回查引用。含分章汇编及无文字区间，状态 PARTIAL_SUCCESS。
     summary_detail_depth:
       status: mock_only
       scope: PT-010 v1.2.3 常规详述与截断精简分开，单小节不编号，空状态移除引用提示。未上线，未做真实新版本质量评测。

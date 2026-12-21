@@ -255,10 +255,8 @@ def mount_documents(router: APIRouter, database: Database) -> None:
 
         def attach_times() -> None:
             for item in items:
-                if item.id in timings:
-                    item.word_times = speech_times(
-                        item.text, item.start_ms, item.end_ms, timings[item.id]
-                    )
+                # 仅精确匹配版本、正文和媒体范围的离线复核结果可覆盖旧停顿。
+                if not item.text.strip():
                     continue
                 item.word_times = read_alignment(
                     content_id,
@@ -269,6 +267,10 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                     item.end_ms,
                     item.text,
                 )
+                if not item.word_times and item.id in timings:
+                    item.word_times = speech_times(
+                        item.text, item.start_ms, item.end_ms, timings[item.id]
+                    )
 
         await to_thread(attach_times)
         return Lines(items=items, next_cursor=str(items[-1].id) if len(rows) > limit else None)
