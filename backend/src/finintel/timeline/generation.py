@@ -168,9 +168,13 @@ async def prepare(
             "base_version_ref": base,
             "allowed_operations": allowed,
             "requirements": (
+                '最外层必须是 {"decision":"final","output":{...}}。'
+                "output 仅含 base_version_ref、operations、continuity_notes。摘要控制在80字内。"
                 "仅生成主题。严格限制为 allowed_operations，禁止 ADD_CLAIM、预测及核验提案。"
-                "每个新段的 anchor_refs 均须引用，base_version_ref 原样返回。"
-                "不连续的片段必须 APPEND 独立主题，不连接历史。只允许延伸相邻的 open 主题。"
+                "所有新段的 anchor_refs 必须各引用一次，base_version_ref 原样返回。"
+                "同一新锚点禁止同时用于 EXTEND 和 APPEND。"
+                "同一主题的连续新段可在一个 APPEND 中一起引用，仅可延伸相邻的 open 主题。"
+                "不连续的片段必须 APPEND 独立主题，不连接历史。禁止用 local_key 作 entry_ref。"
                 "只概括原文，不推断证券代码、价格单位或建议。"
             ),
             "current_entries": current,

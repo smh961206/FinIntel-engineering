@@ -177,7 +177,7 @@ class AnalysisHandler:
                     "page": page,
                     "base": str(base) if base else None,
                 },
-                config_signature="live-analysis-v2" if live else "live-analysis-tree-v3",
+                config_signature="live-analysis-v3" if live else "live-analysis-tree-v4",
                 external_side_effects=True,
             )
 

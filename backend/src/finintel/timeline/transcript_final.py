@@ -1,5 +1,6 @@
 """M1-07 逐字稿整场重建与回放共用的输入冻结和输出校验。"""
 
+from collections import Counter
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any, Literal
@@ -89,7 +90,7 @@ def analysis_envelope(
 ) -> PromptEnvelope:
     code = snapshot.template.code
     metadata = coverage.model_dump(mode="json", exclude={"lines", "gaps"})
-    metadata["gap_count"] = len(coverage.gaps)
+    metadata["gap_counts_by_reason"] = dict(Counter(gap.reason for gap in coverage.gaps))
     metadata["gaps"] = [
         gap.model_dump(mode="json")
         for gap in coverage.gaps
@@ -174,12 +175,21 @@ def page_payload(lines: tuple[Line, ...]) -> dict[str, Any]:
         if not i or lines[i - 1].end_ms < line.start_ms:
             groups.append([])
         groups[-1].append(str(line.anchor_id))
+    grouping = (
+        f"共{len(groups)}个独立区间。必须输出恰好{len(groups)}条 entries，"
+        "第 i 条的 anchor_refs 直接复制 continuous_groups 中第 i 个数组。"
+        if len(groups) > 1
+        else "只有一个连续区间，可根据主题变化拆分。"
+    )
     return {
         "continuous_groups": groups,
         "ordered_segments": [line.model_dump(mode="json") for line in lines],
         "requirements": (
-            "每个 continuous_groups 子数组是独立区间，必须分别输出至少一条 entry，"
-            "严禁跨组。按顺序完整引用各锚点一次，state 为 closed，摘要精简。"
+            '最外层必须是 {"decision":"final","output":{...}}。'
+            "output 仅含 entries、coverage_notes。摘要控制在80字内。"
+            f"{grouping}"
+            "严禁跨组。按顺序完整引用各锚点一次，条目 state 为 closed。"
+            "coverage_notes 用空数组，禁止新增其他键。"
         ),
     }
 
@@ -223,7 +233,19 @@ def summary_payload(coverage: Coverage, finals: tuple[dict[str, Any], ...]) -> d
         },
         "timeline": entries,
         "intelligence": [],
-        "requirements": "摘要及每节须引原文，仅用 creator_statement，覆盖全部主题。",
+        "requirements": (
+            '最外层必须是 {"decision":"final","output":{...}}。摘要及每节须引原文，'
+            "output 只能且必须含 title、brief、brief_anchor_refs、brief_evidence_refs、"
+            "sections、limitations。brief_evidence_refs 必须为 []。"
+            "每节仅含 heading、text、kind、anchor_refs、evidence_refs，"
+            "kind 固定为 creator_statement，evidence_refs 固定为 []。"
+            "sections 的 anchor_refs 合计必须覆盖每条 timeline 至少一个锚点。"
+            "brief_anchor_refs 要覆盖摘要提及的每个主题，跨章时每章至少一条。"
+            "摘要突出主题变化，每节不超过150字。"
+            "缺口由系统列示，禁止在正文统计缺口或复述系统元数据。"
+            "上层摘要只供导航。日期、涨幅和金额须与同一锚点的原文主体逐项对应，"
+            "无法核对时省略数值，禁止把不同主体的日期或数字合并。"
+        ),
         "coverage_notes": notes,
     }
 

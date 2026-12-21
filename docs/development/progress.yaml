@@ -7150,9 +7150,15 @@ tasks:
     status: in_progress
     requirement_documents: [docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
-    scope: 逐字稿整场工作流、长场分层归并、单场及长期任务和工作台联调。自动生成及发布处于 HTTP 替身验证阶段，未部署。
-    checks: 临时 PG17 回归共 17 项通过。李大霄最近一场离线样本单独 1 项通过。详见 long_analysis_20261221。
-    remaining: ADR-172/174 上线复核、真实模型额度及质量验收、正式部署、工作台实播定位和 AT-005。
+    scope: 逐字稿整场工作流、长场分层归并、单场及长期任务和工作台联调。已部署代码，第二阶段正式付费保持关闭。
+    checks: 真实 Flash 仅在隔离库单场评测，详见 flash_eval_20261221。
+    remaining: ADR-172/174 正式启用复核、跨章证据覆盖、主题收束、正式模型路由验收、工作台实播定位和 AT-005。
+    flash_eval_20261221:
+      status: in_progress
+      evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/generation.py, backend/src/finintel/timeline/transcript_final.py, backend/src/finintel/timeline/analysis.py, backend/tests/integration/test_transcript_final.py]
+      sample: 李大霄抖音 11:34 场授权 3 元，含失败与重测共 97 次，按登记单价 1.424552 元。PT-003 分两批 46 和 5 窗，第二版 PT-004/010 下播耗时 123.90 秒、0.246894 元，含一次格式修复。隔离库发布部分完成，53 条引用，核心摘要仅直接引用 3 组标注。
+      checks: 定向 54 项、临时 PG17 集成 17 项、样本 HTTP 替身 1 项及两版离线 Chrome 三宽度通过。
+      release: 单独更新 Worker，门禁前后 0 受保护、0 豁免，七服务健康。本次未改 Collector 或模型路由。本人 B 站下一场 2 元仅第一阶段，15:58 仍离线。
     long_analysis_20261221:
       status: mock_only
       evidence: [docs/adr/ADR-174.md, backend/src/finintel/timeline/hierarchy.py, backend/src/finintel/timeline/analysis.py, backend/src/finintel/live_policy.py, backend/tests/integration/test_analysis_pipeline.py, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py]

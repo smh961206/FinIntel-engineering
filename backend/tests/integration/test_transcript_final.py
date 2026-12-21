@@ -14,7 +14,13 @@ from finintel.ai.prompts import PromptSeedImporter
 from finintel.db.models import RecordingGap
 from finintel.db.session import Database, DatabaseSettings
 from finintel.timeline.summary_view import summary_view
-from finintel.timeline.transcript_final import freeze_report, replay_report, windows
+from finintel.timeline.transcript_final import (
+    analysis_envelope,
+    freeze_report,
+    page_payload,
+    replay_report,
+    windows,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 pytestmark = [
@@ -50,8 +56,25 @@ async def _run() -> None:
             tuple(x for page in windows(coverage.model_copy(update={"lines": lines})) for x in page)
             == lines
         )
+        # 13 个断开的区间，即使总行数未到 32，也要分页保证可逐组闭合。
+        separated = (lines[0], lines[1], *lines[3:27:2])
+        first, second = windows(coverage.model_copy(update={"lines": separated}))
+        assert first + second == separated
+        assert second == (separated[-1],)
+        groups = page_payload(first)["continuous_groups"]
+        assert groups == [
+            [str(lines[0].anchor_id), str(lines[1].anchor_id)],
+            *[[str(item.anchor_id)] for item in first[2:]],
+        ]
         with pytest.raises(ValueError, match="可信"):
             windows(coverage.model_copy(update={"lines": ()}))
+        envelope = analysis_envelope(frozen.rebuild, coverage, (line,), page_payload((line,)))
+        meta = envelope.payload["coverage"]
+        assert "gap_count" not in meta
+        assert meta["gap_counts_by_reason"] == {
+            reason: sum(gap.reason == reason for gap in coverage.gaps)
+            for reason in {gap.reason for gap in coverage.gaps}
+        }
         refs = [str(line.anchor_id)]
         entry = {"heading": "回顾", "summary": "样本原文", "anchor_refs": refs, "state": "closed"}
         final = {"entries": [entry], "coverage_notes": []}
