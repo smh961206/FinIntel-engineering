@@ -1,4 +1,16 @@
 version: '2.25'
+douyin_identity_home_fetch_218:
+  scope: ADR-218。抖音身份复核在首页漏响应后延长观察，并在同一授权页补读官方 profile/self。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 4c984e32。发布目录 data/releases/identity218-eof217-204206/collector-src，以 eof217-8b4b12cd Collector 快照为基线仅替换 douyin_session.py。2026-12-22 20:42:59 Collector 换成 970ceb9e978b。20:44:01 抖音凭证恢复 VALID。
+  checks:
+    - backend 下 ruff check 与 ruff format --check 覆盖 douyin_session.py、test_douyin_identity.py、test_douyin_identity_visit.py，退出 0。
+    - mypy 覆盖上述 3 个文件，退出 0。
+    - pytest 覆盖 test_douyin_identity.py、test_douyin_identity_visit.py、test_identity_recovery.py，53 项通过，退出 0。
+    - 部署前及部署后只读门禁均为无受保护对象，未使用本人豁免。仅以 --no-deps --no-build --pull never 重建 Collector。
+    - 容器内 douyin_session.py SHA-256 为 0956c32ad04006794849363b69b3aa43799a770b88c4abd2a7deeacb94ef116b。live_poll.py 与 bili_trial.py 仍为 ADR-217 提交摘要。导入得到观察窗相关补读脚本含 aid 6383，EOF_RECHECK_WAIT_SECONDS=24。
+    - 启动后首次身份观察出现 response_pending 并同轮重试，随后抖音 VALID。B 站 VALID。四条直播监控 last_success_at 更新，状态均为 OFFLINE。无数据库迁移。
+  remaining: 未推送远程。授权面板实页因本地登录未核验。后续自动复核是否持续 VALID 仍待观察。回滚恢复 identity218-eof217-204206 的上一份 Collector 挂载，并保留 ADR-217 的 EOF 文件。工作区其他未提交改动未纳入本次发布。
 eof_recheck_217:
   scope: ADR-217。完整 EOF 后等待本轮同场复核完成；监控 UNKNOWN 仍发起复核；早于本次 EOF 的复核不再用周期冷却挡住新探测。
   status: deployed_pending_live_acceptance

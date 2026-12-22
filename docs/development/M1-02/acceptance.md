@@ -273,3 +273,11 @@ ADR-095 专项验收通过，M1-02 整体保持 `in_progress`。后续仍观察�
 - 提交 `41e5827`。定向后端回归 182 项通过，Ruff、格式、mypy 通过；放宽本机权限执行全量非集成 682 项通过（严格沙箱下仅临时 Unix 套接字用例权限失败）。16:56:10 创建、16:56:20 启动的新 Collector 挂载 `authresume-8xTHU3/collector-src` 并设置仅匹配运行 `253455c1-fe4a-4bd2-95df-5a4517b7d59d` 的 `AUTO_RECORD_REVIEW_DOUYIN_AUTH_RUN`，发布仅重建 Collector，无数据库迁移。
 - 实际恢复：16:56:32 身份 VALID、16:56:33 创建第 5 条运行 `70762bdb-35b8-4f3f-b175-32990f19847e`（fence=5），16:57:05 进入 `RECORDING` 且 `media_started=true`。16:57:49 身份再次临时失败，ADR-097 宽限保持同一运行；16:58:58 恢复 VALID，录制未换成新运行。17:01:31 实际录制终点 3,395,245 毫秒、已关闭 4 个 MKV，分片和 TS 尾片持续增长。
 - 本场仍在进行，自然下播、整场封存和回放完整性留待下播后只读验收；确认关场且无在途录制后移除一次性参数。无迁移，回退需等待空闲并恢复 `redirectdot-OdjYol/collector-src`，保留所有原始失败、媒体、运行、时长和缺口。
+
+### ADR-218 抖音身份复核首页漏响应修复（2026-12-22）
+
+- 2026-12-22 19:28:30 抖音凭证仍为 `VALID`。Collector 于 19:30:30 重启后，19:32 至 20:21 连续 7 轮身份复核都先出现 `douyin_identity stage=retry reason=no_response`，凭证保持 `UNKNOWN` / `AUTH_CHECK_UNKNOWN`。B 站凭证保持 `VALID`。同一抖音凭证下的直播直连仍能取得监控结果。
+- 身份复核原先只等待官方首页在 15 秒内自发返回 `profile/self`。首页未发出该请求、响应偏慢或路径末尾斜线不一致时，同轮重试仍重复同一种等待。
+- 修复后观察窗为 26 秒；请求已发出则再等最多 10 秒；仍无响应时在同一已授权官方页同源只读补读 `profile/self`，并带上官网页常用查询参数。补读结果必须是验证提示，或 `status_code=0` 且带齐用户标识；缺参或非零业务码不写成身份结论。匹配忽略查询串和末尾斜线。UNKNOWN 仍保留原凭证，不自动扫码。
+- 离线回归：Ruff、格式、mypy 覆盖本次身份文件，退出 0。pytest `tests/test_douyin_identity.py tests/test_douyin_identity_visit.py tests/test_identity_recovery.py` 53 项通过，退出 0。本地合成页覆盖首页不发身份请求时的同源补读、缺参业务码不作为身份结论、首页自发成功，以及 401 仍判失效。
+- 提交 `4c984e32`。2026-12-22 20:42:59 仅重建 Collector，挂载 `data/releases/identity218-eof217-204206/collector-src`。部署前后门禁无受保护对象，未使用本人豁免。提交前再次只读核对：运行中的 `douyin_session.py` 与该提交一致，门禁仍无受保护对象，抖音凭证保持 `VALID`，因此没有再次重启 Collector。20:43 首次观察出现 `response_pending` 并同轮重试，20:44:01 抖音凭证恢复 `VALID`。B 站保持 `VALID`，四条直播监控恢复 OFFLINE 成功观测。无数据库迁移。回滚恢复该发布的上一份 Collector 挂载。授权面板实页待本地登录后核对。未推送远程。
