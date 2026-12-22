@@ -26,7 +26,8 @@ const report: ApiSchemas["LiveTranscriptSummary"] = {
 
 it("历史章节不按位置虚构专题和互动，保留完整复制", async () => {
   const user = userEvent.setup();
-  render(<LiveSummary summary={report} />);
+  render(<LiveSummary summary={report} liveTitle="夜间复盘直播" />);
+  expect(screen.queryByText("夜间复盘直播")).toBeNull();
   expect(screen.getByRole("heading", { name: report.title })).toBeVisible();
   expect(screen.queryByText("图文总结")).toBeNull();
   expect(screen.queryByText("已完成")).toBeNull();
@@ -34,6 +35,8 @@ it("历史章节不按位置虚构专题和互动，保留完整复制", async (
   expect(screen.queryByRole("table")).toBeNull();
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
   const text = await navigator.clipboard.readText();
+  expect(text.split("\n")[0]).toBe("夜间复盘直播");
+  expect(text.split("\n")[2]).toBe(report.title);
   expect(text).toContain("四、收尾\n收尾的内容。补充说明。");
   expect(text.match(/补充说明/g)).toHaveLength(4);
 });
@@ -143,4 +146,32 @@ it("专题版按语义归组，复制顺序一致，不输出协议前缀或发�
   expect(copied).toContain("二、首本书往事\n从无人问津到首次售出\n内容7");
   expect(copied).not.toMatch(/发言人|说话人|｜/);
   for (const { text } of sections) expect(copied.split(text)).toHaveLength(2);
+});
+
+it("复制整场总结时带上直播标题，页签仍只显示主旨标题", async () => {
+  const user = userEvent.setup();
+  render(<LiveSummary summary={report} liveTitle="李大霄正在直播" />);
+  expect(screen.queryByText("李大霄正在直播")).toBeNull();
+  expect(screen.getByRole("heading", { name: report.title })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect(
+    (await navigator.clipboard.readText()).startsWith("李大霄正在直播\n\n" + report.title),
+  ).toBe(true);
+});
+
+it("直播标题缺失时页签不改显示，复制首行写未获取", async () => {
+  const user = userEvent.setup();
+  render(<LiveSummary summary={report} liveTitle="直播标题未获取" />);
+  expect(screen.queryByText("直播标题未获取")).toBeNull();
+  expect(screen.getByRole("heading", { name: report.title })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect((await navigator.clipboard.readText()).split("\n")[0]).toBe("直播标题未获取");
+});
+
+it("直播标题与总结主旨相同时复制不重复该标题", async () => {
+  const user = userEvent.setup();
+  render(<LiveSummary summary={report} liveTitle={report.title} />);
+  expect(screen.getByRole("heading", { name: report.title })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect((await navigator.clipboard.readText()).split("\n")[0]).toBe(report.title);
 });

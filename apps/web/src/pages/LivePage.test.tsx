@@ -1649,6 +1649,9 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
   expect(tab).toHaveAttribute("aria-pressed", "false");
   await user.click(tab);
   expect(screen.getByText("市场情绪回顾")).toBeVisible();
+  expect(
+    within(screen.getByRole("region", { name: "整场总结" })).queryByText("直播标题未获取"),
+  ).toBeNull();
   await user.keyboard("{ArrowRight}");
   expect(
     screen.getByRole("group", { name: "切换工作区" }).querySelector('[aria-pressed="true"]'),
@@ -1658,6 +1661,7 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
   expect(reportPanel.queryByRole("searchbox")).toBeNull();
   await user.click(reportPanel.getByRole("button", { name: "复制整场总结" }));
   const copied = await navigator.clipboard.readText();
+  expect(copied.split("\n")[0]).toBe("直播标题未获取");
   expect(copied).toContain("市场情绪回顾");
   expect(copied).not.toContain("转写覆盖");
   expect(copied).not.toContain("尾段待核验");

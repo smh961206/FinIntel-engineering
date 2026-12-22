@@ -6,14 +6,17 @@ import { summaryTitle } from "./summaryTitle";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
 
-export function LiveSummary({ summary }: { summary: Summary }) {
+export function LiveSummary({ summary, liveTitle }: { summary: Summary; liveTitle?: string }) {
   const [manual, setManual] = useState<string | null>(null);
   const { brief } = summary;
   const title = summaryTitle(summary);
+  const sessionTitle = liveTitle?.trim() ?? "";
+  const copyLiveTitle = !!sessionTitle && sessionTitle !== title;
   const body = organize(summary);
 
   function copyText() {
     return [
+      ...(copyLiveTitle ? [sessionTitle] : []),
       title,
       brief.heading + "\n" + brief.text,
       ...body.groups.map(({ label, items }) =>

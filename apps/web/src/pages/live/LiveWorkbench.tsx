@@ -28,6 +28,7 @@ import {
 
 import { documentGaps, withGaps } from "./InlineGaps";
 import { LiveSummary } from "./LiveSummary";
+import { liveTitle } from "./sessionTitle";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
 import {
   playingSentence,
@@ -1042,7 +1043,11 @@ export function LiveWorkbench({
                 ) : (
                   <>
                     <SummaryUpdate state={session.analysis_progress?.summary_state} />
-                    <LiveSummary key={summary.version} summary={summary} />
+                    <LiveSummary
+                      key={summary.version}
+                      summary={summary}
+                      liveTitle={liveTitle(session)}
+                    />
                   </>
                 )}
               </section>
