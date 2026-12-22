@@ -1,8 +1,8 @@
 version: '2.25'
 external_services_policy_draft:
   scope: ADR-216。密钥与服务对齐财经词库：策略先保存草稿再发布；版本历史改为右侧抽屉，可打开草稿或载入历史版本；未发布草稿可丢弃。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 API、Web、OpenAPI 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。正式库已迁移到 m103_0002。
   checks:
     - backend Ruff、格式与 mypy 覆盖本次 Python 改动，退出 0。pytest tests/test_openapi_contract.py 通过 6 项，退出 0。
     - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
@@ -10,34 +10,34 @@ external_services_policy_draft:
     - apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 470 项，退出 0。
     - 临时构建后 backend/.venv/bin/python apps/web/scripts/test_external_services_browser.py 覆盖 1440、768、390、320，含保存草稿、版本历史和丢弃，退出 0。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍是旧的立即保存设置。登录后实页验收待部署后进行。提示词工程模型设置仍可直接发布策略。
+  remaining: 无数据库迁移。登录后实页验收待进行。提示词工程模型设置仍可直接发布策略。回滚恢复 API 与 Web 挂载。
 prompt_header_save:
   scope: 提示词工程页头对齐词库：保存草稿放到页头右侧，并显示已发布版本、未保存修改和已保存草稿提示。修改说明仍留在编辑区底部。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 469 项，退出 0。
     - 临时构建后 PROMPTS_WEB_DIST=... python apps/web/scripts/test_prompts_browser.py 覆盖 1440、1280、820、390、320，退出 0。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍是旧的提示词保存区。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。登录后实页验收待进行。回滚恢复 Web 挂载。
 glossary_directory_scope:
   scope: 财经词库选择改为提示词工程目录样式。全局与博主专用在当前页切换，不跳转路由。目录和编辑区显示已发布版本、未保存草稿和已保存草稿提示。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 469 项，退出 0。
     - 临时构建后 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py 覆盖 1440、768、390、320，切换词库不改变网址，退出 0。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍是旧的词库切换。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。登录后实页验收待进行。回滚恢复 Web 挂载。
 live_header_narrow_wrap:
   scope: 用户询问直播详情小屏页头是否左右拥挤。窄屏将操作换到标题下方，录制诊断和处理进度收成图标按钮；进行中用加载图标替换原图标，异常红点叠在角上。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
-  remaining: 无数据库迁移。未提交、未部署。当前工作区另有词库相关 lint/typecheck 失败，与本次页头换行无关。登录后实页验收待部署后进行。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
+  remaining: 无数据库迁移。登录后实页验收待进行。回滚恢复 Web 挂载。
 glossary_discard_draft:
   scope: ADR-215。财经词库对齐提示词工程，支持丢弃未发布草稿；版本历史可查看已丢弃快照。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 API、Web、OpenAPI、迁移与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。正式库已从 m301_0001 迁移到 m103_0002。
   checks:
     - backend Ruff、格式与 mypy 覆盖本次 Python 改动，退出 0。pytest tests/test_openapi_contract.py 通过 6 项，退出 0。
     - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
@@ -45,118 +45,129 @@ glossary_discard_draft:
     - apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 469 项，退出 0。
     - 临时构建后 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py 覆盖 1440、768、390、320，含丢弃草稿和已丢弃只读回看，退出 0。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
-  remaining: 正式库需迁移到 m103_0002，并同步 Collector 与 Scheduler 版本常量。未提交、未部署、未迁移正式库。登录后实页验收待部署后进行。
+  remaining: 正式库已迁移到 m103_0002，Collector、Scheduler、Worker 与 API 已同步版本常量。登录后实页验收待进行。回退应用需保留新 schema，或在无丢弃记录时评估降级。
 live_diagnostics_status_indicators:
   scope: 用户要求录制诊断对齐处理进度的进行中加载和异常红点。录制或核验进行中显示加载图标；录制异常或已确认缺失显示红点，打开弹窗后消失，出现新异常时再显示。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 469 项，退出 0。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
     - 临时构建后用本机 Chrome 沙箱打开合成直播详情：录制中且核验未完成时，录制诊断与处理进度都显示加载图标；录制失败且任务失败时两边都显示红点，分别打开后红点消失。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍无该提示。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。登录后实页验收待进行。回滚恢复 Web 挂载。
 live_header_diagnostic_actions:
   scope: 用户指出直播详情「录制诊断」和「处理进度」入口样式与位置不一致。二者都放到页头右侧，使用同一按钮样式；录制诊断仍只看录制核验，处理进度仍只看任务处理。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下相关直播详情与诊断测试通过。bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
     - 临时构建后用本机 Chrome 沙箱打开合成直播详情：录制诊断与处理进度同为页头右侧按钮，已录时长旁不再出现录制诊断文字入口。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍是旧入口。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。登录后实页验收待进行。回滚恢复 Web 挂载。
 creator_header_action_size:
   scope: 用户指出博主详情页头「停用」与「专用词库」「删除」尺寸不一致。三枚页头操作统一为默认按钮尺寸，窄屏一并收成紧凑高度。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run src/pages/CreatorsPage.test.tsx --maxWorkers=1 通过 37 项，退出 0。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
     - 临时构建后用本机 Chrome 沙箱打开合成博主详情：桌面三枚页头按钮均为 36px、14px 字号；390 宽均为 32px、12px 字号。删除仍用危险色。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍是旧按钮。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。登录后实页验收待进行。回滚恢复 Web 挂载。
 slice_sequence_navigation:
   scope: ADR-214。统一分片序号显示，逐字稿可进入本场该片任务，任务和处理进度定位打开对应逐字稿分片。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 API、Web、OpenAPI 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - backend Ruff、格式与 mypy 覆盖本次 Python 改动，退出 0。pytest tests/test_task_context.py tests/test_search_filters.py tests/test_openapi_contract.py 通过 19 项，退出 0。
     - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
     - apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 466 项，退出 0。jsdom 提示未实现 HTMLMediaElement.load，媒体能力不据此验收。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
-  remaining: 无数据库迁移。回滚需同时恢复 API 与 Web。未提交、未部署。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。回滚需同时恢复 API 与 Web。登录后实页验收待进行。
 prompt_model_settings_sheet:
   scope: 提示词工程的模型设置改为右侧抽屉，参数与评测默认展开。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run src/pages/PromptsPage.test.tsx --maxWorkers=1 通过 9 项，退出 0。
     - 临时构建后 PROMPTS_WEB_DIST=... python apps/web/scripts/test_prompts_browser.py 覆盖 1440、1280、820、390、320，退出 0。
-  remaining: 无数据库迁移。未提交、未部署。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。登录后实页验收待进行。
 shared_task_prompt_labels:
   scope: 任务中心、调用记录、处理进度、提示词工程目录与模型场景共用同一套业务名称：直播转写、逐字稿校对、语义分段、实时主题时间轴、主题时间轴更新、最终时间轴、下播整场总结。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web、后端展示名、提示词清单与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - backend Ruff 覆盖相关展示名文件，退出 0。pytest tests/test_search_filters.py tests/test_live_health.py tests/test_openapi_contract.py 通过 16 项，退出 0。
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。相关 8 个测试文件 194 项通过；外部服务页 2 项因首屏等待超时，单独重跑通过。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
-  remaining: 提示词模板显示名在目录读取时取清单名称，Worker 启动种子会同步数据库中的旧名称。无数据库迁移。未提交、未部署。登录后实页验收待部署后进行。直播详情阅读页签仍用「总结」「时间轴」「逐字稿」。
+  remaining: 提示词模板显示名在目录读取时取清单名称，Worker 启动种子会同步数据库中的旧名称。无数据库迁移。登录后实页验收待进行。直播详情阅读页签仍用「总结」「时间轴」「逐字稿」。
 recording_diagnostics_card_layout:
   scope: 用户要求统一录制诊断弹窗卡片样式并重新排版。结论、时长、核验、连接与取流、续录与恢复使用同一卡片，分区标题置于卡片内。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 466 项，退出 0。jsdom 提示未实现 HTMLMediaElement.load，媒体能力不据此验收。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
     - 临时构建后用本机 Chrome 沙箱打开合成直播详情：录制诊断五张卡片背景、边框和圆角一致；时长、录制结果与核验、连接与取流、续录与恢复标题位于卡片内。桌面浅色/深色和 390 宽窄屏通过，弹窗不再展示覆盖率。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍是旧弹窗。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。登录后实页验收待进行。回滚恢复 Web 挂载。
 live_processing_remove_reprocess:
   scope: ADR-213。处理进度弹窗去掉单独重新处理、分片序号、预览确认和失败分片上的重新处理入口。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 462 项，退出 0。jsdom 提示未实现 HTMLMediaElement.load，媒体能力不据此验收。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
-  remaining: 无数据库迁移。回滚恢复处理进度中的单独重新处理表单。重新处理接口仍保留。未提交、未部署。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。回滚恢复处理进度中的单独重新处理表单。重新处理接口仍保留。登录后实页验收待进行。
 ui_task_live_billing_polish:
   scope: 用户确认的界面调整：录制诊断去掉覆盖率、任务详情更多详情与页头、任务类型正式名称、处理进度红点、博主下播安排、财经词库标签、调用记录任务摘要，以及任务列表标题与类型顺序。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web、调用记录契约与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - backend Ruff 覆盖 service.py、service_admin.py，退出 0。pytest tests/test_search_filters.py tests/test_openapi_contract.py tests/test_live_health.py tests/test_task_context.py 通过 20 项，退出 0。
     - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
     - apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 退出 0。
     - pnpm exec vitest run 针对任务、直播、博主、词库、提示词、账单与诊断相关 8 个文件，通过 157 项，退出 0。全量 vitest 在机器负载下出现首屏等待超时，单独重跑对应文件通过。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
-  remaining: 调用记录新增只读字段 content_title，无数据库迁移。回滚需同时恢复 API 与 Web。未提交、未部署。登录后实页验收待部署后进行。
+  remaining: 调用记录新增只读字段 content_title，无数据库迁移。回滚需同时恢复 API 与 Web。登录后实页验收待进行。
 task_summary_result_display:
   scope: ADR-211。任务中心展示下播总结步骤的处理范围、该步标题摘要和章节正文，详情可复制并进入直播总结页签。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 API、Web、OpenAPI 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - backend Ruff、格式与 mypy 覆盖 task_context.py、models.py、test_task_context.py，退出 0。pytest tests/test_task_context.py tests/test_openapi_contract.py 通过 11 项，退出 0。
     - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
     - apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 461 项，退出 0。jsdom 提示未实现 HTMLMediaElement.load，媒体能力不据此验收。
     - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
     - 用已登记的补充步骤输出核对：范围「整场 · 补充」，标题「办公室相配与表态顾虑的补充」，章节不含引用编号。
-  remaining: 无数据库迁移。回滚需同时恢复 API 与 Web。未提交、未部署。运行中实例仍是旧读取逻辑，登录后实页验收待部署后进行。增量时间轴详情正文未纳入本次。
+  remaining: 无数据库迁移。回滚需同时恢复 API 与 Web。登录后实页验收待进行。增量时间轴详情正文未纳入本次。
 live_processing_status_dynamic:
   scope: 用户确认处理进度弹窗集中动态展示本场各类型任务的当前状态集合，去掉与阶段卡片重复的本场任务提示。本场任务处理中时，处理进度按钮右侧显示加载图标。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 Web 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。
     - pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/SummaryStatus.test.tsx src/pages/live/LiveWorkbench.test.tsx --maxWorkers=1 通过 3 文件 141 项，退出 0。
     - 临时构建后用本机 Chrome 沙箱打开合成直播详情：处理进度按钮显示加载图标；弹窗列出本场任务状态，转写处理中且另有 2 项等待处理，校对等待处理；无本场任务提示和单独重新处理。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍是旧弹窗。登录后实页验收待部署后进行。
+  remaining: 无数据库迁移。登录后实页验收待进行。回滚恢复 Web 挂载。
 live_processing_task_links_212:
   scope: ADR-212。用户确认处理进度汇总入口进入任务中心，并筛选本场、类型和状态；同时统一阶段口径、失败分片、覆盖缺口和总结状态。
-  status: implemented_pending_deploy
-  evidence: 工作区已改 API、Web、OpenAPI 与界面文档，尚未提交或部署。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
   checks:
     - backend Ruff、格式与 mypy 覆盖 live_health.py、progress.py、service.py、api.py，退出 0。pytest tests/test_live_health.py tests/test_recording_read.py tests/test_openapi_contract.py 通过 78 项，退出 0。
     - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
     - apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 462 项，退出 0。jsdom 提示未实现 HTMLMediaElement.load，媒体能力不据此验收。
     - 临时构建后用本机 Chrome 沙箱打开合成直播详情：处理进度列出未恢复失败 8、分片时段和覆盖缺失；查看任务进入 /tasks?live_session_id=...&kind=live_segment.asr，任务中心显示本场直播筛选。
-  remaining: 无数据库迁移。未提交、未部署。运行中实例仍是旧跳转。登录后实页验收待部署后进行。合成浏览器全量 check_ui 未在本次重跑。
+  remaining: 无数据库迁移。登录后实页验收待进行。合成浏览器全量 check_ui 未在本次重跑。回滚需同时恢复 API 与 Web。
+workspace_release_9e95331d:
+  scope: 用户要求提交并部署工作区全部改动。纳入财经词库目录、版本历史与丢弃草稿，提示词工程页头保存，密钥与服务草稿发布，以及直播、任务、博主界面改动。ADR-211 至 ADR-216。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9e95331d。发布目录 data/releases/workspace-9e95331d。
+  checks:
+    - 提交前 backend Ruff、mypy、OpenAPI 契约、词库与外部服务集成测试、Web lint/typecheck/api:check、Vitest 38 文件 470 项、相关浏览器脚本和 check_ui 十二组通过。
+    - 部署前门禁、备份、迁移、恢复及各服务更新前后均为 0 受保护、0 豁免，未使用本人豁免。pg_dump 备份位于发布目录 backup/pre-m103_0002.dump，pg_restore -l 与 --file=/dev/null 退出 0，未执行还原。
+    - 一次性 migrate 从 m301_0001 升到 m103_0002，recover 核对 82 张业务表，过期租约、安全重试、未知费用和补投均为 0。随后以 --no-deps 依次更新 Collector、Scheduler、Worker、API、Web。DB 与 auth-egress 实例未变。
+    - 七服务健康。API 健康检查 schema m103_0002。首页与 index-a9GWMVZx.js、index-CrMFI_jR.css 和发布构建一致。未登录 tasks/glossary/prompts/external-services 返回 401。浏览器打开首页、词库、提示词和密钥与服务均停在本地密码页。
+  remaining: 登录后实页验收、真实直播与付费调用未在本次执行。回滚需恢复各服务 prior 挂载；数据库降级仅在无 discarded 词库记录时可评估。
+
 workspace_release_9a65afb8:
   scope: 用户要求提交并部署工作区全部改动。纳入任务中心简化、博主本场结束后安排、直播处理进度与阅读骨架、ADR-208/209/210。
   status: deployed_pending_live_acceptance
