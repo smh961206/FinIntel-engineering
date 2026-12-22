@@ -8,7 +8,7 @@ from .alignment import TranscriptWordTime
 
 def phrases(text: str) -> list[int]:
     offsets = [0]
-    for m in re.finditer(r"[，。！？!?、；：;:…\n]+|(?<!\d)[,.](?!\d)", text):
+    for m in re.finditer(r"[。！？!?；\n]+", text):
         if text[m.end() :].strip() and text[offsets[-1] : m.start()].strip():
             offsets.append(m.end())
     return offsets
@@ -26,11 +26,9 @@ def speech_times(text: str, start: int, end: int, onsets: object) -> list[Transc
     ):
         return []
     offsets = phrases(text)
-    if len(offsets) > len(onsets):
-        offsets = [0] + [idx for idx in offsets[1:] if text[idx - 1] in "。！？!?；"]
-    if len(offsets) > len(onsets):
-        offsets = [0]
-    onsets = sorted(onsets[: len(offsets)])
+    if len(offsets) != len(onsets):
+        return []
+    onsets = sorted(onsets)
     result = []
     for i, offset in enumerate(offsets):
         a = start + onsets[i]

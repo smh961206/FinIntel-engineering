@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 CACHE = Path("/data/exports/speech-v1")
-REVISION = "pause-v1"
+REVISION = "pause-v2"
 
 
 class TranscriptWordTime(BaseModel):

@@ -407,7 +407,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
-  pause_replay: ADR-188，移除本地模型，FFmpeg 动态切分与云端转写已部署试播，逐句 P95 尚未达标。
+  pause_replay: ADR-188 试播后由 ADR-200 收紧：新真实批次对全部账号按停顿切分，片内估计只按句末配对，片头使用真实分片时间。逐句真实开口时间仍未具备。
   task_followup: 直播分片重新转写与校对，按已登记媒体和原稿复核，避免重复付费。见 docs/development/M1-08.md。
   creator_live_ai: ADR-179 取代 ADR-173 的阶段开关与额度设置。保留跨场隔离、调用登记、未知费用对账和等待恢复。
   next_live_text: ADR-169，下一场校对跟随显式 ASR 授权，按实际 UUID 与已提交任务恢复。

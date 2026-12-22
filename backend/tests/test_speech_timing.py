@@ -48,6 +48,8 @@ def test_silence_and_continuous() -> None:
     assert split_points(480000, [(0, 90000), (420000, 480000)]) == [0, 480000]
     points = speech_edges(bytes(16000) + tone(1) + bytes(16000) + tone(1))
     assert points == [500, 2000]
+    close = speech_edges(bytes(16000) + tone(1) + bytes(6400) + tone(1))
+    assert close == [500]
 
 
 def test_alignment() -> None:
@@ -59,4 +61,7 @@ def test_alignment() -> None:
     assert not speech_times("你好", 10, 1000, [False])
     words = speech_times("35.5元。下一句。", 10, 3000, [90, 1290])
     assert [(w.offset, w.start_ms) for w in words] == [(0, 100), (6, 1300)]
-    assert len(speech_times("你好。下一句。", 10, 1000, [10])) == 1
+    assert not speech_times("你好。下一句。", 10, 1000, [10])
+    assert not speech_times("你好，下一句。", 10, 3000, [90, 1290])
+    commas = speech_times("先说，再说。收尾。", 10, 3000, [90, 1290])
+    assert [(w.offset, w.start_ms) for w in commas] == [(0, 100), (6, 1300)]

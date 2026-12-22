@@ -18,11 +18,8 @@ from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.models import ProviderCapability
 from finintel.ai.providers import ProviderRegistry
 from finintel.db.models import (
-    Creator,
-    LiveSession,
     MediaHold,
     MediaSegment,
-    PlatformAccount,
     RecordingLease,
     RecordingRun,
     Task,
@@ -331,30 +328,8 @@ async def dispatch_audio(
         ):
             raise ValueError("前序录制尚未完成封存")
         first = sum(p.process_info.get("audio_batches", 0) for p in previous) if not real else 0
-        # 只为获准试播的两个绑定房间启用。已有批次沿用原计划，不能按新阈值重切。
-        pilot = real and bool(
-            await db.scalar(
-                select(LiveSession.id)
-                .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
-                .join(Creator, Creator.id == PlatformAccount.creator_id)
-                .where(
-                    LiveSession.id == run.session_id,
-                    LiveSession.creator_id == Creator.id,
-                    Creator.name == "申明辉",
-                    or_(
-                        and_(
-                            PlatformAccount.platform == "bilibili",
-                            PlatformAccount.room_id == "8877477",
-                            LiveSession.room_id == "8877477",
-                        ),
-                        and_(
-                            PlatformAccount.platform == "douyin",
-                            PlatformAccount.web_rid == "15600057606",
-                        ),
-                    ),
-                )
-            )
-        )
+        # 真实录音的新批次按停顿切分。已有批次沿用原计划，不能按新阈值重切。
+        pilot = real
         frozen: dict[int, dict[str, object]] = {}
         counts: dict[UUID, int] = {}
         if real:

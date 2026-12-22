@@ -30,7 +30,6 @@ import { documentGaps, withGaps } from "./InlineGaps";
 import { LiveSummary } from "./LiveSummary";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
 import {
-  anchorTime,
   playingSentence,
   groupTranscript,
   keywordPattern,
@@ -283,20 +282,9 @@ export function LiveWorkbench({
   const gaps = useMemo(() => documentGaps(current, playback), [current, playback]);
   const sentences = useMemo(() => transcriptSentences(lines, gaps.transcript), [lines, gaps]);
   const paragraphs = useMemo(() => groupTranscript(sentences, gaps.transcript), [sentences, gaps]);
-  const byAnchor = useMemo(() => new Map(lines.map((line) => [line.anchor_id, line])), [lines]);
   const topics = useMemo(
-    () =>
-      [...(current?.entries ?? [])]
-        .map((topic) => {
-          const line = byAnchor.get(topic.anchor_ids[0] ?? "");
-          if (!line || line.start_ms !== topic.start_ms) return topic;
-          const start = anchorTime(line);
-          return start === topic.start_ms || (topic.end_ms !== null && start >= topic.end_ms)
-            ? topic
-            : { ...topic, start_ms: start };
-        })
-        .sort((a, b) => a.position - b.position),
-    [current, byAnchor],
+    () => [...(current?.entries ?? [])].sort((a, b) => a.position - b.position),
+    [current],
   );
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();

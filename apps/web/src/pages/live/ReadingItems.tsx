@@ -53,7 +53,7 @@ function ReadingTime({
   const estimated = "timing" in item && !!item.timing;
   const time =
     (estimated ? ("timing" in item && item.timing === "nearby" ? "片段 ≈" : "≈") : "") +
-    offset(start - origin, estimated).replace(/^00:/, "");
+    offset(start - origin).replace(/^00:/, "");
   const range =
     offset(start - origin, true) + (end === null ? "" : " – " + offset(end - origin, true));
   const sequence = "sequence_no" in item ? " · 分片 " + String(item.sequence_no) : "";

@@ -76,25 +76,16 @@ function wordStart(line: Segment, from: number, until: number) {
       word.start_ms < word.end_ms &&
       word.end_ms <= line.end_ms,
   );
+  // 分片开头使用真实片头。同片后句只接受与句首精确重合的估计锚点。
+  if (from === 0) return undefined;
   const word = valid.find((point) => point.offset >= from && point.offset < until);
   if (word && word.offset === from && word.until <= until)
     return { start_ms: word.start_ms, timing: "sentence" as const };
-  const previous = valid.filter((point) => point.until <= from).at(-1);
-  // 没有句首证据时只能回到最近的已知语音区间，不按文本长度算时间。
-  if (
-    word &&
-    word.offset === from + 1 &&
-    word.until <= until &&
-    word.start_ms >= (previous?.end_ms ?? line.start_ms) &&
-    word.start_ms - (previous?.end_ms ?? line.start_ms) <= 900
-  )
-    return { start_ms: word.start_ms, timing: "nearby" as const };
-  if (previous) return { start_ms: previous.start_ms, timing: "nearby" as const };
   return undefined;
 }
 
 export function anchorTime(line: Segment) {
-  return wordStart(line, 0, Array.from(line.text).length)?.start_ms ?? line.start_ms;
+  return line.start_ms;
 }
 
 export function playingSentence(
@@ -186,8 +177,7 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
     const after = sentences[i + 1];
     if (after && after.start_ms > sentence.start_ms) next = after;
     if (
-      sentence.timing &&
-      next?.timing &&
+      next &&
       next.start_ms > sentence.start_ms &&
       next.firstSource.id === sentence.lastSource.id
     )

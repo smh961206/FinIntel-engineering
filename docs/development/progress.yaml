@@ -1,4 +1,13 @@
 version: '2.25'
+replay_clip_start_200:
+  scope: ADR-200。逐字稿片头改用真实分片起点，同片后句仅在精确锚点时使用秒级估计；时间轴不再改写估计句首。新真实批次对全部账号启用停顿切分，已封存批次不重切。
+  status: implemented_pending_deploy
+  evidence: 用户要求把建议先做的和可以随后做的一并落地。
+  checks:
+    - backend Ruff、格式与 mypy 覆盖 pause_alignment.py、alignment.py、speech.py、dispatch.py，退出 0。
+    - pytest tests/test_speech_timing.py tests/test_audio_boundaries.py tests/test_local_alignment.py 共 10 项通过；tests/test_transcription.py tests/test_transcription_recording.py 共 12 项通过，退出 0。
+    - Web 的 pnpm lint、pnpm typecheck 退出 0。vitest transcriptGroups、LiveWorkbench、LivePage 共 135 项通过，退出 0。
+  remaining: 未部署，未做真实新场切分、费用和浏览器回放验收。无数据库迁移。回滚恢复本次 Worker、API、Web 文件。部署须通过录制保护门禁。
 douyin_verify_handoff_199:
   scope: ADR-199。继续修复验证窗未出现的相邻场景：后台页领取、无标题验证控件、交接后等待原响应。
   status: implemented_pending_deploy

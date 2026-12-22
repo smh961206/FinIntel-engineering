@@ -144,7 +144,7 @@ def speech_edges(pcm: bytes) -> list[int]:
         return []
     sections: list[list[int]] = []
     for idx in active:
-        if not sections or idx - sections[-1][1] > 5:
+        if not sections or idx - sections[-1][1] > 8:
             sections.append([idx, idx])
         else:
             sections[-1][1] = idx
@@ -152,10 +152,10 @@ def speech_edges(pcm: bytes) -> list[int]:
     if not intervals:
         return []
     result = [intervals[0][0] * 20]
-    # 以停顿长度排序。过近的候选保留更明显的一处。
+    # 以停顿长度排序。过近或过短的后继开口不作为新句起点。
     for width, at in sorted(
         ((a - b, a * 20) for (_, b), (a, _) in itertools.pairwise(intervals)), reverse=True
     ):
-        if width >= 8 and min(abs(at - t) for t in result) >= 480:
+        if width >= 12 and min(abs(at - t) for t in result) >= 600:
             result.append(at)
     return result
