@@ -95,7 +95,14 @@ function patchTaskCache(value: unknown, event: DomainEvent & { topic: "task.upda
 function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])[] {
   if (event.topic.startsWith("task.")) {
     const id = event.topic === "task.updated" ? event.payload.task_id : (event.object_id ?? "");
-    return [queryKeys.tasks, queryKeys.task(id), queryKeys.attempts(id), queryKeys.snapshot];
+    return [
+      queryKeys.tasks,
+      queryKeys.task(id),
+      queryKeys.attempts(id),
+      queryKeys.snapshot,
+      ["external-services"],
+      ["prompt-runs"],
+    ];
   }
   if (event.topic.startsWith("live.")) {
     if (
@@ -122,7 +129,7 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
     return [["research"]];
   }
   if (event.topic === "budget.threshold_reached") {
-    return [["budget"], queryKeys.snapshot];
+    return [["budget"], queryKeys.snapshot, ["external-services"]];
   }
   if (event.topic === "notification.created") {
     return [["notifications"], queryKeys.snapshot];

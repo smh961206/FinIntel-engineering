@@ -2,6 +2,7 @@ import { SummaryHistory } from "./SummaryHistory";
 import { PanelHeading } from "../components/PanelHeader";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
+import { formatMoney } from "../lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -69,7 +70,8 @@ function Side({ candidate = false, side }: { candidate?: boolean; side: PromptRe
         </StatusBadge>
       </div>
       <p className="text-xs text-secondary break-words">
-        {side.model} · {side.elapsed_ms} ms{side.cost_cny !== null ? ` · ¥${side.cost_cny}` : ""}
+        {side.model} · {side.elapsed_ms} ms
+        {side.cost_cny !== null ? ` · ${formatMoney(side.cost_cny, "CNY")}` : ""}
         {side.cost_unknown ? " · 费用待对账" : ""}
       </p>
       {side.input_tokens !== null && (

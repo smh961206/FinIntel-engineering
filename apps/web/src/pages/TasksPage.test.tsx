@@ -447,7 +447,8 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   const list = within(await screen.findByTestId("tasks-page"));
   const row = await list.findByRole("link", { name: /校对/ });
   expect(row).toHaveTextContent("年度策略复盘");
-  expect(row).toHaveTextContent("B站 · 海风财经");
+  expect(row).toHaveTextContent("海风财经");
+  expect(row).not.toHaveTextContent("B站");
   expect(row).toHaveTextContent("24:00 – 26:00");
   expect(row).toHaveTextContent("已采纳 1 处修改");
   expect(row).toHaveTextContent("今日关注上证指数。");
@@ -791,7 +792,7 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
   );
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
-  const amount = "0.00000001 CNY（含估算） · 待对账 / 1.20 USD";
+  const amount = "¥0.00000001（含估算） · 待对账 / 1.20 USD";
   const list = within(await screen.findByTestId("tasks-page"));
   await userEvent.click(await list.findByText(amount));
   const summary = within(await screen.findByRole("region", { name: "执行概况" }));
@@ -1025,7 +1026,7 @@ it("总结失败优先展示中文原因，悬停保留错误码，账单和尝�
   );
   for (const row of list.getAllByRole("link")) {
     expect(row).toHaveTextContent("下播整场总结");
-    expect(within(row).getByText("4 次尝试").parentElement).toHaveTextContent("0.068668 CNY");
+    expect(within(row).getByText("4 次尝试").parentElement).toHaveTextContent("¥0.068668");
   }
 });
 

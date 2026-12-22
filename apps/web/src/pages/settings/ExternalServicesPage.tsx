@@ -1,5 +1,6 @@
 import { useSaveShortcut } from "../../lib/useSaveShortcut";
 import { PanelHeading } from "../../components/PanelHeader";
+import { VersionedEditorHeader } from "../../components/VersionedEditorHeader";
 import { Pagination } from "../../components/Pagination";
 import { usePagination } from "../../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,7 +47,7 @@ import {
 } from "../../components/ui/dialog";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { PanelLoading } from "../../components/Loading";
-import { cn, formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
+import { cn, formatBeijingTime, formatMoney, newIdempotencyKey } from "../../lib/utils";
 import { SegmentedControl } from "../../components/ui/segmented-control";
 import { useSession } from "../../session/SessionProvider";
 import { useTabState } from "../../stores/tabState";
@@ -106,8 +107,16 @@ function ServiceDetails({
   service: ServiceCatalogEntry;
   registrations: ServiceRegistration[];
 }) {
+  const moneyKeys = new Set(["rate_per_hour", "input_per_million", "output_per_million"]);
   const prices = registrations.flatMap((row) =>
-    Object.entries(row.pricing).filter(([key]) => pricingNames[key]),
+    Object.entries(row.pricing)
+      .filter(([key]) => pricingNames[key])
+      .map(([key, value]) => [
+        key,
+        moneyKeys.has(key) && value
+          ? formatMoney(value, row.pricing.currency || "CNY")
+          : value,
+      ] as const),
   );
   return (
     <div className="space-y-3 px-4 py-4">
@@ -300,6 +309,113 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const longbridge = data.catalog.find((service) => service.key === "longbridge.financial");
   return (
     <div className="@container space-y-4">
+      <section className="editor-toolbar surface-panel p-4">
+        <VersionedEditorHeader
+          icon={History}
+          title="调用策略"
+          badges={
+            <>
+              <StatusBadge tone="success">已发布 V{published.revision}</StatusBadge>
+              {working && (
+                <StatusBadge tone="warning">
+                  {working.dirty ? "未保存草稿" : `草稿 V${saved?.revision ?? ""}`}
+                </StatusBadge>
+              )}
+              {saved && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  className="gap-1 px-2 text-danger hover:bg-danger/10 hover:text-danger"
+                  disabled={!!working?.dirty || pending}
+                  aria-label="丢弃草稿"
+                  onClick={() => setDiscardDraft(saved)}
+                >
+                  <Trash2 aria-hidden />
+                  丢弃草稿
+                </Button>
+              )}
+            </>
+          }
+          description="修改 A 股来源后先保存草稿，发布后供新请求使用。密钥和单价保持不变。"
+          status={
+            working?.dirty ? (
+              <p role="status" className="text-xs text-warning">
+                当前有未保存修改，保存后才会写入草稿版本。
+              </p>
+            ) : saved ? (
+              <p role="status" className="text-xs text-secondary">
+                草稿 V{saved.revision} 已保存，发布前不影响当前设置。
+              </p>
+            ) : (
+              <p className="text-xs text-secondary">当前编辑基线为已发布 V{published.revision}。</p>
+            )
+          }
+          actions={
+            <>
+              <Button
+                size="compact"
+                variant="ghost"
+                aria-label="版本历史"
+                title="版本历史"
+                className="px-2"
+                onClick={() => setHistoryOpen(true)}
+                disabled={pending}
+              >
+                <History aria-hidden />
+                <span className="hidden @sm:inline">版本历史</span>
+              </Button>
+              {working && (
+                <Button
+                  disabled={pending}
+                  onClick={() =>
+                    discardThen(() => {
+                      setDraft(null);
+                      setNotice("");
+                      saving.reset();
+                    })
+                  }
+                >
+                  放弃修改
+                </Button>
+              )}
+              <Button
+                ref={saveButton}
+                disabled={!working?.dirty || pending || stale}
+                loading={saving.isPending}
+                onClick={() => {
+                  if (working) saving.mutate(working);
+                }}
+              >
+                <Save aria-hidden />
+                保存草稿
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!saved || !!working?.dirty || pending || stale}
+                onClick={() => setConfirm(true)}
+              >
+                <Check aria-hidden />
+                发布设置
+              </Button>
+            </>
+          }
+        />
+        {stale && (
+          <p role="alert" className="mt-3 text-sm text-warning">
+            设置已在其他页面更新，请放弃修改后重新编辑。
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="mt-3 feedback-success">
+            {notice}
+          </p>
+        )}
+        {(saving.error || publishing.error) && !confirm && (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            {(saving.error ?? publishing.error)?.message}
+          </p>
+        )}
+      </section>
       <section aria-label="密钥与服务" className="surface-panel overflow-clip">
         <div className="border-b border-border px-4 py-3">
           <PanelHeading icon={Bot}>DeepSeek</PanelHeading>
@@ -415,110 +531,6 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
         )}
       </section>
 
-      <section className="surface-panel p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <PanelHeading icon={History}>调用策略</PanelHeading>
-              <StatusBadge tone="success">已发布 V{published.revision}</StatusBadge>
-              {working && (
-                <StatusBadge tone="warning">
-                  {working.dirty ? "未保存草稿" : `草稿 V${saved?.revision ?? ""}`}
-                </StatusBadge>
-              )}
-              {saved && (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  className="gap-1 px-2 text-danger hover:bg-danger/10 hover:text-danger"
-                  disabled={!!working?.dirty || pending}
-                  aria-label="丢弃草稿"
-                  onClick={() => setDiscardDraft(saved)}
-                >
-                  <Trash2 aria-hidden />
-                  丢弃草稿
-                </Button>
-              )}
-            </div>
-            <p className="text-xs text-secondary">
-              修改 A 股来源后先保存草稿，发布后供新请求使用。密钥和单价保持不变。
-            </p>
-            {working?.dirty ? (
-              <p role="status" className="text-xs text-warning">
-                当前有未保存修改，保存后才会写入草稿版本。
-              </p>
-            ) : saved ? (
-              <p role="status" className="text-xs text-secondary">
-                草稿 V{saved.revision} 已保存，发布前不影响当前设置。
-              </p>
-            ) : (
-              <p className="text-xs text-secondary">当前编辑基线为已发布 V{published.revision}。</p>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="compact"
-              variant="ghost"
-              aria-label="版本历史"
-              title="版本历史"
-              className="px-2"
-              onClick={() => setHistoryOpen(true)}
-              disabled={pending}
-            >
-              <History aria-hidden />
-              <span className="hidden @sm:inline">版本历史</span>
-            </Button>
-            {working && (
-              <Button
-                disabled={pending}
-                onClick={() =>
-                  discardThen(() => {
-                    setDraft(null);
-                    setNotice("");
-                    saving.reset();
-                  })
-                }
-              >
-                放弃修改
-              </Button>
-            )}
-            <Button
-              ref={saveButton}
-              disabled={!working?.dirty || pending || stale}
-              loading={saving.isPending}
-              onClick={() => {
-                if (working) saving.mutate(working);
-              }}
-            >
-              <Save aria-hidden />
-              保存草稿
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!saved || !!working?.dirty || pending || stale}
-              onClick={() => setConfirm(true)}
-            >
-              <Check aria-hidden />
-              发布设置
-            </Button>
-          </div>
-        </div>
-        {stale && (
-          <p role="alert" className="mt-3 text-sm text-warning">
-            设置已在其他页面更新，请放弃修改后重新编辑。
-          </p>
-        )}
-        {notice && (
-          <p role="status" className="mt-3 feedback-success">
-            {notice}
-          </p>
-        )}
-        {(saving.error || publishing.error) && !confirm && (
-          <p role="alert" className="mt-2 text-sm text-danger">
-            {(saving.error ?? publishing.error)?.message}
-          </p>
-        )}
-      </section>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent motion="right-sheet">
           <DialogHeader>

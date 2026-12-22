@@ -175,7 +175,7 @@ def verify(browser, width, height):
     page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
     page.goto("https://tasks.invalid" + task_path)
     panel = page.get_by_test_id("task-detail-page")
-    expect(panel.get_by_text("0.00000001 CNY · 待对账")).to_be_visible()
+    expect(panel.get_by_text("¥0.00000001 · 待对账")).to_be_visible()
     expect(panel.get_by_text("10 秒", exact=True)).to_be_visible()
     expect(panel.get_by_text("live_segment.correct", exact=True)).not_to_be_visible()
     for action in ("重跑", "删除任务记录", "更多操作", "暂停", "恢复", "取消"):
@@ -327,7 +327,7 @@ def verify(browser, width, height):
         "href", "/live/" + live
     )
     overview = panel.get_by_role("region", name="执行概况")
-    expect(overview).to_contain_text("0.053984 CNY")
+    expect(overview).to_contain_text("¥0.053984")
     expect(overview.get_by_text("10 秒", exact=True)).to_be_visible()
     expect(overview.get_by_text("最近更新")).to_have_count(0)
     expect(panel.locator("h1").get_by_role("link")).to_have_attribute("href", "/live/" + live)

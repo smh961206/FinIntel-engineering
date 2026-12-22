@@ -7,7 +7,7 @@ import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import { Layers, List, ListChecks, Plus, SquarePlay } from "lucide-react";
+import { ArrowUpRight, Layers, List, ListChecks, Plus, SquarePlay } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -26,7 +26,6 @@ import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import { TaskIdentifier, TaskPanels } from "./TaskDetails";
-import { PlatformBadge } from "./creatorUi";
 import { visibleSession } from "./taskGuidance";
 import {
   terminalTaskStates,
@@ -34,7 +33,6 @@ import {
   taskKindGroups,
   taskKinds,
   taskKindsForFilter,
-  taskPlatform,
   taskSections,
   taskStateFilterGroup,
   taskStateFilters,
@@ -400,7 +398,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const session = visibleSession(task);
   const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
   const heading = liveTitle || taskTitle(task.kind);
-  const platform = task.context?.platform ?? taskPlatform(task.kind);
   const creatorName = task.context?.creator_name;
   return (
     <div
@@ -410,8 +407,13 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
       <DetailPageHeader
         title={
           session ? (
-            <Link className="hover:text-accent hover:underline" to={`/live/${session}`}>
-              {heading}
+            <Link
+              className="inline-flex max-w-full items-center gap-1 text-accent underline decoration-accent/45 underline-offset-4 hover:decoration-accent"
+              to={`/live/${session}`}
+              title="打开对应直播详情"
+            >
+              <span className="truncate">{heading}</span>
+              <ArrowUpRight aria-hidden className="size-4 shrink-0" />
             </Link>
           ) : (
             heading
@@ -435,7 +437,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
               {creatorName}
             </span>
           )}
-          {platform && <PlatformBadge kind={platform} />}
           {liveTitle && (
             <span className="truncate" title={task.kind}>
               {taskTitle(task.kind)}

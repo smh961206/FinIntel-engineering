@@ -101,10 +101,10 @@ it("按需读取调用，区分尝试和未结金额，续页失败可重试并�
   expect(screen.getByText("待对账")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "下一页" }));
   await screen.findByText("下一页加载失败", {}, { timeout: 5000 });
-  expect(screen.getByText("0.00000001 CNY")).toBeVisible();
+  expect(screen.getByText("¥0.00000001")).toBeVisible();
   fail = false;
   await user.click(screen.getByRole("button", { name: "重试加载" }));
-  expect(await screen.findByText("2.30 CNY（含估算）")).toBeVisible();
+  expect(await screen.findByText("¥2.30（含估算）")).toBeVisible();
   expect(screen.getByText(/30 秒音频/)).toBeVisible();
   expect(requests.every((section) => section === "calls")).toBe(true);
 });

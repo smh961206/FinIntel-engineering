@@ -2,7 +2,6 @@ import { EmptyState } from "../components/states";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ListChecks, RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
-import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { listPromptRuns, type PromptTemplate } from "../api/prompts";
 import { Pagination } from "../components/Pagination";
@@ -12,8 +11,8 @@ import { Badge, StatusBadge, type StatusTone } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { InlineLoading } from "../components/ui/skeleton";
 import { usePagination } from "../lib/usePagination";
-import { cn, formatBeijingTime } from "../lib/utils";
-import { taskTitle } from "./taskPresentation";
+import { cn, formatBeijingTime, formatMoney } from "../lib/utils";
+import { TaskReference } from "./TaskReference";
 
 const statuses: Record<string, [string, StatusTone]> = {
   RUNNING: ["执行中", "accent"],
@@ -26,28 +25,6 @@ const statuses: Record<string, [string, StatusTone]> = {
   FAILED: ["执行失败", "danger"],
   CANCELLED: ["已取消", "neutral"],
 };
-
-function runSubject(run: ApiSchemas["PromptRun"]) {
-  return [run.content_title, run.creator_name].filter(Boolean).join(" · ");
-}
-
-function RunTask({ run }: { run: ApiSchemas["PromptRun"] }) {
-  if (!run.task_id) return <span className="text-secondary">未关联任务</span>;
-  const title = run.task_kind ? taskTitle(run.task_kind) : "任务";
-  const subject = runSubject(run);
-  const summary = subject ? `${title} · ${subject}` : title;
-  return (
-    <div className="min-w-0 space-y-0.5">
-      <p className="truncate text-sm" title={summary}>
-        <span className="font-medium text-ink">{title}</span>
-        {subject ? <span className="text-secondary"> · {subject}</span> : null}
-      </p>
-      <p className="truncate font-mono text-xs tabular-nums text-muted" title={run.task_id}>
-        #{run.task_id.slice(0, 8)}
-      </p>
-    </div>
-  );
-}
 
 function RunRow({ run, templateKey }: { run: ApiSchemas["PromptRun"]; templateKey: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -70,7 +47,13 @@ function RunRow({ run, templateKey }: { run: ApiSchemas["PromptRun"]; templateKe
           <StatusBadge tone={tone}>{label}</StatusBadge>
         </td>
         <td className="col-span-full min-w-0 @2xl:col-span-1">
-          <RunTask run={run} />
+          <TaskReference
+            taskId={run.task_id}
+            kind={run.task_kind}
+            contentTitle={run.content_title}
+            creatorName={run.creator_name}
+            onClick={(event) => event.stopPropagation()}
+          />
         </td>
         <td className="col-span-full min-w-0 text-sm wrap-anywhere">
           {run.task_code !== templateKey && (
@@ -87,7 +70,7 @@ function RunRow({ run, templateKey }: { run: ApiSchemas["PromptRun"]; templateKe
             run.cost_unknown && "text-warning",
           )}
         >
-          {run.cost_unknown ? "待对账" : `¥${run.cost_cny}`}
+          {run.cost_unknown ? "待对账" : run.cost_cny ? formatMoney(run.cost_cny, "CNY") : "—"}
         </td>
         <td className="col-start-3 row-start-1 text-right">
           <Button
@@ -109,15 +92,6 @@ function RunRow({ run, templateKey }: { run: ApiSchemas["PromptRun"]; templateKe
             colSpan={7}
             className="block space-y-2 border-t border-border p-3 text-xs wrap-anywhere @2xl:table-cell @2xl:border-t-0 @2xl:border-b"
           >
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-secondary">
-              <span>供应商 {run.provider}</span>
-              {run.finished_at && <span>结束时间 {formatBeijingTime(run.finished_at)}</span>}
-              {run.task_id && (
-                <Link className="text-accent hover:underline" to={"/tasks/" + run.task_id}>
-                  查看任务
-                </Link>
-              )}
-            </div>
             {run.compiled_prompt ? (
               <>
                 <p className="font-medium">编译后的提示词</p>

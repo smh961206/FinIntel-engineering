@@ -56,7 +56,7 @@ import {
 } from "../pages/live/pictureInPicture";
 import { taskTitle } from "../pages/taskPresentation";
 import { root as creatorRoot } from "../pages/creatorConfig";
-import { cn } from "../lib/utils";
+import { cn, formatMoney } from "../lib/utils";
 import { DouyinVerification } from "./DouyinVerification";
 import { CommandPalette } from "./CommandPalette";
 import {
@@ -806,7 +806,7 @@ function StatusBar({
   const snapshotQuery = useQuery<Snapshot>({
     queryKey: queryKeys.snapshot,
     queryFn: ({ signal }) => getSnapshot(signal),
-    enabled: false,
+    refetchInterval: 10_000,
   });
   const snapshot = snapshotQuery.data;
   const serviceLabel =
@@ -855,7 +855,7 @@ function StatusBar({
             {snapshotQuery.isLoading ? (
               <Skeleton className="w-10" />
             ) : snapshot ? (
-              `${snapshot.budget.day_spent} ${snapshot.budget.currency}`
+              formatMoney(snapshot.budget.day_spent, snapshot.budget.currency)
             ) : (
               "不可用"
             )}

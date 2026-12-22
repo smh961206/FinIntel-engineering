@@ -39,29 +39,36 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
   ]
     .filter(Boolean)
     .join(" · ");
+  const model = [call.model_id ?? "模型未记录", call.model_version].filter(Boolean).join(" · ");
   return (
-    <>
-      <div className="flex flex-wrap items-baseline justify-between gap-1">
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="font-medium text-ink">
           {call.provider} · {call.tool || services.get(call.service) || call.service}
         </span>
-        <span className={cn("font-medium", call.state === "unknown" ? "text-warning" : "text-ink")}>
+        <span
+          className={cn(
+            "font-medium tabular-nums",
+            call.state === "unknown" ? "text-warning" : "text-ink",
+          )}
+        >
           {call.amount === null
             ? states[call.state]
             : billAmount(call.amount, call.currency, call.estimated)}
         </span>
       </div>
-      <p>
-        {call.model_id ?? "模型未记录"}
-        {call.model_version && " · " + call.model_version}
+      <p className="truncate" title={model}>
+        {model}
       </p>
-      <p>{usage || "用量未记录"}</p>
-      <p>{formatBeijingTime(call.created_at)}</p>
-      <p className="text-muted" title={call.id}>
+      <p className="flex flex-wrap gap-x-2 text-secondary">
+        <span>{usage || "用量未记录"}</span>
+        <span>{formatBeijingTime(call.created_at)}</span>
+      </p>
+      <p className="font-mono text-muted" title={call.id}>
         调用 #{call.id.slice(0, 8)} · 运行 #{call.run_id.slice(0, 8)}
         {call.amount !== null && " · " + states[call.state]}
       </p>
-    </>
+    </div>
   );
 }
 
@@ -107,10 +114,15 @@ function RunRow({ run }: { run: ApiSchemas["TaskRun"] }) {
       <p className="font-medium text-ink">
         {run.scene} · 第 {run.attempt_no} 次尝试{run.simulated && " · 模拟"}
       </p>
-      <p>
+      <p
+        className="truncate"
+        title={`${run.provider ?? "供应商未记录"} · ${run.model_id ?? "模型未记录"}`}
+      >
         {run.provider ?? "供应商未记录"} · {run.model_id ?? "模型未记录"}
       </p>
-      <p>模型回执版本 {run.model_versions.join("、") || "未记录"}</p>
+      <p className="truncate" title={run.model_versions.join("、") || "未记录"}>
+        模型回执版本 {run.model_versions.join("、") || "未记录"}
+      </p>
       <p>
         配置版本 {run.config_version ?? "未记录"} · 运行配置{" "}
         {run.runtime_revision === null ? "未记录" : "V" + String(run.runtime_revision)}
@@ -299,7 +311,7 @@ export function TaskTrace(props: TraceProps) {
       className="group/trace min-w-0"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted/70">
         <PanelHeading as="span" icon={icon}>
           {title}
         </PanelHeading>

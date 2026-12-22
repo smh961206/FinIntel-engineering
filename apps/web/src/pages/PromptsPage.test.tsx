@@ -161,6 +161,9 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
   await user.keyboard("{Control>}s{/Control}");
   expect(screen.getByRole("textbox", { name: "修改说明" })).toHaveFocus();
   expect(saves).toBe(0);
+  await user.click(screen.getByRole("button", { name: "保存草稿" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("请填写本次调整的目标后再保存草稿。");
+  expect(saves).toBe(0);
   await user.click(directory.getByRole("button", { name: /受控试用/ }));
   expect(directory.queryByRole("button", { name: template.name })).not.toBeInTheDocument();
   await user.type(search, "025");
@@ -588,13 +591,13 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   expect(table.getByText("未关联任务")).toBeVisible();
   expect(table.getAllByText(/合成流 · 离线测试/).length).toBeGreaterThan(0);
   expect(table.queryByRole("link", { name: "查看任务" })).not.toBeInTheDocument();
-  expect(table.getAllByText("¥0.00307400")).toHaveLength(9);
+  expect(table.getAllByRole("link", { name: /逐字稿校对/ }).length).toBeGreaterThan(0);
+  expect(table.getAllByText("¥0.003074")).toHaveLength(9);
   await user.click(table.getByText("待对账"));
   expect(table.getByText("暂无编译后的提示词")).toBeVisible();
-  expect(table.getByRole("link", { name: "查看任务" })).toHaveAttribute(
-    "href",
-    "/tasks/00000000-0000-4000-8000-000000000101",
-  );
+  expect(
+    table.getByRole("link", { name: /逐字稿校对 A\/B 评测/ }),
+  ).toHaveAttribute("href", "/tasks/00000000-0000-4000-8000-000000000101");
   const [expand] = table.getAllByRole("button", { name: /展开 V2/ });
   if (!expand) throw new Error("缺少执行记录展开按钮");
   await user.click(expand);
@@ -604,11 +607,11 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   await user.click(screen.getByRole("button", { name: "刷新" }));
   await waitFor(() => expect(reads).toBe(2));
   await user.click(screen.getByRole("button", { name: "上一页" }));
-  expect(table.queryByRole("link", { name: "查看任务" })).not.toBeInTheDocument();
   const [expandAgain] = table.getAllByRole("button", { name: /展开 V2/ });
   if (!expandAgain) throw new Error("缺少执行记录展开按钮");
   await user.click(expandAgain);
-  const taskLink = table.getByRole("link", { name: "查看任务" });
+  const taskLink = table.getAllByRole("link", { name: /逐字稿校对/ })[0];
+  if (!taskLink) throw new Error("缺少任务跳转");
   expect(taskLink).toHaveAttribute("href", "/tasks/00000000-0000-4000-8000-000000000100");
   await user.click(taskLink);
   await waitFor(() =>

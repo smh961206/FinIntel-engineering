@@ -103,8 +103,9 @@ it("调用账单独立展示入账汇总和调用记录，支持筛选、分页�
   );
   const bills = within(screen.getByRole("region", { name: "调用账单" }));
   expect(bills.getByText("今日入账")).toBeVisible();
-  expect(bills.getByText("0.00")).toBeVisible();
-  expect(bills.getByText("9.70845380")).toBeVisible();
+  expect(bills.getByText("¥0.00")).toBeVisible();
+  expect(bills.getByText("¥9.7084538")).toBeVisible();
+  expect(screen.queryByRole("columnheader", { name: "博主" })).toBeNull();
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
   expect(screen.getAllByRole("link", { name: /转写/ })[0]).toHaveAttribute(
     "href",
@@ -140,7 +141,7 @@ it("调用账单独立展示入账汇总和调用记录，支持筛选、分页�
       limit: "10",
     }),
   );
-  expect(await screen.findByText("0.0067 CNY", { exact: false })).toBeVisible();
+  expect(await screen.findByText("¥0.0067", { exact: false })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "清除筛选" }));
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
 });

@@ -154,7 +154,7 @@ function StageCard({ sessionId, row }: { sessionId: string; row: Stage }) {
     ] as const
   ).filter(([, value]) => value > 0);
   return (
-    <li className="space-y-2 rounded-lg border border-border px-3 py-2.5">
+    <li className="space-y-2 rounded-lg border border-border bg-surface px-3 py-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong className="text-sm text-ink">{title}</strong>
         <div className="flex items-center gap-2">
@@ -164,7 +164,7 @@ function StageCard({ sessionId, row }: { sessionId: string; row: Stage }) {
           )}
           <DialogClose asChild>
             <Link
-              className="text-xs text-accent hover:underline"
+              className="text-xs font-medium text-accent hover:underline"
               to={sessionTasksHref(sessionId, { kind: row.kind })}
             >
               查看任务
@@ -176,14 +176,17 @@ function StageCard({ sessionId, row }: { sessionId: string; row: Stage }) {
         {status.text}
       </p>
       {stats.length ? (
-        <dl className="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
+        <dl className="flex flex-wrap gap-1.5 text-xs">
           {stats.map(([label, value, filter]) => (
-            <div key={label} className="rounded-md bg-surface-muted px-1 py-1.5">
+            <div
+              key={label}
+              className="inline-flex items-center gap-1 rounded-md bg-surface-muted px-2 py-1"
+            >
               <dt className="text-muted">{label}</dt>
-              <dd className="mt-0.5 tabular-nums text-ink">
+              <dd className="tabular-nums text-ink">
                 <DialogClose asChild>
                   <Link
-                    className="text-accent hover:underline"
+                    className="font-medium text-accent hover:underline"
                     to={sessionTasksHref(sessionId, { kind: row.kind, ...filter })}
                   >
                     {value}
@@ -196,7 +199,7 @@ function StageCard({ sessionId, row }: { sessionId: string; row: Stage }) {
       ) : (
         <p className="text-xs text-secondary">当前无积压、运行或异常</p>
       )}
-      <p className="text-xs text-secondary">最后更新 {formatBeijingTime(row.last_at)}</p>
+      <p className="text-xs text-muted">最后更新 {formatBeijingTime(row.last_at)}</p>
       {error && (
         <p
           className={cn("break-all text-xs", recovered ? "text-secondary" : "text-warning")}
@@ -314,21 +317,24 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
         <DialogBody className="space-y-4">
           {progress && <MediaCoverage progress={progress} sessionId={session.id} />}
           {delay && (
-            <p role="status" className="text-xs text-warning">
+            <p role="status" className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
               本场 {delay}
             </p>
           )}
           {!rows?.length ? (
             <p className="text-sm text-secondary">本场暂无处理任务。</p>
           ) : (
-            <ul aria-label="本场任务状态" className="space-y-2">
-              {rows.map((row) => (
-                <StageCard key={row.kind} sessionId={session.id} row={row} />
-              ))}
-            </ul>
+            <section className="space-y-2">
+              <h3 className="text-sm font-semibold">本场任务状态</h3>
+              <ul aria-label="本场任务状态" className="space-y-2">
+                {rows.map((row) => (
+                  <StageCard key={row.kind} sessionId={session.id} row={row} />
+                ))}
+              </ul>
+            </section>
           )}
           {progress && (
-            <section className="space-y-1 rounded-lg border border-border p-3">
+            <section className="space-y-1 rounded-lg border border-border bg-surface-muted/40 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">下播整场总结</h3>
                 <DialogClose asChild>

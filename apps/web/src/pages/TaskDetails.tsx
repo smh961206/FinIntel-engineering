@@ -258,7 +258,7 @@ function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: 
   const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
   return (
     <details className="group min-w-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors interactive-row focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
         {compact ? (
           <span className="flex flex-1 items-center gap-2 py-1 text-sm font-semibold">
             <History className="size-4 text-accent" aria-hidden />
@@ -598,7 +598,7 @@ function ResultVersions({ task }: { task: Task }) {
   if (!versions.length) return null;
   return (
     <details className="group/versions">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted/70">
         <PanelHeading as="span" icon={Files}>
           结果版本（{versions.length} 个）
         </PanelHeading>
@@ -626,7 +626,7 @@ function ResultVersions({ task }: { task: Task }) {
 function TaskTechnical({ task }: { task: Task }) {
   return (
     <details className="group text-sm">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted/70">
         <PanelHeading as="span" icon={CodeXml}>
           技术详情
         </PanelHeading>
@@ -682,14 +682,19 @@ export function TaskPanels({ task }: { task: Task }) {
       <TaskOutputs task={task} />
       <TaskSummary task={task} latest={latest} />
       <details className="group/more" ref={more}>
-        <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-2 text-sm font-medium text-secondary hover:text-accent">
-          更多详情
+        <summary className="flex w-full cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-sm font-medium text-ink hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0">
+            <span className="block">更多详情</span>
+            <span className="mt-0.5 block text-xs font-normal text-secondary">
+              执行记录、调用明细、关联任务和技术信息
+            </span>
+          </span>
           <ChevronDown
             aria-hidden
-            className="size-4 transition-transform group-open/more:rotate-180"
+            className="size-4 shrink-0 text-muted transition-transform group-open/more:rotate-180"
           />
         </summary>
-        <div className="mt-2 grid min-w-0 grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
+        <div className="mt-3 grid min-w-0 grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
           <div className="surface-panel min-w-0 divide-y divide-border overflow-clip">
             <ExecutionHistory history={history} task={task} />
             <TaskTrace id={task.id} section="calls" />

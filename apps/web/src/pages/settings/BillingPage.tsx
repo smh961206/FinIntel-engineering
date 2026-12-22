@@ -8,7 +8,6 @@ import { Pagination } from "../../components/Pagination";
 import { useCursorPagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, RefreshCw, Wallet } from "lucide-react";
-import { Link } from "react-router-dom";
 import {
   loadExternalServices,
   loadServiceUsage,
@@ -22,9 +21,10 @@ import { Select } from "../../components/ui/select";
 import { StatusBadge } from "../../components/ui/badge";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { PanelLoading } from "../../components/Loading";
-import { formatBeijingTime } from "../../lib/utils";
+import { formatBeijingTime, formatMoney } from "../../lib/utils";
 import { useTabState } from "../../stores/tabState";
 import { taskKinds } from "../taskPresentation";
+import { TaskReference } from "../TaskReference";
 
 const root = ["external-services"] as const;
 const providerNames: Record<string, string> = {
@@ -48,11 +48,6 @@ const initialUsageFilters = {
   state: "" as NonNullable<UsageQuery["state"]> | "",
 };
 
-function taskLabel(kind: string | null) {
-  if (!kind) return null;
-  return taskKinds[kind] ?? kind;
-}
-
 function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
   return (
     <section aria-label="调用账单" className="surface-panel overflow-clip">
@@ -61,15 +56,13 @@ function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
         <div>
           <p className="text-xs text-secondary">今日入账</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">
-            {budget.day_spent}{" "}
-            <span className="text-sm font-medium text-secondary">{budget.currency}</span>
+            {formatMoney(budget.day_spent, budget.currency)}
           </p>
         </div>
         <div>
           <p className="text-xs text-secondary">本月入账</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">
-            {budget.month_spent}{" "}
-            <span className="text-sm font-medium text-secondary">{budget.currency}</span>
+            {formatMoney(budget.month_spent, budget.currency)}
           </p>
         </div>
       </div>
@@ -81,27 +74,14 @@ function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
 }
 
 function TaskCell({ item }: { item: ServiceUsage }) {
-  const label = taskLabel(item.task_kind);
-  const subject = [item.content_title, item.creator_name].filter(Boolean).join(" · ");
-  const summary = [label, subject].filter(Boolean).join(" · ");
-  if (item.task_id) {
-    return (
-      <Link
-        to={`/tasks/${item.task_id}`}
-        title={[summary || "查看任务", item.task_id].join(" · ")}
-        className="block min-w-0 hover:underline focus-visible:outline-accent"
-      >
-        <span className="block truncate font-medium text-accent">{label ?? "查看任务"}</span>
-        {subject ? (
-          <span className="mt-0.5 block truncate text-xs text-secondary">{subject}</span>
-        ) : null}
-        <span className="mt-0.5 block truncate font-mono text-xs tabular-nums text-muted">
-          #{item.task_id.slice(0, 8)}
-        </span>
-      </Link>
-    );
-  }
-  return <span className="text-secondary">{label ?? "未关联任务"}</span>;
+  return (
+    <TaskReference
+      taskId={item.task_id}
+      kind={item.task_kind}
+      contentTitle={item.content_title}
+      creatorName={item.creator_name}
+    />
+  );
 }
 
 function UsageRecords({ data }: { data: ExternalServicesState }) {
@@ -125,6 +105,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     queryFn: ({ pageParam, signal }) =>
       loadServiceUsage({ ...params, limit: size, ...(pageParam && { cursor: pageParam }) }, signal),
     getNextPageParam: (page) => page.next_cursor ?? undefined,
+    refetchInterval: 10000,
   });
   const pagination = useCursorPagination(
     "services.usage.page",
@@ -251,7 +232,6 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                     <th className="px-4 py-3">时间</th>
                     <th className="px-3 py-3">服务</th>
                     <th className="px-3 py-3">任务</th>
-                    <th className="px-3 py-3">博主</th>
                     <th className="px-3 py-3">状态</th>
                     <th className="px-3 py-3 text-right">预留</th>
                     <th className="px-4 py-3 text-right">入账金额</th>
@@ -272,13 +252,9 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                         </p>
                         <p className="mt-0.5 text-xs text-muted">{item.model_id}</p>
                       </td>
-                      <td className="px-3 py-3 @max-2xl:px-0">
+                      <td className="px-3 py-3 @max-2xl:col-span-2 @max-2xl:px-0">
                         <span className="text-muted @2xl:hidden">任务 </span>
                         <TaskCell item={item} />
-                      </td>
-                      <td className="px-3 py-3 @max-2xl:px-0">
-                        <span className="text-muted @2xl:hidden">博主 </span>
-                        {item.creator_name ?? "—"}
                       </td>
                       <td className="px-3 py-3 @max-2xl:px-0">
                         <StatusBadge
@@ -295,11 +271,11 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums @max-2xl:px-0 @max-2xl:text-left">
                         <span className="text-muted @2xl:hidden">预留 </span>
-                        {item.estimated_amount} {item.currency}
+                        {formatMoney(item.estimated_amount, item.currency)}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums @max-2xl:px-0 @max-2xl:text-left">
                         <span className="text-muted @2xl:hidden">入账 </span>
-                        {item.actual_amount ?? "—"} {item.currency}
+                        {item.actual_amount ? formatMoney(item.actual_amount, item.currency) : "—"}
                       </td>
                     </tr>
                   ))}
@@ -338,7 +314,7 @@ export function BillingPage() {
   const query = useQuery({
     queryKey: root,
     queryFn: ({ signal }) => loadExternalServices(signal),
-    refetchInterval: 30000,
+    refetchInterval: 10000,
   });
   if (query.isPending) return <PanelLoading label="读取调用账单" />;
   if (!query.data)

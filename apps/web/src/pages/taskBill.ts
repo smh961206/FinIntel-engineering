@@ -1,9 +1,8 @@
 import type { Task } from "../api/tasks";
+import { formatMoney } from "../lib/utils";
 
 export function billAmount(amount: string, currency: string, estimated: boolean) {
-  const [whole = "0", fraction = ""] = amount.split(".");
-  const value = whole + "." + fraction.replace(/0+$/, "").padEnd(2, "0");
-  return value + " " + currency + (estimated ? "（含估算）" : "");
+  return formatMoney(amount, currency) + (estimated ? "（含估算）" : "");
 }
 
 export function taskBill(task: Task) {

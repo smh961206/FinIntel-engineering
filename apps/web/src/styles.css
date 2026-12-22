@@ -445,10 +445,15 @@
     }
 
     .reading-tabs,
-    .prompt-toolbar {
+    .prompt-toolbar,
+    .editor-toolbar {
       position: sticky;
       top: var(--detail-height, 0px);
       z-index: 5;
+    }
+
+    .editor-toolbar {
+      background: var(--fi-surface);
     }
 
     @container (width < 48rem) {

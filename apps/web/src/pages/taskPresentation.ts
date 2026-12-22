@@ -82,13 +82,7 @@ export function taskKindsForFilter(value: string) {
 }
 
 export function taskSource(task: Task) {
-  const platform = task.context?.platform ?? taskPlatform(task.kind);
-  return [
-    platform === "bilibili" ? "B站" : platform === "douyin" ? "抖音" : null,
-    task.context?.creator_name,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return task.context?.creator_name ?? "";
 }
 
 function sameTaskContext(previous: Task | undefined, task: Task) {
@@ -99,7 +93,8 @@ function sameTaskContext(previous: Task | undefined, task: Task) {
     previous.kind === task.kind &&
     taskSource(previous) === taskSource(task) &&
     previous.context?.content_title === task.context?.content_title &&
-    previous.context?.live_session_id === task.context?.live_session_id
+    previous.context?.live_session_id === task.context?.live_session_id &&
+    previous.context?.platform === task.context?.platform
   );
 }
 

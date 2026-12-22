@@ -4,6 +4,7 @@ import { SearchInput } from "../components/ui/search-input";
 import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
 import { PanelLoading } from "../components/Loading";
 import { PanelHeading } from "../components/PanelHeader";
+import { VersionedEditorHeader } from "../components/VersionedEditorHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { PromptPreviewPanel } from "./PromptPreviewPanel";
 import { PromptDiff } from "./PromptDiff";
@@ -156,6 +157,7 @@ function PromptEditor({
   const [stage, setStage] = useState("全文");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [discarded, setDiscarded] = useState(false);
+  const [reasonError, setReasonError] = useState(false);
   const reasonInput = useRef<HTMLInputElement>(null);
   const editorSection = useRef<HTMLElement>(null);
   function revealEditorStart() {
@@ -259,6 +261,7 @@ function PromptEditor({
       setCopy(null);
       return;
     }
+    if (reason.trim()) setReasonError(false);
     setCopy({
       templateId: template.id,
       baseId: working?.baseId ?? latest.id,
@@ -305,12 +308,18 @@ function PromptEditor({
   const selectedStage = segmented ? summaryStage(edited, stage) : null;
   const converted = isSummary && !segmented ? splitLegacySummary(edited) : null;
   const canSave =
-    !!working &&
-    !stale &&
-    !save.isPending &&
-    !!working.body.trim() &&
-    !!working.reason.trim() &&
-    working.body !== version.body;
+    !!working && !stale && !save.isPending && !!working.body.trim() && working.body !== version.body;
+  function requestSave() {
+    if (!working || !canSave) return;
+    if (!working.reason.trim()) {
+      setReasonError(true);
+      setView("editor");
+      window.setTimeout(() => reasonInput.current?.focus(), 0);
+      return;
+    }
+    setReasonError(false);
+    save.mutate(working);
+  }
   const saveButton = (
     <Button
       loading={save.isPending}
@@ -318,7 +327,7 @@ function PromptEditor({
       aria-label="保存草稿"
       aria-keyshortcuts="Control+s Meta+s"
       title="保存草稿（Ctrl / ⌘ + S）"
-      onClick={() => working && save.mutate(working)}
+      onClick={requestSave}
     >
       <Save />
       <span className="hidden @sm:inline">保存草稿</span>
@@ -368,18 +377,13 @@ function PromptEditor({
   return (
     <section ref={editorSection} className={cn(panel, "min-w-0 @container")}>
       <div ref={measureToolbar} className="prompt-toolbar rounded-t-[inherit] bg-surface">
-        <div
-          className={cn(
-            "flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3",
-            "@max-md:px-2 @max-md:py-2",
-          )}
-        >
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0">
-              <PanelHeading icon={FileText} title={template.key} className="min-w-0 text-ink">
-                {template.name}
-              </PanelHeading>
-              <div className="flex flex-wrap items-center gap-1">
+        <div className={cn("border-b border-border px-4 py-3", "@max-md:px-2 @max-md:py-2")}>
+          <VersionedEditorHeader
+            icon={FileText}
+            title={template.name}
+            headingTitle={template.key}
+            badges={
+              <>
                 <button
                   type="button"
                   className="flex min-h-8 items-center gap-1 rounded-md px-1 text-secondary hover:bg-surface-muted"
@@ -403,95 +407,102 @@ function PromptEditor({
                     onDiscarded={afterDiscard}
                   />
                 )}
-              </div>
-              {working && (
-                <Badge className={cn("text-warning", view === "compare" && "@max-md:hidden")}>
-                  未保存修改
-                </Badge>
-              )}
-            </div>
-            <p className={cn("text-xs text-secondary", view === "compare" && "@max-md:hidden")}>
-              {integrations[template.integration]}
-              {livePurpose[template.key] && (
-                <span className="ml-2">{livePurpose[template.key]}</span>
-              )}{" "}
-              <span className="@max-md:hidden"> 修改正文后先保存草稿，评测通过后再发布。</span>
-            </p>
-            {working ? (
-              <p role="status" className="text-xs text-warning @max-md:hidden">
-                当前有未保存修改，保存后才会写入草稿版本。
+                {working && (
+                  <Badge className={cn("text-warning", view === "compare" && "@max-md:hidden")}>
+                    未保存修改
+                  </Badge>
+                )}
+              </>
+            }
+            description={
+              <p className={cn(view === "compare" && "@max-md:hidden")}>
+                {integrations[template.integration]}
+                {livePurpose[template.key] && (
+                  <span className="ml-2">{livePurpose[template.key]}</span>
+                )}{" "}
+                <span className="@max-md:hidden"> 修改正文后先保存草稿，评测通过后再发布。</span>
               </p>
-            ) : version.state === "draft" ? (
-              <p role="status" className="text-xs text-secondary @max-md:hidden">
-                草稿 V{version.revision} 已保存，发布前不影响已发布版本。
-              </p>
-            ) : (
-              <p className="text-xs text-secondary @max-md:hidden">
-                {version.state === "published"
-                  ? `当前编辑基线为已发布 V${version.revision}。`
-                  : `当前为${labels[version.state]} V${version.revision}。`}
-              </p>
-            )}
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-1">
+            }
+            status={
+              working ? (
+                <p role="status" className="text-xs text-warning @max-md:hidden">
+                  当前有未保存修改，保存后才会写入草稿版本。
+                </p>
+              ) : version.state === "draft" ? (
+                <p role="status" className="text-xs text-secondary @max-md:hidden">
+                  草稿 V{version.revision} 已保存，发布前不影响已发布版本。
+                </p>
+              ) : (
+                <p className="text-xs text-secondary @max-md:hidden">
+                  {version.state === "published"
+                    ? `当前编辑基线为已发布 V${version.revision}。`
+                    : `当前为${labels[version.state]} V${version.revision}。`}
+                </p>
+              )
+            }
+            actions={
+              <>
+                <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+                  <DialogTrigger asChild>
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      aria-label="版本历史"
+                      title="版本历史"
+                      className="px-2"
+                    >
+                      <History />
+                      <span className="hidden @sm:inline">版本历史</span>
+                    </Button>
+                  </DialogTrigger>
+                  {historyOpen && (
+                    <PromptVersionSheet
+                      template={template}
+                      selectedId={version.id}
+                      editing={!!working || save.isPending}
+                      onChoose={(id) => chooseVersion(id)}
+                      onDiscarded={afterDiscard}
+                    />
+                  )}
+                </Dialog>
+                {saveButton}
+              </>
+            }
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-1.5 @xl:p-2">
+          <ContentTabs className="grid min-w-0 flex-1 grid-cols-5 @xl:flex" aria-label="编辑区域">
+            {(
+              [
+                { key: "editor", label: "提示词正文", short: "正文", icon: FileText },
+                { key: "compare", label: "版本对比", short: "对比", icon: GitCompareArrows },
+                { key: "preview", label: "编译预览", short: "预览", icon: TestTube },
+                { key: "review", label: "评测与发布", short: "评测", icon: FlaskConical },
+                { key: "runs", label: "执行日志", short: "日志", icon: ListChecks },
+              ] as const
+            ).map(({ key, label, short, icon: Icon }) => (
+              <ContentTab
+                key={key}
+                aria-label={label}
+                title={label}
+                className="min-w-0 gap-1 px-0 @xl:gap-1.5 @xl:px-2"
+                active={view === key}
+                onClick={() => {
+                  if (key !== view) revealEditorStart();
+                  setView(key);
+                }}
+              >
+                <Icon aria-hidden className="hidden @sm:block" />
+                <span className="@xl:hidden">{short}</span>
+                <span className="hidden @xl:inline">{label}</span>
+              </ContentTab>
+            ))}
+          </ContentTabs>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <PromptModelSettings templateKey={template.key} />
             <ModelSheet template={template} version={version} />
-            <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-              <DialogTrigger asChild>
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  aria-label="版本历史"
-                  title="版本历史"
-                  className="px-2"
-                >
-                  <History />
-                  <span className="hidden @sm:inline">版本历史</span>
-                </Button>
-              </DialogTrigger>
-              {historyOpen && (
-                <PromptVersionSheet
-                  template={template}
-                  selectedId={version.id}
-                  editing={!!working || save.isPending}
-                  onChoose={(id) => chooseVersion(id)}
-                  onDiscarded={afterDiscard}
-                />
-              )}
-            </Dialog>
-            {saveButton}
           </div>
         </div>
-        <ContentTabs
-          className="grid grid-cols-5 border-b border-border p-1.5 @xl:flex @xl:p-2"
-          aria-label="编辑区域"
-        >
-          {(
-            [
-              { key: "editor", label: "提示词正文", short: "正文", icon: FileText },
-              { key: "compare", label: "版本对比", short: "对比", icon: GitCompareArrows },
-              { key: "preview", label: "编译预览", short: "预览", icon: TestTube },
-              { key: "review", label: "评测与发布", short: "评测", icon: FlaskConical },
-              { key: "runs", label: "执行日志", short: "日志", icon: ListChecks },
-            ] as const
-          ).map(({ key, label, short, icon: Icon }) => (
-            <ContentTab
-              key={key}
-              aria-label={label}
-              title={label}
-              className="min-w-0 gap-1 px-0 @xl:gap-1.5 @xl:px-2"
-              active={view === key}
-              onClick={() => {
-                if (key !== view) revealEditorStart();
-                setView(key);
-              }}
-            >
-              <Icon aria-hidden className="hidden @sm:block" />
-              <span className="@xl:hidden">{short}</span>
-              <span className="hidden @xl:inline">{label}</span>
-            </ContentTab>
-          ))}
-        </ContentTabs>
       </div>
       {view !== "editor" && feedback}
       {view === "editor" && (
@@ -508,8 +519,11 @@ function PromptEditor({
               return;
             event.preventDefault();
             if (event.repeat) return;
-            if (canSave) save.mutate(working);
-            else if (working && !working.reason.trim()) reasonInput.current?.focus();
+            if (canSave) requestSave();
+            else if (working && !working.reason.trim()) {
+              setReasonError(true);
+              reasonInput.current?.focus();
+            }
           }}
         >
           {segmented && (
@@ -552,12 +566,22 @@ function PromptEditor({
                 <Input
                   ref={reasonInput}
                   aria-label="修改说明"
+                  aria-invalid={reasonError || undefined}
+                  aria-describedby={reasonError ? "prompt-reason-error" : undefined}
                   maxLength={500}
                   value={working?.reason ?? ""}
                   disabled={save.isPending}
-                  onChange={(event) => edit(edited, event.target.value)}
+                  onChange={(event) => {
+                    if (event.target.value.trim()) setReasonError(false);
+                    edit(edited, event.target.value);
+                  }}
                   placeholder="保存草稿前，请填写本次调整的目标"
                 />
+                {reasonError && (
+                  <p id="prompt-reason-error" role="alert" className="text-xs text-danger">
+                    请填写本次调整的目标后再保存草稿。
+                  </p>
+                )}
               </label>
               {working && (
                 <Button

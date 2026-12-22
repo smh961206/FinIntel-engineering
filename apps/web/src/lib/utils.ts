@@ -32,6 +32,19 @@ export function compareDecimalStrings(left: string, right: string): number {
   return normalizedLeft < normalizedRight ? -1 : 1;
 }
 
+export function formatMoney(amount: string, currency: string): string {
+  const negative = amount.startsWith("-");
+  const raw = negative ? amount.slice(1) : amount;
+  if (!/^\d+(\.\d+)?$/.test(raw)) return `${amount} ${currency}`;
+  const [wholePart = "0", fraction = ""] = raw.split(".");
+  const whole = wholePart.replace(/^0+(?=\d)/, "") || "0";
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const decimals = fraction.replace(/0+$/, "").padEnd(2, "0");
+  const value = `${grouped}.${decimals}`;
+  const signed = negative ? `-${value}` : value;
+  return currency === "CNY" ? `¥${signed}` : `${signed} ${currency}`;
+}
+
 export function formatBeijingTime(value: string): string {
   return new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",

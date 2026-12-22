@@ -1,7 +1,8 @@
 import { EmptyState } from "../components/states";
 import { useSaveShortcut } from "../lib/useSaveShortcut";
 import { SearchInput } from "../components/ui/search-input";
-import { PanelHeading, PanelTitle } from "../components/PanelHeader";
+import { PanelTitle } from "../components/PanelHeader";
+import { VersionedEditorHeader } from "../components/VersionedEditorHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
@@ -424,11 +425,12 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     );
   return (
     <section className="space-y-4">
-      <div className="surface-panel p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <PanelHeading icon={BookOpenText}>{owner ? "博主专用词库" : "全局词库"}</PanelHeading>
+      <div className="editor-toolbar surface-panel p-4">
+        <VersionedEditorHeader
+          icon={BookOpenText}
+          title={owner ? "博主专用词库" : "全局词库"}
+          badges={
+            <>
               <StatusBadge tone={active.state === "published" ? "success" : "neutral"}>
                 {active.state === "published" ? `已发布 V${active.revision}` : "初始词库"}
               </StatusBadge>
@@ -448,14 +450,18 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                   }}
                 />
               )}
-            </div>
-            <p className="text-xs text-secondary">
+            </>
+          }
+          description={
+            <>
               {owner
                 ? "仅用于此博主的逐字稿校对，与全局词库共同召回。"
                 : "适用于所有博主的逐字稿校对。"}{" "}
               已生效 {active.terms.length} 条。修改词条后先保存草稿，发布后供新校对任务使用。
-            </p>
-            {copy?.dirty ? (
+            </>
+          }
+          status={
+            copy?.dirty ? (
               <p role="status" className="text-xs text-warning">
                 当前有未保存修改，保存后才会写入草稿版本。
               </p>
@@ -469,55 +475,57 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                   ? `当前编辑基线为已发布 V${active.revision}。`
                   : "当前为初始词库，保存后形成第一份草稿。"}
               </p>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="compact"
-              variant="ghost"
-              aria-label="版本历史"
-              title="版本历史"
-              className="px-2"
-              onClick={() => setShowHistory(true)}
-              disabled={busy}
-            >
-              <History aria-hidden />
-              <span className="hidden @sm:inline">版本历史</span>
-            </Button>
-            {copy && (
+            )
+          }
+          actions={
+            <>
               <Button
+                size="compact"
+                variant="ghost"
+                aria-label="版本历史"
+                title="版本历史"
+                className="px-2"
+                onClick={() => setShowHistory(true)}
                 disabled={busy}
-                onClick={() =>
-                  discardThen(() => {
-                    setCopy(null);
-                    setNotice("");
-                  })
-                }
               >
-                返回已发布词库
+                <History aria-hidden />
+                <span className="hidden @sm:inline">版本历史</span>
               </Button>
-            )}
-            <Button
-              ref={saveButton}
-              disabled={!copy?.dirty || busy || stale}
-              loading={saving.isPending}
-              onClick={() => {
-                if (copy) saving.mutate(copy);
-              }}
-            >
-              <Save aria-hidden />
-              保存草稿
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!saved || copy.dirty || busy || stale}
-              onClick={() => setConfirmPublish(true)}
-            >
-              <Check aria-hidden />
-              发布词库
-            </Button>
-          </div>
-        </div>
+              {copy && (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    discardThen(() => {
+                      setCopy(null);
+                      setNotice("");
+                    })
+                  }
+                >
+                  返回已发布词库
+                </Button>
+              )}
+              <Button
+                ref={saveButton}
+                disabled={!copy?.dirty || busy || stale}
+                loading={saving.isPending}
+                onClick={() => {
+                  if (copy) saving.mutate(copy);
+                }}
+              >
+                <Save aria-hidden />
+                保存草稿
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!saved || copy.dirty || busy || stale}
+                onClick={() => setConfirmPublish(true)}
+              >
+                <Check aria-hidden />
+                发布词库
+              </Button>
+            </>
+          }
+        />
         {stale && (
           <p role="alert" className="mt-3 text-sm text-warning">
             已有更新的发布版本。可通过版本历史将草稿载入为新草稿后重新核对。

@@ -3,7 +3,7 @@ import { usePagination } from "../lib/usePagination";
 import { Spinner } from "./ui/skeleton";
 import { ChevronRight, Server } from "lucide-react";
 import { runtimeMode, type Health, type Snapshot } from "../api/session";
-import { cn, formatBeijingTime } from "../lib/utils";
+import { cn, formatBeijingTime, formatMoney } from "../lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -69,7 +69,7 @@ export function ServiceDetails({
           </DialogDescription>
           {budget && budget.revision !== 0 && (
             <p className="mt-3 break-words text-sm text-secondary">
-              今日入账 {budget.day_spent} {budget.currency}
+              今日入账 {formatMoney(budget.day_spent, budget.currency)}
             </p>
           )}
           {health && (
