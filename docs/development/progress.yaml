@@ -9,12 +9,13 @@ summary_live_title_203:
   remaining: 未部署。无数据库迁移。回滚恢复 Web 总结复制逻辑与工作台传参。
 live_pipeline_fix_201:
   scope: ADR-201。修复转写序号冲突、音频晚登记、封存超时恢复、租约恢复、关监控后续跑、文字并发与排队超时、总结截断、分段过期、时间轴缺口拆分和任务统计。
-  status: implemented_pending_deploy
-  evidence: 用户要求 17 项一并落地。代码在工作区，未部署。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 f4cd7c1。发布目录 data/releases/pipeline201-f4cd7c1。
   checks:
     - backend/.venv/bin/python -m pytest -q tests --ignore=tests/integration 通过 1315 项，退出 0。
     - apps/web pnpm lint、tsc --noEmit 退出 0；RecordingNotice、TasksPage、LiveWorkbench 共 161 项通过。
-  remaining: 未部署。真实关场、付费调用和历史失败任务补转写未验收。无数据库迁移。
+    - 部署前门禁无受保护会话、监控、录制或租约，未使用豁免。Worker、API、Collector、Web 分别以 --no-deps 更新。七服务健康，首页与构建一致，健康接口 200，未登录接口 401。Worker 仍为 live_asr 且付费开启，Collector 仍为 auto_record。
+  remaining: 真实关场、付费调用和历史失败任务补转写未验收。无数据库迁移。回滚分别恢复各服务 prior 挂载。未纳入未提交的 ADR-202、ADR-203。
 replay_clip_start_200:
   scope: ADR-200。逐字稿片头改用真实分片起点，同片后句仅在精确锚点时使用秒级估计；时间轴不再改写估计句首。新真实批次对全部账号启用停顿切分，已封存批次不重切。
   status: deployed_pending_live_acceptance
