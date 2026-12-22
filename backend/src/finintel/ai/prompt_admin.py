@@ -52,6 +52,7 @@ from finintel.runtime.api import Dependency
 from finintel.runtime.models import Accepted, Ack
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
+from finintel.runtime.task_context import read_task_contexts
 
 Integration = Literal["pilot", "offline", "planned", "shared"]
 State = Literal["draft", "published", "discarded", "retired"]
@@ -186,6 +187,10 @@ class RunView(BaseModel):
     cost_cny: str
     cost_unknown: bool
     compiled_prompt: str | None
+    task_id: UUID | None
+    task_kind: str | None
+    content_title: str | None
+    creator_name: str | None
 
 
 class RunPage(BaseModel):
@@ -878,15 +883,19 @@ def build_prompt_admin_router(
             await get_template(db, id)
             rows = (
                 await db.execute(
-                    select(AgentRun, PromptVersion)
+                    select(AgentRun, PromptVersion, Task)
                     .join(AgentPromptVersion, AgentPromptVersion.agent_run_id == AgentRun.id)
                     .join(PromptVersion, PromptVersion.id == AgentPromptVersion.prompt_version_id)
+                    .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .outerjoin(Task, Task.id == TaskAttempt.task_id)
                     .where(PromptVersion.template_id == id)
                     .order_by(AgentRun.created_at.desc())
                     .limit(limit)
                 )
             ).all()
-            ids = [run.id for run, _ in rows]
+            ids = [run.id for run, _, _ in rows]
+            tasks = list({task.id: task for _, _, task in rows if task is not None}.values())
+            contexts = await read_task_contexts(db, tasks) if tasks else {}
             costs = dict(
                 (
                     await db.execute(
@@ -922,8 +931,20 @@ def build_prompt_admin_router(
                         cost_cny=str(costs.get(run.id) or 0),
                         cost_unknown=run.id in unknown,
                         compiled_prompt=run.compiled_prompt,
+                        task_id=task.id if task is not None else None,
+                        task_kind=task.kind if task is not None else None,
+                        content_title=(
+                            contexts[task.id].content_title
+                            if task is not None and task.id in contexts
+                            else None
+                        ),
+                        creator_name=(
+                            contexts[task.id].creator_name
+                            if task is not None and task.id in contexts
+                            else None
+                        ),
                     )
-                    for run, version in rows
+                    for run, version, task in rows
                 ]
             )
 

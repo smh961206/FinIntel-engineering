@@ -1,4 +1,15 @@
 version: '2.25'
+prompt_run_task_link_206:
+  scope: ADR-206。提示词执行日志展示关联任务并进入任务详情。
+  status: implemented_pending_deploy
+  evidence: 用户确认后完成接口、页面和离线回归。未提交，未部署。
+  checks:
+    - bash scripts/test_m1_pipeline.sh --prompt-workspace 通过 4 项，退出 0。
+    - apps/web 下 Prompt 相关 Vitest 15 项通过，退出 0。
+    - OpenAPI 契约测试 6 项、正式校验和契约样本检查退出 0。
+    - 提示词浏览器合成检查覆盖 1440、1280、820、390、320，退出 0。
+    - 随后复跑 apps/web 下 pnpm lint 与 pnpm typecheck，退出 0。
+  remaining: 无数据库迁移。运行中的 API/Web 仍是旧版本。未提交，未部署。
 summary_live_title_203:
   scope: ADR-203。复制整场总结时带上本场直播标题，总结页签显示保持不变。
   status: deployed_pending_live_acceptance

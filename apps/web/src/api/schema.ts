@@ -3762,6 +3762,11 @@ export interface components {
             cost_cny: string;
             cost_unknown: boolean;
             compiled_prompt: string | null;
+            /** Format: uuid */
+            task_id: string | null;
+            task_kind: string | null;
+            content_title: string | null;
+            creator_name: string | null;
         };
         PromptRunPage: {
             items: components["schemas"]["PromptRun"][];

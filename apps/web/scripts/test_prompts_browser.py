@@ -142,6 +142,12 @@ def verify(browser: Browser, width: int, height: int) -> None:
                             "cost_cny": f"0.0030{74 - i}00",
                             "cost_unknown": i == 2,
                             "compiled_prompt": "编译文本示例 " + "a" * 256,
+                            "task_id": None
+                            if i == 2
+                            else f"00000000-0000-4000-8000-{800 + i:012d}",
+                            "task_kind": None if i == 2 else "live_segment.correct",
+                            "content_title": None if i == 2 else "合成流",
+                            "creator_name": None if i == 2 else "离线测试",
                         }
                         for i in range(12)
                     ]
@@ -546,6 +552,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     logs = page.get_by_role("table", name="执行日志")
     expect(logs.get_by_text("校验通过")).to_have_count(9)
     expect(logs.get_by_text("待对账")).to_be_visible()
+    expect(logs.get_by_text("直播逐字稿校对").first).to_be_visible()
+    expect(logs.get_by_text("合成流 · 离线测试").first).to_be_visible()
+    expect(logs.get_by_role("link", name="查看任务").first).to_be_visible()
+    expect(logs.get_by_text("未关联任务")).to_be_visible()
     if width >= 1280:
         expect(logs.get_by_text("执行时间", exact=True)).to_be_visible()
     if width < 700:

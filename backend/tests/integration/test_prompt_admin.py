@@ -9,10 +9,20 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi import FastAPI, Header, HTTPException
+from sqlalchemy import delete
 
 from finintel.ai.prompt_admin import build_prompt_admin_router
 from finintel.ai.prompts import PromptSeedImporter, PromptVersionService
 from finintel.ai.resources import AIResources
+from finintel.db.models import (
+    AgentPromptVersion,
+    AgentRun,
+    Content,
+    Creator,
+    Task,
+    TaskAttempt,
+    TaskDispatchGeneration,
+)
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.api import install_runtime_exception_handlers
 
@@ -177,4 +187,137 @@ async def scenario() -> None:
             assert (await service.published_snapshot("PT-025")).task.id == initial.task.id
 
     finally:
+        await database.dispose()
+
+
+def test_prompt_runs_include_linked_task_fields() -> None:
+    asyncio.run(run_fields_scenario())
+
+
+async def run_fields_scenario() -> None:
+    database = Database(DatabaseSettings(os.environ["M301_PROMPT_TEST_DSN"]))
+    resources = AIResources(ROOT)
+    app = FastAPI()
+    install_runtime_exception_handlers(app)
+
+    async def session(x_test_session: str | None = Header(default=None)) -> None:
+        if x_test_session != "ok":
+            raise HTTPException(401, "需要登录")
+
+    async def csrf(x_csrf_token: str | None = Header(default=None)) -> None:
+        if x_csrf_token != "ok":
+            raise HTTPException(403, "缺少 CSRF")
+
+    app.include_router(
+        build_prompt_admin_router(
+            database,
+            ROOT,
+            lambda data: hashlib.sha256(data).hexdigest(),
+            require_session=session,
+            require_csrf=csrf,
+        )
+    )
+    creator_id, content_id, task_id, attempt_id, linked_run, loose_run = (uuid4() for _ in range(6))
+    try:
+        await PromptSeedImporter(database, resources).import_all(publish=True)
+        snapshot = await PromptVersionService(database, resources).published_snapshot("PT-025")
+        version = snapshot.task
+        async with database.session() as db, db.begin():
+            db.add(Creator(id=creator_id, name="离线测试"))
+            await db.flush()
+            db.add(
+                Content(
+                    id=content_id,
+                    creator_id=creator_id,
+                    kind="live",
+                    title="合成流",
+                    state="active",
+                )
+            )
+            db.add(
+                Task(
+                    id=task_id,
+                    kind="live_segment.correct",
+                    content_id=content_id,
+                    state="SUCCESS",
+                    idempotency_key=str(task_id),
+                )
+            )
+            await db.flush()
+            db.add(
+                TaskAttempt(
+                    id=attempt_id,
+                    task_id=task_id,
+                    dispatch_generation=0,
+                    attempt_no=1,
+                    fence=1,
+                    state="SUCCEEDED",
+                )
+            )
+            await db.flush()
+            db.add_all(
+                [
+                    AgentRun(
+                        id=linked_run,
+                        task_attempt_id=attempt_id,
+                        agent_kind="PT-025",
+                        model_snapshot={"provider": "deepseek", "model_id": "deepseek-flash"},
+                        compiled_prompt="已关联任务",
+                        input_manifest={},
+                        state="VALIDATED",
+                    ),
+                    AgentRun(
+                        id=loose_run,
+                        agent_kind="PT-025",
+                        model_snapshot={"provider": "deepseek", "model_id": "deepseek-flash"},
+                        compiled_prompt="未关联任务",
+                        input_manifest={},
+                        state="FAILED",
+                    ),
+                ]
+            )
+            await db.flush()
+            db.add_all(
+                [
+                    AgentPromptVersion(
+                        agent_run_id=linked_run, prompt_version_id=version.id, position=0
+                    ),
+                    AgentPromptVersion(
+                        agent_run_id=loose_run, prompt_version_id=version.id, position=0
+                    ),
+                ]
+            )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            client.headers.update({"X-Test-Session": "ok"})
+            page = (await client.get("/prompts", params={"limit": 100})).json()
+            template = next(row for row in page["items"] if row["key"] == "PT-025")
+            items = (await client.get(f"/prompts/{template['id']}/runs")).json()["items"]
+            by_id = {row["id"]: row for row in items}
+            linked = by_id[str(linked_run)]
+            loose = by_id[str(loose_run)]
+            assert linked["task_id"] == str(task_id)
+            assert linked["task_kind"] == "live_segment.correct"
+            assert linked["content_title"] == "合成流"
+            assert linked["creator_name"] == "离线测试"
+            assert loose["task_id"] is None
+            assert loose["task_kind"] is None
+            assert loose["content_title"] is None
+            assert loose["creator_name"] is None
+    finally:
+        async with database.session() as db, db.begin():
+            await db.execute(
+                delete(AgentPromptVersion).where(
+                    AgentPromptVersion.agent_run_id.in_((linked_run, loose_run))
+                )
+            )
+            await db.execute(delete(AgentRun).where(AgentRun.id.in_((linked_run, loose_run))))
+            await db.execute(delete(TaskAttempt).where(TaskAttempt.id == attempt_id))
+            await db.execute(
+                delete(TaskDispatchGeneration).where(TaskDispatchGeneration.task_id == task_id)
+            )
+            await db.execute(delete(Task).where(Task.id == task_id))
+            await db.execute(delete(Content).where(Content.id == content_id))
+            await db.execute(delete(Creator).where(Creator.id == creator_id))
         await database.dispose()

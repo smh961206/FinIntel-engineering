@@ -399,6 +399,10 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
   expect(screen.getByText("随发布提交").closest("summary")).toHaveTextContent("直播完整总结");
   expect(screen.getByText("随发布提交").closest("details")).toHaveAttribute("open");
+  expect(screen.getAllByRole("link", { name: "查看任务" })[0]).toHaveAttribute(
+    "href",
+    "/tasks/00000000-0000-4000-8000-000000000320",
+  );
   expect(screen.getByText("#old-base → V2").closest("details")).not.toHaveAttribute("open");
   await user.click(screen.getByRole("button", { name: "确认发布" }));
   const dialog = await screen.findByRole("dialog");
@@ -562,6 +566,10 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
     cost_cny: "0.00307400",
     cost_unknown: i === 1,
     compiled_prompt: i === 0 ? "日志内编译文本" : null,
+    task_id: i === 2 ? null : `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`,
+    task_kind: i === 2 ? null : i === 1 ? "prompt.test.correction" : "live_segment.correct",
+    content_title: i === 2 ? null : "合成流",
+    creator_name: i === 2 ? null : "离线测试",
   }));
   let reads = 0;
   server.use(
@@ -575,6 +583,14 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   expect(table.getAllByText("校验通过")).toHaveLength(10);
   expect(screen.getAllByText("PT-025")).toHaveLength(1);
   expect(table.getByText("PT-026")).toBeVisible();
+  expect(table.getAllByText("直播逐字稿校对").length).toBeGreaterThan(0);
+  expect(table.getByText("提示词校对 A/B 评测")).toBeVisible();
+  expect(table.getByText("未关联任务")).toBeVisible();
+  expect(table.getAllByText("合成流 · 离线测试").length).toBeGreaterThan(0);
+  expect(table.getAllByRole("link", { name: "查看任务" })[0]).toHaveAttribute(
+    "href",
+    "/tasks/00000000-0000-4000-8000-000000000100",
+  );
   expect(table.getAllByText("¥0.00307400")).toHaveLength(9);
   await user.click(table.getByText("待对账"));
   expect(table.getByText("暂无编译后的提示词")).toBeVisible();
@@ -586,6 +602,13 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   expect(table.getByText("NEW_STATUS")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "刷新" }));
   await waitFor(() => expect(reads).toBe(2));
+  await user.click(screen.getByRole("button", { name: "上一页" }));
+  const [taskLink] = table.getAllByRole("link", { name: "查看任务" });
+  if (!taskLink) throw new Error("缺少查看任务入口");
+  await user.click(taskLink);
+  await waitFor(() =>
+    expect(window.location.pathname).toBe("/tasks/00000000-0000-4000-8000-000000000100"),
+  );
 });
 
 it("旧链接不能打开仅供模拟的问答模板", async () => {

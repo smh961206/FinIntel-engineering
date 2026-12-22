@@ -4,6 +4,7 @@ import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ChevronDown,
   FilePenLine,
@@ -139,13 +140,21 @@ function ReviewList({
             <ChevronDown className="size-4 shrink-0 text-secondary group-open:rotate-180" />
           </summary>
           {row.reason && <p className="mt-2 break-words text-xs text-secondary">{row.reason}</p>}
+          <p className="mt-2 text-xs">
+            <Link className="text-accent hover:underline" to={"/tasks/" + row.id}>
+              查看任务
+            </Link>
+            <span className="ml-2 font-mono tabular-nums text-muted" title={row.id}>
+              #{row.id.slice(0, 8)}
+            </span>
+          </p>
           {row.result ? (
             <div className="mt-3 grid gap-2 @xl:grid-cols-2">
               <Side side={row.result.baseline} />
               <Side candidate side={row.result.candidate} />
             </div>
           ) : (
-            <p className="mt-2 break-words text-xs text-secondary">测试任务：{row.id}</p>
+            <p className="mt-2 break-words text-xs text-secondary">评测尚未完成</p>
           )}
         </details>
       ))}

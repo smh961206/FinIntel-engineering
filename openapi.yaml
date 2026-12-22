@@ -10507,7 +10507,11 @@ components:
         cost_cny: {type: string}
         cost_unknown: {type: boolean}
         compiled_prompt: {type: [string, 'null']}
-      required: [id, task_code, provider, model, state, version_id, revision, created_at, finished_at, cost_cny, cost_unknown, compiled_prompt]
+        task_id: {type: [string, 'null'], format: uuid}
+        task_kind: {type: [string, 'null']}
+        content_title: {type: [string, 'null']}
+        creator_name: {type: [string, 'null']}
+      required: [id, task_code, provider, model, state, version_id, revision, created_at, finished_at, cost_cny, cost_unknown, compiled_prompt, task_id, task_kind, content_title, creator_name]
     PromptRunPage:
       type: object
       additionalProperties: false
