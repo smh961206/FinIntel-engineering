@@ -39,7 +39,7 @@ from finintel.auth.poll_errors import (
     PollTemporary,
     VerificationStopped,
 )
-from finintel.collection.live_poll import probe_started_after
+from finintel.collection.live_poll import LIVE_PROBE_TIMEOUT, probe_started_after
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
@@ -80,6 +80,9 @@ from .supervisor import (
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 STATUS_REFRESH_AFTER_GRACE_SECONDS = 45
 EOF_RECHECK_SECONDS = 8.0
+# 主动复核可能先等账号锁上的在途探测，再完成一次最长探测。8 秒基础等待
+# 结束时若复核仍在进行，继续等到该上限，避免直播仍可能继续时提前封存。
+EOF_RECHECK_WAIT_SECONDS = LIVE_PROBE_TIMEOUT * 2
 FAST_CONNECT_SECONDS = 5.0
 FAST_HEADER_SECONDS = 3.0
 TRANSIENT_CAPTURE_CODES = frozenset(
@@ -1618,6 +1621,7 @@ class BiliTrial:
                         # CDN 正常 EOF 与真实下播具有相同字节边界。不得用 EOF 前的
                         # LIVE 缓存重新打开刚结束的流，等待下一次独立同场观测。
                         deadline = loop.time() + EOF_RECHECK_SECONDS
+                        wait_deadline = loop.time() + EOF_RECHECK_WAIT_SECONDS
                         observation = (
                             asyncio.ensure_future(self.recheck(a, session_id, clean_eof_at))
                             if self.recheck is not None
@@ -1628,10 +1632,19 @@ class BiliTrial:
                                 await ongoing(draining=False)
                                 if await self._live(binding, observed_after=clean_eof_at):
                                     break
-                                if loop.time() >= deadline:
+                                now = loop.time()
+                                recheck_pending = observation is not None and not observation.done()
+                                if now >= wait_deadline or (
+                                    now >= deadline and not recheck_pending
+                                ):
                                     await store.update(ticket, {"stop_reason": "STREAM_ENDED"})
                                     return
-                                await asyncio.sleep(min(0.25, deadline - loop.time()))
+                                remaining = (
+                                    wait_deadline - now
+                                    if recheck_pending and now >= deadline
+                                    else deadline - now
+                                )
+                                await asyncio.sleep(min(0.25, max(0.0, remaining)))
                         except ManualStop:
                             return
                         except (SessionBlocked, PreflightBlocked) as exc:

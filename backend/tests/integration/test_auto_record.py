@@ -175,6 +175,13 @@ def test_clean_eof_uses_fresh_live_observation_before_reconnecting(
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_clean_eof_waits_for_recheck_slower_than_base_deadline(
+    tmp_path: Path, platform: Platform
+) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "clean_eof_slow"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_open_flv_stall_releases_egress_and_recovers_same_recording(
     tmp_path: Path, platform: Platform
 ) -> None:
@@ -305,7 +312,7 @@ async def verify(
             # 既有合成流没有持续监控；专项场景会在 EOF 后更新真实临时库游标。
             patch(
                 "finintel.recording.bili_trial.EOF_RECHECK_SECONDS",
-                8.0 if fault == "clean_eof" else 0.0,
+                8.0 if fault == "clean_eof" else 0.3 if fault == "clean_eof_slow" else 0.0,
             ),
         ):
             path = Path(directory) / "media.sock"
@@ -531,7 +538,7 @@ async def verify(
                 else:
                     writer.write(b"200\n" + source)
                 await writer.drain()
-                if fault == "clean_eof" and relay.await_count == 2:
+                if fault in ("clean_eof", "clean_eof_slow") and relay.await_count == 2:
                     # 已核验第二连接且写入全部素材，随后确认为真正下播。
                     async with asyncio.timeout(5):
                         while True:
@@ -1292,7 +1299,7 @@ async def verify(
                             assert (root / run.id.hex / "capture-input.flv").read_bytes() == source
                         assert relay.await_count == 1
                         return
-                    if fault in ("midstream_cut", "clean_eof", "media_stall"):
+                    if fault in ("midstream_cut", "clean_eof", "clean_eof_slow", "media_stall"):
                         if fault == "media_stall":
 
                             async def read_during_stall(*args: object) -> object:
@@ -1313,7 +1320,7 @@ async def verify(
                             eof_waiting: asyncio.Event = eof_waiting,
                         ) -> bool:
                             if (
-                                fault == "clean_eof"
+                                fault in ("clean_eof", "clean_eof_slow")
                                 and observed_after is not None
                                 and not eof_waiting.is_set()
                                 and relay.await_count == 1
@@ -1351,9 +1358,12 @@ async def verify(
                                     "checked": current.last_success_at.isoformat(),
                                 }
 
-                        if fault == "clean_eof":
+                        if fault in ("clean_eof", "clean_eof_slow"):
 
                             async def recheck_capture(*args: object) -> None:
+                                if fault == "clean_eof_slow":
+                                    # 基础等待已结束，复核仍在进行时不得提前封存。
+                                    await asyncio.sleep(0.7)
                                 await confirm_next_sample()
 
                             recorder.recheck = AsyncMock(side_effect=recheck_capture)
@@ -1422,7 +1432,7 @@ async def verify(
                             # 12 秒源后总时长应超过 18 秒，不能只留下第二次连接。
                             assert segment.end_ms - segment.start_ms > 18_000
                         assert relay.await_count == 2
-                        if fault == "clean_eof":
+                        if fault in ("clean_eof", "clean_eof_slow"):
                             assert eof_waiting.is_set()
                             assert cast(AsyncMock, recorder.recheck).await_count >= 1
                         if fault == "media_stall":

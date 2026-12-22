@@ -250,6 +250,65 @@ def test_eof_recheck_uses_same_poll_gate_and_deduplicates(platform: Any, blocked
     asyncio.run(exercise())
 
 
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_eof_recheck_runs_when_monitor_is_unknown(platform: Any) -> None:
+    async def exercise() -> None:
+        account = PlatformAccount(id=uuid4(), platform=platform, room_binding_revision=1)
+        session_id = uuid4()
+        now = datetime.now(UTC)
+        cursor = Mock()
+        cursor.state = "UNKNOWN"
+        cursor.cursor_data = {"session_id": str(session_id), "revision": 1}
+        cursor.last_success_at = now - timedelta(seconds=1)
+        db = Mock()
+        db.scalar = AsyncMock(side_effect=[cursor, None])
+
+        @asynccontextmanager
+        async def session():
+            yield db
+
+        database = Mock()
+        database.session = session
+        async with asyncio.TaskGroup() as group:
+            poller = LivePoll(database, Mock(), Mock(), platform, background=group)
+            poller.captures[session_id] = group.create_task(asyncio.sleep(0))
+            poller._poll = AsyncMock()
+            await poller.recheck_capture(account, session_id, now)
+            poller._poll.assert_awaited_once_with(account)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_eof_recheck_is_not_blocked_by_probe_before_this_eof(platform: Any) -> None:
+    async def exercise() -> None:
+        account = PlatformAccount(id=uuid4(), platform=platform, room_binding_revision=1)
+        session_id = uuid4()
+        eof = datetime.now(UTC)
+        cursor = Mock()
+        cursor.state = "LIVE"
+        cursor.cursor_data = {"session_id": str(session_id), "revision": 1}
+        cursor.last_success_at = eof - timedelta(seconds=1)
+        db = Mock()
+        db.scalar = AsyncMock(side_effect=[cursor, None, cursor, None])
+
+        @asynccontextmanager
+        async def session():
+            yield db
+
+        database = Mock()
+        database.session = session
+        async with asyncio.TaskGroup() as group:
+            poller = LivePoll(database, Mock(), Mock(), platform, background=group)
+            poller.captures[session_id] = group.create_task(asyncio.sleep(0))
+            poller._poll = AsyncMock()
+            poller.capture_rechecks[session_id] = eof - timedelta(seconds=1)
+            await poller.recheck_capture(account, session_id, eof)
+            poller._poll.assert_awaited_once_with(account)
+
+    asyncio.run(exercise())
+
+
 def test_bilibili_monitor_hands_verified_response_to_same_capture_in_memory() -> None:
     account = Mock(spec=PlatformAccount)
     account.platform = "bilibili"

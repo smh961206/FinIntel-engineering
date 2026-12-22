@@ -1,4 +1,14 @@
 version: '2.25'
+eof_recheck_217:
+  scope: ADR-217。完整 EOF 后等待本轮同场复核完成；监控 UNKNOWN 仍发起复核；早于本次 EOF 的复核不再用周期冷却挡住新探测。
+  status: implemented_pending_deploy
+  evidence: 未部署。Collector 仍运行既有镜像与挂载，本轮未改运行实例。
+  checks:
+    - backend Ruff 与格式检查覆盖 live_poll.py、bili_trial.py、test_auto_capture.py、test_auto_record.py，退出 0。
+    - backend/.venv/bin/mypy backend/src/finintel/collection/live_poll.py backend/src/finintel/recording/bili_trial.py 退出 0。
+    - backend 下 pytest 覆盖 EOF 复核去重、UNKNOWN 复核、断流前复核不再挡住新 EOF、迟到探测不抑制复核，9 项通过，退出 0。
+    - PYTEST_ADDOPTS='-k "clean_eof"' bash scripts/test_m1_pipeline.sh 在一次性 PG17 上通过 4 项，含双平台基础 EOF 续录和复核慢于 8 秒仍保持同一运行，193 项未选，退出 0。
+  remaining: 待部署。真实平台断流复验待后续开播。回滚恢复 Collector 源码。部署须通过录制保护门禁。
 external_services_policy_draft:
   scope: ADR-216。密钥与服务对齐财经词库：策略先保存草稿再发布；版本历史改为右侧抽屉，可打开草稿或载入历史版本；未发布草稿可丢弃。
   status: deployed_pending_live_acceptance

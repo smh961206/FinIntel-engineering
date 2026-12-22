@@ -701,7 +701,13 @@ class LivePoll:
         async with self.poll_locks.setdefault(a.id, asyncio.Lock()), self.poll_slots:
             now = datetime.now(UTC)
             last = self.capture_rechecks.get(session_id)
-            if last is not None and now - last < timedelta(seconds=self.period):
+            # 同一次 EOF 的重复复核仍按监控周期合并。上一次复核若早于本次
+            # EOF，其结果不能满足断流后的独立观测，不能再用周期冷却挡掉。
+            if (
+                last is not None
+                and last > observed_after
+                and now - last < timedelta(seconds=self.period)
+            ):
                 return
             async with self.db.session() as db:
                 cursor = await db.scalar(
@@ -711,7 +717,7 @@ class LivePoll:
                 )
                 if (
                     cursor is None
-                    or cursor.state != "LIVE"
+                    or cursor.state not in ("LIVE", "UNKNOWN")
                     or cursor.cursor_data.get("session_id") != str(session_id)
                     or cursor.cursor_data.get("revision") != a.room_binding_revision
                     or cursor.cursor_data.get("reason") is not None
