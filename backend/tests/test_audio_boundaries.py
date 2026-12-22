@@ -139,6 +139,80 @@ def test_verified_audio_join_and_packet_overlap_are_not_transcript_gaps() -> Non
     assert packet_gap(gap, left, right)
 
 
+def test_adjacent_pcm_join_covers_video_gap_between_pieces() -> None:
+    from finintel.timeline.audio_gaps import adjacent_pcm_join
+
+    run = uuid4()
+    gap = RecordingGap(start_ms=1741378, end_ms=1741383, reason="MEDIA_GAP", precision="PTS")
+    left = MediaSegment(
+        track="audio",
+        run_id=run,
+        sequence_no=299,
+        start_ms=1735228,
+        end_ms=1741382,
+        source_pts={
+            "sample_rate": 16000,
+            "sample_count": 98453,
+            "audio_packet_end": "78421469/45000",
+        },
+    )
+    right = MediaSegment(
+        track="audio",
+        run_id=run,
+        sequence_no=300,
+        start_ms=1741382,
+        end_ms=1747536,
+        source_pts={
+            "sample_rate": 16000,
+            "sample_count": 98453,
+            "audio_packet_end": "157396733/90000",
+        },
+    )
+    assert adjacent_pcm_join(gap, left, right)
+    right.source_pts = {**right.source_pts, "audio_packet_end": None}
+    assert not adjacent_pcm_join(gap, left, right)
+    right.source_pts = {**right.source_pts, "audio_packet_end": "157396733/90000"}
+    right.start_ms = 1741383
+    assert not adjacent_pcm_join(gap, left, right)
+
+
+def test_packet_hole_projects_when_video_gap_end_drifts() -> None:
+    from finintel.timeline.audio_gaps import packet_gap, packet_hole
+
+    run = uuid4()
+    gap = RecordingGap(
+        start_ms=4537286, end_ms=4543304, reason="MEDIA_DISCONTINUITY", precision="PTS"
+    )
+    left = MediaSegment(
+        track="audio",
+        run_id=run,
+        sequence_no=801,
+        start_ms=4531451,
+        end_ms=4537465,
+        source_pts={
+            "sample_rate": 16000,
+            "sample_count": 96224,
+            "audio_packet_end": "408461491/90000",
+        },
+    )
+    right = MediaSegment(
+        track="audio",
+        run_id=run,
+        sequence_no=802,
+        start_ms=4543836,
+        end_ms=4545671,
+        source_pts={
+            "sample_rate": 16000,
+            "sample_count": 29350,
+            "audio_packet_end": "81839999/18000",
+        },
+    )
+    assert packet_hole(gap, left, right)
+    assert not packet_gap(gap, left, right)
+    gap.reason = "DISCONNECT"
+    assert not packet_hole(gap, left, right)
+
+
 def test_packet_verified_pcm_covers_video_gap() -> None:
     from finintel.timeline.audio_gaps import pcm_covered_gap
 

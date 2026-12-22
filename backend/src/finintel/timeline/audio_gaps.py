@@ -75,6 +75,25 @@ def pcm_covered_gap(gap: RecordingGap, sound: MediaSegment) -> bool:
     )
 
 
+def _packet_clock(piece: MediaSegment) -> Fraction | None:
+    pts = piece.source_pts
+    count = pts.get("sample_count")
+    end = pts.get("audio_packet_end")
+    if (
+        piece.track != "audio"
+        or pts.get("sample_rate") != 16000
+        or type(count) is not int
+        or count <= 0
+        or abs(count - (piece.end_ms - piece.start_ms) * 16) >= 16
+        or not isinstance(end, str)
+    ):
+        return None
+    try:
+        return Fraction(end)
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
 def packet_gap(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bool:
     """仅匹配同次运行中可用相邻包时钟和样本数独立证明的长缺口。"""
     if (
@@ -82,8 +101,6 @@ def packet_gap(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bo
         or gap.precision != "PTS"
         or gap.end_ms is None
         or gap.end_ms - gap.start_ms < 1000
-        or left.track != "audio"
-        or right.track != "audio"
         or left.run_id != right.run_id
         or left.sequence_no + 1 != right.sequence_no
         or abs(gap.start_ms - left.end_ms) > 500
@@ -91,25 +108,51 @@ def packet_gap(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bo
         or right.start_ms <= left.end_ms
     ):
         return False
-    ends = []
-    for piece in (left, right):
-        pts = piece.source_pts
-        count = pts.get("sample_count")
-        end = pts.get("audio_packet_end")
-        if (
-            pts.get("sample_rate") != 16000
-            or type(count) is not int
-            or count <= 0
-            or abs(count - (piece.end_ms - piece.start_ms) * 16) >= 16
-            or not isinstance(end, str)
-        ):
-            return False
-        try:
-            ends.append(Fraction(end))
-        except (ValueError, ZeroDivisionError):
-            return False
-    measured = (ends[1] - ends[0]) * 1000 - Fraction(right.source_pts["sample_count"], 16)
+    return packet_hole(gap, left, right)
+
+
+def packet_hole(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bool:
+    """包时钟已证明的音频空洞与登记缺口相交时，按该空洞投影。"""
+    if (
+        gap.reason not in ("MEDIA_GAP", "MEDIA_DISCONTINUITY")
+        or gap.precision != "PTS"
+        or gap.end_ms is None
+        or gap.end_ms - gap.start_ms < 1000
+        or left.run_id != right.run_id
+        or left.sequence_no + 1 != right.sequence_no
+        or right.start_ms <= left.end_ms
+        or gap.start_ms >= right.start_ms
+        or gap.end_ms <= left.end_ms
+    ):
+        return False
+    left_end = _packet_clock(left)
+    right_end = _packet_clock(right)
+    if left_end is None or right_end is None:
+        return False
+    measured = (right_end - left_end) * 1000 - Fraction(right.source_pts["sample_count"], 16)
     return measured > 0 and abs(measured - (right.start_ms - left.end_ms)) <= 5
+
+
+def adjacent_pcm_join(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bool:
+    """视频 5 毫秒切片差若落在两片连续 PCM 接头上，逐字稿不按该缺口切开。"""
+    if (
+        gap.reason != "MEDIA_GAP"
+        or gap.precision != "PTS"
+        or gap.end_ms is None
+        or not 0 < gap.end_ms - gap.start_ms <= 5
+        or left.run_id != right.run_id
+        or left.sequence_no + 1 != right.sequence_no
+        or left.end_ms != right.start_ms
+        or left.start_ms > gap.start_ms
+        or right.end_ms < gap.end_ms
+    ):
+        return False
+    left_end = _packet_clock(left)
+    right_end = _packet_clock(right)
+    if left_end is None or right_end is None:
+        return False
+    measured = (right_end - left_end) * 1000 - Fraction(right.source_pts["sample_count"], 16)
+    return abs(measured) <= 5
 
 
 async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> list[RecordingGap]:
@@ -182,6 +225,12 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
         for (run, seq), left in video.items()
         if (right := video.get((run, seq + 1))) is not None
     }
+    by_seq = {(p.run_id, p.sequence_no): p for p in audio}
+    continuous = [
+        (p, q)
+        for (run, seq), p in by_seq.items()
+        if (q := by_seq.get((run, seq + 1))) is not None and q.start_ms == p.end_ms
+    ]
     ignored = {
         g.id
         for g in small
@@ -190,8 +239,8 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
             and any(video_boundary(g, *boundaries[g.start_ms], piece) for piece in audio)
         )
         or any(audio_join_boundary(g, joins, piece) for piece in audio)
+        or any(adjacent_pcm_join(g, left, right) for left, right in continuous)
     } | {g.id for g in covered if any(pcm_covered_gap(g, piece) for piece in audio)}
-    by_seq = {(p.run_id, p.sequence_no): p for p in audio}
     adjacent = [
         (p, q)
         for (run, seq), p in by_seq.items()
@@ -199,7 +248,7 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
     ]
     projected = {}
     for gap in large:
-        matches = [(a, b) for a, b in adjacent if packet_gap(gap, a, b)]
+        matches = [(a, b) for a, b in adjacent if packet_hole(gap, a, b)]
         if len(matches) == 1:
             a, b = matches[0]
             # 不修改 ORM 原行。录像、封存和回放仍使用原始记录。
