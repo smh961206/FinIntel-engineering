@@ -849,13 +849,17 @@ class DouyinScan:
             if not self.current_verification(frame, document):
                 continue
             title = frame.get_by_text(CHALLENGE_TITLE).filter(visible=True)
+            widget = frame.locator(
+                "canvas,[role=slider],img[id*=captcha],img[class*=captcha]"
+            ).first
             try:
-                if not await title.count():
+                challenge = title if await title.count() else widget
+                if not await challenge.count():
                     continue
                 owner = await frame.frame_element()
                 try:
                     if await owner.is_visible() and self.current_verification(frame, document):
-                        candidates.append((frame, title))
+                        candidates.append((frame, challenge))
                 finally:
                     await owner.dispose()
             except Error:

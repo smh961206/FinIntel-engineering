@@ -6,6 +6,14 @@ import { useSession } from "../session/SessionProvider";
 import { ManualArea } from "./ManualArea";
 import { Dialog, DialogContent, DialogHeader, DialogBody, DialogTitle } from "./ui/dialog";
 
+const HIDDEN_CLAIM_MS = 2000;
+
+function newLease() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 export function DouyinVerification() {
   const { csrfToken } = useSession();
   const [current, setCurrent] = useState<{ id: string; lease: string }>();
@@ -20,6 +28,16 @@ export function DouyinVerification() {
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number | undefined;
+    let pendingId: string | undefined;
+    let hiddenSince: number | undefined;
+    function claim(id: string) {
+      pendingId = undefined;
+      hiddenSince = undefined;
+      setCurrent({ id, lease: newLease() });
+    }
+    function onVisible() {
+      if (document.visibilityState === "visible" && pendingId) claim(pendingId);
+    }
     async function wait() {
       try {
         const { data } = await api.GET("/auth-sessions/verification", {
@@ -28,23 +46,32 @@ export function DouyinVerification() {
         });
         if (signal.aborted) return;
         if (data?.handoff_required && data.platform === "douyin" && data.state === "pending") {
+          pendingId = data.id;
           if (document.visibilityState === "visible") {
-            const lease = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
-              b.toString(16).padStart(2, "0"),
-            ).join("");
-            setCurrent({ id: data.id, lease });
+            claim(data.id);
             return;
           }
+          hiddenSince ??= Date.now();
+          // 可见标签优先领取。若本页持续在后台，仍领取并保留弹窗，避免验证窗口期空过。
+          if (Date.now() - hiddenSince >= HIDDEN_CLAIM_MS) {
+            claim(data.id);
+            return;
+          }
+        } else {
+          pendingId = undefined;
+          hiddenSince = undefined;
         }
-        timer = window.setTimeout(() => void wait(), data ? 1500 : 250);
+        timer = window.setTimeout(() => void wait(), 250);
       } catch {
         if (!signal.aborted) timer = window.setTimeout(() => void wait(), 5000);
       }
     }
+    document.addEventListener("visibilitychange", onVisible);
     void wait();
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [current]);
 

@@ -12,10 +12,22 @@ from playwright.async_api import Browser
 
 from finintel.auth.browser import identity_diagnostic
 from finintel.auth.douyin_scan import LOGIN, InvalidObservation
-from finintel.auth.douyin_session import ENTER, SELF, DouyinSession
+from finintel.auth.douyin_session import (
+    ENTER,
+    SELF,
+    DouyinSession,
+    challenge_deadline,
+    open_official_challenge,
+)
 from finintel.auth.live_endpoints import REFERER
 from finintel.auth.platform_sessions import Unauthorized
-from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
+from finintel.auth.poll_errors import (
+    EnterUnavailable,
+    Limited,
+    PollTemporary,
+    VerificationStopped,
+    verification_detail,
+)
 
 
 class ReusedProfile:
@@ -203,3 +215,23 @@ def test_identity_read_retries_one_missing_response(
         assert f"douyin_identity stage=retry reason={reason}" in caplog.text
 
     asyncio.run(exercise())
+
+
+def test_challenge_deadline_waits_for_controls_after_verify_signal() -> None:
+    assert challenge_deadline(10.0, 12.0) == 20.0
+    assert challenge_deadline(10.0, 25.0) == 25.0
+
+
+def test_identity_homepage_reopens_official_challenge_when_controls_missing() -> None:
+    assert open_official_challenge(blocked=True, resumed=False, allow_home=True)
+    assert not open_official_challenge(blocked=True, resumed=True, allow_home=True)
+    assert not open_official_challenge(blocked=True, resumed=False, allow_home=False)
+    assert not open_official_challenge(blocked=False, resumed=False, allow_home=True)
+
+
+def test_verification_detail_uses_fixed_codes() -> None:
+    assert verification_detail(VerificationStopped("未出现可操作的抖音验证控件")) == (
+        "controls_missing"
+    )
+    assert verification_detail(VerificationStopped("本人验证未完成")) == "incomplete"
+    assert verification_detail(VerificationStopped("private")) == "stopped"

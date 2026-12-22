@@ -522,7 +522,7 @@ def command_timeout(cmd: Command | Bind | Refresh | Avatar) -> int:
     if isinstance(cmd, (Bind, Refresh, Avatar)) or (
         cmd.action in ("start", "recheck") and cmd.platform == "douyin"
     ):
-        return 110
+        return 150
     return 25
 
 

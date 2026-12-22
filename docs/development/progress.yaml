@@ -1,4 +1,24 @@
 version: '2.25'
+douyin_verify_handoff_199:
+  scope: ADR-199。继续修复验证窗未出现的相邻场景：后台页领取、无标题验证控件、交接后等待原响应。
+  status: implemented_pending_deploy
+  evidence: 用户要求继续收口同类场景。
+  checks:
+    - backend 下 Ruff、格式检查与 mypy 覆盖 `douyin_scan.py`、`douyin_session.py` 和 `scripts/m101_native_browser.py`，退出 0。
+    - `pytest -q tests/test_douyin_identity.py` 18 项通过，退出 0。
+    - `scripts/m101_native_browser.py` 退出 0。身份验证首页改为无标题控件后仍完成交接。
+    - Web 下 Prettier、ESLint、`tsc --noEmit` 退出 0；`vitest run src/components/DouyinVerification.test.tsx` 2 项通过。
+  remaining: 未部署到 finintel-demo。真实平台再次自然触发本人验证仍待观察。无数据库迁移。
+douyin_identity_verify_handoff_198:
+  scope: ADR-198。修复抖音身份复核判定本人验证后未弹出验证窗。
+  status: implemented_pending_deploy
+  evidence: 2026-12-22 12:12 身份复核记为 VERIFY，用户确认未出现「抖音安全验证」；13:48 同凭证验证交接成功并恢复 VALID。
+  checks:
+    - backend 下 `uv run --offline --frozen ruff check` 与 `ruff format --check` 覆盖本次 Python 文件，退出 0。
+    - `MYPYPATH=tests:../scripts uv run --offline --frozen mypy` 覆盖本次 6 个文件，退出 0。
+    - `uv run --offline --frozen --extra browser python -B -m pytest -q tests/test_douyin_identity.py tests/test_identity_recovery.py`，46 项通过，退出 0。
+    - `PYTHONPATH=tests MYPYPATH=tests:../scripts uv run --offline --isolated --frozen --extra browser python ../scripts/m101_native_browser.py` 退出 0。合成站点覆盖身份接口要求验证、首次首页无控件、再次打开官方首页后交接并恢复 VALID。
+  remaining: 未部署到 finintel-demo。真实平台再次自然触发本人验证仍待观察。无数据库迁移。
 live_closeout_195:
   scope: M1-02、M1-03、M1-04、M1-07，见 M1-03/closeout-20261221.md。
   status: partial_success

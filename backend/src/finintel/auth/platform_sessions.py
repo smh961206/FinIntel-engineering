@@ -17,11 +17,17 @@ from sqlalchemy import text
 
 from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
-from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
+from finintel.auth.poll_errors import (
+    Limited,
+    PollTemporary,
+    VerificationStopped,
+    verification_detail,
+)
 from finintel.db.session import Database
 from finintel.secret_store.crypto import CredentialDecryptionError
 
 RECORDING_GRACE_SECONDS = 120
+DOUYIN_IDENTITY_TIMEOUT = 140
 
 # 排队和人工操作可能跨过授权变更。只传播复核函数，不传播明文凭据。
 douyin_guard: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
@@ -195,7 +201,7 @@ class PlatformSessions:
         for attempt in range(attempts):
             retry = attempt + 1 < attempts
             try:
-                async with asyncio.timeout(100 if platform == "douyin" else 20):
+                async with asyncio.timeout(DOUYIN_IDENTITY_TIMEOUT if platform == "douyin" else 20):
                     result = await self._adapter.verify(platform, state)
             except Unauthorized:
                 return Verdict.EXPIRED, None
@@ -404,6 +410,11 @@ class PlatformSessions:
                 if isinstance(exc, Limited):
                     error = SessionBlocked("LIMITED", platform=platform, retry_after=exc.delay)
                 elif isinstance(exc, VerificationStopped):
+                    logging.getLogger(__name__).warning(
+                        "identity_verify platform=%s outcome=verify detail=%s",
+                        platform,
+                        verification_detail(exc),
+                    )
                     error = SessionBlocked("VERIFY", platform=platform)
                 else:
                     error = SessionBlocked("UNKNOWN", platform=platform, diagnostic=exc.reason)

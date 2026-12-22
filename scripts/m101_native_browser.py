@@ -32,6 +32,7 @@ from m101_certificate import server_context
 
 SITE_HOSTS = {"www.douyin.com", "static.invalid", "tests-fixture.bytedance.com"}
 VERIFY_ID = hashlib.sha256(b"tests-fixture.bytedance.com/verifycenter/captcha/v2").hexdigest()
+IDENTITY = {"challenge": False}
 PANEL = """<!doctype html><meta charset="utf-8"><body style="margin:0">
 <section style="width:380px;height:384px;position:relative;background:white">
 <div>请完成下列验证</div><canvas width="280" height="160"></canvas>
@@ -81,16 +82,23 @@ async def endpoint(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -
             else:
                 mime += "\r\nSet-Cookie: challenge=1; Path=/; Secure"
                 data = '{"verify_required":true}'
+        elif path == "/" and b"passed=1" in head and b"sessionid=fixture" in head:
+            data = "<script>fetch('/aweme/v1/web/user/profile/self/')</script>"
         elif path == "/" and b"challenge=1" in head:
-            data = HTML.replace(
+            page = HTML.replace(
                 "panel.remove(); refresh();",
                 "document.cookie='passed=1; Secure; Path=/'; panel.remove();",
             )
+            data = page.replace("<div>请完成下列验证</div>", "") if IDENTITY["challenge"] else page
         elif path == "/" and b"sessionid=fixture" in head:
             data = "<script>fetch('/aweme/v1/web/user/profile/self/')</script>"
         elif path == "/aweme/v1/web/user/profile/self/" and b"sessionid=fixture" in head:
             mime = "application/json"
-            data = json.dumps({"status_code": 0, "user": {"uid": "123", "sec_uid": "fixture"}})
+            if IDENTITY["challenge"] and b"passed=1" not in head:
+                mime += "\r\nSet-Cookie: challenge=1; Path=/; Secure"
+                data = '{"verify_required":true}'
+            else:
+                data = json.dumps({"status_code": 0, "user": {"uid": "123", "sec_uid": "fixture"}})
         elif path == "/user/fixture" and b"sessionid=fixture" in head:
             data = HTML.replace(
                 "panel.remove(); refresh();",
@@ -330,7 +338,7 @@ async def main() -> None:
                             adapter.scan("douyin", ScanOutput(images.append, manual))
                         )
                         try:
-                            async with asyncio.timeout(25):
+                            async with asyncio.timeout(90):
                                 await click_fixture_refresh(manual, task)
                                 while not images:
                                     if task.done():
@@ -364,8 +372,9 @@ async def main() -> None:
                                 state = await task
                                 assert b"static.invalid" not in state
                                 assert await adapter.verify("douyin", state) == Verdict.VALID
-                                assert adapter.douyin.account.context is page.context
-                                assert not page.context.pages
+                                account_context = adapter.douyin.account.context
+                                assert account_context
+                                assert not account_context.pages
                                 access = adapter.douyin.verification
                                 read = asyncio.create_task(
                                     adapter._douyin_profile("fixture", state)
@@ -379,7 +388,8 @@ async def main() -> None:
                                 await asyncio.sleep(0.05)
                                 assert not duplicate.done()
                                 assert not other.done()
-                                assert len(page.context.pages) == 1
+                                assert adapter.douyin.account.context
+                                assert len(adapter.douyin.account.context.pages) == 1
                                 owner = Binding(owner=uuid4(), proof="d" * 64)
                                 handoff = access.access(access.id, owner, claim=True)
                                 await click_fixture_refresh(handoff, read)
@@ -391,15 +401,51 @@ async def main() -> None:
                                 recovery = asyncio.create_task(
                                     adapter.douyin.read(state, LOGIN + "read-fixture")
                                 )
-                                await asyncio.wait_for(access.available.wait(), 6)
+                                await asyncio.wait_for(access.available.wait(), 25)
                                 assert access.id
                                 second = access.access(access.id, owner, claim=True)
                                 await click_fixture_refresh(second, recovery)
                                 assert await recovery == {"status_code": 0}
                                 assert not access.id
-                                assert not page.context.pages
-                                assert adapter.douyin.account.context is page.context
+                                assert adapter.douyin.account.context
+                                assert not adapter.douyin.account.context.pages
+                                # 身份复核首页首次没有验证控件时，必须再打开官方首页并交接。
+                                IDENTITY["challenge"] = True
+                                if adapter.douyin.account.context:
+                                    await adapter.douyin.account.context.clear_cookies()
+                                    await adapter.douyin.account.context.add_cookies(
+                                        [
+                                            {
+                                                "name": "sessionid",
+                                                "value": "fixture",
+                                                "url": "https://www.douyin.com/",
+                                            }
+                                        ]
+                                    )
+                                identity = asyncio.create_task(adapter.verify("douyin", state))
+                                available = asyncio.create_task(access.available.wait())
+                                done, _ = await asyncio.wait(
+                                    {identity, available},
+                                    timeout=25,
+                                    return_when=asyncio.FIRST_COMPLETED,
+                                )
+                                if available not in done:
+                                    available.cancel()
+                                    outcome: object = "pending"
+                                    if identity.done():
+                                        try:
+                                            outcome = identity.result()
+                                        except Exception as exc:
+                                            outcome = type(exc).__name__
+                                    raise AssertionError(f"身份复核未发起验证交接: {outcome}")
+                                assert access.id
+                                claimed = access.access(access.id, owner, claim=True)
+                                await click_fixture_refresh(claimed, identity)
+                                assert await identity == Verdict.VALID
+                                assert not access.id
+                                IDENTITY["challenge"] = False
                         except BaseException:
+                            IDENTITY["challenge"] = False
                             await adapter.douyin.reset()
                             raise
                         finally:
@@ -410,7 +456,7 @@ async def main() -> None:
                         guest = adapter.douyin.guest.context
                         assert guest
                         assert not guest.pages
-                        assert guest is not page.context
+                        assert guest is not adapter.douyin.account.context
                         failure = Path(directory) / "failure-trace"
                         failure.mkdir(mode=0o700)
                         (failure / "failure").touch()

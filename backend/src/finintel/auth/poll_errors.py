@@ -8,6 +8,19 @@ class VerificationStopped(OSError):
     pass
 
 
+VERIFY_DETAILS = {
+    "本人验证未完成": "incomplete",
+    "抖音再次要求本人验证": "repeated",
+    "未出现可操作的抖音验证控件": "controls_missing",
+    "抖音未提供可操作的验证页面": "page_missing",
+    "抖音未返回业务结果": "no_result",
+}
+
+
+def verification_detail(error: BaseException) -> str:
+    return VERIFY_DETAILS.get(str(error), "stopped")
+
+
 POLL_TEMPORARY_REASONS = frozenset(
     {"NAV_TIMEOUT", "SERVER_ERROR", "NETWORK_INTERRUPTED", "NO_RESPONSE"}
 )

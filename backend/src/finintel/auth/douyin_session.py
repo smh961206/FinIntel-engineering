@@ -26,6 +26,18 @@ type Document = dict[str, object]
 type SharedRead = Document | Callable[[], Exception] | None
 ENTER = ENTER_ENDPOINT
 SELF = LOGIN + "aweme/v1/web/user/profile/self/"
+# 官网可能先返回验证提示，随后才挂载可操作控件。
+CHALLENGE_RENDER_SECONDS = 10.0
+
+
+def challenge_deadline(now: float, deadline: float) -> float:
+    """验证提示出现后，给当前页足够时间挂载可操作控件。"""
+    return max(deadline, now + CHALLENGE_RENDER_SECONDS)
+
+
+def open_official_challenge(*, blocked: bool, resumed: bool, allow_home: bool) -> bool:
+    """当前页没有可操作控件时，允许再打开一次官方首页查找验证。"""
+    return blocked and allow_home and not resumed
 
 
 def douyin_state(state: bytes) -> bytes:
@@ -435,17 +447,18 @@ class DouyinSession:
             # 保留提前收到的响应。页面就绪后给足 20 秒，慢资源不能无限延后截止点。
             deadline = loop.time() + (26 if enter else 15)
             while loop.time() < deadline:
-                if enter and not resumed and ready_at is not None:
+                if enter and not resumed and not blocked and ready_at is not None:
                     deadline = min(deadline, ready_at + 20)
                 observer.check_page()
                 if not observer.pending and await observer.challenge_target():
                     if resumed or not allow_home:
                         raise VerificationStopped("抖音再次要求本人验证")
                     results.clear()
+                    logging.getLogger(__name__).warning("douyin_verify stage=handoff")
                     await self._handoff(observer)
                     resumed = True
                     blocked = False
-                    deadline = loop.time() + 3
+                    deadline = loop.time() + 10
                     continue
                 if results and not observer.pending:
                     current = results.pop()
@@ -453,7 +466,7 @@ class DouyinSession:
                         raise Limited(current.headers.get("retry-after"))
                     if current.headers.get("x-vc-bdturing-parameters"):
                         blocked = True
-                        deadline = min(deadline, loop.time() + 3)
+                        deadline = challenge_deadline(loop.time(), deadline)
                         continue
                     if current.status == 401:
                         raise Unauthorized
@@ -497,7 +510,7 @@ class DouyinSession:
                     if verification_required(payload):
                         # 官网可能先返回接口提示，随后再挂载验证控件。
                         blocked = True
-                        deadline = min(deadline, loop.time() + 3)
+                        deadline = challenge_deadline(loop.time(), deadline)
                     elif current.status == 200 or (enter and 200 <= current.status < 300):
                         return payload
                     else:
@@ -513,9 +526,11 @@ class DouyinSession:
             had_results = bool(results)
             await page.close()
         if blocked:
-            if url == LOGIN or resumed or not allow_home:
+            if not open_official_challenge(blocked=blocked, resumed=resumed, allow_home=allow_home):
                 raise VerificationStopped("未出现可操作的抖音验证控件")
-            # 不使用接口内的地址或票据。只在相同上下文查看官方首页。
+            # 身份复核本身就在首页。首次页面可能早于验证 Cookie 或控件挂载，
+            # 因此即使当前地址已是官方首页，也再打开一次固定首页查找可操作验证。
+            logging.getLogger(__name__).warning("douyin_verify stage=homepage")
             await self._check(epoch)
             await self._official_challenge(ctx)
         elif not resumed:
@@ -537,9 +552,11 @@ class DouyinSession:
             while asyncio.get_running_loop().time() < end:
                 observer.check_page()
                 if not observer.pending and await observer.challenge_target():
+                    logging.getLogger(__name__).warning("douyin_verify stage=handoff")
                     await self._handoff(observer)
                     return
                 await asyncio.sleep(0.15)
+            logging.getLogger(__name__).warning("douyin_verify stage=page_missing")
             raise VerificationStopped("抖音未提供可操作的验证页面")
         finally:
             await page.close()
