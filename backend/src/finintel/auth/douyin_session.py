@@ -10,7 +10,15 @@ from copy import deepcopy
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from playwright.async_api import Browser, BrowserContext, Error, Response, Route, StorageState
+from playwright.async_api import (
+    Browser,
+    BrowserContext,
+    Error,
+    Response,
+    Route,
+    StorageState,
+)
+from playwright.async_api import Request as BrowserRequest
 from playwright.async_api import TimeoutError as BrowserTimeout
 
 from finintel.auth.douyin_scan import LOGIN, DouyinScan, InvalidObservation
@@ -28,6 +36,59 @@ ENTER = ENTER_ENDPOINT
 SELF = LOGIN + "aweme/v1/web/user/profile/self/"
 # 官网可能先返回验证提示，随后才挂载可操作控件。
 CHALLENGE_RENDER_SECONDS = 10.0
+# 身份首页脚本启动可能晚于旧的 15 秒观察窗；仍短于 140 秒总时限。
+IDENTITY_OBSERVE_SECONDS = 26.0
+IDENTITY_PENDING_SECONDS = 10.0
+IDENTITY_FETCH_SECONDS = 10.0
+IDENTITY_FETCH = (
+    "() => {"
+    " const query = new URLSearchParams({"
+    ' device_platform: "webapp", aid: "6383", channel: "channel_pc_web",'
+    ' publish_video_strategy_type: "2", pc_client_type: "1",'
+    ' version_code: "170400", version_name: "17.4.0", cookie_enabled: "true",'
+    ' platform: "PC"'
+    " });"
+    ' return fetch("/aweme/v1/web/user/profile/self/?" + query.toString(),'
+    ' {credentials: "same-origin", redirect: "error"});'
+    " }"
+)
+
+
+def same_read_target(actual: str, expected: str) -> bool:
+    """只比较官方只读目标的来源和路径，忽略查询串和末尾斜线差异。"""
+    left, right = urlsplit(actual), urlsplit(expected)
+    return (
+        left.scheme == right.scheme
+        and left.netloc == right.netloc
+        and left.path.rstrip("/") == right.path.rstrip("/")
+    )
+
+
+def observe_seconds(*, enter: bool, identity: bool) -> float:
+    return IDENTITY_OBSERVE_SECONDS if enter or identity else 15.0
+
+
+def is_identity_endpoint(endpoint: str | None) -> bool:
+    """身份复核只认官方 profile/self 路径。"""
+    if not endpoint:
+        return False
+    return urlsplit(endpoint).path.rstrip("/") == "/aweme/v1/web/user/profile/self"
+
+
+def identity_payload_ready(payload: Document) -> bool:
+    """补读结果必须带齐登录用户，避免把缺参业务码当成身份结论。"""
+    if verification_required(payload):
+        return True
+    if payload.get("status_code") != 0:
+        return False
+    user = payload.get("user")
+    if not isinstance(user, dict):
+        data = payload.get("data")
+        user = data.get("user") if isinstance(data, dict) else None
+    if not isinstance(user, dict):
+        return False
+    uid, sec_uid = user.get("uid"), user.get("sec_uid")
+    return isinstance(uid, str) and uid.isdecimal() and isinstance(sec_uid, str) and bool(sec_uid)
 
 
 def challenge_deadline(now: float, deadline: float) -> float:
@@ -326,18 +387,37 @@ class DouyinSession:
         results: list[Response] = []
 
         enter = endpoint == ENTER
+        identity = is_identity_endpoint(endpoint)
         sent = False
         rejected = False
+        identity_sent = False
+        identity_pending = False
         ready_at: float | None = None
 
         def ready(_: object) -> None:
             nonlocal ready_at
             ready_at = asyncio.get_running_loop().time()
 
+        def note_request(request: BrowserRequest) -> None:
+            nonlocal identity_sent, identity_pending
+            if (
+                identity
+                and request.method == "GET"
+                and request.frame == page.main_frame
+                and endpoint is not None
+                and same_read_target(request.url, endpoint)
+            ):
+                identity_sent = True
+                identity_pending = True
+
         def receive(response: Response) -> None:
-            nonlocal rejected
-            if (response.url.split("?")[0] if endpoint else response.url) != (endpoint or url):
+            nonlocal rejected, identity_pending
+            target = endpoint or url
+            matched = same_read_target(response.url, target) if endpoint else response.url == url
+            if not matched:
                 return
+            if identity:
+                identity_pending = False
             if (
                 response.request.method != "GET"
                 or response.from_service_worker
@@ -389,6 +469,8 @@ class DouyinSession:
                 await route.abort()
 
             await page.route("**/*", restrict)
+        if identity:
+            page.on("request", note_request)
         page.on("response", receive)
         loop = asyncio.get_running_loop()
         resumed = False
@@ -445,79 +527,119 @@ class DouyinSession:
                     else "ENTER_REJECTED"
                 )
             # 保留提前收到的响应。页面就绪后给足 20 秒，慢资源不能无限延后截止点。
-            deadline = loop.time() + (26 if enter else 15)
-            while loop.time() < deadline:
-                if enter and not resumed and not blocked and ready_at is not None:
-                    deadline = min(deadline, ready_at + 20)
-                observer.check_page()
-                if not observer.pending and await observer.challenge_target():
-                    if resumed or not allow_home:
-                        raise VerificationStopped("抖音再次要求本人验证")
-                    results.clear()
-                    logging.getLogger(__name__).warning("douyin_verify stage=handoff")
-                    await self._handoff(observer)
-                    resumed = True
-                    blocked = False
-                    deadline = loop.time() + 10
-                    continue
-                if results and not observer.pending:
-                    current = results.pop()
-                    if current.status == 429:
-                        raise Limited(current.headers.get("retry-after"))
-                    if current.headers.get("x-vc-bdturing-parameters"):
-                        blocked = True
-                        deadline = challenge_deadline(loop.time(), deadline)
-                        continue
-                    if current.status == 401:
-                        raise Unauthorized
-                    if (
-                        not enter
-                        and not blocked
-                        and not resumed
-                        and current.status in (502, 503, 504)
-                    ):
-                        raise PollTemporary("SERVER_ERROR")
-                    if (
-                        enter
-                        and not blocked
-                        and not resumed
-                        and allow_home
-                        and not rejected
-                        and current.status in (502, 503, 504)
-                    ):
-                        raise EnterUnavailable("ENTER_SERVER_ERROR")
-                    if (
-                        enter
-                        and current.status >= 400
-                        and not current.headers.get("content-type", "")
-                        .lower()
-                        .startswith("application/json")
-                    ):
-                        raise EnterUnavailable("ENTER_REJECTED")
-                    try:
-                        payload = await current.json()
-                    except (Error, ValueError):
-                        if enter:
-                            raise EnterUnavailable("ENTER_INVALID") from None
-                        raise
+            deadline = loop.time() + observe_seconds(enter=enter, identity=identity)
+            fetched = False
+            extended = False
+            while True:
+                while loop.time() < deadline:
+                    if enter and not resumed and not blocked and ready_at is not None:
+                        deadline = min(deadline, ready_at + 20)
                     observer.check_page()
-                    if observer.pending or await observer.challenge_target():
+                    if not observer.pending and await observer.challenge_target():
+                        if resumed or not allow_home:
+                            raise VerificationStopped("抖音再次要求本人验证")
+                        results.clear()
+                        logging.getLogger(__name__).warning("douyin_verify stage=handoff")
+                        await self._handoff(observer)
+                        resumed = True
+                        blocked = False
+                        deadline = loop.time() + 10
                         continue
-                    if not isinstance(payload, dict):
-                        if enter:
-                            raise EnterUnavailable("ENTER_INVALID")
-                        raise OSError("抖音响应格式不符")
-                    if verification_required(payload):
-                        # 官网可能先返回接口提示，随后再挂载验证控件。
-                        blocked = True
-                        deadline = challenge_deadline(loop.time(), deadline)
-                    elif current.status == 200 or (enter and 200 <= current.status < 300):
-                        return payload
-                    else:
-                        if enter:
+                    if results and not observer.pending:
+                        current = results.pop()
+                        if current.status == 429:
+                            raise Limited(current.headers.get("retry-after"))
+                        if current.headers.get("x-vc-bdturing-parameters"):
+                            blocked = True
+                            deadline = challenge_deadline(loop.time(), deadline)
+                            continue
+                        if current.status == 401:
+                            raise Unauthorized
+                        if (
+                            not enter
+                            and not blocked
+                            and not resumed
+                            and current.status in (502, 503, 504)
+                        ):
+                            raise PollTemporary("SERVER_ERROR")
+                        if (
+                            enter
+                            and not blocked
+                            and not resumed
+                            and allow_home
+                            and not rejected
+                            and current.status in (502, 503, 504)
+                        ):
+                            raise EnterUnavailable("ENTER_SERVER_ERROR")
+                        if (
+                            enter
+                            and current.status >= 400
+                            and not current.headers.get("content-type", "")
+                            .lower()
+                            .startswith("application/json")
+                        ):
                             raise EnterUnavailable("ENTER_REJECTED")
-                        raise OSError("抖音业务请求失败")
-                await asyncio.sleep(0.15)
+                        try:
+                            payload = await current.json()
+                        except (Error, ValueError):
+                            if enter:
+                                raise EnterUnavailable("ENTER_INVALID") from None
+                            raise
+                        observer.check_page()
+                        if observer.pending or await observer.challenge_target():
+                            continue
+                        if not isinstance(payload, dict):
+                            if enter:
+                                raise EnterUnavailable("ENTER_INVALID")
+                            raise OSError("抖音响应格式不符")
+                        if verification_required(payload):
+                            # 官网可能先返回接口提示，随后再挂载验证控件。
+                            blocked = True
+                            deadline = challenge_deadline(loop.time(), deadline)
+                        elif current.status == 200 or (enter and 200 <= current.status < 300):
+                            if identity and fetched and not identity_payload_ready(payload):
+                                logging.getLogger(__name__).warning(
+                                    "douyin_identity stage=page_fetch_rejected"
+                                )
+                                continue
+                            return payload
+                        else:
+                            if enter:
+                                raise EnterUnavailable("ENTER_REJECTED")
+                            raise OSError("抖音业务请求失败")
+                    await asyncio.sleep(0.15)
+                if (
+                    identity
+                    and identity_pending
+                    and not extended
+                    and not results
+                    and not blocked
+                    and not resumed
+                    and not observer.invalid
+                ):
+                    extended = True
+                    logging.getLogger(__name__).warning("douyin_identity stage=request_pending")
+                    deadline = loop.time() + IDENTITY_PENDING_SECONDS
+                    continue
+                if (
+                    identity
+                    and not fetched
+                    and not results
+                    and not blocked
+                    and not resumed
+                    and not observer.invalid
+                ):
+                    fetched = True
+                    logging.getLogger(__name__).warning(
+                        "douyin_identity stage=%s",
+                        "no_request" if not identity_sent else "no_response",
+                    )
+                    logging.getLogger(__name__).warning("douyin_identity stage=page_fetch")
+                    with suppress(Error):
+                        await page.evaluate(IDENTITY_FETCH)
+                    deadline = loop.time() + IDENTITY_FETCH_SECONDS
+                    continue
+                break
         finally:
             # 主动关页也会触发 close 监听器。先保存页面真实状态，避免把本地主动关闭
             # 误分类成平台要求验证或无法确认页面。
@@ -539,6 +661,8 @@ class DouyinSession:
                     raise EnterUnavailable("ENTER_MISMATCH")
                 raise EnterUnavailable("ENTER_NO_RESPONSE" if sent else "ENTER_NOT_SENT")
             if not invalid_before_close and not had_results:
+                if identity and rejected:
+                    raise InvalidObservation("response_rejected")
                 raise PollTemporary("NO_RESPONSE")
             raise InvalidObservation(first_failure_before_close or "response_pending")
         return None

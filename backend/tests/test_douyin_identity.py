@@ -14,10 +14,18 @@ from finintel.auth.browser import identity_diagnostic
 from finintel.auth.douyin_scan import LOGIN, InvalidObservation
 from finintel.auth.douyin_session import (
     ENTER,
+    IDENTITY_FETCH,
+    IDENTITY_FETCH_SECONDS,
+    IDENTITY_OBSERVE_SECONDS,
+    IDENTITY_PENDING_SECONDS,
     SELF,
     DouyinSession,
     challenge_deadline,
+    identity_payload_ready,
+    is_identity_endpoint,
+    observe_seconds,
     open_official_challenge,
+    same_read_target,
 )
 from finintel.auth.live_endpoints import REFERER
 from finintel.auth.platform_sessions import Unauthorized
@@ -235,3 +243,32 @@ def test_verification_detail_uses_fixed_codes() -> None:
     )
     assert verification_detail(VerificationStopped("本人验证未完成")) == "incomplete"
     assert verification_detail(VerificationStopped("private")) == "stopped"
+
+
+def test_identity_observe_window_covers_slow_homepage() -> None:
+    assert observe_seconds(enter=False, identity=True) == IDENTITY_OBSERVE_SECONDS
+    assert IDENTITY_OBSERVE_SECONDS == 26.0
+    assert IDENTITY_PENDING_SECONDS == 10.0
+    assert IDENTITY_FETCH_SECONDS == 10.0
+    assert observe_seconds(enter=True, identity=False) == 26.0
+    assert observe_seconds(enter=False, identity=False) == 15.0
+    assert IDENTITY_OBSERVE_SECONDS + IDENTITY_PENDING_SECONDS + IDENTITY_FETCH_SECONDS < 140
+
+
+def test_same_read_target_ignores_query_and_trailing_slash() -> None:
+    assert same_read_target(SELF + "?device=1", SELF)
+    assert same_read_target(SELF.rstrip("/"), SELF)
+    assert not same_read_target(SELF.replace("www.douyin.com", "evil.example"), SELF)
+    assert not same_read_target(LOGIN + "aweme/v1/web/user/profile/other/", SELF)
+    assert is_identity_endpoint(SELF)
+    assert is_identity_endpoint(SELF.rstrip("/"))
+    assert not is_identity_endpoint(LOGIN + "aweme/v1/web/user/profile/other/")
+    assert not is_identity_endpoint(None)
+    assert "/aweme/v1/web/user/profile/self/" in IDENTITY_FETCH
+    assert "same-origin" in IDENTITY_FETCH
+    assert "redirect" in IDENTITY_FETCH
+    assert "aid" in IDENTITY_FETCH
+    assert "6383" in IDENTITY_FETCH
+    assert identity_payload_ready({"status_code": 0, "user": {"uid": "123", "sec_uid": "fixture"}})
+    assert not identity_payload_ready({"status_code": 8, "user": {"uid": "123", "sec_uid": "x"}})
+    assert not identity_payload_ready({"status_code": 0})
