@@ -103,7 +103,7 @@ V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券�
 
 ## 目录取消单一分类（2026-12-22，ADR-209）
 
-用户确认当前业务模板同属受控试用，目录不再显示这一层分类。可见模板只属于一类接入状态时直接列出；同时存在受控试用和离线接入时仍按分组展示。模板详情继续显示接入状态。无数据库迁移，未部署。
+用户确认当前业务模板同属受控试用，目录不再显示这一层分类。可见模板只属于一类接入状态时直接列出；同时存在受控试用和离线接入时仍按分组展示。模板详情继续显示接入状态。无数据库迁移。提交 9a65afb8 后仅更新 API 与 Web。
 
 | 命令 | 结果 |
 |---|---|
@@ -114,7 +114,7 @@ V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券�
 
 ## 执行日志收起密度（2026-12-22，ADR-208）
 
-用户确认执行日志收起态改为两行，并将「查看任务」移到展开详情。收起时任务列第一行展示任务中文名、内容标题和博主，第二行展示短编号。展开后仍可查看供应商、结束时间和编译文本，并进入任务详情。评测历史保持展开后提供「查看任务」。无数据库迁移，未部署。
+用户确认执行日志收起态改为两行，并将「查看任务」移到展开详情。收起时任务列第一行展示任务中文名、内容标题和博主，第二行展示短编号。展开后仍可查看供应商、结束时间和编译文本，并进入任务详情。评测历史保持展开后提供「查看任务」。无数据库迁移。提交 9a65afb8 后仅更新 API 与 Web。登录后 PT-003 收起态无「查看任务」，展开后进入对应任务详情。
 
 | 命令 | 结果 |
 |---|---|
@@ -123,4 +123,4 @@ V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券�
 | 临时构建后 `PROMPTS_WEB_DIST=... python apps/web/scripts/test_prompts_browser.py` | 1440、1280、820、390、320 五种宽度通过，退出 0 |
 | 本地预览对接当前 API，打开 PT-010 执行日志 | 收起态两行且无「查看任务」；展开后进入对应任务详情。390 宽度卡片布局可用 |
 
-下列检查退出 0。前端运行 `pnpm api:check`、`pnpm typecheck`、`pnpm run build`、变更文件 ESLint 及 `pnpm exec vitest run --testTimeout=20000 --no-file-parallelism src/pages/SummaryHistory.test.tsx src/pages/Prompt*.test.tsx`，17 项通过。后端 Ruff、mypy 以及 `python -m pytest -q tests/test_{ai_prompts,scene_routing,summary_edition,summary_stages,openapi_contract}.py`，34 项通过。临时 PG17 使用 `python -m pytest -q --tb=short -m integration`，test_analysis_pipeline 和 test_transcript_final 共 6 项通过，首次未设置 M301_PROMPT_TEST_DSN 跳过的 test_prompt_admin 和 test_prompt_review 已另起临时库重跑，2 项通过。AI 契约、运行时静态检查和 OpenAPI 3.1.1 校验通过。未部署，未验证登录后线上页面、真实模型 A/B 或发布回滚。
+下列检查退出 0。前端运行 `pnpm api:check`、`pnpm typecheck`、`pnpm run build`、变更文件 ESLint 及 `pnpm exec vitest run --testTimeout=20000 --no-file-parallelism src/pages/SummaryHistory.test.tsx src/pages/Prompt*.test.tsx`，17 项通过。后端 Ruff、mypy 以及 `python -m pytest -q tests/test_{ai_prompts,scene_routing,summary_edition,summary_stages,openapi_contract}.py`，34 项通过。临时 PG17 使用 `python -m pytest -q --tb=short -m integration`，test_analysis_pipeline 和 test_transcript_final 共 6 项通过，首次未设置 M301_PROMPT_TEST_DSN 跳过的 test_prompt_admin 和 test_prompt_review 已另起临时库重跑，2 项通过。AI 契约、运行时静态检查和 OpenAPI 3.1.1 校验通过。本次工作区发布已登录核对提示词目录与执行日志；真实模型 A/B 或发布回滚未在本次执行。

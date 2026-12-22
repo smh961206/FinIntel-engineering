@@ -1,25 +1,39 @@
 version: '2.25'
+workspace_release_9a65afb8:
+  scope: 用户要求提交并部署工作区全部改动。纳入任务中心简化、博主本场结束后安排、直播处理进度与阅读骨架、ADR-208/209/210。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9a65afb8。发布目录 data/releases/workspace-9a65afb8。
+  checks:
+    - backend Ruff、格式与 mypy 覆盖本次 Python 改动，退出 0。pytest tests/test_search_filters.py tests/test_openapi_contract.py 通过 13 项。
+    - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
+    - 临时 PG17 执行 tests/integration/test_collector_credentials.py，18 项通过，退出 0。
+    - apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 退出 0。pnpm exec vitest run --maxWorkers=1 通过 38 文件 458 项，退出 0。jsdom 提示未实现 HTMLMediaElement.load，媒体能力不据此验收。
+    - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 检查全部通过，退出 0。
+    - 部署前门禁及 API、Web 每次更新前后均为 0 受保护、0 豁免，未使用本人豁免。仅以 --no-deps 更新 API 与 Web，Collector、Worker 保持原实例。七服务健康，健康接口 200，未登录 tasks/creators 401。首页与构建入口、任务/直播/提示词/博主/设置页脚本摘要一致。
+    - 登录后正式环境：任务中心失败筛选与直播处理分组可用；任务详情展示执行概况。提示词目录直列 5 个模板；PT-003 执行日志收起无「查看任务」，展开后进入 /tasks/4c59d4e8-1270-4fff-96e7-fa9124b184dd。密钥与服务页无调用账单说明链接。李大霄场次 e7bef37b 处理进度弹窗展示覆盖率。博主详情展开「本场结束后关闭直播监控 · 抖音」。
+  remaining: 无数据库迁移。回滚分别恢复 API 与 Web 的 prior 挂载。未推送远程。真实直播中处理与付费验收未在本次执行。
 task_center_simplify:
   scope: 用户要求简化任务中心状态和类型筛选，精简列表字段，并优化详情页内容与交互。状态改为全部、进行中、失败、已完成；类型按直播处理、提示词评测和模拟任务分组。列表组内突出范围、结果、时间和状态。详情去掉空原因套话，执行概况收成一块。
-  status: implemented_pending_deploy
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 9a65afb8。发布目录 data/releases/workspace-9a65afb8。
   checks:
     - backend Ruff、格式与 mypy 覆盖 api.py、service.py，退出 0。pytest tests/test_search_filters.py tests/test_openapi_contract.py 通过 13 项。
     - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
     - apps/web 下 pnpm api:check、pnpm typecheck、pnpm lint 退出 0。
-    - pnpm exec vitest run src/pages/TasksPage.test.tsx src/pages/TaskTrace.test.tsx --maxWorkers=1 通过 42 项。App 筛选恢复用例通过。App「总览日期范围」失败，与本次任务中心改动无关。
-    - 临时构建后合成 Chrome 检查任务列表和详情，覆盖 1440、1280、1024、768、390、320，退出 0。
-    - 本地预览对接当前 8080 API：列表筛选和列已简化，校对搜索可用，详情可展开更多详情。当前运行中的 API 尚未识别 states/kinds，分组状态筛选需与 API 一起发布后才生效。
-  remaining: 未提交、未部署。列表接口新增只读查询参数 states、kinds，无数据库迁移。回滚需同时恢复 Web 与 API。整场总结详情仍不展示总结正文。工作区其他未提交改动未纳入本次范围。
+    - pnpm exec vitest run --maxWorkers=1 通过 38 文件 458 项，退出 0。
+    - bash apps/web/scripts/check_ui.sh 中 tasks_browser 与 task_detail_browser 通过，退出 0。
+    - 登录后正式环境打开任务中心：状态为全部、进行中、失败、已完成；失败筛选后本页 6 条校对失败；类型可选全部直播处理。详情展示执行概况与更多详情。
+  remaining: 列表接口新增只读查询参数 states、kinds，无数据库迁移。回滚需同时恢复 Web 与 API。整场总结详情仍不展示总结正文。
 prompt_directory_flat_209:
   scope: ADR-209。提示词目录在单一接入状态时取消分组。
-  status: implemented_pending_deploy
-  evidence: 未提交、未部署。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 9a65afb8。发布目录 data/releases/workspace-9a65afb8。
   checks:
     - apps/web 下针对 PromptsPage 的 ESLint、pnpm typecheck、pnpm lint 退出 0。
     - pnpm exec vitest run src/pages/PromptsPage.test.tsx --maxWorkers=1 --testTimeout=20000 通过 9 项，退出 0。
     - 临时构建后 PROMPTS_WEB_DIST=... python apps/web/scripts/test_prompts_browser.py 覆盖 1440、1280、820、390、320，退出 0。
-    - 本地预览对接当前 API。目录直接列出 5 个模板，无「受控试用」分组。搜索 PT-025 只保留对应模板，点击后打开该模板。清空搜索后恢复 5 项。390 宽度展开目录同样为直列。
-  remaining: 无数据库迁移。未部署到当前运行实例。两类接入状态同时出现时仍保留分组。
+    - 登录后正式环境打开提示词目录：直接列出 5 个模板，无「受控试用」分组。
+  remaining: 无数据库迁移。两类接入状态同时出现时仍保留分组。
 settings_status_keys_207:
   scope: ADR-207。设置增加配置状态页，统一密钥配置，服务默认允许调用，调用范围固定为全部已授权对象，模型设置迁到提示词工程，右下角增加配置状态入口。
   status: deployed_pending_live_acceptance
@@ -36,48 +50,55 @@ settings_status_keys_207:
   remaining: 无数据库迁移。回滚分别恢复 Worker、API 与 Web 的 prior 挂载。工作区其他未提交改动未纳入本次发布。
 after_live_history_copy:
   scope: 用户要求修正博主详情「下播操作记录」语义和位置。历史改为「本场结束后的安排」，同一次预约合并显示，补上场次平台，未执行原因放在页头下，完整记录默认收起并移到平台账号下方。
-  status: implemented_pending_deploy
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 9a65afb8。发布目录 data/releases/workspace-9a65afb8。
   checks:
     - apps/web 下 pnpm api:generate、pnpm api:check、pnpm lint、pnpm typecheck 退出 0。
     - pnpm exec vitest run src/pages/CreatorsPage.test.tsx --maxWorkers=1 通过 37 项，退出 0。
     - backend Ruff 覆盖 creator_query.py、creator_models.py、test_collector_credentials.py，退出 0。mypy 覆盖上述两个源文件，退出 0。
     - scripts/validate_runtime_contracts.py 与 scripts/validate_openapi_official.py 退出 0。
     - 临时 PG17 执行 tests/integration/test_collector_credentials.py，18 项通过，退出 0。scripts/test_m101_db.sh 在 alembic downgrade m003_0001 因词库迁移拒绝降级退出 1，与本次改动无关。
-    - 临时构建后沙箱 Chrome 合成接口检查 1440 和 390：历史默认收起且位于平台账号下方，展开后显示「本场结束后关闭直播监控 · 抖音」及已安排、已执行时间；未执行时页头下显示原因。退出 0。
-  remaining: 未部署。详情接口新增只读字段 platform，无数据库迁移。回滚恢复上述前后端文件即可。工作区其他未提交改动未纳入本次范围。
+    - 登录后正式环境打开李大霄详情：平台账号下方默认收起「本场结束后的安排 · 最近 1 次」，展开后显示「本场结束后关闭直播监控 · 抖音」及已安排、已执行时间。
+  remaining: 详情接口新增只读字段 platform，无数据库迁移。回滚恢复上述前后端文件即可。
 prompt_run_log_density_208:
   scope: ADR-208。提示词执行日志收起为两行，展开后再进入任务详情。
-  status: implemented_pending_deploy
-  evidence: 未提交、未部署。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 9a65afb8。发布目录 data/releases/workspace-9a65afb8。
   checks:
     - apps/web 下针对 PromptRunsPanel 与 PromptsPage.test 的 ESLint、pnpm typecheck 退出 0。
-    - pnpm exec vitest run src/pages/PromptsPage.test.tsx --maxWorkers=1 --testTimeout=20000 通过 8 项，退出 0。
-    - pnpm lint 退出 0。
-    - 临时构建后 PROMPTS_WEB_DIST=... python apps/web/scripts/test_prompts_browser.py 覆盖 1440、1280、820、390、320，退出 0。
-    - 本地预览对接当前 API。PT-010 执行日志收起为两行且无「查看任务」；展开后出现「查看任务」，进入 /tasks/0c3f2f85-1f15-4f18-83ba-9f6aa5e31d15。失败行点击整行也可展开。390 宽度卡片布局同样可用。
-    - 全量 Vitest 38 文件中 35 通过、3 失败：LivePage 事件缺口续接、BillingPage 超时、App 总览标题。与本次执行日志改动无关。
-  remaining: 无数据库迁移。未部署到当前运行实例。
+    - pnpm exec vitest run --maxWorkers=1 通过 38 文件 458 项，退出 0。
+    - bash apps/web/scripts/check_ui.sh 中 prompts_browser 通过，退出 0。
+    - 登录后正式环境打开 PT-003 执行日志：收起态两行且无「查看任务」；展开后出现「查看任务」，进入 /tasks/4c59d4e8-1270-4fff-96e7-fa9124b184dd。
+  remaining: 无数据库迁移。
 summary_reading_skeleton:
   scope: 用户要求统一直播详情阅读区首次读取反馈。总结页签由转圈文字改为与逐字稿、时间轴相同的正文骨架。
-  status: implemented_pending_deploy
-  evidence: 未提交、未部署。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 9a65afb8。发布目录 data/releases/workspace-9a65afb8。
   checks:
     - apps/web 下对 LiveWorkbench.tsx 与 LivePage.test.tsx 执行 prettier、eslint，退出 0。
     - apps/web 下 pnpm lint 与 pnpm typecheck 退出 0。
     - pnpm exec vitest run src/pages/LivePage.test.tsx --maxWorkers=1 -t "总结读取失败|仅下播后出现总结" 通过 2 项，退出 0。
     - 合成 Chrome 拦截逐字稿、时间轴和总结请求，1440 与 390 宽度下三个页签均显示 4 条正文骨架、无转圈图标。
-    - LivePage「断线续接后遇到事件缺口」仍失败，与本次骨架改动无关。
-  remaining: 未部署到当前运行实例。总结生成中状态仍使用环形加载图标。
+    - 登录后正式环境打开李大霄场次 e7bef37b，时间轴正文已加载。首次读取骨架以合成检查为准。
+  remaining: 总结生成中状态仍使用环形加载图标。
 live_processing_dialog_ui:
   scope: 用户要求优化处理进度弹窗，阅读列表不再插入断流和录像缺口，任务提示收入处理进度弹窗。入口改为清单图标，异常显示红点，弹窗增加已登记媒体覆盖率。
-  status: implemented_pending_deploy
-  evidence: 未提交、未部署。工作区另有未完成的设置页改动。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 9a65afb8。发布目录 data/releases/workspace-9a65afb8。
   checks:
-    - apps/web 下对本次改动文件执行 eslint，退出 0。
-    - LivePage 处理进度相关 2 项通过；SummaryStatus 8 项通过，录制诊断仍显示时间轴引用覆盖 71.21%。
-    - 全量 pnpm lint 与 pnpm typecheck 因工作区其他未完成改动失败，未作为本次通过证据。
-    - 本地预览李大霄场次 e7bef37b：处理进度入口使用清单图标，整场总结部分完成时显示红点；弹窗展示已登记媒体覆盖率和阶段卡片。
-  remaining: 未部署到当前运行实例。部署前需单独处理工作区其他未提交改动，并执行录制保护门禁。
+    - apps/web 下 pnpm lint 与 pnpm typecheck 退出 0。
+    - pnpm exec vitest run --maxWorkers=1 通过 38 文件 458 项，退出 0。
+    - 登录后正式环境打开李大霄场次 e7bef37b：页头有处理进度入口；播放器保留断流和录像缺口。弹窗展示已登记媒体覆盖率，音频/转写 97.47%，校对/时间轴引用 80.62%，整场总结部分完成。
+  remaining: 无数据库迁移。回滚恢复 Web 即可。
+providers_billing_link_210:
+  scope: ADR-210。密钥与服务页不再放置调用账单入口。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 9a65afb8。发布目录 data/releases/workspace-9a65afb8。
+  checks:
+    - apps/web 下 pnpm lint、pnpm typecheck 退出 0。
+    - bash apps/web/scripts/check_ui.sh 中 external_services_browser 通过，退出 0。
+    - 登录后正式环境打开 /settings/providers：页面不再出现「真实费用汇总和逐笔调用记录在调用账单查看」。设置分区仍保留调用账单。
+  remaining: 无数据库迁移。
 billing_module_205:
   scope: ADR-202、ADR-204、ADR-205。状态栏去掉本地会话展示，任务和今日入账可进入对应页面；调用账单与调用记录独立为设置分区，记录展示任务并进入任务详情。
   status: deployed_pending_live_acceptance
