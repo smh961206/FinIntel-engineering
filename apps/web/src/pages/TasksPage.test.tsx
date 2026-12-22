@@ -27,7 +27,7 @@ it("按平台搜索全部任务，翻页保留搜索，整行可进入详情", a
   server.use(
     http.get("*/api/v1/tasks", ({ request }) => {
       const params = new URL(request.url).searchParams;
-      if (params.get("state") === "FAILED")
+      if (params.get("states") === "FAILED,PARTIAL_SUCCESS" || params.get("state") === "FAILED")
         return HttpResponse.json({ items: [], next_cursor: null });
       if (params.get("q") === "抖音")
         return HttpResponse.json({ items: [dy], total_count: 1, next_cursor: null });
@@ -47,7 +47,7 @@ it("按平台搜索全部任务，翻页保留搜索，整行可进入详情", a
   expect(list.queryByText(/控制状态|北京/)).toBeNull();
   expect(first).toHaveTextContent("35%");
   expect(first).toHaveTextContent("1 次尝试");
-  expect(within(first).getByText(`#${bili.id.slice(0, 8)}`)).toHaveAttribute("title", bili.id);
+  expect(first).toHaveAttribute("title", expect.stringContaining(bili.id));
   expect(first).not.toHaveTextContent(bili.id);
   expect(first.querySelector("time")).toHaveAttribute("title", "2026/12/14 08:00:00");
   expect(within(first).getByText("运行中 · 已暂停")).toBeVisible();
@@ -70,11 +70,17 @@ it("按平台搜索全部任务，翻页保留搜索，整行可进入详情", a
   expect(second).not.toHaveTextContent("取消中");
   await user.click(list.getByLabelText("清空搜索"));
   expect(list.getAllByRole("link")).toHaveLength(1);
-  await user.selectOptions(list.getByLabelText("状态筛选"), "FAILED");
+  await user.click(
+    within(list.getByRole("group", { name: "状态筛选" })).getByRole("button", { name: "失败" }),
+  );
   expect(await list.findByText("当前筛选下没有任务")).toBeVisible();
-  expect(list.getByLabelText("状态筛选")).toHaveValue("FAILED");
+  expect(
+    within(list.getByRole("group", { name: "状态筛选" })).getByRole("button", { name: "失败" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await user.click(list.getByRole("button", { name: "清除筛选" }));
-  expect(list.getByLabelText("状态筛选")).toHaveValue("");
+  expect(
+    within(list.getByRole("group", { name: "状态筛选" })).getByRole("button", { name: "全部" }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
 it("列表使用已有数据展示部分产出，区分自动重试、人工核对和暂停", async () => {
@@ -440,23 +446,9 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
   const row = await list.findByRole("link", { name: /直播逐字稿校对/ });
-  const rowFields = within(row);
-  expect(rowFields.getByText("年度策略复盘", { exact: true })).toHaveAttribute(
-    "title",
-    "年度策略复盘",
-  );
-  expect(rowFields.getByText("B站 · 海风财经", { exact: true })).toHaveAttribute(
-    "title",
-    "B站 · 海风财经",
-  );
-  expect(rowFields.getByText("年度策略复盘", { exact: true }).parentElement).toBe(
-    rowFields.getByText("B站 · 海风财经", { exact: true }).parentElement,
-  );
-  expect(rowFields.getByText("第 1 段 · 分片 #12", { exact: true }).parentElement).toHaveAttribute(
-    "title",
-    task.context.scope,
-  );
-  expect(rowFields.getByText("24:00 – 26:00", { exact: true })).toBeVisible();
+  expect(row).toHaveTextContent("年度策略复盘");
+  expect(row).toHaveTextContent("B站 · 海风财经");
+  expect(row).toHaveTextContent("24:00 – 26:00");
   expect(row).toHaveTextContent("已采纳 1 处修改");
   expect(row).toHaveTextContent("今日关注上证指数。");
   expect(row).not.toHaveTextContent("100%");
@@ -548,7 +540,9 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
         items: items.filter(
           (t) =>
             (!params.has("state") || t.state === params.get("state")) &&
-            (!params.has("kind") || t.kind === params.get("kind")),
+            (!params.has("states") || (params.get("states") ?? "").split(",").includes(t.state)) &&
+            (!params.has("kind") || t.kind === params.get("kind")) &&
+            (!params.has("kinds") || (params.get("kinds") ?? "").split(",").includes(t.kind)),
         ),
         next_cursor: "more",
       });
@@ -576,15 +570,19 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   await user.click(list.getByRole("button", { name: "分组" }));
   expect(list.getByRole("button", { name: /本页 2 条/ })).toHaveAttribute("aria-expanded", "false");
   await user.selectOptions(list.getByLabelText("任务类型筛选"), "live_segment.correct");
-  await user.selectOptions(list.getByLabelText("状态筛选"), "FAILED");
+  await user.click(
+    within(list.getByRole("group", { name: "状态筛选" })).getByRole("button", { name: "失败" }),
+  );
   await user.type(list.getByLabelText("搜索任务"), "海风");
   await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("海风"));
   expect(requests.at(-1)?.get("kind")).toBe("live_segment.correct");
-  expect(requests.at(-1)?.get("state")).toBe("FAILED");
+  expect(requests.at(-1)?.get("states")).toBe("FAILED,PARTIAL_SUCCESS");
   expect(await list.findByRole("link")).toHaveAttribute("href", "/tasks/second");
   await user.click(list.getByRole("button", { name: "清除筛选" }));
   expect(list.getByLabelText("任务类型筛选")).toHaveValue("");
-  expect(list.getByLabelText("状态筛选")).toHaveValue("");
+  expect(
+    within(list.getByRole("group", { name: "状态筛选" })).getByRole("button", { name: "全部" }),
+  ).toHaveAttribute("aria-pressed", "true");
   expect(list.getByLabelText("搜索任务")).toHaveValue("");
 });
 

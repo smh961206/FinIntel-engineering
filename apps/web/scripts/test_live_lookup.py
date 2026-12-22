@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Locator, Route, expect, sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
@@ -131,6 +132,7 @@ def verify(
             "entries": [entry],
             "missing_ranges": [],
         },
+        **CONFIG_STATUS_API,
     }
     playback = f"/api/v1/live-sessions/{key(1)}/playback"
     if clip:

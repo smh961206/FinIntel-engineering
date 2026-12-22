@@ -70,6 +70,7 @@ class AfterLiveEvent(BaseModel):
     action: Literal["disable", "deactivate", "switch"]
     status: Literal["scheduled", "applied", "cancelled", "expired"]
     target_id: UUID | None
+    platform: Platform | None
     reason: Literal["target_unavailable", "state_changed"] | None
 
 

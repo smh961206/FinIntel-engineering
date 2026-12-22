@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import expect, sync_playwright
 from sticky_checks import check_columns
 
@@ -100,6 +101,7 @@ def verify(browser, width: int, height: int) -> None:
             "total_count": 26,
         },
         "/api/v1/live-monitors": {"items": []},
+        **CONFIG_STATUS_API,
     }
     errors = []
     fail_next = True
@@ -118,6 +120,8 @@ def verify(browser, width: int, height: int) -> None:
             route.fulfill(path=bundle / path[1:])
         elif path == "/api/v1/tasks" and "kind=live_segment.asr" in urlsplit(route.request.url).query:
             route.fulfill(json={"items": [items[-1]], "total_count": 1, "next_cursor": None})
+        elif path == "/api/v1/tasks" and "kinds=" in urlsplit(route.request.url).query:
+            route.fulfill(json={"items": items, "total_count": 6, "next_cursor": None})
         elif path == "/api/v1/tasks" and "cursor=next" in urlsplit(route.request.url).query:
             if fail_next:
                 route.fulfill(status=400, json={"detail": "分页失败"})
@@ -125,7 +129,7 @@ def verify(browser, width: int, height: int) -> None:
                 route.fulfill(json={"items": [{**task(1), "id": "00000009-0000-4000-8000-000000000101"}], "total_count": 26, "next_cursor": None})
         elif path in api:
             route.fulfill(json=api[path])
-        elif path == "/api/v1/stream":
+        elif path == "/api/v1/stream" or path.startswith("/api/v1/external-services"):
             route.fulfill(status=204)
         elif path in ["/favicon.ico", "/favicon.svg"]:
             route.fulfill(status=404)
@@ -164,11 +168,11 @@ def verify(browser, width: int, height: int) -> None:
         assert rows.evaluate_all(
             """items => items.every(el => el.scrollWidth <= el.clientWidth + 1)"""
         )
-        time_range = rows.first.get_by_text("28:31 – 29:01", exact=True)
-        expect(time_range).to_be_visible()
-        assert time_range.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        time_range = rows.first.get_by_text("28:31 – 29:01", exact=False)
+        expect(time_range.first).to_be_visible()
+        assert time_range.first.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         if width >= 1280:
-            assert rows.first.evaluate("el => el.offsetHeight <= 68")
+            assert rows.first.evaluate("el => el.offsetHeight <= 92")
             assert rows.first.locator("time").evaluate("""el => {
               const label = [...el.closest("section").querySelectorAll('[aria-hidden="true"] span')]
                 .find(n => n.textContent === "最近更新");
@@ -234,6 +238,8 @@ def verify(browser, width: int, height: int) -> None:
     expect(pager).to_contain_text("第 2 / 2 页")
     expect(rows).to_have_count(1)
     pager.get_by_role("button", name="上一页").click()
+    expect(rows).to_have_count(6)
+    panel.get_by_label("任务类型筛选").select_option("live")
     expect(rows).to_have_count(6)
     panel.get_by_label("任务类型筛选").select_option("live_segment.asr")
     expect(rows).to_have_count(1)

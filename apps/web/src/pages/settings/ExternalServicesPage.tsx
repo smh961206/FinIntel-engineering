@@ -15,7 +15,7 @@ import {
   Save,
 } from "lucide-react";
 import { useState } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import {
   loadDeepSeekCredential,
   loadExternalServices,
@@ -348,13 +348,6 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           <History aria-hidden />
           版本历史
         </Button>
-        <p className="text-xs text-secondary">
-          真实费用汇总和逐笔调用记录在
-          <Link to="/settings/billing" className="mx-1 text-accent hover:underline">
-            调用账单
-          </Link>
-          查看。
-        </p>
       </div>
       {notice && (
         <p role="status" className="feedback-success">

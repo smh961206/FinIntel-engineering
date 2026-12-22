@@ -325,15 +325,23 @@ describe("application shell", () => {
     const first = render(<App />);
     expect(await screen.findByRole("heading", { name: "任务中心" })).toBeVisible();
 
-    await user.selectOptions(screen.getByLabelText("状态筛选"), "WAITING_AUTH");
+    await user.click(
+      within(screen.getByRole("group", { name: "状态筛选" })).getByRole("button", {
+        name: "进行中",
+      }),
+    );
     await waitFor(() => {
-      expect(window.location.search).toBe("?state=WAITING_AUTH");
+      expect(window.location.search).toBe("?state=active");
     });
 
     first.unmount();
     render(<App />);
     expect(await screen.findByRole("heading", { name: "任务中心" })).toBeVisible();
-    expect(screen.getByLabelText("状态筛选")).toHaveValue("WAITING_AUTH");
+    expect(
+      within(screen.getByRole("group", { name: "状态筛选" })).getByRole("button", {
+        name: "进行中",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("reuses the existing primary-menu tab when the same menu is clicked again", async () => {

@@ -1180,7 +1180,7 @@ it.each(["关闭直播监控", "停用博主"])(
   },
 );
 
-it("未执行提醒跳转详情并按北京时间显示下播操作记录", async () => {
+it("未执行提醒跳转详情并按北京时间显示本场结束后的安排", async () => {
   const user = userEvent.setup();
   const entry = {
     id: account.id,
@@ -1190,6 +1190,7 @@ it("未执行提醒跳转详情并按北京时间显示下播操作记录", asyn
     reason: "target_unavailable",
     at: "2026-12-18T03:20:21Z",
     target_id: account.id,
+    platform: "douyin",
   };
   const item = { ...creator, after_live_history: [entry] };
   server.use(
@@ -1199,13 +1200,69 @@ it("未执行提醒跳转详情并按北京时间显示下播操作记录", asyn
   );
   window.history.replaceState({}, "", "/creators");
   render(<App />);
-  await user.click(
-    within(await screen.findByRole("alert")).getByRole("link", { name: creator.name }),
+  expect(await screen.findByRole("alert")).toHaveTextContent("本场结束后的安排未执行，请查看原因");
+  await user.click(within(screen.getByRole("alert")).getByRole("link", { name: creator.name }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "本场结束后切换直播平台 · 抖音未执行。目标账号已失效",
   );
-  const history = within(await screen.findByRole("region", { name: "下播操作记录" }));
-  expect(history.getByRole("alert")).toHaveTextContent("目标账号已失效");
-  await user.click(history.getByText(/下播操作记录 ·/));
+  const history = within(await screen.findByRole("region", { name: "本场结束后的安排" }));
+  expect(history.getByText("2026/12/18 11:20:21")).not.toBeVisible();
+  await user.click(history.getByText(/本场结束后的安排 ·/));
   expect(history.getByText("2026/12/18 11:20:21")).toBeVisible();
+  expect(history.getByText("本场结束后切换直播平台 · 抖音")).toBeVisible();
+});
+
+it("同一次本场结束后关闭监控合并显示安排和执行", async () => {
+  const user = userEvent.setup();
+  const session = "12345678-0000-4000-8000-000000000001";
+  const item = {
+    ...creator,
+    after_live_history: [
+      {
+        id: "12345678-0000-4000-8000-000000000011",
+        session_id: session,
+        action: "disable",
+        status: "applied",
+        reason: null,
+        at: "2026-12-21T14:14:53Z",
+        target_id: null,
+        platform: "douyin",
+      },
+      {
+        id: "12345678-0000-4000-8000-000000000012",
+        session_id: session,
+        action: "disable",
+        status: "scheduled",
+        reason: null,
+        at: "2026-12-21T14:14:02Z",
+        target_id: null,
+        platform: "douyin",
+      },
+    ],
+  };
+  server.use(
+    http.get(profile, () => HttpResponse.json(item)),
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({ items: [{ ...account, live_enabled: false }], next_cursor: null }),
+    ),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "平台账号" })).toBeVisible();
+  const history = within(await screen.findByRole("region", { name: "本场结束后的安排" }));
+  expect(history.getByText(/本场结束后的安排 · 最近 1 次/)).toBeVisible();
+  expect(screen.queryByText("下播操作记录")).toBeNull();
+  await user.click(history.getByText(/本场结束后的安排 ·/));
+  expect(history.getByText("本场结束后关闭直播监控 · 抖音")).toBeVisible();
+  expect(history.getAllByText("已执行").length).toBeGreaterThan(0);
+  expect(history.getByText("已安排")).toBeVisible();
+  expect(history.getByText("2026/12/21 22:14:02")).toBeVisible();
+  expect(history.getByText("2026/12/21 22:14:53")).toBeVisible();
+  const accounts = screen.getByRole("region", { name: "平台账号" });
+  expect(
+    accounts.compareDocumentPosition(screen.getByRole("region", { name: "本场结束后的安排" })) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });
 
 it("录制阻止归档和本账号解绑，不影响另一平台，点按仅重新检查", async () => {

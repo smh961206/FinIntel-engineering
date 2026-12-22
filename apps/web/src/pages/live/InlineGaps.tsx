@@ -11,6 +11,7 @@ const reasons: Record<string, string> = {
   CAPTURE_PAUSE: "录制暂停",
   DISCONNECT: "断流",
   MEDIA_DISCONTINUITY: "断流",
+  MEDIA_GAP: "录像缺口",
   MANUAL_STOP: "手动停录",
   TAIL_UNVERIFIED: "尾段未核验",
 };
@@ -35,14 +36,22 @@ export function documentGaps(
     const previous = topics.get(id);
     if (!previous) topics.set(id, { ...gap, reason });
     else if (!previous.reason.split("、").includes(reason)) previous.reason += "、" + reason;
-    if (
-      !transcript.has(id) &&
-      ["转写缺失", "音频缺失", "录制暂停", "断流", "手动停录"].includes(reason)
-    ) {
-      transcript.set(id, { ...gap, reason });
+    if (["转写缺失", "音频缺失", "录制暂停", "断流", "手动停录"].includes(reason)) {
+      const existing = transcript.get(id);
+      if (!existing) transcript.set(id, { ...gap, reason });
+      else if (!existing.reason.split("、").includes(reason)) existing.reason += "、" + reason;
     }
   }
   return { transcript: [...transcript.values()], topics: [...topics.values()] };
+}
+
+const recordingReasons = new Set(["断流", "录像缺口", "录制暂停", "手动停录"]);
+
+export function readingListGaps(gaps: Gap[]) {
+  return gaps.flatMap((gap) => {
+    const kept = gap.reason.split("、").filter((reason) => !recordingReasons.has(reason));
+    return kept.length ? [{ ...gap, reason: kept.join("、") }] : [];
+  });
 }
 
 export function withGaps<T extends { start_ms: number | null }>(

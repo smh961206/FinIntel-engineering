@@ -1,4 +1,4 @@
-import { OperationHistory } from "./CreatorOperations";
+import { AfterLiveNotice, OperationHistory } from "./CreatorOperations";
 import { isProblemError } from "../api/client";
 import { DetailSkeleton } from "../components/Loading";
 import { InlineLoading, RefreshLine } from "../components/ui/skeleton";
@@ -431,7 +431,7 @@ function Profile({ id }: { id: string }) {
           </Button>
         </section>
       )}
-      <OperationHistory creator={creator} accounts={accounts} />
+      <AfterLiveNotice creator={creator} accounts={accounts} />
       <section aria-label="平台账号" className="relative space-y-2">
         <SectionHeading
           icon={Layers3}
@@ -544,6 +544,7 @@ function Profile({ id }: { id: string }) {
           </div>
         )}
       </section>
+      <OperationHistory creator={creator} accounts={accounts} />
     </div>
   );
 }

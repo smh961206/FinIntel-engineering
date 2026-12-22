@@ -783,62 +783,70 @@ function TemplateGroups({
     Partial<Record<PromptTemplate["integration"], boolean>>
   >("prompt-groups", {});
   const [searchCollapsed, setSearchCollapsed] = useState<PromptTemplate["integration"][]>([]);
+  const groupedMatches = groups
+    .map((group) => ({
+      group,
+      templates: matches.filter((item) => item.integration === group),
+    }))
+    .filter((item) => item.templates.length);
+  const showGroups = groupedMatches.length > 1;
+  function renderTemplates(templates: PromptTemplate[]) {
+    return (
+      <div className="space-y-0.5 pb-1">
+        {templates.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            title={`${item.name}（${item.key}）`}
+            aria-pressed={current?.id === item.id}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-md border p-2 text-left hover:bg-surface-muted aria-pressed:hover:bg-accent/10",
+              item.id === current?.id ? "border-accent/40 bg-accent/5" : "border-transparent",
+            )}
+            onClick={() => onSelect(item)}
+          >
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+              {item.name}
+            </span>
+            {current?.id === item.id && <Check className="size-4 shrink-0 text-accent" />}
+          </button>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="max-h-64 overflow-y-auto overscroll-contain lg:max-h-[max(16rem,calc(100dvh-320px))]">
-      {groups.map((group) => {
-        const templates = matches.filter((item) => item.integration === group);
-        if (!templates.length) return null;
-        const open = searching ? !searchCollapsed.includes(group) : (expanded[group] ?? true);
-        return (
-          <section key={group} className="border-b border-border py-1 first:pt-0 last:border-0">
-            <h3>
-              <Button
-                size="compact"
-                variant="ghost"
-                className="w-full justify-start gap-1.5 px-2"
-                aria-expanded={open}
-                onClick={() => {
-                  if (searching)
-                    setSearchCollapsed(
-                      open
-                        ? [...searchCollapsed, group]
-                        : searchCollapsed.filter((key) => key !== group),
-                    );
-                  else setExpanded({ ...expanded, [group]: !open });
-                }}
-              >
-                <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
-                {integrations[group]}
-                <span className="ml-auto tabular-nums text-secondary">{templates.length}</span>
-              </Button>
-            </h3>
-            {open && (
-              <div className="space-y-0.5 pb-1">
-                {templates.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={`${item.name}（${item.key}）`}
-                    aria-pressed={current?.id === item.id}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-md border p-2 text-left hover:bg-surface-muted aria-pressed:hover:bg-accent/10",
-                      item.id === current?.id
-                        ? "border-accent/40 bg-accent/5"
-                        : "border-transparent",
-                    )}
-                    onClick={() => onSelect(item)}
+      {showGroups
+        ? groupedMatches.map(({ group, templates }) => {
+            const open = searching ? !searchCollapsed.includes(group) : (expanded[group] ?? true);
+            return (
+              <section key={group} className="border-b border-border py-1 first:pt-0 last:border-0">
+                <h3>
+                  <Button
+                    size="compact"
+                    variant="ghost"
+                    className="w-full justify-start gap-1.5 px-2"
+                    aria-expanded={open}
+                    onClick={() => {
+                      if (searching)
+                        setSearchCollapsed(
+                          open
+                            ? [...searchCollapsed, group]
+                            : searchCollapsed.filter((key) => key !== group),
+                        );
+                      else setExpanded({ ...expanded, [group]: !open });
+                    }}
                   >
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
-                      {item.name}
-                    </span>
-                    {current?.id === item.id && <Check className="size-4 shrink-0 text-accent" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
+                    <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
+                    {integrations[group]}
+                    <span className="ml-auto tabular-nums text-secondary">{templates.length}</span>
+                  </Button>
+                </h3>
+                {open && renderTemplates(templates)}
+              </section>
+            );
+          })
+        : matches.length > 0 && renderTemplates(matches)}
       {!matches.length && (
         <div className="py-4 text-center text-sm text-secondary">
           <p>未找到匹配模板</p>

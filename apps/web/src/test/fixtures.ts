@@ -61,6 +61,49 @@ export const credentialPageFixture: Schemas["CredentialPage"] = {
   next_cursor: null,
 };
 
+export const externalServicesFixture: Schemas["ExternalServicesState"] = {
+  a_share_provider: "hithink",
+  scenes: [],
+  scene_spend: [],
+  catalog: [],
+  providers: [],
+  published: {
+    revision: 0,
+    published_at: null,
+    policy: {
+      paused: false,
+      disabled_provider_ids: [],
+      scope: "authorized",
+      scope_ids: [],
+      daily_limit: null,
+      monthly_limit: null,
+    },
+  },
+  budget: {
+    currency: "CNY",
+    daily_limit: "0.00",
+    monthly_limit: "0.00",
+    day_spent: "0.00",
+    month_spent: "0.00",
+    day_reserved: "0.00",
+    month_reserved: "0.00",
+    revision: 0,
+  },
+};
+
+export const deepSeekCredentialFixture: Schemas["ExternalSharedCredentialState"] = {
+  published_revision: null,
+  loaded_revision: null,
+  published_at: null,
+  credential_configured: false,
+};
+
+export const financialCredentialsFixture: Schemas["FinancialCredentialState"][] = [
+  { provider: "hithink", revision: 0, published_at: null },
+  { provider: "tushare", revision: 0, published_at: null },
+  { provider: "longbridge", revision: 0, published_at: null },
+];
+
 export const snapshotFixture: Schemas["Snapshot"] = {
   epoch: "00000000-0000-4000-8000-000000000001",
   cursor: "10",

@@ -28,10 +28,15 @@ import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import { TaskIdentifier, TaskPanels } from "./TaskDetails";
 import {
   terminalTaskStates,
+  isTaskKindGroup,
+  taskKindGroups,
   taskKinds,
+  taskKindsForFilter,
   taskSource,
   taskSections,
-  taskStateGroups,
+  taskStateFilterGroup,
+  taskStateFilters,
+  taskStatesForFilter,
   taskTitle,
 } from "./taskPresentation";
 import { useLayoutStore } from "../stores/layoutStore";
@@ -40,6 +45,22 @@ import { useTabState } from "../stores/tabState";
 import { TaskCreateSheet } from "./TaskCreateSheet";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
+
+function readStateFilter(requested: string | null, persisted: string) {
+  const allowed = (value: string) =>
+    taskStates.includes(value as Task["state"]) ||
+    value === "active" ||
+    value === "failed" ||
+    value === "done";
+  if (requested && allowed(requested)) return requested;
+  if (allowed(persisted)) return persisted;
+  return "";
+}
+
+function readKindFilter(value: string) {
+  if (!value || isTaskKindGroup(value) || value in taskKinds) return value;
+  return "";
+}
 
 function problemText(error: unknown): string {
   return isProblemError(error)
@@ -61,13 +82,10 @@ function TaskListPage() {
   const persistedState = useLayoutStore((store) => store.taskStateFilter);
   const setPersistedState = useLayoutStore((store) => store.setTaskStateFilter);
   const requestedState = searchParams.get("state");
-  const state: Task["state"] | "" =
-    requestedState !== null && taskStates.includes(requestedState as Task["state"])
-      ? (requestedState as Task["state"])
-      : taskStates.includes(persistedState as Task["state"])
-        ? (persistedState as Task["state"])
-        : "";
-  const setStateFilter = (nextState: Task["state"] | "") => {
+  const state = readStateFilter(requestedState, persistedState);
+  const exactState = taskStates.includes(state as Task["state"]);
+  const stateGroup = taskStateFilterGroup(state);
+  const setStateFilter = (nextState: string) => {
     setPersistedState(nextState);
     const next = new URLSearchParams(searchParams);
     if (nextState === "") {
@@ -82,22 +100,30 @@ function TaskListPage() {
     queryFn: ({ signal }) => getHealth(signal),
   });
   const [grouped, setGrouped] = useTabState("tasks.grouped", true);
-  const [kind, setKind] = useTabState("tasks.kind", "");
+  const [storedKind, setKind] = useTabState("tasks.kind", "");
+  const kind = readKindFilter(storedKind);
   const [search, setSearch] = useTabState("tasks.search", "");
   const query = search.trim().toLowerCase();
   const serverQuery = useDebouncedValue(search.trim(), 220);
   const tasksQuery = useInfiniteQuery({
     queryKey: [...queryKeys.tasks, "list", state, kind, serverQuery],
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) =>
-      listTasks({
+    queryFn: ({ pageParam, signal }) => {
+      const states = exactState ? [] : taskStatesForFilter(state);
+      const kinds = taskKindsForFilter(kind);
+      return listTasks({
         limit: 25,
         signal,
         ...(pageParam === null ? {} : { cursor: pageParam }),
-        ...(kind ? { kind } : {}),
-        ...(state === "" ? {} : { state }),
+        ...(isTaskKindGroup(kind) ? { kinds: kinds.join(",") } : kind ? { kind } : {}),
+        ...(exactState
+          ? { state: state as Task["state"] }
+          : states.length
+            ? { states: states.join(",") }
+            : {}),
         ...(serverQuery ? { q: serverQuery } : {}),
-      }),
+      });
+    },
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
   });
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
@@ -199,36 +225,34 @@ function TaskListPage() {
               value={grouped}
               onChange={setGrouped}
             />
-            <div className="col-span-full grid min-w-0 grid-cols-[minmax(0,4fr)_minmax(0,5fr)] gap-2 [&>span]:min-w-0 @[820px]:ml-auto @[820px]:flex @[820px]:gap-3">
-              <Select
-                id="task-state-filter"
-                aria-label="状态筛选"
-                className="w-full min-w-0 truncate @[820px]:w-36"
-                value={state}
-                onChange={(event) => setStateFilter(event.target.value as Task["state"] | "")}
-              >
-                <option value="">全部状态</option>
-                {taskStateGroups.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.states.map((value) => (
-                      <option key={value} value={value}>
-                        {taskStateLabels[value]}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </Select>
+            <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 @[820px]:ml-auto @[820px]:gap-3">
+              <SegmentedControl
+                label="状态筛选"
+                value={stateGroup}
+                onChange={setStateFilter}
+                options={taskStateFilters.map((item) => [item.id, item.label] as const)}
+              />
+              {exactState && (
+                <span className="text-xs text-secondary">
+                  {taskStateLabels[state as Task["state"]]}
+                </span>
+              )}
               <Select
                 aria-label="任务类型筛选"
-                className="w-full min-w-0 truncate @[820px]:w-48"
+                className="w-full min-w-0 truncate @[820px]:w-44"
                 value={kind}
                 onChange={(event) => setKind(event.target.value)}
               >
-                <option value="">全部任务类型</option>
-                {Object.entries(taskKinds).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
+                <option value="">全部类型</option>
+                {taskKindGroups.map((group) => (
+                  <optgroup key={group.id} label={group.label}>
+                    <option value={group.id}>全部{group.label}</option>
+                    {group.kinds.map((value) => (
+                      <option key={value} value={value}>
+                        {taskKinds[value]}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </Select>
             </div>

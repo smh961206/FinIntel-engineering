@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Route, expect, sync_playwright
 from test_web_optimizations import fixture_state
 
@@ -24,6 +25,7 @@ def verify(
         "/api/v1/snapshot": fixtures["snapshotFixture"],
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/live-sessions": {"items": [], "next_cursor": None, "total_count": 0},
+        **CONFIG_STATUS_API,
     }
     held: dict[str, Route] = {}
     errors = []

@@ -586,14 +586,15 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   expect(table.getAllByText("直播逐字稿校对").length).toBeGreaterThan(0);
   expect(table.getByText("提示词校对 A/B 评测")).toBeVisible();
   expect(table.getByText("未关联任务")).toBeVisible();
-  expect(table.getAllByText("合成流 · 离线测试").length).toBeGreaterThan(0);
-  expect(table.getAllByRole("link", { name: "查看任务" })[0]).toHaveAttribute(
-    "href",
-    "/tasks/00000000-0000-4000-8000-000000000100",
-  );
+  expect(table.getAllByText(/合成流 · 离线测试/).length).toBeGreaterThan(0);
+  expect(table.queryByRole("link", { name: "查看任务" })).not.toBeInTheDocument();
   expect(table.getAllByText("¥0.00307400")).toHaveLength(9);
   await user.click(table.getByText("待对账"));
   expect(table.getByText("暂无编译后的提示词")).toBeVisible();
+  expect(table.getByRole("link", { name: "查看任务" })).toHaveAttribute(
+    "href",
+    "/tasks/00000000-0000-4000-8000-000000000101",
+  );
   const [expand] = table.getAllByRole("button", { name: /展开 V2/ });
   if (!expand) throw new Error("缺少执行记录展开按钮");
   await user.click(expand);
@@ -603,8 +604,12 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   await user.click(screen.getByRole("button", { name: "刷新" }));
   await waitFor(() => expect(reads).toBe(2));
   await user.click(screen.getByRole("button", { name: "上一页" }));
-  const [taskLink] = table.getAllByRole("link", { name: "查看任务" });
-  if (!taskLink) throw new Error("缺少查看任务入口");
+  expect(table.queryByRole("link", { name: "查看任务" })).not.toBeInTheDocument();
+  const [expandAgain] = table.getAllByRole("button", { name: /展开 V2/ });
+  if (!expandAgain) throw new Error("缺少执行记录展开按钮");
+  await user.click(expandAgain);
+  const taskLink = table.getByRole("link", { name: "查看任务" });
+  expect(taskLink).toHaveAttribute("href", "/tasks/00000000-0000-4000-8000-000000000100");
   await user.click(taskLink);
   await waitFor(() =>
     expect(window.location.pathname).toBe("/tasks/00000000-0000-4000-8000-000000000100"),
@@ -797,4 +802,53 @@ it("在提示词模板中编辑并保存模型设置", async () => {
   await user.click(screen.getByRole("button", { name: "保存设置" }));
   await user.click(screen.getByRole("button", { name: "确认保存" }));
   await waitFor(() => expect(published.revision).toBe(2));
+});
+
+it("目录只有一类模板时直接列出，不显示分组", async () => {
+  const template: PromptTemplate = {
+    id: "00000000-0000-4000-8000-000000000025",
+    key: "PT-025",
+    name: "实时财经逐字稿候选校对",
+    integration: "pilot",
+    revision: 1,
+    published_version_id: "00000000-0000-4000-8000-000000000125",
+  };
+  const baseline: PromptVersion = {
+    id: "00000000-0000-4000-8000-000000000125",
+    template_id: template.id,
+    revision: 1,
+    state: "published",
+    body: "原始校对指令",
+    model_role: "fast",
+    schema_ref: "schemas/ai/transcript-term-proposals.schema.json",
+    output_schema: { type: "object" },
+    required_payload_keys: ["segments", "context"],
+    allowed_modes: ["pipeline"],
+    created_at: "2026-12-20T00:00:00Z",
+    change_reason: null,
+    etag: "fixture-published",
+  };
+  server.use(
+    http.get("*/api/v1/prompts", () =>
+      HttpResponse.json({
+        items: [
+          template,
+          { ...template, id: "layout", key: "PT-026", name: "逐字稿语义句子与段落断点" },
+          { ...template, id: "delta", key: "PT-003", name: "直播增量时间轴" },
+        ],
+        next_cursor: null,
+      }),
+    ),
+    http.get("*/api/v1/prompts/:id/versions", () =>
+      HttpResponse.json({ items: [baseline], next_cursor: null }),
+    ),
+    http.get("*/api/v1/prompt-versions/:id", () => HttpResponse.json(baseline)),
+  );
+  window.history.replaceState({}, "", "/prompts");
+  render(<App />);
+  const directory = within(await screen.findByRole("complementary", { name: "模板目录" }));
+  expect(directory.queryByRole("button", { name: /受控试用|离线接入/ })).not.toBeInTheDocument();
+  expect(directory.getByRole("button", { name: template.name })).toBeVisible();
+  expect(directory.getByRole("button", { name: "逐字稿语义句子与段落断点" })).toBeVisible();
+  expect(directory.getByRole("button", { name: "直播增量时间轴" })).toBeVisible();
 });

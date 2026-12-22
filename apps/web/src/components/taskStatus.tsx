@@ -26,11 +26,13 @@ export function TaskStatusBadge({
   const tone =
     state === "SUCCESS"
       ? "success"
-      : state === "FAILED" || state === "PARTIAL_SUCCESS"
+      : state === "FAILED"
         ? "danger"
-        : state === "RUNNING"
-          ? "accent"
-          : "neutral";
+        : state === "PARTIAL_SUCCESS" || state === "RETRY_WAITING" || state.startsWith("WAITING_")
+          ? "warning"
+          : state === "RUNNING"
+            ? "accent"
+            : "neutral";
   const showControl = control !== "none" && !terminalTaskStates.includes(state);
   const label = showControl
     ? `${taskStateLabels[state]} · ${controlLabels[control]}`

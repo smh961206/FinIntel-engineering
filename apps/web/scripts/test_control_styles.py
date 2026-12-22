@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Locator, Route, expect, sync_playwright
 from test_web_optimizations import fixture_state
 
@@ -49,6 +50,7 @@ def verify(bundle: Path) -> None:
         detail: session,
         detail + "/playback": {"session_id": session["id"], "items": []},
         content + "/transcript": {"items": [], "next_cursor": None},
+        **CONFIG_STATUS_API,
     }
     errors = []
 

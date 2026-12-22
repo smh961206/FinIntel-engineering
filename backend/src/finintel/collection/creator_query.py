@@ -142,18 +142,30 @@ async def load_history(
         .order_by(AuditLog.object_id, AuditLog.created_at.desc(), AuditLog.id.desc())
     )
     query = query.limit(20) if detail else query.ext(distinct_on(AuditLog.object_id))
-    for entry in await db.scalars(query):
+    entries = list(await db.scalars(query))
+    session_ids = {UUID(str(entry.changes["session_id"])) for entry in entries}
+    platforms: dict[UUID, str] = {}
+    if session_ids:
+        rows = await db.execute(
+            select(LiveSession.id, PlatformAccount.platform)
+            .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
+            .where(LiveSession.id.in_(session_ids))
+        )
+        platforms = {session_id: platform for session_id, platform in rows.all()}
+    for entry in entries:
         assert entry.object_id
         status = entry.operation.split(".")[1]
+        session_id = UUID(str(entry.changes["session_id"]))
         creators[entry.object_id].after_live_history.append(
             AfterLiveEvent.model_validate(
                 {
                     "id": entry.id,
                     "at": entry.created_at,
                     "status": status,
-                    "session_id": entry.changes["session_id"],
+                    "session_id": session_id,
                     "action": entry.changes["action"],
                     "target_id": entry.changes.get("target_id"),
+                    "platform": platforms.get(session_id),
                     "reason": entry.changes.get("reason", "state_changed")
                     if status == "expired"
                     else None,

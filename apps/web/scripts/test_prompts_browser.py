@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Route, expect, sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
@@ -237,6 +238,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
             )
         elif url.path in responses:
             route.fulfill(json=responses[url.path])
+        elif url.path in CONFIG_STATUS_API:
+            route.fulfill(json=CONFIG_STATUS_API[url.path])
+        elif url.path.startswith("/api/v1/external-services"):
+            route.fulfill(status=503, json={})
         elif url.path == "/api/v1/stream":
             route.fulfill(status=204)
         elif url.path in ("/favicon.ico", "/favicon.svg"):
@@ -364,9 +369,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="查看输出结构").click()
     expect(page.get_by_text(original["schema_ref"])).to_be_visible()
     page.keyboard.press("Escape")
-    group = page.get_by_role("button", name="受控试用")
-    group.click()
-    expect(group).to_have_attribute("aria-expanded", "false")
+    expect(page.get_by_role("button", name="受控试用")).to_have_count(0)
     search.fill("pt-025")
     entry = page.get_by_role("button", name=template["name"], exact=True)
     expect(entry).to_have_text(template["name"])
@@ -374,8 +377,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("heading", name=template["name"])).to_have_attribute("title", "PT-025")
     page.get_by_role("button", name="清空搜索").click()
     expect(search).to_have_value("")
-    expect(entry).to_be_hidden()
-    group.click()
+    expect(entry).to_be_visible()
+    search.fill("不存在")
+    expect(page.get_by_text("未找到匹配模板")).to_be_visible()
+    page.get_by_role("button", name="清空搜索条件").click()
+    expect(search).to_have_value("")
     expect(entry).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # 保留三处分散修改，验证窄屏、换行、方向、首尾跳转和未保存内容。
@@ -554,7 +560,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(logs.get_by_text("待对账")).to_be_visible()
     expect(logs.get_by_text("直播逐字稿校对").first).to_be_visible()
     expect(logs.get_by_text("合成流 · 离线测试").first).to_be_visible()
-    expect(logs.get_by_role("link", name="查看任务").first).to_be_visible()
+    expect(logs.get_by_role("link", name="查看任务")).to_have_count(0)
     expect(logs.get_by_text("未关联任务")).to_be_visible()
     if width >= 1280:
         expect(logs.get_by_text("执行时间", exact=True)).to_be_visible()
@@ -568,6 +574,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     preview("runs")
     logs.get_by_text("¥0.00307400").click()
     expect(logs.get_by_text("编译后的提示词")).to_be_visible()
+    expect(logs.get_by_role("link", name="查看任务")).to_be_visible()
     assert logs.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="版本历史").click()

@@ -220,6 +220,12 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
   expect(screen.queryByRole("button", { name: "更多设置" })).toBeNull();
   expect(screen.queryByRole("button", { name: "模型设置" })).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByText("真实费用汇总和逐笔调用记录在")).toBeNull();
+  expect(
+    within(screen.getByRole("region", { name: "密钥与服务" })).queryByRole("link", {
+      name: "调用账单",
+    }),
+  ).toBeNull();
   expect(screen.queryByRole("combobox", { name: "调用范围" })).toBeNull();
   expect(screen.getByText("DeepSeek ASR")).toBeVisible();
   const details = screen.getAllByText("接口与运行配置")[0];

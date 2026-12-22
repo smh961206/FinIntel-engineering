@@ -18,6 +18,7 @@ from finintel.live_read import (
     session_query,
 )
 from finintel.runtime.service import TaskRuntime, task_search_filter
+from finintel.runtime.states import TaskState
 from finintel.search import like_pattern, search_terms
 
 PG_DIALECT: type[Dialect] = postgresql.dialect
@@ -95,3 +96,25 @@ def test_task_list_applies_search_before_pagination() -> None:
         assert "finintel.tasks.kind = 'live_segment.correct'" in query
         assert "海风" in query
         assert "LIMIT 26" in query
+
+
+def test_task_list_filters_by_state_and_kind_groups() -> None:
+    runtime = TaskRuntime(Mock(), limits=Mock())
+    with patch("finintel.runtime.service.UnitOfWork") as unit:
+        uow = unit.return_value.__aenter__.return_value
+        uow.session.connection = AsyncMock()
+        result = Mock()
+        result.scalar_one.return_value = 0
+        result.scalars.return_value.all.return_value = []
+        uow.session.execute = AsyncMock(return_value=result)
+        uow.commit = AsyncMock()
+        assert asyncio.run(
+            runtime.list_tasks(
+                states=[TaskState.FAILED, TaskState.PARTIAL_SUCCESS],
+                kinds=["live_segment.correct", "live_segment.asr"],
+                limit=25,
+            )
+        ) == ([], None, 0)
+        query = postgres(uow.session.execute.await_args.args[0])
+        assert "finintel.tasks.state IN ('FAILED', 'PARTIAL_SUCCESS')" in query
+        assert "finintel.tasks.kind IN ('live_segment.correct', 'live_segment.asr')" in query

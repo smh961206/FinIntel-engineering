@@ -34,6 +34,53 @@ export function taskTitle(kind: string) {
   return taskKinds[kind] ?? kind;
 }
 
+export const taskKindGroups = [
+  {
+    id: "live",
+    label: "直播处理",
+    kinds: [
+      "live_segment.asr",
+      "live_segment.correct",
+      "live_segment.classify_entities",
+      "transcript.reading_layout",
+      "live.analysis",
+      "live.topics",
+      "live.summary",
+      "timeline.delta",
+      "live.partial_report",
+      "live.partial_report.index",
+    ],
+  },
+  {
+    id: "prompt",
+    label: "提示词评测",
+    kinds: [
+      "prompt.test",
+      "prompt.test.correction",
+      "prompt.test.reading",
+      "prompt.test.topics",
+      "prompt.test.rebuild",
+      "prompt.test.summary",
+    ],
+  },
+  {
+    id: "fake",
+    label: "模拟任务",
+    kinds: ["runtime.fake", "ai.fake"],
+  },
+] as const;
+
+export type TaskKindGroup = (typeof taskKindGroups)[number]["id"];
+
+export function isTaskKindGroup(value: string): value is TaskKindGroup {
+  return taskKindGroups.some((group) => group.id === value);
+}
+
+export function taskKindsForFilter(value: string) {
+  const group = taskKindGroups.find((item) => item.id === value);
+  return group ? [...group.kinds] : value ? [value] : [];
+}
+
 export function taskSource(task: Task) {
   const platform = task.context?.platform ?? taskPlatform(task.kind);
   return [
@@ -142,23 +189,45 @@ export function taskPlatform(kind: string) {
   return bili ? "bilibili" : "douyin";
 }
 
-export const taskStateGroups = [
+export const taskStateFilters = [
+  { id: "", label: "全部" },
   {
-    label: "等待与执行",
-    states: ["PENDING", "QUEUED", "RUNNING", "RETRY_WAITING"],
+    id: "active",
+    label: "进行中",
+    states: [
+      "PENDING",
+      "QUEUED",
+      "RUNNING",
+      "WAITING_DEPENDENCY",
+      "WAITING_BUDGET",
+      "WAITING_AUTH",
+      "RETRY_WAITING",
+    ],
   },
-  {
-    label: "等待外部条件",
-    states: ["WAITING_DEPENDENCY", "WAITING_BUDGET", "WAITING_AUTH"],
-  },
-  {
-    label: "已结束",
-    states: ["SUCCESS", "PARTIAL_SUCCESS", "FAILED", "CANCELLED"],
-  },
-] as const satisfies ReadonlyArray<{
-  label: string;
-  states: readonly Task["state"][];
-}>;
+  { id: "failed", label: "失败", states: ["FAILED", "PARTIAL_SUCCESS"] },
+  { id: "done", label: "已完成", states: ["SUCCESS", "CANCELLED"] },
+] as const;
+
+export type TaskStateFilter = (typeof taskStateFilters)[number]["id"];
+
+export function isTaskStateFilter(value: string): value is TaskStateFilter {
+  return taskStateFilters.some((item) => item.id === value);
+}
+
+export function taskStatesForFilter(value: string): Task["state"][] {
+  if (!value) return [];
+  const group = taskStateFilters.find((item) => item.id === value);
+  if (group && "states" in group) return [...group.states];
+  return [value as Task["state"]];
+}
+
+export function taskStateFilterGroup(value: string): TaskStateFilter {
+  if (isTaskStateFilter(value)) return value;
+  for (const group of taskStateFilters) {
+    if ("states" in group && (group.states as readonly string[]).includes(value)) return group.id;
+  }
+  return "";
+}
 
 export function taskProgressLabel(task: Pick<Task, "progress" | "state">) {
   if (task.progress !== null) return `${Math.round(task.progress * 100)}%`;
@@ -198,6 +267,9 @@ const reasonLabels = new Map([
   ["ASR_NOT_AUTHORIZED", "转写场次未授权"],
   ["ASR_MEDIA_INVALID", "音频文件不可用"],
   ["READING_LAYOUT_STALE", "分段输入版本已变化"],
+  ["READING_LAYOUT_INVALID", "分段结果未通过校验"],
+  ["PARTIAL_SUCCESS", "部分完成"],
+  ["FAILED", "处理失败"],
   ["CORRECTION_INPUT_INVALID", "校对输入无效"],
   ["CORRECTION_REFERENCE_INVALID", "校对结果引用无效"],
   ["CORRECTION_DECISION_INVALID", "校对结果未通过校验"],
@@ -225,6 +297,15 @@ const controlDescriptions = {
   cancel_requested: "已请求取消，正在等待确认。",
 };
 
+export function taskReasonLabel(reason?: string | null) {
+  if (!reason) return null;
+  return (
+    reasonLabels.get(reason) ??
+    safeErrorCode(reason) ??
+    (/^[\p{Script=Han}，。、；！？ ]{1,80}$/u.test(reason) ? reason : null)
+  );
+}
+
 export function taskStatusInfo(task: Task, error?: string | null) {
   const terminal = terminalTaskStates.includes(task.state);
   const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
@@ -238,9 +319,7 @@ export function taskStatusInfo(task: Task, error?: string | null) {
   const reason =
     !task.reason || redundant || (reconcile && task.reason === "unknown_external_side_effect")
       ? null
-      : (reasonLabels.get(task.reason) ??
-        safeErrorCode(task.reason) ??
-        (/^[\p{Script=Han}，。、；！？ ]{1,80}$/u.test(task.reason) ? task.reason : null));
+      : taskReasonLabel(task.reason);
   const title =
     reconcile && retry
       ? "外部调用结果尚未确认，需先人工核对。"

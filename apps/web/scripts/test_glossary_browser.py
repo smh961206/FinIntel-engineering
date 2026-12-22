@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import expect, sync_playwright
 from sticky_checks import check_columns
 
@@ -123,6 +124,7 @@ def verify(browser, width: int, height: int) -> None:
         "/api/v1/glossary": initial,
         "/api/v1/glossary/versions": {"items": []},
         "/api/v1/live-monitors": {"items": []},
+        **CONFIG_STATUS_API,
     }
     errors = []
 

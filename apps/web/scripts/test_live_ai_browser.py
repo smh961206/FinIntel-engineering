@@ -40,6 +40,9 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
         "/snapshot": FIXTURES["snapshotFixture"],
         "/fake/credentials": FIXTURES["credentialPageFixture"],
         "/auth-sessions/verification": None,
+        "/external-services": FIXTURES["externalServicesFixture"],
+        "/external-services/deepseek-credential": FIXTURES["deepSeekCredentialFixture"],
+        "/external-services/financial-credentials": FIXTURES["financialCredentialsFixture"],
         PROFILE: {
             "id": CREATOR,
             "name": "海风",

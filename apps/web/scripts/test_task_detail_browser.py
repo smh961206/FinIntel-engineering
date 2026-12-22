@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import expect, sync_playwright
 from test_tasks_browser import bundle, fixtures, task
 
@@ -106,6 +107,7 @@ def verify(browser, width, height):
             ],
         },
         contents + "/transcript": {"items": [], "next_cursor": None},
+        **CONFIG_STATUS_API,
     }
     errors = []
     trace_reads = []
@@ -161,7 +163,7 @@ def verify(browser, width, height):
             contents + "/live-summary",
             "/favicon.ico",
             "/favicon.svg",
-        ):
+        ) or path.startswith("/api/v1/external-services"):
             route.fulfill(status=204)
         else:
             errors.append(path)

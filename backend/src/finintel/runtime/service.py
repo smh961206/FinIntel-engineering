@@ -516,7 +516,9 @@ class TaskRuntime:
         self,
         *,
         state: TaskState | None = None,
+        states: list[TaskState] | None = None,
         kind: str | None = None,
+        kinds: list[str] | None = None,
         q: str | None = None,
         limit: int = 50,
         cursor: str | None = None,
@@ -528,8 +530,12 @@ class TaskRuntime:
             query = select(Task).where(visible("task", Task.id))
             if kind is not None:
                 query = query.where(Task.kind == kind)
+            if kinds:
+                query = query.where(Task.kind.in_(kinds))
             if state is not None:
                 query = query.where(Task.state == state.value)
+            if states:
+                query = query.where(Task.state.in_([item.value for item in states]))
             if (search := task_search_filter(q)) is not None:
                 query = query.where(search)
             total = await count_matches(uow.session, query)

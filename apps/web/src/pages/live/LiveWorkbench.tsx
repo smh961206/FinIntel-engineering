@@ -1,4 +1,3 @@
-import { ReadingStatus } from "./ReadingStatus";
 import { SummaryStatus, SummaryUpdate } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
@@ -26,7 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { documentGaps, withGaps } from "./InlineGaps";
+import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
 import { LiveSummary } from "./LiveSummary";
 import { liveTitle } from "./sessionTitle";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
@@ -281,6 +280,13 @@ export function LiveWorkbench({
   );
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const gaps = useMemo(() => documentGaps(current, playback), [current, playback]);
+  const listGaps = useMemo(
+    () => ({
+      transcript: readingListGaps(gaps.transcript),
+      topics: readingListGaps(gaps.topics),
+    }),
+    [gaps],
+  );
   const sentences = useMemo(() => transcriptSentences(lines, gaps.transcript), [lines, gaps]);
   const paragraphs = useMemo(() => groupTranscript(sentences, gaps.transcript), [sentences, gaps]);
   const topics = useMemo(
@@ -786,7 +792,7 @@ export function LiveWorkbench({
     syncTranscript(false);
   }, [keyword, resultId, panelName, transcriptHold, scrollPanel, syncTranscript]);
 
-  const compact = !lines.length && !topics.length && !gaps.topics.length && !missingRow;
+  const compact = !lines.length && !topics.length && !listGaps.topics.length && !missingRow;
 
   const applySplit = useCallback((percent: number, total: number) => {
     const next = clampedSplit(percent, total);
@@ -1008,7 +1014,9 @@ export function LiveWorkbench({
               >
                 {failures?.summary && <div className="p-4">{failures.summary}</div>}
                 {loading?.summary ? (
-                  <InlineLoading className="p-5" label="正在读取整场总结…" />
+                  <div className="px-4 pt-1 sm:px-6">
+                    <TextSkeleton label="正在读取整场总结" />
+                  </div>
                 ) : !summary &&
                   !failures?.summary &&
                   session.analysis_progress &&
@@ -1064,7 +1072,6 @@ export function LiveWorkbench({
               }
               aria-label="逐字稿"
             >
-              {panelName === "逐字稿" && <ReadingStatus session={session} panel="逐字稿" />}
               <div className="space-y-2 px-4 pt-1 pb-1.5 empty:hidden">
                 {(lines.length > 0 || hasMore || !!search) && (
                   <div className="flex items-center justify-between gap-2">
@@ -1215,7 +1222,7 @@ export function LiveWorkbench({
                   ) : null}
                   {withGaps(
                     paragraphs,
-                    loading?.transcript || !lines.length ? [] : gaps.transcript,
+                    loading?.transcript || !lines.length ? [] : listGaps.transcript,
                     (paragraph) => (
                       <TranscriptParagraph
                         key={paragraph.lines[0]?.id}
@@ -1281,7 +1288,6 @@ export function LiveWorkbench({
               }
               aria-label="主题时间轴"
             >
-              {panelName === "时间轴" && <ReadingStatus session={session} panel="时间轴" />}
               {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
               <div
                 ref={chronology}
@@ -1293,7 +1299,7 @@ export function LiveWorkbench({
                   <TextSkeleton label="正在读取时间轴" />
                 ) : (
                   !failures?.timeline &&
-                  !gaps.topics.length &&
+                  !listGaps.topics.length &&
                   !topics.length && (
                     <ReadingPlaceholder
                       icon={ListTree}
@@ -1320,7 +1326,7 @@ export function LiveWorkbench({
                 )}
                 {withGaps(
                   topics,
-                  gaps.topics,
+                  listGaps.topics,
                   (topic) => (
                     <TimelineRow
                       key={topic.entry_key}

@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Route, expect, sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
@@ -123,6 +124,7 @@ def verify(
         "/api/v1/snapshot": fixtures["snapshotFixture"],
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/auth-sessions/verification": None,
+        **CONFIG_STATUS_API,
     }
 
     def intercept(route: Route) -> None:

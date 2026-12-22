@@ -2588,6 +2588,8 @@ export interface components {
             session_id: string;
             /** Format: uuid */
             target_id: string | null;
+            /** @description 安排所绑定场次的平台。场次记录已删除时为 null。 */
+            platform: ("bilibili" | "douyin") | null;
             /** @enum {string|null} */
             reason: "target_unavailable" | "state_changed" | null;
         };
@@ -7328,7 +7330,11 @@ export interface operations {
             query?: {
                 /** @description 精确匹配业务任务类型。 */
                 kind?: string;
+                /** @description 逗号分隔的任务类型。与 kind 同时提供时取交集。 */
+                kinds?: string;
                 state?: "PENDING" | "QUEUED" | "RUNNING" | "WAITING_DEPENDENCY" | "WAITING_BUDGET" | "WAITING_AUTH" | "RETRY_WAITING" | "PARTIAL_SUCCESS" | "FAILED" | "CANCELLED" | "SUCCESS";
+                /** @description 逗号分隔的任务状态。与 state 同时提供时取交集。 */
+                states?: string;
                 /** @description 按任务编号、类型、平台、状态或显示文案搜索全部任务。 */
                 q?: string;
                 limit?: number;

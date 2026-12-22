@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Route, expect, sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
@@ -102,6 +103,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             "items": [],
         },
         content_path + "/transcript": {"items": [], "next_cursor": None},
+        **CONFIG_STATUS_API,
     }
     # 每个资源首次读取失败，用户点击重试后返回真实结构的空列表或 fixture。
     failures = {attempts_path, "/api/v1/creators", "/api/v1/fake/credentials"}
@@ -130,8 +132,6 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
                     "retryable": False,
                 },
             )
-        elif path == "/api/v1/external-services":
-            route.fulfill(status=503, json={})
         elif path in api:
             route.fulfill(json=api[path])
         elif path in {
@@ -193,7 +193,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(page.get_by_text("北京时间", exact=False)).to_have_count(0)
     failures.remove(attempts_path)
     page.get_by_role("button", name="重试执行记录").click()
-    expect(page.get_by_role("region", name="执行记录")).to_have_count(0)
+    expect(page.get_by_text("执行记录加载失败", exact=True)).to_have_count(0)
+    expect(page.get_by_role("region", name="执行记录")).to_be_visible()
     expect(page.get_by_role("dialog")).to_have_count(0)
     page.get_by_test_id("platform-auth-trigger").click()
     auth = page.get_by_role("dialog", name="平台授权")

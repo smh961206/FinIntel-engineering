@@ -1925,7 +1925,7 @@ it("逐字稿选区仅复制原文", async () => {
   selection.removeAllRanges();
 });
 
-it("分功能显示任务状态，保留已有正文，不用整场状态推断页签失败", async () => {
+it("阅读区不再展示任务提示，保留已有正文", async () => {
   const user = userEvent.setup();
   const detail: ApiSchemas["LiveSession"] = {
     ...session,
@@ -1938,17 +1938,13 @@ it("分功能显示任务状态，保留已有正文，不用整场状态推断�
   };
   render(<LiveWorkbench session={detail} segments={[first]} timeline={null} />);
   expect(screen.getByText(first.text)).toBeVisible();
-  const history = screen.getByText("校对失败记录（2 项）");
-  expect(history).toHaveAttribute("href", "/tasks/a");
-  expect(history).toHaveAttribute("title", expect.stringContaining("后续已恢复"));
-  expect(screen.getByText("本场 AI 延迟 93.0 秒")).toBeVisible();
-  expect(screen.queryByText("主题提取处理中")).toBeNull();
+  expect(screen.queryByText("校对失败记录（2 项）")).toBeNull();
+  expect(screen.queryByText("本场 AI 延迟 93.0 秒")).toBeNull();
   await user.click(screen.getByRole("button", { name: "时间轴" }));
-  expect(screen.getByText("主题提取处理中")).toBeVisible();
-  expect(screen.queryByText(/校对失败|本场 AI 仅完成/)).toBeNull();
+  expect(screen.queryByText("主题提取处理中")).toBeNull();
 });
 
-it("空稿只展示对应任务，正常延迟和整场状态不显示", () => {
+it("空稿阅读区不展示任务提示和正常延迟", () => {
   render(
     <LiveWorkbench
       session={{
@@ -1964,9 +1960,50 @@ it("空稿只展示对应任务，正常延迟和整场状态不显示", () => {
       timeline={null}
     />,
   );
-  expect(screen.getByText("转写等待处理")).toBeVisible();
-  expect(screen.getByText("排版部分完成记录")).toBeVisible();
+  expect(screen.queryByText("转写等待处理")).toBeNull();
+  expect(screen.queryByText("排版部分完成记录")).toBeNull();
   expect(screen.queryByText(/AI 延迟|本场 AI/)).toBeNull();
+});
+
+it("阅读列表不插入断流，播放器仍标记缺口", async () => {
+  const user = userEvent.setup();
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[first, last]}
+      timeline={{
+        ...timeline,
+        missing_ranges: [
+          ...timeline.missing_ranges,
+          { start_ms: 40000, end_ms: 41000, reason: "MEDIA_GAP" },
+        ],
+      }}
+      playback={{
+        session_id: session.id,
+        items: [
+          { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 31250 },
+          {
+            kind: "GAP",
+            segment_id: null,
+            start_ms: 31250,
+            end_ms: 61500,
+            gap_cause: "DISCONNECT",
+          },
+          { kind: "VIDEO", segment_id: "b", start_ms: 61500, end_ms: 88750 },
+        ],
+      }}
+    />,
+  );
+  const transcript = screen.getByLabelText("逐字稿分片");
+  expect(within(transcript).queryByText("断流")).toBeNull();
+  expect(within(transcript).getByText("转写缺失")).toBeVisible();
+  expect(screen.getByRole("button", { name: /断流 ·/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "时间轴" }));
+  const topics = screen.getByRole("region", { name: "主题时间轴" });
+  expect(within(topics).queryByText("断流")).toBeNull();
+  expect(within(topics).queryByText("MEDIA_GAP")).toBeNull();
+  expect(within(topics).queryByText("录像缺口")).toBeNull();
+  expect(within(topics).getByText("转写缺失")).toBeVisible();
 });
 
 it("画中画只操作正在显示的录像，退出调用浏览器接口", async () => {

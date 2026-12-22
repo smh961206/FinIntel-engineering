@@ -35,26 +35,16 @@ function RunTask({ run }: { run: ApiSchemas["PromptRun"] }) {
   if (!run.task_id) return <span className="text-secondary">未关联任务</span>;
   const title = run.task_kind ? taskTitle(run.task_kind) : "任务";
   const subject = runSubject(run);
+  const summary = subject ? `${title} · ${subject}` : title;
   return (
     <div className="min-w-0 space-y-0.5">
-      <p className="truncate font-medium text-ink" title={title}>
-        {title}
+      <p className="truncate text-sm" title={summary}>
+        <span className="font-medium text-ink">{title}</span>
+        {subject ? <span className="text-secondary"> · {subject}</span> : null}
       </p>
-      <p className="truncate text-xs text-secondary" title={subject || "未关联内容"}>
-        {subject || "未关联内容"}
+      <p className="truncate font-mono text-xs tabular-nums text-muted" title={run.task_id}>
+        #{run.task_id.slice(0, 8)}
       </p>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span className="font-mono tabular-nums text-muted" title={run.task_id}>
-          #{run.task_id.slice(0, 8)}
-        </span>
-        <Link
-          className="text-accent hover:underline"
-          to={"/tasks/" + run.task_id}
-          onClick={(event) => event.stopPropagation()}
-        >
-          查看任务
-        </Link>
-      </div>
     </div>
   );
 }
@@ -119,9 +109,14 @@ function RunRow({ run, templateKey }: { run: ApiSchemas["PromptRun"]; templateKe
             colSpan={7}
             className="block space-y-2 border-t border-border p-3 text-xs wrap-anywhere @2xl:table-cell @2xl:border-t-0 @2xl:border-b"
           >
-            <div className="flex flex-wrap gap-x-5 gap-y-1 text-secondary">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-secondary">
               <span>供应商 {run.provider}</span>
               {run.finished_at && <span>结束时间 {formatBeijingTime(run.finished_at)}</span>}
+              {run.task_id && (
+                <Link className="text-accent hover:underline" to={"/tasks/" + run.task_id}>
+                  查看任务
+                </Link>
+              )}
             </div>
             {run.compiled_prompt ? (
               <>

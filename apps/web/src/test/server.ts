@@ -3,6 +3,9 @@ import { setupServer } from "msw/node";
 
 import {
   credentialPageFixture,
+  deepSeekCredentialFixture,
+  externalServicesFixture,
+  financialCredentialsFixture,
   healthFixture,
   sessionFixture,
   snapshotFixture,
@@ -19,13 +22,13 @@ const credentialErrors: Record<string, string | null> = {
 };
 
 export const handlers = [
-  http.get("*/api/v1/external-services", () => HttpResponse.json({}, { status: 503 })),
+  http.get("*/api/v1/external-services", () => HttpResponse.json(externalServicesFixture)),
   http.get("*/api/v1/external-services/usage", () => HttpResponse.json({}, { status: 503 })),
   http.get("*/api/v1/external-services/deepseek-credential", () =>
-    HttpResponse.json({}, { status: 503 }),
+    HttpResponse.json(deepSeekCredentialFixture),
   ),
   http.get("*/api/v1/external-services/financial-credentials", () =>
-    HttpResponse.json({}, { status: 503 }),
+    HttpResponse.json(financialCredentialsFixture),
   ),
   http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/live-sessions/:session/playback", ({ params }) =>

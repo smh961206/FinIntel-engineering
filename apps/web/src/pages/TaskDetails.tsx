@@ -193,7 +193,11 @@ function TaskStatus({ task, latest }: ExecutionProps) {
       role={failed ? "alert" : undefined}
       className={cn(
         "surface-panel space-y-3 p-4 text-sm",
-        failed ? "border-danger/25 bg-danger/5" : waiting && "border-warning/30 bg-warning/5",
+        failed
+          ? "border-danger/25 bg-danger/5"
+          : task.state === "PARTIAL_SUCCESS" || waiting
+            ? "border-warning/30 bg-warning/5"
+            : undefined,
       )}
     >
       <div className="flex items-center justify-between gap-3">
@@ -241,7 +245,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
             最早重试时间：{formatBeijingTime(task.available_at)}
           </p>
         )}
-        {failed && !reason && !error && !missing && !reconcile && <p>未记录具体原因。</p>}
+        {failed && !reason && !error && !missing && !reconcile && <p>请查看执行记录。</p>}
       </div>
       {task.state !== "SUCCESS" && <TaskAdvice task={task} error={error} />}
     </section>
@@ -252,7 +256,7 @@ function TaskSummary({ task, latest }: ExecutionProps) {
   const elapsed = latest && duration(latest);
   const bill = taskBill(task);
   return (
-    <section className="min-w-0 space-y-3" aria-label="执行概况">
+    <section className="surface-panel min-w-0 space-y-3 px-4 py-3" aria-label="执行概况">
       <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs tabular-nums text-secondary">
         {[
           [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", elapsed],
@@ -523,9 +527,7 @@ function TaskOutputs({ task }: { task: Task }) {
       />
       <div className="flex-1 space-y-4 p-4 text-sm empty:hidden">
         {!body && !summary && versions.length > 0 && (
-          <p className="text-secondary">
-            已登记 {versions.length} 个结果版本，可在更多详情中查看。
-          </p>
+          <p className="text-secondary">已登记 {versions.length} 个结果版本。</p>
         )}
         {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
         {result && (

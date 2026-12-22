@@ -3831,6 +3831,14 @@ paths:
           type: string
           minLength: 1
           maxLength: 200
+      - name: kinds
+        in: query
+        required: false
+        description: 逗号分隔的任务类型。与 kind 同时提供时取交集。
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 800
       - name: state
         in: query
         required: false
@@ -3848,6 +3856,14 @@ paths:
           - FAILED
           - CANCELLED
           - SUCCESS
+      - name: states
+        in: query
+        required: false
+        description: 逗号分隔的任务状态。与 state 同时提供时取交集。
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
       - name: q
         in: query
         required: false
@@ -8166,7 +8182,7 @@ components:
     AfterLiveEvent:
       type: object
       additionalProperties: false
-      required: [id, at, action, status, target_id, session_id, reason]
+      required: [id, at, action, status, target_id, session_id, platform, reason]
       properties:
         id: {type: string, format: uuid}
         at: {type: string, format: date-time}
@@ -8174,6 +8190,11 @@ components:
         status: {type: string, enum: [scheduled, applied, cancelled, expired]}
         session_id: {type: string, format: uuid}
         target_id: {type: [string, 'null'], format: uuid}
+        platform:
+          description: 安排所绑定场次的平台。场次记录已删除时为 null。
+          anyOf:
+          - {type: string, enum: [bilibili, douyin]}
+          - {type: 'null'}
         reason: {type: [string, 'null'], enum: [target_unavailable, state_changed, null]}
     AfterLive:
       type: object

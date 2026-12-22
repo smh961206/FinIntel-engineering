@@ -650,18 +650,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         evidence.scenario("api_error_state", status=503, visible=True)
 
         page.reload(wait_until="domcontentloaded")
-        page.get_by_label("状态筛选").select_option("WAITING_AUTH")
+        page.get_by_role("group", name="状态筛选").get_by_role("button", name="进行中").click()
         expect(page.get_by_role("heading", name="当前筛选下没有任务")).to_be_visible(timeout=20_000)
         page.wait_for_function(
             """() => localStorage.getItem('finintel-layout-v1')
-              ?.includes('"taskStateFilter":"WAITING_AUTH"')"""
+              ?.includes('"taskStateFilter":"active"')"""
         )
         page.reload(wait_until="domcontentloaded")
         _wait_heading(page, "任务中心")
         evidence.log(f"task filter restored at {page.url}")
-        expect(page.get_by_label("状态筛选")).to_have_value("WAITING_AUTH")
-        evidence.scenario("empty_state", filter="WAITING_AUTH")
-        evidence.scenario("filter_restore", filter="WAITING_AUTH", restored_after_reload=True)
+        expect(
+            page.get_by_role("group", name="状态筛选").get_by_role("button", name="进行中")
+        ).to_have_attribute("aria-pressed", "true")
+        evidence.scenario("empty_state", filter="active")
+        evidence.scenario("filter_restore", filter="active", restored_after_reload=True)
 
         page.get_by_role("tab", selected=True).focus()
         page.keyboard.press("Home")

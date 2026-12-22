@@ -1,4 +1,25 @@
 version: '2.25'
+task_center_simplify:
+  scope: 用户要求简化任务中心状态和类型筛选，精简列表字段，并优化详情页内容与交互。状态改为全部、进行中、失败、已完成；类型按直播处理、提示词评测和模拟任务分组。列表组内突出范围、结果、时间和状态。详情去掉空原因套话，执行概况收成一块。
+  status: implemented_pending_deploy
+  checks:
+    - backend Ruff、格式与 mypy 覆盖 api.py、service.py，退出 0。pytest tests/test_search_filters.py tests/test_openapi_contract.py 通过 13 项。
+    - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。
+    - apps/web 下 pnpm api:check、pnpm typecheck、pnpm lint 退出 0。
+    - pnpm exec vitest run src/pages/TasksPage.test.tsx src/pages/TaskTrace.test.tsx --maxWorkers=1 通过 42 项。App 筛选恢复用例通过。App「总览日期范围」失败，与本次任务中心改动无关。
+    - 临时构建后合成 Chrome 检查任务列表和详情，覆盖 1440、1280、1024、768、390、320，退出 0。
+    - 本地预览对接当前 8080 API：列表筛选和列已简化，校对搜索可用，详情可展开更多详情。当前运行中的 API 尚未识别 states/kinds，分组状态筛选需与 API 一起发布后才生效。
+  remaining: 未提交、未部署。列表接口新增只读查询参数 states、kinds，无数据库迁移。回滚需同时恢复 Web 与 API。整场总结详情仍不展示总结正文。工作区其他未提交改动未纳入本次范围。
+prompt_directory_flat_209:
+  scope: ADR-209。提示词目录在单一接入状态时取消分组。
+  status: implemented_pending_deploy
+  evidence: 未提交、未部署。
+  checks:
+    - apps/web 下针对 PromptsPage 的 ESLint、pnpm typecheck、pnpm lint 退出 0。
+    - pnpm exec vitest run src/pages/PromptsPage.test.tsx --maxWorkers=1 --testTimeout=20000 通过 9 项，退出 0。
+    - 临时构建后 PROMPTS_WEB_DIST=... python apps/web/scripts/test_prompts_browser.py 覆盖 1440、1280、820、390、320，退出 0。
+    - 本地预览对接当前 API。目录直接列出 5 个模板，无「受控试用」分组。搜索 PT-025 只保留对应模板，点击后打开该模板。清空搜索后恢复 5 项。390 宽度展开目录同样为直列。
+  remaining: 无数据库迁移。未部署到当前运行实例。两类接入状态同时出现时仍保留分组。
 settings_status_keys_207:
   scope: ADR-207。设置增加配置状态页，统一密钥配置，服务默认允许调用，调用范围固定为全部已授权对象，模型设置迁到提示词工程，右下角增加配置状态入口。
   status: deployed_pending_live_acceptance
@@ -6,11 +27,57 @@ settings_status_keys_207:
   checks:
     - bash scripts/test_m1_pipeline.sh --system-budget 通过 1 项，退出 0。历史停用和范围限制不再拦截调用，发布时清空这些字段。
     - backend Ruff、格式与 mypy 覆盖 service_policy.py、service_admin.py，退出 0。
-    - apps/web 下针对本次改动文件的 ESLint、pnpm typecheck 退出 0。
+    - apps/web 下针对本次改动文件的 ESLint、pnpm typecheck 退出 0。pnpm lint 因工作区未跟踪的 vite.proxy.config.ts 解析失败，与本次改动无关。
+    - pnpm exec vitest run --maxWorkers=1 通过 37 文件 456 项；LivePage「断线续接后遇到事件缺口」失败，属于工作区其他未提交直播改动。
     - 合成 Chrome 检查设置页覆盖 1440、768、390、320，提示词页覆盖 1440、1280、820、390、320，退出 0。
+    - 本机预览登录后打开 /settings/status：DeepSeek 已就绪，A 股和 Longbridge 待配置，右下角显示配置未齐。密钥与服务页展开 DeepSeek ASR 接口、计费和运行配置。提示词工程 PT-003 可打开模型设置，未保存修改。
     - 部署前门禁及 worker、api、web 每次更新前后均为 0 受保护、0 豁免，未使用本人豁免。仅以 --no-deps 更新 Worker、API 与 Web，Collector 保持原实例。七服务健康，健康接口 200，未登录 external-services 401。首页与 36 项 JS/CSS 摘要一致。
-    - 登录后打开 /settings/status：DeepSeek 已就绪，A 股和 Longbridge 待配置，右下角显示配置未齐。密钥与服务页展开 DeepSeek 服务接口与运行配置。提示词工程 PT-003 可打开模型设置，未保存修改。
+    - 登录后正式环境打开 /settings/status：DeepSeek 已就绪，A 股和 Longbridge 待配置，右下角显示配置未齐。密钥与服务页可展开 DeepSeek 服务。提示词工程 PT-003 可打开模型设置，未保存修改。
   remaining: 无数据库迁移。回滚分别恢复 Worker、API 与 Web 的 prior 挂载。工作区其他未提交改动未纳入本次发布。
+after_live_history_copy:
+  scope: 用户要求修正博主详情「下播操作记录」语义和位置。历史改为「本场结束后的安排」，同一次预约合并显示，补上场次平台，未执行原因放在页头下，完整记录默认收起并移到平台账号下方。
+  status: implemented_pending_deploy
+  checks:
+    - apps/web 下 pnpm api:generate、pnpm api:check、pnpm lint、pnpm typecheck 退出 0。
+    - pnpm exec vitest run src/pages/CreatorsPage.test.tsx --maxWorkers=1 通过 37 项，退出 0。
+    - backend Ruff 覆盖 creator_query.py、creator_models.py、test_collector_credentials.py，退出 0。mypy 覆盖上述两个源文件，退出 0。
+    - scripts/validate_runtime_contracts.py 与 scripts/validate_openapi_official.py 退出 0。
+    - 临时 PG17 执行 tests/integration/test_collector_credentials.py，18 项通过，退出 0。scripts/test_m101_db.sh 在 alembic downgrade m003_0001 因词库迁移拒绝降级退出 1，与本次改动无关。
+    - 临时构建后沙箱 Chrome 合成接口检查 1440 和 390：历史默认收起且位于平台账号下方，展开后显示「本场结束后关闭直播监控 · 抖音」及已安排、已执行时间；未执行时页头下显示原因。退出 0。
+  remaining: 未部署。详情接口新增只读字段 platform，无数据库迁移。回滚恢复上述前后端文件即可。工作区其他未提交改动未纳入本次范围。
+prompt_run_log_density_208:
+  scope: ADR-208。提示词执行日志收起为两行，展开后再进入任务详情。
+  status: implemented_pending_deploy
+  evidence: 未提交、未部署。
+  checks:
+    - apps/web 下针对 PromptRunsPanel 与 PromptsPage.test 的 ESLint、pnpm typecheck 退出 0。
+    - pnpm exec vitest run src/pages/PromptsPage.test.tsx --maxWorkers=1 --testTimeout=20000 通过 8 项，退出 0。
+    - pnpm lint 退出 0。
+    - 临时构建后 PROMPTS_WEB_DIST=... python apps/web/scripts/test_prompts_browser.py 覆盖 1440、1280、820、390、320，退出 0。
+    - 本地预览对接当前 API。PT-010 执行日志收起为两行且无「查看任务」；展开后出现「查看任务」，进入 /tasks/0c3f2f85-1f15-4f18-83ba-9f6aa5e31d15。失败行点击整行也可展开。390 宽度卡片布局同样可用。
+    - 全量 Vitest 38 文件中 35 通过、3 失败：LivePage 事件缺口续接、BillingPage 超时、App 总览标题。与本次执行日志改动无关。
+  remaining: 无数据库迁移。未部署到当前运行实例。
+summary_reading_skeleton:
+  scope: 用户要求统一直播详情阅读区首次读取反馈。总结页签由转圈文字改为与逐字稿、时间轴相同的正文骨架。
+  status: implemented_pending_deploy
+  evidence: 未提交、未部署。
+  checks:
+    - apps/web 下对 LiveWorkbench.tsx 与 LivePage.test.tsx 执行 prettier、eslint，退出 0。
+    - apps/web 下 pnpm lint 与 pnpm typecheck 退出 0。
+    - pnpm exec vitest run src/pages/LivePage.test.tsx --maxWorkers=1 -t "总结读取失败|仅下播后出现总结" 通过 2 项，退出 0。
+    - 合成 Chrome 拦截逐字稿、时间轴和总结请求，1440 与 390 宽度下三个页签均显示 4 条正文骨架、无转圈图标。
+    - LivePage「断线续接后遇到事件缺口」仍失败，与本次骨架改动无关。
+  remaining: 未部署到当前运行实例。总结生成中状态仍使用环形加载图标。
+live_processing_dialog_ui:
+  scope: 用户要求优化处理进度弹窗，阅读列表不再插入断流和录像缺口，任务提示收入处理进度弹窗。入口改为清单图标，异常显示红点，弹窗增加已登记媒体覆盖率。
+  status: implemented_pending_deploy
+  evidence: 未提交、未部署。工作区另有未完成的设置页改动。
+  checks:
+    - apps/web 下对本次改动文件执行 eslint，退出 0。
+    - LivePage 处理进度相关 2 项通过；SummaryStatus 8 项通过，录制诊断仍显示时间轴引用覆盖 71.21%。
+    - 全量 pnpm lint 与 pnpm typecheck 因工作区其他未完成改动失败，未作为本次通过证据。
+    - 本地预览李大霄场次 e7bef37b：处理进度入口使用清单图标，整场总结部分完成时显示红点；弹窗展示已登记媒体覆盖率和阶段卡片。
+  remaining: 未部署到当前运行实例。部署前需单独处理工作区其他未提交改动，并执行录制保护门禁。
 billing_module_205:
   scope: ADR-202、ADR-204、ADR-205。状态栏去掉本地会话展示，任务和今日入账可进入对应页面；调用账单与调用记录独立为设置分区，记录展示任务并进入任务详情。
   status: deployed_pending_live_acceptance

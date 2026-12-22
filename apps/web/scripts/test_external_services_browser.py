@@ -307,11 +307,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("button", name="模型设置")).to_have_count(0)
     expect(page.get_by_role("switch")).to_have_count(0)
     expect(page.get_by_role("heading", name="调用账单")).to_have_count(0)
+    expect(page.get_by_text("真实费用汇总和逐笔调用记录在")).to_have_count(0)
     expect(
-        page.get_by_role("paragraph")
-        .filter(has_text="真实费用汇总和逐笔调用记录在")
-        .get_by_role("link", name="调用账单")
-    ).to_be_visible()
+        page.get_by_role("region", name="密钥与服务").get_by_role("link", name="调用账单")
+    ).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.locator("#app-workspace").evaluate(
         "el => el.scrollWidth <= el.clientWidth + 1"

@@ -1600,8 +1600,8 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
       loading={{ summary: true, transcript: false, timeline: false, playback: false }}
     />,
   );
-  expect(panel.getByRole("status")).toHaveTextContent("正在读取整场总结");
-  expect(panel.getByRole("status").querySelector("svg")).toBeVisible();
+  expect(panel.getByRole("status", { name: "正在读取整场总结" })).toBeInTheDocument();
+  expect(panel.getByRole("status", { name: "正在读取整场总结" }).querySelector("svg")).toBeNull();
   rerender(<LiveWorkbench {...props} />);
   expect(panel.getByRole("heading", { name: "暂无整场总结" })).toBeVisible();
   expect(panel.getByText("生成后，可查看核心结论和专题详解。")).toBeVisible();
@@ -1747,6 +1747,15 @@ it("处理进度分开显示历史异常，确认只提交预览过的分片", a
             last_error: "ANALYSIS_FAILED",
           },
         ],
+        analysis_progress: {
+          audio_bps: 9999,
+          transcript_bps: 9800,
+          correction_bps: null,
+          timeline_bps: 7121,
+          summary_state: "READY",
+          summary_message: "已发布",
+          task_id: first.id,
+        },
       }),
     ),
     http.get(content + "/transcript", () =>
@@ -1768,11 +1777,21 @@ it("处理进度分开显示历史异常，确认只提交预览过的分片", a
   );
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "处理进度" }));
+  expect(await screen.findByText(first.text)).toBeVisible();
+  const trigger = await screen.findByRole("button", { name: "处理进度" });
+  expect(trigger.querySelector("[data-testid=processing-error]")).toBeNull();
+  await user.click(trigger);
   const modal = within(await screen.findByRole("dialog"));
-  expect(modal.getByText("重试 4")).toBeVisible();
-  expect(modal.getByText("历史异常 3")).toBeVisible();
-  expect(modal.getByText("积压 2")).toBeVisible();
+  const card = modal.getByText("转写").closest("li");
+  expect(card).toHaveTextContent("重试4");
+  expect(card).toHaveTextContent("历史异常3");
+  expect(card).toHaveTextContent("积压2");
+  expect(modal.getByText("历史异常 分析未完成")).toBeVisible();
+  expect(modal.getByRole("region", { name: "已登记媒体覆盖率" })).toHaveTextContent(
+    "音频覆盖99.99%",
+  );
+  expect(modal.getByText("校对覆盖").closest("div")).toHaveTextContent("暂无数据");
+  expect(modal.getByText("71.21%")).toBeVisible();
   expect(requests).toEqual([]);
   await user.type(modal.getByLabelText(/分片序号/), "0");
   await user.click(modal.getByRole("button", { name: "预览处理范围" }));
@@ -1786,4 +1805,37 @@ it("处理进度分开显示历史异常，确认只提交预览过的分片", a
     { stage: "asr", sequence: 0, confirm: null },
     { stage: "asr", sequence: 0, confirm: digest },
   ]);
+});
+
+it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        lag_ms: 93000,
+        task_groups: [
+          { kind: "live_segment.correct", state: "FAILED", count: 2, task_id: first.id },
+          { kind: "live.topics", state: "RUNNING", count: 1, task_id: first.id },
+        ],
+        stage_health: [],
+      }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByText(first.text)).toBeVisible();
+  expect(screen.queryByText("校对失败记录（2 项）")).toBeNull();
+  const trigger = screen.getByRole("button", { name: "处理进度" });
+  expect(trigger.querySelector("[data-testid=processing-error]")).not.toBeNull();
+  await user.click(trigger);
+  const modal = within(await screen.findByRole("dialog"));
+  const history = modal.getByText("校对失败记录（2 项）");
+  expect(history).toHaveAttribute("href", "/tasks/" + first.id);
+  expect(modal.getByText("主题提取处理中")).toBeVisible();
+  expect(modal.getByText("本场 AI 延迟 93.0 秒")).toBeVisible();
 });

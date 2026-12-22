@@ -24,53 +24,121 @@ import { platform, root } from "./creatorConfig";
 
 type Event = ApiSchemas["AfterLiveEvent"];
 const actions = { disable: "关闭直播监控", deactivate: "停用博主", switch: "切换直播平台" };
-const states = { scheduled: "已安排", applied: "执行成功", cancelled: "已取消", expired: "未执行" };
+const stages = { scheduled: "已安排", applied: "已执行", cancelled: "已取消", expired: "未执行" };
+const outcomes = { scheduled: "待执行", applied: "已执行", cancelled: "已取消", expired: "未执行" };
 
-function reason(event: Event) {
+type Appointment = {
+  id: string;
+  action: Event["action"];
+  session_id: string;
+  target_id: string | null;
+  platform: Event["platform"];
+  status: Event["status"];
+  reason: Event["reason"];
+  events: Event[];
+};
+
+function reason(event: Pick<Event, "reason">) {
   return event.reason === "target_unavailable"
     ? "目标账号已失效，请重新选择直播平台。"
     : "场次或监控设置已变化，请核对当前设置。";
 }
 
+function appointmentTitle(
+  event: Pick<Event, "action" | "platform" | "target_id">,
+  accounts: Account[],
+) {
+  const source = event.platform ? platform[event.platform] : null;
+  if (event.action === "deactivate") return "全部场次结束后停用博主";
+  if (event.action === "disable") return "本场结束后关闭直播监控" + (source ? " · " + source : "");
+  const target = accounts.find((account) => account.id === event.target_id);
+  const dest = target ? platform[target.platform] : null;
+  if (source && dest) return "本场结束后从" + source + "切换直播平台至" + dest;
+  if (dest) return "本场结束后切换直播平台至" + dest;
+  return "本场结束后切换直播平台" + (source ? " · " + source : "");
+}
+
+function appointments(events: Event[]) {
+  const groups: Appointment[] = [];
+  for (const event of [...events].reverse()) {
+    const current = groups.at(-1);
+    if (
+      current &&
+      current.status === "scheduled" &&
+      event.status !== "scheduled" &&
+      current.session_id === event.session_id &&
+      current.action === event.action &&
+      current.target_id === event.target_id
+    ) {
+      current.events.push(event);
+      current.status = event.status;
+      current.reason = event.reason;
+      current.platform = event.platform ?? current.platform;
+      continue;
+    }
+    groups.push({
+      id: event.id,
+      action: event.action,
+      session_id: event.session_id,
+      target_id: event.target_id,
+      platform: event.platform,
+      status: event.status,
+      reason: event.reason,
+      events: [event],
+    });
+  }
+  return groups.reverse();
+}
+
+export function AfterLiveNotice({ creator, accounts }: { creator: Creator; accounts: Account[] }) {
+  const last = creator.after_live_history?.[0];
+  if (!last || last.status !== "expired") return null;
+  return (
+    <p role="alert" className="rounded-md bg-danger/5 px-4 py-3 text-sm text-danger">
+      {appointmentTitle(last, accounts)}未执行。{reason(last)}
+    </p>
+  );
+}
+
 export function OperationHistory({ creator, accounts }: { creator: Creator; accounts: Account[] }) {
   const events = creator.after_live_history;
-  const last = events?.[0];
-  const pagination = usePagination(events ?? [], "creator.history.page", creator.id, 10);
-  if (!events || !last) return null;
+  const groups = appointments(events ?? []);
+  const pagination = usePagination(groups, "creator.history.page", creator.id, 10);
+  if (!groups.length) return null;
   return (
-    <section aria-label="下播操作记录" className="surface-panel px-4 py-3 text-sm">
-      {last.status === "expired" && (
-        <p role="alert" className="mb-2 text-danger">
-          {actions[last.action]}未执行。{reason(last)}
-        </p>
-      )}
+    <section aria-label="本场结束后的安排" className="surface-panel px-4 py-3 text-sm">
       <details>
         <summary className="cursor-pointer">
           <PanelHeading as="span" icon={History} className="inline-flex align-middle">
-            下播操作记录 · 最近 {events.length} 条
+            本场结束后的安排 · 最近 {groups.length} 次
           </PanelHeading>
         </summary>
+        <p className="mt-2 text-xs text-secondary">这里只记录确认下播后才会执行的安排。</p>
         <ol className="mt-2 divide-y divide-border">
-          {pagination.items.map((event) => {
-            const target = accounts.find((account) => account.id === event.target_id);
-            return (
-              <li key={event.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                <time dateTime={event.at} className="text-xs text-secondary">
-                  {formatBeijingTime(event.at)}
-                </time>
-                <span>
-                  {actions[event.action]}
-                  {target && "至" + platform[target.platform]}
+          {pagination.items.map((group) => (
+            <li key={group.id} className="space-y-1 py-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>{appointmentTitle(group, accounts)}</span>
+                <span className={group.status === "expired" ? "text-danger" : "text-secondary"}>
+                  {outcomes[group.status]}
                 </span>
-                <span className={event.status === "expired" ? "text-danger" : "text-secondary"}>
-                  {states[event.status]}
-                </span>
-                {event.status === "expired" && (
-                  <span className="text-xs text-secondary">{reason(event)}</span>
-                )}
-              </li>
-            );
-          })}
+              </div>
+              <ol className="space-y-1">
+                {group.events.map((event) => (
+                  <li
+                    key={event.id}
+                    className="flex flex-wrap items-center gap-x-3 text-xs text-secondary"
+                  >
+                    <span>{stages[event.status]}</span>
+                    <time dateTime={event.at}>{formatBeijingTime(event.at)}</time>
+                  </li>
+                ))}
+              </ol>
+              {group.status === "expired" && (
+                <p className="text-xs text-secondary">{reason(group)}</p>
+              )}
+            </li>
+          ))}
         </ol>
         <Pagination sticky {...pagination.controls} />
       </details>

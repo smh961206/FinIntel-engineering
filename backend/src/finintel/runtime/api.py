@@ -16,7 +16,7 @@ from finintel.db.session import Database
 from finintel.history import delete_record
 from finintel.live_reprocess import LiveReprocessRequest, LiveReprocessResult, reprocess
 from finintel.runtime.config import RuntimeConfig
-from finintel.runtime.errors import IdempotencyConflict, RuntimeErrorBase
+from finintel.runtime.errors import IdempotencyConflict, InvalidTaskInput, RuntimeErrorBase
 from finintel.runtime.events import (
     EventStreamStore,
     format_heartbeat,
@@ -46,6 +46,34 @@ ConnectionValidator = Callable[[Request], Awaitable[bool]]
 
 class TaskDetail(TaskDTO):
     delete_blocker: str | None
+
+
+def _parse_csv(value: str | None) -> list[str] | None:
+    if value is None:
+        return None
+    items = [part.strip() for part in value.split(",") if part.strip()]
+    if not items:
+        raise InvalidTaskInput("筛选条件不能为空。")
+    return items
+
+
+def _parse_task_states(value: str | None) -> list[TaskState] | None:
+    items = _parse_csv(value)
+    if items is None:
+        return None
+    try:
+        return [TaskState(item) for item in items]
+    except ValueError as error:
+        raise InvalidTaskInput("任务状态筛选无效。") from error
+
+
+def _parse_task_kinds(value: str | None) -> list[str] | None:
+    items = _parse_csv(value)
+    if items is None:
+        return None
+    if any(len(item) > 200 for item in items):
+        raise InvalidTaskInput("任务类型筛选无效。")
+    return items
 
 
 def build_task_router(
@@ -103,14 +131,18 @@ def build_task_router(
     )
     async def list_tasks(
         state: TaskState | None = None,
+        states: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
         kind: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+        kinds: Annotated[str | None, Query(min_length=1, max_length=800)] = None,
         q: Annotated[str | None, Query(max_length=200)] = None,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         cursor: str | None = None,
     ) -> TaskPage:
         rows, next_cursor, total = await runtime.list_tasks(
             state=state,
+            states=_parse_task_states(states),
             kind=kind,
+            kinds=_parse_task_kinds(kinds),
             q=q,
             limit=limit,
             cursor=cursor,

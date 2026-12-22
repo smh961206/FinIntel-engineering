@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from config_status import CONFIG_STATUS_API
 from playwright.sync_api import (
     Browser,
     Page,
@@ -369,8 +370,8 @@ def run_checks(
             route.fulfill(json=fixtures["snapshotFixture"])
         elif path == "/api/v1/fake/credentials":
             route.fulfill(json=fixtures["credentialPageFixture"])
-        elif path == "/api/v1/external-services":
-            route.fulfill(status=503, json={})
+        elif path in CONFIG_STATUS_API:
+            route.fulfill(json=CONFIG_STATUS_API[path])
         elif path == "/api/v1/live-monitors":
             route.fulfill(json={"items": state["monitors"]})
         elif path == "/api/v1/live-sessions":
@@ -551,7 +552,7 @@ def run_checks(
     page.get_by_label("搜索任务").fill("")
     row = page.locator(f'a[href="/tasks/{state["tasks"][3]["id"]}"]')
     expect(row.get_by_text("继续观察量能变化。", exact=True)).to_be_visible()
-    expect(row.get_by_text("直播逐字稿校对", exact=True)).to_have_class("sr-only")
+    expect(row.locator("span.sr-only").filter(has_text="直播逐字稿校对")).to_have_count(1)
     expect(row.get_by_text("100%", exact=True)).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 

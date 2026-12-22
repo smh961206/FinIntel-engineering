@@ -321,7 +321,7 @@ export function CreatorDirectory({
           role="alert"
           className="flex flex-wrap gap-2 rounded-md bg-danger/5 px-4 py-3 text-sm text-danger"
         >
-          下播操作未执行，请查看原因
+          本场结束后的安排未执行，请查看原因
           {expired.map((row) => (
             <Link
               key={row.id}

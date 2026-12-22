@@ -951,7 +951,13 @@ def test_account_binding() -> None:
             async with context.database.session() as db:
                 owner = await db.get(Creator, creator, with_for_update=True)
                 assert owner
-                assert (await detail(db, creator)).after_live_history[0].status == "applied"
+                applied = (await detail(db, creator)).after_live_history[0]
+                assert applied.status == "applied"
+                applied_session = await db.get(LiveSession, applied.session_id)
+                assert applied_session
+                applied_account = await db.get(PlatformAccount, applied_session.account_id)
+                assert applied_account
+                assert applied.platform == applied_account.platform
                 await configure(
                     db, owner, AfterLive(session_id=current.id, action="switch", target_id=dy)
                 )
@@ -1813,6 +1819,7 @@ async def verify_after_live(
         assert [event["status"] for event in events[:2]] == ["cancelled", "scheduled"]
         assert events[0]["action"] == action
         assert events[0]["session_id"] == sid
+        assert events[0]["platform"] == "bilibili"
         assert events[0]["reason"] is None
         assert events[0]["at"] >= events[1]["at"]
         listing = (await client.get("creators")).json()["items"]
