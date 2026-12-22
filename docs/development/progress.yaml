@@ -1,4 +1,13 @@
 version: '2.25'
+settings_status_keys_207:
+  scope: ADR-207。设置增加配置状态页，统一密钥配置，服务默认允许调用，调用范围固定为全部已授权对象，模型设置迁到提示词工程，右下角增加配置状态入口。
+  status: implemented_pending_deploy
+  checks:
+    - bash scripts/test_m1_pipeline.sh --system-budget 通过 1 项，退出 0。历史停用和范围限制不再拦截调用，发布时清空这些字段。
+    - backend Ruff、格式与 mypy 覆盖 service_policy.py、service_admin.py，退出 0。
+    - apps/web 下针对本次改动文件的 ESLint、pnpm typecheck 退出 0。
+    - 合成 Chrome 检查设置页覆盖 1440、768、390、320，提示词页覆盖 1440、1280、820、390、320，退出 0。
+  remaining: 无数据库迁移。回滚恢复设置默认进入密钥页、服务开关、调用范围和设置页模型分配，Web 与 API 需配套回退。工作区其他未提交改动未纳入本次范围。
 billing_module_205:
   scope: ADR-202、ADR-204、ADR-205。状态栏去掉本地会话展示，任务和今日入账可进入对应页面；调用账单与调用记录独立为设置分区，记录展示任务并进入任务详情。
   status: deployed_pending_live_acceptance

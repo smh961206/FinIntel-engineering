@@ -4,7 +4,7 @@ import type { TabViewState } from "./layoutStore";
 const keys = ["prompt-editor", "glossary-copy", "external-service-policy-draft"] as const;
 
 export function pendingDrafts(view?: TabViewState) {
-  return keys.filter((key) => {
+  const registered = keys.filter((key) => {
     const raw = view?.values[key];
     if (!raw || raw === "null") return false;
     if (key !== "glossary-copy") return true;
@@ -15,4 +15,10 @@ export function pendingDrafts(view?: TabViewState) {
       return false;
     }
   });
+  const scenes = Object.keys(view?.values ?? {}).filter((key) => {
+    if (!key.startsWith("prompt-scene-route-")) return false;
+    const raw = view?.values[key];
+    return !!raw && raw !== "null";
+  });
+  return [...registered, ...scenes];
 }

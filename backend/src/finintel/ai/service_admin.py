@@ -656,7 +656,19 @@ def build_service_admin_router(
                 for code in ("PT-025", "PT-026", "PT-003", "PT-004", "PT-010")
             ) and await pending_tasks(db, "deepseek.flash"):
                 raise HTTPException(409, "存在待完成的真实文字处理任务，请稍后修改试用模型分配")
-            policy = body.policy.model_copy(update={"a_share_provider": source, "routes": routes})
+            policy = body.policy.model_copy(
+                update={
+                    "a_share_provider": source,
+                    "routes": routes,
+                    "paused": False,
+                    "disabled_provider_ids": (),
+                    "disabled_service_keys": (),
+                    "scope": "authorized",
+                    "scope_ids": (),
+                    "daily_limit": None,
+                    "monthly_limit": None,
+                }
+            )
             version = PolicyVersion(
                 revision=current.revision + 1, published_at=datetime.now(UTC), policy=policy
             )

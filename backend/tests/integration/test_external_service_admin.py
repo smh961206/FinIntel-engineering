@@ -241,12 +241,16 @@ async def scenario() -> None:
             assert [item["provider"] for item in changed["catalog"] if item["source_selected"]] == [
                 "tushare"
             ]
-            denied = await reserve(real_run)
-            assert isinstance(denied, BudgetWaiting)
-            assert denied.reason == "external_provider_disabled"
-            legacy_denied = await reserve(legacy_asr)
-            assert isinstance(legacy_denied, BudgetWaiting)
-            assert legacy_denied.reason == "external_service_disabled"
+            published_policy = first.json()["policy"]
+            assert published_policy["disabled_provider_ids"] == []
+            assert published_policy["disabled_service_keys"] == []
+            assert published_policy["scope"] == "authorized"
+            allowed = await reserve(real_run)
+            assert isinstance(allowed, BudgetReservation)
+            await budgets.release_before_send(allowed.id)
+            legacy_allowed = await reserve(legacy_asr)
+            assert isinstance(legacy_allowed, BudgetReservation)
+            await budgets.release_before_send(legacy_allowed.id)
             unregistered = await reserve(unregistered_asr)
             assert isinstance(unregistered, BudgetWaiting)
             assert unregistered.reason == "external_provider_unregistered"
@@ -265,9 +269,12 @@ async def scenario() -> None:
                     },
                 )
             ).status_code == 200
-            blocked = await reserve(other_run)
-            assert isinstance(blocked, BudgetWaiting)
-            assert blocked.reason == "external_creator_outside_scope"
+            scoped = (await client.get("/external-services")).json()["published"]["policy"]
+            assert scoped["scope"] == "authorized"
+            assert scoped["scope_ids"] == []
+            unscoped = await reserve(other_run)
+            assert isinstance(unscoped, BudgetReservation)
+            await budgets.release_before_send(unscoped.id)
             outcomes = await asyncio.gather(
                 *(reserve(real_run, "0.1", budgets if i % 2 else budgets2) for i in range(5))
             )
@@ -279,9 +286,9 @@ async def scenario() -> None:
                 await publish(2, {**policy, "scope": "sessions", "scope_ids": [str(live)]})
             ).status_code == 200
             assert isinstance(await reserve(real_run), BudgetReservation)
-            denied = await reserve(other_run)
-            assert isinstance(denied, BudgetWaiting)
-            assert denied.reason == "external_session_outside_scope"
+            session_allowed = await reserve(other_run)
+            assert isinstance(session_allowed, BudgetReservation)
+            await budgets.release_before_send(session_allowed.id)
             assert (
                 await publish(3, {**policy, "scope": "sessions", "scope_ids": [str(uuid4())]})
             ).status_code == 422

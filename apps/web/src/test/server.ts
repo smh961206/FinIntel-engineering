@@ -21,6 +21,12 @@ const credentialErrors: Record<string, string | null> = {
 export const handlers = [
   http.get("*/api/v1/external-services", () => HttpResponse.json({}, { status: 503 })),
   http.get("*/api/v1/external-services/usage", () => HttpResponse.json({}, { status: 503 })),
+  http.get("*/api/v1/external-services/deepseek-credential", () =>
+    HttpResponse.json({}, { status: 503 }),
+  ),
+  http.get("*/api/v1/external-services/financial-credentials", () =>
+    HttpResponse.json({}, { status: 503 }),
+  ),
   http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/live-sessions/:session/playback", ({ params }) =>
     HttpResponse.json({ session_id: params.session, items: [] }),

@@ -1,4 +1,4 @@
-import { ChevronDown, Plug, Settings, Wallet } from "lucide-react";
+import { ChevronDown, CircleGauge, Plug, Settings, Wallet } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 
@@ -6,14 +6,22 @@ import { PageHeader } from "../components/PageHeader";
 import { cn } from "../lib/utils";
 import { PlaceholderPage } from "./PlaceholderPage";
 import { BillingPage } from "./settings/BillingPage";
+import { ConfigStatusPage } from "./settings/ConfigStatusPage";
 import { ExternalServicesPage } from "./settings/ExternalServicesPage";
 
 const sections = [
   {
+    key: "status",
+    title: "配置状态",
+    icon: CircleGauge,
+    description: "查看密钥是否齐全。配置未齐时，录制和已有内容仍可使用。",
+    page: ConfigStatusPage,
+  },
+  {
     key: "providers",
-    title: "外部服务",
+    title: "密钥与服务",
     icon: Plug,
-    description: "管理自动任务使用的外部服务。",
+    description: "统一配置外部服务密钥，并查看接口、计费和运行配置。",
     page: ExternalServicesPage,
   },
   {

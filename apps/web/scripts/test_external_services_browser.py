@@ -168,7 +168,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "/api/v1/live-monitors": {"items": []},
         "/api/v1/external-services": state,
         "/api/v1/external-services/financial-credentials": [
-            {"provider": name, "revision": 0, "published_at": None}
+            {
+                "provider": name,
+                "revision": 1 if name == "hithink" else 0,
+                "published_at": "2026-12-21T00:00:00Z" if name == "hithink" else None,
+            }
             for name in ("longbridge", "hithink", "tushare")
         ],
         "/api/v1/external-services/deepseek-credential": {
@@ -200,7 +204,12 @@ def verify(browser: Browser, width: int, height: int) -> None:
         url = urlsplit(route.request.url)
         if url.netloc != "settings.invalid" or route.request.method != "GET":
             route.abort()
-        elif url.path in ("/settings/appearance", "/settings/providers", "/settings/billing"):
+        elif url.path in (
+            "/settings/appearance",
+            "/settings/status",
+            "/settings/providers",
+            "/settings/billing",
+        ):
             route.fulfill(path=bundle / "index.html")
         elif url.path.startswith("/assets/") and (
             bundle / url.path[1:]
@@ -247,10 +256,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
     )
     assert page.locator("html").get_attribute("data-density") is None
     nav = page.get_by_role("navigation", name="设置分区")
-    external = nav.get_by_role("link", name="外部服务")
+    external = nav.get_by_role("link", name="密钥与服务")
+    status = nav.get_by_role("link", name="配置状态")
     live = nav.get_by_role("link", name="直播自动处理")
     toggle = nav.get_by_role("button")
-    expect(page.get_by_role("region", name="自动调用")).to_be_visible()
+    expect(page.get_by_role("region", name="密钥与服务")).to_be_visible()
     if width < 900:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(live).not_to_be_visible()
@@ -267,9 +277,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     else:
         expect(toggle).not_to_be_visible()
         menu = nav.bounding_box()
-        panel = page.get_by_role("region", name="自动调用").bounding_box()
+        panel = page.get_by_role("region", name="密钥与服务").bounding_box()
         assert menu and panel and menu["x"] + menu["width"] < panel["x"]
     expect(external).to_have_attribute("aria-current", "page")
+    expect(status).to_be_visible()
     expect(nav.get_by_role("link", name="外观")).to_have_count(0)
     expect(live).to_have_count(0)
     # 仅扩充测试页面中的导航列表，检查模块增多后末项仍可滚动到达。
@@ -287,17 +298,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
     external.click()
     if width < 900:
         expect(toggle).to_have_attribute("aria-expanded", "false")
-        expect(toggle).to_have_text("外部服务")
-    expect(page.get_by_role("region", name="自动调用")).to_be_visible()
+        expect(toggle).to_have_text("密钥与服务")
+    expect(page.get_by_role("region", name="密钥与服务")).to_be_visible()
     expect(page.get_by_text("后台已加载", exact=True)).to_be_visible()
-    expect(page.get_by_text("Longbridge（长桥）", exact=True)).not_to_be_visible()
-    advanced = page.get_by_role("button", name="更多设置", exact=True)
-    expect(advanced).to_have_attribute("aria-expanded", "false")
-    expect(page.get_by_role("button", name="版本历史")).not_to_be_visible()
-    expect(page.get_by_role("button", name="模型设置")).not_to_be_visible()
-    allow = page.get_by_role("switch", name="允许付费调用")
-    expect(allow).to_have_count(0)
-    expect(page.get_by_role("textbox", name="每日上限（元）")).to_have_count(0)
+    expect(page.get_by_text("DeepSeek ASR", exact=True)).to_be_visible()
+    expect(page.get_by_text("Longbridge（长桥）", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="更多设置")).to_have_count(0)
+    expect(page.get_by_role("button", name="模型设置")).to_have_count(0)
+    expect(page.get_by_role("switch")).to_have_count(0)
     expect(page.get_by_role("heading", name="调用账单")).to_have_count(0)
     expect(
         page.get_by_role("paragraph")
@@ -317,17 +325,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
             path=Path(output) / f"settings-{width}.png", animations="disabled"
         )
     expect(page.get_by_role("button", name="保存设置")).not_to_be_visible()
-    advanced.click()
-    expect(advanced).to_have_attribute("aria-expanded", "true")
-    expect(page.get_by_text("Longbridge（长桥）", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Tushare 详情").click()
-    expect(page.get_by_role("dialog", name="Tushare")).to_be_visible()
-    page.get_by_role("dialog").get_by_role("button", name="完成").click()
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name="DeepSeek ASR 详情").click()
+    page.get_by_text("接口与运行配置").first.click()
     expect(page.get_by_role("heading", name="运行配置")).to_be_visible()
-    expect(page.get_by_role("dialog").get_by_text("后台已使用 V1")).to_be_visible()
-    expect(page.get_by_label("更换 API Key")).to_have_count(0)
+    expect(page.get_by_text("后台已使用 V1")).to_be_visible()
     dialog = page.get_by_role("dialog")
 
     def check_size(desktop_width: int, fullscreen: bool = False) -> None:
@@ -340,51 +340,16 @@ def verify(browser: Browser, width: int, height: int) -> None:
             assert actual[0] == min(width - 24, desktop_width), actual
             assert actual[1] <= height - 24, actual
 
-    check_size(1000, True)
-    assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
-    dialog.get_by_role("button", name="关闭").click()
-    page.get_by_role("button", name="模型设置").click()
-    check_size(840, True)
-    assert dialog.evaluate("""el => {
-      const body = el.querySelector('[data-dialog-section="body"]');
-      const search = el.querySelector('[aria-label="搜索模型场景"]');
-      const filter = el.querySelector('[aria-label="场景筛选"]');
-      const spacer = document.createElement("div");
-      spacer.style.height = "150vh";
-      body.append(spacer);
-      const positions = () => [search, filter].map(n => n.getBoundingClientRect().top);
-      const before = positions();
-      body.scrollTop = 300;
-      const fixed = body.scrollTop > 0 && positions().every((y, i) => y === before[i]);
-      spacer.remove();
-      return fixed;
-    }""")
-    dialog.get_by_label("场景筛选").select_option("planned")
-    expect(dialog.get_by_text("没有匹配的场景")).to_be_visible()
-    dialog.get_by_label("场景筛选").select_option("pilot")
-    dialog.get_by_role("button", name="实时财经逐字稿候选校对").click()
-    expect(dialog.get_by_label("默认模型")).to_have_value("flash")
-    expect(dialog.get_by_text("人工对照评测")).not_to_be_visible()
-    check_size(840, True)
-    dialog.get_by_text("参数与评测", exact=True).click()
-    expect(dialog.get_by_text("人工对照评测")).to_be_visible()
-    check_size(840, True)
-    dialog.get_by_role("button", name="返回设置").click()
     page.get_by_role("button", name="更换密钥").click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
     expect(page.get_by_label("DeepSeek API Key")).to_have_value("")
     check_size(480)
     page.get_by_role("dialog").get_by_role("button", name="取消").click()
 
-    for name in ("DeepSeek 服务", "财经数据服务"):
-        title = page.get_by_role("heading", name=name, exact=True)
-        expect(title.locator('svg[aria-hidden="true"]')).to_be_visible()
     source = page.get_by_text("A 股数据源（必选其一）", exact=True)
     expect(source.locator('svg[aria-hidden="true"]')).to_be_visible()
-    for name in ("DeepSeek ASR", "Longbridge（长桥）"):
-        service = page.get_by_text(name, exact=True).locator("../..")
-        expect(service.locator('svg[aria-hidden="true"]').first).to_be_visible()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).to_be_checked()
+    expect(page.get_by_text("配置密钥后可查看接口和运行配置。")).to_be_visible()
     page.get_by_role("button", name="Longbridge（长桥） 配置凭据").click()
     for field in ("App Key", "App Secret", "Access Token"):
         expect(dialog.get_by_label(field, exact=True)).to_have_attribute(
@@ -396,7 +361,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("radio", name="Tushare").click()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("switch", name="DeepSeek ASR 允许调用").click()
     expect(page.get_by_text("有未保存的修改")).to_be_visible()
     expect(page.get_by_role("button", name="保存设置")).to_be_in_viewport()
     draft = page.get_by_role("region", name="设置修改")
@@ -412,8 +376,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
       ws.scrollTop = start;
       return Math.abs(delta) < 1 && bar.scrollWidth <= bar.clientWidth + 1;
     }""")
-    advanced.click()
-    expect(page.get_by_text("已限制 DeepSeek ASR", exact=False)).to_be_visible()
     page.get_by_role("button", name="保存设置").click()
     expect(page.get_by_role("dialog")).to_be_visible()
     check_size(400)
@@ -423,6 +385,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="放弃修改").click()
     page.get_by_role("dialog").get_by_role("button", name="放弃修改").click()
     expect(page.get_by_text("有未保存的修改")).not_to_be_visible()
+    if width < 900:
+        toggle.click()
+    nav.get_by_role("link", name="配置状态").click()
+    expect(page.get_by_role("heading", name="配置状态")).to_be_visible()
+    expect(page.get_by_text("配置未齐").first).to_be_visible()
+    expect(
+        page.get_by_text("缺少密钥的转写、分析和财经查询会等待配置。", exact=False)
+    ).to_be_visible()
     if width < 900:
         toggle.click()
     nav.get_by_role("link", name="调用账单").click()
@@ -456,7 +426,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
             path=Path(output) / f"billing-{width}.png", animations="disabled"
         )
     assert not errors, errors
-    print(f"{width}×{height} 分区导航、调用账单、更多设置、保存确认及布局通过")
+    print(f"{width}×{height} 分区导航、调用账单、保存确认及布局通过")
     context.close()
 
 

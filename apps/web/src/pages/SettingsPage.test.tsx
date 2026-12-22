@@ -16,6 +16,11 @@ it("主题统一在顶栏切换，旧外观链接跳转且保留浏览状态", a
   await waitFor(() => expect(window.location.pathname).toBe("/settings/providers"));
   const nav = within(await screen.findByRole("navigation", { name: "设置分区" }));
   expect(nav.queryByRole("link", { name: "外观" })).toBeNull();
+  expect(nav.getByRole("link", { name: "配置状态" })).toHaveAttribute("href", "/settings/status");
+  expect(nav.getByRole("link", { name: "密钥与服务" })).toHaveAttribute(
+    "href",
+    "/settings/providers",
+  );
   expect(nav.getByRole("link", { name: "调用账单" })).toHaveAttribute("href", "/settings/billing");
   const theme = within(screen.getByRole("group", { name: "界面主题" }));
   await user.click(theme.getByRole("button", { name: "深色主题" }));

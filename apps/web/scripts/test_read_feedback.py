@@ -276,7 +276,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         settings = tabs.get_by_role("tab", name="系统设置", exact=True)
         expect(settings).to_have_text("系统设置")
         expect(settings).to_have_attribute("aria-selected", "true")
-        expect(settings).to_have_attribute("data-tab-path", "/settings/providers")
+        expect(settings).to_have_attribute("data-tab-path", "/settings/status")
         expect(tabs.get_by_role("tab")).to_have_count(len(paths))
         assert settings.locator("span").evaluate("n=>n.scrollWidth<=n.clientWidth"), (
             "系统设置标题不应出现省略号"

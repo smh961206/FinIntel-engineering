@@ -66,6 +66,7 @@ import {
   navigationLabelForPath,
 } from "./navigation";
 import { PlatformAuthContext, type AuthPanel } from "./platformAuthContext";
+import { ConfigReadinessStatus } from "./ConfigReadinessStatus";
 import { PlatformAuthStatus } from "./PlatformAuthStatus";
 import { TabContextMenu } from "./TabContextMenu";
 import { Button } from "./ui/button";
@@ -827,6 +828,7 @@ function StatusBar({
       </div>
       <div className="ml-auto flex shrink-0 items-center">
         {serviceReady && !fakeMode && session?.authenticated && <DouyinVerification />}
+        <ConfigReadinessStatus serviceReady={serviceReady} />
         <PlatformAuthStatus serviceReady={serviceReady} fakeMode={fakeMode} />
       </div>
     </footer>

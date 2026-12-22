@@ -698,3 +698,103 @@ it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
   expect(await screen.findByText("本场暂无可回放的分阶段总结。")).toBeVisible();
   expect(reads).toBe(1);
 });
+
+it("在提示词模板中编辑并保存模型设置", async () => {
+  const user = userEvent.setup();
+  const template: PromptTemplate = {
+    id: "00000000-0000-4000-8000-000000000025",
+    key: "PT-025",
+    name: "实时财经逐字稿候选校对",
+    integration: "pilot",
+    revision: 1,
+    published_version_id: "00000000-0000-4000-8000-000000000125",
+  };
+  const baseline: PromptVersion = {
+    id: "00000000-0000-4000-8000-000000000125",
+    template_id: template.id,
+    revision: 1,
+    state: "published",
+    body: "原始校对指令",
+    model_role: "fast",
+    schema_ref: "schemas/ai/transcript-term-proposals.schema.json",
+    output_schema: { type: "object" },
+    required_payload_keys: ["segments"],
+    allowed_modes: ["pipeline"],
+    created_at: "2026-12-20T00:00:00Z",
+    change_reason: null,
+    etag: "fixture-published",
+  };
+  let published: ApiSchemas["ExternalServicePolicyVersion"] = {
+    revision: 1,
+    published_at: "2026-12-21T00:00:00Z",
+    policy: {
+      paused: false,
+      disabled_provider_ids: [],
+      scope: "authorized",
+      scope_ids: [],
+      daily_limit: null,
+      monthly_limit: null,
+    },
+  };
+  server.use(
+    http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [template], next_cursor: null })),
+    http.get("*/api/v1/prompts/:id/versions", () =>
+      HttpResponse.json({ items: [baseline], next_cursor: null }),
+    ),
+    http.get("*/api/v1/prompt-versions/:id", () => HttpResponse.json(baseline)),
+    http.get("*/api/v1/external-services", () =>
+      HttpResponse.json({
+        a_share_provider: "hithink",
+        scenes: [
+          {
+            code: "PT-025",
+            name: "实时校对",
+            integration: "pilot",
+            vision: false,
+            defaults: {
+              model: "flash",
+              thinking: false,
+              max_tokens: 2500,
+              timeout_seconds: 45,
+              upgrade_chars: 0,
+              comparisons: {},
+            },
+          },
+        ],
+        scene_spend: [],
+        catalog: [],
+        providers: [],
+        published,
+        budget: {
+          currency: "CNY",
+          daily_limit: null,
+          monthly_limit: null,
+          day_spent: "0.00",
+          month_spent: "0.00",
+          day_reserved: "0.00",
+          month_reserved: "0.00",
+          revision: 1,
+        },
+      }),
+    ),
+    http.post("*/api/v1/external-services/versions", async ({ request }) => {
+      const body = (await request.json()) as ApiSchemas["ExternalServicePolicyWrite"];
+      expect(body.policy.routes?.["PT-025"]).toMatchObject({ model: "pro", thinking: true });
+      published = {
+        revision: published.revision + 1,
+        published_at: "2026-12-22T00:00:00Z",
+        policy: body.policy,
+      };
+      return HttpResponse.json(published);
+    }),
+  );
+  window.history.replaceState({}, "", "/prompts/" + template.id);
+  render(<App />);
+  await screen.findByRole("textbox", { name: "模板正文" });
+  await user.click(screen.getByRole("button", { name: "模型设置" }));
+  await user.selectOptions(await screen.findByLabelText("默认模型"), "pro");
+  await user.selectOptions(screen.getByLabelText("深度思考"), "true");
+  await user.click(screen.getByRole("button", { name: "保存设置" }));
+  await user.click(screen.getByRole("button", { name: "确认保存" }));
+  await waitFor(() => expect(published.revision).toBe(2));
+});

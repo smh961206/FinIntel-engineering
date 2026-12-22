@@ -156,7 +156,7 @@ export function AppRouter() {
         <Route path="prompts/:templateId" element={<PromptsPage />} />
         <Route path="glossary" element={<GlossaryPage />} />
         <Route path="glossary/:creatorId" element={<GlossaryPage />} />
-        <Route path="settings" element={<Navigate to="/settings/providers" replace />} />
+        <Route path="settings" element={<Navigate to="/settings/status" replace />} />
         <Route path="settings/appearance" element={<Navigate to="/settings/providers" replace />} />
         <Route path="settings/live-ai" element={<Navigate to="/settings/providers" replace />} />
         <Route path="settings/budget" element={<Navigate to="/settings/billing" replace />} />

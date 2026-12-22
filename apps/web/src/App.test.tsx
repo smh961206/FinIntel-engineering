@@ -576,7 +576,7 @@ describe("application shell", () => {
     await screen.findByRole("heading", { name: "内容中心" });
     const nav = within(screen.getByRole("navigation", { name: "主导航" }));
     await user.click(nav.getByRole("button", { name: "系统设置" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/settings/providers"));
+    await waitFor(() => expect(window.location.pathname).toBe("/settings/status"));
     const tabs = within(screen.getByRole("tablist", { name: "应用标签页" }));
     expect(tabs.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "总览",

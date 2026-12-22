@@ -15,17 +15,8 @@ from finintel.ai.service_catalog import (
     DEEPSEEK_CREDENTIAL_LOADED_KEY,
     AShareProvider,
     ServiceKey,
-    service_key_for,
 )
-from finintel.db.models import (
-    AgentRun,
-    Content,
-    LiveSession,
-    ProviderConfig,
-    Setting,
-    Task,
-    TaskAttempt,
-)
+from finintel.db.models import AgentRun, ProviderConfig, Setting
 
 POLICY_KEY = "external_services.policy"
 HISTORY_PREFIX = "external_services.policy.version."
@@ -137,15 +128,9 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
                 ),
                 AgentRun.model_snapshot["provider"].astext.label("snapshot_provider"),
                 AgentRun.model_snapshot["simulated"].as_boolean().label("snapshot_simulated"),
-                Content.creator_id,
-                LiveSession.id.label("session_id"),
             )
             .select_from(AgentRun)
             .outerjoin(ProviderConfig, registered_provider_join())
-            .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-            .outerjoin(Task, Task.id == TaskAttempt.task_id)
-            .outerjoin(Content, Content.id == Task.content_id)
-            .outerjoin(LiveSession, LiveSession.content_id == Content.id)
             .where(AgentRun.id == agent_run_id)
         )
     ).one_or_none()
@@ -184,16 +169,8 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
         and row.provider != policy.a_share_provider
     ):
         reason = "external_a_share_source_mismatch"
-    elif (
-        service_key_for(row.provider, row.capability, row.model_id) in policy.disabled_service_keys
-    ):
-        reason = "external_service_disabled"
-    elif not row.active or row.id in policy.disabled_provider_ids:
+    elif not row.active:
         reason = "external_provider_disabled"
-    elif policy.scope == "creators" and row.creator_id not in policy.scope_ids:
-        reason = "external_creator_outside_scope"
-    elif policy.scope == "sessions" and row.session_id not in policy.scope_ids:
-        reason = "external_session_outside_scope"
     return AdmissionPolicy(
         revision=version.revision,
         blocked_reason=reason,

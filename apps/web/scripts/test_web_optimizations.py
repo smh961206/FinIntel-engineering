@@ -671,7 +671,7 @@ def run_checks(
 
     page.goto(ORIGIN + "/settings/appearance")
     settings = page.get_by_role("navigation", name="设置分区")
-    expect(settings.get_by_role("link", name="外部服务")).to_have_attribute(
+    expect(settings.get_by_role("link", name="密钥与服务")).to_have_attribute(
         "aria-current", "page"
     )
     expect(settings.get_by_role("link", name="外观")).to_have_count(0)

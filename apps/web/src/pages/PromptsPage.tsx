@@ -44,6 +44,7 @@ import {
   type PromptTemplate,
   type PromptVersion,
 } from "../api/prompts";
+import { PromptModelSettings } from "./PromptModelSettings";
 import { PromptRunsPanel } from "./PromptRunsPanel";
 import { PromptReviewPanel } from "./PromptReviewPanel";
 import { CopyValue } from "../components/CopyValue";
@@ -416,6 +417,7 @@ function PromptEditor({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            <PromptModelSettings templateKey={template.key} />
             <ModelSheet template={template} version={version} />
             <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
               <DialogTrigger asChild>
