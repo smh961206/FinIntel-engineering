@@ -8,7 +8,13 @@ import pytest
 from finintel.ai.resources import AIResources
 from finintel.runtime.worker import ExecutionContext, WorkerExecutionError
 from finintel.timeline import Batch, Gap, TimelineHandler, timeline_draft
-from finintel.timeline.delta import Entry, Evidence, reduce_delta, split_across_gaps
+from finintel.timeline.delta import (
+    Entry,
+    Evidence,
+    reduce_delta,
+    split_across_gaps,
+    split_base_across_gaps,
+)
 
 A, B = uuid4(), uuid4()
 REFS = {A: Evidence(uuid4(), 1, 0, 600), B: Evidence(uuid4(), 1, 700, 900)}
@@ -185,3 +191,11 @@ def test_split_across_gaps_breaks_crossing_append() -> None:
     assert split.delta["operations"][1]["entry"]["anchor_refs"] == [str(B)]
     entries, _ = reduce_delta((), split, REFS)
     assert [entry.anchors for entry in entries] == [(A,), (B,)]
+    base, mapping = split_base_across_gaps(
+        (Entry(uuid4(), "跨缺口", "前后两段", "open", (A, B)),),
+        REFS,
+        (Gap(start_ms=600, end_ms=700, reason="MEDIA_GAP"),),
+    )
+    assert [entry.anchors for entry in base] == [(A,), (B,)]
+    assert all(entry.state == "closed" for entry in base)
+    assert len(mapping) == 1

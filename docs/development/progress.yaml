@@ -1,4 +1,52 @@
 version: '2.25'
+live_closeout_223:
+  scope: ADR-219 至 ADR-223。修复直播关场、未知费用、跨批次重叠、关场后时间轴未重建，以及失败筛选把部分完成算作失败。
+  status: blocked
+  evidence: 工作区修复已完成测试。22:57 只读门禁仍命中李大霄抖音场次 69d30712 ACTIVE、监控 LIVE、录制 9af43a77 RECORDING 和 1 条有效租约，未使用本人豁免。Collector 仍为 970ceb9e978b。未部署、未改 Collector、未重发未知 ASR。
+  checks:
+    - backend Ruff、格式检查覆盖本次改动的分析、录制、健康、关场和时间轴源文件及对应测试，退出 0。
+    - mypy 覆盖上述源文件，退出 0。
+    - pytest 覆盖 test_final_timeline_rebuild.py、test_final_timeline_page.py、test_live_health.py、test_timeline_excerpt_recovery.py、test_audio_boundaries.py、test_live_closeout.py、test_chapter_recovery.py、test_timeline_delta.py、test_deepseek_asr.py，54 项通过，退出 0。
+    - FININTEL_M004_TARGET=tests/integration/test_analysis_pipeline.py::test_resume_truncated_summary bash scripts/test_m0_04.sh 在一次性 PG17 上通过 2 项，退出 0。
+    - apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 退出 0。TasksPage 38 项通过。
+    - 只读复核：e7bef37b 报告已发布，时间轴仍为直播第 93 版且含 9 条主题待重建；f856833b 最终时间轴仍含 1 条旧摘录标题。报告时间轴引用与非空锚点一致，部署后可由无外呼重建补齐。
+  remaining: 李大霄仍在直播录制，禁止更新 API、Worker、Web。待本场自然结束后重新过门禁，再只更新这三个服务。39 个未知 ASR 与 1 个未知 PT-003 不自动重发。登录页要求本地密码，实页未核验。未推送远程。
+live_69d30712_unknown_overlap:
+  scope: ADR-221、ADR-222。场次 69d30712 时间轴停更、逐字稿停更、待对账任务被显示为等待处理，以及关场可能被未知调用卡住。
+  status: in_progress
+  evidence: 工作区已改 Worker/API/Web 源码，尚未提交或部署。22:40 只读复核：场次 ACTIVE、录制 RECORDING，音频与逐字稿停在 5515495 ms / 分片 985，时间轴仍停在 21:39:46 的版本 9af3f59e。Worker 自 22:27:59 起反复记录音频补投 ValueError。只读核验第 880 批与上一批 AAC 包重叠 21.944 ms，两侧摘要不同；工作区规则判定为已核验单帧重叠。
+  checks:
+    - backend Ruff、格式检查覆盖 dispatch.py、recovery.py、timeline/recovery.py、analysis.py、live_health.py、progress.py、transcript_final.py、reading_layout_jobs.py 及对应测试，退出 0。
+    - mypy 覆盖上述 8 个源文件，退出 0。
+    - pytest 覆盖 test_deepseek_asr.py、test_timeline_excerpt_recovery.py、test_live_health.py、test_audio_boundaries.py、test_live_closeout.py、test_chapter_recovery.py、test_timeline_delta.py，48 项通过，退出 0。
+    - FININTEL_M004_TARGET=tests/integration/test_analysis_pipeline.py::test_unknown_analysis_stops_resend bash scripts/test_m0_04.sh 通过 1 项，退出 0。
+    - FININTEL_M004_TARGET=tests/integration/test_pause_dispatch.py bash scripts/test_m0_04.sh 通过 1 项，退出 0。
+    - scripts/validate_runtime_contracts.py 与 apps/web pnpm api:check 退出 0。LivePage 54 项通过。
+    - 22:40 部署前门禁仍命中李大霄抖音 ACTIVE/LIVE/RECORDING 与有效租约，未使用本人豁免。未提交、未部署、未改 Collector。
+  remaining: 本场仍在直播。现网 Worker 仍是 live-f856 快照，逐字稿和时间轴继续停更。39 个 ASR 与 1 个 PT-003 保持待对账，不自动重发。校对 3 条、分段 3 条未恢复失败保留。待本场结束后再过门禁，提交并只更新 API、Worker、Web。登录后实页未核验。
+web_task_money_header_af6a49b9:
+  scope: 统一账单、执行日志与任务中心的任务入口，对齐调用策略、提示词和词库页头，金额格式化并保持刷新，优化处理进度与任务详情。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 af6a49b9。发布目录 data/releases/workspace-af6a49b9。仅切换 Web 静态目录，Web 由 fb6f63a8825a 换成 d98fd84579f7。
+  checks:
+    - apps/web 下 pnpm lint、pnpm typecheck、pnpm build 退出 0。
+    - 部署前只读门禁发现李大霄抖音会话 ACTIVE、监控 LIVE、未结束录制和有效租约，未使用本人豁免。用户明确授权只更新 Web。
+    - Compose up -d --no-deps --no-build --pull never --wait --wait-timeout 60 web 退出 0。API、Worker、Collector、Scheduler、auth-egress、db 容器 ID、启动时间和重启次数未变。
+    - 本机 127.0.0.1:8080 首页、健康检查和 71 个非 map 静态资源与发布目录逐字节一致；旧入口脚本仍可读取。Collector 健康检查 authorization ready，原录制运行 9af43a77 仍未结束。
+  remaining: 登录后实页验收因本地密码未核验。未推送远程。工作区其他后端改动未纳入本次发布。回滚恢复 workspace-9e95331d 的 Web 静态目录并只重建 Web。
+live_closeout_f856_220:
+  scope: ADR-219、ADR-220。场次 f856833b 下播处理后，区分部分完成与未恢复失败，并减少后续总结整页截断。
+  status: deployed_pending_live_acceptance
+  evidence: 发布目录 data/releases/live-f856-20261222/snapshot。API 128c1a9fdd3d，Worker db5784d105a9，Collector 仍为 970ceb9e978b。本场报告已发布为 PARTIAL_SUCCESS，最终时间轴 25 段。
+  checks:
+    - backend Ruff 与格式检查覆盖 live_health.py、analysis.py、transcript_final.py、summary_plan.py 及对应测试，退出 0。
+    - mypy 覆盖上述 4 个源文件，退出 0。
+    - pytest 覆盖 test_live_health.py、test_final_timeline_page.py、test_chapter_recovery.py，11 项通过，退出 0。
+    - FININTEL_M004_TARGET=tests/integration/test_analysis_pipeline.py::test_resume_truncated_summary bash scripts/test_m0_04.sh 在一次性 PG17 上通过 2 项，退出 0。
+    - 部署前只读门禁发现李大霄抖音直播 ACTIVE/RECORDING，未使用本人豁免。仅以 --no-deps --no-build --pull never 重建 API 与 Worker。
+    - 部署后 Collector 仍为 970ceb9e978b 且 healthy；李大霄仍在录。API 未恢复失败查询只匹配 FAILED。Worker 已加载两个主题预拆和关场摘录标题。
+    - 本场 SQL 复核：live.summary 历史异常 10，未恢复 FAILED 为 0。
+  remaining: 本场已发布最终时间轴第 7 段仍保留旧标题“逐字稿摘录（主题待重建）”，未改写已发布版本。失败列表仍展示历史失败和截断记录。登录后实页待刷新核验。未提交、未推送。回滚恢复该发布目录上一份 API/Worker 源码挂载，只重建 API 与 Worker。
 douyin_identity_home_fetch_218:
   scope: ADR-218。抖音身份复核在首页漏响应后延长观察，并在同一授权页补读官方 profile/self。
   status: deployed_pending_live_acceptance

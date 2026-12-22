@@ -3098,6 +3098,7 @@ export interface components {
          *       "running": 0,
          *       "failures": 0,
          *       "unrecovered_failures": 0,
+         *       "reconciling": 0,
          *       "retries": 0,
          *       "last_at": "2026-12-21T12:00:00Z",
          *       "last_error": null,
@@ -3113,6 +3114,7 @@ export interface components {
             running: number;
             failures: number;
             unrecovered_failures: number;
+            reconciling: number;
             retries: number;
             /** Format: date-time */
             last_at: string;

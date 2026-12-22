@@ -19,7 +19,6 @@ from finintel.db.models import (
     VersionCitation,
 )
 from finintel.live_policy import authorized_session
-from finintel.runtime.service import UNKNOWN_SIDE_EFFECT_REASON
 
 from .coverage import _duration, _merge, _subtract
 from .partial_report import WAIT
@@ -108,20 +107,14 @@ async def closeout_wait(
             .where(
                 Task.content_id == content,
                 Task.kind.in_(stages.keys()),
-                (
-                    (Task.state == "RETRY_WAITING")
-                    & (Task.control_reason == UNKNOWN_SIDE_EFFECT_REASON)
+                (Task.state == "RUNNING")
+                & select(TaskAttempt.id)
+                .where(
+                    TaskAttempt.task_id == Task.id,
+                    TaskAttempt.state == "RUNNING",
+                    TaskAttempt.lease_expires_at <= now,
                 )
-                | (
-                    (Task.state == "RUNNING")
-                    & select(TaskAttempt.id)
-                    .where(
-                        TaskAttempt.task_id == Task.id,
-                        TaskAttempt.state == "RUNNING",
-                        TaskAttempt.lease_expires_at <= now,
-                    )
-                    .exists()
-                ),
+                .exists(),
             )
             .order_by(Task.created_at)
             .limit(1)
@@ -130,11 +123,7 @@ async def closeout_wait(
     if blocked:
         view.task_id = blocked[0]
         view.summary_state = "WAITING"
-        view.summary_message = stages[blocked[1]] + (
-            "调用结果待对账，暂不重发。"
-            if blocked[2] == UNKNOWN_SIDE_EFFECT_REASON
-            else "任务租约已过期，正在等待恢复检查。"
-        )
+        view.summary_message = stages[blocked[1]] + "任务租约已过期，正在等待恢复检查。"
     elif await db.scalar(
         select(RecordingRun.id)
         .where(
@@ -145,6 +134,18 @@ async def closeout_wait(
     ):
         view.summary_state = "WAITING"
         view.summary_message = "尾片仍在核验封存，完成后再生成整场总结。"
+    elif await db.scalar(
+        select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == session,
+            RecordingRun.ended_at.is_not(None),
+            RecordingRun.process_info["audio_batches"].as_integer() > 0,
+            RecordingRun.process_info["audio_dispatch_complete"].as_boolean().is_not(True),
+        )
+        .limit(1)
+    ):
+        view.summary_state = "WAITING"
+        view.summary_message = "关场后音频仍在登记或核验，完成后再生成整场总结。"
     elif not view.task_id:
         view.summary_message = "已超过关场等待时间，正在等待直播转写、逐字稿校对和语义分段收尾。"
 

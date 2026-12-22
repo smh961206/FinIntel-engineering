@@ -25,7 +25,7 @@ async def recover_page(
     real_sessions: tuple[UUID, ...] = (),
     completed_manifests: dict[UUID, str] | None = None,
 ) -> UUID | None:
-    """每轮只看有限个缺任务的 run。翻页绕过持续损坏的清单，不按文件名猜测进度。"""
+    """每轮只看有限个缺任务或待复核终场清单的 run。翻页绕过持续损坏的清单。"""
     if not 1 <= limit <= 100:
         raise ValueError("恢复批次大小无效")
     registered = (
@@ -48,6 +48,7 @@ async def recover_page(
             dispatchable(real_sessions),
             info["audio_batches"].as_integer() > 0,
             or_(
+                RecordingRun.ended_at.is_not(None),
                 info["audio_dispatch_complete"].as_boolean().is_not(True),
                 registered < info["audio_batches"].as_integer(),
             )
@@ -82,5 +83,6 @@ async def recover_page(
                         completed_manifests[run_id] = digest
         except Exception as exc:
             # 保留故障媒体，避免把文件路径、清单内容或数据库参数写进日志。
-            logger.warning("音频补投失败 run=%s error=%s", run_id, type(exc).__name__)
+            detail = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+            logger.warning("音频补投失败 run=%s error=%s", run_id, detail)
     return pending[-1][0] if len(pending) == limit else None

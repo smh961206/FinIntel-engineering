@@ -32,6 +32,7 @@ from .delta import (
     consolidate_tail,
     reduce_delta,
     split_across_gaps,
+    split_base_across_gaps,
 )
 from .revision import covers, covers_entries, missing_entity_baselines, read_inputs
 
@@ -176,6 +177,10 @@ async def publish(
         closed = Gap(start_ms=gap.start_ms, end_ms=gap.end_ms, reason=gap.reason)
         if closed not in gaps:
             gaps.append(closed)
+    if base and not final_rebuild:
+        base, split_mapping = split_base_across_gaps(base, evidence, tuple(gaps))
+    else:
+        split_mapping = {}
     if final_rebuild and (
         simulated or not version or not agent_run_id or not set(ids).issubset(batch.anchor_ids)
     ):
@@ -187,6 +192,7 @@ async def publish(
             ranged if final_rebuild else split_across_gaps(ranged, evidence),
             evidence,
         )
+        mapping = {**split_mapping, **mapping}
     except ValueError as exc:
         if simulated or final_rebuild:
             raise

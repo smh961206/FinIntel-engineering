@@ -75,6 +75,23 @@ def test_stale_correction_link() -> None:
     assert "校对任务租约已过期" in view.summary_message
 
 
+def test_closeout_waits_for_audio_dispatch() -> None:
+    db = AsyncMock()
+    now = datetime.now(UTC)
+    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    clock, blocked = MagicMock(), MagicMock()
+    clock.scalar_one.return_value = now
+    blocked.first.return_value = None
+    db.execute.side_effect = [clock, blocked]
+    db.scalar.side_effect = [None, uuid4()]
+    view = LiveAnalysisProgress(
+        audio_bps=None, transcript_bps=None, correction_bps=None, timeline_bps=None
+    )
+    asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
+    assert view.summary_state == "WAITING"
+    assert view.summary_message == "关场后音频仍在登记或核验，完成后再生成整场总结。"
+
+
 def test_reuse_checks_versions_and_ignores_own_reservation() -> None:
     from unittest.mock import patch
 

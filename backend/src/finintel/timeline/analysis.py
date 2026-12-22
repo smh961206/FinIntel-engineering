@@ -30,11 +30,11 @@ from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerEx
 
 from . import edition
 from .delta import Batch, TimelineOperationError
-from .final_store import current, publish_report, rebuild_timeline
+from .final_store import current, needs_final_timeline, publish_report, rebuild_timeline
 from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
-from .page_recovery import reusable_pages
+from .page_recovery import recover_page_draft, reusable_pages, successful_page
 from .persistence import active_session_content, publish
 from .recovery import excerpt_draft, recoverable
 from .summary_plan import Pending, collect_entries, resolve_node, settled_failures
@@ -46,6 +46,7 @@ from .transcript_final import (
     ReplayReport,
     analysis_envelope,
     assemble_report,
+    excerpt_page,
     freeze_report,
     page_payload,
     ready_coverage,
@@ -235,6 +236,26 @@ class AnalysisHandler:
             if head and head.input_hash == frozen.digest:
                 payload = head.payload
                 if (
+                    await needs_final_timeline(db, content)
+                    and await self.allowed(db, session, True) == content
+                ):
+                    local = draft("PT-010", frozen.digest, 0, head.id)
+                    return Plan(
+                        replace(
+                            local,
+                            external_side_effects=False,
+                            semantic_inputs={
+                                **local.semantic_inputs,
+                                "timeline_rebuild": str(head.id),
+                                "timeline_rebuild_revision": "final-v1",
+                            },
+                        ),
+                        frozen.summary,
+                        content,
+                        frozen=frozen,
+                        base=head.id,
+                    )
+                if (
                     head.agent_run_id
                     or "projection" in payload
                     or payload.get("simulated") is not False
@@ -338,7 +359,7 @@ class AnalysisHandler:
         supplements: list[dict[str, Any]] = []
         for job in jobs:
             if job.node_id == "PT-004":
-                prior = tasks.get(job.idempotency_key())
+                prior = successful_page(tasks, job)
                 cached = recovered.get(len(finals))
                 if cached and (not prior or prior.control_reason == "PUBLICATION_FAILED"):
                     source_runs.append(cached["run_id"])
@@ -382,10 +403,12 @@ class AnalysisHandler:
     async def scan(
         self, runtime: TaskRuntime, *, live: bool, selected: UUID | None = None
     ) -> UUID | None:
+        if not live:
+            await runtime.release_waiting_tasks()
         plan = await self.plan(live=live, selected=selected)
         if not plan:
             return None
-        # 输入版本变化也不能绕过同场同阶段尚未对账的调用。
+        # 在途调用未返回前不并行外呼。费用未知只禁止重发原请求，不冻结后续窗口。
         async with runtime.database.session() as db:
             pending = await db.scalar(
                 select(UsageReservation.id)
@@ -398,17 +421,48 @@ class AnalysisHandler:
                     Task.input_manifest["semantic_inputs"]["code"].astext.in_(
                         ("PT-003",) if live else ("PT-004", "PT-010")
                     ),
-                    UsageReservation.state.in_(("submitted", "unknown")),
+                    UsageReservation.state == "submitted",
                 )
                 .limit(1)
             )
             if pending:
                 return None
-            if live and plan.draft.kind == "live.topics":
+            if live and plan.batch:
                 failed = await recoverable(db, plan.draft)
                 if failed:
                     plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
+            if not live and plan.draft.node_id == "PT-004":
+                plan = replace(plan, draft=await recover_page_draft(db, plan.draft))
         return (await runtime.create_task(plan.draft)).task.id
+
+    def rebuild_published(self, plan: Plan, context: ExecutionContext) -> ExecutionOutcome:
+        session = UUID(plan.draft.scope_key)
+
+        async def promote(db: AsyncSession, task: Task) -> dict[str, object]:
+            if (
+                task.content_id != plan.content
+                or task.input_manifest != context.manifest
+                or await self.allowed(db, session, True, lock=True) != plan.content
+            ):
+                raise ValueError("时间轴重建范围已失效")
+            _, head = await current(db, session, plan.content, lock=True)
+            if not head or str(head.id) != plan.draft.semantic_inputs.get("timeline_rebuild"):
+                raise ValueError("报告基线已变化")
+            if not head.agent_run_id:
+                raise ValueError("报告缺少运行记录")
+            report = ReplayReport.model_validate(
+                {k: head.payload[k] for k in ReplayReport.model_fields}
+            )
+            version = await rebuild_timeline(db, report, head.agent_run_id)
+            if not version:
+                raise ValueError("无法重建机器时间轴")
+            return {
+                "result_version_ids": [str(version)],
+                "timeline_version_id": str(version),
+                "source_version_id": str(head.id),
+            }
+
+        return ExecutionOutcome(TaskState.SUCCESS, {}, publish=promote)
 
     def republish(self, plan: Plan, context: ExecutionContext) -> ExecutionOutcome:
         report = plan.reproject
@@ -445,8 +499,14 @@ class AnalysisHandler:
                 async with self.stack.runtime.database.session() as db:
                     failed = await recoverable(db, plan.draft)
                 if not failed:
-                    raise ValueError("原任务尚未核实结算")
+                    raise ValueError("原任务尚不可本地摘录")
                 plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
+            if plan and plan.frozen and ("page_after" in spec or "page_excerpt_after" in spec):
+                async with self.stack.runtime.database.session() as db:
+                    recovered_draft = await recover_page_draft(db, plan.draft)
+                if recovered_draft.semantic_inputs == plan.draft.semantic_inputs:
+                    raise ValueError("原任务尚未核实结算")
+                plan = replace(plan, draft=recovered_draft)
             if (
                 not plan
                 or context.task_kind != plan.draft.kind
@@ -490,6 +550,8 @@ class AnalysisHandler:
                     )
             if plan.reproject:
                 return self.republish(plan, context)
+            if "timeline_rebuild" in plan.draft.semantic_inputs:
+                return self.rebuild_published(plan, context)
             request = await plan.request(self.stack, context, self.pilot)
             run: UUID | None = None
             if "excerpt_after" in plan.draft.semantic_inputs:
@@ -512,7 +574,30 @@ class AnalysisHandler:
                     }
 
                 return ExecutionOutcome(TaskState.SUCCESS, {}, publish=recover)
-            if "assemble_from" in plan.draft.semantic_inputs:
+            if "page_excerpt_after" in plan.draft.semantic_inputs:
+                assert plan.frozen
+                output = excerpt_page(
+                    windows(plan.frozen.coverage)[int(str(plan.draft.semantic_inputs["page"]))]
+                )
+                async with self.stack.runtime.database.session() as db:
+                    failed = await db.get(
+                        Task, UUID(str(plan.draft.semantic_inputs["page_excerpt_after"]))
+                    )
+                    prior_run = (
+                        await db.scalar(
+                            select(AgentRun.id)
+                            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                            .where(TaskAttempt.task_id == failed.id)
+                            .order_by(TaskAttempt.attempt_no.desc())
+                            .limit(1)
+                        )
+                        if failed
+                        else None
+                    )
+                if not prior_run:
+                    raise ValueError("原任务尚未核实结算")
+                run = prior_run
+            elif "assemble_from" in plan.draft.semantic_inputs:
                 assert plan.frozen
                 assert plan.node
                 assert plan.node.root
@@ -557,7 +642,7 @@ class AnalysisHandler:
                         )
                     raise WorkerExecutionError(
                         "ANALYSIS_FAILED",
-                        "分析未通过校验或费用待核对",
+                        (result.reason or "").strip()[:200] or "分析未通过校验或费用待核对",
                         retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE
                         and not result.trace.cost_unknown,
                         side_effect_state="unknown" if result.trace.cost_unknown else "none",
@@ -604,7 +689,7 @@ class AnalysisHandler:
         except (ValueError, KeyError) as exc:
             raise WorkerExecutionError(
                 "INVALID_ANALYSIS",
-                "场次、配置或证据不匹配",
+                str(exc)[:200] or "场次、配置或证据不匹配",
                 retryable=False,
                 side_effect_state="none",
             ) from exc

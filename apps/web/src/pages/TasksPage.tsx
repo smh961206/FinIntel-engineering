@@ -99,7 +99,7 @@ function TaskListPage() {
     patchParams((next) => {
       if (nextState === "") next.delete("state");
       else next.set("state", nextState);
-      if (nextState !== "failed" && nextState !== "FAILED" && nextState !== "PARTIAL_SUCCESS")
+      if (nextState !== "failed" && nextState !== "FAILED")
         next.delete("unrecovered");
     });
   };

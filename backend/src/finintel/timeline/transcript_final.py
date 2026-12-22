@@ -16,7 +16,7 @@ from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.validation import SemanticContext
 from finintel.db.models import RecordingRun, Task
-from finintel.runtime.states import TASK_TERMINAL_STATES
+from finintel.live_health import unfinished_text_task_clause
 
 from .coverage import Coverage, Line, read_coverage
 from .partial_report import WAIT
@@ -63,7 +63,7 @@ async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fal
             Task.kind.in_(
                 ("live_segment.asr", "live_segment.correct", "transcript.reading_layout")
             ),
-            Task.state.not_in(TASK_TERMINAL_STATES),
+            unfinished_text_task_clause(),
             # 因下播预留而暂停的文字任务不能反过来阻塞下播处理。
             ~and_(
                 Task.state == "WAITING_BUDGET",
@@ -208,6 +208,22 @@ def page_payload(lines: tuple[Line, ...]) -> dict[str, Any]:
             "严禁跨组。按顺序完整引用各锚点一次，条目 state 为 closed。"
             "coverage_notes 用空数组，禁止新增其他键。"
         ),
+    }
+
+
+def excerpt_page(lines: tuple[Line, ...]) -> dict[str, Any]:
+    by_ref = {str(line.anchor_id): line for line in lines}
+    return {
+        "entries": [
+            {
+                "heading": "逐字稿摘录",
+                "summary": "".join(by_ref[ref].text for ref in group)[:4000] or "原文摘录",
+                "anchor_refs": group,
+                "state": "closed",
+            }
+            for group in page_payload(lines)["continuous_groups"]
+        ],
+        "coverage_notes": ["SETTLED_ANALYSIS_FAILED"],
     }
 
 

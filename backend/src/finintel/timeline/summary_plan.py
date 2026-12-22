@@ -148,7 +148,7 @@ def resolve_node(
         chapter["limitations"].append("分章生成未通过校验，已沿用对应的时间轴主题和原文引用。")
         return chapter
     # 保留已创建的等待/取消/在途节点，不因布局升级换键重发。
-    large = len(entries) > 3 and sum(len(line.text) for line in node.lines) > 300
+    large = len(entries) >= 2 and sum(len(line.text) for line in node.lines) > 300
     terminal = depth >= 3 or len(entries) < 2 or merged_input
     if terminal and key in truncated:
         if not node.root:

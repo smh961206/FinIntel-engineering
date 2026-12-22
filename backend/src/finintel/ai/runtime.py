@@ -25,6 +25,7 @@ from finintel.ai.errors import (
     BudgetAdmissionRejected,
     FailureStage,
     ProviderCallError,
+    ProviderNotFound,
     ProviderPriceUnknown,
     SchemaValidationError,
     SemanticValidationError,
@@ -158,7 +159,13 @@ class AgentRuntime:
             ):
                 raise AgentLimitExceeded("主题及整场报告缺少独立单场授权")
             if not manual and route.choose(chars) == "pro":
-                role += ".pro"
+                try:
+                    self.providers.registration_for_role(role + ".pro")
+                except ProviderNotFound:
+                    # Pro 未登记时沿用已加载的 Flash，避免整场总结停在无法恢复的等待授权。
+                    pass
+                else:
+                    role += ".pro"
             limits = request.limits.model_copy(
                 update={
                     "max_output_tokens": min(request.limits.max_output_tokens, route.max_tokens),

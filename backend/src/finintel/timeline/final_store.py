@@ -1,5 +1,6 @@
 """逐字稿报告的当前版本、引用及搜索投影。"""
 
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -11,6 +12,7 @@ from finintel.db.models import (
     RecordingRun,
     Report,
     SearchChunk,
+    TimelineEntry,
     VersionCitation,
     VersionInput,
 )
@@ -23,6 +25,27 @@ from .report_index import segment
 from .revision import read_inputs
 from .summary_view import PROJECTION, summary_view
 from .transcript_final import WORKFLOW, ReplayReport, ready_coverage
+
+REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题"
+LIVE_EXCERPT_HEADING = "逐字稿摘录（主题待重建）"
+FINAL_EXCERPT_HEADING = "逐字稿摘录"
+
+
+def closed_timeline_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """关场重建只改直播中的摘录标题，不改引用和原文。"""
+    if entry.get("heading") == LIVE_EXCERPT_HEADING:
+        return {**entry, "heading": FINAL_EXCERPT_HEADING}
+    return entry
+
+
+def timeline_needs_final(
+    notes: object, headings: tuple[str, ...], *, origin: str, schema: str
+) -> bool:
+    """机器时间轴尚未按关场报告重建，或仍保留直播中的摘录标题。"""
+    if origin == "human" or schema != "timeline-live-v1":
+        return False
+    recorded = notes if isinstance(notes, list) else []
+    return REBUILD_NOTE not in recorded or LIVE_EXCERPT_HEADING in headings
 
 
 async def current(
@@ -133,22 +156,43 @@ async def publish_report(
     return {"result_version_ids": [str(version.id)], "partial": view.partial}
 
 
-async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID) -> UUID | None:
-    """只替换活跃的机器时间轴。历史键通过相同原始锚点映射至闭合主题。"""
-    coverage = result.coverage
-    head = await db.scalar(
+async def current_timeline(
+    db: AsyncSession, content_id: UUID, *, lock: bool = False
+) -> DocumentVersion | None:
+    query = (
         select(DocumentVersion)
         .join(Document, Document.current_version_id == DocumentVersion.id)
         .where(
-            Document.content_id == coverage.content_id,
+            Document.content_id == content_id,
             Document.kind == "timeline",
             Document.state == "active",
-            DocumentVersion.origin != "human",
-            DocumentVersion.schema_version == "timeline-live-v1",
         )
-        .with_for_update()
     )
+    return (await db.scalars(query.with_for_update() if lock else query)).one_or_none()
+
+
+async def needs_final_timeline(db: AsyncSession, content_id: UUID) -> bool:
+    head = await current_timeline(db, content_id)
     if not head:
+        return False
+    headings = tuple(
+        await db.scalars(
+            select(TimelineEntry.heading).where(TimelineEntry.timeline_version_id == head.id)
+        )
+    )
+    return timeline_needs_final(
+        head.payload.get("continuity_notes"),
+        headings,
+        origin=head.origin,
+        schema=head.schema_version,
+    )
+
+
+async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID) -> UUID | None:
+    """只替换活跃的机器时间轴。历史键通过相同原始锚点映射至闭合主题。"""
+    coverage = result.coverage
+    head = await current_timeline(db, coverage.content_id, lock=True)
+    if not head or head.origin == "human" or head.schema_version != "timeline-live-v1":
         return None
     fence = await db.scalar(
         select(RecordingRun.fence)
@@ -171,10 +215,10 @@ async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID)
         delta={
             "base_version_ref": str(head.id),
             "operations": [
-                {"op": "APPEND", "local_key": str(i), "entry": e}
+                {"op": "APPEND", "local_key": str(i), "entry": closed_timeline_entry(e)}
                 for i, e in enumerate(result.timeline)
             ],
-            "continuity_notes": ["下播后按冻结逐字稿重建全场主题"],
+            "continuity_notes": [REBUILD_NOTE],
         },
     )
     return await publish(

@@ -34,7 +34,7 @@ function knownState(state: string): state is Task["state"] {
 
 function sessionTasksActive(session: ApiSchemas["LiveSession"]) {
   return (
-    !!session.stage_health?.some((row) => row.pending + row.running > 0) ||
+    !!session.stage_health?.some((row) => row.pending + row.running + row.reconciling > 0) ||
     !!session.task_groups?.some(
       (group) => group.state === "PENDING" || group.state === "RUNNING",
     ) ||
@@ -58,6 +58,15 @@ function stageActivity(row: Stage) {
       badge: "等待处理",
       tone: "neutral" as const,
       text: title + "等待处理" + (row.pending > 1 ? `（${row.pending} 项）` : ""),
+    };
+  if (row.reconciling > 0)
+    return {
+      badge: "待对账",
+      tone: "warning" as const,
+      text:
+        title +
+        "调用结果待对账，暂不重发" +
+        (row.reconciling > 1 ? `（${row.reconciling} 项）` : ""),
     };
   return null;
 }
@@ -86,7 +95,10 @@ function hasProcessingError(session: ApiSchemas["LiveSession"]) {
   return (
     !!session.stage_health?.some(
       (row) =>
-        row.unrecovered_failures > 0 || row.state === "FAILED" || row.state === "PARTIAL_SUCCESS",
+        row.unrecovered_failures > 0 ||
+        row.reconciling > 0 ||
+        row.state === "FAILED" ||
+        row.state === "PARTIAL_SUCCESS",
     ) ||
     !!session.task_groups?.some(
       (group) => group.state === "FAILED" || group.state === "PARTIAL_SUCCESS",
@@ -103,7 +115,10 @@ function processingErrorKey(session: ApiSchemas["LiveSession"]) {
     stages: (session.stage_health ?? [])
       .filter(
         (row) =>
-          row.unrecovered_failures > 0 || row.state === "FAILED" || row.state === "PARTIAL_SUCCESS",
+          row.unrecovered_failures > 0 ||
+          row.reconciling > 0 ||
+          row.state === "FAILED" ||
+          row.state === "PARTIAL_SUCCESS",
       )
       .map((row) => [
         row.kind,
@@ -111,6 +126,7 @@ function processingErrorKey(session: ApiSchemas["LiveSession"]) {
         row.last_task_id,
         row.last_error,
         row.unrecovered_failures,
+        row.reconciling,
       ]),
     summary: session.analysis_progress?.summary_state ?? null,
   });
@@ -151,6 +167,7 @@ function StageCard({ sessionId, row }: { sessionId: string; row: Stage }) {
       ["重试", row.retries, {}],
       ["历史异常", row.failures, { state: "failed" }],
       ["未恢复失败", row.unrecovered_failures, { state: "failed", unrecovered: true }],
+      ["待对账", row.reconciling, { state: "RETRY_WAITING" }],
     ] as const
   ).filter(([, value]) => value > 0);
   return (
@@ -311,7 +328,7 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
         <DialogHeader>
           <DialogTitle icon={ListChecks}>处理进度</DialogTitle>
           <DialogDescription>
-            集中查看本场各类型任务的当前状态。历史异常包括已恢复的失败，未恢复失败仍待处理。重试只统计同一任务追加的执行次数。
+            集中查看本场各类型任务的当前状态。历史异常包括已恢复的失败，未恢复失败仍待处理。待对账表示外部调用结果尚未确认，系统不会自动重发。重试只统计同一任务追加的执行次数。
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">

@@ -169,6 +169,57 @@ def test_real_audio_start_preserves_packet_time_and_gap() -> None:
         _real_audio_start(122970, 122990, Fraction(-20, 1000))
 
 
+def test_verified_cross_batch_aac_frame_overlap() -> None:
+    from finintel.recording.dispatch import PacketClock, verified_frame_overlap
+
+    frame = Fraction(1024, 44100)
+    previous = PacketClock(
+        Fraction(0),
+        frame * 8,
+        frame * 8,
+        first_hash="prev-first",
+        last_hash="prev-last",
+        sample_rate=44100,
+        codec_name="aac",
+        time_base=Fraction(1, 90000),
+    )
+    current = PacketClock(
+        previous.end - Fraction(21944, 1_000_000),
+        frame * 8,
+        previous.end - Fraction(21944, 1_000_000) + frame * 8,
+        first_hash="next-first",
+        last_hash="next-last",
+        sample_rate=44100,
+        codec_name="aac",
+        time_base=Fraction(1, 90000),
+    )
+    gap = current.first - previous.end
+    assert verified_frame_overlap(previous, current, gap)
+    assert not verified_frame_overlap(previous, current, Fraction(-2, 1000))
+    same = PacketClock(
+        current.first,
+        current.pcm_span,
+        current.end,
+        first_hash="prev-last",
+        last_hash="next-last",
+        sample_rate=44100,
+        codec_name="aac",
+        time_base=Fraction(1, 90000),
+    )
+    assert not verified_frame_overlap(previous, same, gap)
+    wide = PacketClock(
+        previous.end - frame - Fraction(10, 1000),
+        current.pcm_span,
+        current.end,
+        first_hash="next-first",
+        last_hash="next-last",
+        sample_rate=44100,
+        codec_name="aac",
+        time_base=Fraction(1, 90000),
+    )
+    assert not verified_frame_overlap(previous, wide, wide.first - previous.end)
+
+
 def test_explicit_fake_route_remains_available_when_real_asr_is_default(tmp_path: Path) -> None:
     from finintel.ai.models import ProviderCapability
     from finintel.ai.providers import ProviderRegistration, ProviderRegistry, register_fake_provider
@@ -270,4 +321,8 @@ def test_aac_single_clock_jump(monkeypatch: pytest.MonkeyPatch, jump_ticks: int)
                 _packet_clock((b"fixture",))
     stream["codec_name"] = "mp3"
     with pytest.raises(ValueError, match="真实音轨"):
+        _packet_clock((b"fixture",))
+    stream["codec_name"] = "aac"
+    packets[0].pop("duration")
+    with pytest.raises(ValueError, match="真实音轨缺少可核验时间"):
         _packet_clock((b"fixture",))

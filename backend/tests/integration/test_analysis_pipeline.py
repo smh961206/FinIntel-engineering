@@ -298,7 +298,28 @@ async def automatic_report(
                     assert await worker.runtime.reconciliation_required(
                         db, (await worker.runtime.get_task(task)).task
                     )
-                assert not await handler.scan(worker.runtime, live=True)
+                excerpt = await handler.scan(worker.runtime, live=True)
+                assert excerpt
+                excerpt_task = (await worker.runtime.get_task(excerpt)).task
+                if excerpt == task:
+                    raise AssertionError(excerpt_task.input_manifest)
+                excerpt_status = await worker.task_worker.execute(
+                    task_id=excerpt, dispatch_generation=1, worker_id="excerpt"
+                )
+                assert excerpt_status == "completed:SUCCESS", (
+                    excerpt_status,
+                    excerpt_task.control_reason,
+                    excerpt_task.result_manifest,
+                )
+                follow = await handler.scan(worker.runtime, live=True)
+                if follow:
+                    follow_inputs = (await worker.runtime.get_task(follow)).task.input_manifest[
+                        "semantic_inputs"
+                    ]
+                    failed_inputs = (await worker.runtime.get_task(task)).task.input_manifest[
+                        "semantic_inputs"
+                    ]
+                    assert follow_inputs.get("digest") != failed_inputs.get("digest")
                 assert await handler.scan(worker.runtime, live=False)
                 assert calls == ["unknown"]
                 return

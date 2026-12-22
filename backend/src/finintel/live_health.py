@@ -16,6 +16,8 @@ from sqlalchemy.sql.elements import ColumnElement
 from finintel.db.models import Task, TaskAttempt, TranscriptSegment
 from finintel.runtime.states import TASK_TERMINAL_STATES
 
+UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
+
 WINDOW_SIZE = 6
 
 
@@ -80,6 +82,7 @@ class StageHealth(BaseModel):
     running: int
     failures: int
     unrecovered_failures: int = 0
+    reconciling: int = 0
     retries: int
     last_at: AwareDatetime
     last_error: str | None
@@ -88,8 +91,21 @@ class StageHealth(BaseModel):
     issues: list[StageIssue] = Field(default_factory=list)
 
 
+def unknown_hold_clause() -> ColumnElement[bool]:
+    """费用未知、禁止自动重发的任务不再视为可调度积压。"""
+    return and_(
+        Task.state == "RETRY_WAITING",
+        Task.control_reason == UNKNOWN_SIDE_EFFECT_REASON,
+    )
+
+
+def unfinished_text_task_clause() -> ColumnElement[bool]:
+    """关场收尾只等待仍可能推进的文字任务，待对账缺口按已披露处理。"""
+    return and_(Task.state.not_in(TASK_TERMINAL_STATES), ~unknown_hold_clause())
+
+
 def unrecovered_failure_clause() -> ColumnElement[bool]:
-    """失败任务若已被同范围后续成功覆盖，则不再视为当前未恢复异常。"""
+    """未恢复失败只包含尚未被同范围后续成功覆盖的 FAILED 任务。"""
     later = aliased(Task)
     recovered = (
         select(later.id)
@@ -106,7 +122,7 @@ def unrecovered_failure_clause() -> ColumnElement[bool]:
         .correlate(Task)
         .exists()
     )
-    return or_(Task.state.not_in(FAILED_STATES), ~recovered)
+    return and_(Task.state == "FAILED", ~recovered)
 
 
 def _mapping(value: object) -> dict[str, Any]:
@@ -247,6 +263,7 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
                 running=0,
                 failures=0,
                 unrecovered_failures=0,
+                reconciling=0,
                 retries=0,
                 last_at=updated,
                 last_error=None,
@@ -257,13 +274,17 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
         row = stats[kind]
         if state == "RUNNING":
             row.running += 1
+        elif state == "RETRY_WAITING" and reason == UNKNOWN_SIDE_EFFECT_REASON:
+            row.reconciling += 1
         elif state not in TASK_TERMINAL_STATES:
             row.pending += 1
         elif state in FAILED_STATES:
             if not row.failures:
                 row.last_error = _reason(reason, state)
             row.failures += 1
-            recovered = _recovered(kind, created, _scope_key(_mapping(manifest)), successes)
+            recovered = state != "FAILED" or _recovered(
+                kind, created, _scope_key(_mapping(manifest)), successes
+            )
             if not recovered:
                 row.unrecovered_failures += 1
                 pending_issues[kind].append(

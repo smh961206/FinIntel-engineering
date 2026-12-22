@@ -199,8 +199,8 @@ export const taskStateFilters = [
       "RETRY_WAITING",
     ],
   },
-  { id: "failed", label: "失败", states: ["FAILED", "PARTIAL_SUCCESS"] },
-  { id: "done", label: "已完成", states: ["SUCCESS", "CANCELLED"] },
+  { id: "failed", label: "失败", states: ["FAILED"] },
+  { id: "done", label: "已完成", states: ["SUCCESS", "PARTIAL_SUCCESS", "CANCELLED"] },
 ] as const;
 
 export type TaskStateFilter = (typeof taskStateFilters)[number]["id"];

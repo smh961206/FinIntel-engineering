@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from itertools import pairwise
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -94,6 +95,8 @@ class OutputValidator:
             _validate_segment_coverage(output, context.envelope, issues)
         elif task_code == "PT-003":
             _validate_timeline_delta(output, context, issues)
+        elif task_code == "PT-004":
+            _validate_final_timeline(output, context.envelope, issues)
         elif task_code == "PT-009":
             _validate_verification(output, context, issues)
         elif task_code == "PT-015":
@@ -496,6 +499,45 @@ def _validate_segment_coverage(
                 "each input segment must be labelled exactly once",
             )
         )
+
+
+def _validate_final_timeline(
+    output: dict[str, Any],
+    envelope: PromptEnvelope,
+    issues: list[ValidationIssue],
+) -> None:
+    entries = output.get("entries")
+    if not isinstance(entries, list):
+        issues.append(ValidationIssue("final_timeline", "entries", "最终时间轴缺少有序闭合的引用"))
+        return
+    refs = [
+        ref
+        for entry in entries
+        if isinstance(entry, dict)
+        for ref in entry.get("anchor_refs", [])
+        if isinstance(ref, str)
+    ]
+    if refs != [anchor.ref for anchor in envelope.anchors] or any(
+        not isinstance(entry, dict) or entry.get("state") != "closed" for entry in entries
+    ):
+        issues.append(ValidationIssue("final_timeline", "entries", "最终时间轴缺少有序闭合的引用"))
+        return
+    by_ref = {anchor.ref: anchor for anchor in envelope.anchors}
+    for index, entry in enumerate(entries):
+        cited = [by_ref[ref] for ref in entry["anchor_refs"]]
+        if any(
+            isinstance(left.location.get("end_ms"), int)
+            and isinstance(right.location.get("start_ms"), int)
+            and left.location["end_ms"] < right.location["start_ms"]
+            for left, right in pairwise(cited)
+        ):
+            issues.append(
+                ValidationIssue(
+                    "final_timeline",
+                    f"entries.{index}.anchor_refs",
+                    "主题不能跨越缺失区间",
+                )
+            )
 
 
 def _validate_timeline_delta(

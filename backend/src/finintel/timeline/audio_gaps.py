@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import MediaSegment, RecordingGap, RecordingRun
+from finintel.recording.media_discontinuity import MAX_AUDIO_JOIN_MS
 
 
 def video_boundary(
@@ -34,6 +35,46 @@ def video_boundary(
     )
 
 
+def audio_join_boundary(
+    gap: RecordingGap, joins: set[tuple[int, int]], sound: MediaSegment
+) -> bool:
+    """回放已核验的连续音频接头，不把视频切片差当成逐字稿断流。"""
+    samples = sound.source_pts.get("sample_count")
+    return (
+        gap.reason == "MEDIA_GAP"
+        and gap.precision == "PTS"
+        and gap.end_ms is not None
+        and (gap.start_ms, gap.end_ms) in joins
+        and 0 < gap.end_ms - gap.start_ms <= MAX_AUDIO_JOIN_MS
+        and sound.track == "audio"
+        and sound.start_ms <= gap.start_ms
+        and sound.end_ms >= gap.end_ms
+        and sound.source_pts.get("sample_rate") == 16000
+        and type(samples) is int
+        and samples > 0
+        and abs(samples - (sound.end_ms - sound.start_ms) * 16) < 16
+    )
+
+
+def pcm_covered_gap(gap: RecordingGap, sound: MediaSegment) -> bool:
+    """已按包时钟登记的连续 PCM 覆盖视频缺口时，逐字稿不按该缺口切开。"""
+    samples = sound.source_pts.get("sample_count")
+    return (
+        gap.reason == "MEDIA_GAP"
+        and gap.precision == "PTS"
+        and gap.end_ms is not None
+        and gap.end_ms > gap.start_ms
+        and sound.track == "audio"
+        and sound.start_ms <= gap.start_ms
+        and sound.end_ms >= gap.end_ms
+        and sound.source_pts.get("sample_rate") == 16000
+        and type(samples) is int
+        and samples > 0
+        and abs(samples - (sound.end_ms - sound.start_ms) * 16) < 16
+        and isinstance(sound.source_pts.get("audio_packet_end"), str)
+    )
+
+
 def packet_gap(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bool:
     """仅匹配同次运行中可用相邻包时钟和样本数独立证明的长缺口。"""
     if (
@@ -47,7 +88,7 @@ def packet_gap(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bo
         or left.sequence_no + 1 != right.sequence_no
         or abs(gap.start_ms - left.end_ms) > 500
         or abs(gap.end_ms - right.start_ms) > 500
-        or min(gap.end_ms, right.start_ms) <= max(gap.start_ms, left.end_ms)
+        or right.start_ms <= left.end_ms
     ):
         return False
     ends = []
@@ -78,13 +119,36 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
         .where(RecordingGap.session_id == session)
     )
     gaps = list(await db.scalars(query.with_for_update() if lock else query))
+    joins: set[tuple[int, int]] = set()
+    for run in await db.scalars(select(RecordingRun).where(RecordingRun.session_id == session)):
+        pairs = run.process_info.get("audio_joins")
+        if run.process_info.get("media_gap_validation") != "VERIFIED" or not isinstance(
+            pairs, list
+        ):
+            continue
+        for pair in pairs:
+            if (
+                isinstance(pair, list)
+                and len(pair) == 2
+                and all(type(value) is int for value in pair)
+                and 0 < pair[1] - pair[0] <= MAX_AUDIO_JOIN_MS
+            ):
+                joins.add((pair[0], pair[1]))
     small = [
         g
         for g in gaps
         if g.reason == "MEDIA_GAP"
         and g.precision == "PTS"
         and g.end_ms is not None
-        and 0 < g.end_ms - g.start_ms <= 5
+        and 0 < g.end_ms - g.start_ms <= MAX_AUDIO_JOIN_MS
+    ]
+    covered = [
+        g
+        for g in gaps
+        if g.reason == "MEDIA_GAP"
+        and g.precision == "PTS"
+        and g.end_ms is not None
+        and g.end_ms > g.start_ms
     ]
     large = [
         g
@@ -94,7 +158,7 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
         and g.reason in ("MEDIA_GAP", "MEDIA_DISCONTINUITY")
         and g.precision == "PTS"
     ]
-    targets = small + large
+    targets = small + covered + large
     if not targets:
         return gaps
     parts = await db.scalars(
@@ -121,9 +185,12 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
     ignored = {
         g.id
         for g in small
-        if g.start_ms in boundaries
-        and any(video_boundary(g, *boundaries[g.start_ms], piece) for piece in audio)
-    }
+        if (
+            g.start_ms in boundaries
+            and any(video_boundary(g, *boundaries[g.start_ms], piece) for piece in audio)
+        )
+        or any(audio_join_boundary(g, joins, piece) for piece in audio)
+    } | {g.id for g in covered if any(pcm_covered_gap(g, piece) for piece in audio)}
     by_seq = {(p.run_id, p.sequence_no): p for p in audio}
     adjacent = [
         (p, q)

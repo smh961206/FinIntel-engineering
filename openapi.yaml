@@ -9122,7 +9122,7 @@ components:
     LiveStageHealth:
       type: object
       additionalProperties: false
-      required: [kind, stage, pending, running, failures, unrecovered_failures, retries, last_at, last_error, last_task_id, state, issues]
+      required: [kind, stage, pending, running, failures, unrecovered_failures, reconciling, retries, last_at, last_error, last_task_id, state, issues]
       properties:
         kind: {type: string}
         stage: {type: string}
@@ -9130,6 +9130,7 @@ components:
         running: {type: integer, minimum: 0}
         failures: {type: integer, minimum: 0}
         unrecovered_failures: {type: integer, minimum: 0}
+        reconciling: {type: integer, minimum: 0}
         retries: {type: integer, minimum: 0}
         last_at: {type: string, format: date-time}
         last_error: {type: [string, 'null']}
@@ -9138,7 +9139,7 @@ components:
         issues:
           type: array
           items: {$ref: '#/components/schemas/LiveStageIssue'}
-      example: {kind: live_segment.asr, stage: 转写, pending: 1, running: 0, failures: 0, unrecovered_failures: 0, retries: 0, last_at: '2026-12-21T12:00:00Z', last_error: null, last_task_id: 3fc1a950-5308-44cf-a9f2-e98a4189c411, state: QUEUED, issues: []}
+      example: {kind: live_segment.asr, stage: 转写, pending: 1, running: 0, failures: 0, unrecovered_failures: 0, reconciling: 0, retries: 0, last_at: '2026-12-21T12:00:00Z', last_error: null, last_task_id: 3fc1a950-5308-44cf-a9f2-e98a4189c411, state: QUEUED, issues: []}
     LiveCoverageGap:
       type: object
       additionalProperties: false

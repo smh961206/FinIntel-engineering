@@ -1,0 +1,139 @@
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+from finintel.ai.errors import SemanticValidationError
+from finintel.ai.models import ApprovalSet, PromptAnchor, PromptEnvelope, RunMode
+from finintel.ai.resources import AIResources
+from finintel.ai.tools import ToolRegistry
+from finintel.ai.validation import OutputValidator, SemanticContext
+from finintel.runtime.service import TaskDraft
+from finintel.timeline.coverage import Line
+from finintel.timeline.page_recovery import page_excerpt_draft, page_revision_draft
+from finintel.timeline.transcript_final import excerpt_page
+
+ROOT = Path(__file__).resolve().parents[2]
+NO_TOOLS = ApprovalSet(
+    task_allowed_tools=frozenset(),
+    user_authorized_tools=frozenset(),
+    provider_capabilities=frozenset(),
+)
+
+
+def envelope(*anchors: PromptAnchor) -> PromptEnvelope:
+    return PromptEnvelope(
+        task_code="PT-004",
+        mode=RunMode.PIPELINE,
+        as_of=datetime.now(UTC),
+        knowledge_cutoff=None,
+        payload={},
+        anchors=anchors,
+    )
+
+
+def line(start: int, end: int, text: str) -> Line:
+    return Line(
+        anchor_id=uuid4(),
+        raw_version_id=uuid4(),
+        corrected_version_id=None,
+        start_ms=start,
+        end_ms=end,
+        precision="PTS",
+        raw_text=text,
+        text=text,
+    )
+
+
+def check(output: dict[str, object], env: PromptEnvelope) -> None:
+    OutputValidator(AIResources(ROOT), ToolRegistry(AIResources(ROOT))).semantic(
+        "PT-004",
+        output,
+        SemanticContext(env, None, NO_TOOLS),
+        schema_path="schemas/ai/timeline-final.schema.json",
+    )
+
+
+def test_runtime_requires_ordered_closed_page() -> None:
+    first = PromptAnchor(ref="a", text="甲", location={"start_ms": 0, "end_ms": 10})
+    second = PromptAnchor(ref="b", text="乙", location={"start_ms": 10, "end_ms": 20})
+    env = envelope(first, second)
+    closed = {
+        "entries": [
+            {
+                "heading": "主题",
+                "summary": "覆盖两段",
+                "anchor_refs": ["a", "b"],
+                "state": "closed",
+            }
+        ],
+        "coverage_notes": [],
+    }
+    check(closed, env)
+    with pytest.raises(SemanticValidationError, match="有序闭合"):
+        check({**closed, "entries": [{**closed["entries"][0], "anchor_refs": ["a"]}]}, env)
+    with pytest.raises(SemanticValidationError, match="有序闭合"):
+        check({**closed, "entries": [{**closed["entries"][0], "state": "open"}]}, env)
+
+
+def test_runtime_rejects_theme_across_gap() -> None:
+    first = PromptAnchor(ref="a", text="甲", location={"start_ms": 0, "end_ms": 10})
+    second = PromptAnchor(ref="b", text="乙", location={"start_ms": 20, "end_ms": 30})
+    env = envelope(first, second)
+    crossed = {
+        "entries": [
+            {
+                "heading": "跨缺口",
+                "summary": "不应合并",
+                "anchor_refs": ["a", "b"],
+                "state": "closed",
+            }
+        ],
+        "coverage_notes": [],
+    }
+    with pytest.raises(SemanticValidationError, match="缺失区间"):
+        check(crossed, env)
+    split = {
+        "entries": [
+            {**crossed["entries"][0], "anchor_refs": ["a"]},
+            {**crossed["entries"][0], "heading": "后段", "anchor_refs": ["b"]},
+        ],
+        "coverage_notes": [],
+    }
+    check(split, env)
+
+
+def test_excerpt_page_keeps_continuous_groups() -> None:
+    lines = (line(0, 10, "前段"), line(20, 30, "后段"))
+    output = excerpt_page(lines)
+    assert [entry["anchor_refs"] for entry in output["entries"]] == [
+        [str(lines[0].anchor_id)],
+        [str(lines[1].anchor_id)],
+    ]
+    assert all(entry["state"] == "closed" for entry in output["entries"])
+    assert all(entry["heading"] == "逐字稿摘录" for entry in output["entries"])
+    assert output["coverage_notes"] == ["SETTLED_ANALYSIS_FAILED"]
+
+
+def test_page_recovery_drafts_change_identity_only() -> None:
+    failed = uuid4()
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="transcript_final_v1",
+        workflow_version="1",
+        scope_key="session",
+        node_id="PT-004",
+        semantic_inputs={"code": "PT-004", "page": 1, "digest": "abc"},
+        config_signature="live-analysis-tree-v4",
+        external_side_effects=True,
+    )
+    revision = page_revision_draft(draft, failed)
+    excerpt = page_excerpt_draft(draft, failed)
+    assert revision.idempotency_key() != draft.idempotency_key()
+    assert excerpt.idempotency_key() != revision.idempotency_key()
+    assert revision.external_side_effects is True
+    assert excerpt.external_side_effects is False
+    assert revision.semantic_inputs["page_after"] == str(failed)
+    assert excerpt.semantic_inputs["page_excerpt_after"] == str(failed)

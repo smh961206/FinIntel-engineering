@@ -132,6 +132,61 @@ def split_across_gaps(batch: Batch, evidence: dict[UUID, Evidence]) -> Batch:
     return batch.model_copy(update={"delta": {**batch.delta, "operations": operations}})
 
 
+def split_base_across_gaps(
+    base: tuple[Entry, ...], evidence: dict[UUID, Evidence], gaps: tuple[Gap, ...]
+) -> tuple[tuple[Entry, ...], dict[str, list[str]]]:
+    """关场后补记的缺口只切开已发布主题，不改历史版本。"""
+    ranged = Batch(
+        session_id=uuid4(),
+        fence=1,
+        anchor_ids=(),
+        delta={"base_version_ref": None, "operations": [], "continuity_notes": []},
+        missing_ranges=gaps,
+    )
+    split: list[Entry] = []
+    mapping: dict[str, list[str]] = {}
+    for entry in base:
+        parts = split_across_gaps(
+            ranged.model_copy(
+                update={
+                    "delta": {
+                        "operations": [
+                            {
+                                "op": "APPEND",
+                                "local_key": str(entry.key),
+                                "entry": {
+                                    "heading": entry.heading,
+                                    "summary": entry.summary,
+                                    "state": "closed",
+                                    "anchor_refs": [str(anchor) for anchor in entry.anchors],
+                                },
+                            }
+                        ]
+                    }
+                }
+            ),
+            evidence,
+        ).delta["operations"]
+        if len(parts) <= 1:
+            split.append(entry)
+            continue
+        keys = []
+        for index, part in enumerate(parts):
+            key = entry.key if index == 0 else uuid4()
+            keys.append(str(key))
+            split.append(
+                Entry(
+                    key,
+                    entry.heading,
+                    entry.summary,
+                    "closed",
+                    tuple(UUID(str(item)) for item in part["entry"]["anchor_refs"]),
+                )
+            )
+        mapping[str(entry.key)] = keys
+    return tuple(split), mapping
+
+
 def reduce_delta(
     base: tuple[Entry, ...], batch: Batch, evidence: dict[UUID, Evidence]
 ) -> tuple[list[Entry], dict[str, list[str]]]:

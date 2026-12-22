@@ -154,6 +154,11 @@ class PacketClock:
     boundary: int | None = None
     jump: Fraction = Fraction(0)
     cut_ms: int = 0
+    first_hash: str = ""
+    last_hash: str = ""
+    sample_rate: int = 0
+    codec_name: str = ""
+    time_base: Fraction = Fraction(0)
 
 
 def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction, Fraction]:
@@ -194,18 +199,20 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
     if len(data["streams"]) != 1 or not data["packets"]:
         raise ValueError("真实音轨缺少可核验时间")
     time_base = Fraction(data["streams"][0]["time_base"])
-    first = Fraction(data["packets"][0]["pts"]) * time_base
+    packets = data["packets"]
+    if any("pts" not in packet or "duration" not in packet for packet in packets):
+        raise ValueError("真实音轨缺少可核验时间")
+    first = Fraction(packets[0]["pts"]) * time_base
     previous = None
     duration = Fraction(0)
     tolerance = Fraction(5, 1000)
-    packets = data["packets"]
     jump = Fraction(0)
     boundary = None
     stream = data["streams"][0]
     for index, packet in enumerate(packets):
         pts = Fraction(packet["pts"]) * time_base
         length = Fraction(packet["duration"]) * time_base
-        if "C" in packet["flags"] or not 0 < length <= 1:
+        if "C" in packet.get("flags", "") or not 0 < length <= 1:
             raise ValueError("真实音轨存在坏包或无效时长")
         if previous is not None and abs(pts - previous) > tolerance:
             # 仅处理单处、严格递增的 AAC 时间戳异常。不同包不可按重叠去重。
@@ -247,7 +254,39 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
             or abs(previous - restart - frame * (len(packets) - boundary)) > tolerance
         ):
             raise ValueError("音频跳变两侧与样本时钟不符")
-    return PacketClock(first, span, previous, boundary, jump, cut_ms)
+    return PacketClock(
+        first,
+        span,
+        previous,
+        boundary,
+        jump,
+        cut_ms,
+        str(packets[0].get("data_hash") or ""),
+        str(packets[-1].get("data_hash") or ""),
+        int(stream.get("sample_rate") or 0),
+        str(stream.get("codec_name") or ""),
+        time_base,
+    )
+
+
+def verified_frame_overlap(previous: PacketClock, current: PacketClock, gap: Fraction) -> bool:
+    """跨批次仅接受单帧、摘要不同的 AAC 重叠，保留两侧原声并从前段终点接续。"""
+    tolerance = Fraction(5, 1000)
+    if gap >= -tolerance:
+        return False
+    overlap = -gap
+    return (
+        previous.codec_name == "aac"
+        and current.codec_name == "aac"
+        and previous.sample_rate in (44100, 48000)
+        and current.sample_rate == previous.sample_rate
+        and previous.time_base == Fraction(1, 90000)
+        and current.time_base == previous.time_base
+        and bool(previous.last_hash)
+        and bool(current.first_hash)
+        and previous.last_hash != current.first_hash
+        and overlap <= Fraction(1024, previous.sample_rate) + tolerance
+    )
 
 
 def _real_audio_start(offset: int, previous_end: int, gap: Fraction | None) -> int:
@@ -384,6 +423,11 @@ async def dispatch_audio(
                 )
             )
             done = {piece.sequence_no: piece for piece in existing}
+    skipped = {
+        item
+        for item in (run.process_info.get("audio_unverified_batches") or [])
+        if type(item) is int and item >= 0
+    }
 
     folder = root / run.id.hex
     records = await asyncio.to_thread(_manifest, folder, run, real=real)
@@ -395,6 +439,8 @@ async def dispatch_audio(
     tasks = []
     origin = None
     packet_end: Fraction | None = None
+    previous_clock: PacketClock | None = None
+    previous_span: tuple[int, list[tuple[int, int, int, str]]] | None = None
     samples = 0
     previous_end = records[0][0]
     next_seq = 0
@@ -411,21 +457,45 @@ async def dispatch_audio(
             raise ValueError("已封存的切分计划不合法")
         width = len(points) - 1 if isinstance(points, list) else 1
         batch = records[index:end]
-        if all(i in done for i in range(sequence, sequence + width)):
-            next_seq += width
-            prior_piece = done[next_seq - 1]
-            samples += sum(
-                int(done[i].source_pts["sample_count"]) for i in range(sequence, next_seq)
+        matched = (
+            sorted(
+                (
+                    piece
+                    for piece in done.values()
+                    if isinstance(piece.source_pts.get("speech"), dict)
+                    and piece.source_pts["speech"].get("batch") == batch_id
+                ),
+                key=lambda piece: piece.sequence_no,
             )
+            if real
+            else []
+        )
+        complete = bool(matched) and (
+            not isinstance(points, list) or len(matched) >= len(points) - 1
+        )
+        if complete or (not real and all(i in done for i in range(sequence, sequence + width))):
+            prior_piece = matched[-1] if matched else done[sequence + width - 1]
+            owned = matched or [done[i] for i in range(sequence, sequence + width)]
+            next_seq = prior_piece.sequence_no + 1 if matched else sequence + width
+            samples += sum(int(piece.source_pts["sample_count"]) for piece in owned)
             previous_end = prior_piece.end_ms
             if real:
                 stored = prior_piece.source_pts.get("audio_packet_end")
                 if isinstance(stored, str):
                     packet_end = Fraction(stored)
+                    previous_clock = None
                 else:
                     # 旧版没有包终点证据。从对应的可信封存片补核验，不猜测时间。
                     prior_parts = await asyncio.to_thread(_read, folder, index, batch)
-                    _, _, packet_end = await asyncio.to_thread(_audio_span, prior_parts)
+                    previous_clock = await asyncio.to_thread(_packet_clock, prior_parts)
+                    packet_end = previous_clock.end
+                previous_span = (index, batch)
+            continue
+        if real and batch_id in skipped:
+            previous_end = max(previous_end, batch[-1][1])
+            packet_end = None
+            previous_clock = None
+            previous_span = None
             continue
         parts = await asyncio.to_thread(_read, folder, index, batch)
         clock = None
@@ -433,13 +503,65 @@ async def dispatch_audio(
         next_packet_end = None
         gap = None
         if real:
-            clock = await asyncio.to_thread(_packet_clock, parts)
+            try:
+                clock = await asyncio.to_thread(_packet_clock, parts)
+            except ValueError:
+                # 不可核验的封存片只保留缺口，不猜测时间，也不阻断后续独立批次。
+                logging.getLogger(__name__).warning("真实音轨不可核验，保留缺口 batch=%s", batch_id)
+                skipped.add(batch_id)
+                async with runtime.database.session_factory.begin() as db:
+                    current = await db.get(RecordingRun, run.id, with_for_update=True)
+                    if current:
+                        current.process_info = {
+                            **current.process_info,
+                            "audio_unverified_batches": sorted(skipped),
+                        }
+                previous_end = max(previous_end, batch[-1][1])
+                packet_end = None
+                previous_clock = None
+                previous_span = None
+                continue
             pts, span, next_packet_end = clock.first, clock.pcm_span, clock.end
             if packet_end is not None:
                 gap = pts - packet_end
+                if gap < -Fraction(5, 1000):
+                    if previous_clock is None and previous_span is not None:
+                        try:
+                            prior_parts = await asyncio.to_thread(
+                                _read, folder, previous_span[0], previous_span[1]
+                            )
+                            previous_clock = await asyncio.to_thread(_packet_clock, prior_parts)
+                        except ValueError:
+                            previous_clock = None
+                    if previous_clock is not None and verified_frame_overlap(
+                        previous_clock, clock, gap
+                    ):
+                        logging.getLogger(__name__).warning(
+                            "真实音频跨批次单帧重叠，按前段终点接续 batch=%s", batch_id
+                        )
+                        gap = Fraction(0)
+                    else:
+                        logging.getLogger(__name__).warning(
+                            "真实音频批次包时间重叠，保留缺口 batch=%s", batch_id
+                        )
+                        skipped.add(batch_id)
+                        async with runtime.database.session_factory.begin() as db:
+                            current = await db.get(RecordingRun, run.id, with_for_update=True)
+                            if current:
+                                current.process_info = {
+                                    **current.process_info,
+                                    "audio_unverified_batches": sorted(skipped),
+                                }
+                        previous_end = max(previous_end, batch[-1][1])
+                        packet_end = None
+                        previous_clock = None
+                        previous_span = None
+                        continue
             # 同轮补投的下一批也必须与紧邻的上一批比较，不能一直沿用
             # 已登记前缀的终点，否则整段已处理音频会被重复计入缺口。
             packet_end = next_packet_end
+            previous_clock = clock
+            previous_span = (index, batch)
         else:
             pts = await asyncio.to_thread(_audio_pts, parts[0])
         if origin is None:

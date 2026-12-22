@@ -1502,18 +1502,29 @@ class TaskRuntime:
                 decision = await self._dependency_decision(uow.session, task)
                 if decision.should_fail:
                     await self._fail_for_dependencies(uow.session, task, decision.reason)
-                elif decision.ready and task.state in {
-                    TaskState.PENDING.value,
-                    TaskState.WAITING_DEPENDENCY.value,
-                    TaskState.WAITING_BUDGET.value,
-                    TaskState.RETRY_WAITING.value,
-                }:
+                elif (
+                    decision.ready
+                    and task.state
+                    in {
+                        TaskState.PENDING.value,
+                        TaskState.WAITING_DEPENDENCY.value,
+                        TaskState.WAITING_BUDGET.value,
+                        TaskState.WAITING_AUTH.value,
+                        TaskState.RETRY_WAITING.value,
+                    }
+                    and (
+                        task.state != TaskState.WAITING_AUTH.value
+                        or task.result_manifest.get("wait_reason") == "analysis_model_unavailable"
+                    )
+                ):
                     await self._queue_task_locked(
                         uow.session,
                         task,
                         reason=(
                             "budget_resume_gate"
                             if task.state == TaskState.WAITING_BUDGET.value
+                            else "analysis_model_retry"
+                            if task.state == TaskState.WAITING_AUTH.value
                             else "dependencies_ready"
                         ),
                     )
@@ -1582,6 +1593,7 @@ class TaskRuntime:
                                     TaskState.PENDING.value,
                                     TaskState.WAITING_DEPENDENCY.value,
                                     TaskState.WAITING_BUDGET.value,
+                                    TaskState.WAITING_AUTH.value,
                                     TaskState.RETRY_WAITING.value,
                                 )
                             ),
@@ -1591,6 +1603,11 @@ class TaskRuntime:
                                 Task.state != TaskState.RETRY_WAITING.value,
                                 Task.control_reason.is_(None),
                                 Task.control_reason != UNKNOWN_SIDE_EFFECT_REASON,
+                            ),
+                            or_(
+                                Task.state != TaskState.WAITING_AUTH.value,
+                                Task.result_manifest["wait_reason"].astext
+                                == "analysis_model_unavailable",
                             ),
                         )
                         .order_by(Task.priority.desc(), Task.available_at, Task.id)

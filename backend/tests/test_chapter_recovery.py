@@ -58,3 +58,41 @@ def test_chapter_fallback(state: str) -> None:
             assert output["brief_anchor_refs"] == ["a"]
             assert output["brief"] == "原文摘要"
             assert "未通过校验" in output["limitations"][-1]
+
+
+def test_unexecuted_two_topic_node_splits_before_call() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="summary",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "page": 2},
+    )
+    lines = (
+        Mock(anchor_id="a", text="甲" * 160),
+        Mock(anchor_id="b", text="乙" * 160),
+    )
+    payload = {
+        "timeline": [
+            {"heading": "前段", "summary": "前段摘要", "anchor_refs": ["a"], "state": "closed"},
+            {"heading": "后段", "summary": "后段摘要", "anchor_refs": ["b"], "state": "closed"},
+        ],
+        "coverage_notes": [],
+    }
+    coverage = Mock(spec=Coverage)
+    coverage.content_id = uuid4()
+    coverage.lines = lines
+    pending = resolve_node(
+        coverage,
+        draft,
+        SummaryNode(lines, payload, False),
+        {},
+        set(),
+        [],
+    )
+    assert isinstance(pending, Pending)
+    assert pending.job.semantic_inputs.get("branch")
+    assert pending.job.idempotency_key() != draft.idempotency_key()

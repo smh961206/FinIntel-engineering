@@ -40,9 +40,10 @@ from finintel.db.models import (
     UsageReservation,
     VersionInput,
 )
+from finintel.live_health import unfinished_text_task_clause
 from finintel.runtime.models import EventTopic, ResourcePayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
-from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
+from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
 from .pilot import bind_text_pilot
@@ -210,7 +211,7 @@ async def audio_drained(db: AsyncSession, live: LiveSession, completed: dict[UUI
         .where(
             Task.content_id == live.content_id,
             Task.kind == "live_segment.asr",
-            Task.state.not_in(TASK_TERMINAL_STATES),
+            unfinished_text_task_clause(),
         )
         .limit(1)
     )

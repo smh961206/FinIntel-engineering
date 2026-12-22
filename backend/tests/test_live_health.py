@@ -59,7 +59,21 @@ def test_unrecovered_clause_excludes_later_success_of_same_scope() -> None:
             .compile(dialect=PG_DIALECT(), compile_kwargs={"literal_binds": True})
         ).split()
     )
-    assert "FAILED" in sql
-    assert "PARTIAL_SUCCESS" in sql
+    assert "tasks.state = 'FAILED'" in sql
+    assert "tasks.state IN ('FAILED', 'PARTIAL_SUCCESS')" not in sql
     assert "scope_key" in sql
     assert "live.summary" in sql
+
+
+def test_unknown_hold_clause_matches_retry_waiting_reconcile() -> None:
+    from finintel.live_health import unknown_hold_clause
+
+    sql = " ".join(
+        str(
+            select(Task.id)
+            .where(unknown_hold_clause())
+            .compile(dialect=PG_DIALECT(), compile_kwargs={"literal_binds": True})
+        ).split()
+    )
+    assert "RETRY_WAITING" in sql
+    assert "unknown_external_side_effect" in sql

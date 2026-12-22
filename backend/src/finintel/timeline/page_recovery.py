@@ -1,14 +1,20 @@
 """只提取已结算、通过当前整页校验的历史主题，不复用旧场次覆盖率。"""
 
+from dataclasses import replace
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.bootstrap import AIStack
 from finintel.db.models import AgentRun, Task, TaskAttempt, UsageLedger, UsageReservation
+from finintel.runtime.service import TaskDraft
 
 from .transcript_final import FrozenInput, validate_page, windows
+
+PAGE_REVISION = "close-v1"
+PAGE_FAILURES = ("INVALID_ANALYSIS", "ANALYSIS_FAILED")
 
 
 async def reusable_pages(
@@ -77,3 +83,85 @@ async def reusable_pages(
             continue
         result[index] = task.result_manifest
     return result
+
+
+def page_revision_draft(draft: TaskDraft, failed: UUID) -> TaskDraft:
+    return replace(
+        draft,
+        semantic_inputs={
+            **draft.semantic_inputs,
+            "page_revision": PAGE_REVISION,
+            "page_after": str(failed),
+        },
+    )
+
+
+def page_excerpt_draft(draft: TaskDraft, failed: UUID) -> TaskDraft:
+    return replace(
+        draft,
+        external_side_effects=False,
+        semantic_inputs={
+            **draft.semantic_inputs,
+            "page_revision": PAGE_REVISION,
+            "page_excerpt_after": str(failed),
+        },
+    )
+
+
+def successful_page(tasks: dict[str, Task], draft: TaskDraft) -> Task | None:
+    prior = tasks.get(draft.idempotency_key())
+    if prior and prior.state == "SUCCESS":
+        return prior
+    page = draft.semantic_inputs.get("page")
+    digest = draft.semantic_inputs.get("digest")
+    for task in tasks.values():
+        spec = task.input_manifest.get("semantic_inputs") or {}
+        if (
+            task.state == "SUCCESS"
+            and spec.get("code") == "PT-004"
+            and spec.get("page") == page
+            and spec.get("digest") == digest
+            and ("page_after" in spec or "page_excerpt_after" in spec)
+        ):
+            return task
+    return prior
+
+
+async def settled_page_failure(db: AsyncSession, task: Task) -> bool:
+    if (
+        task.state != "FAILED"
+        or task.kind not in ("live.summary", "live.analysis")
+        or task.control_reason not in PAGE_FAILURES
+        or (task.input_manifest.get("semantic_inputs") or {}).get("code") != "PT-004"
+    ):
+        return False
+    rows = (
+        await db.execute(
+            select(UsageReservation.state, UsageLedger.quality)
+            .select_from(TaskAttempt)
+            .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+            .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+            .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+            .where(TaskAttempt.task_id == task.id, UsageReservation.state != "released")
+        )
+    ).all()
+    return bool(rows) and all(
+        state == "settled" and quality in ("reported", "reconciled") for state, quality in rows
+    )
+
+
+async def recover_page_draft(db: AsyncSession, draft: TaskDraft) -> TaskDraft:
+    original = await db.scalar(select(Task).where(Task.idempotency_key == draft.idempotency_key()))
+    if original is None or original.state != "FAILED":
+        return draft
+    revision = page_revision_draft(draft, original.id)
+    revised = await db.scalar(
+        select(Task).where(Task.idempotency_key == revision.idempotency_key())
+    )
+    if revised is None:
+        return revision if await settled_page_failure(db, original) else draft
+    if revised.state != "FAILED":
+        return revision
+    if await settled_page_failure(db, revised):
+        return page_excerpt_draft(draft, revised.id)
+    return revision

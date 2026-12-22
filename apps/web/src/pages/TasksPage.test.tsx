@@ -27,7 +27,7 @@ it("按平台搜索全部任务，翻页保留搜索，整行可进入详情", a
   server.use(
     http.get("*/api/v1/tasks", ({ request }) => {
       const params = new URL(request.url).searchParams;
-      if (params.get("states") === "FAILED,PARTIAL_SUCCESS" || params.get("state") === "FAILED")
+      if (params.get("states") === "FAILED" || params.get("state") === "FAILED")
         return HttpResponse.json({ items: [], next_cursor: null });
       if (params.get("q") === "抖音")
         return HttpResponse.json({ items: [dy], total_count: 1, next_cursor: null });
@@ -577,7 +577,7 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   await user.type(list.getByLabelText("搜索任务"), "海风");
   await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("海风"));
   expect(requests.at(-1)?.get("kind")).toBe("live_segment.correct");
-  expect(requests.at(-1)?.get("states")).toBe("FAILED,PARTIAL_SUCCESS");
+  expect(requests.at(-1)?.get("states")).toBe("FAILED");
   expect(await list.findByRole("link")).toHaveAttribute("href", "/tasks/second");
   await user.click(list.getByRole("button", { name: "清除筛选" }));
   expect(list.getByLabelText("任务类型筛选")).toHaveValue("");
@@ -1050,7 +1050,7 @@ it("从直播处理进度带入场次、类型和未恢复失败筛选", async (
   expect(list.getByLabelText("任务类型筛选")).toHaveValue("live_segment.asr");
   await waitFor(() => expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId));
   expect(requests.at(-1)?.get("kind")).toBe("live_segment.asr");
-  expect(requests.at(-1)?.get("states")).toBe("FAILED,PARTIAL_SUCCESS");
+  expect(requests.at(-1)?.get("states")).toBe("FAILED");
   expect(requests.at(-1)?.get("unrecovered")).toBe("true");
   await userEvent.setup().click(list.getByRole("button", { name: "清除筛选" }));
   await waitFor(() => expect(requests.at(-1)?.has("live_session_id")).toBe(false));
