@@ -1,12 +1,14 @@
 version: '2.25'
 summary_live_title_203:
   scope: ADR-203。复制整场总结时带上本场直播标题，总结页签显示保持不变。
-  status: implemented_pending_deploy
-  evidence: 用户要求只在总结复制时带上直播标题，页签显示不用改。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 fc057cb9。发布目录 data/releases/summary203-fc057cb。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0。
     - 首轮 vitest 中 LivePage「直播资料各自加载」超时失败，复跑该文件 49 项通过。LiveSummary 与 LivePage 合计 57 项通过，退出 0。
-  remaining: 未部署。无数据库迁移。回滚恢复 Web 总结复制逻辑与工作台传参。
+    - 部署前门禁无受保护会话、监控、录制或租约，未使用豁免。仅以 --no-deps 更新 Web，Collector 保持 pipeline201 实例。首页与 LivePage 产物一致，健康接口 200，未登录接口 401。
+    - 登录后强制刷新。场次 e7bef37b 总结页签仍只显示「稳定市场看平衡，入市先学习」。拦截复制结果首行为「李大霄正在直播」，其后为主旨标题与正文。
+  remaining: 无数据库迁移。回滚恢复 Web 的 prior 挂载。未纳入未提交的 ADR-202。
 live_pipeline_fix_201:
   scope: ADR-201。修复转写序号冲突、音频晚登记、封存超时恢复、租约恢复、关监控后续跑、文字并发与排队超时、总结截断、分段过期、时间轴缺口拆分和任务统计。
   status: deployed_pending_live_acceptance
