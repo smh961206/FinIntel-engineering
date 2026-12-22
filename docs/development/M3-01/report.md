@@ -87,7 +87,7 @@ V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券�
 
 ## 执行日志关联任务（2026-12-22，ADR-206）
 
-用户确认执行日志需要区分所属任务并进入任务详情。`GET /prompts/{id}/runs` 现按任务尝试返回 `task_id`、`task_kind`、`content_title`、`creator_name`。页面展示任务中文名、内容、博主和短编号，并提供「查看任务」。没有关联任务时显示「未关联任务」。评测历史同样进入对应评测任务。无数据库迁移，未部署。
+用户确认执行日志需要区分所属任务并进入任务详情。`GET /prompts/{id}/runs` 现按任务尝试返回 `task_id`、`task_kind`、`content_title`、`creator_name`。页面展示任务中文名、内容、博主和短编号，并提供「查看任务」。没有关联任务时显示「未关联任务」。评测历史同样进入对应评测任务。无数据库迁移。提交 e45b45a5 后仅更新 API 与 Web。
 
 | 命令 | 结果 |
 |---|---|
@@ -99,6 +99,6 @@ V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券�
 | `apps/web` 下针对改动文件的 ESLint、`pnpm api:check` | 退出 0 |
 | 临时构建后 `PROMPTS_WEB_DIST=... python apps/web/scripts/test_prompts_browser.py` | 1440、1280、820、390、320 五种宽度通过，退出 0 |
 
-首次全库 `pnpm lint` 失败，原因包括测试里的非空断言，以及当时工作区其他外部服务页改动。修正提示词测试后复跑 `pnpm lint` 与 `pnpm typecheck`，退出 0。未登录线上页面，未部署 API 或 Web。
+首次全库 `pnpm lint` 失败，原因包括测试里的非空断言，以及当时工作区其他外部服务页改动。修正提示词测试后复跑 `pnpm lint` 与 `pnpm typecheck`，退出 0。部署前门禁无受保护对象，未使用豁免。登录后 PT-003 执行日志可区分场次与任务，并进入对应任务详情。
 
 下列检查退出 0。前端运行 `pnpm api:check`、`pnpm typecheck`、`pnpm run build`、变更文件 ESLint 及 `pnpm exec vitest run --testTimeout=20000 --no-file-parallelism src/pages/SummaryHistory.test.tsx src/pages/Prompt*.test.tsx`，17 项通过。后端 Ruff、mypy 以及 `python -m pytest -q tests/test_{ai_prompts,scene_routing,summary_edition,summary_stages,openapi_contract}.py`，34 项通过。临时 PG17 使用 `python -m pytest -q --tb=short -m integration`，test_analysis_pipeline 和 test_transcript_final 共 6 项通过，首次未设置 M301_PROMPT_TEST_DSN 跳过的 test_prompt_admin 和 test_prompt_review 已另起临时库重跑，2 项通过。AI 契约、运行时静态检查和 OpenAPI 3.1.1 校验通过。未部署，未验证登录后线上页面、真实模型 A/B 或发布回滚。

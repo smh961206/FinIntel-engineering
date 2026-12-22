@@ -1,15 +1,17 @@
 version: '2.25'
 prompt_run_task_link_206:
   scope: ADR-206。提示词执行日志展示关联任务并进入任务详情。
-  status: implemented_pending_deploy
-  evidence: 用户确认后完成接口、页面和离线回归。未提交，未部署。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 e45b45a5。发布目录 data/releases/prompt206-e45b45a5。
   checks:
     - bash scripts/test_m1_pipeline.sh --prompt-workspace 通过 4 项，退出 0。
     - apps/web 下 Prompt 相关 Vitest 15 项通过，退出 0。
     - OpenAPI 契约测试 6 项、正式校验和契约样本检查退出 0。
     - 提示词浏览器合成检查覆盖 1440、1280、820、390、320，退出 0。
     - 随后复跑 apps/web 下 pnpm lint 与 pnpm typecheck，退出 0。
-  remaining: 无数据库迁移。运行中的 API/Web 仍是旧版本。未提交，未部署。
+    - 部署前门禁无受保护会话、监控、录制或租约，未使用豁免。仅以 --no-deps 更新 API 与 Web，Collector 保持原实例。healthz 与 API health 200，未登录 /prompts 401。首页与构建产物一致。
+    - 登录后强制刷新。PT-003 执行日志显示实时主题时间轴、李大霄正在直播 · 李大霄、任务短编号和「查看任务」。点击后进入 /tasks/4c59d4e8-1270-4fff-96e7-fa9124b184dd，详情为成功、抖音 · 李大霄，账单 0.012054 CNY 与日志一致。
+  remaining: 无数据库迁移。回滚分别恢复 API 与 Web 的 prior 挂载。未纳入工作区其他未提交改动。
 summary_live_title_203:
   scope: ADR-203。复制整场总结时带上本场直播标题，总结页签显示保持不变。
   status: deployed_pending_live_acceptance
