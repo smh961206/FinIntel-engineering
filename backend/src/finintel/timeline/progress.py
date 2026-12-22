@@ -196,7 +196,11 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
             )
         ):
             view.summary_state = "READY"
-            view.summary_message = "整场总结已生成。"
+            view.summary_message = (
+                "整场总结已生成，覆盖范围见缺失说明。"
+                if latest[1] == "PARTIAL_SUCCESS"
+                else "整场总结已生成。"
+            )
     elif await authorized_session(db, content, "summary") == session:
         view.summary_state = "WAITING"
         view.summary_message = (

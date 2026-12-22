@@ -121,6 +121,9 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
     case "AUDIO_MISSING":
     case "ASR_MEDIA_INVALID":
     case "ASR_INPUT_INVALID":
+    case "ASR_SEQUENCE_CONFLICT":
+    case "ASR_NOT_AUTHORIZED":
+    case "READING_LAYOUT_STALE":
     case "CORRECTION_INPUT_INVALID":
     case "INVALID_CORRECTION_INPUT":
     case "READING_LAYOUT_INPUT_INVALID":

@@ -199,7 +199,7 @@ async def build_application_worker(
                     credential_revision=credential_revision,
                     provider=provider,
                     provider_config_id=chat_id,
-                    max_concurrency=1,
+                    max_concurrency=config.queues.queues["realtime_analysis"].concurrency,
                 )
             )
             if analysis_pilot:

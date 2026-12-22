@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from finintel.ai.providers import ProviderRegistry
 from finintel.db.models import MediaHold, MediaSegment, RecordingRun, Task
@@ -46,7 +46,13 @@ async def recover_page(
         select(RecordingRun.id, info["manifest_sha256"].astext)
         .where(
             dispatchable(real_sessions),
-            info["audio_batches"].as_integer() > (0 if real_sessions else registered),
+            info["audio_batches"].as_integer() > 0,
+            or_(
+                info["audio_dispatch_complete"].as_boolean().is_not(True),
+                registered < info["audio_batches"].as_integer(),
+            )
+            if real_sessions
+            else info["audio_batches"].as_integer() > registered,
         )
         .order_by(RecordingRun.id)
         .limit(limit)
@@ -57,13 +63,23 @@ async def recover_page(
         pending = (await db.execute(query)).all()
     for run_id, digest in pending:
         if completed_manifests is not None and digest and completed_manifests.get(run_id) == digest:
-            continue
+            async with runtime.database.session() as db:
+                run = await db.get(RecordingRun, run_id)
+                if run and (
+                    run.process_info.get("audio_dispatch_complete") or run.ended_at is None
+                ):
+                    continue
         try:
             await dispatch_audio(
                 runtime, providers, root, run_id, missing_only=True, real_sessions=real_sessions
             )
             if completed_manifests is not None and digest:
-                completed_manifests[run_id] = digest
+                async with runtime.database.session() as db:
+                    run = await db.get(RecordingRun, run_id)
+                    if run and (
+                        run.ended_at is None or run.process_info.get("audio_dispatch_complete")
+                    ):
+                        completed_manifests[run_id] = digest
         except Exception as exc:
             # 保留故障媒体，避免把文件路径、清单内容或数据库参数写进日志。
             logger.warning("音频补投失败 run=%s error=%s", run_id, type(exc).__name__)

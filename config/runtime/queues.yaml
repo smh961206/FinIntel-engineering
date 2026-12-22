@@ -35,7 +35,7 @@ queues:
     priority: 10
 limits:
   recordings: 5
-  asr_per_session: 2
+  asr_per_session: 4
   timeline_per_session: 1
   paid_provider_concurrency: required provider configuration; unknown capability blocks paid submission
   heartbeat_seconds: 10

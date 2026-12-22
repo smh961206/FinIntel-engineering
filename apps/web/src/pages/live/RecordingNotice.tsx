@@ -41,6 +41,10 @@ export function RecordingNotice({
           ? "详情请查看录制诊断"
           : "";
   const stallMessage = stalled ? "暂未收到新媒体，已录时长仅显示已确认的进度" : "";
+  const sealing =
+    session.recording_validation_state === "PENDING"
+      ? "本地流已保存，正在封存"
+      : "";
   const retryExplanation = "系统会在下一轮确认仍在直播后继续自动尝试，不需要手动操作。";
   const heading = retrying
     ? live
@@ -48,7 +52,7 @@ export function RecordingNotice({
       : "等待平台确认直播后自动重试"
     : warn
       ? "直播中但未录制"
-      : stallMessage || message;
+      : sealing || stallMessage || message;
   const explanation = manual
     ? "本场不会自动重录，监控设置不变。"
     : retrying

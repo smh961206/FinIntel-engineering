@@ -393,9 +393,17 @@ class ProviderRegistry:
             (registration.provider_name, registration.model_id)
         ]
         try:
+            await asyncio.wait_for(runtime.semaphore.acquire(), timeout=timeout_seconds)
+        except TimeoutError as error:
+            raise ProviderCallError(
+                "PROVIDER_TIMEOUT_BEFORE_SEND",
+                "provider call timed out before submission",
+                stage=FailureStage.BEFORE_SEND,
+                retryable=True,
+            ) from error
+        try:
             async with asyncio.timeout(timeout_seconds):
-                async with runtime.semaphore:
-                    return cast(T, await call())
+                return cast(T, await call())
         except TimeoutError as error:
             raise ProviderCallError(
                 "PROVIDER_TIMEOUT_AFTER_SEND",
@@ -404,6 +412,8 @@ class ProviderRegistry:
                 retryable=True,
                 cost_unknown=True,
             ) from error
+        finally:
+            runtime.semaphore.release()
 
     def _get(
         self,

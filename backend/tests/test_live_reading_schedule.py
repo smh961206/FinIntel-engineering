@@ -85,8 +85,18 @@ def test_window_before_and_after_correction(pair: str) -> None:
     corrected = following.model_copy(update={"corrected_version_id": uuid4(), "text": "校对稿。"})
     page = Mock()
     page.all.return_value = [(first.id, 1, 0)]
+    settled = Mock()
+    settled.all.return_value = []
     db.execute.side_effect = (
-        [page, page, [(task_id(following.raw_version_id), "WAITING_BUDGET")], page, page]
+        [
+            page,
+            page,
+            [(task_id(following.raw_version_id), "WAITING_BUDGET")],
+            page,
+            page,
+            page,
+            settled,
+        ]
         if pair == "same"
         else [page, page]
     )

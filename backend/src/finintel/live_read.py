@@ -22,6 +22,7 @@ from sqlalchemy import (
     tuple_,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from finintel.collection.binding import public_nickname
 from finintel.collection.live_sessions import NOT_RECORDED
@@ -592,7 +593,13 @@ def session_query(
             .select_from(RecordingRun)
             .where(
                 RecordingRun.session_id == LiveSession.id,
-                RecordingRun.process_info["deferred_archive"].is_not(None),
+                or_(
+                    RecordingRun.process_info["deferred_archive"].is_not(None),
+                    and_(
+                        RecordingRun.state == "INTERRUPTED",
+                        RecordingRun.process_info["stop_error_stage"].astext == "FINALIZE",
+                    ),
+                ),
             )
             .correlate(LiveSession)
             .exists()
@@ -653,6 +660,22 @@ def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
     # 只在详情按内容索引读取任务状态，避免列表和快照逐场扫描所有分片。
     # 同一次扫描保留各阶段的状态，按组返回一个可查的任务，避免传输所有分片。
     state = case((Task.state.in_(PENDING_STATES), "PENDING"), else_=Task.state)
+    later = aliased(Task)
+    recovered = (
+        select(later.id)
+        .where(
+            later.content_id == Task.content_id,
+            later.kind == Task.kind,
+            later.state.in_(("SUCCESS", "PARTIAL_SUCCESS")),
+            later.created_at > Task.created_at,
+            or_(
+                later.input_manifest["scope_key"].astext == Task.input_manifest["scope_key"].astext,
+                Task.kind == "live.summary",
+            ),
+        )
+        .correlate(Task)
+        .exists()
+    )
     groups = (
         select(
             Task.kind.label("kind"),
@@ -672,6 +695,7 @@ def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
                     "transcript.reading_layout",
                 )
             ),
+            or_(Task.state.not_in(("FAILED", "PARTIAL_SUCCESS")), ~recovered),
         )
         .group_by(Task.kind, state)
         .correlate(LiveSession)

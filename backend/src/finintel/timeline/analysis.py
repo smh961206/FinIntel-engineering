@@ -138,7 +138,7 @@ class Plan:
             limits=AgentLimits(
                 max_rounds=2 if "edition" in payload else 1,
                 max_input_tokens=46000,
-                max_output_tokens=2500,
+                max_output_tokens=8000 if code == "PT-010" else 4000,
             ),
             approvals=NO_TOOLS,
             input_version_ids=tuple(sorted(versions)),

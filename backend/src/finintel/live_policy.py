@@ -17,6 +17,7 @@ from finintel.db.models import (
     LiveSession,
     PlatformAccount,
     Setting,
+    Task,
 )
 
 type Stage = Literal["asr", "correction", "reading", "timeline", "summary"]
@@ -47,10 +48,25 @@ RECOVERY_PREFIX = "live.ai.backlog.v1."
 
 
 def monitoring_or_recovery(*, summary: bool = False) -> ColumnElement[bool]:
-    """独立核验已关场的总结或前四阶段补算授权，绑定当前账号和房间修订号，最多一天。"""
+    """监控开启，或已开始处理的关场/中断场次继续收尾；历史补算授权仍兼容。"""
     grant = aliased(Setting)
+    started = (
+        select(Task.id)
+        .where(
+            Task.content_id == LiveSession.content_id,
+            Task.kind == "live_segment.asr",
+        )
+        .correlate(LiveSession)
+        .exists()
+    )
+    closed = and_(
+        LiveSession.state.in_(("CLOSED", "INTERRUPTED", "FINALIZING")),
+        LiveSession.ended_at.is_not(None),
+        started,
+    )
     return or_(
         PlatformAccount.live_enabled,
+        closed,
         and_(
             LiveSession.state == "CLOSED",
             LiveSession.platform_state == "OFFLINE",

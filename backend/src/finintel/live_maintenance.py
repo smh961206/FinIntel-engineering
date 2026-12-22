@@ -134,7 +134,7 @@ async def live_maintenance(
     if recovery is not None:
 
         async def leases(_: UUID | None) -> None:
-            await recovery.recover_expired_leases(limit=8, live_only=True)
+            await recovery.recover_expired_leases(limit=32, live_only=True)
 
         stages["expired-leases"] = leases
     if account_mode:
@@ -277,7 +277,7 @@ async def live_maintenance(
                     name,
                     scan,
                     interval={
-                        "expired-leases": 15,
+                        "expired-leases": 5,
                         "topics": 15,
                         "summary": 30,
                         "reading-layout": 10,

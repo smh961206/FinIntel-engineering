@@ -327,6 +327,26 @@ async def dispatch_audio(
             p.ended_at is None or p.process_info.get("deferred_archive") for p in previous
         ):
             raise ValueError("前序录制尚未完成封存")
+        if real:
+            for prior in previous:
+                batches = prior.process_info.get("audio_batches") or 0
+                if not batches or prior.process_info.get("audio_dispatch_complete"):
+                    continue
+                if prior.ended_at is not None:
+                    raise ValueError("前序录制音频尚未完成登记")
+                registered = int(
+                    await db.scalar(
+                        select(func.count())
+                        .select_from(MediaSegment)
+                        .where(
+                            MediaSegment.run_id == prior.id,
+                            MediaSegment.track == "audio",
+                        )
+                    )
+                    or 0
+                )
+                if registered < int(batches):
+                    raise ValueError("前序录制音频尚未完成登记")
         first = sum(p.process_info.get("audio_batches", 0) for p in previous) if not real else 0
         # 真实录音的新批次按停顿切分。已有批次沿用原计划，不能按新阈值重切。
         pilot = real
@@ -370,10 +390,8 @@ async def dispatch_audio(
     if real:
         for prior in previous:
             if prior.process_info.get("audio_batches"):
-                prior_records = await asyncio.to_thread(
-                    _manifest, root / prior.id.hex, prior, real=True
-                )
-                first += max(counts.get(prior.id, 0), len(_batches(prior_records)))
+                await asyncio.to_thread(_manifest, root / prior.id.hex, prior, real=True)
+                first += counts.get(prior.id, 0)
     tasks = []
     origin = None
     packet_end: Fraction | None = None
@@ -507,4 +525,12 @@ async def dispatch_audio(
                     sequence_no=first + chunk.seq,
                 )
             )
+    if real and run.ended_at is not None:
+        async with runtime.database.session_factory.begin() as db:
+            current = await db.get(RecordingRun, run.id, with_for_update=True)
+            if current and current.ended_at is not None:
+                current.process_info = {
+                    **current.process_info,
+                    "audio_dispatch_complete": True,
+                }
     return tasks

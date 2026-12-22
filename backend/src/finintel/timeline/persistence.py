@@ -31,6 +31,7 @@ from .delta import (
     TimelineOperationError,
     consolidate_tail,
     reduce_delta,
+    split_across_gaps,
 )
 from .revision import covers, covers_entries, missing_entity_baselines, read_inputs
 
@@ -180,9 +181,10 @@ async def publish(
     ):
         raise ValueError("整场重建必须保留全部历史证据")
     try:
+        ranged = batch.model_copy(update={"missing_ranges": tuple(gaps)})
         entries, mapping = reduce_delta(
             () if final_rebuild else base,
-            batch.model_copy(update={"missing_ranges": tuple(gaps)}),
+            ranged if final_rebuild else split_across_gaps(ranged, evidence),
             evidence,
         )
     except ValueError as exc:

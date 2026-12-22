@@ -27,6 +27,13 @@ from finintel.runtime.service import (
 from finintel.runtime.states import TaskControl, TaskState
 
 
+def _publication_reason(error: Exception) -> str:
+    text = str(error).strip()
+    if text and "/" not in text and "SELECT" not in text.upper() and len(text) <= 180:
+        return f"{type(error).__name__}: {text}"
+    return type(error).__name__
+
+
 class LeaseRevoked(RuntimeErrorBase):
     code = "LEASE_REVOKED"
 
@@ -338,7 +345,7 @@ class TaskWorker:
                     await self.runtime.fail_attempt(
                         claim,
                         code="PUBLICATION_FAILED",
-                        reason=type(error).__name__,
+                        reason=_publication_reason(error),
                         retryable=False,
                         side_effect_state=(
                             "unknown"

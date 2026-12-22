@@ -447,7 +447,12 @@ class ReadingLayoutHandler:
                         )
                 lines = await read_window(db, spec.content_id, spec.part_no, spec.window)
             if input_digest(lines) != spec.digest:
-                raise ValueError("逐字稿窗口版本已变化")
+                raise WorkerExecutionError(
+                    "READING_LAYOUT_STALE",
+                    "逐字稿窗口版本已变化",
+                    retryable=False,
+                    side_effect_state="none",
+                )
             if boundary_after is not None:
                 if not pilot:
                     raise ValueError("须为已结算的真实分段")

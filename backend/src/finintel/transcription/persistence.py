@@ -470,9 +470,20 @@ class ASRHandler:
                     return ExecutionOutcome(TaskState.SUCCESS, {"replayed": True}, publish=replay)
                 db.add(run)
         except (AIError, KeyError, ValueError) as exc:
+            message = str(exc)
+            code = "ASR_INPUT_INVALID"
+            if "识别输入已存在" in message or "原始识别已存在" in message:
+                code = "ASR_SEQUENCE_CONFLICT"
+            elif any(
+                token in message
+                for token in ("音频与封存", "音频未受任务保护", "音频归属", "音频时长")
+            ):
+                code = "ASR_MEDIA_INVALID"
+            elif "授权" in message:
+                code = "ASR_NOT_AUTHORIZED"
             raise WorkerExecutionError(
-                "ASR_INPUT_INVALID",
-                "音频、任务输入或识别配置不可用",
+                code,
+                message or "音频、任务输入或识别配置不可用",
                 retryable=False,
                 side_effect_state="not_sent",
             ) from exc

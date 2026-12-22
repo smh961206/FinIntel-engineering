@@ -142,11 +142,11 @@ def test_detail_unknown_and_video_duration_only() -> None:
     assert data["recording_elapsed_ms"] == 0
     assert data["recording_elapsed_estimate_ms"] is None
     assert data["ai_state"] == "UNKNOWN"
-    query = sql(db)
+    query = sql(db, 0)
     assert f"live_sessions.id = '{UUID(int=1)}'" in query
     assert "recording_runs.run_no DESC LIMIT 1" in query
     assert "recording_runs.process_info AS run_info" in query
-    selected = db.execute.await_args.args[0].selected_columns.keys()
+    selected = db.execute.await_args_list[0].args[0].selected_columns.keys()
     assert {"run_id", "run_no", "run_info"}.issubset(selected)
     assert "media_segments.track = 'video'" in query
 
@@ -616,11 +616,12 @@ def test_detail_document_state(states: list[str] | None, expected: str) -> None:
     ]
     db.execute.return_value.mappings.return_value = [dict(row(1), document_states=groups)]
     assert client.get(f"/live-sessions/{UUID(int=1)}").json()["ai_state"] == expected
-    query = sql(db)
+    query = sql(db, 0)
     assert "tasks.content_id = finintel.live_sessions.content_id" in query
     assert "jsonb_agg" in query
     assert "GROUP BY finintel.tasks.kind" in query
     assert "'live_segment.asr', 'live_segment.correct', 'timeline.delta'" in query
+    assert "SUCCESS" in query
 
 
 def test_detail_quality_distinguishes_receipts_recovery_and_verified_media() -> None:
@@ -673,8 +674,8 @@ def test_detail_quality_distinguishes_receipts_recovery_and_verified_media() -> 
         },
         last_candidate_failure="FLV:IPC_TIMEOUT",
     )
-    assert "MEDIA_DISCONTINUITY" in sql(db)
-    assert "jsonb_agg" in sql(db)
+    assert "MEDIA_DISCONTINUITY" in sql(db, 0)
+    assert "jsonb_agg" in sql(db, 0)
     assert "recording_quality" not in client.get("/live-sessions").json()["items"][0]
     assert "jsonb_agg" not in sql(db)
 

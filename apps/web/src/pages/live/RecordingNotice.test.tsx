@@ -320,6 +320,22 @@ it("列表和搜索同时显示媒体停滞并忽略旧估算，媒体待核验�
   expect(screen.queryByText(/录制继续|直播中但未录制/)).toBeNull();
 });
 
+it("封存未完成时说明本地流已保存", () => {
+  render(
+    <RecordingNotice
+      session={{
+        ...sample,
+        session_state: "CLOSED",
+        ended_at: "2026-12-19T15:19:36Z",
+        recording_state: "INTERRUPTED",
+        recording_validation_state: "PENDING",
+      }}
+      detail
+    />,
+  );
+  expect(screen.getAllByText("本地流已保存，正在封存").length).toBeGreaterThan(0);
+});
+
 it("结束事件后完成可信尾片恢复的场次显示已恢复，不误报失败", () => {
   render(
     <SessionStatusBadge

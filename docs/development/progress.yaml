@@ -1,4 +1,12 @@
 version: '2.25'
+live_pipeline_fix_201:
+  scope: ADR-201。修复转写序号冲突、音频晚登记、封存超时恢复、租约恢复、关监控后续跑、文字并发与排队超时、总结截断、分段过期、时间轴缺口拆分和任务统计。
+  status: implemented_pending_deploy
+  evidence: 用户要求 17 项一并落地。代码在工作区，未部署。
+  checks:
+    - backend/.venv/bin/python -m pytest -q tests --ignore=tests/integration 通过 1315 项，退出 0。
+    - apps/web pnpm lint、tsc --noEmit 退出 0；RecordingNotice、TasksPage、LiveWorkbench 共 161 项通过。
+  remaining: 未部署。真实关场、付费调用和历史失败任务补转写未验收。无数据库迁移。
 replay_clip_start_200:
   scope: ADR-200。逐字稿片头改用真实分片起点，同片后句仅在精确锚点时使用秒级估计；时间轴不再改写估计句首。新真实批次对全部账号启用停顿切分，已封存批次不重切。
   status: deployed_pending_live_acceptance

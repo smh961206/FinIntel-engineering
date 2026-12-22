@@ -87,6 +87,39 @@ def test_fake_provider_timeout_is_after_send_and_cost_unknown() -> None:
     assert captured.value.cost_unknown is True
 
 
+def test_chat_queue_timeout_is_before_send() -> None:
+    provider = FakeProvider(FakeProviderSettings(latency_seconds=0.3))
+    routes = ProviderRegistry()
+    routes.register(
+        ProviderRegistration(
+            capability=ProviderCapability.CHAT,
+            provider_name=provider.provider_name,
+            model_id="fake-model-v1",
+            config_version="fake-v1",
+            provider=provider,
+            max_concurrency=1,
+        ),
+        default=True,
+    )
+    routes.route_role(
+        "fast",
+        capability=ProviderCapability.CHAT,
+        provider_name="fake",
+        model_id="fake-model-v1",
+    )
+
+    async def run() -> None:
+        first = asyncio.create_task(routes.chat(chat_request(timeout=1), role="fast"))
+        await asyncio.sleep(0.05)
+        with pytest.raises(ProviderCallError) as captured:
+            await routes.chat(chat_request(timeout=0.05), role="fast")
+        assert captured.value.code == "PROVIDER_TIMEOUT_BEFORE_SEND"
+        assert captured.value.stage == "before_send"
+        await first
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("capability", [ProviderCapability.SEARCH, ProviderCapability.FETCH])
 def test_web_registry_only_accepts_deepseek_or_offline_fake(capability: ProviderCapability) -> None:
     routes = ProviderRegistry()

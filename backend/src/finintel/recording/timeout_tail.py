@@ -72,7 +72,7 @@ async def reserve_timeout(database: Database, root: Path, session_id: UUID, run_
         snapshot = await db.get(RecordingRun, run_id)
         if (
             not live
-            or live.state != "CLOSED"
+            or live.state not in ("CLOSED", "FINALIZING", "INTERRUPTED")
             or not snapshot
             or snapshot.session_id != live.id
             or not timed_out(snapshot)
@@ -95,12 +95,10 @@ async def reserve_timeout(database: Database, root: Path, session_id: UUID, run_
             if (
                 not current
                 or current.account_id != live.account_id
-                or current.state != "CLOSED"
-                or current.platform_state != "OFFLINE"
+                or current.state not in ("CLOSED", "FINALIZING", "INTERRUPTED")
                 or not current.ended_at
                 or not lease
                 or not now
-                or lease.expires_at > now
                 or lease.owner_id != str(run_id)
                 or lease.session_id != session_id
                 or lease.fence != snapshot.fence
@@ -140,21 +138,20 @@ async def reserve_timeout(database: Database, root: Path, session_id: UUID, run_
 
 
 async def scan_timeout(database: Database, root: Path, after: UUID | None) -> UUID | None:
-    """每轮仅检查一个已关闭场次，按运行 ID 翻页，避开在录账号和已换代租约。"""
+    """检查已结束且原件可核验的封存超时运行，避开仍在录的后继。"""
+    reserved = None
     async with database.session() as db:
         run = RecordingRun
         info = run.process_info
-        result = (
+        rows = (
             await db.execute(
                 select(run.session_id, run.id)
                 .join(LiveSession, LiveSession.id == run.session_id)
                 .join(RecordingLease, RecordingLease.account_id == LiveSession.account_id)
                 .where(
-                    LiveSession.state == "CLOSED",
-                    LiveSession.platform_state == "OFFLINE",
+                    LiveSession.state.in_(("CLOSED", "FINALIZING", "INTERRUPTED")),
                     RecordingLease.session_id == run.session_id,
                     RecordingLease.fence == run.fence,
-                    RecordingLease.expires_at <= func.clock_timestamp(),
                     run.state == "INTERRUPTED",
                     run.ended_at.is_not(None),
                     info["stop_error_stage"].astext == "FINALIZE",
@@ -162,14 +159,19 @@ async def scan_timeout(database: Database, root: Path, after: UUID | None) -> UU
                     *([run.id > after] if after else []),
                 )
                 .order_by(run.id)
-                .limit(1)
+                .limit(4)
             )
-        ).first()
-    if result is None:
-        return None
-    session_id, run_id = result
-    try:
-        await reserve_timeout(database, root, session_id, run_id)
-    except (LeaseConflict, ValueError, ArithmeticError, OSError, subprocess.SubprocessError) as exc:
-        logger.warning("超时尾片暂不能预约 run=%s type=%s", run_id, type(exc).__name__)
-    return run_id
+        ).all()
+    for session_id, run_id in rows:
+        reserved = run_id
+        try:
+            await reserve_timeout(database, root, session_id, run_id)
+        except (
+            LeaseConflict,
+            ValueError,
+            ArithmeticError,
+            OSError,
+            subprocess.SubprocessError,
+        ) as exc:
+            logger.warning("超时尾片暂不能预约 run=%s type=%s", run_id, type(exc).__name__)
+    return reserved

@@ -77,6 +77,61 @@ def _entry(item: dict[str, Any], before: tuple[Entry, ...] = (), key: UUID | Non
     )
 
 
+def split_across_gaps(batch: Batch, evidence: dict[UUID, Evidence]) -> Batch:
+    """发布前按缺口切开跨缺口主题，避免先失败再降级摘录。"""
+
+    def groups(refs: list[UUID]) -> list[list[UUID]]:
+        ordered = sorted(
+            (ref for ref in refs if ref in evidence),
+            key=lambda ref: (evidence[ref].start_ms, evidence[ref].end_ms),
+        )
+        parts: list[list[UUID]] = []
+        for ref in ordered:
+            item = evidence[ref]
+            if parts:
+                prev = evidence[parts[-1][-1]]
+                crossed = any(
+                    prev.start_ms < gap.end_ms
+                    and item.end_ms > gap.start_ms
+                    and prev.end_ms <= gap.start_ms
+                    for gap in batch.missing_ranges
+                )
+                if not crossed:
+                    parts[-1].append(ref)
+                    continue
+            parts.append([ref])
+        return parts or [refs]
+
+    operations: list[dict[str, object]] = []
+    for op in batch.delta.get("operations", []):
+        entry = op.get("entry")
+        if op.get("op") not in ("APPEND", "UPDATE") or not isinstance(entry, dict):
+            operations.append(op)
+            continue
+        refs = [UUID(str(item)) for item in entry.get("anchor_refs", [])]
+        chunks = groups(refs)
+        if len(chunks) <= 1:
+            operations.append(op)
+            continue
+        for index, chunk in enumerate(chunks):
+            piece = {
+                **entry,
+                "anchor_refs": [str(item) for item in chunk],
+                "state": "closed",
+            }
+            if op.get("op") == "UPDATE" and index == 0:
+                operations.append({**op, "entry": piece})
+            else:
+                operations.append(
+                    {
+                        "op": "APPEND",
+                        "local_key": f"{op.get('local_key') or op.get('entry_ref')}-{index}",
+                        "entry": piece,
+                    }
+                )
+    return batch.model_copy(update={"delta": {**batch.delta, "operations": operations}})
+
+
 def reduce_delta(
     base: tuple[Entry, ...], batch: Batch, evidence: dict[UUID, Evidence]
 ) -> tuple[list[Entry], dict[str, list[str]]]:

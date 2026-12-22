@@ -268,6 +268,9 @@ function TaskListPage() {
         ) : (
           <>
             <RefreshWarning query={tasksQuery} label="任务" />
+            <p className="px-4 py-2 text-xs text-secondary">
+              失败列表包含历史失败。同一对象若已有后续成功，直播详情只统计尚未恢复的失败。
+            </p>
             <div className="divide-y divide-border border-t border-border">
               <TaskRows sections={sections} collapsed={collapsed} toggle={toggle} />
               {!matches.length && !query && !state && !kind ? (

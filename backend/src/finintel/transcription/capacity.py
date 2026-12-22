@@ -3,7 +3,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.db.models import Task, TaskAttempt
+from finintel.db.models import LiveSession, Task, TaskAttempt
 from finintel.runtime.config import RuntimeConfig
 
 
@@ -25,7 +25,12 @@ async def asr_capacity(db: AsyncSession, task: Task, config: RuntimeConfig | Non
             )
         )
     ).one()
-    return (
-        total < config.queues.queues["realtime_asr"].concurrency
-        and local < config.queues.limits.asr_per_session
+    ended = await db.scalar(
+        select(LiveSession.ended_at).where(LiveSession.content_id == task.content_id)
     )
+    session_limit = (
+        config.queues.queues["realtime_asr"].concurrency
+        if ended is not None
+        else config.queues.limits.asr_per_session
+    )
+    return total < config.queues.queues["realtime_asr"].concurrency and local < session_limit
