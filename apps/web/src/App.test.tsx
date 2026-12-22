@@ -18,6 +18,16 @@ describe("application shell", () => {
     expect(screen.getAllByText("任务中心").length).toBeGreaterThan(0);
     expect(await screen.findByRole("region", { name: "近期直播" })).toBeVisible();
     expect(await screen.findByText("暂无直播记录")).toBeVisible();
+    expect(screen.queryByText("会话已验证")).toBeNull();
+    expect(screen.queryByText("会话未验证")).toBeNull();
+    expect(await screen.findByRole("link", { name: /任务/, hidden: true })).toHaveAttribute(
+      "href",
+      "/tasks",
+    );
+    expect(screen.getByRole("link", { name: /今日入账/, hidden: true })).toHaveAttribute(
+      "href",
+      "/settings/billing",
+    );
     expect(screen.queryByRole("region", { name: "任务动态" })).toBeNull();
     for (const label of ["今日简报", "每日播报", "智能推荐", "正在直播", "关键指标"]) {
       expect(screen.queryByRole("region", { name: label })).toBeNull();
@@ -542,6 +552,21 @@ describe("application shell", () => {
     await user.click(tabs.getByRole("button", { name: "关闭 任务中心" }));
     expect(window.location.pathname).toBe("/");
     expect(tabs.getAllByRole("tab")).toHaveLength(1);
+  });
+
+  it("状态栏任务和今日入账进入对应页面", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "总览" })).toBeVisible();
+    await user.click(await screen.findByRole("link", { name: /任务/, hidden: true }));
+    expect(await screen.findByRole("heading", { name: "任务中心" })).toBeVisible();
+    expect(window.location.pathname).toBe("/tasks");
+    await user.click(screen.getByRole("link", { name: /今日入账/, hidden: true }));
+    await waitFor(() => expect(window.location.pathname).toBe("/settings/billing"));
+    expect(await screen.findByRole("tab", { name: "系统设置" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("系统设置重定向后只保留一个完整的中文标签", async () => {

@@ -136,6 +136,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "reservation_id": MODEL_ID,
         "provider": "deepseek",
         "model_id": "deepseek-tools-asr",
+        "task_id": "00000000-0000-4000-8000-000000000101",
         "task_kind": "live_segment.asr",
         "creator_name": "测试博主",
         "state": "settled",
@@ -199,7 +200,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         url = urlsplit(route.request.url)
         if url.netloc != "settings.invalid" or route.request.method != "GET":
             route.abort()
-        elif url.path in ("/settings/appearance", "/settings/providers"):
+        elif url.path in ("/settings/appearance", "/settings/providers", "/settings/billing"):
             route.fulfill(path=bundle / "index.html")
         elif url.path.startswith("/assets/") and (
             bundle / url.path[1:]
@@ -249,7 +250,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     external = nav.get_by_role("link", name="外部服务")
     live = nav.get_by_role("link", name="直播自动处理")
     toggle = nav.get_by_role("button")
-    expect(page.get_by_role("heading", name="调用账单")).to_be_visible()
+    expect(page.get_by_role("region", name="自动调用")).to_be_visible()
     if width < 900:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(live).not_to_be_visible()
@@ -287,7 +288,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     if width < 900:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(toggle).to_have_text("外部服务")
-    expect(page.get_by_role("heading", name="调用账单")).to_be_visible()
+    expect(page.get_by_role("region", name="自动调用")).to_be_visible()
     expect(page.get_by_text("后台已加载", exact=True)).to_be_visible()
     expect(page.get_by_text("Longbridge（长桥）", exact=True)).not_to_be_visible()
     advanced = page.get_by_role("button", name="更多设置", exact=True)
@@ -297,10 +298,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
     allow = page.get_by_role("switch", name="允许付费调用")
     expect(allow).to_have_count(0)
     expect(page.get_by_role("textbox", name="每日上限（元）")).to_have_count(0)
+    expect(page.get_by_role("heading", name="调用账单")).to_have_count(0)
     expect(
-        page.get_by_role("tabpanel", name="系统设置").get_by_text(
-            "今日入账", exact=False
-        )
+        page.get_by_role("paragraph")
+        .filter(has_text="真实费用汇总和逐笔调用记录在")
+        .get_by_role("link", name="调用账单")
     ).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.locator("#app-workspace").evaluate(
@@ -368,27 +370,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(dialog.get_by_text("人工对照评测")).to_be_visible()
     check_size(840, True)
     dialog.get_by_role("button", name="返回设置").click()
-    page.get_by_role("button", name="调用记录").click()
-    expect(dialog.get_by_text("0.008 CNY", exact=False)).to_be_visible()
-    check_size(1000, True)
-    if width >= 1440:
-        check_columns(dialog.locator("thead"))
-    dialog.get_by_role("button", name="调用日期").click()
-    calendar = page.get_by_role("dialog", name="调用日期（北京时间）")
-    calendar.get_by_label("开始日期").fill("2026-12-01")
-    calendar.get_by_label("结束日期").fill("2026-12-21")
-    expect(calendar.get_by_label("开始日期")).to_have_value("2026-12-01")
-    expect(calendar.get_by_label("结束日期")).to_have_value("2026-12-21")
-    calendar.get_by_role("button", name="应用").click()
-    expect(dialog.get_by_role("button", name="调用日期")).to_contain_text("2026-12-01")
-    dialog.get_by_label("任务类型").select_option("live_segment.asr")
-    dialog.get_by_label("供应商").select_option("deepseek")
-    dialog.get_by_label("结算状态").select_option("unknown")
-    expect(dialog.get_by_text("没有匹配的调用记录")).to_be_visible()
-    check_size(1000, True)
-    dialog.get_by_role("button", name="清除筛选").click()
-    expect(dialog.get_by_text("0.008 CNY", exact=False)).to_be_visible()
-    dialog.get_by_role("button", name="关闭").click()
     page.get_by_role("button", name="更换密钥").click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
     expect(page.get_by_label("DeepSeek API Key")).to_have_value("")
@@ -442,6 +423,38 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="放弃修改").click()
     page.get_by_role("dialog").get_by_role("button", name="放弃修改").click()
     expect(page.get_by_text("有未保存的修改")).not_to_be_visible()
+    if width < 900:
+        toggle.click()
+    nav.get_by_role("link", name="调用账单").click()
+    expect(page.get_by_role("heading", name="调用账单")).to_be_visible()
+    expect(page.get_by_text("今日入账", exact=True)).to_be_visible()
+    expect(page.get_by_text("本月入账", exact=True)).to_be_visible()
+    records = page.get_by_role("region", name="调用记录")
+    expect(records.get_by_text("0.008 CNY", exact=False)).to_be_visible()
+    expect(records.get_by_role("link", name="直播音频转写")).to_have_attribute(
+        "href", "/tasks/00000000-0000-4000-8000-000000000101"
+    )
+    if width >= 1440:
+        check_columns(records.locator("thead"))
+    records.get_by_role("button", name="调用日期").click()
+    calendar = page.get_by_label("调用日期（北京时间）")
+    calendar.get_by_label("开始日期").fill("2026-12-01")
+    calendar.get_by_label("结束日期").fill("2026-12-21")
+    expect(calendar.get_by_label("开始日期")).to_have_value("2026-12-01")
+    expect(calendar.get_by_label("结束日期")).to_have_value("2026-12-21")
+    calendar.get_by_role("button", name="应用").click()
+    expect(records.get_by_role("button", name="调用日期")).to_contain_text("2026-12-01")
+    records.get_by_label("任务类型").select_option("live_segment.asr")
+    records.get_by_label("供应商").select_option("deepseek")
+    records.get_by_label("结算状态").select_option("unknown")
+    expect(records.get_by_text("没有匹配的调用记录")).to_be_visible()
+    records.get_by_role("button", name="清除筛选").first.click()
+    expect(records.get_by_text("0.008 CNY", exact=False)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        page.screenshot(
+            path=Path(output) / f"billing-{width}.png", animations="disabled"
+        )
     assert not errors, errors
     print(f"{width}×{height} 分区导航、调用账单、更多设置、保存确认及布局通过")
     context.close()

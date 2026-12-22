@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { server } from "../../test/server";
 const id = "00000000-0000-4000-8000-000000000091";
 const session = "00000000-0000-4000-8000-000000000092";
 
-it("系统设置统一导航，外部服务策略限制调用且确认发布，支持历史载入及费用记录", async () => {
+it("系统设置统一导航，外部服务策略限制调用且确认发布，支持历史载入", async () => {
   const user = userEvent.setup();
   const initial: ApiSchemas["ExternalServicePolicyVersion"] = {
     revision: 0,
@@ -146,20 +146,6 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       revision: 1,
     },
   };
-  const usageRow: ApiSchemas["ExternalServiceUsage"] = {
-    reservation_id: "00000000-0000-4000-8000-000000000093",
-    provider: "deepseek",
-    model_id: "deepseek-tools-asr",
-    task_kind: "live_segment.asr",
-    creator_name: "测试博主",
-    state: "settled",
-    estimated_amount: "0.01",
-    actual_amount: "0.0067",
-    currency: "CNY",
-    created_at: "2026-12-21T00:00:00Z",
-  };
-  const requests: URLSearchParams[] = [];
-  let nextAttempts = 0;
   const runtimeVersion: ApiSchemas["ExternalRuntimeServiceVersion"] = {
     key: "deepseek.asr",
     revision: 1,
@@ -231,27 +217,6 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       runtimePublished = { ...runtimeVersion, revision: 2, values: body.values };
       return HttpResponse.json(runtimePublished);
     }),
-    http.get("*/api/v1/external-services/usage", ({ request }) => {
-      const params = new URL(request.url).searchParams;
-      requests.push(params);
-      if (params.get("state") === "unknown")
-        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
-      if (params.get("cursor") === "page2") {
-        if (++nextAttempts === 1) return HttpResponse.json({}, { status: 400 });
-        return HttpResponse.json({
-          items: [{ ...usageRow, creator_name: "历史记录" }],
-          total_count: 11,
-          next_cursor: null,
-        });
-      }
-      if (params.has("task_kind"))
-        return HttpResponse.json({ items: [usageRow], total_count: 1, next_cursor: null });
-      return HttpResponse.json({
-        items: Array.from({ length: 10 }, (_, i) => ({ ...usageRow, reservation_id: String(i) })),
-        total_count: 11,
-        next_cursor: "page2",
-      });
-    }),
     http.get("*/api/v1/external-services", () =>
       HttpResponse.json({
         ...state,
@@ -287,20 +252,24 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   );
   window.history.replaceState({}, "", "/settings/appearance");
   render(<App />);
-  await screen.findByRole("heading", { name: "调用账单" });
+  await screen.findByRole("region", { name: "自动调用" });
   const settings = screen.getByRole("navigation", { name: "设置分区" });
   expect(within(settings).getByRole("link", { name: "外部服务" })).toHaveAttribute(
     "aria-current",
     "page",
   );
+  expect(within(settings).getByRole("link", { name: "调用账单" })).toBeVisible();
   expect(window.location.pathname).toBe("/settings/providers");
   expect(within(settings).queryByText("直播自动处理")).toBeNull();
   expect(screen.queryByText("允许付费调用")).toBeNull();
   expect(screen.queryByText("系统总预算")).toBeNull();
   expect(screen.queryByLabelText(/每日上限|每月上限/)).toBeNull();
+  expect(screen.queryByRole("heading", { name: "调用账单" })).toBeNull();
   expect(
-    within(screen.getByRole("tabpanel", { name: "系统设置" })).getByText(/今日入账/),
-  ).toBeVisible();
+    screen
+      .getAllByRole("link", { name: "调用账单" })
+      .every((link) => link.getAttribute("href") === "/settings/billing"),
+  ).toBe(true);
   expect(screen.queryByText("DeepSeek Search")).toBeNull();
   expect(screen.queryByText("当前 A 股来源")).toBeNull();
   expect(screen.queryByRole("button", { name: "模型设置" })).toBeNull();
@@ -424,41 +393,6 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   expect(screen.getByText(/已限制 DeepSeek ASR/)).toBeVisible();
   expect(screen.queryByText("待保存")).toBeNull();
   expect(publishedCount).toBe(1);
-  await user.click(screen.getByRole("button", { name: "调用记录" }));
-  expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "下一页" }));
-  await user.click(await screen.findByRole("button", { name: "重试加载" }));
-  expect(await screen.findByText(/历史记录/)).toBeVisible();
-  await user.selectOptions(screen.getByLabelText("任务类型"), "live_segment.asr");
-  expect(await screen.findByText("共 1 笔")).toBeVisible();
-  expect(requests.at(-1)?.has("cursor")).toBe(false);
-  await user.selectOptions(screen.getByLabelText("供应商"), "deepseek");
-  await user.selectOptions(screen.getByLabelText("结算状态"), "unknown");
-  expect(await screen.findByText("没有匹配的调用记录")).toBeVisible();
-  await user.selectOptions(screen.getByLabelText("结算状态"), "settled");
-  await user.click(screen.getByRole("button", { name: /调用日期/ }));
-  const calendar = within(await screen.findByRole("dialog", { name: "调用日期（北京时间）" }));
-  fireEvent.change(await calendar.findByLabelText("开始日期", {}, { timeout: 4000 }), {
-    target: { value: "2026-12-01" },
-  });
-  fireEvent.change(calendar.getByLabelText("结束日期"), { target: { value: "2026-12-21" } });
-  await user.click(calendar.getByRole("button", { name: "应用" }));
-  await user.type(screen.getByLabelText("搜索调用记录"), "测试博主");
-  await waitFor(() =>
-    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
-      provider: "deepseek",
-      task_kind: "live_segment.asr",
-      state: "settled",
-      date_from: "2026-12-01",
-      date_to: "2026-12-21",
-      q: "测试博主",
-      limit: "10",
-    }),
-  );
-  expect(await screen.findByText("0.0067 CNY", { exact: false })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "清除筛选" }));
-  expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
   await user.click(advancedToggle);
   await user.click(screen.getByRole("button", { name: "版本历史" }));
   const dialog = screen.getByRole("dialog");

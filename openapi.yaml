@@ -12070,6 +12070,9 @@ components:
           type: string
         model_id:
           type: string
+        task_id:
+          type: [string, 'null']
+          format: uuid
         task_kind:
           type: [string, 'null']
         creator_name:
@@ -12085,7 +12088,7 @@ components:
         created_at:
           type: string
           format: date-time
-      required: [reservation_id, provider, model_id, task_kind, creator_name, state, estimated_amount, actual_amount, currency, created_at]
+      required: [reservation_id, provider, model_id, task_id, task_kind, creator_name, state, estimated_amount, actual_amount, currency, created_at]
     ExternalServiceUsagePage:
       type: object
       additionalProperties: false

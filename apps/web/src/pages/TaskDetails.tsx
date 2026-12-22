@@ -136,13 +136,15 @@ function TaskAdvice({ task, error }: { task: Task; error: string | null }) {
   const { destination, advice } = guidance;
   const session = visibleSession(task);
   const path =
-    destination === "外部服务"
-      ? "/settings/providers"
-      : destination === "提示词工程"
-        ? "/prompts"
-        : destination === "直播详情" && session
-          ? "/live/" + session
-          : null;
+    destination === "调用账单"
+      ? "/settings/billing"
+      : destination === "外部服务"
+        ? "/settings/providers"
+        : destination === "提示词工程"
+          ? "/prompts"
+          : destination === "直播详情" && session
+            ? "/live/" + session
+            : null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
       <p className="min-w-0 flex-1 basis-64 break-words text-sm leading-6 text-secondary">

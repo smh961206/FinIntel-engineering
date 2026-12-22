@@ -159,7 +159,7 @@ export function AppRouter() {
         <Route path="settings" element={<Navigate to="/settings/providers" replace />} />
         <Route path="settings/appearance" element={<Navigate to="/settings/providers" replace />} />
         <Route path="settings/live-ai" element={<Navigate to="/settings/providers" replace />} />
-        <Route path="settings/budget" element={<Navigate to="/settings/providers" replace />} />
+        <Route path="settings/budget" element={<Navigate to="/settings/billing" replace />} />
         <Route path="settings/:section" element={<SettingsPage />} />
         <Route
           path="notifications"

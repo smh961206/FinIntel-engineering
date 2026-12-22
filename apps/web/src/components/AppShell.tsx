@@ -9,8 +9,6 @@ import {
   Bell,
   ListChecks,
   WalletCards,
-  ShieldCheck,
-  ShieldAlert,
   ChevronLeft,
   ChevronRight,
   Command,
@@ -34,7 +32,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { useLocation, useNavigate, useOutlet } from "react-router-dom";
+import { Link, useLocation, useNavigate, useOutlet } from "react-router-dom";
 
 import { queryKeys } from "../api/queryKeys";
 import { creatorDetail } from "../api/creators";
@@ -783,7 +781,6 @@ function StatusBar({
           ? "检查服务中"
           : "服务降级";
   const serviceReady = healthState === "ok";
-  const SessionIcon = session?.authenticated ? ShieldCheck : ShieldAlert;
 
   return (
     <footer className="flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-xs text-secondary sm:gap-4 sm:px-4">
@@ -795,7 +792,11 @@ function StatusBar({
       />
       <RealtimeStatus status={sse.status} lastEventAt={sse.lastEventAt} />
       <div className="hidden items-center gap-4 border-l border-border pl-4 sm:flex">
-        <span className="inline-flex items-center gap-1.5">
+        <Link
+          to="/tasks"
+          title="打开任务中心"
+          className="inline-flex items-center gap-1.5 rounded hover:text-accent focus-visible:outline-accent"
+        >
           <ListChecks aria-hidden className="size-4 text-muted" />
           任务{" "}
           <span className="font-medium tabular-nums text-ink">
@@ -805,8 +806,12 @@ function StatusBar({
               (snapshot?.active_tasks.length ?? "不可用")
             )}
           </span>
-        </span>
-        <span className="hidden items-center gap-1.5 md:inline-flex">
+        </Link>
+        <Link
+          to="/settings/billing"
+          title="打开调用账单"
+          className="hidden items-center gap-1.5 rounded hover:text-accent focus-visible:outline-accent md:inline-flex"
+        >
           <WalletCards aria-hidden className="size-4 text-muted" />
           今日入账{" "}
           <span className="font-medium text-ink">
@@ -818,14 +823,7 @@ function StatusBar({
               "不可用"
             )}
           </span>
-        </span>
-        <span className="hidden items-center gap-1.5 lg:inline-flex">
-          <SessionIcon
-            aria-hidden
-            className={cn("size-4", session?.authenticated ? "text-success" : "text-warning")}
-          />
-          {session?.authenticated ? "会话已验证" : "会话未验证"}
-        </span>
+        </Link>
       </div>
       <div className="ml-auto flex shrink-0 items-center">
         {serviceReady && !fakeMode && session?.authenticated && <DouyinVerification />}

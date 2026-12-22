@@ -1,4 +1,16 @@
 version: '2.25'
+billing_module_205:
+  scope: ADR-205。调用账单与调用记录独立为设置分区，记录展示任务并进入任务详情。
+  status: implemented_pending_deploy
+  evidence: 用户要求独立模块、优化样式交互，并确认记录与任务关系后补跳转。未提交，未部署。
+  checks:
+    - bash scripts/test_m1_pipeline.sh --system-budget 通过 1 项，退出 0。usage 返回 task_id。
+    - backend Ruff、格式与 mypy 覆盖 service_admin.py，退出 0。OpenAPI 契约测试 6 项通过。
+    - apps/web 下 pnpm api:generate、pnpm api:check、pnpm lint、pnpm typecheck 退出 0。
+    - pnpm exec vitest run --maxWorkers=1 通过 38 文件 452 项，退出 0。
+    - 合成 Chrome 检查外部服务与调用账单，覆盖 1440、768、390、320，退出 0。
+    - bash apps/web/scripts/check_ui.sh 中 external_services_browser 通过；read_feedback 在当前 HEAD 同样失败，与本次账单改动无关。
+  remaining: 无数据库迁移。运行中的 API/Web 仍是旧版本。未提交，未部署。未做真实账单验收。
 prompt_run_task_link_206:
   scope: ADR-206。提示词执行日志展示关联任务并进入任务详情。
   status: deployed_pending_live_acceptance

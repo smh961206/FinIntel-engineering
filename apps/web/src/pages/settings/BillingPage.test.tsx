@@ -1,0 +1,184 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it } from "vitest";
+import { App } from "../../App";
+import type { ApiSchemas } from "../../api/client";
+import { server } from "../../test/server";
+
+const taskId = "00000000-0000-4000-8000-000000000101";
+const usageRow: ApiSchemas["ExternalServiceUsage"] = {
+  reservation_id: "00000000-0000-4000-8000-000000000093",
+  provider: "deepseek",
+  model_id: "deepseek-tools-asr",
+  task_id: taskId,
+  task_kind: "live_segment.asr",
+  creator_name: "测试博主",
+  state: "settled",
+  estimated_amount: "0.01",
+  actual_amount: "0.0067",
+  currency: "CNY",
+  created_at: "2026-12-21T00:00:00Z",
+};
+
+it("调用账单独立展示入账汇总和调用记录，支持筛选、分页和跳转任务详情", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  let nextAttempts = 0;
+  const state: ApiSchemas["ExternalServicesState"] = {
+    a_share_provider: "hithink",
+    catalog: [],
+    providers: [
+      {
+        id: "00000000-0000-4000-8000-000000000091",
+        provider: "deepseek",
+        capability: "asr",
+        model_id: "deepseek-tools-asr",
+        endpoint: "https://api.deepseek.com/v1/tools/asr",
+        registered_active: true,
+        credential_managed: true,
+        pricing: { rate_per_hour: "0.8", price_version: "fixture" },
+        created_at: "2026-12-21T00:00:00Z",
+      },
+    ],
+    published: {
+      revision: 0,
+      published_at: null,
+      policy: {
+        paused: false,
+        disabled_provider_ids: [],
+        scope: "authorized",
+        scope_ids: [],
+        daily_limit: null,
+        monthly_limit: null,
+      },
+    },
+    budget: {
+      currency: "CNY",
+      daily_limit: "2.00",
+      monthly_limit: "10.00",
+      day_spent: "0.00",
+      month_spent: "9.70845380",
+      day_reserved: "0.00",
+      month_reserved: "0.00",
+      revision: 1,
+    },
+  };
+  server.use(
+    http.get("*/api/v1/external-services", () => HttpResponse.json(state)),
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      if (params.get("state") === "unknown")
+        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+      if (params.get("cursor") === "page2") {
+        if (++nextAttempts === 1) return HttpResponse.json({}, { status: 400 });
+        return HttpResponse.json({
+          items: [{ ...usageRow, creator_name: "历史记录" }],
+          total_count: 11,
+          next_cursor: null,
+        });
+      }
+      if (params.has("task_kind"))
+        return HttpResponse.json({ items: [usageRow], total_count: 1, next_cursor: null });
+      return HttpResponse.json({
+        items: Array.from({ length: 10 }, (_, i) => ({
+          ...usageRow,
+          reservation_id: `00000000-0000-4000-8000-00000000009${i}`,
+        })),
+        total_count: 11,
+        next_cursor: "page2",
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/billing");
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "调用账单" })).toBeVisible();
+  const settings = screen.getByRole("navigation", { name: "设置分区" });
+  expect(within(settings).getByRole("link", { name: "调用账单" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  const bills = within(screen.getByRole("region", { name: "调用账单" }));
+  expect(bills.getByText("今日入账")).toBeVisible();
+  expect(bills.getByText("0.00")).toBeVisible();
+  expect(bills.getByText("9.70845380")).toBeVisible();
+  expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
+  expect(screen.getAllByRole("link", { name: "直播音频转写" })[0]).toHaveAttribute(
+    "href",
+    `/tasks/${taskId}`,
+  );
+  await user.click(screen.getByRole("button", { name: "下一页" }));
+  await user.click(await screen.findByRole("button", { name: "重试加载" }));
+  expect(await screen.findByText(/历史记录/)).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("任务类型"), "live_segment.asr");
+  expect(await screen.findByText("共 1 笔")).toBeVisible();
+  expect(requests.at(-1)?.has("cursor")).toBe(false);
+  await user.selectOptions(screen.getByLabelText("供应商"), "deepseek");
+  await user.selectOptions(screen.getByLabelText("结算状态"), "unknown");
+  expect(await screen.findByText("没有匹配的调用记录")).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("结算状态"), "settled");
+  await user.click(screen.getByRole("button", { name: /调用日期/ }));
+  const calendar = within(await screen.findByLabelText("调用日期（北京时间）"));
+  fireEvent.change(await calendar.findByLabelText("开始日期", {}, { timeout: 4000 }), {
+    target: { value: "2026-12-01" },
+  });
+  fireEvent.change(calendar.getByLabelText("结束日期"), { target: { value: "2026-12-21" } });
+  await user.click(calendar.getByRole("button", { name: "应用" }));
+  await user.type(screen.getByLabelText("搜索调用记录"), "测试博主");
+  await waitFor(() =>
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
+      provider: "deepseek",
+      task_kind: "live_segment.asr",
+      state: "settled",
+      date_from: "2026-12-01",
+      date_to: "2026-12-21",
+      q: "测试博主",
+      limit: "10",
+    }),
+  );
+  expect(await screen.findByText("0.0067 CNY", { exact: false })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "清除筛选" }));
+  expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
+});
+
+it("旧调用账单锚点跳转到独立账单页", async () => {
+  server.use(
+    http.get("*/api/v1/external-services", () =>
+      HttpResponse.json({
+        a_share_provider: "hithink",
+        catalog: [],
+        providers: [],
+        published: {
+          revision: 0,
+          published_at: null,
+          policy: {
+            paused: false,
+            disabled_provider_ids: [],
+            scope: "authorized",
+            scope_ids: [],
+            daily_limit: null,
+            monthly_limit: null,
+          },
+        },
+        budget: {
+          currency: "CNY",
+          daily_limit: "0.00",
+          monthly_limit: "0.00",
+          day_spent: "0.00",
+          month_spent: "0.00",
+          day_reserved: "0.00",
+          month_reserved: "0.00",
+          revision: 0,
+        },
+      } satisfies ApiSchemas["ExternalServicesState"]),
+    ),
+    http.get("*/api/v1/external-services/usage", () =>
+      HttpResponse.json({ items: [], total_count: 0, next_cursor: null }),
+    ),
+  );
+  window.history.replaceState({}, "", "/settings/providers#usage-bills");
+  render(<App />);
+  await waitFor(() => expect(window.location.pathname).toBe("/settings/billing"));
+  expect(await screen.findByRole("heading", { name: "调用账单" })).toBeVisible();
+});

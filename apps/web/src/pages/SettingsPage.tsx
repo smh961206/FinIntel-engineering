@@ -1,10 +1,11 @@
-import { ChevronDown, Plug, Settings } from "lucide-react";
+import { ChevronDown, Plug, Settings, Wallet } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 
 import { PageHeader } from "../components/PageHeader";
 import { cn } from "../lib/utils";
 import { PlaceholderPage } from "./PlaceholderPage";
+import { BillingPage } from "./settings/BillingPage";
 import { ExternalServicesPage } from "./settings/ExternalServicesPage";
 
 const sections = [
@@ -12,8 +13,15 @@ const sections = [
     key: "providers",
     title: "外部服务",
     icon: Plug,
-    description: "管理自动任务使用的外部服务和调用账单。",
+    description: "管理自动任务使用的外部服务。",
     page: ExternalServicesPage,
+  },
+  {
+    key: "billing",
+    title: "调用账单",
+    icon: Wallet,
+    description: "查看真实服务的入账汇总和调用记录。",
+    page: BillingPage,
   },
 ];
 

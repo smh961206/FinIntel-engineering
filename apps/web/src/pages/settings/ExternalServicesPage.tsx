@@ -1,7 +1,3 @@
-import { DateRangePicker } from "../../components/ui/date-range-picker";
-import { SearchInput } from "../../components/ui/search-input";
-import { useDebouncedValue } from "../../lib/useDebouncedValue";
-import { EmptyState } from "../../components/states";
 import { useSaveShortcut } from "../../lib/useSaveShortcut";
 import { Switch } from "../../components/ui/switch-track";
 import { PanelHeading } from "../../components/PanelHeader";
@@ -11,11 +7,9 @@ import { useCursorPagination, usePagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   TriangleAlert,
-  Activity,
   type LucideIcon,
   ReceiptText,
   ShieldCheck,
-  Wallet,
   AudioLines,
   Bot,
   Brain,
@@ -30,17 +24,15 @@ import {
   Settings2,
   CircleAlert,
   History,
-  RefreshCw,
   Save,
   X,
 } from "lucide-react";
 import { useId, useState } from "react";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { listCreators } from "../../api/creators";
 import { listLive } from "../../api/live";
 import {
   loadExternalServices,
-  loadServiceUsage,
-  type UsageQuery,
   loadPolicyHistory,
   publishExternalPolicy,
   type ExternalServicesState,
@@ -93,29 +85,12 @@ const providerNames: Record<string, string> = {
   tushare: "Tushare",
   longbridge: "Longbridge",
 };
-const taskNames: Record<string, string> = {
-  "live_segment.asr": "实时语音识别",
-  "live_segment.correct": "自动校对",
-  "transcript.reading_layout": "语义分段",
-  "live.topics": "实时主题时间轴",
-  "live.summary": "下播整场总结",
-  "live.analysis": "直播主题与整场总结",
-  "prompt.test.correction": "提示词校对 A/B 评测",
-  "prompt.test.reading": "提示词排版 A/B 评测",
-};
 const pricingNames: Record<string, string> = {
   price_version: "价格版本",
   rate_per_hour: "每小时",
   input_per_million: "百万输入 Token",
   output_per_million: "百万输出 Token",
   currency: "币种",
-};
-const stateNames: Record<string, string> = {
-  reserved: "已预留",
-  submitted: "调用中",
-  settled: "已结算",
-  unknown: "待对账",
-  released: "已释放",
 };
 type Draft = { base: number; policy: ServicePolicy; key: string };
 
@@ -738,234 +713,6 @@ function ScopeEditor({
   );
 }
 
-const initialUsageFilters = {
-  dates: { from: "", to: "" },
-  search: "",
-  provider: "",
-  kind: "",
-  state: "" as NonNullable<UsageQuery["state"]> | "",
-};
-
-function UsagePanel({ data }: { data: ExternalServicesState }) {
-  const client = useQueryClient();
-  const [filters, setFilters] = useTabState("services.usage.filters", initialUsageFilters);
-  const { dates, search, provider, kind, state } = filters;
-  const q = useDebouncedValue(search.trim());
-  const params: UsageQuery = {
-    ...(q && { q }),
-    ...(dates.from && { date_from: dates.from }),
-    ...(dates.to && { date_to: dates.to }),
-    ...(provider && { provider }),
-    ...(kind && { task_kind: kind }),
-    ...(state && { state }),
-  };
-  const filtered = Object.keys(params).length > 0;
-  const size = 10;
-  const usage = useInfiniteQuery({
-    queryKey: [...root, "usage", params],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) =>
-      loadServiceUsage({ ...params, limit: size, ...(pageParam && { cursor: pageParam }) }, signal),
-    getNextPageParam: (page) => page.next_cursor ?? undefined,
-  });
-  const pagination = useCursorPagination(
-    "services.usage.page",
-    JSON.stringify(params),
-    usage,
-    size,
-  );
-  const rows = usage.data?.pages[pagination.page]?.items ?? [];
-  const searching = q !== search.trim();
-  const providers = [
-    ...new Set([...data.providers.map((item) => item.provider), ...(provider ? [provider] : [])]),
-  ];
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle icon={Activity}>调用记录</DialogTitle>
-        <div className="mt-3 grid gap-2">
-          <div className="grid min-w-0 gap-2 @2xl:flex @2xl:items-center">
-            <SearchInput
-              label="搜索调用记录"
-              placeholder="搜索服务、模型、任务或博主"
-              maxLength={120}
-              value={search}
-              onChange={(value) => setFilters({ ...filters, search: value })}
-            />
-            <DateRangePicker
-              modal
-              label="调用日期（北京时间）"
-              value={dates}
-              onChange={(value) => setFilters({ ...filters, dates: value })}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:flex @2xl:items-center [&_select]:min-w-0 [&_select]:w-full [&>span]:min-w-0 [&>span]:flex-1">
-            <Select
-              aria-label="任务类型"
-              value={kind}
-              onChange={(e) => setFilters({ ...filters, kind: e.target.value })}
-            >
-              <option value="">全部任务类型</option>
-              {Object.entries(taskNames).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-            <Select
-              aria-label="供应商"
-              value={provider}
-              onChange={(e) => setFilters({ ...filters, provider: e.target.value })}
-            >
-              <option value="">全部供应商</option>
-              {providers.map((key) => (
-                <option key={key} value={key}>
-                  {providerNames[key] ?? key}
-                </option>
-              ))}
-            </Select>
-            <Select
-              aria-label="结算状态"
-              value={state}
-              onChange={(e) => setFilters({ ...filters, state: e.target.value as typeof state })}
-            >
-              <option value="">全部状态</option>
-              {Object.entries(stateNames).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-            <div className="flex items-center justify-end gap-2 col-span-2 @md:col-span-3">
-              {(filtered || search) && (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  onClick={() => setFilters(initialUsageFilters)}
-                >
-                  清除筛选
-                </Button>
-              )}
-              <Button
-                size="compact"
-                loading={usage.isRefetching}
-                disabled={usage.isFetching || searching}
-                onClick={() => void client.invalidateQueries({ queryKey: root })}
-              >
-                <RefreshCw aria-hidden />
-                刷新记录
-              </Button>
-            </div>
-          </div>
-        </div>
-      </DialogHeader>
-      <DialogBody key={JSON.stringify([params, pagination.page])} className="pt-0">
-        <DialogDescription className="pt-4">
-          按调用时间倒序显示，日期以北京时间为准。预留为调用前估算，入账金额可能含估算费用，待对账表示费用尚未确认。
-        </DialogDescription>
-        {usage.isError && !usage.isFetchNextPageError && (
-          <ReadFailure
-            name="调用记录"
-            stale={!!usage.data}
-            retrying={usage.isFetching}
-            retry={() => void usage.refetch()}
-          />
-        )}
-        {usage.isPending || searching ? (
-          <InlineLoading label="读取调用记录" />
-        ) : (
-          usage.data && (
-            <div className="overflow-clip rounded-lg border border-border">
-              {rows.length ? (
-                <div className="[overflow-wrap:anywhere]">
-                  <table
-                    aria-label="调用记录"
-                    className="data-table w-full text-left @max-2xl:block"
-                  >
-                    <thead className="column-heading bg-surface-muted text-xs text-secondary @max-2xl:sr-only">
-                      <tr>
-                        <th className="px-3 py-3">服务 / 任务</th>
-                        <th className="px-3 py-3">状态</th>
-                        <th className="px-3 py-3">预留</th>
-                        <th className="px-3 py-3">入账金额</th>
-                        <th className="px-3 py-3">时间</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border @max-2xl:block [&_tr:hover]:bg-surface-muted/40">
-                      {rows.map((item) => (
-                        <tr
-                          key={item.reservation_id}
-                          className="@max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:px-3 @max-2xl:py-2"
-                        >
-                          <td className="px-3 py-2 @max-2xl:col-span-2 @max-2xl:px-0">
-                            <p className="font-medium">
-                              {providerNames[item.provider] ?? item.provider} · {item.model_id}
-                            </p>
-                            <p className="mt-1 text-muted">
-                              {[
-                                item.creator_name,
-                                item.task_kind
-                                  ? (taskNames[item.task_kind] ?? item.task_kind)
-                                  : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          </td>
-                          <td className="px-3 py-2 @max-2xl:px-0">
-                            <StatusBadge
-                              tone={
-                                item.state === "settled"
-                                  ? "success"
-                                  : item.state === "unknown"
-                                    ? "warning"
-                                    : "neutral"
-                              }
-                            >
-                              {stateNames[item.state] ?? item.state}
-                            </StatusBadge>
-                          </td>
-                          <td className="px-3 py-2 tabular-nums @max-2xl:px-0">
-                            <span className="text-muted @2xl:hidden">预留 </span>
-                            {item.estimated_amount} {item.currency}
-                          </td>
-                          <td className="px-3 py-2 tabular-nums @max-2xl:px-0">
-                            <span className="text-muted @2xl:hidden">入账 </span>
-                            {item.actual_amount ?? "—"} {item.currency}
-                          </td>
-                          <td className="px-3 py-2 text-muted @max-2xl:px-0">
-                            {formatBeijingTime(item.created_at)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <EmptyState
-                  compact
-                  title={filtered ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
-                />
-              )}
-            </div>
-          )
-        )}
-      </DialogBody>
-      <DialogFooter className="[&_nav]:w-full [&_nav]:border-0 [&_nav]:p-0">
-        {!searching &&
-          usage.data &&
-          ((pagination.controls.count ?? 0) > 1 ? (
-            <Pagination {...pagination.controls} />
-          ) : (
-            <span className="text-xs text-secondary" role="status">
-              共 {pagination.controls.total} 笔
-            </span>
-          ))}
-      </DialogFooter>
-    </>
-  );
-}
-
 function policySignature(policy: ServicePolicy, source: ExternalServicesState["a_share_provider"]) {
   return JSON.stringify({
     source: policy.a_share_provider ?? source,
@@ -1056,7 +803,6 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const client = useQueryClient();
   const saveButton = useSaveShortcut();
   const [draft, setDraft] = useTabState<Draft | null>("external-service-policy-draft", null);
-  const [usageOpen, setUsageOpen] = useState(false);
   const [detailKey, setDetailKey] = useState<ServiceCatalogEntry["key"] | null>(null);
   const detail = data.catalog.find((item) => item.key === detailKey);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -1150,28 +896,13 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
         </div>
         <DeepSeekCredentialCard />
       </section>
-      <section className="surface-panel space-y-3 px-4 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <PanelHeading icon={Wallet} className="text-sm">
-            调用账单
-          </PanelHeading>
-          <Button size="compact" onClick={() => setUsageOpen(true)}>
-            <Activity aria-hidden />
-            调用记录
-          </Button>
-        </div>
-        <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm tabular-nums">
-          <span>
-            今日入账 {data.budget.day_spent} {data.budget.currency}
-          </span>
-          <span>
-            本月入账 {data.budget.month_spent} {data.budget.currency}
-          </span>
-        </div>
-        <p className="text-xs text-secondary">
-          按北京时间统计真实服务的入账金额，含估算费用。待对账记录暂不计入。
-        </p>
-      </section>
+      <p className="px-1 text-xs text-secondary">
+        真实费用汇总和逐笔调用记录在
+        <Link to="/settings/billing" className="mx-1 text-accent hover:underline">
+          调用账单
+        </Link>
+        查看。
+      </p>
       {notice && (
         <p role="status" className="feedback-success">
           {notice}
@@ -1240,11 +971,6 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
             <ServiceDetail service={detail} data={data} policy={policy} update={update} />
           </DialogContent>
         )}
-      </Dialog>
-      <Dialog open={usageOpen} onOpenChange={setUsageOpen}>
-        <DialogContent variant="detail" className="@container">
-          <UsagePanel data={data} />
-        </DialogContent>
       </Dialog>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent>
@@ -1409,11 +1135,13 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
 }
 
 export function ExternalServicesPage() {
+  const location = useLocation();
   const query = useQuery({
     queryKey: root,
     queryFn: ({ signal }) => loadExternalServices(signal),
     refetchInterval: 30000,
   });
+  if (location.hash === "#usage-bills") return <Navigate to="/settings/billing" replace />;
   if (query.isPending) return <PanelLoading label="读取外部服务" />;
   if (!query.data)
     return (

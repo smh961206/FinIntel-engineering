@@ -345,6 +345,12 @@ async def scenario() -> None:
                 and item["model_id"] == "management-asr-fixture"
                 for item in usage
             )
+            assert any(
+                item["reservation_id"] == str(legacy_reservation.id)
+                and item["task_id"] == str(task_ids[legacy_asr])
+                and item["task_kind"] == "live_segment.asr"
+                for item in usage
+            )
             async with database.session() as db:
                 assert (
                     await db.scalar(

@@ -4349,6 +4349,8 @@ export interface components {
             reservation_id: string;
             provider: string;
             model_id: string;
+            /** Format: uuid */
+            task_id: string | null;
             task_kind: string | null;
             creator_name: string | null;
             state: string;

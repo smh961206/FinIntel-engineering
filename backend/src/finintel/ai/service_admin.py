@@ -91,6 +91,7 @@ class ServiceUsage(BaseModel):
     reservation_id: UUID
     provider: str
     model_id: str
+    task_id: UUID | None
     task_kind: str | None
     creator_name: str | None
     state: str
@@ -281,6 +282,7 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
             UsageReservation.id.label("reservation_id"),
             ProviderConfig.provider,
             ProviderConfig.model_id,
+            Task.id.label("task_id"),
             Task.kind.label("task_kind"),
             Creator.name.label("creator_name"),
             UsageReservation.state,

@@ -799,9 +799,9 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
   const summary = within(await screen.findByRole("region", { name: "执行概况" }));
   expect(summary.getByText("账单金额")).toBeVisible();
   expect(summary.getByText(amount)).toBeVisible();
-  expect(summary.getByRole("link", { name: "前往处理 · 外部服务" })).toHaveAttribute(
+  expect(summary.getByRole("link", { name: "前往处理 · 调用账单" })).toHaveAttribute(
     "href",
-    "/settings/providers",
+    "/settings/billing",
   );
   expect(screen.queryByLabelText("任务状态")).toBeNull();
 });
@@ -887,7 +887,7 @@ it("账单待对账优先于重试计划，忽略旧尝试的错误", async () =
   const status = await screen.findByLabelText("任务状态");
   expect(status).toHaveTextContent("核对费用");
   expect(status).not.toHaveTextContent(/最早重试|自动重试|提示词工程/);
-  expect(within(status).getByRole("link")).toHaveAttribute("href", "/settings/providers");
+  expect(within(status).getByRole("link")).toHaveAttribute("href", "/settings/billing");
 });
 
 it.each([null, "../settings/providers"])(
