@@ -1,8 +1,8 @@
 version: '2.25'
 billing_module_205:
-  scope: ADR-205。调用账单与调用记录独立为设置分区，记录展示任务并进入任务详情。
-  status: implemented_pending_deploy
-  evidence: 用户要求独立模块、优化样式交互，并确认记录与任务关系后补跳转。未提交，未部署。
+  scope: ADR-202、ADR-204、ADR-205。状态栏去掉本地会话展示，任务和今日入账可进入对应页面；调用账单与调用记录独立为设置分区，记录展示任务并进入任务详情。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 7535ddf4。发布目录 data/releases/billing205-7535ddf4。
   checks:
     - bash scripts/test_m1_pipeline.sh --system-budget 通过 1 项，退出 0。usage 返回 task_id。
     - backend Ruff、格式与 mypy 覆盖 service_admin.py，退出 0。OpenAPI 契约测试 6 项通过。
@@ -10,7 +10,9 @@ billing_module_205:
     - pnpm exec vitest run --maxWorkers=1 通过 38 文件 452 项，退出 0。
     - 合成 Chrome 检查外部服务与调用账单，覆盖 1440、768、390、320，退出 0。
     - bash apps/web/scripts/check_ui.sh 中 external_services_browser 通过；read_feedback 在当前 HEAD 同样失败，与本次账单改动无关。
-  remaining: 无数据库迁移。运行中的 API/Web 仍是旧版本。未提交，未部署。未做真实账单验收。
+    - 部署前门禁无受保护会话、监控、录制或租约，未使用豁免。仅以 --no-deps 更新 API 与 Web，Collector 保持原实例。首页与构建产物一致，健康接口 200，未登录 usage 接口 401。
+    - 登录后打开 /settings/billing。今日入账 0.00 CNY，本月入账 9.70845380 CNY，调用记录共 2086 笔。点击「下播整场总结」进入 /tasks/0c3f2f85-1f15-4f18-83ba-9f6aa5e31d15。状态栏今日入账回到调用账单。外部服务页不再展示账单卡片。
+  remaining: 无数据库迁移。回滚分别恢复 API 与 Web 的 prior 挂载。
 prompt_run_task_link_206:
   scope: ADR-206。提示词执行日志展示关联任务并进入任务详情。
   status: deployed_pending_live_acceptance
