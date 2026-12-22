@@ -1,13 +1,31 @@
 version: '2.25'
+summary_live_title_203:
+  scope: ADR-203。整场总结页签和复制正文带上本场直播标题，主旨标题仍保留。
+  status: implemented_pending_deploy
+  evidence: 用户要求直播完整总结把标题带上。
+  checks:
+    - apps/web 下 pnpm lint、pnpm typecheck 退出 0。
+    - pnpm exec vitest run src/pages/live/LiveSummary.test.tsx src/pages/LivePage.test.tsx src/pages/live/LiveWorkbench.test.tsx --maxWorkers=1 共 137 项通过，退出 0。
+  remaining: 未部署。当前 8080 需本地密码，未做登录后的浏览器阅读验收。无数据库迁移。回滚恢复 Web 总结组件与工作台传参。
+live_pipeline_fix_201:
+  scope: ADR-201。修复转写序号冲突、音频晚登记、封存超时恢复、租约恢复、关监控后续跑、文字并发与排队超时、总结截断、分段过期、时间轴缺口拆分和任务统计。
+  status: implemented_pending_deploy
+  evidence: 用户要求 17 项一并落地。代码在工作区，未部署。
+  checks:
+    - backend/.venv/bin/python -m pytest -q tests --ignore=tests/integration 通过 1315 项，退出 0。
+    - apps/web pnpm lint、tsc --noEmit 退出 0；RecordingNotice、TasksPage、LiveWorkbench 共 161 项通过。
+  remaining: 未部署。真实关场、付费调用和历史失败任务补转写未验收。无数据库迁移。
 replay_clip_start_200:
   scope: ADR-200。逐字稿片头改用真实分片起点，同片后句仅在精确锚点时使用秒级估计；时间轴不再改写估计句首。新真实批次对全部账号启用停顿切分，已封存批次不重切。
-  status: implemented_pending_deploy
-  evidence: 用户要求把建议先做的和可以随后做的一并落地。
+  status: deployed_pending_live_acceptance
+  evidence: 用户要求提交并部署。提交 620acf4。发布目录 data/releases/replay200-620acf4。
   checks:
     - backend Ruff、格式与 mypy 覆盖 pause_alignment.py、alignment.py、speech.py、dispatch.py，退出 0。
     - pytest tests/test_speech_timing.py tests/test_audio_boundaries.py tests/test_local_alignment.py 共 10 项通过；tests/test_transcription.py tests/test_transcription_recording.py 共 12 项通过，退出 0。
     - Web 的 pnpm lint、pnpm typecheck 退出 0。vitest transcriptGroups、LiveWorkbench、LivePage 共 135 项通过，退出 0。
-  remaining: 未部署，未做真实新场切分、费用和浏览器回放验收。无数据库迁移。回滚恢复本次 Worker、API、Web 文件。部署须通过录制保护门禁。
+    - 部署前门禁无受保护会话、监控、录制或租约，未使用豁免。Worker、API、Web 分别以 --no-deps 更新，Collector 保持 verify198 实例。首页与 LivePage 产物一致，健康接口 200，未登录接口 401。
+    - 登录后强制刷新。场次 e6733a43 时间轴「向网友致意」落到 362992 毫秒，逐字稿「各位网友。」落到同一真实片头，「打开书，今天。」落到 506504 毫秒。已加载逐字稿未见 ≈。
+  remaining: 未做真实新场全账号切分与费用验收。历史场次按新配对规则回退真实片头。无数据库迁移。回滚分别恢复 Worker、API、Web 的 prior 挂载。
 douyin_verify_handoff_199:
   scope: ADR-199。继续修复验证窗未出现的相邻场景：后台页领取、无标题验证控件、交接后等待原响应。
   status: implemented_pending_deploy
