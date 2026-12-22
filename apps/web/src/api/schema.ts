@@ -2368,6 +2368,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/external-services/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 保存外部服务策略草稿，不切换当前生效版本 */
+        post: operations["saveExternalServiceDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/external-services/drafts/{revision}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 发布已保存的外部服务策略草稿 */
+        post: operations["publishExternalServiceDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/external-services/drafts/{revision}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 丢弃保存的外部服务策略草稿，保留快照 */
+        post: operations["discardExternalServiceDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/external-services/financial-credentials": {
         parameters: {
             query?: never;
@@ -2501,6 +2552,23 @@ export interface paths {
         put?: never;
         /** publishGlossary */
         post: operations["publishGlossary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/glossary/versions/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 丢弃保存的词库草稿，保留快照 */
+        post: operations["discardGlossaryDraft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3012,24 +3080,39 @@ export interface components {
             /** Format: uuid */
             task_id: string | null;
         };
+        LiveStageIssue: {
+            /** Format: uuid */
+            task_id: string;
+            state: string;
+            reason: string | null;
+            sequence: number | null;
+            start_ms: number | null;
+            end_ms: number | null;
+            scope: string | null;
+        };
         /**
          * @example {
+         *       "kind": "live_segment.asr",
          *       "stage": "转写",
          *       "pending": 1,
          *       "running": 0,
          *       "failures": 0,
+         *       "unrecovered_failures": 0,
          *       "retries": 0,
          *       "last_at": "2026-12-21T12:00:00Z",
          *       "last_error": null,
          *       "last_task_id": "3fc1a950-5308-44cf-a9f2-e98a4189c411",
-         *       "state": "QUEUED"
+         *       "state": "QUEUED",
+         *       "issues": []
          *     }
          */
         LiveStageHealth: {
+            kind: string;
             stage: string;
             pending: number;
             running: number;
             failures: number;
+            unrecovered_failures: number;
             retries: number;
             /** Format: date-time */
             last_at: string;
@@ -3037,6 +3120,11 @@ export interface components {
             /** Format: uuid */
             last_task_id: string;
             state: string;
+            issues: components["schemas"]["LiveStageIssue"][];
+        };
+        LiveCoverageGap: {
+            start_ms: number;
+            end_ms: number;
         };
         /**
          * @description 仅直播详情。按已登记媒体时长计算万分比，无分母时为空。任务提示不含供应商原始响应。
@@ -3060,6 +3148,14 @@ export interface components {
             summary_message: string;
             /** Format: uuid */
             task_id: string | null;
+            audio_gaps?: components["schemas"]["LiveCoverageGap"][];
+            audio_gap_count?: number;
+            transcript_gaps?: components["schemas"]["LiveCoverageGap"][];
+            transcript_gap_count?: number;
+            correction_gaps?: components["schemas"]["LiveCoverageGap"][];
+            correction_gap_count?: number;
+            timeline_gaps?: components["schemas"]["LiveCoverageGap"][];
+            timeline_gap_count?: number;
         };
         LiveTaskGroup: {
             /** @enum {string} */
@@ -3504,23 +3600,38 @@ export interface components {
             live_session_id: string | null;
             /** @description 可见直播场次内已登记分片的会话起点（毫秒），仅用于定位，不代表录像可用。 */
             playback_start_ms?: number | null;
+            /** @description 可见直播场次内该任务对应的转写分片序号。分段窗口取该窗起始分片。 */
+            sequence?: number | null;
             /** @description 已知处理范围（如分片、时间段或逐字稿窗口），未知时为 null。 */
             scope: string | null;
             /** @description 基于已登记结果的实际产出摘要。 */
             result_summary: string | null;
-            /** @description 已登记单一文本产物的前 160 字，超出时附省略号。 */
+            /** @description 已登记单一文本产物或总结步骤可展示摘要的前 160 字，超出时附省略号。 */
             result_preview?: string | null;
-            /** @description 仅详情返回与该任务冻结结果版本对应的可展示正文和校对依据。 */
+            /** @description 仅详情返回该任务冻结结果版本或已校验总结步骤的可展示正文。校对任务附带来源和采纳修改。 */
             result_detail?: components["schemas"]["TaskResultDetail"] | null;
             /** @description 已登记的模拟结果标志，未知时为 null。 */
             simulated: boolean | null;
         };
+        TaskResultSection: {
+            heading: string;
+            text: string;
+        };
         TaskResultDetail: {
-            /** Format: uuid */
-            version_id: string;
+            /**
+             * Format: uuid
+             * @description 冻结结果版本。总结中间步骤没有独立版本时为 null。
+             */
+            version_id: string | null;
             text: string;
             source_text: string | null;
             edits: components["schemas"]["TaskCorrectionEdit"][] | null;
+            /** @description 总结步骤或已发布整场总结的可展示标题。 */
+            title?: string | null;
+            /** @description 总结步骤或已发布整场总结的可展示摘要。 */
+            brief?: string | null;
+            /** @description 总结步骤或已发布整场总结的可展示章节，不含引用编号。 */
+            sections?: components["schemas"]["TaskResultSection"][] | null;
         };
         TaskCorrectionEdit: {
             original: string;
@@ -4304,6 +4415,14 @@ export interface components {
             /** Format: date-time */
             published_at: string | null;
             policy: components["schemas"]["ExternalServicePolicy"];
+            /**
+             * @default published
+             * @enum {string}
+             */
+            state: "draft" | "published" | "retired" | "discarded";
+            /** Format: date-time */
+            created_at?: string | null;
+            base_revision?: number | null;
         };
         ExternalServicePolicyHistory: {
             items: components["schemas"]["ExternalServicePolicyVersion"][];
@@ -4354,6 +4473,7 @@ export interface components {
             /** Format: uuid */
             task_id: string | null;
             task_kind: string | null;
+            content_title: string | null;
             creator_name: string | null;
             state: string;
             estimated_amount: string;
@@ -4391,7 +4511,7 @@ export interface components {
             base_version_id: string | null;
             revision: number;
             /** @enum {string} */
-            state: "seed" | "draft" | "published" | "retired";
+            state: "seed" | "draft" | "published" | "retired" | "discarded";
             /** Format: date-time */
             created_at: string | null;
             /** Format: date-time */
@@ -4406,7 +4526,7 @@ export interface components {
             base_version_id: string | null;
             revision: number;
             /** @enum {string} */
-            state: "seed" | "draft" | "published" | "retired";
+            state: "seed" | "draft" | "published" | "retired" | "discarded";
             /** Format: date-time */
             created_at: string | null;
             /** Format: date-time */
@@ -7337,6 +7457,12 @@ export interface operations {
                 states?: string;
                 /** @description 按任务编号、类型、平台、状态或显示文案搜索全部任务。 */
                 q?: string;
+                /** @description 仅返回该直播场次关联内容下的任务。场次不可见时返回空列表。 */
+                live_session_id?: string;
+                /** @description 为 true 时排除已被同范围后续成功覆盖的失败和部分完成任务。 */
+                unrecovered?: boolean;
+                /** @description 仅返回该直播场次中属于此转写分片，或覆盖该分片的分段窗口任务。须同时提供 live_session_id。 */
+                sequence?: number;
                 limit?: number;
                 cursor?: string;
             };
@@ -9996,6 +10122,110 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    saveExternalServiceDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalServicePolicyWrite"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalServicePolicyVersion"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    publishExternalServiceDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalServicePolicyVersion"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    discardExternalServiceDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ack"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     getFinancialCredentials: {
         parameters: {
             query?: never;
@@ -10294,6 +10524,41 @@ export interface operations {
         };
     };
     publishGlossary: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ack"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    discardGlossaryDraft: {
         parameters: {
             query?: never;
             header: {

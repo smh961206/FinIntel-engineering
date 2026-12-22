@@ -1,0 +1,65 @@
+"""处理进度阶段汇总的离线字段提取。"""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Dialect
+
+from finintel.db.models import Task
+from finintel.live_health import issue_from_task, unrecovered_failure_clause
+
+PG_DIALECT: type[Dialect] = postgresql.dialect
+
+
+def test_issue_from_asr_and_reading_inputs() -> None:
+    asr = issue_from_task(
+        kind="live_segment.asr",
+        task_id=UUID(int=1),
+        state="FAILED",
+        reason="ASR_INPUT_INVALID",
+        manifest={
+            "semantic_inputs": {
+                "sequence_no": 3,
+                "audio": {"start_ms": 12000, "sample_count": 16000},
+            }
+        },
+        segments={},
+    )
+    assert asr.sequence == 3
+    assert asr.start_ms == 12000
+    assert asr.end_ms == 13000
+    assert asr.scope == "分片 #3 · 00:00:12–00:00:13"
+    reading = issue_from_task(
+        kind="transcript.reading_layout",
+        task_id=UUID(int=2),
+        state="FAILED",
+        reason="READING_LAYOUT_INPUT_INVALID",
+        manifest={"semantic_inputs": {"window": 2}},
+        segments={},
+    )
+    assert reading.sequence == 12
+    correction = issue_from_task(
+        kind="live_segment.correct",
+        task_id=UUID(int=3),
+        state="PARTIAL_SUCCESS",
+        reason=None,
+        manifest={"semantic_inputs": {"segment_id": str(UUID(int=9))}},
+        segments={UUID(int=9): (4, 4000, 8000)},
+    )
+    assert correction.sequence == 4
+    assert correction.scope == "分片 #4 · 00:00:04–00:00:08"
+
+
+def test_unrecovered_clause_excludes_later_success_of_same_scope() -> None:
+    sql = " ".join(
+        str(
+            select(Task.id)
+            .where(unrecovered_failure_clause())
+            .compile(dialect=PG_DIALECT(), compile_kwargs={"literal_binds": True})
+        ).split()
+    )
+    assert "FAILED" in sql
+    assert "PARTIAL_SUCCESS" in sql
+    assert "scope_key" in sql
+    assert "live.summary" in sql

@@ -2,12 +2,28 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { SessionStatusBadge, SessionInfo } from "./SessionInfo";
+import { RecordingDiagnostics } from "./RecordingDiagnostics";
 import { it, expect, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { RecordingNotice } from "./RecordingNotice";
 import { matchesLiveSession } from "./sessionPresentation";
 import { StateBadge } from "../creatorUi";
 import { TaskStatusBadge } from "../../components/taskStatus";
+
+function DetailSession({
+  session,
+  gapPending = false,
+}: {
+  session: ApiSchemas["LiveSession"];
+  gapPending?: boolean;
+}) {
+  return (
+    <>
+      <SessionInfo session={session} name="博主" detail />
+      <RecordingDiagnostics session={session} gapPending={gapPending} />
+    </>
+  );
+}
 
 const sample: ApiSchemas["LiveSession"] = {
   id: "live",
@@ -495,7 +511,7 @@ it("重连后已录时长只估算媒体尾片，时间轴的累计间隔单列"
     recording_elapsed_ms: 363640,
     recording_elapsed_estimate_ms: 381625,
   };
-  const view = render(<SessionInfo session={session} name="博主" detail />);
+  const view = render(<DetailSession session={session} />);
   expect(screen.getByRole("button", { name: "00:05:18" })).toHaveTextContent("约00:05:18");
   expect(screen.getByText("已确认 00:05:00.135")).toBeInTheDocument();
   expect(screen.queryByText("已确认时间轴跨度")).toBeNull();
@@ -524,7 +540,7 @@ it.each(["bilibili", "douyin"] as const)("%s 封存后详情和列表均排除�
     recording_elapsed_ms: 690286,
     recording_stop_reason: "STREAM_ENDED" as const,
   };
-  const view = render(<SessionInfo session={session} name="博主" detail />);
+  const view = render(<DetailSession session={session} />);
   expect(screen.getByTitle("00:11:21.953")).toHaveTextContent("00:11:21");
   expect(screen.queryByText("时间轴跨度")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
@@ -714,18 +730,14 @@ it("媒体核验延期时单列原始采集跨度，首片尚未确认时不虚�
     recording_elapsed_ms: 14082,
     recording_elapsed_estimate_ms: 125000,
   };
-  const view = render(<SessionInfo session={session} name="博主" detail />);
+  const view = render(<DetailSession session={session} />);
   expect(screen.getByText("00:00:14")).toBeVisible();
   expect(screen.queryByText("采集跨度")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByText("采集跨度")).toBeVisible();
   expect(screen.getByText("约00:02:05")).toBeVisible();
   view.rerender(
-    <SessionInfo
-      session={{ ...session, recorded_ms: 0, recording_elapsed_ms: 0 }}
-      name="博主"
-      detail
-    />,
+    <DetailSession session={{ ...session, recorded_ms: 0, recording_elapsed_ms: 0 }} />,
   );
   expect(screen.getByText("已录时长").parentElement).toHaveTextContent("已录时长—");
   expect(screen.getByText("约00:02:05")).toBeVisible();
@@ -745,7 +757,7 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
     incomplete: true,
   };
   const session = { ...sample, recording_quality: quality };
-  const view = render(<SessionInfo session={session} name="博主" detail />);
+  const view = render(<DetailSession session={session} />);
   expect(screen.queryByText(/最近使用 FLV/)).toBeNull();
   expect(screen.queryByText(/录像有/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
@@ -758,13 +770,11 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
   expect(screen.getByText(/整场直播是否有漏录/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "关闭" }));
   view.rerender(
-    <SessionInfo
+    <DetailSession
       session={{
         ...session,
         recording_quality: { ...quality, verified_gap_count: 1, verified_gap_ms: 3000 },
       }}
-      name="博主"
-      detail
     />,
   );
   expect(screen.queryByText(/录像有/)).toBeNull();
@@ -804,7 +814,7 @@ it("诊断复制使用完整场次编号和最新核验结果，Esc 返回入口
     incomplete: false,
   };
   const detail = (q: typeof quality) => (
-    <SessionInfo name="博主" session={{ ...sample, recording_quality: q }} detail />
+    <DetailSession session={{ ...sample, recording_quality: q }} />
   );
   const view = render(detail(quality));
   const trigger = screen.getByRole("button", { name: "录制诊断" });
@@ -843,7 +853,7 @@ it("仅有停录和分片复核信息时也能打开诊断并复制，页头不�
   render(
     <>
       <SessionStatusBadge session={session} />
-      <SessionInfo name="博主" session={session} detail />
+      <DetailSession session={session} />
     </>,
   );
   await user.hover(screen.getByText("已结束 · 录制中断"));
@@ -883,7 +893,7 @@ it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核�
       last_candidate_failure: "FLV:IPC_TIMEOUT",
     },
   };
-  const view = render(<SessionInfo name="博主" session={session} detail gapPending />);
+  const view = render(<DetailSession session={session} gapPending />);
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByText("已核验范围内未发现缺口")).toBeVisible();
   expect(screen.getByText("已独立核验")).toBeVisible();
@@ -898,8 +908,7 @@ it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核�
   expect(screen.getByText("FLV 本地媒体出口通信超时（IPC_TIMEOUT）")).toBeVisible();
   expect(copied).toContain("最后一次取流失败 FLV 本地媒体出口通信超时（IPC_TIMEOUT）");
   view.rerender(
-    <SessionInfo
-      name="博主"
+    <DetailSession
       session={{
         ...session,
         recording_quality: {
@@ -907,10 +916,47 @@ it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核�
           stop_error: { stage: "CAPTURE", exception_type: "OSError", errno: 5, errno_name: "EIO" },
         },
       }}
-      detail
       gapPending
     />,
   );
   expect(screen.getByText("录制采集 · OSError · EIO / errno 5")).toBeVisible();
   expect(screen.queryByText("历史运行未保存终止异常详情")).toBeNull();
+});
+
+it("录制诊断各区块使用同一卡片样式，标题位于卡片内", async () => {
+  const user = userEvent.setup();
+  const session = {
+    ...sample,
+    session_state: "CLOSED" as const,
+    recording_state: "STOPPED" as const,
+    recording_stop_reason: "FAILURE" as const,
+    recorded_ms: 602048,
+    recording_elapsed_ms: 740760,
+    recording_quality: {
+      runs: 5,
+      last_protocol: "FLV" as const,
+      first_media_ms: 2213,
+      dns_failed_candidates: 0,
+      hls_stalls: 0,
+      longest_receipt_interval_ms: null,
+      last_recovery_ms: null,
+      verified_gap_count: 5,
+      verified_gap_ms: 42450,
+      incomplete: true,
+    },
+  };
+  render(<DetailSession session={session} />);
+  await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  const dialog = screen.getByRole("dialog", { name: "录制诊断" });
+  const cards = [...dialog.querySelectorAll(".surface-panel")];
+  expect(cards.length).toBeGreaterThanOrEqual(5);
+  for (const title of ["时长", "录制结果与核验", "连接与取流", "续录与恢复"]) {
+    const heading = screen.getByRole("heading", { name: title });
+    expect(heading.closest(".surface-panel")).not.toBeNull();
+    expect(cards).toContain(heading.closest(".surface-panel"));
+  }
+  expect(screen.getByText("已确认 5 处缺失 · 共 42.450 秒").closest(".surface-panel")).toHaveClass(
+    "surface-panel",
+  );
+  expect(screen.queryByText("已登记媒体覆盖率")).toBeNull();
 });

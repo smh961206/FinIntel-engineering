@@ -324,7 +324,7 @@ CREATE TABLE glossary_versions (
     revision integer NOT NULL CHECK (revision>0),
     entries jsonb NOT NULL,
     checksum text NOT NULL,
-    state text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','published','retired')),
+    state text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','published','retired','discarded')),
     base_version_id uuid REFERENCES glossary_versions(id),
     published_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now() ,

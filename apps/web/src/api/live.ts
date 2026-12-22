@@ -159,13 +159,14 @@ export function liveDetailInterval(session?: ApiSchemas["LiveSession"]) {
   if (session?.stage_health?.some((stage) => stage.pending + stage.running > 0)) return 5000;
   if (session?.recording_validation_state === "PENDING") return 5000;
   if (
-    session?.session_state === "CLOSED" &&
-    session.analysis_progress &&
-    ["WAITING", "PROCESSING", "FAILED"].includes(session.analysis_progress.summary_state)
+    session?.analysis_progress &&
+    ["WAITING", "PROCESSING"].includes(session.analysis_progress.summary_state)
   )
+    return 5000;
+  if (session?.session_state === "CLOSED" && session.analysis_progress?.summary_state === "FAILED")
     return 30000;
   if (session?.session_state === "CLOSED")
-    return ["PENDING", "RUNNING"].includes(session.ai_state) ? 30000 : false;
+    return ["PENDING", "RUNNING"].includes(session.ai_state) ? 5000 : false;
   if (session?.session_state === "INTERRUPTED" && session.delete_blocker === null) return false;
   return session && expectsLiveMedia(session) ? 5000 : 30000;
 }

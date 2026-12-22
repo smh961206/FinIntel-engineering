@@ -7,7 +7,20 @@ export function pendingDrafts(view?: TabViewState) {
   const registered = keys.filter((key) => {
     const raw = view?.values[key];
     if (!raw || raw === "null") return false;
-    if (key !== "glossary-copy") return true;
+    if (key === "prompt-editor") return true;
+    try {
+      const copy: unknown = JSON.parse(raw);
+      if (typeof copy !== "object" || copy === null) return false;
+      if ("dirty" in copy) return copy.dirty === true;
+      return key === "external-service-policy-draft";
+    } catch {
+      return false;
+    }
+  });
+  const glossaryCopies = Object.keys(view?.values ?? {}).filter((key) => {
+    if (!key.startsWith("glossary-copy:")) return false;
+    const raw = view?.values[key];
+    if (!raw || raw === "null") return false;
     try {
       const copy: unknown = JSON.parse(raw);
       return typeof copy === "object" && copy !== null && "dirty" in copy && copy.dirty === true;
@@ -20,5 +33,5 @@ export function pendingDrafts(view?: TabViewState) {
     const raw = view?.values[key];
     return !!raw && raw !== "null";
   });
-  return [...registered, ...scenes];
+  return [...registered, ...glossaryCopies, ...scenes];
 }

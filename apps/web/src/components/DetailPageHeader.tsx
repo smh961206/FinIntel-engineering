@@ -20,7 +20,7 @@ export function DetailPageHeader({
 }) {
   return (
     <header ref={measureDetail} className="detail-header @container">
-      <div className="flex items-center gap-2 @sm:gap-4">
+      <div className="flex flex-wrap items-center gap-2 @sm:gap-4">
         {avatar && (
           <div
             className={showAvatarOnMobile ? "shrink-0 @max-sm:[&>span]:size-8" : "hidden @sm:block"}
@@ -47,7 +47,11 @@ export function DetailPageHeader({
           </div>
           {children && <div className="text-xs text-secondary">{children}</div>}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-1 @sm:gap-2">{actions}</div>}
+        {actions && (
+          <div className="ml-auto flex shrink-0 items-center gap-1 @max-[32rem]:w-full @max-[32rem]:justify-end @sm:gap-2">
+            {actions}
+          </div>
+        )}
       </div>
     </header>
   );

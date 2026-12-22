@@ -296,14 +296,10 @@ export function TaskTrace(props: TraceProps) {
   const { icon, title } = sections[section];
   return (
     <details
-      className={cn(
-        "group/trace min-w-0",
-        (section === "calls" || section === "timeline") &&
-          "border-t border-border first:border-t-0",
-      )}
+      className="group/trace min-w-0"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3">
         <PanelHeading as="span" icon={icon}>
           {title}
         </PanelHeading>

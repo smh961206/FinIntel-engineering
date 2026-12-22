@@ -80,6 +80,12 @@ async def _scenario() -> None:
                     headers={"Idempotency-Key": key, "If-Match": tag},
                 )
 
+            async def discard(id: str, tag: str, key: str) -> httpx.Response:
+                return await client.post(
+                    f"/glossary/versions/{id}/discard",
+                    headers={"Idempotency-Key": key, "If-Match": tag},
+                )
+
             key = str(uuid4())
             first = await create(None, None, [term], key)
             assert first.status_code == 200
@@ -91,6 +97,26 @@ async def _scenario() -> None:
             assert (await create(None, None, [], key)).status_code == 409
             competing = await create(None, None, [], str(uuid4()))
             assert competing.status_code == 200
+            abandoned = await create(None, None, [term], str(uuid4()))
+            assert abandoned.status_code == 200
+            discard_key = str(uuid4())
+            discarded = await discard(
+                abandoned.json()["id"], abandoned.headers["etag"], discard_key
+            )
+            assert discarded.status_code == 200
+            assert (
+                await discard(abandoned.json()["id"], abandoned.headers["etag"], discard_key)
+            ).status_code == 200
+            assert (await client.get(f"/glossary/versions/{abandoned.json()['id']}")).json()[
+                "state"
+            ] == "discarded"
+            assert (
+                await publish(abandoned.json()["id"], abandoned.headers["etag"], str(uuid4()))
+            ).status_code == 412
+            discarded_read = await client.get(f"/glossary/versions/{abandoned.json()['id']}")
+            assert (
+                await publish(abandoned.json()["id"], discarded_read.headers["etag"], str(uuid4()))
+            ).status_code == 409
             assert (await client.get("/glossary")).json() == initial
             async with database.session() as db:
                 assert await _glossary_ids(db, creator_id) == ()
@@ -101,6 +127,15 @@ async def _scenario() -> None:
                 await publish(competing.json()["id"], competing.headers["etag"], str(uuid4()))
             ).status_code == 409
             assert (await client.get("/glossary")).json()["terms"] == [term]
+            leftover = await create(None, first_id, [], str(uuid4()))
+            assert leftover.status_code == 200
+            assert (
+                await discard(leftover.json()["id"], leftover.headers["etag"], str(uuid4()))
+            ).status_code == 200
+            assert (await client.get("/glossary")).json()["terms"] == [term]
+            assert (await client.get(f"/glossary/versions/{leftover.json()['id']}")).json()[
+                "state"
+            ] == "discarded"
             assert (
                 await client.get("/glossary/versions", params={"creator_id": str(other_id)})
             ).json() == {"items": []}

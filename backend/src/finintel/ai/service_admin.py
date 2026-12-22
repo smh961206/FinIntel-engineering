@@ -18,6 +18,7 @@ from finintel.ai.resources import DEFAULT_A_SHARE_PROVIDER, ModelRegistryConfig,
 from finintel.ai.scene_routing import ModelScene, model_scene
 from finintel.ai.service_catalog import SERVICES, AShareProvider, ServiceDefinition, service_key_for
 from finintel.ai.service_policy import (
+    DRAFT_PREFIX,
     HISTORY_PREFIX,
     POLICY_KEY,
     MoneyText,
@@ -66,8 +67,8 @@ from finintel.db.models import (
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.runtime.api import Dependency
-from finintel.runtime.models import BudgetDTO
-from finintel.runtime.service import TASK_KIND_LABELS
+from finintel.runtime.models import Ack, BudgetDTO
+from finintel.runtime.service import TASK_KIND_LABELS, TASK_KIND_SEARCH_ALIASES
 from finintel.runtime.snapshot import SnapshotService
 from finintel.search import contains, search_terms
 from finintel.secret_store.crypto import CredentialCipher
@@ -93,6 +94,7 @@ class ServiceUsage(BaseModel):
     model_id: str
     task_id: UUID | None
     task_kind: str | None
+    content_title: str | None
     creator_name: str | None
     state: str
     estimated_amount: MoneyText
@@ -284,6 +286,9 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
             ProviderConfig.model_id,
             Task.id.label("task_id"),
             Task.kind.label("task_kind"),
+            func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title).label(
+                "content_title"
+            ),
             Creator.name.label("creator_name"),
             UsageReservation.state,
             UsageReservation.estimated_amount,
@@ -299,6 +304,7 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
         .outerjoin(Task, Task.id == TaskAttempt.task_id)
         .outerjoin(Content, Content.id == Task.content_id)
+        .outerjoin(LiveSession, LiveSession.content_id == Content.id)
         .outerjoin(Creator, Creator.id == Content.creator_id)
         .where(ProviderConfig.provider != "fake")
         .where(AgentRun.model_snapshot["simulated"].as_boolean().is_not(True))
@@ -319,10 +325,11 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
     if filters.task_kind:
         query = query.where(Task.kind == filters.task_kind)
     labels = {
-        **TASK_KIND_LABELS,
-        "live_segment.asr": "实时语音识别 直播音频转写",
-        "live_segment.correct": "自动校对 直播逐字稿校对",
+        kind: " ".join((label, *TASK_KIND_SEARCH_ALIASES.get(kind, ())))
+        for kind, label in TASK_KIND_LABELS.items()
     }
+    labels["live_segment.asr"] += " 实时语音识别"
+    labels["live_segment.correct"] += " 自动校对"
     providers = {"hithink": "同花顺", "longbridge": "长桥"}
     for term in search_terms(filters.q):
         query = query.where(
@@ -330,6 +337,10 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
                 contains(ProviderConfig.provider, term),
                 contains(ProviderConfig.model_id, term),
                 contains(Creator.name, term),
+                contains(
+                    func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title),
+                    term,
+                ),
                 contains(Task.kind, term),
                 Task.kind.in_([k for k, v in labels.items() if term.lower() in v.lower()]),
                 ProviderConfig.provider.in_([k for k, v in providers.items() if term in v]),
@@ -556,16 +567,230 @@ def build_service_admin_router(
             receipt.response_body = version.model_dump(mode="json")
             return version
 
+    def annotate_version(version: PolicyVersion, current_revision: int) -> PolicyVersion:
+        if version.state in {"draft", "discarded"}:
+            return version
+        state = "published" if version.revision == current_revision else "retired"
+        return version.model_copy(update={"state": state})
+
+    async def load_history(db: AsyncSession, current: PolicyVersion) -> list[PolicyVersion]:
+        rows = await db.scalars(select(Setting.value).where(Setting.key.startswith(HISTORY_PREFIX)))
+        drafts = await db.scalars(select(Setting.value).where(Setting.key.startswith(DRAFT_PREFIX)))
+        versions = [
+            annotate_version(initial_version(), current.revision),
+            *(
+                annotate_version(PolicyVersion.model_validate(row), current.revision)
+                for row in rows
+            ),
+            *(
+                version
+                for version in (PolicyVersion.model_validate(row) for row in drafts)
+                if version.state in {"draft", "discarded"}
+            ),
+        ]
+        return sorted(versions, key=lambda version: version.revision, reverse=True)
+
+    async def next_revision(db: AsyncSession, current: PolicyVersion) -> int:
+        history = await load_history(db, current)
+        return max((item.revision for item in history), default=0) + 1
+
+    async def read_draft(db: AsyncSession, revision: int) -> PolicyVersion:
+        row = await db.scalar(
+            select(Setting.value).where(Setting.key == f"{DRAFT_PREFIX}{revision}")
+        )
+        if row is None:
+            raise HTTPException(404, "策略草稿不存在")
+        return PolicyVersion.model_validate(row)
+
     @router.get("/external-services/versions", operation_id="listExternalServiceVersions")
     async def get_versions() -> PolicyHistory:
         async with database.session() as db:
-            rows = await db.scalars(
-                select(Setting.value).where(Setting.key.startswith(HISTORY_PREFIX))
+            current = await read_policy(db)
+            return PolicyHistory(items=await load_history(db, current))
+
+    @router.post(
+        "/external-services/drafts",
+        operation_id="saveExternalServiceDraft",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def save_draft(body: PolicyWrite, key: Key) -> PolicyVersion:
+        identity = (
+            "local",
+            "saveExternalServiceDraft",
+            digest(f"external-services-draft:{key}".encode()),
+        )
+        checksum = digest(body.model_dump_json().encode())
+        async with database.session() as db, db.begin():
+            await db.execute(
+                insert(ApiIdempotency)
+                .values(
+                    actor_scope=identity[0],
+                    operation_id=identity[1],
+                    idempotency_key=identity[2],
+                    request_digest=checksum,
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                )
+                .on_conflict_do_nothing()
             )
-            versions = [initial_version(), *(PolicyVersion.model_validate(row) for row in rows)]
-            return PolicyHistory(
-                items=sorted(versions, key=lambda version: version.revision, reverse=True)
+            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+            if receipt is None or receipt.request_digest != checksum:
+                raise HTTPException(409, "幂等键已用于其他请求")
+            if receipt.response_body is not None:
+                return PolicyVersion.model_validate(receipt.response_body)
+            await policies_lock(db, publish=True)
+            current = await read_policy(db)
+            if body.base_revision != current.revision:
+                raise HTTPException(409, "调用策略已发生变化，请重新读取")
+            await validate_references(db, body.policy)
+            source = (
+                body.policy.a_share_provider or current.policy.a_share_provider or a_share_provider
             )
+            policy = body.policy.model_copy(
+                update={
+                    "a_share_provider": source,
+                    "paused": False,
+                    "disabled_provider_ids": (),
+                    "disabled_service_keys": (),
+                    "scope": "authorized",
+                    "scope_ids": (),
+                    "daily_limit": None,
+                    "monthly_limit": None,
+                }
+            )
+            version = PolicyVersion(
+                revision=await next_revision(db, current),
+                published_at=None,
+                policy=policy,
+                state="draft",
+                created_at=datetime.now(UTC),
+                base_revision=current.revision,
+            )
+            db.add(
+                Setting(
+                    key=f"{DRAFT_PREFIX}{version.revision}",
+                    value=version.model_dump(mode="json"),
+                )
+            )
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="external_services.policy_draft_saved",
+                    changes={"revision": version.revision, "base_revision": current.revision},
+                )
+            )
+            receipt.response_status = 200
+            receipt.response_body = version.model_dump(mode="json")
+            return version
+
+    @router.post(
+        "/external-services/drafts/{revision}/publish",
+        operation_id="publishExternalServiceDraft",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def publish_draft(revision: int, key: Key) -> PolicyVersion:
+        identity = (
+            "local",
+            "publishExternalServiceDraft",
+            digest(f"external-services-draft-publish:{key}".encode()),
+        )
+        checksum = digest(str(revision).encode())
+        async with database.session() as db, db.begin():
+            await db.execute(
+                insert(ApiIdempotency)
+                .values(
+                    actor_scope=identity[0],
+                    operation_id=identity[1],
+                    idempotency_key=identity[2],
+                    request_digest=checksum,
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                )
+                .on_conflict_do_nothing()
+            )
+            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+            if receipt is None or receipt.request_digest != checksum:
+                raise HTTPException(409, "幂等键已用于其他请求")
+            if receipt.response_body is not None:
+                return PolicyVersion.model_validate(receipt.response_body)
+            await policies_lock(db, publish=True)
+            current = await read_policy(db)
+            draft = await read_draft(db, revision)
+            if draft.state != "draft":
+                raise HTTPException(409, "仅可发布草稿版本")
+            if draft.base_revision != current.revision:
+                raise HTTPException(409, "草稿基线已变化，请重新创建草稿")
+            published = await apply_publish(
+                db,
+                PolicyWrite(base_revision=current.revision, policy=draft.policy),
+                revision=draft.revision,
+            )
+            draft = draft.model_copy(
+                update={"state": "published", "published_at": published.published_at}
+            )
+            await db.execute(
+                insert(Setting)
+                .values(key=f"{DRAFT_PREFIX}{revision}", value=draft.model_dump(mode="json"))
+                .on_conflict_do_update(
+                    index_elements=[Setting.key],
+                    set_={"value": draft.model_dump(mode="json"), "updated_at": func.now()},
+                )
+            )
+            receipt.response_status = 200
+            receipt.response_body = published.model_dump(mode="json")
+            return published
+
+    @router.post(
+        "/external-services/drafts/{revision}/discard",
+        operation_id="discardExternalServiceDraft",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def discard_draft(revision: int, key: Key) -> Ack:
+        identity = (
+            "local",
+            "discardExternalServiceDraft",
+            digest(f"external-services-draft-discard:{key}".encode()),
+        )
+        checksum = digest(str(revision).encode())
+        async with database.session() as db, db.begin():
+            await db.execute(
+                insert(ApiIdempotency)
+                .values(
+                    actor_scope=identity[0],
+                    operation_id=identity[1],
+                    idempotency_key=identity[2],
+                    request_digest=checksum,
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                )
+                .on_conflict_do_nothing()
+            )
+            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+            if receipt is None or receipt.request_digest != checksum:
+                raise HTTPException(409, "幂等键已用于其他请求")
+            if receipt.response_body is not None:
+                return Ack.model_validate(receipt.response_body)
+            await policies_lock(db, publish=True)
+            draft = await read_draft(db, revision)
+            if draft.state != "draft":
+                raise HTTPException(409, "只能丢弃未发布的草稿")
+            discarded = draft.model_copy(update={"state": "discarded"})
+            await db.execute(
+                insert(Setting)
+                .values(key=f"{DRAFT_PREFIX}{revision}", value=discarded.model_dump(mode="json"))
+                .on_conflict_do_update(
+                    index_elements=[Setting.key],
+                    set_={"value": discarded.model_dump(mode="json"), "updated_at": func.now()},
+                )
+            )
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="external_services.policy_draft_discarded",
+                    changes={"revision": revision},
+                )
+            )
+            result = Ack()
+            receipt.response_status = 200
+            receipt.response_body = result.model_dump(mode="json")
+            return result
 
     @router.post(
         "/external-services/versions",
@@ -611,89 +836,100 @@ def build_service_admin_router(
                 raise HTTPException(409, "幂等键已用于其他请求")
             if receipt.response_body is not None:
                 return PolicyVersion.model_validate(receipt.response_body)
-            await policies_lock(db, publish=True)
-            current = await read_policy(db)
-            if body.base_revision != current.revision:
-                raise HTTPException(409, "调用策略已发生变化，请重新读取")
-            await validate_references(db, body.policy)
-            previous = current.policy.a_share_provider or a_share_provider
-            source = body.policy.a_share_provider or previous
-            source_keys = {"hithink.financial", "tushare.financial"}
-            blocked = source_keys.intersection(body.policy.disabled_service_keys)
-            if blocked and (
-                source != previous
-                or blocked != source_keys.intersection(current.policy.disabled_service_keys)
-            ):
-                raise HTTPException(422, "请通过 A 股数据源单选切换，不能单独停用来源")
-            if source != previous:
-                running = await db.scalar(
-                    select(AgentRun.id)
-                    .join(ProviderConfig, registered_provider_join())
-                    .where(ProviderConfig.provider == previous, AgentRun.finished_at.is_(None))
-                    .limit(1)
-                )
-                if running:
-                    raise HTTPException(409, "原 A 股数据源仍有未完成调用，请结束后再切换")
-            routes = (
-                body.policy.routes
-                if "routes" in body.policy.model_fields_set
-                else current.policy.routes
-            )
-            for code, route in routes.items():
-                if code not in scenes or (
-                    scenes[code].vision and (route.model == "pro" or route.upgrade_chars)
-                ):
-                    raise HTTPException(422, "场景未登记或模型不支持该场景")
-                if (
-                    (scenes[code].integration == "pilot" or code in {"PT-003", "PT-004", "PT-010"})
-                    and route != current.policy.routes.get(code)
-                    and (route.model == "pro" or route.upgrade_chars)
-                    and not await loaded_revision(db, "deepseek.pro")
-                ):
-                    raise HTTPException(409, "试用场景切换前请先完成 Pro 定价、授权及 Worker 加载")
-            if any(
-                routes.get(code) != current.policy.routes.get(code)
-                for code in ("PT-025", "PT-026", "PT-003", "PT-004", "PT-010")
-            ) and await pending_tasks(db, "deepseek.flash"):
-                raise HTTPException(409, "存在待完成的真实文字处理任务，请稍后修改试用模型分配")
-            policy = body.policy.model_copy(
-                update={
-                    "a_share_provider": source,
-                    "routes": routes,
-                    "paused": False,
-                    "disabled_provider_ids": (),
-                    "disabled_service_keys": (),
-                    "scope": "authorized",
-                    "scope_ids": (),
-                    "daily_limit": None,
-                    "monthly_limit": None,
-                }
-            )
-            version = PolicyVersion(
-                revision=current.revision + 1, published_at=datetime.now(UTC), policy=policy
-            )
-            value = version.model_dump(mode="json")
-            db.add(Setting(key=f"{HISTORY_PREFIX}{version.revision}", value=value))
-            await db.execute(
-                insert(Setting)
-                .values(key=POLICY_KEY, value=value)
-                .on_conflict_do_update(
-                    index_elements=[Setting.key], set_={"value": value, "updated_at": func.now()}
-                )
-            )
-            db.add(
-                AuditLog(
-                    actor="local",
-                    operation="external_services.policy_published",
-                    changes={
-                        "revision": version.revision,
-                        "base_revision": current.revision,
-                        "policy": policy.model_dump(mode="json"),
-                    },
-                )
-            )
+            version = await apply_publish(db, body)
             receipt.response_status = 200
-            receipt.response_body = value
+            receipt.response_body = version.model_dump(mode="json")
             return version
+
+    async def apply_publish(
+        db: AsyncSession, body: PolicyWrite, revision: int | None = None
+    ) -> PolicyVersion:
+        await policies_lock(db, publish=True)
+        current = await read_policy(db)
+        if body.base_revision != current.revision:
+            raise HTTPException(409, "调用策略已发生变化，请重新读取")
+        await validate_references(db, body.policy)
+        previous = current.policy.a_share_provider or a_share_provider
+        source = body.policy.a_share_provider or previous
+        source_keys = {"hithink.financial", "tushare.financial"}
+        blocked = source_keys.intersection(body.policy.disabled_service_keys)
+        if blocked and (
+            source != previous
+            or blocked != source_keys.intersection(current.policy.disabled_service_keys)
+        ):
+            raise HTTPException(422, "请通过 A 股数据源单选切换，不能单独停用来源")
+        if source != previous:
+            running = await db.scalar(
+                select(AgentRun.id)
+                .join(ProviderConfig, registered_provider_join())
+                .where(ProviderConfig.provider == previous, AgentRun.finished_at.is_(None))
+                .limit(1)
+            )
+            if running:
+                raise HTTPException(409, "原 A 股数据源仍有未完成调用，请结束后再切换")
+        routes = (
+            body.policy.routes
+            if "routes" in body.policy.model_fields_set
+            else current.policy.routes
+        )
+        for code, route in routes.items():
+            if code not in scenes or (
+                scenes[code].vision and (route.model == "pro" or route.upgrade_chars)
+            ):
+                raise HTTPException(422, "场景未登记或模型不支持该场景")
+            if (
+                (scenes[code].integration == "pilot" or code in {"PT-003", "PT-004", "PT-010"})
+                and route != current.policy.routes.get(code)
+                and (route.model == "pro" or route.upgrade_chars)
+                and not await loaded_revision(db, "deepseek.pro")
+            ):
+                raise HTTPException(409, "试用场景切换前请先完成 Pro 定价、授权及 Worker 加载")
+        if any(
+            routes.get(code) != current.policy.routes.get(code)
+            for code in ("PT-025", "PT-026", "PT-003", "PT-004", "PT-010")
+        ) and await pending_tasks(db, "deepseek.flash"):
+            raise HTTPException(409, "存在待完成的真实文字处理任务，请稍后修改试用模型分配")
+        policy = body.policy.model_copy(
+            update={
+                "a_share_provider": source,
+                "routes": routes,
+                "paused": False,
+                "disabled_provider_ids": (),
+                "disabled_service_keys": (),
+                "scope": "authorized",
+                "scope_ids": (),
+                "daily_limit": None,
+                "monthly_limit": None,
+            }
+        )
+        version = PolicyVersion(
+            revision=revision if revision is not None else await next_revision(db, current),
+            published_at=datetime.now(UTC),
+            policy=policy,
+            state="published",
+            created_at=datetime.now(UTC),
+            base_revision=current.revision,
+        )
+        value = version.model_dump(mode="json")
+        db.add(Setting(key=f"{HISTORY_PREFIX}{version.revision}", value=value))
+        await db.execute(
+            insert(Setting)
+            .values(key=POLICY_KEY, value=value)
+            .on_conflict_do_update(
+                index_elements=[Setting.key], set_={"value": value, "updated_at": func.now()}
+            )
+        )
+        db.add(
+            AuditLog(
+                actor="local",
+                operation="external_services.policy_published",
+                changes={
+                    "revision": version.revision,
+                    "base_revision": current.revision,
+                    "policy": policy.model_dump(mode="json"),
+                },
+            )
+        )
+        return version
 
     return router

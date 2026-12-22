@@ -3,7 +3,16 @@ from uuid import uuid4
 
 from finintel.db.models import Task, TaskAttempt, TranscriptSegment
 from finintel.runtime.api import _attempt_dto
-from finintel.runtime.task_context import playback_start_ms, result_summary, task_scope
+from finintel.runtime.task_context import (
+    format_summary_text,
+    playback_start_ms,
+    result_summary,
+    summary_from_output,
+    summary_from_view,
+    summary_scope,
+    task_scope,
+    task_sequence,
+)
 
 
 def test_asr_scope_uses_registered_audio_bounds() -> None:
@@ -17,8 +26,9 @@ def test_asr_scope_uses_registered_audio_bounds() -> None:
             }
         },
     )
-    assert task_scope(task) == "音频分片 #12 · 00:24:00–00:24:01"
+    assert task_scope(task) == "分片 #12 · 00:24:00–00:24:01"
     assert playback_start_ms(task, None) == 1440000
+    assert task_sequence(task) == 12
     task.input_manifest = {"semantic_inputs": {"sequence_no": -1}}
     assert task_scope(task) is None
     assert playback_start_ms(task, None) is None
@@ -43,6 +53,113 @@ def test_correction_scope_checks_content_and_reports_actual_edits() -> None:
     assert result_summary(task) == "采纳 0 处校对修改"
     task.result_manifest = {"accepted_edits": "0"}
     assert result_summary(task) is None
+
+
+def test_summary_scope_uses_registered_step_fields() -> None:
+    rebuild = Task(
+        kind="live.summary",
+        input_manifest={"semantic_inputs": {"code": "PT-004", "page": 4, "digest": "hidden"}},
+    )
+    chapter = Task(
+        kind="live.summary",
+        input_manifest={"semantic_inputs": {"code": "PT-010", "page": 2}},
+    )
+    branch = Task(
+        kind="live.summary",
+        input_manifest={"semantic_inputs": {"code": "PT-010", "page": 2, "branch": "abc"}},
+    )
+    edition = Task(
+        kind="live.summary",
+        input_manifest={
+            "semantic_inputs": {
+                "code": "PT-010",
+                "page": 17,
+                "edition": "补充",
+                "compact": False,
+            }
+        },
+    )
+    compact = Task(
+        kind="live.summary",
+        input_manifest={
+            "semantic_inputs": {
+                "code": "PT-010",
+                "page": 17,
+                "edition": "详述",
+                "compact": True,
+            }
+        },
+    )
+    assembled = Task(
+        kind="live.summary",
+        input_manifest={
+            "semantic_inputs": {"code": "PT-010", "page": 17, "assemble_from": "parent"}
+        },
+    )
+    assert task_scope(rebuild) == "重建窗口 #4"
+    assert task_scope(chapter) == "第 2 页 · 分章"
+    assert task_scope(branch) == "第 2 页 · 分章片段"
+    assert task_scope(edition) == "整场 · 补充"
+    assert task_scope(compact) == "整场 · 详述 · 精简"
+    assert task_scope(assembled) == "整场 · 分章汇编"
+    assert summary_scope({"code": "PT-010", "page": -1}) is None
+    assert task_scope(Task(kind="live.summary", input_manifest={"semantic_inputs": {}})) is None
+
+
+def test_summary_output_keeps_display_fields_and_drops_refs() -> None:
+    chapter = summary_from_output(
+        {
+            "title": "办公室相配与表态顾虑的补充",
+            "brief": "办公室宜与身份相称。",
+            "brief_anchor_refs": ["hidden"],
+            "sections": [
+                {
+                    "heading": "要点｜办公室相配",
+                    "text": "办公室不必金碧辉煌。",
+                    "anchor_refs": ["hidden"],
+                    "kind": "creator_statement",
+                }
+            ],
+            "limitations": ["未做事实核查"],
+        }
+    )
+    assert chapter is not None
+    title, brief, sections = chapter
+    assert title == "办公室相配与表态顾虑的补充"
+    assert brief == "办公室宜与身份相称。"
+    assert [section.model_dump() for section in sections] == [
+        {"heading": "要点｜办公室相配", "text": "办公室不必金碧辉煌。"}
+    ]
+    assert "hidden" not in format_summary_text(title, brief, sections)
+    rebuild = summary_from_output(
+        {
+            "entries": [
+                {
+                    "heading": "酒店直播布置与网友指点",
+                    "summary": "主播谈酒店房间灯光。",
+                    "anchor_refs": ["hidden"],
+                }
+            ],
+            "coverage_notes": [],
+        }
+    )
+    assert rebuild is not None
+    assert rebuild[0] == "重建 1 个主题"
+    assert rebuild[2][0].heading == "酒店直播布置与网友指点"
+    content = uuid4()
+    published = summary_from_view(
+        {
+            "content_id": str(content),
+            "title": "稳定市场看平衡，入市先学习",
+            "brief": {"heading": "主题摘要", "text": "主播认为稳定市场需平衡。"},
+            "sections": [{"heading": "结论｜平衡为要", "text": "当日盘面整体偏强。"}],
+        },
+        content,
+    )
+    assert published is not None
+    assert published[1] == "主播认为稳定市场需平衡。"
+    assert summary_from_view({"content_id": str(uuid4()), "title": "其他场次"}, content) is None
+    assert summary_from_output({"anchor_refs": ["hidden"]}) is None
 
 
 def test_attempt_duration_needs_ordered_recorded_timestamps() -> None:

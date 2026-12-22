@@ -313,14 +313,15 @@ function PromptEditor({
     working.body !== version.body;
   const saveButton = (
     <Button
-      variant="primary"
       loading={save.isPending}
       disabled={!canSave}
+      aria-label="保存草稿"
       aria-keyshortcuts="Control+s Meta+s"
       title="保存草稿（Ctrl / ⌘ + S）"
       onClick={() => working && save.mutate(working)}
     >
-      <Save /> 保存草稿
+      <Save />
+      <span className="hidden @sm:inline">保存草稿</span>
     </Button>
   );
   const feedback = (
@@ -413,10 +414,26 @@ function PromptEditor({
               {integrations[template.integration]}
               {livePurpose[template.key] && (
                 <span className="ml-2">{livePurpose[template.key]}</span>
-              )}
+              )}{" "}
+              <span className="@max-md:hidden"> 修改正文后先保存草稿，评测通过后再发布。</span>
             </p>
+            {working ? (
+              <p role="status" className="text-xs text-warning @max-md:hidden">
+                当前有未保存修改，保存后才会写入草稿版本。
+              </p>
+            ) : version.state === "draft" ? (
+              <p role="status" className="text-xs text-secondary @max-md:hidden">
+                草稿 V{version.revision} 已保存，发布前不影响已发布版本。
+              </p>
+            ) : (
+              <p className="text-xs text-secondary @max-md:hidden">
+                {version.state === "published"
+                  ? `当前编辑基线为已发布 V${version.revision}。`
+                  : `当前为${labels[version.state]} V${version.revision}。`}
+              </p>
+            )}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 flex-wrap items-center gap-1">
             <PromptModelSettings templateKey={template.key} />
             <ModelSheet template={template} version={version} />
             <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
@@ -442,8 +459,8 @@ function PromptEditor({
                 />
               )}
             </Dialog>
+            {saveButton}
           </div>
-          {view !== "editor" && working && saveButton}
         </div>
         <ContentTabs
           className="grid grid-cols-5 border-b border-border p-1.5 @xl:flex @xl:p-2"
@@ -551,7 +568,6 @@ function PromptEditor({
                   放弃修改
                 </Button>
               )}
-              {saveButton}
             </div>
           </PromptTextEditor>
         </div>

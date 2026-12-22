@@ -199,13 +199,23 @@ class TaskCorrectionEdit(BaseModel):
     reason: str
 
 
+class TaskResultSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    heading: str
+    text: str
+
+
 class TaskResultDetail(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    version_id: uuid.UUID
+    version_id: uuid.UUID | None
     text: str
     source_text: str | None
     edits: list[TaskCorrectionEdit] | None
+    title: str | None = None
+    brief: str | None = None
+    sections: list[TaskResultSection] | None = None
 
 
 class TaskBill(BaseModel):
@@ -227,6 +237,7 @@ class TaskContext(BaseModel):
     platform: Literal["bilibili", "douyin"] | None = None
     live_session_id: uuid.UUID | None = None
     scope: str | None = None
+    sequence: int | None = Field(default=None, ge=0)
     playback_start_ms: int | None = Field(default=None, ge=0)
     result_summary: str | None = None
     result_preview: str | None = None

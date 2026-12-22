@@ -57,35 +57,76 @@ creator = {
     "created_at": "2026-12-21T00:00:00Z",
     "revision": 1,
 }
+published_id = "00000000-0000-4000-8000-000000000091"
+published = {
+    **initial,
+    "id": published_id,
+    "revision": 1,
+    "state": "published",
+    "created_at": "2026-12-21T00:00:00Z",
+    "published_at": "2026-12-21T00:00:00Z",
+}
+published_info = {
+    "id": published_id,
+    "creator_id": None,
+    "base_version_id": None,
+    "revision": 1,
+    "state": "published",
+    "created_at": "2026-12-21T00:00:00Z",
+    "published_at": "2026-12-21T00:00:00Z",
+}
+draft_id = "00000000-0000-4000-8000-000000000092"
+draft = {
+    **published,
+    "id": draft_id,
+    "base_version_id": published_id,
+    "revision": 2,
+    "state": "draft",
+    "published_at": None,
+    "terms": [
+        *published["terms"],
+        {"term": "草稿词条", "cues": [], "approved_aliases": []},
+    ],
+}
+draft_info = {
+    "id": draft_id,
+    "creator_id": None,
+    "base_version_id": published_id,
+    "revision": 2,
+    "state": "draft",
+    "created_at": "2026-12-21T01:00:00Z",
+    "published_at": None,
+}
 
 
 def check_scope(page) -> None:
-    scope = page.get_by_role("group", name="词库范围")
-    dedicated = scope.get_by_role("button", name="博主专用")
-    expect(scope).to_be_in_viewport()
-    expect(scope.get_by_role("button", name="全局词库")).to_have_attribute(
+    directory = page.get_by_role("complementary", name="词库目录")
+    expect(directory).to_be_in_viewport()
+    toggle = directory.get_by_role("button", name="词库目录")
+    if toggle.is_visible():
+        toggle.click()
+    expect(directory.get_by_role("button", name="全局词库")).to_have_attribute(
         "aria-pressed", "true"
     )
-    dedicated.click()
-    dialog = page.get_by_role("dialog", name="选择博主")
-    search = dialog.get_by_role("textbox", name="搜索博主")
-    expect(search).to_be_focused()
+    search = directory.get_by_role("textbox", name="搜索词库")
     search.fill("海风")
-    row = dialog.get_by_role("button", name=creator["name"])
+    row = directory.get_by_role("button", name=creator["name"])
     expect(row).to_be_in_viewport()
-    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert directory.evaluate("el => el.scrollWidth <= el.clientWidth")
     row.click()
     expect(page.get_by_text("博主词条", exact=True)).to_be_visible()
-    expect(dedicated).to_have_attribute("aria-pressed", "true")
-    expect(dedicated).to_contain_text(creator["name"])
-    assert scope.evaluate("el => el.scrollWidth <= el.clientWidth")
+    expect(page).to_have_url("https://glossary.invalid/glossary")
+    if toggle.is_visible():
+        toggle.click()
+    expect(row).to_have_attribute("aria-pressed", "true")
+    assert directory.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    dedicated.click()
-    expect(row).to_have_attribute("aria-current", "true")
-    page.keyboard.press("Escape")
-    expect(dedicated).to_be_focused()
-    scope.get_by_role("button", name="全局词库").click()
+    search.fill("")
+    if toggle.is_visible() and not directory.get_by_role("button", name="全局词库").is_visible():
+        toggle.click()
+    directory.get_by_role("button", name="全局词库").click()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
+    expect(page).to_have_url("https://glossary.invalid/glossary")
 
 
 def check_dialog_title(dialog, name: str) -> None:
@@ -121,11 +162,12 @@ def verify(browser, width: int, height: int) -> None:
         f"/api/v1/creators/{creator['id']}": creator,
         "/api/v1/live-sessions": {"items": [], "total_count": 0, "next_cursor": None},
         "/api/v1/tasks": {"items": [], "total_count": 0, "next_cursor": None},
-        "/api/v1/glossary": initial,
-        "/api/v1/glossary/versions": {"items": []},
+        "/api/v1/glossary": published,
+        "/api/v1/glossary/versions": {"items": [draft_info, published_info]},
         "/api/v1/live-monitors": {"items": []},
         **CONFIG_STATUS_API,
     }
+    discarded = {"value": False}
     errors = []
 
     def intercept(route):
@@ -151,6 +193,23 @@ def verify(browser, width: int, height: int) -> None:
                     "terms": [{"term": "博主词条", "cues": [], "approved_aliases": []}],
                 }
             )
+        elif path == f"/api/v1/glossary/versions/{published_id}":
+            route.fulfill(json=published)
+        elif path == f"/api/v1/glossary/versions/{draft_id}":
+            route.fulfill(json={**draft, "state": "discarded"} if discarded["value"] else draft)
+        elif (
+            path == f"/api/v1/glossary/versions/{draft_id}/discard"
+            and route.request.method == "POST"
+        ):
+            discarded["value"] = True
+            route.fulfill(json={"ok": True})
+        elif path == "/api/v1/glossary/versions":
+            items = (
+                [{**draft_info, "state": "discarded"}, published_info]
+                if discarded["value"]
+                else [draft_info, published_info]
+            )
+            route.fulfill(json={"items": items})
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
@@ -169,6 +228,41 @@ def verify(browser, width: int, height: int) -> None:
     expect(page.get_by_role("heading", name="财经词库", exact=True)).to_be_visible()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
     check_scope(page)
+    page.get_by_role("button", name="版本历史").click()
+    history = page.get_by_role("dialog", name="版本历史")
+    expect(history).to_be_visible()
+    check_dialog_title(history, "版本历史")
+    history.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    sheet = history.bounding_box()
+    assert sheet is not None
+    assert abs(sheet["x"] + sheet["width"] - width) < 1, sheet
+    assert abs(sheet["width"] - min(width - 16, 440)) < 1, sheet
+    version = history.get_by_role("button", name="已发布 V1")
+    expect(version).to_be_visible()
+    expect(version).to_have_attribute("aria-pressed", "true")
+    expect(history.get_by_role("list", name="版本历史")).to_be_visible()
+    history.get_by_role("button", name="丢弃 V2 草稿").click()
+    confirm = page.get_by_role("dialog", name="丢弃草稿 V2？")
+    expect(confirm).to_be_visible()
+    check_dialog_title(confirm, "丢弃草稿 V2？")
+    confirm.get_by_role("button", name="确认丢弃").click()
+    expect(confirm).to_have_count(0)
+    expect(history.get_by_role("button", name="草稿 V2")).to_have_count(0)
+    history.get_by_role("button", name="已丢弃").click()
+    discarded_row = history.get_by_text("已丢弃 V2")
+    expect(discarded_row).to_be_visible()
+    discarded_row.click()
+    expect(history.get_by_text("草稿词条")).to_be_visible()
+    history.get_by_role("button", name="可用版本").click()
+    version.click()
+    expect(history).to_have_count(0)
+    expect(page.locator("section").get_by_text("未保存草稿")).to_be_visible()
+    expect(page.get_by_text("已载入 V1，保存后可重新发布")).to_be_visible()
+    page.get_by_role("button", name="返回已发布词库").click()
+    discard = page.get_by_role("dialog", name="放弃未保存的编辑？")
+    discard.get_by_role("button", name="放弃编辑").click()
+    expect(discard).to_have_count(0)
+    expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
     if width >= 1440:
         # 切回全局词库后，等待新表头应用实测的工具栏高度再检查滚动位置。
         toolbar_height = page.locator(".list-toolbar").evaluate("el => el.offsetHeight")
@@ -177,6 +271,7 @@ def verify(browser, width: int, height: int) -> None:
     dims = page.evaluate("""() => [innerWidth,document.documentElement.scrollWidth]""")
     assert dims[1] <= dims[0], dims
     edit = page.get_by_role("button", name="编辑 融资融券")
+    edit.scroll_into_view_if_needed()
     expect(edit).to_be_in_viewport()
     page.get_by_role("button", name="新增词条").click()
     dialog = page.get_by_role("dialog")
@@ -234,7 +329,7 @@ def verify(browser, width: int, height: int) -> None:
 
     dialog.get_by_role("button", name="确认", exact=True).click()
     expect(page.get_by_text("测试词", exact=True)).to_be_visible()
-    expect(page.get_by_role("button", name="保存草稿")).to_be_enabled()
+    expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_enabled()
     page.set_viewport_size({"width": width, "height": height})
     expect(dialog).to_have_count(0)
     page.keyboard.press("Control+k")
@@ -258,7 +353,7 @@ def verify(browser, width: int, height: int) -> None:
     assert body.evaluate("el => el.scrollTop === 0")
     assert abs(search.bounding_box()["y"] - before) < 1
     assert not errors, errors
-    print(f"{width}×{height}：词库切换、博主检索、编辑交互、自适应弹窗及内部滚动通过")
+    print(f"{width}×{height}：词库切换、博主检索、编辑交互、版本历史及内部滚动通过")
     context.close()
 
 

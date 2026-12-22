@@ -6,11 +6,15 @@ import {
   Info,
   Radio,
   RotateCcw,
+  Timer,
+  type LucideIcon,
 } from "lucide-react";
 import { PanelHeading } from "../../components/PanelHeader";
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
+import { Button } from "../../components/ui/button";
+import { Spinner } from "../../components/ui/skeleton";
 import {
   Dialog,
   DialogContent,
@@ -95,6 +99,111 @@ function seconds(ms: number | null) {
   return ms === null ? "暂无记录" : `${(ms / 1000).toFixed(3)} 秒`;
 }
 
+const activeRecordingStates = ["STARTING", "RECORDING", "STOPPING", "RETRY_WAIT", "RECONNECT_WAIT"];
+const errorRecordingStates = ["FAILED", "INTERRUPTED", "PERMISSION_REVIEW"];
+const errorStopReasons = [
+  "NETWORK",
+  "TIMEOUT",
+  "STATUS_STALE",
+  "AUTH_UNKNOWN",
+  "AUTH_BLOCKED",
+  "TARGET_CHANGED",
+  "PERMISSION_DENIED",
+  "PRECHECK",
+  "STORAGE",
+  "FAILURE",
+];
+
+function recordingDiagnosticsActive(session: Session, gapPending: boolean) {
+  return (
+    activeRecordingStates.includes(session.recording_state) ||
+    session.recording_validation_state === "PENDING" ||
+    gapPending
+  );
+}
+
+function recordingDiagnosticsError(session: Session) {
+  const stopped = !["RECORDING", "STARTING", "STOPPING"].includes(session.recording_state);
+  const reason = session.recording_stop_reason;
+  return (
+    (session.recording_quality?.verified_gap_count ?? 0) > 0 ||
+    errorRecordingStates.includes(session.recording_state) ||
+    !!session.recording_quality?.stop_error ||
+    session.recording_validation_state === "PARTIAL" ||
+    (stopped && !!reason && errorStopReasons.includes(reason))
+  );
+}
+
+function recordingDiagnosticsErrorKey(session: Session) {
+  return JSON.stringify({
+    gaps: session.recording_quality?.verified_gap_count ?? 0,
+    gapMs: session.recording_quality?.verified_gap_ms ?? 0,
+    state: session.recording_state,
+    reason: session.recording_stop_reason ?? null,
+    validation: session.recording_validation_state ?? null,
+    stopError: session.recording_quality?.stop_error ?? null,
+    candidate: session.recording_quality?.last_candidate_failure ?? null,
+  });
+}
+
+function seenRecordingError(sessionId: string, key: string) {
+  try {
+    return sessionStorage.getItem("live-diagnostics-seen:" + sessionId) === key;
+  } catch {
+    return false;
+  }
+}
+
+function rememberRecordingError(sessionId: string, key: string) {
+  try {
+    sessionStorage.setItem("live-diagnostics-seen:" + sessionId, key);
+  } catch {
+    /* 隐私模式仍允许当次关闭提示点 */
+  }
+}
+
+function DiagnosticRows({ rows }: { rows: string[][] }) {
+  return (
+    <dl className="divide-y divide-border">
+      {rows.map(([label, value]) => (
+        <div
+          key={label}
+          className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5"
+        >
+          <dt className="shrink-0 text-secondary">{label}</dt>
+          <dd
+            className={cn(
+              "min-w-0 break-words text-right",
+              value === "暂无记录" ? "text-muted" : "font-medium",
+            )}
+          >
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function DiagnosticCard({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: LucideIcon;
+  children: ReactNode;
+}) {
+  return (
+    <section className="surface-panel min-w-0 px-3 sm:px-4">
+      <PanelHeading as="h3" icon={icon} className="pt-3 sm:pt-4">
+        {title}
+      </PanelHeading>
+      {children}
+    </section>
+  );
+}
+
 export function RecordingDiagnostics({
   session: s,
   gapPending,
@@ -103,6 +212,13 @@ export function RecordingDiagnostics({
   gapPending: boolean;
 }) {
   const [manual, setManual] = useState<string | null>(null);
+  const active = recordingDiagnosticsActive(s, gapPending);
+  const error = recordingDiagnosticsError(s);
+  const errorKey = recordingDiagnosticsErrorKey(s);
+  const [seenError, setSeenError] = useState(() => seenRecordingError(s.id, errorKey));
+  useEffect(() => {
+    setSeenError(seenRecordingError(s.id, errorKey));
+  }, [s.id, errorKey]);
   const q = s.recording_quality;
   const reason = s.recording_stop_reason;
   const stopped = !["RECORDING", "STARTING", "STOPPING"].includes(s.recording_state);
@@ -142,13 +258,42 @@ export function RecordingDiagnostics({
     input > (span ?? s.recorded_ms);
   const shown = raw ? input : span;
   const hasSpan = showsRecordedDuration(s) && shown !== undefined && shown > s.recorded_ms;
-  if (!hasSpan && !q && !rows.length && !s.analysis_progress) return null;
+  if (!hasSpan && !q && !rows.length) return null;
   return (
     <>
-      <Dialog>
-        <DialogTrigger className="inline-flex items-center gap-1 rounded py-1 hover:text-accent">
-          <Activity aria-hidden className="size-3.5" />
-          录制诊断
+      <Dialog
+        onOpenChange={(open) => {
+          if (open && error) {
+            rememberRecordingError(s.id, errorKey);
+            setSeenError(true);
+          }
+        }}
+      >
+        <DialogTrigger asChild>
+          <Button
+            title={active ? "本场录制或核验进行中，查看录制诊断" : "查看录制核验与取流记录"}
+            aria-label="录制诊断"
+            className="relative @max-[32rem]:size-8 @max-[32rem]:px-0"
+          >
+            {active ? (
+              <>
+                <Activity aria-hidden className="@max-[32rem]:hidden" />
+                <span data-testid="diagnostics-active">
+                  <Spinner className="text-accent" />
+                </span>
+              </>
+            ) : (
+              <Activity aria-hidden />
+            )}
+            <span className="@max-[32rem]:sr-only">录制诊断</span>
+            {error && !seenError && (
+              <span
+                aria-hidden
+                className="size-1.5 rounded-full bg-danger @max-[32rem]:absolute @max-[32rem]:top-1 @max-[32rem]:right-1"
+                data-testid="diagnostics-error"
+              />
+            )}
+          </Button>
         </DialogTrigger>
         <DialogContent variant="detail" className="text-sm tabular-nums">
           <DialogHeader className="flex items-center gap-2 pr-14 pl-4 sm:pl-5">
@@ -225,6 +370,10 @@ function DiagnosticReport({
       : "时间轴跨度";
   const spanValue = span === null ? "" : raw ? "约" + offset(span) : offset(span, true);
   const durationValue = s.recorded_ms > 0 ? offset(s.recorded_ms, true) : "";
+  const durationRows = [
+    ...(durationValue ? [["已录时长", durationValue]] : []),
+    ...(spanValue ? [[spanLabel, spanValue]] : []),
+  ];
   const groups = q
     ? [
         {
@@ -246,22 +395,6 @@ function DiagnosticReport({
         },
       ]
     : [];
-
-  const progress = s.analysis_progress;
-  if (progress) {
-    const percent = (bps: number | null) =>
-      bps === null ? "暂无数据" : (bps / 100).toFixed(2) + "%";
-    groups.unshift({
-      title: "已登记媒体覆盖率",
-      icon: Activity,
-      rows: [
-        ["音频覆盖", percent(progress.audio_bps)],
-        ["转写覆盖", percent(progress.transcript_bps)],
-        ["校对覆盖", percent(progress.correction_bps)],
-        ["时间轴引用覆盖", percent(progress.timeline_bps)],
-      ],
-    });
-  }
 
   function report() {
     return [
@@ -285,7 +418,7 @@ function DiagnosticReport({
         role="region"
         className="space-y-4 p-4 focus-visible:-outline-offset-2 sm:p-5"
       >
-        <div className="space-y-3 rounded-lg border bg-surface-muted/60 p-3 sm:p-4">
+        <section className="surface-panel space-y-2 p-3 sm:p-4">
           <div className="flex items-start gap-2">
             <Icon
               aria-hidden
@@ -295,64 +428,39 @@ function DiagnosticReport({
               )}
             />
             <div>
-              <p className={cn("font-semibold", gap && "text-warning")}>{result}</p>
+              <p className={cn("text-sm font-semibold", gap && "text-warning")}>{result}</p>
               {note && <p className="mt-1 text-xs leading-5 text-secondary">{note}</p>}
             </div>
           </div>
           {run && <p className="pl-6 text-xs text-secondary">{run}</p>}
-        </div>
-        {(durationValue || spanValue) && (
-          <dl className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-            {durationValue && (
-              <div className="min-w-0 rounded-lg border px-3 py-2">
-                <dt className="text-xs text-secondary">已录时长</dt>
-                <dd className="mt-1 text-base font-semibold">{durationValue}</dd>
-              </div>
+        </section>
+        {durationRows.length > 0 && (
+          <DiagnosticCard title="时长" icon={Timer}>
+            {durationRows.length === 2 ? (
+              <dl className="grid grid-cols-1 gap-3 py-3 min-[360px]:grid-cols-2">
+                {durationRows.map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-xs text-secondary">{label}</dt>
+                    <dd className="mt-1 text-base font-semibold">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <DiagnosticRows rows={durationRows} />
             )}
-            {spanValue && (
-              <div className="min-w-0 rounded-lg border px-3 py-2">
-                <dt className="text-xs text-secondary">{spanLabel}</dt>
-                <dd className="mt-1 text-base font-semibold">{spanValue}</dd>
-              </div>
-            )}
-          </dl>
+          </DiagnosticCard>
         )}
         {rows.length > 0 && (
-          <section className="space-y-1">
-            <PanelHeading as="h3" icon={ClipboardList}>
-              录制结果与核验
-            </PanelHeading>
-            <dl className="divide-y rounded-lg border px-3">
-              {rows.map(([label, value]) => (
-                <div
-                  key={label}
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5"
-                >
-                  <dt className="shrink-0 text-secondary">{label}</dt>
-                  <dd className="min-w-0 break-words font-medium">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
+          <DiagnosticCard title="录制结果与核验" icon={ClipboardList}>
+            <DiagnosticRows rows={rows} />
+          </DiagnosticCard>
         )}
         {groups.length > 0 && (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             {groups.map(({ title, icon, rows }) => (
-              <section key={title} className="min-w-0 rounded-lg border p-3">
-                <PanelHeading as="h3" icon={icon} className="mb-1">
-                  {title}
-                </PanelHeading>
-                <dl className="divide-y">
-                  {rows.map(([label, value]) => (
-                    <div key={label} className="flex flex-wrap justify-between gap-x-3 py-2">
-                      <dt className="text-secondary">{label}</dt>
-                      <dd className={value === "暂无记录" ? "text-muted" : "font-medium"}>
-                        {value}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
+              <DiagnosticCard key={title} title={title} icon={icon}>
+                <DiagnosticRows rows={rows} />
+              </DiagnosticCard>
             ))}
           </div>
         )}

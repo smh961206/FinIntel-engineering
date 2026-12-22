@@ -13,6 +13,7 @@ const usageRow: ApiSchemas["ExternalServiceUsage"] = {
   model_id: "deepseek-tools-asr",
   task_id: taskId,
   task_kind: "live_segment.asr",
+  content_title: "盘后复盘",
   creator_name: "测试博主",
   state: "settled",
   estimated_amount: "0.01",
@@ -44,6 +45,7 @@ it("调用账单独立展示入账汇总和调用记录，支持筛选、分页�
     published: {
       revision: 0,
       published_at: null,
+      state: "published",
       policy: {
         paused: false,
         disabled_provider_ids: [],
@@ -104,13 +106,14 @@ it("调用账单独立展示入账汇总和调用记录，支持筛选、分页�
   expect(bills.getByText("0.00")).toBeVisible();
   expect(bills.getByText("9.70845380")).toBeVisible();
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
-  expect(screen.getAllByRole("link", { name: "直播音频转写" })[0]).toHaveAttribute(
+  expect(screen.getAllByRole("link", { name: /转写/ })[0]).toHaveAttribute(
     "href",
     `/tasks/${taskId}`,
   );
+  expect(screen.getAllByText("盘后复盘 · 测试博主")[0]).toBeVisible();
   await user.click(screen.getByRole("button", { name: "下一页" }));
   await user.click(await screen.findByRole("button", { name: "重试加载" }));
-  expect(await screen.findByText(/历史记录/)).toBeVisible();
+  expect((await screen.findAllByText(/历史记录/)).length).toBeGreaterThan(0);
   await user.selectOptions(screen.getByLabelText("任务类型"), "live_segment.asr");
   expect(await screen.findByText("共 1 笔")).toBeVisible();
   expect(requests.at(-1)?.has("cursor")).toBe(false);
@@ -152,6 +155,7 @@ it("旧调用账单锚点跳转到独立账单页", async () => {
         published: {
           revision: 0,
           published_at: null,
+          state: "published",
           policy: {
             paused: false,
             disabled_provider_ids: [],

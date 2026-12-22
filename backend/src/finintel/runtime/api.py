@@ -135,15 +135,23 @@ def build_task_router(
         kind: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
         kinds: Annotated[str | None, Query(min_length=1, max_length=800)] = None,
         q: Annotated[str | None, Query(max_length=200)] = None,
+        live_session_id: uuid.UUID | None = None,
+        unrecovered: bool = False,
+        sequence: Annotated[int | None, Query(ge=0)] = None,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         cursor: str | None = None,
     ) -> TaskPage:
+        if sequence is not None and live_session_id is None:
+            raise InvalidTaskInput("分片筛选需要指定直播场次。")
         rows, next_cursor, total = await runtime.list_tasks(
             state=state,
             states=_parse_task_states(states),
             kind=kind,
             kinds=_parse_task_kinds(kinds),
             q=q,
+            live_session_id=live_session_id,
+            unrecovered=unrecovered,
+            sequence=sequence,
             limit=limit,
             cursor=cursor,
         )

@@ -37,7 +37,7 @@ it("区分总结任务失败与等待，提供真实任务链接和回看入口"
   expect(screen.queryByRole("link")).toBeNull();
 });
 
-it("关场后补读任务状态，诊断区分已登记媒体和主题覆盖", async () => {
+it("关场后补读任务状态，录制诊断不再展示覆盖率", async () => {
   const session: ApiSchemas["LiveSession"] = {
     id: "live",
     content_id: "content",
@@ -59,8 +59,9 @@ it("关场后补读任务状态，诊断区分已登记媒体和主题覆盖", a
   expect(liveDetailInterval(session)).toBe(30000);
   render(<RecordingDiagnostics session={session} gapPending={false} />);
   await userEvent.setup().click(screen.getByRole("button", { name: "录制诊断" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("时间轴引用覆盖71.21%");
-  expect(screen.getAllByText("99.99%")).toHaveLength(3);
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("已登记媒体覆盖率");
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("主题时间轴引用覆盖");
+  expect(screen.queryByText("99.99%")).toBeNull();
 });
 
 it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE"] as const)(

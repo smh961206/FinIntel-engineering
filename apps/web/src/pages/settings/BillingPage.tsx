@@ -82,14 +82,22 @@ function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
 
 function TaskCell({ item }: { item: ServiceUsage }) {
   const label = taskLabel(item.task_kind);
+  const subject = [item.content_title, item.creator_name].filter(Boolean).join(" · ");
+  const summary = [label, subject].filter(Boolean).join(" · ");
   if (item.task_id) {
     return (
       <Link
         to={`/tasks/${item.task_id}`}
-        title={item.task_id}
-        className="font-medium text-accent hover:underline focus-visible:outline-accent"
+        title={[summary || "查看任务", item.task_id].join(" · ")}
+        className="block min-w-0 hover:underline focus-visible:outline-accent"
       >
-        {label ?? "查看任务"}
+        <span className="block truncate font-medium text-accent">{label ?? "查看任务"}</span>
+        {subject ? (
+          <span className="mt-0.5 block truncate text-xs text-secondary">{subject}</span>
+        ) : null}
+        <span className="mt-0.5 block truncate font-mono text-xs tabular-nums text-muted">
+          #{item.task_id.slice(0, 8)}
+        </span>
       </Link>
     );
   }
@@ -146,7 +154,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         <div className="grid min-w-0 gap-2 @2xl:flex @2xl:items-center">
           <SearchInput
             label="搜索调用记录"
-            placeholder="搜索服务、模型、任务或博主"
+            placeholder="搜索服务、模型、任务、直播标题或博主"
             maxLength={120}
             value={search}
             onChange={(value) => setFilters({ ...filters, search: value })}

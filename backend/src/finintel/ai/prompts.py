@@ -118,6 +118,8 @@ class PromptSeedImporter:
                     uow.session.add(template_row)
                     await uow.session.flush()
                     created_templates += 1
+                elif template_row.name != name:
+                    template_row.name = name
                 existing_count = int(
                     await uow.session.scalar(
                         select(func.count())

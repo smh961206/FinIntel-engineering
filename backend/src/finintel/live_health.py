@@ -1,34 +1,199 @@
 """按场次和阶段汇总任务，历史失败和当前状态独立展示。"""
 
+from __future__ import annotations
+
 import re
+from datetime import datetime
+from typing import Any
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel
-from sqlalchemy import func, select
+from pydantic import AwareDatetime, BaseModel, Field
+from sqlalchemy import String, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
 
-from finintel.db.models import Task, TaskAttempt
+from finintel.db.models import Task, TaskAttempt, TranscriptSegment
 from finintel.runtime.states import TASK_TERMINAL_STATES
 
+WINDOW_SIZE = 6
+
+
+def task_sequence_clause(sequence: int) -> ColumnElement[bool]:
+    """本场任务是否属于该转写分片，或覆盖该分片的分段窗口。"""
+    inputs = Task.input_manifest["semantic_inputs"]
+    segment_ids = (
+        select(cast(TranscriptSegment.id, String))
+        .where(
+            TranscriptSegment.content_id == Task.content_id,
+            TranscriptSegment.sequence_no == sequence,
+        )
+        .correlate(Task)
+    )
+    return or_(
+        and_(
+            Task.kind == "live_segment.asr",
+            inputs["sequence_no"].as_integer() == sequence,
+        ),
+        and_(
+            Task.kind.in_(("live_segment.correct", "live_segment.classify_entities")),
+            or_(
+                inputs["segment_id"].astext.in_(segment_ids),
+                inputs["correction"]["segment_id"].astext.in_(segment_ids),
+                inputs["sample"]["segment_id"].astext.in_(segment_ids),
+            ),
+        ),
+        and_(
+            Task.kind == "transcript.reading_layout",
+            inputs["window"].as_integer() == sequence // WINDOW_SIZE,
+        ),
+    )
+
+
 LABELS = {
-    "live_segment.asr": "转写",
-    "live_segment.correct": "校对",
+    "live_segment.asr": "直播转写",
+    "live_segment.correct": "逐字稿校对",
     "transcript.reading_layout": "语义分段",
-    "live.topics": "时间轴",
-    "live.summary": "整场总结",
+    "timeline.delta": "主题时间轴更新",
+    "live.topics": "实时主题时间轴",
+    "live.summary": "下播整场总结",
 }
+ISSUE_LIMIT = 8
+FAILED_STATES = ("FAILED", "PARTIAL_SUCCESS")
+SUCCESS_STATES = ("SUCCESS", "PARTIAL_SUCCESS")
+
+
+class StageIssue(BaseModel):
+    task_id: UUID
+    state: str
+    reason: str | None
+    sequence: int | None = None
+    start_ms: int | None = None
+    end_ms: int | None = None
+    scope: str | None = None
 
 
 class StageHealth(BaseModel):
+    kind: str
     stage: str
     pending: int
     running: int
     failures: int
+    unrecovered_failures: int = 0
     retries: int
     last_at: AwareDatetime
     last_error: str | None
     last_task_id: UUID
     state: str
+    issues: list[StageIssue] = Field(default_factory=list)
+
+
+def unrecovered_failure_clause() -> ColumnElement[bool]:
+    """失败任务若已被同范围后续成功覆盖，则不再视为当前未恢复异常。"""
+    later = aliased(Task)
+    recovered = (
+        select(later.id)
+        .where(
+            later.content_id == Task.content_id,
+            later.kind == Task.kind,
+            later.state.in_(SUCCESS_STATES),
+            later.created_at > Task.created_at,
+            or_(
+                later.input_manifest["scope_key"].astext == Task.input_manifest["scope_key"].astext,
+                Task.kind == "live.summary",
+            ),
+        )
+        .correlate(Task)
+        .exists()
+    )
+    return or_(Task.state.not_in(FAILED_STATES), ~recovered)
+
+
+def _mapping(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _number(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _scope_key(manifest: dict[str, Any]) -> str | None:
+    value = manifest.get("scope_key")
+    return value if isinstance(value, str) and value else None
+
+
+def _offset(ms: int) -> str:
+    hours, remainder = divmod(ms // 1000, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    fraction = f".{ms % 1000:03d}" if ms % 1000 else ""
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}{fraction}"
+
+
+def _reason(value: str | None, state: str) -> str:
+    return value if value and re.fullmatch("[A-Z][A-Z0-9_]{1,63}", value) else state
+
+
+def issue_from_task(
+    *,
+    kind: str,
+    task_id: UUID,
+    state: str,
+    reason: str | None,
+    manifest: dict[str, Any],
+    segments: dict[UUID, tuple[int, int, int]],
+) -> StageIssue:
+    inputs = _mapping(manifest.get("semantic_inputs"))
+    sequence = _number(inputs.get("sequence_no"))
+    start = _number(inputs.get("start_ms"))
+    end = _number(inputs.get("end_ms"))
+    audio = _mapping(inputs.get("audio"))
+    if start is None:
+        start = _number(audio.get("start_ms"))
+    samples = _number(audio.get("sample_count"))
+    if start is not None and end is None and samples:
+        end = start + (samples + 15) // 16
+    if kind == "live_segment.correct":
+        segment_id = inputs.get("segment_id")
+        try:
+            key = UUID(segment_id) if isinstance(segment_id, str) else None
+        except ValueError:
+            key = None
+        if key and key in segments:
+            sequence, start, end = segments[key]
+    if kind == "transcript.reading_layout":
+        window = _number(inputs.get("window"))
+        if window is not None:
+            sequence = window * WINDOW_SIZE
+    scope = None
+    if sequence is not None and start is not None and end is not None:
+        scope = f"分片 #{sequence} · {_offset(start)}–{_offset(end)}"
+    elif sequence is not None:
+        scope = f"分片 #{sequence}"
+    elif kind == "transcript.reading_layout" and _number(inputs.get("window")) is not None:
+        scope = f"逐字稿处理窗口 #{inputs['window']}"
+    return StageIssue(
+        task_id=task_id,
+        state=state,
+        reason=_reason(reason, state) if reason or state else None,
+        sequence=sequence,
+        start_ms=start,
+        end_ms=end,
+        scope=scope,
+    )
+
+
+def _recovered(
+    kind: str,
+    created_at: datetime,
+    scope_key: str | None,
+    successes: list[tuple[str, datetime, str | None]],
+) -> bool:
+    for success_kind, success_at, success_scope in successes:
+        if success_kind != kind or success_at <= created_at:
+            continue
+        if kind == "live.summary" or (scope_key and success_scope == scope_key):
+            return True
+    return False
 
 
 async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
@@ -40,35 +205,79 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
         .subquery()
     )
     q = (
-        select(Task.kind, Task.state, Task.id, Task.updated_at, Task.control_reason, attempts.c.n)
+        select(
+            Task.kind,
+            Task.state,
+            Task.id,
+            Task.updated_at,
+            Task.created_at,
+            Task.control_reason,
+            Task.input_manifest,
+            attempts.c.n,
+        )
         .outerjoin(attempts, Task.id == attempts.c.task_id)
         .where(Task.content_id == content, Task.kind.in_(LABELS.keys()))
         .order_by(Task.updated_at.desc(), Task.id.desc())
     )
+    rows = list(await db.execute(q))
+    segments = {
+        key: (sequence, start, end)
+        for key, sequence, start, end in await db.execute(
+            select(
+                TranscriptSegment.id,
+                TranscriptSegment.sequence_no,
+                TranscriptSegment.start_ms,
+                TranscriptSegment.end_ms,
+            ).where(TranscriptSegment.content_id == content)
+        )
+    }
+    successes = [
+        (kind, created, _scope_key(_mapping(manifest)))
+        for kind, state, _key, _updated, created, _reason, manifest, _count in rows
+        if state in SUCCESS_STATES
+    ]
     stats: dict[str, StageHealth] = {}
-    for kind, state, key, updated, reason, count in await db.execute(q):
+    pending_issues: dict[str, list[StageIssue]] = {}
+    for kind, state, key, updated, created, reason, manifest, count in rows:
         if kind not in stats:
             stats[kind] = StageHealth(
+                kind=kind,
                 stage=LABELS[kind],
                 pending=0,
                 running=0,
                 failures=0,
+                unrecovered_failures=0,
                 retries=0,
                 last_at=updated,
                 last_error=None,
                 last_task_id=key,
                 state=state,
             )
+            pending_issues[kind] = []
         row = stats[kind]
         if state == "RUNNING":
             row.running += 1
         elif state not in TASK_TERMINAL_STATES:
             row.pending += 1
-        elif state in ("FAILED", "PARTIAL_SUCCESS"):
+        elif state in FAILED_STATES:
             if not row.failures:
-                row.last_error = (
-                    reason if reason and re.fullmatch("[A-Z][A-Z0-9_]{1,63}", reason) else state
-                )
+                row.last_error = _reason(reason, state)
             row.failures += 1
+            recovered = _recovered(kind, created, _scope_key(_mapping(manifest)), successes)
+            if not recovered:
+                row.unrecovered_failures += 1
+                pending_issues[kind].append(
+                    issue_from_task(
+                        kind=kind,
+                        task_id=key,
+                        state=state,
+                        reason=reason,
+                        manifest=_mapping(manifest),
+                        segments=segments,
+                    )
+                )
         row.retries += max(0, (count or 0) - 1)
+    for kind, issues in pending_issues.items():
+        issues.sort(key=lambda item: (item.sequence is None, item.sequence or 0, str(item.task_id)))
+        stats[kind].issues = issues[:ISSUE_LIMIT]
     return [stats[k] for k in LABELS if k in stats]

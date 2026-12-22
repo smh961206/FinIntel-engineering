@@ -668,7 +668,9 @@ class GlossaryVersion(Base):
             postgresql_nulls_not_distinct=True,
         ),
         CheckConstraint("revision > 0", name="ck_glossary_revision_positive"),
-        CheckConstraint("state IN ('draft','published','retired')", name="ck_glossary_state"),
+        CheckConstraint(
+            "state IN ('draft','published','retired','discarded')", name="ck_glossary_state"
+        ),
         Index(
             "uq_glossary_published_scope",
             "creator_id",

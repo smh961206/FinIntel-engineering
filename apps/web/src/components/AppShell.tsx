@@ -35,7 +35,7 @@ import {
 import { Link, useLocation, useNavigate, useOutlet } from "react-router-dom";
 
 import { queryKeys } from "../api/queryKeys";
-import { creatorDetail } from "../api/creators";
+import { creatorDetail, readCreator } from "../api/creators";
 import { getLive } from "../api/live";
 import { getTask } from "../api/tasks";
 import { isProblemError } from "../api/client";
@@ -252,6 +252,7 @@ function AppTabs() {
   const location = useLocation();
   const navigate = useNavigate();
   const tabs = useLayoutStore((state) => state.tabs);
+  const viewStates = useLayoutStore((state) => state.viewStates);
   const moveTab = useLayoutStore((state) => state.moveTab);
   const closeTab = useLayoutStore((state) => state.closeTab);
   const closeOtherTabs = useLayoutStore((state) => state.closeOtherTabs);
@@ -319,6 +320,38 @@ function AppTabs() {
   const creatorByPath = new Map(
     creatorTabs.map((tab, index) => {
       const creator = creatorDetails[index]?.data;
+      return [tab.path, creator?.id === tab.id ? creator : undefined];
+    }),
+  );
+  const glossaryTabs = tabs.flatMap((tab) => {
+    const identity = tabIdentity(tab.path);
+    if (identity !== "/glossary" && !identity.startsWith("/glossary/")) return [];
+    const raw = viewStates[identity]?.values["glossary-owner"];
+    let stored: string | null | undefined;
+    if (raw !== undefined) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        stored = typeof parsed === "string" || parsed === null ? parsed : undefined;
+      } catch {
+        stored = undefined;
+      }
+    }
+    const id = stored ?? /^\/glossary\/([^/]+)$/.exec(identity)?.[1];
+    return id ? [{ path: tab.path, id }] : [];
+  });
+  const glossaryOwners = useQueries({
+    queries: glossaryTabs.map(({ id }) =>
+      queryOptions({
+        queryKey: [...creatorRoot, "glossary-owner", id],
+        queryFn: ({ signal }) => readCreator(id, signal),
+        enabled: (query) => !isProblemError(query.state.error) || query.state.error.status !== 404,
+        refetchOnWindowFocus: false,
+      }),
+    ),
+  });
+  const glossaryByPath = new Map(
+    glossaryTabs.map((tab, index) => {
+      const creator = glossaryOwners[index]?.data;
       return [tab.path, creator?.id === tab.id ? creator : undefined];
     }),
   );
@@ -592,12 +625,15 @@ function AppTabs() {
             const task = taskByPath.get(tab.path);
             const taskText = task && `任务详情 · ${taskTitle(task.kind)}`;
             const taskLabel = task && `${taskText} · #${task.id.slice(0, 8)}`;
+            const glossaryOwner = glossaryByPath.get(tab.path);
+            const glossaryText = glossaryOwner && `财经词库 · ${glossaryOwner.name}`;
             const title =
               liveTitle?.label ??
               creatorTitle ??
               taskLabel ??
+              glossaryText ??
               navigationLabelForPath(tabIdentity(tab.path));
-            const tabText = liveTitle?.text ?? creatorText ?? taskText ?? title;
+            const tabText = liveTitle?.text ?? creatorText ?? taskText ?? glossaryText ?? title;
             return (
               <div
                 key={tabIdentity(tab.path)}

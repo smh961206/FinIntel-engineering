@@ -12,7 +12,7 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000025",
     key: "PT-025",
-    name: "实时财经逐字稿候选校对",
+    name: "逐字稿校对",
     integration: "pilot",
     revision: 1,
     published_version_id: "00000000-0000-4000-8000-000000000125",
@@ -53,18 +53,18 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
             ...template,
             id: "delta",
             key: "PT-003",
-            name: "直播增量时间轴",
+            name: "实时主题时间轴",
             integration: "offline",
           },
           {
             ...template,
             id: "final",
             key: "PT-004",
-            name: "最终时间轴重建",
+            name: "最终时间轴",
             integration: "offline",
           },
           { ...template, revision: draft?.revision ?? 1 },
-          { ...template, id: "layout", key: "PT-026", name: "逐字稿语义句子与段落断点" },
+          { ...template, id: "layout", key: "PT-026", name: "语义分段" },
         ],
         next_cursor: null,
       }),
@@ -131,20 +131,20 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
     "true",
   );
   expect(directory.queryByText(/规划模板|公共规则|知识库问答/)).not.toBeInTheDocument();
-  expect(directory.getByText("直播增量时间轴")).toBeVisible();
-  expect(directory.getByText("逐字稿语义句子与段落断点")).toBeVisible();
+  expect(directory.getByText("实时主题时间轴")).toBeVisible();
+  expect(directory.getByText("语义分段")).toBeVisible();
   await user.click(directory.getByRole("button", { name: /离线接入.*2/ }));
   await user.type(search, "pt-020");
   expect(directory.getByText("未找到匹配模板")).toBeVisible();
   await user.clear(search);
   await user.type(search, "pt-004");
-  expect(directory.getByText("最终时间轴重建")).toBeVisible();
+  expect(directory.getByText("最终时间轴")).toBeVisible();
   await user.clear(search);
-  expect(directory.queryByText("最终时间轴重建")).not.toBeInTheDocument();
+  expect(directory.queryByText("最终时间轴")).not.toBeInTheDocument();
   await user.type(search, "pt-025");
   expect(directory.getByRole("button", { name: template.name })).toHaveAttribute(
     "title",
-    "实时财经逐字稿候选校对（PT-025）",
+    "逐字稿校对（PT-025）",
   );
   expect(directory.queryByText(/PT-/)).not.toBeInTheDocument();
   expect(directory.queryByRole("button", { name: planned.name })).not.toBeInTheDocument();
@@ -181,7 +181,7 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
   await user.click(screen.getByRole("button", { name: "提示词正文" }));
   await user.type(screen.getByRole("textbox", { name: "修改说明" }), "加强术语");
   await user.click(screen.getByRole("button", { name: /受控试用/ }));
-  await user.click(screen.getByRole("button", { name: "逐字稿语义句子与段落断点" }));
+  await user.click(screen.getByRole("button", { name: "语义分段" }));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "继续编辑" }));
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("新的校对指令");
@@ -230,7 +230,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000020",
     key: "PT-010",
-    name: "直播完整总结",
+    name: "下播整场总结",
     integration: "offline",
     revision: 2,
     published_version_id: "00000000-0000-4000-8000-000000000120",
@@ -397,7 +397,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.paste('{"sections":[]}');
   await user.click(screen.getByRole("button", { name: "开始离线 A/B 校验" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
-  expect(screen.getByText("随发布提交").closest("summary")).toHaveTextContent("直播完整总结");
+  expect(screen.getByText("随发布提交").closest("summary")).toHaveTextContent("下播整场总结");
   expect(screen.getByText("随发布提交").closest("details")).toHaveAttribute("open");
   expect(screen.getAllByRole("link", { name: "查看任务" })[0]).toHaveAttribute(
     "href",
@@ -428,7 +428,7 @@ function withDraft() {
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000025",
     key: "PT-025",
-    name: "实时财经逐字稿候选校对",
+    name: "逐字稿校对",
     integration: "pilot",
     revision: 3,
     published_version_id: "00000000-0000-4000-8000-000000000225",
@@ -583,8 +583,8 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   expect(table.getAllByText("校验通过")).toHaveLength(10);
   expect(screen.getAllByText("PT-025")).toHaveLength(1);
   expect(table.getByText("PT-026")).toBeVisible();
-  expect(table.getAllByText("直播逐字稿校对").length).toBeGreaterThan(0);
-  expect(table.getByText("提示词校对 A/B 评测")).toBeVisible();
+  expect(table.getAllByText("逐字稿校对").length).toBeGreaterThan(0);
+  expect(table.getByText("逐字稿校对 A/B 评测")).toBeVisible();
   expect(table.getByText("未关联任务")).toBeVisible();
   expect(table.getAllByText(/合成流 · 离线测试/).length).toBeGreaterThan(0);
   expect(table.queryByRole("link", { name: "查看任务" })).not.toBeInTheDocument();
@@ -623,7 +623,7 @@ it("旧链接不能打开仅供模拟的问答模板", async () => {
       HttpResponse.json({
         items: [
           { id, key: "PT-020", name: "知识库问答", integration: "offline" },
-          { id: "summary", key: "PT-010", name: "直播完整总结", integration: "offline" },
+          { id: "summary", key: "PT-010", name: "下播整场总结", integration: "offline" },
         ],
         next_cursor: null,
       }),
@@ -633,7 +633,7 @@ it("旧链接不能打开仅供模拟的问答模板", async () => {
   render(<App />);
   expect(await screen.findByText(/该模板不在当前业务目录中/)).toBeVisible();
   expect(screen.queryByText("知识库问答")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "直播完整总结" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "下播整场总结" })).toBeVisible();
 });
 
 it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
@@ -641,7 +641,7 @@ it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000010",
     key: "PT-010",
-    name: "直播完整总结",
+    name: "下播整场总结",
     integration: "pilot",
     revision: 6,
     published_version_id: "00000000-0000-4000-8000-000000000016",
@@ -709,7 +709,7 @@ it("在提示词模板中编辑并保存模型设置", async () => {
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000025",
     key: "PT-025",
-    name: "实时财经逐字稿候选校对",
+    name: "逐字稿校对",
     integration: "pilot",
     revision: 1,
     published_version_id: "00000000-0000-4000-8000-000000000125",
@@ -732,6 +732,7 @@ it("在提示词模板中编辑并保存模型设置", async () => {
   let published: ApiSchemas["ExternalServicePolicyVersion"] = {
     revision: 1,
     published_at: "2026-12-21T00:00:00Z",
+    state: "published",
     policy: {
       paused: false,
       disabled_provider_ids: [],
@@ -788,6 +789,7 @@ it("在提示词模板中编辑并保存模型设置", async () => {
       published = {
         revision: published.revision + 1,
         published_at: "2026-12-22T00:00:00Z",
+        state: "published",
         policy: body.policy,
       };
       return HttpResponse.json(published);
@@ -797,6 +799,10 @@ it("在提示词模板中编辑并保存模型设置", async () => {
   render(<App />);
   await screen.findByRole("textbox", { name: "模板正文" });
   await user.click(screen.getByRole("button", { name: "模型设置" }));
+  const sheet = await screen.findByRole("dialog", { name: "模型设置" });
+  expect(sheet).toBeVisible();
+  expect(await screen.findByLabelText("输出上限（Token）")).toBeVisible();
+  expect(screen.getByText("人工对照评测")).toBeVisible();
   await user.selectOptions(await screen.findByLabelText("默认模型"), "pro");
   await user.selectOptions(screen.getByLabelText("深度思考"), "true");
   await user.click(screen.getByRole("button", { name: "保存设置" }));
@@ -808,7 +814,7 @@ it("目录只有一类模板时直接列出，不显示分组", async () => {
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000025",
     key: "PT-025",
-    name: "实时财经逐字稿候选校对",
+    name: "逐字稿校对",
     integration: "pilot",
     revision: 1,
     published_version_id: "00000000-0000-4000-8000-000000000125",
@@ -833,8 +839,8 @@ it("目录只有一类模板时直接列出，不显示分组", async () => {
       HttpResponse.json({
         items: [
           template,
-          { ...template, id: "layout", key: "PT-026", name: "逐字稿语义句子与段落断点" },
-          { ...template, id: "delta", key: "PT-003", name: "直播增量时间轴" },
+          { ...template, id: "layout", key: "PT-026", name: "语义分段" },
+          { ...template, id: "delta", key: "PT-003", name: "实时主题时间轴" },
         ],
         next_cursor: null,
       }),
@@ -849,6 +855,6 @@ it("目录只有一类模板时直接列出，不显示分组", async () => {
   const directory = within(await screen.findByRole("complementary", { name: "模板目录" }));
   expect(directory.queryByRole("button", { name: /受控试用|离线接入/ })).not.toBeInTheDocument();
   expect(directory.getByRole("button", { name: template.name })).toBeVisible();
-  expect(directory.getByRole("button", { name: "逐字稿语义句子与段落断点" })).toBeVisible();
-  expect(directory.getByRole("button", { name: "直播增量时间轴" })).toBeVisible();
+  expect(directory.getByRole("button", { name: "语义分段" })).toBeVisible();
+  expect(directory.getByRole("button", { name: "实时主题时间轴" })).toBeVisible();
 });

@@ -28,6 +28,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     initial = {
         "revision": 0,
         "published_at": None,
+        "state": "published",
         "policy": {
             "paused": False,
             "disabled_provider_ids": [],
@@ -37,6 +38,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
             "monthly_limit": None,
         },
     }
+    published = dict(initial)
+    history = [published]
+    next_revision = 1
     state = {
         "a_share_provider": "hithink",
         "catalog": [
@@ -48,7 +52,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
                 "capabilities": ["asr"],
                 "model_ids": [],
                 "endpoint": "https://api.deepseek.com/v1/tools/asr",
-                "purpose": "直播与作品音频转写",
+                "purpose": "直播转写与作品音频转写",
                 "credential_fields": ["API Key"],
                 "poc": "POC-04",
                 "qualification": "",
@@ -108,7 +112,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
                 "created_at": "2026-12-21T00:00:00Z",
             }
         ],
-        "published": initial,
+        "published": published,
         "budget": {
             **fixtures["snapshotFixture"]["budget"],
             "revision": 1,
@@ -118,7 +122,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "scenes": [
             {
                 "code": "PT-025",
-                "name": "实时财经逐字稿候选校对",
+                "name": "逐字稿校对",
                 "integration": "pilot",
                 "vision": False,
                 "defaults": {
@@ -138,6 +142,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "model_id": "deepseek-tools-asr",
         "task_id": "00000000-0000-4000-8000-000000000101",
         "task_kind": "live_segment.asr",
+        "content_title": "盘后复盘",
         "creator_name": "测试博主",
         "state": "settled",
         "estimated_amount": "0.01",
@@ -189,7 +194,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
                 "versions": [runtime_version],
             }
         ],
-        "/api/v1/external-services/versions": {"items": [initial]},
     }
     bundle = Path(os.environ.get("FININTEL_UI_BUNDLE", WEB / "dist")).resolve()
     context = browser.new_context(
@@ -201,8 +205,58 @@ def verify(browser: Browser, width: int, height: int) -> None:
     errors: list[str] = []
 
     def intercept(route: Route) -> None:
+        nonlocal published, next_revision
         url = urlsplit(route.request.url)
-        if url.netloc != "settings.invalid" or route.request.method != "GET":
+        if url.netloc != "settings.invalid":
+            route.abort()
+            return
+        if route.request.method == "POST":
+            body = json.loads(route.request.post_data or "{}")
+            if url.path == "/api/v1/external-services/drafts":
+                draft = {
+                    "revision": next_revision,
+                    "published_at": None,
+                    "state": "draft",
+                    "created_at": "2026-12-21T00:00:00Z",
+                    "base_revision": published["revision"],
+                    "policy": body.get("policy", published["policy"]),
+                }
+                next_revision += 1
+                history.append(draft)
+                route.fulfill(json=draft)
+                return
+            if url.path.startswith("/api/v1/external-services/drafts/") and url.path.endswith(
+                "/publish"
+            ):
+                revision = int(url.path.split("/")[-2])
+                draft = next(item for item in history if item["revision"] == revision)
+                published = {
+                    **draft,
+                    "state": "published",
+                    "published_at": "2026-12-21T00:00:00Z",
+                }
+                history[:] = [
+                    published if item["revision"] == revision else item for item in history
+                ]
+                state["published"] = published
+                state["a_share_provider"] = published["policy"].get(
+                    "a_share_provider", state["a_share_provider"]
+                )
+                route.fulfill(json=published)
+                return
+            if url.path.startswith("/api/v1/external-services/drafts/") and url.path.endswith(
+                "/discard"
+            ):
+                revision = int(url.path.split("/")[-2])
+                history[:] = [
+                    {**item, "state": "discarded"} if item["revision"] == revision else item
+                    for item in history
+                ]
+                route.fulfill(json={"ok": True})
+                return
+            route.abort()
+            return
+        if route.request.method != "GET":
             route.abort()
         elif url.path in (
             "/settings/appearance",
@@ -215,6 +269,18 @@ def verify(browser: Browser, width: int, height: int) -> None:
             bundle / url.path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / url.path[1:])
+        elif url.path == "/api/v1/external-services":
+            route.fulfill(
+                json={
+                    **state,
+                    "published": published,
+                    "a_share_provider": published["policy"].get(
+                        "a_share_provider", state["a_share_provider"]
+                    ),
+                }
+            )
+        elif url.path == "/api/v1/external-services/versions":
+            route.fulfill(json={"items": list(reversed(history))})
         elif url.path == "/api/v1/external-services/usage":
             params = parse_qs(url.query)
             empty = params.get("state") == ["unknown"]
@@ -323,7 +389,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
         page.screenshot(
             path=Path(output) / f"settings-{width}.png", animations="disabled"
         )
-    expect(page.get_by_role("button", name="保存设置")).not_to_be_visible()
+    expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_visible()
+    expect(page.get_by_text("已发布 V0", exact=True)).to_be_visible()
     page.get_by_text("接口与运行配置").first.click()
     expect(page.get_by_role("heading", name="运行配置")).to_be_visible()
     expect(page.get_by_text("后台已使用 V1")).to_be_visible()
@@ -360,37 +427,50 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("radio", name="Tushare").click()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    expect(page.get_by_text("有未保存的修改")).to_be_visible()
-    expect(page.get_by_role("button", name="保存设置")).to_be_in_viewport()
-    draft = page.get_by_role("region", name="设置修改")
-    assert draft.evaluate("""bar => {
-      const ws = document.getElementById('app-workspace');
-      const spacer = document.createElement('div');
-      spacer.style.height = '150vh';
-      bar.before(spacer);
-      const start = ws.scrollTop;
-      ws.scrollTop = 200;
-      const delta = ws.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom;
-      spacer.remove();
-      ws.scrollTop = start;
-      return Math.abs(delta) < 1 && bar.scrollWidth <= bar.clientWidth + 1;
-    }""")
-    page.get_by_role("button", name="保存设置").click()
-    expect(page.get_by_role("dialog")).to_be_visible()
-    check_size(400)
-    dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
-    assert dims[1] <= dims[0], dims
-    page.get_by_role("dialog").get_by_role("button", name="取消", exact=True).click()
+    expect(page.get_by_text("未保存草稿", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_in_viewport()
+    page.get_by_role("button", name="保存草稿", exact=True).click()
+    expect(page.get_by_text("草稿 V1 已保存", exact=True)).to_be_visible()
+    page.get_by_role("button", name="版本历史").click()
+    history_dialog = page.get_by_role("dialog", name="版本历史")
+    expect(history_dialog).to_be_visible()
+    history_dialog.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    sheet = history_dialog.bounding_box()
+    assert sheet is not None
+    assert abs(sheet["x"] + sheet["width"] - width) < 1, sheet
+    assert abs(sheet["width"] - min(width - 16, 440)) < 1, sheet
+    expect(history_dialog.get_by_role("button", name="草稿 V1")).to_be_visible()
+    history_dialog.get_by_role("button", name="已发布 V0").click()
+    expect(page.get_by_text("已载入 V0，保存后可重新发布")).to_be_visible()
     page.get_by_role("button", name="放弃修改").click()
     page.get_by_role("dialog").get_by_role("button", name="放弃修改").click()
-    expect(page.get_by_text("有未保存的修改")).not_to_be_visible()
+    page.get_by_role("button", name="版本历史").click()
+    history_dialog = page.get_by_role("dialog", name="版本历史")
+    history_dialog.get_by_role("button", name="草稿 V1").click()
+    expect(page.get_by_text("已打开草稿 V1")).to_be_visible()
+    page.get_by_role("button", name="丢弃草稿").click()
+    confirm = page.get_by_role("dialog", name="丢弃草稿 V1？")
+    expect(confirm).to_be_visible()
+    confirm.get_by_role("button", name="确认丢弃").click()
+    expect(page.get_by_text("已丢弃草稿 V1")).to_be_visible()
+    page.get_by_role("button", name="版本历史").click()
+    history_dialog = page.get_by_role("dialog", name="版本历史")
+    expect(history_dialog.get_by_role("button", name="草稿 V1")).to_have_count(0)
+    history_dialog.get_by_role("button", name="已丢弃").click()
+    discarded_row = history_dialog.get_by_text("已丢弃 V1")
+    expect(discarded_row).to_be_visible()
+    discarded_row.click()
+    expect(history_dialog.get_by_text("A 股数据源 · Tushare")).to_be_visible()
+    history_dialog.get_by_role("button", name="关闭").click()
+    dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
+    assert dims[1] <= dims[0], dims
     if width < 900:
         toggle.click()
     nav.get_by_role("link", name="配置状态").click()
     expect(page.get_by_role("heading", name="配置状态")).to_be_visible()
     expect(page.get_by_text("配置未齐").first).to_be_visible()
     expect(
-        page.get_by_text("缺少密钥的转写、分析和财经查询会等待配置。", exact=False)
+        page.get_by_text("缺少密钥的直播转写、分析和财经查询会等待配置。", exact=False)
     ).to_be_visible()
     if width < 900:
         toggle.click()
@@ -400,7 +480,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_text("本月入账", exact=True)).to_be_visible()
     records = page.get_by_role("region", name="调用记录")
     expect(records.get_by_text("0.008 CNY", exact=False)).to_be_visible()
-    expect(records.get_by_role("link", name="直播音频转写")).to_have_attribute(
+    expect(records.get_by_role("link", name="直播转写")).to_have_attribute(
         "href", "/tasks/00000000-0000-4000-8000-000000000101"
     )
     if width >= 1440:
@@ -425,7 +505,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
             path=Path(output) / f"billing-{width}.png", animations="disabled"
         )
     assert not errors, errors
-    print(f"{width}×{height} 分区导航、调用账单、保存确认及布局通过")
+    print(f"{width}×{height} 分区导航、调用账单、策略草稿、版本历史及布局通过")
     context.close()
 
 

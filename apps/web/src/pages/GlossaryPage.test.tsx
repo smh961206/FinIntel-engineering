@@ -79,12 +79,12 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认发布" }));
   await screen.findByText("词库已发布");
   expect(publishCount).toBe(1);
-  expect(screen.getByText("已发布 V1")).toBeVisible();
+  expect(screen.getAllByText("已发布 V1").length).toBeGreaterThan(0);
   await user.click(screen.getByRole("button", { name: "版本历史" }));
   await user.click(
-    await within(screen.getByRole("dialog")).findByRole("button", { name: "载入为新草稿" }),
+    await within(screen.getByRole("dialog")).findByRole("button", { name: "已发布 V1" }),
   );
-  await screen.findByText("未保存草稿");
+  expect((await screen.findAllByText("未保存草稿")).length).toBeGreaterThan(0);
   expect(screen.getByText("17")).toBeVisible();
   expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled();
 });
@@ -176,24 +176,20 @@ it("直接进入专用词库就能看到博主名，选择器翻页及取消不�
   );
   window.history.replaceState({}, "", `/glossary/${second.id}`);
   render(<App />);
-  const button = await screen.findByRole("button", { name: /博主专用.*第二页博主/, pressed: true });
-  expect(cursors).toEqual([]);
-  await user.click(button);
-  const dialog = within(screen.getByRole("dialog", { name: "选择博主" }));
-  expect(await dialog.findByText("第一页博主")).toBeVisible();
-  expect(dialog.getByText(/第 1 \/ 2 页/)).toBeVisible();
-  await user.click(dialog.getByRole("button", { name: "下一页" }));
-  expect(await dialog.findByRole("button", { name: second.name })).toHaveAttribute(
-    "aria-current",
-    "true",
-  );
-  expect(dialog.queryByText(first.name)).toBeNull();
-  await user.click(dialog.getByRole("button", { name: "上一页" }));
-  expect(dialog.getByText(first.name)).toBeVisible();
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(button).toHaveTextContent(second.name);
+  const directory = await screen.findByRole("complementary", { name: "词库目录" });
+  const button = await within(directory).findByRole("button", { name: new RegExp(second.name) });
+  expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(await within(directory).findByText("第一页博主")).toBeVisible();
+  expect(within(directory).getByText(/第 1 \/ 2 页/)).toBeVisible();
+  await user.click(within(directory).getByRole("button", { name: "下一页" }));
+  expect(
+    await within(directory).findByRole("button", { name: new RegExp(second.name) }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(within(directory).queryByText(first.name)).toBeNull();
+  await user.click(within(directory).getByRole("button", { name: "上一页" }));
+  expect(within(directory).getByText(first.name)).toBeVisible();
   expect(screen.getByText("专用术语")).toBeVisible();
+  expect(window.location.pathname).toBe(`/glossary/${second.id}`);
   expect(cursors).toEqual([null, "next"]);
 });
 
@@ -220,24 +216,25 @@ it("按账号搜索全部博主，切换专用词库再返回全局时保留词�
   await user.type(edit.getByRole("textbox", { name: "标准词" }), "草稿");
   await user.click(edit.getByRole("button", { name: "确认" }));
   await user.type(screen.getByRole("textbox", { name: "搜索词条" }), "草稿");
-  await user.click(screen.getByRole("button", { name: "博主专用", pressed: false }));
-  const dialog = within(screen.getByRole("dialog"));
-  const input = dialog.getByRole("textbox", { name: "搜索博主" });
+  const directory = screen.getByRole("complementary", { name: "词库目录" });
+  const input = within(directory).getByRole("textbox", { name: "搜索词库" });
   await user.type(input, "找不到");
-  expect(await dialog.findByText("没有匹配的博主")).toBeVisible();
-  await user.click(dialog.getByRole("button", { name: "清空博主搜索" }));
-  expect(await dialog.findByText(first.name)).toBeVisible();
+  expect(await within(directory).findByText("没有匹配的博主")).toBeVisible();
+  await user.click(within(directory).getByRole("button", { name: "清空词库搜索" }));
+  expect(await within(directory).findByText(first.name)).toBeVisible();
   await user.type(input, " sea77 ");
-  expect(dialog.queryByText(first.name)).toBeNull();
-  await user.click(await dialog.findByRole("button", { name: /第二页博主.*sea77/ }));
+  expect(within(directory).queryByText(first.name)).toBeNull();
+  await user.click(await within(directory).findByRole("button", { name: /第二页博主.*sea77/ }));
   expect(await screen.findByText("专用术语")).toBeVisible();
-  expect(window.location.pathname).toBe(`/glossary/${second.id}`);
+  expect(window.location.pathname).toBe("/glossary");
   expect(screen.getByRole("textbox", { name: "搜索词条" })).toHaveValue("");
-  expect(screen.queryByText("未保存草稿")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "全局词库" }));
+  expect(within(directory).getByRole("button", { name: /全局词库/ })).toHaveTextContent(
+    "未保存草稿",
+  );
+  await user.click(within(directory).getByRole("button", { name: /全局词库/ }));
   expect(await screen.findByText("公共术语草稿")).toBeVisible();
   expect(screen.getByRole("textbox", { name: "搜索词条" })).toHaveValue("草稿");
-  expect(screen.getByText("未保存草稿")).toBeVisible();
+  expect(screen.getAllByText("未保存草稿").length).toBeGreaterThan(0);
   expect(window.location.pathname).toBe("/glossary");
 });
 
@@ -264,17 +261,79 @@ it("博主续页失败保留当前页，可重试并从第二页发起新搜索"
   );
   window.history.replaceState({}, "", "/glossary");
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "博主专用" }));
-  const dialog = within(screen.getByRole("dialog"));
-  await user.click(await dialog.findByRole("button", { name: "下一页" }));
-  expect(await dialog.findByText("下一页加载失败")).toBeVisible();
-  expect(dialog.getByText(first.name)).toBeVisible();
-  await user.click(dialog.getByRole("button", { name: "重试加载" }));
-  expect(await dialog.findByText(second.name)).toBeVisible();
-  await user.type(dialog.getByRole("textbox", { name: "搜索博主" }), "第一页");
-  expect(await dialog.findByText(first.name)).toBeVisible();
-  expect(dialog.queryByRole("navigation")).toBeNull();
-  await user.click(dialog.getByRole("button", { name: first.name }));
+  const directory = await screen.findByRole("complementary", { name: "词库目录" });
+  expect(await within(directory).findByText(first.name)).toBeVisible();
+  await user.click(within(directory).getByRole("button", { name: "下一页" }));
+  expect(await within(directory).findByText("下一页加载失败")).toBeVisible();
+  expect(within(directory).getByText(first.name)).toBeVisible();
+  await user.click(within(directory).getByRole("button", { name: "重试加载" }));
+  expect(await within(directory).findByText(second.name)).toBeVisible();
+  await user.type(within(directory).getByRole("textbox", { name: "搜索词库" }), "第一页");
+  expect(await within(directory).findByText(first.name)).toBeVisible();
+  expect(within(directory).queryByRole("navigation")).toBeNull();
+  await user.click(within(directory).getByRole("button", { name: new RegExp(first.name) }));
   expect(await screen.findByText("专用术语")).toBeVisible();
-  expect(window.location.pathname).toBe(`/glossary/${first.id}`);
+  expect(window.location.pathname).toBe("/glossary");
+});
+
+it("保存草稿后可丢弃，已丢弃列表只读查看词条", async () => {
+  const user = userEvent.setup();
+  const published: Glossary = {
+    id: "00000000-0000-4000-8000-000000000091",
+    creator_id: null,
+    base_version_id: null,
+    revision: 1,
+    state: "published",
+    created_at: "2026-12-21T00:00:00Z",
+    published_at: "2026-12-21T00:00:00Z",
+    call_counts: { 融资融券: 17 },
+    terms: [{ term: "融资融券", cues: ["两融"], approved_aliases: ["融资容券"] }],
+  };
+  let draft: Glossary | null = {
+    ...published,
+    id: "00000000-0000-4000-8000-000000000092",
+    base_version_id: published.id,
+    revision: 2,
+    state: "draft",
+    published_at: null,
+    terms: [
+      { term: "融资融券", cues: ["两融"], approved_aliases: ["融资容券"] },
+      { term: "费半指数", cues: ["半导体"], approved_aliases: ["费班指数"] },
+    ],
+  };
+  server.use(
+    http.get("*/api/v1/glossary", () => HttpResponse.json(published)),
+    http.get("*/api/v1/glossary/versions", () =>
+      HttpResponse.json({ items: draft ? [draft, published] : [published] }),
+    ),
+    http.get("*/api/v1/glossary/versions/:id", ({ params }) =>
+      HttpResponse.json(params.id === draft?.id ? draft : published),
+    ),
+    http.post("*/api/v1/glossary/versions/:id/discard", ({ request, params }) => {
+      expect(request.headers.get("If-Match")).toBe(`"glossary-${draft?.id}-2-draft"`);
+      expect(params.id).toBe(draft?.id);
+      if (!draft) return new HttpResponse(null, { status: 409 });
+      draft = { ...draft, state: "discarded" };
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  window.history.replaceState({}, "", "/glossary");
+  render(<App />);
+  await screen.findByText("融资融券");
+  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  const history = screen.getByRole("dialog", { name: "版本历史" });
+  await user.click(await within(history).findByRole("button", { name: "草稿 V2" }));
+  await screen.findByText("已打开草稿 V2");
+  expect(screen.getByText("费半指数")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "丢弃草稿" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认丢弃" }));
+  await screen.findByText("已丢弃草稿 V2");
+  expect(screen.queryByText("费半指数")).not.toBeInTheDocument();
+  expect(screen.getAllByText("已发布 V1").length).toBeGreaterThan(0);
+  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  const sheet = screen.getByRole("dialog", { name: "版本历史" });
+  expect(within(sheet).queryByRole("button", { name: "草稿 V2" })).not.toBeInTheDocument();
+  await user.click(within(sheet).getByRole("button", { name: "已丢弃" }));
+  await user.click(within(sheet).getByText("已丢弃 V2"));
+  expect(await within(sheet).findByText("费半指数")).toBeVisible();
 });

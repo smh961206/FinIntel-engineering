@@ -180,7 +180,9 @@ def verify(browser, width, height):
     expect(panel.get_by_text("live_segment.correct", exact=True)).not_to_be_visible()
     for action in ("重跑", "删除任务记录", "更多操作", "暂停", "恢复", "取消"):
         expect(panel.get_by_role("button", name=action, exact=True)).to_have_count(0)
-    expect(panel.locator("header")).to_contain_text("抖音 · 海风财经")
+    expect(panel.locator("header")).to_contain_text("海风财经")
+    expect(panel.locator("header")).to_contain_text("逐字稿校对")
+    expect(panel.locator("h1")).to_contain_text("盘后复盘与下周市场展望")
     expect(panel.get_by_text("第 1 次尝试")).to_have_count(0)
     expect(panel.locator('p[aria-label="校对后逐字稿"]')).to_be_in_viewport(ratio=1)
     if len(sys.argv) > 1:
@@ -293,20 +295,42 @@ def verify(browser, width, height):
             page.screenshot(path=Path(sys.argv[1]) / f"task-running-{width}.png")
     item.update(kind="live.summary", state="SUCCESS", progress=1, reason=None,
                 missing_inputs=[], result_version_ids=[], attempt_no=1)
-    meta.update(result_detail=None, result_preview=None, result_summary=None,
-                playback_start_ms=None, scope=None,
-                bills=[dict(currency="CNY", amount="0.053984", estimated=False,
-                            pending=False, unknown=False)])
+    meta.update(
+        result_detail=dict(
+            version_id=None,
+            text="办公室相配与表态顾虑的补充\n\n办公室宜与身份相称。",
+            source_text=None,
+            edits=None,
+            title="办公室相配与表态顾虑的补充",
+            brief="办公室宜与身份相称。",
+            sections=[dict(heading="要点｜办公室相配", text="办公室不必金碧辉煌。")],
+        ),
+        result_preview="办公室宜与身份相称。",
+        result_summary="办公室相配与表态顾虑的补充",
+        playback_start_ms=None,
+        scope="整场 · 补充",
+        bills=[dict(currency="CNY", amount="0.053984", estimated=False,
+                    pending=False, unknown=False)],
+    )
     api[endpoint + "/attempts"]["items"][0].update(
         state="SUCCEEDED", error_code=None, ended_at=item["updated_at"], duration_ms=10000
     )
     page.goto("https://tasks.invalid" + task_path)
-    expect(panel.locator("h1")).to_contain_text("下播整场总结")
+    expect(panel.locator("h1")).to_contain_text("盘后复盘与下周市场展望")
+    expect(panel.locator("header")).to_contain_text("下播整场总结")
+    expect(panel.locator("header")).to_contain_text("整场 · 补充")
+    outputs = panel.get_by_role("region", name="实际处理结果")
+    expect(outputs).to_contain_text("本步产出")
+    expect(outputs).to_contain_text("办公室相配与表态顾虑的补充")
+    expect(outputs).to_contain_text("办公室不必金碧辉煌。")
+    expect(outputs.get_by_role("link", name="查看直播总结")).to_have_attribute(
+        "href", "/live/" + live
+    )
     overview = panel.get_by_role("region", name="执行概况")
     expect(overview).to_contain_text("0.053984 CNY")
     expect(overview.get_by_text("10 秒", exact=True)).to_be_visible()
     expect(overview.get_by_text("最近更新")).to_have_count(0)
-    expect(panel.get_by_role("link", name="查看直播详情")).to_have_attribute("href", "/live/" + live)
+    expect(panel.locator("h1").get_by_role("link")).to_have_attribute("href", "/live/" + live)
     assert overview.evaluate("el => el.clientWidth >= el.closest('[data-testid]').clientWidth - 4")
     check()
     if len(sys.argv) > 1:

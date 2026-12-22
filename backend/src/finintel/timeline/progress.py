@@ -21,8 +21,13 @@ from finintel.db.models import (
 from finintel.live_policy import authorized_session
 from finintel.runtime.service import UNKNOWN_SIDE_EFFECT_REASON
 
-from .coverage import _duration, _merge
+from .coverage import _duration, _merge, _subtract
 from .partial_report import WAIT
+
+
+class CoverageGap(BaseModel):
+    start_ms: int
+    end_ms: int
 
 
 class LiveAnalysisProgress(BaseModel):
@@ -33,6 +38,25 @@ class LiveAnalysisProgress(BaseModel):
     summary_state: Literal["NONE", "WAITING", "PROCESSING", "FAILED", "READY", "CANCELLED"] = "NONE"
     summary_message: str = "本场尚无可读取的整场总结。"
     task_id: UUID | None = None
+    audio_gaps: list[CoverageGap] = []
+    audio_gap_count: int = 0
+    transcript_gaps: list[CoverageGap] = []
+    transcript_gap_count: int = 0
+    correction_gaps: list[CoverageGap] = []
+    correction_gap_count: int = 0
+    timeline_gaps: list[CoverageGap] = []
+    timeline_gap_count: int = 0
+
+
+GAP_LIMIT = 8
+
+
+def _gap_view(
+    source: list[tuple[int, int]], covered: list[tuple[int, int]]
+) -> tuple[list[CoverageGap], int]:
+    missing = _subtract(_merge(source), _merge(covered)) if source else []
+    gaps = [CoverageGap(start_ms=start, end_ms=end) for start, end in missing[:GAP_LIMIT]]
+    return gaps, len(missing)
 
 
 def summary_status(
@@ -73,10 +97,10 @@ async def closeout_wait(
     if now < live.ended_at + WAIT:
         return
     stages = {
-        "live_segment.asr": "转写",
-        "live_segment.correct": "校对",
-        "transcript.reading_layout": "分段",
-        "live.summary": "总结",
+        "live_segment.asr": "直播转写",
+        "live_segment.correct": "逐字稿校对",
+        "transcript.reading_layout": "语义分段",
+        "live.summary": "下播整场总结",
     }
     blocked = (
         await db.execute(
@@ -122,7 +146,7 @@ async def closeout_wait(
         view.summary_state = "WAITING"
         view.summary_message = "尾片仍在核验封存，完成后再生成整场总结。"
     elif not view.task_id:
-        view.summary_message = "已超过关场等待时间，正在等待转写、校对和分段收尾。"
+        view.summary_message = "已超过关场等待时间，正在等待直播转写、逐字稿校对和语义分段收尾。"
 
 
 async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveAnalysisProgress:
@@ -168,8 +192,23 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
     audio, transcript, correction, topics = [
         _duration(_merge(spans)) * 10000 // duration if duration else None for spans in tracks
     ]
+    audio_gaps, audio_gap_count = _gap_view([(0, duration)] if duration else [], tracks[0])
+    transcript_gaps, transcript_gap_count = _gap_view(tracks[0], tracks[1])
+    correction_gaps, correction_gap_count = _gap_view(tracks[1], tracks[2])
+    timeline_gaps, timeline_gap_count = _gap_view(tracks[2], tracks[3])
     view = LiveAnalysisProgress(
-        audio_bps=audio, transcript_bps=transcript, correction_bps=correction, timeline_bps=topics
+        audio_bps=audio,
+        transcript_bps=transcript,
+        correction_bps=correction,
+        timeline_bps=topics,
+        audio_gaps=audio_gaps,
+        audio_gap_count=audio_gap_count,
+        transcript_gaps=transcript_gaps,
+        transcript_gap_count=transcript_gap_count,
+        correction_gaps=correction_gaps,
+        correction_gap_count=correction_gap_count,
+        timeline_gaps=timeline_gaps,
+        timeline_gap_count=timeline_gap_count,
     )
     latest = (
         await db.execute(

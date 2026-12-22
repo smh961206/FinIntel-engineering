@@ -1,7 +1,6 @@
 import { RecordingNotice } from "./RecordingNotice";
 import { LiveHint } from "./LiveHint";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { RecordingDiagnostics } from "./RecordingDiagnostics";
 import { ChevronRight, Clock3, Timer } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
@@ -266,9 +265,7 @@ export function SessionInfo({
   session: s,
   name,
   detail = false,
-  gapPending = false,
 }: {
-  gapPending?: boolean;
   session: Session;
   name: string | undefined;
   detail?: boolean;
@@ -296,7 +293,6 @@ export function SessionInfo({
             {duration}
           </span>
         )}
-        <RecordingDiagnostics key={s.id} session={s} gapPending={gapPending} />
       </div>
     );
   }

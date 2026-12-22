@@ -128,7 +128,7 @@ export function SceneRouteEditor({
       <p className="text-sm text-secondary">
         {scene.vision
           ? "该场景需要识别图片，目前只可选择 Flash。"
-          : "日常校对建议使用 Flash。复杂分析可选 Pro，需要先配置单价、获得授权并等待后台启用。"}
+          : "日常逐字稿校对建议使用 Flash。复杂分析可选 Pro，需要先配置单价、获得授权并等待后台启用。"}
         {scene.integration !== "pilot" && " 该场景暂时不会发起真实调用。"}
       </p>
       {spend.map((item) => (
@@ -170,7 +170,7 @@ export function SceneRouteEditor({
         开启深度思考可能增加等待时间和费用。
         {route.upgrade_chars > 0 && " 当前已启用自动升级，切换到 Pro 会关闭自动升级。"}
       </p>
-      <details className="rounded-lg border border-border px-4">
+      <details open className="rounded-lg border border-border px-4">
         <summary className="cursor-pointer py-3 font-medium">
           <PanelHeading icon={SlidersHorizontal} as="span" className="inline-flex align-middle">
             参数与评测

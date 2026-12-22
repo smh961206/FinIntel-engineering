@@ -3871,6 +3871,27 @@ paths:
         schema:
           type: string
           maxLength: 200
+      - name: live_session_id
+        in: query
+        required: false
+        description: 仅返回该直播场次关联内容下的任务。场次不可见时返回空列表。
+        schema:
+          type: string
+          format: uuid
+      - name: unrecovered
+        in: query
+        required: false
+        description: 为 true 时排除已被同范围后续成功覆盖的失败和部分完成任务。
+        schema:
+          type: boolean
+          default: false
+      - name: sequence
+        in: query
+        required: false
+        description: 仅返回该直播场次中属于此转写分片，或覆盖该分片的分段窗口任务。须同时提供 live_session_id。
+        schema:
+          type: integer
+          minimum: 0
       - name: limit
         in: query
         required: false
@@ -7546,6 +7567,156 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ExternalServicePolicyWrite'
+  /external-services/drafts:
+    post:
+      operationId: saveExternalServiceDraft
+      tags:
+      - settings
+      summary: 保存外部服务策略草稿，不切换当前生效版本
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalServicePolicyVersion'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalServicePolicyWrite'
+  /external-services/drafts/{revision}/publish:
+    post:
+      operationId: publishExternalServiceDraft
+      tags:
+      - settings
+      summary: 发布已保存的外部服务策略草稿
+      parameters:
+      - name: revision
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalServicePolicyVersion'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /external-services/drafts/{revision}/discard:
+    post:
+      operationId: discardExternalServiceDraft
+      tags:
+      - settings
+      summary: 丢弃保存的外部服务策略草稿，保留快照
+      parameters:
+      - name: revision
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /external-services/financial-credentials:
     get:
       operationId: getFinancialCredentials
@@ -7952,6 +8123,61 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Ack'
+  /glossary/versions/{id}/discard:
+    post:
+      operationId: discardGlossaryDraft
+      tags:
+      - prompts
+      summary: 丢弃保存的词库草稿，保留快照
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /media/{media_id}/segments/{segment_id}:
     get:
       operationId: readHlsSegment
@@ -8881,21 +9107,45 @@ components:
         cost: {type: string}
         task_id: {type: [string, 'null'], format: uuid}
       example: {digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', scope: '分片 12～17', impact: 仅重新分段, cost: 按实际用量结算, task_id: null}
+    LiveStageIssue:
+      type: object
+      additionalProperties: false
+      required: [task_id, state, reason, sequence, start_ms, end_ms, scope]
+      properties:
+        task_id: {type: string, format: uuid}
+        state: {type: string}
+        reason: {type: [string, 'null']}
+        sequence: {type: [integer, 'null'], minimum: 0}
+        start_ms: {type: [integer, 'null'], minimum: 0}
+        end_ms: {type: [integer, 'null'], minimum: 0}
+        scope: {type: [string, 'null']}
     LiveStageHealth:
       type: object
       additionalProperties: false
-      required: [stage, pending, running, failures, retries, last_at, last_error, last_task_id, state]
+      required: [kind, stage, pending, running, failures, unrecovered_failures, retries, last_at, last_error, last_task_id, state, issues]
       properties:
+        kind: {type: string}
         stage: {type: string}
         pending: {type: integer, minimum: 0}
         running: {type: integer, minimum: 0}
         failures: {type: integer, minimum: 0}
+        unrecovered_failures: {type: integer, minimum: 0}
         retries: {type: integer, minimum: 0}
         last_at: {type: string, format: date-time}
         last_error: {type: [string, 'null']}
         last_task_id: {type: string, format: uuid}
         state: {type: string}
-      example: {stage: 转写, pending: 1, running: 0, failures: 0, retries: 0, last_at: '2026-12-21T12:00:00Z', last_error: null, last_task_id: 3fc1a950-5308-44cf-a9f2-e98a4189c411, state: QUEUED}
+        issues:
+          type: array
+          items: {$ref: '#/components/schemas/LiveStageIssue'}
+      example: {kind: live_segment.asr, stage: 转写, pending: 1, running: 0, failures: 0, unrecovered_failures: 0, retries: 0, last_at: '2026-12-21T12:00:00Z', last_error: null, last_task_id: 3fc1a950-5308-44cf-a9f2-e98a4189c411, state: QUEUED, issues: []}
+    LiveCoverageGap:
+      type: object
+      additionalProperties: false
+      required: [start_ms, end_ms]
+      properties:
+        start_ms: {type: integer, minimum: 0}
+        end_ms: {type: integer, minimum: 0}
     LiveAnalysisProgress:
       type: object
       additionalProperties: false
@@ -8911,6 +9161,22 @@ components:
           enum: [NONE, WAITING, PROCESSING, FAILED, READY, CANCELLED]
         summary_message: {type: string}
         task_id: {type: [string, 'null'], format: uuid}
+        audio_gaps:
+          type: array
+          items: {$ref: '#/components/schemas/LiveCoverageGap'}
+        audio_gap_count: {type: integer, minimum: 0}
+        transcript_gaps:
+          type: array
+          items: {$ref: '#/components/schemas/LiveCoverageGap'}
+        transcript_gap_count: {type: integer, minimum: 0}
+        correction_gaps:
+          type: array
+          items: {$ref: '#/components/schemas/LiveCoverageGap'}
+        correction_gap_count: {type: integer, minimum: 0}
+        timeline_gaps:
+          type: array
+          items: {$ref: '#/components/schemas/LiveCoverageGap'}
+        timeline_gap_count: {type: integer, minimum: 0}
       example:
         audio_bps: 9999
         transcript_bps: 9999
@@ -10039,6 +10305,10 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: 可见直播场次内已登记分片的会话起点（毫秒），仅用于定位，不代表录像可用。
+        sequence:
+          type: [integer, 'null']
+          minimum: 0
+          description: 可见直播场次内该任务对应的转写分片序号。分段窗口取该窗起始分片。
         scope:
           type: [string, 'null']
           description: 已知处理范围（如分片、时间段或逐字稿窗口），未知时为 null。
@@ -10047,24 +10317,34 @@ components:
           description: 基于已登记结果的实际产出摘要。
         result_preview:
           type: [string, 'null']
-          description: 已登记单一文本产物的前 160 字，超出时附省略号。
+          description: 已登记单一文本产物或总结步骤可展示摘要的前 160 字，超出时附省略号。
         result_detail:
           oneOf:
           - $ref: '#/components/schemas/TaskResultDetail'
           - type: 'null'
-          description: 仅详情返回与该任务冻结结果版本对应的可展示正文和校对依据。
+          description: 仅详情返回该任务冻结结果版本或已校验总结步骤的可展示正文。校对任务附带来源和采纳修改。
         simulated:
           type: [boolean, 'null']
           description: 已登记的模拟结果标志，未知时为 null。
       required: [content_title, creator_name, platform, live_session_id, scope, result_summary, simulated]
+    TaskResultSection:
+      type: object
+      additionalProperties: false
+      required: [heading, text]
+      properties:
+        heading:
+          type: string
+        text:
+          type: string
     TaskResultDetail:
       type: object
       additionalProperties: false
       required: [version_id, text, source_text, edits]
       properties:
         version_id:
-          type: string
+          type: [string, 'null']
           format: uuid
+          description: 冻结结果版本。总结中间步骤没有独立版本时为 null。
         text:
           type: string
         source_text:
@@ -10073,6 +10353,17 @@ components:
           type: [array, 'null']
           items:
             $ref: '#/components/schemas/TaskCorrectionEdit'
+        title:
+          type: [string, 'null']
+          description: 总结步骤或已发布整场总结的可展示标题。
+        brief:
+          type: [string, 'null']
+          description: 总结步骤或已发布整场总结的可展示摘要。
+        sections:
+          type: [array, 'null']
+          items:
+            $ref: '#/components/schemas/TaskResultSection'
+          description: 总结步骤或已发布整场总结的可展示章节，不含引用编号。
     TaskCorrectionEdit:
       type: object
       additionalProperties: false
@@ -11987,6 +12278,16 @@ components:
           format: date-time
         policy:
           $ref: '#/components/schemas/ExternalServicePolicy'
+        state:
+          type: string
+          enum: [draft, published, retired, discarded]
+          default: published
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        base_revision:
+          type: [integer, 'null']
+          minimum: 0
       required: [revision, published_at, policy]
     ExternalServicePolicyHistory:
       type: object
@@ -12096,6 +12397,8 @@ components:
           format: uuid
         task_kind:
           type: [string, 'null']
+        content_title:
+          type: [string, 'null']
         creator_name:
           type: [string, 'null']
         state:
@@ -12109,7 +12412,7 @@ components:
         created_at:
           type: string
           format: date-time
-      required: [reservation_id, provider, model_id, task_id, task_kind, creator_name, state, estimated_amount, actual_amount, currency, created_at]
+      required: [reservation_id, provider, model_id, task_id, task_kind, content_title, creator_name, state, estimated_amount, actual_amount, currency, created_at]
     ExternalServiceUsagePage:
       type: object
       additionalProperties: false
@@ -12187,7 +12490,7 @@ components:
           minimum: 0
         state:
           type: string
-          enum: [seed, draft, published, retired]
+          enum: [seed, draft, published, retired, discarded]
         created_at:
           type: [string, 'null']
           format: date-time
@@ -12213,7 +12516,7 @@ components:
           minimum: 0
         state:
           type: string
-          enum: [seed, draft, published, retired]
+          enum: [seed, draft, published, retired, discarded]
         created_at:
           type: [string, 'null']
           format: date-time

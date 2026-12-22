@@ -308,6 +308,28 @@ async def scenario() -> None:
             assert sorted(item.status_code for item in published) == [200, 409]
             assert (await publish(6, policy)).status_code == 200
             assert (await client.get("/external-services")).json()["a_share_provider"] == "tushare"
+            draft = await client.post(
+                "/external-services/drafts",
+                json={"base_revision": 7, "policy": {**policy, "a_share_provider": "hithink"}},
+                headers={"Idempotency-Key": str(uuid4())},
+            )
+            assert draft.status_code == 200
+            assert draft.json()["state"] == "draft"
+            assert (await client.get("/external-services")).json()["a_share_provider"] == "tushare"
+            discarded = await client.post(
+                f"/external-services/drafts/{draft.json()['revision']}/discard",
+                headers={"Idempotency-Key": str(uuid4())},
+            )
+            assert discarded.status_code == 200
+            assert (
+                await client.post(
+                    f"/external-services/drafts/{draft.json()['revision']}/publish",
+                    headers={"Idempotency-Key": str(uuid4())},
+                )
+            ).status_code == 409
+            history = (await client.get("/external-services/versions")).json()["items"]
+            discarded_rows = [item for item in history if item["state"] == "discarded"]
+            assert [item["revision"] for item in discarded_rows] == [draft.json()["revision"]]
             finance_id, finance_run = uuid4(), uuid4()
             async with database.session_factory.begin() as db:
                 db.add(
@@ -344,6 +366,24 @@ async def scenario() -> None:
                 admission = await external_admission(db, finance_run)
                 assert admission
                 assert admission.blocked_reason == "external_a_share_source_mismatch"
+            current_revision = (await client.get("/external-services")).json()["published"][
+                "revision"
+            ]
+            ready = await client.post(
+                "/external-services/drafts",
+                json={
+                    "base_revision": current_revision,
+                    "policy": {**policy, "a_share_provider": "tushare"},
+                },
+                headers={"Idempotency-Key": str(uuid4())},
+            )
+            assert ready.status_code == 200
+            published_draft = await client.post(
+                f"/external-services/drafts/{ready.json()['revision']}/publish",
+                headers={"Idempotency-Key": str(uuid4())},
+            )
+            assert published_draft.status_code == 200
+            assert (await client.get("/external-services")).json()["a_share_provider"] == "tushare"
             legacy_reservation = await reserve(legacy_asr)
             assert isinstance(legacy_reservation, BudgetReservation)
             usage = (await client.get("/external-services/usage?limit=100")).json()["items"]
@@ -372,9 +412,13 @@ async def scenario() -> None:
             assert isinstance(large, BudgetReservation)
             before = await budgets.snapshot(at=moment)
             assert before.day_reserved >= 6
+            current_revision = (await client.get("/external-services")).json()["published"][
+                "revision"
+            ]
             assert (
                 await publish(
-                    8, {**policy, "daily_limit": "0", "monthly_limit": "0", "paused": True}
+                    current_revision,
+                    {**policy, "daily_limit": "0", "monthly_limit": "0", "paused": True},
                 )
             ).status_code == 200
             pending = await reserve(real_run, "0.01", budgets2)

@@ -445,7 +445,7 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
-  const row = await list.findByRole("link", { name: /直播逐字稿校对/ });
+  const row = await list.findByRole("link", { name: /校对/ });
   expect(row).toHaveTextContent("年度策略复盘");
   expect(row).toHaveTextContent("B站 · 海风财经");
   expect(row).toHaveTextContent("24:00 – 26:00");
@@ -455,19 +455,19 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   await user.type(list.getByLabelText("搜索任务"), "海风财经 校对");
   expect(row).toBeVisible();
   await user.click(row);
-  const content = within(await screen.findByRole("region", { name: "任务内容" }));
-  expect(content.getByText("年度策略复盘")).toBeVisible();
-  expect(screen.getByTestId("task-detail-page").querySelector("header")).toHaveTextContent(
-    "B站 · 海风财经",
-  );
+  const header = screen.getByTestId("task-detail-page").querySelector("header");
+  if (!header) throw new Error("任务详情应有页头");
+  expect(within(header).getByRole("heading", { name: "年度策略复盘", level: 1 })).toBeVisible();
+  expect(header).toHaveTextContent("海风财经");
+  expect(header).toHaveTextContent("逐字稿校对");
   expect(screen.queryByRole("region", { name: "任务状态" })).toBeNull();
-  expect(content.getByText(task.context.scope)).toBeVisible();
-  expect(content.getByRole("link", { name: "查看直播详情" })).toHaveAttribute(
+  expect(header).toHaveTextContent(task.context.scope);
+  expect(within(header).getByRole("link", { name: "年度策略复盘" })).toHaveAttribute(
     "href",
     `/live/${task.context.live_session_id}`,
   );
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
-  expect(content.getByRole("link", { name: "定位分片" })).toHaveAttribute(
+  expect(within(header).getByRole("link", { name: "定位分片" })).toHaveAttribute(
     "href",
     `/live/${task.context.live_session_id}`,
   );
@@ -551,7 +551,7 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
-  const group = await list.findByRole("button", { name: /直播逐字稿校对.*本页 2 条/ });
+  const group = await list.findByRole("button", { name: /校对.*本页 2 条/ });
   expect(group).toHaveTextContent("成功 1");
   expect(group).toHaveTextContent("失败 1");
   expect(list.getAllByRole("link")[0]).toHaveAccessibleName(/海风/);
@@ -753,7 +753,7 @@ it("部分完成时保留已有结果并在摘要前说明缺失输入", async (
   const summary = screen.getByText("登记 2 个实体关联");
   expect(summary).toBeVisible();
   expect(alert.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "实体识别结果" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "财经实体识别结果" })).toBeVisible();
 });
 
 it("外部调用结果未知时要求先核对，不承诺自动重试时间", async () => {
@@ -944,6 +944,59 @@ it("模拟调用结果未知时不引导核对真实账单", async () => {
   expect(within(status).queryByRole("link")).toBeNull();
 });
 
+it("总结详情展示本步正文，并可进入直播总结页签", async () => {
+  const user = userEvent.setup();
+  const live = "00000000-0000-4000-8000-000000000222";
+  const task = {
+    ...taskFixture,
+    kind: "live.summary",
+    content_id: "00000000-0000-4000-8000-000000000333",
+    state: "SUCCESS",
+    progress: 1,
+    attempt_no: 1,
+    context: {
+      content_title: "李大霄正在直播",
+      creator_name: "李大霄",
+      platform: "douyin",
+      live_session_id: live,
+      scope: "整场 · 补充",
+      result_summary: "办公室相配与表态顾虑的补充",
+      result_preview: "办公室宜与身份相称。",
+      result_detail: {
+        version_id: null,
+        text: "办公室相配与表态顾虑的补充\n\n办公室宜与身份相称。\n\n要点｜办公室相配\n办公室不必金碧辉煌。",
+        source_text: null,
+        edits: null,
+        title: "办公室相配与表态顾虑的补充",
+        brief: "办公室宜与身份相称。",
+        sections: [{ heading: "要点｜办公室相配", text: "办公室不必金碧辉煌。" }],
+      },
+      simulated: false,
+    },
+  };
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const header = (await screen.findByTestId("task-detail-page")).querySelector("header");
+  if (!header) throw new Error("任务详情应有页头");
+  expect(header).toHaveTextContent("整场 · 补充");
+  const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByText("本步产出")).toBeVisible();
+  expect(outputs.getByRole("heading", { name: "办公室相配与表态顾虑的补充" })).toBeVisible();
+  expect(outputs.getByText("办公室宜与身份相称。")).toBeVisible();
+  expect(outputs.getByRole("heading", { name: "要点｜办公室相配" })).toBeVisible();
+  expect(outputs.getByText("办公室不必金碧辉煌。")).toBeVisible();
+  expect(outputs.queryByText("暂无可展示的结果")).toBeNull();
+  await user.click(outputs.getByRole("button", { name: "复制总结正文" }));
+  expect(await navigator.clipboard.readText()).toBe(task.context.result_detail.text);
+  expect(outputs.getByRole("link", { name: "查看直播总结" })).toHaveAttribute(
+    "href",
+    `/live/${live}`,
+  );
+});
+
 it("总结失败优先展示中文原因，悬停保留错误码，账单和尝试次数同行", async () => {
   const items = ["INVALID_ANALYSIS", "SUMMARY_TRUNCATED"].map((reason) => ({
     ...taskFixture,
@@ -974,4 +1027,47 @@ it("总结失败优先展示中文原因，悬停保留错误码，账单和尝�
     expect(row).toHaveTextContent("下播整场总结");
     expect(within(row).getByText("4 次尝试").parentElement).toHaveTextContent("0.068668 CNY");
   }
+});
+
+it("从直播处理进度带入场次、类型和未恢复失败筛选", async () => {
+  const requests: URLSearchParams[] = [];
+  const sessionId = "00000000-0000-4000-8000-000000000222";
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [taskFixture], next_cursor: null, total_count: 1 });
+    }),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    "/tasks?live_session_id=" + sessionId + "&kind=live_segment.asr&state=failed&unrecovered=1",
+  );
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  expect(await list.findByText("本场直播 #00000000 · 未恢复失败")).toBeVisible();
+  expect(list.getByLabelText("任务类型筛选")).toHaveValue("live_segment.asr");
+  await waitFor(() => expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId));
+  expect(requests.at(-1)?.get("kind")).toBe("live_segment.asr");
+  expect(requests.at(-1)?.get("states")).toBe("FAILED,PARTIAL_SUCCESS");
+  expect(requests.at(-1)?.get("unrecovered")).toBe("true");
+  await userEvent.setup().click(list.getByRole("button", { name: "清除筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.has("live_session_id")).toBe(false));
+});
+
+it("从逐字稿带入本场分片筛选", async () => {
+  const requests: URLSearchParams[] = [];
+  const sessionId = "00000000-0000-4000-8000-000000000222";
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [taskFixture], next_cursor: null, total_count: 1 });
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks?live_session_id=" + sessionId + "&sequence=12");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  expect(await list.findByText("本场直播 #00000000 · 分片 #12")).toBeVisible();
+  await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("12"));
+  expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId);
 });

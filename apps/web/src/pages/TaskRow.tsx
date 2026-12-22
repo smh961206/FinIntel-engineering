@@ -279,17 +279,16 @@ function TaskRow({
           </span>
         ) : (
           <span className="grid min-w-0 gap-1">
-            <span
-              className="truncate font-semibold group-hover:text-accent"
-              title={title === task.kind ? title : `${title} · ${task.kind}`}
-            >
-              {title}
+            <span className="truncate font-semibold group-hover:text-accent" title={subject}>
+              {subject}
             </span>
             <span
               className="truncate text-xs text-secondary"
-              title={[subject, source].filter(Boolean).join(" · ")}
+              title={[title === task.kind ? title : `${title} · ${task.kind}`, source]
+                .filter(Boolean)
+                .join(" · ")}
             >
-              {[subject, source].filter(Boolean).join(" · ")}
+              {[title, source].filter(Boolean).join(" · ")}
             </span>
             {context?.scope ? (
               <TaskScope task={task} compact />
@@ -378,11 +377,11 @@ function TaskGroupHeader({
       />
       <TaskIcon kind={first.kind} platform={first.context?.platform} compact />
       <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-1 @[700px]:flex-row @[700px]:items-center">
-        <span className="truncate font-semibold" title={first.kind}>
-          {taskTitle(first.kind)}
-        </span>
-        <span className="truncate text-secondary" title={subject}>
+        <span className="truncate font-semibold" title={subject}>
           {subject}
+        </span>
+        <span className="truncate text-secondary" title={first.kind}>
+          {taskTitle(first.kind)}
         </span>
         {source && (
           <span className="truncate text-xs text-muted" title={source}>

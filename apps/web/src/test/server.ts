@@ -23,6 +23,9 @@ const credentialErrors: Record<string, string | null> = {
 
 export const handlers = [
   http.get("*/api/v1/external-services", () => HttpResponse.json(externalServicesFixture)),
+  http.get("*/api/v1/external-services/versions", () =>
+    HttpResponse.json({ items: [externalServicesFixture.published] }),
+  ),
   http.get("*/api/v1/external-services/usage", () => HttpResponse.json({}, { status: 503 })),
   http.get("*/api/v1/external-services/deepseek-credential", () =>
     HttpResponse.json(deepSeekCredentialFixture),
@@ -37,6 +40,9 @@ export const handlers = [
   http.get("*/api/v1/auth-sessions/verification", () => HttpResponse.json(null)),
   http.get("*/api/v1/live-sessions", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/live-monitors", () => HttpResponse.json({ items: [] })),
+  http.get("*/api/v1/creators", () =>
+    HttpResponse.json({ items: [], accounts: [], next_cursor: null, total_count: 0 }),
+  ),
   http.get("*/api/v1/session", () => HttpResponse.json(sessionFixture)),
   http.get("*/api/v1/health", () => HttpResponse.json(healthFixture)),
   http.get("*/api/v1/snapshot", () => HttpResponse.json(snapshotFixture)),

@@ -118,3 +118,24 @@ def test_task_list_filters_by_state_and_kind_groups() -> None:
         query = postgres(uow.session.execute.await_args.args[0])
         assert "finintel.tasks.state IN ('FAILED', 'PARTIAL_SUCCESS')" in query
         assert "finintel.tasks.kind IN ('live_segment.correct', 'live_segment.asr')" in query
+
+
+def test_task_list_filters_by_session_sequence() -> None:
+    runtime = TaskRuntime(Mock(), limits=Mock())
+    with patch("finintel.runtime.service.UnitOfWork") as unit:
+        uow = unit.return_value.__aenter__.return_value
+        uow.session.connection = AsyncMock()
+        uow.session.scalar = AsyncMock(return_value="00000000-0000-4000-8000-000000000333")
+        result = Mock()
+        result.scalar_one.return_value = 0
+        result.scalars.return_value.all.return_value = []
+        uow.session.execute = AsyncMock(return_value=result)
+        uow.commit = AsyncMock()
+        session_id = "00000000-0000-4000-8000-000000000222"
+        assert asyncio.run(
+            runtime.list_tasks(live_session_id=session_id, sequence=12, limit=25)
+        ) == ([], None, 0)
+        query = postgres(uow.session.execute.await_args.args[0])
+        assert "sequence_no" in query
+        assert "live_segment.asr" in query
+        assert "transcript.reading_layout" in query

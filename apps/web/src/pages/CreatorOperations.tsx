@@ -1,5 +1,5 @@
 import { PanelHeading } from "../components/PanelHeader";
-import { ListChecks, History } from "lucide-react";
+import { ChevronDown, ListChecks, History } from "lucide-react";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../components/ui/dialog";
+import { StatusBadge } from "../components/ui/badge";
 import { formatBeijingTime } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { platform, root } from "./creatorConfig";
@@ -106,22 +107,43 @@ export function OperationHistory({ creator, accounts }: { creator: Creator; acco
   const pagination = usePagination(groups, "creator.history.page", creator.id, 10);
   if (!groups.length) return null;
   return (
-    <section aria-label="本场结束后的安排" className="surface-panel px-4 py-3 text-sm">
-      <details>
-        <summary className="cursor-pointer">
-          <PanelHeading as="span" icon={History} className="inline-flex align-middle">
-            本场结束后的安排 · 最近 {groups.length} 次
+    <section aria-label="本场结束后的安排" className="surface-panel overflow-clip text-sm">
+      <details className="group/history">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3">
+          <PanelHeading as="span" icon={History}>
+            本场结束后的安排
           </PanelHeading>
+          <span className="ml-auto text-xs tabular-nums text-secondary">
+            最近 {groups.length} 次
+          </span>
+          <ChevronDown
+            aria-hidden
+            className="size-4 shrink-0 text-muted transition-transform group-open/history:rotate-180"
+          />
         </summary>
-        <p className="mt-2 text-xs text-secondary">这里只记录确认下播后才会执行的安排。</p>
-        <ol className="mt-2 divide-y divide-border">
+        <p className="border-t border-border px-4 py-2 text-xs text-secondary">
+          这里只记录确认下播后才会执行的安排。
+        </p>
+        <ol className="divide-y divide-border">
           {pagination.items.map((group) => (
-            <li key={group.id} className="space-y-1 py-2">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span>{appointmentTitle(group, accounts)}</span>
-                <span className={group.status === "expired" ? "text-danger" : "text-secondary"}>
-                  {outcomes[group.status]}
+            <li key={group.id} className="space-y-2 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 font-medium text-ink">
+                  {appointmentTitle(group, accounts)}
                 </span>
+                <StatusBadge
+                  tone={
+                    group.status === "expired"
+                      ? "danger"
+                      : group.status === "applied"
+                        ? "success"
+                        : group.status === "scheduled"
+                          ? "warning"
+                          : "neutral"
+                  }
+                >
+                  {outcomes[group.status]}
+                </StatusBadge>
               </div>
               <ol className="space-y-1">
                 {group.events.map((event) => (
@@ -130,7 +152,9 @@ export function OperationHistory({ creator, accounts }: { creator: Creator; acco
                     className="flex flex-wrap items-center gap-x-3 text-xs text-secondary"
                   >
                     <span>{stages[event.status]}</span>
-                    <time dateTime={event.at}>{formatBeijingTime(event.at)}</time>
+                    <time dateTime={event.at} className="tabular-nums">
+                      {formatBeijingTime(event.at)}
+                    </time>
                   </li>
                 ))}
               </ol>
@@ -140,7 +164,9 @@ export function OperationHistory({ creator, accounts }: { creator: Creator; acco
             </li>
           ))}
         </ol>
-        <Pagination sticky {...pagination.controls} />
+        <div className="border-t border-border px-4 py-2 empty:hidden">
+          <Pagination sticky {...pagination.controls} />
+        </div>
       </details>
     </section>
   );

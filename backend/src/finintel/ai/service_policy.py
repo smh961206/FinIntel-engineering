@@ -20,6 +20,7 @@ from finintel.db.models import AgentRun, ProviderConfig, Setting
 
 POLICY_KEY = "external_services.policy"
 HISTORY_PREFIX = "external_services.policy.version."
+DRAFT_PREFIX = "external_services.policy.draft."
 LOCK_KEY = "external_services.policy.publish"
 MoneyText = Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), return_type=str)]
 
@@ -70,10 +71,15 @@ class PolicyVersion(BaseModel):
     revision: int = Field(ge=0)
     published_at: datetime | None
     policy: ServicePolicy
+    state: Literal["draft", "published", "retired", "discarded"] = "published"
+    created_at: datetime | None = None
+    base_revision: int | None = None
 
 
 def initial_version() -> PolicyVersion:
-    return PolicyVersion(revision=0, published_at=None, policy=ServicePolicy())
+    return PolicyVersion(
+        revision=0, published_at=None, policy=ServicePolicy(), state="published", created_at=None
+    )
 
 
 async def read_policy(db: AsyncSession) -> PolicyVersion:

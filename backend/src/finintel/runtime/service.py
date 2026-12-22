@@ -27,6 +27,7 @@ from finintel.db.invariants import barrier_can_release, task_and_outbox
 from finintel.db.models import (
     AgentRun,
     DomainEvent,
+    LiveSession,
     MediaArtifact,
     MediaBlob,
     MediaHold,
@@ -44,6 +45,7 @@ from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.history import task_delete_blocker, visible
+from finintel.live_health import task_sequence_clause, unrecovered_failure_clause
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits
 from finintel.runtime.errors import (
     AttemptNotFound,
@@ -85,21 +87,37 @@ TASK_KIND_LABELS = {
     "runtime.fake": "运行时模拟任务",
     "ai.fake": "AI 模拟任务",
     "prompt.test": "提示词样本回放",
-    "prompt.test.correction": "提示词校对 A/B 评测",
-    "prompt.test.topics": "增量时间轴 A/B 评测",
+    "prompt.test.correction": "逐字稿校对 A/B 评测",
+    "prompt.test.topics": "实时主题时间轴 A/B 评测",
     "prompt.test.rebuild": "最终时间轴 A/B 评测",
-    "prompt.test.summary": "整场总结 A/B 评测",
-    "prompt.test.reading": "提示词排版 A/B 评测",
-    "live_segment.asr": "直播音频转写",
-    "live_segment.correct": "直播逐字稿校对",
+    "prompt.test.summary": "下播整场总结 A/B 评测",
+    "prompt.test.reading": "语义分段 A/B 评测",
+    "live_segment.asr": "直播转写",
+    "live_segment.correct": "逐字稿校对",
     "live_segment.classify_entities": "财经实体识别",
-    "transcript.reading_layout": "逐字稿语义分段",
-    "live.analysis": "直播主题与整场总结",
+    "transcript.reading_layout": "语义分段",
+    "live.analysis": "主题与整场总结",
     "live.topics": "实时主题时间轴",
     "live.summary": "下播整场总结",
-    "timeline.delta": "直播主题时间轴更新",
-    "live.partial_report": "直播阶段报告生成",
-    "live.partial_report.index": "直播报告索引",
+    "timeline.delta": "主题时间轴更新",
+    "live.partial_report": "阶段报告",
+    "live.partial_report.index": "报告索引",
+}
+
+TASK_KIND_SEARCH_ALIASES = {
+    "live_segment.asr": ("转写", "直播音频转写"),
+    "live_segment.correct": ("校对", "直播逐字稿校对"),
+    "transcript.reading_layout": ("分段", "逐字稿语义分段"),
+    "live.analysis": ("主题与总结", "直播主题与整场总结"),
+    "live.topics": ("增量时间轴", "时间轴"),
+    "live.summary": ("总结", "整场总结"),
+    "timeline.delta": ("时间轴更新", "直播主题时间轴更新"),
+    "live.partial_report": ("直播阶段报告生成",),
+    "live.partial_report.index": ("直播报告索引",),
+    "prompt.test.correction": ("提示词校对 A/B 评测",),
+    "prompt.test.reading": ("提示词排版 A/B 评测",),
+    "prompt.test.topics": ("增量时间轴 A/B 评测",),
+    "prompt.test.summary": ("整场总结 A/B 评测",),
 }
 
 TASK_STATE_LABELS = {
@@ -154,7 +172,8 @@ def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
             ),
         ]
         for kind, label in TASK_KIND_LABELS.items():
-            if label_selected(term, kind, label):
+            aliases = TASK_KIND_SEARCH_ALIASES.get(kind, ())
+            if label_selected(term, kind, label, *aliases):
                 options.append(Task.kind == kind)
         for state, label in TASK_STATE_LABELS.items():
             if label_selected(term, label):
@@ -520,6 +539,9 @@ class TaskRuntime:
         kind: str | None = None,
         kinds: list[str] | None = None,
         q: str | None = None,
+        live_session_id: uuid.UUID | None = None,
+        unrecovered: bool = False,
+        sequence: int | None = None,
         limit: int = 50,
         cursor: str | None = None,
     ) -> tuple[list[TaskView], str | None, int]:
@@ -536,6 +558,22 @@ class TaskRuntime:
                 query = query.where(Task.state == state.value)
             if states:
                 query = query.where(Task.state.in_([item.value for item in states]))
+            if live_session_id is not None:
+                content_id = await uow.session.scalar(
+                    select(LiveSession.content_id).where(
+                        LiveSession.id == live_session_id, visible("live", LiveSession.id)
+                    )
+                )
+                if content_id is None:
+                    await uow.commit()
+                    return [], None, 0
+                query = query.where(Task.content_id == content_id)
+            if unrecovered:
+                query = query.where(unrecovered_failure_clause())
+            if sequence is not None:
+                if live_session_id is None:
+                    raise ValueError("sequence filter requires live_session_id")
+                query = query.where(task_sequence_clause(sequence))
             if (search := task_search_filter(q)) is not None:
                 query = query.where(search)
             total = await count_matches(uow.session, query)

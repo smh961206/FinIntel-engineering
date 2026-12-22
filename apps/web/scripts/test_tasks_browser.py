@@ -144,7 +144,7 @@ def verify(browser, width: int, height: int) -> None:
     page.goto("https://tasks.invalid/tasks")
     panel = page.get_by_test_id("tasks-page")
     rows = panel.get_by_role("link")
-    group = panel.get_by_role("button", name="直播逐字稿校对", exact=False)
+    group = panel.get_by_role("button", name="逐字稿校对", exact=False)
     expect(group).to_contain_text("本页 5 条")
     expect(group).to_contain_text("成功 2")
     expect(group).to_contain_text("有修改 1 条")
@@ -243,7 +243,7 @@ def verify(browser, width: int, height: int) -> None:
     expect(rows).to_have_count(6)
     panel.get_by_label("任务类型筛选").select_option("live_segment.asr")
     expect(rows).to_have_count(1)
-    expect(rows.first).to_contain_text("直播音频转写")
+    expect(rows.first).to_contain_text("直播转写")
     assert not errors, errors
     print(f"{width}×{height} 任务分组、平铺、展开状态及布局通过")
     context.close()

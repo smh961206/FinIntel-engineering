@@ -13,6 +13,7 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
   const initial: ApiSchemas["ExternalServicePolicyVersion"] = {
     revision: 0,
     published_at: null,
+    state: "published",
     policy: {
       paused: false,
       disabled_provider_ids: [],
@@ -23,8 +24,9 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
     },
   };
   let published = initial;
-  const versions = [initial];
+  const versions: ApiSchemas["ExternalServicePolicyVersion"][] = [initial];
   let publishedCount = 0;
+  let draftCount = 0;
   let financialRevision = 0;
   const state: ApiSchemas["ExternalServicesState"] = {
     a_share_provider: "hithink",
@@ -39,7 +41,7 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
         capabilities: ["asr"],
         model_ids: [],
         endpoint: "https://api.deepseek.com/v1/tools/asr",
-        purpose: "直播与作品音频转写",
+        purpose: "直播转写与作品音频转写",
         credential_fields: ["API Key"],
         poc: "POC-04",
         qualification: "",
@@ -192,19 +194,36 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
     http.get("*/api/v1/external-services/versions", () =>
       HttpResponse.json({ items: [...versions].reverse() }),
     ),
-    http.post("*/api/v1/external-services/versions", async ({ request }) => {
+    http.post("*/api/v1/external-services/drafts", async ({ request }) => {
       const body = (await request.json()) as ApiSchemas["ExternalServicePolicyWrite"];
+      expect(body.base_revision).toBe(published.revision);
       expect(body.policy).toMatchObject({
         a_share_provider: "tushare",
         disabled_service_keys: [],
         scope: "authorized",
       });
-      published = {
-        revision: published.revision + 1,
-        published_at: "2026-12-21T00:00:00Z",
+      draftCount++;
+      const draft: ApiSchemas["ExternalServicePolicyVersion"] = {
+        revision: 1,
+        published_at: null,
+        state: "draft",
+        created_at: "2026-12-21T00:00:00Z",
+        base_revision: published.revision,
         policy: body.policy,
       };
-      versions.push(published);
+      versions.push(draft);
+      return HttpResponse.json(draft);
+    }),
+    http.post("*/api/v1/external-services/drafts/:revision/publish", ({ params }) => {
+      const draft = versions.find((item) => item.revision === Number(params.revision));
+      if (!draft || draft.state !== "draft") return new HttpResponse(null, { status: 409 });
+      published = {
+        ...draft,
+        state: "published",
+        published_at: "2026-12-21T00:00:00Z",
+      };
+      const index = versions.findIndex((item) => item.revision === draft.revision);
+      versions[index] = published;
       publishedCount++;
       return HttpResponse.json(published);
     }),
@@ -246,12 +265,158 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
   await user.click(screen.getByRole("button", { name: "保存凭据" }));
   await user.click(screen.getByRole("button", { name: "确认保存" }));
   await user.click(screen.getByRole("radio", { name: "Tushare" }));
-  expect(screen.getByText("有未保存的修改")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "保存设置" }));
+  expect(screen.getByText("未保存草稿")).toBeVisible();
+  expect(screen.getByText("当前有未保存修改，保存后才会写入草稿版本。")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "保存草稿" }));
+  await screen.findByText("草稿 V1 已保存");
+  expect(draftCount).toBe(1);
+  expect(publishedCount).toBe(0);
+  expect(screen.getByText("草稿 V1 已保存，发布前不影响当前设置。")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  const history = screen.getByRole("dialog", { name: "版本历史" });
+  expect(await within(history).findByRole("button", { name: "草稿 V1" })).toBeVisible();
+  await user.click(within(history).getByRole("button", { name: "已发布 V0" }));
+  expect((await screen.findAllByText("未保存草稿")).length).toBeGreaterThan(0);
+  await user.click(screen.getByRole("button", { name: "放弃修改" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "放弃修改" }));
+  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(
+    await within(screen.getByRole("dialog", { name: "版本历史" })).findByRole("button", {
+      name: "草稿 V1",
+    }),
+  );
+  await screen.findByText("已打开草稿 V1");
+  expect(screen.getByRole("button", { name: "发布设置" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "发布设置" }));
   expect(within(screen.getByRole("dialog")).getByText(/A 股数据源 · Tushare/)).toBeVisible();
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
-  await screen.findByText("设置已保存");
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认发布" }));
+  await screen.findByText("设置已发布");
   expect(publishedCount).toBe(1);
+});
+
+it("保存草稿后可丢弃，已丢弃列表只读查看来源", async () => {
+  const user = userEvent.setup();
+  const published: ApiSchemas["ExternalServicePolicyVersion"] = {
+    revision: 1,
+    published_at: "2026-12-21T00:00:00Z",
+    state: "published",
+    created_at: "2026-12-21T00:00:00Z",
+    base_revision: 0,
+    policy: {
+      paused: false,
+      disabled_provider_ids: [],
+      scope: "authorized",
+      scope_ids: [],
+      daily_limit: null,
+      monthly_limit: null,
+      a_share_provider: "hithink",
+    },
+  };
+  let draft: ApiSchemas["ExternalServicePolicyVersion"] | null = {
+    ...published,
+    revision: 2,
+    state: "draft",
+    published_at: null,
+    base_revision: 1,
+    policy: { ...published.policy, a_share_provider: "tushare" },
+  };
+  server.use(
+    http.get("*/api/v1/external-services", () =>
+      HttpResponse.json({
+        a_share_provider: "hithink",
+        scenes: [],
+        scene_spend: [],
+        catalog: [
+          {
+            key: "hithink.financial",
+            name: "同花顺 Financial-API",
+            provider: "hithink",
+            category: "financial",
+            capabilities: ["financial"],
+            model_ids: [],
+            endpoint: "https://fuyao.aicubes.cn",
+            purpose: "A 股行情",
+            credential_fields: ["API Key"],
+            poc: "POC-07",
+            qualification: "A 股单选来源",
+            registration_ids: [],
+            registered_active: false,
+            source_selected: true,
+          },
+          {
+            key: "tushare.financial",
+            name: "Tushare",
+            provider: "tushare",
+            category: "financial",
+            capabilities: ["financial"],
+            model_ids: [],
+            endpoint: "https://api.tushare.pro",
+            purpose: "A 股行情",
+            credential_fields: ["Pro Token"],
+            poc: "POC-07",
+            qualification: "A 股单选来源",
+            registration_ids: [],
+            registered_active: false,
+            source_selected: false,
+          },
+        ],
+        providers: [],
+        published,
+        budget: {
+          currency: "CNY",
+          daily_limit: "2.00",
+          monthly_limit: "10.00",
+          day_spent: "0.00",
+          month_spent: "0.00",
+          day_reserved: "0.00",
+          month_reserved: "0.00",
+          revision: 1,
+        },
+      }),
+    ),
+    http.get("*/api/v1/external-services/financial-credentials", () =>
+      HttpResponse.json([
+        { provider: "hithink", revision: 1, published_at: "2026-12-21T00:00:00Z" },
+        { provider: "tushare", revision: 0, published_at: null },
+        { provider: "longbridge", revision: 0, published_at: null },
+      ]),
+    ),
+    http.get("*/api/v1/external-services/deepseek-credential", () =>
+      HttpResponse.json({
+        published_revision: null,
+        loaded_revision: null,
+        published_at: null,
+        credential_configured: false,
+      }),
+    ),
+    http.get("*/api/v1/external-services/versions", () =>
+      HttpResponse.json({ items: draft ? [draft, published] : [published] }),
+    ),
+    http.post("*/api/v1/external-services/drafts/:revision/discard", ({ params }) => {
+      expect(params.revision).toBe("2");
+      if (!draft) return new HttpResponse(null, { status: 409 });
+      draft = { ...draft, state: "discarded" };
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/providers");
+  render(<App />);
+  expect(await screen.findByText("已发布 V1")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  const history = screen.getByRole("dialog", { name: "版本历史" });
+  await user.click(await within(history).findByRole("button", { name: "草稿 V2" }));
+  await screen.findByText("已打开草稿 V2");
+  expect(screen.getByRole("radio", { name: "Tushare" })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "丢弃草稿" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认丢弃" }));
+  await screen.findByText("已丢弃草稿 V2");
+  expect(screen.getByRole("radio", { name: "同花顺 Financial-API" })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  const sheet = screen.getByRole("dialog", { name: "版本历史" });
+  expect(within(sheet).queryByRole("button", { name: "草稿 V2" })).not.toBeInTheDocument();
+  await user.click(within(sheet).getByRole("button", { name: "已丢弃" }));
+  await user.click(within(sheet).getByText("已丢弃 V2"));
+  expect(await within(sheet).findByText("A 股数据源 · Tushare")).toBeVisible();
 });
 
 it("配置状态页提示缺项，并说明录制仍可使用", async () => {
@@ -266,6 +431,7 @@ it("配置状态页提示缺项，并说明录制仍可使用", async () => {
         published: {
           revision: 0,
           published_at: null,
+          state: "published",
           policy: {
             paused: false,
             disabled_provider_ids: [],

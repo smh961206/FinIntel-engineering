@@ -1,6 +1,5 @@
 import { useSaveShortcut } from "../../lib/useSaveShortcut";
 import { PanelHeading } from "../../components/PanelHeader";
-import { measureDraft } from "../../lib/stickyOffset";
 import { Pagination } from "../../components/Pagination";
 import { usePagination } from "../../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +12,8 @@ import {
   CircleAlert,
   History,
   Save,
+  Check,
+  Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
@@ -20,8 +21,10 @@ import {
   loadDeepSeekCredential,
   loadExternalServices,
   loadFinancialCredentials,
+  discardExternalPolicyDraft,
   loadPolicyHistory,
-  publishExternalPolicy,
+  publishExternalPolicyDraft,
+  saveExternalPolicyDraft,
   type ExternalServicesState,
   type PolicyVersion,
   type ServicePolicy,
@@ -43,7 +46,8 @@ import {
 } from "../../components/ui/dialog";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { PanelLoading } from "../../components/Loading";
-import { formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
+import { cn, formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
+import { SegmentedControl } from "../../components/ui/segmented-control";
 import { useSession } from "../../session/SessionProvider";
 import { useTabState } from "../../stores/tabState";
 import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
@@ -60,7 +64,19 @@ const pricingNames: Record<string, string> = {
   currency: "币种",
 };
 const runtimeKeys = new Set(["deepseek.asr", "deepseek.flash", "deepseek.pro"]);
-type Draft = { base: number; policy: ServicePolicy; key: string };
+type Draft = {
+  base: number;
+  policy: ServicePolicy;
+  key: string;
+  saved?: PolicyVersion | null;
+  dirty?: boolean;
+};
+const statusLabels = {
+  draft: "草稿",
+  published: "已发布",
+  retired: "历史版本",
+  discarded: "已丢弃",
+} as const;
 
 function openPolicy(policy: ServicePolicy, source: ExternalServicesState["a_share_provider"]) {
   return {
@@ -157,15 +173,19 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const saveButton = useSaveShortcut();
   const [draft, setDraft] = useTabState<Draft | null>("external-service-policy-draft", null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [archivedHistory, setArchivedHistory] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [discard, setDiscard] = useState(false);
-  const [restore, setRestore] = useState<PolicyVersion | null>(null);
+  const [discard, setDiscard] = useState<(() => void) | null>(null);
+  const [discardDraft, setDiscardDraft] = useState<PolicyVersion | null>(null);
   const [notice, setNotice] = useState("");
   const published = data.published;
-  const policy = draft?.policy ?? published.policy;
+  const working = draft
+    ? { ...draft, saved: draft.saved ?? null, dirty: draft.dirty ?? true }
+    : null;
+  const policy = working?.policy ?? published.policy;
   const selected = policy.a_share_provider ?? data.a_share_provider;
-  const stale = draft !== null && draft.base !== published.revision;
-  const canPublish = !!draft && !stale;
+  const stale = working !== null && working.base !== published.revision;
+  const saved = working?.saved?.state === "draft" ? working.saved : null;
   const credentials = useQuery({
     queryKey: ["external-services", "financial-credentials"],
     queryFn: ({ signal }) => loadFinancialCredentials(signal),
@@ -177,23 +197,40 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const history = useQuery({
     queryKey: [...root, "history"],
     queryFn: ({ signal }) => loadPolicyHistory(signal),
-    enabled: historyOpen,
   });
+  const historyItems = (history.data?.items ?? []).filter((item) =>
+    archivedHistory ? item.state === "discarded" : item.state !== "discarded",
+  );
   const historyPage = usePagination(
-    history.data?.items ?? [],
-    "services.policy.history.page",
+    historyItems,
+    archivedHistory ? "services.policy.discarded.page" : "services.policy.history.page",
     "",
     10,
   );
-  const mutation = useMutation({
+  const saving = useMutation({
     mutationKey: ["save-draft", "external-service-policy-draft"],
     mutationFn: (value: Draft) =>
-      publishExternalPolicy(
+      saveExternalPolicyDraft(
         value.base,
         openPolicy(value.policy, data.a_share_provider),
         csrfToken,
         value.key,
       ),
+    onSuccess: (version) => {
+      setDraft({
+        base: version.base_revision ?? published.revision,
+        policy: version.policy,
+        saved: version,
+        dirty: false,
+        key: newIdempotencyKey(),
+      });
+      setNotice(`草稿 V${version.revision} 已保存`);
+      void client.invalidateQueries({ queryKey: [...root, "history"] });
+    },
+  });
+  const publishing = useMutation({
+    mutationFn: (version: PolicyVersion) =>
+      publishExternalPolicyDraft(version.revision, csrfToken, newIdempotencyKey()),
     onSuccess: async (version) => {
       client.setQueryData<ExternalServicesState>(root, (current) =>
         current
@@ -206,23 +243,58 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       );
       setDraft(null);
       setConfirm(false);
-      setNotice("设置已保存");
+      setNotice("设置已发布");
       await client.invalidateQueries({ queryKey: root });
     },
   });
+  const discarding = useMutation({
+    mutationFn: (version: PolicyVersion) =>
+      discardExternalPolicyDraft(version.revision, csrfToken, newIdempotencyKey()),
+    onSuccess: async (_, version) => {
+      if (working?.saved?.revision === version.revision) setDraft(null);
+      setDiscardDraft(null);
+      setNotice(`已丢弃草稿 V${version.revision}`);
+      await client.invalidateQueries({ queryKey: [...root, "history"] });
+    },
+  });
+  const pending = saving.isPending || publishing.isPending || discarding.isPending;
+  const discardThen = (action: () => void) => {
+    if (working?.dirty) setDiscard(() => action);
+    else action();
+  };
   const update = (next: ServicePolicy) => {
     const normalized = openPolicy(next, data.a_share_provider);
     setDraft(
-      normalized.a_share_provider === data.a_share_provider
+      normalized.a_share_provider ===
+        (published.policy.a_share_provider ?? data.a_share_provider) && !working?.saved
         ? null
         : {
-            base: draft ? draft.base : published.revision,
+            base: working ? working.base : published.revision,
             policy: normalized,
+            saved: null,
+            dirty: true,
             key: newIdempotencyKey(),
           },
     );
-    mutation.reset();
+    saving.reset();
     setNotice("");
+  };
+  const loadVersion = (version: PolicyVersion) => {
+    const resume = version.state === "draft" && version.base_revision === published.revision;
+    setDraft({
+      base: published.revision,
+      policy: openPolicy(
+        { ...version.policy, routes: version.policy.routes ?? published.policy.routes ?? {} },
+        data.a_share_provider,
+      ),
+      saved: resume ? version : null,
+      dirty: !resume,
+      key: newIdempotencyKey(),
+    });
+    setHistoryOpen(false);
+    setNotice(
+      resume ? `已打开草稿 V${version.revision}` : `已载入 V${version.revision}，保存后可重新发布`,
+    );
   };
   const deepseekServices = data.catalog.filter((service) => service.provider === "deepseek");
   const longbridge = data.catalog.find((service) => service.key === "longbridge.financial");
@@ -343,125 +415,262 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
         )}
       </section>
 
-      <div className="flex flex-wrap items-center gap-2 px-1">
-        <Button onClick={() => setHistoryOpen(true)}>
-          <History aria-hidden />
-          版本历史
-        </Button>
-      </div>
-      {notice && (
-        <p role="status" className="feedback-success">
-          {notice}
-        </p>
-      )}
-      {draft && (
-        <section
-          ref={measureDraft}
-          aria-label="设置修改"
-          className="draft-actions rounded-lg border border-accent/40 bg-surface px-3 py-3 sm:px-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <StatusBadge tone="warning">有未保存的修改</StatusBadge>
-            <div className="flex items-center gap-2">
-              <Button disabled={mutation.isPending} onClick={() => setDiscard(true)}>
+      <section className="surface-panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <PanelHeading icon={History}>调用策略</PanelHeading>
+              <StatusBadge tone="success">已发布 V{published.revision}</StatusBadge>
+              {working && (
+                <StatusBadge tone="warning">
+                  {working.dirty ? "未保存草稿" : `草稿 V${saved?.revision ?? ""}`}
+                </StatusBadge>
+              )}
+              {saved && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  className="gap-1 px-2 text-danger hover:bg-danger/10 hover:text-danger"
+                  disabled={!!working?.dirty || pending}
+                  aria-label="丢弃草稿"
+                  onClick={() => setDiscardDraft(saved)}
+                >
+                  <Trash2 aria-hidden />
+                  丢弃草稿
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-secondary">
+              修改 A 股来源后先保存草稿，发布后供新请求使用。密钥和单价保持不变。
+            </p>
+            {working?.dirty ? (
+              <p role="status" className="text-xs text-warning">
+                当前有未保存修改，保存后才会写入草稿版本。
+              </p>
+            ) : saved ? (
+              <p role="status" className="text-xs text-secondary">
+                草稿 V{saved.revision} 已保存，发布前不影响当前设置。
+              </p>
+            ) : (
+              <p className="text-xs text-secondary">当前编辑基线为已发布 V{published.revision}。</p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="compact"
+              variant="ghost"
+              aria-label="版本历史"
+              title="版本历史"
+              className="px-2"
+              onClick={() => setHistoryOpen(true)}
+              disabled={pending}
+            >
+              <History aria-hidden />
+              <span className="hidden @sm:inline">版本历史</span>
+            </Button>
+            {working && (
+              <Button
+                disabled={pending}
+                onClick={() =>
+                  discardThen(() => {
+                    setDraft(null);
+                    setNotice("");
+                    saving.reset();
+                  })
+                }
+              >
                 放弃修改
               </Button>
-              <Button
-                variant="primary"
-                ref={saveButton}
-                disabled={!canPublish || mutation.isPending}
-                onClick={() => setConfirm(true)}
-              >
-                <Save className="@max-sm:hidden" aria-hidden />
-                保存设置
-              </Button>
-            </div>
+            )}
+            <Button
+              ref={saveButton}
+              disabled={!working?.dirty || pending || stale}
+              loading={saving.isPending}
+              onClick={() => {
+                if (working) saving.mutate(working);
+              }}
+            >
+              <Save aria-hidden />
+              保存草稿
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!saved || !!working?.dirty || pending || stale}
+              onClick={() => setConfirm(true)}
+            >
+              <Check aria-hidden />
+              发布设置
+            </Button>
           </div>
-          {stale && (
-            <p role="alert" className="mt-3 text-sm text-warning">
-              设置已在其他页面更新，请放弃修改后重新编辑。
-            </p>
-          )}
-          {mutation.error && !confirm && (
-            <p role="alert" className="mt-2 text-sm text-danger">
-              {mutation.error.message}
-            </p>
-          )}
-        </section>
-      )}
+        </div>
+        {stale && (
+          <p role="alert" className="mt-3 text-sm text-warning">
+            设置已在其他页面更新，请放弃修改后重新编辑。
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="mt-3 feedback-success">
+            {notice}
+          </p>
+        )}
+        {(saving.error || publishing.error) && !confirm && (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            {(saving.error ?? publishing.error)?.message}
+          </p>
+        )}
+      </section>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent>
+        <DialogContent motion="right-sheet">
           <DialogHeader>
-            <DialogTitle icon={History}>设置历史</DialogTitle>
+            <DialogTitle icon={History}>版本历史</DialogTitle>
+            <DialogDescription>
+              点击版本打开草稿，或将历史版本载入为新草稿。密钥和单价保持不变。
+            </DialogDescription>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>载入后需确认保存，密钥和单价保持不变。</DialogDescription>
-            {history.isPending && <InlineLoading label="正在读取版本" />}
-            {history.isError && (
-              <ReadFailure
-                name="设置历史"
-                retry={() => {
-                  void history.refetch();
-                }}
-              />
+            <SegmentedControl
+              label="历史范围"
+              value={archivedHistory}
+              onChange={setArchivedHistory}
+              options={[
+                [false, "可用版本"],
+                [true, "已丢弃"],
+              ]}
+            />
+            {archivedHistory && (
+              <p className="text-xs text-secondary">仅供查看，不能发布或继续编辑。</p>
             )}
-            <div className="divide-y divide-border rounded-lg border border-border px-3">
-              {historyPage.items.map((version) => (
-                <div
-                  key={version.revision}
-                  className="flex flex-wrap items-center justify-between gap-2 py-3"
-                >
-                  <div>
-                    <div className="flex items-center gap-2 font-medium">
-                      V{version.revision}
-                      {version.revision === published.revision && (
-                        <StatusBadge tone="success">当前版本</StatusBadge>
+            {history.isPending ? (
+              <InlineLoading label="读取版本历史" />
+            ) : history.isError && !history.data ? (
+              <ReadFailure name="版本历史" retry={() => void history.refetch()} />
+            ) : !historyPage.items.length ? (
+              <p className="py-6 text-center text-sm text-secondary">
+                {archivedHistory ? "暂无已丢弃草稿" : "暂无保存版本。"}
+              </p>
+            ) : (
+              <ol
+                aria-label={archivedHistory ? "已丢弃草稿" : "版本历史"}
+                key={`${archivedHistory}-${historyPage.controls.page}`}
+              >
+                {historyPage.items.map((version) => {
+                  const state = version.state;
+                  const resume = state === "draft" && version.base_revision === published.revision;
+                  const selected =
+                    (saved && saved.revision === version.revision) ||
+                    (!working && version.revision === published.revision);
+                  return (
+                    <li
+                      key={`${state}-${version.revision}`}
+                      className="relative pb-1 pl-5 last:pb-0 before:absolute before:inset-y-0 before:left-2 before:w-px before:bg-border first:before:top-5 last:before:bottom-auto last:before:h-5 only:before:hidden"
+                    >
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "absolute left-1 top-4 size-2 rounded-full ring-2 ring-surface",
+                          state === "published"
+                            ? "bg-success"
+                            : state === "draft"
+                              ? "bg-warning"
+                              : "bg-muted",
+                        )}
+                      />
+                      {archivedHistory ? (
+                        <details className="rounded-md border border-border p-2 text-sm">
+                          <summary className="cursor-pointer wrap-anywhere">
+                            <StatusBadge tone="neutral">
+                              {statusLabels.discarded} V{version.revision}
+                            </StatusBadge>
+                            {version.created_at && (
+                              <span className="ml-2 text-xs text-secondary">
+                                {formatBeijingTime(version.created_at)}
+                              </span>
+                            )}
+                          </summary>
+                          <p className="mt-2 rounded-md bg-surface-muted p-3 text-xs">
+                            A 股数据源 ·{" "}
+                            {version.policy.a_share_provider === "tushare"
+                              ? "Tushare"
+                              : "同花顺 Financial-API"}
+                          </p>
+                        </details>
+                      ) : (
+                        <div className="flex items-start gap-1">
+                          <button
+                            type="button"
+                            aria-pressed={selected}
+                            aria-label={`${statusLabels[state]} V${version.revision}`}
+                            disabled={pending}
+                            onClick={() => discardThen(() => loadVersion(version))}
+                            className="min-w-0 flex-1 rounded-md border border-transparent p-2 text-left hover:bg-surface-muted aria-pressed:border-accent/30 aria-pressed:bg-accent/5"
+                          >
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <StatusBadge
+                                tone={
+                                  state === "published"
+                                    ? "success"
+                                    : state === "draft"
+                                      ? "warning"
+                                      : "neutral"
+                                }
+                              >
+                                {statusLabels[state]} V{version.revision}
+                              </StatusBadge>
+                              {selected && <Check className="ml-auto size-4 text-accent" />}
+                            </span>
+                            <span className="mt-1 block text-sm wrap-anywhere text-ink">
+                              {resume ? "打开草稿继续编辑" : "载入为新草稿后可重新发布"}
+                            </span>
+                            <span className="mt-1 block text-xs text-secondary">
+                              {version.policy.a_share_provider === "tushare" ? "Tushare" : "同花顺"}
+                            </span>
+                            {(version.created_at || version.published_at) && (
+                              <time
+                                dateTime={version.created_at ?? version.published_at ?? undefined}
+                                className="mt-1 block text-xs text-secondary tabular-nums"
+                              >
+                                {formatBeijingTime(
+                                  version.created_at ?? version.published_at ?? "",
+                                )}
+                              </time>
+                            )}
+                          </button>
+                          {state === "draft" && (
+                            <Button
+                              size="compact"
+                              variant="ghost"
+                              className="mt-1 gap-1 px-2 text-danger hover:bg-danger/10 hover:text-danger"
+                              disabled={!!working?.dirty || pending}
+                              aria-label={`丢弃 V${version.revision} 草稿`}
+                              onClick={() => setDiscardDraft(version)}
+                            >
+                              <Trash2 aria-hidden />
+                              丢弃
+                            </Button>
+                          )}
+                        </div>
                       )}
-                    </div>
-                    <p className="text-xs text-muted">
-                      {version.published_at ? formatBeijingTime(version.published_at) : "初始设置"}
-                    </p>
-                    <p className="mt-1 text-xs text-secondary">
-                      {version.policy.a_share_provider
-                        ? version.policy.a_share_provider === "tushare"
-                          ? "Tushare"
-                          : "同花顺"
-                        : "沿用当前来源"}
-                    </p>
-                  </div>
-                  <Button
-                    size="compact"
-                    onClick={() => {
-                      setHistoryOpen(false);
-                      const next = openPolicy(
-                        {
-                          ...version.policy,
-                          routes: version.policy.routes ?? published.policy.routes ?? {},
-                        },
-                        data.a_share_provider,
-                      );
-                      if (draft) setRestore(version);
-                      else update(next);
-                    }}
-                  >
-                    载入设置
-                  </Button>
-                </div>
-              ))}
-            </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </DialogBody>
-          <DialogFooter className="block border-t-0 p-0">
-            <Pagination {...historyPage.controls} />
-          </DialogFooter>
+          <Pagination {...historyPage.controls} />
         </DialogContent>
       </Dialog>
-      <Dialog open={discard} onOpenChange={setDiscard}>
+      <Dialog
+        open={!!discard}
+        onOpenChange={(open) => {
+          if (!open) setDiscard(null);
+        }}
+      >
         <DialogContent variant="confirm">
           <DialogHeader>
             <DialogTitle icon={TriangleAlert}>放弃修改？</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>将恢复上次保存的设置。</DialogDescription>
+            <DialogDescription>当前未保存的设置修改将丢失。</DialogDescription>
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
@@ -470,10 +679,8 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
             <Button
               variant="danger"
               onClick={() => {
-                setDraft(null);
-                setNotice("");
-                mutation.reset();
-                setDiscard(false);
+                discard?.();
+                setDiscard(null);
               }}
             >
               放弃修改
@@ -481,78 +688,75 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {restore && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setRestore(null);
-          }}
-        >
-          <DialogContent variant="confirm">
-            <DialogHeader>
-              <DialogTitle icon={History}>载入历史 V{restore.revision}</DialogTitle>
-            </DialogHeader>
-            <DialogBody>
-              <DialogDescription>当前未保存的修改会被替换。</DialogDescription>
-            </DialogBody>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button>取消</Button>
-              </DialogClose>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setDraft({
-                    base: published.revision,
-                    policy: openPolicy(
-                      { ...restore.policy, routes: restore.policy.routes ?? {} },
-                      data.a_share_provider,
-                    ),
-                    key: newIdempotencyKey(),
-                  });
-                  setRestore(null);
-                }}
-              >
-                载入
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
       <Dialog
-        open={confirm}
+        open={!!discardDraft}
         onOpenChange={(open) => {
-          if (!mutation.isPending) setConfirm(open);
+          if (!discarding.isPending && !open) setDiscardDraft(null);
         }}
       >
         <DialogContent variant="confirm">
           <DialogHeader>
-            <DialogTitle icon={Save}>保存这些修改？</DialogTitle>
+            <DialogTitle icon={TriangleAlert}>丢弃草稿 V{discardDraft?.revision}？</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>保存后新请求使用新设置，已有调用记录保留。</DialogDescription>
-            <p className="mt-3 text-sm">
-              A 股数据源 · {selected === "tushare" ? "Tushare" : "同花顺 Financial-API"}
-            </p>
-            {mutation.error && (
+            <DialogDescription>
+              丢弃后将切回当前发布设置。草稿快照仍会保留，不能再发布这份草稿。
+            </DialogDescription>
+            {discarding.error && (
               <p role="alert" className="mt-3 text-sm text-danger">
-                {mutation.error.message}
+                {discarding.error.message}
               </p>
             )}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
-              <Button disabled={mutation.isPending}>取消</Button>
+              <Button disabled={discarding.isPending}>取消</Button>
+            </DialogClose>
+            <Button
+              variant="danger"
+              loading={discarding.isPending}
+              disabled={!discardDraft || !!working?.dirty}
+              onClick={() => discardDraft && discarding.mutate(discardDraft)}
+            >
+              确认丢弃
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={confirm}
+        onOpenChange={(open) => {
+          if (!publishing.isPending) setConfirm(open);
+        }}
+      >
+        <DialogContent variant="confirm">
+          <DialogHeader>
+            <DialogTitle icon={Check}>发布设置 V{saved?.revision}</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>发布后新请求使用新设置，已有调用记录保留。</DialogDescription>
+            <p className="mt-3 text-sm">
+              A 股数据源 · {selected === "tushare" ? "Tushare" : "同花顺 Financial-API"}
+            </p>
+            {publishing.error && (
+              <p role="alert" className="mt-3 text-sm text-danger">
+                {publishing.error.message}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button disabled={publishing.isPending}>取消</Button>
             </DialogClose>
             <Button
               variant="primary"
-              loading={mutation.isPending}
-              disabled={!canPublish}
+              loading={publishing.isPending}
+              disabled={!saved || !!working?.dirty || stale}
               onClick={() => {
-                if (draft) mutation.mutate(draft);
+                if (saved) publishing.mutate(saved);
               }}
             >
-              确认保存
+              确认发布
             </Button>
           </DialogFooter>
         </DialogContent>

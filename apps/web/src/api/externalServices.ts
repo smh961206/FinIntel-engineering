@@ -43,6 +43,42 @@ export async function publishExternalPolicy(
   );
 }
 
+export async function saveExternalPolicyDraft(
+  baseRevision: number,
+  policy: ServicePolicy,
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/external-services/drafts", {
+        params: { header: writeHeaders(csrf, key) },
+        body: { base_revision: baseRevision, policy },
+      })
+    ).data,
+  );
+}
+
+export async function publishExternalPolicyDraft(revision: number, csrf: string, key: string) {
+  return required(
+    (
+      await api.POST("/external-services/drafts/{revision}/publish", {
+        params: { path: { revision }, header: writeHeaders(csrf, key) },
+      })
+    ).data,
+  );
+}
+
+export async function discardExternalPolicyDraft(revision: number, csrf: string, key: string) {
+  return required(
+    (
+      await api.POST("/external-services/drafts/{revision}/discard", {
+        params: { path: { revision }, header: writeHeaders(csrf, key) },
+      })
+    ).data,
+  );
+}
+
 export type RuntimeServiceKey = ApiSchemas["ExternalRuntimeServiceKey"];
 export type RuntimeServiceValues = ApiSchemas["ExternalRuntimeServiceValues"];
 export type RuntimeServiceState = ApiSchemas["ExternalRuntimeServiceState"];

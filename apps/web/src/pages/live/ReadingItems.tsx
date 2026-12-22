@@ -1,9 +1,11 @@
 import { AudioLines } from "lucide-react";
 import { memo, useState } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
+import { sessionTasksHref, sliceLabel } from "./sessionTasks";
 import { keywordPattern, type ReadingSentence } from "./transcriptGroups";
 
 type Segment = ApiSchemas["TranscriptSegment"];
@@ -56,7 +58,7 @@ function ReadingTime({
     offset(start - origin).replace(/^00:/, "");
   const range =
     offset(start - origin, true) + (end === null ? "" : " – " + offset(end - origin, true));
-  const sequence = "sequence_no" in item ? " · 分片 " + String(item.sequence_no) : "";
+  const sequence = "sequence_no" in item ? " · " + sliceLabel(item.sequence_no) : "";
   const style = "whitespace-nowrap text-[13px] leading-6 tabular-nums";
   return onSeek ? (
     <button
@@ -76,6 +78,19 @@ function ReadingTime({
     <span title={range + sequence} className={cn(style, "text-muted")}>
       {time}
     </span>
+  );
+}
+
+function SliceTasksLink({ sessionId, sequence }: { sessionId: string; sequence: number }) {
+  const label = sliceLabel(sequence);
+  if (!useInRouterContext()) return <span className="tabular-nums">{label}</span>;
+  return (
+    <Link
+      className="tabular-nums text-accent hover:underline"
+      to={sessionTasksHref(sessionId, { sequence })}
+    >
+      {label}
+    </Link>
   );
 }
 
@@ -115,6 +130,7 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
   onSelect,
   canSeek,
   origin,
+  sessionId,
 }: {
   lines: readonly ReadingSentence[];
   currentId: string | undefined;
@@ -124,6 +140,7 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
   onSelect: (line: ReadingSentence) => void;
   canSeek: (ms: number) => boolean;
   origin: number;
+  sessionId: string;
 }) {
   const first = lines[0];
   if (!first) return null;
@@ -154,6 +171,7 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
           origin={origin}
           onSeek={canSeek(first.start_ms) ? () => onSelect(first) : undefined}
         />
+        <SliceTasksLink sessionId={sessionId} sequence={first.sequence_no} />
         <TranscriptCopy
           className={cn("ml-auto -my-1", showOnHover)}
           label={copied.length === 1 ? "本段逐字稿" : "本大段逐字稿"}

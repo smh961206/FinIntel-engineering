@@ -552,7 +552,7 @@ def run_checks(
     page.get_by_label("搜索任务").fill("")
     row = page.locator(f'a[href="/tasks/{state["tasks"][3]["id"]}"]')
     expect(row.get_by_text("继续观察量能变化。", exact=True)).to_be_visible()
-    expect(row.locator("span.sr-only").filter(has_text="直播逐字稿校对")).to_have_count(1)
+    expect(row.locator("span.sr-only").filter(has_text="逐字稿校对")).to_have_count(1)
     expect(row.get_by_text("100%", exact=True)).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 

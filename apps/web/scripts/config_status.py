@@ -10,6 +10,7 @@ CONFIG_STATUS_API: dict[str, object] = {
         "published": {
             "revision": 0,
             "published_at": None,
+            "state": "published",
             "policy": {
                 "paused": False,
                 "disabled_provider_ids": [],
@@ -35,6 +36,23 @@ CONFIG_STATUS_API: dict[str, object] = {
         "loaded_revision": None,
         "published_at": None,
         "credential_configured": False,
+    },
+    "/api/v1/external-services/versions": {
+        "items": [
+            {
+                "revision": 0,
+                "published_at": None,
+                "state": "published",
+                "policy": {
+                    "paused": False,
+                    "disabled_provider_ids": [],
+                    "scope": "authorized",
+                    "scope_ids": [],
+                    "daily_limit": None,
+                    "monthly_limit": None,
+                },
+            }
+        ]
     },
     "/api/v1/external-services/financial-credentials": [
         {"provider": "hithink", "revision": 0, "published_at": None},

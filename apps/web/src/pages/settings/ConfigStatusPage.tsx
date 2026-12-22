@@ -67,7 +67,7 @@ export function ConfigStatusPage() {
         <p className="mt-2 text-sm text-secondary">
           {readiness.ready
             ? "外部服务密钥已齐全，对应能力可以按已接入状态使用。"
-            : "配置未齐时，录制和已有内容仍可使用。缺少密钥的转写、分析和财经查询会等待配置。"}
+            : "配置未齐时，录制和已有内容仍可使用。缺少密钥的直播转写、分析和财经查询会等待配置。"}
         </p>
       </section>
       <section className="surface-panel divide-y divide-border">

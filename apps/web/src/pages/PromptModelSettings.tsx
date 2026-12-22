@@ -104,7 +104,7 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
           <span className="hidden @sm:inline">模型设置</span>
         </Button>
       </DialogTrigger>
-      <DialogContent variant="large">
+      <DialogContent motion="right-sheet" className="w-[min(520px,calc(100vw-16px))]">
         <DialogHeader>
           <DialogTitle icon={Workflow}>模型设置</DialogTitle>
           <DialogDescription>

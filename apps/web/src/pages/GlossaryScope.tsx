@@ -1,34 +1,83 @@
 import { SearchInput } from "../components/ui/search-input";
 import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, Globe2, UserRound } from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import { listCreators, readCreator } from "../api/creators";
+import { BookOpenText, Check, ChevronDown, Globe2, UserRound } from "lucide-react";
+import { listCreators, readCreator, type Account, type Creator } from "../api/creators";
+import { readGlossary, type Glossary } from "../api/glossary";
 import { Pagination } from "../components/Pagination";
+import { PanelHeading } from "../components/PanelHeader";
 import { ReadFailure } from "../components/ReadFailure";
 import { Button } from "../components/ui/button";
-import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
-import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "../components/ui/dialog";
 import { InlineLoading } from "../components/ui/skeleton";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { cn } from "../lib/utils";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
-import { useTabState } from "../stores/tabState";
+import { useState } from "react";
+import { useLayoutStore } from "../stores/layoutStore";
+import { useTabIdentity, useTabState } from "../stores/tabState";
 import { accountIdentifier, platform, root } from "./creatorConfig";
 
 const pageSize = 10;
 
-function CreatorPicker({ owner }: { owner: string | null }) {
-  const navigate = useNavigate();
+type WorkingCopy = { dirty?: boolean; saved?: { revision?: number } | null };
+
+function glossaryHint(glossary: Glossary | undefined, copy: WorkingCopy | null) {
+  if (copy?.dirty) return "未保存草稿";
+  if (copy?.saved?.revision) return `草稿 V${copy.saved.revision} · 已保存`;
+  if (!glossary) return "读取版本";
+  if (glossary.state === "published") return `已发布 V${glossary.revision}`;
+  return "初始词库";
+}
+
+function DirectoryItem({
+  label,
+  hint,
+  selected,
+  icon: Icon,
+  detail,
+  onSelect,
+}: {
+  label: string;
+  hint: string;
+  selected: boolean;
+  icon: typeof Globe2;
+  detail?: string;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-pressed={selected}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-md border p-2 text-left hover:bg-surface-muted aria-pressed:hover:bg-accent/10",
+        selected ? "border-accent/40 bg-accent/5" : "border-transparent",
+      )}
+      onClick={onSelect}
+    >
+      <Icon aria-hidden className="size-4 shrink-0 text-accent" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-ink">{label}</span>
+        {detail && <span className="mt-0.5 block truncate text-xs text-secondary">{detail}</span>}
+        <span className="mt-0.5 block text-xs text-secondary">{hint}</span>
+      </span>
+      {selected && <Check className="size-4 shrink-0 text-accent" />}
+    </button>
+  );
+}
+
+export function GlossaryScope({
+  owner,
+  onSelect,
+}: {
+  owner: string | null;
+  onSelect: (owner: string | null) => void;
+}) {
+  const identity = useTabIdentity();
+  const copies = useLayoutStore((state) =>
+    identity === null ? undefined : state.viewStates[identity]?.values,
+  );
   const [search, setSearch] = useTabState("glossary.creators.search", "");
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const query = useDebouncedValue(search.trim());
   const waiting = query !== search.trim();
   const creators = useInfiniteQuery({
@@ -43,134 +92,168 @@ function CreatorPicker({ owner }: { owner: string | null }) {
   const items = cursorPageItems(pages, pagination.page);
   const accounts = pages[pagination.page]?.accounts ?? [];
   const loading = waiting || creators.isPending;
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle icon={UserRound}>选择博主</DialogTitle>
-        <DialogDescription className="sr-only">选择博主后打开其专用词库。</DialogDescription>
-        <div className="relative mt-3">
-          <SearchInput
-            label="搜索博主"
-            placeholder="搜索名称、抖音号或 UID"
-            value={search}
-            onChange={setSearch}
-            autoFocus
-            maxLength={200}
-            clearLabel="清空博主搜索"
-          />
-        </div>
-      </DialogHeader>
-      <DialogBody key={JSON.stringify([query, pagination.page])} className="space-y-1 px-3 py-2">
-        {loading ? (
-          <InlineLoading label="正在读取博主" className="p-2" />
-        ) : (
-          <>
-            {creators.isError && !creators.isFetchNextPageError && (
-              <ReadFailure
-                name="博主列表"
-                retry={() => void creators.refetch()}
-                retrying={creators.isFetching}
-                stale={creators.isRefetchError}
-              />
-            )}
-            {creators.isSuccess && !items.length && (
-              <p role="status" className="p-4 text-center text-sm text-secondary">
-                {query ? "没有匹配的博主" : "暂无博主，请先在博主管理中添加。"}
-              </p>
-            )}
-            {items.map((creator) => {
-              const identifiers = accounts
-                .filter((account) => account.creator_id === creator.id)
-                .map((account) => {
-                  const id = accountIdentifier(account);
-                  return `${platform[account.platform]} · ${id?.value ?? account.platform_nickname ?? account.external_id}`;
-                });
-              return (
-                <DialogClose key={creator.id} asChild>
-                  <Button
-                    variant="ghost"
-                    className="h-auto min-h-10 w-full justify-between py-2 text-left text-ink aria-current:bg-accent/10 aria-current:text-accent"
-                    aria-current={owner === creator.id}
-                    onClick={() => {
-                      if (creator.id !== owner) void navigate(`/glossary/${creator.id}`);
-                    }}
-                  >
-                    <span className="min-w-0 wrap-anywhere">
-                      {creator.name}
-                      {identifiers.length > 0 && (
-                        <span className="mt-0.5 block text-xs font-normal text-secondary">
-                          {identifiers.join(" / ")}
-                        </span>
-                      )}
-                    </span>
-                    {owner === creator.id && <Check aria-hidden className="shrink-0" />}
-                  </Button>
-                </DialogClose>
-              );
-            })}
-          </>
-        )}
-      </DialogBody>
-      {!loading && (
-        <DialogFooter className="block border-t-0 p-0">
-          <Pagination {...pagination.controls} />
-        </DialogFooter>
-      )}
-    </>
-  );
-}
-
-export function GlossaryScope({ owner }: { owner: string | null }) {
-  const navigate = useNavigate();
+  const global = useQuery({
+    queryKey: ["glossary", null, "current"],
+    queryFn: ({ signal }) => readGlossary(null, signal),
+  });
   const selected = useQuery({
+    queryKey: ["glossary", owner, "current"],
+    queryFn: ({ signal }) => readGlossary(owner, signal),
+    enabled: owner !== null,
+  });
+  const pinned = useQuery({
     queryKey: [...root, "glossary-owner", owner],
     queryFn: owner ? ({ signal }) => readCreator(owner, signal) : skipToken,
   });
+  const globalCopy = readCopy(copies, null);
+  const selectedVisible = !!owner && items.some((creator) => creator.id === owner);
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Dialog>
-        <ContentTabs
-          aria-label="词库范围"
-          className="max-w-full flex-nowrap rounded-xl bg-surface-muted p-1"
+    <aside aria-label="词库目录" className="surface-panel min-w-0 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <PanelHeading icon={BookOpenText} className="hidden text-sm text-ink lg:flex">
+          词库目录
+        </PanelHeading>
+        <Button
+          className="lg:hidden"
+          variant="ghost"
+          size="compact"
+          aria-expanded={directoryOpen}
+          onClick={() => setDirectoryOpen(!directoryOpen)}
         >
-          <ContentTab
-            active={!owner}
-            onClick={() => {
-              if (owner) void navigate("/glossary");
+          <BookOpenText aria-hidden className="text-accent" />
+          词库目录
+          <ChevronDown className={cn(directoryOpen && "rotate-180")} />
+        </Button>
+        <span className="text-xs text-secondary tabular-nums" aria-live="polite">
+          {query
+            ? `${items.length} 个博主`
+            : `${(creators.data?.pages[0]?.total_count ?? 0) + 1} 个词库`}
+        </span>
+      </div>
+      <div className={cn(!directoryOpen && "hidden lg:block")}>
+        <div className="relative mt-3">
+          <SearchInput
+            label="搜索词库"
+            placeholder="搜索全局词库或博主"
+            value={search}
+            onChange={setSearch}
+            maxLength={200}
+            clearLabel="清空词库搜索"
+          />
+        </div>
+        <div className="mt-3 max-h-64 space-y-0.5 overflow-y-auto overscroll-contain lg:max-h-[max(16rem,calc(100dvh-320px))]">
+          <DirectoryItem
+            icon={Globe2}
+            label="全局词库"
+            hint={glossaryHint(global.data, globalCopy)}
+            selected={owner === null}
+            onSelect={() => {
+              onSelect(null);
+              setDirectoryOpen(false);
             }}
-          >
-            <Globe2 aria-hidden />
-            全局词库
-          </ContentTab>
-          <DialogTrigger asChild>
-            <ContentTab active={!!owner} className="min-w-0 shrink">
-              <UserRound aria-hidden className="shrink-0" />
-              <span className={owner ? "shrink-0 @max-sm:sr-only" : undefined}>博主专用</span>
-              {owner && (
-                <span
-                  className="max-w-60 truncate @sm:border-l @sm:border-current/25 @sm:pl-2"
-                  title={selected.data?.name}
-                >
-                  {selected.data?.name ?? `#${owner.slice(0, 8)}`}
-                </span>
+          />
+          <p className="px-2 pt-2 text-xs font-medium text-secondary">博主专用</p>
+          {owner && !selectedVisible && pinned.data && (
+            <CreatorItem
+              creator={pinned.data}
+              accounts={[]}
+              selected
+              glossary={selected.data}
+              copy={readCopy(copies, owner)}
+              onSelect={() => {
+                onSelect(owner);
+                setDirectoryOpen(false);
+              }}
+            />
+          )}
+          {loading ? (
+            <InlineLoading label="正在读取博主" className="p-2" />
+          ) : (
+            <>
+              {creators.isError && !creators.isFetchNextPageError && (
+                <ReadFailure
+                  name="博主列表"
+                  retry={() => void creators.refetch()}
+                  retrying={creators.isFetching}
+                  stale={creators.isRefetchError}
+                />
               )}
-              <ChevronDown aria-hidden className="shrink-0" />
-            </ContentTab>
-          </DialogTrigger>
-        </ContentTabs>
-        <DialogContent variant="search" className="w-[480px]">
-          <CreatorPicker owner={owner} />
-        </DialogContent>
-      </Dialog>
-      {selected.isError && (
-        <ReadFailure
-          name="博主名称"
-          retry={() => void selected.refetch()}
-          retrying={selected.isFetching}
-          stale={selected.isRefetchError}
-        />
-      )}
-    </div>
+              {creators.isSuccess && !items.length && (
+                <p role="status" className="p-4 text-center text-sm text-secondary">
+                  {query ? "没有匹配的博主" : "暂无博主，请先在博主管理中添加。"}
+                </p>
+              )}
+              {items.map((creator) => (
+                <CreatorItem
+                  key={creator.id}
+                  creator={creator}
+                  accounts={accounts}
+                  selected={owner === creator.id}
+                  glossary={owner === creator.id ? selected.data : undefined}
+                  copy={readCopy(copies, creator.id)}
+                  onSelect={() => {
+                    onSelect(creator.id);
+                    setDirectoryOpen(false);
+                  }}
+                />
+              ))}
+            </>
+          )}
+        </div>
+        {!loading && <Pagination {...pagination.controls} />}
+      </div>
+    </aside>
+  );
+}
+
+function readCopy(values: Record<string, string> | undefined, owner: string | null) {
+  const raw = values?.[`glossary-copy:${owner ?? "global"}`];
+  if (!raw || raw === "null") return null;
+  try {
+    return JSON.parse(raw) as WorkingCopy;
+  } catch {
+    return null;
+  }
+}
+
+function CreatorItem({
+  creator,
+  accounts,
+  selected,
+  glossary,
+  copy,
+  onSelect,
+}: {
+  creator: Creator;
+  accounts: Account[];
+  selected: boolean;
+  glossary: Glossary | undefined;
+  copy: WorkingCopy | null;
+  onSelect: () => void;
+}) {
+  const identifiers = accounts
+    .filter((account) => account.creator_id === creator.id)
+    .map((account) => {
+      const id = accountIdentifier(account);
+      return `${platform[account.platform]} · ${id?.value ?? account.platform_nickname ?? account.external_id}`;
+    });
+  return (
+    <DirectoryItem
+      icon={UserRound}
+      label={creator.name}
+      {...(identifiers.length ? { detail: identifiers.join(" / ") } : {})}
+      hint={
+        selected
+          ? glossaryHint(glossary, copy)
+          : copy?.dirty
+            ? "未保存草稿"
+            : copy?.saved
+              ? "草稿已保存"
+              : "专用词库"
+      }
+      selected={selected}
+      onSelect={onSelect}
+    />
   );
 }

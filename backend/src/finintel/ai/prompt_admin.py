@@ -28,7 +28,7 @@ from finintel.ai.prompt_review import (
     frozen_snapshots,
 )
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService, _version_hash
-from finintel.ai.resources import AIResources
+from finintel.ai.resources import AIResources, ResourceError
 from finintel.ai.summary_history import SummaryHistory, read_history
 from finintel.db.models import (
     AgentPromptVersion,
@@ -381,6 +381,15 @@ async def check_release_evidence(
         )
 
 
+def _template_display_name(resources: AIResources, row: PromptTemplate) -> str:
+    if row.layer != "task":
+        return row.name
+    try:
+        return resources.manifest.template(row.code).name
+    except ResourceError:
+        return row.name
+
+
 def template_integration(resources: AIResources, row: PromptTemplate) -> Integration:
     if row.layer != "task":
         return "shared"
@@ -427,7 +436,7 @@ def template_view(
     return Template(
         id=row.id,
         key=row.code,
-        name=row.name,
+        name=_template_display_name(resources, row),
         integration=template_integration(resources, row),
         revision=revision or 0,
         published_version_id=published,

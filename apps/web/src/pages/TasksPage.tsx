@@ -7,9 +7,9 @@ import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import { Layers, List, ListChecks, Plus } from "lucide-react";
+import { Layers, List, ListChecks, Plus, SquarePlay } from "lucide-react";
 import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { PageHeader } from "../components/PageHeader";
 import { isProblemError } from "../api/client";
@@ -26,13 +26,15 @@ import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import { TaskIdentifier, TaskPanels } from "./TaskDetails";
+import { PlatformBadge } from "./creatorUi";
+import { visibleSession } from "./taskGuidance";
 import {
   terminalTaskStates,
   isTaskKindGroup,
   taskKindGroups,
   taskKinds,
   taskKindsForFilter,
-  taskSource,
+  taskPlatform,
   taskSections,
   taskStateFilterGroup,
   taskStateFilters,
@@ -43,6 +45,7 @@ import { useLayoutStore } from "../stores/layoutStore";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
 import { TaskCreateSheet } from "./TaskCreateSheet";
+import { readSequenceFilter, readSessionFilter, sliceLabel } from "./live/sessionTasks";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
 
@@ -85,28 +88,52 @@ function TaskListPage() {
   const state = readStateFilter(requestedState, persistedState);
   const exactState = taskStates.includes(state as Task["state"]);
   const stateGroup = taskStateFilterGroup(state);
+  const liveSessionId = readSessionFilter(searchParams.get("live_session_id"));
+  const unrecovered = searchParams.get("unrecovered") === "1";
+  const sequence = liveSessionId ? readSequenceFilter(searchParams.get("sequence")) : null;
+  const patchParams = (update: (next: URLSearchParams) => void) => {
+    const next = new URLSearchParams(searchParams);
+    update(next);
+    setSearchParams(next, { replace: true });
+  };
   const setStateFilter = (nextState: string) => {
     setPersistedState(nextState);
-    const next = new URLSearchParams(searchParams);
-    if (nextState === "") {
-      next.delete("state");
-    } else {
-      next.set("state", nextState);
-    }
-    setSearchParams(next, { replace: true });
+    patchParams((next) => {
+      if (nextState === "") next.delete("state");
+      else next.set("state", nextState);
+      if (nextState !== "failed" && nextState !== "FAILED" && nextState !== "PARTIAL_SUCCESS")
+        next.delete("unrecovered");
+    });
   };
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth(signal),
   });
   const [grouped, setGrouped] = useTabState("tasks.grouped", true);
-  const [storedKind, setKind] = useTabState("tasks.kind", "");
-  const kind = readKindFilter(storedKind);
+  const [storedKind, setStoredKind] = useTabState("tasks.kind", "");
+  const requestedKind = searchParams.get("kind");
+  const kind = readKindFilter(requestedKind ?? storedKind);
+  const setKind = (nextKind: string) => {
+    setStoredKind(nextKind);
+    patchParams((next) => {
+      if (nextKind) next.set("kind", nextKind);
+      else next.delete("kind");
+    });
+  };
   const [search, setSearch] = useTabState("tasks.search", "");
   const query = search.trim().toLowerCase();
   const serverQuery = useDebouncedValue(search.trim(), 220);
   const tasksQuery = useInfiniteQuery({
-    queryKey: [...queryKeys.tasks, "list", state, kind, serverQuery],
+    queryKey: [
+      ...queryKeys.tasks,
+      "list",
+      state,
+      kind,
+      serverQuery,
+      liveSessionId,
+      unrecovered,
+      sequence,
+    ],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => {
       const states = exactState ? [] : taskStatesForFilter(state);
@@ -122,6 +149,9 @@ function TaskListPage() {
             ? { states: states.join(",") }
             : {}),
         ...(serverQuery ? { q: serverQuery } : {}),
+        ...(liveSessionId ? { live_session_id: liveSessionId } : {}),
+        ...(unrecovered ? { unrecovered: true } : {}),
+        ...(sequence !== null ? { sequence } : {}),
       });
     },
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
@@ -129,7 +159,7 @@ function TaskListPage() {
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
   const pagination = useCursorPagination(
     "tasks.page",
-    JSON.stringify([state, kind, search]),
+    JSON.stringify([state, kind, search, liveSessionId, unrecovered, sequence]),
     tasksQuery,
   );
   const matches = cursorPageItems(tasksQuery.data?.pages ?? [], pagination.page);
@@ -145,10 +175,14 @@ function TaskListPage() {
   };
   const forbidden = isProblemError(tasksQuery.error) && tasksQuery.error.forbidden;
   const reset = () => {
-    setKind("");
+    setStoredKind("");
     setSearch("");
-    setStateFilter("");
+    setPersistedState("");
+    setSearchParams(new URLSearchParams(), { replace: true });
   };
+  const filtered = Boolean(
+    state || kind || query || liveSessionId || unrecovered || sequence !== null,
+  );
 
   return (
     <div className="@container space-y-5" data-testid="tasks-page">
@@ -197,7 +231,7 @@ function TaskListPage() {
                   {collapsePage ? "收起本页" : "展开本页"}
                 </Button>
               )}
-              {matches.length > 0 && (state || kind || query) && (
+              {matches.length > 0 && filtered && (
                 <Button
                   size="compact"
                   variant="ghost"
@@ -235,6 +269,13 @@ function TaskListPage() {
               {exactState && (
                 <span className="text-xs text-secondary">
                   {taskStateLabels[state as Task["state"]]}
+                </span>
+              )}
+              {liveSessionId && (
+                <span className="text-xs text-secondary">
+                  本场直播 #{liveSessionId.slice(0, 8)}
+                  {unrecovered ? " · 未恢复失败" : ""}
+                  {sequence !== null ? " · " + sliceLabel(sequence) : ""}
                 </span>
               )}
               <Select
@@ -293,11 +334,13 @@ function TaskListPage() {
           <>
             <RefreshWarning query={tasksQuery} label="任务" />
             <p className="px-4 py-2 text-xs text-secondary">
-              失败列表包含历史失败。同一对象若已有后续成功，直播详情只统计尚未恢复的失败。
+              {unrecovered
+                ? "当前只列出尚未被后续成功覆盖的失败。"
+                : "失败列表包含历史失败。同一对象若已有后续成功，直播详情只统计尚未恢复的失败。"}
             </p>
             <div className="divide-y divide-border border-t border-border">
               <TaskRows sections={sections} collapsed={collapsed} toggle={toggle} />
-              {!matches.length && !query && !state && !kind ? (
+              {!matches.length && !filtered ? (
                 <EmptyState
                   title="暂无任务记录"
                   description="创建任务后，可在这里查看执行进度和结果。"
@@ -354,27 +397,67 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
 
   const task = taskQuery.data;
   const terminal = terminalTaskStates.includes(task.state);
-  const source = taskSource(task);
+  const session = visibleSession(task);
+  const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
+  const heading = liveTitle || taskTitle(task.kind);
+  const platform = task.context?.platform ?? taskPlatform(task.kind);
+  const creatorName = task.context?.creator_name;
   return (
     <div
       className="@container relative space-y-3 [&_h1]:@max-[20rem]:text-base"
       data-testid="task-detail-page"
     >
       <DetailPageHeader
-        title={taskTitle(task.kind)}
+        title={
+          session ? (
+            <Link className="hover:text-accent hover:underline" to={`/live/${session}`}>
+              {heading}
+            </Link>
+          ) : (
+            heading
+          )
+        }
         avatar={<TaskIcon kind={task.kind} platform={task.context?.platform} large />}
         showAvatarOnMobile
-        status={<TaskStatusBadge state={task.state} control={terminal ? "none" : task.control} />}
+        status={
+          <>
+            <TaskStatusBadge state={task.state} control={terminal ? "none" : task.control} />
+            <TaskIdentifier id={task.id} />
+            {task.context?.simulated === true && (
+              <Badge className="border-warning/35 text-warning">模拟结果</Badge>
+            )}
+          </>
+        }
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
-          {source && (
-            <span className="truncate" title={source}>
-              {source}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {creatorName && (
+            <span className="truncate" title={creatorName}>
+              {creatorName}
             </span>
           )}
-          <TaskIdentifier id={task.id} />
-          {task.context?.simulated === true && (
-            <Badge className="border-warning/35 text-warning">模拟结果</Badge>
+          {platform && <PlatformBadge kind={platform} />}
+          {liveTitle && (
+            <span className="truncate" title={task.kind}>
+              {taskTitle(task.kind)}
+            </span>
+          )}
+          {task.context?.scope && (
+            <span className="min-w-0 tabular-nums">{task.context.scope}</span>
+          )}
+          {session && task.context?.playback_start_ms != null && (
+            <Link
+              className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+              to={`/live/${session}`}
+              state={{
+                taskSession: session,
+                taskStart: task.context.playback_start_ms,
+                taskSequence: task.context.sequence ?? undefined,
+                livePanel: "逐字稿",
+              }}
+            >
+              <SquarePlay className="size-3.5" aria-hidden />
+              定位分片
+            </Link>
           )}
         </div>
       </DetailPageHeader>

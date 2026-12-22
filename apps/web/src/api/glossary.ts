@@ -36,6 +36,10 @@ export async function saveGlossary(body: ApiSchemas["GlossaryWrite"], csrf: stri
   );
 }
 
+export function glossaryEtag(version: GlossaryVersion) {
+  return `"glossary-${version.id}-${version.revision}-${version.state}"`;
+}
+
 export async function publishGlossary(version: GlossaryVersion, csrf: string, key: string) {
   if (!version.id) throw new Error("请先保存草稿");
   return required(
@@ -45,7 +49,24 @@ export async function publishGlossary(version: GlossaryVersion, csrf: string, ke
           path: { id: version.id },
           header: {
             ...writeHeaders(csrf, key),
-            "If-Match": `"glossary-${version.id}-${version.revision}-${version.state}"`,
+            "If-Match": glossaryEtag(version),
+          },
+        },
+      })
+    ).data,
+  );
+}
+
+export async function discardGlossaryDraft(version: GlossaryVersion, csrf: string, key: string) {
+  if (!version.id) throw new Error("请先保存草稿");
+  return required(
+    (
+      await api.POST("/glossary/versions/{id}/discard", {
+        params: {
+          path: { id: version.id },
+          header: {
+            ...writeHeaders(csrf, key),
+            "If-Match": glossaryEtag(version),
           },
         },
       })

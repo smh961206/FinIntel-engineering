@@ -36,7 +36,7 @@ templates:
   thinking: disabled
 - code: PT-003
   integration: pilot
-  name: 直播增量时间轴
+  name: 实时主题时间轴
   version: 1.0.0
   path: prompts/tasks/pt-003.md
   required_payload_keys:
@@ -53,7 +53,7 @@ templates:
   thinking: disabled
 - code: PT-004
   integration: pilot
-  name: 最终时间轴重建
+  name: 最终时间轴
   version: 1.0.0
   path: prompts/tasks/pt-004.md
   required_payload_keys:
@@ -153,7 +153,7 @@ templates:
   thinking: disabled
 - code: PT-010
   integration: pilot
-  name: 直播完整总结
+  name: 下播整场总结
   version: 1.2.4
   path: prompts/tasks/pt-010.md
   required_payload_keys:
@@ -419,7 +419,7 @@ templates:
   thinking: disabled
 - code: PT-025
   integration: pilot
-  name: 实时财经逐字稿候选校对
+  name: 逐字稿校对
   version: 1.0.2
   path: prompts/tasks/pt-025.md
   required_payload_keys:
@@ -434,7 +434,7 @@ templates:
   thinking: disabled
 - code: PT-026
   integration: pilot
-  name: 逐字稿语义句子与段落断点
+  name: 语义分段
   version: 1.0.1
   path: prompts/tasks/pt-026.md
   required_payload_keys:

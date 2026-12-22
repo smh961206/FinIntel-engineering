@@ -22,7 +22,7 @@ from finintel.transcription.candidates import Term, load_seed, merge_terms
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 Match = Annotated[str, Header(alias="If-Match")]
-State = Literal["seed", "draft", "published", "retired"]
+State = Literal["seed", "draft", "published", "retired", "discarded"]
 
 
 class GlossaryVersionInfo(BaseModel):
@@ -270,6 +270,31 @@ def build_glossary_router(
             row.state = "published"
             row.published_at = datetime.now(UTC)
             db.add(AuditLog(actor="local", operation="glossary.published", object_id=row.id))
+            result = Ack()
+            save_receipt(receipt, result)
+            return result
+
+    @router.post(
+        "/glossary/versions/{id}/discard",
+        operation_id="discardGlossaryDraft",
+        dependencies=writes,
+    )
+    async def discard(id: UUID, key: Key, if_match: Match) -> Ack:
+        async with database.session() as db, db.begin():
+            receipt = await claim_request(
+                db, digest, "discardGlossaryDraft", key, f"{id}:{if_match}"
+            )
+            if receipt.response_body is not None:
+                return Ack.model_validate(receipt.response_body)
+            row = await get_version(db, id)
+            await lock_scope(db, row.creator_id)
+            await db.refresh(row)
+            if etag(row) != if_match:
+                raise HTTPException(412, "词库版本已变化")
+            if row.state != "draft":
+                raise HTTPException(409, "只能丢弃未发布的草稿")
+            row.state = "discarded"
+            db.add(AuditLog(actor="local", operation="glossary.draft_discarded", object_id=row.id))
             result = Ack()
             save_receipt(receipt, result)
             return result

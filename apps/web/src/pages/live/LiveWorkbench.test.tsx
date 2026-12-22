@@ -1,9 +1,26 @@
-import { act, within, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  within,
+  fireEvent,
+  render as rtlRender,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import type { ReactElement } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { LiveWorkbench } from "./LiveWorkbench";
 import { playbackView } from "./playbackTime";
+
+function render(ui: ReactElement) {
+  const view = rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
+  return {
+    ...view,
+    rerender: (next: ReactElement) => view.rerender(<MemoryRouter>{next}</MemoryRouter>),
+  };
+}
 
 const session: ApiSchemas["LiveSession"] = {
   id: "session",
@@ -1400,7 +1417,10 @@ it("时间未知或对应录像不可用时只展示时间", async () => {
       }}
     />,
   );
-  expect(screen.getByText("01:00:01")).toHaveAttribute("title", "01:00:01 – 01:00:02.500 · 分片 2");
+  expect(screen.getByText("01:00:01")).toHaveAttribute(
+    "title",
+    "01:00:01 – 01:00:02.500 · 分片 #2",
+  );
   expect(screen.getByText("时间未知")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "时间轴" }));
   expect(screen.getByRole("button", { name: /^板块观察/ })).toHaveAttribute(
@@ -2104,6 +2124,35 @@ it("已有其他画中画时先关闭旧小窗再切换到当前直播源", asyn
       else Reflect.deleteProperty(document, key);
     });
   }
+});
+
+it("逐字稿显示分片序号，并可进入本场该片任务", () => {
+  render(<LiveWorkbench session={session} segments={[first]} timeline={null} />);
+  expect(screen.getByRole("link", { name: "分片 #0" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=session&sequence=0",
+  );
+});
+
+it("任务定位打开逐字稿并标出对应分片", async () => {
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[first, last]}
+      timeline={null}
+      taskStart={first.start_ms}
+      taskSequence={first.sequence_no}
+      openPanel="逐字稿"
+    />,
+  );
+  expect(await screen.findByRole("button", { name: "逐字稿" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByText("目标 A+B").closest("[aria-pressed]")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 it("任务分片按会话毫秒定位，真实缺口不跳到下一片", () => {

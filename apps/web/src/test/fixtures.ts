@@ -70,6 +70,7 @@ export const externalServicesFixture: Schemas["ExternalServicesState"] = {
   published: {
     revision: 0,
     published_at: null,
+    state: "published",
     policy: {
       paused: false,
       disabled_provider_ids: [],

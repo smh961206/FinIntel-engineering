@@ -1,4 +1,5 @@
 import { LiveProcessing } from "./live/LiveProcessing";
+import { RecordingDiagnostics } from "./live/RecordingDiagnostics";
 import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination } from "../lib/usePagination";
@@ -131,7 +132,12 @@ function StopRecording({ session }: { session: Session }) {
 
 function Documents({ session }: { session: Session }) {
   const { state } = useLocation() as {
-    state: { taskSession?: unknown; taskStart?: unknown } | null;
+    state: {
+      taskSession?: unknown;
+      taskStart?: unknown;
+      taskSequence?: unknown;
+      livePanel?: unknown;
+    } | null;
   };
   const taskStart =
     state?.taskSession === session.id &&
@@ -140,6 +146,19 @@ function Documents({ session }: { session: Session }) {
     state.taskStart >= 0
       ? state.taskStart
       : null;
+  const taskSequence =
+    state?.taskSession === session.id &&
+    typeof state.taskSequence === "number" &&
+    Number.isSafeInteger(state.taskSequence) &&
+    state.taskSequence >= 0
+      ? state.taskSequence
+      : null;
+  const openPanel =
+    state?.taskSession === session.id && state.livePanel === "总结"
+      ? "总结"
+      : taskStart !== null || taskSequence !== null
+        ? "逐字稿"
+        : undefined;
   const id = session.content_id;
   const processing = ["PENDING", "RUNNING"].includes(session.ai_state);
   const refreshing = !session.ended_at || processing || session.session_state === "FINALIZING";
@@ -203,6 +222,8 @@ function Documents({ session }: { session: Session }) {
   return (
     <LiveWorkbench
       taskStart={taskStart}
+      taskSequence={taskSequence}
+      {...(openPanel ? { openPanel } : {})}
       failures={{
         transcript: transcriptFailed && (
           <ReadFailure
@@ -320,6 +341,11 @@ function LiveRecord({ id }: { id: string }) {
         actions={
           session && (
             <>
+              <RecordingDiagnostics
+                key={"diag-" + session.id}
+                session={session}
+                gapPending={!!gapPending}
+              />
               <LiveProcessing key={"process-" + session.id} session={session} />
               <StopRecording key={session.id} session={session} />
               <DeleteRecord
@@ -338,7 +364,7 @@ function LiveRecord({ id }: { id: string }) {
           )
         }
       >
-        {session && <SessionInfo session={session} name={name} gapPending={!!gapPending} detail />}
+        {session && <SessionInfo session={session} name={name} detail />}
       </DetailPageHeader>
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
       {detail.isError && (

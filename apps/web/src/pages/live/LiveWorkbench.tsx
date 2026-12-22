@@ -98,6 +98,8 @@ interface Props {
   segments: readonly Segment[];
   timeline: ApiSchemas["Timeline"] | null | undefined;
   taskStart?: number | null;
+  taskSequence?: number | null;
+  openPanel?: PanelName;
   playback?: ApiSchemas["LivePlayback"] | undefined;
   hasMore?: boolean;
   failures?: Partial<Record<"summary" | "transcript" | "timeline" | "playback", React.ReactNode>>;
@@ -258,6 +260,8 @@ class TranscriptPanel extends Component<TranscriptProps> {
 export function LiveWorkbench({
   summary,
   taskStart = null,
+  taskSequence = null,
+  openPanel,
   playback: source,
   session,
   segments,
@@ -419,6 +423,13 @@ export function LiveWorkbench({
   const panels: PanelName[] = ended ? ["总结", "时间轴", "逐字稿"] : ["时间轴", "逐字稿"];
   const [savedPanel, setPanelName] = useTabState<PanelName>("live.reading.panel", "逐字稿");
   const panelName: PanelName = panels.includes(savedPanel) ? savedPanel : "逐字稿";
+  const openedPanel = useRef(false);
+  useEffect(() => {
+    if (openedPanel.current || !openPanel) return;
+    if (openPanel === "总结" && !ended) return;
+    openedPanel.current = true;
+    setPanelName(openPanel);
+  }, [ended, openPanel, setPanelName]);
   const summaryTab = useRef<HTMLButtonElement>(null);
   const transcriptTab = useRef<HTMLButtonElement>(null);
   const timelineTab = useRef<HTMLButtonElement>(null);
@@ -434,6 +445,30 @@ export function LiveWorkbench({
   if (clickedLine && !sentences.some((line) => line.id === clickedLine)) setClickedLine(null);
   const transcript = useRef<HTMLDivElement>(null);
   const chronology = useRef<HTMLDivElement>(null);
+  const locatedSlice = useRef(false);
+  useEffect(() => {
+    if (locatedSlice.current || (taskStart === null && taskSequence === null)) return;
+    if (panelName !== "逐字稿" || loading?.transcript) return;
+    const line =
+      sentences.find(
+        (item) =>
+          (taskSequence !== null &&
+            (item.sequence_no === taskSequence || item.firstSource.sequence_no === taskSequence)) ||
+          (taskStart !== null &&
+            (item.start_ms === taskStart ||
+              item.firstSource.start_ms === taskStart ||
+              (item.start_ms <= taskStart && taskStart < item.end_ms))),
+      ) ?? null;
+    if (!line) {
+      if (hasMore && pagination && !pagination.busy && !pagination.failed) pagination.load();
+      else if (!hasMore && !loading?.transcript) locatedSlice.current = true;
+      return;
+    }
+    locatedSlice.current = true;
+    setClickedLine(line.id);
+    const row = transcript.current?.querySelector(`[data-segment-id="${line.id}"]`);
+    row?.scrollIntoView({ block: "center" });
+  }, [hasMore, loading?.transcript, pagination, panelName, sentences, taskSequence, taskStart]);
   const keyword = search.trim();
   const results = useMemo(() => {
     if (!keyword) return [];
@@ -1029,7 +1064,7 @@ export function LiveWorkbench({
                   failures?.summary ? null : (
                     <ReadingPlaceholder
                       icon={FileText}
-                      title="暂无整场总结"
+                      title="暂无下播整场总结"
                       description="生成后，可查看核心结论和专题详解。"
                     >
                       {topics.length > 0 ? (
@@ -1246,6 +1281,7 @@ export function LiveWorkbench({
                         }
                         onSelect={selectLine}
                         canSeek={canSeekLine}
+                        sessionId={session.id}
                       />
                     ),
                     playback?.origin_ms,

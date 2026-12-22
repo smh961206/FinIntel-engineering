@@ -19,7 +19,6 @@ import {
   CircleAlert,
   ExternalLink,
   History,
-  SquarePlay,
   ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
@@ -74,47 +73,6 @@ function CopyableReference({ label, value }: { label: string; value: string }) {
       />
       <ManualCopy text={manual} close={() => setManual(null)} />
     </div>
-  );
-}
-
-function TaskContent({ task }: { task: Task }) {
-  const context = task.context;
-  const session = visibleSession(task);
-  const title = context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
-  if (!session && !title && !context?.scope) return null;
-  return (
-    <section
-      className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 break-words text-sm"
-      aria-label="任务内容"
-    >
-      {session ? (
-        <Link
-          aria-label="查看直播详情"
-          className="inline-flex min-w-0 max-w-full items-center gap-1 font-medium hover:text-accent hover:underline"
-          to={`/live/${session}`}
-        >
-          <span className="truncate" title={title ?? undefined}>
-            {title || "查看直播详情"}
-          </span>
-          <ArrowUpRight className="size-3.5 shrink-0 text-muted" aria-hidden />
-        </Link>
-      ) : (
-        title && <span className="min-w-0 font-medium">{title}</span>
-      )}
-      {context?.scope && (
-        <span className="min-w-0 text-xs tabular-nums text-secondary">{context.scope}</span>
-      )}
-      {session && context?.playback_start_ms != null && (
-        <Link
-          className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-          to={`/live/${session}`}
-          state={{ taskSession: session, taskStart: context.playback_start_ms }}
-        >
-          <SquarePlay className="size-3.5" aria-hidden />
-          定位分片
-        </Link>
-      )}
-    </section>
   );
 }
 
@@ -393,7 +351,7 @@ function ExecutionHistory({
   );
   if (singlePage && !attempts.length)
     return (
-      <section aria-label="执行记录" className="surface-panel">
+      <section aria-label="执行记录" className="min-w-0">
         {timeline}
       </section>
     );
@@ -408,7 +366,7 @@ function ExecutionHistory({
     !first.error_code
   ) {
     return (
-      <section aria-label="执行记录" className="surface-panel relative overflow-clip">
+      <section aria-label="执行记录" className="relative min-w-0 overflow-clip">
         <RefreshLine active={history.isRefetching} />
         <AttemptRow attempt={first} compact />
         {timeline}
@@ -416,10 +374,7 @@ function ExecutionHistory({
     );
   }
   return (
-    <section
-      className="surface-panel relative flex min-w-0 flex-1 flex-col overflow-clip"
-      aria-label="执行记录"
-    >
+    <section className="relative flex min-w-0 flex-1 flex-col overflow-clip" aria-label="执行记录">
       <RefreshLine active={history.isRefetching} />
       <PanelTitle icon={History} title="执行记录" />
       {timeline}
@@ -451,13 +406,58 @@ function ExecutionHistory({
 }
 
 const resultTitles: Record<string, string> = {
-  "live_segment.correct": "校对结果",
-  "live_segment.asr": "转写结果",
+  "live_segment.correct": "逐字稿校对结果",
+  "live_segment.asr": "直播转写结果",
   "live.partial_report": "阶段报告",
-  "live_segment.classify_entities": "实体识别结果",
-  "live.partial_report.index": "索引结果",
-  "transcript.reading_layout": "分段结果",
+  "live_segment.classify_entities": "财经实体识别结果",
+  "live.partial_report.index": "报告索引结果",
+  "transcript.reading_layout": "语义分段结果",
+  "live.summary": "下播整场总结结果",
 };
+
+function TaskSummaryResult({
+  result,
+  session,
+}: {
+  result: NonNullable<Task["context"]>["result_detail"];
+  session: string | null;
+}) {
+  const [manual, setManual] = useState<string | null>(null);
+  if (!result) return null;
+  const sections = result.sections ?? [];
+  return (
+    <div className="space-y-4">
+      {result.title && <h3 className="text-base font-semibold leading-7">{result.title}</h3>}
+      {result.brief && (
+        <p className="whitespace-pre-wrap break-words text-sm leading-6 text-secondary">
+          {result.brief}
+        </p>
+      )}
+      {sections.map((section, index) => (
+        <section key={`${section.heading}-${index}`} className="space-y-1">
+          <h4 className="font-semibold">{section.heading}</h4>
+          <p className="whitespace-pre-wrap break-words text-sm leading-6 text-secondary">
+            {section.text}
+          </p>
+        </section>
+      ))}
+      <div className="flex flex-wrap items-center gap-3">
+        <CopyValue showLabel label="总结正文" value={result.text} onBlocked={setManual} />
+        {session && (
+          <Link
+            className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+            to={`/live/${session}`}
+            state={{ taskSession: session, livePanel: "总结" }}
+          >
+            查看直播总结
+            <ArrowUpRight aria-hidden className="size-3.5" />
+          </Link>
+        )}
+      </div>
+      <ManualCopy text={manual} close={() => setManual(null)} />
+    </div>
+  );
+}
 
 function TaskOutputs({ task }: { task: Task }) {
   const resultUrl = safeResultUrl(task.result_resource_url);
@@ -475,6 +475,8 @@ function TaskOutputs({ task }: { task: Task }) {
         : null;
   const editPage = usePagination(edits ?? [], "task.edits.page", task.id, 10);
   const [showEdits, setShowEdits] = useState(false);
+  const structured = !!(result?.title || result?.brief || result?.sections?.length);
+  const session = visibleSession(task);
   const body = result || task.context?.result_preview;
   const empty = !body && !versions.length && !resultUrl && !summary;
   if (empty) {
@@ -492,7 +494,13 @@ function TaskOutputs({ task }: { task: Task }) {
     >
       <PanelTitle
         icon={PackageCheck}
-        title={resultTitles[task.kind] ?? "处理结果"}
+        title={
+          task.kind === "live.summary"
+            ? result?.version_id
+              ? "下播整场总结"
+              : "本步产出"
+            : (resultTitles[task.kind] ?? "处理结果")
+        }
         summary={
           <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
             {edits?.length ? (
@@ -510,7 +518,7 @@ function TaskOutputs({ task }: { task: Task }) {
                 />
               </Button>
             ) : (
-              body && summary && <Badge>{summary}</Badge>
+              body && summary && !structured && <Badge>{summary}</Badge>
             )}
             {resultUrl && (
               <a
@@ -530,7 +538,8 @@ function TaskOutputs({ task }: { task: Task }) {
           <p className="text-secondary">已登记 {versions.length} 个结果版本。</p>
         )}
         {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
-        {result && (
+        {structured && <TaskSummaryResult result={result} session={session} />}
+        {result && !structured && (
           <div className="space-y-4">
             <TaskResultText
               key={result.version_id}
@@ -588,17 +597,17 @@ function ResultVersions({ task }: { task: Task }) {
   );
   if (!versions.length) return null;
   return (
-    <details className="group/versions surface-panel px-4 pb-4">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 pt-4 text-xs font-medium text-secondary">
+    <details className="group/versions">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3">
         <PanelHeading as="span" icon={Files}>
           结果版本（{versions.length} 个）
         </PanelHeading>
         <ChevronDown
           aria-hidden
-          className="size-4 transition-transform group-open/versions:rotate-180"
+          className="size-4 text-muted transition-transform group-open/versions:rotate-180"
         />
       </summary>
-      <ul className="mt-2 space-y-2">
+      <ul className="space-y-2 px-4 pb-3">
         {versionPage.items.map(({ id, index }) => (
           <li
             key={id}
@@ -616,8 +625,8 @@ function ResultVersions({ task }: { task: Task }) {
 
 function TaskTechnical({ task }: { task: Task }) {
   return (
-    <details className="surface-panel group p-4 text-sm">
-      <summary className="flex cursor-pointer list-none items-center justify-between font-semibold">
+    <details className="group text-sm">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3">
         <PanelHeading as="span" icon={CodeXml}>
           技术详情
         </PanelHeading>
@@ -626,7 +635,7 @@ function TaskTechnical({ task }: { task: Task }) {
           className="size-4 text-muted transition-transform group-open:rotate-180"
         />
       </summary>
-      <dl className="mt-4 space-y-3 text-xs text-secondary [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:justify-between [&>div]:gap-2">
+      <dl className="space-y-3 px-4 pb-4 text-xs text-secondary [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:justify-between [&>div]:gap-2">
         <div>
           <dt>任务类型</dt>
           <dd className="break-all font-mono">{task.kind}</dd>
@@ -669,31 +678,26 @@ export function TaskPanels({ task }: { task: Task }) {
   }, [history.isError]);
   return (
     <div className="space-y-4">
-      <TaskContent task={task} />
       <TaskStatus task={task} latest={latest} />
       <TaskOutputs task={task} />
       <TaskSummary task={task} latest={latest} />
-      <details className="group/more border-t border-border" ref={more}>
-        <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-3 text-sm font-medium text-secondary hover:text-accent">
+      <details className="group/more" ref={more}>
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-2 text-sm font-medium text-secondary hover:text-accent">
           更多详情
           <ChevronDown
             aria-hidden
             className="size-4 transition-transform group-open/more:rotate-180"
           />
         </summary>
-        <div className="grid min-w-0 grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
-          <div className="min-w-0 space-y-3">
+        <div className="mt-2 grid min-w-0 grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
+          <div className="surface-panel min-w-0 divide-y divide-border overflow-clip">
             <ExecutionHistory history={history} task={task} />
-            <div className="surface-panel">
-              <TaskTrace id={task.id} section="calls" />
-            </div>
+            <TaskTrace id={task.id} section="calls" />
           </div>
-          <div className="min-w-0 space-y-3">
+          <div className="surface-panel min-w-0 divide-y divide-border overflow-clip">
             <ResultVersions task={task} />
-            <div className="surface-panel min-w-0 divide-y divide-border">
-              <TaskTrace id={task.id} section="relations" />
-              <TaskTrace id={task.id} section="versions" />
-            </div>
+            <TaskTrace id={task.id} section="relations" />
+            <TaskTrace id={task.id} section="versions" />
             <TaskTechnical task={task} />
           </div>
         </div>

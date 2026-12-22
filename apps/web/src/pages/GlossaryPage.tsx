@@ -18,8 +18,8 @@ import {
   Save,
   Check,
 } from "lucide-react";
-import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useParams } from "react-router-dom";
 import {
   listGlossaryVersions,
   publishGlossary,
@@ -47,14 +47,22 @@ import {
 } from "../components/ui/dialog";
 import { InlineLoading } from "../components/ui/skeleton";
 import { PanelLoading } from "../components/Loading";
-import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
+import { cn, formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { useTabState } from "../stores/tabState";
 import { GlossaryScope } from "./GlossaryScope";
+import { DiscardGlossaryDraftButton } from "./DiscardGlossaryDraftButton";
+import { SegmentedControl } from "../components/ui/segmented-control";
 
 const versionsKey = (owner: string | null) => ["glossary", owner, "versions"] as const;
 const currentKey = (owner: string | null) => ["glossary", owner, "current"] as const;
-const statusLabels = { seed: "初始词库", draft: "草稿", published: "已发布", retired: "历史版本" };
+const statusLabels = {
+  seed: "初始词库",
+  draft: "草稿",
+  published: "已发布",
+  retired: "历史版本",
+  discarded: "已丢弃",
+};
 const emptyTerm: GlossaryTerm = { term: "", cues: [], approved_aliases: [] };
 const pageSize = 50;
 
@@ -227,6 +235,51 @@ function TokenList({ values, conflicts }: { values: string[]; conflicts?: Set<st
   );
 }
 
+function DiscardedGlossaryVersion({ version }: { version: GlossaryVersion }) {
+  const [open, setOpen] = useState(false);
+  const detail = useQuery({
+    queryKey: ["glossary", "version", version.id],
+    queryFn: () => {
+      if (!version.id) throw new Error("词库版本不存在");
+      return readGlossaryVersion(version.id);
+    },
+    enabled: open && !!version.id,
+  });
+  return (
+    <details
+      className="rounded-md border border-border p-2 text-sm"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="cursor-pointer wrap-anywhere">
+        <StatusBadge tone="neutral">
+          {statusLabels.discarded} V{version.revision}
+        </StatusBadge>
+        {version.created_at && (
+          <span className="ml-2 text-xs text-secondary">
+            {formatBeijingTime(version.created_at)}
+          </span>
+        )}
+      </summary>
+      {detail.isPending ? (
+        <InlineLoading label="读取已丢弃草稿" />
+      ) : detail.isError ? (
+        <ReadFailure name="已丢弃草稿" retry={() => void detail.refetch()} />
+      ) : (
+        <ul className="mt-2 max-h-72 space-y-1 overflow-auto rounded-md bg-surface-muted p-3 text-xs">
+          {detail.data.terms.map((term) => (
+            <li key={term.term} className="wrap-anywhere">
+              {term.term}
+              {term.approved_aliases.length > 0 && (
+                <span className="text-secondary"> · {term.approved_aliases.join("、")}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
 function GlossaryEditor({ owner }: { owner: string | null }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
@@ -244,11 +297,13 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     enabled: owner !== null,
   });
   const saveButton = useSaveShortcut();
-  const [copy, setCopy] = useTabState<WorkingCopy | null>("glossary-copy", null);
-  const [search, setSearch] = useTabState("glossary-search", "");
+  const scope = owner ?? "global";
+  const [copy, setCopy] = useTabState<WorkingCopy | null>(`glossary-copy:${scope}`, null);
+  const [search, setSearch] = useTabState(`glossary-search:${scope}`, "");
   const [editing, setEditing] = useState<GlossaryTerm | null>(null);
   const [removing, setRemoving] = useState<GlossaryTerm | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [archivedHistory, setArchivedHistory] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState<(() => void) | null>(null);
   const [publishKey, setPublishKey] = useState(newIdempotencyKey);
@@ -263,7 +318,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const stale = copy !== null && copy.base !== (active?.id ?? null);
   const saved = copy?.saved;
   const saving = useMutation({
-    mutationKey: ["save-draft", "glossary-copy"],
+    mutationKey: ["save-draft", `glossary-copy:${scope}`],
     mutationFn: (working: WorkingCopy) =>
       saveGlossary(
         { creator_id: owner, base_version_id: working.base, terms: working.terms },
@@ -328,12 +383,16 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     JSON.stringify([owner, search, work]),
     pageSize,
   );
+  const historyItems = (history.data?.items ?? []).filter((item) =>
+    archivedHistory ? item.state === "discarded" : item.state !== "discarded",
+  );
   const historyPagination = usePagination(
-    history.data?.items ?? [],
-    "glossary.history.page",
+    historyItems,
+    archivedHistory ? "glossary.discarded.page" : "glossary.history.page",
     owner ?? "global",
     10,
   );
+  const selectedId = copy?.saved?.id ?? (copy ? null : (active?.id ?? null));
   const changeTerms = (next: GlossaryTerm[]) => {
     setCopy({
       base: work,
@@ -378,18 +437,52 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                   {copy.dirty ? "未保存草稿" : `草稿 V${saved?.revision ?? ""}`}
                 </StatusBadge>
               )}
+              {saved?.state === "draft" && (
+                <DiscardGlossaryDraftButton
+                  owner={owner}
+                  draft={saved}
+                  editing={!!copy?.dirty || saving.isPending}
+                  onDiscarded={() => {
+                    setCopy(null);
+                    setNotice(`已丢弃草稿 V${saved.revision}`);
+                  }}
+                />
+              )}
             </div>
             <p className="text-xs text-secondary">
               {owner
                 ? "仅用于此博主的逐字稿校对，与全局词库共同召回。"
                 : "适用于所有博主的逐字稿校对。"}{" "}
-              已生效 {active.terms.length} 条。
+              已生效 {active.terms.length} 条。修改词条后先保存草稿，发布后供新校对任务使用。
             </p>
+            {copy?.dirty ? (
+              <p role="status" className="text-xs text-warning">
+                当前有未保存修改，保存后才会写入草稿版本。
+              </p>
+            ) : saved?.state === "draft" ? (
+              <p role="status" className="text-xs text-secondary">
+                草稿 V{saved.revision} 已保存，发布前不影响已生效词库。
+              </p>
+            ) : (
+              <p className="text-xs text-secondary">
+                {active.state === "published"
+                  ? `当前编辑基线为已发布 V${active.revision}。`
+                  : "当前为初始词库，保存后形成第一份草稿。"}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setShowHistory(true)} disabled={busy}>
+            <Button
+              size="compact"
+              variant="ghost"
+              aria-label="版本历史"
+              title="版本历史"
+              className="px-2"
+              onClick={() => setShowHistory(true)}
+              disabled={busy}
+            >
               <History aria-hidden />
-              版本历史
+              <span className="hidden @sm:inline">版本历史</span>
             </Button>
             {copy && (
               <Button
@@ -631,73 +724,134 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           if (!loadingVersion.isPending) setShowHistory(open);
         }}
       >
-        <DialogContent>
+        <DialogContent motion="right-sheet">
           <DialogHeader>
-            <DialogTitle icon={History}>词库版本历史</DialogTitle>
+            <DialogTitle icon={History}>版本历史</DialogTitle>
+            <DialogDescription>
+              {owner ? "博主专用词库" : "全局词库"} · 点击版本打开草稿，或将历史版本载入为新草稿。
+            </DialogDescription>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>
-              打开草稿继续编辑，历史版本可载入为新草稿并重新发布。
-            </DialogDescription>
-            <div className="mt-4 divide-y divide-border">
-              {history.isPending && <InlineLoading label="正在读取历史" />}
-              {history.isError && (
-                <ReadFailure
-                  name="词库版本"
-                  retry={() => {
-                    void history.refetch();
-                  }}
-                />
-              )}
-              {history.data?.items.length === 0 && (
-                <p className="py-5 text-sm text-secondary">暂无保存版本。</p>
-              )}
-              {historyPagination.items.map((version) => (
-                <div key={version.id} className="flex flex-wrap items-center gap-2 py-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 text-sm font-medium">
-                      V{version.revision}
-                      <StatusBadge
-                        tone={
+            <SegmentedControl
+              label="历史范围"
+              value={archivedHistory}
+              onChange={setArchivedHistory}
+              options={[
+                [false, "可用版本"],
+                [true, "已丢弃"],
+              ]}
+            />
+            {archivedHistory && (
+              <p className="text-xs text-secondary">仅供查看，不能发布或继续编辑。</p>
+            )}
+            {history.isPending ? (
+              <InlineLoading label="读取版本历史" />
+            ) : history.isError && !history.data ? (
+              <ReadFailure
+                name="版本历史"
+                retry={() => {
+                  void history.refetch();
+                }}
+              />
+            ) : !historyPagination.items.length ? (
+              <p className="py-6 text-center text-sm text-secondary">
+                {archivedHistory ? "暂无已丢弃草稿" : "暂无保存版本。"}
+              </p>
+            ) : (
+              <ol
+                aria-label={archivedHistory ? "已丢弃草稿" : "版本历史"}
+                key={`${archivedHistory}-${historyPagination.controls.page}`}
+              >
+                {historyPagination.items.map((version) => {
+                  const resume = version.state === "draft" && version.base_version_id === active.id;
+                  const selected = !!version.id && version.id === selectedId;
+                  return (
+                    <li
+                      key={version.id ?? `revision-${version.revision}`}
+                      className="relative pl-5 pb-1 last:pb-0 before:absolute before:inset-y-0 before:left-2 before:w-px before:bg-border first:before:top-5 last:before:bottom-auto last:before:h-5 only:before:hidden"
+                    >
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "absolute left-1 top-4 size-2 rounded-full ring-2 ring-surface",
                           version.state === "published"
-                            ? "success"
+                            ? "bg-success"
                             : version.state === "draft"
-                              ? "warning"
-                              : "neutral"
-                        }
-                      >
-                        {statusLabels[version.state]}
-                      </StatusBadge>
-                    </div>
-                    <p className="mt-1 text-xs text-muted">
-                      {version.created_at ? formatBeijingTime(version.created_at) : ""}
-                    </p>
-                  </div>
-                  <Button
-                    size="compact"
-                    disabled={!version.id || busy}
-                    onClick={() =>
-                      discardThen(() => {
-                        if (version.id) loadingVersion.mutate(version.id);
-                      })
-                    }
-                  >
-                    {version.state === "draft" && version.base_version_id === active.id
-                      ? "打开草稿"
-                      : "载入为新草稿"}
-                  </Button>
-                </div>
-              ))}
-            </div>
+                              ? "bg-warning"
+                              : "bg-muted",
+                        )}
+                      />
+                      {archivedHistory ? (
+                        <DiscardedGlossaryVersion version={version} />
+                      ) : (
+                        <div className="flex items-start gap-1">
+                          <button
+                            type="button"
+                            aria-pressed={selected}
+                            aria-label={`${statusLabels[version.state]} V${version.revision}`}
+                            disabled={!version.id || busy}
+                            onClick={() =>
+                              discardThen(() => {
+                                if (version.id) loadingVersion.mutate(version.id);
+                              })
+                            }
+                            className="min-w-0 flex-1 rounded-md border border-transparent p-2 text-left hover:bg-surface-muted aria-pressed:border-accent/30 aria-pressed:bg-accent/5 disabled:pointer-events-none disabled:opacity-50"
+                          >
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <StatusBadge
+                                tone={
+                                  version.state === "published"
+                                    ? "success"
+                                    : version.state === "draft"
+                                      ? "warning"
+                                      : "neutral"
+                                }
+                              >
+                                {statusLabels[version.state]} V{version.revision}
+                              </StatusBadge>
+                              {selected && <Check className="ml-auto size-4 text-accent" />}
+                            </span>
+                            <span className="mt-1 block text-sm wrap-anywhere text-ink">
+                              {resume ? "打开草稿继续编辑" : "载入为新草稿后可重新发布"}
+                            </span>
+                            {version.created_at && (
+                              <time
+                                dateTime={version.created_at}
+                                className="mt-1 block text-xs text-secondary tabular-nums"
+                              >
+                                {formatBeijingTime(version.created_at)}
+                              </time>
+                            )}
+                          </button>
+                          {version.state === "draft" && (
+                            <DiscardGlossaryDraftButton
+                              inHistory
+                              owner={owner}
+                              draft={version}
+                              editing={!!copy?.dirty || saving.isPending}
+                              onDiscarded={() => {
+                                if (copy?.saved?.id === version.id) {
+                                  setCopy(null);
+                                  setSearch("");
+                                }
+                                setNotice(`已丢弃草稿 V${version.revision}`);
+                              }}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
             {loadingVersion.error && (
               <p role="alert" className="mt-2 text-sm text-danger">
                 {loadingVersion.error.message}
               </p>
             )}
           </DialogBody>
-          <DialogFooter className="block border-t-0 p-0">
-            <Pagination {...historyPagination.controls} />
-          </DialogFooter>
+          <Pagination {...historyPagination.controls} />
         </DialogContent>
       </Dialog>
       <Dialog
@@ -772,12 +926,21 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
 
 export function GlossaryPage() {
   const { creatorId } = useParams();
-  const owner = creatorId ?? null;
+  const location = useLocation();
+  const [owner, setOwner] = useTabState<string | null>("glossary-owner", creatorId ?? null);
+  const seen = useRef(location.key);
+  useEffect(() => {
+    if (location.key === seen.current) return;
+    seen.current = location.key;
+    setOwner(creatorId ?? null);
+  }, [creatorId, location.key, setOwner]);
   return (
     <div className="@container space-y-5">
       <PageHeader description="维护财经术语、博主专用词和自动校对错词映射。" />
-      <GlossaryScope owner={owner} />
-      <GlossaryEditor key={owner ?? "global"} owner={owner} />
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[252px_minmax(0,1fr)]">
+        <GlossaryScope owner={owner} onSelect={setOwner} />
+        <GlossaryEditor key={owner ?? "global"} owner={owner} />
+      </div>
     </div>
   );
 }

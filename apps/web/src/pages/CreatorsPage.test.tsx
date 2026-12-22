@@ -547,6 +547,15 @@ it("编辑可用 Escape 放弃，停用必须确认，取消不写入", async ()
   await user.click(within(reopened).getByRole("button", { name: "取消" }));
   expect(screen.getByRole("button", { name: "停用博主" })).toHaveTextContent(/^停用$/);
   expect(screen.getByRole("button", { name: "删除博主" })).toHaveTextContent(/^删除$/);
+  const headerActions = [
+    screen.getByRole("button", { name: "停用博主" }),
+    screen.getByRole("link", { name: "专用词库" }),
+    screen.getByRole("button", { name: "删除博主" }),
+  ];
+  for (const action of headerActions) {
+    expect(action).toHaveClass("h-9", "px-3", "text-sm");
+    expect(action).not.toHaveClass("h-8");
+  }
   await user.click(screen.getByRole("button", { name: "停用博主" }));
   expect(screen.getByRole("button", { name: "确认停用" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "取消" }));
@@ -1207,7 +1216,7 @@ it("未执行提醒跳转详情并按北京时间显示本场结束后的安排"
   );
   const history = within(await screen.findByRole("region", { name: "本场结束后的安排" }));
   expect(history.getByText("2026/12/18 11:20:21")).not.toBeVisible();
-  await user.click(history.getByText(/本场结束后的安排 ·/));
+  await user.click(history.getByText("本场结束后的安排"));
   expect(history.getByText("2026/12/18 11:20:21")).toBeVisible();
   expect(history.getByText("本场结束后切换直播平台 · 抖音")).toBeVisible();
 });
@@ -1250,9 +1259,10 @@ it("同一次本场结束后关闭监控合并显示安排和执行", async () =
   render(<App />);
   expect(await screen.findByRole("heading", { name: "平台账号" })).toBeVisible();
   const history = within(await screen.findByRole("region", { name: "本场结束后的安排" }));
-  expect(history.getByText(/本场结束后的安排 · 最近 1 次/)).toBeVisible();
+  expect(history.getByText("本场结束后的安排")).toBeVisible();
+  expect(history.getByText("最近 1 次")).toBeVisible();
   expect(screen.queryByText("下播操作记录")).toBeNull();
-  await user.click(history.getByText(/本场结束后的安排 ·/));
+  await user.click(history.getByText("本场结束后的安排"));
   expect(history.getByText("本场结束后关闭直播监控 · 抖音")).toBeVisible();
   expect(history.getAllByText("已执行").length).toBeGreaterThan(0);
   expect(history.getByText("已安排")).toBeVisible();

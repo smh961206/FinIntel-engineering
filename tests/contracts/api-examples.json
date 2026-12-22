@@ -1,5 +1,5 @@
 [
-  {"schema":"LiveStageHealth","valid":true,"data":{"stage":"时间轴","pending":2,"running":1,"failures":1,"retries":0,"last_at":"2026-12-21T10:00:00Z","last_error":"PUBLICATION_FAILED","last_task_id":"00000000-0000-4000-8000-000000000101","state":"RUNNING"}},
+  {"schema":"LiveStageHealth","valid":true,"data":{"kind":"live.topics","stage":"增量时间轴","pending":2,"running":1,"failures":1,"unrecovered_failures":1,"retries":0,"last_at":"2026-12-21T10:00:00Z","last_error":"PUBLICATION_FAILED","last_task_id":"00000000-0000-4000-8000-000000000101","state":"RUNNING","issues":[{"task_id":"00000000-0000-4000-8000-000000000101","state":"FAILED","reason":"PUBLICATION_FAILED","sequence":null,"start_ms":null,"end_ms":null,"scope":null}]}},
   {"schema":"LiveReprocessRequest","valid":true,"data":{"stage":"reading","sequence":0}},
   {"schema":"LiveReprocessRequest","valid":false,"data":{"stage":"asr","sequence":-1}},
   {"schema":"LiveReprocessRequest","valid":false,"data":{"stage":"summary","confirm":"invalid"}},
@@ -25,6 +25,7 @@
   {"schema":"FinancialCredentialWrite","valid":false,"data":{"provider":"deepseek","base_revision":0,"fields":{"API Key":"fixture"}}},
   {"schema":"TaskContext","valid":true,"data":{"content_title":"年度策略复盘","creator_name":"海风财经","platform":"bilibili","live_session_id":"00000000-0000-4000-8000-000000000222","playback_start_ms":1440000,"scope":"第 1 段 · 分片 #12 · 00:24:00–00:26:00","result_summary":"采纳 3 处校对修改","simulated":false}},
   {"schema":"TaskResultDetail","valid":true,"data":{"version_id":"00000000-0000-4000-8000-000000000444","text":"今日关注上证指数。","source_text":"今日关注上正指数。","edits":[{"original":"上正指数","replacement":"上证指数","reason":"财经术语校对"}]}},
+  {"schema":"TaskResultDetail","valid":true,"data":{"version_id":null,"text":"办公室相配与表态顾虑的补充","source_text":null,"edits":null,"title":"办公室相配与表态顾虑的补充","brief":"办公室宜与身份相称。","sections":[{"heading":"要点｜办公室相配","text":"办公室不必金碧辉煌。"}]}},
   {"schema":"TaskResultDetail","valid":false,"data":{"version_id":"00000000-0000-4000-8000-000000000444","text":"内容","source_text":null,"edits":null,"payload":{}}},
   {"schema":"TaskContext","valid":false,"data":{"content_title":null,"creator_name":null,"platform":null,"live_session_id":null,"scope":null,"result_summary":null,"simulated":null,"input_manifest":{}}},
   {"schema":"LivePlayback","valid":true,"data":{"session_id":"00000000-0000-4000-8000-000000000001","items":[],"live":{"run_id":"00000000-0000-4000-8000-000000000002","start_ms":0,"end_ms":30000}}},

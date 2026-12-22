@@ -24,7 +24,14 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.history import visible
-from finintel.runtime.models import TaskBill, TaskContext, TaskCorrectionEdit, TaskResultDetail
+from finintel.live_health import WINDOW_SIZE
+from finintel.runtime.models import (
+    TaskBill,
+    TaskContext,
+    TaskCorrectionEdit,
+    TaskResultDetail,
+    TaskResultSection,
+)
 from finintel.search import contains, label_selected
 
 
@@ -85,6 +92,18 @@ def _segment_id(task: Task) -> UUID | None:
         return None
 
 
+def task_sequence(task: Task, segment: TranscriptSegment | None = None) -> int | None:
+    if segment is not None and task.content_id and segment.content_id == task.content_id:
+        return _number(segment.sequence_no)
+    data = _mapping(task.input_manifest.get("semantic_inputs"))
+    if task.kind == "live_segment.asr":
+        return _number(data.get("sequence_no"))
+    if task.kind == "transcript.reading_layout":
+        window = _number(data.get("window"))
+        return None if window is None else window * WINDOW_SIZE
+    return None
+
+
 def playback_start_ms(task: Task, segment: TranscriptSegment | None) -> int | None:
     if segment is not None and task.content_id and segment.content_id == task.content_id:
         return _number(segment.start_ms)
@@ -109,11 +128,9 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
         start = _number(audio.get("start_ms"))
         samples = _number(audio.get("sample_count"))
         if sequence is not None and start is not None and samples:
-            return (
-                f"音频分片 #{sequence} · {_offset(start)}–{_offset(start + (samples + 15) // 16)}"
-            )
+            return f"分片 #{sequence} · {_offset(start)}–{_offset(start + (samples + 15) // 16)}"
         if sequence is not None:
-            return f"音频分片 #{sequence}"
+            return f"分片 #{sequence}"
     if task.kind == "runtime.fake":
         mode = task.input_manifest.get("fake_mode")
         modes = {
@@ -137,7 +154,27 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
         part, window = _number(data.get("part_no")), _number(data.get("window"))
         if part is not None and window is not None:
             return f"第 {part} 段 · 逐字稿处理窗口 #{window}"
+    if task.kind == "live.summary":
+        return summary_scope(data)
     return None
+
+
+def summary_scope(data: dict[str, object]) -> str | None:
+    code = data.get("code")
+    page = _number(data.get("page"))
+    edition = data.get("edition")
+    if code == "PT-004" and page is not None:
+        return f"重建窗口 #{page}"
+    if code != "PT-010" or page is None:
+        return None
+    if isinstance(edition, str) and edition in ("综述", "补充", "详述"):
+        compact = " · 精简" if data.get("compact") is True else ""
+        return f"整场 · {edition}{compact}"
+    if isinstance(data.get("assemble_from"), str) and data.get("assemble_from"):
+        return "整场 · 分章汇编"
+    if isinstance(data.get("branch"), str) and data.get("branch"):
+        return f"第 {page} 页 · 分章片段"
+    return f"第 {page} 页 · 分章"
 
 
 def result_summary(task: Task) -> str | None:
@@ -164,7 +201,9 @@ _TEXT_RESULTS = {
     "live_segment.correct": ("transcript", "transcript-correction.v1"),
     "live.partial_report": ("report", "live-partial-offline-v1"),
 }
+_SUMMARY_SCHEMA = "transcript_final_v1"
 _PREVIEW_LENGTH = 160
+_MAX_SUMMARY_SECTIONS = 80
 
 
 def _text_result_id(task: Task) -> UUID | None:
@@ -200,6 +239,92 @@ def _preview(body: str) -> str | None:
     if not body.strip():
         return None
     return body[:_PREVIEW_LENGTH] + ("…" if len(body) > _PREVIEW_LENGTH else "")
+
+
+def _plain(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _summary_brief(value: object) -> str | None:
+    if isinstance(value, str):
+        return _plain(value)
+    return _plain(_mapping(value).get("text"))
+
+
+def summary_from_output(
+    output: object,
+) -> tuple[str | None, str | None, list[TaskResultSection]] | None:
+    data = _mapping(output)
+    entries = data.get("entries")
+    if isinstance(entries, list) and "title" not in data:
+        sections: list[TaskResultSection] = []
+        for item in entries[:_MAX_SUMMARY_SECTIONS]:
+            row = _mapping(item)
+            heading, text = _plain(row.get("heading")), _plain(row.get("summary"))
+            if heading and text:
+                sections.append(TaskResultSection(heading=heading, text=text))
+        if not sections:
+            return None
+        return f"重建 {len(sections)} 个主题", sections[0].text, sections
+    title = _plain(data.get("title"))
+    brief = _summary_brief(data.get("brief"))
+    sections = []
+    raw_sections = data.get("sections")
+    if isinstance(raw_sections, list):
+        for item in raw_sections[:_MAX_SUMMARY_SECTIONS]:
+            row = _mapping(item)
+            heading, text = _plain(row.get("heading")), _plain(row.get("text"))
+            if heading and text:
+                sections.append(TaskResultSection(heading=heading, text=text))
+    if title is None and brief is None and not sections:
+        return None
+    return title, brief, sections
+
+
+def summary_from_view(
+    view: object, content_id: UUID
+) -> tuple[str | None, str | None, list[TaskResultSection]] | None:
+    data = _mapping(view)
+    view_content = data.get("content_id")
+    if view_content is not None and str(view_content) != str(content_id):
+        return None
+    return summary_from_output(
+        {"title": data.get("title"), "brief": data.get("brief"), "sections": data.get("sections")}
+    )
+
+
+def format_summary_text(
+    title: str | None, brief: str | None, sections: list[TaskResultSection]
+) -> str:
+    parts = [part for part in (title, brief) if part]
+    parts.extend(f"{section.heading}\n{section.text}" for section in sections)
+    return "\n\n".join(parts)
+
+
+def _summary_version_id(task: Task) -> UUID | None:
+    ids = task.result_manifest.get("result_version_ids")
+    if task.kind != "live.summary" or not isinstance(ids, list) or len(ids) != 1:
+        return None
+    try:
+        return UUID(ids[0]) if isinstance(ids[0], str) else None
+    except ValueError:
+        return None
+
+
+def _summary_detail(
+    version_id: UUID | None,
+    parsed: tuple[str | None, str | None, list[TaskResultSection]],
+) -> TaskResultDetail:
+    title, brief, sections = parsed
+    return TaskResultDetail(
+        version_id=version_id,
+        text=format_summary_text(title, brief, sections),
+        source_text=None,
+        edits=None,
+        title=title,
+        brief=brief,
+        sections=sections or None,
+    )
 
 
 async def read_text_results(
@@ -260,6 +385,70 @@ async def read_text_results(
                 edits = _correction_edits(payload)
             output = TaskResultDetail(version_id=row[0], text=text, source_text=source, edits=edits)
         results[task.id] = (_preview(text), output)
+    return results
+
+
+async def read_summary_results(
+    db: AsyncSession, tasks: list[Task], *, detail: bool
+) -> dict[UUID, tuple[str | None, str | None, TaskResultDetail | None]]:
+    published: dict[UUID, UUID] = {}
+    parsed_outputs: dict[UUID, tuple[str | None, str | None, list[TaskResultSection]]] = {}
+    for task in tasks:
+        if task.kind != "live.summary" or task.content_id is None:
+            continue
+        version_id = _summary_version_id(task)
+        if version_id is not None:
+            published[task.id] = version_id
+            continue
+        if task.state not in ("SUCCESS", "PARTIAL_SUCCESS"):
+            continue
+        parsed = summary_from_output(task.result_manifest.get("output"))
+        if parsed is not None:
+            parsed_outputs[task.id] = parsed
+    views: dict[UUID, tuple[UUID | None, str, str, object]] = {}
+    if published:
+        rows = await db.execute(
+            select(
+                DocumentVersion.id,
+                Document.content_id,
+                Document.kind,
+                DocumentVersion.schema_version,
+                DocumentVersion.payload["view"],
+            )
+            .join(Document, Document.id == DocumentVersion.document_id)
+            .where(DocumentVersion.id.in_(set(published.values())))
+        )
+        views = {row[0]: (row[1], row[2], row[3], row[4]) for row in rows}
+    results: dict[UUID, tuple[str | None, str | None, TaskResultDetail | None]] = {}
+    tasks_by_id = {task.id: task for task in tasks}
+    for task_id, version_id in published.items():
+        task = tasks_by_id[task_id]
+        row = views.get(version_id)
+        if (
+            row is None
+            or task.content_id is None
+            or row[0] != task.content_id
+            or (row[1], row[2]) != ("report", _SUMMARY_SCHEMA)
+        ):
+            continue
+        parsed = summary_from_view(row[3], task.content_id)
+        if parsed is None:
+            continue
+        title, brief, sections = parsed
+        preview = _preview(brief or title or (sections[0].text if sections else ""))
+        results[task_id] = (
+            preview,
+            title,
+            _summary_detail(version_id, parsed) if detail else None,
+        )
+    for task_id, parsed in parsed_outputs.items():
+        title, brief, sections = parsed
+        preview = _preview(brief or title or (sections[0].text if sections else ""))
+        results[task_id] = (
+            preview,
+            title,
+            _summary_detail(None, parsed) if detail else None,
+        )
     return results
 
 
@@ -366,6 +555,7 @@ async def read_task_contexts(
         )
     bills = await read_task_bills(db, tasks)
     text_results = await read_text_results(db, tasks, detail=detail)
+    summary_results = await read_summary_results(db, tasks, detail=detail)
     result = {}
     for task in tasks:
         subject = subjects.get(task.content_id) if task.content_id is not None else None
@@ -375,6 +565,10 @@ async def read_task_contexts(
         session_id = subject[3] if subject and subject[3] in visible_sessions else None
         summary = result_summary(task)
         preview, result_detail = text_results.get(task.id, (None, None))
+        if task.id in summary_results:
+            preview, summary_title, result_detail = summary_results[task.id]
+            if summary_title:
+                summary = summary_title
         simulated = task.result_manifest.get("simulated")
         if (
             subject is not None
@@ -393,6 +587,7 @@ async def read_task_contexts(
                 playback_start_ms=playback_start_ms(task, segment)
                 if detail and session_id
                 else None,
+                sequence=task_sequence(task, segment) if session_id else None,
                 platform=subject[4] if subject and subject[4] in ("bilibili", "douyin") else None,
                 scope=scope,
                 result_summary=summary,

@@ -1184,7 +1184,7 @@ it("已停止跟踪且无待处理事项时停止轮询，封存或任务未完�
   expect(liveDetailInterval({ ...stopped, delete_blocker: "转写未完成" })).toBe(30000);
   expect(liveDetailInterval(stopped)).toBe(30000);
   expect(liveDetailInterval({ ...stopped, session_state: "CLOSED", ai_state: "RUNNING" })).toBe(
-    30000,
+    5000,
   );
   expect(liveDetailInterval({ ...stopped, session_state: "CLOSED", ai_state: "SUCCESS" })).toBe(
     false,
@@ -1204,7 +1204,8 @@ it.each(["STARTING", "RECORDING", "RETRY_WAIT", "RECONNECT_WAIT"])(
       expect(interval({ ...current, recording_stop_reason: "MANUAL" })).toBe(30000);
     }
     const closed = { ...current, session_state: "CLOSED", ended_at: session.detected_at };
-    expect(liveDetailInterval(closed)).toBe(30000);
+    expect(liveDetailInterval(closed)).toBe(5000);
+    expect(liveDetailInterval({ ...closed, ai_state: "SUCCESS" })).toBe(false);
     expect(livePlaybackInterval(closed)).toBe(false);
   },
 );
@@ -1549,6 +1550,126 @@ it("仅回放索引报告核验未完成时，诊断弹窗可用且画面无核�
   expect(screen.getByRole("dialog")).toHaveTextContent("回放索引存在待核验的媒体或归档记录");
 });
 
+it("录制诊断与处理进度同为页头按钮，分别打开录制核验和任务处理", async () => {
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        recording_stop_reason: "NETWORK",
+        recording_quality: {
+          runs: 1,
+          last_protocol: "FLV",
+          first_media_ms: 1200,
+          dns_failed_candidates: 0,
+          hls_stalls: 0,
+          longest_receipt_interval_ms: null,
+          last_recovery_ms: null,
+          verified_gap_count: 0,
+          verified_gap_ms: 0,
+          incomplete: true,
+        },
+        stage_health: [
+          {
+            kind: "live_segment.asr",
+            stage: "直播转写",
+            pending: 0,
+            running: 0,
+            failures: 0,
+            unrecovered_failures: 0,
+            retries: 0,
+            last_at: session.detected_at,
+            last_task_id: first.id,
+            state: "SUCCESS",
+            last_error: null,
+            issues: [],
+          },
+        ],
+      }),
+    ),
+    http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  const diagnostics = await screen.findByRole("button", { name: "录制诊断" });
+  const header = diagnostics.closest("header");
+  expect(header).not.toBeNull();
+  const processing = within(header as HTMLElement).getByRole("button", { name: "处理进度" });
+  expect(diagnostics).toHaveClass("h-9", "px-3", "text-sm");
+  expect(processing).toHaveClass("h-9", "px-3", "text-sm");
+  expect(
+    within(header as HTMLElement)
+      .getByText("已录时长")
+      .closest("header"),
+  ).toBe(header);
+  expect(within(header as HTMLElement).getByText("已录时长").parentElement).not.toHaveTextContent(
+    "录制诊断",
+  );
+  await userEvent.setup().click(diagnostics);
+  expect(screen.getByRole("dialog", { name: "录制诊断" })).toHaveTextContent("暂无已确认缺口");
+  await userEvent.setup().keyboard("{Escape}");
+  await userEvent.setup().click(processing);
+  expect(screen.getByRole("dialog", { name: "处理进度" })).toHaveTextContent("直播转写");
+});
+
+it("录制诊断在核验进行中显示加载，异常红点打开后消失", async () => {
+  const user = userEvent.setup();
+  const quality = {
+    runs: 1,
+    last_protocol: "FLV" as const,
+    first_media_ms: 1200,
+    dns_failed_candidates: 0,
+    hls_stalls: 0,
+    longest_receipt_interval_ms: null,
+    last_recovery_ms: null,
+    verified_gap_count: 0,
+    verified_gap_ms: 0,
+    incomplete: true,
+  };
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        recording_state: "RECORDING",
+        recording_validation_state: "PENDING",
+        recording_quality: quality,
+      }),
+    ),
+    http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  const view = render(<App />);
+  const active = await screen.findByRole("button", { name: "录制诊断" });
+  expect(active.querySelector("[data-testid=diagnostics-active]")).not.toBeNull();
+  expect(active.querySelector("[data-testid=diagnostics-error]")).toBeNull();
+  expect(active).toBeEnabled();
+  view.unmount();
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        session_state: "CLOSED",
+        recording_state: "STOPPED",
+        recording_stop_reason: "FAILURE",
+        recording_quality: {
+          ...quality,
+          verified_gap_count: 2,
+          verified_gap_ms: 3000,
+          incomplete: false,
+        },
+      }),
+    ),
+  );
+  render(<App />);
+  const trigger = await screen.findByRole("button", { name: "录制诊断" });
+  expect(trigger.querySelector("[data-testid=diagnostics-active]")).toBeNull();
+  expect(trigger.querySelector("[data-testid=diagnostics-error]")).not.toBeNull();
+  await user.click(trigger);
+  expect(trigger.querySelector("[data-testid=diagnostics-error]")).toBeNull();
+  expect(screen.getByRole("dialog", { name: "录制诊断" })).toHaveTextContent("已确认 2 处缺失");
+});
+
 it("按服务端全量筛选结果刷新直播总页数，筛选后不沿用上一页游标", async () => {
   const user = userEvent.setup();
   const requests: URLSearchParams[] = [];
@@ -1579,6 +1700,22 @@ it("按服务端全量筛选结果刷新直播总页数，筛选后不沿用上�
   expect(requests.at(-1)?.has("cursor")).toBe(false);
 });
 
+it("从任务详情进入时可直接打开总结页签", async () => {
+  const closed: ApiSchemas["LiveSession"] = {
+    ...session,
+    ai_state: "SUCCESS",
+    platform_state: "OFFLINE",
+    session_state: "CLOSED",
+    ended_at: "2026-12-17T01:00:00Z",
+  };
+  render(<LiveWorkbench session={closed} timeline={null} segments={[]} openPanel="总结" />);
+  expect(await screen.findByRole("button", { name: "总结" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("region", { name: "整场总结" })).toBeVisible();
+});
+
 it("总结读取失败时保留错误，空结果仅提供已有内容的入口", async () => {
   const user = userEvent.setup();
   const closed: ApiSchemas["LiveSession"] = {
@@ -1593,7 +1730,7 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
   await user.click(screen.getByRole("button", { name: /总结/ }));
   const panel = within(screen.getByRole("region", { name: "整场总结" }));
   expect(panel.getByText("读取失败")).toBeVisible();
-  expect(panel.queryByText("暂无整场总结")).toBeNull();
+  expect(panel.queryByText("暂无下播整场总结")).toBeNull();
   rerender(
     <LiveWorkbench
       {...props}
@@ -1603,7 +1740,7 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
   expect(panel.getByRole("status", { name: "正在读取整场总结" })).toBeInTheDocument();
   expect(panel.getByRole("status", { name: "正在读取整场总结" }).querySelector("svg")).toBeNull();
   rerender(<LiveWorkbench {...props} />);
-  expect(panel.getByRole("heading", { name: "暂无整场总结" })).toBeVisible();
+  expect(panel.getByRole("heading", { name: "暂无下播整场总结" })).toBeVisible();
   expect(panel.getByText("生成后，可查看核心结论和专题详解。")).toBeVisible();
   expect(panel.queryByText(/引用原文/)).toBeNull();
   expect(panel.queryByRole("button")).toBeNull();
@@ -1725,26 +1862,37 @@ it("事件静默时定时重读逐字稿，已跟到末页时自动接上新增�
   }
 });
 
-it("处理进度分开显示历史异常，确认只提交预览过的分片", async () => {
+it("处理进度分开显示历史异常和失败分片，不再提供单独重新处理", async () => {
   const user = userEvent.setup();
-  const requests: unknown[] = [];
   const url = directory + "/" + session.id;
-  const digest = "a".repeat(64);
   server.use(
     http.get(url, () =>
       HttpResponse.json({
         ...session,
         stage_health: [
           {
-            stage: "转写",
+            kind: "live_segment.asr",
+            stage: "直播转写",
             pending: 2,
             running: 1,
             failures: 3,
+            unrecovered_failures: 1,
             retries: 4,
             last_at: session.detected_at,
             last_task_id: first.id,
             state: "SUCCESS",
             last_error: "ANALYSIS_FAILED",
+            issues: [
+              {
+                task_id: first.id,
+                state: "FAILED",
+                reason: "ASR_INPUT_INVALID",
+                sequence: 0,
+                start_ms: 0,
+                end_ms: 30100,
+                scope: "分片 #0 · 00:00:00–00:00:30.100",
+              },
+            ],
           },
         ],
         analysis_progress: {
@@ -1762,49 +1910,40 @@ it("处理进度分开显示历史异常，确认只提交预览过的分片", a
       HttpResponse.json({ items: [first], next_cursor: null }),
     ),
     http.get(content + "/timeline", () => HttpResponse.json(timeline)),
-    http.post(url + "/reprocess", async ({ request }) => {
-      expect(request.headers.get("Idempotency-Key")).toBeTruthy();
-      if (requests.length) expect(request.headers.get("Idempotency-Key")).toBe(digest);
-      requests.push(await request.json());
-      return HttpResponse.json({
-        digest,
-        scope: "分片 0",
-        impact: "仅生成候选",
-        cost: "按用量",
-        task_id: requests.length === 2 ? first.id : null,
-      });
-    }),
   );
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
   expect(await screen.findByText(first.text)).toBeVisible();
   const trigger = await screen.findByRole("button", { name: "处理进度" });
-  expect(trigger.querySelector("[data-testid=processing-error]")).toBeNull();
+  expect(trigger.querySelector("[data-testid=processing-error]")).not.toBeNull();
   await user.click(trigger);
+  expect(trigger.querySelector("[data-testid=processing-error]")).toBeNull();
   const modal = within(await screen.findByRole("dialog"));
-  const card = modal.getByText("转写").closest("li");
+  const card = modal.getByText("直播转写").closest("li");
   expect(card).toHaveTextContent("重试4");
   expect(card).toHaveTextContent("历史异常3");
   expect(card).toHaveTextContent("积压2");
+  expect(card).toHaveTextContent("未恢复失败1");
+  expect(within(card as HTMLElement).getByRole("link", { name: "查看任务" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr",
+  );
+  expect(modal.getByText("已发布")).toBeVisible();
+  expect(modal.getByRole("link", { name: "3" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&state=failed",
+  );
   expect(modal.getByText("历史异常 分析未完成")).toBeVisible();
+  expect(modal.getByText("分片 #0 · 00:00:00–00:00:30.100")).toBeVisible();
   expect(modal.getByRole("region", { name: "已登记媒体覆盖率" })).toHaveTextContent(
     "音频覆盖99.99%",
   );
-  expect(modal.getByText("校对覆盖").closest("div")).toHaveTextContent("暂无数据");
+  expect(modal.getByText("逐字稿校对覆盖").closest("div")).toHaveTextContent("暂无数据");
   expect(modal.getByText("71.21%")).toBeVisible();
-  expect(requests).toEqual([]);
-  await user.type(modal.getByLabelText(/分片序号/), "0");
-  await user.click(modal.getByRole("button", { name: "预览处理范围" }));
-  expect(await modal.findByText("仅生成候选")).toBeVisible();
-  await user.click(modal.getByRole("button", { name: "确认重新转写" }));
-  expect(await modal.findByRole("link", { name: "已受理，查看新任务" })).toHaveAttribute(
-    "href",
-    "/tasks/" + first.id,
-  );
-  expect(requests).toEqual([
-    { stage: "asr", sequence: 0, confirm: null },
-    { stage: "asr", sequence: 0, confirm: digest },
-  ]);
+  expect(modal.queryByText("单独重新处理")).toBeNull();
+  expect(modal.queryByLabelText(/分片序号/)).toBeNull();
+  expect(modal.queryByRole("button", { name: "重新处理" })).toBeNull();
+  expect(modal.queryByRole("button", { name: "预览处理范围" })).toBeNull();
 });
 
 it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {
@@ -1814,11 +1953,46 @@ it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {
       HttpResponse.json({
         ...session,
         lag_ms: 93000,
-        task_groups: [
-          { kind: "live_segment.correct", state: "FAILED", count: 2, task_id: first.id },
-          { kind: "live.topics", state: "RUNNING", count: 1, task_id: first.id },
+        stage_health: [
+          {
+            kind: "live_segment.correct",
+            stage: "逐字稿校对",
+            pending: 0,
+            running: 0,
+            failures: 2,
+            unrecovered_failures: 2,
+            retries: 0,
+            last_at: session.detected_at,
+            last_task_id: first.id,
+            state: "FAILED",
+            last_error: "CORRECTION_INPUT_INVALID",
+            issues: [
+              {
+                task_id: first.id,
+                state: "FAILED",
+                reason: "CORRECTION_INPUT_INVALID",
+                sequence: 0,
+                start_ms: 0,
+                end_ms: 30100,
+                scope: "分片 #0 · 00:00:00–00:00:30.100",
+              },
+            ],
+          },
+          {
+            kind: "live.topics",
+            stage: "实时主题时间轴",
+            pending: 0,
+            running: 1,
+            failures: 0,
+            unrecovered_failures: 0,
+            retries: 0,
+            last_at: session.detected_at,
+            last_task_id: first.id,
+            state: "RUNNING",
+            last_error: null,
+            issues: [],
+          },
         ],
-        stage_health: [],
       }),
     ),
     http.get(content + "/transcript", () =>
@@ -1833,9 +2007,105 @@ it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {
   const trigger = screen.getByRole("button", { name: "处理进度" });
   expect(trigger.querySelector("[data-testid=processing-error]")).not.toBeNull();
   await user.click(trigger);
+  expect(trigger.querySelector("[data-testid=processing-error]")).toBeNull();
   const modal = within(await screen.findByRole("dialog"));
-  const history = modal.getByText("校对失败记录（2 项）");
-  expect(history).toHaveAttribute("href", "/tasks/" + first.id);
-  expect(modal.getByText("主题提取处理中")).toBeVisible();
+  expect(modal.getByText("逐字稿校对")).toBeVisible();
+  expect(
+    modal.getAllByRole("link", { name: "2" }).map((link) => link.getAttribute("href")),
+  ).toEqual([
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.correct&state=failed",
+    "/tasks?live_session_id=" +
+      session.id +
+      "&kind=live_segment.correct&state=failed&unrecovered=1",
+  ]);
+  expect(modal.getByRole("list", { name: "本场任务状态" })).toBeVisible();
+  expect(modal.getByText("逐字稿校对失败")).toBeVisible();
+  expect(modal.getByText("实时主题时间轴")).toBeVisible();
+  expect(modal.getByText("实时主题时间轴处理中")).toBeVisible();
   expect(modal.getByText("本场 AI 延迟 93.0 秒")).toBeVisible();
+  expect(modal.queryByText("本场任务提示")).toBeNull();
+  expect(modal.queryByText("校对失败记录（2 项）")).toBeNull();
 });
+
+it("本场任务处理中时处理进度按钮显示加载，卡片随新任务更新状态", async () => {
+  const user = userEvent.setup();
+  let running = true;
+  const ended = {
+    ...session,
+    session_state: "CLOSED" as const,
+    recording_state: "STOPPED",
+    ended_at: session.detected_at,
+    ai_state: "RUNNING",
+    lag_ms: null,
+  };
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...ended,
+        ai_state: running ? "RUNNING" : "SUCCESS",
+        stage_health: [
+          {
+            kind: "live_segment.asr",
+            stage: "直播转写",
+            pending: running ? 2 : 0,
+            running: running ? 1 : 0,
+            failures: 0,
+            unrecovered_failures: 0,
+            retries: 0,
+            last_at: session.detected_at,
+            last_task_id: first.id,
+            state: running ? "RUNNING" : "SUCCESS",
+            last_error: null,
+            issues: [],
+          },
+          {
+            kind: "live_segment.correct",
+            stage: "逐字稿校对",
+            pending: running ? 1 : 0,
+            running: 0,
+            failures: 0,
+            unrecovered_failures: 0,
+            retries: 0,
+            last_at: session.detected_at,
+            last_task_id: first.id,
+            state: running ? "QUEUED" : "SUCCESS",
+            last_error: null,
+            issues: [],
+          },
+        ],
+      }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByText(first.text)).toBeVisible();
+  const trigger = screen.getByRole("button", { name: "处理进度" });
+  expect(trigger.querySelector("[data-testid=processing-active]")).not.toBeNull();
+  expect(trigger).toBeEnabled();
+  await user.click(trigger);
+  const modal = within(await screen.findByRole("dialog"));
+  expect(modal.getByText("直播转写处理中，另有 2 项等待处理")).toBeVisible();
+  expect(modal.getByText("逐字稿校对等待处理")).toBeVisible();
+  expect(modal.queryByText("本场任务提示")).toBeNull();
+  running = false;
+  await user.keyboard("{Escape}");
+  await waitFor(
+    () =>
+      expect(
+        screen
+          .getByRole("button", { name: "处理进度" })
+          .querySelector("[data-testid=processing-active]"),
+      ).toBeNull(),
+    { timeout: 8000 },
+  );
+  await user.click(screen.getByRole("button", { name: "处理进度" }));
+  const updated = within(await screen.findByRole("dialog"));
+  expect(updated.queryByText("直播转写处理中，另有 2 项等待处理")).toBeNull();
+  expect(updated.queryByText("逐字稿校对等待处理")).toBeNull();
+  expect(updated.getByText("直播转写成功")).toBeVisible();
+  expect(updated.getByText("逐字稿校对成功")).toBeVisible();
+}, 15000);

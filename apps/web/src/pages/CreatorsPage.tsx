@@ -302,7 +302,11 @@ function Profile({ id }: { id: string }) {
                 </DialogFooter>
               </DialogContent>
             </Dialog>
-            <Button asChild variant="secondary" size="compact">
+            <Button
+              asChild
+              variant="secondary"
+              className="@max-[32rem]:h-8 @max-[32rem]:gap-1 @max-[32rem]:px-2 @max-[32rem]:text-xs"
+            >
               <Link to={`/glossary/${creator.id}`}>专用词库</Link>
             </Button>
             <ManagementAction creator={creator} recording={recording} disabled={disabled} />

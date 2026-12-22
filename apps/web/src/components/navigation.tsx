@@ -165,6 +165,7 @@ export function navigationLabelForPath(pathname: string): string {
     return item.title;
   }
   const suffix = pathname.slice(item.path.length + 1).split("/")[0] ?? "";
+  if (item.path === "/glossary" && suffix) return "财经词库 · 专用词库";
   const shortId = suffix.length > 8 ? `${suffix.slice(0, 8)}…` : suffix;
   const title = detailTitles[item.path] ?? item.title;
   return shortId.length > 0 ? `${title} · ${shortId}` : item.title;
