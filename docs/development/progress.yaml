@@ -1,4 +1,14 @@
 version: '2.25'
+tab_activation_history:
+  scope: 记住应用标签的最近访问顺序；关闭当前标签时回到仍存在的最近访问标签，历史均失效时回到最右侧普通标签，没有其他普通标签时回到总览。从当前标签打开新页面时，新标签紧随当前标签插入；刷新恢复顺序与历史，拖动排序不改变最近访问顺序。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 6ae9175d 修改 layoutStore.ts、AppShell.tsx、layoutStore.test.tsx、App.test.tsx、测试 setup、check_ui.sh，新增 test_tab_navigation.py，并同步 ui-ux.md 与 backlog.yaml；无 API、数据库或迁移改动。
+  checks:
+    - apps/web 下 layoutStore.test.tsx 12 项、App.test.tsx 39 项通过；pnpm lint、pnpm typecheck、改动文件 Prettier 检查、Python Ruff lint 与格式检查退出 0；backlog YAML 解析通过。
+    - 全量 Vitest 为 498/501 项通过，3 个失败位于未修改的日期选择器、直播资料和提示词执行日志用例。App.test.tsx 隔离复跑 39 项通过，直播资料等待用例隔离复跑通过；提示词日志断言在未包含本次改动的干净 HEAD 基线同样失败，未计为本次通过。
+    - 合成 Chrome 在 390、1440 像素验证：情报中心新标签紧随内容中心插入，刷新后顺序和最近访问历史保留，关闭当前回到最近访问的知识库而非左侧邻居，关闭后台标签不切页，历史均为空时选最右侧普通标签，最后回总览，退出 0。check_ui.sh 全量脚本在当前沙箱启动 Chrome 时即失败，未计为通过；新增脚本在沙箱外以保留 Chrome 沙箱的同一最终产物运行通过。
+    - 从提交 6ae9175d 的干净归档构建 data/releases/tab-history-6ae9175d-20261223/web-dist，主脚本为 index-Cr60ZeQP.js；发布目录不含工作区并行未提交改动。部署前后只读门禁均为 0 个受保护对象、未使用申明辉豁免，仅以 --no-deps --no-build --pull never 重建 web。web 换为 d2a2257e42b6 且 healthy，Collector、API、Worker、两个批处理 Worker、Scheduler、auth-egress、DB 的容器 ID、启动时间与重启次数均未变；75 个静态文件与发布目录零差异，入口含 tabHistory 标记，首页 HTTP 200，API 健康返回 ok:m103_0002。
+  remaining: 已部署 Web，无数据库迁移；登录后真实页面待用户刷新验收。回滚前重新通过只读门禁，恢复 data/releases/task-playback-d25480a5-20261223/web-dist 并仅重建 web。
 playback_detail_refinement_239:
   scope: ADR-239。任务「更多详情」抽屉收窄至 520px，去掉执行记录重复标题并将执行 ID、状态码压成紧凑一行；回放主题节点改为细刻度，悬停当前节点至下一节点前的区间时显示起点时间、标题和总结；控制条自动隐藏时字幕下移，唤回后复位。
   status: deployed_pending_live_acceptance
