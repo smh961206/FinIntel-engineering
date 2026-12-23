@@ -154,7 +154,7 @@ services:
       - ${FININTEL_DATA_DIR:-./data}/exports:/data/exports:ro
     networks: [database, frontend]
     healthcheck:
-      test: [CMD, python, -m, finintel.healthcheck, --role, api]
+      test: [CMD, python, -m, finintel.healthcheck, --role, api, --api-http]
       interval: 5s
       timeout: 5s
       retries: 20

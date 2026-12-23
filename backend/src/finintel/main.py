@@ -543,6 +543,22 @@ def create_app(
                 status = "unavailable"
             else:
                 components.append(HealthComponent(name="table_count", status="ok"))
+            if revision == CURRENT_MIGRATION_REVISION and tables == EXPECTED_BUSINESS_TABLES:
+                try:
+                    marker = await require_recovery_marker(
+                        active.database,
+                        schema_revision=CURRENT_MIGRATION_REVISION,
+                        business_tables=EXPECTED_BUSINESS_TABLES,
+                    )
+                except Exception:
+                    components.append(HealthComponent(name="recovery", status="unavailable"))
+                    status = "unavailable"
+                else:
+                    components.append(
+                        HealthComponent(name="recovery", status=f"ok:{marker.event_epoch}")
+                    )
+            else:
+                components.append(HealthComponent(name="recovery", status="unavailable"))
         except Exception:
             components.append(HealthComponent(name="database", status="unavailable"))
             status = "unavailable"
