@@ -1,5 +1,6 @@
 """准备 PT-003 新增证据窗口。只读，不生成主题或推进消费进度。"""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -20,6 +21,56 @@ from .audio_gaps import audio_gaps
 from .delta import Batch
 from .persistence import active_session_content
 from .revision import read_inputs
+
+# 直播增量按 3～5 分钟归并一段新增逐字稿。单条主题最多引用 50 个锚点，
+# 锚点上限与输出 Schema 保持一致，避免一个窗口的单一主题无法合法引用。
+MIN_LIVE_WINDOW_MS = 180_000
+MAX_LIVE_WINDOW_MS = 300_000
+MAX_WINDOW_ANCHORS = 50
+
+
+@dataclass(frozen=True)
+class WindowCandidate:
+    id: UUID
+    part_no: int
+    sequence_no: int
+    start_ms: int
+    end_ms: int
+
+
+def select_live_window(
+    rows: Sequence[WindowCandidate],
+    *,
+    limit: int = MAX_WINDOW_ANCHORS,
+    closing: bool = False,
+) -> tuple[tuple[UUID, ...], int] | None:
+    """纯选择逻辑：连续累计 3～5 分钟；直播中不足 3 分钟等待，下播允许短尾窗。"""
+    if not 1 <= limit <= MAX_WINDOW_ANCHORS:
+        raise ValueError("窗口大小无效")
+    if not rows:
+        return None
+    first = rows[0]
+    ids = [first.id]
+    end = first.end_ms
+    for row in rows[1:]:
+        if (
+            len(ids) >= limit
+            or row.end_ms - first.start_ms > MAX_LIVE_WINDOW_MS
+            or row.part_no != first.part_no
+            or row.sequence_no != first.sequence_no + len(ids)
+            or row.start_ms != end
+        ):
+            break
+        ids.append(row.id)
+        end = row.end_ms
+    if (
+        end - first.start_ms < MIN_LIVE_WINDOW_MS
+        and len(ids) == len(rows)
+        and len(ids) < limit
+        and not closing
+    ):
+        return None
+    return tuple(ids), end
 
 
 @dataclass(frozen=True)
@@ -46,10 +97,14 @@ class LiveWindow:
 
 
 async def next_window(
-    db: AsyncSession, session_id: UUID, *, limit: int = 8, simulated: bool = True
+    db: AsyncSession,
+    session_id: UUID,
+    *,
+    limit: int = MAX_WINDOW_ANCHORS,
+    simulated: bool = True,
 ) -> LiveWindow | None:
-    """以已发布主题的引用为准，合并同一分部的相邻分片，下播时允许不足 30 秒的尾窗。"""
-    if not 1 <= limit <= 64:
+    """以已发布主题的引用为准，合并同一分部的相邻分片，直播中累计 3～5 分钟再更新。"""
+    if not 1 <= limit <= MAX_WINDOW_ANCHORS:
         raise ValueError("窗口大小无效")
     content = await db.scalar(active_session_content(session_id))
     if content is None:
@@ -99,36 +154,23 @@ async def next_window(
         .limit(limit + 1)
     )
     rows = (await db.execute(query)).all()
-    if not rows:
+    state = await db.scalar(select(LiveSession.state).where(LiveSession.id == session_id))
+    selected = select_live_window(
+        [
+            WindowCandidate(row.id, row.part_no, row.sequence_no, row.start_ms, row.end_ms)
+            for row in rows
+        ],
+        limit=limit,
+        closing=state in ("FINALIZING", "CLOSED"),
+    )
+    if selected is None:
         return None
+    ids, end = selected
     first = rows[0]
-    ids = [first.id]
-    end = first.end_ms
-    for row in rows[1:]:
-        if (
-            len(ids) == limit
-            or end - first.start_ms >= 60000
-            or row.part_no != first.part_no
-            or row.sequence_no != first.sequence_no + len(ids)
-            or row.start_ms != end
-        ):
-            break
-        ids.append(row.id)
-        end = row.end_ms
     if any(
         g.start_ms < end and (g.end_ms is None or g.end_ms > first.start_ms)
         for g in await audio_gaps(db, session_id)
     ):
         return None
-    state = await db.scalar(select(LiveSession.state).where(LiveSession.id == session_id))
-    if (
-        end - first.start_ms < 30000
-        and len(ids) == len(rows)
-        and len(ids) < limit
-        and state not in ("FINALIZING", "CLOSED")
-    ):
-        return None
     inputs = await read_inputs(db, content, set(ids))
-    return LiveWindow(
-        session_id, content, fence, base, tuple(ids), inputs.corrected, inputs.entity_hash
-    )
+    return LiveWindow(session_id, content, fence, base, ids, inputs.corrected, inputs.entity_hash)

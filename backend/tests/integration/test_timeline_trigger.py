@@ -15,6 +15,7 @@ from finintel.db.models import (
     Document,
     DocumentVersion,
     FinancialEntity,
+    LiveSession,
     RecordingRun,
     SourceAnchor,
     Task,
@@ -115,6 +116,9 @@ async def _trigger(root: Path) -> None:
                 db.add(row)
                 await db.flush()
             source.current_version_id = raw
+            live = await db.get(LiveSession, session)
+            assert live
+            live.state = "FINALIZING"
             await db.flush()
             window = await next_window(db, session)
             assert window is not None

@@ -12,7 +12,7 @@ from finintel.ai.validation import OutputValidator, SemanticContext
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.coverage import Line
 from finintel.timeline.page_recovery import page_excerpt_draft, page_revision_draft
-from finintel.timeline.transcript_final import excerpt_page
+from finintel.timeline.transcript_final import excerpt_page, page_payload
 
 ROOT = Path(__file__).resolve().parents[2]
 NO_TOOLS = ApprovalSet(
@@ -102,6 +102,51 @@ def test_runtime_rejects_theme_across_gap() -> None:
         "coverage_notes": [],
     }
     check(split, env)
+
+
+def test_runtime_accepts_multiple_big_topics_inside_one_interval() -> None:
+    anchors = tuple(
+        PromptAnchor(ref=ref, text=text, location={"start_ms": start, "end_ms": end})
+        for ref, text, start, end in (
+            ("a", "甲", 0, 10),
+            ("b", "乙", 10, 20),
+            ("c", "丙", 20, 30),
+            ("d", "丁", 30, 40),
+        )
+    )
+    output = {
+        "entries": [
+            {
+                "heading": "大主题一",
+                "summary": "前两段",
+                "anchor_refs": ["a", "b"],
+                "state": "closed",
+            },
+            {
+                "heading": "大主题二",
+                "summary": "后两段",
+                "anchor_refs": ["c", "d"],
+                "state": "closed",
+            },
+        ],
+        "coverage_notes": [],
+    }
+    check(output, envelope(*anchors))
+
+
+def test_page_guidance_groups_big_topics_without_forcing_one_entry_per_interval() -> None:
+    lines = (
+        line(0, 10, "甲"),
+        line(10, 20, "乙"),
+        line(30, 40, "丙"),
+        line(40, 50, "丁"),
+    )
+    payload = page_payload(lines)
+    requirements = payload["requirements"]
+    assert len(payload["continuous_groups"]) == 2
+    assert "恰好2条" not in requirements
+    assert "不得跨区间合并主题" in requirements
+    assert "大主题" in requirements
 
 
 def test_excerpt_page_keeps_continuous_groups() -> None:

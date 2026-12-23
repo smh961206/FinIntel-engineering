@@ -178,7 +178,7 @@ async def freeze_report(stack: AIStack, session_id: UUID) -> FrozenInput:
     digest = canonical_sha256(
         {
             "workflow": WORKFLOW,
-            "window_policy": "runs12-lines32-v2",
+            "window_policy": "runs12-lines32-v3",
             "coverage": coverage.model_dump(mode="json"),
             "versions": {k: list(map(str, v)) for k, v in versions.items()},
         }
@@ -193,10 +193,10 @@ def page_payload(lines: tuple[Line, ...]) -> dict[str, Any]:
             groups.append([])
         groups[-1].append(str(line.anchor_id))
     grouping = (
-        f"共{len(groups)}个独立区间。必须输出恰好{len(groups)}条 entries，"
-        "第 i 条的 anchor_refs 直接复制 continuous_groups 中第 i 个数组。"
+        f"共{len(groups)}个独立区间，不得跨区间合并主题。每个区间的锚点须按顺序完整引用一次；"
+        "区间内可按大主题归并或拆成多条 entries，但跨区间必须另起条目。"
         if len(groups) > 1
-        else "只有一个连续区间，可根据主题变化拆分。"
+        else "只有一个连续区间，可按大主题归并或拆分，按顺序完整引用各锚点一次。"
     )
     return {
         "continuous_groups": groups,
@@ -205,7 +205,9 @@ def page_payload(lines: tuple[Line, ...]) -> dict[str, Any]:
             '最外层必须是 {"decision":"final","output":{...}}。'
             "output 仅含 entries、coverage_notes。摘要控制在80字内。"
             f"{grouping}"
-            "严禁跨组。按顺序完整引用各锚点一次，条目 state 为 closed。"
+            "禁止跨缺失区间。按顺序完整引用各锚点一次，条目 state 为 closed。"
+            "覆盖全部锚点不等于逐句切分：以约 3～5 分钟的内容体量归并大主题，"
+            "寒暄、广告和闲聊优先并入相邻主题，孤立时用一条简短主题覆盖，不展开为情报。"
             "coverage_notes 用空数组，禁止新增其他键。"
         ),
     }
@@ -234,6 +236,27 @@ def validate_page(
     lines: tuple[Line, ...],
     result: dict[str, Any],
 ) -> None:
+    entries = result.get("entries")
+    # 暴露稳定的宿主错误，避免空页或漏页在语义校验中只剩泛化提示。
+    if isinstance(entries, list):
+        refs: list[str] = []
+        for item in entries:
+            raw_refs = item.get("anchor_refs") if isinstance(item, dict) else None
+            if (
+                not isinstance(item, dict)
+                or item.get("state") != "closed"
+                or not isinstance(raw_refs, list)
+                or not all(isinstance(ref, str) for ref in raw_refs)
+            ):
+                raise ValueError("主题未按原始顺序完整闭合")
+            refs.extend(raw_refs)
+        if refs != [str(line.anchor_id) for line in lines]:
+            raise ValueError("主题未按原始顺序完整闭合")
+        by_ref = {str(line.anchor_id): line for line in lines}
+        for entry in entries:
+            cited_lines = [by_ref[ref] for ref in entry["anchor_refs"]]
+            if any(left.end_ms < right.start_ms for left, right in pairwise(cited_lines)):
+                raise ValueError("主题不能跨越缺失区间")
     _validate(
         stack,
         rebuild,
@@ -242,16 +265,6 @@ def validate_page(
         page_payload(lines),
         result,
     )
-    refs = [ref for item in result["entries"] for ref in item["anchor_refs"]]
-    if refs != [str(line.anchor_id) for line in lines] or any(
-        item["state"] != "closed" for item in result["entries"]
-    ):
-        raise ValueError("主题未按原始顺序完整闭合")
-    by_ref = {str(line.anchor_id): line for line in lines}
-    for entry in result["entries"]:
-        cited_lines = [by_ref[ref] for ref in entry["anchor_refs"]]
-        if any(left.end_ms < right.start_ms for left, right in pairwise(cited_lines)):
-            raise ValueError("主题不能跨越缺失区间")
 
 
 def summary_payload(coverage: Coverage, finals: tuple[dict[str, Any], ...]) -> dict[str, Any]:

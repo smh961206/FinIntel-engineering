@@ -37,7 +37,7 @@ templates:
 - code: PT-003
   integration: pilot
   name: 实时主题时间轴
-  version: 1.0.0
+  version: 1.1.0
   path: prompts/tasks/pt-003.md
   required_payload_keys:
   - base_version_ref
@@ -54,7 +54,7 @@ templates:
 - code: PT-004
   integration: pilot
   name: 最终时间轴
-  version: 1.0.0
+  version: 1.1.0
   path: prompts/tasks/pt-004.md
   required_payload_keys:
   - ordered_segments
