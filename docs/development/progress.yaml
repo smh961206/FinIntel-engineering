@@ -1,4 +1,13 @@
-version: '2.27'
+version: '2.28'
+live_analysis_repair_rounds:
+  scope: ADR-219、ADR-241、ADR-247。修复 PT-003、PT-004 请求把结构化修复轮次截成 1 的问题，并把 PT-003 操作白名单及新增锚点完整且仅一次覆盖放入运行时领域校验；三个正式直播分析场景都允许一次真实重发，最后一轮失败保留具体校验原因。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 4151d0df（代码树与重放到文档基线的 ef9873d2 一致）已先部署到三个 Worker，修改 ai/runtime.py、ai/validation.py、timeline/analysis.py，新增修复轮次与运行时校验回归，并补充 ADR-241。本合并提交继续保留该改动并叠加租约、PT-026 与外部调用状态修复。
+  checks:
+    - 修复前新版真实运行中，PT-004 r3 有 11 条任务、PT-003 r4 有 6 条任务最终因 agent round limit exceeded 失败；根因是请求仅给 1 轮，运行时却先累计一次无法发送的修复。现在只有确实存在下一轮才累计修复，第二轮可校正 JSON、PT-003 操作或 PT-004 有序闭合；三轮预算按两轮完整输入和输出设为 108000 Token，实际费用仍逐笔预留和结算。
+    - test_paid_tool_failures.py 验证第二轮成功修复及单轮真实错误；test_ai_strict_validation.py 验证 PT-003 缺锚点、重复锚点、不允许操作以及 PT-026 断点进入修复；test_analysis_round_policy.py 验证 PT-003 实时请求与 PT-004 最终时间轴请求均保留两轮。
+    - 并行流程已仅用 --no-deps --no-build --pull never 更新三个 Worker，batch-worker-1、batch-worker-2 已报告 healthy，运行容器实读包含 max_total_tokens=108000、rounds < max_rounds 与 delta_coverage 标记；未重建 Collector、API、Web、DB、Scheduler 或 auth-egress，未使用申明辉豁免。主 Worker 启动前及启动后因恢复与采集高负载出现健康探针超时，需在本次合并部署后继续核对。
+  remaining: 主 Worker 健康状态需在合并部署后核对；真实下一场自然直播中不合格首轮能否实际使用一次修复仍待观察。
 runtime_live_ai_recovery_247:
   scope: ADR-247。修复直播 AI 任务的一轮额度伪修复、PT-026 断点校验晚于模型运行、瞬时心跳异常误撤销租约，以及已确认外部调用在本地发布失败后被误记为未知。
   status: verified_pending_deployment
@@ -7,7 +16,7 @@ runtime_live_ai_recovery_247:
     - 定向单测与相关离线回归 74 项通过，覆盖真实校验原因、PT-026 必需边界与合法输出、瞬时心跳重试、发布失败保留已确认外部状态及既有时间轴/章节恢复。
     - 临时 PG17 集成回归 6 项通过：一轮额度不伪装修复、既有 Schema 修复、PT-026 Fake 与本地 HTTP Mock、真实校对关闭自动采纳直通及受控真实校对发布。
     - 7 个改动源文件 mypy 通过；Ruff lint、格式检查与改动文件 diff 检查退出 0。
-  remaining: 代码与离线验证完成，待提交、按录制保护门禁部署三个 Worker 并核对线上实际加载版本。
+  remaining: 代码已提交，合并并行校验后需按录制保护门禁部署三个 Worker 并核对线上实际加载版本。
 asr_low_signal_empty_recovery:
   scope: ADR-246。普通账号模式的真实 ASR 对非数字静音的首调空文本自动用同一供应商、同一模型的 gain-v1 恢复一次；两次请求分别留证并合并结算，二次仍空的任务标为部分完成。
   status: deployed_pending_live_acceptance

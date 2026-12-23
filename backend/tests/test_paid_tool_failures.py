@@ -127,3 +127,62 @@ def test_unknown_model_cost_blocks_followup_and_repair(runtime: Mock) -> None:
     runtime._chat_with_budget.assert_awaited_once()
     runtime._create_tool_call.assert_not_awaited()
     runtime.tools.execute.assert_not_awaited()
+
+
+def test_last_allowed_round_reports_validation_error_without_phantom_repair(
+    runtime: Mock,
+) -> None:
+    chat = runtime._chat_with_budget.return_value
+    chat.response.content = "{broken"
+    request = Mock(
+        task_code="PT-001",
+        model_role="fast",
+        limits=AgentLimits(max_rounds=1, max_tool_calls=0),
+        fake_chat_outputs=(),
+    )
+    with patch("finintel.ai.runtime._initial_messages", return_value=[]):
+        outcome = asyncio.run(AgentRuntime.run(runtime, request, Mock()))
+
+    assert outcome.kind == AgentOutcomeKind.FAILURE
+    assert outcome.trace.rounds == 1
+    assert outcome.trace.repair_attempts == 0
+    assert "agent decision is invalid" in (outcome.reason or "")
+    assert "round limit" not in (outcome.reason or "")
+    runtime._chat_with_budget.assert_awaited_once()
+
+
+def test_configured_second_round_repairs_invalid_decision(runtime: Mock) -> None:
+    first = runtime._chat_with_budget.return_value
+    first.response.content = "{broken"
+    second = Mock(
+        reservation_id=None,
+        cost_unknown=False,
+        simulated_cost=False,
+        response=Mock(
+            usage=ProviderUsage(),
+            finish_reason="stop",
+            content='{"decision":"final","output":{"ok":true}}',
+        ),
+    )
+    runtime._chat_with_budget.side_effect = [first, second]
+    runtime.validator = Mock()
+    runtime.validator.validate_output.side_effect = lambda output, **kwargs: output
+    runtime.compiler.compile.return_value.schema_id = "fixture"
+    request = Mock(
+        task_code="PT-001",
+        model_role="fast",
+        limits=AgentLimits(max_rounds=2, max_tool_calls=0),
+        fake_chat_outputs=(),
+    )
+    with (
+        patch("finintel.ai.runtime._initial_messages", return_value=[]),
+        patch("finintel.ai.runtime._repair_messages", return_value=[Mock()]) as repair,
+    ):
+        outcome = asyncio.run(AgentRuntime.run(runtime, request, Mock()))
+
+    assert outcome.kind == AgentOutcomeKind.VALIDATED
+    assert outcome.trace.rounds == 2
+    assert outcome.trace.repair_attempts == 1
+    assert outcome.output == {"ok": True}
+    repair.assert_called_once()
+    assert runtime._chat_with_budget.await_count == 2

@@ -300,6 +300,77 @@ def test_reading_layout_semantics_participate_in_model_repair() -> None:
     )
 
 
+def test_live_timeline_delta_domain_errors_participate_in_model_repair() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-003",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 1, 2, tzinfo=UTC),
+        knowledge_cutoff=None,
+        payload={"allowed_operations": ["APPEND"]},
+        anchors=(
+            PromptAnchor(ref="a", text="第一段", location={}),
+            PromptAnchor(ref="b", text="第二段", location={}),
+        ),
+    )
+    context = SemanticContext(envelope, "base", approvals())
+    valid = {
+        "base_version_ref": "base",
+        "operations": [
+            {
+                "op": "APPEND",
+                "local_key": "topic-1",
+                "entry": {
+                    "heading": "主题",
+                    "summary": "两段属于同一主题",
+                    "anchor_refs": ["a", "b"],
+                    "state": "closed",
+                },
+            }
+        ],
+        "continuity_notes": [],
+    }
+    validator().semantic(
+        "PT-003", valid, context, schema_path="schemas/ai/timeline-delta.schema.json"
+    )
+
+    missing = {
+        **valid,
+        "operations": [
+            {
+                **valid["operations"][0],
+                "entry": {**valid["operations"][0]["entry"], "anchor_refs": ["a"]},
+            }
+        ],
+    }
+    with pytest.raises(SemanticValidationError, match="完整且仅引用一次"):
+        validator().semantic(
+            "PT-003", missing, context, schema_path="schemas/ai/timeline-delta.schema.json"
+        )
+
+    duplicate = {
+        **valid,
+        "operations": [
+            {
+                **valid["operations"][0],
+                "entry": {**valid["operations"][0]["entry"], "anchor_refs": ["a", "a"]},
+            }
+        ],
+    }
+    with pytest.raises(SemanticValidationError, match="完整且仅引用一次"):
+        validator().semantic(
+            "PT-003", duplicate, context, schema_path="schemas/ai/timeline-delta.schema.json"
+        )
+
+    disallowed = {
+        **valid,
+        "operations": [{**valid["operations"][0], "op": "UPDATE", "entry_ref": "old"}],
+    }
+    with pytest.raises(SemanticValidationError, match="不允许该时间轴操作"):
+        validator().semantic(
+            "PT-003", disallowed, context, schema_path="schemas/ai/timeline-delta.schema.json"
+        )
+
+
 def test_research_plan_rejects_unregistered_tool() -> None:
     envelope = PromptEnvelope(
         task_code="PT-023",

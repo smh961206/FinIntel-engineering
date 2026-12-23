@@ -150,7 +150,6 @@ class Plan:
                 update={
                     "model_role": "live_analysis",
                     "analysis_content_cap": cap,
-                    "limits": AgentLimits(max_rounds=2),
                 }
             )
         assert self.frozen
@@ -174,9 +173,13 @@ class Plan:
             mode=RunMode.PIPELINE,
             envelope=envelope,
             limits=AgentLimits(
+                # 三个正式直播分析场景都允许一次结构化修复。一次修复会重发完整
+                # 输入并再次生成输出，总 Token 上限须容纳两轮的最坏边界，实际
+                # 费用仍逐次受预算预留与结算约束。
                 max_rounds=2,
                 max_input_tokens=46000,
                 max_output_tokens=8000 if code == "PT-010" else 4000,
+                max_total_tokens=108000,
                 deadline_seconds=180 if code == "PT-010" else 90,
             ),
             approvals=NO_TOOLS,

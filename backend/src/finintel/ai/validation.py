@@ -624,6 +624,45 @@ def _validate_timeline_delta(
                 message=f"expected frozen base {expected}, received {supplied}",
             )
         )
+    allowed = context.envelope.payload.get("allowed_operations", [])
+    expected_refs = {anchor.ref for anchor in context.envelope.anchors}
+    cited: list[str] = []
+    for index, operation in enumerate(output.get("operations", [])):
+        if not isinstance(operation, dict):
+            continue
+        kind = operation.get("op")
+        if not isinstance(allowed, list) or kind not in allowed:
+            issues.append(
+                ValidationIssue(
+                    "timeline_operation",
+                    f"operations.{index}.op",
+                    "当前窗口不允许该时间轴操作",
+                )
+            )
+        refs: Any = []
+        if kind in {"APPEND", "UPDATE", "MERGE"}:
+            entry = operation.get("entry")
+            refs = entry.get("anchor_refs", []) if isinstance(entry, dict) else []
+        elif kind == "EXTEND":
+            refs = operation.get("anchor_refs", [])
+        elif kind == "SPLIT":
+            entries = operation.get("entries", [])
+            refs = [
+                ref
+                for entry in entries
+                if isinstance(entry, dict)
+                for ref in entry.get("anchor_refs", [])
+            ]
+        if isinstance(refs, list):
+            cited.extend(ref for ref in refs if isinstance(ref, str) and ref in expected_refs)
+    if set(cited) != expected_refs or len(cited) != len(expected_refs):
+        issues.append(
+            ValidationIssue(
+                "delta_coverage",
+                "operations",
+                "每条新增锚点必须在允许的操作中完整且仅引用一次",
+            )
+        )
 
 
 def _validate_verification(
