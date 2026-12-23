@@ -36,6 +36,40 @@ class WindowCandidate:
     sequence_no: int
     start_ms: int
     end_ms: int
+    # 补算时已引用的锚点仍会保留在原始分片序列中，但不会进入新窗口。
+    # 这个标记描述当前候选与上一个未引用候选之间是否仍属于同一连续区间；
+    # None 表示普通实时候选，继续按序号和时间严格检查。
+    follows_previous: bool | None = None
+
+
+def unused_window_candidates(
+    rows: Sequence[WindowCandidate], used: set[UUID]
+) -> list[WindowCandidate]:
+    """从完整原始序列选出未引用候选，并保留跨越已引用锚点的连续性。"""
+    result: list[WindowCandidate] = []
+    previous: WindowCandidate | None = None
+    broken = False
+    for row in rows:
+        if previous is not None and (
+            row.part_no != previous.part_no
+            or row.sequence_no != previous.sequence_no + 1
+            or row.start_ms != previous.end_ms
+        ):
+            broken = True
+        if row.id not in used:
+            result.append(
+                WindowCandidate(
+                    row.id,
+                    row.part_no,
+                    row.sequence_no,
+                    row.start_ms,
+                    row.end_ms,
+                    (not broken) if result else None,
+                )
+            )
+            broken = False
+        previous = row
+    return result
 
 
 def select_live_window(
@@ -57,8 +91,11 @@ def select_live_window(
             len(ids) >= limit
             or row.end_ms - first.start_ms > MAX_LIVE_WINDOW_MS
             or row.part_no != first.part_no
-            or row.sequence_no != first.sequence_no + len(ids)
-            or row.start_ms != end
+            or (
+                row.follows_previous is False
+                if row.follows_previous is not None
+                else row.sequence_no != first.sequence_no + len(ids) or row.start_ms != end
+            )
         ):
             break
         ids.append(row.id)
@@ -145,28 +182,30 @@ async def next_window(
             a.part_no == s.part_no,
             a.start_ms == s.start_ms,
             a.end_ms == s.end_ms,
-            # 空识别保留原始证据，但不能充当 PT-003 引用。先过滤再分页，
-            # 后续仍按原序号和时间断开，不能将静音两侧拼成连续窗口。
+            # 空识别保留原始证据，但不能充当 PT-003 引用，也不能连接静音两侧。
+            # 已引用锚点保留在完整序列中，仅由宿主排除出付费窗口。
             a.quote_text.regexp_match("[^[:space:]]"),
-            a.id.not_in(used),
         )
         .order_by(s.part_no, s.sequence_no, a.id)
-        .limit(limit + 1)
     )
     rows = (await db.execute(query)).all()
-    state = await db.scalar(select(LiveSession.state).where(LiveSession.id == session_id))
-    selected = select_live_window(
+    candidates = unused_window_candidates(
         [
             WindowCandidate(row.id, row.part_no, row.sequence_no, row.start_ms, row.end_ms)
             for row in rows
         ],
+        used,
+    )
+    state = await db.scalar(select(LiveSession.state).where(LiveSession.id == session_id))
+    selected = select_live_window(
+        candidates,
         limit=limit,
         closing=state in ("FINALIZING", "CLOSED"),
     )
     if selected is None:
         return None
     ids, end = selected
-    first = rows[0]
+    first = next(row for row in rows if row.id == ids[0])
     if any(
         g.start_ms < end and (g.end_ms is None or g.end_ms > first.start_ms)
         for g in await audio_gaps(db, session_id)

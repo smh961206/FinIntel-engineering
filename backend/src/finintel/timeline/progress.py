@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
     Document,
+    DocumentVersion,
     LiveSession,
     MediaSegment,
     RecordingRun,
@@ -35,7 +36,9 @@ class LiveAnalysisProgress(BaseModel):
     transcript_bps: int | None
     correction_bps: int | None
     timeline_bps: int | None
-    summary_state: Literal["NONE", "WAITING", "PROCESSING", "FAILED", "READY", "CANCELLED"] = "NONE"
+    summary_state: Literal[
+        "NONE", "WAITING", "PROCESSING", "PARTIAL", "FAILED", "READY", "CANCELLED"
+    ] = "NONE"
     summary_message: str = "本场尚无可读取的整场总结。"
     task_id: UUID | None = None
     audio_gaps: list[CoverageGap] = []
@@ -124,15 +127,16 @@ async def _summary_task(db: AsyncSession, content: UUID) -> tuple[UUID, str, str
 def _apply_summary_task(
     view: LiveAnalysisProgress,
     latest: tuple[UUID, str, str | None],
-    published: bool,
+    published_partial: bool | None,
 ) -> None:
     view.task_id = latest[0]
     state = latest[1]
-    if state in ("SUCCESS", "PARTIAL_SUCCESS") and published:
-        view.summary_state = "READY"
+    if state in ("SUCCESS", "PARTIAL_SUCCESS") and published_partial is not None:
+        incomplete = published_partial or state == "PARTIAL_SUCCESS"
+        view.summary_state = "PARTIAL" if incomplete else "READY"
         view.summary_message = (
-            "整场总结已生成，覆盖范围见缺失说明。"
-            if state == "PARTIAL_SUCCESS"
+            "整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。"
+            if incomplete
             else "整场总结已生成。"
         )
     elif state in ("SUCCESS", "PARTIAL_SUCCESS"):
@@ -271,22 +275,34 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         timeline_gaps=timeline_gaps,
         timeline_gap_count=timeline_gap_count,
     )
-    published = bool(
-        await db.scalar(
-            select(Document.id).where(
+    report = (
+        await db.execute(
+            select(
+                Document.id,
+                func.coalesce(
+                    DocumentVersion.payload["partial"].as_boolean(),
+                    False,
+                ),
+            )
+            .join(DocumentVersion, DocumentVersion.id == Document.current_version_id)
+            .where(
                 Document.content_id == content,
                 Document.kind == "report",
                 Document.state == "active",
                 Document.current_version_id.is_not(None),
             )
         )
-    )
+    ).first()
     latest = await _summary_task(db, content)
     if latest:
-        _apply_summary_task(view, latest, published)
-    elif published:
-        view.summary_state = "READY"
-        view.summary_message = "整场总结已生成。"
+        _apply_summary_task(view, latest, bool(report[1]) if report else None)
+    elif report:
+        view.summary_state = "PARTIAL" if report[1] else "READY"
+        view.summary_message = (
+            "整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。"
+            if report[1]
+            else "整场总结已生成。"
+        )
     elif await authorized_session(db, content, "summary") == session:
         view.summary_state = "WAITING"
         view.summary_message = (

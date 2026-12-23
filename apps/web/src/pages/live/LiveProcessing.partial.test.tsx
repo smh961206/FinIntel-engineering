@@ -1,0 +1,75 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { expect, it } from "vitest";
+
+import type { ApiSchemas } from "../../api/client";
+import { LiveProcessing } from "./LiveProcessing";
+
+const session: ApiSchemas["LiveSession"] = {
+  id: "abdcbabc-7360-4619-9c25-6cb25dd355f2",
+  creator_id: "63438284-fbd9-4583-b548-efc9a184a34a",
+  content_id: "05ee4cf3-1f85-40ce-abee-7d14ee0fa0e4",
+  platform: "douyin",
+  platform_state: "OFFLINE",
+  session_state: "CLOSED",
+  recording_state: "STOPPED",
+  ai_state: "SUCCESS",
+  started_at: "2026-12-21T12:46:37Z",
+  ended_at: "2026-12-21T14:14:53Z",
+  recorded_ms: 4_942_000,
+  lag_ms: null,
+  revision: 1,
+  detected_at: "2026-12-21T12:46:37Z",
+  analysis_progress: {
+    audio_bps: 9747,
+    transcript_bps: 8062,
+    correction_bps: 8062,
+    timeline_bps: 8000,
+    summary_state: "PARTIAL",
+    summary_message: "整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。",
+    task_id: "0c3f2f85-1f15-4f18-83ba-9f6aa5e31d15",
+    audio_gap_count: 0,
+    transcript_gap_count: 33,
+    correction_gap_count: 0,
+    timeline_gap_count: 0,
+  },
+  stage_health: [
+    {
+      kind: "live.summary",
+      stage: "下播整场总结",
+      pending: 0,
+      running: 0,
+      failures: 13,
+      unrecovered_failures: 0,
+      reconciling: 0,
+      retries: 0,
+      last_at: "2026-12-22T15:16:40Z",
+      last_error: "SUMMARY_TRUNCATED",
+      last_task_id: "35c3d896-2465-47c2-96e1-56e11e2ee7a9",
+      state: "SUCCESS",
+      issues: [],
+    },
+  ],
+};
+
+it("把已发布但覆盖不完整的总结显示为部分完成", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <LiveProcessing session={session} />
+    </MemoryRouter>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  expect(dialog.getByText("本场有阶段待对账或部分完成")).toBeVisible();
+  const card = dialog.getByText("下播整场总结").closest("li");
+  expect(card).not.toBeNull();
+  if (!card) throw new Error("缺少下播整场总结卡片");
+  expect(within(card).getByText("部分完成")).toBeVisible();
+  expect(
+    within(card).getByText("整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。"),
+  ).toBeVisible();
+  expect(within(card).queryByText("下播整场总结成功")).not.toBeInTheDocument();
+});

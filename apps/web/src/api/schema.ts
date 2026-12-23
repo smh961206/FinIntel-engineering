@@ -3169,7 +3169,7 @@ export interface components {
             correction_bps: number | null;
             timeline_bps: number | null;
             /** @enum {string} */
-            summary_state: "NONE" | "WAITING" | "PROCESSING" | "FAILED" | "READY" | "CANCELLED";
+            summary_state: "NONE" | "WAITING" | "PROCESSING" | "PARTIAL" | "FAILED" | "READY" | "CANCELLED";
             summary_message: string;
             /** Format: uuid */
             task_id: string | null;
