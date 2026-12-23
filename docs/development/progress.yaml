@@ -8563,6 +8563,16 @@ tasks:
         - API 更新前后及 Web 更新前只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。先仅重建 API，健康后仅重建 Web；API 由 63a14f7a07ae 换为 35190a9a4c4e，Web 由 de3a3987ac2c 换为 1c539b64c00e，均 healthy、重启 0。Collector、Worker、两个批处理 Worker、Scheduler、auth-egress、DB 实例未变。
         - 部署后 API 健康返回 status=ok、schema=ok:m301_0002，线上加载的 /app/src/finintel/runtime/task_trace.py 返回 audio_transcription 与 model 分类；未登录任务接口保持 401。最终门禁 PROTECTED=0 EXEMPT=0。无数据库迁移，无真实模型调用。
       remaining: 登录后的真实任务页面待刷新目视核对。回滚无需迁移：重新通过只读门禁后用 call-prompt-evidence-a9d0d01b-20261224 的原 API 与 Web 挂载分别重建 API、Web，保留任务、版本、账本和审计。
+    task_relation_local_noop_20261224:
+      status: implemented_pending_deploy
+      scope: ADR-264 关联修订、M1-08。语义分段详情应关联来源校对；未启用自动采纳时本地直通发布的校对版本没有 agent_run，改为同时从任务结果清单的 result_version_ids 双向确认冻结版本产出任务，并排除自身、去重。
+      evidence: 提交 3a431969。现网只读核对最新成功语义分段任务 c9a2d1fe-83eb-4a43-b0f8-49c0516cc0a6，其产物版本 2cd07774-33f4-4c02-904b-28a275adca5a 有 5 条 reading_source 版本输入，均为 origin=system 的 transcript-correction.v1 且 agent_run_id 为空；按其版本 ID 查询任务结果清单找回 5 个 live_segment.correct 任务。现网任务共 6744 条、239 条此类系统校对版本。仅执行只读查询，未写现网数据。
+      checks:
+        - backend/.venv/bin/ruff check 与 ruff format --check 覆盖 task_trace.py、test_task_trace_relations.py，退出 0；mypy 检查 task_trace.py 无问题。
+        - backend/.venv/bin/python -m pytest -q -p no:cacheprovider backend/tests/test_task_trace_projection.py，5 项通过，退出 0。
+        - FININTEL_M004_TARGET=tests/integration/test_task_trace_relations.py bash scripts/test_m0_04.sh 在一次性 PG17 上 1 项通过，退出 0；覆盖有 AgentRun 的正常校对、无 AgentRun 的本地直通校对、转写与校对的上下游、校对与语义分段的上下游及业务角色；临时数据库、容器与网络已清理。
+        - 现网只读执行补全后的 jsonb_exists 反查，最新语义分段找回 5 个来源校对任务，均为 SUCCESS。
+      remaining: 仅后端只读投影变更，无数据库迁移、OpenAPI 或 Web 改动。待授权部署时仅更新 API 并复核线上任务详情“来源校对”；回滚只需恢复更新前 API 挂载，历史任务、版本、账本和审计均不变。
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
