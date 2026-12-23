@@ -3563,6 +3563,11 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             provider: string;
+            /**
+             * @description 调用性质；区分音频转写、模型调用和其他已登记服务。
+             * @enum {unknown}
+             */
+            category?: "audio_transcription" | "model" | "other";
             model_id: string | null;
             service: string;
             tool: string | null;
@@ -3621,6 +3626,11 @@ export interface components {
             state: components["schemas"]["Task"]["state"];
             /** @enum {unknown} */
             relation: "upstream" | "downstream" | "original" | "rerun";
+            /**
+             * @description 已确认的文字处理链路角色；其他依赖与重跑关系为空。
+             * @enum {unknown}
+             */
+            business_role?: "source_transcript" | "correction" | "source_corrections" | "reading_layout" | "timeline";
         };
         TaskPrompt: {
             /** Format: uuid */

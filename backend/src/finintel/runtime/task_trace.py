@@ -20,6 +20,7 @@ from finintel.db.models import (
     ToolCall,
     UsageLedger,
     UsageReservation,
+    VersionInput,
 )
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
@@ -31,17 +32,19 @@ from finintel.runtime.task_timeline import timeline
 from finintel.runtime.trace_models import (
     PromptMessageKind,
     TaskCall,
+    TaskCallCategory,
     TaskPrompt,
     TaskPromptMessage,
     TaskPromptSnapshot,
     TaskRelation,
+    TaskRelationRole,
     TaskRun,
     TaskSupplierAttempt,
     TaskTimelinePoint,
     TaskTracePage,
     TraceSection,
 )
-from finintel.task_stages import task_stage_expr
+from finintel.task_stages import task_stage, task_stage_expr
 
 
 def _cursor(cursor: str) -> tuple[datetime, UUID]:
@@ -112,10 +115,70 @@ def _prompt_snapshot(value: object | None) -> TaskPromptSnapshot | None:
     )
 
 
+def _call_category(service: str) -> TaskCallCategory:
+    key = service.strip().lower()
+    if key in {"asr", "audio", "audio_transcription", "speech", "speech_to_text"}:
+        return "audio_transcription"
+    if key in {"chat", "completion", "completions", "model", "responses", "analysis"}:
+        return "model"
+    return "other"
+
+
+def _business_role(
+    current_kind: str,
+    current_stage: str,
+    target_kind: str,
+    target_stage: str | None,
+    relation: str,
+) -> TaskRelationRole | None:
+    """只给已确认的文字处理链路赋予业务名称，其他依赖保留技术方向。"""
+    if relation in {"original", "rerun"}:
+        return None
+    target = target_stage or target_kind
+    current = current_stage or current_kind
+    is_asr = current_kind == "live_segment.asr"
+    target_asr = target_kind == "live_segment.asr"
+    is_correction = current_kind == "live_segment.correct"
+    target_correction = target_kind == "live_segment.correct"
+    is_reading = current_kind == "transcript.reading_layout"
+    target_reading = target_kind == "transcript.reading_layout"
+    is_timeline = current in {"live.topics", "timeline.delta"}
+    target_timeline = target in {"live.topics", "timeline.delta"}
+    if is_asr and target_correction:
+        return "correction"
+    if is_correction and target_asr:
+        return "source_transcript"
+    if is_correction and target_reading:
+        return "reading_layout"
+    if is_correction and target_timeline:
+        return "timeline"
+    if is_reading and target_correction:
+        return "source_corrections"
+    if is_timeline and target_correction:
+        return "source_corrections"
+    return None
+
+
+def _task_version_ids(task: Task) -> list[UUID]:
+    values: list[UUID] = []
+    raw_ids = task.result_manifest.get("result_version_ids")
+    if not isinstance(raw_ids, list):
+        return values
+    for raw in raw_ids:
+        try:
+            values.append(UUID(raw))
+        except (TypeError, ValueError):
+            continue
+    return values
+
+
 async def _relations(
     db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
 ) -> TaskTracePage:
-    links = union_all(
+    task = await db.get(Task, task_id)
+    if task is None:
+        return TaskTracePage(items=[], next_cursor=None, total_count=0)
+    parts = [
         select(
             literal("upstream").label("relation"), TaskDependency.depends_on_id.label("target")
         ).where(TaskDependency.task_id == task_id),
@@ -124,7 +187,41 @@ async def _relations(
         ),
         select(literal("original"), Task.rerun_of_task_id).where(Task.id == task_id),
         select(literal("rerun"), Task.id).where(Task.rerun_of_task_id == task_id),
-    ).subquery()
+    ]
+    version_ids = _task_version_ids(task)
+    if version_ids:
+        # 版本输入是文字处理链路的业务事实。以输入版本的产出任务补足扫描器未写
+        # TaskDependency 的关系，反向同样从版本引用得到消费任务。
+        parts.extend(
+            [
+                select(
+                    literal("upstream").label("relation"),
+                    TaskAttempt.task_id.label("target"),
+                )
+                .select_from(VersionInput)
+                .join(DocumentVersion, DocumentVersion.id == VersionInput.input_version_id)
+                .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
+                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                .where(
+                    VersionInput.version_id.in_(version_ids),
+                    TaskAttempt.task_id != task_id,
+                ),
+                select(
+                    literal("downstream").label("relation"),
+                    TaskAttempt.task_id.label("target"),
+                )
+                .select_from(VersionInput)
+                .join(DocumentVersion, DocumentVersion.id == VersionInput.version_id)
+                .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
+                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                .where(
+                    VersionInput.input_version_id.in_(version_ids),
+                    TaskAttempt.task_id != task_id,
+                ),
+            ]
+        )
+    raw_links = union_all(*parts).subquery()
+    links = select(raw_links.c.relation, raw_links.c.target).distinct().subquery()
     query = (
         select(
             Task.id,
@@ -147,7 +244,22 @@ async def _relations(
         except ValueError as exc:
             raise InvalidTaskInput("任务关联游标无效") from exc
     rows = (await db.execute(query.limit(limit + 1))).mappings().all()
-    items = [TaskRelation.model_validate(row) for row in rows[:limit]]
+    current_stage = task_stage(task.kind, task.input_manifest)
+    items = [
+        TaskRelation.model_validate(
+            {
+                **row,
+                "business_role": _business_role(
+                    task.kind,
+                    current_stage,
+                    row["kind"],
+                    row["stage"],
+                    row["relation"],
+                ),
+            }
+        )
+        for row in rows[:limit]
+    ]
     after = f"{items[-1].relation}|{items[-1].id}" if len(rows) > limit else None
     return TaskTracePage(items=[*items], next_cursor=after, total_count=total)
 
@@ -246,6 +358,7 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
                 created_at=row.created_at,
                 attempt_no=row.attempt_no,
                 provider=row.provider,
+                category=_call_category(row.service),
                 model_id=row.model_id,
                 service=row.service,
                 tool=row.tool,

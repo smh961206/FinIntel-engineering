@@ -2040,7 +2040,7 @@ it("未外发失败转写先说明费用，确认后只提交一次定向重试"
   expect(headers.get("Idempotency-Key")).toBeTruthy();
   expect(modal.getByRole("link", { name: "查看重试任务" })).toHaveAttribute(
     "href",
-    "/tasks/" + replacement,
+    `/tasks/${replacement}?from=live&live_session_id=${session.id}`,
   );
 });
 
@@ -2270,7 +2270,7 @@ it("处理进度展示五个活跃阶段并由下播整场总结承载总结状�
   expect(modal.getByText("整场总结已生成。")).toBeVisible();
   expect(modal.getByRole("link", { name: "查看整场处理任务" })).toHaveAttribute(
     "href",
-    "/tasks/" + first.id,
+    `/tasks/${first.id}?from=live&live_session_id=${session.id}`,
   );
   expect(modal.getByRole("link", { name: "查看本场全部任务" })).toHaveAttribute(
     "href",

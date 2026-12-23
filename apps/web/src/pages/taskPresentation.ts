@@ -46,6 +46,52 @@ export function isPromptReviewKind(kind?: string | null) {
   return !!kind && (kind === "prompt.test" || kind.startsWith("prompt.test."));
 }
 
+export function isPromptReplayKind(kind?: string | null) {
+  return kind === "prompt.test";
+}
+
+export function isAuxiliaryTaskKind(kind?: string | null) {
+  return (
+    taskKindGroups.find((group) => group.id === "support")?.kinds.some((item) => item === kind) ??
+    false
+  );
+}
+
+/** 提示词评测回到所属模板的评测历史，并展开本次任务。 */
+export function promptReviewHistoryHref(task: Pick<Task, "id" | "result_resource_url">) {
+  const target = task.result_resource_url;
+  if (!target || !/^\/prompts\/[0-9a-f-]{36}$/i.test(target)) return null;
+  return `${target}?view=history&reviewTask=${encodeURIComponent(task.id)}#prompt-review-history`;
+}
+
+export function liveTaskHref(taskId: string, sessionId: string) {
+  const query = new URLSearchParams({ from: "live", live_session_id: sessionId });
+  return `/tasks/${encodeURIComponent(taskId)}?${query.toString()}`;
+}
+
+export function registeredResultLabel(kind: string, count: number) {
+  switch (kind) {
+    case "live_segment.asr":
+      return `已登记 ${count} 个原始转写版本`;
+    case "live_segment.correct":
+      return `已登记 ${count} 个校对版本`;
+    case "transcript.reading_layout":
+      return `已登记 ${count} 个语义分段版本`;
+    case "live.topics":
+      return `已登记 ${count} 个时间轴版本`;
+    case "live.summary":
+      return `已登记 ${count} 个总结版本`;
+    case "live_segment.classify_entities":
+      return `已登记 ${count} 个实体关联版本`;
+    case "live.partial_report":
+      return `已登记 ${count} 个阶段报告版本`;
+    case "live.partial_report.index":
+      return `已登记 ${count} 个报告索引版本`;
+    default:
+      return `${count} 个已登记结果版本`;
+  }
+}
+
 /** 提示词评测中的直播信息只表示样本来源；手工回放不伪造未关联的直播或博主。 */
 export function promptReviewSourceLabel(
   kind: string,

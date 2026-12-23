@@ -9,6 +9,14 @@ from pydantic import BaseModel, ConfigDict
 from finintel.runtime.states import TaskState
 
 type TraceSection = Literal["calls", "relations", "versions", "timeline"]
+type TaskCallCategory = Literal["audio_transcription", "model", "other"]
+type TaskRelationRole = Literal[
+    "source_transcript",
+    "correction",
+    "source_corrections",
+    "reading_layout",
+    "timeline",
+]
 type PromptMessageKind = Literal[
     "instruction",
     "decision_protocol",
@@ -62,6 +70,7 @@ class TaskCall(BaseModel):
     attempt_no: int
     created_at: datetime
     provider: str
+    category: TaskCallCategory = "other"
     model_id: str | None
     service: str
     tool: str | None
@@ -86,6 +95,7 @@ class TaskRelation(BaseModel):
     stage: str | None = None
     state: TaskState
     relation: Literal["upstream", "downstream", "original", "rerun"]
+    business_role: TaskRelationRole | None = None
 
 
 class TaskPrompt(BaseModel):

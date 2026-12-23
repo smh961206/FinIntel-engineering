@@ -10297,6 +10297,9 @@ components:
         attempt_no: {type: integer}
         created_at: {type: string, format: date-time}
         provider: {type: string}
+        category:
+          enum: [audio_transcription, model, other]
+          description: 调用性质；区分音频转写、模型调用和其他已登记服务。
         model_id: {type: [string, 'null']}
         service: {type: string}
         tool: {type: [string, 'null']}
@@ -10366,6 +10369,9 @@ components:
         stage: {type: [string, 'null'], description: 用户可见业务任务类型。}
         state: {$ref: '#/components/schemas/Task/properties/state'}
         relation: {enum: [upstream, downstream, original, rerun]}
+        business_role:
+          enum: [source_transcript, correction, source_corrections, reading_layout, timeline]
+          description: 已确认的文字处理链路角色；其他依赖与重跑关系为空。
     TaskPrompt:
       type: object
       additionalProperties: false

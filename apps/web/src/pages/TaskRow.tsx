@@ -21,6 +21,7 @@ import {
   hasAcceptedEdits,
   isPromptReviewKind,
   promptReviewSourceLabel,
+  registeredResultLabel,
   taskStatusInfo,
   taskUpdateLabeler,
   taskAttemptLabel,
@@ -117,10 +118,12 @@ function TaskHighlight({ task }: { task: Task }) {
     preview ||
     summary ||
     (task.result_version_ids.length
-      ? `${task.result_version_ids.length} 个已登记结果版本`
+      ? registeredResultLabel(task.kind, task.result_version_ids.length)
       : task.result_resource_url
         ? isPromptReviewKind(task.kind)
-          ? "已登记评测结果"
+          ? task.kind === "prompt.test"
+            ? "已登记样本回放结果"
+            : "已登记评测报告"
           : "已登记结果资源"
         : null);
   const progress = task.progress !== null && (!terminal || task.progress < 1);

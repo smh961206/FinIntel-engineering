@@ -216,7 +216,7 @@ def verify(browser, width, height):
     outputs = panel.get_by_role("region", name="实际处理结果")
     assert abs(overview.bounding_box()["width"] - outputs.bounding_box()["width"]) < 2
     assert overview.bounding_box()["y"] < outputs.bounding_box()["y"]
-    expect(panel.get_by_text("执行时间线", exact=True)).to_be_hidden()
+    expect(panel.get_by_text("执行步骤", exact=True)).to_be_hidden()
     trigger = panel.locator("header").first.get_by_role("button", name="更多详情")
     expect(trigger).to_be_visible()
     expect(trigger).to_have_attribute("aria-haspopup", "dialog")
@@ -241,21 +241,22 @@ def verify(browser, width, height):
     assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     expect(drawer.get_by_role("tablist")).to_have_count(0)
     expect(drawer.locator("details")).to_have_count(1)
-    expect(drawer.locator("h3")).to_have_text(["关联任务", "执行过程", "调用与版本"])
-    for title in ("执行时间线", "调用明细", "模型与版本"):
+    expect(drawer.locator("h3")).to_have_text(["关联任务", "执行过程", "调用信息"])
+    for title in ("执行步骤", "调用明细", "模型与版本"):
         expect(drawer.get_by_role("heading", name=title, level=4)).to_have_class("sr-only")
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-trace-default-{width}.png")
     history = drawer.get_by_role("region", name="执行记录")
     expect(history.get_by_text("执行 ID", exact=True)).to_be_visible()
     phases = drawer.get_by_role("list", name="任务阶段")
-    expect(phases).to_be_hidden()
-    drawer.get_by_text("3 个节点", exact=True).click()
     expect(phases).to_be_visible()
     expect(phases.get_by_text("耗时 315 毫秒")).to_be_visible()
     expect(phases.get_by_text("第 1 次执行")).to_be_visible()
     expect(phases.get_by_text("时间未知")).to_be_visible()
-    expect(drawer.get_by_text("共 2 次调用")).to_be_visible()
+    drawer.get_by_text("3 个节点", exact=True).click()
+    expect(phases).to_be_hidden()
+    expect(drawer.get_by_text("共 2 条调用记录")).to_be_visible()
+    expect(drawer.get_by_text("fixture 调用 · 2 条记录")).to_be_visible()
     expect(drawer.get_by_text("输入 123 Token · 输出 42 Token")).to_be_visible()
     technical = drawer.get_by_role("button", name="查看调用 #9faa5555 技术标识")
     expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_have_count(0)

@@ -1065,6 +1065,7 @@ export function LiveWorkbench({
                   session.analysis_progress.summary_state !== "NONE" ? (
                   <SummaryStatus
                     progress={session.analysis_progress}
+                    sessionId={session.id}
                     open={() => switchPanel("逐字稿")}
                   />
                 ) : !summary ? (

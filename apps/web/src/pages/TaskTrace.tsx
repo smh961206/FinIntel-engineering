@@ -18,12 +18,19 @@ import { billAmount } from "./taskBill";
 import { taskTitle, terminalTaskStates } from "./taskPresentation";
 
 const sections = {
-  timeline: { title: "执行时间线", icon: ListOrdered, empty: "暂无可用的执行时间记录。" },
+  timeline: { title: "执行步骤", icon: ListOrdered, empty: "暂无可用的执行步骤记录。" },
   calls: { title: "外部服务调用明细", icon: ReceiptText, empty: "暂无真实外部服务调用记录。" },
   relations: { title: "关联任务", icon: GitFork, empty: "暂无可见的直接依赖或重跑任务。" },
   versions: { title: "提示词与模型版本", icon: Layers, empty: "暂无已登记的执行版本。" },
 };
 const directions = { upstream: "上游", downstream: "下游", original: "原任务", rerun: "重跑任务" };
+const businessRoles = {
+  source_transcript: "来源转写",
+  correction: "对应校对",
+  source_corrections: "来源校对",
+  reading_layout: "使用此校对的语义分段",
+  timeline: "使用此校对的时间轴",
+} as const;
 const states = { submitted: "待结算", unknown: "待对账", settled: "已入账" };
 const services = new Map([
   ["chat", "对话"],
@@ -316,22 +323,59 @@ function AttemptCalls({ calls, paged }: { calls: ApiSchemas["TaskCall"][]; paged
       (total, call) => total + Math.max(call.supplier_attempts?.length ?? 0, 1),
       0,
     );
+    const kinds = new Map<string, ApiSchemas["TaskCall"][]>();
+    for (const call of rows) {
+      const category =
+        call.category ??
+        (["asr", "audio_transcription", "speech"].includes(call.service)
+          ? "audio_transcription"
+          : ["chat", "completion", "completions", "responses", "model"].includes(call.service)
+            ? "model"
+            : "other");
+      const provider = call.provider.trim().toLowerCase();
+      const key =
+        category === "audio_transcription" ? "audio_transcription" : category + ":" + provider;
+      const items = kinds.get(key) ?? [];
+      items.push(call);
+      kinds.set(key, items);
+    }
     return (
       <section key={number} className="border-t border-border">
         <h4 className="rounded-control bg-surface-muted/60 px-3 py-1.5 font-medium text-ink">
           第 {number} 次尝试 · {paged ? "本页 " : ""}
           {supplierCount} 次供应商调用
         </h4>
-        <ul className="divide-y divide-border">
-          {rows.map((call) => (
-            <li key={call.id} className="min-w-0 space-y-1 py-3">
-              <CallRow call={call} />
-            </li>
-          ))}
-        </ul>
+        {Array.from(kinds, ([key, items]) => {
+          const label =
+            key === "audio_transcription"
+              ? "音频转写"
+              : key.startsWith("model:")
+                ? `${providerLabel(items[0]?.provider ?? "")} 调用`
+                : "其他服务调用";
+          return (
+            <div key={key} className="pt-2">
+              <h5 className="px-3 pb-1 text-[11px] font-medium text-secondary">
+                {label} · {items.length} 条记录
+              </h5>
+              <ul className="divide-y divide-border">
+                {items.map((call) => (
+                  <li key={call.id} className="min-w-0 space-y-1 px-1 py-3">
+                    <CallRow call={call} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </section>
     );
   });
+}
+
+function providerLabel(provider: string) {
+  const normalized = provider.trim().toLowerCase();
+  if (normalized === "deepseek") return "DeepSeek";
+  return provider.trim() || "模型服务";
 }
 
 function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"][] }) {
@@ -421,9 +465,9 @@ export function TaskTraceContent(props: TraceProps) {
       {current && (
         <div className="min-w-0 break-words text-xs leading-5 tabular-nums text-secondary">
           {section === "timeline" ? (
-            <details className="group/timeline space-y-2">
+            <details open className="group/timeline space-y-2">
               <summary className="flex cursor-pointer list-none items-center gap-2 rounded-control border border-border px-3 py-2 text-accent transition-colors hover:bg-surface-muted focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
-                <span className="font-medium">执行时间线</span>
+                <span className="font-medium">执行步骤</span>
                 <span className="ml-auto text-muted">
                   {current.total_count ? `${current.total_count} 个节点` : empty}
                 </span>
@@ -470,7 +514,10 @@ export function TaskTraceContent(props: TraceProps) {
                           >
                             <span className="min-w-0 flex-1">
                               <span className="block font-medium text-ink">
-                                {directions[item.relation]} · {taskTitle(item.kind, item.stage)}
+                                {item.business_role
+                                  ? businessRoles[item.business_role]
+                                  : directions[item.relation]}{" "}
+                                · {taskTitle(item.kind, item.stage)}
                               </span>
                               <span title={item.id}>#{item.id.slice(0, 8)}</span>
                             </span>

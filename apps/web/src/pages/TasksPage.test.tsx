@@ -680,7 +680,7 @@ it.each([
   expect(screen.queryByRole("link", { name: "定位分片" })).toBeNull();
   expect(await screen.findByText("10 秒", { exact: true })).toBeVisible();
   expect(screen.queryByText("最近更新")).toBeNull();
-  expect(screen.queryByText("执行时间线")).not.toBeInTheDocument();
+  expect(screen.queryByText("执行步骤")).not.toBeInTheDocument();
   const more = screen.getByRole("button", { name: "更多详情" });
   expect(more).toHaveAttribute("aria-haspopup", "dialog");
   expect(more.closest("header")).toHaveClass("detail-header");
@@ -690,8 +690,8 @@ it.each([
   expect(drawer.getByText("逐字稿校对 · 第 1 次尝试")).toBeVisible();
   expect(
     drawer.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
-  ).toEqual(["关联任务", "执行过程", "调用与版本"]);
-  for (const title of ["执行时间线", "调用明细", "模型与版本"])
+  ).toEqual(["关联任务", "执行过程", "调用信息"]);
+  for (const title of ["执行步骤", "调用明细", "模型与版本"])
     expect(drawer.getByRole("heading", { name: title, level: 4 })).toHaveClass("sr-only");
   expect(drawer.queryByText("技术详情")).not.toBeInTheDocument();
   expect(drawer.queryByRole("tablist")).not.toBeInTheDocument();
@@ -1239,4 +1239,58 @@ it("任务中心不再提供最终时间轴筛选项", async () => {
     "live.topics",
     "live.summary",
   ]);
+});
+
+it.each([true, false])("仅在明确来自直播时提供返回直播，显式来源=%s", async (fromLive) => {
+  const sessionId = "00000000-0000-4000-8000-000000000282";
+  const task = {
+    ...taskFixture,
+    kind: "live.topics",
+    state: "SUCCESS" as const,
+    result_version_ids: ["00000000-0000-4000-8000-000000000283"],
+    context: {
+      bills: [],
+      content_title: "盘后复盘与下周市场展望",
+      creator_name: "海风说财经",
+      platform: "douyin" as const,
+      live_session_id: sessionId,
+      playback_start_ms: 60000,
+      sequence: 2,
+      scope: null,
+      result_summary: null,
+      result_preview: "本次登记版本包含 1 个主题节点",
+      result_detail: {
+        version_id: "00000000-0000-4000-8000-000000000283",
+        text: "00:01:00.000–00:02:00.000 · 大盘观察\n指数午后回升。",
+        source_text: null,
+        edits: null,
+        title: "实时主题时间轴",
+        brief: "本次登记版本包含 1 个主题节点",
+        sections: [{ heading: "00:01:00.000–00:02:00.000 · 大盘观察", text: "指数午后回升。" }],
+      },
+      simulated: false,
+    },
+  };
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    `/tasks/${task.id}` + (fromLive ? `?from=live&live_session_id=${sessionId}` : ""),
+  );
+  render(<App />);
+  const header = (await screen.findByTestId("task-detail-page")).querySelector("header");
+  if (!header) throw new Error("任务详情应有页头");
+  const back = within(header).queryByRole("link", { name: "返回直播" });
+  if (fromLive) expect(back).toHaveAttribute("href", `/live/${sessionId}`);
+  else expect(back).toBeNull();
+  expect(within(header).getByRole("link", { name: "定位时间轴" })).toHaveAttribute(
+    "href",
+    `/live/${sessionId}`,
+  );
+  const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByRole("heading", { name: "实时主题时间轴" })).toBeVisible();
+  expect(outputs.getByText("指数午后回升。")).toBeVisible();
 });

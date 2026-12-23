@@ -22,7 +22,7 @@ import {
 import { cn, formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
 import { useSession } from "../../session/SessionProvider";
 import type { Task } from "../../api/tasks";
-import { taskReasonLabel, taskTitle } from "../taskPresentation";
+import { liveTaskHref, taskReasonLabel, taskTitle } from "../taskPresentation";
 import { MediaCoverage } from "./MediaCoverage";
 import { liveDelay } from "./sessionPresentation";
 import { sessionTasksHref } from "./sessionTasks";
@@ -216,7 +216,7 @@ function RetryFailedAsr({ sessionId, taskId }: { sessionId: string; taskId: stri
         <DialogClose asChild>
           <Link
             className="font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-            to={"/tasks/" + retry.data.task_id}
+            to={liveTaskHref(retry.data.task_id, sessionId)}
           >
             查看重试任务
           </Link>
@@ -291,7 +291,7 @@ const stepTones: Record<StatusTone, string> = {
   danger: "border-danger/25 bg-danger/10 text-danger",
 };
 
-function SummaryNote({ progress }: { progress: Progress }) {
+function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId?: string }) {
   const busy = summaryBusy(progress);
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/80 bg-surface-muted/60 px-2.5 py-2 text-xs">
@@ -303,7 +303,9 @@ function SummaryNote({ progress }: { progress: Progress }) {
         <DialogClose asChild>
           <Link
             className="ml-auto shrink-0 font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            to={"/tasks/" + progress.task_id}
+            to={
+              sessionId ? liveTaskHref(progress.task_id, sessionId) : "/tasks/" + progress.task_id
+            }
           >
             查看整场处理任务
           </Link>
@@ -377,7 +379,7 @@ function StageCard({
             className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
             to={
               directTaskId
-                ? "/tasks/" + directTaskId
+                ? liveTaskHref(directTaskId, sessionId)
                 : sessionTasksHref(sessionId, { kind: row.kind })
             }
           >
@@ -432,7 +434,7 @@ function StageCard({
               <DialogClose asChild>
                 <Link
                   className="font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  to={"/tasks/" + issue.task_id}
+                  to={liveTaskHref(issue.task_id, sessionId)}
                 >
                   {issueLabel(issue)}
                 </Link>
@@ -497,7 +499,7 @@ function StageCard({
           )}
         </ul>
       )}
-      {summary && <SummaryNote progress={summary} />}
+      {summary && <SummaryNote progress={summary} sessionId={sessionId} />}
     </li>
   );
 }
@@ -517,7 +519,7 @@ function summaryBadge(progress: Progress) {
   return { label: "暂无状态", tone: "neutral" as const };
 }
 
-function SummaryOnlyCard({ progress }: { progress: Progress }) {
+function SummaryOnlyCard({ progress, sessionId }: { progress: Progress; sessionId: string }) {
   const badge = summaryBadge(progress);
   return (
     <li className={cn("rounded-xl border px-3.5 py-3", cardTones[badge.tone])}>
@@ -536,7 +538,7 @@ function SummaryOnlyCard({ progress }: { progress: Progress }) {
             <strong className="text-sm font-semibold text-ink">下播整场总结</strong>
             <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
           </div>
-          <SummaryNote progress={progress} />
+          <SummaryNote progress={progress} sessionId={sessionId} />
         </div>
       </div>
     </li>
@@ -735,7 +737,9 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
                     summary={row.kind === "live.summary" ? progress : undefined}
                   />
                 ))}
-                {progress && !hasSummaryRow && <SummaryOnlyCard progress={progress} />}
+                {progress && !hasSummaryRow && (
+                  <SummaryOnlyCard progress={progress} sessionId={session.id} />
+                )}
               </ul>
               <p className="text-[11px] leading-5 text-muted">
                 历史异常包括已恢复的失败，未恢复失败仍待处理。待对账表示外部调用结果尚未确认，系统不会自动重发；重试只统计同一任务追加的执行次数。

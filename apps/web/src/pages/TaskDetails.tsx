@@ -43,7 +43,11 @@ import { Badge, StatusBadge } from "../components/ui/badge";
 import { cn, formatBeijingTime } from "../lib/utils";
 import {
   compactTaskSummary,
+  isAuxiliaryTaskKind,
+  isPromptReplayKind,
   isPromptReviewKind,
+  promptReviewHistoryHref,
+  registeredResultLabel,
   safeResultUrl,
   taskPlatform,
   taskProgressLabel,
@@ -423,6 +427,7 @@ const resultTitles: Record<string, string> = {
   "live_segment.classify_entities": "财经实体识别结果",
   "live.partial_report.index": "报告索引结果",
   "transcript.reading_layout": "语义分段结果",
+  "live.topics": "实时主题时间轴结果",
   "live.summary": "下播整场总结结果",
 };
 
@@ -478,6 +483,9 @@ function TaskOutputs({ task }: { task: Task }) {
   const edits = result?.edits;
   const correction = task.kind === "live_segment.correct";
   const review = isPromptReviewKind(task.kind);
+  const replay = isPromptReplayKind(task.kind);
+  const auxiliary = isAuxiliaryTaskKind(task.kind);
+  const reviewHistory = review ? promptReviewHistoryHref(task) : null;
   const unchanged = result && result.source_text === result.text;
   const summary = edits?.length
     ? `已采纳 ${edits.length} 处修改`
@@ -509,7 +517,9 @@ function TaskOutputs({ task }: { task: Task }) {
         icon={PackageCheck}
         title={
           review
-            ? "评测结果"
+            ? replay
+              ? "样本回放结果"
+              : "评测结果"
             : task.kind === "live.summary"
               ? result?.version_id
                 ? "下播整场总结"
@@ -518,6 +528,7 @@ function TaskOutputs({ task }: { task: Task }) {
         }
         summary={
           <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+            {auxiliary && <Badge>辅助任务 · 仅供追溯</Badge>}
             {edits?.length ? (
               <Button
                 variant="ghost"
@@ -535,16 +546,26 @@ function TaskOutputs({ task }: { task: Task }) {
             ) : (
               body && summary && !structured && <Badge>{summary}</Badge>
             )}
-            {resultUrl && (
-              <a
-                href={resultUrl}
-                target="_blank"
-                rel="noreferrer"
+            {review && reviewHistory ? (
+              <Link
+                to={reviewHistory}
                 className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
               >
-                {review ? "查看评测记录" : "打开结果资源"}
-                <ExternalLink aria-hidden className="size-3.5" />
-              </a>
+                查看评测历史
+                <ArrowUpRight aria-hidden className="size-3.5" />
+              </Link>
+            ) : (
+              resultUrl && (
+                <a
+                  href={resultUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                >
+                  {review ? "查看评测记录" : "打开结果资源"}
+                  <ExternalLink aria-hidden className="size-3.5" />
+                </a>
+              )
             )}
           </div>
         }
@@ -555,7 +576,9 @@ function TaskOutputs({ task }: { task: Task }) {
         ) : (
           <>
             {!body && !summary && versions.length > 0 && (
-              <p className="text-secondary">已登记 {versions.length} 个结果版本。</p>
+              <p className="text-secondary">
+                {registeredResultLabel(task.kind, versions.length)}。
+              </p>
             )}
             {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
             {structured && <TaskSummaryResult result={result} session={session} />}
@@ -609,8 +632,12 @@ function TaskOutputs({ task }: { task: Task }) {
             {review && !body && !summary && versions.length === 0 && (
               <p className="text-secondary">
                 {task.state === "SUCCESS" || task.state === "PARTIAL_SUCCESS"
-                  ? "本次评测未返回可展示的报告，请查看评测记录。"
-                  : "评测完成后将在这里显示基线与候选的对比结果。"}
+                  ? replay
+                    ? "本次样本回放未登记可展示的检查报告，请查看所属模板的评测历史。"
+                    : "本次评测未返回可展示的报告，请查看所属模板的评测历史。"
+                  : replay
+                    ? "回放完成后将在这里显示结果。"
+                    : "评测完成后将在这里显示基线与候选的对比结果。"}
               </p>
             )}
           </>
@@ -716,7 +743,7 @@ export function TaskPanels({ task }: { task: Task }) {
           </DetailSection>
           <DetailSection icon={History} title="执行过程">
             <ExecutionHistory history={history} task={task} />
-            <DetailGroup title="执行时间线">
+            <DetailGroup title="执行步骤">
               <TaskTraceContent
                 key={task.id}
                 id={task.id}
@@ -725,7 +752,7 @@ export function TaskPanels({ task }: { task: Task }) {
               />
             </DetailGroup>
           </DetailSection>
-          <DetailSection icon={ReceiptText} title="调用与版本">
+          <DetailSection icon={ReceiptText} title="调用信息">
             <DetailGroup title="调用明细">
               <TaskTraceContent id={task.id} section="calls" />
             </DetailGroup>

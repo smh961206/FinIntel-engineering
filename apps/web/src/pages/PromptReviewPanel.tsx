@@ -96,6 +96,7 @@ function ReviewList({
   evidence,
   tasks,
   created,
+  focusedTaskId,
 }: {
   rows: PromptReview[];
   version: PromptVersion;
@@ -103,6 +104,7 @@ function ReviewList({
   evidence: ReadonlySet<string>;
   tasks: ReadonlyMap<string, PromptTemplate>;
   created: string | null;
+  focusedTaskId: string | null;
 }) {
   const pagination = usePagination(rows, "prompt.reviews.page", version.id + (created ?? ""), 10);
   function revision(id: string) {
@@ -113,7 +115,12 @@ function ReviewList({
   return (
     <div className="divide-y divide-border">
       {pagination.items.map((row) => (
-        <details key={row.id} className="group py-3" open={row.id === created}>
+        <details
+          key={row.id}
+          id={`review-${row.id}`}
+          className="group scroll-mt-4 py-3"
+          open={row.id === created || row.id === focusedTaskId}
+        >
           <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm [&::-webkit-details-marker]:hidden">
             <StatusBadge
               className="shrink-0"
@@ -175,6 +182,7 @@ export function PromptReviewPanel({
   onSelect,
   onShowHistory,
   onChanged,
+  focusedTaskId = null,
 }: {
   section: "review" | "history";
   templates: PromptTemplate[];
@@ -184,6 +192,7 @@ export function PromptReviewPanel({
   onSelect: (id: string) => void;
   onShowHistory: () => void;
   onChanged: () => void;
+  focusedTaskId?: string | null;
 }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
@@ -312,6 +321,7 @@ export function PromptReviewPanel({
               revisions={revisions}
               evidence={evidence}
               created={created}
+              focusedTaskId={focusedTaskId}
             />
           )}
         </>

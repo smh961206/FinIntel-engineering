@@ -538,7 +538,7 @@ def run_checks(
     expect(progress).to_have_attribute("aria-valuenow", "42")
     card_box = summary.bounding_box()
     status_box = status.bounding_box()
-    expect(page.get_by_text("执行时间线", exact=True)).to_be_hidden()
+    expect(page.get_by_text("执行步骤", exact=True)).to_be_hidden()
     assert status_box and card_box
     assert abs(status_box["width"] - card_box["width"]) < 2
     assert status_box["y"] + status_box["height"] <= card_box["y"]

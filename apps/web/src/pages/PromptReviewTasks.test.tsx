@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -54,7 +54,7 @@ it("真实模型评测把直播标为样本来源，并把主要结果入口留�
   const list = within(await screen.findByTestId("tasks-page", {}, { timeout: 5000 }));
   const row = await list.findByRole("link", { name: /逐字稿校对 A\/B 评测/ });
   expect(row).toHaveTextContent("评测样本：海风说财经 · 盘后复盘与下周市场展望");
-  expect(row).toHaveTextContent("已登记评测结果");
+  expect(row).toHaveTextContent("已登记评测报告");
   expect(row).toHaveAttribute("href", `/tasks/${task.id}`);
 
   await user.click(row);
@@ -66,6 +66,10 @@ it("真实模型评测把直播标为样本来源，并把主要结果入口留�
   expect(within(header).getByText("评测样本：海风说财经 · 盘后复盘与下周市场展望")).toBeVisible();
   expect(within(header).queryByRole("link", { name: "盘后复盘与下周市场展望" })).toBeNull();
   expect(within(header).queryByRole("link", { name: "定位分片" })).toBeNull();
+  expect(within(header).getByRole("link", { name: "逐字稿校对 A/B 评测" })).toHaveAttribute(
+    "href",
+    `${task.result_resource_url}?view=history&reviewTask=${task.id}#prompt-review-history`,
+  );
   expect(within(header).getByRole("link", { name: "查看样本直播" })).toHaveAttribute(
     "href",
     `/live/${sessionId}`,
@@ -73,11 +77,74 @@ it("真实模型评测把直播标为样本来源，并把主要结果入口留�
 
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(outputs.getByText("评测结果")).toBeVisible();
-  expect(outputs.getByRole("link", { name: "查看评测记录" })).toHaveAttribute(
+  expect(outputs.getByRole("link", { name: "查看评测历史" })).toHaveAttribute(
     "href",
-    new URL(task.result_resource_url, window.location.origin).href,
+    `${task.result_resource_url}?view=history&reviewTask=${task.id}#prompt-review-history`,
   );
-  expect(outputs.getByText("本次评测未返回可展示的报告，请查看评测记录。")).toBeVisible();
+  expect(outputs.getByText("本次评测未返回可展示的报告，请查看所属模板的评测历史。")).toBeVisible();
+
+  const templateId = "00000000-0000-4000-8000-000000000712";
+  const versionId = "00000000-0000-4000-8000-000000000713";
+  const version = {
+    id: versionId,
+    template_id: templateId,
+    revision: 2,
+    state: "draft",
+    body: "校对规则",
+    model_role: "fast",
+    schema_ref: "schemas/ai/correction.schema.json",
+    output_schema: { type: "object" },
+    required_payload_keys: ["segments"],
+    allowed_modes: ["pipeline"],
+    created_at: "2026-12-14T00:00:00Z",
+    change_reason: null,
+    etag: "review-history",
+  };
+  server.use(
+    http.get("*/api/v1/prompts", () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: templateId,
+            key: "PT-025",
+            name: "逐字稿校对",
+            integration: "pilot",
+            revision: 2,
+            published_version_id: versionId,
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+    http.get(`*/api/v1/prompts/${templateId}/versions`, () =>
+      HttpResponse.json({ items: [version], next_cursor: null }),
+    ),
+    http.get(`*/api/v1/prompt-versions/${versionId}`, () => HttpResponse.json(version)),
+    http.get(`*/api/v1/prompts/${templateId}/tests`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: task.id,
+            state: "SUCCESS",
+            task_code: "PT-025",
+            mode: "provider",
+            candidate_version_id: versionId,
+            baseline_version_id: versionId,
+            created_at: "2026-12-14T00:00:00Z",
+            reason: null,
+            result: null,
+          },
+        ],
+      }),
+    ),
+  );
+  await user.click(within(header).getByRole("link", { name: "逐字稿校对 A/B 评测" }));
+  await waitFor(() => expect(window.location.pathname).toBe(`/prompts/${templateId}`));
+  expect(await screen.findByRole("button", { name: "评测历史" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await waitFor(() => expect(document.getElementById(`review-${task.id}`)).toHaveAttribute("open"));
 });
 
 it("评测成功后在任务详情显示 A/B 结论、双方指标并按需展开输出", async () => {
@@ -267,9 +334,12 @@ it("手工提示词回放明确显示未关联直播且不提供直播详情入�
   expect(within(header).queryByRole("link", { name: "查看样本直播" })).toBeNull();
   expect(
     within(screen.getByRole("region", { name: "实际处理结果" })).getByRole("link", {
-      name: "查看评测记录",
+      name: "查看评测历史",
     }),
-  ).toHaveAttribute("href", new URL(task.result_resource_url, window.location.origin).href);
+  ).toHaveAttribute(
+    "href",
+    `${task.result_resource_url}?view=history&reviewTask=${task.id}#prompt-review-history`,
+  );
 });
 
 it("评测失败的通用处理建议进入提示词工程，即使样本来源直播可见", () => {

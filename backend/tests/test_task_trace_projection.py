@@ -2,7 +2,12 @@ from decimal import Decimal
 
 from finintel.ai.models import ASRResponse, ProviderUsage
 from finintel.ai.prompt_governance import DECISION_PROTOCOL, REPAIR_PROTOCOL, TOOL_RESULT_PREFIX
-from finintel.runtime.task_trace import _prompt_snapshot, _supplier_attempts
+from finintel.runtime.task_trace import (
+    _business_role,
+    _call_category,
+    _prompt_snapshot,
+    _supplier_attempts,
+)
 from finintel.transcription.persistence import _merge_empty_recovery
 
 
@@ -78,3 +83,64 @@ def test_trace_projects_exact_prompt_messages_and_ignores_unverifiable_evidence(
     assert projected.messages_hash == "a" * 64
     assert _prompt_snapshot(None) is None
     assert _prompt_snapshot({"messages": "损坏"}) is None
+
+
+def test_trace_groups_calls_by_effect_and_keeps_other_services_distinct() -> None:
+    assert _call_category("asr") == "audio_transcription"
+    assert _call_category("chat") == "model"
+    assert _call_category("ocr") == "other"
+
+
+def test_trace_names_only_confirmed_text_pipeline_relations() -> None:
+    assert (
+        _business_role(
+            "live_segment.asr",
+            "live_segment.asr",
+            "live_segment.correct",
+            "live_segment.correct",
+            "downstream",
+        )
+        == "correction"
+    )
+    assert (
+        _business_role(
+            "live_segment.correct",
+            "live_segment.correct",
+            "live_segment.asr",
+            "live_segment.asr",
+            "upstream",
+        )
+        == "source_transcript"
+    )
+    assert (
+        _business_role(
+            "transcript.reading_layout",
+            "transcript.reading_layout",
+            "live_segment.correct",
+            "live_segment.correct",
+            "upstream",
+        )
+        == "source_corrections"
+    )
+    assert (
+        _business_role(
+            "live.topics", "live.topics", "live_segment.correct", "live_segment.correct", "upstream"
+        )
+        == "source_corrections"
+    )
+    assert (
+        _business_role(
+            "live_segment.correct",
+            "live_segment.correct",
+            "live_segment.asr",
+            "live_segment.asr",
+            "rerun",
+        )
+        is None
+    )
+    assert (
+        _business_role(
+            "live.summary", "live.summary", "live_segment.asr", "live_segment.asr", "upstream"
+        )
+        is None
+    )

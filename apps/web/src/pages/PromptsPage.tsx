@@ -35,7 +35,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import {
   listPrompts,
@@ -137,6 +137,8 @@ function PromptEditor({
   setSelectedVersion,
   askDiscard,
   focused,
+  initialView,
+  focusedReviewTask,
 }: {
   templates: PromptTemplate[];
   template: PromptTemplate;
@@ -146,6 +148,8 @@ function PromptEditor({
   setSelectedVersion: (value: string | null) => void;
   focused: boolean;
   askDiscard: (action: () => void) => void;
+  initialView?: View | undefined;
+  focusedReviewTask?: string | null;
 }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
@@ -161,7 +165,7 @@ function PromptEditor({
       editor.scrollIntoView({ block: "start" });
     }
   }
-  const [view, setView] = useState<View>("editor");
+  const [view, setView] = useState<View>(initialView ?? "editor");
   const versions = usePromptVersions(template.id);
   const latest = versions.data?.pages[0]?.items[0];
   const activeId = selectedVersion ?? template.published_version_id ?? latest?.id;
@@ -674,6 +678,7 @@ function PromptEditor({
             history={history}
             onSelect={chooseVersion}
             onShowHistory={() => setView("history")}
+            focusedTaskId={focusedReviewTask ?? null}
             onChanged={() => {
               setSelectedVersion(null);
               setCopy(null);
@@ -855,6 +860,7 @@ function TemplateGroups({
 
 export function PromptsPage() {
   const { templateId } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [search, setSearch] = useTabState("prompt-search", "");
   const [directoryOpen, setDirectoryOpen] = useState(false);
@@ -863,6 +869,8 @@ export function PromptsPage() {
   const [selected, setSelected] = useTabState<string | null>("prompt-template", null);
   const [version, setVersion] = useTabState<string | null>("prompt-version", null);
   const [copy, setCopy] = useTabState<Copy | null>("prompt-editor", null);
+  const initialView = searchParams.get("view") === "history" ? "history" : undefined;
+  const focusedReviewTask = searchParams.get("reviewTask");
   const saving = useIsMutating({ mutationKey: ["prompt-draft-save"] }) > 0;
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const query = useQuery({ queryKey: templateKey, queryFn: ({ signal }) => listPrompts(signal) });
@@ -1048,8 +1056,10 @@ export function PromptsPage() {
           </aside>
           {current ? (
             <PromptEditor
-              key={current.id}
+              key={current.id + ":" + (focusedReviewTask ?? "")}
               focused={focused}
+              initialView={initialView}
+              focusedReviewTask={focusedReviewTask}
               templates={items}
               template={current}
               copy={copy}

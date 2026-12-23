@@ -1,6 +1,7 @@
 import type { ApiSchemas } from "../../api/client";
 import { InlineLoading, Spinner } from "../../components/ui/skeleton";
 import { Button } from "../../components/ui/button";
+import { liveTaskHref } from "../taskPresentation";
 
 type Progress = ApiSchemas["LiveAnalysisProgress"];
 
@@ -33,7 +34,15 @@ export function SummaryUpdate({ state }: { state: Progress["summary_state"] | un
   );
 }
 
-export function SummaryStatus({ progress, open }: { progress: Progress; open: () => void }) {
+export function SummaryStatus({
+  progress,
+  open,
+  sessionId,
+}: {
+  progress: Progress;
+  open: () => void;
+  sessionId?: string;
+}) {
   const failed = progress.summary_state === "FAILED";
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 py-5 text-center">
@@ -52,7 +61,13 @@ export function SummaryStatus({ progress, open }: { progress: Progress; open: ()
         </Button>
         {progress.task_id && (
           <Button asChild size="compact" variant="secondary">
-            <a href={"/tasks/" + progress.task_id}>查看任务详情</a>
+            <a
+              href={
+                sessionId ? liveTaskHref(progress.task_id, sessionId) : "/tasks/" + progress.task_id
+              }
+            >
+              查看任务详情
+            </a>
           </Button>
         )}
       </div>

@@ -46,6 +46,7 @@ import {
   isPromptReviewKind,
   isTaskKindGroup,
   promptReviewSourceLabel,
+  promptReviewHistoryHref,
   taskKindTitle,
   taskKindGroups,
   taskKinds,
@@ -512,6 +513,7 @@ function TaskListPage() {
 }
 
 function TaskDetailPage({ taskId }: { taskId: string }) {
+  const [detailParams] = useSearchParams();
   const taskQuery = useQuery({
     queryKey: queryKeys.task(taskId),
     queryFn: ({ signal }) => getTask(taskId, signal),
@@ -551,6 +553,21 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const reviewSource = review
     ? promptReviewSourceLabel(task.kind, task.context?.content_title, creatorName)
     : null;
+  const reviewHistory = review ? promptReviewHistoryHref(task) : null;
+  const liveTarget =
+    task.kind === "live.topics"
+      ? { label: "定位时间轴", panel: "时间轴" }
+      : task.kind === "live.summary"
+        ? { label: "查看直播总结", panel: "总结" }
+        : ["live_segment.asr", "live_segment.correct", "transcript.reading_layout"].includes(
+              task.kind,
+            )
+          ? { label: "定位分片", panel: "逐字稿" }
+          : null;
+  const returnSession =
+    detailParams.get("from") === "live"
+      ? readSessionFilter(detailParams.get("live_session_id"))
+      : null;
   return (
     <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
       <div
@@ -558,7 +575,19 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         data-testid="task-detail-page"
       >
         <DetailPageHeader
-          actions={<TaskMoreDetailsButton />}
+          actions={
+            <>
+              {returnSession && returnSession === session && (
+                <Button asChild size="compact" variant="secondary">
+                  <Link to={`/live/${returnSession}`}>
+                    <ArrowLeft aria-hidden />
+                    返回直播
+                  </Link>
+                </Button>
+              )}
+              <TaskMoreDetailsButton />
+            </>
+          }
           title={
             session && !review ? (
               <Link
@@ -570,6 +599,18 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 <ArrowUpRight
                   aria-hidden
                   className="size-[1.05em] shrink-0 transition-transform group-hover/live:-translate-y-0.5 group-hover/live:translate-x-0.5"
+                />
+              </Link>
+            ) : reviewHistory ? (
+              <Link
+                className="group/review inline-flex max-w-full items-center gap-1.5 rounded-sm text-accent underline decoration-accent/40 decoration-1 underline-offset-4 transition-colors hover:text-accent-hover hover:decoration-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                to={reviewHistory}
+                title="打开对应提示词的评测历史"
+              >
+                <span className="truncate">{heading}</span>
+                <ArrowUpRight
+                  aria-hidden
+                  className="size-[1.05em] shrink-0 transition-transform group-hover/review:-translate-y-0.5 group-hover/review:translate-x-0.5"
                 />
               </Link>
             ) : (
@@ -591,6 +632,11 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           }
         >
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            {review && task.context?.review_detail && (
+              <span className="truncate text-secondary">
+                {task.context.review_detail.mode === "provider" ? "真实模型评测" : "离线回放评测"}
+              </span>
+            )}
             {reviewSource && (
               <span className="min-w-0 truncate" title={reviewSource}>
                 {reviewSource}
@@ -619,7 +665,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 <ArrowUpRight aria-hidden className="size-3.5" />
               </Link>
             )}
-            {!review && session && task.context?.playback_start_ms != null && (
+            {!review && liveTarget && session && task.context?.playback_start_ms != null && (
               <Link
                 className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
                 to={`/live/${session}`}
@@ -627,11 +673,11 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                   taskSession: session,
                   taskStart: task.context.playback_start_ms,
                   taskSequence: task.context.sequence ?? undefined,
-                  livePanel: "逐字稿",
+                  livePanel: liveTarget.panel,
                 }}
               >
                 <SquarePlay className="size-3.5" aria-hidden />
-                定位分片
+                {liveTarget.label}
               </Link>
             )}
           </div>

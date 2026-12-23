@@ -1,5 +1,6 @@
 """任务中心只读展示；只提取明确允许展示的业务字段。"""
 
+from typing import Literal, cast
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, func, or_, select
@@ -13,11 +14,13 @@ from finintel.db.models import (
     Creator,
     Document,
     DocumentVersion,
+    FinancialEntity,
     LiveSession,
     PlatformAccount,
     ProviderConfig,
     Task,
     TaskAttempt,
+    TimelineEntry,
     TranscriptSegment,
     UsageLedger,
     UsageReservation,
@@ -468,6 +471,170 @@ async def read_summary_results(
     return results
 
 
+async def read_registered_results(
+    db: AsyncSession, tasks: list[Task], *, detail: bool
+) -> dict[UUID, tuple[str | None, TaskResultDetail | None]]:
+    """分段、时间轴和辅助任务只投影其冻结登记的可核验结构。"""
+    version_ids: dict[UUID, UUID] = {}
+    for task in tasks:
+        if task.kind not in {"transcript.reading_layout", "live.topics"}:
+            continue
+        ids = task.result_manifest.get("result_version_ids")
+        if not isinstance(ids, list) or len(ids) != 1:
+            continue
+        try:
+            version_ids[task.id] = UUID(ids[0])
+        except (TypeError, ValueError):
+            continue
+    versions: dict[UUID, tuple[UUID | None, str, str, object]] = {}
+    if version_ids:
+        rows = await db.execute(
+            select(
+                DocumentVersion.id,
+                Document.content_id,
+                Document.kind,
+                DocumentVersion.schema_version,
+                DocumentVersion.payload,
+            )
+            .join(Document, Document.id == DocumentVersion.document_id)
+            .where(DocumentVersion.id.in_(set(version_ids.values())))
+        )
+        versions = {row[0]: (row[1], row[2], row[3], row[4]) for row in rows}
+    timeline_ids = [
+        version_ids[task.id]
+        for task in tasks
+        if task.kind == "live.topics" and task.id in version_ids
+    ]
+    timeline_entries: dict[UUID, list[tuple[str, str, int | None, int | None]]] = {}
+    if timeline_ids:
+        for version_id, heading, summary, start, end in await db.execute(
+            select(
+                TimelineEntry.timeline_version_id,
+                TimelineEntry.heading,
+                TimelineEntry.summary,
+                TimelineEntry.start_ms,
+                TimelineEntry.end_ms,
+            )
+            .where(TimelineEntry.timeline_version_id.in_(timeline_ids))
+            .order_by(TimelineEntry.timeline_version_id, TimelineEntry.position)
+        ):
+            timeline_entries.setdefault(version_id, []).append((heading, summary, start, end))
+    entity_ids: dict[UUID, list[UUID]] = {}
+    for task in tasks:
+        if task.kind != "live_segment.classify_entities":
+            continue
+        raw_ids = task.result_manifest.get("entity_ids")
+        if not isinstance(raw_ids, list):
+            continue
+        parsed: list[UUID] = []
+        for raw in raw_ids:
+            try:
+                parsed.append(UUID(raw))
+            except (TypeError, ValueError):
+                continue
+        if parsed:
+            entity_ids[task.id] = parsed
+    entities: dict[UUID, tuple[str, str]] = {}
+    all_entities = {entity_id for values in entity_ids.values() for entity_id in values}
+    if all_entities:
+        for entity_id, kind, name in await db.execute(
+            select(FinancialEntity.id, FinancialEntity.kind, FinancialEntity.name).where(
+                FinancialEntity.id.in_(all_entities)
+            )
+        ):
+            entities[entity_id] = (kind, name)
+    results: dict[UUID, tuple[str | None, TaskResultDetail | None]] = {}
+    for task in tasks:
+        if task.id in version_ids:
+            row = versions.get(version_ids[task.id])
+            if row is None or task.content_id is None or row[0] != task.content_id:
+                continue
+            version_id = version_ids[task.id]
+            document_kind, schema, payload = row[1], row[2], row[3]
+            if task.kind == "transcript.reading_layout" and schema == "transcript-reading.v1":
+                annotations = _mapping(_mapping(payload).get("annotations"))
+                sentences = paragraphs = 0
+                for value in annotations.values():
+                    row_annotations = _mapping(value)
+                    sentence_ends = row_annotations.get("sentence_ends")
+                    paragraph_ends = row_annotations.get("paragraph_ends")
+                    if isinstance(sentence_ends, list):
+                        sentences += len(sentence_ends)
+                    if isinstance(paragraph_ends, list):
+                        paragraphs += len(paragraph_ends)
+                brief = f"形成 {sentences} 个句子断点、{paragraphs} 个段落断点"
+                results[task.id] = (
+                    brief,
+                    TaskResultDetail(
+                        version_id=version_id,
+                        text=brief,
+                        source_text=None,
+                        edits=None,
+                        title="语义分段结果",
+                        brief=brief,
+                    )
+                    if detail
+                    else None,
+                )
+            elif task.kind == "live.topics" and (
+                schema.startswith("timeline-") or document_kind == "timeline"
+            ):
+                entries = timeline_entries.get(version_id, [])
+                if not entries:
+                    continue
+                sections: list[TaskResultSection] = []
+                for heading, summary, start, end in entries[:_MAX_SUMMARY_SECTIONS]:
+                    if not heading.strip() or not summary.strip():
+                        continue
+                    title = heading
+                    if start is not None:
+                        end_label = _offset(end) if end is not None else "未定"
+                        title = f"{_offset(start)}–{end_label} · {heading}"
+                    sections.append(TaskResultSection(heading=title, text=summary))
+                if not sections:
+                    continue
+                brief = f"本次登记版本包含 {len(entries)} 个主题节点"
+                text = "\n\n".join(f"{item.heading}\n{item.text}" for item in sections)
+                results[task.id] = (
+                    brief,
+                    TaskResultDetail(
+                        version_id=version_id,
+                        text=text,
+                        source_text=None,
+                        edits=None,
+                        title="实时主题时间轴",
+                        brief=brief,
+                        sections=sections,
+                    )
+                    if detail
+                    else None,
+                )
+        ids = entity_ids.get(task.id, [])
+        if ids:
+            sections = [
+                TaskResultSection(heading=entities[item][1], text=entities[item][0])
+                for item in ids
+                if item in entities
+            ]
+            if sections:
+                brief = f"已登记 {len(sections)} 个实体关联"
+                results[task.id] = (
+                    brief,
+                    TaskResultDetail(
+                        version_id=None,
+                        text="\n\n".join(f"{item.heading}（{item.text}）" for item in sections),
+                        source_text=None,
+                        edits=None,
+                        title="财经实体识别",
+                        brief=brief,
+                        sections=sections,
+                    )
+                    if detail
+                    else None,
+                )
+    return results
+
+
 def task_charge_entries(ids: list[UUID]) -> Subquery:
     """每笔真实入账一行，未决请求保留空金额。汇总和明细共用过滤条件。"""
     from finintel.ai.service_policy import registered_provider_join
@@ -572,6 +739,7 @@ async def read_task_contexts(
     bills = await read_task_bills(db, tasks)
     text_results = await read_text_results(db, tasks, detail=detail)
     summary_results = await read_summary_results(db, tasks, detail=detail)
+    registered_results = await read_registered_results(db, tasks, detail=detail)
     result = {}
     for task in tasks:
         subject = subjects.get(task.content_id) if task.content_id is not None else None
@@ -586,6 +754,8 @@ async def read_task_contexts(
             preview, summary_title, result_detail = summary_results[task.id]
             if summary_title:
                 summary = summary_title
+        if task.id in registered_results:
+            preview, result_detail = registered_results[task.id]
         simulated = task.result_manifest.get("simulated")
         if (
             subject is not None
@@ -606,7 +776,10 @@ async def read_task_contexts(
                 if detail and session_id
                 else None,
                 sequence=task_sequence(task, segment) if session_id else None,
-                platform=subject[4] if subject and subject[4] in ("bilibili", "douyin") else None,
+                platform=cast(
+                    Literal["bilibili", "douyin"] | None,
+                    subject[4] if subject and subject[4] in ("bilibili", "douyin") else None,
+                ),
                 scope=scope,
                 result_summary=summary,
                 result_preview=preview,

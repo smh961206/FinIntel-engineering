@@ -98,6 +98,7 @@ it("直接展示调用，区分尝试和未结金额，续页失败可重试并�
   );
   const callsSection = within(screen.getByRole("region", { name: "调用明细" }));
   expect(screen.getByText("第 2 次尝试 · 本页 1 次供应商调用")).toBeVisible();
+  expect(screen.getAllByText("fixture 调用 · 1 条记录")).toHaveLength(2);
   expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
   expect(screen.getByText("待对账")).toBeVisible();
   expect(screen.queryByText(/调用 #00000000/)).toBeNull();
@@ -235,6 +236,7 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
           kind: "live.summary",
           state: "SUCCESS",
           relation,
+          ...(relation === "upstream" ? { business_role: "source_corrections" } : {}),
         })),
         total_count: 4,
         next_cursor: null,
@@ -247,7 +249,7 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
   );
   const user = await setup();
   expect(screen.getByRole("region", { name: "关联任务" })).toBeVisible();
-  for (const label of ["上游", "下游", "原任务", "重跑任务"]) {
+  for (const label of ["来源校对", "下游", "原任务", "重跑任务"]) {
     expect(await screen.findByRole("link", { name: new RegExp(label) })).toHaveAttribute(
       "href",
       "/tasks/" + source,
@@ -337,8 +339,6 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
   await setup();
   const user = userEvent.setup();
   const list = await screen.findByRole("list", { name: "任务阶段" });
-  expect(list).not.toBeVisible();
-  await user.click(screen.getByText("7 个节点"));
   expect(list).toBeVisible();
   expect(reads).toBe(1);
   const rows = Array.from(list.children).map((x) => x.textContent);
@@ -353,6 +353,8 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
   ];
   expect(rows).toHaveLength(labels.length);
   labels.forEach((label, i) => expect(rows[i]).toContain(label));
+  await user.click(screen.getByText("7 个节点"));
+  expect(list).not.toBeVisible();
 });
 
 it("时间线读取失败可以单独重试，不重新执行任务", async () => {
@@ -379,8 +381,7 @@ it("时间线读取失败可以单独重试，不重新执行任务", async () =
   );
   await setup();
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "重试执行时间线" }));
-  await user.click(await screen.findByText("1 个节点"));
+  await user.click(await screen.findByRole("button", { name: "重试执行步骤" }));
   expect(await screen.findByText("时间未知")).toBeVisible();
   expect(reads).toBe(2);
 });
