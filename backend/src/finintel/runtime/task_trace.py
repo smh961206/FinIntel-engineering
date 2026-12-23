@@ -3,8 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import case, cast, func, literal, select, true, tuple_, union_all
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import cast, func, literal, select, true, tuple_, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -207,15 +206,10 @@ async def _relations(
             .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
             .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
         )
-        result_ids = case(
-            (
-                func.jsonb_typeof(Task.result_manifest["result_version_ids"]) == literal("array"),
-                Task.result_manifest["result_version_ids"],
-            ),
-            else_=literal("[]", type_=JSONB),
-        )
         manifest_versions = (
-            func.jsonb_array_elements_text(result_ids).table_valued("value").lateral()
+            func.jsonb_array_elements_text(Task.result_manifest["result_version_ids"])
+            .table_valued("value")
+            .lateral()
         )
         manifest_producers = (
             select(

@@ -64,6 +64,7 @@ async def _run_relations() -> None:
                 await task("live_segment.correct"),
                 await task("transcript.reading_layout"),
             )
+            await task("transcript.pause_check")
             runs = {}
             for owner, kind in (
                 (asr, "asr"),
