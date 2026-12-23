@@ -8,7 +8,8 @@ from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from finintel.db.session import Database, DatabaseSettings
+from finintel.app_runtime import RuntimeContext
+from finintel.config.models import Role
 from finintel.live_reconcile import (
     cancel_stalled_tasks,
     pending_unknown,
@@ -19,7 +20,8 @@ from finintel.runtime.service import TaskRuntime
 
 
 async def _run(args: argparse.Namespace) -> dict[str, object]:
-    database = Database(DatabaseSettings.from_environment())
+    context = await RuntimeContext.build(Role.WORKER)
+    database = context.database
     try:
         if not args.apply:
             if args.cancel_stalled:
@@ -60,7 +62,7 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
             ],
         }
     finally:
-        await database.dispose()
+        await context.close()
 
 
 def main() -> int:
