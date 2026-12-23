@@ -1,4 +1,16 @@
 version: '2.25'
+failed_asr_recovery_244:
+  scope: ADR-244。修复终态未外发失败 ASR 没有后续出路的问题：处理进度提供费用确认后的关联重试；删除仅被此类保护阻止时可明确放弃未转写内容，释放保护、审计与删除同事务完成。已知重连后 AAC 包时钟跳变的派发预防修复保持在部署 Worker 中。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 3b4b93a0 修改失败转写恢复与删除流程、直播处理进度、删除确认、OpenAPI/生成类型、回归和 ADR-244；无数据库迁移。原始触发路径为 2026-12-21 f36e5083 重连后 8 个音频输入未通过校验；部署 Worker 的 recording/dispatch.py 与提交树哈希一致，包含正负单次 AAC 时钟跳变切分与无法核验批次只保留缺口的逻辑。
+  checks:
+    - 临时 PG17 集成回归 3 项通过：失败任务重试只创建一个关联任务且重复确认幂等，替代任务成功发布后旧保护释放；只有失败保护时默认删除仍被阻止，明确放弃后记录、录像和审计完成；存在其他保护时整笔回滚。
+    - backend tests/test_deepseek_asr.py 14 项通过，覆盖 44.1/48 kHz 包时长、正负单次 AAC 时钟跳变及拒绝坏包、重复包和无法核验的异常；test_live_health.py、test_openapi_contract.py 等离线检查通过。Ruff、格式、mypy、OpenAPI 3.1.1、DTO 样本与运行时契约检查退出 0。
+    - apps/web 的 pnpm lint、pnpm typecheck、pnpm api:check、改动文件 Prettier 与 Vite production build 退出 0。DeleteRecord.test.tsx 5 项通过；LivePage 新增费用确认和幂等请求用例通过，慢加载既有用例在并发或整文件运行曾超时，单独复跑通过，未将该波动计为全量通过。
+    - 发布目录 data/releases/failed-asr-3b4b93a0-20261223。API 源码来自提交 3b4b93a0，并以实际挂载的 summary-coverage 快照为基线叠加本次文件，保留并行改动；Web 最终产物与并行任务当前 master 提交合并，线上入口 index.html 为 017e56947466，引用的入口与样式资源均 HTTP 200，LivePage 产物同时含重试转写、放弃未转写内容并删除与并行设置页修正。
+    - 更新前、每次服务更新前及更新后只读门禁均为 0 个受保护对象，未使用申明辉豁免。最终 API 为 ccb59edd7388，Web 为 ed8f40c6b82f，均 healthy、重启 0；本操作未更新 Worker、两个批处理 Worker、Scheduler、Collector、auth-egress 和 DB，Collector 始终为 970ceb9e978b。并行任务随后单独将 Worker 更新为 88ac318b5ccb；其余非目标实例未由本操作改变。
+    - 首次 Web 更新因主机原局域网地址 10.97.131.115 已不存在而无法绑定端口；按当前 en0 地址 172.20.10.12 追加本次发布网络覆盖并仅更新 API/Web 后恢复。127.0.0.1:8080 与 172.20.10.12:8080 首页均 HTTP 200 且内容哈希与发布入口一致，API 健康返回 ok:m103_0002。
+  remaining: 已部署，无数据库迁移；真实下一场自然直播的重连音频处理与付费重试点击未执行，需在下一场自然直播观察。回滚分别在重新通过只读门禁后恢复 API/Web 上一版发布挂载，保留失败任务、审计和已删除媒体；不得重建 Collector。
 scene_route_output_limit_8000:
   scope: ADR-201、ADR-241。统一场景模型设置页与后端已批准的 PT-010 输出上限：设置页输出上限由 2500 调整为 8000 Token，继续拒绝超过 8000、零值和整数以外的输入，超时范围保持 1～600 秒。运行中的已发布策略不变。
   status: deployed_pending_page_acceptance
