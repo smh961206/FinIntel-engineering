@@ -3152,7 +3152,7 @@ export interface components {
             end_ms: number;
         };
         /**
-         * @description 仅直播详情。按已登记媒体时长计算万分比，无分母时为空。任务提示不含供应商原始响应。
+         * @description 仅直播详情。按已登记媒体时长计算万分比，无分母时为空；逐字稿覆盖只统计已形成非空正文的区间，空识别与静音不计入。任务提示不含供应商原始响应。
          * @example {
          *       "audio_bps": 9999,
          *       "transcript_bps": 9999,
@@ -3169,7 +3169,7 @@ export interface components {
             correction_bps: number | null;
             timeline_bps: number | null;
             /** @enum {string} */
-            summary_state: "NONE" | "WAITING" | "PROCESSING" | "PARTIAL" | "FAILED" | "READY" | "CANCELLED";
+            summary_state: "NONE" | "WAITING" | "PROCESSING" | "PARTIAL" | "FAILED" | "READY" | "CANCELLED" | "UNAVAILABLE";
             summary_message: string;
             /** Format: uuid */
             task_id: string | null;

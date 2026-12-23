@@ -1,15 +1,19 @@
 import asyncio
-from unittest.mock import AsyncMock
+from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
 
+from finintel.config.models import AnalysisPilot
+from finintel.timeline.analysis import AnalysisHandler
 from finintel.timeline.progress import (
     LiveAnalysisProgress,
     _apply_summary_task,
     _summary_task,
 )
+from finintel.timeline.transcript_final import TranscriptUnavailable
 
 
 def _progress() -> LiveAnalysisProgress:
@@ -77,3 +81,25 @@ def test_summary_task_query_excludes_final_timeline_and_prefers_active_work() ->
     assert "live.summary" in sql
     assert "!= 'PT-004'" in sql
     assert "tasks.state IN" in sql
+
+
+def test_final_plan_treats_unavailable_transcript_as_terminal_input_gap() -> None:
+    session = uuid4()
+    handler = AnalysisHandler(
+        MagicMock(),
+        AnalysisPilot(session_id=session, limit_cny=Decimal("1"), max_calls=10),
+    )
+    handler.allowed = AsyncMock(return_value=uuid4())
+    handler.report_snapshots = AsyncMock(return_value=(MagicMock(), MagicMock()))
+    context = MagicMock()
+    db = MagicMock()
+    db.scalar = AsyncMock(return_value="CLOSED")
+    context.__aenter__ = AsyncMock(return_value=db)
+    context.__aexit__ = AsyncMock(return_value=False)
+    handler.stack.runtime.database.session.return_value = context
+
+    with patch(
+        "finintel.timeline.analysis.freeze_report",
+        AsyncMock(side_effect=TranscriptUnavailable("缺少可信逐字稿")),
+    ):
+        assert asyncio.run(handler.plan(live=False)) is None

@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from finintel.ai.models import ASRResponse, ProviderUsage
 from finintel.runtime.states import TaskState
+from finintel.timeline.coverage import _verified_no_speech
 from finintel.transcription.persistence import (
     _empty_recovery_outcome,
     _merge_empty_recovery,
@@ -74,4 +75,19 @@ def test_failed_semantic_recovery_still_keeps_evidence_of_both_empties() -> None
     assert _empty_recovery_outcome("恢复成功") == (
         TaskState.SUCCESS,
         {"empty_recovery": "recovered"},
+    )
+
+
+def test_only_a_settled_single_empty_response_proves_no_speech() -> None:
+    quiet = _response("", request_id="quiet", cost="0.01", rms=-60.1)
+    recovered_empty = _merge_empty_recovery(
+        _response("", request_id="first", cost="0.01", rms=-41.9),
+        _response(" ", request_id="second", cost="0.02", rms=-35, gain_db=12),
+    )
+
+    assert _verified_no_speech(quiet, "VALIDATED")
+    assert not _verified_no_speech(quiet, "UNKNOWN_EXTERNAL")
+    assert not _verified_no_speech(recovered_empty, "VALIDATED")
+    assert not _verified_no_speech(
+        _response("有文字", request_id="x", cost="0.01", rms=-30), "VALIDATED"
     )

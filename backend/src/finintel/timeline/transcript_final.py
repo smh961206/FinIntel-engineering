@@ -32,6 +32,10 @@ NO_TOOLS = ApprovalSet(
 )
 
 
+class TranscriptUnavailable(ValueError):
+    """自动文字处理已结束，但没有可用于冻结报告的正文。"""
+
+
 class ReplayReport(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     workflow: Literal["transcript_final_v1"] = "transcript_final_v1"
@@ -86,7 +90,7 @@ async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fal
 def windows(coverage: Coverage) -> tuple[tuple[Line, ...], ...]:
     lines = coverage.lines
     if not lines or any(not line.text.strip() or not line.raw_text.strip() for line in lines):
-        raise ValueError("缺少可信逐字稿")
+        raise TranscriptUnavailable("缺少可信逐字稿")
     if len({line.anchor_id for line in lines}) != len(lines):
         raise ValueError("原始锚点重复")
     # 断流多时每个区间至少需要一个条目，按独立区间数控制输出长度。

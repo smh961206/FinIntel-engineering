@@ -67,6 +67,7 @@ from .transcript_final import (
     WORKFLOW,
     FrozenInput,
     ReplayReport,
+    TranscriptUnavailable,
     analysis_envelope,
     assemble_report,
     excerpt_page,
@@ -383,12 +384,17 @@ class AnalysisHandler:
             )
             return Plan(draft("PT-003", digest, 0, window.base), snapshot, content, batch=batch)
         rebuild, summary = await self.report_snapshots(session, content)
-        frozen = await freeze_report(
-            self.stack,
-            session,
-            rebuild=rebuild,
-            summary=summary,
-        )
+        try:
+            frozen = await freeze_report(
+                self.stack,
+                session,
+                rebuild=rebuild,
+                summary=summary,
+            )
+        except TranscriptUnavailable:
+            # 详情投影会把该终态显示为 UNAVAILABLE；扫描器不再把预期输入缺失
+            # 当作异常反复抛栈，也不创建无法产出报告的付费任务。
+            return None
         prompt_manifest["report_prompt_versions"] = {
             "PT-004": [str(v.id) for v in frozen.rebuild.versions],
             "PT-010": [str(v.id) for v in frozen.summary.versions],

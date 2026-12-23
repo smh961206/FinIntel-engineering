@@ -1105,6 +1105,37 @@ it("直播中尚无时间轴时说明约每 3～5 分钟生成一次主题更新
   expect(screen.getByText("直播期间约每 3～5 分钟生成一次主题更新。")).toBeVisible();
   expect(screen.queryByText(/30 秒/)).toBeNull();
 });
+it("关场后没有可用逐字稿时，逐字稿和时间轴都说明输入终态", async () => {
+  const user = userEvent.setup();
+  render(
+    <LiveWorkbench
+      session={{
+        ...session,
+        session_state: "CLOSED",
+        ended_at: session.detected_at,
+        analysis_progress: {
+          audio_bps: 3928,
+          transcript_bps: 0,
+          correction_bps: 0,
+          timeline_bps: 0,
+          summary_state: "UNAVAILABLE",
+          summary_message: "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。",
+          task_id: null,
+        },
+      }}
+      segments={[]}
+      timeline={null}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "逐字稿" }));
+  expect(screen.getByText("未形成可用逐字稿")).toBeVisible();
+  expect(screen.getByText(/可能为静音、空识别或分片未完成/)).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "时间轴" }));
+  expect(screen.getByText("未生成时间轴")).toBeVisible();
+  expect(screen.getByText(/没有可用于生成主题时间轴/)).toBeVisible();
+});
 it("无稿时隐藏搜索、计数和回看按钮，可从进度条选择缺口并显示自然时长", async () => {
   const user = userEvent.setup();
   render(

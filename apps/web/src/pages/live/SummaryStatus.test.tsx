@@ -64,7 +64,7 @@ it("关场后补读任务状态，录制诊断不再展示覆盖率", async () =
   expect(screen.queryByText("99.99%")).toBeNull();
 });
 
-it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE"] as const)(
+it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE", "UNAVAILABLE"] as const)(
   "总结状态 %s 仅在等待、生成或读取时显示动画",
   (summary_state) => {
     const { container } = render(
@@ -75,3 +75,21 @@ it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE"] as con
     );
   },
 );
+
+it("没有可用逐字稿时显示确定原因，不保留生成动画或任务链接", () => {
+  render(
+    <SummaryStatus
+      progress={{
+        ...progress,
+        summary_state: "UNAVAILABLE",
+        summary_message: "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。",
+        task_id: null,
+      }}
+      open={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByRole("status")).toHaveTextContent("暂无可总结的逐字稿");
+  expect(screen.getByRole("status")).toHaveTextContent("未形成可用逐字稿");
+  expect(screen.queryByRole("link")).toBeNull();
+});

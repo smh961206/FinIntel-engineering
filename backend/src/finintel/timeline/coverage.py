@@ -69,6 +69,18 @@ class Coverage(_Snapshot):
     no_speech_ms: int = 0
 
 
+def _verified_no_speech(response: ASRResponse, run_state: str | None) -> bool:
+    """只有单次真实结算的空响应才证明静音；失败的增益恢复仍是识别缺口。"""
+    return (
+        response.text == ""
+        and not response.simulated
+        and response.actual_cost is not None
+        and response.cost_currency is not None
+        and not response.attempts
+        and run_state == "VALIDATED"
+    )
+
+
 def _merge(spans: Iterable[Span]) -> list[Span]:
     result: list[Span] = []
     for start, end in sorted(spans):
@@ -234,8 +246,7 @@ async def _lines(
             raise ValueError("逐字稿、原始证据与音频映射不一致")
         if (
             not (version.body or "").strip()
-            and version.payload.get("text") == ""
-            and version.body == ""
+            and not (version.payload.get("text") or "").strip()
             and anchor.id not in inputs.text
         ):
             # 只有已结算的真实 ASR 成功空响应才能证明无语音；失败、未知或
@@ -244,14 +255,9 @@ async def _lines(
                 response = ASRResponse.model_validate(version.payload)
             except ValueError:
                 response = None
-            if (
-                response is not None
-                and response.text == ""
-                and not response.simulated
-                and response.actual_cost is not None
-                and response.cost_currency is not None
-                and version.agent_run_id is not None
-                and run_states.get(version.agent_run_id) == "VALIDATED"
+            if response is not None and _verified_no_speech(
+                response,
+                run_states.get(version.agent_run_id) if version.agent_run_id is not None else None,
             ):
                 silent.append((row.start_ms, row.end_ms))
             # 原始空响应继续保留，但不会被当作语句或人工校对稿。

@@ -508,6 +508,8 @@ function summaryBadge(progress: Progress) {
   if (progress.summary_state === "PARTIAL") return { label: "部分完成", tone: "warning" as const };
   if (progress.summary_state === "READY") return { label: "已生成", tone: "success" as const };
   if (progress.summary_state === "CANCELLED") return { label: "已取消", tone: "neutral" as const };
+  if (progress.summary_state === "UNAVAILABLE")
+    return { label: "无可用逐字稿", tone: "neutral" as const };
   if (summaryBusy(progress))
     return {
       label: progress.summary_state === "PROCESSING" ? "处理中" : "等待处理",
@@ -560,12 +562,14 @@ function ProcessingOverview({
   const failed =
     rows.some((row) => row.unrecovered_failures > 0 || row.state === "FAILED") ||
     summaryOnly?.summary_state === "FAILED";
-  const warning = rows.some(
-    (row) =>
-      row.reconciling > 0 ||
-      row.state === "PARTIAL_SUCCESS" ||
-      (row.unrecovered_failures > 0 && row.state === "SUCCESS"),
-  );
+  const unavailable = summaryOnly?.summary_state === "UNAVAILABLE";
+  const warning =
+    rows.some(
+      (row) =>
+        row.reconciling > 0 ||
+        row.state === "PARTIAL_SUCCESS" ||
+        (row.unrecovered_failures > 0 && row.state === "SUCCESS"),
+    ) || unavailable;
   const attention =
     rows.filter(
       (row) =>
@@ -573,7 +577,7 @@ function ProcessingOverview({
         row.reconciling > 0 ||
         row.state === "FAILED" ||
         row.state === "PARTIAL_SUCCESS",
-    ).length + (summaryOnly?.summary_state === "FAILED" ? 1 : 0);
+    ).length + (summaryOnly?.summary_state === "FAILED" || unavailable ? 1 : 0);
   const done =
     rows.filter(
       (row) =>

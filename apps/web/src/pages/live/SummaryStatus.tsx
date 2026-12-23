@@ -12,6 +12,7 @@ const titles = {
   FAILED: "下播整场总结生成失败",
   CANCELLED: "下播整场总结已取消",
   READY: "正在读取已发布的下播整场总结",
+  UNAVAILABLE: "暂无可总结的逐字稿",
 };
 
 function summaryInProgress(state: Progress["summary_state"]) {

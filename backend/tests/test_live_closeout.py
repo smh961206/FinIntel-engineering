@@ -114,6 +114,78 @@ def test_closeout_waits_for_audio_dispatch() -> None:
     assert view.summary_message == "关场后音频仍在登记或核验，完成后再生成整场总结。"
 
 
+def test_closeout_exposes_missing_transcript_instead_of_waiting_forever() -> None:
+    db = AsyncMock()
+    now = datetime.now(UTC)
+    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    clock, blocked = MagicMock(), MagicMock()
+    clock.scalar_one.return_value = now
+    blocked.first.return_value = None
+    db.execute.side_effect = [clock, blocked]
+    # 无尾片封存、无未派发音频、无未结束的文字任务。
+    db.scalar.side_effect = [None, None, None]
+    view = LiveAnalysisProgress(
+        audio_bps=3928,
+        transcript_bps=0,
+        correction_bps=None,
+        timeline_bps=None,
+        summary_state="WAITING",
+    )
+
+    asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
+
+    assert view.summary_state == "UNAVAILABLE"
+    assert view.task_id is None
+    assert "未形成可用逐字稿" in view.summary_message
+    assert "未生成最终时间轴和整场总结" in view.summary_message
+
+
+def test_closeout_keeps_waiting_while_text_tasks_can_still_advance() -> None:
+    db = AsyncMock()
+    now = datetime.now(UTC)
+    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    clock, blocked = MagicMock(), MagicMock()
+    clock.scalar_one.return_value = now
+    blocked.first.return_value = None
+    db.execute.side_effect = [clock, blocked]
+    db.scalar.side_effect = [None, None, uuid4()]
+    view = LiveAnalysisProgress(
+        audio_bps=3928,
+        transcript_bps=0,
+        correction_bps=None,
+        timeline_bps=None,
+        summary_state="WAITING",
+    )
+
+    asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
+
+    assert view.summary_state == "WAITING"
+    assert "正在等待直播转写" in view.summary_message
+
+
+def test_closeout_prepares_summary_after_usable_text_finishes() -> None:
+    db = AsyncMock()
+    now = datetime.now(UTC)
+    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    clock, blocked = MagicMock(), MagicMock()
+    clock.scalar_one.return_value = now
+    blocked.first.return_value = None
+    db.execute.side_effect = [clock, blocked]
+    db.scalar.side_effect = [None, None, None]
+    view = LiveAnalysisProgress(
+        audio_bps=9999,
+        transcript_bps=8000,
+        correction_bps=8000,
+        timeline_bps=None,
+        summary_state="WAITING",
+    )
+
+    asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
+
+    assert view.summary_state == "WAITING"
+    assert view.summary_message == "关场文字处理已结束，正在准备最终时间轴和整场总结。"
+
+
 def test_reuse_checks_versions_and_ignores_own_reservation() -> None:
     from unittest.mock import patch
 

@@ -501,6 +501,7 @@ tasks:
   status: in_progress
 - id: M1-07
   task_followup: 在直播详情按版本重新生成整场总结，复用已完成分章，与自动续算互斥。见 docs/development/M1-08.md。
+  empty_asr_closeout: ADR-259，空识别恢复后仍无正文时按真实覆盖显示不可用终态，不追加付费识别或无限等待；部分正文继续生成带缺口报告。
   title: 下播逐字稿整场总结与回查
   decision: docs/adr/ADR-168.md
   priority: P0

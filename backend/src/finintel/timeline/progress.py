@@ -19,6 +19,7 @@ from finintel.db.models import (
     TranscriptSegment,
     VersionCitation,
 )
+from finintel.live_health import unfinished_text_task_clause
 from finintel.live_policy import authorized_session
 from finintel.task_stages import STAGE_LABELS, task_stage
 
@@ -37,7 +38,14 @@ class LiveAnalysisProgress(BaseModel):
     correction_bps: int | None
     timeline_bps: int | None
     summary_state: Literal[
-        "NONE", "WAITING", "PROCESSING", "PARTIAL", "FAILED", "READY", "CANCELLED"
+        "NONE",
+        "WAITING",
+        "PROCESSING",
+        "PARTIAL",
+        "FAILED",
+        "READY",
+        "CANCELLED",
+        "UNAVAILABLE",
     ] = "NONE"
     summary_message: str = "本场尚无可读取的整场总结。"
     task_id: UUID | None = None
@@ -211,7 +219,31 @@ async def closeout_wait(
         view.summary_state = "WAITING"
         view.summary_message = "关场后音频仍在登记或核验，完成后再生成整场总结。"
     elif not view.task_id:
-        view.summary_message = "已超过关场等待时间，正在等待直播转写、逐字稿校对和语义分段收尾。"
+        unfinished = await db.scalar(
+            select(Task.id)
+            .where(
+                Task.content_id == content,
+                Task.kind.in_(
+                    ("live_segment.asr", "live_segment.correct", "transcript.reading_layout")
+                ),
+                unfinished_text_task_clause(),
+            )
+            .limit(1)
+        )
+        if unfinished:
+            view.summary_message = (
+                "已超过关场等待时间，正在等待直播转写、逐字稿校对和语义分段收尾。"
+            )
+        elif view.transcript_bps in (None, 0):
+            # 所有自动文字任务都已结束却没有可用正文。不能反复用“等待收尾”
+            # 掩盖输入缺失，也不自动追加第三次付费识别。
+            view.summary_state = "UNAVAILABLE"
+            view.summary_message = (
+                "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。"
+                "请查看转写任务与录制诊断，核对空识别、执行异常或覆盖缺口。"
+            )
+        else:
+            view.summary_message = "关场文字处理已结束，正在准备最终时间轴和整场总结。"
 
 
 async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveAnalysisProgress:
@@ -227,6 +259,7 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
             MediaSegment.track,
             s.id,
             s.corrected_document_id,
+            DocumentVersion.body,
             SourceAnchor.id.in_(cited),
         )
         .select_from(MediaSegment)
@@ -239,6 +272,7 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
             & (s.end_ms == MediaSegment.end_ms),
         )
         .outerjoin(Document, Document.id == s.raw_document_id)
+        .outerjoin(DocumentVersion, DocumentVersion.id == Document.current_version_id)
         .outerjoin(
             SourceAnchor,
             (SourceAnchor.source_version_id == Document.current_version_id)
@@ -248,10 +282,13 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
     )
     tracks: list[list[tuple[int, int]]] = [[], [], [], []]
     duration = 0
-    for start, end, track, raw, corrected, topic in await db.execute(q):
+    for start, end, track, _raw, corrected, raw_text, topic in await db.execute(q):
         duration = max(duration, end)
         if track == "audio" and 0 <= start < end:
-            for spans, include in zip(tracks, (True, raw, corrected, topic), strict=True):
+            recognized = isinstance(raw_text, str) and bool(raw_text.strip())
+            for spans, include in zip(
+                tracks, (True, recognized, corrected is not None, topic), strict=True
+            ):
                 if include:
                     spans.append((start, end))
     audio, transcript, correction, topics = [

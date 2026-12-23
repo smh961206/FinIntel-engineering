@@ -282,6 +282,8 @@ export function LiveWorkbench({
         .sort((a, b) => a.start_ms - b.start_ms || a.sequence_no - b.sequence_no),
     [segments],
   );
+  const transcriptUnavailable =
+    session.analysis_progress?.summary_state === "UNAVAILABLE" && lines.length === 0;
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const gaps = useMemo(() => documentGaps(current, playback), [current, playback]);
   const listGaps = useMemo(
@@ -1246,11 +1248,13 @@ export function LiveWorkbench({
                     !missingRow ? (
                     <ReadingPlaceholder
                       icon={AudioLines}
-                      title="暂无逐字稿"
+                      title={transcriptUnavailable ? "未形成可用逐字稿" : "暂无逐字稿"}
                       description={
-                        hasVideo
-                          ? "可以先通过播放器回看本场录像。"
-                          : "转写完成后，可在这里阅读和搜索原文。"
+                        transcriptUnavailable
+                          ? "已登记的音频没有形成可用文字，可能为静音、空识别或分片未完成。"
+                          : hasVideo
+                            ? "可以先通过播放器回看本场录像。"
+                            : "转写完成后，可在这里阅读和搜索原文。"
                       }
                     >
                       {topics.length > 0 && (
@@ -1344,16 +1348,20 @@ export function LiveWorkbench({
                     <ReadingPlaceholder
                       icon={ListTree}
                       title={
-                        current
-                          ? "暂无时间轴主题"
-                          : timeline === null
-                            ? "时间轴尚未生成"
-                            : "时间轴数据不可用"
+                        transcriptUnavailable
+                          ? "未生成时间轴"
+                          : current
+                            ? "暂无时间轴主题"
+                            : timeline === null
+                              ? "时间轴尚未生成"
+                              : "时间轴数据不可用"
                       }
                       description={
-                        timeline === null && !session.ended_at
-                          ? "直播期间约每 3～5 分钟生成一次主题更新。"
-                          : "主题生成后，可按时间查看内容摘要。"
+                        transcriptUnavailable
+                          ? "本场没有可用于生成主题时间轴的逐字稿，请查看 AI 处理进度中的转写状态。"
+                          : timeline === null && !session.ended_at
+                            ? "直播期间约每 3～5 分钟生成一次主题更新。"
+                            : "主题生成后，可按时间查看内容摘要。"
                       }
                     >
                       {lines.length > 0 && (

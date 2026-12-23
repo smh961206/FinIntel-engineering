@@ -3,12 +3,14 @@
 import asyncio
 import os
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 from live_fixture import create_live
 from sqlalchemy import select
 
+from finintel.ai.models import ASRResponse, ProviderUsage
 from finintel.db.models import (
     AgentRun,
     Document,
@@ -25,6 +27,8 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.timeline.coverage import read_coverage
+from finintel.timeline.progress import read_progress
+from finintel.transcription.persistence import _merge_empty_recovery
 
 pytestmark = [
     pytest.mark.integration,
@@ -37,6 +41,7 @@ async def seed_ended(
     segments: tuple[tuple[int, int, str], ...] = ((0, 1000, "样本原文"), (1000, 3000, "")),
     *,
     verified_silence: bool = False,
+    failed_recovery: bool = False,
 ) -> UUID:
     _, content, session = await create_live(database)
     end = datetime.now(UTC) - timedelta(minutes=10)
@@ -93,7 +98,7 @@ async def seed_ended(
             )
             db.add(segment)
             await db.flush()
-            if not text and not verified_silence:
+            if not text and not (verified_silence or failed_recovery):
                 continue
             asr_run = None
             if not text:
@@ -108,25 +113,44 @@ async def seed_ended(
             raw = Document(kind="raw_asr", content_id=content)
             db.add(raw)
             await db.flush()
+            body = text
+            payload: dict[str, object] = {}
+            if asr_run:
+                payload = {
+                    "text": "",
+                    "duration_seconds": str((right - left) / 1000),
+                    "provider_request_id": f"synthetic-{seq}",
+                    "usage": {"audio_seconds": str((right - left) / 1000), "requests": 1},
+                    "actual_cost": "0.001",
+                    "cost_currency": "CNY",
+                    "simulated": False,
+                    "audio_quality": None,
+                }
+            if failed_recovery and not text:
+                duration = Decimal(right - left) / 1000
+
+                def response(request_id: str, cost: str, length: Decimal = duration) -> ASRResponse:
+                    return ASRResponse(
+                        text="",
+                        duration_seconds=length,
+                        provider_request_id=request_id,
+                        usage=ProviderUsage(audio_seconds=length, requests=1),
+                        actual_cost=Decimal(cost),
+                        cost_currency="CNY",
+                        audio_quality={"rms_dbfs": -41.9, "gain_db": 0},
+                    )
+
+                merged = _merge_empty_recovery(
+                    response("initial", "0.01"), response("gain", "0.02")
+                )
+                payload = merged.model_dump(mode="json")
+                body = merged.text
             version = DocumentVersion(
                 document_id=raw.id,
                 revision=1,
                 origin="source",
-                body=text,
-                payload=(
-                    {
-                        "text": "",
-                        "duration_seconds": str((right - left) / 1000),
-                        "provider_request_id": f"synthetic-{seq}",
-                        "usage": {"audio_seconds": str((right - left) / 1000), "requests": 1},
-                        "actual_cost": "0.001",
-                        "cost_currency": "CNY",
-                        "simulated": False,
-                        "audio_quality": None,
-                    }
-                    if asr_run
-                    else {}
-                ),
+                body=body,
+                payload=payload,
                 schema_version="raw_asr.v1",
                 input_hash=digest,
                 agent_run_id=asr_run.id if asr_run else None,
@@ -143,7 +167,7 @@ async def seed_ended(
                     start_ms=left,
                     end_ms=right,
                     precision="SEGMENT",
-                    quote_text=text,
+                    quote_text=body,
                 )
             )
             db.add(
@@ -237,6 +261,11 @@ async def _verify_silence() -> None:
             assert coverage.transcribed_ms == 1000
             assert coverage.no_speech_ms == 2000
             assert [gap.reason for gap in coverage.gaps] == ["CORRECTION_MISSING"]
+            progress = await read_progress(db, session, coverage.content_id)
+            # 已验证的静音不伪装成“直播转写覆盖”。只有真正形成正文的
+            # 1000 毫秒计入逐字稿覆盖，UI 与冻结覆盖率保持同一口径。
+            assert progress.audio_bps == 10000
+            assert progress.transcript_bps == 3333
             run_id = await db.scalar(
                 select(DocumentVersion.agent_run_id)
                 .join(Document, Document.current_version_id == DocumentVersion.id)
@@ -254,5 +283,25 @@ async def _verify_silence() -> None:
                 (0, 1000, "CORRECTION_MISSING"),
                 (1000, 3000, "ASR_MISSING"),
             ]
+    finally:
+        await database.dispose()
+
+
+def test_failed_gain_recovery_remains_missing_asr() -> None:
+    asyncio.run(_verify_failed_gain_recovery())
+
+
+async def _verify_failed_gain_recovery() -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        session = await seed_ended(database, failed_recovery=True)
+        async with database.session() as db:
+            coverage = await read_coverage(db, session)
+            assert coverage.no_speech_ms == 0
+            assert [
+                (gap.start_ms, gap.end_ms, gap.reason)
+                for gap in coverage.gaps
+                if gap.reason == "ASR_MISSING"
+            ] == [(1000, 3000, "ASR_MISSING")]
     finally:
         await database.dispose()

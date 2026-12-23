@@ -9213,7 +9213,7 @@ components:
     LiveAnalysisProgress:
       type: object
       additionalProperties: false
-      description: 仅直播详情。按已登记媒体时长计算万分比，无分母时为空。任务提示不含供应商原始响应。
+      description: 仅直播详情。按已登记媒体时长计算万分比，无分母时为空；逐字稿覆盖只统计已形成非空正文的区间，空识别与静音不计入。任务提示不含供应商原始响应。
       required: [audio_bps, transcript_bps, correction_bps, timeline_bps, summary_state, summary_message, task_id]
       properties:
         audio_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
@@ -9222,7 +9222,7 @@ components:
         timeline_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
         summary_state:
           type: string
-          enum: [NONE, WAITING, PROCESSING, PARTIAL, FAILED, READY, CANCELLED]
+          enum: [NONE, WAITING, PROCESSING, PARTIAL, FAILED, READY, CANCELLED, UNAVAILABLE]
         summary_message: {type: string}
         task_id: {type: [string, 'null'], format: uuid}
         audio_gaps:

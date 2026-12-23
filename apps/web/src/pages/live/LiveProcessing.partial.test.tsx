@@ -73,3 +73,43 @@ it("把已发布但覆盖不完整的总结显示为部分完成", async () => {
   ).toBeVisible();
   expect(within(card).queryByText("下播整场总结成功")).not.toBeInTheDocument();
 });
+
+it("空识别结束后显示无可用逐字稿，不再保留进行中动画", async () => {
+  const user = userEvent.setup();
+  const progress = session.analysis_progress;
+  if (!progress) throw new Error("测试场次缺少分析进度");
+  render(
+    <MemoryRouter>
+      <LiveProcessing
+        session={{
+          ...session,
+          ai_state: "PARTIAL_SUCCESS",
+          stage_health: [],
+          task_groups: [],
+          analysis_progress: {
+            ...progress,
+            audio_bps: 3928,
+            transcript_bps: 0,
+            correction_bps: 0,
+            timeline_bps: 0,
+            summary_state: "UNAVAILABLE",
+            summary_message: "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。",
+            task_id: null,
+          },
+        }}
+      />
+    </MemoryRouter>,
+  );
+
+  const trigger = screen.getByRole("button", { name: "AI 处理进度" });
+  expect(trigger.querySelector("[data-testid=processing-active]")).toBeNull();
+  await user.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  expect(dialog.getByText("本场有阶段待对账或部分完成")).toBeVisible();
+  expect(dialog.getAllByText("0.00%").length).toBe(3);
+  const card = dialog.getByText("下播整场总结").closest("li");
+  expect(card).not.toBeNull();
+  if (!card) throw new Error("缺少下播整场总结卡片");
+  expect(within(card).getByText("无可用逐字稿")).toBeVisible();
+  expect(within(card).getByText(/未生成最终时间轴和整场总结/)).toBeVisible();
+});
