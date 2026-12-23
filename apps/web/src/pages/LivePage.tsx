@@ -90,12 +90,12 @@ function StopRecording({ session }: { session: Session }) {
       <DialogTrigger asChild>
         <Button
           title="停止本场录制"
-          className="@max-[32rem]:size-8 @max-[32rem]:px-0"
+          className="@max-[36rem]:size-8 @max-[36rem]:px-0"
           loading={stop.isPending}
           loadingLabel="封存中"
         >
           <Square aria-hidden className="text-danger" />
-          <span className="@max-[32rem]:sr-only">停止本场录制</span>
+          <span className="@max-[36rem]:sr-only">停止本场录制</span>
         </Button>
       </DialogTrigger>
       <DialogContent variant="confirm">

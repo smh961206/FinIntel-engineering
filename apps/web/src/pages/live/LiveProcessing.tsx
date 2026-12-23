@@ -563,13 +563,15 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
     >
       <DialogTrigger asChild>
         <Button
-          title={active ? "本场任务处理中，查看处理进度和覆盖率" : "查看处理进度和覆盖率"}
-          aria-label="处理进度"
-          className="relative @max-[32rem]:size-8 @max-[32rem]:px-0"
+          title={
+            active ? "本场直播 AI 处理进行中，查看进度和覆盖率" : "查看本场直播 AI 处理进度和覆盖率"
+          }
+          aria-label="直播 AI 处理进度"
+          className="relative @max-[36rem]:size-8 @max-[36rem]:px-0"
         >
           {active ? (
             <>
-              <ListChecks aria-hidden className="@max-[32rem]:hidden" />
+              <ListChecks aria-hidden className="@max-[36rem]:hidden" />
               <span data-testid="processing-active">
                 <Spinner className="text-accent" />
               </span>
@@ -577,11 +579,11 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
           ) : (
             <ListChecks aria-hidden />
           )}
-          <span className="@max-[32rem]:sr-only">处理进度</span>
+          <span className="@max-[36rem]:sr-only">直播 AI 处理进度</span>
           {error && !seenError && (
             <span
               aria-hidden
-              className="size-1.5 rounded-full bg-danger @max-[32rem]:absolute @max-[32rem]:top-1 @max-[32rem]:right-1"
+              className="size-1.5 rounded-full bg-danger @max-[36rem]:absolute @max-[36rem]:top-1 @max-[36rem]:right-1"
               data-testid="processing-error"
             />
           )}
@@ -589,9 +591,9 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
       </DialogTrigger>
       <DialogContent variant="large">
         <DialogHeader>
-          <DialogTitle icon={ListChecks}>处理进度</DialogTitle>
+          <DialogTitle icon={ListChecks}>直播 AI 处理进度</DialogTitle>
           <DialogDescription>
-            按业务阶段查看本场处理状态、失败分片和已登记覆盖率。
+            按业务阶段查看本场直播 AI 处理状态、失败分片和已登记覆盖率。
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">

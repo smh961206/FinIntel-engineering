@@ -273,11 +273,11 @@ export function RecordingDiagnostics({
           <Button
             title={active ? "本场录制或核验进行中，查看录制诊断" : "查看录制核验与取流记录"}
             aria-label="录制诊断"
-            className="relative @max-[32rem]:size-8 @max-[32rem]:px-0"
+            className="relative @max-[36rem]:size-8 @max-[36rem]:px-0"
           >
             {active ? (
               <>
-                <Activity aria-hidden className="@max-[32rem]:hidden" />
+                <Activity aria-hidden className="@max-[36rem]:hidden" />
                 <span data-testid="diagnostics-active">
                   <Spinner className="text-accent" />
                 </span>
@@ -285,11 +285,11 @@ export function RecordingDiagnostics({
             ) : (
               <Activity aria-hidden />
             )}
-            <span className="@max-[32rem]:sr-only">录制诊断</span>
+            <span className="@max-[36rem]:sr-only">录制诊断</span>
             {error && !seenError && (
               <span
                 aria-hidden
-                className="size-1.5 rounded-full bg-danger @max-[32rem]:absolute @max-[32rem]:top-1 @max-[32rem]:right-1"
+                className="size-1.5 rounded-full bg-danger @max-[36rem]:absolute @max-[36rem]:top-1 @max-[36rem]:right-1"
                 data-testid="diagnostics-error"
               />
             )}

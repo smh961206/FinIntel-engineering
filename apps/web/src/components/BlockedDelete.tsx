@@ -29,7 +29,7 @@ export function BlockedDelete({
           "cursor-help text-muted hover:border-border",
           variant === "creator"
             ? "@max-[32rem]:h-8 @max-[32rem]:gap-1 @max-[32rem]:px-2 @max-[32rem]:text-xs"
-            : variant === "record" && "@max-[32rem]:size-8 @max-[32rem]:px-0",
+            : variant === "record" && "@max-[36rem]:size-8 @max-[36rem]:px-0",
         )}
         onMouseEnter={() => setHint(true)}
         onFocus={() => setHint(true)}
@@ -44,7 +44,7 @@ export function BlockedDelete({
       >
         <Trash2 aria-hidden />
         {variant !== "account" && (
-          <span className={variant === "record" ? "@max-[32rem]:sr-only" : undefined}>删除</span>
+          <span className={variant === "record" ? "@max-[36rem]:sr-only" : undefined}>删除</span>
         )}
       </Button>
       <div

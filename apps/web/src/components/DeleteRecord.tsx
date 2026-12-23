@@ -83,7 +83,7 @@ export function DeleteRecord({
   const icon = (
     <>
       <Trash2 aria-hidden />
-      <span className="@max-[32rem]:sr-only">删除</span>
+      <span className="@max-[36rem]:sr-only">删除</span>
     </>
   );
   if (reason && version === null) {
@@ -114,7 +114,7 @@ export function DeleteRecord({
           variant="danger"
           aria-label={"删除" + title}
           title={"删除" + title}
-          className="@max-[32rem]:size-8 @max-[32rem]:px-0"
+          className="@max-[36rem]:size-8 @max-[36rem]:px-0"
         >
           {icon}
         </Button>
