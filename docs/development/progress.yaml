@@ -1,4 +1,14 @@
 version: '2.25'
+task_more_details_groups_242:
+  scope: ADR-242。任务「更多详情」保留右侧抽屉、无标签和无折叠，将六个同级分区收敛为执行过程、调用与版本、关联与技术三个信息组；仅三个信息组显示带图标的标题栏，组内时间线、调用、模型与版本、关联任务和技术详情的名称只保留读屏语义，全部明细继续直接展示。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 13ff45a1 修改 TaskDetails.tsx、TaskTrace.test.tsx、TasksPage.test.tsx、test_task_detail_browser.py，新增 ADR-242，并同步 ADR 索引、决策登记、ui-ux、web-consistency 与 backlog；无 API、数据库或迁移改动。
+  checks:
+    - apps/web 下 TaskTrace.test.tsx、TasksPage.test.tsx 共 47 项通过；pnpm lint、pnpm typecheck 与改动 TypeScript 文件 Prettier 检查退出 0；backlog YAML 解析与 git diff --check 通过。测试脚本既有 Python 格式差异未改动，不计为通过。
+    - 从提交 13ff45a1 的干净归档构建 data/releases/task-more-13ff45a1-20261223/web-dist，主脚本 index-DK_egeGg.js。合成 Chrome 在 320、390、768、1024、1280、1440 像素通过：抽屉仅三个一级标题，五个次级名称仅保留读屏语义，执行记录、时间线、调用、结果版本、模型与提示词版本仍直接可见，无横向溢出，Escape 关闭后焦点恢复。目视核对 1440 与 390 像素截图，模块栏由六条降为三条。
+    - 部署前后只读门禁均为 0 个受保护对象、未使用申明辉豁免，RUNNING=0、held_usage=0；仅执行 Compose up web。web 由 5b118f3085b8 换为 83b5c5296091，healthy、重启 0；Collector、两个批处理 Worker、Scheduler、auth-egress、DB 及 API 的容器 ID、启动时间与重启次数未变，其中 API 由 starting 恢复 healthy。并行任务同时更新 Worker，使其容器 ID 与启动时间变化，不属于本次命令。73 个静态文件与发布目录零差异，入口含「执行过程、调用版本与关联信息」标记，首页 HTTP 200，API 健康返回 ok:m103_0002。
+    - 部署脚本在写入上述验证文件后，因并行 Worker 变化触发非目标断言而退出 1；Web 已健康且产物核对通过，未将该退出码计为整套服务无变化证明。
+  remaining: 已部署 Web，无数据库迁移；登录后真实页面待用户刷新验收。回滚前重新通过只读门禁，恢复 data/releases/playback-focus-b14b5c6a-20261223/web-dist 并仅重建 web。
 playback_segment_refinement_240:
   scope: ADR-240。回放分段节点改为嵌入轨道的短圆角标记，命中时高亮该节点到下一节点的区间；悬停卡收成单行，显示随指针变化的具体时间和所属分段小标题，不显示总结正文。
   status: deployed_pending_live_acceptance
