@@ -1,4 +1,15 @@
-version: '2.35'
+version: '2.36'
+whole_session_checkpoint_workflow_257:
+  scope: ADR-257，M1-07。账号模式下播冻结覆盖后只创建一个持续任务，内部最多两个模型名额并行推进最终时间轴与下播总结；时间轴逐页检查点、完成后立即汇编发布，总结分页、归并及综述/补充/详述保存在同一任务工作流检查点。旧节点任务继续旧路径，不追溯重算。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 0319e910、c28981dc，后续主线部署快照 82f47e7b。新增 whole_session.py、ADR-257、工作流检查点写入与恢复、并发名额控制；任务进度把同一整场任务投影为最终时间轴和下播总结两个阶段，两处入口打开同一任务。无数据库迁移、模型、供应商或 Schema 变更。
+  checks:
+    - backend 定向回归与实际 PG17 测试已验证：账号新场只创建一个 live.summary 任务，语义输入带 whole-session-parallel-v1 标记；任务可领取并原子保存检查点，在途清空后才标记副作用 confirmed。内部名额单测验证时间轴活动时总结最多占一个名额，时间轴结束后总结可占第二个名额。
+    - 前端 LiveProcessing 定向测试、ESLint、Prettier、TypeScript strict 与 Vite 构建通过；新工作流两阶段指向同一任务，旧最终时间轴与总结任务仍分别可打开。Web 发布包 73 个静态文件。
+    - 发布目录 data/releases/whole-session-82f47e7b-20261223。主 Worker、两个批处理 Worker、API 与 Web 更新前逐项只读门禁均为 PROTECTED=0、EXEMPT=0，未使用申明辉豁免；更新后门禁仍为 0。
+    - 最终九个服务均 healthy；三个 Worker 与 API 容器内实际导入 WholeSessionRunner 成功，Web 使用本发布静态包。Collector、DB、Scheduler 与 auth-egress 未由本发布更新。首次 Web 重建因历史 10.97.131.115 已失效被拒绝，改用当前 en0 地址 172.20.10.12 的 !override 网络层后成功，并同步更新 API 环境。
+  remaining: 核心工作流与部署验收通过；下一场自然下播需核对真实模型下两条分支的连续衔接、两个名额上限、检查点恢复、时间轴先行发布与整场报告最终一致性。历史场次和部署时已在途的旧节点任务保持旧编排。
+  rollback: 重新通过只读门禁后，将三个 Worker、API 与 Web 恢复到本发布前挂载和静态包；无数据库迁移，已保存检查点、AgentRun、费用、时间轴版本和报告不回写。
 partial_coverage_task_outcome_258:
   scope: ADR-258，M1-07。区分任务执行成功与发布内容覆盖完整性。模型、校验和发布均成功且原因仅为冻结覆盖缺口的 PARTIAL_SUCCESS 任务显示“处理已完成，内容部分覆盖”并列出缺口范围；其他无完整发布证据的部分成功任务继续沿用原失败提示。
   status: deployed
