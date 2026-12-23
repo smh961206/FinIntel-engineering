@@ -1,12 +1,23 @@
 version: '2.30'
+final_timeline_native_coalesce_245:
+  scope: ADR-245。修复直播结束或总结重试期间长期展示细碎增量稿，以及已发布最终稿仍密集的问题。PT-004 全部分窗完成后立即由无外呼系统任务发布最终时间轴；宿主在真实连续区间内按约 3 分钟归并相邻模型主题，保留有序引用与全部标题摘要；普通说话停顿不断开，只有宿主登记媒体缺失才分段；已发布报告可脱离当前提示词摘要本地重放；播放器长场次轨道最多三分钟绘制一个刻度，完整主题仍可悬停定位。
+  status: deployed_pending_natural_acceptance
+  evidence: 提交 94e4c78d、1a1bb199、c6f8cdac、0f5064ad、043cbd7a、bad0a9a4、950d9a70 完成提前发布、取消后单次重建、宿主三分钟归并、报告补建、已发布报告重放与轨道刻度降噪；无数据库迁移、无新增供应商调用。
+  checks:
+    - 最终归并、时间轴重建、任务范围、总结状态与关闭回归 34 项通过；策略 v2 最终定向 5 项、后续组合 19 项通过；Ruff、格式与 mypy 通过。前端 PlaybackRail 与字幕回归 4 项、ESLint、Prettier 与 pnpm typecheck 通过。
+    - 临时 PG17 验证了 PT-004 完成后整场报告仍为 204 时已发布最终时间轴、报告完成后版本 ID 不变化，以及截断恢复；全文件 7 项中 6 项通过，剩余长总结用例在既有重复分章幂等断言处失败，未计为通过。
+    - 线上门禁更新前后均为 0 个非豁免受保护对象，未使用申明辉豁免。最终 worker、batch-worker-1、batch-worker-2 与 web 均 healthy；Web 首页 HTTP 200，/api/v1/health 返回 ok:m103_0002。Web 产物为 data/releases/final-timeline-rail-950d9a70-20261223-web-dist；Worker 快照包含上述提交，Collector、DB、Scheduler、API、auth-egress 实例未由本任务重建。
+    - 实查截图场次：旧增量版本 135 为 149 条且含 27 条待重建摘录；报告发布时原始最终稿仍有 138 条、95 条不足 3 分钟。策略 v2 本地重放生成版本 138，标题全部为最终主题、待重建摘录为 0，宿主归并后为 103 条；受真实媒体缺失与短隔离片段约束，不能把它们伪装成可跨缺口主题，因此长场次轨道再由前端按最多三分钟间隔降噪。
+  remaining: 已部署并完成线上后端与静态页面验收，登录后的真实页面目视与下一场自然直播仍待观察；不额外触发付费重算。
 lease_lost_agent_run_249:
   scope: ADR-249。修复通用 Agent 任务租约丢失后，任务已对账或取消但对应 `AgentRun` 仍长期显示 `RUNNING` 的审计状态不一致；不改自动重发、费用、历史评测或“部分完成”语义。
-  status: verified_pending_deployment
-  evidence: 修改 runtime/recovery.py 与集成回归；恢复扫描在副作用状态不属于安全集合时，于同一事务把关联 `RUNNING` AgentRun 关闭为 `UNKNOWN_EXTERNAL` 并写入结束时间。无数据库迁移、API/Web 或供应商变更。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 975d2a33、合并提交 1c46c650 修改 runtime/recovery.py 与集成回归；恢复扫描在副作用状态不属于安全集合时，于同一事务把关联 `RUNNING` AgentRun 关闭为 `UNKNOWN_EXTERNAL` 并写入结束时间。无数据库迁移、API/Web 或供应商变更。发布目录 data/releases/lease-run-close-950d9a70-20261223。
   checks:
     - Ruff、格式与 recovery.py mypy 通过；运行时契约及付费工具失败相关离线回归 16 项通过。
     - 一次性 PG17 集成回归 5 项通过：通用外部任务租约丢失后模型运行关闭且任务进入未知费用等待；ASR 丢失的 claimed、reserved、submitted、settled 四阶段原行为保持。
-  remaining: 代码已提交，待按录制保护门禁部署 Worker 并核对线上加载版本。
+    - 更新前与更新后只读门禁均为 summary=0/0，未使用申明辉豁免，RUNNING 任务和未结费用预留均为 0。仅以 --no-deps --no-build --pull never 更新主 Worker；新实例 b092fd1b49de 部署后首次核对为 healthy、重启 0，恢复扫描实读摘要为 5a4b4997fca7，并同时保留线上已部署的窗口完整性修复。两个批处理 Worker、Collector、API、Web、Scheduler 与 DB 未由本次命令重建。随后观察到三个 Worker 在同一时刻以退出码 0 各重启一次，无 OOM，当前均 healthy；该次统一重启不属于本次 Compose 操作，Collector 与主 Worker 挂载未变。
+  remaining: 新代码已加载到健康主 Worker；租约恢复路径已由临时 PG17 故障注入验证，下一场自然直播若再次丢失租约需观察 `AgentRun` 是否自动关闭为 `UNKNOWN_EXTERNAL`。历史已取消的 `#00d43720` 原记录不会被追溯回写，仍保留其当时 `RUNNING` 证据。
 live_ai_reliability_data_241_20261223:
   scope: ADR-241，M1-02、M1-03、M1-04、M1-07。修复直播处理被 2500 Token 路由上限截断、总结领域校验不能进入修复轮次、迟到校对多次冻结摘要、旧失败分章/分页阻断汇编、瞬时连接池超时丢失任务和未知外部调用长期滞留。
   status: deployed_pending_live_acceptance
