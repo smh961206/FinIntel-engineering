@@ -179,3 +179,32 @@ V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券�
 - 写入前后只读门禁均为 `PROTECTED=0 EXEMPT=0`，未使用申明辉豁免。最终九个常驻服务均 healthy、重启次数 0；写入窗口内 Web、Collector、API、Scheduler、DB、auth-egress 和三个 Worker 的实例、启动时间与重启数均未变。最终 Web 实例为 `1c539b64c00e`。
 - 合并主线后的 6 个测试文件共 29 项通过；发布包 73 个文件在发布目录、挂载目录和容器内逐一 SHA-256 一致。线上、容器和构建产物首页哈希均为 `4b54f414…`，Web 与 API 健康接口 HTTP 200，API 返回 `status=ok`、`schema=ok:m301_0002`。未调用真实模型。
 - 回滚无需迁移：重新通过门禁后，将 `rollback-index-99475767.html` 原子恢复为线上首页，并恢复 `prompt-header-actions-a02a6250-20261224/backup-current/` 中被同名覆盖的原始资源；旧哈希资源继续保留。
+
+## 评测历史收敛为发布证据清单（2026-12-24，ADR-266）
+
+用户确认撤掉 PT-010 的“历史总结对照”，评测历史只作为发布证据清单，完整 A/B 结果只在任务详情展示；任务详情不再跳回评测历史。
+
+- 提示词页移除 PT-010 页头“历史总结”按钮及弹窗，删除 Web 端 `SummaryHistory`、专用 API 封装和 `PromptReviewSide` 未用导出；`summaryStages` 的公共规则测试保留并迁到 `summaryStages.test.tsx`。后台 `GET /prompts/{id}/summary-history`、历史报告和数据库保持不变，不删除、不回填。
+- “评测历史”当前草稿先显示发布证据状态：齐备及有效记录数、正在评测的任务或尚缺的评测类型。每条记录只保留状态、评测类型及阶段、基线 → 候选、真实模型或离线回放、时间、随发布提交标记与整行任务入口，不再展开双方输出、耗时、Token、费用或失败原因。
+- 任务详情保留完整 A/B 结论、双方指标、原始输出、调用和费用；页头与结果卡不再提供“查看评测历史/评测记录”回跳，无报告时只说明本次未保存可展示报告。任务中心 → 任务详情、提示词页 → 发布证据清单 → 任务详情均为单向入口；`?view=history&reviewTask=…` 深链仍打开历史、将目标任务置于当前页首并高亮，新建评测同样高亮对应记录。
+
+| 检查 | 结果 |
+|---|---|
+| `apps/web` 下 `pnpm exec vitest run src/pages/PromptsPage.test.tsx src/pages/PromptReviewTasks.test.tsx src/pages/summaryStages.test.tsx --maxWorkers=1 --testTimeout=20000` | 3 个文件、14 项通过，退出 0；覆盖无历史总结入口、分阶段编辑保留、证据摘要与紧凑行、不展开原始输出、任务链接、新建记录高亮、`reviewTask` 深链、任务详情完整结果与无回跳 |
+| `apps/web` 下 `pnpm exec vitest run src/pages/TasksPage.test.tsx --maxWorkers=1 --testTimeout=30000` | 42 项通过，退出 0；任务中心列表与详情回归 |
+| 定向 ESLint、Prettier 与 `pnpm api:check` | 9 个改动前端文件 ESLint `--max-warnings 0` 退出 0；Prettier 检查通过；OpenAPI 生成产物一致 |
+| `pnpm typecheck` 与改动文件定向过滤 | 全量退出 2，剩余均为此前已有的 `ExternalServicesPage.test.tsx`、`ServiceRuntimeConfig.tsx` 费用阶梯 `tariff` 类型定义缺失；过滤到本次改动文件无错误，新增的 `PromptReviewPanel` 可选行问题已修正后复验 |
+| 提交 `575bf5ae` 的隔离 Git worktree 执行 `pnpm exec vite build` | 退出 0，73 个静态文件，保留大包体积提示；38 个运行时文件与已跑浏览器回归的构建逐字节一致。无 Git 元数据的归档构建曾因 Tailwind 扩大扫描产生偏大样式，已弃用，未发布 |
+| `PROMPTS_WEB_DIST=/Users/shenminghui/FinIntel-engineering/apps/web/dist backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py` | Chrome 保留沙箱、合成接口，1440×900、1280×800、820×1024、390×844、320×700 五种宽度通过；覆盖证据摘要、紧凑任务行、真实 A/B 标记、无旧双方输出与无横向溢出 |
+
+并行运行 6 个前端测试文件的扩围命令因 CPU 竞争出现 3 项 5 秒等待超时（均为未改动断言）；相关文件随后按上表单独/定向复跑全部通过，不把扩围命令计为全量通过。未调用真实模型，未改 API、Worker、数据库、提示词发布或费用。
+
+### 正式部署（2026-12-24）
+
+- 发布目录 `data/releases/prompt-evidence-575bf5ae-20261224`，运行时 Web 产物来自提交 `575bf5ae` 的隔离 Git worktree 构建，共 73 个文件；`commit.txt`、`web-release.sha256`、`web-container.sha256`、`previous-index.html` 与 `backup-current/` 均保存在发布目录。
+- 只向当时 Web 当前挂载 `data/releases/summary-brief-da2a1917-20261224/snapshot/apps/web/dist` 发布：先写入 69 个新哈希资源并替换 1 个冲突 sourcemap，其余 2 个相同文件跳过，最后原子替换 `index.html`。未执行 Compose、未重启或重建任何容器，也无数据库迁移。
+- 写入前后只读门禁均为 `PROTECTED=0 EXEMPT=0 TOTAL=0 RUNNING=0`，未使用申明辉豁免。九个常驻容器均为 healthy、重启次数 0，且实例 ID、启动时间与写入前完全一致；Web 实例为 `96b031bd4134`，启动时间保持 `2026-12-23T19:36:41.55856171Z`。
+- 发布包 73 个文件与 Web 容器内对应文件逐一 SHA-256 一致；容器共有 142 个文件（保留原 73 个旧资源）。本机 `127.0.0.1:8080` 与局域网 `10.97.131.115:8080` 首页内容 SHA-256 均为 `ee9e6abbe02f538a4af10baa71d0e6e2d6868fa02a9344a3c4e93ec092bda860`，新提示词页资源 HTTP 200；API 健康返回 `status=ok`、`schema=ok:m301_0002`。
+- 回滚无需迁移：重新通过只读门禁后，用发布目录 `previous-index.html` 原子恢复 Web 当前挂载的 `index.html`，再用 `backup-current/assets/hls-CYX9ichZ.js.map` 恢复被覆盖的原 sourcemap；本轮新增的哈希资源可保留。恢复首页 SHA-256 应回到 `707c9bf09191e8c3a8e4f14dd8fa01b2daab24595948df35fda3d5abbfca09bb`。
+
+代码、离线回归与正式 Web 发布均完成；登录后的正式页面目视核对仍未执行，后续发布或回滚继续先过只读录制门禁。

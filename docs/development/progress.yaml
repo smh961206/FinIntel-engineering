@@ -1,4 +1,18 @@
-version: '2.38'
+version: '2.39'
+prompt_evidence_checklist_575bf5ae:
+  scope: M3-01、ADR-266。提示词页撤掉 PT-010 历史总结对照入口；评测历史收敛为发布证据清单，当前草稿显示证据齐备、评测中或尚缺类型，每条记录只保留状态、类型与阶段、版本对、真实或离线、时间、随发布提交标记及任务详情入口；完整 A/B 结果只在任务详情查看，任务详情不再跳回评测历史。后台历史总结接口、历史报告和数据库保留。
+  status: deployed
+  evidence: 提交 575bf5aedabd271e2e4d10705c739a42a9528ae6。修改 PromptReviewPanel、PromptsPage、TaskDetails、TasksPage、taskPresentation、prompts API、提示词测试与浏览器回归，删除 SummaryHistory 组件及专用封装并迁移 summaryStages 测试，新增 ADR-266 并同步 decisions、界面规范、backlog 与 M3-01 report。无 API、Worker、数据库、迁移、提示词发布、模型、供应商调用、任务或录制变更。
+  checks:
+    - apps/web 定向 Vitest：PromptsPage、PromptReviewTasks、summaryStages 共 3 个文件 14 项通过；TasksPage.test.tsx 单独复跑 42 项通过；覆盖无历史总结入口、证据摘要与紧凑行、不展开 A/B 原始输出、任务链接与证据标记、新建记录高亮、reviewTask 深链、任务详情完整结果及无回跳。
+    - 9 个改动前端文件 ESLint --max-warnings 0、Prettier 检查、pnpm api:check 与 Python AST 语法检查通过；全量 pnpm typecheck 仍被既有 ExternalServicesPage.test.tsx 与 ServiceRuntimeConfig.tsx 费用阶梯 tariff 类型错误阻塞，本次改动文件定向过滤无错误。扩围并行 Vitest 曾出现 3 项 5 秒等待超时，相关文件单跑与定向复跑全部通过，未计全量通过。
+    - 提交 575bf5ae 的隔离 Git worktree Vite 构建退出 0，生成 73 个静态文件，保留大包体积提示；38 个运行时文件与已跑浏览器回归的构建逐字节一致。无 Git 元数据归档首次构建因 Tailwind 扩大扫描产生偏大样式，已弃用且未发布。
+    - Chrome 保持沙箱、合成接口在 1440×900、1280×800、820×1024、390×844、320×700 五种宽度通过提示词页回归，覆盖证据摘要、紧凑任务行、真实 A/B 标记、旧双方输出不再展示及无横向溢出。
+    - 发布目录 data/releases/prompt-evidence-575bf5ae-20261224。只向 Web 当前挂载 summary-brief-da2a1917-20261224 的静态目录追加 69 个新哈希资源、替换 1 个同名 sourcemap、保留 2 个相同文件，最后原子替换 index.html；无 Compose 调用或容器重启。
+    - 写入前后只读门禁均为 PROTECTED=0 EXEMPT=0 TOTAL=0 RUNNING=0，未使用申明辉豁免。九个常驻容器均 healthy、重启 0，写入窗口内实例 ID、启动时间与重启数与基线一致；Web 实例 96b031bd4134，启动时间保持 2026-12-23T19:36:41.55856171Z。
+    - 发布包 73 个文件与容器内对应文件 SHA-256 逐一一致；容器保留原资源共 142 个文件。本机与局域网首页内容 SHA-256 均为 ee9e6abbe02f538a4af10baa71d0e6e2d6868fa02a9344a3c4e93ec092bda860，新提示词页资源 HTTP 200，API 健康返回 status=ok、schema=ok:m301_0002。
+  remaining: 代码、离线回归和正式 Web 发布已完成；登录后的正式页面仍待人工目视核对。未调用真实模型。全量 typecheck 仍受既有费用阶梯类型错误阻塞，扩围并行测试的 3 项等待超时已通过单独复跑排除，不记为全量通过。后续发布或回滚继续先执行只读录制保护门禁。
+  rollback: 重新通过只读门禁后，把 data/releases/prompt-evidence-575bf5ae-20261224/previous-index.html 原子恢复为 Web 当前挂载的 index.html，再用同目录 backup-current/assets/hls-CYX9ichZ.js.map 恢复被替换的原 sourcemap；保留本轮新增哈希资源即可，首页应恢复为 707c9bf09191e8c3a8e4f14dd8fa01b2daab24595948df35fda3d5abbfca09bb。无数据库迁移、提示词发布或历史数据改动。
 summary_stage_brief_handoff_da2a1917:
   scope: M1-07、ADR-265。正式下播总结等待或处理中且尚无正式报告时，以已校验实时主题组成下播速报并标明覆盖与可修订边界；正式稿发布后自动替换。live.summary 终态在任务事务内通知主 Worker，立即接续下一步，保留 30 秒兜底轮询，不改变模型、提示词、并发名额、费用、数据库或最终报告。
   status: deployed_pending_live_acceptance
