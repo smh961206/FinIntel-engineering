@@ -1,4 +1,14 @@
 version: '2.25'
+task_review_result_and_details_243:
+  scope: ADR-243。评测任务详情返回并展示已校验的 A/B 报告：通过/复核结论、基线/候选双方状态、模型、耗时、Token、费用和失败原因，原始输出默认收起并按侧展开。更多详情参考「模型与变量」使用默认宽 440px 右侧抽屉、20px 正文边距和独立描边卡片，按关联任务、执行过程、调用与版本排列并隐去技术信息；时间线、调用技术标识和冻结模板正文按需展开。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 fcf2079e 修改任务详情、任务追溯、任务评测前端与测试，扩展 TaskContext.review_detail 与 OpenAPI/生成类型，新增 TaskReviewResult.tsx 与 ADR-243；无数据库迁移。
+  checks:
+    - 后端 test_task_context.py、test_openapi_contract.py 共 12 项通过；Ruff、mypy、OpenAPI 3.1.1 校验、DTO 样本校验与运行时契约检查通过。新增集成测试覆盖列表不返回 review_detail、详情返回基线与候选输出，未在本次执行临时 PG17 集成环境。
+    - 前端 PromptReviewTasks.test.tsx、TaskTrace.test.tsx、TasksPage.test.tsx 共 52 项通过；pnpm lint、pnpm typecheck、api:check、改动文件 Prettier 与 git diff --check 通过。
+    - 合成 Chrome 对最终发布包在 320、390、768、1024、1280、1440 像素通过：评测通过结论、双方校验/耗时/Token/费用、输出按需展开、关联任务置顶、执行过程与调用版本卡片、时间线/技术标识/冻结模板按需交互、技术信息隐藏、Escape 焦点恢复及无横向溢出。目视核对 1440 与 390 像素默认态，卡片内边距 16px、间距 16px、正文左右 20px。
+    - 发布目录 data/releases/review-details-fcf2079e-20261223。逐目标只读门禁均为 0 个受保护对象、未使用申明辉豁免，RUNNING=0、held_usage=0；仅更新 API 与 Web。API 换为 d091308b3d96、Web 换为 521061c07ace，均 healthy、重启 0，API 运行容器确认 TaskContext 含 review_detail；Collector、Worker、两个批处理 Worker、Scheduler、auth-egress、DB 的容器 ID、启动时间与重启次数均未变。73 个静态文件与产物零差异，首页 200，API 健康返回 ok:m103_0002。
+  remaining: 已部署 API 与 Web，无数据库迁移；登录后的真实页面及历史任务刷新结果待用户验收。回滚前重新通过只读门禁，API 恢复 live-reliability-003e8503/snapshot 挂载、Web 恢复 task-more-13ff45a1-20261223/web-dist，并仅重建对应服务。
 task_more_details_groups_242:
   scope: ADR-242。任务「更多详情」保留右侧抽屉、无标签和无折叠，将六个同级分区收敛为执行过程、调用与版本、关联与技术三个信息组；仅三个信息组显示带图标的标题栏，组内时间线、调用、模型与版本、关联任务和技术详情的名称只保留读屏语义，全部明细继续直接展示。
   status: deployed_pending_live_acceptance
