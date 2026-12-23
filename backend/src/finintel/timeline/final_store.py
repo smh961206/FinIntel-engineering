@@ -28,7 +28,7 @@ from .revision import read_inputs
 from .summary_view import PROJECTION, summary_view
 from .transcript_final import WORKFLOW, ReplayReport, ready_coverage
 
-REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题"
+REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题（大主题 3 分钟归并）"
 LIVE_EXCERPT_HEADING = "逐字稿摘录（主题待重建）"
 FINAL_EXCERPT_HEADING = "逐字稿摘录"
 

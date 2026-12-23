@@ -33,6 +33,7 @@ from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerEx
 
 from . import edition
 from .delta import Batch, TimelineOperationError
+from .final_coalesce import coalesce_final_timeline
 from .final_store import (
     current,
     needs_final_timeline,
@@ -40,6 +41,7 @@ from .final_store import (
     rebuild_timeline,
     rebuild_timeline_entries,
 )
+from .final_policy import FINAL_TIMELINE_POLICY
 from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
@@ -67,6 +69,7 @@ from .transcript_final import (
 from .trigger import covers_increment
 
 KIND = "live.analysis"
+FINAL_TIMELINE_ASSEMBLY = f"final-{FINAL_TIMELINE_POLICY}"
 _ACTIVE_TASK_STATES = frozenset(
     {
         "PENDING",
@@ -469,7 +472,7 @@ class AnalysisHandler:
                 "digest": frozen.digest,
                 "page": 0,
                 "base": str(base) if base else None,
-                "assemble_timeline": "final-v1",
+                "assemble_timeline": FINAL_TIMELINE_ASSEMBLY,
             },
         )
         structured = edition.MARKER in frozen.summary.task.body
@@ -559,6 +562,7 @@ class AnalysisHandler:
                         and (task.input_manifest.get("semantic_inputs") or {}).get(
                             "assemble_timeline"
                         )
+                        == FINAL_TIMELINE_ASSEMBLY
                     ),
                     key=lambda task: (task.created_at, task.id),
                 )
@@ -769,7 +773,7 @@ class AnalysisHandler:
                 raise ValueError("最终时间轴汇编范围已失效")
             if await ready_coverage(db, session, lock=True) != plan.frozen.coverage:
                 raise ValueError("最终时间轴覆盖已变化")
-            entries = tuple(entry for page in plan.finals for entry in page["entries"])
+            entries = coalesce_final_timeline(plan.frozen.coverage, plan.finals)
             version = await rebuild_timeline_entries(
                 db,
                 plan.frozen.coverage,

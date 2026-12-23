@@ -45,6 +45,7 @@ from finintel.live_policy import CREATOR_PREFIX
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.analysis import AnalysisHandler
+from finintel.timeline.final_coalesce import coalesce_final_timeline
 from finintel.timeline.final_store import current
 from finintel.timeline.hierarchy import next_node, node_count
 from finintel.timeline.live_window import next_window
@@ -458,8 +459,13 @@ async def automatic_report(
                 await execute(False)
                 assembled = await client.get(path.replace("live-summary", "timeline"))
                 assert assembled.status_code == 200
-                assert [entry["heading"] for entry in assembled.json()["entries"]] == [
-                    entry["heading"] for page in finals for entry in page["entries"]
+                expected_entries = coalesce_final_timeline(coverage, finals)
+                assert [
+                    (entry["heading"], entry["summary"], entry["anchor_ids"])
+                    for entry in assembled.json()["entries"]
+                ] == [
+                    (entry["heading"], entry["summary"], entry["anchor_refs"])
+                    for entry in expected_entries
                 ]
                 assert (await client.get(path)).status_code == 204
             if truncate:
@@ -532,7 +538,7 @@ async def automatic_report(
                 timeline = (await client.get(path.replace("live-summary", "timeline"))).json()
                 assert timeline["version_id"] == assembled.json()["version_id"]
                 assert [e["heading"] for e in timeline["entries"]] == [
-                    e["heading"] for e in finals[0]["entries"]
+                    e["heading"] for e in expected_entries
                 ]
                 return
             saved: list[dict[str, Any]] = []
@@ -612,7 +618,7 @@ async def automatic_report(
                 final_timeline = (await client.get(path.replace("live-summary", "timeline"))).json()
                 assert final_timeline["version_id"] == assembled.json()["version_id"]
                 assert [entry["heading"] for entry in final_timeline["entries"]] == [
-                    entry["heading"] for page in finals for entry in page["entries"]
+                    entry["heading"] for entry in expected_entries
                 ]
             async with database.session() as db:
                 doc, head = await current(db, session, coverage.content_id)

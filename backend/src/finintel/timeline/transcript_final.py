@@ -20,6 +20,7 @@ from finintel.db.models import RecordingRun, Task
 from finintel.live_health import unfinished_text_task_clause
 
 from .coverage import Coverage, Line, read_coverage
+from .final_coalesce import coalesce_final_timeline
 from .partial_report import WAIT
 
 WORKFLOW = "transcript_final_v1"
@@ -369,7 +370,7 @@ async def assemble_report(
     versions = {
         s.template.code: tuple(v.id for v in s.versions) for s in (frozen.rebuild, frozen.summary)
     }
-    entries = [entry for page in finals for entry in page["entries"]]
+    entries = list(coalesce_final_timeline(coverage, finals))
     notes = [note for page in finals for note in page["coverage_notes"]]
     limits = ["仅据逐字稿整理，未核验博主陈述，未分析画面。"]
     if coverage.partial:
