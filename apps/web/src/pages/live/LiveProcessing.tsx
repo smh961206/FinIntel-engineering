@@ -563,10 +563,8 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
     >
       <DialogTrigger asChild>
         <Button
-          title={
-            active ? "本场直播 AI 处理进行中，查看进度和覆盖率" : "查看本场直播 AI 处理进度和覆盖率"
-          }
-          aria-label="直播 AI 处理进度"
+          title={active ? "本场 AI 处理进行中，查看进度和覆盖率" : "查看 AI 处理进度和覆盖率"}
+          aria-label="AI 处理进度"
           className="relative @max-[36rem]:size-8 @max-[36rem]:px-0"
         >
           {active ? (
@@ -579,7 +577,7 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
           ) : (
             <ListChecks aria-hidden />
           )}
-          <span className="@max-[36rem]:sr-only">直播 AI 处理进度</span>
+          <span className="@max-[36rem]:sr-only">AI 处理进度</span>
           {error && !seenError && (
             <span
               aria-hidden
@@ -591,9 +589,9 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
       </DialogTrigger>
       <DialogContent variant="large">
         <DialogHeader>
-          <DialogTitle icon={ListChecks}>直播 AI 处理进度</DialogTitle>
+          <DialogTitle icon={ListChecks}>AI 处理进度</DialogTitle>
           <DialogDescription>
-            按业务阶段查看本场直播 AI 处理状态、失败分片和已登记覆盖率。
+            按业务阶段查看本场 AI 处理状态、失败分片和已登记覆盖率。
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">

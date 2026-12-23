@@ -12,7 +12,7 @@ from test_web_optimizations import fixture_state
 WEB = Path(__file__).resolve().parents[1]
 BUNDLE = Path(os.environ.get("FININTEL_UI_BUNDLE", WEB / "dist")).resolve()
 SHOTS = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
-LABEL = "直播 AI 处理进度"
+LABEL = "AI 处理进度"
 ORIGIN = "https://live-label.invalid"
 
 state = fixture_state()
@@ -96,7 +96,7 @@ def verify(browser, width: int, height: int, errors: list[str]) -> None:
     expect(diagnostic).to_be_visible()
     expect(processing).to_be_visible()
     expect(processing).to_have_attribute(
-        "title", "本场直播 AI 处理进行中，查看进度和覆盖率"
+        "title", "本场 AI 处理进行中，查看进度和覆盖率"
     )
     label_box = processing.get_by_text(LABEL, exact=True).bounding_box()
     processing_box = processing.bounding_box()
@@ -139,7 +139,7 @@ def verify(browser, width: int, height: int, errors: list[str]) -> None:
     processing.click()
     dialog = page.get_by_role("dialog", name=LABEL, exact=True)
     expect(dialog).to_be_visible()
-    expect(dialog).to_contain_text("按业务阶段查看本场直播 AI 处理状态")
+    expect(dialog).to_contain_text("按业务阶段查看本场 AI 处理状态")
     page.keyboard.press("Escape")
     expect(processing).to_be_focused()
     diagnostic.click()

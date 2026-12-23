@@ -1596,9 +1596,9 @@ it("录制诊断与处理进度同为页头按钮，分别打开录制核验和�
   const header = diagnostics.closest("header");
   expect(header).not.toBeNull();
   const processing = within(header as HTMLElement).getByRole("button", {
-    name: "直播 AI 处理进度",
+    name: "AI 处理进度",
   });
-  expect(processing).toHaveTextContent("直播 AI 处理进度");
+  expect(processing).toHaveTextContent("AI 处理进度");
   expect(diagnostics).toHaveClass("h-9", "px-3", "text-sm");
   expect(processing).toHaveClass("h-9", "px-3", "text-sm");
   expect(
@@ -1613,7 +1613,7 @@ it("录制诊断与处理进度同为页头按钮，分别打开录制核验和�
   expect(screen.getByRole("dialog", { name: "录制诊断" })).toHaveTextContent("暂无已确认缺口");
   await userEvent.setup().keyboard("{Escape}");
   await userEvent.setup().click(processing);
-  expect(screen.getByRole("dialog", { name: "直播 AI 处理进度" })).toHaveTextContent("直播转写");
+  expect(screen.getByRole("dialog", { name: "AI 处理进度" })).toHaveTextContent("直播转写");
 });
 
 it("录制诊断在核验进行中显示加载，异常红点打开后消失", async () => {
@@ -1924,7 +1924,7 @@ it("处理进度分开显示历史异常和失败分片，不再提供单独重�
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
   expect(await screen.findByText(first.text)).toBeVisible();
-  const trigger = await screen.findByRole("button", { name: "直播 AI 处理进度" });
+  const trigger = await screen.findByRole("button", { name: "AI 处理进度" });
   expect(trigger.querySelector("[data-testid=processing-error]")).not.toBeNull();
   await user.click(trigger);
   expect(trigger.querySelector("[data-testid=processing-error]")).toBeNull();
@@ -2020,7 +2020,7 @@ it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {
   render(<App />);
   expect(await screen.findByText(first.text)).toBeVisible();
   expect(screen.queryByText("校对失败记录（2 项）")).toBeNull();
-  const trigger = screen.getByRole("button", { name: "直播 AI 处理进度" });
+  const trigger = screen.getByRole("button", { name: "AI 处理进度" });
   expect(trigger.querySelector("[data-testid=processing-error]")).not.toBeNull();
   await user.click(trigger);
   expect(trigger.querySelector("[data-testid=processing-error]")).toBeNull();
@@ -2101,7 +2101,7 @@ it("本场任务处理中时处理进度按钮显示加载，卡片随新任务�
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
   expect(await screen.findByText(first.text)).toBeVisible();
-  const trigger = screen.getByRole("button", { name: "直播 AI 处理进度" });
+  const trigger = screen.getByRole("button", { name: "AI 处理进度" });
   expect(trigger.querySelector("[data-testid=processing-active]")).not.toBeNull();
   expect(trigger).toBeEnabled();
   await user.click(trigger);
@@ -2115,12 +2115,12 @@ it("本场任务处理中时处理进度按钮显示加载，卡片随新任务�
     () =>
       expect(
         screen
-          .getByRole("button", { name: "直播 AI 处理进度" })
+          .getByRole("button", { name: "AI 处理进度" })
           .querySelector("[data-testid=processing-active]"),
       ).toBeNull(),
     { timeout: 8000 },
   );
-  await user.click(screen.getByRole("button", { name: "直播 AI 处理进度" }));
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
   const updated = within(await screen.findByRole("dialog"));
   expect(updated.queryByText("直播转写处理中，另有 2 项等待处理")).toBeNull();
   expect(updated.queryByText("逐字稿校对等待处理")).toBeNull();
@@ -2177,8 +2177,8 @@ it("处理进度按六个业务阶段展示最终时间轴与下播整场总结�
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
   expect(await screen.findByText(first.text)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "直播 AI 处理进度" }));
-  const modal = within(await screen.findByRole("dialog", { name: "直播 AI 处理进度" }));
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const modal = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
   const list = modal.getByRole("list", { name: "本场任务状态" });
   expect(
     Array.from(list.querySelectorAll(":scope > li strong")).map((el) => el.textContent),
@@ -2243,8 +2243,8 @@ it("处理进度默认折叠失败分片，可展开查看全部并收起", asyn
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
   expect(await screen.findByText(first.text)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "直播 AI 处理进度" }));
-  const modal = within(await screen.findByRole("dialog", { name: "直播 AI 处理进度" }));
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const modal = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
   expect(modal.getAllByRole("link", { name: /^分片 #/ })).toHaveLength(3);
   expect(modal.queryByRole("link", { name: "分片 #4" })).toBeNull();
   await user.click(modal.getByRole("button", { name: "展开其余 2 项失败" }));
