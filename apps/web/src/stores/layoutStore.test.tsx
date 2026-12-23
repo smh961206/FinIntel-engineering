@@ -2,7 +2,7 @@ import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ThemeController } from "../components/themeController";
-import { openedTabPath, useLayoutStore } from "./layoutStore";
+import { openedTabPath, tabPathAfterClosingActive, useLayoutStore } from "./layoutStore";
 
 describe("layout preferences", () => {
   it("keeps one tab per primary page and one unique tab per detail content ID", () => {
@@ -29,7 +29,7 @@ describe("layout preferences", () => {
       { path: "/tasks/task-2", title: "任务中心" },
     ]);
     const persisted = JSON.parse(window.localStorage.getItem("finintel-layout-v1") ?? "{}") as {
-      state?: { sidebarCollapsed?: boolean; tabs?: unknown[] };
+      state?: { sidebarCollapsed?: boolean; tabs?: unknown[]; tabHistory?: unknown[] };
     };
     expect(persisted.state?.sidebarCollapsed).toBe(true);
     expect(persisted.state?.tabs).toHaveLength(4);
@@ -37,6 +37,7 @@ describe("layout preferences", () => {
       path: "/tasks?state=WAITING_AUTH",
       title: "任务中心",
     });
+    expect(persisted.state?.tabHistory).toEqual(["/tasks/task-2", "/tasks/task-1", "/tasks"]);
     expect(openedTabPath("/tasks")).toBe("/tasks?state=WAITING_AUTH");
     expect(persisted.state).toMatchObject({ taskStateFilter: "" });
   });
@@ -111,6 +112,105 @@ describe("layout preferences", () => {
 
     useLayoutStore.getState().closeAllTabs();
     expect(useLayoutStore.getState().tabs).toEqual([{ path: "/", title: "总览" }]);
+  });
+
+  it("keeps activation history independent from tab order and prunes closed tabs", () => {
+    useLayoutStore.setState({
+      tabs: [{ path: "/", title: "总览" }],
+      tabHistory: [],
+    });
+    const { openTab, closeTab, closeOtherTabs, closeAllTabs } = useLayoutStore.getState();
+
+    openTab({ path: "/live", title: "实时直播" });
+    openTab({ path: "/tasks", title: "任务中心" });
+    openTab({ path: "/contents", title: "内容中心" });
+    openTab({ path: "/tasks?state=SUCCESS", title: "任务中心" });
+    expect(useLayoutStore.getState().tabHistory).toEqual(["/tasks", "/contents", "/live"]);
+
+    closeTab("/contents");
+    expect(useLayoutStore.getState().tabHistory).toEqual(["/tasks", "/live"]);
+    openTab({ path: "/", title: "总览" });
+    closeTab("/live");
+    expect(useLayoutStore.getState().tabHistory).toEqual(["/", "/tasks"]);
+
+    closeOtherTabs("/tasks");
+    expect(useLayoutStore.getState().tabHistory).toEqual(["/", "/tasks"]);
+    closeAllTabs();
+    expect(useLayoutStore.getState().tabHistory).toEqual([]);
+  });
+
+  it("returns to the latest surviving tab, then the rightmost tab, then the overview", () => {
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/contents", title: "内容中心" },
+        { path: "/tasks", title: "任务中心" },
+        { path: "/live", title: "实时直播" },
+        { path: "/reports", title: "报告中心" },
+      ],
+      tabHistory: ["/tasks", "/contents"],
+    });
+    const { closeTab } = useLayoutStore.getState();
+
+    closeTab("/tasks");
+    expect(tabPathAfterClosingActive()).toBe("/contents");
+    closeTab("/contents");
+    expect(tabPathAfterClosingActive()).toBe("/reports");
+    closeTab("/reports");
+    expect(tabPathAfterClosingActive()).toBe("/live");
+    closeTab("/live");
+    expect(tabPathAfterClosingActive()).toBe("/");
+  });
+
+  it("sanitizes persisted activation history against restored tabs", async () => {
+    window.localStorage.setItem(
+      "finintel-layout-v1",
+      JSON.stringify({
+        state: {
+          tabs: [
+            { path: "/", title: "总览" },
+            { path: "/contents", title: "内容中心" },
+            { path: "/tasks?state=SUCCESS", title: "任务中心" },
+          ],
+          tabHistory: ["/tasks?ignored=query", "/missing", "/tasks", "/contents", 7, "/contents"],
+        },
+        version: 0,
+      }),
+    );
+
+    await useLayoutStore.persist.rehydrate();
+
+    expect(useLayoutStore.getState().tabHistory).toEqual(["/tasks", "/contents"]);
+  });
+
+  it("inserts each new tab directly after the tab it was opened from", () => {
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/contents", title: "内容中心" },
+        { path: "/tasks", title: "任务中心" },
+        { path: "/live", title: "实时直播" },
+      ],
+      tabHistory: ["/contents"],
+    });
+    const { openTab } = useLayoutStore.getState();
+
+    openTab({ path: "/contents/detail", title: "内容详情" });
+    openTab({ path: "/tasks/7", title: "任务详情" });
+
+    expect(useLayoutStore.getState().tabs.map((tab) => tab.path)).toEqual([
+      "/",
+      "/contents",
+      "/contents/detail",
+      "/tasks/7",
+      "/tasks",
+      "/live",
+    ]);
+    expect(useLayoutStore.getState().tabHistory).toEqual([
+      "/tasks/7",
+      "/contents/detail",
+      "/contents",
+    ]);
   });
 
   it("moves tabs in both directions and restores the saved order by route identity", async () => {

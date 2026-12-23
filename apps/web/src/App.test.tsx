@@ -597,7 +597,7 @@ describe("application shell", () => {
   });
 
   it.each(["关闭按钮", "右键菜单", "Delete"])(
-    "%s 关闭当前标签后选中左侧标签并保留查询参数",
+    "%s 关闭当前标签后回到最近访问的标签并保留查询参数",
     async (method) => {
       const user = userEvent.setup();
       useLayoutStore.setState({
@@ -608,9 +608,11 @@ describe("application shell", () => {
           { path: "/live", title: "实时直播" },
         ],
       });
-      window.history.replaceState({}, "", "/contents");
+      window.history.replaceState({}, "", "/tasks?state=SUCCESS");
       render(<App />);
       const tabs = within(await screen.findByRole("tablist", { name: "应用标签页" }));
+      await user.click(tabs.getByRole("tab", { name: "内容中心" }));
+      await waitFor(() => expect(window.location.pathname).toBe("/contents"));
       const current = tabs.getByRole("tab", { name: "内容中心" });
       if (method === "关闭按钮") {
         await user.click(tabs.getByRole("button", { name: "关闭 内容中心" }));
@@ -648,7 +650,37 @@ describe("application shell", () => {
     expect(screen.queryByRole("tab", { name: "观点追踪" })).not.toBeInTheDocument();
   });
 
-  it("关闭后台标签不切页，关闭最左侧普通标签优先选右侧，最后才回总览", async () => {
+  it("关闭当前标签优先回最近访问，历史为空时选最后一个，最后才回总览", async () => {
+    const user = userEvent.setup();
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/contents", title: "内容中心" },
+        { path: "/tasks", title: "任务中心" },
+        { path: "/live", title: "实时直播" },
+        { path: "/reports", title: "报告中心" },
+      ],
+    });
+    window.history.replaceState({}, "", "/contents");
+    render(<App />);
+    const tabs = within(await screen.findByRole("tablist", { name: "应用标签页" }));
+    await user.click(tabs.getByRole("tab", { name: "实时直播" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/live"));
+    await user.click(tabs.getByRole("tab", { name: "任务中心" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/tasks"));
+    await user.click(tabs.getByRole("button", { name: "关闭 任务中心" }));
+    expect(window.location.pathname).toBe("/live");
+
+    await user.click(tabs.getByRole("button", { name: "关闭 内容中心" }));
+    expect(window.location.pathname).toBe("/live");
+    await user.click(tabs.getByRole("button", { name: "关闭 实时直播" }));
+    expect(window.location.pathname).toBe("/reports");
+    await user.click(tabs.getByRole("button", { name: "关闭 报告中心" }));
+    expect(window.location.pathname).toBe("/");
+    expect(tabs.getAllByRole("tab")).toHaveLength(1);
+  });
+
+  it("从当前标签打开新页面时把新标签插在它的后面", async () => {
     const user = userEvent.setup();
     useLayoutStore.setState({
       tabs: [
@@ -660,14 +692,18 @@ describe("application shell", () => {
     });
     window.history.replaceState({}, "", "/contents");
     render(<App />);
-    const tabs = within(await screen.findByRole("tablist", { name: "应用标签页" }));
-    await user.click(tabs.getByRole("button", { name: "关闭 实时直播" }));
-    expect(window.location.pathname).toBe("/contents");
-    await user.click(tabs.getByRole("button", { name: "关闭 内容中心" }));
-    expect(window.location.pathname).toBe("/tasks");
-    await user.click(tabs.getByRole("button", { name: "关闭 任务中心" }));
-    expect(window.location.pathname).toBe("/");
-    expect(tabs.getAllByRole("tab")).toHaveLength(1);
+    const nav = within(await screen.findByRole("navigation", { name: "主导航" }));
+    const tabs = within(screen.getByRole("tablist", { name: "应用标签页" }));
+    const names = () => tabs.getAllByRole("tab").map((tab) => tab.textContent);
+
+    await user.click(nav.getByRole("button", { name: "情报中心" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/intelligence"));
+    expect(names()).toEqual(["总览", "内容中心", "情报中心", "任务中心", "实时直播"]);
+
+    await user.click(nav.getByRole("button", { name: "财经研究" }));
+    await user.click(nav.getByRole("button", { name: "观点追踪" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/views"));
+    expect(names()).toEqual(["总览", "内容中心", "情报中心", "观点追踪", "任务中心", "实时直播"]);
   });
 
   it("状态栏任务和今日入账进入对应页面", async () => {

@@ -45,6 +45,7 @@ import { useSseCoordinator } from "../sse/SseCoordinator";
 import {
   openedTabPath,
   tabIdentity,
+  tabPathAfterClosingActive,
   useLayoutStore,
   type AppTab,
   type ThemePreference,
@@ -460,9 +461,8 @@ function AppTabs() {
       focusTab(activePath);
       return;
     }
-    // 总览固定在首位，关闭第一个普通标签时优先选择右侧的普通标签。
-    const neighbor = index > 1 ? tabs[index - 1] : tabs[index + 1];
-    const path = neighbor?.path ?? "/";
+    // 最近访问历史与标签栏顺序独立；历史中的标签都已关闭时才取最右侧普通标签。
+    const path = tabPathAfterClosingActive();
     void navigate(path);
     focusTab(path);
   }

@@ -22,6 +22,8 @@ interface LayoutState {
   mobileNavigationOpen: boolean;
   theme: ThemePreference;
   tabs: AppTab[];
+  /** 最近激活的标签身份，最新一项在前；用于新标签定位和关闭当前标签后的回退。 */
+  tabHistory: string[];
   taskStateFilter: string;
   viewStates: Record<string, TabViewState>;
   setSidebarCollapsed: (collapsed: boolean) => void;
@@ -87,6 +89,24 @@ function normalizeTabs(tabs: readonly AppTab[]): AppTab[] {
   return result;
 }
 
+function normalizeTabHistory(value: unknown, tabs: readonly AppTab[]): string[] {
+  if (!Array.isArray(value)) return [];
+  const available = new Set(tabs.map((tab) => tabIdentity(tab.path)));
+  const seen = new Set<string>();
+  return value.flatMap((item) => {
+    if (typeof item !== "string" || !item.startsWith("/") || item.startsWith("//")) return [];
+    const identity = tabIdentity(item);
+    if (!available.has(identity) || seen.has(identity)) return [];
+    seen.add(identity);
+    return [identity];
+  });
+}
+
+function rememberTab(history: readonly string[], path: string): string[] {
+  const identity = tabIdentity(path);
+  return [identity, ...history.filter((item) => item !== identity)];
+}
+
 function normalizeViewStates(value: unknown): Record<string, TabViewState> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   const result: Record<string, TabViewState> = {};
@@ -120,6 +140,7 @@ export const useLayoutStore = create<LayoutState>()(
       mobileNavigationOpen: false,
       theme: "system",
       tabs: [homeTab],
+      tabHistory: [],
       taskStateFilter: "",
       viewStates: {},
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
@@ -151,21 +172,29 @@ export const useLayoutStore = create<LayoutState>()(
       openTab: (tab) =>
         set((state) => {
           const tabs = normalizeTabs(state.tabs);
+          const currentHistory = normalizeTabHistory(state.tabHistory, tabs);
           const key = tabIdentity(tab.path);
+          const tabHistory = rememberTab(currentHistory, key);
           if (key === "/") {
-            return { tabs };
+            return { tabs, tabHistory };
           }
           const existing = tabs.find((candidate) => tabIdentity(candidate.path) === key);
           if (existing !== undefined) {
             return existing.path === tab.path && existing.title === tab.title
-              ? { tabs }
+              ? { tabs, tabHistory }
               : {
                   tabs: tabs.map((candidate) =>
                     tabIdentity(candidate.path) === key ? tab : candidate,
                   ),
+                  tabHistory,
                 };
           }
-          return { tabs: [...tabs, tab] };
+          const afterCurrent = currentHistory.length
+            ? tabs.findIndex((candidate) => tabIdentity(candidate.path) === currentHistory[0])
+            : tabs.length - 1;
+          const nextTabs = [...tabs];
+          nextTabs.splice(afterCurrent + 1, 0, tab);
+          return { tabs: nextTabs, tabHistory };
         }),
       moveTab: (path, targetPath, side) =>
         set((state) => {
@@ -181,20 +210,22 @@ export const useLayoutStore = create<LayoutState>()(
           return { tabs };
         }),
       closeTab: (path) =>
-        set((state) => ({
-          tabs: normalizeTabs(
+        set((state) => {
+          const tabs = normalizeTabs(
             tabIdentity(path) === "/"
               ? state.tabs
               : state.tabs.filter((tab) => tabIdentity(tab.path) !== tabIdentity(path)),
-          ),
-        })),
+          );
+          return { tabs, tabHistory: normalizeTabHistory(state.tabHistory, tabs) };
+        }),
       closeOtherTabs: (path) =>
-        set((state) => ({
-          tabs: normalizeTabs(
+        set((state) => {
+          const tabs = normalizeTabs(
             state.tabs.filter((tab) => tabIdentity(tab.path) === tabIdentity(path)),
-          ),
-        })),
-      closeAllTabs: () => set({ tabs: [homeTab] }),
+          );
+          return { tabs, tabHistory: normalizeTabHistory(state.tabHistory, tabs) };
+        }),
+      closeAllTabs: () => set({ tabs: [homeTab], tabHistory: [] }),
     }),
     {
       name: "finintel-layout-v1",
@@ -206,10 +237,12 @@ export const useLayoutStore = create<LayoutState>()(
             | "sidebarCollapsed"
             | "theme"
             | "taskStateFilter"
+            | "tabHistory"
             | "tabs"
             | "viewStates"
           >
         >;
+        const tabs = normalizeTabs(stringTabs(persisted.tabs));
         return {
           ...currentState,
           expandedGroups: persisted.expandedGroups ?? {},
@@ -220,7 +253,8 @@ export const useLayoutStore = create<LayoutState>()(
           ...(persisted.taskStateFilter === undefined
             ? {}
             : { taskStateFilter: persisted.taskStateFilter }),
-          tabs: normalizeTabs(stringTabs(persisted.tabs)),
+          tabs,
+          tabHistory: normalizeTabHistory(persisted.tabHistory, tabs),
           viewStates: normalizeViewStates(persisted.viewStates),
         };
       },
@@ -230,6 +264,7 @@ export const useLayoutStore = create<LayoutState>()(
         theme: state.theme,
         taskStateFilter: state.taskStateFilter,
         tabs: normalizeTabs(state.tabs),
+        tabHistory: normalizeTabHistory(state.tabHistory, normalizeTabs(state.tabs)),
         viewStates: state.viewStates,
       }),
     },
@@ -241,4 +276,14 @@ export function openedTabPath(path: string): string {
   return (
     useLayoutStore.getState().tabs.find((tab) => tabIdentity(tab.path) === identity)?.path ?? path
   );
+}
+
+/** 关闭当前标签后调用：优先回到仍存在的最近标签，否则选择最右侧普通标签。 */
+export function tabPathAfterClosingActive(): string {
+  const { tabs, tabHistory } = useLayoutStore.getState();
+  for (const identity of tabHistory) {
+    const tab = tabs.find((candidate) => tabIdentity(candidate.path) === identity);
+    if (tab) return tab.path;
+  }
+  return [...tabs].reverse().find((tab) => tabIdentity(tab.path) !== "/")?.path ?? "/";
 }

@@ -65,6 +65,7 @@ afterEach(() => {
     mobileNavigationOpen: false,
     theme: "system",
     tabs: [{ path: "/", title: "总览" }],
+    tabHistory: [],
     taskStateFilter: "",
     viewStates: {},
   });
