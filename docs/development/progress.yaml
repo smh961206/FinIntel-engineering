@@ -1,4 +1,16 @@
 version: '2.37'
+prompt_review_layout_and_billing_filters_597a8804:
+  scope: M3-01、费用调用记录筛选。提示词工程把评测操作与历史分开，新建评测位于评测与发布顶部，评测历史独立页签，PT-010 历史结果移入历史并改名“历史总结对照”；费用调用记录不再列出不产生费用的“提示词样本回放”，其付费提示词评测类型继续保留，任务中心保留全部类型。
+  status: deployed
+  evidence: 提交 597a8804。修改 PromptReviewPanel、PromptsPage、SummaryHistory、taskPresentation、BillingPage、对应测试与浏览器脚本，并记录到 M3-01 report。仅 Web 静态产物变化，无 API、Worker、数据库、迁移、供应商、提示词发布、任务或录制变更。
+  checks:
+    - apps/web 定向 Vitest：PromptsPage、SummaryHistory、PromptReviewTasks、TasksPage、BillingPage 共 57 项通过；目标文件 ESLint、Prettier 与 git diff --check 通过。全量 typecheck 被工作区另一组未纳入提交的费用阶梯配置类型改动阻塞，未计通过。
+    - 独立 Vite 构建退出 0，生成 73 个静态文件。Chrome 保持沙箱，以合成接口在 1440×900、1280×800、820×1024、390×844、320×700 五种宽度通过草稿、评测、历史、发布确认、标签关闭和费用筛选回归。
+    - 发布目录 data/releases/prompt-review-layout-597a8804-20261224，从提交干净归档构建。首次切换被并行 Web 发布替换，证据保留在 attempt1/，未计为生效发布。
+    - 最终切换前与切换后只读门禁均为 PROTECTED=0、EXEMPT=0，未使用申明辉豁免；只向 Web 当前挂载原子发布静态资源，未执行 Compose 或重启任何容器。最终九个常驻服务 healthy、重启 0；写入窗口内所有非目标服务实例、启动时间和重启数未变。
+    - Web 73 个新静态文件在发布目录、挂载目录和容器内 SHA-256 全部一致；本机线上首页、容器首页与构建产物哈希均为 caf89355…，Web 与 API 健康接口 HTTP 200，API 返回 status=ok、schema=ok:m301_0002。未登录后的正式页面目视验收与真实模型调用不在本轮范围。
+  remaining: 代码、离线回归和 Web 发布验收已完成；正式登录后页面仍待人工目视核对。后续任何回滚或再次发布继续先执行只读录制保护门禁。
+  rollback: 重新通过只读门禁后，把 data/releases/prompt-review-layout-597a8804-20261224/previous-index.html 原子恢复为 Web 当前挂载的 index.html，并从 backup-current/ 恢复被同名覆盖的旧 sourcemap；保留新增哈希资源，无数据库迁移或容器重启。
 empty_asr_terminal_coverage_259:
   scope: M1-04、M1-07、ADR-259。空识别经增益恢复仍为空时不再当作静音证据；直播转写覆盖只统计非空正文；自动文字任务终态后没有可用逐字稿时，总结进入 UNAVAILABLE 并停止转圈，逐字稿与时间轴显示同一输入终态。部分正文仍继续生成带缺口报告，不追加第三次付费识别。
   status: deployed
