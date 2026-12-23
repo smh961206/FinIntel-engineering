@@ -206,6 +206,63 @@ def test_prediction_review_conflicts_with_deterministic_program_outcome() -> Non
         )
 
 
+def test_live_summary_semantics_participate_in_model_repair() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-010",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 1, 1, tzinfo=UTC),
+        knowledge_cutoff=None,
+        payload={
+            "timeline": [
+                {"heading": "甲", "summary": "第一段", "anchor_refs": ["a1"]},
+                {"heading": "乙", "summary": "第二段", "anchor_refs": ["a2"]},
+            ]
+        },
+        anchors=(
+            PromptAnchor(ref="a1", text="第一段原文", location={}),
+            PromptAnchor(ref="a2", text="第二段原文", location={}),
+        ),
+    )
+    output = {
+        "title": "主题",
+        "brief": "概述",
+        "brief_anchor_refs": ["a1"],
+        "brief_evidence_refs": [],
+        "sections": [
+            {
+                "heading": "甲",
+                "text": "第一段概括",
+                "kind": "creator_statement",
+                "anchor_refs": ["a1"],
+                "evidence_refs": [],
+            }
+        ],
+        "limitations": [],
+    }
+    with pytest.raises(SemanticValidationError, match="uncited_timeline"):
+        validator().semantic(
+            "PT-010",
+            output,
+            SemanticContext(envelope=envelope, base_version_ref=None, approvals=approvals()),
+            schema_path="schemas/ai/report.schema.json",
+        )
+    output["sections"].append(
+        {
+            "heading": "乙",
+            "text": "第二段概括",
+            "kind": "creator_statement",
+            "anchor_refs": ["a2"],
+            "evidence_refs": [],
+        }
+    )
+    validator().semantic(
+        "PT-010",
+        output,
+        SemanticContext(envelope=envelope, base_version_ref=None, approvals=approvals()),
+        schema_path="schemas/ai/report.schema.json",
+    )
+
+
 def test_research_plan_rejects_unregistered_tool() -> None:
     envelope = PromptEnvelope(
         task_code="PT-023",

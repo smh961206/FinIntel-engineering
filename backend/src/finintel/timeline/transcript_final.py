@@ -168,12 +168,18 @@ class FrozenInput:
     digest: str
 
 
-async def freeze_report(stack: AIStack, session_id: UUID) -> FrozenInput:
+async def freeze_report(
+    stack: AIStack,
+    session_id: UUID,
+    *,
+    rebuild: PromptSnapshot | None = None,
+    summary: PromptSnapshot | None = None,
+) -> FrozenInput:
     async with stack.runtime.database.session() as db:
         coverage = await ready_coverage(db, session_id)
     windows(coverage)
-    rebuild = await stack.prompts.published_snapshot("PT-004")
-    summary = await stack.prompts.published_snapshot("PT-010")
+    rebuild = rebuild or await stack.prompts.published_snapshot("PT-004")
+    summary = summary or await stack.prompts.published_snapshot("PT-010")
     versions = {s.template.code: tuple(v.id for v in s.versions) for s in (rebuild, summary)}
     if versions["PT-004"][:2] != versions["PT-010"][:2]:
         raise ValueError("公共提示词版本已变化")

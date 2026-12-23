@@ -103,6 +103,8 @@ class OutputValidator:
             _validate_prediction_review(output, context, issues)
         elif task_code in {"PT-010", "PT-011", "PT-013", "PT-017", "PT-018", "PT-019"}:
             _validate_report_evidence(output, issues)
+            if task_code == "PT-010":
+                _validate_live_summary(output, context.envelope, issues)
         elif task_code in {"PT-020", "PT-021", "PT-022"}:
             _validate_answer_evidence(output, issues)
         elif task_code in {"PT-008", "PT-023"}:
@@ -641,6 +643,121 @@ def _validate_report_evidence(
                     message="verified fact requires evidence",
                 )
             )
+
+
+def _validate_live_summary(
+    output: dict[str, Any],
+    envelope: PromptEnvelope,
+    issues: list[ValidationIssue],
+) -> None:
+    """在模型运行内执行总结领域校验，使既有结构化修复轮次可以纠正输出。"""
+    sections = output.get("sections", [])
+    cited: set[str] = set()
+    for index, section in enumerate(sections):
+        if not isinstance(section, dict):
+            continue
+        refs = section.get("anchor_refs", [])
+        if section.get("kind") != "creator_statement" or section.get("evidence_refs"):
+            issues.append(
+                ValidationIssue(
+                    "transcript_only",
+                    f"sections.{index}",
+                    "逐字稿仅支持有原文依据的博主陈述，且 evidence_refs 必须为空",
+                )
+            )
+        if not isinstance(refs, list) or not refs:
+            issues.append(
+                ValidationIssue(
+                    "missing_anchor",
+                    f"sections.{index}.anchor_refs",
+                    "每个总结小节至少引用一条原文",
+                )
+            )
+        elif all(isinstance(ref, str) for ref in refs):
+            cited.update(refs)
+    if output.get("brief_evidence_refs") or not output.get("brief_anchor_refs"):
+        issues.append(
+            ValidationIssue(
+                "transcript_only",
+                "brief_anchor_refs",
+                "整场摘要必须回引逐字稿，brief_evidence_refs 必须为空",
+            )
+        )
+    if not sections:
+        issues.append(ValidationIssue("summary_sections", "sections", "整场总结至少包含一个主题"))
+
+    edition = envelope.payload.get("edition")
+    timeline = envelope.payload.get("timeline", [])
+    if not isinstance(timeline, list):
+        return
+    if edition is None:
+        for index, entry in enumerate(timeline):
+            if not isinstance(entry, dict):
+                continue
+            refs = entry.get("anchor_refs", [])
+            if isinstance(refs, list) and not cited.intersection(
+                ref for ref in refs if isinstance(ref, str)
+            ):
+                issues.append(
+                    ValidationIssue(
+                        "uncited_timeline",
+                        f"timeline.{index}",
+                        "存在未回查的主题，sections 必须覆盖每条 timeline 至少一个锚点",
+                    )
+                )
+        return
+
+    if edition not in ("综述", "补充", "详述"):
+        issues.append(ValidationIssue("summary_phase", "edition", "总结阶段无效"))
+        return
+    title = str(output.get("title", "")).strip()
+    banned = {
+        str(entry.get("summary", "")).strip() for entry in timeline if isinstance(entry, dict)
+    }
+    banned.update(anchor.text.strip() for anchor in envelope.anchors)
+    headings = {
+        str(entry.get("heading", "")).strip() for entry in timeline if isinstance(entry, dict)
+    }
+    if title in {"", "整场总结", "总结标题", "直播总结", "整场总结 · 分章汇编"} or str(
+        output.get("brief", "")
+    ).startswith("本场依次谈到"):
+        issues.append(ValidationIssue("summary_title", "title", "缺少主题归纳"))
+    seen: set[str] = set()
+    kinds: set[str] = set()
+    for index, section in enumerate(sections):
+        if not isinstance(section, dict):
+            continue
+        parts = [
+            part.strip() for part in str(section.get("heading", "")).replace("|", "｜").split("｜")
+        ]
+        text = str(section.get("text", "")).strip()
+        invalid = (
+            not all(parts)
+            or not text
+            or text in seen
+            or parts[-1] in headings
+            or text in banned
+            or "逐字稿摘录" in text
+            or (
+                edition == "综述"
+                and (len(parts) != 2 or parts[0] not in {"结论", "专题", "要点", "回应"})
+            )
+            or (edition == "补充" and (len(parts) != 2 or parts[0] not in {"要点", "回应"}))
+            or (edition == "详述" and (len(parts) != 3 or parts[0] != "详述"))
+        )
+        if invalid:
+            issues.append(
+                ValidationIssue(
+                    "summary_edition",
+                    f"sections.{index}",
+                    "专题格式错误或直接复述时间轴",
+                )
+            )
+        else:
+            kinds.add(parts[0])
+        seen.add(text)
+    if edition == "综述" and not {"结论", "专题"} <= kinds:
+        issues.append(ValidationIssue("summary_edition", "sections", "综述缺少核心结论或专题"))
 
 
 def _validate_answer_evidence(

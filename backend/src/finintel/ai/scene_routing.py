@@ -8,13 +8,14 @@ from finintel.ai.resources import PromptTemplateSpec
 
 ChatModel = Literal["flash", "pro"]
 SampleDigest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+MAX_ROUTE_OUTPUT_TOKENS = 8000
 
 
 class SceneRoute(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     model: ChatModel
     thinking: bool
-    max_tokens: int = Field(ge=1, le=2500)
+    max_tokens: int = Field(ge=1, le=MAX_ROUTE_OUTPUT_TOKENS)
     timeout_seconds: int = Field(ge=1, le=600)
     upgrade_chars: int = Field(ge=0, le=1000000)
     comparisons: dict[SampleDigest, Literal["flash", "pro", "tie"]] = Field(max_length=100)

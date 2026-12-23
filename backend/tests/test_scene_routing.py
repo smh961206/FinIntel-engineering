@@ -45,6 +45,33 @@ def test_scenes_and_upgrade() -> None:
     assert "routes" not in ServicePolicy().model_dump()
 
 
+def test_summary_route_and_provider_allow_approved_output_limit() -> None:
+    route = SceneRoute(
+        model="flash",
+        thinking=True,
+        max_tokens=8000,
+        timeout_seconds=180,
+        upgrade_chars=0,
+        comparisons={},
+    )
+    assert route.max_tokens == 8000
+    with pytest.raises(ValidationError):
+        SceneRoute.model_validate({**route.model_dump(), "max_tokens": 8001})
+    provider = DeepSeekCorrectionProvider(SecretStr("fixture"), _pilot())
+    from finintel.ai.models import ChatMessage, ChatRequest
+
+    request = ChatRequest(
+        request_key="summary-8000",
+        model_id="deepseek-flash",
+        messages=(ChatMessage(role="system", content="请返回 JSON。"),),
+        response_schema={},
+        max_output_tokens=8000,
+        timeout_seconds=180,
+    )
+    asyncio.run(provider.close())
+    assert provider.estimate_chat(request).currency == "CNY"
+
+
 def test_pro_independent_price() -> None:
     values = RuntimeServiceValues.model_validate(
         dict(

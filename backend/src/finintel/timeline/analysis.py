@@ -22,9 +22,11 @@ from finintel.db.models import (
     PlatformAccount,
     Task,
     TaskAttempt,
+    UsageLedger,
     UsageReservation,
 )
 from finintel.live_policy import authorized_session, monitoring_or_recovery
+from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
@@ -59,6 +61,16 @@ from .transcript_final import (
 from .trigger import covers_increment
 
 KIND = "live.analysis"
+
+
+def _version_ids(value: object) -> tuple[UUID, UUID, UUID] | None:
+    if not isinstance(value, list) or len(value) != 3:
+        return None
+    try:
+        left, middle, right = (UUID(str(item)) for item in value)
+    except ValueError:
+        return None
+    return left, middle, right
 
 
 async def eligible(
@@ -145,9 +157,10 @@ class Plan:
             mode=RunMode.PIPELINE,
             envelope=envelope,
             limits=AgentLimits(
-                max_rounds=2 if "edition" in payload else 1,
+                max_rounds=2 if code == "PT-010" else 1,
                 max_input_tokens=46000,
                 max_output_tokens=8000 if code == "PT-010" else 4000,
+                deadline_seconds=180 if code == "PT-010" else 90,
             ),
             approvals=NO_TOOLS,
             input_version_ids=tuple(sorted(versions)),
@@ -188,6 +201,93 @@ class AnalysisHandler:
             return None
         return content
 
+    async def report_snapshots(
+        self, session: UUID, content: UUID
+    ) -> tuple[PromptSnapshot, PromptSnapshot]:
+        """同一场总结沿用开始时的提示词版本，发布新版本不重启正在处理的计划。"""
+        pinned: tuple[tuple[UUID, UUID, UUID], tuple[UUID, UUID, UUID]] | None = None
+        async with self.stack.runtime.database.session() as db:
+            _, head = await current(db, session, content)
+            if head and isinstance(head.payload.get("prompt_versions"), dict):
+                versions = head.payload["prompt_versions"]
+                left = _version_ids(versions.get("PT-004"))
+                right = _version_ids(versions.get("PT-010"))
+                if left and right:
+                    pinned = left, right
+            if pinned is None:
+                records = list(
+                    await db.scalars(
+                        select(Task)
+                        .where(
+                            Task.content_id == content,
+                            Task.kind.in_(("live.summary", "live.analysis")),
+                            Task.workflow_key == WORKFLOW,
+                        )
+                        .order_by(Task.created_at.desc(), Task.id.desc())
+                        .limit(50)
+                    )
+                )
+                for record in records:
+                    value = record.input_manifest.get("report_prompt_versions")
+                    if isinstance(value, dict):
+                        left = _version_ids(value.get("PT-004"))
+                        right = _version_ids(value.get("PT-010"))
+                        if left and right:
+                            pinned = left, right
+                            break
+                if pinned is None:
+                    for record in records:
+                        spec = record.input_manifest.get("semantic_inputs") or {}
+                        digest = spec.get("digest") if isinstance(spec, dict) else None
+                        if not isinstance(digest, str):
+                            continue
+                        found: dict[str, tuple[UUID, UUID, UUID]] = {}
+                        for code in ("PT-004", "PT-010"):
+                            run = await db.scalar(
+                                select(AgentRun)
+                                .join(
+                                    TaskAttempt,
+                                    TaskAttempt.id == AgentRun.task_attempt_id,
+                                )
+                                .join(Task, Task.id == TaskAttempt.task_id)
+                                .where(
+                                    Task.content_id == content,
+                                    Task.workflow_key == WORKFLOW,
+                                    Task.input_manifest["semantic_inputs"]["digest"].astext
+                                    == digest,
+                                    AgentRun.agent_kind == code,
+                                )
+                                .order_by(AgentRun.created_at.desc())
+                                .limit(1)
+                            )
+                            ids = (
+                                run.input_manifest.get("prompt_version_ids")
+                                if run is not None
+                                else None
+                            )
+                            if isinstance(ids, list) and len(ids) == 3:
+                                parsed = _version_ids(ids)
+                                if parsed is not None:
+                                    found[code] = parsed
+                        if set(found) == {"PT-004", "PT-010"}:
+                            pinned = found["PT-004"], found["PT-010"]
+                            break
+        if pinned is not None:
+            try:
+                rebuild = await self.stack.prompts.historical_snapshot("PT-004", pinned[0])
+                summary = await self.stack.prompts.historical_snapshot("PT-010", pinned[1])
+                if (
+                    rebuild.global_layer.id == summary.global_layer.id
+                    and rebuild.finance_layer.id == summary.finance_layer.id
+                ):
+                    return rebuild, summary
+            except (KeyError, TypeError, ValueError):
+                pinned = None
+        return (
+            await self.stack.prompts.published_snapshot("PT-004"),
+            await self.stack.prompts.published_snapshot("PT-010"),
+        )
+
     async def plan(
         self,
         *,
@@ -205,6 +305,8 @@ class AnalysisHandler:
                 select(LiveSession.state).where(LiveSession.id == session)
             ) not in ("FINALIZING", "CLOSED"):
                 return None
+
+        prompt_manifest: dict[str, object] = {}
 
         def draft(code: str, digest: str, page: int, base: UUID | None) -> TaskDraft:
             return TaskDraft(
@@ -225,6 +327,7 @@ class AnalysisHandler:
                     "page": page,
                     "base": str(base) if base else None,
                 },
+                input_manifest=dict(prompt_manifest),
                 config_signature="live-analysis-v3" if live else "live-analysis-tree-v4",
                 external_side_effects=True,
             )
@@ -241,7 +344,17 @@ class AnalysisHandler:
                 }
             )
             return Plan(draft("PT-003", digest, 0, window.base), snapshot, content, batch=batch)
-        frozen = await freeze_report(self.stack, session)
+        rebuild, summary = await self.report_snapshots(session, content)
+        frozen = await freeze_report(
+            self.stack,
+            session,
+            rebuild=rebuild,
+            summary=summary,
+        )
+        prompt_manifest["report_prompt_versions"] = {
+            "PT-004": [str(v.id) for v in frozen.rebuild.versions],
+            "PT-010": [str(v.id) for v in frozen.summary.versions],
+        }
         if frozen.coverage.content_id != content:
             raise ValueError("场次已变更")
         finals: list[dict[str, Any]] = []
@@ -317,8 +430,7 @@ class AnalysisHandler:
             truncated, invalid = await settled_failures(db, records)
             recovered = (
                 await reusable_pages(db, self.stack, frozen)
-                if not head
-                and jobs[0].kind == "live.summary"
+                if jobs[0].kind == "live.summary"
                 and any(
                     j.idempotency_key() not in tasks
                     or tasks[j.idempotency_key()].control_reason == "PUBLICATION_FAILED"
@@ -588,12 +700,10 @@ class AnalysisHandler:
                 if recovered_draft.semantic_inputs == plan.draft.semantic_inputs:
                     raise ValueError("原任务尚未核实结算")
                 plan = replace(plan, draft=recovered_draft)
-            if (
-                not plan
-                or context.task_kind != plan.draft.kind
-                or plan.draft.semantic_inputs != spec
-            ):
-                raise ValueError("场次输入已变化")
+            if not plan:
+                raise TaskSuperseded("场次已处理完成或当前无可执行的总结输入")
+            if context.task_kind != plan.draft.kind or plan.draft.semantic_inputs != spec:
+                raise TaskSuperseded("场次输入已有更新，旧分析任务不再执行")
             task = (await context.runtime.get_task(context.claim.task_id)).task
             if (
                 task.content_id != plan.content
@@ -612,17 +722,34 @@ class AnalysisHandler:
         try:
             plan = await resolve()
             async with self.stack.runtime.database.session() as db:
-                prior = await db.scalar(
-                    select(UsageReservation.id)
+                task = (await context.runtime.get_task(context.claim.task_id)).task
+                approved = str(task.result_manifest.get("resend_ledger_id") or "")
+                rows = await db.execute(
+                    select(
+                        UsageReservation.state,
+                        UsageLedger.id,
+                        UsageLedger.quality,
+                    )
                     .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
                     .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
                     .where(
                         TaskAttempt.task_id == context.claim.task_id,
                         UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
                     )
-                    .limit(1)
                 )
-                if prior:
+                prior_rows = list(rows)
+                blocking = [
+                    row
+                    for row in prior_rows
+                    if not (
+                        row[0] == "settled"
+                        and row[2] in ("reported", "reconciled")
+                        and approved
+                        and str(row[1]) == approved
+                    )
+                ]
+                if blocking:
                     raise WorkerExecutionError(
                         "ANALYSIS_PRIOR_USAGE",
                         "已有费用或预留，请先核对",

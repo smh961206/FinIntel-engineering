@@ -16,7 +16,7 @@ from finintel.auth.platform_sessions import SessionBlocked
 from finintel.db.session import Database, DatabaseSettings
 from finintel.queue import create_queue_app
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits, load_runtime_config
-from finintel.runtime.errors import RuntimeErrorBase
+from finintel.runtime.errors import RuntimeErrorBase, TaskSuperseded
 from finintel.runtime.queue import RUNTIME_JOB_NAME
 from finintel.runtime.service import (
     ClaimedAttempt,
@@ -280,6 +280,12 @@ class TaskWorker:
                 outcome = ExecutionOutcome(state=TaskState.WAITING_AUTH, result_manifest=waiting)
             except LeaseRevoked:
                 return await self._finish_revoked(claim)
+            except TaskSuperseded as error:
+                try:
+                    cancelled = await self.runtime.cancel_superseded(claim, reason=str(error))
+                except RuntimeErrorBase:
+                    return await self._finish_revoked(claim)
+                return f"cancelled:{cancelled.task.state}"
             except WorkerExecutionError as error:
                 if guard.revoked.is_set():
                     return await self._finish_revoked(claim)

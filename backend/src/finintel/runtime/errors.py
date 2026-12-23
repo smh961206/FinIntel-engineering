@@ -72,6 +72,12 @@ class UnknownExternalSideEffect(RuntimeErrorBase):
     code = "UNKNOWN_EXTERNAL_SIDE_EFFECT"
 
 
+class TaskSuperseded(RuntimeErrorBase):
+    """The frozen input is no longer the current plan; no external call occurred."""
+
+    code = "TASK_SUPERSEDED"
+
+
 class UnsupportedEventTopic(RuntimeErrorBase):
     code = "UNSUPPORTED_EVENT_TOPIC"
     http_status = 422
@@ -92,6 +98,7 @@ __all__ = [
     "StaleFence",
     "TaskControlRevoked",
     "TaskNotFound",
+    "TaskSuperseded",
     "UnknownExternalSideEffect",
     "UnsupportedEventTopic",
 ]

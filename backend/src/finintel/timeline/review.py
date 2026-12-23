@@ -239,17 +239,6 @@ async def analysis_request(
         else:
             raise ValueError("无法精确重建历史输入，请选择其他运行")
     else:
-        envelope = analysis_envelope(snap, coverage, lines, payload)
-        versions = tuple(
-            sorted(
-                {
-                    key
-                    for line in lines
-                    for key in (line.raw_version_id, line.corrected_version_id)
-                    if key
-                }
-            )
-        )
         envelope = envelope.model_copy(update={"as_of": datetime.fromisoformat(manifest["as_of"])})
         verify_input(envelope, manifest["envelope_hash"], versions, source)
     return AgentRequest(

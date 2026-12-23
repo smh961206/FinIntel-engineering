@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from finintel.ai.errors import FailureStage, ProviderCallError, StrictJSONError
 from finintel.ai.models import ChatRequest, ChatResponse, ProviderEstimate, ProviderUsage
+from finintel.ai.scene_routing import MAX_ROUTE_OUTPUT_TOKENS
 from finintel.ai.strict_json import parse_strict_json, strict_dumps
 from finintel.config.models import CorrectionPilot, ReadingLayoutPilot
 
@@ -113,7 +114,7 @@ class DeepSeekCorrectionProvider:
         ).quantize(Decimal("0.00000001"), rounding=ROUND_CEILING)
 
     def estimate_chat(self, request: ChatRequest) -> ProviderEstimate:
-        if request.model_id != self.model_id or request.max_output_tokens > 2500:
+        if request.model_id != self.model_id or request.max_output_tokens > MAX_ROUTE_OUTPUT_TOKENS:
             raise ProviderCallError(
                 "CORRECTION_INPUT_INVALID",
                 "校对模型或输出限额无效",

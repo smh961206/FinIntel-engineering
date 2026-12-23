@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
+from finintel.db.models import Task
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.events import format_reset, format_sse_event
 from finintel.runtime.models import (
@@ -16,7 +17,7 @@ from finintel.runtime.models import (
     EventTopic,
     ResetReason,
 )
-from finintel.runtime.service import TaskDraft
+from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import (
     TASK_STATES,
     TASK_TERMINAL_STATES,
@@ -129,3 +130,29 @@ def test_task_idempotency_key_is_canonical_and_rerun_sensitive() -> None:
 
     assert first.idempotency_key() == reordered.idempotency_key()
     assert first.idempotency_key() != rerun.idempotency_key()
+
+
+def test_unknown_paid_task_needs_bound_approval_before_retry() -> None:
+    task = Task(
+        id=uuid.uuid4(),
+        kind="live.summary",
+        state="RETRY_WAITING",
+        control_reason="unknown_external_side_effect",
+        idempotency_key="fixture",
+        result_manifest={"failure": {"side_effect_state": "unknown"}},
+    )
+    assert TaskRuntime.retry_approval_required(task)
+    task.result_manifest = {**task.result_manifest, "resend_ledger_id": str(uuid.uuid4())}
+    assert not TaskRuntime.retry_approval_required(task)
+
+    asr = Task(
+        id=uuid.uuid4(),
+        kind="live_segment.asr",
+        state="RETRY_WAITING",
+        control_reason="unknown_external_side_effect",
+        idempotency_key="fixture-asr",
+        result_manifest={},
+    )
+    assert TaskRuntime.asr_resend_required(asr)
+    asr.result_manifest = {"asr_resend_ledger_id": str(uuid.uuid4())}
+    assert not TaskRuntime.asr_resend_required(asr)

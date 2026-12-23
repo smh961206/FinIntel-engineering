@@ -35,6 +35,7 @@ from finintel.db.models import (
     Task,
     TaskAttempt,
     TranscriptSegment,
+    UsageLedger,
     UsageReservation,
     VersionCitation,
     VersionInput,
@@ -497,17 +498,42 @@ class RealCorrectionHandler:
                 raise ValueError("校对模型或授权不匹配")
             async with self.runtime.database.session() as db:
                 line, raw, nearby, selected, personal, approved = await self._inputs(db, spec)
-                prior = await db.scalar(
-                    select(UsageReservation.id)
-                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                    .where(
-                        TaskAttempt.task_id == context.claim.task_id,
-                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
-                    )
-                    .limit(1)
+                current_task = (await context.runtime.get_task(context.claim.task_id)).task
+                resend_ledger = str(current_task.result_manifest.get("resend_ledger_id") or "")
+                prior_rows = list(
+                    (
+                        await db.execute(
+                            select(
+                                UsageReservation.state,
+                                UsageLedger.id,
+                                UsageLedger.quality,
+                            )
+                            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                            .outerjoin(
+                                UsageLedger,
+                                UsageLedger.reservation_id == UsageReservation.id,
+                            )
+                            .where(
+                                TaskAttempt.task_id == context.claim.task_id,
+                                UsageReservation.state.in_(
+                                    ("reserved", "submitted", "unknown", "settled")
+                                ),
+                            )
+                        )
+                    ).all()
                 )
-                if prior:
+                blocking = [
+                    row
+                    for row in prior_rows
+                    if not (
+                        row[0] == "settled"
+                        and row[2] in ("reported", "reconciled")
+                        and resend_ledger
+                        and str(row[1]) == resend_ledger
+                    )
+                ]
+                if blocking:
                     raise WorkerExecutionError(
                         "CORRECTION_PRIOR_USAGE",
                         "已有校对费用或未完成预留，需核对后恢复",

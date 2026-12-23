@@ -26,6 +26,7 @@ from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
 from finintel.db.invariants import barrier_can_release, task_and_outbox
 from finintel.db.models import (
     AgentRun,
+    AuditLog,
     DomainEvent,
     LiveSession,
     MediaArtifact,
@@ -362,13 +363,16 @@ class TaskRuntime:
         )
 
     @staticmethod
+    def retry_approval_required(task: Task) -> bool:
+        """费用对账后仍需显式批准一次重发；批准与具体任务尝试/账本绑定。"""
+        if not TaskRuntime._unknown_effect(task):
+            return False
+        key = "asr_resend_ledger_id" if task.kind == "live_segment.asr" else "resend_ledger_id"
+        return not task.result_manifest.get(key)
+
+    @staticmethod
     def asr_resend_required(task: Task) -> bool:
-        """费用已查明仍不代表可重发。批准仅由 ASR 专用入口在持锁后登记。"""
-        return (
-            task.kind == "live_segment.asr"
-            and TaskRuntime._unknown_effect(task)
-            and not task.result_manifest.get("asr_resend_ledger_id")
-        )
+        return task.kind == "live_segment.asr" and TaskRuntime.retry_approval_required(task)
 
     @staticmethod
     async def reconciliation_required(session: AsyncSession, task: Task) -> bool:
@@ -685,8 +689,8 @@ class TaskRuntime:
                 return ClaimRejected(f"control_{task.control}")
             if dispatch_generation > 1 and await self.reconciliation_required(uow.session, task):
                 return ClaimRejected(UNKNOWN_SIDE_EFFECT_REASON)
-            if self.asr_resend_required(task):
-                return ClaimRejected("asr_resend_approval_required")
+            if self.retry_approval_required(task):
+                return ClaimRejected("resend_approval_required")
             is_available = await uow.session.scalar(
                 select(func.clock_timestamp() >= task.available_at)
             )
@@ -1177,6 +1181,51 @@ class TaskRuntime:
             await uow.commit()
             return TaskView(task=task, attempt_no=claim.attempt_no)
 
+    async def cancel_superseded(self, claim: ClaimedAttempt, *, reason: str) -> TaskView:
+        """取消输入已过期的执行；调用方已确认在本次尝试中未发起外部请求。"""
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt)
+                .where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+                .with_for_update()
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            assert attempt is not None
+            ensure_attempt_transition(attempt.state, AttemptState.CANCELLED)
+            ensure_task_transition(task.state, TaskState.CANCELLED)
+            now = datetime.now(UTC)
+            attempt.state = AttemptState.CANCELLED.value
+            attempt.ended_at = now
+            task.state = TaskState.CANCELLED.value
+            task.control_reason = "input_superseded"
+            task.progress = None
+            task.revision += 1
+            task.updated_at = now
+            task.result_manifest = {
+                **(task.result_manifest or {}),
+                "superseded": True,
+                "reason": reason[:200],
+                "side_effect_state": "none",
+                "published_by_fence": claim.fence,
+            }
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_UPDATED,
+                attempt_no=claim.attempt_no,
+                reason="input_superseded",
+            )
+            await self._release_dependents(uow.session, task.id)
+            await self._refresh_workflow_run(uow.session, task)
+            await uow.commit()
+            return TaskView(task=task, attempt_no=claim.attempt_no)
+
     async def request_pause(
         self,
         task_id: uuid.UUID,
@@ -1189,8 +1238,8 @@ class TaskRuntime:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             if is_terminal_task_state(task.state):
                 return TaskView(task=task, attempt_no=0)
-            if self.asr_resend_required(task):
-                raise TaskControlRevoked("待核验重发的 ASR 任务不可暂停")
+            if self.retry_approval_required(task):
+                raise TaskControlRevoked("待核验重发的任务不可暂停")
             if task.control == TaskControl.PAUSED:
                 return TaskView(task=task, attempt_no=0)
             if task.state == TaskState.RUNNING:
@@ -1325,6 +1374,63 @@ class TaskRuntime:
             attempt_no = await self._latest_attempt_no(uow.session, task.id)
             await uow.commit()
             return TaskView(task=task, attempt_no=attempt_no)
+
+    async def approve_reconciled_retry(
+        self,
+        task_id: uuid.UUID,
+        *,
+        ledger_id: uuid.UUID,
+        evidence: str,
+    ) -> TaskView:
+        """在人工对账并确认费用后，为同一任务登记一次明确的重发批准。"""
+        if not evidence.strip():
+            raise ValueError("人工对账必须保留核对依据")
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, task_id)
+            if task is None:
+                raise TaskNotFound("task does not exist")
+            if task.state != TaskState.RETRY_WAITING or task.control != TaskControl.NONE.value:
+                raise InvalidTaskTransition("仅等待核对的任务可批准重发")
+            latest_attempt = await uow.session.scalar(
+                select(TaskAttempt)
+                .where(TaskAttempt.task_id == task.id)
+                .order_by(TaskAttempt.attempt_no.desc())
+                .limit(1)
+            )
+            proof = await uow.session.scalar(
+                select(UsageLedger)
+                .join(UsageReservation, UsageReservation.id == UsageLedger.reservation_id)
+                .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                .where(
+                    UsageLedger.id == ledger_id,
+                    AgentRun.task_attempt_id == (latest_attempt.id if latest_attempt else None),
+                    UsageLedger.quality == "reconciled",
+                    UsageReservation.state == "settled",
+                    UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True),
+                )
+            )
+            if proof is None:
+                raise TaskControlRevoked("缺少本次尝试的真实费用对账凭据")
+            key = "asr_resend_ledger_id" if task.kind == "live_segment.asr" else "resend_ledger_id"
+            task.result_manifest = {**(task.result_manifest or {}), key: str(ledger_id)}
+            task.revision += 1
+            uow.session.add(
+                AuditLog(
+                    actor="operator",
+                    operation="live.retry_approved",
+                    object_id=task.id,
+                    changes={
+                        "ledger_id": str(ledger_id),
+                        "evidence": evidence.strip()[:500],
+                    },
+                )
+            )
+            await self._queue_task_locked(uow.session, task, reason="manual_reconciled_retry")
+            await uow.commit()
+            return TaskView(
+                task=task,
+                attempt_no=latest_attempt.attempt_no if latest_attempt else 0,
+            )
 
     async def rerun(
         self,
@@ -1502,7 +1608,7 @@ class TaskRuntime:
                 task = await self._lock_task(uow.session, task_id)
                 if task is None or task.control != TaskControl.NONE:
                     continue
-                if self.asr_resend_required(task) or await self.reconciliation_required(
+                if self.retry_approval_required(task) or await self.reconciliation_required(
                     uow.session, task
                 ):
                     continue
@@ -1639,8 +1745,8 @@ class TaskRuntime:
     ) -> None:
         if task.control != TaskControl.NONE:
             raise TaskControlRevoked("a controlled task cannot be queued")
-        if self.asr_resend_required(task):
-            raise TaskControlRevoked("请核验原媒体并显式确认 ASR 重发")
+        if self.retry_approval_required(task):
+            raise TaskControlRevoked("费用对账后仍需显式确认重发")
         if task.state not in {
             TaskState.PENDING.value,
             TaskState.WAITING_DEPENDENCY.value,
