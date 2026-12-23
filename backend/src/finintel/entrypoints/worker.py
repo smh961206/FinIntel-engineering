@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -487,7 +489,46 @@ async def run_worker() -> None:
             await asyncio.sleep(5)
 
     heartbeat_task = asyncio.create_task(heartbeat_loop())
+    requested_queues = [
+        item.strip()
+        for item in os.environ.get("FININTEL_WORKER_QUEUES", "").split(",")
+        if item.strip()
+    ]
+    if requested_queues:
+        unknown = set(requested_queues) - set(config.queues.queues)
+        if unknown:
+            raise ValueError("Worker 队列未登记")
+    queues = requested_queues or list(config.queues.queues)
+    concurrency = int(
+        os.environ.get(
+            "FININTEL_WORKER_CONCURRENCY",
+            str(max(config.queues.queues[name].concurrency for name in queues)),
+        )
+    )
+    if not 1 <= concurrency <= 32:
+        raise ValueError("Worker 并发超出允许范围")
+    worker_options: dict[str, Any] = {
+        "queues": queues,
+        "concurrency": concurrency,
+        "name": "worker",
+        "wait": True,
+        "listen_notify": True,
+        "fetch_job_polling_interval": 0.2,
+        "update_heartbeat_interval": config.queues.limits.heartbeat_seconds,
+        "stalled_worker_timeout": max(3.0, config.queues.limits.heartbeat_seconds * 3),
+        "install_signal_handlers": True,
+        "delete_jobs": "never",
+    }
+
+    async def run_app() -> None:
+        await worker.app.run_worker_async(**worker_options)
+
     try:
+        # 专用批处理进程不运行扫描器，只消费已经由主 Worker 排入的任务。
+        if os.environ.get("FININTEL_WORKER_MAINTENANCE", "1") == "0":
+            async with worker.app.open_async():
+                await run_app()
+            return
         async with (
             worker.app.open_async(),
             live_maintenance(
@@ -511,21 +552,7 @@ async def run_worker() -> None:
                 correction_seed_path=deployment.config_dir / "ai/correction-glossary.yaml",
             ),
         ):
-            await worker.app.run_worker_async(
-                queues=list(config.queues.queues),
-                concurrency=max(queue.concurrency for queue in config.queues.queues.values()),
-                name="worker",
-                wait=True,
-                listen_notify=True,
-                fetch_job_polling_interval=0.2,
-                update_heartbeat_interval=config.queues.limits.heartbeat_seconds,
-                stalled_worker_timeout=max(
-                    3.0,
-                    config.queues.limits.heartbeat_seconds * 3,
-                ),
-                install_signal_handlers=True,
-                delete_jobs="never",
-            )
+            await run_app()
     finally:
         heartbeat_task.cancel()
         with suppress(asyncio.CancelledError):

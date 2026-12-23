@@ -206,6 +206,7 @@ services:
     environment:
       <<: *app-env
       FININTEL_PROVIDER_KEY_FILE: /run/secrets/provider_key
+      FININTEL_WORKER_QUEUES: capture,realtime_asr,realtime_analysis,verification,research,indexing,maintenance
     volumes:
       - ${FININTEL_DATA_DIR:-./data}/media:/data/media
       - ${FININTEL_DATA_DIR:-./data}/models:/data/models
@@ -218,6 +219,36 @@ services:
       timeout: 5s
       retries: 20
       start_period: 15s
+
+  batch-worker-1: &batch-worker
+    <<: *app
+    command: [python, -m, finintel.entrypoints.worker]
+    secrets:
+      - source: app_db_app
+        target: db_app
+      - source: provider_key
+        target: provider_key
+    environment:
+      <<: *app-env
+      FININTEL_PROVIDER_KEY_FILE: /run/secrets/provider_key
+      FININTEL_WORKER_QUEUES: batch_analysis
+      FININTEL_WORKER_CONCURRENCY: "1"
+      FININTEL_WORKER_MAINTENANCE: "0"
+    volumes:
+      - ${FININTEL_DATA_DIR:-./data}/media:/data/media
+      - ${FININTEL_DATA_DIR:-./data}/models:/data/models
+      - ${FININTEL_DATA_DIR:-./data}/exports:/data/exports
+      - ${FININTEL_DATA_DIR:-./data}/backups:/data/backups
+    networks: [database, egress]
+    healthcheck:
+      test: [CMD, python, -m, finintel.healthcheck, --role, worker]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  batch-worker-2:
+    <<: *batch-worker
 
   scheduler:
     <<: *app
