@@ -181,7 +181,13 @@ class AnalysisHandler:
             return None
         return content
 
-    async def plan(self, *, live: bool, selected: UUID | None = None) -> Plan | None:
+    async def plan(
+        self,
+        *,
+        live: bool,
+        selected: UUID | None = None,
+        expected: dict[str, Any] | None = None,
+    ) -> Plan | None:
         session = self.session(selected)
         async with self.stack.runtime.database.session() as db:
             content = await self.allowed(db, session, live)
@@ -390,6 +396,25 @@ class AnalysisHandler:
                     if (prior := tasks.get(leaf.idempotency_key())) is not None
                     and str(prior.state) in active_states
                 )
+                if expected is not None:
+                    for index, leaf in enumerate(leaves):
+                        if leaf.semantic_inputs != expected:
+                            continue
+                        leaf_node = SummaryNode(
+                            pages[index], summary_payload(frozen.coverage, (finals[index],)), False
+                        )
+                        leaf_node.payload["content_meta"]["scope"] = "局部，禁止推断整场"
+                        return Plan(
+                            leaf,
+                            frozen.summary,
+                            content,
+                            frozen=frozen,
+                            finals=tuple(finals),
+                            base=base,
+                            node=leaf_node,
+                            source_runs=tuple(source_runs),
+                            parallel_leaf=True,
+                        )
                 if active >= 2:
                     return None
                 for index, leaf in enumerate(leaves):
@@ -540,7 +565,9 @@ class AnalysisHandler:
             if not isinstance(spec, dict):
                 raise ValueError("任务类型错误")
             plan = await self.plan(
-                live=spec.get("code") == "PT-003", selected=UUID(str(spec.get("session_id")))
+                live=spec.get("code") == "PT-003",
+                selected=UUID(str(spec.get("session_id"))),
+                expected=spec,
             )
             if plan and plan.batch and "excerpt_after" in spec:
                 async with self.stack.runtime.database.session() as db:
