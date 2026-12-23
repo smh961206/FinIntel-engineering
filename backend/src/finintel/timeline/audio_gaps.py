@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.db.models import MediaSegment, RecordingGap, RecordingRun
 from finintel.recording.media_discontinuity import MAX_AUDIO_JOIN_MS
 
+MAX_AUDIO_HOLE_DRIFT_MS = 500
+
 
 def video_boundary(
     gap: RecordingGap, left: MediaSegment, right: MediaSegment, sound: MediaSegment
@@ -133,6 +135,36 @@ def packet_hole(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> b
     return measured > 0 and abs(measured - (right.start_ms - left.end_ms)) <= 5
 
 
+def audio_hole_boundary(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bool:
+    """登记缺口覆盖同一音频空洞时，允许按实际音频边界投影。
+
+    相邻音频片已直接给出可用范围，不依赖两侧都带包时钟。只接受与同一空洞
+    大部分重叠且两端时钟漂移均不超过 500ms 的登记，避免把邻近的其他缺口
+    错配到本空洞；数据库中的原始 RecordingGap 不改写。
+    """
+
+    if (
+        gap.reason not in ("MEDIA_GAP", "MEDIA_DISCONTINUITY")
+        or gap.precision != "PTS"
+        or gap.end_ms is None
+        or gap.end_ms - gap.start_ms < 1000
+        or left.track != "audio"
+        or right.track != "audio"
+        or left.run_id != right.run_id
+        or left.sequence_no + 1 != right.sequence_no
+        or right.start_ms <= left.end_ms
+    ):
+        return False
+    hole = right.start_ms - left.end_ms
+    overlap = min(gap.end_ms, right.start_ms) - max(gap.start_ms, left.end_ms)
+    return (
+        overlap > 0
+        and overlap * 2 >= min(gap.end_ms - gap.start_ms, hole)
+        and abs(gap.start_ms - left.end_ms) <= MAX_AUDIO_HOLE_DRIFT_MS
+        and abs(gap.end_ms - right.start_ms) <= MAX_AUDIO_HOLE_DRIFT_MS
+    )
+
+
 def adjacent_pcm_join(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bool:
     """视频 5 毫秒切片差若落在两片连续 PCM 接头上，逐字稿不按该缺口切开。"""
     if (
@@ -248,7 +280,9 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
     ]
     projected = {}
     for gap in large:
-        matches = [(a, b) for a, b in adjacent if packet_hole(gap, a, b)]
+        matches = [
+            (a, b) for a, b in adjacent if packet_hole(gap, a, b) or audio_hole_boundary(gap, a, b)
+        ]
         if len(matches) == 1:
             a, b = matches[0]
             # 不修改 ORM 原行。录像、封存和回放仍使用原始记录。

@@ -7,7 +7,7 @@ import pytest
 
 from finintel.db.models import MediaSegment, RecordingGap
 from finintel.recording.speech import speech_edges
-from finintel.timeline.audio_gaps import video_boundary
+from finintel.timeline.audio_gaps import audio_hole_boundary, video_boundary
 
 
 @pytest.mark.parametrize("width", [2, 3, 5, 6])
@@ -92,6 +92,65 @@ def test_audio_packet_boundaries_are_independent_of_video() -> None:
         old = getattr(obj, key)
         setattr(obj, key, value)
         assert not packet_gap(gap, left, right)
+        setattr(obj, key, old)
+
+
+def test_audio_hole_projects_registered_gap_without_right_packet_clock() -> None:
+    from finintel.timeline.audio_gaps import packet_hole
+
+    # 真实卡住场次：登记缺口覆盖到下一片音频起点后 2ms，而右侧包时钟缺失。
+    # 相邻音频片的实际空洞是 129112–135559ms，派生范围必须投影到这个空洞。
+    run = uuid4()
+    gap = RecordingGap(
+        start_ms=129159, end_ms=135561, reason="MEDIA_DISCONTINUITY", precision="PTS"
+    )
+    left = MediaSegment(
+        track="audio",
+        run_id=run,
+        sequence_no=23,
+        start_ms=123010,
+        end_ms=129112,
+        source_pts={
+            "sample_rate": 16000,
+            "sample_count": 97621,
+            "audio_packet_end": "156623/1200",
+        },
+    )
+    right = MediaSegment(
+        track="audio",
+        run_id=run,
+        sequence_no=24,
+        start_ms=135559,
+        end_ms=139034,
+        source_pts={"sample_rate": 16000, "sample_count": 55600, "audio_packet_end": None},
+    )
+    assert not packet_hole(gap, left, right)
+    assert audio_hole_boundary(gap, left, right)
+    projected = RecordingGap(
+        id=gap.id,
+        session_id=gap.session_id,
+        start_ms=left.end_ms,
+        end_ms=right.start_ms,
+        reason=gap.reason,
+        precision=gap.precision,
+    )
+    assert (projected.start_ms, projected.end_ms) == (129112, 135559)
+
+    for obj, key, value in [
+        (gap, "reason", "DISCONNECT"),
+        (gap, "precision", "SEGMENT"),
+        (gap, "end_ms", None),
+        (gap, "start_ms", 127500),
+        (gap, "end_ms", 136200),
+        (left, "track", "video"),
+        (right, "track", "video"),
+        (right, "run_id", uuid4()),
+        (right, "sequence_no", 26),
+        (right, "start_ms", 129112),
+    ]:
+        old = getattr(obj, key)
+        setattr(obj, key, value)
+        assert not audio_hole_boundary(gap, left, right)
         setattr(obj, key, old)
 
 
