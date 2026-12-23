@@ -45,7 +45,6 @@ import {
 } from "../api/prompts";
 import { PromptModelSettings } from "./PromptModelSettings";
 import { PromptReviewActions, PromptReviewHistory } from "./PromptReviewPanel";
-import { SummaryHistoryDialog } from "./SummaryHistory";
 import { CopyValue } from "../components/CopyValue";
 import { PromptTextEditor } from "./PromptTextEditor";
 import { DetailPageHeader } from "../components/DetailPageHeader";
@@ -438,7 +437,6 @@ function PromptEditor({
             }
             actions={
               <>
-                {template.key === "PT-010" && <SummaryHistoryDialog id={template.id} />}
                 <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
                   <DialogTrigger asChild>
                     <Button

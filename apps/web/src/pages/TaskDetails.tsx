@@ -46,7 +46,6 @@ import {
   isAuxiliaryTaskKind,
   isPromptReplayKind,
   isPromptReviewKind,
-  promptReviewHistoryHref,
   registeredResultLabel,
   safeResultUrl,
   taskPlatform,
@@ -485,7 +484,6 @@ function TaskOutputs({ task }: { task: Task }) {
   const review = isPromptReviewKind(task.kind);
   const replay = isPromptReplayKind(task.kind);
   const auxiliary = isAuxiliaryTaskKind(task.kind);
-  const reviewHistory = review ? promptReviewHistoryHref(task) : null;
   const unchanged = result && result.source_text === result.text;
   const summary = edits?.length
     ? `已采纳 ${edits.length} 处修改`
@@ -546,26 +544,16 @@ function TaskOutputs({ task }: { task: Task }) {
             ) : (
               body && summary && !structured && <Badge>{summary}</Badge>
             )}
-            {review && reviewHistory ? (
-              <Link
-                to={reviewHistory}
+            {!review && resultUrl && (
+              <a
+                href={resultUrl}
+                target="_blank"
+                rel="noreferrer"
                 className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
               >
-                查看评测历史
-                <ArrowUpRight aria-hidden className="size-3.5" />
-              </Link>
-            ) : (
-              resultUrl && (
-                <a
-                  href={resultUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-                >
-                  {review ? "查看评测记录" : "打开结果资源"}
-                  <ExternalLink aria-hidden className="size-3.5" />
-                </a>
-              )
+                打开结果资源
+                <ExternalLink aria-hidden className="size-3.5" />
+              </a>
             )}
           </div>
         }
@@ -633,8 +621,8 @@ function TaskOutputs({ task }: { task: Task }) {
               <p className="text-secondary">
                 {task.state === "SUCCESS" || task.state === "PARTIAL_SUCCESS"
                   ? replay
-                    ? "本次样本回放未登记可展示的检查报告，请查看所属模板的评测历史。"
-                    : "本次评测未返回可展示的报告，请查看所属模板的评测历史。"
+                    ? "本次样本回放未登记可展示的检查报告。"
+                    : "本次评测未返回可展示的报告。"
                   : replay
                     ? "回放完成后将在这里显示结果。"
                     : "评测完成后将在这里显示基线与候选的对比结果。"}

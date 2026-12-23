@@ -94,7 +94,6 @@ export async function previewPrompt(
 }
 
 export type PromptReview = ApiSchemas["PromptReview"];
-export type PromptReviewSide = ApiSchemas["PromptReviewSide"];
 
 export async function listPromptTests(id: string, signal: AbortSignal) {
   return required(
@@ -186,17 +185,6 @@ export async function rollbackPrompt(
           header: { ...writeHeaders(csrf, key), "If-Match": version.etag },
         },
         body,
-      })
-    ).data,
-  );
-}
-
-export async function listSummaryHistory(id: string, contentId: string, signal: AbortSignal) {
-  return required(
-    (
-      await api.GET("/prompts/{id}/summary-history", {
-        params: { path: { id }, query: { content_id: contentId } },
-        signal,
       })
     ).data,
   );

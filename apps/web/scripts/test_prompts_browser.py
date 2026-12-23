@@ -535,9 +535,17 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="授权并开始真实 A/B 测试").click()
     expect(page.get_by_role("button", name="确认发布")).to_be_enabled()
     expect(page.get_by_role("button", name="评测历史")).to_have_attribute("aria-pressed", "true")
-    expect(page.get_by_text("发布基线 A")).to_be_visible()
-    expect(page.get_by_text("候选版本 B")).to_be_visible()
+    expect(page.get_by_text("发布证据已齐备，共 1 条有效记录")).to_be_visible()
     expect(page.get_by_text("随发布提交", exact=True)).to_be_visible()
+    expect(page.get_by_text("发布基线 A")).to_have_count(0)
+    expect(page.get_by_text("候选版本 B")).to_have_count(0)
+    evidence_row = page.locator("#review-00000000-0000-4000-8000-000000000425")
+    expect(evidence_row).to_have_attribute("aria-current", "true")
+    expect(evidence_row).to_contain_text("V1 → V2")
+    expect(evidence_row).to_contain_text("真实模型")
+    expect(evidence_row.get_by_role("link")).to_have_attribute(
+        "href", "/tasks/00000000-0000-4000-8000-000000000425"
+    )
     preview("results")
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims

@@ -57,13 +57,6 @@ export function isAuxiliaryTaskKind(kind?: string | null) {
   );
 }
 
-/** 提示词评测回到所属模板的评测历史，并展开本次任务。 */
-export function promptReviewHistoryHref(task: Pick<Task, "id" | "result_resource_url">) {
-  const target = task.result_resource_url;
-  if (!target || !/^\/prompts\/[0-9a-f-]{36}$/i.test(target)) return null;
-  return `${target}?view=history&reviewTask=${encodeURIComponent(task.id)}#prompt-review-history`;
-}
-
 export function liveTaskHref(taskId: string, sessionId: string) {
   const query = new URLSearchParams({ from: "live", live_session_id: sessionId });
   return `/tasks/${encodeURIComponent(taskId)}?${query.toString()}`;

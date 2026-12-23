@@ -46,7 +46,6 @@ import {
   isPromptReviewKind,
   isTaskKindGroup,
   promptReviewSourceLabel,
-  promptReviewHistoryHref,
   taskKindTitle,
   taskKindGroups,
   taskKinds,
@@ -553,7 +552,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const reviewSource = review
     ? promptReviewSourceLabel(task.kind, task.context?.content_title, creatorName)
     : null;
-  const reviewHistory = review ? promptReviewHistoryHref(task) : null;
   const liveTarget =
     task.kind === "live.topics"
       ? { label: "定位时间轴", panel: "时间轴" }
@@ -599,18 +597,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 <ArrowUpRight
                   aria-hidden
                   className="size-[1.05em] shrink-0 transition-transform group-hover/live:-translate-y-0.5 group-hover/live:translate-x-0.5"
-                />
-              </Link>
-            ) : reviewHistory ? (
-              <Link
-                className="group/review inline-flex max-w-full items-center gap-1.5 rounded-sm text-accent underline decoration-accent/40 decoration-1 underline-offset-4 transition-colors hover:text-accent-hover hover:decoration-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                to={reviewHistory}
-                title="打开对应提示词的评测历史"
-              >
-                <span className="truncate">{heading}</span>
-                <ArrowUpRight
-                  aria-hidden
-                  className="size-[1.05em] shrink-0 transition-transform group-hover/review:-translate-y-0.5 group-hover/review:translate-x-0.5"
                 />
               </Link>
             ) : (

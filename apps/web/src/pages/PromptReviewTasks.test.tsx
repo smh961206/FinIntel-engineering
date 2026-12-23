@@ -21,7 +21,7 @@ function serve(task: Task) {
   );
 }
 
-it("真实模型评测把直播标为样本来源，并把主要结果入口留在提示词工程", async () => {
+it("真实模型评测把直播标为样本来源，任务详情不再跳回评测历史", async () => {
   const user = userEvent.setup();
   const task = {
     ...taskFixture,
@@ -49,7 +49,7 @@ it("真实模型评测把直播标为样本来源，并把主要结果入口留�
   };
   serve(task);
   window.history.replaceState({}, "", "/tasks");
-  render(<App />);
+  const view = render(<App />);
 
   const list = within(await screen.findByTestId("tasks-page", {}, { timeout: 5000 }));
   const row = await list.findByRole("link", { name: /逐字稿校对 A\/B 评测/ });
@@ -66,10 +66,8 @@ it("真实模型评测把直播标为样本来源，并把主要结果入口留�
   expect(within(header).getByText("评测样本：海风说财经 · 盘后复盘与下周市场展望")).toBeVisible();
   expect(within(header).queryByRole("link", { name: "盘后复盘与下周市场展望" })).toBeNull();
   expect(within(header).queryByRole("link", { name: "定位分片" })).toBeNull();
-  expect(within(header).getByRole("link", { name: "逐字稿校对 A/B 评测" })).toHaveAttribute(
-    "href",
-    `${task.result_resource_url}?view=history&reviewTask=${task.id}#prompt-review-history`,
-  );
+  expect(within(header).queryByRole("link", { name: "逐字稿校对 A/B 评测" })).toBeNull();
+  expect(within(header).queryByRole("link", { name: /评测历史/ })).toBeNull();
   expect(within(header).getByRole("link", { name: "查看样本直播" })).toHaveAttribute(
     "href",
     `/live/${sessionId}`,
@@ -77,11 +75,8 @@ it("真实模型评测把直播标为样本来源，并把主要结果入口留�
 
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(outputs.getByText("评测结果")).toBeVisible();
-  expect(outputs.getByRole("link", { name: "查看评测历史" })).toHaveAttribute(
-    "href",
-    `${task.result_resource_url}?view=history&reviewTask=${task.id}#prompt-review-history`,
-  );
-  expect(outputs.getByText("本次评测未返回可展示的报告，请查看所属模板的评测历史。")).toBeVisible();
+  expect(outputs.queryByRole("link", { name: /评测历史|评测记录/ })).toBeNull();
+  expect(outputs.getByText("本次评测未返回可展示的报告。")).toBeVisible();
 
   const templateId = "00000000-0000-4000-8000-000000000712";
   const versionId = "00000000-0000-4000-8000-000000000713";
@@ -138,13 +133,24 @@ it("真实模型评测把直播标为样本来源，并把主要结果入口留�
       }),
     ),
   );
-  await user.click(within(header).getByRole("link", { name: "逐字稿校对 A/B 评测" }));
+  view.unmount();
+  window.history.replaceState(
+    {},
+    "",
+    `${task.result_resource_url}?view=history&reviewTask=${task.id}#prompt-review-history`,
+  );
+  render(<App />);
   await waitFor(() => expect(window.location.pathname).toBe(`/prompts/${templateId}`));
   expect(await screen.findByRole("button", { name: "评测历史" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await waitFor(() => expect(document.getElementById(`review-${task.id}`)).toHaveAttribute("open"));
+  await waitFor(() => expect(document.getElementById("prompt-review-history")).toBeVisible());
+  const review = document.getElementById(`review-${task.id}`);
+  if (!review) throw new Error("评测历史应定位到目标任务");
+  expect(review).toHaveAttribute("aria-current", "true");
+  expect(within(review).getByRole("link")).toHaveAttribute("href", `/tasks/${task.id}`);
+  expect(screen.getByText("尚缺：逐字稿校对")).toBeVisible();
 });
 
 it("评测成功后在任务详情显示 A/B 结论、双方指标并按需展开输出", async () => {
@@ -332,14 +338,9 @@ it("手工提示词回放明确显示未关联直播且不提供直播详情入�
   expect(within(header).getByText("手工样本 · 未关联直播")).toBeVisible();
   expect(header.querySelector('a[href^="/live/"]')).toBeNull();
   expect(within(header).queryByRole("link", { name: "查看样本直播" })).toBeNull();
-  expect(
-    within(screen.getByRole("region", { name: "实际处理结果" })).getByRole("link", {
-      name: "查看评测历史",
-    }),
-  ).toHaveAttribute(
-    "href",
-    `${task.result_resource_url}?view=history&reviewTask=${task.id}#prompt-review-history`,
-  );
+  const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByText("本次样本回放未登记可展示的检查报告。")).toBeVisible();
+  expect(outputs.queryByRole("link", { name: /评测历史|提示词工程/ })).toBeNull();
 });
 
 it("评测失败的通用处理建议进入提示词工程，即使样本来源直播可见", () => {

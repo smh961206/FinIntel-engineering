@@ -1,17 +1,15 @@
 import { PanelHeading } from "../components/PanelHeader";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
-import { formatMoney } from "../lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, FilePenLine, History, RotateCcw, Send, Tag } from "lucide-react";
+import { ArrowUpRight, History, RotateCcw, Send } from "lucide-react";
 import {
   listPromptTests,
   publishPrompt,
   rollbackPrompt,
   type PromptReview,
-  type PromptReviewSide,
   type PromptTemplate,
   type PromptVersion,
 } from "../api/prompts";
@@ -31,7 +29,7 @@ import {
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { InlineLoading } from "../components/ui/skeleton";
-import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
+import { cn, formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 
 const testKey = (id: string) => ["prompt-tests", id] as const;
@@ -47,37 +45,6 @@ const stateText: Record<string, string> = {
   RETRY_WAITING: "等待重试",
   WAITING_AUTH: "等待授权",
 };
-
-function Side({ candidate = false, side }: { candidate?: boolean; side: PromptReviewSide }) {
-  return (
-    <div className="min-w-0 rounded-md border border-border p-3 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <PanelHeading as="h4" icon={candidate ? FilePenLine : Tag} className="text-ink">
-          {candidate ? "候选版本 B" : "发布基线 A"}
-        </PanelHeading>
-        <StatusBadge tone={side.valid ? "success" : "danger"}>
-          {side.valid ? "校验通过" : "校验失败"}
-        </StatusBadge>
-      </div>
-      <p className="text-xs text-secondary break-words">
-        {side.model} · {side.elapsed_ms} ms
-        {side.cost_cny !== null ? ` · ${formatMoney(side.cost_cny, "CNY")}` : ""}
-        {side.cost_unknown ? " · 费用待对账" : ""}
-      </p>
-      {side.input_tokens !== null && (
-        <p className="text-xs text-secondary">
-          输入 {side.input_tokens} / 输出 {side.output_tokens ?? 0} tokens
-        </p>
-      )}
-      {side.reason && <p className="text-sm text-danger break-words">{side.reason}</p>}
-      {side.output && (
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-muted p-2 text-xs leading-5">
-          {JSON.stringify(side.output, null, 2)}
-        </pre>
-      )}
-    </div>
-  );
-}
 
 function ReviewList({
   rows,
@@ -96,68 +63,79 @@ function ReviewList({
   created: string | null;
   focusedTaskId: string | null;
 }) {
-  const pagination = usePagination(rows, "prompt.reviews.page", version.id + (created ?? ""), 10);
+  const focused = focusedTaskId ? rows.find((row) => row.id === focusedTaskId) : undefined;
+  const ordered = focused ? [focused, ...rows.filter((row) => row.id !== focused.id)] : rows;
+  const pagination = usePagination(
+    ordered,
+    "prompt.reviews.page",
+    `${version.id}:${created ?? ""}:${focusedTaskId ?? ""}`,
+    10,
+  );
   function revision(id: string) {
     const number = revisions.get(id);
     return number ? `V${number}` : "#" + id.slice(0, 8);
   }
   if (!rows.length) return <p className="py-6 text-center text-sm text-secondary">暂无评测记录</p>;
   return (
-    <div className="divide-y divide-border">
-      {pagination.items.map((row) => (
-        <details
-          key={row.id}
-          id={`review-${row.id}`}
-          className="group scroll-mt-4 py-3"
-          open={row.id === created || row.id === focusedTaskId}
-        >
-          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm [&::-webkit-details-marker]:hidden">
-            <StatusBadge
-              className="shrink-0"
-              tone={
-                row.state === "SUCCESS" ? "success" : row.state === "FAILED" ? "danger" : "neutral"
-              }
+    <div>
+      <ul aria-label="评测记录" className="divide-y divide-border">
+        {pagination.items.map((row) => {
+          const highlighted = row.id === created || row.id === focusedTaskId;
+          const name = tasks.get(row.task_code)?.name ?? row.task_code;
+          return (
+            <li
+              key={row.id}
+              id={`review-${row.id}`}
+              aria-current={highlighted ? "true" : undefined}
+              className="scroll-mt-4"
             >
-              {stateText[row.state] ?? row.state}
-            </StatusBadge>
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span title={row.task_code}>{tasks.get(row.task_code)?.name ?? row.task_code}</span>
-                {row.summary_phase && <Badge>{row.summary_phase}</Badge>}
-                {version.state === "draft" && evidence.has(row.id) && (
-                  <Badge className="text-accent">随发布提交</Badge>
+              <Link
+                to={"/tasks/" + row.id}
+                title="在任务详情查看完整评测结果"
+                className={cn(
+                  "group flex min-w-0 items-start gap-3 rounded-md px-2 py-3 text-sm transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
+                  highlighted && "bg-accent/5",
                 )}
-              </div>
-              <div className="flex flex-wrap gap-x-3 text-xs text-secondary">
-                <span>
-                  {revision(row.baseline_version_id)} → {revision(row.candidate_version_id)}
+              >
+                <StatusBadge
+                  className="shrink-0"
+                  tone={
+                    row.state === "SUCCESS"
+                      ? "success"
+                      : row.state === "FAILED"
+                        ? "danger"
+                        : "neutral"
+                  }
+                >
+                  {stateText[row.state] ?? row.state}
+                </StatusBadge>
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-medium text-ink" title={row.task_code}>
+                      {name}
+                    </span>
+                    {row.summary_phase && <Badge>{row.summary_phase}</Badge>}
+                    {version.state === "draft" && evidence.has(row.id) && (
+                      <Badge className="text-accent">随发布提交</Badge>
+                    )}
+                  </span>
+                  <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
+                    <span>
+                      {revision(row.baseline_version_id)} → {revision(row.candidate_version_id)}
+                    </span>
+                    <span>{row.mode === "provider" ? "真实模型" : "离线回放"}</span>
+                    <span>{formatBeijingTime(row.created_at)}</span>
+                  </span>
                 </span>
-                <span>{row.mode === "provider" ? "真实模型" : "离线回放"}</span>
-                <span>{formatBeijingTime(row.created_at)}</span>
-              </div>
-            </div>
-            <ChevronDown className="size-4 shrink-0 text-secondary group-open:rotate-180" />
-          </summary>
-          {row.reason && <p className="mt-2 break-words text-xs text-secondary">{row.reason}</p>}
-          <p className="mt-2 text-xs">
-            <Link className="text-accent hover:underline" to={"/tasks/" + row.id}>
-              查看任务
-            </Link>
-            <span className="ml-2 font-mono tabular-nums text-muted" title={row.id}>
-              #{row.id.slice(0, 8)}
-            </span>
-          </p>
-          {row.result ? (
-            <div className="mt-3 grid gap-2 @xl:grid-cols-2">
-              <Side side={row.result.baseline} />
-              <Side candidate side={row.result.candidate} />
-            </div>
-          ) : (
-            <p className="mt-2 break-words text-xs text-secondary">评测尚未完成</p>
-          )}
-        </details>
-      ))}
-
+                <span className="inline-flex shrink-0 items-center gap-1 self-center text-xs font-medium text-accent group-hover:underline">
+                  查看任务
+                  <ArrowUpRight aria-hidden className="size-3.5" />
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
       <Pagination {...pagination.controls} />
     </div>
   );
@@ -256,17 +234,49 @@ export function PromptReviewHistory({
   created?: string | null;
   focusedTaskId?: string | null;
 }) {
-  const { tasks, revisions, tests, evidence } = usePromptReviewTests({
-    templates,
-    template,
-    version,
-    history,
-  });
+  const { tasks, revisions, tests, evidence, tasksOutstanding, pending, canPublish } =
+    usePromptReviewTests({
+      templates,
+      template,
+      version,
+      history,
+    });
+  const evidenceText = (() => {
+    if (version.state !== "draft" || !tests.isSuccess) return null;
+    if (canPublish) return `发布证据已齐备，共 ${evidence.size} 条有效记录`;
+    if (pending) {
+      const name = tasks.get(pending.task_code)?.name ?? pending.task_code;
+      return `${name}评测任务${stateText[pending.state] ?? pending.state}`;
+    }
+    if (tasksOutstanding.length) {
+      return `尚缺：${tasksOutstanding.map((code) => tasks.get(code)?.name ?? code).join("、")}`;
+    }
+    return "尚无有效发布证据";
+  })();
   return (
-    <div className="p-4">
-      <PanelHeading as="h3" icon={History} className="pb-2 text-sm">
-        评测历史
-      </PanelHeading>
+    <div id="prompt-review-history" className="scroll-mt-4 space-y-3 p-4">
+      <div className="space-y-1">
+        <PanelHeading as="h3" icon={History} className="text-sm">
+          评测历史
+        </PanelHeading>
+        <p className="text-xs text-secondary">
+          每条记录对应一个评测任务。这里只列发布证据与任务入口，完整 A/B 结果进入任务详情查看。
+        </p>
+      </div>
+      {evidenceText && (
+        <div className="rounded-md border border-border bg-surface-muted/60 px-3 py-2 text-xs">
+          <p className="font-medium text-ink">当前草稿 V{version.revision} 的发布证据</p>
+          <p
+            role="status"
+            className={cn(
+              "mt-1 text-secondary",
+              evidenceText.startsWith("发布证据已齐备") && "text-success",
+            )}
+          >
+            {evidenceText}
+          </p>
+        </div>
+      )}
       {tests.isPending ? (
         <InlineLoading label="读取评测记录" />
       ) : tests.isError ? (

@@ -404,13 +404,27 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
     "aria-pressed",
     "true",
   );
-  expect(screen.getByText("随发布提交").closest("summary")).toHaveTextContent("下播整场总结");
-  expect(screen.getByText("随发布提交").closest("details")).toHaveAttribute("open");
-  expect(screen.getAllByRole("link", { name: "查看任务" })[0]).toHaveAttribute(
+  expect(screen.getByText("发布证据已齐备，共 1 条有效记录")).toBeVisible();
+  const evidenceRow = document.getElementById("review-00000000-0000-4000-8000-000000000320");
+  if (!evidenceRow) throw new Error("新建评测应出现在评测历史");
+  expect(evidenceRow).toHaveAttribute("aria-current", "true");
+  expect(within(evidenceRow).getByText("下播整场总结")).toBeVisible();
+  expect(within(evidenceRow).getByText("随发布提交")).toBeVisible();
+  expect(within(evidenceRow).getByText("V1 → V2")).toBeVisible();
+  expect(within(evidenceRow).getByText("离线回放")).toBeVisible();
+  expect(within(evidenceRow).getByRole("link")).toHaveAttribute(
     "href",
     "/tasks/00000000-0000-4000-8000-000000000320",
   );
-  expect(screen.getByText("#old-base → V2").closest("details")).not.toHaveAttribute("open");
+  const records = within(screen.getByRole("list", { name: "评测记录" }));
+  expect(records.queryByText("发布基线 A")).not.toBeInTheDocument();
+  expect(records.queryByText("候选版本 B")).not.toBeInTheDocument();
+  expect(records.queryByText("示例模型")).not.toBeInTheDocument();
+  const oldRow = document.getElementById("review-old-test");
+  if (!oldRow) throw new Error("历史评测记录应出现");
+  expect(oldRow).not.toHaveAttribute("aria-current");
+  expect(within(oldRow).getByText("#old-base → V2")).toBeVisible();
+  expect(within(oldRow).queryByText("随发布提交")).toBeNull();
   await user.click(screen.getByRole("button", { name: "确认发布" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "已核对");
@@ -577,7 +591,7 @@ it("旧链接不能打开仅供模拟的问答模板", async () => {
   expect(screen.getByRole("button", { name: "下播整场总结" })).toBeVisible();
 });
 
-it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
+it("整场总结分阶段编辑并保留公共规则，不再提供历史总结入口", async () => {
   const user = userEvent.setup();
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000010",
@@ -602,7 +616,6 @@ it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
     change_reason: null,
     etag: "fixture",
   };
-  let reads = 0;
   server.use(
     http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [template], next_cursor: null })),
     http.get("*/api/v1/prompts/:id/versions", () =>
@@ -610,26 +623,6 @@ it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
     ),
     http.get("*/api/v1/prompt-versions/:id", () => HttpResponse.json(version)),
     http.get("*/api/v1/prompts/:id/tests", () => HttpResponse.json({ items: [] })),
-    http.get("*/api/v1/prompts/:id/samples", () =>
-      HttpResponse.json({
-        items: [
-          {
-            id: "sample",
-            task_code: "PT-010",
-            content_id: "session",
-            created_at: "2026-12-21T00:00:00Z",
-            provider: "deepseek",
-            content_title: "历史直播样本",
-            input_version_ids: [],
-          },
-        ],
-      }),
-    ),
-    http.get("*/api/v1/prompts/:id/summary-history", ({ request }) => {
-      expect(new URL(request.url).searchParams.get("content_id")).toBe("session");
-      reads++;
-      return HttpResponse.json({ items: [] });
-    }),
   );
   window.history.replaceState({}, "", "/prompts");
   render(<App />);
@@ -646,13 +639,7 @@ it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
   await user.click(screen.getByRole("textbox", { name: "模板正文" }));
   await user.keyboard("{End}{Backspace}{Backspace}{Backspace}");
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("经历");
-  await user.click(screen.getByRole("button", { name: "历史总结对照" }));
-  expect(await screen.findByRole("dialog", { name: "历史总结对照" })).toBeVisible();
-  await screen.findByRole("option", { name: /历史直播样本/ });
-  expect(reads).toBe(0);
-  await user.selectOptions(screen.getByLabelText("历史直播"), "session");
-  expect(await screen.findByText("本场暂无可回放的分阶段总结。")).toBeVisible();
-  expect(reads).toBe(1);
+  expect(screen.queryByRole("button", { name: /历史总结/ })).not.toBeInTheDocument();
 });
 
 it("在提示词模板中编辑并保存模型设置", async () => {
