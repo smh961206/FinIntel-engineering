@@ -126,13 +126,16 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
     case "ASR_INPUT_INVALID":
     case "ASR_SEQUENCE_CONFLICT":
     case "ASR_NOT_AUTHORIZED":
-    case "READING_LAYOUT_STALE":
     case "CORRECTION_INPUT_INVALID":
     case "INVALID_CORRECTION_INPUT":
     case "READING_LAYOUT_INPUT_INVALID":
     case "terminal_available_no_usable_input":
     case "fanin_barrier_no_usable_input":
       return live("请检查所需音频或逐字稿是否可用。");
+    case "READING_LAYOUT_STALE":
+      return live(
+        "逐字稿在任务执行前已更新，旧版本已被拦截且未调用模型。请稍后核对是否已按最新版本生成分段任务，无需补传音频或手工重试。",
+      );
     case "success_dependency_not_successful":
     case "dependency_failed":
       return live("请先检查前置任务的执行结果和缺失输入。");
