@@ -138,3 +138,32 @@ def test_settled_invalid_chapter_uses_validated_timeline_fallback() -> None:
     )
     assert isinstance(output, dict)
     assert output["brief_anchor_refs"] == ["a"]
+
+
+def test_settled_publication_failure_can_use_local_chapter_excerpt() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="summary",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "branch": "publication"},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="FAILED",
+        control_reason="PUBLICATION_FAILED",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+    result = Mock()
+    result.all.return_value = [(task.id, 1, "VALIDATED", "settled", "reported")]
+    db = AsyncMock()
+    db.execute.side_effect = [[], result]
+    truncated, invalid = asyncio.run(settled_failures(db, [task]))
+    assert not truncated
+    assert invalid == {key}

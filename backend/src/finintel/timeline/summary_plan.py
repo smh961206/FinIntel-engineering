@@ -30,7 +30,12 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
             "SUMMARY_TRUNCATED",
         )
     }
-    if not failed:
+    publication = {
+        t.id: t.idempotency_key
+        for t in tasks
+        if t.state == "FAILED" and t.control_reason == "PUBLICATION_FAILED"
+    }
+    if not failed and not publication:
         return set(), set()
     rows = await db.execute(
         select(
@@ -55,7 +60,7 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
         and (spec := t.input_manifest.get("semantic_inputs", {})).get("code") == "PT-010"
         and "edition" not in spec
     }
-    invalid = set()
+    invalid: set[str] = set()
     known = set()
     blocked = set()
     for key, state, usage, quality, error in rows:
@@ -74,6 +79,35 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
                 blocked.add(failed[key])
         else:
             blocked.add(failed[key])
+    if publication:
+        publication_rows = (
+            await db.execute(
+                select(
+                    TaskAttempt.task_id,
+                    TaskAttempt.attempt_no,
+                    AgentRun.state,
+                    UsageReservation.state,
+                    UsageLedger.quality,
+                )
+                .select_from(TaskAttempt)
+                .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+                .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+                .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+                .where(TaskAttempt.task_id.in_(publication), UsageReservation.state != "released")
+            )
+        ).all()
+        by_task: dict[Any, list[Any]] = {}
+        for row in publication_rows:
+            by_task.setdefault(row[0], []).append(row)
+        for task_id, key in publication.items():
+            entries = by_task.get(task_id, [])
+            latest_no = max((row[1] for row in entries), default=0)
+            if (
+                entries
+                and all(row[3] == "settled" and row[4] == "reported" for row in entries)
+                and any(row[1] == latest_no and row[2] == "VALIDATED" for row in entries)
+            ):
+                invalid.add(key)
     return known - blocked - invalid, invalid - blocked - known
 
 
