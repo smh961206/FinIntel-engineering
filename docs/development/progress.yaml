@@ -1,4 +1,15 @@
 version: '2.32'
+audio_gap_projection_and_page_recovery_252_253:
+  scope: ADR-252、ADR-253，M1-07。按真实相邻音频边界投影登记缺口、过滤已有连续 PCM 覆盖的短缺口，并允许未外发且无费用的 PT-004 整页预检失败以新任务身份恢复；不修改原始录制缺口、媒体、逐字稿、原失败任务或费用记录。
+  status: deployed
+  evidence: 提交 110da654、80519d34。发布目录 data/releases/audio-hole-110da654-20261223 与 data/releases/summary-recovery-80519d34-20261223 分别向批处理 Worker 和主 Worker 挂载只读源码快照；无数据库迁移、供应商或模型配置变更。
+  checks:
+    - 从 HEAD 干净归档离线运行 test_audio_boundaries.py、test_final_timeline_page.py、test_coverage.py，共 29 项通过，退出码 0；Ruff lint、Ruff format --check 与 mypy 对 audio_gaps.py、page_recovery.py 通过。
+    - 三次实际更新前门禁文件均为 protected=0、exempt=0、objects=[]，未使用申明辉豁免；主 Worker 与两个批处理 Worker 更新后均 healthy、重启次数 0。主 Worker 挂载 summary-recovery-80519d34 快照，两个批处理 Worker 挂载 audio-hole-110da654 快照；运行时 audio_gaps.py、page_recovery.py、coverage.py 与已提交修复一致。
+    - 场次 f62b96d8 的新恢复任务 2ffe2f19-94fc-4b6c-8a4e-1f0b7cf0badb 于 14:28:44 UTC 创建、14:28:49 UTC 成功；AgentRun c3d94dd5-e27c-475b-ad9f-97ef2c2c634a 为 VALIDATED，费用预留 settled，账本 reported。输入保留 page_after=6e1772f4-0346-4905-aa8d-bad944b34b69 与 page_revision=close-v1。
+    - 原任务继续保留 FAILED / INVALID_ANALYSIS 及原错误，0 个 AgentRun、0 个费用预留；恢复采用新任务身份，没有重置或改写历史。部署后 14:30:07 UTC 只读门禁为 protected_nonexempt=0、exempt=0。
+  remaining: 该场失败页已通过真实供应商调用和宿主校验，整页成功不另行冒充整场总结质量或下一场自然直播验收；其他历史失败页仍按各自副作用与费用证据判断，不批量重发。
+  rollback: 重新通过只读门禁后，仅将主 Worker 与两个批处理 Worker 恢复到各自发布目录记录的 prior 只读源码挂载并核对健康；无数据库迁移，保留已发布结果、原失败任务、恢复任务、费用账本及原始证据。
 live_window_single_summary_251:
   scope: ADR-251，M1-04、M1-07。直播实时主题时间轴把一个连续 3～5 分钟窗口作为一个总结单元，新任务只允许发布一个闭合 APPEND；关场短尾窗同样只形成一个总结，最终大主题重建和历史版本不变。
   status: deployed_pending_live_acceptance
