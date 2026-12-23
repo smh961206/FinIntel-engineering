@@ -1,4 +1,16 @@
-version: '2.34'
+version: '2.35'
+partial_coverage_task_outcome_258:
+  scope: ADR-258，M1-07。区分任务执行成功与发布内容覆盖完整性。模型、校验和发布均成功且原因仅为冻结覆盖缺口的 PARTIAL_SUCCESS 任务显示“处理已完成，内容部分覆盖”并列出缺口范围；其他无完整发布证据的部分成功任务继续沿用原失败提示。
+  status: deployed
+  evidence: 提交 82f47e7b。任务详情新增 execution_state、coverage_state、coverage_gaps，只读已发布版本文档冻结 coverage；更新 OpenAPI、生成类型、TaskDetails、taskPresentation 与 taskGuidance；新增 ADR-258 与 test_task_outcome.py。无数据库迁移、任务状态机、模型或供应商变更。
+  checks:
+    - 截图任务 b29e065f 实查为 PARTIAL_SUCCESS、模型与发布均已确认；其版本冻结覆盖含 MEDIA_DISCONTINUITY 129112～135559 毫秒及 AUDIO_MISSING 199626～199642 毫秒，证实旧红色“任务仅部分完成”是覆盖原因误呈现。
+    - 后端 test_task_outcome.py 2 项通过：部分覆盖返回执行成功、部分覆盖和两类缺口；没有已发布覆盖证据的其他 PARTIAL_SUCCESS 继续返回空 outcome。Ruff lint、格式、validate_ai_contracts.py、validate_runtime_contracts.py 与 OpenAPI 官方 lint 通过。
+    - Web taskGuidance/taskStagePresentation 共 4 项通过，覆盖覆盖缺口不再算执行失败、标题改为“处理已完成，内容部分覆盖”且不再给失败处理建议；ESLint、Prettier、TypeScript strict、API 生成一致性与 Vite 构建通过。
+    - 发布目录 data/releases/partial-coverage-82f47e7b-20261223。每次 API/Web 更新前门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免；部署后门禁仍为 0。
+    - 首次 Web 重建发现历史局域网地址 10.97.131.115 已失效，更新前未替换健康 API；确认当前 en0 为 172.20.10.12 后以只读网络叠加层覆盖旧端口并重部署 API、Web。最终 API b7408145ff81、Web 8ea1697081ed 均 healthy、重启 0；API 容器内新分类函数可导入，Web 静态产物包含新文案，8080 健康接口返回 status=ok、schema=ok:m103_0002。Collector 07d7a9643234 未由本轮重建。
+  remaining: API、Web 与离线回归已验收；尚未用登录后的真实 Chrome 对截图任务做目视截图验收，下一场自然部分覆盖场次核对详情只显示覆盖警告和具体缺口，不出现红色执行失败横幅。
+  rollback: 重新通过只读门禁后，仅将 API 恢复到 asr-attempt-trace-38619275-20261223 的源码与 OpenAPI 挂载、Web 恢复到 source-heading-1a52a709-20261223 的静态包；无数据库迁移，历史任务、报告、费用与冻结覆盖证据不变。
 concise_timeline_source_headings_256:
   scope: ADR-256。PT-003、PT-004 模型提示词要求 heading 只写短主题名，论据、案例和变化放摘要；宿主在新结果写入任务与时间轴前确定性收敛标题，旧长标题展示时也用同一短名。原始模型输出、历史标题、引用、摘要和费用不改写。
   status: deployed_pending_live_acceptance
