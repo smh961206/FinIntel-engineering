@@ -1,4 +1,15 @@
-version: '2.33'
+version: '2.34'
+concise_timeline_source_headings_256:
+  scope: ADR-256。PT-003、PT-004 模型提示词要求 heading 只写短主题名，论据、案例和变化放摘要；宿主在新结果写入任务与时间轴前确定性收敛标题，旧长标题展示时也用同一短名。原始模型输出、历史标题、引用、摘要和费用不改写。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 1a52a709。新增 timeline/heading.py 与 test_timeline_heading.py，更新 analysis、final_coalesce、final_store、ReadingItems、ADR-256 与界面规范；PT-003 源提示词 v1.3.1、PT-004 v1.2.1，manifest 1.6.0。源提示词尚未发布为正式指针，新结果由已部署宿主兜底立即收敛。
+  checks:
+    - 后端最终定向 20 项通过，覆盖冒号前缀、首分句、16 字符上限、PT-003/PT-004/PT-010 输出边界、新最终时间轴短标题及历史重放保留；更早合入提示词后的相关 40 项也通过。Ruff lint、Ruff format --check、mypy、validate_ai_contracts.py 与 validate_runtime_contracts.py 退出 0。
+    - Web 的 PlaybackRail、ReadingItems、LiveWorkbench 共 88 项通过：旧长标题在时间轴列表和播放器均显示短名，列表复制仍得到数据库保存的完整 heading；ESLint、Prettier、TypeScript strict 与 Vite 构建通过，产物 73 个文件。
+    - 批处理 Worker 更新前 14:52:13、主 Worker 更新前 14:52:25、Web 更新前 14:52:41 与最终 14:52:56 的只读门禁均为 protected_nonexempt=0、exempt=0，未使用申明辉豁免；更新时 RUNNING=0、held_usage=0。
+    - 发布目录 data/releases/source-heading-1a52a709-20261223。主 Worker、两个批处理 Worker 和 Web 均加载该提交快照并 healthy、重启 0；三者在容器内实际执行标题函数均把“开篇闲谈：……”收敛为“开篇闲谈”。Web 73 个文件与容器哈希一致，页面 HTTP 200；Collector、API、Scheduler、DB 未由本轮重建。
+  remaining: 宿主兜底、列表展示与部署已验收；新源提示词只进入版本化源码，仍需按授权完成离线评测、真实 A/B 与正式发布后才能改变模型原始输出风格。下一场自然直播核对新保存 heading 是否普遍在 4～12 个汉字附近且摘要未丢失论据。
+  rollback: 重新通过只读门禁后，仅将主 Worker、两个批处理 Worker 恢复到 data/releases/final-transcript-b7a668b4-20261223 的源码挂载、Web 恢复到 rail-topic-label-95985e4e-20261223 静态包；保留并行的 ADR-254。提示词源文件可回退版本号，已发布指针未变，无数据库迁移，历史与新增数据均保留。
 final_summary_adopted_transcript_254:
   scope: ADR-254，M1-07。下播总结的每次 PT-010 请求显式携带按媒体顺序冻结的最终采用文本；有校对稿时取校对稿，否则取原稿。原始转写继续单独作为可回查证据，时间轴标题只辅助导航。短场和分段综合携带当前范围内全部最终稿，长场分层归并逐层携带其覆盖锚点的最终文本。历史请求、输入摘要、已发布报告和费用不追溯改写。
   status: deployed_pending_live_acceptance
