@@ -325,7 +325,8 @@ export function taskReasonLabel(reason?: string | null) {
 
 export function taskStatusInfo(task: Task, error?: string | null) {
   const terminal = terminalTaskStates.includes(task.state);
-  const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
+  const partialCoverage = task.outcome?.execution_state === "SUCCEEDED";
+  const failed = task.state === "FAILED" || (task.state === "PARTIAL_SUCCESS" && !partialCoverage);
   const retry = task.state === "RETRY_WAITING" && task.control === "none";
   const reconcile = needsReconciliation(task, error);
   const controlled =
@@ -340,7 +341,7 @@ export function taskStatusInfo(task: Task, error?: string | null) {
   const title =
     reconcile && retry
       ? "外部调用结果尚未确认，需先人工核对。"
-      : (controlled ?? taskStateDescription(task));
+      : (controlled ?? (partialCoverage ? "处理已完成，内容部分覆盖" : taskStateDescription(task)));
   return { terminal, failed, retry, reconcile, controlled, reason, title };
 }
 

@@ -3513,6 +3513,8 @@ export interface components {
             creator_ids?: string[];
         };
         Task: {
+            /** @description 仅详情返回。执行成功与发布内容覆盖完整性分别表达；缺少该字段的历史或非查询响应按原任务状态展示。 */
+            outcome?: components["schemas"]["TaskOutcome"] | null;
             /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
             delete_blocker?: string | null;
             /** Format: uuid */
@@ -3539,6 +3541,18 @@ export interface components {
             result_resource_url: string | null;
             missing_inputs: string[];
             cancel_allowed: boolean;
+        };
+        TaskOutcome: {
+            /** @enum {string} */
+            execution_state: "SUCCEEDED";
+            /** @enum {string} */
+            coverage_state: "COMPLETE" | "PARTIAL";
+            coverage_gaps: components["schemas"]["CoverageGap"][];
+        };
+        CoverageGap: {
+            reason: string;
+            start_ms: number;
+            end_ms: number | null;
         };
         TaskCall: {
             /** Format: uuid */

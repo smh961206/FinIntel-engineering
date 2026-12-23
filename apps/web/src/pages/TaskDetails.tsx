@@ -50,6 +50,7 @@ import {
   taskTitle,
   taskStatusInfo,
 } from "./taskPresentation";
+import { offset } from "./live/playbackTime";
 
 export function TaskIdentifier({ id }: { id: string }) {
   const [manual, setManual] = useState<string | null>(null);
@@ -157,6 +158,8 @@ function TaskStatus({ task, latest }: ExecutionProps) {
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
   const showProgress = percent !== null && (!terminal || percent < 100);
   const working = task.state === "RUNNING" && !controlled;
+  const partialCoverage =
+    task.state === "PARTIAL_SUCCESS" && task.outcome?.execution_state === "SUCCEEDED";
   if (task.state === "SUCCESS" && !missing && !reason && !showProgress) return null;
   return (
     <section
@@ -166,7 +169,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         "surface-panel space-y-3 p-4 text-sm",
         failed
           ? "border-danger/25 bg-danger/5"
-          : task.state === "PARTIAL_SUCCESS" || waiting
+          : partialCoverage || waiting
             ? "border-warning/30 bg-warning/5"
             : undefined,
       )}
@@ -208,6 +211,25 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         <div role="progressbar" aria-label="执行进度" className="fi-track h-1.5" />
       )}
       <div className="space-y-1 break-words text-secondary empty:hidden">
+        {partialCoverage && (
+          <div className="space-y-1.5">
+            <p>
+              模型处理与结果发布均已完成。以下缺口来自冻结的源材料覆盖范围，不代表总结步骤执行失败。
+            </p>
+            {task.outcome?.coverage_gaps.length ? (
+              <ul className="space-y-1 text-xs text-secondary">
+                {task.outcome.coverage_gaps.map((gap, index) => (
+                  <li key={`${gap.reason}-${gap.start_ms}-${index}`} className="tabular-nums">
+                    {gap.reason}：{offset(gap.start_ms, true)}～
+                    {gap.end_ms === null ? "尚未恢复" : offset(gap.end_ms, true)}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>冻结输入记录了部分覆盖，但没有可展示的具体缺口范围。</p>
+            )}
+          </div>
+        )}
         {reason && <p>状态说明：{reason}</p>}
         {missing && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
         {error && error !== reason && <p>最近一次错误码：{error}</p>}
@@ -218,7 +240,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         )}
         {failed && !reason && !error && !missing && !reconcile && <p>请查看执行记录。</p>}
       </div>
-      {task.state !== "SUCCESS" && <TaskAdvice task={task} error={error} />}
+      {task.state !== "SUCCESS" && !partialCoverage && <TaskAdvice task={task} error={error} />}
     </section>
   );
 }

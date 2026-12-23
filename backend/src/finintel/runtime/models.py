@@ -306,6 +306,24 @@ class AttemptDTO(BaseModel):
     error_code: str | None
 
 
+class CoverageGapDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str
+    start_ms: int = Field(ge=0)
+    end_ms: int | None = Field(default=None, ge=0)
+
+
+class TaskOutcomeDTO(BaseModel):
+    """区分任务是否执行成功与发布内容是否完整覆盖源材料。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    execution_state: Literal["SUCCEEDED"] = "SUCCEEDED"
+    coverage_state: Literal["COMPLETE", "PARTIAL"]
+    coverage_gaps: list[CoverageGapDTO] = Field(default_factory=list)
+
+
 class TaskPage(BaseModel):
     total_count: int = Field(ge=0)
     model_config = ConfigDict(extra="forbid")

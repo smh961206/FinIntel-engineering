@@ -10161,6 +10161,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        outcome:
+          description: 仅详情返回。执行成功与发布内容覆盖完整性分别表达；缺少该字段的历史或非查询响应按原任务状态展示。
+          anyOf:
+          - $ref: '#/components/schemas/TaskOutcome'
+          - type: 'null'
         delete_blocker:
           description: 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。
           anyOf:
@@ -10259,6 +10264,29 @@ components:
       - result_resource_url
       - missing_inputs
       - cancel_allowed
+    TaskOutcome:
+      type: object
+      additionalProperties: false
+      required: [execution_state, coverage_state, coverage_gaps]
+      properties:
+        execution_state:
+          type: string
+          enum: [SUCCEEDED]
+        coverage_state:
+          type: string
+          enum: [COMPLETE, PARTIAL]
+        coverage_gaps:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoverageGap'
+    CoverageGap:
+      type: object
+      additionalProperties: false
+      required: [reason, start_ms, end_ms]
+      properties:
+        reason: {type: string}
+        start_ms: {type: integer, minimum: 0}
+        end_ms: {type: [integer, 'null'], minimum: 0}
     TaskCall:
       type: object
       additionalProperties: false

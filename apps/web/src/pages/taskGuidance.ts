@@ -48,6 +48,7 @@ interface Guidance {
 }
 
 export function taskGuidance(task: Task, error?: string | null): Guidance | null {
+  if (task.outcome?.execution_state === "SUCCEEDED") return null;
   if (needsReconciliation(task, error)) {
     if (task.context?.simulated || task.kind === "ai.fake") {
       return { advice: "模拟调用结果未确认，请检查执行记录。模拟费用不计入真实账单。" };

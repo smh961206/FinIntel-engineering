@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from finintel.db.models import TaskAttempt
+from finintel.db.models import DocumentVersion, Task, TaskAttempt
 from finintel.db.session import Database
 from finintel.history import delete_record
 from finintel.live_reprocess import LiveReprocessRequest, LiveReprocessResult, reprocess
@@ -28,10 +28,12 @@ from finintel.runtime.models import (
     Ack,
     AttemptDTO,
     AttemptPage,
+    CoverageGapDTO,
     Problem,
     RerunRequest,
     SnapshotDTO,
     TaskDTO,
+    TaskOutcomeDTO,
     TaskPage,
 )
 from finintel.runtime.service import TaskRuntime
@@ -47,6 +49,35 @@ ConnectionValidator = Callable[[Request], Awaitable[bool]]
 
 class TaskDetail(TaskDTO):
     delete_blocker: str | None
+    outcome: TaskOutcomeDTO | None = None
+
+
+async def _task_outcome(runtime: TaskRuntime, task: Task) -> TaskOutcomeDTO | None:
+    if task.state not in (TaskState.SUCCESS.value, TaskState.PARTIAL_SUCCESS.value):
+        return None
+    ids = task.result_manifest.get("result_version_ids")
+    if not isinstance(ids, list):
+        return None
+    async with runtime.database.session() as db:
+        for value in reversed(ids):
+            try:
+                version = await db.get(DocumentVersion, uuid.UUID(str(value)))
+            except ValueError:
+                continue
+            coverage = version.payload.get("coverage") if version else None
+            if not isinstance(coverage, dict) or type(coverage.get("partial")) is not bool:
+                continue
+            gaps = coverage.get("gaps")
+            parsed = [
+                CoverageGapDTO.model_validate(item)
+                for item in (gaps if isinstance(gaps, list) else [])
+                if isinstance(item, dict)
+            ]
+            return TaskOutcomeDTO(
+                coverage_state="PARTIAL" if coverage["partial"] else "COMPLETE",
+                coverage_gaps=parsed if coverage["partial"] else [],
+            )
+    return None
 
 
 def _parse_csv(value: str | None) -> list[str] | None:
@@ -200,7 +231,11 @@ def build_task_router(
     )
     async def get_task(id: uuid.UUID) -> TaskDetail:
         view = await runtime.get_task(id, visible_only=True)
-        return TaskDetail(**view.dto().model_dump(), delete_blocker=view.delete_blocker)
+        return TaskDetail(
+            **view.dto().model_dump(),
+            delete_blocker=view.delete_blocker,
+            outcome=await _task_outcome(runtime, view.task),
+        )
 
     @router.get("/tasks/{id}/trace", operation_id="getTaskTrace", dependencies=auth)
     async def get_task_trace(
