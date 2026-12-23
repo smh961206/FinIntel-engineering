@@ -1,13 +1,15 @@
 version: '2.32'
 live_window_single_summary_251:
   scope: ADR-251，M1-04、M1-07。直播实时主题时间轴把一个连续 3～5 分钟窗口作为一个总结单元，新任务只允许发布一个闭合 APPEND；关场短尾窗同样只形成一个总结，最终大主题重建和历史版本不变。
-  status: implemented_pending_review_deploy
-  evidence: 新增 timeline/live_summary.py、ADR-251 与 test_live_window_summary.py；修改 timeline/analysis.py、ai/prompt_governance.py、ai/validation.py、test_live_window_policy.py、PT-003 源提示词与 manifest。PT-003 源模板升级为 v1.3.0，manifest v1.5.0；已发布 v1.2.0 的新任务由 Worker 冻结仅 APPEND 的单窗协议并补充兼容要求。未修改数据库结构、已发布提示词指针、历史任务或费用。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 e8936859 已推送 origin/master。新增 timeline/live_summary.py、ADR-251 与 test_live_window_summary.py；修改 timeline/analysis.py、ai/prompt_governance.py、ai/validation.py、test_live_window_policy.py、PT-003 源提示词与 manifest。PT-003 源模板升级为 v1.3.0，manifest v1.5.0；已发布 v1.2.0 的新任务由 Worker 冻结仅 APPEND 的单窗协议并补充兼容要求。发布目录 data/releases/live-summary-e8936859-20261223；仅主 Worker 换为健康实例 0ab2865595f5、重启 0，其余八个服务实例与启动时间未变。未修改数据库结构、已发布提示词指针、历史任务或费用。
   checks:
     - backend 定向 pytest：test_live_window_summary.py、test_live_window_policy.py、test_prompt_governance.py、test_ai_prompts.py、test_transcript_prompt_examples.py、test_timeline_delta.py、test_timeline_trigger_inputs.py、test_ai_strict_validation.py 共 57 项通过，退出码 0。覆盖一窗一条、旧模板兼容、完整锚点引用、截图场次短窗不提前发布及关场一次尾窗。
     - Ruff lint 与 Ruff format --check 覆盖修改源码和测试通过；mypy 覆盖 live_summary.py、analysis.py、prompt_governance.py、validation.py 通过。validate_ai_contracts.py 与 validate_runtime_contracts.py 通过；后者明确为离线静态检查。
-  remaining: 尚未部署，也未调用真实模型。PT-003 v1.3.0 源模板尚未发布为正式提示词版本；真实 Flash 对单 APPEND 的遵循率、整窗摘要质量、时延与费用需经授权另行评测，下一场自然直播需核对每个 3～5 分钟窗口只新增一条且关场只补一个短尾总结。
-  rollback: 回退新任务单窗协议与兼容负载，并保留已经发布的整窗总结、原始证据与任务记录；无数据库迁移。若只回退提示词指针，须同时确认 Worker 兼容策略已回退，避免旧模型协议与新领域校验不一致。
+    - 部署前与更新后只读门禁均为 protected=0、exempt=0，未使用申明辉豁免。Compose 展开差异仅主 Worker 的 /app/src；批处理 Worker、API、Web、Scheduler、Collector、DB 与 auth-egress 未重建。
+    - 容器内 live_summary.py SHA-256 为 bdac75f10743…、analysis.py 为 68cc57a97122…，与 e8936859 快照一致；无模型、数据库或外部调用的导入检查返回 single_live_window_policy=ready。
+  remaining: 未调用真实模型。PT-003 v1.3.0 源模板尚未发布为正式提示词版本；真实 Flash 对单 APPEND 的遵循率、整窗摘要质量、时延与费用需经授权另行评测，下一场自然直播需核对每个 3～5 分钟窗口只新增一条且关场只补一个短尾总结。
+  rollback: 重新通过只读门禁后，仅撤销主 Worker 的 live-summary-e8936859-20261223 源码叠加并恢复 polling-idle-3c7e660c-20261223 挂载；无数据库迁移，已经发布的整窗总结、原始证据与任务记录保留。
 asr_supplier_attempt_trace:
   scope: ADR-246。修复任务执行记录只按合并结算显示一次 ASR 调用的问题。原始 `ASRAttemptEvidence` 保留方式、账本合并结算、部分完成状态和费用均不变；只扩展任务追溯只读投影，从不可变原稿版本逐次展示真实供应商请求。
   status: deployed
