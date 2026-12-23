@@ -534,10 +534,13 @@ class AnalysisHandler:
             if rebuild_needed:
                 assembly_spec = final_timeline_job.semantic_inputs
                 if expected is not None and expected.get("assemble_timeline"):
-                    if expected != assembly_spec:
+                    if any(
+                        expected.get(key) != assembly_spec.get(key)
+                        for key in ("session_id", "code", "digest", "page", "base")
+                    ):
                         return None
                     return Plan(
-                        final_timeline_job,
+                        replace(final_timeline_job, semantic_inputs=dict(expected)),
                         frozen.rebuild,
                         content,
                         frozen=frozen,
@@ -545,8 +548,18 @@ class AnalysisHandler:
                         base=base,
                         source_runs=tuple(source_runs),
                     )
-                previous = tasks.get(final_timeline_job.idempotency_key())
-                if previous is None or str(previous.state) in _ACTIVE_TASK_STATES:
+                attempts = sorted(
+                    (
+                        task
+                        for task in tasks.values()
+                        if task.input_manifest.get("node_id") == "final_timeline"
+                        and (task.input_manifest.get("semantic_inputs") or {}).get(
+                            "assemble_timeline"
+                        )
+                    ),
+                    key=lambda task: (task.created_at, task.id),
+                )
+                if not attempts:
                     return Plan(
                         final_timeline_job,
                         frozen.rebuild,
@@ -556,7 +569,40 @@ class AnalysisHandler:
                         base=base,
                         source_runs=tuple(source_runs),
                     )
-                if previous.state != TaskState.SUCCESS:
+                previous = attempts[-1]
+                if previous.state == TaskState.SUCCESS:
+                    pass
+                elif str(previous.state) in _ACTIVE_TASK_STATES:
+                    return Plan(
+                        replace(
+                            final_timeline_job,
+                            semantic_inputs=dict(previous.input_manifest["semantic_inputs"]),
+                        ),
+                        frozen.rebuild,
+                        content,
+                        frozen=frozen,
+                        finals=tuple(finals),
+                        base=base,
+                        source_runs=tuple(source_runs),
+                    )
+                elif len(attempts) < 2:
+                    # 覆盖或草稿输入在入队后变化时，旧任务会取消；用新身份重试一次。
+                    return Plan(
+                        replace(
+                            final_timeline_job,
+                            semantic_inputs={
+                                **assembly_spec,
+                                "assembly_after": str(previous.id),
+                            },
+                        ),
+                        frozen.rebuild,
+                        content,
+                        frozen=frozen,
+                        finals=tuple(finals),
+                        base=base,
+                        source_runs=tuple(source_runs),
+                    )
+                else:
                     return None
             if len(finals) == len(pages) and len(pages) > 1 and structured:
                 leaves = jobs[len(pages) : len(pages) * 2]
