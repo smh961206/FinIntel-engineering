@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import func, select
 
+from finintel.ai.models import AgentRunState
 from finintel.db.invariants import task_and_outbox
 from finintel.db.models import AgentRun, Task, TaskAttempt
 from finintel.db.session import Database
@@ -105,6 +106,22 @@ class RecoveryManager:
                         **task.result_manifest,
                         "side_effect_state": side_effect_state,
                     }
+                if side_effect_state not in SAFE_SIDE_EFFECT_STATES:
+                    # 尝试已经失去租约且外部调用可能已发出，原进程不会再写入终态。
+                    # 在同一恢复事务中关闭仍在运行的模型记录，避免审计永久显示 RUNNING。
+                    running_runs = (
+                        await uow.session.scalars(
+                            select(AgentRun)
+                            .where(
+                                AgentRun.task_attempt_id == attempt.id,
+                                AgentRun.state == AgentRunState.RUNNING.value,
+                            )
+                            .with_for_update()
+                        )
+                    ).all()
+                    for run in running_runs:
+                        run.state = AgentRunState.UNKNOWN_EXTERNAL.value
+                        run.finished_at = now
                 attempt.state = AttemptState.LOST.value
                 attempt.ended_at = now
                 attempt.error = {

@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -27,7 +27,7 @@ from finintel.ai.prompts import PromptSeedImporter, PromptVersionService
 from finintel.ai.providers import FakeProvider, FakeProviderSettings
 from finintel.ai.resources import AIResources
 from finintel.ai.tools import FakeToolAdapterImpl
-from finintel.db.models import Document
+from finintel.db.models import AgentRun, Document, TaskAttempt
 from finintel.db.session import Database, DatabaseSettings
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.entrypoints.worker import build_application_worker
@@ -686,6 +686,61 @@ def test_exhausted_rounds_preserve_real_validation_reason() -> None:
         assert "agent round limit exceeded" not in (outcome.reason or "")
         assert "Additional properties" in (outcome.reason or "")
         await db.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_expired_unknown_lease_closes_running_agent_run() -> None:
+    async def scenario() -> None:
+        db = database()
+        runtime = task_runtime(db)
+        try:
+            task = await runtime.create_task(new_task_draft(handler="stub"))
+            claim = claimed(
+                await runtime.claim(
+                    task_id=task.task.id,
+                    dispatch_generation=task.task.dispatch_generation,
+                    worker_id="m006-lease-lost",
+                )
+            )
+            await runtime.record_side_effect_state(claim, "submitted")
+            run_id = uuid.uuid4()
+            async with db.session_factory.begin() as session:
+                session.add(
+                    AgentRun(
+                        id=run_id,
+                        task_attempt_id=claim.attempt_id,
+                        agent_kind="PT-020",
+                        model_snapshot={},
+                        input_manifest={},
+                        state="RUNNING",
+                    )
+                )
+                attempt = await session.get(TaskAttempt, claim.attempt_id)
+                assert attempt
+                attempt.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            manager = RecoveryManager(
+                db,
+                runtime,
+                ProcrastinateGateway(sync_dsn()),
+                dispatch_reconcile_seconds=0.1,
+            )
+            recovered = await manager.recover_expired_leases(task_id=task.task.id)
+            assert recovered[0] == 1
+            assert recovered[2] == 1
+            async with db.session() as session:
+                run = await session.get(AgentRun, run_id)
+                assert run
+                assert run.state == "UNKNOWN_EXTERNAL"
+                assert run.finished_at is not None
+                attempt = await session.get(TaskAttempt, claim.attempt_id)
+                assert attempt
+                assert attempt.state == "LOST"
+            current = (await runtime.get_task(task.task.id)).task
+            assert current.state == "RETRY_WAITING"
+            assert current.control_reason == "unknown_external_side_effect"
+        finally:
+            await db.dispose()
 
     asyncio.run(scenario())
 

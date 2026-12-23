@@ -1,4 +1,12 @@
-version: '2.29'
+version: '2.30'
+lease_lost_agent_run_248:
+  scope: ADR-248。修复通用 Agent 任务租约丢失后，任务已对账或取消但对应 `AgentRun` 仍长期显示 `RUNNING` 的审计状态不一致；不改自动重发、费用、历史评测或“部分完成”语义。
+  status: verified_pending_deployment
+  evidence: 修改 runtime/recovery.py 与集成回归；恢复扫描在副作用状态不属于安全集合时，于同一事务把关联 `RUNNING` AgentRun 关闭为 `UNKNOWN_EXTERNAL` 并写入结束时间。无数据库迁移、API/Web 或供应商变更。
+  checks:
+    - Ruff、格式与 recovery.py mypy 通过；运行时契约及付费工具失败相关离线回归 16 项通过。
+    - 一次性 PG17 集成回归 5 项通过：通用外部任务租约丢失后模型运行关闭且任务进入未知费用等待；ASR 丢失的 claimed、reserved、submitted、settled 四阶段原行为保持。
+  remaining: 代码已提交，待按录制保护门禁部署 Worker 并核对线上加载版本。
 live_ai_reliability_data_241_20261223:
   scope: ADR-241，M1-02、M1-03、M1-04、M1-07。修复直播处理被 2500 Token 路由上限截断、总结领域校验不能进入修复轮次、迟到校对多次冻结摘要、旧失败分章/分页阻断汇编、瞬时连接池超时丢失任务和未知外部调用长期滞留。
   status: deployed_pending_live_acceptance
