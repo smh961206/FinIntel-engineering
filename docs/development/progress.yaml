@@ -1,4 +1,16 @@
 version: '2.25'
+playback_detail_refinement_239:
+  scope: ADR-239。任务「更多详情」抽屉收窄至 520px，去掉执行记录重复标题并将执行 ID、状态码压成紧凑一行；回放主题节点改为细刻度，悬停当前节点至下一节点前的区间时显示起点时间、标题和总结；控制条自动隐藏时字幕下移，唤回后复位。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 d25480a5 修改 TaskDetails.tsx、Playback.tsx、PlaybackRail.tsx 与对应 TasksPage、PlaybackRail、Playback.subtitle 测试；新增 ADR-239，并同步 ADR 索引、web-consistency 与 ui-ux。
+  checks:
+    - apps/web 下 pnpm lint、pnpm typecheck、pnpm run build 退出 0，修改文件通过 Prettier 检查；TasksPage.test.tsx、PlaybackRail.test.tsx、Playback.subtitle.test.tsx 共 43 项通过。
+    - 全量单测首轮 492/496 项通过，4 个失败位于本次未修改的提示词日志、日期选择器、计费与直播页用例；单独复跑仍有超时或既有文案断言不一致，未计为通过。
+    - 合成 Chrome 的 test_task_detail_browser.py 在 320、390、768、1024、1280、1440 宽度全部通过并截图；1440px 抽屉宽 520px，无重复执行记录标题、横向溢出或折叠层。
+    - 合成回放使用 21 个主题节点：1440px 下普通刻度为 1px × 6px，命中刻度为 2px × 10px，节点与下一节点之间悬停展示标题和完整总结，提示宽不超过 288px；控制条隐藏时字幕顶边由约 471px 下移至 523px，唤回后恢复。test_live_lookup.py 的 390、1440px 合成视频场景通过；完整脚本仍在既有 320px 非视频页脚几何断言处失败，未计为通过。
+    - 发布目录 data/releases/task-playback-d25480a5-20261223。发布前、更新前与发布后只读门禁均为 0 个受保护对象，未使用申明辉豁免。仅以 --no-deps 重建 web，web 由 917dd663b83a 换为 a043b43f4a23，healthy、重启次数 0；Collector、DB、API、Worker、两个批处理 Worker、Scheduler、auth-egress 的容器 ID、启动时间与重启次数均未变。线上 75 个静态文件 SHA-256 与产物零差异，新样式标记存在，首页 HTTP 200，API 健康返回 ok:m103_0002。
+  remaining: 已部署 Web，无数据库迁移；登录后的真实页面、真实历史录像与真实节点总结数据待验收。回滚前重新通过门禁，恢复上一版 Web 产物并仅重建 web，同时恢复 640px 抽屉、圆点节点与固定字幕位置。
+
 pt003_r4_pt004_r3_published:
   scope: ADR-232，M1-04、M1-07、M3-01。用户要求在核对未发布提示词后完成真实 A/B，并在通过后发布。PT-003 实时主题时间轴 V4、PT-004 最终时间轴 V3 接管宿主业务规则；PT-010 已由并行任务发布 V15 v1.2.9，不重复处理。
   status: published_pending_natural_acceptance
