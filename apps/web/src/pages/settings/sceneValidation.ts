@@ -1,11 +1,14 @@
 import type { ApiSchemas } from "../../api/client";
 type Route = ApiSchemas["SceneRoute"];
+// 与后端 MAX_ROUTE_OUTPUT_TOKENS、OpenAPI SceneRoute.max_tokens 的 approved 上限一致。
+export const MAX_ROUTE_OUTPUT_TOKENS = 8000;
+
 export function invalidRoute(route: Route) {
   const votes = Object.values(route.comparisons);
   return (
     !Number.isInteger(route.max_tokens) ||
     route.max_tokens < 1 ||
-    route.max_tokens > 2500 ||
+    route.max_tokens > MAX_ROUTE_OUTPUT_TOKENS ||
     !Number.isInteger(route.timeout_seconds) ||
     route.timeout_seconds < 1 ||
     route.timeout_seconds > 600 ||

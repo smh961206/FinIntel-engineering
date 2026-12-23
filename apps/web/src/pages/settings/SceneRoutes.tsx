@@ -8,7 +8,7 @@ import { Badge, StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
-import { invalidRoute } from "./sceneValidation";
+import { invalidRoute, MAX_ROUTE_OUTPUT_TOKENS } from "./sceneValidation";
 
 type Route = ApiSchemas["SceneRoute"];
 type Scene = ApiSchemas["ModelScene"];
@@ -205,7 +205,7 @@ export function SceneRouteEditor({
           <div className="grid gap-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium">
             {(
               [
-                ["max_tokens", "输出上限（Token）", 2500],
+                ["max_tokens", "输出上限（Token）", MAX_ROUTE_OUTPUT_TOKENS],
                 ["timeout_seconds", "超时（秒）", 600],
               ] as const
             ).map(([k, label, max]) => (
@@ -251,8 +251,8 @@ export function SceneRouteEditor({
           )}
           {invalidRoute(route) && (
             <p role="alert" className="text-danger">
-              输出上限为 1～2500，超时为 1～600 秒。升级阈值须为 0～1000000 的整数，启用时 Pro
-              胜场须更多。
+              输出上限为 1～{MAX_ROUTE_OUTPUT_TOKENS}，超时为 1～600 秒。升级阈值须为 0～1000000
+              的整数，启用时 Pro 胜场须更多。
             </p>
           )}
           <Button
