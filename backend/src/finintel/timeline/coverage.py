@@ -8,7 +8,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.ai.models import ASRResponse
 from finintel.db.models import (
+    AgentRun,
     Content,
     Document,
     DocumentVersion,
@@ -63,6 +65,8 @@ class Coverage(_Snapshot):
     partial: bool
     gaps: tuple[Missing, ...]
     lines: tuple[Line, ...]
+    # 旧版已发布报告没有此字段；默认 0 保持快照可读。
+    no_speech_ms: int = 0
 
 
 def _merge(spans: Iterable[Span]) -> list[Span]:
@@ -111,9 +115,11 @@ def summarize(
     audio: list[Span],
     lines: list[Line],
     gaps: list[Missing],
+    silent: Iterable[Span] = (),
 ) -> Coverage:
     sound = _merge(audio)
     raw = _merge((line.start_ms, line.end_ms) for line in lines)
+    silence = _merge(silent)
     corrected = _merge((line.start_ms, line.end_ms) for line in lines if line.corrected_version_id)
     end = max([extent, *(b for _, b in sound), *(g.end_ms or g.start_ms for g in gaps)])
     known = _merge((g.start_ms, g.end_ms) for g in gaps if g.end_ms is not None)
@@ -123,10 +129,15 @@ def summarize(
     sound = _subtract(sound, known)
     if _subtract(raw, sound):
         raise ValueError("逐字稿超出已登记音频或跨越断流")
+    if _subtract(silence, sound):
+        raise ValueError("无语音证据超出已登记音频或跨越断流")
+    if _duration(_merge(raw + silence)) != _duration(raw) + _duration(silence):
+        raise ValueError("无语音证据与逐字稿重叠")
+    recognized = _merge(raw + silence)
     missing = list(gaps)
     for reason, spans in (
         ("AUDIO_MISSING", _subtract([(0, end)], _merge(sound + known))),
-        ("ASR_MISSING", _subtract(sound, raw)),
+        ("ASR_MISSING", _subtract(sound, recognized)),
         ("CORRECTION_MISSING", _subtract(raw, corrected)),
     ):
         missing.extend(
@@ -134,6 +145,7 @@ def summarize(
         )
     duration = None if open_ends or not end else end
     audio_ms, raw_ms, corrected_ms = map(_duration, (sound, raw, corrected))
+    no_speech_ms = _duration(silence)
     return Coverage(
         audio_bps=audio_ms * 10000 // duration if duration else None,
         transcribed_bps=raw_ms * 10000 // duration if duration else None,
@@ -151,12 +163,13 @@ def summarize(
             sorted(missing, key=lambda g: (g.start_ms, g.reason, g.end_ms or -1, g.precision))
         ),
         lines=tuple(sorted(lines, key=lambda line: (line.start_ms, line.end_ms, line.anchor_id))),
+        no_speech_ms=no_speech_ms,
     )
 
 
 async def _lines(
     db: AsyncSession, content: UUID, audio: dict[UUID, MediaSegment], *, lock: bool
-) -> list[Line]:
+) -> tuple[list[Line], list[Span]]:
     query = (
         select(TranscriptSegment)
         .where(TranscriptSegment.content_id == content)
@@ -189,8 +202,21 @@ async def _lines(
         sources[doc] = (version, anchor)
     if sources.keys() != docs:
         raise ValueError("缺少可信原文或锚点")
+    run_ids = {version.agent_run_id for version, _ in sources.values() if version.agent_run_id}
+    run_states = (
+        dict(
+            (
+                await db.execute(
+                    select(AgentRun.id, AgentRun.state).where(AgentRun.id.in_(run_ids))
+                )
+            ).all()
+        )
+        if run_ids
+        else {}
+    )
     inputs = await read_inputs(db, content, {a.id for _, a in sources.values()}, lock=lock)
-    result = []
+    result: list[Line] = []
+    silent: list[Span] = []
     for row in rows:
         version, anchor = sources[row.raw_document_id]
         segment = audio.get(row.artifact_id) if row.artifact_id else None
@@ -212,7 +238,23 @@ async def _lines(
             and version.body == ""
             and anchor.id not in inputs.text
         ):
-            # 真实空响应保留原证据，但不能作为语句或已转写区间。
+            # 只有已结算的真实 ASR 成功空响应才能证明无语音；失败、未知或
+            # 模拟空响应仍只是未转录区间，不能用来缩短总结范围。
+            try:
+                response = ASRResponse.model_validate(version.payload)
+            except ValueError:
+                response = None
+            if (
+                response is not None
+                and response.text == ""
+                and not response.simulated
+                and response.actual_cost is not None
+                and response.cost_currency is not None
+                and version.agent_run_id is not None
+                and run_states.get(version.agent_run_id) == "VALIDATED"
+            ):
+                silent.append((row.start_ms, row.end_ms))
+            # 原始空响应继续保留，但不会被当作语句或人工校对稿。
             continue
         if not (version.body or "").strip() or not inputs.text.get(anchor.id, version.body):
             raise ValueError("逐字稿正文不可用")
@@ -228,7 +270,7 @@ async def _lines(
                 text=inputs.text.get(anchor.id, version.body),
             )
         )
-    return result
+    return result, silent
 
 
 async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = False) -> Coverage:
@@ -302,6 +344,7 @@ async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fals
                 precision="UNKNOWN",
             )
         )
+    lines, silent = await _lines(db, live.content_id, audio, lock=lock)
     return summarize(
         session_id=session_id,
         content_id=live.content_id,
@@ -309,6 +352,7 @@ async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fals
         sealed_at=sealed_at,
         extent=extent,
         audio=[(seg.start_ms, seg.end_ms) for seg in audio.values()],
-        lines=await _lines(db, live.content_id, audio, lock=lock),
+        lines=lines,
         gaps=gaps,
+        silent=silent,
     )

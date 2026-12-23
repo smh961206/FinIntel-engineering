@@ -23,7 +23,13 @@ def gap(a: int, b: int | None) -> Missing:
     return Missing(start_ms=a, end_ms=b, reason="DISCONNECT", precision="ESTIMATED")
 
 
-def measure(audio: list[Span], lines: list[Line], gaps: list[Missing], extent: int = 0) -> Coverage:
+def measure(
+    audio: list[Span],
+    lines: list[Line],
+    gaps: list[Missing],
+    extent: int = 0,
+    silent: list[Span] | None = None,
+) -> Coverage:
     now = datetime.now(UTC)
     return summarize(
         session_id=uuid4(),
@@ -34,6 +40,7 @@ def measure(audio: list[Span], lines: list[Line], gaps: list[Missing], extent: i
         audio=audio,
         lines=lines,
         gaps=gaps,
+        silent=silent or [],
     )
 
 
@@ -74,6 +81,26 @@ def test_complete_and_floor() -> None:
     assert not result.partial
     assert result.corrected_bps == 10000
     assert measure([(0, 1)], [], [], 3).audio_bps == 3333
+
+
+def test_verified_no_speech_is_not_a_missing_transcript() -> None:
+    result = measure(
+        [(0, 100), (100, 500)],
+        [line(0, 100, corrected=True)],
+        [],
+        silent=[(100, 500)],
+    )
+
+    assert not result.partial
+    assert result.gaps == ()
+    assert (result.transcribed_ms, result.no_speech_ms, result.corrected_ms) == (100, 400, 100)
+
+
+def test_no_speech_needs_disjoint_registered_audio() -> None:
+    with pytest.raises(ValueError, match="无语音证据超出"):
+        measure([(0, 300)], [line(0, 300, corrected=True)], [], silent=[(250, 350)])
+    with pytest.raises(ValueError, match="无语音证据与逐字稿重叠"):
+        measure([(0, 300)], [line(0, 300, corrected=True)], [], silent=[(100, 200)])
 
 
 def test_reject_contradictory_evidence() -> None:

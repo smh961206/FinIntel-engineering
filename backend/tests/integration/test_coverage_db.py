@@ -10,6 +10,7 @@ from live_fixture import create_live
 from sqlalchemy import select
 
 from finintel.db.models import (
+    AgentRun,
     Document,
     DocumentVersion,
     LiveSession,
@@ -34,6 +35,8 @@ pytestmark = [
 async def seed_ended(
     database: Database,
     segments: tuple[tuple[int, int, str], ...] = ((0, 1000, "样本原文"), (1000, 3000, "")),
+    *,
+    verified_silence: bool = False,
 ) -> UUID:
     _, content, session = await create_live(database)
     end = datetime.now(UTC) - timedelta(minutes=10)
@@ -90,8 +93,18 @@ async def seed_ended(
             )
             db.add(segment)
             await db.flush()
-            if not text:
+            if not text and not verified_silence:
                 continue
+            asr_run = None
+            if not text:
+                asr_run = AgentRun(
+                    agent_kind="live_asr",
+                    model_snapshot={"provider": "deepseek", "model_id": "synthetic"},
+                    input_manifest={"synthetic": True},
+                    state="VALIDATED",
+                )
+                db.add(asr_run)
+                await db.flush()
             raw = Document(kind="raw_asr", content_id=content)
             db.add(raw)
             await db.flush()
@@ -100,8 +113,23 @@ async def seed_ended(
                 revision=1,
                 origin="source",
                 body=text,
+                payload=(
+                    {
+                        "text": "",
+                        "duration_seconds": str((right - left) / 1000),
+                        "provider_request_id": f"synthetic-{seq}",
+                        "usage": {"audio_seconds": str((right - left) / 1000), "requests": 1},
+                        "actual_cost": "0.001",
+                        "cost_currency": "CNY",
+                        "simulated": False,
+                        "audio_quality": None,
+                    }
+                    if asr_run
+                    else {}
+                ),
                 schema_version="raw_asr.v1",
                 input_hash=digest,
+                agent_run_id=asr_run.id if asr_run else None,
             )
             db.add(version)
             await db.flush()
@@ -191,5 +219,40 @@ async def _verify() -> None:
             await db.flush()
             with pytest.raises(ValueError, match="下播"):
                 await read_coverage(db, session)
+    finally:
+        await database.dispose()
+
+
+def test_verified_silence_is_separate_from_missing_asr() -> None:
+    asyncio.run(_verify_silence())
+
+
+async def _verify_silence() -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        session = await seed_ended(database, verified_silence=True)
+        async with database.session_factory.begin() as db:
+            coverage = await read_coverage(db, session, lock=True)
+            assert coverage.audio_ms == 3000
+            assert coverage.transcribed_ms == 1000
+            assert coverage.no_speech_ms == 2000
+            assert [gap.reason for gap in coverage.gaps] == ["CORRECTION_MISSING"]
+            run_id = await db.scalar(
+                select(DocumentVersion.agent_run_id)
+                .join(Document, Document.current_version_id == DocumentVersion.id)
+                .join(TranscriptSegment, TranscriptSegment.raw_document_id == Document.id)
+                .where(TranscriptSegment.content_id == coverage.content_id)
+                .where(DocumentVersion.body == "")
+            )
+            run = await db.get(AgentRun, run_id)
+            assert run
+            run.state = "UNKNOWN_EXTERNAL"
+            await db.flush()
+            unverified = await read_coverage(db, session, lock=True)
+            assert unverified.no_speech_ms == 0
+            assert [(gap.start_ms, gap.end_ms, gap.reason) for gap in unverified.gaps] == [
+                (0, 1000, "CORRECTION_MISSING"),
+                (1000, 3000, "ASR_MISSING"),
+            ]
     finally:
         await database.dispose()

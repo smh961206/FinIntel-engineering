@@ -133,15 +133,22 @@ class Pending:
 
 CHAPTER_REQUIREMENTS = (
     "本次只生成一个分章节点，不是整篇综述或详述。只输出 title、brief 和 sections："
-    "title 用简短主题名，brief 用不超过80字说明本页主线，sections 只保留关键主题，"
-    "每个 text 不超过80字；宁简勿全，不为凑字数扩写，不生成综述、补充或详述的长段落。"
-    "仍须按 output 契约完整填写字段并引用 anchor_refs。"
+    "title 用简短主题名，brief 用不超过80字说明本页主线。允许把同一主题的多个 "
+    "timeline 条目合并在一个 section，也可拆成多个 section；但每条 timeline 至少有一个 "
+    "anchor_refs 被 sections 合计引用，不得为了精简省略任何条目。每个 text 不超过150字，"
+    "不扩写、不生成综述、补充或详述长段落。仍须按 output 契约完整填写字段。"
 )
 
 
 def chapter_payload(payload: Output) -> Output:
     """叶子分章只做提词，把长文预算留给最终综述、补充与详述。"""
     return {**payload, "requirements": CHAPTER_REQUIREMENTS}
+
+
+def leaf_needs_prepartition(node: SummaryNode) -> bool:
+    """多主题叶子在首次调用前按输出体量拆窗，避免先付费得到截断。"""
+    entries = node.payload["timeline"]
+    return len(entries) >= 2 and sum(len(line.text) for line in node.lines) > 300
 
 
 def collect_entries(entries: list[Output]) -> Output:
@@ -217,7 +224,7 @@ def resolve_node(
         chapter["limitations"].append("分章生成未通过校验，已沿用对应的时间轴主题和原文引用。")
         return chapter
     # 保留已创建的等待/取消/在途节点，不因布局升级换键重发。
-    large = len(entries) >= 2 and sum(len(line.text) for line in node.lines) > 300
+    large = leaf_needs_prepartition(node)
     terminal = depth >= 3 or len(entries) < 2 or merged_input
     if terminal and key in truncated:
         if not node.root:

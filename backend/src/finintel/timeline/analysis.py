@@ -48,7 +48,13 @@ from .live_window import next_window
 from .page_recovery import recover_page_draft, reusable_pages, successful_page
 from .persistence import active_session_content, publish
 from .recovery import excerpt_draft, recoverable
-from .summary_plan import Pending, collect_entries, resolve_node, settled_failures
+from .summary_plan import (
+    Pending,
+    collect_entries,
+    leaf_needs_prepartition,
+    resolve_node,
+    settled_failures,
+)
 from .summary_view import ASSEMBLY_NOTE
 from .transcript_final import (
     NO_TOOLS,
@@ -650,6 +656,9 @@ class AnalysisHandler:
                         pages[index], summary_payload(frozen.coverage, (finals[index],)), False
                     )
                     leaf_node.payload["content_meta"]["scope"] = "局部，禁止推断整场"
+                    if leaf_needs_prepartition(leaf_node):
+                        # 首次调用前先落入 resolve_node 拆窗，不能先付费得到截断。
+                        continue
                     return Plan(
                         leaf,
                         frozen.summary,
