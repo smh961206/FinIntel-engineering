@@ -84,6 +84,20 @@ from finintel.transcription.real_correction import MODEL_ROLE as CORRECTION_ROLE
 from finintel.transcription.real_correction import RealCorrectionHandler
 
 
+def _pro_loaded_marker_state(
+    real_pro: DeepSeekCorrectionProvider | None, requested_queues: list[str]
+) -> bool | None:
+    """返回本次 Worker 应写入的 Pro 加载标记；None 表示无权修改共享状态。"""
+
+    if real_pro is not None:
+        return True
+    # 未限制队列的全量 Worker 或主实时路由负责清除旧标记；仅批处理或其它
+    # 专用队列的 Worker 不应改变由主 Worker 维护的 Pro 状态。
+    if not requested_queues or "realtime_analysis" in requested_queues:
+        return False
+    return None
+
+
 async def build_application_worker(
     *,
     database: Database,
@@ -101,6 +115,7 @@ async def build_application_worker(
     real_pro: DeepSeekCorrectionProvider | None = None,
     runtime_configs: dict[RuntimeServiceKey, StoredRuntimeVersion] | None = None,
     shared_credential: SharedCredentialVersion | None = None,
+    pro_loaded_state: bool | None = None,
 ) -> tuple[RuntimeWorkerApp, AIStack]:
     """Compose the offline AI handler into the production worker entrypoint."""
     stack = await build_fake_ai_stack(
@@ -327,7 +342,7 @@ async def build_application_worker(
     )
     if shared_credential is not None:
         async with database.session_factory.begin() as db:
-            await mark_shared_loaded(db, shared_credential, pro_loaded=real_pro is not None)
+            await mark_shared_loaded(db, shared_credential, pro_loaded=pro_loaded_state)
     return worker, stack
 
 
@@ -409,6 +424,11 @@ async def run_worker() -> None:
         )
     )
     deployment = context.settings.deployment
+    requested_queues = [
+        item.strip()
+        for item in os.environ.get("FININTEL_WORKER_QUEUES", "").split(",")
+        if item.strip()
+    ]
     real_asr = None
     real_correction = None
     real_reading = None
@@ -475,6 +495,7 @@ async def run_worker() -> None:
         real_pro=real_pro,
         runtime_configs=runtime_configs,
         shared_credential=shared_credential,
+        pro_loaded_state=_pro_loaded_marker_state(real_pro, requested_queues),
     )
     if deployment.asr_accounts:
         from finintel.live_policy import enable_standard_processing
@@ -496,11 +517,6 @@ async def run_worker() -> None:
             await asyncio.sleep(5)
 
     heartbeat_task = asyncio.create_task(heartbeat_loop())
-    requested_queues = [
-        item.strip()
-        for item in os.environ.get("FININTEL_WORKER_QUEUES", "").split(",")
-        if item.strip()
-    ]
     if requested_queues:
         unknown = set(requested_queues) - set(config.queues.queues)
         if unknown:

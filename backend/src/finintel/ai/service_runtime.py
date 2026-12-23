@@ -317,10 +317,12 @@ async def publish_shared_credential(
 
 
 async def mark_shared_loaded(
-    db: AsyncSession, version: SharedCredentialVersion, *, pro_loaded: bool = False
+    db: AsyncSession, version: SharedCredentialVersion, *, pro_loaded: bool | None = None
 ) -> None:
     await policies_lock(db, publish=True)
-    if not pro_loaded and await loaded_revision(db, "deepseek.pro"):
+    # 只有负责 Pro 路由的 Worker 才能清除该标记。批处理 Worker 不承载 Pro，
+    # 传入 None 保留主 Worker 已加载状态，避免较晚启动时把共享标记清空。
+    if pro_loaded is False and await loaded_revision(db, "deepseek.pro"):
         await _set(db, _key("deepseek.pro", "loaded"), {})
     await db.execute(
         update(ProviderConfig)
