@@ -231,3 +231,86 @@ def test_settled_page_publication_failure_uses_local_excerpt() -> None:
     recovered = asyncio.run(recover_page_draft(db, draft))
     assert recovered.external_side_effects is False
     assert recovered.semantic_inputs["page_excerpt_after"] == str(original.id)
+
+
+def test_preflight_invalid_page_recovers_without_model_or_reservation() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="transcript_final_v1",
+        workflow_version="1",
+        scope_key="session",
+        node_id="PT-004",
+        semantic_inputs={"code": "PT-004", "page": 0, "digest": "abc"},
+        config_signature="live-analysis-tree-v4",
+        external_side_effects=True,
+    )
+    original = Task(
+        id=uuid4(),
+        kind="live.summary",
+        state="FAILED",
+        control_reason="INVALID_ANALYSIS",
+        idempotency_key=draft.idempotency_key(),
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        result_manifest={
+            "failure": {
+                "code": "INVALID_ANALYSIS",
+                "side_effect_state": "none",
+                "retryable": False,
+            }
+        },
+    )
+    db = AsyncMock()
+    db.scalar.side_effect = [original, None]
+    result = MagicMock()
+    result.all.return_value = []
+    db.execute.return_value = result
+    recovered = asyncio.run(recover_page_draft(db, draft))
+    assert recovered.idempotency_key() != draft.idempotency_key()
+    assert recovered.external_side_effects is True
+    assert recovered.semantic_inputs["page_after"] == str(original.id)
+
+
+@pytest.mark.parametrize(
+    ("side_effect_state", "usage"),
+    [
+        ("confirmed", []),
+        ("unknown", []),
+        ("none", [("reserved", None)]),
+    ],
+)
+def test_invalid_page_recovery_requires_proven_zero_side_effect(
+    side_effect_state: str, usage: list[tuple[str, str | None]]
+) -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="transcript_final_v1",
+        workflow_version="1",
+        scope_key="session",
+        node_id="PT-004",
+        semantic_inputs={"code": "PT-004", "page": 0, "digest": "abc"},
+        config_signature="live-analysis-tree-v4",
+        external_side_effects=True,
+    )
+    original = Task(
+        id=uuid4(),
+        kind="live.summary",
+        state="FAILED",
+        control_reason="INVALID_ANALYSIS",
+        idempotency_key=draft.idempotency_key(),
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        result_manifest={
+            "failure": {
+                "code": "INVALID_ANALYSIS",
+                "side_effect_state": side_effect_state,
+                "retryable": False,
+            }
+        },
+    )
+    db = AsyncMock()
+    db.scalar.side_effect = [original, None]
+    result = MagicMock()
+    result.all.return_value = usage
+    db.execute.return_value = result
+    assert asyncio.run(recover_page_draft(db, draft)) == draft

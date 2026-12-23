@@ -145,6 +145,17 @@ async def settled_page_failure(db: AsyncSession, task: Task) -> bool:
             .where(TaskAttempt.task_id == task.id, UsageReservation.state != "released")
         )
     ).all()
+    failure = (task.result_manifest or {}).get("failure")
+    if (
+        task.control_reason == "INVALID_ANALYSIS"
+        and isinstance(failure, dict)
+        and failure.get("code") == "INVALID_ANALYSIS"
+        and failure.get("side_effect_state") == "none"
+        and all(state == "released" for state, _quality in rows)
+    ):
+        # 本地输入/覆盖校验在首次模型运行前失败时不产生费用。修正宿主缺陷后
+        # 用新任务身份恢复一次，不能复用已终止的失败幂等键。
+        return True
     settled = bool(rows) and all(
         state == "settled" and quality in ("reported", "reconciled") for state, quality in rows
     )
