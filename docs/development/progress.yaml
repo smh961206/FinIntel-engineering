@@ -1,4 +1,17 @@
 version: '2.31'
+asr_supplier_attempt_trace:
+  scope: ADR-246。修复任务执行记录只按合并结算显示一次 ASR 调用的问题。原始 `ASRAttemptEvidence` 保留方式、账本合并结算、部分完成状态和费用均不变；只扩展任务追溯只读投影，从不可变原稿版本逐次展示真实供应商请求。
+  status: deployed
+  evidence: 提交 38619275，发布目录 data/releases/asr-attempt-trace-38619275-20261223。修改 runtime/trace_models.py、runtime/task_trace.py、OpenAPI 与生成类型、TaskTrace 页面和定向测试；不新增表、迁移、供应商、模型或真实调用。
+  checks:
+    - 后端定向测试 11 项通过：新增投影白名单、空识别恢复证据、OpenAPI 契约；Ruff lint、格式检查与改动文件 mypy 通过。
+    - 前端 API 生成一致性、TypeScript strict、ESLint、Prettier、TaskTrace 8 项测试和隔离提交快照的 pnpm build 均通过；构建产物 73 个文件。
+    - 一次性 PG17.12 与本机 HTTP Mock 的 test_real_asr_empty_recovery_pipeline 通过：同一合并结算回读两次调用，逐项金额之和等于账本金额，音频时长之和等于合并用量。
+    - 新 API 只读回查截图对应线上任务 38b4d68f、72bdf996、c2eb2f57，各返回 1 条合并记录和 2 次供应商请求；两次分别以 pcm16-v1、gain-v1 返回空文本，逐项费用相加与合并金额一致。原始版本与账本未改写。
+    - 部署前、API 更新前、Web 更新前和最终门禁均为 protected=0、exempt=0，未使用申明辉豁免。初始 API 实例 b22afe448403、Web 实例 cbcdd5b881c2；最终仅 API 变为 f59dc0923bfd、Web 变为 5fbf09794ec7，其余七个常驻实例标识不变。九服务均 healthy、重启 0。
+    - 首次 Web 重建因历史局域网地址 10.97.131.115 已不存在而绑定失败；复检门禁仍为空后，用当前 en0 地址 172.20.10.12 覆盖端口并仅重建 Web，恢复健康。本机与局域网入口首页哈希均与发布包一致，入口资源含“合并入账含 2 次供应商请求”。
+  remaining: 无数据迁移或回填；历史普通单次调用的 supplier_attempts 保持空数组。后续若增加新的供应商尝试角色或预处理版本，需同步扩展该只读白名单。
+  rollback: 重新通过只读门禁后，仅将 API 与 Web 恢复到上一发布快照；原稿版本、账本、费用和任务结果不变，新字段只是从既有证据投影。
 runtime_idle_polling_optimization:
   scope: 运行维护优化。Procrastinate 在 listen_notify=True 时把兜底队列轮询从 0.2 秒放宽到 1 秒；Outbox 写入事务通过 pg_notify 唤醒 Scheduler，Scheduler 空闲时按 1、2、4、5 秒退避并在有新工作时复位；Collector 的 LivePoll 按最早 next_poll_at 休眠，最长 5 秒，不改账号原有 5 秒探测周期或并发策略。不修改数据库结构、业务状态机、录制协议或供应商调用。
   status: deployed
