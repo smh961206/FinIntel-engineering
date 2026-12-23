@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.ai.bootstrap import AIStack
 from finintel.ai.errors import ProviderNotFound
 from finintel.ai.models import AgentLimits, AgentOutcomeKind, AgentRequest, RunMode
-from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.config.models import AnalysisPilot
@@ -111,12 +110,6 @@ class Plan:
         cap = (self.content, pilot.limit_cny, pilot.max_calls)
         if self.batch:
             req = await prepare(stack.runtime, ctx, self.batch, simulated=False)
-            payload = without_legacy_requirements(
-                req.envelope.payload, self.snapshot.task.variables
-            )
-            req = req.model_copy(
-                update={"envelope": req.envelope.model_copy(update={"payload": payload})}
-            )
             return req.model_copy(
                 update={
                     "model_role": "live_analysis",
