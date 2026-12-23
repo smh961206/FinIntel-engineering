@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { LiveWorkbench } from "./LiveWorkbench";
 
@@ -69,4 +69,37 @@ it("按逐字稿句子与实际播放位置显示和切换视频字幕，进入�
     target: { value: "11000" },
   });
   expect(screen.queryByRole("note", { name: "视频字幕" })).toBeNull();
+});
+
+it("控制条自动隐藏时字幕下移，指针唤醒后回到控制条上方", () => {
+  vi.useFakeTimers();
+  try {
+    render(
+      <MemoryRouter>
+        <LiveWorkbench session={session} segments={[segment]} timeline={null} playback={playback} />
+      </MemoryRouter>,
+    );
+    const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+    fireEvent.playing(video);
+    fireEvent.timeUpdate(video, { target: { currentTime: 2.5 } });
+    const subtitle = screen.getByRole("note", { name: "视频字幕" });
+    const wrapper = subtitle.parentElement;
+    const rail = screen.getByRole("slider", { name: "会话回放位置" });
+    const controls = rail.parentElement?.parentElement;
+    expect(wrapper).toHaveClass("bottom-24");
+    expect(controls).not.toHaveClass("opacity-0");
+
+    act(() => {
+      vi.advanceTimersByTime(2600);
+    });
+    expect(wrapper).toHaveClass("bottom-4");
+    expect(wrapper).not.toHaveClass("bottom-24");
+    expect(controls).toHaveClass("pointer-events-none", "opacity-0");
+
+    fireEvent.pointerMove(video, { pointerType: "mouse" });
+    expect(wrapper).toHaveClass("bottom-24");
+    expect(controls).not.toHaveClass("opacity-0");
+  } finally {
+    vi.useRealTimers();
+  }
 });

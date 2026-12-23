@@ -695,6 +695,49 @@ it.each([
   expect(more).toHaveFocus();
 });
 
+it("更多详情收窄并去掉执行记录重复标题，保留紧凑的执行标识与状态码", async () => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        state: "FAILED",
+        attempt_no: 1,
+        reason: "连接中断",
+      }),
+    ),
+    http.get(endpoint + "/attempts", () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: "2b001d2b-f21a-4a67-9a6e-45a1f72d82c1",
+            attempt_no: 1,
+            state: "LOST",
+            started_at: "2026-12-23T06:00:45Z",
+            ended_at: "2026-12-23T06:01:50Z",
+            duration_ms: 64708,
+            error_code: "LEASE_EXPIRED",
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  renderDetail();
+  await userEvent.setup().click(await screen.findByRole("button", { name: "更多详情" }));
+  const dialog = await screen.findByRole("dialog", { name: "更多详情" });
+  expect(dialog).toHaveClass("w-[min(520px,calc(100vw-16px))]");
+  const drawer = within(dialog);
+  expect(drawer.getByRole("heading", { name: "执行记录", level: 3 })).toBeVisible();
+  const history = within(drawer.getByRole("region", { name: "执行记录" }));
+  expect(await history.findByText("第 1 次尝试")).toBeVisible();
+  expect(history.getByText("失去连接")).toBeVisible();
+  expect(history.getByText("错误码 LEASE_EXPIRED")).toBeVisible();
+  expect(history.getByText("执行 ID")).toBeVisible();
+  expect(history.getByText("状态码")).toBeVisible();
+  expect(history.getByText("LOST")).toBeVisible();
+  expect(history.queryByRole("heading", { name: "执行记录" })).not.toBeInTheDocument();
+});
+
 it("失败原因与最新错误码突出展示，不将旧尝试时间当成任务耗时", async () => {
   server.use(
     http.get(endpoint, () =>

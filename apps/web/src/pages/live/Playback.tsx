@@ -717,6 +717,7 @@ export function Playback({
       ]
     : sources;
   const action = finished ? "重新播放" : wantsPlay ? "暂停" : "播放";
+  const controlsHidden = idle && playing && !buffering && !overControls;
   return (
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
       {notice}
@@ -884,7 +885,14 @@ export function Playback({
             );
           })}
         {subtitle && playable && !error && !gap && (
-          <div className="pointer-events-none absolute inset-x-3 bottom-24 flex justify-center @min-[32rem]:bottom-[4.5rem]">
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-x-3 flex justify-center transition-[bottom] duration-200 motion-reduce:transition-none",
+              controlsHidden
+                ? "bottom-4 @min-[32rem]:bottom-5"
+                : "bottom-24 @min-[32rem]:bottom-[4.5rem]",
+            )}
+          >
             <p
               role="note"
               aria-label="视频字幕"
@@ -1020,7 +1028,7 @@ export function Playback({
           onPointerLeave={() => setOverControls(false)}
           className={
             "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1 text-white transition-opacity has-[:focus-visible]:opacity-100 @md:px-4 @md:pb-2 " +
-            (idle && playing && !buffering && !overControls ? "pointer-events-none opacity-0" : "")
+            (controlsHidden ? "pointer-events-none opacity-0" : "")
           }
         >
           <PlaybackRail

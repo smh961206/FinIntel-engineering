@@ -38,12 +38,6 @@ export function PlaybackRail({
   const point = drag ?? hover;
   const gaps = items.filter((item) => item.kind !== "VIDEO");
   const knownTopics = topics.filter(knownTopic).sort((a, b) => a.start_ms - b.start_ms);
-  let topic: KnownTopic | undefined;
-  if (point !== null) {
-    for (const item of knownTopics) {
-      if (point >= item.start_ms && point < item.end_ms) topic = item;
-    }
-  }
   const topicNodes = knownTopics.filter(
     (item) =>
       item.start_ms >= origin &&
@@ -53,6 +47,18 @@ export function PlaybackRail({
           item.start_ms >= gap.start_ms && (gap.end_ms === null || item.start_ms < gap.end_ms),
       ),
   );
+  let topic: KnownTopic | undefined;
+  if (point !== null) {
+    let index = -1;
+    for (let i = 0; i < topicNodes.length; i += 1) {
+      const item = topicNodes[i];
+      if (item && item.start_ms <= point) index = i;
+    }
+    const candidate = topicNodes[index];
+    const next = topicNodes[index + 1];
+    // 主题节点占据到下一个节点为止的区间，末节点延续到回放末端。
+    if (candidate && point < (next?.start_ms ?? end)) topic = candidate;
+  }
   const span = Math.max(end - origin, 1);
   const pct = (ms: number) => String((100 * (ms - origin)) / span) + "%";
   const tolerance = width > 0 ? (span * 3) / width : 0;
@@ -83,7 +89,10 @@ export function PlaybackRail({
       {point !== null && (
         <div
           role="tooltip"
-          className="pointer-events-none absolute bottom-full z-20 w-max max-w-full rounded-md bg-zinc-950/95 px-3 py-2 text-center text-xs leading-5 tabular-nums text-white shadow-lg"
+          className={cn(
+            "pointer-events-none absolute bottom-full z-20 max-w-full whitespace-normal rounded-lg border border-white/10 bg-zinc-950/95 text-xs leading-5 tabular-nums text-white shadow-xl backdrop-blur-sm",
+            topic && !hit ? "w-72 px-3 py-2 text-left" : "w-max px-3 py-1.5 text-center",
+          )}
           style={{
             left: pct(hit ? point : (topic?.start_ms ?? point)),
             transform: "translateX(-" + pct(hit ? point : (topic?.start_ms ?? point)) + ")",
@@ -92,10 +101,19 @@ export function PlaybackRail({
           {hit ? (
             gapDescription(hit, origin)
           ) : topic ? (
-            <span className="flex items-center gap-1.5">
-              <span>{offset(Math.max(0, topic.start_ms - origin))}</span>{" "}
-              <span className="min-w-0 max-w-56 truncate">{topic.heading}</span>
-            </span>
+            <>
+              <div className="flex items-baseline gap-2">
+                <span className="shrink-0 text-white/55">
+                  {offset(Math.max(0, topic.start_ms - origin))}
+                </span>
+                <span className="min-w-0 font-medium break-words">{topic.heading}</span>
+              </div>
+              {topic.summary.trim() && (
+                <p className="mt-1 text-[11px] leading-4 text-pretty break-words font-normal text-white/75">
+                  {topic.summary.trim()}
+                </p>
+              )}
+            </>
           ) : live && point === end ? (
             "直播"
           ) : (
@@ -103,7 +121,7 @@ export function PlaybackRail({
           )}
         </div>
       )}
-      <div className="pointer-events-none absolute inset-x-[7px] h-1 rounded-full bg-white/35 transition-[height] group-hover/rail:h-1.5">
+      <div className="pointer-events-none absolute inset-x-[7px] h-1 rounded-full bg-white/25 transition-[height] group-hover/rail:h-1.5">
         <div className="h-full rounded-full bg-sky-400" style={{ width: pct(value) }} />
         {gaps.map((g) => (
           <button
@@ -126,8 +144,10 @@ export function PlaybackRail({
             aria-hidden="true"
             data-topic-node={item.entry_key}
             className={cn(
-              "pointer-events-none absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-zinc-900/70 bg-white shadow-[0_0_0_1px_rgba(255,255,255,0.2)] transition-transform",
-              !hit && topic?.entry_key === item.entry_key && "scale-125",
+              "pointer-events-none absolute -top-1 h-1.5 w-px -translate-x-1/2 rounded-full bg-white/60 shadow-[0_0_2px_rgba(0,0,0,0.85)] transition-[top,height,width,background-color,box-shadow] duration-150",
+              !hit &&
+                topic?.entry_key === item.entry_key &&
+                "-top-1.5 h-2.5 w-0.5 bg-sky-300 shadow-[0_0_0_2px_rgba(56,189,248,0.2),0_0_3px_rgba(0,0,0,0.7)]",
             )}
             style={{ left: pct(item.start_ms) }}
           />

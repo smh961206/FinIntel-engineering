@@ -299,18 +299,16 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
         {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
       </p>
       {code && <p className="mt-1.5 break-all font-mono text-xs text-danger">错误码 {code}</p>}
-      <dl className="mt-2.5 grid gap-2.5 rounded-lg border border-border/70 bg-surface-muted/50 p-3 text-xs text-secondary @sm:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="min-w-0">
+      <dl className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-secondary">
+        <div className="flex min-w-0 items-baseline gap-1">
           <dt>执行 ID</dt>
-          <dd className="mt-1.5">
+          <dd className="min-w-0">
             <CopyableReference label="执行 ID" value={attempt.id} />
           </dd>
         </div>
-        <div className="min-w-0">
+        <div className="flex items-baseline gap-1">
           <dt>状态码</dt>
-          <dd className="mt-1.5 break-all rounded-md border border-border bg-surface px-2 py-1.5 font-mono leading-5 text-ink">
-            {attempt.state}
-          </dd>
+          <dd className="font-mono text-ink">{attempt.state}</dd>
         </div>
       </dl>
     </li>
@@ -356,7 +354,6 @@ function ExecutionHistory({
   return (
     <section className="relative flex min-w-0 flex-1 flex-col overflow-clip" aria-label="执行记录">
       <RefreshLine active={history.isRefetching} />
-      <PanelTitle icon={History} title="执行记录" />
       {history.isPending ? (
         <RowSkeletons label="正在读取执行记录" layout="history" />
       ) : (
@@ -679,7 +676,7 @@ export function TaskPanels({ task }: { task: Task }) {
       <TaskStatus task={task} latest={latest} />
       <TaskSummary task={task} latest={latest} />
       <TaskOutputs task={task} />
-      <DialogContent motion="right-sheet" className="w-[min(640px,calc(100vw-16px))]">
+      <DialogContent motion="right-sheet" className="w-[min(520px,calc(100vw-16px))]">
         <DialogHeader>
           <DialogTitle icon={ListTree}>更多详情</DialogTitle>
           <DialogDescription>执行、调用、关联、版本与技术信息</DialogDescription>
