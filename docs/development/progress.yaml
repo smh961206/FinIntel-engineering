@@ -1,12 +1,13 @@
 version: '2.26'
 asr_low_signal_empty_recovery:
   scope: ADR-246。普通账号模式的真实 ASR 对非数字静音的首调空文本自动用同一供应商、同一模型的 gain-v1 恢复一次；两次请求分别留证并合并结算，二次仍空的任务标为部分完成。
-  status: implemented_not_deployed
+  status: blocked_deployment_gate
   evidence: 修改 transcription/quality.py、ai/deepseek_asr.py、ai/models.py 与 transcription/persistence.py；不新增供应商、模型、接口或数据库迁移，不改写历史空原稿。
   checks:
     - 离线 ASR、预处理、转录与供应商相关 6 个测试文件合计 63 项通过，Ruff 与改动文件 mypy 通过。
     - 一次性 PG17 与本机 HTTP Mock：名称含 ASR 的 24 项集成回归通过；普通与恢复两条完整录制路径验证首调空响应和增强响应两份证据，账本 requests=2、金额为两次实际费用之和，尾片继续正常，其他持久化、断点、租约、预算与重跑路径通过。
-  remaining: 尚未部署 Worker；真实供应商对 gain-v1 的恢复质量仍需新直播自然验收，不能用 Mock 结果代替。
+    - 提交 5638f097 已合入并推送到 origin/master。真实模式 Worker 更新前只读门禁发现 3 个 B 站风险监控游标均为 UNKNOWN：奇点财情 room 23315962、李大霄 room 32770304、申明辉 room 8877477；三者账号均启用监控、最后已知 OFFLINE、当前探针 NO_RESPONSE，检查时未结束会话/录制运行/有效租约均为 0。前两项不满足唯一豁免，按强制规则未执行部署、重启、停录或清理。
+  remaining: 代码、测试、提交和推送已完成；Worker 部署被三个活跃 B 站监控游标阻止，须等待它们自然恢复 OFFLINE 或取得用户针对这三个对象的明确新授权后再重新检查并仅更新主 Worker。真实供应商对 gain-v1 的恢复质量仍需新直播自然验收，不能用 Mock 结果代替。
 failed_asr_recovery_244:
   scope: ADR-244。修复终态未外发失败 ASR 没有后续出路的问题：处理进度提供费用确认后的关联重试；删除仅被此类保护阻止时可明确放弃未转写内容，释放保护、审计与删除同事务完成。已知重连后 AAC 包时钟跳变的派发预防修复保持在部署 Worker 中。
   status: deployed_pending_live_acceptance
