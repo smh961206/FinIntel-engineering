@@ -1,12 +1,13 @@
 version: '2.25'
 live_summary_stage_status:
   scope: 修正直播详情的整场总结状态口径，使 PT-004 最终时间轴任务不再影响 PT-010 整场总结。只要有活跃总结任务就显示处理中；分章已保存但整场报告未发布时显示等待汇编；报告发布后才显示已生成。
-  status: implemented_not_deployed
+  status: deployed_pending_live_acceptance
   evidence: 提交 748e5a1b 修改 backend/src/finintel/timeline/progress.py，新增 backend/tests/test_analysis_progress_status.py；仅调整进度只读判定，不改任务、时间轴或总结结果。
   checks:
     - test_analysis_progress_status.py 8 项、test_live_closeout.py 与新增用例合计 15 项通过；progress.py 的 Ruff lint、格式检查和 mypy 通过。
     - 只读核对场次 69d30712：当前时间轴版本 135 仍为 2026-12-23 18:28:25（北京时间）发布的增量稿，共 149 条并含 27 条待重建摘录；尚无 report 文档，整场仍有一条活跃任务，表明密集节点来自尚未被最终大主题重建替换的增量版本，并非新窗口规则没有作用到新任务。
-  remaining: 仅完成代码与离线验证，尚未部署 API；真实整场收口和最终时间轴发布仍由在途处理完成，不额外触发付费重算。
+    - 发布目录 data/releases/summary-status-748e5a1b-20261223，仅将 API 的 /app/src、OpenAPI、prompts 与 schemas 只读挂载切换到提交 42ce9232 的精确快照；Compose 比较确认其他服务及 API 其他配置不变。更新前后四类录制保护对象均为 0，未使用申明辉豁免；只重建 API，实例由 d091308b3d96 换为 48f95c549202，healthy、重启 0，容器内 progress.py SHA-256 为 b2935d4a77a2…，/api/v1/health 返回 ok:m103_0002。Collector、DB、Scheduler、Web、Worker 与 auth-egress 未由本次操作重建。
+  remaining: 已部署 API 与离线测试通过；真实整场收口和最终时间轴发布仍由在途处理完成，登录后的正式页面验收待完成，不额外触发付费重算。
 task_review_result_and_details_243:
   scope: ADR-243。评测任务详情返回并展示已校验的 A/B 报告：通过/复核结论、基线/候选双方状态、模型、耗时、Token、费用和失败原因，原始输出默认收起并按侧展开。更多详情参考「模型与变量」使用默认宽 440px 右侧抽屉、20px 正文边距和独立描边卡片，按关联任务、执行过程、调用与版本排列并隐去技术信息；时间线、调用技术标识和冻结模板正文按需展开。
   status: deployed_pending_live_acceptance
