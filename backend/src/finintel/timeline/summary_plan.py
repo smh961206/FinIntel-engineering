@@ -64,6 +64,11 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
     known = set()
     blocked = set()
     for key, state, usage, quality, error in rows:
+        if state == "settled" and quality == "reconciled" and failed[key] in chapters:
+            # 响应丢失但费用已人工对账，不能复用不可见输出，也不再次付费；
+            # 该分章使用当前冻结、已校验的时间轴主题和原文摘录。
+            invalid.add(failed[key])
+            continue
         if (
             state == "settled"
             and quality == "reported"
@@ -99,15 +104,15 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
         by_task: dict[Any, list[Any]] = {}
         for row in publication_rows:
             by_task.setdefault(row[0], []).append(row)
-        for task_id, key in publication.items():
-            entries = by_task.get(task_id, [])
+        for publication_id, publication_key in publication.items():
+            entries = by_task.get(publication_id, [])
             latest_no = max((row[1] for row in entries), default=0)
             if (
                 entries
                 and all(row[3] == "settled" and row[4] == "reported" for row in entries)
                 and any(row[1] == latest_no and row[2] == "VALIDATED" for row in entries)
             ):
-                invalid.add(key)
+                invalid.add(str(publication_key))
     return known - blocked - invalid, invalid - blocked - known
 
 

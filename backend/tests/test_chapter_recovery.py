@@ -167,3 +167,38 @@ def test_settled_publication_failure_can_use_local_chapter_excerpt() -> None:
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
     assert not truncated
     assert invalid == {key}
+
+
+def test_reconciled_unknown_response_uses_local_chapter_excerpt() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="summary",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "branch": "reconciled"},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="FAILED",
+        control_reason="ANALYSIS_FAILED",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+    db = AsyncMock()
+    db.execute.return_value = [
+        (
+            task.id,
+            "settled",
+            {"finish_reason": None},
+            "reconciled",
+            {"side_effect_state": "unknown"},
+        )
+    ]
+    truncated, invalid = asyncio.run(settled_failures(db, [task]))
+    assert not truncated
+    assert invalid == {key}
