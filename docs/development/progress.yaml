@@ -1,4 +1,15 @@
 version: '2.32'
+timeline_topic_or_3to5_window_255:
+  scope: ADR-255，M1-04、M1-07。直播增量继续保持每个连续 3～5 分钟窗口只发布一条总结；下播 PT-004 的每个已校验条目作为最终大主题或正常时段总结，独立大主题可短于 3 分钟，同一大主题可持续超过 5 分钟。新策略不再按 180 秒把不同模型主题用分号拼接，历史版本与旧策略回放保持原样。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 d70e70b8，新增 ADR-255 与 final_policy/final_coalesce 策略分支，更新 final_store、analysis、transcript_final 与定向回归；发布目录 data/releases/timeline-topic-or-3to5-d70e70b8-20261223，从提交干净归档生成只读后端源码快照。无提示词、Schema、供应商、模型、预算或数据库迁移。
+  checks:
+    - 从仅含本次改动的暂存树 d5817e43 干净归档运行 test_final_coalesce、test_final_timeline_rebuild、test_live_window_policy、test_live_window_summary、test_final_timeline_page、test_summary_stages，共 46 项通过，退出码 0；Ruff lint、Ruff format --check 与五个改动源码模块 mypy 通过。
+    - 增量窗口回归确认直播中不足 3 分钟等待、3～5 分钟成窗、5 分钟上限与关场短尾窗不变；新策略回归确认不足 3 分钟的两个独立大主题保持两条、超过 5 分钟的同一大主题保持一条，跨真实缺口仍拒绝，旧 3 分钟策略继续供历史回放。
+    - 首次部署前门禁在 14:37:18 UTC 检出李大霄 B 站直播监控受保护，未执行更新；等待其自然恢复空闲后重新通过门禁。批处理 Worker 更新前 14:37:48、主 Worker 更新前 14:38:04 及更新后 14:38:20 的只读门禁均为 protected_nonexempt=0、exempt=0，未使用申明辉豁免。
+    - 仅先用 --no-deps --no-build --pull never 更新两个批处理 Worker，再更新主 Worker；三者在容器内只读导入 final-topics-or-3to5-v3 与 topics-or-3to5-v3，挂载本次提交快照，最终 healthy、重启 0。Collector、API、Web、Scheduler、DB 保持运行，未由本轮重建。
+  remaining: 离线与部署验收已通过，新发布策略从后续下播时间轴汇编与新报告生效；历史已发布时间轴不自动重算，真实模型是否稳定按大主题边界输出仍需下一场自然关场直播验收。
+  rollback: 重新通过只读门禁后，仅将主 Worker 恢复到 summary-recovery-80519d34-20261223 源码挂载，将两个批处理 Worker 恢复到 audio-hole-110da654-20261223 源码挂载并核对健康；无数据库迁移，已发布的新策略时间轴、报告、任务和费用保持原样。
 audio_gap_projection_and_page_recovery_252_253:
   scope: ADR-252、ADR-253，M1-07。按真实相邻音频边界投影登记缺口、过滤已有连续 PCM 覆盖的短缺口，并允许未外发且无费用的 PT-004 整页预检失败以新任务身份恢复；不修改原始录制缺口、媒体、逐字稿、原失败任务或费用记录。
   status: deployed
