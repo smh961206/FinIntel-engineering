@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import Field
@@ -542,6 +543,129 @@ class RealCorrectionHandler:
                 side_effect_state="not_sent",
             ) from exc
 
+        async def publish_version(
+            db: AsyncSession,
+            task: Task,
+            *,
+            output: dict[str, Any],
+            proposals: dict[str, Any],
+            agent_run_id: UUID | None,
+            origin: str,
+            change_reason: str,
+            local_noop: bool = False,
+        ) -> dict[str, object]:
+            if task.content_id != spec.content_id or task.input_manifest != context.manifest:
+                raise ValueError("校对任务输入变化")
+            line, raw, _, _, _, _ = await self._inputs(db, spec, lock=True)
+            prior = (
+                await db.get(DocumentVersion, spec.base_version_id)
+                if spec.base_version_id
+                else None
+            )
+            if prior:
+                existing = await db.get(Document, prior.document_id)
+                if not existing or existing.current_version_id != prior.id:
+                    raise ValueError("校对基线变化")
+                doc = existing
+            else:
+                doc = Document(content_id=spec.content_id, kind="transcript")
+                db.add(doc)
+                await db.flush()
+                line.corrected_document_id = doc.id
+            payload: dict[str, Any] = {
+                "task_code": PROMPT,
+                "simulated": False,
+                "segment": output,
+                "proposals": proposals,
+                "glossary_versions": [str(key) for key in spec.glossary_versions],
+            }
+            if local_noop:
+                payload["local_noop"] = True
+            version = DocumentVersion(
+                document_id=doc.id,
+                revision=prior.revision + 1 if prior else 1,
+                parent_version_id=spec.base_version_id,
+                origin=origin,
+                body=output["corrected_text"],
+                payload=payload,
+                input_hash=canonical_sha256(spec.model_dump(mode="json")),
+                schema_version="transcript-correction.v1",
+                agent_run_id=agent_run_id,
+                change_reason=change_reason,
+            )
+            db.add(version)
+            await db.flush()
+            doc.current_version_id = version.id
+            db.add(VersionInput(version_id=version.id, input_version_id=raw.id, role="raw_asr"))
+            for key in spec.neighbor_versions.values():
+                db.add(
+                    VersionInput(
+                        version_id=version.id, input_version_id=key, role="correction_context"
+                    )
+                )
+            db.add(VersionCitation(version_id=version.id, anchor_id=spec.anchor_id, position=0))
+            event = TranscriptPayload(
+                content_id=spec.content_id,
+                anchor_id=spec.anchor_id,
+                version_id=version.id,
+                start_ms=line.start_ms,
+                end_ms=line.end_ms,
+            )
+            await context.runtime.events.append(
+                db,
+                topic=EventTopic.TRANSCRIPT_SEGMENT_CORRECTED,
+                object_id=line.id,
+                payload=event.model_dump(mode="json"),
+            )
+            return {
+                "result_version_ids": [str(version.id)],
+                "anchor_id": str(spec.anchor_id),
+                "simulated": False,
+                "accepted_edits": len(output["edits"]),
+            }
+
+        if manual is None and not self.pilot.auto_apply:
+            # 未开启自动采纳时，模型候选不会写入正文，页面也只展示已采纳修改。
+            # 本地保留原稿即可维持校对覆盖、分段解锁和任务记录，不发起外部调用。
+            local = {
+                "segment_ref": SEGMENT_REF,
+                "corrected_text": raw.body,
+                "edits": [],
+                "uncertain_terms": [],
+            }
+            validated = {"segments": [local]}
+            path = "schemas/ai/transcript-correction.schema.json"
+            self.runtime.validator.validate_output(
+                validated, schema=self.runtime.resources.schema(path)
+            )
+            self.runtime.validator.semantic(
+                "PT-002",
+                validated,
+                SemanticContext(
+                    envelope=envelope, base_version_ref=None, approvals=request.approvals
+                ),
+                schema_path=path,
+            )
+            local["segment_ref"] = str(line.id)
+
+            async def publish_local(db: AsyncSession, task: Task) -> dict[str, object]:
+                return await publish_version(
+                    db,
+                    task,
+                    output=local,
+                    proposals={"segment_ref": SEGMENT_REF, "proposals": []},
+                    agent_run_id=None,
+                    origin="system",
+                    change_reason="未启用自动采纳，保留原稿",
+                    local_noop=True,
+                )
+
+            return ExecutionOutcome(
+                TaskState.SUCCESS,
+                {"accepted_edits": 0, "local_noop": True},
+                publish=publish_local,
+            )
+
         async def check() -> None:
             context.lease.check()
             async with self.runtime.database.session() as db:
@@ -586,7 +710,8 @@ class RealCorrectionHandler:
                 retryable=False,
                 side_effect_state="unknown" if result.trace.cost_unknown else "confirmed",
             )
-        output = apply_proposals(SEGMENT_REF, raw.body, result.output, approved, nearby)
+        model_output = result.output
+        output = apply_proposals(SEGMENT_REF, raw.body, model_output, approved, nearby)
         validated = {"segments": [output]}
         path = "schemas/ai/transcript-correction.schema.json"
         self.runtime.validator.validate_output(
@@ -602,71 +727,14 @@ class RealCorrectionHandler:
         output["segment_ref"] = str(line.id)
 
         async def publish(db: AsyncSession, task: Task) -> dict[str, object]:
-            if task.content_id != spec.content_id or task.input_manifest != context.manifest:
-                raise ValueError("校对任务输入变化")
-            line, raw, _, _, _, _ = await self._inputs(db, spec, lock=True)
-            prior = (
-                await db.get(DocumentVersion, spec.base_version_id)
-                if spec.base_version_id
-                else None
-            )
-            if prior:
-                existing = await db.get(Document, prior.document_id)
-                if not existing or existing.current_version_id != prior.id:
-                    raise ValueError("校对基线变化")
-                doc = existing
-            else:
-                doc = Document(content_id=spec.content_id, kind="transcript")
-                db.add(doc)
-                await db.flush()
-                line.corrected_document_id = doc.id
-            version = DocumentVersion(
-                document_id=doc.id,
-                revision=prior.revision + 1 if prior else 1,
-                parent_version_id=spec.base_version_id,
-                origin="ai",
-                body=output["corrected_text"],
-                payload={
-                    "task_code": PROMPT,
-                    "simulated": False,
-                    "segment": output,
-                    "proposals": result.output,
-                    "glossary_versions": [str(key) for key in spec.glossary_versions],
-                },
-                input_hash=canonical_sha256(spec.model_dump(mode="json")),
-                schema_version="transcript-correction.v1",
+            return await publish_version(
+                db,
+                task,
+                output=output,
+                proposals=model_output,
                 agent_run_id=result.trace.agent_run_id,
+                origin="ai",
                 change_reason="受控实时财经校对",
             )
-            db.add(version)
-            await db.flush()
-            doc.current_version_id = version.id
-            db.add(VersionInput(version_id=version.id, input_version_id=raw.id, role="raw_asr"))
-            for key in spec.neighbor_versions.values():
-                db.add(
-                    VersionInput(
-                        version_id=version.id, input_version_id=key, role="correction_context"
-                    )
-                )
-            db.add(VersionCitation(version_id=version.id, anchor_id=spec.anchor_id, position=0))
-            payload = TranscriptPayload(
-                content_id=spec.content_id,
-                anchor_id=spec.anchor_id,
-                version_id=version.id,
-                start_ms=line.start_ms,
-                end_ms=line.end_ms,
-            )
-            await context.runtime.events.append(
-                db,
-                topic=EventTopic.TRANSCRIPT_SEGMENT_CORRECTED,
-                object_id=line.id,
-                payload=payload.model_dump(mode="json"),
-            )
-            return {
-                "result_version_ids": [str(version.id)],
-                "anchor_id": str(spec.anchor_id),
-                "simulated": False,
-                "accepted_edits": len(output["edits"]),
-            }
 
         return ExecutionOutcome(TaskState.SUCCESS, {}, publish=publish)

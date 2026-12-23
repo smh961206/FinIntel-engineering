@@ -110,12 +110,20 @@ async def _snapshot(
     if not base or base.document_id != doc.id:
         raise ValueError("不可自动覆盖不兼容版本")
     if base.origin != "ai":
+        local_noop = (
+            allow_calibrated
+            and base.origin == "system"
+            and base.parent_version_id is None
+            and base.schema_version == "transcript-correction.v1"
+            and base.payload.get("local_noop") is True
+            and base.agent_run_id is None
+        )
         parent = (
             await db.get(DocumentVersion, base.parent_version_id)
             if allow_calibrated and base.origin == "system" and base.parent_version_id
             else None
         )
-        if not (
+        if not local_noop and not (
             parent
             and parent.origin == "ai"
             and parent.document_id == doc.id

@@ -95,6 +95,10 @@ def test_account_live_pipeline(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path, automatic=True, account_mode=True))
 
 
+def test_local_noop_without_auto_apply(tmp_path: Path) -> None:
+    asyncio.run(_local_noop(tmp_path))
+
+
 def test_standard_processing() -> None:
     asyncio.run(_standard_processing())
 
@@ -120,6 +124,199 @@ async def _standard_processing() -> None:
             live.ended_at = cutoff - timedelta(seconds=1)
             await db.flush()
             assert await authorized_session(db, content, "summary") is None
+    finally:
+        await database.dispose()
+
+
+async def _local_noop(root: Path) -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    creator, content, session = await create_live(database)
+    pilot = CorrectionPilot(
+        session_id=session,
+        limit_cny="0.04",
+        max_calls=2,
+        price_version="correction-fixture",
+        input_per_million="2",
+        output_per_million="8",
+        auto_apply=False,
+    )
+    audio_calls: list[int] = []
+    chat_calls: list[str] = []
+
+    def asr(_: httpx.Request) -> httpx.Response:
+        audio_calls.append(1)
+        return httpx.Response(
+            200,
+            json={
+                "request_id": f"local-noop-asr-{len(audio_calls)}",
+                "text": "融资容券",
+                "duration_ms": 1,
+            },
+        )
+
+    def chat(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        data = json.loads(body["messages"][-1]["content"].split("\n", 1)[1])
+        chat_calls.append(data["payload"]["segment_refs"][0])
+        output = {
+            "decision": "final",
+            "output": {
+                "segment_ref": data["payload"]["segment_refs"][0],
+                "proposals": [
+                    {
+                        "original": "融资容券",
+                        "replacement": "融资融券",
+                        "reason": "已登记财经术语",
+                        "uncertain": False,
+                    }
+                ],
+            },
+        }
+        return httpx.Response(
+            200,
+            json={
+                "id": f"local-noop-chat-{len(chat_calls)}",
+                "model": "deepseek-flash",
+                "choices": [
+                    {
+                        "message": {"content": json.dumps(output, ensure_ascii=False)},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+            },
+        )
+
+    provider = DeepSeekASRProvider(
+        root,
+        SecretStr("fixture"),
+        rate_per_hour=FAKE_BUDGET_LIMITS.daily_limit / 10,
+        price_version="fixture",
+        transport=httpx.MockTransport(asr),
+    )
+    correction = DeepSeekCorrectionProvider(
+        SecretStr("fixture"), pilot, transport=httpx.MockTransport(chat)
+    )
+    try:
+        run_id = uuid4()
+        entries = {"terms": [{"term": "融资融券", "approved_aliases": ["融资容券"]}]}
+        async with database.session_factory.begin() as db:
+            db.add(
+                RecordingRun(
+                    id=run_id,
+                    session_id=session,
+                    run_no=1,
+                    fence=1,
+                    state="RECORDING",
+                    started_at=datetime.now(UTC),
+                )
+            )
+            db.add(
+                GlossaryVersion(
+                    creator_id=creator,
+                    revision=1,
+                    state="published",
+                    entries=entries,
+                    checksum=canonical_sha256(entries),
+                )
+            )
+        app, stack = await build_application_worker(
+            database=database,
+            queue_database_url=os.environ["M004_APP_SYNC_DSN"],
+            config=load_runtime_config(ROOT),
+            config_dir=ROOT / "config",
+            budget_limits=FAKE_BUDGET_LIMITS,
+            real_asr=provider,
+            real_sessions=(session,),
+            real_correction=correction,
+        )
+        for sequence in range(2):
+            sealed = replace(fixture(run_id), seq=sequence, start_ms=sequence)
+            artifact = await seal_audio(database, root, sealed)
+            audio = AudioSegment.from_wav(
+                sealed.wav, run_id=run_id, seq=sequence, start_ms=sequence, sample_count=16
+            )
+            queued = (
+                await enqueue_asr(
+                    app.runtime,
+                    stack.providers,
+                    artifact_id=artifact,
+                    audio=audio,
+                    sequence_no=sequence,
+                )
+            ).task
+            assert (
+                await app.task_worker.execute(
+                    task_id=queued.id,
+                    dispatch_generation=queued.dispatch_generation,
+                    worker_id="local-noop-fixture",
+                )
+                == "completed:SUCCESS"
+            )
+        seed = load_seed(ROOT / "config/ai/correction-glossary.yaml")
+        await scan_real_correction(app.runtime, pilot, seed)
+        async with database.session() as db:
+            tasks = list(
+                await db.scalars(
+                    select(Task)
+                    .where(
+                        Task.content_id == content,
+                        Task.kind == "live_segment.correct",
+                    )
+                    .order_by(Task.created_at, Task.id)
+                )
+            )
+        assert len(tasks) == 2
+        for task in tasks:
+            assert (
+                await app.task_worker.execute(
+                    task_id=task.id,
+                    dispatch_generation=task.dispatch_generation,
+                    worker_id="local-noop-fixture",
+                )
+                == "completed:SUCCESS"
+            )
+        assert chat_calls == []
+        async with database.session() as db:
+            rows = (await db.execute(line_query(content))).all()
+            assert [row.text for row in rows] == ["融资容券", "融资容券"]
+            versions = [await db.get(DocumentVersion, row.corrected_version_id) for row in rows]
+            assert all(version and version.origin == "system" for version in versions)
+            assert all(
+                version and version.payload.get("local_noop") is True for version in versions
+            )
+            assert all(version and version.agent_run_id is None for version in versions)
+        stored = (await app.runtime.get_task(tasks[0].id)).task
+        assert stored.result_manifest.get("local_noop") is True
+        assert stored.result_manifest.get("accepted_edits") == 0
+
+        # 显式人工重校对仍会调用模型，可从本地直通版本继续生成新校对版本。
+        from finintel.live_reprocess import LiveReprocessRequest, reprocess
+
+        request = LiveReprocessRequest(stage="correction", sequence=0)
+        preview = await reprocess(app.runtime, session, request)
+        assert preview.task_id is None
+        receipt = await reprocess(
+            app.runtime, session, request.model_copy(update={"confirm": preview.digest})
+        )
+        assert receipt.task_id
+        job = (await app.runtime.get_task(receipt.task_id)).task
+        assert (
+            await app.task_worker.execute(
+                task_id=job.id,
+                dispatch_generation=job.dispatch_generation,
+                worker_id="local-noop-fixture",
+            )
+            == "completed:SUCCESS"
+        )
+        assert chat_calls == ["s01"]
+        async with database.session() as db:
+            row = (await db.execute(line_query(content))).all()[0]
+            manual_version = await db.get(DocumentVersion, row.corrected_version_id)
+            assert manual_version
+            assert manual_version.origin == "ai"
+            assert manual_version.agent_run_id is not None
+            assert manual_version.body == "融资容券"
     finally:
         await database.dispose()
 

@@ -16,6 +16,7 @@ from finintel.db.models import (
     DocumentVersion,
     LiveSession,
     MediaSegment,
+    PromptTemplate,
     PromptVersion,
     SourceAnchor,
     Task,
@@ -254,6 +255,20 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
                 ),
             )
         )
+        if len(prompt_ids) != 3 and source.result_manifest.get("local_noop") is True:
+            rows = (
+                await db.execute(
+                    select(PromptTemplate.code, PromptVersion.id)
+                    .join(PromptVersion, PromptVersion.template_id == PromptTemplate.id)
+                    .where(
+                        PromptTemplate.code.in_(("G-001", "F-001", "PT-025")),
+                        PromptVersion.state == "published",
+                    )
+                )
+            ).all()
+            current_prompts = {code: str(identifier) for code, identifier in rows}
+            if set(current_prompts) == {"G-001", "F-001", "PT-025"}:
+                prompt_ids = [current_prompts[code] for code in ("G-001", "F-001", "PT-025")]
         extra["prompt_ids"] = prompt_ids
         if len(prompt_ids) != 3:
             raise RerunNotAllowed("原校对模板已变化或未发布。")
