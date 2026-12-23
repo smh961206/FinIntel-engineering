@@ -4,7 +4,22 @@ import { expect, it } from "vitest";
 import type { Task } from "../api/tasks";
 import { taskFixture } from "../test/fixtures";
 import { TaskReference } from "./TaskReference";
-import { taskKindsForFilter, taskSections, taskTitle } from "./taskPresentation";
+import {
+  taskKindGroups,
+  taskKinds,
+  taskKindsForFilter,
+  taskSections,
+  taskTitle,
+} from "./taskPresentation";
+
+it("任务类型筛选不提供模拟任务分组，仍保留模拟任务的显示名称", () => {
+  expect(taskKindGroups.map((group) => group.id)).toEqual(["live", "prompt", "support"]);
+  const filteredKinds = taskKindGroups.flatMap((group) => [...group.kinds]);
+  expect(filteredKinds).not.toContain("runtime.fake");
+  expect(filteredKinds).not.toContain("ai.fake");
+  expect(taskKinds["runtime.fake"]).toBe("运行时模拟任务");
+  expect(taskKinds["ai.fake"]).toBe("AI 模拟任务");
+});
 
 it("任务引用和分组使用后台返回的业务阶段，区分最终时间轴与下播整场总结", () => {
   expect(taskTitle("live.summary", "live.final_timeline")).toBe("最终时间轴");

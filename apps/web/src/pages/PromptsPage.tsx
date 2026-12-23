@@ -974,7 +974,7 @@ export function PromptsPage() {
       {templateId ? (
         <DetailPageHeader actions={actions} title={current?.name ?? "提示词模板详情"} />
       ) : (
-        <PageHeader description="">{actions}</PageHeader>
+        <PageHeader>{actions}</PageHeader>
       )}
 
       {query.isPending ? (
@@ -995,7 +995,11 @@ export function PromptsPage() {
           <aside
             hidden={focused && !!current}
             aria-label="模板目录"
-            className={cn(panel, "min-w-0 p-3", collapsed && current && "lg:hidden")}
+            className={cn(
+              panel,
+              "min-w-0 p-3 lg:sticky lg:top-4",
+              collapsed && current && "lg:hidden",
+            )}
           >
             <div className="flex items-center justify-between gap-2">
               <PanelHeading icon={FolderTree} className="hidden text-sm text-ink lg:flex">

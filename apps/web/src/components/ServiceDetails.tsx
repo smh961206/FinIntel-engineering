@@ -2,8 +2,8 @@ import { Pagination } from "./Pagination";
 import { usePagination } from "../lib/usePagination";
 import { Spinner } from "./ui/skeleton";
 import { ChevronRight, Server } from "lucide-react";
-import { runtimeMode, type Health, type Snapshot } from "../api/session";
-import { cn, formatBeijingTime, formatMoney } from "../lib/utils";
+import { runtimeMode, type Health } from "../api/session";
+import { cn } from "../lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,6 @@ import {
   DialogBody,
   DialogFooter,
   DialogTitle,
-  DialogDescription,
   DialogTrigger,
 } from "./ui/dialog";
 
@@ -29,12 +28,10 @@ export function ServiceDetails({
   label,
   pending,
   health,
-  budget,
 }: {
   label: string;
   pending: boolean;
   health: Health | undefined;
-  budget: Snapshot["budget"] | undefined;
 }) {
   const pagination = usePagination(health?.components ?? [], "system.components.page", "", 10);
   return (
@@ -64,16 +61,8 @@ export function ServiceDetails({
           <DialogTitle icon={Server}>系统组件</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <DialogDescription>
-            {health ? "最近检查 " + formatBeijingTime(health.at) : label}
-          </DialogDescription>
-          {budget && budget.revision !== 0 && (
-            <p className="mt-3 break-words text-sm text-secondary">
-              今日入账 {formatMoney(budget.day_spent, budget.currency)}
-            </p>
-          )}
           {health && (
-            <div className="mt-3">
+            <div>
               {pagination.items.map(({ name, status }) => {
                 const ok = status === "ok" || status.startsWith("ok:");
                 const mode = name === "runtime" ? runtimeMode(health) : null;

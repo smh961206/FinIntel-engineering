@@ -160,6 +160,7 @@ def verify(
             **fixtures["externalServicesFixture"],
             "budget": {
                 **fixtures["externalServicesFixture"]["budget"],
+                "day_spent": "3.2242058",
                 "month_spent": "21.17525165",
             },
         },
@@ -187,8 +188,11 @@ def verify(
 
     context.route("**/*", intercept)
     page.goto(ORIGIN)
-    usage = page.get_by_role("region", name="本月调用费用")
+    usage = page.get_by_role("region", name="调用费用")
     expect(usage).to_be_visible()
+    expect(usage.get_by_text("今日调用费用", exact=True)).to_be_visible()
+    expect(usage.get_by_text("¥3.2242058", exact=True)).to_be_visible()
+    expect(usage.get_by_text("本月调用费用", exact=True)).to_be_visible()
     expect(usage.get_by_text("¥21.17525165", exact=True)).to_be_visible()
     expect(usage.get_by_text("按北京时间入账金额统计", exact=False)).to_be_visible()
     expect(usage.get_by_role("link", name="查看明细")).to_have_attribute(

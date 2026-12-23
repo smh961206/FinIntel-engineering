@@ -35,7 +35,7 @@ import {
   ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
-import { type KeyboardEvent as ReactKeyboardEvent, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
 import { RowSkeletons } from "../components/Loading";
@@ -267,52 +267,38 @@ const attemptLabels: Record<string, string> = {
   ABORTED: "已中止",
 };
 
-function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: boolean }) {
+function AttemptRow({ attempt }: { attempt: Attempt }) {
   const code = safeErrorCode(attempt.error_code);
   const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
   return (
-    <details className="group/attempt min-w-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-left transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent group-open/attempt:bg-accent-soft/35 [&::-webkit-details-marker]:hidden">
-        {compact ? (
-          <span className="flex flex-1 items-center gap-2 py-1 text-sm font-semibold">
-            <History className="size-4 text-accent" aria-hidden />
-            执行记录
-          </span>
-        ) : (
-          <span className="min-w-0 flex-1 space-y-1.5">
-            <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-              第 {attempt.attempt_no} 次尝试
-              <StatusBadge
-                tone={
-                  failed
-                    ? "danger"
-                    : attempt.state === "SUCCEEDED"
-                      ? "success"
-                      : attempt.state === "RUNNING"
-                        ? "accent"
-                        : "neutral"
-                }
-              >
-                {attemptLabels[attempt.state] ?? attempt.state}
-              </StatusBadge>
-            </span>
-            <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
-              {attempt.started_at && (
-                <time dateTime={attempt.started_at}>{formatBeijingTime(attempt.started_at)}</time>
-              )}
-              {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
-            </span>
-            {code && (
-              <span className="block break-all font-mono text-xs text-danger">错误码 {code}</span>
-            )}
+    <li className="min-w-0 px-4 py-3.5">
+      <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+        <span>第 {attempt.attempt_no} 次尝试</span>
+        <StatusBadge
+          tone={
+            failed
+              ? "danger"
+              : attempt.state === "SUCCEEDED"
+                ? "success"
+                : attempt.state === "RUNNING"
+                  ? "accent"
+                  : "neutral"
+          }
+        >
+          {attemptLabels[attempt.state] ?? attempt.state}
+        </StatusBadge>
+      </div>
+      <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
+        {attempt.started_at && (
+          <span>
+            开始 <time dateTime={attempt.started_at}>{formatBeijingTime(attempt.started_at)}</time>
           </span>
         )}
-        <ChevronDown
-          aria-hidden
-          className="size-4 shrink-0 text-muted transition-transform group-open/attempt:rotate-180"
-        />
-      </summary>
-      <dl className="mx-4 mb-4 grid gap-3 rounded-[6px] bg-surface-muted/60 p-3 text-xs text-secondary @lg:mx-5 @sm:grid-cols-[minmax(0,1fr)_auto]">
+        {attempt.ended_at && <span>结束 {formatBeijingTime(attempt.ended_at)}</span>}
+        {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
+      </p>
+      {code && <p className="mt-1.5 break-all font-mono text-xs text-danger">错误码 {code}</p>}
+      <dl className="mt-2.5 grid gap-2.5 rounded-lg border border-border/70 bg-surface-muted/50 p-3 text-xs text-secondary @sm:grid-cols-[minmax(0,1fr)_auto]">
         <div className="min-w-0">
           <dt>执行 ID</dt>
           <dd className="mt-1.5">
@@ -321,18 +307,12 @@ function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: 
         </div>
         <div className="min-w-0">
           <dt>状态码</dt>
-          <dd className="mt-1.5 break-all rounded-[6px] border border-border bg-surface px-2 py-1.5 font-mono leading-5 text-ink">
+          <dd className="mt-1.5 break-all rounded-md border border-border bg-surface px-2 py-1.5 font-mono leading-5 text-ink">
             {attempt.state}
           </dd>
         </div>
-        {compact && attempt.started_at && (
-          <div className="col-span-full">开始 {formatBeijingTime(attempt.started_at)}</div>
-        )}
-        {attempt.ended_at && (
-          <div className="col-span-full">结束 {formatBeijingTime(attempt.ended_at)}</div>
-        )}
       </dl>
-    </details>
+    </li>
   );
 }
 
@@ -368,7 +348,7 @@ function ExecutionHistory({
     return (
       <section aria-label="执行记录" className="relative min-w-0 overflow-clip">
         <RefreshLine active={history.isRefetching} />
-        <AttemptRow attempt={first} compact />
+        <AttemptRow attempt={first} />
       </section>
     );
   }
@@ -595,17 +575,11 @@ function ResultVersions({ task }: { task: Task }) {
   );
   if (!versions.length) return null;
   return (
-    <details className="group/versions">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-left transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent group-open/versions:bg-accent-soft/35 [&::-webkit-details-marker]:hidden">
-        <PanelHeading as="span" icon={Files}>
-          结果版本（{versions.length} 个）
-        </PanelHeading>
-        <ChevronDown
-          aria-hidden
-          className="size-4 text-muted transition-transform group-open/versions:rotate-180"
-        />
-      </summary>
-      <ul className="space-y-2 px-4 pb-3">
+    <section aria-label="结果版本" className="min-w-0 px-4 py-3">
+      <PanelHeading as="h4" icon={Files} className="text-xs text-secondary">
+        结果版本（{versions.length} 个）
+      </PanelHeading>
+      <ul className="mt-2 space-y-2">
         {versionPage.items.map(({ id, index }) => (
           <li
             key={id}
@@ -617,68 +591,67 @@ function ResultVersions({ task }: { task: Task }) {
         ))}
       </ul>
       <Pagination sticky {...versionPage.controls} />
-    </details>
+    </section>
   );
 }
 
 function TaskTechnical({ task }: { task: Task }) {
   return (
-    <details className="group/technical text-sm">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-left transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent group-open/technical:bg-accent-soft/35 [&::-webkit-details-marker]:hidden">
-        <PanelHeading as="span" icon={CodeXml}>
-          技术详情
-        </PanelHeading>
-        <ChevronDown
-          aria-hidden
-          className="size-4 text-muted transition-transform group-open/technical:rotate-180"
-        />
-      </summary>
-      <dl className="space-y-3 px-4 pb-4 text-xs text-secondary [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:justify-between [&>div]:gap-2">
+    <dl className="space-y-3 px-4 py-3.5 text-xs text-secondary [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:justify-between [&>div]:gap-2">
+      <div>
+        <dt>任务类型</dt>
+        <dd>{taskTitle(task.kind, task.stage)}</dd>
+      </div>
+      <div>
+        <dt>内部类型</dt>
+        <dd className="break-all font-mono">{task.kind}</dd>
+      </div>
+      <div>
+        <dt>任务 ID</dt>
+        <dd>
+          <CopyableReference label="完整任务 ID" value={task.id} />
+        </dd>
+      </div>
+      {task.content_id && (
         <div>
-          <dt>任务类型</dt>
-          <dd>{taskTitle(task.kind, task.stage)}</dd>
-        </div>
-        <div>
-          <dt>内部类型</dt>
-          <dd className="break-all font-mono">{task.kind}</dd>
-        </div>
-        <div>
-          <dt>任务 ID</dt>
+          <dt>关联内容 ID</dt>
           <dd>
-            <CopyableReference label="完整任务 ID" value={task.id} />
+            <CopyableReference label="关联内容 ID" value={task.content_id} />
           </dd>
         </div>
-        {task.content_id && (
-          <div>
-            <dt>关联内容 ID</dt>
-            <dd>
-              <CopyableReference label="关联内容 ID" value={task.content_id} />
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>任务版本</dt>
-          <dd>第 {task.revision} 版</dd>
-        </div>
-        <div>
-          <dt>状态码</dt>
-          <dd className="font-mono">{task.state}</dd>
-        </div>
-      </dl>
-    </details>
+      )}
+      <div>
+        <dt>任务版本</dt>
+        <dd>第 {task.revision} 版</dd>
+      </div>
+      <div>
+        <dt>状态码</dt>
+        <dd className="font-mono">{task.state}</dd>
+      </div>
+    </dl>
   );
 }
 
-const moreSections = [
-  ["history", "执行记录", History],
-  ["timeline", "执行时间线", ListOrdered],
-  ["calls", "调用明细", ReceiptText],
-  ["relations", "关联任务", GitFork],
-  ["versions", "模型与版本", Layers],
-  ["technical", "技术详情", CodeXml],
-] as const;
-
-type MoreSection = (typeof moreSections)[number][0];
+function DetailSection({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: typeof History;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="min-w-0 border-b border-border last:border-b-0">
+      <div className="bg-surface-muted/35 px-4 py-2.5">
+        <PanelHeading as="h3" icon={Icon}>
+          {title}
+        </PanelHeading>
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
 
 export function TaskMoreDetailsButton() {
   return (
@@ -696,92 +669,43 @@ export function TaskPanels({ task }: { task: Task }) {
   const latest = history.data?.pages[0]?.items.find(
     (attempt) => attempt.attempt_no === task.attempt_no,
   );
-  const [moreSection, setMoreSection] = useState<MoreSection>("history");
-
-  function moveTab(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
-    let next: number;
-    if (event.key === "ArrowRight") next = (index + 1) % moreSections.length;
-    else if (event.key === "ArrowLeft")
-      next = (index - 1 + moreSections.length) % moreSections.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = moreSections.length - 1;
-    else return;
-    event.preventDefault();
-    const target = moreSections[next]?.[0];
-    if (!target) return;
-    setMoreSection(target);
-    document.getElementById("task-more-tab-" + target)?.focus();
-  }
-
   return (
     <div className="space-y-4">
       <TaskStatus task={task} latest={latest} />
-      <TaskOutputs task={task} />
       <TaskSummary task={task} latest={latest} />
+      <TaskOutputs task={task} />
       <DialogContent motion="right-sheet" className="w-[min(640px,calc(100vw-16px))]">
         <DialogHeader>
           <DialogTitle icon={ListTree}>更多详情</DialogTitle>
-          <DialogDescription>按分区查看执行、调用、关联、版本与技术信息</DialogDescription>
+          <DialogDescription>执行、调用、关联、版本与技术信息</DialogDescription>
         </DialogHeader>
-        <div className="shrink-0 border-b border-border bg-surface-muted/35 px-2 py-2">
-          <div
-            role="tablist"
-            aria-label="更多详情分区"
-            className="app-scrollbar flex min-w-0 gap-1 overflow-x-auto"
-          >
-            {moreSections.map(([key, label, Icon], index) => {
-              const active = moreSection === key;
-              return (
-                <button
-                  key={key}
-                  id={"task-more-tab-" + key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-controls={"task-more-panel-" + key}
-                  tabIndex={active ? 0 : -1}
-                  onClick={() => setMoreSection(key)}
-                  onKeyDown={(event) => moveTab(event, index)}
-                  className={cn(
-                    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                    active
-                      ? "bg-surface text-accent shadow-sm ring-1 ring-border"
-                      : "text-secondary hover:bg-surface/70 hover:text-ink",
-                  )}
-                >
-                  <Icon aria-hidden className="size-3.5 shrink-0" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <DialogBody className="p-4">
-          <div
-            id={"task-more-panel-" + moreSection}
-            role="tabpanel"
-            aria-labelledby={"task-more-tab-" + moreSection}
-            className="min-w-0"
-          >
-            {moreSection === "history" && <ExecutionHistory history={history} task={task} />}
-            {moreSection === "timeline" && (
-              <TaskTraceContent
-                key={task.id}
-                id={task.id}
-                section="timeline"
-                phase={task.state + "/" + String(task.attempt_no)}
-              />
-            )}
-            {moreSection === "calls" && <TaskTraceContent id={task.id} section="calls" />}
-            {moreSection === "relations" && <TaskTraceContent id={task.id} section="relations" />}
-            {moreSection === "versions" && (
-              <div className="min-w-0 divide-y divide-border">
-                <ResultVersions task={task} />
-                <TaskTraceContent id={task.id} section="versions" />
-              </div>
-            )}
-            {moreSection === "technical" && <TaskTechnical task={task} />}
-          </div>
+        <DialogBody className="space-y-0 p-0">
+          <DetailSection icon={History} title="执行记录">
+            <ExecutionHistory history={history} task={task} />
+          </DetailSection>
+          <DetailSection icon={ListOrdered} title="执行时间线">
+            <TaskTraceContent
+              key={task.id}
+              id={task.id}
+              section="timeline"
+              phase={task.state + "/" + String(task.attempt_no)}
+            />
+          </DetailSection>
+          <DetailSection icon={ReceiptText} title="调用明细">
+            <TaskTraceContent id={task.id} section="calls" />
+          </DetailSection>
+          <DetailSection icon={GitFork} title="关联任务">
+            <TaskTraceContent id={task.id} section="relations" />
+          </DetailSection>
+          <DetailSection icon={Layers} title="模型与版本">
+            <div className="min-w-0 divide-y divide-border">
+              <ResultVersions task={task} />
+              <TaskTraceContent id={task.id} section="versions" />
+            </div>
+          </DetailSection>
+          <DetailSection icon={CodeXml} title="技术详情">
+            <TaskTechnical task={task} />
+          </DetailSection>
         </DialogBody>
       </DialogContent>
     </div>

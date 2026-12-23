@@ -97,14 +97,13 @@ function PromptBody({ prompt }: { prompt: ApiSchemas["TaskPrompt"] }) {
 }
 
 function FrozenPrompt({ prompt }: { prompt: ApiSchemas["TaskPrompt"] }) {
-  const [open, setOpen] = useState(false);
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer py-1 font-medium text-accent">
+    <div className="space-y-1.5 pt-1">
+      <p className="font-medium text-accent">
         {prompt.code} · V{prompt.revision}
-      </summary>
-      {open && <PromptBody prompt={prompt} />}
-    </details>
+      </p>
+      <PromptBody prompt={prompt} />
+    </div>
   );
 }
 
@@ -149,12 +148,11 @@ function AttemptCalls({ calls, paged }: { calls: ApiSchemas["TaskCall"][]; paged
     groups.set(call.attempt_no, rows);
   }
   return Array.from(groups, ([number, rows]) => (
-    <details key={number} open className="group/attempt border-t border-border">
-      <summary className="flex cursor-pointer list-none items-center justify-between bg-surface-muted px-4 py-2 font-medium">
+    <section key={number} className="border-t border-border">
+      <h4 className="bg-surface-muted px-4 py-2 font-medium text-ink">
         第 {number} 次尝试 · {paged ? "本页 " : ""}
         {rows.length} 次调用
-        <ChevronDown aria-hidden className="size-3.5 group-open/attempt:rotate-180" />
-      </summary>
+      </h4>
       <ul className="divide-y divide-border">
         {rows.map((call) => (
           <li key={call.id} className="min-w-0 space-y-1 px-4 py-3">
@@ -162,7 +160,7 @@ function AttemptCalls({ calls, paged }: { calls: ApiSchemas["TaskCall"][]; paged
           </li>
         ))}
       </ul>
-    </details>
+    </section>
   ));
 }
 

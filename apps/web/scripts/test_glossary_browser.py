@@ -140,6 +140,22 @@ def check_dialog_title(dialog, name: str) -> None:
     assert title.evaluate("el => el.scrollWidth <= el.clientWidth")
 
 
+def check_directory_sticky(page) -> None:
+    offset = page.locator('aside[aria-label="词库目录"]').evaluate("""el => {
+      const workspace = document.querySelector('#app-workspace');
+      const grid = el.parentElement;
+      const before = workspace.scrollTop;
+      const minHeight = grid.style.minHeight;
+      grid.style.minHeight = '1600px';
+      workspace.scrollTop = 360;
+      const top = el.getBoundingClientRect().top - workspace.getBoundingClientRect().top;
+      grid.style.minHeight = minHeight;
+      workspace.scrollTop = before;
+      return top;
+    }""")
+    assert abs(offset - 16) < 1, offset
+
+
 def verify(browser, width: int, height: int) -> None:
     context = browser.new_context(
         service_workers="block",
@@ -228,6 +244,8 @@ def verify(browser, width: int, height: int) -> None:
     expect(page.get_by_role("heading", name="财经词库", exact=True)).to_be_visible()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
     check_scope(page)
+    if width >= 1024:
+        check_directory_sticky(page)
     page.get_by_role("button", name="打开版本历史").click()
     history = page.get_by_role("dialog", name="版本历史")
     expect(history).to_be_visible()

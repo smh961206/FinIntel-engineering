@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { it, expect } from "vitest";
@@ -59,7 +59,7 @@ async function setup() {
   return user;
 }
 
-it("按需读取调用，区分尝试和未结金额，续页失败可重试并保留本页", async () => {
+it("直接展示调用，区分尝试和未结金额，续页失败可重试并保留本页", async () => {
   let fail = true;
   const requests: string[] = [];
   server.use(
@@ -92,27 +92,34 @@ it("按需读取调用，区分尝试和未结金额，续页失败可重试并�
     }),
   );
   const user = await setup();
-  const callsTab = screen.getByRole("tab", { name: "调用明细" });
-  expect(requests).toEqual([]);
-  await user.click(callsTab);
   expect(await screen.findByText("共 11 次调用")).toBeVisible();
+  await waitFor(() =>
+    expect(new Set(requests)).toEqual(new Set(["timeline", "calls", "relations", "versions"])),
+  );
+  const callsSectionNode = screen
+    .getByRole("heading", { name: "调用明细", level: 3 })
+    .closest("section");
+  if (!callsSectionNode) throw new Error("调用明细应位于独立分区");
+  const callsSection = within(callsSectionNode);
   expect(screen.getByText("第 2 次尝试 · 本页 1 次调用")).toBeVisible();
   expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
   expect(screen.getByText("待对账")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "下一页" }));
+  await user.click(callsSection.getByRole("button", { name: "下一页" }));
   await screen.findByText("下一页加载失败", {}, { timeout: 5000 });
   expect(screen.getByText("¥0.00000001")).toBeVisible();
   fail = false;
-  await user.click(screen.getByRole("button", { name: "重试加载" }));
+  await user.click(callsSection.getByRole("button", { name: "重试加载" }));
   expect(await screen.findByText("¥2.30（含估算）")).toBeVisible();
   expect(screen.getByText(/30 秒音频/)).toBeVisible();
-  expect(requests.every((section) => section === "calls")).toBe(true);
+  expect(requests).toContain("calls");
 });
 
 it("相同目标的任务依赖和重跑关系均可回查", async () => {
   server.use(
-    http.get(endpoint + "/trace", () =>
-      HttpResponse.json({
+    http.get(endpoint + "/trace", ({ request }) => {
+      if (new URL(request.url).searchParams.get("section") !== "relations")
+        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+      return HttpResponse.json({
         items: ["upstream", "downstream", "original", "rerun"].map((relation) => ({
           id: source,
           kind: "live.summary",
@@ -121,15 +128,15 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
         })),
         total_count: 4,
         next_cursor: null,
-      }),
-    ),
+      });
+    }),
     http.get("*/api/v1/tasks/" + source, () => HttpResponse.json({ ...taskFixture, id: source })),
     http.get("*/api/v1/tasks/" + source + "/attempts", () =>
       HttpResponse.json({ items: [], total_count: 0, next_cursor: null }),
     ),
   );
   const user = await setup();
-  await user.click(screen.getByRole("tab", { name: "关联任务" }));
+  expect(screen.getByRole("heading", { name: "关联任务", level: 3 })).toBeVisible();
   for (const label of ["上游", "下游", "原任务", "重跑任务"]) {
     expect(await screen.findByRole("link", { name: new RegExp(label) })).toHaveAttribute(
       "href",
@@ -140,28 +147,32 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
   await waitFor(() => expect(window.location.pathname).toBe("/tasks/" + source));
 });
 
-it.each([true, false])("只展开执行时绑定的模板，校验版本一致性 %s", async (matches) => {
+it.each([true, false])("直接展示执行时绑定的模板，校验版本一致性 %s", async (matches) => {
   let reads = 0;
   server.use(
-    http.get(endpoint + "/trace", () =>
-      HttpResponse.json({ items: [run], next_cursor: null, total_count: 1 }),
+    http.get(endpoint + "/trace", ({ request }) =>
+      new URL(request.url).searchParams.get("section") === "versions"
+        ? HttpResponse.json({ items: [run], next_cursor: null, total_count: 1 })
+        : HttpResponse.json({ items: [], next_cursor: null, total_count: 0 }),
     ),
     http.get("*/api/v1/prompt-versions/" + version, () => {
       reads++;
       return HttpResponse.json({ ...prompt, revision: matches ? 3 : 4, body: "冻结模板正文" });
     }),
   );
-  const user = await setup();
-  await user.click(screen.getByRole("tab", { name: "模型与版本" }));
+  await setup();
+  expect(screen.getByRole("heading", { name: "模型与版本", level: 3 })).toBeVisible();
   const item = await screen.findByText("PT-025 · V3");
   expect(screen.getByText(/模型回执版本 model-v8/)).toBeVisible();
   expect(screen.getByText(/配置版本 config-B · 运行配置 V7/)).toBeVisible();
-  expect(reads).toBe(0);
-  await user.click(item);
-  if (matches) expect(await screen.findByText("冻结模板正文")).toBeVisible();
-  else {
+  expect(item).toBeVisible();
+  if (matches) {
+    expect(await screen.findByText("冻结模板正文")).toBeVisible();
+    expect(reads).toBe(1);
+  } else {
     expect(await screen.findByText(/版本与任务记录不一致/)).toBeVisible();
     expect(screen.queryByText("冻结模板正文")).toBeNull();
+    expect(reads).toBe(1);
   }
 });
 
@@ -174,12 +185,12 @@ it("未接入的接口明确显示失败，成功重试后才显示空状态", a
         : HttpResponse.json({ items: [], next_cursor: null, total_count: 0 }),
     ),
   );
-  const user = await setup();
-  await user.click(screen.getByRole("tab", { name: "关联任务" }));
+  await setup();
+  expect(screen.getByRole("heading", { name: "关联任务", level: 3 })).toBeVisible();
   const retry = await screen.findByRole("button", { name: "重试关联任务" });
   expect(screen.queryByText(/暂无可见的直接依赖/)).toBeNull();
   fail = false;
-  await user.click(retry);
+  await userEvent.setup().click(retry);
   expect(await screen.findByText(/暂无可见的直接依赖/)).toBeVisible();
 });
 
@@ -187,7 +198,9 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
   let reads = 0;
   server.use(
     http.get(endpoint + "/trace", ({ request }) => {
-      expect(new URL(request.url).searchParams.get("section")).toBe("timeline");
+      const section = new URL(request.url).searchParams.get("section");
+      if (section !== "timeline")
+        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
       reads++;
       const items = [
         "WAITING_AUTH",
@@ -207,11 +220,9 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
       return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
     }),
   );
-  const user = await setup();
-  const toggle = screen.getByRole("tab", { name: "执行时间线" });
-  expect(reads).toBe(0);
-  await user.click(toggle);
+  await setup();
   const list = await screen.findByRole("list", { name: "任务阶段" });
+  expect(reads).toBe(1);
   const rows = Array.from(list.children).map((x) => x.textContent);
   const labels = [
     "等待授权耗时未知",
@@ -229,7 +240,9 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
 it("时间线读取失败可以单独重试，不重新执行任务", async () => {
   let reads = 0;
   server.use(
-    http.get(endpoint + "/trace", () => {
+    http.get(endpoint + "/trace", ({ request }) => {
+      if (new URL(request.url).searchParams.get("section") !== "timeline")
+        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
       if (++reads === 1) return new HttpResponse(null, { status: 503 });
       return HttpResponse.json({
         items: [
@@ -246,9 +259,8 @@ it("时间线读取失败可以单独重试，不重新执行任务", async () =
       });
     }),
   );
-  const user = await setup();
-  await user.click(screen.getByRole("tab", { name: "执行时间线" }));
-  await user.click(await screen.findByRole("button", { name: "重试执行时间线" }));
+  await setup();
+  await userEvent.setup().click(await screen.findByRole("button", { name: "重试执行时间线" }));
   expect(await screen.findByText("时间未知")).toBeVisible();
   expect(reads).toBe(2);
 });

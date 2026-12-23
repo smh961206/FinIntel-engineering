@@ -261,6 +261,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
     page.goto("https://prompts.invalid/prompts")
     expect(page.get_by_role("heading", name="提示词工程")).to_be_visible()
+    expect(page.get_by_text("AI 模板、审阅草稿、版本与编译预览", exact=True)).to_be_visible()
     editor = page.get_by_role("textbox", name="模板正文")
     expect(editor).to_have_value(original["body"])
     directory = page.get_by_role(
@@ -282,17 +283,21 @@ def verify(browser: Browser, width: int, height: int) -> None:
       const section = el.closest('section');
       const toolbar = section.querySelector('.prompt-toolbar');
       const tools = section.querySelector('.prompt-tools');
+      const directory = document.querySelector('aside[aria-label="模板目录"]');
       const initial = el.style.height;
       el.style.height = '180vh';
       ws.scrollTop += section.getBoundingClientRect().top - ws.getBoundingClientRect().top + 160;
       const result = [toolbar.getBoundingClientRect().top - ws.getBoundingClientRect().top,
-        tools.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom];
+        tools.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom,
+        directory.getBoundingClientRect().top - ws.getBoundingClientRect().top];
       el.style.height = initial;
       ws.scrollTop = 0;
       return result;
     }""")
     assert abs(bounds[0]) < 1, bounds
     assert abs(bounds[1]) < 1, bounds
+    if width >= 1024:
+        assert abs(bounds[2] - 16) < 1, bounds
 
     # 软换行后文本框和行号层必须同高并保持同步。
     def check_alignment() -> None:

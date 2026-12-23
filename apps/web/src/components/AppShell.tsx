@@ -821,12 +821,7 @@ function StatusBar({
 
   return (
     <footer className="flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-xs text-secondary sm:gap-4 sm:px-4">
-      <ServiceDetails
-        pending={healthState === "pending"}
-        label={serviceLabel}
-        health={health}
-        budget={snapshot?.budget}
-      />
+      <ServiceDetails pending={healthState === "pending"} label={serviceLabel} health={health} />
       <RealtimeStatus status={sse.status} lastEventAt={sse.lastEventAt} />
       <div className="hidden items-center gap-4 border-l border-border pl-4 sm:flex">
         <Link

@@ -109,7 +109,7 @@ export function GlossaryScope({
   const selectedVisible = !!owner && items.some((creator) => creator.id === owner);
 
   return (
-    <aside aria-label="词库目录" className="surface-panel min-w-0 p-3">
+    <aside aria-label="词库目录" className="surface-panel min-w-0 p-3 lg:sticky lg:top-4">
       <div className="flex items-center justify-between gap-2">
         <PanelHeading icon={BookOpenText} className="hidden text-sm text-ink lg:flex">
           词库目录

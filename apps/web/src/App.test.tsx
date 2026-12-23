@@ -57,7 +57,7 @@ describe("application shell", () => {
     expect(dialog).toHaveTextContent("内容与知识库搜索 API 尚未接入");
   });
 
-  it("总览展示本月调用费用并可进入用量与费用明细", async () => {
+  it("总览同时展示今日与本月调用费用并可进入用量与费用明细", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/external-services", () =>
@@ -73,8 +73,11 @@ describe("application shell", () => {
     );
     render(<App />);
 
-    const card = await screen.findByRole("region", { name: "本月调用费用" }, { timeout: 5000 });
-    expect(await within(card).findByText("¥21.17525165", {}, { timeout: 5000 })).toBeVisible();
+    const card = await screen.findByRole("region", { name: "调用费用" }, { timeout: 5000 });
+    expect(await within(card).findByText("今日调用费用", {}, { timeout: 5000 })).toBeVisible();
+    expect(within(card).getByText("¥3.2242058")).toBeVisible();
+    expect(within(card).getByText("本月调用费用")).toBeVisible();
+    expect(within(card).getByText("¥21.17525165")).toBeVisible();
     expect(within(card).getByText(/含估算费用；待对账不计入/)).toBeVisible();
     const details = within(card).getByRole("link", { name: "查看明细" });
     expect(details).toHaveAttribute("href", "/settings/billing");
@@ -267,11 +270,10 @@ describe("application shell", () => {
     expect(live.getByRole("link", { name: /本场抖音昵称/ })).toBeVisible();
     expect(live.getByRole("link", { name: /候场平台昵称/ })).toBeVisible();
     await user.click(await screen.findByRole("button", { name: "本地服务正常" }));
-    expect(screen.getByText("系统组件")).toBeVisible();
-    expect(screen.getByRole("dialog", { name: "系统组件" })).toHaveTextContent(
-      "最近检查 2026/12/14 08:00:00",
-    );
-    expect(screen.getByRole("dialog", { name: "系统组件" })).not.toHaveTextContent("北京时间");
+    const components = screen.getByRole("dialog", { name: "系统组件" });
+    expect(components).toBeVisible();
+    expect(components).not.toHaveTextContent(/最近检查|今日入账|北京时间/);
+    expect(within(components).getByText("服务响应")).toBeVisible();
   });
 
   it("监控接口失败时保留近期直播并允许单独重试，恢复无开播时收起直播区", async () => {

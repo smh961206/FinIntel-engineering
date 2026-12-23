@@ -74,11 +74,6 @@ export const taskKindGroups = [
     label: "辅助任务",
     kinds: ["live_segment.classify_entities", "live.partial_report", "live.partial_report.index"],
   },
-  {
-    id: "fake",
-    label: "模拟任务",
-    kinds: ["runtime.fake", "ai.fake"],
-  },
 ] as const;
 
 export type TaskKindGroup = (typeof taskKindGroups)[number]["id"];

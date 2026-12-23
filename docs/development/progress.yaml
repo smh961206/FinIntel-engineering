@@ -1,4 +1,35 @@
 version: '2.25'
+overview_show_today_month_cost:
+  scope: 总览费用卡改为“调用费用”，同时显示今日调用费用和本月调用费用；桌面并列、窄屏上下排列，保留入账口径说明、查看明细、加载骨架及刷新失败保留上次金额。
+  status: implemented_pending_deploy
+  evidence: OverviewPage.tsx 使用现有 external-services 的 budget.day_spent 与 budget.month_spent；App.test.tsx、test_overview.py 和 ui-ux.md 同步两项金额、标签与响应式布局说明。
+  checks:
+    - apps/web 下 pnpm exec vitest run src/App.test.tsx --maxWorkers=1 --testTimeout=20000 -t "总览同时展示今日与本月调用费用" 通过 1 项，退出 0。
+    - App.test.tsx 全量通过 37/38 项；唯一失败是既有日期选择器测试超时找不到“开始日期”，与总览费用无关。
+    - pnpm typecheck、针对 OverviewPage.tsx 与 App.test.tsx 的 ESLint、Prettier 检查及 pnpm build 退出 0；test_overview.py 的 Ruff lint 退出 0，格式检查仅指出原有第 264 行。
+    - 临时构建在合成 Chrome 中运行 test_overview.py，320、390、768、1440 的直播与空态共 8 场景全部通过，退出 0；目视核对 1440 与 320 截图，两项费用分别并列和上下排列，无横向溢出。
+  remaining: 尚未部署，无数据库迁移；浏览器使用合成接口，真实登录后页面待部署验收。回滚恢复本月单金额卡片、测试断言和界面说明，不影响费用数据与接口。
+
+ui_navigation_density_235:
+  scope: ADR-235。系统组件弹窗去掉最近检查与今日入账；提示词工程补副标题且模板目录桌面吸顶；财经词库目录桌面吸顶；任务详情改为执行概况在本步产出之前，更多详情抽屉移除标签与折叠，六类内容纵向直接显示。
+  status: implemented_pending_deploy
+  evidence: 修改 ServiceDetails.tsx、AppShell.tsx、PromptsPage.tsx、GlossaryScope.tsx、TaskDetails.tsx、TaskTrace.tsx 及对应测试，ui-ux 与 ADR-235 已更新；未修改后端接口或数据库。
+  checks:
+    - apps/web 下 pnpm typecheck、pnpm lint 退出 0；App.test.tsx、TasksPage.test.tsx、TaskTrace.test.tsx 共 84 项通过。
+    - 合成 Chrome：任务详情 320、390、768、1024、1280、1440 宽度下，执行概况位于本步产出之前；更多详情抽屉无标签、无 details 折叠，六个分区直接显示且可独立滚动。
+    - 合成 Chrome：提示词工程 1440、1280、820、390、320 宽度下副标题可见且桌面模板目录滚动吸顶；财经词库 1440、768、390、320 宽度下原交互通过，1440 下目录滚动吸顶。
+    - 待统一提交部署后更新发布证据。
+  remaining: 尚未提交部署；无数据库迁移。回滚恢复系统弹窗摘要、取消目录吸顶，并恢复任务详情标签/折叠和产出优先顺序。
+task_kind_filter_hide_fake:
+  scope: 按用户截图移除任务类型筛选中的“模拟任务”分组及“全部模拟任务”“运行时模拟任务”“AI 模拟任务”三个选项；任务中心和用量与费用的类型筛选共用该分组配置，模拟任务列表展示、中文名称、创建入口与执行能力保留。
+  status: implemented_pending_deploy
+  evidence: taskPresentation.ts 删除 fake 筛选分组；taskStagePresentation.test.tsx 断言筛选仅保留直播处理、提示词评测和辅助任务，同时保留两个模拟任务显示名称；ui-ux.md 同步界面规则。
+  checks:
+    - apps/web 下 pnpm exec vitest run src/pages/taskStagePresentation.test.tsx --maxWorkers=1 通过 2 项，退出 0。
+    - pnpm exec vitest run src/pages/TasksPage.test.tsx --maxWorkers=1 --testTimeout=20000 通过 39 项，退出 0；pnpm exec vitest run src/pages/settings/BillingPage.test.tsx --maxWorkers=1 --testTimeout=20000 通过 2 项，退出 0。
+    - pnpm typecheck、针对改动文件的 ESLint 与 Prettier 检查退出 0。
+  remaining: 尚未部署，未做登录后浏览器验收；无数据库迁移。回滚恢复筛选分组、对应断言和界面说明，不影响已有模拟任务数据。
+
 task_live_origin_info_234:
   scope: ADR-234。任务列表的「来自直播」来源条补充本场直播标题、短编号、状态、平台、博主和开播时间；加载失败局部重试，保留未恢复失败、分片胶囊、返回直播与清除本场。
   status: deployed_pending_live_acceptance
