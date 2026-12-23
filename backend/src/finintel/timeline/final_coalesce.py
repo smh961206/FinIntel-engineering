@@ -45,7 +45,12 @@ def coalesce_final_timeline(
             raise ValueError("最终时间轴引用未按原始顺序排列")
         start = min(bounds[ref][0] for ref in refs)
         end = max(bounds[ref][1] for ref in refs)
-        continuous = current and indexes[0] == previous_index + 1 and start <= current_end
+        crosses_gap = any(
+            gap.start_ms < start and (gap.end_ms is None or (current and gap.end_ms > current_end))
+            for gap in coverage.gaps
+        )
+        # 普通说话停顿仍属同一内容区间；只有宿主登记的媒体缺失会断开大主题。
+        continuous = current and indexes[0] == previous_index + 1 and not crosses_gap
         if current and not continuous:
             flush()
         if not current:

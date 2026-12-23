@@ -6,7 +6,7 @@ import pytest
 from finintel.timeline.final_coalesce import coalesce_final_timeline
 
 
-def _coverage(spans: list[tuple[int, int]]):
+def _coverage(spans: list[tuple[int, int]], gaps: tuple[tuple[int, int], ...] = ()):
     lines = [
         SimpleNamespace(
             anchor_id=anchor,
@@ -15,7 +15,8 @@ def _coverage(spans: list[tuple[int, int]]):
         )
         for anchor, (start, end) in ((uuid4(), span) for span in spans)
     ]
-    return SimpleNamespace(lines=tuple(lines)), lines
+    missing = tuple(SimpleNamespace(start_ms=start, end_ms=end) for start, end in gaps)
+    return SimpleNamespace(lines=tuple(lines), gaps=missing), lines
 
 
 def _entry(line, heading: str):
@@ -28,7 +29,8 @@ def _entry(line, heading: str):
 
 
 def test_coalesces_contiguous_entries_into_three_minute_topics() -> None:
-    coverage, lines = _coverage([(i * 60_000, (i + 1) * 60_000) for i in range(6)])
+    # 句间自然停顿没有登记为媒体缺失，不拆开同一个大主题。
+    coverage, lines = _coverage([(i * 61_000, i * 61_000 + 60_000) for i in range(6)])
     pages = [
         {"entries": [_entry(line, f"主题{i}") for i, line in enumerate(lines[:3])]},
         {"entries": [_entry(line, f"主题{i}") for i, line in enumerate(lines[3:], 3)]},
@@ -45,7 +47,8 @@ def test_coalesces_contiguous_entries_into_three_minute_topics() -> None:
 
 def test_never_coalesces_across_media_gap() -> None:
     coverage, lines = _coverage(
-        [(0, 60_000), (60_000, 120_000), (180_000, 240_000), (240_000, 300_000)]
+        [(0, 60_000), (60_000, 120_000), (180_000, 240_000), (240_000, 300_000)],
+        gaps=((120_000, 180_000),),
     )
     pages = [{"entries": [_entry(line, f"主题{i}") for i, line in enumerate(lines)]}]
 
