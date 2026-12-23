@@ -52,19 +52,23 @@ def queue_database_url(settings: EffectiveSettings) -> str:
 def _database(settings: EffectiveSettings) -> Database:
     password = read_private_text(settings.deployment.database_password_file)
     pool_size = 5
-    if settings.deployment.role in {
-        Role.COLLECTOR,
-        Role.WORKER,
-        Role.SCHEDULER,
-    }:
+    if settings.deployment.role == Role.WORKER:
+        # 主 Worker 同时承担任务执行、恢复与多条维护扫描，3+3 会在恢复洪峰时耗尽。
+        pool_size, max_overflow = 8, 8
+    elif settings.deployment.role in {Role.COLLECTOR, Role.SCHEDULER}:
         pool_size = 3
+        max_overflow = 3
+    else:
+        pool_size = 5
+        max_overflow = 3
     if settings.deployment.role in {Role.RECOVER, Role.MIGRATE, Role.HEALTHCHECK}:
         pool_size = 1
+        max_overflow = 0
     return Database(
         DatabaseSettings(
             dsn=database_url(settings, password),
             pool_size=pool_size,
-            max_overflow=0 if pool_size == 1 else 3,
+            max_overflow=max_overflow,
         )
     )
 
