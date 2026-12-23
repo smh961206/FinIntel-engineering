@@ -88,6 +88,12 @@ export const taskKindGroups = [
   },
 ] as const;
 
+/** 离线手工回放不产生费用调用，费用页不把它列为可筛选类型。 */
+export const billableTaskKindGroups = taskKindGroups.map((group) => ({
+  ...group,
+  kinds: group.kinds.filter((kind) => kind !== "prompt.test"),
+}));
+
 export type TaskKindGroup = (typeof taskKindGroups)[number]["id"];
 
 export function isTaskKindGroup(value: string): value is TaskKindGroup {

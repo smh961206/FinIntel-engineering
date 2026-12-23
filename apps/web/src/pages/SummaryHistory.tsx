@@ -28,9 +28,9 @@ export function SummaryHistory({ id }: { id: string }) {
     <details
       onToggle={(e) => setOpen(e.currentTarget.open)}
       className="mb-4 space-y-3 border-b border-border pb-4 text-sm"
-      aria-label="历史直播回放"
+      aria-label="历史总结对照"
     >
-      <summary className="cursor-pointer font-semibold">历史直播回放</summary>
+      <summary className="cursor-pointer font-semibold">历史总结对照</summary>
       <p className="text-xs leading-5 text-secondary">
         对照同一份逐字稿已生成的总结。只读历史结果，不调用模型，不作为发布凭据。
       </p>

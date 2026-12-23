@@ -109,6 +109,11 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
   expect(bills.getByText("¥0.00")).toBeVisible();
   expect(bills.getByText("¥9.7084538")).toBeVisible();
   expect(screen.queryByRole("columnheader", { name: "博主" })).toBeNull();
+  const kindFilter = screen.getByLabelText("任务类型");
+  expect(within(kindFilter).queryByRole("option", { name: "提示词样本回放" })).toBeNull();
+  expect(
+    within(kindFilter).getByRole("option", { name: "逐字稿校对 A/B 评测" }),
+  ).toBeInTheDocument();
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
   const taskLink = screen.getAllByRole("link", { name: /盘后复盘/ })[0];
   if (!taskLink) throw new Error("缺少账单任务链接");
@@ -125,6 +130,12 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
   await user.selectOptions(screen.getByLabelText("任务类型"), "live");
   await waitFor(() =>
     expect(requests.at(-1)?.get("task_kind")).toBe(taskKindsForFilter("live").join(",")),
+  );
+  await user.selectOptions(screen.getByLabelText("任务类型"), "prompt");
+  await waitFor(() =>
+    expect(requests.at(-1)?.get("task_kind")).toBe(
+      "prompt.test.correction,prompt.test.reading,prompt.test.topics,prompt.test.summary",
+    ),
   );
   await user.selectOptions(screen.getByLabelText("任务类型"), "live_segment.asr");
   expect(await screen.findByText("共 1 笔")).toBeVisible();

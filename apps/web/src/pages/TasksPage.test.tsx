@@ -69,6 +69,11 @@ it("按平台搜索全部任务，翻页保留搜索，整行可进入详情", a
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
+  expect(
+    within(list.getByLabelText("任务类型筛选")).getByRole("option", {
+      name: "提示词样本回放",
+    }),
+  ).toBeInTheDocument();
   const first = await list.findByRole("link", { name: /bilibili.live/ });
   expect(list.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
   expect(list.getAllByText("最近更新").length).toBeGreaterThan(0);

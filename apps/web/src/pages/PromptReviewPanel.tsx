@@ -167,20 +167,22 @@ function ReviewList({
 }
 
 export function PromptReviewPanel({
+  section,
   templates,
   template,
   version,
   history,
   onSelect,
-  onEdit,
+  onShowHistory,
   onChanged,
 }: {
+  section: "review" | "history";
   templates: PromptTemplate[];
   template: PromptTemplate;
   version: PromptVersion;
   history: PromptVersion[];
   onSelect: (id: string) => void;
-  onEdit: () => void;
+  onShowHistory: () => void;
   onChanged: () => void;
 }) {
   const { csrfToken } = useSession();
@@ -274,7 +276,7 @@ export function PromptReviewPanel({
     if (!publishedId) return "缺少发布基线，暂时无法评测、发布或回滚。";
     if (published)
       return draft
-        ? "使用同一历史样本，对比草稿和当前版本的输出。"
+        ? `草稿 V${draft.revision} 待评测，切换到草稿后可对比当前发布版。`
         : "修改正文并保存草稿后，即可与当前版本进行 A/B 评测。";
     if (version.state === "retired")
       return "可与当前发布版对比评测。回滚会创建新版本，保留历史记录。";
@@ -292,97 +294,105 @@ export function PromptReviewPanel({
   }
   return (
     <div className="p-4">
-      {template.key === "PT-010" && <SummaryHistory id={template.id} />}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div className="min-w-0 flex-auto space-y-1">
-          <PanelHeading as="h3" icon={published ? Tag : GitCompareArrows} className="text-sm">
-            <span>
-              {published ? (
-                <>当前发布基线 V{version.revision}</>
-              ) : (
-                <>
-                  {publishedId && <span className="font-normal text-secondary">{baseline} → </span>}
-                  {version.state === "draft" ? "草稿" : "历史版本"} V{version.revision}
-                </>
-              )}
-            </span>
+      {section === "history" ? (
+        <>
+          {template.key === "PT-010" && <SummaryHistory id={template.id} />}
+          <PanelHeading as="h3" icon={History} className="pb-2 text-sm">
+            评测历史
           </PanelHeading>
-          <p role="status" className="text-xs leading-5 text-secondary">
-            {guidance()}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {published &&
-            (draft ? (
-              <Button variant="primary" onClick={() => onSelect(draft.id)}>
-                切换到草稿 V{draft.revision}
-              </Button>
-            ) : (
-              <Button onClick={onEdit}>
-                <FilePenLine />
-                编辑正文
-              </Button>
-            ))}
-          {!published && publishedId && (
-            <PromptTestDialog
-              key={publishedId}
-              template={template}
+          {tests.isPending ? (
+            <InlineLoading label="读取评测记录" />
+          ) : tests.isError ? (
+            <ReadFailure name="评测记录" retry={() => void tests.refetch()} />
+          ) : (
+            <ReviewList
+              rows={tests.data.items}
               version={version}
-              taskOptions={taskOptions}
-              primary={!canPublish}
-              baseline={baseline}
-              onCreated={async (id) => {
-                setCreated(id);
-                await client.invalidateQueries({ queryKey: testKey(template.id) });
-              }}
+              tasks={tasks}
+              revisions={revisions}
+              evidence={evidence}
+              created={created}
             />
           )}
-          {canPublish && (
-            <Button
-              variant="primary"
-              disabled={release.isPending}
-              onClick={() => {
-                release.reset();
-                setConfirmation("publish");
-              }}
-            >
-              <Send /> 确认发布
-            </Button>
-          )}
-          {version.state === "retired" && (
-            <Button
-              disabled={!template.published_version_id || release.isPending}
-              onClick={() => {
-                release.reset();
-                setConfirmation("rollback");
-              }}
-            >
-              <RotateCcw /> 回滚至此版本
-            </Button>
-          )}
-        </div>
-      </div>
-      {release.isError && !confirmation && (
-        <p role="alert" className="text-sm text-danger">
-          {release.error.message}
-        </p>
-      )}
-      <PanelHeading as="h3" icon={History} className="pt-4 pb-2 text-sm">
-        评测历史
-      </PanelHeading>
-      {tests.isPending ? (
-        <InlineLoading label="读取评测记录" />
-      ) : tests.isError ? (
-        <ReadFailure name="评测记录" retry={() => void tests.refetch()} />
+        </>
       ) : (
-        <ReviewList
-          rows={tests.data.items}
-          version={version}
-          tasks={tasks}
-          revisions={revisions}
-          evidence={evidence}
-          created={created}
-        />
+        <>
+          {published && !draft ? (
+            <p className="py-8 text-center text-sm text-secondary" role="status">
+              {guidance()}
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+              <div className="min-w-0 flex-auto space-y-1">
+                {!published && (
+                  <PanelHeading as="h3" icon={GitCompareArrows} className="text-sm">
+                    <span>
+                      {publishedId && (
+                        <span className="font-normal text-secondary">{baseline} → </span>
+                      )}
+                      {version.state === "draft" ? "草稿" : "历史版本"} V{version.revision}
+                    </span>
+                  </PanelHeading>
+                )}
+                <p role="status" className="text-xs leading-5 text-secondary">
+                  {guidance()}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {published && draft && (
+                  <Button variant="primary" onClick={() => onSelect(draft.id)}>
+                    切换到草稿 V{draft.revision}
+                  </Button>
+                )}
+                {!published && publishedId && (
+                  <PromptTestDialog
+                    key={publishedId}
+                    template={template}
+                    version={version}
+                    taskOptions={taskOptions}
+                    primary={!canPublish}
+                    baseline={baseline}
+                    onCreated={async (id) => {
+                      setCreated(id);
+                      await client.invalidateQueries({ queryKey: testKey(template.id) });
+                    }}
+                  />
+                )}
+                {tests.isSuccess && currentTests.length > 0 && (
+                  <Button onClick={onShowHistory}>查看评测历史</Button>
+                )}
+                {canPublish && (
+                  <Button
+                    variant="primary"
+                    disabled={release.isPending}
+                    onClick={() => {
+                      release.reset();
+                      setConfirmation("publish");
+                    }}
+                  >
+                    <Send /> 确认发布
+                  </Button>
+                )}
+                {version.state === "retired" && (
+                  <Button
+                    disabled={!template.published_version_id || release.isPending}
+                    onClick={() => {
+                      release.reset();
+                      setConfirmation("rollback");
+                    }}
+                  >
+                    <RotateCcw /> 回滚至此版本
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {release.isError && !confirmation && (
+            <p role="alert" className="text-sm text-danger">
+              {release.error.message}
+            </p>
+          )}
+        </>
       )}
       <Dialog
         open={confirmation !== null}

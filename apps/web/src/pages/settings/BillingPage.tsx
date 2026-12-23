@@ -24,12 +24,7 @@ import { InlineLoading } from "../../components/ui/skeleton";
 import { PanelLoading } from "../../components/Loading";
 import { formatBeijingTime, formatMoney } from "../../lib/utils";
 import { useTabState } from "../../stores/tabState";
-import {
-  isTaskKindGroup,
-  taskKindGroups,
-  taskKinds,
-  taskKindsForFilter,
-} from "../taskPresentation";
+import { billableTaskKindGroups, taskKinds } from "../taskPresentation";
 import { TaskReference } from "../TaskReference";
 
 const root = externalServicesQueryKey;
@@ -102,7 +97,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     ...(dates.to && { date_to: dates.to }),
     ...(provider && { provider }),
     ...(kind && {
-      task_kind: isTaskKindGroup(kind) ? taskKindsForFilter(kind).join(",") : kind,
+      task_kind: billableTaskKindGroups.find((group) => group.id === kind)?.kinds.join(",") ?? kind,
     }),
     ...(state && { state }),
   };
@@ -162,7 +157,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
             onChange={(e) => setFilters({ ...filters, kind: e.target.value })}
           >
             <option value="">全部类型</option>
-            {taskKindGroups.map((group) => (
+            {billableTaskKindGroups.map((group) => (
               <optgroup key={group.id} label={group.label}>
                 <option value={group.id}>全部{group.label}</option>
                 {group.kinds.map((value) => (

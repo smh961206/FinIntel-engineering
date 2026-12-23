@@ -134,14 +134,13 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
   expect(directory.queryByText(/规划模板|公共规则|知识库问答/)).not.toBeInTheDocument();
   expect(directory.getByText("实时主题时间轴")).toBeVisible();
   expect(directory.getByText("语义分段")).toBeVisible();
-  await user.click(directory.getByRole("button", { name: /离线接入.*2/ }));
+  await user.click(directory.getByRole("button", { name: /离线接入.*1/ }));
   await user.type(search, "pt-020");
   expect(directory.getByText("未找到匹配模板")).toBeVisible();
   await user.clear(search);
   await user.type(search, "pt-004");
-  expect(directory.getByText("最终时间轴")).toBeVisible();
+  expect(directory.getByText("未找到匹配模板")).toBeVisible();
   await user.clear(search);
-  expect(directory.queryByText("最终时间轴")).not.toBeInTheDocument();
   await user.type(search, "pt-025");
   expect(directory.getByRole("button", { name: template.name })).toHaveAttribute(
     "title",
@@ -375,8 +374,12 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   );
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "评测与发布" }));
-  expect(await screen.findByText("暂无评测记录")).toBeVisible();
+  expect(screen.queryByText("当前发布基线 V1")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "编辑正文" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "新建评测" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "评测历史" }));
+  expect(await screen.findByText("暂无评测记录")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "评测与发布" }));
   await user.click(screen.getByRole("button", { name: "切换到草稿 V2" }));
   expect(await screen.findByText(/发布前需通过离线回放校验/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "确认发布" })).not.toBeInTheDocument();
@@ -397,6 +400,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.paste('{"sections":[]}');
   await user.click(screen.getByRole("button", { name: "开始离线 A/B 校验" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "查看评测历史" }));
   expect(screen.getByText("随发布提交").closest("summary")).toHaveTextContent("下播整场总结");
   expect(screen.getByText("随发布提交").closest("details")).toHaveAttribute("open");
   expect(screen.getAllByRole("link", { name: "查看任务" })[0]).toHaveAttribute(
@@ -404,6 +408,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
     "/tasks/00000000-0000-4000-8000-000000000320",
   );
   expect(screen.getByText("#old-base → V2").closest("details")).not.toHaveAttribute("open");
+  await user.click(screen.getByRole("button", { name: "评测与发布" }));
   await user.click(screen.getByRole("button", { name: "确认发布" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "已核对");
@@ -630,7 +635,9 @@ it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
   await user.keyboard("{End}{Backspace}{Backspace}{Backspace}");
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("经历");
   await user.click(screen.getByRole("button", { name: "评测与发布" }));
-  await user.click(await screen.findByText("历史直播回放"));
+  expect(screen.queryByText("历史总结对照")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "评测历史" }));
+  await user.click(await screen.findByText("历史总结对照"));
   await screen.findByRole("option", { name: /历史直播样本/ });
   expect(reads).toBe(0);
   await user.selectOptions(screen.getByLabelText("历史直播"), "session");

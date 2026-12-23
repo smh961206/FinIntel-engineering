@@ -93,7 +93,7 @@ type Copy = {
   reason: string;
   key: string;
 };
-type View = "editor" | "compare" | "preview" | "review";
+type View = "editor" | "compare" | "preview" | "review" | "history";
 
 function VersionSummary({
   version,
@@ -466,13 +466,14 @@ function PromptEditor({
           />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-1.5 @xl:p-2">
-          <ContentTabs className="grid min-w-0 flex-1 grid-cols-4 @xl:flex" aria-label="编辑区域">
+          <ContentTabs className="grid min-w-0 flex-1 grid-cols-5 @xl:flex" aria-label="编辑区域">
             {(
               [
                 { key: "editor", label: "提示词正文", short: "正文", icon: FileText },
                 { key: "compare", label: "版本对比", short: "对比", icon: GitCompareArrows },
                 { key: "preview", label: "编译预览", short: "预览", icon: TestTube },
                 { key: "review", label: "评测与发布", short: "评测", icon: FlaskConical },
+                { key: "history", label: "评测历史", short: "历史", icon: History },
               ] as const
             ).map(({ key, label, short, icon: Icon }) => (
               <ContentTab
@@ -660,21 +661,19 @@ function PromptEditor({
           setSample={setSample}
         />
       </div>
-      {view === "review" &&
+      {(view === "review" || view === "history") &&
         (working ? (
-          <p className="p-4 text-sm text-warning">请先保存修改或放弃修改，再进行评测与发布。</p>
+          <p className="p-4 text-sm text-warning">请先保存修改或放弃修改，再查看评测。</p>
         ) : (
           <PromptReviewPanel
             key={version.id}
+            section={view}
             templates={templates}
             template={template}
             version={version}
             history={history}
             onSelect={chooseVersion}
-            onEdit={() => {
-              revealEditorStart();
-              setView("editor");
-            }}
+            onShowHistory={() => setView("history")}
             onChanged={() => {
               setSelectedVersion(null);
               setCopy(null);
