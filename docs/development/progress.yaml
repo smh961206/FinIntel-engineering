@@ -1,4 +1,15 @@
 version: '2.25'
+pt010_detail_depth_227:
+  scope: ADR-227。用户反馈直播总结的编号详述每节只有一句、内容过少。PT-010 源模板升级为 v1.2.5；旧正式已发布模板的 Worker 运行时兜底也要求常规详述展开过程、依据与条件。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 ce6dc382。发布目录 data/releases/detail-ce6dc382。Worker 由 e701ec5713fc 换为 4e7a59e7f854，健康且重启次数 0；API、Web、Collector、Scheduler、auth-egress、DB 实例、启动时间与健康状态未变。
+  checks:
+    - 只读核对正式库，确认已发布 PT-010 仍是修订 6 的 v1.2.2；截图标题对应 2026-12-21 已冻结历史报告 77654713，其详述多为一节一句，旧报告不随提示词修改重写。
+    - pytest tests/test_summary_edition.py、test_summary_stages.py、test_ai_prompts.py 共 24 项通过。Ruff、格式和 mypy 覆盖 edition.py 与测试，退出 0。validate_runtime_contracts.py 与 validate_ai_contracts.py 退出 0。
+    - PT-010 v1.2.5 与旧模板运行时要求均规定常规详述优先三到五个小节，材料充分时每节三到五句、约一百二十至一百八十字，不能只写一句概括；证据不足可合并或缩短，不得凑字或编造。精简重试保留四十字以内旧规则。
+    - 部署前两次门禁均为无受保护对象；更新时无 RUNNING 任务、无 reserved 或 submitted 费用。仅以 --no-deps --no-build --pull never --wait --wait-timeout 90 重建 Worker。
+    - 容器内只读源码和模板核对 three_five=true、legacy=true、version=v1.2.5；API 健康接口返回 status ok 与 schema ok:m103_0002，七个常驻服务均为 healthy。
+  remaining: 本次只更新 Worker，无数据库迁移、改表或改写历史报告。源模板 v1.2.5 的正式提示词中心发布仍需按现有真实 A/B 门槛完成；当前线上由 Worker 兼容要求立即约束旧已发布模板的新生成节点。登录后下一份新生成详述的篇幅与实际质量待验收。回滚使用 data/releases/detail-ce6dc382/worker.prior.json 仅恢复旧 Worker 挂载。
 ui_refinements_6414ec69:
   scope: 用户以五张截图反馈界面调整：单个重点专题不显示序号；处理进度去掉覆盖率缺失区间；调用账单和提示词执行日志首行只留标题、次行显示类型和主播、再附短编号；任务列表分组与平铺行补充短编号。
   status: deployed_pending_live_acceptance
