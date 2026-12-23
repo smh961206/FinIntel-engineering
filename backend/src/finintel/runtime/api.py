@@ -69,7 +69,9 @@ async def _task_outcome(runtime: TaskRuntime, task: Task) -> TaskOutcomeDTO | No
                 continue
             gaps = coverage.get("gaps")
             parsed = [
-                CoverageGapDTO.model_validate(item)
+                CoverageGapDTO.model_validate(
+                    {key: item[key] for key in ("reason", "start_ms", "end_ms") if key in item}
+                )
                 for item in (gaps if isinstance(gaps, list) else [])
                 if isinstance(item, dict)
             ]

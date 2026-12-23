@@ -43,7 +43,12 @@ def test_partial_coverage_is_reported_separately_from_execution_success() -> Non
                 "coverage": {
                     "partial": True,
                     "gaps": [
-                        {"reason": "MEDIA_DISCONTINUITY", "start_ms": 129112, "end_ms": 135559},
+                        {
+                            "reason": "MEDIA_DISCONTINUITY",
+                            "start_ms": 129112,
+                            "end_ms": 135559,
+                            "precision": "SEGMENT",
+                        },
                         {"reason": "AUDIO_MISSING", "start_ms": 199626, "end_ms": 199642},
                     ],
                 }
