@@ -444,7 +444,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_text("已载入 V0，保存后可重新发布")).to_be_visible()
     page.get_by_role("button", name="放弃修改").click()
     page.get_by_role("dialog").get_by_role("button", name="放弃修改").click()
-    page.get_by_role("button", name="版本历史").click()
+    page.get_by_role("button", name="版本历史", exact=True).click()
     history_dialog = page.get_by_role("dialog", name="版本历史")
     history_dialog.get_by_role("button", name="草稿 V1").click()
     expect(page.get_by_text("已打开草稿 V1")).to_be_visible()
@@ -453,7 +453,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(confirm).to_be_visible()
     confirm.get_by_role("button", name="确认丢弃").click()
     expect(page.get_by_text("已丢弃草稿 V1")).to_be_visible()
-    page.get_by_role("button", name="版本历史").click()
+    page.get_by_role("button", name="版本历史", exact=True).click()
     history_dialog = page.get_by_role("dialog", name="版本历史")
     expect(history_dialog.get_by_role("button", name="草稿 V1")).to_have_count(0)
     history_dialog.get_by_role("button", name="已丢弃").click()
@@ -483,7 +483,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(records.get_by_role("link", name="盘后复盘 · 测试博主")).to_have_attribute(
         "href", "/tasks/00000000-0000-4000-8000-000000000101"
     )
-    expect(records.get_by_text("直播转写")).to_be_visible()
+    expect(records.get_by_role("link", name="盘后复盘 · 测试博主")).to_contain_text("直播转写")
     if width >= 1440:
         check_columns(records.locator("thead"))
     records.get_by_role("button", name="调用日期").click()
