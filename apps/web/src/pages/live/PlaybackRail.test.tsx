@@ -22,7 +22,7 @@ const topic = (
   anchor_ids: [],
 });
 
-it("主题起点显示刻度，悬停展示到下一节点前的主题总结，末节点延续至片尾且录像缺口优先", () => {
+it("主题起点显示分段刻度，悬停展示指针时间与小标题并高亮到下一节点的区间，缺口优先", () => {
   const topics = [
     topic("opening", 10_000, 20_000, "开场", "先交代本场背景与讨论范围。"),
     topic("chapter", 36_000, 40_000, "黑寡妇的坚守", "围绕持仓逻辑与风险边界展开。"),
@@ -61,32 +61,44 @@ it("主题起点显示刻度，悬停展示到下一节点前的主题总结，�
 
   expect(view.container.querySelectorAll("[data-topic-node]")).toHaveLength(2);
   hover(37_000);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(
-    "00:00:36黑寡妇的坚守围绕持仓逻辑与风险边界展开。",
-  );
+  expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:37 黑寡妇的坚守");
+  expect(screen.getByRole("tooltip")).toHaveStyle({ left: "61.66666666666667%" });
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent("围绕持仓逻辑");
   expect(view.container.querySelector("[data-topic-node='chapter']")).toHaveClass(
-    "-top-1.5",
-    "bg-sky-300",
+    "top-1/2",
+    "h-3",
+    "w-1",
+    "bg-sky-200",
   );
+  expect(view.container.querySelector("[data-topic-range='chapter']")).toHaveStyle({
+    left: "60%",
+    width: "40%",
+  });
 
   hover(39_500);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("围绕持仓逻辑与风险边界展开。");
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/^00:00:39 黑寡妇的坚守$/);
   hover(25_000);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:10开场先交代本场背景与讨论范围。");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:25 开场");
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent("先交代本场背景");
+  expect(view.container.querySelector("[data-topic-range='opening']")).toHaveStyle({
+    left: "16.666666666666664%",
+    width: "43.33333333333333%",
+  });
   expect(screen.getByRole("tooltip")).not.toHaveTextContent("黑寡妇的坚守");
 
   hover(47_000);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(
-    "00:00:36黑寡妇的坚守围绕持仓逻辑与风险边界展开。",
-  );
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/^00:00:47 黑寡妇的坚守$/);
 
   hover(50_000);
   expect(screen.getByRole("tooltip")).toHaveTextContent("录像缺口 · 00:00:49 – 00:00:51");
   expect(screen.getByRole("tooltip")).not.toHaveTextContent("缺口内主题");
+  expect(view.container.querySelector("[data-topic-range]")).toBeNull();
   hover(56_000);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("围绕持仓逻辑与风险边界展开。");
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/^00:00:56 黑寡妇的坚守$/);
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent("围绕持仓逻辑");
   hover(60_000);
   expect(screen.getByRole("tooltip")).toHaveTextContent(/^00:01:00$/);
+  expect(view.container.querySelector("[data-topic-range]")).toBeNull();
   fireEvent.pointerLeave(rail);
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
