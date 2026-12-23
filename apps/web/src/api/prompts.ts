@@ -118,17 +118,6 @@ export async function listPromptSamples(id: string, taskCode: string, signal: Ab
   );
 }
 
-export async function listPromptRuns(id: string, signal: AbortSignal) {
-  return required(
-    (
-      await api.GET("/prompts/{id}/runs", {
-        params: { path: { id }, query: { limit: 50 } },
-        signal,
-      })
-    ).data,
-  );
-}
-
 export async function testPrompt(
   id: string,
   body: ApiSchemas["PromptTest"],

@@ -24,7 +24,7 @@ from finintel.secret_store.files import read_private_text
 from finintel.secret_store.keys import KeyRing
 from finintel.secret_store.runtime import normalize_runtime_secrets
 
-CURRENT_MIGRATION_REVISION = "m103_0002"
+CURRENT_MIGRATION_REVISION = "m301_0002"
 EXPECTED_BUSINESS_TABLES = 82
 
 

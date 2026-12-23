@@ -544,30 +544,12 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="继续编辑").click()
     expect(editor).to_have_value("暂存的本地修改")
     editor.fill("浏览器测试提示词")
-    page.get_by_role("button", name="执行日志").click()
-    logs = page.get_by_role("table", name="执行日志")
-    expect(logs.get_by_text("校验通过")).to_have_count(9)
-    expect(logs.get_by_text("待对账")).to_be_visible()
-    expect(logs.get_by_text("逐字稿校对 · 离线测试", exact=True).first).to_be_visible()
-    expect(logs.get_by_text("合成流", exact=True).first).to_be_visible()
-    expect(logs.get_by_text("合成流 · 离线测试")).to_have_count(0)
-    expect(logs.get_by_text("#00000000", exact=True).first).to_be_visible()
-    expect(logs.get_by_role("link", name="查看任务")).to_have_count(0)
-    expect(logs.get_by_text("未关联任务")).to_be_visible()
-    if width >= 1280:
-        expect(logs.get_by_text("执行时间", exact=True)).to_be_visible()
-    if width < 700:
-        expect(logs.get_by_text("执行时间", exact=True)).to_be_hidden()
+    expect(page.get_by_role("button", name="执行日志")).to_have_count(0)
     if width < 1024 and search.is_visible():
         page.get_by_role("button", name="模板目录", exact=True).click()
         expect(search).to_be_hidden()
     expect(discard).to_be_in_viewport(ratio=1)
     assert page.locator(".prompt-toolbar").evaluate("el => el.scrollWidth <= el.clientWidth")
-    preview("runs")
-    logs.get_by_text("¥0.003074").click()
-    expect(logs.get_by_text("编译后的提示词")).to_be_visible()
-    expect(logs.get_by_role("link", name="逐字稿校对").first).to_be_visible()
-    assert logs.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="版本历史").click()
     discard_row = page.get_by_role("button", name="丢弃 V2 草稿", exact=True)
@@ -604,7 +586,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     assert dims[1] <= dims[0], dims
     assert not errors, errors
     print(
-        f"{width}×{height} 两栏布局、抽屉、草稿丢弃、日志、编辑、对比、编译、A/B 和标签关闭保护通过"
+        f"{width}×{height} 两栏布局、抽屉、草稿丢弃、无旧日志入口、编辑、对比、编译、A/B 和标签关闭保护通过"
     )
     context.close()
 

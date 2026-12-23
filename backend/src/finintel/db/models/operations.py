@@ -253,6 +253,7 @@ class UsageReservation(Base):
         UUIDType, ForeignKey("finintel.budget_periods.id"), nullable=False
     )
     estimated_amount: Mapped[Decimal] = mapped_column(Money24_8, nullable=False)
+    prompt_snapshot: Mapped[JsonObject | None] = mapped_column(JSONB)
     state: Mapped[str] = mapped_column(Text, nullable=False)
     expires_at: Mapped[datetime | None] = optional_datetime()
     created_at: Mapped[datetime] = created_at_column()

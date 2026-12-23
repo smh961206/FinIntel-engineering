@@ -6,7 +6,8 @@ from uuid import UUID
 from sqlalchemy import func, literal, select, tuple_, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.ai.models import ASRAttemptEvidence
+from finintel.ai.models import ASRAttemptEvidence, PromptRequestSnapshot
+from finintel.ai.prompt_governance import DECISION_PROTOCOL, REPAIR_PROTOCOL, TOOL_RESULT_PREFIX
 from finintel.db.models import (
     AgentPromptVersion,
     AgentRun,
@@ -28,8 +29,11 @@ from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import task_charge_entries
 from finintel.runtime.task_timeline import timeline
 from finintel.runtime.trace_models import (
+    PromptMessageKind,
     TaskCall,
     TaskPrompt,
+    TaskPromptMessage,
+    TaskPromptSnapshot,
     TaskRelation,
     TaskRun,
     TaskSupplierAttempt,
@@ -71,6 +75,41 @@ def _supplier_attempts(value: object) -> tuple[TaskSupplierAttempt, ...]:
             )
         )
     return tuple(projected)
+
+
+def _prompt_message_kind(role: str, content: str) -> PromptMessageKind:
+    if role == "system":
+        if content == DECISION_PROTOCOL:
+            return "decision_protocol"
+        if content.startswith(REPAIR_PROTOCOL):
+            return "repair"
+        return "instruction"
+    if role == "assistant":
+        return "previous_output"
+    if role == "user" and content.startswith(TOOL_RESULT_PREFIX):
+        return "tool_result"
+    return "input"
+
+
+def _prompt_snapshot(value: object | None) -> TaskPromptSnapshot | None:
+    """只投影可校验的完整请求；旧记录和损坏值不伪装成已保存原文。"""
+    if value is None:
+        return None
+    try:
+        snapshot = PromptRequestSnapshot.model_validate(value)
+    except ValueError:
+        return None
+    return TaskPromptSnapshot(
+        messages=tuple(
+            TaskPromptMessage(
+                role=message.role,
+                kind=_prompt_message_kind(message.role, message.content),
+                content=message.content,
+            )
+            for message in snapshot.messages
+        ),
+        messages_hash=snapshot.messages_hash,
+    )
 
 
 async def _relations(
@@ -189,6 +228,14 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
         projected_attempts = _supplier_attempts(attempts)
         if projected_attempts:
             supplier_by_id[reservation_id] = projected_attempts
+    prompt_by_id = {}
+    for reservation_id, value in await db.execute(
+        select(UsageReservation.id, UsageReservation.prompt_snapshot).where(
+            UsageReservation.id.in_(ids)
+        )
+    ):
+        if snapshot := _prompt_snapshot(value):
+            prompt_by_id[reservation_id] = snapshot
     items: list[TaskCall | TaskRelation | TaskRun | TaskTimelinePoint] = []
     for row in rows[:limit]:
         data = by_id.get(row.id, {})
@@ -212,6 +259,7 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
                 audio_seconds=data.get("audio_seconds"),
                 model_version=data.get("model_version"),
                 supplier_attempts=supplier_by_id.get(row.id, ()),
+                prompt_snapshot=prompt_by_id.get(row.id),
             )
         )
     after = (

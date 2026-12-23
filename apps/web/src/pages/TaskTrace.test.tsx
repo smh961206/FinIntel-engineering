@@ -180,6 +180,50 @@ it("合并结算下分别展示两次供应商请求及各自费用和技术标�
   expect(screen.getByText("供应商请求 #request-second")).toBeVisible();
 });
 
+it("模型调用可展开本次实际发送的编译结果、样本输入与修复上下文", async () => {
+  server.use(
+    http.get(endpoint + "/trace", ({ request }) => {
+      const section = new URL(request.url).searchParams.get("section");
+      if (section !== "calls")
+        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+      return HttpResponse.json({
+        items: [
+          {
+            ...call,
+            prompt_snapshot: {
+              messages: [
+                { role: "system", kind: "instruction", content: "冻结的校对指令" },
+                { role: "user", kind: "input", content: "本次样本逐字稿" },
+                { role: "assistant", kind: "previous_output", content: "上一次无效输出" },
+                { role: "system", kind: "repair", content: "修复要求：只返回合法 JSON" },
+                { role: "user", kind: "tool_result", content: "工具返回值" },
+              ],
+              messages_hash: "a".repeat(64),
+            },
+          },
+          { ...call, id: template, prompt_snapshot: null },
+        ],
+        total_count: 2,
+        next_cursor: null,
+      });
+    }),
+  );
+  const user = await setup();
+  expect(await screen.findByText("共 2 条调用记录")).toBeVisible();
+  expect(screen.queryByText("冻结的校对指令")).not.toBeInTheDocument();
+  const toggle = screen.getByRole("button", { name: /查看编译后的提示词.*5 段消息/ });
+  await user.click(toggle);
+  expect(screen.getByText("提示词指令 · 1")).toBeVisible();
+  expect(screen.getByText("样本输入 · 2")).toBeVisible();
+  expect(screen.getByText("本次样本逐字稿")).toBeVisible();
+  expect(screen.getByText("上次模型输出 · 3")).toBeVisible();
+  expect(screen.getByText("上一次无效输出")).toBeVisible();
+  expect(screen.getByText("修复要求：只返回合法 JSON")).toBeVisible();
+  expect(screen.getByText("工具结果 · 5")).toBeVisible();
+  expect(screen.getAllByText("实际角色 user")).toHaveLength(2);
+  expect(screen.getByText("该调用未保存编译后的提示词。")).toBeVisible();
+});
+
 it("相同目标的任务依赖和重跑关系均可回查", async () => {
   server.use(
     http.get(endpoint + "/trace", ({ request }) => {

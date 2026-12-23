@@ -9,6 +9,14 @@ from pydantic import BaseModel, ConfigDict
 from finintel.runtime.states import TaskState
 
 type TraceSection = Literal["calls", "relations", "versions", "timeline"]
+type PromptMessageKind = Literal[
+    "instruction",
+    "decision_protocol",
+    "repair",
+    "input",
+    "tool_result",
+    "previous_output",
+]
 
 
 class TaskSupplierAttempt(BaseModel):
@@ -27,6 +35,23 @@ class TaskSupplierAttempt(BaseModel):
     output_tokens: int
     audio_seconds: str
     pages: int
+
+
+class TaskPromptMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["system", "user", "assistant", "tool"]
+    kind: PromptMessageKind
+    content: str
+
+
+class TaskPromptSnapshot(BaseModel):
+    """本次调用实际发送的编译结果与修复上下文。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    messages: tuple[TaskPromptMessage, ...]
+    messages_hash: str
 
 
 class TaskCall(BaseModel):
@@ -50,6 +75,7 @@ class TaskCall(BaseModel):
     pages: int | None
     model_version: str | None
     supplier_attempts: tuple[TaskSupplierAttempt, ...] = ()
+    prompt_snapshot: TaskPromptSnapshot | None = None
 
 
 class TaskRelation(BaseModel):

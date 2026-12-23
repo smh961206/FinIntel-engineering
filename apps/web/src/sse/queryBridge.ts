@@ -101,7 +101,6 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
       queryKeys.attempts(id),
       queryKeys.snapshot,
       ["external-services"],
-      ["prompt-runs"],
     ];
   }
   if (event.topic.startsWith("live.")) {

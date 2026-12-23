@@ -10313,6 +10313,32 @@ components:
           type: array
           description: 合并结算内部逐次保留的真实供应商请求证据；普通单次调用为空。
           items: {$ref: '#/components/schemas/TaskSupplierAttempt'}
+        prompt_snapshot:
+          oneOf:
+            - {$ref: '#/components/schemas/TaskPromptSnapshot'}
+            - {type: 'null'}
+          description: 本次模型调用实际发送的消息快照；历史记录、非模型调用或无法校验的证据为空。
+    TaskPromptMessage:
+      type: object
+      additionalProperties: false
+      required: [role, kind, content]
+      properties:
+        role: {enum: [system, user, assistant, tool]}
+        kind:
+          enum: [instruction, decision_protocol, repair, input, tool_result, previous_output]
+          description: 展示分类；tool_result 等宿主消息可能仍以供应商要求的 user 角色发送。
+        content: {type: string}
+    TaskPromptSnapshot:
+      type: object
+      additionalProperties: false
+      required: [messages, messages_hash]
+      properties:
+        messages:
+          type: array
+          items: {$ref: '#/components/schemas/TaskPromptMessage'}
+        messages_hash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
     TaskSupplierAttempt:
       type: object
       additionalProperties: false

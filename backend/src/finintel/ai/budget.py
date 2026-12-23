@@ -115,6 +115,7 @@ class BudgetService:
         correction_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
         analysis_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
         reading_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
+        prompt_snapshot: dict[str, object] | None = None,
     ) -> BudgetReservation | BudgetWaiting:
         if not request_key:
             raise ValueError("budget request_key is required")
@@ -198,6 +199,8 @@ class BudgetService:
             if existing is not None:
                 if existing.estimated_amount != amount:
                     raise BudgetError("request key was reused with a different reserved amount")
+                if existing.prompt_snapshot != prompt_snapshot:
+                    raise BudgetError("request key was reused with different prompt evidence")
                 day = await uow.session.get(BudgetPeriod, existing.day_budget_id)
                 await uow.commit()
                 assert day is not None
@@ -300,6 +303,7 @@ class BudgetService:
                 return awaiting
             reservation.agent_run_id = agent_run_id
             reservation.tool_call_id = tool_call_id
+            reservation.prompt_snapshot = prompt_snapshot
             await uow.flush()
             if creator_snapshot is not None:
                 uow.session.add(

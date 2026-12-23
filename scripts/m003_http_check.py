@@ -88,7 +88,7 @@ def local_checks(base_url: str, origin: str) -> dict[str, Any]:
         components = {
             item["name"]: item["status"] for item in health_payload["components"]
         }
-        assert components["schema"] == "ok:m103_0002"
+        assert components["schema"] == "ok:m301_0002"
         assert components["table_count"] == "ok"
         assert components["business_runtime"] == "ready:fake"
         assert components["runtime"] == "mode:fake,capture:off,paid:off,remote:off"

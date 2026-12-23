@@ -33,7 +33,6 @@ import {
   TestTube,
   GitCompareArrows,
   FlaskConical,
-  ListChecks,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -46,7 +45,6 @@ import {
   type PromptVersion,
 } from "../api/prompts";
 import { PromptModelSettings } from "./PromptModelSettings";
-import { PromptRunsPanel } from "./PromptRunsPanel";
 import { PromptReviewPanel } from "./PromptReviewPanel";
 import { CopyValue } from "../components/CopyValue";
 import { PromptTextEditor } from "./PromptTextEditor";
@@ -95,7 +93,7 @@ type Copy = {
   reason: string;
   key: string;
 };
-type View = "editor" | "compare" | "preview" | "review" | "runs";
+type View = "editor" | "compare" | "preview" | "review";
 
 function VersionSummary({
   version,
@@ -468,14 +466,13 @@ function PromptEditor({
           />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-1.5 @xl:p-2">
-          <ContentTabs className="grid min-w-0 flex-1 grid-cols-5 @xl:flex" aria-label="编辑区域">
+          <ContentTabs className="grid min-w-0 flex-1 grid-cols-4 @xl:flex" aria-label="编辑区域">
             {(
               [
                 { key: "editor", label: "提示词正文", short: "正文", icon: FileText },
                 { key: "compare", label: "版本对比", short: "对比", icon: GitCompareArrows },
                 { key: "preview", label: "编译预览", short: "预览", icon: TestTube },
                 { key: "review", label: "评测与发布", short: "评测", icon: FlaskConical },
-                { key: "runs", label: "执行日志", short: "日志", icon: ListChecks },
               ] as const
             ).map(({ key, label, short, icon: Icon }) => (
               <ContentTab
@@ -684,7 +681,6 @@ function PromptEditor({
             }}
           />
         ))}
-      {view === "runs" && <PromptRunsPanel template={template} />}
     </section>
   );
 }

@@ -124,3 +124,13 @@ V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券�
 | 本地预览对接当前 API，打开 PT-010 执行日志 | 收起态两行且无「查看任务」；展开后进入对应任务详情。390 宽度卡片布局可用 |
 
 下列检查退出 0。前端运行 `pnpm api:check`、`pnpm typecheck`、`pnpm run build`、变更文件 ESLint 及 `pnpm exec vitest run --testTimeout=20000 --no-file-parallelism src/pages/SummaryHistory.test.tsx src/pages/Prompt*.test.tsx`，17 项通过。后端 Ruff、mypy 以及 `python -m pytest -q tests/test_{ai_prompts,scene_routing,summary_edition,summary_stages,openapi_contract}.py`，34 项通过。临时 PG17 使用 `python -m pytest -q --tb=short -m integration`，test_analysis_pipeline 和 test_transcript_final 共 6 项通过，首次未设置 M301_PROMPT_TEST_DSN 跳过的 test_prompt_admin 和 test_prompt_review 已另起临时库重跑，2 项通过。AI 契约、运行时静态检查和 OpenAPI 3.1.1 校验通过。本次工作区发布已登录核对提示词目录与执行日志；真实模型 A/B 或发布回滚未在本次执行。
+
+## 调用证据归任务详情（2026-12-24，ADR-263）
+
+提示词工程移除「执行日志」页签，版本发布依据继续保留在「评测与发布」。模型调用由任务详情承接：每次请求在预算预留时同事务保存实际发送的完整消息与摘要，首次请求、样本输入、工具结果和一次结构修复各自保留当时快照；费用对账继续使用原预留和账本。离线回放也记录实际 Fake 请求，历史调用保留空值并明确显示未保存。
+
+- `m301_0002` 为使用预留增加可空 JSONB 提示词快照；当前运行时和健康检查版本同步到该迁移，正式数据库未迁移、未部署。
+- 临时 PG17 从空库升级到 `m301_0002`，Alembic 复查无新操作；13 项 AI 运行时集成测试通过，覆盖多轮消息、首次请求、修复重试和与原费用账本的一一对应。
+- 任务调用投影单测覆盖完整消息、消息摘要、宿主分类、缺失与损坏证据；工具返回仍保留实际 `user` 角色，只按固定运行时标记分类为工具结果。前端任务轨迹测试覆盖默认收起、实际角色与展示分类、修复上下文和旧记录提示。
+- 最终构建使用合成接口在 Chrome 1440×900、1280×800、820×1024、390×844、320×700 五种宽度通过，逐宽度确认提示词工程不再出现执行日志入口且 A/B、草稿和标签保护正常。
+- 本功能未调用真实供应商，不增加费用、路由、授权、发布或业务结果重跑；真实模型和登录后正式页面仍待验收。

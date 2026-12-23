@@ -1,7 +1,8 @@
 from decimal import Decimal
 
 from finintel.ai.models import ASRResponse, ProviderUsage
-from finintel.runtime.task_trace import _supplier_attempts
+from finintel.ai.prompt_governance import DECISION_PROTOCOL, REPAIR_PROTOCOL, TOOL_RESULT_PREFIX
+from finintel.runtime.task_trace import _prompt_snapshot, _supplier_attempts
 from finintel.transcription.persistence import _merge_empty_recovery
 
 
@@ -38,3 +39,42 @@ def test_trace_projects_both_supplier_attempts_without_response_details() -> Non
 def test_trace_ignores_versions_without_supplier_evidence() -> None:
     assert _supplier_attempts(None) == ()
     assert _supplier_attempts([]) == ()
+
+
+def test_trace_projects_exact_prompt_messages_and_ignores_unverifiable_evidence() -> None:
+    projected = _prompt_snapshot(
+        {
+            "schema_version": "prompt-request.v1",
+            "messages": [
+                {"role": "system", "content": "冻结指令"},
+                {"role": "user", "content": "本次样本数据"},
+                {"role": "system", "content": DECISION_PROTOCOL},
+                {"role": "user", "content": TOOL_RESULT_PREFIX + '{"sum":3}'},
+                {"role": "assistant", "content": "上次模型输出"},
+                {"role": "system", "content": REPAIR_PROTOCOL + "\n校验错误：结构无效"},
+            ],
+            "messages_hash": "a" * 64,
+        }
+    )
+
+    assert projected is not None
+    assert [item.role for item in projected.messages] == [
+        "system",
+        "user",
+        "system",
+        "user",
+        "assistant",
+        "system",
+    ]
+    assert [item.kind for item in projected.messages] == [
+        "instruction",
+        "input",
+        "decision_protocol",
+        "tool_result",
+        "previous_output",
+        "repair",
+    ]
+    assert [item.content for item in projected.messages[:2]] == ["冻结指令", "本次样本数据"]
+    assert projected.messages_hash == "a" * 64
+    assert _prompt_snapshot(None) is None
+    assert _prompt_snapshot({"messages": "损坏"}) is None

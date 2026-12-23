@@ -8709,6 +8709,22 @@ tasks:
         - 提交 1f3ccc48 从干净归档构建 75 个文件；独立构建入口哈希与部署包一致，JS/CSS 资源一致，source map 仅因临时构建路径不同而异。并行部署目录 data/releases/review-tasks-1f3ccc48/web-dist；Web 容器由 e95d16a0d231 更新为 917dd663b83a，健康且重启次数 0。
         - 部署后只读门禁为 0 个未结束直播、0 个直播监控、0 个未结束录制、0 个有效租约，未使用申明辉豁免；RUNNING 任务 0。线上根入口与 TasksPage 资源 SHA-256 均与部署包一致，/api/v1/health 返回 ok:m103_0002。
       remaining: 已部署，待登录后正式页面核验真实评测样本、手工回放和任务详情入口；无 API、Worker、数据库迁移或模型调用。回滚先复过门禁，按 data/releases/review-tasks-1f3ccc48/web.prior.json 恢复上一 Web 挂载并仅重建 web。
+    call_prompt_evidence:
+      status: implemented_pending_deploy
+      scope: ADR-263。提示词工程移除执行日志；模型调用、费用与编译后的提示词以任务详情为入口。每次请求在发送前冻结完整消息和摘要，保留样本输入、宿主协议、工具结果与修复上下文。
+      evidence:
+        - docs/adr/ADR-263.md
+        - backend/alembic/versions/m301_0002_usage_prompt_snapshot.py
+        - backend/tests/integration/test_ai_runtime_integration.py
+        - backend/tests/test_task_trace_projection.py
+        - apps/web/src/pages/TaskTrace.test.tsx
+        - apps/web/src/pages/PromptsPage.test.tsx
+      checks:
+        - bash scripts/test_m0_06.sh 退出 0；一次性 PostgreSQL 17 从空库升级到 m301_0002，Alembic 复查无新操作，13 项 AI 运行时集成测试通过，包括多轮消息、首次请求、修复重试与费用预留同事务保存。
+        - 临时 PG17 审计日志记录 m301_0002 已有 82 张业务表；运行时、前端合成接口和任务调用投影测试使用 Fake，没有真实供应商调用。
+        - 任务详情模型调用默认收起，展开后纯文本展示每条实际发送消息、实际角色、宿主分类和消息摘要；旧记录或损坏证据显示未保存；提示词工程页不再提供执行日志入口。
+        - 最终临时构建的 Chrome 合成接口测试在 1440×900、1280×800、820×1024、390×844、320×700 五种宽度退出 0，确认无旧日志入口且编辑、对比、编译、A/B、草稿和标签保护正常。
+      remaining: 代码与离线验证完成，正式数据库尚未执行 m301_0002，API、Worker、Web 未部署；登录后的正式任务详情和真实模型调用待验收。回滚需先过录制门禁；数据库降级会删除新提示词证据，须先备份并确认无需审计。
     live_prompt_release:
       status: in_progress
       scope: ADR-190，PT-003/004/010 真实 A/B 入口、相同输入校验、发布证据及单场复算隔离。录制保护期间未部署。

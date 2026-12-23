@@ -197,6 +197,14 @@ class ChatRequest(FrozenModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class PromptRequestSnapshot(FrozenModel):
+    """一次实际模型请求冻结的消息，不用指令模板或可信指令摘要替代。"""
+
+    schema_version: Literal["prompt-request.v1"] = "prompt-request.v1"
+    messages: tuple[ChatMessage, ...]
+    messages_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class ChatResponse(FrozenModel):
     content: str
     usage: ProviderUsage
@@ -547,6 +555,7 @@ __all__ = [
     "PromptEntity",
     "PromptEnvelope",
     "PromptEvidence",
+    "PromptRequestSnapshot",
     "ProviderCapability",
     "ProviderEstimate",
     "ProviderUsage",

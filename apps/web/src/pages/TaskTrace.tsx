@@ -31,6 +31,14 @@ const services = new Map([
   ["ocr", "文字识别"],
 ]);
 const supplierRoles = { initial: "首次识别", empty_recovery: "空文本恢复" };
+const promptKinds = {
+  instruction: "提示词指令",
+  decision_protocol: "决策协议",
+  repair: "修复要求",
+  input: "样本输入",
+  tool_result: "工具结果",
+  previous_output: "上次模型输出",
+} as const;
 const preprocessingLabels = new Map([
   ["pcm16-v1", "原始音频"],
   ["gain-v1", "自动增益"],
@@ -88,6 +96,53 @@ function SupplierAttempts({ attempts }: { attempts: ApiSchemas["TaskSupplierAtte
   );
 }
 
+function PromptSnapshot({ snapshot }: { snapshot: ApiSchemas["TaskPromptSnapshot"] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-1.5">
+      <Button
+        type="button"
+        variant="secondary"
+        size="compact"
+        className="w-full justify-between border-border px-3 text-accent hover:bg-surface-muted"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span>{open ? "收起" : "查看"}编译后的提示词</span>
+        <span className="text-muted">{snapshot.messages.length} 段消息</span>
+        <ChevronDown
+          aria-hidden
+          className={
+            open ? "size-4 rotate-180 transition-transform" : "size-4 transition-transform"
+          }
+        />
+      </Button>
+      {open && (
+        <div className="space-y-2 rounded-control border border-border bg-surface-muted/35 p-2.5">
+          <p className="text-muted">
+            以下为本次实际发送的完整消息，并保留供应商请求中的实际角色。工具结果按运行时宿主协议以
+            user 角色发送，分类依据固定标记识别。
+          </p>
+          {snapshot.messages.map((message, index) => (
+            <section key={String(index)} className="space-y-1">
+              <p className="font-medium text-ink">
+                {promptKinds[message.kind]} · {index + 1}
+                <span className="ml-2 font-normal text-muted">实际角色 {message.role}</span>
+              </p>
+              <pre className="app-scrollbar max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-control bg-surface p-2 font-sans">
+                {message.content}
+              </pre>
+            </section>
+          ))}
+          <p className="break-all font-mono text-[11px] text-muted">
+            消息摘要 {snapshot.messages_hash}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
   const [showIds, setShowIds] = useState(false);
   const supplierAttempts = call.supplier_attempts ?? [];
@@ -135,6 +190,12 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
         <span className="tabular-nums">{usage || "用量未记录"}</span>
         <time dateTime={call.created_at}>{formatBeijingTime(call.created_at)}</time>
       </p>
+      {call.service === "chat" &&
+        (call.prompt_snapshot ? (
+          <PromptSnapshot snapshot={call.prompt_snapshot} />
+        ) : (
+          <p className="text-muted">该调用未保存编译后的提示词。</p>
+        ))}
       <SupplierAttempts attempts={supplierAttempts} />
       <Button
         type="button"

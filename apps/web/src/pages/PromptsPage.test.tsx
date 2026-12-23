@@ -111,6 +111,7 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
   render(<App />);
   const editor = await screen.findByRole("textbox", { name: "模板正文" }, { timeout: 5000 });
   expect(editor).toHaveValue(baseline.body);
+  expect(screen.queryByRole("button", { name: "执行日志" })).not.toBeInTheDocument();
   expect(screen.queryByText(/草稿通过历史样本评测/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "使用帮助" }));
   expect(await screen.findByText(/草稿通过历史样本评测/)).toBeVisible();
@@ -547,74 +548,6 @@ it("发布版主区没有丢弃操作，历史列表可直接丢弃另一份草�
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(base.body);
   expect(requests).toHaveLength(2);
   expect(requests[1]).toBe(requests[0]);
-});
-
-it("执行日志合并模板编号，保留精确费用、未知状态、任务来源、详情和翻页", async () => {
-  const user = userEvent.setup();
-  const { base } = withDraft();
-  const runs: ApiSchemas["PromptRun"][] = Array.from({ length: 11 }, (_, i) => ({
-    id: String(i),
-    task_code: i === 1 ? "PT-026" : "PT-025",
-    provider: "deepseek",
-    model: "deepseek-flash",
-    state: i === 10 ? "NEW_STATUS" : "VALIDATED",
-    version_id: base.id,
-    revision: base.revision,
-    created_at: base.created_at,
-    finished_at: base.created_at,
-    cost_cny: "0.00307400",
-    cost_unknown: i === 1,
-    compiled_prompt: i === 0 ? "日志内编译文本" : null,
-    task_id: i === 2 ? null : `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`,
-    task_kind: i === 2 ? null : i === 1 ? "prompt.test.correction" : "live_segment.correct",
-    content_title: i === 2 ? null : "合成流",
-    creator_name: i === 2 ? null : "离线测试",
-  }));
-  let reads = 0;
-  server.use(
-    http.get("*/api/v1/prompts/:id/runs", () => {
-      reads++;
-      return HttpResponse.json({ items: runs });
-    }),
-  );
-  await user.click(await screen.findByRole("button", { name: "执行日志" }));
-  const table = within(await screen.findByRole("table", { name: "执行日志" }));
-  expect(table.getAllByText("校验通过")).toHaveLength(10);
-  expect(screen.getAllByText("PT-025")).toHaveLength(1);
-  expect(table.getByText("PT-026")).toBeVisible();
-  expect(table.getAllByText("合成流").length).toBeGreaterThan(0);
-  expect(table.getAllByText("逐字稿校对 · 离线测试").length).toBeGreaterThan(0);
-  expect(table.getByText("逐字稿校对 A/B 评测 · 离线测试")).toBeVisible();
-  expect(table.getByText("未关联任务")).toBeVisible();
-  expect(table.queryByText(/合成流 · 离线测试/)).toBeNull();
-  expect(table.queryByRole("link", { name: "查看任务" })).not.toBeInTheDocument();
-  expect(table.getAllByRole("link", { name: /逐字稿校对/ }).length).toBeGreaterThan(0);
-  expect(table.getAllByText("¥0.003074")).toHaveLength(9);
-  await user.click(table.getByText("待对账"));
-  expect(table.getByText("暂无编译后的提示词")).toBeVisible();
-  expect(table.getByRole("link", { name: /逐字稿校对 A\/B 评测/ })).toHaveAttribute(
-    "href",
-    "/tasks/00000000-0000-4000-8000-000000000101",
-  );
-  const [expand] = table.getAllByRole("button", { name: /展开 V2/ });
-  if (!expand) throw new Error("缺少执行记录展开按钮");
-  await user.click(expand);
-  expect(table.getByText("日志内编译文本")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "下一页" }));
-  expect(table.getByText("NEW_STATUS")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "刷新" }));
-  await waitFor(() => expect(reads).toBe(2));
-  await user.click(screen.getByRole("button", { name: "上一页" }));
-  const [expandAgain] = table.getAllByRole("button", { name: /展开 V2/ });
-  if (!expandAgain) throw new Error("缺少执行记录展开按钮");
-  await user.click(expandAgain);
-  const taskLink = table.getAllByRole("link", { name: /逐字稿校对/ })[0];
-  if (!taskLink) throw new Error("缺少任务跳转");
-  expect(taskLink).toHaveAttribute("href", "/tasks/00000000-0000-4000-8000-000000000100");
-  await user.click(taskLink);
-  await waitFor(() =>
-    expect(window.location.pathname).toBe("/tasks/00000000-0000-4000-8000-000000000100"),
-  );
 });
 
 it("旧链接不能打开仅供模拟的问答模板", async () => {

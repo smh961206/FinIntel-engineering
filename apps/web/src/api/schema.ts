@@ -3578,6 +3578,22 @@ export interface components {
             model_version: string | null;
             /** @description 合并结算内部逐次保留的真实供应商请求证据；普通单次调用为空。 */
             supplier_attempts?: components["schemas"]["TaskSupplierAttempt"][];
+            /** @description 本次模型调用实际发送的消息快照；历史记录、非模型调用或无法校验的证据为空。 */
+            prompt_snapshot?: components["schemas"]["TaskPromptSnapshot"] | null;
+        };
+        TaskPromptMessage: {
+            /** @enum {unknown} */
+            role: "system" | "user" | "assistant" | "tool";
+            /**
+             * @description 展示分类；tool_result 等宿主消息可能仍以供应商要求的 user 角色发送。
+             * @enum {unknown}
+             */
+            kind: "instruction" | "decision_protocol" | "repair" | "input" | "tool_result" | "previous_output";
+            content: string;
+        };
+        TaskPromptSnapshot: {
+            messages: components["schemas"]["TaskPromptMessage"][];
+            messages_hash: string;
         };
         /** @description 一次已结算供应商请求的最小证据投影，不包含原稿、原始响应或音频质量明细。 */
         TaskSupplierAttempt: {

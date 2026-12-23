@@ -436,6 +436,27 @@ def test_runtime_traces_task_attempt_run_prompt_tool_budget_and_document_version
         assert ledger
         assert all(item["pricing_snapshot"]["real_supplier_spend"] is False for item in ledger)
         assert all(item["usage"]["simulated"] is True for item in ledger)
+        prompt_rows = fetch_all(
+            """
+            SELECT tool_call_id, prompt_snapshot
+            FROM finintel.usage_reservations
+            WHERE agent_run_id = %s
+            ORDER BY request_key
+            """,
+            (row["agent_run_id"],),
+        )
+        chat_prompts = [
+            item["prompt_snapshot"] for item in prompt_rows if item["tool_call_id"] is None
+        ]
+        assert len(chat_prompts) == 2
+        assert [message["role"] for message in chat_prompts[0]["messages"]] == [
+            "system",
+            "system",
+            "user",
+        ]
+        assert len(chat_prompts[1]["messages"]) == 4
+        assert len(chat_prompts[0]["messages_hash"]) == 64
+        assert all(item["prompt_snapshot"] is not None for item in prompt_rows)
         await db.dispose()
 
     asyncio.run(scenario())
@@ -597,6 +618,26 @@ def test_invalid_output_gets_only_one_budgeted_repair_and_fake_refs_never_publis
             (outcome.trace.agent_run_id,),
         )
         assert run["state"] == "FAILED"
+        prompts = fetch_all(
+            """
+            SELECT request_key, prompt_snapshot
+            FROM finintel.usage_reservations
+            WHERE agent_run_id = %s
+            ORDER BY request_key
+            """,
+            (outcome.trace.agent_run_id,),
+        )
+        assert [item["request_key"].rsplit(":", 1)[-1] for item in prompts] == ["1", "2"]
+        assert len(prompts[0]["prompt_snapshot"]["messages"]) == 3
+        repair_messages = prompts[1]["prompt_snapshot"]["messages"]
+        assert len(repair_messages) == 5
+        assert repair_messages[-2] == {"role": "assistant", "content": "{broken"}
+        assert repair_messages[-1]["role"] == "system"
+        assert repair_messages[-1]["content"].startswith("宿主结构化修复")
+        assert (
+            prompts[0]["prompt_snapshot"]["messages_hash"]
+            != prompts[1]["prompt_snapshot"]["messages_hash"]
+        )
         await db.dispose()
 
     asyncio.run(scenario())
