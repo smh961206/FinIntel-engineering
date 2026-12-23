@@ -34,6 +34,7 @@ from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerEx
 from . import edition
 from .delta import Batch, TimelineOperationError
 from .final_coalesce import coalesce_final_timeline
+from .final_policy import FINAL_TIMELINE_POLICY
 from .final_store import (
     current,
     needs_final_timeline,
@@ -41,7 +42,6 @@ from .final_store import (
     rebuild_timeline,
     rebuild_timeline_entries,
 )
-from .final_policy import FINAL_TIMELINE_POLICY
 from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
@@ -383,28 +383,31 @@ class AnalysisHandler:
         finals: list[dict[str, Any]] = []
         async with self.stack.runtime.database.session() as db:
             _, head = await current(db, session, content)
+            if (
+                head
+                and await needs_final_timeline(db, content)
+                and await self.allowed(db, session, True) == content
+            ):
+                # 已发布报告的本地时间轴修复不依赖提示词摘要仍等于当前版本。
+                # 例如仅升级大主题归并策略时，可直接重放报告时间轴，不重新调用模型。
+                local = draft("PT-010", head.input_hash, 0, head.id)
+                return Plan(
+                    replace(
+                        local,
+                        external_side_effects=False,
+                        semantic_inputs={
+                            **local.semantic_inputs,
+                            "timeline_rebuild": str(head.id),
+                            "timeline_rebuild_revision": "final-v2",
+                        },
+                    ),
+                    frozen.summary,
+                    content,
+                    frozen=frozen,
+                    base=head.id,
+                )
             if head and head.input_hash == frozen.digest:
                 payload = head.payload
-                if (
-                    await needs_final_timeline(db, content)
-                    and await self.allowed(db, session, True) == content
-                ):
-                    local = draft("PT-010", frozen.digest, 0, head.id)
-                    return Plan(
-                        replace(
-                            local,
-                            external_side_effects=False,
-                            semantic_inputs={
-                                **local.semantic_inputs,
-                                "timeline_rebuild": str(head.id),
-                                "timeline_rebuild_revision": "final-v1",
-                            },
-                        ),
-                        frozen.summary,
-                        content,
-                        frozen=frozen,
-                        base=head.id,
-                    )
                 if (
                     head.agent_run_id
                     or "projection" in payload
