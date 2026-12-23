@@ -8324,7 +8324,7 @@ tasks:
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
     prompt_review_task_presentation:
-      status: implemented_pending_deploy
+      status: deployed_pending_live_acceptance
       scope: ADR-237。提示词评测任务在任务中心、调用记录、执行日志和任务详情中以评测类型为主；真实模型的直播标题与博主标为评测样本，手工回放明确显示未关联直播。任务详情保留真实评测的次要「查看样本直播」入口，输出与失败建议回到提示词工程。
       evidence:
         - docs/adr/ADR-237.md
@@ -8333,7 +8333,9 @@ tasks:
       checks:
         - apps/web 下 pnpm typecheck 退出 0；改动文件 ESLint、Prettier 检查退出 0。
         - TaskReference.test.tsx 与 PromptReviewTasks.test.tsx 共 7 项通过，覆盖真实评测样本来源、手工回放未关联、任务中心与详情入口、评测结果入口及失败建议。
-      remaining: 待提交并从干净归档构建后仅部署 Web；无 API、Worker、数据库迁移或模型调用。
+        - 提交 1f3ccc48 从干净归档构建 75 个文件；独立构建入口哈希与部署包一致，JS/CSS 资源一致，source map 仅因临时构建路径不同而异。并行部署目录 data/releases/review-tasks-1f3ccc48/web-dist；Web 容器由 e95d16a0d231 更新为 917dd663b83a，健康且重启次数 0。
+        - 部署后只读门禁为 0 个未结束直播、0 个直播监控、0 个未结束录制、0 个有效租约，未使用申明辉豁免；RUNNING 任务 0。线上根入口与 TasksPage 资源 SHA-256 均与部署包一致，/api/v1/health 返回 ok:m103_0002。
+      remaining: 已部署，待登录后正式页面核验真实评测样本、手工回放和任务详情入口；无 API、Worker、数据库迁移或模型调用。回滚先复过门禁，按 data/releases/review-tasks-1f3ccc48/web.prior.json 恢复上一 Web 挂载并仅重建 web。
     live_prompt_release:
       status: in_progress
       scope: ADR-190，PT-003/004/010 真实 A/B 入口、相同输入校验、发布证据及单场复算隔离。录制保护期间未部署。
