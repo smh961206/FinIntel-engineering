@@ -102,6 +102,7 @@ class Plan:
     source_runs: tuple[str, ...] = ()
     reproject: ReplayReport | None = None
     overview: dict[str, Any] | None = None
+    parallel_leaf: bool = False
 
     async def request(
         self, stack: AIStack, ctx: ExecutionContext, pilot: AnalysisPilot
@@ -372,6 +373,43 @@ class AnalysisHandler:
                 source_runs.append(prior.result_manifest["run_id"])
                 finals.append(prior.result_manifest["output"])
                 continue
+            if len(finals) == len(pages) and len(pages) > 1 and structured:
+                leaves = jobs[len(pages) : len(pages) * 2]
+                active_states = {
+                    "PENDING",
+                    "QUEUED",
+                    "RUNNING",
+                    "WAITING_DEPENDENCY",
+                    "WAITING_BUDGET",
+                    "WAITING_AUTH",
+                    "RETRY_WAITING",
+                }
+                active = sum(
+                    1
+                    for leaf in leaves
+                    if (prior := tasks.get(leaf.idempotency_key())) is not None
+                    and str(prior.state) in active_states
+                )
+                if active >= 2:
+                    return None
+                for index, leaf in enumerate(leaves):
+                    if leaf.idempotency_key() in tasks:
+                        continue
+                    leaf_node = SummaryNode(
+                        pages[index], summary_payload(frozen.coverage, (finals[index],)), False
+                    )
+                    leaf_node.payload["content_meta"]["scope"] = "局部，禁止推断整场"
+                    return Plan(
+                        leaf,
+                        frozen.summary,
+                        content,
+                        frozen=frozen,
+                        finals=tuple(finals),
+                        base=base,
+                        node=leaf_node,
+                        source_runs=tuple(source_runs),
+                        parallel_leaf=True,
+                    )
             node = next_node(frozen.coverage, tuple(finals), tuple(saved))
             if node.root and structured:
                 return synthesize(job, node, tuple(saved[: len(pages)] + supplements))
@@ -405,35 +443,44 @@ class AnalysisHandler:
     ) -> UUID | None:
         if not live:
             await runtime.release_waiting_tasks()
-        plan = await self.plan(live=live, selected=selected)
-        if not plan:
-            return None
-        # 在途调用未返回前不并行外呼。费用未知只禁止重发原请求，不冻结后续窗口。
-        async with runtime.database.session() as db:
-            pending = await db.scalar(
-                select(UsageReservation.id)
-                .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                .join(Task, Task.id == TaskAttempt.task_id)
-                .where(
-                    Task.content_id == plan.content,
-                    Task.kind.in_((KIND, "live.topics", "live.summary")),
-                    Task.input_manifest["semantic_inputs"]["code"].astext.in_(
-                        ("PT-003",) if live else ("PT-004", "PT-010")
-                    ),
-                    UsageReservation.state == "submitted",
+        created: list[UUID] = []
+        while len(created) < 2:
+            plan = await self.plan(live=live, selected=selected)
+            if not plan:
+                break
+            # 独立分章最多 2 个在途；合并、综述及所有实时节点仍保持串行。
+            async with runtime.database.session() as db:
+                pending = list(
+                    (
+                        await db.scalars(
+                            select(UsageReservation.id)
+                            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                            .join(Task, Task.id == TaskAttempt.task_id)
+                            .where(
+                                Task.content_id == plan.content,
+                                Task.kind.in_((KIND, "live.topics", "live.summary")),
+                                Task.input_manifest["semantic_inputs"]["code"].astext.in_(
+                                    ("PT-003",) if live else ("PT-004", "PT-010")
+                                ),
+                                UsageReservation.state == "submitted",
+                            )
+                            .limit(2)
+                        )
+                    ).all()
                 )
-                .limit(1)
-            )
-            if pending:
-                return None
-            if live and plan.batch:
-                failed = await recoverable(db, plan.draft)
-                if failed:
-                    plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
-            if not live and plan.draft.node_id == "PT-004":
-                plan = replace(plan, draft=await recover_page_draft(db, plan.draft))
-        return (await runtime.create_task(plan.draft)).task.id
+                if pending and (not plan.parallel_leaf or len(pending) >= 2):
+                    break
+                if live and plan.batch:
+                    failed = await recoverable(db, plan.draft)
+                    if failed:
+                        plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
+                if not live and plan.draft.node_id == "PT-004":
+                    plan = replace(plan, draft=await recover_page_draft(db, plan.draft))
+            created.append((await runtime.create_task(plan.draft)).task.id)
+            if not plan.parallel_leaf:
+                break
+        return created[0] if created else None
 
     def rebuild_published(self, plan: Plan, context: ExecutionContext) -> ExecutionOutcome:
         session = UUID(plan.draft.scope_key)
