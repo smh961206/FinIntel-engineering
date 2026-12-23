@@ -321,6 +321,13 @@ def validate_domain(template: str, envelope: PromptEnvelope, output: dict[str, A
         if phase not in ("综述", "补充", "详述") or not output["sections"]:
             raise ValueError("缺少有效阶段或章节")
         validate_edition(output, SummaryNode((), envelope.payload, True))
+        if output.get("brief_evidence_refs") or any(
+            section.get("kind") != "creator_statement"
+            or section.get("evidence_refs")
+            or not section.get("anchor_refs")
+            for section in output["sections"]
+        ):
+            raise ValueError("逐字稿仅支持有原文依据的博主陈述")
         originals = {a.text.strip() for a in envelope.anchors}
         if any(section["text"].strip() in originals for section in output["sections"]):
             raise ValueError("不可直接复述逐字稿")

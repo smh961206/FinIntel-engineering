@@ -76,14 +76,22 @@ def test_detail_depth_uses_published_template(compact: bool, mode: str) -> None:
     assert "关键细节" in template
     assert "三到五句" in template
     assert "不能只写一句概括" in template
+    assert "不预设主题数或小节数" in template
+    assert "每个独立、值得单独说明的主题" in template
+    assert "两到三个主题" not in template
+    assert "三到五个小节" not in template
+    assert "kind 固定为 creator_statement" in template
+    assert "brief_evidence_refs 固定为空数组" in template
     old = "专题版 v1.2.2"
     legacy = phase_requirements("详述", compact, old)
     assert legacy is not None
     if compact:
         assert "40字" in legacy
     else:
-        assert "三到五个小节" in legacy
+        assert "主题数和小节数由内容决定" in legacy
+        assert "不预设或压成固定章节数" in legacy
         assert "不能只写一句概括" in legacy
+        assert "三到五个小节" not in legacy
         assert "70字" not in legacy
     for phase in ("综述", "补充"):
         assert phase_requirements(phase, compact, template, owned) is None

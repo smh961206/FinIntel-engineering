@@ -57,6 +57,40 @@ def test_replay_rejects_wrong_phase() -> None:
         validate_domain("PT-010", sample, output)
 
 
+def test_summary_review_rejects_evidence_or_non_creator_kind() -> None:
+    sample = envelope(payload={"edition": "详述", "timeline": []})
+    valid = {
+        "title": "阅读与创作",
+        "brief": "谈及读书",
+        "brief_evidence_refs": [],
+        "sections": [
+            {
+                "heading": "详述｜阅读｜缘由",
+                "text": "主播说明了平时阅读的原因。",
+                "kind": "creator_statement",
+                "anchor_refs": ["s1"],
+                "evidence_refs": [],
+            }
+        ],
+        "limitations": [],
+    }
+    validate_domain("PT-010", sample, valid)
+    for field, value in (
+        ("kind", "verified_fact"),
+        ("evidence_refs", ["e1"]),
+        ("anchor_refs", []),
+    ):
+        invalid = {
+            **valid,
+            "sections": [{**valid["sections"][0], field: value}],
+        }
+        with pytest.raises(ValueError, match="逐字稿仅支持有原文依据的博主陈述"):
+            validate_domain("PT-010", sample, invalid)
+    invalid_brief = {**valid, "brief_evidence_refs": ["e1"]}
+    with pytest.raises(ValueError, match="逐字稿仅支持有原文依据的博主陈述"):
+        validate_domain("PT-010", sample, invalid_brief)
+
+
 def test_history_fingerprint_and_metrics() -> None:
     def project(text: str) -> SummarySnapshot:
         return summarize(
