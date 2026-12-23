@@ -10,13 +10,14 @@ live_ai_processing_entry_label_230:
   remaining: 已部署，待真实登录后页面验收；无 API、任务数据或数据库迁移。回滚恢复「处理进度」文案与 32rem 折叠阈值，并恢复对应测试断言。
 playback_timeline_nodes_subtitles:
   scope: 播放器进度条为有明确起止的主题在起点绘制节点；指针落在主题时间区间内时，提示固定显示节点起点时间和标题，录像缺口优先。画面底部按逐字稿句子与实际播放位置显示视频字幕，随句切换并在无录像、缺口或当前句无法确定时隐藏。
-  status: implemented_pending_deploy
+  status: deployed_pending_live_acceptance
   evidence: PlaybackRail.tsx 负责主题节点、区间命中和固定节点时间提示；LiveWorkbench.tsx 复用既有 playingSentence 结果传递当前句，Playback.tsx 在控制栏上方显示字幕。PlaybackRail.test.tsx 与 Playback.subtitle.test.tsx 覆盖节点、区间悬停、缺口优先、同分片多句切换及缺口隐藏；LiveWorkbench.test.tsx 限定字幕加入后重复文本的逐字稿断言；test_live_lookup.py、ui-ux.md 与 web-consistency.md 同步回归和界面规则。
   checks:
     - apps/web 下 PlaybackRail、Playback.subtitle、LiveWorkbench、Playback.recovery、Playback.archiveHls 共 5 文件 111 项通过，退出 0。
     - pnpm typecheck、针对本次 TypeScript 文件的 ESLint 与 Prettier 检查退出 0；test_live_lookup.py 的 Ruff lint 退出 0，格式检查仍列出脚本原有未格式化行。
     - 使用同一 test_live_lookup.py 校验函数在合成 Chrome 中运行 390px、1440px 带真实合成视频场景，主题节点、固定节点时间提示、字幕显示、缺口隐藏及字幕与进度条不重叠断言通过，退出 0。完整脚本在本轮改动 320px 非视频场景的既有页脚几何断言处退出 1，未把该场景计为通过。
-  remaining: 尚未部署；未修改后端、播放接口、数据库或逐字稿计时算法。真实直播历史录像与真实逐句听辨未在本次执行，合成浏览器场景不等同真实验收。回滚恢复进度条提示、移除字幕层及对应测试和界面说明。
+    - 提交 c119d77f，发布目录 data/releases/playback-c119d77f-20261223。首次门禁命中奇点财情、李大霄的 B 站直播监控及申明辉 B 站监控，已中止未部署；复查时两个非豁免监控自然恢复，实际更新前两次只读门禁均无受保护对象，未使用申明辉豁免。仅以 --no-deps 重建 web，容器由 3c9ff46c007f 换为 ea1a3817f070，healthy、重启次数 0；API、Worker、两个批处理 Worker、Scheduler、Collector、auth-egress、DB 的容器 ID、启动时间与重启次数均未变。线上 75 个静态文件 SHA-256 与发布包零差异，产物含主题节点与视频字幕标记，首页 HTTP 200，API 健康返回 ok:m103_0002；部署后只读门禁无受保护对象。
+  remaining: 已部署 Web，无数据库迁移；未修改后端、播放接口或逐字稿计时算法。登录后真实页面、真实直播历史录像与真实逐句听辨待验收，合成浏览器场景不等同真实验收。回滚前重新通过门禁，恢复 data/releases/live-entry-2aa7f928-20261223/web-dist 并仅重建 web。
 
 summary_process_isolation_b9f95975:
   scope: ADR-236。用户要求缩短下播总结等待并节省费用。主 Worker 退出 batch_analysis，两个独立单并发批处理进程只消费批量任务且不运行维护扫描器；独立分章最多两个在途，最终综述、补充、详述与合并保持串行，叶子分章采用精简输出预算。
