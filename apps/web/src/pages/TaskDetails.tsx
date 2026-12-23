@@ -20,7 +20,6 @@ import { PanelHeading, PanelTitle } from "../components/PanelHeader";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   Activity,
-  CodeXml,
   FilePenLine,
   Files,
   ChevronDown,
@@ -28,8 +27,6 @@ import {
   ExternalLink,
   History,
   GitFork,
-  Layers,
-  ListOrdered,
   ReceiptText,
   ListTree,
   ArrowUpRight,
@@ -644,12 +641,21 @@ function DetailSection({
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 border-b border-border last:border-b-0">
+    <section aria-label={title} className="min-w-0 border-b border-border last:border-b-0">
       <div className="bg-surface-muted/35 px-4 py-2.5">
         <PanelHeading as="h3" icon={Icon}>
           {title}
         </PanelHeading>
       </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+function DetailGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0 border-t border-border first:border-t-0">
+      <h4 className="sr-only">{title}</h4>
       <div className="min-w-0">{children}</div>
     </section>
   );
@@ -679,34 +685,38 @@ export function TaskPanels({ task }: { task: Task }) {
       <DialogContent motion="right-sheet" className="w-[min(520px,calc(100vw-16px))]">
         <DialogHeader>
           <DialogTitle icon={ListTree}>更多详情</DialogTitle>
-          <DialogDescription>执行、调用、关联、版本与技术信息</DialogDescription>
+          <DialogDescription>执行过程、调用版本与关联信息</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-0 p-0">
-          <DetailSection icon={History} title="执行记录">
+          <DetailSection icon={History} title="执行过程">
             <ExecutionHistory history={history} task={task} />
+            <DetailGroup title="执行时间线">
+              <TaskTraceContent
+                key={task.id}
+                id={task.id}
+                section="timeline"
+                phase={task.state + "/" + String(task.attempt_no)}
+              />
+            </DetailGroup>
           </DetailSection>
-          <DetailSection icon={ListOrdered} title="执行时间线">
-            <TaskTraceContent
-              key={task.id}
-              id={task.id}
-              section="timeline"
-              phase={task.state + "/" + String(task.attempt_no)}
-            />
+          <DetailSection icon={ReceiptText} title="调用与版本">
+            <DetailGroup title="调用明细">
+              <TaskTraceContent id={task.id} section="calls" />
+            </DetailGroup>
+            <DetailGroup title="模型与版本">
+              <div className="min-w-0 divide-y divide-border">
+                <ResultVersions task={task} />
+                <TaskTraceContent id={task.id} section="versions" />
+              </div>
+            </DetailGroup>
           </DetailSection>
-          <DetailSection icon={ReceiptText} title="调用明细">
-            <TaskTraceContent id={task.id} section="calls" />
-          </DetailSection>
-          <DetailSection icon={GitFork} title="关联任务">
-            <TaskTraceContent id={task.id} section="relations" />
-          </DetailSection>
-          <DetailSection icon={Layers} title="模型与版本">
-            <div className="min-w-0 divide-y divide-border">
-              <ResultVersions task={task} />
-              <TaskTraceContent id={task.id} section="versions" />
-            </div>
-          </DetailSection>
-          <DetailSection icon={CodeXml} title="技术详情">
-            <TaskTechnical task={task} />
+          <DetailSection icon={GitFork} title="关联与技术">
+            <DetailGroup title="关联任务">
+              <TaskTraceContent id={task.id} section="relations" />
+            </DetailGroup>
+            <DetailGroup title="技术详情">
+              <TaskTechnical task={task} />
+            </DetailGroup>
           </DetailSection>
         </DialogBody>
       </DialogContent>

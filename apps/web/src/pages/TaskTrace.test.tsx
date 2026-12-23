@@ -96,11 +96,7 @@ it("直接展示调用，区分尝试和未结金额，续页失败可重试并�
   await waitFor(() =>
     expect(new Set(requests)).toEqual(new Set(["timeline", "calls", "relations", "versions"])),
   );
-  const callsSectionNode = screen
-    .getByRole("heading", { name: "调用明细", level: 3 })
-    .closest("section");
-  if (!callsSectionNode) throw new Error("调用明细应位于独立分区");
-  const callsSection = within(callsSectionNode);
+  const callsSection = within(screen.getByRole("region", { name: "调用明细" }));
   expect(screen.getByText("第 2 次尝试 · 本页 1 次调用")).toBeVisible();
   expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
   expect(screen.getByText("待对账")).toBeVisible();
@@ -136,7 +132,7 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
     ),
   );
   const user = await setup();
-  expect(screen.getByRole("heading", { name: "关联任务", level: 3 })).toBeVisible();
+  expect(screen.getByRole("region", { name: "关联任务" })).toBeVisible();
   for (const label of ["上游", "下游", "原任务", "重跑任务"]) {
     expect(await screen.findByRole("link", { name: new RegExp(label) })).toHaveAttribute(
       "href",
@@ -161,7 +157,7 @@ it.each([true, false])("直接展示执行时绑定的模板，校验版本一�
     }),
   );
   await setup();
-  expect(screen.getByRole("heading", { name: "模型与版本", level: 3 })).toBeVisible();
+  expect(screen.getByRole("region", { name: "模型与版本" })).toBeVisible();
   const item = await screen.findByText("PT-025 · V3");
   expect(screen.getByText(/模型回执版本 model-v8/)).toBeVisible();
   expect(screen.getByText(/配置版本 config-B · 运行配置 V7/)).toBeVisible();
@@ -186,7 +182,7 @@ it("未接入的接口明确显示失败，成功重试后才显示空状态", a
     ),
   );
   await setup();
-  expect(screen.getByRole("heading", { name: "关联任务", level: 3 })).toBeVisible();
+  expect(screen.getByRole("region", { name: "关联任务" })).toBeVisible();
   const retry = await screen.findByRole("button", { name: "重试关联任务" });
   expect(screen.queryByText(/暂无可见的直接依赖/)).toBeNull();
   fail = false;

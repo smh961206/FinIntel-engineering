@@ -400,8 +400,8 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   await user.click(screen.getByRole("button", { name: "更多详情" }));
   expect(await screen.findByText("执行记录加载失败")).toBeVisible();
   const drawer = within(screen.getByRole("dialog", { name: "更多详情" }));
-  expect(drawer.getByRole("heading", { name: "执行记录", level: 3 })).toBeVisible();
-  expect(drawer.getByRole("heading", { name: "技术详情", level: 3 })).toBeVisible();
+  expect(drawer.getByRole("heading", { name: "执行过程", level: 3 })).toBeVisible();
+  expect(drawer.getByRole("region", { name: "技术详情" })).toBeVisible();
   expect(drawer.getByText("ai.fake")).toBeVisible();
   expect(drawer.getByText("第 0 版", { exact: true })).toBeVisible();
   expect(screen.queryByText(/北京/)).toBeNull();
@@ -682,9 +682,12 @@ it.each([
   expect(screen.queryByRole("dialog", { name: "更多详情" })).not.toBeInTheDocument();
   await userEvent.click(more);
   const drawer = within(await screen.findByRole("dialog", { name: "更多详情" }));
-  expect(drawer.getByText("执行、调用、关联、版本与技术信息")).toBeVisible();
-  for (const title of ["执行记录", "执行时间线", "调用明细", "关联任务", "模型与版本", "技术详情"])
-    expect(drawer.getByRole("heading", { name: title, level: 3 })).toBeVisible();
+  expect(drawer.getByText("执行过程、调用版本与关联信息")).toBeVisible();
+  expect(
+    drawer.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
+  ).toEqual(["执行过程", "调用与版本", "关联与技术"]);
+  for (const title of ["执行时间线", "调用明细", "关联任务", "模型与版本", "技术详情"])
+    expect(drawer.getByRole("heading", { name: title, level: 4 })).toHaveClass("sr-only");
   expect(drawer.queryByRole("tablist")).not.toBeInTheDocument();
   const history = within(drawer.getByRole("region", { name: "执行记录" }));
   expect(history.getByText("执行 ID")).toBeVisible();
@@ -727,7 +730,7 @@ it("更多详情收窄并去掉执行记录重复标题，保留紧凑的执行�
   const dialog = await screen.findByRole("dialog", { name: "更多详情" });
   expect(dialog).toHaveClass("w-[min(520px,calc(100vw-16px))]");
   const drawer = within(dialog);
-  expect(drawer.getByRole("heading", { name: "执行记录", level: 3 })).toBeVisible();
+  expect(drawer.getByRole("heading", { name: "执行过程", level: 3 })).toBeVisible();
   const history = within(drawer.getByRole("region", { name: "执行记录" }));
   expect(await history.findByText("第 1 次尝试")).toBeVisible();
   expect(history.getByText("失去连接")).toBeVisible();

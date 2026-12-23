@@ -241,8 +241,9 @@ def verify(browser, width, height):
     assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     expect(drawer.get_by_role("tablist")).to_have_count(0)
     expect(drawer.locator("details")).to_have_count(0)
-    for title in ("执行记录", "执行时间线", "调用明细", "关联任务", "模型与版本", "技术详情"):
-        expect(drawer.get_by_role("heading", name=title, level=3)).to_be_visible()
+    expect(drawer.locator("h3")).to_have_text(["执行过程", "调用与版本", "关联与技术"])
+    for title in ("执行时间线", "调用明细", "模型与版本", "关联任务", "技术详情"):
+        expect(drawer.get_by_role("heading", name=title, level=4)).to_have_class("sr-only")
     history = drawer.get_by_role("region", name="执行记录")
     expect(history.get_by_text("执行 ID", exact=True)).to_be_visible()
     phases = drawer.get_by_role("list", name="任务阶段")
