@@ -2,6 +2,7 @@ import { useRef, useState, type Ref } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { cn } from "../../lib/utils";
 import { gapDescription, offset } from "./playbackTime";
+import { railTopicLabel } from "./playbackTopicLabel";
 
 type Span = ApiSchemas["PlaybackSpan"];
 type KnownTopic = ApiSchemas["TimelineEntry"] & { start_ms: number; end_ms: number };
@@ -122,7 +123,7 @@ export function PlaybackRail({
                 {offset(Math.max(0, point - origin))}
               </span>{" "}
               <span aria-hidden className="h-3 w-px shrink-0 bg-white/15" />{" "}
-              <span className="min-w-0 truncate font-medium">{topic.heading}</span>
+              <span className="min-w-0 truncate font-medium">{railTopicLabel(topic.heading)}</span>
             </>
           ) : live && point === end ? (
             "直播"

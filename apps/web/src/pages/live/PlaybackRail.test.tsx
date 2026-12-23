@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { PlaybackRail } from "./PlaybackRail";
+import { railTopicLabel } from "./playbackTopicLabel";
 
 const topic = (
   entry_key: string,
@@ -135,4 +136,44 @@ it("长场次按最多三分钟的间隔收敛轨道刻度，完整主题仍可�
   expect(nodes.at(-1)).toHaveAttribute("data-topic-node", "topic-27");
   fireEvent.pointerMove(rail, { clientX: 7 + (600 * 65_000) / 1_800_000 });
   expect(screen.getByRole("tooltip")).toHaveTextContent("00:01:05 主题 1");
+});
+
+it("进度条只显示短主题名，不截在多个论据的半句话中间", () => {
+  const heading =
+    "开篇闲谈：建议留后路，心理压力更小；市场大幅调整、情绪冰点；博主复盘科创追高者被反复套";
+  expect(railTopicLabel(heading)).toBe("开篇闲谈");
+  expect(railTopicLabel("市场大幅调整、情绪冰点；博主复盘追高者被反复套")).toBe(
+    "市场大幅调整、情绪冰点",
+  );
+  expect(railTopicLabel("这是一个没有任何标点但是明显超过进度条展示长度的完整标题")).toBe(
+    "这是一个没有任何标点但是明显超…",
+  );
+  expect(railTopicLabel("黑寡妇的坚守")).toBe("黑寡妇的坚守");
+
+  const view = render(
+    <PlaybackRail
+      ref={createRef<HTMLInputElement>()}
+      topics={[topic("long", 10_000, 20_000, heading)]}
+      items={[{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 60_000 }]}
+      end={60_000}
+      position={0}
+      live={false}
+      seek={vi.fn()}
+    />,
+  );
+  const rail = view.container.firstElementChild as HTMLDivElement;
+  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 614,
+    bottom: 28,
+    width: 614,
+    height: 28,
+    toJSON: () => ({}),
+  });
+  fireEvent.pointerMove(rail, { clientX: 7 + (600 * 15_000) / 60_000 });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:15 开篇闲谈");
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent("建议留后路");
 });
