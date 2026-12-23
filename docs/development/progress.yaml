@@ -8528,6 +8528,19 @@ tasks:
       web: 在 c3cb30c 加本次前端与 OpenAPI 的隔离副本执行 pnpm api:check、typecheck、lint、build、test --maxWorkers=2，398 项通过。独立 OAS 3.1.1 校验及 82 个 DTO 样本通过。并行设置页和提示词改动不在本轮验收范围。
       protection: 独立临时 PG17 前门禁无受保护对象，未使用豁免，未更新生产实例。本人 B 站原 2 元授权不变，第二阶段默认关闭。
   M1-08:
+    task_type_presentation_20261224:
+      status: deployed_pending_live_acceptance
+      scope: ADR-264。按 13 种产品任务分别处理列表结果、详情主内容、直播或提示词评测历史跳转；从直播明确进入时返回直播；更多详情按业务角色关联任务、默认展开执行步骤并按音频转写、模型供应商和其他服务分组调用。
+      checks:
+        - apps/web 全量 Vitest 47 个文件、521 项通过；TaskTrace、TasksPage、PromptReviewTasks、LivePage 定向 113 项通过。修改的 TypeScript 文件定向 ESLint、Prettier、pnpm api:check 与临时目录 Vite 构建通过，构建只有大包提示。
+        - FININTEL_UI_BUNDLE 指向本次提交 99475767 的干净构建，test_tasks_browser.py 与 test_task_detail_browser.py 在沙箱 Chrome 的 320、390、768、1024、1280、1440 像素通过；覆盖列表、详情、定位、返回直播、执行步骤与调用分组。
+        - 一次性 PG17 集成测试 test_task_result_context.py 验证冻结版本的语义分段边界、时间轴主题和实体关联；test_task_trace_relations.py 验证转写、校对、语义分段的版本输入双向关联及业务角色；scripts/test_m1_pipeline.sh --system-budget 通过调用去重与追溯回归。backend Ruff、格式、mypy 定向检查与单测通过。
+        - 已知主线问题保持单列：全量 pnpm typecheck、pnpm lint 和 test_openapi_contract.py 的资费阶梯 tariff 契约失败发生在未修改的 ServiceRuntimeConfig、ExternalServicesPage 与既存 OpenAPI，不能计为本次全量通过；本次修改文件定向检查均通过，使用 vite build 生成发布包。
+      deploy:
+        - 提交 99475767 已推送 origin/master。发布目录 data/releases/task-types-99475767-20261224，API 与 Web 均从该提交的干净归档构建；线上入口 SHA-256 为 5e5a9b3929aa606658462a85cedc3f28dcfbd24e8e31b3fb42664b2e378f0e6e，73 个静态文件与容器逐字节一致。
+        - API 更新前后及 Web 更新前只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。先仅重建 API，健康后仅重建 Web；API 由 63a14f7a07ae 换为 35190a9a4c4e，Web 由 de3a3987ac2c 换为 1c539b64c00e，均 healthy、重启 0。Collector、Worker、两个批处理 Worker、Scheduler、auth-egress、DB 实例未变。
+        - 部署后 API 健康返回 status=ok、schema=ok:m301_0002，线上加载的 /app/src/finintel/runtime/task_trace.py 返回 audio_transcription 与 model 分类；未登录任务接口保持 401。最终门禁 PROTECTED=0 EXEMPT=0。无数据库迁移，无真实模型调用。
+      remaining: 登录后的真实任务页面待刷新目视核对。回滚无需迁移：重新通过只读门禁后用 call-prompt-evidence-a9d0d01b-20261224 的原 API 与 Web 挂载分别重建 API、Web，保留任务、版本、账本和审计。
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
