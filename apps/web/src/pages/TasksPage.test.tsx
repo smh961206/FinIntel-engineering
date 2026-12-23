@@ -982,6 +982,9 @@ it("总结详情展示本步正文，并可进入直播总结页签", async () =
   renderDetail();
   const header = (await screen.findByTestId("task-detail-page")).querySelector("header");
   if (!header) throw new Error("任务详情应有页头");
+  const liveTitle = within(header).getByRole("link", { name: "李大霄正在直播" });
+  expect(liveTitle).toHaveAttribute("href", `/live/${live}`);
+  expect(liveTitle).toHaveClass("text-ink");
   expect(header).toHaveTextContent("整场 · 补充");
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(outputs.getByText("本步产出")).toBeVisible();

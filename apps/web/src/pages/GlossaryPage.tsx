@@ -3,6 +3,7 @@ import { useSaveShortcut } from "../lib/useSaveShortcut";
 import { SearchInput } from "../components/ui/search-input";
 import { PanelTitle } from "../components/PanelHeader";
 import { VersionedEditorHeader } from "../components/VersionedEditorHeader";
+import { VersionHistoryTag } from "../components/VersionHistoryTag";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
@@ -431,9 +432,12 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           title={owner ? "博主专用词库" : "全局词库"}
           badges={
             <>
-              <StatusBadge tone={active.state === "published" ? "success" : "neutral"}>
-                {active.state === "published" ? `已发布 V${active.revision}` : "初始词库"}
-              </StatusBadge>
+              <VersionHistoryTag
+                tone={active.state === "published" ? "success" : "neutral"}
+                label={active.state === "published" ? `已发布 V${active.revision}` : "初始词库"}
+                expanded={showHistory}
+                onClick={() => setShowHistory(true)}
+              />
               {copy && (
                 <StatusBadge tone="warning">
                   {copy.dirty ? "未保存草稿" : `草稿 V${saved?.revision ?? ""}`}
@@ -501,7 +505,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                     })
                   }
                 >
-                  返回已发布词库
+                  放弃修改
                 </Button>
               )}
               <Button
@@ -870,7 +874,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       >
         <DialogContent variant="confirm">
           <DialogHeader>
-            <DialogTitle icon={TriangleAlert}>放弃未保存的编辑？</DialogTitle>
+            <DialogTitle icon={TriangleAlert}>放弃修改？</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <DialogDescription>当前词条的未保存修改将丢失。</DialogDescription>
@@ -886,7 +890,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                 setConfirmDiscard(null);
               }}
             >
-              放弃编辑
+              放弃修改
             </Button>
           </DialogFooter>
         </DialogContent>

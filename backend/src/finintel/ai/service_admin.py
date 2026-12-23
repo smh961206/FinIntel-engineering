@@ -249,7 +249,7 @@ class UsageFilters(BaseModel):
     date_from: date | None = None
     date_to: date | None = None
     provider: str | None = Field(None, max_length=128)
-    task_kind: str | None = Field(None, max_length=128)
+    task_kind: str | None = Field(None, max_length=512)
     state: Literal["reserved", "submitted", "unknown", "settled", "released"] | None = None
     q: str | None = Field(None, max_length=120)
     cursor: str | None = Field(None, max_length=128)
@@ -323,7 +323,11 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
     if filters.state:
         query = query.where(UsageReservation.state == filters.state)
     if filters.task_kind:
-        query = query.where(Task.kind == filters.task_kind)
+        kinds = [item for item in filters.task_kind.split(",") if item]
+        if len(kinds) == 1:
+            query = query.where(Task.kind == kinds[0])
+        elif kinds:
+            query = query.where(Task.kind.in_(kinds))
     labels = {
         kind: " ".join((label, *TASK_KIND_SEARCH_ALIASES.get(kind, ())))
         for kind, label in TASK_KIND_LABELS.items()

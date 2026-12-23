@@ -431,7 +431,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_in_viewport()
     page.get_by_role("button", name="保存草稿", exact=True).click()
     expect(page.get_by_text("草稿 V1 已保存", exact=True)).to_be_visible()
-    page.get_by_role("button", name="版本历史").click()
+    page.get_by_role("button", name="打开版本历史").click()
     history_dialog = page.get_by_role("dialog", name="版本历史")
     expect(history_dialog).to_be_visible()
     history_dialog.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
@@ -480,9 +480,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_text("本月入账", exact=True)).to_be_visible()
     records = page.get_by_role("region", name="调用记录")
     expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
-    expect(records.get_by_role("link", name="直播转写")).to_have_attribute(
+    expect(records.get_by_role("link", name="盘后复盘 · 测试博主")).to_have_attribute(
         "href", "/tasks/00000000-0000-4000-8000-000000000101"
     )
+    expect(records.get_by_text("直播转写")).to_be_visible()
     if width >= 1440:
         check_columns(records.locator("thead"))
     records.get_by_role("button", name="调用日期").click()

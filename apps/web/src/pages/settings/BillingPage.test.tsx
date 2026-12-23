@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { App } from "../../App";
 import type { ApiSchemas } from "../../api/client";
 import { server } from "../../test/server";
+import { taskKindsForFilter } from "../taskPresentation";
 
 const taskId = "00000000-0000-4000-8000-000000000101";
 const usageRow: ApiSchemas["ExternalServiceUsage"] = {
@@ -107,14 +108,19 @@ it("调用账单独立展示入账汇总和调用记录，支持筛选、分页�
   expect(bills.getByText("¥9.7084538")).toBeVisible();
   expect(screen.queryByRole("columnheader", { name: "博主" })).toBeNull();
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
-  expect(screen.getAllByRole("link", { name: /转写/ })[0]).toHaveAttribute(
+  expect(screen.getAllByRole("link", { name: /盘后复盘/ })[0]).toHaveAttribute(
     "href",
     `/tasks/${taskId}`,
   );
   expect(screen.getAllByText("盘后复盘 · 测试博主")[0]).toBeVisible();
+  expect(screen.getAllByText("直播转写")[0]).toBeVisible();
   await user.click(screen.getByRole("button", { name: "下一页" }));
   await user.click(await screen.findByRole("button", { name: "重试加载" }));
   expect((await screen.findAllByText(/历史记录/)).length).toBeGreaterThan(0);
+  await user.selectOptions(screen.getByLabelText("任务类型"), "live");
+  await waitFor(() =>
+    expect(requests.at(-1)?.get("task_kind")).toBe(taskKindsForFilter("live").join(",")),
+  );
   await user.selectOptions(screen.getByLabelText("任务类型"), "live_segment.asr");
   expect(await screen.findByText("共 1 笔")).toBeVisible();
   expect(requests.at(-1)?.has("cursor")).toBe(false);

@@ -1905,12 +1905,10 @@ it("处理进度分开显示历史异常和失败分片，不再提供单独重�
           summary_state: "READY",
           summary_message: "已发布",
           task_id: first.id,
-          audio_gaps: [
-            { start_ms: 445000, end_ms: 456000 },
-            { start_ms: 464000, end_ms: 474000 },
-            { start_ms: 480000, end_ms: 487000 },
-            { start_ms: 488000, end_ms: 495000 },
-          ],
+          audio_gaps: Array.from({ length: 15 }, (_, index) => ({
+            start_ms: 445000 + index * 20000,
+            end_ms: 456000 + index * 20000,
+          })),
           audio_gap_count: 15,
         },
       }),
@@ -1948,12 +1946,13 @@ it("处理进度分开显示历史异常和失败分片，不再提供单独重�
     "音频覆盖99.99%",
   );
   expect(modal.getByText("缺失 00:07:25–00:07:36")).toBeVisible();
-  expect(modal.getByText("缺失 00:07:44–00:07:54")).toBeVisible();
-  expect(modal.queryByText("缺失 00:08:00–00:08:07")).toBeNull();
-  expect(modal.getByRole("button", { name: "展开其余 2 段" })).toBeVisible();
-  expect(modal.getByText("还有 11 段未列出")).toBeVisible();
-  await user.click(modal.getByRole("button", { name: "展开其余 2 段" }));
-  expect(modal.getByText("缺失 00:08:00–00:08:07")).toBeVisible();
+  expect(modal.getByText("缺失 00:07:45–00:07:56")).toBeVisible();
+  expect(modal.queryByText("缺失 00:08:05–00:08:16")).toBeNull();
+  expect(modal.getByRole("button", { name: "展开其余 13 段" })).toBeVisible();
+  expect(modal.queryByText(/未列出/)).toBeNull();
+  await user.click(modal.getByRole("button", { name: "展开其余 13 段" }));
+  expect(modal.getByText("缺失 00:08:05–00:08:16")).toBeVisible();
+  expect(modal.getByText("缺失 00:12:05–00:12:16")).toBeVisible();
   expect(modal.getByRole("button", { name: "收起缺失区间" })).toBeVisible();
   expect(modal.getByText("逐字稿校对覆盖").closest("div")).toHaveTextContent("暂无数据");
   expect(modal.getByText("71.21%")).toBeVisible();

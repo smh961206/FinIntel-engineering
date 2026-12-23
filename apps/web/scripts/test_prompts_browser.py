@@ -92,7 +92,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
             if route.request.method == "POST":
                 body = route.request.post_data_json
                 assert body["base_version_id"] == VERSION
-                assert body["change_reason"] == "浏览器验证"
+                assert body["change_reason"] == "更新提示词正文"
                 draft = {
                     **original,
                     "id": DRAFT,
@@ -276,19 +276,16 @@ def verify(browser: Browser, width: int, height: int) -> None:
         assert editor.evaluate("el => el.clientWidth") > initial_width + 200
         page.get_by_role("button", name="展开目录").click()
         assert editor.evaluate("el => el.clientWidth") == initial_width
-    # 拉长正文后同时检查顶部页签和底部保存区。
+    # 拉长正文后检查顶部页签仍保持吸顶。
     bounds = page.locator(".prompt-source").evaluate("""el => {
       const ws = document.querySelector('#app-workspace');
       const section = el.closest('section');
       const toolbar = section.querySelector('.prompt-toolbar');
-      const save = section.querySelector('.prompt-save');
       const tools = section.querySelector('.prompt-tools');
       const initial = el.style.height;
       el.style.height = '180vh';
       ws.scrollTop += section.getBoundingClientRect().top - ws.getBoundingClientRect().top + 160;
       const result = [toolbar.getBoundingClientRect().top - ws.getBoundingClientRect().top,
-        ws.getBoundingClientRect().bottom - save.getBoundingClientRect().bottom,
-        save.getBoundingClientRect().top - tools.getBoundingClientRect().bottom,
         tools.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom];
       el.style.height = initial;
       ws.scrollTop = 0;
@@ -296,8 +293,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
     }""")
     assert abs(bounds[0]) < 1, bounds
     assert abs(bounds[1]) < 1, bounds
-    assert bounds[2] > 100, bounds
-    assert abs(bounds[3]) < 1, bounds
 
     # 软换行后文本框和行号层必须同高并保持同步。
     def check_alignment() -> None:
@@ -330,8 +325,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(keyword).to_be_hidden()
     expect(editor).to_be_focused()
     editor.fill("放大窗口中的未保存修改")
-    editor.press("Control+s")
-    expect(page.get_by_role("textbox", name="修改说明")).to_be_focused()
+    expect(page.get_by_role("textbox", name="修改说明")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_be_hidden()
     expect(editor).to_have_value("放大窗口中的未保存修改")
@@ -344,7 +338,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     limits = hit.evaluate("""mark => {
       const hit = mark.getBoundingClientRect();
       return [hit.top - document.querySelector('.prompt-tools').getBoundingClientRect().bottom,
-        document.querySelector('.prompt-save').getBoundingClientRect().top - hit.bottom];
+        document.querySelector('#app-workspace').getBoundingClientRect().bottom - hit.bottom];
     }""")
     assert min(limits) >= -1, limits
     check_alignment()
@@ -391,7 +385,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
     paragraphs[-1] = "以下仅为示例。\n" + paragraphs[-1]
     changed = "\n\n".join(paragraphs)
     editor.fill(changed)
-    page.get_by_role("textbox", name="修改说明").fill("明确校对边界，补充不确定时的处理规则")
     page.get_by_role("button", name="版本对比").click()
     region = page.get_by_role("region", name="正文差异")
     expect(region).to_be_visible()
@@ -443,21 +436,13 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_label("只看变更").check()
     page.get_by_role("button", name="提示词正文").click()
     expect(editor).to_have_value(changed)
-    expect(page.get_by_role("textbox", name="修改说明")).to_have_value(
-        "明确校对边界，补充不确定时的处理规则"
-    )
-    page.get_by_role("textbox", name="修改说明").fill("")
     editor.fill("浏览器测试提示词")
     page.get_by_role("button", name="专注模式").click()
     expect(search).to_be_hidden()
     expect(editor).to_have_value("浏览器测试提示词")
     page.get_by_role("button", name="退出专注").click()
     expect(search).to_be_visible()
-    reason = page.get_by_role("textbox", name="修改说明")
     editor.press("Control+s")
-    expect(reason).to_be_focused()
-    reason.fill("浏览器验证")
-    reason.press("Meta+s")
     expect(page.get_by_text("草稿已保存，等待样本评测。")).to_be_visible()
     page.get_by_role("button", name="专注模式").click()
     switch = page.get_by_role("button", name="切换版本")

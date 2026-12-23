@@ -47,14 +47,11 @@ class LiveAnalysisProgress(BaseModel):
     timeline_gap_count: int = 0
 
 
-GAP_LIMIT = 8
-
-
 def _gap_view(
     source: list[tuple[int, int]], covered: list[tuple[int, int]]
 ) -> tuple[list[CoverageGap], int]:
     missing = _subtract(_merge(source), _merge(covered)) if source else []
-    gaps = [CoverageGap(start_ms=start, end_ms=end) for start, end in missing[:GAP_LIMIT]]
+    gaps = [CoverageGap(start_ms=start, end_ms=end) for start, end in missing]
     return gaps, len(missing)
 
 

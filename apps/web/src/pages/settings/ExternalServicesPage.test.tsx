@@ -272,7 +272,7 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
   expect(draftCount).toBe(1);
   expect(publishedCount).toBe(0);
   expect(screen.getByText("草稿 V1 已保存，发布前不影响当前设置。")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: "打开版本历史，当前为已发布 V0" }));
   const history = screen.getByRole("dialog", { name: "版本历史" });
   expect(await within(history).findByRole("button", { name: "草稿 V1" })).toBeVisible();
   await user.click(within(history).getByRole("button", { name: "已发布 V0" }));

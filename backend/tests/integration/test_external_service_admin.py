@@ -526,6 +526,12 @@ async def scenario() -> None:
             assert page["next_cursor"] is None
             assert found == sorted(ids, reverse=True)
             del params["cursor"]
+            grouped = await client.get(
+                url,
+                params={**params, "task_kind": "live_segment.correct,live.summary"},
+            )
+            assert grouped.status_code == 200, grouped.text
+            assert grouped.json()["total_count"] == 53
             for patch in (
                 {"date_from": "2037-02-01", "date_to": "2037-02-01"},
                 {"provider": "fake"},

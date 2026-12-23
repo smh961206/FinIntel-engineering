@@ -37,8 +37,7 @@ function GapList({
   const total = count ?? rows.length;
   if (!total) return null;
   const visible = expanded ? rows : rows.slice(0, PREVIEW_GAPS);
-  const hiddenListed = Math.max(0, rows.length - visible.length);
-  const unlisted = Math.max(0, total - rows.length);
+  const hidden = Math.max(0, Math.max(total, rows.length) - visible.length);
   return (
     <div className="mt-2 space-y-1">
       <ul className="space-y-0.5">
@@ -56,7 +55,7 @@ function GapList({
           </li>
         ))}
       </ul>
-      {(hiddenListed > 0 || (expanded && rows.length > PREVIEW_GAPS)) && (
+      {(hidden > 0 || (expanded && rows.length > PREVIEW_GAPS)) && (
         <Button
           type="button"
           size="compact"
@@ -65,14 +64,13 @@ function GapList({
           aria-expanded={expanded}
           onClick={() => setExpanded((open) => !open)}
         >
-          {expanded ? "收起缺失区间" : `展开其余 ${hiddenListed} 段`}
+          {expanded ? "收起缺失区间" : `展开其余 ${hidden} 段`}
           <ChevronDown
             aria-hidden
             className={cn("size-3.5 transition-transform", expanded && "rotate-180")}
           />
         </Button>
       )}
-      {unlisted > 0 && <p className="text-xs text-secondary">还有 {unlisted} 段未列出</p>}
     </div>
   );
 }

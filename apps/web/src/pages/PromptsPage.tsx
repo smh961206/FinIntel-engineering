@@ -66,7 +66,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
 import { InlineLoading } from "../components/ui/skeleton";
 import { cn, formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
@@ -157,8 +156,6 @@ function PromptEditor({
   const [stage, setStage] = useState("全文");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [discarded, setDiscarded] = useState(false);
-  const [reasonError, setReasonError] = useState(false);
-  const reasonInput = useRef<HTMLInputElement>(null);
   const editorSection = useRef<HTMLElement>(null);
   function revealEditorStart() {
     const editor = editorSection.current;
@@ -211,7 +208,7 @@ function PromptEditor({
         template.id,
         {
           body: draft.body,
-          change_reason: draft.reason,
+          change_reason: draft.reason.trim() || "更新提示词正文",
           base_version_id: draft.baseId,
           model_role: version.model_role,
           schema_ref: version.schema_ref,
@@ -261,7 +258,6 @@ function PromptEditor({
       setCopy(null);
       return;
     }
-    if (reason.trim()) setReasonError(false);
     setCopy({
       templateId: template.id,
       baseId: working?.baseId ?? latest.id,
@@ -308,16 +304,13 @@ function PromptEditor({
   const selectedStage = segmented ? summaryStage(edited, stage) : null;
   const converted = isSummary && !segmented ? splitLegacySummary(edited) : null;
   const canSave =
-    !!working && !stale && !save.isPending && !!working.body.trim() && working.body !== version.body;
+    !!working &&
+    !stale &&
+    !save.isPending &&
+    !!working.body.trim() &&
+    working.body !== version.body;
   function requestSave() {
     if (!working || !canSave) return;
-    if (!working.reason.trim()) {
-      setReasonError(true);
-      setView("editor");
-      window.setTimeout(() => reasonInput.current?.focus(), 0);
-      return;
-    }
-    setReasonError(false);
     save.mutate(working);
   }
   const saveButton = (
@@ -465,6 +458,11 @@ function PromptEditor({
                     />
                   )}
                 </Dialog>
+                {working && (
+                  <Button disabled={save.isPending} onClick={() => askDiscard(() => setCopy(null))}>
+                    放弃修改
+                  </Button>
+                )}
                 {saveButton}
               </>
             }
@@ -520,10 +518,6 @@ function PromptEditor({
             event.preventDefault();
             if (event.repeat) return;
             if (canSave) requestSave();
-            else if (working && !working.reason.trim()) {
-              setReasonError(true);
-              reasonInput.current?.focus();
-            }
           }}
         >
           {segmented && (
@@ -559,41 +553,7 @@ function PromptEditor({
             disabled={save.isPending}
             onChange={(text) => edit(selectedStage?.replace(text) ?? text, working?.reason ?? "")}
             feedback={feedback}
-          >
-            <div className="prompt-save flex flex-wrap items-end gap-2 bg-surface">
-              <label className="min-w-0 flex-[1_1_11rem] space-y-1.5 text-sm">
-                <span className="font-medium text-ink">修改说明</span>
-                <Input
-                  ref={reasonInput}
-                  aria-label="修改说明"
-                  aria-invalid={reasonError || undefined}
-                  aria-describedby={reasonError ? "prompt-reason-error" : undefined}
-                  maxLength={500}
-                  value={working?.reason ?? ""}
-                  disabled={save.isPending}
-                  onChange={(event) => {
-                    if (event.target.value.trim()) setReasonError(false);
-                    edit(edited, event.target.value);
-                  }}
-                  placeholder="保存草稿前，请填写本次调整的目标"
-                />
-                {reasonError && (
-                  <p id="prompt-reason-error" role="alert" className="text-xs text-danger">
-                    请填写本次调整的目标后再保存草稿。
-                  </p>
-                )}
-              </label>
-              {working && (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  onClick={() => askDiscard(() => setCopy(null))}
-                >
-                  放弃修改
-                </Button>
-              )}
-            </div>
-          </PromptTextEditor>
+          />
         </div>
       )}
       {view === "compare" && (
@@ -973,7 +933,7 @@ export function PromptsPage() {
           <DialogBody className="text-sm text-secondary">
             <h3 className="font-medium text-ink">编辑和预览</h3>
             <p>
-              修改正文并填写说明后，按 Ctrl + S 或 ⌘ + S
+              修改正文后，按 Ctrl + S 或 ⌘ + S
               保存草稿。草稿不影响已发布版本。编译预览只检查已保存版本，不调用模型。
             </p>
             <p>

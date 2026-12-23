@@ -107,10 +107,10 @@ export function PromptSource({
     const container = field.closest(".prompt-edit-area");
     const tools = container?.querySelector(".prompt-tools");
     const save = container?.querySelector(".prompt-save");
-    if (!viewport || !tools || !save) return;
+    if (!viewport || !tools) return;
     const bounds = viewport.getBoundingClientRect();
     const top = Math.max(bounds.top, tools.getBoundingClientRect().bottom) + 8;
-    const bottom = Math.min(bounds.bottom, save.getBoundingClientRect().top) - 8;
+    const bottom = Math.min(bounds.bottom, save?.getBoundingClientRect().top ?? bounds.bottom) - 8;
     const hit = match.getBoundingClientRect();
     if (hit.top < top) viewport.scrollBy(0, hit.top - top);
     else if (hit.bottom > bottom) viewport.scrollBy(0, hit.bottom - bottom);

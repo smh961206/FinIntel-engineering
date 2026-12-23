@@ -7468,7 +7468,7 @@ paths:
       parameters:
       - {name: date_from, in: query, schema: {type: string, format: date}}
       - {name: date_to, in: query, schema: {type: string, format: date}}
-      - {name: task_kind, in: query, schema: {type: string, maxLength: 128}}
+      - {name: task_kind, in: query, schema: {type: string, maxLength: 512}, description: 单个任务类型，或逗号分隔的多个类型。任务中心分组筛选使用同一组类型。}
       - {name: provider, in: query, schema: {type: string, maxLength: 128}}
       - {name: state, in: query, schema: {type: string, enum: [reserved, submitted, unknown, settled, released]}}
       - {name: q, in: query, schema: {type: string, maxLength: 120}}

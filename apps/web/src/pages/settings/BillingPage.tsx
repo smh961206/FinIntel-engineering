@@ -23,7 +23,12 @@ import { InlineLoading } from "../../components/ui/skeleton";
 import { PanelLoading } from "../../components/Loading";
 import { formatBeijingTime, formatMoney } from "../../lib/utils";
 import { useTabState } from "../../stores/tabState";
-import { taskKinds } from "../taskPresentation";
+import {
+  isTaskKindGroup,
+  taskKindGroups,
+  taskKinds,
+  taskKindsForFilter,
+} from "../taskPresentation";
 import { TaskReference } from "../TaskReference";
 
 const root = ["external-services"] as const;
@@ -94,7 +99,9 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     ...(dates.from && { date_from: dates.from }),
     ...(dates.to && { date_to: dates.to }),
     ...(provider && { provider }),
-    ...(kind && { task_kind: kind }),
+    ...(kind && {
+      task_kind: isTaskKindGroup(kind) ? taskKindsForFilter(kind).join(",") : kind,
+    }),
     ...(state && { state }),
   };
   const filtered = Object.keys(params).length > 0;
@@ -152,11 +159,16 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
             value={kind}
             onChange={(e) => setFilters({ ...filters, kind: e.target.value })}
           >
-            <option value="">全部任务类型</option>
-            {Object.entries(taskKinds).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
+            <option value="">全部类型</option>
+            {taskKindGroups.map((group) => (
+              <optgroup key={group.id} label={group.label}>
+                <option value={group.id}>全部{group.label}</option>
+                {group.kinds.map((value) => (
+                  <option key={value} value={value}>
+                    {taskKinds[value]}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </Select>
           <Select

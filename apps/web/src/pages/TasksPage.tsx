@@ -99,8 +99,7 @@ function TaskListPage() {
     patchParams((next) => {
       if (nextState === "") next.delete("state");
       else next.set("state", nextState);
-      if (nextState !== "failed" && nextState !== "FAILED")
-        next.delete("unrecovered");
+      if (nextState !== "failed" && nextState !== "FAILED") next.delete("unrecovered");
     });
   };
   const healthQuery = useQuery({
@@ -408,12 +407,12 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         title={
           session ? (
             <Link
-              className="inline-flex max-w-full items-center gap-1 text-accent underline decoration-accent/45 underline-offset-4 hover:decoration-accent"
+              className="inline-flex max-w-full items-center gap-1 rounded-sm text-ink hover:text-accent focus-visible:outline-accent"
               to={`/live/${session}`}
               title="打开对应直播详情"
             >
-              <span className="truncate">{heading}</span>
-              <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+              <span className="truncate underline-offset-4 hover:underline">{heading}</span>
+              <ArrowUpRight aria-hidden className="size-3.5 shrink-0 text-accent" />
             </Link>
           ) : (
             heading

@@ -10029,6 +10029,7 @@ export interface operations {
             query?: {
                 date_from?: string;
                 date_to?: string;
+                /** @description 单个任务类型，或逗号分隔的多个类型。任务中心分组筛选使用同一组类型。 */
                 task_kind?: string;
                 provider?: string;
                 state?: "reserved" | "submitted" | "unknown" | "settled" | "released";

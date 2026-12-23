@@ -1,6 +1,7 @@
 import { useSaveShortcut } from "../../lib/useSaveShortcut";
 import { PanelHeading } from "../../components/PanelHeader";
 import { VersionedEditorHeader } from "../../components/VersionedEditorHeader";
+import { VersionHistoryTag } from "../../components/VersionHistoryTag";
 import { Pagination } from "../../components/Pagination";
 import { usePagination } from "../../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -111,12 +112,13 @@ function ServiceDetails({
   const prices = registrations.flatMap((row) =>
     Object.entries(row.pricing)
       .filter(([key]) => pricingNames[key])
-      .map(([key, value]) => [
-        key,
-        moneyKeys.has(key) && value
-          ? formatMoney(value, row.pricing.currency || "CNY")
-          : value,
-      ] as const),
+      .map(
+        ([key, value]) =>
+          [
+            key,
+            moneyKeys.has(key) && value ? formatMoney(value, row.pricing.currency || "CNY") : value,
+          ] as const,
+      ),
   );
   return (
     <div className="space-y-3 px-4 py-4">
@@ -315,7 +317,12 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           title="调用策略"
           badges={
             <>
-              <StatusBadge tone="success">已发布 V{published.revision}</StatusBadge>
+              <VersionHistoryTag
+                tone="success"
+                label={`已发布 V${published.revision}`}
+                expanded={historyOpen}
+                onClick={() => setHistoryOpen(true)}
+              />
               {working && (
                 <StatusBadge tone="warning">
                   {working.dirty ? "未保存草稿" : `草稿 V${saved?.revision ?? ""}`}

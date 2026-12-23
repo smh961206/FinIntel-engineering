@@ -50,7 +50,7 @@ export function PromptTextEditor({
   onChange: (body: string) => void;
   disabled: boolean;
   focused: boolean;
-  children: ReactNode;
+  children?: ReactNode;
   feedback: ReactNode;
 }) {
   const [numbers, setNumbers] = useTabState("prompt-lines", true);

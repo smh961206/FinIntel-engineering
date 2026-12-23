@@ -80,7 +80,7 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
   await screen.findByText("词库已发布");
   expect(publishCount).toBe(1);
   expect(screen.getAllByText("已发布 V1").length).toBeGreaterThan(0);
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: "打开版本历史，当前为已发布 V1" }));
   await user.click(
     await within(screen.getByRole("dialog")).findByRole("button", { name: "已发布 V1" }),
   );
