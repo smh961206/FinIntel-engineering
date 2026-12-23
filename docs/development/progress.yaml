@@ -8579,7 +8579,7 @@ tasks:
         - 在新 API 容器内以现有只读数据库配置调用 _relations 查询现网最新语义分段任务 c9a2d1fe-83eb-4a43-b0f8-49c0516cc0a6，返回 total_count=5，5 项均为 live_segment.correct upstream source_corrections，确认线上投影已恢复来源校对关联。
       remaining: 已部署 API，无数据库迁移、OpenAPI、Worker 或 Web 改动；登录后的任务详情页面刷新目视核对待完成。回滚先重新执行只读录制门禁，仅将 API 的 /app/src 恢复为 data/releases/task-types-99475767-20261224/snapshot/backend/src 并重建 API；历史任务、版本、账本和审计均不变。
     task_relation_calibrated_lineage_20261224:
-      status: implemented_pending_deploy
+      status: deployed_pending_page_acceptance
       scope: ADR-264 父链修订、M1-08。音频包时间校正补投偏移发布的系统修订没有 AgentRun 或任务结果清单认领；任务关联投影沿不可变 parent_version_id 双向越过无任务产出的 system 修订，再以 AgentRun 或 result_version_ids 确认任务，遇到任务产出即停止，人工修订不追溯。
       evidence: 提交 9ae4948b。现网只读审计发现 160 个系统修订属于该情况：transcript-correction.v1 127 个、transcript-reading.v1 31 个、timeline-live-v1 2 个，全部有父版本且父版本可定位到任务。其输入引用使 87 个任务缺少直接来源关联：实时主题时间轴 80 个缺 3419 对、下播整场总结 6 个缺 635 对、语义分段 1 个缺 6 对，共 4060 对；例如语义分段 36fb06cb 缺 6 个来源校对，时间轴 4c59d4e8 缺 43 个来源校对。另有 4106 条 raw_asr.v1 输入有 AgentRun 但无结果清单、3979 条引用指向这些系统修订，说明只查清单或只查运行都不完整。
       checks:
@@ -8587,7 +8587,13 @@ tasks:
         - backend/.venv/bin/python -m pytest -q -p no:cacheprovider backend/tests/test_task_trace_projection.py，5 项通过，退出 0。
         - FININTEL_M004_TARGET=tests/integration/test_task_trace_relations.py bash scripts/test_m0_04.sh 在一次性 PG17 上 1 项通过，退出 0；覆盖 AgentRun 产出、无 AgentRun 的本地直通清单产出、单级和多级系统修订、上游来源校对与下游语义分段双向关联，以及直接来源去重；临时数据库、容器与网络已清理。
         - 现网只读审计同时确认不存在已有 AgentRun 但未归属任务的版本，也不存在同一结果版本 ID 被多个任务结果清单认领的情况；本次仅查询，未写现网业务数据。
-      remaining: 代码与文档已提交，尚未部署到 finintel-demo；部署时仅需更新 API，无数据库迁移、OpenAPI 或 Web 改动。部署后应以现网受影响任务只读核对新增来源校对及原校对任务的下游语义分段。
+      deploy:
+        - 首次功能版本 9ae4948b 发布到 data/releases/task-relation-lineage-9ae4948b-20261224，API 由 60ebdfd92236 换为 83b45b2f6f21，healthy、重启 0。只读核对关联数量恢复，但三个大任务查询耗时 586、9443、9736 毫秒，随即准备预展开生产者的性能修复 db71e769。
+        - db71e769 的 CASE 展开在现网与 SQLAlchemy 参数组合下触发 jsonb_array_elements_text 标量错误，立即回滚至功能正常版本 9ae4948b，API 换为 57c6fa71fbbb、healthy。补充缺少 result_version_ids 键任务的 PG17 回归后以 5c6cf075 修正为直接跳过 SQL NULL。以上更新与回滚的门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。
+        - 最终发布目录 data/releases/task-relation-lineage-5c6cf075-20261224，从提交 5c6cf075 干净归档生成源码快照；只读展开 Compose 确认镜像 finintel-transcript-api:4cf3c52 与 OpenAPI、提示词、Schema、配置、媒体等其余挂载不变，仅 /app/src 指向最终快照。仅以 --no-deps --no-build --pull never --force-recreate 更新 api，最终 API 实例 7bd7e12b2c3a，healthy、重启 0；其余八个常驻容器实例 ID、启动时间、重启次数和健康状态均未变。
+        - 最终部署后门禁 PROTECTED=0 EXEMPT=0；API 健康返回 status=ok、schema=ok:m301_0002、business_runtime=ready:auth。快照与容器 /app/src/finintel/runtime/task_trace.py 的 SHA-256 均为 7d5c8b68d7116d7fc802bd82422eb0e333e6b279e3669e600480fdf9745643a1。
+        - 在最终 API 容器内只读查询：语义分段 36fb06cb total=8，含 7 个 source_corrections 与 1 个上游转写；时间轴 4c59d4e8 total=778，含 389 个上游转写与 389 个 source_corrections；总结 0c3f2f85 total=778，含 389 个上游转写与 389 个业务角色为空的来源校对。三个任务单次全量查询含 200、877、711 毫秒。工作区并行的 Web 与文档改动未纳入本次提交或部署。
+      remaining: 已部署 API，无数据库迁移、OpenAPI、Worker 或 Web 改动；刷新登录后的任务详情页核对展示待完成。回滚先重新通过只读录制门禁，将 API 源码挂载恢复为 data/releases/task-relation-lineage-9ae4948b-20261224/snapshot/backend/src（功能正确但大任务较慢），历史任务、版本、账本和审计均不变。
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
