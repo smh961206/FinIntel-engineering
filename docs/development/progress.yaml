@@ -1,4 +1,16 @@
 version: '2.25'
+workspace_release_b88d919b:
+  scope: 用户要求提交并部署工作区代码。功能提交 efd0f77e 纳入版本历史入口、提示词保存与放弃修改、任务链接和调用记录展示、任务类型分组筛选及全部缺失区间；发布快照同时包含前置提交 150feb4d 的关场缺口修正。
+  status: blocked
+  evidence: 提交 efd0f77e 与测试修正 b88d919b。发布目录 data/releases/workspace-b88d919b 已保存 b88d919b 的源码快照、Web 构建和 API、Worker、Web 挂载配置。12:18 只读门禁命中李大霄抖音 web_rid 50141210842 的会话 e00d2405 ACTIVE 与直播监控 LIVE，未使用本人豁免。未部署、未重建容器、未修改数据库。
+  checks:
+    - backend Ruff 检查改动 Python 文件和浏览器脚本、Ruff 格式检查改动后端文件退出 0。mypy 检查 service_admin.py、progress.py、test_progress_gaps.py 退出 0。
+    - pytest 覆盖 test_progress_gaps.py、test_audio_boundaries.py、test_openapi_contract.py、test_search_filters.py，26 项通过；FININTEL_M004_TARGET=tests/integration/test_external_service_admin.py bash scripts/test_m0_04.sh 在一次性 PG17 上 1 项通过。
+    - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。apps/web 下 pnpm api:check、pnpm lint、pnpm typecheck 和改动 TS 文件 Prettier 检查退出 0。
+    - pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 覆盖 GlossaryPage、LivePage、PromptsPage、TasksPage、BillingPage、ExternalServicesPage，6 文件 112 项通过。首次与重型后端测试并行时 LivePage 慢请求用例等待首屏超时，隔离复跑通过。
+    - 修正浏览器脚本对两个版本历史入口及账单筛选项的宽泛定位后，bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 回归全部通过，退出 0。
+    - Vite 从 b88d919b 工作区构建 Web 到发布目录。只读 Compose 对比确认覆盖仅更改 API、Worker、Web 的只读挂载，基线七服务健康，配置检查退出 0。
+  remaining: 李大霄抖音直播仍命中受保护会话和监控，禁止更新 API、Worker、Web。待本场自然结束并重新通过门禁，或取得用户对本次更新范围的明确新授权。当前无 RUNNING 或 WAITING 任务，无 reserved 或 submitted 费用；41 条历史 unknown 费用保留，不自动重发。登录后实页验收待部署后进行。回滚按各服务 prior.json 恢复 live-c72f108d 只读挂载。
 live_closeout_223:
   scope: ADR-219 至 ADR-223。修复直播关场、未知费用、跨批次重叠、关场后时间轴未重建，以及失败筛选把部分完成算作失败。
   status: blocked
