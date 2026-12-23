@@ -36,10 +36,13 @@ class LiveTranscriptSummary(BaseModel):
 
 # 比较原文中的完整数值和单位，避免把 15% 的尾数当成 5%。
 _NUMBER = re.compile(r"[+-]?\d+(?:[.,]\d+)*(?:月\d+日?|%|％|亿元|万元|元|亿|万|年|日|点)?")
+_INDEX_NAME = re.compile(r"(?:沪深|中证|上证|深证|科创|创业板|北证)\s*\d{2,4}")
 
 
 def numbers(text: str) -> set[str]:
-    return set(_NUMBER.findall(text.replace("％", "%")))
+    # 沪深300、中证1000等是指数名称的一部分，不是金额、日期或涨跌数值。
+    normalized = _INDEX_NAME.sub("", text.replace("％", "%"))
+    return set(_NUMBER.findall(normalized))
 
 
 ASSEMBLY_NOTE = "整场综合输出截断，按已校验分章汇编，未再次调用模型。"
