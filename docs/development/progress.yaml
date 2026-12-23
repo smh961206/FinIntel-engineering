@@ -1,4 +1,15 @@
 version: '2.37'
+empty_asr_terminal_coverage_259:
+  scope: M1-04、M1-07、ADR-259。空识别经增益恢复仍为空时不再当作静音证据；直播转写覆盖只统计非空正文；自动文字任务终态后没有可用逐字稿时，总结进入 UNAVAILABLE 并停止转圈，逐字稿与时间轴显示同一输入终态。部分正文仍继续生成带缺口报告，不追加第三次付费识别。
+  status: implemented_pending_deploy
+  evidence: 提交 b82617ac。更新 progress、coverage、transcript_final、analysis 与直播详情/处理进度；同步 OpenAPI 枚举和生成 TypeScript 类型；新增 ADR-259、终态与证据回归。无数据库迁移、提示词、模型、供应商、任务状态机、录制、费用或历史版本改写。
+  checks:
+    - backend 定向测试 test_asr_empty_recovery、test_live_closeout、test_analysis_progress_status、test_task_outcome、test_live_health、test_final_transcript_input、test_whole_session_slots、test_openapi_contract 共 38 项通过；新增空响应与失败恢复差异、仍可推进文字任务、准备整场任务、无正文终态及终态规划不再抛错。
+    - 一次性本机内存 PG17、随机端口与自动删除容器内，alembic head、队列结构和运行角色校验通过，tests/integration/test_coverage_db.py 共 3 项通过；核验已验证静音不计转写覆盖、读取进度与冻结口径一致、两次空恢复保留 ASR_MISSING。
+    - Web 直播相关 12 个测试文件共 249 项通过；pnpm build、TypeScript strict、改动文件 ESLint/Prettier、pnpm api:check 均退出 0，覆盖 0% 转写、无进行中动画、总结无任务链接、时间轴与逐字稿终态文案。
+    - Ruff lint/format、四个改动源码文件 mypy、OpenAPI 3.1.1 官方校验及 validate_runtime_contracts.py 通过；git diff --check 通过。全量非集成后端回归为 1439 通过、22 失败，失败均位于本次未改动的沙箱本机套接字、既有提示词断言和 live_read 旧 mock 路径；本次相关 38 项与 PG17 3 项均通过。
+  remaining: 代码、生成类型、离线回归与临时 PG17 已验收；尚未部署或对登录后的截图场次做真实页面复核。后续部署时仍须先执行只读录制保护门禁，并仅更新必要服务。
+  rollback: 恢复提交 b82617ac 前的进度投影与页面终态枚举即可；无数据库迁移，已保存原稿、分片、任务、费用、时间轴与报告不改写。
 live_timeline_empty_state_cadence_251_255:
   scope: M1-04、ADR-251/255。直播中尚无时间轴时，空状态说明约每 3～5 分钟生成一次主题更新；每 30 秒仅作为前端补读已发布数据的周期，不再描述成时间轴生成周期。
   status: deployed
