@@ -97,7 +97,18 @@ def test_summary_scope_uses_registered_step_fields() -> None:
             "semantic_inputs": {"code": "PT-010", "page": 17, "assemble_from": "parent"}
         },
     )
+    final_timeline = Task(
+        kind="live.summary",
+        input_manifest={
+            "semantic_inputs": {
+                "code": "PT-004",
+                "page": 0,
+                "assemble_timeline": "final-v1",
+            }
+        },
+    )
     assert task_scope(rebuild) == "重建窗口 #4"
+    assert task_scope(final_timeline) == "整场 · 最终大主题时间轴"
     assert task_scope(chapter) == "第 2 页 · 分章"
     assert task_scope(branch) == "第 2 页 · 分章片段"
     assert task_scope(edition) == "整场 · 补充"

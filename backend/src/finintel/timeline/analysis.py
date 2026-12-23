@@ -33,7 +33,13 @@ from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerEx
 
 from . import edition
 from .delta import Batch, TimelineOperationError
-from .final_store import current, needs_final_timeline, publish_report, rebuild_timeline
+from .final_store import (
+    current,
+    needs_final_timeline,
+    publish_report,
+    rebuild_timeline,
+    rebuild_timeline_entries,
+)
 from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
@@ -61,6 +67,17 @@ from .transcript_final import (
 from .trigger import covers_increment
 
 KIND = "live.analysis"
+_ACTIVE_TASK_STATES = frozenset(
+    {
+        "PENDING",
+        "QUEUED",
+        "RUNNING",
+        "WAITING_DEPENDENCY",
+        "WAITING_BUDGET",
+        "WAITING_AUTH",
+        "RETRY_WAITING",
+    }
+)
 
 
 def _version_ids(value: object) -> tuple[UUID, UUID, UUID] | None:
@@ -438,6 +455,20 @@ class AnalysisHandler:
                 )
                 else {}
             )
+            rebuild_needed = await needs_final_timeline(db, content)
+        final_timeline_job = replace(
+            draft("PT-004", frozen.digest, 0, base),
+            node_id="final_timeline",
+            external_side_effects=False,
+            semantic_inputs={
+                "session_id": str(session),
+                "code": "PT-004",
+                "digest": frozen.digest,
+                "page": 0,
+                "base": str(base) if base else None,
+                "assemble_timeline": "final-v1",
+            },
+        )
         structured = edition.MARKER in frozen.summary.task.body
 
         def synthesize(
@@ -498,22 +529,42 @@ class AnalysisHandler:
                 source_runs.append(prior.result_manifest["run_id"])
                 finals.append(prior.result_manifest["output"])
                 continue
+            # 最终时间轴只依赖已经校验的 PT-004 分窗，不等待 PT-010 报告。
+            # 先发布大主题版本，再创建耗时的整场总结与详述任务。
+            if rebuild_needed:
+                assembly_spec = final_timeline_job.semantic_inputs
+                if expected is not None and expected.get("assemble_timeline"):
+                    if expected != assembly_spec:
+                        return None
+                    return Plan(
+                        final_timeline_job,
+                        frozen.rebuild,
+                        content,
+                        frozen=frozen,
+                        finals=tuple(finals),
+                        base=base,
+                        source_runs=tuple(source_runs),
+                    )
+                previous = tasks.get(final_timeline_job.idempotency_key())
+                if previous is None or str(previous.state) in _ACTIVE_TASK_STATES:
+                    return Plan(
+                        final_timeline_job,
+                        frozen.rebuild,
+                        content,
+                        frozen=frozen,
+                        finals=tuple(finals),
+                        base=base,
+                        source_runs=tuple(source_runs),
+                    )
+                if previous.state != TaskState.SUCCESS:
+                    return None
             if len(finals) == len(pages) and len(pages) > 1 and structured:
                 leaves = jobs[len(pages) : len(pages) * 2]
-                active_states = {
-                    "PENDING",
-                    "QUEUED",
-                    "RUNNING",
-                    "WAITING_DEPENDENCY",
-                    "WAITING_BUDGET",
-                    "WAITING_AUTH",
-                    "RETRY_WAITING",
-                }
                 active = sum(
                     1
                     for leaf in leaves
                     if (prior := tasks.get(leaf.idempotency_key())) is not None
-                    and str(prior.state) in active_states
+                    and str(prior.state) in _ACTIVE_TASK_STATES
                 )
                 if expected is not None:
                     for index, leaf in enumerate(leaves):
@@ -655,6 +706,37 @@ class AnalysisHandler:
 
         return ExecutionOutcome(TaskState.SUCCESS, {}, publish=promote)
 
+    def assemble_final_timeline(self, plan: Plan, context: ExecutionContext) -> ExecutionOutcome:
+        session = UUID(plan.draft.scope_key)
+
+        async def promote(db: AsyncSession, task: Task) -> dict[str, object]:
+            if (
+                task.content_id != plan.content
+                or task.input_manifest != context.manifest
+                or not plan.frozen
+                or not plan.source_runs
+                or await self.allowed(db, session, True, lock=True) != plan.content
+            ):
+                raise ValueError("最终时间轴汇编范围已失效")
+            if await ready_coverage(db, session, lock=True) != plan.frozen.coverage:
+                raise ValueError("最终时间轴覆盖已变化")
+            entries = tuple(entry for page in plan.finals for entry in page["entries"])
+            version = await rebuild_timeline_entries(
+                db,
+                plan.frozen.coverage,
+                entries,
+                UUID(plan.source_runs[-1]),
+            )
+            if not version:
+                raise ValueError("无法发布最终时间轴")
+            return {
+                "result_version_ids": [str(version)],
+                "timeline_version_id": str(version),
+                "source_runs": list(plan.source_runs),
+            }
+
+        return ExecutionOutcome(TaskState.SUCCESS, {}, publish=promote)
+
     def republish(self, plan: Plan, context: ExecutionContext) -> ExecutionOutcome:
         report = plan.reproject
         assert report
@@ -760,6 +842,8 @@ class AnalysisHandler:
                 return self.republish(plan, context)
             if "timeline_rebuild" in plan.draft.semantic_inputs:
                 return self.rebuild_published(plan, context)
+            if "assemble_timeline" in plan.draft.semantic_inputs:
+                return self.assemble_final_timeline(plan, context)
             request = await plan.request(self.stack, context, self.pilot)
             run: UUID | None = None
             if "excerpt_after" in plan.draft.semantic_inputs:

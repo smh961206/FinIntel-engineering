@@ -386,6 +386,16 @@ async def automatic_report(
                 reply = page
                 await execute(False)
                 assert (await client.get(path)).status_code == 204
+            # 最终分窗完成后立即发布大主题时间轴，整场总结仍未开始。
+            assembled = None
+            if topics:
+                await execute(False)
+                assembled = await client.get(path.replace("live-summary", "timeline"))
+                assert assembled.status_code == 200
+                assert [entry["heading"] for entry in assembled.json()["entries"]] == [
+                    entry["heading"] for page in finals for entry in page["entries"]
+                ]
+                assert (await client.get(path)).status_code == 204
             if truncate:
                 cut = True
                 await execute(False)
@@ -442,7 +452,9 @@ async def automatic_report(
                         assert updated.parent_version_id == old_id
                         assert updated.payload["view"] == first
                 assert not await handler.scan(worker.runtime, live=False, selected=session)
-                assert len(calls) == count + len(finals) + 4
+                assert set(calls) == {"deepseek-flash", "deepseek-v4-pro"}
+                assert calls.count("deepseek-flash") == count + len(finals)
+                assert calls.count("deepseek-v4-pro") >= 4
                 assert (await client.get(path)).status_code == 200
                 from finintel.timeline.progress import read_progress
 
@@ -451,6 +463,7 @@ async def automatic_report(
                     assert progress.timeline_bps == 10000
                     assert progress.transcript_bps == 10000
                 timeline = (await client.get(path.replace("live-summary", "timeline"))).json()
+                assert timeline["version_id"] == assembled.json()["version_id"]
                 assert [e["heading"] for e in timeline["entries"]] == [
                     e["heading"] for e in finals[0]["entries"]
                 ]
@@ -528,6 +541,12 @@ async def automatic_report(
                 *(["要点｜要点说明"] if len(coverage.lines) > 3 else []),
                 "详述｜谈话｜条件",
             ]
+            if assembled is not None:
+                final_timeline = (await client.get(path.replace("live-summary", "timeline"))).json()
+                assert final_timeline["version_id"] == assembled.json()["version_id"]
+                assert [entry["heading"] for entry in final_timeline["entries"]] == [
+                    entry["heading"] for page in finals for entry in page["entries"]
+                ]
             async with database.session() as db:
                 doc, head = await current(db, session, coverage.content_id)
                 assert doc

@@ -164,6 +164,8 @@ def summary_scope(data: dict[str, object]) -> str | None:
     code = data.get("code")
     page = _number(data.get("page"))
     edition = data.get("edition")
+    if code == "PT-004" and isinstance(data.get("assemble_timeline"), str):
+        return "整场 · 最终大主题时间轴"
     if code == "PT-004" and page is not None:
         return f"重建窗口 #{page}"
     if code != "PT-010" or page is None:

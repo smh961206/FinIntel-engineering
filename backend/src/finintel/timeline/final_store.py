@@ -1,5 +1,6 @@
 """逐字稿报告的当前版本、引用及搜索投影。"""
 
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from finintel.db.models import (
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .coverage import Coverage
 from .delta import Batch
 from .persistence import publish
 from .report_index import segment
@@ -188,12 +190,28 @@ async def needs_final_timeline(db: AsyncSession, content_id: UUID) -> bool:
     )
 
 
-async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID) -> UUID | None:
-    """只替换活跃的机器时间轴。历史键通过相同原始锚点映射至闭合主题。"""
-    coverage = result.coverage
+async def rebuild_timeline_entries(
+    db: AsyncSession,
+    coverage: Coverage,
+    timeline: Sequence[dict[str, Any]],
+    run_id: UUID,
+) -> UUID | None:
+    """按冻结覆盖和最终分窗结果替换机器时间轴；已重建时返回现有版本。"""
     head = await current_timeline(db, coverage.content_id, lock=True)
     if not head or head.origin == "human" or head.schema_version != "timeline-live-v1":
         return None
+    headings = tuple(
+        await db.scalars(
+            select(TimelineEntry.heading).where(TimelineEntry.timeline_version_id == head.id)
+        )
+    )
+    if not timeline_needs_final(
+        head.payload.get("continuity_notes"),
+        headings,
+        origin=head.origin,
+        schema=head.schema_version,
+    ):
+        return head.id
     fence = await db.scalar(
         select(RecordingRun.fence)
         .where(RecordingRun.session_id == coverage.session_id)
@@ -201,9 +219,7 @@ async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID)
         .limit(1)
     )
     ids = tuple(line.anchor_id for line in coverage.lines)
-    if not fence or [ref for e in result.timeline for ref in e["anchor_refs"]] != list(
-        map(str, ids)
-    ):
+    if not fence or [ref for e in timeline for ref in e["anchor_refs"]] != list(map(str, ids)):
         raise ValueError("整场时间轴输入不完整")
     inputs = await read_inputs(db, coverage.content_id, set(ids))
     batch = Batch(
@@ -216,7 +232,7 @@ async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID)
             "base_version_ref": str(head.id),
             "operations": [
                 {"op": "APPEND", "local_key": str(i), "entry": closed_timeline_entry(e)}
-                for i, e in enumerate(result.timeline)
+                for i, e in enumerate(timeline)
             ],
             "continuity_notes": [REBUILD_NOTE],
         },
@@ -224,3 +240,8 @@ async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID)
     return await publish(
         db, batch, coverage.content_id, simulated=False, agent_run_id=run_id, final_rebuild=True
     )
+
+
+async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID) -> UUID | None:
+    """只替换活跃的机器时间轴。历史键通过相同原始锚点映射至闭合主题。"""
+    return await rebuild_timeline_entries(db, result.coverage, result.timeline, run_id)
