@@ -56,9 +56,18 @@ def _gap_view(
     return gaps, len(missing)
 
 
-def summary_status(
-    view: LiveAnalysisProgress, state: str, reason: str | None, code: str | None
-) -> None:
+_SUMMARY_ACTIVE_STATES = (
+    "PENDING",
+    "QUEUED",
+    "RUNNING",
+    "WAITING_AUTH",
+    "WAITING_BUDGET",
+    "RETRY_WAITING",
+    "WAITING_DEPENDENCY",
+)
+
+
+def summary_status(view: LiveAnalysisProgress, state: str, reason: str | None) -> None:
     if state == "FAILED":
         view.summary_state = "FAILED"
         view.summary_message = {
@@ -79,9 +88,60 @@ def summary_status(
         }.get(state, "等待前序任务完成。")
     else:
         view.summary_state = "PROCESSING"
-        view.summary_message = (
-            "正在重建整场主题…" if code == "PT-004" else "正在生成分章和整场总结…"
+        view.summary_message = "正在生成分章和整场总结…"
+
+
+async def _summary_task(db: AsyncSession, content: UUID) -> tuple[UUID, str, str | None] | None:
+    """只读取整场总结阶段；最终时间轴沿用的 live.summary kind 不属于该状态。"""
+    conditions = (
+        Task.content_id == content,
+        Task.kind == "live.summary",
+        func.coalesce(Task.input_manifest["semantic_inputs"]["code"].astext, "") != "PT-004",
+    )
+    order = (Task.created_at.desc(), Task.id.desc())
+    # 并行的分章任务可能一成一败。只要还有活跃任务，就展示处理中；
+    # 不按最新创建的那一条终态来回跳成失败或等待汇编。
+    active = (
+        await db.execute(
+            select(Task.id, Task.state, Task.control_reason)
+            .where(*conditions, Task.state.in_(_SUMMARY_ACTIVE_STATES))
+            .order_by(*order)
+            .limit(1)
         )
+    ).first()
+    if active:
+        return active[0], active[1], active[2]
+    return (
+        await db.execute(
+            select(Task.id, Task.state, Task.control_reason)
+            .where(*conditions)
+            .order_by(*order)
+            .limit(1)
+        )
+    ).first()
+
+
+def _apply_summary_task(
+    view: LiveAnalysisProgress,
+    latest: tuple[UUID, str, str | None],
+    published: bool,
+) -> None:
+    view.task_id = latest[0]
+    state = latest[1]
+    if state in ("SUCCESS", "PARTIAL_SUCCESS") and published:
+        view.summary_state = "READY"
+        view.summary_message = (
+            "整场总结已生成，覆盖范围见缺失说明。"
+            if state == "PARTIAL_SUCCESS"
+            else "整场总结已生成。"
+        )
+    elif state in ("SUCCESS", "PARTIAL_SUCCESS"):
+        # 分章/详述任务成功不等于整场报告已发布。保持等待状态，
+        # 避免把两次计划之间的汇编间隙误报为仍在调用模型。
+        view.summary_state = "WAITING"
+        view.summary_message = "分章结果已保存，正在等待整场汇编与发布。"
+    else:
+        summary_status(view, state, latest[2])
 
 
 async def closeout_wait(
@@ -211,36 +271,22 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         timeline_gaps=timeline_gaps,
         timeline_gap_count=timeline_gap_count,
     )
-    latest = (
-        await db.execute(
-            select(
-                Task.id,
-                Task.state,
-                Task.control_reason,
-                Task.input_manifest["semantic_inputs"]["code"].astext,
-            )
-            .where(Task.content_id == content, Task.kind == "live.summary")
-            .order_by(Task.created_at.desc(), Task.id.desc())
-            .limit(1)
-        )
-    ).first()
-    if latest:
-        view.task_id = latest[0]
-        summary_status(view, latest[1], latest[2], latest[3])
-        if latest[1] in ("SUCCESS", "PARTIAL_SUCCESS") and await db.scalar(
+    published = bool(
+        await db.scalar(
             select(Document.id).where(
                 Document.content_id == content,
                 Document.kind == "report",
                 Document.state == "active",
                 Document.current_version_id.is_not(None),
             )
-        ):
-            view.summary_state = "READY"
-            view.summary_message = (
-                "整场总结已生成，覆盖范围见缺失说明。"
-                if latest[1] == "PARTIAL_SUCCESS"
-                else "整场总结已生成。"
-            )
+        )
+    )
+    latest = await _summary_task(db, content)
+    if latest:
+        _apply_summary_task(view, latest, published)
+    elif published:
+        view.summary_state = "READY"
+        view.summary_message = "整场总结已生成。"
     elif await authorized_session(db, content, "summary") == session:
         view.summary_state = "WAITING"
         view.summary_message = (

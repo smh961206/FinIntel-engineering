@@ -1,0 +1,68 @@
+import asyncio
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.dialects import postgresql
+
+from finintel.timeline.progress import (
+    LiveAnalysisProgress,
+    _apply_summary_task,
+    _summary_task,
+)
+
+
+def _progress() -> LiveAnalysisProgress:
+    return LiveAnalysisProgress(
+        audio_bps=None,
+        transcript_bps=None,
+        correction_bps=None,
+        timeline_bps=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("state", "published", "expected", "message"),
+    [
+        ("RUNNING", False, "PROCESSING", "正在生成分章和整场总结…"),
+        ("RUNNING", True, "PROCESSING", "正在生成分章和整场总结…"),
+        ("WAITING_BUDGET", False, "WAITING", "等待可用预算。"),
+        ("SUCCESS", False, "WAITING", "分章结果已保存，正在等待整场汇编与发布。"),
+        ("PARTIAL_SUCCESS", True, "READY", "整场总结已生成，覆盖范围见缺失说明。"),
+        ("SUCCESS", True, "READY", "整场总结已生成。"),
+        ("CANCELLED", False, "CANCELLED", "总结任务已取消。"),
+    ],
+)
+def test_summary_state_distinguishes_active_work_from_assembled_report(
+    state: str, published: bool, expected: str, message: str
+) -> None:
+    view = _progress()
+    task_id = uuid4()
+
+    _apply_summary_task(view, (task_id, state, None), published)
+
+    assert view.task_id == task_id
+    assert view.summary_state == expected
+    assert view.summary_message == message
+    assert "重建整场主题" not in view.summary_message
+
+
+def test_summary_task_query_excludes_final_timeline_and_prefers_active_work() -> None:
+    active = (uuid4(), "RUNNING", None)
+
+    class Result:
+        def first(self):
+            return active
+
+    db = AsyncMock()
+    db.execute.return_value = Result()
+
+    assert asyncio.run(_summary_task(db, uuid4())) == active
+    assert db.execute.await_count == 1
+    statement = db.execute.await_args.args[0]
+    sql = str(
+        statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    )
+    assert "live.summary" in sql
+    assert "!= 'PT-004'" in sql
+    assert "tasks.state IN" in sql
