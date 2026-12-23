@@ -1,4 +1,15 @@
 version: '2.25'
+ui_refinements_6414ec69:
+  scope: 用户以五张截图反馈界面调整：单个重点专题不显示序号；处理进度去掉覆盖率缺失区间；调用账单和提示词执行日志首行只留标题、次行显示类型和主播、再附短编号；任务列表分组与平铺行补充短编号。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 6414ec69。发布目录 data/releases/web-6414ec69。仅切换 Web 静态目录，Web 由 fdfea0c7921f 换为 da672ec389b9；API、Worker、Collector、Scheduler、auth-egress、DB 实例与启动时间未变。
+  checks:
+    - apps/web 下 pnpm typecheck、pnpm lint、改动文件 Prettier 检查退出 0。Ruff 检查 test_external_services_browser.py、test_prompts_browser.py、test_tasks_browser.py 退出 0。
+    - pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 覆盖 LiveSummary、TaskReference、BillingPage、PromptsPage、TasksPage、LivePage，6 文件 114 项通过。调整任务行短 ID 位置后，TasksPage 与 TaskReference 2 文件 40 项复跑通过，pnpm typecheck 退出 0。
+    - bash apps/web/scripts/check_ui.sh 十二组合成 Chrome 回归全部通过，退出 0。tasks_browser 在 1440、1280、1024、768、390、320 像素核对短 ID 可见、完整编号悬停和行高，未截断处理时间范围；external_services_browser 与 prompts_browser 核对任务列新层级。
+    - 发布前、更新前和部署后只读门禁均为无受保护对象，未使用申明辉豁免。Vite 从 6414ec69 构建到发布目录，只读 Compose 对比确认仅替换 Web 静态目录，仍在原 nginx 配置下。
+    - 仅以 --no-deps --no-build --pull never --wait --wait-timeout 90 重建 web，退出 0。七服务健康且重启次数为 0；API 健康返回 schema ok:m103_0002，首页及 70 份构建资源与发布包逐字节一致。
+  remaining: 本次只修改并发布 Web，无数据库迁移，无 API、Worker 或 Collector 变更。登录后实页验收待用户本地刷新核验。回滚使用 data/releases/web-6414ec69/web.prior.json 恢复 workspace-b88d919b 的 Web 静态挂载。
 workspace_release_b88d919b:
   scope: 用户要求提交并部署工作区代码。功能提交 efd0f77e 纳入版本历史入口、提示词保存与放弃修改、任务链接和调用记录展示、任务类型分组筛选及全部缺失区间；发布快照同时包含前置提交 150feb4d 的关场缺口修正。
   status: deployed_pending_live_acceptance
