@@ -1,4 +1,48 @@
 version: '2.25'
+summary_latency_cost_review_20261223:
+  scope: 用户要求缩短下播总结等待并节省费用，同时保持现有总结内容、引用核验和阅读体验。
+  status: in_progress
+  evidence: 只读核算 2026-12-23 李大霄场次 e00d2405。下播 04:51:54Z；27 个总结节点从 04:54 至 05:22 串行执行，首份报告尚未发布。22 次 PT-010 模型调用累计返回耗时约 228 秒，但首尾跨度 27 分 20 秒，主要时间耗在每次调用之间的接续空档。
+  cost:
+    - 全链路已入账约 1.93148280 元，其中识别 0.39021780、实时时间轴 PT-003 0.40610000、校对 PT-025 0.42174200、阅读布局 PT-026 0.12731000、最终时间轴 PT-004 0.11648600。
+    - PT-010 已入账 0.45818400 元。16 次有效调用 0.27980600 元；6 次达到 2500 输出 Token 上限后截断，已结算 0.17837800 元且不会自动重发，另有 1 次领域校验失败结算 0.01606800 元，浪费约占 PT-010 已入账的 42%。
+  experiment: 尝试让总结扫描跳过 Scheduler 已承担的等待任务释放，并把接续轮询从 30 秒降为 3 秒，提交 82f651ae。实际部署后 Worker 连续扫描占满且健康检查超时 90 秒，已立即仅回滚 Worker 至 detail-ce6dc382 的健康快照 ac6f2096f9af，并以 7d844340 撤销代码。当前七服务健康，线上调度行为未改变。
+  next:
+    - 对独立分章节点启用有界并行并保留同一预算、预留和未知费用门禁，目标把模型累计约 4 分钟以外的 23 分钟空等压低；需要先定位总结扫描单次约 30 秒的数据库热点并加回归。
+    - 针对 PT-010 的 2500 Token 截断，用隔离评测比较按窗口预估拆分子节点与仅提高总结输出上限两种方案，选择总实付更低且不降低详述深度的一种。
+    - 保持历史报告、引用回查、冻结版本与预算等待不变；不采用低质量摘录替代或关闭付费核验。
+live_task_stages_230:
+  scope: ADR-230。直播处理按提示词工程五个模板加直播转写统一为六类任务：直播转写、逐字稿校对、语义分段、实时主题时间轴、最终时间轴、下播整场总结；处理进度、任务中心、任务详情、提示词执行日志和调用记录共用阶段名称与筛选。
+  status: implemented_pending_deploy
+  evidence: 工作区新增 task_stages 归类模块和测试，修改后端任务、账单、追踪与进度接口，更新 OpenAPI 及生成的 TS 类型，重构处理进度弹窗和紧凑覆盖率卡片；新增 ADR-230。未提交、未部署，真实直播页面未验收。
+  checks:
+    - backend Ruff、格式与 mypy 覆盖 task_stages.py、live_health.py、runtime/service.py、runtime/models.py、ai/prompt_admin.py、ai/service_admin.py、runtime/task_trace.py、trace_models.py、timeline/progress.py 及对应测试，退出 0。
+    - pytest 覆盖 test_task_stages.py、test_live_health.py、test_search_filters.py、test_live_closeout.py、test_final_timeline_page.py、test_final_timeline_rebuild.py、test_task_context.py、test_recording_read.py、test_timeline_delta.py、test_progress_gaps.py，共 119 项通过；test_openapi_contract.py 6 项通过。
+    - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。一次性 PG17 的 tests/integration/test_external_service_admin.py 1 项通过，确认 task_stage 字段输出与既有调用筛选未回归。
+    - apps/web 下改动文件 ESLint 与 Prettier 通过；vitest 的 TasksPage 与 taskStagePresentation 共 40 项、BillingPage 2 项、LivePage 处理进度 6 项通过。全量 typecheck 受并行未提交 App.test.tsx 既有类型错误影响，本项修改文件未出现在错误中。
+    - 验证覆盖六阶段顺序、PT-004 最终时间轴与 PT-010 下播整场总结分离、跨阶段失败不互相恢复、总结状态并入同一卡片、失败分片默认三条可展开收起。以上为合成数据与离线测试，不代表登录后实页视觉验收。
+  remaining: 未部署 API 或 Web，无数据库迁移；历史任务 kind、幂等键、账单与已发布结果未改写。部署前需重新检查录制保护门禁并只更新受影响服务；登录后需实页核验 840px 宽弹窗、390/320px 窄屏、浅色/深色及自动刷新。回滚恢复前后端文件即可，新字段为可空只读兼容字段。
+billing_usage_overview_225:
+  scope: ADR-225。系统设置内的「调用账单」改称「用量与费用」，总览新增本月调用费用卡片并进入现有 `/settings/billing` 明细页；不调整导航层级、费用口径或 API。
+  status: implemented_pending_deploy
+  evidence: 工作区已修改 Web 文案、总览卡片、相关测试、设计说明并新增 ADR-225。未提交、未部署，生产费用展示未核验。
+  checks:
+    - apps/web 下 pnpm lint、pnpm typecheck 退出 0；本次 TypeScript 文件 Prettier 检查通过，Ruff 检查本次浏览器脚本通过。
+    - App.test.tsx 37 项、BillingPage.test.tsx 2 项通过；SettingsPage、ExternalServicesPage、TasksPage 测试通过。覆盖本月金额与口径说明、明细链接、进入设置分区后的选中态和原账单筛选分页。
+    - 合成 Chrome 的 live_ai_browser、loading_browser、control_styles、tasks_browser、task_detail_browser、glossary_browser、external_services_browser、read_feedback、web_optimizations、date_range、prompts_browser 通过；修正总览夹具覆盖顺序后，test_overview.py 在 320、390、768、1440 的直播与空态共 8 场景通过，退出 0。目视核对 1440、390、320 截图，无横向溢出。
+    - 当次全量 Vitest 为 470 项通过、6 项失败，失败都在并行在途的 LiveWorkbench 与 transcriptGroups 文件，本项未修改这些文件；未将全量套件记为通过。
+  remaining: 仅 Web 改动，无数据库迁移、API、Worker 或 Collector 变更。尚未提交或部署，登录后实页验收未做；回滚恢复原文案并移除总览卡片即可。
+timeline_live_pacing_226:
+  scope: ADR-226，M1-04、M1-07。实时主题时间轴改为同一连续分部累计 3～5 分钟再更新，直播中不足 3 分钟等待，下播允许短尾窗，单窗最多 50 个锚点；最终时间轴按约 3～5 分钟体量的大主题归并，断流分组内也允许拆成多个大主题；PT-003、PT-004 提示词升至 v1.1.0。
+  status: implemented_pending_deploy
+  evidence: 提交 d5212f91 修改 backend/src/finintel/timeline/live_window.py、transcript_final.py、prompts/tasks/pt-003.md、pt-004.md、prompts/manifest.yaml，并新增 backend/tests/test_live_window_policy.py 与 ADR-226。未部署，生产提示词版本未被改写。
+  checks:
+    - backend/.venv/bin/ruff check 与 ruff format --check 覆盖 live_window.py、transcript_final.py、test_live_window_policy.py、test_final_timeline_page.py、tests/integration/test_timeline_trigger.py，退出 0；mypy 覆盖 live_window.py 与 transcript_final.py，退出 0。
+    - backend/.venv/bin/python -m pytest -q --tb=short 覆盖 test_live_window_policy.py、test_final_timeline_page.py、test_final_timeline_rebuild.py、test_analysis_review.py、test_ai_prompts.py、test_summary_stages.py、test_transcript_prompt_examples.py、test_timeline_delta.py、test_timeline_trigger_inputs.py、test_window_inputs.py、test_chapter_recovery.py、test_timeline_excerpt_recovery.py，59 项通过，退出 0。
+    - backend/.venv/bin/python scripts/validate_ai_contracts.py 与 scripts/validate_runtime_contracts.py 退出 0；离线语义样本仅做 Schema 检查，不代表真实模型质量。
+    - FININTEL_M004_TARGET='tests/integration/test_timeline.py tests/integration/test_timeline_trigger.py tests/integration/test_local_transcript.py' bash scripts/test_m0_04.sh 在一次性 PG17 上 2 项通过、1 项跳过（需要本地授权样本），退出 0。
+    - FININTEL_M004_TARGET='tests/integration/test_transcript_final.py tests/integration/test_analysis_pipeline.py::test_analysis_pipeline tests/integration/test_analysis_pipeline.py::test_resume_truncated_summary' bash scripts/test_m0_04.sh 在一次性 PG17 上 4 项通过，退出 0。
+  remaining: 未更新生产 Worker、未发布 PT-003/PT-004 新提示词版本，未做真实模型对 3～5 分钟窗口与大主题归并的质量、费用和时延评测。启用前须重新检查录制保护门禁，并按提示词评审与授权流程发布；跨页的同一主线仍会在 32 行分页边界分别成条。
 pt010_detail_depth_227:
   scope: ADR-227。用户反馈直播总结的编号详述每节只有一句、内容过少。PT-010 源模板升级为 v1.2.5；旧正式已发布模板的 Worker 运行时兜底也要求常规详述展开过程、依据与条件。
   status: deployed_pending_live_acceptance
@@ -6978,6 +7022,26 @@ tasks:
       status: in_progress
       scope: B 站 cf384e91 已验证 38 片、193 句，其中 186 句首估计、7 邻词定位。另取 17 句听辨 P95 约 0.8 秒。已部署 API 和 Web，新增外部费用 0。下一场实时增量待验。
       evidence: [docs/development/M1-04-alignment.md]
+    reading_alignment_228:
+      status: mock_only
+      scope: ADR-228。逐字稿段头去掉分片入口；片头、首句和同片后句优先定位可信发声锚点，无锚点保留真实分片起点且不倒退。
+      evidence:
+        - docs/adr/ADR-228.md
+        - apps/web/src/pages/live/transcriptGroups.test.ts
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - backend/tests/test_speech_timing.py
+      checks: >-
+        apps/web 下 pnpm exec vitest run src/pages/live/transcriptGroups.test.ts
+        src/pages/live/LiveWorkbench.test.tsx src/pages/live/Playback.archiveHls.test.tsx
+        --maxWorkers=1 共 96 项通过；backend 下 pytest test_speech_timing、test_local_alignment、
+        test_transcription_recording、test_deepseek_asr 共 19 项及 OpenAPI 契约 6 项通过；
+        Ruff、mypy、ESLint、Prettier 和 Vite 构建通过。合成媒体断言扣除回放原点后的
+        video.currentTime 与段头、首句和同片后句所选发声锚点一致。
+      remaining: >-
+        未部署，未接入真实直播做新的听辨；时间轴、任务和处理进度仍按真实分片起点定位，
+        无可靠停顿锚点的句子不承诺精确句首。工作区全量 tsc 受并行未提交文件现有类型错误影响，
+        本次修改文件未出现在错误列表中；直播页整组 234 项中 1 项慢加载用例超过默认 1 秒查找窗口，
+        定向相关 96 项全部通过。无数据库迁移，回滚恢复 Web 与 API 对应文件。
     detail_task_status:
       status: mock_only
       scope: 详情页头移除全部 AI 提示。逐字稿与时间轴按 task_groups 展示任务状态和详情链接，实测超过 90 秒显示本场延迟。总结保留独立进度、缺失范围及任务入口。列表和录制诊断不变。
