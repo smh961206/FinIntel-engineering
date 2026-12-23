@@ -132,7 +132,8 @@ function hasProcessingError(session: ApiSchemas["LiveSession"]) {
     !!session.task_groups?.some(
       (group) => group.state === "FAILED" || group.state === "PARTIAL_SUCCESS",
     ) ||
-    session.analysis_progress?.summary_state === "FAILED"
+    session.analysis_progress?.summary_state === "FAILED" ||
+    session.analysis_progress?.summary_state === "PARTIAL"
   );
 }
 
@@ -498,6 +499,7 @@ function StageCard({
 
 function summaryBadge(progress: Progress) {
   if (progress.summary_state === "FAILED") return { label: "失败", tone: "danger" as const };
+  if (progress.summary_state === "PARTIAL") return { label: "部分完成", tone: "warning" as const };
   if (progress.summary_state === "READY") return { label: "已生成", tone: "success" as const };
   if (progress.summary_state === "CANCELLED") return { label: "已取消", tone: "neutral" as const };
   if (summaryBusy(progress))
@@ -637,13 +639,17 @@ function ProcessingOverview({
 
 export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"] }) {
   const rawRows = session.stage_health;
-  const rows = [...(rawRows ?? [])].sort(
-    (left, right) => stageRank(left.kind) - stageRank(right.kind),
-  );
+  const progress = session.analysis_progress;
+  const rows = [...(rawRows ?? [])]
+    .sort((left, right) => stageRank(left.kind) - stageRank(right.kind))
+    .map((row) =>
+      row.kind === "live.summary" && progress?.summary_state === "PARTIAL"
+        ? { ...row, state: "PARTIAL_SUCCESS" as const }
+        : row,
+    );
   const error = hasProcessingError(session);
   const errorKey = processingErrorKey(session);
   const delay = liveDelay(session);
-  const progress = session.analysis_progress;
   const active = sessionTasksActive(session);
   const [seenError, setSeenError] = useState(() => seenProcessingError(session.id, errorKey));
   useEffect(() => {

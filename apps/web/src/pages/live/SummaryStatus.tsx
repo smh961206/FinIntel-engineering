@@ -8,6 +8,7 @@ const titles = {
   NONE: "暂无下播整场总结",
   WAITING: "等待生成下播整场总结",
   PROCESSING: "正在生成下播整场总结",
+  PARTIAL: "下播整场总结已生成，但覆盖不完整",
   FAILED: "下播整场总结生成失败",
   CANCELLED: "下播整场总结已取消",
   READY: "正在读取已发布的下播整场总结",

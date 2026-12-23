@@ -22,24 +22,35 @@ def _progress() -> LiveAnalysisProgress:
 
 
 @pytest.mark.parametrize(
-    ("state", "published", "expected", "message"),
+    ("state", "published_partial", "expected", "message"),
     [
+        ("RUNNING", None, "PROCESSING", "正在生成分章和整场总结…"),
         ("RUNNING", False, "PROCESSING", "正在生成分章和整场总结…"),
-        ("RUNNING", True, "PROCESSING", "正在生成分章和整场总结…"),
-        ("WAITING_BUDGET", False, "WAITING", "等待可用预算。"),
-        ("SUCCESS", False, "WAITING", "分章结果已保存，正在等待整场汇编与发布。"),
-        ("PARTIAL_SUCCESS", True, "READY", "整场总结已生成，覆盖范围见缺失说明。"),
-        ("SUCCESS", True, "READY", "整场总结已生成。"),
-        ("CANCELLED", False, "CANCELLED", "总结任务已取消。"),
+        ("WAITING_BUDGET", None, "WAITING", "等待可用预算。"),
+        ("SUCCESS", None, "WAITING", "分章结果已保存，正在等待整场汇编与发布。"),
+        (
+            "PARTIAL_SUCCESS",
+            False,
+            "PARTIAL",
+            "整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。",
+        ),
+        (
+            "SUCCESS",
+            True,
+            "PARTIAL",
+            "整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。",
+        ),
+        ("SUCCESS", False, "READY", "整场总结已生成。"),
+        ("CANCELLED", None, "CANCELLED", "总结任务已取消。"),
     ],
 )
 def test_summary_state_distinguishes_active_work_from_assembled_report(
-    state: str, published: bool, expected: str, message: str
+    state: str, published_partial: bool | None, expected: str, message: str
 ) -> None:
     view = _progress()
     task_id = uuid4()
 
-    _apply_summary_task(view, (task_id, state, None), published)
+    _apply_summary_task(view, (task_id, state, None), published_partial)
 
     assert view.task_id == task_id
     assert view.summary_state == expected

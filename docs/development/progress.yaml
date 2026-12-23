@@ -1,6 +1,6 @@
 version: '2.30'
-lease_lost_agent_run_248:
-  scope: ADR-248。修复通用 Agent 任务租约丢失后，任务已对账或取消但对应 `AgentRun` 仍长期显示 `RUNNING` 的审计状态不一致；不改自动重发、费用、历史评测或“部分完成”语义。
+lease_lost_agent_run_249:
+  scope: ADR-249。修复通用 Agent 任务租约丢失后，任务已对账或取消但对应 `AgentRun` 仍长期显示 `RUNNING` 的审计状态不一致；不改自动重发、费用、历史评测或“部分完成”语义。
   status: verified_pending_deployment
   evidence: 修改 runtime/recovery.py 与集成回归；恢复扫描在副作用状态不属于安全集合时，于同一事务把关联 `RUNNING` AgentRun 关闭为 `UNKNOWN_EXTERNAL` 并写入结束时间。无数据库迁移、API/Web 或供应商变更。
   checks:
