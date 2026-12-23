@@ -243,7 +243,7 @@ async def live_maintenance(
             await analysis.scan(runtime, live=True)
 
         async def final(_: UUID | None) -> None:
-            await analysis.scan(runtime, live=False, release_waiting=False)
+            await analysis.scan(runtime, live=False)
 
         if account_mode:
 
@@ -264,7 +264,7 @@ async def live_maintenance(
                         and not await audio_drained(db, live, completed_manifests)
                     ):
                         return
-                await analysis.scan(runtime, live=False, selected=session, release_waiting=False)
+                await analysis.scan(runtime, live=False, selected=session)
 
             stages["topics"] = account_scanner(runtime, "timeline", topics)
             stages["summary"] = account_scanner(runtime, "summary", summarize)
@@ -279,7 +279,7 @@ async def live_maintenance(
                     interval={
                         "expired-leases": 5,
                         "topics": 15,
-                        "summary": 3,
+                        "summary": 30,
                         "reading-layout": 10,
                     }.get(name, 1),
                 ),
