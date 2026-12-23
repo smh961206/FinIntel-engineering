@@ -1,4 +1,18 @@
 version: '2.31'
+runtime_idle_polling_optimization:
+  scope: 运行维护优化。Procrastinate 在 listen_notify=True 时把兜底队列轮询从 0.2 秒放宽到 1 秒；Outbox 写入事务通过 pg_notify 唤醒 Scheduler，Scheduler 空闲时按 1、2、4、5 秒退避并在有新工作时复位；Collector 的 LivePoll 按最早 next_poll_at 休眠，最长 5 秒，不改账号原有 5 秒探测周期或并发策略。不修改数据库结构、业务状态机、录制协议或供应商调用。
+  status: deployed
+  evidence: 提交 3c7e660c，发布目录 data/releases/polling-idle-3c7e660c-20261223。API、主 Worker、两个批处理 Worker 使用提交源码快照；Scheduler 与 Collector 在上一轮已部署快照上只覆盖 scheduler.py、entrypoints/scheduler.py、db/invariants.py、新增 db/notifications.py 与 collection/live_poll.py，保留其余定制内容。
+  checks:
+    - 新增强制回归 tests/test_runtime_polling.py 8 项通过，覆盖 Collector 最早到期休眠与上下界、Scheduler 空闲退避和工作中复位、PostgreSQL LISTEN 唤醒、事务性 pg_notify 参数及 Worker 1 秒兜底间隔。
+    - backend 全量非集成测试 1420 项直接通过，7 项因沙箱禁止回环或 Unix Socket 绑定失败；经授权重跑该 7 项全部通过，加上修正后的全部新增用例，共 1428 项通过。
+    - 改动文件 Ruff lint、Ruff format --check 与 mypy 全部通过。无数据库迁移。
+    - 发布过程初始门禁 protected=0、exempt=4，豁免仅来自申明辉 B 站活跃直播、LIVE 游标、录制运行与租约；后续各次更新前均复检 protected=0，未影响其他博主。Collector 更新前及最终门禁均为 0，最终 queued_jobs=0、running_task_attempts=0。
+    - 按 api、batch-worker-1、batch-worker-2、worker、scheduler、collector 顺序以 --no-deps --no-build --pull never 单服务重建，未使用整栈命令。最终九个常驻服务均 healthy；受影响六个服务重启次数均为 0。Collector 使用原稳定镜像 finintel-collector:adr145-continuity。
+    - 容器内实际哈希确认 API 与三个 Worker 加载新 Worker/Outbox 代码，Scheduler 加载新监听与退避代码且数据库存在一条 LISTEN finintel_outbox_ready 连接，Collector 加载新 LivePoll；六种轻量手动探针全部返回 ready。
+    - 发布后 Scheduler 多数空闲采样降至约 0.3% 到 0.8%，有真实工作或通知时短暂上升；数据库累计事务提交由优化前约 99 次每秒降至采样窗口约 65 次每秒，下降约 34%。采样期间存在真实 live.summary 任务及外部请求，未把其 CPU 或读取量当作后台轮询收益。
+  remaining: 当前 Collector 的 Playwright/Chromium 仍会随实际平台探测产生明显瞬时 CPU；Worker 的媒体清理、持有项与维护扫描也会按业务需要产生数据库读取。离线账号自适应降频和浏览器上下文复用尚未实施，因为会改变开播发现时限，需要单独确定产品约束。
+  rollback: 重新通过只读门禁后，仅将六个受影响服务恢复到 healthcheck-light-da66c31c-20261223 的对应源码挂载；本次无数据库结构或持久数据变化，pg_notify 与 LISTEN 随代码回滚失效，旧 Scheduler 自动恢复 1 秒轮询。
 runtime_container_healthcheck_library_only:
   scope: 运行维护优化。将 Compose 健康探针改为标准库实现：worker、batch-worker、scheduler 直接校验心跳 JSON，Collector 直接通过 Unix Socket 发送 ready，API 轻量模式复用运行中 /api/v1/health 与连接池；保留原有 --role api 一次性深检查入口，并在健康接口补充恢复标记校验。不修改业务任务、录制、数据库或供应商配置。
   status: deployed
