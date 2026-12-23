@@ -215,6 +215,20 @@ class ASRRequest(FrozenModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class ASRAttemptEvidence(FrozenModel):
+    """一次已结算 ASR 请求的不可变证据；任务内恢复不抹去首次空响应。"""
+
+    role: Literal["initial", "empty_recovery"]
+    preprocessing: Literal["pcm16-v1", "gain-v1"]
+    provider_request_id: str
+    outcome: Literal["text", "empty"]
+    duration_seconds: Decimal
+    usage: ProviderUsage
+    actual_cost: Decimal
+    cost_currency: str
+    audio_quality: dict[str, Any] | None = None
+
+
 class ASRResponse(FrozenModel):
     text: str
     duration_seconds: Decimal
@@ -224,6 +238,7 @@ class ASRResponse(FrozenModel):
     cost_currency: str | None = None
     simulated: bool = False
     audio_quality: dict[str, Any] | None = None
+    attempts: tuple[ASRAttemptEvidence, ...] = ()
 
 
 class OCRRequest(FrozenModel):
@@ -497,6 +512,7 @@ class AgentRunOutcome(FrozenModel):
 
 
 __all__ = [
+    "ASRAttemptEvidence",
     "ASRRequest",
     "ASRResponse",
     "AgentDecision",

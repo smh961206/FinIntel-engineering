@@ -23,6 +23,7 @@ from finintel.config.models import ASRNextLive
 from finintel.db.models import (
     Content,
     Creator,
+    Document,
     DocumentVersion,
     DomainEvent,
     LiveSession,
@@ -128,6 +129,11 @@ def test_real_asr_pipeline(tmp_path: Path) -> None:
     asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48)))
 
 
+def test_real_asr_empty_recovery_pipeline(tmp_path: Path) -> None:
+    """首调空文本自动用增益再识别一次，两份证据和费用同账结算。"""
+    asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48), recover_empty=True))
+
+
 def test_next_asr_pipeline(tmp_path: Path) -> None:
     asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48), pilot=True))
 
@@ -179,7 +185,9 @@ def test_closed_archived_pilot_can_correct_but_cannot_resume_asr() -> None:
     asyncio.run(check())
 
 
-async def _real_asr_pipeline(root: Path, source: bytes, *, pilot: bool = False) -> None:
+async def _real_asr_pipeline(
+    root: Path, source: bytes, *, pilot: bool = False, recover_empty: bool = False
+) -> None:
     database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     calls: list[int] = []
 
@@ -189,11 +197,13 @@ async def _real_asr_pipeline(root: Path, source: bytes, *, pilot: bool = False) 
         start = data.index(b"RIFF")
         samples = struct.unpack_from("<I", data, start + 40)[0] // 2
         calls.append(samples)
+        empty = recover_empty and len(calls) == 1
+        prefix = "recover" if recover_empty else "next" if pilot else "fixture"
         return httpx.Response(
             200,
             json={
-                "request_id": f"{'next' if pilot else 'fixture'}-{len(calls)}",
-                "text": f"第{len(calls)}段",
+                "request_id": f"{prefix}-{len(calls)}",
+                "text": "" if empty else f"第{len(calls)}段",
                 "duration_ms": samples // 16,
             },
         )
@@ -387,27 +397,60 @@ async def _real_asr_pipeline(root: Path, source: bytes, *, pilot: bool = False) 
             docs = (
                 await db.execute(line_query(content).order_by(TranscriptSegment.sequence_no))
             ).all()
-            assert [line.text for line in docs] == ["第1段", "第2段"]
+            assert [line.text for line in docs] == (
+                ["第2段", "第3段"] if recover_empty else ["第1段", "第2段"]
+            )
             assert all(line.anchor_id for line in docs)
             assert (
                 await db.scalar(
                     select(func.count(UsageLedger.id)).where(
                         UsageLedger.provider == "deepseek",
-                        UsageLedger.provider_request_id.in_(("fixture-1", "fixture-2")),
+                        UsageLedger.provider_request_id.in_(
+                            ("recover-2", "recover-3")
+                            if recover_empty
+                            else ("fixture-1", "fixture-2")
+                        ),
                     )
                 )
                 == 2
             )
-            assert (
-                await db.scalar(
-                    select(func.count(DomainEvent.event_id)).where(
+            events = (
+                await db.scalars(
+                    select(DomainEvent).where(
                         DomainEvent.topic == "transcript.segment.created",
                         DomainEvent.payload["content_id"].astext == str(content),
                     )
                 )
-                == 2
-            )
-        assert len(calls) == 2
+            ).all()
+            assert len(events) == 2, [event.payload for event in events]
+            if recover_empty:
+                versions = (
+                    await db.scalars(
+                        select(DocumentVersion)
+                        .join(Document, Document.id == DocumentVersion.document_id)
+                        .where(
+                            Document.content_id == content,
+                            Document.kind == "raw_asr",
+                        )
+                        .order_by(DocumentVersion.created_at, DocumentVersion.id)
+                    )
+                ).all()
+                assert versions[0].payload["text"] == "第2段"
+                assert versions[0].payload["usage"]["requests"] == 2
+                assert [item["role"] for item in versions[0].payload["attempts"]] == [
+                    "initial",
+                    "empty_recovery",
+                ]
+                assert [item["outcome"] for item in versions[0].payload["attempts"]] == [
+                    "empty",
+                    "text",
+                ]
+                ledger = await db.scalar(
+                    select(UsageLedger).where(UsageLedger.provider_request_id == "recover-2")
+                )
+                assert ledger is not None
+                assert ledger.usage["requests"] == 2
+        assert len(calls) == (3 if recover_empty else 2)
     finally:
         await provider.close()
         await database.dispose()

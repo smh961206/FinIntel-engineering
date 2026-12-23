@@ -19,7 +19,7 @@ from finintel.ai.errors import FailureStage, ProviderCallError
 from finintel.ai.models import ASRRequest, ASRResponse, ProviderEstimate, ProviderUsage
 from finintel.recording.diagnostics import _folder
 from finintel.transcription.audio import AudioSegment
-from finintel.transcription.quality import enhance_pcm16
+from finintel.transcription.quality import enhance_pcm16, measure_pcm16
 
 _ENDPOINT = "https://api.deepseek.com/v1/tools/asr"
 _MAX_RESPONSE = 1024 * 1024
@@ -207,6 +207,10 @@ class DeepSeekASRProvider:
 
         seconds = Decimal(samples) / 16000
         reported = Decimal(parsed.duration_ms) / 1000
+        if quality is None and not parsed.text.strip():
+            # 原始空响应需先测量是否数字静音，宿主据此决定是否做一次有界恢复。
+            measured = await asyncio.to_thread(measure_pcm16, data)
+            quality = asdict(measured)
         # 输入时长来自封存 PCM，计价使用供应商报告的音频时长。
         # 报告时长超出预留计价范围时须对账，不能将其改成输入时长。
         cost = self._cost(reported)

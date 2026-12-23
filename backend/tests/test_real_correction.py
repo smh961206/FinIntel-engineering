@@ -1,6 +1,7 @@
 """不调用真实供应商的候选校对、预处理及付费适配器契约回归。"""
 
 import asyncio
+import hashlib
 import io
 import json
 import math
@@ -23,7 +24,7 @@ from finintel.config.models import CorrectionPilot
 from finintel.db.models import DocumentVersion, TranscriptSegment
 from finintel.transcription.audio import AudioSegment
 from finintel.transcription.candidates import Term, apply_proposals, relevant_terms
-from finintel.transcription.quality import enhance_pcm16
+from finintel.transcription.quality import enhance_pcm16, measure_pcm16
 from finintel.transcription.real_correction import RealCorrection, build_envelope
 from test_ai_prompts import resources, snapshot
 
@@ -49,6 +50,52 @@ def test_gain_keeps_audio_length_and_bounds() -> None:
     assert enhance_pcm16(loud)[0] == loud
     silent = _wav(0)
     assert enhance_pcm16(silent)[0] == silent
+    measured = measure_pcm16(raw)
+    assert measured.gain_db == 0
+    assert measured.rms_dbfs is not None
+    assert measured.rms_dbfs >= -60
+    assert measured.request_sha256 == hashlib.sha256(raw).hexdigest()
+
+
+def test_empty_pcm16_response_records_signal_level_without_enhancing(tmp_path: Path) -> None:
+    raw = _wav(1100)
+    audio = AudioSegment.from_wav(raw, run_id=uuid4(), seq=0, start_ms=0, sample_count=16000)
+    path = tmp_path / "audio" / audio.sha256[:2] / f"{audio.sha256}.wav"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(raw)
+    request = audio.request(
+        audio_ref="artifact:fixture",
+        preprocessing_version="pcm16-v1",
+        provider_config_hash="fixture",
+        generation=0,
+        timeout_seconds=10,
+    )
+
+    async def run() -> None:
+        def respond(call: httpx.Request) -> httpx.Response:
+            assert raw in call.read()
+            return httpx.Response(
+                200, json={"request_id": "empty-fixture", "text": "", "duration_ms": 1000}
+            )
+
+        provider = DeepSeekASRProvider(
+            tmp_path,
+            SecretStr("fixture"),
+            rate_per_hour=Decimal("0.78"),
+            price_version="fixture",
+            transport=httpx.MockTransport(respond),
+        )
+        try:
+            result = await provider.transcribe(request)
+            assert result.text == ""
+            assert result.audio_quality is not None
+            assert result.audio_quality["gain_db"] == 0
+            assert result.audio_quality["rms_dbfs"] >= -60
+            assert path.read_bytes() == raw
+        finally:
+            await provider.close()
+
+    asyncio.run(run())
 
 
 def test_asr_gain_sends_only_derived_wave(tmp_path: Path) -> None:

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,7 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.ai.budget import BudgetService, BudgetWaiting
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.errors import AIError, FailureStage, ProviderCallError, ProviderPriceUnknown
-from finintel.ai.models import AgentRunState, ASRResponse, ProviderCapability
+from finintel.ai.models import (
+    AgentRunState,
+    ASRAttemptEvidence,
+    ASRRequest,
+    ASRResponse,
+    ProviderCapability,
+    ProviderUsage,
+)
 from finintel.ai.providers import FakeProvider, ProviderRegistration, ProviderRegistry
 from finintel.config.models import ASRNextLive
 from finintel.db.models import (
@@ -109,6 +117,107 @@ def _provider(
         return provider, signature, registration
     fake, fake_signature = _fake(providers, registration)
     return fake, fake_signature, registration
+
+
+EMPTY_RECOVERY_MIN_RMS_DBFS = -60.0
+
+
+def _empty_recovery_request(
+    spec: Input,
+    *,
+    simulated: bool,
+    preprocessing: str,
+    next_live: ASRNextLive | None,
+    manual: bool,
+) -> ASRRequest | None:
+    """仅普通实时任务可从原始 PCM 自动恢复一次；显式增益和历史重跑保持原义。"""
+    if simulated or preprocessing != "pcm16-v1" or next_live is not None or manual:
+        return None
+    return spec.audio.request(
+        audio_ref=f"artifact:{spec.artifact_id}",
+        preprocessing_version="gain-v1",
+        provider_config_hash=spec.signature,
+        generation=0,
+        timeout_seconds=60,
+    )
+
+
+def _needs_empty_recovery(response: ASRResponse) -> bool:
+    """非数字静音的实际空响应才允许自动补调，避免为真实静音重复付费。"""
+    if response.text.strip() or not response.audio_quality:
+        return False
+    rms = response.audio_quality.get("rms_dbfs")
+    return (
+        isinstance(rms, (int, float))
+        and not isinstance(rms, bool)
+        and rms >= EMPTY_RECOVERY_MIN_RMS_DBFS
+    )
+
+
+def _known_usage(response: ASRResponse, *, simulated: bool, currency: str) -> bool:
+    return (
+        response.simulated == simulated
+        and response.actual_cost is not None
+        and response.cost_currency == currency
+    )
+
+
+def _attempt_evidence(
+    response: ASRResponse,
+    *,
+    role: Literal["initial", "empty_recovery"],
+    preprocessing: Literal["pcm16-v1", "gain-v1"],
+) -> ASRAttemptEvidence:
+    if (
+        response.provider_request_id is None
+        or response.actual_cost is None
+        or response.cost_currency is None
+    ):
+        raise ValueError("ASR 调用缺少已报告费用证据")
+    return ASRAttemptEvidence(
+        role=role,
+        preprocessing=preprocessing,
+        provider_request_id=response.provider_request_id,
+        outcome="text" if response.text.strip() else "empty",
+        duration_seconds=response.duration_seconds,
+        usage=response.usage,
+        actual_cost=response.actual_cost,
+        cost_currency=response.cost_currency,
+        audio_quality=response.audio_quality,
+    )
+
+
+def _merge_empty_recovery(initial: ASRResponse, recovered: ASRResponse) -> ASRResponse:
+    """保留首次空响应和增强响应两笔实测，账本按合计请求数与金额结算。"""
+    first = _attempt_evidence(initial, role="initial", preprocessing="pcm16-v1")
+    second = _attempt_evidence(recovered, role="empty_recovery", preprocessing="gain-v1")
+    assert initial.actual_cost is not None
+    assert recovered.actual_cost is not None
+    usage = ProviderUsage(
+        input_tokens=initial.usage.input_tokens + recovered.usage.input_tokens,
+        output_tokens=initial.usage.output_tokens + recovered.usage.output_tokens,
+        audio_seconds=initial.usage.audio_seconds + recovered.usage.audio_seconds,
+        pages=initial.usage.pages + recovered.usage.pages,
+        requests=initial.usage.requests + recovered.usage.requests,
+    )
+    return ASRResponse(
+        text=recovered.text,
+        duration_seconds=recovered.duration_seconds,
+        provider_request_id=recovered.provider_request_id,
+        usage=usage,
+        actual_cost=initial.actual_cost + recovered.actual_cost,
+        cost_currency=recovered.cost_currency,
+        simulated=recovered.simulated,
+        audio_quality=recovered.audio_quality,
+        attempts=(first, second),
+    )
+
+
+def _empty_recovery_outcome(text: str) -> tuple[TaskState, dict[str, object]]:
+    """恢复成功仍为完整成功；两次都空必须保留部分完成标记。"""
+    if text.strip():
+        return TaskState.SUCCESS, {"empty_recovery": "recovered"}
+    return TaskState.PARTIAL_SUCCESS, {"empty_recovery": "still_empty"}
 
 
 async def _media(db: AsyncSession, artifact_id: UUID, audio: AudioSegment) -> tuple[UUID, UUID]:
@@ -373,12 +482,20 @@ class ASRHandler:
             if signature != spec.signature or context.task_kind != "live_segment.asr":
                 raise ValueError("ASR 配置或任务类型不匹配")
             preprocessing = "gain-v1" if signature.endswith(":gain-v1") else "pcm16-v1"
+            manual = bool(context.manifest.get("manual_live"))
             request = spec.audio.request(
                 audio_ref=f"artifact:{spec.artifact_id}",
                 preprocessing_version=preprocessing,
                 provider_config_hash=signature,
-                generation=context.claim.task_id.int if context.manifest.get("manual_live") else 0,
+                generation=context.claim.task_id.int if manual else 0,
                 timeout_seconds=60,
+            )
+            recovery_request = _empty_recovery_request(
+                spec,
+                simulated=simulated,
+                preprocessing=preprocessing,
+                next_live=self.next_live,
+                manual=manual,
             )
             model_snapshot = {"signature": signature, "simulated": simulated}
             provider_config_id = None
@@ -403,6 +520,8 @@ class ASRHandler:
                         ),
                     }
                 )
+                if recovery_request is not None:
+                    model_snapshot["empty_recovery"] = "gain-v1-once"
             run = AgentRun(
                 task_attempt_id=context.claim.attempt_id,
                 provider_config_id=provider_config_id,
@@ -504,7 +623,7 @@ class ASRHandler:
             context.lease.check()
             reservation = await self.budgets.reserve(
                 request_key=f"asr:{context.claim.attempt_id}:{request.request_key}",
-                amount=estimate.amount,
+                amount=estimate.amount * (2 if recovery_request is not None else 1),
                 agent_run_id=run.id,
                 asr_content_cap=(
                     spec.content_id,
@@ -561,7 +680,7 @@ class ASRHandler:
                     side_effect_state="not_sent",
                 )
             try:
-                response = await self.providers.transcribe(
+                initial_response = await self.providers.transcribe(
                     request,
                     provider_name=registration.provider_name,
                     model_id=registration.model_id,
@@ -582,11 +701,11 @@ class ASRHandler:
                     side_effect_state="not_sent" if before else "unknown",
                     retry_after_seconds=exc.retry_after_seconds,
                 ) from exc
-            if (
-                response.simulated != simulated
-                or response.actual_cost is None
-                or (isinstance(provider, FakeProvider) and provider.settings.unknown_actual_cost)
-                or response.cost_currency != estimate.currency
+            initial_known = _known_usage(
+                initial_response, simulated=simulated, currency=estimate.currency
+            )
+            if not initial_known or (
+                isinstance(provider, FakeProvider) and provider.settings.unknown_actual_cost
             ):
                 await self.budgets.mark_unknown(reservation.id)
                 state = AgentRunState.UNKNOWN_EXTERNAL
@@ -596,6 +715,37 @@ class ASRHandler:
                     retryable=True,
                     side_effect_state="unknown",
                 )
+            response = initial_response
+            recovery_attempted = False
+            if recovery_request is not None and _needs_empty_recovery(initial_response):
+                try:
+                    recovered = await self.providers.transcribe(
+                        recovery_request,
+                        provider_name=registration.provider_name,
+                        model_id=registration.model_id,
+                    )
+                except ProviderCallError as exc:
+                    # 首次调用已经提交并取得空响应，恢复调用失败时不能释放或只记一次。
+                    await self.budgets.mark_unknown(reservation.id)
+                    state = AgentRunState.UNKNOWN_EXTERNAL
+                    raise WorkerExecutionError(
+                        "ASR_EMPTY_RECOVERY_UNKNOWN",
+                        "空识别恢复请求费用待对账",
+                        retryable=False,
+                        side_effect_state="unknown",
+                    ) from exc
+                if not _known_usage(recovered, simulated=simulated, currency=estimate.currency):
+                    await self.budgets.mark_unknown(reservation.id)
+                    state = AgentRunState.UNKNOWN_EXTERNAL
+                    raise WorkerExecutionError(
+                        "ASR_USAGE_UNKNOWN",
+                        "空识别恢复费用待对账",
+                        retryable=False,
+                        side_effect_state="unknown",
+                    )
+                response = _merge_empty_recovery(initial_response, recovered)
+                recovery_attempted = True
+            assert response.actual_cost is not None
             digest = await stage(context, response, run.id)
             usage = response.usage.model_dump(mode="json")
             if digest:
@@ -627,4 +777,8 @@ class ASRHandler:
         async def publish(db: AsyncSession, task: Task) -> dict[str, object]:
             return await _publish(db, task, context, spec, response, run.id, ledger.id)
 
-        return ExecutionOutcome(TaskState.SUCCESS, {}, publish=publish)
+        details: dict[str, object] = {}
+        outcome = TaskState.SUCCESS
+        if recovery_attempted:
+            outcome, details = _empty_recovery_outcome(response.text)
+        return ExecutionOutcome(outcome, details, publish=publish)
