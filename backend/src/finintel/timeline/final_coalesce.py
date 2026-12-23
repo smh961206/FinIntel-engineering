@@ -1,10 +1,15 @@
-"""把已校验的最终分窗结果按连续区间归并为 3～5 分钟大主题。"""
+"""按策略整理已校验的最终分窗结果，保留引用和顺序。"""
 
 from collections.abc import Sequence
+from itertools import pairwise
 from typing import Any
 
 from .coverage import Coverage
-from .final_policy import FINAL_TIMELINE_MIN_SPAN_MS
+from .final_policy import (
+    FINAL_TIMELINE_MIN_SPAN_MS,
+    FINAL_TIMELINE_POLICY,
+    LEGACY_FINAL_TIMELINE_POLICY,
+)
 
 
 def coalesce_final_timeline(
@@ -62,3 +67,34 @@ def coalesce_final_timeline(
             flush()
     flush()
     return tuple(grouped)
+
+
+def final_timeline_entries(
+    coverage: Coverage, pages: Sequence[dict[str, Any]], *, policy: str = FINAL_TIMELINE_POLICY
+) -> tuple[dict[str, Any], ...]:
+    """新策略保留模型给出的每个大主题；旧策略仅供历史报告回放。"""
+    if policy == LEGACY_FINAL_TIMELINE_POLICY:
+        return coalesce_final_timeline(coverage, pages)
+    if policy != FINAL_TIMELINE_POLICY:
+        raise ValueError("最终时间轴策略无效")
+
+    bounds = {str(line.anchor_id): (line.start_ms, line.end_ms) for line in coverage.lines}
+    order = {str(line.anchor_id): index for index, line in enumerate(coverage.lines)}
+    entries = [entry for page in pages for entry in page["entries"]]
+    previous_index = -1
+    for entry in entries:
+        refs = entry.get("anchor_refs")
+        if not isinstance(refs, list) or not refs or any(ref not in bounds for ref in refs):
+            raise ValueError("最终时间轴引用不属于冻结覆盖")
+        indexes = [order[ref] for ref in refs]
+        if indexes != sorted(indexes) or len(set(indexes)) != len(indexes):
+            raise ValueError("最终时间轴引用未按原始顺序排列")
+        if indexes[0] != previous_index + 1:
+            raise ValueError("最终时间轴引用不连续")
+        if entry.get("state") != "closed":
+            raise ValueError("最终时间轴主题未闭合")
+        cited = [bounds[ref] for ref in refs]
+        if any(left[1] < right[0] for left, right in pairwise(cited)):
+            raise ValueError("最终时间轴主题不能跨越缺失区间")
+        previous_index = indexes[-1]
+    return tuple(entries)

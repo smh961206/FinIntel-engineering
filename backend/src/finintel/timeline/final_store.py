@@ -22,14 +22,16 @@ from finintel.runtime.models import EventTopic
 
 from .coverage import Coverage
 from .delta import Batch
-from .final_coalesce import coalesce_final_timeline
+from .final_coalesce import final_timeline_entries
 from .persistence import publish
 from .report_index import segment
 from .revision import read_inputs
 from .summary_view import PROJECTION, summary_view
 from .transcript_final import WORKFLOW, ReplayReport, ready_coverage
 
-REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题（大主题 3 分钟归并 v2）"
+LEGACY_REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题（大主题 3 分钟归并 v2）"
+REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题（保留大主题边界，约 3～5 分钟）"
+FINAL_REBUILD_NOTES = (REBUILD_NOTE, LEGACY_REBUILD_NOTE)
 LIVE_EXCERPT_HEADING = "逐字稿摘录（主题待重建）"
 FINAL_EXCERPT_HEADING = "逐字稿摘录"
 
@@ -48,7 +50,10 @@ def timeline_needs_final(
     if origin == "human" or schema != "timeline-live-v1":
         return False
     recorded = notes if isinstance(notes, list) else []
-    return REBUILD_NOTE not in recorded or LIVE_EXCERPT_HEADING in headings
+    return (
+        not any(note in recorded for note in FINAL_REBUILD_NOTES)
+        or LIVE_EXCERPT_HEADING in headings
+    )
 
 
 async def current(
@@ -245,5 +250,7 @@ async def rebuild_timeline_entries(
 
 async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID) -> UUID | None:
     """只替换活跃的机器时间轴。历史键通过相同原始锚点映射至闭合主题。"""
-    entries = coalesce_final_timeline(result.coverage, ({"entries": list(result.timeline)},))
+    # 报告里保存的是已经完成最终归并的结果。重放时保留原条目，不能再用旧
+    # 三分钟规则把新策略下独立的大主题重新拼接。
+    entries = final_timeline_entries(result.coverage, ({"entries": list(result.timeline)},))
     return await rebuild_timeline_entries(db, result.coverage, entries, run_id)

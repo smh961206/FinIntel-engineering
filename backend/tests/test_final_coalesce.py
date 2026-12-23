@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from finintel.timeline.final_coalesce import coalesce_final_timeline
+from finintel.timeline.final_coalesce import coalesce_final_timeline, final_timeline_entries
 
 
 def _coverage(spans: list[tuple[int, int]], gaps: tuple[tuple[int, int], ...] = ()):
@@ -65,3 +65,45 @@ def test_rejects_missing_or_out_of_order_evidence() -> None:
     out["anchor_refs"].append(str(uuid4()))
     with pytest.raises(ValueError, match="冻结覆盖"):
         coalesce_final_timeline(coverage, [{"entries": [first, out]}])
+
+
+def test_new_policy_keeps_distinct_major_topics_even_when_short() -> None:
+    coverage, lines = _coverage([(i * 60_000, (i + 1) * 60_000) for i in range(4)])
+    first = {
+        **_entry(lines[0], "政策转向"),
+        "anchor_refs": [str(lines[0].anchor_id), str(lines[1].anchor_id)],
+    }
+    second = {
+        **_entry(lines[2], "业绩预告"),
+        "anchor_refs": [str(lines[2].anchor_id), str(lines[3].anchor_id)],
+    }
+
+    result = final_timeline_entries(coverage, [{"entries": [first, second]}])
+
+    assert result == (first, second)
+    assert result[0]["summary"] == "政策转向摘要"
+    assert result[1]["heading"] == "业绩预告"
+
+
+def test_new_policy_keeps_one_major_topic_longer_than_five_minutes() -> None:
+    coverage, lines = _coverage([(i * 60_000, (i + 1) * 60_000) for i in range(6)])
+    topic = {
+        **_entry(lines[0], "完整降息路径"),
+        "anchor_refs": [str(line.anchor_id) for line in lines],
+    }
+
+    result = final_timeline_entries(coverage, [{"entries": [topic]}])
+
+    assert result == (topic,)
+    assert lines[-1].end_ms - lines[0].start_ms == 360_000
+
+
+def test_new_policy_still_rejects_a_topic_across_a_real_gap() -> None:
+    coverage, lines = _coverage([(0, 60_000), (120_000, 180_000)], gaps=((60_000, 120_000),))
+    topic = {
+        **_entry(lines[0], "跨缺口"),
+        "anchor_refs": [str(line.anchor_id) for line in lines],
+    }
+
+    with pytest.raises(ValueError, match="缺失区间"):
+        final_timeline_entries(coverage, [{"entries": [topic]}])

@@ -45,7 +45,7 @@ from finintel.live_policy import CREATOR_PREFIX
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.analysis import AnalysisHandler
-from finintel.timeline.final_coalesce import coalesce_final_timeline
+from finintel.timeline.final_coalesce import final_timeline_entries
 from finintel.timeline.final_store import current
 from finintel.timeline.hierarchy import next_node, node_count
 from finintel.timeline.live_window import next_window
@@ -459,7 +459,7 @@ async def automatic_report(
                 await execute(False)
                 assembled = await client.get(path.replace("live-summary", "timeline"))
                 assert assembled.status_code == 200
-                expected_entries = coalesce_final_timeline(coverage, finals)
+                expected_entries = final_timeline_entries(coverage, finals)
                 assert [
                     (entry["heading"], entry["summary"], entry["anchor_ids"])
                     for entry in assembled.json()["entries"]

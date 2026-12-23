@@ -20,7 +20,8 @@ from finintel.db.models import RecordingRun, Task
 from finintel.live_health import unfinished_text_task_clause
 
 from .coverage import Coverage, Line, read_coverage
-from .final_coalesce import coalesce_final_timeline
+from .final_coalesce import final_timeline_entries
+from .final_policy import FINAL_TIMELINE_POLICY, LEGACY_FINAL_TIMELINE_POLICY
 from .partial_report import WAIT
 
 WORKFLOW = "transcript_final_v1"
@@ -322,7 +323,14 @@ async def replay_report(
     validate_summary(
         stack, summary, coverage, coverage.lines, summary_payload(coverage, finals), report
     )
-    return await assemble_report(stack, frozen, finals, report)
+    # 历史报告重放继续使用发布当时的三分钟归并策略。
+    return await assemble_report(
+        stack,
+        frozen,
+        finals,
+        report,
+        timeline_policy=LEGACY_FINAL_TIMELINE_POLICY,
+    )
 
 
 def validate_summary(
@@ -365,12 +373,14 @@ async def assemble_report(
     finals: tuple[dict[str, Any], ...],
     report: dict[str, Any],
     chapters: tuple[dict[str, Any], ...] = (),
+    *,
+    timeline_policy: str = FINAL_TIMELINE_POLICY,
 ) -> ReplayReport:
     coverage = frozen.coverage
     versions = {
         s.template.code: tuple(v.id for v in s.versions) for s in (frozen.rebuild, frozen.summary)
     }
-    entries = list(coalesce_final_timeline(coverage, finals))
+    entries = list(final_timeline_entries(coverage, finals, policy=timeline_policy))
     notes = [note for page in finals for note in page["coverage_notes"]]
     limits = ["仅据逐字稿整理，未核验博主陈述，未分析画面。"]
     if coverage.partial:

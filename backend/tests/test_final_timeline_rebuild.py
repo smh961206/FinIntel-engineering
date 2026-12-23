@@ -2,6 +2,7 @@
 
 from finintel.timeline.final_store import (
     FINAL_EXCERPT_HEADING,
+    LEGACY_REBUILD_NOTE,
     LIVE_EXCERPT_HEADING,
     REBUILD_NOTE,
     closed_timeline_entry,
@@ -37,6 +38,12 @@ def test_published_report_rebuilds_until_final_timeline() -> None:
     )
     assert not timeline_needs_final(
         [REBUILD_NOTE], (FINAL_EXCERPT_HEADING, "主题"), origin="ai", schema="timeline-live-v1"
+    )
+    assert not timeline_needs_final(
+        [LEGACY_REBUILD_NOTE],
+        (FINAL_EXCERPT_HEADING, "主题"),
+        origin="ai",
+        schema="timeline-live-v1",
     )
     assert not timeline_needs_final(
         live_notes, (LIVE_EXCERPT_HEADING,), origin="human", schema="timeline-live-v1"
