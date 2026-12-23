@@ -1,4 +1,16 @@
-version: '2.32'
+version: '2.33'
+final_summary_adopted_transcript_254:
+  scope: ADR-254，M1-07。下播总结的每次 PT-010 请求显式携带按媒体顺序冻结的最终采用文本；有校对稿时取校对稿，否则取原稿。原始转写继续单独作为可回查证据，时间轴标题只辅助导航。短场和分段综合携带当前范围内全部最终稿，长场分层归并逐层携带其覆盖锚点的最终文本。历史请求、输入摘要、已发布报告和费用不追溯改写。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 b7a668b4，新增 final_transcript_payload、final_transcript 输入与短编号映射；运行清单只保存 adopted-v1 输入代次并从冻结版本重建，不重复持久化长文。新增 ADR-254、test_final_transcript_input.py，更新 transcript_final.py、edition.py、hierarchy.py、summary_plan.py、analysis.py、manual.py、review.py、ai/runtime.py 与 test_prompt_governance.py。无提示词、Schema、模型、供应商、数据库迁移或新调用。
+  checks:
+    - backend 定向 pytest：test_final_transcript_input.py、test_prompt_governance.py、test_summary_stages.py、test_summary_edition.py、test_final_timeline_page.py、test_analysis_review.py、test_analysis_round_policy.py、test_chapter_recovery.py、test_summary_leaf_budget.py 共 61 项通过，退出码 0。验证校对稿优先、原稿回退、媒体顺序、短编号映射、实际 PT-010 请求载荷及旧输入摘要兼容。
+    - 全量非集成测试：沙箱内 1439 项通过，7 项因禁止本机回环或 Unix Socket 绑定失败；经授权在沙箱外重跑该 7 项全部通过，合计 1446 项通过。改动源码 Ruff lint、Ruff format --check 与 mypy 均通过；validate_ai_contracts.py 与 validate_runtime_contracts.py 通过，后者明确为离线静态检查。
+    - 在一次性 PG17 上尝试 test_transcript_final 与 test_analysis_pipeline 三个场景共 4 项，均因既有测试夹具/断言未跟上当前领域约束而失败：一项仍以 ValueError 期待已改为 SemanticValidationError 的拒绝，其他样本缺少当前要求的博主陈述/引用字段，分析流水线夹具也未通过现行总结校验。失败不计为通过，临时数据库已自动移除；本功能覆盖以 61 项定向测试和 1446 项非集成测试为准。
+    - 发布目录 data/releases/final-transcript-b7a668b4-20261223，从合并提交干净归档生成只读源码快照。Compose 展开比较仅 worker、batch-worker-1、batch-worker-2 变化；三个服务更新前即时门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免，更新后门禁仍为 0。
+    - 最终 batch-worker-1 98dd53ddec8e、batch-worker-2 b97ce113fe9e、worker 4b36030159a4 均 healthy、重启 0，均挂载本发布快照。/app/src 内 transcript_final.py SHA-256 为 f8008db658cb…、final_coalesce.py 为 8e42843f7827…；容器内同时成功导入 final_transcript_payload 与 topics-or-3to5-v3，确认未覆盖并行合入的 ADR-255。Collector、DB、Scheduler、API、Web 与 auth-egress 未由最终快照更新。
+  remaining: 新创建的 PT-010 请求从本部署起携带最终逐字稿；历史已发送请求、成功任务、报告和费用保持原样。尚未经下一场自然关场的真实模型调用核对最终逐字稿载荷使用效果、总结质量和费用，不能以 Fake/定向测试替代真实验收。
+  rollback: 重新通过只读门禁后，可从父提交 f599acd0 生成不含 ADR-254 的源码快照并仅恢复三个 Worker，以保留并行 ADR-255；或恢复各自先前挂载并接受并行策略一并回退。无数据库迁移，不回写已发送请求、任务、报告、引用和费用。
 playback_rail_short_topic_label:
   scope: 播放器进度条悬停标签友好性。仅缩短进度条上的主题展示名：优先取首个冒号前的主题名，其次取第一个完整分句；前缀不足两个字符或仍超过 16 个字符时才回退或加省略号。完整 heading、时间轴列表、搜索、复制、导出及后端数据均不修改。
   status: deployed
