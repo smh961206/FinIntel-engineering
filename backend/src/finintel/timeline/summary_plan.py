@@ -185,7 +185,9 @@ def subnode(
     if not lines or len(lines) != len(refs):
         raise ValueError("总结子窗缺少冻结引用")
     payload = summary_payload(
-        coverage, ({"entries": entries, "coverage_notes": parent.payload["coverage_notes"]},)
+        coverage,
+        ({"entries": entries, "coverage_notes": parent.payload["coverage_notes"]},),
+        lines,
     )
     payload["content_meta"]["scope"] = "整场" if root else "局部，禁止推断整场"
     return SummaryNode(lines, payload, root)

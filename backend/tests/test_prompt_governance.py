@@ -73,7 +73,7 @@ def test_effective_new_request_has_no_code_owned_business_requirements(code: str
     payload = (
         page_payload((line,))
         if code == "PT-004"
-        else summary_payload(coverage, ({"entries": [], "coverage_notes": []},))
+        else summary_payload(coverage, ({"entries": [], "coverage_notes": []},), (line,))
     )
     assert "requirements" in payload
     assert "requirements" not in analysis_envelope(owned, coverage, (line,), payload).payload

@@ -582,13 +582,17 @@ class AgentRuntime:
             data = request.envelope.payload
             if request.task_code == "PT-003":
                 input_manifest["analysis_watermark"] = data["watermark"]
+            if request.task_code == "PT-010" and "final_transcript" in data:
+                # 最终逐字稿继续从冻结业务版本读取，跨模型复核时在内存中重建；
+                # 这里只记录输入代次，避免把同一份长文永久重复写入运行清单。
+                input_manifest["final_transcript_version"] = "adopted-v1"
             if request.task_code == "PT-010" and "edition" in data:
                 refs = {a.ref: a.location["original_ref"] for a in request.envelope.anchors}
                 input_manifest["analysis_payload"] = {
                     **{
                         k: v
                         for k, v in data.items()
-                        if k not in ("timeline", "coverage", "corrections")
+                        if k not in ("timeline", "coverage", "corrections", "final_transcript")
                     },
                     "timeline": [
                         {

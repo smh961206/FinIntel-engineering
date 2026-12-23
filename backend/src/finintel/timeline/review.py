@@ -24,6 +24,7 @@ from .transcript_final import (
     NO_TOOLS,
     ReplayReport,
     analysis_envelope,
+    final_transcript_payload,
     page_payload,
     ready_coverage,
     summary_payload,
@@ -171,10 +172,18 @@ async def analysis_request(
             payload = page_payload(lines)
             payloads = [payload, legacy_page_payload(payload)]
         elif "analysis_payload" in manifest:
+            stored = manifest["analysis_payload"]
             payload = {
-                **manifest["analysis_payload"],
+                **{
+                    key: value for key, value in stored.items() if key != "final_transcript_version"
+                },
                 "corrections": {str(x.anchor_id): x.text for x in lines if x.text != x.raw_text},
             }
+            if (
+                manifest.get("final_transcript_version") == "adopted-v1"
+                or stored.get("final_transcript_version") == "adopted-v1"
+            ):
+                payload["final_transcript"] = final_transcript_payload(lines)
         else:
             payload = summary_payload(
                 coverage,
@@ -184,7 +193,11 @@ async def analysis_request(
                         "coverage_notes": list(report.coverage_notes),
                     },
                 ),
+                lines,
             )
+            # 旧运行未记录最终稿输入代次，严格保留旧输入摘要才能历史回放。
+            if manifest.get("final_transcript_version") != "adopted-v1":
+                payload.pop("final_transcript", None)
             payload["content_meta"] = {**payload["content_meta"], "scope": "整场"}
             requirements = phase_requirements(
                 meta["edition"],

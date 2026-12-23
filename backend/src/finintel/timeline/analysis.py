@@ -528,7 +528,9 @@ class AnalysisHandler:
                     }
                 )
                 node = SummaryNode(
-                    frozen.coverage.lines, summary_payload(frozen.coverage, tuple(finals)), True
+                    frozen.coverage.lines,
+                    summary_payload(frozen.coverage, tuple(finals), frozen.coverage.lines),
+                    True,
                 )
                 return synthesize(jobs[-1], node, prior_report.chapters)
 
@@ -638,7 +640,9 @@ class AnalysisHandler:
                         if leaf.semantic_inputs != expected:
                             continue
                         leaf_node = SummaryNode(
-                            pages[index], summary_payload(frozen.coverage, (finals[index],)), False
+                            pages[index],
+                            summary_payload(frozen.coverage, (finals[index],), pages[index]),
+                            False,
                         )
                         leaf_node.payload["content_meta"]["scope"] = "局部，禁止推断整场"
                         return Plan(
@@ -658,7 +662,9 @@ class AnalysisHandler:
                     if leaf.idempotency_key() in tasks:
                         continue
                     leaf_node = SummaryNode(
-                        pages[index], summary_payload(frozen.coverage, (finals[index],)), False
+                        pages[index],
+                        summary_payload(frozen.coverage, (finals[index],), pages[index]),
+                        False,
                     )
                     leaf_node.payload["content_meta"]["scope"] = "局部，禁止推断整场"
                     if leaf_needs_prepartition(leaf_node):

@@ -111,7 +111,9 @@ class ManualReport(AnalysisHandler):
         if frozen.digest != old.input_hash:
             raise ValueError("提示词或输入变化")
         finals = ({"entries": list(old.timeline), "coverage_notes": list(old.coverage_notes)},)
-        node = SummaryNode(old.coverage.lines, summary_payload(old.coverage, finals), True)
+        node = SummaryNode(
+            old.coverage.lines, summary_payload(old.coverage, finals, old.coverage.lines), True
+        )
         draft = TaskDraft(
             kind=task.kind,
             queue="batch_analysis",

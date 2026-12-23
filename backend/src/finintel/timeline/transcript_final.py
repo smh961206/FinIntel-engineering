@@ -277,7 +277,17 @@ def validate_page(
     )
 
 
-def summary_payload(coverage: Coverage, finals: tuple[dict[str, Any], ...]) -> dict[str, Any]:
+def final_transcript_payload(lines: tuple[Line, ...]) -> list[dict[str, str]]:
+    """按媒体顺序投影冻结后的采用文本，原始锚点只用于回查证据。"""
+
+    return [{"ref": str(line.anchor_id), "text": line.text} for line in lines]
+
+
+def summary_payload(
+    coverage: Coverage,
+    finals: tuple[dict[str, Any], ...],
+    lines: tuple[Line, ...],
+) -> dict[str, Any]:
     entries = [e for f in finals for e in f["entries"]]
     notes = [n for f in finals for n in f["coverage_notes"]]
     return {
@@ -287,6 +297,9 @@ def summary_payload(coverage: Coverage, finals: tuple[dict[str, Any], ...]) -> d
             "verified": False,
             "visual_analysis": False,
         },
+        # 下播总结直接读取冻结后的最终采用文本；原始转写仍由 anchors 单独保存，
+        # 供引用回查和历史比较。不能只给校对差异让模型自行还原最终稿。
+        "final_transcript": final_transcript_payload(lines),
         "timeline": entries,
         "intelligence": [],
         "requirements": (
@@ -321,7 +334,12 @@ async def replay_report(
     for lines, result in zip(pages, finals, strict=True):
         validate_page(stack, rebuild, coverage, lines, result)
     validate_summary(
-        stack, summary, coverage, coverage.lines, summary_payload(coverage, finals), report
+        stack,
+        summary,
+        coverage,
+        coverage.lines,
+        summary_payload(coverage, finals, coverage.lines),
+        report,
     )
     # 历史报告重放继续使用发布当时的三分钟归并策略。
     return await assemble_report(

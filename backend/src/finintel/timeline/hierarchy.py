@@ -37,7 +37,7 @@ def next_node(
     index = len(saved)
     if index < size:
         lines = pages[index]
-        payload = summary_payload(coverage, (finals[index],))
+        payload = summary_payload(coverage, (finals[index],), lines)
         root = size == 1
     else:
         offset = 0
@@ -59,7 +59,7 @@ def next_node(
         lines = tuple(line for line in coverage.lines if str(line.anchor_id) in refs)
         if len(lines) != len(refs) or not lines:
             raise ValueError("分层摘要缺少原文")
-        payload = summary_payload(coverage, ({"entries": entries, "coverage_notes": []},))
+        payload = summary_payload(coverage, ({"entries": entries, "coverage_notes": []},), lines)
         root = size <= FAN_IN
     payload["content_meta"]["scope"] = "整场" if root else "局部，禁止推断整场"
     return SummaryNode(lines, payload, root)

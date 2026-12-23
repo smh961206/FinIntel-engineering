@@ -12,7 +12,7 @@ from finintel.runtime.service import TaskDraft
 
 from .hierarchy import SummaryNode
 from .summary_plan import Pending
-from .transcript_final import FrozenInput
+from .transcript_final import FrozenInput, final_transcript_payload
 
 type Output = dict[str, Any]
 MARKER = "专题版 v1."
@@ -114,6 +114,7 @@ def plan_edition(
                 "edition": phase,
                 "chapters": [ch["brief"][:280] for ch in chapters[:8]],
                 "outline": brief,
+                "final_transcript": final_transcript_payload(lines),
                 "corrections": {str(x.anchor_id): x.text for x in lines if x.text != x.raw_text},
             }
             requirements = phase_requirements(
@@ -131,6 +132,19 @@ def compact_envelope(envelope: PromptEnvelope) -> PromptEnvelope:
     """只在单次请求使用短引用，登记原始定位供审计。"""
     refs = {a.ref: f"s{i}" for i, a in enumerate(envelope.anchors, 1)}
     payload = envelope.payload
+    compact_payload = {
+        **payload,
+        "timeline": [
+            {"heading": e["heading"], "anchor_refs": [refs[r] for r in e["anchor_refs"]]}
+            for e in payload["timeline"]
+        ],
+    }
+    if "corrections" in payload:
+        compact_payload["corrections"] = {refs[k]: v for k, v in payload["corrections"].items()}
+    if "final_transcript" in payload:
+        compact_payload["final_transcript"] = [
+            {"ref": refs[item["ref"]], "text": item["text"]} for item in payload["final_transcript"]
+        ]
     return envelope.model_copy(
         update={
             "anchors": tuple(
@@ -139,14 +153,7 @@ def compact_envelope(envelope: PromptEnvelope) -> PromptEnvelope:
                 )
                 for a in envelope.anchors
             ),
-            "payload": {
-                **payload,
-                "timeline": [
-                    {"heading": e["heading"], "anchor_refs": [refs[r] for r in e["anchor_refs"]]}
-                    for e in payload["timeline"]
-                ],
-                "corrections": {refs[k]: v for k, v in payload["corrections"].items()},
-            },
+            "payload": compact_payload,
         }
     )
 
