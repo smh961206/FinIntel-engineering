@@ -1,4 +1,15 @@
 version: '2.37'
+prompt_header_actions_and_copy_cleanup_b1e0acd8:
+  scope: M3-01。提示词工程去掉“评测与发布”页签，新建评测、确认发布和回滚移入页头；评测历史只保留 A/B 记录；PT-010 的历史总结对照改为独立只读弹窗；页面不再显示“受控试用”“试用场景”等文案。
+  status: deployed
+  evidence: 最终源码提交 cbea7bd4（部署构建提交 b1e0acd8，由 a02a6250 重放到主线 99475767 与后续文档提交）。更新 PromptReviewPanel、PromptsPage、SummaryHistory、PromptTestDialog、SceneRoutes、前端测试、浏览器回归与 M3-01 report；保留任务详情直达评测历史并展开指定记录。仅 Web 静态产物变化，无 API、Worker、数据库、迁移、供应商、提示词发布、任务或录制变更。
+  checks:
+    - 合并主线后 6 个前端测试文件共 29 项通过，覆盖四页签、保存草稿右侧新建评测、按钮禁用与发布确认、A/B 历史、任务直达展开、PT-010 历史总结弹窗及场景状态文案；目标文件 ESLint、Prettier、浏览器脚本语法和 git diff --check 通过。全量 typecheck 仍受未纳入本次提交的费用阶梯配置类型定义阻塞，未计通过。
+    - 独立 Vite 构建退出 0，生成 73 个静态文件。Chrome 保持沙箱，以合成接口在 1440×900、1280×800、820×1024、390×844、320×700 五种宽度验证四页签、保存草稿与新建评测相邻顺序、禁用状态、草稿、A/B、发布确认、历史弹窗、标签保护及无横向溢出。
+    - 发布目录 data/releases/prompt-header-actions-b1e0acd8-20261224，从最终合并提交干净归档构建。写入前后只读门禁均为 PROTECTED=0、EXEMPT=0，未使用申明辉豁免；仅向 Web 当前挂载原子发布静态资源，没有执行 Compose 或重启容器。
+    - 最终九个常驻服务 healthy、重启 0；写入窗口内非目标服务实例、启动时间和重启数未变。Web 73 个新静态文件在发布目录、挂载目录和容器内 SHA-256 全部一致；线上、容器和构建产物首页哈希均为 4b54f414…，Web 与 API 健康接口 HTTP 200，API 返回 status=ok、schema=ok:m301_0002。
+  remaining: 代码、离线回归和正式 Web 发布已完成；登录后的正式页面仍待人工目视核对，后续发布或回滚继续先执行只读录制保护门禁。
+  rollback: 重新通过只读门禁后，把 data/releases/prompt-header-actions-b1e0acd8-20261224/rollback-index-99475767.html 原子恢复为线上首页，并从 data/releases/prompt-header-actions-a02a6250-20261224/backup-current/ 恢复被同名覆盖的原始资源；保留新增哈希资源，无数据库迁移或容器重启。
 prompt_review_layout_and_billing_filters_597a8804:
   scope: M3-01、费用调用记录筛选。提示词工程把评测操作与历史分开，新建评测位于评测与发布顶部，评测历史独立页签，PT-010 历史结果移入历史并改名“历史总结对照”；费用调用记录不再列出不产生费用的“提示词样本回放”，其付费提示词评测类型继续保留，任务中心保留全部类型。
   status: deployed
