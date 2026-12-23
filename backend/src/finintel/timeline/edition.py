@@ -115,7 +115,6 @@ def plan_edition(
                 "chapters": [ch["brief"][:280] for ch in chapters[:8]],
                 "outline": brief,
                 "final_transcript": final_transcript_payload(lines),
-                "corrections": {str(x.anchor_id): x.text for x in lines if x.text != x.raw_text},
             }
             requirements = phase_requirements(
                 phase, compact, frozen.summary.task.body, frozen.summary.task.variables
