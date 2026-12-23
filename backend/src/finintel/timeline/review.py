@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from finintel.ai.models import AgentLimits, AgentRequest, PromptEnvelope, RunMode
+from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompt_review import ReviewSpec, source_task
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import AgentRuntime
@@ -123,9 +124,17 @@ async def analysis_request(
                         for item in result["output"]["sections"]
                     )
     base = None
+    keys = manifest["prompt_version_ids"]
+    snap = await runtime.prompts.historical_snapshot(
+        code, (UUID(keys[0]), UUID(keys[1]), UUID(keys[2]))
+    )
     if live:
         req = await window_request(runtime, content, batch, simulated=False, historical=True)
-        envelope = req.envelope
+        envelope = req.envelope.model_copy(
+            update={
+                "payload": without_legacy_requirements(req.envelope.payload, snap.task.variables)
+            }
+        )
         if "analysis_watermark" in manifest:
             envelope = envelope.model_copy(
                 update={
@@ -135,10 +144,6 @@ async def analysis_request(
         versions = req.input_version_ids
         base = req.base_version_ref
     else:
-        keys = manifest["prompt_version_ids"]
-        snap = await runtime.prompts.historical_snapshot(
-            code, (UUID(keys[0]), UUID(keys[1]), UUID(keys[2]))
-        )
         if code == "PT-004":
             if lines not in windows(coverage):
                 raise ValueError("分窗已变化")
@@ -159,13 +164,20 @@ async def analysis_request(
                 ),
             )
             payload["content_meta"] = {**payload["content_meta"], "scope": "整场"}
+            requirements = phase_requirements(
+                meta["edition"],
+                meta["compact"],
+                snap.task.body,
+                snap.task.variables,
+            )
             payload.update(
                 edition=meta["edition"],
                 outline=outline,
                 chapters=[ch["brief"][:280] for ch in report.chapters[:8]],
-                requirements=phase_requirements(meta["edition"], meta["compact"], snap.task.body),
                 corrections={str(x.anchor_id): x.text for x in lines if x.text != x.raw_text},
             )
+            if requirements is not None:
+                payload["requirements"] = requirements
         envelope = analysis_envelope(snap, coverage, lines, payload)
         if code == "PT-010":
             envelope = compact_envelope(envelope)

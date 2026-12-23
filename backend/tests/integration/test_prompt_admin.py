@@ -19,6 +19,7 @@ from finintel.db.models import (
     AgentRun,
     Content,
     Creator,
+    PromptVersion,
     Task,
     TaskAttempt,
     TaskDispatchGeneration,
@@ -65,6 +66,24 @@ async def scenario() -> None:
         await PromptSeedImporter(database, resources).import_all(publish=True)
         service = PromptVersionService(database, resources)
         initial = await service.published_snapshot("PT-025")
+        summary = await service.published_snapshot("PT-010")
+        assert summary.task.variables["business_rules_source"] == "prompt"
+        async with database.session() as db, db.begin():
+            row = await db.get(PromptVersion, summary.task.id)
+            assert row is not None
+            row.variables = {
+                key: value for key, value in row.variables.items() if key != "business_rules_source"
+            }
+        legacy = await service.published_snapshot("PT-010")
+        async with database.session() as db, db.begin():
+            upgraded = await service.create_review_draft(
+                db,
+                code="PT-010",
+                base_version_id=legacy.task.id,
+                body=resources.path("prompts/tasks/pt-010.md").read_text(encoding="utf-8"),
+                reason="验证旧版完整迁入模板归属",
+            )
+            assert upgraded.variables["business_rules_source"] == "prompt"
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:

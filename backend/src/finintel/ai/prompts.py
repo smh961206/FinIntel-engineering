@@ -26,6 +26,10 @@ from finintel.ai.models import (
     CompiledPrompt,
     PromptEnvelope,
 )
+from finintel.ai.prompt_governance import (
+    PROMPT_OWNED_RULES,
+    candidate_owns_business_rules,
+)
 from finintel.ai.resources import AIResources, PromptTemplateSpec, canonical_sha256, file_sha256
 from finintel.ai.summary_stages import stage_body
 from finintel.db.models import PromptTemplate, PromptVersion
@@ -243,15 +247,18 @@ class PromptVersionService:
             spec = self.resources.manifest.template(code)
             schema = schema or self.resources.schema(spec.output_schema)
             _validate_output_schema(schema)
+        variables = {
+            **{k: v for k, v in published.variables.items() if k != "regenerate_version_id"},
+            "base_version_id": str(latest.id),
+            "change_reason": reason,
+        }
+        if candidate_owns_business_rules(code, body, published.variables):
+            variables["business_rules_source"] = PROMPT_OWNED_RULES
         draft = PromptVersion(
             template_id=template.id,
             revision=max(item.revision for item in versions) + 1,
             body=body,
-            variables={
-                **{k: v for k, v in published.variables.items() if k != "regenerate_version_id"},
-                "base_version_id": str(latest.id),
-                "change_reason": reason,
-            },
+            variables=variables,
             output_schema=schema,
             state="draft",
         )
@@ -548,6 +555,7 @@ def _template_variables(
         "allowed_modes": list(template.allowed_modes),
         "model_role": template.model_role,
         "thinking": template.thinking,
+        "business_rules_source": template.business_rules_source,
         "compiler_version": "prompt-compiler-v1",
     }
 

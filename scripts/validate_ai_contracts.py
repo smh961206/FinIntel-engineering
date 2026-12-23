@@ -3,10 +3,14 @@ Run: python -m pip install jsonschema PyYAML && python scripts/validate_ai_contr
 """
 from pathlib import Path
 import json
+import sys
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'backend/src'))
+from finintel.ai.prompt_governance import candidate_owns_business_rules
+
 def load(path):
     return json.loads((ROOT / path).read_text(encoding='utf-8'))
 def validate(schema, instance):
@@ -33,6 +37,12 @@ def main():
     for p in [*m['layers'],m['input_schema']]: assert (ROOT/p).is_file(), p
     for x in templates.values():
         for k in ['path','output_schema']: assert (ROOT/x[k]).is_file(),x[k]
+        source = x.get('business_rules_source','host_compatibility')
+        assert source in ('prompt','host_compatibility'),(x['code'],source)
+        if source=='prompt':
+            body=(ROOT/x['path']).read_text(encoding='utf-8')
+            assert candidate_owns_business_rules(x['code'],body,{}),(x['code'],'not self-contained')
+            assert f"v{x['version']}" in body.splitlines()[0],(x['code'],'version mismatch')
         assert x['model_role'] in models['roles']
         assert set(x['allowed_tools']+x['planning_tools']) <= tools.keys()
         if x['allowed_modes']==['knowledge']:

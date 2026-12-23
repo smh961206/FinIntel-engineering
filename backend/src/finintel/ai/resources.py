@@ -81,6 +81,7 @@ class PromptTemplateSpec(BaseModel):
     planning_tools: tuple[str, ...]
     thinking: str | bool
     integration: Literal["pilot", "offline", "planned"] = "planned"
+    business_rules_source: Literal["prompt", "host_compatibility"] = "host_compatibility"
 
 
 class PromptManifest(BaseModel):

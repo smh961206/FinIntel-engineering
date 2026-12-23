@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.bootstrap import AIStack
 from finintel.ai.models import ApprovalSet, PromptAnchor, PromptEnvelope, RunMode
+from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.validation import SemanticContext
@@ -116,6 +117,7 @@ def analysis_envelope(
             for line in lines
         )
     ]
+    template_payload = without_legacy_requirements(payload, snapshot.task.variables)
     envelope = PromptEnvelope(
         task_code=code,
         mode=RunMode.PIPELINE,
@@ -133,7 +135,7 @@ def analysis_envelope(
             )
             for line in lines
         ),
-        payload={**payload, "coverage": metadata},
+        payload={**template_payload, "coverage": metadata},
     )
     return envelope
 

@@ -1,9 +1,11 @@
 """PT-010 专题版。报告结构沿用 report v1，章节语义契约独立版本化。"""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
 from finintel.ai.models import PromptEnvelope
+from finintel.ai.prompt_governance import template_owns_business_rules
 from finintel.ai.resources import canonical_sha256
 from finintel.db.models import Task
 from finintel.runtime.service import TaskDraft
@@ -26,7 +28,14 @@ class Edition:
     runs: tuple[str, ...]
 
 
-def phase_requirements(phase: str, compact: bool, template: str) -> str:
+def phase_requirements(
+    phase: str,
+    compact: bool,
+    template: str,
+    variables: Mapping[str, Any] | None = None,
+) -> str | None:
+    if variables is not None and template_owns_business_rules(variables):
+        return None
     # 新版详述由已冻结的 PT-010 管理篇幅，避免重试时通用字数上限覆盖编辑要求。
     if phase == DETAIL and ("详述策略：" in template or "【详述】" in template):
         mode = "精简详述" if compact else "常规详述"
@@ -103,7 +112,13 @@ def plan_edition(
                 "outline": brief,
                 "corrections": {str(x.anchor_id): x.text for x in lines if x.text != x.raw_text},
             }
-            payload["requirements"] = phase_requirements(phase, compact, frozen.summary.task.body)
+            requirements = phase_requirements(
+                phase, compact, frozen.summary.task.body, frozen.summary.task.variables
+            )
+            if requirements is None:
+                payload.pop("requirements", None)
+            else:
+                payload["requirements"] = requirements
             return Edition(Pending(job, SummaryNode(lines, payload, True)), overview, runs)
     raise ValueError("缺少综合节点")
 

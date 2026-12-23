@@ -48,6 +48,7 @@ from finintel.ai.models import (
     ToolCallState,
     ToolResultEnvelope,
 )
+from finintel.ai.prompt_governance import DECISION_PROTOCOL, REPAIR_PROTOCOL
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService
 from finintel.ai.providers import ProviderRegistry
 from finintel.ai.resources import AIResources, canonical_sha256
@@ -935,16 +936,9 @@ class AgentRuntime:
 def _initial_messages(compiled: CompiledPrompt) -> list[ChatMessage]:
     system = compiled.messages[0]
     data = compiled.messages[-1]
-    decision_protocol = (
-        "只返回一个严格 JSON 决策对象，不得返回额外文本。"
-        '允许形式：{"decision":"tool","tool_name":"...","arguments":{...}}；'
-        '{"decision":"final","output":{...}}；'
-        '{"decision":"refuse","reason":"..."}。'
-        "final.output 必须符合前面的任务输出 Schema。"
-    )
     return [
         ChatMessage(role="system", content=system.content),
-        ChatMessage(role="system", content=decision_protocol),
+        ChatMessage(role="system", content=DECISION_PROTOCOL),
         ChatMessage(role="user", content=data.content),
     ]
 
@@ -959,11 +953,7 @@ def _repair_messages(
         ChatMessage(role="assistant", content=invalid_content[:12_000]),
         ChatMessage(
             role="system",
-            content=(
-                "宿主结构化修复（唯一一次）：上一输出未通过校验。"
-                "只返回修复后的完整 JSON 决策对象，不得改变已授权工具、作用域或事实。"
-                f"\n校验错误：{error[:4000]}"
-            ),
+            content=f"{REPAIR_PROTOCOL}\n校验错误：{error[:4000]}",
         ),
     ]
 

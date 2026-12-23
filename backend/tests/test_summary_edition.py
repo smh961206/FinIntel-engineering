@@ -69,17 +69,16 @@ def test_merge_distinct_sections() -> None:
 @pytest.mark.parametrize(("compact", "mode"), [(False, "常规详述"), (True, "精简详述")])
 def test_detail_depth_uses_published_template(compact: bool, mode: str) -> None:
     template = (Path(__file__).resolve().parents[2] / "prompts/tasks/pt-010.md").read_text()
-    requirements = phase_requirements("详述", compact, template)
-    assert mode in requirements
+    owned = {"business_rules_source": "prompt"}
+    assert phase_requirements("详述", compact, template, owned) is None
     assert mode in template
-    assert "40字" not in requirements
-    assert "70字" not in requirements
     assert "原文" in template
     assert "关键细节" in template
     assert "三到五句" in template
     assert "不能只写一句概括" in template
     old = "专题版 v1.2.2"
     legacy = phase_requirements("详述", compact, old)
+    assert legacy is not None
     if compact:
         assert "40字" in legacy
     else:
@@ -87,6 +86,7 @@ def test_detail_depth_uses_published_template(compact: bool, mode: str) -> None:
         assert "不能只写一句概括" in legacy
         assert "70字" not in legacy
     for phase in ("综述", "补充"):
-        assert phase_requirements(phase, compact, template) == phase_requirements(
-            phase, compact, old
-        )
+        assert phase_requirements(phase, compact, template, owned) is None
+        legacy_phase = phase_requirements(phase, compact, old)
+        assert legacy_phase is not None
+        assert "只写" in legacy_phase
