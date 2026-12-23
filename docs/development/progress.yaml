@@ -8229,6 +8229,25 @@ tasks:
     entry_gate: M1-02 passed 后按 ADR-168 安排 P1，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
+    deepseek_time_pricing:
+      status: deployed_pending_live_acceptance
+      scope: M1-06、ADR-260。DeepSeek Flash/Pro 聊天 Token 按版本保存峰谷、法定节假日与缓存命中/未命中价目；预留保持高峰未命中上限，结算只在区间明确且分类用量一致时采用对应价格，否则保守估算。旧固定上限配置与历史账本保持兼容。
+      evidence: [docs/adr/ADR-260.md, docs/development/M1-06/deepseek-time-pricing.md, data/releases/deepseek-time-pricing-c1e64662-20261224/deployed.json, data/releases/deepseek-time-pricing-c1e64662-20261224/flash-published.json, data/releases/deepseek-time-pricing-c1e64662-20261224/pro-published.json]
+      checks:
+        - backend/.venv/bin/python -m pytest -q backend/tests/test_deepseek_pricing.py backend/tests/test_real_correction.py backend/tests/test_scene_routing.py backend/tests/test_config.py backend/tests/test_ai_providers.py backend/tests/test_openapi_contract.py --tb=short，78 项通过，退出码 0。覆盖峰谷、周末、节假日、边界、超长跨时段、生效前、缓存分类、保守估算、独立版本价目存储与旧 Worker 可读信封。
+        - backend/.venv/bin/ruff check 与 mypy 对相关源码通过；scripts/validate_openapi_official.py 通过；apps/web 的 pnpm api:check、tsc --noEmit、定向 ESLint 与 Prettier、Vitest ExternalServicesPage.test.tsx 3 项及 Vite 构建通过。
+        - 独立临时 PG17 运行 test_managed_service_runtime.py::test_managed_runtime_migration 通过 1 项，退出码 0；测试使用随机端口和内存卷，结束即删除。
+      deployment: 2026-12-24 02:34～02:37（北京时间）。发布 data/releases/deepseek-time-pricing-c1e64662-20261224，以 retire-final-timeline 线上快照叠加本次源码、Web 产物和保持线上任务阶段描述的 OpenAPI。每次重建前门禁均 PROTECTED=0 EXEMPT=0，未使用申明辉豁免；仅更新 API、主 Worker、两个批处理 Worker、Web，Collector 07d7a9643234、Scheduler 5b2316adb3ff、auth-egress cd61beb62a4b、DB 9a766fc10fd7 实例未变。九个容器均健康，API ok:m103_0002。Flash/Pro 正式发布并加载 V2，价目分别 deepseek-official-flash-20261224-tiered-v1、deepseek-official-pro-20261224-tiered-v1，生效 2026-12-24T02:30:00+08:00，含 2027 年 29 个法定节假日；provider_configs 两项均为 enclosing_band_with_cache_v1。无 DDL。
+      remaining: 部署检查时暂无发布后的自然 DeepSeek 调用账本，未主动发起付费调用、未读取生产账单或做登录后浏览器目视验收；首笔自然调用待抽查时段、缓存分类、质量和金额，供应商跨时段扣款归属仍以最终账单核对。无数据库迁移，旧 Worker 可忽略独立价目继续使用固定上限。
+    pro_loaded_marker:
+      status: deployed
+      scope: M1-06、ADR-262。修复批处理 Worker 启动时清空主 Worker Pro 已加载标记的竞态。凭据加载仍按 Worker 记录；只有构造 Pro 适配器或负责主实时路由的 Worker 可修改 Pro 标记，仅批处理或专用队列保留共享状态。
+      evidence: [docs/adr/ADR-262.md, docs/development/M1-06/pro-loaded-marker.md, data/releases/pro-marker-7a8fb9e5-20261224/deployed.json, backend/src/finintel/entrypoints/worker.py, backend/src/finintel/ai/service_runtime.py, backend/tests/test_pro_loaded_marker.py]
+      checks:
+        - backend/.venv/bin/python -m pytest -q backend/tests/test_pro_loaded_marker.py --tb=short，8 项通过，退出码 0；相邻价目、适配器与缓存测试合计 28 项通过；Ruff、格式和 mypy 通过。
+        - 临时 PG17 运行 test_managed_service_runtime.py::test_managed_runtime_migration 通过 1 项，退出码 0。
+      deployment: 2026-12-24 02:48～02:50（北京时间）。发布 data/releases/pro-marker-7a8fb9e5-20261224，仅重建主 Worker、批处理 Worker 1、批处理 Worker 2；每次门禁 PROTECTED=0 EXEMPT=0，未使用豁免，三个 Worker 均健康且重启 0。API、Web、Collector、Scheduler、auth-egress、DB 实例未变。主 Worker 启动后 Pro V2 标记存在；随后再次启动批处理 Worker 1，Flash/Pro 标记仍均为 V2，原故障顺序复验通过。无 DDL。
+      remaining: 无。后续 Worker 重启继续按三态责任维护；真实供应商付费调用验收仍归 deepseek_time_pricing 的自然调用核对。
     pro_unavailable_display:
       status: mock_only
       scope: 提示词工程模型设置区分模型偏好与已登记的实际路由。运行场景的 DeepSeek Pro 未接入时标注「待接入」并禁止新选，明确自动任务或条件升级实际继续使用 Flash；规划场景仍可预设 Pro。不改发布策略、运行准入或计费。
