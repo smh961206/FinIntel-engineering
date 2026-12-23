@@ -1,13 +1,16 @@
 version: '2.37'
 live_timeline_empty_state_cadence_251_255:
   scope: M1-04、ADR-251/255。直播中尚无时间轴时，空状态说明约每 3～5 分钟生成一次主题更新；每 30 秒仅作为前端补读已发布数据的周期，不再描述成时间轴生成周期。
-  status: mock_only
-  evidence: 修改 apps/web/src/pages/live/LiveWorkbench.tsx、LiveWorkbench.test.tsx、LivePage.test.tsx 与 docs/design/ui-ux.md；无 API、数据库、任务、提示词、模型、供应商或录制变更。
+  status: deployed
+  evidence: 提交 3974aa7f 修改 apps/web/src/pages/live/LiveWorkbench.tsx、LiveWorkbench.test.tsx、LivePage.test.tsx 与 docs/design/ui-ux.md；发布目录 data/releases/timeline-empty-copy-3974aa7f-20261223，从该提交干净归档构建 73 个 Web 静态文件。无 API、数据库、任务、提示词、模型、供应商或录制变更。
   checks:
     - apps/web 下 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 --testTimeout=20000 退出 0，2 个文件共 142 项通过；覆盖直播中 3～5 分钟说明、旧 30 秒文案不再出现及历史已结束场次的原有空状态。
     - apps/web 下 pnpm exec eslint 对三个改动文件 --max-warnings 0、pnpm typecheck 与 pnpm exec prettier --check 对三个改动文件均退出 0；git diff --check 通过。
-  remaining: 仅完成离线组件与路由回归，未构建发布包、未部署，未做登录后真实页面截图验收；真实生成节奏仍待下一场自然直播核对。
-  rollback: 恢复上述前端文案、测试与界面规范即可；无数据迁移，不改历史时间轴、任务、费用或录制。
+    - apps/web 下 pnpm build 退出 0，发布目录的 73 个静态文件与容器内文件 SHA-256 全部一致，LivePage 产物包含新文案。Web 容器 dcceb9a94073 healthy、重启 0，挂载本次发布 web-dist；本机 127.0.0.1:8080 与当前局域网 10.97.131.115:8080 均返回 200，最终九个服务均 healthy，API 健康接口 status=ok。
+    - 发布及恢复前多次只读门禁均为 protected_nonexempt=0、exempt=0，未使用申明辉豁免；门禁同时记录 RUNNING=0、held_usage=0。本次命令仅以 --no-deps --no-build --pull never 更新 Web，Collector 07d7a9643234 与 DB 9a766fc10fd7 保持原实例。部署窗口内另有并行提交 4dcd7599 的发布，API、主 Worker 和两个批处理 Worker 由该并行发布替换，最终均 healthy，不属于本次 Web 更新。
+    - 首次 Web 重建因旧网络覆盖仍绑定已失效的 172.20.10.12 而在启动阶段失败，旧 Web 已先被 Compose 删除，页面短暂不可用；未操作其他服务。重新过门禁后追加 network-current.yaml，将 Web 绑定到当前 en0 地址 10.97.131.115 并启动成功，复用同一新静态包；故障原因和恢复参数保存在发布目录 recover.log、recover.args.json 与 verification.json。
+  remaining: 已部署并通过组件、路由、构建、静态哈希和线上 HTTP 核验；未做登录后的真实页面截图目视验收，真实生成节奏仍待下一场自然直播核对。
+  rollback: 重新通过只读门禁后，仅将 Web 的 /usr/share/nginx/html 恢复到 data/releases/whole-session-82f47e7b-20261223/snapshot/apps/web/dist，并继续使用当前有效地址 10.97.131.115 的端口覆盖；无数据迁移，不改历史时间轴、任务、费用或录制。
 whole_session_checkpoint_workflow_257:
   scope: ADR-257，M1-07。账号模式下播冻结覆盖后只创建一个持续任务，内部最多两个模型名额并行推进最终时间轴与下播总结；时间轴逐页检查点、完成后立即汇编发布，总结分页、归并及综述/补充/详述保存在同一任务工作流检查点。旧节点任务继续旧路径，不追溯重算。
   status: deployed_pending_live_acceptance
