@@ -1,4 +1,21 @@
 version: '2.28'
+live_ai_reliability_data_241_20261223:
+  scope: ADR-241，M1-02、M1-03、M1-04、M1-07。修复直播处理被 2500 Token 路由上限截断、总结领域校验不能进入修复轮次、迟到校对多次冻结摘要、旧失败分章/分页阻断汇编、瞬时连接池超时丢失任务和未知外部调用长期滞留。
+  status: deployed_pending_live_acceptance
+  evidence: 相关提交 003e8503、27e82205、90f3421d、b5ddd9eb、dd0dfcf2、318ec76a、8851591b、ac8b8e20。将已批准的 PT-010 路由发布为 revision 11（Flash、thinking=true、max_tokens=8000、timeout=180s）；总结发布前校验进入模型运行时领域校验和现有一次结构修复；提示词集合在同场计划内固定；已结算的无效、截断、响应未知或发布失败章节使用已验证时间轴摘录本地恢复，绝不自动重放已计费调用；主 Worker 连接池调整为 8+8。
+  data:
+    - 人工对账 49 笔未知外部调用，按原预留上限保守结算合计 0.68233080 元，逐笔写入 reconciled 账本与审计；对其中 39 条音频完整且尚未发布的 ASR 任务各批准重发一次，39 条均成功，6 条终态失败任务不被自动重发。
+    - 取消 4 条已完成对账、无未决费用且不再属于当前计划的旧总结等待任务；恢复 4 条仅因连接池超时失败且无 AgentRun、预留或账本的校对任务，均成功。当前 tasks 非终态为 0，usage_reservations 的 reserved/submitted/unknown 为 0。
+    - 场次 e00d2405 已生成/更新整场报告（版本 2，10 节，111 个引用），场次 69d30712 已生成整场报告（版本 1，13 节，647 个引用）；两场当前时间轴均无“主题待重建”。保留真实覆盖缺口导致的部分完成标记，不虚构缺失内容。
+    - 只读核对 69d30712、e00d2405、e7bef37b、f856833b、f36e5083 共 268 条视频登记，与挂载磁盘文件数量、大小一致；Collector 日志确认 69d30712 封存 126 片、e00d2405 封存 28 片。清理只涉及任务、队列和费用状态，未删除原始媒体、原始识别或历史报告。
+  checks:
+    - 定向单测 60 项通过（路由上限、领域校验、章节恢复、最终时间轴恢复、运行时审批、提示词治理）；新增 summary_plan 恢复测试后 test_chapter_recovery.py 9 项通过；Ruff 与 mypy 覆盖全部改动文件通过。
+    - 临时 PG17 集成回归 test_analysis_pipeline.py::test_analysis_pipeline 与 test_asr_reschedule.py 通过；全量非集成套件 1370 项通过，7 项仅因本机沙盒禁止监听临时 TCP/Unix 端口失败，未计为代码通过。
+    - OpenAPI 3.1.1、AI 契约和运行时契约静态校验通过；线上新创建 PT-010 任务冻结 8000 Token / 180 秒，综述、补充、详述均为 finish_reason=stop，未再截断；两场报告和最终时间轴已发布。
+    - 发布过程中记录的门禁命中均为 0 个或自然恢复后为 0 个受保护对象；李大霄 B 站监控 UNKNOWN 曾阻止更新，等待其自然恢复 OFFLINE 后才继续，未使用申明辉豁免，未停止任何直播或录制。
+    - Collector 在门禁为空时仅重建以清理长期累积的 Chromium 子进程，保持原镜像、挂载、媒体和数据库；最终 9 个常驻服务全部 healthy。
+  remaining: 真实后续新直播仍需观察自然开播到下播的完整链路与供应商恢复调用质量；两份报告按真实转写缺口保留 partial=true。
+  rollback: 回滚代码恢复旧路由/校验/恢复；策略可回退 revision 10；人工对账、取消、重发批准和审计保留，不删除账本或原始媒体。前备数据位于 data/releases/live-reliability-003e8503/before-reconcile.dump。
 live_analysis_repair_rounds:
   scope: ADR-219、ADR-241、ADR-247。修复 PT-003、PT-004 请求把结构化修复轮次截成 1 的问题，并把 PT-003 操作白名单及新增锚点完整且仅一次覆盖放入运行时领域校验；三个正式直播分析场景都允许一次真实重发，最后一轮失败保留具体校验原因。
   status: deployed_pending_live_acceptance
