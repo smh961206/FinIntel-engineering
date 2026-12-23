@@ -1,11 +1,11 @@
 version: '2.25'
 live_ai_processing_entry_label_230:
-  scope: ADR-230 入口命名修订。直播详情页头「处理进度」改为「直播 AI 处理进度」，同步弹窗标题、说明、悬停提示与无障碍名称，「录制诊断」保持。页头操作按钮在容器宽度不足 36rem 时统一收为 32px 图标，避免新文案在窄桌面挤压或溢出。
+  scope: ADR-230 入口命名修订。直播详情页头「处理进度」改为「AI 处理进度」，同步弹窗标题、说明、悬停提示与无障碍名称，「录制诊断」保持；用户随后要求精简，最终入口去掉上下文已明确的「直播」，定为「AI 处理进度」。页头操作按钮在容器宽度不足 36rem 时统一收为 32px 图标，避免新文案在窄桌面挤压或溢出。
   status: deployed_pending_live_acceptance
   evidence: 提交 2aa7f928。修改 LiveProcessing.tsx、RecordingDiagnostics.tsx、LivePage.tsx、DeleteRecord.tsx、BlockedDelete.tsx；新增 test_live_header_label.py，更新 LivePage.test.tsx、ADR-230 与 decisions.md。
   checks:
     - apps/web 下 pnpm typecheck、针对改动文件的 ESLint 与 Prettier 检查退出 0；test_live_header_label.py 的 Ruff lint 与格式检查退出 0；LivePage.test.tsx 56 项通过，覆盖入口可见文字、可访问名称、弹窗标题及两个入口分别打开录制核验与本场任务处理。
-    - 临时 Vite 构建在合成 Chrome 的 1440、1024、768、640、544、513、512、390、320 宽度下通过：宽容器显示完整的「录制诊断」与「直播 AI 处理进度」；容器不足 36rem 时整组操作收为 32px 图标；页头与页面横向溢出均为 0，弹窗打开与关闭后焦点恢复通过。修复前 544px 宽度的合成复现超出右边缘约 17px。
+    - 临时 Vite 构建在合成 Chrome 的 1440、1024、768、640、544、513、512、390、320 宽度下通过：宽容器显示完整的「录制诊断」与「AI 处理进度」；容器不足 36rem 时整组操作收为 32px 图标；页头与页面横向溢出均为 0，弹窗打开与关闭后焦点恢复通过。修复前 544px 宽度的合成复现超出右边缘约 17px。
     - 提交 2aa7f928 从干净归档构建 75 个文件至 data/releases/live-entry-2aa7f928-20261223/web-dist；部署前录制门禁为 0 个受保护对象且未使用豁免，仅重建 web 为 3c9ff46c007f，健康，其余 8 个常驻容器 ID 与镜像未变；线上 75 个静态文件 SHA-256 与产物全部一致，LivePage 产物含新入口文案，/api/v1/health 返回 ok:m103_0002。
   remaining: 已部署，待真实登录后页面验收；无 API、任务数据或数据库迁移。回滚恢复「处理进度」文案与 32rem 折叠阈值，并恢复对应测试断言。
 playback_timeline_nodes_subtitles:
@@ -85,7 +85,7 @@ task_more_details_drawer_233:
   remaining: 已随统一工作区快照部署到 Web，无数据库迁移。登录后真实页面待用户刷新验收。回滚前重新过门禁，恢复上一版 Web 目录并仅重建 web。
 prompt_governance_232:
   scope: ADR-232，M1-04、M1-07、M3-01。正式业务提示词的业务写作规则随冻结版本维护；PT-003、PT-004、PT-010 新自包含版本不再接收宿主拼接的业务 requirements，旧版本继续显式兼容；JSON 决策与结构修复固定为宿主协议。
-  status: deployed_pending_real_evaluation
+  status: pt010_v127_published_pending_live_acceptance
   evidence: 提交 aa766181（analysis.py 输入清洗同时随 9a8a156c 纳入主线）。新增 prompt_governance.py 与 test_prompt_governance.py，模板清单为 1.4.0；PT-003 v1.2.0、PT-004 v1.2.0、PT-010 v1.2.6 源模板包含原由代码提供的分组、引用、连续区间和详述规则，business_rules_source=prompt 随版本变量冻结。PromptReview 新候选仅在完整接管规则时写入归属；新任务移除旧 requirements，缺少该冻结变量的历史版本保持原输入和回放摘要。
   checks:
     - backend 下 pytest 覆盖提示词治理、阶段、摘要、最终时间轴、分析重建、时间轴增量与窗口策略共 70 项通过，退出 0；其中验证新模板有效输入移除 requirements、旧输入保留、紧凑策略由模板选择及宿主协议固定。
@@ -94,7 +94,14 @@ prompt_governance_232:
     - 发布目录 data/releases/prompt-governance-aa766181-hatgqv6u。以线上 API 与 Worker 各自快照为基线仅叠加本次补丁，隔离导入通过；部署前、API 更新前、Worker 更新前和部署后的只读门禁均为无受保护对象，未使用申明辉豁免。更新时 RUNNING 任务 0、reserved/submitted 费用 0。
     - 本任务仅重建 API 与 Worker：API 由 79dc2327322e 换为 f9f82d034f94，Worker 由当次基线换为 5e820f6da579，二者健康和重启次数 0；每一步仅目标服务变化，Collector、Scheduler、Web、auth-egress、DB 实例 ID 与启动时间未变。无数据库迁移，schema 仍为 m103_0002。并行任务随后将 Worker 替换为 c988b7417416（Pro 启用），其快照缺少 PT-003 批处理路径清洗；本任务再以该在线快照为基线、仅补回清洗并保存发布目录 data/releases/prompt-governance-worker-aa766181-8k3z8fcq，等待当时 RUNNING 任务和 reserved/submitted 费用自然清零后只重建 Worker 为 cab92f8eea20，健康且重启次数 0，部署后门禁无受保护对象，未使用豁免；API 仍为 f9f82d034f94，其余五个服务实例未变。
     - 正式库仍发布 PT-003 r1、PT-004 r1、PT-010 r6 的旧 legacy 版本；创建未发布草稿 PT-003 r4（ec4ebf33-74a3-4ddf-beeb-4f40c2b2079d）、PT-004 r3（7be0d1fd-75ad-4578-a2a8-dff6405e814f）、PT-010 r9（21785ecf-28e8-4906-9032-e8ae697bb78e），均冻结 business_rules_source=prompt。
-  remaining: 当前 Worker cab92f8eea20 已含 PT-003/PT-004/PT-010 的 template-owned 输入清洗，但三份草稿尚未做真实模型 A/B，需用户明确授权具体已结束场次及费用上限后再发起；未人工确认，不发布，不能把离线契约和 Fake 单测当作真实质量通过。已发布旧版本继续使用兼容路径；回退旧 Worker 前须保持旧模板或保留支持 business_rules_source 的 Worker。
+    - 用户明确批准 PT-010 使用李大霄已结束场次 e00d2405 的正式运行 4495eb96-a379-41a3-8b3f-8c414f5cb2fa，A/B 两次调用合计上限 0.20 元。并行清理已丢弃 r9 后，本任务从正式 r6 重建同内容草稿 r11（29ae7371-229e-49f5-9060-cbf5f08cf56b），仍冻结为 prompt；PT-003 r4、PT-004 r3 当前也仍为有效草稿。
+    - 评测任务 e32bd61d-36aa-5b15-9a8f-178e0a9c36e0 成功，基线与候选均 VALIDATED、同一输入摘要、同一 DeepSeek Flash，冻结任务版本分别为 r6 与 r11。候选输出四个详述小节，合并重复主题并保留原文可支持的边界，自动结构与领域校验通过；两侧实际入账分别 0.025474 与 0.019266 元，合计 0.044740 元，低于 0.20 元上限。
+    - 用户人工批准发布 r11 后，自然新任务中 2 个成功、2 个失败，失败原因均为“逐字稿仅支持有原文依据的博主陈述”。核查确认输出 Schema 允许四种 kind，正式校验只接受 creator_statement，旧 requirements 还要求 brief/节 evidence_refs 为空；r11 模板仅给示例而遗漏强制约束，单样本 A/B 的领域校验也漏检。已通过正式回滚接口恢复 r6，创建平稳回滚版本 r12（7e9e2a95-2faa-49e3-9039-76cc7a5d61a4）为 published，r11 保留为 retired；发布审计和回滚审计均保留。
+    - 源模板升级为 PT-010 v1.2.7，明确所有阶段固定 creator_statement、空 evidence_refs 和非空 anchor_refs；prompt_review.validate_domain 增加同等约束。定向 33 项、Ruff、格式、mypy 与 AI 契约通过。新版本尚未发布，也未再次付费评测。
+    - 发布目录 data/releases/prompt-governance-v127-zi2n_za1。以在线批处理快照为基础仅更新新领域校验与 PT-010 v1.2.7 源文件；等待自然总结任务及预留清零后，仅重建两个批处理 Worker，实例由 ff27c6816e62/96940e2b664c 换为 898fc682d0b3/981c0bd00f5b，均健康、重启 0，运行时校验源码已加载；其余七个服务实例未变，无迁移或豁免。
+    - 延续授权的 PT-010 复测以 r12 为基线创建 v1.2.7 草稿 r13（bfb9515b-c380-4624-aac8-a6e276dbc953，归属 prompt）。首次任务 2b71887a-d852-582f-bcb9-cf13d7fe522c 因基线输出截断为 PARTIAL_SUCCESS，仅基线入账 0.027218 元、候选未调用；随后用申明辉已结束场次 f36e5083 的较短正式样本 3d70b42a-2cc2-42d5-8ac0-dcf6c612e842，将剩余上限设为 0.172782 元。任务 4dae665b-00c3-53e7-8272-fe9371d9bda3 成功，基线与 r13 均 VALIDATED 且通过新领域校验，入账 0.023320 与 0.022108 元，本次 0.045428 元；复测累计 0.072646 元，低于原批准 0.20 元。
+    - r13 于 2026-12-23 08:58:44 UTC 通过正式发布接口成为 PT-010 published，r12 退役，r11 保持 retired；发布审计关联成功评测任务，人工评审说明、模型配置、两侧版本和实际费用可查。
+  remaining: PT-010 v1.2.7 r13 已发布并会自动进入随后新建的总结任务，尚待自然新场任务完成端到端验收；若出现同类领域失败立即回滚至 r12。PT-003 r4、PT-004 r3 尚未做真实 A/B 与发布。当前 API、主 Worker、两个批处理 Worker 均含 template-owned 输入清洗；回退旧 Worker 前须保持旧模板或保留支持 business_rules_source 的 Worker。
   rollback: 无数据库迁移。恢复 data/releases/prompt-governance-aa766181-hatgqv6u/api.prior.json 与 worker.prior.json 所列原挂载，按门禁分别仅重建 API、Worker；草稿保留不发布。若新自包含版本已发布，必须先恢复兼容的已发布模板或保留支持 business_rules_source 的 Worker。历史任务、输入摘要、账本和已发布产物不改写。
 overview_tasks_229:
   scope: ADR-229。总览在费用卡后通栏展示「任务动态」，读取任务中心进行中状态组的前 5 项，显示总数、剩余数量、关联内容、类型、博主、状态、进度与详情入口；任务中心查看全部进入进行中筛选。
@@ -8316,6 +8323,17 @@ tasks:
       paid_calls: 0
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
+    prompt_review_task_presentation:
+      status: implemented_pending_deploy
+      scope: ADR-237。提示词评测任务在任务中心、调用记录、执行日志和任务详情中以评测类型为主；真实模型的直播标题与博主标为评测样本，手工回放明确显示未关联直播。任务详情保留真实评测的次要「查看样本直播」入口，输出与失败建议回到提示词工程。
+      evidence:
+        - docs/adr/ADR-237.md
+        - apps/web/src/pages/PromptReviewTasks.test.tsx
+        - apps/web/src/pages/TaskReference.test.tsx
+      checks:
+        - apps/web 下 pnpm typecheck 退出 0；改动文件 ESLint、Prettier 检查退出 0。
+        - TaskReference.test.tsx 与 PromptReviewTasks.test.tsx 共 7 项通过，覆盖真实评测样本来源、手工回放未关联、任务中心与详情入口、评测结果入口及失败建议。
+      remaining: 待提交并从干净归档构建后仅部署 Web；无 API、Worker、数据库迁移或模型调用。
     live_prompt_release:
       status: in_progress
       scope: ADR-190，PT-003/004/010 真实 A/B 入口、相同输入校验、发布证据及单场复算隔离。录制保护期间未部署。

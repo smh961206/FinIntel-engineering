@@ -43,7 +43,9 @@ import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails
 import { visibleSession } from "./taskGuidance";
 import {
   terminalTaskStates,
+  isPromptReviewKind,
   isTaskKindGroup,
+  promptReviewSourceLabel,
   taskKindTitle,
   taskKindGroups,
   taskKinds,
@@ -542,9 +544,13 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const task = taskQuery.data;
   const terminal = terminalTaskStates.includes(task.state);
   const session = visibleSession(task);
+  const review = isPromptReviewKind(task.kind);
   const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
-  const heading = liveTitle || taskKindTitle(task);
+  const heading = review ? taskKindTitle(task) : liveTitle || taskKindTitle(task);
   const creatorName = task.context?.creator_name;
+  const reviewSource = review
+    ? promptReviewSourceLabel(task.kind, task.context?.content_title, creatorName)
+    : null;
   return (
     <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
       <div
@@ -554,7 +560,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         <DetailPageHeader
           actions={<TaskMoreDetailsButton />}
           title={
-            session ? (
+            session && !review ? (
               <Link
                 className="group/live inline-flex max-w-full items-center gap-1.5 rounded-sm text-accent underline decoration-accent/40 decoration-1 underline-offset-4 transition-colors hover:text-accent-hover hover:decoration-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 to={`/live/${session}`}
@@ -585,20 +591,35 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           }
         >
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            {creatorName && (
+            {reviewSource && (
+              <span className="min-w-0 truncate" title={reviewSource}>
+                {reviewSource}
+              </span>
+            )}
+            {!review && creatorName && (
               <span className="truncate" title={creatorName}>
                 {creatorName}
               </span>
             )}
-            {liveTitle && (
+            {!review && liveTitle && (
               <span className="truncate" title={task.kind}>
                 {taskKindTitle(task)}
               </span>
             )}
-            {task.context?.scope && (
+            {!review && task.context?.scope && (
               <span className="min-w-0 tabular-nums">{task.context.scope}</span>
             )}
-            {session && task.context?.playback_start_ms != null && (
+            {review && session && task.context?.content_title && (
+              <Link
+                className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                to={`/live/${session}`}
+                title="查看评测使用的样本直播"
+              >
+                查看样本直播
+                <ArrowUpRight aria-hidden className="size-3.5" />
+              </Link>
+            )}
+            {!review && session && task.context?.playback_start_ms != null && (
               <Link
                 className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
                 to={`/live/${session}`}

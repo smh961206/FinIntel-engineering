@@ -78,11 +78,14 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
       destination: "平台授权",
     };
   }
+  const review = task.kind === "prompt.test" || task.kind.startsWith("prompt.test.");
   const session = visibleSession(task);
   const live = (advice: string): Guidance =>
-    session
+    session && !review
       ? { advice: advice + " 可在直播详情核对处理进度和缺口。", destination: "直播详情" }
-      : { advice };
+      : review
+        ? { advice, destination: "提示词工程" }
+        : { advice };
   switch (error || task.reason) {
     case "analysis_model_unavailable":
     case "ASR_CONFIG_CHANGED":

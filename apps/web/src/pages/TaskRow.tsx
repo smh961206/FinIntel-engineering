@@ -19,6 +19,8 @@ import {
   compactTaskSummary,
   type TaskSection,
   hasAcceptedEdits,
+  isPromptReviewKind,
+  promptReviewSourceLabel,
   taskStatusInfo,
   taskUpdateLabeler,
   taskAttemptLabel,
@@ -117,7 +119,9 @@ function TaskHighlight({ task }: { task: Task }) {
     (task.result_version_ids.length
       ? `${task.result_version_ids.length} 个已登记结果版本`
       : task.result_resource_url
-        ? "已登记结果资源"
+        ? isPromptReviewKind(task.kind)
+          ? "已登记评测结果"
+          : "已登记结果资源"
         : null);
   const progress = task.progress !== null && (!terminal || task.progress < 1);
   const running = task.state === "RUNNING" && !controlled;
@@ -259,11 +263,21 @@ function TaskRow({
   const title = taskKindTitle(task);
   const source = taskSource(task);
   const context = task.context;
-  const subject = context?.content_title || (task.content_id ? "关联内容名称未获取" : "未关联内容");
+  const review = isPromptReviewKind(task.kind);
+  const reviewSource = review
+    ? promptReviewSourceLabel(task.kind, context?.content_title, context?.creator_name)
+    : null;
+  const subject = review
+    ? title
+    : context?.content_title || (task.content_id ? "关联内容名称未获取" : "未关联内容");
+  const sourceLabel = reviewSource ?? source;
+  const secondary = review ? reviewSource : [title, source].filter(Boolean).join(" · ");
   return (
     <Link
       to={"/tasks/" + task.id}
-      title={[title, subject, source, task.id].filter(Boolean).join(" · ")}
+      title={[title, review ? reviewSource : subject, review ? null : source, task.id]
+        .filter(Boolean)
+        .join(" · ")}
       className={cn(
         "group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors interactive-row focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent @[920px]:gap-x-2.5",
         grouped &&
@@ -276,7 +290,7 @@ function TaskRow({
         {grouped ? (
           <span className="grid min-w-0 gap-1">
             <span className="sr-only">
-              {title} {subject} {source}
+              {title} {subject} {sourceLabel}
             </span>
             <span className="text-xs text-muted @[920px]:sr-only">处理范围</span>
             <TaskScope task={task} compact />
@@ -298,11 +312,15 @@ function TaskRow({
             </span>
             <span
               className="truncate text-xs text-secondary"
-              title={[title === task.kind ? title : `${title} · ${task.kind}`, source]
-                .filter(Boolean)
-                .join(" · ")}
+              title={
+                review
+                  ? (secondary ?? undefined)
+                  : [title === task.kind ? title : `${title} · ${task.kind}`, source]
+                      .filter(Boolean)
+                      .join(" · ")
+              }
             >
-              {[title, source].filter(Boolean).join(" · ")}
+              {secondary}
             </span>
             {context?.scope && <TaskScope task={task} compact />}
           </span>
@@ -365,8 +383,14 @@ function TaskGroupHeader({
   const counts = new Map<Task["state"], number>();
   for (const { state } of tasks) counts.set(state, (counts.get(state) ?? 0) + 1);
   const changed = tasks.filter(hasAcceptedEdits).length;
-  const subject = first.context?.content_title || "关联内容名称未获取";
-  const source = taskSource(first);
+  const review = isPromptReviewKind(first.kind);
+  const subject = review
+    ? taskKindTitle(first)
+    : first.context?.content_title || "关联内容名称未获取";
+  const source = review
+    ? promptReviewSourceLabel(first.kind, first.context?.content_title, first.context?.creator_name)
+    : taskSource(first);
+  const kindLabel = review ? null : taskKindTitle(first);
   return (
     <button
       type="button"
@@ -386,11 +410,16 @@ function TaskGroupHeader({
         <span className="truncate font-semibold" title={subject}>
           {subject}
         </span>
-        <span className="truncate text-secondary" title={first.kind}>
-          {taskKindTitle(first)}
-        </span>
+        {kindLabel && (
+          <span className="truncate text-secondary" title={first.kind}>
+            {kindLabel}
+          </span>
+        )}
         {source && (
-          <span className="truncate text-xs text-muted" title={source}>
+          <span
+            className={cn("truncate text-xs", review ? "text-secondary" : "text-muted")}
+            title={source}
+          >
             {source}
           </span>
         )}

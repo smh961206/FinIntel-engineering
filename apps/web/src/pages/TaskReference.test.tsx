@@ -6,12 +6,12 @@ import { TaskReference } from "./TaskReference";
 
 const taskId = "00000000-0000-4000-8000-000000000101";
 
-function show(contentTitle: string | null, creatorName: string | null) {
+function show(contentTitle: string | null, creatorName: string | null, kind = "live_segment.asr") {
   return render(
     <MemoryRouter>
       <TaskReference
         taskId={taskId}
-        kind="live_segment.asr"
+        kind={kind}
         contentTitle={contentTitle}
         creatorName={creatorName}
       />
@@ -36,6 +36,31 @@ it("缺少内容标题时首行回退为任务类型，仍先显示类型相关�
   expect(Array.from(link.children).map((element) => element.textContent)).toEqual([
     "直播转写",
     "测试博主",
+    "#00000000",
+  ]);
+});
+
+it("提示词 A/B 评测以任务类型为主，直播标题和博主仅标为评测样本", () => {
+  show("盘后复盘", "测试博主", "prompt.test.correction");
+  const link = screen.getByRole("link");
+  expect(Array.from(link.children).map((element) => element.textContent)).toEqual([
+    "逐字稿校对 A/B 评测",
+    "评测样本：测试博主 · 盘后复盘",
+    "#00000000",
+  ]);
+  expect(link).toHaveAttribute(
+    "title",
+    `逐字稿校对 A/B 评测 · 评测样本：测试博主 · 盘后复盘 · ${taskId}`,
+  );
+  expect(link).toHaveAttribute("href", "/tasks/" + taskId);
+});
+
+it("手工提示词回放不虚构直播标题或所属博主", () => {
+  show(null, null, "prompt.test");
+  const link = screen.getByRole("link");
+  expect(Array.from(link.children).map((element) => element.textContent)).toEqual([
+    "提示词样本回放",
+    "手工样本 · 未关联直播",
     "#00000000",
   ]);
 });

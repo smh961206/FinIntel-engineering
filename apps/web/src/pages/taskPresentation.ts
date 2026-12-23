@@ -44,6 +44,22 @@ export function taskKindTitle(task: Pick<Task, "kind" | "stage">) {
   return taskTitle(task.kind, task.stage);
 }
 
+export function isPromptReviewKind(kind?: string | null) {
+  return !!kind && (kind === "prompt.test" || kind.startsWith("prompt.test."));
+}
+
+/** 提示词评测中的直播信息只表示样本来源；手工回放不伪造未关联的直播或博主。 */
+export function promptReviewSourceLabel(
+  kind: string,
+  contentTitle?: string | null,
+  creatorName?: string | null,
+) {
+  const title = contentTitle?.trim();
+  const creator = creatorName?.trim();
+  if (title || creator) return `评测样本：${[creator, title].filter(Boolean).join(" · ")}`;
+  return kind === "prompt.test" ? "手工样本 · 未关联直播" : "未关联具体直播";
+}
+
 export const taskKindGroups = [
   {
     id: "live",

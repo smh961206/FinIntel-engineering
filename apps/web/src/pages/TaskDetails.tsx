@@ -45,6 +45,7 @@ import { Badge, StatusBadge } from "../components/ui/badge";
 import { cn, formatBeijingTime } from "../lib/utils";
 import {
   compactTaskSummary,
+  isPromptReviewKind,
   safeResultUrl,
   taskPlatform,
   taskProgressLabel,
@@ -443,6 +444,7 @@ function TaskOutputs({ task }: { task: Task }) {
   const result = task.context?.result_detail;
   const edits = result?.edits;
   const correction = task.kind === "live_segment.correct";
+  const review = isPromptReviewKind(task.kind);
   const unchanged = result && result.source_text === result.text;
   const summary = edits?.length
     ? `已采纳 ${edits.length} 处修改`
@@ -473,11 +475,13 @@ function TaskOutputs({ task }: { task: Task }) {
       <PanelTitle
         icon={PackageCheck}
         title={
-          task.kind === "live.summary"
-            ? result?.version_id
-              ? "下播整场总结"
-              : "本步产出"
-            : (resultTitles[task.kind] ?? "处理结果")
+          review
+            ? "评测结果"
+            : task.kind === "live.summary"
+              ? result?.version_id
+                ? "下播整场总结"
+                : "本步产出"
+              : (resultTitles[task.kind] ?? "处理结果")
         }
         summary={
           <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
@@ -505,7 +509,8 @@ function TaskOutputs({ task }: { task: Task }) {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
               >
-                打开结果资源 <ExternalLink aria-hidden className="size-3.5" />
+                {review ? "查看评测记录" : "打开结果资源"}
+                <ExternalLink aria-hidden className="size-3.5" />
               </a>
             )}
           </div>

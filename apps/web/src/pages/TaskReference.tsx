@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../lib/utils";
-import { taskTitle } from "./taskPresentation";
+import { isPromptReviewKind, promptReviewSourceLabel, taskTitle } from "./taskPresentation";
 
 export function TaskReference({
   taskId,
@@ -22,8 +22,11 @@ export function TaskReference({
 }) {
   const kindLabel = kind ? taskTitle(kind, stage) : "任务";
   const content = contentTitle?.trim();
-  const heading = content || kindLabel;
-  const detail = [content ? kindLabel : null, creatorName?.trim()].filter(Boolean).join(" · ");
+  const review = isPromptReviewKind(kind);
+  const heading = review ? kindLabel : content || kindLabel;
+  const detail = review
+    ? promptReviewSourceLabel(kind ?? "prompt.test", content, creatorName)
+    : [content ? kindLabel : null, creatorName?.trim()].filter(Boolean).join(" · ");
   const summary = [heading, detail].filter(Boolean).join(" · ");
   if (!taskId) {
     return (
