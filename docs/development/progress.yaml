@@ -85,8 +85,8 @@ task_more_details_drawer_233:
     - 部署前只读门禁为 0 个未结束直播、0 个直播监控、0 个未结束录制、0 个有效租约，未使用申明辉豁免。仅以 --no-deps --no-build --pull never --wait --wait-timeout 90 重建 web，退出 0；web 由 f8c61a566b31 换为 0342d2a03e6e，API、Worker、两个批处理 Worker、Collector、Scheduler、auth-egress、DB 的容器 ID、启动时间、重启次数均未变。发布后服务健康，API 健康返回 ok:m103_0002，39 个非 map 静态资源与 web-dist 逐字节一致。
   remaining: 已随统一工作区快照部署到 Web，无数据库迁移。登录后真实页面待用户刷新验收。回滚前重新过门禁，恢复上一版 Web 目录并仅重建 web。
 prompt_governance_232:
-  scope: ADR-232，M1-04、M1-07、M3-01。正式业务提示词的业务写作规则随冻结版本维护；PT-003、PT-004、PT-010 新自包含版本不再接收宿主拼接的业务 requirements，旧版本继续显式兼容；JSON 决策与结构修复固定为宿主协议。
-  status: pt010_v128_published_pending_live_acceptance
+  scope: ADR-232、ADR-238，M1-04、M1-07、M3-01。正式业务提示词的业务写作规则随冻结版本维护；PT-003、PT-004、PT-010 新自包含版本不再接收宿主拼接的业务 requirements，旧版本继续显式兼容；JSON 决策与结构修复固定为宿主协议。
+  status: pt010_v129_published_pending_live_acceptance
   evidence: 提交 aa766181（analysis.py 输入清洗同时随 9a8a156c 纳入主线）。新增 prompt_governance.py 与 test_prompt_governance.py，模板清单为 1.4.0；PT-003 v1.2.0、PT-004 v1.2.0、PT-010 v1.2.6 源模板包含原由代码提供的分组、引用、连续区间和详述规则，business_rules_source=prompt 随版本变量冻结。PromptReview 新候选仅在完整接管规则时写入归属；新任务移除旧 requirements，缺少该冻结变量的历史版本保持原输入和回放摘要。
   checks:
     - backend 下 pytest 覆盖提示词治理、阶段、摘要、最终时间轴、分析重建、时间轴增量与窗口策略共 70 项通过，退出 0；其中验证新模板有效输入移除 requirements、旧输入保留、紧凑策略由模板选择及宿主协议固定。
@@ -104,8 +104,15 @@ prompt_governance_232:
     - r13 于 2026-12-23 08:58:44 UTC 通过正式发布接口成为 PT-010 published，r12 退役，r11 保持 retired；发布审计关联成功评测任务，人工评审说明、模型配置、两侧版本和实际费用可查。
     - 并行任务按用户澄清“不固定章节数、由原文决定”将 r13 退役并恢复 r12，创建 v1.2.8 r14（1798fb38-776a-4d02-b44e-2568e730bd1b）。r14 保留 creator_statement、空 evidence 与非空 anchor 的强制约束。任务 f54135cb-c4c8-548a-acdb-81c556c87ee1 使用同一已结束样本完成真实 A/B，基线与 r14 均 VALIDATED；候选按原文形成 5 个主题小节，优于正式版 4 个短节，实际费用 0.027512 与 0.029466 元，本次 0.056978 元。PT-010 的 A/B、截断重试与复测累计 0.129624 元，仍低于原批准 0.20 元。
     - r14 于 2026-12-23 09:02:15 UTC 正式发布并关联成功评测任务 f54135cb-c4c8-548a-acdb-81c556c87ee1，r13 与 r12 均退役；发布审计已核对。发布后等待 15 秒尚无新自然总结任务到达。
-  remaining: PT-010 v1.2.8 r14 已发布，尚待自然新场任务完成端到端验收。PT-003 r4、PT-004 r3 尚未做真实 A/B；PT-010 已用原 0.20 元批准的 0.129624 元，剩余 0.070376 元，但两项各自两侧的历史保守预留估算约需 0.096 与 0.104 元，不能安全地从该剩余额度内继续，需另行明确 PT-003/PT-004 的评测金额上限。当前 API、主 Worker、两个批处理 Worker 均含 template-owned 输入清洗；回退旧 Worker 前须保持旧模板或保留支持 business_rules_source 的 Worker。
-  rollback: 无数据库迁移。恢复 data/releases/prompt-governance-aa766181-hatgqv6u/api.prior.json 与 worker.prior.json 所列原挂载，按门禁分别仅重建 API、Worker；草稿保留不发布。若新自包含版本已发布，必须先恢复兼容的已发布模板或保留支持 business_rules_source 的 Worker。历史任务、输入摘要、账本和已发布产物不改写。
+    - 用户核对 V5、V6、V11～V14 并要求确认无内容丢失后，提交 2ec79a2e 新增 ADR-238：保留 V14 内容决定章节与强制证据约束，将 PT-010 源模板升级为 v1.2.9，明确恢复无依据单位/标的/涨跌原因不推断、金额日期百分比销量不以数字或汉字/大写规避、避免重复“主播表示”、跨专题同一事实只展开一次以及概览不按时间顺序列流水账；旧版兼容兜底文案明确为主题数和小节数由内容决定。定向 28 项、Ruff、格式、mypy、AI 与运行时契约通过。
+    - 通过正式提示词接口保存 PT-010 v1.2.9 草稿 r15（d77167e9-462b-4946-aeae-03db2aefb8be），基线为 r14，冻结 business_rules_source=prompt；正文与源模板逐字一致，长度 2130 字，MD5 9c0a83c4d954b8dd436554c9cf50970a，输出 Schema 与 r14 相同。
+    - 首次真实评测 1c3f7b2a-c5e9-5373-8b29-ba4caa8c9d78 使用详述短样本，任务上限 0.070376 元；V14 通过并结算 0.027012 元，V15 在发送前因剩余额度低于保守预留被拦截，费用 0。
+    - 第二次 52dbc6ad-57f3-5592-87b4-0b92b75928e4 将上限设为 0.085 元；V14 输出被领域校验判为“专题格式错误或直接复述时间轴”，结算 0.023036 元；V15 未调用。第三次 66141a27-1b99-5f9e-b7df-dab4c5ff9312 改用内容较长的详述已结束样本、上限 0.11 元；V14 输出因 provider finish_reason=length 截断且不可发布，结算 0.047726 元，V15 未调用。三次部分成功任务、运行和账本均保留，未删除或改写。
+    - 在用户“干完就发布”的继续授权下，使用同一正式场次的补充阶段已结束样本和上限 0.11 元完成任务 a6ed8eac-6801-5d86-af23-1d7ce36b37f3：V14 运行 c391536e-8b4a-4822-b7fa-cc04169fc7bf、V15 运行 e32c7df6-c107-451f-8a14-a0c48170dd38 均由 DeepSeek Flash 返回 VALIDATED，通过领域校验，实际结算 0.017532 与 0.017082 元，本次 0.034614 元。V15 按去重规则只保留有直接锚点的新增致谢补充，并说明其余片段与概览重复或上下文不足；两侧均为 creator_statement、空 evidence_refs 与非空 anchor_refs。
+    - r15 于 2026-12-23 09:24:47 UTC 通过正式发布接口成为 PT-010 published，r14 退役；发布审计关联 a6ed8eac-6801-5d86-af23-1d7ce36b37f3 和人工确认说明。PT-010 历史累计实际费用 0.262012 元，其中本轮三次部分成功及最终成功评测合计 0.132388 元；完成发布较原 0.20 元批准额度增加 0.062012 元，均由用户“干完就发布”的继续授权覆盖。
+    - 发布后只读核对：正式库 PT-010 仅 r15 为 published、r14 为 retired，r15 冻结正文与源模板完全一致。兼容兜底代码已提交并通过隔离测试，但发布时两个 live.summary 任务仍在 RUNNING 且有 submitted 费用预留，故未重启主 Worker 或两个批处理 Worker；已发布 r15 自包含，不依赖该兼容兜底变更。
+  remaining: PT-010 v1.2.9 r15 已发布，尚待自然新场任务完成端到端验收。旧版兼容兜底文案的源码更新尚未部署到运行中的 Worker；它只影响缺少模板接管标记的历史版本，不影响已发布 r15，待自然总结任务与预留清零且录制门禁通过后再评估是否需要加载。PT-003 r4、PT-004 r3 尚未做真实 A/B，后续评测需另行明确金额上限。
+  rollback: 无数据库迁移。PT-010 可先按正式回滚接口恢复 r14；发布审计、r15、历史任务、输入摘要、账本和已发布产物不改写。若回退 Worker，须保留支持 business_rules_source 的版本或先恢复兼容的已发布模板。兼容兜底源码未部署，本轮无需恢复 Worker 挂载。
 overview_tasks_229:
   scope: ADR-229。总览在费用卡后通栏展示「任务动态」，读取任务中心进行中状态组的前 5 项，显示总数、剩余数量、关联内容、类型、博主、状态、进度与详情入口；任务中心查看全部进入进行中筛选。
   status: deployed_pending_live_acceptance
