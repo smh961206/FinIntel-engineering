@@ -77,6 +77,19 @@ class Pending:
     node: SummaryNode
 
 
+CHAPTER_REQUIREMENTS = (
+    "本次只生成一个分章节点，不是整篇综述或详述。只输出 title、brief 和 sections："
+    "title 用简短主题名，brief 用不超过80字说明本页主线，sections 只保留关键主题，"
+    "每个 text 不超过80字；宁简勿全，不为凑字数扩写，不生成综述、补充或详述的长段落。"
+    "仍须按 output 契约完整填写字段并引用 anchor_refs。"
+)
+
+
+def chapter_payload(payload: Output) -> Output:
+    """叶子分章只做提词，把长文预算留给最终综述、补充与详述。"""
+    return {**payload, "requirements": CHAPTER_REQUIREMENTS}
+
+
 def collect_entries(entries: list[Output]) -> Output:
     """汇编时只复用原有文字和引用，明细始终保留。"""
     refs = list(dict.fromkeys(ref for e in entries for ref in e["anchor_refs"]))
@@ -133,6 +146,8 @@ def resolve_node(
     previous = tasks.get(key)
     if previous and previous.state == "SUCCESS":
         return dict(previous.result_manifest["output"])
+    if not node.root and "edition" not in node.payload:
+        node = replace(node, payload=chapter_payload(node.payload))
     entries = node.payload["timeline"]
     if (
         invalid
