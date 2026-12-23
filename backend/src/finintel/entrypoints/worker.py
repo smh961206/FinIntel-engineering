@@ -59,7 +59,11 @@ from finintel.runtime.bootstrap import (
 from finintel.runtime.config import RuntimeConfig
 from finintel.runtime.queue import ProcrastinateGateway
 from finintel.runtime.recovery import RecoveryManager
-from finintel.runtime.worker import RuntimeWorkerApp, build_runtime_worker
+from finintel.runtime.worker import (
+    DEFAULT_FETCH_POLLING_INTERVAL,
+    RuntimeWorkerApp,
+    build_runtime_worker,
+)
 from finintel.secret_store.crypto import CredentialCipher
 from finintel.timeline import TimelineHandler
 from finintel.timeline.analysis import AnalysisHandler
@@ -513,7 +517,7 @@ async def run_worker() -> None:
         "name": "worker",
         "wait": True,
         "listen_notify": True,
-        "fetch_job_polling_interval": 0.2,
+        "fetch_job_polling_interval": DEFAULT_FETCH_POLLING_INTERVAL,
         "update_heartbeat_interval": config.queues.limits.heartbeat_seconds,
         "stalled_worker_timeout": max(3.0, config.queues.limits.heartbeat_seconds * 3),
         "install_signal_handlers": True,

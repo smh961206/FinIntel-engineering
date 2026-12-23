@@ -20,6 +20,7 @@ from finintel.db.models import (
     WorkflowBarrier,
     WorkflowBarrierMember,
 )
+from finintel.db.notifications import notify_outbox
 
 TERMINAL_TASK_STATES = frozenset({"SUCCESS", "PARTIAL_SUCCESS", "FAILED", "CANCELLED"})
 
@@ -330,6 +331,7 @@ async def task_and_outbox(
     )
     session.add(outbox)
     await session.flush()
+    await notify_outbox(session)
     return outbox.id
 
 

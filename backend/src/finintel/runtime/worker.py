@@ -26,6 +26,8 @@ from finintel.runtime.service import (
 )
 from finintel.runtime.states import TaskControl, TaskState
 
+DEFAULT_FETCH_POLLING_INTERVAL = 1.0
+
 
 def _publication_reason(error: Exception) -> str:
     text = str(error).strip()
@@ -442,7 +444,7 @@ class RuntimeWorkerApp:
                         name=name,
                         wait=wait,
                         listen_notify=True,
-                        fetch_job_polling_interval=0.2,
+                        fetch_job_polling_interval=DEFAULT_FETCH_POLLING_INTERVAL,
                         update_heartbeat_interval=heartbeat_seconds,
                         stalled_worker_timeout=max(3.0, heartbeat_seconds * 3),
                         install_signal_handlers=True,
@@ -569,6 +571,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 __all__ = [
+    "DEFAULT_FETCH_POLLING_INTERVAL",
     "ExecutionContext",
     "ExecutionOutcome",
     "FakeTaskHandler",

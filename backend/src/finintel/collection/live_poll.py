@@ -55,6 +55,7 @@ DOUYIN_ENTER_TIMEOUT = 12.0
 DOUYIN_DISCOVERY_HEDGE = 1.0
 BILIBILI_DISCOVERY_HEDGE = 3.0
 BILIBILI_FALLBACK_TIMEOUT = 5.0
+MIN_IDLE_WAIT = 0.25
 
 
 class Reader(Protocol):
@@ -1201,22 +1202,34 @@ class LivePoll:
             ):
                 return 5
         due = []
+        next_due: datetime | None = None
+        in_flight = False
         for a, c in rows:
             if a.id in self.poll_tasks or (
                 a.id in self.poll_locks and self.poll_locks[a.id].locked()
             ):
+                in_flight = True
                 continue
             if c and c.cursor_data.get("revision") == a.room_binding_revision:
                 if recovered(a, c):
                     due.append((now, a))
                     continue
                 if c.next_poll_at is None or c.next_poll_at > now:
+                    if c.next_poll_at is not None and (
+                        next_due is None or c.next_poll_at < next_due
+                    ):
+                        next_due = c.next_poll_at
                     continue
                 due.append((c.next_poll_at, a))
             else:
                 due.append((now, a))
         if not due:
-            return 1
+            if in_flight:
+                return 1.0
+            if next_due is None:
+                return self.period
+            remaining = (next_due - datetime.now(UTC)).total_seconds()
+            return min(self.period, max(MIN_IDLE_WAIT, remaining))
         if self.background is not None:
             slots = POLL_CONCURRENCY - len(self.poll_tasks)
             for _, account in sorted(due, key=lambda item: item[0])[: max(0, slots)]:

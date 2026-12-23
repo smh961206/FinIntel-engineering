@@ -19,7 +19,7 @@ from finintel.runtime.bootstrap import (
     runtime_config_from_environment,
 )
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
-from finintel.runtime.scheduler import scheduler_tick
+from finintel.runtime.scheduler import run_scheduler_loop
 from finintel.runtime.service import TaskRuntime
 
 
@@ -36,9 +36,10 @@ async def run_scheduler_service() -> None:
         limits=config.queues.limits,
         config=config,
     )
+    outbox_dsn = queue_database_url(context.settings)
     dispatcher = OutboxDispatcher(
         context.database,
-        ProcrastinateGateway(queue_database_url(context.settings)),
+        ProcrastinateGateway(outbox_dsn),
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -60,19 +61,14 @@ async def run_scheduler_service() -> None:
 
     heartbeat_task = asyncio.create_task(heartbeat_loop())
     try:
-        while not stop.is_set():
-            await scheduler_tick(
-                runtime=runtime,
-                dispatcher=dispatcher,
-                media_root=context.settings.deployment.media_dir,
-            )
-            try:
-                await asyncio.wait_for(
-                    stop.wait(),
-                    timeout=config.queues.limits.outbox_poll_seconds,
-                )
-            except TimeoutError:
-                continue
+        await run_scheduler_loop(
+            runtime=runtime,
+            dispatcher=dispatcher,
+            media_root=context.settings.deployment.media_dir,
+            stop=stop,
+            outbox_dsn=outbox_dsn,
+            poll_seconds=config.queues.limits.outbox_poll_seconds,
+        )
     finally:
         heartbeat_task.cancel()
         with suppress(asyncio.CancelledError):

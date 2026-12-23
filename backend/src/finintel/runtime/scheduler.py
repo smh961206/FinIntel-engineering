@@ -4,17 +4,78 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import signal
 from contextlib import suppress
 from pathlib import Path
 
+from psycopg import AsyncConnection
+
+from finintel.db.notifications import OUTBOX_READY_CHANNEL
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_media_cleanup import resume_live_media_cleanup
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.service import TaskRuntime
 from finintel.runtime.worker import async_to_sync_dsn
+
+logger = logging.getLogger(__name__)
+MAX_IDLE_POLL_SECONDS = 5.0
+
+
+def next_poll_delay(
+    poll_seconds: float,
+    *,
+    idle_ticks: int,
+    max_idle_seconds: float = MAX_IDLE_POLL_SECONDS,
+) -> float:
+    """空闲时指数退避，发现任何工作时立即回到基础轮询间隔。"""
+    if idle_ticks <= 0:
+        return poll_seconds
+    maximum = max(poll_seconds, max_idle_seconds)
+    exponent = min(idle_ticks - 1, 8)
+    return min(maximum, poll_seconds * float(1 << exponent))
+
+
+async def wait_for_scheduler_wakeup(
+    *,
+    wake: asyncio.Event,
+    stop: asyncio.Event,
+    delay: float,
+) -> None:
+    """等待新 Outbox 通知、停止信号或兜底超时中的任意一个。"""
+    if wake.is_set() or stop.is_set():
+        return
+    waiters = {
+        asyncio.create_task(wake.wait()),
+        asyncio.create_task(stop.wait()),
+    }
+    try:
+        await asyncio.wait(waiters, timeout=delay, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in waiters:
+            task.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
+
+
+async def listen_outbox_notifications(dsn: str, wake: asyncio.Event) -> None:
+    """监听事务性 Outbox 通知；断线期间由 Scheduler 的兜底轮询保证送达。"""
+    retry_seconds = 1.0
+    while True:
+        try:
+            async with await AsyncConnection.connect(dsn, autocommit=True) as connection:
+                await connection.execute(f"LISTEN {OUTBOX_READY_CHANNEL}")
+                retry_seconds = 1.0
+                async for _notification in connection.notifies():
+                    wake.set()
+            raise ConnectionError("outbox notification stream closed")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Outbox 通知监听不可用 error=%s", type(exc).__name__)
+            await asyncio.sleep(retry_seconds)
+            retry_seconds = min(30.0, retry_seconds * 2)
 
 
 async def scheduler_tick(
@@ -30,6 +91,47 @@ async def scheduler_tick(
     return released, dispatched.published
 
 
+async def run_scheduler_loop(
+    *,
+    runtime: TaskRuntime,
+    dispatcher: OutboxDispatcher,
+    media_root: Path,
+    stop: asyncio.Event,
+    outbox_dsn: str,
+    poll_seconds: float,
+    once: bool = False,
+) -> int:
+    """运行调度循环；通知连接只负责唤醒，固定退避轮询负责最终兜底。"""
+    if once:
+        await scheduler_tick(runtime=runtime, dispatcher=dispatcher, media_root=media_root)
+        return 0
+    wake = asyncio.Event()
+    listener = asyncio.create_task(
+        listen_outbox_notifications(outbox_dsn, wake),
+        name="outbox-notifications",
+    )
+    idle_ticks = 0
+    try:
+        while not stop.is_set():
+            wake.clear()
+            released, published = await scheduler_tick(
+                runtime=runtime,
+                dispatcher=dispatcher,
+                media_root=media_root,
+            )
+            idle_ticks = 0 if released or published else idle_ticks + 1
+            await wait_for_scheduler_wakeup(
+                wake=wake,
+                stop=stop,
+                delay=next_poll_delay(poll_seconds, idle_ticks=idle_ticks),
+            )
+        return 0
+    finally:
+        listener.cancel()
+        with suppress(asyncio.CancelledError):
+            await listener
+
+
 async def run_scheduler(*, once: bool) -> int:
     async_dsn = os.environ.get("FININTEL_DATABASE_URL")
     if async_dsn is None:
@@ -41,7 +143,8 @@ async def run_scheduler(*, once: bool) -> int:
         limits=config.queues.limits,
         config=config,
     )
-    gateway = ProcrastinateGateway(async_to_sync_dsn(async_dsn))
+    outbox_dsn = async_to_sync_dsn(async_dsn)
+    gateway = ProcrastinateGateway(outbox_dsn)
     dispatcher = OutboxDispatcher(database, gateway)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -49,24 +152,17 @@ async def run_scheduler(*, once: bool) -> int:
         with suppress(NotImplementedError):
             loop.add_signal_handler(event, stop.set)
     try:
-        while not stop.is_set():
-            await scheduler_tick(
-                runtime=runtime,
-                dispatcher=dispatcher,
-                media_root=Path(os.environ.get("FININTEL_MEDIA_DIR", "/data/media")),
-            )
-            if once:
-                return 0
-            try:
-                await asyncio.wait_for(
-                    stop.wait(),
-                    timeout=config.queues.limits.outbox_poll_seconds,
-                )
-            except TimeoutError:
-                continue
+        return await run_scheduler_loop(
+            runtime=runtime,
+            dispatcher=dispatcher,
+            media_root=Path(os.environ.get("FININTEL_MEDIA_DIR", "/data/media")),
+            stop=stop,
+            outbox_dsn=outbox_dsn,
+            poll_seconds=config.queues.limits.outbox_poll_seconds,
+            once=once,
+        )
     finally:
         await database.dispose()
-    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -76,7 +172,16 @@ def main(argv: list[str] | None = None) -> int:
     return asyncio.run(run_scheduler(once=args.once))
 
 
-__all__ = ["main", "run_scheduler", "scheduler_tick"]
+__all__ = [
+    "MAX_IDLE_POLL_SECONDS",
+    "listen_outbox_notifications",
+    "main",
+    "next_poll_delay",
+    "run_scheduler",
+    "run_scheduler_loop",
+    "scheduler_tick",
+    "wait_for_scheduler_wakeup",
+]
 
 
 if __name__ == "__main__":
