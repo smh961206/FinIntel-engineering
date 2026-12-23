@@ -1,4 +1,13 @@
-version: '2.36'
+version: '2.37'
+live_timeline_empty_state_cadence_251_255:
+  scope: M1-04、ADR-251/255。直播中尚无时间轴时，空状态说明约每 3～5 分钟生成一次主题更新；每 30 秒仅作为前端补读已发布数据的周期，不再描述成时间轴生成周期。
+  status: mock_only
+  evidence: 修改 apps/web/src/pages/live/LiveWorkbench.tsx、LiveWorkbench.test.tsx、LivePage.test.tsx 与 docs/design/ui-ux.md；无 API、数据库、任务、提示词、模型、供应商或录制变更。
+  checks:
+    - apps/web 下 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 --testTimeout=20000 退出 0，2 个文件共 142 项通过；覆盖直播中 3～5 分钟说明、旧 30 秒文案不再出现及历史已结束场次的原有空状态。
+    - apps/web 下 pnpm exec eslint 对三个改动文件 --max-warnings 0、pnpm typecheck 与 pnpm exec prettier --check 对三个改动文件均退出 0；git diff --check 通过。
+  remaining: 仅完成离线组件与路由回归，未构建发布包、未部署，未做登录后真实页面截图验收；真实生成节奏仍待下一场自然直播核对。
+  rollback: 恢复上述前端文案、测试与界面规范即可；无数据迁移，不改历史时间轴、任务、费用或录制。
 whole_session_checkpoint_workflow_257:
   scope: ADR-257，M1-07。账号模式下播冻结覆盖后只创建一个持续任务，内部最多两个模型名额并行推进最终时间轴与下播总结；时间轴逐页检查点、完成后立即汇编发布，总结分页、归并及综述/补充/详述保存在同一任务工作流检查点。旧节点任务继续旧路径，不追溯重算。
   status: deployed_pending_live_acceptance

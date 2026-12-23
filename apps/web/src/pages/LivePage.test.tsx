@@ -964,6 +964,8 @@ it("录制中逐秒显示估算时长，未生成时间轴不报错", async () =
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
   expect(await screen.findByText("时间轴尚未生成")).toBeInTheDocument();
+  expect(screen.getByText("直播期间约每 3～5 分钟生成一次主题更新。")).toBeInTheDocument();
+  expect(screen.queryByText(/每 30 秒/)).toBeNull();
   expect(screen.queryByText("时间轴读取失败")).toBeNull();
   const user = userEvent.setup();
   const clock = screen.getByRole("button", { name: "00:01:02" });

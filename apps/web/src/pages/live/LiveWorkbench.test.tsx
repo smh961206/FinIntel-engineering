@@ -1098,6 +1098,13 @@ it("双栏按时间插入缺口，合并同段原因，不将分析缺失当作�
   await user.type(screen.getByRole("searchbox"), "回顾");
   expect(within(text).getByText("转写缺失")).toBeVisible();
 });
+it("直播中尚无时间轴时说明约每 3～5 分钟生成一次主题更新", () => {
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} />);
+
+  expect(screen.getByText("时间轴尚未生成")).toBeVisible();
+  expect(screen.getByText("直播期间约每 3～5 分钟生成一次主题更新。")).toBeVisible();
+  expect(screen.queryByText(/30 秒/)).toBeNull();
+});
 it("无稿时隐藏搜索、计数和回看按钮，可从进度条选择缺口并显示自然时长", async () => {
   const user = userEvent.setup();
   render(

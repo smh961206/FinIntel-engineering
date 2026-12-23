@@ -1352,7 +1352,7 @@ export function LiveWorkbench({
                       }
                       description={
                         timeline === null && !session.ended_at
-                          ? "直播期间每 30 秒自动检查更新。"
+                          ? "直播期间约每 3～5 分钟生成一次主题更新。"
                           : "主题生成后，可按时间查看内容摘要。"
                       }
                     >
