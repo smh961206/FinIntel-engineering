@@ -1,4 +1,4 @@
-"""冻结版本输入决定文字处理任务的业务关联，不依赖扫描器另写依赖。"""
+"""冻结版本输入决定文字处理任务的业务关联，包含没有 AgentRun 的本地直通版本。"""
 
 import asyncio
 import os
@@ -57,10 +57,11 @@ async def _run_relations() -> None:
                 await db.flush()
                 return value
 
-            asr, correction, reading = (
+            asr, correction, reading, local_noop = (
                 await task("live_segment.asr"),
                 await task("live_segment.correct"),
                 await task("transcript.reading_layout"),
+                await task("live_segment.correct"),
             )
             runs = {}
             for owner, kind in ((asr, "asr"), (correction, "PT-025"), (reading, "PT-026")):
@@ -84,16 +85,22 @@ async def _run_relations() -> None:
                 await db.flush()
                 runs[owner.id] = run.id
 
-            raw_doc, corrected_doc, reading_doc = uuid4(), uuid4(), uuid4()
+            raw_doc, corrected_doc, reading_doc, noop_doc = (
+                uuid4(),
+                uuid4(),
+                uuid4(),
+                uuid4(),
+            )
             db.add_all(
                 [
                     Document(id=raw_doc, kind="raw_asr", content_id=content),
                     Document(id=corrected_doc, kind="transcript", content_id=content),
                     Document(id=reading_doc, kind="transcript", content_id=content),
+                    Document(id=noop_doc, kind="transcript", content_id=content),
                 ]
             )
             await db.flush()
-            raw, corrected, layout = uuid4(), uuid4(), uuid4()
+            raw, corrected, layout, noop = uuid4(), uuid4(), uuid4(), uuid4()
             db.add_all(
                 [
                     DocumentVersion(
@@ -126,6 +133,16 @@ async def _run_relations() -> None:
                         input_hash="reading",
                         agent_run_id=runs[reading.id],
                     ),
+                    DocumentVersion(
+                        id=noop,
+                        document_id=noop_doc,
+                        revision=1,
+                        origin="system",
+                        body="本地保留原稿",
+                        schema_version="transcript-correction.v1",
+                        input_hash="noop",
+                        agent_run_id=None,
+                    ),
                 ]
             )
             await db.flush()
@@ -135,10 +152,13 @@ async def _run_relations() -> None:
                     VersionInput(
                         version_id=layout, input_version_id=corrected, role="reading_source"
                     ),
+                    VersionInput(version_id=noop, input_version_id=raw, role="raw_asr"),
+                    VersionInput(version_id=layout, input_version_id=noop, role="reading_source"),
                 ]
             )
             for owner, result in ((asr, raw), (correction, corrected), (reading, layout)):
                 owner.result_manifest = {"result_version_ids": [str(result)]}
+            local_noop.result_manifest = {"result_version_ids": [str(noop)]}
             await db.flush()
 
             correction_links = (await _relations(db, correction.id, 10, None)).items
@@ -148,11 +168,18 @@ async def _run_relations() -> None:
             }
             asr_links = (await _relations(db, asr.id, 10, None)).items
             assert {(item.id, item.business_role) for item in asr_links} == {
-                (correction.id, "correction")
+                (correction.id, "correction"),
+                (local_noop.id, "correction"),
             }
             reading_links = (await _relations(db, reading.id, 10, None)).items
             assert {(item.id, item.business_role) for item in reading_links} == {
-                (correction.id, "source_corrections")
+                (correction.id, "source_corrections"),
+                (local_noop.id, "source_corrections"),
+            }
+            noop_links = (await _relations(db, local_noop.id, 10, None)).items
+            assert {(item.id, item.relation, item.business_role) for item in noop_links} == {
+                (asr.id, "upstream", "source_transcript"),
+                (reading.id, "downstream", "reading_layout"),
             }
     finally:
         await database.dispose()

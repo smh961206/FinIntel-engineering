@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, literal, select, tuple_, union_all
+from sqlalchemy import Text, cast, func, literal, select, tuple_, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.models import ASRAttemptEvidence, PromptRequestSnapshot
@@ -191,7 +191,8 @@ async def _relations(
     version_ids = _task_version_ids(task)
     if version_ids:
         # 版本输入是文字处理链路的业务事实。以输入版本的产出任务补足扫描器未写
-        # TaskDependency 的关系，反向同样从版本引用得到消费任务。
+        # TaskDependency 的关系，反向同样从版本引用得到消费任务。未启用自动采纳
+        # 的本地校对直通版本没有 AgentRun，需从任务结果清单确认产出任务。
         parts.extend(
             [
                 select(
@@ -207,6 +208,22 @@ async def _relations(
                     TaskAttempt.task_id != task_id,
                 ),
                 select(
+                    literal("upstream").label("relation"),
+                    Task.id.label("target"),
+                )
+                .select_from(VersionInput)
+                .join(
+                    Task,
+                    func.jsonb_exists(
+                        Task.result_manifest["result_version_ids"],
+                        cast(VersionInput.input_version_id, Text),
+                    ),
+                )
+                .where(
+                    VersionInput.version_id.in_(version_ids),
+                    Task.id != task_id,
+                ),
+                select(
                     literal("downstream").label("relation"),
                     TaskAttempt.task_id.label("target"),
                 )
@@ -217,6 +234,22 @@ async def _relations(
                 .where(
                     VersionInput.input_version_id.in_(version_ids),
                     TaskAttempt.task_id != task_id,
+                ),
+                select(
+                    literal("downstream").label("relation"),
+                    Task.id.label("target"),
+                )
+                .select_from(VersionInput)
+                .join(
+                    Task,
+                    func.jsonb_exists(
+                        Task.result_manifest["result_version_ids"],
+                        cast(VersionInput.version_id, Text),
+                    ),
+                )
+                .where(
+                    VersionInput.input_version_id.in_(version_ids),
+                    Task.id != task_id,
                 ),
             ]
         )
