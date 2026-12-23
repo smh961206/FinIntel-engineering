@@ -77,6 +77,165 @@ it("真实模型评测把直播标为样本来源，并把主要结果入口留�
     "href",
     new URL(task.result_resource_url, window.location.origin).href,
   );
+  expect(outputs.getByText("本次评测未返回可展示的报告，请查看评测记录。")).toBeVisible();
+});
+
+it("评测成功后在任务详情显示 A/B 结论、双方指标并按需展开输出", async () => {
+  const user = userEvent.setup();
+  const task = {
+    ...taskFixture,
+    id: "00000000-0000-4000-8000-000000000731",
+    kind: "prompt.test.topics",
+    state: "SUCCESS" as const,
+    progress: 1,
+    attempt_no: 1,
+    result_resource_url: "/prompts/00000000-0000-4000-8000-000000000732",
+    context: {
+      bills: [],
+      content_title: "盘后复盘与下周市场展望",
+      creator_name: "海风说财经",
+      live_session_id: sessionId,
+      platform: "douyin" as const,
+      scope: null,
+      sequence: null,
+      playback_start_ms: null,
+      result_summary: null,
+      result_preview: null,
+      result_detail: null,
+      simulated: false,
+      review_detail: {
+        mode: "provider" as const,
+        task_code: "PT-003",
+        sample_version_ids: [
+          "00000000-0000-4000-8000-000000000741",
+          "00000000-0000-4000-8000-000000000742",
+          "00000000-0000-4000-8000-000000000743",
+        ],
+        baseline: {
+          valid: true,
+          output: { operations: [{ op: "keep" }] },
+          reason: null,
+          elapsed_ms: 4382,
+          model: "deepseek-flash",
+          agent_run_id: "00000000-0000-4000-8000-000000000744",
+          input_tokens: 3795,
+          output_tokens: 176,
+          cost_cny: "0.00899800",
+          cost_unknown: false,
+        },
+        candidate: {
+          valid: true,
+          output: { operations: [{ op: "add" }] },
+          reason: null,
+          elapsed_ms: 2279,
+          model: "deepseek-flash",
+          agent_run_id: "00000000-0000-4000-8000-000000000745",
+          input_tokens: 4090,
+          output_tokens: 144,
+          cost_cny: "0.00933200",
+          cost_unknown: false,
+        },
+        safe_to_review: true,
+      },
+    },
+  };
+  serve(task);
+  window.history.replaceState({}, "", `/tasks/${task.id}`);
+  render(<App />);
+
+  const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByText("A/B 评测通过")).toBeVisible();
+  expect(outputs.getByText("真实模型 · 3 个历史样本")).toBeVisible();
+  expect(outputs.getByText("基线 A 与候选 B 均通过结构与语义校验。")).toBeVisible();
+  const baseline = within(outputs.getByRole("region", { name: "基线 A" }));
+  const candidate = within(outputs.getByRole("region", { name: "候选 B" }));
+  expect(baseline.getByText("校验通过")).toBeVisible();
+  expect(baseline.getByText(/4\.38 秒 · 输入 3795 \/ 输出 176 Token · ¥0\.008998/)).toBeVisible();
+  expect(candidate.getByText("校验通过")).toBeVisible();
+  expect(candidate.getByText(/2\.28 秒 · 输入 4090 \/ 输出 144 Token · ¥0\.009332/)).toBeVisible();
+  expect(outputs.queryByText(/"op": "keep"/)).toBeNull();
+  expect(outputs.queryByText(/"op": "add"/)).toBeNull();
+
+  await user.click(outputs.getByRole("button", { name: "查看基线 A 输出" }));
+  expect(baseline.getByText(/"op": "keep"/)).toBeVisible();
+  expect(outputs.queryByText(/"op": "add"/)).toBeNull();
+  expect(outputs.getByRole("button", { name: "收起基线 A 输出" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await user.click(outputs.getByRole("button", { name: "查看候选 B 输出" }));
+  expect(candidate.getByText(/"op": "add"/)).toBeVisible();
+});
+
+it("评测未通过时直接说明哪一侧失败及原因", async () => {
+  const task = {
+    ...taskFixture,
+    id: "00000000-0000-4000-8000-000000000751",
+    kind: "prompt.test.rebuild",
+    state: "PARTIAL_SUCCESS" as const,
+    progress: 1,
+    attempt_no: 1,
+    result_resource_url: "/prompts/00000000-0000-4000-8000-000000000752",
+    context: {
+      bills: [],
+      content_title: null,
+      creator_name: null,
+      live_session_id: null,
+      platform: null,
+      scope: null,
+      sequence: null,
+      playback_start_ms: null,
+      result_summary: null,
+      result_preview: null,
+      result_detail: null,
+      simulated: false,
+      review_detail: {
+        mode: "replay" as const,
+        task_code: "PT-004",
+        sample_version_ids: [],
+        baseline: {
+          valid: true,
+          output: null,
+          reason: null,
+          elapsed_ms: 12,
+          model: "fixture-model",
+          agent_run_id: null,
+          input_tokens: null,
+          output_tokens: null,
+          cost_cny: null,
+          cost_unknown: false,
+        },
+        candidate: {
+          valid: false,
+          output: null,
+          reason: "最终时间轴缺少有序闭合的引用",
+          elapsed_ms: 14,
+          model: "fixture-model",
+          agent_run_id: null,
+          input_tokens: null,
+          output_tokens: null,
+          cost_cny: null,
+          cost_unknown: false,
+        },
+        safe_to_review: false,
+      },
+    },
+  };
+  serve(task);
+  window.history.replaceState({}, "", `/tasks/${task.id}`);
+  render(<App />);
+
+  const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByText("A/B 评测需要复核")).toBeVisible();
+  expect(outputs.getByText("候选 B 未通过校验，请核对失败原因或评测记录。")).toBeVisible();
+  expect(outputs.getByText("离线回放")).toBeVisible();
+  expect(outputs.getByText("最终时间轴缺少有序闭合的引用")).toBeVisible();
+  expect(
+    within(outputs.getByRole("region", { name: "基线 A" })).queryByText(
+      "最终时间轴缺少有序闭合的引用",
+    ),
+  ).toBeNull();
+  expect(outputs.queryByRole("button", { name: /输出/ })).toBeNull();
 });
 
 it("手工提示词回放明确显示未关联直播且不提供直播详情入口", async () => {

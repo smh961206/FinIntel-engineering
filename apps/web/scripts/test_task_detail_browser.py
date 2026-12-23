@@ -240,26 +240,37 @@ def verify(browser, width, height):
     assert drawer_box["height"] >= viewport["height"] - 1
     assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     expect(drawer.get_by_role("tablist")).to_have_count(0)
-    expect(drawer.locator("details")).to_have_count(0)
-    expect(drawer.locator("h3")).to_have_text(["执行过程", "调用与版本", "关联与技术"])
-    for title in ("执行时间线", "调用明细", "模型与版本", "关联任务", "技术详情"):
+    expect(drawer.locator("details")).to_have_count(1)
+    expect(drawer.locator("h3")).to_have_text(["关联任务", "执行过程", "调用与版本"])
+    for title in ("执行时间线", "调用明细", "模型与版本"):
         expect(drawer.get_by_role("heading", name=title, level=4)).to_have_class("sr-only")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-trace-default-{width}.png")
     history = drawer.get_by_role("region", name="执行记录")
     expect(history.get_by_text("执行 ID", exact=True)).to_be_visible()
     phases = drawer.get_by_role("list", name="任务阶段")
+    expect(phases).to_be_hidden()
+    drawer.get_by_text("3 个节点", exact=True).click()
+    expect(phases).to_be_visible()
     expect(phases.get_by_text("耗时 315 毫秒")).to_be_visible()
     expect(phases.get_by_text("第 1 次执行")).to_be_visible()
     expect(phases.get_by_text("时间未知")).to_be_visible()
     expect(drawer.get_by_text("共 2 次调用")).to_be_visible()
     expect(drawer.get_by_text("输入 123 Token · 输出 42 Token")).to_be_visible()
+    technical = drawer.get_by_role("button", name="查看调用 #9faa5555 技术标识")
+    expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_have_count(0)
+    technical.click()
+    expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_be_visible()
     expect(
         drawer.get_by_role("link", name="上游", exact=False)
     ).to_have_attribute("href", "/tasks/" + version)
     expect(drawer.get_by_text("结果版本（1 个）", exact=True)).to_be_visible()
-    expect(drawer.get_by_text("PT-025 · V3", exact=True)).to_be_visible()
+    expect(drawer.get_by_text("历史校对模板", exact=True)).to_have_count(0)
+    drawer.get_by_role("button", name="查看冻结模板 PT-025 · V3", exact=True).click()
     expect(drawer.get_by_text("历史校对模板", exact=True)).to_be_visible()
-    expect(drawer.get_by_text("live_segment.correct", exact=True)).to_be_visible()
-    expect(drawer.get_by_text("任务 ID")).to_be_visible()
+    expect(drawer.get_by_text("live_segment.correct", exact=True)).to_have_count(0)
+    expect(drawer.get_by_text("技术详情", exact=True)).to_have_count(0)
+    expect(drawer.get_by_text("任务 ID", exact=True)).to_have_count(0)
     page.wait_for_function("() => true")
     assert set(trace_reads) == set(trace), (trace_reads, trace)
     check()
@@ -362,8 +373,49 @@ def verify(browser, width, height):
     check()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-summary-{width}.png")
+
+    item.update(kind="prompt.test.topics", state="SUCCESS", progress=1, attempt_no=1,
+                result_resource_url="/prompts/" + live)
+    meta.update(
+        result_detail=None,
+        result_preview=None,
+        result_summary=None,
+        scope=None,
+        review_detail=dict(
+            mode="provider",
+            task_code="PT-003",
+            sample_version_ids=[version],
+            baseline=dict(valid=True, output={"operations": [{"op": "keep"}]}, reason=None,
+                          elapsed_ms=4382, model="deepseek-flash", agent_run_id=None,
+                          input_tokens=3795, output_tokens=176, cost_cny="0.00899800",
+                          cost_unknown=False),
+            candidate=dict(valid=True, output={"operations": [{"op": "add"}]}, reason=None,
+                           elapsed_ms=2279, model="deepseek-flash", agent_run_id=None,
+                           input_tokens=4090, output_tokens=144, cost_cny="0.00933200",
+                           cost_unknown=False),
+            safe_to_review=True,
+        ),
+    )
+    page.goto("https://tasks.invalid" + task_path)
+    expect(panel.locator("header")).to_contain_text("实时主题时间轴 A/B 评测")
+    outputs = panel.get_by_role("region", name="实际处理结果")
+    expect(outputs.get_by_text("A/B 评测通过", exact=True)).to_be_visible()
+    expect(outputs.get_by_text("真实模型 · 1 个历史样本", exact=True)).to_be_visible()
+    baseline = outputs.get_by_role("region", name="基线 A")
+    candidate = outputs.get_by_role("region", name="候选 B")
+    expect(baseline).to_contain_text("4.38 秒")
+    expect(baseline).to_contain_text("¥0.008998")
+    expect(candidate).to_contain_text("2.28 秒")
+    expect(candidate).to_contain_text("¥0.009332")
+    expect(outputs.locator("pre")).to_have_count(0)
+    outputs.get_by_role("button", name="查看基线 A 输出", exact=True).click()
+    expect(baseline.locator("pre")).to_contain_text('"op": "keep"')
+    expect(candidate.locator("pre")).to_have_count(0)
+    check()
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-review-{width}.png")
     assert not errors, errors
-    print(f"{width}×{height} 任务详情首屏、差异、折叠及缺口提示通过")
+    print(f"{width}×{height} 任务详情、评测结果、按需追溯及缺口提示通过")
     context.close()
 
 

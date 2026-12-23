@@ -10,6 +10,7 @@ import {
 } from "../components/ui/dialog";
 import { needsReconciliation, safeErrorCode, taskGuidance, visibleSession } from "./taskGuidance";
 import { TaskTraceContent } from "./TaskTrace";
+import { TaskReviewResult } from "./TaskReviewResult";
 import { taskBill } from "./taskBill";
 import { Link } from "react-router-dom";
 import { TaskResultText } from "./TaskResultText";
@@ -268,8 +269,19 @@ const attemptLabels: Record<string, string> = {
 function AttemptRow({ attempt }: { attempt: Attempt }) {
   const code = safeErrorCode(attempt.error_code);
   const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
+  const started = attempt.started_at ? formatBeijingTime(attempt.started_at) : null;
+  const ended = attempt.ended_at ? formatBeijingTime(attempt.ended_at) : null;
+  const sameDay = !!started && !!ended && started.slice(0, 10) === ended.slice(0, 10);
+  const timeRange =
+    started && ended
+      ? `${sameDay ? started.slice(11) : started} → ${sameDay ? ended.slice(11) : ended}`
+      : started
+        ? `开始 ${started}`
+        : ended
+          ? `结束 ${ended}`
+          : null;
   return (
-    <li className="min-w-0 px-4 py-3.5">
+    <li className="min-w-0 py-3">
       <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
         <span>第 {attempt.attempt_no} 次尝试</span>
         <StatusBadge
@@ -287,12 +299,16 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
         </StatusBadge>
       </div>
       <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary tabular-nums">
-        {attempt.started_at && (
-          <span>
-            开始 <time dateTime={attempt.started_at}>{formatBeijingTime(attempt.started_at)}</time>
-          </span>
+        {timeRange && (
+          <time
+            dateTime={attempt.started_at ?? attempt.ended_at ?? undefined}
+            title={[started && `开始 ${started}`, ended && `结束 ${ended}`]
+              .filter(Boolean)
+              .join("　")}
+          >
+            {timeRange}
+          </time>
         )}
-        {attempt.ended_at && <span>结束 {formatBeijingTime(attempt.ended_at)}</span>}
         {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
       </p>
       {code && <p className="mt-1.5 break-all font-mono text-xs text-danger">错误码 {code}</p>}
@@ -356,7 +372,7 @@ function ExecutionHistory({
       ) : (
         <>
           {history.isError && !history.isFetchNextPageError && (
-            <div className="px-4 py-2">
+            <div className="py-2">
               <ReadFailure
                 name="执行记录"
                 stale={history.isRefetchError}
@@ -371,7 +387,7 @@ function ExecutionHistory({
               <AttemptRow attempt={attempt} key={attempt.id} />
             ))}
           </div>
-          <Pagination sticky {...pagination.controls} />
+          <Pagination sticky flush {...pagination.controls} />
         </>
       )}
     </section>
@@ -436,6 +452,7 @@ function TaskOutputs({ task }: { task: Task }) {
   const resultUrl = safeResultUrl(task.result_resource_url);
   const versions = task.result_version_ids;
   const result = task.context?.result_detail;
+  const reviewResult = task.context?.review_detail;
   const edits = result?.edits;
   const correction = task.kind === "live_segment.correct";
   const review = isPromptReviewKind(task.kind);
@@ -451,7 +468,7 @@ function TaskOutputs({ task }: { task: Task }) {
   const [showEdits, setShowEdits] = useState(false);
   const structured = !!(result?.title || result?.brief || result?.sections?.length);
   const session = visibleSession(task);
-  const body = result || task.context?.result_preview;
+  const body = result || task.context?.result_preview || reviewResult;
   const empty = !body && !versions.length && !resultUrl && !summary;
   if (empty) {
     if (task.state !== "SUCCESS") return null;
@@ -511,53 +528,70 @@ function TaskOutputs({ task }: { task: Task }) {
         }
       />
       <div className="flex-1 space-y-4 p-4 text-sm empty:hidden">
-        {!body && !summary && versions.length > 0 && (
-          <p className="text-secondary">已登记 {versions.length} 个结果版本。</p>
-        )}
-        {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
-        {structured && <TaskSummaryResult result={result} session={session} />}
-        {result && !structured && (
-          <div className="space-y-4">
-            <TaskResultText
-              key={result.version_id}
-              result={result}
-              label={
-                correction
-                  ? "校对后逐字稿"
-                  : task.kind === "live_segment.asr"
-                    ? "原始转写"
-                    : "结果正文"
-              }
-            />
-            {showEdits && edits && edits.length > 0 && (
-              <div className="border-t border-border pt-4">
-                <PanelHeading as="h3" icon={FilePenLine} className="mb-2 text-sm">
-                  修改明细
-                </PanelHeading>
-                {editPage.items.map((edit, index) => (
-                  <div
-                    key={`${editPage.controls.page}-${index}`}
-                    className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-1.5"
-                  >
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-all">
-                      <del className="text-danger">{edit.original}</del>
-                      <span aria-hidden="true">→</span>
-                      <span className="font-medium text-success">{edit.replacement || "删除"}</span>
-                    </div>
-                    {edit.reason && (
-                      <p className="min-w-0 break-words text-xs text-secondary">{edit.reason}</p>
-                    )}
+        {reviewResult ? (
+          <TaskReviewResult review={reviewResult} />
+        ) : (
+          <>
+            {!body && !summary && versions.length > 0 && (
+              <p className="text-secondary">已登记 {versions.length} 个结果版本。</p>
+            )}
+            {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
+            {structured && <TaskSummaryResult result={result} session={session} />}
+            {result && !structured && (
+              <div className="space-y-4">
+                <TaskResultText
+                  key={result.version_id}
+                  result={result}
+                  label={
+                    correction
+                      ? "校对后逐字稿"
+                      : task.kind === "live_segment.asr"
+                        ? "原始转写"
+                        : "结果正文"
+                  }
+                />
+                {showEdits && edits && edits.length > 0 && (
+                  <div className="border-t border-border pt-4">
+                    <PanelHeading as="h3" icon={FilePenLine} className="mb-2 text-sm">
+                      修改明细
+                    </PanelHeading>
+                    {editPage.items.map((edit, index) => (
+                      <div
+                        key={`${editPage.controls.page}-${index}`}
+                        className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-1.5"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-all">
+                          <del className="text-danger">{edit.original}</del>
+                          <span aria-hidden="true">→</span>
+                          <span className="font-medium text-success">
+                            {edit.replacement || "删除"}
+                          </span>
+                        </div>
+                        {edit.reason && (
+                          <p className="min-w-0 break-words text-xs text-secondary">
+                            {edit.reason}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                    <Pagination sticky {...editPage.controls} />
                   </div>
-                ))}
-                <Pagination sticky {...editPage.controls} />
+                )}
               </div>
             )}
-          </div>
-        )}
-        {!result && task.context?.result_preview && (
-          <p className="whitespace-pre-wrap break-words text-sm leading-6">
-            {task.context.result_preview}
-          </p>
+            {!result && task.context?.result_preview && (
+              <p className="whitespace-pre-wrap break-words text-sm leading-6">
+                {task.context.result_preview}
+              </p>
+            )}
+            {review && !body && !summary && versions.length === 0 && (
+              <p className="text-secondary">
+                {task.state === "SUCCESS" || task.state === "PARTIAL_SUCCESS"
+                  ? "本次评测未返回可展示的报告，请查看评测记录。"
+                  : "评测完成后将在这里显示基线与候选的对比结果。"}
+              </p>
+            )}
+          </>
         )}
       </div>
     </section>
@@ -574,7 +608,7 @@ function ResultVersions({ task }: { task: Task }) {
   );
   if (!versions.length) return null;
   return (
-    <section aria-label="结果版本" className="min-w-0 px-4 py-3">
+    <section aria-label="结果版本" className="min-w-0 py-3">
       <PanelHeading as="h4" icon={Files} className="text-xs text-secondary">
         结果版本（{versions.length} 个）
       </PanelHeading>
@@ -589,45 +623,8 @@ function ResultVersions({ task }: { task: Task }) {
           </li>
         ))}
       </ul>
-      <Pagination sticky {...versionPage.controls} />
+      <Pagination sticky flush {...versionPage.controls} />
     </section>
-  );
-}
-
-function TaskTechnical({ task }: { task: Task }) {
-  return (
-    <dl className="space-y-3 px-4 py-3.5 text-xs text-secondary [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:justify-between [&>div]:gap-2">
-      <div>
-        <dt>任务类型</dt>
-        <dd>{taskTitle(task.kind, task.stage)}</dd>
-      </div>
-      <div>
-        <dt>内部类型</dt>
-        <dd className="break-all font-mono">{task.kind}</dd>
-      </div>
-      <div>
-        <dt>任务 ID</dt>
-        <dd>
-          <CopyableReference label="完整任务 ID" value={task.id} />
-        </dd>
-      </div>
-      {task.content_id && (
-        <div>
-          <dt>关联内容 ID</dt>
-          <dd>
-            <CopyableReference label="关联内容 ID" value={task.content_id} />
-          </dd>
-        </div>
-      )}
-      <div>
-        <dt>任务版本</dt>
-        <dd>第 {task.revision} 版</dd>
-      </div>
-      <div>
-        <dt>状态码</dt>
-        <dd className="font-mono">{task.state}</dd>
-      </div>
-    </dl>
   );
 }
 
@@ -641,12 +638,13 @@ function DetailSection({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="min-w-0 border-b border-border last:border-b-0">
-      <div className="bg-surface-muted/35 px-4 py-2.5">
-        <PanelHeading as="h3" icon={Icon}>
-          {title}
-        </PanelHeading>
-      </div>
+    <section
+      aria-label={title}
+      className="min-w-0 space-y-3 rounded-[8px] border border-border bg-surface p-4"
+    >
+      <PanelHeading as="h3" icon={Icon}>
+        {title}
+      </PanelHeading>
       <div className="min-w-0">{children}</div>
     </section>
   );
@@ -682,12 +680,18 @@ export function TaskPanels({ task }: { task: Task }) {
       <TaskStatus task={task} latest={latest} />
       <TaskSummary task={task} latest={latest} />
       <TaskOutputs task={task} />
-      <DialogContent motion="right-sheet" className="w-[min(520px,calc(100vw-16px))]">
+      <DialogContent motion="right-sheet">
         <DialogHeader>
           <DialogTitle icon={ListTree}>更多详情</DialogTitle>
-          <DialogDescription>执行过程、调用版本与关联信息</DialogDescription>
+          <DialogDescription>
+            {taskTitle(task.kind, task.stage)} ·{" "}
+            {task.attempt_no ? `第 ${task.attempt_no} 次尝试` : "尚未开始"}
+          </DialogDescription>
         </DialogHeader>
-        <DialogBody className="space-y-0 p-0">
+        <DialogBody className="space-y-4">
+          <DetailSection icon={GitFork} title="关联任务">
+            <TaskTraceContent id={task.id} section="relations" />
+          </DetailSection>
           <DetailSection icon={History} title="执行过程">
             <ExecutionHistory history={history} task={task} />
             <DetailGroup title="执行时间线">
@@ -708,14 +712,6 @@ export function TaskPanels({ task }: { task: Task }) {
                 <ResultVersions task={task} />
                 <TaskTraceContent id={task.id} section="versions" />
               </div>
-            </DetailGroup>
-          </DetailSection>
-          <DetailSection icon={GitFork} title="关联与技术">
-            <DetailGroup title="关联任务">
-              <TaskTraceContent id={task.id} section="relations" />
-            </DetailGroup>
-            <DetailGroup title="技术详情">
-              <TaskTechnical task={task} />
             </DetailGroup>
           </DetailSection>
         </DialogBody>

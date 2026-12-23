@@ -31,6 +31,7 @@ from finintel.runtime.models import (
     TaskCorrectionEdit,
     TaskResultDetail,
     TaskResultSection,
+    TaskReviewDetail,
 )
 from finintel.search import contains, label_selected
 
@@ -194,6 +195,19 @@ def result_summary(task: Task) -> str | None:
     if task.kind == "transcript.reading_layout" and manifest.get("empty") is True:
         return "本次没有需要处理的目标内容"
     return None
+
+
+def task_review_detail(task: Task, *, detail: bool) -> TaskReviewDetail | None:
+    """仅在详情返回已通过模型校验的 A/B 评测报告，列表继续使用轻量登记状态。"""
+    if not detail or not (task.kind == "prompt.test" or task.kind.startswith("prompt.test.")):
+        return None
+    report = task.result_manifest.get("prompt_review")
+    if not isinstance(report, dict):
+        return None
+    try:
+        return TaskReviewDetail.model_validate(report)
+    except ValueError:
+        return None
 
 
 _TEXT_RESULTS = {
@@ -564,6 +578,7 @@ async def read_task_contexts(
         scope = task_scope(task, segment)
         session_id = subject[3] if subject and subject[3] in visible_sessions else None
         summary = result_summary(task)
+        review = task_review_detail(task, detail=detail)
         preview, result_detail = text_results.get(task.id, (None, None))
         if task.id in summary_results:
             preview, summary_title, result_detail = summary_results[task.id]
@@ -576,6 +591,7 @@ async def read_task_contexts(
             or summary is not None
             or preview is not None
             or result_detail is not None
+            or review is not None
             or task.id in bills
             or isinstance(simulated, bool)
         ):
@@ -593,6 +609,7 @@ async def read_task_contexts(
                 result_summary=summary,
                 result_preview=preview,
                 result_detail=result_detail,
+                review_detail=review,
                 simulated=simulated if isinstance(simulated, bool) else None,
             )
     return result

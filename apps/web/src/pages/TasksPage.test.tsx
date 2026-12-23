@@ -401,9 +401,9 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   expect(await screen.findByText("执行记录加载失败")).toBeVisible();
   const drawer = within(screen.getByRole("dialog", { name: "更多详情" }));
   expect(drawer.getByRole("heading", { name: "执行过程", level: 3 })).toBeVisible();
-  expect(drawer.getByRole("region", { name: "技术详情" })).toBeVisible();
-  expect(drawer.getByText("ai.fake")).toBeVisible();
-  expect(drawer.getByText("第 0 版", { exact: true })).toBeVisible();
+  expect(drawer.queryByRole("region", { name: "技术详情" })).not.toBeInTheDocument();
+  expect(drawer.queryByText("ai.fake")).not.toBeInTheDocument();
+  expect(drawer.queryByText("第 0 版", { exact: true })).not.toBeInTheDocument();
   expect(screen.queryByText(/北京/)).toBeNull();
   expect(screen.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
   expect(drawer.queryByText("暂无执行记录")).not.toBeInTheDocument();
@@ -534,7 +534,7 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   expect(drawer.getByTitle(versionId)).toBeVisible();
   await user.click(drawer.getByRole("button", { name: "复制结果版本 1 ID" }));
   expect(await navigator.clipboard.readText()).toBe(versionId);
-  expect(drawer.getByText("任务版本")).toBeVisible();
+  expect(drawer.queryByText("任务版本")).not.toBeInTheDocument();
 });
 
 it("分组只合并本页同类型同场次任务，平铺保留原顺序，类型和状态可组合搜索", async () => {
@@ -682,12 +682,13 @@ it.each([
   expect(screen.queryByRole("dialog", { name: "更多详情" })).not.toBeInTheDocument();
   await userEvent.click(more);
   const drawer = within(await screen.findByRole("dialog", { name: "更多详情" }));
-  expect(drawer.getByText("执行过程、调用版本与关联信息")).toBeVisible();
+  expect(drawer.getByText("逐字稿校对 · 第 1 次尝试")).toBeVisible();
   expect(
     drawer.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
-  ).toEqual(["执行过程", "调用与版本", "关联与技术"]);
-  for (const title of ["执行时间线", "调用明细", "关联任务", "模型与版本", "技术详情"])
+  ).toEqual(["关联任务", "执行过程", "调用与版本"]);
+  for (const title of ["执行时间线", "调用明细", "模型与版本"])
     expect(drawer.getByRole("heading", { name: title, level: 4 })).toHaveClass("sr-only");
+  expect(drawer.queryByText("技术详情")).not.toBeInTheDocument();
   expect(drawer.queryByRole("tablist")).not.toBeInTheDocument();
   const history = within(drawer.getByRole("region", { name: "执行记录" }));
   expect(history.getByText("执行 ID")).toBeVisible();
@@ -728,7 +729,7 @@ it("更多详情收窄并去掉执行记录重复标题，保留紧凑的执行�
   renderDetail();
   await userEvent.setup().click(await screen.findByRole("button", { name: "更多详情" }));
   const dialog = await screen.findByRole("dialog", { name: "更多详情" });
-  expect(dialog).toHaveClass("w-[min(520px,calc(100vw-16px))]");
+  expect(dialog).toHaveClass("w-[min(440px,calc(100vw-16px))]");
   const drawer = within(dialog);
   expect(drawer.getByRole("heading", { name: "执行过程", level: 3 })).toBeVisible();
   const history = within(drawer.getByRole("region", { name: "执行记录" }));

@@ -10330,6 +10330,11 @@ components:
           - $ref: '#/components/schemas/TaskResultDetail'
           - type: 'null'
           description: 仅详情返回该任务冻结结果版本或已校验总结步骤的可展示正文。校对任务附带来源和采纳修改。
+        review_detail:
+          oneOf:
+          - $ref: '#/components/schemas/PromptReviewResult'
+          - type: 'null'
+          description: 仅 A/B 评测任务详情返回已校验的基线/候选报告，含校验结论、模型、耗时、用量、费用与按需展示的输出；列表不返回该字段。
         simulated:
           type: [boolean, 'null']
           description: 已登记的模拟结果标志，未知时为 null。

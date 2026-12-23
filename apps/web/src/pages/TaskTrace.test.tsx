@@ -100,6 +100,13 @@ it("直接展示调用，区分尝试和未结金额，续页失败可重试并�
   expect(screen.getByText("第 2 次尝试 · 本页 1 次调用")).toBeVisible();
   expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
   expect(screen.getByText("待对账")).toBeVisible();
+  expect(screen.queryByText(/调用 #00000000/)).toBeNull();
+  const technical = screen.getAllByRole("button", {
+    name: /查看调用 #00000000 技术标识/,
+  })[0];
+  if (!technical) throw new Error("缺少调用技术标识入口");
+  await user.click(technical);
+  expect(screen.getByText(/调用 #00000000 · 运行 #00000000/)).toBeVisible();
   await user.click(callsSection.getByRole("button", { name: "下一页" }));
   await screen.findByText("下一页加载失败", {}, { timeout: 5000 });
   expect(screen.getByText("¥0.00000001")).toBeVisible();
@@ -157,11 +164,15 @@ it.each([true, false])("直接展示执行时绑定的模板，校验版本一�
     }),
   );
   await setup();
+  const user = userEvent.setup();
   expect(screen.getByRole("region", { name: "模型与版本" })).toBeVisible();
-  const item = await screen.findByText("PT-025 · V3");
+  const template = screen.getByRole("button", { name: "查看冻结模板 PT-025 · V3" });
+  expect(template).toHaveTextContent("PT-025 · V3");
   expect(screen.getByText(/模型回执版本 model-v8/)).toBeVisible();
   expect(screen.getByText(/配置版本 config-B · 运行配置 V7/)).toBeVisible();
-  expect(item).toBeVisible();
+  expect(screen.queryByText("冻结模板正文")).toBeNull();
+  expect(reads).toBe(0);
+  await user.click(template);
   if (matches) {
     expect(await screen.findByText("冻结模板正文")).toBeVisible();
     expect(reads).toBe(1);
@@ -217,7 +228,11 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
     }),
   );
   await setup();
+  const user = userEvent.setup();
   const list = await screen.findByRole("list", { name: "任务阶段" });
+  expect(list).not.toBeVisible();
+  await user.click(screen.getByText("7 个节点"));
+  expect(list).toBeVisible();
   expect(reads).toBe(1);
   const rows = Array.from(list.children).map((x) => x.textContent);
   const labels = [
@@ -256,7 +271,9 @@ it("时间线读取失败可以单独重试，不重新执行任务", async () =
     }),
   );
   await setup();
-  await userEvent.setup().click(await screen.findByRole("button", { name: "重试执行时间线" }));
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "重试执行时间线" }));
+  await user.click(await screen.findByText("1 个节点"));
   expect(await screen.findByText("时间未知")).toBeVisible();
   expect(reads).toBe(2);
 });

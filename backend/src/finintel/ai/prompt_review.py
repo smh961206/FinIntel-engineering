@@ -40,6 +40,8 @@ from finintel.db.models import (
     UsageLedger,
     UsageReservation,
 )
+from finintel.runtime.models import TaskReviewDetail as ReviewResult
+from finintel.runtime.models import TaskReviewSide as ReviewSide
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 from finintel.transcription.candidates import load_seed, relevant_terms
@@ -136,28 +138,6 @@ class ReviewSpec(BaseModel):
     summary_phase: Literal["综述", "补充", "详述"] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
-
-
-class ReviewSide(BaseModel):
-    valid: bool
-    output: dict[str, Any] | None = None
-    reason: str | None = None
-    elapsed_ms: int
-    model: str
-    agent_run_id: UUID | None = None
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-    cost_cny: str | None = None
-    cost_unknown: bool = False
-
-
-class ReviewResult(BaseModel):
-    mode: Mode
-    task_code: str
-    sample_version_ids: tuple[UUID, ...]
-    baseline: ReviewSide
-    candidate: ReviewSide
-    safe_to_review: bool
 
 
 async def frozen_snapshots(

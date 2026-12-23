@@ -9,6 +9,7 @@ import { getTaskTrace, tracePageSize, type TraceSection } from "../api/tasks";
 import { Pagination } from "../components/Pagination";
 import { PanelHeading } from "../components/PanelHeader";
 import { ReadFailure } from "../components/ReadFailure";
+import { Button } from "../components/ui/button";
 import { TaskStatusBadge, taskStateLabels } from "../components/taskStatus";
 import { RowSkeletons } from "../components/Loading";
 import { useCursorPagination } from "../lib/usePagination";
@@ -31,6 +32,7 @@ const services = new Map([
 ]);
 
 function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
+  const [showIds, setShowIds] = useState(false);
   const usage = [
     call.input_tokens != null && "输入 " + String(call.input_tokens) + " Token",
     call.output_tokens != null && "输出 " + String(call.output_tokens) + " Token",
@@ -39,7 +41,17 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
   ]
     .filter(Boolean)
     .join(" · ");
-  const model = [call.model_id ?? "模型未记录", call.model_version].filter(Boolean).join(" · ");
+  const model =
+    [
+      call.model_id,
+      call.model_version && call.model_version !== call.model_id ? call.model_version : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "模型未记录";
+  const amount =
+    call.amount === null
+      ? states[call.state]
+      : billAmount(call.amount, call.currency, call.estimated);
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -52,22 +64,41 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
             call.state === "unknown" ? "text-warning" : "text-ink",
           )}
         >
-          {call.amount === null
-            ? states[call.state]
-            : billAmount(call.amount, call.currency, call.estimated)}
+          {amount}
+          {call.amount !== null && (
+            <span className="font-normal text-muted"> · {states[call.state]}</span>
+          )}
         </span>
       </div>
-      <p className="truncate" title={model}>
-        {model}
+      <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-secondary">
+        <span className="min-w-0 truncate" title={model}>
+          {model}
+        </span>
+        <span className="tabular-nums">{usage || "用量未记录"}</span>
+        <time dateTime={call.created_at}>{formatBeijingTime(call.created_at)}</time>
       </p>
-      <p className="flex flex-wrap gap-x-2 text-secondary">
-        <span>{usage || "用量未记录"}</span>
-        <span>{formatBeijingTime(call.created_at)}</span>
-      </p>
-      <p className="font-mono text-muted" title={call.id}>
-        调用 #{call.id.slice(0, 8)} · 运行 #{call.run_id.slice(0, 8)}
-        {call.amount !== null && " · " + states[call.state]}
-      </p>
+      <Button
+        type="button"
+        variant="ghost"
+        size="compact"
+        className="h-6 px-1 text-[11px] text-muted"
+        aria-expanded={showIds}
+        aria-label={`${showIds ? "收起" : "查看"}调用 #${call.id.slice(0, 8)} 技术标识`}
+        onClick={() => setShowIds((open) => !open)}
+      >
+        技术标识
+        <ChevronDown
+          aria-hidden
+          className={
+            showIds ? "size-3 rotate-180 transition-transform" : "size-3 transition-transform"
+          }
+        />
+      </Button>
+      {showIds && (
+        <p className="break-all font-mono text-muted" title={call.id}>
+          调用 #{call.id.slice(0, 8)} · 运行 #{call.run_id.slice(0, 8)}
+        </p>
+      )}
     </div>
   );
 }
@@ -97,12 +128,25 @@ function PromptBody({ prompt }: { prompt: ApiSchemas["TaskPrompt"] }) {
 }
 
 function FrozenPrompt({ prompt }: { prompt: ApiSchemas["TaskPrompt"] }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="space-y-1.5 pt-1">
-      <p className="font-medium text-accent">
-        {prompt.code} · V{prompt.revision}
-      </p>
-      <PromptBody prompt={prompt} />
+    <div className="space-y-2 pt-1">
+      <Button
+        type="button"
+        variant="secondary"
+        size="compact"
+        className="w-full justify-between border-border px-3 text-accent hover:bg-surface-muted"
+        aria-expanded={open}
+        aria-label={`${open ? "收起" : "查看"}冻结模板 ${prompt.code} · V${prompt.revision}`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? "收起" : "查看"}冻结模板 {prompt.code} · V{prompt.revision}
+        <ChevronDown
+          aria-hidden
+          className={open ? "rotate-180 transition-transform" : "transition-transform"}
+        />
+      </Button>
+      {open && <PromptBody prompt={prompt} />}
     </div>
   );
 }
@@ -149,13 +193,13 @@ function AttemptCalls({ calls, paged }: { calls: ApiSchemas["TaskCall"][]; paged
   }
   return Array.from(groups, ([number, rows]) => (
     <section key={number} className="border-t border-border">
-      <h4 className="bg-surface-muted px-4 py-2 font-medium text-ink">
+      <h4 className="rounded-control bg-surface-muted/60 px-3 py-1.5 font-medium text-ink">
         第 {number} 次尝试 · {paged ? "本页 " : ""}
         {rows.length} 次调用
       </h4>
       <ul className="divide-y divide-border">
         {rows.map((call) => (
-          <li key={call.id} className="min-w-0 space-y-1 px-4 py-3">
+          <li key={call.id} className="min-w-0 space-y-1 py-3">
             <CallRow call={call} />
           </li>
         ))}
@@ -166,7 +210,7 @@ function AttemptCalls({ calls, paged }: { calls: ApiSchemas["TaskCall"][]; paged
 
 function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"][] }) {
   return (
-    <ol aria-label="任务阶段" className="px-4 pb-3">
+    <ol aria-label="任务阶段" className="pb-2 pt-1">
       {points.map(({ point_id, state, recorded_at, duration_ms, attempt_no }) => {
         const terminal = terminalTaskStates.includes(state);
         const label =
@@ -239,7 +283,7 @@ export function TaskTraceContent(props: TraceProps) {
   return (
     <>
       {query.isError && !query.isFetchNextPageError && (
-        <div className="px-4 pb-3">
+        <div className="pb-2">
           <ReadFailure
             name={title}
             stale={!!current}
@@ -250,52 +294,75 @@ export function TaskTraceContent(props: TraceProps) {
       )}
       {current && (
         <div className="min-w-0 break-words text-xs leading-5 tabular-nums text-secondary">
-          <p className="px-4 pb-2">
-            {current.total_count
-              ? "共 " + String(current.total_count) + (section === "calls" ? " 次调用" : " 条记录")
-              : empty}
-          </p>
           {section === "timeline" ? (
-            <ExecutionTimeline points={current.items.filter((item) => "point_id" in item)} />
-          ) : section === "calls" ? (
-            <AttemptCalls
-              key={pagination.page}
-              calls={current.items.filter((item) => "run_id" in item)}
-              paged={current.total_count > tracePageSize}
-            />
+            <details className="group/timeline space-y-2">
+              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-control border border-border px-3 py-2 text-accent transition-colors hover:bg-surface-muted focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+                <span className="font-medium">执行时间线</span>
+                <span className="ml-auto text-muted">
+                  {current.total_count ? `${current.total_count} 个节点` : empty}
+                </span>
+                <ChevronDown
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted transition-transform group-open/timeline:rotate-180"
+                />
+              </summary>
+              {current.total_count > 0 && (
+                <>
+                  <ExecutionTimeline points={current.items.filter((item) => "point_id" in item)} />
+                  <Pagination flush {...pagination.controls} />
+                </>
+              )}
+            </details>
           ) : (
-            <ul className="divide-y divide-border">
-              {current.items
-                .filter((item) => "relation" in item || "prompts" in item)
-                .map((item) => (
-                  <li
-                    key={"relation" in item ? item.relation + item.id : item.id}
-                    className="min-w-0 space-y-1 px-4 py-3 first:pt-0"
-                  >
-                    {"relation" in item ? (
-                      <Link
-                        className="flex items-center gap-2 hover:text-accent"
-                        to={"/tasks/" + item.id}
+            <>
+              <p className="pb-2">
+                {current.total_count
+                  ? "共 " +
+                    String(current.total_count) +
+                    (section === "calls" ? " 次调用" : " 条记录")
+                  : empty}
+              </p>
+              {section === "calls" ? (
+                <AttemptCalls
+                  key={pagination.page}
+                  calls={current.items.filter((item) => "run_id" in item)}
+                  paged={current.total_count > tracePageSize}
+                />
+              ) : (
+                <ul className="divide-y divide-border">
+                  {current.items
+                    .filter((item) => "relation" in item || "prompts" in item)
+                    .map((item) => (
+                      <li
+                        key={"relation" in item ? item.relation + item.id : item.id}
+                        className="min-w-0 space-y-1 py-3 first:pt-0"
                       >
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-medium text-ink">
-                            {directions[item.relation]} · {taskTitle(item.kind, item.stage)}
-                          </span>
-                          <span title={item.id}>#{item.id.slice(0, 8)}</span>
-                        </span>
-                        <TaskStatusBadge state={item.state} />
-                        <ChevronRight className="size-4 shrink-0" aria-hidden />
-                      </Link>
-                    ) : (
-                      <RunRow run={item} />
-                    )}
-                  </li>
-                ))}
-            </ul>
+                        {"relation" in item ? (
+                          <Link
+                            className="flex items-center gap-2 hover:text-accent"
+                            to={"/tasks/" + item.id}
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block font-medium text-ink">
+                                {directions[item.relation]} · {taskTitle(item.kind, item.stage)}
+                              </span>
+                              <span title={item.id}>#{item.id.slice(0, 8)}</span>
+                            </span>
+                            <TaskStatusBadge state={item.state} />
+                            <ChevronRight className="size-4 shrink-0" aria-hidden />
+                          </Link>
+                        ) : (
+                          <RunRow run={item} />
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </>
           )}
         </div>
       )}
-      <Pagination {...pagination.controls} />
+      {section !== "timeline" && <Pagination flush {...pagination.controls} />}
     </>
   );
 }

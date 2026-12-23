@@ -10,6 +10,7 @@ from finintel.runtime.task_context import (
     summary_from_output,
     summary_from_view,
     summary_scope,
+    task_review_detail,
     task_scope,
     task_sequence,
 )
@@ -170,3 +171,53 @@ def test_attempt_duration_needs_ordered_recorded_timestamps() -> None:
     assert _attempt_dto(attempt).duration_ms == 10043
     attempt.ended_at = start - timedelta(seconds=1)
     assert _attempt_dto(attempt).duration_ms is None
+
+
+def test_review_detail_is_typed_and_only_exposed_for_task_detail() -> None:
+    baseline_id = "00000000-0000-4000-8000-000000000801"
+    report = {
+        "mode": "provider",
+        "task_code": "PT-003",
+        "sample_version_ids": ["00000000-0000-4000-8000-000000000802"],
+        "baseline": {
+            "valid": True,
+            "output": {"operations": []},
+            "reason": None,
+            "elapsed_ms": 4382,
+            "model": "deepseek-flash",
+            "agent_run_id": baseline_id,
+            "input_tokens": 3795,
+            "output_tokens": 176,
+            "cost_cny": "0.00899800",
+            "cost_unknown": False,
+        },
+        "candidate": {
+            "valid": False,
+            "output": {"operations": [{"op": "add"}]},
+            "reason": "缺少闭合引用",
+            "elapsed_ms": 2279,
+            "model": "deepseek-flash",
+            "agent_run_id": None,
+            "input_tokens": 4090,
+            "output_tokens": 144,
+            "cost_cny": "0.00933200",
+            "cost_unknown": False,
+        },
+        "safe_to_review": False,
+    }
+    task = Task(kind="prompt.test.topics", result_manifest={"prompt_review": report})
+
+    assert task_review_detail(task, detail=False) is None
+    detail = task_review_detail(task, detail=True)
+    assert detail is not None
+    assert detail.mode == "provider"
+    assert detail.safe_to_review is False
+    assert detail.baseline.output == {"operations": []}
+    assert detail.candidate.reason == "缺少闭合引用"
+    assert detail.candidate.agent_run_id is None
+
+    task.result_manifest = {"prompt_review": {**report, "unexpected": "hidden"}}
+    assert task_review_detail(task, detail=True) is None
+    task.result_manifest = {"prompt_review": report}
+    task.kind = "live.topics"
+    assert task_review_detail(task, detail=True) is None

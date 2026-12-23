@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
@@ -228,6 +228,32 @@ class TaskBill(BaseModel):
     unknown: bool
 
 
+class TaskReviewSide(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    valid: bool
+    output: dict[str, Any] | None = None
+    reason: str | None = None
+    elapsed_ms: int = Field(ge=0)
+    model: str
+    agent_run_id: uuid.UUID | None = None
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    cost_cny: str | None = None
+    cost_unknown: bool = False
+
+
+class TaskReviewDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["replay", "provider"]
+    task_code: str
+    sample_version_ids: tuple[uuid.UUID, ...]
+    baseline: TaskReviewSide
+    candidate: TaskReviewSide
+    safe_to_review: bool
+
+
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -242,6 +268,7 @@ class TaskContext(BaseModel):
     result_summary: str | None = None
     result_preview: str | None = None
     result_detail: TaskResultDetail | None = None
+    review_detail: TaskReviewDetail | None = None
     simulated: bool | None = None
 
 

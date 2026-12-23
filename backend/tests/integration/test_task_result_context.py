@@ -112,11 +112,51 @@ async def _read_frozen_version() -> None:
                 input_manifest={},
                 result_manifest=task.result_manifest,
             )
-            list_contexts = await read_task_contexts(db, [task, foreign])
+            review = Task(
+                id=uuid4(),
+                kind="prompt.test.topics",
+                input_manifest={},
+                result_manifest={
+                    "prompt_review": {
+                        "mode": "provider",
+                        "task_code": "PT-003",
+                        "sample_version_ids": [],
+                        "baseline": {
+                            "valid": True,
+                            "output": {"operations": []},
+                            "reason": None,
+                            "elapsed_ms": 4382,
+                            "model": "deepseek-flash",
+                            "agent_run_id": None,
+                            "input_tokens": 3795,
+                            "output_tokens": 176,
+                            "cost_cny": "0.00899800",
+                            "cost_unknown": False,
+                        },
+                        "candidate": {
+                            "valid": True,
+                            "output": {"operations": []},
+                            "reason": None,
+                            "elapsed_ms": 2279,
+                            "model": "deepseek-flash",
+                            "agent_run_id": None,
+                            "input_tokens": 4090,
+                            "output_tokens": 144,
+                            "cost_cny": "0.00933200",
+                            "cost_unknown": False,
+                        },
+                        "safe_to_review": True,
+                    }
+                },
+            )
+            db.add(review)
+            await db.flush()
+            list_contexts = await read_task_contexts(db, [task, foreign, review])
             listed = list_contexts[task.id]
             assert listed.result_preview == old_text[:160] + "…"
             assert listed.result_detail is None
             assert list_contexts[foreign.id].result_preview is None
+            assert list_contexts[review.id].review_detail is None
             detail = (await read_task_contexts(db, [task], detail=True))[task.id].result_detail
             assert detail is not None
             assert detail.version_id == corrected
@@ -126,5 +166,11 @@ async def _read_frozen_version() -> None:
             assert [edit.model_dump() for edit in detail.edits] == [
                 {"original": "上正指数", "replacement": "上证指数", "reason": "术语校对"}
             ]
+            review_detail = (await read_task_contexts(db, [review], detail=True))[
+                review.id
+            ].review_detail
+            assert review_detail is not None
+            assert review_detail.safe_to_review is True
+            assert review_detail.candidate.output == {"operations": []}
     finally:
         await database.dispose()
