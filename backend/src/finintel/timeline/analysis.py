@@ -44,6 +44,7 @@ from .final_store import (
 )
 from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
+from .live_summary import apply_single_live_window
 from .live_window import next_window
 from .page_recovery import recover_page_draft, reusable_pages, successful_page
 from .persistence import active_session_content, publish
@@ -155,6 +156,7 @@ class Plan:
             req = req.model_copy(
                 update={"envelope": req.envelope.model_copy(update={"payload": payload})}
             )
+            req = apply_single_live_window(req, self.snapshot.task.body)
             return req.model_copy(
                 update={
                     "model_role": "live_analysis",

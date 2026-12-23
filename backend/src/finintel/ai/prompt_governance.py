@@ -8,6 +8,15 @@ from typing import Any
 PROMPT_OWNED_RULES = "prompt"
 HOST_COMPATIBILITY_RULES = "host_compatibility"
 
+SINGLE_LIVE_WINDOW_POLICY = "single-live-append-v1"
+SINGLE_LIVE_WINDOW_MARKER = "每次实时总结只输出一个 APPEND"
+SINGLE_LIVE_WINDOW_REQUIREMENTS = (
+    "把整个实时窗口作为一个总结单元。operations 只能包含一个 APPEND，"
+    "entry.state 必须为 closed；不要 UPDATE、EXTEND、CLOSE、MERGE 或 SPLIT。"
+    "只生成一个概括整窗主线的标题和一段连贯摘要，不把窗口内的小话题分别成条。"
+    "entry.anchor_refs 必须按原始顺序完整且仅引用本窗每条新增锚点一次。"
+)
+
 DECISION_PROTOCOL = (
     "只返回一个严格 JSON 决策对象，不得返回额外文本。"
     '允许形式：{"decision":"tool","tool_name":"...","arguments":{...}}；'
@@ -28,11 +37,9 @@ HOST_PROTOCOL_MESSAGES = (DECISION_PROTOCOL, REPAIR_PROTOCOL)
 # 避免把只做了小幅文字修改的旧版本误判为自包含模板。
 _SELF_CONTAINED_RULES: dict[str, tuple[str, ...]] = {
     "PT-003": (
-        "仅生成主题操作",
-        "allowed_operations",
-        "同一新锚点",
-        "不连续的片段",
-        "禁止把 local_key 当作 entry_ref",
+        SINGLE_LIVE_WINDOW_MARKER,
+        "一个 `APPEND`",
+        "整窗",
     ),
     "PT-004": (
         "continuous_groups",

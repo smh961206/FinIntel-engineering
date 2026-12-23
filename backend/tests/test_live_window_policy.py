@@ -111,3 +111,16 @@ def test_backfill_still_stops_at_a_real_discontinuity() -> None:
     assert selected is not None
     ids, _end = selected
     assert ids == (rows[0].id, rows[1].id, rows[3].id)
+
+
+def test_short_active_session_does_not_emit_early_updates_but_closing_flushes_once() -> None:
+    # 截图场次两次错误调用分别输入 15 和 6 个锚点，跨度约 85 秒和 32 秒。
+    # 直播仍 ACTIVE/RECORDING 时两个短窗都不能发布；关场后才作为一个尾窗整体总结。
+    rows = candidates(21, 5_652)
+    assert select_live_window(rows[:15]) is None
+    assert select_live_window(rows) is None
+    selected = select_live_window(rows, closing=True)
+    assert selected is not None
+    ids, end_ms = selected
+    assert ids == tuple(row.id for row in rows)
+    assert end_ms == rows[-1].end_ms

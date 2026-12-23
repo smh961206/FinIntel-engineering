@@ -1,4 +1,4 @@
-version: 1.4.0
+version: 1.5.0
 status: proposal
 layers:
 - prompts/layers/global.md
@@ -37,7 +37,7 @@ templates:
 - code: PT-003
   integration: pilot
   name: 实时主题时间轴
-  version: 1.2.0
+  version: 1.3.0
   business_rules_source: prompt
   path: prompts/tasks/pt-003.md
   required_payload_keys:

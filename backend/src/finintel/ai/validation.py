@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from finintel.ai.errors import SchemaValidationError, SemanticValidationError, StrictJSONError
 from finintel.ai.models import ApprovalSet, PromptEnvelope
+from finintel.ai.prompt_governance import SINGLE_LIVE_WINDOW_POLICY
 from finintel.ai.resources import AIResources
 from finintel.ai.strict_json import parse_strict_json
 from finintel.ai.tools import ToolRegistry, ToolRunContext
@@ -626,6 +627,32 @@ def _validate_timeline_delta(
         )
     allowed = context.envelope.payload.get("allowed_operations", [])
     expected_refs = {anchor.ref for anchor in context.envelope.anchors}
+    if context.envelope.payload.get("window_output_policy") == SINGLE_LIVE_WINDOW_POLICY:
+        operations = output.get("operations", [])
+        single = (
+            isinstance(operations, list)
+            and len(operations) == 1
+            and isinstance(operations[0], dict)
+            and operations[0].get("op") == "APPEND"
+        )
+        if not single:
+            issues.append(
+                ValidationIssue(
+                    "window_single_append",
+                    "operations",
+                    "每个实时窗口只能生成一个 APPEND 总结单元",
+                )
+            )
+        elif not isinstance(operations[0].get("entry"), dict) or (
+            operations[0]["entry"].get("state") != "closed"
+        ):
+            issues.append(
+                ValidationIssue(
+                    "window_closed_entry",
+                    "operations.0.entry.state",
+                    "实时窗口总结必须作为已闭合单元发布",
+                )
+            )
     cited: list[str] = []
     for index, operation in enumerate(output.get("operations", [])):
         if not isinstance(operation, dict):
