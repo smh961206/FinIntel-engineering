@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import Text, cast, func, literal, select, tuple_, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from finintel.ai.models import ASRAttemptEvidence, PromptRequestSnapshot
 from finintel.ai.prompt_governance import DECISION_PROTOCOL, REPAIR_PROTOCOL, TOOL_RESULT_PREFIX
@@ -191,66 +192,128 @@ async def _relations(
     version_ids = _task_version_ids(task)
     if version_ids:
         # 版本输入是文字处理链路的业务事实。以输入版本的产出任务补足扫描器未写
-        # TaskDependency 的关系，反向同样从版本引用得到消费任务。未启用自动采纳
-        # 的本地校对直通版本没有 AgentRun，需从任务结果清单确认产出任务。
+        # TaskDependency 的关系，反向同样从版本引用得到消费任务。任务产出的版本
+        # 以 AgentRun 或任务结果清单确认；本地直通和音频时间校正等系统修订没有
+        # 任务执行记录，沿父版本链越过这些修订找到产出任务，并让原任务看到消费
+        # 校正修订的下游任务。人工修订不冒充任务产物，不继续追溯。
+        upstream_lineage = (
+            select(
+                VersionInput.input_version_id.label("version_id"),
+                VersionInput.input_version_id.label("current_id"),
+                literal(0).label("depth"),
+            )
+            .where(VersionInput.version_id.in_(version_ids))
+            .distinct()
+            .cte(name="upstream_version_lineage", recursive=True)
+        )
+        upstream_lineage = upstream_lineage.union(
+            select(
+                upstream_lineage.c.version_id,
+                DocumentVersion.parent_version_id.label("current_id"),
+                (upstream_lineage.c.depth + 1).label("depth"),
+            )
+            .join(DocumentVersion, DocumentVersion.id == upstream_lineage.c.current_id)
+            .where(
+                upstream_lineage.c.depth < 32,
+                DocumentVersion.parent_version_id.is_not(None),
+                DocumentVersion.origin == "system",
+                DocumentVersion.agent_run_id.is_(None),
+                ~select(Task.id)
+                .where(
+                    func.jsonb_exists(
+                        Task.result_manifest["result_version_ids"],
+                        cast(DocumentVersion.id, Text),
+                    )
+                )
+                .exists(),
+            )
+        )
+        upstream_run_tasks = (
+            select(TaskAttempt.task_id.label("target"))
+            .select_from(upstream_lineage)
+            .join(DocumentVersion, DocumentVersion.id == upstream_lineage.c.current_id)
+            .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(TaskAttempt.task_id != task_id)
+        )
+        upstream_manifest_tasks = (
+            select(Task.id.label("target"))
+            .select_from(upstream_lineage)
+            .join(
+                Task,
+                func.jsonb_exists(
+                    Task.result_manifest["result_version_ids"],
+                    cast(upstream_lineage.c.current_id, Text),
+                ),
+            )
+            .where(Task.id != task_id)
+        )
+        upstream_tasks = union_all(upstream_run_tasks, upstream_manifest_tasks).subquery()
+
+        downstream_lineage = (
+            select(
+                DocumentVersion.id.label("version_id"),
+                DocumentVersion.id.label("current_id"),
+                literal(0).label("depth"),
+            )
+            .where(DocumentVersion.id.in_(version_ids))
+            .cte(name="downstream_version_lineage", recursive=True)
+        )
+        child = aliased(DocumentVersion)
+        downstream_lineage = downstream_lineage.union(
+            select(
+                downstream_lineage.c.version_id,
+                child.id.label("current_id"),
+                (downstream_lineage.c.depth + 1).label("depth"),
+            )
+            .join(child, child.parent_version_id == downstream_lineage.c.current_id)
+            .where(
+                downstream_lineage.c.depth < 32,
+                child.origin == "system",
+                child.agent_run_id.is_(None),
+                ~select(Task.id)
+                .where(
+                    func.jsonb_exists(
+                        Task.result_manifest["result_version_ids"],
+                        cast(child.id, Text),
+                    )
+                )
+                .exists(),
+            )
+        )
+        downstream_run_tasks = (
+            select(TaskAttempt.task_id.label("target"))
+            .select_from(downstream_lineage)
+            .join(
+                VersionInput,
+                VersionInput.input_version_id == downstream_lineage.c.current_id,
+            )
+            .join(DocumentVersion, DocumentVersion.id == VersionInput.version_id)
+            .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(TaskAttempt.task_id != task_id)
+        )
+        downstream_manifest_tasks = (
+            select(Task.id.label("target"))
+            .select_from(downstream_lineage)
+            .join(
+                VersionInput,
+                VersionInput.input_version_id == downstream_lineage.c.current_id,
+            )
+            .join(
+                Task,
+                func.jsonb_exists(
+                    Task.result_manifest["result_version_ids"],
+                    cast(VersionInput.version_id, Text),
+                ),
+            )
+            .where(Task.id != task_id)
+        )
+        downstream_tasks = union_all(downstream_run_tasks, downstream_manifest_tasks).subquery()
         parts.extend(
             [
-                select(
-                    literal("upstream").label("relation"),
-                    TaskAttempt.task_id.label("target"),
-                )
-                .select_from(VersionInput)
-                .join(DocumentVersion, DocumentVersion.id == VersionInput.input_version_id)
-                .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
-                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                .where(
-                    VersionInput.version_id.in_(version_ids),
-                    TaskAttempt.task_id != task_id,
-                ),
-                select(
-                    literal("upstream").label("relation"),
-                    Task.id.label("target"),
-                )
-                .select_from(VersionInput)
-                .join(
-                    Task,
-                    func.jsonb_exists(
-                        Task.result_manifest["result_version_ids"],
-                        cast(VersionInput.input_version_id, Text),
-                    ),
-                )
-                .where(
-                    VersionInput.version_id.in_(version_ids),
-                    Task.id != task_id,
-                ),
-                select(
-                    literal("downstream").label("relation"),
-                    TaskAttempt.task_id.label("target"),
-                )
-                .select_from(VersionInput)
-                .join(DocumentVersion, DocumentVersion.id == VersionInput.version_id)
-                .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
-                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                .where(
-                    VersionInput.input_version_id.in_(version_ids),
-                    TaskAttempt.task_id != task_id,
-                ),
-                select(
-                    literal("downstream").label("relation"),
-                    Task.id.label("target"),
-                )
-                .select_from(VersionInput)
-                .join(
-                    Task,
-                    func.jsonb_exists(
-                        Task.result_manifest["result_version_ids"],
-                        cast(VersionInput.version_id, Text),
-                    ),
-                )
-                .where(
-                    VersionInput.input_version_id.in_(version_ids),
-                    Task.id != task_id,
-                ),
+                select(literal("upstream").label("relation"), upstream_tasks.c.target),
+                select(literal("downstream").label("relation"), downstream_tasks.c.target),
             ]
         )
     raw_links = union_all(*parts).subquery()

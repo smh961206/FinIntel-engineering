@@ -1,4 +1,4 @@
-"""冻结版本输入决定文字处理任务的业务关联，包含没有 AgentRun 的本地直通版本。"""
+"""冻结版本输入与系统修订共同决定文字处理任务的双向业务关联。"""
 
 import asyncio
 import os
@@ -57,14 +57,20 @@ async def _run_relations() -> None:
                 await db.flush()
                 return value
 
-            asr, correction, reading, local_noop = (
+            asr, correction, reading, local_noop, calibrated_reading = (
                 await task("live_segment.asr"),
                 await task("live_segment.correct"),
                 await task("transcript.reading_layout"),
                 await task("live_segment.correct"),
+                await task("transcript.reading_layout"),
             )
             runs = {}
-            for owner, kind in ((asr, "asr"), (correction, "PT-025"), (reading, "PT-026")):
+            for owner, kind in (
+                (asr, "asr"),
+                (correction, "PT-025"),
+                (reading, "PT-026"),
+                (calibrated_reading, "PT-026"),
+            ):
                 attempt = TaskAttempt(
                     task_id=owner.id,
                     attempt_no=1,
@@ -85,7 +91,8 @@ async def _run_relations() -> None:
                 await db.flush()
                 runs[owner.id] = run.id
 
-            raw_doc, corrected_doc, reading_doc, noop_doc = (
+            raw_doc, corrected_doc, reading_doc, noop_doc, calibrated_reading_doc = (
+                uuid4(),
                 uuid4(),
                 uuid4(),
                 uuid4(),
@@ -97,10 +104,13 @@ async def _run_relations() -> None:
                     Document(id=corrected_doc, kind="transcript", content_id=content),
                     Document(id=reading_doc, kind="transcript", content_id=content),
                     Document(id=noop_doc, kind="transcript", content_id=content),
+                    Document(id=calibrated_reading_doc, kind="transcript", content_id=content),
                 ]
             )
             await db.flush()
             raw, corrected, layout, noop = uuid4(), uuid4(), uuid4(), uuid4()
+            calibrated_of_ai, noop_calibrated = uuid4(), uuid4()
+            noop_calibrated_tip, calibrated_layout = uuid4(), uuid4()
             db.add_all(
                 [
                     DocumentVersion(
@@ -143,6 +153,50 @@ async def _run_relations() -> None:
                         input_hash="noop",
                         agent_run_id=None,
                     ),
+                    DocumentVersion(
+                        id=calibrated_of_ai,
+                        document_id=corrected_doc,
+                        revision=2,
+                        parent_version_id=corrected,
+                        origin="system",
+                        body="校对后",
+                        schema_version="transcript-correction.v1",
+                        input_hash="calibrated-ai",
+                        agent_run_id=None,
+                        change_reason="根据已封存音频包时间校正补投偏移，原文与历史版本保留",
+                    ),
+                    DocumentVersion(
+                        id=noop_calibrated,
+                        document_id=noop_doc,
+                        revision=2,
+                        parent_version_id=noop,
+                        origin="system",
+                        body="本地保留原稿",
+                        schema_version="transcript-correction.v1",
+                        input_hash="calibrated-noop-1",
+                        agent_run_id=None,
+                    ),
+                    DocumentVersion(
+                        id=noop_calibrated_tip,
+                        document_id=noop_doc,
+                        revision=3,
+                        parent_version_id=noop_calibrated,
+                        origin="system",
+                        body="本地保留原稿",
+                        schema_version="transcript-correction.v1",
+                        input_hash="calibrated-noop-2",
+                        agent_run_id=None,
+                    ),
+                    DocumentVersion(
+                        id=calibrated_layout,
+                        document_id=calibrated_reading_doc,
+                        revision=1,
+                        origin="ai",
+                        body="",
+                        schema_version="transcript-reading.v1",
+                        input_hash="calibrated-reading",
+                        agent_run_id=runs[calibrated_reading.id],
+                    ),
                 ]
             )
             await db.flush()
@@ -154,9 +208,24 @@ async def _run_relations() -> None:
                     ),
                     VersionInput(version_id=noop, input_version_id=raw, role="raw_asr"),
                     VersionInput(version_id=layout, input_version_id=noop, role="reading_source"),
+                    VersionInput(
+                        version_id=calibrated_layout,
+                        input_version_id=calibrated_of_ai,
+                        role="reading_source",
+                    ),
+                    VersionInput(
+                        version_id=calibrated_layout,
+                        input_version_id=noop_calibrated_tip,
+                        role="reading_source",
+                    ),
                 ]
             )
-            for owner, result in ((asr, raw), (correction, corrected), (reading, layout)):
+            for owner, result in (
+                (asr, raw),
+                (correction, corrected),
+                (reading, layout),
+                (calibrated_reading, calibrated_layout),
+            ):
                 owner.result_manifest = {"result_version_ids": [str(result)]}
             local_noop.result_manifest = {"result_version_ids": [str(noop)]}
             await db.flush()
@@ -165,6 +234,7 @@ async def _run_relations() -> None:
             assert {(item.id, item.relation, item.business_role) for item in correction_links} == {
                 (asr.id, "upstream", "source_transcript"),
                 (reading.id, "downstream", "reading_layout"),
+                (calibrated_reading.id, "downstream", "reading_layout"),
             }
             asr_links = (await _relations(db, asr.id, 10, None)).items
             assert {(item.id, item.business_role) for item in asr_links} == {
@@ -180,6 +250,12 @@ async def _run_relations() -> None:
             assert {(item.id, item.relation, item.business_role) for item in noop_links} == {
                 (asr.id, "upstream", "source_transcript"),
                 (reading.id, "downstream", "reading_layout"),
+                (calibrated_reading.id, "downstream", "reading_layout"),
+            }
+            calibrated_links = (await _relations(db, calibrated_reading.id, 10, None)).items
+            assert {(item.id, item.relation, item.business_role) for item in calibrated_links} == {
+                (correction.id, "upstream", "source_corrections"),
+                (local_noop.id, "upstream", "source_corrections"),
             }
     finally:
         await database.dispose()
