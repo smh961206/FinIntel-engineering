@@ -401,9 +401,16 @@ class AnalysisHandler:
         return None
 
     async def scan(
-        self, runtime: TaskRuntime, *, live: bool, selected: UUID | None = None
+        self,
+        runtime: TaskRuntime,
+        *,
+        live: bool,
+        selected: UUID | None = None,
+        release_waiting: bool = True,
     ) -> UUID | None:
-        if not live:
+        # 独立 Scheduler 已每秒释放等待任务；Worker 的总结循环可跳过重复全表扫描，
+        # 避免在两次模型调用之间额外空等。直接调用 scan 仍保留旧行为。
+        if not live and release_waiting:
             await runtime.release_waiting_tasks()
         plan = await self.plan(live=live, selected=selected)
         if not plan:
