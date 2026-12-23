@@ -1,4 +1,25 @@
-version: '2.30'
+version: '2.31'
+no_speech_coverage_and_summary_prepartition_250:
+  scope: ADR-250，M1-07。区分已核验无语音与缺失转写，使分章全量回查要求与领域校验一致，并让超大结构化分章在首次付费调用前进入既有有界拆窗。
+  status: implemented_pending_deploy
+  evidence: 原分支提交 6524ee4f、ad7ee387 已合入主线；合入提交 a3ec5721 保留当前 master 的并行分章调度，仅在创建新叶子任务前对超阈值节点走 resolve_node 拆窗，已创建和在途任务保持原身份。ADR 因与既有 ADR-245 冲突重新登记为 ADR-250；无数据库迁移，不改写原始 ASR、历史任务、费用或已发布报告。
+  checks:
+    - backend 下执行 .venv/bin/python -m pytest -q --tb=short tests/test_coverage.py tests/test_summary_leaf_budget.py tests/test_summary_stages.py tests/test_chapter_recovery.py tests/test_summary_edition.py tests/test_prompt_governance.py tests/test_final_timeline_page.py tests/test_task_stages.py，59 项通过，退出码 0。
+    - Ruff lint、Ruff format --check 覆盖 6 个修改源码与测试文件通过；mypy 检查 coverage.py、summary_plan.py、analysis.py 通过，退出码 0。
+    - 一次性 PG17.12、内存卷和独立随机端口执行 tests/integration/test_coverage_db.py，2 项通过，退出码 0：真实、非模拟、已结算且 AgentRun 为 VALIDATED 的空响应计入 no_speech_ms；运行改为 UNKNOWN_EXTERNAL 后同一区间恢复为 ASR_MISSING。
+    - 启动临时测试前只读核对部署目标，四类录制保护对象 protected=0、exempt=0，未使用申明辉豁免；测试结束后临时容器已移除，未连接部署数据库执行写入。
+  remaining: 原始分支记录显示 6524ee4f 曾在当日独立部署并完成容器摘要核对；主线后来继续发布但未包含该提交。本次只完成主线合入与离线证据，尚未部署 a3ec5721，不沿用历史分支容器作为当前主线已加载证据。下一场自然直播仍需验收真实无语音不再误报、超大分章首次调用前拆窗以及时延和费用；历史报告不自动改写或付费重算。
+  rollback: 回退提交 a3ec5721 即可恢复旧覆盖与首次调用调度；ADR-250 保留为已接受决策的历史记录。已生成的新报告版本保持其发布时冻结覆盖快照。
+live_window_backfill_and_partial_status:
+  scope: ADR-248，M1-04、M1-07。补算时已引用锚点仍留在完整分片序列中判断连续性，但不再进入付费新窗口；已发布报告覆盖不完整时使用独立 PARTIAL 状态并向用户显示警告，不再显示绿色成功。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 4b53841d 基于最新 master bad0a9a4，修改 timeline/live_window.py、timeline/progress.py、OpenAPI、生成类型与直播进度界面，新增 backend/tests/test_live_window_policy.py 跨孔窗口回归、backend/tests/test_analysis_progress_status.py 与 apps/web/src/pages/live/LiveProcessing.partial.test.tsx，并登记 ADR-248。未修改数据库结构，不自动重算或改写历史报告。
+  checks:
+    - 最终分支定向单测 test_live_window_policy.py、test_analysis_progress_status.py、test_final_coalesce.py 共 19 项通过；相关页面 ESLint、TypeScript strict、API 生成一致性检查通过，LiveProcessing.partial 与 SummaryStatus 共 9 项通过；pnpm run build 退出 0。
+    - 发布目录 data/releases/live-window-integrity-4b53841d-20261223。部署前 21:11:08 与发布后 21:13:16 只读门禁四类受保护对象均为 0，未使用申明辉豁免。最终仅 worker、api、web 挂载该提交快照；三者 healthy、重启次数 0，Collector、DB、Scheduler、auth-egress 与两个批处理 Worker 保持并行任务已发布实例。
+    - 最终 worker 实例 e6fa60f7cd57，运行模块导入确认包含 unused_window_candidates；API 实例 2921442cdb8c 确认 PARTIAL 状态已加载；Web 实例 adb3323aafa9 为 healthy，首页与 /api/v1/health 均 HTTP 200，健康返回 ok:m103_0002。
+  remaining: 定向逻辑与离线页面回归已通过；下一场自然结束的直播继续核对补算窗口实际跨度、修复轮和最终大主题，不将离线结果当作真实模型质量验收。
+  rollback: 回滚代码与挂载恢复旧窗口过滤和布尔总结展示；无数据库迁移，不回写历史任务、报告、引用或费用。
 final_timeline_native_coalesce_245:
   scope: ADR-245。修复直播结束或总结重试期间长期展示细碎增量稿，以及已发布最终稿仍密集的问题。PT-004 全部分窗完成后立即由无外呼系统任务发布最终时间轴；宿主在真实连续区间内按约 3 分钟归并相邻模型主题，保留有序引用与全部标题摘要；普通说话停顿不断开，只有宿主登记媒体缺失才分段；已发布报告可脱离当前提示词摘要本地重放；播放器长场次轨道最多三分钟绘制一个刻度，完整主题仍可悬停定位。
   status: deployed_pending_natural_acceptance
