@@ -96,3 +96,45 @@ def test_unexecuted_two_topic_node_splits_before_call() -> None:
     assert isinstance(pending, Pending)
     assert pending.job.semantic_inputs.get("branch")
     assert pending.job.idempotency_key() != draft.idempotency_key()
+
+
+def test_settled_invalid_chapter_uses_validated_timeline_fallback() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="summary",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "branch": "invalid"},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="FAILED",
+        control_reason="INVALID_ANALYSIS",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+    db = AsyncMock()
+    db.execute.return_value = [
+        (task.id, "settled", {"finish_reason": "stop"}, "reported", {"side_effect_state": "none"})
+    ]
+    truncated, invalid = asyncio.run(settled_failures(db, [task]))
+    assert not truncated
+    assert invalid == {key}
+    output = resolve_node(
+        Mock(spec=Coverage),
+        draft,
+        SummaryNode(
+            (), {"timeline": [{"heading": "主题", "summary": "原文", "anchor_refs": ["a"]}]}, False
+        ),
+        {key: task},
+        truncated,
+        [],
+        invalid=invalid,
+    )
+    assert isinstance(output, dict)
+    assert output["brief_anchor_refs"] == ["a"]

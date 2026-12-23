@@ -22,7 +22,13 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
     failed = {
         t.id: t.idempotency_key
         for t in tasks
-        if t.state == "FAILED" and t.control_reason in ("ANALYSIS_FAILED", "SUMMARY_TRUNCATED")
+        if t.state == "FAILED"
+        and t.control_reason
+        in (
+            "ANALYSIS_FAILED",
+            "INVALID_ANALYSIS",
+            "SUMMARY_TRUNCATED",
+        )
     }
     if not failed:
         return set(), set()
@@ -44,7 +50,7 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
         t.idempotency_key
         for t in tasks
         if t.id in failed
-        and t.control_reason == "ANALYSIS_FAILED"
+        and t.control_reason in ("ANALYSIS_FAILED", "INVALID_ANALYSIS")
         and t.kind == "live.summary"
         and (spec := t.input_manifest.get("semantic_inputs", {})).get("code") == "PT-010"
         and "edition" not in spec
