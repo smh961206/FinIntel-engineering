@@ -1,4 +1,14 @@
 version: '2.25'
+scene_route_output_limit_8000:
+  scope: ADR-201、ADR-241。统一场景模型设置页与后端已批准的 PT-010 输出上限：设置页输出上限由 2500 调整为 8000 Token，继续拒绝超过 8000、零值和整数以外的输入，超时范围保持 1～600 秒。运行中的已发布策略不变。
+  status: deployed_pending_page_acceptance
+  evidence: 提交 57bfb7c1 修改 sceneValidation.ts、SceneRoutes.tsx 与 SceneRoutes.test.tsx；输出上限常量和校验共用同一值，提示文案同步为 1～8000。只读核对已发布策略 revision 11 的 PT-010 路由为 Flash、thinking=true、max_tokens=8000、timeout_seconds=180，无 API、数据库或迁移改动。
+  checks:
+    - apps/web 下 SceneRoutes.test.tsx 6 项通过，覆盖页面可提交 8000、输入框 max=8000、8001/0/小数被拒绝；改动文件 ESLint、Prettier 与 pnpm typecheck 退出 0。
+    - 以线上基线 fcf2079e 的干净归档仅叠加提交 57bfb7c1 的三个文件，在隔离目录构建至 data/releases/output-limit-57bfb7c1-20261223/web-dist，共 73 个文件，未包含工作区并行改动。产物包含上限常量 8000 与 max_tokens>8000 校验，旧「输出上限为 1～2500」文案不存在。
+    - 部署前、更新前和发布后只读门禁均为 0 个受保护对象，未使用申明辉豁免。仅向现有 web 只读挂载目录复制新资源并原子替换 index.html；web 实例 521061c07ace、collector 实例 970ceb9e978b 及其余常驻实例未由本次操作重启或替换。并行流程在窗口内单独更新 API，实例由 cdabda0d2719 换为 2e8ac2a39268，状态 healthy，不属于本次操作。
+    - 线上 73 个静态文件逐一 HTTP 读回与发布包逐字节一致，根路径返回新入口且 HTTP 200，web 健康检查 200，API 健康返回 status=ok、schema=ok:m103_0002。旧入口已备份为发布目录 previous-index.html，旧入口引用的资源仍存在。
+  remaining: 已上线 Web 静态产物，运行中 AgentRun 继续使用其开始时冻结的 8000 Token、180 秒策略；登录后的真实设置页待用户刷新验收。回滚可先将发布目录 previous-index.html 原子恢复为线上入口，旧资源已保留。
 live_summary_stage_status:
   scope: 修正直播详情的整场总结状态口径，使 PT-004 最终时间轴任务不再影响 PT-010 整场总结。只要有活跃总结任务就显示处理中；分章已保存但整场报告未发布时显示等待汇编；报告发布后才显示已生成。
   status: deployed_pending_live_acceptance
