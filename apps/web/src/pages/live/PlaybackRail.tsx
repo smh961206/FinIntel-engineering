@@ -47,6 +47,15 @@ export function PlaybackRail({
           item.start_ms >= gap.start_ms && (gap.end_ms === null || item.start_ms < gap.end_ms),
       ),
   );
+  const railNodeGap = Math.min(180_000, Math.max(0, (end - origin) / 12));
+  const railNodes: KnownTopic[] = [];
+  let lastNode = Number.NEGATIVE_INFINITY;
+  for (const item of topicNodes) {
+    if (!railNodes.length || item.start_ms - lastNode >= railNodeGap) {
+      railNodes.push(item);
+      lastNode = item.start_ms;
+    }
+  }
   let topic: KnownTopic | undefined;
   let topicUntil: number | undefined;
   if (point !== null) {
@@ -150,7 +159,7 @@ export function PlaybackRail({
             onClick={() => seek(g.start_ms)}
           />
         ))}
-        {topicNodes.map((item) => (
+        {railNodes.map((item) => (
           <span
             key={item.entry_key}
             aria-hidden="true"

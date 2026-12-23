@@ -102,3 +102,37 @@ it("主题起点显示分段刻度，悬停展示指针时间与小标题并高�
   fireEvent.pointerLeave(rail);
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
+
+it("长场次按最多三分钟的间隔收敛轨道刻度，完整主题仍可悬停定位", () => {
+  const topics = Array.from({ length: 31 }, (_, index) =>
+    topic(`topic-${index}`, index * 60_000, index * 60_000 + 50_000, `主题 ${index}`),
+  );
+  const view = render(
+    <PlaybackRail
+      ref={createRef<HTMLInputElement>()}
+      topics={topics}
+      items={[{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 1_800_000 }]}
+      end={1_800_000}
+      position={0}
+      live={false}
+      seek={vi.fn()}
+    />,
+  );
+  const rail = view.container.firstElementChild as HTMLDivElement;
+  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 614,
+    bottom: 28,
+    width: 614,
+    height: 28,
+    toJSON: () => ({}),
+  });
+  const nodes = [...view.container.querySelectorAll("[data-topic-node]")];
+  expect(nodes).toHaveLength(10);
+  expect(nodes.at(-1)).toHaveAttribute("data-topic-node", "topic-27");
+  fireEvent.pointerMove(rail, { clientX: 7 + (600 * 65_000) / 1_800_000 });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("00:01:05 主题 1");
+});
