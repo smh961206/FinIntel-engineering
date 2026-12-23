@@ -22,6 +22,7 @@ from finintel.runtime.models import EventTopic
 
 from .coverage import Coverage
 from .delta import Batch
+from .final_coalesce import coalesce_final_timeline
 from .persistence import publish
 from .report_index import segment
 from .revision import read_inputs
@@ -244,4 +245,5 @@ async def rebuild_timeline_entries(
 
 async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID) -> UUID | None:
     """只替换活跃的机器时间轴。历史键通过相同原始锚点映射至闭合主题。"""
-    return await rebuild_timeline_entries(db, result.coverage, result.timeline, run_id)
+    entries = coalesce_final_timeline(result.coverage, ({"entries": list(result.timeline)},))
+    return await rebuild_timeline_entries(db, result.coverage, entries, run_id)
