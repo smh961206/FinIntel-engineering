@@ -299,6 +299,10 @@ export function LiveWorkbench({
   );
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();
+  const subtitle = useMemo(() => {
+    const sentence = playingLine ? sentences.find((item) => item.id === playingLine) : undefined;
+    return sentence?.text.replace(/\s+/g, " ").trim() || undefined;
+  }, [playingLine, sentences]);
   const [needsPlaybackPage, setNeedsPlaybackPage] = useState(false);
   const loadedEnd = useMemo(
     () => segments.reduce((end, line) => Math.max(end, line.end_ms), 0),
@@ -949,6 +953,7 @@ export function LiveWorkbench({
               )}
               <Playback
                 topics={topics}
+                subtitle={subtitle}
                 indexFailure={failures?.playback}
                 key={request.revision}
                 playback={playback}

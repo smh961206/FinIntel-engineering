@@ -1513,7 +1513,7 @@ it("连续小段接排为大段，单击正文高亮并定位录像，搜索保�
   expect(articles[1]).toHaveAttribute("data-segment-id", second.id);
   expect(articles[1]).toHaveAttribute("aria-current", "time");
   expect(screen.getByText(first.text)).toBeVisible();
-  expect(screen.getByText("回顾").tagName).toBe("MARK");
+  expect(within(articles[1]).getByText("回顾").tagName).toBe("MARK");
 });
 
 it("空白小段和全空大段不可见，仍可选择无录像的非空小段", async () => {
@@ -1613,9 +1613,10 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
     />,
   );
   expect(screen.getAllByText("说话人")).toHaveLength(2);
-  expect(screen.getByText("这个观点还没有说完。")).toBeVisible();
-  expect(screen.getByText("另一个观点是黄金。")).toBeVisible();
-  expect(screen.getByText("再看白银。")).toBeVisible();
+  const transcript = within(screen.getByLabelText("逐字稿分片"));
+  expect(transcript.getByText("这个观点还没有说完。")).toBeVisible();
+  expect(transcript.getByText("另一个观点是黄金。")).toBeVisible();
+  expect(transcript.getByText("再看白银。")).toBeVisible();
 });
 
 it("首录前等待已从播放器时间原点扣除，句子时间与画面一致且仅复制文字", async () => {

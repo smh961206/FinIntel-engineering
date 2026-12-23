@@ -246,6 +246,13 @@ def verify(
         blank = page.get_by_role("region", name="AI 问答")
         expect(blank).to_be_empty()
         expect(video).to_be_visible()
+        expect(media.locator("[data-topic-node]")).to_have_count(1)
+        subtitle = media.get_by_role("note", name="视频字幕")
+        expect(subtitle).to_have_text("离线分片 0")
+        subtitle_box = subtitle.bounding_box()
+        rail_box = media.get_by_role("slider", name="会话回放位置").bounding_box()
+        assert subtitle_box and rail_box
+        assert subtitle_box["y"] + subtitle_box["height"] <= rail_box["y"]
         for name in ("时间轴", "逐字稿"):
             tab = tabs.get_by_role("button", name=name, exact=True)
             expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
@@ -323,6 +330,7 @@ def verify(
             check_width()
             marker.press("Enter")
             expect(page.get_by_text("此处断流，已停止回放")).to_be_in_viewport()
+            expect(media.get_by_role("note", name="视频字幕")).to_have_count(0)
             rail = media.get_by_role("slider", name="会话回放位置")
             expect(rail).to_have_value("4000")
             expect(marker).to_be_focused()
@@ -418,7 +426,9 @@ def verify(
             box = rail.bounding_box()
             assert box
             rail.hover(position={"x": 7 + (box["width"] - 14) * 8 / 9, "y": 10})
-            expect(media.get_by_role("tooltip")).to_contain_text("跨页主题")
+            tooltip = media.get_by_role("tooltip")
+            expect(tooltip).to_contain_text("00:00:07")
+            expect(tooltip).to_contain_text("跨页主题")
         activate(page.get_by_role("button", name="复制场次编号"))
         expect(page.get_by_label("待复制内容")).to_have_value(key(1))
         activate(page.get_by_role("button", name="关闭", exact=True))

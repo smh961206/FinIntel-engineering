@@ -119,6 +119,7 @@ function mediaSessionOwner(frame: HTMLDivElement | null): HTMLVideoElement | nul
 export function Playback({
   playback,
   topics = [],
+  subtitle,
   start,
   startPlaying = false,
   startMuted = null,
@@ -132,6 +133,7 @@ export function Playback({
   retrying,
 }: {
   topics?: ApiSchemas["TimelineEntry"][];
+  subtitle?: string | undefined;
   playback: PlaybackView;
   start: number | null;
   startPlaying?: boolean;
@@ -881,6 +883,18 @@ export function Playback({
               />
             );
           })}
+        {subtitle && playable && !error && !gap && (
+          <div className="pointer-events-none absolute inset-x-3 bottom-24 flex justify-center @min-[32rem]:bottom-[4.5rem]">
+            <p
+              role="note"
+              aria-label="视频字幕"
+              lang="zh-CN"
+              className="max-w-full rounded-md bg-black/80 px-3 py-1 text-center text-sm leading-5 font-medium text-balance text-white shadow-[0_2px_10px_rgba(0,0,0,0.45)] @md:text-base @md:leading-6"
+            >
+              {subtitle}
+            </p>
+          </div>
+        )}
         {waiting ? (
           <div role="status" className="z-10 mb-14 space-y-2 px-3 text-center text-sm">
             <p>正在等待续录片段，直播源恢复后将自动跟随。</p>

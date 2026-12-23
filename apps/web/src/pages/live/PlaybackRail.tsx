@@ -1,8 +1,14 @@
 import { useRef, useState, type Ref } from "react";
 import type { ApiSchemas } from "../../api/client";
+import { cn } from "../../lib/utils";
 import { gapDescription, offset } from "./playbackTime";
 
 type Span = ApiSchemas["PlaybackSpan"];
+type KnownTopic = ApiSchemas["TimelineEntry"] & { start_ms: number; end_ms: number };
+
+function knownTopic(topic: ApiSchemas["TimelineEntry"]): topic is KnownTopic {
+  return topic.start_ms !== null && topic.end_ms !== null && topic.end_ms > topic.start_ms;
+}
 
 export function PlaybackRail({
   ref,
@@ -30,14 +36,23 @@ export function PlaybackRail({
   const edgeFollowRequested = useRef(false);
   const value = Math.max(origin, Math.min(end, drag ?? position));
   const point = drag ?? hover;
-  const topic =
-    point === null
-      ? undefined
-      : topics.find(
-          (t) =>
-            t.start_ms !== null && t.end_ms !== null && point >= t.start_ms && point < t.end_ms,
-        );
   const gaps = items.filter((item) => item.kind !== "VIDEO");
+  const knownTopics = topics.filter(knownTopic).sort((a, b) => a.start_ms - b.start_ms);
+  let topic: KnownTopic | undefined;
+  if (point !== null) {
+    for (const item of knownTopics) {
+      if (point >= item.start_ms && point < item.end_ms) topic = item;
+    }
+  }
+  const topicNodes = knownTopics.filter(
+    (item) =>
+      item.start_ms >= origin &&
+      item.start_ms < end &&
+      !gaps.some(
+        (gap) =>
+          item.start_ms >= gap.start_ms && (gap.end_ms === null || item.start_ms < gap.end_ms),
+      ),
+  );
   const span = Math.max(end - origin, 1);
   const pct = (ms: number) => String((100 * (ms - origin)) / span) + "%";
   const tolerance = width > 0 ? (span * 3) / width : 0;
@@ -69,14 +84,23 @@ export function PlaybackRail({
         <div
           role="tooltip"
           className="pointer-events-none absolute bottom-full z-20 w-max max-w-full rounded-md bg-zinc-950/95 px-3 py-2 text-center text-xs leading-5 tabular-nums text-white shadow-lg"
-          style={{ left: pct(point), transform: "translateX(-" + pct(point) + ")" }}
+          style={{
+            left: pct(hit ? point : (topic?.start_ms ?? point)),
+            transform: "translateX(-" + pct(hit ? point : (topic?.start_ms ?? point)) + ")",
+          }}
         >
-          {hit
-            ? gapDescription(hit, origin)
-            : live && point === end
-              ? "直播"
-              : offset(Math.max(0, point - origin))}
-          {!hit && topic && <span className="block max-w-56 truncate">{topic.heading}</span>}
+          {hit ? (
+            gapDescription(hit, origin)
+          ) : topic ? (
+            <span className="flex items-center gap-1.5">
+              <span>{offset(Math.max(0, topic.start_ms - origin))}</span>{" "}
+              <span className="min-w-0 max-w-56 truncate">{topic.heading}</span>
+            </span>
+          ) : live && point === end ? (
+            "直播"
+          ) : (
+            offset(Math.max(0, point - origin))
+          )}
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-[7px] h-1 rounded-full bg-white/35 transition-[height] group-hover/rail:h-1.5">
@@ -94,6 +118,18 @@ export function PlaybackRail({
             onFocus={() => setHover(g.start_ms)}
             onBlur={() => setHover(null)}
             onClick={() => seek(g.start_ms)}
+          />
+        ))}
+        {topicNodes.map((item) => (
+          <span
+            key={item.entry_key}
+            aria-hidden="true"
+            data-topic-node={item.entry_key}
+            className={cn(
+              "pointer-events-none absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-zinc-900/70 bg-white shadow-[0_0_0_1px_rgba(255,255,255,0.2)] transition-transform",
+              !hit && topic?.entry_key === item.entry_key && "scale-125",
+            )}
+            style={{ left: pct(item.start_ms) }}
           />
         ))}
       </div>
