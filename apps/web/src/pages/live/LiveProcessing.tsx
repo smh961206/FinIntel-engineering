@@ -332,7 +332,7 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          {progress && <MediaCoverage progress={progress} sessionId={session.id} />}
+          {progress && <MediaCoverage progress={progress} />}
           {delay && (
             <p role="status" className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
               本场 {delay}

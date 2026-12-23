@@ -276,11 +276,21 @@ function TaskRow({
             </span>
             <span className="text-xs text-muted @[920px]:sr-only">处理范围</span>
             <TaskScope task={task} compact />
+            {context?.scope && (
+              <span className="truncate font-mono text-xs leading-5 text-muted" title={task.id}>
+                #{task.id.slice(0, 8)}
+              </span>
+            )}
           </span>
         ) : (
           <span className="grid min-w-0 gap-1">
-            <span className="truncate font-semibold group-hover:text-accent" title={subject}>
-              {subject}
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate font-semibold group-hover:text-accent" title={subject}>
+                {subject}
+              </span>
+              <span className="shrink-0 font-mono text-xs tabular-nums text-muted" title={task.id}>
+                #{task.id.slice(0, 8)}
+              </span>
             </span>
             <span
               className="truncate text-xs text-secondary"
@@ -290,15 +300,7 @@ function TaskRow({
             >
               {[title, source].filter(Boolean).join(" · ")}
             </span>
-            {context?.scope ? (
-              <TaskScope task={task} compact />
-            ) : (
-              !source && (
-                <span className="truncate font-mono text-xs text-muted" title={task.id}>
-                  #{task.id.slice(0, 8)}
-                </span>
-              )
-            )}
+            {context?.scope && <TaskScope task={task} compact />}
           </span>
         )}
       </span>

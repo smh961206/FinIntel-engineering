@@ -140,9 +140,11 @@ function SummaryGroup({ label, items }: Group) {
               }
             >
               <h4 className="mb-2 flex items-baseline gap-2 border-b border-dotted border-current/30 pb-2 font-semibold">
-                <span className="shrink-0 rounded-xs bg-current px-1 text-[11px] leading-4 tabular-nums">
-                  <span className="text-surface">{String(i + 1).padStart(2, "0")}</span>
-                </span>
+                {items.length > 1 && (
+                  <span className="shrink-0 rounded-xs bg-current px-1 text-[11px] leading-4 tabular-nums">
+                    <span className="text-surface">{String(i + 1).padStart(2, "0")}</span>
+                  </span>
+                )}
                 {row.heading}
               </h4>
               <p className="whitespace-pre-wrap text-[13px]">{row.text}</p>

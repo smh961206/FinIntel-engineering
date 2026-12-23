@@ -154,6 +154,8 @@ def verify(browser, width: int, height: int) -> None:
     expect(rows).to_have_count(6)
 
     def check_layout():
+        expect(rows.first).to_contain_text("#00000001")
+        expect(rows.first.locator('span[title="00000001-0000-4000-8000-000000000101"]')).to_have_text("#00000001")
         expect(rows.nth(1)).to_contain_text("¥0.00000001 · 待对账")
         expect(rows.first).not_to_contain_text("账单金额")
         expect(rows.nth(2)).to_contain_text("音频分片不可用")

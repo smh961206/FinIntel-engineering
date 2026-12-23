@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -146,6 +146,41 @@ it("专题版按语义归组，复制顺序一致，不输出协议前缀或发�
   expect(copied).toContain("二、首本书往事\n从无人问津到首次售出\n内容7");
   expect(copied).not.toMatch(/发言人|说话人|｜/);
   for (const { text } of sections) expect(copied.split(text)).toHaveLength(2);
+});
+
+it("只有一个重点专题时不显示序号，多个专题继续编号", () => {
+  function topic(label: string) {
+    return { heading: "专题｜" + label, text: label + "的论据", anchor_ids: [] };
+  }
+  const { rerender } = render(
+    <LiveSummary
+      summary={{
+        ...report,
+        brief: { ...report.brief, heading: "主题摘要" },
+        sections: [topic("恒科关联")],
+      }}
+    />,
+  );
+  const single = screen.getByRole("heading", { name: "恒科关联", level: 4 });
+  expect(single).toBeVisible();
+  expect(single).not.toHaveTextContent(/\d{2}/);
+  expect(screen.queryByText("01")).toBeNull();
+
+  rerender(
+    <LiveSummary
+      summary={{
+        ...report,
+        brief: { ...report.brief, heading: "主题摘要" },
+        sections: [topic("恒科关联"), topic("黄金见顶")],
+      }}
+    />,
+  );
+  const group = screen.getByRole("heading", { name: "重点专题", level: 3 }).closest("section");
+  if (!group) throw new Error("缺少重点专题分区");
+  expect(within(group).getByText("01")).toBeVisible();
+  expect(within(group).getByText("02")).toBeVisible();
+  expect(within(group).getByRole("heading", { name: /01.*恒科关联/, level: 4 })).toBeVisible();
+  expect(within(group).getByRole("heading", { name: /02.*黄金见顶/, level: 4 })).toBeVisible();
 });
 
 it("复制整场总结时带上直播标题，页签仍只显示主旨标题", async () => {

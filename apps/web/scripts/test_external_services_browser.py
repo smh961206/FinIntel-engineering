@@ -480,10 +480,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_text("本月入账", exact=True)).to_be_visible()
     records = page.get_by_role("region", name="调用记录")
     expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
-    expect(records.get_by_role("link", name="盘后复盘 · 测试博主")).to_have_attribute(
+    task_record = records.get_by_role("link", name="盘后复盘")
+    expect(task_record).to_have_attribute(
         "href", "/tasks/00000000-0000-4000-8000-000000000101"
     )
-    expect(records.get_by_role("link", name="盘后复盘 · 测试博主")).to_contain_text("直播转写")
+    expect(task_record.get_by_text("盘后复盘", exact=True)).to_be_visible()
+    expect(task_record.get_by_text("直播转写 · 测试博主", exact=True)).to_be_visible()
+    expect(task_record.get_by_text("#00000000", exact=True)).to_be_visible()
+    expect(records.get_by_text("盘后复盘 · 测试博主")).to_have_count(0)
     if width >= 1440:
         check_columns(records.locator("thead"))
     records.get_by_role("button", name="调用日期").click()

@@ -1942,18 +1942,13 @@ it("处理进度分开显示历史异常和失败分片，不再提供单独重�
   );
   expect(modal.getByText("历史异常 分析未完成")).toBeVisible();
   expect(modal.getByText("分片 #0 · 00:00:00–00:00:30.100")).toBeVisible();
-  expect(modal.getByRole("region", { name: "已登记媒体覆盖率" })).toHaveTextContent(
-    "音频覆盖99.99%",
-  );
-  expect(modal.getByText("缺失 00:07:25–00:07:36")).toBeVisible();
-  expect(modal.getByText("缺失 00:07:45–00:07:56")).toBeVisible();
-  expect(modal.queryByText("缺失 00:08:05–00:08:16")).toBeNull();
-  expect(modal.getByRole("button", { name: "展开其余 13 段" })).toBeVisible();
-  expect(modal.queryByText(/未列出/)).toBeNull();
-  await user.click(modal.getByRole("button", { name: "展开其余 13 段" }));
-  expect(modal.getByText("缺失 00:08:05–00:08:16")).toBeVisible();
-  expect(modal.getByText("缺失 00:12:05–00:12:16")).toBeVisible();
-  expect(modal.getByRole("button", { name: "收起缺失区间" })).toBeVisible();
+  const coverage = modal.getByRole("region", { name: "已登记媒体覆盖率" });
+  expect(coverage).toHaveTextContent("音频覆盖99.99%");
+  expect(coverage).not.toHaveTextContent("缺失");
+  expect(within(coverage).queryByRole("link")).toBeNull();
+  expect(within(coverage).queryByRole("button")).toBeNull();
+  expect(modal.queryByText(/缺失 00:/)).toBeNull();
+  expect(modal.queryByRole("button", { name: /展开其余|收起缺失区间/ })).toBeNull();
   expect(modal.getByText("逐字稿校对覆盖").closest("div")).toHaveTextContent("暂无数据");
   expect(modal.getByText("71.21%")).toBeVisible();
   expect(modal.queryByText("单独重新处理")).toBeNull();

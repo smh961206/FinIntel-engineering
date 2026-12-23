@@ -19,9 +19,9 @@ export function TaskReference({
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const kindLabel = kind ? taskTitle(kind) : "任务";
-  const subject = [contentTitle, creatorName].filter(Boolean).join(" · ");
-  const heading = subject || kindLabel;
-  const detail = subject ? kindLabel : null;
+  const content = contentTitle?.trim();
+  const heading = content || kindLabel;
+  const detail = [content ? kindLabel : null, creatorName?.trim()].filter(Boolean).join(" · ");
   const summary = [heading, detail].filter(Boolean).join(" · ");
   if (!taskId) {
     return (
@@ -39,9 +39,7 @@ export function TaskReference({
       )}
     >
       <span className="block truncate font-medium text-accent">{heading}</span>
-      {detail ? (
-        <span className="mt-0.5 block truncate text-xs text-secondary">{detail}</span>
-      ) : null}
+      {detail && <span className="mt-0.5 block truncate text-xs text-secondary">{detail}</span>}
       <span className="mt-0.5 block truncate font-mono text-xs tabular-nums text-muted">
         #{taskId.slice(0, 8)}
       </span>

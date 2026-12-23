@@ -448,6 +448,7 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   const row = await list.findByRole("link", { name: /校对/ });
   expect(row).toHaveTextContent("年度策略复盘");
   expect(row).toHaveTextContent("海风财经");
+  expect(within(row).getByText(`#${task.id.slice(0, 8)}`)).toHaveAttribute("title", task.id);
   expect(row).not.toHaveTextContent("B站");
   expect(row).toHaveTextContent("24:00 – 26:00");
   expect(row).toHaveTextContent("已采纳 1 处修改");
@@ -557,7 +558,9 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   expect(group).toHaveTextContent("失败 1");
   expect(list.getAllByRole("link")[0]).toHaveAccessibleName(/海风/);
   expect(list.getAllByRole("link")[0]).toHaveTextContent("未采纳修改");
+  expect(list.getAllByRole("link")[0]).toHaveTextContent("#first");
   expect(list.getAllByRole("link")[1]).toHaveAttribute("href", "/tasks/second");
+  expect(list.getAllByRole("link")[1]).toHaveTextContent("#second");
   await user.click(list.getByRole("button", { name: "收起本页" }));
   expect(list.getAllByRole("link")).toHaveLength(3);
   await user.click(list.getByRole("button", { name: "展开本页" }));

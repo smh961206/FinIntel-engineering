@@ -108,12 +108,15 @@ it("调用账单独立展示入账汇总和调用记录，支持筛选、分页�
   expect(bills.getByText("¥9.7084538")).toBeVisible();
   expect(screen.queryByRole("columnheader", { name: "博主" })).toBeNull();
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
-  expect(screen.getAllByRole("link", { name: /盘后复盘/ })[0]).toHaveAttribute(
-    "href",
-    `/tasks/${taskId}`,
-  );
-  expect(screen.getAllByText("盘后复盘 · 测试博主")[0]).toBeVisible();
-  expect(screen.getAllByText("直播转写")[0]).toBeVisible();
+  const taskLink = screen.getAllByRole("link", { name: /盘后复盘/ })[0];
+  if (!taskLink) throw new Error("缺少账单任务链接");
+  expect(taskLink).toHaveAttribute("href", `/tasks/${taskId}`);
+  expect(Array.from(taskLink.children).map((element) => element.textContent)).toEqual([
+    "盘后复盘",
+    "直播转写 · 测试博主",
+    "#00000000",
+  ]);
+  expect(screen.queryByText("盘后复盘 · 测试博主")).toBeNull();
   await user.click(screen.getByRole("button", { name: "下一页" }));
   await user.click(await screen.findByRole("button", { name: "重试加载" }));
   expect((await screen.findAllByText(/历史记录/)).length).toBeGreaterThan(0);

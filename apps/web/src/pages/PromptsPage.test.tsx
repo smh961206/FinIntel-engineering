@@ -582,10 +582,11 @@ it("执行日志合并模板编号，保留精确费用、未知状态、任务�
   expect(table.getAllByText("校验通过")).toHaveLength(10);
   expect(screen.getAllByText("PT-025")).toHaveLength(1);
   expect(table.getByText("PT-026")).toBeVisible();
-  expect(table.getAllByText("逐字稿校对").length).toBeGreaterThan(0);
-  expect(table.getByText("逐字稿校对 A/B 评测")).toBeVisible();
+  expect(table.getAllByText("合成流").length).toBeGreaterThan(0);
+  expect(table.getAllByText("逐字稿校对 · 离线测试").length).toBeGreaterThan(0);
+  expect(table.getByText("逐字稿校对 A/B 评测 · 离线测试")).toBeVisible();
   expect(table.getByText("未关联任务")).toBeVisible();
-  expect(table.getAllByText(/合成流 · 离线测试/).length).toBeGreaterThan(0);
+  expect(table.queryByText(/合成流 · 离线测试/)).toBeNull();
   expect(table.queryByRole("link", { name: "查看任务" })).not.toBeInTheDocument();
   expect(table.getAllByRole("link", { name: /逐字稿校对/ }).length).toBeGreaterThan(0);
   expect(table.getAllByText("¥0.003074")).toHaveLength(9);
