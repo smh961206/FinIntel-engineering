@@ -1,4 +1,15 @@
 version: '2.25'
+summary_process_isolation_b9f95975:
+  scope: ADR-236。用户要求缩短下播总结等待并节省费用。主 Worker 退出 batch_analysis，两个独立单并发批处理进程只消费批量任务且不运行维护扫描器；独立分章最多两个在途，最终综述、补充、详述与合并保持串行，叶子分章采用精简输出预算。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9a8a156c、94205e7e、b9f95975。最终快照 data/releases/summary-cost-b9f95975。线上主 Worker e64c09296539、批处理进程 ff27c6816e62 与 96940e2b664c 均 healthy，三者加载降费快照；Collector 仍为 970ceb9e978b 与原挂载。
+  checks:
+    - 总结、提示词与维护相关测试通过；Ruff、格式、mypy、Compose config --quiet 与无网络容器导入预检退出 0。
+    - 进程隔离初版实测两个批处理进程各运行一个总结调用并产生独立模型运行记录；部署过程中发现缺少分析环境与执行匹配问题，产生的 HANDLER_NOT_FOUND 或 INVALID_ANALYSIS 任务均为 0 模型运行、0 费用，已按外键顺序清理后以修复快照重新排入。
+    - 降费快照上线前已入账批次包含 20 个成功与 26 个 SUMMARY_TRUNCATED，说明截断费用仍显著，不能作为 b9f95975 的效果证据。
+    - 部署前录制门禁无受保护对象，更新时无 RUNNING 任务或 reserved/submitted 费用；当前九个服务全部 healthy，另有 41 条历史 unknown 保留不自动重发。
+  remaining: 降费快照部署后尚无新的下播分章，叶子精简预算对输出 Token、截断率与实付费用的真实效果，以及下一场自然直播从下播到最终报告的完整时延、质量与费用，均待端到端验收。未修改正式发布提示词版本或历史报告。回滚使用 data/releases/summary-processes-94205e7e 的 workers.json 和 prior 参数仅重建三个 Worker。
+
 overview_show_today_month_cost:
   scope: 总览费用卡改为“调用费用”，同时显示今日调用费用和本月调用费用；桌面并列、窄屏上下排列，保留入账口径说明、查看明细、加载骨架及刷新失败保留上次金额。
   status: implemented_pending_deploy
