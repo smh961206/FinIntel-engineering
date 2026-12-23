@@ -1,4 +1,18 @@
 version: '2.31'
+runtime_container_healthcheck_library_only:
+  scope: 运行维护优化。将 Compose 健康探针改为标准库实现：worker、batch-worker、scheduler 直接校验心跳 JSON，Collector 直接通过 Unix Socket 发送 ready，API 轻量模式复用运行中 /api/v1/health 与连接池；保留原有 --role api 一次性深检查入口，并在健康接口补充恢复标记校验。不修改业务任务、录制、数据库或供应商配置。
+  status: deployed
+  evidence: 提交 da66c31c。新增 backend/tests/test_healthcheck.py，修改 healthcheck.py、main.py、compose.yaml 与 deploy/auth-local.compose.yaml；发布目录 data/releases/healthcheck-light-da66c31c-20261223。API、主 Worker、两个批处理 Worker 使用提交快照，Scheduler 与 Collector 保留各自原快照内容并仅替换 healthcheck.py。
+  checks:
+    - backend 下 .venv/bin/pytest -q tests --ignore=tests/integration -m 'not integration' --tb=short：1413 项直接通过，7 项因沙箱禁止本机回环/Unix Socket 绑定失败；经授权重跑该 7 项全部通过，共 1420 项通过。healthcheck 专项及关联配置、OpenAPI 测试 14 项通过。
+    - backend 下对改动文件执行 Ruff lint、Ruff format --check 与 mypy 均通过；全仓 Ruff 与格式检查通过。全量 mypy src tests 被既有同名测试模块冲突阻止，mypy src 另有 task_stages.py 与 prompt_admin.py 两处未改文件的既有错误；本次三个改动文件无类型错误。
+    - 本机同一 Python 环境粗略导入基准：healthcheck 从 real 1.08s/user 0.76s 降至 real 0.11s/user 0.05s；子进程回归确认导入 healthcheck 不再加载 app_runtime、auth.channel、main、SQLAlchemy 或 Pydantic。
+    - 首次发布前门禁发现奇点财情 B 站 monitor_cursor UNKNOWN:OFFLINE 共 1 个非豁免对象，立即停止发布；等待自然恢复后每次更新前门禁均为 protected=0、exempt=0，未使用申明辉豁免。发布后最终门禁仍为 0，queued_jobs=0、running_task_attempts=0。
+    - 仅按 api、batch-worker-1、batch-worker-2、scheduler、worker、collector 顺序以 --no-deps --no-build --pull never 单服务重建，未使用整栈命令。六个容器内 healthcheck.py 的 SHA-256 均为 247a660e2ee18da122bb87e43dea5d10a7416966b966233543d5af0911d22976；手动探针全部返回 ready。
+    - Collector 首次重建时有效历史叠加层误选默认 linux-arm64 镜像并在启动时缺少 httpcore；门禁为 0 后立即显式改回原镜像 finintel-collector:adr145-continuity，最终 healthy、restarts=0。未在受保护直播或录制存在时执行重建。
+    - 发布后连续 CPU 采样不再出现原先每 4 到 5 秒跨服务同步的 90% 到 200% 尖峰；API 约 0.5% 到 7.5%，Scheduler 约 5% 到 16%，两个批处理 Worker 多数采样低于 8%，主 Worker 约 6% 到 19%。Collector 仍随真实 Chromium 工作出现最高约 57% 的波动，需单独观察。
+  remaining: 健康探针重导入开销已消除并完成线上验证；Collector 内真实浏览器采集仍会产生 CPU 波动，若空闲时持续偏高再单独分析 Playwright renderer 生命周期。无数据库迁移。
+  rollback: 重新通过只读门禁后，仅将六个受影响服务恢复至先前源码挂载并重建；API Compose 探针命令同时恢复旧值。回滚不涉及数据库、媒体、费用或历史任务。
 no_speech_coverage_and_summary_prepartition_250:
   scope: ADR-250，M1-07。区分已核验无语音与缺失转写，使分章全量回查要求与领域校验一致，并让超大结构化分章在首次付费调用前进入既有有界拆窗。
   status: deployed_pending_live_acceptance
