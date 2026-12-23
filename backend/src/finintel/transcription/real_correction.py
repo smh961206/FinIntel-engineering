@@ -548,7 +548,7 @@ class RealCorrectionHandler:
                 envelope=envelope,
                 input_version_ids=(raw.id, *spec.neighbor_versions.values()),
                 limits=AgentLimits(
-                    max_rounds=1, max_tool_calls=0, max_output_tokens=1600, deadline_seconds=45
+                    max_rounds=2, max_tool_calls=0, max_output_tokens=1600, deadline_seconds=45
                 ),
                 approvals=ApprovalSet(
                     task_allowed_tools=frozenset(),
@@ -707,6 +707,8 @@ class RealCorrectionHandler:
             before_send=before_send,
             frozen_snapshot=frozen,
         )
+        if result.trace.reservation_ids and not result.trace.cost_unknown:
+            await context.runtime.record_side_effect_state(context.claim, "confirmed")
         if result.kind == AgentOutcomeKind.WAITING_BUDGET:
             return ExecutionOutcome(
                 TaskState.WAITING_BUDGET,

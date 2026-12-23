@@ -209,7 +209,7 @@ def _request(coverage: Coverage, spec: Snapshot) -> AgentRequest:
         model_role="fast",
         mode=RunMode.PIPELINE,
         envelope=envelope,
-        limits=AgentLimits(max_rounds=1),
+        limits=AgentLimits(max_rounds=2),
         approvals=ApprovalSet(
             task_allowed_tools=frozenset(),
             user_authorized_tools=frozenset(),

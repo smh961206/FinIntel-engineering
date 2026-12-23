@@ -150,7 +150,7 @@ class Plan:
                 update={
                     "model_role": "live_analysis",
                     "analysis_content_cap": cap,
-                    "limits": AgentLimits(max_rounds=1),
+                    "limits": AgentLimits(max_rounds=2),
                 }
             )
         assert self.frozen
@@ -174,7 +174,7 @@ class Plan:
             mode=RunMode.PIPELINE,
             envelope=envelope,
             limits=AgentLimits(
-                max_rounds=2 if code == "PT-010" else 1,
+                max_rounds=2,
                 max_input_tokens=46000,
                 max_output_tokens=8000 if code == "PT-010" else 4000,
                 deadline_seconds=180 if code == "PT-010" else 90,
@@ -847,6 +847,7 @@ class AnalysisHandler:
             await resolve()
             await context.runtime.record_side_effect_state(context.claim, "submitted")
 
+        provider_confirmed = False
         try:
             plan = await resolve()
             async with self.stack.runtime.database.session() as db:
@@ -951,6 +952,10 @@ class AnalysisHandler:
                     before_send=before_send,
                     frozen_snapshot=plan.snapshot,
                 )
+                if result.trace.reservation_ids and not result.trace.cost_unknown:
+                    # 供应商已返回且费用已知。之后即使本地发布失败，也不能记成外部结果未知。
+                    await context.runtime.record_side_effect_state(context.claim, "confirmed")
+                    provider_confirmed = True
                 if result.kind == AgentOutcomeKind.WAITING_BUDGET:
                     reason = result.reason or ""
                     return ExecutionOutcome(
@@ -976,14 +981,20 @@ class AnalysisHandler:
                             "SUMMARY_TRUNCATED",
                             "总结输出达到上限，须核实结算后拆分",
                             retryable=False,
-                            side_effect_state="none",
+                            side_effect_state="confirmed",
                         )
                     raise WorkerExecutionError(
                         "ANALYSIS_FAILED",
                         (result.reason or "").strip()[:200] or "分析未通过校验或费用待核对",
                         retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE
                         and not result.trace.cost_unknown,
-                        side_effect_state="unknown" if result.trace.cost_unknown else "none",
+                        side_effect_state=(
+                            "unknown"
+                            if result.trace.cost_unknown
+                            else "confirmed"
+                            if provider_confirmed
+                            else "not_sent"
+                        ),
                     )
                 output = result.output
                 run = result.trace.agent_run_id
@@ -1029,7 +1040,7 @@ class AnalysisHandler:
                 "INVALID_ANALYSIS",
                 str(exc)[:200] or "场次、配置或证据不匹配",
                 retryable=False,
-                side_effect_state="none",
+                side_effect_state="confirmed" if provider_confirmed else "none",
             ) from exc
         session = UUID(plan.draft.scope_key)
 

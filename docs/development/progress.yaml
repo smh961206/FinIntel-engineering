@@ -1,4 +1,13 @@
-version: '2.26'
+version: '2.27'
+runtime_live_ai_recovery_247:
+  scope: ADR-247。修复直播 AI 任务的一轮额度伪修复、PT-026 断点校验晚于模型运行、瞬时心跳异常误撤销租约，以及已确认外部调用在本地发布失败后被误记为未知。
+  status: verified_pending_deployment
+  evidence: 修改 Agent Runtime、领域校验、任务租约与 Worker、直播分析、部分报告、真实校对及语义分段；仅调整 Worker 运行代码，无数据库迁移、API/Web 变更或供应商/提示词变更。
+  checks:
+    - 定向单测与相关离线回归 74 项通过，覆盖真实校验原因、PT-026 必需边界与合法输出、瞬时心跳重试、发布失败保留已确认外部状态及既有时间轴/章节恢复。
+    - 临时 PG17 集成回归 6 项通过：一轮额度不伪装修复、既有 Schema 修复、PT-026 Fake 与本地 HTTP Mock、真实校对关闭自动采纳直通及受控真实校对发布。
+    - 7 个改动源文件 mypy 通过；Ruff lint、格式检查与改动文件 diff 检查退出 0。
+  remaining: 代码与离线验证完成，待提交、按录制保护门禁部署三个 Worker 并核对线上实际加载版本。
 asr_low_signal_empty_recovery:
   scope: ADR-246。普通账号模式的真实 ASR 对非数字静音的首调空文本自动用同一供应商、同一模型的 gain-v1 恢复一次；两次请求分别留证并合并结算，二次仍空的任务标为部分完成。
   status: deployed_pending_live_acceptance

@@ -75,8 +75,10 @@ class LeaseGuard:
         self.reason = "ok"
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
+        self._confirmed_at = 0.0
 
     async def __aenter__(self) -> LeaseGuard:
+        self._confirmed_at = asyncio.get_running_loop().time()
         self._task = asyncio.create_task(self._heartbeat_loop())
         return self
 
@@ -95,30 +97,56 @@ class LeaseGuard:
         if self.revoked.is_set():
             raise LeaseRevoked(self.reason)
 
+    async def _wait_or_stop(self, seconds: float) -> bool:
+        try:
+            await asyncio.wait_for(self._stop.wait(), timeout=max(0.0, seconds))
+            return True
+        except TimeoutError:
+            return False
+
     async def _heartbeat_loop(self) -> None:
+        loop = asyncio.get_running_loop()
+        # 单次连接池抖动不代表数据库中的租约已失效。最后一次成功心跳后的租约窗口
+        # 仍留有安全余量时继续重试；只有确认失效或窗口耗尽才撤销本地执行权。
+        margin = min(max(self.heartbeat_seconds, 0.05), self.lease_seconds / 3)
+        usable_seconds = max(0.001, self.lease_seconds - margin)
         while not self._stop.is_set():
+            elapsed = loop.time() - self._confirmed_at
+            remaining = usable_seconds - elapsed
+            if remaining <= 0:
+                self.control = TaskControl.NONE
+                self.reason = "heartbeat_unavailable"
+                self.revoked.set()
+                return
             try:
-                result = await self.runtime.heartbeat(
-                    self.claim,
-                    lease_seconds=self.lease_seconds,
+                result = await asyncio.wait_for(
+                    self.runtime.heartbeat(
+                        self.claim,
+                        lease_seconds=self.lease_seconds,
+                    ),
+                    timeout=min(max(self.heartbeat_seconds, 1.0), remaining),
                 )
             except Exception:
-                self.control = TaskControl.NONE
-                self.reason = "heartbeat_exception"
-                self.revoked.set()
+                if self._stop.is_set():
+                    return
+                self.reason = "heartbeat_retrying"
+                retry = max(0.01, min(self.heartbeat_seconds, 1.0))
+                if await self._wait_or_stop(retry):
+                    return
+                continue
+            if self._stop.is_set():
                 return
             if not result.valid:
                 self.control = result.control
                 self.reason = result.reason
                 self.revoked.set()
                 return
-            try:
-                await asyncio.wait_for(
-                    self._stop.wait(),
-                    timeout=self.heartbeat_seconds,
-                )
-            except TimeoutError:
-                continue
+            self._confirmed_at = loop.time()
+            self.control = TaskControl.NONE
+            self.reason = "ok"
+            wait = min(self.heartbeat_seconds, max(0.001, usable_seconds - 0.001))
+            if await self._wait_or_stop(wait):
+                return
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,8 +381,10 @@ class TaskWorker:
                         code="PUBLICATION_FAILED",
                         reason=_publication_reason(error),
                         retryable=False,
+                        # 发布事务在模型及宿主校验完成之后执行。到达这里说明所有外部
+                        # 调用已有明确回执和账本，本地写入失败不能倒推成供应商结果未知。
                         side_effect_state=(
-                            "unknown"
+                            "confirmed"
                             if claim.input_manifest.get("external_side_effects")
                             else "none"
                         ),

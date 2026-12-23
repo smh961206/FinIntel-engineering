@@ -273,7 +273,10 @@ class AgentRuntime:
                         decision = _parse_decision(chat.response.content)
                     except SchemaValidationError as error:
                         last_error = str(error)
-                        if repairs < request.limits.max_repairs:
+                        if (
+                            rounds < request.limits.max_rounds
+                            and repairs < request.limits.max_repairs
+                        ):
                             repairs += 1
                             messages = _repair_messages(messages, chat.response.content, last_error)
                             continue
@@ -372,7 +375,10 @@ class AgentRuntime:
                         )
                     except (SchemaValidationError, SemanticValidationError) as error:
                         last_error = str(error)
-                        if repairs < request.limits.max_repairs:
+                        if (
+                            rounds < request.limits.max_rounds
+                            and repairs < request.limits.max_repairs
+                        ):
                             repairs += 1
                             messages = _repair_messages(
                                 messages,

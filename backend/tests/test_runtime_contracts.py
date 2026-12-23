@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
@@ -17,13 +20,25 @@ from finintel.runtime.models import (
     EventTopic,
     ResetReason,
 )
-from finintel.runtime.service import TaskDraft, TaskRuntime
+from finintel.runtime.service import (
+    ClaimedAttempt,
+    HeartbeatResult,
+    TaskDraft,
+    TaskRuntime,
+)
 from finintel.runtime.states import (
     TASK_STATES,
     TASK_TERMINAL_STATES,
     TASK_TRANSITIONS,
+    TaskControl,
     TaskState,
     ensure_task_transition,
+)
+from finintel.runtime.worker import (
+    ExecutionContext,
+    ExecutionOutcome,
+    LeaseGuard,
+    TaskWorker,
 )
 
 
@@ -156,3 +171,110 @@ def test_unknown_paid_task_needs_bound_approval_before_retry() -> None:
     assert TaskRuntime.asr_resend_required(asr)
     asr.result_manifest = {"asr_resend_ledger_id": str(uuid.uuid4())}
     assert not TaskRuntime.asr_resend_required(asr)
+
+
+def test_lease_guard_retries_transient_heartbeat_failure() -> None:
+    class FlakyRuntime:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def heartbeat(
+            self, claim: ClaimedAttempt, *, lease_seconds: float
+        ) -> HeartbeatResult:
+            self.calls += 1
+            if self.calls == 1:
+                raise ConnectionError("temporary database pool exhaustion")
+            return HeartbeatResult(True, TaskControl.NONE, "ok")
+
+    async def scenario() -> None:
+        runtime = FlakyRuntime()
+        claim = ClaimedAttempt(
+            task_id=uuid.uuid4(),
+            attempt_id=uuid.uuid4(),
+            attempt_no=1,
+            fence=1,
+            dispatch_generation=1,
+            worker_id="lease-retry",
+            input_manifest={"external_side_effects": True},
+            priority=0,
+            queue="realtime_analysis",
+        )
+        guard = LeaseGuard(
+            cast(Any, runtime),
+            claim,
+            heartbeat_seconds=0.02,
+            lease_seconds=0.3,
+        )
+        async with guard:
+            await asyncio.sleep(0.08)
+            guard.check()
+        assert runtime.calls >= 2
+
+    asyncio.run(scenario())
+
+
+def test_publication_failure_keeps_confirmed_external_effect() -> None:
+    class PublishingHandler:
+        async def execute(self, _context: ExecutionContext) -> ExecutionOutcome:
+            async def publish(_db: Any, _task: Task) -> dict[str, object]:
+                return {}
+
+            return ExecutionOutcome(TaskState.SUCCESS, {}, publish=publish)
+
+    class PublishingRuntime:
+        def __init__(self, *, external: bool) -> None:
+            self.external = external
+            self.failure: dict[str, Any] = {}
+
+        async def claim(
+            self, *, task_id: uuid.UUID, dispatch_generation: int, worker_id: str
+        ) -> ClaimedAttempt:
+            return ClaimedAttempt(
+                task_id=task_id,
+                attempt_id=uuid.uuid4(),
+                attempt_no=1,
+                fence=1,
+                dispatch_generation=dispatch_generation,
+                worker_id=worker_id,
+                input_manifest={
+                    "runtime_handler": "stub-publication",
+                    "external_side_effects": self.external,
+                },
+                priority=0,
+                queue="realtime_analysis",
+            )
+
+        async def get_task(self, task_id: uuid.UUID) -> Any:
+            return SimpleNamespace(task=SimpleNamespace(kind="stub.publication"))
+
+        async def heartbeat(
+            self, claim: ClaimedAttempt, *, lease_seconds: float
+        ) -> HeartbeatResult:
+            return HeartbeatResult(True, TaskControl.NONE, "ok")
+
+        async def complete_attempt(self, _claim: ClaimedAttempt, **_kwargs: Any) -> Any:
+            raise RuntimeError("OperationalError")
+
+        async def fail_attempt(self, claim: ClaimedAttempt, **kwargs: Any) -> Any:
+            self.failure = kwargs
+            return SimpleNamespace(task=SimpleNamespace(state="FAILED"))
+
+    async def scenario() -> None:
+        limits = load_runtime_config(_repo_root()).queues.limits
+        for external, expected in ((True, "confirmed"), (False, "none")):
+            runtime = PublishingRuntime(external=external)
+            worker = TaskWorker(
+                cast(Any, runtime),
+                limits=limits,
+                handlers={"stub-publication": PublishingHandler()},
+                heartbeat_seconds=0.05,
+            )
+            result = await worker.execute(
+                task_id=uuid.uuid4(),
+                dispatch_generation=1,
+                worker_id="publication-test",
+            )
+            assert result == "failed:publication_failed"
+            assert runtime.failure["side_effect_state"] == expected
+
+    asyncio.run(scenario())

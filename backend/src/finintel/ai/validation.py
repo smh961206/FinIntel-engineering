@@ -97,6 +97,8 @@ class OutputValidator:
             _validate_timeline_delta(output, context, issues)
         elif task_code == "PT-004":
             _validate_final_timeline(output, context.envelope, issues)
+        elif task_code == "PT-026":
+            _validate_reading_layout(output, context.envelope, issues)
         elif task_code == "PT-009":
             _validate_verification(output, context, issues)
         elif task_code == "PT-015":
@@ -538,6 +540,71 @@ def _validate_final_timeline(
                     "final_timeline",
                     f"entries.{index}.anchor_refs",
                     "主题不能跨越缺失区间",
+                )
+            )
+
+
+def _validate_reading_layout(
+    output: dict[str, Any],
+    envelope: PromptEnvelope,
+    issues: list[ValidationIssue],
+) -> None:
+    """让 PT-026 的断点约束进入既有修复轮次，而不是在调用结束后才失败。"""
+    raw_candidates = envelope.payload.get("candidates")
+    if not isinstance(raw_candidates, list):
+        return
+    candidates = [item for item in raw_candidates if isinstance(item, dict)]
+    refs = [item.get("boundary_ref") for item in candidates]
+    if any(not isinstance(ref, str) for ref in refs):
+        return
+    order = {ref: index for index, ref in enumerate(refs)}
+    selected: dict[str, set[str]] = {}
+    for key in ("sentence_end_refs", "paragraph_end_refs"):
+        raw = output.get(key, [])
+        if not isinstance(raw, list) or any(not isinstance(ref, str) for ref in raw):
+            continue
+        chosen = set(raw)
+        selected[key] = chosen
+        if len(chosen) != len(raw) or any(ref not in order for ref in raw):
+            issues.append(
+                ValidationIssue(
+                    "invalid_boundary",
+                    key,
+                    "断点必须来自宿主提供的候选且不得重复",
+                )
+            )
+            continue
+        if raw != sorted(raw, key=order.__getitem__):
+            issues.append(
+                ValidationIssue(
+                    "boundary_order",
+                    key,
+                    "断点必须按候选原始顺序返回",
+                )
+            )
+    sentence = selected.get("sentence_end_refs")
+    paragraph = selected.get("paragraph_end_refs")
+    if sentence is not None and paragraph is not None:
+        if not paragraph <= sentence:
+            issues.append(
+                ValidationIssue(
+                    "paragraph_not_sentence_end",
+                    "paragraph_end_refs",
+                    "段落只能在完整句子的断点结束",
+                )
+            )
+        required = {
+            ref
+            for item in candidates
+            if item.get("required") is True
+            if isinstance((ref := item.get("boundary_ref")), str)
+        }
+        if not required <= paragraph:
+            issues.append(
+                ValidationIssue(
+                    "missing_required_boundary",
+                    "paragraph_end_refs",
+                    "不可跨越宿主标记为必需的原始分片边界",
                 )
             )
 

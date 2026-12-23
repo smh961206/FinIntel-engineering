@@ -647,6 +647,49 @@ def test_runtime_enforces_task_schema_and_repairs_once() -> None:
     asyncio.run(scenario())
 
 
+def test_exhausted_rounds_preserve_real_validation_reason() -> None:
+    async def scenario() -> None:
+        db = database()
+        await seed_published(db)
+        stack = await build_fake_ai_stack(
+            db,
+            repo_root=ROOT,
+            budget_limits=BudgetLimits(Decimal("20"), Decimal("100"), "CNY"),
+        )
+        runtime = task_runtime(db)
+        task = await runtime.create_task(new_task_draft())
+        claim = claimed(
+            await runtime.claim(
+                task_id=task.task.id,
+                dispatch_generation=task.task.dispatch_generation,
+                worker_id="m006-no-second-round",
+            )
+        )
+        request = answer_request(
+            fake_outputs=(
+                final_decision(
+                    {
+                        "sections": [],
+                        "limitations": [],
+                        "followups": [],
+                        "fabricated": True,
+                    }
+                ),
+            )
+        )
+        request = request.model_copy(
+            update={"limits": request.limits.model_copy(update={"max_rounds": 1})}
+        )
+        outcome = await stack.runtime.run(request, claim)
+        assert outcome.kind is AgentOutcomeKind.FAILURE
+        assert outcome.trace.repair_attempts == 0
+        assert "agent round limit exceeded" not in (outcome.reason or "")
+        assert "Additional properties" in (outcome.reason or "")
+        await db.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_runtime_passes_program_outcome_into_prediction_validation() -> None:
     async def scenario() -> None:
         db = database()

@@ -505,7 +505,7 @@ class ReadingLayoutHandler:
                 model_role=role,
                 mode=RunMode.PIPELINE,
                 envelope=envelope,
-                limits=AgentLimits(max_rounds=1, max_tool_calls=0),
+                limits=AgentLimits(max_rounds=2, max_tool_calls=0),
                 approvals=ApprovalSet(
                     task_allowed_tools=frozenset(),
                     user_authorized_tools=frozenset(),
@@ -572,6 +572,10 @@ class ReadingLayoutHandler:
                 before_send=before_send if pilot else None,
                 frozen_snapshot=frozen,
             )
+            provider_confirmed = False
+            if result.trace.reservation_ids and not result.trace.cost_unknown:
+                await context.runtime.record_side_effect_state(context.claim, "confirmed")
+                provider_confirmed = True
             if result.kind == AgentOutcomeKind.WAITING_BUDGET:
                 return ExecutionOutcome(
                     TaskState.WAITING_BUDGET,
@@ -592,7 +596,13 @@ class ReadingLayoutHandler:
                     "READING_LAYOUT_FAILED",
                     "分段结果未通过验证",
                     retryable=False,
-                    side_effect_state="unknown" if result.trace.cost_unknown else "none",
+                    side_effect_state=(
+                        "unknown"
+                        if result.trace.cost_unknown
+                        else "confirmed"
+                        if provider_confirmed
+                        else "not_sent"
+                    ),
                 )
             try:
                 annotations = compile_selection(
@@ -603,7 +613,7 @@ class ReadingLayoutHandler:
                     "READING_LAYOUT_INVALID",
                     "分段断点校验失败",
                     retryable=False,
-                    side_effect_state="none",
+                    side_effect_state="confirmed" if provider_confirmed else "none",
                 ) from exc
 
             run_id = result.trace.agent_run_id

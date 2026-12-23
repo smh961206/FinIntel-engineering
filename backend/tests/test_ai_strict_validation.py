@@ -263,6 +263,43 @@ def test_live_summary_semantics_participate_in_model_repair() -> None:
     )
 
 
+def test_reading_layout_semantics_participate_in_model_repair() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-026",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 1, 2, tzinfo=UTC),
+        knowledge_cutoff=None,
+        payload={
+            "candidates": [
+                {"boundary_ref": "s1:3", "required": False},
+                {"boundary_ref": "s1:12", "required": True},
+            ],
+            "boundary_refs": ["s1:3", "s1:12"],
+        },
+    )
+    context = SemanticContext(
+        envelope=envelope,
+        base_version_ref=None,
+        approvals=approvals(),
+    )
+    with pytest.raises(SemanticValidationError, match="missing_required_boundary"):
+        validator().semantic(
+            "PT-026",
+            {"sentence_end_refs": ["s1:3"], "paragraph_end_refs": []},
+            context,
+            schema_path="schemas/ai/transcript-reading-boundaries.schema.json",
+        )
+    validator().semantic(
+        "PT-026",
+        {
+            "sentence_end_refs": ["s1:3", "s1:12"],
+            "paragraph_end_refs": ["s1:12"],
+        },
+        context,
+        schema_path="schemas/ai/transcript-reading-boundaries.schema.json",
+    )
+
+
 def test_research_plan_rejects_unregistered_tool() -> None:
     envelope = PromptEnvelope(
         task_code="PT-023",
