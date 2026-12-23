@@ -1,4 +1,4 @@
-# M1-06 · DeepSeek 聊天分时与缓存计价离线验收
+# M1-06 · DeepSeek 聊天分时与缓存计价实现与部署验收
 
 ## 范围
 
@@ -23,12 +23,20 @@
 - `backend/.venv/bin/python -m pytest -q backend/tests/test_deepseek_pricing.py backend/tests/test_real_correction.py backend/tests/test_scene_routing.py backend/tests/test_config.py backend/tests/test_ai_providers.py backend/tests/test_openapi_contract.py --tb=short` 通过 78 项，退出码 0；含新增 OpenAPI DTO 样本契约用例。
 - `backend/.venv/bin/ruff check`、`mypy` 对改动源文件通过；`backend/.venv/bin/python scripts/validate_openapi_official.py` 通过；`pnpm api:check` 通过。
 - `apps/web` 的定向 Prettier、ESLint、`tsc --noEmit`、Vitest `ExternalServicesPage.test.tsx` 3 项和 Vite 构建通过。Web 测试使用合成的旧 Flash 价目，补全 6 项价格、生效时间、时段与节假日，并断言模拟发布请求。
+- 独立临时 PG17 运行 `test_managed_service_runtime.py::test_managed_runtime_migration` 通过 1 项，验证真实数据库上的旧配置迁移、价目版本保存、发布冲突、Worker 读取和回退路径；测试容器使用随机端口和内存卷，结束即删除。
+
+## 部署与已加载价目
+
+- 2026-12-24 02:34～02:37（北京时间），发布目录 `data/releases/deepseek-time-pricing-c1e64662-20261224` 以当时线上 `retire-final-timeline` 快照为基线叠加本次源码、构建产物和 OpenAPI。只更新 API、主 Worker、两个批处理 Worker、Web；Collector、Scheduler、auth-egress、DB 的容器实例、启动时间、重启次数均未变化。
+- 每次服务重建前执行只读录制门禁，均为 `PROTECTED=0 EXEMPT=0`，未使用申明辉豁免。部署后九个容器全部健康，API 健康接口为 `ok`、数据库模式 `m103_0002`，Web 根入口 SHA-256 为 `7122599d7653da6d3c53bdadac59f9119e9f97106b46ae289b6c7d8b30354598`。
+- Flash 正式发布并加载 V2：价目 `deepseek-official-flash-20261224-tiered-v1`，高峰缓存命中/未命中输入 0.04/2 元、输出 8 元，空闲 0.02/1 元、输出 4 元。Pro 正式发布并加载 V2：价目 `deepseek-official-pro-20261224-tiered-v1`，高峰 0.30/9 元、输出 27 元，空闲 0.15/4.5 元、输出 13.5 元。两者均为每百万 Token、人民币，生效时间 `2026-12-24T02:30:00+08:00`，登记 2027 年 29 个法定节假日日期。
+- `settings` 中 Flash、Pro 的 `published=2`、`loaded=2`，独立 `tariff.2` 设置可读；正式 `provider_configs` 的 Flash、Pro 均为 `enclosing_band_with_cache_v1` 对应新版本。主 Worker 最后重建，确保管理中心看到准确的 Pro 已加载状态。
+- 发布后核对时暂无新的自然 DeepSeek 调用账本；未主动发起真实付费调用。部署证据保存在该发布目录的 `flash-published.json`、`pro-published.json` 及后续 `deployed.json`。
 
 ## 未测与后续
 
-- 未运行临时 PG17 集成套件；持久化分离由单元捕获验证，数据库绑定与 Worker 实际加载尚待安全窗口的独立临时 PG17 复核。未修改数据库结构，无迁移。
-- 未发布真实价目、未部署 API/Worker/Web、未调用真实 DeepSeek、未读取生产账单，也未进行已登录浏览器目视验收。实际供应商在边界请求上的扣款归属与最终账单仍需授权样本核对。
-- 下一可执行步骤是复核官方当前 Flash、Pro 完整价目和适用节假日，在管理中心发布为 Flash/Pro 新版本；待 Worker 加载且有自然调用后，抽查账本的时段、缓存分类、质量和金额。真实发布前继续遵守录制保护门禁。
+- 未主动调用真实 DeepSeek、未读取生产账单，也未进行已登录浏览器目视验收。实际供应商在边界请求上的扣款归属与最终账单仍需自然调用及授权账单样本核对。
+- 发布后首个自然调用需抽查账本的 `price_version`、`time_band`、缓存依据、质量和金额；空闲且缓存分类完整的调用应为 `reported`，跨边界、生效前或分类缺失应为 `estimated`。未登记的 2028 年及以后节假日继续按工作日高峰上限处理，国务院公布新安排后应发布新价目版本补录。
 
 ## 回滚
 
