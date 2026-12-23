@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -46,6 +46,22 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
         poc: "POC-04",
         qualification: "",
         registration_ids: [id],
+        registered_active: true,
+        source_selected: null,
+      },
+      {
+        key: "deepseek.flash",
+        name: "DeepSeek Flash",
+        provider: "deepseek",
+        category: "ai",
+        capabilities: ["chat"],
+        model_ids: ["deepseek-flash"],
+        endpoint: "https://api.deepseek.com/chat/completions",
+        purpose: "直播与提示词场景的文本分析和校对",
+        credential_fields: ["API Key"],
+        poc: "POC-04",
+        qualification: "",
+        registration_ids: ["00000000-0000-4000-8000-000000000092"],
         registered_active: true,
         source_selected: null,
       },
@@ -110,6 +126,21 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
         pricing: { rate_per_hour: "0.8", price_version: "fixture" },
         created_at: "2026-12-21T00:00:00Z",
       },
+      {
+        id: "00000000-0000-4000-8000-000000000092",
+        provider: "deepseek",
+        capability: "chat",
+        model_id: "deepseek-flash",
+        endpoint: "https://api.deepseek.com/chat/completions",
+        registered_active: true,
+        credential_managed: true,
+        pricing: {
+          input_per_million: "2",
+          output_per_million: "8",
+          price_version: "fixture-flash",
+        },
+        created_at: "2026-12-21T00:00:00Z",
+      },
     ],
     published,
     budget: {
@@ -135,10 +166,29 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
       preprocessing: "pcm16-v1",
       input_per_million: null,
       output_per_million: null,
+      tariff: null,
     },
     credential_configured: true,
   };
   let runtimePublished = runtimeVersion;
+  const flashRuntime: ApiSchemas["ExternalRuntimeServiceVersion"] = {
+    key: "deepseek.flash",
+    revision: 1,
+    published_at: "2026-12-21T00:00:00Z",
+    values: {
+      endpoint: "https://api.deepseek.com/chat/completions",
+      model_id: "deepseek-flash",
+      price_version: "fixture-flash",
+      rate_per_hour: null,
+      preprocessing: null,
+      input_per_million: "2",
+      output_per_million: "8",
+      tariff: null,
+    },
+    credential_configured: true,
+  };
+  let flashPublished = flashRuntime;
+  let flashPublishedCount = 0;
   server.use(
     http.get("*/api/v1/external-services/financial-credentials", () =>
       HttpResponse.json([
@@ -176,6 +226,12 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
           loaded_revision: 1,
           versions: [runtimePublished],
         },
+        {
+          key: "deepseek.flash",
+          published: flashPublished,
+          loaded_revision: 1,
+          versions: [flashPublished],
+        },
       ]),
     ),
     http.post("*/api/v1/external-services/runtime-config/deepseek.asr", async ({ request }) => {
@@ -183,6 +239,28 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
       expect(body.values.rate_per_hour).toBe("1.2");
       runtimePublished = { ...runtimeVersion, revision: 2, values: body.values };
       return HttpResponse.json(runtimePublished);
+    }),
+    http.post("*/api/v1/external-services/runtime-config/deepseek.flash", async ({ request }) => {
+      const body = (await request.json()) as ApiSchemas["ExternalRuntimeServiceWrite"];
+      expect(body.values.input_per_million).toBe("2");
+      expect(body.values.output_per_million).toBe("8");
+      expect(body.values.tariff).toMatchObject({
+        effective_from: "2026-12-01T00:00:00+08:00",
+        public_holidays: ["2026-10-01"],
+        peak: {
+          cache_hit_input_per_million: "0.04",
+          cache_miss_input_per_million: "2",
+          output_per_million: "8",
+        },
+        off_peak: {
+          cache_hit_input_per_million: "0.02",
+          cache_miss_input_per_million: "1",
+          output_per_million: "4",
+        },
+      });
+      flashPublishedCount++;
+      flashPublished = { ...flashRuntime, revision: 2, values: body.values };
+      return HttpResponse.json(flashPublished);
     }),
     http.get("*/api/v1/external-services", () =>
       HttpResponse.json({
@@ -254,9 +332,33 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
   const rate = await screen.findByRole("textbox", { name: "每小时价格（元）" });
   await user.clear(rate);
   await user.type(rate, "1.2");
-  await user.click(screen.getByRole("button", { name: "发布运行配置" }));
-  await user.click(screen.getByRole("button", { name: "确认发布运行配置" }));
+  const asrPublish = screen.getAllByRole("button", { name: "发布运行配置" })[0];
+  if (!asrPublish) throw new Error("缺少 ASR 发布按钮");
+  await user.click(asrPublish);
+  const asrConfirm = screen.getAllByRole("button", { name: "确认发布运行配置" })[0];
+  if (!asrConfirm) throw new Error("缺少 ASR 发布确认");
+  await user.click(asrConfirm);
   await screen.findByText("V2 已发布，等待后台切换到新配置。");
+  const serviceDetails = screen.getAllByText("接口与运行配置");
+  if (!serviceDetails[1]) throw new Error("缺少 Flash 接口与运行配置");
+  await user.click(serviceDetails[1]);
+  await user.click(await screen.findByRole("button", { name: "配置分时价目" }));
+  fireEvent.change(screen.getByLabelText("生效时间（北京时间）"), {
+    target: { value: "2026-12-01T00:00" },
+  });
+  await user.type(screen.getByLabelText("高峰缓存命中输入价（元）"), "0.04");
+  await user.type(screen.getByLabelText("空闲缓存命中输入价（元）"), "0.02");
+  await user.type(screen.getByLabelText("空闲缓存未命中输入价（元）"), "1");
+  await user.type(screen.getByLabelText("空闲输出价（元）"), "4");
+  await user.type(screen.getByLabelText("法定节假日（北京时间，逗号分隔）"), "2026-10-01");
+  const flashPublish = screen.getAllByRole("button", { name: "发布运行配置" }).at(-1);
+  if (!flashPublish) throw new Error("缺少 Flash 发布按钮");
+  await user.click(flashPublish);
+  const publishButtons = screen.getAllByRole("button", { name: "确认发布运行配置" });
+  const flashConfirm = publishButtons.at(-1);
+  if (!flashConfirm) throw new Error("缺少 Flash 发布确认");
+  await user.click(flashConfirm);
+  await waitFor(() => expect(flashPublishedCount).toBe(1));
   expect(screen.getAllByText("同花顺 Financial-API").length).toBeGreaterThan(0);
   expect(screen.getAllByText("免费，不计费").length).toBeGreaterThan(0);
   expect(screen.getByText("配置密钥后可查看接口和运行配置。")).toBeVisible();

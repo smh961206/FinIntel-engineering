@@ -377,6 +377,7 @@ async def load_managed_providers(
                 correction_pilot,
                 endpoint=flash.values.endpoint,
                 model_id=flash.values.model_id,
+                tariff=flash.values.tariff,
             )
         if reading_pilot is not None:
             reading_pilot = reading_pilot.model_copy(update=prices)
@@ -385,6 +386,7 @@ async def load_managed_providers(
                 reading_pilot,
                 endpoint=flash.values.endpoint,
                 model_id=flash.values.model_id,
+                tariff=flash.values.tariff,
             )
     return real_asr, real_correction, real_reading, runtime_configs, shared_credential
 
@@ -454,6 +456,7 @@ async def run_worker() -> None:
             ),
             endpoint=pro.endpoint,
             model_id=pro.model_id,
+            tariff=pro.tariff,
         )
     real_sessions = deployment.asr_sessions if real_asr else ()
     worker, stack = await build_application_worker(

@@ -1,6 +1,8 @@
 """仅供受控实时校对角色使用的 DeepSeek JSON Chat 适配器。"""
 
 import hashlib
+from collections.abc import Callable
+from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
 from typing import Literal
 
@@ -8,6 +10,7 @@ import httpx
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
+from finintel.ai.deepseek_pricing import ChatTokenTariff, calculate_chat_cost
 from finintel.ai.errors import FailureStage, ProviderCallError, StrictJSONError
 from finintel.ai.models import ChatRequest, ChatResponse, ProviderEstimate, ProviderUsage
 from finintel.ai.scene_routing import MAX_ROUTE_OUTPUT_TOKENS
@@ -49,6 +52,8 @@ class _Usage(BaseModel):
     model_config = ConfigDict(strict=True, extra="ignore")
     prompt_tokens: int = Field(ge=0)
     completion_tokens: int = Field(ge=0)
+    prompt_cache_hit_tokens: int | None = Field(default=None, ge=0)
+    prompt_cache_miss_tokens: int | None = Field(default=None, ge=0)
 
 
 class _Reply(BaseModel):
@@ -71,6 +76,8 @@ class DeepSeekCorrectionProvider:
         endpoint: str = _ENDPOINT,
         model_id: str = _MODEL,
         transport: httpx.AsyncBaseTransport | None = None,
+        tariff: ChatTokenTariff | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         if not api_key.get_secret_value():
             raise ValueError("缺少校对凭据")
@@ -88,6 +95,13 @@ class DeepSeekCorrectionProvider:
         self.price_version = pilot.price_version
         self.input_per_million = pilot.input_per_million
         self.output_per_million = pilot.output_per_million
+        if tariff is not None and (
+            tariff.peak.cache_miss_input_per_million != self.input_per_million
+            or tariff.peak.output_per_million != self.output_per_million
+        ):
+            raise ValueError("聊天上限价必须等于分时价目的高峰未命中输入价与输出价")
+        self.tariff = tariff
+        self.clock = clock or (lambda: datetime.now(UTC))
         self.client = httpx.AsyncClient(
             transport=transport,
             headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
@@ -99,19 +113,32 @@ class DeepSeekCorrectionProvider:
         await self.client.aclose()
 
     @property
-    def pricing(self) -> dict[str, str]:
-        return {
+    def pricing(self) -> dict[str, object]:
+        pricing: dict[str, object] = {
             "price_version": self.price_version,
             "input_per_million": str(self.input_per_million),
             "output_per_million": str(self.output_per_million),
-            "policy": "peak_uncached_upper_bound",
+            "policy": (
+                "enclosing_band_with_cache_v1"
+                if self.tariff is not None
+                else "peak_uncached_upper_bound"
+            ),
         }
+        if self.tariff is not None:
+            pricing["tariff"] = self.tariff.model_dump(mode="json")
+        return pricing
 
     def _cost(self, input_tokens: int, output_tokens: int) -> Decimal:
         return (
             (input_tokens * self.input_per_million + output_tokens * self.output_per_million)
             / 1000000
         ).quantize(Decimal("0.00000001"), rounding=ROUND_CEILING)
+
+    def _clock_utc(self) -> datetime:
+        value = self.clock()
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("计价时钟必须返回带时区时间")
+        return value.astimezone(UTC)
 
     def estimate_chat(self, request: ChatRequest) -> ProviderEstimate:
         if request.model_id != self.model_id or request.max_output_tokens > MAX_ROUTE_OUTPUT_TOKENS:
@@ -141,6 +168,8 @@ class DeepSeekCorrectionProvider:
             "max_tokens": request.max_output_tokens,
             "stream": False,
         }
+        sent_at = self._clock_utc() if self.tariff is not None else None
+        received_at: datetime | None = None
         try:
             async with self.client.stream(
                 "POST", self.endpoint, json=payload, timeout=request.timeout_seconds
@@ -160,6 +189,8 @@ class DeepSeekCorrectionProvider:
                         raise ValueError("校对响应超限")
                     body.extend(chunk)
                 reply = _Reply.model_validate_json(bytes(body))
+                if self.tariff is not None:
+                    received_at = self._clock_utc()
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             raise ProviderCallError(
                 "CORRECTION_CONNECT_FAILED",
@@ -175,7 +206,36 @@ class DeepSeekCorrectionProvider:
                 retryable=False,
                 cost_unknown=True,
             ) from exc
-        cost = self._cost(reply.usage.prompt_tokens, reply.usage.completion_tokens)
+        pricing_snapshot: dict[str, object]
+        cost_quality: Literal["reported", "estimated"]
+        if self.tariff is not None:
+            assert sent_at is not None
+            assert received_at is not None
+            priced = calculate_chat_cost(
+                self.tariff,
+                input_tokens=reply.usage.prompt_tokens,
+                output_tokens=reply.usage.completion_tokens,
+                cache_hit_input_tokens=reply.usage.prompt_cache_hit_tokens,
+                cache_miss_input_tokens=reply.usage.prompt_cache_miss_tokens,
+                sent_at=sent_at,
+                received_at=received_at,
+            )
+            cost = priced.amount
+            cost_quality = priced.quality
+            pricing_snapshot = {
+                **self.pricing,
+                "time_band": priced.band,
+                "cache_basis": priced.cache_basis,
+                "cost_quality": priced.quality,
+                "billable_cache_hit_input_tokens": priced.cache_hit_input_tokens,
+                "billable_cache_miss_input_tokens": priced.cache_miss_input_tokens,
+                "sent_at": sent_at.isoformat(),
+                "received_at": received_at.isoformat(),
+            }
+        else:
+            cost = self._cost(reply.usage.prompt_tokens, reply.usage.completion_tokens)
+            cost_quality = "estimated"
+            pricing_snapshot = {**self.pricing, "cost_quality": cost_quality}
         if cost > estimate.amount:
             raise ProviderCallError(
                 "CORRECTION_USAGE_UNKNOWN",
@@ -192,6 +252,8 @@ class DeepSeekCorrectionProvider:
             usage=ProviderUsage(
                 input_tokens=reply.usage.prompt_tokens,
                 output_tokens=reply.usage.completion_tokens,
+                cache_hit_input_tokens=reply.usage.prompt_cache_hit_tokens,
+                cache_miss_input_tokens=reply.usage.prompt_cache_miss_tokens,
                 requests=1,
             ),
             provider_request_id=reply.id,
@@ -201,8 +263,9 @@ class DeepSeekCorrectionProvider:
             else choice.finish_reason,
             actual_cost=cost,
             cost_currency="CNY",
+            cost_quality=cost_quality,
             pricing_snapshot={
-                **self.pricing,
+                **pricing_snapshot,
                 "response_shape": shape,
                 "response_sha256": hashlib.sha256(raw_content.encode()).hexdigest(),
             },

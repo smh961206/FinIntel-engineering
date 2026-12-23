@@ -13,6 +13,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.ai.deepseek_pricing import ChatTokenTariff
 from finintel.ai.service_catalog import DEEPSEEK_CREDENTIAL_LOADED_KEY, SERVICES
 from finintel.ai.service_policy import MoneyText, policies_lock
 from finintel.auth.platform_sessions import installation_id
@@ -40,6 +41,7 @@ class RuntimeServiceValues(BaseModel):
     preprocessing: Literal["pcm16-v1", "gain-v1"] | None = None
     input_per_million: PositiveMoney | None = None
     output_per_million: PositiveMoney | None = None
+    tariff: ChatTokenTariff | None = None
 
     @model_validator(mode="after")
     def validate_service(self) -> "RuntimeServiceValues":
@@ -51,6 +53,7 @@ class RuntimeServiceValues(BaseModel):
                 or self.preprocessing is None
                 or self.input_per_million is not None
                 or self.output_per_million is not None
+                or self.tariff is not None
             ):
                 raise ValueError("ASR 配置字段不完整或接口未经批准")
         elif (
@@ -61,6 +64,11 @@ class RuntimeServiceValues(BaseModel):
             or self.preprocessing is not None
         ):
             raise ValueError("聊天配置字段不完整或接口未经批准")
+        if self.tariff is not None and (
+            self.tariff.peak.cache_miss_input_per_million != self.input_per_million
+            or self.tariff.peak.output_per_million != self.output_per_million
+        ):
+            raise ValueError("聊天上限价必须等于分时价目的高峰未命中输入价与输出价")
         return self
 
     @property
@@ -149,9 +157,23 @@ def public(version: StoredRuntimeVersion) -> RuntimeServiceVersion:
     )
 
 
+async def _with_tariff(
+    db: AsyncSession, key: RuntimeServiceKey, version: StoredRuntimeVersion
+) -> StoredRuntimeVersion:
+    data = await _setting(db, _key(key, f"tariff.{version.revision}"))
+    if data is None:
+        return version
+    tariff = ChatTokenTariff.model_validate(data)
+    return version.model_copy(
+        update={"values": version.values.model_copy(update={"tariff": tariff})}
+    )
+
+
 async def latest(db: AsyncSession, key: RuntimeServiceKey) -> StoredRuntimeVersion | None:
     data = await _setting(db, _key(key, "published"))
-    return StoredRuntimeVersion.model_validate(data) if data is not None else None
+    if data is None:
+        return None
+    return await _with_tariff(db, key, StoredRuntimeVersion.model_validate(data))
 
 
 async def loaded_revision(db: AsyncSession, key: RuntimeServiceKey) -> int | None:
@@ -163,8 +185,12 @@ async def _history(db: AsyncSession, key: RuntimeServiceKey) -> list[RuntimeServ
     rows = await db.scalars(
         select(Setting.value).where(Setting.key.startswith(_key(key, "version.")))
     )
+    versions = [
+        public(await _with_tariff(db, key, StoredRuntimeVersion.model_validate(row)))
+        for row in rows
+    ]
     return sorted(
-        [public(StoredRuntimeVersion.model_validate(row)) for row in rows],
+        versions,
         key=lambda item: item.revision,
         reverse=True,
     )
@@ -304,10 +330,27 @@ async def mark_shared_loaded(
     await _set(db, DEEPSEEK_CREDENTIAL_LOADED_KEY, {"revision": version.revision})
 
 
-async def save_version(db: AsyncSession, version: StoredRuntimeVersion) -> None:
+def stored_version_payload(version: StoredRuntimeVersion) -> dict[str, object]:
+    """生成旧版 Worker 可读取的运行版本；完整分时价目另行持久化。"""
+
     value = version.model_dump(mode="json")
+    # 旧版 Worker 使用 extra=forbid 读取此结构，因此新价目独立保存。旧程序回滚后
+    # 继续读取 values 中的高峰、缓存未命中上限，不会因未知字段而启动失败。
+    stored_values = value["values"]
+    assert isinstance(stored_values, dict)
+    stored_values.pop("tariff", None)
+    return value
+
+
+async def save_version(db: AsyncSession, version: StoredRuntimeVersion) -> None:
+    value = stored_version_payload(version)
     db.add(Setting(key=_key(version.key, f"version.{version.revision}"), value=value))
     await _set(db, _key(version.key, "published"), value)
+    tariff = version.values.tariff
+    if tariff is not None:
+        await _set(
+            db, _key(version.key, f"tariff.{version.revision}"), tariff.model_dump(mode="json")
+        )
     db.add(
         AuditLog(
             actor="local",
@@ -492,7 +535,7 @@ async def prepare_runtime(
                 previous = await _setting(db, _key(key, f"version.{applied}"))
                 if previous is None:
                     raise ValueError("已加载配置版本缺失")
-                version = StoredRuntimeVersion.model_validate(previous)
+                version = await _with_tariff(db, key, StoredRuntimeVersion.model_validate(previous))
                 legacy_versions.append(version)
             selected[key] = version
 
@@ -542,6 +585,12 @@ async def publish_runtime(
         raise ValueError("请在 DeepSeek 统一凭据中更换 API Key")
     if await _latest_shared(db) is None:
         raise ValueError("请先完成 DeepSeek 统一凭据迁移")
+    tariff = request.values.tariff
+    if request.values.model_id != "deepseek-tools-asr":
+        if tariff is None:
+            raise ValueError("聊天服务新价目必须包含分时与缓存价格")
+        if tariff.effective_from.astimezone(UTC) > datetime.now(UTC):
+            raise ValueError("新价目生效时间不能晚于本次发布，请到生效后再发布")
     version = _make_version(request.values, request.base_revision + 1)
     await save_version(db, version)
     return public(version)

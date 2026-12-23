@@ -744,6 +744,16 @@ class AgentRuntime:
                 simulated_cost=response.simulated,
                 cost_unknown=True,
             )
+        usage_payload: dict[str, object] = {
+            "input_tokens": response.usage.input_tokens,
+            "output_tokens": response.usage.output_tokens,
+            "model_version": response.model_version,
+            "finish_reason": response.finish_reason,
+        }
+        if response.usage.cache_hit_input_tokens is not None:
+            usage_payload["cache_hit_input_tokens"] = response.usage.cache_hit_input_tokens
+        if response.usage.cache_miss_input_tokens is not None:
+            usage_payload["cache_miss_input_tokens"] = response.usage.cache_miss_input_tokens
         await self.budgets.settle(
             reservation.id,
             actual_amount=response.actual_cost,
@@ -754,14 +764,9 @@ class AgentRuntime:
                 "request_hash": canonical_sha256(chat_request.model_dump(mode="json")),
                 "prompt_version_ids": [str(item) for item in compiled.prompt_version_ids],
             },
-            usage={
-                "input_tokens": response.usage.input_tokens,
-                "output_tokens": response.usage.output_tokens,
-                "model_version": response.model_version,
-                "finish_reason": response.finish_reason,
-            },
+            usage=usage_payload,
             simulated=response.simulated,
-            quality="estimated" if response.simulated else "reported",
+            quality="estimated" if response.simulated else response.cost_quality,
         )
         return _ChatCall(
             response=response,

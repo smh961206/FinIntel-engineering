@@ -179,6 +179,8 @@ class ProviderEstimate(FrozenModel):
 class ProviderUsage(FrozenModel):
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
+    cache_hit_input_tokens: int | None = Field(default=None, ge=0)
+    cache_miss_input_tokens: int | None = Field(default=None, ge=0)
     audio_seconds: Decimal = Field(default=Decimal("0"), ge=0)
     pages: int = Field(default=0, ge=0)
     requests: int = Field(default=0, ge=0)
@@ -203,6 +205,7 @@ class ChatResponse(FrozenModel):
     finish_reason: Literal["stop", "length", "content_filter", "tool_call"]
     actual_cost: Decimal | None = Field(default=None, ge=0)
     cost_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    cost_quality: Literal["reported", "estimated"] = "reported"
     simulated: bool = False
     pricing_snapshot: dict[str, Any]
 

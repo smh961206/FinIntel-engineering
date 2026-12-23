@@ -84,6 +84,8 @@ RunContext 由 host 构造：task_id、attempt_id、fence、agent_run_id、scope
 
 按请求计量，不混用 Token、ASR 秒数、OCR 页数、成功搜索/抓取次数、供应商订阅费。记录币种、价格版本及汇率时点，Decimal 计算；实际用量与估算区分。当前价格仅供配置参考，不能硬编码限时优惠。预算预留同时锁日/月行（固定顺序），按照请求准入时北京时间窗口结算预留；跨日实际用量记录并对账，不能把已提交请求重复计入两天。计算最坏输入+最大输出（含 thinking 费用）及工具费用，按次独立预留。月预算不足亦暂停；实时 ASR/校对优先、用户研究单独并发额度，避免饿死；等待预算保护媒体依赖。默认 80% 提醒/节省模式候选；100% 拒绝新付费调用。未知费用需人工/供应商账单对账。价格信息不足时保守估算或禁用该付费能力，不视为免费。
 
+DeepSeek 聊天 Token 按 ADR-260 使用版本化的峰谷与缓存价目：预留仍取高峰、缓存未命中上限；只有发送到完整响应处于同一已生效时段且缓存分类用量合计一致时才按对应价格记为 reported。跨边界、价目未生效或分类缺失时按高峰未命中上限记为 estimated，详细规则与账单核对边界见 ADR-260。
+
 ## 6. 数据库映射与实现顺序
 
 冻结版本：provider_configs、prompt_versions、glossary_versions、agent_prompt_versions、agent_runs.input_manifest/model_snapshot。每轮模型请求通过 agent_runs + usage_reservations 的独立 request_key 和 usage_ledger 关联；tool_calls 是应用审计记录（call_no 唯一），evidence 追加快照；可恢复研究计划和检查点保存在 research_runs.plan / tasks.input_manifest（仅首次冻结的 manifest 不改写；运行检查点放 plan 或不可变版本/attempt 记录）。多轮完整 trace 使用 tool_calls 及脱敏结构化运行日志；若 POC 发现需要独立 model_calls/checkpoint 表，先提出 ADR 与 Alembic 迁移，不静默改数据库基线。Prompt 当前发布版本由事务切换 published/retired；唯一有效版本的并发不变量由 repository 锁及验证保证。

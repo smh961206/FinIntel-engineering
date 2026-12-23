@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -37,6 +38,29 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
 ]
+
+
+def _tariff(peak_input: str, peak_output: str) -> dict[str, object]:
+    return {
+        "effective_from": "2026-12-01T00:00:00+08:00",
+        "timezone": "Asia/Shanghai",
+        "peak_weekdays": [1, 2, 3, 4, 5],
+        "peak_windows": [
+            {"start": "09:00", "end": "12:00"},
+            {"start": "14:00", "end": "18:00"},
+        ],
+        "public_holidays": ["2026-10-01"],
+        "peak": {
+            "cache_hit_input_per_million": "0.1",
+            "cache_miss_input_per_million": peak_input,
+            "output_per_million": peak_output,
+        },
+        "off_peak": {
+            "cache_hit_input_per_million": "0.05",
+            "cache_miss_input_per_million": str(Decimal(peak_input) / 2),
+            "output_per_million": str(Decimal(peak_output) / 2),
+        },
+    }
 
 
 def test_managed_runtime_migration(tmp_path: Path) -> None:
@@ -336,6 +360,7 @@ async def scenario(tmp_path: Path) -> None:
                     **flash["values"],
                     "input_per_million": "3",
                     "price_version": "flash-v2",
+                    "tariff": _tariff("3", "8"),
                 },
             }
             assert (
@@ -349,6 +374,8 @@ async def scenario(tmp_path: Path) -> None:
                     "model_id": "deepseek-v4-pro",
                     "price_version": "fixture-pro",
                     "input_per_million": "5",
+                    "output_per_million": "27",
+                    "tariff": _tariff("5", "27"),
                 },
             }
             assert (await publish("deepseek.pro", pro_body)).status_code == 200
@@ -359,6 +386,12 @@ async def scenario(tmp_path: Path) -> None:
             }
             assert config_after["deepseek.pro"]["loaded_revision"] is None
             assert config_after["deepseek.flash"]["published"]["values"]["input_per_million"] == "3"
+            assert (
+                config_after["deepseek.flash"]["published"]["values"]["tariff"]["peak"][
+                    "cache_miss_input_per_million"
+                ]
+                == "3"
+            )
             shared_path = "/external-services/deepseek-credential"
             shared_before = (await client.get(shared_path)).json()
             assert shared_before["published_revision"] == shared_before["loaded_revision"] == 1

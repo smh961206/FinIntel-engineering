@@ -9,8 +9,10 @@ from fastapi import FastAPI
 from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
 
+from finintel.ai.deepseek_pricing import ChatTokenTariff
 from finintel.ai.fake_api import build_fake_ai_task_router
 from finintel.ai.service_admin import build_service_admin_router
+from finintel.ai.service_runtime import RuntimeServiceValues
 from finintel.auth.channel import AuthView
 from finintel.auth.fake_api import (
     FakeCredentialPage,
@@ -258,6 +260,40 @@ def test_fake_credential_page_matches_formal_contract() -> None:
         }
     )
     _validate_formal("CredentialPage", payload.model_dump(mode="json"))
+
+
+def test_chat_tariff_runtime_values_match_formal_contract() -> None:
+    tariff = ChatTokenTariff.model_validate(
+        {
+            "effective_from": "2026-12-01T00:00:00+08:00",
+            "timezone": "Asia/Shanghai",
+            "peak_weekdays": [1, 2, 3, 4, 5],
+            "peak_windows": [
+                {"start": "09:00", "end": "12:00"},
+                {"start": "14:00", "end": "18:00"},
+            ],
+            "public_holidays": ["2026-10-01"],
+            "peak": {
+                "cache_hit_input_per_million": "0.04",
+                "cache_miss_input_per_million": "2",
+                "output_per_million": "8",
+            },
+            "off_peak": {
+                "cache_hit_input_per_million": "0.02",
+                "cache_miss_input_per_million": "1",
+                "output_per_million": "4",
+            },
+        }
+    )
+    values = RuntimeServiceValues(
+        endpoint="https://api.deepseek.com/chat/completions",
+        model_id="deepseek-flash",
+        price_version="deepseek-2026-12-23",
+        input_per_million="2",
+        output_per_million="8",
+        tariff=tariff,
+    )
+    _validate_formal("ExternalRuntimeServiceValues", values.model_dump(mode="json"))
 
 
 def test_auth_failure_allowlist_and_legacy_session() -> None:

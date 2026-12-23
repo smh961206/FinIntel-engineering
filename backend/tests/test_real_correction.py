@@ -7,6 +7,7 @@ import json
 import math
 import struct
 import wave
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
@@ -17,6 +18,7 @@ from pydantic import SecretStr
 
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider, _normalize_candidate
+from finintel.ai.deepseek_pricing import ChatTokenTariff
 from finintel.ai.errors import FailureStage, ProviderCallError
 from finintel.ai.models import ChatMessage, ChatRequest
 from finintel.ai.prompts import PromptCompiler
@@ -292,6 +294,94 @@ def test_real_chat_contract_and_cost(model: str, thinking: bool) -> None:
             assert result.actual_cost < provider.estimate_chat(request).amount
             assert result.provider_request_id == "fixture"
             assert not result.simulated
+            assert result.cost_quality == "estimated"
+        finally:
+            await provider.close()
+
+    asyncio.run(run())
+
+
+def _timed_tariff() -> ChatTokenTariff:
+    return ChatTokenTariff.model_validate(
+        {
+            "effective_from": "2026-01-01T00:00:00+08:00",
+            "peak_windows": [
+                {"start": "09:00", "end": "12:00"},
+                {"start": "14:00", "end": "18:00"},
+            ],
+            "public_holidays": [],
+            "peak": {
+                "cache_hit_input_per_million": "0.04",
+                "cache_miss_input_per_million": "2",
+                "output_per_million": "8",
+            },
+            "off_peak": {
+                "cache_hit_input_per_million": "0.02",
+                "cache_miss_input_per_million": "1",
+                "output_per_million": "4",
+            },
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("sent_at", "received_at", "amount", "band"),
+    [
+        (
+            datetime(2026, 12, 21, 2, 0, tzinfo=UTC),
+            datetime(2026, 12, 21, 2, 0, 1, tzinfo=UTC),
+            Decimal("0.00231000"),
+            "peak",
+        ),
+        (
+            datetime(2026, 12, 21, 5, 0, tzinfo=UTC),
+            datetime(2026, 12, 21, 5, 0, 1, tzinfo=UTC),
+            Decimal("0.00115500"),
+            "off_peak",
+        ),
+    ],
+)
+def test_timed_chat_reply_uses_cache_and_reported_band(
+    sent_at: datetime, received_at: datetime, amount: Decimal, band: str
+) -> None:
+    async def run() -> None:
+        def respond(request: httpx.Request) -> httpx.Response:
+            assert json.loads(request.content)["model"] == "deepseek-flash"
+            return httpx.Response(
+                200,
+                json={
+                    "id": "timed-fixture",
+                    "model": "deepseek-flash",
+                    "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],
+                    "usage": {
+                        "prompt_tokens": 1000,
+                        "completion_tokens": 100,
+                        "prompt_cache_hit_tokens": 250,
+                        "prompt_cache_miss_tokens": 750,
+                    },
+                },
+            )
+
+        moments = iter((sent_at, received_at))
+        provider = DeepSeekCorrectionProvider(
+            SecretStr("test-key"),
+            _pilot(),
+            transport=httpx.MockTransport(respond),
+            tariff=_timed_tariff(),
+            clock=lambda: next(moments),
+        )
+        try:
+            result = await provider.complete(_chat_request())
+            assert result.actual_cost == amount
+            assert result.cost_quality == "reported"
+            assert result.usage.cache_hit_input_tokens == 250
+            assert result.usage.cache_miss_input_tokens == 750
+            assert result.pricing_snapshot["time_band"] == band
+            assert result.pricing_snapshot["cache_basis"] == "reported"
+            assert result.pricing_snapshot["policy"] == "enclosing_band_with_cache_v1"
+            assert result.pricing_snapshot["sent_at"] == sent_at.isoformat()
+            assert result.pricing_snapshot["received_at"] == received_at.isoformat()
+            assert result.pricing_snapshot["tariff"] == _timed_tariff().model_dump(mode="json")
         finally:
             await provider.close()
 
