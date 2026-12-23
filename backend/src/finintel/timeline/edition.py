@@ -40,10 +40,14 @@ def phase_requirements(
     if phase == DETAIL and ("详述策略：" in template or "【详述】" in template):
         mode = "精简详述" if compact else "常规详述"
         return f"只写{mode}，按详述策略展开。仅引用直接支持各观点的短编号。"
+    detail_instruction = (
+        "只写详述，按原文实际主题和小标题组织；主题数和小节数由内容决定，"
+        + "不预设或压成固定数量。"
+    )
     instruction = {
         OVERVIEW: "只写核心结论与专题，按重要性概括，禁止罗列章节。",
         SUPPLEMENT: "只写补充要点与真实互动回应，每节一个问题，不重复outline。",
-        DETAIL: "只写详述，按原文实际主题和小标题组织；章节数由内容决定，不预设或压成固定数量。",
+        DETAIL: detail_instruction,
     }[phase]
     detail = (
         "只保留最关键的小节，数量按实际重点决定，每节40字以内。"
