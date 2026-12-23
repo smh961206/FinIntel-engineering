@@ -59,6 +59,17 @@ def test_task_search_maps_localized_kind_platform_state_and_short_id() -> None:
     assert task_search_filter("  ") is None
 
 
+def test_task_search_distinguishes_final_timeline_and_summary_by_prompt_input() -> None:
+    clause = task_search_filter("最终时间轴")
+    assert clause is not None
+    sql = postgres(select(Task).where(clause))
+    assert "'PT-004'" in sql
+    assert "'live.final_timeline'" in sql
+    summary = task_search_filter("下播整场总结")
+    assert summary is not None
+    assert "'live.summary'" in postgres(select(Task).where(summary))
+
+
 def test_creator_search_keeps_account_exists_correlated_to_creator() -> None:
     clause = creator_search_filter("B站 财经")
     assert clause is not None

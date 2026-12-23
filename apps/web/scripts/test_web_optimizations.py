@@ -372,6 +372,8 @@ def run_checks(
             route.fulfill(json=fixtures["credentialPageFixture"])
         elif path in CONFIG_STATUS_API:
             route.fulfill(json=CONFIG_STATUS_API[path])
+        elif path == "/api/v1/external-services":
+            route.fulfill(json=fixtures["externalServicesFixture"])
         elif path == "/api/v1/live-monitors":
             route.fulfill(json={"items": state["monitors"]})
         elif path == "/api/v1/live-sessions":
@@ -415,13 +417,24 @@ def run_checks(
             route.fulfill(status=204)
         elif path == "/api/v1/tasks":
             state["task_queries"].append(q)
+            active_states = set(query.get("states", [""])[0].split(",")) - {""}
             if not q:
                 items = state["tasks"]
             elif q in {"运行", "运行中"}:
                 items = [state["tasks"][0]]
             else:
                 items = [item for item in state["tasks"] if contains_query(item, q)]
-            route.fulfill(json={"items": items, "next_cursor": None})
+            if active_states:
+                items = [item for item in items if item["state"] in active_states]
+            total_count = len(items)
+            limit = int(query.get("limit", ["25"])[0])
+            route.fulfill(
+                json={
+                    "items": items[:limit],
+                    "total_count": total_count,
+                    "next_cursor": None,
+                }
+            )
         elif path.startswith("/api/v1/tasks/") and path.endswith("/attempts"):
             route.fulfill(json={"items": [], "next_cursor": None})
         elif path.startswith("/api/v1/tasks/") and path.count("/") == 4:

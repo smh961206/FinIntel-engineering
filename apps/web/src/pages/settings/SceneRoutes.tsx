@@ -1,7 +1,7 @@
 import { Textarea } from "../../components/ui/textarea";
 import { PanelHeading } from "../../components/PanelHeader";
 import { GitCompareArrows, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import type { ExternalServicesState, ServicePolicy } from "../../api/externalServices";
 import { Badge, StatusBadge } from "../../components/ui/badge";
@@ -112,6 +112,14 @@ export function SceneRouteEditor({
   update: (policy: ServicePolicy) => void;
 }) {
   const route = policy.routes?.[scene.code] ?? scene.defaults;
+  const proRegistered = data.catalog.some(
+    (service) => service.key === "deepseek.pro" && service.registered_active,
+  );
+  const requiresRegisteredPro =
+    scene.integration === "pilot" || ["PT-003", "PT-004", "PT-010"].includes(scene.code);
+  const proUnavailable = requiresRegisteredPro && !proRegistered;
+  const waitsForPro = proUnavailable && (route.model === "pro" || route.upgrade_chars > 0);
+  const fallbackNoticeId = useId();
   const change = (next: Route) =>
     update({ ...policy, routes: { ...policy.routes, [scene.code]: next } });
   const votes = Object.values(route.comparisons);
@@ -141,6 +149,7 @@ export function SceneRouteEditor({
           默认模型
           <Select
             aria-label="默认模型"
+            aria-describedby={waitsForPro ? fallbackNoticeId : undefined}
             value={route.model}
             onChange={(e) =>
               change({
@@ -151,7 +160,11 @@ export function SceneRouteEditor({
             }
           >
             <option value="flash">DeepSeek Flash</option>
-            {!scene.vision && <option value="pro">DeepSeek Pro</option>}
+            {!scene.vision && (
+              <option value="pro" disabled={proUnavailable}>
+                DeepSeek Pro{proUnavailable ? "（待接入）" : ""}
+              </option>
+            )}
           </Select>
         </label>
         <label>
@@ -166,6 +179,18 @@ export function SceneRouteEditor({
           </Select>
         </label>
       </div>
+      {waitsForPro && (
+        <p
+          id={fallbackNoticeId}
+          role="status"
+          className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-5 text-warning"
+        >
+          当前偏好为 DeepSeek Pro，但 Pro 尚未接入；
+          {route.model === "pro"
+            ? "自动任务实际使用 DeepSeek Flash。"
+            : "达到升级阈值时仍使用 DeepSeek Flash。"}
+        </p>
+      )}
       <p className="text-xs text-secondary">
         开启深度思考可能增加等待时间和费用。
         {route.upgrade_chars > 0 && " 当前已启用自动升级，切换到 Pro 会关闭自动升级。"}

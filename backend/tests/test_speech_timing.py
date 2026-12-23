@@ -65,3 +65,7 @@ def test_alignment() -> None:
     assert not speech_times("你好，下一句。", 10, 3000, [90, 1290])
     commas = speech_times("先说，再说。收尾。", 10, 3000, [90, 1290])
     assert [(w.offset, w.start_ms) for w in commas] == [(0, 100), (6, 1300)]
+    quoted = speech_times("他说：“开始。”第二句。", 10, 3000, [100, 1500])
+    assert [(w.offset, w.start_ms) for w in quoted] == [(0, 110), (8, 1510)]
+    english = speech_times("One. Two.", 10, 3000, [100, 1500])
+    assert [(w.offset, w.start_ms) for w in english] == [(0, 110), (4, 1510)]

@@ -38,6 +38,7 @@ class TaskRelation(BaseModel):
 
     id: UUID
     kind: str
+    stage: str | None = None
     state: TaskState
     relation: Literal["upstream", "downstream", "original", "rerun"]
 

@@ -21,7 +21,10 @@ it("主题统一在顶栏切换，旧外观链接跳转且保留浏览状态", a
     "href",
     "/settings/providers",
   );
-  expect(nav.getByRole("link", { name: "调用账单" })).toHaveAttribute("href", "/settings/billing");
+  expect(nav.getByRole("link", { name: "用量与费用" })).toHaveAttribute(
+    "href",
+    "/settings/billing",
+  );
   const theme = within(screen.getByRole("group", { name: "界面主题" }));
   await user.click(theme.getByRole("button", { name: "深色主题" }));
   expect(useLayoutStore.getState().theme).toBe("dark");

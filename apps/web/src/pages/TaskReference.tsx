@@ -6,6 +6,7 @@ import { taskTitle } from "./taskPresentation";
 export function TaskReference({
   taskId,
   kind,
+  stage,
   contentTitle,
   creatorName,
   className,
@@ -13,12 +14,13 @@ export function TaskReference({
 }: {
   taskId: string | null | undefined;
   kind?: string | null;
+  stage?: string | null | undefined;
   contentTitle?: string | null;
   creatorName?: string | null;
   className?: string;
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const kindLabel = kind ? taskTitle(kind) : "任务";
+  const kindLabel = kind ? taskTitle(kind, stage) : "任务";
   const content = contentTitle?.trim();
   const heading = content || kindLabel;
   const detail = [content ? kindLabel : null, creatorName?.trim()].filter(Boolean).join(" · ");

@@ -3,9 +3,37 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 import { App } from "../App";
+import type { ApiSchemas } from "../api/client";
 import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
-import { taskPlatform, compactTaskRange, taskUpdateLabeler } from "./taskPresentation";
+import {
+  taskKindsForFilter,
+  taskPlatform,
+  compactTaskRange,
+  taskUpdateLabeler,
+} from "./taskPresentation";
+
+function originLive(sessionId: string): ApiSchemas["LiveSession"] {
+  return {
+    id: sessionId,
+    creator_id: "00000000-0000-4000-8000-000000000501",
+    creator_name: "海风说财经",
+    platform_nickname: "海风财经号",
+    title: "盘后复盘与下周市场展望",
+    content_id: "00000000-0000-4000-8000-000000000502",
+    platform: "douyin",
+    platform_state: "LIVE",
+    session_state: "ACTIVE",
+    recording_state: "RECORDING",
+    ai_state: "UNKNOWN",
+    started_at: "2026-12-18T03:00:00Z",
+    ended_at: null,
+    recorded_ms: 360000,
+    lag_ms: null,
+    revision: 1,
+    detected_at: "2026-12-18T02:59:00Z",
+  };
+}
 
 it("按平台搜索全部任务，翻页保留搜索，整行可进入详情", async () => {
   const user = userEvent.setup();
@@ -364,22 +392,31 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   expect(summary.getByText("尚未开始")).toBeVisible();
   expect(screen.queryByRole("region", { name: "任务内容" })).toBeNull();
   expect(screen.queryByRole("region", { name: "实际处理结果" })).toBeNull();
-  expect(screen.getByText("第 0 版", { exact: true })).not.toBeVisible();
-  expect(await screen.findByText("执行记录加载失败")).toBeVisible();
-  await user.click(screen.getByText("技术详情"));
-  expect(screen.getByText("ai.fake")).toBeVisible();
-  expect(screen.getByText("第 0 版", { exact: true })).toBeVisible();
-  expect(screen.queryByText(/北京/)).toBeNull();
+  expect(screen.queryByText("第 0 版", { exact: true })).toBeNull();
   expect(screen.getByRole("tab", { name: "任务详情 · AI 模拟任务 · #00000000" })).toHaveTextContent(
     "任务详情 · AI 模拟任务",
   );
+  expect(screen.queryByText("执行记录加载失败")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "更多详情" }));
+  expect(await screen.findByText("执行记录加载失败")).toBeVisible();
+  expect(screen.getByRole("dialog", { name: "更多详情" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "技术详情" }));
+  expect(screen.getByRole("tab", { name: "技术详情" })).toHaveAttribute("aria-selected", "true");
+  const technicalPanel = within(screen.getByRole("tabpanel", { name: "技术详情" }));
+  await user.click(technicalPanel.getByText("技术详情"));
+  expect(technicalPanel.getByText("ai.fake")).toBeVisible();
+  expect(technicalPanel.getByText("第 0 版", { exact: true })).toBeVisible();
+  expect(screen.queryByText(/北京/)).toBeNull();
   expect(screen.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
+  expect(screen.queryByText("执行记录加载失败")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "执行记录" }));
   expect(await screen.findByText("执行记录加载失败")).toBeVisible();
   expect(screen.queryByText("暂无执行记录")).not.toBeInTheDocument();
   failed = false;
   await user.click(screen.getByRole("button", { name: "重试执行记录" }));
   await user.click(await screen.findByRole("button", { name: "下一页" }));
-  await user.click(await screen.findByText(/错误码.*TIMEOUT/));
+  expect(await screen.findByText(/错误码.*TIMEOUT/)).toBeVisible();
+  await user.click(screen.getByText("第 1 次尝试"));
   expect(screen.getByText("older-id")).toBeVisible();
   expect(screen.queryByText("latest-id")).not.toBeInTheDocument();
 });
@@ -496,17 +533,16 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
     "原文\n今日关注上正指数。\n\n校对后\n今日关注上证指数。",
   );
   expect(screen.queryByRole("progressbar")).toBeNull();
-  expect(screen.getByText("任务版本")).not.toBeVisible();
+  expect(screen.queryByText("任务版本")).toBeNull();
   await user.click(screen.getByText("更多详情"));
-  const resultVersions = screen.getByText("结果版本（1 个）");
-  expect(resultVersions).toBeVisible();
-  expect(screen.getByTitle(versionId)).not.toBeVisible();
-  await user.click(resultVersions);
-  expect(screen.getByTitle(versionId)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "复制结果版本 1 ID" }));
+  await user.click(screen.getByRole("tab", { name: "模型与版本" }));
+  const versionsPanel = screen.getByRole("tabpanel", { name: "模型与版本" });
+  expect(within(versionsPanel).getByText("结果版本（1 个）")).toBeVisible();
+  await user.click(within(versionsPanel).getByText("结果版本（1 个）"));
+  expect(within(versionsPanel).getByTitle(versionId)).toBeVisible();
+  await user.click(within(versionsPanel).getByRole("button", { name: "复制结果版本 1 ID" }));
   expect(await navigator.clipboard.readText()).toBe(versionId);
-  await user.click(resultVersions);
-  expect(screen.getByTitle(versionId)).not.toBeVisible();
+  expect(screen.queryByText("任务版本")).toBeNull();
 });
 
 it("分组只合并本页同类型同场次任务，平铺保留原顺序，类型和状态可组合搜索", async () => {
@@ -647,13 +683,25 @@ it.each([
   expect(screen.queryByRole("link", { name: "定位分片" })).toBeNull();
   expect(await screen.findByText("10 秒", { exact: true })).toBeVisible();
   expect(screen.queryByText("最近更新")).toBeNull();
-  expect(screen.getByText("执行时间线")).not.toBeVisible();
-  await userEvent.click(screen.getByText("更多详情"));
-  const history = within(screen.getByRole("region", { name: "执行记录" }));
-  expect(history.queryByText("第 1 次尝试")).toBeNull();
-  expect(history.getByText("执行 ID")).not.toBeVisible();
+  expect(screen.queryByText("执行时间线")).not.toBeInTheDocument();
+  const more = screen.getByRole("button", { name: "更多详情" });
+  expect(more).toHaveAttribute("aria-haspopup", "dialog");
+  expect(more.closest("header")).toHaveClass("detail-header");
+  expect(screen.queryByRole("dialog", { name: "更多详情" })).not.toBeInTheDocument();
+  await userEvent.click(more);
+  const drawer = within(await screen.findByRole("dialog", { name: "更多详情" }));
+  expect(drawer.getByText("按分区查看执行、调用、关联、版本与技术信息")).toBeVisible();
+  const tabs = within(drawer.getByRole("tablist", { name: "更多详情分区" }));
+  expect(tabs.getByRole("tab", { name: "执行记录" })).toHaveAttribute("aria-selected", "true");
+  expect(tabs.getAllByRole("tab")).toHaveLength(6);
+  const history = within(drawer.getByRole("region", { name: "执行记录" }));
   await userEvent.setup().click(history.getByText("执行记录"));
+  expect(history.getByText("执行 ID")).toBeVisible();
   expect(history.getByText("attempt")).toBeVisible();
+  expect(drawer.queryByRole("button", { name: "收起" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "更多详情" })).not.toBeInTheDocument();
+  expect(more).toHaveFocus();
 });
 
 it("失败原因与最新错误码突出展示，不将旧尝试时间当成任务耗时", async () => {
@@ -801,7 +849,7 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
   const summary = within(await screen.findByRole("region", { name: "执行概况" }));
   expect(summary.getByText("账单金额")).toBeVisible();
   expect(summary.getByText(amount)).toBeVisible();
-  expect(summary.getByRole("link", { name: "前往处理 · 调用账单" })).toHaveAttribute(
+  expect(summary.getByRole("link", { name: "前往处理 · 用量与费用" })).toHaveAttribute(
     "href",
     "/settings/billing",
   );
@@ -895,6 +943,7 @@ it("账单待对账优先于重试计划，忽略旧尝试的错误", async () =
 it.each([null, "../settings/providers"])(
   "未提供可见场次时保留安全错误码，不构造占位页或任意链接（%s）",
   async (session) => {
+    const user = userEvent.setup();
     server.use(
       http.get(endpoint, () =>
         HttpResponse.json({
@@ -922,10 +971,12 @@ it.each([null, "../settings/providers"])(
     );
     renderDetail();
     const detail = await screen.findByTestId("task-detail-page");
-    await within(detail).findByLabelText("执行记录");
     expect(detail).toHaveTextContent("UNRECOGNIZED_CODE");
-    expect(detail).not.toHaveTextContent("invalid.example");
     expect(within(detail).queryByRole("link")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "更多详情" }));
+    const drawer = within(await screen.findByRole("dialog", { name: "更多详情" }));
+    expect(drawer.getByRole("region", { name: "执行记录" })).toBeVisible();
+    expect(drawer.queryByText(/invalid\.example/)).not.toBeInTheDocument();
   },
 );
 
@@ -987,7 +1038,9 @@ it("总结详情展示本步正文，并可进入直播总结页签", async () =
   if (!header) throw new Error("任务详情应有页头");
   const liveTitle = within(header).getByRole("link", { name: "李大霄正在直播" });
   expect(liveTitle).toHaveAttribute("href", `/live/${live}`);
-  expect(liveTitle).toHaveClass("text-ink");
+  expect(liveTitle).toHaveAttribute("title", "打开对应直播详情");
+  expect(liveTitle).toHaveClass("text-accent", "underline");
+  expect(liveTitle.querySelector("svg")).toBeVisible();
   expect(header).toHaveTextContent("整场 · 补充");
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(outputs.getByText("本步产出")).toBeVisible();
@@ -1040,6 +1093,9 @@ it("从直播处理进度带入场次、类型和未恢复失败筛选", async (
   const requests: URLSearchParams[] = [];
   const sessionId = "00000000-0000-4000-8000-000000000222";
   server.use(
+    http.get("*/api/v1/live-sessions/:id", ({ params }) =>
+      HttpResponse.json(originLive(String(params.id))),
+    ),
     http.get("*/api/v1/tasks", ({ request }) => {
       requests.push(new URL(request.url).searchParams);
       return HttpResponse.json({ items: [taskFixture], next_cursor: null, total_count: 1 });
@@ -1052,20 +1108,50 @@ it("从直播处理进度带入场次、类型和未恢复失败筛选", async (
   );
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
-  expect(await list.findByText("本场直播 #00000000 · 未恢复失败")).toBeVisible();
+  const origin = await list.findByRole("region", { name: "来自直播的本场筛选" });
+  expect(origin).toHaveTextContent("来自直播");
+  expect(await within(origin).findByText("盘后复盘与下周市场展望")).toBeVisible();
+  expect(origin).toHaveTextContent("抖音");
+  expect(origin).toHaveTextContent("海风说财经");
+  expect(origin).toHaveTextContent("直播中");
+  expect(origin).toHaveTextContent("开播 2026/12/18 11:00:00");
+  expect(origin).toHaveTextContent("#00000000");
+  expect(origin).not.toHaveTextContent("本场直播 #00000000");
+  expect(origin).toHaveTextContent("未恢复失败");
+  expect(within(origin).getByRole("link", { name: "返回直播" })).toHaveAttribute(
+    "href",
+    `/live/${sessionId}`,
+  );
+  expect(within(origin).queryByText("分片 #12")).toBeNull();
+  expect(list.queryByText("本场直播 #00000000 · 未恢复失败")).toBeNull();
   expect(list.getByLabelText("任务类型筛选")).toHaveValue("live_segment.asr");
   await waitFor(() => expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId));
   expect(requests.at(-1)?.get("kind")).toBe("live_segment.asr");
   expect(requests.at(-1)?.get("states")).toBe("FAILED");
   expect(requests.at(-1)?.get("unrecovered")).toBe("true");
-  await userEvent.setup().click(list.getByRole("button", { name: "清除筛选" }));
-  await waitFor(() => expect(requests.at(-1)?.has("live_session_id")).toBe(false));
+  const user = userEvent.setup();
+  await user.click(within(origin).getByRole("button", { name: "清除本场" }));
+  await waitFor(() => {
+    const latest = requests.at(-1);
+    expect(latest?.has("live_session_id")).toBe(false);
+    expect(latest?.has("kind")).toBe(false);
+    expect(latest?.has("states")).toBe(false);
+    expect(latest?.has("unrecovered")).toBe(false);
+  });
+  expect(list.queryByRole("region", { name: "来自直播的本场筛选" })).toBeNull();
+  expect(list.getByLabelText("任务类型筛选")).toHaveValue("");
+  expect(
+    within(list.getByRole("group", { name: "状态筛选" })).getByRole("button", { name: "全部" }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
 it("从逐字稿带入本场分片筛选", async () => {
   const requests: URLSearchParams[] = [];
   const sessionId = "00000000-0000-4000-8000-000000000222";
   server.use(
+    http.get("*/api/v1/live-sessions/:id", ({ params }) =>
+      HttpResponse.json(originLive(String(params.id))),
+    ),
     http.get("*/api/v1/tasks", ({ request }) => {
       requests.push(new URL(request.url).searchParams);
       return HttpResponse.json({ items: [taskFixture], next_cursor: null, total_count: 1 });
@@ -1074,7 +1160,56 @@ it("从逐字稿带入本场分片筛选", async () => {
   window.history.replaceState({}, "", "/tasks?live_session_id=" + sessionId + "&sequence=12");
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
-  expect(await list.findByText("本场直播 #00000000 · 分片 #12")).toBeVisible();
+  const origin = await list.findByRole("region", { name: "来自直播的本场筛选" });
+  expect(await within(origin).findByText("盘后复盘与下周市场展望")).toBeVisible();
+  expect(origin).toHaveTextContent("#00000000");
+  expect(within(origin).getByText("分片 #12", { exact: true })).toBeVisible();
+  expect(within(origin).queryByText("未恢复失败")).toBeNull();
+  expect(within(origin).getByRole("link", { name: "返回直播" })).toHaveAttribute(
+    "href",
+    `/live/${sessionId}`,
+  );
   await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("12"));
   expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId);
+});
+
+it("任务中心按业务阶段显示最终时间轴，并发送同一套六类阶段筛选", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  const finalTask = {
+    ...taskFixture,
+    kind: "live.summary",
+    stage: "live.final_timeline",
+    state: "SUCCESS",
+    context: {
+      content_title: "直播复盘",
+      creator_name: "海风",
+      scope: "重建窗口 #0",
+    },
+  };
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [finalTask], total_count: 1, next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  expect(await list.findByText("最终时间轴 · 海风")).toBeVisible();
+  expect(list.queryByText("下播整场总结 · 海风")).toBeNull();
+  await user.selectOptions(list.getByLabelText("任务类型筛选"), "live.final_timeline");
+  await waitFor(() => expect(requests.at(-1)?.get("kind")).toBe("live.final_timeline"));
+  await user.selectOptions(list.getByLabelText("任务类型筛选"), "live");
+  await waitFor(() =>
+    expect((requests.at(-1)?.get("kinds") ?? "").split(",")).toEqual(taskKindsForFilter("live")),
+  );
+  expect(taskKindsForFilter("live")).toEqual([
+    "live_segment.asr",
+    "live_segment.correct",
+    "transcript.reading_layout",
+    "live.topics",
+    "live.final_timeline",
+    "live.summary",
+  ]);
 });

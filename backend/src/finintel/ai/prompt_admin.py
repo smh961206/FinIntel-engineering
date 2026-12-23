@@ -53,6 +53,7 @@ from finintel.runtime.models import Accepted, Ack
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import read_task_contexts
+from finintel.task_stages import task_stage
 
 Integration = Literal["pilot", "offline", "planned", "shared"]
 State = Literal["draft", "published", "discarded", "retired"]
@@ -189,6 +190,7 @@ class RunView(BaseModel):
     compiled_prompt: str | None
     task_id: UUID | None
     task_kind: str | None
+    task_stage: str | None = None
     content_title: str | None
     creator_name: str | None
 
@@ -942,6 +944,9 @@ def build_prompt_admin_router(
                         compiled_prompt=run.compiled_prompt,
                         task_id=task.id if task is not None else None,
                         task_kind=task.kind if task is not None else None,
+                        task_stage=(
+                            task_stage(task.kind, task.input_manifest) if task is not None else None
+                        ),
                         content_title=(
                             contexts[task.id].content_title
                             if task is not None and task.id in contexts

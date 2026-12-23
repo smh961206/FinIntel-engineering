@@ -8,6 +8,8 @@ export type ServiceRegistration = ApiSchemas["ExternalServiceRegistration"];
 export type ServiceUsage = ApiSchemas["ExternalServiceUsage"];
 export type ExternalServicesState = ApiSchemas["ExternalServicesState"];
 
+export const externalServicesQueryKey = ["external-services"] as const;
+
 function required<T>(value: T | undefined): T {
   if (!value) throw new Error("外部服务管理接口未返回数据");
   return value;

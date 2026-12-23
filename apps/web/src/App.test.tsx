@@ -4,7 +4,13 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
-import { credentialPageFixture, healthFixture, sessionFixture, taskFixture } from "./test/fixtures";
+import {
+  credentialPageFixture,
+  externalServicesFixture,
+  healthFixture,
+  sessionFixture,
+  taskFixture,
+} from "./test/fixtures";
 import type { ApiSchemas } from "./api/client";
 import { server } from "./test/server";
 import { useLayoutStore } from "./stores/layoutStore";
@@ -13,22 +19,27 @@ describe("application shell", () => {
   it("loads the formal session and renders the real-data overview", async () => {
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "总览" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "总览" }, { timeout: 5000 })).toBeVisible();
     expect(screen.getByRole("navigation", { name: "主导航" })).toBeInTheDocument();
     expect(screen.getAllByText("任务中心").length).toBeGreaterThan(0);
     expect(await screen.findByRole("region", { name: "近期直播" })).toBeVisible();
     expect(await screen.findByText("暂无直播记录")).toBeVisible();
     expect(screen.queryByText("会话已验证")).toBeNull();
     expect(screen.queryByText("会话未验证")).toBeNull();
-    expect(await screen.findByRole("link", { name: /任务/, hidden: true })).toHaveAttribute(
-      "href",
-      "/tasks",
-    );
+    expect(await screen.findByTitle("打开任务中心")).toHaveAttribute("href", "/tasks");
     expect(screen.getByRole("link", { name: /今日入账/, hidden: true })).toHaveAttribute(
       "href",
       "/settings/billing",
     );
-    expect(screen.queryByRole("region", { name: "任务动态" })).toBeNull();
+    const taskFeed = within(
+      await screen.findByRole("region", { name: "任务动态" }, { timeout: 5000 }),
+    );
+    expect(await taskFeed.findByText("运行时模拟任务", {}, { timeout: 5000 })).toBeVisible();
+    expect(taskFeed.getByText("1 项进行中")).toBeVisible();
+    expect(taskFeed.getByRole("link", { name: "查看全部" })).toHaveAttribute(
+      "href",
+      "/tasks?state=active",
+    );
     for (const label of ["今日简报", "每日播报", "智能推荐", "正在直播", "关键指标"]) {
       expect(screen.queryByRole("region", { name: label })).toBeNull();
     }
@@ -44,6 +55,101 @@ describe("application shell", () => {
       expect(screen.getByPlaceholderText("搜索页面、博主、直播或任务…")).toHaveFocus();
     });
     expect(dialog).toHaveTextContent("内容与知识库搜索 API 尚未接入");
+  });
+
+  it("总览展示本月调用费用并可进入用量与费用明细", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/v1/external-services", () =>
+        HttpResponse.json({
+          ...externalServicesFixture,
+          budget: {
+            ...externalServicesFixture.budget,
+            day_spent: "3.2242058",
+            month_spent: "21.17525165",
+          },
+        }),
+      ),
+    );
+    render(<App />);
+
+    const card = await screen.findByRole("region", { name: "本月调用费用" }, { timeout: 5000 });
+    expect(await within(card).findByText("¥21.17525165", {}, { timeout: 5000 })).toBeVisible();
+    expect(within(card).getByText(/含估算费用；待对账不计入/)).toBeVisible();
+    const details = within(card).getByRole("link", { name: "查看明细" });
+    expect(details).toHaveAttribute("href", "/settings/billing");
+
+    await user.click(details);
+    expect(
+      await screen.findByRole("heading", { name: "用量与费用" }, { timeout: 5000 }),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole("navigation", { name: "设置分区" })).getByRole("link", {
+        name: "用量与费用",
+      }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("总览任务动态展示前五项进行中任务并可进入任务中心", async () => {
+    const user = userEvent.setup();
+    const requests: URL[] = [];
+    const tasks: ApiSchemas["Task"][] = Array.from({ length: 7 }, (_, index) => ({
+      ...taskFixture,
+      id: `00000000-0000-4000-8000-${String(index + 301).padStart(12, "0")}`,
+      kind: "live.topics",
+      stage: null,
+      content_id: "00000000-0000-4000-8000-000000000401",
+      context: {
+        content_title: index === 0 ? "盘后复盘" : `直播 ${index}`,
+        creator_name: "海风说财经",
+        platform: "douyin",
+        live_session_id: null,
+        scope: null,
+        result_summary: null,
+        simulated: false,
+      },
+      state: index === 0 ? "RUNNING" : "QUEUED",
+      progress: index === 0 ? 0.42 : null,
+      attempt_no: 1,
+    }));
+    server.use(
+      http.get("*/api/v1/tasks", ({ request }) => {
+        requests.push(new URL(request.url));
+        return HttpResponse.json({
+          items: tasks.slice(0, 5),
+          total_count: tasks.length,
+          next_cursor: "next",
+        });
+      }),
+    );
+    render(<App />);
+
+    const region = within(
+      await screen.findByRole("region", { name: "任务动态" }, { timeout: 5000 }),
+    );
+    expect(await region.findByText("盘后复盘", {}, { timeout: 5000 })).toBeVisible();
+    expect(region.getByText("7 项进行中")).toBeVisible();
+    expect(region.getByText("显示前 5 项，另有 2 项可在任务中心查看。")).toBeVisible();
+    expect(region.getByRole("progressbar", { name: "实时主题时间轴进度" })).toHaveAttribute(
+      "aria-valuenow",
+      "42",
+    );
+    expect(region.queryByText("直播 5")).not.toBeInTheDocument();
+    expect(region.getByRole("link", { name: /盘后复盘/ })).toHaveAttribute(
+      "href",
+      `/tasks/${tasks[0]?.id}`,
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.searchParams.get("states")).toBe(
+      "PENDING,QUEUED,RUNNING,WAITING_DEPENDENCY,WAITING_BUDGET,WAITING_AUTH,RETRY_WAITING",
+    );
+    expect(requests[0]?.searchParams.get("limit")).toBe("5");
+
+    await user.click(region.getByRole("link", { name: "查看全部" }));
+    expect(
+      await screen.findByRole("heading", { name: "任务中心" }, { timeout: 5000 }),
+    ).toBeVisible();
+    expect(window.location.pathname + window.location.search).toBe("/tasks?state=active");
   });
 
   const active: ApiSchemas["LiveSession"] = {

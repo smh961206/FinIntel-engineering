@@ -303,7 +303,7 @@ export function CommandPalette({
                     description={`${taskStateLabels[task.state]} · #${task.id.slice(0, 8)} · ${formatBeijingTime(task.updated_at)}`}
                     onClick={() => select(`/tasks/${task.id}`)}
                   >
-                    {taskTitle(task.kind)}
+                    {taskTitle(task.kind, task.stage)}
                   </ResultButton>
                 </li>
               ))}

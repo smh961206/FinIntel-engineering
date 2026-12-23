@@ -50,6 +50,7 @@ function RunRow({ run, templateKey }: { run: ApiSchemas["PromptRun"]; templateKe
           <TaskReference
             taskId={run.task_id}
             kind={run.task_kind}
+            stage={run.task_stage}
             contentTitle={run.content_title}
             creatorName={run.creator_name}
             onClick={(event) => event.stopPropagation()}

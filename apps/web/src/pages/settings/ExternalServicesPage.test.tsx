@@ -242,7 +242,7 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
   expect(screen.queryByText("真实费用汇总和逐笔调用记录在")).toBeNull();
   expect(
     within(screen.getByRole("region", { name: "密钥与服务" })).queryByRole("link", {
-      name: "调用账单",
+      name: "用量与费用",
     }),
   ).toBeNull();
   expect(screen.queryByRole("combobox", { name: "调用范围" })).toBeNull();

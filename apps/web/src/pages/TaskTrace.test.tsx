@@ -92,9 +92,9 @@ it("按需读取调用，区分尝试和未结金额，续页失败可重试并�
     }),
   );
   const user = await setup();
-  const heading = await screen.findByText("外部服务调用明细");
+  const callsTab = screen.getByRole("tab", { name: "调用明细" });
   expect(requests).toEqual([]);
-  await user.click(heading);
+  await user.click(callsTab);
   expect(await screen.findByText("共 11 次调用")).toBeVisible();
   expect(screen.getByText("第 2 次尝试 · 本页 1 次调用")).toBeVisible();
   expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
@@ -129,7 +129,7 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
     ),
   );
   const user = await setup();
-  await user.click(await screen.findByText("关联任务"));
+  await user.click(screen.getByRole("tab", { name: "关联任务" }));
   for (const label of ["上游", "下游", "原任务", "重跑任务"]) {
     expect(await screen.findByRole("link", { name: new RegExp(label) })).toHaveAttribute(
       "href",
@@ -152,7 +152,7 @@ it.each([true, false])("只展开执行时绑定的模板，校验版本一致�
     }),
   );
   const user = await setup();
-  await user.click(await screen.findByText("提示词与模型版本"));
+  await user.click(screen.getByRole("tab", { name: "模型与版本" }));
   const item = await screen.findByText("PT-025 · V3");
   expect(screen.getByText(/模型回执版本 model-v8/)).toBeVisible();
   expect(screen.getByText(/配置版本 config-B · 运行配置 V7/)).toBeVisible();
@@ -175,7 +175,7 @@ it("未接入的接口明确显示失败，成功重试后才显示空状态", a
     ),
   );
   const user = await setup();
-  await user.click(await screen.findByText("关联任务"));
+  await user.click(screen.getByRole("tab", { name: "关联任务" }));
   const retry = await screen.findByRole("button", { name: "重试关联任务" });
   expect(screen.queryByText(/暂无可见的直接依赖/)).toBeNull();
   fail = false;
@@ -208,7 +208,7 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
     }),
   );
   const user = await setup();
-  const toggle = await screen.findByText("执行时间线");
+  const toggle = screen.getByRole("tab", { name: "执行时间线" });
   expect(reads).toBe(0);
   await user.click(toggle);
   const list = await screen.findByRole("list", { name: "任务阶段" });
@@ -247,7 +247,7 @@ it("时间线读取失败可以单独重试，不重新执行任务", async () =
     }),
   );
   const user = await setup();
-  await user.click(await screen.findByText("执行时间线"));
+  await user.click(screen.getByRole("tab", { name: "执行时间线" }));
   await user.click(await screen.findByRole("button", { name: "重试执行时间线" }));
   expect(await screen.findByText("时间未知")).toBeVisible();
   expect(reads).toBe(2);

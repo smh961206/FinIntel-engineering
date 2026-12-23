@@ -65,7 +65,7 @@ def test_stale_correction_link() -> None:
     clock, blocked = MagicMock(), MagicMock()
     clock.scalar_one.return_value = now
     tid = uuid4()
-    blocked.first.return_value = (tid, "live_segment.correct", None)
+    blocked.first.return_value = (tid, "live_segment.correct", None, {"semantic_inputs": {}})
     db.execute.side_effect = [clock, blocked]
     view = LiveAnalysisProgress(
         audio_bps=None, transcript_bps=None, correction_bps=None, timeline_bps=None
@@ -73,6 +73,28 @@ def test_stale_correction_link() -> None:
     asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
     assert view.task_id == tid
     assert "校对任务租约已过期" in view.summary_message
+
+
+def test_stale_final_timeline_link_uses_business_stage_name() -> None:
+    db = AsyncMock()
+    now = datetime.now(UTC)
+    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    clock, blocked = MagicMock(), MagicMock()
+    clock.scalar_one.return_value = now
+    tid = uuid4()
+    blocked.first.return_value = (
+        tid,
+        "live.summary",
+        None,
+        {"semantic_inputs": {"code": "PT-004"}},
+    )
+    db.execute.side_effect = [clock, blocked]
+    view = LiveAnalysisProgress(
+        audio_bps=None, transcript_bps=None, correction_bps=None, timeline_bps=None
+    )
+    asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
+    assert view.task_id == tid
+    assert "最终时间轴任务租约已过期" in view.summary_message
 
 
 def test_closeout_waits_for_audio_dispatch() -> None:

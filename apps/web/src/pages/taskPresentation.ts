@@ -20,18 +20,28 @@ export const taskKinds: Record<string, string> = {
   "prompt.test.summary": "下播整场总结 A/B 评测",
   "live_segment.asr": "直播转写",
   "live_segment.correct": "逐字稿校对",
-  "live_segment.classify_entities": "财经实体识别",
   "transcript.reading_layout": "语义分段",
-  "live.analysis": "主题与整场总结",
   "live.topics": "实时主题时间轴",
+  "live.final_timeline": "最终时间轴",
   "live.summary": "下播整场总结",
-  "timeline.delta": "主题时间轴更新",
+  "live_segment.classify_entities": "财经实体识别",
   "live.partial_report": "阶段报告",
   "live.partial_report.index": "报告索引",
 };
 
-export function taskTitle(kind: string) {
-  return taskKinds[kind] ?? kind;
+// 兼容尚未返回 stage 的旧接口与缓存响应；新接口由后台按提示词输入归类。
+const legacyTaskKinds: Record<string, string> = {
+  "live.analysis": "主题与整场总结",
+  "timeline.delta": "实时主题时间轴",
+};
+
+export function taskTitle(kind: string, stage?: string | null) {
+  const key = stage || kind;
+  return taskKinds[key] ?? legacyTaskKinds[key] ?? key;
+}
+
+export function taskKindTitle(task: Pick<Task, "kind" | "stage">) {
+  return taskTitle(task.kind, task.stage);
 }
 
 export const taskKindGroups = [
@@ -41,14 +51,10 @@ export const taskKindGroups = [
     kinds: [
       "live_segment.asr",
       "live_segment.correct",
-      "live_segment.classify_entities",
       "transcript.reading_layout",
-      "live.analysis",
       "live.topics",
+      "live.final_timeline",
       "live.summary",
-      "timeline.delta",
-      "live.partial_report",
-      "live.partial_report.index",
     ],
   },
   {
@@ -62,6 +68,11 @@ export const taskKindGroups = [
       "prompt.test.rebuild",
       "prompt.test.summary",
     ],
+  },
+  {
+    id: "support",
+    label: "辅助任务",
+    kinds: ["live_segment.classify_entities", "live.partial_report", "live.partial_report.index"],
   },
   {
     id: "fake",
@@ -90,7 +101,7 @@ function sameTaskContext(previous: Task | undefined, task: Task) {
     !!previous &&
     !!task.content_id &&
     previous.content_id === task.content_id &&
-    previous.kind === task.kind &&
+    (previous.stage ?? previous.kind) === (task.stage ?? task.kind) &&
     taskSource(previous) === taskSource(task) &&
     previous.context?.content_title === task.context?.content_title &&
     previous.context?.live_session_id === task.context?.live_session_id &&
@@ -128,7 +139,7 @@ export function taskSections(tasks: Task[], grouped: boolean) {
     const id =
       items.length > 1
         ? JSON.stringify([
-            first.kind,
+            first.stage ?? first.kind,
             first.content_id,
             first.context?.live_session_id,
             first.context?.platform,

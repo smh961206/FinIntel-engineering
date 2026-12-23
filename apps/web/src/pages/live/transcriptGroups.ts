@@ -76,16 +76,27 @@ function wordStart(line: Segment, from: number, until: number) {
       word.start_ms < word.end_ms &&
       word.end_ms <= line.end_ms,
   );
-  // 分片开头使用真实片头。同片后句只接受与句首精确重合的估计锚点。
-  if (from === 0) return undefined;
-  const word = valid.find((point) => point.offset >= from && point.offset < until);
-  if (word && word.offset === from && word.until <= until)
-    return { start_ms: word.start_ms, timing: "sentence" as const };
+  // 句首只使用可信发声锚点；片头静音也按首个发声起点定位。旧的声学缓存
+  // 可能把句号后的引号留在锚点之外，仅接受纯标点/空白衔接，不按字数推算。
+  const exact = valid.find((point) => point.offset === from);
+  if (exact && exact.until <= until)
+    return { start_ms: exact.start_ms, timing: "sentence" as const };
+  const boundary = valid
+    .filter(
+      (point) =>
+        point.offset < from &&
+        point.until <= from &&
+        point.until <= until &&
+        from - point.offset <= 3 &&
+        /^[。！？!?.…；;，,：:、…”’」』）)】\s]*$/u.test(line.text.slice(point.offset, from)),
+    )
+    .at(-1);
+  if (boundary) return { start_ms: boundary.start_ms, timing: "sentence" as const };
   return undefined;
 }
 
 export function anchorTime(line: Segment) {
-  return line.start_ms;
+  return wordStart(line, 0, Array.from(line.text).length)?.start_ms ?? line.start_ms;
 }
 
 export function playingSentence(
@@ -97,6 +108,16 @@ export function playingSentence(
   const candidates = sentences.filter((sentence) => sentence.sourceIds.includes(source.id));
   const aligned = candidates.filter((s) => s.timing && s.start_ms <= ms && ms < s.end_ms);
   if (preferred && aligned.includes(preferred)) return preferred;
+  // 相邻句共用同一可信起点时，保留用户刚选的句子；无法区分两句话的
+  // 自动计时不能把选中项抢回上一句。
+  if (
+    preferred &&
+    preferred.sourceIds.includes(source.id) &&
+    preferred.start_ms <= ms &&
+    ms < preferred.end_ms &&
+    aligned.some((sentence) => sentence.start_ms === preferred.start_ms)
+  )
+    return preferred;
   if (aligned.length) return aligned.find((s) => s.start_ms === aligned.at(-1)?.start_ms);
   if (preferred && !preferred.timing && preferred.sourceIds.includes(source.id)) return preferred;
   return candidates[0]?.timing ? undefined : candidates[0];
@@ -138,9 +159,18 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
     for (const end of ends) {
       const text = chars.slice(start, end).join("");
       if (!pending) {
+        const priorSentence = sentences.at(-1);
+        const estimated = wordStart(line, start, end);
+        const anchor =
+          estimated && (!priorSentence || estimated.start_ms >= priorSentence.start_ms)
+            ? estimated
+            : undefined;
+        const fallback = Math.max(line.start_ms, priorSentence?.start_ms ?? 0);
         pending = {
           ...line,
-          ...wordStart(line, start, end),
+          ...anchor,
+          ...(!anchor && fallback > line.start_ms ? { timing: "nearby" as const } : {}),
+          start_ms: anchor?.start_ms ?? fallback,
           id: start === 0 ? line.id : `${line.id}:${start}`,
           text,
           sourceIds: [line.id],
@@ -176,11 +206,7 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
     if (!sentence) continue;
     const after = sentences[i + 1];
     if (after && after.start_ms > sentence.start_ms) next = after;
-    if (
-      next &&
-      next.start_ms > sentence.start_ms &&
-      next.firstSource.id === sentence.lastSource.id
-    )
+    if (next && next.start_ms > sentence.start_ms && next.firstSource.id === sentence.lastSource.id)
       sentence.end_ms = next.start_ms;
   }
   return sentences;

@@ -89,6 +89,26 @@ def verify(browser, width: int, height: int) -> None:
         state="RETRY_WAITING", attempt_no=2, progress=None, reason="转写服务超时"
     )
     items[4]["context"].update(result_preview=None, result_summary=None)
+    live_session = "e00d2405-8ae3-4e09-bfe5-8f63931c115e"
+    live_origin = {
+        "id": live_session,
+        "creator_id": "00000000-0000-4000-8000-000000000501",
+        "creator_name": "海风说财经",
+        "platform_nickname": "海风财经号",
+        "title": "盘后复盘与下周市场展望",
+        "content_id": "00000000-0000-4000-8000-000000000502",
+        "platform": "douyin",
+        "platform_state": "LIVE",
+        "session_state": "ACTIVE",
+        "recording_state": "RECORDING",
+        "ai_state": "UNKNOWN",
+        "started_at": "2026-12-18T03:00:00Z",
+        "ended_at": None,
+        "recorded_ms": 360000,
+        "lag_ms": None,
+        "revision": 1,
+        "detected_at": "2026-12-18T02:59:00Z",
+    }
     api = {
         "/api/v1/session": fixtures["sessionFixture"],
         "/api/v1/health": fixtures["healthFixture"],
@@ -127,6 +147,9 @@ def verify(browser, width: int, height: int) -> None:
                 route.fulfill(status=400, json={"detail": "分页失败"})
             else:
                 route.fulfill(json={"items": [{**task(1), "id": "00000009-0000-4000-8000-000000000101"}], "total_count": 26, "next_cursor": None})
+        elif path.startswith("/api/v1/live-sessions/"):
+            session_id = path.rsplit("/", 1)[-1]
+            route.fulfill(json={**live_origin, "id": session_id})
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream" or path.startswith("/api/v1/external-services"):
@@ -246,6 +269,39 @@ def verify(browser, width: int, height: int) -> None:
     panel.get_by_label("任务类型筛选").select_option("live_segment.asr")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("直播转写")
+
+    page.goto(
+        "https://tasks.invalid/tasks?live_session_id="
+        + live_session
+        + "&kind=live_segment.asr&state=failed&unrecovered=1&sequence=12"
+    )
+    origin = panel.get_by_role("region", name="来自直播的本场筛选")
+    expect(origin).to_be_visible()
+    expect(origin).to_contain_text("来自直播")
+    expect(origin).to_contain_text("盘后复盘与下周市场展望")
+    expect(origin).to_contain_text("抖音")
+    expect(origin).to_contain_text("海风说财经")
+    expect(origin).to_contain_text("直播中")
+    expect(origin).to_contain_text("开播 2026/12/18 11:00:00")
+    expect(origin).to_contain_text("#e00d2405")
+    expect(origin).not_to_contain_text("本场直播 #e00d2405")
+    expect(origin).to_contain_text("未恢复失败")
+    expect(origin).to_contain_text("分片 #12")
+    expect(origin.get_by_role("link", name="返回直播")).to_have_attribute(
+        "href", "/live/" + live_session
+    )
+    expect(origin.get_by_role("button", name="清除本场")).to_be_visible()
+    assert origin.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"tasks-live-{width}.png")
+    origin.get_by_role("button", name="清除本场").click()
+    expect(origin).to_have_count(0)
+    assert all(
+        key not in urlsplit(page.url).query
+        for key in ("live_session_id", "kind", "state", "unrecovered", "sequence")
+    )
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("")
     assert not errors, errors
     print(f"{width}×{height} 任务分组、平铺、展开状态及布局通过")
     context.close()

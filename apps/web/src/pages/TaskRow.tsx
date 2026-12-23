@@ -22,10 +22,10 @@ import {
   taskStatusInfo,
   taskUpdateLabeler,
   taskAttemptLabel,
+  taskKindTitle,
   taskPlatform,
   taskProgressLabel,
   taskSource,
-  taskTitle,
 } from "./taskPresentation";
 
 function desktopColumns(grouped: boolean) {
@@ -54,11 +54,13 @@ export function TaskColumns({ grouped = false }: { grouped?: boolean } = {}) {
 
 export function TaskIcon({
   kind,
+  stage,
   platform: sourcePlatform,
   large = false,
   compact = false,
 }: {
   kind: Task["kind"];
+  stage?: string | null | undefined;
   platform?: "bilibili" | "douyin" | null | undefined;
   large?: boolean;
   compact?: boolean;
@@ -76,16 +78,18 @@ export function TaskIcon({
       </span>
     );
   }
+  const type = stage || kind;
   const Icon =
-    kind === "live_segment.asr"
+    type === "live_segment.asr"
       ? AudioLines
-      : kind === "timeline.delta"
+      : type === "live.topics" || type === "live.final_timeline"
         ? ListTree
-        : kind.startsWith("live_segment.") ||
-            kind.startsWith("transcript.") ||
-            kind.startsWith("live.partial_report")
+        : type === "live.summary" ||
+            type.startsWith("live_segment.") ||
+            type.startsWith("transcript.") ||
+            type.startsWith("live.partial_report")
           ? FileText
-          : kind.startsWith("ai.")
+          : type.startsWith("ai.")
             ? Bot
             : ListChecks;
   return (
@@ -252,7 +256,7 @@ function TaskRow({
   updateLabel: (full: string) => string;
 }) {
   const fullTime = formatBeijingTime(task.updated_at);
-  const title = taskTitle(task.kind);
+  const title = taskKindTitle(task);
   const source = taskSource(task);
   const context = task.context;
   const subject = context?.content_title || (task.content_id ? "关联内容名称未获取" : "未关联内容");
@@ -268,7 +272,7 @@ function TaskRow({
       )}
     >
       <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-3">
-        {!grouped && <TaskIcon kind={task.kind} platform={context?.platform} />}
+        {!grouped && <TaskIcon kind={task.kind} stage={task.stage} platform={context?.platform} />}
         {grouped ? (
           <span className="grid min-w-0 gap-1">
             <span className="sr-only">
@@ -377,13 +381,13 @@ function TaskGroupHeader({
           expanded && "rotate-90",
         )}
       />
-      <TaskIcon kind={first.kind} platform={first.context?.platform} compact />
+      <TaskIcon kind={first.kind} stage={first.stage} platform={first.context?.platform} compact />
       <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-1 @[700px]:flex-row @[700px]:items-center">
         <span className="truncate font-semibold" title={subject}>
           {subject}
         </span>
         <span className="truncate text-secondary" title={first.kind}>
-          {taskTitle(first.kind)}
+          {taskKindTitle(first)}
         </span>
         {source && (
           <span className="truncate text-xs text-muted" title={source}>

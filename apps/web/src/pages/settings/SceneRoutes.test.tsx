@@ -1,0 +1,144 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
+
+import type { ApiSchemas } from "../../api/client";
+import type { ExternalServicesState, ServicePolicy } from "../../api/externalServices";
+import { SceneRouteEditor } from "./SceneRoutes";
+
+const defaults: ApiSchemas["SceneRoute"] = {
+  model: "pro",
+  thinking: true,
+  max_tokens: 2500,
+  timeout_seconds: 90,
+  upgrade_chars: 0,
+  comparisons: {},
+};
+
+function scene(
+  code = "PT-010",
+  integration: ApiSchemas["ModelScene"]["integration"] = "pilot",
+): ApiSchemas["ModelScene"] {
+  return {
+    code,
+    name: code === "PT-010" ? "下播整场总结" : "深度研究",
+    integration,
+    vision: false,
+    defaults,
+  };
+}
+
+function data(proRegistered: boolean): ExternalServicesState {
+  return {
+    a_share_provider: "hithink",
+    catalog: [
+      {
+        key: "deepseek.pro",
+        name: "DeepSeek Pro",
+        provider: "deepseek",
+        category: "ai",
+        capabilities: ["chat"],
+        model_ids: ["deepseek-v4-pro"],
+        endpoint: "https://api.deepseek.com/chat/completions",
+        purpose: "按需处理高复杂度财经推理",
+        credential_fields: ["API Key"],
+        poc: null,
+        qualification: "可选升级模型",
+        registration_ids: proRegistered ? ["00000000-0000-4000-8000-000000000091"] : [],
+        registered_active: proRegistered,
+        source_selected: null,
+      },
+    ],
+    providers: [],
+    published: {
+      revision: 1,
+      published_at: "2026-12-23T00:00:00Z",
+      state: "published",
+      policy: policy(),
+    },
+    budget: {
+      currency: "CNY",
+      daily_limit: "0.00",
+      monthly_limit: "0.00",
+      day_spent: "0.00",
+      month_spent: "0.00",
+      day_reserved: "0.00",
+      month_reserved: "0.00",
+      revision: 1,
+    },
+  };
+}
+
+function policy(route?: ApiSchemas["SceneRoute"]): ServicePolicy {
+  return {
+    ...(route ? { routes: { "PT-010": route } } : {}),
+    paused: false,
+    disabled_provider_ids: [],
+    scope: "authorized",
+    scope_ids: [],
+    daily_limit: null,
+    monthly_limit: null,
+  };
+}
+
+it("Pro 未接入时标明默认偏好不会生效，并允许改用 Flash", async () => {
+  const user = userEvent.setup();
+  const update = vi.fn<(next: ServicePolicy) => void>();
+  render(<SceneRouteEditor scene={scene()} data={data(false)} policy={policy()} update={update} />);
+
+  const model = screen.getByLabelText("默认模型");
+  expect(model).toHaveValue("pro");
+  expect(screen.getByRole("option", { name: "DeepSeek Pro（待接入）" })).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；自动任务实际使用 DeepSeek Flash。",
+  );
+  expect(model).toHaveAccessibleDescription(
+    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；自动任务实际使用 DeepSeek Flash。",
+  );
+
+  await user.selectOptions(model, "flash");
+  expect(update).toHaveBeenCalledOnce();
+  expect(update.mock.calls[0]?.[0].routes?.["PT-010"]).toMatchObject({
+    model: "flash",
+    upgrade_chars: 0,
+  });
+});
+
+it("Pro 已接入时保持可选，不再显示回退提示", () => {
+  render(<SceneRouteEditor scene={scene()} data={data(true)} policy={policy()} update={vi.fn()} />);
+
+  expect(screen.getByRole("option", { name: "DeepSeek Pro" })).toBeEnabled();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("规划场景仍可预设 Pro，不把尚未运行误报为回退", () => {
+  const planned = scene("PT-016", "planned");
+  render(
+    <SceneRouteEditor scene={planned} data={data(false)} policy={policy()} update={vi.fn()} />,
+  );
+
+  expect(screen.getByRole("option", { name: "DeepSeek Pro" })).toBeEnabled();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("Pro 未接入时说明自动升级也只能继续使用 Flash", () => {
+  const upgraded = {
+    ...defaults,
+    model: "flash" as const,
+    upgrade_chars: 5000,
+    comparisons: { sample: "pro" as const },
+  };
+  render(
+    <SceneRouteEditor
+      scene={scene()}
+      data={data(false)}
+      policy={policy(upgraded)}
+      update={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByRole("option", { name: "DeepSeek Pro（待接入）" })).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；达到升级阈值时仍使用 DeepSeek Flash。",
+  );
+});

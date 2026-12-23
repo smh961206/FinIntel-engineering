@@ -107,24 +107,25 @@ it("单个超长完整句子保持连续，其后的句子独立排段", () => {
   });
 });
 
-it("同片后句按精确句首估计切换，片头保留真实分片起点", () => {
+it("片头静音和同片后句都按精确发声起点定位", () => {
   const line = segment(0, ["先😀。", "后。"]);
   line.word_times = [
     { offset: 0, until: 1, start_ms: 1340, end_ms: 2020 },
     { offset: 3, until: 4, start_ms: 6040, end_ms: 6320 },
   ];
   const parts = transcriptSentences([line], []);
-  expect(anchorTime(line)).toBe(0);
+  expect(anchorTime(line)).toBe(1340);
   expect(parts.map((s) => [s.start_ms, s.end_ms, s.timing])).toEqual([
-    [0, 6040, undefined],
+    [1340, 6040, "sentence"],
     [6040, 30000, "sentence"],
   ]);
-  expect(playingSentence(parts, line, 1100)).toBe(parts[0]);
+  expect(playingSentence(parts, line, 1100)).toBeUndefined();
+  expect(playingSentence(parts, line, 1340)).toBe(parts[0]);
   expect(playingSentence(parts, line, 6039)).toBe(parts[0]);
   expect(playingSentence(parts, line, 6040, parts[0])).toBe(parts[1]);
   expect(line.start_ms).toBe(0);
 });
-it("句首对不上时降回分片，跨片保留真实片头", () => {
+it("句首对不上时沿用附近语音起点，跨片保留真实片头", () => {
   const line = segment(0, ["开始。", "后来"]);
   line.word_times = [
     { offset: 0, until: 2, start_ms: 500, end_ms: 1600 },
@@ -136,10 +137,10 @@ it("句首对不上时降回分片，跨片保留真实片头", () => {
   const parts = transcriptSentences([line, next], []);
   expect(parts[1]).toMatchObject({
     text: "后来结束。",
-    start_ms: 0,
+    start_ms: 500,
     end_ms: 35800,
   });
-  expect(parts[1]?.timing).toBeUndefined();
+  expect(parts[1]?.timing).toBe("nearby");
   expect(playingSentence(parts, next, 31100)).toBe(parts[1]);
   expect(playingSentence(parts, next, 36000)).toBe(parts[2]);
   expect(anchorTime(next)).toBe(30000);
@@ -153,9 +154,24 @@ it("对不上的同片后句回到真实片头，精确后句仍按估计起点�
     { offset: 6, until: 7, start_ms: 5800, end_ms: 7500 },
   ];
   const parts = transcriptSentences([source], []);
-  expect(parts.map((s) => s.start_ms)).toEqual([0, 0, 5800]);
-  expect(parts[1]?.timing).toBeUndefined();
+  expect(parts.map((s) => s.start_ms)).toEqual([1200, 1200, 5800]);
+  expect(parts[1]?.timing).toBe("nearby");
   expect(parts[2]?.timing).toBe("sentence");
+  expect(playingSentence(parts, source, 1200)).toBe(parts[0]);
+  expect(playingSentence(parts, source, 1200, parts[1])).toBe(parts[1]);
   expect(playingSentence(parts, source, 3100, parts[1])).toBe(parts[1]);
   expect(playingSentence(parts, source, 5800, parts[1])).toBe(parts[2]);
+});
+
+it("旧声学缓存把句末引号留在锚点外时仍按同一句界定位", () => {
+  const source = segment(0, ["他说：“开始。”", "第二句。"]);
+  source.word_times = [
+    { offset: 0, until: 1, start_ms: 500, end_ms: 1300 },
+    { offset: 7, until: 8, start_ms: 1500, end_ms: 2200 },
+  ];
+  const parts = transcriptSentences([source], []);
+  expect(parts.map((s) => [s.text, s.start_ms, s.timing])).toEqual([
+    ["他说：“开始。”", 500, "sentence"],
+    ["第二句。", 1500, "sentence"],
+  ]);
 });

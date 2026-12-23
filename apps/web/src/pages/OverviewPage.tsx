@@ -1,8 +1,9 @@
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, usePagination } from "../lib/usePagination";
 import { useMemo } from "react";
-import { History, Radio } from "lucide-react";
+import { History, Radio, Wallet } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionPageRows, liveSessionRows, useLiveSessions } from "./useLiveSessions";
 import { PageHeader } from "../components/PageHeader";
@@ -11,12 +12,14 @@ import { EmptyState } from "../components/states";
 import { DateRangePicker } from "../components/ui/date-range-picker";
 import { RowSkeletons } from "../components/Loading";
 import { ReadFailure } from "../components/ReadFailure";
-import { RefreshLine } from "../components/ui/skeleton";
+import { RefreshLine, Skeleton } from "../components/ui/skeleton";
 import { SessionColumns, SessionRecordRow, LiveMonitorRecordRow } from "./live/SessionInfo";
 import { platform } from "./creatorConfig";
-import { formatBeijingTime } from "../lib/utils";
+import { formatBeijingTime, formatMoney } from "../lib/utils";
 import type { ApiSchemas } from "../api/client";
 import { useTabState } from "../stores/tabState";
+import { externalServicesQueryKey, loadExternalServices } from "../api/externalServices";
+import { OverviewTasksPanel } from "./OverviewTasksPanel";
 
 type Session = ApiSchemas["LiveSession"];
 
@@ -33,6 +36,66 @@ function startOfDay(value: string) {
 function endOfDayExclusive(value: string) {
   const start = startOfDay(value);
   return start === undefined ? undefined : new Date(Date.parse(start) + 86_400_000).toISOString();
+}
+
+function MonthlyUsageCard() {
+  const query = useQuery({
+    queryKey: externalServicesQueryKey,
+    queryFn: ({ signal }) => loadExternalServices(signal),
+    refetchInterval: 10000,
+  });
+  return (
+    <section
+      aria-label="本月调用费用"
+      aria-busy={query.isPending}
+      className="surface-panel relative min-w-0"
+    >
+      <RefreshLine active={query.isRefetching && !query.isPending} />
+      <PanelTitle
+        icon={Wallet}
+        title="本月调用费用"
+        link={{ to: "/settings/billing", label: "查看明细" }}
+      />
+      {query.isPending ? (
+        <div className="px-4 py-4">
+          <Skeleton className="h-8 w-28" />
+          <p role="status" className="sr-only">
+            正在读取本月调用费用
+          </p>
+        </div>
+      ) : query.data ? (
+        <div className="px-4 py-4">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5">
+            <p className="text-2xl font-semibold tabular-nums text-ink">
+              {formatMoney(query.data.budget.month_spent, query.data.budget.currency)}
+            </p>
+            <p className="text-xs leading-5 text-secondary">
+              按北京时间入账金额统计，含估算费用；待对账不计入。
+            </p>
+          </div>
+          {query.isError && (
+            <div className="mt-3 border-t border-border pt-3">
+              <ReadFailure
+                name="本月调用费用"
+                stale
+                retrying={query.isFetching}
+                retry={() => void query.refetch()}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="p-4">
+          <ReadFailure
+            name="本月调用费用"
+            message={query.error.message}
+            retrying={query.isFetching}
+            retry={() => void query.refetch()}
+          />
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function OverviewPage() {
@@ -98,6 +161,9 @@ export function OverviewPage() {
   return (
     <div className="@container space-y-5" data-testid="overview-page">
       <PageHeader description="浏览直播与近期记录" />
+
+      <MonthlyUsageCard />
+      <OverviewTasksPanel />
 
       {(liveMonitors.length > 0 || monitors.isPending || monitors.isError) && (
         <section aria-label="正在直播" className="@container surface-panel relative min-w-0">

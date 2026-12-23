@@ -114,7 +114,7 @@ export const navigationItems: NavigationItem[] = [
   {
     path: "/settings",
     title: "系统设置",
-    description: "配置状态、密钥服务与调用账单",
+    description: "配置状态、密钥服务与用量费用",
     icon: Settings,
     group: "系统管理",
   },

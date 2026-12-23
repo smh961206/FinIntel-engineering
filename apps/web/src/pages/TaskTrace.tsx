@@ -221,7 +221,7 @@ type TraceProps = { id: string } & (
   { section: "timeline"; phase: string } | { section: Exclude<TraceSection, "timeline"> }
 );
 
-function TraceRecords(props: TraceProps) {
+export function TaskTraceContent(props: TraceProps) {
   const { id, section } = props;
   const { title, empty } = sections[section];
   const query = useInfiniteQuery({
@@ -281,7 +281,7 @@ function TraceRecords(props: TraceProps) {
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block font-medium text-ink">
-                            {directions[item.relation]} · {taskTitle(item.kind)}
+                            {directions[item.relation]} · {taskTitle(item.kind, item.stage)}
                           </span>
                           <span title={item.id}>#{item.id.slice(0, 8)}</span>
                         </span>
@@ -311,7 +311,7 @@ export function TaskTrace(props: TraceProps) {
       className="group/trace min-w-0"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted/70">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-left transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent group-open/trace:bg-accent-soft/35 [&::-webkit-details-marker]:hidden">
         <PanelHeading as="span" icon={icon}>
           {title}
         </PanelHeading>
@@ -320,7 +320,7 @@ export function TaskTrace(props: TraceProps) {
           className="size-4 shrink-0 text-muted transition-transform group-open/trace:rotate-180"
         />
       </summary>
-      {open && <TraceRecords {...props} />}
+      {open && <TaskTraceContent {...props} />}
     </details>
   );
 }

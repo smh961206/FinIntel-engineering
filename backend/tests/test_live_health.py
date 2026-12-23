@@ -63,6 +63,7 @@ def test_unrecovered_clause_excludes_later_success_of_same_scope() -> None:
     assert "tasks.state IN ('FAILED', 'PARTIAL_SUCCESS')" not in sql
     assert "scope_key" in sql
     assert "live.summary" in sql
+    assert "live.final_timeline" in sql
 
 
 def test_unknown_hold_clause_matches_retry_waiting_reconcile() -> None:

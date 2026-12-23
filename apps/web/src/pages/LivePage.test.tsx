@@ -2124,3 +2124,129 @@ it("本场任务处理中时处理进度按钮显示加载，卡片随新任务�
   expect(updated.getByText("直播转写成功")).toBeVisible();
   expect(updated.getByText("逐字稿校对成功")).toBeVisible();
 }, 15000);
+
+it("处理进度按六个业务阶段展示最终时间轴与下播整场总结，总结状态归入同一张卡片", async () => {
+  const user = userEvent.setup();
+  const labels: Record<string, string> = {
+    "live_segment.asr": "直播转写",
+    "live_segment.correct": "逐字稿校对",
+    "transcript.reading_layout": "语义分段",
+    "live.topics": "实时主题时间轴",
+    "live.final_timeline": "最终时间轴",
+    "live.summary": "下播整场总结",
+  };
+  const rows = Object.entries(labels).map(([kind, stage]) => ({
+    kind,
+    stage,
+    pending: 0,
+    running: 0,
+    failures: 0,
+    unrecovered_failures: 0,
+    reconciling: 0,
+    retries: 0,
+    last_at: session.detected_at,
+    last_task_id: first.id,
+    state: "SUCCESS",
+    last_error: null,
+    issues: [],
+  }));
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        stage_health: rows,
+        analysis_progress: {
+          audio_bps: 10000,
+          transcript_bps: 10000,
+          correction_bps: 10000,
+          timeline_bps: 10000,
+          summary_state: "READY",
+          summary_message: "整场总结已生成。",
+          task_id: first.id,
+        },
+      }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByText(first.text)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "处理进度" }));
+  const modal = within(await screen.findByRole("dialog", { name: "处理进度" }));
+  const list = modal.getByRole("list", { name: "本场任务状态" });
+  expect(
+    Array.from(list.querySelectorAll(":scope > li strong")).map((el) => el.textContent),
+  ).toEqual(Object.values(labels));
+  expect(modal.getAllByText("下播整场总结")).toHaveLength(1);
+  expect(modal.getByText("整场总结已生成。")).toBeVisible();
+  const finalCard = modal.getByText("最终时间轴").closest("li");
+  if (!finalCard) throw new Error("缺少最终时间轴卡片");
+  expect(within(finalCard).getByRole("link", { name: "查看任务" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=" + session.id + "&kind=live.final_timeline",
+  );
+  expect(modal.getByRole("link", { name: "查看当前总结任务" })).toHaveAttribute(
+    "href",
+    "/tasks/" + first.id,
+  );
+  expect(modal.getByRole("link", { name: "查看本场全部任务" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=" + session.id,
+  );
+});
+
+it("处理进度默认折叠失败分片，可展开查看全部并收起", async () => {
+  const user = userEvent.setup();
+  const issues = Array.from({ length: 5 }, (_, index) => ({
+    task_id: `00000000-0000-4000-8000-00000000010${index + 1}`,
+    state: "FAILED",
+    reason: "ASR_INPUT_INVALID",
+    sequence: index,
+    start_ms: index * 30000,
+    end_ms: (index + 1) * 30000,
+    scope: `分片 #${index}`,
+  }));
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        stage_health: [
+          {
+            kind: "live_segment.asr",
+            stage: "直播转写",
+            pending: 0,
+            running: 0,
+            failures: 5,
+            unrecovered_failures: 5,
+            reconciling: 0,
+            retries: 0,
+            last_at: session.detected_at,
+            last_task_id: first.id,
+            state: "FAILED",
+            last_error: "ASR_INPUT_INVALID",
+            issues,
+          },
+        ],
+      }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByText(first.text)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "处理进度" }));
+  const modal = within(await screen.findByRole("dialog", { name: "处理进度" }));
+  expect(modal.getAllByRole("link", { name: /^分片 #/ })).toHaveLength(3);
+  expect(modal.queryByRole("link", { name: "分片 #4" })).toBeNull();
+  await user.click(modal.getByRole("button", { name: "展开其余 2 项失败" }));
+  expect(modal.getAllByRole("link", { name: /^分片 #/ })).toHaveLength(5);
+  expect(modal.getByRole("link", { name: "分片 #4" })).toBeVisible();
+  await user.click(modal.getByRole("button", { name: "收起失败分片" }));
+  expect(modal.getAllByRole("link", { name: /^分片 #/ })).toHaveLength(3);
+});

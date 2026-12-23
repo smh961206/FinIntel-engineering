@@ -26,9 +26,9 @@ const sections = [
   },
   {
     key: "billing",
-    title: "调用账单",
+    title: "用量与费用",
     icon: Wallet,
-    description: "查看真实服务的入账汇总和调用记录。",
+    description: "查看真实服务的入账费用、估算和调用记录。",
     page: BillingPage,
   },
 ];

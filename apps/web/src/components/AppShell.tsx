@@ -623,7 +623,7 @@ function AppTabs() {
             const creatorText = creator && `博主详情 · ${creator.name}`;
             const creatorTitle = creator && `${creatorText} · #${creator.id.slice(0, 8)}`;
             const task = taskByPath.get(tab.path);
-            const taskText = task && `任务详情 · ${taskTitle(task.kind)}`;
+            const taskText = task && `任务详情 · ${taskTitle(task.kind, task.stage)}`;
             const taskLabel = task && `${taskText} · #${task.id.slice(0, 8)}`;
             const glossaryOwner = glossaryByPath.get(tab.path);
             const glossaryText = glossaryOwner && `财经词库 · ${glossaryOwner.name}`;
@@ -846,7 +846,7 @@ function StatusBar({
         </Link>
         <Link
           to="/settings/billing"
-          title="打开调用账单"
+          title="打开用量与费用"
           className="hidden items-center gap-1.5 rounded hover:text-accent focus-visible:outline-accent md:inline-flex"
         >
           <WalletCards aria-hidden className="size-4 text-muted" />

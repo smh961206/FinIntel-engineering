@@ -1,7 +1,15 @@
 import { usePlatformAuthPanel } from "../components/platformAuthContext";
 import { Button } from "../components/ui/button";
+import {
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/ui/dialog";
 import { needsReconciliation, safeErrorCode, taskGuidance, visibleSession } from "./taskGuidance";
-import { TaskTrace } from "./TaskTrace";
+import { TaskTraceContent } from "./TaskTrace";
 import { taskBill } from "./taskBill";
 import { Link } from "react-router-dom";
 import { TaskResultText } from "./TaskResultText";
@@ -19,10 +27,15 @@ import {
   CircleAlert,
   ExternalLink,
   History,
+  GitFork,
+  Layers,
+  ListOrdered,
+  ReceiptText,
+  ListTree,
   ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
 import { RowSkeletons } from "../components/Loading";
@@ -35,6 +48,7 @@ import {
   safeResultUrl,
   taskPlatform,
   taskProgressLabel,
+  taskTitle,
   taskStatusInfo,
 } from "./taskPresentation";
 
@@ -94,7 +108,7 @@ function TaskAdvice({ task, error }: { task: Task; error: string | null }) {
   const { destination, advice } = guidance;
   const session = visibleSession(task);
   const path =
-    destination === "调用账单"
+    destination === "用量与费用"
       ? "/settings/billing"
       : destination === "外部服务"
         ? "/settings/providers"
@@ -257,8 +271,8 @@ function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: 
   const code = safeErrorCode(attempt.error_code);
   const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
   return (
-    <details className="group min-w-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+    <details className="group/attempt min-w-0">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-left transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent group-open/attempt:bg-accent-soft/35 [&::-webkit-details-marker]:hidden">
         {compact ? (
           <span className="flex flex-1 items-center gap-2 py-1 text-sm font-semibold">
             <History className="size-4 text-accent" aria-hidden />
@@ -295,7 +309,7 @@ function AttemptRow({ attempt, compact = false }: { attempt: Attempt; compact?: 
         )}
         <ChevronDown
           aria-hidden
-          className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180"
+          className="size-4 shrink-0 text-muted transition-transform group-open/attempt:rotate-180"
         />
       </summary>
       <dl className="mx-4 mb-4 grid gap-3 rounded-[6px] bg-surface-muted/60 p-3 text-xs text-secondary @lg:mx-5 @sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -341,20 +355,6 @@ function ExecutionHistory({
   const pagination = useCursorPagination("task.attempts.page", task.id, history);
   const attempts = cursorPageItems(history.data?.pages ?? [], pagination.page);
   const singlePage = history.isSuccess && !history.hasNextPage && history.data.pages.length === 1;
-  const timeline = (
-    <TaskTrace
-      key={task.id}
-      id={task.id}
-      section="timeline"
-      phase={task.state + "/" + String(task.attempt_no)}
-    />
-  );
-  if (singlePage && !attempts.length)
-    return (
-      <section aria-label="执行记录" className="min-w-0">
-        {timeline}
-      </section>
-    );
   const first = attempts[0];
   if (
     singlePage &&
@@ -369,7 +369,6 @@ function ExecutionHistory({
       <section aria-label="执行记录" className="relative min-w-0 overflow-clip">
         <RefreshLine active={history.isRefetching} />
         <AttemptRow attempt={first} compact />
-        {timeline}
       </section>
     );
   }
@@ -377,7 +376,6 @@ function ExecutionHistory({
     <section className="relative flex min-w-0 flex-1 flex-col overflow-clip" aria-label="执行记录">
       <RefreshLine active={history.isRefetching} />
       <PanelTitle icon={History} title="执行记录" />
-      {timeline}
       {history.isPending ? (
         <RowSkeletons label="正在读取执行记录" layout="history" />
       ) : (
@@ -598,7 +596,7 @@ function ResultVersions({ task }: { task: Task }) {
   if (!versions.length) return null;
   return (
     <details className="group/versions">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted/70">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-left transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent group-open/versions:bg-accent-soft/35 [&::-webkit-details-marker]:hidden">
         <PanelHeading as="span" icon={Files}>
           结果版本（{versions.length} 个）
         </PanelHeading>
@@ -625,19 +623,23 @@ function ResultVersions({ task }: { task: Task }) {
 
 function TaskTechnical({ task }: { task: Task }) {
   return (
-    <details className="group text-sm">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted/70">
+    <details className="group/technical text-sm">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-left transition-colors interactive-row hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent group-open/technical:bg-accent-soft/35 [&::-webkit-details-marker]:hidden">
         <PanelHeading as="span" icon={CodeXml}>
           技术详情
         </PanelHeading>
         <ChevronDown
           aria-hidden
-          className="size-4 text-muted transition-transform group-open:rotate-180"
+          className="size-4 text-muted transition-transform group-open/technical:rotate-180"
         />
       </summary>
       <dl className="space-y-3 px-4 pb-4 text-xs text-secondary [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:justify-between [&>div]:gap-2">
         <div>
           <dt>任务类型</dt>
+          <dd>{taskTitle(task.kind, task.stage)}</dd>
+        </div>
+        <div>
+          <dt>内部类型</dt>
           <dd className="break-all font-mono">{task.kind}</dd>
         </div>
         <div>
@@ -667,46 +669,121 @@ function TaskTechnical({ task }: { task: Task }) {
   );
 }
 
+const moreSections = [
+  ["history", "执行记录", History],
+  ["timeline", "执行时间线", ListOrdered],
+  ["calls", "调用明细", ReceiptText],
+  ["relations", "关联任务", GitFork],
+  ["versions", "模型与版本", Layers],
+  ["technical", "技术详情", CodeXml],
+] as const;
+
+type MoreSection = (typeof moreSections)[number][0];
+
+export function TaskMoreDetailsButton() {
+  return (
+    <DialogTrigger asChild>
+      <Button>
+        <ListTree aria-hidden />
+        更多详情
+      </Button>
+    </DialogTrigger>
+  );
+}
+
 export function TaskPanels({ task }: { task: Task }) {
   const history = useAttempts(task.id);
   const latest = history.data?.pages[0]?.items.find(
     (attempt) => attempt.attempt_no === task.attempt_no,
   );
-  const more = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (history.isError && more.current) more.current.open = true;
-  }, [history.isError]);
+  const [moreSection, setMoreSection] = useState<MoreSection>("history");
+
+  function moveTab(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    let next: number;
+    if (event.key === "ArrowRight") next = (index + 1) % moreSections.length;
+    else if (event.key === "ArrowLeft")
+      next = (index - 1 + moreSections.length) % moreSections.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = moreSections.length - 1;
+    else return;
+    event.preventDefault();
+    const target = moreSections[next]?.[0];
+    if (!target) return;
+    setMoreSection(target);
+    document.getElementById("task-more-tab-" + target)?.focus();
+  }
+
   return (
     <div className="space-y-4">
       <TaskStatus task={task} latest={latest} />
       <TaskOutputs task={task} />
       <TaskSummary task={task} latest={latest} />
-      <details className="group/more" ref={more}>
-        <summary className="flex w-full cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-sm font-medium text-ink hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-          <span className="min-w-0">
-            <span className="block">更多详情</span>
-            <span className="mt-0.5 block text-xs font-normal text-secondary">
-              执行记录、调用明细、关联任务和技术信息
-            </span>
-          </span>
-          <ChevronDown
-            aria-hidden
-            className="size-4 shrink-0 text-muted transition-transform group-open/more:rotate-180"
-          />
-        </summary>
-        <div className="mt-3 grid min-w-0 grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
-          <div className="surface-panel min-w-0 divide-y divide-border overflow-clip">
-            <ExecutionHistory history={history} task={task} />
-            <TaskTrace id={task.id} section="calls" />
-          </div>
-          <div className="surface-panel min-w-0 divide-y divide-border overflow-clip">
-            <ResultVersions task={task} />
-            <TaskTrace id={task.id} section="relations" />
-            <TaskTrace id={task.id} section="versions" />
-            <TaskTechnical task={task} />
+      <DialogContent motion="right-sheet" className="w-[min(640px,calc(100vw-16px))]">
+        <DialogHeader>
+          <DialogTitle icon={ListTree}>更多详情</DialogTitle>
+          <DialogDescription>按分区查看执行、调用、关联、版本与技术信息</DialogDescription>
+        </DialogHeader>
+        <div className="shrink-0 border-b border-border bg-surface-muted/35 px-2 py-2">
+          <div
+            role="tablist"
+            aria-label="更多详情分区"
+            className="app-scrollbar flex min-w-0 gap-1 overflow-x-auto"
+          >
+            {moreSections.map(([key, label, Icon], index) => {
+              const active = moreSection === key;
+              return (
+                <button
+                  key={key}
+                  id={"task-more-tab-" + key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={"task-more-panel-" + key}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => setMoreSection(key)}
+                  onKeyDown={(event) => moveTab(event, index)}
+                  className={cn(
+                    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                    active
+                      ? "bg-surface text-accent shadow-sm ring-1 ring-border"
+                      : "text-secondary hover:bg-surface/70 hover:text-ink",
+                  )}
+                >
+                  <Icon aria-hidden className="size-3.5 shrink-0" />
+                  {label}
+                </button>
+              );
+            })}
           </div>
         </div>
-      </details>
+        <DialogBody className="p-4">
+          <div
+            id={"task-more-panel-" + moreSection}
+            role="tabpanel"
+            aria-labelledby={"task-more-tab-" + moreSection}
+            className="min-w-0"
+          >
+            {moreSection === "history" && <ExecutionHistory history={history} task={task} />}
+            {moreSection === "timeline" && (
+              <TaskTraceContent
+                key={task.id}
+                id={task.id}
+                section="timeline"
+                phase={task.state + "/" + String(task.attempt_no)}
+              />
+            )}
+            {moreSection === "calls" && <TaskTraceContent id={task.id} section="calls" />}
+            {moreSection === "relations" && <TaskTraceContent id={task.id} section="relations" />}
+            {moreSection === "versions" && (
+              <div className="min-w-0 divide-y divide-border">
+                <ResultVersions task={task} />
+                <TaskTraceContent id={task.id} section="versions" />
+              </div>
+            )}
+            {moreSection === "technical" && <TaskTechnical task={task} />}
+          </div>
+        </DialogBody>
+      </DialogContent>
     </div>
   );
 }

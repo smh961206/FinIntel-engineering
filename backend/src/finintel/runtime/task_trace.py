@@ -30,9 +30,11 @@ from finintel.runtime.trace_models import (
     TaskPrompt,
     TaskRelation,
     TaskRun,
+    TaskTimelinePoint,
     TaskTracePage,
     TraceSection,
 )
+from finintel.task_stages import task_stage_expr
 
 
 def _cursor(cursor: str) -> tuple[datetime, UUID]:
@@ -57,7 +59,13 @@ async def _relations(
         select(literal("rerun"), Task.id).where(Task.rerun_of_task_id == task_id),
     ).subquery()
     query = (
-        select(Task.id, Task.kind, Task.state, links.c.relation)
+        select(
+            Task.id,
+            Task.kind,
+            task_stage_expr().label("stage"),
+            Task.state,
+            links.c.relation,
+        )
         .join(links, links.c.target == Task.id)
         .where(visible("task", Task.id))
         .order_by(links.c.relation, Task.id)
@@ -139,7 +147,7 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
             values["audio_seconds"] = seconds
         if version:
             values["model_version"] = version
-    items: list[TaskCall | TaskRun | TaskRelation] = []
+    items: list[TaskCall | TaskRelation | TaskRun | TaskTimelinePoint] = []
     for row in rows[:limit]:
         data = by_id.get(row.id, {})
         items.append(
@@ -225,7 +233,7 @@ async def _versions(
     ):
         if run and model:
             versions.setdefault(run, set()).add(model)
-    items: list[TaskCall | TaskRun | TaskRelation] = []
+    items: list[TaskCall | TaskRelation | TaskRun | TaskTimelinePoint] = []
     for row in rows[:limit]:
         items.append(
             TaskRun(

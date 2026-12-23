@@ -72,6 +72,7 @@ from finintel.runtime.service import TASK_KIND_LABELS, TASK_KIND_SEARCH_ALIASES
 from finintel.runtime.snapshot import SnapshotService
 from finintel.search import contains, search_terms
 from finintel.secret_store.crypto import CredentialCipher
+from finintel.task_stages import task_stage_expr, task_stages_clause
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 
@@ -94,6 +95,7 @@ class ServiceUsage(BaseModel):
     model_id: str
     task_id: UUID | None
     task_kind: str | None
+    task_stage: str | None = None
     content_title: str | None
     creator_name: str | None
     state: str
@@ -286,6 +288,7 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
             ProviderConfig.model_id,
             Task.id.label("task_id"),
             Task.kind.label("task_kind"),
+            task_stage_expr().label("task_stage"),
             func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title).label(
                 "content_title"
             ),
@@ -324,10 +327,9 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         query = query.where(UsageReservation.state == filters.state)
     if filters.task_kind:
         kinds = [item for item in filters.task_kind.split(",") if item]
-        if len(kinds) == 1:
-            query = query.where(Task.kind == kinds[0])
-        elif kinds:
-            query = query.where(Task.kind.in_(kinds))
+        clause = task_stages_clause(kinds)
+        if clause is not None:
+            query = query.where(clause)
     labels = {
         kind: " ".join((label, *TASK_KIND_SEARCH_ALIASES.get(kind, ())))
         for kind, label in TASK_KIND_LABELS.items()
@@ -336,20 +338,22 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
     labels["live_segment.correct"] += " 自动校对"
     providers = {"hithink": "同花顺", "longbridge": "长桥"}
     for term in search_terms(filters.q):
-        query = query.where(
-            or_(
-                contains(ProviderConfig.provider, term),
-                contains(ProviderConfig.model_id, term),
-                contains(Creator.name, term),
-                contains(
-                    func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title),
-                    term,
-                ),
-                contains(Task.kind, term),
-                Task.kind.in_([k for k, v in labels.items() if term.lower() in v.lower()]),
-                ProviderConfig.provider.in_([k for k, v in providers.items() if term in v]),
-            )
-        )
+        matched_types = [k for k, v in labels.items() if term.lower() in v.lower()]
+        type_clause = task_stages_clause(matched_types)
+        options = [
+            contains(ProviderConfig.provider, term),
+            contains(ProviderConfig.model_id, term),
+            contains(Creator.name, term),
+            contains(
+                func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title),
+                term,
+            ),
+            contains(Task.kind, term),
+            ProviderConfig.provider.in_([k for k, v in providers.items() if term in v]),
+        ]
+        if type_clause is not None:
+            options.append(type_clause)
+        query = query.where(or_(*options))
     await page_snapshot(db)
     total = await count_matches(db, query)
     if cursor:

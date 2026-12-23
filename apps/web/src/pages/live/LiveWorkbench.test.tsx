@@ -1417,10 +1417,7 @@ it("时间未知或对应录像不可用时只展示时间", async () => {
       }}
     />,
   );
-  expect(screen.getByText("01:00:01")).toHaveAttribute(
-    "title",
-    "01:00:01 – 01:00:02.500 · 分片 #2",
-  );
+  expect(screen.getByText("01:00:01")).toHaveAttribute("title", "01:00:01 – 01:00:02.500");
   expect(screen.getByText("时间未知")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "时间轴" }));
   expect(screen.getByRole("button", { name: /^板块观察/ })).toHaveAttribute(
@@ -1649,6 +1646,56 @@ it("首录前等待已从播放器时间原点扣除，句子时间与画面一�
   expect(slider).toHaveAttribute("aria-valuetext", "00:00:01");
   await user.click(screen.getByRole("button", { name: "复制本段逐字稿" }));
   expect(await navigator.clipboard.readText()).toBe("第二句。");
+});
+
+it("段头、首句和同片后句在扣除等待后定位到实际发声起点", async () => {
+  const user = userEvent.setup();
+  const segment = {
+    ...first,
+    start_ms: 6000,
+    end_ms: 11000,
+    text: "第一句。第二句。",
+    word_times: [
+      { offset: 0, until: 1, start_ms: 6500, end_ms: 7500 },
+      { offset: 4, until: 5, start_ms: 8200, end_ms: 9000 },
+    ],
+  };
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[segment]}
+      timeline={null}
+      playback={{
+        session_id: session.id,
+        playback_origin_ms: 5000,
+        items: [
+          { kind: "GAP", segment_id: null, start_ms: 0, end_ms: 5000, gap_cause: "CAPTURE_PAUSE" },
+          { kind: "VIDEO", segment_id: "v", start_ms: 5000, end_ms: 11000 },
+        ],
+      }}
+    />,
+  );
+  const video = () => screen.getByLabelText("录像播放器");
+  const prepare = () => {
+    Object.defineProperty(video(), "duration", { value: 6, configurable: true });
+    fireEvent.loadedMetadata(video());
+  };
+  const firstSentence = screen.getByRole("button", { name: "第一句。" });
+  const secondSentence = screen.getByRole("button", { name: "第二句。" });
+  expect(firstSentence).toHaveAttribute("data-source", "6500");
+  expect(secondSentence).toHaveAttribute("data-source", "8200");
+  expect(firstSentence).toHaveAttribute("title", "句首估计 00:00:01.500 · 定位录像");
+  expect(secondSentence).toHaveAttribute("title", "句首估计 00:00:03.200 · 定位录像");
+
+  await user.click(screen.getByRole("button", { name: "定位录像 00:00:01" }));
+  prepare();
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("6500");
+  expect(video()).toHaveProperty("currentTime", 1.5);
+
+  await user.click(secondSentence);
+  prepare();
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("8200");
+  expect(video()).toHaveProperty("currentTime", 3.2);
 });
 
 it("不跨分P、跳号、停顿、时间重叠或缺口折叠段头，长段落重新分组", () => {
@@ -2126,11 +2173,23 @@ it("已有其他画中画时先关闭旧小窗再切换到当前直播源", asyn
   }
 });
 
-it("逐字稿显示分片序号，并可进入本场该片任务", () => {
-  render(<LiveWorkbench session={session} segments={[first]} timeline={null} />);
-  expect(screen.getByRole("link", { name: "分片 #0" })).toHaveAttribute(
-    "href",
-    "/tasks?live_session_id=session&sequence=0",
+it("逐字稿段头不附带分片入口", () => {
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[first]}
+      timeline={null}
+      playback={{
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 40000 }],
+      }}
+    />,
+  );
+  expect(screen.queryByRole("link", { name: /分片 #/ })).toBeNull();
+  expect(screen.queryByText(/分片 #/)).toBeNull();
+  expect(screen.getByRole("button", { name: "定位录像 00:00:01" })).toHaveAttribute(
+    "title",
+    "定位录像 · 00:00:01.100 – 00:00:31.250",
   );
 });
 

@@ -44,7 +44,7 @@ export function isPlatformAuth(task: Task) {
 
 interface Guidance {
   advice: string;
-  destination?: "平台授权" | "外部服务" | "调用账单" | "提示词工程" | "直播详情";
+  destination?: "平台授权" | "外部服务" | "用量与费用" | "提示词工程" | "直播详情";
 }
 
 export function taskGuidance(task: Task, error?: string | null): Guidance | null {
@@ -53,8 +53,8 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
       return { advice: "模拟调用结果未确认，请检查执行记录。模拟费用不计入真实账单。" };
     }
     return {
-      advice: "请在调用账单的「调用记录」中按任务类型和时间核对费用。确认前请勿重复提交。",
-      destination: "调用账单",
+      advice: "请在用量与费用的「调用记录」中按任务类型和时间核对费用。确认前请勿重复提交。",
+      destination: "用量与费用",
     };
   }
   if (

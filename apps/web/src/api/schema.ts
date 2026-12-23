@@ -3108,6 +3108,7 @@ export interface components {
          *     }
          */
         LiveStageHealth: {
+            /** @description 业务阶段标识。直播处理固定为转写、校对、语义分段、实时主题时间轴、最终时间轴和下播整场总结。 */
             kind: string;
             stage: string;
             pending: number;
@@ -3493,6 +3494,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: string;
+            /** @description 用户可见业务任务类型。直播总结相关任务按输入提示词区分最终时间轴和下播整场总结；旧客户端可回退使用 kind。 */
+            stage?: string | null;
             content_id: string | null;
             /** @description 任务中心只读业务上下文。由关联内容、直播场次及允许展示的任务输入字段组成，历史或非查询响应可缺省。 */
             context?: components["schemas"]["TaskContext"] | null;
@@ -3540,6 +3543,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: string;
+            /** @description 用户可见业务任务类型。 */
+            stage?: string | null;
             state: components["schemas"]["Task"]["state"];
             /** @enum {unknown} */
             relation: "upstream" | "downstream" | "original" | "rerun";
@@ -3880,6 +3885,8 @@ export interface components {
             /** Format: uuid */
             task_id: string | null;
             task_kind: string | null;
+            /** @description 用户可见业务任务类型，直播处理与任务中心共用同一套阶段名称。 */
+            task_stage?: string | null;
             content_title: string | null;
             creator_name: string | null;
         };
@@ -4475,6 +4482,8 @@ export interface components {
             /** Format: uuid */
             task_id: string | null;
             task_kind: string | null;
+            /** @description 用户可见业务任务类型，直播处理与任务中心共用同一套阶段名称。 */
+            task_stage?: string | null;
             content_title: string | null;
             creator_name: string | null;
             state: string;
@@ -7450,9 +7459,9 @@ export interface operations {
     listTasks: {
         parameters: {
             query?: {
-                /** @description 精确匹配业务任务类型。 */
+                /** @description 精确匹配用户可见业务任务类型。直播处理支持六个阶段，最终时间轴和下播整场总结按任务输入提示词区分。 */
                 kind?: string;
-                /** @description 逗号分隔的任务类型。与 kind 同时提供时取交集。 */
+                /** @description 逗号分隔的用户可见任务类型。与 kind 同时提供时取交集。 */
                 kinds?: string;
                 state?: "PENDING" | "QUEUED" | "RUNNING" | "WAITING_DEPENDENCY" | "WAITING_BUDGET" | "WAITING_AUTH" | "RETRY_WAITING" | "PARTIAL_SUCCESS" | "FAILED" | "CANCELLED" | "SUCCESS";
                 /** @description 逗号分隔的任务状态。与 state 同时提供时取交集。 */
@@ -10029,7 +10038,7 @@ export interface operations {
             query?: {
                 date_from?: string;
                 date_to?: string;
-                /** @description 单个任务类型，或逗号分隔的多个类型。任务中心分组筛选使用同一组类型。 */
+                /** @description 单个用户可见任务类型，或逗号分隔的多个类型。与任务中心分组筛选使用同一套直播处理阶段。 */
                 task_kind?: string;
                 provider?: string;
                 state?: "reserved" | "submitted" | "unknown" | "settled" | "released";

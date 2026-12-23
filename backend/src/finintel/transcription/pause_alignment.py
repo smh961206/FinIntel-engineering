@@ -5,10 +5,12 @@ from difflib import SequenceMatcher
 
 from .alignment import TranscriptWordTime
 
+_PHRASE_END = re.compile(r"[。！？!?；]+[”’」』）)】]?|(?<!\d)\.(?!\d)[”’」』）)】]?|\n+")
+
 
 def phrases(text: str) -> list[int]:
     offsets = [0]
-    for m in re.finditer(r"[。！？!?；\n]+", text):
+    for m in _PHRASE_END.finditer(text):
         if text[m.end() :].strip() and text[offsets[-1] : m.start()].strip():
             offsets.append(m.end())
     return offsets

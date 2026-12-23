@@ -9,6 +9,7 @@ import { useCursorPagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, RefreshCw, Wallet } from "lucide-react";
 import {
+  externalServicesQueryKey,
   loadExternalServices,
   loadServiceUsage,
   type ExternalServicesState,
@@ -31,7 +32,7 @@ import {
 } from "../taskPresentation";
 import { TaskReference } from "../TaskReference";
 
-const root = ["external-services"] as const;
+const root = externalServicesQueryKey;
 const providerNames: Record<string, string> = {
   deepseek: "DeepSeek",
   hithink: "同花顺",
@@ -55,8 +56,8 @@ const initialUsageFilters = {
 
 function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
   return (
-    <section aria-label="调用账单" className="surface-panel overflow-clip">
-      <PanelTitle icon={Wallet} title="调用账单" />
+    <section aria-label="用量与费用" className="surface-panel overflow-clip">
+      <PanelTitle icon={Wallet} title="用量与费用" />
       <div className="grid gap-4 px-4 py-4 sm:grid-cols-2">
         <div>
           <p className="text-xs text-secondary">今日入账</p>
@@ -83,6 +84,7 @@ function TaskCell({ item }: { item: ServiceUsage }) {
     <TaskReference
       taskId={item.task_id}
       kind={item.task_kind}
+      stage={item.task_stage}
       contentTitle={item.content_title}
       creatorName={item.creator_name}
     />
@@ -328,12 +330,12 @@ export function BillingPage() {
     queryFn: ({ signal }) => loadExternalServices(signal),
     refetchInterval: 10000,
   });
-  if (query.isPending) return <PanelLoading label="读取调用账单" />;
+  if (query.isPending) return <PanelLoading label="读取用量与费用" />;
   if (!query.data)
     return (
       <section className="surface-panel p-4">
         <ReadFailure
-          name="调用账单"
+          name="用量与费用"
           message={query.error.message}
           retry={() => {
             void query.refetch();

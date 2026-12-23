@@ -1281,7 +1281,6 @@ export function LiveWorkbench({
                         }
                         onSelect={selectLine}
                         canSeek={canSeekLine}
-                        sessionId={session.id}
                       />
                     ),
                     playback?.origin_ms,

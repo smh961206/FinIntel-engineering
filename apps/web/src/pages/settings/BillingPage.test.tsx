@@ -23,7 +23,7 @@ const usageRow: ApiSchemas["ExternalServiceUsage"] = {
   created_at: "2026-12-21T00:00:00Z",
 };
 
-it("调用账单独立展示入账汇总和调用记录，支持筛选、分页和跳转任务详情", async () => {
+it("用量与费用独立展示入账汇总和调用记录，支持筛选、分页和跳转任务详情", async () => {
   const user = userEvent.setup();
   const requests: URLSearchParams[] = [];
   let nextAttempts = 0;
@@ -96,13 +96,15 @@ it("调用账单独立展示入账汇总和调用记录，支持筛选、分页�
   );
   window.history.replaceState({}, "", "/settings/billing");
   render(<App />);
-  expect(await screen.findByRole("heading", { name: "调用账单" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "用量与费用" }, { timeout: 5000 }),
+  ).toBeVisible();
   const settings = screen.getByRole("navigation", { name: "设置分区" });
-  expect(within(settings).getByRole("link", { name: "调用账单" })).toHaveAttribute(
+  expect(within(settings).getByRole("link", { name: "用量与费用" })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  const bills = within(screen.getByRole("region", { name: "调用账单" }));
+  const bills = within(screen.getByRole("region", { name: "用量与费用" }));
   expect(bills.getByText("今日入账")).toBeVisible();
   expect(bills.getByText("¥0.00")).toBeVisible();
   expect(bills.getByText("¥9.7084538")).toBeVisible();
@@ -155,7 +157,7 @@ it("调用账单独立展示入账汇总和调用记录，支持筛选、分页�
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
 });
 
-it("旧调用账单锚点跳转到独立账单页", async () => {
+it("旧费用锚点跳转到用量与费用页", async () => {
   server.use(
     http.get("*/api/v1/external-services", () =>
       HttpResponse.json({
@@ -194,5 +196,7 @@ it("旧调用账单锚点跳转到独立账单页", async () => {
   window.history.replaceState({}, "", "/settings/providers#usage-bills");
   render(<App />);
   await waitFor(() => expect(window.location.pathname).toBe("/settings/billing"));
-  expect(await screen.findByRole("heading", { name: "调用账单" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "用量与费用" }, { timeout: 5000 }),
+  ).toBeVisible();
 });

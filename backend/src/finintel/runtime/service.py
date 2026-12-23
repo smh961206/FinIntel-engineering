@@ -75,6 +75,11 @@ from finintel.runtime.states import (
 )
 from finintel.runtime.task_context import context_search, read_task_contexts
 from finintel.search import contains, label_selected, search_terms
+from finintel.task_stages import (
+    task_stage,
+    task_stage_clause,
+    task_stages_clause,
+)
 from finintel.transcription.capacity import asr_capacity
 
 type ResultPublisher = Callable[[AsyncSession, Task], Awaitable[dict[str, object]]]
@@ -98,6 +103,7 @@ TASK_KIND_LABELS = {
     "transcript.reading_layout": "语义分段",
     "live.analysis": "主题与整场总结",
     "live.topics": "实时主题时间轴",
+    "live.final_timeline": "最终时间轴",
     "live.summary": "下播整场总结",
     "timeline.delta": "主题时间轴更新",
     "live.partial_report": "阶段报告",
@@ -110,6 +116,7 @@ TASK_KIND_SEARCH_ALIASES = {
     "transcript.reading_layout": ("分段", "逐字稿语义分段"),
     "live.analysis": ("主题与总结", "直播主题与整场总结"),
     "live.topics": ("增量时间轴", "时间轴"),
+    "live.final_timeline": ("最终时间轴", "重建时间轴"),
     "live.summary": ("总结", "整场总结"),
     "timeline.delta": ("时间轴更新", "直播主题时间轴更新"),
     "live.partial_report": ("直播阶段报告生成",),
@@ -174,7 +181,7 @@ def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
         for kind, label in TASK_KIND_LABELS.items():
             aliases = TASK_KIND_SEARCH_ALIASES.get(kind, ())
             if label_selected(term, kind, label, *aliases):
-                options.append(Task.kind == kind)
+                options.append(task_stage_clause(kind))
         for state, label in TASK_STATE_LABELS.items():
             if label_selected(term, label):
                 options.append(Task.state == state)
@@ -309,6 +316,7 @@ class TaskView:
         return TaskDTO(
             id=self.task.id,
             kind=self.task.kind,
+            stage=task_stage(self.task.kind, self.task.input_manifest),
             content_id=self.task.content_id,
             context=self.context,
             state=TaskState(self.task.state),
@@ -551,9 +559,11 @@ class TaskRuntime:
             await page_snapshot(uow.session)
             query = select(Task).where(visible("task", Task.id))
             if kind is not None:
-                query = query.where(Task.kind == kind)
+                query = query.where(task_stage_clause(kind))
             if kinds:
-                query = query.where(Task.kind.in_(kinds))
+                kinds_clause = task_stages_clause(kinds)
+                if kinds_clause is not None:
+                    query = query.where(kinds_clause)
             if state is not None:
                 query = query.where(Task.state == state.value)
             if states:

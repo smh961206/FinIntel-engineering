@@ -7,29 +7,44 @@ import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import { ArrowUpRight, Layers, List, ListChecks, Plus, SquarePlay } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Layers,
+  List,
+  ListChecks,
+  Plus,
+  RadioTower,
+  SquarePlay,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { PageHeader } from "../components/PageHeader";
 import { isProblemError } from "../api/client";
+import { getLive } from "../api/live";
 import { queryKeys } from "../api/queryKeys";
 import { getHealth, runtimeMode } from "../api/session";
 import { getTask, listTasks, type Task } from "../api/tasks";
+import { PlatformLogo } from "../components/PlatformLogo";
+import { ReadFailure } from "../components/ReadFailure";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
-import { RefreshLine } from "../components/ui/skeleton";
+import { RefreshLine, Skeleton } from "../components/ui/skeleton";
 import { EmptyState, ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
 import { taskStateLabels, TaskStatusBadge } from "../components/taskStatus";
-import { Badge } from "../components/ui/badge";
+import { Badge, StatusBadge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Dialog } from "../components/ui/dialog";
 import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
-import { TaskIdentifier, TaskPanels } from "./TaskDetails";
+import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails";
 import { visibleSession } from "./taskGuidance";
 import {
   terminalTaskStates,
   isTaskKindGroup,
+  taskKindTitle,
   taskKindGroups,
   taskKinds,
   taskKindsForFilter,
@@ -37,12 +52,14 @@ import {
   taskStateFilterGroup,
   taskStateFilters,
   taskStatesForFilter,
-  taskTitle,
 } from "./taskPresentation";
 import { useLayoutStore } from "../stores/layoutStore";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
 import { TaskCreateSheet } from "./TaskCreateSheet";
+import { platform } from "./creatorConfig";
+import { sessionStatus, sessionTimes } from "./live/sessionPresentation";
+import { liveTitle } from "./live/sessionTitle";
 import { readSequenceFilter, readSessionFilter, sliceLabel } from "./live/sessionTasks";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
@@ -67,6 +84,87 @@ function problemText(error: unknown): string {
   return isProblemError(error)
     ? `${error.problem.title}（${error.problem.code}）${error.problem.detail ?? ""}`
     : "请求失败，请检查本地 API 与网络连接。";
+}
+
+function LiveOriginInfo({ sessionId }: { sessionId: string }) {
+  const query = useQuery({
+    queryKey: ["live", "detail", sessionId],
+    queryFn: ({ signal }) => getLive(sessionId, signal),
+    refetchInterval: 15000,
+  });
+  if (query.isPending)
+    return (
+      <div role="status" aria-label="正在读取本场直播信息" className="grid min-w-0 gap-1.5 py-0.5">
+        <Skeleton className="h-4 w-44 max-w-full" />
+        <Skeleton className="h-3 w-64 max-w-full" />
+      </div>
+    );
+  if (!query.data)
+    return (
+      <div className="min-w-0 py-0.5">
+        <ReadFailure
+          name="本场直播信息"
+          retrying={query.isFetching}
+          retry={() => void query.refetch()}
+        />
+      </div>
+    );
+  const session = query.data;
+  const status = sessionStatus(session);
+  const times = sessionTimes(session);
+  const creator = session.creator_name?.trim() || session.platform_nickname?.trim() || "博主未获取";
+  const tone =
+    status.state === "LIVE" || status.state === "ACTIVE"
+      ? "success"
+      : ["UNKNOWN", "SUSPECT_END", "INTERRUPTED"].includes(status.state)
+        ? "warning"
+        : "neutral";
+  return (
+    <div className="grid min-w-0 gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span
+          className="min-w-0 break-words text-sm font-semibold leading-5 text-ink"
+          title={liveTitle(session)}
+        >
+          {liveTitle(session)}
+        </span>
+        <span className="shrink-0 font-mono text-xs tabular-nums text-muted" title={session.id}>
+          #{session.id.slice(0, 8)}
+        </span>
+        <StatusBadge tone={tone}>{status.label ?? "状态待确认"}</StatusBadge>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-secondary">
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <PlatformLogo platform={session.platform} compact />
+          <span>{platform[session.platform]}</span>
+          <span aria-hidden className="text-muted">
+            ·
+          </span>
+          <span className="min-w-0 break-words" title={creator}>
+            {creator}
+          </span>
+        </span>
+        <span aria-hidden className="text-muted">
+          ·
+        </span>
+        <time
+          dateTime={times.time}
+          title={`${times.startKind} ${times.start}`}
+          className="whitespace-nowrap tabular-nums"
+        >
+          {times.startKind} {times.start}
+        </time>
+      </div>
+      {query.isError && (
+        <ReadFailure
+          name="本场直播信息"
+          stale
+          retrying={query.isFetching}
+          retry={() => void query.refetch()}
+        />
+      )}
+    </div>
+  );
 }
 
 export function TasksPage() {
@@ -177,6 +275,15 @@ function TaskListPage() {
     setPersistedState("");
     setSearchParams(new URLSearchParams(), { replace: true });
   };
+  const clearLiveOrigin = () => {
+    setStoredKind("");
+    setPersistedState("");
+    patchParams((next) => {
+      for (const key of ["live_session_id", "sequence", "unrecovered", "kind", "state"]) {
+        next.delete(key);
+      }
+    });
+  };
   const filtered = Boolean(
     state || kind || query || liveSessionId || unrecovered || sequence !== null,
   );
@@ -245,6 +352,52 @@ function TaskListPage() {
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
+          {liveSessionId && (
+            <div
+              role="region"
+              aria-label="来自直播的本场筛选"
+              className="mb-3 flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-accent/20 bg-accent-soft px-3 py-2.5 text-xs"
+            >
+              <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5">
+                <span className="inline-flex h-5 shrink-0 items-center gap-1.5 font-medium text-accent">
+                  <RadioTower aria-hidden className="size-3.5" />
+                  来自直播
+                </span>
+                <span aria-hidden className="mt-0.5 h-3.5 w-px shrink-0 bg-accent/20" />
+                <div className="min-w-0 flex-1">
+                  <LiveOriginInfo sessionId={liveSessionId} />
+                </div>
+              </div>
+              <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+                {unrecovered && (
+                  <span className="rounded-full border border-danger/25 bg-danger/10 px-2 py-0.5 font-medium text-danger">
+                    未恢复失败
+                  </span>
+                )}
+                {sequence !== null && (
+                  <span className="rounded-full border border-accent/20 bg-surface px-2 py-0.5 font-medium text-accent">
+                    {sliceLabel(sequence)}
+                  </span>
+                )}
+                <Link
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-accent transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  to={"/live/" + liveSessionId}
+                >
+                  <ArrowLeft aria-hidden className="size-3.5" />
+                  返回直播
+                </Link>
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  className="h-7 gap-1 px-2 text-secondary"
+                  onClick={clearLiveOrigin}
+                >
+                  <X aria-hidden className="size-3.5" />
+                  清除本场
+                </Button>
+              </span>
+            </div>
+          )}
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[820px]:flex @[820px]:gap-3">
             <SegmentedControl
               label="任务视图"
@@ -266,13 +419,6 @@ function TaskListPage() {
               {exactState && (
                 <span className="text-xs text-secondary">
                   {taskStateLabels[state as Task["state"]]}
-                </span>
-              )}
-              {liveSessionId && (
-                <span className="text-xs text-secondary">
-                  本场直播 #{liveSessionId.slice(0, 8)}
-                  {unrecovered ? " · 未恢复失败" : ""}
-                  {sequence !== null ? " · " + sliceLabel(sequence) : ""}
                 </span>
               )}
               <Select
@@ -368,6 +514,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     queryKey: queryKeys.task(taskId),
     queryFn: ({ signal }) => getTask(taskId, signal),
   });
+  const [moreOpen, setMoreOpen] = useState(false);
   if (
     !taskQuery.data ||
     (isProblemError(taskQuery.error) &&
@@ -396,76 +543,84 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const terminal = terminalTaskStates.includes(task.state);
   const session = visibleSession(task);
   const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
-  const heading = liveTitle || taskTitle(task.kind);
+  const heading = liveTitle || taskKindTitle(task);
   const creatorName = task.context?.creator_name;
   return (
-    <div
-      className="@container relative space-y-3 [&_h1]:@max-[20rem]:text-base"
-      data-testid="task-detail-page"
-    >
-      <DetailPageHeader
-        title={
-          session ? (
-            <Link
-              className="inline-flex max-w-full items-center gap-1 rounded-sm text-ink hover:text-accent focus-visible:outline-accent"
-              to={`/live/${session}`}
-              title="打开对应直播详情"
-            >
-              <span className="truncate underline-offset-4 hover:underline">{heading}</span>
-              <ArrowUpRight aria-hidden className="size-3.5 shrink-0 text-accent" />
-            </Link>
-          ) : (
-            heading
-          )
-        }
-        avatar={<TaskIcon kind={task.kind} platform={task.context?.platform} large />}
-        showAvatarOnMobile
-        status={
-          <>
-            <TaskStatusBadge state={task.state} control={terminal ? "none" : task.control} />
-            <TaskIdentifier id={task.id} />
-            {task.context?.simulated === true && (
-              <Badge className="border-warning/35 text-warning">模拟结果</Badge>
-            )}
-          </>
-        }
+    <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
+      <div
+        className="@container relative space-y-3 [&_h1]:@max-[20rem]:text-base"
+        data-testid="task-detail-page"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          {creatorName && (
-            <span className="truncate" title={creatorName}>
-              {creatorName}
-            </span>
-          )}
-          {liveTitle && (
-            <span className="truncate" title={task.kind}>
-              {taskTitle(task.kind)}
-            </span>
-          )}
-          {task.context?.scope && (
-            <span className="min-w-0 tabular-nums">{task.context.scope}</span>
-          )}
-          {session && task.context?.playback_start_ms != null && (
-            <Link
-              className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
-              to={`/live/${session}`}
-              state={{
-                taskSession: session,
-                taskStart: task.context.playback_start_ms,
-                taskSequence: task.context.sequence ?? undefined,
-                livePanel: "逐字稿",
-              }}
-            >
-              <SquarePlay className="size-3.5" aria-hidden />
-              定位分片
-            </Link>
-          )}
+        <DetailPageHeader
+          actions={<TaskMoreDetailsButton />}
+          title={
+            session ? (
+              <Link
+                className="group/live inline-flex max-w-full items-center gap-1.5 rounded-sm text-accent underline decoration-accent/40 decoration-1 underline-offset-4 transition-colors hover:text-accent-hover hover:decoration-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                to={`/live/${session}`}
+                title="打开对应直播详情"
+              >
+                <span className="truncate">{heading}</span>
+                <ArrowUpRight
+                  aria-hidden
+                  className="size-[1.05em] shrink-0 transition-transform group-hover/live:-translate-y-0.5 group-hover/live:translate-x-0.5"
+                />
+              </Link>
+            ) : (
+              heading
+            )
+          }
+          avatar={
+            <TaskIcon kind={task.kind} stage={task.stage} platform={task.context?.platform} large />
+          }
+          showAvatarOnMobile
+          status={
+            <>
+              <TaskStatusBadge state={task.state} control={terminal ? "none" : task.control} />
+              <TaskIdentifier id={task.id} />
+              {task.context?.simulated === true && (
+                <Badge className="border-warning/35 text-warning">模拟结果</Badge>
+              )}
+            </>
+          }
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            {creatorName && (
+              <span className="truncate" title={creatorName}>
+                {creatorName}
+              </span>
+            )}
+            {liveTitle && (
+              <span className="truncate" title={task.kind}>
+                {taskKindTitle(task)}
+              </span>
+            )}
+            {task.context?.scope && (
+              <span className="min-w-0 tabular-nums">{task.context.scope}</span>
+            )}
+            {session && task.context?.playback_start_ms != null && (
+              <Link
+                className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                to={`/live/${session}`}
+                state={{
+                  taskSession: session,
+                  taskStart: task.context.playback_start_ms,
+                  taskSequence: task.context.sequence ?? undefined,
+                  livePanel: "逐字稿",
+                }}
+              >
+                <SquarePlay className="size-3.5" aria-hidden />
+                定位分片
+              </Link>
+            )}
+          </div>
+        </DetailPageHeader>
+        <RefreshWarning query={taskQuery} label="任务详情" />
+        <div className="relative">
+          <RefreshLine active={taskQuery.isRefetching} />
+          <TaskPanels task={task} />
         </div>
-      </DetailPageHeader>
-      <RefreshWarning query={taskQuery} label="任务详情" />
-      <div className="relative">
-        <RefreshLine active={taskQuery.isRefetching} />
-        <TaskPanels task={task} />
       </div>
-    </div>
+    </Dialog>
   );
 }

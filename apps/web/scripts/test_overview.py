@@ -113,7 +113,38 @@ def verify(
             "reason": None,
         }
     )
+    tasks = [
+        {
+            "id": key(130 + index),
+            "kind": "live.topics",
+            "stage": None,
+            "content_id": key(150),
+            "context": {
+                "content_title": "盘后复盘" if index == 0 else f"直播 {index}",
+                "creator_name": "海风说财经",
+                "platform": "douyin",
+            },
+            "state": "RUNNING" if index == 0 else "QUEUED",
+            "control": "none",
+            "reason": None,
+            "progress": 0.42 if index == 0 else None,
+            "attempt_no": 1,
+            "available_at": "2026-12-18T03:00:00Z",
+            "updated_at": "2026-12-18T03:02:00Z",
+            "revision": 1,
+            "result_version_ids": [],
+            "result_resource_url": None,
+            "missing_inputs": [],
+            "cancel_allowed": True,
+        }
+        for index in range(6)
+    ]
     api = {
+        "/api/v1/tasks": {
+            "items": tasks[:3],
+            "total_count": len(tasks),
+            "next_cursor": "next",
+        },
         "/api/v1/live-monitors": {"items": [] if empty else monitors},
         "/api/v1/live-sessions": {
             "items": [] if empty else active + history,
@@ -125,6 +156,13 @@ def verify(
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/auth-sessions/verification": None,
         **CONFIG_STATUS_API,
+        "/api/v1/external-services": {
+            **fixtures["externalServicesFixture"],
+            "budget": {
+                **fixtures["externalServicesFixture"]["budget"],
+                "month_spent": "21.17525165",
+            },
+        },
     }
 
     def intercept(route: Route) -> None:
@@ -149,6 +187,26 @@ def verify(
 
     context.route("**/*", intercept)
     page.goto(ORIGIN)
+    usage = page.get_by_role("region", name="本月调用费用")
+    expect(usage).to_be_visible()
+    expect(usage.get_by_text("¥21.17525165", exact=True)).to_be_visible()
+    expect(usage.get_by_text("按北京时间入账金额统计", exact=False)).to_be_visible()
+    expect(usage.get_by_role("link", name="查看明细")).to_have_attribute(
+        "href", "/settings/billing"
+    )
+    task_feed = page.get_by_role("region", name="任务动态")
+    expect(task_feed).to_be_visible()
+    expect(task_feed.get_by_text("6 项进行中", exact=True)).to_be_visible()
+    expect(task_feed.get_by_text("盘后复盘", exact=True)).to_be_visible()
+    expect(
+        task_feed.get_by_text("显示前 3 项，另有 3 项可在任务中心查看。")
+    ).to_be_visible()
+    expect(
+        task_feed.get_by_role("progressbar", name="实时主题时间轴进度")
+    ).to_have_attribute("aria-valuenow", "42")
+    expect(task_feed.get_by_role("link", name="查看全部")).to_have_attribute(
+        "href", "/tasks?state=active"
+    )
     feed = page.get_by_role("region", name="近期直播")
     expect(feed).to_be_visible()
     live = page.get_by_role("region", name="正在直播")
@@ -192,7 +250,7 @@ def verify(
         ).to_be_visible()
         expect(page.get_by_text("未开播账号")).to_have_count(0)
         expect(feed.get_by_text("海风说财经")).to_have_count(0)
-    for name in ["今日简报", "每日播报", "智能推荐", "任务动态", "关键指标"]:
+    for name in ["今日简报", "每日播报", "智能推荐", "关键指标"]:
         expect(page.get_by_role("region", name=name)).to_have_count(0)
     page.screenshot(
         path=bundle.parent / f"overview-{width}-{'empty' if empty else 'live'}.png"

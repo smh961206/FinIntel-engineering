@@ -15,6 +15,13 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from finintel.db.models import Task, TaskAttempt, TranscriptSegment
 from finintel.runtime.states import TASK_TERMINAL_STATES
+from finintel.task_stages import (
+    STAGE_LABELS,
+    STAGE_ORDER,
+    STAGE_SOURCE_KINDS,
+    task_stage,
+    task_stage_expr,
+)
 
 UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
 
@@ -52,14 +59,7 @@ def task_sequence_clause(sequence: int) -> ColumnElement[bool]:
     )
 
 
-LABELS = {
-    "live_segment.asr": "直播转写",
-    "live_segment.correct": "逐字稿校对",
-    "transcript.reading_layout": "语义分段",
-    "timeline.delta": "主题时间轴更新",
-    "live.topics": "实时主题时间轴",
-    "live.summary": "下播整场总结",
-}
+LABELS = STAGE_LABELS
 ISSUE_LIMIT = 8
 FAILED_STATES = ("FAILED", "PARTIAL_SUCCESS")
 SUCCESS_STATES = ("SUCCESS", "PARTIAL_SUCCESS")
@@ -107,16 +107,17 @@ def unfinished_text_task_clause() -> ColumnElement[bool]:
 def unrecovered_failure_clause() -> ColumnElement[bool]:
     """未恢复失败只包含尚未被同范围后续成功覆盖的 FAILED 任务。"""
     later = aliased(Task)
+    stage = task_stage_expr(Task)
     recovered = (
         select(later.id)
         .where(
             later.content_id == Task.content_id,
-            later.kind == Task.kind,
+            task_stage_expr(later) == stage,
             later.state.in_(SUCCESS_STATES),
             later.created_at > Task.created_at,
             or_(
                 later.input_manifest["scope_key"].astext == Task.input_manifest["scope_key"].astext,
-                Task.kind == "live.summary",
+                stage.in_(("live.summary", "live.final_timeline")),
             ),
         )
         .correlate(Task)
@@ -145,7 +146,7 @@ def _offset(ms: int) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}{fraction}"
 
 
-def _reason(value: str | None, state: str) -> str:
+def _reason_code(value: str | None, state: str) -> str:
     return value if value and re.fullmatch("[A-Z][A-Z0-9_]{1,63}", value) else state
 
 
@@ -190,7 +191,7 @@ def issue_from_task(
     return StageIssue(
         task_id=task_id,
         state=state,
-        reason=_reason(reason, state) if reason or state else None,
+        reason=_reason_code(reason, state) if reason or state else None,
         sequence=sequence,
         start_ms=start,
         end_ms=end,
@@ -199,15 +200,17 @@ def issue_from_task(
 
 
 def _recovered(
-    kind: str,
+    stage: str,
     created_at: datetime,
     scope_key: str | None,
     successes: list[tuple[str, datetime, str | None]],
 ) -> bool:
-    for success_kind, success_at, success_scope in successes:
-        if success_kind != kind or success_at <= created_at:
+    for success_stage, success_at, success_scope in successes:
+        if success_stage != stage or success_at <= created_at:
             continue
-        if kind == "live.summary" or (scope_key and success_scope == scope_key):
+        if stage in ("live.summary", "live.final_timeline") or (
+            scope_key and success_scope == scope_key
+        ):
             return True
     return False
 
@@ -232,7 +235,7 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
             attempts.c.n,
         )
         .outerjoin(attempts, Task.id == attempts.c.task_id)
-        .where(Task.content_id == content, Task.kind.in_(LABELS.keys()))
+        .where(Task.content_id == content, Task.kind.in_(STAGE_SOURCE_KINDS))
         .order_by(Task.updated_at.desc(), Task.id.desc())
     )
     rows = list(await db.execute(q))
@@ -247,18 +250,28 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
             ).where(TranscriptSegment.content_id == content)
         )
     }
-    successes = [
-        (kind, created, _scope_key(_mapping(manifest)))
-        for kind, state, _key, _updated, created, _reason, manifest, _count in rows
-        if state in SUCCESS_STATES
-    ]
+    return _summarize_stage_health(rows, segments)
+
+
+def _summarize_stage_health(
+    rows: Any, segments: dict[UUID, tuple[int, int, int]]
+) -> list[StageHealth]:
+    """按业务阶段聚合任务行；同场最终时间轴与整场总结分别统计。"""
+    successes: list[tuple[str, datetime, str | None]] = []
+    for kind, state, _key, _updated, created, _reason, manifest, _count in rows:
+        stage = task_stage(kind, manifest)
+        if state in SUCCESS_STATES and stage in LABELS:
+            successes.append((stage, created, _scope_key(_mapping(manifest))))
     stats: dict[str, StageHealth] = {}
     pending_issues: dict[str, list[StageIssue]] = {}
     for kind, state, key, updated, created, reason, manifest, count in rows:
-        if kind not in stats:
-            stats[kind] = StageHealth(
-                kind=kind,
-                stage=LABELS[kind],
+        stage = task_stage(kind, manifest)
+        if stage not in LABELS:
+            continue
+        if stage not in stats:
+            stats[stage] = StageHealth(
+                kind=stage,
+                stage=LABELS[stage],
                 pending=0,
                 running=0,
                 failures=0,
@@ -270,8 +283,8 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
                 last_task_id=key,
                 state=state,
             )
-            pending_issues[kind] = []
-        row = stats[kind]
+            pending_issues[stage] = []
+        row = stats[stage]
         if state == "RUNNING":
             row.running += 1
         elif state == "RETRY_WAITING" and reason == UNKNOWN_SIDE_EFFECT_REASON:
@@ -280,14 +293,14 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
             row.pending += 1
         elif state in FAILED_STATES:
             if not row.failures:
-                row.last_error = _reason(reason, state)
+                row.last_error = _reason_code(reason, state)
             row.failures += 1
             recovered = state != "FAILED" or _recovered(
-                kind, created, _scope_key(_mapping(manifest)), successes
+                stage, created, _scope_key(_mapping(manifest)), successes
             )
             if not recovered:
                 row.unrecovered_failures += 1
-                pending_issues[kind].append(
+                pending_issues[stage].append(
                     issue_from_task(
                         kind=kind,
                         task_id=key,
@@ -298,7 +311,7 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
                     )
                 )
         row.retries += max(0, (count or 0) - 1)
-    for kind, issues in pending_issues.items():
+    for stage, issues in pending_issues.items():
         issues.sort(key=lambda item: (item.sequence is None, item.sequence or 0, str(item.task_id)))
-        stats[kind].issues = issues[:ISSUE_LIMIT]
-    return [stats[k] for k in LABELS if k in stats]
+        stats[stage].issues = issues[:ISSUE_LIMIT]
+    return [stats[k] for k in STAGE_ORDER if k in stats]

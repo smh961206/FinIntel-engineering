@@ -3826,7 +3826,7 @@ paths:
       - name: kind
         in: query
         required: false
-        description: 精确匹配业务任务类型。
+        description: 精确匹配用户可见业务任务类型。直播处理支持六个阶段，最终时间轴和下播整场总结按任务输入提示词区分。
         schema:
           type: string
           minLength: 1
@@ -3834,7 +3834,7 @@ paths:
       - name: kinds
         in: query
         required: false
-        description: 逗号分隔的任务类型。与 kind 同时提供时取交集。
+        description: 逗号分隔的用户可见任务类型。与 kind 同时提供时取交集。
         schema:
           type: string
           minLength: 1
@@ -7468,7 +7468,7 @@ paths:
       parameters:
       - {name: date_from, in: query, schema: {type: string, format: date}}
       - {name: date_to, in: query, schema: {type: string, format: date}}
-      - {name: task_kind, in: query, schema: {type: string, maxLength: 512}, description: 单个任务类型，或逗号分隔的多个类型。任务中心分组筛选使用同一组类型。}
+      - {name: task_kind, in: query, schema: {type: string, maxLength: 512}, description: 单个用户可见任务类型，或逗号分隔的多个类型。与任务中心分组筛选使用同一套直播处理阶段。}
       - {name: provider, in: query, schema: {type: string, maxLength: 128}}
       - {name: state, in: query, schema: {type: string, enum: [reserved, submitted, unknown, settled, released]}}
       - {name: q, in: query, schema: {type: string, maxLength: 120}}
@@ -9124,7 +9124,9 @@ components:
       additionalProperties: false
       required: [kind, stage, pending, running, failures, unrecovered_failures, reconciling, retries, last_at, last_error, last_task_id, state, issues]
       properties:
-        kind: {type: string}
+        kind:
+          type: string
+          description: 业务阶段标识。直播处理固定为转写、校对、语义分段、实时主题时间轴、最终时间轴和下播整场总结。
         stage: {type: string}
         pending: {type: integer, minimum: 0}
         running: {type: integer, minimum: 0}
@@ -10105,6 +10107,9 @@ components:
           format: uuid
         kind:
           type: string
+        stage:
+          type: [string, 'null']
+          description: 用户可见业务任务类型。直播总结相关任务按输入提示词区分最终时间轴和下播整场总结；旧客户端可回退使用 kind。
         content_id:
           anyOf:
           - type: string
@@ -10218,6 +10223,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         kind: {type: string}
+        stage: {type: [string, 'null'], description: 用户可见业务任务类型。}
         state: {$ref: '#/components/schemas/Task/properties/state'}
         relation: {enum: [upstream, downstream, original, rerun]}
     TaskPrompt:
@@ -10822,6 +10828,9 @@ components:
         compiled_prompt: {type: [string, 'null']}
         task_id: {type: [string, 'null'], format: uuid}
         task_kind: {type: [string, 'null']}
+        task_stage:
+          type: [string, 'null']
+          description: 用户可见业务任务类型，直播处理与任务中心共用同一套阶段名称。
         content_title: {type: [string, 'null']}
         creator_name: {type: [string, 'null']}
       required: [id, task_code, provider, model, state, version_id, revision, created_at, finished_at, cost_cny, cost_unknown, compiled_prompt, task_id, task_kind, content_title, creator_name]
@@ -12398,6 +12407,9 @@ components:
           format: uuid
         task_kind:
           type: [string, 'null']
+        task_stage:
+          type: [string, 'null']
+          description: 用户可见业务任务类型，直播处理与任务中心共用同一套阶段名称。
         content_title:
           type: [string, 'null']
         creator_name:

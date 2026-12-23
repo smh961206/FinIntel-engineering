@@ -1,4 +1,59 @@
 version: '2.25'
+task_live_origin_info_234:
+  scope: ADR-234。任务列表的「来自直播」来源条补充本场直播标题、短编号、状态、平台、博主和开播时间；加载失败局部重试，保留未恢复失败、分片胶囊、返回直播与清除本场。
+  status: deployed_pending_live_acceptance
+  evidence: TasksPage.tsx 复用直播详情查询补全来源条；TasksPage.test.tsx 与 test_tasks_browser.py 同步增加直播信息夹具与断言，ui-ux 与 ADR-234 已更新。改动已纳入统一工作区提交并发布到 data/releases/workspace-fdfa185e-20261223。
+  checks:
+    - apps/web 下 pnpm lint、pnpm typecheck 退出 0；改动的 TypeScript 文件通过 Prettier 检查。
+    - TasksPage.test.tsx 全量 39 项通过，包含从直播处理进度带入场次和从逐字稿带入分片，断言标题、平台、博主、直播中状态、开播时间与短编号，原筛选和清除行为不变。
+    - 合成 Chrome 覆盖 1440、1280、1024、768、390、320：来源条信息、标签与操作无横向溢出，退出 0。目视核对 1440 与 320 截图，信息层级和换行正常。
+    - 统一部署门禁为 0 个受保护对象，未使用申明辉豁免。API、Worker、两个批处理 Worker、Scheduler 和 Web 已换到统一快照并健康；Collector、auth-egress、DB 实例与启动时间未变。API 健康返回 ok:m103_0002，39 个非 map 静态资源与发布包一致。
+  remaining: 已部署；无数据库迁移。登录后真实页面待用户刷新验收。回滚恢复来源条为仅显示短编号，并按统一部署前快照恢复各目标服务。
+task_more_details_drawer_233:
+  scope: ADR-233。任务详情「更多详情」由正文底部折叠区移到页头右侧按钮，点击后以右侧抽屉承载执行记录、执行时间线、调用明细、关联任务、模型与版本、技术详情六个分区；支持键盘切区和关闭恢复焦点，执行记录失败不自动弹出抽屉。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 9a713c4d 基于 7dc1e7c8 修改 TaskDetails.tsx、TasksPage.tsx、对应单测、合成浏览器脚本、ADR 与设计说明。该改动已合并进统一工作区提交，保留任务阶段、用量与费用改名、总览费用与任务动态及主工作区的嵌套详情改进；最终发布目录 data/releases/workspace-fdfa185e-20261223。
+  checks:
+    - apps/web 下 pnpm lint、pnpm typecheck 退出 0；TasksPage.test.tsx 39 项、TaskTrace.test.tsx 7 项通过。
+    - 合成 Chrome 覆盖 320、390、768、1024、1280、1440：页头右侧入口、右侧抽屉最大宽、窄屏遮罩、六标签、方向键切换、按需读取、横向溢出与 Escape 后焦点恢复均通过，退出 0。
+    - 目视核对 1440 与 320 截图，任务正文不再出现重复折叠入口，抽屉标题、说明、标签与内容分区正常。
+    - 部署前只读门禁为 0 个未结束直播、0 个直播监控、0 个未结束录制、0 个有效租约，未使用申明辉豁免。仅以 --no-deps --no-build --pull never --wait --wait-timeout 90 重建 web，退出 0；web 由 f8c61a566b31 换为 0342d2a03e6e，API、Worker、两个批处理 Worker、Collector、Scheduler、auth-egress、DB 的容器 ID、启动时间、重启次数均未变。发布后服务健康，API 健康返回 ok:m103_0002，39 个非 map 静态资源与 web-dist 逐字节一致。
+  remaining: 已随统一工作区快照部署到 Web，无数据库迁移。登录后真实页面待用户刷新验收。回滚前重新过门禁，恢复上一版 Web 目录并仅重建 web。
+prompt_governance_232:
+  scope: ADR-232，M1-04、M1-07、M3-01。正式业务提示词的业务写作规则随冻结版本维护；PT-003、PT-004、PT-010 新自包含版本不再接收宿主拼接的业务 requirements，旧版本继续显式兼容；JSON 决策与结构修复固定为宿主协议。
+  status: deployed_pending_real_evaluation
+  evidence: 提交 aa766181（analysis.py 输入清洗同时随 9a8a156c 纳入主线）。新增 prompt_governance.py 与 test_prompt_governance.py，模板清单为 1.4.0；PT-003 v1.2.0、PT-004 v1.2.0、PT-010 v1.2.6 源模板包含原由代码提供的分组、引用、连续区间和详述规则，business_rules_source=prompt 随版本变量冻结。PromptReview 新候选仅在完整接管规则时写入归属；新任务移除旧 requirements，缺少该冻结变量的历史版本保持原输入和回放摘要。
+  checks:
+    - backend 下 pytest 覆盖提示词治理、阶段、摘要、最终时间轴、分析重建、时间轴增量与窗口策略共 70 项通过，退出 0；其中验证新模板有效输入移除 requirements、旧输入保留、紧凑策略由模板选择及宿主协议固定。
+    - M301_PROMPT_TEST_DSN 指向一次性 PG17 的 tests/integration/test_prompt_admin.py 实际执行 2 项通过，退出 0；覆盖 28 个种子模板、草稿创建、预览、发布基线和回退不变，并验证缺少冻结归属的旧 PT-010 只在正文完整接管后写入 business_rules_source=prompt。
+    - Ruff 检查与格式检查、目标 8 个 Python 源文件 mypy 均退出 0；validate_ai_contracts.py 与 validate_runtime_contracts.py 退出 0，校验 26 个模板、来源模板自包含及版本号一致。
+    - 发布目录 data/releases/prompt-governance-aa766181-hatgqv6u。以线上 API 与 Worker 各自快照为基线仅叠加本次补丁，隔离导入通过；部署前、API 更新前、Worker 更新前和部署后的只读门禁均为无受保护对象，未使用申明辉豁免。更新时 RUNNING 任务 0、reserved/submitted 费用 0。
+    - 本任务仅重建 API 与 Worker：API 由 79dc2327322e 换为 f9f82d034f94，Worker 由当次基线换为 5e820f6da579，二者健康和重启次数 0；每一步仅目标服务变化，Collector、Scheduler、Web、auth-egress、DB 实例 ID 与启动时间未变。无数据库迁移，schema 仍为 m103_0002。并行任务随后将 Worker 替换为 c988b7417416（Pro 启用），其快照缺少 PT-003 批处理路径清洗；本任务再以该在线快照为基线、仅补回清洗并保存发布目录 data/releases/prompt-governance-worker-aa766181-8k3z8fcq，等待当时 RUNNING 任务和 reserved/submitted 费用自然清零后只重建 Worker 为 cab92f8eea20，健康且重启次数 0，部署后门禁无受保护对象，未使用豁免；API 仍为 f9f82d034f94，其余五个服务实例未变。
+    - 正式库仍发布 PT-003 r1、PT-004 r1、PT-010 r6 的旧 legacy 版本；创建未发布草稿 PT-003 r4（ec4ebf33-74a3-4ddf-beeb-4f40c2b2079d）、PT-004 r3（7be0d1fd-75ad-4578-a2a8-dff6405e814f）、PT-010 r9（21785ecf-28e8-4906-9032-e8ae697bb78e），均冻结 business_rules_source=prompt。
+  remaining: 当前 Worker cab92f8eea20 已含 PT-003/PT-004/PT-010 的 template-owned 输入清洗，但三份草稿尚未做真实模型 A/B，需用户明确授权具体已结束场次及费用上限后再发起；未人工确认，不发布，不能把离线契约和 Fake 单测当作真实质量通过。已发布旧版本继续使用兼容路径；回退旧 Worker 前须保持旧模板或保留支持 business_rules_source 的 Worker。
+  rollback: 无数据库迁移。恢复 data/releases/prompt-governance-aa766181-hatgqv6u/api.prior.json 与 worker.prior.json 所列原挂载，按门禁分别仅重建 API、Worker；草稿保留不发布。若新自包含版本已发布，必须先恢复兼容的已发布模板或保留支持 business_rules_source 的 Worker。历史任务、输入摘要、账本和已发布产物不改写。
+overview_tasks_229:
+  scope: ADR-229。总览在费用卡后通栏展示「任务动态」，读取任务中心进行中状态组的前 5 项，显示总数、剩余数量、关联内容、类型、博主、状态、进度与详情入口；任务中心查看全部进入进行中筛选。
+  status: deployed_pending_live_acceptance
+  evidence: 工作区新增 OverviewTasksPanel.tsx，调整 OverviewPage.tsx、App.test.tsx、总览合成浏览器夹具、设计说明并新增 ADR-229。用户反馈初稿宽屏并排的两张卡高度失衡后，改为上下通栏。发布目录 data/releases/web-overview-7dc1e7c8-20261223/web-dist；基于线上 Web 7dc1e7c8 增量构建，未带入并行未提交源码。
+  checks:
+    - apps/web 下 pnpm lint、pnpm typecheck 退出 0；本次 TypeScript 文件已用 Prettier 格式化，Ruff check 本次浏览器脚本通过。
+    - App.test.tsx 定向 3 项通过，覆盖任务前 5 项截取与第 6 项不显示、7 项总数与剩余 2 项、42% 进度、任务详情链接、查看全部进入 /tasks?state=active，以及费用卡和默认总览。
+    - 最终构建在合成 Chrome 中运行：test_overview.py 覆盖 320、390、768、1440 的直播与空态共 8 场景通过，退出 0；test_web_optimizations.py 退出 0，errors 为空。目视核对 1440、390、320 截图，通栏卡片边缘对齐且无横向溢出。
+    - 曾运行全量 App.test；并行工作区负载下若干既有 1 秒首屏或日历懒加载用例超时，本次定向用例单独通过。未将当次整套 App.test 记为通过。
+    - 部署前只读门禁为 0 个未结束直播、0 个直播监控、0 个未结束录制、0 个有效租约，未使用申明辉豁免。仅以 --no-deps --no-build --pull never --wait --wait-timeout 90 重建 web，退出 0；web 由 fedfc6c91c22 换为 b079349a191d，其他六个常驻容器 ID、启动时间、重启次数均未变。发布后七个常驻服务健康，API 健康返回 ok:m103_0002，39 个非 map 静态资源与 web-dist 逐字节一致。
+  remaining: 仅 Web 展示改动，无数据库迁移、API、Worker 或 Collector 变更。登录后真实页面待用户刷新验收；回滚先重新过门禁，再将 web.json 恢复到 data/releases/web-7dc1e7c8/web-dist 并仅重建 web。
+correction_noop_231:
+  scope: ADR-231，M1-03。未启用自动采纳的实时校对改为本地保留原稿并完成任务，不调用 PT-025；启用自动采纳与人工重校对仍调用模型。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 eaff670b。发布目录 data/releases/live-cost-eaff670b，隔离快照为提交树。仅重建 Worker，实例由 6fe210e66a0e 换为 d9757c72062b，健康且重启次数 0；API、Web、Collector、Scheduler、auth-egress、DB 实例 ID、启动时间与健康状态未变。线上 FININTEL_CORRECTION_PILOT.auto_apply=false 已核对。
+  checks:
+    - backend/.venv/bin/ruff check、ruff format --check 与 mypy 覆盖 real_correction.py、correction.py、live_reprocess.py 和对应集成测试，退出 0。
+    - pytest 覆盖 test_real_correction.py、test_correction_inputs.py、test_live_maintenance.py、test_live_reading_schedule.py、test_live_policy.py、test_live_closeout.py，共 48 项通过，退出 0。
+    - FININTEL_M004_TARGET='tests/integration/test_real_correction_pipeline.py::test_local_noop_without_auto_apply' bash scripts/test_m0_04.sh 在一次性 PG17 上 1 项通过，验证两次实时校对没有外部模型请求、发布 system 本地直通版本且人工重校对仍调用模型一次。
+    - FININTEL_M004_TARGET='tests/integration/test_real_correction_pipeline.py::test_real_correction_pipeline tests/integration/test_real_correction_pipeline.py::test_account_live_pipeline' bash scripts/test_m0_04.sh 在一次性 PG17 上 2 项通过，保留 auto_apply=true 与长期账号链路的原有行为。
+    - 发布前与部署后只读录制门禁均为无受保护对象，未使用申明辉豁免；无 RUNNING 任务，数据库版本仍为 m103_0002。隔离导入与容器内断言确认加载 eaff670b：实时窗口为 180000～300000 毫秒、最多 50 个锚点，真实校对处理器包含未启用自动采纳的本地直通分支，容器挂载为 data/releases/live-cost-eaff670b/snapshot。
+  remaining: 本次只更新 Worker，无迁移、未重写历史版本或费用账本。线上须在下一场自然直播核对 PT-025 任务成功、accepted_edits=0、无新增 AgentRun/费用。若以后要展示未采纳候选，需另行恢复外部调用或设计批量请求；回滚使用 data/releases/live-cost-eaff670b/worker.prior.json 只恢复旧 Worker 挂载。
 summary_latency_cost_review_20261223:
   scope: 用户要求缩短下播总结等待并节省费用，同时保持现有总结内容、引用核验和阅读体验。
   status: in_progress
@@ -13,36 +68,37 @@ summary_latency_cost_review_20261223:
     - 保持历史报告、引用回查、冻结版本与预算等待不变；不采用低质量摘录替代或关闭付费核验。
 live_task_stages_230:
   scope: ADR-230。直播处理按提示词工程五个模板加直播转写统一为六类任务：直播转写、逐字稿校对、语义分段、实时主题时间轴、最终时间轴、下播整场总结；处理进度、任务中心、任务详情、提示词执行日志和调用记录共用阶段名称与筛选。
-  status: implemented_pending_deploy
-  evidence: 工作区新增 task_stages 归类模块和测试，修改后端任务、账单、追踪与进度接口，更新 OpenAPI 及生成的 TS 类型，重构处理进度弹窗和紧凑覆盖率卡片；新增 ADR-230。未提交、未部署，真实直播页面未验收。
+  status: deployed_pending_live_acceptance
+  evidence: 发布目录 data/releases/task-stages-230-20261223，隔离 API 快照以前正式 API 的 workspace-b88d919b 为基线叠加本次九个后端文件与 OpenAPI；Web 以当前正式界面源码 final-src 为基线叠加本次前端文件后独立构建。仅重建 API 与 Web：API 由 79dc2327322e 换为 83a194341deb，Web 由 b079349a191d 换为 f8c61a566b31，均 healthy、重启次数 0。Collector、DB、Scheduler、auth-egress 实例未变；期间 Worker 由并行任务另行更新，本次未操作 Worker 或 Collector。
   checks:
     - backend Ruff、格式与 mypy 覆盖 task_stages.py、live_health.py、runtime/service.py、runtime/models.py、ai/prompt_admin.py、ai/service_admin.py、runtime/task_trace.py、trace_models.py、timeline/progress.py 及对应测试，退出 0。
     - pytest 覆盖 test_task_stages.py、test_live_health.py、test_search_filters.py、test_live_closeout.py、test_final_timeline_page.py、test_final_timeline_rebuild.py、test_task_context.py、test_recording_read.py、test_timeline_delta.py、test_progress_gaps.py，共 119 项通过；test_openapi_contract.py 6 项通过。
     - scripts/validate_openapi_official.py 与 scripts/validate_runtime_contracts.py 退出 0。一次性 PG17 的 tests/integration/test_external_service_admin.py 1 项通过，确认 task_stage 字段输出与既有调用筛选未回归。
-    - apps/web 下改动文件 ESLint 与 Prettier 通过；vitest 的 TasksPage 与 taskStagePresentation 共 40 项、BillingPage 2 项、LivePage 处理进度 6 项通过。全量 typecheck 受并行未提交 App.test.tsx 既有类型错误影响，本项修改文件未出现在错误中。
-    - 验证覆盖六阶段顺序、PT-004 最终时间轴与 PT-010 下播整场总结分离、跨阶段失败不互相恢复、总结状态并入同一卡片、失败分片默认三条可展开收起。以上为合成数据与离线测试，不代表登录后实页视觉验收。
-  remaining: 未部署 API 或 Web，无数据库迁移；历史任务 kind、幂等键、账单与已发布结果未改写。部署前需重新检查录制保护门禁并只更新受影响服务；登录后需实页核验 840px 宽弹窗、390/320px 窄屏、浅色/深色及自动刷新。回滚恢复前后端文件即可，新字段为可空只读兼容字段。
+    - apps/web 下全量 pnpm lint、改动文件 Prettier、全量 pnpm typecheck 与临时 Vite 构建通过；vitest 的 TasksPage 与 taskStagePresentation 共 40 项、BillingPage 2 项、LivePage 处理进度 6 项通过。
+    - 用本机无头 Chrome 沙箱加载临时构建的合成直播页，核对 1440×1000 浅色、390×844 窄屏、1190×900 深色：弹窗无横向溢出，处理概况、紧凑覆盖率、六阶段卡片、失败分片展开收起与总结状态链接正常；目视确认窄屏总结详情链接换行右对齐。以上为合成数据，不代表登录后正式实页或真实直播验收。
+    - API 与 Web 更新前、更新后只读门禁均为 protected=0、exempt=0、blocked=0，未使用申明辉豁免；发布后最终复核运行中任务 0。API 健康接口返回 status ok、schema ok:m103_0002；容器内归类函数校验 PT-004/PT-010 和 PT-010 的 live.analysis 归类通过。Web 入口 SHA-256 aa3e9beb2c32…，38 个非 map 资源和首页、任务、用量与费用、密钥与服务入口逐字节回读一致。
+  remaining: 已部署 API 与 Web，无数据库迁移；登录后正式页面尚待用户核验处理进度弹窗、六阶段名称、任务中心与调用记录同步及自动刷新。历史任务 kind、幂等键、账单与已发布结果未改写。回滚先复核录制门禁：API 按 data/releases/task-stages-230-20261223/api.prior.json 恢复 workspace-b88d919b 挂载，Web 按 web.prior.json 恢复 web-overview-7dc1e7c8-20261223/web-dist 挂载；新字段为可空只读兼容字段。
 billing_usage_overview_225:
   scope: ADR-225。系统设置内的「调用账单」改称「用量与费用」，总览新增本月调用费用卡片并进入现有 `/settings/billing` 明细页；不调整导航层级、费用口径或 API。
-  status: implemented_pending_deploy
-  evidence: 工作区已修改 Web 文案、总览卡片、相关测试、设计说明并新增 ADR-225。未提交、未部署，生产费用展示未核验。
+  status: deployed_pending_live_acceptance
+  evidence: 已修改 Web 文案、总览卡片、相关测试、设计说明并新增 ADR-225，随 ADR-229 发布到 data/releases/web-overview-7dc1e7c8-20261223/web-dist。线上仅重建 web，其他服务未动。
   checks:
     - apps/web 下 pnpm lint、pnpm typecheck 退出 0；本次 TypeScript 文件 Prettier 检查通过，Ruff 检查本次浏览器脚本通过。
     - App.test.tsx 37 项、BillingPage.test.tsx 2 项通过；SettingsPage、ExternalServicesPage、TasksPage 测试通过。覆盖本月金额与口径说明、明细链接、进入设置分区后的选中态和原账单筛选分页。
     - 合成 Chrome 的 live_ai_browser、loading_browser、control_styles、tasks_browser、task_detail_browser、glossary_browser、external_services_browser、read_feedback、web_optimizations、date_range、prompts_browser 通过；修正总览夹具覆盖顺序后，test_overview.py 在 320、390、768、1440 的直播与空态共 8 场景通过，退出 0。目视核对 1440、390、320 截图，无横向溢出。
     - 当次全量 Vitest 为 470 项通过、6 项失败，失败都在并行在途的 LiveWorkbench 与 transcriptGroups 文件，本项未修改这些文件；未将全量套件记为通过。
-  remaining: 仅 Web 改动，无数据库迁移、API、Worker 或 Collector 变更。尚未提交或部署，登录后实页验收未做；回滚恢复原文案并移除总览卡片即可。
+  remaining: 仅 Web 改动，无数据库迁移、API、Worker 或 Collector 变更。登录后实页验收未做；回滚先重新过门禁，再恢复 data/releases/web-7dc1e7c8/web-dist 并仅重建 web。
 timeline_live_pacing_226:
   scope: ADR-226，M1-04、M1-07。实时主题时间轴改为同一连续分部累计 3～5 分钟再更新，直播中不足 3 分钟等待，下播允许短尾窗，单窗最多 50 个锚点；最终时间轴按约 3～5 分钟体量的大主题归并，断流分组内也允许拆成多个大主题；PT-003、PT-004 提示词升至 v1.1.0。
-  status: implemented_pending_deploy
-  evidence: 提交 d5212f91 修改 backend/src/finintel/timeline/live_window.py、transcript_final.py、prompts/tasks/pt-003.md、pt-004.md、prompts/manifest.yaml，并新增 backend/tests/test_live_window_policy.py 与 ADR-226。未部署，生产提示词版本未被改写。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 d5212f91 修改 backend/src/finintel/timeline/live_window.py、transcript_final.py、prompts/tasks/pt-003.md、pt-004.md、prompts/manifest.yaml，并新增 backend/tests/test_live_window_policy.py 与 ADR-226。已随 data/releases/live-cost-eaff670b 快照只更新 Worker，现网 Worker d9757c72062b 健康且重启次数 0；API、Web、Collector、Scheduler、auth-egress、DB 实例未变。提示词中心已发布版本仍为 PT-003/PT-004 修订 1，未被自动改写。
   checks:
     - backend/.venv/bin/ruff check 与 ruff format --check 覆盖 live_window.py、transcript_final.py、test_live_window_policy.py、test_final_timeline_page.py、tests/integration/test_timeline_trigger.py，退出 0；mypy 覆盖 live_window.py 与 transcript_final.py，退出 0。
     - backend/.venv/bin/python -m pytest -q --tb=short 覆盖 test_live_window_policy.py、test_final_timeline_page.py、test_final_timeline_rebuild.py、test_analysis_review.py、test_ai_prompts.py、test_summary_stages.py、test_transcript_prompt_examples.py、test_timeline_delta.py、test_timeline_trigger_inputs.py、test_window_inputs.py、test_chapter_recovery.py、test_timeline_excerpt_recovery.py，59 项通过，退出 0。
     - backend/.venv/bin/python scripts/validate_ai_contracts.py 与 scripts/validate_runtime_contracts.py 退出 0；离线语义样本仅做 Schema 检查，不代表真实模型质量。
     - FININTEL_M004_TARGET='tests/integration/test_timeline.py tests/integration/test_timeline_trigger.py tests/integration/test_local_transcript.py' bash scripts/test_m0_04.sh 在一次性 PG17 上 2 项通过、1 项跳过（需要本地授权样本），退出 0。
     - FININTEL_M004_TARGET='tests/integration/test_transcript_final.py tests/integration/test_analysis_pipeline.py::test_analysis_pipeline tests/integration/test_analysis_pipeline.py::test_resume_truncated_summary' bash scripts/test_m0_04.sh 在一次性 PG17 上 4 项通过，退出 0。
-  remaining: 未更新生产 Worker、未发布 PT-003/PT-004 新提示词版本，未做真实模型对 3～5 分钟窗口与大主题归并的质量、费用和时延评测。启用前须重新检查录制保护门禁，并按提示词评审与授权流程发布；跨页的同一主线仍会在 32 行分页边界分别成条。
+  remaining: Worker 已加载 3～5 分钟取窗和最终时间轴宿主大主题分组要求，但 PT-003/PT-004 新提示词正文 v1.1.0 尚未在提示词中心发布；按 ADR-190 仍需真实 A/B、场次范围与费用授权后发布。真实模型对长窗口与大主题归并的质量、费用和时延待下一场验收；跨页同一主线仍会在 32 行分页边界分别成条。回滚使用 data/releases/live-cost-eaff670b/worker.prior.json 恢复 Worker 挂载。
 pt010_detail_depth_227:
   scope: ADR-227。用户反馈直播总结的编号详述每节只有一句、内容过少。PT-010 源模板升级为 v1.2.5；旧正式已发布模板的 Worker 运行时兜底也要求常规详述展开过程、依据与条件。
   status: deployed_pending_live_acceptance
@@ -7749,6 +7805,24 @@ tasks:
     entry_gate: M1-02 passed 后按 ADR-168 安排 P1，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
+    pro_unavailable_display:
+      status: mock_only
+      scope: 提示词工程模型设置区分模型偏好与已登记的实际路由。运行场景的 DeepSeek Pro 未接入时标注「待接入」并禁止新选，明确自动任务或条件升级实际继续使用 Flash；规划场景仍可预设 Pro。不改发布策略、运行准入或计费。
+      evidence: [apps/web/src/pages/settings/SceneRoutes.tsx, apps/web/src/pages/settings/SceneRoutes.test.tsx, apps/web/src/pages/PromptsPage.test.tsx]
+      checks:
+        - pnpm exec vitest run --maxWorkers=1 src/pages/settings/SceneRoutes.test.tsx src/pages/PromptsPage.test.tsx 通过 13 项；单独运行 ExternalServicesPage.test.tsx 通过 3 项，退出码均为 0。覆盖 Pro 未接入、已接入、规划场景预设、条件升级回退及模型设置保存。
+        - pnpm exec tsc --noEmit、定向 ESLint --max-warnings 0 和 Prettier --check 均退出 0。
+      deployment: 2026-12-23 14:24（北京时间）。从最新线上总览包的 source map 恢复精确源码，隔离重建与线上 39 个非 source map 文件逐字节一致，仅叠加本次 SceneRoutes.tsx 修复，保留任务详情与总览改动。产物 data/releases/pro-ui-20261223/web-dist，38 个静态资源、根入口及 SPA 路径回读一致，入口 SHA-256 90bdf1c4e56290d7435748999d8005f6fc0fe44c5db2c39373d380639e4fe4c7；旧入口摘要 d897f17c9affebb528e06186629c807bacb98b6c5f62ec9806cd6aec3d7e8143。发布前后门禁 total/exempt/protected_nonexempt 均为 0/0/0，七个容器实例 ID、启动时间与重启次数未变，未重启 Collector。回退恢复 data/releases/pro-ui-20261223/previous.html，旧资源保留。
+      remaining: 仅 Web 展示与交互，未做已登录浏览器目视验收、未调用真实供应商、无迁移。后续并行 task-stages 构建仍包含本次回退提示与禁用逻辑；Pro 真实启用见下一条。
+    pro_enabled_official_price:
+      status: in_progress
+      scope: M1-06、ADR-164。按用户确认的 DeepSeek 官方 Pro 高峰、缓存未命中上限口径开通：输入 9 元、输出 27 元每百万 Token，币种 CNY，模型 deepseek-v4-pro，价目版本 deepseek-official-pro-20261223-peak。复用既有共享凭据，不新增或读取明文密钥。
+      evidence: [data/releases/pro-enable-20261223/deployed.json, data/releases/pro-enable-20261223/settings.prior.txt, data/releases/pro-enable-20261223/providers.prior.txt]
+      checks:
+        - 官方文档当前列明 V4 Pro 高峰缓存未命中输入 9 元、输出 27 元每百万 Token；FinIntel 只有单一输入/输出单价，沿用 Flash 的 peak_uncached_upper_bound 保守口径，空闲时段及缓存命中时本地记账可能高于实际账单。
+        - 通过正式 publish_runtime 发布 deepseek.pro v1，审计与版本保存正常。仅重建 Worker，FININTEL_PRO_AUTHORIZED 由 false 改为 true，其余 Worker 环境变量键值不变，其余六个服务实例不变。
+        - Worker c988b7417416 健康、重启 0；deepseek.pro published=1、loaded=1，provider_configs 中 deepseek-v4-pro active=true，价目版本与 9/27 一致。发布前后门禁 total/exempt/protected_nonexempt 均 0/0/0。
+      remaining: 验证时 Pro 已加载登记但尚无真实 Pro AgentRun 完成或供应商结算证据；首次自然任务或另行明确授权的付费验收待补。未验证逐时峰谷、缓存命中拆分或实际账单对账，无数据库迁移。回退参考 data/releases/pro-enable-20261223/worker-pro.yaml 与 deployed.json，先复查录制门禁。
     usage_history_182:
       status: mock_only
       scope: ADR-182、AT-015、UI-014。长期 Worker 去除校对、语义分段、主题与总结三组单场次数限制。真实服务记录独立接口按调用时间及 ID 倒序分页，支持北京时间日期、任务类型、供应商、结算状态、关键词。

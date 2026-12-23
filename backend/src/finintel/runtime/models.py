@@ -250,6 +250,7 @@ class TaskDTO(BaseModel):
 
     id: uuid.UUID
     kind: str
+    stage: str | None = None
     content_id: uuid.UUID | None
     context: TaskContext | None = None
     state: TaskState

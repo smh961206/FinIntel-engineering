@@ -19,6 +19,7 @@ from finintel.db.models import (
     VersionCitation,
 )
 from finintel.live_policy import authorized_session
+from finintel.task_stages import STAGE_LABELS, task_stage
 
 from .coverage import _duration, _merge, _subtract
 from .partial_report import WAIT
@@ -92,18 +93,19 @@ async def closeout_wait(
     now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
     if now < live.ended_at + WAIT:
         return
-    stages = {
-        "live_segment.asr": "直播转写",
-        "live_segment.correct": "逐字稿校对",
-        "transcript.reading_layout": "语义分段",
-        "live.summary": "下播整场总结",
-    }
+    waiting_kinds = (
+        "live_segment.asr",
+        "live_segment.correct",
+        "transcript.reading_layout",
+        "live.analysis",
+        "live.summary",
+    )
     blocked = (
         await db.execute(
-            select(Task.id, Task.kind, Task.control_reason)
+            select(Task.id, Task.kind, Task.control_reason, Task.input_manifest)
             .where(
                 Task.content_id == content,
-                Task.kind.in_(stages.keys()),
+                Task.kind.in_(waiting_kinds),
                 (Task.state == "RUNNING")
                 & select(TaskAttempt.id)
                 .where(
@@ -120,7 +122,8 @@ async def closeout_wait(
     if blocked:
         view.task_id = blocked[0]
         view.summary_state = "WAITING"
-        view.summary_message = stages[blocked[1]] + "任务租约已过期，正在等待恢复检查。"
+        label = STAGE_LABELS.get(task_stage(blocked[1], blocked[3]), blocked[1])
+        view.summary_message = label + "任务租约已过期，正在等待恢复检查。"
     elif await db.scalar(
         select(RecordingRun.id)
         .where(
