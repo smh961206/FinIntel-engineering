@@ -483,7 +483,7 @@ def build_prompt_admin_router(
     @router.get("/prompts", operation_id="listPrompts")
     async def list_templates(limit: Limit = 50, cursor: str | None = None) -> TemplatePage:
         async with database.session() as db:
-            query = template_query()
+            query = template_query().where(PromptTemplate.code != "PT-004")
             if cursor:
                 query = query.where(PromptTemplate.code > cursor)
             rows = list(

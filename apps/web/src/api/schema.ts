@@ -3130,7 +3130,7 @@ export interface components {
          *     }
          */
         LiveStageHealth: {
-            /** @description 业务阶段标识。直播处理固定为转写、校对、语义分段、实时主题时间轴、最终时间轴和下播整场总结。 */
+            /** @description 业务阶段标识。直播处理固定为转写、校对、语义分段、实时主题时间轴和下播整场总结。 */
             kind: string;
             stage: string;
             pending: number;
@@ -3520,7 +3520,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: string;
-            /** @description 用户可见业务任务类型。直播总结相关任务按输入提示词区分最终时间轴和下播整场总结；旧客户端可回退使用 kind。 */
+            /** @description 用户可见业务任务类型。直播处理显示转写、校对、语义分段、实时主题时间轴和下播整场总结；旧客户端可回退使用 kind。 */
             stage?: string | null;
             content_id: string | null;
             /** @description 任务中心只读业务上下文。由关联内容、直播场次及允许展示的任务输入字段组成，历史或非查询响应可缺省。 */
@@ -7521,7 +7521,7 @@ export interface operations {
     listTasks: {
         parameters: {
             query?: {
-                /** @description 精确匹配用户可见业务任务类型。直播处理支持六个阶段，最终时间轴和下播整场总结按任务输入提示词区分。 */
+                /** @description 精确匹配用户可见业务任务类型。直播处理支持转写、校对、语义分段、实时主题时间轴和下播整场总结五个阶段。 */
                 kind?: string;
                 /** @description 逗号分隔的用户可见任务类型。与 kind 同时提供时取交集。 */
                 kinds?: string;

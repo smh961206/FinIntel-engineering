@@ -2212,14 +2212,13 @@ it("本场任务处理中时处理进度按钮显示加载，卡片随新任务�
   expect(updated.getByText("逐字稿校对成功")).toBeVisible();
 }, 15000);
 
-it("处理进度按六个业务阶段展示最终时间轴与下播整场总结，总结状态归入同一张卡片", async () => {
+it("处理进度展示五个活跃阶段并由下播整场总结承载总结状态", async () => {
   const user = userEvent.setup();
   const labels: Record<string, string> = {
     "live_segment.asr": "直播转写",
     "live_segment.correct": "逐字稿校对",
     "transcript.reading_layout": "语义分段",
     "live.topics": "实时主题时间轴",
-    "live.final_timeline": "最终时间轴",
     "live.summary": "下播整场总结",
   };
   const rows = Object.entries(labels).map(([kind, stage]) => ({
@@ -2269,12 +2268,6 @@ it("处理进度按六个业务阶段展示最终时间轴与下播整场总结�
   ).toEqual(Object.values(labels));
   expect(modal.getAllByText("下播整场总结")).toHaveLength(1);
   expect(modal.getByText("整场总结已生成。")).toBeVisible();
-  const finalCard = modal.getByText("最终时间轴").closest("li");
-  if (!finalCard) throw new Error("缺少最终时间轴卡片");
-  expect(within(finalCard).getByRole("link", { name: "查看任务" })).toHaveAttribute(
-    "href",
-    "/tasks/" + first.id,
-  );
   expect(modal.getByRole("link", { name: "查看整场处理任务" })).toHaveAttribute(
     "href",
     "/tasks/" + first.id,

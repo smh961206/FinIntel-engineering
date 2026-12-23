@@ -79,10 +79,9 @@ const integrations = {
 } as const;
 const groups: PromptTemplate["integration"][] = ["pilot", "offline"];
 // M3-00 只展示业务流程调用的任务。离线登记还包括校验和 Fake 示例。
-const businessTemplates = new Set(["PT-025", "PT-026", "PT-003", "PT-004", "PT-010"]);
+const businessTemplates = new Set(["PT-025", "PT-026", "PT-003", "PT-010"]);
 const livePurpose: Record<string, string> = {
   "PT-003": "直播中按新增逐字稿更新主题和时间位置。",
-  "PT-004": "下播后按时间顺序重建最终时间轴。",
   "PT-010": "下播后按主题归纳整场观点、例子和互动，独立于时间轴。",
 };
 const releaseNotice =

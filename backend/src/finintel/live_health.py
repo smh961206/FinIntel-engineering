@@ -263,50 +263,7 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
             ).where(TranscriptSegment.content_id == content)
         )
     }
-    summarized = _summarize_stage_health(rows, segments)
-    outer = (
-        await db.execute(
-            select(Task.id, Task.state, Task.updated_at, Task.result_manifest)
-            .where(
-                Task.content_id == content,
-                Task.kind == "live.summary",
-                Task.input_manifest["semantic_inputs"]["orchestrate"].astext
-                == "whole-session-parallel-v1",
-            )
-            .order_by(Task.updated_at.desc(), Task.id.desc())
-            .limit(1)
-        )
-    ).first()
-    if outer and not any(row.kind == "live.final_timeline" for row in summarized):
-        task_id, state, updated, result = outer
-        workflow = ((result or {}).get("workflows") or {}).get("whole-session-parallel-v1") or {}
-        steps = workflow.get("steps") or {}
-        published = "timeline.publish" in steps
-        if published:
-            state, running, pending, failures = "SUCCESS", 0, 0, 0
-        elif state == "RUNNING":
-            running, pending, failures = 1, 0, 0
-        elif state in TASK_TERMINAL_STATES:
-            running, pending, failures = 0, 0, 1
-        else:
-            running, pending, failures = 0, 1, 0
-        summarized.append(
-            StageHealth(
-                kind="live.final_timeline",
-                stage=LABELS["live.final_timeline"],
-                pending=pending,
-                running=running,
-                failures=failures,
-                unrecovered_failures=failures,
-                retries=0,
-                last_at=updated,
-                last_error="ANALYSIS_FAILED" if failures else None,
-                last_task_id=task_id,
-                state=state,
-            )
-        )
-        summarized.sort(key=lambda row: STAGE_ORDER.index(row.kind))
-    return summarized
+    return _summarize_stage_health(rows, segments)
 
 
 def _summarize_stage_health(

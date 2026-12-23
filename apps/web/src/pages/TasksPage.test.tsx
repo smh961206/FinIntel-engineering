@@ -1211,33 +1211,18 @@ it("从逐字稿带入本场分片筛选", async () => {
   expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId);
 });
 
-it("任务中心按业务阶段显示最终时间轴，并发送同一套六类阶段筛选", async () => {
+it("任务中心不再提供最终时间轴筛选项", async () => {
   const user = userEvent.setup();
   const requests: URLSearchParams[] = [];
-  const finalTask = {
-    ...taskFixture,
-    kind: "live.summary",
-    stage: "live.final_timeline",
-    state: "SUCCESS",
-    context: {
-      content_title: "直播复盘",
-      creator_name: "海风",
-      scope: "重建窗口 #0",
-    },
-  };
   server.use(
     http.get("*/api/v1/tasks", ({ request }) => {
       requests.push(new URL(request.url).searchParams);
-      return HttpResponse.json({ items: [finalTask], total_count: 1, next_cursor: null });
+      return HttpResponse.json({ items: [taskFixture], total_count: 1, next_cursor: null });
     }),
   );
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
-  expect(await list.findByText("最终时间轴 · 海风")).toBeVisible();
-  expect(list.queryByText("下播整场总结 · 海风")).toBeNull();
-  await user.selectOptions(list.getByLabelText("任务类型筛选"), "live.final_timeline");
-  await waitFor(() => expect(requests.at(-1)?.get("kind")).toBe("live.final_timeline"));
   await user.selectOptions(list.getByLabelText("任务类型筛选"), "live");
   await waitFor(() =>
     expect((requests.at(-1)?.get("kinds") ?? "").split(",")).toEqual(taskKindsForFilter("live")),
@@ -1247,7 +1232,6 @@ it("任务中心按业务阶段显示最终时间轴，并发送同一套六类�
     "live_segment.correct",
     "transcript.reading_layout",
     "live.topics",
-    "live.final_timeline",
     "live.summary",
   ]);
 });

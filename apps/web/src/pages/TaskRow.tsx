@@ -84,7 +84,7 @@ export function TaskIcon({
   const Icon =
     type === "live_segment.asr"
       ? AudioLines
-      : type === "live.topics" || type === "live.final_timeline"
+      : type === "live.topics"
         ? ListTree
         : type === "live.summary" ||
             type.startsWith("live_segment.") ||

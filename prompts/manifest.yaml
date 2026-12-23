@@ -53,8 +53,8 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-004
-  integration: pilot
-  name: 最终时间轴
+  integration: planned
+  name: 历史最终时间轴（已停用）
   version: 1.2.1
   business_rules_source: prompt
   path: prompts/tasks/pt-004.md

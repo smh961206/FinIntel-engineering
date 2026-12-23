@@ -85,17 +85,10 @@ workflows:
       join: terminal_available
       scope: bounded_segment_join
       on_failure: block
-    - id: final_timeline
-      queue: batch_analysis
-      requires:
-      - coverage_barrier
-      join: success
-      scope: once
-      on_failure: partial
     - id: reconcile_claims_views
       queue: batch_analysis
       requires:
-      - final_timeline
+      - coverage_barrier
       join: success
       scope: once
       on_failure: partial
@@ -110,7 +103,6 @@ workflows:
       queue: batch_analysis
       requires:
       - coverage_barrier
-      - final_timeline
       - reconcile_claims_views
       - event_match
       join: terminal_available
@@ -218,17 +210,10 @@ workflows:
       join: terminal_available
       scope: bounded_segment_join
       on_failure: block
-    - id: final_timeline
-      queue: batch_analysis
-      requires:
-      - coverage_barrier
-      join: success
-      scope: once
-      on_failure: partial
     - id: extract_claims_views
       queue: batch_analysis
       requires:
-      - final_timeline
+      - coverage_barrier
       join: success
       scope: once
       on_failure: partial

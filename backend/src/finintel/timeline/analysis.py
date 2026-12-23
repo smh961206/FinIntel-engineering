@@ -48,7 +48,7 @@ from .final_store import (
 )
 from .generation import prepare
 from .heading import concise_timeline_output
-from .hierarchy import SummaryNode, next_node, node_count
+from .hierarchy import SummaryNode, next_node, next_transcript_node, node_count
 from .live_summary import apply_single_live_window
 from .live_window import next_window
 from .page_recovery import recover_page_draft, reusable_pages, successful_page
@@ -469,49 +469,11 @@ class AnalysisHandler:
                     )
                 )
             )
-            if structured and self.pilot.session_id == "account":
-
-                def whole_draft() -> TaskDraft:
-                    return replace(
-                        draft("PT-010", frozen.digest, 0, base),
-                        semantic_inputs={
-                            **draft("PT-010", frozen.digest, 0, base).semantic_inputs,
-                            "orchestrate": "whole-session-parallel-v1",
-                            "source_mode": "whole-session-parallel-v1",
-                        },
-                        config_signature="whole-session-checkpointed-v1",
-                    )
-
-                existing_whole = next(
-                    (
-                        task
-                        for task in records
-                        if (task.input_manifest.get("semantic_inputs") or {}).get("orchestrate")
-                        == "whole-session-parallel-v1"
-                    ),
-                    None,
-                )
-                if existing_whole is not None:
-                    candidate = whole_draft()
-                    if existing_whole.idempotency_key != candidate.idempotency_key():
-                        raise ValueError("整场持续任务输入不一致")
-                    return Plan(
-                        candidate,
-                        frozen.summary,
-                        content,
-                        frozen=frozen,
-                        base=base,
-                    )
-                # 只有完全没有旧节点的新场次进入持续任务；升级时已在途的旧 DAG
-                # 沿原路径收尾，不混跑两套编排或追溯重算。
-                if not records:
-                    return Plan(
-                        whole_draft(),
-                        frozen.summary,
-                        content,
-                        frozen=frozen,
-                        base=base,
-                    )
+            legacy_timeline = any(
+                (task.input_manifest.get("semantic_inputs") or {}).get("code") == "PT-004"
+                for task in records
+            )
+            summary_only = structured and self.pilot.session_id == "account" and not legacy_timeline
             pages = windows(frozen.coverage)
             jobs = [draft("PT-004", frozen.digest, i, base) for i in range(len(pages))]
             jobs.extend(
@@ -560,6 +522,53 @@ class AnalysisHandler:
                 chapters=chapters,
                 overview=step.overview,
             )
+
+        if summary_only:
+            pages = windows(frozen.coverage)
+
+            def summary_job(page: int) -> TaskDraft:
+                original = draft("PT-010", frozen.digest, page, base)
+                return replace(
+                    original,
+                    semantic_inputs={
+                        **original.semantic_inputs,
+                        "source_mode": "final-transcript-tasks-v1",
+                    },
+                )
+
+            jobs = [summary_job(i) for i in range(node_count(len(pages)))]
+            tasks = {t.idempotency_key: t for t in records}
+            finals = []
+            saved = []
+            supplements: list[dict[str, Any]] = []
+            while len(saved) < node_count(len(pages)):
+                node = next_transcript_node(frozen.coverage, tuple(saved))
+                job = jobs[len(saved)]
+                if node.root:
+                    return synthesize(job, node, tuple(saved[: len(pages)]))
+                result = resolve_node(
+                    frozen.coverage,
+                    job,
+                    node,
+                    tasks,
+                    truncated,
+                    supplements,
+                    merged_input=len(saved) >= len(pages),
+                    invalid=invalid,
+                )
+                if isinstance(result, Pending):
+                    return Plan(
+                        result.job,
+                        frozen.summary,
+                        content,
+                        frozen=frozen,
+                        base=base,
+                        node=result.node,
+                        chapters=tuple(saved[: len(pages)]),
+                        parallel_leaf=len(saved) < len(pages),
+                    )
+                saved.append(result)
+            return None
 
         source_runs: list[str] = []
         if structured and head:

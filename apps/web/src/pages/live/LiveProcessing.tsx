@@ -37,7 +37,6 @@ const stageOrder = [
   "live_segment.correct",
   "transcript.reading_layout",
   "live.topics",
-  "live.final_timeline",
   "live.summary",
 ] as const;
 
@@ -651,6 +650,7 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
   const rawRows = session.stage_health;
   const progress = session.analysis_progress;
   const rows = [...(rawRows ?? [])]
+    .filter((row) => row.kind !== "live.final_timeline")
     .sort((left, right) => stageRank(left.kind) - stageRank(right.kind))
     .map((row) =>
       row.kind === "live.summary" && progress?.summary_state === "PARTIAL"

@@ -3833,7 +3833,7 @@ paths:
       - name: kind
         in: query
         required: false
-        description: 精确匹配用户可见业务任务类型。直播处理支持六个阶段，最终时间轴和下播整场总结按任务输入提示词区分。
+        description: 精确匹配用户可见业务任务类型。直播处理支持转写、校对、语义分段、实时主题时间轴和下播整场总结五个阶段。
         schema:
           type: string
           minLength: 1
@@ -9187,7 +9187,7 @@ components:
       properties:
         kind:
           type: string
-          description: 业务阶段标识。直播处理固定为转写、校对、语义分段、实时主题时间轴、最终时间轴和下播整场总结。
+          description: 业务阶段标识。直播处理固定为转写、校对、语义分段、实时主题时间轴和下播整场总结。
         stage: {type: string}
         pending: {type: integer, minimum: 0}
         running: {type: integer, minimum: 0}
@@ -10179,7 +10179,7 @@ components:
           type: string
         stage:
           type: [string, 'null']
-          description: 用户可见业务任务类型。直播总结相关任务按输入提示词区分最终时间轴和下播整场总结；旧客户端可回退使用 kind。
+          description: 用户可见业务任务类型。直播处理显示转写、校对、语义分段、实时主题时间轴和下播整场总结；旧客户端可回退使用 kind。
         content_id:
           anyOf:
           - type: string

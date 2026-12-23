@@ -26,13 +26,12 @@ def postgres(query: object) -> str:
     )
 
 
-def test_stage_catalog_is_five_prompts_plus_transcription() -> None:
+def test_stage_catalog_excludes_retired_final_timeline() -> None:
     assert STAGE_ORDER == (
         "live_segment.asr",
         "live_segment.correct",
         "transcript.reading_layout",
         "live.topics",
-        "live.final_timeline",
         "live.summary",
     )
     assert tuple(STAGE_LABELS.values()) == (
@@ -40,7 +39,6 @@ def test_stage_catalog_is_five_prompts_plus_transcription() -> None:
         "逐字稿校对",
         "语义分段",
         "实时主题时间轴",
-        "最终时间轴",
         "下播整场总结",
     )
 
@@ -50,25 +48,22 @@ def test_task_stage_splits_final_timeline_from_summary_without_changing_kind() -
     assert task_stage("live_segment.correct", {}) == "live_segment.correct"
     assert task_stage("transcript.reading_layout", {}) == "transcript.reading_layout"
     assert task_stage("live.topics", manifest("PT-003")) == "live.topics"
-    assert task_stage("live.summary", manifest("PT-004")) == "live.final_timeline"
+    assert task_stage("live.summary", manifest("PT-004")) == "live.summary"
     assert task_stage("live.summary", manifest("PT-010")) == "live.summary"
     assert task_stage("live.summary", {}) == "live.summary"
     assert task_stage("live.analysis", manifest("PT-003")) == "live.topics"
-    assert task_stage("live.analysis", manifest("PT-004")) == "live.final_timeline"
+    assert task_stage("live.analysis", manifest("PT-004")) == "legacy.final_timeline"
     assert task_stage("live.analysis", manifest("PT-010")) == "live.summary"
     assert task_stage("timeline.delta", {}) == "live.topics"
     assert task_stage("prompt.test.rebuild", {}) == "prompt.test.rebuild"
 
 
 def test_task_type_filter_classifies_summary_tasks_by_input_code() -> None:
-    clause = task_stages_clause(
-        ["live_segment.asr", "live.topics", "live.final_timeline", "live.summary"]
-    )
+    clause = task_stages_clause(["live_segment.asr", "live.topics", "live.summary"])
     assert clause is not None
     sql = postgres(select(Task.id).where(clause))
     assert "finintel.tasks.kind IN ('live_segment.asr')" in sql
-    assert "'PT-004'" in sql
-    assert "'live.final_timeline'" in sql
+    assert "'live.final_timeline'" not in sql
     assert "'timeline.delta'" in sql
     assert "'live.analysis'" in sql
 
@@ -109,11 +104,6 @@ def test_stage_health_splits_shared_summary_kind_and_does_not_cross_recover() ->
         ),
     ]
     health = _summarize_stage_health(rows, {})
-    assert [(row.kind, row.stage) for row in health] == [
-        ("live.final_timeline", "最终时间轴"),
-        ("live.summary", "下播整场总结"),
-    ]
-    assert health[0].state == "FAILED"
-    assert health[0].unrecovered_failures == 1
-    assert health[1].state == "SUCCESS"
-    assert health[1].unrecovered_failures == 0
+    assert [(row.kind, row.stage) for row in health] == [("live.summary", "下播整场总结")]
+    assert health[0].state == "SUCCESS"
+    assert health[0].unrecovered_failures == 0

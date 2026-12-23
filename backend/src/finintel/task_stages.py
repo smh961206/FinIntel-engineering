@@ -1,8 +1,7 @@
 """用户可见的直播处理阶段。
 
 任务表保留原始 kind 与幂等键，避免改变历史记录和重试语义；展示与筛选按输入提示词
-归类为六个业务阶段。最终时间轴（PT-004）与下播整场总结（PT-010）虽然在长期模式下
-共用 live.summary，但属于不同阶段。
+归类为五个活跃业务阶段。最终时间轴已停用，历史 PT-004 记录保留为只读证据，不再进入筛选与统计。
 """
 
 from __future__ import annotations
@@ -19,17 +18,16 @@ STAGE_LABELS: dict[str, str] = {
     "live_segment.correct": "逐字稿校对",
     "transcript.reading_layout": "语义分段",
     "live.topics": "实时主题时间轴",
-    "live.final_timeline": "最终时间轴",
     "live.summary": "下播整场总结",
 }
 
 STAGE_ORDER = tuple(STAGE_LABELS)
 
 # 只有这三个阶段可能同时由多个原始 kind 承载，需要在 SQL 中按输入提示词归类。
-_DERIVED_STAGES = frozenset({"live.topics", "live.final_timeline", "live.summary"})
+_DERIVED_STAGES = frozenset({"live.topics", "live.summary"})
 _ANALYSIS_STAGE = {
     "PT-003": "live.topics",
-    "PT-004": "live.final_timeline",
+    "PT-004": "legacy.final_timeline",
     "PT-010": "live.summary",
 }
 STAGE_SOURCE_KINDS = (
@@ -40,7 +38,6 @@ STAGE_SOURCE_KINDS = (
     "live.topics",
     "live.analysis",
     "live.summary",
-    "live.final_timeline",
 )
 
 
@@ -57,7 +54,7 @@ def _manifest_code(manifest: object) -> str | None:
 def task_stage(kind: str, manifest: object = None) -> str:
     """返回用户可见业务阶段；无法归类的历史任务保留原始 kind。"""
     if kind == "live.summary":
-        return "live.final_timeline" if _manifest_code(manifest) == "PT-004" else "live.summary"
+        return "live.summary"
     if kind == "live.analysis":
         return _ANALYSIS_STAGE.get(_manifest_code(manifest) or "", kind)
     if kind == "timeline.delta":
@@ -71,14 +68,14 @@ def task_stage_expr(task: Any = Task) -> ColumnElement[str]:
     return case(
         (
             task.kind == "live.summary",
-            case((code == "PT-004", "live.final_timeline"), else_="live.summary"),
+            "live.summary",
         ),
         (task.kind == "timeline.delta", "live.topics"),
         (
             task.kind == "live.analysis",
             case(
                 (code == "PT-003", "live.topics"),
-                (code == "PT-004", "live.final_timeline"),
+                (code == "PT-004", "legacy.final_timeline"),
                 (code == "PT-010", "live.summary"),
                 else_=task.kind,
             ),

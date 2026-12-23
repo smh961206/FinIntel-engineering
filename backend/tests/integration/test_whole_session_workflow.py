@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 @pytest.mark.integration
 @pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
-def test_account_closeout_creates_one_persistent_workflow_and_checkpoints() -> None:
+def test_account_closeout_creates_summary_tasks_without_final_timeline() -> None:
     from test_coverage_db import seed_ended
 
     async def scenario() -> None:
@@ -70,31 +70,16 @@ def test_account_closeout_creates_one_persistent_workflow_and_checkpoints() -> N
                 tasks = list(
                     (await db.scalars(select(Task).where(Task.kind == "live.summary"))).all()
                 )
-            assert len(tasks) == 1
-            task = tasks[0]
-            inputs = task.input_manifest["semantic_inputs"]
-            assert inputs["orchestrate"] == "whole-session-parallel-v1"
-            assert inputs["source_mode"] == "whole-session-parallel-v1"
-
-            claim = await runtime.claim(
-                task_id=task.id,
-                dispatch_generation=task.dispatch_generation,
-                worker_id="whole-session-test",
+            assert tasks
+            assert all(task.input_manifest["semantic_inputs"]["code"] == "PT-010" for task in tasks)
+            assert all(
+                task.input_manifest["semantic_inputs"].get("source_mode")
+                == "final-transcript-tasks-v1"
+                for task in tasks
             )
-            assert not isinstance(claim, str)
-            await runtime.begin_workflow_step(claim, "whole-session-parallel-v1", "timeline.page.0")
-            await runtime.save_workflow_checkpoint(
-                claim,
-                "whole-session-parallel-v1",
-                "timeline.page.0",
-                {"digest": inputs["digest"], "output": {"entries": []}, "run_id": "run-0"},
-                progress=Decimal("0.1"),
+            assert all(
+                "orchestrate" not in task.input_manifest["semantic_inputs"] for task in tasks
             )
-            current = await runtime.get_task(task.id)
-            state = current.task.result_manifest["workflows"]["whole-session-parallel-v1"]
-            assert state["steps"]["timeline.page.0"]["run_id"] == "run-0"
-            assert state["inflight"] == []
-            assert current.task.result_manifest["side_effect_state"] == "confirmed"
         finally:
             await database.dispose()
 

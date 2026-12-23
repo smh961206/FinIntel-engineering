@@ -67,7 +67,6 @@ from finintel.transcription.real_correction import (
 REVIEW_KIND = "prompt.test"
 REAL_KINDS = {
     "PT-003": "prompt.test.topics",
-    "PT-004": "prompt.test.rebuild",
     "PT-010": "prompt.test.summary",
     "PT-025": "prompt.test.correction",
     "PT-026": "prompt.test.reading",
