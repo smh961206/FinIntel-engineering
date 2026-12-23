@@ -1,4 +1,3 @@
-import { SummaryHistory } from "./SummaryHistory";
 import { PanelHeading } from "../components/PanelHeader";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
@@ -6,15 +5,7 @@ import { formatMoney } from "../lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ChevronDown,
-  FilePenLine,
-  GitCompareArrows,
-  History,
-  RotateCcw,
-  Send,
-  Tag,
-} from "lucide-react";
+import { ChevronDown, FilePenLine, History, RotateCcw, Send, Tag } from "lucide-react";
 import {
   listPromptTests,
   publishPrompt,
@@ -39,7 +30,6 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
-
 import { InlineLoading } from "../components/ui/skeleton";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
@@ -173,31 +163,19 @@ function ReviewList({
   );
 }
 
-export function PromptReviewPanel({
-  section,
+function usePromptReviewTests({
   templates,
   template,
   version,
   history,
-  onSelect,
-  onShowHistory,
-  onChanged,
-  focusedTaskId = null,
+  enabled = true,
 }: {
-  section: "review" | "history";
   templates: PromptTemplate[];
   template: PromptTemplate;
   version: PromptVersion;
   history: PromptVersion[];
-  onSelect: (id: string) => void;
-  onShowHistory: () => void;
-  onChanged: () => void;
-  focusedTaskId?: string | null;
+  enabled?: boolean;
 }) {
-  const { csrfToken } = useSession();
-  const client = useQueryClient();
-  const releaseRequest = useRef<{ fingerprint: string; key: string } | null>(null);
-  const [created, setCreated] = useState<string | null>(null);
   const taskOptions = templates.filter((item) => item.integration !== "shared");
   const tasks = new Map(taskOptions.map((item) => [item.key, item]));
   const revisions = new Map(history.map((item) => [item.id, item.revision]));
@@ -206,11 +184,10 @@ export function PromptReviewPanel({
   const publishedRevision = publishedId && revisions.get(publishedId);
   const baseline = publishedRevision ? `V${publishedRevision}` : "当前发布版";
   const published = version.state === "published";
-  const [confirmation, setConfirmation] = useState<"publish" | "rollback" | null>(null);
-  const [reason, setReason] = useState("");
   const tests = useQuery({
     queryKey: testKey(template.id),
     queryFn: ({ signal }) => listPromptTests(template.id, signal),
+    enabled,
     refetchInterval: (query) =>
       query.state.data?.items.some((row) => !terminal.has(row.state)) ? 2000 : false,
   });
@@ -237,17 +214,125 @@ export function PromptReviewPanel({
   });
   const evidence = new Set(matching.map((item) => item.id));
   const outstanding = required.filter((key) => !matching.some((item) => item.task_code === key));
+  const currentTests =
+    tests.data?.items.filter((item) => item.candidate_version_id === version.id) ?? [];
+  const pending = currentTests.find(
+    (item) => item.baseline_version_id === publishedId && !terminal.has(item.state),
+  );
   const canPublish =
     version.state === "draft" &&
     tests.isSuccess &&
     required.length > 0 &&
     outstanding.length === 0 &&
-    !!template.published_version_id;
+    !!publishedId;
+  return {
+    taskOptions,
+    tasks,
+    revisions,
+    draft,
+    publishedId,
+    baseline,
+    published,
+    tests,
+    tasksOutstanding: outstanding,
+    evidence,
+    pending,
+    canPublish,
+  };
+}
+
+export function PromptReviewHistory({
+  templates,
+  template,
+  version,
+  history,
+  created = null,
+  focusedTaskId = null,
+}: {
+  templates: PromptTemplate[];
+  template: PromptTemplate;
+  version: PromptVersion;
+  history: PromptVersion[];
+  created?: string | null;
+  focusedTaskId?: string | null;
+}) {
+  const { tasks, revisions, tests, evidence } = usePromptReviewTests({
+    templates,
+    template,
+    version,
+    history,
+  });
+  return (
+    <div className="p-4">
+      <PanelHeading as="h3" icon={History} className="pb-2 text-sm">
+        评测历史
+      </PanelHeading>
+      {tests.isPending ? (
+        <InlineLoading label="读取评测记录" />
+      ) : tests.isError ? (
+        <ReadFailure name="评测记录" retry={() => void tests.refetch()} />
+      ) : (
+        <ReviewList
+          rows={tests.data.items}
+          version={version}
+          tasks={tasks}
+          revisions={revisions}
+          evidence={evidence}
+          created={created}
+          focusedTaskId={focusedTaskId}
+        />
+      )}
+    </div>
+  );
+}
+
+export function PromptReviewActions({
+  templates,
+  template,
+  version,
+  history,
+  editing,
+  onCreated,
+  onChanged,
+}: {
+  templates: PromptTemplate[];
+  template: PromptTemplate;
+  version: PromptVersion;
+  history: PromptVersion[];
+  editing: boolean;
+  onCreated: (id: string) => Promise<void> | void;
+  onChanged: () => void;
+}) {
+  const { csrfToken } = useSession();
+  const client = useQueryClient();
+  const releaseRequest = useRef<{ fingerprint: string; key: string } | null>(null);
+  const [confirmation, setConfirmation] = useState<"publish" | "rollback" | null>(null);
+  const [reason, setReason] = useState("");
+  const {
+    taskOptions,
+    tasks,
+    draft,
+    publishedId,
+    baseline,
+    published,
+    tests,
+    tasksOutstanding,
+    evidence,
+    pending,
+    canPublish,
+  } = usePromptReviewTests({
+    templates,
+    template,
+    version,
+    history,
+    enabled: version.state === "draft",
+  });
   const release = useMutation({
     mutationFn: () => {
-      if (confirmation === "publish" && !canPublish) throw new Error("评测状态已变化，请重新核对");
-      if (!template.published_version_id || !reason.trim()) throw new Error("请填写确认说明");
-      const base = { expected_published_version_id: template.published_version_id };
+      if (confirmation === "publish" && (!canPublish || editing))
+        throw new Error("评测或编辑状态已变化，请重新核对");
+      if (!publishedId || !reason.trim()) throw new Error("请填写确认说明");
+      const base = { expected_published_version_id: publishedId };
       const fingerprint = JSON.stringify({
         confirmation,
         base,
@@ -275,134 +360,72 @@ export function PromptReviewPanel({
       onChanged();
     },
   });
-
-  const currentTests =
-    tests.data?.items.filter((item) => item.candidate_version_id === version.id) ?? [];
-  const pending = currentTests.find(
-    (item) => item.baseline_version_id === publishedId && !terminal.has(item.state),
-  );
-  function guidance() {
-    if (!publishedId) return "缺少发布基线，暂时无法评测、发布或回滚。";
-    if (published)
-      return draft
-        ? `草稿 V${draft.revision} 待评测，切换到草稿后可对比当前发布版。`
-        : "修改正文并保存草稿后，即可与当前版本进行 A/B 评测。";
-    if (version.state === "retired")
-      return "可与当前发布版对比评测。回滚会创建新版本，保留历史记录。";
-    if (tests.isPending) return "正在读取评测记录…";
-    if (tests.isError) return "无法确认评测结果，请重试读取评测记录。";
-    if (canPublish) return "请核对标有「随发布提交」的评测结果，再确认发布。";
-    if (pending) return `评测任务${stateText[pending.state] ?? pending.state}，结果将自动更新。`;
-    if (currentTests.length && currentTests.every((row) => row.baseline_version_id !== publishedId))
-      return "发布基线已变化，请重新评测。";
-    if (template.integration === "shared")
-      return "待评测场景：" + outstanding.map((code) => tasks.get(code)?.name ?? code).join("、");
-    return template.integration === "pilot"
-      ? "发布前需通过真实模型评测，再由你确认。"
-      : "发布前需通过离线回放校验，再由你确认。";
-  }
+  const reviewDisabledReason = editing
+    ? "请先保存或放弃当前修改"
+    : !publishedId
+      ? "缺少发布基线"
+      : published
+        ? draft
+          ? `请先从版本切换选择草稿 V${draft.revision}`
+          : "请先编辑并保存草稿"
+        : null;
+  const status = tests.isError
+    ? "无法确认评测结果"
+    : canPublish
+      ? "评测已通过，请核对后确认发布"
+      : pending
+        ? `评测任务${stateText[pending.state] ?? pending.state}`
+        : template.integration === "shared" && tasksOutstanding.length
+          ? `待评测：${tasksOutstanding.map((code) => tasks.get(code)?.name ?? code).join("、")}`
+          : !published
+            ? template.integration === "pilot"
+              ? "发布前需通过真实模型评测"
+              : "发布前需通过离线回放校验"
+            : null;
   return (
-    <div className="p-4">
-      {section === "history" ? (
-        <>
-          {template.key === "PT-010" && <SummaryHistory id={template.id} />}
-          <PanelHeading as="h3" icon={History} className="pb-2 text-sm">
-            评测历史
-          </PanelHeading>
-          {tests.isPending ? (
-            <InlineLoading label="读取评测记录" />
-          ) : tests.isError ? (
-            <ReadFailure name="评测记录" retry={() => void tests.refetch()} />
-          ) : (
-            <ReviewList
-              rows={tests.data.items}
-              version={version}
-              tasks={tasks}
-              revisions={revisions}
-              evidence={evidence}
-              created={created}
-              focusedTaskId={focusedTaskId}
-            />
-          )}
-        </>
-      ) : (
-        <>
-          {published && !draft ? (
-            <p className="py-8 text-center text-sm text-secondary" role="status">
-              {guidance()}
-            </p>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-              <div className="min-w-0 flex-auto space-y-1">
-                {!published && (
-                  <PanelHeading as="h3" icon={GitCompareArrows} className="text-sm">
-                    <span>
-                      {publishedId && (
-                        <span className="font-normal text-secondary">{baseline} → </span>
-                      )}
-                      {version.state === "draft" ? "草稿" : "历史版本"} V{version.revision}
-                    </span>
-                  </PanelHeading>
-                )}
-                <p role="status" className="text-xs leading-5 text-secondary">
-                  {guidance()}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {published && draft && (
-                  <Button variant="primary" onClick={() => onSelect(draft.id)}>
-                    切换到草稿 V{draft.revision}
-                  </Button>
-                )}
-                {!published && publishedId && (
-                  <PromptTestDialog
-                    key={publishedId}
-                    template={template}
-                    version={version}
-                    taskOptions={taskOptions}
-                    primary={!canPublish}
-                    baseline={baseline}
-                    onCreated={async (id) => {
-                      setCreated(id);
-                      await client.invalidateQueries({ queryKey: testKey(template.id) });
-                    }}
-                  />
-                )}
-                {tests.isSuccess && currentTests.length > 0 && (
-                  <Button onClick={onShowHistory}>查看评测历史</Button>
-                )}
-                {canPublish && (
-                  <Button
-                    variant="primary"
-                    disabled={release.isPending}
-                    onClick={() => {
-                      release.reset();
-                      setConfirmation("publish");
-                    }}
-                  >
-                    <Send /> 确认发布
-                  </Button>
-                )}
-                {version.state === "retired" && (
-                  <Button
-                    disabled={!template.published_version_id || release.isPending}
-                    onClick={() => {
-                      release.reset();
-                      setConfirmation("rollback");
-                    }}
-                  >
-                    <RotateCcw /> 回滚至此版本
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-          {release.isError && !confirmation && (
-            <p role="alert" className="text-sm text-danger">
-              {release.error.message}
-            </p>
-          )}
-        </>
+    <>
+      <PromptTestDialog
+        key={publishedId}
+        template={template}
+        version={version}
+        taskOptions={taskOptions}
+        baseline={baseline}
+        primary={!canPublish}
+        disabled={!!reviewDisabledReason}
+        disabledReason={reviewDisabledReason ?? undefined}
+        onCreated={async (id) => {
+          await client.invalidateQueries({ queryKey: testKey(template.id) });
+          await onCreated(id);
+        }}
+      />
+      {canPublish && !editing && (
+        <Button
+          variant="primary"
+          disabled={release.isPending}
+          onClick={() => {
+            release.reset();
+            setConfirmation("publish");
+          }}
+        >
+          <Send /> 确认发布
+        </Button>
+      )}
+      {version.state === "retired" && (
+        <Button
+          disabled={!publishedId || release.isPending || editing}
+          title={editing ? "请先保存或放弃当前修改" : undefined}
+          onClick={() => {
+            release.reset();
+            setConfirmation("rollback");
+          }}
+        >
+          <RotateCcw /> 回滚至此版本
+        </Button>
+      )}
+      {status && (
+        <span className="hidden text-xs text-secondary @2xl:inline" role="status">
+          {status}
+        </span>
       )}
       <Dialog
         open={confirmation !== null}
@@ -452,6 +475,6 @@ export function PromptReviewPanel({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

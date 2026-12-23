@@ -1,18 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { BookOpenText, History } from "lucide-react";
 import type { ApiSchemas } from "../api/client";
 import { listPromptSamples, listSummaryHistory } from "../api/prompts";
 import { ReadFailure } from "../components/ReadFailure";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/ui/dialog";
 import { Select } from "../components/ui/select";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { stageOptions } from "./summaryStages";
 
 type Snapshot = ApiSchemas["PromptSummarySnapshot"];
-export function SummaryHistory({ id }: { id: string }) {
-  const [open, setOpen] = useState(false);
+
+function SummaryHistoryView({ id }: { id: string }) {
   const [content, setContent] = useState("");
   const samples = useQuery({
-    enabled: open,
     queryKey: ["prompt-samples", id, "PT-010"],
     queryFn: ({ signal }) => listPromptSamples(id, "PT-010", signal),
   });
@@ -22,18 +32,10 @@ export function SummaryHistory({ id }: { id: string }) {
   const history = useQuery({
     queryKey: ["summary-history", id, content],
     queryFn: ({ signal }) => listSummaryHistory(id, content, signal),
-    enabled: open && !!content,
+    enabled: !!content,
   });
   return (
-    <details
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-      className="mb-4 space-y-3 border-b border-border pb-4 text-sm"
-      aria-label="历史总结对照"
-    >
-      <summary className="cursor-pointer font-semibold">历史总结对照</summary>
-      <p className="text-xs leading-5 text-secondary">
-        对照同一份逐字稿已生成的总结。只读历史结果，不调用模型，不作为发布凭据。
-      </p>
+    <div className="space-y-3 text-sm">
       {samples.isError ? (
         <ReadFailure name="历史样本" retry={() => void samples.refetch()} />
       ) : (
@@ -61,7 +63,36 @@ export function SummaryHistory({ id }: { id: string }) {
         ) : (
           <CompareHistory key={content} items={history.data.items} />
         ))}
-    </details>
+    </div>
+  );
+}
+
+export function SummaryHistoryDialog({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          size="compact"
+          variant="ghost"
+          className="px-2"
+          aria-label="历史总结对照"
+          title="历史总结对照"
+        >
+          <BookOpenText />
+          <span className="hidden @sm:inline">历史总结</span>
+        </Button>
+      </DialogTrigger>
+      <DialogContent variant="detail">
+        <DialogHeader>
+          <DialogTitle icon={History}>历史总结对照</DialogTitle>
+          <DialogDescription>
+            对照同一份逐字稿已生成的总结。只读历史结果，不调用模型，不作为发布凭据。
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>{open && <SummaryHistoryView id={id} />}</DialogBody>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -32,7 +32,6 @@ import {
   Save,
   TestTube,
   GitCompareArrows,
-  FlaskConical,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -45,7 +44,8 @@ import {
   type PromptVersion,
 } from "../api/prompts";
 import { PromptModelSettings } from "./PromptModelSettings";
-import { PromptReviewPanel } from "./PromptReviewPanel";
+import { PromptReviewActions, PromptReviewHistory } from "./PromptReviewPanel";
+import { SummaryHistoryDialog } from "./SummaryHistory";
 import { CopyValue } from "../components/CopyValue";
 import { PromptTextEditor } from "./PromptTextEditor";
 import { DetailPageHeader } from "../components/DetailPageHeader";
@@ -70,7 +70,7 @@ import { useSession } from "../session/SessionProvider";
 import { useTabState } from "../stores/tabState";
 
 const integrations = {
-  pilot: "受控试用",
+  pilot: "业务模板",
   offline: "离线接入",
   shared: "公共规则",
   planned: "规划模板",
@@ -93,7 +93,7 @@ type Copy = {
   reason: string;
   key: string;
 };
-type View = "editor" | "compare" | "preview" | "review" | "history";
+type View = "editor" | "compare" | "preview" | "history";
 
 function VersionSummary({
   version,
@@ -157,6 +157,7 @@ function PromptEditor({
   const [stage, setStage] = useState("全文");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [discarded, setDiscarded] = useState(false);
+  const [createdReview, setCreatedReview] = useState<string | null>(null);
   const editorSection = useRef<HTMLElement>(null);
   function revealEditorStart() {
     const editor = editorSection.current;
@@ -246,6 +247,7 @@ function PromptEditor({
       setSelectedVersion(id);
       setSample(null);
       setDiscarded(false);
+      setCreatedReview(null);
       setBaseChoice(keepBase);
       save.reset();
     });
@@ -410,11 +412,11 @@ function PromptEditor({
             }
             description={
               <p className={cn(view === "compare" && "@max-md:hidden")}>
-                {integrations[template.integration]}
-                {livePurpose[template.key] && (
-                  <span className="ml-2">{livePurpose[template.key]}</span>
-                )}{" "}
-                <span className="@max-md:hidden"> 修改正文后先保存草稿，评测通过后再发布。</span>
+                {template.integration !== "pilot" && (
+                  <span>{integrations[template.integration]} </span>
+                )}
+                {livePurpose[template.key] && <span>{livePurpose[template.key]} </span>}{" "}
+                <span className="@max-md:hidden">修改正文后先保存草稿，评测通过后再发布。</span>
               </p>
             }
             status={
@@ -436,6 +438,7 @@ function PromptEditor({
             }
             actions={
               <>
+                {template.key === "PT-010" && <SummaryHistoryDialog id={template.id} />}
                 <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
                   <DialogTrigger asChild>
                     <Button
@@ -465,18 +468,34 @@ function PromptEditor({
                   </Button>
                 )}
                 {saveButton}
+                <PromptReviewActions
+                  templates={templates}
+                  template={template}
+                  version={version}
+                  history={history}
+                  editing={!!working || save.isPending}
+                  onCreated={(id) => {
+                    setCreatedReview(id);
+                    revealEditorStart();
+                    setView("history");
+                  }}
+                  onChanged={() => {
+                    setSelectedVersion(null);
+                    setCopy(null);
+                    setCreatedReview(null);
+                  }}
+                />
               </>
             }
           />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-1.5 @xl:p-2">
-          <ContentTabs className="grid min-w-0 flex-1 grid-cols-5 @xl:flex" aria-label="编辑区域">
+          <ContentTabs className="grid min-w-0 flex-1 grid-cols-4 @xl:flex" aria-label="编辑区域">
             {(
               [
                 { key: "editor", label: "提示词正文", short: "正文", icon: FileText },
                 { key: "compare", label: "版本对比", short: "对比", icon: GitCompareArrows },
                 { key: "preview", label: "编译预览", short: "预览", icon: TestTube },
-                { key: "review", label: "评测与发布", short: "评测", icon: FlaskConical },
                 { key: "history", label: "评测历史", short: "历史", icon: History },
               ] as const
             ).map(({ key, label, short, icon: Icon }) => (
@@ -665,24 +684,18 @@ function PromptEditor({
           setSample={setSample}
         />
       </div>
-      {(view === "review" || view === "history") &&
+      {view === "history" &&
         (working ? (
-          <p className="p-4 text-sm text-warning">请先保存修改或放弃修改，再查看评测。</p>
+          <p className="p-4 text-sm text-warning">请先保存修改或放弃修改，再查看评测历史。</p>
         ) : (
-          <PromptReviewPanel
+          <PromptReviewHistory
             key={version.id}
-            section={view}
             templates={templates}
             template={template}
             version={version}
             history={history}
-            onSelect={chooseVersion}
-            onShowHistory={() => setView("history")}
+            created={createdReview}
             focusedTaskId={focusedReviewTask ?? null}
-            onChanged={() => {
-              setSelectedVersion(null);
-              setCopy(null);
-            }}
           />
         ))}
     </section>

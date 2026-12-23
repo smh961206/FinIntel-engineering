@@ -46,6 +46,8 @@ export function PromptTestDialog({
   taskOptions,
   baseline,
   primary,
+  disabled = false,
+  disabledReason,
   onCreated,
 }: {
   template: PromptTemplate;
@@ -53,6 +55,8 @@ export function PromptTestDialog({
   taskOptions: PromptTemplate[];
   baseline: string;
   primary: boolean;
+  disabled?: boolean;
+  disabledReason?: string | undefined;
   onCreated: (id: string) => Promise<void>;
 }) {
   const { csrfToken } = useSession();
@@ -176,7 +180,11 @@ export function PromptTestDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant={primary ? "primary" : "secondary"}>
+        <Button
+          variant={primary ? "primary" : "secondary"}
+          disabled={disabled}
+          title={disabled ? disabledReason : undefined}
+        >
           <FlaskConical />
           新建评测
         </Button>
@@ -320,7 +328,7 @@ export function PromptTestDialog({
                   {current?.integration === "pilot" && (
                     <span className="text-warning">
                       {canProvider
-                        ? "试用场景发布仍需真实模型评测。"
+                        ? "发布仍需真实模型评测。"
                         : "此场景暂不支持在此发起真实模型评测，离线结果仅供审阅。"}
                     </span>
                   )}

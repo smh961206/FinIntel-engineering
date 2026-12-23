@@ -12,7 +12,7 @@ import { invalidRoute, MAX_ROUTE_OUTPUT_TOKENS } from "./sceneValidation";
 
 type Route = ApiSchemas["SceneRoute"];
 type Scene = ApiSchemas["ModelScene"];
-const status = { pilot: "受控试用", offline: "离线接入", planned: "规划中" };
+const status = { pilot: "已接入", offline: "离线接入", planned: "规划中" };
 
 function Comparison({ route, change }: { route: Route; change: (next: Route) => void }) {
   const [sample, setSample] = useState("");
