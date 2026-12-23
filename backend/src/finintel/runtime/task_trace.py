@@ -3,12 +3,14 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Text, cast, func, literal, select, tuple_, union_all
+from sqlalchemy import case, cast, func, literal, select, true, tuple_, union_all
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from finintel.ai.models import ASRAttemptEvidence, PromptRequestSnapshot
 from finintel.ai.prompt_governance import DECISION_PROTOCOL, REPAIR_PROTOCOL, TOOL_RESULT_PREFIX
+from finintel.db.base import UUIDType
 from finintel.db.models import (
     AgentPromptVersion,
     AgentRun,
@@ -196,6 +198,38 @@ async def _relations(
         # 以 AgentRun 或任务结果清单确认；本地直通和音频时间校正等系统修订没有
         # 任务执行记录，沿父版本链越过这些修订找到产出任务，并让原任务看到消费
         # 校正修订的下游任务。人工修订不冒充任务产物，不继续追溯。
+        run_producers = (
+            select(
+                DocumentVersion.id.label("version_id"),
+                TaskAttempt.task_id.label("task_id"),
+            )
+            .select_from(DocumentVersion)
+            .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        )
+        result_ids = case(
+            (
+                func.jsonb_typeof(Task.result_manifest["result_version_ids"]) == literal("array"),
+                Task.result_manifest["result_version_ids"],
+            ),
+            else_=literal("[]", type_=JSONB),
+        )
+        manifest_versions = (
+            func.jsonb_array_elements_text(result_ids).table_valued("value").lateral()
+        )
+        manifest_producers = (
+            select(
+                cast(manifest_versions.c.value, UUIDType).label("version_id"),
+                Task.id.label("task_id"),
+            )
+            .select_from(Task)
+            .join(manifest_versions, true())
+        )
+        producers = (
+            union_all(run_producers, manifest_producers)
+            .cte(name="direct_version_producers")
+            .prefix_with("MATERIALIZED")
+        )
         upstream_lineage = (
             select(
                 VersionInput.input_version_id.label("version_id"),
@@ -218,37 +252,25 @@ async def _relations(
                 DocumentVersion.parent_version_id.is_not(None),
                 DocumentVersion.origin == "system",
                 DocumentVersion.agent_run_id.is_(None),
-                ~select(Task.id)
+                ~select(producers.c.version_id)
                 .where(
-                    func.jsonb_exists(
-                        Task.result_manifest["result_version_ids"],
-                        cast(DocumentVersion.id, Text),
-                    )
+                    producers.c.version_id == DocumentVersion.id,
                 )
                 .exists(),
             )
         )
-        upstream_run_tasks = (
-            select(TaskAttempt.task_id.label("target"))
-            .select_from(upstream_lineage)
-            .join(DocumentVersion, DocumentVersion.id == upstream_lineage.c.current_id)
-            .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
-            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-            .where(TaskAttempt.task_id != task_id)
-        )
-        upstream_manifest_tasks = (
-            select(Task.id.label("target"))
+        upstream_links = (
+            select(
+                literal("upstream").label("relation"),
+                producers.c.task_id.label("target"),
+            )
             .select_from(upstream_lineage)
             .join(
-                Task,
-                func.jsonb_exists(
-                    Task.result_manifest["result_version_ids"],
-                    cast(upstream_lineage.c.current_id, Text),
-                ),
+                producers,
+                producers.c.version_id == upstream_lineage.c.current_id,
             )
-            .where(Task.id != task_id)
+            .where(producers.c.task_id != task_id)
         )
-        upstream_tasks = union_all(upstream_run_tasks, upstream_manifest_tasks).subquery()
 
         downstream_lineage = (
             select(
@@ -271,51 +293,27 @@ async def _relations(
                 downstream_lineage.c.depth < 32,
                 child.origin == "system",
                 child.agent_run_id.is_(None),
-                ~select(Task.id)
+                ~select(producers.c.version_id)
                 .where(
-                    func.jsonb_exists(
-                        Task.result_manifest["result_version_ids"],
-                        cast(child.id, Text),
-                    )
+                    producers.c.version_id == child.id,
                 )
                 .exists(),
             )
         )
-        downstream_run_tasks = (
-            select(TaskAttempt.task_id.label("target"))
+        downstream_links = (
+            select(
+                literal("downstream").label("relation"),
+                producers.c.task_id.label("target"),
+            )
             .select_from(downstream_lineage)
             .join(
                 VersionInput,
                 VersionInput.input_version_id == downstream_lineage.c.current_id,
             )
-            .join(DocumentVersion, DocumentVersion.id == VersionInput.version_id)
-            .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
-            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-            .where(TaskAttempt.task_id != task_id)
+            .join(producers, producers.c.version_id == VersionInput.version_id)
+            .where(producers.c.task_id != task_id)
         )
-        downstream_manifest_tasks = (
-            select(Task.id.label("target"))
-            .select_from(downstream_lineage)
-            .join(
-                VersionInput,
-                VersionInput.input_version_id == downstream_lineage.c.current_id,
-            )
-            .join(
-                Task,
-                func.jsonb_exists(
-                    Task.result_manifest["result_version_ids"],
-                    cast(VersionInput.version_id, Text),
-                ),
-            )
-            .where(Task.id != task_id)
-        )
-        downstream_tasks = union_all(downstream_run_tasks, downstream_manifest_tasks).subquery()
-        parts.extend(
-            [
-                select(literal("upstream").label("relation"), upstream_tasks.c.target),
-                select(literal("downstream").label("relation"), downstream_tasks.c.target),
-            ]
-        )
+        parts.extend([upstream_links, downstream_links])
     raw_links = union_all(*parts).subquery()
     links = select(raw_links.c.relation, raw_links.c.target).distinct().subquery()
     query = (
