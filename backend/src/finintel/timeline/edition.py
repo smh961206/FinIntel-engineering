@@ -36,11 +36,16 @@ def phase_requirements(phase: str, compact: bool, template: str) -> str:
         SUPPLEMENT: "只写补充要点与真实互动回应，每节一个问题，不重复outline。",
         DETAIL: "只写详述，围绕outline按2至3个大主题组织，每个1至2个子节。",
     }[phase]
-    return (
-        instruction
-        + ("精简为2至3节，每节40字以内。" if compact else "最多5节，每节约70字。")
-        + "仅引用直接支持各观点的短编号。"
+    detail = (
+        "精简为2至3节，每节40字以内。"
+        if compact
+        else (
+            "优先写三到五个小节；材料充分时每节用三到五句、约一百二十至一百八十字"
+            "展开具体情境、过程、理由或适用条件，不能只写一句概括。"
+            "证据不足时合并小节或缩短，不得凑字数。"
+        )
     )
+    return instruction + detail + "仅引用直接支持各观点的短编号。"
 
 
 def plan_edition(

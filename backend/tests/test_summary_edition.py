@@ -76,8 +76,16 @@ def test_detail_depth_uses_published_template(compact: bool, mode: str) -> None:
     assert "70字" not in requirements
     assert "原文" in template
     assert "关键细节" in template
+    assert "三到五句" in template
+    assert "不能只写一句概括" in template
     old = "专题版 v1.2.2"
-    assert ("40字" if compact else "70字") in phase_requirements("详述", compact, old)
+    legacy = phase_requirements("详述", compact, old)
+    if compact:
+        assert "40字" in legacy
+    else:
+        assert "三到五个小节" in legacy
+        assert "不能只写一句概括" in legacy
+        assert "70字" not in legacy
     for phase in ("综述", "补充"):
         assert phase_requirements(phase, compact, template) == phase_requirements(
             phase, compact, old
