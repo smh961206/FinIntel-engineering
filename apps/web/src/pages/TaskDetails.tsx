@@ -43,6 +43,7 @@ import { Badge, StatusBadge } from "../components/ui/badge";
 import { cn, formatBeijingTime } from "../lib/utils";
 import {
   compactTaskSummary,
+  hasStructuredSummaryResult,
   isAuxiliaryTaskKind,
   isPromptReplayKind,
   isPromptReviewKind,
@@ -430,13 +431,7 @@ const resultTitles: Record<string, string> = {
   "live.summary": "下播整场总结结果",
 };
 
-function TaskSummaryResult({
-  result,
-  session,
-}: {
-  result: NonNullable<Task["context"]>["result_detail"];
-  session: string | null;
-}) {
+function TaskSummaryResult({ result }: { result: NonNullable<Task["context"]>["result_detail"] }) {
   const [manual, setManual] = useState<string | null>(null);
   if (!result) return null;
   const sections = result.sections ?? [];
@@ -458,16 +453,6 @@ function TaskSummaryResult({
       ))}
       <div className="flex flex-wrap items-center gap-3">
         <CopyValue showLabel label="总结正文" value={result.text} onBlocked={setManual} />
-        {session && (
-          <Link
-            className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-            to={`/live/${session}`}
-            state={{ taskSession: session, livePanel: "总结" }}
-          >
-            查看直播总结
-            <ArrowUpRight aria-hidden className="size-3.5" />
-          </Link>
-        )}
       </div>
       <ManualCopy text={manual} close={() => setManual(null)} />
     </div>
@@ -494,8 +479,7 @@ function TaskOutputs({ task }: { task: Task }) {
         : null;
   const editPage = usePagination(edits ?? [], "task.edits.page", task.id, 10);
   const [showEdits, setShowEdits] = useState(false);
-  const structured = !!(result?.title || result?.brief || result?.sections?.length);
-  const session = visibleSession(task);
+  const structured = hasStructuredSummaryResult(result);
   const body = result || task.context?.result_preview || reviewResult;
   const empty = !body && !versions.length && !resultUrl && !summary;
   if (empty) {
@@ -569,7 +553,7 @@ function TaskOutputs({ task }: { task: Task }) {
               </p>
             )}
             {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
-            {structured && <TaskSummaryResult result={result} session={session} />}
+            {structured && <TaskSummaryResult result={result} />}
             {result && !structured && (
               <div className="space-y-4">
                 <TaskResultText

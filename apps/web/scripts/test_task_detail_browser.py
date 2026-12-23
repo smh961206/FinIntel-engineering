@@ -183,11 +183,9 @@ def verify(browser, width, height):
     expect(panel.locator("header")).to_contain_text("海风财经")
     expect(panel.locator("header")).to_contain_text("逐字稿校对")
     expect(panel.locator("h1")).to_contain_text("盘后复盘与下周市场展望")
-    title_link = panel.locator("h1").get_by_role("link")
-    expect(title_link).to_have_attribute("href", "/live/" + live)
-    expect(title_link).to_have_attribute("title", "打开对应直播详情")
-    expect(title_link).to_have_css("text-decoration-line", "underline")
-    expect(title_link.locator("svg")).to_be_visible()
+    expect(panel.locator("h1").get_by_role("link")).to_have_count(0)
+    locate = panel.locator("header").get_by_role("link", name="定位分片")
+    expect(locate).to_have_attribute("href", "/live/" + live)
     expect(panel.get_by_text("第 1 次尝试")).to_be_hidden()
     expect(panel.locator('p[aria-label="校对后逐字稿"]')).to_be_visible()
     if len(sys.argv) > 1:
@@ -362,14 +360,15 @@ def verify(browser, width, height):
     expect(outputs).to_contain_text("本步产出")
     expect(outputs).to_contain_text("办公室相配与表态顾虑的补充")
     expect(outputs).to_contain_text("办公室不必金碧辉煌。")
-    expect(outputs.get_by_role("link", name="查看直播总结")).to_have_attribute(
-        "href", "/live/" + live
-    )
+    expect(outputs.get_by_role("link", name="查看直播总结")).to_have_count(0)
+    expect(
+        panel.locator("header").get_by_role("link", name="查看直播总结")
+    ).to_have_attribute("href", "/live/" + live)
     overview = panel.get_by_role("region", name="执行概况")
     expect(overview).to_contain_text("¥0.053984")
     expect(overview.get_by_text("10 秒", exact=True)).to_be_visible()
     expect(overview.get_by_text("最近更新")).to_have_count(0)
-    expect(panel.locator("h1").get_by_role("link")).to_have_attribute("href", "/live/" + live)
+    expect(panel.locator("h1").get_by_role("link")).to_have_count(0)
     assert overview.evaluate("el => el.clientWidth >= el.closest('[data-testid]').clientWidth - 4")
     check()
     if len(sys.argv) > 1:

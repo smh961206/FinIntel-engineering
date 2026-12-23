@@ -62,6 +62,30 @@ export function liveTaskHref(taskId: string, sessionId: string) {
   return `/tasks/${encodeURIComponent(taskId)}?${query.toString()}`;
 }
 
+export function hasStructuredSummaryResult(result: NonNullable<Task["context"]>["result_detail"]) {
+  return !!(result?.title || result?.brief || result?.sections?.length);
+}
+
+/** 仅返回已有可核验目标的结果定位；没有目标时由直播标题承担来源导航。 */
+export function liveResultTarget(task: Task) {
+  const target =
+    task.kind === "live.topics"
+      ? { label: "定位时间轴", panel: "时间轴" }
+      : task.kind === "live.summary"
+        ? { label: "查看直播总结", panel: "总结" }
+        : ["live_segment.asr", "live_segment.correct", "transcript.reading_layout"].includes(
+              task.kind,
+            )
+          ? { label: "定位分片", panel: "逐字稿" }
+          : null;
+  if (!target) return null;
+  const available =
+    task.kind === "live.summary"
+      ? hasStructuredSummaryResult(task.context?.result_detail)
+      : task.context?.playback_start_ms != null;
+  return available ? target : null;
+}
+
 export function registeredResultLabel(kind: string, count: number) {
   switch (kind) {
     case "live_segment.asr":

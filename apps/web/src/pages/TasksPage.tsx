@@ -43,6 +43,7 @@ import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails
 import { visibleSession } from "./taskGuidance";
 import {
   terminalTaskStates,
+  liveResultTarget,
   isPromptReviewKind,
   isTaskKindGroup,
   promptReviewSourceLabel,
@@ -552,16 +553,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const reviewSource = review
     ? promptReviewSourceLabel(task.kind, task.context?.content_title, creatorName)
     : null;
-  const liveTarget =
-    task.kind === "live.topics"
-      ? { label: "定位时间轴", panel: "时间轴" }
-      : task.kind === "live.summary"
-        ? { label: "查看直播总结", panel: "总结" }
-        : ["live_segment.asr", "live_segment.correct", "transcript.reading_layout"].includes(
-              task.kind,
-            )
-          ? { label: "定位分片", panel: "逐字稿" }
-          : null;
+  const liveTarget = liveResultTarget(task);
   const returnSession =
     detailParams.get("from") === "live"
       ? readSessionFilter(detailParams.get("live_session_id"))
@@ -587,7 +579,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
             </>
           }
           title={
-            session && !review ? (
+            session && !review && !liveTarget ? (
               <Link
                 className="group/live inline-flex max-w-full items-center gap-1.5 rounded-sm text-accent underline decoration-accent/40 decoration-1 underline-offset-4 transition-colors hover:text-accent-hover hover:decoration-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 to={`/live/${session}`}
@@ -651,14 +643,14 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 <ArrowUpRight aria-hidden className="size-3.5" />
               </Link>
             )}
-            {!review && liveTarget && session && task.context?.playback_start_ms != null && (
+            {!review && liveTarget && session && (
               <Link
                 className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
                 to={`/live/${session}`}
                 state={{
                   taskSession: session,
-                  taskStart: task.context.playback_start_ms,
-                  taskSequence: task.context.sequence ?? undefined,
+                  taskStart: task.context?.playback_start_ms,
+                  taskSequence: task.context?.sequence ?? undefined,
                   livePanel: liveTarget.panel,
                 }}
               >

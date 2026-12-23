@@ -495,19 +495,18 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   await user.click(row);
   const header = screen.getByTestId("task-detail-page").querySelector("header");
   if (!header) throw new Error("任务详情应有页头");
-  expect(within(header).getByRole("heading", { name: "年度策略复盘", level: 1 })).toBeVisible();
+  const heading = within(header).getByRole("heading", { name: "年度策略复盘", level: 1 });
+  expect(heading).toBeVisible();
+  expect(within(heading).queryByRole("link")).toBeNull();
   expect(header).toHaveTextContent("海风财经");
   expect(header).toHaveTextContent("逐字稿校对");
   expect(screen.queryByRole("region", { name: "任务状态" })).toBeNull();
   expect(header).toHaveTextContent(task.context.scope);
-  expect(within(header).getByRole("link", { name: "年度策略复盘" })).toHaveAttribute(
-    "href",
-    `/live/${task.context.live_session_id}`,
-  );
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
-  expect(within(header).getByRole("link", { name: "定位分片" })).toHaveAttribute(
-    "href",
-    `/live/${task.context.live_session_id}`,
+  const locate = within(header).getByRole("link", { name: "定位分片" });
+  expect(locate).toHaveAttribute("href", `/live/${task.context.live_session_id}`);
+  expect(header.querySelectorAll(`a[href="/live/${task.context.live_session_id}"]`)).toHaveLength(
+    1,
   );
   expect(outputs.getByText("已采纳 1 处修改")).toBeVisible();
   expect(outputs.getByLabelText("校对后逐字稿")).toHaveTextContent(task.context.result_detail.text);
@@ -1079,11 +1078,12 @@ it("总结详情展示本步正文，并可进入直播总结页签", async () =
   renderDetail();
   const header = (await screen.findByTestId("task-detail-page")).querySelector("header");
   if (!header) throw new Error("任务详情应有页头");
-  const liveTitle = within(header).getByRole("link", { name: "李大霄正在直播" });
-  expect(liveTitle).toHaveAttribute("href", `/live/${live}`);
-  expect(liveTitle).toHaveAttribute("title", "打开对应直播详情");
-  expect(liveTitle).toHaveClass("text-accent", "underline");
-  expect(liveTitle.querySelector("svg")).toBeVisible();
+  const liveTitle = within(header).getByRole("heading", { name: "李大霄正在直播", level: 1 });
+  expect(within(liveTitle).queryByRole("link")).toBeNull();
+  expect(within(header).getByRole("link", { name: "查看直播总结" })).toHaveAttribute(
+    "href",
+    `/live/${live}`,
+  );
   expect(header).toHaveTextContent("整场 · 补充");
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(outputs.getByText("本步产出")).toBeVisible();
@@ -1094,10 +1094,7 @@ it("总结详情展示本步正文，并可进入直播总结页签", async () =
   expect(outputs.queryByText("暂无可展示的结果")).toBeNull();
   await user.click(outputs.getByRole("button", { name: "复制总结正文" }));
   expect(await navigator.clipboard.readText()).toBe(task.context.result_detail.text);
-  expect(outputs.getByRole("link", { name: "查看直播总结" })).toHaveAttribute(
-    "href",
-    `/live/${live}`,
-  );
+  expect(outputs.queryByRole("link", { name: "查看直播总结" })).toBeNull();
 });
 
 it("总结失败优先展示中文原因，悬停保留错误码，账单和尝试次数同行", async () => {
@@ -1286,6 +1283,8 @@ it.each([true, false])("仅在明确来自直播时提供返回直播，显式�
   const back = within(header).queryByRole("link", { name: "返回直播" });
   if (fromLive) expect(back).toHaveAttribute("href", `/live/${sessionId}`);
   else expect(back).toBeNull();
+  const title = within(header).getByRole("heading", { name: "盘后复盘与下周市场展望", level: 1 });
+  expect(within(title).queryByRole("link")).toBeNull();
   expect(within(header).getByRole("link", { name: "定位时间轴" })).toHaveAttribute(
     "href",
     `/live/${sessionId}`,
@@ -1293,4 +1292,41 @@ it.each([true, false])("仅在明确来自直播时提供返回直播，显式�
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(outputs.getByRole("heading", { name: "实时主题时间轴" })).toBeVisible();
   expect(outputs.getByText("指数午后回升。")).toBeVisible();
+});
+
+it("没有可核验结果目标时由直播标题承担所属直播入口", async () => {
+  const sessionId = "00000000-0000-4000-8000-000000000292";
+  const task = {
+    ...taskFixture,
+    kind: "live.topics",
+    state: "SUCCESS" as const,
+    result_version_ids: [],
+    context: {
+      bills: [],
+      content_title: "盘后复盘与下周市场展望",
+      creator_name: "海风说财经",
+      platform: "douyin" as const,
+      live_session_id: sessionId,
+      playback_start_ms: null,
+      sequence: null,
+      scope: null,
+      result_summary: null,
+      result_preview: null,
+      result_detail: null,
+      simulated: false,
+    },
+  };
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const header = (await screen.findByTestId("task-detail-page")).querySelector("header");
+  if (!header) throw new Error("任务详情应有页头");
+  const titleLink = within(header).getByRole("link", { name: "盘后复盘与下周市场展望" });
+  expect(titleLink).toHaveAttribute("href", `/live/${sessionId}`);
+  expect(titleLink).toHaveAttribute("title", "打开对应直播详情");
+  expect(titleLink).toHaveClass("text-accent", "underline");
+  expect(titleLink.querySelector("svg")).toBeVisible();
+  expect(within(header).queryByRole("link", { name: "定位时间轴" })).toBeNull();
 });
