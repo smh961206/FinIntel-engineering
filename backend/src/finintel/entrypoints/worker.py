@@ -573,6 +573,7 @@ async def run_worker() -> None:
                 correction_pilot=correction_pilot,
                 reading_layout_pilot=reading_pilot,
                 correction_seed_path=deployment.config_dir / "ai/correction-glossary.yaml",
+                notification_dsn=queue_database_url(context.settings),
             ),
         ):
             await run_app()

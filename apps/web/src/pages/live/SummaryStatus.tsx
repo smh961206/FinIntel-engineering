@@ -38,14 +38,22 @@ export function SummaryStatus({
   progress,
   open,
   sessionId,
+  compact = false,
 }: {
   progress: Progress;
   open: () => void;
   sessionId?: string;
+  compact?: boolean;
 }) {
   const failed = progress.summary_state === "FAILED";
   return (
-    <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 py-5 text-center">
+    <div
+      className={
+        compact
+          ? "flex flex-col items-center justify-center gap-3 border-t border-border px-4 py-5 text-center sm:px-6"
+          : "flex min-h-full flex-col items-center justify-center gap-3 px-4 py-5 text-center"
+      }
+    >
       <div role={failed ? "alert" : "status"} className="space-y-2">
         <h3 className={failed ? "font-medium text-warning" : "font-medium text-ink"}>
           {(summaryInProgress(progress.summary_state) || progress.summary_state === "READY") && (

@@ -43,6 +43,7 @@ from finintel.db.models import (
     WorkflowBarrier,
     WorkflowRun,
 )
+from finintel.db.notifications import notify_summary_transition
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
@@ -2224,12 +2225,17 @@ class TaskRuntime:
             progress=None if task.progress is None else float(task.progress),
             reason=reason,
         )
-        return await self.events.append(
+        event = await self.events.append(
             session,
             topic=topic,
             object_id=task.id,
             payload=payload.model_dump(mode="json"),
         )
+        # 新下播总结按节点生成，父节点要等子节点终态后才能排入。
+        # 通知与任务状态在同一事务提交，避免轮询空档延长整条关键路径。
+        if task.kind == "live.summary" and is_terminal_task_state(task.state):
+            await notify_summary_transition(session)
+        return event
 
     async def _refresh_workflow_run(
         self,

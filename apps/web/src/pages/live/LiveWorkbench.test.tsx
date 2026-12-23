@@ -2031,6 +2031,67 @@ it("逐字稿选区仅复制原文", async () => {
   selection.removeAllRanges();
 });
 
+it("正式总结生成期间先显示下播速报，发布后自动由正式稿替换", () => {
+  const ended: ApiSchemas["LiveSession"] = {
+    ...session,
+    platform_state: "OFFLINE",
+    session_state: "CLOSED",
+    recording_state: "STOPPED",
+    ended_at: "2026-12-24T01:05:00Z",
+    analysis_progress: {
+      audio_bps: 10000,
+      transcript_bps: 10000,
+      correction_bps: 10000,
+      timeline_bps: 9999,
+      summary_state: "PROCESSING",
+      summary_message: "正在生成分章和整场总结…",
+      task_id: null,
+    },
+  };
+  const topic = timeline.entries[0];
+  if (!topic) throw Error("缺少时间轴测试主题");
+  const liveTopics: ApiSchemas["Timeline"] = {
+    ...timeline,
+    entries: [
+      {
+        ...topic,
+        entry_key: "first",
+        position: 0,
+        heading: "早盘主线",
+        summary: "银行板块率先走强。",
+        state: "CLOSED",
+        start_ms: 65_000,
+        end_ms: 245_000,
+      },
+    ],
+  };
+  const page = (summary?: ApiSchemas["LiveTranscriptSummary"]) => (
+    <LiveWorkbench session={ended} segments={[first]} timeline={liveTopics} summary={summary} />
+  );
+  const view = render(page());
+  expect(screen.getByRole("article", { name: "下播速报" })).toHaveTextContent("银行板块率先走强");
+  expect(screen.getByRole("heading", { name: "正在生成下播整场总结" })).toBeVisible();
+
+  view.rerender(
+    page({
+      session_id: session.id,
+      content_id: session.content_id,
+      version: "report-v1",
+      partial: false,
+      simulated: false,
+      title: "正式总结",
+      brief: { heading: "核心摘要", text: "正式稿已发布。", anchor_ids: ["anchor"] },
+      sections: [],
+      citations: [],
+      gaps: [],
+      transcribed_bps: 10000,
+      limitations: [],
+    }),
+  );
+  expect(screen.queryByRole("article", { name: "下播速报" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "正式总结" })).toBeVisible();
+});
+
 it("阅读区不再展示任务提示，保留已有正文", async () => {
   const user = userEvent.setup();
   const detail: ApiSchemas["LiveSession"] = {

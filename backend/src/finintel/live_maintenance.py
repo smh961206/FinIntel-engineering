@@ -3,12 +3,15 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from uuid import UUID
 
+from psycopg import AsyncConnection
+
 from finintel.ai.providers import ProviderRegistry
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
+from finintel.db.notifications import SUMMARY_TRANSITION_CHANNEL
 from finintel.live_policy import Stage, eligible_page
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
@@ -31,15 +34,46 @@ logger = logging.getLogger(__name__)
 type Page = Callable[[UUID | None], Awaitable[UUID | None]]
 
 
-async def _poll(name: str, scan: Page, *, interval: float = 1) -> None:
+async def _poll(
+    name: str,
+    scan: Page,
+    *,
+    interval: float = 1,
+    wake: asyncio.Event | None = None,
+) -> None:
     cursor = None
     while True:
+        if wake is not None:
+            wake.clear()
         try:
             cursor = await scan(cursor)
         except Exception as exc:
             # 对外仅记录异常类型，避免 SQL 参数、内容或本地路径进入日志。
             logger.warning("直播维护失败 stage=%s error=%s", name, type(exc).__name__)
-        await asyncio.sleep(interval)
+        if wake is None:
+            await asyncio.sleep(interval)
+            continue
+        with suppress(TimeoutError):
+            await asyncio.wait_for(wake.wait(), timeout=interval)
+
+
+async def listen_summary_transitions(dsn: str, wake: asyncio.Event) -> None:
+    """监听已提交的总结节点终态；断线期间由 30 秒兜底扫描保证继续推进。"""
+    retry_seconds = 1.0
+    while True:
+        try:
+            async with await AsyncConnection.connect(dsn, autocommit=True) as connection:
+                await connection.execute(f"LISTEN {SUMMARY_TRANSITION_CHANNEL}")
+                retry_seconds = 1.0
+                async for _notification in connection.notifies():
+                    wake.set()
+            raise ConnectionError("summary notification stream closed")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("总结接续通知不可用 error=%s", type(exc).__name__)
+            await asyncio.sleep(retry_seconds)
+            retry_seconds = min(30.0, retry_seconds * 2)
 
 
 type SessionScan = Callable[[UUID, UUID | None], Awaitable[UUID | None]]
@@ -88,6 +122,7 @@ async def live_maintenance(
     correction_pilot: CorrectionPilot | None = None,
     reading_layout_pilot: ReadingLayoutPilot | None = None,
     correction_seed_path: Path | None = None,
+    notification_dsn: str | None = None,
 ) -> AsyncIterator[None]:
     """启动和回收独立扫描器。真实校对和分段仅扫描各自授权场次，样本任务独立运行。"""
     completed_manifests: dict[UUID, str] | None = (
@@ -270,25 +305,41 @@ async def live_maintenance(
             stages["summary"] = account_scanner(runtime, "summary", summarize)
         else:
             stages.update({"topics": incremental, "summary": final})
-    async with asyncio.TaskGroup() as group:
-        tasks = [
-            group.create_task(
-                _poll(
-                    name,
-                    scan,
-                    interval={
-                        "expired-leases": 5,
-                        "topics": 15,
-                        "summary": 30,
-                        "reading-layout": 10,
-                    }.get(name, 1),
-                ),
-                name=f"live-{name}",
-            )
-            for name, scan in stages.items()
-        ]
-        try:
-            yield
-        finally:
-            for task in tasks:
-                task.cancel()
+    summary_wake = asyncio.Event() if analysis and notification_dsn else None
+    listener = (
+        asyncio.create_task(
+            listen_summary_transitions(notification_dsn, summary_wake),
+            name="live-summary-transitions",
+        )
+        if summary_wake is not None and notification_dsn is not None
+        else None
+    )
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [
+                group.create_task(
+                    _poll(
+                        name,
+                        scan,
+                        interval={
+                            "expired-leases": 5,
+                            "topics": 15,
+                            "summary": 30,
+                            "reading-layout": 10,
+                        }.get(name, 1),
+                        wake=summary_wake if name == "summary" else None,
+                    ),
+                    name=f"live-{name}",
+                )
+                for name, scan in stages.items()
+            ]
+            try:
+                yield
+            finally:
+                for task in tasks:
+                    task.cancel()
+    finally:
+        if listener is not None:
+            listener.cancel()
+            with suppress(asyncio.CancelledError):
+                await listener

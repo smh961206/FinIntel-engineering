@@ -190,11 +190,15 @@ function Documents({ session }: { session: Session }) {
     !!session.ended_at &&
     session.platform_state === "OFFLINE" &&
     ["FINALIZING", "CLOSED"].includes(session.session_state);
+  const summaryActive =
+    session.analysis_progress?.summary_state === "WAITING" ||
+    session.analysis_progress?.summary_state === "PROCESSING";
   const summary = useQuery({
     queryKey: ["documents", id, "summary"],
     queryFn: ({ signal }) => getLiveSummary(id, signal),
     enabled: ended,
-    refetchInterval: ({ state }) => (state.data === null || processing ? 30000 : false),
+    refetchInterval: ({ state }) =>
+      state.data !== null && !processing && !summaryActive ? false : summaryActive ? 5000 : 30000,
   });
   const reportVersion = summary.data?.version;
   useEffect(() => {

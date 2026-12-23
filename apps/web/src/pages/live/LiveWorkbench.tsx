@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
+import { LiveBrief } from "./LiveBrief";
 import { LiveSummary } from "./LiveSummary";
 import { liveTitle } from "./sessionTitle";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
@@ -299,6 +300,10 @@ export function LiveWorkbench({
     () => [...(current?.entries ?? [])].sort((a, b) => a.position - b.position),
     [current],
   );
+  const summaryActive =
+    session.analysis_progress?.summary_state === "WAITING" ||
+    session.analysis_progress?.summary_state === "PROCESSING";
+  const quickBrief = !summary && summaryActive && topics.length > 0;
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();
   const subtitle = useMemo(() => {
@@ -1059,6 +1064,18 @@ export function LiveWorkbench({
                   <div className="px-4 pt-1 sm:px-6">
                     <TextSkeleton label="正在读取整场总结" />
                   </div>
+                ) : quickBrief ? (
+                  <>
+                    <LiveBrief topics={topics} />
+                    {session.analysis_progress && (
+                      <SummaryStatus
+                        compact
+                        progress={session.analysis_progress}
+                        sessionId={session.id}
+                        open={() => switchPanel("逐字稿")}
+                      />
+                    )}
+                  </>
                 ) : !summary &&
                   !failures?.summary &&
                   session.analysis_progress &&
