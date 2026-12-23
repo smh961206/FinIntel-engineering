@@ -11,6 +11,24 @@ from finintel.runtime.states import TaskState
 type TraceSection = Literal["calls", "relations", "versions", "timeline"]
 
 
+class TaskSupplierAttempt(BaseModel):
+    """合并结算内部保留的单次供应商请求证据，不返回原稿与音频质量明细。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["initial", "empty_recovery"]
+    preprocessing: Literal["pcm16-v1", "gain-v1"]
+    provider_request_id: str
+    outcome: Literal["text", "empty"]
+    duration_seconds: str
+    amount: str
+    currency: str
+    input_tokens: int
+    output_tokens: int
+    audio_seconds: str
+    pages: int
+
+
 class TaskCall(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -31,6 +49,7 @@ class TaskCall(BaseModel):
     audio_seconds: str | None
     pages: int | None
     model_version: str | None
+    supplier_attempts: tuple[TaskSupplierAttempt, ...] = ()
 
 
 class TaskRelation(BaseModel):

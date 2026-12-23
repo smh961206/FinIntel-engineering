@@ -3562,6 +3562,25 @@ export interface components {
             audio_seconds: string | null;
             pages: number | null;
             model_version: string | null;
+            /** @description 合并结算内部逐次保留的真实供应商请求证据；普通单次调用为空。 */
+            supplier_attempts?: components["schemas"]["TaskSupplierAttempt"][];
+        };
+        /** @description 一次已结算供应商请求的最小证据投影，不包含原稿、原始响应或音频质量明细。 */
+        TaskSupplierAttempt: {
+            /** @enum {unknown} */
+            role: "initial" | "empty_recovery";
+            /** @enum {unknown} */
+            preprocessing: "pcm16-v1" | "gain-v1";
+            provider_request_id: string;
+            /** @enum {unknown} */
+            outcome: "text" | "empty";
+            duration_seconds: string;
+            amount: string;
+            currency: string;
+            input_tokens: number;
+            output_tokens: number;
+            audio_seconds: string;
+            pages: number;
         };
         TaskRelation: {
             /** Format: uuid */

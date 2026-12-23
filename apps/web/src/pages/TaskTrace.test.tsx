@@ -92,12 +92,12 @@ it("直接展示调用，区分尝试和未结金额，续页失败可重试并�
     }),
   );
   const user = await setup();
-  expect(await screen.findByText("共 11 次调用")).toBeVisible();
+  expect(await screen.findByText("共 11 条调用记录")).toBeVisible();
   await waitFor(() =>
     expect(new Set(requests)).toEqual(new Set(["timeline", "calls", "relations", "versions"])),
   );
   const callsSection = within(screen.getByRole("region", { name: "调用明细" }));
-  expect(screen.getByText("第 2 次尝试 · 本页 1 次调用")).toBeVisible();
+  expect(screen.getByText("第 2 次尝试 · 本页 1 次供应商调用")).toBeVisible();
   expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
   expect(screen.getByText("待对账")).toBeVisible();
   expect(screen.queryByText(/调用 #00000000/)).toBeNull();
@@ -115,6 +115,69 @@ it("直接展示调用，区分尝试和未结金额，续页失败可重试并�
   expect(await screen.findByText("¥2.30（含估算）")).toBeVisible();
   expect(screen.getByText(/30 秒音频/)).toBeVisible();
   expect(requests).toContain("calls");
+});
+
+it("合并结算下分别展示两次供应商请求及各自费用和技术标识", async () => {
+  server.use(
+    http.get(endpoint + "/trace", ({ request }) => {
+      const section = new URL(request.url).searchParams.get("section");
+      if (section !== "calls")
+        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+      return HttpResponse.json({
+        items: [
+          {
+            ...call,
+            service: "asr",
+            amount: "0.00173334",
+            audio_seconds: "6.074",
+            supplier_attempts: [
+              {
+                role: "initial",
+                preprocessing: "pcm16-v1",
+                provider_request_id: "request-first",
+                outcome: "empty",
+                duration_seconds: "3.037",
+                amount: "0.00086667",
+                currency: "CNY",
+                input_tokens: 0,
+                output_tokens: 0,
+                audio_seconds: "3.037",
+                pages: 0,
+              },
+              {
+                role: "empty_recovery",
+                preprocessing: "gain-v1",
+                provider_request_id: "request-second",
+                outcome: "empty",
+                duration_seconds: "3.037",
+                amount: "0.00086667",
+                currency: "CNY",
+                input_tokens: 0,
+                output_tokens: 0,
+                audio_seconds: "3.037",
+                pages: 0,
+              },
+            ],
+          },
+        ],
+        total_count: 1,
+        next_cursor: null,
+      });
+    }),
+  );
+  const user = await setup();
+
+  expect(await screen.findByText("共 1 条调用记录")).toBeVisible();
+  expect(screen.getByText("第 2 次尝试 · 2 次供应商调用")).toBeVisible();
+  expect(screen.getByText("合并入账含 2 次供应商请求")).toBeVisible();
+  expect(screen.getByText(/首次识别 · 原始音频 · 空文本/)).toBeVisible();
+  expect(screen.getByText(/空文本恢复 · 自动增益 · 空文本/)).toBeVisible();
+  expect(screen.getAllByText("¥0.00086667")).toHaveLength(2);
+
+  await user.click(screen.getByRole("button", { name: "查看首次识别的供应商请求标识" }));
+  expect(screen.getByText("供应商请求 #request-first")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "查看空文本恢复的供应商请求标识" }));
+  expect(screen.getByText("供应商请求 #request-second")).toBeVisible();
 });
 
 it("相同目标的任务依赖和重跑关系均可回查", async () => {

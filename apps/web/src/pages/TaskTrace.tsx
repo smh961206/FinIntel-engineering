@@ -30,9 +30,67 @@ const services = new Map([
   ["asr", "语音转写"],
   ["ocr", "文字识别"],
 ]);
+const supplierRoles = { initial: "首次识别", empty_recovery: "空文本恢复" };
+const preprocessingLabels = new Map([
+  ["pcm16-v1", "原始音频"],
+  ["gain-v1", "自动增益"],
+]);
+
+function SupplierAttemptRow({ attempt }: { attempt: ApiSchemas["TaskSupplierAttempt"] }) {
+  const [showId, setShowId] = useState(false);
+  const role = supplierRoles[attempt.role];
+  return (
+    <li className="space-y-0.5 border-l-2 border-border pl-2.5">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-secondary">
+        <span>
+          {role} · {preprocessingLabels.get(attempt.preprocessing) ?? attempt.preprocessing} ·
+          {attempt.outcome === "text" ? " 返回文本" : " 空文本"}
+        </span>
+        <span className="font-medium tabular-nums text-ink">
+          {billAmount(attempt.amount, attempt.currency, false)}
+        </span>
+      </p>
+      <p className="flex flex-wrap items-center gap-x-2 text-muted">
+        <span className="tabular-nums">{attempt.duration_seconds} 秒</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="compact"
+          className="h-5 px-1 text-[11px] text-muted"
+          aria-expanded={showId}
+          aria-label={`${showId ? "收起" : "查看"}${role}的供应商请求标识`}
+          onClick={() => setShowId((open) => !open)}
+        >
+          请求标识
+          <ChevronDown aria-hidden className={showId ? "size-3 rotate-180" : "size-3"} />
+        </Button>
+      </p>
+      {showId && (
+        <p className="break-all font-mono text-muted" title={attempt.provider_request_id}>
+          供应商请求 #{attempt.provider_request_id}
+        </p>
+      )}
+    </li>
+  );
+}
+
+function SupplierAttempts({ attempts }: { attempts: ApiSchemas["TaskSupplierAttempt"][] }) {
+  if (!attempts.length) return null;
+  return (
+    <div className="space-y-1 rounded-control bg-surface-muted/50 px-2.5 py-2">
+      <p className="text-muted">合并入账含 {attempts.length} 次供应商请求</p>
+      <ol className="space-y-1.5">
+        {attempts.map((attempt) => (
+          <SupplierAttemptRow key={attempt.role + attempt.provider_request_id} attempt={attempt} />
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
   const [showIds, setShowIds] = useState(false);
+  const supplierAttempts = call.supplier_attempts ?? [];
   const usage = [
     call.input_tokens != null && "输入 " + String(call.input_tokens) + " Token",
     call.output_tokens != null && "输出 " + String(call.output_tokens) + " Token",
@@ -77,6 +135,7 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
         <span className="tabular-nums">{usage || "用量未记录"}</span>
         <time dateTime={call.created_at}>{formatBeijingTime(call.created_at)}</time>
       </p>
+      <SupplierAttempts attempts={supplierAttempts} />
       <Button
         type="button"
         variant="ghost"
@@ -191,21 +250,27 @@ function AttemptCalls({ calls, paged }: { calls: ApiSchemas["TaskCall"][]; paged
     rows.push(call);
     groups.set(call.attempt_no, rows);
   }
-  return Array.from(groups, ([number, rows]) => (
-    <section key={number} className="border-t border-border">
-      <h4 className="rounded-control bg-surface-muted/60 px-3 py-1.5 font-medium text-ink">
-        第 {number} 次尝试 · {paged ? "本页 " : ""}
-        {rows.length} 次调用
-      </h4>
-      <ul className="divide-y divide-border">
-        {rows.map((call) => (
-          <li key={call.id} className="min-w-0 space-y-1 py-3">
-            <CallRow call={call} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  ));
+  return Array.from(groups, ([number, rows]) => {
+    const supplierCount = rows.reduce(
+      (total, call) => total + Math.max(call.supplier_attempts?.length ?? 0, 1),
+      0,
+    );
+    return (
+      <section key={number} className="border-t border-border">
+        <h4 className="rounded-control bg-surface-muted/60 px-3 py-1.5 font-medium text-ink">
+          第 {number} 次尝试 · {paged ? "本页 " : ""}
+          {supplierCount} 次供应商调用
+        </h4>
+        <ul className="divide-y divide-border">
+          {rows.map((call) => (
+            <li key={call.id} className="min-w-0 space-y-1 py-3">
+              <CallRow call={call} />
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  });
 }
 
 function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"][] }) {
@@ -319,7 +384,7 @@ export function TaskTraceContent(props: TraceProps) {
                 {current.total_count
                   ? "共 " +
                     String(current.total_count) +
-                    (section === "calls" ? " 次调用" : " 条记录")
+                    (section === "calls" ? " 条调用记录" : " 条记录")
                   : empty}
               </p>
               {section === "calls" ? (

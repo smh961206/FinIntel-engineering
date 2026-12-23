@@ -63,6 +63,7 @@ from finintel.recording.supervisor import RecorderSupervisor
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.service import TaskView
+from finintel.runtime.task_trace import read_task_trace
 from finintel.timeline import Batch, freeze_inputs, timeline_draft
 from finintel.transcription.correction import Correction, correction_draft
 from finintel.transcription.pilot import resolve_correction_live, resolve_next_live
@@ -450,6 +451,44 @@ async def _real_asr_pipeline(
                 )
                 assert ledger is not None
                 assert ledger.usage["requests"] == 2
+        if recover_empty:
+            async with database.session() as db:
+                task_ids = list(
+                    await db.scalars(
+                        select(Task.id).where(
+                            Task.content_id == content,
+                            Task.kind == "live_segment.asr",
+                        )
+                    )
+                )
+            traces = [
+                await read_task_trace(database, task_id, "calls", 10, None) for task_id in task_ids
+            ]
+            recovered = [
+                call
+                for trace in traces
+                for call in trace.items
+                if getattr(call, "supplier_attempts", ())
+            ]
+            assert len(recovered) == 1
+            call = recovered[0]
+            assert [attempt.role for attempt in call.supplier_attempts] == [
+                "initial",
+                "empty_recovery",
+            ]
+            assert [attempt.outcome for attempt in call.supplier_attempts] == ["empty", "text"]
+            assert [attempt.provider_request_id for attempt in call.supplier_attempts] == [
+                "recover-1",
+                "recover-2",
+            ]
+            assert sum(
+                (Decimal(attempt.amount) for attempt in call.supplier_attempts),
+                Decimal("0"),
+            ) == Decimal(call.amount or "0")
+            assert sum(
+                (Decimal(attempt.audio_seconds) for attempt in call.supplier_attempts),
+                Decimal("0"),
+            ) == Decimal(call.audio_seconds or "0")
         assert len(calls) == (3 if recover_empty else 2)
     finally:
         await provider.close()

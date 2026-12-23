@@ -6,9 +6,11 @@ from uuid import UUID
 from sqlalchemy import func, literal, select, tuple_, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.ai.models import ASRAttemptEvidence
 from finintel.db.models import (
     AgentPromptVersion,
     AgentRun,
+    DocumentVersion,
     PromptTemplate,
     PromptVersion,
     Task,
@@ -30,6 +32,7 @@ from finintel.runtime.trace_models import (
     TaskPrompt,
     TaskRelation,
     TaskRun,
+    TaskSupplierAttempt,
     TaskTimelinePoint,
     TaskTracePage,
     TraceSection,
@@ -43,6 +46,31 @@ def _cursor(cursor: str) -> tuple[datetime, UUID]:
     if at.tzinfo is None:
         raise ValueError
     return at, UUID(key)
+
+
+def _supplier_attempts(value: object) -> tuple[TaskSupplierAttempt, ...]:
+    """把原稿版本保存的调用证据投影为最小只读字段。"""
+    if not isinstance(value, list):
+        return ()
+    projected: list[TaskSupplierAttempt] = []
+    for raw in value:
+        evidence = ASRAttemptEvidence.model_validate(raw)
+        projected.append(
+            TaskSupplierAttempt(
+                role=evidence.role,
+                preprocessing=evidence.preprocessing,
+                provider_request_id=evidence.provider_request_id,
+                outcome=evidence.outcome,
+                duration_seconds=format(evidence.duration_seconds, "f"),
+                amount=format(evidence.actual_cost, "f"),
+                currency=evidence.cost_currency,
+                input_tokens=evidence.usage.input_tokens,
+                output_tokens=evidence.usage.output_tokens,
+                audio_seconds=format(evidence.usage.audio_seconds, "f"),
+                pages=evidence.usage.pages,
+            )
+        )
+    return tuple(projected)
 
 
 async def _relations(
@@ -147,6 +175,20 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
             values["audio_seconds"] = seconds
         if version:
             values["model_version"] = version
+    supplier_by_id: dict[UUID, tuple[TaskSupplierAttempt, ...]] = {}
+    attempt_rows = await db.execute(
+        select(UsageReservation.id, DocumentVersion.payload["attempts"])
+        .join(DocumentVersion, DocumentVersion.agent_run_id == UsageReservation.agent_run_id)
+        .where(
+            UsageReservation.id.in_(ids),
+            DocumentVersion.schema_version == "raw_asr.v1",
+        )
+        .order_by(DocumentVersion.created_at, DocumentVersion.id)
+    )
+    for reservation_id, attempts in attempt_rows:
+        projected_attempts = _supplier_attempts(attempts)
+        if projected_attempts:
+            supplier_by_id[reservation_id] = projected_attempts
     items: list[TaskCall | TaskRelation | TaskRun | TaskTimelinePoint] = []
     for row in rows[:limit]:
         data = by_id.get(row.id, {})
@@ -169,6 +211,7 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
                 pages=int(data["pages"]) if "pages" in data else None,
                 audio_seconds=data.get("audio_seconds"),
                 model_version=data.get("model_version"),
+                supplier_attempts=supplier_by_id.get(row.id, ()),
             )
         )
     after = (
