@@ -1518,6 +1518,38 @@ class TaskRuntime:
             await uow.commit()
             return TaskView(task=task, attempt_no=attempt_no)
 
+    async def rerun_checkpointed_failure(self, task_id: uuid.UUID) -> TaskView:
+        """以新任务身份恢复已确认副作用的失败工作流，不重放已存模型步骤。"""
+
+        task = await self.get_task(task_id)
+        source = task.task
+        failure = (source.result_manifest or {}).get("failure") or {}
+        workflows = (source.result_manifest or {}).get("workflows") or {}
+        if source.state != TaskState.FAILED.value or not workflows:
+            raise InvalidTaskTransition("only checkpointed failed workflows can be recovered")
+        if failure.get("side_effect_state") not in {"none", "not_sent", "confirmed"}:
+            raise TaskControlRevoked("unknown external side effect requires reconciliation")
+        inputs = dict(source.input_manifest)
+        inputs["resume_workflows"] = workflows
+        return await self.create_task(
+            TaskDraft(
+                kind=source.kind,
+                queue=str(inputs["runtime_queue"]),
+                workflow_key=str(source.workflow_key),
+                workflow_version=str(source.workflow_version),
+                scope_key=str(inputs["scope_key"]),
+                node_id=str(inputs["node_id"]),
+                semantic_inputs=dict(inputs["semantic_inputs"]),
+                config_signature=str(inputs["config_signature"]),
+                input_manifest=inputs,
+                priority=source.priority,
+                content_id=source.content_id,
+                rerun_generation=2 if source.rerun_of_task_id is not None else 1,
+                external_side_effects=bool(inputs.get("external_side_effects")),
+                handler=str(inputs["runtime_handler"]),
+            )
+        )
+
     async def approve_reconciled_retry(
         self,
         task_id: uuid.UUID,

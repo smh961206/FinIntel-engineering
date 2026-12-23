@@ -159,7 +159,12 @@ class WholeSessionRunner:
         self.content = content
         self.frozen = frozen
         current = await self.context.runtime.get_task(self.context.claim.task_id)
-        workflows = current.task.result_manifest.get("workflows") or {}
+        resume = self.context.manifest.get("resume_workflows")
+        workflows = (
+            resume
+            if isinstance(resume, dict)
+            else current.task.result_manifest.get("workflows") or {}
+        )
         state = workflows.get(WORKFLOW_STATE) or {}
         if state.get("digest") not in (None, frozen.digest):
             raise TaskSuperseded("整场检查点摘要不一致")
@@ -169,6 +174,19 @@ class WholeSessionRunner:
             if value.get("digest") == frozen.digest
         }
         await self.context.runtime.resume_workflow(self.context.claim, WORKFLOW_STATE)
+        # 恢复任务把不可变输入中的检查点重新落到新任务，后续本地发布若中断仍可再次恢复。
+        for key, step in self.steps.items():
+            await self.context.runtime.save_workflow_checkpoint(
+                self.context.claim,
+                WORKFLOW_STATE,
+                key,
+                {
+                    "digest": frozen.digest,
+                    "output": step.output,
+                    "run_id": step.run_id,
+                },
+                progress=len(self.steps) / max(1, self._total_steps()),
+            )
 
     def _manifest_workflow(self) -> dict[str, object]:
         assert self.frozen is not None
