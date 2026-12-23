@@ -252,5 +252,9 @@ async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID)
     """只替换活跃的机器时间轴。历史键通过相同原始锚点映射至闭合主题。"""
     # 报告里保存的是已经完成最终归并的结果。重放时保留原条目，不能再用旧
     # 三分钟规则把新策略下独立的大主题重新拼接。
-    entries = final_timeline_entries(result.coverage, ({"entries": list(result.timeline)},))
+    entries = final_timeline_entries(
+        result.coverage,
+        ({"entries": list(result.timeline)},),
+        normalize_headings=False,
+    )
     return await rebuild_timeline_entries(db, result.coverage, entries, run_id)

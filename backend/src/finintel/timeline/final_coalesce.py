@@ -10,6 +10,7 @@ from .final_policy import (
     FINAL_TIMELINE_POLICY,
     LEGACY_FINAL_TIMELINE_POLICY,
 )
+from .heading import concise_timeline_heading
 
 
 def coalesce_final_timeline(
@@ -70,7 +71,11 @@ def coalesce_final_timeline(
 
 
 def final_timeline_entries(
-    coverage: Coverage, pages: Sequence[dict[str, Any]], *, policy: str = FINAL_TIMELINE_POLICY
+    coverage: Coverage,
+    pages: Sequence[dict[str, Any]],
+    *,
+    policy: str = FINAL_TIMELINE_POLICY,
+    normalize_headings: bool = True,
 ) -> tuple[dict[str, Any], ...]:
     """新策略保留模型给出的每个大主题；旧策略仅供历史报告回放。"""
     if policy == LEGACY_FINAL_TIMELINE_POLICY:
@@ -97,4 +102,8 @@ def final_timeline_entries(
         if any(left[1] < right[0] for left, right in pairwise(cited)):
             raise ValueError("最终时间轴主题不能跨越缺失区间")
         previous_index = indexes[-1]
-    return tuple(entries)
+    if not normalize_headings:
+        return tuple(entries)
+    return tuple(
+        {**entry, "heading": concise_timeline_heading(entry["heading"])} for entry in entries
+    )

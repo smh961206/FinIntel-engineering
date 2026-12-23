@@ -98,6 +98,19 @@ def test_new_policy_keeps_one_major_topic_longer_than_five_minutes() -> None:
     assert lines[-1].end_ms - lines[0].start_ms == 360_000
 
 
+def test_new_policy_persists_only_the_short_topic_name() -> None:
+    coverage, lines = _coverage([(0, 60_000), (60_000, 120_000)])
+    topic = {
+        **_entry(lines[0], "政策转向：降准与降息预期升温；市场讨论资金面"),
+        "anchor_refs": [str(line.anchor_id) for line in lines],
+    }
+
+    result = final_timeline_entries(coverage, [{"entries": [topic]}])
+
+    assert result[0]["heading"] == "政策转向"
+    assert topic["heading"].startswith("政策转向：")
+
+
 def test_new_policy_still_rejects_a_topic_across_a_real_gap() -> None:
     coverage, lines = _coverage([(0, 60_000), (120_000, 180_000)], gaps=((60_000, 120_000),))
     topic = {

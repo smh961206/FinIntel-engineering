@@ -47,6 +47,7 @@ from .final_store import (
     rebuild_timeline_entries,
 )
 from .generation import prepare
+from .heading import concise_timeline_output
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_summary import apply_single_live_window
 from .live_window import next_window
@@ -1028,7 +1029,8 @@ class AnalysisHandler:
                             else "not_sent"
                         ),
                     )
-                output = result.output
+                # 模型原始结果和调用证据保持不变；宿主写入时间轴前只收敛展示标题。
+                output = concise_timeline_output(request.task_code, result.output)
                 run = result.trace.agent_run_id
             report = None
             if plan.frozen:

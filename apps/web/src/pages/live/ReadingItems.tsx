@@ -4,6 +4,7 @@ import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
+import { railTopicLabel } from "./playbackTopicLabel";
 import { keywordPattern, type ReadingSentence } from "./transcriptGroups";
 
 type Segment = ApiSchemas["TranscriptSegment"];
@@ -241,7 +242,7 @@ export function TimelineRow({
         }}
       >
         <strong className={cn("mr-1.5 font-semibold", !playing && "text-ink")}>
-          {topic.heading}
+          {railTopicLabel(topic.heading)}
         </strong>{" "}
         {topic.summary}
       </button>
