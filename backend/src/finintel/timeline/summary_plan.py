@@ -35,7 +35,13 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
         for t in tasks
         if t.state == "FAILED" and t.control_reason == "PUBLICATION_FAILED"
     }
-    if not failed and not publication:
+    waiting_unknown = {
+        t.id: t.idempotency_key
+        for t in tasks
+        if t.state == "RETRY_WAITING" and t.control_reason == "unknown_external_side_effect"
+    }
+    candidates = {**failed, **waiting_unknown}
+    if not candidates and not publication:
         return set(), set()
     rows = await db.execute(
         select(
@@ -49,13 +55,14 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
         .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
         .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
         .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
-        .where(TaskAttempt.task_id.in_(failed), UsageReservation.state != "released")
+        .where(TaskAttempt.task_id.in_(candidates), UsageReservation.state != "released")
     )
     chapters = {
         t.idempotency_key
         for t in tasks
-        if t.id in failed
-        and t.control_reason in ("ANALYSIS_FAILED", "INVALID_ANALYSIS")
+        if (t.id in failed or t.id in waiting_unknown)
+        and t.control_reason
+        in ("ANALYSIS_FAILED", "INVALID_ANALYSIS", "unknown_external_side_effect")
         and t.kind == "live.summary"
         and (spec := t.input_manifest.get("semantic_inputs", {})).get("code") == "PT-010"
         and "edition" not in spec
@@ -64,10 +71,10 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
     known = set()
     blocked = set()
     for key, state, usage, quality, error in rows:
-        if state == "settled" and quality == "reconciled" and failed[key] in chapters:
+        if state == "settled" and quality == "reconciled" and candidates[key] in chapters:
             # 响应丢失但费用已人工对账，不能复用不可见输出，也不再次付费；
             # 该分章使用当前冻结、已校验的时间轴主题和原文摘录。
-            invalid.add(failed[key])
+            invalid.add(candidates[key])
             continue
         if (
             state == "settled"
@@ -76,14 +83,16 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
             and usage.get("finish_reason") in ("length", "stop")
             and (error or {}).get("side_effect_state") == "none"
         ):
-            if usage["finish_reason"] == "length":
+            if key not in failed:
+                blocked.add(candidates[key])
+            elif usage["finish_reason"] == "length":
                 known.add(failed[key])
             elif failed[key] in chapters:
                 invalid.add(failed[key])
             else:
                 blocked.add(failed[key])
         else:
-            blocked.add(failed[key])
+            blocked.add(candidates[key])
     if publication:
         publication_rows = (
             await db.execute(

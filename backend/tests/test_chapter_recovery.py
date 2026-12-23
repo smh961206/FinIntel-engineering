@@ -202,3 +202,32 @@ def test_reconciled_unknown_response_uses_local_chapter_excerpt() -> None:
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
     assert not truncated
     assert invalid == {key}
+
+
+def test_reconciled_retry_waiting_chapter_also_uses_local_excerpt() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="summary",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "branch": "waiting-reconciled"},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="RETRY_WAITING",
+        control_reason="unknown_external_side_effect",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+    db = AsyncMock()
+    db.execute.return_value = [
+        (task.id, "settled", {}, "reconciled", {"side_effect_state": "unknown"})
+    ]
+    truncated, invalid = asyncio.run(settled_failures(db, [task]))
+    assert not truncated
+    assert invalid == {key}
