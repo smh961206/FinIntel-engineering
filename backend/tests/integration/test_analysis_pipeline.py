@@ -118,6 +118,7 @@ async def automatic_report(
     cut = False
     reject_once = len(finals) == 1 and not manual
     reply: dict[str, Any] = {}
+    produced: list[dict[str, Any]] = []
 
     def chat(req: httpx.Request) -> httpx.Response:
         nonlocal reject_once
@@ -258,28 +259,93 @@ async def automatic_report(
         path = f"/contents/{coverage.content_id}/live-summary"
 
         async def execute(live: bool, partial: bool = False) -> None:
+            produced.clear()
+
+            async def queued() -> set[UUID]:
+                async with database.session() as db:
+                    return set(
+                        await db.scalars(
+                            select(Task.id).where(
+                                Task.content_id == coverage.content_id,
+                                Task.state == "QUEUED",
+                                Task.kind.in_(("live.analysis", "live.topics", "live.summary")),
+                            )
+                        )
+                    )
+
+            before = await queued()
             task = await handler.scan(worker.runtime, live=live, selected=session)
             assert task
-            assert task == await AnalysisHandler(stack, pilot).scan(
+            created_ids = sorted((await queued()) - before)
+            assert created_ids
+            assert task in created_ids
+            async with database.session() as db:
+                rows = (
+                    await db.execute(
+                        select(Task.id, Task.input_manifest).where(Task.id.in_(created_ids))
+                    )
+                ).all()
+            created = sorted(
+                ((task_id, manifest) for task_id, manifest in rows),
+                key=lambda row: int((row[1].get("semantic_inputs") or {}).get("page") or 0),
+            )
+            repeated = await AnalysisHandler(stack, pilot).scan(
                 worker.runtime, live=live, selected=session
             )
-            status = await worker.task_worker.execute(
-                task_id=task, dispatch_generation=1, worker_id="offline-analysis"
-            )
-            if status == "failed:ANALYSIS_FAILED" and not recurring and not calls:
-                retry = await worker.runtime.retry_now(task)
-                assert retry.task.dispatch_generation == 2
-                status = await worker.task_worker.execute(
-                    task_id=task, dispatch_generation=2, worker_id="offline-recovery"
-                )
-            if cut:
-                assert status == "failed:SUMMARY_TRUNCATED"
-                return
-            assert status == ("completed:PARTIAL_SUCCESS" if partial else "completed:SUCCESS"), (
-                status,
-                len(calls),
-                (await worker.runtime.get_task(task)).task.result_manifest.keys(),
-            )
+            if len(created) == 1:
+                assert repeated == task
+            else:
+                # 独立分章一次扫描最多登记两条任务；占满两个并发槽后重复扫描不新增。
+                assert len(created) == 2
+                assert repeated is None
+            original_reply = dict(reply)
+            try:
+                for task_id, manifest in created:
+                    inputs = manifest.get("semantic_inputs") or {}
+                    if len(created) > 1 and inputs.get("code") == "PT-010":
+                        lines = windows(coverage)[int(inputs["page"])]
+                        refs = [str(line.anchor_id) for line in lines]
+                        reply.clear()
+                        reply.update(
+                            {
+                                **report,
+                                "brief": lines[0].text[:120],
+                                "brief_anchor_refs": refs[:1],
+                                "sections": [
+                                    {
+                                        "heading": "回查",
+                                        "text": lines[0].text[:120],
+                                        "kind": "creator_statement",
+                                        "anchor_refs": refs,
+                                        "evidence_refs": [],
+                                    }
+                                ],
+                            }
+                        )
+                    status = await worker.task_worker.execute(
+                        task_id=task_id, dispatch_generation=1, worker_id="offline-analysis"
+                    )
+                    if status == "failed:ANALYSIS_FAILED" and not recurring and not calls:
+                        retry = await worker.runtime.retry_now(task_id)
+                        assert retry.task.dispatch_generation == 2
+                        status = await worker.task_worker.execute(
+                            task_id=task_id, dispatch_generation=2, worker_id="offline-recovery"
+                        )
+                    if cut:
+                        assert status == "failed:SUMMARY_TRUNCATED"
+                        continue
+                    assert status == (
+                        "completed:PARTIAL_SUCCESS" if partial else "completed:SUCCESS"
+                    ), (
+                        status,
+                        len(calls),
+                        (await worker.runtime.get_task(task_id)).task.result_manifest.keys(),
+                    )
+                    produced.append(dict(reply))
+            finally:
+                if len(created) > 1:
+                    reply.clear()
+                    reply.update(original_reply)
 
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -462,6 +528,7 @@ async def automatic_report(
                     progress = await read_progress(db, session, coverage.content_id)
                     assert progress.timeline_bps == 10000
                     assert progress.transcript_bps == 10000
+                assert assembled is not None
                 timeline = (await client.get(path.replace("live-summary", "timeline"))).json()
                 assert timeline["version_id"] == assembled.json()["version_id"]
                 assert [e["heading"] for e in timeline["entries"]] == [
@@ -520,7 +587,7 @@ async def automatic_report(
                     await execute(False, coverage.partial)
                     break
                 await execute(False)
-                saved.append(reply)
+                saved.extend(produced)
                 assert (await client.get(path)).status_code == 204
             assert not await handler.scan(worker.runtime, live=False, selected=session)
             response = await client.get(path)
