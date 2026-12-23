@@ -1,5 +1,7 @@
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -9,9 +11,14 @@ from finintel.ai.models import ApprovalSet, PromptAnchor, PromptEnvelope, RunMod
 from finintel.ai.resources import AIResources
 from finintel.ai.tools import ToolRegistry
 from finintel.ai.validation import OutputValidator, SemanticContext
+from finintel.db.models import Task
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.coverage import Line
-from finintel.timeline.page_recovery import page_excerpt_draft, page_revision_draft
+from finintel.timeline.page_recovery import (
+    page_excerpt_draft,
+    page_revision_draft,
+    recover_page_draft,
+)
 from finintel.timeline.review import legacy_page_payload
 from finintel.timeline.transcript_final import excerpt_page, page_payload
 
@@ -194,3 +201,33 @@ def test_page_recovery_drafts_change_identity_only() -> None:
     assert excerpt.external_side_effects is False
     assert revision.semantic_inputs["page_after"] == str(failed)
     assert excerpt.semantic_inputs["page_excerpt_after"] == str(failed)
+
+
+def test_settled_page_publication_failure_uses_local_excerpt() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="transcript_final_v1",
+        workflow_version="1",
+        scope_key="session",
+        node_id="PT-004",
+        semantic_inputs={"code": "PT-004", "page": 1, "digest": "abc"},
+        config_signature="live-analysis-tree-v4",
+        external_side_effects=True,
+    )
+    original = Task(
+        id=uuid4(),
+        kind="live.summary",
+        state="FAILED",
+        control_reason="PUBLICATION_FAILED",
+        idempotency_key=draft.idempotency_key(),
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+    )
+    db = AsyncMock()
+    db.scalar.side_effect = [original, "VALIDATED"]
+    result = MagicMock()
+    result.all.return_value = [("settled", "reported")]
+    db.execute.return_value = result
+    recovered = asyncio.run(recover_page_draft(db, draft))
+    assert recovered.external_side_effects is False
+    assert recovered.semantic_inputs["page_excerpt_after"] == str(original.id)

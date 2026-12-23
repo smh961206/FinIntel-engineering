@@ -14,7 +14,7 @@ from finintel.runtime.service import TaskDraft
 from .transcript_final import FrozenInput, validate_page, windows
 
 PAGE_REVISION = "close-v1"
-PAGE_FAILURES = ("INVALID_ANALYSIS", "ANALYSIS_FAILED")
+PAGE_FAILURES = ("INVALID_ANALYSIS", "ANALYSIS_FAILED", "PUBLICATION_FAILED")
 
 
 async def reusable_pages(
@@ -145,15 +145,33 @@ async def settled_page_failure(db: AsyncSession, task: Task) -> bool:
             .where(TaskAttempt.task_id == task.id, UsageReservation.state != "released")
         )
     ).all()
-    return bool(rows) and all(
+    settled = bool(rows) and all(
         state == "settled" and quality in ("reported", "reconciled") for state, quality in rows
     )
+    if not settled:
+        return False
+    if task.control_reason == "PUBLICATION_FAILED":
+        latest_state = await db.scalar(
+            select(AgentRun.state)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(TaskAttempt.task_id == task.id)
+            .order_by(TaskAttempt.attempt_no.desc())
+            .limit(1)
+        )
+        return latest_state == "VALIDATED"
+    return True
 
 
 async def recover_page_draft(db: AsyncSession, draft: TaskDraft) -> TaskDraft:
     original = await db.scalar(select(Task).where(Task.idempotency_key == draft.idempotency_key()))
     if original is None or original.state != "FAILED":
         return draft
+    if original.control_reason == "PUBLICATION_FAILED":
+        return (
+            page_excerpt_draft(draft, original.id)
+            if await settled_page_failure(db, original)
+            else draft
+        )
     revision = page_revision_draft(draft, original.id)
     revised = await db.scalar(
         select(Task).where(Task.idempotency_key == revision.idempotency_key())
