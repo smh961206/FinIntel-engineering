@@ -20,9 +20,12 @@ from finintel.db.models import (
     LiveSession,
     MediaArtifact,
     MediaBlob,
+    MediaHold,
     MediaSegment,
     RecordingRun,
     Setting,
+    Task,
+    TaskAttempt,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_media_cleanup import resume_live_media_cleanup
@@ -133,13 +136,59 @@ async def _seed_recording(
     return creator, content, session, run_id, folder
 
 
-async def _delete(app: FastAPI, session: UUID) -> httpx.Response:
+async def _delete(app: FastAPI, session: UUID, *, abandon: bool = False) -> httpx.Response:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://fixture"
     ) as client:
         return await client.delete(
-            f"/live-sessions/{session}", headers={"If-Match": '"live-revision-0"'}
+            f"/live-sessions/{session}",
+            params={"abandon_failed_asr": "true"} if abandon else None,
+            headers={"If-Match": '"live-revision-0"'},
         )
+
+
+async def _failed_asr_hold(database: Database, content: UUID) -> tuple[UUID, UUID]:
+    now = datetime.now(UTC)
+    async with database.session_factory.begin() as db:
+        artifact = await db.scalar(
+            select(MediaArtifact).where(
+                MediaArtifact.content_id == content, MediaArtifact.released_at.is_(None)
+            )
+        )
+        assert artifact
+        task = Task(
+            kind="live_segment.asr",
+            content_id=content,
+            state="FAILED",
+            idempotency_key=f"failed-asr-{uuid4()}",
+            input_manifest={},
+            result_manifest={
+                "failure": {
+                    "code": "ASR_INPUT_INVALID",
+                    "reason": "音频、任务输入或识别配置不可用",
+                    "retryable": False,
+                    "side_effect_state": "not_sent",
+                }
+            },
+        )
+        db.add(task)
+        await db.flush()
+        db.add(
+            TaskAttempt(
+                task_id=task.id,
+                attempt_no=1,
+                worker_id="fixture",
+                fence=1,
+                state="FAILED",
+                started_at=now,
+                ended_at=now,
+                error={"code": "ASR_INPUT_INVALID"},
+            )
+        )
+        hold = MediaHold(task_id=task.id, artifact_id=artifact.id, reason="asr")
+        db.add(hold)
+        await db.flush()
+        return task.id, hold.id
 
 
 def test_delete_live_queues_and_removes_recording_files(tmp_path: Path) -> None:
@@ -190,6 +239,108 @@ async def _delete_and_remove(tmp_path: Path) -> None:
             assert audit
         assert await resume_live_media_cleanup(database, tmp_path) == 0
         assert creator
+    finally:
+        await database.dispose()
+
+
+def test_delete_requires_explicit_abandon_for_failed_asr_hold(tmp_path: Path) -> None:
+    asyncio.run(_abandon_failed_asr(tmp_path))
+
+
+async def _abandon_failed_asr(tmp_path: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, content, session, run_id, folder = await _seed_recording(database, tmp_path)
+        task_id, hold_id = await _failed_asr_hold(database, content)
+        blocked = await _delete(_app(database), session)
+        assert blocked.status_code == 409
+        assert "重试转写" in blocked.json()["detail"]
+        async with database.session() as db:
+            hold = await db.get(MediaHold, hold_id)
+            assert hold
+            assert hold.released_at is None
+            assert (
+                await db.scalar(
+                    select(Setting.id).where(Setting.key == f"history.deleted.live.{session}")
+                )
+                is None
+            )
+
+        response = await _delete(_app(database), session, abandon=True)
+        assert response.status_code == 204
+        assert await resume_live_media_cleanup(database, tmp_path) == 1
+        assert not folder.exists()
+        async with database.session() as db:
+            hold = await db.get(MediaHold, hold_id)
+            task = await db.get(Task, task_id)
+            assert hold
+            assert hold.released_at is not None
+            assert task
+            assert task.state == "FAILED"
+            abandoned = await db.scalar(
+                select(AuditLog).where(
+                    AuditLog.operation == "live.failed_asr_abandoned",
+                    AuditLog.object_id == session,
+                )
+            )
+            deleted = await db.scalar(
+                select(AuditLog).where(
+                    AuditLog.operation == "delete_live_record", AuditLog.object_id == session
+                )
+            )
+            assert abandoned
+            assert abandoned.changes["task_ids"] == [str(task_id)]
+            assert deleted
+            assert deleted.changes["failed_asr_abandoned"] == 1
+        assert run_id
+    finally:
+        await database.dispose()
+
+
+def test_abandon_delete_rolls_back_when_another_hold_remains(tmp_path: Path) -> None:
+    asyncio.run(_abandon_rollback(tmp_path))
+
+
+async def _abandon_rollback(tmp_path: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, content, session, _, folder = await _seed_recording(database, tmp_path)
+        _, hold_id = await _failed_asr_hold(database, content)
+        async with database.session_factory.begin() as db:
+            artifact = await db.scalar(
+                select(MediaArtifact).where(MediaArtifact.content_id == content)
+            )
+            assert artifact
+            backup = MediaHold(artifact_id=artifact.id, reason="backup")
+            db.add(backup)
+            await db.flush()
+            backup_id = backup.id
+
+        response = await _delete(_app(database), session, abandon=True)
+        assert response.status_code == 409
+        assert folder.is_dir()
+        async with database.session() as db:
+            failed_hold = await db.get(MediaHold, hold_id)
+            backup_hold = await db.get(MediaHold, backup_id)
+            assert failed_hold
+            assert failed_hold.released_at is None
+            assert backup_hold
+            assert backup_hold.released_at is None
+            assert (
+                await db.scalar(
+                    select(AuditLog.id).where(
+                        AuditLog.operation == "live.failed_asr_abandoned",
+                        AuditLog.object_id == session,
+                    )
+                )
+                is None
+            )
+            assert (
+                await db.scalar(
+                    select(Setting.id).where(Setting.key == f"history.deleted.live.{session}")
+                )
+                is None
+            )
     finally:
         await database.dispose()
 

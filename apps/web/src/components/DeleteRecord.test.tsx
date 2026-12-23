@@ -176,3 +176,39 @@ it("下游任务结束后可重新检查，确认期间新增阻碍则停止删�
   await user.click(screen.getByRole("button", { name: "取消" }));
   expect(button()).toHaveAttribute("aria-disabled", "true");
 });
+
+it("仅被未外发失败转写阻止时可明确放弃未转写内容并删除", async () => {
+  const user = userEvent.setup();
+  let deletedUrl = "";
+  server.use(
+    http.get(url + "/" + id, () =>
+      HttpResponse.json({
+        ...live,
+        delete_blocker: "本场有失败且未生成逐字稿的转写，请重试转写，或确认放弃未转写部分后删除。",
+        failed_asr_abandon_count: 8,
+      }),
+    ),
+    http.delete(url + "/" + id, ({ request }) => {
+      deletedUrl = request.url;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  window.history.replaceState({}, "", detailPath);
+  render(<App />);
+  const trigger = await screen.findByRole("button", { name: "删除直播记录" }, { timeout: 5000 });
+  expect(trigger).not.toHaveAttribute("aria-disabled");
+  await user.click(trigger);
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByRole("alert")).toHaveTextContent("8 项失败且未生成逐字稿的转写");
+  expect(dialog.getByRole("alert")).toHaveTextContent("对应文本无法恢复");
+  await user.click(dialog.getByRole("button", { name: "取消" }));
+  expect(deletedUrl).toBe("");
+  await user.click(trigger);
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "放弃未转写内容并删除",
+    }),
+  );
+  await waitFor(() => expect(deletedUrl).not.toBe(""));
+  expect(new URL(deletedUrl).searchParams.get("abandon_failed_asr")).toBe("true");
+});

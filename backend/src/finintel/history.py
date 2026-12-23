@@ -32,6 +32,11 @@ from finintel.live_media_cleanup import (
     recording_media_delete_blocker,
 )
 from finintel.runtime.states import TASK_TERMINAL_STATES, is_terminal_task_state
+from finintel.transcription.failed_asr import (
+    FAILED_ASR_DELETE_BLOCKER,
+    abandon_failed_asr_holds,
+    failed_asr_abandonable_for_delete,
+)
 
 type Kind = Literal["task", "live"]
 
@@ -146,11 +151,22 @@ async def live_delete_blocker(
     if live is None:
         return None
     if reason := await recording_media_delete_blocker(db, live):
+        if reason == "本场录像仍被播放、转写或导出使用，请稍后再删除。" and (
+            await failed_asr_abandonable_for_delete(db, live)
+        ):
+            return FAILED_ASR_DELETE_BLOCKER
         return reason
     return None
 
 
-async def delete_record(database: Database, kind: Kind, identifier: UUID, match: str) -> None:
+async def delete_record(
+    database: Database,
+    kind: Kind,
+    identifier: UUID,
+    match: str,
+    *,
+    abandon_failed_asr: bool = False,
+) -> None:
     key = _prefix(kind) + str(identifier)
     async with database.session() as db, db.begin():
         if kind == "task":
@@ -180,6 +196,9 @@ async def delete_record(database: Database, kind: Kind, identifier: UUID, match:
             return
         if match != f'"{kind}-revision-{revision}"':
             raise HTTPException(412, "记录已变化，请重新查看后确认")
+        abandoned: list[UUID] = []
+        if isinstance(record, LiveSession) and abandon_failed_asr:
+            abandoned = await abandon_failed_asr_holds(db, record)
         blocker = (
             await task_delete_blocker(db, record)
             if isinstance(record, Task)
@@ -215,6 +234,7 @@ async def delete_record(database: Database, kind: Kind, identifier: UUID, match:
                 changes={
                     "revision": revision,
                     **({"media_blob_count": len(media_plan.deleting_blobs)} if media_plan else {}),
+                    **({"failed_asr_abandoned": len(abandoned)} if abandoned else {}),
                 },
             )
         )

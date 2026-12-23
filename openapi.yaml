@@ -1585,6 +1585,13 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: abandon_failed_asr
+        in: query
+        required: false
+        description: 仅当阻碍均为已证实未外发、无费用且尝试已终止的失败 ASR 时，明确放弃这些未转写部分并与删除在同一事务完成。
+        schema:
+          type: boolean
+          default: false
       - name: If-Match
         description: '"live-revision-{revision}"'
         in: header
@@ -5856,6 +5863,57 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Rerun'
+  /tasks/{id}/retry-failed-asr:
+    post:
+      operationId: retryFailedAsrTask
+      tags:
+      - tasks
+      summary: 重试已证实未外发的失败直播转写
+      description: 仅接受终态失败、未发送外部请求且无费用或外部运行记录的直播 ASR；为同一音频创建关联的替代任务，重复确认返回已受理任务。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '202':
+          description: 已受理或返回同一重试任务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /prompts/{id}/versions:
     get:
       operationId: listPromptVersions
@@ -9119,6 +9177,9 @@ components:
         start_ms: {type: [integer, 'null'], minimum: 0}
         end_ms: {type: [integer, 'null'], minimum: 0}
         scope: {type: [string, 'null']}
+        asr_retry_available:
+          type: boolean
+          description: 已知错误发生在外部请求之前、且满足受控重试条件时为真；确认时服务端仍重新核对保护、成本和尝试。
     LiveStageHealth:
       type: object
       additionalProperties: false
@@ -9232,6 +9293,10 @@ components:
           - type: string
             minLength: 1
           - type: 'null'
+        failed_asr_abandon_count:
+          description: 仅详情且删除仅被可放弃的未外发失败 ASR 阻止时返回数量；确认后服务端在同一删除事务中重新核对。
+          type: integer
+          minimum: 0
         id:
           type: string
           format: uuid

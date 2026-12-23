@@ -73,6 +73,7 @@ class StageIssue(BaseModel):
     start_ms: int | None = None
     end_ms: int | None = None
     scope: str | None = None
+    asr_retry_available: bool = False
 
 
 class StageHealth(BaseModel):
@@ -188,14 +189,26 @@ def issue_from_task(
         scope = f"分片 #{sequence}"
     elif kind == "transcript.reading_layout" and _number(inputs.get("window")) is not None:
         scope = f"逐字稿处理窗口 #{inputs['window']}"
+    reason_code = _reason_code(reason, state) if reason or state else None
     return StageIssue(
         task_id=task_id,
         state=state,
-        reason=_reason_code(reason, state) if reason or state else None,
+        reason=reason_code,
         sequence=sequence,
         start_ms=start,
         end_ms=end,
         scope=scope,
+        asr_retry_available=(
+            kind == "live_segment.asr"
+            and state == "FAILED"
+            and reason_code
+            in {
+                "ASR_INPUT_INVALID",
+                "ASR_SEQUENCE_CONFLICT",
+                "ASR_MEDIA_INVALID",
+                "ASR_NOT_AUTHORIZED",
+            }
+        ),
     )
 
 

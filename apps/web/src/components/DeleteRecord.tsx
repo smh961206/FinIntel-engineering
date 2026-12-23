@@ -26,6 +26,7 @@ export function DeleteRecord({
   name,
   disabled,
   blocker,
+  failedAsrAbandonCount = 0,
 }: {
   kind: "task" | "live";
   id: string;
@@ -33,6 +34,7 @@ export function DeleteRecord({
   name: string;
   disabled: boolean;
   blocker: string | null | undefined;
+  failedAsrAbandonCount?: number;
 }) {
   const client = useQueryClient();
   const { csrfToken } = useSession();
@@ -44,6 +46,7 @@ export function DeleteRecord({
       ? "暂时无法确认删除条件，请刷新后再试。"
       : blocker;
   const task = kind === "task";
+  const abandonable = !task && typeof reason === "string" && failedAsrAbandonCount > 0;
   const listPath = task ? "/tasks" : "/live";
   const title = task ? "任务记录" : "直播记录";
   const detail = task ? queryKeys.task(id) : ["live", "detail", id];
@@ -57,7 +60,11 @@ export function DeleteRecord({
       const result = task
         ? await api.DELETE("/tasks/{id}", { params: { path: { id }, header } })
         : await api.DELETE("/live-sessions/{session_id}", {
-            params: { path: { session_id: id }, header },
+            params: {
+              path: { session_id: id },
+              header,
+              ...(abandonable ? { query: { abandon_failed_asr: true } } : {}),
+            },
           });
       if (result.response.status !== 204) throw new Error("删除未确认");
     },
@@ -80,13 +87,20 @@ export function DeleteRecord({
     (isProblemError(remove.error) && [404, 409, 412].includes(remove.error.status));
   const conflict =
     isProblemError(remove.error) && remove.error.status === 409 ? remove.error.message : null;
+  const problem =
+    conflict ??
+    (remove.isError
+      ? stale
+        ? "记录已变化，请关闭弹窗并重新核对。"
+        : "删除未确认，请检查连接后重试。"
+      : null);
   const icon = (
     <>
       <Trash2 aria-hidden />
       <span className="@max-[36rem]:sr-only">删除</span>
     </>
   );
-  if (reason && version === null) {
+  if (reason && version === null && !abandonable) {
     return (
       <BlockedDelete
         label={"删除" + title}
@@ -137,11 +151,17 @@ export function DeleteRecord({
               <p className="mt-1 break-all font-mono text-xs text-secondary">{id}</p>
             </div>
           </div>
-          {reason || stale || remove.isError ? (
+          {abandonable && !problem ? (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger"
+            >
+              本场有 {failedAsrAbandonCount}{" "}
+              项失败且未生成逐字稿的转写。确认后将永久放弃这些未转写内容，相关失败任务、证据和审计仍保留，但对应文本无法恢复。
+            </div>
+          ) : problem ? (
             <p role="alert" className="mb-3 text-sm text-danger">
-              {reason ??
-                conflict ??
-                (stale ? "记录已变化，请关闭弹窗并重新核对。" : "删除未确认，请检查连接后重试。")}
+              {problem}
             </p>
           ) : null}
         </DialogBody>
@@ -153,13 +173,13 @@ export function DeleteRecord({
             variant="danger"
             loading={remove.isPending}
             loadingLabel="删除中"
-            disabled={reason !== null || stale}
+            disabled={(reason !== null && !abandonable) || stale}
             onClick={() => {
-              if (version !== null && !reason && !stale && !remove.isPending)
+              if (version !== null && (!reason || abandonable) && !stale && !remove.isPending)
                 remove.mutate(version);
             }}
           >
-            确认删除
+            {abandonable ? "放弃未转写内容并删除" : "确认删除"}
           </Button>
         </DialogFooter>
       </DialogContent>

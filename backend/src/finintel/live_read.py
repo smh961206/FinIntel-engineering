@@ -49,6 +49,10 @@ from finintel.recording.quality import RecordingQuality, quality_columns, summar
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
 from finintel.timeline.progress import LiveAnalysisProgress, read_progress
+from finintel.transcription.failed_asr import (
+    FAILED_ASR_DELETE_BLOCKER,
+    failed_asr_abandonable_for_delete,
+)
 
 SESSION_STATE_LABELS = {
     "LIVE": "直播中",
@@ -282,6 +286,7 @@ class SessionDetail(SessionView):
     analysis_progress: LiveAnalysisProgress | None = None
     recording_quality: RecordingQuality | None = None
     delete_blocker: str | None
+    failed_asr_abandon_count: int = Field(default=0, ge=0)
 
 
 class SessionPage(BaseModel):
@@ -1042,6 +1047,11 @@ def build_live_router(
             row = rows[0]
             view = _session_view(row)
             blocker = await live_delete_blocker(db, view.id, view.content_id, view.session_state)
+            abandon_count = 0
+            if blocker == FAILED_ASR_DELETE_BLOCKER:
+                live = await db.get(LiveSession, view.id)
+                if live is not None:
+                    abandon_count = await failed_asr_abandonable_for_delete(db, live)
             quality = summarize(
                 view.detected_at, row.get("quality_runs") or [], row.get("quality_gaps") or []
             )
@@ -1055,6 +1065,7 @@ def build_live_router(
                     and group["state"] not in ("SUCCESS", "CANCELLED")
                 ],
                 delete_blocker=blocker,
+                failed_asr_abandon_count=abandon_count,
                 recording_quality=quality,
                 analysis_progress=await read_progress(db, session_id, view.content_id)
                 if view.ended_at and view.session_state in ("FINALIZING", "CLOSED")

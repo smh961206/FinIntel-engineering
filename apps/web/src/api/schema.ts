@@ -1811,6 +1811,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/retry-failed-asr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 重试已证实未外发的失败直播转写
+         * @description 仅接受终态失败、未发送外部请求且无费用或外部运行记录的直播 ASR；为同一音频创建关联的替代任务，重复确认返回已受理任务。
+         */
+        post: operations["retryFailedAsrTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/prompts/{id}/versions": {
         parameters: {
             query?: never;
@@ -3089,6 +3109,8 @@ export interface components {
             start_ms: number | null;
             end_ms: number | null;
             scope: string | null;
+            /** @description 已知错误发生在外部请求之前、且满足受控重试条件时为真；确认时服务端仍重新核对保护、成本和尝试。 */
+            asr_retry_available?: boolean;
         };
         /**
          * @example {
@@ -3180,6 +3202,8 @@ export interface components {
             recording_quality?: components["schemas"]["RecordingQuality"] | null;
             /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
             delete_blocker?: string | null;
+            /** @description 仅详情且删除仅被可放弃的未外发失败 ASR 阻止时返回数量；确认后服务端在同一删除事务中重新核对。 */
+            failed_asr_abandon_count?: number;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -5886,7 +5910,10 @@ export interface operations {
     };
     deleteLiveRecord: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅当阻碍均为已证实未外发、无费用且尝试已终止的失败 ASR 时，明确放弃这些未转写部分并与删除在同一事务完成。 */
+                abandon_failed_asr?: boolean;
+            };
             header: {
                 /** @description "live-revision-{revision}" */
                 "If-Match": string;
@@ -8858,6 +8885,40 @@ export interface operations {
                 headers: {
                     /** @description Task status endpoint */
                     Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Accepted"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    retryFailedAsrTask: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已受理或返回同一重试任务 */
+            202: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

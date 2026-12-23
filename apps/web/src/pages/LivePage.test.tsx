@@ -9,7 +9,12 @@ import { liveDetailInterval, livePlaybackInterval } from "../api/live";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { BrowserEventSource } from "../test/setup";
-import { credentialPageFixture, healthFixture, snapshotFixture } from "../test/fixtures";
+import {
+  credentialPageFixture,
+  healthFixture,
+  sessionFixture,
+  snapshotFixture,
+} from "../test/fixtures";
 import { server } from "../test/server";
 
 const session: ApiSchemas["LiveSession"] = {
@@ -1958,6 +1963,83 @@ it("处理进度分开显示历史异常和失败分片，不再提供单独重�
   expect(modal.queryByLabelText(/分片序号/)).toBeNull();
   expect(modal.queryByRole("button", { name: "重新处理" })).toBeNull();
   expect(modal.queryByRole("button", { name: "预览处理范围" })).toBeNull();
+});
+
+it("未外发失败转写先说明费用，确认后只提交一次定向重试", async () => {
+  const user = userEvent.setup();
+  const replacement = "00000000-0000-4000-8000-000000000299";
+  let calls = 0;
+  let headers = new Headers();
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        stage_health: [
+          {
+            kind: "live_segment.asr",
+            stage: "直播转写",
+            pending: 0,
+            running: 0,
+            failures: 1,
+            unrecovered_failures: 1,
+            reconciling: 0,
+            retries: 0,
+            last_at: session.detected_at,
+            last_task_id: first.id,
+            state: "FAILED",
+            last_error: "ASR_INPUT_INVALID",
+            issues: [
+              {
+                task_id: first.id,
+                state: "FAILED",
+                reason: "ASR_INPUT_INVALID",
+                sequence: 0,
+                start_ms: 0,
+                end_ms: 30100,
+                scope: "分片 #0 · 00:00:00–00:00:30.100",
+                asr_retry_available: true,
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+    http.post("*/api/v1/tasks/" + first.id + "/retry-failed-asr", ({ request }) => {
+      calls++;
+      headers = request.headers;
+      return HttpResponse.json(
+        {
+          task_id: replacement,
+          state: "QUEUED",
+          status_url: "/api/v1/tasks/" + replacement,
+          resource_id: null,
+          resource_url: null,
+        },
+        { status: 202 },
+      );
+    }),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByText(first.text)).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "AI 处理进度" }));
+  const modal = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  await user.click(modal.getByRole("button", { name: "重试转写" }));
+  expect(modal.getByText(/会新增一次识别费用/)).toBeVisible();
+  expect(calls).toBe(0);
+  await user.click(modal.getByRole("button", { name: "确认重试" }));
+  expect(await modal.findByText("已提交重试")).toBeVisible();
+  expect(calls).toBe(1);
+  expect(headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
+  expect(headers.get("Idempotency-Key")).toBeTruthy();
+  expect(modal.getByRole("link", { name: "查看重试任务" })).toHaveAttribute(
+    "href",
+    "/tasks/" + replacement,
+  );
 });
 
 it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {

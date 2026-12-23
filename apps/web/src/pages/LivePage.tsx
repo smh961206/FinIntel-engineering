@@ -359,6 +359,7 @@ function LiveRecord({ id }: { id: string }) {
                     ? "本场直播尚未结束，请在直播结束后再删除。"
                     : session.delete_blocker
                 }
+                failedAsrAbandonCount={session.failed_asr_abandon_count ?? 0}
               />
             </>
           )

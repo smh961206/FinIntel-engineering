@@ -30,6 +30,7 @@ def test_issue_from_asr_and_reading_inputs() -> None:
     assert asr.start_ms == 12000
     assert asr.end_ms == 13000
     assert asr.scope == "分片 #3 · 00:00:12–00:00:13"
+    assert asr.asr_retry_available is True
     reading = issue_from_task(
         kind="transcript.reading_layout",
         task_id=UUID(int=2),
@@ -49,6 +50,7 @@ def test_issue_from_asr_and_reading_inputs() -> None:
     )
     assert correction.sequence == 4
     assert correction.scope == "分片 #4 · 00:00:04–00:00:08"
+    assert correction.asr_retry_available is False
 
 
 def test_unrecovered_clause_excludes_later_success_of_same_scope() -> None:

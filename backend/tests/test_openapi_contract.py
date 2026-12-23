@@ -112,6 +112,7 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> Non
         ("/tasks/{id}/resume", "post"): ("resumeTask", "200"),
         ("/tasks/{id}/cancel", "post"): ("cancelTask", "200"),
         ("/tasks/{id}/rerun", "post"): ("rerunTask", "202"),
+        ("/tasks/{id}/retry-failed-asr", "post"): ("retryFailedAsrTask", "202"),
         ("/snapshot", "get"): ("getSnapshot", "200"),
         ("/stream", "get"): ("streamEvents", "200"),
         ("/fake/tasks", "post"): ("createFakeTask", "202"),

@@ -39,6 +39,7 @@ from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_trace import read_task_trace
 from finintel.runtime.trace_models import TaskTracePage, TraceSection
+from finintel.transcription.failed_asr import retry_failed_asr
 
 Dependency = Callable[..., Awaitable[Any]]
 ConnectionValidator = Callable[[Request], Awaitable[bool]]
@@ -95,6 +96,28 @@ def build_task_router(
         await delete_record(runtime.database, "task", id, if_match)
 
     @router.post(
+        "/tasks/{id}/retry-failed-asr",
+        response_model=Accepted,
+        status_code=202,
+        operation_id="retryFailedAsrTask",
+        dependencies=write_auth,
+    )
+    async def retry_failed_asr_task(
+        id: uuid.UUID,
+        idempotency_key: Annotated[
+            str, Header(alias="Idempotency-Key", min_length=1, max_length=128)
+        ],
+    ) -> Accepted:
+        view = await retry_failed_asr(runtime, id, idempotency_key)
+        return Accepted(
+            task_id=view.task.id,
+            state=TaskState(view.task.state),
+            status_url=f"/api/v1/tasks/{view.task.id}",
+            resource_id=None,
+            resource_url=None,
+        )
+
+    @router.post(
         "/live-sessions/{session_id}/reprocess",
         operation_id="reprocessLiveStage",
         dependencies=write_auth,
@@ -119,9 +142,17 @@ def build_task_router(
         tags=["live"],
     )
     async def remove_live(
-        session_id: uuid.UUID, if_match: Annotated[str, Header(alias="If-Match")]
+        session_id: uuid.UUID,
+        if_match: Annotated[str, Header(alias="If-Match")],
+        abandon_failed_asr: bool = False,
     ) -> None:
-        await delete_record(runtime.database, "live", session_id, if_match)
+        await delete_record(
+            runtime.database,
+            "live",
+            session_id,
+            if_match,
+            abandon_failed_asr=abandon_failed_asr,
+        )
 
     @router.get(
         "/tasks",
