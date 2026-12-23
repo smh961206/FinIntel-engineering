@@ -86,7 +86,7 @@ task_more_details_drawer_233:
   remaining: 已随统一工作区快照部署到 Web，无数据库迁移。登录后真实页面待用户刷新验收。回滚前重新过门禁，恢复上一版 Web 目录并仅重建 web。
 prompt_governance_232:
   scope: ADR-232，M1-04、M1-07、M3-01。正式业务提示词的业务写作规则随冻结版本维护；PT-003、PT-004、PT-010 新自包含版本不再接收宿主拼接的业务 requirements，旧版本继续显式兼容；JSON 决策与结构修复固定为宿主协议。
-  status: pt010_v127_published_pending_live_acceptance
+  status: pt010_v128_published_pending_live_acceptance
   evidence: 提交 aa766181（analysis.py 输入清洗同时随 9a8a156c 纳入主线）。新增 prompt_governance.py 与 test_prompt_governance.py，模板清单为 1.4.0；PT-003 v1.2.0、PT-004 v1.2.0、PT-010 v1.2.6 源模板包含原由代码提供的分组、引用、连续区间和详述规则，business_rules_source=prompt 随版本变量冻结。PromptReview 新候选仅在完整接管规则时写入归属；新任务移除旧 requirements，缺少该冻结变量的历史版本保持原输入和回放摘要。
   checks:
     - backend 下 pytest 覆盖提示词治理、阶段、摘要、最终时间轴、分析重建、时间轴增量与窗口策略共 70 项通过，退出 0；其中验证新模板有效输入移除 requirements、旧输入保留、紧凑策略由模板选择及宿主协议固定。
@@ -102,7 +102,9 @@ prompt_governance_232:
     - 发布目录 data/releases/prompt-governance-v127-zi2n_za1。以在线批处理快照为基础仅更新新领域校验与 PT-010 v1.2.7 源文件；等待自然总结任务及预留清零后，仅重建两个批处理 Worker，实例由 ff27c6816e62/96940e2b664c 换为 898fc682d0b3/981c0bd00f5b，均健康、重启 0，运行时校验源码已加载；其余七个服务实例未变，无迁移或豁免。
     - 延续授权的 PT-010 复测以 r12 为基线创建 v1.2.7 草稿 r13（bfb9515b-c380-4624-aac8-a6e276dbc953，归属 prompt）。首次任务 2b71887a-d852-582f-bcb9-cf13d7fe522c 因基线输出截断为 PARTIAL_SUCCESS，仅基线入账 0.027218 元、候选未调用；随后用申明辉已结束场次 f36e5083 的较短正式样本 3d70b42a-2cc2-42d5-8ac0-dcf6c612e842，将剩余上限设为 0.172782 元。任务 4dae665b-00c3-53e7-8272-fe9371d9bda3 成功，基线与 r13 均 VALIDATED 且通过新领域校验，入账 0.023320 与 0.022108 元，本次 0.045428 元；复测累计 0.072646 元，低于原批准 0.20 元。
     - r13 于 2026-12-23 08:58:44 UTC 通过正式发布接口成为 PT-010 published，r12 退役，r11 保持 retired；发布审计关联成功评测任务，人工评审说明、模型配置、两侧版本和实际费用可查。
-  remaining: PT-010 v1.2.7 r13 已发布并会自动进入随后新建的总结任务，尚待自然新场任务完成端到端验收；若出现同类领域失败立即回滚至 r12。PT-003 r4、PT-004 r3 尚未做真实 A/B 与发布。当前 API、主 Worker、两个批处理 Worker 均含 template-owned 输入清洗；回退旧 Worker 前须保持旧模板或保留支持 business_rules_source 的 Worker。
+    - 并行任务按用户澄清“不固定章节数、由原文决定”将 r13 退役并恢复 r12，创建 v1.2.8 r14（1798fb38-776a-4d02-b44e-2568e730bd1b）。r14 保留 creator_statement、空 evidence 与非空 anchor 的强制约束。任务 f54135cb-c4c8-548a-acdb-81c556c87ee1 使用同一已结束样本完成真实 A/B，基线与 r14 均 VALIDATED；候选按原文形成 5 个主题小节，优于正式版 4 个短节，实际费用 0.027512 与 0.029466 元，本次 0.056978 元。PT-010 的 A/B、截断重试与复测累计 0.129624 元，仍低于原批准 0.20 元。
+    - r14 于 2026-12-23 09:02:15 UTC 正式发布并关联成功评测任务 f54135cb-c4c8-548a-acdb-81c556c87ee1，r13 与 r12 均退役；发布审计已核对。发布后等待 15 秒尚无新自然总结任务到达。
+  remaining: PT-010 v1.2.8 r14 已发布，尚待自然新场任务完成端到端验收。PT-003 r4、PT-004 r3 尚未做真实 A/B；PT-010 已用原 0.20 元批准的 0.129624 元，剩余 0.070376 元，但两项各自两侧的历史保守预留估算约需 0.096 与 0.104 元，不能安全地从该剩余额度内继续，需另行明确 PT-003/PT-004 的评测金额上限。当前 API、主 Worker、两个批处理 Worker 均含 template-owned 输入清洗；回退旧 Worker 前须保持旧模板或保留支持 business_rules_source 的 Worker。
   rollback: 无数据库迁移。恢复 data/releases/prompt-governance-aa766181-hatgqv6u/api.prior.json 与 worker.prior.json 所列原挂载，按门禁分别仅重建 API、Worker；草稿保留不发布。若新自包含版本已发布，必须先恢复兼容的已发布模板或保留支持 business_rules_source 的 Worker。历史任务、输入摘要、账本和已发布产物不改写。
 overview_tasks_229:
   scope: ADR-229。总览在费用卡后通栏展示「任务动态」，读取任务中心进行中状态组的前 5 项，显示总数、剩余数量、关联内容、类型、博主、状态、进度与详情入口；任务中心查看全部进入进行中筛选。
