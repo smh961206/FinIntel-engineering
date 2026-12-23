@@ -1,4 +1,4 @@
-version: '2.28'
+version: '2.29'
 live_ai_reliability_data_241_20261223:
   scope: ADR-241，M1-02、M1-03、M1-04、M1-07。修复直播处理被 2500 Token 路由上限截断、总结领域校验不能进入修复轮次、迟到校对多次冻结摘要、旧失败分章/分页阻断汇编、瞬时连接池超时丢失任务和未知外部调用长期滞留。
   status: deployed_pending_live_acceptance
@@ -24,16 +24,19 @@ live_analysis_repair_rounds:
     - 修复前新版真实运行中，PT-004 r3 有 11 条任务、PT-003 r4 有 6 条任务最终因 agent round limit exceeded 失败；根因是请求仅给 1 轮，运行时却先累计一次无法发送的修复。现在只有确实存在下一轮才累计修复，第二轮可校正 JSON、PT-003 操作或 PT-004 有序闭合；三轮预算按两轮完整输入和输出设为 108000 Token，实际费用仍逐笔预留和结算。
     - test_paid_tool_failures.py 验证第二轮成功修复及单轮真实错误；test_ai_strict_validation.py 验证 PT-003 缺锚点、重复锚点、不允许操作以及 PT-026 断点进入修复；test_analysis_round_policy.py 验证 PT-003 实时请求与 PT-004 最终时间轴请求均保留两轮。
     - 并行流程已仅用 --no-deps --no-build --pull never 更新三个 Worker，batch-worker-1、batch-worker-2 已报告 healthy，运行容器实读包含 max_total_tokens=108000、rounds < max_rounds 与 delta_coverage 标记；未重建 Collector、API、Web、DB、Scheduler 或 auth-egress，未使用申明辉豁免。主 Worker 启动前及启动后因恢复与采集高负载出现健康探针超时，需在本次合并部署后继续核对。
-  remaining: 主 Worker 健康状态需在合并部署后核对；真实下一场自然直播中不合格首轮能否实际使用一次修复仍待观察。
+  remaining: 合并代码已随 c6f8cdac 的完整发布快照加载到三个健康 Worker，主 Worker 健康状态已恢复；真实下一场自然直播中不合格首轮能否实际使用一次修复仍待观察。
 runtime_live_ai_recovery_247:
   scope: ADR-247。修复直播 AI 任务的一轮额度伪修复、PT-026 断点校验晚于模型运行、瞬时心跳异常误撤销租约，以及已确认外部调用在本地发布失败后被误记为未知。
-  status: verified_pending_deployment
-  evidence: 修改 Agent Runtime、领域校验、任务租约与 Worker、直播分析、部分报告、真实校对及语义分段；仅调整 Worker 运行代码，无数据库迁移、API/Web 变更或供应商/提示词变更。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 6ae53d66、1b269a88 修改 Agent Runtime、领域校验、任务租约与 Worker、直播分析、部分报告、真实校对及语义分段；仅调整 Worker 运行代码，无数据库迁移、API/Web 变更或供应商/提示词变更。发布快照为 data/releases/live-ai-recovery-1b269a88-20261223，并由后代提交 c6f8cdac 的 final-timeline-coalesce-c6f8cdac-20261223 快照整体承载。
   checks:
-    - 定向单测与相关离线回归 74 项通过，覆盖真实校验原因、PT-026 必需边界与合法输出、瞬时心跳重试、发布失败保留已确认外部状态及既有时间轴/章节恢复。
+    - 合并后定向单测与相关离线回归 86 项通过，覆盖一轮真实校验原因、两轮修复预算、PT-003 操作与锚点覆盖、PT-026 必需边界与合法输出、瞬时心跳重试、发布失败保留已确认外部状态及既有时间轴/章节恢复。
     - 临时 PG17 集成回归 6 项通过：一轮额度不伪装修复、既有 Schema 修复、PT-026 Fake 与本地 HTTP Mock、真实校对关闭自动采纳直通及受控真实校对发布。
     - 7 个改动源文件 mypy 通过；Ruff lint、格式检查与改动文件 diff 检查退出 0。
-  remaining: 代码已提交，合并并行校验后需按录制保护门禁部署三个 Worker 并核对线上实际加载版本。
+    - 首次强制门禁发现奇点财情、李大霄两个 B 站直播监控 UNKNOWN，虽最后已知 OFFLINE 仍不豁免，未执行任何 Worker 更新；等待自然恢复后复检为 protected=0、exempt=0、RUNNING=0、pending_paid=0。随后仅更新 batch-worker-1 与 batch-worker-2，并在主 Worker 更新前再次通过门禁；并行发布在数秒内以提交 c6f8cdac 的只读快照重建三个 Worker，因此未重复重启主 Worker。
+    - 最终三个 Worker 均为 healthy、重启 0：worker 3497f111c1fb、batch-worker-1 1785117d9fa4、batch-worker-2 c6f28049fc75，全部挂载 final-timeline-coalesce-c6f8cdac-20261223。该提交为 1b269a88 的后代，ai/runtime.py、ai/validation.py、runtime/worker.py、timeline/partial_report.py、transcription/reading_layout_jobs.py 与 transcription/real_correction.py 的摘要与本次发布快照逐字一致，timeline/analysis.py 为包含本次修复的后续超集；容器实读包含 heartbeat_unavailable、PT-026 校验、delta_coverage、max_total_tokens=108000 与 confirmed 状态标记。
+    - 发布后只读门禁仍为 summary=0/0，未使用申明辉豁免。Collector 当前为 9aaa0bade9f6 且 healthy，由独立并行流程更新；本操作的 Compose 目标仅包含三个 Worker，未重建 Collector、DB、API、Web、Scheduler 或 auth-egress。
+  remaining: 代码已加载到三个健康 Worker；真实下一场自然直播中不合格模型输出实际获得一次修复、租约短抖动不误报与已确认外部状态展示仍待自然验收，不把离线故障注入当作真实供应商验收。
 asr_low_signal_empty_recovery:
   scope: ADR-246。普通账号模式的真实 ASR 对非数字静音的首调空文本自动用同一供应商、同一模型的 gain-v1 恢复一次；两次请求分别留证并合并结算，二次仍空的任务标为部分完成。
   status: deployed_pending_live_acceptance
