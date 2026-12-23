@@ -1,4 +1,15 @@
 version: '2.32'
+playback_rail_short_topic_label:
+  scope: 播放器进度条悬停标签友好性。仅缩短进度条上的主题展示名：优先取首个冒号前的主题名，其次取第一个完整分句；前缀不足两个字符或仍超过 16 个字符时才回退或加省略号。完整 heading、时间轴列表、搜索、复制、导出及后端数据均不修改。
+  status: deployed
+  evidence: 提交 95985e4e。新增 apps/web/src/pages/live/playbackTopicLabel.ts，PlaybackRail 仅在悬停标签调用该纯函数，更新 PlaybackRail.test.tsx 与 docs/design/web-consistency.md；发布目录 data/releases/rail-topic-label-95985e4e-20261223，从提交干净归档构建 73 个静态文件。
+  checks:
+    - PlaybackRail.test.tsx 3 项通过，覆盖短标题保持原样、冒号前缀“开篇闲谈”、无冒号时取首分句、长标题 16 字符省略，以及组件悬停标签不展示后续论据；时间轴原完整 heading 不受影响。
+    - pnpm exec eslint、pnpm exec prettier --check、pnpm exec tsc --noEmit 与 pnpm run build 均退出 0；Vite 仅报告既有大 chunk 提示，构建产物 73 个文件。
+    - 发布脚本构建前及更新前两次只读门禁均为 protected=0、exempt=0，未使用申明辉豁免，RUNNING=0、held_usage=0；仅以 --no-deps --no-build --pull never 重建 Web，实例 9f0dcbbb5514 healthy。
+    - 发布包与 Web 容器内 73 个静态文件 SHA-256 全部一致，产物包含 railTopicLabel 标记；页面 HTTP 200，API 健康返回 status=ok、schema=ok:m103_0002。Worker、两个批处理 Worker、API、Collector、Scheduler、auth-egress、DB 的实例标识和启动时间均未变化。
+  remaining: 已部署并通过组件、构建与线上静态资源核对；未另做当前登录后页面的截图目视验收，完整时间轴阅读列表继续显示原文标题。
+  rollback: 重新通过只读门禁后，仅将 Web 的 /usr/share/nginx/html 挂载恢复到 data/releases/reading-layout-guidance-a3218049-20261223/web-dist 并核对健康；无数据库迁移，原时间轴与报告不受影响。
 timeline_topic_or_3to5_window_255:
   scope: ADR-255，M1-04、M1-07。直播增量继续保持每个连续 3～5 分钟窗口只发布一条总结；下播 PT-004 的每个已校验条目作为最终大主题或正常时段总结，独立大主题可短于 3 分钟，同一大主题可持续超过 5 分钟。新策略不再按 180 秒把不同模型主题用分号拼接，历史版本与旧策略回放保持原样。
   status: deployed_pending_live_acceptance
