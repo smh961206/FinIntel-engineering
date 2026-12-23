@@ -1,4 +1,15 @@
-version: '2.37'
+version: '2.38'
+summary_stage_brief_handoff_da2a1917:
+  scope: M1-07、ADR-265。正式下播总结等待或处理中且尚无正式报告时，以已校验实时主题组成下播速报并标明覆盖与可修订边界；正式稿发布后自动替换。live.summary 终态在任务事务内通知主 Worker，立即接续下一步，保留 30 秒兜底轮询，不改变模型、提示词、并发名额、费用、数据库或最终报告。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 da2a1917。发布目录 data/releases/summary-brief-da2a1917-20261224，从提交干净归档生成源码与 73 个 Web 静态文件。仅重建 Web、batch-worker-1、batch-worker-2、主 Worker；发布前后各目标门禁均为 PROTECTED=0、EXEMPT=0，未使用申明辉豁免。最终九个常驻容器 healthy、重启 0；API、Collector、Scheduler、auth-egress 与 DB 的实例 ID、启动时间和重启数均未变化。
+  checks:
+    - 后端 Ruff、格式与 mypy 覆盖 notifications、runtime service、live_maintenance 与 worker entrypoint，退出 0；test_summary_handoff、test_live_maintenance、test_runtime_polling 共 15 项通过，覆盖仅终态 live.summary 事务通知、监听立即唤醒及轮询兜底。
+    - FININTEL_M004_TARGET='tests/integration/test_summary_handoff_pg.py' bash scripts/test_m0_04.sh 在一次性 PG17 通过 1 项，退出 0；专用 LISTEN 连接在事务提交后收到通知，临时容器与网络已删除。
+    - Web 的 LiveBrief、LiveWorkbench、SummaryStatus 共 99 项通过；LivePage 单独复跑 57 项通过，覆盖速报顺序、处理位置、边界提示、空状态、正式稿替换、状态与失败不掩盖。Vite 生产构建生成 73 个文件；Chrome 保持沙箱，在 390×844 与 1440×900 合成数据下通过速报展示、无横向溢出、正式稿出现后速报撤下。
+    - 冻结文件校验：三个 Worker 内 notifications.py、runtime/service.py、live_maintenance.py 与 worker.py 的 SHA-256 均与提交快照一致；Web 容器 73 个文件与发布目录逐文件 diff 为空；本机与局域网首页 HTTP 200，API 健康返回 ok:m301_0002。
+  remaining: 尚无下一场自然直播的下播实测，阶段速报的新鲜度、正式稿替换观察时延、真实节点接续空档与实际费用仍需按下一场验收。完整 pnpm typecheck 仍被设置页既有费用阶梯 tar 类型错误阻塞，本轮改动文件无类型错误；指定复跑 test_analysis_pipeline.py::test_resume_truncated_summary 仍在首个直播任务以 ANALYSIS_FAILED 失败，未进入本轮通知或总结分支，列为既有基线问题，不计本轮通过。
+  rollback: 先重新执行只读录制门禁，将 Web 静态挂载恢复为 data/releases/task-types-99475767-20261224/snapshot/apps/web/dist，将三个 Worker 源码挂载恢复为 data/releases/call-prompt-evidence-a9d0d01b-20261224/snapshot/backend/src；仅重建四个目标并保留其余服务。无数据库迁移，历史报告、任务、调用与费用不回写。
 prompt_header_actions_and_copy_cleanup_b1e0acd8:
   scope: M3-01。提示词工程去掉“评测与发布”页签，新建评测、确认发布和回滚移入页头；评测历史只保留 A/B 记录；PT-010 的历史总结对照改为独立只读弹窗；页面不再显示“受控试用”“试用场景”等文案。
   status: deployed
