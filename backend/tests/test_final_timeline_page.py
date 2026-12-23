@@ -12,6 +12,7 @@ from finintel.ai.validation import OutputValidator, SemanticContext
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.coverage import Line
 from finintel.timeline.page_recovery import page_excerpt_draft, page_revision_draft
+from finintel.timeline.review import legacy_page_payload
 from finintel.timeline.transcript_final import excerpt_page, page_payload
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,6 +148,17 @@ def test_page_guidance_groups_big_topics_without_forcing_one_entry_per_interval(
     assert "恰好2条" not in requirements
     assert "不得跨区间合并主题" in requirements
     assert "大主题" in requirements
+
+
+def test_legacy_page_payload_rebuilds_frozen_host_requirements() -> None:
+    lines = (line(0, 10, "甲"), line(20, 30, "乙"))
+    current = page_payload(lines)
+    legacy = legacy_page_payload(current)
+    assert legacy["continuous_groups"] == current["continuous_groups"]
+    assert legacy["ordered_segments"] == current["ordered_segments"]
+    assert "恰好2条 entries" in legacy["requirements"]
+    assert "严禁跨组" in legacy["requirements"]
+    assert "大主题" not in legacy["requirements"]
 
 
 def test_excerpt_page_keeps_continuous_groups() -> None:

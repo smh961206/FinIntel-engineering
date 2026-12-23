@@ -1,6 +1,7 @@
 """已结束场次的只读评测输入。只接受与业务运行及当前授权一致的样本。"""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -39,6 +40,25 @@ def verify_input(
         or canonical_sha256(envelope.model_dump(mode="json")) != expected
     ):
         raise ValueError("无法精确重建历史输入，请选择其他运行")
+
+
+def legacy_page_payload(current: dict[str, Any]) -> dict[str, Any]:
+    """重建 v1.1 以前最终时间轴的宿主 requirements，仅供历史评测摘要核验。"""
+    groups = current["continuous_groups"]
+    grouping = (
+        f"共{len(groups)}个独立区间。必须输出恰好{len(groups)}条 entries，"
+        "第 i 条的 anchor_refs 直接复制 continuous_groups 中第 i 个数组。"
+        if len(groups) > 1
+        else "只有一个连续区间，可根据主题变化拆分。"
+    )
+    requirements = (
+        '最外层必须是 {"decision":"final","output":{...}}。'
+        "output 仅含 entries、coverage_notes。摘要控制在80字内。"
+        f"{grouping}"
+        "严禁跨组。按顺序完整引用各锚点一次，条目 state 为 closed。"
+        "coverage_notes 用空数组，禁止新增其他键。"
+    )
+    return {**current, "requirements": requirements}
 
 
 async def analysis_request(
@@ -144,10 +164,12 @@ async def analysis_request(
         versions = req.input_version_ids
         base = req.base_version_ref
     else:
+        payloads: list[dict[str, Any]] = []
         if code == "PT-004":
             if lines not in windows(coverage):
                 raise ValueError("分窗已变化")
             payload = page_payload(lines)
+            payloads = [payload, legacy_page_payload(payload)]
         elif "analysis_payload" in manifest:
             payload = {
                 **manifest["analysis_payload"],
@@ -178,9 +200,9 @@ async def analysis_request(
             )
             if requirements is not None:
                 payload["requirements"] = requirements
+    if code == "PT-010":
         envelope = analysis_envelope(snap, coverage, lines, payload)
-        if code == "PT-010":
-            envelope = compact_envelope(envelope)
+        envelope = compact_envelope(envelope)
         versions = tuple(
             sorted(
                 {
@@ -191,8 +213,45 @@ async def analysis_request(
                 }
             )
         )
-    envelope = envelope.model_copy(update={"as_of": datetime.fromisoformat(manifest["as_of"])})
-    verify_input(envelope, manifest["envelope_hash"], versions, source)
+        envelope = envelope.model_copy(update={"as_of": datetime.fromisoformat(manifest["as_of"])})
+        verify_input(envelope, manifest["envelope_hash"], versions, source)
+    elif code == "PT-004":
+        versions = tuple(
+            sorted(
+                {
+                    key
+                    for line in lines
+                    for key in (line.raw_version_id, line.corrected_version_id)
+                    if key
+                }
+            )
+        )
+        for candidate_payload in payloads:
+            envelope = analysis_envelope(snap, coverage, lines, candidate_payload)
+            envelope = envelope.model_copy(
+                update={"as_of": datetime.fromisoformat(manifest["as_of"])}
+            )
+            try:
+                verify_input(envelope, manifest["envelope_hash"], versions, source)
+            except ValueError:
+                continue
+            break
+        else:
+            raise ValueError("无法精确重建历史输入，请选择其他运行")
+    else:
+        envelope = analysis_envelope(snap, coverage, lines, payload)
+        versions = tuple(
+            sorted(
+                {
+                    key
+                    for line in lines
+                    for key in (line.raw_version_id, line.corrected_version_id)
+                    if key
+                }
+            )
+        )
+        envelope = envelope.model_copy(update={"as_of": datetime.fromisoformat(manifest["as_of"])})
+        verify_input(envelope, manifest["envelope_hash"], versions, source)
     return AgentRequest(
         task_code=code,
         model_role="live_analysis" + (".pro" if body.review_model == "pro" else ""),
