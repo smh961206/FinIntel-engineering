@@ -306,7 +306,7 @@ function SummaryNote({ progress }: { progress: Progress }) {
             className="ml-auto shrink-0 font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             to={"/tasks/" + progress.task_id}
           >
-            查看当前总结任务
+            查看整场处理任务
           </Link>
         </DialogClose>
       )}
@@ -341,6 +341,8 @@ function StageCard({
       ["待对账", row.reconciling, { state: "RETRY_WAITING" }],
     ] as const
   ).filter(([, value]) => value > 0);
+  const directTaskId =
+    row.kind === "live.final_timeline" || row.kind === "live.summary" ? row.last_task_id : null;
   return (
     <li
       className={cn(
@@ -374,7 +376,11 @@ function StageCard({
         <DialogClose asChild>
           <Link
             className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-            to={sessionTasksHref(sessionId, { kind: row.kind })}
+            to={
+              directTaskId
+                ? "/tasks/" + directTaskId
+                : sessionTasksHref(sessionId, { kind: row.kind })
+            }
           >
             查看任务
           </Link>
@@ -713,7 +719,7 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
           {rows.length || progress ? (
             <section className="space-y-2">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold">阶段任务</h3>
+                <h3 className="text-sm font-semibold">处理阶段与分支</h3>
                 <span className="text-xs text-muted">历史异常与未恢复失败分开统计</span>
               </div>
               <ul aria-label="本场任务状态" className="space-y-2">

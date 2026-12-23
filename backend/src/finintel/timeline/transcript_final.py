@@ -319,6 +319,21 @@ def summary_payload(
     }
 
 
+def transcript_page_payload(coverage: Coverage, lines: tuple[Line, ...]) -> dict[str, Any]:
+    """独立整场总结的页面输入；导航项直接由最终逐字稿生成。"""
+
+    payload = summary_payload(coverage, (), lines)
+    payload["timeline"] = [
+        {
+            "heading": "最终逐字稿窗口",
+            "summary": "依据本页冻结的最终逐字稿形成局部总结。",
+            "anchor_refs": [str(line.anchor_id) for line in lines],
+            "state": "closed",
+        }
+    ]
+    return payload
+
+
 async def replay_report(
     stack: AIStack,
     frozen: FrozenInput,

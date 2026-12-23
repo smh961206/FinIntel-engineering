@@ -2271,9 +2271,9 @@ it("处理进度按六个业务阶段展示最终时间轴与下播整场总结�
   if (!finalCard) throw new Error("缺少最终时间轴卡片");
   expect(within(finalCard).getByRole("link", { name: "查看任务" })).toHaveAttribute(
     "href",
-    "/tasks?live_session_id=" + session.id + "&kind=live.final_timeline",
+    "/tasks/" + first.id,
   );
-  expect(modal.getByRole("link", { name: "查看当前总结任务" })).toHaveAttribute(
+  expect(modal.getByRole("link", { name: "查看整场处理任务" })).toHaveAttribute(
     "href",
     "/tasks/" + first.id,
   );

@@ -147,6 +147,7 @@ class Plan:
     reproject: ReplayReport | None = None
     overview: dict[str, Any] | None = None
     parallel_leaf: bool = False
+    page_index: int | None = None
 
     async def request(
         self, stack: AIStack, ctx: ExecutionContext, pilot: AnalysisPilot
@@ -171,7 +172,9 @@ class Plan:
         coverage = self.frozen.coverage
         code = self.snapshot.template.code
         if code == "PT-004":
-            lines = windows(coverage)[len(self.finals)]
+            lines = windows(coverage)[
+                len(self.finals) if self.page_index is None else self.page_index
+            ]
             payload = page_payload(lines)
         else:
             assert self.node
@@ -450,19 +453,63 @@ class AnalysisHandler:
                     reproject=prior_report,
                 )
             base = head.id if head else None
-            pages = windows(frozen.coverage)
-            jobs = [draft("PT-004", frozen.digest, i, base) for i in range(len(pages))]
-            jobs.extend(
-                draft("PT-010", frozen.digest, i, base) for i in range(node_count(len(pages)))
-            )
+            structured = edition.MARKER in frozen.summary.task.body
             records = list(
                 await db.scalars(
                     select(Task).where(
                         Task.content_id == content,
-                        Task.kind == jobs[0].kind,
+                        Task.kind.in_(("live.summary", "live.analysis")),
                         Task.input_manifest["semantic_inputs"]["digest"].astext == frozen.digest,
                     )
                 )
+            )
+            if structured and self.pilot.session_id == "account":
+
+                def whole_draft() -> TaskDraft:
+                    return replace(
+                        draft("PT-010", frozen.digest, 0, base),
+                        semantic_inputs={
+                            **draft("PT-010", frozen.digest, 0, base).semantic_inputs,
+                            "orchestrate": "whole-session-parallel-v1",
+                            "source_mode": "whole-session-parallel-v1",
+                        },
+                        config_signature="whole-session-checkpointed-v1",
+                    )
+
+                existing_whole = next(
+                    (
+                        task
+                        for task in records
+                        if (task.input_manifest.get("semantic_inputs") or {}).get("orchestrate")
+                        == "whole-session-parallel-v1"
+                    ),
+                    None,
+                )
+                if existing_whole is not None:
+                    candidate = whole_draft()
+                    if existing_whole.idempotency_key != candidate.idempotency_key():
+                        raise ValueError("整场持续任务输入不一致")
+                    return Plan(
+                        candidate,
+                        frozen.summary,
+                        content,
+                        frozen=frozen,
+                        base=base,
+                    )
+                # 只有完全没有旧节点的新场次进入持续任务；升级时已在途的旧 DAG
+                # 沿原路径收尾，不混跑两套编排或追溯重算。
+                if not records:
+                    return Plan(
+                        whole_draft(),
+                        frozen.summary,
+                        content,
+                        frozen=frozen,
+                        base=base,
+                    )
+            pages = windows(frozen.coverage)
+            jobs = [draft("PT-004", frozen.digest, i, base) for i in range(len(pages))]
+            jobs.extend(
+                draft("PT-010", frozen.digest, i, base) for i in range(node_count(len(pages)))
             )
             tasks = {t.idempotency_key: t for t in records}
             truncated, invalid = await settled_failures(db, records)
@@ -490,7 +537,6 @@ class AnalysisHandler:
                 "assemble_timeline": FINAL_TIMELINE_ASSEMBLY,
             },
         )
-        structured = edition.MARKER in frozen.summary.task.body
 
         def synthesize(
             job: TaskDraft, node: SummaryNode, chapters: tuple[dict[str, Any], ...]
@@ -839,6 +885,10 @@ class AnalysisHandler:
 
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         spec = context.manifest["semantic_inputs"]
+        if isinstance(spec, dict) and spec.get("orchestrate") == "whole-session-parallel-v1":
+            from .whole_session import WholeSessionRunner
+
+            return await WholeSessionRunner(self, context, spec).execute()
 
         async def resolve() -> Plan:
             context.lease.check()

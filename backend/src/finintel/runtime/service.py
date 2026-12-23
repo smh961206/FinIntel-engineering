@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -888,6 +889,142 @@ class TaskRuntime:
             task.updated_at = datetime.now(UTC)
             await uow.commit()
 
+    async def begin_workflow_step(self, claim: ClaimedAttempt, workflow: str, step: str) -> None:
+        """持久标记一个内部模型步骤已发出，供整场持续任务崩溃恢复时判断是否未知。"""
+
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt).where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            manifest = dict(task.result_manifest)
+            workflows = dict(manifest.get("workflows") or {})
+            state = dict(workflows.get(workflow) or {})
+            inflight = list(dict.fromkeys([*(state.get("inflight") or []), step]))
+            workflows[workflow] = {**state, "inflight": inflight}
+            manifest["workflows"] = workflows
+            manifest["side_effect_state"] = "submitted"
+            task.result_manifest = manifest
+            task.updated_at = datetime.now(UTC)
+            await uow.commit()
+
+    async def save_workflow_checkpoint(
+        self,
+        claim: ClaimedAttempt,
+        workflow: str,
+        step: str,
+        value: dict[str, object],
+        *,
+        progress: Decimal | float | None = None,
+    ) -> None:
+        """原子保存已验证步骤结果并确认副作用；未知步骤不因其他步骤成功而被清除。"""
+
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt).where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            manifest = dict(task.result_manifest)
+            workflows = dict(manifest.get("workflows") or {})
+            state = dict(workflows.get(workflow) or {})
+            steps = dict(state.get("steps") or {})
+            steps[step] = value
+            inflight = [item for item in (state.get("inflight") or []) if item != step]
+            workflows[workflow] = {**state, "steps": steps, "inflight": inflight}
+            manifest["workflows"] = workflows
+            manifest["side_effect_state"] = "submitted" if inflight else "confirmed"
+            task.result_manifest = manifest
+            if progress is not None:
+                task.progress = Decimal(str(progress))
+            task.updated_at = datetime.now(UTC)
+            await uow.commit()
+
+    async def resume_workflow(self, claim: ClaimedAttempt, workflow: str) -> None:
+        """经租约恢复或人工批准的新尝试可清除旧尝试的在途标记，已存检查点不变。"""
+
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt).where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            manifest = dict(task.result_manifest)
+            workflows = dict(manifest.get("workflows") or {})
+            state = dict(workflows.get(workflow) or {})
+            if inflight := state.get("inflight"):
+                workflows[workflow] = {**state, "inflight": []}
+                manifest["workflows"] = workflows
+                manifest["side_effect_state"] = "none"
+                manifest["resumed_steps"] = list(
+                    dict.fromkeys([*(manifest.get("resumed_steps") or []), *inflight])
+                )
+                task.result_manifest = manifest
+                task.updated_at = datetime.now(UTC)
+            await uow.commit()
+
+    async def abort_workflow_step(
+        self,
+        claim: ClaimedAttempt,
+        workflow: str,
+        step: str,
+        *,
+        side_effect_state: str,
+    ) -> None:
+        """清除未形成检查点的步骤；明确已回执失败不伪造成可重放结果。"""
+
+        if side_effect_state not in {"none", "not_sent", "confirmed"}:
+            raise ValueError("abort_workflow_step only accepts settled no-result states")
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt).where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            manifest = dict(task.result_manifest)
+            workflows = dict(manifest.get("workflows") or {})
+            state = dict(workflows.get(workflow) or {})
+            inflight = [item for item in (state.get("inflight") or []) if item != step]
+            workflows[workflow] = {**state, "inflight": inflight}
+            manifest["workflows"] = workflows
+            manifest["side_effect_state"] = "submitted" if inflight else side_effect_state
+            task.result_manifest = manifest
+            task.updated_at = datetime.now(UTC)
+            await uow.commit()
+
+    async def local_write_with_authority(self, claim: ClaimedAttempt, callback: Any) -> Any:
+        """只允许已确认租约的本任务执行本地数据库写入，不包含外部调用。"""
+
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt).where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            result = await callback(uow.session)
+            await uow.commit()
+            return result
+
     async def report_progress(
         self,
         claim: ClaimedAttempt,
@@ -955,6 +1092,8 @@ class TaskRuntime:
             # 等待授权或预算不能清除已提交但未确认的外部调用。
             effect = task.result_manifest.get("side_effect_state")
             waiting = dict(result_manifest or {})
+            if workflows := task.result_manifest.get("workflows"):
+                waiting.setdefault("workflows", workflows)
             if effect in ("submitted", "unknown"):
                 waiting["side_effect_state"] = effect
             task.result_manifest = {
@@ -1112,7 +1251,11 @@ class TaskRuntime:
             task.progress = None
             task.revision += 1
             task.updated_at = datetime.now(UTC)
+            workflows = {
+                key: value for key, value in task.result_manifest.items() if key == "workflows"
+            }
             task.result_manifest = {
+                **workflows,
                 **(partial_result or {}),
                 "failure": failure_manifest,
                 "published_by_fence": claim.fence,
