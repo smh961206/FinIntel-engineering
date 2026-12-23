@@ -8564,7 +8564,7 @@ tasks:
         - 部署后 API 健康返回 status=ok、schema=ok:m301_0002，线上加载的 /app/src/finintel/runtime/task_trace.py 返回 audio_transcription 与 model 分类；未登录任务接口保持 401。最终门禁 PROTECTED=0 EXEMPT=0。无数据库迁移，无真实模型调用。
       remaining: 登录后的真实任务页面待刷新目视核对。回滚无需迁移：重新通过只读门禁后用 call-prompt-evidence-a9d0d01b-20261224 的原 API 与 Web 挂载分别重建 API、Web，保留任务、版本、账本和审计。
     task_relation_local_noop_20261224:
-      status: implemented_pending_deploy
+      status: deployed_pending_page_acceptance
       scope: ADR-264 关联修订、M1-08。语义分段详情应关联来源校对；未启用自动采纳时本地直通发布的校对版本没有 agent_run，改为同时从任务结果清单的 result_version_ids 双向确认冻结版本产出任务，并排除自身、去重。
       evidence: 提交 3a431969。现网只读核对最新成功语义分段任务 c9a2d1fe-83eb-4a43-b0f8-49c0516cc0a6，其产物版本 2cd07774-33f4-4c02-904b-28a275adca5a 有 5 条 reading_source 版本输入，均为 origin=system 的 transcript-correction.v1 且 agent_run_id 为空；按其版本 ID 查询任务结果清单找回 5 个 live_segment.correct 任务。现网任务共 6744 条、239 条此类系统校对版本。仅执行只读查询，未写现网数据。
       checks:
@@ -8572,7 +8572,12 @@ tasks:
         - backend/.venv/bin/python -m pytest -q -p no:cacheprovider backend/tests/test_task_trace_projection.py，5 项通过，退出 0。
         - FININTEL_M004_TARGET=tests/integration/test_task_trace_relations.py bash scripts/test_m0_04.sh 在一次性 PG17 上 1 项通过，退出 0；覆盖有 AgentRun 的正常校对、无 AgentRun 的本地直通校对、转写与校对的上下游、校对与语义分段的上下游及业务角色；临时数据库、容器与网络已清理。
         - 现网只读执行补全后的 jsonb_exists 反查，最新语义分段找回 5 个来源校对任务，均为 SUCCESS。
-      remaining: 仅后端只读投影变更，无数据库迁移、OpenAPI 或 Web 改动。待授权部署时仅更新 API 并复核线上任务详情“来源校对”；回滚只需恢复更新前 API 挂载，历史任务、版本、账本和审计均不变。
+      deploy:
+        - 发布目录 data/releases/task-relation-3a431969-20261224，从提交 3a431969 干净归档生成源码快照；只读展开 Compose 确认 API 镜像 finintel-transcript-api:4cf3c52 与 OpenAPI、提示词、Schema、配置、媒体等其余挂载不变，仅 /app/src 指向新快照。
+        - 部署前独立检查与 deploy.sh 更新前门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免；仅以 --no-deps --no-build --pull never --force-recreate 重建 api。部署后最终门禁 PROTECTED=0 EXEMPT=0。API 实例由 35190a9a4c4e 换为 60ebdfd92236，healthy、重启次数 0；其余八个常驻容器的实例 ID、启动时间、重启次数和健康状态均未变。
+        - 容器内健康接口返回 status=ok、schema=ok:m301_0002、business_runtime=ready:auth。快照与容器 /app/src/finintel/runtime/task_trace.py 的 SHA-256 均为 081693d6551603911d08ce0b1a4ef9e65b72fc7eb53f872a615a96f4f2cf84a0，导入模块的 _relations 含两处 jsonb_exists。
+        - 在新 API 容器内以现有只读数据库配置调用 _relations 查询现网最新语义分段任务 c9a2d1fe-83eb-4a43-b0f8-49c0516cc0a6，返回 total_count=5，5 项均为 live_segment.correct upstream source_corrections，确认线上投影已恢复来源校对关联。
+      remaining: 已部署 API，无数据库迁移、OpenAPI、Worker 或 Web 改动；登录后的任务详情页面刷新目视核对待完成。回滚先重新执行只读录制门禁，仅将 API 的 /app/src 恢复为 data/releases/task-types-99475767-20261224/snapshot/backend/src 并重建 API；历史任务、版本、账本和审计均不变。
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
