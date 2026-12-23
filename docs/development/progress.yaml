@@ -1,4 +1,15 @@
 version: '2.25'
+playback_segment_refinement_240:
+  scope: ADR-240。回放分段节点改为嵌入轨道的短圆角标记，命中时高亮该节点到下一节点的区间；悬停卡收成单行，显示随指针变化的具体时间和所属分段小标题，不显示总结正文。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 b14b5c6a 修改 PlaybackRail.tsx 与 PlaybackRail.test.tsx，新增 ADR-240，并同步 ADR 索引与 web-consistency。
+  checks:
+    - PlaybackRail.test.tsx 与 Playback.subtitle.test.tsx 共 3 项通过，覆盖指针从 36 秒节点移动到 37 秒、39.5 秒时显示当前指针时间，只显示小标题且不显示总结正文，分段区间高亮、末节点延续、缺口优先和字幕行为保持。
+    - pnpm typecheck、改动文件 ESLint、Prettier 检查及 pnpm run build 退出 0。
+    - 合成 Chrome 在 1440px 验证 21 个分段节点：普通标记为 2px × 8px，命中标记为 4px × 12px，区间高亮存在，悬停卡不含总结正文；回放与字幕位置回归通过并截图目视核对。
+    - 发布目录 data/releases/playback-focus-b14b5c6a-20261223。发布前、更新前与发布后只读门禁均为 0 个受保护对象，未使用申明辉豁免。仅以 --no-deps 重建 web，由 d2a2257e42b6 换为 5b118f3085b8 且 healthy、重启次数 0；其余 8 个常驻容器 ID、启动时间与重启次数均未变。线上 75 个静态文件 SHA-256 与产物零差异，新分段与区间标记存在，首页 HTTP 200，API 健康返回 ok:m103_0002。
+  remaining: 已部署 Web，无数据库迁移；登录后的真实页面与真实历史录像待验收。回滚恢复 ADR-239 的细线刻度、节点起点时间和总结大卡片。
+
 tab_activation_history:
   scope: 记住应用标签的最近访问顺序；关闭当前标签时回到仍存在的最近访问标签，历史均失效时回到最右侧普通标签，没有其他普通标签时回到总览。从当前标签打开新页面时，新标签紧随当前标签插入；刷新恢复顺序与历史，拖动排序不改变最近访问顺序。
   status: deployed_pending_live_acceptance
