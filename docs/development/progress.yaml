@@ -13,13 +13,16 @@ prompt_settings_autoclose_20261224:
   rollback: 重新通过门禁后将本发布目录 web-prior/index.html 原子恢复为上一入口；不修改策略、任务或费用。
 timeline_rebuild_complete_inputs_20261224:
   scope: M1-04、M1-07、ADR-288。修复任务 `65984639` 的“整场时间轴输入不完整”：逐任务下播总结没有 PT-004 最终时间轴条目时保留实时主题，不再派发空的本地重建任务；直接发布重建仍拒绝不完整输入。
-  status: implemented_pending_deploy
-  evidence: 待提交。修改 final_store 与 analysis 的本地重建输入校验和扫描条件，新增 ADR-288；无模型调用、费用、数据库迁移或业务数据回写。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 b783bf77，修改 final_store 与 analysis 的本地重建输入校验和扫描条件，新增 ADR-288；无模型调用、费用、数据库迁移或业务数据回写。
   checks:
     - 定向 pytest 运行 final_timeline_rebuild、transcript_summary_plan、summary_edition、analysis_round_policy、scene_routing、runtime_contracts、audio_dispatch_confirmation、chapter_recovery、summary_leaf_budget、final_timeline_page、reading_layout，共 83 项通过。
     - 新增用例覆盖空、缺失、乱序与完整有序时间轴输入；final_store、analysis、runtime 的 mypy 与修改文件 Ruff 检查通过。
-  remaining: 待提交、录制门禁与 Worker 部署；历史失败 `65984639` 按不可变规则保留，不再创建后续无效重建。
-  rollback: 重新通过门禁后恢复主 Worker 与批处理 Worker 上一发布目录的 backend/src；无数据库回滚。
+  deploy:
+    - 发布目录 data/releases/timeline-rebuild-inputs-b783bf77-20261224，由提交 b783bf77 的干净归档生成只读 backend/src 挂载。仅以 --no-deps --no-build --pull never --force-recreate 更新 batch-worker-1、batch-worker-2 与主 Worker，实例依次为 3845547f6368、6e6933bb017a、0ab3dd234ec5，全部 healthy、restart=0；API fac8fabecc61、Collector ee49f016c787 与其余容器未重建。
+    - 每次更新前及部署后只读门禁均为 PROTECTED=0 EXEMPT=1，唯一豁免为申明辉的既有对象；三个 Worker 内 analysis.py 与 final_store.py 的 SHA-256 均与发布快照一致，九个常驻容器全部 healthy。
+  remaining: 修复已部署；历史失败 `65984639` 与费用记录按不可变规则保留，任务中心继续显示历史失败，不直接改写。部署后扫描未再创建新的时间轴重建任务；下一场自然直播的逐任务下播总结可继续验收保留实时主题行为。
+  rollback: 重新通过门禁后将三个 Worker 的 /app/src 恢复为 data/releases/prompt-settings-61de5cd3-20261224/snapshot/backend/src；无数据库回滚，不改写历史失败或报告。
 model_field_inline_errors_20261224:
   scope: 提示词模型设置。校验错误直接显示在对应输入框下方：输出上限、超时和自动升级阈值分别提示，使用 `aria-invalid` 与字段级 `aria-describedby`；移除参数区底部笼统汇总和提示词模型弹窗的底部“请先修正”提示。提示词模板中的“模型设置”弹窗也改为一次“保存设置”直接发布，不再要求确认保存。
   status: deployed
