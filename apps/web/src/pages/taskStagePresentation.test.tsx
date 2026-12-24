@@ -19,4 +19,10 @@ it("任务分组保留下播总结并移除已停用的最终时间轴", () => {
     "live.topics",
     "live.summary",
   ]);
+  expect(taskKinds["live.partial_report"]).toBe("阶段报告");
+  expect(taskKindsForFilter("support")).toEqual([
+    "live_segment.classify_entities",
+    "live.partial_report",
+    "live.partial_report.index",
+  ]);
 });

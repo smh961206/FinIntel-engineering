@@ -408,3 +408,38 @@ def test_research_plan_rejects_unregistered_tool() -> None:
             ),
             schema_path="schemas/ai/research-plan.schema.json",
         )
+
+
+def test_partial_report_requires_anchor_and_limitations() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-027",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 1, 2, tzinfo=UTC),
+        knowledge_cutoff=None,
+        payload={"content_meta": {"partial": True}, "timeline": [], "coverage": {}},
+        anchors=(PromptAnchor(ref="a1", text="当前只取得开头片段。", location={}),),
+    )
+    output = {
+        "title": "直播摘录（部分报告）",
+        "brief": "当前只取得开头片段。",
+        "brief_anchor_refs": ["a1"],
+        "brief_evidence_refs": [],
+        "sections": [
+            {
+                "heading": "开头 · 原稿",
+                "text": "当前只取得开头片段。",
+                "anchor_refs": ["a1"],
+                "evidence_refs": [],
+                "kind": "creator_statement",
+            }
+        ],
+        "limitations": ["其余范围尚未覆盖，这不是最终整场报告。"],
+    }
+    context = SemanticContext(envelope=envelope, base_version_ref=None, approvals=approvals())
+    validator().semantic("PT-027", output, context, schema_path="schemas/ai/report.schema.json")
+
+    missing = {**output, "limitations": []}
+    with pytest.raises(SemanticValidationError, match="部分报告必须说明覆盖范围或尚缺内容"):
+        validator().semantic(
+            "PT-027", missing, context, schema_path="schemas/ai/report.schema.json"
+        )

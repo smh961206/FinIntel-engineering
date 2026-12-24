@@ -30,6 +30,9 @@ const businessRoles = {
   source_corrections: "来源校对",
   reading_layout: "使用此校对的语义分段",
   timeline: "使用此校对的时间轴",
+  entity_recognition: "实体识别",
+  source_report: "来源阶段报告",
+  report_index: "报告索引",
 } as const;
 const states = { submitted: "待结算", unknown: "待对账", settled: "已入账" };
 const services = new Map([
@@ -282,7 +285,7 @@ function RunRow({ run }: { run: ApiSchemas["TaskRun"] }) {
   return (
     <>
       <p className="font-medium text-ink">
-        {run.scene} · 第 {run.attempt_no} 次尝试{run.simulated && " · 模拟"}
+        {run.scene} · 第 {run.attempt_no} 次尝试{run.simulated && " · 离线回放"}
       </p>
       <p
         className="truncate"
@@ -575,13 +578,66 @@ function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"]
   );
 }
 
-type TraceProps = { id: string; bill?: string | undefined } & (
-  { section: "timeline"; phase: string } | { section: Exclude<TraceSection, "timeline"> }
-);
+const auxiliarySteps = {
+  "live_segment.classify_entities": {
+    steps: ["来源校对", "核对实体", "发布关联"],
+    note: "无外部调用。",
+  },
+  "live.partial_report": {
+    steps: ["检查覆盖范围", "生成并校验报告", "发布"],
+    note: "当前模型调用为离线回放。",
+  },
+  "live.partial_report.index": {
+    steps: ["读取冻结报告", "建立本地分块", "保存"],
+    note: "无外部调用。",
+  },
+} as const;
+
+function AuxiliarySteps({ taskKind }: { taskKind: keyof typeof auxiliarySteps }) {
+  const guide = auxiliarySteps[taskKind];
+  return (
+    <div className="space-y-2 py-1">
+      <ol aria-label="辅助任务步骤" className="flex flex-wrap items-center gap-1.5">
+        {guide.steps.map((step, index) => (
+          <li key={step} className="flex items-center gap-1.5">
+            <span className="rounded-full bg-surface-muted px-2 py-0.5 text-ink">
+              {index + 1}. {step}
+            </span>
+            {index < guide.steps.length - 1 && (
+              <ChevronRight aria-hidden className="size-3 text-muted" />
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className="text-muted">{guide.note}</p>
+    </div>
+  );
+}
+
+type TraceProps = {
+  id: string;
+  bill?: string | undefined;
+  taskKind?: string | undefined;
+} & ({ section: "timeline"; phase: string } | { section: Exclude<TraceSection, "timeline"> });
 
 export function TaskTraceContent(props: TraceProps) {
+  if (props.section === "timeline" && props.taskKind && props.taskKind in auxiliarySteps) {
+    return <AuxiliarySteps taskKind={props.taskKind as keyof typeof auxiliarySteps} />;
+  }
+  return <TaskTraceQuery {...props} />;
+}
+
+function TaskTraceQuery(props: TraceProps) {
   const { id, section } = props;
-  const { title, empty } = sections[section];
+  const { title } = sections[section];
+  const empty =
+    section === "calls" && props.taskKind === "live.partial_report"
+      ? "当前模型调用为离线回放，未发生真实外部服务调用。"
+      : section === "calls" &&
+          (props.taskKind === "live_segment.classify_entities" ||
+            props.taskKind === "live.partial_report.index")
+        ? "无外部调用。"
+        : sections[section].empty;
   const query = useInfiniteQuery({
     // 单纯进度事件不会改变阶段，避免随每次进度刷新扫描事件表。
     queryKey:

@@ -12,12 +12,15 @@ from finintel.db.models import (
     Document,
     DocumentVersion,
     FinancialEntity,
+    SearchChunk,
+    SourceAnchor,
     Task,
     TimelineEntry,
     VersionInput,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.task_context import read_task_contexts
+from finintel.runtime.task_trace import _relations
 
 pytestmark = [
     pytest.mark.integration,
@@ -249,10 +252,98 @@ async def _read_frozen_version() -> None:
                 content_id=content,
                 state="SUCCESS",
                 idempotency_key=str(uuid4()),
-                input_manifest={},
+                input_manifest={
+                    "semantic_inputs": {"sample": {"corrected_version_id": str(corrected)}}
+                },
                 result_manifest={"entity_ids": [str(entity.id)]},
             )
-            db.add_all([reading_task, timeline_task, entity_task])
+            report_doc = uuid4()
+            db.add(Document(id=report_doc, kind="report", content_id=content))
+            await db.flush()
+            partial_version = uuid4()
+            db.add(
+                DocumentVersion(
+                    id=partial_version,
+                    document_id=report_doc,
+                    revision=1,
+                    origin="ai",
+                    body="直播摘录（部分报告）\n\n只覆盖开头",
+                    schema_version="live-partial-offline-v1",
+                    input_hash="partial",
+                    payload={
+                        "report": {
+                            "title": "直播摘录（部分报告）",
+                            "brief": "只覆盖开头",
+                            "limitations": ["其余范围尚未覆盖"],
+                        },
+                        "coverage": {
+                            "duration_ms": 3000,
+                            "transcribed_bps": 3333,
+                            "corrected_bps": 0,
+                            "gaps": [{"reason": "DISCONNECT"}],
+                        },
+                    },
+                )
+            )
+            await db.flush()
+            partial_task = Task(
+                id=uuid4(),
+                kind="live.partial_report",
+                content_id=content,
+                state="PARTIAL_SUCCESS",
+                idempotency_key=str(uuid4()),
+                input_manifest={},
+                result_manifest={"result_version_ids": [str(partial_version)], "simulated": True},
+            )
+            anchor = SourceAnchor(
+                source_version_id=raw,
+                part_no=1,
+                start_ms=0,
+                end_ms=1000,
+                precision="segment",
+                quote_text="今日关注上证指数。",
+            )
+            db.add(anchor)
+            await db.flush()
+            db.add_all(
+                [
+                    SearchChunk(
+                        version_id=partial_version,
+                        anchor_id=anchor.id,
+                        chunk_no=0,
+                        body="只覆盖开头",
+                        segmented_text="只 覆盖 盖开 开头",
+                        index_revision="live-partial-text-v1",
+                    ),
+                    SearchChunk(
+                        version_id=partial_version,
+                        anchor_id=None,
+                        chunk_no=1,
+                        body="其余范围尚未覆盖",
+                        segmented_text="其余 范围 尚未 覆盖",
+                        index_revision="live-partial-text-v1",
+                    ),
+                ]
+            )
+            index_task = Task(
+                id=uuid4(),
+                kind="live.partial_report.index",
+                content_id=content,
+                state="SUCCESS",
+                idempotency_key=str(uuid4()),
+                input_manifest={
+                    "semantic_inputs": {
+                        "version_id": str(partial_version),
+                        "index_revision": "live-partial-text-v1",
+                    }
+                },
+                result_manifest={
+                    "version_id": str(partial_version),
+                    "index_revision": "live-partial-text-v1",
+                    "chunk_count": 2,
+                },
+            )
+            db.add_all([task, reading_task, timeline_task, entity_task, partial_task, index_task])
             await db.flush()
             list_contexts = await read_task_contexts(db, [task, foreign, review])
             listed = list_contexts[task.id]
@@ -289,8 +380,49 @@ async def _read_frozen_version() -> None:
             assert timeline.sections[0].text == "指数午后回升。"
             entities = registered[entity_task.id].result_detail
             assert entities is not None
-            assert entities.brief == "已登记 1 个实体关联"
+            assert entities.brief == "1 个实体提及"
             assert entities.sections is not None
             assert entities.sections[0].model_dump() == {"heading": "上证指数", "text": "index"}
+            auxiliary = await read_task_contexts(db, [partial_task, index_task], detail=True)
+            partial = auxiliary[partial_task.id]
+            assert partial.result_preview == "只覆盖开头"
+            assert partial.result_detail is not None
+            assert partial.result_detail.title == "直播摘录（部分报告）"
+            assert (
+                partial.result_detail.brief == "转录覆盖 33.33%；校对覆盖 0.00%；存在 1 条缺失记录"
+            )
+            assert partial.result_detail.text == "直播摘录（部分报告）\n\n只覆盖开头"
+            indexed = auxiliary[index_task.id]
+            assert indexed.result_summary == "已建立 2 个分块，其中 1 个关联原文"
+            assert indexed.result_preview == indexed.result_summary
+            assert indexed.scope == "第 1 版阶段报告"
+            assert indexed.result_detail is not None
+            assert indexed.result_detail.brief == indexed.result_summary
+            assert indexed.result_detail.sections is not None
+            assert indexed.result_detail.sections[0].model_dump() == {
+                "heading": "索引来源",
+                "text": "第 1 版阶段报告",
+            }
+            listed_auxiliary = await read_task_contexts(db, [partial_task, index_task])
+            assert listed_auxiliary[index_task.id].scope == "第 1 版阶段报告"
+            assert listed_auxiliary[index_task.id].result_detail is None
+            entity_relations = (await _relations(db, entity_task.id, 20, None)).items
+            assert any(
+                getattr(item, "relation", None) == "upstream"
+                and getattr(item, "business_role", None) == "source_corrections"
+                for item in entity_relations
+            )
+            partial_relations = (await _relations(db, partial_task.id, 20, None)).items
+            assert any(
+                getattr(item, "relation", None) == "downstream"
+                and getattr(item, "business_role", None) == "report_index"
+                for item in partial_relations
+            )
+            index_relations = (await _relations(db, index_task.id, 20, None)).items
+            assert any(
+                getattr(item, "relation", None) == "upstream"
+                and getattr(item, "business_role", None) == "source_report"
+                for item in index_relations
+            )
     finally:
         await database.dispose()

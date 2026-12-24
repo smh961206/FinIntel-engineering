@@ -18,3 +18,4 @@ def test_usage_filters_accept_grouped_task_kinds() -> None:
     kinds = ",".join(TASK_KIND_LABELS)
     assert len(kinds) > 128
     assert UsageFilters.model_validate({"task_kind": kinds}).task_kind == kinds
+    assert TASK_KIND_LABELS["live.partial_report"] == "阶段报告"

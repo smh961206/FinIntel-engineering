@@ -104,6 +104,8 @@ class OutputValidator:
             _validate_verification(output, context, issues)
         elif task_code == "PT-015":
             _validate_prediction_review(output, context, issues)
+        elif task_code == "PT-027":
+            _validate_partial_report(output, issues)
         elif task_code in {"PT-010", "PT-011", "PT-013", "PT-017", "PT-018", "PT-019"}:
             _validate_report_evidence(output, issues)
             if task_code == "PT-010":
@@ -818,7 +820,6 @@ def _validate_live_summary(
         )
     if not sections:
         issues.append(ValidationIssue("summary_sections", "sections", "整场总结至少包含一个主题"))
-
     edition = envelope.payload.get("edition")
     timeline = envelope.payload.get("timeline", [])
     if not isinstance(timeline, list):
@@ -891,6 +892,38 @@ def _validate_live_summary(
         seen.add(text)
     if edition == "综述" and not {"结论", "专题"} <= kinds:
         issues.append(ValidationIssue("summary_edition", "sections", "综述缺少核心结论或专题"))
+
+
+def _validate_partial_report(
+    output: dict[str, Any],
+    issues: list[ValidationIssue],
+) -> None:
+    """部分报告必须保留原文依据，并明确它不是已完成的整场报告。"""
+
+    _validate_report_evidence(output, issues)
+    brief_refs = output.get("brief_anchor_refs")
+    if not isinstance(brief_refs, list) or not brief_refs:
+        issues.append(
+            ValidationIssue("missing_anchor", "brief_anchor_refs", "部分报告摘要必须回引原文")
+        )
+    if output.get("brief_evidence_refs"):
+        issues.append(
+            ValidationIssue(
+                "transcript_only", "brief_evidence_refs", "部分报告摘要的证据引用必须为空"
+            )
+        )
+    sections = output.get("sections")
+    if not isinstance(sections, list) or not sections:
+        issues.append(
+            ValidationIssue("partial_sections", "sections", "部分报告至少保留一个已取得的小节")
+        )
+    limitations = output.get("limitations")
+    if not isinstance(limitations, list) or not limitations:
+        issues.append(
+            ValidationIssue(
+                "partial_limitations", "limitations", "部分报告必须说明覆盖范围或尚缺内容"
+            )
+        )
 
 
 def _validate_answer_evidence(

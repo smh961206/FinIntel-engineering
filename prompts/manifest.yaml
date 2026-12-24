@@ -1,4 +1,4 @@
-version: 1.6.0
+version: 1.6.1
 status: proposal
 layers:
 - prompts/layers/global.md
@@ -445,6 +445,24 @@ templates:
   - candidates
   - boundary_refs
   output_schema: schemas/ai/transcript-reading-boundaries.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-027
+  integration: offline
+  name: 直播阶段报告
+  version: 1.0.0
+  business_rules_source: prompt
+  path: prompts/tasks/pt-027.md
+  required_payload_keys:
+  - content_meta
+  - timeline
+  - coverage
+  - intelligence
+  output_schema: schemas/ai/report.schema.json
   model_role: fast
   allowed_tools: []
   allowed_modes:

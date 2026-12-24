@@ -833,7 +833,7 @@ it("部分完成时保留已有结果并在摘要前说明缺失输入", async (
         kind: "live_segment.classify_entities",
         progress: 0.6,
         missing_inputs: ["分片 3"],
-        context: { result_summary: "登记 2 个实体关联" },
+        context: { result_summary: "2 个实体提及" },
       }),
     ),
     http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
@@ -842,10 +842,118 @@ it("部分完成时保留已有结果并在摘要前说明缺失输入", async (
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("分片 3");
   expect(within(alert).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "60");
-  const summary = screen.getByText("登记 2 个实体关联");
+  const summary = screen.getByText("2 个实体提及");
   expect(summary).toBeVisible();
   expect(alert.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByRole("heading", { name: "财经实体识别结果" })).toBeVisible();
+});
+
+it("阶段报告显示非最终总结说明、覆盖情况和冻结正文，不提供正式结果页跳转", async () => {
+  const partial =
+    "直播摘录（部分报告）\n\n当前材料只覆盖直播开头的片段。\n\n开头 · 原稿\n只复述这一片段中有直接依据的内容。";
+  const task = {
+    ...taskFixture,
+    kind: "live.partial_report",
+    content_id: "00000000-0000-4000-8000-000000000333",
+    state: "PARTIAL_SUCCESS",
+    progress: 1,
+    attempt_no: 1,
+    context: {
+      content_title: "年度策略复盘",
+      creator_name: "海风财经",
+      platform: "douyin",
+      result_summary: "直播摘录（部分报告）",
+      result_detail: {
+        version_id: "00000000-0000-4000-8000-000000000444",
+        text: partial,
+        source_text: null,
+        edits: null,
+        title: "直播摘录（部分报告）",
+        brief: "转录覆盖 33.33%；存在 1 条缺失记录",
+      },
+      simulated: true,
+    },
+  };
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByRole("heading", { name: "阶段报告" })).toBeVisible();
+  expect(outputs.getByText("阶段报告、非最终总结")).toBeVisible();
+  expect(outputs.getByText("转录覆盖 33.33%；存在 1 条缺失记录")).toBeVisible();
+  expect(outputs.getByRole("heading", { name: "阶段报告正文" })).toBeVisible();
+  expect(outputs.getByLabelText("阶段报告正文")).toHaveTextContent("直播摘录（部分报告）");
+  expect(outputs.getByText("辅助任务 · 仅供追溯")).toBeVisible();
+  expect(outputs.getByText("模拟结果")).toBeVisible();
+  expect(outputs.queryByRole("link", { name: /直播总结/ })).toBeNull();
+});
+
+it("财经实体识别只列出名称、类型和提及关系", async () => {
+  const task = {
+    ...taskFixture,
+    kind: "live_segment.classify_entities",
+    state: "SUCCESS",
+    context: {
+      creator_name: "海风财经",
+      scope: "第 1 段 · 分片 #2 · 00:00:10–00:00:20",
+      simulated: false,
+      result_summary: "1 个实体提及",
+      result_detail: {
+        version_id: null,
+        text: "上证指数 · index · 提及",
+        source_text: null,
+        edits: null,
+        title: "财经实体识别",
+        brief: "1 个实体提及",
+        sections: [{ heading: "上证指数", text: "index" }],
+      },
+    },
+  };
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
+  const list = within(outputs.getByRole("list", { name: "实体提及结果" }));
+  expect(list.getByText("上证指数")).toBeVisible();
+  expect(list.getByText("指数")).toBeVisible();
+  expect(list.getByText("提及")).toBeVisible();
+  expect(outputs.queryByText(/置信度|正文位置|消歧/)).toBeNull();
+});
+
+it("报告索引显示分块与原文关联数量及对应阶段报告版本", async () => {
+  const task = {
+    ...taskFixture,
+    kind: "live.partial_report.index",
+    state: "SUCCESS",
+    context: {
+      creator_name: "海风财经",
+      scope: "第 1 版阶段报告",
+      simulated: true,
+      result_summary: "已建立 2 个分块，其中 1 个关联原文",
+      result_detail: {
+        version_id: "00000000-0000-4000-8000-000000000444",
+        text: "已建立 2 个分块，其中 1 个关联原文。索引来源：第 1 版阶段报告。",
+        source_text: null,
+        edits: null,
+        title: "报告索引",
+        brief: "已建立 2 个分块，其中 1 个关联原文",
+        sections: [{ heading: "索引来源", text: "第 1 版阶段报告" }],
+      },
+    },
+  };
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByText("已建立 2 个分块，其中 1 个关联原文")).toBeVisible();
+  expect(outputs.getByText("第 1 版阶段报告")).toBeVisible();
+  expect(outputs.queryByText(/分词|检索结果/)).toBeNull();
 });
 
 it("外部调用结果未知时要求先核对，不承诺自动重试时间", async () => {

@@ -79,7 +79,7 @@ const integrations = {
 } as const;
 const groups: PromptTemplate["integration"][] = ["pilot", "offline"];
 // M3-00 只展示业务流程调用的任务。离线登记还包括校验和 Fake 示例。
-const businessTemplates = new Set(["PT-025", "PT-026", "PT-003", "PT-010"]);
+const businessTemplates = new Set(["PT-025", "PT-026", "PT-003", "PT-010", "PT-027"]);
 const releaseNotice =
   "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
 const panel = "surface-panel";

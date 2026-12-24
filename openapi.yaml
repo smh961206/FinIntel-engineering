@@ -10487,7 +10487,7 @@ components:
         state: {$ref: '#/components/schemas/Task/properties/state'}
         relation: {enum: [upstream, downstream, original, rerun]}
         business_role:
-          enum: [source_transcript, correction, source_corrections, reading_layout, timeline]
+          enum: [source_transcript, correction, source_corrections, reading_layout, timeline, entity_recognition, source_report, report_index]
           description: 已确认的文字处理链路角色；其他依赖与重跑关系为空。
     TaskPrompt:
       type: object

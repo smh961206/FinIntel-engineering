@@ -146,6 +146,12 @@ def _business_role(
     target_reading = target_kind == "transcript.reading_layout"
     is_timeline = current in {"live.topics", "timeline.delta"}
     target_timeline = target in {"live.topics", "timeline.delta"}
+    is_entity = current_kind == "live_segment.classify_entities"
+    target_entity = target_kind == "live_segment.classify_entities"
+    is_partial = current_kind == "live.partial_report"
+    target_partial = target_kind == "live.partial_report"
+    is_index = current_kind == "live.partial_report.index"
+    target_index = target_kind == "live.partial_report.index"
     if is_asr and target_correction:
         return "correction"
     if is_correction and target_asr:
@@ -158,6 +164,18 @@ def _business_role(
         return "source_corrections"
     if is_timeline and target_correction:
         return "source_corrections"
+    if is_entity and target_correction:
+        return "source_corrections"
+    if is_correction and target_entity:
+        return "entity_recognition"
+    if is_partial and target_correction:
+        return "source_corrections"
+    if is_partial and target_asr:
+        return "source_transcript"
+    if is_partial and target_index:
+        return "report_index"
+    if is_index and target_partial:
+        return "source_report"
     return None
 
 
@@ -172,6 +190,25 @@ def _task_version_ids(task: Task) -> list[UUID]:
         except (TypeError, ValueError):
             continue
     return values
+
+
+def _auxiliary_input_version_ids(task: Task) -> list[UUID]:
+    """辅助任务只从冻结输入声明中取可核验来源版本，不扫描原始正文。"""
+
+    data = task.input_manifest.get("semantic_inputs")
+    if not isinstance(data, dict):
+        return []
+    value: object = None
+    if task.kind == "live_segment.classify_entities":
+        sample = data.get("sample")
+        if isinstance(sample, dict):
+            value = sample.get("corrected_version_id")
+    elif task.kind == "live.partial_report.index":
+        value = data.get("version_id")
+    try:
+        return [UUID(value)] if isinstance(value, str) else []
+    except ValueError:
+        return []
 
 
 async def _relations(
@@ -191,6 +228,7 @@ async def _relations(
         select(literal("rerun"), Task.id).where(Task.rerun_of_task_id == task_id),
     ]
     version_ids = _task_version_ids(task)
+    input_version_ids = _auxiliary_input_version_ids(task)
     if version_ids:
         # 版本输入是文字处理链路的业务事实。以输入版本的产出任务补足扫描器未写
         # TaskDependency 的关系，反向同样从版本引用得到消费任务。任务产出的版本
@@ -308,6 +346,39 @@ async def _relations(
             .where(producers.c.task_id != task_id)
         )
         parts.extend([upstream_links, downstream_links])
+        parts.append(
+            select(literal("downstream"), Task.id).where(
+                Task.kind == "live.partial_report.index",
+                Task.input_manifest["semantic_inputs"]["version_id"].astext.in_(
+                    [str(value) for value in version_ids]
+                ),
+            )
+        )
+    if input_version_ids:
+        parts.append(
+            select(literal("upstream"), TaskAttempt.task_id)
+            .select_from(DocumentVersion)
+            .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(
+                DocumentVersion.id.in_(input_version_ids),
+                TaskAttempt.task_id != task_id,
+            )
+        )
+        input_versions = (
+            func.jsonb_array_elements_text(Task.result_manifest["result_version_ids"])
+            .table_valued("value")
+            .lateral()
+        )
+        parts.append(
+            select(literal("upstream"), Task.id)
+            .select_from(Task)
+            .join(input_versions, true())
+            .where(
+                cast(input_versions.c.value, UUIDType).in_(input_version_ids),
+                Task.id != task_id,
+            )
+        )
     raw_links = union_all(*parts).subquery()
     links = select(raw_links.c.relation, raw_links.c.target).distinct().subquery()
     query = (

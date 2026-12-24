@@ -18,6 +18,7 @@ from finintel.db.models import (
     LiveSession,
     PlatformAccount,
     ProviderConfig,
+    SearchChunk,
     Task,
     TaskAttempt,
     TimelineEntry,
@@ -160,6 +161,8 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
             return f"第 {part} 段 · 逐字稿处理窗口 #{window}"
     if task.kind == "live.summary":
         return summary_scope(data)
+    if task.kind == "live.partial_report":
+        return "当前已取得内容"
     return None
 
 
@@ -192,11 +195,7 @@ def result_summary(task: Task) -> str | None:
     if task.kind == "live_segment.classify_entities":
         entities = manifest.get("entity_ids")
         if isinstance(entities, list) and all(isinstance(value, str) for value in entities):
-            return f"登记 {len(entities)} 个实体关联"
-    if task.kind == "live.partial_report.index":
-        count = _number(manifest.get("chunk_count"))
-        if count is not None:
-            return f"登记 {count} 个报告索引分块"
+            return f"{len(entities)} 个实体提及"
     if task.kind == "transcript.reading_layout" and manifest.get("empty") is True:
         return "本次没有需要处理的目标内容"
     return None
@@ -258,6 +257,155 @@ def _preview(body: str) -> str | None:
     if not body.strip():
         return None
     return body[:_PREVIEW_LENGTH] + ("…" if len(body) > _PREVIEW_LENGTH else "")
+
+
+def _basis_points(value: object) -> str | None:
+    if type(value) is not int or value < 0:
+        return None
+    return f"{value // 100}.{value % 100:02d}%"
+
+
+def _coverage_summary(value: object) -> str:
+    """将已冻结的覆盖快照转成用户可读的覆盖情况，数字只由 Python 计算。"""
+
+    coverage = _mapping(value)
+    parts: list[str] = []
+    for key, label in (
+        ("transcribed_bps", "转录覆盖"),
+        ("corrected_bps", "校对覆盖"),
+    ):
+        percent = _basis_points(coverage.get(key))
+        if percent is not None:
+            parts.append(f"{label} {percent}")
+    if coverage.get("duration_ms") is None:
+        parts.append("总时长未知")
+    gaps = coverage.get("gaps")
+    if isinstance(gaps, list) and gaps:
+        parts.append(f"存在 {len(gaps)} 条缺失记录")
+    return "；".join(parts) or "覆盖范围未知"
+
+
+async def read_auxiliary_results(
+    db: AsyncSession, tasks: list[Task], *, detail: bool
+) -> dict[UUID, tuple[str | None, TaskResultDetail | None, str | None]]:
+    """阶段报告和报告索引只展示冻结产物、覆盖与来源计数，不提供正式结果定位。"""
+
+    report_ids = {
+        task.id: _text_result_id(task) for task in tasks if task.kind == "live.partial_report"
+    }
+    report_versions = {
+        version_id: task_id for task_id, version_id in report_ids.items() if version_id is not None
+    }
+    rows = {}
+    if report_versions:
+        for row in await db.execute(
+            select(
+                DocumentVersion.id,
+                Document.content_id,
+                Document.kind,
+                DocumentVersion.schema_version,
+                DocumentVersion.body,
+                DocumentVersion.payload,
+            )
+            .join(Document, Document.id == DocumentVersion.document_id)
+            .where(DocumentVersion.id.in_(set(report_versions)))
+        ):
+            rows[row[0]] = row
+    index_specs: dict[UUID, tuple[UUID, str, str]] = {}
+    for task in tasks:
+        if task.kind != "live.partial_report.index":
+            continue
+        manifest = _mapping(task.result_manifest)
+        data = _mapping(task.input_manifest.get("semantic_inputs"))
+        version_id, revision = data.get("version_id"), data.get("index_revision")
+        try:
+            parsed = UUID(version_id) if isinstance(version_id, str) else None
+        except ValueError:
+            parsed = None
+        if (
+            parsed is not None
+            and isinstance(revision, str)
+            and manifest.get("version_id") == version_id
+            and manifest.get("index_revision") == revision
+            and _number(manifest.get("chunk_count")) is not None
+        ):
+            index_specs[task.id] = (parsed, revision, str(task.content_id or ""))
+    index_versions: dict[UUID, tuple[int, UUID | None]] = {}
+    chunk_counts: dict[tuple[UUID, str], tuple[int, int]] = {}
+    if index_specs:
+        ids = {value[0] for value in index_specs.values()}
+        for version_id, revision, content_id in await db.execute(
+            select(DocumentVersion.id, DocumentVersion.revision, Document.content_id)
+            .join(Document, Document.id == DocumentVersion.document_id)
+            .where(DocumentVersion.id.in_(ids))
+        ):
+            index_versions[version_id] = (revision, content_id)
+        for version_id, revision, total, linked in await db.execute(
+            select(
+                SearchChunk.version_id,
+                SearchChunk.index_revision,
+                func.count(SearchChunk.id),
+                func.count(SearchChunk.anchor_id),
+            )
+            .where(SearchChunk.version_id.in_(ids))
+            .group_by(SearchChunk.version_id, SearchChunk.index_revision)
+        ):
+            chunk_counts[(version_id, revision)] = (int(total), int(linked))
+    results: dict[UUID, tuple[str | None, TaskResultDetail | None, str | None]] = {}
+    for task in tasks:
+        report_version_id = report_ids.get(task.id)
+        if report_version_id is not None:
+            report_row = rows.get(report_version_id)
+            if (
+                report_row is None
+                or task.content_id is None
+                or report_row[1] != task.content_id
+                or (report_row[2], report_row[3]) != ("report", "live-partial-offline-v1")
+            ):
+                continue
+            payload = _mapping(report_row[5])
+            report = _mapping(payload.get("report"))
+            title = _plain(report.get("title")) or "阶段报告"
+            preview = _plain(report.get("brief")) or title
+            coverage = _coverage_summary(payload.get("coverage"))
+            results[task.id] = (
+                preview,
+                TaskResultDetail(
+                    version_id=report_row[0],
+                    text=report_row[4],
+                    source_text=None,
+                    edits=None,
+                    title=title,
+                    brief=coverage,
+                )
+                if detail
+                else None,
+                None,
+            )
+        elif task.id in index_specs:
+            index_version_id, index_revision, index_content_id = index_specs[task.id]
+            index_row = index_versions.get(index_version_id)
+            if index_row is None or index_row[1] is None or str(index_row[1]) != index_content_id:
+                continue
+            total, linked = chunk_counts.get((index_version_id, index_revision), (0, 0))
+            brief = f"已建立 {total} 个分块，其中 {linked} 个关联原文"
+            source = f"第 {index_row[0]} 版阶段报告"
+            results[task.id] = (
+                brief,
+                TaskResultDetail(
+                    version_id=index_version_id,
+                    text=f"{brief}。索引来源：{source}。",
+                    source_text=None,
+                    edits=None,
+                    title="报告索引",
+                    brief=brief,
+                    sections=[TaskResultSection(heading="索引来源", text=source)],
+                )
+                if detail
+                else None,
+                source,
+            )
+    return results
 
 
 def _plain(value: object) -> str | None:
@@ -617,12 +765,12 @@ async def read_registered_results(
                 if item in entities
             ]
             if sections:
-                brief = f"已登记 {len(sections)} 个实体关联"
+                brief = f"{len(sections)} 个实体提及"
                 results[task.id] = (
                     brief,
                     TaskResultDetail(
                         version_id=None,
-                        text="\n\n".join(f"{item.heading}（{item.text}）" for item in sections),
+                        text="\n".join(f"{item.heading} · {item.text} · 提及" for item in sections),
                         source_text=None,
                         edits=None,
                         title="财经实体识别",
@@ -740,6 +888,7 @@ async def read_task_contexts(
     text_results = await read_text_results(db, tasks, detail=detail)
     summary_results = await read_summary_results(db, tasks, detail=detail)
     registered_results = await read_registered_results(db, tasks, detail=detail)
+    auxiliary_results = await read_auxiliary_results(db, tasks, detail=detail)
     result = {}
     for task in tasks:
         subject = subjects.get(task.content_id) if task.content_id is not None else None
@@ -756,6 +905,12 @@ async def read_task_contexts(
                 summary = summary_title
         if task.id in registered_results:
             preview, result_detail = registered_results[task.id]
+        if task.id in auxiliary_results:
+            preview, result_detail, auxiliary_scope = auxiliary_results[task.id]
+            if preview is not None:
+                summary = preview
+            if auxiliary_scope is not None:
+                scope = auxiliary_scope
         simulated = task.result_manifest.get("simulated")
         if (
             subject is not None

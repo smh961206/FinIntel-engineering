@@ -458,6 +458,72 @@ function TaskSummaryResult({ result }: { result: NonNullable<Task["context"]>["r
   );
 }
 
+const entityKindLabels: Record<string, string> = {
+  index: "指数",
+  industry: "行业",
+  company: "公司",
+  stock: "股票",
+  fund: "基金",
+  person: "人物",
+};
+
+function TaskAuxiliaryResult({
+  task,
+  result,
+}: {
+  task: Task;
+  result: NonNullable<NonNullable<Task["context"]>["result_detail"]>;
+}) {
+  if (task.kind === "live_segment.classify_entities") {
+    const entities = result.sections ?? [];
+    return (
+      <div className="space-y-3">
+        <p className="font-medium text-ink">{result.brief ?? `${entities.length} 个实体提及`}</p>
+        <ul aria-label="实体提及结果" className="divide-y divide-border">
+          {entities.map((entity, index) => (
+            <li
+              key={`${entity.heading}-${index}`}
+              className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0"
+            >
+              <span className="font-medium text-ink">{entity.heading}</span>
+              <Badge>{entityKindLabels[entity.text] ?? entity.text}</Badge>
+              <span className="text-secondary">提及</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  if (task.kind === "live.partial_report") {
+    return (
+      <div className="space-y-3">
+        <p role="note" className="rounded-control bg-warning/10 px-3 py-2 text-warning">
+          阶段报告、非最终总结
+        </p>
+        <p>
+          <span className="mr-2 font-medium text-ink">覆盖情况</span>
+          <span className="text-secondary">{result.brief ?? "覆盖范围未知"}</span>
+        </p>
+        <TaskResultText result={result} label="阶段报告正文" />
+      </div>
+    );
+  }
+  if (task.kind === "live.partial_report.index") {
+    return (
+      <div className="space-y-3">
+        <p className="font-medium text-ink">{result.brief}</p>
+        {(result.sections ?? []).map((section, index) => (
+          <p key={`${section.heading}-${index}`} className="text-secondary">
+            <span className="mr-2 font-medium text-ink">{section.heading}</span>
+            {section.text}
+          </p>
+        ))}
+      </div>
+    );
+  }
+  return null;
+}
+
 function TaskOutputs({ task }: { task: Task }) {
   const resultUrl = safeResultUrl(task.result_resource_url);
   const versions = task.result_version_ids;
@@ -478,7 +544,7 @@ function TaskOutputs({ task }: { task: Task }) {
         : null;
   const editPage = usePagination(edits ?? [], "task.edits.page", task.id, 10);
   const [showEdits, setShowEdits] = useState(false);
-  const structured = hasStructuredSummaryResult(result);
+  const structured = !auxiliary && hasStructuredSummaryResult(result);
   const body = result || task.context?.result_preview || reviewResult;
   const empty = !body && !versions.length && !resultUrl && !summary;
   if (empty) {
@@ -510,6 +576,7 @@ function TaskOutputs({ task }: { task: Task }) {
         summary={
           <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
             {auxiliary && <Badge>辅助任务 · 仅供追溯</Badge>}
+            {task.context?.simulated && <Badge className="text-warning">模拟结果</Badge>}
             {edits?.length ? (
               <Button
                 variant="ghost"
@@ -525,7 +592,7 @@ function TaskOutputs({ task }: { task: Task }) {
                 />
               </Button>
             ) : (
-              body && summary && !structured && <Badge>{summary}</Badge>
+              body && summary && !structured && !auxiliary && <Badge>{summary}</Badge>
             )}
             {!review && resultUrl && (
               <a
@@ -544,6 +611,8 @@ function TaskOutputs({ task }: { task: Task }) {
       <div className="flex-1 space-y-4 p-4 text-sm empty:hidden">
         {reviewResult ? (
           <TaskReviewResult review={reviewResult} />
+        ) : auxiliary && result ? (
+          <TaskAuxiliaryResult task={task} result={result} />
         ) : (
           <>
             {!body && !summary && versions.length > 0 && (
@@ -563,7 +632,9 @@ function TaskOutputs({ task }: { task: Task }) {
                       ? "校对后逐字稿"
                       : task.kind === "live_segment.asr"
                         ? "原始转写"
-                        : "结果正文"
+                        : task.kind === "live.partial_report"
+                          ? "阶段报告正文"
+                          : "结果正文"
                   }
                 />
                 {showEdits && edits && edits.length > 0 && (
@@ -686,22 +757,28 @@ export function TaskPanels({ task }: { task: Task }) {
                 key={task.id}
                 id={task.id}
                 section="timeline"
+                taskKind={task.kind}
                 phase={task.state + "/" + String(task.attempt_no)}
               />
             </DetailGroup>
           </DetailSection>
           <DetailSection icon={ReceiptText} title="调用信息">
             <DetailGroup title="调用明细">
-              <TaskTraceContent id={task.id} section="calls" bill={taskBill(task)} />
+              <TaskTraceContent
+                id={task.id}
+                section="calls"
+                bill={taskBill(task)}
+                taskKind={task.kind}
+              />
             </DetailGroup>
             <DetailGroup title="模型与版本">
               <div className="min-w-0 divide-y divide-border">
-                <TaskTraceContent id={task.id} section="versions" />
+                <TaskTraceContent id={task.id} section="versions" taskKind={task.kind} />
               </div>
             </DetailGroup>
           </DetailSection>
           <DetailSection icon={GitFork} title="关联任务">
-            <TaskTraceContent id={task.id} section="relations" />
+            <TaskTraceContent id={task.id} section="relations" taskKind={task.kind} />
           </DetailSection>
         </DialogBody>
       </DialogContent>

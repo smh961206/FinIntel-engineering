@@ -51,6 +51,14 @@ if [[ "${1:-}" == "--prompt-workspace" ]]; then
     tests/integration/test_ai_runtime_integration.py::test_prompt_seed_upgrade_preserves_user_edits_publish_rollback_and_diff
   exit 0
 fi
+if [[ "${1:-}" == "--auxiliary-display" ]]; then
+  python -m pytest -q --tb=short -m integration \
+    tests/integration/test_task_result_context.py \
+    tests/integration/test_partial_report.py \
+    tests/integration/test_report_index.py \
+    tests/test_auxiliary_task_display.py
+  exit 0
+fi
 if [[ "${1:-}" == "--offline-transcript" ]]; then
   test -s "${2:?请传入本机授权样本的绝对路径}"
   LOCAL_TRANSCRIPT_OUTPUT="${3:-}" LOCAL_TRANSCRIPT_SAMPLE="$2" python -m pytest -q -s --tb=line -m integration tests/integration/test_local_transcript.py

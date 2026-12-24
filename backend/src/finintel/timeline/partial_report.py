@@ -39,6 +39,8 @@ from .coverage import Coverage, read_coverage
 
 SCHEMA = "live-partial-offline-v1"
 KIND = "live.partial_report"
+PROMPT_CODE = "PT-027"
+LEGACY_PROMPT_CODE = "PT-010"
 WAIT = timedelta(seconds=180)
 
 
@@ -127,12 +129,21 @@ async def enqueue_partial_report(runtime: TaskRuntime, session_id: UUID) -> Task
             content_id=spec.content_id,
             semantic_inputs=spec.model_dump(mode="json"),
             handler=KIND,
-            config_signature=f"PT-010:1.0.0:{SCHEMA}",
+            config_signature=f"{PROMPT_CODE}:1.0.0:{SCHEMA}",
         )
     )
 
 
-def _request(coverage: Coverage, spec: Snapshot) -> AgentRequest:
+def _prompt_code(config_signature: object) -> str:
+    """按任务冻结的签名选择模板；旧任务重试仍使用原 PT-010。"""
+
+    code = config_signature.split(":", 1)[0] if isinstance(config_signature, str) else ""
+    if code not in {PROMPT_CODE, LEGACY_PROMPT_CODE}:
+        raise ValueError("部分报告提示词版本不可用")
+    return code
+
+
+def _request(coverage: Coverage, spec: Snapshot, *, prompt_code: str = PROMPT_CODE) -> AgentRequest:
     # 有界摘录供 Fake 回放，既不推断主题也不生成无证据的事实。
     lines = coverage.lines
     sample = lines if len(lines) <= 8 else lines[:4] + lines[-4:]
@@ -189,8 +200,10 @@ def _request(coverage: Coverage, spec: Snapshot) -> AgentRequest:
     }
     summary = coverage.model_dump(mode="json", exclude={"lines", "gaps"})
     summary["gap_count"] = len(coverage.gaps)
+    if prompt_code not in {PROMPT_CODE, LEGACY_PROMPT_CODE}:
+        raise ValueError("部分报告提示词不可用")
     envelope = PromptEnvelope(
-        task_code="PT-010",
+        task_code=prompt_code,
         mode=RunMode.PIPELINE,
         as_of=datetime.now(UTC),
         knowledge_cutoff=None,
@@ -205,7 +218,7 @@ def _request(coverage: Coverage, spec: Snapshot) -> AgentRequest:
     versions = {line.raw_version_id for line in lines}
     versions.update(line.corrected_version_id for line in lines if line.corrected_version_id)
     return AgentRequest(
-        task_code="PT-010",
+        task_code=prompt_code,
         model_role="fast",
         mode=RunMode.PIPELINE,
         envelope=envelope,
@@ -240,7 +253,9 @@ class PartialReportHandler:
                 coverage, current, _, _ = await _snapshot(db, spec.session_id)
             if current != spec:
                 raise ValueError("报告输入已变更")
-            request = _request(coverage, spec)
+            request = _request(
+                coverage, spec, prompt_code=_prompt_code(context.manifest.get("config_signature"))
+            )
         except (ValueError, KeyError) as exc:
             raise WorkerExecutionError(
                 "STALE_PARTIAL_REPORT", "报告输入已失效", retryable=False, side_effect_state="none"

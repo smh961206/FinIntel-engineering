@@ -58,6 +58,12 @@ _SELF_CONTAINED_RULES: dict[str, tuple[str, ...]] = {
         "不能只写一句概括",
         "未提供 edition",
     ),
+    "PT-027": (
+        "部分报告",
+        "limitations",
+        "coverage",
+        "anchor_refs",
+    ),
 }
 
 

@@ -5,6 +5,7 @@ import { it, expect } from "vitest";
 import { App } from "../App";
 import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
+import { TaskTraceContent } from "./TaskTrace";
 
 const endpoint = "*/api/v1/tasks/" + taskFixture.id;
 const created_at = taskFixture.updated_at;
@@ -44,6 +45,31 @@ const call = {
   audio_seconds: null,
   pages: null,
 };
+
+it.each([
+  {
+    kind: "live_segment.classify_entities",
+    steps: ["来源校对", "核对实体", "发布关联"],
+    note: "无外部调用。",
+  },
+  {
+    kind: "live.partial_report",
+    steps: ["检查覆盖范围", "生成并校验报告", "发布"],
+    note: "当前模型调用为离线回放。",
+  },
+  {
+    kind: "live.partial_report.index",
+    steps: ["读取冻结报告", "建立本地分块", "保存"],
+    note: "无外部调用。",
+  },
+])("辅助任务展示对应执行步骤：$kind", ({ kind, steps, note }) => {
+  render(
+    <TaskTraceContent id={taskFixture.id} section="timeline" phase="SUCCESS/1" taskKind={kind} />,
+  );
+  const list = within(screen.getByRole("list", { name: "辅助任务步骤" }));
+  for (const step of steps) expect(list.getByText(new RegExp(step))).toBeVisible();
+  expect(screen.getByText(note)).toBeVisible();
+});
 
 type TestTaskOverrides = Partial<Omit<typeof taskFixture, "context">> & {
   context?: Partial<NonNullable<typeof taskFixture.context>>;

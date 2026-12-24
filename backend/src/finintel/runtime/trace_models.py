@@ -16,6 +16,9 @@ type TaskRelationRole = Literal[
     "source_corrections",
     "reading_layout",
     "timeline",
+    "entity_recognition",
+    "source_report",
+    "report_index",
 ]
 type PromptMessageKind = Literal[
     "instruction",

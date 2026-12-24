@@ -3664,7 +3664,7 @@ export interface components {
              * @description 已确认的文字处理链路角色；其他依赖与重跑关系为空。
              * @enum {unknown}
              */
-            business_role?: "source_transcript" | "correction" | "source_corrections" | "reading_layout" | "timeline";
+            business_role?: "source_transcript" | "correction" | "source_corrections" | "reading_layout" | "timeline" | "entity_recognition" | "source_report" | "report_index";
         };
         TaskPrompt: {
             /** Format: uuid */

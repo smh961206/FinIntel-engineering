@@ -114,6 +114,7 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
   expect(
     within(kindFilter).getByRole("option", { name: "逐字稿校对 A/B 评测" }),
   ).toBeInTheDocument();
+  expect(within(kindFilter).getByRole("option", { name: "阶段报告" })).toBeInTheDocument();
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
   const taskLink = screen.getAllByRole("link", { name: /盘后复盘/ })[0];
   if (!taskLink) throw new Error("缺少账单任务链接");
