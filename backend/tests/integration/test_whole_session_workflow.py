@@ -15,6 +15,7 @@ from finintel.live_policy import CREATOR_PREFIX, enable_standard_processing
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.service import TaskRuntime
 from finintel.timeline.analysis import AnalysisHandler
+from finintel.timeline.transcript_final import freeze_report, windows
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -70,7 +71,7 @@ def test_account_closeout_creates_summary_tasks_without_final_timeline() -> None
                 tasks = list(
                     (await db.scalars(select(Task).where(Task.kind == "live.summary"))).all()
                 )
-            assert tasks
+            assert len(tasks) == 1
             assert all(task.input_manifest["semantic_inputs"]["code"] == "PT-010" for task in tasks)
             assert all(
                 task.input_manifest["semantic_inputs"].get("source_mode")
@@ -80,6 +81,59 @@ def test_account_closeout_creates_summary_tasks_without_final_timeline() -> None
             assert all(
                 "orchestrate" not in task.input_manifest["semantic_inputs"] for task in tasks
             )
+
+            # 逐页推进并确认落库；所有分页完成后必须进入综述规划并带上真实来源运行。
+            frozen = await freeze_report(stack, session)
+            pages = windows(frozen.coverage)
+            assert len(pages) == 2
+
+            async def complete_pending() -> None:
+                async with database.session_factory.begin() as db:
+                    row = await db.scalar(
+                        select(Task).where(Task.kind == "live.summary", Task.state == "QUEUED")
+                    )
+                    assert row is not None
+                    page = int(row.input_manifest["semantic_inputs"]["page"])
+                    refs = [str(line.anchor_id) for line in pages[page]]
+                    row.state = "SUCCESS"
+                    row.result_manifest = {
+                        "run_id": f"chapter-run-{page}",
+                        "output": {
+                            "title": f"分章{page}",
+                            "brief": f"第{page}页主线",
+                            "brief_anchor_refs": refs[:1],
+                            "brief_evidence_refs": [],
+                            "sections": [
+                                {
+                                    "heading": f"主题{page}",
+                                    "text": pages[page][0].text,
+                                    "kind": "creator_statement",
+                                    "anchor_refs": refs,
+                                    "evidence_refs": [],
+                                }
+                            ],
+                            "limitations": [],
+                        },
+                    }
+
+            await complete_pending()
+            second = await handler.scan(runtime, live=False, selected=session)
+            assert second is not None
+            await complete_pending()
+
+            root = await handler.plan(live=False, selected=session)
+            assert root is not None
+            assert root.node is not None
+            assert root.node.root
+            assert root.draft.semantic_inputs["page"] == 2
+            assert root.draft.semantic_inputs["source_mode"] == "final-transcript-tasks-v1"
+            assert root.source_runs == ("chapter-run-0", "chapter-run-1")
+            created_root = await handler.scan(runtime, live=False, selected=session)
+            assert created_root is not None
+            async with database.session() as db:
+                task = await db.get(Task, created_root)
+                assert task is not None
+                assert task.input_manifest["semantic_inputs"]["edition"] == "综述"
         finally:
             await database.dispose()
 

@@ -48,7 +48,7 @@ from .final_store import (
 )
 from .generation import prepare
 from .heading import concise_timeline_output
-from .hierarchy import SummaryNode, next_node, next_transcript_node, node_count
+from .hierarchy import SummaryNode, next_node, node_count
 from .live_summary import apply_single_live_window
 from .live_window import next_window
 from .page_recovery import recover_page_draft, reusable_pages, successful_page
@@ -58,6 +58,7 @@ from .summary_plan import (
     Pending,
     collect_entries,
     leaf_needs_prepartition,
+    plan_transcript_tasks,
     resolve_node,
     settled_failures,
 )
@@ -82,6 +83,7 @@ from .transcript_final import (
 from .trigger import covers_increment
 
 KIND = "live.analysis"
+SUMMARY_ONLY_SOURCE = "final-transcript-tasks-v1"
 _ACTIVE_TASK_STATES = frozenset(
     {
         "PENDING",
@@ -507,7 +509,10 @@ class AnalysisHandler:
         )
 
         def synthesize(
-            job: TaskDraft, node: SummaryNode, chapters: tuple[dict[str, Any], ...]
+            job: TaskDraft,
+            node: SummaryNode,
+            chapters: tuple[dict[str, Any], ...],
+            prior_runs: tuple[str, ...],
         ) -> Plan:
             step = edition.plan_edition(frozen, job, node, chapters, tasks, truncated)
             return Plan(
@@ -518,7 +523,7 @@ class AnalysisHandler:
                 finals=tuple(finals),
                 base=base,
                 node=step.pending.node,
-                source_runs=tuple(source_runs) + step.runs,
+                source_runs=prior_runs + step.runs,
                 chapters=chapters,
                 overview=step.overview,
             )
@@ -532,43 +537,29 @@ class AnalysisHandler:
                     original,
                     semantic_inputs={
                         **original.semantic_inputs,
-                        "source_mode": "final-transcript-tasks-v1",
+                        "source_mode": SUMMARY_ONLY_SOURCE,
                     },
                 )
 
             jobs = [summary_job(i) for i in range(node_count(len(pages)))]
             tasks = {t.idempotency_key: t for t in records}
             finals = []
-            saved = []
-            supplements: list[dict[str, Any]] = []
-            while len(saved) < node_count(len(pages)):
-                node = next_transcript_node(frozen.coverage, tuple(saved))
-                job = jobs[len(saved)]
-                if node.root:
-                    return synthesize(job, node, tuple(saved[: len(pages)]))
-                result = resolve_node(
-                    frozen.coverage,
-                    job,
-                    node,
-                    tasks,
-                    truncated,
-                    supplements,
-                    merged_input=len(saved) >= len(pages),
-                    invalid=invalid,
-                )
-                if isinstance(result, Pending):
-                    return Plan(
-                        result.job,
-                        frozen.summary,
-                        content,
-                        frozen=frozen,
-                        base=base,
-                        node=result.node,
-                        chapters=tuple(saved[: len(pages)]),
-                        parallel_leaf=len(saved) < len(pages),
-                    )
-                saved.append(result)
-            return None
+            step = plan_transcript_tasks(frozen.coverage, jobs, tasks, truncated, invalid)
+            if step is None:
+                return None
+            if not step.pending:
+                return synthesize(step.job, step.node, step.chapters, step.source_runs)
+            return Plan(
+                step.job,
+                frozen.summary,
+                content,
+                frozen=frozen,
+                base=base,
+                node=step.node,
+                source_runs=step.source_runs,
+                chapters=step.chapters,
+                parallel_leaf=step.parallel_leaf,
+            )
 
         source_runs: list[str] = []
         if structured and head:
@@ -594,7 +585,7 @@ class AnalysisHandler:
                     summary_payload(frozen.coverage, tuple(finals), frozen.coverage.lines),
                     True,
                 )
-                return synthesize(jobs[-1], node, prior_report.chapters)
+                return synthesize(jobs[-1], node, prior_report.chapters, tuple(source_runs))
 
         saved: list[dict[str, Any]] = []
         supplements: list[dict[str, Any]] = []
@@ -745,7 +736,12 @@ class AnalysisHandler:
                     )
             node = next_node(frozen.coverage, tuple(finals), tuple(saved))
             if node.root and structured:
-                return synthesize(job, node, tuple(saved[: len(pages)] + supplements))
+                return synthesize(
+                    job,
+                    node,
+                    tuple(saved[: len(pages)] + supplements),
+                    tuple(source_runs),
+                )
             result = resolve_node(
                 frozen.coverage,
                 job,
@@ -1180,6 +1176,9 @@ class AnalysisHandler:
                     published["source_runs"] = list(plan.source_runs)
                 if (
                     not (plan.overview and plan.base)
+                    # 逐任务下播总结直接由最终逐字稿生成，保留直播期实时时间轴；
+                    # 不再用已停用的 PT-004 最终时间轴覆盖它。
+                    and plan.draft.semantic_inputs.get("source_mode") != SUMMARY_ONLY_SOURCE
                     and await self.allowed(db, session, True, lock=True) == plan.content
                 ):
                     try:

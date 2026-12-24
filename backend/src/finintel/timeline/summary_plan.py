@@ -11,8 +11,8 @@ from finintel.db.models import AgentRun, Task, TaskAttempt, UsageLedger, UsageRe
 from finintel.runtime.service import TaskDraft
 
 from .coverage import Coverage
-from .hierarchy import SummaryNode
-from .transcript_final import summary_payload
+from .hierarchy import SummaryNode, next_transcript_node, node_count
+from .transcript_final import summary_payload, windows
 
 type Output = dict[str, Any]
 
@@ -204,10 +204,15 @@ def resolve_node(
     *,
     merged_input: bool = False,
     invalid: set[str] | None = None,
+    used_runs: list[str] | None = None,
 ) -> Pending | Output:
     key = job.idempotency_key()
     previous = tasks.get(key)
     if previous and previous.state == "SUCCESS":
+        if used_runs is not None:
+            run_id = previous.result_manifest.get("run_id")
+            if run_id:
+                used_runs.append(str(run_id))
         return dict(previous.result_manifest["output"])
     if not node.root and "edition" not in node.payload:
         node = replace(node, payload=chapter_payload(node.payload))
@@ -266,6 +271,7 @@ def resolve_node(
             supplements,
             depth + 1,
             invalid=invalid,
+            used_runs=used_runs,
         )
         if isinstance(result, Pending):
             return result
@@ -304,4 +310,70 @@ def resolve_node(
         depth + 1,
         merged_input=True,
         invalid=invalid,
+        used_runs=used_runs,
     )
+
+
+@dataclass(frozen=True)
+class TranscriptStep:
+    """逐任务下播总结当前应执行的节点及已经核验的来源运行。"""
+
+    job: TaskDraft
+    node: SummaryNode
+    chapters: tuple[Output, ...]
+    source_runs: tuple[str, ...]
+    pending: bool = False
+    parallel_leaf: bool = False
+
+
+def plan_transcript_tasks(
+    coverage: Coverage,
+    jobs: list[TaskDraft],
+    tasks: dict[str, Task],
+    truncated: set[str],
+    invalid: set[str],
+) -> TranscriptStep | None:
+    """只按最终逐字稿推进总结树，并保留已确认产出节点及其运行来源。"""
+
+    pages = windows(coverage)
+    expected = node_count(len(pages))
+    if len(jobs) < expected:
+        raise ValueError("下播总结任务计划不完整")
+    saved: list[Output] = []
+    supplements: list[Output] = []
+    source_runs: list[str] = []
+    while len(saved) < expected:
+        node = next_transcript_node(coverage, tuple(saved))
+        job = jobs[len(saved)]
+        if node.root:
+            return TranscriptStep(
+                job,
+                node,
+                tuple(saved[: len(pages)]),
+                tuple(source_runs),
+            )
+        found: list[str] = []
+        result = resolve_node(
+            coverage,
+            job,
+            node,
+            tasks,
+            truncated,
+            supplements,
+            merged_input=len(saved) >= len(pages),
+            invalid=invalid,
+            used_runs=found,
+        )
+        if isinstance(result, Pending):
+            return TranscriptStep(
+                result.job,
+                result.node,
+                tuple(saved[: len(pages)]),
+                tuple(source_runs),
+                pending=True,
+                parallel_leaf=len(saved) < len(pages),
+            )
+        # 只有完整闭合的步骤才登记来源；仍待子节点的成功尝试不提前混入。
+        source_runs.extend(found)
+        saved.append(result)
+    return None
