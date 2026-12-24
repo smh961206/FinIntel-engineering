@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi, onTestFinished } from "vitest";
@@ -6,6 +6,15 @@ import { expect, it, vi, onTestFinished } from "vitest";
 import { App } from "../App";
 import { credentialPageFixture, healthFixture } from "../test/fixtures";
 import { server } from "../test/server";
+
+it("平台授权标题只显示一个盾牌图标", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: /平台授权：/ }));
+  const dialog = await screen.findByRole("dialog", { name: "平台授权" });
+  const heading = within(dialog).getByRole("heading", { name: "平台授权" });
+  expect(heading.querySelectorAll("svg")).toHaveLength(1);
+});
 
 it("常驻页面能发现后台登录失效，不自动发起扫码", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });

@@ -351,7 +351,6 @@ export function PlatformAuthStatus({
           <div className="flex h-full min-h-0 flex-col">
             <DialogHeader className="py-5">
               <div className="flex flex-wrap items-center gap-2">
-                <ShieldCheck aria-hidden="true" className="size-5 text-accent" />
                 <DialogTitle icon={ShieldCheck}>平台授权</DialogTitle>
                 {fakeMode ? (
                   <Badge className="border-warning/30 bg-warning/10 text-warning">Fake 预览</Badge>

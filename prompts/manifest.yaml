@@ -452,7 +452,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-027
-  integration: offline
+  integration: pilot
   name: 阶段报告
   version: 1.0.1
   business_rules_source: prompt

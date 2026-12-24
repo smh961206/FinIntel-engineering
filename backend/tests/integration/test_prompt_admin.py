@@ -94,7 +94,7 @@ async def scenario() -> None:
             by_code = {row["key"]: row for row in page["items"]}
             assert by_code["PT-025"]["integration"] == "pilot"
             assert by_code["PT-026"]["integration"] == "pilot"
-            assert by_code["PT-027"]["integration"] == "offline"
+            assert by_code["PT-027"]["integration"] == "pilot"
             assert by_code["PT-027"]["name"] == "阶段报告"
             for code in ("PT-003", "PT-010"):
                 assert by_code[code]["integration"] == "pilot"
