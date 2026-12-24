@@ -123,7 +123,9 @@ export function PlaybackRail({
                 {offset(Math.max(0, point - origin))}
               </span>{" "}
               <span aria-hidden className="h-3 w-px shrink-0 bg-white/15" />{" "}
-              <span className="min-w-0 truncate font-medium">{railTopicLabel(topic.heading)}</span>
+              <span className="min-w-0 font-medium whitespace-normal break-words">
+                {railTopicLabel(topic.heading)}
+              </span>
             </>
           ) : live && point === end ? (
             "直播"

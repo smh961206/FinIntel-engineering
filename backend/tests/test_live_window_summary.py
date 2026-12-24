@@ -118,7 +118,7 @@ def test_source_prompt_owns_the_single_window_protocol() -> None:
     resources = AIResources(ROOT)
     template = resources.manifest.template("PT-003")
     body = resources.path(template.path).read_text(encoding="utf-8")
-    assert template.version == "1.3.0"
+    assert template.version == "1.3.2"
     assert SINGLE_LIVE_WINDOW_MARKER in body
     assert 'allowed_operations` 只能为 `["APPEND"]`' in body
 

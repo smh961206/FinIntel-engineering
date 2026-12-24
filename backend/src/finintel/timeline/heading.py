@@ -5,8 +5,23 @@ from __future__ import annotations
 import re
 from typing import Any
 
-MAX_TIMELINE_HEADING_CHARS = 16
-_CLAUSE = re.compile(r"[；;，,。！？|｜]")
+MAX_TIMELINE_HEADING_CHARS = 15
+_CLAUSE = re.compile(r"[；;，,。！？|｜]|…+|\.{3,}")
+_OPENING_TO_CLOSING = {"（": "）", "(": ")", "【": "】", "[": "]", "《": "》"}
+
+
+def _without_unclosed_suffix(text: str) -> str:
+    """截断后去掉从半个括号开始的后缀，保留完整主题名。"""
+    stack: list[tuple[int, str]] = []
+    for index, char in enumerate(text):
+        if char in _OPENING_TO_CLOSING:
+            stack.append((index, _OPENING_TO_CLOSING[char]))
+        elif stack and char == stack[-1][1]:
+            stack.pop()
+    if not stack:
+        return text
+    prefix = text[: stack[0][0]].rstrip(" ：:、，,；;-")
+    return prefix or text[: stack[0][0]].strip()
 
 
 def concise_timeline_heading(heading: str) -> str:
@@ -16,12 +31,16 @@ def concise_timeline_heading(heading: str) -> str:
         return ""
     colon = min((index for mark in ("：", ":") if (index := clean.find(mark)) > 0), default=-1)
     if colon > 0:
-        prefix = clean[:colon].strip()
+        prefix = _CLAUSE.split(_without_unclosed_suffix(clean[:colon].strip()), maxsplit=1)[
+            0
+        ].strip()
         if 2 <= len(prefix) <= MAX_TIMELINE_HEADING_CHARS:
             return prefix
-    clause = _CLAUSE.split(clean, maxsplit=1)[0].strip() or clean
+    clause = _without_unclosed_suffix(_CLAUSE.split(clean, maxsplit=1)[0].strip())
+    if not clause:
+        return ""
     if len(clause) > MAX_TIMELINE_HEADING_CHARS:
-        return clause[: MAX_TIMELINE_HEADING_CHARS - 1] + "…"
+        return _without_unclosed_suffix(clause[:MAX_TIMELINE_HEADING_CHARS]).strip()
     return clause
 
 

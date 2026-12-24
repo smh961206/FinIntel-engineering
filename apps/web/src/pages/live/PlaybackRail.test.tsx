@@ -138,17 +138,24 @@ it("长场次按最多三分钟的间隔收敛轨道刻度，完整主题仍可�
   expect(screen.getByRole("tooltip")).toHaveTextContent("00:01:05 主题 1");
 });
 
-it("进度条只显示短主题名，不截在多个论据的半句话中间", () => {
+it("进度条只显示最多十五字且不带省略号的短主题名", () => {
   const heading =
     "开篇闲谈：建议留后路，心理压力更小；市场大幅调整、情绪冰点；博主复盘科创追高者被反复套";
   expect(railTopicLabel(heading)).toBe("开篇闲谈");
   expect(railTopicLabel("市场大幅调整、情绪冰点；博主复盘追高者被反复套")).toBe(
     "市场大幅调整、情绪冰点",
   );
-  expect(railTopicLabel("这是一个没有任何标点但是明显超过进度条展示长度的完整标题")).toBe(
-    "这是一个没有任何标点但是明显超…",
+  const capped = railTopicLabel("这是一个没有任何标点但是明显超过进度条展示长度的完整标题");
+  expect(capped).toBe("这是一个没有任何标点但是明显超");
+  expect(Array.from(capped)).toHaveLength(15);
+  expect(capped).not.toContain("…");
+  expect(railTopicLabel("直播房间布置与灯光讨论（含节日布置与互动）")).toBe(
+    "直播房间布置与灯光讨论",
   );
+  expect(railTopicLabel("直播房间布置与灯光讨论（含节日…")).toBe("直播房间布置与灯光讨论");
   expect(railTopicLabel("黑寡妇的坚守")).toBe("黑寡妇的坚守");
+  expect(railTopicLabel("完整主题（含案例）")).toBe("完整主题（含案例）");
+  expect(railTopicLabel("……")).toBe("");
 
   const view = render(
     <PlaybackRail
@@ -176,4 +183,5 @@ it("进度条只显示短主题名，不截在多个论据的半句话中间", (
   fireEvent.pointerMove(rail, { clientX: 7 + (600 * 15_000) / 60_000 });
   expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:15 开篇闲谈");
   expect(screen.getByRole("tooltip")).not.toHaveTextContent("建议留后路");
+  expect(screen.getByText("开篇闲谈")).not.toHaveClass("truncate");
 });

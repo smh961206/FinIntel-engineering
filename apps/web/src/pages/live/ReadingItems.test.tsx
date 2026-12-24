@@ -27,3 +27,25 @@ it("时间轴列表显示短主题名，复制仍保留已保存的完整标题"
   await user.click(screen.getByRole("button", { name: "复制主题和摘要" }));
   expect(await navigator.clipboard.readText()).toBe(heading + "\n" + summary);
 });
+
+it("历史省略号标题在时间轴列表完整显示且不保留省略号", async () => {
+  const user = userEvent.setup();
+  const storedHeading = "直播房间布置与灯光讨论（含节日…";
+  const summary = "博主展示并讨论直播间布置与灯光选择。";
+  const topic: ApiSchemas["TimelineEntry"] = {
+    entry_key: "legacy-topic",
+    position: 0,
+    heading: storedHeading,
+    summary,
+    state: "CLOSED",
+    part_no: 1,
+    start_ms: 92_000,
+    end_ms: 212_000,
+    anchor_ids: ["a", "b"],
+  };
+  render(<TimelineRow topic={topic} playing={false} onSeek={vi.fn()} />);
+  expect(screen.getByText("直播房间布置与灯光讨论")).toBeVisible();
+  expect(screen.queryByText(/…/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "复制主题和摘要" }));
+  expect(await navigator.clipboard.readText()).toBe(storedHeading + "\n" + summary);
+});
