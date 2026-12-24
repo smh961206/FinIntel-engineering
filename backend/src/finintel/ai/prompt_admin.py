@@ -634,8 +634,9 @@ def build_prompt_admin_router(
             template = await get_template(db, id)
             if template.layer == "task" and template.code != task_code:
                 raise HTTPException(422, "历史样本场景不匹配")
+            run_code = "PT-010" if task_code == "PT-027" else task_code
             filters = []
-            if task_code in ("PT-003", "PT-004", "PT-010"):
+            if task_code in ("PT-003", "PT-004", "PT-010", "PT-027"):
                 filters.extend(
                     [
                         Task.input_manifest["runtime_handler"].astext == "live.analysis",
@@ -666,7 +667,7 @@ def build_prompt_admin_router(
                     .join(Content, Content.id == Task.content_id)
                     .where(
                         Content.archived_at.is_(None),
-                        AgentRun.agent_kind == task_code,
+                        AgentRun.agent_kind == run_code,
                         AgentRun.state == "VALIDATED",
                         Task.content_id.is_not(None),
                         ~Task.kind.in_(REVIEW_KINDS),
@@ -680,7 +681,7 @@ def build_prompt_admin_router(
                 items=[
                     SampleView(
                         id=run.id,
-                        task_code=run.agent_kind,
+                        task_code=task_code,
                         content_id=owner,
                         created_at=run.created_at,
                         provider=str(run.model_snapshot.get("provider", "")),

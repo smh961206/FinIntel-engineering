@@ -31,7 +31,7 @@ import { InlineLoading } from "../components/ui/skeleton";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 
-const realTasks = new Set(["PT-025", "PT-026", "PT-003", "PT-004", "PT-010"]);
+const realTasks = new Set(["PT-025", "PT-026", "PT-003", "PT-004", "PT-010", "PT-027"]);
 
 function objectJson(text: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(text);

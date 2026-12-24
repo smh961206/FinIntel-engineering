@@ -68,6 +68,7 @@ REVIEW_KIND = "prompt.test"
 REAL_KINDS = {
     "PT-003": "prompt.test.topics",
     "PT-010": "prompt.test.summary",
+    "PT-027": "prompt.test.partial_report",
     "PT-025": "prompt.test.correction",
     "PT-026": "prompt.test.reading",
 }
@@ -224,19 +225,21 @@ async def build_spec(
     content_id = None
     phase = None
     if body.source_run_id:
-        _, task = await source_task(db, body.source_run_id, body.task_code)
+        source_code = "PT-010" if body.task_code == "PT-027" else body.task_code
+        _, task = await source_task(db, body.source_run_id, source_code)
         content_id = task.content_id
-        if body.task_code in {"PT-003", "PT-004", "PT-010"}:
+        if source_code in {"PT-003", "PT-004", "PT-010"}:
             meta = task.input_manifest["semantic_inputs"]
             if (
                 task.input_manifest.get("runtime_handler") != "live.analysis"
-                or meta.get("code") != body.task_code
+                or meta.get("code") != source_code
             ):
                 raise ValueError("不接受非正式分析样本")
-            if body.task_code == "PT-010" and meta.get("edition") not in ("综述", "补充", "详述"):
-                raise ValueError("请选择分阶段整场总结样本")
-            if body.task_code == "PT-010":
-                phase = meta["edition"]
+            if source_code == "PT-010":
+                if meta.get("edition") not in ("综述", "补充", "详述"):
+                    raise ValueError("请选择分阶段整场总结样本")
+                if body.task_code == "PT-010":
+                    phase = meta["edition"]
             live = await db.get(LiveSession, UUID(meta["session_id"]))
             if (
                 not live
@@ -484,6 +487,12 @@ class PromptReviewHandler:
             if self.analysis_pilot is None:
                 raise ValueError("当前 Worker 未授权直播分析")
             return await analysis_request(self.runtime, spec, self.analysis_pilot)
+        if body.task_code == "PT-027":
+            from finintel.timeline.partial_report import partial_report_review_request
+
+            if self.analysis_pilot is None:
+                raise ValueError("当前 Worker 未授权直播分析")
+            return await partial_report_review_request(self.runtime, spec, self.analysis_pilot)
         role = "live_correction" if body.task_code == "PT-025" else "live_reading_layout"
         registration = self.runtime.providers.registration_for_role(role)
         if not isinstance(registration.provider, DeepSeekCorrectionProvider):

@@ -1,4 +1,4 @@
-version: 1.6.1
+version: 1.6.2
 status: proposal
 layers:
 - prompts/layers/global.md
@@ -453,8 +453,8 @@ templates:
   thinking: disabled
 - code: PT-027
   integration: offline
-  name: 直播阶段报告
-  version: 1.0.0
+  name: 阶段报告
+  version: 1.0.1
   business_rules_source: prompt
   path: prompts/tasks/pt-027.md
   required_payload_keys:

@@ -160,6 +160,7 @@ class BudgetService:
                 "prompt.test.topics",
                 "prompt.test.rebuild",
                 "prompt.test.summary",
+                "prompt.test.partial_report",
             )
             if analysis_content_cap
             else (kind,)

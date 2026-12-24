@@ -135,7 +135,7 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
   await user.selectOptions(screen.getByLabelText("任务类型"), "prompt");
   await waitFor(() =>
     expect(requests.at(-1)?.get("task_kind")).toBe(
-      "prompt.test.correction,prompt.test.reading,prompt.test.topics,prompt.test.summary",
+      "prompt.test.correction,prompt.test.reading,prompt.test.topics,prompt.test.summary,prompt.test.partial_report",
     ),
   );
   await user.selectOptions(screen.getByLabelText("任务类型"), "live_segment.asr");

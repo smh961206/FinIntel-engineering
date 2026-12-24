@@ -22,7 +22,7 @@ def sample(code: str) -> PromptEnvelope:
     )
 
 
-@pytest.mark.parametrize("code", ["PT-003", "PT-004", "PT-010"])
+@pytest.mark.parametrize("code", ["PT-003", "PT-010", "PT-025", "PT-026", "PT-027"])
 def test_scoped_source_and_fixed_versions(code: str) -> None:
     body = ReviewWrite(
         candidate_version_id=uuid4(),

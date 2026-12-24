@@ -99,6 +99,7 @@ TASK_KIND_LABELS = {
     "prompt.test.topics": "实时主题时间轴 A/B 评测",
     "prompt.test.summary": "下播整场总结 A/B 评测",
     "prompt.test.reading": "语义分段 A/B 评测",
+    "prompt.test.partial_report": "阶段报告 A/B 评测",
     "live_segment.asr": "直播转写",
     "live_segment.correct": "逐字稿校对",
     "live_segment.classify_entities": "财经实体识别",
@@ -125,6 +126,7 @@ TASK_KIND_SEARCH_ALIASES = {
     "prompt.test.reading": ("提示词排版 A/B 评测",),
     "prompt.test.topics": ("增量时间轴 A/B 评测",),
     "prompt.test.summary": ("整场总结 A/B 评测",),
+    "prompt.test.partial_report": ("阶段报告 A/B 评测",),
 }
 
 TASK_STATE_LABELS = {

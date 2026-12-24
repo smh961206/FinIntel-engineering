@@ -1,7 +1,9 @@
 """下播后的离线摘录报告。只处理已确认结束的合成场次，不晋升为最终报告。"""
 
+from __future__ import annotations
+
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -23,6 +25,7 @@ from finintel.ai.runtime import AgentRuntime
 from finintel.db.models import (
     Document,
     DocumentVersion,
+    LiveSession,
     RecordingRun,
     Report,
     Task,
@@ -36,6 +39,10 @@ from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
 from .coverage import Coverage, read_coverage
+
+if TYPE_CHECKING:
+    from finintel.ai.prompt_review import ReviewSpec
+    from finintel.config.models import AnalysisPilot
 
 SCHEMA = "live-partial-offline-v1"
 KIND = "live.partial_report"
@@ -143,8 +150,17 @@ def _prompt_code(config_signature: object) -> str:
     return code
 
 
-def _request(coverage: Coverage, spec: Snapshot, *, prompt_code: str = PROMPT_CODE) -> AgentRequest:
-    # 有界摘录供 Fake 回放，既不推断主题也不生成无证据的事实。
+def _prompt_material(
+    coverage: Coverage,
+) -> tuple[
+    tuple[PromptAnchor, ...],
+    list[dict[str, Any]],
+    list[str],
+    dict[str, Any],
+    tuple[UUID, ...],
+]:
+    """离线回放与真实评测共用同一份有界、可核验的输入材料。"""
+
     lines = coverage.lines
     sample = lines if len(lines) <= 8 else lines[:4] + lines[-4:]
     anchors = tuple(
@@ -180,10 +196,51 @@ def _request(coverage: Coverage, spec: Snapshot, *, prompt_code: str = PROMPT_CO
         limits.append(f"存在 {len(coverage.gaps)} 条缺失记录，详见覆盖清单。")
     if coverage.corrected_ms < coverage.transcribed_ms:
         limits.append("部分逐字稿尚未校对。")
-    ratio = coverage.transcribed_bps
+    summary = coverage.model_dump(mode="json", exclude={"lines", "gaps"})
+    summary["gap_count"] = len(coverage.gaps)
+    versions = tuple(
+        sorted(
+            {line.raw_version_id for line in lines}
+            | {line.corrected_version_id for line in lines if line.corrected_version_id}
+        )
+    )
+    return anchors, sections, limits, summary, versions
+
+
+def _prompt_envelope(
+    coverage: Coverage,
+    *,
+    content_id: UUID,
+    as_of: datetime,
+    prompt_code: str = PROMPT_CODE,
+    prompt_variables: dict[str, object] | None = None,
+) -> tuple[PromptEnvelope, tuple[UUID, ...]]:
+    anchors, sections, _, summary, versions = _prompt_material(coverage)
+    if prompt_code not in {PROMPT_CODE, LEGACY_PROMPT_CODE}:
+        raise ValueError("部分报告提示词不可用")
+    envelope = PromptEnvelope(
+        task_code=prompt_code,
+        mode=RunMode.PIPELINE,
+        as_of=as_of,
+        knowledge_cutoff=None,
+        anchors=anchors,
+        payload={
+            "content_meta": {"content_id": str(content_id), "partial": True},
+            "timeline": sections,
+            "coverage": summary,
+            "intelligence": [],
+            **(prompt_variables or {}),
+        },
+    )
+    return envelope, versions
+
+
+def _request(coverage: Coverage, spec: Snapshot, *, prompt_code: str = PROMPT_CODE) -> AgentRequest:
+    # 有界摘录供 Fake 回放，既不推断主题也不生成无证据的事实。
+    anchors, sections, limits, _, versions = _prompt_material(coverage)
     percent = (
-        f"转录覆盖率 {ratio // 100}.{ratio % 100:02d}%。"
-        if ratio is not None
+        f"转录覆盖率 {coverage.transcribed_bps // 100}.{coverage.transcribed_bps % 100:02d}%。"
+        if coverage.transcribed_bps is not None
         else "转录覆盖率未知。"
     )
     output = {
@@ -198,25 +255,12 @@ def _request(coverage: Coverage, spec: Snapshot, *, prompt_code: str = PROMPT_CO
         "sections": sections,
         "limitations": limits,
     }
-    summary = coverage.model_dump(mode="json", exclude={"lines", "gaps"})
-    summary["gap_count"] = len(coverage.gaps)
-    if prompt_code not in {PROMPT_CODE, LEGACY_PROMPT_CODE}:
-        raise ValueError("部分报告提示词不可用")
-    envelope = PromptEnvelope(
-        task_code=prompt_code,
-        mode=RunMode.PIPELINE,
+    envelope, versions = _prompt_envelope(
+        coverage,
+        content_id=spec.content_id,
         as_of=datetime.now(UTC),
-        knowledge_cutoff=None,
-        anchors=anchors,
-        payload={
-            "content_meta": {"content_id": str(spec.content_id), "partial": True},
-            "timeline": sections,
-            "coverage": summary,
-            "intelligence": [],
-        },
+        prompt_code=prompt_code,
     )
-    versions = {line.raw_version_id for line in lines}
-    versions.update(line.corrected_version_id for line in lines if line.corrected_version_id)
     return AgentRequest(
         task_code=prompt_code,
         model_role="fast",
@@ -228,9 +272,77 @@ def _request(coverage: Coverage, spec: Snapshot, *, prompt_code: str = PROMPT_CO
             user_authorized_tools=frozenset(),
             provider_capabilities=frozenset(),
         ),
-        input_version_ids=tuple(sorted(versions)),
+        input_version_ids=versions,
         base_version_ref=str(spec.base) if spec.base else None,
         fake_chat_outputs=({"decision": "final", "output": output},),
+    )
+
+
+async def partial_report_review_request(
+    runtime: AgentRuntime, spec: ReviewSpec, pilot: AnalysisPilot
+) -> AgentRequest:
+    """从已结束的授权真实场次重建 PT-027 输入，供受控真实 A/B 使用。"""
+
+    from finintel.ai.prompt_review import NO_TOOLS, source_task
+    from finintel.live_policy import authorized_session
+    from finintel.timeline.analysis import eligible
+    from finintel.timeline.transcript_final import ready_coverage
+
+    body = spec.request
+    if body.task_code != PROMPT_CODE or body.source_run_id is None or spec.content_id is None:
+        raise ValueError("阶段报告真实评测缺少已结束的授权样本")
+    async with runtime.database.session() as db:
+        run, task = await source_task(db, body.source_run_id, LEGACY_PROMPT_CODE)
+        meta = task.input_manifest.get("semantic_inputs")
+        if not isinstance(meta, dict):
+            raise ValueError("历史运行缺少场次信息")
+        try:
+            session_id = UUID(str(meta["session_id"]))
+        except (KeyError, ValueError) as exc:
+            raise ValueError("历史运行场次无效") from exc
+        session = await db.get(LiveSession, session_id)
+        if (
+            run.model_snapshot.get("provider") != "deepseek"
+            or task.content_id != spec.content_id
+            or task.input_manifest.get("runtime_handler") != "live.analysis"
+            or meta.get("code") != LEGACY_PROMPT_CODE
+            or session is None
+            or session.content_id != spec.content_id
+            or session.state != "CLOSED"
+            or not session.ended_at
+            or await eligible(db, session_id) != spec.content_id
+        ):
+            raise ValueError("仅支持已结束且仍有效的真实直播样本")
+        if pilot.session_id == "account":
+            if await authorized_session(db, spec.content_id, "summary") != session_id:
+                raise ValueError("本场总结授权已失效")
+        elif pilot.session_id != session_id:
+            raise ValueError("超出单场分析授权")
+        coverage = await ready_coverage(db, session_id)
+        if not coverage.lines:
+            raise ValueError("样本没有可引用的逐字稿")
+        source_as_of = datetime.fromisoformat(str(run.input_manifest["as_of"]))
+        envelope, inputs = _prompt_envelope(
+            coverage,
+            content_id=spec.content_id,
+            as_of=source_as_of,
+            prompt_code=PROMPT_CODE,
+        )
+    return AgentRequest(
+        task_code=PROMPT_CODE,
+        model_role="live_analysis" + (".pro" if body.review_model == "pro" else ""),
+        mode=RunMode.PIPELINE,
+        envelope=envelope,
+        input_version_ids=inputs,
+        approvals=NO_TOOLS,
+        limits=AgentLimits(
+            max_rounds=1,
+            max_tool_calls=0,
+            max_input_tokens=46000,
+            max_output_tokens=2500,
+            deadline_seconds=90,
+        ),
+        analysis_content_cap=(spec.content_id, pilot.limit_cny, pilot.max_calls),
     )
 
 

@@ -136,6 +136,7 @@ class AgentRuntime:
                 "PT-003": ("live_analysis", "live.analysis"),
                 "PT-004": ("live_analysis", "live.analysis"),
                 "PT-010": ("live_analysis", "live.analysis"),
+                "PT-027": ("live_analysis", "live.partial_report"),
                 "PT-025": ("live_correction", "live_correct_real"),
                 "PT-026": ("live_reading_layout", "transcript.reading_layout"),
             }

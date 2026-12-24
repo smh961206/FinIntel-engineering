@@ -845,7 +845,8 @@ it("部分完成时保留已有结果并在摘要前说明缺失输入", async (
   const summary = screen.getByText("2 个实体提及");
   expect(summary).toBeVisible();
   expect(alert.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "财经实体识别结果" })).toBeVisible();
+  const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByRole("heading", { name: "财经实体识别" })).toBeVisible();
 });
 
 it("阶段报告显示非最终总结说明、覆盖情况和冻结正文，不提供正式结果页跳转", async () => {
@@ -951,6 +952,7 @@ it("报告索引显示分块与原文关联数量及对应阶段报告版本", a
   );
   renderDetail();
   const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByRole("heading", { name: "报告索引" })).toBeVisible();
   expect(outputs.getByText("已建立 2 个分块，其中 1 个关联原文")).toBeVisible();
   expect(outputs.getByText("第 1 版阶段报告")).toBeVisible();
   expect(outputs.queryByText(/分词|检索结果/)).toBeNull();

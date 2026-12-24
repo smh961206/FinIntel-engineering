@@ -17,6 +17,7 @@ export const taskKinds: Record<string, string> = {
   "prompt.test.reading": "语义分段 A/B 评测",
   "prompt.test.topics": "实时主题时间轴 A/B 评测",
   "prompt.test.summary": "下播整场总结 A/B 评测",
+  "prompt.test.partial_report": "阶段报告 A/B 评测",
   "live_segment.asr": "直播转写",
   "live_segment.correct": "逐字稿校对",
   "transcript.reading_layout": "语义分段",
@@ -142,6 +143,7 @@ export const taskKindGroups = [
       "prompt.test.reading",
       "prompt.test.topics",
       "prompt.test.summary",
+      "prompt.test.partial_report",
     ],
   },
   {
