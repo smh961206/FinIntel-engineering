@@ -1,15 +1,18 @@
 version: '2.42'
 versioned_editor_unification_20261224:
   scope: M3-01、M1-03、M1-06、ADR-268。提示词工程、财经词库与调用策略统一版本徽标、历史只读、草稿丢弃、版本状态旁的回滚入口和简短页头文案；历史发布版本以原子事务创建新发布版本并保留旧快照。提示词切换模板保留当前页签；模型设置的参数与评测、模型与变量的输出结构直接展示。
-  status: implemented_pending_deploy
+  status: deployed
   evidence: 提交 9ece411a06c296364d211c13252cd8f4a26beb5f。修改保留版本工作区的 Web、OpenAPI 与生成类型、词库和外部服务 API、回滚按钮公共组件、定向测试和浏览器脚本，新增 ADR-268 并同步 decisions、界面规范、ui-ux 与 OpenAPI。新增 POST /glossary/versions/{id}/rollback 与 POST /external-services/versions/{revision}/rollback，无数据库迁移。
   checks:
     - apps/web 下 pnpm exec vitest run --maxWorkers=1 退出 0，48 个文件、528 项通过；覆盖统一版本徽标与历史入口、草稿丢弃、历史只读、三类回滚确认与幂等、提示词页签记忆、模型参数和输出结构直接展示。
     - 改动 TypeScript 文件 ESLint --max-warnings 0、Prettier、pnpm api:check 通过；全量 pnpm lint 与 pnpm typecheck 仍只被未修改的 ServiceRuntimeConfig.tsx 分时价目 tariff 类型缺失及同一字段在 ExternalServicesPage.test.tsx 的既有报错阻塞，本次改动文件无新增类型错误。
     - 临时 PostgreSQL 17 执行 bash scripts/test_m1_pipeline.sh --glossary 通过 2 项、--system-budget 通过 1 项；新增回滚验证覆盖新发布版本、旧快照保留、幂等重放、错误原因冲突和不可回滚当前发布版。OpenAPI 合约除既有 tariff 用例外 6 项通过；Ruff 与 mypy 通过。
     - 使用 /tmp/finintel-version-ui.f3f5Iw/web 临时 Vite 构建，Chrome 保持沙箱，以合成接口通过 test_prompts_browser.py 五种宽度、test_glossary_browser.py 四种宽度、test_external_services_browser.py 四种宽度，覆盖新版本页头、草稿丢弃、页签、抽屉及无横向溢出。
-  remaining: 源码、契约、离线回归和临时构建验证完成；本轮未部署运行中的 Web/API，未连接真实模型或平台。正式环境启用回滚接口前需同时发布 API 与 Web，并先执行只读部署门禁。既有 tariff 类型错误不属本次范围，不计通过。
-  rollback: 部署后的回滚应先通过只读门禁恢复上一版 Web 与 API；已生成的词库或调用策略发布版本按不可变历史保留，不执行数据库降级或历史删除。
+    - 发布目录 data/releases/versioned-editor-b462bbd4-20261224，从提交 b462bbd4 的干净归档生成源码快照并构建 73 个 Web 静态文件，首页 SHA-256 ec439f1479bd79d0e26f1047dec0acca5a9ae10b905d2ad2e75b81e39f119aad。API 更新前、Web 更新前和最终只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。
+    - 仅以 --no-deps --no-build --pull never 分别重建 API 与 Web。API 由 7bd7e12b2c3a 换为 de92209c745c，Web 由 96b031bd4134 换为 21abfdda8e78，均为 healthy、重启 0；Collector 296bc9b52ca6、三个 Worker、Scheduler、auth-egress 与 DB 七项非目标服务实例、启动时间、重启次数和挂载均未变。
+    - 本机首页 HTTP 200 且正文 SHA-256 与发布包一致；/api/v1/health 返回 status=ok、schema=ok:m301_0002。两条新增回滚路由在允许 Origin 下未登录返回 401 AUTHENTICATION_REQUIRED，确认已加载而非 404；未提交任何真实回滚或业务写入。
+  remaining: 源码、契约、离线回归、临时 PG17、正式 API/Web 发布与部署后门禁完成；登录后的三处页面仍待人工目视核对。未连接真实模型或平台。既有 tariff 类型错误不属本次范围，不计通过；后续发布或回滚仍须先执行只读录制门禁。
+  rollback: 重新通过只读门禁后，按发布目录 api.prior.json、web.prior.json 仅恢复 API 的 task-relation-lineage-5c6cf075-20261224 源码与 task-types-99475767-20261224 OpenAPI 挂载、Web 的 summary-brief-da2a1917-20261224 静态挂载并分别重建；Collector 与其他服务保持不动。已生成的词库或调用策略发布版本按不可变历史保留，不执行数据库降级或历史删除。
 live_delete_stale_blocker_20261224:
   scope: M1-02、M1-04、ADR-098/244 的界面复核。直播播放片段派生时产生的媒体 hold 仅持续约 0.15～0.63 秒；已结束场次却在关场低频轮询中保留了“仍被播放、转写或导出使用”的旧删除条件。Web 遇到该短暂条件时改为每秒复核直播详情，占用释放后自动恢复删除并打开确认框；服务端与删除事务的最终保护不变。
   status: deployed_pending_login_acceptance
