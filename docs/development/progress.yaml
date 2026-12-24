@@ -1,4 +1,17 @@
-version: '2.50'
+version: '2.51'
+summary_tree_settled_recovery_20261224:
+  scope: M1-07、ADR-261。将已结算失败的安全接续从叶子分章扩展到完整逐任务总结树。中间归并或叶子校验失败时只引用当前节点已校验的主题或子摘要；综述、补充、详述最终校验失败，或常规与精简长度重试都仍截断时，创建无外部调用的本地汇编任务，不再重复计费。费用已人工对账但响应不可见的 PT-010 节点同样本地汇编；未结算、预留中或费用未知仍阻止恢复。
+  status: deployed
+  evidence: 提交 be5e1f98，修改 timeline/summary_plan.py、timeline/edition.py、timeline/analysis.py、相关回归与 ADR-261。前序提交 24fb5c43、aceae7d5 已覆盖已结算叶子分章与滚动更新误取消；本次无迁移、提示词、模型或供应商配置变化，不回写已发布报告、历史失败、调用或费用。
+  checks:
+    - backend 下 .venv/bin/pytest -q tests/test_chapter_recovery.py tests/test_transcript_summary_plan.py tests/test_summary_edition.py tests/test_analysis_round_policy.py tests/test_summary_handoff.py tests/test_summary_numbers.py tests/test_summary_leaf_budget.py tests/test_live_window_summary.py --tb=short 共 49 项，48 项通过；唯一失败为未修改 test_live_window_summary.py 仍期待提示词版本 1.3.0，而当前清单为 1.3.1，不计通过。核心失败恢复与规划三文件另跑 32 项全部通过，覆盖 confirmed 叶子、截断后无效、归并节点、综述节点、已对账不可见响应、常规后精简仍截断和本地任务幂等；未运行真实供应商故障注入或临时 PG17 集成。
+    - backend 下 .venv/bin/ruff check、ruff format --check 对六个改动源码/测试文件通过；.venv/bin/mypy 对 summary_plan.py、edition.py、analysis.py 退出 0。
+  deploy:
+    - 发布目录 data/releases/summary-tree-recovery-be5e1f98-20261224，从提交的干净 Git 归档生成；更新前无排队或运行任务，防止重启中断已提交的计费调用。
+    - 仅使用既有 Compose 列表加发布 overlay，以 --no-deps --no-build --pull never --force-recreate 先更新两个批处理 worker，最后更新主 worker。每次只读门禁均为 PROTECTED=0 EXEMPT=1，唯一豁免为申明辉抖音直播监控；未使用其他豁免，未重建 Collector，未触碰其他服务。
+    - 最终 worker 9fa219c1cca4、batch-worker-1 54c10d947e0e、batch-worker-2 283a595e7b30，均 healthy、重启 0；三者的 edition.py、analysis.py、summary_plan.py 容器摘要与发布快照一致。Collector 始终 ee49f016c787，其余非目标容器实例、启动状态与重启次数未变，九个常驻容器 healthy；发布后门禁仍 PROTECTED=0 EXEMPT=1，无活动任务，历史失败 8f2ff6f0 与 4ac3a948 保持 FAILED，场次正式报告保留。
+  remaining: 源码、离线回归及三个 worker 已部署。模型仍可能随机生成无效引用或截断，无法保证供应商永不犯同类错误；本次保证的是这类已证明结算的失败不会再卡死整场或自动重复计费，并会在报告中保留真实限制。后续真实运行继续核对本地汇编的覆盖说明与费用记录。
+  rollback: 重新通过录制保护门禁后，仅把三个 worker 的 /app/src 恢复为 data/releases/summary-cancel-resume-aceae7d5-20261224/snapshot/backend/src 并分别重建；仅回退未来失败处理逻辑，不回写任务、费用、报告或版本。
 summary_resume_and_unified_states_20261224:
   scope: M1-07、M1-04、ADR-261、ADR-273、ADR-279。修复逐任务下播总结进入最终综述时来源运行未初始化导致的永久等待，恢复预发送 NameError 留下的失败占位并让真实终态正常显示；总结页签在任务开始前、等待、处理、读取、失败、取消、不可用和无任务状态统一居中显示，只保留状态标记、标题、一句说明和轻量文字操作，移除逐字稿入口。处理进度与总结状态的「查看任务」按本场和同类型进入任务中心；底部「查看整场处理任务」直达最新一条，具体失败任务行直达错误任务。
   status: deployed
