@@ -1,4 +1,21 @@
-version: '2.42'
+version: '2.43'
+assistant_prompt_and_auxiliary_display_20261224:
+  scope: M3-01、M1-04、ADR-270、ADR-271。阶段报告接入独立 PT-027「直播阶段报告」提示词模板，新任务冻结 PT-027，历史任务重试保留 PT-010；PT-027 仅登记为 offline Fake 回放，不进入真实模型白名单。财经实体识别与报告索引不使用提示词，不登记为提示词模板。三个辅助任务继续归辅助任务，任务中心、详情和计费筛选统一使用「阶段报告」；实体详情显示名称、类型和提及，阶段报告显示非最终总结说明、覆盖情况与冻结正文，报告索引显示实际分块数、关联原文数和来源版本；更多详情补充各自步骤、离线回放或无外部调用说明，并增加来源校对、来源阶段报告和报告索引关系角色。
+  status: deployed
+  evidence: 提交 8338226051eb5daec38762a65cf59e1192800345。新增 prompts/tasks/pt-027.md、ADR-270、ADR-271，修改提示词 manifest/治理/领域校验、部分报告任务提示词选择、任务上下文与关系投影、TaskDetails/TaskTrace/PromptsPage、OpenAPI 生成类型和回归。任务类型、报告 Schema、索引、费用与录制语义不变，无数据库迁移；Worker 启动新增一条 PT-027 r1 published 种子记录。
+  checks:
+    - 根目录 backend/.venv/bin/python scripts/validate_ai_contracts.py 与 scripts/validate_runtime_contracts.py 退出 0：34 个 Schema、27 个提示词模板、14 个工具、104 个 DTO 样本通过；pnpm --dir apps/web api:check 通过，生成类型与 OpenAPI 一致。
+    - backend 定向 pytest tests/test_ai_strict_validation.py、test_partial_report_prompt.py、test_prompt_governance.py、test_progress_gaps.py、test_auxiliary_task_display.py 共 26 项通过。覆盖 PT-027 结构与锚点/限制校验、旧 PT-010 兼容、辅助任务角色与来源版本抽取、冻结覆盖数字格式化。
+    - 一次性临时 PG17 的 scripts/test_m1_pipeline.sh --prompt-workspace 通过 4 项，验证 PT-027 种子发布、提示词目录、版本冻结和历史保留；--auxiliary-display 通过 5 项，验证冻结结果上下文、实体提及、阶段报告覆盖与正文、索引分块与原文计数、三类来源关系，以及阶段报告发布、迟到缺口升版与报告索引链路。所有临时容器使用随机回环端口和内存卷。
+    - apps/web 定向 Vitest 5 个文件、71 项通过，覆盖提示词离线模板、任务分组不变、实体/阶段报告/索引详情、模拟结果标记、辅助任务步骤、计费筛选名称和 3 类关联任务；改动文件 ESLint --max-warnings 0、Prettier 通过。pnpm typecheck 仍只被未修改的 ExternalServicesPage.test.tsx 与 ServiceRuntimeConfig.tsx 既有 tariff 类型错误阻塞，本次文件定向过滤无错误。
+    - 改动后端文件 Ruff check、format --check 与 mypy 通过。提交 83382260 的干净归档使用项目 Vite 配置构建 Web，退出 0，生成 73 个文件，仅有既有大包提示；首页 SHA-256 4564f320a7cef3d1e743d357467de899adf22d34133bb9b7e5214ebe8266930f。
+  deploy:
+    - 发布目录 data/releases/assistant-prompt-83382260-20261224，snapshot 从提交 83382260 的 Git 归档生成。只读检查队列状态为 active_tasks=0；主 Worker、API、两个批处理 Worker 每次重建前及最终门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。
+    - 仅以 --no-deps --no-build --pull never --force-recreate 依次更新 worker、api、batch-worker-1、batch-worker-2；挂载新源码、prompts、schemas 与 OpenAPI 快照。Collector、Scheduler、auth-egress、DB 四个容器以及 Web 容器实例 ID、启动时间、重启数均未变化。
+    - 主 Worker 启动后正式库只读核对 PT-027「直播阶段报告」r1 为 published；API、三个 Worker 与其余五个常驻容器均 running、healthy、重启 0。API health 返回 status=ok、schema=ok:m301_0002，最终 active_tasks=0。
+    - Web 在当前挂载 data/releases/versioned-editor-b462bbd4-20261224/web-dist 原子切换；完整旧目录备份到本发布 web-prior。73 个发布文件在发布包、当前挂载与 Web 容器内 SHA-256 清单一致，线上首页与构建 index.html 均为 4564f320a7ce的完整哈希；API/Worker 关键源码、提示词和 OpenAPI 容器内哈希与提交快照一致。
+  remaining: 源码、离线契约、临时 PG17、正式 API/三个 Worker 与 Web 静态发布完成。PT-027 当前仅 Fake 离线回放，未做真实模型 A/B、质量或费用验收；登录后的三类辅助任务页面仍待人工目视核对。全量 typecheck 的既有设置页 tariff 错误不属本次范围；后续发布或回滚仍须先执行只读录制保护门禁。
+  rollback: 重新通过只读录制门禁后，Web 可从本发布 web-prior 恢复旧 index.html 与旧资源；API 和 Worker 的旧实例与挂载保存在 api.prior.json、worker.prior.json、batch-worker-*.prior.json。由于正式库已经发布 PT-027 r1，直接回退旧代码及旧 prompts 清单会使提示词目录读取未知模板；安全回退应使用保留 PT-027 清单/Importer 兼容的前向修复，或在确认没有任务使用 PT-027 后连同版本审计一并受控处理，不能仅挂回旧快照。无需回滚其他五个常驻容器或执行数据库 Schema 降级。
 versioned_editor_unification_20261224:
   scope: M3-01、M1-03、M1-06、ADR-268。提示词工程、财经词库与调用策略统一版本徽标、历史只读、草稿丢弃、版本状态旁的回滚入口和简短页头文案；历史发布版本以原子事务创建新发布版本并保留旧快照。提示词切换模板保留当前页签；模型设置的参数与评测、模型与变量的输出结构直接展示。
   status: deployed
