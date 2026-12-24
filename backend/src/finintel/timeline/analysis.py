@@ -41,6 +41,7 @@ from .final_policy import (
 )
 from .final_store import (
     current,
+    has_complete_timeline_inputs,
     needs_final_timeline,
     publish_report,
     rebuild_timeline,
@@ -406,6 +407,9 @@ class AnalysisHandler:
             if (
                 head
                 and await needs_final_timeline(db, content)
+                # 逐任务下播总结不生成最终时间轴输入，报告保留实时主题。
+                # 只有报告确实携带完整有序锚点时才允许派发本地重建。
+                and has_complete_timeline_inputs(frozen.coverage, head.payload.get("timeline"))
                 and await self.allowed(db, session, True) == content
             ):
                 # 已发布报告的本地时间轴修复不依赖提示词摘要仍等于当前版本。

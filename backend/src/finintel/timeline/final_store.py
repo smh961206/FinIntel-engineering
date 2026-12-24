@@ -56,6 +56,21 @@ def timeline_needs_final(
     )
 
 
+def has_complete_timeline_inputs(coverage: Coverage, timeline: object) -> bool:
+    """本地重建只接受完整且有序的已校验条目，不能把空报告时间轴当作输入。"""
+    if not isinstance(timeline, (list, tuple)):
+        return False
+    refs: list[str] = []
+    for entry in timeline:
+        if not isinstance(entry, dict):
+            return False
+        anchors = entry.get("anchor_refs")
+        if not isinstance(anchors, list) or not all(isinstance(ref, str) for ref in anchors):
+            return False
+        refs.extend(anchors)
+    return refs == [str(line.anchor_id) for line in coverage.lines]
+
+
 async def current(
     db: AsyncSession, session: UUID, content: UUID, *, lock: bool = False
 ) -> tuple[Document | None, DocumentVersion | None]:
@@ -225,7 +240,7 @@ async def rebuild_timeline_entries(
         .limit(1)
     )
     ids = tuple(line.anchor_id for line in coverage.lines)
-    if not fence or [ref for e in timeline for ref in e["anchor_refs"]] != list(map(str, ids)):
+    if not fence or not has_complete_timeline_inputs(coverage, list(timeline)):
         raise ValueError("整场时间轴输入不完整")
     inputs = await read_inputs(db, coverage.content_id, set(ids))
     batch = Batch(
