@@ -1,4 +1,17 @@
-version: '2.45'
+version: '2.46'
+live_session_full_fix_20261224:
+  scope: M1-04、M1-07、M1-08、M1-02，ADR-273/275/276。修复测试直播 #0966bb6e 反馈的六项问题：精简下播总结等待提示；时间轴短暂空洞不再切碎 3～5 分钟节奏；两次真实结算均为空的转写尾部按已完成空识别处理；播放器录像不可用沿用漏录的黄色圆角跳过样式；任务输入更新自动取消显示中文原因；录制诊断确认真实缺失仅 1 处 15.776 秒，其余 6 条为音频连续的 2～29 毫秒片界。
+  status: deployed
+  evidence: 提交 1cd5fbbc、8adf84f3、29c1bec4、b0444c5b。修改 SummaryStatus、Playback、taskPresentation、timeline/live_window、delta、gap_policy、coverage、transcription/persistence、progress 与对应测试；新增 ADR-275、ADR-276 并同步 ADR-273、决策索引、界面规范。无数据库迁移、模型或供应商新增调用，不追溯改写历史任务、原稿、费用、录制缺口或已发布时间轴。
+  checks:
+    - apps/web 下 SummaryStatus 与 LiveWorkbench 98 项通过；Playback/LiveWorkbench/归档 HLS/恢复 112 项通过；taskGuidance 10 项通过；相关文件 ESLint --max-warnings 0、Prettier、Vite 生产构建 3458 个模块通过，仅有既有大分块提示。
+    - backend 下 pytest 覆盖 live_window_policy、timeline_delta、asr_empty_recovery、coverage、analysis_progress_status 等 40 项通过；相关源码 Ruff format/check 与 mypy 通过。临时 PG17 集成覆盖未在本地执行，已同步更新断言，如实保留为未运行。
+  deploy:
+    - 发布目录 data/releases/summary-copy-1cd5fbbc-20261224 与 data/releases/live-fixes-8adf84f3-20261224。部署前门禁 PROTECTED=0 EXEMPT=1，唯一豁免为申明辉抖音直播监控游标；未使用其他博主豁免。
+    - API 由 0da630bba175 更新为 be12a9af17e1，主 Worker 由 b77baa946eb7 更新为 fca3bd2c8f5f，均由 --no-deps --no-build --pull never --force-recreate 单独重建，healthy、重启 0；源码摘要与发布快照一致。Collector、两个批处理 Worker、Scheduler、DB、auth-egress、Web 容器实例和启动时间未变，Collector 始终为 ee49f016c787、重启 0。
+    - Web 当前挂载版本化编辑发布目录，原子追加新哈希资源并最后替换 index.html；发布包与当前挂载 73 个文件一致。线上入口与容器内 HTTP 根路径 SHA-256 均为 fa17b13fc7731b5ab7c7323fbd702d767fff66658338fe6eb44d7fb8186bd084；新 LivePage 产物包含黄色圆角跳过按钮，主包包含中文取消原因。API 健康返回 ok:m301_0002。
+  remaining: 已部署并通过组件、离线后端、构建与线上产物核验；待用户刷新浏览器目视核对。分片 #186 的原始转写、任务 #a910d5f0 历史状态、历史时间轴版本与 15.776 秒录制缺口保持不可变审计证据，新规则仅对后续生成生效。录制缺口为上游 FLV 中断后自动恢复，实录双轨仅此一处真实缺失；丢失时段无法重建。
+  rollback: 重新通过录制保护门禁后，API 与主 Worker 恢复 data/releases/summary-copy-1cd5fbbc-20261224 之前的源码快照，Web 用 data/releases/live-fixes-8adf84f3-20261224/previous-index.html 与 web-prior 原子恢复；保留已发布任务、报告、费用和原始媒体。
 manual_identity_recheck_20261224:
   scope: M1-01、M1-02、ADR-274。修复用户主动点击「重新检查连接」仍被自动身份退避拦截、需等待 15 分钟才出现抖音本人验证的问题。手动重检可提前执行抖音 VERIFY 或双平台一般 UNKNOWN 冷却中的一次复核；自动调度、监控和普通刷新继续遵守冷却，平台 LIMITED 与 PERMISSION_DENIED 不可绕过，有效租约继续复用。
   status: deployed_pending_live_acceptance
