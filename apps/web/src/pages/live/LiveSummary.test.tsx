@@ -1,6 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 
 import type { ApiSchemas } from "../../api/client";
@@ -44,18 +43,15 @@ it("历史章节不按位置虚构专题和互动，保留完整复制", async (
   expect(text.match(/补充说明/g)).toHaveLength(4);
 });
 
-it("正式报告可回到生成任务，任务入口不进入复制正文", async () => {
+it("正式报告不显示生成任务入口，复制正文不含任务信息", async () => {
   const user = userEvent.setup();
   const taskId = "11111111-2222-4333-8444-555555555555";
-  render(
-    <MemoryRouter>
-      <LiveSummary summary={{ ...report, task_id: taskId }} />
-    </MemoryRouter>,
-  );
-  const link = screen.getByRole("link", { name: "查看生成任务" });
-  expect(link).toHaveAttribute("href", `/tasks/${taskId}?from=live&live_session_id=session`);
+  render(<LiveSummary summary={{ ...report, task_id: taskId }} />);
+  expect(screen.queryByRole("link", { name: "查看生成任务" })).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByRole("article")).not.toHaveTextContent(/生成任务|任务详情|查看任务/);
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
-  expect(await navigator.clipboard.readText()).not.toContain("查看生成任务");
+  expect(await navigator.clipboard.readText()).not.toContain(taskId);
 });
 
 it("短总结隐藏空概览，剪贴板被拒绝时提供手动复制", async () => {

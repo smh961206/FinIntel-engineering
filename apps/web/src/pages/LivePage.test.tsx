@@ -9,12 +9,7 @@ import { TRANSIENT_MEDIA_USE_BLOCKER, liveDetailInterval, livePlaybackInterval }
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { BrowserEventSource } from "../test/setup";
-import {
-  credentialPageFixture,
-  healthFixture,
-  sessionFixture,
-  snapshotFixture,
-} from "../test/fixtures";
+import { credentialPageFixture, healthFixture, snapshotFixture } from "../test/fixtures";
 import { server } from "../test/server";
 
 const session: ApiSchemas["LiveSession"] = {
@@ -1939,7 +1934,7 @@ it("事件静默时定时重读逐字稿，已跟到末页时自动接上新增�
   }
 });
 
-it("处理进度分开显示历史异常和失败分片，不再提供单独重新处理", async () => {
+it("处理进度只显示历史异常和未恢复失败统计，不展示具体错误", async () => {
   const user = userEvent.setup();
   const url = directory + "/" + session.id;
   server.use(
@@ -2016,8 +2011,12 @@ it("处理进度分开显示历史异常和失败分片，不再提供单独重�
     "href",
     "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&state=failed",
   );
-  expect(modal.getByText("历史异常 分析未完成")).toBeVisible();
-  expect(modal.getByText("分片 #0 · 00:00:00–00:00:30.100")).toBeVisible();
+  expect(modal.queryByText("历史异常 分析未完成")).toBeNull();
+  expect(modal.queryByText("最近异常 分析未完成")).toBeNull();
+  expect(modal.queryByText("分片 #0 · 00:00:00–00:00:30.100")).toBeNull();
+  expect(modal.queryByText("ASR_INPUT_INVALID")).toBeNull();
+  expect(modal.queryByRole("link", { name: /^分片 #/ })).toBeNull();
+  expect(modal.queryByRole("button", { name: "重试转写" })).toBeNull();
   const coverage = modal.getByRole("region", { name: "已登记媒体覆盖率" });
   expect(coverage).toHaveTextContent("音频覆盖99.99%");
   expect(coverage).not.toHaveTextContent("缺失");
@@ -2033,59 +2032,26 @@ it("处理进度分开显示历史异常和失败分片，不再提供单独重�
   expect(modal.queryByRole("button", { name: "预览处理范围" })).toBeNull();
 });
 
-it("未外发失败转写先说明费用，确认后只提交一次定向重试", async () => {
+it("失败总结不显示错误说明，保留查看整场处理任务", async () => {
   const user = userEvent.setup();
-  const replacement = "00000000-0000-4000-8000-000000000299";
-  let calls = 0;
-  let headers = new Headers();
   server.use(
     http.get(directory + "/" + session.id, () =>
       HttpResponse.json({
         ...session,
-        stage_health: [
-          {
-            kind: "live_segment.asr",
-            stage: "直播转写",
-            pending: 0,
-            running: 0,
-            failures: 1,
-            unrecovered_failures: 1,
-            reconciling: 0,
-            retries: 0,
-            last_at: session.detected_at,
-            last_task_id: first.id,
-            state: "FAILED",
-            last_error: "ASR_INPUT_INVALID",
-            issues: [
-              {
-                task_id: first.id,
-                state: "FAILED",
-                reason: "ASR_INPUT_INVALID",
-                sequence: 0,
-                start_ms: 0,
-                end_ms: 30100,
-                scope: "分片 #0 · 00:00:00–00:00:30.100",
-                asr_retry_available: true,
-              },
-            ],
-          },
-        ],
+        ai_state: "FAILED",
+        stage_health: [],
+        task_groups: [],
+        analysis_progress: {
+          audio_bps: 10000,
+          transcript_bps: 10000,
+          correction_bps: 10000,
+          timeline_bps: 10000,
+          summary_state: "FAILED",
+          summary_message: "总结发布失败，请核对输入版本和引用。",
+          task_id: first.id,
+        },
       }),
     ),
-    http.post("*/api/v1/tasks/" + first.id + "/retry-failed-asr", ({ request }) => {
-      calls++;
-      headers = request.headers;
-      return HttpResponse.json(
-        {
-          task_id: replacement,
-          state: "QUEUED",
-          status_url: "/api/v1/tasks/" + replacement,
-          resource_id: null,
-          resource_url: null,
-        },
-        { status: 202 },
-      );
-    }),
     http.get(content + "/transcript", () =>
       HttpResponse.json({ items: [first], next_cursor: null }),
     ),
@@ -2096,18 +2062,16 @@ it("未外发失败转写先说明费用，确认后只提交一次定向重试"
   expect(await screen.findByText(first.text)).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "AI 处理进度" }));
   const modal = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
-  await user.click(modal.getByRole("button", { name: "重试转写" }));
-  expect(modal.getByText(/会新增一次识别费用/)).toBeVisible();
-  expect(calls).toBe(0);
-  await user.click(modal.getByRole("button", { name: "确认重试" }));
-  expect(await modal.findByText("已提交重试")).toBeVisible();
-  expect(calls).toBe(1);
-  expect(headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
-  expect(headers.get("Idempotency-Key")).toBeTruthy();
-  expect(modal.getByRole("link", { name: "查看重试任务" })).toHaveAttribute(
+  expect(modal.queryByText("总结发布失败，请核对输入版本和引用。")).toBeNull();
+  expect(modal.queryByText(/请核对输入版本和引用/)).toBeNull();
+  const summaryCard = modal.getByText("下播整场总结").closest("li");
+  expect(summaryCard).not.toBeNull();
+  expect(within(summaryCard as HTMLElement).getByText("失败")).toBeVisible();
+  expect(modal.getByRole("link", { name: "查看整场处理任务" })).toHaveAttribute(
     "href",
-    `/tasks/${replacement}?from=live&live_session_id=${session.id}`,
+    `/tasks/${first.id}?from=live&live_session_id=${session.id}`,
   );
+  expect(modal.getByRole("link", { name: "查看本场全部任务" })).toBeVisible();
 });
 
 it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {
@@ -2349,7 +2313,7 @@ it("处理进度展示五个活跃阶段并由下播整场总结承载总结状�
   );
 });
 
-it("处理进度默认折叠失败分片，可展开查看全部并收起", async () => {
+it("处理进度只按阶段统计错误，不列出失败分片或重试入口", async () => {
   const user = userEvent.setup();
   const issues = Array.from({ length: 5 }, (_, index) => ({
     task_id: `00000000-0000-4000-8000-00000000010${index + 1}`,
@@ -2359,6 +2323,7 @@ it("处理进度默认折叠失败分片，可展开查看全部并收起", asyn
     start_ms: index * 30000,
     end_ms: (index + 1) * 30000,
     scope: `分片 #${index}`,
+    asr_retry_available: true,
   }));
   server.use(
     http.get(directory + "/" + session.id, () =>
@@ -2393,11 +2358,21 @@ it("处理进度默认折叠失败分片，可展开查看全部并收起", asyn
   expect(await screen.findByText(first.text)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
   const modal = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
-  expect(modal.getAllByRole("link", { name: /^分片 #/ })).toHaveLength(3);
-  expect(modal.queryByRole("link", { name: "分片 #4" })).toBeNull();
-  await user.click(modal.getByRole("button", { name: "展开其余 2 项失败" }));
-  expect(modal.getAllByRole("link", { name: /^分片 #/ })).toHaveLength(5);
-  expect(modal.getByRole("link", { name: "分片 #4" })).toBeVisible();
-  await user.click(modal.getByRole("button", { name: "收起失败分片" }));
-  expect(modal.getAllByRole("link", { name: /^分片 #/ })).toHaveLength(3);
+  const card = modal.getByText("直播转写").closest("li");
+  expect(card).not.toBeNull();
+  expect(
+    within(card as HTMLElement)
+      .getAllByRole("link", { name: "5" })
+      .map((link) => link.getAttribute("href")),
+  ).toEqual([
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&state=failed",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&state=failed&unrecovered=1",
+  ]);
+  expect(modal.queryByText(/^分片 #/)).toBeNull();
+  expect(modal.queryByText("ASR_INPUT_INVALID")).toBeNull();
+  expect(modal.queryByRole("link", { name: /^分片 #/ })).toBeNull();
+  expect(modal.queryByRole("link", { name: "定位" })).toBeNull();
+  expect(modal.queryByRole("button", { name: "重试转写" })).toBeNull();
+  expect(modal.queryByRole("button", { name: /展开其余|收起失败分片/ })).toBeNull();
+  expect(modal.queryByRole("link", { name: "查看重试任务" })).toBeNull();
 });

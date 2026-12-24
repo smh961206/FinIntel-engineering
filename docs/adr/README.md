@@ -234,8 +234,8 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-209](ADR-209.md) | 提示词目录在单一接入状态时取消分组 | accepted |
 | [ADR-210](ADR-210.md) | 密钥与服务页不再放置调用账单入口 | accepted |
 | [ADR-211](ADR-211.md) | 任务详情展示下播总结步骤结果 | accepted |
-| [ADR-212](ADR-212.md) | 处理进度汇总入口进入本场任务筛选 | accepted |
-| [ADR-213](ADR-213.md) | 处理进度弹窗去掉单独重新处理 | accepted |
+| [ADR-212](ADR-212.md) | 处理进度汇总入口进入本场任务筛选 | accepted_partially_superseded_by_ADR-281 |
+| [ADR-213](ADR-213.md) | 处理进度弹窗去掉单独重新处理 | accepted_partially_superseded_by_ADR-281 |
 | [ADR-214](ADR-214.md) | 分片序号作为直播与任务的定位入口 | accepted |
 | [ADR-215](ADR-215.md) | 财经词库支持丢弃未发布草稿 | accepted |
 | [ADR-216](ADR-216.md) | 密钥与服务策略支持草稿、发布和丢弃 | accepted |
@@ -294,8 +294,10 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-274](ADR-274.md) | 用户主动重检提前执行身份复核 | accepted |
 | [ADR-275](ADR-275.md) | 实时主题跨越短暂空洞保持 3～5 分钟节奏 | accepted |
 | [ADR-276](ADR-276.md) | 结算后的增益恢复仍为空按已完成的空识别处理 | accepted |
-| [ADR-277](ADR-277.md) | 正式整场总结关联生成任务 | accepted |
+| [ADR-277](ADR-277.md) | 正式整场总结关联生成任务 | accepted_partially_superseded_by_ADR-280 |
 | [ADR-278](ADR-278.md) | 历史下播总结投影同组与来源任务 | accepted |
-| [ADR-279](ADR-279.md) | 查看任务进入同类筛选，最新任务与具体异常保留详情 | accepted |
+| [ADR-279](ADR-279.md) | 查看任务进入同类筛选，最新任务与具体异常保留详情 | accepted_partially_superseded_by_ADR-281 |
+| [ADR-280](ADR-280.md) | 正式整场总结底部不再提供生成任务入口 | accepted |
+| [ADR-281](ADR-281.md) | AI 处理进度只显示错误统计，不展示具体错误条目 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

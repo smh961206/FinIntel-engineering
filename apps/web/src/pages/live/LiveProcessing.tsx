@@ -1,9 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ChevronDown, CircleAlert, CircleCheck, ListChecks } from "lucide-react";
+import { CircleAlert, CircleCheck, ListChecks } from "lucide-react";
 import { Link } from "react-router-dom";
-import { api, isProblemError, type ApiSchemas } from "../../api/client";
-import { queryKeys } from "../../api/queryKeys";
+import type { ApiSchemas } from "../../api/client";
 import { taskStateLabels } from "../../components/taskStatus";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -19,17 +17,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../../components/ui/dialog";
-import { cn, formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
-import { useSession } from "../../session/SessionProvider";
+import { cn, formatBeijingTime } from "../../lib/utils";
 import type { Task } from "../../api/tasks";
-import { liveTaskHref, taskReasonLabel, taskTitle } from "../taskPresentation";
+import { liveTaskHref, taskTitle } from "../taskPresentation";
 import { MediaCoverage } from "./MediaCoverage";
 import { liveDelay } from "./sessionPresentation";
 import { sessionTasksHref } from "./sessionTasks";
-import { offset } from "./playbackTime";
 
 type Stage = ApiSchemas["LiveStageHealth"];
-type Issue = ApiSchemas["LiveStageIssue"];
 type Progress = NonNullable<ApiSchemas["LiveSession"]["analysis_progress"]>;
 
 const stageOrder = [
@@ -39,8 +34,6 @@ const stageOrder = [
   "live.topics",
   "live.summary",
 ] as const;
-
-const issuePreviewLimit = 3;
 
 function stageRank(kind: string) {
   const index = (stageOrder as readonly string[]).indexOf(kind);
@@ -177,104 +170,6 @@ function rememberProcessingError(sessionId: string, key: string) {
   }
 }
 
-function issueLabel(issue: Issue) {
-  if (issue.scope) return issue.scope;
-  if (issue.sequence !== null) return "分片 #" + String(issue.sequence);
-  if (issue.start_ms !== null) return offset(issue.start_ms);
-  return "任务 " + issue.task_id.slice(0, 8);
-}
-
-function RetryFailedAsr({ sessionId, taskId }: { sessionId: string; taskId: string }) {
-  const { csrfToken } = useSession();
-  const client = useQueryClient();
-  const [confirming, setConfirming] = useState(false);
-  const retry = useMutation({
-    retry: false,
-    mutationFn: async () => {
-      const { data } = await api.POST("/tasks/{id}/retry-failed-asr", {
-        params: {
-          path: { id: taskId },
-          header: {
-            "X-CSRF-Token": csrfToken,
-            "Idempotency-Key": newIdempotencyKey(),
-          },
-        },
-      });
-      if (!data) throw new Error("重试请求未返回任务");
-      return data;
-    },
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["live", "detail", sessionId] });
-      void client.invalidateQueries({ queryKey: queryKeys.tasks });
-      void client.invalidateQueries({ queryKey: queryKeys.snapshot });
-    },
-  });
-  if (retry.data) {
-    return (
-      <span role="status" className="ml-auto inline-flex items-center gap-1 text-xs">
-        <span className="text-success">已提交重试</span>
-        <DialogClose asChild>
-          <Link
-            className="font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-            to={liveTaskHref(retry.data.task_id, sessionId)}
-          >
-            查看重试任务
-          </Link>
-        </DialogClose>
-      </span>
-    );
-  }
-  if (!confirming) {
-    return (
-      <button
-        type="button"
-        className="ml-auto rounded-md px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-        onClick={() => setConfirming(true)}
-      >
-        重试转写
-      </button>
-    );
-  }
-  const message = isProblemError(retry.error)
-    ? retry.error.message
-    : retry.error instanceof Error
-      ? retry.error.message
-      : null;
-  return (
-    <div className="w-full rounded-lg border border-warning/30 bg-warning/5 px-2.5 py-2">
-      <p className="text-xs leading-5 text-secondary">
-        将复用原音频和冻结的识别配置；如使用付费服务，会新增一次识别费用。成功后原失败保护自动释放。
-      </p>
-      {message && (
-        <p role="alert" className="mt-1 text-xs text-danger">
-          {message}
-        </p>
-      )}
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button
-          size="compact"
-          disabled={retry.isPending}
-          onClick={() => {
-            retry.reset();
-            setConfirming(false);
-          }}
-        >
-          取消
-        </Button>
-        <Button
-          size="compact"
-          variant="primary"
-          loading={retry.isPending}
-          loadingLabel="提交中"
-          onClick={() => retry.mutate()}
-        >
-          确认重试
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 const cardTones: Record<StatusTone, string> = {
   neutral: "border-border bg-surface",
   accent: "border-accent/30 bg-accent-soft/35",
@@ -293,12 +188,16 @@ const stepTones: Record<StatusTone, string> = {
 
 function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId?: string }) {
   const busy = summaryBusy(progress);
+  const showMessage = progress.summary_state !== "FAILED";
+  if (!showMessage && !progress.task_id) return null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/80 bg-surface-muted/60 px-2.5 py-2 text-xs">
       {busy && <Spinner className="size-3.5 shrink-0 text-accent" />}
-      <p role="status" className="min-w-[13rem] flex-1 leading-5 text-secondary">
-        {progress.summary_message}
-      </p>
+      {showMessage && (
+        <p role="status" className="min-w-[13rem] flex-1 leading-5 text-secondary">
+          {progress.summary_message}
+        </p>
+      )}
       {progress.task_id && (
         <DialogClose asChild>
           <Link
@@ -324,14 +223,9 @@ function StageCard({
   row: Stage;
   summary?: Progress | null | undefined;
 }) {
-  const [showAllIssues, setShowAllIssues] = useState(false);
-  const recovered = row.state === "SUCCESS" && !!row.last_error;
-  const error = taskReasonLabel(row.last_error) ?? row.last_error;
   const title = stageName(row);
   const status = stageCurrentStatus(row);
   const step = stageRank(row.kind) + 1;
-  const hiddenIssues = Math.max(0, row.issues.length - issuePreviewLimit);
-  const visibleIssues = showAllIssues ? row.issues : row.issues.slice(0, issuePreviewLimit);
   const stats = (
     [
       ["积压", row.pending, { state: "active" }],
@@ -410,89 +304,6 @@ function StageCard({
           最后更新 {formatBeijingTime(row.last_at)}
         </span>
       </div>
-      {error && (
-        <p
-          className={cn("mt-2 break-all text-xs", recovered ? "text-secondary" : "text-warning")}
-          title={row.last_error ?? undefined}
-        >
-          {recovered ? "历史异常" : "最近异常"} {error}
-        </p>
-      )}
-      {row.issues.length > 0 && (
-        <ul className="mt-2 space-y-1.5">
-          {visibleIssues.map((issue) => (
-            <li
-              key={issue.task_id}
-              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-surface-muted/60 px-2 py-1.5 text-xs"
-            >
-              <DialogClose asChild>
-                <Link
-                  className="font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  to={liveTaskHref(issue.task_id, sessionId)}
-                >
-                  {issueLabel(issue)}
-                </Link>
-              </DialogClose>
-              <span className="text-warning">
-                {taskReasonLabel(issue.reason) ?? issue.reason ?? issue.state}
-              </span>
-              {issue.start_ms !== null && (
-                <DialogClose asChild>
-                  <Link
-                    className="ml-auto font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                    to={"/live/" + sessionId}
-                    state={{
-                      taskSession: sessionId,
-                      taskStart: issue.start_ms,
-                      taskSequence: issue.sequence ?? undefined,
-                      livePanel: "逐字稿",
-                    }}
-                  >
-                    定位
-                  </Link>
-                </DialogClose>
-              )}
-              {row.kind === "live_segment.asr" &&
-                issue.state === "FAILED" &&
-                issue.asr_retry_available && (
-                  <RetryFailedAsr sessionId={sessionId} taskId={issue.task_id} />
-                )}
-            </li>
-          ))}
-          {hiddenIssues > 0 && (
-            <li>
-              <button
-                type="button"
-                aria-expanded={showAllIssues}
-                onClick={() => setShowAllIssues((value) => !value)}
-                className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-              >
-                {showAllIssues ? "收起失败分片" : `展开其余 ${hiddenIssues} 项失败`}
-                <ChevronDown
-                  aria-hidden
-                  className={cn("size-3.5 transition-transform", showAllIssues && "rotate-180")}
-                />
-              </button>
-            </li>
-          )}
-          {row.unrecovered_failures > row.issues.length && (
-            <li>
-              <DialogClose asChild>
-                <Link
-                  className="text-xs font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  to={sessionTasksHref(sessionId, {
-                    kind: row.kind,
-                    state: "failed",
-                    unrecovered: true,
-                  })}
-                >
-                  还有 {row.unrecovered_failures - row.issues.length} 项未恢复失败
-                </Link>
-              </DialogClose>
-            </li>
-          )}
-        </ul>
-      )}
       {summary && <SummaryNote progress={summary} sessionId={sessionId} />}
     </li>
   );
@@ -702,7 +513,7 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
         <DialogHeader>
           <DialogTitle icon={ListChecks}>AI 处理进度</DialogTitle>
           <DialogDescription>
-            按业务阶段查看本场 AI 处理状态、失败分片和已登记覆盖率。
+            按业务阶段查看本场 AI 处理状态、错误统计和已登记覆盖率。
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">

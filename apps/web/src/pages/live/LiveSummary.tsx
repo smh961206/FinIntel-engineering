@@ -1,9 +1,7 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
-import { liveTaskHref } from "../taskPresentation";
 import { summaryTitle } from "./summaryTitle";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
@@ -66,16 +64,6 @@ export function LiveSummary({ summary, liveTitle }: { summary: Summary; liveTitl
             </section>
           ))}
         </div>
-      )}
-      {summary.task_id && (
-        <footer className="border-t border-border pt-4 text-xs text-secondary">
-          <Link
-            className="inline-flex items-center rounded-sm font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            to={liveTaskHref(summary.task_id, summary.session_id)}
-          >
-            查看生成任务
-          </Link>
-        </footer>
       )}
     </article>
   );
