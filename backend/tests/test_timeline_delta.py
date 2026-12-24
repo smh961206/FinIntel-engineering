@@ -67,7 +67,7 @@ def test_close_is_monotone_and_update_retains_evidence() -> None:
 
 def test_extend_across_gap_and_wrong_part() -> None:
     data = batch({"op": "EXTEND", "entry_ref": str(FIRST.key), "anchor_refs": [str(B)]})
-    gap = Gap(start_ms=600, end_ms=700, reason="等待")
+    gap = Gap(start_ms=600, end_ms=35_000, reason="等待")
     with pytest.raises(ValueError, match="跨越缺口"):
         reduce_delta((FIRST,), data.model_copy(update={"missing_ranges": (gap,)}), REFS)
     with pytest.raises(ValueError, match="跨分"):
@@ -173,6 +173,7 @@ def test_adjacent_shared_subject_requires_two_sources() -> None:
 
 
 def test_split_across_gaps_breaks_crossing_append() -> None:
+    hard_refs = {A: REFS[A], B: Evidence(uuid4(), 1, 35_000, 35_300)}
     data = batch(
         {
             "op": "APPEND",
@@ -184,18 +185,37 @@ def test_split_across_gaps_breaks_crossing_append() -> None:
                 "anchor_refs": [str(A), str(B)],
             },
         }
-    ).model_copy(update={"missing_ranges": (Gap(start_ms=600, end_ms=700, reason="MEDIA_GAP"),)})
-    split = split_across_gaps(data, REFS)
+    ).model_copy(update={"missing_ranges": (Gap(start_ms=600, end_ms=35_000, reason="MEDIA_GAP"),)})
+    split = split_across_gaps(data, hard_refs)
     assert [op["op"] for op in split.delta["operations"]] == ["APPEND", "APPEND"]
     assert split.delta["operations"][0]["entry"]["anchor_refs"] == [str(A)]
     assert split.delta["operations"][1]["entry"]["anchor_refs"] == [str(B)]
-    entries, _ = reduce_delta((), split, REFS)
+    entries, _ = reduce_delta((), split, hard_refs)
     assert [entry.anchors for entry in entries] == [(A,), (B,)]
     base, mapping = split_base_across_gaps(
         (Entry(uuid4(), "跨缺口", "前后两段", "open", (A, B)),),
-        REFS,
-        (Gap(start_ms=600, end_ms=700, reason="MEDIA_GAP"),),
+        hard_refs,
+        (Gap(start_ms=600, end_ms=35_000, reason="MEDIA_GAP"),),
     )
     assert [entry.anchors for entry in base] == [(A,), (B,)]
     assert all(entry.state == "closed" for entry in base)
     assert len(mapping) == 1
+
+
+def test_short_gap_can_share_one_topic_without_hiding_original_gap() -> None:
+    gap = Gap(start_ms=600, end_ms=700, reason="MEDIA_DISCONTINUITY")
+    data = batch(
+        {
+            "op": "APPEND",
+            "local_key": "bridge",
+            "entry": {
+                "heading": "短暂缓冲",
+                "summary": "前后两段属于同一主题",
+                "state": "open",
+                "anchor_refs": [str(A), str(B)],
+            },
+        }
+    ).model_copy(update={"missing_ranges": (gap,), "anchor_ids": (A, B)})
+    entries, _ = reduce_delta((), data, REFS)
+    assert entries[0].anchors == (A, B)
+    assert data.missing_ranges == (gap,)

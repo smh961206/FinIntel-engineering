@@ -7,6 +7,8 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .gap_policy import MAX_BRIDGEABLE_GAP_MS
+
 
 class TimelineOperationError(ValueError):
     """仅含固定错误分类，不包含模型输出或数据库参数。"""
@@ -46,6 +48,11 @@ class Evidence:
     end_ms: int
 
 
+def _hard_gaps(gaps: tuple[Gap, ...]) -> tuple[Gap, ...]:
+    """短暂空档允许被一个总结引用跨越，原始缺口仍保留在版本输入中。"""
+    return tuple(gap for gap in gaps if gap.end_ms - gap.start_ms > MAX_BRIDGEABLE_GAP_MS)
+
+
 @dataclass(frozen=True)
 class Entry:
     key: UUID
@@ -62,7 +69,7 @@ class Entry:
             raise ValueError("主题不能跨分 P")
         start = min(ref.start_ms for ref in refs)
         end = max(ref.end_ms for ref in refs)
-        if any(start < gap.end_ms and end > gap.start_ms for gap in gaps):
+        if any(start < gap.end_ms and end > gap.start_ms for gap in _hard_gaps(gaps)):
             raise ValueError("主题跨越缺口，须拆分")
         return refs[0].part_no, start, end
 
@@ -80,6 +87,8 @@ def _entry(item: dict[str, Any], before: tuple[Entry, ...] = (), key: UUID | Non
 def split_across_gaps(batch: Batch, evidence: dict[UUID, Evidence]) -> Batch:
     """发布前按缺口切开跨缺口主题，避免先失败再降级摘录。"""
 
+    hard = _hard_gaps(batch.missing_ranges)
+
     def groups(refs: list[UUID]) -> list[list[UUID]]:
         ordered = sorted(
             (ref for ref in refs if ref in evidence),
@@ -94,7 +103,7 @@ def split_across_gaps(batch: Batch, evidence: dict[UUID, Evidence]) -> Batch:
                     prev.start_ms < gap.end_ms
                     and item.end_ms > gap.start_ms
                     and prev.end_ms <= gap.start_ms
-                    for gap in batch.missing_ranges
+                    for gap in hard
                 )
                 if not crossed:
                     parts[-1].append(ref)

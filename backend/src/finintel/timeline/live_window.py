@@ -19,6 +19,7 @@ from finintel.db.models import (
 
 from .audio_gaps import audio_gaps
 from .delta import Batch
+from .gap_policy import MAX_BRIDGEABLE_GAP_MS
 from .persistence import active_session_content
 from .revision import read_inputs
 
@@ -86,13 +87,18 @@ def select_live_window(
     first = rows[0]
     ids = [first.id]
     end = first.end_ms
+
+    def bridgeable(row: WindowCandidate) -> bool:
+        gap = row.start_ms - end
+        return row.part_no == first.part_no and 0 < gap <= MAX_BRIDGEABLE_GAP_MS
+
     for row in rows[1:]:
         if (
             len(ids) >= limit
             or row.end_ms - first.start_ms > MAX_LIVE_WINDOW_MS
             or row.part_no != first.part_no
             or (
-                row.follows_previous is False
+                row.follows_previous is False and not bridgeable(row)
                 if row.follows_previous is not None
                 else row.sequence_no != first.sequence_no + len(ids) or row.start_ms != end
             )
@@ -207,7 +213,9 @@ async def next_window(
     ids, end = selected
     first = next(row for row in rows if row.id == ids[0])
     if any(
-        g.start_ms < end and (g.end_ms is None or g.end_ms > first.start_ms)
+        g.start_ms < end
+        and (g.end_ms is None or g.end_ms > first.start_ms)
+        and (g.end_ms is None or g.end_ms - g.start_ms > MAX_BRIDGEABLE_GAP_MS)
         for g in await audio_gaps(db, session_id)
     ):
         return None

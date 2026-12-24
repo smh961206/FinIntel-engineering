@@ -70,13 +70,13 @@ class Coverage(_Snapshot):
 
 
 def _verified_no_speech(response: ASRResponse, run_state: str | None) -> bool:
-    """只有单次真实结算的空响应才证明静音；失败的增益恢复仍是识别缺口。"""
+    """真实结算且最终为空的响应可证明无语音；全部恢复尝试也必须为空。"""
     return (
-        response.text == ""
+        not response.text.strip()
         and not response.simulated
         and response.actual_cost is not None
         and response.cost_currency is not None
-        and not response.attempts
+        and all(attempt.outcome == "empty" for attempt in response.attempts)
         and run_state == "VALIDATED"
     )
 

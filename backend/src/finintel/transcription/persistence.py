@@ -214,10 +214,10 @@ def _merge_empty_recovery(initial: ASRResponse, recovered: ASRResponse) -> ASRRe
 
 
 def _empty_recovery_outcome(text: str) -> tuple[TaskState, dict[str, object]]:
-    """恢复成功仍为完整成功；两次都空必须保留部分完成标记。"""
+    """两次真实调用都结算为空，属于已完成的空识别结果而非任务异常。"""
     if text.strip():
         return TaskState.SUCCESS, {"empty_recovery": "recovered"}
-    return TaskState.PARTIAL_SUCCESS, {"empty_recovery": "still_empty"}
+    return TaskState.SUCCESS, {"empty_recovery": "still_empty"}
 
 
 async def _media(db: AsyncSession, artifact_id: UUID, audio: AudioSegment) -> tuple[UUID, UUID]:

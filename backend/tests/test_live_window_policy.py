@@ -83,6 +83,27 @@ def test_window_does_not_add_anchor_past_five_minutes() -> None:
     assert end_ms - rows[0].start_ms == MAX_LIVE_WINDOW_MS
 
 
+def test_late_arrival_holes_and_short_recording_gaps_do_not_split_cadence() -> None:
+    base = candidates(7, 30_000)
+    # 06:53:52 与 06:59:24 的逐字稿晚到和 15.776 秒断流都只是短暂空洞。
+    shifted = [
+        WindowCandidate(
+            row.id,
+            row.part_no,
+            row.sequence_no,
+            row.start_ms + (5_000 if row.sequence_no >= 2 else 0),
+            row.end_ms + (5_000 if row.sequence_no >= 2 else 0),
+            row.follows_previous if row.sequence_no != 2 else False,
+        )
+        for row in base
+    ]
+    selected = select_live_window(shifted)
+    assert selected is not None
+    ids, end_ms = selected
+    assert ids == tuple(row.id for row in shifted)
+    assert end_ms - shifted[0].start_ms == 215_000
+
+
 def test_backfill_treats_already_cited_anchors_as_covered_not_as_a_gap() -> None:
     rows = candidates(12)
     # 旧时间轴已引用两侧及中间部分。补算不能把被过滤的旧锚点误判为断流，
@@ -103,8 +124,8 @@ def test_backfill_still_stops_at_a_real_discontinuity() -> None:
         rows[4].id,
         rows[4].part_no,
         rows[4].sequence_no,
-        rows[4].start_ms + 10_000,
-        rows[4].end_ms + 10_000,
+        rows[4].start_ms + 40_000,
+        rows[4].end_ms + 40_000,
     )
     pending = unused_window_candidates(rows, {rows[2].id})
     selected = select_live_window(pending, closing=True)

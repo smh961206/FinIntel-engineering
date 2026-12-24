@@ -287,21 +287,21 @@ async def _verify_silence() -> None:
         await database.dispose()
 
 
-def test_failed_gain_recovery_remains_missing_asr() -> None:
-    asyncio.run(_verify_failed_gain_recovery())
+def test_settled_empty_gain_recovery_is_verified_no_speech() -> None:
+    asyncio.run(_verify_empty_gain_recovery())
 
 
-async def _verify_failed_gain_recovery() -> None:
+async def _verify_empty_gain_recovery() -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         session = await seed_ended(database, failed_recovery=True)
         async with database.session() as db:
             coverage = await read_coverage(db, session)
-            assert coverage.no_speech_ms == 0
+            assert coverage.no_speech_ms == 2000
             assert [
                 (gap.start_ms, gap.end_ms, gap.reason)
                 for gap in coverage.gaps
                 if gap.reason == "ASR_MISSING"
-            ] == [(1000, 3000, "ASR_MISSING")]
+            ] == []
     finally:
         await database.dispose()

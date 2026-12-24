@@ -59,7 +59,7 @@ def test_empty_recovery_keeps_both_requests_and_sums_usage_and_cost() -> None:
     assert [item.provider_request_id for item in merged.attempts] == ["first", "second"]
 
 
-def test_failed_semantic_recovery_still_keeps_evidence_of_both_empties() -> None:
+def test_semantically_empty_recovery_is_completed_with_both_evidences() -> None:
     initial = _response("", request_id="first", cost="0.01", rms=-35)
     recovered = _response("  ", request_id="second", cost="0.02", rms=-35, gain_db=3)
 
@@ -69,7 +69,7 @@ def test_failed_semantic_recovery_still_keeps_evidence_of_both_empties() -> None
     assert merged.usage.requests == 2
     assert [item.outcome for item in merged.attempts] == ["empty", "empty"]
     assert _empty_recovery_outcome(merged.text) == (
-        TaskState.PARTIAL_SUCCESS,
+        TaskState.SUCCESS,
         {"empty_recovery": "still_empty"},
     )
     assert _empty_recovery_outcome("恢复成功") == (
@@ -87,7 +87,7 @@ def test_only_a_settled_single_empty_response_proves_no_speech() -> None:
 
     assert _verified_no_speech(quiet, "VALIDATED")
     assert not _verified_no_speech(quiet, "UNKNOWN_EXTERNAL")
-    assert not _verified_no_speech(recovered_empty, "VALIDATED")
+    assert _verified_no_speech(recovered_empty, "VALIDATED")
     assert not _verified_no_speech(
         _response("有文字", request_id="x", cost="0.01", rms=-30), "VALIDATED"
     )
