@@ -602,6 +602,30 @@ it("断流保留毫秒边界，越过可解码尾部不误放片头", async () =
   );
 });
 
+it("录像不可用沿用漏录的黄色圆角跳过样式", async () => {
+  const user = userEvent.setup();
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 4000 },
+      { kind: "UNAVAILABLE", segment_id: null, start_ms: 4000, end_ms: 6000 },
+      { kind: "VIDEO", segment_id: "c", start_ms: 6000, end_ms: 9000 },
+    ],
+  };
+  render(
+    <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /录像不可用 · 00:00:04 – 00:00:06/ }));
+  expect(screen.getByText("此段录像不可用")).toBeVisible();
+  expect(screen.getByText("缺失 2 秒")).toBeVisible();
+  const skip = screen.getByRole("button", { name: "跳过缺口 · 00:00:06" });
+  expect(skip).toHaveTextContent(/^跳过缺口$/);
+  expect(skip).toHaveClass("rounded-full", "bg-amber-300", "text-zinc-950");
+  expect(skip.querySelector("svg")).not.toBeNull();
+  await user.click(skip);
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("6000");
+});
+
 it("开放断流在刷新后只允许从紧邻的可用恢复点续播", async () => {
   const user = userEvent.setup();
   const view = (state: "open" | "missing" | "ready") => {

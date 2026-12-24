@@ -21,6 +21,7 @@ import { MediaVideo } from "./MediaVideo";
 import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { PlaybackRail } from "./PlaybackRail";
 import {
+  gapDuration,
   gapDurationLabel,
   gapLabel,
   LIVE_SYNC_SECONDS,
@@ -36,6 +37,8 @@ type Span = ApiSchemas["PlaybackSpan"];
 const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
+const gapSkipButton =
+  "mt-1 rounded-full border-transparent bg-amber-300 px-4 text-zinc-950 transition-colors hover:bg-amber-200 focus-visible:ring-amber-300 active:bg-amber-400";
 
 function archiveProgramAt(items: readonly Span[], index: number, resolve: (ms: number) => number) {
   const selected = items[index];
@@ -940,7 +943,7 @@ export function Playback({
             {skipTo !== null && (
               <Button
                 size="compact"
-                className="mt-1 rounded-full border-transparent bg-amber-300 px-4 text-zinc-950 transition-colors hover:bg-amber-200 focus-visible:ring-amber-300 active:bg-amber-400"
+                className={gapSkipButton}
                 aria-label={"跳过缺口 · " + shown(skipTo, true)}
                 title={"从 " + shown(skipTo, true) + " 继续播放"}
                 onClick={() => jump(skipTo, true)}
@@ -978,10 +981,10 @@ export function Playback({
         ) : (
           <div
             role="status"
-            className="absolute inset-x-0 top-0 bottom-[76px] flex flex-col items-center justify-center gap-1.5 px-3 text-center text-xs tabular-nums @min-[32rem]:bottom-16 @md:gap-2"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-[76px] text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
           >
-            <p className="flex items-center justify-center gap-1.5 text-sm leading-5 font-medium @md:text-base">
-              <CircleAlert aria-hidden className="size-4 shrink-0 text-amber-400 @md:size-[18px]" />
+            <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
+              <CircleAlert aria-hidden className="size-4 text-amber-400 @md:size-5" />
               {outside
                 ? "此位置超出片内可播放范围"
                 : current
@@ -989,10 +992,13 @@ export function Playback({
                   : "此处没有已登记录像"}
             </p>
             {current && !outside && (
-              <p className="leading-4 text-zinc-300 @md:text-sm">
+              <p className="text-zinc-200 @md:text-sm">
                 {shown(current.start_ms, true)} –{" "}
                 {current.end_ms === null ? "尚未恢复" : shown(current.end_ms, true)}
               </p>
+            )}
+            {current && !outside && current.end_ms !== null && (
+              <p className="text-zinc-400">缺失 {gapDuration(current)}</p>
             )}
             <div className="mt-1 flex flex-wrap justify-center gap-2">
               {outside && current && (
@@ -1006,13 +1012,14 @@ export function Playback({
               )}
               {resume && (
                 <Button
-                  variant="primary"
                   size="compact"
-                  className="bg-white text-zinc-900 hover:bg-zinc-200"
-                  title={shown(resume.start_ms, true)}
+                  className={gapSkipButton}
+                  aria-label={"跳过缺口 · " + shown(resume.start_ms, true)}
+                  title={"从 " + shown(resume.start_ms, true) + " 继续播放"}
                   onClick={() => jump(resume.start_ms, true)}
                 >
-                  下一可播放片段 · {shown(resume.start_ms, true)}
+                  <SkipForward aria-hidden className="size-3.5 fill-current" />
+                  跳过缺口
                 </Button>
               )}
             </div>
