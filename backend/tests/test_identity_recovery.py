@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from finintel.auth.channel import CollectorAuth
+from finintel.auth.channel import CollectorAuth, Command
 from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import (
@@ -184,7 +184,7 @@ def test_shared_identity_recovery(platform: Platform, limited: bool) -> None:
         info = sessions.retry_info(record)
         assert info
         assert info[0] == ("LIMITED" if limited else "UNKNOWN")
-        # 多路监控和手动检查共用身份冷却，不能提前重复连接。
+        # 多路监控与普通强制刷新共用身份冷却，不能提前重复连接。
         for _ in range(2):
             with pytest.raises(SessionBlocked):
                 await sessions.acquire(platform, force=True)
@@ -198,6 +198,114 @@ def test_shared_identity_recovery(platform: Platform, limited: bool) -> None:
         assert record.ciphertext == original.ciphertext
         assert sessions.retry_info(record) is None
         assert adapter.verify.await_count == first_checks + 1
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("platform", "first_failure"),
+    [
+        ("douyin", VerificationStopped("本人验证未完成")),
+        ("douyin", PollTemporary("NO_RESPONSE")),
+        ("bilibili", PollTemporary("NO_RESPONSE")),
+    ],
+    ids=["douyin-verify", "douyin-unknown", "bilibili-unknown"],
+)
+def test_manual_recheck_bypasses_retryable_identity_cooldown(
+    platform: Platform, first_failure: Exception
+) -> None:
+    async def exercise() -> None:
+        current = 1000.0
+        original = ActiveCredential(platform, uuid4(), "fixture", b"cipher", "VALID", None)
+        record = original
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(side_effect=lambda _: record)
+        store.decrypt.return_value = b"fixture"
+
+        async def save(expected: ActiveCredential, state: str, **kwargs: object) -> bool:
+            nonlocal record
+            assert expected == record
+            record = replace(record, state=state, checked_at=datetime.now(UTC))
+            return True
+
+        store.record_check = AsyncMock(side_effect=save)
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=[first_failure, VerifiedNickname("测***试")])
+        sessions = PlatformSessions(store, adapter, clock=lambda: current)
+
+        # 自动复核失败后保留原凭证并进入冷却；强制普通 acquire 也不能提前重试。
+        await sessions.recheck_due(platform)
+        assert adapter.verify.await_count == 1
+        assert record.state == "UNKNOWN"
+        info = sessions.retry_info(record)
+        assert info
+        assert info[0] in {"VERIFY", "NO_RESPONSE"}
+        with pytest.raises(SessionBlocked):
+            await sessions.acquire(platform, force=True)
+        await sessions.recheck_due(platform)
+        assert adapter.verify.await_count == 1
+
+        # 用户点击重新检查时必须立即开始一轮新复核，成功后清除冷却。
+        await sessions.manual_recheck(platform)
+        assert adapter.verify.await_count == 2
+        assert record.state == "VALID"
+        assert sessions.retry_info(record) is None
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("first_failure", "reason"),
+    [(Limited("120"), "LIMITED"), (Verdict.PERMISSION_DENIED, "PERMISSION_DENIED")],
+)
+def test_manual_recheck_respects_platform_cooldown(first_failure: object, reason: str) -> None:
+    async def exercise() -> None:
+        current = 1000.0
+        original = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        record = original
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(side_effect=lambda _: record)
+        store.decrypt.return_value = b"fixture"
+
+        async def save(expected: ActiveCredential, state: str, **kwargs: object) -> bool:
+            nonlocal record
+            assert expected == record
+            record = replace(record, state=state, checked_at=datetime.now(UTC))
+            return True
+
+        store.record_check = AsyncMock(side_effect=save)
+        adapter = Mock(spec=IdentityAdapter)
+        if isinstance(first_failure, Exception):
+            adapter.verify = AsyncMock(side_effect=[first_failure, VerifiedNickname("抖***号")])
+        else:
+            adapter.verify = AsyncMock(side_effect=[first_failure, VerifiedNickname("抖***号")])
+        sessions = PlatformSessions(store, adapter, clock=lambda: current)
+
+        await sessions.recheck_due("douyin")
+        info = sessions.retry_info(record)
+        assert info
+        assert info[0] == reason
+        await sessions.manual_recheck("douyin")
+        assert adapter.verify.await_count == 1
+
+        # 到期后仍可由用户主动重检恢复。
+        current += 121
+        await sessions.manual_recheck("douyin")
+        assert adapter.verify.await_count == 2
+        assert record.state == "VALID"
+
+    asyncio.run(exercise())
+
+
+def test_collector_recheck_command_uses_manual_identity_check() -> None:
+    async def exercise() -> None:
+        collector = object.__new__(CollectorAuth)
+        collector.sessions = Mock(spec=PlatformSessions)
+        collector.sessions.manual_recheck = AsyncMock()
+        collector.credential = AsyncMock(return_value=None)
+        reply = await collector.dispatch(Command(action="recheck", platform="douyin"))
+        assert reply.status == 200
+        collector.sessions.manual_recheck.assert_awaited_once_with("douyin")
 
     asyncio.run(exercise())
 

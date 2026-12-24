@@ -355,7 +355,12 @@ class PlatformSessions:
             self._grace.pop(lease.platform, None)
 
     async def acquire(
-        self, platform: Platform, *, force: bool = False, min_remaining: float = 0
+        self,
+        platform: Platform,
+        *,
+        force: bool = False,
+        min_remaining: float = 0,
+        manual_retry: bool = False,
     ) -> SessionLease:
         async with self._locks[platform]:
             record = await self.store.active(platform)
@@ -381,7 +386,10 @@ class PlatformSessions:
                 and retry.digest == hashlib.sha256(record.ciphertext).digest()
             ):
                 remaining = retry.deadline - self._clock()
-                if remaining > 0:
+                # 自动调度、监控和有效期刷新继续共享失败冷却。只有用户主动重检
+                # 可以提前结束一般未知或等待本人验证的冷却；限频与权限拒绝不能绕过。
+                manual_bypass = manual_retry and retry.code in {"UNKNOWN", "VERIFY"}
+                if remaining > 0 and not manual_bypass:
                     raise SessionBlocked(
                         retry.code,
                         platform=platform,
@@ -447,6 +455,11 @@ class PlatformSessions:
             )
             self._leases[platform] = lease
             return lease
+
+    async def manual_recheck(self, platform: Platform) -> None:
+        """用户主动重检；可提前执行一般未知或本人验证后的复核，不绕过平台限频。"""
+        with suppress(SessionBlocked):
+            await self.acquire(platform, manual_retry=True)
 
     async def acquire_direct(
         self, platform: Platform = "douyin", *, min_remaining: float = 0

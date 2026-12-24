@@ -288,8 +288,7 @@ class CollectorAuth:
                 ),
             )
         if cmd.action == "recheck" and cmd.platform:
-            with suppress(SessionBlocked):
-                await self.sessions.acquire(cmd.platform)
+            await self.sessions.manual_recheck(cmd.platform)
             return Reply(status=200, credential=await self.credential(cmd.platform))
         if cmd.action == "revoke" and cmd.platform:
             await self.scans.revoke(cmd.platform)
