@@ -180,6 +180,144 @@ def test_summary_leaf_keeps_provider_maximum_output_limit() -> None:
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    ("code", "base_role", "handler", "model", "thinking", "max_tokens", "timeout"),
+    [
+        ("PT-003", "live_analysis", "live.analysis", "pro", False, 12001, 95),
+        ("PT-004", "live_analysis", "live.analysis", "flash", True, 13002, 105),
+        (
+            "PT-010",
+            "live_analysis",
+            "live.analysis",
+            "flash",
+            True,
+            MAX_ROUTE_OUTPUT_TOKENS,
+            180,
+        ),
+        ("PT-025", "live_correction", "live_correct_real", "pro", True, 14003, 55),
+        (
+            "PT-026",
+            "live_reading_layout",
+            "transcript.reading_layout",
+            "flash",
+            False,
+            15004,
+            65,
+        ),
+        ("PT-027", "live_analysis", "live.partial_report", "pro", True, 16005, 115),
+    ],
+)
+def test_every_prompt_scene_reads_published_model_settings(
+    code: str,
+    base_role: str,
+    handler: str,
+    model: str,
+    thinking: bool,
+    max_tokens: int,
+    timeout: int,
+) -> None:
+    """正式调用的模型、thinking、输出上限和超时只取已发布场景设置。"""
+
+    async def run() -> None:
+        assets = resources()
+        route = SceneRoute(
+            model=model,
+            thinking=thinking,
+            max_tokens=max_tokens,
+            timeout_seconds=timeout,
+            upgrade_chars=0,
+            comparisons={},
+        )
+        policy = PolicyVersion(
+            revision=19,
+            published_at=None,
+            policy=ServicePolicy(routes={code: route}),
+        )
+        db = MagicMock()
+        db.session.return_value.__aenter__.return_value.scalar = AsyncMock(
+            return_value=policy.model_dump(mode="json")
+        )
+        compiler = MagicMock()
+        compiler.compile.return_value.messages = (
+            MagicMock(content="系统"),
+            MagicMock(content="材料"),
+        )
+        providers = MagicMock()
+        providers.registration_for_role.return_value = MagicMock(provider_name="deepseek")
+        runtime = AgentRuntime(
+            db,
+            resources=assets,
+            prompts=MagicMock(),
+            providers=providers,
+            budgets=MagicMock(),
+            tools=MagicMock(),
+            validator=MagicMock(),
+            compiler=compiler,
+        )
+        request = AgentRequest(
+            task_code=code,
+            model_role=base_role,
+            mode=RunMode.PIPELINE,
+            envelope=PromptEnvelope(
+                task_code=code,
+                mode=RunMode.PIPELINE,
+                as_of=datetime(2026, 12, 24, tzinfo=UTC),
+                knowledge_cutoff=None,
+                payload={},
+            ),
+            # 故意放小值；运行时必须改用已发布路由，而不是取两者较小值。
+            limits=AgentLimits(
+                max_rounds=2,
+                max_input_tokens=12000,
+                max_output_tokens=321,
+                max_total_tokens=40000,
+                deadline_seconds=11,
+            ),
+            approvals=ApprovalSet(
+                task_allowed_tools=frozenset(),
+                user_authorized_tools=frozenset(),
+                provider_capabilities=frozenset(),
+            ),
+            analysis_content_cap=(uuid4(), Decimal("1"), 2),
+        )
+        claim = MagicMock(
+            input_manifest={"runtime_handler": handler, "external_side_effects": True}
+        )
+        captured: dict[str, object] = {}
+        chat = MagicMock(reservation_id=None, simulated_cost=False, cost_unknown=False)
+        chat.response.finish_reason = "length"
+        chat.response.content = "{"
+        chat.response.usage = ProviderUsage()
+
+        async def fake_chat(
+            *, request: AgentRequest, thinking: bool, routed_scene: bool, **_: object
+        ) -> object:
+            captured.update(
+                limits=request.limits,
+                role=request.model_role,
+                thinking=thinking,
+                routed_scene=routed_scene,
+            )
+            return chat
+
+        with (
+            patch.object(runtime, "_create_run", new=AsyncMock(return_value=uuid4())),
+            patch.object(runtime, "_finish_run", new=AsyncMock()),
+            patch.object(runtime, "_chat_with_budget", side_effect=fake_chat),
+        ):
+            await runtime.run(request, claim, frozen_snapshot=snapshot(code))
+
+        limits = captured["limits"]
+        assert limits.max_output_tokens == max_tokens
+        assert limits.deadline_seconds == timeout
+        assert limits.max_total_tokens == max(40000, 2 * (12000 + max_tokens))
+        assert captured["role"] == (f"{base_role}.pro" if model == "pro" else base_role)
+        assert captured["thinking"] is thinking
+        assert captured["routed_scene"] is True
+
+    asyncio.run(run())
+
+
 def test_pro_independent_price() -> None:
     values = RuntimeServiceValues.model_validate(
         dict(
@@ -228,8 +366,8 @@ def test_correction_dispatch(manual: bool, expected: str) -> None:
         route = SceneRoute(
             model="flash",
             thinking=True,
-            max_tokens=900,
-            timeout_seconds=30,
+            max_tokens=2000,
+            timeout_seconds=300,
             upgrade_chars=1,
             comparisons={"1" * 64: "pro"},
         )
@@ -249,8 +387,9 @@ def test_correction_dispatch(manual: bool, expected: str) -> None:
             body = json.loads(req.content)
             calls.append(body["model"])
             assert body["thinking"] == {"type": "enabled"}
-            assert body["max_tokens"] == 900
-            assert req.extensions["timeout"]["read"] == 30
+            # 设置是权威值：既可以低于调用方默认值，也可以高于它。
+            assert body["max_tokens"] == 2000
+            assert req.extensions["timeout"]["read"] == 300
             data = json.loads(body["messages"][-1]["content"].split("\n", 1)[1])
             output = {"segment_ref": data["payload"]["segment_refs"][0], "proposals": []}
             return httpx.Response(

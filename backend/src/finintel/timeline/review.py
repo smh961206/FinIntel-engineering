@@ -266,8 +266,6 @@ async def analysis_request(
             max_rounds=1,
             max_tool_calls=0,
             max_input_tokens=46000,
-            max_output_tokens=2500,
-            deadline_seconds=90,
         ),
         analysis_content_cap=(content, pilot.limit_cny, pilot.max_calls),
     )

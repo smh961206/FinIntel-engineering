@@ -586,9 +586,7 @@ class PromptReviewHandler:
             envelope=envelope,
             input_version_ids=inputs,
             approvals=NO_TOOLS,
-            limits=AgentLimits(
-                max_rounds=1, max_tool_calls=0, max_output_tokens=1600, deadline_seconds=45
-            ),
+            limits=AgentLimits(max_rounds=1, max_tool_calls=0),
             correction_content_cap=correction_cap,
             reading_content_cap=reading_cap,
         )

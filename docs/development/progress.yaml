@@ -1,13 +1,26 @@
 version: '2.56'
-policy_save_direct_publish_20261224:
-  scope: 提示词调用策略、ADR-286。按用户要求去掉先保存草稿再点击发布和二次确认的流程；点击一次“保存设置”即保存并自动发布，成功提示“设置已保存”。
+prompt_scenes_read_model_settings_20261224:
+  scope: M1-03、M1-04、M1-07、M3-01、ADR-287。PT-003、PT-004、PT-010、PT-025、PT-026、PT-027 的正式模型调用统一从已发布场景设置读取模型、thinking、输出上限与超时；调用方只保留轮次、工具、输入规模和授权约束，不再用写死额度覆盖页面设置。
   status: implemented_pending_deploy
-  evidence: 修改 ExternalServicesPage 与回归测试；继续复用既有草稿保存、发布和幂等接口，失败时保留草稿并显示真实错误，历史版本与回滚保留。
+  evidence: 待提交。统一运行时设置生效与累计保护计算，移除总结叶子、真实校对、真实评测与提示词评测的固定模型额度，并新增 ADR-287；无数据库迁移，不改历史运行、任务、账单或发布快照。
+  checks:
+    - 定向 pytest 运行 scene_routing、analysis_round_policy、runtime_contracts、real_correction、reading_layout、summary_edition、summary_handoff、partial_report_prompt、prompt_governance、ai_prompts、ai_strict_validation、task_context，共 93 项通过。
+    - 六个正式提示词的参数化运行时测试覆盖模型、thinking、输出、超时和两轮累计保护；PT-025 真实本地 HTTP Mock 验证发往供应商的 max_tokens 与读取超时等于路由设置，包括高于调用方默认值的情况。
+    - Ruff check、格式检查与六个修改源文件 mypy 均退出 0。
+  remaining: 待提交、门禁与 Worker 部署；部署后以新调用冻结快照核对实际模型参数，并继续遵守预算等待与录制保护。
+  rollback: 重新通过门禁后恢复目标 Worker/API 上一发布目录的 backend/src；策略可独立按版本回滚，无数据库迁移或历史回写。
+policy_save_direct_publish_20261224:
+  scope: 提示词调用策略。按用户要求去掉先保存草稿再点击发布和二次确认的流程；点击一次“保存设置”即保存并自动发布，成功提示“设置已保存”。
+  status: deployed
+  evidence: 提交 f12dbbcb，修改 ExternalServicesPage 与回归测试；继续复用既有草稿保存、发布和幂等接口，失败时保留草稿并显示真实错误，历史版本与回滚保留。
   checks:
     - ExternalServicesPage 定向 Vitest 3 项通过，覆盖一次保存即连续写入草稿并发布、不出现发布确认弹窗、保存后新请求使用 Tushare 来源，以及遗留草稿丢弃和历史回读。
     - 修改的两个 TSX 文件通过 ESLint --max-warnings 0 与 Prettier。
-  remaining: 待提交、门禁并原子发布新 Web 静态产物。
-  rollback: 重新通过门禁后恢复本发布目录 web-prior 的上一入口；不修改后端策略、历史修订或任务。
+  deploy:
+    - 发布目录 data/releases/policy-direct-save-f12dbbcb-20261224，构建并原子发布 73 个静态文件；入口 SHA-256 a2b3e524821c4af6152e68e82360c823081e692245c572be8b2d38d2c50f338c。构建、挂载、容器内读取和线上入口一致，Web 与 API HTTP 200。
+    - 发布前后门禁均为 PROTECTED=0 EXEMPT=1，唯一豁免为申明辉的既有对象；仅更新 Web 静态资源，Web 容器 21abfdda8e78 未重启，九个常驻容器全部 healthy。
+  remaining: 已部署，刷新设置页即可看到单一“保存设置”按钮；点击后直接生效，不再出现发布确认弹窗。未验证登录后真人浏览器点击。
+  rollback: 重新通过门禁后将 data/releases/policy-direct-save-f12dbbcb-20261224/web-prior/index.html 原子恢复为上一入口；不修改后端策略、历史修订或任务。
 summary_provider_max_tokens_20261224:
   scope: M1-07、ADR-285。按用户“设置最大”的要求，将下播总结输出上限从 8000 调整为 DeepSeek 官方 `/models` 对 `deepseek-flash` 与 `deepseek-v4-pro` 公布的 393216 Token；PT-010 两轮累计保护上限同步调整为 878432，设置页、OpenAPI、适配器校验和运行时请求保持一致。
   status: deployed_pending_live_acceptance

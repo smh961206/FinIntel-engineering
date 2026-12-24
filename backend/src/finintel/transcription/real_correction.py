@@ -547,9 +547,7 @@ class RealCorrectionHandler:
                 model_role=MODEL_ROLE,
                 envelope=envelope,
                 input_version_ids=(raw.id, *spec.neighbor_versions.values()),
-                limits=AgentLimits(
-                    max_rounds=2, max_tool_calls=0, max_output_tokens=1600, deadline_seconds=45
-                ),
+                limits=AgentLimits(max_rounds=2, max_tool_calls=0),
                 approvals=ApprovalSet(
                     task_allowed_tools=frozenset(),
                     user_authorized_tools=frozenset(),

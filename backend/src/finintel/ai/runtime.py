@@ -120,11 +120,13 @@ class AgentRuntime:
         compiled = self.compiler.compile(snapshot, request.envelope)
         route_snapshot: dict[str, Any] = {}
         thinking = False
+        routed_scene = False
         if request.model_role.removesuffix(".pro") in (
             "live_correction",
             "live_reading_layout",
             "live_analysis",
         ):
+            routed_scene = True
             async with self.database.session() as db:
                 version = await read_policy(db)
             route = version.policy.routes.get(
@@ -171,21 +173,19 @@ class AgentRuntime:
                     role += ".pro"
             limits = request.limits.model_copy(
                 update={
-                    "max_output_tokens": min(request.limits.max_output_tokens, route.max_tokens),
-                    "deadline_seconds": min(request.limits.deadline_seconds, route.timeout_seconds),
+                    # 提示词工程保存的模型设置是该场景的权威值。调用方的固定
+                    # 限额不能再把它向下截断；累计上限按配置的最大输出与允许
+                    # 轮次重算，避免单次额度被旧的累计保护值提前拦住。
+                    "max_output_tokens": route.max_tokens,
+                    "deadline_seconds": route.timeout_seconds,
+                    "max_total_tokens": max(
+                        request.limits.max_total_tokens,
+                        request.limits.max_rounds
+                        * (request.limits.max_input_tokens + route.max_tokens),
+                    ),
                 }
             )
             thinking = route.thinking
-            # 底层分页和中间归并继续使用已登记的 Flash、不启用 thinking 以控制费用。
-            # 输出保留路由配置的供应商最大上限；分页也是完整报告契约，不能再压回
-            # 较小值，否则同一长页会被稳定截断并重复结算。
-            if (
-                not manual
-                and request.task_code == "PT-010"
-                and "edition" not in request.envelope.payload
-            ):
-                role = "live_analysis"
-                thinking = False
             request = request.model_copy(update={"model_role": role, "limits": limits})
             route_snapshot = {
                 "policy_revision": version.revision,
@@ -259,6 +259,7 @@ class AgentRuntime:
                         fake_output=fake_output,
                         authority_check=check,
                         before_send=before_send or _noop_authority,
+                        routed_scene=routed_scene,
                     )
                     usage = _merge_usage(usage, chat.response.usage)
                     if chat.reservation_id is not None:
@@ -667,6 +668,7 @@ class AgentRuntime:
         fake_output: dict[str, Any] | str | None,
         authority_check: AuthorityCheck,
         before_send: AuthorityCheck,
+        routed_scene: bool = False,
     ) -> _ChatCall:
         schema = self.resources.schema_by_id(compiled.schema_id)
         metadata: dict[str, Any] = {}
@@ -680,15 +682,19 @@ class AgentRuntime:
             messages=tuple(messages),
             response_schema=schema,
             max_output_tokens=request.limits.max_output_tokens,
-            timeout_seconds=min(
-                request.limits.deadline_seconds,
-                self.resources.models.limits.get(
-                    request.model_role,
+            timeout_seconds=(
+                request.limits.deadline_seconds
+                if routed_scene
+                else min(
+                    request.limits.deadline_seconds,
                     self.resources.models.limits.get(
-                        "answer",
-                        next(iter(self.resources.models.limits.values())),
-                    ),
-                ).deadline_seconds,
+                        request.model_role,
+                        self.resources.models.limits.get(
+                            "answer",
+                            next(iter(self.resources.models.limits.values())),
+                        ),
+                    ).deadline_seconds,
+                )
             ),
             metadata=metadata,
         )

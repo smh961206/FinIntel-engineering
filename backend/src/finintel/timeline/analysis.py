@@ -13,7 +13,6 @@ from finintel.ai.models import AgentLimits, AgentOutcomeKind, AgentRequest, RunM
 from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
-from finintel.ai.scene_routing import MAX_ROUTE_OUTPUT_TOKENS
 from finintel.config.models import AnalysisPilot
 from finintel.db.models import (
     AgentRun,
@@ -196,17 +195,10 @@ class Plan:
             mode=RunMode.PIPELINE,
             envelope=envelope,
             limits=AgentLimits(
-                # 三个正式直播分析场景都允许一次结构化修复。一次修复会重发完整
-                # 输入并再次生成输出，总 Token 上限须容纳两轮的最坏边界。
-                # PT-010 使用 DeepSeek 公布的最大输出；实际费用仍逐次受预算
-                # 预留与结算约束，预算不足时等待而不是缩短输出上限。
+                # 这里只约束执行结构与输入规模；模型、thinking、输出上限、
+                # 超时及累计保护由运行时读取提示词工程的已发布场景设置。
                 max_rounds=2,
                 max_input_tokens=46000,
-                max_output_tokens=MAX_ROUTE_OUTPUT_TOKENS if code == "PT-010" else 4000,
-                max_total_tokens=(
-                    2 * (46000 + MAX_ROUTE_OUTPUT_TOKENS) if code == "PT-010" else 108000
-                ),
-                deadline_seconds=180 if code == "PT-010" else 90,
             ),
             approvals=NO_TOOLS,
             input_version_ids=tuple(sorted(versions)),
