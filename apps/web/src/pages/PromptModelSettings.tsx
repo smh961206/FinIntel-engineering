@@ -75,6 +75,7 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
     },
     onSuccess: async () => {
       setDraft(null);
+      setOpen(false);
       await client.invalidateQueries({ queryKey: ["external-services"] });
     },
   });
