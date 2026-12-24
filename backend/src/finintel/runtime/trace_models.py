@@ -97,7 +97,7 @@ class TaskRelation(BaseModel):
     kind: str
     stage: str | None = None
     state: TaskState
-    relation: Literal["upstream", "downstream", "original", "rerun"]
+    relation: Literal["upstream", "downstream", "related", "original", "rerun"]
     business_role: TaskRelationRole | None = None
 
 

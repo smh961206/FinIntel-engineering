@@ -3659,9 +3659,9 @@ export interface components {
             stage?: string | null;
             state: components["schemas"]["Task"]["state"];
             /** @enum {unknown} */
-            relation: "upstream" | "downstream" | "original" | "rerun";
+            relation: "upstream" | "downstream" | "related" | "original" | "rerun";
             /**
-             * @description 已确认的文字处理链路角色；其他依赖与重跑关系为空。
+             * @description 已确认的文字处理链路角色；其他依赖、同场生成分组与重跑关系为空。
              * @enum {unknown}
              */
             business_role?: "source_transcript" | "correction" | "source_corrections" | "reading_layout" | "timeline" | "entity_recognition" | "source_report" | "report_index";

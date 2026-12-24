@@ -23,7 +23,13 @@ const sections = {
   relations: { title: "关联任务", icon: GitFork, empty: "暂无关联任务。" },
   versions: { title: "提示词与模型版本", icon: Layers, empty: "暂无已登记的执行版本。" },
 };
-const directions = { upstream: "上游", downstream: "下游", original: "原任务", rerun: "重跑任务" };
+const directions = {
+  upstream: "上游",
+  downstream: "下游",
+  related: "同场生成",
+  original: "原任务",
+  rerun: "重跑任务",
+};
 const businessRoles = {
   source_transcript: "来源转写",
   correction: "对应校对",
@@ -520,6 +526,7 @@ function providerLabel(provider: string) {
 const relationGroups = [
   { key: "upstream", title: "上游来源", relations: ["upstream"] },
   { key: "downstream", title: "下游影响", relations: ["downstream"] },
+  { key: "related", title: "同场生成任务", relations: ["related"] },
   { key: "rerun", title: "重跑关系", relations: ["original", "rerun"] },
 ] as const;
 

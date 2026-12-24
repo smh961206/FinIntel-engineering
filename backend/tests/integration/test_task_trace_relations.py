@@ -260,3 +260,86 @@ async def _run_relations() -> None:
             }
     finally:
         await database.dispose()
+
+
+def test_summary_relations_follow_frozen_group_and_source_runs() -> None:
+    asyncio.run(_run_summary_relations())
+
+
+async def _run_summary_relations() -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        async with database.session() as db, db.begin():
+            creator, content = uuid4(), uuid4()
+            db.add(Creator(id=creator, name="总结关联测试"))
+            await db.flush()
+            db.add(
+                Content(
+                    id=content,
+                    creator_id=creator,
+                    kind="live",
+                    title="总结关联直播",
+                    state="active",
+                )
+            )
+            await db.flush()
+
+            def summary(scope: str, digest: str, *, code: str = "PT-010") -> Task:
+                return Task(
+                    id=uuid4(),
+                    kind="live.summary",
+                    content_id=content,
+                    state="SUCCESS",
+                    idempotency_key=str(uuid4()),
+                    input_manifest={
+                        "scope_key": scope,
+                        "semantic_inputs": {"code": code, "digest": digest},
+                    },
+                    result_manifest={},
+                )
+
+            leaf = summary("session", "a" * 64)
+            sibling = summary("session", "a" * 64)
+            publisher = summary("session", "a" * 64)
+            other_digest = summary("session", "b" * 64)
+            timeline = summary("session", "a" * 64, code="PT-004")
+            db.add_all([leaf, sibling, publisher, other_digest, timeline])
+            await db.flush()
+
+            attempt = TaskAttempt(
+                task_id=leaf.id,
+                attempt_no=1,
+                fence=1,
+                dispatch_generation=0,
+                state="SUCCEEDED",
+            )
+            db.add(attempt)
+            await db.flush()
+            run = AgentRun(
+                task_attempt_id=attempt.id,
+                agent_kind="PT-010",
+                model_snapshot={},
+                input_manifest={},
+                state="SUCCEEDED",
+            )
+            db.add(run)
+            await db.flush()
+            publisher.result_manifest = {"source_runs": [str(run.id)]}
+            await db.flush()
+
+            leaf_links = (await _relations(db, leaf.id, 20, None)).items
+            assert {(item.id, item.relation) for item in leaf_links} == {
+                (sibling.id, "related"),
+                (publisher.id, "related"),
+                (publisher.id, "downstream"),
+            }
+            publisher_links = (await _relations(db, publisher.id, 20, None)).items
+            assert {(item.id, item.relation) for item in publisher_links} == {
+                (leaf.id, "related"),
+                (sibling.id, "related"),
+                (leaf.id, "upstream"),
+            }
+            assert (await _relations(db, other_digest.id, 20, None)).items == []
+            assert (await _relations(db, timeline.id, 20, None)).items == []
+    finally:
+        await database.dispose()

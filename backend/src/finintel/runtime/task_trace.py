@@ -192,6 +192,33 @@ def _task_version_ids(task: Task) -> list[UUID]:
     return values
 
 
+def _summary_group(task: Task) -> tuple[str, str] | None:
+    """只按冻结场次、输入摘要与提示词识别同一次下播总结生成组。"""
+    if task.kind != "live.summary":
+        return None
+    scope = task.input_manifest.get("scope_key")
+    data = task.input_manifest.get("semantic_inputs")
+    if not isinstance(scope, str) or not scope or not isinstance(data, dict):
+        return None
+    digest = data.get("digest")
+    if data.get("code") != "PT-010" or not isinstance(digest, str) or not digest:
+        return None
+    return scope, digest
+
+
+def _source_run_ids(task: Task) -> list[UUID]:
+    raw = task.result_manifest.get("source_runs")
+    if not isinstance(raw, list):
+        return []
+    values: list[UUID] = []
+    for item in raw:
+        try:
+            values.append(UUID(str(item)))
+        except ValueError:
+            continue
+    return values
+
+
 def _auxiliary_input_version_ids(task: Task) -> list[UUID]:
     """辅助任务只从冻结输入声明中取可核验来源版本，不扫描原始正文。"""
 
@@ -227,6 +254,46 @@ async def _relations(
         select(literal("original"), Task.rerun_of_task_id).where(Task.id == task_id),
         select(literal("rerun"), Task.id).where(Task.rerun_of_task_id == task_id),
     ]
+    if group := _summary_group(task):
+        scope, digest = group
+        sibling = aliased(Task)
+        parts.append(
+            select(literal("related"), sibling.id).where(
+                sibling.id != task_id,
+                sibling.kind == "live.summary",
+                sibling.content_id == task.content_id,
+                sibling.input_manifest["scope_key"].astext == scope,
+                sibling.input_manifest["semantic_inputs"]["code"].astext == "PT-010",
+                sibling.input_manifest["semantic_inputs"]["digest"].astext == digest,
+            )
+        )
+    source_runs = _source_run_ids(task)
+    if source_runs:
+        parts.append(
+            select(literal("upstream"), TaskAttempt.task_id)
+            .select_from(AgentRun)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(AgentRun.id.in_(source_runs), TaskAttempt.task_id != task_id)
+        )
+    owner_runs = (
+        select(AgentRun.id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(TaskAttempt.task_id == task_id)
+    )
+    downstream_sources = (
+        func.jsonb_array_elements_text(Task.result_manifest["source_runs"])
+        .table_valued("value")
+        .lateral()
+    )
+    parts.append(
+        select(literal("downstream"), Task.id)
+        .select_from(Task)
+        .join(downstream_sources, true())
+        .where(
+            Task.id != task_id,
+            cast(downstream_sources.c.value, UUIDType).in_(owner_runs),
+        )
+    )
     version_ids = _task_version_ids(task)
     input_version_ids = _auxiliary_input_version_ids(task)
     if version_ids:
@@ -397,7 +464,7 @@ async def _relations(
     if cursor is not None:
         try:
             relation, key = cursor.split("|")
-            if relation not in ("upstream", "downstream", "original", "rerun"):
+            if relation not in ("upstream", "downstream", "related", "original", "rerun"):
                 raise ValueError
             query = query.where(tuple_(links.c.relation, Task.id) > (relation, UUID(key)))
         except ValueError as exc:

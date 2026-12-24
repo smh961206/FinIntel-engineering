@@ -292,14 +292,14 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
       if (new URL(request.url).searchParams.get("section") !== "relations")
         return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
       return HttpResponse.json({
-        items: ["upstream", "downstream", "original", "rerun"].map((relation) => ({
+        items: ["upstream", "downstream", "related", "original", "rerun"].map((relation) => ({
           id: source,
           kind: "live.summary",
           state: "SUCCESS",
           relation,
           ...(relation === "upstream" ? { business_role: "source_corrections" } : {}),
         })),
-        total_count: 4,
+        total_count: 5,
         next_cursor: null,
       });
     }),
@@ -312,8 +312,9 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
   expect(screen.getByRole("region", { name: "关联任务" })).toBeVisible();
   expect(screen.getByRole("region", { name: "上游来源" })).toBeVisible();
   expect(screen.getByRole("region", { name: "下游影响" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "同场生成任务" })).toBeVisible();
   expect(screen.getByRole("region", { name: "重跑关系" })).toBeVisible();
-  for (const label of ["来源校对", "下游", "原任务", "重跑任务"]) {
+  for (const label of ["来源校对", "下游", "同场生成", "原任务", "重跑任务"]) {
     expect(await screen.findByRole("link", { name: new RegExp(label) })).toHaveAttribute(
       "href",
       "/tasks/" + source,

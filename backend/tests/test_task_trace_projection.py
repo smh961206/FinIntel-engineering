@@ -2,10 +2,13 @@ from decimal import Decimal
 
 from finintel.ai.models import ASRResponse, ProviderUsage
 from finintel.ai.prompt_governance import DECISION_PROTOCOL, REPAIR_PROTOCOL, TOOL_RESULT_PREFIX
+from finintel.db.models import Task
 from finintel.runtime.task_trace import (
     _business_role,
     _call_category,
     _prompt_snapshot,
+    _source_run_ids,
+    _summary_group,
     _supplier_attempts,
 )
 from finintel.transcription.persistence import _merge_empty_recovery
@@ -144,3 +147,39 @@ def test_trace_names_only_confirmed_text_pipeline_relations() -> None:
         )
         is None
     )
+
+
+def test_trace_groups_only_pt010_tasks_by_frozen_session_and_digest() -> None:
+    def task(
+        *,
+        kind: str = "live.summary",
+        code: str = "PT-010",
+        scope: str = "session",
+        digest: str = "a" * 64,
+    ) -> Task:
+        return Task(
+            kind=kind,
+            state="SUCCESS",
+            idempotency_key="test",
+            input_manifest={
+                "scope_key": scope,
+                "semantic_inputs": {"code": code, "digest": digest},
+            },
+        )
+
+    assert _summary_group(task()) == ("session", "a" * 64)
+    assert _summary_group(task(code="PT-004")) is None
+    assert _summary_group(task(kind="live.topics")) is None
+    assert _summary_group(task(scope="")) is None
+
+
+def test_trace_reads_only_valid_frozen_source_run_ids() -> None:
+    run = "11111111-2222-4333-8444-555555555555"
+    task = Task(
+        kind="live.summary",
+        state="SUCCESS",
+        idempotency_key="test",
+        result_manifest={"source_runs": [run, "invalid", 3]},
+    )
+
+    assert [str(value) for value in _source_run_ids(task)] == [run]
