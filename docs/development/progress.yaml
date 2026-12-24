@@ -1,4 +1,17 @@
-version: '2.54'
+version: '2.55'
+summary_placeholder_states_20261224:
+  scope: M1-07、ADR-282。优化下播整场总结无正式稿时的各状态布局，复用时间轴已有的 `ReadingPlaceholder` 占位图逻辑：第一行状态图标与标题，第二行说明，第三行共享文档占位图，第四行查看时间轴或任务入口。等待、生成和读取仅让图标及占位图装饰点轻微呼吸，失败、取消、不可用和无任务保持静态；已有上一版正文刷新时改用顶部细进度线。
+  status: deployed
+  evidence: 提交 f0595e8a，将原 LiveWorkbench 内的 ReadingPlaceholder 抽取为共享组件，修改 SummaryStatus、LiveWorkbench、SummaryStatus 回归与界面规范。沿用现有接口、任务链接、状态口径与业务行为；无后端、数据库、迁移、任务或费用变化。
+  checks:
+    - apps/web 定向 Vitest 运行 SummaryStatus、LiveWorkbench 与 LivePage 共 3 个文件、165 项通过；覆盖各状态静态/动态占位、四行 DOM 顺序、无转圈或灰条、真实时间轴及任务入口，以及正式稿发布后自动替换。
+    - 修改的 ReadingPlaceholder.tsx、LiveWorkbench.tsx、SummaryStatus.tsx 与测试通过 ESLint --max-warnings 0、Prettier 和 Vite 生产构建，共 3458 个模块、73 个静态文件。全量 tsc 仍有未修改设置页的既有 tariff 等 30 行基线错误，本次改动文件 0 诊断。
+    - Chrome 沙箱使用合成响应核对 1200×900 等待/失败态与 390×844 生成态：四行结构可见、无横向溢出、进行中无转圈且终态无脉冲动画；未做登录后的真人页面目检。
+  deploy:
+    - 发布目录 data/releases/summary-placeholder-f0595e8a-20261224，从提交干净归档构建；静态入口 SHA-256 ebd95109bf5f086db925ce1ef8f1a16366edc6fe68638f3781d00cf96532e0b2。向当前 Web 挂载原子写入 73 个文件并最后切换 index.html，构建、挂载和容器内哈希一致。
+    - 发布前后只读门禁均为 PROTECTED=0 EXEMPT=1；唯一豁免对象为申明辉的抖音直播监控，未使用其他博主或录制对象豁免。仅更新 Web 静态资源，未执行 Compose，未重启或重建任何容器；Web 保持 21abfdda8e78、restart=0，九个常驻容器全部 healthy，Web 与 API 健康检查 HTTP 200。
+  remaining: 源码、回归与 Web 静态发布完成；刷新直播详情后即可看到新的四行状态占位。未改动总结生成、任务中心、时间轴、逐字稿或其他页面。
+  rollback: 重新通过只读录制门禁后，用本发布目录 web-prior/index.html 原子恢复上一入口即可；不回写任务、总结、历史版本或费用，无需容器回滚。
 reading_complete_sentences_20261224:
   scope: M1-04、ADR-283。修复真实分段把逗号后的半句同时选成句末和段末造成的逐字稿截断。只有句末标点或不可跨越缺口能结束完整句子，段落只能是已选句末的子集。
   status: deployed
