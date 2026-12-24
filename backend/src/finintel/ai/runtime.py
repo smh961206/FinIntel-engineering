@@ -177,8 +177,8 @@ class AgentRuntime:
             )
             thinking = route.thinking
             # 底层分页和中间归并继续使用已登记的 Flash、不启用 thinking 以控制费用。
-            # 但输出仍须保留批准的 8000 Token 上限：分页也是完整报告契约，
-            # 不能再压回 2500，否则同一长页会被稳定截断并重复结算。
+            # 输出保留路由配置的供应商最大上限；分页也是完整报告契约，不能再压回
+            # 较小值，否则同一长页会被稳定截断并重复结算。
             if (
                 not manual
                 and request.task_code == "PT-010"

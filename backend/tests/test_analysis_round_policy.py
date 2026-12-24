@@ -14,12 +14,18 @@ import pytest
 from finintel.ai.models import AgentLimits, AgentRequest, ApprovalSet, RunMode
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import AIResources
+from finintel.ai.scene_routing import MAX_ROUTE_OUTPUT_TOKENS
 from finintel.config.models import AnalysisPilot
 from finintel.db.models import PromptVersion
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.analysis import Plan
 from finintel.timeline.coverage import Coverage, Line
-from finintel.timeline.transcript_final import WORKFLOW, FrozenInput
+from finintel.timeline.hierarchy import SummaryNode
+from finintel.timeline.transcript_final import (
+    WORKFLOW,
+    FrozenInput,
+    transcript_page_payload,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -123,6 +129,28 @@ def test_final_timeline_request_keeps_one_repair_round() -> None:
     assert request.limits.max_rounds == 2
     assert request.limits.max_total_tokens == 108_000
     assert request.limits.max_output_tokens == 4000
+
+
+def test_summary_request_uses_provider_maximum_output_and_two_round_budget() -> None:
+    frozen_input, content_id = frozen("PT-010")
+    coverage = frozen_input.coverage
+    plan = Plan(
+        draft("PT-010"),
+        frozen_input.summary,
+        content_id,
+        frozen=frozen_input,
+        node=SummaryNode(
+            coverage.lines,
+            transcript_page_payload(coverage, coverage.lines),
+            True,
+        ),
+    )
+
+    request = asyncio.run(plan.request(MagicMock(), MagicMock(), pilot(coverage.session_id)))
+
+    assert request.limits.max_rounds == 2
+    assert request.limits.max_output_tokens == MAX_ROUTE_OUTPUT_TOKENS == 393216
+    assert request.limits.max_total_tokens == 2 * (46000 + MAX_ROUTE_OUTPUT_TOKENS) == 878432
 
 
 def test_realtime_timeline_request_does_not_drop_prepared_repair_round(

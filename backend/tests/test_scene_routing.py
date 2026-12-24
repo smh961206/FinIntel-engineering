@@ -23,7 +23,7 @@ from finintel.ai.models import (
 from finintel.ai.providers import ProviderRegistration, ProviderRegistry
 from finintel.ai.resources import AIResources
 from finintel.ai.runtime import AgentRuntime
-from finintel.ai.scene_routing import SceneRoute, model_scene
+from finintel.ai.scene_routing import MAX_ROUTE_OUTPUT_TOKENS, SceneRoute, model_scene
 from finintel.ai.service_policy import PolicyVersion, ServicePolicy
 from finintel.ai.service_runtime import RuntimeServiceValues
 from finintel.ai.tools import ToolRegistry
@@ -55,42 +55,43 @@ def test_scenes_and_upgrade() -> None:
     assert "routes" not in ServicePolicy().model_dump()
 
 
-def test_summary_route_and_provider_allow_approved_output_limit() -> None:
+def test_summary_route_and_provider_allow_provider_maximum_output_limit() -> None:
+    assert MAX_ROUTE_OUTPUT_TOKENS == 393216
     route = SceneRoute(
         model="flash",
         thinking=True,
-        max_tokens=8000,
+        max_tokens=MAX_ROUTE_OUTPUT_TOKENS,
         timeout_seconds=180,
         upgrade_chars=0,
         comparisons={},
     )
-    assert route.max_tokens == 8000
+    assert route.max_tokens == 393216
     with pytest.raises(ValidationError):
-        SceneRoute.model_validate({**route.model_dump(), "max_tokens": 8001})
+        SceneRoute.model_validate({**route.model_dump(), "max_tokens": MAX_ROUTE_OUTPUT_TOKENS + 1})
     provider = DeepSeekCorrectionProvider(SecretStr("fixture"), _pilot())
     from finintel.ai.models import ChatMessage, ChatRequest
 
     request = ChatRequest(
-        request_key="summary-8000",
+        request_key="summary-max",
         model_id="deepseek-flash",
         messages=(ChatMessage(role="system", content="请返回 JSON。"),),
         response_schema={},
-        max_output_tokens=8000,
+        max_output_tokens=MAX_ROUTE_OUTPUT_TOKENS,
         timeout_seconds=180,
     )
     asyncio.run(provider.close())
     assert provider.estimate_chat(request).currency == "CNY"
 
 
-def test_summary_leaf_keeps_approved_8000_output_limit() -> None:
-    """Flash 叶子仍可用满已批准的 8000 Token，不能再静默压回 2500。"""
+def test_summary_leaf_keeps_provider_maximum_output_limit() -> None:
+    """Flash 叶子可用满供应商最大值，不能再静默压回较小值。"""
 
     async def run() -> None:
         assets = resources()
         route = SceneRoute(
             model="flash",
             thinking=False,
-            max_tokens=8000,
+            max_tokens=MAX_ROUTE_OUTPUT_TOKENS,
             timeout_seconds=180,
             upgrade_chars=0,
             comparisons={},
@@ -133,8 +134,8 @@ def test_summary_leaf_keeps_approved_8000_output_limit() -> None:
             ),
             limits=AgentLimits(
                 max_rounds=1,
-                max_output_tokens=8000,
-                max_total_tokens=108000,
+                max_output_tokens=MAX_ROUTE_OUTPUT_TOKENS,
+                max_total_tokens=2 * (46000 + MAX_ROUTE_OUTPUT_TOKENS),
                 deadline_seconds=180,
             ),
             approvals=ApprovalSet(
@@ -170,7 +171,11 @@ def test_summary_leaf_keeps_approved_8000_output_limit() -> None:
         ):
             await runtime.run(request, claim, frozen_snapshot=snapshot("PT-010"))
 
-        assert captured == {"limits": 8000, "role": "live_analysis", "thinking": False}
+        assert captured == {
+            "limits": MAX_ROUTE_OUTPUT_TOKENS,
+            "role": "live_analysis",
+            "thinking": False,
+        }
 
     asyncio.run(run())
 

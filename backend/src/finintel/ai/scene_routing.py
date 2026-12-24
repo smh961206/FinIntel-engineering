@@ -8,7 +8,9 @@ from finintel.ai.resources import PromptTemplateSpec
 
 ChatModel = Literal["flash", "pro"]
 SampleDigest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
-MAX_ROUTE_OUTPUT_TOKENS = 8000
+# DeepSeek /models 对 deepseek-flash 与 deepseek-v4-pro 公布的最大单次输出。
+# 这是供应商硬上限；请求仍受预算预留和上下文总长度约束。
+MAX_ROUTE_OUTPUT_TOKENS = 393216
 
 
 class SceneRoute(BaseModel):

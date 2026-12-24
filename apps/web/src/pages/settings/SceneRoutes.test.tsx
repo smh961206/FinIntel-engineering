@@ -144,20 +144,22 @@ it("Pro 未接入时说明自动升级也只能继续使用 Flash", () => {
   );
 });
 
-it("总结输出上限可在设置页设到已批准的 8000 Token", () => {
+it("总结输出上限可在设置页设到 DeepSeek 模型最大的 393216 Token", () => {
   const update = vi.fn<(next: ServicePolicy) => void>();
   render(<SceneRouteEditor scene={scene()} data={data(false)} policy={policy()} update={update} />);
 
   const input = screen.getByLabelText("输出上限（Token）");
   expect(input).toHaveAttribute("max", String(MAX_ROUTE_OUTPUT_TOKENS));
-  fireEvent.change(input, { target: { value: "8000" } });
-  expect(update.mock.calls.at(-1)?.[0].routes?.["PT-010"]).toMatchObject({ max_tokens: 8000 });
+  fireEvent.change(input, { target: { value: "393216" } });
+  expect(update.mock.calls.at(-1)?.[0].routes?.["PT-010"]).toMatchObject({
+    max_tokens: 393216,
+  });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("输出上限仍拒绝超过 8000 或非正整数的值", () => {
-  expect(invalidRoute({ ...defaults, max_tokens: 8000 })).toBe(false);
-  expect(invalidRoute({ ...defaults, max_tokens: 8001 })).toBe(true);
+it("输出上限接受供应商最大值并拒绝超过上限或非正整数的值", () => {
+  expect(invalidRoute({ ...defaults, max_tokens: MAX_ROUTE_OUTPUT_TOKENS })).toBe(false);
+  expect(invalidRoute({ ...defaults, max_tokens: MAX_ROUTE_OUTPUT_TOKENS + 1 })).toBe(true);
   expect(invalidRoute({ ...defaults, max_tokens: 0 })).toBe(true);
   expect(invalidRoute({ ...defaults, max_tokens: 2500.5 })).toBe(true);
 });

@@ -1,4 +1,14 @@
 version: '2.56'
+summary_provider_max_tokens_20261224:
+  scope: M1-07、ADR-285。按用户“设置最大”的要求，将下播总结输出上限从 8000 调整为 DeepSeek 官方 `/models` 对 `deepseek-flash` 与 `deepseek-v4-pro` 公布的 393216 Token；PT-010 两轮累计保护上限同步调整为 878432，设置页、OpenAPI、适配器校验和运行时请求保持一致。
+  status: implemented_pending_deploy
+  evidence: 待提交。保留按最大输出进行预算预留和实际结算的约束，不追溯改写历史任务、账单或运行快照；无数据库迁移。
+  checks:
+    - backend 定向 pytest 运行 scene_routing、analysis_round_policy、runtime_contracts、audio_dispatch_confirmation、transcript_summary_plan 共 26 项通过；覆盖 393216/393217 边界、PT-010 输出与累计上限及叶子不降额。
+    - Ruff check、格式检查和修改的三个后端源文件 mypy 退出 0；sceneValidation 与 SceneRoutes 定向 Vitest 6 项、ESLint 与 Prettier 通过。
+    - apps/web 的 `pnpm typecheck` 仍受既有 OpenAPI `tariff` 字段与测试夹具不一致影响；生成 API 类型未产生额外差异，本次修改的 SceneRoutes 用例通过。
+  remaining: 待提交、门禁、部署新代码并通过正式服务策略发布 PT-010 的 393216 上限，再只读核对策略与目标实例。
+  rollback: 先通过新代码回滚调用策略到上一版本，再恢复 Worker、API 与 Web 上一发布快照；不直接降级代码读取更大的新策略。
 summary_state_loading_actions_20261224:
   scope: M1-07、ADR-282。按用户最终确认收敛下播整场总结无正式稿的状态：去掉占位图；等待、生成、读取显示 loading 转圈；失败、取消、不可用及覆盖不完整使用橙色警告图标与警告色标题；操作区复用时间轴空状态的紧凑按钮，同时显示时「查看时间轴」为主按钮、「查看任务」为次按钮，只有一个入口时使用主按钮。
   status: deployed
