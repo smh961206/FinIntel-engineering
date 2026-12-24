@@ -8635,6 +8635,17 @@ tasks:
         - 提交 b1fc7219，发布目录 data/releases/task-detail-density-b1fc7219-20261224。仅以原子写入更新 Web 当前挂载 data/releases/versioned-editor-b462bbd4-20261224/web-dist，不重建或重启容器；释放前、写入前及写入后只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。
         - 九个常驻服务均 running 且 healthy，Web 容器保持 21abfdda8e78、重启次数 0，其余八个服务实例、启动时间与重启次数未变。73 个发布文件在构建、挂载与容器内哈希一致，线上入口 SHA-256 为 4d2cb7fb35c856f5fb95eb1b18347d4823cc7d3602b533fe1ec115c04446df1c；本机 Web 与 /api/v1/health 均 HTTP 200，API 返回 status=ok、schema=ok:m301_0002。
       remaining: 已部署，登录后的真实任务详情待刷新目视核对；本次未改变 API、OpenAPI、Worker、数据库、任务、费用或录制，无迁移。回滚先重新通过只读门禁，再用发布目录的 previous-index.html 和 backup-current 中保存的同名资源原子恢复旧入口及被替换文件，保留新增哈希资源，无需容器或数据库回滚；旧入口 SHA-256 为 ec439f1479bd79d0e26f1047dec0acca5a9ae10b905d2ad2e75b81e39f119aad。
+    task_trace_density_followup_20261224:
+      status: deployed_pending_page_acceptance
+      evidence: [docs/adr/ADR-269.md, apps/web/src/pages/TaskTrace.tsx, apps/web/src/pages/taskGuidance.ts, apps/web/src/pages/TaskTrace.test.tsx, apps/web/src/pages/taskGuidance.test.ts, apps/web/scripts/test_task_detail_browser.py]
+      scope: 补齐用户复核截图指出的三项。执行版本超过 3 条时先显示场景、尝试、供应商和模型摘要，模型回执、配置、运行标识及冻结模板按次展开；校对调用说明财经词库随真实模型请求发送、不另记外部调用，本地直通或模拟执行明确提示不读真实词库；失败入口按费用、平台授权、外部服务、输入与发布原因分流，未识别的提示词驱动任务进入提示词工程，转写回到直播，PUBLICATION_FAILED 回到直播核对，不再统一导向提示词工程。
+      checks:
+        - apps/web 下定向 TaskTrace、taskGuidance、TasksPage、PromptReviewTasks 共 74 项通过，退出 0；改动 TypeScript 文件 ESLint、Prettier 和过滤既有设置页错误后的 typecheck 无诊断。全量 pnpm test --maxWorkers=2 为 542 项通过、1 项未修改 CreatorsPage 创建档案用例失败；该用例单独复跑通过，未计为全量通过。
+        - 从提交 0f4c6794 的干净归档执行 vite build，退出 0，生成 73 个静态文件。更新 test_task_detail_browser.py 用 4 次执行版本、6 条调用、1 条待对账和财经词库说明驱动，在 Chromium 沙箱的 320、390、768、1024、1280、1440 像素通过；核对版本默认收起与展开、真实校对词库说明、调用分组、结果版本去重和关联归组。
+      deploy:
+        - 提交 0f4c6794，发布目录 data/releases/task-detail-density-0f4c6794-20261224。写入前线上为并行任务 assistant-prompt-83382260 的静态产物，入口 SHA-256 4564f320a7cef3d1e743d357467de899adf22d34133bb9b7e5214ebe8266930f；本次干净构建包含该已提交主线及 ADR-269 修订，以原子写入更新当前 Web 挂载，不重建或重启容器。
+        - 写入前后只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。九个常驻服务均 running 且 healthy，Web 保持 21abfdda8e78、重启次数 0，其余八个服务实例、启动时间与重启次数未变。73 个文件在构建、挂载和容器内哈希一致，线上入口 SHA-256 为 15e3cb484e1a8be3419f743a78aebe857d655677900cc39d1ef3e92dac9645a7；Web 与 /api/v1/health 均 HTTP 200，API 返回 status=ok、schema=ok:m301_0002。
+      remaining: 已部署，登录后的真实任务详情待刷新目视核对。无 API、OpenAPI、Worker、数据库、任务、费用或录制改动，无迁移。回滚先重新通过只读门禁，再用发布目录 previous-index.html 与 backup-current 恢复并行任务入口 4564f320… 及被替换同名资源，保留新增哈希资源，无需容器或数据库回滚。
     task_type_presentation_20261224:
       status: deployed_pending_live_acceptance
       scope: ADR-264。按 13 种产品任务分别处理列表结果、详情主内容、直播或提示词评测历史跳转；从直播明确进入时返回直播；更多详情按业务角色关联任务、默认展开执行步骤并按音频转写、模型供应商和其他服务分组调用。
