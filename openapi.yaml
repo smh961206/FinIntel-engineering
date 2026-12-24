@@ -12221,10 +12221,11 @@ components:
       description: 逐字稿整场总结 v1，正式读取只返回同场已发布结果。
       type: object
       additionalProperties: false
-      required: [session_id, content_id, version, partial, title, brief, sections, citations, gaps, transcribed_bps, limitations, simulated]
+      required: [session_id, content_id, task_id, version, partial, title, brief, sections, citations, gaps, transcribed_bps, limitations, simulated]
       properties:
         session_id: {type: string, format: uuid}
         content_id: {type: string, format: uuid}
+        task_id: {type: [string, 'null'], format: uuid, description: 正式报告版本的发布任务；历史无关联版本为 null。}
         version: {type: string, pattern: '^[a-f0-9]{64}$'}
         partial: {type: boolean}
         simulated: {type: boolean}

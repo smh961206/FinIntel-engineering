@@ -22,6 +22,7 @@ class LiveTranscriptSummary(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     session_id: UUID
     content_id: UUID
+    task_id: UUID | None = None
     version: str
     partial: bool
     simulated: bool = True
@@ -32,6 +33,14 @@ class LiveTranscriptSummary(BaseModel):
     gaps: tuple[Missing, ...]
     transcribed_bps: int | None
     limitations: tuple[str, ...]
+
+
+def published_summary(payload: dict[str, object]) -> LiveTranscriptSummary:
+    """从冻结报告版本读取正文投影，并附上同版本的发布任务。"""
+    raw = payload.get("view")
+    if not isinstance(raw, dict):
+        raise ValueError("总结版本缺少读取投影")
+    return LiveTranscriptSummary.model_validate({**raw, "task_id": payload.get("task_id")})
 
 
 # 比较原文中的完整数值和单位，避免把 15% 的尾数当成 5%。

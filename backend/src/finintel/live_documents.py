@@ -21,7 +21,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.timeline.final_store import current
-from finintel.timeline.summary_view import LiveTranscriptSummary
+from finintel.timeline.summary_view import LiveTranscriptSummary, published_summary
 from finintel.transcription.alignment import TranscriptWordTime, read_alignment
 from finintel.transcription.pause_alignment import speech_times
 from finintel.transcription.reading_layout import (
@@ -306,7 +306,7 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                 _, head = await current(db, ids[0], content_id)
                 if not head:
                     return Response(status_code=204, headers={"Cache-Control": "no-store"})
-                view = LiveTranscriptSummary.model_validate(head.payload["view"])
+                view = published_summary(head.payload)
                 if view.simulated or view.session_id != ids[0] or view.content_id != content_id:
                     raise ValueError
                 response.headers["ETag"] = f'"{view.version}"'

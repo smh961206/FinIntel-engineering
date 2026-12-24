@@ -625,6 +625,10 @@ async def automatic_report(
                 assert doc
                 assert head
                 assert head.agent_run_id
+                assert view["task_id"] == head.payload["task_id"]
+                publisher = await db.get(Task, UUID(view["task_id"]))
+                assert publisher is not None
+                assert publisher.kind == "live.summary"
                 assert await db.scalar(
                     select(func.count())
                     .select_from(SearchChunk)

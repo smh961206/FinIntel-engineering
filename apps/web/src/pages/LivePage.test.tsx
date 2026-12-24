@@ -1851,6 +1851,7 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
     limitations: ["未核验"],
     gaps: [{ start_ms: 30100, end_ms: null, precision: "UNKNOWN", reason: "TAIL_UNVERIFIED" }],
     transcribed_bps: 0,
+    task_id: null,
   };
   const view = (live: ApiSchemas["LiveSession"], report = summary) => (
     <LiveWorkbench session={live} summary={report} timeline={null} segments={[first]} />

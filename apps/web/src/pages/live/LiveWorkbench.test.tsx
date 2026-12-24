@@ -2115,6 +2115,7 @@ it("正式总结生成期间显示加载引导，发布后自动由正式稿替�
       citations: [],
       gaps: [],
       transcribed_bps: 10000,
+      task_id: null,
       limitations: [],
     }),
   );

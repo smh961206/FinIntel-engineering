@@ -4371,6 +4371,11 @@ export interface components {
             session_id: string;
             /** Format: uuid */
             content_id: string;
+            /**
+             * Format: uuid
+             * @description 正式报告版本的发布任务；历史无关联版本为 null。
+             */
+            task_id: string | null;
             version: string;
             partial: boolean;
             simulated: boolean;

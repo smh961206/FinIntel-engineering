@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 
 import type { ApiSchemas } from "../../api/client";
@@ -8,6 +9,7 @@ import { LiveSummary } from "./LiveSummary";
 const report: ApiSchemas["LiveTranscriptSummary"] = {
   session_id: "session",
   content_id: "content",
+  task_id: null,
   version: "a".repeat(64),
   title: "市场情绪与资产配置",
   brief: { heading: "核心摘要", text: "第一点\n第二点", anchor_ids: [] },
@@ -31,6 +33,7 @@ it("历史章节不按位置虚构专题和互动，保留完整复制", async (
   expect(screen.getByRole("heading", { name: report.title })).toBeVisible();
   expect(screen.queryByText("图文总结")).toBeNull();
   expect(screen.queryByText("已完成")).toBeNull();
+  expect(screen.queryByRole("link", { name: "查看生成任务" })).toBeNull();
   expect(screen.getByText(/第二点/)).toBeVisible();
   expect(screen.queryByRole("table")).toBeNull();
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
@@ -39,6 +42,20 @@ it("历史章节不按位置虚构专题和互动，保留完整复制", async (
   expect(text.split("\n")[2]).toBe(report.title);
   expect(text).toContain("四、收尾\n收尾的内容。补充说明。");
   expect(text.match(/补充说明/g)).toHaveLength(4);
+});
+
+it("正式报告可回到生成任务，任务入口不进入复制正文", async () => {
+  const user = userEvent.setup();
+  const taskId = "11111111-2222-4333-8444-555555555555";
+  render(
+    <MemoryRouter>
+      <LiveSummary summary={{ ...report, task_id: taskId }} />
+    </MemoryRouter>,
+  );
+  const link = screen.getByRole("link", { name: "查看生成任务" });
+  expect(link).toHaveAttribute("href", `/tasks/${taskId}?from=live&live_session_id=session`);
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect(await navigator.clipboard.readText()).not.toContain("查看生成任务");
 });
 
 it("短总结隐藏空概览，剪贴板被拒绝时提供手动复制", async () => {
