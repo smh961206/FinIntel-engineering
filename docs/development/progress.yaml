@@ -1,14 +1,30 @@
 version: '2.56'
+model_field_inline_errors_20261224:
+  scope: 提示词模型设置。校验错误直接显示在对应输入框下方：输出上限、超时和自动升级阈值分别提示，使用 `aria-invalid` 与字段级 `aria-describedby`；移除参数区底部笼统汇总和提示词模型弹窗的底部“请先修正”提示。提示词模板中的“模型设置”弹窗也改为一次“保存设置”直接发布，不再要求确认保存。
+  status: deployed
+  evidence: 提交 29ee85ed，修改 sceneValidation、SceneRouteEditor、PromptModelSettings 与回归；不改变后端校验、策略发布接口、历史任务或费用。
+  checks:
+    - SceneRoutes、PromptsPage、ExternalServicesPage 定向 Vitest 共 19 项通过；覆盖三个字段各在自身标签内显示错误、旧汇总不出现，以及提示词弹窗一次保存后策略修订递增且无确认按钮。
+    - 修改的五个 TS/TSX 文件通过 ESLint --max-warnings 0 与 Prettier；Vite 生产构建完成 3459 个模块、73 个文件。
+  deploy:
+    - 发布目录 data/releases/model-inline-errors-29ee85ed-20261224，原子发布 73 个静态文件，入口 SHA-256 45704935389e44d09994ff20a5fbb0e10116d590b2411a4e9b1743197a3f557d。构建、挂载、容器读取和线上入口哈希一致，首页与 API 健康接口恢复 HTTP 200。
+    - 发布前后门禁均为 PROTECTED=0 EXEMPT=1，唯一豁免为申明辉的既有对象；仅更新 Web 静态文件，Web 容器 21abfdda8e78 未重启，九个常驻容器全部 healthy。首次脚本末尾健康检查恰逢并行 API 更新返回 502，待并行更新完成后逐文件与健康接口复核通过。
+  remaining: 已部署，刷新提示词模型设置即可看到错误出现在对应字段下方并可直接保存；未做登录后的真人浏览器目检。
+  rollback: 重新通过门禁后将 data/releases/model-inline-errors-29ee85ed-20261224/web-prior/index.html 原子恢复为上一入口；不修改后端策略、修订或任务。
 prompt_scenes_read_model_settings_20261224:
   scope: M1-03、M1-04、M1-07、M3-01、ADR-287。PT-003、PT-004、PT-010、PT-025、PT-026、PT-027 的正式模型调用统一从已发布场景设置读取模型、thinking、输出上限与超时；调用方只保留轮次、工具、输入规模和授权约束，不再用写死额度覆盖页面设置。
-  status: implemented_pending_deploy
-  evidence: 待提交。统一运行时设置生效与累计保护计算，移除总结叶子、真实校对、真实评测与提示词评测的固定模型额度，并新增 ADR-287；无数据库迁移，不改历史运行、任务、账单或发布快照。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 61de5cd3，统一运行时设置生效与累计保护计算，移除总结叶子、真实校对、真实评测与提示词评测的固定模型额度，并新增 ADR-287；无数据库迁移，不改历史运行、任务、账单或发布快照。
   checks:
     - 定向 pytest 运行 scene_routing、analysis_round_policy、runtime_contracts、real_correction、reading_layout、summary_edition、summary_handoff、partial_report_prompt、prompt_governance、ai_prompts、ai_strict_validation、task_context，共 93 项通过。
     - 六个正式提示词的参数化运行时测试覆盖模型、thinking、输出、超时和两轮累计保护；PT-025 真实本地 HTTP Mock 验证发往供应商的 max_tokens 与读取超时等于路由设置，包括高于调用方默认值的情况。
     - Ruff check、格式检查与六个修改源文件 mypy 均退出 0。
-  remaining: 待提交、门禁与 Worker 部署；部署后以新调用冻结快照核对实际模型参数，并继续遵守预算等待与录制保护。
-  rollback: 重新通过门禁后恢复目标 Worker/API 上一发布目录的 backend/src；策略可独立按版本回滚，无数据库迁移或历史回写。
+  deploy:
+    - 发布目录 data/releases/prompt-settings-61de5cd3-20261224，由提交 61de5cd3 的干净归档生成只读 backend/src 挂载。仅以 --no-deps --no-build --pull never --force-recreate 更新 batch-worker-1、batch-worker-2、worker 与 API，实例依次为 4d2354f0189b、35e49b27e161、d8f3fe4a90e2、fac8fabecc61，全部 healthy、restart=0；Collector 保持 ee49f016c787，其余非目标容器未重建。
+    - 每次更新前及部署后只读门禁均为 PROTECTED=0 EXEMPT=1，唯一豁免为申明辉的既有对象。四个目标容器内本次六个源文件逐文件 SHA-256 均与发布快照一致，九个常驻容器全部 healthy。
+    - 部署时线上已发布策略 revision 24：PT-003 为 flash/thinking=false/8000/90 秒，PT-010 为 flash/true/393216/180 秒，PT-025、PT-026、PT-027 均为 flash/false/8000/90 秒；PT-004 未单独发布路由时使用登记的 Pro 默认设置。新调用按该次发布的设置冻结，历史运行不改写。
+  remaining: 代码与策略发布完成；下一次自然直播模型调用可核对新 AgentRun 冻结的模型、thinking、max_tokens、timeout 与实际供应商请求一致。未为验收主动发起额外真实调用，预算不足继续等待。
+  rollback: 重新通过门禁后将四个目标的 /app/src 恢复为 data/releases/summary-provider-max-7ff544c8-20261224/snapshot/backend/src；策略可独立回滚到 revision 23，无数据库迁移或历史回写。
 policy_save_direct_publish_20261224:
   scope: 提示词调用策略。按用户要求去掉先保存草稿再点击发布和二次确认的流程；点击一次“保存设置”即保存并自动发布，成功提示“设置已保存”。
   status: deployed
