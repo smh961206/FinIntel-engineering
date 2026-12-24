@@ -1825,8 +1825,8 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
   expect(screen.getByRole("button", { name: "时间轴" })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "总结" }));
   rerender(<LiveWorkbench {...props} segments={[first]} />);
-  await user.click(panel.getByRole("button", { name: "查看逐字稿" }));
-  expect(screen.getByRole("region", { name: "逐字稿" })).toBeVisible();
+  expect(panel.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
+  expect(panel.queryByRole("button")).toBeNull();
 });
 
 it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离", async () => {

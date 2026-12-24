@@ -1059,15 +1059,11 @@ export function LiveWorkbench({
                   <div className="px-4 pt-1 sm:px-6">
                     <TextSkeleton label="正在读取整场总结" />
                   </div>
-                ) : !summary &&
-                  !failures?.summary &&
-                  session.analysis_progress &&
-                  session.analysis_progress.summary_state !== "NONE" ? (
+                ) : !summary && !failures?.summary && session.analysis_progress ? (
                   <SummaryStatus
                     progress={session.analysis_progress}
                     sessionId={session.id}
-                    open={() => switchPanel("逐字稿")}
-                    openTimeline={() => switchPanel("时间轴")}
+                    openTimeline={topics.length > 0 ? () => switchPanel("时间轴") : undefined}
                   />
                 ) : !summary ? (
                   failures?.summary ? null : (
@@ -1079,10 +1075,6 @@ export function LiveWorkbench({
                       {topics.length > 0 ? (
                         <Button size="compact" onClick={() => switchPanel("时间轴")}>
                           查看时间轴 <ArrowRight aria-hidden />
-                        </Button>
-                      ) : lines.length > 0 ? (
-                        <Button size="compact" onClick={() => switchPanel("逐字稿")}>
-                          查看逐字稿 <ArrowRight aria-hidden />
                         </Button>
                       ) : null}
                     </ReadingPlaceholder>

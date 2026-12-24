@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, FileText } from "lucide-react";
 
 import type { ApiSchemas } from "../../api/client";
 import { InlineLoading, Spinner } from "../../components/ui/skeleton";
@@ -39,59 +39,43 @@ export function SummaryUpdate({ state }: { state: Progress["summary_state"] | un
 
 export function SummaryStatus({
   progress,
-  open,
   openTimeline,
   sessionId,
 }: {
   progress: Progress;
-  open: () => void;
   openTimeline?: () => void;
   sessionId?: string;
 }) {
   const failed = progress.summary_state === "FAILED";
   const loading = summaryInProgress(progress.summary_state);
   const animated = loading || progress.summary_state === "READY";
-  const marked = animated || failed;
+  const showTimeline = Boolean(openTimeline) && (loading || failed);
   return (
-    <div className="flex min-h-full px-4 py-6 sm:px-6">
-      <div className="w-full max-w-xl">
-        <div role={failed ? "alert" : "status"} className="flex items-start gap-2.5">
+    <div className="flex min-h-full flex-col items-center justify-center px-4 py-6 text-center">
+      <div role={failed ? "alert" : "status"} className="flex flex-col items-center">
+        <div className="flex items-center justify-center gap-2">
           {animated ? (
-            <Spinner className="mt-1 size-4 text-accent" />
+            <Spinner className="size-4 text-accent" />
           ) : failed ? (
-            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          ) : null}
-          <div className="min-w-0 flex-1">
-            <h3
-              className={cn(
-                "text-sm font-semibold leading-6",
-                failed ? "text-warning" : "text-ink",
-              )}
-            >
-              {titles[progress.summary_state]}
-            </h3>
-            <p className="mt-0.5 text-sm leading-6 text-secondary">{progress.summary_message}</p>
-          </div>
-        </div>
-        <div
-          className={cn(
-            "mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1",
-            marked && "pl-[1.625rem]",
+            <CircleAlert aria-hidden className="size-4 shrink-0 text-warning" />
+          ) : (
+            <FileText aria-hidden className="size-4 shrink-0 text-muted" strokeWidth={1.8} />
           )}
-        >
-          <Button
-            size="compact"
-            variant="ghost"
-            className="px-0 text-accent hover:bg-transparent hover:text-accent-hover hover:underline"
-            onClick={open}
+          <h3
+            className={cn("text-sm font-semibold leading-6", failed ? "text-warning" : "text-ink")}
           >
-            查看逐字稿
-          </Button>
-          {loading && openTimeline && (
+            {titles[progress.summary_state]}
+          </h3>
+        </div>
+        <p className="mt-1 max-w-md text-sm leading-6 text-secondary">{progress.summary_message}</p>
+      </div>
+      {(showTimeline || progress.task_id) && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          {showTimeline && (
             <Button
               size="compact"
               variant="ghost"
-              className="px-0 hover:bg-transparent hover:text-ink hover:underline"
+              className="px-0 text-accent hover:bg-transparent hover:text-accent-hover hover:underline"
               onClick={openTimeline}
             >
               查看时间轴
@@ -102,7 +86,12 @@ export function SummaryStatus({
               asChild
               size="compact"
               variant="ghost"
-              className="px-0 hover:bg-transparent hover:text-ink hover:underline"
+              className={cn(
+                "px-0 hover:bg-transparent hover:underline",
+                showTimeline
+                  ? "text-secondary hover:text-ink"
+                  : "text-accent hover:text-accent-hover",
+              )}
             >
               <a
                 href={
@@ -116,7 +105,7 @@ export function SummaryStatus({
             </Button>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

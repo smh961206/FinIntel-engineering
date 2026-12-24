@@ -15,13 +15,14 @@ const progress: ApiSchemas["LiveAnalysisProgress"] = {
   summary_message: "总结输出达到上限",
   task_id: "3fc1a950-5308-44b0-a9f2-e98a4189c411",
 };
-it("区分总结任务失败与等待，提供真实任务链接和回看入口", async () => {
-  const open = vi.fn();
-  const { rerender } = render(<SummaryStatus progress={progress} open={open} />);
+it("区分总结任务失败与等待，只按状态提供真实任务链接和时间轴入口", async () => {
+  const openTimeline = vi.fn();
+  const { rerender } = render(<SummaryStatus progress={progress} openTimeline={openTimeline} />);
   expect(screen.getByRole("alert")).toHaveTextContent("总结输出达到上限");
   expect(screen.getByRole("link")).toHaveAttribute("href", "/tasks/" + String(progress.task_id));
-  await userEvent.setup().click(screen.getByRole("button", { name: "查看逐字稿" }));
-  expect(open).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: "查看时间轴" }));
+  expect(openTimeline).toHaveBeenCalledOnce();
   rerender(
     <SummaryStatus
       progress={{
@@ -30,11 +31,12 @@ it("区分总结任务失败与等待，提供真实任务链接和回看入口"
         summary_message: "等待预算",
         task_id: null,
       }}
-      open={open}
+      openTimeline={openTimeline}
     />,
   );
   expect(screen.getByRole("status")).toHaveTextContent("等待预算");
   expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByRole("button", { name: "查看时间轴" })).toBeVisible();
 });
 
 it("关场后补读任务状态，录制诊断不再展示覆盖率", async () => {
@@ -67,9 +69,7 @@ it("关场后补读任务状态，录制诊断不再展示覆盖率", async () =
 it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE", "UNAVAILABLE"] as const)(
   "总结状态 %s 仅在等待、生成或读取时显示动画",
   (summary_state) => {
-    const { container } = render(
-      <SummaryStatus progress={{ ...progress, summary_state }} open={vi.fn()} />,
-    );
+    const { container } = render(<SummaryStatus progress={{ ...progress, summary_state }} />);
     expect(!!container.querySelector("svg.motion-safe\\:animate-spin")).toBe(
       ["WAITING", "PROCESSING", "READY"].includes(summary_state),
     );
@@ -85,7 +85,6 @@ it("没有可用逐字稿时显示确定原因，不保留生成动画或任务�
         summary_message: "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。",
         task_id: null,
       }}
-      open={vi.fn()}
     />,
   );
 
@@ -94,8 +93,7 @@ it("没有可用逐字稿时显示确定原因，不保留生成动画或任务�
   expect(screen.queryByRole("link")).toBeNull();
 });
 
-it("等待或生成总结时只显示简短状态，可直接切换时间轴和逐字稿", async () => {
-  const open = vi.fn();
+it("等待或生成总结时居中显示简短状态，只提供时间轴入口", async () => {
   const openTimeline = vi.fn();
   const { container } = render(
     <SummaryStatus
@@ -105,7 +103,6 @@ it("等待或生成总结时只显示简短状态，可直接切换时间轴和�
         summary_message: "等待尾段处理",
         task_id: null,
       }}
-      open={open}
       openTimeline={openTimeline}
     />,
   );
@@ -115,10 +112,29 @@ it("等待或生成总结时只显示简短状态，可直接切换时间轴和�
   expect(screen.getByRole("status")).not.toHaveTextContent("正式总结需要一些时间");
   expect(container.querySelector("svg.motion-safe\\:animate-spin")).not.toBeNull();
   const user = userEvent.setup();
-  expect(screen.getByRole("button", { name: "查看逐字稿" })).toHaveClass("text-accent");
-  expect(screen.getByRole("button", { name: "查看时间轴" })).toHaveClass("text-secondary");
+  expect(screen.getByRole("status").parentElement).toHaveClass("items-center", "justify-center");
+  expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
+  expect(screen.getByRole("button", { name: "查看时间轴" })).toHaveClass("text-accent");
   await user.click(screen.getByRole("button", { name: "查看时间轴" }));
-  await user.click(screen.getByRole("button", { name: "查看逐字稿" }));
   expect(openTimeline).toHaveBeenCalledOnce();
-  expect(open).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["WAITING", true],
+  ["PROCESSING", true],
+  ["FAILED", true],
+  ["READY", false],
+  ["CANCELLED", false],
+  ["UNAVAILABLE", false],
+] as const)("状态 %s 按是否可处理决定是否显示时间轴按钮", (state, timeline) => {
+  render(
+    <SummaryStatus
+      progress={{ ...progress, summary_state: state, task_id: progress.task_id }}
+      openTimeline={vi.fn()}
+    />,
+  );
+
+  expect(screen.queryByRole("button", { name: "查看时间轴" }) !== null).toBe(timeline);
+  expect(screen.getByRole("link", { name: "查看任务详情" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
 });

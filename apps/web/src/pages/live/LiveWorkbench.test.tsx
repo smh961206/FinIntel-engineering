@@ -2100,7 +2100,7 @@ it("正式总结生成期间显示加载引导，发布后自动由正式稿替�
   expect(screen.getByRole("heading", { name: "正在生成下播整场总结" })).toBeVisible();
   expect(screen.queryByText(/可以先查看已发布的实时主题时间轴/)).toBeNull();
   expect(screen.getByRole("button", { name: "查看时间轴" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "查看逐字稿" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
 
   view.rerender(
     page({
