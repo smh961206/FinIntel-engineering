@@ -235,11 +235,10 @@ async def build_spec(
                 or meta.get("code") != source_code
             ):
                 raise ValueError("不接受非正式分析样本")
-            if source_code == "PT-010":
+            if source_code == "PT-010" and body.task_code == "PT-010":
                 if meta.get("edition") not in ("综述", "补充", "详述"):
                     raise ValueError("请选择分阶段整场总结样本")
-                if body.task_code == "PT-010":
-                    phase = meta["edition"]
+                phase = meta["edition"]
             live = await db.get(LiveSession, UUID(meta["session_id"]))
             if (
                 not live
