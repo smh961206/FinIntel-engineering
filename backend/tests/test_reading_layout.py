@@ -7,6 +7,7 @@ from finintel.transcription.reading_layout import (
     SourceLine,
     candidates,
     compile_selection,
+    complete_sentence_offsets,
     fixture_selection,
     input_digest,
 )
@@ -74,3 +75,24 @@ def test_unicode_and_numeric_boundaries_and_snapshot_change() -> None:
         update={"text": "😀涨3.6%。下一个话题。", "corrected_version_id": uuid4()}
     )
     assert input_digest((original,)) != input_digest((changed,))
+
+
+def test_clause_and_fragment_cannot_end_a_complete_sentence() -> None:
+    original = line(0, "但是对于我个人而言，我比较注重宽基。")
+    options = candidates((original,), 0)
+    clause = next(option for option in options if option.kind == "clause")
+    terminal = next(option for option in options if option.kind == "terminal")
+
+    assert complete_sentence_offsets(options) == {original.id: {terminal.offset}}
+    with pytest.raises(ValueError, match="句末标点或不可跨越"):
+        compile_selection(
+            options,
+            BoundarySelection(sentence_end_refs=[clause.boundary_ref], paragraph_end_refs=[]),
+        )
+    assert compile_selection(
+        options,
+        BoundarySelection(
+            sentence_end_refs=[terminal.boundary_ref],
+            paragraph_end_refs=[terminal.boundary_ref],
+        ),
+    )[str(original.id)]["paragraph_ends"] == [terminal.offset]

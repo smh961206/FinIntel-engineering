@@ -588,6 +588,20 @@ def _validate_reading_layout(
     sentence = selected.get("sentence_end_refs")
     paragraph = selected.get("paragraph_end_refs")
     if sentence is not None and paragraph is not None:
+        allowed = {
+            ref
+            for item in candidates
+            if item.get("kind") == "terminal" or item.get("required") is True
+            if isinstance((ref := item.get("boundary_ref")), str)
+        }
+        if not sentence <= allowed:
+            issues.append(
+                ValidationIssue(
+                    "complete_sentence_boundary",
+                    "sentence_end_refs",
+                    "完整句子只能在句末标点或不可跨越的中断边界结束",
+                )
+            )
         if not paragraph <= sentence:
             issues.append(
                 ValidationIssue(

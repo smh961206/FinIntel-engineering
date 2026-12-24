@@ -333,6 +333,13 @@ def validate_domain(template: str, envelope: PromptEnvelope, output: dict[str, A
                 raise ValueError("重复或未知语义断点")
             if chosen != sorted(chosen, key=refs.index):
                 raise ValueError("断点顺序错误")
+        allowed = {
+            item["boundary_ref"]
+            for item in options
+            if item.get("kind") == "terminal" or item.get("required") is True
+        }
+        if not set(sentences) <= allowed:
+            raise ValueError("句子只能在句末标点或不可跨越的中断边界结束")
         if not set(paragraphs) <= set(sentences):
             raise ValueError("段落必须结束于完整句子")
         if not {item["boundary_ref"] for item in options if item["required"]} <= set(paragraphs):

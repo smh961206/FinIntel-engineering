@@ -29,6 +29,8 @@ from finintel.transcription.reading_layout import (
     WINDOW_SIZE,
     ReadingBreaks,
     SourceLine,
+    candidates,
+    complete_sentence_offsets,
     document_id,
     input_digest,
 )
@@ -236,6 +238,7 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                 annotations = layout.payload.get("annotations")
                 if not isinstance(annotations, dict):
                     continue
+                allowed = complete_sentence_offsets(candidates(snapshot, window))
                 raw_breaks = annotations.get(str(line.id))
                 if not isinstance(raw_breaks, dict):
                     continue
@@ -248,6 +251,11 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                         }
                     )
                     if any(offset > len(line.text) for offset in breaks.sentence_ends):
+                        continue
+                    # 旧提示词曾把逗号后的半句选为句末和段末。历史版本不改写，
+                    # 但读取时只有宿主可证明的完整句界才能影响排版。
+                    safe = allowed.get(line.id, set())
+                    if any(offset not in safe for offset in breaks.sentence_ends):
                         continue
                 except ValidationError:
                     continue

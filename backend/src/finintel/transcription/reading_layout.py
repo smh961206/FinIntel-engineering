@@ -83,6 +83,19 @@ def adjacent(left: SourceLine, right: SourceLine) -> bool:
     )
 
 
+def complete_sentence_end(candidate: Candidate) -> bool:
+    """只有真实句末或不可跨越的中断边界能结束完整句子。"""
+    return candidate.required or candidate.kind == "terminal"
+
+
+def complete_sentence_offsets(options: tuple[Candidate, ...]) -> dict[UUID, set[int]]:
+    allowed: dict[UUID, set[int]] = {}
+    for candidate in options:
+        if complete_sentence_end(candidate):
+            allowed.setdefault(candidate.segment_id, set()).add(candidate.offset)
+    return allowed
+
+
 def candidates(lines: tuple[SourceLine, ...], window: int) -> tuple[Candidate, ...]:
     result = []
     for index, line in enumerate(lines):
@@ -127,6 +140,9 @@ def compile_selection(
             raise ValueError("模型返回未知或重复断点")
         if chosen != sorted(chosen, key=refs.__getitem__):
             raise ValueError("模型返回断点顺序错误")
+    allowed = {candidate.boundary_ref for candidate in options if complete_sentence_end(candidate)}
+    if any(ref not in allowed for ref in sentence):
+        raise ValueError("句子只能在句末标点或不可跨越的中断边界结束")
     if not set(paragraph) <= set(sentence):
         raise ValueError("段落必须结束在完整句子处")
     required = {candidate.boundary_ref for candidate in options if candidate.required}

@@ -65,7 +65,7 @@ def test_term_proposal_examples(case_id: str) -> None:
     assert len(result["uncertain_terms"]) == (1 if case_id == "E32" else 0)
 
 
-@pytest.mark.parametrize("case_id", ["E33", "E34", "E35"])
+@pytest.mark.parametrize("case_id", ["E33", "E34", "E35", "E38"])
 def test_reading_boundary_examples(case_id: str) -> None:
     sample = case(case_id)
     context = sample["context"]
@@ -86,7 +86,7 @@ def test_reading_boundary_examples(case_id: str) -> None:
     if sample["expected"] != "valid":
         with pytest.raises(ValueError, match=sample["expected"]):
             check_output(sample, envelope)
-        with pytest.raises(ValueError, match="中断"):
+        with pytest.raises(ValueError, match=sample["expected"] if case_id == "E38" else "中断"):
             compile_selection(options, selection)
         return
     check_output(sample, envelope)

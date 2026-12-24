@@ -438,7 +438,7 @@ templates:
 - code: PT-026
   integration: pilot
   name: 语义分段
-  version: 1.0.1
+  version: 1.0.2
   path: prompts/tasks/pt-026.md
   required_payload_keys:
   - segments

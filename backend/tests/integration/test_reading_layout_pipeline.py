@@ -34,7 +34,7 @@ from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import mount_documents
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
-from finintel.transcription.reading_layout import BoundarySelection
+from finintel.transcription.reading_layout import BoundarySelection, document_id
 from finintel.transcription.reading_layout_jobs import enqueue_reading_layout
 
 pytestmark = [
@@ -280,6 +280,38 @@ async def _pipeline(real: bool, review: bool = False) -> None:
             assert second["reading_breaks"]["simulated"] is not real
             assert calls == (["/chat/completions"] if real else [])
             assert second["start_ms"] == 30000
+            async with db.session() as session, session.begin():
+                layout = await session.get(Document, document_id(content, 1, 0))
+                assert layout is not None
+                assert layout.current_version_id is not None
+                prior = await session.get(DocumentVersion, layout.current_version_id)
+                assert prior is not None
+                invalid = DocumentVersion(
+                    id=uuid4(),
+                    document_id=layout.id,
+                    revision=prior.revision + 1,
+                    parent_version_id=prior.id,
+                    origin=prior.origin,
+                    body="",
+                    payload={
+                        "simulated": prior.payload["simulated"],
+                        "annotations": {
+                            str(source_ids[0]): {
+                                "sentence_ends": [7],
+                                "paragraph_ends": [],
+                            }
+                        },
+                        "prompt_version_ids": prior.payload["prompt_version_ids"],
+                    },
+                    schema_version="transcript-reading.v1",
+                    input_hash=prior.input_hash,
+                )
+                session.add(invalid)
+                await session.flush()
+                layout.current_version_id = invalid.id
+            assert all(
+                row["reading_breaks"] is None for row in (await client.get(url)).json()["items"]
+            )
             async with db.session() as session, session.begin():
                 updated_source = await session.get(TranscriptSegment, source_ids[1])
                 assert updated_source is not None

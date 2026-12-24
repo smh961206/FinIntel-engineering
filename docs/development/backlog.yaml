@@ -447,7 +447,7 @@ tasks:
   priority: P0
   title: 实时增量时间轴与工作台
   live_pipeline: ADR-168 第一阶段接续同场校对、语义分段和逐字稿刷新，第二阶段交付增量主题及回查，第三阶段联调 M1-07。
-  semantic_transcript: ADR-155，PT-026 语义段落、完整句子及原始 ASR 分片级回放定位；正式 Flash 试用需场次与预算授权。
+  semantic_transcript: ADR-155、ADR-283，PT-026 语义段落、完整句子及原始 ASR 分片级回放定位；只有句末标点或不可跨越缺口能结束完整句子，正式 Flash 试用需场次与预算授权。
   depends_on:
   - M1-03
   - M0-05
