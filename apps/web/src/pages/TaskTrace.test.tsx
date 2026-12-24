@@ -45,9 +45,13 @@ const call = {
   pages: null,
 };
 
-async function setup() {
+type TestTaskOverrides = Partial<Omit<typeof taskFixture, "context">> & {
+  context?: Partial<NonNullable<typeof taskFixture.context>>;
+};
+
+async function setup(overrides: TestTaskOverrides = {}) {
   server.use(
-    http.get(endpoint, () => HttpResponse.json({ ...taskFixture, state: "SUCCESS" })),
+    http.get(endpoint, () => HttpResponse.json({ ...taskFixture, state: "SUCCESS", ...overrides })),
     http.get(endpoint + "/attempts", () =>
       HttpResponse.json({ items: [], next_cursor: null, total_count: 0 }),
     ),
@@ -59,7 +63,7 @@ async function setup() {
   return user;
 }
 
-it("直接展示调用，区分尝试和未结金额，续页失败可重试并保留本页", async () => {
+it("调用先展示总数与账单，密集明细默认收起，未结金额保持可见且续页失败可重试", async () => {
   let fail = true;
   const requests: string[] = [];
   server.use(
@@ -91,16 +95,31 @@ it("直接展示调用，区分尝试和未结金额，续页失败可重试并�
       });
     }),
   );
-  const user = await setup();
+  const user = await setup({
+    context: {
+      bills: [
+        {
+          currency: "CNY",
+          amount: "0.170872",
+          estimated: false,
+          pending: true,
+          unknown: true,
+        },
+      ],
+    },
+  });
+  const callsSection = within(await screen.findByRole("region", { name: "调用明细" }));
   expect(await screen.findByText("共 11 条调用记录")).toBeVisible();
+  expect(callsSection.getByText(/^账单/)).toHaveTextContent("¥0.170872 · 待结算 · 待对账");
   await waitFor(() =>
     expect(new Set(requests)).toEqual(new Set(["timeline", "calls", "relations", "versions"])),
   );
-  const callsSection = within(screen.getByRole("region", { name: "调用明细" }));
   expect(screen.getByText("第 2 次尝试 · 本页 1 次供应商调用")).toBeVisible();
   expect(screen.getAllByText("fixture 调用 · 1 条记录")).toHaveLength(2);
-  expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
+  expect(screen.queryByText("输入 24 Token · 输出 3 Token")).not.toBeInTheDocument();
   expect(screen.getByText("待对账")).toBeVisible();
+  await user.click(callsSection.getByRole("button", { name: "展开fixture 调用 1 条记录明细" }));
+  expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
   expect(screen.queryByText(/调用 #00000000/)).toBeNull();
   const technical = screen.getAllByRole("button", {
     name: /查看调用 #00000000 技术标识/,
@@ -113,6 +132,7 @@ it("直接展示调用，区分尝试和未结金额，续页失败可重试并�
   expect(screen.getByText("¥0.00000001")).toBeVisible();
   fail = false;
   await user.click(callsSection.getByRole("button", { name: "重试加载" }));
+  await user.click(callsSection.getByRole("button", { name: "展开fixture 调用 1 条记录明细" }));
   expect(await screen.findByText("¥2.30（含估算）")).toBeVisible();
   expect(screen.getByText(/30 秒音频/)).toBeVisible();
   expect(requests).toContain("calls");
@@ -249,6 +269,9 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
   );
   const user = await setup();
   expect(screen.getByRole("region", { name: "关联任务" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "上游来源" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "下游影响" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "重跑关系" })).toBeVisible();
   for (const label of ["来源校对", "下游", "原任务", "重跑任务"]) {
     expect(await screen.findByRole("link", { name: new RegExp(label) })).toHaveAttribute(
       "href",
@@ -310,7 +333,7 @@ it("未接入的接口明确显示失败，成功重试后才显示空状态", a
   expect(await screen.findByText(/暂无可见的直接依赖/)).toBeVisible();
 });
 
-it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不补零", async () => {
+it("无尝试记录仍直接展示入队、重试和完成步骤，未知耗时不补零", async () => {
   let reads = 0;
   server.use(
     http.get(endpoint + "/trace", ({ request }) => {
@@ -337,7 +360,6 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
     }),
   );
   await setup();
-  const user = userEvent.setup();
   const list = await screen.findByRole("list", { name: "任务阶段" });
   expect(list).toBeVisible();
   expect(reads).toBe(1);
@@ -353,8 +375,8 @@ it("无尝试记录仍可按需追溯入队、重试和完成，未知耗时不�
   ];
   expect(rows).toHaveLength(labels.length);
   labels.forEach((label, i) => expect(rows[i]).toContain(label));
-  await user.click(screen.getByText("7 个节点"));
-  expect(list).not.toBeVisible();
+  expect(screen.queryByRole("button", { name: /执行步骤/ })).not.toBeInTheDocument();
+  expect(list).toBeVisible();
 });
 
 it("时间线读取失败可以单独重试，不重新执行任务", async () => {

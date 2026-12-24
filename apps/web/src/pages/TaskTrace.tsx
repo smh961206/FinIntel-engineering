@@ -311,7 +311,101 @@ function RunRow({ run }: { run: ApiSchemas["TaskRun"] }) {
   );
 }
 
-function AttemptCalls({ calls, paged }: { calls: ApiSchemas["TaskCall"][]; paged: boolean }) {
+function CallSummary({ total, bill }: { total: number; bill?: string | undefined }) {
+  return (
+    <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control bg-surface-muted/45 px-3 py-2">
+      <span className="font-medium text-ink">共 {total} 条调用记录</span>
+      {bill && (
+        <span>
+          账单 <span className="font-medium text-ink">{bill}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function CallGroup({
+  label,
+  items,
+  dense,
+}: {
+  label: string;
+  items: ApiSchemas["TaskCall"][];
+  dense: boolean;
+}) {
+  const attention = items.filter((call) => call.state !== "settled");
+  const settled = items.filter((call) => call.state === "settled");
+  const collapsible = dense && settled.length > 0;
+  const [open, setOpen] = useState(!collapsible);
+  const visible = collapsible && !open ? attention : items;
+  const labelText = (
+    <span className="min-w-0 flex-1">
+      {label} · {items.length} 条记录
+      {attention.length > 0 && (
+        <span className="ml-2 inline-block whitespace-nowrap font-normal text-warning">
+          含待核对费用
+        </span>
+      )}
+    </span>
+  );
+  return (
+    <section className="pt-2">
+      {collapsible ? (
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-2 rounded-control px-3 py-1.5 text-left text-[11px] font-medium text-secondary transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-accent"
+          aria-expanded={open}
+          aria-label={
+            open
+              ? `收起${label} ${items.length} 条记录明细`
+              : attention.length > 0
+                ? `展开其余 ${settled.length} 条${label}记录明细`
+                : `展开${label} ${items.length} 条记录明细`
+          }
+          onClick={() => setOpen((value) => !value)}
+        >
+          {labelText}
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-normal text-muted">
+            {open
+              ? "收起"
+              : attention.length > 0
+                ? `展开其余 ${settled.length} 条`
+                : `展开 ${items.length} 条`}
+            <ChevronDown
+              aria-hidden
+              className={
+                open ? "size-3.5 rotate-180 transition-transform" : "size-3.5 transition-transform"
+              }
+            />
+          </span>
+        </button>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2 rounded-control px-3 py-1.5 text-[11px] font-medium text-secondary">
+          {labelText}
+        </div>
+      )}
+      {visible.length > 0 && (
+        <ul className="divide-y divide-border">
+          {visible.map((call) => (
+            <li key={call.id} className="min-w-0 space-y-1 px-1 py-3">
+              <CallRow call={call} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AttemptCalls({
+  calls,
+  total,
+  paged,
+}: {
+  calls: ApiSchemas["TaskCall"][];
+  total: number;
+  paged: boolean;
+}) {
   const groups = new Map<number, ApiSchemas["TaskCall"][]>();
   for (const call of calls) {
     const rows = groups.get(call.attempt_no) ?? [];
@@ -353,18 +447,12 @@ function AttemptCalls({ calls, paged }: { calls: ApiSchemas["TaskCall"][]; paged
                 ? `${providerLabel(items[0]?.provider ?? "")} 调用`
                 : "其他服务调用";
           return (
-            <div key={key} className="pt-2">
-              <h5 className="px-3 pb-1 text-[11px] font-medium text-secondary">
-                {label} · {items.length} 条记录
-              </h5>
-              <ul className="divide-y divide-border">
-                {items.map((call) => (
-                  <li key={call.id} className="min-w-0 space-y-1 px-1 py-3">
-                    <CallRow call={call} />
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <CallGroup
+              key={key}
+              label={label}
+              items={items}
+              dense={total > 3 || total > calls.length}
+            />
           );
         })}
       </section>
@@ -376,6 +464,64 @@ function providerLabel(provider: string) {
   const normalized = provider.trim().toLowerCase();
   if (normalized === "deepseek") return "DeepSeek";
   return provider.trim() || "模型服务";
+}
+
+const relationGroups = [
+  { key: "upstream", title: "上游来源", relations: ["upstream"] },
+  { key: "downstream", title: "下游影响", relations: ["downstream"] },
+  { key: "rerun", title: "重跑关系", relations: ["original", "rerun"] },
+] as const;
+
+function RelationGroups({ items }: { items: ApiSchemas["TaskRelation"][] }) {
+  return (
+    <div className="space-y-3">
+      {relationGroups.map((group) => {
+        const rows = items.filter((item) =>
+          group.relations.some((relation) => relation === item.relation),
+        );
+        if (!rows.length) return null;
+        return (
+          <section key={group.key} aria-label={group.title}>
+            <h4 className="pb-1 text-[11px] font-medium text-secondary">{group.title}</h4>
+            <ul className="divide-y divide-border">
+              {rows.map((item) => (
+                <li key={item.relation + item.id} className="min-w-0 py-2 first:pt-0">
+                  <Link
+                    className="flex items-center gap-2 hover:text-accent"
+                    to={"/tasks/" + item.id}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium text-ink">
+                        {item.business_role
+                          ? businessRoles[item.business_role]
+                          : directions[item.relation]}{" "}
+                        · {taskTitle(item.kind, item.stage)}
+                      </span>
+                      <span title={item.id}>#{item.id.slice(0, 8)}</span>
+                    </span>
+                    <TaskStatusBadge state={item.state} />
+                    <ChevronRight className="size-4 shrink-0" aria-hidden />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function RunList({ runs }: { runs: ApiSchemas["TaskRun"][] }) {
+  return (
+    <ul className="divide-y divide-border">
+      {runs.map((run) => (
+        <li key={run.id + String(run.attempt_no)} className="min-w-0 space-y-1 py-3 first:pt-0">
+          <RunRow run={run} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"][] }) {
@@ -429,7 +575,7 @@ function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"]
   );
 }
 
-type TraceProps = { id: string } & (
+type TraceProps = { id: string; bill?: string | undefined } & (
   { section: "timeline"; phase: string } | { section: Exclude<TraceSection, "timeline"> }
 );
 
@@ -465,71 +611,38 @@ export function TaskTraceContent(props: TraceProps) {
       {current && (
         <div className="min-w-0 break-words text-xs leading-5 tabular-nums text-secondary">
           {section === "timeline" ? (
-            <details open className="group/timeline space-y-2">
-              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-control border border-border px-3 py-2 text-accent transition-colors hover:bg-surface-muted focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
-                <span className="font-medium">执行步骤</span>
-                <span className="ml-auto text-muted">
-                  {current.total_count ? `${current.total_count} 个节点` : empty}
-                </span>
-                <ChevronDown
-                  aria-hidden
-                  className="size-4 shrink-0 text-muted transition-transform group-open/timeline:rotate-180"
-                />
-              </summary>
-              {current.total_count > 0 && (
-                <>
-                  <ExecutionTimeline points={current.items.filter((item) => "point_id" in item)} />
-                  <Pagination flush {...pagination.controls} />
-                </>
-              )}
-            </details>
+            current.total_count > 0 ? (
+              <>
+                <ExecutionTimeline points={current.items.filter((item) => "point_id" in item)} />
+                <Pagination flush {...pagination.controls} />
+              </>
+            ) : (
+              <p>{empty}</p>
+            )
           ) : (
             <>
-              <p className="pb-2">
-                {current.total_count
-                  ? "共 " +
-                    String(current.total_count) +
-                    (section === "calls" ? " 条调用记录" : " 条记录")
-                  : empty}
-              </p>
               {section === "calls" ? (
-                <AttemptCalls
-                  key={pagination.page}
-                  calls={current.items.filter((item) => "run_id" in item)}
-                  paged={current.total_count > tracePageSize}
-                />
+                current.total_count > 0 ? (
+                  <>
+                    <CallSummary total={current.total_count} bill={props.bill} />
+                    <AttemptCalls
+                      key={pagination.page}
+                      calls={current.items.filter((item) => "run_id" in item)}
+                      total={current.total_count}
+                      paged={current.total_count > tracePageSize}
+                    />
+                  </>
+                ) : (
+                  <p>{empty}</p>
+                )
+              ) : current.total_count > 0 ? (
+                section === "relations" ? (
+                  <RelationGroups items={current.items.filter((item) => "relation" in item)} />
+                ) : (
+                  <RunList runs={current.items.filter((item) => "prompts" in item)} />
+                )
               ) : (
-                <ul className="divide-y divide-border">
-                  {current.items
-                    .filter((item) => "relation" in item || "prompts" in item)
-                    .map((item) => (
-                      <li
-                        key={"relation" in item ? item.relation + item.id : item.id}
-                        className="min-w-0 space-y-1 py-3 first:pt-0"
-                      >
-                        {"relation" in item ? (
-                          <Link
-                            className="flex items-center gap-2 hover:text-accent"
-                            to={"/tasks/" + item.id}
-                          >
-                            <span className="min-w-0 flex-1">
-                              <span className="block font-medium text-ink">
-                                {item.business_role
-                                  ? businessRoles[item.business_role]
-                                  : directions[item.relation]}{" "}
-                                · {taskTitle(item.kind, item.stage)}
-                              </span>
-                              <span title={item.id}>#{item.id.slice(0, 8)}</span>
-                            </span>
-                            <TaskStatusBadge state={item.state} />
-                            <ChevronRight className="size-4 shrink-0" aria-hidden />
-                          </Link>
-                        ) : (
-                          <RunRow run={item} />
-                        )}
-                      </li>
-                    ))}
-                </ul>
+                <p>{empty}</p>
               )}
             </>
           )}

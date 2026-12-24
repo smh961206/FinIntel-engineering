@@ -127,7 +127,13 @@ def verify(browser, width, height):
                        provider="fixture", service="chat", tool=None, model_id=model,
                        model_version=None, input_tokens=None, output_tokens=None,
                        pages=None, audio_seconds=None, state="unknown", currency="CNY",
-                       estimated=False, amount=None)],
+                       estimated=False, amount=None),
+                  *[dict(id=f"0000000{index}-1111-4000-8000-000000000901",
+                         run_id=live, attempt_no=1, created_at=item["updated_at"],
+                         provider="fixture", service="asr", tool=None, model_id=None,
+                         model_version=None, input_tokens=0, output_tokens=0,
+                         pages=0, audio_seconds="4.44", state="settled", currency="CNY",
+                         estimated=False, amount="0.00000000") for index in range(1, 5)]],
         "relations": [dict(id=version, relation="upstream", kind="live_segment.asr", state="SUCCESS")],
         "versions": [dict(id=live, attempt_no=1, created_at=item["updated_at"], scene="PT-025",
                           provider="fixture", model_id=model, model_versions=["model-v3"],
@@ -238,8 +244,8 @@ def verify(browser, width, height):
     assert drawer_box["height"] >= viewport["height"] - 1
     assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     expect(drawer.get_by_role("tablist")).to_have_count(0)
-    expect(drawer.locator("details")).to_have_count(1)
-    expect(drawer.locator("h3")).to_have_text(["关联任务", "执行过程", "调用信息"])
+    expect(drawer.locator("details")).to_have_count(0)
+    expect(drawer.locator("h3")).to_have_text(["执行过程", "调用信息", "关联任务"])
     for title in ("执行步骤", "调用明细", "模型与版本"):
         expect(drawer.get_by_role("heading", name=title, level=4)).to_have_class("sr-only")
     if len(sys.argv) > 1:
@@ -251,11 +257,18 @@ def verify(browser, width, height):
     expect(phases.get_by_text("耗时 315 毫秒")).to_be_visible()
     expect(phases.get_by_text("第 1 次执行")).to_be_visible()
     expect(phases.get_by_text("时间未知")).to_be_visible()
-    drawer.get_by_text("3 个节点", exact=True).click()
-    expect(phases).to_be_hidden()
-    expect(drawer.get_by_text("共 2 条调用记录")).to_be_visible()
+    expect(drawer.get_by_text("3 个节点", exact=True)).to_have_count(0)
+    expect(drawer.get_by_text("共 6 条调用记录")).to_be_visible()
     expect(drawer.get_by_text("fixture 调用 · 2 条记录")).to_be_visible()
+    expect(drawer.get_by_text("输入 123 Token · 输出 42 Token")).to_have_count(0)
+    drawer.get_by_role("button", name="展开其余 1 条fixture 调用记录明细").click()
     expect(drawer.get_by_text("输入 123 Token · 输出 42 Token")).to_be_visible()
+    asr_group = drawer.get_by_role("button", name="展开音频转写 4 条记录明细")
+    expect(asr_group).to_be_visible()
+    expect(drawer.get_by_text("4.44 秒音频")).to_have_count(0)
+    asr_group.click()
+    expect(drawer.get_by_role("button", name="收起音频转写 4 条记录明细")).to_be_visible()
+    expect(drawer.get_by_text("4.44 秒音频")).to_have_count(4)
     technical = drawer.get_by_role("button", name="查看调用 #9faa5555 技术标识")
     expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_have_count(0)
     technical.click()
@@ -263,7 +276,8 @@ def verify(browser, width, height):
     expect(
         drawer.get_by_role("link", name="上游", exact=False)
     ).to_have_attribute("href", "/tasks/" + version)
-    expect(drawer.get_by_text("结果版本（1 个）", exact=True)).to_be_visible()
+    expect(drawer.get_by_role("region", name="上游来源")).to_contain_text("上游")
+    expect(drawer.get_by_text("结果版本（1 个）", exact=True)).to_have_count(0)
     expect(drawer.get_by_text("历史校对模板", exact=True)).to_have_count(0)
     drawer.get_by_role("button", name="查看冻结模板 PT-025 · V3", exact=True).click()
     expect(drawer.get_by_text("历史校对模板", exact=True)).to_be_visible()

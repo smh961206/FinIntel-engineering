@@ -534,10 +534,8 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   expect(screen.queryByText("任务版本")).toBeNull();
   await user.click(screen.getByText("更多详情"));
   const drawer = within(await screen.findByRole("dialog", { name: "更多详情" }));
-  expect(drawer.getByText("结果版本（1 个）")).toBeVisible();
-  expect(drawer.getByTitle(versionId)).toBeVisible();
-  await user.click(drawer.getByRole("button", { name: "复制结果版本 1 ID" }));
-  expect(await navigator.clipboard.readText()).toBe(versionId);
+  expect(drawer.queryByText("结果版本（1 个）")).not.toBeInTheDocument();
+  expect(drawer.queryByTitle(versionId)).not.toBeInTheDocument();
   expect(drawer.queryByText("任务版本")).not.toBeInTheDocument();
 });
 
@@ -689,7 +687,7 @@ it.each([
   expect(drawer.getByText("逐字稿校对 · 第 1 次尝试")).toBeVisible();
   expect(
     drawer.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
-  ).toEqual(["关联任务", "执行过程", "调用信息"]);
+  ).toEqual(["执行过程", "调用信息", "关联任务"]);
   for (const title of ["执行步骤", "调用明细", "模型与版本"])
     expect(drawer.getByRole("heading", { name: title, level: 4 })).toHaveClass("sr-only");
   expect(drawer.queryByText("技术详情")).not.toBeInTheDocument();

@@ -22,7 +22,6 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   Activity,
   FilePenLine,
-  Files,
   ChevronDown,
   CircleAlert,
   ExternalLink,
@@ -619,36 +618,6 @@ function TaskOutputs({ task }: { task: Task }) {
   );
 }
 
-function ResultVersions({ task }: { task: Task }) {
-  const versions = task.result_version_ids;
-  const versionPage = usePagination(
-    versions.map((id, index) => ({ id, index })),
-    "task.outputs.page",
-    task.id,
-    10,
-  );
-  if (!versions.length) return null;
-  return (
-    <section aria-label="结果版本" className="min-w-0 py-3">
-      <PanelHeading as="h4" icon={Files} className="text-xs text-secondary">
-        结果版本（{versions.length} 个）
-      </PanelHeading>
-      <ul className="mt-2 space-y-2">
-        {versionPage.items.map(({ id, index }) => (
-          <li
-            key={id}
-            className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-secondary"
-          >
-            <span>版本 {index + 1}</span>
-            <CopyableReference label={`结果版本 ${index + 1} ID`} value={id} />
-          </li>
-        ))}
-      </ul>
-      <Pagination sticky flush {...versionPage.controls} />
-    </section>
-  );
-}
-
 function DetailSection({
   icon: Icon,
   title,
@@ -710,9 +679,6 @@ export function TaskPanels({ task }: { task: Task }) {
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <DetailSection icon={GitFork} title="关联任务">
-            <TaskTraceContent id={task.id} section="relations" />
-          </DetailSection>
           <DetailSection icon={History} title="执行过程">
             <ExecutionHistory history={history} task={task} />
             <DetailGroup title="执行步骤">
@@ -726,14 +692,16 @@ export function TaskPanels({ task }: { task: Task }) {
           </DetailSection>
           <DetailSection icon={ReceiptText} title="调用信息">
             <DetailGroup title="调用明细">
-              <TaskTraceContent id={task.id} section="calls" />
+              <TaskTraceContent id={task.id} section="calls" bill={taskBill(task)} />
             </DetailGroup>
             <DetailGroup title="模型与版本">
               <div className="min-w-0 divide-y divide-border">
-                <ResultVersions task={task} />
                 <TaskTraceContent id={task.id} section="versions" />
               </div>
             </DetailGroup>
+          </DetailSection>
+          <DetailSection icon={GitFork} title="关联任务">
+            <TaskTraceContent id={task.id} section="relations" />
           </DetailSection>
         </DialogBody>
       </DialogContent>
