@@ -72,14 +72,26 @@ it("关场后补读任务状态，录制诊断不再展示覆盖率", async () =
 });
 
 it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE", "UNAVAILABLE"] as const)(
-  "总结状态 %s 使用占位图，且仅在等待、生成或读取时显示动效",
+  "总结状态 %s 仅在等待、生成或读取时显示加载转圈",
   (summary_state) => {
     const { container } = render(<SummaryStatus progress={{ ...progress, summary_state }} />);
-    expect(container.querySelector("[data-reading-placeholder]")).not.toBeNull();
-    expect(container.querySelector(".motion-safe\\:animate-pulse") !== null).toBe(
+    expect(container.querySelector("[data-reading-placeholder]")).toBeNull();
+    expect(container.querySelector("svg.motion-safe\\:animate-spin") !== null).toBe(
       ["WAITING", "PROCESSING", "READY"].includes(summary_state),
     );
-    expect(container.querySelector("svg.motion-safe\\:animate-spin")).toBeNull();
+    expect(container.querySelector("[data-summary-state-icon]") !== null).toBe(
+      !["WAITING", "PROCESSING", "READY"].includes(summary_state),
+    );
+  },
+);
+
+it.each(["FAILED", "CANCELLED", "UNAVAILABLE"] as const)(
+  "总结状态 %s 使用橙色错误提醒",
+  (summary_state) => {
+    render(<SummaryStatus progress={{ ...progress, summary_state }} />);
+
+    expect(screen.getByText(/下播整场总结|暂无可总结的逐字稿/)).toHaveClass("text-warning");
+    expect(document.querySelector("[data-summary-state-icon]")).toHaveClass("text-warning");
   },
 );
 
@@ -110,7 +122,7 @@ it("没有可用逐字稿时显示确定原因，不保留生成动画或任务�
   expect(screen.queryByRole("link")).toBeNull();
 });
 
-it("等待生成总结时按状态、描述、占位图和按钮四行排列", async () => {
+it("等待生成总结时只排列状态、描述和按钮，并显示加载转圈", async () => {
   const openTimeline = vi.fn();
   const { container } = render(
     <SummaryStatus
@@ -128,29 +140,36 @@ it("等待生成总结时按状态、描述、占位图和按钮四行排列", a
   expect(screen.getByRole("status")).toHaveTextContent("等待尾段处理");
   expect(screen.getByRole("status")).not.toHaveTextContent("正式总结需要一些时间");
   const status = screen.getByRole("status");
-  const icon = status.querySelector("[data-summary-icon]");
+  const icon = status.querySelector("svg.motion-safe\\:animate-spin");
   const description = status.querySelector("p");
-  const placeholder = status.querySelector("[data-reading-placeholder]");
   const action = screen.getByRole("button", { name: "查看时间轴" });
   expect(icon).not.toBeNull();
   expect(description).not.toBeNull();
-  expect(placeholder).not.toBeNull();
-  if (!icon || !description || !placeholder) throw Error("缺少总结状态四行结构");
+  if (!icon || !description) throw Error("缺少总结状态结构");
   expect(icon.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(
-    description.compareDocumentPosition(placeholder) & Node.DOCUMENT_POSITION_FOLLOWING,
+    description.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(
-    placeholder.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  expect(container.querySelector("[data-reading-placeholder]")).toBeNull();
   expect(container.querySelectorAll(".fi-skeleton")).toHaveLength(0);
-  expect(container.querySelector("svg.motion-safe\\:animate-spin")).toBeNull();
   const user = userEvent.setup();
   expect(status.parentElement).toHaveClass("items-center", "justify-center");
   expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
-  expect(action).toHaveClass("text-accent");
+  expect(action).toHaveClass("bg-accent");
   await user.click(action);
   expect(openTimeline).toHaveBeenCalledOnce();
+});
+
+it("同时提供时间轴和任务入口时一个主按钮、一个次按钮", () => {
+  render(
+    <SummaryStatus
+      progress={{ ...progress, summary_state: "WAITING", task_id: progress.task_id }}
+      openTimeline={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByRole("button", { name: "查看时间轴" })).toHaveClass("bg-accent");
+  expect(screen.getByRole("link", { name: "查看任务" })).toHaveClass("bg-surface", "text-ink");
 });
 
 it.each([
