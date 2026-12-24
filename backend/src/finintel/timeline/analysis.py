@@ -515,18 +515,21 @@ class AnalysisHandler:
             chapters: tuple[dict[str, Any], ...],
             prior_runs: tuple[str, ...],
         ) -> Plan:
-            step = edition.plan_edition(frozen, job, node, chapters, tasks, truncated)
+            step = edition.plan_edition(frozen, job, node, chapters, tasks, truncated, invalid)
+            output_job = step.pending.job
+            if step.local_fallback:
+                output_job = edition.assembly_fallback(output_job)
             return Plan(
-                step.pending.job,
+                output_job,
                 frozen.summary,
                 content,
                 frozen=frozen,
                 finals=tuple(finals),
                 base=base,
-                node=step.pending.node,
+                node=node if step.local_fallback else step.pending.node,
                 source_runs=prior_runs + step.runs,
                 chapters=chapters,
-                overview=step.overview,
+                overview=None if step.local_fallback else step.overview,
             )
 
         if summary_only:

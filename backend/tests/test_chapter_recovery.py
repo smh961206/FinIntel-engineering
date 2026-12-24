@@ -289,3 +289,109 @@ def test_reconciled_retry_waiting_chapter_also_uses_local_excerpt() -> None:
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
     assert not truncated
     assert invalid == {key}
+
+
+def test_settled_invalid_edition_is_not_blocked_as_terminal_failure() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="transcript_final_v1",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "page": 9, "edition": "综述"},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="FAILED",
+        control_reason="ANALYSIS_FAILED",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+    error = {"side_effect_state": "confirmed"}
+    db = AsyncMock()
+    db.execute.return_value = [
+        (task.id, "settled", {"finish_reason": "length"}, "reported", error),
+        (task.id, "settled", {"finish_reason": "stop"}, "reported", error),
+    ]
+
+    truncated, invalid = asyncio.run(settled_failures(db, [task]))
+
+    assert not truncated
+    assert invalid == {key}
+
+
+def test_reconciled_edition_response_uses_local_fallback() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="transcript_final_v1",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "page": 9, "edition": "综述"},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="FAILED",
+        control_reason="ANALYSIS_FAILED",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+    db = AsyncMock()
+    db.execute.return_value = [
+        (task.id, "settled", {}, "reconciled", {"side_effect_state": "unknown"})
+    ]
+
+    truncated, invalid = asyncio.run(settled_failures(db, [task]))
+
+    assert not truncated
+    assert invalid == {key}
+
+
+def test_settled_invalid_merge_uses_validated_children_without_resend() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="transcript_final_v1",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "page": 8, "branch": "merge"},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="FAILED",
+        control_reason="INVALID_ANALYSIS",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+
+    output = resolve_node(
+        Mock(spec=Coverage),
+        draft,
+        SummaryNode(
+            (),
+            {"timeline": [{"heading": "子主题", "summary": "已校验摘要", "anchor_refs": ["a"]}]},
+            False,
+        ),
+        {key: task},
+        set(),
+        [],
+        merged_input=True,
+        invalid={key},
+    )
+
+    assert isinstance(output, dict)
+    assert output["brief"] == "已校验摘要"
+    assert output["sections"][0]["anchor_refs"] == ["a"]
+    assert "未通过校验" in output["limitations"][-1]

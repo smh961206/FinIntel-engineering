@@ -57,23 +57,22 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
         .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
         .where(TaskAttempt.task_id.in_(candidates), UsageReservation.state != "released")
     )
-    chapters = {
+    summaries = {
         t.idempotency_key
         for t in tasks
         if (t.id in failed or t.id in waiting_unknown)
         and t.control_reason
         in ("ANALYSIS_FAILED", "INVALID_ANALYSIS", "unknown_external_side_effect")
         and t.kind == "live.summary"
-        and (spec := t.input_manifest.get("semantic_inputs", {})).get("code") == "PT-010"
-        and "edition" not in spec
+        and (t.input_manifest.get("semantic_inputs", {})).get("code") == "PT-010"
     }
     invalid: set[str] = set()
     known = set()
     blocked = set()
     for key, state, usage, quality, error in rows:
-        if state == "settled" and quality == "reconciled" and candidates[key] in chapters:
+        if state == "settled" and quality == "reconciled" and candidates[key] in summaries:
             # 响应丢失但费用已人工对账，不能复用不可见输出，也不再次付费；
-            # 该分章使用当前冻结、已校验的时间轴主题和原文摘录。
+            # 该总结节点使用当前冻结、已校验的子摘要或时间轴主题和原文摘录。
             invalid.add(candidates[key])
             continue
         if (
@@ -90,7 +89,7 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
                 blocked.add(candidates[key])
             elif usage["finish_reason"] == "length":
                 known.add(failed[key])
-            elif failed[key] in chapters:
+            elif failed[key] in summaries:
                 invalid.add(failed[key])
             else:
                 blocked.add(failed[key])
@@ -229,10 +228,9 @@ def resolve_node(
         and previous
         and previous.state == "FAILED"
         and not node.root
-        and not merged_input
         and "edition" not in node.payload
     ):
-        # 只引用已校验的 PT-004 输出，不读取失败响应，不改写历史任务。
+        # 只引用当前节点已校验的主题或子摘要，不读取失败响应，不改写历史任务。
         chapter = collect_entries(entries)
         chapter["limitations"].append("分章生成未通过校验，已沿用对应的时间轴主题和原文引用。")
         return chapter

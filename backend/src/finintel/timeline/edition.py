@@ -26,6 +26,7 @@ class Edition:
     pending: Pending
     overview: Output | None
     runs: tuple[str, ...]
+    local_fallback: bool = False
 
 
 def phase_requirements(
@@ -68,6 +69,7 @@ def plan_edition(
     chapters: tuple[Output, ...],
     tasks: dict[str, Task],
     truncated: set[str],
+    invalid: set[str] | None = None,
 ) -> Edition:
     # 短场全量带入。长场使用逐层归并并经证据校验的上层材料。
     lines = node.lines
@@ -83,6 +85,7 @@ def plan_edition(
         if "专题版 v1.2" in frozen.summary.task.body and len(frozen.coverage.lines) > 3
         else (OVERVIEW, DETAIL)
     )
+    invalid = invalid or set()
     for phase in phases:
         brief: list[Output] = (
             [{"heading": b["heading"], "text": b["text"]} for b in overview["sections"]]
@@ -100,10 +103,11 @@ def plan_edition(
                 },
             )
             key = job.idempotency_key()
+            fallback = key in invalid or (compact and key in truncated)
             if not compact and key in truncated:
                 continue
             prior = tasks.get(key)
-            if prior and prior.state == "SUCCESS" and phase != DETAIL:
+            if not fallback and prior and prior.state == "SUCCESS" and phase != DETAIL:
                 part = prior.result_manifest["output"]
                 overview = combined(overview, part) if overview else part
                 runs = (*runs, prior.result_manifest["run_id"])
@@ -123,8 +127,24 @@ def plan_edition(
                 payload.pop("requirements", None)
             else:
                 payload["requirements"] = requirements
-            return Edition(Pending(job, SummaryNode(lines, payload, True)), overview, runs)
+            return Edition(
+                Pending(job, SummaryNode(lines, payload, True)),
+                overview,
+                runs,
+                local_fallback=fallback,
+            )
     raise ValueError("缺少综合节点")
+
+
+def assembly_fallback(job: TaskDraft) -> TaskDraft:
+    """把已结算但不可复用的综合节点改为无外部调用的本地汇编。"""
+
+    key = job.idempotency_key()
+    return replace(
+        job,
+        external_side_effects=False,
+        semantic_inputs={**job.semantic_inputs, "assemble_from": key},
+    )
 
 
 def compact_envelope(envelope: PromptEnvelope) -> PromptEnvelope:

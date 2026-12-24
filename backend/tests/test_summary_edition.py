@@ -1,11 +1,19 @@
 """整场综合只使用受证据支撑的主题块。"""
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from finintel.timeline.edition import combined, phase_requirements, validate_edition
+from finintel.runtime.service import TaskDraft
+from finintel.timeline.edition import (
+    assembly_fallback,
+    combined,
+    phase_requirements,
+    plan_edition,
+    validate_edition,
+)
 from finintel.timeline.hierarchy import SummaryNode
 
 
@@ -27,6 +35,84 @@ def node(phase: str) -> SummaryNode:
         {"edition": phase, "timeline": [{"heading": "开场闲聊", "summary": "只讲了价格。"}]},
         True,
     )
+
+
+def root_node() -> SummaryNode:
+    return SummaryNode(
+        (),
+        {
+            "timeline": [{"heading": "分章", "summary": "已校验摘要", "anchor_refs": ["a"]}],
+            "content_meta": {"scope": "整场"},
+            "coverage_notes": [],
+        },
+        True,
+    )
+
+
+def edition_draft() -> TaskDraft:
+    return TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="transcript_final_v1",
+        workflow_version="1",
+        scope_key="session",
+        node_id="PT-010",
+        semantic_inputs={"code": "PT-010", "digest": "d", "page": 0},
+        config_signature="v",
+        external_side_effects=True,
+    )
+
+
+def edition_frozen() -> SimpleNamespace:
+    return SimpleNamespace(
+        coverage=SimpleNamespace(lines=()),
+        summary=SimpleNamespace(
+            task=SimpleNamespace(body="专题版 v1.2", variables={}),
+        ),
+    )
+
+
+def test_settled_invalid_edition_becomes_local_assembly() -> None:
+    initial = plan_edition(edition_frozen(), edition_draft(), root_node(), (), {}, set())
+    failed_key = initial.pending.job.idempotency_key()
+
+    planned = plan_edition(
+        edition_frozen(),
+        edition_draft(),
+        root_node(),
+        (),
+        {},
+        set(),
+        {failed_key},
+    )
+
+    assert planned.local_fallback
+    assert planned.pending.job.idempotency_key() == failed_key
+    fallback = assembly_fallback(planned.pending.job)
+    assert fallback.external_side_effects is False
+    assert fallback.semantic_inputs["assemble_from"] == failed_key
+    assert fallback.idempotency_key() != failed_key
+
+
+def test_compact_truncation_also_ends_in_local_assembly() -> None:
+    initial = plan_edition(edition_frozen(), edition_draft(), root_node(), (), {}, set())
+    regular_key = initial.pending.job.idempotency_key()
+    compact = plan_edition(edition_frozen(), edition_draft(), root_node(), (), {}, {regular_key})
+    compact_key = compact.pending.job.idempotency_key()
+
+    assert compact.pending.job.semantic_inputs["compact"] is True
+    assert not compact.local_fallback
+
+    planned = plan_edition(
+        edition_frozen(),
+        edition_draft(),
+        root_node(),
+        (),
+        {},
+        {regular_key, compact_key},
+    )
+    assert planned.local_fallback
+    assert planned.pending.job.idempotency_key() == compact_key
 
 
 @pytest.mark.parametrize(
