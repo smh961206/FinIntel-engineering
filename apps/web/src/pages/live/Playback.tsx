@@ -1117,7 +1117,7 @@ export function Playback({
               )}
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-0.5 @md:gap-2">
-              <div className="group/volume flex shrink-0 items-center">
+              <div className="flex shrink-0 items-center">
                 <button
                   className={iconButton}
                   title="静音 / 取消静音（M）"
@@ -1132,7 +1132,8 @@ export function Playback({
                   max="1"
                   step="0.01"
                   aria-label="音量"
-                  className="mr-1 hidden h-1 w-16 cursor-pointer accent-sky-400 @[40rem]:group-focus-within/volume:block @[40rem]:group-hover/volume:block"
+                  aria-valuetext={muted ? "0%（已静音）" : `${Math.round(volume * 100)}%`}
+                  className="mr-1 h-7 w-16 shrink-0 cursor-pointer accent-sky-400"
                   value={muted ? 0 : volume}
                   onChange={(event) => {
                     const value = event.currentTarget.valueAsNumber;

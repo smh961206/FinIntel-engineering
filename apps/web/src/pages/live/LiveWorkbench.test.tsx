@@ -2000,12 +2000,17 @@ it("音量滑块到零保存静音选择，调回正数保存未静音", () => {
     />,
   );
   const volume = screen.getByLabelText("音量");
+  expect(volume).toBeVisible();
+  expect(volume).not.toHaveClass("hidden");
+  expect(volume).toHaveAttribute("aria-valuetext", "100%");
   fireEvent.change(volume, { target: { value: "0" } });
   expect(screen.getByLabelText("取消静音")).toBeVisible();
+  expect(volume).toHaveAttribute("aria-valuetext", "0%（已静音）");
   expect(window.localStorage.getItem("finintel.live.muted")).toBe("1");
 
   fireEvent.change(volume, { target: { value: "0.6" } });
   expect(screen.getByLabelText("静音")).toBeVisible();
+  expect(volume).toHaveAttribute("aria-valuetext", "60%");
   expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
   expect(window.localStorage.getItem("finintel.live.volume")).toBe("0.6");
 });
