@@ -93,3 +93,31 @@ it("没有可用逐字稿时显示确定原因，不保留生成动画或任务�
   expect(screen.getByRole("status")).toHaveTextContent("未形成可用逐字稿");
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+it("等待或生成总结时显示加载引导，可直接切换时间轴和逐字稿", async () => {
+  const open = vi.fn();
+  const openTimeline = vi.fn();
+  const { container } = render(
+    <SummaryStatus
+      progress={{
+        ...progress,
+        summary_state: "WAITING",
+        summary_message: "等待尾段处理",
+        task_id: null,
+      }}
+      open={open}
+      openTimeline={openTimeline}
+    />,
+  );
+
+  expect(screen.getByRole("status")).toHaveTextContent("等待生成下播整场总结");
+  expect(screen.getByRole("status")).toHaveTextContent("可以先查看已发布的实时主题时间轴");
+  expect(screen.getByRole("status")).toHaveTextContent("等待尾段处理");
+  expect(container.querySelector("svg.motion-safe\\:animate-spin")).not.toBeNull();
+
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "查看时间轴" }));
+  await user.click(screen.getByRole("button", { name: "查看逐字稿" }));
+  expect(openTimeline).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledOnce();
+});

@@ -283,12 +283,13 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-261](ADR-261.md) | 停用最终时间轴并恢复逐任务下播总结 | accepted |
 | [ADR-262](ADR-262.md) | 多 Worker 共享 Pro 已加载标记的写入责任 | accepted |
 | [ADR-264](ADR-264.md) | 按任务类型统一任务中心与详情展示 | accepted |
-| [ADR-265](ADR-265.md) | 下播阶段速报与总结节点即时接续 | accepted |
+| [ADR-265](ADR-265.md) | 下播阶段速报与总结节点即时接续 | accepted_partially_superseded_by_ADR-273 |
 | [ADR-266](ADR-266.md) | 提示词评测历史收敛为发布证据清单 | accepted |
 | [ADR-267](ADR-267.md) | 任务详情收敛直播入口，保留带上下文的定位 | accepted |
 | [ADR-268](ADR-268.md) | 统一三类版本管理的状态、草稿与原子回滚交互 | accepted |
 | [ADR-270](ADR-270.md) | 阶段报告使用独立提示词场景 | accepted |
 | [ADR-271](ADR-271.md) | 三个辅助任务统一展示结果、来源和步骤 | accepted |
 | [ADR-272](ADR-272.md) | 阶段报告以已结束授权样本进行受控真实 A/B | accepted |
+| [ADR-273](ADR-273.md) | 总结等待态改为加载引导，不再展示下播速报 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

@@ -2031,7 +2031,7 @@ it("逐字稿选区仅复制原文", async () => {
   selection.removeAllRanges();
 });
 
-it("正式总结生成期间先显示下播速报，发布后自动由正式稿替换", () => {
+it("正式总结生成期间显示加载引导，发布后自动由正式稿替换", () => {
   const ended: ApiSchemas["LiveSession"] = {
     ...session,
     platform_state: "OFFLINE",
@@ -2069,8 +2069,14 @@ it("正式总结生成期间先显示下播速报，发布后自动由正式稿�
     <LiveWorkbench session={ended} segments={[first]} timeline={liveTopics} summary={summary} />
   );
   const view = render(page());
-  expect(screen.getByRole("article", { name: "下播速报" })).toHaveTextContent("银行板块率先走强");
+  expect(screen.queryByRole("article", { name: "下播速报" })).toBeNull();
+  expect(
+    within(screen.getByRole("region", { name: "整场总结" })).queryByText("银行板块率先走强。"),
+  ).toBeNull();
   expect(screen.getByRole("heading", { name: "正在生成下播整场总结" })).toBeVisible();
+  expect(screen.getByText(/可以先查看已发布的实时主题时间轴/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "查看时间轴" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "查看逐字稿" })).toBeVisible();
 
   view.rerender(
     page({
@@ -2088,7 +2094,7 @@ it("正式总结生成期间先显示下播速报，发布后自动由正式稿�
       limitations: [],
     }),
   );
-  expect(screen.queryByRole("article", { name: "下播速报" })).toBeNull();
+  expect(screen.queryByText(/可以先查看已发布的实时主题时间轴/)).toBeNull();
   expect(screen.getByRole("heading", { name: "正式总结" })).toBeVisible();
 });
 

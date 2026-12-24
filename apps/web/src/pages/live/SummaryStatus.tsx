@@ -37,34 +37,44 @@ export function SummaryUpdate({ state }: { state: Progress["summary_state"] | un
 export function SummaryStatus({
   progress,
   open,
+  openTimeline,
   sessionId,
-  compact = false,
 }: {
   progress: Progress;
   open: () => void;
+  openTimeline?: () => void;
   sessionId?: string;
-  compact?: boolean;
 }) {
   const failed = progress.summary_state === "FAILED";
+  const loading = summaryInProgress(progress.summary_state);
   return (
-    <div
-      className={
-        compact
-          ? "flex flex-col items-center justify-center gap-3 border-t border-border px-4 py-5 text-center sm:px-6"
-          : "flex min-h-full flex-col items-center justify-center gap-3 px-4 py-5 text-center"
-      }
-    >
+    <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 py-5 text-center">
       <div role={failed ? "alert" : "status"} className="space-y-2">
+        {loading && <Spinner className="mx-auto size-6 text-accent" />}
         <h3 className={failed ? "font-medium text-warning" : "font-medium text-ink"}>
-          {(summaryInProgress(progress.summary_state) || progress.summary_state === "READY") && (
+          {progress.summary_state === "READY" && (
             <Spinner className="mr-2 inline-block align-text-bottom text-accent" />
           )}
           {titles[progress.summary_state]}
         </h3>
+        {loading && (
+          <p className="max-w-sm text-sm text-secondary">
+            正式总结需要一些时间，可以先查看已发布的实时主题时间轴，或阅读已生成的逐字稿。
+          </p>
+        )}
         <p className="max-w-sm text-sm text-muted">{progress.summary_message}</p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button size="compact" onClick={open}>
+        {loading && openTimeline && (
+          <Button size="compact" onClick={openTimeline}>
+            查看时间轴
+          </Button>
+        )}
+        <Button
+          size="compact"
+          variant={loading && openTimeline ? "secondary" : "primary"}
+          onClick={open}
+        >
           查看逐字稿
         </Button>
         {progress.task_id && (

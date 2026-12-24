@@ -1,4 +1,15 @@
 version: '2.45'
+summary_loading_guidance_20261224:
+  scope: M1-04、M1-07、ADR-273。直播结束后的「总结」页签在正式报告尚未发布、总结等待或处理中时，不再展示下播速报，改为显示加载动画和说明，并引导用户切换到已有的「时间轴」或「逐字稿」页签。正式报告、部分覆盖、失败、取消、不可用等状态及正式总结编排、通知不变。
+  status: implemented_pending_deploy
+  evidence: 修改 SummaryStatus.tsx、LiveWorkbench.tsx 及其组件/页面回归，移除前端 LiveBrief 速报组件和测试；新增 ADR-273，部分取代 ADR-265 的速报展示，并同步架构决策、界面规范。无后端、数据库、模型或费用变更。
+  checks:
+    - apps/web 下 pnpm exec vitest run src/pages/live/SummaryStatus.test.tsx src/pages/live/LiveWorkbench.test.tsx --maxWorkers=1 --reporter=dot 退出 0，2 个文件 98 项通过；覆盖加载动画、查看时间轴和逐字稿两条入口、等待态不再显示速报正文及正式报告发布后替换 loading。
+    - apps/web 下 pnpm exec eslint src/pages/live/SummaryStatus.tsx src/pages/live/SummaryStatus.test.tsx src/pages/live/LiveWorkbench.tsx src/pages/live/LiveWorkbench.test.tsx --max-warnings 0 退出 0；改动文件 Prettier 通过。
+    - apps/web 下 pnpm exec vite build --outDir /private/tmp/finintel-summary-loading-dist --emptyOutDir 退出 0，3458 个模块完成生产构建；仅有既有大分块提示。
+    - pnpm typecheck 退出 2，仅报告未修改的 ExternalServicesPage.test.tsx 与 ServiceRuntimeConfig.tsx 既有 tariff/exactOptionalPropertyTypes 类型错误，本次改动文件未出现在错误中，不计为全量通过。
+  remaining: 尚未构建发布或进行登录后的浏览器目视验收；正式总结等待时长与生成逻辑未变。
+  rollback: 回退 Web 源码与静态资源即可恢复 ADR-265 的速报展示；无需迁移或回写任务、费用、报告及时间轴。
 auth_shield_and_stage_report_integration_20261224:
   scope: M3-01、ADR-272。真实 A/B 通过并发布 r3 后，PT-027「阶段报告」接入状态由 offline 升为 pilot，提示词工程显示为业务模板并继续允许真实评测；生产阶段报告入口仍保持 Fake 离线回放。平台授权抽屉标题移除与 DialogTitle 重复的独立盾牌图标，只保留标题自带的一个图标。
   status: deployed
