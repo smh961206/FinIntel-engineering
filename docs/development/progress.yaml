@@ -1,4 +1,20 @@
-version: '2.47'
+version: '2.48'
+summary_history_relations_20261224:
+  scope: M1-07、ADR-278。补齐历史下播整场总结任务详情的只读关联投影：同一冻结场次、输入摘要及 PT-010 的其他任务显示为「同场生成任务」，结果清单冻结的 `source_runs` 投影为真实上下游。不按创建时间推断，不把 PT-004 或单任务持续工作流混入，不写回历史任务。
+  status: deployed_pending_visual_acceptance
+  evidence: 提交 c89c32be，修改 runtime/task_trace.py、trace_models.py、OpenAPI 与生成类型、TaskTrace 分组及回归，新增 ADR-278 并同步界面规范。无数据库迁移、模型调用、费用、重跑或历史清单改动。
+  checks:
+    - backend 下 Ruff check/format、mypy 退出 0；tests/test_task_trace_projection.py 7 项通过。正式 OpenAPI 0.9.0 校验与 Web api:check 退出 0。
+    - 临时 PG17 定向执行 tests/integration/test_task_trace_relations.py，2 项通过；覆盖同摘要同组、不同摘要隔离、PT-004 排除、source_runs 双向来源及原有文档版本关联，临时容器与网络已清理。
+    - apps/web 下 TaskTrace.test.tsx 14 项通过，改动文件 ESLint、Prettier 通过；基于当前线上 cc524247 源码仅叠加本次 TaskTrace/schema 改动完成 Vite 生产构建，3458 个模块、73 个静态文件。全量 tsc 的既有 tariff 基线未因本次改动处理。
+  deploy:
+    - 发布目录 data/releases/summary-history-relations-c89c32be-20261224。API 以当前实例的 summary-task-link-e32591b9 源码挂载为基线，仅叠加 c89c32be 的 task_trace.py、trace_models.py 与 openapi.yaml；Compose 展开差异只有 API volumes。
+    - API 更新前、Web 写入前及最终只读门禁均为 PROTECTED=0 EXEMPT=1；唯一豁免为申明辉抖音直播监控游标 web_rid=15600057606，未使用其他博主或非指定房间豁免。
+    - 仅以 --no-deps --no-build --pull never --force-recreate 更新 API，实例 26d5e4e6b582→a67e592cfa2b，healthy、重启 0；容器内 task_trace.py、trace_models.py 与 OpenAPI 摘要分别为 17a0f3c2…、355f4977…、e71b31a3…，与发布快照一致。
+    - Web 在并行发布已更新为 cc524247 后重建；发布包只叠加本次任务关联改动，未回退或夹带未提交改动。向当前静态挂载原子写入 73 个文件并最后替换入口，Web 实例 21abfdda8e78 保持 running、重启 0；线上入口及 HTTP 根路径 SHA-256 均为 a4837cff3454ca4709704685924d2a51b264c212be3625768a8aa1017e7ff0bf。
+    - 用已部署 API 代码只读查询正式库：历史发布任务 b29e065f 返回 8 条同场生成任务及含 source_runs 的上游关系，整场持续任务 8c4f58fd 返回 1 条同场重试记录；九个常驻容器 healthy。
+  remaining: API 与 Web 已部署，刷新登录页后在历史下播总结任务的「关联任务」核对「同场生成任务」与真实上下游。无来源运行或依赖事实的关系仍不推测显示；单任务持续工作流的内部步骤继续在「执行步骤」查看。
+  rollback: 重新通过录制保护门禁后，仅把 API 源码与 OpenAPI 挂载恢复为 data/releases/summary-task-link-e32591b9-20261224 对应快照并重建 API；Web 从本目录 web-prior-release 恢复旧入口及同名被覆盖资源，保留新增哈希资源。无数据库、其他服务、历史任务或费用回滚。
 summary_task_link_20261224:
   scope: M1-07、ADR-277。正式下播整场总结在读取结果中返回冻结的发布任务 ID，总结底部提供「查看生成任务」进入带直播来源的任务详情；分章、归并、综述、补充、详述和重跑关系继续由既有任务链查看。不新增任务组表、不复制报告正文、不修改历史报告或任务。
   status: deployed_pending_visual_acceptance
