@@ -1,4 +1,18 @@
-version: '2.53'
+version: '2.54'
+reading_complete_sentences_20261224:
+  scope: M1-04、ADR-283。修复真实分段把逗号后的半句同时选成句末和段末造成的逐字稿截断。只有句末标点或不可跨越缺口能结束完整句子，段落只能是已选句末的子集。
+  status: deployed
+  evidence: 提交 934d40f5，修改 transcription/reading_layout.py、live_documents.py、ai/validation.py、ai/prompt_review.py、PT-026 与回归，新增 ADR-283。原始识别、校对正文、人工版本、历史排版证据、任务和费用均未改写；无数据库迁移或模型配置变更。
+  checks:
+    - backend 单元与领域校验 tests/test_{reading_layout,transcript_prompt_examples,ai_strict_validation,ai_prompts,analysis_review}.py 共 39 项通过；覆盖逗号与普通分片不得结束完整句子、模型修复拒绝、合法句末保留及 PT-026 新反例。
+    - 一次性 PG17 执行 tests/integration/test_reading_layout_pipeline.py 共 3 项通过，覆盖 Fake/本地 HTTP Mock 发布、提示词评测、旧非法 fragment 句末在 API 回读时被忽略且不改版本，以及源版本变化后不暴露陈旧断点。Ruff、格式、mypy 和 scripts/validate_ai_contracts.py 通过。
+  deploy:
+    - 发布目录 data/releases/reading-complete-sentences-934d40f5-20261224，从提交干净归档生成。仅以 --no-deps --no-build --pull never --force-recreate 更新两个批处理 Worker、主 Worker 与 API；三次 Worker 重建前在途任务均为 0，未重建 Collector、Scheduler、Web、auth-egress 或数据库。
+    - 每次更新前只读门禁均为 PROTECTED=0 EXEMPT=1；逐项核对唯一豁免为申明辉的抖音直播监控 UNKNOWN/OFFLINE，未使用其他博主、直播会话、录制运行或租约豁免。API、两个批处理 Worker和主 Worker 实例分别更新为 de56557e35aa、541ddfeddbe2、0cb57b5e9a18、4aa762316f04，均 healthy、重启 0；Collector 保持 ee49f016c787，其余非目标实例未变，九个常驻容器全部 healthy。
+    - 四个目标容器内 reading_layout.py、live_documents.py、validation.py、prompt_review.py 摘要均与发布快照一致；三个 Worker 的 PT-026 与 manifest 也一致。API 容器自带健康检查返回 ready，schema=m301_0002。部署后门禁仍为 PROTECTED=0 EXEMPT=1。
+    - 部署后以新 API 只读回放最近场次 38e4f133-57ea-4b3f-b374-ec967a1a2f2d：187 条逐字稿仅 8 条保留宿主可证明的语义标注，共 6 个句末、3 个段末，历史错误句中段末不再返回。未打印或改写逐字稿正文。
+  remaining: API 与三个 Worker 已部署，刷新直播详情即可看到历史场次重新排版。未发起新的真实模型分段或重跑历史任务；PT-026 源码与 Worker 挂载已升至 1.0.2，正式库已冻结的发布版本未自动覆盖，后续通过提示词评测和治理流程发布后新任务才使用新文案；当前硬校验已独立生效。
+  rollback: 重新通过只读录制门禁后，将 API 的 /app/src 恢复为 data/releases/summary-history-relations-c89c32be-20261224/snapshot/backend/src，将三个 Worker 的 /app/src 恢复为 data/releases/summary-tree-recovery-be5e1f98-20261224/snapshot/backend/src、/app/prompts 恢复为 data/releases/auth-shield-1737a7b6-20261224/snapshot/prompts，并分别仅重建四个目标；不回写历史正文、排版版本、任务或费用。
 summary_status_current_task_link_20261224:
   scope: M1-07、ADR-282。恢复 AI 处理进度中下播整场总结提示左侧的状态说明，包括失败状态的 `summary_message`；右侧入口文案由「查看整场处理任务」改为「查看当前处理任务」，链接目标继续指向当前总结任务。阶段错误统计、阶段「查看任务」、隐藏具体失败分片与逐条重试的规则保持不变。
   status: deployed
