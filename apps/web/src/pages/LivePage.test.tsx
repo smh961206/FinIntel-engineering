@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 
 import { LiveWorkbench } from "./live/LiveWorkbench";
 import { readingText } from "./live/readingExport";
-import { liveDetailInterval, livePlaybackInterval } from "../api/live";
+import { TRANSIENT_MEDIA_USE_BLOCKER, liveDetailInterval, livePlaybackInterval } from "../api/live";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { BrowserEventSource } from "../test/setup";
@@ -1199,6 +1199,71 @@ it("已停止跟踪且无待处理事项时停止轮询，封存或任务未完�
   expect(livePlaybackInterval({ ...stopped, ended_at: session.detected_at })).toBe(false);
   expect(livePlaybackInterval(stopped, true)).toBe(5000);
   expect(livePlaybackInterval({ ...stopped, ended_at: session.detected_at }, true)).toBe(5000);
+});
+
+it("录像短暂占用时每秒复核删除条件，释放后不沿用关场后的低频状态", () => {
+  const closed = {
+    ...session,
+    session_state: "CLOSED",
+    ended_at: session.detected_at,
+    recording_state: "STOPPED",
+    ai_state: "SUCCESS",
+    delete_blocker: TRANSIENT_MEDIA_USE_BLOCKER,
+  };
+  expect(liveDetailInterval(closed)).toBe(1000);
+  expect(
+    liveDetailInterval({
+      ...closed,
+      ai_state: "PARTIAL_SUCCESS",
+      analysis_progress: {
+        audio_bps: null,
+        transcript_bps: null,
+        correction_bps: null,
+        timeline_bps: null,
+        summary_state: "FAILED",
+        summary_message: "总结生成失败",
+        task_id: null,
+      },
+    }),
+  ).toBe(1000);
+  expect(liveDetailInterval({ ...closed, delete_blocker: null })).toBe(false);
+  expect(liveDetailInterval({ ...closed, delete_blocker: "本场有已锁定的录像" })).toBe(false);
+});
+
+it("录像占用释放后自动复核直播详情并恢复删除", async () => {
+  let blocker: string | null = TRANSIENT_MEDIA_USE_BLOCKER;
+  const closed = {
+    ...session,
+    platform_state: "OFFLINE",
+    session_state: "CLOSED",
+    ended_at: session.detected_at,
+    recording_state: "NOT_RECORDED",
+    recorded_ms: 0,
+    ai_state: "SUCCESS",
+  };
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({ ...closed, delete_blocker: blocker }),
+    ),
+  );
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    window.history.replaceState({}, "", "/live/" + session.id);
+    render(<App />);
+    const blocked = await screen.findByRole("button", { name: "删除直播记录" });
+    expect(blocked).toHaveAttribute("aria-disabled", "true");
+    blocker = null;
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "删除直播记录" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "删除直播记录" }));
+    expect(await screen.findByRole("dialog", { name: "删除直播记录？" })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it.each(["STARTING", "RECORDING", "RETRY_WAIT", "RECONNECT_WAIT"])(

@@ -1,6 +1,8 @@
 import type { operations } from "./schema";
 import { api, type ApiSchemas } from "./client";
 
+export const TRANSIENT_MEDIA_USE_BLOCKER = "本场录像仍被播放、转写或导出使用，请稍后再删除。";
+
 function required<T>(data: T | undefined) {
   if (data == null) throw new Error("直播接口未返回数据");
   return data;
@@ -156,6 +158,8 @@ export function livePlaybackInterval(session: ApiSchemas["LiveSession"], hasWind
 }
 
 export function liveDetailInterval(session?: ApiSchemas["LiveSession"]) {
+  // 回放派生等占用只在单次请求内短暂存在，释放后应尽快重新开放删除。
+  if (session?.delete_blocker === TRANSIENT_MEDIA_USE_BLOCKER) return 1000;
   if (session?.stage_health?.some((stage) => stage.pending + stage.running > 0)) return 5000;
   if (session?.recording_validation_state === "PENDING") return 5000;
   if (
