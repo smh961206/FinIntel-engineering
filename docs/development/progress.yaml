@@ -1,4 +1,20 @@
-version: '2.46'
+version: '2.47'
+summary_task_link_20261224:
+  scope: M1-07、ADR-277。正式下播整场总结在读取结果中返回冻结的发布任务 ID，总结底部提供「查看生成任务」进入带直播来源的任务详情；分章、归并、综述、补充、详述和重跑关系继续由既有任务链查看。不新增任务组表、不复制报告正文、不修改历史报告或任务。
+  status: deployed_pending_visual_acceptance
+  evidence: 提交 e32591b9，修改 live_documents、summary_view、OpenAPI 与生成类型、LiveSummary 及回归，新增 ADR-277 和任务关联契约测试。历史无 task_id 的报告继续返回 null，不按时间或场次推断。
+  checks:
+    - backend 下 Ruff check/format、mypy 与 tests/test_summary_task_link.py、test_summary_numbers.py、test_summary_edition.py 退出 0，12 项通过；覆盖冻结发布任务返回与历史报告兼容。正式 OpenAPI 0.9.0 校验及 Web api:check 退出 0。
+    - apps/web 下 LiveSummary、LiveWorkbench、LivePage 三个相关测试文件 157 项通过，最终修改文件 ESLint、Prettier 通过；干净提交快照的 Vite 生产构建完成 3458 个模块、73 个静态文件。
+    - 全量 pnpm build 与 tsc 仍被既有 ExternalServicesPage/ServiceRuntimeConfig 的 tariff 类型契约阻塞；定向 tests/test_openapi_contract.py 同步在 chat tariff 契约失败，其余 16 项通过，本次文件不在失败位置，不计全量通过。
+    - 以临时 PG17 运行 test_analysis_pipeline::test_analysis_pipeline，环境完成迁移后既有夹具在业务扫描阶段返回 ANALYSIS_FAILED，未到新增发布任务断言；临时容器与网络已清理，该集成项不计通过。
+  deploy:
+    - 发布目录 data/releases/summary-task-link-e32591b9-20261224，从提交 e32591b9 的干净归档构建 Web；API 以当前 live-fixes-8adf84f3 源码挂载为基线只叠加两个改动 Python 文件与 openapi.yaml。展开差异只有 API 的 /app/src 与 /app/openapi.yaml 挂载。
+    - API 更新前与 Web 写入前只读门禁均为 PROTECTED=0 EXEMPT=1；唯一豁免为申明辉抖音直播监控游标 web_rid=15600057606，未使用其他博主或非指定房间豁免。仅以 --no-deps --no-build --pull never --force-recreate 重建 API，实例 be12a9af17e1→26d5e4e6b582，healthy、重启 0；API 容器内两个源码文件及 OpenAPI 摘要与发布快照一致。
+    - Web 仍为实例 21abfdda8e78、running、重启 0；向当前静态挂载原子写入新哈希资源并最后替换 index.html，73 个发布文件逐字节一致。线上首页及 HTTP 根路径 SHA-256 均为 28606b527ecf42aa5b3142027e7c85f0908ae90ec78412ef7fd616ce20015280。
+    - Collector、两个批处理 Worker、主 Worker、Scheduler、DB、auth-egress 实例未变；发布后门禁仍为 PROTECTED=0 EXEMPT=1，九个常驻容器全部 healthy。从正式库读取已发布总结版本并经新 API 代码解析得到 task_id=8c4f58fd-b6e7-4955-8289-deaa1a4eafc3，确认对应 live.summary 任务。
+  remaining: API 与 Web 已部署；登录后的正式总结入口视觉核对待用户刷新页面。全量 tariff 基线、既有流水线夹具与真实新总结发布不在本次通过范围；无迁移或历史回写。
+  rollback: 重新通过录制保护门禁后，仅恢复 API 的源码与 OpenAPI 挂载为 live-fixes-8adf84f3 对应版本并重建 API，Web 从本目录 web-prior 恢复旧 index.html 及同名被覆盖资源；其他服务、数据库、历史报告、任务与费用保持不动。
 live_session_full_fix_20261224:
   scope: M1-04、M1-07、M1-08、M1-02，ADR-273/275/276。修复测试直播 #0966bb6e 反馈的六项问题：精简下播总结等待提示；时间轴短暂空洞不再切碎 3～5 分钟节奏；两次真实结算均为空的转写尾部按已完成空识别处理；播放器录像不可用沿用漏录的黄色圆角跳过样式；任务输入更新自动取消显示中文原因；录制诊断确认真实缺失仅 1 处 15.776 秒，其余 6 条为音频连续的 2～29 毫秒片界。
   status: deployed
