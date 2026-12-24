@@ -1,4 +1,17 @@
-version: '2.44'
+version: '2.45'
+auth_shield_and_stage_report_integration_20261224:
+  scope: M3-01、ADR-272。真实 A/B 通过并发布 r3 后，PT-027「阶段报告」接入状态由 offline 升为 pilot，提示词工程显示为业务模板并继续允许真实评测；生产阶段报告入口仍保持 Fake 离线回放。平台授权抽屉标题移除与 DialogTitle 重复的独立盾牌图标，只保留标题自带的一个图标。
+  status: deployed
+  evidence: 提交 1737a7b6。修改 prompts/manifest.yaml、PromptVersionService 集成回归预期、PlatformAuthStatus 和 AuthorizationActions 回归，并更新 ADR-272；无 API 字段、任务结果、数据库迁移或模型配置变化。
+  checks:
+    - apps/web 定向 Vitest 3 个文件、37 项通过，覆盖平台授权标题仅一个 SVG 图标盾牌、提示词页面和任务追溯；PlatformAuthStatus/AuthorizationActions 经 Prettier 检查。
+    - validate_ai_contracts.py 通过：27 个提示词模板、34 个 Schema、104 个 DTO 样本；后端真实评测与阶段报告回归 8 项通过。
+  deploy:
+    - 发布目录 data/releases/auth-shield-1737a7b6-20261224。仅更新 API、主 Worker、两个批处理 Worker 的 /app/prompts 挂载，并原子切换 Web 静态文件；Collector、Scheduler、auth-egress、DB、Web 五个非目标容器实例 ID、启动时间与重启数未变。
+    - 每次重建前及最终只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。九个常驻容器全部 running、healthy、重启 0；API 健康返回 status=ok、schema=ok:m301_0002。
+    - API 容器实读 PT-027「阶段报告」版本 1.0.1、integration=pilot；正式库当前发布版本仍为 r3（a7e947f1），r1 retired，r2 discarded 保留。Web 首页 SHA-256 15f8ee65966036db7d3f453b6cd6189041d57fd229679a94db515cd8cbceb02d 与容器一致。
+  remaining: 源码与部署完成；浏览器刷新提示词页面后应显示业务模板和已发布 V3。真实生产阶段报告业务入口仍未启用。
+  rollback: 重新通过只读门禁后恢复上一版 Web 静态与提示词 manifest 挂载；回退 integration 不影响已发布 r3、真实 A/B 证据、任务、费用或模型路由。
 stage_report_real_ab_20261224:
   scope: M3-01、ADR-270、ADR-272。统一任务类型名为「财经实体识别」「阶段报告」「报告索引」，PT-027 在提示词工程目录、任务详情标题和全部任务类型显示中使用「阶段报告」。为 PT-027 增加受控真实 A/B：真实输入从已结束且仍获授权的直播场次、冻结覆盖和逐字稿重建；新增任务类型「阶段报告 A/B 评测」，沿用真实分析额度与账本。候选 v1.0.1 明确只合并相邻且主题明确的原文片段，避免按关键词拼接不同时段。生产阶段报告入口本轮仍只支持 Fake 离线回放。
   status: deployed
