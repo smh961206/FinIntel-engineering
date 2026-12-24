@@ -1,4 +1,16 @@
-version: '2.56'
+version: '2.57'
+timeline_heading_fifteen_no_ellipsis_289:
+  scope: M1-04、M1-07、M3-01、ADR-289。时间轴小标题建议 4～12 个汉字、硬上限 15 个字符；PT-003、PT-004、宿主写入前收敛及历史标题展示均去除省略号，截断或历史标题含半个括号时去掉该括号起的后缀。复制与导出继续保留已保存的 heading，不改原始模型输出、摘要、引用、历史标题、任务、费用或录制。
+  status: blocked
+  evidence: 提交 f9e7f610。修改 timeline/heading.py、playbackTopicLabel.ts、PlaybackRail、ReadingItems 与对应回归；新增 ADR-289，修订 ADR-256、界面规范，PT-003 源提示词 v1.3.2、PT-004 v1.2.2，manifest 1.6.3。提示词仅进入版本化源码，未发布正式指针，无数据库迁移、外部调用或供应商变更。
+  checks:
+    - 后端定向 pytest 运行 timeline_heading、live_window_summary、final_coalesce、prompt_governance、ai_prompts、analysis_review、final_timeline_rebuild、final_timeline_page 共 53 项通过；补充测试类型标注后 timeline_heading 与 live_window_summary 复跑 12 项通过。覆盖 15 字上限、无省略号、已有中英文省略号、半个括号、PT-003/PT-004 复制不修改原对象及 PT-010 不变。
+    - 修改的 Python 源与测试通过 Ruff format --check、Ruff check 和 mypy；scripts/validate_ai_contracts.py 通过（34 schemas、27 templates、18 valid fixtures）。scripts/validate_runtime_contracts.py 在未改动的 LiveTranscriptSummary 样本断言失败，未计为通过。
+    - Web 的 PlaybackRail、ReadingItems、LiveWorkbench 共 93 项通过，覆盖列表和进度条完整显示十五字以内标题、历史省略号被去除、列表复制保留已保存标题及进度条不再使用 truncate；修改文件通过 Prettier 与 ESLint --max-warnings 0。Vite 生产构建 3459 个模块、73 个静态文件并退出 0。
+    - 全仓 pnpm lint 与 pnpm typecheck 仍失败于未改动的 ServiceRuntimeConfig / ExternalServicesPage 测试及生成 DTO 的 tariff 字段不一致，未计为通过；提交文件未涉及这些错误。
+    - 实际部署目标为 finintel-demo 的 Web 与三个 Worker。部署前只读 PG17 门禁检出李大霄抖音 web_rid=50141210842 的 ACTIVE 直播会话、LIVE 直播监控、未结束 RECORDING 运行和有效租约，均为非豁免受保护对象；另有申明辉抖音既有监控为唯一豁免对象，但保护级对象已阻止发布。未发出停止、重启、重建、替换挂载或静态文件切换命令，线上仍运行发布前版本。
+  remaining: 待李大霄本场自然结束并重新通过只读门禁后，只更新 Web 静态资源与三个 Worker 的源码挂载并复核容器内标题函数与页面；不能中断当前录制。新源提示词的真实模型遵循率与正式发布仍按独立授权门槛验证。
+  rollback: 提交可按 Git 回退前一版本；尚未部署，无线上回滚或数据迁移。将来部署后仅恢复 Web 与三个 Worker 的上一发布快照，不改历史标题、原始输出、任务或费用。
 prompt_settings_autoclose_20261224:
   scope: 提示词模型设置侧边弹窗。保存成功后先清除本地草稿并关闭弹窗，再刷新外部服务设置；保存失败时继续保留弹窗和真实错误供重试。
   status: deployed
