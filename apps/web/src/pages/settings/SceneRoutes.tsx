@@ -8,7 +8,7 @@ import { Badge, StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
-import { invalidRoute, MAX_ROUTE_OUTPUT_TOKENS } from "./sceneValidation";
+import { MAX_ROUTE_OUTPUT_TOKENS, routeErrors } from "./sceneValidation";
 
 type Route = ApiSchemas["SceneRoute"];
 type Scene = ApiSchemas["ModelScene"];
@@ -120,6 +120,8 @@ export function SceneRouteEditor({
   const proUnavailable = requiresRegisteredPro && !proRegistered;
   const waitsForPro = proUnavailable && (route.model === "pro" || route.upgrade_chars > 0);
   const fallbackNoticeId = useId();
+  const errorId = useId();
+  const errors = routeErrors(route);
   const change = (next: Route) =>
     update({ ...policy, routes: { ...policy.routes, [scene.code]: next } });
   const votes = Object.values(route.comparisons);
@@ -216,8 +218,22 @@ export function SceneRouteEditor({
                   min={1}
                   max={max}
                   value={route[k] || ""}
+                  aria-invalid={!!errors[k]}
+                  aria-describedby={errors[k] ? `${errorId}-${k}` : undefined}
+                  className={
+                    errors[k] ? "border-danger focus:border-danger focus:ring-danger/15" : undefined
+                  }
                   onChange={(e) => change({ ...route, [k]: Number(e.target.value) })}
                 />
+                {errors[k] && (
+                  <span
+                    id={`${errorId}-${k}`}
+                    role="alert"
+                    className="text-xs font-normal text-danger"
+                  >
+                    {errors[k]}
+                  </span>
+                )}
               </label>
             ))}
           </div>
@@ -239,8 +255,24 @@ export function SceneRouteEditor({
                     max={1000000}
                     disabled={!better && !route.upgrade_chars}
                     value={route.upgrade_chars}
+                    aria-invalid={!!errors.upgrade_chars}
+                    aria-describedby={errors.upgrade_chars ? `${errorId}-upgrade_chars` : undefined}
+                    className={
+                      errors.upgrade_chars
+                        ? "border-danger focus:border-danger focus:ring-danger/15"
+                        : undefined
+                    }
                     onChange={(e) => change({ ...route, upgrade_chars: Number(e.target.value) })}
                   />
+                  {errors.upgrade_chars && (
+                    <span
+                      id={`${errorId}-upgrade_chars`}
+                      role="alert"
+                      className="text-xs font-normal text-danger"
+                    >
+                      {errors.upgrade_chars}
+                    </span>
+                  )}
                   <span className="text-xs text-secondary">
                     填 0 始终用 Flash。Pro 胜场更多时才能设置其他值。例如填
                     5000，提示词和输入内容合计达到 5000 个字符时直接使用 Pro。
@@ -248,12 +280,6 @@ export function SceneRouteEditor({
                 </label>
               )}
             </section>
-          )}
-          {invalidRoute(route) && (
-            <p role="alert" className="text-danger">
-              输出上限为 1～{MAX_ROUTE_OUTPUT_TOKENS}，超时为 1～600 秒。升级阈值须为 0～1000000
-              的整数，启用时 Pro 胜场须更多。
-            </p>
           )}
           <Button
             size="compact"

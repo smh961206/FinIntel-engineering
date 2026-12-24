@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -162,4 +162,35 @@ it("输出上限接受供应商最大值并拒绝超过上限或非正整数的�
   expect(invalidRoute({ ...defaults, max_tokens: MAX_ROUTE_OUTPUT_TOKENS + 1 })).toBe(true);
   expect(invalidRoute({ ...defaults, max_tokens: 0 })).toBe(true);
   expect(invalidRoute({ ...defaults, max_tokens: 2500.5 })).toBe(true);
+});
+
+it("把模型参数错误直接显示在对应字段下方", () => {
+  const invalid: ApiSchemas["SceneRoute"] = {
+    ...defaults,
+    model: "flash",
+    max_tokens: MAX_ROUTE_OUTPUT_TOKENS + 1,
+    timeout_seconds: 0,
+    upgrade_chars: 500,
+  };
+  render(
+    <SceneRouteEditor
+      scene={scene()}
+      data={data(true)}
+      policy={policy(invalid)}
+      update={vi.fn()}
+    />,
+  );
+
+  const fieldError = (input: HTMLElement) => {
+    const label = input.closest("label");
+    if (!label) throw new Error("字段缺少标签容器");
+    return within(label).getByRole("alert");
+  };
+  const output = screen.getByRole("spinbutton", { name: /输出上限（Token）/ });
+  expect(output).toHaveAttribute("aria-invalid", "true");
+  expect(fieldError(output)).toHaveTextContent("请输入 1～393216 的整数。");
+  const timeout = screen.getByRole("spinbutton", { name: /超时（秒）/ });
+  expect(fieldError(timeout)).toHaveTextContent("请输入 1～600 的整数。");
+  const upgrade = screen.getByRole("spinbutton", { name: /自动升级至 Pro 的最少输入字符数/ });
+  expect(fieldError(upgrade)).toHaveTextContent("启用自动升级时，Pro 胜场须多于 Flash。");
 });

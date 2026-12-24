@@ -44,7 +44,6 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const query = useQuery({
     queryKey: ["external-services"],
     queryFn: ({ signal }) => loadExternalServices(signal),
@@ -76,7 +75,6 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
     },
     onSuccess: async () => {
       setDraft(null);
-      setConfirm(false);
       await client.invalidateQueries({ queryKey: ["external-services"] });
     },
   });
@@ -87,7 +85,6 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) {
-          setConfirm(false);
           mutation.reset();
         }
       }}
@@ -132,19 +129,9 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
               update={(next) => setDraft(next)}
             />
           )}
-          {route && invalidRoute(route) && (
-            <p role="alert" className="mt-3 text-sm text-danger">
-              请先修正输出上限、超时或升级条件。
-            </p>
-          )}
           {mutation.error && (
             <p role="alert" className="mt-3 text-sm text-danger">
               {mutation.error.message}
-            </p>
-          )}
-          {confirm && (
-            <p className="mt-3 rounded-md bg-surface-muted p-3 text-sm text-secondary">
-              确认保存该模板的模型设置？已有调用记录保持不变。
             </p>
           )}
         </DialogBody>
@@ -156,10 +143,10 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
             variant="primary"
             disabled={!dirty || !route || invalidRoute(route) || mutation.isPending}
             loading={mutation.isPending}
-            onClick={() => (confirm ? mutation.mutate() : setConfirm(true))}
+            onClick={() => mutation.mutate()}
           >
             <Save aria-hidden />
-            {confirm ? "确认保存" : "保存设置"}
+            保存设置
           </Button>
         </DialogFooter>
       </DialogContent>

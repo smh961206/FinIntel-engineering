@@ -766,8 +766,8 @@ it("在提示词模板中编辑并保存模型设置", async () => {
   await user.selectOptions(await screen.findByLabelText("默认模型"), "pro");
   await user.selectOptions(screen.getByLabelText("深度思考"), "true");
   await user.click(screen.getByRole("button", { name: "保存设置" }));
-  await user.click(screen.getByRole("button", { name: "确认保存" }));
   await waitFor(() => expect(published.revision).toBe(2));
+  expect(screen.queryByRole("button", { name: "确认保存" })).not.toBeInTheDocument();
 });
 
 it("目录只有一类模板时直接列出，不显示分组", async () => {
