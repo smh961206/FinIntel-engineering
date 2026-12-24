@@ -20,7 +20,7 @@ import { taskTitle, terminalTaskStates } from "./taskPresentation";
 const sections = {
   timeline: { title: "执行步骤", icon: ListOrdered, empty: "暂无可用的执行步骤记录。" },
   calls: { title: "外部服务调用明细", icon: ReceiptText, empty: "暂无真实外部服务调用记录。" },
-  relations: { title: "关联任务", icon: GitFork, empty: "暂无可见的直接依赖或重跑任务。" },
+  relations: { title: "关联任务", icon: GitFork, empty: "暂无关联任务。" },
   versions: { title: "提示词与模型版本", icon: Layers, empty: "暂无已登记的执行版本。" },
 };
 const directions = { upstream: "上游", downstream: "下游", original: "原任务", rerun: "重跑任务" };
@@ -281,18 +281,9 @@ function FrozenPrompt({ prompt }: { prompt: ApiSchemas["TaskPrompt"] }) {
   );
 }
 
-function RunRow({ run }: { run: ApiSchemas["TaskRun"] }) {
+function RunDetails({ run }: { run: ApiSchemas["TaskRun"] }) {
   return (
     <>
-      <p className="font-medium text-ink">
-        {run.scene} · 第 {run.attempt_no} 次尝试{run.simulated && " · 离线回放"}
-      </p>
-      <p
-        className="truncate"
-        title={`${run.provider ?? "供应商未记录"} · ${run.model_id ?? "模型未记录"}`}
-      >
-        {run.provider ?? "供应商未记录"} · {run.model_id ?? "模型未记录"}
-      </p>
       <p className="truncate" title={run.model_versions.join("、") || "未记录"}>
         模型回执版本 {run.model_versions.join("、") || "未记录"}
       </p>
@@ -309,6 +300,63 @@ function RunRow({ run }: { run: ApiSchemas["TaskRun"] }) {
         ))
       ) : (
         <p>无可见的提示词版本</p>
+      )}
+    </>
+  );
+}
+
+function RunRow({ run, dense }: { run: ApiSchemas["TaskRun"]; dense: boolean }) {
+  const [open, setOpen] = useState(!dense);
+  const label = `${run.scene} · 第 ${run.attempt_no} 次尝试`;
+  if (!dense) {
+    return (
+      <>
+        <p className="font-medium text-ink">
+          {label}
+          {run.simulated && " · 离线回放"}
+        </p>
+        <p
+          className="truncate"
+          title={`${run.provider ?? "供应商未记录"} · ${run.model_id ?? "模型未记录"}`}
+        >
+          {run.provider ?? "供应商未记录"} · {run.model_id ?? "模型未记录"}
+        </p>
+        <RunDetails run={run} />
+      </>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-3 rounded-control px-2 py-1 text-left transition-colors hover:bg-surface-muted focus-visible:outline-accent"
+        aria-expanded={open}
+        aria-label={`${open ? "收起" : "展开"}${label}的模型、版本与冻结模板`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="min-w-0">
+          <span className="block truncate font-medium text-ink">
+            {label}
+            {run.simulated && " · 离线回放"}
+          </span>
+          <span className="block truncate text-muted">
+            {run.provider ?? "供应商未记录"} · {run.model_id ?? "模型未记录"}
+          </span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted">
+          {open ? "收起" : "查看"}
+          <ChevronDown
+            aria-hidden
+            className={
+              open ? "size-3.5 rotate-180 transition-transform" : "size-3.5 transition-transform"
+            }
+          />
+        </span>
+      </button>
+      {open && (
+        <div className="space-y-1 px-2 pt-1">
+          <RunDetails run={run} />
+        </div>
       )}
     </>
   );
@@ -515,12 +563,12 @@ function RelationGroups({ items }: { items: ApiSchemas["TaskRelation"][] }) {
   );
 }
 
-function RunList({ runs }: { runs: ApiSchemas["TaskRun"][] }) {
+function RunList({ runs, dense }: { runs: ApiSchemas["TaskRun"][]; dense: boolean }) {
   return (
     <ul className="divide-y divide-border">
       {runs.map((run) => (
         <li key={run.id + String(run.attempt_no)} className="min-w-0 space-y-1 py-3 first:pt-0">
-          <RunRow run={run} />
+          <RunRow run={run} dense={dense} />
         </li>
       ))}
     </ul>
@@ -637,7 +685,9 @@ function TaskTraceQuery(props: TraceProps) {
           (props.taskKind === "live_segment.classify_entities" ||
             props.taskKind === "live.partial_report.index")
         ? "无外部调用。"
-        : sections[section].empty;
+        : section === "calls" && props.taskKind === "live_segment.correct"
+          ? "本次校对未调用外部模型；本地直通或离线模拟不读取真实词库，也不会产生供应商请求。"
+          : sections[section].empty;
   const query = useInfiniteQuery({
     // 单纯进度事件不会改变阶段，避免随每次进度刷新扫描事件表。
     queryKey:
@@ -681,6 +731,11 @@ function TaskTraceQuery(props: TraceProps) {
                 current.total_count > 0 ? (
                   <>
                     <CallSummary total={current.total_count} bill={props.bill} />
+                    {props.taskKind === "live_segment.correct" && (
+                      <p className="mb-2 px-1 text-muted">
+                        真实模型校对会在同一次请求中携带冻结的财经词库，词库核对不单独产生外部调用。
+                      </p>
+                    )}
                     <AttemptCalls
                       key={pagination.page}
                       calls={current.items.filter((item) => "run_id" in item)}
@@ -695,10 +750,13 @@ function TaskTraceQuery(props: TraceProps) {
                 section === "relations" ? (
                   <RelationGroups items={current.items.filter((item) => "relation" in item)} />
                 ) : (
-                  <RunList runs={current.items.filter((item) => "prompts" in item)} />
+                  <RunList
+                    runs={current.items.filter((item) => "prompts" in item)}
+                    dense={current.total_count > 3}
+                  />
                 )
               ) : (
-                <p>{empty}</p>
+                <p className={section === "relations" ? "-my-1 text-muted" : undefined}>{empty}</p>
               )}
             </>
           )}

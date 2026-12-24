@@ -135,10 +135,12 @@ def verify(browser, width, height):
                          pages=0, audio_seconds="4.44", state="settled", currency="CNY",
                          estimated=False, amount="0.00000000") for index in range(1, 5)]],
         "relations": [dict(id=version, relation="upstream", kind="live_segment.asr", state="SUCCESS")],
-        "versions": [dict(id=live, attempt_no=1, created_at=item["updated_at"], scene="PT-025",
-                          provider="fixture", model_id=model, model_versions=["model-v3"],
-                          config_version="fixture-v2", runtime_revision=2, simulated=False,
-                          prompts=[dict(id=version, template_id=live, code="PT-025", revision=3)])],
+        "versions": [dict(id=f"00000000-0000-4000-8000-{index:012d}", attempt_no=index,
+                          created_at=item["updated_at"], scene="PT-025", provider="fixture",
+                          model_id=model, model_versions=["model-v3"], config_version="fixture-v2",
+                          runtime_revision=2, simulated=False,
+                          prompts=[dict(id=version, template_id=live, code="PT-025", revision=3)])
+                     for index in range(1, 5)],
     }
     api["/api/v1/prompt-versions/" + version] = dict(
         id=version, template_id=live, revision=3, body="历史校对模板", state="retired"
@@ -259,6 +261,7 @@ def verify(browser, width, height):
     expect(phases.get_by_text("时间未知")).to_be_visible()
     expect(drawer.get_by_text("3 个节点", exact=True)).to_have_count(0)
     expect(drawer.get_by_text("共 6 条调用记录")).to_be_visible()
+    expect(drawer.get_by_text("真实模型校对会在同一次请求中携带冻结的财经词库", exact=False)).to_be_visible()
     expect(drawer.get_by_text("fixture 调用 · 2 条记录")).to_be_visible()
     expect(drawer.get_by_text("输入 123 Token · 输出 42 Token")).to_have_count(0)
     drawer.get_by_role("button", name="展开其余 1 条fixture 调用记录明细").click()
@@ -278,6 +281,9 @@ def verify(browser, width, height):
     ).to_have_attribute("href", "/tasks/" + version)
     expect(drawer.get_by_role("region", name="上游来源")).to_contain_text("上游")
     expect(drawer.get_by_text("结果版本（1 个）", exact=True)).to_have_count(0)
+    expect(drawer.get_by_text("模型回执版本 model-v3", exact=True)).to_have_count(0)
+    drawer.get_by_role("button", name="展开PT-025 · 第 1 次尝试的模型、版本与冻结模板", exact=True).click()
+    expect(drawer.get_by_text("模型回执版本 model-v3", exact=True)).to_be_visible()
     expect(drawer.get_by_text("历史校对模板", exact=True)).to_have_count(0)
     drawer.get_by_role("button", name="查看冻结模板 PT-025 · V3", exact=True).click()
     expect(drawer.get_by_text("历史校对模板", exact=True)).to_be_visible()

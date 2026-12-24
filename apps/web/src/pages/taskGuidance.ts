@@ -19,6 +19,14 @@ const uncertainCalls = new Set([
   "PROMPT_REVIEW_PRIOR_USAGE",
 ]);
 
+const promptDrivenTasks = new Set([
+  "live_segment.correct",
+  "transcript.reading_layout",
+  "live.topics",
+  "live.summary",
+  "live.partial_report",
+]);
+
 export function needsReconciliation(task: Task, error?: string | null) {
   return (
     Boolean(task.context?.bills?.some((bill) => bill.unknown)) ||
@@ -87,6 +95,10 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
       : review
         ? { advice, destination: "提示词工程" }
         : { advice };
+  const fallback = (advice: string): Guidance =>
+    review || promptDrivenTasks.has(task.kind)
+      ? { advice, destination: "提示词工程" }
+      : live(advice);
   switch (error || task.reason) {
     case "analysis_model_unavailable":
     case "ASR_CONFIG_CHANGED":
@@ -145,11 +157,13 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
       return live("处理依据已变化，请核对最新版本。");
     case "SUMMARY_TRUNCATED":
       return live("总结输出达到长度上限，请核对已生成的章节和费用。");
+    case "PUBLICATION_FAILED":
+      return live("总结已生成，但输入版本、引用或发布校验未通过；请核对处理结果和发布记录。");
   }
   if (task.state === "WAITING_AUTH")
     return { advice: "请查看执行记录，确认需要授权的服务或工具。" };
   if (task.state === "WAITING_BUDGET")
     return { advice: "请查看执行记录中的费用等待原因，确认前请勿重复提交。" };
   if (task.missing_inputs.length) return live("请核对缺失输入和已有结果的覆盖范围。");
-  return live("请查看执行记录，核对任务编号和错误码。");
+  return fallback("请查看执行记录，核对任务编号和错误码。");
 }

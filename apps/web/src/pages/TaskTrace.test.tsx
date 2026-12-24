@@ -255,8 +255,9 @@ it("模型调用可展开本次实际发送的编译结果、样本输入与修�
       });
     }),
   );
-  const user = await setup();
+  const user = await setup({ kind: "live_segment.correct" });
   expect(await screen.findByText("共 2 条调用记录")).toBeVisible();
+  expect(screen.getByText(/真实模型校对会在同一次请求中携带冻结的财经词库/)).toBeVisible();
   expect(screen.queryByText("冻结的校对指令")).not.toBeInTheDocument();
   const toggle = screen.getByRole("button", { name: /查看编译后的提示词.*5 段消息/ });
   await user.click(toggle);
@@ -269,6 +270,20 @@ it("模型调用可展开本次实际发送的编译结果、样本输入与修�
   expect(screen.getByText("工具结果 · 5")).toBeVisible();
   expect(screen.getAllByText("实际角色 user")).toHaveLength(2);
   expect(screen.getByText("该调用未保存编译后的提示词。")).toBeVisible();
+});
+
+it("校对没有真实外部调用时明确说明本地直通不读取真实词库", async () => {
+  server.use(
+    http.get(endpoint + "/trace", () =>
+      HttpResponse.json({ items: [], total_count: 0, next_cursor: null }),
+    ),
+  );
+  await setup({ kind: "live_segment.correct", context: { simulated: true } });
+  expect(
+    await screen.findByText(
+      "本次校对未调用外部模型；本地直通或离线模拟不读取真实词库，也不会产生供应商请求。",
+    ),
+  ).toBeVisible();
 });
 
 it("相同目标的任务依赖和重跑关系均可回查", async () => {
@@ -341,6 +356,40 @@ it.each([true, false])("直接展示执行时绑定的模板，校验版本一�
   }
 });
 
+it("执行版本较多时先显示每次运行的模型摘要，再按需展开冻结模板", async () => {
+  let reads = 0;
+  const runs = Array.from({ length: 4 }, (_, index) => ({
+    ...run,
+    id: `00000000-0000-4000-8000-0000000008${10 + index}`,
+    attempt_no: index + 1,
+  }));
+  server.use(
+    http.get(endpoint + "/trace", ({ request }) =>
+      new URL(request.url).searchParams.get("section") === "versions"
+        ? HttpResponse.json({ items: runs, next_cursor: null, total_count: runs.length })
+        : HttpResponse.json({ items: [], next_cursor: null, total_count: 0 }),
+    ),
+    http.get("*/api/v1/prompt-versions/" + version, () => {
+      reads++;
+      return HttpResponse.json({ ...prompt, body: "按需读取的冻结模板" });
+    }),
+  );
+  await setup();
+  const user = userEvent.setup();
+  expect(screen.queryByText(/模型回执版本 model-v8/)).not.toBeInTheDocument();
+  expect(screen.queryByText("配置版本 config-B · 运行配置 V7")).not.toBeInTheDocument();
+  const expand = screen.getByRole("button", {
+    name: "展开PT-025 · 第 1 次尝试的模型、版本与冻结模板",
+  });
+  await user.click(expand);
+  expect(screen.getByText(/模型回执版本 model-v8/)).toBeVisible();
+  expect(screen.getByText("配置版本 config-B · 运行配置 V7")).toBeVisible();
+  expect(reads).toBe(0);
+  await user.click(screen.getByRole("button", { name: "查看冻结模板 PT-025 · V3" }));
+  expect(await screen.findByText("按需读取的冻结模板")).toBeVisible();
+  expect(reads).toBe(1);
+});
+
 it("未接入的接口明确显示失败，成功重试后才显示空状态", async () => {
   let fail = true;
   server.use(
@@ -353,10 +402,10 @@ it("未接入的接口明确显示失败，成功重试后才显示空状态", a
   await setup();
   expect(screen.getByRole("region", { name: "关联任务" })).toBeVisible();
   const retry = await screen.findByRole("button", { name: "重试关联任务" });
-  expect(screen.queryByText(/暂无可见的直接依赖/)).toBeNull();
+  expect(screen.queryByText("暂无关联任务。")).toBeNull();
   fail = false;
   await userEvent.setup().click(retry);
-  expect(await screen.findByText(/暂无可见的直接依赖/)).toBeVisible();
+  expect(await screen.findByText("暂无关联任务。")).toBeVisible();
 });
 
 it("无尝试记录仍直接展示入队、重试和完成步骤，未知耗时不补零", async () => {
