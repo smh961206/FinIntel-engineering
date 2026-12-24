@@ -2007,7 +2007,7 @@ it("处理进度分开显示历史异常和失败分片，不再提供单独重�
   expect(card).toHaveTextContent("历史异常3");
   expect(card).toHaveTextContent("积压2");
   expect(card).toHaveTextContent("未恢复失败1");
-  expect(within(card as HTMLElement).getByRole("link", { name: "查看任务" })).toHaveAttribute(
+  expect(within(card as HTMLElement).getByRole("link", { name: "查看同类任务" })).toHaveAttribute(
     "href",
     "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr",
   );
@@ -2334,10 +2334,15 @@ it("处理进度展示五个活跃阶段并由下播整场总结承载总结状�
   ).toEqual(Object.values(labels));
   expect(modal.getAllByText("下播整场总结")).toHaveLength(1);
   expect(modal.getByText("整场总结已生成。")).toBeVisible();
-  expect(modal.getByRole("link", { name: "查看整场处理任务" })).toHaveAttribute(
-    "href",
-    `/tasks/${first.id}?from=live&live_session_id=${session.id}`,
-  );
+  const summaryCard = modal.getByText("下播整场总结").closest("li") as HTMLElement;
+  const summaryLinks = within(summaryCard).getAllByRole("link", { name: "查看同类任务" });
+  expect(summaryLinks).toHaveLength(2);
+  for (const link of summaryLinks) {
+    expect(link).toHaveAttribute(
+      "href",
+      "/tasks?live_session_id=" + session.id + "&kind=live.summary",
+    );
+  }
   expect(modal.getByRole("link", { name: "查看本场全部任务" })).toHaveAttribute(
     "href",
     "/tasks?live_session_id=" + session.id,

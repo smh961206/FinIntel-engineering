@@ -4,7 +4,7 @@ import type { ApiSchemas } from "../../api/client";
 import { InlineLoading, Spinner } from "../../components/ui/skeleton";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
-import { liveTaskHref } from "../taskPresentation";
+import { sessionTasksHref } from "./sessionTasks";
 
 type Progress = ApiSchemas["LiveAnalysisProgress"];
 
@@ -96,11 +96,11 @@ export function SummaryStatus({
               <a
                 href={
                   sessionId
-                    ? liveTaskHref(progress.task_id, sessionId)
-                    : "/tasks/" + progress.task_id
+                    ? sessionTasksHref(sessionId, { kind: "live.summary" })
+                    : "/tasks?kind=live.summary"
                 }
               >
-                查看任务详情
+                查看同类任务
               </a>
             </Button>
           )}
