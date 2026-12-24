@@ -57,11 +57,6 @@ export function SummaryStatus({
           )}
           {titles[progress.summary_state]}
         </h3>
-        {loading && (
-          <p className="max-w-sm text-sm text-secondary">
-            正式总结需要一些时间，可以先查看已发布的实时主题时间轴，或阅读已生成的逐字稿。
-          </p>
-        )}
         <p className="max-w-sm text-sm text-muted">{progress.summary_message}</p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">

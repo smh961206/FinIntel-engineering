@@ -342,9 +342,7 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         )
     elif await authorized_session(db, content, "summary") == session:
         view.summary_state = "WAITING"
-        view.summary_message = (
-            f"关场后至少等待 {int(WAIT.total_seconds())} 秒，待尾段处理完成后自动生成总结。"
-        )
+        view.summary_message = f"关场约 {max(1, round(WAIT.total_seconds() / 60))} 分钟后自动生成。"
     if view.summary_state in ("WAITING", "PROCESSING"):
         await closeout_wait(db, session, content, view)
     return view
