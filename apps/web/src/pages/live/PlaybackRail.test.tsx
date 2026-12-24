@@ -181,7 +181,10 @@ it("进度条只显示最多十五字且不带省略号的短主题名", () => {
     toJSON: () => ({}),
   });
   fireEvent.pointerMove(rail, { clientX: 7 + (600 * 15_000) / 60_000 });
-  expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:15 开篇闲谈");
-  expect(screen.getByRole("tooltip")).not.toHaveTextContent("建议留后路");
+  const tooltip = screen.getByRole("tooltip");
+  expect(tooltip).toHaveTextContent("00:00:15 开篇闲谈");
+  expect(tooltip).not.toHaveTextContent("建议留后路");
+  expect(tooltip).toHaveClass("w-max", "flex-col", "@min-[18rem]:flex-row");
+  expect(screen.getByText("开篇闲谈")).toHaveClass("whitespace-nowrap");
   expect(screen.getByText("开篇闲谈")).not.toHaveClass("truncate");
 });

@@ -107,7 +107,7 @@ export function PlaybackRail({
           className={cn(
             "pointer-events-none absolute bottom-full z-20 max-w-full rounded-lg border border-white/10 bg-zinc-950/95 px-2.5 py-1.5 text-xs leading-4 tabular-nums text-white shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md",
             topic && !hit
-              ? "flex max-w-[min(18rem,100%)] items-center gap-2 whitespace-nowrap"
+              ? "flex w-max max-w-[min(18rem,100%)] flex-col items-center gap-0.5 whitespace-nowrap @min-[18rem]:flex-row @min-[18rem]:gap-2"
               : "w-max whitespace-normal text-center",
           )}
           style={{
@@ -122,8 +122,11 @@ export function PlaybackRail({
               <span className="shrink-0 text-[11px] font-medium text-white/80">
                 {offset(Math.max(0, point - origin))}
               </span>{" "}
-              <span aria-hidden className="h-3 w-px shrink-0 bg-white/15" />{" "}
-              <span className="min-w-0 font-medium whitespace-normal break-words">
+              <span
+                aria-hidden
+                className="hidden h-3 w-px shrink-0 bg-white/15 @min-[18rem]:block"
+              />{" "}
+              <span className="min-w-0 font-medium whitespace-nowrap">
                 {railTopicLabel(topic.heading)}
               </span>
             </>
