@@ -207,3 +207,48 @@ def test_failure_with_model_run_or_reservation_is_never_auto_replaced() -> None:
             recoverable_transcript_jobs(db, jobs, {failed.idempotency_key: failed})
         )
         assert recovered == jobs
+
+
+def test_pre_send_stale_cancel_gets_one_clean_replacement() -> None:
+    coverage = _coverage()
+    jobs = _jobs(coverage)
+    cancelled = Task(
+        id=uuid4(),
+        kind=jobs[0].kind,
+        state="CANCELLED",
+        control_reason="input_superseded",
+        idempotency_key=jobs[0].idempotency_key(),
+        result_manifest={},
+    )
+    db = AsyncMock()
+    db.scalar.side_effect = [0, 0]
+
+    recovered = asyncio.run(
+        recoverable_transcript_jobs(db, jobs, {cancelled.idempotency_key: cancelled})
+    )
+
+    assert recovered[0].rerun_generation == 1
+    assert recovered[0].semantic_inputs["recovered_from_task_id"] == str(cancelled.id)
+    assert recovered[0].idempotency_key() != cancelled.idempotency_key
+    assert db.scalar.await_count == 2
+
+
+def test_stale_cancel_with_model_run_is_never_auto_replaced() -> None:
+    coverage = _coverage()
+    jobs = _jobs(coverage)
+    cancelled = Task(
+        id=uuid4(),
+        kind=jobs[0].kind,
+        state="CANCELLED",
+        control_reason="input_superseded",
+        idempotency_key=jobs[0].idempotency_key(),
+    )
+    db = AsyncMock()
+    db.scalar.side_effect = [1]
+
+    recovered = asyncio.run(
+        recoverable_transcript_jobs(db, jobs, {cancelled.idempotency_key: cancelled})
+    )
+
+    assert recovered == jobs
+    assert db.scalar.await_count == 1

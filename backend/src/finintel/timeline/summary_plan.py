@@ -337,20 +337,28 @@ async def recoverable_transcript_jobs(
     jobs: list[TaskDraft],
     tasks: dict[str, Task],
 ) -> list[TaskDraft]:
-    """只替换已被证明未产生模型运行的下播规划 NameError，保留原失败证据。"""
+    """替换已证明未发送的计划异常或取消，保留原任务作为不可变证据。"""
 
     recovered: list[TaskDraft] = []
     for job in jobs:
         previous = tasks.get(job.idempotency_key())
-        failure = (previous.result_manifest or {}).get("failure") if previous else None
+        if previous is None:
+            recovered.append(job)
+            continue
+        failure = (previous.result_manifest or {}).get("failure")
         reason = str(failure.get("reason", "")) if isinstance(failure, dict) else ""
-        if (
-            previous is None
-            or previous.state != "FAILED"
-            or previous.control_reason != "EXECUTION_EXCEPTION"
-            or not reason.startswith("NameError:")
-            or "source_runs" not in reason
-        ):
+        planning_error = (
+            previous.state == "FAILED"
+            and previous.control_reason == "EXECUTION_EXCEPTION"
+            and reason.startswith("NameError:")
+            and "source_runs" in reason
+        )
+        # 扫描仍要求完全相同的当前节点，说明输入没有更新；没有运行或预留的
+        # input_superseded 只可能是执行端与扫描端的旧版本不一致留下的锁死记录。
+        stale_cancel = (
+            previous.state == "CANCELLED" and previous.control_reason == "input_superseded"
+        )
+        if not planning_error and not stale_cancel:
             recovered.append(job)
             continue
         runs = await db.scalar(
