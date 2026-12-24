@@ -1,13 +1,15 @@
 """逐任务下播总结必须闭合归并树，并把已确认产出节点的运行来源带入综述。"""
 
+import asyncio
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from finintel.db.models import Task
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.coverage import Coverage, Line
 from finintel.timeline.hierarchy import node_count, windows
-from finintel.timeline.summary_plan import plan_transcript_tasks
+from finintel.timeline.summary_plan import plan_transcript_tasks, recoverable_transcript_jobs
 
 
 def _coverage() -> Coverage:
@@ -157,3 +159,51 @@ def test_empty_summary_plan_starts_with_parallel_leaf() -> None:
     assert step.job.semantic_inputs["page"] == 0
     assert step.source_runs == ()
     assert step.chapters == ()
+
+
+def test_pre_send_source_runs_name_error_gets_one_clean_replacement() -> None:
+    coverage = _coverage()
+    jobs = _jobs(coverage)
+    failed = Task(
+        id=uuid4(),
+        kind=jobs[0].kind,
+        state="FAILED",
+        control_reason="EXECUTION_EXCEPTION",
+        idempotency_key=jobs[0].idempotency_key(),
+        result_manifest={
+            "failure": {
+                "reason": "NameError: cannot access free variable 'source_runs'",
+                "side_effect_state": "unknown",
+            }
+        },
+    )
+    db = AsyncMock()
+    db.scalar.side_effect = [0, 0]
+
+    recovered = asyncio.run(recoverable_transcript_jobs(db, jobs, {failed.idempotency_key: failed}))
+
+    assert recovered[0].rerun_generation == 1
+    assert recovered[0].semantic_inputs["recovered_from_task_id"] == str(failed.id)
+    assert recovered[0].idempotency_key() != failed.idempotency_key
+    assert db.scalar.await_count == 2
+
+
+def test_failure_with_model_run_or_reservation_is_never_auto_replaced() -> None:
+    coverage = _coverage()
+    jobs = _jobs(coverage)
+    failed = Task(
+        id=uuid4(),
+        kind=jobs[0].kind,
+        state="FAILED",
+        control_reason="EXECUTION_EXCEPTION",
+        idempotency_key=jobs[0].idempotency_key(),
+        result_manifest={"failure": {"reason": "NameError: source_runs is unavailable"}},
+    )
+
+    for counts in ([1], [0, 1]):
+        db = AsyncMock()
+        db.scalar.side_effect = counts
+        recovered = asyncio.run(
+            recoverable_transcript_jobs(db, jobs, {failed.idempotency_key: failed})
+        )
+        assert recovered == jobs

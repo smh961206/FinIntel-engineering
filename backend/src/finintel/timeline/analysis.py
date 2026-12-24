@@ -59,6 +59,7 @@ from .summary_plan import (
     collect_entries,
     leaf_needs_prepartition,
     plan_transcript_tasks,
+    recoverable_transcript_jobs,
     resolve_node,
     settled_failures,
 )
@@ -543,6 +544,7 @@ class AnalysisHandler:
 
             jobs = [summary_job(i) for i in range(node_count(len(pages)))]
             tasks = {t.idempotency_key: t for t in records}
+            jobs = await recoverable_transcript_jobs(db, jobs, tasks)
             finals = []
             step = plan_transcript_tasks(frozen.coverage, jobs, tasks, truncated, invalid)
             if step is None:

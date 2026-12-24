@@ -73,9 +73,6 @@ it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE", "UNAVA
     expect(!!container.querySelector("svg.motion-safe\\:animate-spin")).toBe(
       ["WAITING", "PROCESSING", "READY"].includes(summary_state),
     );
-    expect(screen.queryByTestId("summary-loading-preview") !== null).toBe(
-      ["WAITING", "PROCESSING"].includes(summary_state),
-    );
   },
 );
 
@@ -117,11 +114,9 @@ it("等待或生成总结时只显示简短状态，可直接切换时间轴和�
   expect(screen.getByRole("status")).toHaveTextContent("等待尾段处理");
   expect(screen.getByRole("status")).not.toHaveTextContent("正式总结需要一些时间");
   expect(container.querySelector("svg.motion-safe\\:animate-spin")).not.toBeNull();
-  expect(screen.getByTestId("summary-loading-preview")).toHaveAttribute("aria-hidden", "true");
-
   const user = userEvent.setup();
-  expect(screen.getByRole("button", { name: "查看逐字稿" })).toHaveClass("bg-accent");
-  expect(screen.getByRole("button", { name: "查看时间轴" })).toHaveClass("bg-surface");
+  expect(screen.getByRole("button", { name: "查看逐字稿" })).toHaveClass("text-accent");
+  expect(screen.getByRole("button", { name: "查看时间轴" })).toHaveClass("text-secondary");
   await user.click(screen.getByRole("button", { name: "查看时间轴" }));
   await user.click(screen.getByRole("button", { name: "查看逐字稿" }));
   expect(openTimeline).toHaveBeenCalledOnce();

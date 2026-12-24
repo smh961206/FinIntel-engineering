@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.resources import canonical_sha256
@@ -324,6 +324,57 @@ class TranscriptStep:
     source_runs: tuple[str, ...]
     pending: bool = False
     parallel_leaf: bool = False
+
+
+async def recoverable_transcript_jobs(
+    db: AsyncSession,
+    jobs: list[TaskDraft],
+    tasks: dict[str, Task],
+) -> list[TaskDraft]:
+    """只替换已被证明未产生模型运行的下播规划 NameError，保留原失败证据。"""
+
+    recovered: list[TaskDraft] = []
+    for job in jobs:
+        previous = tasks.get(job.idempotency_key())
+        failure = (previous.result_manifest or {}).get("failure") if previous else None
+        reason = str(failure.get("reason", "")) if isinstance(failure, dict) else ""
+        if (
+            previous is None
+            or previous.state != "FAILED"
+            or previous.control_reason != "EXECUTION_EXCEPTION"
+            or not reason.startswith("NameError:")
+            or "source_runs" not in reason
+        ):
+            recovered.append(job)
+            continue
+        runs = await db.scalar(
+            select(func.count(AgentRun.id))
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(TaskAttempt.task_id == previous.id)
+        )
+        if runs:
+            recovered.append(job)
+            continue
+        reservations = await db.scalar(
+            select(func.count(UsageReservation.id))
+            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(TaskAttempt.task_id == previous.id)
+        )
+        if reservations:
+            recovered.append(job)
+            continue
+        recovered.append(
+            replace(
+                job,
+                rerun_generation=job.rerun_generation + 1,
+                semantic_inputs={
+                    **job.semantic_inputs,
+                    "recovered_from_task_id": str(previous.id),
+                },
+            )
+        )
+    return recovered
 
 
 def plan_transcript_tasks(
