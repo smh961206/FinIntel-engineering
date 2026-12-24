@@ -1,8 +1,8 @@
 version: '2.57'
 timeline_heading_fifteen_no_ellipsis_289:
   scope: M1-04、M1-07、M3-01、ADR-289。时间轴小标题建议 4～12 个汉字、硬上限 15 个字符；PT-003、PT-004、宿主写入前收敛及历史标题展示均去除省略号，截断或历史标题含半个括号时去掉该括号起的后缀。复制与导出继续保留已保存的 heading，不改原始模型输出、摘要、引用、历史标题、任务、费用或录制。
-  status: deployed_pending_formal_prompt_publication
-  evidence: 提交 f9e7f610、3f05a0e4。修改 timeline/heading.py、playbackTopicLabel.ts、PlaybackRail、ReadingItems 与对应回归；新增 ADR-289，修订 ADR-256、界面规范，PT-003 源提示词 v1.3.2、PT-004 v1.2.2，manifest 1.6.3。新源提示词随三个 Worker 的只读快照挂载；正式调用的数据库发布指针仍为 PT-003 r4、PT-004 r3，尚无与候选版本绑定的真实供应商 A/B 证据。无数据库迁移、外部调用或供应商变更。
+  status: published_by_direct_user_authorization
+  evidence: 提交 f9e7f610、3f05a0e4、4c6a7dbd。修改 timeline/heading.py、playbackTopicLabel.ts、PlaybackRail、ReadingItems 与对应回归；新增 ADR-289、ADR-290，修订 ADR-256、界面规范，PT-003 源提示词 v1.3.2、PT-004 v1.2.2，manifest 1.6.3。三个 Worker 挂载新源码与源模板；用户明确要求直接发布后，正式发布指针更新为 PT-003 r6（bcb543ec-abbf-4404-8a56-708c399ad5fb）与 PT-004 r4（1bccf7d4-d288-4d1e-a8a3-7e078d60169f）。无数据库迁移、付费调用或供应商变更。
   checks:
     - 后端定向 pytest 运行 timeline_heading、live_window_summary、final_coalesce、prompt_governance、ai_prompts、analysis_review、final_timeline_rebuild、final_timeline_page 共 53 项通过；补充测试类型标注后 timeline_heading 与 live_window_summary 复跑 12 项通过。覆盖 15 字上限、无省略号、已有中英文省略号、半个括号、PT-003/PT-004 复制不修改原对象及 PT-010 不变。
     - 修改的 Python 源与测试通过 Ruff format --check、Ruff check 和 mypy；scripts/validate_ai_contracts.py 通过（34 schemas、27 templates、18 valid fixtures）。scripts/validate_runtime_contracts.py 在未改动的 LiveTranscriptSummary 样本断言失败，未计为通过。
@@ -13,8 +13,9 @@ timeline_heading_fifteen_no_ellipsis_289:
     - 发布目录 data/releases/timeline-heading-f9e7f610-20261224，由提交 3f05a0e4 的干净归档生成只读源码与提示词快照。仅以 --no-deps --no-build --pull never --force-recreate 依次重建 batch-worker-1、batch-worker-2、worker；实例由 3845547f6368、6e6933bb017a、0ab3dd234ec5 换为 cec0485c4cf3、2093369c7bee、cdd97fb2d300，均 healthy、restart=0。三个容器内 heading.py、pt-003.md、pt-004.md 与 manifest.yaml 的 SHA-256 均与发布快照一致。
     - Web 在保持容器 21abfdda8e78、原启动时间与 restart=0 的前提下向现有只读构建挂载目录原子写入 73 个新静态文件，index.html 最后替换；线上入口与容器内入口 SHA-256 均为 fa90fcdec8bf7c2c944340ec4bc8dcc6a26c563f1a2b97aeedeadbf1eff2a6cf，HTTP 200。Collector、API、Scheduler、auth-egress 与 DB 未由本轮重建。
     - 批处理 Worker 首次更新前有 2 个排队/运行/等待预算任务，主 Worker 更新前有 4 个，更新后均恢复清零；最终九个常驻容器全部 healthy，最近 10 分钟新增失败任务 0。主 Worker 容器内实际执行标题收敛函数，把“直播房间布置与灯光讨论（含节日布置与互动）”收敛为 11 个字且不含省略号。
-  remaining: Web 展示与 Worker 宿主兜底已上线，新生成标题立即按十五字上限保存并去除省略号；源模板 v1.3.2/v1.2.2 已随 Worker 挂载，但正式调用仍读取数据库旧发布版，需另行授权具体预算并完成 PT-003/PT-004 真实供应商 A/B 与正式发布后才能改变模型原始输出风格。
-  rollback: 重新通过录制门禁后将 Web 的 index.html 从本发布目录 web-before/index.html 恢复，并将三个 Worker 的 /app/src 与 /app/prompts 恢复到 data/releases/timeline-rebuild-inputs-b783bf77-20261224/snapshot；无数据库迁移，不改历史标题、原始输出、任务或费用。
+    - 用户在被明确告知需真实供应商 A/B 与费用上限后要求直接发布。先通过提示词服务登记 PT-003 r6、PT-004 r4 草稿，再按同一明确指令调用正式发布服务：PT-003 r6 与 PT-004 r4 为 published，原 r4/r3 为 retired；两条 prompt.published 审计记录均写有 direct_user_authorization=true、test_task_ids=[] 和未执行真实 A/B 的说明。只读复核两份新发布正文均包含“最多 15 个字符”和“不得用省略号截断或补足标题”。
+  remaining: Web 展示、Worker 宿主兜底与正式提示词指针均已上线；新任务会读取并冻结 PT-003 r6、PT-004 r4。用户明确要求跳过真实供应商 A/B，因此这两个精确版本没有质量与结构通过证据，需在后续自然直播或另行授权评测中观察；旧任务继续使用各自冻结版本。
+  rollback: 重新通过录制门禁后可恢复 Web 的 index.html 与三个 Worker 的上一发布快照；提示词可用正式回滚恢复已退役的 PT-003 r4、PT-004 r3并保留本次 r6/r4 历史。无数据库迁移，不改历史标题、原始输出、任务或费用。
 prompt_settings_autoclose_20261224:
   scope: 提示词模型设置侧边弹窗。保存成功后先清除本地草稿并关闭弹窗，再刷新外部服务设置；保存失败时继续保留弹窗和真实错误供重试。
   status: deployed
