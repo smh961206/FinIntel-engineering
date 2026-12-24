@@ -1,4 +1,17 @@
-version: '2.49'
+version: '2.50'
+summary_resume_and_unified_states_20261224:
+  scope: M1-07、M1-04、ADR-261、ADR-273、ADR-279。修复逐任务下播总结进入最终综述时来源运行未初始化导致的永久等待，恢复预发送 NameError 留下的失败占位并让真实终态正常显示；总结页签在任务开始前、等待、处理、读取、失败、取消、不可用和无任务状态统一居中显示，只保留状态标记、标题、一句说明和轻量文字操作，移除逐字稿入口。处理进度与总结状态的「查看任务」按本场和同类型进入任务中心；底部「查看整场处理任务」直达最新一条，具体失败任务行直达错误任务。
+  status: deployed
+  evidence: 提交 44bee810、cc524247、623dd7c8、76b5bcb9、7ce1dba2。抽取逐任务总结规划并显式传递已闭合步骤的运行来源，新路径发布时不再重建已停用的最终时间轴；只对证明没有 AgentRun 与费用预留的下播规划 NameError 创建带原任务标识的新代次，原失败证据保留。新增 ADR-279 并同步 ADR-261、ADR-273、界面规范；无数据库迁移、模型或供应商配置变化。
+  checks:
+    - backend 定向 pytest 覆盖逐任务规划、来源运行、预发送恢复、分章恢复、最终输入和进度状态，35 项通过；Ruff、格式和 mypy 对改动源码通过。一次性隔离 PG17 的下播总结工作流集成回归 1 项通过，验证已落库分页进入综述规划并带真实 source_runs；测试容器为随机回环端口和 tmpfs。
+    - apps/web 的 SummaryStatus、LiveWorkbench、LivePage 共 164 项通过；改动文件 ESLint --max-warnings 0、Prettier 和 Vite 生产构建通过。无头 Chrome 以合成数据在 390×844、1440×900 核对居中状态、按状态按钮和操作文案，无横向溢出。全量 TypeScript 检查仍只被未修改的 ExternalServicesPage.test.tsx 与 ServiceRuntimeConfig.tsx 既有 tariff 类型错误阻塞。
+  deploy:
+    - 后端依次以 data/releases/summary-resume-ui-44bee810-20261224 与 data/releases/summary-light-resume-cc524247-20261224 更新主 Worker 和两个批处理 Worker；每次重建前只读门禁均为 PROTECTED=0 EXEMPT=1，唯一命中为申明辉的抖音直播监控，不使用其他豁免。三个 Worker 最终挂载源码与发布快照哈希一致并 healthy。
+    - Web 最终发布目录 data/releases/summary-task-targets-7ce1dba2-20261224，从提交 7ce1dba2 的干净归档构建 73 个文件，入口 SHA-256 cdd84940ffdf8bb046a2b8ca9f855d61f9a77f0563a62a4c8bc11bcb4bcf1906。发布前门禁 PROTECTED=0 EXEMPT=1，仅原子追加静态资源并切换 index.html，未重启 Web 或 Collector；73 个文件与线上挂载逐字节一致，二者实例、启动时间和重启 0 状态保持。API 健康返回 ok。
+    - 真实场次 0966bb6e-d8f0-4ca6-ad64-0e903b074651 验证：旧 EXECUTION_EXCEPTION 失败保留，16:00 起自动替代任务成功；并发修复提交 24fb5c43、aceae7d5 接续已结算无效分章和取消节点后，最终详述任务 7d0c2834-47fb-448a-a45c-37708449a937 于 16:19:57 完成并发布报告版本 0c536feb-06a8-47ae-9764-c88df1d75a91。页面实际进度投影为 PARTIAL「整场总结已生成，但覆盖不完整」，不再停在等待汇编；报告标题「市场调整后坚持判断，强调宽基放量与恐慌警惕」，覆盖不完整属于真实终态。
+  remaining: 源码、离线回归、容器与 Web 静态发布完成，真实场次已发布正式报告并显示真实部分完成终态。报告覆盖率为转写与主题时间轴各 97.89%，缺失范围保留在覆盖率和报告说明；未做登录后的最终页面人工目视核对，刷新后可确认居中状态与任务入口。
+  rollback: Web 可用最终发布目录 web-prior 原子恢复上一入口；Worker 回退须重新通过录制门禁并恢复各自 prior 快照。无需迁移或回写历史任务、失败记录、费用、报告与版本。
 summary_settled_failure_recovery_20261224:
   scope: M1-07、ADR-261。修正已结算总结分章失败无法续跑：供应商已返回且账本已结算、质量已报告的响应，即使运行时保守记录为 confirmed，也按最终 finish_reason 处理；最终 stop 但引用校验失败的分章使用冻结且已校验的时间轴主题和原文做本地摘录，已有截断与最后一轮无效响应不再相互抵消。对当前扫描仍要求同键、因旧执行端版本不一致被 input_superseded 取消且没有模型运行或预留的任务，以新运行代次创建替代并保留原取消记录。
   status: deployed_resumed
