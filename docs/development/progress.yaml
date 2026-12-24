@@ -1,14 +1,18 @@
 version: '2.55'
 live_failure_code_fixes_20261224:
   scope: M1-02、M1-04、M1-07、ADR-284。修复晚补投尾片与下一录制运行的全场转写序号竞争、已结算过期语义分段结果被记为发布失败，以及 PT-010 叶子被压到 2500 Token、截断页仅保留占位说明的问题；只改代码与测试，不直接修改任务、逐字稿、总结或账本数据。
-  status: implemented_pending_deploy
-  evidence: 待提交。修改音频投递确认、恢复与进度判断，阅读布局过期取消及副作用状态，PT-010 叶子限额与真实逐字稿摘录，并新增 ADR-284。无数据库迁移，不改 Collector。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 e4b51585，修改音频投递确认、恢复与进度判断，阅读布局过期取消及副作用状态，PT-010 叶子限额与真实逐字稿摘录，并新增 ADR-284。无数据库迁移，不改 Collector，不直接修改任务、逐字稿、总结或账本数据。
   checks:
     - 定向 pytest 运行 scene_routing、runtime_contracts、transcript_summary_plan、audio_dispatch_confirmation、chapter_recovery、summary_leaf_budget、final_timeline_page、reading_layout，共 60 项通过。
     - Ruff check 与格式检查、八个变更源文件 mypy 均退出 0。
     - 全量非集成 pytest 为 1514 项通过、14 项失败；其中 7 项为沙盒禁止监听本地端口或 Unix 套接字，另 7 项为既有提示词版本、契约、搜索与维护测试基线不一致，均不在本次改动范围，定向回归通过。
-  remaining: 待完成录制保护门禁、提交与按目标部署，再以只读查询核对 Worker 与 API 加载版本及现有场次的正常接续。
-  rollback: 重新通过门禁后恢复目标服务上一发布目录的 backend/src 挂载；无数据库回滚。
+  deploy:
+    - 发布目录 data/releases/live-failure-code-e4b51585-20261224，由提交 e4b51585 的干净归档生成只读 backend/src 挂载。每次目标更新前执行实际数据库门禁；主 Worker 首次因 1 个在途任务在重建前退出，任务自然结束后重跑通过。所有放行结果均为 PROTECTED=0 EXEMPT=1，唯一豁免为申明辉的既有对象，未豁免其他博主或录制对象。
+    - 仅以 --no-deps --no-build --pull never --force-recreate 更新 batch-worker-1、batch-worker-2、worker 与 API，实例依次为 44995af08597、7f12580e3433、898a9fdd84ca、26257df2ed2c，全部 healthy、restart=0。Collector 保持 ee49f016c787，其余非目标容器未重建，九个常驻容器全部 healthy。
+    - 四个目标容器内本次修改的七个源文件逐文件 SHA-256 均与发布快照一致；部署后门禁再次为 PROTECTED=0 EXEMPT=1。总结树与正式报告已由正常调度推进并存在，未人工写入或重放已结算失败。
+  remaining: 代码已部署。截图涉及的三条历史失败与费用记录按不可变规则保留，任务中心仍会列作历史失败，不直接改写；该场报告在部署窗口内已发布，未追溯替换。下一场自然直播或后续新的晚登记尾片、过期分段与长页总结验收待观察，本次未发起额外真实调用。
+  rollback: 重新通过门禁后，将四个目标服务的 /app/src 恢复为 data/releases/reading-complete-sentences-934d40f5-20261224/snapshot/backend/src；无数据库回滚，不改写历史任务或费用。
 summary_placeholder_states_20261224:
   scope: M1-07、ADR-282。优化下播整场总结无正式稿时的各状态布局，复用时间轴已有的 `ReadingPlaceholder` 占位图逻辑：第一行状态图标与标题，第二行说明，第三行共享文档占位图，第四行查看时间轴或任务入口。等待、生成和读取仅让图标及占位图装饰点轻微呼吸，失败、取消、不可用和无任务保持静态；已有上一版正文刷新时改用顶部细进度线。
   status: deployed
