@@ -291,7 +291,7 @@ const stepTones: Record<StatusTone, string> = {
   danger: "border-danger/25 bg-danger/10 text-danger",
 };
 
-function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId: string }) {
+function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId?: string }) {
   const busy = summaryBusy(progress);
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/80 bg-surface-muted/60 px-2.5 py-2 text-xs">
@@ -303,9 +303,11 @@ function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId: s
         <DialogClose asChild>
           <Link
             className="ml-auto shrink-0 font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            to={sessionTasksHref(sessionId, { kind: "live.summary" })}
+            to={
+              sessionId ? liveTaskHref(progress.task_id, sessionId) : "/tasks/" + progress.task_id
+            }
           >
-            查看同类任务
+            查看整场处理任务
           </Link>
         </DialogClose>
       )}
@@ -375,7 +377,7 @@ function StageCard({
             className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
             to={sessionTasksHref(sessionId, { kind: row.kind })}
           >
-            查看同类任务
+            查看任务
           </Link>
         </DialogClose>
       </div>

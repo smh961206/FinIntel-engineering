@@ -21,7 +21,7 @@ it("区分总结任务失败与等待，只按状态提供真实任务链接和�
     <SummaryStatus progress={progress} openTimeline={openTimeline} sessionId="live" />,
   );
   expect(screen.getByRole("alert")).toHaveTextContent("总结输出达到上限");
-  expect(screen.getByRole("link", { name: "查看同类任务" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
     "href",
     "/tasks?live_session_id=live&kind=live.summary",
   );
@@ -140,6 +140,6 @@ it.each([
   );
 
   expect(screen.queryByRole("button", { name: "查看时间轴" }) !== null).toBe(timeline);
-  expect(screen.getByRole("link", { name: "查看同类任务" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "查看任务" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
 });

@@ -100,7 +100,7 @@ export function SummaryStatus({
                     : "/tasks?kind=live.summary"
                 }
               >
-                查看同类任务
+                查看任务
               </a>
             </Button>
           )}
