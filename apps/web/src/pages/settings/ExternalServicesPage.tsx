@@ -188,7 +188,6 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [archivedHistory, setArchivedHistory] = useState(false);
   const [preview, setPreview] = useState<PolicyVersion | null>(null);
-  const [confirm, setConfirm] = useState(false);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const [discardDraft, setDiscardDraft] = useState<PolicyVersion | null>(null);
   const [notice, setNotice] = useState("");
@@ -239,8 +238,8 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
         dirty: false,
         key: newIdempotencyKey(),
       });
-      setNotice(`草稿 V${version.revision} 已保存`);
-      void client.invalidateQueries({ queryKey: [...root, "history"] });
+      // 用户只执行一次“保存设置”；保存成功后立即发布，不再要求二次确认。
+      publishing.mutate(version);
     },
   });
   const publishing = useMutation({
@@ -258,8 +257,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       );
       setPreview(null);
       setDraft(null);
-      setConfirm(false);
-      setNotice("设置已发布");
+      setNotice("设置已保存");
       await client.invalidateQueries({ queryKey: root });
     },
   });
@@ -308,6 +306,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       });
     }
     saving.reset();
+    publishing.reset();
     setNotice("");
   };
   const loadVersion = (version: PolicyVersion) => {
@@ -331,6 +330,8 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       setDraft(null);
     }
     setHistoryOpen(false);
+    saving.reset();
+    publishing.reset();
     setNotice("");
   };
   async function rollbackVersion(reason: string, key: string) {
@@ -386,18 +387,18 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
               {working?.dirty && <Badge className="text-warning">未保存修改</Badge>}
             </>
           }
-          description="修改调用策略后先保存草稿，发布后供新请求使用。"
+          description="修改调用策略后点击保存立即生效；新请求使用新设置，已有调用记录保留。"
           status={
             <div className="flex flex-wrap items-center gap-2">
               {working?.dirty ? (
                 <p role="status" className="text-xs text-warning">
-                  当前有未保存修改，保存后才会写入草稿版本。
+                  当前有未保存修改，保存后立即用于新请求。
                 </p>
               ) : preview?.state === "retired" ? (
                 <p className="text-xs text-secondary">当前为历史版本 V{preview.revision}。</p>
               ) : saved ? (
                 <p role="status" className="text-xs text-secondary">
-                  草稿 V{saved.revision} 已保存，发布前不影响当前设置。
+                  草稿 V{saved.revision} 已保存，点击保存设置后立即发布。
                 </p>
               ) : (
                 <p className="text-xs text-secondary">
@@ -425,6 +426,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
                       setDraft(null);
                       setNotice("");
                       saving.reset();
+                      publishing.reset();
                     })
                   }
                 >
@@ -433,22 +435,16 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
               )}
               <Button
                 ref={saveButton}
-                disabled={!working?.dirty || pending || stale}
-                loading={saving.isPending}
+                variant="primary"
+                disabled={!(working?.dirty || saved) || pending || stale || !!preview}
+                loading={pending}
                 onClick={() => {
-                  if (working) saving.mutate(working);
+                  if (working?.dirty) saving.mutate(working);
+                  else if (saved) publishing.mutate(saved);
                 }}
               >
                 <Save aria-hidden />
-                保存草稿
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!saved || !!working?.dirty || pending || stale || !!preview}
-                onClick={() => setConfirm(true)}
-              >
-                <Check aria-hidden />
-                发布设置
+                保存设置
               </Button>
             </>
           }
@@ -463,9 +459,9 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
             {notice}
           </p>
         )}
-        {(saving.error || publishing.error) && !confirm && (
+        {(saving.error || publishing.error || discarding.error) && (
           <p role="alert" className="mt-2 text-sm text-danger">
-            {(saving.error ?? publishing.error)?.message}
+            {(saving.error ?? publishing.error ?? discarding.error)?.message}
           </p>
         )}
       </section>
@@ -792,44 +788,6 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
               onClick={() => discardDraft && discarding.mutate(discardDraft)}
             >
               确认丢弃
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={confirm}
-        onOpenChange={(open) => {
-          if (!publishing.isPending) setConfirm(open);
-        }}
-      >
-        <DialogContent variant="confirm">
-          <DialogHeader>
-            <DialogTitle icon={Check}>发布设置 V{saved?.revision}</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <DialogDescription>发布后新请求使用新设置，已有调用记录保留。</DialogDescription>
-            <p className="mt-3 text-sm">
-              A 股数据源 · {selected === "tushare" ? "Tushare" : "同花顺 Financial-API"}
-            </p>
-            {publishing.error && (
-              <p role="alert" className="mt-3 text-sm text-danger">
-                {publishing.error.message}
-              </p>
-            )}
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button disabled={publishing.isPending}>取消</Button>
-            </DialogClose>
-            <Button
-              variant="primary"
-              loading={publishing.isPending}
-              disabled={!saved || !!working?.dirty || stale}
-              onClick={() => {
-                if (saved) publishing.mutate(saved);
-              }}
-            >
-              确认发布
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,13 +1,26 @@
 version: '2.56'
+policy_save_direct_publish_20261224:
+  scope: 提示词调用策略、ADR-286。按用户要求去掉先保存草稿再点击发布和二次确认的流程；点击一次“保存设置”即保存并自动发布，成功提示“设置已保存”。
+  status: implemented_pending_deploy
+  evidence: 修改 ExternalServicesPage 与回归测试；继续复用既有草稿保存、发布和幂等接口，失败时保留草稿并显示真实错误，历史版本与回滚保留。
+  checks:
+    - ExternalServicesPage 定向 Vitest 3 项通过，覆盖一次保存即连续写入草稿并发布、不出现发布确认弹窗、保存后新请求使用 Tushare 来源，以及遗留草稿丢弃和历史回读。
+    - 修改的两个 TSX 文件通过 ESLint --max-warnings 0 与 Prettier。
+  remaining: 待提交、门禁并原子发布新 Web 静态产物。
+  rollback: 重新通过门禁后恢复本发布目录 web-prior 的上一入口；不修改后端策略、历史修订或任务。
 summary_provider_max_tokens_20261224:
   scope: M1-07、ADR-285。按用户“设置最大”的要求，将下播总结输出上限从 8000 调整为 DeepSeek 官方 `/models` 对 `deepseek-flash` 与 `deepseek-v4-pro` 公布的 393216 Token；PT-010 两轮累计保护上限同步调整为 878432，设置页、OpenAPI、适配器校验和运行时请求保持一致。
-  status: implemented_pending_deploy
-  evidence: 待提交。保留按最大输出进行预算预留和实际结算的约束，不追溯改写历史任务、账单或运行快照；无数据库迁移。
+  status: deployed_pending_live_acceptance
+  evidence: 提交 7ff544c8；保留按最大输出进行预算预留和实际结算的约束，不追溯改写历史任务、账单或运行快照；无数据库迁移。
   checks:
     - backend 定向 pytest 运行 scene_routing、analysis_round_policy、runtime_contracts、audio_dispatch_confirmation、transcript_summary_plan 共 26 项通过；覆盖 393216/393217 边界、PT-010 输出与累计上限及叶子不降额。
     - Ruff check、格式检查和修改的三个后端源文件 mypy 退出 0；sceneValidation 与 SceneRoutes 定向 Vitest 6 项、ESLint 与 Prettier 通过。
     - apps/web 的 `pnpm typecheck` 仍受既有 OpenAPI `tariff` 字段与测试夹具不一致影响；生成 API 类型未产生额外差异，本次修改的 SceneRoutes 用例通过。
-  remaining: 待提交、门禁、部署新代码并通过正式服务策略发布 PT-010 的 393216 上限，再只读核对策略与目标实例。
+  deploy:
+    - 发布目录 data/releases/summary-provider-max-7ff544c8-20261224，从提交干净归档挂载只读 backend/src。主 Worker、两个批处理 Worker 与 API 逐服务通过录制门禁后更新为 c10b3e77560f、2d825afe41fd、da34a83dd494、ca3a49f85490，均 healthy、restart=0；每次门禁 PROTECTED=0 EXEMPT=1，Collector 保持 ee49f016c787。
+    - 通过正式外部服务策略接口发布修订 22：PT-010 为 Flash、thinking=true、max_tokens=393216、timeout_seconds=180，并保留现有其他路由；策略写入修订、幂等回执与审计，不直接改任务或账本。
+    - Web 静态发布 73 个文件，入口 SHA-256 67d314b213f278055169fa4162fe3b38629972be6a1bc2ad3df1beb30e253bbb；构建、挂载、容器内读取与线上入口一致，前后门禁均 PROTECTED=0 EXEMPT=1，Web 容器未重启。
+  remaining: 最大输出与设置页已部署；仅新创建任务冻结 393216 输出上限，运行中和历史任务沿用原快照。尚未发起达到最大输出的真实付费验收；预算不足时仍等待，单次最坏预留显著提高。
   rollback: 先通过新代码回滚调用策略到上一版本，再恢复 Worker、API 与 Web 上一发布快照；不直接降级代码读取更大的新策略。
 summary_state_loading_actions_20261224:
   scope: M1-07、ADR-282。按用户最终确认收敛下播整场总结无正式稿的状态：去掉占位图；等待、生成、读取显示 loading 转圈；失败、取消、不可用及覆盖不完整使用橙色警告图标与警告色标题；操作区复用时间轴空状态的紧凑按钮，同时显示时「查看时间轴」为主按钮、「查看任务」为次按钮，只有一个入口时使用主按钮。
