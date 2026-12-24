@@ -1,4 +1,16 @@
-version: '2.51'
+version: '2.52'
+summary_entry_and_progress_stats_20261224:
+  scope: M1-07、ADR-280、ADR-281。正式整场总结阅读区移除「查看生成任务」入口、分隔线和空页脚，保留正文与复制；AI 处理进度只保留各阶段错误统计数字、阶段「查看任务」、「查看整场处理任务」和「查看本场全部任务」，不再显示最近异常原因、具体失败任务或分片、定位、展开/收起、逐条重试以及失败总结的具体错误说明。
+  status: deployed
+  evidence: 提交 c3bfce13，修改 LiveSummary、LiveProcessing 及回归测试，新增 ADR-280、ADR-281，并同步 ADR-212、ADR-213、ADR-277、ADR-279、架构决策与界面规范。总结接口继续返回冻结的 task_id，任务中心、任务详情、后端接口和数据结构不变。
+  checks:
+    - apps/web 定向 Vitest 运行 LiveSummary、LiveWorkbench、LivePage、SummaryStatus、LiveProcessing.partial 与 TaskTrace 共 6 个文件、190 项通过；覆盖正式总结不显示任务入口、进度卡片保留统计数字和筛选链接、不显示 last_error/分片/重试、失败总结隐藏错误说明并保留整场处理任务入口。
+    - 修改的四个 TS/TSX 文件 ESLint --max-warnings 0 与 Prettier 检查通过；从 c3bfce13 干净归档执行 Vite 生产构建完成 3458 个模块、73 个静态文件。未运行全量前端测试或全量 TypeScript 类型检查。
+  deploy:
+    - 发布目录 data/releases/summary-task-entry-progress-stats-c3bfce13-20261224，静态入口 SHA-256 0a537d38c96e2f781d8144f9115d09dfe59b23ef78aeb90ec1ae9b4dd9eddeee。向当前 Web 挂载原子追加 73 个文件并最后切换 index.html；73 个文件在构建、挂载和容器内哈希一致，线上入口哈希与构建一致。
+    - 发布前后只读录制门禁均为 PROTECTED=0 EXEMPT=1；逐个对象核对唯一豁免为 live_monitor｜申明辉｜douyin，未使用其他博主或对象豁免。仅更新 Web 静态资源，未重启或重建任何容器；Web 容器 21abfdda8e78 实例、启动时间、restart=0 保持，九个常驻容器均 healthy，Web 与 API 健康检查 HTTP 200。
+  remaining: 源码、定向验证与线上静态发布完成；刷新登录页后可目视确认总结底部无生成任务入口、处理进度仅显示统计与任务入口。未做登录后的真人目检，未新增后端或数据库验证范围。
+  rollback: 重新通过只读录制门禁后，将发布目录 web-prior/index.html 原子恢复为上一入口（cdd84940…）即可；本次没有覆盖既有同名哈希资源，无数据库、任务、报告或容器回滚。
 summary_tree_settled_recovery_20261224:
   scope: M1-07、ADR-261。将已结算失败的安全接续从叶子分章扩展到完整逐任务总结树。中间归并或叶子校验失败时只引用当前节点已校验的主题或子摘要；综述、补充、详述最终校验失败，或常规与精简长度重试都仍截断时，创建无外部调用的本地汇编任务，不再重复计费。费用已人工对账但响应不可见的 PT-010 节点同样本地汇编；未结算、预留中或费用未知仍阻止恢复。
   status: deployed
@@ -1220,8 +1232,8 @@ douyin_verify_handoff_199:
   evidence: 用户要求继续收口同类场景。
   checks:
     - backend 下 Ruff、格式检查与 mypy 覆盖 `douyin_scan.py`、`douyin_session.py` 和 `scripts/m101_native_browser.py`，退出 0。
-    - `pytest -q tests/test_douyin_identity.py` 18 项通过，退出 0。
-    - `scripts/m101_native_browser.py` 退出 0。身份验证首页改为无标题控件后仍完成交接。
+    - "`pytest -q tests/test_douyin_identity.py` 18 项通过，退出 0。"
+    - "`scripts/m101_native_browser.py` 退出 0。身份验证首页改为无标题控件后仍完成交接。"
     - Web 下 Prettier、ESLint、`tsc --noEmit` 退出 0；`vitest run src/components/DouyinVerification.test.tsx` 2 项通过。
   remaining: 未部署到 finintel-demo。真实平台再次自然触发本人验证仍待观察。无数据库迁移。
 douyin_identity_verify_handoff_198:
@@ -1230,9 +1242,9 @@ douyin_identity_verify_handoff_198:
   evidence: 2026-12-22 12:12 身份复核记为 VERIFY，用户确认未出现「抖音安全验证」；13:48 同凭证验证交接成功并恢复 VALID。
   checks:
     - backend 下 `uv run --offline --frozen ruff check` 与 `ruff format --check` 覆盖本次 Python 文件，退出 0。
-    - `MYPYPATH=tests:../scripts uv run --offline --frozen mypy` 覆盖本次 6 个文件，退出 0。
-    - `uv run --offline --frozen --extra browser python -B -m pytest -q tests/test_douyin_identity.py tests/test_identity_recovery.py`，46 项通过，退出 0。
-    - `PYTHONPATH=tests MYPYPATH=tests:../scripts uv run --offline --isolated --frozen --extra browser python ../scripts/m101_native_browser.py` 退出 0。合成站点覆盖身份接口要求验证、首次首页无控件、再次打开官方首页后交接并恢复 VALID。
+    - "`MYPYPATH=tests:../scripts uv run --offline --frozen mypy` 覆盖本次 6 个文件，退出 0。"
+    - "`uv run --offline --frozen --extra browser python -B -m pytest -q tests/test_douyin_identity.py tests/test_identity_recovery.py`，46 项通过，退出 0。"
+    - "`PYTHONPATH=tests MYPYPATH=tests:../scripts uv run --offline --isolated --frozen --extra browser python ../scripts/m101_native_browser.py` 退出 0。合成站点覆盖身份接口要求验证、首次首页无控件、再次打开官方首页后交接并恢复 VALID。"
   remaining: 未部署到 finintel-demo。真实平台再次自然触发本人验证仍待观察。无数据库迁移。
 live_closeout_195:
   scope: M1-02、M1-03、M1-04、M1-07，见 M1-03/closeout-20261221.md。
