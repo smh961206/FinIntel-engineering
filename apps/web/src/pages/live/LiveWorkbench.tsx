@@ -22,11 +22,11 @@ import {
   ArrowRight,
   LocateFixed,
   X,
-  type LucideIcon,
 } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
 import { LiveSummary } from "./LiveSummary";
+import { ReadingPlaceholder } from "./ReadingPlaceholder";
 import { liveTitle } from "./sessionTitle";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
 import {
@@ -57,38 +57,6 @@ type Segment = ApiSchemas["TranscriptSegment"];
 type Topic = ApiSchemas["TimelineEntry"];
 
 const transcriptIdleMs = 5000;
-
-function ReadingPlaceholder({
-  icon: Icon,
-  title,
-  description,
-  children,
-}: {
-  icon: LucideIcon;
-  title: string;
-  description?: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <div className="flex min-h-full flex-col items-center justify-center gap-3 px-3 py-4 text-center">
-      <div aria-hidden className="relative mb-1 grid h-14 w-24 place-items-center text-accent">
-        <span className="absolute inset-x-5 inset-y-1 -rotate-12 rounded-xl bg-accent/10" />
-        <span className="relative grid size-11 place-items-center rounded-lg bg-accent-soft">
-          <Icon className="size-6" strokeWidth={1.6} />
-        </span>
-        <span className="absolute top-1 right-1 size-1.5 rounded-full bg-accent/30" />
-        <span className="absolute bottom-2 left-1 size-1 rounded-full bg-accent/40" />
-      </div>
-      <div>
-        <h3 className="text-sm font-semibold text-ink">{title}</h3>
-        {description && (
-          <p className="mt-1.5 max-w-64 text-xs leading-5 text-muted">{description}</p>
-        )}
-      </div>
-      {children}
-    </div>
-  );
-}
 
 type PanelName = "总结" | "时间轴" | "逐字稿";
 

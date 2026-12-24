@@ -1,9 +1,10 @@
-import { CircleAlert, FileText } from "lucide-react";
+import { Ban, CircleAlert, Clock3, FileText, Sparkles, type LucideIcon } from "lucide-react";
 
 import type { ApiSchemas } from "../../api/client";
-import { InlineLoading, Spinner } from "../../components/ui/skeleton";
 import { Button } from "../../components/ui/button";
+import { RefreshLine } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
+import { PlaceholderArt } from "./ReadingPlaceholder";
 import { sessionTasksHref } from "./sessionTasks";
 
 type Progress = ApiSchemas["LiveAnalysisProgress"];
@@ -19,6 +20,20 @@ const titles = {
   UNAVAILABLE: "暂无可总结的逐字稿",
 };
 
+const stateMeta: Record<
+  Progress["summary_state"],
+  { icon: LucideIcon; tone: string; animated: boolean }
+> = {
+  NONE: { icon: FileText, tone: "text-muted", animated: false },
+  WAITING: { icon: Clock3, tone: "text-accent", animated: true },
+  PROCESSING: { icon: Sparkles, tone: "text-accent", animated: true },
+  PARTIAL: { icon: CircleAlert, tone: "text-warning", animated: false },
+  FAILED: { icon: CircleAlert, tone: "text-warning", animated: false },
+  CANCELLED: { icon: Ban, tone: "text-muted", animated: false },
+  READY: { icon: FileText, tone: "text-accent", animated: true },
+  UNAVAILABLE: { icon: FileText, tone: "text-muted", animated: false },
+};
+
 function summaryInProgress(state: Progress["summary_state"]) {
   return state === "WAITING" || state === "PROCESSING";
 }
@@ -26,14 +41,12 @@ function summaryInProgress(state: Progress["summary_state"]) {
 export function SummaryUpdate({ state }: { state: Progress["summary_state"] | undefined }) {
   if (!state || !summaryInProgress(state)) return null;
   return (
-    <InlineLoading
-      className="px-5 pt-4"
-      label={
-        state === "WAITING"
-          ? "等待生成新版总结，当前显示上一版"
-          : "正在生成新版总结，当前显示上一版"
-      }
-    />
+    <div role="status" className="relative overflow-hidden px-5 pt-4 text-sm text-secondary">
+      <RefreshLine active />
+      {state === "WAITING"
+        ? "等待生成新版总结，当前显示上一版"
+        : "正在生成新版总结，当前显示上一版"}
+    </div>
   );
 }
 
@@ -43,24 +56,27 @@ export function SummaryStatus({
   sessionId,
 }: {
   progress: Progress;
-  openTimeline?: () => void;
+  openTimeline?: (() => void) | undefined;
   sessionId?: string;
 }) {
+  const meta = stateMeta[progress.summary_state];
+  const Icon = meta.icon;
   const failed = progress.summary_state === "FAILED";
   const loading = summaryInProgress(progress.summary_state);
-  const animated = loading || progress.summary_state === "READY";
   const showTimeline = Boolean(openTimeline) && (loading || failed);
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-6 text-center">
       <div role={failed ? "alert" : "status"} className="flex flex-col items-center">
         <div className="flex items-center justify-center gap-2">
-          {animated ? (
-            <Spinner className="size-4 text-accent" />
-          ) : failed ? (
-            <CircleAlert aria-hidden className="size-4 shrink-0 text-warning" />
-          ) : (
-            <FileText aria-hidden className="size-4 shrink-0 text-muted" strokeWidth={1.8} />
-          )}
+          <Icon
+            aria-hidden
+            data-summary-icon
+            className={cn(
+              "size-4 shrink-0",
+              meta.tone,
+              meta.animated && "motion-safe:animate-pulse",
+            )}
+          />
           <h3
             className={cn("text-sm font-semibold leading-6", failed ? "text-warning" : "text-ink")}
           >
@@ -68,9 +84,10 @@ export function SummaryStatus({
           </h3>
         </div>
         <p className="mt-1 max-w-md text-sm leading-6 text-secondary">{progress.summary_message}</p>
+        <PlaceholderArt icon={FileText} animated={meta.animated} />
       </div>
       {(showTimeline || progress.task_id) && (
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
           {showTimeline && (
             <Button
               size="compact"
@@ -82,30 +99,43 @@ export function SummaryStatus({
             </Button>
           )}
           {progress.task_id && (
-            <Button
-              asChild
-              size="compact"
-              variant="ghost"
-              className={cn(
-                "px-0 hover:bg-transparent hover:underline",
-                showTimeline
-                  ? "text-secondary hover:text-ink"
-                  : "text-accent hover:text-accent-hover",
-              )}
-            >
-              <a
-                href={
-                  sessionId
-                    ? sessionTasksHref(sessionId, { kind: "live.summary" })
-                    : "/tasks?kind=live.summary"
-                }
-              >
-                查看任务
-              </a>
-            </Button>
+            <SummaryTaskLink progress={progress} sessionId={sessionId} muted={showTimeline} />
           )}
         </div>
       )}
     </div>
+  );
+}
+
+function SummaryTaskLink({
+  progress,
+  sessionId,
+  muted = false,
+}: {
+  progress: Progress;
+  sessionId?: string | undefined;
+  muted?: boolean;
+}) {
+  if (!progress.task_id) return null;
+  return (
+    <Button
+      asChild
+      size="compact"
+      variant="ghost"
+      className={cn(
+        "px-0 hover:bg-transparent hover:underline",
+        muted ? "text-secondary hover:text-ink" : "text-accent hover:text-accent-hover",
+      )}
+    >
+      <a
+        href={
+          sessionId
+            ? sessionTasksHref(sessionId, { kind: "live.summary" })
+            : "/tasks?kind=live.summary"
+        }
+      >
+        查看任务
+      </a>
+    </Button>
   );
 }
