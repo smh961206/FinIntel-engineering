@@ -1,14 +1,18 @@
 version: '2.45'
 manual_identity_recheck_20261224:
   scope: M1-01、M1-02、ADR-274。修复用户主动点击「重新检查连接」仍被自动身份退避拦截、需等待 15 分钟才出现抖音本人验证的问题。手动重检可提前执行抖音 VERIFY 或双平台一般 UNKNOWN 冷却中的一次复核；自动调度、监控和普通刷新继续遵守冷却，平台 LIMITED 与 PERMISSION_DENIED 不可绕过，有效租约继续复用。
-  status: implemented_pending_deploy
+  status: deployed_pending_live_acceptance
   evidence: 修改 backend/src/finintel/auth/platform_sessions.py、channel.py 与 test_identity_recovery.py，新增 ADR-274 并部分取代 ADR-095 的等待期手动重检语义；同步架构决策。线上脱敏日志显示抖音自动交接于 06:20:24Z 发起、06:21:39Z 未完成超时，下一次自动交接在 06:36:43Z，吻合冷却拦截。无 API 契约、前端、数据库、模型、费用或录制语义变化。
   checks:
     - backend 下 .venv/bin/pytest -q tests/test_identity_recovery.py tests/test_douyin_identity.py --tb=short 退出 0，54 项通过；覆盖抖音验证/一般未知和 B站一般未知可手动提前复核、自动 acquire(force=True) 不绕过、LIMITED 与 PERMISSION_DENIED 冷却不可绕过，以及 Collector recheck 命令调用手动入口。
     - backend 下 Ruff format 与 check 对两个改动源码及测试通过；mypy 对 platform_sessions.py、channel.py 退出 0。
     - apps/web 下既有 AuthorizationActions.test.tsx、DouyinVerification.test.tsx 16 项通过，确认手动按钮仍调用 recheck 接口且全局页面能领取本人验证；本次未改前端。
-  remaining: 尚未部署到 Collector，亦未用真实抖音账号再次点击验证；真实恢复仍要求用户在平台验证窗口内完成本人操作。
-  rollback: 重新通过录制保护门禁后恢复 Collector 上一源码快照并仅重建 Collector；无数据库迁移，已保留的凭证、状态、监控游标与任务无需回写。
+  deploy:
+    - 发布目录 data/releases/manual-recheck-225b19ce-20261224，以当前 Collector 实际挂载的 call-prompt-evidence-a9d0d01b-20261224 源码为基线，仅叠加提交 225b19ce 的 platform_sessions.py 与 channel.py；两文件容器内 SHA-256 分别为 2219ab0980fe…、f61a18ea5891…，与发布快照一致。
+    - 重建前只读门禁为 PROTECTED=0 EXEMPT=1，仅申明辉的抖音直播监控命中豁免，未使用任何其他豁免。仅以 --no-deps --no-build --pull never --force-recreate 重建 Collector，实例由 296bc9b52ca6 换为 ee49f016c787，healthy、重启 0；其他八个常驻容器实例、启动时间和重启次数未变。
+    - 发布后只读门禁仍为 PROTECTED=0 EXEMPT=1；九个常驻容器全部 healthy。无数据库迁移、API 契约或前端静态变更。
+  remaining: 代码与 Collector 发布完成；尚未用真实抖音账号再次点击并完成验证。下一次点击应显示“正在检查连接”，抖音要求本人验证时应及时弹出安全验证，仍需用户在官方验证窗口内完成操作；恢复 VALID 后监控自动恢复。
+  rollback: 重新通过录制保护门禁后，仅将 Collector 的 /app/src 恢复为 data/releases/call-prompt-evidence-a9d0d01b-20261224/snapshot/backend/src 并重建 Collector；无数据库迁移，已保留的凭证、状态、监控游标与任务无需回写。
 summary_loading_guidance_20261224:
   scope: M1-04、M1-07、ADR-273。直播结束后的「总结」页签在正式报告尚未发布、总结等待或处理中时，不再展示下播速报，改为显示加载动画和说明，并引导用户切换到已有的「时间轴」或「逐字稿」页签。正式报告、部分覆盖、失败、取消、不可用等状态及正式总结编排、通知不变。
   status: deployed_pending_login_acceptance
