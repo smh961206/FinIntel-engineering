@@ -2032,7 +2032,7 @@ it("处理进度只显示历史异常和未恢复失败统计，不展示具体�
   expect(modal.queryByRole("button", { name: "预览处理范围" })).toBeNull();
 });
 
-it("失败总结不显示错误说明，保留查看整场处理任务", async () => {
+it("失败总结显示状态提示，当前处理任务入口保留", async () => {
   const user = userEvent.setup();
   server.use(
     http.get(directory + "/" + session.id, () =>
@@ -2062,12 +2062,11 @@ it("失败总结不显示错误说明，保留查看整场处理任务", async (
   expect(await screen.findByText(first.text)).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "AI 处理进度" }));
   const modal = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
-  expect(modal.queryByText("总结发布失败，请核对输入版本和引用。")).toBeNull();
-  expect(modal.queryByText(/请核对输入版本和引用/)).toBeNull();
+  expect(modal.getByText("总结发布失败，请核对输入版本和引用。")).toBeVisible();
   const summaryCard = modal.getByText("下播整场总结").closest("li");
   expect(summaryCard).not.toBeNull();
   expect(within(summaryCard as HTMLElement).getByText("失败")).toBeVisible();
-  expect(modal.getByRole("link", { name: "查看整场处理任务" })).toHaveAttribute(
+  expect(modal.getByRole("link", { name: "查看当前处理任务" })).toHaveAttribute(
     "href",
     `/tasks/${first.id}?from=live&live_session_id=${session.id}`,
   );
@@ -2303,7 +2302,7 @@ it("处理进度展示五个活跃阶段并由下播整场总结承载总结状�
     "href",
     "/tasks?live_session_id=" + session.id + "&kind=live.summary",
   );
-  expect(within(summaryCard).getByRole("link", { name: "查看整场处理任务" })).toHaveAttribute(
+  expect(within(summaryCard).getByRole("link", { name: "查看当前处理任务" })).toHaveAttribute(
     "href",
     `/tasks/${first.id}?from=live&live_session_id=${session.id}`,
   );

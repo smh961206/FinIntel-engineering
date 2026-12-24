@@ -296,8 +296,9 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-276](ADR-276.md) | 结算后的增益恢复仍为空按已完成的空识别处理 | accepted |
 | [ADR-277](ADR-277.md) | 正式整场总结关联生成任务 | accepted_partially_superseded_by_ADR-280 |
 | [ADR-278](ADR-278.md) | 历史下播总结投影同组与来源任务 | accepted |
-| [ADR-279](ADR-279.md) | 查看任务进入同类筛选，最新任务与具体异常保留详情 | accepted_partially_superseded_by_ADR-281 |
+| [ADR-279](ADR-279.md) | 查看任务进入同类筛选，最新任务与具体异常保留详情 | accepted_partially_superseded_by_ADR-281_and_ADR-282 |
 | [ADR-280](ADR-280.md) | 正式整场总结底部不再提供生成任务入口 | accepted |
-| [ADR-281](ADR-281.md) | AI 处理进度只显示错误统计，不展示具体错误条目 | accepted |
+| [ADR-281](ADR-281.md) | AI 处理进度只显示错误统计，不展示具体错误条目 | accepted_partially_superseded_by_ADR-282 |
+| [ADR-282](ADR-282.md) | 恢复总结状态提示并调整当前处理任务入口文案 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

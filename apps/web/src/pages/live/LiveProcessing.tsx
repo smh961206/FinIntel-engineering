@@ -188,16 +188,12 @@ const stepTones: Record<StatusTone, string> = {
 
 function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId?: string }) {
   const busy = summaryBusy(progress);
-  const showMessage = progress.summary_state !== "FAILED";
-  if (!showMessage && !progress.task_id) return null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/80 bg-surface-muted/60 px-2.5 py-2 text-xs">
       {busy && <Spinner className="size-3.5 shrink-0 text-accent" />}
-      {showMessage && (
-        <p role="status" className="min-w-[13rem] flex-1 leading-5 text-secondary">
-          {progress.summary_message}
-        </p>
-      )}
+      <p role="status" className="min-w-[13rem] flex-1 leading-5 text-secondary">
+        {progress.summary_message}
+      </p>
       {progress.task_id && (
         <DialogClose asChild>
           <Link
@@ -206,7 +202,7 @@ function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId?: 
               sessionId ? liveTaskHref(progress.task_id, sessionId) : "/tasks/" + progress.task_id
             }
           >
-            查看整场处理任务
+            查看当前处理任务
           </Link>
         </DialogClose>
       )}
