@@ -1,4 +1,21 @@
-version: '2.43'
+version: '2.44'
+stage_report_real_ab_20261224:
+  scope: M3-01、ADR-270、ADR-272。统一任务类型名为「财经实体识别」「阶段报告」「报告索引」，PT-027 在提示词工程目录、任务详情标题和全部任务类型显示中使用「阶段报告」。为 PT-027 增加受控真实 A/B：真实输入从已结束且仍获授权的直播场次、冻结覆盖和逐字稿重建；新增任务类型「阶段报告 A/B 评测」，沿用真实分析额度与账本。候选 v1.0.1 明确只合并相邻且主题明确的原文片段，避免按关键词拼接不同时段。生产阶段报告入口本轮仍只支持 Fake 离线回放。
+  status: deployed
+  evidence: 提交 fda4f073、c2d8d5c9。新增 ADR-272，修改 PT-027 模板与 manifest、真实评测样本选择/输入重建、推理白名单、分析额度归属、任务与计费筛选和前端真实评测选项；PT-027 已发布 r3，r1 retired，r2 discarded 保留。无数据库迁移和公开 DTO 字段变化。
+  checks:
+    - validate_ai_contracts.py 与 validate_runtime_contracts.py 退出 0；27 个提示词模板、34 个 Schema、104 个 DTO 样本通过。临时 PG17 的 scripts/test_m1_pipeline.sh --prompt-workspace 4 项通过。
+    - 后端定向 pytest 共 23 项通过，另 test_analysis_review/test_partial_report_prompt 8 项通过；覆盖 PT-027 真实 A/B 参数约束、确定性有界输入重建、领域校验、任务名称与费用分组。Ruff、format 与 mypy 对改动文件通过。
+    - 前端 PromptsPage、BillingPage、taskStagePresentation 等定向测试通过；改动文件 ESLint --max-warnings 0、Prettier、pnpm api:check 通过。任务详情与任务中心相关定向测试包含在本次名称统一的 59 项回归中。
+  deploy:
+    - 发布目录 data/releases/assistant-ab-fda4f073-20261224，从提交 fda4f073 的干净归档构建 Web，73 个文件，首页 SHA-256 1a9c5291177be252a914014e5583cb6b2687d71670ed29efeaecf1a4726c115a。API 随后以提交 c2d8d5c9 的修正快照更新，发布目录 data/releases/assistant-ab-c2d8d5c9-20261224。
+    - 仅以 --no-deps --no-build --pull never --force-recreate 更新 API、主 Worker、两个批处理 Worker；Web 静态原子切换。部署前后每次只读门禁均 PROTECTED=0 EXEMPT=0，未使用申明辉豁免；Collector、Scheduler、auth-egress、DB 和 Web 五个非目标容器实例保持不变。
+    - 通过既有策略锁、校验和审计发布调用策略 revision 17：PT-027 使用 DeepSeek Flash、thinking=false、max_tokens=2500、timeout=90 秒。通过 PromptVersionService 创建候选 a7e947f1-1c83-4701-a094-d7ab28e93781（r3），基线为 r1 78102bb5-cd40-4e1b-a73b-6b023988dd8f。
+    - 真实 A/B 任务 be860ad0-9621-5ca7-9a33-ec264e765372（prompt.test.partial_report）使用申明辉已结束场次 5afa09b8-dd96-469b-aeda-032ca3ad98d7 的真实 PT-010 运行 216ff9cd-ff0d-46c9-8845-8b88cae1875b 重建样本，本次任务费用上限 0.20 元。基线与候选均 VALIDATED、safe_to_review=true；两次均为 deepseek/deepseek-flash，输入/输出 Token 2955/691 与 2990/641，耗时 3099/3076 毫秒，实际费用 0.00546812 与 0.00530312 元，合计 0.01077124 元。
+    - 复核候选报告：2 个章节均引用直接原文锚点，明确区分开头生活对话与末尾零散表述，说明缺失范围及无法确认的对象、金额、日期和语境，没有补写缺失段或冒充最终总结。通过正式发布证据校验后发布 r3，记录 prompt.published 审计。
+    - 部署后九个常驻容器全部 running、healthy、重启 0；API health 返回 status=ok、schema=ok:m301_0002；最终门禁 PROTECTED=0 EXEMPT=0。
+  remaining: 真实 A/B、领域校验、费用结算和候选发布完成。PT-027 的生产阶段报告业务入口仍只允许 Fake 离线回放；真实生产调度、授权和成本边界需另行启用与验收。
+  rollback: 重新通过只读录制门禁后可将 PT-027 回滚到 r1 或恢复上一版 API/Worker/Web 快照；保留候选 r3、A/B 任务、模型原始输出、调用、账单与审计，已发生费用不回退。调用策略可回退 revision 11，但须与源码回滚和提示词状态一致。
 assistant_prompt_and_auxiliary_display_20261224:
   scope: M3-01、M1-04、ADR-270、ADR-271。阶段报告接入独立 PT-027「直播阶段报告」提示词模板，新任务冻结 PT-027，历史任务重试保留 PT-010；PT-027 仅登记为 offline Fake 回放，不进入真实模型白名单。财经实体识别与报告索引不使用提示词，不登记为提示词模板。三个辅助任务继续归辅助任务，任务中心、详情和计费筛选统一使用「阶段报告」；实体详情显示名称、类型和提及，阶段报告显示非最终总结说明、覆盖情况与冻结正文，报告索引显示实际分块数、关联原文数和来源版本；更多详情补充各自步骤、离线回放或无外部调用说明，并增加来源校对、来源阶段报告和报告索引关系角色。
   status: deployed
