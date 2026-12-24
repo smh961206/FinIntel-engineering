@@ -2388,6 +2388,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/external-services/versions/{revision}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** rollbackExternalServicePolicy */
+        post: operations["rollbackExternalServicePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/external-services/drafts": {
         parameters: {
             query?: never;
@@ -2572,6 +2589,23 @@ export interface paths {
         put?: never;
         /** publishGlossary */
         post: operations["publishGlossary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/glossary/versions/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** rollbackGlossary */
+        post: operations["rollbackGlossary"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4525,6 +4559,10 @@ export interface components {
             base_revision: number;
             policy: components["schemas"]["ExternalServicePolicy"];
         };
+        ExternalServicePolicyRollbackWrite: {
+            expected_published_revision: number;
+            reason: string;
+        };
         ExternalServiceRegistration: {
             /** Format: uuid */
             id: string;
@@ -4647,6 +4685,11 @@ export interface components {
             /** Format: uuid */
             base_version_id: string | null;
             terms: components["schemas"]["GlossaryTerm"][];
+        };
+        GlossaryRollbackWrite: {
+            /** Format: uuid */
+            expected_published_version_id: string;
+            reason: string;
         };
         MergeOperation: {
             /** Format: uuid */
@@ -10256,6 +10299,44 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    rollbackExternalServicePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalServicePolicyRollbackWrite"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalServicePolicyVersion"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     saveExternalServiceDraft: {
         parameters: {
             query?: never;
@@ -10671,6 +10752,45 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ack"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    rollbackGlossary: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GlossaryRollbackWrite"];
+            };
+        };
         responses: {
             /** @description Success */
             200: {

@@ -73,3 +73,23 @@ export async function discardGlossaryDraft(version: GlossaryVersion, csrf: strin
     ).data,
   );
 }
+
+export async function rollbackGlossary(
+  version: GlossaryVersion,
+  body: ApiSchemas["GlossaryRollbackWrite"],
+  csrf: string,
+  key: string,
+) {
+  if (!version.id) throw new Error("历史词库版本不存在");
+  return required(
+    (
+      await api.POST("/glossary/versions/{id}/rollback", {
+        params: {
+          path: { id: version.id },
+          header: { ...writeHeaders(csrf, key), "If-Match": glossaryEtag(version) },
+        },
+        body,
+      })
+    ).data,
+  );
+}

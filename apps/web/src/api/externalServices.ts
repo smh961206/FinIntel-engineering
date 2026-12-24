@@ -81,6 +81,22 @@ export async function discardExternalPolicyDraft(revision: number, csrf: string,
   );
 }
 
+export async function rollbackExternalPolicy(
+  revision: number,
+  body: ApiSchemas["ExternalServicePolicyRollbackWrite"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/external-services/versions/{revision}/rollback", {
+        params: { path: { revision }, header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}
+
 export type RuntimeServiceKey = ApiSchemas["ExternalRuntimeServiceKey"];
 export type RuntimeServiceValues = ApiSchemas["ExternalRuntimeServiceValues"];
 export type RuntimeServiceState = ApiSchemas["ExternalRuntimeServiceState"];

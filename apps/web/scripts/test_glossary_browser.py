@@ -274,12 +274,9 @@ def verify(browser, width: int, height: int) -> None:
     history.get_by_role("button", name="可用版本").click()
     version.click()
     expect(history).to_have_count(0)
-    expect(page.locator("section").get_by_text("未保存草稿")).to_be_visible()
-    expect(page.get_by_text("已载入 V1，保存后可重新发布")).to_be_visible()
-    page.get_by_role("button", name="放弃修改").click()
-    discard = page.get_by_role("dialog", name="放弃修改？")
-    discard.get_by_role("button", name="放弃修改").click()
-    expect(discard).to_have_count(0)
+    expect(page.locator("section").get_by_text("未保存修改")).to_have_count(0)
+    expect(page.get_by_text("当前编辑基线为已发布 V1。")).to_be_visible()
+    expect(page.get_by_role("button", name="保存草稿")).to_be_disabled()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
     if width >= 1440:
         # 切回全局词库后，等待新表头应用实测的工具栏高度再检查滚动位置。

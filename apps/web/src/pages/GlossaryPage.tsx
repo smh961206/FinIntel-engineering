@@ -4,6 +4,7 @@ import { SearchInput } from "../components/ui/search-input";
 import { PanelTitle } from "../components/PanelHeader";
 import { VersionedEditorHeader } from "../components/VersionedEditorHeader";
 import { VersionHistoryTag } from "../components/VersionHistoryTag";
+import { VersionRollbackButton } from "../components/VersionRollbackButton";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
@@ -27,6 +28,7 @@ import {
   publishGlossary,
   readGlossary,
   readGlossaryVersion,
+  rollbackGlossary,
   saveGlossary,
   type Glossary,
   type GlossaryTerm,
@@ -306,6 +308,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const [removing, setRemoving] = useState<GlossaryTerm | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [archivedHistory, setArchivedHistory] = useState(false);
+  const [preview, setPreview] = useState<Glossary | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState<(() => void) | null>(null);
   const [publishKey, setPublishKey] = useState(newIdempotencyKey);
@@ -315,10 +318,11 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     ...Object.entries(copy?.counts ?? {}),
     ...Object.entries(active?.call_counts ?? {}),
   ]);
-  const terms = copy?.terms ?? active?.terms ?? [];
+  const terms = preview?.terms ?? copy?.terms ?? active?.terms ?? [];
   const work = copy ? copy.base : (active?.id ?? null);
   const stale = copy !== null && copy.base !== (active?.id ?? null);
   const saved = copy?.saved;
+  const displayed = preview ?? saved ?? active;
   const saving = useMutation({
     mutationKey: ["save-draft", `glossary-copy:${scope}`],
     mutationFn: (working: WorkingCopy) =>
@@ -353,25 +357,44 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const loadingVersion = useMutation({
     mutationFn: (id: string) => readGlossaryVersion(id),
     onSuccess: (version: Glossary) => {
-      const resume = version.state === "draft" && version.base_version_id === (active?.id ?? null);
-      setCopy({
-        base: active?.id ?? null,
-        terms: version.terms,
-        counts: version.call_counts,
-        saved: resume ? version : null,
-        dirty: !resume,
-        key: newIdempotencyKey(),
-      });
+      if (version.state === "retired") {
+        setPreview(version);
+        setCopy(null);
+      } else if (version.state === "draft") {
+        setPreview(null);
+        setCopy({
+          base: version.base_version_id ?? active?.id ?? null,
+          terms: version.terms,
+          counts: version.call_counts,
+          saved: version,
+          dirty: false,
+          key: newIdempotencyKey(),
+        });
+      } else {
+        setPreview(null);
+        setCopy(null);
+      }
       setShowHistory(false);
       setSearch("");
-      setNotice(
-        resume
-          ? `已打开草稿 V${version.revision}`
-          : `已载入 V${version.revision}，保存后可重新发布`,
-      );
+      setNotice("");
     },
   });
+  async function rollbackVersion(reason: string, key: string) {
+    if (!preview?.id || !active?.id) throw new Error("历史版本或当前发布词库不存在");
+    const target = preview;
+    await rollbackGlossary(
+      target,
+      { expected_published_version_id: active.id, reason },
+      csrfToken,
+      key,
+    );
+    await client.invalidateQueries({ queryKey: ["glossary", owner] });
+    setPreview(null);
+    setCopy(null);
+    setNotice(`已回滚至 V${target.revision}`);
+  }
   const busy = saving.isPending || publishing.isPending || loadingVersion.isPending;
+  const locked = busy || preview !== null;
   const conflicts = conflictAliases(owner ? [...(global.data?.terms ?? []), ...terms] : terms);
   const normalized = search.trim().toLocaleLowerCase();
   const filtered = terms.filter((term) =>
@@ -394,8 +417,9 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     owner ?? "global",
     10,
   );
-  const selectedId = copy?.saved?.id ?? (copy ? null : (active?.id ?? null));
+  const selectedId = preview?.id ?? saved?.id ?? (copy ? null : (active?.id ?? null));
   const changeTerms = (next: GlossaryTerm[]) => {
+    if (preview) return;
     setCopy({
       base: work,
       counts: copy?.counts,
@@ -424,6 +448,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
         message={current.error.message}
       />
     );
+  const selectedVersion = displayed ?? active;
   return (
     <section className="space-y-4">
       <div className="editor-toolbar surface-panel p-4">
@@ -433,16 +458,21 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           badges={
             <>
               <VersionHistoryTag
-                tone={active.state === "published" ? "success" : "neutral"}
-                label={active.state === "published" ? `已发布 V${active.revision}` : "初始词库"}
+                tone={
+                  selectedVersion.state === "published"
+                    ? "success"
+                    : selectedVersion.state === "draft"
+                      ? "warning"
+                      : "neutral"
+                }
+                label={
+                  selectedVersion.state === "seed"
+                    ? "初始词库"
+                    : `${statusLabels[selectedVersion.state]} V${selectedVersion.revision}`
+                }
                 expanded={showHistory}
                 onClick={() => setShowHistory(true)}
               />
-              {copy && (
-                <StatusBadge tone="warning">
-                  {copy.dirty ? "未保存草稿" : `草稿 V${saved?.revision ?? ""}`}
-                </StatusBadge>
-              )}
               {saved?.state === "draft" && (
                 <DiscardGlossaryDraftButton
                   owner={owner}
@@ -454,48 +484,43 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                   }}
                 />
               )}
+              {copy?.dirty && <StatusBadge tone="warning">未保存修改</StatusBadge>}
             </>
           }
-          description={
-            <>
-              {owner
-                ? "仅用于此博主的逐字稿校对，与全局词库共同召回。"
-                : "适用于所有博主的逐字稿校对。"}{" "}
-              已生效 {active.terms.length} 条。修改词条后先保存草稿，发布后供新校对任务使用。
-            </>
-          }
+          description="修改词条后先保存草稿，发布后供新校对任务使用。"
           status={
-            copy?.dirty ? (
-              <p role="status" className="text-xs text-warning">
-                当前有未保存修改，保存后才会写入草稿版本。
-              </p>
-            ) : saved?.state === "draft" ? (
-              <p role="status" className="text-xs text-secondary">
-                草稿 V{saved.revision} 已保存，发布前不影响已生效词库。
-              </p>
-            ) : (
-              <p className="text-xs text-secondary">
-                {active.state === "published"
-                  ? `当前编辑基线为已发布 V${active.revision}。`
-                  : "当前为初始词库，保存后形成第一份草稿。"}
-              </p>
-            )
+            <div className="flex flex-wrap items-center gap-2">
+              {copy?.dirty ? (
+                <p role="status" className="text-xs text-warning">
+                  当前有未保存修改，保存后才会写入草稿版本。
+                </p>
+              ) : preview?.state === "retired" ? (
+                <p className="text-xs text-secondary">当前为历史版本 V{preview.revision}。</p>
+              ) : saved?.state === "draft" ? (
+                <p role="status" className="text-xs text-secondary">
+                  草稿 V{saved.revision} 已保存，发布前不影响已生效词库。
+                </p>
+              ) : (
+                <p className="text-xs text-secondary">
+                  {active.state === "published"
+                    ? `当前编辑基线为已发布 V${active.revision}。`
+                    : "当前为初始词库，保存后形成第一份草稿。"}
+                </p>
+              )}
+              {preview?.state === "retired" && (
+                <VersionRollbackButton
+                  targetRevision={preview.revision}
+                  effect="后续校对任务使用该版本，已冻结的任务保持原版本。"
+                  disabled={busy || !active.id}
+                  disabledReason={busy ? "请等待当前操作完成" : undefined}
+                  onRollback={rollbackVersion}
+                />
+              )}
+            </div>
           }
           actions={
             <>
-              <Button
-                size="compact"
-                variant="ghost"
-                aria-label="版本历史"
-                title="版本历史"
-                className="px-2"
-                onClick={() => setShowHistory(true)}
-                disabled={busy}
-              >
-                <History aria-hidden />
-                <span className="hidden @sm:inline">版本历史</span>
-              </Button>
-              {copy && (
+              {copy?.dirty && (
                 <Button
                   disabled={busy}
                   onClick={() =>
@@ -521,7 +546,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
               </Button>
               <Button
                 variant="primary"
-                disabled={!saved || copy.dirty || busy || stale}
+                disabled={!saved || copy.dirty || busy || stale || !!preview}
                 onClick={() => setConfirmPublish(true)}
               >
                 <Check aria-hidden />
@@ -580,7 +605,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           <Button
             className="ml-auto"
             variant="primary"
-            disabled={busy || terms.length >= 5000}
+            disabled={locked || terms.length >= 5000}
             onClick={() => setEditing(emptyTerm)}
           >
             <Plus aria-hidden />
@@ -646,7 +671,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                         variant="ghost"
                         aria-label={`编辑 ${item.term}`}
                         title="编辑词条"
-                        disabled={busy}
+                        disabled={locked}
                         onClick={() => setEditing(item)}
                       >
                         <Pencil aria-hidden />
@@ -656,7 +681,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                         variant="ghost"
                         aria-label={`删除 ${item.term}`}
                         title="删除词条"
-                        disabled={busy}
+                        disabled={locked}
                         onClick={() => setRemoving(item)}
                       >
                         <Trash2 aria-hidden />
@@ -740,7 +765,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           <DialogHeader>
             <DialogTitle icon={History}>版本历史</DialogTitle>
             <DialogDescription>
-              {owner ? "博主专用词库" : "全局词库"} · 点击版本打开草稿，或将历史版本载入为新草稿。
+              {owner ? "博主专用词库" : "全局词库"} · 点击版本切换查看，历史版本可回滚为新发布版本。
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
@@ -824,7 +849,13 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                               {selected && <Check className="ml-auto size-4 text-accent" />}
                             </span>
                             <span className="mt-1 block text-sm wrap-anywhere text-ink">
-                              {resume ? "打开草稿继续编辑" : "载入为新草稿后可重新发布"}
+                              {resume
+                                ? "打开草稿继续编辑"
+                                : version.state === "retired"
+                                  ? "查看历史版本"
+                                  : version.state === "draft"
+                                    ? "查看已保存草稿"
+                                    : "当前发布版"}
                             </span>
                             {version.created_at && (
                               <time

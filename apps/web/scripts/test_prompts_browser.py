@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -365,7 +366,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="模型与变量").click()
     expect(page.get_by_role("dialog", name="模型与变量")).to_be_visible()
     preview("model")
-    page.get_by_role("button", name="查看输出结构").click()
     expect(page.get_by_text(original["schema_ref"])).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.get_by_role("button", name="受控试用")).to_have_count(0)
@@ -393,7 +393,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="版本对比").click()
     region = page.get_by_role("region", name="正文差异")
     expect(region).to_be_visible()
-    expect(page.get_by_text("未保存草稿", exact=True)).to_be_visible()
+    expect(page.get_by_text("未保存修改", exact=True).last).to_be_visible()
     expect(page.get_by_text("1 / 3 处", exact=True)).to_be_visible()
     baseline = page.get_by_role("combobox", name="对比基准")
     current = page.get_by_role("combobox", name="当前对比版本")
@@ -450,7 +450,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     editor.press("Control+s")
     expect(page.get_by_text("草稿已保存，等待样本评测。")).to_be_visible()
     page.get_by_role("button", name="专注模式").click()
-    switch = page.get_by_role("button", name="切换版本")
+    switch = page.get_by_role("button", name=re.compile("^打开版本历史"))
     discard = page.get_by_role("button", name="丢弃草稿", exact=True)
     expect(discard).to_be_enabled()
     switch.click()
@@ -570,7 +570,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(discard).to_be_in_viewport(ratio=1)
     assert page.locator(".prompt-toolbar").evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name="版本历史").click()
+    page.get_by_role("button", name=re.compile("^打开版本历史")).click()
     discard_row = page.get_by_role("button", name="丢弃 V2 草稿", exact=True)
     expect(discard_row).to_be_visible()
     preview("history")
@@ -582,7 +582,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         discard.click()
     expect(page.get_by_role("dialog", name="丢弃草稿 V2？")).to_be_visible()
     page.get_by_role("button", name="确认丢弃").click()
-    expect(switch).to_have_accessible_name("切换版本，当前为已发布 V1")
+    expect(switch).to_have_accessible_name("打开版本历史，当前为已发布 V1")
     switch.click()
     expect(page.get_by_role("button", name="草稿 V2")).to_have_count(0)
     page.get_by_role("button", name="已丢弃", exact=True).click()

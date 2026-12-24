@@ -549,6 +549,50 @@ async def scenario() -> None:
                 {"state": "bad"},
             ):
                 assert (await client.get(url, params={**params, **patch})).status_code == 422
+            state_before_rollback = (await client.get("/external-services")).json()
+            current = state_before_rollback["published"]
+            history = (await client.get("/external-services/versions")).json()["items"]
+            target = max(
+                (item for item in history if item["state"] == "retired"),
+                key=lambda item: item["revision"],
+            )
+            rollback_key = str(uuid4())
+            rollback_body = {
+                "expected_published_revision": current["revision"],
+                "reason": "恢复上一发布策略",
+            }
+            restored = await client.post(
+                f"/external-services/versions/{target['revision']}/rollback",
+                json=rollback_body,
+                headers={"Idempotency-Key": rollback_key},
+            )
+            assert restored.status_code == 200
+            assert restored.json()["revision"] == current["revision"] + 1
+            assert restored.json()["policy"] == target["policy"]
+            assert (
+                await client.post(
+                    f"/external-services/versions/{target['revision']}/rollback",
+                    json=rollback_body,
+                    headers={"Idempotency-Key": rollback_key},
+                )
+            ).json() == restored.json()
+            assert (
+                await client.post(
+                    f"/external-services/versions/{target['revision']}/rollback",
+                    json={**rollback_body, "reason": "另一个原因"},
+                    headers={"Idempotency-Key": rollback_key},
+                )
+            ).status_code == 409
+            assert (
+                await client.post(
+                    f"/external-services/versions/{restored.json()['revision']}/rollback",
+                    json={
+                        "expected_published_revision": restored.json()["revision"],
+                        "reason": "不能回滚当前发布版",
+                    },
+                    headers={"Idempotency-Key": str(uuid4())},
+                )
+            ).status_code == 409
     finally:
         await database.dispose()
         await second.dispose()

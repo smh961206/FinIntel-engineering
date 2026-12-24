@@ -195,12 +195,12 @@ export function SceneRouteEditor({
         开启深度思考可能增加等待时间和费用。
         {route.upgrade_chars > 0 && " 当前已启用自动升级，切换到 Pro 会关闭自动升级。"}
       </p>
-      <details open className="rounded-lg border border-border px-4">
-        <summary className="cursor-pointer py-3 font-medium">
+      <section className="rounded-lg border border-border px-4">
+        <div className="py-3 font-medium">
           <PanelHeading icon={SlidersHorizontal} as="span" className="inline-flex align-middle">
             参数与评测
           </PanelHeading>
-        </summary>
+        </div>
         <div className="space-y-3 pb-4">
           <div className="grid gap-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium">
             {(
@@ -268,7 +268,7 @@ export function SceneRouteEditor({
             重置整个场景（含模型和评测）
           </Button>
         </div>
-      </details>
+      </section>
     </div>
   );
 }

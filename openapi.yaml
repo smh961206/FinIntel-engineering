@@ -7625,6 +7625,62 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ExternalServicePolicyWrite'
+  /external-services/versions/{revision}/rollback:
+    post:
+      operationId: rollbackExternalServicePolicy
+      tags:
+      - settings
+      summary: rollbackExternalServicePolicy
+      parameters:
+      - name: revision
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalServicePolicyVersion'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalServicePolicyRollbackWrite'
   /external-services/drafts:
     post:
       operationId: saveExternalServiceDraft
@@ -8181,6 +8237,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Ack'
+  /glossary/versions/{id}/rollback:
+    post:
+      operationId: rollbackGlossary
+      tags:
+      - prompts
+      summary: rollbackGlossary
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GlossaryRollbackWrite'
   /glossary/versions/{id}/discard:
     post:
       operationId: discardGlossaryDraft
@@ -12469,6 +12586,18 @@ components:
         policy:
           $ref: '#/components/schemas/ExternalServicePolicy'
       required: [base_revision, policy]
+    ExternalServicePolicyRollbackWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        expected_published_revision:
+          type: integer
+          minimum: 0
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+      required: [expected_published_revision, reason]
     ExternalServiceRegistration:
       type: object
       additionalProperties: false
@@ -12725,6 +12854,18 @@ components:
           items:
             $ref: '#/components/schemas/GlossaryTerm'
       required: [creator_id, base_version_id, terms]
+    GlossaryRollbackWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        expected_published_version_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+      required: [expected_published_version_id, reason]
     MergeOperation:
       type: object
       additionalProperties: false

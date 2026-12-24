@@ -78,6 +78,12 @@ class GlossaryWrite(BaseModel):
         return self
 
 
+class GlossaryRollbackWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_published_version_id: UUID
+    reason: str = Field(min_length=1, max_length=500)
+
+
 def version_info(row: GlossaryVersion) -> GlossaryVersionInfo:
     return GlossaryVersionInfo.model_validate(row, from_attributes=True)
 
@@ -295,6 +301,72 @@ def build_glossary_router(
                 raise HTTPException(409, "只能丢弃未发布的草稿")
             row.state = "discarded"
             db.add(AuditLog(actor="local", operation="glossary.draft_discarded", object_id=row.id))
+            result = Ack()
+            save_receipt(receipt, result)
+            return result
+
+    @router.post(
+        "/glossary/versions/{id}/rollback",
+        operation_id="rollbackGlossary",
+        dependencies=writes,
+    )
+    async def rollback(id: UUID, body: GlossaryRollbackWrite, key: Key, if_match: Match) -> Ack:
+        if not body.reason.strip():
+            raise HTTPException(422, "请输入回滚原因")
+        async with database.session() as db, db.begin():
+            receipt = await claim_request(
+                db,
+                digest,
+                "rollbackGlossary",
+                key,
+                f"{id}:{if_match}:{body.model_dump_json()}",
+            )
+            if receipt.response_body is not None:
+                return Ack.model_validate(receipt.response_body)
+            target = await get_version(db, id)
+            await lock_scope(db, target.creator_id)
+            await db.refresh(target)
+            if etag(target) != if_match:
+                raise HTTPException(412, "词库版本已变化")
+            active = await published(db, target.creator_id)
+            if active is None or active.id != body.expected_published_version_id:
+                raise HTTPException(409, "当前发布词库已变化，请重新读取")
+            if target.state != "retired":
+                raise HTTPException(409, "只能回滚到曾发布的历史版本")
+            view(target, target.creator_id, seed_path)
+            revision = (
+                await db.scalar(
+                    select(func.max(GlossaryVersion.revision)).where(
+                        GlossaryVersion.creator_id == target.creator_id
+                    )
+                )
+                or target.revision
+            )
+            active.state = "retired"
+            await db.flush()
+            restored = GlossaryVersion(
+                creator_id=target.creator_id,
+                base_version_id=active.id,
+                revision=revision + 1,
+                entries=dict(target.entries),
+                checksum=target.checksum,
+                state="published",
+                published_at=datetime.now(UTC),
+            )
+            db.add(restored)
+            await db.flush()
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="glossary.rolled_back",
+                    object_id=restored.id,
+                    changes={
+                        "target_id": str(target.id),
+                        "target_revision": target.revision,
+                        "reason": body.reason.strip(),
+                    },
+                )
+            )
             result = Ack()
             save_receipt(receipt, result)
             return result

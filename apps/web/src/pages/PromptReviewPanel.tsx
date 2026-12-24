@@ -4,11 +4,10 @@ import { usePagination } from "../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, History, RotateCcw, Send } from "lucide-react";
+import { ArrowUpRight, History, Send } from "lucide-react";
 import {
   listPromptTests,
   publishPrompt,
-  rollbackPrompt,
   type PromptReview,
   type PromptTemplate,
   type PromptVersion,
@@ -316,35 +315,23 @@ export function PromptReviewActions({
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const releaseRequest = useRef<{ fingerprint: string; key: string } | null>(null);
-  const [confirmation, setConfirmation] = useState<"publish" | "rollback" | null>(null);
+  const [confirmation, setConfirmation] = useState(false);
   const [reason, setReason] = useState("");
-  const {
-    taskOptions,
-    tasks,
-    draft,
-    publishedId,
-    baseline,
-    published,
-    tests,
-    tasksOutstanding,
-    evidence,
-    pending,
-    canPublish,
-  } = usePromptReviewTests({
-    templates,
-    template,
-    version,
-    history,
-    enabled: version.state === "draft",
-  });
+  const { taskOptions, draft, publishedId, baseline, published, evidence, canPublish } =
+    usePromptReviewTests({
+      templates,
+      template,
+      version,
+      history,
+      enabled: version.state === "draft",
+    });
   const release = useMutation({
     mutationFn: () => {
-      if (confirmation === "publish" && (!canPublish || editing))
-        throw new Error("评测或编辑状态已变化，请重新核对");
+      if (!confirmation) throw new Error("发布状态已变化，请重新核对");
+      if (!canPublish || editing) throw new Error("评测或编辑状态已变化，请重新核对");
       if (!publishedId || !reason.trim()) throw new Error("请填写确认说明");
       const base = { expected_published_version_id: publishedId };
       const fingerprint = JSON.stringify({
-        confirmation,
         base,
         reason,
         tests: [...evidence],
@@ -352,18 +339,16 @@ export function PromptReviewActions({
       if (releaseRequest.current?.fingerprint !== fingerprint)
         releaseRequest.current = { fingerprint, key: newIdempotencyKey() };
       const key = releaseRequest.current.key;
-      return confirmation === "publish"
-        ? publishPrompt(
-            version,
-            { ...base, test_task_ids: [...evidence], review_note: reason },
-            csrfToken,
-            key,
-          )
-        : rollbackPrompt(version, { ...base, reason }, csrfToken, key);
+      return publishPrompt(
+        version,
+        { ...base, test_task_ids: [...evidence], review_note: reason },
+        csrfToken,
+        key,
+      );
     },
     onSuccess: async () => {
       releaseRequest.current = null;
-      setConfirmation(null);
+      setConfirmation(false);
       setReason("");
       await client.invalidateQueries({ queryKey: ["prompts"] });
       await client.invalidateQueries({ queryKey: ["prompt-version"] });
@@ -379,19 +364,6 @@ export function PromptReviewActions({
           ? `请先从版本切换选择草稿 V${draft.revision}`
           : "请先编辑并保存草稿"
         : null;
-  const status = tests.isError
-    ? "无法确认评测结果"
-    : canPublish
-      ? "评测已通过，请核对后确认发布"
-      : pending
-        ? `评测任务${stateText[pending.state] ?? pending.state}`
-        : template.integration === "shared" && tasksOutstanding.length
-          ? `待评测：${tasksOutstanding.map((code) => tasks.get(code)?.name ?? code).join("、")}`
-          : !published
-            ? template.integration === "pilot"
-              ? "发布前需通过真实模型评测"
-              : "发布前需通过离线回放校验"
-            : null;
   return (
     <>
       <PromptTestDialog
@@ -414,46 +386,26 @@ export function PromptReviewActions({
           disabled={release.isPending}
           onClick={() => {
             release.reset();
-            setConfirmation("publish");
+            setConfirmation(true);
           }}
         >
           <Send /> 确认发布
         </Button>
       )}
-      {version.state === "retired" && (
-        <Button
-          disabled={!publishedId || release.isPending || editing}
-          title={editing ? "请先保存或放弃当前修改" : undefined}
-          onClick={() => {
-            release.reset();
-            setConfirmation("rollback");
-          }}
-        >
-          <RotateCcw /> 回滚至此版本
-        </Button>
-      )}
-      {status && (
-        <span className="hidden text-xs text-secondary @2xl:inline" role="status">
-          {status}
-        </span>
-      )}
       <Dialog
-        open={confirmation !== null}
+        open={confirmation}
         onOpenChange={(open) => {
-          if (!open && !release.isPending) setConfirmation(null);
+          if (!open && !release.isPending) setConfirmation(false);
         }}
       >
         <DialogContent variant="form">
           <DialogHeader>
-            <DialogTitle icon={confirmation === "publish" ? Send : RotateCcw}>
-              {confirmation === "publish" ? "确认发布提示词" : "确认回滚历史版本"}
-            </DialogTitle>
+            <DialogTitle icon={Send}>确认发布提示词</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
-              {confirmation === "publish"
-                ? `确认已核对样本输出质量及安全约束。发布后，新任务将使用 V${version.revision}，已启动的任务不受影响。`
-                : `使用 V${version.revision} 的正文创建新发布版本，保留历史记录。已启动的任务不受影响。`}
+              确认已核对样本输出质量及安全约束。发布后，新任务将使用 V{version.revision}
+              ，已启动的任务不受影响。
             </DialogDescription>
             <label className="block space-y-1 text-sm">
               <span>人工确认说明</span>
@@ -480,7 +432,7 @@ export function PromptReviewActions({
               loading={release.isPending}
               onClick={() => release.mutate()}
             >
-              {confirmation === "publish" ? "发布" : "确认回滚"}
+              发布
             </Button>
           </DialogFooter>
         </DialogContent>

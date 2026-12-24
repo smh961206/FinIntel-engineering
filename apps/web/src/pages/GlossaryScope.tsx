@@ -21,7 +21,7 @@ const pageSize = 10;
 type WorkingCopy = { dirty?: boolean; saved?: { revision?: number } | null };
 
 function glossaryHint(glossary: Glossary | undefined, copy: WorkingCopy | null) {
-  if (copy?.dirty) return "未保存草稿";
+  if (copy?.dirty) return "未保存修改";
   if (copy?.saved?.revision) return `草稿 V${copy.saved.revision} · 已保存`;
   if (!glossary) return "读取版本";
   if (glossary.state === "published") return `已发布 V${glossary.revision}`;
@@ -247,7 +247,7 @@ function CreatorItem({
         selected
           ? glossaryHint(glossary, copy)
           : copy?.dirty
-            ? "未保存草稿"
+            ? "未保存修改"
             : copy?.saved
               ? "草稿已保存"
               : "专用词库"

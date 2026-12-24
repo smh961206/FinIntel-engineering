@@ -2,6 +2,7 @@ import { useSaveShortcut } from "../../lib/useSaveShortcut";
 import { PanelHeading } from "../../components/PanelHeader";
 import { VersionedEditorHeader } from "../../components/VersionedEditorHeader";
 import { VersionHistoryTag } from "../../components/VersionHistoryTag";
+import { VersionRollbackButton } from "../../components/VersionRollbackButton";
 import { Pagination } from "../../components/Pagination";
 import { usePagination } from "../../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +27,7 @@ import {
   discardExternalPolicyDraft,
   loadPolicyHistory,
   publishExternalPolicyDraft,
+  rollbackExternalPolicy,
   saveExternalPolicyDraft,
   type ExternalServicesState,
   type PolicyVersion,
@@ -185,6 +187,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const [draft, setDraft] = useTabState<Draft | null>("external-service-policy-draft", null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [archivedHistory, setArchivedHistory] = useState(false);
+  const [preview, setPreview] = useState<PolicyVersion | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const [discardDraft, setDiscardDraft] = useState<PolicyVersion | null>(null);
@@ -193,10 +196,11 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const working = draft
     ? { ...draft, saved: draft.saved ?? null, dirty: draft.dirty ?? true }
     : null;
-  const policy = working?.policy ?? published.policy;
+  const policy = preview?.policy ?? working?.policy ?? published.policy;
   const selected = policy.a_share_provider ?? data.a_share_provider;
   const stale = working !== null && working.base !== published.revision;
   const saved = working?.saved?.state === "draft" ? working.saved : null;
+  const displayed = preview ?? saved ?? published;
   const credentials = useQuery({
     queryKey: ["external-services", "financial-credentials"],
     queryFn: ({ signal }) => loadFinancialCredentials(signal),
@@ -252,6 +256,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
             }
           : current,
       );
+      setPreview(null);
       setDraft(null);
       setConfirm(false);
       setNotice("设置已发布");
@@ -274,39 +279,74 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
     else action();
   };
   const update = (next: ServicePolicy) => {
+    if (preview) return;
     const normalized = openPolicy(next, data.a_share_provider);
-    setDraft(
-      normalized.a_share_provider ===
-        (published.policy.a_share_provider ?? data.a_share_provider) && !working?.saved
-        ? null
-        : {
-            base: working ? working.base : published.revision,
-            policy: normalized,
-            saved: null,
-            dirty: true,
-            key: newIdempotencyKey(),
-          },
-    );
+    const savedDraft = working?.saved?.state === "draft" ? working.saved : null;
+    const savedSource = savedDraft
+      ? openPolicy(savedDraft.policy, data.a_share_provider).a_share_provider
+      : null;
+    if (savedDraft && normalized.a_share_provider === savedSource) {
+      setDraft({
+        base: working?.base ?? published.revision,
+        policy: normalized,
+        saved: savedDraft,
+        dirty: false,
+        key: newIdempotencyKey(),
+      });
+    } else if (
+      !savedDraft &&
+      normalized.a_share_provider === (published.policy.a_share_provider ?? data.a_share_provider)
+    ) {
+      setDraft(null);
+    } else {
+      setDraft({
+        base: working ? working.base : published.revision,
+        policy: normalized,
+        saved: savedDraft,
+        dirty: true,
+        key: newIdempotencyKey(),
+      });
+    }
     saving.reset();
     setNotice("");
   };
   const loadVersion = (version: PolicyVersion) => {
-    const resume = version.state === "draft" && version.base_revision === published.revision;
-    setDraft({
-      base: published.revision,
-      policy: openPolicy(
-        { ...version.policy, routes: version.policy.routes ?? published.policy.routes ?? {} },
-        data.a_share_provider,
-      ),
-      saved: resume ? version : null,
-      dirty: !resume,
-      key: newIdempotencyKey(),
-    });
+    if (version.state === "draft") {
+      setPreview(null);
+      setDraft({
+        base: version.base_revision ?? published.revision,
+        policy: openPolicy(
+          { ...version.policy, routes: version.policy.routes ?? published.policy.routes ?? {} },
+          data.a_share_provider,
+        ),
+        saved: version,
+        dirty: false,
+        key: newIdempotencyKey(),
+      });
+    } else if (version.state === "retired") {
+      setDraft(null);
+      setPreview(version);
+    } else {
+      setPreview(null);
+      setDraft(null);
+    }
     setHistoryOpen(false);
-    setNotice(
-      resume ? `已打开草稿 V${version.revision}` : `已载入 V${version.revision}，保存后可重新发布`,
-    );
+    setNotice("");
   };
+  async function rollbackVersion(reason: string, key: string) {
+    if (!preview) throw new Error("历史策略版本不存在");
+    const target = preview;
+    await rollbackExternalPolicy(
+      target.revision,
+      { expected_published_revision: published.revision, reason },
+      csrfToken,
+      key,
+    );
+    setPreview(null);
+    setDraft(null);
+    setNotice(`已回滚至 V${target.revision}`);
+    await client.invalidateQueries({ queryKey: root });
+  }
   const deepseekServices = data.catalog.filter((service) => service.provider === "deepseek");
   const longbridge = data.catalog.find((service) => service.key === "longbridge.financial");
   return (
@@ -318,60 +358,66 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           badges={
             <>
               <VersionHistoryTag
-                tone="success"
-                label={`已发布 V${published.revision}`}
+                tone={
+                  displayed.state === "published"
+                    ? "success"
+                    : displayed.state === "draft"
+                      ? "warning"
+                      : "neutral"
+                }
+                label={`${statusLabels[displayed.state]} V${displayed.revision}`}
                 expanded={historyOpen}
                 onClick={() => setHistoryOpen(true)}
               />
-              {working && (
-                <StatusBadge tone="warning">
-                  {working.dirty ? "未保存草稿" : `草稿 V${saved?.revision ?? ""}`}
-                </StatusBadge>
-              )}
               {saved && (
                 <Button
                   size="compact"
                   variant="ghost"
-                  className="gap-1 px-2 text-danger hover:bg-danger/10 hover:text-danger"
+                  className="gap-1 border-danger/25 px-2 text-danger hover:bg-danger/10 hover:text-danger [&_svg]:size-3.5"
                   disabled={!!working?.dirty || pending}
                   aria-label="丢弃草稿"
+                  title={working?.dirty ? "请先保存或放弃未保存的修改" : undefined}
                   onClick={() => setDiscardDraft(saved)}
                 >
                   <Trash2 aria-hidden />
                   丢弃草稿
                 </Button>
               )}
+              {working?.dirty && <Badge className="text-warning">未保存修改</Badge>}
             </>
           }
-          description="修改 A 股来源后先保存草稿，发布后供新请求使用。密钥和单价保持不变。"
+          description="修改调用策略后先保存草稿，发布后供新请求使用。"
           status={
-            working?.dirty ? (
-              <p role="status" className="text-xs text-warning">
-                当前有未保存修改，保存后才会写入草稿版本。
-              </p>
-            ) : saved ? (
-              <p role="status" className="text-xs text-secondary">
-                草稿 V{saved.revision} 已保存，发布前不影响当前设置。
-              </p>
-            ) : (
-              <p className="text-xs text-secondary">当前编辑基线为已发布 V{published.revision}。</p>
-            )
+            <div className="flex flex-wrap items-center gap-2">
+              {working?.dirty ? (
+                <p role="status" className="text-xs text-warning">
+                  当前有未保存修改，保存后才会写入草稿版本。
+                </p>
+              ) : preview?.state === "retired" ? (
+                <p className="text-xs text-secondary">当前为历史版本 V{preview.revision}。</p>
+              ) : saved ? (
+                <p role="status" className="text-xs text-secondary">
+                  草稿 V{saved.revision} 已保存，发布前不影响当前设置。
+                </p>
+              ) : (
+                <p className="text-xs text-secondary">
+                  当前编辑基线为已发布 V{published.revision}。
+                </p>
+              )}
+              {preview?.state === "retired" && (
+                <VersionRollbackButton
+                  targetRevision={preview.revision}
+                  effect="新请求使用该版本，已有调用记录保留。"
+                  disabled={pending}
+                  disabledReason={pending ? "请等待当前操作完成" : undefined}
+                  onRollback={rollbackVersion}
+                />
+              )}
+            </div>
           }
           actions={
             <>
-              <Button
-                size="compact"
-                variant="ghost"
-                aria-label="版本历史"
-                title="版本历史"
-                className="px-2"
-                onClick={() => setHistoryOpen(true)}
-                disabled={pending}
-              >
-                <History aria-hidden />
-                <span className="hidden @sm:inline">版本历史</span>
-              </Button>
-              {working && (
+              {working?.dirty && (
                 <Button
                   disabled={pending}
                   onClick={() =>
@@ -398,7 +444,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
               </Button>
               <Button
                 variant="primary"
-                disabled={!saved || !!working?.dirty || pending || stale}
+                disabled={!saved || !!working?.dirty || pending || stale || !!preview}
                 onClick={() => setConfirm(true)}
               >
                 <Check aria-hidden />
@@ -459,7 +505,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
             A 股在同花顺 Financial-API 与 Tushare 中二选一。Longbridge 独立用于港美股。
           </p>
         </div>
-        <fieldset className="min-w-0 px-4 py-4">
+        <fieldset className="min-w-0 px-4 py-4" disabled={preview !== null || pending}>
           <legend>
             <PanelHeading as="span" icon={Database} className="text-sm">
               A 股数据源（必选其一）
@@ -542,9 +588,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
         <DialogContent motion="right-sheet">
           <DialogHeader>
             <DialogTitle icon={History}>版本历史</DialogTitle>
-            <DialogDescription>
-              点击版本打开草稿，或将历史版本载入为新草稿。密钥和单价保持不变。
-            </DialogDescription>
+            <DialogDescription>点击版本切换查看，历史版本可回滚为新发布版本。</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <SegmentedControl
@@ -576,8 +620,12 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
                   const state = version.state;
                   const resume = state === "draft" && version.base_revision === published.revision;
                   const selected =
+                    preview?.revision === version.revision ||
                     (saved && saved.revision === version.revision) ||
-                    (!working && version.revision === published.revision);
+                    (!working &&
+                      !preview &&
+                      state === "published" &&
+                      version.revision === published.revision);
                   return (
                     <li
                       key={`${state}-${version.revision}`}
@@ -638,7 +686,13 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
                               {selected && <Check className="ml-auto size-4 text-accent" />}
                             </span>
                             <span className="mt-1 block text-sm wrap-anywhere text-ink">
-                              {resume ? "打开草稿继续编辑" : "载入为新草稿后可重新发布"}
+                              {resume
+                                ? "打开草稿继续编辑"
+                                : state === "retired"
+                                  ? "查看历史版本"
+                                  : state === "draft"
+                                    ? "查看已保存草稿"
+                                    : "当前发布版"}
                             </span>
                             <span className="mt-1 block text-xs text-secondary">
                               {version.policy.a_share_provider === "tushare" ? "Tushare" : "同花顺"}
@@ -658,7 +712,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
                             <Button
                               size="compact"
                               variant="ghost"
-                              className="mt-1 gap-1 px-2 text-danger hover:bg-danger/10 hover:text-danger"
+                              className="mt-1 gap-1 px-2 text-danger hover:bg-danger/10 hover:text-danger [&_svg]:size-3.5"
                               disabled={!!working?.dirty || pending}
                               aria-label={`丢弃 V${version.revision} 草稿`}
                               onClick={() => setDiscardDraft(version)}

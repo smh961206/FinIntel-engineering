@@ -86,6 +86,19 @@ async def _scenario() -> None:
                     headers={"Idempotency-Key": key, "If-Match": tag},
                 )
 
+            async def rollback(
+                id: str,
+                tag: str,
+                expected: str,
+                key: str,
+                reason: str = "恢复首版词库",
+            ) -> httpx.Response:
+                return await client.post(
+                    f"/glossary/versions/{id}/rollback",
+                    json={"expected_published_version_id": expected, "reason": reason},
+                    headers={"Idempotency-Key": key, "If-Match": tag},
+                )
+
             key = str(uuid4())
             first = await create(None, None, [term], key)
             assert first.status_code == 200
@@ -187,5 +200,39 @@ async def _scenario() -> None:
                 *(publish(item.json()["id"], item.headers["etag"], str(uuid4())) for item in drafts)
             )
             assert sorted(item.status_code for item in outcomes) == [200, 409]
+            current = (await client.get("/glossary")).json()
+            target = await client.get(f"/glossary/versions/{first_id}")
+            assert target.json()["state"] == "retired"
+            key = str(uuid4())
+            restored = await rollback(first_id, target.headers["etag"], current["id"], key)
+            assert restored.status_code == 200
+            assert (
+                await rollback(first_id, target.headers["etag"], current["id"], key)
+            ).status_code == 200
+            assert (
+                await rollback(
+                    first_id,
+                    target.headers["etag"],
+                    current["id"],
+                    str(uuid4()),
+                    "恢复首版词库",
+                )
+            ).status_code == 409
+            rolled_back = (await client.get("/glossary")).json()
+            assert rolled_back["state"] == "published"
+            assert rolled_back["id"] != current["id"]
+            assert rolled_back["terms"] == [term]
+            assert (await client.get(f"/glossary/versions/{first_id}")).json()["state"] == (
+                "retired"
+            )
+            current_read = await client.get(f"/glossary/versions/{rolled_back['id']}")
+            assert (
+                await rollback(
+                    rolled_back["id"],
+                    current_read.headers["etag"],
+                    rolled_back["id"],
+                    str(uuid4()),
+                )
+            ).status_code == 409
     finally:
         await database.dispose()

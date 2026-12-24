@@ -27,6 +27,7 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
   const versions: ApiSchemas["ExternalServicePolicyVersion"][] = [initial];
   let publishedCount = 0;
   let draftCount = 0;
+  let rollbackCount = 0;
   let financialRevision = 0;
   const state: ApiSchemas["ExternalServicesState"] = {
     a_share_provider: "hithink",
@@ -295,6 +296,9 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
     http.post("*/api/v1/external-services/drafts/:revision/publish", ({ params }) => {
       const draft = versions.find((item) => item.revision === Number(params.revision));
       if (!draft || draft.state !== "draft") return new HttpResponse(null, { status: 409 });
+      const currentIndex = versions.findIndex((item) => item.revision === published.revision);
+      if (currentIndex >= 0)
+        versions[currentIndex] = { ...versions[currentIndex], state: "retired" };
       published = {
         ...draft,
         state: "published",
@@ -305,6 +309,29 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
       publishedCount++;
       return HttpResponse.json(published);
     }),
+    http.post(
+      "*/api/v1/external-services/versions/:revision/rollback",
+      async ({ request, params }) => {
+        const target = versions.find((item) => item.revision === Number(params.revision));
+        const body = (await request.json()) as ApiSchemas["ExternalServicePolicyRollbackWrite"];
+        expect(target?.state).toBe("retired");
+        expect(body.expected_published_revision).toBe(published.revision);
+        expect(body.reason).toBe("恢复历史策略");
+        if (!target) return new HttpResponse(null, { status: 404 });
+        const currentIndex = versions.findIndex((item) => item.revision === published.revision);
+        versions[currentIndex] = { ...versions[currentIndex], state: "retired" };
+        published = {
+          ...target,
+          revision: Math.max(...versions.map((item) => item.revision)) + 1,
+          state: "published",
+          published_at: "2026-12-22T00:00:00Z",
+          created_at: "2026-12-22T00:00:00Z",
+        };
+        versions.push(published);
+        rollbackCount++;
+        return HttpResponse.json(published);
+      },
+    ),
   );
   window.history.replaceState({}, "", "/settings/providers");
   render(<App />);
@@ -367,33 +394,55 @@ it("统一配置密钥，保存后展开服务，A 股来源确认发布", async
   await user.click(screen.getByRole("button", { name: "保存凭据" }));
   await user.click(screen.getByRole("button", { name: "确认保存" }));
   await user.click(screen.getByRole("radio", { name: "Tushare" }));
-  expect(screen.getByText("未保存草稿")).toBeVisible();
+  expect(screen.getByText("未保存修改")).toBeVisible();
   expect(screen.getByText("当前有未保存修改，保存后才会写入草稿版本。")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "保存草稿" }));
   await screen.findByText("草稿 V1 已保存");
   expect(draftCount).toBe(1);
   expect(publishedCount).toBe(0);
   expect(screen.getByText("草稿 V1 已保存，发布前不影响当前设置。")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "打开版本历史，当前为已发布 V0" }));
+  await user.click(screen.getByRole("button", { name: "打开版本历史，当前为草稿 V1" }));
   const history = screen.getByRole("dialog", { name: "版本历史" });
   expect(await within(history).findByRole("button", { name: "草稿 V1" })).toBeVisible();
   await user.click(within(history).getByRole("button", { name: "已发布 V0" }));
-  expect((await screen.findAllByText("未保存草稿")).length).toBeGreaterThan(0);
-  await user.click(screen.getByRole("button", { name: "放弃修改" }));
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "放弃修改" }));
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  expect(screen.getByRole("radio", { name: "同花顺 Financial-API" })).toBeChecked();
+  expect(screen.queryByRole("button", { name: "丢弃草稿" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   await user.click(
     await within(screen.getByRole("dialog", { name: "版本历史" })).findByRole("button", {
       name: "草稿 V1",
     }),
   );
-  await screen.findByText("已打开草稿 V1");
+  expect(await screen.findByRole("button", { name: "打开版本历史，当前为草稿 V1" })).toBeVisible();
   expect(screen.getByRole("button", { name: "发布设置" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "发布设置" }));
   expect(within(screen.getByRole("dialog")).getByText(/A 股数据源 · Tushare/)).toBeVisible();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认发布" }));
   await screen.findByText("设置已发布");
   expect(publishedCount).toBe(1);
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
+  await user.click(
+    await within(screen.getByRole("dialog", { name: "版本历史" })).findByRole("button", {
+      name: "历史版本 V0",
+    }),
+  );
+  expect(
+    await screen.findByRole("button", { name: "打开版本历史，当前为历史版本 V0" }),
+  ).toBeVisible();
+  expect(screen.getByText("当前为历史版本 V0。")).toBeVisible();
+  expect(screen.getByRole("radio", { name: "同花顺 Financial-API" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "回滚至此版本" }));
+  const rollbackDialog = await screen.findByRole("dialog", { name: "确认回滚历史版本" });
+  await user.type(
+    within(rollbackDialog).getByRole("textbox", { name: "人工确认说明" }),
+    "恢复历史策略",
+  );
+  await user.click(within(rollbackDialog).getByRole("button", { name: "确认回滚" }));
+  await waitFor(() => expect(rollbackCount).toBe(1));
+  expect(
+    await screen.findByRole("button", { name: "打开版本历史，当前为已发布 V2" }),
+  ).toBeVisible();
+  expect(await screen.findByText("已回滚至 V0")).toBeVisible();
 });
 
 it("保存草稿后可丢弃，已丢弃列表只读查看来源", async () => {
@@ -504,16 +553,16 @@ it("保存草稿后可丢弃，已丢弃列表只读查看来源", async () => {
   window.history.replaceState({}, "", "/settings/providers");
   render(<App />);
   expect(await screen.findByText("已发布 V1")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   const history = screen.getByRole("dialog", { name: "版本历史" });
   await user.click(await within(history).findByRole("button", { name: "草稿 V2" }));
-  await screen.findByText("已打开草稿 V2");
+  expect(await screen.findByRole("button", { name: "打开版本历史，当前为草稿 V2" })).toBeVisible();
   expect(screen.getByRole("radio", { name: "Tushare" })).toBeChecked();
   await user.click(screen.getByRole("button", { name: "丢弃草稿" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认丢弃" }));
   await screen.findByText("已丢弃草稿 V2");
   expect(screen.getByRole("radio", { name: "同花顺 Financial-API" })).toBeChecked();
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   const sheet = screen.getByRole("dialog", { name: "版本历史" });
   expect(within(sheet).queryByRole("button", { name: "草稿 V2" })).not.toBeInTheDocument();
   await user.click(within(sheet).getByRole("button", { name: "已丢弃" }));

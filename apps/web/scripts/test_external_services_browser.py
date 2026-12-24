@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -429,7 +430,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("radio", name="Tushare").click()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    expect(page.get_by_text("未保存草稿", exact=True)).to_be_visible()
+    expect(page.get_by_text("未保存修改", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_in_viewport()
     page.get_by_role("button", name="保存草稿", exact=True).click()
     expect(page.get_by_text("草稿 V1 已保存", exact=True)).to_be_visible()
@@ -443,19 +444,20 @@ def verify(browser: Browser, width: int, height: int) -> None:
     assert abs(sheet["width"] - min(width - 16, 440)) < 1, sheet
     expect(history_dialog.get_by_role("button", name="草稿 V1")).to_be_visible()
     history_dialog.get_by_role("button", name="已发布 V0").click()
-    expect(page.get_by_text("已载入 V0，保存后可重新发布")).to_be_visible()
-    page.get_by_role("button", name="放弃修改").click()
-    page.get_by_role("dialog").get_by_role("button", name="放弃修改").click()
-    page.get_by_role("button", name="版本历史", exact=True).click()
+    expect(page.get_by_text("当前编辑基线为已发布 V0。")).to_be_visible()
+    expect(page.get_by_role("radio", name="同花顺 Financial-API")).to_be_checked()
+    page.get_by_role("button", name=re.compile("^打开版本历史")).click()
     history_dialog = page.get_by_role("dialog", name="版本历史")
     history_dialog.get_by_role("button", name="草稿 V1").click()
-    expect(page.get_by_text("已打开草稿 V1")).to_be_visible()
+    expect(
+        page.get_by_role("button", name="打开版本历史，当前为草稿 V1")
+    ).to_be_visible()
     page.get_by_role("button", name="丢弃草稿").click()
     confirm = page.get_by_role("dialog", name="丢弃草稿 V1？")
     expect(confirm).to_be_visible()
     confirm.get_by_role("button", name="确认丢弃").click()
     expect(page.get_by_text("已丢弃草稿 V1")).to_be_visible()
-    page.get_by_role("button", name="版本历史", exact=True).click()
+    page.get_by_role("button", name=re.compile("^打开版本历史")).click()
     history_dialog = page.get_by_role("dialog", name="版本历史")
     expect(history_dialog.get_by_role("button", name="草稿 V1")).to_have_count(0)
     history_dialog.get_by_role("button", name="已丢弃").click()

@@ -84,9 +84,104 @@ it("搜索、新增错词、保存草稿、确认发布及打开历史版本", a
   await user.click(
     await within(screen.getByRole("dialog")).findByRole("button", { name: "已发布 V1" }),
   );
-  expect((await screen.findAllByText("未保存草稿")).length).toBeGreaterThan(0);
+  expect(screen.queryByText("未保存修改")).not.toBeInTheDocument();
   expect(screen.getByText("17")).toBeVisible();
-  expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+});
+
+it("历史词库版本只读查看，并可通过统一确认回滚为新发布版本", async () => {
+  const user = userEvent.setup();
+  const retired: Glossary = {
+    id: "00000000-0000-4000-8000-000000000191",
+    creator_id: null,
+    base_version_id: null,
+    revision: 1,
+    state: "retired",
+    created_at: "2026-12-20T00:00:00Z",
+    published_at: "2026-12-20T00:00:00Z",
+    call_counts: {},
+    terms: [{ term: "旧版术语", cues: [], approved_aliases: [] }],
+  };
+  const active: Glossary = {
+    ...retired,
+    id: "00000000-0000-4000-8000-000000000192",
+    base_version_id: retired.id,
+    revision: 2,
+    state: "published",
+    terms: [{ term: "新版术语", cues: [], approved_aliases: [] }],
+  };
+  let published = active;
+  let items: Glossary[] = [active, retired];
+  let rollbackCount = 0;
+  server.use(
+    http.get("*/api/v1/glossary", () => HttpResponse.json(published)),
+    http.get("*/api/v1/glossary/versions", () =>
+      HttpResponse.json({
+        items: items.map((item) => ({
+          id: item.id,
+          creator_id: item.creator_id,
+          base_version_id: item.base_version_id,
+          revision: item.revision,
+          state: item.state,
+          created_at: item.created_at,
+          published_at: item.published_at,
+        })),
+      }),
+    ),
+    http.get("*/api/v1/glossary/versions/:id", ({ params }) => {
+      const found = items.find((item) => item.id === params.id);
+      return found ? HttpResponse.json(found) : new HttpResponse(null, { status: 404 });
+    }),
+    http.post("*/api/v1/glossary/versions/:id/rollback", async ({ request, params }) => {
+      const target = items.find((item) => item.id === params.id);
+      const body = (await request.json()) as ApiSchemas["GlossaryRollbackWrite"];
+      expect(params.id).toBe(retired.id);
+      expect(request.headers.get("If-Match")).toBe(`"glossary-${retired.id}-1-retired"`);
+      expect(body).toEqual({
+        expected_published_version_id: active.id,
+        reason: "恢复旧版词库",
+      });
+      if (!target) return new HttpResponse(null, { status: 404 });
+      items = items.map((item) =>
+        item.id === active.id || item.id === published.id ? { ...item, state: "retired" } : item,
+      );
+      published = {
+        ...target,
+        id: "00000000-0000-4000-8000-000000000193",
+        base_version_id: active.id,
+        revision: 3,
+        state: "published",
+        published_at: "2026-12-22T00:00:00Z",
+        created_at: "2026-12-22T00:00:00Z",
+      };
+      items = [published, ...items];
+      rollbackCount++;
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  window.history.replaceState({}, "", "/glossary");
+  render(<App />);
+  expect(await screen.findByText("新版术语")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
+  const history = screen.getByRole("dialog", { name: "版本历史" });
+  await user.click(await within(history).findByRole("button", { name: "历史版本 V1" }));
+  expect(
+    await screen.findByRole("button", { name: "打开版本历史，当前为历史版本 V1" }),
+  ).toBeVisible();
+  expect(screen.getByText("旧版术语")).toBeVisible();
+  expect(screen.getByText("当前为历史版本 V1。")).toBeVisible();
+  expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "新增词条" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "回滚至此版本" }));
+  const dialog = await screen.findByRole("dialog", { name: "确认回滚历史版本" });
+  expect(dialog).toHaveTextContent("已冻结的任务保持原版本");
+  await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "恢复旧版词库");
+  await user.click(within(dialog).getByRole("button", { name: "确认回滚" }));
+  await waitFor(() => expect(rollbackCount).toBe(1));
+  expect(
+    await screen.findByRole("button", { name: "打开版本历史，当前为已发布 V3" }),
+  ).toBeVisible();
+  expect(await screen.findByText("已回滚至 V1")).toBeVisible();
 });
 
 it("词条分页限制每页行数，切换搜索条件回到第一页", async () => {
@@ -229,12 +324,12 @@ it("按账号搜索全部博主，切换专用词库再返回全局时保留词�
   expect(window.location.pathname).toBe("/glossary");
   expect(screen.getByRole("textbox", { name: "搜索词条" })).toHaveValue("");
   expect(within(directory).getByRole("button", { name: /全局词库/ })).toHaveTextContent(
-    "未保存草稿",
+    "未保存修改",
   );
   await user.click(within(directory).getByRole("button", { name: /全局词库/ }));
   expect(await screen.findByText("公共术语草稿")).toBeVisible();
   expect(screen.getByRole("textbox", { name: "搜索词条" })).toHaveValue("草稿");
-  expect(screen.getAllByText("未保存草稿").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("未保存修改").length).toBeGreaterThan(0);
   expect(window.location.pathname).toBe("/glossary");
 });
 
@@ -320,17 +415,17 @@ it("保存草稿后可丢弃，已丢弃列表只读查看词条", async () => {
   window.history.replaceState({}, "", "/glossary");
   render(<App />);
   await screen.findByText("融资融券");
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   const history = screen.getByRole("dialog", { name: "版本历史" });
   await user.click(await within(history).findByRole("button", { name: "草稿 V2" }));
-  await screen.findByText("已打开草稿 V2");
+  expect(await screen.findByRole("button", { name: "打开版本历史，当前为草稿 V2" })).toBeVisible();
   expect(screen.getByText("费半指数")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "丢弃草稿" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认丢弃" }));
   await screen.findByText("已丢弃草稿 V2");
   expect(screen.queryByText("费半指数")).not.toBeInTheDocument();
   expect(screen.getAllByText("已发布 V1").length).toBeGreaterThan(0);
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   const sheet = screen.getByRole("dialog", { name: "版本历史" });
   expect(within(sheet).queryByRole("button", { name: "草稿 V2" })).not.toBeInTheDocument();
   await user.click(within(sheet).getByRole("button", { name: "已丢弃" }));

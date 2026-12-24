@@ -123,9 +123,11 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
   ).not.toBeInTheDocument();
   expect(screen.queryByRole("list", { name: "版本历史" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "模型与变量" }));
-  expect(await screen.findByRole("dialog", { name: "模型与变量" })).toHaveTextContent("segments");
-  await user.click(screen.getByRole("button", { name: "查看输出结构" }));
-  expect(await screen.findByText("schemas/ai/transcript-term-proposals.schema.json")).toBeVisible();
+  const modelSheet = await screen.findByRole("dialog", { name: "模型与变量" });
+  expect(modelSheet).toHaveTextContent("segments");
+  expect(modelSheet.querySelector("details")).toBeNull();
+  expect(screen.queryByRole("button", { name: "查看输出结构" })).not.toBeInTheDocument();
+  expect(screen.getByText("schemas/ai/transcript-term-proposals.schema.json")).toBeVisible();
   await user.keyboard("{Escape}");
   const directory = within(screen.getByRole("complementary", { name: "模板目录" }));
   const search = screen.getByRole("textbox", { name: "搜索提示词" });
@@ -176,7 +178,7 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
   await user.click(screen.getByRole("button", { name: "退出专注" }));
   expect(editor).toHaveValue("新的校对指令");
   await user.click(screen.getByRole("button", { name: "版本对比" }));
-  expect(screen.getByText("未保存草稿")).toBeVisible();
+  expect(screen.getAllByText("未保存修改").length).toBeGreaterThan(0);
   expect(screen.queryByRole("combobox", { name: "当前对比版本" })).not.toBeInTheDocument();
   expect(screen.getByText("基于 V1 编辑")).toBeVisible();
   expect(screen.getByText("新的").tagName).toBe("INS");
@@ -368,7 +370,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   window.history.replaceState({}, "", "/prompts");
   render(<App />);
   await screen.findByRole("textbox", { name: "模板正文" }, { timeout: 5000 });
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   const timeline = within(await screen.findByRole("list", { name: "版本历史" }));
   expect(timeline.getByRole("button", { name: /已发布 V1/ })).toHaveAttribute(
     "aria-pressed",
@@ -378,9 +380,9 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   expect(screen.getByRole("button", { name: "新建评测" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "评测历史" }));
   expect(await screen.findByText("暂无评测记录")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   await user.click(await screen.findByRole("button", { name: /草稿 V2/ }));
-  expect(await screen.findByText(/发布前需通过离线回放校验/)).toBeVisible();
+  expect(screen.queryByText(/发布前需通过离线回放校验/)).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "新建评测" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "确认发布" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("历史输入版本 ID")).not.toBeInTheDocument();
@@ -430,9 +432,11 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "已核对");
   await user.click(within(dialog).getByRole("button", { name: "发布" }));
   await waitFor(() => expect(published).toBe(true));
-  await user.click(await screen.findByRole("button", { name: "版本历史" }));
+  await user.click(await screen.findByRole("button", { name: /打开版本历史/ }));
   await user.click(await screen.findByRole("button", { name: /历史版本 V1/ }));
   const rollback = await screen.findByRole("button", { name: "回滚至此版本" });
+  await user.click(screen.getByRole("button", { name: "提示词正文" }));
+  expect(screen.getByRole("textbox", { name: "模板正文" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "新建评测" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "确认发布" })).not.toBeInTheDocument();
   await user.click(rollback);
@@ -519,14 +523,14 @@ it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等�
   const user = userEvent.setup();
   const { base, draft, requests } = withDraft();
   const button = (name: string | RegExp) => screen.findByRole("button", { name });
-  await user.click(await button(/切换版本，当前为已发布 V2/));
+  await user.click(await button(/打开版本历史，当前为已发布 V2/));
   expect(screen.getAllByRole("button", { name: /^丢弃 V/ })).toHaveLength(1);
   await user.click(await button(/草稿 V3/));
   const editor = await screen.findByRole("textbox", { name: "模板正文" });
   expect(await button("丢弃草稿")).toBeEnabled();
   await user.type(editor, "本地编辑");
   expect(await button("丢弃草稿")).toBeDisabled();
-  await user.click(await button("版本历史"));
+  await user.click(await button(/打开版本历史/));
   expect(await button("丢弃 V3 草稿")).toBeDisabled();
   await user.keyboard("{Escape}");
   expect(editor).toHaveValue(draft.body + "本地编辑");
@@ -546,7 +550,7 @@ it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等�
   expect(requests).toHaveLength(2);
   expect(requests[0]).toBeTruthy();
   expect(requests[1]).toBe(requests[0]);
-  await user.click(await button("版本历史"));
+  await user.click(await button(/打开版本历史/));
   expect(screen.queryByRole("button", { name: /草稿 V3/ })).not.toBeInTheDocument();
   await user.click(await button("已丢弃"));
   await user.click(await screen.findByText("已丢弃 V3"));
@@ -559,7 +563,7 @@ it("发布版主区没有丢弃操作，历史列表可直接丢弃另一份草�
   const { base, requests } = withDraft();
   await screen.findByDisplayValue(base.body);
   expect(screen.queryByRole("button", { name: "丢弃草稿" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "版本历史" }));
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   await user.click(await screen.findByRole("button", { name: "丢弃 V3 草稿" }));
   expect(await screen.findByRole("dialog", { name: "丢弃草稿 V3？" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "确认丢弃" }));
@@ -756,6 +760,7 @@ it("在提示词模板中编辑并保存模型设置", async () => {
   await user.click(screen.getByRole("button", { name: "模型设置" }));
   const sheet = await screen.findByRole("dialog", { name: "模型设置" });
   expect(sheet).toBeVisible();
+  expect(sheet.querySelector("details")).toBeNull();
   expect(await screen.findByLabelText("输出上限（Token）")).toBeVisible();
   expect(screen.getByText("人工对照评测")).toBeVisible();
   await user.selectOptions(await screen.findByLabelText("默认模型"), "pro");
@@ -812,4 +817,66 @@ it("目录只有一类模板时直接列出，不显示分组", async () => {
   expect(directory.getByRole("button", { name: template.name })).toBeVisible();
   expect(directory.getByRole("button", { name: "语义分段" })).toBeVisible();
   expect(directory.getByRole("button", { name: "实时主题时间轴" })).toBeVisible();
+});
+
+it("切换提示词模板时保留当前编辑页签", async () => {
+  const user = userEvent.setup();
+  const templates: PromptTemplate[] = [
+    {
+      id: "00000000-0000-4000-8000-000000000025",
+      key: "PT-025",
+      name: "逐字稿校对",
+      integration: "pilot",
+      revision: 1,
+      published_version_id: "00000000-0000-4000-8000-000000000125",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000026",
+      key: "PT-026",
+      name: "语义分段",
+      integration: "pilot",
+      revision: 1,
+      published_version_id: "00000000-0000-4000-8000-000000000126",
+    },
+  ];
+  const versions = templates.map((template): PromptVersion => ({
+    id: template.published_version_id ?? "",
+    template_id: template.id,
+    revision: 1,
+    state: "published",
+    body: template.name + "正文",
+    model_role: "fast",
+    schema_ref: "schemas/ai/fixture.schema.json",
+    output_schema: { type: "object" },
+    required_payload_keys: [],
+    allowed_modes: ["pipeline"],
+    created_at: "2026-12-20T00:00:00Z",
+    change_reason: null,
+    etag: template.key + "-etag",
+  }));
+  server.use(
+    http.get("*/api/v1/prompts", () => HttpResponse.json({ items: templates, next_cursor: null })),
+    http.get("*/api/v1/prompts/:id/versions", ({ params }) => {
+      const version = versions.find((item) => item.template_id === params.id);
+      return HttpResponse.json({ items: version ? [version] : [], next_cursor: null });
+    }),
+    http.get("*/api/v1/prompt-versions/:id", ({ params }) => {
+      const version = versions.find((item) => item.id === params.id);
+      return version ? HttpResponse.json(version) : new HttpResponse(null, { status: 404 });
+    }),
+  );
+  window.history.replaceState({}, "", "/prompts");
+  render(<App />);
+  await screen.findByRole("textbox", { name: "模板正文" });
+  await user.click(screen.getByRole("button", { name: "版本对比" }));
+  expect(screen.getByRole("button", { name: "版本对比" })).toHaveAttribute("aria-pressed", "true");
+  const directory = within(screen.getByRole("complementary", { name: "模板目录" }));
+  await user.click(directory.getByRole("button", { name: "语义分段" }));
+  await waitFor(() =>
+    expect(directory.getByRole("button", { name: "语义分段" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    ),
+  );
+  expect(screen.getByRole("button", { name: "版本对比" })).toHaveAttribute("aria-pressed", "true");
 });

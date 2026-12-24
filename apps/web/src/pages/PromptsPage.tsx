@@ -5,13 +5,15 @@ import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
 import { PanelLoading } from "../components/Loading";
 import { PanelHeading } from "../components/PanelHeader";
 import { VersionedEditorHeader } from "../components/VersionedEditorHeader";
+import { VersionHistoryTag } from "../components/VersionHistoryTag";
+import { VersionRollbackButton } from "../components/VersionRollbackButton";
 import { measureToolbar } from "../lib/stickyOffset";
 import { PromptPreviewPanel } from "./PromptPreviewPanel";
 import { PromptDiff } from "./PromptDiff";
 import { Select } from "../components/ui/select";
 import { historyKey, usePromptVersions, versionLabels as labels } from "./usePromptVersions";
 import { DiscardDraftButton } from "./DiscardDraftButton";
-import { PromptVersionSheet, VersionBadge } from "./PromptVersionSheet";
+import { PromptVersionSheet } from "./PromptVersionSheet";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   TriangleAlert,
@@ -39,6 +41,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   listPrompts,
   readPromptVersion,
+  rollbackPrompt,
   savePromptDraft,
   type PromptTemplate,
   type PromptVersion,
@@ -77,10 +80,6 @@ const integrations = {
 const groups: PromptTemplate["integration"][] = ["pilot", "offline"];
 // M3-00 只展示业务流程调用的任务。离线登记还包括校验和 Fake 示例。
 const businessTemplates = new Set(["PT-025", "PT-026", "PT-003", "PT-010"]);
-const livePurpose: Record<string, string> = {
-  "PT-003": "直播中按新增逐字稿更新主题和时间位置。",
-  "PT-010": "下播后按主题归纳整场观点、例子和互动，独立于时间轴。",
-};
 const releaseNotice =
   "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
 const panel = "surface-panel";
@@ -165,7 +164,7 @@ function PromptEditor({
       editor.scrollIntoView({ block: "start" });
     }
   }
-  const [view, setView] = useState<View>(initialView ?? "editor");
+  const [view, setView] = useTabState<View>("prompt-editor-view", initialView ?? "editor");
   const versions = usePromptVersions(template.id);
   const latest = versions.data?.pages[0]?.items[0];
   const activeId = selectedVersion ?? template.published_version_id ?? latest?.id;
@@ -250,6 +249,28 @@ function PromptEditor({
       setBaseChoice(keepBase);
       save.reset();
     });
+  }
+
+  async function rollbackVersion(reason: string, key: string) {
+    if (!version) throw new Error("未选择历史版本");
+    if (!publishedId) throw new Error("缺少当前发布版本");
+    await rollbackPrompt(
+      version,
+      { expected_published_version_id: publishedId, reason },
+      csrfToken,
+      key,
+    );
+    await Promise.all([
+      client.invalidateQueries({ queryKey: historyKey(template.id) }),
+      client.invalidateQueries({ queryKey: templateKey, exact: true }),
+      client.invalidateQueries({ queryKey: ["prompt-version"] }),
+    ]);
+    setCopy(null);
+    setSelectedVersion(null);
+    setBaseChoice(null);
+    setDiscarded(false);
+    setCreatedReview(null);
+    save.reset();
   }
 
   function edit(body: string, reason: string) {
@@ -379,21 +400,21 @@ function PromptEditor({
             headingTitle={template.key}
             badges={
               <>
-                <button
-                  type="button"
-                  className="flex min-h-8 items-center gap-1 rounded-md px-1 text-secondary hover:bg-surface-muted"
-                  aria-label={`切换版本，当前为${labels[version.state]} V${version.revision}`}
-                  title="切换版本"
-                  aria-haspopup="dialog"
-                  aria-expanded={historyOpen}
+                <VersionHistoryTag
+                  tone={
+                    version.state === "published"
+                      ? "success"
+                      : version.state === "draft"
+                        ? "warning"
+                        : "neutral"
+                  }
+                  label={`${labels[version.state]} V${version.revision}`}
+                  expanded={historyOpen}
                   onClick={() => {
                     revealEditorStart();
                     setHistoryOpen(!historyOpen);
                   }}
-                >
-                  <VersionBadge version={version} />
-                  <ChevronDown className={cn("size-3.5", historyOpen && "rotate-180")} />
-                </button>
+                />
                 {version.state === "draft" && (
                   <DiscardDraftButton
                     template={template}
@@ -414,42 +435,42 @@ function PromptEditor({
                 {template.integration !== "pilot" && (
                   <span>{integrations[template.integration]} </span>
                 )}
-                {livePurpose[template.key] && <span>{livePurpose[template.key]} </span>}{" "}
                 <span className="@max-md:hidden">修改正文后先保存草稿，评测通过后再发布。</span>
               </p>
             }
             status={
-              working ? (
-                <p role="status" className="text-xs text-warning @max-md:hidden">
-                  当前有未保存修改，保存后才会写入草稿版本。
-                </p>
-              ) : version.state === "draft" ? (
-                <p role="status" className="text-xs text-secondary @max-md:hidden">
-                  草稿 V{version.revision} 已保存，发布前不影响已发布版本。
-                </p>
-              ) : (
-                <p className="text-xs text-secondary @max-md:hidden">
-                  {version.state === "published"
-                    ? `当前编辑基线为已发布 V${version.revision}。`
-                    : `当前为${labels[version.state]} V${version.revision}。`}
-                </p>
-              )
+              <div className="flex flex-wrap items-center gap-2 @max-md:hidden">
+                {working ? (
+                  <p role="status" className="text-xs text-warning">
+                    当前有未保存修改，保存后才会写入草稿版本。
+                  </p>
+                ) : version.state === "draft" ? (
+                  <p role="status" className="text-xs text-secondary">
+                    草稿 V{version.revision} 已保存，发布前不影响已发布版本。
+                  </p>
+                ) : (
+                  <p className="text-xs text-secondary">
+                    {version.state === "published"
+                      ? `当前编辑基线为已发布 V${version.revision}。`
+                      : `当前为${labels[version.state]} V${version.revision}。`}
+                  </p>
+                )}
+                {version.state === "retired" && (
+                  <VersionRollbackButton
+                    targetRevision={version.revision}
+                    effect="已启动的任务不受影响。"
+                    disabled={!!working || save.isPending || !publishedId}
+                    disabledReason={
+                      working ? "请先保存或放弃当前修改" : publishedId ? undefined : "缺少发布基线"
+                    }
+                    onRollback={rollbackVersion}
+                  />
+                )}
+              </div>
             }
             actions={
               <>
                 <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-                  <DialogTrigger asChild>
-                    <Button
-                      size="compact"
-                      variant="ghost"
-                      aria-label="版本历史"
-                      title="版本历史"
-                      className="px-2"
-                    >
-                      <History />
-                      <span className="hidden @sm:inline">版本历史</span>
-                    </Button>
-                  </DialogTrigger>
                   {historyOpen && (
                     <PromptVersionSheet
                       template={template}
@@ -568,7 +589,7 @@ function PromptEditor({
             title={selectedStage ? template.name + " · " + stage : template.name}
             value={selectedStage?.text ?? edited}
             focused={focused}
-            disabled={save.isPending}
+            disabled={save.isPending || version.state === "retired"}
             onChange={(text) => edit(selectedStage?.replace(text) ?? text, working?.reason ?? "")}
             feedback={feedback}
           />
@@ -610,7 +631,7 @@ function PromptEditor({
               </div>
               {working ? (
                 <div className="flex h-8 items-center">
-                  <Badge className="text-warning">未保存草稿</Badge>
+                  <Badge className="text-warning">未保存修改</Badge>
                 </div>
               ) : (
                 <div className="grid grid-cols-1">
@@ -754,18 +775,13 @@ function ModelSheet({ template, version }: { template: PromptTemplate; version: 
             </div>
           </dl>
           {version.schema_ref ? (
-            <details key={version.id} className="group space-y-2 border-t border-border pt-3">
-              <summary
-                role="button"
-                className="flex cursor-pointer list-none items-center justify-between rounded-md border border-border px-2 py-2 text-xs font-medium text-accent hover:bg-surface-muted"
-              >
-                查看输出结构 <ChevronRight className="size-4 group-open:rotate-90" />
-              </summary>
+            <section key={version.id} className="space-y-2 border-t border-border pt-3">
+              <h3 className="text-xs font-medium text-secondary">输出结构</h3>
               <p className="break-all font-mono text-xs text-secondary">{version.schema_ref}</p>
               <pre className="rounded-md bg-surface-muted p-3 text-xs leading-5 whitespace-pre-wrap wrap-anywhere">
                 {JSON.stringify(version.output_schema, null, 2)}
               </pre>
-            </details>
+            </section>
           ) : (
             <p className="mt-3 text-xs text-secondary">输出结构随任务配置</p>
           )}
@@ -955,7 +971,7 @@ export function PromptsPage() {
               先关闭查找，再退出放大编辑。
             </p>
             <p>
-              点击版本号或「版本历史」切换版本。选中已保存的草稿后，点击版本号旁的「丢弃草稿」，也可在版本历史中直接点击「丢弃」。在「已丢弃」中可查看原文。模型角色、必填变量和输出结构可在「模型与变量」中查看。
+              点击版本号打开版本历史并切换版本。选中已保存的草稿后，点击版本号旁的「丢弃草稿」，也可在版本历史中直接点击「丢弃」。在「已丢弃」中可查看原文。历史发布版本只读查看，可在版本状态旁填写说明后回滚。模型角色、必填变量和输出结构可在「模型与变量」中查看。
             </p>
             <h3 className="font-medium text-ink">版本对比</h3>
             <p>

@@ -170,6 +170,12 @@ class PolicyWrite(BaseModel):
     policy: ServicePolicy
 
 
+class PolicyRollbackWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_published_revision: int = Field(ge=0)
+    reason: str = Field(min_length=1, max_length=500)
+
+
 def provider_view(row: ProviderConfig) -> ServiceRegistration:
     # Expose only known billing metadata, never arbitrary configuration or secret references.
     keys = (
@@ -615,6 +621,67 @@ def build_service_admin_router(
         async with database.session() as db:
             current = await read_policy(db)
             return PolicyHistory(items=await load_history(db, current))
+
+    @router.post(
+        "/external-services/versions/{revision}/rollback",
+        operation_id="rollbackExternalServicePolicy",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def rollback_version(revision: int, body: PolicyRollbackWrite, key: Key) -> PolicyVersion:
+        identity = (
+            "local",
+            "rollbackExternalServicePolicy",
+            digest(f"external-services-policy-rollback:{key}".encode()),
+        )
+        checksum = digest(f"{revision}:{body.model_dump_json()}".encode())
+        async with database.session() as db, db.begin():
+            await db.execute(
+                insert(ApiIdempotency)
+                .values(
+                    actor_scope=identity[0],
+                    operation_id=identity[1],
+                    idempotency_key=identity[2],
+                    request_digest=checksum,
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                )
+                .on_conflict_do_nothing()
+            )
+            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+            if receipt is None or receipt.request_digest != checksum:
+                raise HTTPException(409, "幂等键已用于其他请求")
+            if receipt.response_body is not None:
+                return PolicyVersion.model_validate(receipt.response_body)
+            if not body.reason.strip():
+                raise HTTPException(422, "请输入回滚原因")
+            await policies_lock(db, publish=True)
+            current = await read_policy(db)
+            if current.revision != body.expected_published_revision:
+                raise HTTPException(409, "调用策略已发生变化，请重新读取")
+            target = next(
+                (item for item in await load_history(db, current) if item.revision == revision),
+                None,
+            )
+            if target is None:
+                raise HTTPException(404, "历史策略版本不存在")
+            if target.state != "retired":
+                raise HTTPException(409, "只能回滚到曾发布的历史版本")
+            restored = await apply_publish(
+                db, PolicyWrite(base_revision=current.revision, policy=target.policy)
+            )
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="external_services.policy_rolled_back",
+                    changes={
+                        "target_revision": target.revision,
+                        "revision": restored.revision,
+                        "reason": body.reason.strip(),
+                    },
+                )
+            )
+            receipt.response_status = 200
+            receipt.response_body = restored.model_dump(mode="json")
+            return restored
 
     @router.post(
         "/external-services/drafts",
