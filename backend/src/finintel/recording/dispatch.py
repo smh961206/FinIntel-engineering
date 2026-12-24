@@ -7,6 +7,7 @@ import logging
 import os
 import stat
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
@@ -32,6 +33,16 @@ from finintel.transcription.persistence import enqueue_asr
 from .audio import decode_spools
 from .diagnostics import _folder
 from .speech import VERSION, divide, pauses, speech_edges, split_points
+
+
+def audio_dispatch_confirmed(process_info: Mapping[str, object]) -> bool:
+    """完成标记必须对应仍在使用的清单；旧布尔值不能证明尾片已登记。"""
+    digest = process_info.get("manifest_sha256")
+    return (
+        process_info.get("audio_dispatch_complete") is True
+        and isinstance(digest, str)
+        and process_info.get("audio_dispatch_sha256") == digest
+    )
 
 
 def _sealed_bytes(folder: Path, name: str, limit: int) -> bytes:
@@ -369,7 +380,7 @@ async def dispatch_audio(
         if real:
             for prior in previous:
                 batches = prior.process_info.get("audio_batches") or 0
-                if not batches or prior.process_info.get("audio_dispatch_complete"):
+                if not batches or audio_dispatch_confirmed(prior.process_info):
                     continue
                 if prior.ended_at is not None:
                     raise ValueError("前序录制音频尚未完成登记")
@@ -647,12 +658,20 @@ async def dispatch_audio(
                     sequence_no=first + chunk.seq,
                 )
             )
-    if real and run.ended_at is not None:
+    dispatched_digest = run.process_info.get("manifest_sha256")
+    if real and run.ended_at is not None and isinstance(dispatched_digest, str):
         async with runtime.database.session_factory.begin() as db:
             current = await db.get(RecordingRun, run.id, with_for_update=True)
-            if current and current.ended_at is not None:
+            # 只有本轮读过的清单仍是当前清单时才确认完成。并发发布最终尾片时
+            # 留下旧清单的确认摘要，下一次恢复会因摘要不同而继续补齐。
+            if (
+                current
+                and current.ended_at is not None
+                and current.process_info.get("manifest_sha256") == dispatched_digest
+            ):
                 current.process_info = {
                     **current.process_info,
                     "audio_dispatch_complete": True,
+                    "audio_dispatch_sha256": dispatched_digest,
                 }
     return tasks

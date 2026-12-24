@@ -1324,8 +1324,16 @@ class TaskRuntime:
             await uow.commit()
             return TaskView(task=task, attempt_no=claim.attempt_no)
 
-    async def cancel_superseded(self, claim: ClaimedAttempt, *, reason: str) -> TaskView:
-        """取消输入已过期的执行；调用方已确认在本次尝试中未发起外部请求。"""
+    async def cancel_superseded(
+        self,
+        claim: ClaimedAttempt,
+        *,
+        reason: str,
+        side_effect_state: str = "none",
+    ) -> TaskView:
+        """取消输入已过期的执行，并保留本次尝试真实的外部副作用状态。"""
+        if side_effect_state not in {"none", "confirmed"}:
+            raise ValueError("过期取消只接受已确认的本地或外部副作用状态")
         async with UnitOfWork(self.database.session_factory) as uow:
             task = await self._lock_task(uow.session, claim.task_id)
             attempt = await uow.session.scalar(
@@ -1353,7 +1361,7 @@ class TaskRuntime:
                 **(task.result_manifest or {}),
                 "superseded": True,
                 "reason": reason[:200],
-                "side_effect_state": "none",
+                "side_effect_state": side_effect_state,
                 "published_by_fence": claim.fence,
             }
             await uow.flush()

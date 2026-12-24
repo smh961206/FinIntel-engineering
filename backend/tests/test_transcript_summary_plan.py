@@ -8,7 +8,7 @@ from uuid import uuid4
 from finintel.db.models import Task
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.coverage import Coverage, Line
-from finintel.timeline.hierarchy import node_count, windows
+from finintel.timeline.hierarchy import SummaryNode, node_count, windows
 from finintel.timeline.summary_plan import plan_transcript_tasks, recoverable_transcript_jobs
 
 
@@ -231,6 +231,39 @@ def test_pre_send_stale_cancel_gets_one_clean_replacement() -> None:
     assert recovered[0].semantic_inputs["recovered_from_task_id"] == str(cancelled.id)
     assert recovered[0].idempotency_key() != cancelled.idempotency_key
     assert db.scalar.await_count == 2
+
+
+def test_truncated_transcript_page_keeps_real_text_in_local_excerpt() -> None:
+    from finintel.timeline.summary_plan import resolve_node
+    from finintel.timeline.transcript_final import transcript_page_payload
+
+    coverage = _coverage()
+    page = windows(coverage)[2]
+    job = _jobs(coverage)[2]
+    failed = Task(
+        id=uuid4(),
+        kind=job.kind,
+        state="FAILED",
+        control_reason="SUMMARY_TRUNCATED",
+        idempotency_key=job.idempotency_key(),
+        input_manifest={"semantic_inputs": job.semantic_inputs},
+    )
+    node = SummaryNode(page, transcript_page_payload(coverage, page), False)
+
+    output = resolve_node(
+        coverage,
+        job,
+        node,
+        {failed.idempotency_key: failed},
+        {failed.idempotency_key},
+        [],
+    )
+
+    assert isinstance(output, dict)
+    assert output["title"] == "逐字稿摘录"
+    assert page[0].text in output["sections"][0]["text"]
+    assert "依据本页冻结" not in output["brief"]
+    assert output["sections"][0]["anchor_refs"] == [str(line.anchor_id) for line in page]
 
 
 def test_stale_cancel_with_model_run_is_never_auto_replaced() -> None:

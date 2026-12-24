@@ -10,7 +10,7 @@ from finintel.ai.resources import canonical_sha256
 from finintel.db.models import AgentRun, Task, TaskAttempt, UsageLedger, UsageReservation
 from finintel.runtime.service import TaskDraft
 
-from .coverage import Coverage
+from .coverage import Coverage, Line
 from .hierarchy import SummaryNode, next_transcript_node, node_count
 from .transcript_final import summary_payload, windows
 
@@ -182,6 +182,29 @@ def collect_entries(entries: list[Output]) -> Output:
     }
 
 
+def collect_transcript(lines: tuple[Line, ...]) -> Output:
+    """模型未产出时保留真实正文，不能把输入占位说明当成逐字稿摘要。"""
+    refs = [str(line.anchor_id) for line in lines]
+    text = "".join(str(line.text) for line in lines).strip() or "原文摘录"
+    excerpt = text[:3900]
+    return {
+        "title": "逐字稿摘录",
+        "brief": f"模型总结未完成，以下按原文顺序保留本窗逐字稿：{excerpt}",
+        "brief_anchor_refs": refs[:1],
+        "brief_evidence_refs": [],
+        "sections": [
+            {
+                "heading": "逐字稿原文",
+                "text": text[:20000],
+                "kind": "creator_statement",
+                "anchor_refs": refs,
+                "evidence_refs": [],
+            }
+        ],
+        "limitations": ["模型总结未完成，本窗未生成主题归纳，仅保留已校对逐字稿原文摘录。"],
+    }
+
+
 def subnode(
     coverage: Coverage, parent: SummaryNode, entries: list[Output], *, root: bool
 ) -> SummaryNode:
@@ -239,6 +262,11 @@ def resolve_node(
     terminal = depth >= 3 or len(entries) < 2 or merged_input
     if terminal and key in truncated:
         if not node.root:
+            if node.payload.get("transcript_only") or (
+                isinstance(node.payload.get("content_meta"), dict)
+                and node.payload["content_meta"].get("transcript_only") is True
+            ):
+                return collect_transcript(node.lines)
             return collect_entries(entries)
         return Pending(
             replace(

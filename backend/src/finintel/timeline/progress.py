@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
@@ -212,7 +212,12 @@ async def closeout_wait(
             RecordingRun.session_id == session,
             RecordingRun.ended_at.is_not(None),
             RecordingRun.process_info["audio_batches"].as_integer() > 0,
-            RecordingRun.process_info["audio_dispatch_complete"].as_boolean().is_not(True),
+            or_(
+                RecordingRun.process_info["audio_dispatch_complete"].as_boolean().is_not(True),
+                RecordingRun.process_info["audio_dispatch_sha256"].astext.is_distinct_from(
+                    RecordingRun.process_info["manifest_sha256"].astext
+                ),
+            ),
         )
         .limit(1)
     ):

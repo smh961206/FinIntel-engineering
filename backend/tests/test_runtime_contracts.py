@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from finintel.db.models import Task
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.events import format_reset, format_sse_event
 from finintel.runtime.models import (
     EVENT_PAYLOAD_TYPES,
@@ -276,5 +277,71 @@ def test_publication_failure_keeps_confirmed_external_effect() -> None:
             )
             assert result == "failed:publication_failed"
             assert runtime.failure["side_effect_state"] == expected
+
+    asyncio.run(scenario())
+
+
+def test_superseded_publication_preserves_confirmed_external_effect() -> None:
+    class SupersededHandler:
+        async def execute(self, _context: ExecutionContext) -> ExecutionOutcome:
+            return ExecutionOutcome(
+                TaskState.SUCCESS,
+                {"side_effect_state": "confirmed"},
+                publish=None,
+            )
+
+    class SupersededRuntime:
+        def __init__(self) -> None:
+            self.cancelled: dict[str, Any] = {}
+
+        async def claim(
+            self, *, task_id: uuid.UUID, dispatch_generation: int, worker_id: str
+        ) -> ClaimedAttempt:
+            return ClaimedAttempt(
+                task_id=task_id,
+                attempt_id=uuid.uuid4(),
+                attempt_no=1,
+                fence=1,
+                dispatch_generation=dispatch_generation,
+                worker_id=worker_id,
+                input_manifest={
+                    "runtime_handler": "stub-superseded",
+                    "external_side_effects": True,
+                },
+                priority=0,
+                queue="realtime_analysis",
+            )
+
+        async def get_task(self, _task_id: uuid.UUID) -> Any:
+            return SimpleNamespace(task=SimpleNamespace(kind="stub.superseded"))
+
+        async def heartbeat(
+            self, _claim: ClaimedAttempt, *, lease_seconds: float
+        ) -> HeartbeatResult:
+            return HeartbeatResult(True, TaskControl.NONE, "ok")
+
+        async def complete_attempt(self, _claim: ClaimedAttempt, **_kwargs: Any) -> Any:
+            raise TaskSuperseded("迟到结果已过期")
+
+        async def cancel_superseded(self, _claim: ClaimedAttempt, **kwargs: Any) -> Any:
+            self.cancelled = kwargs
+            return SimpleNamespace(task=SimpleNamespace(state="CANCELLED"))
+
+    async def scenario() -> None:
+        runtime = SupersededRuntime()
+        worker = TaskWorker(
+            cast(Any, runtime),
+            limits=load_runtime_config(_repo_root()).queues.limits,
+            handlers={"stub-superseded": SupersededHandler()},
+            heartbeat_seconds=0.05,
+        )
+        result = await worker.execute(
+            task_id=uuid.uuid4(),
+            dispatch_generation=1,
+            worker_id="superseded-test",
+        )
+
+        assert result == "cancelled:CANCELLED"
+        assert runtime.cancelled == {"reason": "迟到结果已过期", "side_effect_state": "confirmed"}
 
     asyncio.run(scenario())

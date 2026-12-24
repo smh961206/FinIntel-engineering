@@ -41,6 +41,7 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.live_health import unfinished_text_task_clause
+from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.models import EventTopic, ResourcePayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
 from finintel.runtime.states import TaskState
@@ -470,12 +471,7 @@ class ReadingLayoutHandler:
                         )
                 lines = await read_window(db, spec.content_id, spec.part_no, spec.window)
             if input_digest(lines) != spec.digest:
-                raise WorkerExecutionError(
-                    "READING_LAYOUT_STALE",
-                    "逐字稿窗口版本已变化",
-                    retryable=False,
-                    side_effect_state="none",
-                )
+                raise TaskSuperseded("逐字稿窗口版本已变化")
             if boundary_after is not None:
                 if not pilot:
                     raise ValueError("须为已结算的真实分段")
@@ -553,6 +549,7 @@ class ReadingLayoutHandler:
             await context.runtime.record_side_effect_state(context.claim, "submitted")
 
         run_id = None
+        provider_confirmed = False
         if boundary_after is not None:
             await check()
             annotations = compile_selection(
@@ -572,7 +569,6 @@ class ReadingLayoutHandler:
                 before_send=before_send if pilot else None,
                 frozen_snapshot=frozen,
             )
-            provider_confirmed = False
             if result.trace.reservation_ids and not result.trace.cost_unknown:
                 await context.runtime.record_side_effect_state(context.claim, "confirmed")
                 provider_confirmed = True
@@ -629,7 +625,7 @@ class ReadingLayoutHandler:
                 await _authorize(db, spec.content_id, pilot)
             latest = await read_window(db, spec.content_id, spec.part_no, spec.window, lock=True)
             if input_digest(latest) != spec.digest:
-                raise ValueError("迟到分段结果已过期")
+                raise TaskSuperseded("迟到分段结果已过期")
             identity = document_id(spec.content_id, spec.part_no, spec.window)
             doc = await db.get(Document, identity, with_for_update=True)
             if doc is None:
@@ -707,4 +703,8 @@ class ReadingLayoutHandler:
             )
             return {"result_version_ids": [str(revision.id)], "simulated": simulated}
 
-        return ExecutionOutcome(TaskState.SUCCESS, {}, publish=publish)
+        return ExecutionOutcome(
+            TaskState.SUCCESS,
+            {"side_effect_state": "confirmed" if provider_confirmed else "none"},
+            publish=publish,
+        )

@@ -1,4 +1,14 @@
 version: '2.55'
+live_failure_code_fixes_20261224:
+  scope: M1-02、M1-04、M1-07、ADR-284。修复晚补投尾片与下一录制运行的全场转写序号竞争、已结算过期语义分段结果被记为发布失败，以及 PT-010 叶子被压到 2500 Token、截断页仅保留占位说明的问题；只改代码与测试，不直接修改任务、逐字稿、总结或账本数据。
+  status: implemented_pending_deploy
+  evidence: 待提交。修改音频投递确认、恢复与进度判断，阅读布局过期取消及副作用状态，PT-010 叶子限额与真实逐字稿摘录，并新增 ADR-284。无数据库迁移，不改 Collector。
+  checks:
+    - 定向 pytest 运行 scene_routing、runtime_contracts、transcript_summary_plan、audio_dispatch_confirmation、chapter_recovery、summary_leaf_budget、final_timeline_page、reading_layout，共 60 项通过。
+    - Ruff check 与格式检查、八个变更源文件 mypy 均退出 0。
+    - 全量非集成 pytest 为 1514 项通过、14 项失败；其中 7 项为沙盒禁止监听本地端口或 Unix 套接字，另 7 项为既有提示词版本、契约、搜索与维护测试基线不一致，均不在本次改动范围，定向回归通过。
+  remaining: 待完成录制保护门禁、提交与按目标部署，再以只读查询核对 Worker 与 API 加载版本及现有场次的正常接续。
+  rollback: 重新通过门禁后恢复目标服务上一发布目录的 backend/src 挂载；无数据库回滚。
 summary_placeholder_states_20261224:
   scope: M1-07、ADR-282。优化下播整场总结无正式稿时的各状态布局，复用时间轴已有的 `ReadingPlaceholder` 占位图逻辑：第一行状态图标与标题，第二行说明，第三行共享文档占位图，第四行查看时间轴或任务入口。等待、生成和读取仅让图标及占位图装饰点轻微呼吸，失败、取消、不可用和无任务保持静态；已有上一版正文刷新时改用顶部细进度线。
   status: deployed

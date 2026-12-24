@@ -175,8 +175,10 @@ class AgentRuntime:
                     "deadline_seconds": min(request.limits.deadline_seconds, route.timeout_seconds),
                 }
             )
-            # 底层分页和中间归并是受边界约束的提取任务，使用已登记的 Flash
-            # 路由即可完成；只有最终综述、补充和详述继续使用场景的 Pro/thinking。
+            thinking = route.thinking
+            # 底层分页和中间归并继续使用已登记的 Flash、不启用 thinking 以控制费用。
+            # 但输出仍须保留批准的 8000 Token 上限：分页也是完整报告契约，
+            # 不能再压回 2500，否则同一长页会被稳定截断并重复结算。
             if (
                 not manual
                 and request.task_code == "PT-010"
@@ -184,11 +186,7 @@ class AgentRuntime:
             ):
                 role = "live_analysis"
                 thinking = False
-                limits = limits.model_copy(
-                    update={"max_output_tokens": min(limits.max_output_tokens, 2500)}
-                )
             request = request.model_copy(update={"model_role": role, "limits": limits})
-            thinking = route.thinking
             route_snapshot = {
                 "policy_revision": version.revision,
                 "thinking": thinking,

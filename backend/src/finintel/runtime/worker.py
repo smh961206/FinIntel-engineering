@@ -371,6 +371,20 @@ class TaskWorker:
                     publish=outcome.publish,
                     result_manifest=outcome.result_manifest,
                 )
+            except TaskSuperseded as error:
+                # 发布事务已回滚；模型已经返回并结算时仍须如实标记 confirmed。
+                effect = outcome.result_manifest.get("side_effect_state")
+                if not isinstance(effect, str):
+                    return "stale_result_rejected"
+                try:
+                    cancelled = await self.runtime.cancel_superseded(
+                        claim,
+                        reason=str(error),
+                        side_effect_state=effect,
+                    )
+                except RuntimeErrorBase:
+                    return await self._finish_revoked(claim)
+                return f"cancelled:{cancelled.task.state}"
             except RuntimeErrorBase:
                 return "stale_result_rejected"
             except Exception as error:

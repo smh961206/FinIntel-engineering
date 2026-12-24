@@ -1,5 +1,7 @@
 import asyncio
 import json
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -9,7 +11,15 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
-from finintel.ai.models import AgentLimits, AgentRequest, ApprovalSet, ProviderCapability, RunMode
+from finintel.ai.models import (
+    AgentLimits,
+    AgentRequest,
+    ApprovalSet,
+    PromptEnvelope,
+    ProviderCapability,
+    ProviderUsage,
+    RunMode,
+)
 from finintel.ai.providers import ProviderRegistration, ProviderRegistry
 from finintel.ai.resources import AIResources
 from finintel.ai.runtime import AgentRuntime
@@ -70,6 +80,99 @@ def test_summary_route_and_provider_allow_approved_output_limit() -> None:
     )
     asyncio.run(provider.close())
     assert provider.estimate_chat(request).currency == "CNY"
+
+
+def test_summary_leaf_keeps_approved_8000_output_limit() -> None:
+    """Flash 叶子仍可用满已批准的 8000 Token，不能再静默压回 2500。"""
+
+    async def run() -> None:
+        assets = resources()
+        route = SceneRoute(
+            model="flash",
+            thinking=False,
+            max_tokens=8000,
+            timeout_seconds=180,
+            upgrade_chars=0,
+            comparisons={},
+        )
+        policy = PolicyVersion(
+            revision=18,
+            published_at=None,
+            policy=ServicePolicy(routes={"PT-010": route}),
+        )
+        db = MagicMock()
+        db.session.return_value.__aenter__.return_value.scalar = AsyncMock(
+            return_value=policy.model_dump(mode="json")
+        )
+        compiler = MagicMock()
+        providers = MagicMock()
+        providers.registration_for_role.return_value = MagicMock(provider_name="deepseek")
+        runtime = AgentRuntime(
+            db,
+            resources=assets,
+            prompts=MagicMock(),
+            providers=providers,
+            budgets=MagicMock(),
+            tools=MagicMock(),
+            validator=MagicMock(),
+            compiler=compiler,
+        )
+        compiled = MagicMock()
+        compiled.messages = (MagicMock(content="系统"), MagicMock(content="材料"))
+        compiler.compile.return_value = compiled
+        request = AgentRequest(
+            task_code="PT-010",
+            model_role="live_analysis",
+            mode=RunMode.PIPELINE,
+            envelope=PromptEnvelope(
+                task_code="PT-010",
+                mode=RunMode.PIPELINE,
+                as_of=datetime(2026, 12, 24, tzinfo=UTC),
+                knowledge_cutoff=None,
+                payload={},
+            ),
+            limits=AgentLimits(
+                max_rounds=1,
+                max_output_tokens=8000,
+                max_total_tokens=108000,
+                deadline_seconds=180,
+            ),
+            approvals=ApprovalSet(
+                task_allowed_tools=frozenset(),
+                user_authorized_tools=frozenset(),
+                provider_capabilities=frozenset(),
+            ),
+            analysis_content_cap=(uuid4(), Decimal("1"), 2),
+        )
+        claim = MagicMock(
+            input_manifest={"runtime_handler": "live.analysis", "external_side_effects": True}
+        )
+        captured: dict[str, object] = {}
+        chat = MagicMock(
+            reservation_id=None,
+            simulated_cost=False,
+            cost_unknown=False,
+        )
+        chat.response.finish_reason = "length"
+        chat.response.content = "{"
+        chat.response.usage = ProviderUsage()
+
+        async def fake_chat(*, request: AgentRequest, thinking: bool, **_: object) -> object:
+            captured.update(
+                limits=request.limits.max_output_tokens, role=request.model_role, thinking=thinking
+            )
+            return chat
+
+        with (
+            patch.object(runtime, "_create_run", new=AsyncMock(return_value=uuid4())),
+            patch.object(runtime, "_finish_run", new=AsyncMock()),
+            patch.object(runtime, "_chat_with_budget", side_effect=fake_chat),
+        ):
+            await runtime.run(request, claim, frozen_snapshot=snapshot("PT-010"))
+
+        assert captured == {"limits": 8000, "role": "live_analysis", "thinking": False}
+
+    asyncio.run(run())
 
 
 def test_pro_independent_price() -> None:

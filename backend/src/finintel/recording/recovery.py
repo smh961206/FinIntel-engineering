@@ -10,7 +10,7 @@ from finintel.ai.providers import ProviderRegistry
 from finintel.db.models import MediaHold, MediaSegment, RecordingRun, Task
 from finintel.runtime.service import TaskRuntime
 
-from .dispatch import dispatch_audio, dispatchable
+from .dispatch import audio_dispatch_confirmed, dispatch_audio, dispatchable
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +66,7 @@ async def recover_page(
         if completed_manifests is not None and digest and completed_manifests.get(run_id) == digest:
             async with runtime.database.session() as db:
                 run = await db.get(RecordingRun, run_id)
-                if run and (
-                    run.process_info.get("audio_dispatch_complete") or run.ended_at is None
-                ):
+                if run and (run.ended_at is None or audio_dispatch_confirmed(run.process_info)):
                     continue
         try:
             await dispatch_audio(
@@ -77,9 +75,7 @@ async def recover_page(
             if completed_manifests is not None and digest:
                 async with runtime.database.session() as db:
                     run = await db.get(RecordingRun, run_id)
-                    if run and (
-                        run.ended_at is None or run.process_info.get("audio_dispatch_complete")
-                    ):
+                    if run and (run.ended_at is None or audio_dispatch_confirmed(run.process_info)):
                         completed_manifests[run_id] = digest
         except Exception as exc:
             # 保留故障媒体，避免把文件路径、清单内容或数据库参数写进日志。
