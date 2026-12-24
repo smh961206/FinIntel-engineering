@@ -9,9 +9,9 @@ summary_settled_failure_recovery_20261224:
   deploy:
     - 发布目录 data/releases/summary-settled-recovery-24fb5c43-20261224 与 data/releases/summary-cancel-resume-aceae7d5-20261224，均从提交的干净 Git 归档生成，挂载源码摘要与快照一致。
     - 仅以既有 Compose 列表加发布 overlay、--no-deps --no-build --pull never --force-recreate 更新主 worker 与两个批处理 worker；更新前后每次只读门禁均为 PROTECTED=0 EXEMPT=1，唯一豁免为申明辉抖音直播监控，未使用其他豁免，未重建 Collector。
-    - 首次主 worker 更新后，旧版批处理 worker 将第 6 页任务 006f28c4 以 input_superseded 取消且无模型调用；三个 worker 统一到 aceae7d5 后，主 worker 创建替代 7c0f8e2c，16:15:12 成功、confirmed。16:16:13 已自动创建第 7 页 1ac65745，随后成功、confirmed。最终 worker 87b4f725fb7e、batch-worker-1 dfbb3d30528a、batch-worker-2 aff98d362803，均 healthy、重启 0；Collector 始终 ee49f016c787，其余非目标容器实例与启动时间未变，九个常驻容器 healthy。
+    - 首次主 worker 更新后，旧版批处理 worker 将第 6 页任务 006f28c4 以 input_superseded 取消且无模型调用；三个 worker 统一到 aceae7d5 后，主 worker 创建替代 7c0f8e2c，16:15:12 成功、confirmed。16:16:13 已自动创建第 7 页 1ac65745，随后成功、confirmed；16:17:25 继续创建第 8 页 38082239 并进入 RUNNING/submitted。最终 worker 87b4f725fb7e、batch-worker-1 dfbb3d30528a、batch-worker-2 aff98d362803，均 healthy、重启 0；Collector 始终 ee49f016c787，其余非目标容器实例与启动时间未变，九个常驻容器 healthy。
     - 正式库 4ac3a948 保留 FAILED/ANALYSIS_FAILED：首轮 finish_reason=length，自动修复轮 finish_reason=stop 但引用未登记 UUID；两笔 settled/reported 账单 0.02435512 与 0.01366904 元合计 0.03802416 元保持不变。恢复只读时间轴与原文做本地分章，不重发该页；页面覆盖与限制继续按真实来源展示。
-  remaining: 本次只验证第 5 页已越过且第 6 页成功后第 7 页自动启动；后续分章、归并、综述、详述和最终报告发布仍需继续观察，未宣称整场报告已生成或通过验收。
+  remaining: 本次验证第 5 页已越过，第 6、7 页成功后第 8 页已自动启动；后续分章、归并、综述、详述和最终报告发布仍需继续观察，未宣称整场报告已生成或通过验收。
   rollback: 重新通过录制保护门禁后仅把三个 worker 的 /app/src 挂载恢复到先前发布快照并分别重建；回滚会恢复卡住行为，不回写已接续任务、账单或报告，无数据库迁移。
 summary_history_relations_20261224:
   scope: M1-07、ADR-278。补齐历史下播整场总结任务详情的只读关联投影：同一冻结场次、输入摘要及 PT-010 的其他任务显示为「同场生成任务」，结果清单冻结的 `source_runs` 投影为真实上下游。不按创建时间推断，不把 PT-004 或单任务持续工作流混入，不写回历史任务。
