@@ -1,4 +1,16 @@
-version: '2.52'
+version: '2.53'
+summary_status_current_task_link_20261224:
+  scope: M1-07、ADR-282。恢复 AI 处理进度中下播整场总结提示左侧的状态说明，包括失败状态的 `summary_message`；右侧入口文案由「查看整场处理任务」改为「查看当前处理任务」，链接目标继续指向当前总结任务。阶段错误统计、阶段「查看任务」、隐藏具体失败分片与逐条重试的规则保持不变。
+  status: deployed
+  evidence: 提交 80c3cb47，修改 LiveProcessing 与 LivePage 回归，新增 ADR-282，并同步 ADR-279、ADR-280、ADR-281、架构决策和界面规范。接口字段、任务 ID、路由目标、后端与数据库均未修改。
+  checks:
+    - apps/web 定向 Vitest 运行 LiveSummary、LiveWorkbench、LivePage、SummaryStatus、LiveProcessing.partial 与 TaskTrace 共 6 个文件、190 项通过；覆盖失败总结显示状态提示、当前处理任务文案与任务链接，以及此前的错误统计和隐藏具体错误规则。
+    - 修改的 LiveProcessing.tsx 与 LivePage.test.tsx 通过 ESLint --max-warnings 0 和 Prettier；从 80c3cb47 干净归档执行 Vite 生产构建完成 3458 个模块、73 个静态文件。未运行全量前端测试或全量 TypeScript 类型检查。
+  deploy:
+    - 发布目录 data/releases/summary-status-and-current-task-80c3cb47-20261224，静态入口 SHA-256 636fce3f68bd0469f56e61775796fc07ec35ba2d6201847f17617c9e8fdd69bf。向当前 Web 挂载原子追加 73 个文件并最后切换 index.html；构建、挂载与容器内哈希一致，线上入口与构建一致。
+    - 发布前后只读录制门禁均为 PROTECTED=0 EXEMPT=1；逐个对象核对唯一豁免为 live_monitor｜申明辉｜douyin，未使用其他博主或对象豁免。仅更新 Web 静态资源，未重启或重建任何容器；Web 容器 21abfdda8e78 实例、启动时间、restart=0 保持，九个常驻容器均 healthy，Web 与 API 健康检查 HTTP 200。
+  remaining: 源码、定向验证与线上静态发布完成；刷新登录页后可目视确认总结卡片左侧状态提示恢复、右侧文案为「查看当前处理任务」。未做登录后的真人目检。
+  rollback: 重新通过只读录制门禁后，将发布目录 web-prior/index.html 原子恢复为上一入口（0a537d38…）即可；本次未覆盖既有同名哈希资源，无数据库、任务、报告或容器回滚。
 summary_entry_and_progress_stats_20261224:
   scope: M1-07、ADR-280、ADR-281。正式整场总结阅读区移除「查看生成任务」入口、分隔线和空页脚，保留正文与复制；AI 处理进度只保留各阶段错误统计数字、阶段「查看任务」、「查看整场处理任务」和「查看本场全部任务」，不再显示最近异常原因、具体失败任务或分片、定位、展开/收起、逐条重试以及失败总结的具体错误说明。
   status: deployed
