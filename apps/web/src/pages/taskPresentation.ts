@@ -343,6 +343,7 @@ const reasonLabels = new Map([
   ["user_paused", "用户已暂停任务"],
   ["user_resumed", "用户已恢复任务"],
   ["cancel_requested", "用户已请求取消"],
+  ["input_superseded", "输入已更新，本任务已被新版本替代。"],
   ["analysis_model_unavailable", "分析模型暂不可用"],
   ["platform_authorization_required", "平台需要重新验证授权"],
   ["ASR_CONFIG_CHANGED", "转写服务配置已变化"],

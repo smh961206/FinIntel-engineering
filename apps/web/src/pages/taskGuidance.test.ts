@@ -78,6 +78,20 @@ it("覆盖缺口导致的 PARTIAL_SUCCESS 表示处理完成，不是执行失�
   expect(taskGuidance(task)).toBeNull();
 });
 
+it("输入更新导致的自动取消显示中文原因，不暴露内部状态码", () => {
+  const task: Task = {
+    ...taskFixture,
+    kind: "live.topics",
+    state: "CANCELLED",
+    reason: "input_superseded",
+  };
+  expect(taskStatusInfo(task)).toMatchObject({
+    title: "任务已取消，已有执行记录仍可查看。",
+    reason: "输入已更新，本任务已被新版本替代。",
+  });
+  expect(JSON.stringify(taskStatusInfo(task))).not.toContain("input_superseded");
+});
+
 it.each([
   "live_segment.correct",
   "transcript.reading_layout",
