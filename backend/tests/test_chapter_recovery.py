@@ -98,7 +98,10 @@ def test_unexecuted_two_topic_node_splits_before_call() -> None:
     assert pending.job.idempotency_key() != draft.idempotency_key()
 
 
-def test_settled_invalid_chapter_uses_validated_timeline_fallback() -> None:
+@pytest.mark.parametrize("side_effect_state", ["none", "confirmed"])
+def test_settled_invalid_chapter_uses_validated_timeline_fallback(
+    side_effect_state: str,
+) -> None:
     draft = TaskDraft(
         kind="live.summary",
         queue="batch_analysis",
@@ -120,7 +123,13 @@ def test_settled_invalid_chapter_uses_validated_timeline_fallback() -> None:
     )
     db = AsyncMock()
     db.execute.return_value = [
-        (task.id, "settled", {"finish_reason": "stop"}, "reported", {"side_effect_state": "none"})
+        (
+            task.id,
+            "settled",
+            {"finish_reason": "stop"},
+            "reported",
+            {"side_effect_state": side_effect_state},
+        )
     ]
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
     assert not truncated
@@ -138,6 +147,55 @@ def test_settled_invalid_chapter_uses_validated_timeline_fallback() -> None:
     )
     assert isinstance(output, dict)
     assert output["brief_anchor_refs"] == ["a"]
+
+
+def test_settled_truncation_then_invalid_chapter_uses_local_excerpt() -> None:
+    draft = TaskDraft(
+        kind="live.summary",
+        queue="batch_analysis",
+        workflow_key="summary",
+        workflow_version="1",
+        scope_key=str(uuid4()),
+        node_id="PT-010",
+        config_signature="v",
+        semantic_inputs={"code": "PT-010", "page": 5},
+    )
+    key = draft.idempotency_key()
+    task = Task(
+        id=uuid4(),
+        kind=draft.kind,
+        state="FAILED",
+        control_reason="ANALYSIS_FAILED",
+        input_manifest={"semantic_inputs": draft.semantic_inputs},
+        idempotency_key=key,
+    )
+    error = {"side_effect_state": "confirmed"}
+    db = AsyncMock()
+    db.execute.return_value = [
+        (task.id, "settled", {"finish_reason": "length"}, "reported", error),
+        (task.id, "settled", {"finish_reason": "stop"}, "reported", error),
+    ]
+
+    truncated, invalid = asyncio.run(settled_failures(db, [task]))
+
+    # 修复轮已返回 stop：以最终不可用响应为准，不能再把同一任务留在
+    # truncated 与 invalid 中互相抵消，导致后续扫描没有可执行计划。
+    assert not truncated
+    assert invalid == {key}
+    output = resolve_node(
+        Mock(spec=Coverage),
+        draft,
+        SummaryNode(
+            (), {"timeline": [{"heading": "主题", "summary": "原文", "anchor_refs": ["a"]}]}, False
+        ),
+        {key: task},
+        truncated,
+        [],
+        invalid=invalid,
+    )
+    assert isinstance(output, dict)
+    assert output["brief_anchor_refs"] == ["a"]
+    assert "未通过校验" in output["limitations"][-1]
 
 
 def test_settled_publication_failure_can_use_local_chapter_excerpt() -> None:

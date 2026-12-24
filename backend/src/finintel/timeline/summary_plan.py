@@ -81,7 +81,10 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
             and quality == "reported"
             and usage
             and usage.get("finish_reason") in ("length", "stop")
-            and (error or {}).get("side_effect_state") == "none"
+            # 供应商已返回且账本已结算时，运行时会保守记为 confirmed。
+            # 这仍证明最后响应可见、费用已知，不能因此把可恢复的截断或
+            # 无效分章永久卡住。unknown/reserved 等未核实状态继续阻止恢复。
+            and (error or {}).get("side_effect_state") in ("none", "confirmed")
         ):
             if key not in failed:
                 blocked.add(candidates[key])
@@ -122,7 +125,10 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
                 and any(row[1] == latest_no and row[2] == "VALIDATED" for row in entries)
             ):
                 invalid.add(str(publication_key))
-    return known - blocked - invalid, invalid - blocked - known
+    # 同一任务可能先因 length 截断，再在唯一一次修复中返回无效 JSON/引用。
+    # 最终 stop 已证明本轮响应不可用，优先按无效分章本地摘录；不能同时
+    # 留在 truncated 与 invalid 两个集合里互相抵消。
+    return known - blocked - invalid, invalid - blocked
 
 
 @dataclass(frozen=True)
