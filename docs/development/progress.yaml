@@ -1,4 +1,41 @@
-version: '2.57'
+version: '2.60'
+adr291_release_20261225:
+  scope: ADR-291 已获用户确认；M1-02、04、06、07、08、M3-01 相关回归。仅本轮第 1～7、9 项，不含真实直播验收。
+  status: verified_pending_deployment
+  checks:
+    - 隔离目录 COMPOSE_PROJECT_NAME=finintel-closeout-e5lqnz FININTEL_M003_PORT=56472 make test-db 退出 0。真实临时 PG17 迁移、升级拒绝及回填、权限、队列和 82 表核验，13 项不变量通过，临时库已退出。
+    - PYTEST_ADDOPTS='-k test_prompt_admin' bash scripts/test_m1_pipeline.sh --prompt-workspace 退出 0，2 项通过、2 项未选。
+    - bash scripts/test_m1_pipeline.sh 以 PYTEST_ADDOPTS 追加 task_trace_relations、transcript_final、glossary_management 并选择上述及 partial_report、report_schedule、report_index、report_trace、live_closeout、playback、flv_transport、failed_asr_recovery、live_pipeline。首轮 35 通过、1 失败、172 未选，合成录制未确认清单导致报告等待超时。
+    - 合成投递补齐当前清单确认，恢复扫描覆盖已登记但摘要变化的运行，删除测试中回拨五分钟的旧做法。PYTEST_ADDOPTS='-k "test_live_closeout or test_live_pipeline or test_report_schedule or test_partial_report or test_recording_crash or test_asr_reschedule"' bash scripts/test_m1_pipeline.sh 退出 0，23 通过、181 未选。临时 PG17 从 FFmpeg 合成录制到重启补验、ASR、报告、索引、迟到校对及证据回查通过，不重复建 ASR 任务。
+    - pnpm --dir apps/web build 退出 0；Chrome 沙箱、离线拦截及合成媒体。更新过时的速报和保存草稿断言后，python apps/web/scripts/test_summary_brief_browser.py <dist> 退出 0，390/1440 验证音量、悬停标题单行、等待说明和插画、正式稿自动替换。FININTEL_UI_BUNDLE=<dist> python apps/web/scripts/test_external_services_browser.py 退出 0，1440/768/390/320 验证配置、保存发布、历史版本、用量与费用筛选布局。浏览器视口不等于真机。
+    - 隔离目录 make supply-chain 退出 0。Python 未发现已知漏洞，Node 405 依赖各等级均为 0，许可证策略通过；后端/前端 CycloneDX 组件分别 100/404。修正 uv 导出命令绝对路径漂移，刷新两份审计报告；7 份生成物与仓库逐字节一致。
+  remaining: 未执行第 8 项自然直播、付费供应商或全量发布门禁。无正式数据库迁移。
+unified_closeout_20261225:
+  scope: M1-04、M1-07、AT-005，用户确认 ADR-291。离线部分报告扫描、入队、执行及发布复核与正式总结统一按实际收尾条件判断，取消固定等待。
+  status: offline_checks_passed
+  checks:
+    - PYTEST_ADDOPTS='-k "test_partial_report or test_report_schedule or test_report_index or test_report_trace"' bash scripts/test_m1_pipeline.sh 退出 0；临时 PG17 7 项通过、197 项未选。覆盖刚关场入队、封存阻断、旧清单拒绝、平台未知、预算等待、并发去重和迟到变更。
+    - backend 下 .venv/bin/pytest -q --tb=short tests/test_live_closeout_unit.py tests/test_live_maintenance.py 退出 0，13 项通过。mypy src tests 检查 471 文件无错误。
+  impact: 仅合成录制走离线部分报告；无迁移，回退时同步恢复扫描与快照判断。只读检查受保护对象 0、豁免 0；未部署、未调用真实服务。AT-005 真实场次验收仍待完成。
+handover_closeout_20261225:
+  status: offline_checks_passed_pending_review
+  scope: M1-04、M1-06、M1-07、M1-08、M3-01 及全仓离线质量门禁，AT-005、UI-038 仅部分验证。基线 master 10f733f7，以下为当前工作区复验，非原提交当日测试或部署凭证。
+  commits:
+    '35f75d0a': 回放主题提示换行，PlaybackRail.test.tsx 验证悬停和主题展示。
+    '57a70fa3': 窄屏音量控件，LiveWorkbench.test.tsx 验证音量滑块、静音及恢复。
+    '4b62ac28': 正式总结取消固定尾窗，test_live_closeout_unit.py 与 test_transcript_final.py 验证收尾诊断、当前清单确认及冻结；后续对齐见 ADR-291。
+    '10f733f7': 下播总结等待插画，SummaryStatus.test.tsx 验证等待态、加载和入口。
+  checks:
+    - 隔离工作区快照含新增文件。make -k check 初查退出 2，发现同名测试模块阻断收集、类型与格式错误、旧任务阶段和调度测试、批处理 Worker 拓扑及 ADR 登记缺失。单测更名为 test_live_closeout_unit.py、test_recording_diagnostics_unit.py，保留集成测试原名及所有检查。恢复 18 条 ADR 索引并按原文注明审批范围。
+    - make check 复查先因测试数据类型、再因默认并发下 5 项 Web 测试超时或未及时找到元素退出 2。对照 3 worker 全部通过，将 Vitest 默认并发上限设为 3，未延长超时或跳过用例。
+    - UV_OFFLINE=1 npm_config_offline=true RAYON_NUM_THREADS=2 PYTEST_ADDOPTS='--tb=short' make check 最终退出 0。Ruff、mypy 471 文件、ESLint、Prettier、TypeScript、Python 与 Vite 构建、CI 固定引用及全部离线契约通过。pytest 1539 通过、285 跳过、1 条弃用警告；Vitest 47 文件 559 通过。Vite 有包体积提示。
+    - OpenAPI 3.1.1 官方校验通过，151 路径、174 操作、204 Schema、104 DTO 样本；api:check 生成物一致。设计检查覆盖 60 个任务、288 份 ADR，任务仍为 24 通过、7 进行中、29 未开始。
+    - pnpm --dir apps/web api:generate 退出 0。补齐 ADR-260 聊天分时价目 DTO 并重新生成 TS，历史报告样本补 task_id=null。
+    - pnpm --dir apps/web test --maxWorkers=3 退出 0，559 项通过，含以上前端套件；未作真机或视觉验收。
+    - PYTEST_ADDOPTS='-k test_transcript_final' bash scripts/test_m1_pipeline.sh --next-live-text 首次因历史报告非法章节已提前触发 SemanticValidationError 而失败，修正异常类型及语义断言后退出 0。临时 PG17 迁移至 m301_0002，1 项通过、21 项未选；未调用真实供应商。
+  deployment: 本次只读检查 finintel-demo 四类对象均为空，未使用豁免。无部署、迁移到正式库、真实平台或付费调用。历史发布及自然场次效果不据此确认。
+  rollback: 代码与生成类型随契约一同回退，正式总结提示与冻结判断成对回退；无需数据迁移或历史回填。
+  remaining: ADR-291 后续确认见 unified_closeout_20261225；未执行全量 PG17、浏览器 E2E、供应链和发布门禁，跳过项不计通过。下一步按 M1-02 正式依赖推进录制稳定性验收，M1-07 在获授权场次核实收尾时延和跨章回查。
 timeline_heading_fifteen_no_ellipsis_289:
   scope: M1-04、M1-07、M3-01、ADR-289。时间轴小标题建议 4～12 个汉字、硬上限 15 个字符；PT-003、PT-004、宿主写入前收敛及历史标题展示均去除省略号，截断或历史标题含半个括号时去掉该括号起的后缀。复制与导出继续保留已保存的 heading，不改原始模型输出、摘要、引用、历史标题、任务、费用或录制。
   status: published_by_direct_user_authorization
@@ -7717,7 +7754,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
     scope: 真实账号后台直播检测、工作台状态展示、单机合成录制监管、同博主租约和锁、MKV 与断流登记、TS 复核与音频 PTS 映射
     recovery: 合成流滚动封存、磁盘余量保护、已提交恢复终点查询、租约过期后锁与封存前缀对账、强制终止监管器后同场续录实测、可信滚动录像和完整清单补登、合成尾片只读诊断命令、合成 MKV 摘要核对后可选音视频解码、按片内视频 PTS 抽检目标位置、同一合成运行跨 MKV 区间映射与断流拒绝、B站合成状态轮询前后复核授权租约与绑定版本、同一响应核查合成媒体候选并重新过滤过期项、合成录制启动前复核场次绑定及双租约与两轮候选、最终授权查询期间租约失效或接管时拒绝旧代启动
-    remaining: 72 小时连续运行与业务卷硬配额、生产常驻服务在业务空闲窗口实际重建、真实平台守卫和播放器、媒体生命周期中的最终修复或清理（M2-04）
+    remaining: 已有双平台录制、续录及回放记录；补齐真实平台守卫、播放器和重启恢复验收，核查五路、72 小时与业务卷硬配额证据。冗余回收归 M1-05，完整媒体生命周期归 M2-04。
     douyin_monitor_acceptance: 2026-12-18 本机 B站 1 个和抖音 2 个账号连续自动检测均为 OFFLINE，真实开播及 AT-018 恢复待验收。
     requirement_documents:
       - docs/adr/ADR-057.md
@@ -7889,7 +7926,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
     scope: ASR Task、Outbox 和媒体保护、Fake 预算与账本、乱序逐字稿及锚点事务发布
     recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联
-    remaining: 缺少可信检查点时的人工核查、人工对账界面、跨场自动校对真实验收与实体任务编排、多进程压测和常态真实识别（已有单场试用）
+    remaining: 已有实播转写、校对与空识别恢复记录；补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
   M1-04:
     backlog_recovery_20261221:
       status: passed
@@ -8641,7 +8678,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
     scope: 工作台、离线 PT-003 编译与样本回放、六种操作归约、增量版本和多锚点读取
     recovery: 冻结校对和实体引用、迟到缺口回填、SSE 断线续接与缺口重建组件测试、已冻结样本匹配后幂等触发局部修订、跨窗口重编译与新版本补齐历史实体摘要、下播覆盖率与离线部分报告版本发布、合成场次自动调度和迟到修订、部分报告按版本建立离线文本索引并核对原始引用、当前摘录命中回溯至音频分片、独立返回合成音频可用性与录像映射状态、工作台按主题引用顺序定位已加载文字并保留回看位置、按需跨页查找及停止后迟到结果隔离、沙箱 Chrome 桌面合成回归验证跨页定位和停止后不抢位置、同摘要人工稿保护与窄屏触摸定位回归
-    remaining: 校对和实体 DAG、真实主题生成、超大共享锚点复核、浏览器端到端恢复、媒体回放、下播覆盖率和总结页签前端、对接 M1-07 的正式下播报告和索引
+    remaining: 时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
   M1-05:
     status: not_started
     evidence: []
@@ -8652,6 +8689,7 @@ tasks:
     entry_gate: M1-02 passed 后按 ADR-168 安排 P1，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
+    remaining: 已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     deepseek_time_pricing:
       status: deployed_pending_live_acceptance
       scope: M1-06、ADR-260。DeepSeek Flash/Pro 聊天 Token 按版本保存峰谷、法定节假日与缓存命中/未命中价目；预留保持高峰未命中上限，结算只在区间明确且分类用量一致时采用对应价格，否则保守估算。旧固定上限配置与历史账本保持兼容。
@@ -8917,7 +8955,7 @@ tasks:
     evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
     scope: 逐字稿整场工作流、长场分层归并、单场及长期任务和工作台联调。已部署代码，第二阶段正式付费保持关闭。
     checks: 真实 Flash 仅在隔离库单场评测，详见 flash_eval_20261221。
-    remaining: ADR-172 单场模式独立复核、跨章证据覆盖、主题收束、正式模型路由验收、工作台实播定位和 AT-005。
+    remaining: 已有单场总结及恢复记录；补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
     flash_eval_20261221:
       status: in_progress
       evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/generation.py, backend/src/finintel/timeline/transcript_final.py, backend/src/finintel/timeline/analysis.py, backend/tests/integration/test_transcript_final.py]
@@ -8939,6 +8977,7 @@ tasks:
       web: 在 c3cb30c 加本次前端与 OpenAPI 的隔离副本执行 pnpm api:check、typecheck、lint、build、test --maxWorkers=2，398 项通过。独立 OAS 3.1.1 校验及 82 个 DTO 样本通过。并行设置页和提示词改动不在本轮验收范围。
       protection: 独立临时 PG17 前门禁无受保护对象，未使用豁免，未更新生产实例。本人 B 站原 2 元授权不变，第二阶段默认关闭。
   M1-08:
+    remaining: UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
     task_trace_density_20261224:
       status: deployed_pending_page_acceptance
       evidence: [docs/adr/ADR-269.md, apps/web/src/pages/TaskTrace.tsx, apps/web/src/pages/TaskDetails.tsx, apps/web/src/pages/TaskTrace.test.tsx, apps/web/src/pages/TasksPage.test.tsx, apps/web/scripts/test_task_detail_browser.py]
@@ -9298,7 +9337,7 @@ tasks:
       combined_release: >-
         2026-12-21 03:16 用户要求等待 M1-06 与 M3-01 均完成后统一发布。确认两个对话完成且功能及原发布记录已提交 d76e458/da80d1f、8e0dab4/08a669d。独立 Git archive 08a669d TypeScript/Vite 构建通过；Web 368 项通过、原直播列表搜索单项超时后独立复测通过；后端定向 48 项通过；设计、运行时与 AI 静态契约通过。提示词正式源文件 18 项摘要一致；统一只更新 API/Worker 的只读 OpenAPI 契约和 Web 发布资源，保留旧哈希静态资源。
         发布前后及每个目标之前门禁均 0 受保护、0 豁免，Worker 无运行中任务；七项服务健康，75 项首页与静态 JS/CSS 摘要一致，HTTP 健康及管理页、提示词页 200，未登录 API 返回 401。正式库只读核对 ASR、Flash 已发布及已加载 V1，28 个提示词模板、28 个已发布版本，新增真实 DeepSeek 费用记录 0。Collector/Scheduler/DB/auth-egress 未重启，无迁移。发布目录 data/releases/combined-08a669d 保留基线与挂载配置。第三个独立监控任务 ADR-161 的代码及迁移未纳入此次发布。
-    remaining: M2-05 正式历史样本和结果重跑、真实模型授权样本评测、AI-14 和 AT-011 完整验收。
+    remaining: 已有草稿、对照、发布回滚和部分授权评测记录；待 M2-05 正式历史样本与结果重跑、完整授权评测及 AI-14、AT-011 验收。ADR-290 直接发布例外仅限该次版本。
   M3-02:
     status: not_started
     evidence: []

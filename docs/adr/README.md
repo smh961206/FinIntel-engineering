@@ -61,8 +61,8 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-022](ADR-022.md) | B站投稿视频与图文分源采集 | accepted_poc_offline_formal_pending |
 | [ADR-023](ADR-023.md) | 抖音直播流纯 HTTP 直连与本地 `a_bogus` | superseded_by_ADR-026 |
 | [ADR-024](ADR-024.md) | B站 Opus 统一归一为图文 | accepted_poc_changed_real_pending |
-| [ADR-025](ADR-025.md) | 直播间长期标识与仅自动绑定 | accepted_poc_offline_real_pending |
-| [ADR-026](ADR-026.md) | B站与抖音直播统一使用授权 BrowserContext | accepted_poc_changed_real_pending |
+| [ADR-025](ADR-025.md) | 直播间长期标识与仅自动绑定 | accepted_amended_by_ADR-058 |
+| [ADR-026](ADR-026.md) | B站与抖音直播统一使用授权 BrowserContext | accepted_amended_by_ADR-102 |
 | [ADR-027](ADR-027.md) | 抖音先解析 `web_rid` 再查询开播状态 | superseded_partially_by_ADR-029 |
 | [ADR-028](ADR-028.md) | POC-03 仅验收最近发布的新版 B站图文 | accepted |
 | [ADR-029](ADR-029.md) | 抖音按 UID 轮询状态并在开播后解析 `web_rid` | accepted_poc_real_passed_formal_pending |
@@ -221,9 +221,21 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-181](ADR-181.md) | 财经词库词条调用次数 | proposed |
 | [ADR-182](ADR-182.md) | 常规直播取消累计次数限制，调用记录全量分页 | accepted |
 | [ADR-183](ADR-183.md) | 直播详情时间轴精简操作 | accepted |
+| [ADR-184](ADR-184.md) | Web 总览移除独立搜索 | accepted |
+| [ADR-186](ADR-186.md) | 整场总结按专题综合，时间轴独立保留 | accepted |
+| [ADR-188](ADR-188.md) | 以录音停顿确定逐字稿回放区间 | accepted_local_pilot |
+| [ADR-189](ADR-189.md) | 直播提示词分阶段编辑与历史总结对照 | accepted_scope_only |
+| [ADR-190](ADR-190.md) | 直播分析提示词真实评测与发布验证 | accepted_scope_only |
+| [ADR-191](ADR-191.md) | 直播音频补投时钟与空识别窗口 | accepted |
+| [ADR-192](ADR-192.md) | 直播逐字稿的音频连续性与分章恢复 | accepted |
+| [ADR-193](ADR-193.md) | 直播阶段进度、时间轴摘录恢复与单阶段复算 | accepted |
+| [ADR-195](ADR-195.md) | 直播关场恢复与按页复核 | accepted_scope_only |
+| [ADR-196](ADR-196.md) | 关闭监控后的单场积压恢复 | accepted_scope_only |
+| [ADR-197](ADR-197.md) | 已停监控场次的整场总结补算与验收 | accepted_scope_only |
 | [ADR-198](ADR-198.md) | 抖音身份复核补齐本人验证交接 | accepted |
 | [ADR-199](ADR-199.md) | 抖音本人验证窗的领取与控件识别补齐 | accepted |
 | [ADR-200](ADR-200.md) | 逐字稿回放改用真实片头，收紧片内估计并扩展停顿切分 | accepted |
+| [ADR-201](ADR-201.md) | 直播处理失败、关场封存与任务统计修复 | accepted |
 | [ADR-202](ADR-202.md) | 底部状态栏不再展示本地会话验证状态 | accepted |
 | [ADR-203](ADR-203.md) | 复制整场总结时带上本场直播标题 | accepted |
 | [ADR-204](ADR-204.md) | 状态栏任务与今日入账进入对应页面 | accepted |
@@ -249,6 +261,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-224](ADR-224.md) | 关场覆盖按已核验音频接头和包时钟空洞对齐缺口 | accepted |
 | [ADR-225](ADR-225.md) | 调用费用改用「用量与费用」并在总览展示本月入口 | accepted |
 | [ADR-226](ADR-226.md) | 实时时间轴按 3～5 分钟增量，最终时间轴按大主题归并 | accepted |
+| [ADR-227](ADR-227.md) | PT-010 常规详述要求展开过程、依据与条件 | accepted |
 | [ADR-228](ADR-228.md) | 段头移除分片入口，句首仅在可信锚点处精确定位 | accepted |
 | [ADR-229](ADR-229.md) | 总览恢复任务动态展示进行中任务 | accepted |
 | [ADR-230](ADR-230.md) | 直播处理按五个提示词阶段加转写统一任务类型 | accepted |
@@ -259,6 +272,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-235](ADR-235.md) | 优化系统组件与目录导航，任务抽屉改为纵向直接展开 | accepted |
 | [ADR-236](ADR-236.md) | 下播总结采用独立批处理进程、有界并行与叶子精简预算 | accepted |
 | [ADR-237](ADR-237.md) | 提示词评测任务分列评测类型与样本来源，直播仅为可选样本 | accepted |
+| [ADR-238](ADR-238.md) | PT-010 恢复明确的金融表述约束并保留内容决定章节 | accepted |
 | [ADR-239](ADR-239.md) | 收窄任务详情抽屉并精简回放节点、总结提示与字幕位置 | accepted |
 | [ADR-240](ADR-240.md) | 回放分段刻度再精简，悬停保留指针时间与小标题 | accepted |
 | [ADR-241](ADR-241.md) | 直播 AI 闭环恢复、总结版本固定与未知调用受控对账 | accepted |
@@ -280,13 +294,16 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-257](ADR-257.md) | 一场一个持续运行的下播处理工作流 | accepted |
 | [ADR-258](ADR-258.md) | 区分任务执行成功与内容部分覆盖 | accepted |
 | [ADR-259](ADR-259.md) | 空识别结束后按真实正文计算覆盖并显示输入终态 | accepted |
+| [ADR-260](ADR-260.md) | DeepSeek 聊天 Token 按峰谷与缓存分类计价 | accepted |
 | [ADR-261](ADR-261.md) | 停用最终时间轴并恢复逐任务下播总结 | accepted |
 | [ADR-262](ADR-262.md) | 多 Worker 共享 Pro 已加载标记的写入责任 | accepted |
+| [ADR-263](ADR-263.md) | 模型调用提示词证据归任务详情 | accepted |
 | [ADR-264](ADR-264.md) | 按任务类型统一任务中心与详情展示 | accepted |
 | [ADR-265](ADR-265.md) | 下播阶段速报与总结节点即时接续 | accepted_partially_superseded_by_ADR-273 |
 | [ADR-266](ADR-266.md) | 提示词评测历史收敛为发布证据清单 | accepted |
 | [ADR-267](ADR-267.md) | 任务详情收敛直播入口，保留带上下文的定位 | accepted |
 | [ADR-268](ADR-268.md) | 统一三类版本管理的状态、草稿与原子回滚交互 | accepted |
+| [ADR-269](ADR-269.md) | 任务详情按执行、调用和关联逐层展示 | accepted |
 | [ADR-270](ADR-270.md) | 阶段报告使用独立提示词场景 | accepted |
 | [ADR-271](ADR-271.md) | 三个辅助任务统一展示结果、来源和步骤 | accepted |
 | [ADR-272](ADR-272.md) | 阶段报告以已结束授权样本进行受控真实 A/B | accepted |
@@ -300,6 +317,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-280](ADR-280.md) | 正式整场总结底部不再提供生成任务入口 | accepted |
 | [ADR-281](ADR-281.md) | AI 处理进度只显示错误统计，不展示具体错误条目 | accepted_partially_superseded_by_ADR-282 |
 | [ADR-282](ADR-282.md) | 恢复总结状态提示并调整当前处理任务入口文案 | accepted |
+| [ADR-283](ADR-283.md) | 逐字稿只在完整句末或不可跨越中断处分段 | accepted |
 | [ADR-284](ADR-284.md) | 修复直播清单确认、过期分段结果与总结预算 | accepted |
 | [ADR-285](ADR-285.md) | 下播总结使用模型供应商最大输出额度 | accepted |
 | [ADR-286](ADR-286.md) | 调用策略保存后立即发布 | accepted |
@@ -307,5 +325,6 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-288](ADR-288.md) | 本地时间轴重建只消费完整报告输入 | accepted |
 | [ADR-289](ADR-289.md) | 时间轴标题最多十五字且不以省略号显示 | accepted_amended_by_ADR-290 |
 | [ADR-290](ADR-290.md) | 用户明确授权直接发布时间轴标题提示词 | accepted |
+| [ADR-291](ADR-291.md) | 正式总结与离线部分报告统一按实际收尾状态触发 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

@@ -14,6 +14,7 @@
 | 长期运行 | Compose + 指标快照 | 5路本地合成，另做允许的真实采集 | 72h、资源/延迟/丢失区间/恢复 |
 
 ## 测试规则
+- Web 默认最多并行 3 个 Vitest worker，避免本地多进程争用导致 jsdom 交互超时。保留逐文件隔离、断言及原有超时。
 - 默认单元、契约、E2E 全部离线；Fake Provider 支持可编程延迟、超时、429、401、Schema错、乱序、重复事件、请求已发响应丢失及费用记录；测试使用隔离目录、临时 DB、虚拟时钟和固定 seed，不读取真实账号与付费 key。
 - 实际 PostgreSQL 17/pgvector 不能用 SQLite mock 代替；验证空库、runtime extension、版本升级、锁竞争、并发预算、SSE提交顺序、恢复epoch、旧Worker fence。真实队列 POC 失败后走 ADR，不静默换框架。
 - OpenAPI 3.1.1 使用独立规范验证器（如 openapi-spec-validator，版本须验证）并生成 TypeScript 客户端；服务运行后比较 `/openapi.json` 的路径/方法/DTO/状态、安全、媒体与 SSE 契约；动态事件 JSON Schema 单独验证。Pydantic 与 schema 语义不能只做类型比较。
@@ -34,13 +35,13 @@ ADR-025/ADR-027/ADR-029/ADR-030 的 AT-039～045、UI-033～034 至少覆盖：
   owner `sec_uid` 和 `web_rid` 后才可写入长期绑定并进入 `web/enter`。
 - 状态/reflow/`web/enter` 三段 provider room 必须一致；未开播、状态未知、超时、reflow
   失败或 `web/enter` 缺失不得清空已知绑定。测试必须断言调用顺序和绑定/状态分层。
-- CLI/API/UI 不存在人工直播间号、`MANUAL` 模式或 `PENDING_VERIFICATION` 输入路径。
+- 按 ADR-058 验证自动未命中才允许手填、核验前禁止取流、身份不符拒绝、成功后锁定及并发修改冲突；B站短号仍拒绝。
 - 抖音授权页面精确产生 `/webcast/room/web/enter/` 响应；不得拦截推荐流、遥测或写接口；
   `data.data[0]`、`data.user`、`status=2`、`stream_url`、`pull_datas`、
   `live_core_sdk_data`、ORIGIN 候选和 `VCodec` 非空处理。
-- 抖音直播取流必须使用授权 Chromium context；记录是否观察到 `a_bogus`，但不记录完整
-  签名 URL。媒体资源在页面 context 中阻断，后续仍走单上游 relay。
-  Chromium 参与：B站为 BrowserContext API 请求，抖音为页面首方响应截获。
+- ADR-026 浏览器路径验证 B站 BrowserContext API、抖音首方响应截获及页面媒体阻断；
+  ADR-102 抖音受控直连另验官方路径、身份、房间、签名参数脱敏及传输租约。两条路径均验证单上游、
+  匿名资源换域、逐跳公网检查与凭证隔离。不得用一条路径的结果代替另一条。
 - 空响应、非 JSON、风控、`data.data` 为空、缺 `stream_url`、签名失败、平台 Schema
   变化、媒体 URL 过期和断流重连，必须断言显式错误且不启动 FFmpeg。
 - Cookie、`msToken`、完整 query、`a_bogus`、签名媒体 URL 不出现在日志、fixture、错误

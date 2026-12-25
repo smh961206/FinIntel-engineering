@@ -1,11 +1,13 @@
 # FinIntel · 最终工程设计 V1.0
 
-**这是已建立基础工程、但尚未实现完整产品的开发仓库。** PRD V1.2.8、UI/UX V1.1，
-ARCH-01～84 全部确认。POC-00、POC-01 和 POC-02 已完成对应离线/容器门禁；
-M0-01 已建立 `backend/`、`apps/web/`、锁文件、质量命令、SBOM、许可证清单、固定 SHA
-的 CI 和独立镜像安全门禁；M0-02 已建立 80 张业务表 ORM、Alembic 迁移和真实 PG17
-角色/不变量测试。当前四个 arm64 最终镜像为 0 Critical/0 High。业务 API、认证、真实平台、
-AI 调用和产品 Worker 仍未实现，AMD64 仍未实际运行。
+**当前阶段（2026-12-25）：M1 直播链路开发与验收。** ARCH-01～84 已确认。
+M0 基础工程、M1-01 博主与双平台授权、M3-00 提示词集中管理，以及 POC-00～07 已在各自范围通过。
+直播录制、实时 ASR 与校对、工作台、外部服务管理、下播整场总结、任务诊断和 Prompt IDE
+已有实现，仍在验收。M1-05 等待 M1-02 正式通过；POC-08 音画联合分析、M2 作品、
+后续财经智能、研究、移动端及 M5 全量发布仍有独立门槛。
+
+接手时先查 [任务依赖](docs/development/backlog.yaml) 和 [实际证据](docs/development/progress.yaml)，
+再按 [ADR-168](docs/adr/ADR-168.md) 优先推进直播闭环。提交、部署、单项测试和正式验收分别记录。
 
 ## 从这里开始
 - [AGENTS.md](AGENTS.md)：Codex 持久开发规则。
@@ -53,11 +55,11 @@ Python 构建、Vite 构建、OpenAPI、AI、运行时契约和设计检查。`m
 
 另见 [契约批准状态](docs/development/contract-status.md) 与 [安全部署验收](docs/development/security-deployment-acceptance.md)。
 
-## 部署模板
-`compose.yaml`、`.env.example`、`deploy/`、`config/defaults.yaml` 仍包含后续任务入口；
-backend/web/collector/maintenance 镜像已可在 arm64 构建和独立冒烟，但正式
-migrate/recover 入口、正式 API、collector/worker/scheduler 与健康检查尚未完成，因此现在仍不能
-`docker compose up` 启动完整产品。默认 Fake provider、采集关闭、无付费调用、仅绑定
-127.0.0.1。
+## 部署与运行
+本地 Compose 包含 PG17、迁移与恢复入口、API、Collector、Worker、批处理 Worker、Scheduler
+和 Web。录制独立于 AI；正式外部服务读取已发布配置。已有受控部署记录，实际运行版本以目标实例为准。
+按 [部署规范](docs/architecture/deployment.md) 和 [录制保护门禁](AGENTS.md#开发测试部署保护强制)
+先只读核对直播、监控、录制和租约，再按授权范围更新必要服务。不得整栈重建绕过保护。
+离线验证默认使用 Fake、临时数据库与隔离目录；真实平台、付费调用及部署需要相应授权。
 
 最终轮已获用户确认；保留历史契约版本号及内容，不因文档 V1.0 而自动升级 API wire version 或数据库迁移版本。

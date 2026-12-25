@@ -10,10 +10,16 @@ def secret_sources(service):
         for item in service.get('secrets',[])
     }
 compose=y('compose.yaml'); s=compose['services']
-assert set(s)=={'db','migrate','recover','api','collector','worker','scheduler','web'}
+batch_workers=('batch-worker-1','batch-worker-2')
+runtime=('api','collector','worker','scheduler',*batch_workers)
+assert set(s)=={'db','migrate','recover','web',*runtime}
+assert 'batch_analysis' not in s['worker']['environment']['FININTEL_WORKER_QUEUES'].split(',')
+for k in batch_workers:
+    assert s[k]['environment']['FININTEL_WORKER_QUEUES']=='batch_analysis'
+    assert s[k]['environment']['FININTEL_WORKER_MAINTENANCE']=='0'
 assert [k for k,v in s.items() if 'ports' in v]==['web']
 assert s['web']['ports']==['127.0.0.1:${FININTEL_PORT:-8080}:8080']
-for k in ('api','collector','worker','scheduler','migrate','recover'):
+for k in (*runtime,'migrate','recover'):
     assert s[k]['user']=='10001:10001' and s[k]['read_only'] and 'ALL' in s[k]['cap_drop']
     assert 'no-new-privileges:true' in s[k]['security_opt']
     assert s[k]['environment']['FININTEL_REMOTE_ENABLED']=='false'
@@ -23,23 +29,23 @@ for k in ('api','collector','worker','scheduler','migrate','recover'):
     assert (ROOT/s[k]['build']['dockerfile']).is_file()
 assert s['migrate']['depends_on']['db']['condition']=='service_healthy'
 assert s['recover']['depends_on']['migrate']['condition']=='service_completed_successfully'
-for k in ('api','collector','worker','scheduler'):
+for k in runtime:
     assert s[k]['depends_on']['recover']['condition']=='service_completed_successfully'
     assert 'healthcheck' in s[k]
 assert [k for k,v in s.items() if 'platform_key' in secret_sources(v)]==['collector']
-assert {k for k,v in s.items() if 'provider_key' in secret_sources(v)}=={'api','worker'}
+assert {k for k,v in s.items() if 'provider_key' in secret_sources(v)}=={'api','worker',*batch_workers}
 assert not s['web'].get('volumes')
 assert compose['networks']['database']['internal']
 assert compose['networks']['frontend']['internal']
 assert not compose['networks']['edge'].get('internal',False)
 assert set(s['web']['networks'])=={'frontend','edge'}
-assert all('edge' not in s[k].get('networks',[]) for k in ('db','api','collector','worker','scheduler','migrate','recover'))
+assert all('edge' not in s[k].get('networks',[]) for k in ('db',*runtime,'migrate','recover'))
 c=y('config/defaults.yaml'); assert c['runtime']['mode']=='fake' and not c['runtime']['capture_enabled'] and not c['runtime']['paid_calls_enabled']
 assert c['budget']['daily_limit']==c['budget']['monthly_limit']=='0'
 assert c['media']['retention_days']==7 and c['media']['keep_images'] and c['media']['keep_text'] and c['media']['protect_pending']
 assert c['access']['bind']=='127.0.0.1' and not c['access']['lan_enabled'] and not c['access']['remote_enabled']
 for p in c['contracts'].values(): assert (ROOT/p).is_file(),p
-print('Compose structural lint: 6 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)')
+print('Compose structural lint: 8 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)')
 b=y('docs/development/backlog.yaml'); ts=b['tasks']; ids={t['id'] for t in ts}; assert len(ids)==len(ts)
 assert b['first_task']=='POC-00'
 graph={t['id']:set(t['depends_on']) for t in ts}; assert all(v<=ids for v in graph.values())

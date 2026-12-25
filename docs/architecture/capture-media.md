@@ -94,8 +94,8 @@ class PlatformAdapter(Protocol):
 - 未验证候选不得创建直播会话或启动 FFmpeg。完整状态机、数据/API/UI 契约及验收见
   `docs/architecture/live-room-binding-v2.md`。
 
-ADR-026 已将 POC 与正式直播主路径统一为授权 BrowserContext；ADR-023 的纯 HTTP
-仅保留历史/离线兼容探针。
+上述为 ADR-026 的授权浏览器路径。ADR-102 后抖音另有经批准的受控签名直连，限定官方接口、
+授权状态、主播归属及传输租约；不恢复 ADR-023 的旧通用路径。匿名媒体与凭证接收范围分开。
 
 ## 3. 扫码授权与凭证生命周期
 

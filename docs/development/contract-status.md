@@ -32,19 +32,18 @@
   最新 `IMAGE_TEXT`，再通过统一详情 API 校验身份和正文/图片，不要求固定 Opus ID 或
   `type=1` 历史形态。该真实 POC 证据已通过；正式产品内容范围仍按 PRD、ADR-020、
   ADR-022 和 ADR-024，M2-01 的持久游标、幂等导入和版本语义尚未实现。
-- ADR-025 取代人工直播间号、`MANUAL` 模式与 B站短号契约。当前只保留自动绑定：
+- ADR-025 经 ADR-058 修订：优先自动绑定，未命中时允许手填并核验，成功后锁定，仍不支持 B站短号。
   B站账号字段使用标准 `room_id`，抖音账号字段使用长期 `web_rid`，抖音当次
-  `provider_room_id` 仅进入直播会话。正式 M1-01 API/数据库仍未实现。
-- ADR-026 取代 ADR-023 的纯 HTTP 抖音直播主路径。B站直播由授权 BrowserContext 请求
-  官方 API；抖音直播由授权页面自身产生 `web/enter` 响应并精确拦截 JSON。纯 HTTP
-  和本地 `a_bogus` 只保留历史兼容探针。
+  `provider_room_id` 仅进入直播会话。M1-01 已按批准范围通过。
+- ADR-026 的授权浏览器路径与 ADR-102 的抖音受控签名直连分别验收。直连只适用于限定的官方请求，
+  仍需身份、房间和租约核验。匿名资源换域与凭证隔离按 AGENTS.md 和 ADR-015、145 执行。
 - ADR-029 部分修订 ADR-027：抖音先保存 `sec_uid` 和数字主播 UID，按数字 UID 查询
   `LIVE/OFFLINE/UNKNOWN`；未开播允许 `web_rid=null`，开播后由当次
   `provider_room_id` 经首方 reflow 校验并解析长期 `web_rid`，再进入 `web/enter`。
-  POC-03 离线契约已更新，正式 M1-01/M1-02 仍需按该顺序实现。
+  以上为 UID 发现路径；已有长期房间的发现与复核需另查 M1-02 当前实现及关联 ADR。
 - ADR-030 细化抖音 UID 状态响应：`status_code=0`、有效 `user_live` 分组、目标 UID
   缺失或 `live_status=0` 时为 `OFFLINE`；空 `data`、结构损坏和异常保持 `UNKNOWN`。
-  POC-03 离线实现已更新为批准语义，正式契约仍由 M1-01/M1-02 落地。
+  M1-02 真实异常恢复及持续录制仍需独立验收。
 - ADR-037/038 已接受，且已在
   `docs/development/M2-preimplementation/` 形成数据库迁移、OpenAPI/DTO、任务幂等和
   AT-046～052 验收矩阵的预实施评审包。该目录中的 `openapi-proposal.yaml` 是独立
