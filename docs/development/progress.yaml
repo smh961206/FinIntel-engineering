@@ -3,7 +3,7 @@ adr293_model_settings_20261225:
   scope: M1-04、M1-06、M1-07、M3-01；新校对任务必经模型、四画像推荐页签、5000 锚点长场装箱。
   status: deployed_pending_live_acceptance
   deployment:
-    release: 22027361，已合入并推送 master，finintel-demo 快照 data/releases/profiles-22027361-20261225。
+    release: 22027361 合入并推送 master，finintel-demo 快照 data/releases/profiles-22027361-20261225；Web 图标与入口标签视口响应修正 9e3c8ad2 单独更新 web，使用快照 data/releases/profiles-9e3c8ad2-20261225。
     gate: 准备、逐服务更新前后、策略发布前后及最终复验均为只读检查；受保护对象和在途任务均为 0。仅申明辉 B 站 room_id 8877477、抖音 web_rid 15600057606 的直播监控在部分检查中被豁免，无豁免录制、录制运行或租约；Collector ee49f016c787、Scheduler、数据库和授权出口未替换。
     services: 核验原 Compose 配置哈希后依次仅更新 batch-worker-1、batch-worker-2、worker、api、web，使用单服务 up -d --no-deps --no-build --pull never --wait --wait-timeout 100；九服务健康、更新实例重启数 0。
     policy: 2026-12-25 Asia/Shanghai 通过 API 容器在同一事务锁内将 external_services.policy 由 r35 发布为 r36，写入策略历史与 external_services.policy_published 审计。PT-010 四画像均为 Flash、upgrade_chars=0：分章分页 16384 Token/120 秒、中间归并 8192/90 秒、概览 8192/120 秒且思考开、详述 16384/180 秒且思考开；无 adaptive_pages、split_detail 字段。PT-025 保持已发布路由且无 auto_apply。四个 Worker/API 均读回 r36，PT-010 提示词仍为 r22 published。本次未调用付费模型。
