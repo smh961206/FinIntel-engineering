@@ -1143,7 +1143,7 @@ it("关场后没有可用逐字稿时，逐字稿和时间轴都说明输入终�
           correction_bps: 0,
           timeline_bps: 0,
           summary_state: "UNAVAILABLE",
-          summary_message: "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。",
+          summary_message: "已登记的音频未形成可用逐字稿，因此未生成整场总结。",
           task_id: null,
         },
       }}

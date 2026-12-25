@@ -21,6 +21,7 @@ from finintel.db.models import (
     DomainEvent,
     LiveSession,
     RecordingGap,
+    RecordingRun,
     Report,
     VersionCitation,
     VersionInput,
@@ -69,14 +70,19 @@ async def _report(scenario: str) -> None:
         async with database.session_factory.begin() as db:
             live = await db.get(LiveSession, session)
             assert live
-            end = live.ended_at
             live.ended_at = datetime.now(UTC)
-        with pytest.raises(ValueError, match="时限"):
+            run = await db.scalar(select(RecordingRun).where(RecordingRun.session_id == session))
+            assert run
+            run.ended_at = live.ended_at
+            run.process_info = {**run.process_info, "deferred_archive": True}
+        with pytest.raises(ValueError, match="尾片仍待独立封存"):
             await enqueue_partial_report(runtime, session)
         async with database.session_factory.begin() as db:
-            live = await db.get(LiveSession, session)
-            assert live
-            live.ended_at = end
+            run = await db.scalar(select(RecordingRun).where(RecordingRun.session_id == session))
+            assert run
+            run.process_info = {
+                k: v for k, v in run.process_info.items() if k != "deferred_archive"
+            }
         first, same = await asyncio.gather(
             enqueue_partial_report(runtime, session), enqueue_partial_report(runtime, session)
         )

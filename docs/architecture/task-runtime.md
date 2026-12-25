@@ -28,7 +28,7 @@ Task.kind 对应 DAG node，input_manifest 冻结内容/媒体/原文版本、�
 
 DAG 定义采用 `requires` 边，`join=success` 要求所有必要依赖 SUCCESS（或经验证的复用）；`terminal_available` 在所有必要子任务达到终态或到达 checkpoint deadline 后释放，必须检查可用输入并生成缺失清单。PARTIAL_SUCCESS 不自动等同 SUCCESS。若无可用原文/必要输入缺失则失败或阻塞；不能用空数组伪装完成。动态 fanout 先持久化子任务集合、随后 seal barrier；空可选集合明确记录 no-op。barrier 不占 Worker 等待槽，Scheduler 检查 `workflow_barriers` 后投递下游。迟到分片/核验生成新修订 workflow，旧 barrier 和版本保持不变；多次迟到合并待处理批次，避免修订风暴。全局依赖图创建时验证无环，扩展子节点前再验证依赖合法性。
 
-实时：seal 30秒 audio -> ASR -> correction -> tag/entity -> session-serialized delta -> claim/view -> priority verification -> indexing。实时处理可合并兼容轻任务，但不得丢弃 stage contract；同场 timeline 只允许一个发布者，其他分片处理可并行。上下文缺口超过90秒候选可前进，记录缺口，迟到后修订。下播封存后覆盖检查初始等待窗口 180秒候选，若已有可用稿，生成 partial standard report；预算耗尽连报告模型也不能调用，保持 WAITING_BUDGET 并显示已产物；核验独立，完成后补充报告。未处理音视频 hold 继续生效。
+实时：seal 30秒 audio -> ASR -> correction -> tag/entity -> session-serialized delta -> claim/view -> priority verification -> indexing。实时处理可合并兼容轻任务，但不得丢弃 stage contract；同场 timeline 只允许一个发布者，其他分片处理可并行。上下文缺口超过90秒候选可前进，记录缺口，迟到后修订。按 ADR-291，正式总结和合成部分报告均在确认下播、尾片封存、当前清单音频登记及文字任务收尾后按可用稿触发，不设固定等待；预算耗尽连报告模型也不能调用，保持 WAITING_BUDGET 并显示已产物；核验独立，完成后补充报告。未处理音视频 hold 继续生效。
 
 视频：发布清单同步按稳定分 P 标识发现新增或变化的内容单元；每个内容单元独立执行
 resolve/download -> fingerprint/dedup -> audio/ASR/correct + optional vision -> coverage ->

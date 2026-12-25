@@ -659,7 +659,7 @@ async def dispatch_audio(
                 )
             )
     dispatched_digest = run.process_info.get("manifest_sha256")
-    if real and run.ended_at is not None and isinstance(dispatched_digest, str):
+    if run.ended_at is not None and isinstance(dispatched_digest, str):
         async with runtime.database.session_factory.begin() as db:
             current = await db.get(RecordingRun, run.id, with_for_update=True)
             # 只有本轮读过的清单仍是当前清单时才确认完成。并发发布最终尾片时

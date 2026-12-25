@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
@@ -19,12 +19,11 @@ from finintel.db.models import (
     TranscriptSegment,
     VersionCitation,
 )
-from finintel.live_health import unfinished_text_task_clause
 from finintel.live_policy import authorized_session
 from finintel.task_stages import STAGE_LABELS, task_stage
 
+from .closeout import pending_archive, pending_audio, pending_text
 from .coverage import _duration, _merge, _subtract
-from .partial_report import WAIT
 
 
 class CoverageGap(BaseModel):
@@ -163,8 +162,6 @@ async def closeout_wait(
     if not live or not live.ended_at:
         return
     now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
-    if now < live.ended_at + WAIT:
-        return
     waiting_kinds = (
         "live_segment.asr",
         "live_segment.correct",
@@ -196,59 +193,25 @@ async def closeout_wait(
         view.summary_state = "WAITING"
         label = STAGE_LABELS.get(task_stage(blocked[1], blocked[3]), blocked[1])
         view.summary_message = label + "任务租约已过期，正在等待恢复检查。"
-    elif await db.scalar(
-        select(RecordingRun.id)
-        .where(
-            RecordingRun.session_id == session,
-            RecordingRun.process_info["deferred_archive"].astext.is_not(None),
-        )
-        .limit(1)
-    ):
+    elif await db.scalar(pending_archive(session)):
         view.summary_state = "WAITING"
         view.summary_message = "尾片仍在核验封存，完成后再生成整场总结。"
-    elif await db.scalar(
-        select(RecordingRun.id)
-        .where(
-            RecordingRun.session_id == session,
-            RecordingRun.ended_at.is_not(None),
-            RecordingRun.process_info["audio_batches"].as_integer() > 0,
-            or_(
-                RecordingRun.process_info["audio_dispatch_complete"].as_boolean().is_not(True),
-                RecordingRun.process_info["audio_dispatch_sha256"].astext.is_distinct_from(
-                    RecordingRun.process_info["manifest_sha256"].astext
-                ),
-            ),
-        )
-        .limit(1)
-    ):
+    elif await db.scalar(pending_audio(session)):
         view.summary_state = "WAITING"
         view.summary_message = "关场后音频仍在登记或核验，完成后再生成整场总结。"
     elif not view.task_id:
-        unfinished = await db.scalar(
-            select(Task.id)
-            .where(
-                Task.content_id == content,
-                Task.kind.in_(
-                    ("live_segment.asr", "live_segment.correct", "transcript.reading_layout")
-                ),
-                unfinished_text_task_clause(),
-            )
-            .limit(1)
-        )
-        if unfinished:
-            view.summary_message = (
-                "已超过关场等待时间，正在等待直播转写、逐字稿校对和语义分段收尾。"
-            )
+        if await db.scalar(pending_text(content)):
+            view.summary_message = "正在等待直播转写、逐字稿校对和语义分段收尾。"
         elif view.transcript_bps in (None, 0):
             # 所有自动文字任务都已结束却没有可用正文。不能反复用“等待收尾”
             # 掩盖输入缺失，也不自动追加第三次付费识别。
             view.summary_state = "UNAVAILABLE"
             view.summary_message = (
-                "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。"
+                "已登记的音频未形成可用逐字稿，因此未生成整场总结。"
                 "请查看转写任务与录制诊断，核对空识别、执行异常或覆盖缺口。"
             )
         else:
-            view.summary_message = "关场文字处理已结束，正在准备最终时间轴和整场总结。"
+            view.summary_message = "关场文字处理已结束，正在准备整场总结。"
 
 
 async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveAnalysisProgress:
@@ -347,7 +310,7 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         )
     elif await authorized_session(db, content, "summary") == session:
         view.summary_state = "WAITING"
-        view.summary_message = f"关场约 {max(1, round(WAIT.total_seconds() / 60))} 分钟后自动生成。"
+        view.summary_message = "下播后，尾片封存和逐字稿处理完成时自动生成。"
     if view.summary_state in ("WAITING", "PROCESSING"):
         await closeout_wait(db, session, content, view)
     return view

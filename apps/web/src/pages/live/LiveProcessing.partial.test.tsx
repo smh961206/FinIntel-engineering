@@ -93,7 +93,7 @@ it("空识别结束后显示无可用逐字稿，不再保留进行中动画", a
             correction_bps: 0,
             timeline_bps: 0,
             summary_state: "UNAVAILABLE",
-            summary_message: "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。",
+            summary_message: "已登记的音频未形成可用逐字稿，因此未生成整场总结。",
             task_id: null,
           },
         }}
@@ -111,5 +111,5 @@ it("空识别结束后显示无可用逐字稿，不再保留进行中动画", a
   expect(card).not.toBeNull();
   if (!card) throw new Error("缺少下播整场总结卡片");
   expect(within(card).getByText("无可用逐字稿")).toBeVisible();
-  expect(within(card).getByText(/未生成最终时间轴和整场总结/)).toBeVisible();
+  expect(within(card).getByText(/未生成整场总结/)).toBeVisible();
 });

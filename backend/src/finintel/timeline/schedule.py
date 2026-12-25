@@ -3,7 +3,7 @@
 import logging
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 
 from finintel.db.models import (
     Document,
@@ -17,7 +17,8 @@ from finintel.db.models import (
 from finintel.runtime.service import TaskRuntime
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 
-from .partial_report import KIND, WAIT, enqueue_partial_report
+from .closeout import pending_archive, pending_audio, pending_text
+from .partial_report import KIND, enqueue_partial_report
 
 logger = logging.getLogger(__name__)
 
@@ -28,15 +29,9 @@ async def schedule_page(
     """按场次翻页。到末页后由下一轮从头检查迟到稿件及新增缺口。"""
     if not 1 <= limit <= 100:
         raise ValueError("下播扫描批次大小无效")
-    cutoff = func.statement_timestamp() - WAIT
     runs = select(RecordingRun.id).where(RecordingRun.session_id == LiveSession.id)
-    pending = runs.where(
-        or_(
-            RecordingRun.ended_at.is_(None),
-            RecordingRun.ended_at > cutoff,
-            RecordingRun.state.not_in(("RECONNECT_WAIT", "INTERRUPTED", "FAILED", "STOPPED")),
-            RecordingRun.process_info["synthetic"].as_string().is_distinct_from("true"),
-        )
+    non_synthetic = runs.where(
+        RecordingRun.process_info["synthetic"].as_string().is_distinct_from("true")
     )
     # 等待预算、重试、暂停时仍由原业务任务控制，不能用新摘要绕过等待。
     busy = select(Task.id).where(
@@ -59,9 +54,12 @@ async def schedule_page(
         .where(
             LiveSession.state.in_(("FINALIZING", "CLOSED")),
             LiveSession.platform_state == "OFFLINE",
-            LiveSession.ended_at <= cutoff,
+            LiveSession.ended_at.is_not(None),
             runs.exists(),
-            ~pending.exists(),
+            ~non_synthetic.exists(),
+            ~pending_archive(LiveSession.id).exists(),
+            ~pending_audio(LiveSession.id).exists(),
+            ~pending_text(LiveSession.content_id).exists(),
             ~busy.exists(),
             ~manual.exists(),
             select(TranscriptSegment.id)

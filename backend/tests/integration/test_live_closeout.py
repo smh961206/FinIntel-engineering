@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -25,6 +25,7 @@ from finintel.db.models import (
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_maintenance import live_maintenance
+from finintel.recording.dispatch import audio_dispatch_confirmed, dispatch_audio
 from finintel.recording.lease import PgLeaseStore
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor
@@ -91,16 +92,20 @@ async def _verify(root: Path, source: bytes) -> None:
             config_dir=ROOT / "config",
             budget_limits=FAKE_BUDGET_LIMITS,
         )
-        # 仅在临时数据库推进等待窗口，保留真实录制偏移。
+        # 已投完所有批次但尚未确认最终清单，重启后应立即补验，不回拨下播时间。
+        (original_asr,) = await dispatch_audio(app.runtime, stack.providers, root, capture.run_id)
         async with database.session_factory.begin() as db:
             live = await db.get(LiveSession, session)
             run = await db.get(RecordingRun, capture.run_id)
             assert live
             assert run
-            end = datetime.now(UTC) - timedelta(minutes=5)
-            live.detected_at = live.clock_origin_at = run.started_at = end - timedelta(seconds=8)
-            live.state, live.platform_state, live.ended_at = "FINALIZING", "OFFLINE", end
-            run.ended_at = end
+            assert audio_dispatch_confirmed(run.process_info)
+            run.process_info = {**run.process_info, "audio_dispatch_sha256": "0" * 64}
+            live.state, live.platform_state, live.ended_at = (
+                "FINALIZING",
+                "OFFLINE",
+                datetime.now(UTC),
+            )
 
         async def wait_for_task(kind: str, *, exclude: UUID | None = None) -> Task:
             async with asyncio.timeout(15):
@@ -122,8 +127,13 @@ async def _verify(root: Path, source: bytes) -> None:
 
         async with live_maintenance(app.runtime, stack.providers, root):
             asr = await wait_for_task("live_segment.asr")
+            assert asr.id == original_asr.task.id
             assert await execute(asr) == "completed:SUCCESS"
             report = await wait_for_task(KIND)
+            async with database.session() as db:
+                current = await db.get(RecordingRun, capture.run_id)
+                assert current
+                assert audio_dispatch_confirmed(current.process_info)
             assert await execute(report) == "completed:PARTIAL_SUCCESS"
             indexing = await wait_for_task(INDEX_KIND)
             assert await execute(indexing) == "completed:SUCCESS"

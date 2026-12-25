@@ -2,17 +2,20 @@
 
 import asyncio
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 from test_coverage_db import seed_ended
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS, build_fake_ai_stack
 from finintel.ai.errors import SemanticValidationError
 from finintel.ai.prompts import PromptSeedImporter
-from finintel.db.models import RecordingGap, Task
+from finintel.db.models import RecordingGap, RecordingRun, Task
 from finintel.db.session import Database, DatabaseSettings
+from finintel.timeline.progress import LiveAnalysisProgress, closeout_wait
 from finintel.timeline.summary_view import summary_view
 from finintel.timeline.transcript_final import (
     analysis_envelope,
@@ -46,6 +49,31 @@ async def _run() -> None:
         await PromptSeedImporter(database, stack.resources).import_all(publish=True)
         frozen = await freeze_report(stack, session)
         coverage = frozen.coverage
+        async with database.session() as db:
+            run = await db.scalar(select(RecordingRun).where(RecordingRun.session_id == session))
+            assert run
+            run.ended_at = datetime.now(UTC)
+            run.process_info = {
+                **run.process_info,
+                "audio_batches": 1,
+                "audio_dispatch_complete": True,
+                "manifest_sha256": "a" * 64,
+                "audio_dispatch_sha256": "b" * 64,
+            }
+            await db.flush()
+            progress = LiveAnalysisProgress(
+                audio_bps=10000, transcript_bps=5000, correction_bps=None, timeline_bps=None
+            )
+            with pytest.raises(ValueError, match="尾片仍在登记"):
+                await ready_coverage(db, session)
+            await closeout_wait(db, session, coverage.content_id, progress)
+            assert "音频仍在登记" in progress.summary_message
+            run.process_info = {**run.process_info, "audio_dispatch_sha256": "a" * 64}
+            await db.flush()
+            assert (await ready_coverage(db, session)).sealed_at == run.ended_at
+            await closeout_wait(db, session, coverage.content_id, progress)
+            assert "正在准备整场总结" in progress.summary_message
+            await db.rollback()
         async with database.session() as db:
             waiting = Task(
                 kind="live_segment.asr",
@@ -197,7 +225,7 @@ async def _run() -> None:
                 finals=(final,),
                 report={**report, "brief_anchor_refs": [str(uuid4())]},
             )
-        with pytest.raises(ValueError, match="博主陈述"):
+        with pytest.raises(SemanticValidationError, match=r"transcript_only.*博主陈述"):
             await replay_report(
                 stack,
                 frozen,

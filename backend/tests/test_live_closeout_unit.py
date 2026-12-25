@@ -9,7 +9,6 @@ from finintel.db.models import LiveSession, RecordingRun, Task, TaskAttempt
 from finintel.recording.flv_continuity import FlvClockRegression, FlvContinuity
 from finintel.recording.timeout_tail import timed_out
 from finintel.runtime.recovery import correction_effect
-from finintel.timeline.partial_report import WAIT
 from finintel.timeline.progress import LiveAnalysisProgress, closeout_wait
 from test_flv_continuity import tag
 
@@ -61,7 +60,7 @@ def test_regression_stops_before_bad_track() -> None:
 def test_stale_correction_link() -> None:
     db = AsyncMock()
     now = datetime.now(UTC)
-    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    db.get.return_value = LiveSession(ended_at=now)
     clock, blocked = MagicMock(), MagicMock()
     clock.scalar_one.return_value = now
     tid = uuid4()
@@ -75,10 +74,10 @@ def test_stale_correction_link() -> None:
     assert "校对任务租约已过期" in view.summary_message
 
 
-def test_stale_final_timeline_link_uses_business_stage_name() -> None:
+def test_legacy_final_timeline_lease_uses_summary_stage_name() -> None:
     db = AsyncMock()
     now = datetime.now(UTC)
-    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    db.get.return_value = LiveSession(ended_at=now)
     clock, blocked = MagicMock(), MagicMock()
     clock.scalar_one.return_value = now
     tid = uuid4()
@@ -94,13 +93,13 @@ def test_stale_final_timeline_link_uses_business_stage_name() -> None:
     )
     asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
     assert view.task_id == tid
-    assert "最终时间轴任务租约已过期" in view.summary_message
+    assert "下播整场总结任务租约已过期" in view.summary_message
 
 
 def test_closeout_waits_for_audio_dispatch() -> None:
     db = AsyncMock()
     now = datetime.now(UTC)
-    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    db.get.return_value = LiveSession(ended_at=now)
     clock, blocked = MagicMock(), MagicMock()
     clock.scalar_one.return_value = now
     blocked.first.return_value = None
@@ -117,7 +116,7 @@ def test_closeout_waits_for_audio_dispatch() -> None:
 def test_closeout_exposes_missing_transcript_instead_of_waiting_forever() -> None:
     db = AsyncMock()
     now = datetime.now(UTC)
-    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    db.get.return_value = LiveSession(ended_at=now)
     clock, blocked = MagicMock(), MagicMock()
     clock.scalar_one.return_value = now
     blocked.first.return_value = None
@@ -137,13 +136,13 @@ def test_closeout_exposes_missing_transcript_instead_of_waiting_forever() -> Non
     assert view.summary_state == "UNAVAILABLE"
     assert view.task_id is None
     assert "未形成可用逐字稿" in view.summary_message
-    assert "未生成最终时间轴和整场总结" in view.summary_message
+    assert "未生成整场总结" in view.summary_message
 
 
 def test_closeout_keeps_waiting_while_text_tasks_can_still_advance() -> None:
     db = AsyncMock()
     now = datetime.now(UTC)
-    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    db.get.return_value = LiveSession(ended_at=now)
     clock, blocked = MagicMock(), MagicMock()
     clock.scalar_one.return_value = now
     blocked.first.return_value = None
@@ -166,7 +165,7 @@ def test_closeout_keeps_waiting_while_text_tasks_can_still_advance() -> None:
 def test_closeout_prepares_summary_after_usable_text_finishes() -> None:
     db = AsyncMock()
     now = datetime.now(UTC)
-    db.get.return_value = LiveSession(ended_at=now - WAIT)
+    db.get.return_value = LiveSession(ended_at=now)
     clock, blocked = MagicMock(), MagicMock()
     clock.scalar_one.return_value = now
     blocked.first.return_value = None
@@ -183,7 +182,7 @@ def test_closeout_prepares_summary_after_usable_text_finishes() -> None:
     asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
 
     assert view.summary_state == "WAITING"
-    assert view.summary_message == "关场文字处理已结束，正在准备最终时间轴和整场总结。"
+    assert view.summary_message == "关场文字处理已结束，正在准备整场总结。"
 
 
 def test_reuse_checks_versions_and_ignores_own_reservation() -> None:

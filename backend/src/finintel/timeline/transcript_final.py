@@ -7,7 +7,6 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.bootstrap import AIStack
@@ -16,9 +15,8 @@ from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.validation import SemanticContext
-from finintel.db.models import RecordingRun, Task
-from finintel.live_health import unfinished_text_task_clause
 
+from .closeout import pending_archive, pending_audio, pending_text
 from .coverage import Coverage, Line, read_coverage
 from .final_coalesce import final_timeline_entries
 from .final_policy import FINAL_TIMELINE_POLICY, LEGACY_FINAL_TIMELINE_POLICY
@@ -50,47 +48,11 @@ class ReplayReport(BaseModel):
 
 async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = False) -> Coverage:
     coverage = await read_coverage(db, session_id, lock=lock)
-    if await db.scalar(
-        select(RecordingRun.id)
-        .where(
-            RecordingRun.session_id == session_id,
-            RecordingRun.process_info["deferred_archive"].astext.is_not(None),
-        )
-        .limit(1)
-    ):
+    if await db.scalar(pending_archive(session_id)):
         raise ValueError("尾片仍待独立封存")
-    unfinished_audio = await db.scalar(
-        select(RecordingRun.id)
-        .where(
-            RecordingRun.session_id == session_id,
-            RecordingRun.ended_at.is_not(None),
-            RecordingRun.process_info["audio_batches"].as_integer() > 0,
-            RecordingRun.process_info["audio_dispatch_complete"].as_boolean().is_not(True),
-        )
-        .limit(1)
-    )
-    if unfinished_audio:
+    if await db.scalar(pending_audio(session_id)):
         raise ValueError("尾片仍在登记")
-    pending = await db.scalar(
-        select(Task.id)
-        .where(
-            Task.content_id == coverage.content_id,
-            Task.kind.in_(
-                ("live_segment.asr", "live_segment.correct", "transcript.reading_layout")
-            ),
-            unfinished_text_task_clause(),
-            # 因下播预留而暂停的文字任务不能反过来阻塞下播处理。
-            ~and_(
-                Task.state == "WAITING_BUDGET",
-                Task.control_reason.is_not_distinct_from("creator_summary_reserve"),
-                func.coalesce(Task.result_manifest["side_effect_state"].astext, "").not_in(
-                    ("submitted", "unknown")
-                ),
-            ),
-        )
-        .limit(1)
-    )
-    if pending:
+    if await db.scalar(pending_text(coverage.content_id)):
         raise ValueError("仍有在途文字任务")
     return coverage
 

@@ -1,4 +1,4 @@
-"""下播速报在正式总结发布前后的桌面与手机浏览器回归。"""
+"""下播等待、回放控件与正式总结替换的桌面和手机浏览器回归。"""
 
 import json
 import subprocess
@@ -48,8 +48,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             "transcript_bps": 10000,
             "correction_bps": 10000,
             "timeline_bps": 9999,
-            "summary_state": "PROCESSING",
-            "summary_message": "正在生成分章和整场总结…",
+            "summary_state": "WAITING",
+            "summary_message": "关场后音频仍在登记或核验，完成后再生成整场总结。",
             "task_id": None,
         },
     }
@@ -60,7 +60,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             {
                 "entry_key": "first",
                 "position": 0,
-                "heading": "早盘主线",
+                "heading": "早盘银行板块走势与成交量变化",
                 "summary": "银行板块率先走强，随后跟随成交量观察延续性。",
                 "state": "CLOSED",
                 "part_no": 1,
@@ -83,9 +83,10 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "missing_ranges": [],
     }
     final = {
+        "task_id": None,
         "session_id": session_id,
         "content_id": content_id,
-        "version": "formal-v1",
+        "version": "1" * 64,
         "partial": False,
         "simulated": False,
         "title": "正式整场总结",
@@ -97,6 +98,11 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "limitations": [],
     }
     state = {"final": False}
+    media = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=1",
+        "-t", "300", "-c:v", "libx264", "-movflags", "frag_keyframe+empty_moov",
+        "-f", "mp4", "pipe:1",
+    ])
     live_path = "/live/" + session_id
     content_path = "/api/v1/contents/" + content_id
     api = {
@@ -110,7 +116,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/api/v1/live-sessions/" + session_id: session,
         "/api/v1/live-sessions/" + session_id + "/playback": {
             "session_id": session_id,
-            "items": [],
+            "items": [{"kind": "VIDEO", "segment_id": "fixture", "start_ms": 0, "end_ms": 300000}],
         },
         content_path + "/transcript": {"items": [], "next_cursor": None},
         content_path + "/timeline": timeline,
@@ -130,8 +136,13 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif path == "/api/v1/live-sessions/" + session_id + "/playback/fixture":
+            route.fulfill(body=media, content_type="video/mp4")
         elif path == content_path + "/live-summary":
             if state["final"]:
+                session["analysis_progress"].update(
+                    summary_state="READY", summary_message="整场总结已生成。"
+                )
                 route.fulfill(json=final)
             else:
                 route.fulfill(status=204)
@@ -154,15 +165,22 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     context.route("**/*", intercept)
     page.goto(ORIGIN + live_path)
+    volume = page.get_by_role("slider", name="音量")
+    expect(volume).to_be_visible()
+    volume.press("Home")
+    expect(volume).to_have_attribute("aria-valuetext", "0%（已静音）")
+    volume.press("ArrowRight")
+    expect(volume).to_have_value("0.01")
+    rail = page.get_by_role("slider", name="会话回放位置")
+    rail.hover()
+    topic = page.get_by_role("tooltip").get_by_text(timeline["entries"][0]["heading"])
+    expect(topic).to_be_visible()
+    assert topic.evaluate("el => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1")
     page.get_by_role("button", name="总结", exact=True).click()
-    brief = page.get_by_role("article", name="下播速报")
-    expect(brief).to_be_visible()
-    expect(brief.get_by_text("已通过校验的实时主题", exact=False)).to_be_visible()
-    expect(brief.get_by_text("已处理至 01:04:02", exact=False)).to_be_visible()
-    expect(brief.get_by_text("会自动替换本页", exact=False)).to_be_visible()
-    headings = brief.locator("h3").all_inner_texts()
-    assert headings == ["早盘主线", "尾盘风险"], headings
-    expect(page.get_by_role("heading", name="正在生成下播整场总结")).to_be_visible()
+    waiting = page.get_by_role("status").filter(has_text="等待生成下播整场总结")
+    expect(waiting.locator("[data-reading-placeholder]")).to_be_visible()
+    expect(waiting).to_contain_text(session["analysis_progress"]["summary_message"])
+    expect(page.get_by_role("article", name="下播速报")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
     state["final"] = True
@@ -170,7 +188,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(page.get_by_role("article", name="下播速报")).to_have_count(0)
     assert not errors, errors
     context.close()
-    print(width, "下播速报与正式稿替换通过")
+    print(width, "音量、主题换行、等待提示与插画、正式稿替换通过")
 
 
 if __name__ == "__main__":

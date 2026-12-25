@@ -63,8 +63,14 @@ async def _verify(blocked: bool) -> None:
             run = (
                 await db.scalars(select(RecordingRun).where(RecordingRun.session_id == session))
             ).one()
-            original = run.ended_at
-            run.ended_at = datetime.now(UTC)
+            live.ended_at = run.ended_at = datetime.now(UTC)
+            run.process_info = {
+                **run.process_info,
+                "audio_batches": 1,
+                "audio_dispatch_complete": True,
+                "manifest_sha256": "a" * 64,
+                "audio_dispatch_sha256": "b" * 64,
+            }
             run_id = run.id
 
         async def tasks() -> list[Task]:
@@ -82,7 +88,7 @@ async def _verify(blocked: bool) -> None:
         async with database.session_factory.begin() as db:
             row = await db.get(RecordingRun, run_id)
             assert row
-            row.ended_at = original
+            row.process_info = {**row.process_info, "audio_dispatch_sha256": "a" * 64}
             live = await db.get(LiveSession, session)
             assert live
             live.platform_state = "UNKNOWN"

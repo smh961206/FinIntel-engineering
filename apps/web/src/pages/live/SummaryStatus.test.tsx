@@ -113,7 +113,7 @@ it("没有可用逐字稿时显示确定原因，不保留生成动画或任务�
       progress={{
         ...progress,
         summary_state: "UNAVAILABLE",
-        summary_message: "已登记的音频未形成可用逐字稿，因此未生成最终时间轴和整场总结。",
+        summary_message: "已登记的音频未形成可用逐字稿，因此未生成整场总结。",
         task_id: null,
       }}
     />,

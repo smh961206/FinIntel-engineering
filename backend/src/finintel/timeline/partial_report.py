@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.models import (
@@ -38,7 +38,8 @@ from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
-from .coverage import Coverage, read_coverage
+from .coverage import Coverage
+from .transcript_final import ready_coverage
 
 if TYPE_CHECKING:
     from finintel.ai.prompt_review import ReviewSpec
@@ -48,7 +49,6 @@ SCHEMA = "live-partial-offline-v1"
 KIND = "live.partial_report"
 PROMPT_CODE = "PT-027"
 LEGACY_PROMPT_CODE = "PT-010"
-WAIT = timedelta(seconds=180)
 
 
 class Snapshot(BaseModel):
@@ -66,7 +66,7 @@ def _key(session_id: UUID) -> str:
 async def _snapshot(
     db: AsyncSession, session_id: UUID, *, lock: bool = False
 ) -> tuple[Coverage, Snapshot, Document | None, DocumentVersion | None]:
-    coverage = await read_coverage(db, session_id, lock=lock)
+    coverage = await ready_coverage(db, session_id, lock=lock)
     flags = (
         await db.scalars(
             select(RecordingRun.process_info).where(RecordingRun.session_id == session_id)
@@ -76,9 +76,6 @@ async def _snapshot(
         raise ValueError("只允许合成录制生成离线报告")
     if not coverage.lines:
         raise ValueError("没有可引用的逐字稿")
-    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
-    if now < coverage.sealed_at + WAIT:
-        raise ValueError("尚未到达下播覆盖检查时限")
     query = (
         select(Document)
         .join(Report, Report.document_id == Document.id)
@@ -286,7 +283,6 @@ async def partial_report_review_request(
     from finintel.ai.prompt_review import NO_TOOLS, source_task
     from finintel.live_policy import authorized_session
     from finintel.timeline.analysis import eligible
-    from finintel.timeline.transcript_final import ready_coverage
 
     body = spec.request
     if body.task_code != PROMPT_CODE or body.source_run_id is None or spec.content_id is None:

@@ -4,7 +4,7 @@
 
 ## 下播门槛
 
-[离线入口](../../../backend/src/finintel/timeline/partial_report.py)为 `await enqueue_partial_report(runtime, session_id)`。可由宿主显式调用或由 [Fake Worker 自动调度](schedule.md)，要求全部运行为合成录制，满足[覆盖检查](coverage.md)，且数据库时钟已超过下播与录制结束较晚者 180 秒。该候选窗口仅用于本轮离线验证。没有可信稿件、仍有录制、平台状态未知或尚未到期时拒绝入队。未启用公开接口或生产流程。
+[离线入口](../../../backend/src/finintel/timeline/partial_report.py)为 `await enqueue_partial_report(runtime, session_id)`。可由宿主显式调用或由 [Fake Worker 自动调度](schedule.md)，要求全部运行为合成录制，满足[覆盖检查](coverage.md)。按 ADR-291，入队、执行和发布时复用正式总结的 `ready_coverage`，核对尾片封存、当前清单音频登记和文字任务收尾，存在可引用稿件即可继续，不固定等待。未启用公开接口或生产流程。
 
 ## 生成与发布
 

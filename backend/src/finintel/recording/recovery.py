@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from finintel.ai.providers import ProviderRegistry
 from finintel.db.models import MediaHold, MediaSegment, RecordingRun, Task
@@ -53,7 +53,19 @@ async def recover_page(
                 registered < info["audio_batches"].as_integer(),
             )
             if real_sessions
-            else info["audio_batches"].as_integer() > registered,
+            else or_(
+                info["audio_batches"].as_integer() > registered,
+                # 合成流可能已在录制中投完全部批次，仍需核验最终清单。
+                and_(
+                    RecordingRun.ended_at.is_not(None),
+                    or_(
+                        info["audio_dispatch_complete"].as_boolean().is_not(True),
+                        info["audio_dispatch_sha256"].astext.is_distinct_from(
+                            info["manifest_sha256"].astext
+                        ),
+                    ),
+                ),
+            ),
         )
         .order_by(RecordingRun.id)
         .limit(limit)
