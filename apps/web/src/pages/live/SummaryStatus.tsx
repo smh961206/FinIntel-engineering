@@ -4,6 +4,7 @@ import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { RefreshLine, Spinner } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
+import { PlaceholderArt } from "./ReadingPlaceholder";
 import { sessionTasksHref } from "./sessionTasks";
 
 type Progress = ApiSchemas["LiveAnalysisProgress"];
@@ -63,13 +64,16 @@ export function SummaryStatus({
   const failed = progress.summary_state === "FAILED";
   const warning = meta.tone === "text-warning";
   const loading = summaryInProgress(progress.summary_state);
+  const showArtwork =
+    progress.summary_state === "WAITING" || progress.summary_state === "PROCESSING";
   const showTimeline = Boolean(openTimeline) && (loading || failed);
   const showActions = showTimeline || !!progress.task_id;
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-6 text-center">
       <div role={failed ? "alert" : "status"} className="flex flex-col items-center">
+        {showArtwork && <PlaceholderArt icon={FileText} animated />}
         <div className="flex items-center justify-center gap-2">
-          {meta.loading ? (
+          {meta.loading && !showArtwork ? (
             <Spinner className={cn("size-4", meta.tone)} />
           ) : Icon ? (
             <Icon

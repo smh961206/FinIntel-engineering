@@ -75,9 +75,11 @@ it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE", "UNAVA
   "总结状态 %s 仅在等待、生成或读取时显示加载转圈",
   (summary_state) => {
     const { container } = render(<SummaryStatus progress={{ ...progress, summary_state }} />);
-    expect(container.querySelector("[data-reading-placeholder]")).toBeNull();
+    expect(container.querySelector("[data-reading-placeholder]") !== null).toBe(
+      ["WAITING", "PROCESSING"].includes(summary_state),
+    );
     expect(container.querySelector("svg.motion-safe\\:animate-spin") !== null).toBe(
-      ["WAITING", "PROCESSING", "READY"].includes(summary_state),
+      ["READY"].includes(summary_state),
     );
     expect(container.querySelector("[data-summary-state-icon]") !== null).toBe(
       !["WAITING", "PROCESSING", "READY"].includes(summary_state),
@@ -140,7 +142,7 @@ it("等待生成总结时只排列状态、描述和按钮，并显示加载转�
   expect(screen.getByRole("status")).toHaveTextContent("等待尾段处理");
   expect(screen.getByRole("status")).not.toHaveTextContent("正式总结需要一些时间");
   const status = screen.getByRole("status");
-  const icon = status.querySelector("svg.motion-safe\\:animate-spin");
+  const icon = status.querySelector("[data-reading-placeholder]");
   const description = status.querySelector("p");
   const action = screen.getByRole("button", { name: "查看时间轴" });
   expect(icon).not.toBeNull();
@@ -150,7 +152,7 @@ it("等待生成总结时只排列状态、描述和按钮，并显示加载转�
   expect(
     description.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(container.querySelector("[data-reading-placeholder]")).toBeNull();
+  expect(container.querySelector("[data-reading-placeholder]")).not.toBeNull();
   expect(container.querySelectorAll(".fi-skeleton")).toHaveLength(0);
   const user = userEvent.setup();
   expect(status.parentElement).toHaveClass("items-center", "justify-center");
