@@ -338,8 +338,8 @@ export function SceneRouteEditor({
         <Tabs value={profile} onValueChange={(next) => setProfile(next as Profile)}>
           <TabsList aria-label="请求画像" className="grid grid-cols-4">
             {profiles.map(([key, label, Icon]) => (
-              <TabsTrigger key={key} value={key} className="px-1 text-xs @sm:px-2.5 @sm:text-sm">
-                <Icon aria-hidden className="hidden size-3.5 shrink-0 @sm:block" />
+              <TabsTrigger key={key} value={key} className="px-1 text-xs sm:px-2.5 sm:text-sm">
+                <Icon aria-hidden className="hidden size-3.5 shrink-0 sm:block" />
                 <span className="truncate">{label}</span>
               </TabsTrigger>
             ))}
