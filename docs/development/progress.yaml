@@ -1,7 +1,7 @@
 version: '2.60'
 adr294_usage_cost_20261225:
   scope: M1-06、M1-08、M0-05；UI-014、UI-037。调用记录移除预留，费用旁展示 Token 与音频时长，覆盖汇总、状态栏、任务、场景与评测。
-  status: mock_only
+  status: passed
   evidence:
     - docs/adr/ADR-294.md
     - backend/tests/integration/test_external_service_admin.py
@@ -11,7 +11,12 @@ adr294_usage_cost_20261225:
     - Web 下 pnpm api:check、typecheck、lint、build 退出 0；构建有大包提示。
     - pnpm test --maxWorkers=1 src/App.test.tsx src/pages/{TaskTrace,TasksPage,PromptReviewTasks,SettingsPage,settings/BillingPage,settings/SceneRoutes}.test.tsx 退出 0，117 通过。
     - backend/.venv/bin/python 分别运行 apps/web/scripts/test_external_services_browser.py、test_tasks_browser.py、test_overview.py apps/web/dist，合成数据 Chrome 沙箱 320 至 1440 像素通过，退出 0。总览首次漏传构建目录退出 1，补齐后通过。
-  pending: 无数据库迁移；未部署，未调用真实供应商。下一步在部署授权及门禁通过后核对历史记录展示。
+  deployment:
+    release: 9a8e6a7e 合入并推送 master，单独发布 ADR-294。主线重新执行 pnpm api:check、build、SceneRoutes 与 BillingPage 共 10 项、临时 PG17 1 项、外部服务 Chrome 四个宽度均通过。
+    gate: finintel-demo 部署准备、逐服务更新前后和最终核验只读检查均为受保护 0、豁免 0、在途任务 0。
+    services: 核对原配置哈希后仅 api、web 分别执行 up -d --no-deps --no-build --pull never --wait --wait-timeout 100。九服务健康；Collector ee49f016c787、三个 Worker 及其余服务均未替换。
+    verification: API 278 与 Web 73 个文件哈希一致，首页及 /settings/billing 入口一致，/api/v1/health 返回 ok。API 容器只读核验本月两类用量均有值，最近 100 笔已结算调用 67 笔有 Token、33 笔有音频时长，7 组场景汇总。未发起付费调用。
+    rollback: 无数据库迁移；重新通过录制门禁后，以 data/releases/usage-cost-9a8e6a7e-20261225/rollback.json 逐服务恢复之前挂载。
 adr292_summary_profiles_20261225:
   scope: M1-04、M1-06、M1-07、M3-01；PT-025 自动校对、PT-010 四画像与新版自动总结三任务。
   status: deployed_pending_live_acceptance
