@@ -1,7 +1,14 @@
 version: '2.60'
 adr292_summary_profiles_20261225:
   scope: M1-04、M1-06、M1-07、M3-01；PT-025 自动校对、PT-010 四画像与新版自动总结三任务。
-  status: pending_live_acceptance
+  status: deployed_pending_live_acceptance
+  deployment:
+    release: daf9917d，已合入并推送 master，finintel-demo 快照 data/releases/profiles-daf9917d-20261225。
+    gate: 各服务更新前后、提示词发布前后及最终复验均以只读事务检查；受保护对象和在途任务均为 0。仅申明辉 B 站 room_id 8877477、抖音 web_rid 15600057606 的监控在部分检查中被豁免，无豁免录制或租约。
+    services: 核验原配置哈希后依次仅更新 batch-worker-1、batch-worker-2、worker、api、web，每次单服务 up -d --no-deps --no-build --pull never --wait --wait-timeout 100。Collector ee49f016c787、数据库、Scheduler 和授权出口容器均未替换。
+    prompt: 2026-12-25 17:19:38 Asia/Shanghai，PT-010 v1.3.0 r22 121b066e-a2ee-421d-ba55-267501f6ed09 已发布，r21 已退役。PromptVersionService.create_review_draft 与 publish_locked 同事务写入直接授权审计，无付费评测任务。三个 Worker 均读取 r22 并验证 SHA-256 与概览双段；主 Worker 账号分析已开启。沿用策略 r35，四画像兼容 Flash、thinking 开、393216 Token、180 秒。自动校对、扩大分章页、拆详述均为关。
+    verification: 九服务健康，更新实例重启数 0，API 及三个 Worker 各 279 个文件与 Web 73 个文件 SHA-256 一致。网关主页哈希匹配，/api/v1/health 为 ok、schema ok:m301_0002。Chrome 沙箱仅本机 GET 访问首页，HTTP 200、已渲染、无页面异常。正式库发布复核时新版本关联模型运行数为 0。
+    rollback: 先核实录制安全、在途工作流及费用。正式提示词回滚到 r21（a496b958-e38f-427a-949b-358dd36684eb）创建新版本；服务按原配置追加该快照目录 rollback.json 逐项恢复。无 DDL，保留历史版本、费用和证据。
   authorization: 用户明确要求直接启用新版 PT-010，留待自然直播测试；仅本次候选直接发布，未授权或执行付费 A/B。
   offline_check_20261225:
     - 实际部署库只读筛选，未发现满三小时的 CLOSED 场次。对三份已冻结非模拟部分报告做离线装箱与 PromptCompiler 编译，概览引用来自历史结果、分章导航用本地占位摘要，不创建数据库任务或费用。策略 r35，扩大页和拆详述关闭。
