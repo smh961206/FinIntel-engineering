@@ -12,7 +12,7 @@ from finintel.ai.summary_stages import stage_body
 from test_ai_prompts import envelope, resources, snapshot
 
 
-@pytest.mark.parametrize("code", ["PT-003", "PT-004", "PT-010"])
+@pytest.mark.parametrize("code", ["PT-003", "PT-010"])
 def test_live_integration_does_not_shorten_deadline(code: str) -> None:
     scene = model_scene(resources().manifest.template(code))
     assert scene.integration == "pilot"

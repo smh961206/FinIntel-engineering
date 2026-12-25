@@ -22,7 +22,6 @@ from finintel.live_health import unfinished_text_task_clause
 from .coverage import Coverage, Line, read_coverage
 from .final_coalesce import final_timeline_entries
 from .final_policy import FINAL_TIMELINE_POLICY, LEGACY_FINAL_TIMELINE_POLICY
-from .partial_report import WAIT
 
 WORKFLOW = "transcript_final_v1"
 NO_TOOLS = ApprovalSet(
@@ -51,9 +50,6 @@ class ReplayReport(BaseModel):
 
 async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = False) -> Coverage:
     coverage = await read_coverage(db, session_id, lock=lock)
-    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
-    if now < coverage.sealed_at + WAIT:
-        raise ValueError("尾窗尚未结束")
     if await db.scalar(
         select(RecordingRun.id)
         .where(
@@ -63,6 +59,18 @@ async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fal
         .limit(1)
     ):
         raise ValueError("尾片仍待独立封存")
+    unfinished_audio = await db.scalar(
+        select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == session_id,
+            RecordingRun.ended_at.is_not(None),
+            RecordingRun.process_info["audio_batches"].as_integer() > 0,
+            RecordingRun.process_info["audio_dispatch_complete"].as_boolean().is_not(True),
+        )
+        .limit(1)
+    )
+    if unfinished_audio:
+        raise ValueError("尾片仍在登记")
     pending = await db.scalar(
         select(Task.id)
         .where(
