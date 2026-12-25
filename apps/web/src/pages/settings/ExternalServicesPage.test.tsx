@@ -25,6 +25,12 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   };
   let published = initial;
   const versions: ApiSchemas["ExternalServicePolicyVersion"][] = [initial];
+  function retirePublished() {
+    const index = versions.findIndex((item) => item.revision === published.revision);
+    const current = versions[index];
+    if (!current) throw new Error("缺少当前已发布策略");
+    versions[index] = { ...current, state: "retired" };
+  }
   let publishedCount = 0;
   let draftCount = 0;
   let rollbackCount = 0;
@@ -296,9 +302,7 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
     http.post("*/api/v1/external-services/drafts/:revision/publish", ({ params }) => {
       const draft = versions.find((item) => item.revision === Number(params.revision));
       if (!draft || draft.state !== "draft") return new HttpResponse(null, { status: 409 });
-      const currentIndex = versions.findIndex((item) => item.revision === published.revision);
-      if (currentIndex >= 0)
-        versions[currentIndex] = { ...versions[currentIndex], state: "retired" };
+      retirePublished();
       published = {
         ...draft,
         state: "published",
@@ -318,8 +322,7 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
         expect(body.expected_published_revision).toBe(published.revision);
         expect(body.reason).toBe("恢复历史策略");
         if (!target) return new HttpResponse(null, { status: 404 });
-        const currentIndex = versions.findIndex((item) => item.revision === published.revision);
-        versions[currentIndex] = { ...versions[currentIndex], state: "retired" };
+        retirePublished();
         published = {
           ...target,
           revision: Math.max(...versions.map((item) => item.revision)) + 1,

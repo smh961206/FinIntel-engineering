@@ -31,6 +31,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "published_at": None,
         "state": "published",
         "policy": {
+            "a_share_provider": "hithink",
             "paused": False,
             "disabled_provider_ids": [],
             "scope": "authorized",
@@ -237,7 +238,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     "published_at": "2026-12-21T00:00:00Z",
                 }
                 history[:] = [
-                    published if item["revision"] == revision else item for item in history
+                    published if item["revision"] == revision else
+                    {**item, "state": "retired"} if item["state"] == "published" else item
+                    for item in history
                 ]
                 state["published"] = published
                 state["a_share_provider"] = published["policy"].get(
@@ -392,7 +395,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         page.screenshot(
             path=Path(output) / f"settings-{width}.png", animations="disabled"
         )
-    expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="保存设置", exact=True)).to_be_disabled()
     expect(page.get_by_text("已发布 V0", exact=True)).to_be_visible()
     page.get_by_text("接口与运行配置").first.click()
     expect(page.get_by_role("heading", name="运行配置")).to_be_visible()
@@ -431,9 +434,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(page.get_by_text("未保存修改", exact=True)).to_be_visible()
-    expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_in_viewport()
-    page.get_by_role("button", name="保存草稿", exact=True).click()
-    expect(page.get_by_text("草稿 V1 已保存", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="保存设置", exact=True)).to_be_in_viewport()
+    page.get_by_role("button", name="保存设置", exact=True).click()
+    expect(page.get_by_role("button", name="打开版本历史，当前为已发布 V1")).to_be_visible()
+    assert published["policy"]["a_share_provider"] == "tushare"
     page.get_by_role("button", name="打开版本历史").click()
     history_dialog = page.get_by_role("dialog", name="版本历史")
     expect(history_dialog).to_be_visible()
@@ -442,30 +446,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
     assert sheet is not None
     assert abs(sheet["x"] + sheet["width"] - width) < 1, sheet
     assert abs(sheet["width"] - min(width - 16, 440)) < 1, sheet
-    expect(history_dialog.get_by_role("button", name="草稿 V1")).to_be_visible()
-    history_dialog.get_by_role("button", name="已发布 V0").click()
-    expect(page.get_by_text("当前编辑基线为已发布 V0。")).to_be_visible()
+    expect(history_dialog.get_by_role("button", name="已发布 V1")).to_be_visible()
+    history_dialog.get_by_role("button", name="历史版本 V0").click()
+    expect(page.get_by_text("当前为历史版本 V0。")).to_be_visible()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).to_be_checked()
     page.get_by_role("button", name=re.compile("^打开版本历史")).click()
     history_dialog = page.get_by_role("dialog", name="版本历史")
-    history_dialog.get_by_role("button", name="草稿 V1").click()
-    expect(
-        page.get_by_role("button", name="打开版本历史，当前为草稿 V1")
-    ).to_be_visible()
-    page.get_by_role("button", name="丢弃草稿").click()
-    confirm = page.get_by_role("dialog", name="丢弃草稿 V1？")
-    expect(confirm).to_be_visible()
-    confirm.get_by_role("button", name="确认丢弃").click()
-    expect(page.get_by_text("已丢弃草稿 V1")).to_be_visible()
-    page.get_by_role("button", name=re.compile("^打开版本历史")).click()
-    history_dialog = page.get_by_role("dialog", name="版本历史")
-    expect(history_dialog.get_by_role("button", name="草稿 V1")).to_have_count(0)
-    history_dialog.get_by_role("button", name="已丢弃").click()
-    discarded_row = history_dialog.get_by_text("已丢弃 V1")
-    expect(discarded_row).to_be_visible()
-    discarded_row.click()
-    expect(history_dialog.get_by_text("A 股数据源 · Tushare")).to_be_visible()
-    history_dialog.get_by_role("button", name="关闭").click()
+    history_dialog.get_by_role("button", name="已发布 V1").click()
+    expect(page.get_by_role("radio", name="Tushare")).to_be_checked()
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
     if width < 900:
@@ -514,7 +502,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
             path=Path(output) / f"billing-{width}.png", animations="disabled"
         )
     assert not errors, errors
-    print(f"{width}×{height} 分区导航、用量与费用、策略草稿、版本历史及布局通过")
+    print(f"{width}×{height} 分区导航、用量与费用、策略保存发布、版本历史及布局通过")
     context.close()
 
 

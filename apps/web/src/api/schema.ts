@@ -4450,6 +4450,25 @@ export interface components {
         };
         /** @enum {string} */
         ExternalRuntimeServiceKey: "deepseek.asr" | "deepseek.flash" | "deepseek.pro";
+        ChatTokenPrice: {
+            cache_hit_input_per_million: string;
+            cache_miss_input_per_million: string;
+            output_per_million: string;
+        };
+        ChatTokenTariff: {
+            /** Format: date-time */
+            effective_from: string;
+            /** @constant */
+            timezone: "Asia/Shanghai";
+            peak_weekdays: number[];
+            peak_windows: {
+                start: string;
+                end: string;
+            }[];
+            public_holidays: string[];
+            peak: components["schemas"]["ChatTokenPrice"];
+            off_peak: components["schemas"]["ChatTokenPrice"];
+        };
         ExternalRuntimeServiceValues: {
             /** @enum {string} */
             endpoint: "https://api.deepseek.com/v1/tools/asr" | "https://api.deepseek.com/chat/completions";
@@ -4461,6 +4480,8 @@ export interface components {
             preprocessing: "pcm16-v1" | "gain-v1" | null;
             input_per_million: string | null;
             output_per_million: string | null;
+            /** @description 聊天模型分时价目；ASR 和历史单价版本允许为空或省略。 */
+            tariff?: components["schemas"]["ChatTokenTariff"] | null;
         };
         ExternalRuntimeServiceVersion: {
             key: components["schemas"]["ExternalRuntimeServiceKey"];
