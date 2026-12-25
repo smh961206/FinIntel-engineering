@@ -136,7 +136,7 @@ it("调用先展示总数与账单，密集明细默认收起，未结金额保�
   });
   const callsSection = within(await screen.findByRole("region", { name: "调用明细" }));
   expect(await screen.findByText("共 11 条调用记录")).toBeVisible();
-  expect(callsSection.getByText(/^账单/)).toHaveTextContent("¥0.170872 · 待结算 · 待对账");
+  expect(callsSection.getByText(/^费用/)).toHaveTextContent("¥0.170872 · 待结算 · 待对账");
   await waitFor(() =>
     expect(new Set(requests)).toEqual(new Set(["timeline", "calls", "relations", "versions"])),
   );
@@ -160,7 +160,7 @@ it("调用先展示总数与账单，密集明细默认收起，未结金额保�
   await user.click(callsSection.getByRole("button", { name: "重试加载" }));
   await user.click(callsSection.getByRole("button", { name: "展开fixture 调用 1 条记录明细" }));
   expect(await screen.findByText("¥2.30（含估算）")).toBeVisible();
-  expect(screen.getByText(/30 秒音频/)).toBeVisible();
+  expect(screen.getByText(/音频 30 秒/)).toBeVisible();
   expect(requests).toContain("calls");
 });
 
@@ -216,7 +216,8 @@ it("合并结算下分别展示两次供应商请求及各自费用和技术标�
 
   expect(await screen.findByText("共 1 条调用记录")).toBeVisible();
   expect(screen.getByText("第 2 次尝试 · 2 次供应商调用")).toBeVisible();
-  expect(screen.getByText("合并入账含 2 次供应商请求")).toBeVisible();
+  expect(screen.getByText("合并结算含 2 次供应商请求")).toBeVisible();
+  expect(screen.getAllByText(/音频 3.037 秒/)).toHaveLength(2);
   expect(screen.getByText(/首次识别 · 原始音频 · 空文本/)).toBeVisible();
   expect(screen.getByText(/空文本恢复 · 自动增益 · 空文本/)).toBeVisible();
   expect(screen.getAllByText("¥0.00086667")).toHaveLength(2);

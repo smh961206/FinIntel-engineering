@@ -29,12 +29,14 @@ function SideCard({
 }) {
   const usage =
     side.input_tokens !== null || side.output_tokens !== null
-      ? `输入 ${side.input_tokens ?? "—"} / 输出 ${side.output_tokens ?? "—"} Token`
-      : null;
+      ? `用量 输入 ${side.input_tokens ?? "—"} / 输出 ${side.output_tokens ?? "—"} Token`
+      : side.cost_cny != null || side.cost_unknown
+        ? "用量 —"
+        : null;
   const cost = side.cost_unknown
     ? "费用待对账"
     : side.cost_cny !== null
-      ? formatMoney(side.cost_cny, "CNY")
+      ? `费用 ${formatMoney(side.cost_cny, "CNY")}`
       : null;
   const meta = [elapsed(side.elapsed_ms), usage, cost].filter(Boolean).join(" · ");
   return (

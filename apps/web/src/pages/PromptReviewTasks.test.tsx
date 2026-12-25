@@ -223,9 +223,13 @@ it("评测成功后在任务详情显示 A/B 结论、双方指标并按需展�
   const baseline = within(outputs.getByRole("region", { name: "基线 A" }));
   const candidate = within(outputs.getByRole("region", { name: "候选 B" }));
   expect(baseline.getByText("校验通过")).toBeVisible();
-  expect(baseline.getByText(/4\.38 秒 · 输入 3795 \/ 输出 176 Token · ¥0\.008998/)).toBeVisible();
+  expect(
+    baseline.getByText(/4\.38 秒 · 用量 输入 3795 \/ 输出 176 Token · 费用 ¥0\.008998/),
+  ).toBeVisible();
   expect(candidate.getByText("校验通过")).toBeVisible();
-  expect(candidate.getByText(/2\.28 秒 · 输入 4090 \/ 输出 144 Token · ¥0\.009332/)).toBeVisible();
+  expect(
+    candidate.getByText(/2\.28 秒 · 用量 输入 4090 \/ 输出 144 Token · 费用 ¥0\.009332/),
+  ).toBeVisible();
   expect(outputs.queryByText(/"op": "keep"/)).toBeNull();
   expect(outputs.queryByText(/"op": "add"/)).toBeNull();
 

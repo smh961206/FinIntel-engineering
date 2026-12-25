@@ -3710,6 +3710,10 @@ export interface components {
             total_count: number;
         };
         TaskBill: {
+            /** @description 已记录的输入与输出 Token 合计 */
+            tokens?: number | null;
+            /** @description 已记录的音频秒数 */
+            audio_seconds?: string | null;
             currency: string;
             /** @description 同一任务历次尝试的真实服务入账合计，未入账时为 null。 */
             amount: string | null;
@@ -4049,6 +4053,10 @@ export interface components {
             day_available?: string;
             /** @description 旧版兼容字段，不用于任务准入 */
             month_available?: string;
+            day_tokens?: number | null;
+            month_tokens?: number | null;
+            day_audio_seconds?: string | null;
+            month_audio_seconds?: string | null;
             /** @description 真实供应商费用按北京时间入账，排除模拟费用 */
             day_spent: string;
             /** @description 真实供应商费用按北京时间入账，排除模拟费用 */
@@ -4581,6 +4589,7 @@ export interface components {
             model: string;
             calls: number;
             tokens: number;
+            audio_seconds?: string | null;
             amount: string;
             currency: string;
         };
@@ -4665,6 +4674,10 @@ export interface components {
             source_selected: boolean | null;
         };
         ExternalServiceUsage: {
+            /** @description 输入与输出之和，不重复累加缓存 */
+            tokens?: number | null;
+            /** @description 供应商报告的音频秒数 */
+            audio_seconds?: string | null;
             /** Format: uuid */
             reservation_id: string;
             provider: string;

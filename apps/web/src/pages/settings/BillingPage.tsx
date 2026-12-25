@@ -3,6 +3,8 @@ import { SearchInput } from "../../components/ui/search-input";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { EmptyState } from "../../components/states";
 import { PanelTitle } from "../../components/PanelHeader";
+import { UsageTotals } from "../../components/UsageTotals";
+import { formatUsage } from "../../lib/usage";
 import { measureToolbar } from "../../lib/stickyOffset";
 import { Pagination } from "../../components/Pagination";
 import { useCursorPagination } from "../../lib/usePagination";
@@ -53,23 +55,7 @@ function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
   return (
     <section aria-label="用量与费用" className="surface-panel overflow-clip">
       <PanelTitle icon={Wallet} title="用量与费用" />
-      <div className="grid gap-4 px-4 py-4 sm:grid-cols-2">
-        <div>
-          <p className="text-xs text-secondary">今日入账</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">
-            {formatMoney(budget.day_spent, budget.currency)}
-          </p>
-        </div>
-        <div>
-          <p className="text-xs text-secondary">本月入账</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">
-            {formatMoney(budget.month_spent, budget.currency)}
-          </p>
-        </div>
-      </div>
-      <p className="border-t border-border px-4 py-3 text-xs leading-5 text-secondary">
-        按北京时间统计真实服务的入账金额，含估算费用。待对账记录暂不计入。入账时间可能与调用日不同。
-      </p>
+      <UsageTotals budget={budget} />
     </section>
   );
 }
@@ -215,7 +201,8 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         </div>
       </div>
       <p className="px-4 pt-3 text-xs leading-5 text-secondary">
-        按调用时间倒序显示，日期以北京时间为准。预留为调用前估算，入账金额可能含估算费用，待对账表示费用尚未确认。有关联任务时可打开任务详情。
+        按北京时间的调用时间倒序显示。Token
+        为输入与输出之和，音频按时长统计。费用按本地配置的价格计算，可能含估算。
       </p>
       {usage.isError && !usage.isFetchNextPageError && (
         <div className="px-4 py-3">
@@ -242,8 +229,8 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                     <th className="px-3 py-3">服务</th>
                     <th className="px-3 py-3">任务</th>
                     <th className="px-3 py-3">状态</th>
-                    <th className="px-3 py-3 text-right">预留</th>
-                    <th className="px-4 py-3 text-right">入账金额</th>
+                    <th className="px-3 py-3 text-right">用量</th>
+                    <th className="px-4 py-3 text-right">费用</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border @max-2xl:block [&_tr:hover]:bg-surface-muted/40">
@@ -279,11 +266,11 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                         </StatusBadge>
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums @max-2xl:px-0 @max-2xl:text-left">
-                        <span className="text-muted @2xl:hidden">预留 </span>
-                        {formatMoney(item.estimated_amount, item.currency)}
+                        <span className="text-muted @2xl:hidden">用量 </span>
+                        {formatUsage(item.tokens, item.audio_seconds)}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums @max-2xl:px-0 @max-2xl:text-left">
-                        <span className="text-muted @2xl:hidden">入账 </span>
+                        <span className="text-muted @2xl:hidden">费用 </span>
                         {item.actual_amount ? formatMoney(item.actual_amount, item.currency) : "—"}
                       </td>
                     </tr>

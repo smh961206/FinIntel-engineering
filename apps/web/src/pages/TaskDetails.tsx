@@ -11,7 +11,7 @@ import {
 import { needsReconciliation, safeErrorCode, taskGuidance, visibleSession } from "./taskGuidance";
 import { TaskTraceContent } from "./TaskTrace";
 import { TaskReviewResult } from "./TaskReviewResult";
-import { taskBill } from "./taskBill";
+import { taskBill, taskUsage } from "./taskBill";
 import { Link } from "react-router-dom";
 import { TaskResultText } from "./TaskResultText";
 import { Pagination } from "../components/Pagination";
@@ -256,7 +256,8 @@ function TaskSummary({ task, latest }: ExecutionProps) {
       <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs tabular-nums text-secondary">
         {[
           [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", elapsed],
-          ["账单金额", bill],
+          ["费用", bill],
+          ["用量", taskUsage(task)],
           ["尝试次数", task.attempt_no ? `${task.attempt_no} 次` : "尚未开始"],
           [
             "最近更新",
@@ -768,6 +769,7 @@ export function TaskPanels({ task }: { task: Task }) {
                 id={task.id}
                 section="calls"
                 bill={taskBill(task)}
+                usage={taskUsage(task)}
                 taskKind={task.kind}
               />
             </DetailGroup>

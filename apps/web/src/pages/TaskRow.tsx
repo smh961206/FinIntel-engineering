@@ -1,5 +1,5 @@
 import { safeErrorCode } from "./taskGuidance";
-import { taskBill } from "./taskBill";
+import { taskBill, taskUsage } from "./taskBill";
 import {
   AudioLines,
   Bot,
@@ -110,6 +110,7 @@ export function TaskIcon({
 function TaskHighlight({ task }: { task: Task }) {
   const { terminal, failed, retry, reconcile, controlled, reason, title } = taskStatusInfo(task);
   const bill = taskBill(task);
+  const usage = taskUsage(task);
   const preview = task.context?.result_preview;
   const summary = task.context?.result_summary && compactTaskSummary(task.context.result_summary);
   const missing = task.missing_inputs.length ? "缺失输入：" + task.missing_inputs.join("、") : null;
@@ -197,13 +198,14 @@ function TaskHighlight({ task }: { task: Task }) {
                 "inline-flex min-w-0 items-start gap-1 break-words",
                 task.context?.bills?.some((item) => item.unknown || item.pending) && "text-warning",
               )}
-              title={"账单金额 · " + bill}
+              title={`费用 ${bill} · 用量 ${usage}`}
             >
               <ReceiptText aria-hidden className="mt-px size-3.5 shrink-0" />
-              <span className="sr-only">账单金额</span>
+              <span className="sr-only">费用</span>
               <span className="min-w-0">{bill}</span>
             </span>
           )}
+          {bill && <span className="min-w-0 break-words tabular-nums">用量 {usage}</span>}
           {showAttempts && (
             <span className="shrink-0 text-muted">{taskAttemptLabel(task.attempt_no)}</span>
           )}

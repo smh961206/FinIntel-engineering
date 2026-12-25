@@ -1,4 +1,17 @@
 version: '2.60'
+adr294_usage_cost_20261225:
+  scope: M1-06、M1-08、M0-05；UI-014、UI-037。调用记录移除预留，费用旁展示 Token 与音频时长，覆盖汇总、状态栏、任务、场景与评测。
+  status: mock_only
+  evidence:
+    - docs/adr/ADR-294.md
+    - backend/tests/integration/test_external_service_admin.py
+    - apps/web/src/pages/settings/BillingPage.test.tsx
+  checks:
+    - 后端变更文件 Ruff 检查、mypy 通过；bash scripts/test_m1_pipeline.sh --system-budget 在临时 PG17 上 1 通过，退出 0。
+    - Web 下 pnpm api:check、typecheck、lint、build 退出 0；构建有大包提示。
+    - pnpm test --maxWorkers=1 src/App.test.tsx src/pages/{TaskTrace,TasksPage,PromptReviewTasks,SettingsPage,settings/BillingPage,settings/SceneRoutes}.test.tsx 退出 0，117 通过。
+    - backend/.venv/bin/python 分别运行 apps/web/scripts/test_external_services_browser.py、test_tasks_browser.py、test_overview.py apps/web/dist，合成数据 Chrome 沙箱 320 至 1440 像素通过，退出 0。总览首次漏传构建目录退出 1，补齐后通过。
+  pending: 无数据库迁移；未部署，未调用真实供应商。下一步在部署授权及门禁通过后核对历史记录展示。
 adr292_summary_profiles_20261225:
   scope: M1-04、M1-06、M1-07、M3-01；PT-025 自动校对、PT-010 四画像与新版自动总结三任务。
   status: deployed_pending_live_acceptance

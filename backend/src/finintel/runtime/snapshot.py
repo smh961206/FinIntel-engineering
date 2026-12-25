@@ -22,6 +22,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.live_read import session_query, sessions
+from finintel.runtime.ledger_usage import ledger_audio_seconds, ledger_tokens
 from finintel.runtime.models import BudgetDTO, SnapshotDTO, StorageDTO
 from finintel.runtime.service import ACTIVE_TASK_STATES, TaskView
 
@@ -157,9 +158,19 @@ class SnapshotService:
         today = func.date_trunc("day", now, "Asia/Shanghai")
         this_month = func.date_trunc("month", now, "Asia/Shanghai")
         spent = func.sum(UsageLedger.budget_amount)
-        day_total, month_total = (
+        tokens = func.sum(ledger_tokens())
+        audio = func.sum(ledger_audio_seconds())
+        is_today = UsageLedger.created_at >= today
+        day_total, month_total, day_tokens, month_tokens, day_audio, month_audio = (
             await session.execute(
-                select(spent.filter(UsageLedger.created_at >= today), spent).where(
+                select(
+                    spent.filter(is_today),
+                    spent,
+                    tokens.filter(is_today),
+                    tokens,
+                    audio.filter(is_today),
+                    audio,
+                ).where(
                     UsageLedger.created_at >= this_month,
                     UsageLedger.created_at <= now,
                     UsageLedger.budget_currency == currency,
@@ -175,6 +186,10 @@ class SnapshotService:
             monthly_limit=amount(month.limit_amount if month else None),
             day_spent=format(day_total or Decimal("0.00"), "f"),
             month_spent=format(month_total or Decimal("0.00"), "f"),
+            day_tokens=day_tokens,
+            month_tokens=month_tokens,
+            day_audio_seconds=day_audio,
+            month_audio_seconds=month_audio,
             day_reserved=amount(None if day is None else day.reserved_amount),
             month_reserved=amount(None if month is None else month.reserved_amount),
             revision=1 if selected is not None or month_total else 0,

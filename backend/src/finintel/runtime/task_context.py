@@ -29,6 +29,7 @@ from finintel.db.models import (
 )
 from finintel.history import visible
 from finintel.live_health import WINDOW_SIZE
+from finintel.runtime.ledger_usage import ledger_audio_seconds, ledger_tokens
 from finintel.runtime.models import (
     TaskBill,
     TaskContext,
@@ -813,6 +814,8 @@ def task_charge_entries(ids: list[UUID]) -> Subquery:
             UsageReservation.tool_call_id,
             currency.label("currency"),
             UsageLedger.budget_amount.label("amount"),
+            ledger_tokens().label("tokens"),
+            ledger_audio_seconds().label("audio_seconds"),
             (UsageLedger.quality == "estimated").label("estimated"),
         )
         .select_from(TaskAttempt)
@@ -844,6 +847,8 @@ async def read_task_bills(db: AsyncSession, tasks: list[Task]) -> dict[UUID, lis
             charges.task_id,
             charges.currency,
             func.sum(charges.amount).label("amount"),
+            func.sum(charges.tokens).label("tokens"),
+            func.sum(charges.audio_seconds).label("audio_seconds"),
             func.bool_or(charges.estimated).label("estimated"),
             func.bool_or(charges.state == "submitted").label("pending"),
             func.bool_or(charges.state == "unknown").label("unknown"),
@@ -856,6 +861,8 @@ async def read_task_bills(db: AsyncSession, tasks: list[Task]) -> dict[UUID, lis
         bills.setdefault(row.task_id, []).append(
             TaskBill(
                 currency=row.currency,
+                tokens=row.tokens,
+                audio_seconds=row.audio_seconds,
                 amount=format(row.amount, "f") if row.amount is not None else None,
                 estimated=bool(row.estimated),
                 pending=row.pending,

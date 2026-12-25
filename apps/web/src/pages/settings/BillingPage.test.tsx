@@ -19,6 +19,8 @@ const usageRow: ApiSchemas["ExternalServiceUsage"] = {
   state: "settled",
   estimated_amount: "0.01",
   actual_amount: "0.0067",
+  audio_seconds: "61.125",
+  tokens: 0,
   currency: "CNY",
   created_at: "2026-12-21T00:00:00Z",
 };
@@ -62,6 +64,8 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
       monthly_limit: "10.00",
       day_spent: "0.00",
       month_spent: "9.70845380",
+      month_tokens: 12345,
+      month_audio_seconds: "3661.125",
       day_reserved: "0.00",
       month_reserved: "0.00",
       revision: 1,
@@ -105,7 +109,8 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
     "page",
   );
   const bills = within(screen.getByRole("region", { name: "用量与费用" }));
-  expect(bills.getByText("今日入账")).toBeVisible();
+  expect(bills.getByText("今日费用")).toBeVisible();
+  expect(bills.getByText("用量 12,345 Token · 音频 1 小时 1 分 1.125 秒")).toBeVisible();
   expect(bills.getByText("¥0.00")).toBeVisible();
   expect(bills.getByText("¥9.7084538")).toBeVisible();
   expect(screen.queryByRole("columnheader", { name: "博主" })).toBeNull();
@@ -116,6 +121,12 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
   ).toBeInTheDocument();
   expect(within(kindFilter).getByRole("option", { name: "阶段报告" })).toBeInTheDocument();
   expect(await screen.findByText(/第 1 \/ 2 页/)).toBeVisible();
+  const records = within(screen.getByRole("table", { name: "调用记录" }));
+  expect(records.getByRole("columnheader", { name: "用量" })).toBeInTheDocument();
+  expect(records.getByRole("columnheader", { name: "费用" })).toBeInTheDocument();
+  expect(records.queryByRole("columnheader", { name: "预留" })).toBeNull();
+  expect(records.getAllByText("音频 1 分 1.125 秒")).toHaveLength(10);
+  expect(records.queryByText("¥0.01")).toBeNull();
   const taskLink = screen.getAllByRole("link", { name: /盘后复盘/ })[0];
   if (!taskLink) throw new Error("缺少账单任务链接");
   expect(taskLink).toHaveAttribute("href", `/tasks/${taskId}`);

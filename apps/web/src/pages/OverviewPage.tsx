@@ -15,7 +15,8 @@ import { ReadFailure } from "../components/ReadFailure";
 import { RefreshLine, Skeleton } from "../components/ui/skeleton";
 import { SessionColumns, SessionRecordRow, LiveMonitorRecordRow } from "./live/SessionInfo";
 import { platform } from "./creatorConfig";
-import { formatBeijingTime, formatMoney } from "../lib/utils";
+import { formatBeijingTime } from "../lib/utils";
+import { UsageTotals } from "../components/UsageTotals";
 import type { ApiSchemas } from "../api/client";
 import { useTabState } from "../stores/tabState";
 import { externalServicesQueryKey, loadExternalServices } from "../api/externalServices";
@@ -46,20 +47,20 @@ function UsageCard() {
   });
   return (
     <section
-      aria-label="调用费用"
+      aria-label="用量与费用"
       aria-busy={query.isPending}
       className="surface-panel relative min-w-0"
     >
       <RefreshLine active={query.isRefetching && !query.isPending} />
       <PanelTitle
         icon={Wallet}
-        title="调用费用"
+        title="用量与费用"
         link={{ to: "/settings/billing", label: "查看明细" }}
       />
       {query.isPending ? (
         <>
           <div className="grid gap-4 px-4 py-4 sm:grid-cols-2" aria-hidden="true">
-            {["今日调用费用", "本月调用费用"].map((label) => (
+            {["今日费用", "本月费用"].map((label) => (
               <div key={label}>
                 <Skeleton className="h-3 w-20" />
                 <Skeleton className="mt-2 h-8 w-28" />
@@ -67,34 +68,16 @@ function UsageCard() {
             ))}
           </div>
           <p role="status" className="sr-only">
-            正在读取调用费用
+            正在读取用量与费用
           </p>
         </>
       ) : query.data ? (
         <>
-          <dl className="grid gap-4 px-4 py-4 sm:grid-cols-2">
-            <div className="min-w-0">
-              <dt className="text-xs leading-5 text-secondary">今日调用费用</dt>
-              <dd className="mt-1 text-2xl font-semibold tabular-nums text-ink">
-                {formatMoney(query.data.budget.day_spent, query.data.budget.currency)}
-              </dd>
-            </div>
-            <div className="min-w-0 sm:border-l sm:border-border sm:pl-4">
-              <dt className="text-xs leading-5 text-secondary">本月调用费用</dt>
-              <dd className="mt-1 text-2xl font-semibold tabular-nums text-ink">
-                {formatMoney(query.data.budget.month_spent, query.data.budget.currency)}
-              </dd>
-            </div>
-          </dl>
-          <div className="border-t border-border px-4 py-3">
-            <p className="text-xs leading-5 text-secondary">
-              按北京时间入账金额统计，含估算费用；待对账不计入。
-            </p>
-          </div>
+          <UsageTotals budget={query.data.budget} />
           {query.isError && (
             <div className="border-t border-border px-4 py-3">
               <ReadFailure
-                name="调用费用"
+                name="用量与费用"
                 stale
                 retrying={query.isFetching}
                 retry={() => void query.refetch()}
@@ -105,7 +88,7 @@ function UsageCard() {
       ) : (
         <div className="p-4">
           <ReadFailure
-            name="调用费用"
+            name="用量与费用"
             message={query.error.message}
             retrying={query.isFetching}
             retry={() => void query.refetch()}

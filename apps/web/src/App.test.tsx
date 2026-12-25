@@ -27,7 +27,7 @@ describe("application shell", () => {
     expect(screen.queryByText("会话已验证")).toBeNull();
     expect(screen.queryByText("会话未验证")).toBeNull();
     expect(await screen.findByTitle("打开任务中心")).toHaveAttribute("href", "/tasks");
-    expect(screen.getByRole("link", { name: /今日入账/, hidden: true })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /今日费用/, hidden: true })).toHaveAttribute(
       "href",
       "/settings/billing",
     );
@@ -66,6 +66,7 @@ describe("application shell", () => {
           budget: {
             ...externalServicesFixture.budget,
             day_spent: "3.2242058",
+            day_tokens: 12345,
             month_spent: "21.17525165",
           },
         }),
@@ -73,10 +74,11 @@ describe("application shell", () => {
     );
     render(<App />);
 
-    const card = await screen.findByRole("region", { name: "调用费用" }, { timeout: 5000 });
-    expect(await within(card).findByText("今日调用费用", {}, { timeout: 5000 })).toBeVisible();
+    const card = await screen.findByRole("region", { name: "用量与费用" }, { timeout: 5000 });
+    expect(await within(card).findByText("今日费用", {}, { timeout: 5000 })).toBeVisible();
+    expect(within(card).getByText("用量 12,345 Token")).toBeVisible();
     expect(within(card).getByText("¥3.2242058")).toBeVisible();
-    expect(within(card).getByText("本月调用费用")).toBeVisible();
+    expect(within(card).getByText("本月费用")).toBeVisible();
     expect(within(card).getByText("¥21.17525165")).toBeVisible();
     expect(within(card).getByText(/含估算费用；待对账不计入/)).toBeVisible();
     const details = within(card).getByRole("link", { name: "查看明细" });
@@ -272,7 +274,7 @@ describe("application shell", () => {
     await user.click(await screen.findByRole("button", { name: "本地服务正常" }));
     const components = screen.getByRole("dialog", { name: "系统组件" });
     expect(components).toBeVisible();
-    expect(components).not.toHaveTextContent(/最近检查|今日入账|北京时间/);
+    expect(components).not.toHaveTextContent(/最近检查|今日费用|北京时间/);
     expect(within(components).getByText("服务响应")).toBeVisible();
   });
 
@@ -706,14 +708,14 @@ describe("application shell", () => {
     expect(names()).toEqual(["总览", "内容中心", "情报中心", "观点追踪", "任务中心", "实时直播"]);
   });
 
-  it("状态栏任务和今日入账进入对应页面", async () => {
+  it("状态栏任务和今日费用进入对应页面", async () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByRole("heading", { name: "总览" })).toBeVisible();
     await user.click(await screen.findByRole("link", { name: /任务/, hidden: true }));
     expect(await screen.findByRole("heading", { name: "任务中心" })).toBeVisible();
     expect(window.location.pathname).toBe("/tasks");
-    await user.click(screen.getByRole("link", { name: /今日入账/, hidden: true }));
+    await user.click(screen.getByRole("link", { name: /今日费用/, hidden: true }));
     await waitFor(() => expect(window.location.pathname).toBe("/settings/billing"));
     expect(await screen.findByRole("tab", { name: "系统设置" })).toHaveAttribute(
       "aria-selected",

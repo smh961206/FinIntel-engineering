@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -221,6 +222,8 @@ class TaskResultDetail(BaseModel):
 class TaskBill(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    tokens: int | None = None
+    audio_seconds: Decimal | None = None
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     amount: str | None = Field(pattern=r"^-?[0-9]+(\.[0-9]{1,8})?$")
     estimated: bool
@@ -374,6 +377,10 @@ class BudgetDTO(BaseModel):
     month_available: str = "0.00"
     day_spent: str
     month_spent: str
+    day_tokens: int | None = None
+    month_tokens: int | None = None
+    day_audio_seconds: Decimal | None = None
+    month_audio_seconds: Decimal | None = None
     day_reserved: str
     month_reserved: str
     revision: int = Field(ge=0)

@@ -10544,6 +10544,8 @@ components:
       additionalProperties: false
       required: [currency, amount, estimated, pending, unknown]
       properties:
+        tokens: {type: [integer, 'null'], description: 已记录的输入与输出 Token 合计}
+        audio_seconds: {type: [string, 'null'], description: 已记录的音频秒数}
         currency:
           type: string
           pattern: '^[A-Z]{3}$'
@@ -11188,6 +11190,10 @@ components:
           pattern: ^-?\d+(\.\d+)?$
         day_available: {type: string, description: 旧版兼容字段，不用于任务准入}
         month_available: {type: string, description: 旧版兼容字段，不用于任务准入}
+        day_tokens: {type: [integer, 'null']}
+        month_tokens: {type: [integer, 'null']}
+        day_audio_seconds: {type: [string, 'null']}
+        month_audio_seconds: {type: [string, 'null']}
         day_spent:
           description: 真实供应商费用按北京时间入账，排除模拟费用
           type: string
@@ -12574,6 +12580,7 @@ components:
         model: {type: string}
         calls: {type: integer}
         tokens: {type: integer}
+        audio_seconds: {type: [string, 'null']}
         amount: {type: string}
         currency: {type: string}
       required: [code, model, calls, tokens, amount, currency]
@@ -12755,6 +12762,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        tokens: {type: [integer, 'null'], description: 输入与输出之和，不重复累加缓存}
+        audio_seconds: {type: [string, 'null'], description: 供应商报告的音频秒数}
         reservation_id:
           type: string
           format: uuid

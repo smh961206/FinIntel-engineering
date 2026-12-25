@@ -982,7 +982,14 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
     state: "SUCCESS",
     context: {
       bills: [
-        { currency: "CNY", amount: "0.00000001", estimated: true, pending: false, unknown: true },
+        {
+          currency: "CNY",
+          amount: "0.00000001",
+          estimated: true,
+          pending: false,
+          unknown: true,
+          tokens: 1001,
+        },
         { currency: "USD", amount: "1.20000000", estimated: false, pending: false, unknown: false },
       ],
     },
@@ -997,7 +1004,8 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
   const list = within(await screen.findByTestId("tasks-page"));
   await userEvent.click(await list.findByText(amount));
   const summary = within(await screen.findByRole("region", { name: "执行概况" }));
-  expect(summary.getByText("账单金额")).toBeVisible();
+  expect(summary.getByText("费用")).toBeVisible();
+  expect(summary.getByText("1,001 Token / —")).toBeVisible();
   expect(summary.getByText(amount)).toBeVisible();
   expect(summary.getByRole("link", { name: "前往处理 · 用量与费用" })).toHaveAttribute(
     "href",
@@ -1144,7 +1152,7 @@ it("模拟调用结果未知时不引导核对真实账单", async () => {
   );
   renderDetail();
   const status = await screen.findByLabelText("任务状态");
-  expect(status).toHaveTextContent("模拟费用不计入真实账单");
+  expect(status).toHaveTextContent("模拟用量和费用不计入实际统计");
   expect(status).not.toHaveTextContent("最早重试");
   expect(within(status).queryByRole("link")).toBeNull();
 });

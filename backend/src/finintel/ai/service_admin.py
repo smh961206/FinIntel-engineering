@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -66,6 +67,7 @@ from finintel.db.models import (
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.runtime.api import Dependency
+from finintel.runtime.ledger_usage import ledger_audio_seconds, ledger_tokens
 from finintel.runtime.models import Ack, BudgetDTO
 from finintel.runtime.service import TASK_KIND_LABELS, TASK_KIND_SEARCH_ALIASES
 from finintel.runtime.snapshot import SnapshotService
@@ -100,6 +102,8 @@ class ServiceUsage(BaseModel):
     state: str
     estimated_amount: MoneyText
     actual_amount: MoneyText | None
+    tokens: int | None = None
+    audio_seconds: Decimal | None = None
     currency: str
     created_at: datetime
 
@@ -115,22 +119,21 @@ class SceneSpend(BaseModel):
     model: str
     calls: int
     tokens: int
+    audio_seconds: Decimal | None = None
     amount: MoneyText
     currency: str
 
 
 async def scene_spend(db: AsyncSession) -> list[SceneSpend]:
     usage = UsageLedger.usage
-    tokens = func.coalesce(usage["input_tokens"].as_integer(), 0) + func.coalesce(
-        usage["output_tokens"].as_integer(), 0
-    )
     model = AgentRun.model_snapshot["model_id"].astext
     rows = await db.execute(
         select(
             AgentRun.agent_kind.label("code"),
             model.label("model"),
             func.count(func.distinct(UsageReservation.id)).label("calls"),
-            func.sum(tokens).label("tokens"),
+            func.coalesce(func.sum(ledger_tokens()), 0).label("tokens"),
+            func.sum(ledger_audio_seconds()).label("audio_seconds"),
             func.sum(UsageLedger.budget_amount).label("amount"),
             UsageLedger.budget_currency.label("currency"),
         )
@@ -280,7 +283,10 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
     # 先按调用汇总真实入账，避免一笔多条流水重复计数或逐条扫描整张账本。
     billed = (
         select(
-            UsageLedger.reservation_id, func.sum(UsageLedger.budget_amount).label("actual_amount")
+            UsageLedger.reservation_id,
+            func.sum(UsageLedger.budget_amount).label("actual_amount"),
+            func.sum(ledger_tokens()).label("tokens"),
+            func.sum(ledger_audio_seconds()).label("audio_seconds"),
         )
         .where(UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True))
         .group_by(UsageLedger.reservation_id)
@@ -301,6 +307,8 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
             UsageReservation.state,
             UsageReservation.estimated_amount,
             billed.c.actual_amount,
+            billed.c.tokens,
+            billed.c.audio_seconds,
             BudgetPeriod.currency,
             UsageReservation.created_at,
         )

@@ -446,18 +446,27 @@ async def scenario() -> None:
                     provider="fixture",
                     provider_request_id=None,
                     pricing_snapshot={},
-                    usage={"input_tokens": 42, "model_version": "model-2026"},
+                    usage={
+                        "input_tokens": 42,
+                        "output_tokens": 8,
+                        "cache_hit_input_tokens": 10,
+                        "model_version": "model-2026",
+                    },
                     simulated=is_simulation,
                 )
             invoice = (await client.get("/external-services")).json()["budget"]
             for key in ("day_spent", "month_spent"):
                 assert Decimal(invoice[key]) == Decimal(initial[key]) + Decimal("6.12345678")
+            for key in ("day_tokens", "month_tokens"):
+                assert invoice[key] == (initial[key] or 0) + 50
             async with database.session_factory() as db:
                 tasks = list(await db.scalars(select(Task).where(Task.id.in_(task_ids.values()))))
                 contexts = await read_task_contexts(db, tasks)
                 billed = contexts[task_ids[real_run]].bills
                 assert len(billed) == 1
                 assert billed[0].amount == "6.12345678"
+                assert billed[0].tokens == 50
+                assert billed[0].audio_seconds is None
                 assert not billed[0].pending
                 assert not billed[0].unknown
                 assert not contexts[task_ids[legacy_asr]].bills
@@ -483,16 +492,20 @@ async def scenario() -> None:
                     provider="fixture",
                     provider_request_id=None,
                     pricing_snapshot={},
-                    usage={},
+                    usage={"audio_seconds": "61.125", "input_tokens": 0, "output_tokens": 0},
                     simulated=False,
                 )
                 details = await read_task_contexts(db, tasks, detail=True)
                 bill = details[task_ids[real_run]].bills[0]
                 assert not bill.unknown
                 assert bill.amount == "6.12345679"
+                assert bill.tokens == 50
+                assert bill.audio_seconds == Decimal("61.125")
             await check_trace(database, task_ids[real_run], real_run, task_ids[legacy_asr])
             records = (await client.get("/external-services/usage?limit=100")).json()["items"]
-            assert any(row["reservation_id"] == str(large.id) for row in records)
+            rows_by_id = {row["reservation_id"]: row for row in records}
+            assert rows_by_id[str(large.id)]["tokens"] == 50
+            assert rows_by_id[str(pending.id)]["audio_seconds"] == "61.125"
             assert all(
                 row["reservation_id"] not in {str(legacy_reservation.id), str(simulated.id)}
                 for row in records

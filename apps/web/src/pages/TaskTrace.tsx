@@ -15,6 +15,7 @@ import { RowSkeletons } from "../components/Loading";
 import { useCursorPagination } from "../lib/usePagination";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { billAmount } from "./taskBill";
+import { formatUsage } from "../lib/usage";
 import { taskTitle, terminalTaskStates } from "./taskPresentation";
 
 const sections = {
@@ -40,7 +41,7 @@ const businessRoles = {
   source_report: "来源阶段报告",
   report_index: "报告索引",
 } as const;
-const states = { submitted: "待结算", unknown: "待对账", settled: "已入账" };
+const states = { submitted: "待结算", unknown: "待对账", settled: "已结算" };
 const services = new Map([
   ["chat", "对话"],
   ["asr", "语音转写"],
@@ -71,11 +72,11 @@ function SupplierAttemptRow({ attempt }: { attempt: ApiSchemas["TaskSupplierAtte
           {attempt.outcome === "text" ? " 返回文本" : " 空文本"}
         </span>
         <span className="font-medium tabular-nums text-ink">
-          {billAmount(attempt.amount, attempt.currency, false)}
+          用量 {formatUsage(attempt.input_tokens + attempt.output_tokens, attempt.audio_seconds)} ·
+          费用 <span>{billAmount(attempt.amount, attempt.currency, false)}</span>
         </span>
       </p>
       <p className="flex flex-wrap items-center gap-x-2 text-muted">
-        <span className="tabular-nums">{attempt.duration_seconds} 秒</span>
         <Button
           type="button"
           variant="ghost"
@@ -102,7 +103,7 @@ function SupplierAttempts({ attempts }: { attempts: ApiSchemas["TaskSupplierAtte
   if (!attempts.length) return null;
   return (
     <div className="space-y-1 rounded-control bg-surface-muted/50 px-2.5 py-2">
-      <p className="text-muted">合并入账含 {attempts.length} 次供应商请求</p>
+      <p className="text-muted">合并结算含 {attempts.length} 次供应商请求</p>
       <ol className="space-y-1.5">
         {attempts.map((attempt) => (
           <SupplierAttemptRow key={attempt.role + attempt.provider_request_id} attempt={attempt} />
@@ -162,6 +163,10 @@ function PromptSnapshot({ snapshot }: { snapshot: ApiSchemas["TaskPromptSnapshot
 function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
   const [showIds, setShowIds] = useState(false);
   const supplierAttempts = call.supplier_attempts ?? [];
+  const tokens =
+    call.input_tokens == null && call.output_tokens == null
+      ? null
+      : (call.input_tokens ?? 0) + (call.output_tokens ?? 0);
   const usage = [
     call.input_tokens != null && "输入 " + String(call.input_tokens) + " Token",
     call.request_profile,
@@ -169,7 +174,6 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
     call.cache_hit_input_tokens != null && `缓存命中 ${call.cache_hit_input_tokens} Token`,
     call.cache_miss_input_tokens != null && `未命中 ${call.cache_miss_input_tokens} Token`,
     call.output_tokens != null && "输出 " + String(call.output_tokens) + " Token",
-    call.audio_seconds != null && call.audio_seconds + " 秒音频",
     call.pages != null && String(call.pages) + " 页",
   ]
     .filter(Boolean)
@@ -197,7 +201,7 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
             call.state === "unknown" ? "text-warning" : "text-ink",
           )}
         >
-          {amount}
+          用量 {formatUsage(tokens, call.audio_seconds)} · 费用 <span>{amount}</span>
           {call.amount !== null && (
             <span className="font-normal text-muted"> · {states[call.state]}</span>
           )}
@@ -207,7 +211,7 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
         <span className="min-w-0 truncate" title={model}>
           {model}
         </span>
-        <span className="tabular-nums">{usage || "用量未记录"}</span>
+        {usage && <span className="tabular-nums">{usage}</span>}
         <time dateTime={call.created_at}>{formatBeijingTime(call.created_at)}</time>
       </p>
       {call.service === "chat" &&
@@ -384,15 +388,24 @@ function RunRow({ run, dense }: { run: ApiSchemas["TaskRun"]; dense: boolean }) 
   );
 }
 
-function CallSummary({ total, bill }: { total: number; bill?: string | undefined }) {
+function CallSummary({
+  total,
+  bill,
+  usage,
+}: {
+  total: number;
+  bill?: string | undefined;
+  usage?: string | undefined;
+}) {
   return (
     <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control bg-surface-muted/45 px-3 py-2">
       <span className="font-medium text-ink">共 {total} 条调用记录</span>
       {bill && (
         <span>
-          账单 <span className="font-medium text-ink">{bill}</span>
+          费用 <span className="font-medium text-ink">{bill}</span>
         </span>
       )}
+      {usage && <span>用量 {usage}</span>}
     </div>
   );
 }
@@ -688,6 +701,7 @@ function AuxiliarySteps({ taskKind }: { taskKind: keyof typeof auxiliarySteps })
 type TraceProps = {
   id: string;
   bill?: string | undefined;
+  usage?: string | undefined;
   taskKind?: string | undefined;
 } & ({ section: "timeline"; phase: string } | { section: Exclude<TraceSection, "timeline"> });
 
@@ -753,7 +767,11 @@ function TaskTraceQuery(props: TraceProps) {
               {section === "calls" ? (
                 current.total_count > 0 ? (
                   <>
-                    <CallSummary total={current.total_count} bill={props.bill} />
+                    <CallSummary
+                      total={current.total_count}
+                      bill={props.bill}
+                      usage={props.usage}
+                    />
                     {props.taskKind === "live_segment.correct" && (
                       <p className="mb-2 px-1 text-muted">
                         真实模型校对会在同一次请求中携带冻结的财经词库，词库核对不单独产生外部调用。

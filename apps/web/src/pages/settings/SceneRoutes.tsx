@@ -1,4 +1,6 @@
 import { Textarea } from "../../components/ui/textarea";
+import { formatUsage } from "../../lib/usage";
+import { formatMoney } from "../../lib/utils";
 import { PanelHeading } from "../../components/PanelHeader";
 import { GitCompareArrows, SlidersHorizontal } from "lucide-react";
 import { useId, useState } from "react";
@@ -217,7 +219,8 @@ export function SceneRouteEditor({
       </p>
       {spend.map((item) => (
         <p key={item.model + item.currency} className="text-xs text-secondary">
-          {item.model} · {item.calls} 次 · {item.tokens} Token · {item.amount} {item.currency}
+          {item.model} · {item.calls} 次 · 用量 {formatUsage(item.tokens, item.audio_seconds)} ·
+          费用 {formatMoney(item.amount, item.currency)}
         </p>
       ))}
       <div className="grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium [&_select]:w-full [&_select]:min-w-0">

@@ -58,6 +58,7 @@ import {
 import { taskTitle } from "../pages/taskPresentation";
 import { root as creatorRoot } from "../pages/creatorConfig";
 import { cn, formatMoney } from "../lib/utils";
+import { periodUsage } from "../lib/usage";
 import { DouyinVerification } from "./DouyinVerification";
 import { CommandPalette } from "./CommandPalette";
 import {
@@ -823,7 +824,7 @@ function StatusBar({
     <footer className="flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-xs text-secondary sm:gap-4 sm:px-4">
       <ServiceDetails pending={healthState === "pending"} label={serviceLabel} health={health} />
       <RealtimeStatus status={sse.status} lastEventAt={sse.lastEventAt} />
-      <div className="hidden items-center gap-4 border-l border-border pl-4 sm:flex">
+      <div className="hidden min-w-0 items-center gap-4 border-l border-border pl-4 sm:flex">
         <Link
           to="/tasks"
           title="打开任务中心"
@@ -841,11 +842,15 @@ function StatusBar({
         </Link>
         <Link
           to="/settings/billing"
-          title="打开用量与费用"
-          className="hidden items-center gap-1.5 rounded hover:text-accent focus-visible:outline-accent md:inline-flex"
+          title={
+            snapshot
+              ? `今日用量 ${periodUsage(snapshot.budget, "day")} · 打开用量与费用`
+              : "打开用量与费用"
+          }
+          className="hidden min-w-0 items-center gap-1.5 rounded hover:text-accent focus-visible:outline-accent md:inline-flex"
         >
           <WalletCards aria-hidden className="size-4 text-muted" />
-          今日入账{" "}
+          今日费用{" "}
           <span className="font-medium text-ink">
             {snapshotQuery.isLoading ? (
               <Skeleton className="w-10" />
@@ -855,6 +860,11 @@ function StatusBar({
               "不可用"
             )}
           </span>
+          {snapshot && (
+            <span className="truncate tabular-nums">
+              · 用量 {periodUsage(snapshot.budget, "day")}
+            </span>
+          )}
         </Link>
       </div>
       <div className="ml-auto flex shrink-0 items-center">

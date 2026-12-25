@@ -117,6 +117,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "published": published,
         "budget": {
             **fixtures["snapshotFixture"]["budget"],
+            "day_tokens": 12345678,
+            "day_audio_seconds": "36061.125",
             "revision": 1,
             "daily_limit": "2.00",
             "monthly_limit": "10.00",
@@ -149,6 +151,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "state": "settled",
         "estimated_amount": "0.01",
         "actual_amount": "0.008",
+        "audio_seconds": "31.125",
         "currency": "CNY",
         "created_at": "2026-12-21T00:00:00Z",
     }
@@ -468,10 +471,12 @@ def verify(browser: Browser, width: int, height: int) -> None:
         toggle.click()
     nav.get_by_role("link", name="用量与费用").click()
     expect(page.get_by_role("heading", name="用量与费用")).to_be_visible()
-    expect(page.get_by_text("今日入账", exact=True)).to_be_visible()
-    expect(page.get_by_text("本月入账", exact=True)).to_be_visible()
+    expect(page.get_by_text("今日费用", exact=True)).to_be_visible()
+    expect(page.get_by_text("本月费用", exact=True)).to_be_visible()
     records = page.get_by_role("region", name="调用记录")
     expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
+    expect(records.get_by_text("音频 31.125 秒", exact=False)).to_be_visible()
+    expect(records.get_by_text("¥0.01", exact=True)).to_have_count(0)
     task_record = records.get_by_role("link", name="盘后复盘")
     expect(task_record).to_have_attribute(
         "href", "/tasks/00000000-0000-4000-8000-000000000101"
