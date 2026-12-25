@@ -1,15 +1,23 @@
 version: '2.60'
 adr291_release_20261225:
   scope: ADR-291 已获用户确认；M1-02、04、06、07、08、M3-01 相关回归。仅本轮第 1～7、9 项，不含真实直播验收。
-  status: verified_pending_deployment
+  status: deployed_verified_scope_only
+  commits: [d73470b6, 753716ce, 55494819, 148d2c19]
+  deployment:
+    target: finintel-demo，发布快照 data/releases/closeout-148d2c19-20261225，运行版本 148d2c19，已推送 master。
+    gate: 每个服务更新前后、验收结束时均只读核查场次、监控、录制及租约，受保护 0、豁免 2。仅申明辉的 B 站标准房间 8877477 和抖音 web_rid 15600057606 直播监控符合豁免；无豁免录制或租约。
+    update: 核对各服务原 Compose 配置哈希与运行实例一致，后端更新前在途任务检查为 0。按 batch-worker-1、batch-worker-2、worker、api、web 顺序逐个执行 docker compose up -d --no-deps --no-build --pull never --wait --wait-timeout 100 <service>，全部退出 0。只读挂载对应源码、OpenAPI 与 Web 构建，未更新镜像。Collector ee49f016c787、Scheduler、数据库及授权出口实例未变。
+    verification: 九服务 healthy，五个更新实例重启计数 0。网关与 API 健康均为 HTTP 200，schema ok:m301_0002。API 和三个 Worker 各核对七份源码及 OpenAPI SHA-256，均一致。38 个非 sourcemap Web 文件逐字节匹配，入口 SHA-256 d202b096d991c847996c41075f117958aefea4f790ef1ccc835a36e9cec7a32d。Chrome 沙箱只读打开本机入口，HTTP 200，无页面异常；业务交互由下列隔离浏览器测试验证。
+    rollback: 无数据库迁移。发布目录保留 deployment.log、overlay.json、rollback.json；需要回退时重新执行录制保护和在途任务核查，按原服务配置叠加 rollback.json 单独恢复旧只读挂载并复验。
   checks:
+    - 修复合成投递确认后，隔离快照 UV_OFFLINE=1 npm_config_offline=true RAYON_NUM_THREADS=2 PYTEST_ADDOPTS='--tb=short' make check 退出 0。Python 1539 通过、285 跳过、1 条弃用警告；Web 559 通过；mypy 471 文件、构建、全部离线契约、生成物一致性和设计检查通过。Vite 保留大包提示。跳过项未计入通过。
     - 隔离目录 COMPOSE_PROJECT_NAME=finintel-closeout-e5lqnz FININTEL_M003_PORT=56472 make test-db 退出 0。真实临时 PG17 迁移、升级拒绝及回填、权限、队列和 82 表核验，13 项不变量通过，临时库已退出。
     - PYTEST_ADDOPTS='-k test_prompt_admin' bash scripts/test_m1_pipeline.sh --prompt-workspace 退出 0，2 项通过、2 项未选。
     - bash scripts/test_m1_pipeline.sh 以 PYTEST_ADDOPTS 追加 task_trace_relations、transcript_final、glossary_management 并选择上述及 partial_report、report_schedule、report_index、report_trace、live_closeout、playback、flv_transport、failed_asr_recovery、live_pipeline。首轮 35 通过、1 失败、172 未选，合成录制未确认清单导致报告等待超时。
     - 合成投递补齐当前清单确认，恢复扫描覆盖已登记但摘要变化的运行，删除测试中回拨五分钟的旧做法。PYTEST_ADDOPTS='-k "test_live_closeout or test_live_pipeline or test_report_schedule or test_partial_report or test_recording_crash or test_asr_reschedule"' bash scripts/test_m1_pipeline.sh 退出 0，23 通过、181 未选。临时 PG17 从 FFmpeg 合成录制到重启补验、ASR、报告、索引、迟到校对及证据回查通过，不重复建 ASR 任务。
     - pnpm --dir apps/web build 退出 0；Chrome 沙箱、离线拦截及合成媒体。更新过时的速报和保存草稿断言后，python apps/web/scripts/test_summary_brief_browser.py <dist> 退出 0，390/1440 验证音量、悬停标题单行、等待说明和插画、正式稿自动替换。FININTEL_UI_BUNDLE=<dist> python apps/web/scripts/test_external_services_browser.py 退出 0，1440/768/390/320 验证配置、保存发布、历史版本、用量与费用筛选布局。浏览器视口不等于真机。
     - 隔离目录 make supply-chain 退出 0。Python 未发现已知漏洞，Node 405 依赖各等级均为 0，许可证策略通过；后端/前端 CycloneDX 组件分别 100/404。修正 uv 导出命令绝对路径漂移，刷新两份审计报告；7 份生成物与仓库逐字节一致。
-  remaining: 未执行第 8 项自然直播、付费供应商或全量发布门禁。无正式数据库迁移。
+  remaining: 第 8 项自然直播、付费供应商及完整产品发布门禁未执行。下一步按授权范围验证 AT-005 自然下播、尾片覆盖、时延和引用，仍保留 M1-02 正式验收依赖。
 unified_closeout_20261225:
   scope: M1-04、M1-07、AT-005，用户确认 ADR-291。离线部分报告扫描、入队、执行及发布复核与正式总结统一按实际收尾条件判断，取消固定等待。
   status: offline_checks_passed
