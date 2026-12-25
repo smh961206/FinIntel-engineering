@@ -195,17 +195,22 @@ function TaskHighlight({ task }: { task: Task }) {
           {bill && (
             <span
               className={cn(
-                "inline-flex min-w-0 items-start gap-1 break-words",
-                task.context?.bills?.some((item) => item.unknown || item.pending) && "text-warning",
+                "inline-flex min-w-0 max-w-full items-start gap-1 rounded-md border border-border/70 bg-surface-muted/45 px-1.5 py-0.5 break-words",
+                task.context?.bills?.some((item) => item.unknown || item.pending) &&
+                  "border-warning/30 bg-warning/10 text-warning",
               )}
               title={`费用 ${bill} · 用量 ${usage}`}
             >
-              <ReceiptText aria-hidden className="mt-px size-3.5 shrink-0" />
+              <ReceiptText aria-hidden className="mt-0.5 size-3 shrink-0" />
               <span className="sr-only">费用</span>
-              <span className="min-w-0">{bill}</span>
+              <span className="min-w-0 tabular-nums">{bill}</span>
             </span>
           )}
-          {bill && <span className="min-w-0 break-words tabular-nums">用量 {usage}</span>}
+          {bill && (
+            <span className="inline-flex min-w-0 max-w-full items-center rounded-md border border-border/70 bg-surface-muted/30 px-1.5 py-0.5 break-words tabular-nums">
+              用量 {usage}
+            </span>
+          )}
           {showAttempts && (
             <span className="shrink-0 text-muted">{taskAttemptLabel(task.attempt_no)}</span>
           )}

@@ -355,17 +355,21 @@ export function PromptTestDialog({
                   />
                 </label>
                 {taskCode === "PT-010" && (
-                  <Select
-                    aria-label="回放阶段"
-                    value={phase}
-                    onChange={(e) => setPhase(e.target.value)}
-                  >
-                    {["概览", "详述", "综述", "补充"].map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </Select>
+                  <label className="block space-y-1 text-sm">
+                    <span>回放阶段</span>
+                    <Select
+                      className="w-full"
+                      aria-label="回放阶段"
+                      value={phase}
+                      onChange={(e) => setPhase(e.target.value)}
+                    >
+                      {["概览", "详述", "综述", "补充"].map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
                 )}
                 <label className="block space-y-1 text-sm">
                   <span>历史输入 envelope</span>

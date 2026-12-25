@@ -21,8 +21,10 @@ adr293_model_settings_20261225:
     - >-
       Web 目录 pnpm typecheck、lint、format:check、build 通过；pnpm test --maxWorkers=1 全量 47 文件 561 项通过。使用 Tailwind 与 shadcn 风格 Tabs 组件（键盘 roving focus、选中态阴影、窄屏隐藏图标），Chrome 沙箱五宽度提示词页浏览器检查通过。
     - >-
-      prompt-input.schema.json 锚点上限由 500 扩到 5000，summary_tasks 的 MAX_PAGE_ANCHORS 与 fits 同为 5000。离线测试用 5000 锚点逐字稿跑装箱、详述分组和 PromptCompiler.compile，编译成功；5000 锚点得到 12 页、每页最多 439 个锚点，顺序和锚点不丢失。真实三份冻结输入分别 30、389、1083 个锚点；本轮再次离线编译校验（仅本地合成/冻结输入，不调用模型）。
-    - 已移除 adaptive_pages、split_detail 的前后端配置与 UI，旧快照读取时兼容丢弃；初次移除后相关单元、PG17、Web 全量回归全部通过。隔离快照 UV_OFFLINE=1 make contracts 退出 0（291 ADR、生成 API 一致）。
+      锚点口径按用户澄清修正：5000 是离线测试场次规模而非单请求上限；prompt-input.schema.json 恢复单请求 500 锚点上限，summary_tasks.MAX_PAGE_ANCHORS 与 fits 同为 500，整场通过分页覆盖 5000 个锚点。新增 5000 锚点逐字稿离线测试：12 页、每页最多 439 个锚点、顺序和锚点不丢失、每页均可 PromptCompiler.compile；500 锚点编译通过、501 锚点被拒绝。真实三份冻结输入分别 30、389、1083 个锚点；仅本地合成/冻结输入，不调用模型。
+    - >-
+      PT-010 模型设置固定展示 deepseek-flash 与 deepseek-pro 两项统计（未调用模型显示 0）；总结评测回放的「回放阶段」增加可见 label；模型设置对持久化的旧草稿清理 adaptive_pages/split_detail/auto_apply 等退役字段并验证保存成功、弹窗关闭（PromptModelSettings.test.tsx）。任务中心费用/用量改为紧凑徽标，任务详情执行概况改为网格指标卡，调用记录改为卡片与画像/思考/缓存指标徽标。Chrome 沙箱任务列表与任务详情六宽度、提示词页五宽度浏览器检查均通过。
+    - 已移除 adaptive_pages、split_detail 的前后端配置与 UI，旧快照读取时兼容丢弃；移除后相关单元、PG17、Web 全量回归全部通过。Web 全量 pnpm test --maxWorkers=1 为 48 文件 562 项通过；后端 PG17 专项 12 通过。隔离快照 UV_OFFLINE=1 make contracts 退出 0（291 ADR、生成 API 一致）。
   pending: 已部署代码与策略 r36，尚未发起真实付费 A/B；自然直播的质量、费用与时延待验收。ASR 拼片、规则分段、纠错风险筛选仍待真实样本验证。
 adr294_usage_cost_20261225:
   scope: M1-06、M1-08、M0-05；UI-014、UI-037。调用记录移除预留，费用旁展示 Token 与音频时长，覆盖汇总、状态栏、任务、场景与评测。

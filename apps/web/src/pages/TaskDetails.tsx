@@ -253,7 +253,7 @@ function TaskSummary({ task, latest }: ExecutionProps) {
   const bill = taskBill(task);
   return (
     <section className="surface-panel min-w-0 space-y-3 px-4 py-3" aria-label="执行概况">
-      <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs tabular-nums text-secondary">
+      <dl className="grid grid-cols-2 gap-2 text-xs tabular-nums text-secondary sm:grid-cols-3">
         {[
           [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", elapsed],
           ["费用", bill],
@@ -269,9 +269,14 @@ function TaskSummary({ task, latest }: ExecutionProps) {
         ].map(
           ([label, value]) =>
             value && (
-              <div key={String(label)} className="flex min-w-0 items-baseline gap-1.5">
-                <dt className="shrink-0">{label}</dt>
-                <dd className="min-w-0 break-words font-medium text-ink">{value}</dd>
+              <div
+                key={String(label)}
+                className="min-w-0 rounded-lg border border-border bg-surface-muted/35 px-3 py-2"
+              >
+                <dt className="text-[11px] leading-4 text-secondary">{label}</dt>
+                <dd className="mt-1 min-w-0 break-words text-sm font-medium leading-5 text-ink">
+                  {value}
+                </dd>
               </div>
             ),
         )}

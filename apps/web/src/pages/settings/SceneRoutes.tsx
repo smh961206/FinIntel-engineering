@@ -18,7 +18,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
-import { editorRoute, MAX_ROUTE_OUTPUT_TOKENS, routeErrors } from "./sceneValidation";
+import { editorRoute, MAX_ROUTE_OUTPUT_TOKENS, routeErrors, spendByModel } from "./sceneValidation";
 
 type Route = ApiSchemas["SceneRoute"];
 type Scene = ApiSchemas["ModelScene"];
@@ -165,7 +165,7 @@ export function SceneRouteEditor({
   const votes = Object.values(route.comparisons);
   const better =
     votes.filter((v) => v === "pro").length > votes.filter((v) => v === "flash").length;
-  const spend = (data.scene_spend ?? []).filter((item) => item.code === scene.code);
+  const spend = spendByModel(scene, data.scene_spend);
   const description = profiles.find(([key]) => key === profile)?.[3];
   const panel = (
     <div className="space-y-4">
@@ -328,12 +328,30 @@ export function SceneRouteEditor({
       {scene.integration !== "pilot" && (
         <p className="text-sm text-secondary">该场景暂时不会发起真实调用。</p>
       )}
-      {spend.map((item) => (
-        <p key={item.model + item.currency} className="text-xs text-secondary">
-          {item.model} · {item.calls} 次 · 用量 {formatUsage(item.tokens, item.audio_seconds)} ·
-          费用 {formatMoney(item.amount, item.currency)}
-        </p>
-      ))}
+      <section aria-label="模型调用统计" className="grid gap-2 sm:grid-cols-2">
+        {spend.map((item) => (
+          <div
+            key={item.key}
+            className="rounded-lg border border-border bg-surface-muted/30 px-3 py-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <span className="font-mono text-xs font-semibold text-ink">{item.key}</span>
+              <span className="text-xs tabular-nums text-secondary">{item.calls} 次调用</span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-secondary">
+              <span>
+                费用{" "}
+                <span className="font-medium tabular-nums text-ink">
+                  {formatMoney(item.amount, item.currency)}
+                </span>
+              </span>
+              <span className="tabular-nums">
+                用量 {formatUsage(item.tokens, item.audio_seconds)}
+              </span>
+            </div>
+          </div>
+        ))}
+      </section>
       {summary ? (
         <Tabs value={profile} onValueChange={(next) => setProfile(next as Profile)}>
           <TabsList aria-label="请求画像" className="grid grid-cols-4">

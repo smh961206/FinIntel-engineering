@@ -62,49 +62,94 @@ def test_page_budget_never_drops_or_reorders_anchors() -> None:
         assert tuple(line for page in pages for line in page) == coverage.lines
 
 
-def test_compiler_accepts_five_thousand_anchors_offline() -> None:
+def test_five_thousand_anchor_session_compiles_in_bounded_pages() -> None:
+    from finintel.ai.errors import PromptVariableError
     from finintel.ai.models import PromptAnchor, PromptEnvelope, RunMode
     from finintel.ai.prompts import PromptCompiler
     from test_ai_prompts import resources, snapshot
 
-    anchors = tuple(
-        PromptAnchor(
-            ref=f"s{i}",
-            text=f"文{i}",
-            location={"start_ms": i, "end_ms": i + 1, "precision": "SEGMENT"},
+    coverage = _coverage(5000)
+    pages = pack_pages(coverage, 16384)
+    assert len(pages) == 12
+    assert all(0 < len(page) <= 500 for page in pages)
+    assert tuple(line for page in pages for line in page) == coverage.lines
+    compiler = PromptCompiler(resources())
+    frozen = snapshot("PT-010")
+
+    def compile_count(count: int) -> None:
+        anchors = tuple(
+            PromptAnchor(
+                ref=f"s{i}",
+                text=f"文{i}",
+                location={"start_ms": i, "end_ms": i + 1, "precision": "SEGMENT"},
+            )
+            for i in range(count)
         )
-        for i in range(5000)
-    )
-    envelope = PromptEnvelope(
-        task_code="PT-010",
-        mode=RunMode.PIPELINE,
-        as_of=datetime(2026, 12, 24, tzinfo=UTC),
-        knowledge_cutoff=None,
-        payload={
-            "content_meta": {},
-            "timeline": [
-                {
-                    "heading": "窗口",
-                    "summary": "摘要",
-                    "anchor_refs": [f"s{i}" for i in range(5000)],
-                    "state": "closed",
-                }
-            ],
-            "coverage": {},
-            "intelligence": [],
-        },
-        anchors=anchors,
-    )
-    compiled = PromptCompiler(resources()).compile(snapshot("PT-010"), envelope)
-    assert compiled.compiler_version == "summary-compiler-v2"
-    assert '"s4999"' in compiled.messages[-1].content
+        envelope = PromptEnvelope(
+            task_code="PT-010",
+            mode=RunMode.PIPELINE,
+            as_of=datetime(2026, 12, 24, tzinfo=UTC),
+            knowledge_cutoff=None,
+            payload={
+                "content_meta": {},
+                "timeline": [
+                    {
+                        "heading": "窗口",
+                        "summary": "摘要",
+                        "anchor_refs": [f"s{i}" for i in range(count)],
+                        "state": "closed",
+                    }
+                ],
+                "coverage": {},
+                "intelligence": [],
+            },
+            anchors=anchors,
+        )
+        compiled = compiler.compile(frozen, envelope)
+        assert compiled.compiler_version == "summary-compiler-v2"
+        assert f'"s{count - 1}"' in compiled.messages[-1].content
+
+    compile_count(500)
+    with pytest.raises(PromptVariableError):
+        compile_count(501)
+    for page in pages:
+        refs = [str(line.anchor_id) for line in page]
+        anchors = tuple(
+            PromptAnchor(
+                ref=ref,
+                text=line.text,
+                location={"start_ms": line.start_ms, "end_ms": line.end_ms, "precision": "SEGMENT"},
+            )
+            for ref, line in zip(refs, page, strict=True)
+        )
+        envelope = PromptEnvelope(
+            task_code="PT-010",
+            mode=RunMode.PIPELINE,
+            as_of=datetime(2026, 12, 24, tzinfo=UTC),
+            knowledge_cutoff=None,
+            payload={
+                "content_meta": {},
+                "timeline": [
+                    {
+                        "heading": "窗口",
+                        "summary": "摘要",
+                        "anchor_refs": refs,
+                        "state": "closed",
+                    }
+                ],
+                "coverage": {},
+                "intelligence": [],
+            },
+            anchors=anchors,
+        )
+        assert compiler.compile(frozen, envelope).compiler_version == "summary-compiler-v2"
 
 
 def test_five_thousand_anchors_keep_order_gap_and_full_coverage() -> None:
     coverage = _coverage(5000)
     pages = pack_pages(coverage, 16384)
     assert len(pages) > 1
-    assert all(0 < len(page) <= 5000 for page in pages)
+    assert all(0 < len(page) <= 500 for page in pages)
     assert tuple(line for page in pages for line in page) == coverage.lines
     plan = Mock()
     plan.frozen.coverage = coverage
@@ -133,7 +178,7 @@ def test_five_thousand_anchors_keep_order_gap_and_full_coverage() -> None:
     }
     nodes = SummaryStage(Mock(), ctx, plan).editions("detail")
     assert len(nodes) == len(pages)
-    assert all(len(node.lines) <= 5000 for node in nodes)
+    assert all(len(node.lines) <= 500 for node in nodes)
     assert tuple(line for node in nodes for line in node.lines) == coverage.lines
 
 
@@ -189,7 +234,7 @@ def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> N
     pages = pack_pages(coverage, 2500)
     nodes = stage.editions("detail")
     assert len(nodes) == 1
-    assert len(nodes[0].lines) <= 5000
+    assert len(nodes[0].lines) <= 500
     assert {str(line.anchor_id) for line in nodes[0].lines} == {
         str(line.anchor_id) for line in (*pages[0], *pages[-1])
     }
@@ -226,7 +271,7 @@ def test_cross_page_topic_keeps_every_source_page_once() -> None:
     }
     nodes = SummaryStage(Mock(), ctx, plan).editions("detail")
     assert len(nodes) > 1
-    assert all(len(node.lines) <= 5000 for node in nodes)
+    assert all(len(node.lines) <= 500 for node in nodes)
     assert tuple(line for node in nodes for line in node.lines) == coverage.lines
     assert [len(node.payload["outline"]) for node in nodes] == [2] + [1] * (len(nodes) - 1)
 

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, GitFork, ListOrdered, Layers, ReceiptText } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { readPromptVersion } from "../api/prompts";
@@ -60,6 +60,36 @@ const preprocessingLabels = new Map([
   ["pcm16-v1", "原始音频"],
   ["gain-v1", "自动增益"],
 ]);
+const profileLabels = new Map([
+  ["chapter_page", "分章分页"],
+  ["chapter_merge", "中间归并"],
+  ["overview", "概览"],
+  ["detail", "详述"],
+]);
+
+function InfoPill({
+  children,
+  tone = "neutral",
+  title,
+}: {
+  children: ReactNode;
+  tone?: "neutral" | "accent" | "warning";
+  title?: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex max-w-full items-center rounded-md border px-1.5 py-0.5 text-[11px] leading-4 tabular-nums",
+        tone === "neutral" && "border-border/70 bg-surface-muted/60 text-secondary",
+        tone === "accent" && "border-accent/20 bg-accent/5 text-accent",
+        tone === "warning" && "border-warning/30 bg-warning/10 text-warning",
+      )}
+    >
+      <span className="min-w-0 break-words">{children}</span>
+    </span>
+  );
+}
 
 function SupplierAttemptRow({ attempt }: { attempt: ApiSchemas["TaskSupplierAttempt"] }) {
   const [showId, setShowId] = useState(false);
@@ -169,10 +199,6 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
       : (call.input_tokens ?? 0) + (call.output_tokens ?? 0);
   const usage = [
     call.input_tokens != null && "输入 " + String(call.input_tokens) + " Token",
-    call.request_profile,
-    call.thinking != null && (call.thinking ? "深度思考开启" : "深度思考关闭"),
-    call.cache_hit_input_tokens != null && `缓存命中 ${call.cache_hit_input_tokens} Token`,
-    call.cache_miss_input_tokens != null && `未命中 ${call.cache_miss_input_tokens} Token`,
     call.output_tokens != null && "输出 " + String(call.output_tokens) + " Token",
     call.pages != null && String(call.pages) + " 页",
   ]
@@ -190,10 +216,13 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
       ? states[call.state]
       : billAmount(call.amount, call.currency, call.estimated);
   return (
-    <div className="space-y-1">
+    <div className="space-y-2 rounded-lg border border-border/80 bg-surface px-3 py-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="font-medium text-ink">
-          {call.provider} · {call.tool || services.get(call.service) || call.service}
+        <span className="flex min-w-0 items-center gap-1.5 font-medium text-ink">
+          <span className="size-1.5 shrink-0 rounded-full bg-accent/70" aria-hidden />
+          <span className="min-w-0 break-words">
+            {call.provider} · {call.tool || services.get(call.service) || call.service}
+          </span>
         </span>
         <span
           className={cn(
@@ -207,13 +236,33 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
           )}
         </span>
       </div>
-      <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-secondary">
-        <span className="min-w-0 truncate" title={model}>
+      <div className="flex flex-wrap items-center gap-1.5 text-secondary">
+        <span className="min-w-0 max-w-full truncate font-mono text-[11px]" title={model}>
           {model}
         </span>
-        {usage && <span className="tabular-nums">{usage}</span>}
-        <time dateTime={call.created_at}>{formatBeijingTime(call.created_at)}</time>
-      </p>
+        <time dateTime={call.created_at} className="text-[11px] text-muted">
+          {formatBeijingTime(call.created_at)}
+        </time>
+        {usage && <InfoPill>{usage}</InfoPill>}
+        {call.request_profile && (
+          <InfoPill tone="accent">
+            {profileLabels.get(call.request_profile) ?? call.request_profile}
+          </InfoPill>
+        )}
+        {call.thinking != null && (
+          <InfoPill>{call.thinking ? "深度思考开启" : "深度思考关闭"}</InfoPill>
+        )}
+        {call.cache_hit_input_tokens != null && (
+          <InfoPill title={`缓存命中 ${call.cache_hit_input_tokens} Token`}>
+            缓存命中 {call.cache_hit_input_tokens} Token
+          </InfoPill>
+        )}
+        {call.cache_miss_input_tokens != null && (
+          <InfoPill title={`未命中 ${call.cache_miss_input_tokens} Token`}>
+            未命中 {call.cache_miss_input_tokens} Token
+          </InfoPill>
+        )}
+      </div>
       {call.service === "chat" &&
         (call.prompt_snapshot ? (
           <PromptSnapshot snapshot={call.prompt_snapshot} />
@@ -299,21 +348,18 @@ function RunDetails({ run }: { run: ApiSchemas["TaskRun"] }) {
   return (
     <>
       {run.policy_revision != null && (
-        <p>
-          策略 #{run.policy_revision} ·{" "}
-          {new Map([
-            ["chapter_page", "分章分页"],
-            ["chapter_merge", "中间归并"],
-            ["overview", "概览"],
-            ["detail", "详述"],
-          ]).get(run.request_profile ?? "") ?? run.scene}{" "}
-          · 深度思考{run.thinking ? "开启" : "关闭"}
-        </p>
+        <div className="flex flex-wrap items-center gap-1.5 py-0.5">
+          <InfoPill>策略 #{run.policy_revision}</InfoPill>
+          <InfoPill tone="accent">
+            {profileLabels.get(run.request_profile ?? "") ?? run.scene}
+          </InfoPill>
+          <InfoPill>深度思考{run.thinking ? "开启" : "关闭"}</InfoPill>
+        </div>
       )}
-      <p className="truncate" title={run.model_versions.join("、") || "未记录"}>
+      <p className="truncate text-secondary" title={run.model_versions.join("、") || "未记录"}>
         模型回执版本 {run.model_versions.join("、") || "未记录"}
       </p>
-      <p>
+      <p className="text-secondary">
         配置版本 {run.config_version ?? "未记录"} · 运行配置{" "}
         {run.runtime_revision === null ? "未记录" : "V" + String(run.runtime_revision)}
       </p>
@@ -398,14 +444,14 @@ function CallSummary({
   usage?: string | undefined;
 }) {
   return (
-    <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control bg-surface-muted/45 px-3 py-2">
+    <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1.5 rounded-lg border border-border/80 bg-surface-muted/45 px-3 py-2.5">
       <span className="font-medium text-ink">共 {total} 条调用记录</span>
       {bill && (
         <span>
-          费用 <span className="font-medium text-ink">{bill}</span>
+          费用 <span className="font-medium tabular-nums text-ink">{bill}</span>
         </span>
       )}
-      {usage && <span>用量 {usage}</span>}
+      {usage && <span className="tabular-nums">用量 {usage}</span>}
     </div>
   );
 }
@@ -471,9 +517,9 @@ function CallGroup({
         </div>
       )}
       {visible.length > 0 && (
-        <ul className="divide-y divide-border">
+        <ul className="space-y-2 px-1 pb-1 pt-2">
           {visible.map((call) => (
-            <li key={call.id} className="min-w-0 space-y-1 px-1 py-3">
+            <li key={call.id} className="min-w-0">
               <CallRow call={call} />
             </li>
           ))}
@@ -520,8 +566,8 @@ function AttemptCalls({
       kinds.set(key, items);
     }
     return (
-      <section key={number} className="border-t border-border">
-        <h4 className="rounded-control bg-surface-muted/60 px-3 py-1.5 font-medium text-ink">
+      <section key={number} className="border-t border-border pt-1">
+        <h4 className="rounded-md bg-surface-muted/70 px-3 py-1.5 font-medium text-ink">
           第 {number} 次尝试 · {paged ? "本页 " : ""}
           {supplierCount} 次供应商调用
         </h4>

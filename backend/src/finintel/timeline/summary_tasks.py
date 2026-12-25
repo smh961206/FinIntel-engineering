@@ -36,7 +36,8 @@ WORKFLOW = "summary-v1"
 INPUT_BYTES = 38000 * 4
 # 为分章导航项留出空间，保证整页也能成为详述的证据单元。
 PAGE_BYTES = INPUT_BYTES - 1024
-MAX_PAGE_ANCHORS = 5000
+# prompt-input Schema 对单次请求的锚点上限；长场通过分页覆盖 5000+ 个锚点。
+MAX_PAGE_ANCHORS = 500
 
 
 def next_stage(
