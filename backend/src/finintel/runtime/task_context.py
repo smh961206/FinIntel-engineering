@@ -160,6 +160,12 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
         if part is not None and window is not None:
             return f"第 {part} 段 · 逐字稿处理窗口 #{window}"
     if task.kind == "live.summary":
+        if data.get("summary_stage") == "chapters":
+            state = task.result_manifest.get("workflows", {}).get("summary-v1", {})
+            steps = state.get("steps", {})
+            pages = sum(key.startswith("chapter_page:") for key in steps)
+            merges = sum(key.startswith("chapter_merge:") for key in steps)
+            return f"分章整理 · 已完成 {pages} 页 · 已归并 {merges} 次"
         return summary_scope(data)
     if task.kind == "live.partial_report":
         return "当前已取得内容"
@@ -167,6 +173,10 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
 
 
 def summary_scope(data: dict[str, object]) -> str | None:
+    if data.get("summary_stage") == "overview":
+        return "综述与补充"
+    if data.get("summary_stage") == "detail":
+        return "详述 · 汇编与发布"
     code = data.get("code")
     page = _number(data.get("page"))
     edition = data.get("edition")

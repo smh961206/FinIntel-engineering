@@ -27,19 +27,6 @@ import { useTabState } from "../stores/tabState";
 import { SceneRouteEditor } from "./settings/SceneRoutes";
 import { invalidRoute } from "./settings/sceneValidation";
 
-function openPolicy(policy: ServicePolicy): ServicePolicy {
-  return {
-    ...policy,
-    paused: false,
-    disabled_provider_ids: [],
-    disabled_service_keys: [],
-    scope: "authorized",
-    scope_ids: [],
-    daily_limit: null,
-    monthly_limit: null,
-  };
-}
-
 export function PromptModelSettings({ templateKey }: { templateKey: string }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
@@ -65,10 +52,10 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
   const mutation = useMutation({
     mutationKey: ["save-draft", `prompt-scene-route-${templateKey}`],
     mutationFn: () => {
-      if (!published || !policy) throw new Error("模型设置尚未读取");
+      if (!published || !route) throw new Error("模型设置尚未读取");
       return publishExternalPolicy(
         published.revision,
-        openPolicy({ ...published.policy, routes: policy.routes ?? {} }),
+        { ...published.policy, routes: { ...published.policy.routes, [templateKey]: route } },
         csrfToken,
         newIdempotencyKey(),
       );

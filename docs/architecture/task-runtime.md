@@ -1,5 +1,11 @@
 # 任务调度、持久化队列及工作流 V0.5
 
+## 下播总结（ADR-292）
+
+长期自动处理的新版 PT-010 按同一场次、输入摘要、报告基线和 `summary_stage` 幂等推进 `chapters → overview → detail`。同一业务任务重领使用原 `chat_policy`；下一任务入队时读取已发布策略。事务通知唤醒下一次规划，轮询用于断线恢复。独立批处理队列控制兄弟请求批宽，实时队列不变。
+
+`result_manifest.workflows.summary-v1` 中 `steps` 按画像、层级、序号保存摘要、验证后输出和运行编号；`inflight` 记录待核对步骤。失败后仅恢复已确认安全的请求。任务详情从检查点计数；费用按请求从账本读取。详述在发布事务内复核授权、覆盖与报告基线，写入报告、引用及索引。任务终态与事件沿用原事务。
+
 状态：ARCH-01～84 已确认（V1.0 定稿）、全部 POC 保留。本文与
 `config/runtime/queues.yaml`、`task-states.yaml`、`config/workflows/dags.yaml` 配套，
 优先遵守已确认 PRD/数据库/AI 不变量；不是完整产品运行时。Procrastinate 3.12.0 已由

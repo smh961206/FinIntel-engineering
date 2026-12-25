@@ -360,7 +360,7 @@ export function PromptTestDialog({
                     value={phase}
                     onChange={(e) => setPhase(e.target.value)}
                   >
-                    {["综述", "补充", "详述"].map((name) => (
+                    {["概览", "详述", "综述", "补充"].map((name) => (
                       <option key={name} value={name}>
                         {name}
                       </option>

@@ -82,7 +82,8 @@ def plan_edition(
     runs: tuple[str, ...] = ()
     phases = (
         (OVERVIEW, SUPPLEMENT, DETAIL)
-        if "专题版 v1.2" in frozen.summary.task.body and len(frozen.coverage.lines) > 3
+        if any(v in frozen.summary.task.body for v in ("专题版 v1.2", "专题版 v1.3"))
+        and len(frozen.coverage.lines) > 3
         else (OVERVIEW, DETAIL)
     )
     invalid = invalid or set()
@@ -190,6 +191,8 @@ def restore(output: Output, envelope: PromptEnvelope) -> Output:
 
 def validate_edition(output: Output, node: SummaryNode) -> None:
     phase = node.payload["edition"]
+    if phase == "概览":
+        phase = OVERVIEW
     seen = set()
     kinds = set()
     banned = {e.get("summary", "").strip() for e in node.payload["timeline"]}

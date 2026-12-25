@@ -1,4 +1,40 @@
 version: '2.60'
+adr292_summary_profiles_20261225:
+  scope: M1-04、M1-06、M1-07、M3-01；PT-025 自动校对、PT-010 四画像与新版自动总结三任务。
+  status: pending_live_acceptance
+  authorization: 用户明确要求直接启用新版 PT-010，留待自然直播测试；仅本次候选直接发布，未授权或执行付费 A/B。
+  offline_check_20261225:
+    - 实际部署库只读筛选，未发现满三小时的 CLOSED 场次。对三份已冻结非模拟部分报告做离线装箱与 PromptCompiler 编译，概览引用来自历史结果、分章导航用本地占位摘要，不创建数据库任务或费用。策略 r35，扩大页和拆详述关闭。
+    - 冻结版本 95eaa323-2466-4b90-a197-14dd841fb5a5（8.1 分钟）30 锚点 1 页；4431a5bf-495c-4ac0-8f77-9c8462f27421（88.3 分钟）389 锚点 40 页；3c09fc09-b4ab-4997-a65b-58f5a939448f（141.1 分钟）1083 锚点 35 页。原序完整覆盖、分页无跨缺口、详述保留所选 26/21/15 个引用，分别携带 30/224/365 个锚点；三场每场各编译一次概览和详述。不是新模型实际请求、质量或节省证明。
+    - PG17 test_three_summary_tasks 4 项通过。真实子进程执行第一页面的 HTTP 替身、结算并提交检查点，父进程 SIGKILL 后仅在临时库模拟租约到期，经 RecoveryManager 再领取只调用第二页，四笔合成费用与引用完整。旧协议 test_account_closeout_creates_summary_tasks_without_final_timeline 单独临时 PG17 通过。
+  evidence:
+    - docs/adr/ADR-292.md
+    - backend/tests/test_summary_profiles.py
+    - backend/tests/integration/test_analysis_pipeline.py
+  checks:
+    - backend/.venv/bin/ruff check .、ruff format --check .、mypy src tests（backend 内执行）退出 0，496 文件格式合规、473 文件类型通过。
+    - backend 内 .venv/bin/pytest -q --tb=short 最终退出 0，1543 通过、289 跳过、1 警告。独立 PG17 不计入这次单测；跳过项未计通过。
+    - 加入硬中断和长场详述处理后，按下列 22 项联合命令重跑 PG17，23 通过、195 未选（79.80 秒为整套测试耗时）；Ruff、格式、mypy、Web 构建复验通过。
+    - >-
+      PYTEST_ADDOPTS='tests/integration/test_summary_handoff_pg.py tests/integration/test_analysis_pipeline.py tests/integration/test_task_trace_relations.py -k "test_real_correction_pipeline or test_three_summary_tasks or test_summary_handoff_pg or test_report_schedule or test_task_trace_relations or test_unknown_analysis_stops_resend"' bash scripts/test_m1_pipeline.sh
+      退出 0，临时 PG17 16 通过、201 未选。HTTP 替身，排队后策略 71 改 72，分页保持旧版 Pro，概览和详述采用新版 Flash，逐次核验 thinking、上限与超时。两行连续输入三次成功调用；缺口分两页四次；注入一次 429 并换 Worker 重领，成功页没有重发。校对直通无模型外呼，人工校对保留采纳约束。
+    - >-
+      PYTEST_ADDOPTS='tests/integration/test_external_service_admin.py -k test_external_service_policy_publish_and_admission' bash scripts/test_m1_pipeline.sh 退出 0，临时 PG17 1 通过。bash scripts/test_m1_pipeline.sh --prompt-workspace 退出 0，4 通过，包含提示词回放、发布、回滚与版本冻结。
+    - >-
+      PYTEST_ADDOPTS='tests/integration/test_ai_runtime_integration.py -k "test_budget_50_concurrent_requests_share_day_and_month_atomic_limit or test_runtime_traces_task_attempt_run_prompt_tool_budget_and_document_version"' bash scripts/test_m1_pipeline.sh --prompt-workspace 退出 0，2 通过、14 未选。初次使用默认脚本缺 M006 DSN 跳过，改用脚本的专用临时库入口。与提示词、服务管理场景共库时存量运行数及 Pro 加载前提冲突，分别在全新临时库复验。
+    - Web 目录 pnpm typecheck、pnpm lint、pnpm format:check、pnpm build 退出 0；Vite 大包提示。pnpm test 并行负载下出现元素等待和超时失败，pnpm test --maxWorkers=1 原断言全量复验 47 文件 560 通过。
+    - 首轮 PG17 误用不存在的通知测试文件名退出 4；修正为 test_summary_handoff_pg.py。修复概览语义阶段、非录制缺口误拆、手工校对采纳限制，以及维护唤醒和分段候选的测试输入后重跑。
+    - >-
+      扩大到 test_analysis_pipeline.py 首轮 6 失败、4 通过。按已停用 PT-004 的边界显式构造待收尾旧任务、拒绝新 PT-004 A/B，修复 PT-003 单窗历史回放的输入重建、旧树补充阶段及投影任务 ID 断言；重复操作和失败修复逐笔计费。PG17 合并测试时同一 Flash 注册项的分时价与旧单价冲突（17 通过、5 失败），不放宽登记保护，分库执行。PYTEST_ADDOPTS='tests/integration/test_summary_handoff_pg.py tests/integration/test_task_trace_relations.py -k "test_real_correction_pipeline or test_summary_handoff_pg or test_report_schedule or test_task_trace_relations"' bash scripts/test_m1_pipeline.sh 退出 0，12 通过、195 未选。
+    - >-
+      PYTEST_ADDOPTS='tests/integration/test_analysis_pipeline.py -k test_three_summary_tasks' bash scripts/test_m1_pipeline.sh 退出 0，3 通过、211 未选。合成账本逐次核对缓存命中 20、未命中 80、输出 50 Token，测试价 0.00058 元/次，连续短场 0.00174 元、两页 0.00232 元；429 拒绝没有新增结算。并非真实报价、真实支出或与原场次的费用对比。
+    - pytest -q --tb=short tests/test_transcript_summary_plan.py 退出 0，10 通过。520 条合成逐字稿在替身层产生 17 页和 2 个同层归并节点，详述超限默认拒绝，开启拆分后所选主题保留整页依据；不代表长场供应商质量。
+    - >-
+      全部分析回归分库复验 10 通过。统一 live_fixture.chat_tariff 后保留生产登记校验，重新同库执行 PYTEST_ADDOPTS='tests/integration/test_summary_handoff_pg.py tests/integration/test_analysis_pipeline.py tests/integration/test_task_trace_relations.py -k "test_real_correction_pipeline or test_analysis_pipeline or test_summary_handoff_pg or test_report_schedule or test_task_trace_relations"' bash scripts/test_m1_pipeline.sh 退出 0，22 通过、195 未选，76.11 秒为测试套件时间。PYTEST_ADDOPTS='-k test_reading_layout_pipeline' bash scripts/test_m1_pipeline.sh --next-live-text 退出 0，3 通过、22 未选、6 警告。与上面分库测试有重复，不累加。
+    - 工作目录含本地 secrets 导致设计校验拒绝，未读取或改动该目录。隔离索引导出仅版本化文件，UV_OFFLINE=1 npm_config_offline=true make contracts 退出 0，151 路径、206 Schema、104 DTO 样本、27 模板、289 ADR、运行时静态契约与 API 生成一致。
+  blocked:
+    - 用户选择直接发布后自然直播验收；真实供应商 Token、缓存命中、质量、同场费用及总时延未验收。事务通知测试不是自然直播时延证据。
+    - 三场冻结样本未包含可对照的纠错变化。无真实封存音频 A/B 及分段质量标注，未启用 ASR 拼片、规则分段、纠错筛选或批量调用。扩大页容量和拆详述默认关闭；本地字节估算不能视为精确分词。无数据库迁移，回滚顺序见 ADR-292。
 adr291_release_20261225:
   scope: ADR-291 已获用户确认；M1-02、04、06、07、08、M3-01 相关回归。仅本轮第 1～7、9 项，不含真实直播验收。
   status: deployed_verified_scope_only

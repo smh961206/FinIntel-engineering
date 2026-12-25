@@ -835,6 +835,8 @@ def _validate_live_summary(
     if not sections:
         issues.append(ValidationIssue("summary_sections", "sections", "整场总结至少包含一个主题"))
     edition = envelope.payload.get("edition")
+    if edition == "概览":
+        edition = "综述"
     timeline = envelope.payload.get("timeline", [])
     if not isinstance(timeline, list):
         return

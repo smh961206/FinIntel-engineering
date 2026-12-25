@@ -55,6 +55,16 @@ def test_account_closeout_creates_summary_tasks_without_final_timeline() -> None
                 database, repo_root=ROOT, budget_limits=FAKE_BUDGET_LIMITS
             )
             await PromptSeedImporter(database, stack.resources).import_all(publish=True)
+            # 此用例专门验证旧版逐页任务继续收尾；v1.3 的三任务走 test_three_summary_tasks。
+            current = await stack.prompts.published_snapshot("PT-010")
+            legacy = await stack.prompts.save_draft(
+                code="PT-010",
+                body="专题版 v1.2.9 逐页规划兼容样本",
+                variables=current.task.variables,
+                output_schema=current.task.output_schema,
+                change_reason="验证旧协议续排和来源运行",
+            )
+            await stack.prompts.publish(legacy.id)
             config = load_runtime_config(ROOT)
             runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
             handler = AnalysisHandler(

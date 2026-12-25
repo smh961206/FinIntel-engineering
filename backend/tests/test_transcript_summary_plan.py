@@ -2,18 +2,23 @@
 
 import asyncio
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from typing import Any
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import pytest
+
+from finintel.ai.scene_routing import FrozenRoute, default_route
 from finintel.db.models import Task
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.coverage import Coverage, Line
 from finintel.timeline.hierarchy import SummaryNode, node_count
 from finintel.timeline.summary_plan import plan_transcript_tasks, recoverable_transcript_jobs
+from finintel.timeline.summary_tasks import SummaryStage, pack_pages
 from finintel.timeline.transcript_final import windows
 
 
-def _coverage() -> Coverage:
+def _coverage(count: int = 72) -> Coverage:
     now = datetime(2026, 12, 24, tzinfo=UTC)
     lines = tuple(
         Line(
@@ -26,17 +31,17 @@ def _coverage() -> Coverage:
             raw_text=f"原始稿{index}",
             text=f"最终稿{index}",
         )
-        for index in range(72)
+        for index in range(count)
     )
     return Coverage(
         session_id=uuid4(),
         content_id=uuid4(),
         ended_at=now,
         sealed_at=now,
-        duration_ms=144_000,
-        audio_ms=144_000,
-        transcribed_ms=144_000,
-        corrected_ms=144_000,
+        duration_ms=count * 2000,
+        audio_ms=count * 2000,
+        transcribed_ms=count * 2000,
+        corrected_ms=count * 2000,
         audio_bps=10_000,
         transcribed_bps=10_000,
         corrected_bps=10_000,
@@ -44,6 +49,75 @@ def _coverage() -> Coverage:
         gaps=(),
         lines=lines,
     )
+
+
+def test_page_budget_never_drops_or_reorders_anchors() -> None:
+    coverage = _coverage()
+    default = pack_pages(coverage, 8000)
+    expanded = pack_pages(coverage, 8000, adaptive=True)
+    constrained = pack_pages(coverage, 600, adaptive=True)
+    assert len(default) == 3
+    assert len(expanded) == 1
+    assert len(constrained) > len(expanded)
+    for pages in (default, expanded, constrained):
+        assert tuple(line for page in pages for line in page) == coverage.lines
+
+
+def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> None:
+    coverage = _coverage(520)
+    route = default_route("PT-010")
+    ctx = Mock()
+    ctx.manifest = {"chat_policy": FrozenRoute(code="PT-010", revision=8, route=route)}
+    ctx.runtime.config = None
+    plan = Mock()
+    plan.frozen.coverage = coverage
+    stage = SummaryStage(Mock(), ctx, plan)
+    requests: list[tuple[str, int]] = []
+
+    async def synthesize(profile: str, nodes: list[SummaryNode]) -> tuple[dict[str, Any], ...]:
+        requests.append((profile, len(nodes)))
+        results = []
+        for node in nodes:
+            refs = [str(line.anchor_id) for line in node.lines]
+            results.append(
+                {
+                    "title": "分章",
+                    "brief": "主题",
+                    "brief_anchor_refs": refs if profile == "chapter_page" else refs[:1],
+                    "sections": [{"anchor_refs": refs}],
+                }
+            )
+        if profile == "chapter_page":
+            plan.leaf_chapters = tuple(results)
+        return tuple(results)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(stage, "layer", synthesize)
+        plan.chapters = asyncio.run(stage.chapters())
+    assert requests == [("chapter_page", 17), ("chapter_merge:1", 2)]
+    plan.overview = {
+        "sections": [
+            {
+                "heading": "专题｜观察",
+                "text": "问题",
+                "anchor_refs": [str(coverage.lines[0].anchor_id)],
+            }
+        ]
+    }
+    assert [node.lines for node in stage.editions("detail")] == [coverage.lines[:32]]
+    plan.overview["sections"].append(
+        {
+            "heading": "专题｜风险",
+            "text": "风险",
+            "anchor_refs": [str(coverage.lines[-1].anchor_id)],
+        }
+    )
+    stage.route = route.model_copy(update={"max_tokens": 800})
+    with pytest.raises(ValueError, match="超限"):
+        stage.editions("detail")
+    stage.route = stage.route.model_copy(update={"split_detail": True})
+    nodes = stage.editions("detail")
+    assert [node.lines for node in nodes] == [coverage.lines[:32], coverage.lines[512:]]
 
 
 def _jobs(coverage: Coverage) -> list[TaskDraft]:

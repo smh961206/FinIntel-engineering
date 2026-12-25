@@ -111,7 +111,24 @@ export function SceneRouteEditor({
   policy: ServicePolicy;
   update: (policy: ServicePolicy) => void;
 }) {
-  const route = policy.routes?.[scene.code] ?? scene.defaults;
+  const base = policy.routes?.[scene.code] ?? scene.defaults;
+  const labels = {
+    chapter_page: "分章分页",
+    chapter_merge: "中间归并",
+    overview: "概览",
+    detail: "详述",
+  };
+  const [profile, setProfile] = useState<keyof typeof labels>("chapter_page");
+  const summary = scene.code === "PT-010";
+  const initial = {
+    model: base.model,
+    thinking: base.thinking,
+    max_tokens: base.max_tokens,
+    timeout_seconds: base.timeout_seconds,
+    upgrade_chars: base.upgrade_chars,
+    comparisons: base.comparisons,
+  };
+  const route = summary ? (base.profiles?.[profile] ?? initial) : base;
   const proRegistered = data.catalog.some(
     (service) => service.key === "deepseek.pro" && service.registered_active,
   );
@@ -122,8 +139,18 @@ export function SceneRouteEditor({
   const fallbackNoticeId = useId();
   const errorId = useId();
   const errors = routeErrors(route);
-  const change = (next: Route) =>
+  const save = (next: Route) =>
     update({ ...policy, routes: { ...policy.routes, [scene.code]: next } });
+  const change = (next: Route) => {
+    if (!summary) return save(next);
+    const profiles = base.profiles ?? {
+      chapter_page: initial,
+      chapter_merge: initial,
+      overview: initial,
+      detail: initial,
+    };
+    save({ ...base, profiles: { ...profiles, [profile]: next } });
+  };
   const votes = Object.values(route.comparisons);
   const better =
     votes.filter((v) => v === "pro").length > votes.filter((v) => v === "flash").length;
@@ -135,6 +162,53 @@ export function SceneRouteEditor({
         <StatusBadge tone="neutral">{status[scene.integration]}</StatusBadge>
         {scene.vision && "视觉场景仅支持 Flash"}
       </div>
+      {summary && (
+        <fieldset className="grid gap-2">
+          <legend>长场优化（待样本验证）</legend>
+          <label>
+            <input
+              type="checkbox"
+              checked={base.adaptive_pages ?? false}
+              onChange={(e) => save({ ...base, adaptive_pages: e.target.checked })}
+            />{" "}
+            按预算扩大分章页
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={base.split_detail ?? false}
+              onChange={(e) => save({ ...base, split_detail: e.target.checked })}
+            />{" "}
+            超出预算时按主题拆分详述
+          </label>
+        </fieldset>
+      )}
+      {scene.code === "PT-025" && (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={base.auto_apply ?? false}
+            onChange={(e) => save({ ...base, auto_apply: e.target.checked })}
+          />
+          自动校对（关闭时保留原稿，仍可手动重新校对）
+        </label>
+      )}
+      {summary && (
+        <label>
+          请求画像
+          <Select
+            aria-label="请求画像"
+            value={profile}
+            onChange={(e) => setProfile(e.target.value as keyof typeof labels)}
+          >
+            {Object.entries(labels).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
       <p className="text-sm text-secondary">
         {scene.vision
           ? "该场景需要识别图片，目前只可选择 Flash。"
@@ -188,9 +262,7 @@ export function SceneRouteEditor({
           className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-5 text-warning"
         >
           当前偏好为 DeepSeek Pro，但 Pro 尚未接入；
-          {route.model === "pro"
-            ? "自动任务实际使用 DeepSeek Flash。"
-            : "达到升级阈值时仍使用 DeepSeek Flash。"}
+          {route.model === "pro" ? "自动任务等待 Pro 可用。" : "达到升级阈值时等待 Pro 可用。"}
         </p>
       )}
       <p className="text-xs text-secondary">

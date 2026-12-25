@@ -222,8 +222,18 @@ async def scenario() -> None:
                 assert (await publish(0, {"routes": {code: route}})).status_code == 422
             assert (await publish(0, {"routes": {"PT-025": route}})).status_code == 409
             route["model"] = "flash"
+            route["auto_apply"] = True
+            summary = {**scenes["PT-010"]["defaults"], "model": "flash"}
+            profiles = {
+                key: {**summary, "max_tokens": 3000 + i}
+                for i, key in enumerate(("chapter_page", "chapter_merge", "overview", "detail"))
+            }
+            summary["profiles"] = profiles
+            profiles["detail"]["model"] = "pro"
+            assert (await publish(0, {"routes": {"PT-010": summary}})).status_code == 409
+            profiles["detail"]["model"] = "flash"
             disabled = {
-                "routes": {"PT-025": route},
+                "routes": {"PT-025": route, "PT-010": summary},
                 "a_share_provider": "tushare",
                 **policy,
                 "disabled_provider_ids": [str(real_id)],
@@ -233,6 +243,7 @@ async def scenario() -> None:
             first = await publish(0, disabled, key)
             assert first.status_code == 200
             assert first.json()["policy"]["routes"]["PT-025"] == route
+            assert first.json()["policy"]["routes"]["PT-010"] == summary
             assert (await publish(0, disabled, key)).json() == first.json()
             assert (await publish(0, policy, key)).status_code == 409
             assert (await publish(0, policy)).status_code == 409

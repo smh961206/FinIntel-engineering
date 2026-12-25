@@ -138,7 +138,7 @@ class CompiledPrompt(FrozenModel):
     schema_id: str
     schema_hash: str
     output_schema: dict[str, Any]
-    compiler_version: Literal["prompt-compiler-v1"] = "prompt-compiler-v1"
+    compiler_version: Literal["prompt-compiler-v1", "summary-compiler-v2"] = "prompt-compiler-v1"
     messages: tuple[CompiledMessage, ...]
 
     @model_validator(mode="after")
@@ -514,6 +514,7 @@ class AgentTrace(FrozenModel):
 
 
 class AgentRunOutcome(FrozenModel):
+    retry_after_seconds: float | None = None
     kind: AgentOutcomeKind
     trace: AgentTrace
     output: dict[str, Any] | None = None

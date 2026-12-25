@@ -16,6 +16,8 @@ def stage_body(body: str, phase: object) -> str:
         raise PromptTemplateUnsafe("总结模板须按顺序保留综述、补充、详述、分章和输出，每段不能为空")
     if phase is None:
         phase = "分章"
+    if phase == "概览" and "专题版 v1.3." in body:
+        return "\n\n".join(p.strip() for p in (parts[0], parts[2], parts[4], parts[-1]))
     if phase not in STAGES[:-1]:
         raise PromptVariableError("未知的整场总结阶段")
     index = STAGES.index(str(phase))

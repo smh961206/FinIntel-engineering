@@ -515,7 +515,13 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
         .subquery()
     )
     query = (
-        select(charges, ToolCall.tool_name.label("tool"))
+        select(
+            charges,
+            ToolCall.tool_name.label("tool"),
+            AgentRun.model_snapshot["request_profile"].astext.label("profile"),
+            AgentRun.model_snapshot["thinking"].astext.label("thinking"),
+        )
+        .outerjoin(AgentRun, AgentRun.id == charges.c.run_id)
         .outerjoin(ToolCall, ToolCall.id == charges.c.tool_call_id)
         .order_by(charges.c.created_at.desc(), charges.c.id.desc())
     )
@@ -536,6 +542,8 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
             usage["audio_seconds"].astext,
             usage["pages"].astext,
             usage["model_version"].astext,
+            usage["cache_hit_input_tokens"].astext,
+            usage["cache_miss_input_tokens"].astext,
         )
         .where(
             UsageLedger.reservation_id.in_(ids), usage["real_supplier_spend"].as_boolean().is_(True)
@@ -543,9 +551,15 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
         .order_by(UsageLedger.created_at, UsageLedger.id)
     )
     by_id: dict[UUID, dict[str, str]] = {}
-    for key, inputs, outputs, seconds, pages, version in records:
+    for key, inputs, outputs, seconds, pages, version, hit, miss in records:
         values = by_id.setdefault(key, {})
-        for name, value in (("input_tokens", inputs), ("output_tokens", outputs), ("pages", pages)):
+        for name, value in (
+            ("input_tokens", inputs),
+            ("output_tokens", outputs),
+            ("pages", pages),
+            ("hit", hit),
+            ("miss", miss),
+        ):
             if value and value.isascii() and value.isdecimal() and len(value) <= 15:
                 values[name] = value
         if seconds and seconds.replace(".", "", 1).isdecimal():
@@ -579,6 +593,10 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
         data = by_id.get(row.id, {})
         items.append(
             TaskCall(
+                request_profile=row.profile,
+                thinking={"true": True, "false": False}.get(row.thinking),
+                cache_hit_input_tokens=int(data["hit"]) if "hit" in data else None,
+                cache_miss_input_tokens=int(data["miss"]) if "miss" in data else None,
                 id=row.id,
                 run_id=row.run_id,
                 created_at=row.created_at,
@@ -623,6 +641,9 @@ async def _versions(
             snapshot["model_id"].astext.label("model_id"),
             snapshot["config_version"].astext.label("config_version"),
             snapshot["runtime_revision"].astext.label("revision"),
+            snapshot["request_profile"].astext.label("request_profile"),
+            snapshot["thinking"].astext.label("thinking"),
+            snapshot["policy_revision"].astext.label("policy_revision"),
             snapshot["simulated"].astext.label("simulated"),
         )
         .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
@@ -671,6 +692,11 @@ async def _versions(
                 attempt_no=row.attempt_no,
                 created_at=row.created_at,
                 scene=row.agent_kind,
+                request_profile=row.request_profile,
+                thinking={"true": True, "false": False}.get(row.thinking),
+                policy_revision=int(row.policy_revision)
+                if row.policy_revision and row.policy_revision.isdecimal()
+                else None,
                 provider=row.provider,
                 model_id=row.model_id,
                 config_version=row.config_version,

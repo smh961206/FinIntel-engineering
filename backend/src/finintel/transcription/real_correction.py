@@ -455,12 +455,18 @@ class RealCorrectionHandler:
         selected, personal, approved = relevant_terms(
             raw.body, context, global_terms, creator_terms
         )
-        return line, raw, context, selected, personal, approved if self.pilot.auto_apply else {}
+        return line, raw, context, selected, personal, approved
 
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         try:
             spec = RealCorrection.model_validate(context.manifest["semantic_inputs"])
             manual = context.manifest.get("manual_live")
+            policy = context.manifest.get("chat_policy")
+            auto_apply = (
+                policy["route"].get("auto_apply", False)
+                if isinstance(policy, dict)
+                else self.pilot.auto_apply
+            )
             frozen = None
             if isinstance(manual, dict):
                 source = (await context.runtime.get_task(context.claim.task_id)).task
@@ -648,7 +654,7 @@ class RealCorrectionHandler:
                 "accepted_edits": len(output["edits"]),
             }
 
-        if manual is None and not self.pilot.auto_apply:
+        if manual is None and not auto_apply:
             # 未开启自动采纳时，模型候选不会写入正文，页面也只展示已采纳修改。
             # 本地保留原稿即可维持校对覆盖、分段解锁和任务记录，不发起外部调用。
             local = {
@@ -737,7 +743,9 @@ class RealCorrectionHandler:
                 side_effect_state="unknown" if result.trace.cost_unknown else "confirmed",
             )
         model_output = result.output
-        output = apply_proposals(SEGMENT_REF, raw.body, model_output, approved, nearby)
+        output = apply_proposals(
+            SEGMENT_REF, raw.body, model_output, approved if auto_apply else {}, nearby
+        )
         validated = {"segments": [output]}
         path = "schemas/ai/transcript-correction.schema.json"
         self.runtime.validator.validate_output(

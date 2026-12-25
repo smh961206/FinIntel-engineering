@@ -25,7 +25,6 @@ from finintel.ai.errors import (
     BudgetAdmissionRejected,
     FailureStage,
     ProviderCallError,
-    ProviderNotFound,
     ProviderPriceUnknown,
     SchemaValidationError,
     SemanticValidationError,
@@ -53,7 +52,7 @@ from finintel.ai.prompt_governance import DECISION_PROTOCOL, REPAIR_PROTOCOL, TO
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService
 from finintel.ai.providers import ProviderRegistry
 from finintel.ai.resources import AIResources, canonical_sha256
-from finintel.ai.scene_routing import model_scene
+from finintel.ai.scene_routing import FrozenRoute, model_scene
 from finintel.ai.service_policy import read_policy
 from finintel.ai.strict_json import strict_dumps
 from finintel.ai.tools import ToolRegistry, ToolRunContext
@@ -127,11 +126,37 @@ class AgentRuntime:
             "live_analysis",
         ):
             routed_scene = True
-            async with self.database.session() as db:
-                version = await read_policy(db)
-            route = version.policy.routes.get(
-                request.task_code, model_scene(snapshot.template).defaults
-            )
+            if frozen := claim.input_manifest.get("chat_policy"):
+                policy = FrozenRoute.model_validate(frozen)
+                if policy.code != request.task_code:
+                    raise AgentLimitExceeded("冻结策略与请求场景不匹配")
+            else:
+                async with self.database.session() as db:
+                    version = await read_policy(db)
+                policy = FrozenRoute(
+                    code=request.task_code,
+                    revision=version.revision,
+                    route=version.policy.routes.get(
+                        request.task_code, model_scene(snapshot.template).defaults
+                    ),
+                )
+            profile = request.extra_metadata.get("request_profile")
+            if request.task_code == "PT-010" and profile is None:
+                payload = request.envelope.payload
+                profile = {
+                    "详述": "detail",
+                    "概览": "overview",
+                    "综述": "overview",
+                    "补充": "overview",
+                }.get(
+                    str(payload.get("edition")),
+                    "chapter_page"
+                    if any(
+                        e.get("heading") == "最终逐字稿窗口" for e in payload.get("timeline", [])
+                    )
+                    else "chapter_merge",
+                )
+            route = policy.route.resolve(profile)
             chars = sum(len(message.content) for message in compiled.messages)
             manual = claim.input_manifest.get("runtime_handler") == "prompt.review"
             allowed = {
@@ -164,13 +189,7 @@ class AgentRuntime:
             ):
                 raise AgentLimitExceeded("主题及整场报告缺少独立单场授权")
             if not manual and route.choose(chars) == "pro":
-                try:
-                    self.providers.registration_for_role(role + ".pro")
-                except ProviderNotFound:
-                    # Pro 未登记时沿用已加载的 Flash，避免整场总结停在无法恢复的等待授权。
-                    pass
-                else:
-                    role += ".pro"
+                role += ".pro"
             limits = request.limits.model_copy(
                 update={
                     # 提示词工程保存的模型设置是该场景的权威值。调用方的固定
@@ -188,7 +207,9 @@ class AgentRuntime:
             thinking = route.thinking
             request = request.model_copy(update={"model_role": role, "limits": limits})
             route_snapshot = {
-                "policy_revision": version.revision,
+                "policy_revision": policy.revision,
+                "request_profile": profile,
+                "auto_apply": policy.route.auto_apply,
                 "thinking": thinking,
                 "max_tokens": limits.max_output_tokens,
                 "timeout_seconds": limits.deadline_seconds,
@@ -500,6 +521,7 @@ class AgentRuntime:
                 simulated_cost,
                 cost_unknown,
                 reason=f"{error.code}: {error}",
+                retry_after_seconds=error.retry_after_seconds,
             )
         except (SchemaValidationError, SemanticValidationError, AgentLimitExceeded) as error:
             await self._finish_run(run_id, AgentRunState.FAILED)
@@ -597,6 +619,12 @@ class AgentRuntime:
                 # 最终逐字稿继续从冻结业务版本读取，跨模型复核时在内存中重建；
                 # 这里只记录输入代次，避免把同一份长文永久重复写入运行清单。
                 input_manifest["final_transcript_version"] = "adopted-v1"
+            if request.task_code == "PT-010" and "edition" not in data:
+                input_manifest["analysis_payload"] = {
+                    k: v
+                    for k, v in data.items()
+                    if k not in ("coverage", "corrections", "final_transcript")
+                }
             if request.task_code == "PT-010" and "edition" in data:
                 refs = {a.ref: a.location["original_ref"] for a in request.envelope.anchors}
                 input_manifest["analysis_payload"] = {
@@ -1177,8 +1205,10 @@ def _outcome(
     schema_id: str | None = None,
     reason: str | None = None,
     limitations: tuple[str, ...] = (),
+    retry_after_seconds: float | None = None,
 ) -> AgentRunOutcome:
     return AgentRunOutcome(
+        retry_after_seconds=retry_after_seconds,
         kind=kind,
         trace=_trace(
             run_id,

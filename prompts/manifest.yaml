@@ -156,7 +156,7 @@ templates:
 - code: PT-010
   integration: pilot
   name: 下播整场总结
-  version: 1.2.9
+  version: 1.3.0
   business_rules_source: prompt
   path: prompts/tasks/pt-010.md
   required_payload_keys:

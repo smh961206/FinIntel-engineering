@@ -135,7 +135,7 @@ class ReviewSpec(BaseModel):
     baseline_hashes: tuple[str, str, str]
     candidate_hashes: tuple[str, str, str]
     content_id: UUID | None = None
-    summary_phase: Literal["综述", "补充", "详述"] | None = Field(
+    summary_phase: Literal["综述", "补充", "详述", "概览", "分章分页", "中间归并"] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
 
@@ -226,7 +226,7 @@ async def build_spec(
     phase = None
     if body.source_run_id:
         source_code = "PT-010" if body.task_code == "PT-027" else body.task_code
-        _, task = await source_task(db, body.source_run_id, source_code)
+        source, task = await source_task(db, body.source_run_id, source_code)
         content_id = task.content_id
         if source_code in {"PT-003", "PT-004", "PT-010"}:
             meta = task.input_manifest["semantic_inputs"]
@@ -236,9 +236,14 @@ async def build_spec(
             ):
                 raise ValueError("不接受非正式分析样本")
             if source_code == "PT-010" and body.task_code == "PT-010":
-                if meta.get("edition") not in ("综述", "补充", "详述"):
+                phase = meta.get("edition") or {
+                    "chapter_page": "分章分页",
+                    "chapter_merge": "中间归并",
+                    "overview": "概览",
+                    "detail": "详述",
+                }.get(str(source.model_snapshot.get("request_profile")))
+                if phase not in ("综述", "补充", "详述", "概览", "分章分页", "中间归并"):
                     raise ValueError("请选择分阶段整场总结样本")
-                phase = meta["edition"]
             live = await db.get(LiveSession, UUID(meta["session_id"]))
             if (
                 not live
@@ -299,7 +304,7 @@ def validate_domain(template: str, envelope: PromptEnvelope, output: dict[str, A
         from finintel.timeline.hierarchy import SummaryNode
 
         phase = envelope.payload["edition"]
-        if phase not in ("综述", "补充", "详述") or not output["sections"]:
+        if phase not in ("综述", "补充", "详述", "概览") or not output["sections"]:
             raise ValueError("缺少有效阶段或章节")
         validate_edition(output, SummaryNode((), envelope.payload, True))
         if output.get("brief_evidence_refs") or any(

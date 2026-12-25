@@ -19,6 +19,7 @@ from .analysis import eligible
 from .delta import Batch
 from .edition import compact_envelope, phase_requirements
 from .generation import window_request
+from .live_summary import single_live_window_payload
 from .revision import read_inputs
 from .transcript_final import (
     NO_TOOLS,
@@ -153,7 +154,8 @@ async def analysis_request(
         req = await window_request(runtime, content, batch, simulated=False, historical=True)
         envelope = req.envelope.model_copy(
             update={
-                "payload": without_legacy_requirements(req.envelope.payload, snap.task.variables)
+                "as_of": datetime.fromisoformat(manifest["as_of"]),
+                "payload": without_legacy_requirements(req.envelope.payload, snap.task.variables),
             }
         )
         if "analysis_watermark" in manifest:
@@ -161,6 +163,10 @@ async def analysis_request(
                 update={
                     "payload": {**envelope.payload, "watermark": manifest["analysis_watermark"]}
                 }
+            )
+        if canonical_sha256(envelope.model_dump(mode="json")) != manifest["envelope_hash"]:
+            envelope = envelope.model_copy(
+                update={"payload": single_live_window_payload(envelope.payload, snap.task.body)}
             )
         versions = req.input_version_ids
         base = req.base_version_ref
@@ -184,6 +190,8 @@ async def analysis_request(
                 or stored.get("final_transcript_version") == "adopted-v1"
             ):
                 payload["final_transcript"] = final_transcript_payload(lines)
+                if run.model_snapshot.get("request_profile"):
+                    payload.pop("corrections", None)
         else:
             payload = summary_payload(
                 coverage,
@@ -215,7 +223,8 @@ async def analysis_request(
                 payload["requirements"] = requirements
     if code == "PT-010":
         envelope = analysis_envelope(snap, coverage, lines, payload)
-        envelope = compact_envelope(envelope)
+        if "edition" in payload:
+            envelope = compact_envelope(envelope)
         versions = tuple(
             sorted(
                 {

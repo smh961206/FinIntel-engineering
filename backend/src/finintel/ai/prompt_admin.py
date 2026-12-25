@@ -9,7 +9,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -220,7 +220,7 @@ def review_view(task: Task) -> ReviewView:
     phase: str | None = spec.summary_phase
     if spec.request.task_code == "PT-010" and spec.request.envelope:
         value = spec.request.envelope.payload.get("edition")
-        if isinstance(value, str) and value in ("综述", "补充", "详述"):
+        if isinstance(value, str) and value in ("综述", "补充", "详述", "概览"):
             phase = value
     return ReviewView(
         summary_phase=phase,
@@ -648,11 +648,21 @@ def build_prompt_admin_router(
                         ),
                     ]
                 )
+            sample_phase = func.coalesce(
+                Task.input_manifest["semantic_inputs"]["edition"].astext,
+                case(
+                    {
+                        "chapter_page": "分章分页",
+                        "chapter_merge": "中间归并",
+                        "overview": "概览",
+                        "detail": "详述",
+                    },
+                    value=AgentRun.model_snapshot["request_profile"].astext,
+                ),
+            )
             if task_code == "PT-010":
                 filters.append(
-                    Task.input_manifest["semantic_inputs"]["edition"].astext.in_(
-                        ("综述", "补充", "详述")
-                    )
+                    sample_phase.in_(("综述", "补充", "详述", "分章分页", "中间归并", "概览"))
                 )
             rows = (
                 await db.execute(
@@ -660,7 +670,7 @@ def build_prompt_admin_router(
                         AgentRun,
                         Task.content_id,
                         Content.title,
-                        Task.input_manifest["semantic_inputs"]["edition"].astext,
+                        sample_phase,
                     )
                     .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
                     .join(Task, Task.id == TaskAttempt.task_id)
@@ -690,7 +700,6 @@ def build_prompt_admin_router(
                     )
                     for run, owner, title, phase in rows
                     if owner is not None
-                    and (task_code != "PT-010" or phase in ("综述", "补充", "详述"))
                 ]
             )
 

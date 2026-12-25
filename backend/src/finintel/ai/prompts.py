@@ -503,18 +503,30 @@ class PromptCompiler:
         )
         _validate_output_schema(output_schema)
         task_body = snapshot.task.body
+        schema_instruction = (
+            "宿主输出约束：只返回符合以下 JSON Schema 的一个 JSON 对象。"
+            "不得返回代码围栏、解释或额外字段。\n"
+            f"{schema_json}"
+        )
+        compact_summary = snapshot.template.code == "PT-010" and "专题版 v1.3." in task_body
         if snapshot.template.code == "PT-010":
             task_body = stage_body(task_body, envelope.payload.get("edition"))
+        if compact_summary and "final_transcript" in payload["payload"]:
+            # 只裁剪发送副本，运行摘要和证据仍按完整冻结 envelope 核验。
+            transcript = payload["payload"].pop("final_transcript")
+            for anchor, line in zip(payload["anchors"], transcript, strict=True):
+                if anchor["ref"] != line["ref"]:
+                    raise PromptVariableError("最终稿与锚点顺序不一致")
+                anchor["text"] = line["text"]
         trusted = "\n\n".join(
             (
                 HOST_SAFETY_TEXT.strip(),
                 snapshot.global_layer.body.strip(),
                 snapshot.finance_layer.body.strip(),
-                task_body.strip(),
-                (
-                    "宿主输出约束：只返回符合以下 JSON Schema 的一个 JSON 对象。"
-                    "不得返回代码围栏、解释或额外字段。\n"
-                    f"{schema_json}"
+                *(
+                    (schema_instruction, task_body.strip())
+                    if compact_summary
+                    else (task_body.strip(), schema_instruction)
                 ),
             )
         )
@@ -531,6 +543,7 @@ class PromptCompiler:
             f"{data_json}"
         )
         return CompiledPrompt(
+            compiler_version="summary-compiler-v2" if compact_summary else "prompt-compiler-v1",
             prompt_version_ids=tuple(version.id for version in snapshot.versions),
             prompt_hashes=tuple(_version_hash(version) for version in snapshot.versions),
             host_safety_hash=file_sha256(HOST_SAFETY_TEXT.encode()),
@@ -556,7 +569,9 @@ def _template_variables(
         "model_role": template.model_role,
         "thinking": template.thinking,
         "business_rules_source": template.business_rules_source,
-        "compiler_version": "prompt-compiler-v1",
+        "compiler_version": "summary-compiler-v2"
+        if template.code == "PT-010" and template.version.startswith("1.3.")
+        else "prompt-compiler-v1",
     }
 
 

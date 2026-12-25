@@ -3,6 +3,8 @@
 import asyncio
 import json
 import os
+import signal
+import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -12,6 +14,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
+from live_fixture import chat_tariff
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
@@ -21,6 +24,8 @@ from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
 from finintel.ai.prompt_admin import ReleaseWrite, check_release_evidence
 from finintel.ai.prompt_review import REAL_KINDS, ReviewWrite, build_spec
+from finintel.ai.scene_routing import default_route
+from finintel.ai.service_policy import POLICY_KEY
 from finintel.ai.service_runtime import (
     RuntimeServiceValues,
     SharedCredentialVersion,
@@ -36,6 +41,8 @@ from finintel.db.models import (
     Setting,
     Task,
     TaskAttempt,
+    UsageLedger,
+    UsageReservation,
     VersionCitation,
 )
 from finintel.db.session import Database, DatabaseSettings
@@ -43,6 +50,8 @@ from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import mount_documents
 from finintel.live_policy import CREATOR_PREFIX
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.queue import ProcrastinateGateway
+from finintel.runtime.recovery import RecoveryManager
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.analysis import AnalysisHandler
 from finintel.timeline.final_coalesce import final_timeline_entries
@@ -104,6 +113,81 @@ def test_unknown_analysis_stops_resend() -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
+@pytest.mark.parametrize(
+    ("gap", "reject_page", "kill_worker"),
+    [(False, False, False), (True, False, False), (True, True, False), (True, False, True)],
+)
+def test_three_summary_tasks(gap: bool, reject_page: bool, kill_worker: bool) -> None:
+    from test_coverage_db import seed_ended
+
+    async def scenario() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            session = await seed_ended(
+                database, ((0, 1000, "原始语句"), (2000 if gap else 1000, 3000, "第二句"))
+            )
+            route = default_route("PT-010").model_dump()
+            profiles = {
+                key: {
+                    **route,
+                    "max_tokens": 3100 + i,
+                    "timeout_seconds": 120 + i,
+                    "model": "pro" if i == 0 else "flash",
+                    "thinking": i == 2,
+                }
+                for i, key in enumerate(("chapter_page", "chapter_merge", "overview", "detail"))
+            }
+            async with database.session_factory.begin() as db:
+                db.add(
+                    Setting(
+                        key=POLICY_KEY,
+                        value={
+                            "revision": 71,
+                            "published_at": datetime.now(UTC).isoformat(),
+                            "policy": {"routes": {"PT-010": {**route, "profiles": profiles}}},
+                        },
+                    )
+                )
+            await automatic_report(
+                database,
+                session,
+                [],
+                {},
+                three_tasks=True,
+                two_pages=gap,
+                reject_page=reject_page,
+                kill_worker=kill_worker,
+            )
+        finally:
+            async with database.session_factory.begin() as db:
+                row = await db.scalar(select(Setting).where(Setting.key == POLICY_KEY))
+                if row and row.value["revision"] in (71, 72):
+                    await db.delete(row)
+            await database.dispose()
+
+    asyncio.run(scenario())
+
+
+async def crash_worker(session: UUID, task: UUID) -> None:
+    from unittest.mock import patch
+
+    from finintel.timeline.summary_tasks import SummaryStage
+
+    async def first_page(stage: SummaryStage, profile: str, nodes: list[Any]) -> None:
+        assert profile == "chapter_page"
+        await stage.call("chapter_page:0", nodes[0])
+        print("checkpoint committed", flush=True)
+        await asyncio.Event().wait()
+
+    db = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    with patch.object(SummaryStage, "layer", first_page):
+        await automatic_report(
+            db, session, [], {}, three_tasks=True, two_pages=True, child_task=task
+        )
+
+
 async def automatic_report(
     database: Database,
     session: UUID,
@@ -114,12 +198,18 @@ async def automatic_report(
     manual: str = "",
     truncate: bool = False,
     repeat_cut: bool = False,
+    three_tasks: bool = False,
+    two_pages: bool = False,
+    reject_page: bool = False,
+    kill_worker: bool = False,
+    child_task: UUID | None = None,
 ) -> None:
     calls = []
     cut = False
     reject_once = len(finals) == 1 and not manual
     reply: dict[str, Any] = {}
     produced: list[dict[str, Any]] = []
+    attempts: list[str] = []
 
     def chat(req: httpx.Request) -> httpx.Response:
         nonlocal reject_once
@@ -130,29 +220,60 @@ async def automatic_report(
         if reject_once:
             reject_once = False
             return httpx.Response(429)
-        calls.append(json.loads(req.content)["model"])
+        body = json.loads(req.content)
+        calls.append(body["model"])
+        answer = reply
+        if truncate and len(calls) == 1:
+            # 首次返回重复操作，第二次由真实运行时修复轮次获取单个闭合窗口。
+            answer = {**reply, "operations": reply["operations"] * 2}
+        if three_tasks:
+            data = json.loads(body["messages"][-1]["content"].split("\n", 1)[1])
+            assert "final_transcript" not in data["payload"]
+            assert "corrections" not in data["payload"]
+            index = {"概览": 2, "详述": 3}.get(data["payload"].get("edition"), 0)
+            assert body["max_tokens"] == 3100 + index
+            assert body["model"] == ("deepseek-v4-pro" if index == 0 else "deepseek-flash")
+            assert body["thinking"]["type"] == ("enabled" if index == 2 else "disabled")
+            assert req.extensions["timeout"]["read"] == 120 + index
+            if "edition" not in data["payload"]:
+                refs = [a["ref"] for a in data["anchors"]]
+                attempts.append(refs[0])
+                if reject_page and len(attempts) == 2:
+                    calls.pop()
+                    return httpx.Response(429, headers={"Retry-After": "15"})
+                assert len(refs) == (1 if two_pages else 2)
+                answer = {
+                    **reply,
+                    "brief_anchor_refs": refs,
+                    "sections": [{**reply["sections"][0], "anchor_refs": refs}],
+                }
         return httpx.Response(
             200,
             json={
-                "id": f"analysis-{session}-{len(calls)}",
+                "id": f"analysis-{session}-{os.getpid()}-{len(calls)}",
                 "model": calls[-1],
                 "choices": [
                     {
                         "message": {
                             "content": json.dumps(
-                                {"decision": "final", "output": reply}, ensure_ascii=False
+                                {"decision": "final", "output": answer}, ensure_ascii=False
                             )
                         },
                         "finish_reason": "length" if cut else "stop",
                     }
                 ],
-                "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+                "usage": {
+                    "prompt_tokens": 100,
+                    "completion_tokens": 50,
+                    "prompt_cache_hit_tokens": 20,
+                    "prompt_cache_miss_tokens": 80,
+                },
             },
         )
 
-    recurring = bool(manual) or len(finals) > 1
+    recurring = three_tasks or bool(manual) or len(finals) > 1
     topics = len(finals) <= 8
-    if recurring:
+    if recurring and child_task is None:
         async with database.session_factory.begin() as db:
             fixture = await db.get(LiveSession, session)
             assert fixture
@@ -182,13 +303,16 @@ async def automatic_report(
         input_per_million=Decimal("2"),
         output_per_million=Decimal("8"),
     )
+    # 旧任务恢复须有可核实的分类账单，不能用无价目表的估算费用冒充已报告。
+    tariff = chat_tariff()
     provider = DeepSeekCorrectionProvider(
-        SecretStr("fixture"), pricing, transport=httpx.MockTransport(chat)
+        SecretStr("fixture"), pricing, transport=httpx.MockTransport(chat), tariff=tariff
     )
     pro = DeepSeekCorrectionProvider(
         SecretStr("fixture"),
         pricing,
         model_id="deepseek-v4-pro",
+        tariff=tariff,
         transport=httpx.MockTransport(chat),
     )
     now = datetime.now(UTC)
@@ -212,6 +336,7 @@ async def automatic_report(
             SecretStr("fixture"),
             ReadingLayoutPilot.model_validate(pricing.model_dump(exclude={"auto_apply"})),
             transport=httpx.MockTransport(chat),
+            tariff=tariff,
         )
         if recurring
         else None
@@ -251,7 +376,27 @@ async def automatic_report(
                 change_reason="旧协议兼容性回归",
             )
             await stack.prompts.publish(draft.id)
-        coverage = (await freeze_report(stack, session)).coverage
+        frozen = await freeze_report(stack, session)
+        coverage = frozen.coverage
+        if child_task:
+            reply = {
+                "title": "分章",
+                "brief": "综合观察",
+                "brief_evidence_refs": [],
+                "sections": [
+                    {
+                        "heading": "本窗",
+                        "kind": "creator_statement",
+                        "text": "第一段内容",
+                        "evidence_refs": [],
+                    }
+                ],
+                "limitations": [],
+            }
+            state = await worker.task_worker.execute(
+                task_id=child_task, dispatch_generation=1, worker_id="kill-fixture"
+            )
+            raise AssertionError(state)
         handler = AnalysisHandler(stack, pilot)
         router = APIRouter()
         mount_documents(router, database)
@@ -275,10 +420,48 @@ async def automatic_report(
                     )
 
             before = await queued()
+            if not live and finals and not unknown and reply is finals[0]:
+                # 旧树回归必须从已入队的历史任务开始。新场次不再由扫描器派发 PT-004。
+                await worker.runtime.create_task(
+                    TaskDraft(
+                        kind="live.summary" if recurring else "live.analysis",
+                        handler="live.analysis",
+                        queue="batch_analysis",
+                        workflow_key="transcript_final_v1",
+                        workflow_version="1",
+                        scope_key=str(session),
+                        node_id="PT-004",
+                        content_id=coverage.content_id,
+                        semantic_inputs={
+                            "session_id": str(session),
+                            "code": "PT-004",
+                            "digest": frozen.digest,
+                            "page": 0,
+                            "base": None,
+                        },
+                        config_signature="live-analysis-tree-v4",
+                        external_side_effects=True,
+                    )
+                )
             task = await handler.scan(worker.runtime, live=live, selected=session)
             assert task
+            if three_tasks and not calls:
+                # 排队后发布新策略：已入队页仍使用前一版，下一业务任务读取新版。
+                async with database.session_factory.begin() as db:
+                    current_policy = await db.scalar(
+                        select(Setting).where(Setting.key == POLICY_KEY)
+                    )
+                    assert current_policy
+                    value = json.loads(json.dumps(current_policy.value))
+                    value["revision"] = 72
+                    value["policy"]["routes"]["PT-010"]["profiles"]["chapter_page"]["model"] = (
+                        "flash"
+                    )
+                    current_policy.value = value
             created_ids = sorted((await queued()) - before)
-            assert created_ids
+            assert created_ids, (await worker.runtime.get_task(task)).task.result_manifest.get(
+                "failure"
+            )
             assert task in created_ids
             async with database.session() as db:
                 rows = (
@@ -323,9 +506,71 @@ async def automatic_report(
                                 ],
                             }
                         )
+                    generation = 1
+                    if kill_worker and inputs.get("summary_stage") == "chapters":
+                        child = await asyncio.create_subprocess_exec(
+                            sys.executable,
+                            "-c",
+                            "import asyncio,sys; from uuid import UUID; "
+                            "from test_analysis_pipeline import crash_worker; "
+                            "asyncio.run(crash_worker(UUID(sys.argv[1]),UUID(sys.argv[2])))",
+                            str(session),
+                            str(task_id),
+                            stdout=asyncio.subprocess.PIPE,
+                        )
+                        try:
+                            assert child.stdout
+                            assert (
+                                await asyncio.wait_for(child.stdout.readline(), 30)
+                                == b"checkpoint committed\n"
+                            )
+                        finally:
+                            if child.returncode is None:
+                                child.kill()
+                            exit_code = await child.wait()
+                        assert exit_code == -signal.SIGKILL
+                        async with database.session_factory.begin() as db:
+                            attempt = await db.scalar(
+                                select(TaskAttempt).where(TaskAttempt.task_id == task_id)
+                            )
+                            assert attempt
+                            attempt.lease_expires_at = datetime.now(UTC)
+                        manager = RecoveryManager(
+                            database,
+                            worker.runtime,
+                            ProcrastinateGateway(os.environ["M004_APP_SYNC_DSN"], app=worker.app),
+                            dispatch_reconcile_seconds=1,
+                        )
+                        assert (await manager.recover_expired_leases(task_id=task_id))[:3] == (
+                            1,
+                            1,
+                            0,
+                        )
+                        generation = (
+                            await worker.runtime.retry_now(task_id)
+                        ).task.dispatch_generation
                     status = await worker.task_worker.execute(
-                        task_id=task_id, dispatch_generation=1, worker_id="offline-analysis"
+                        task_id=task_id,
+                        dispatch_generation=generation,
+                        worker_id="offline-analysis",
                     )
+                    if kill_worker and inputs.get("summary_stage") == "chapters":
+                        assert attempts == [str(coverage.lines[1].anchor_id)]
+                    if reject_page and inputs.get("summary_stage") == "chapters":
+                        assert status == "failed:ANALYSIS_FAILED"
+                        failed_task = (await worker.runtime.get_task(task_id)).task
+                        assert (
+                            len(failed_task.result_manifest["workflows"]["summary-v1"]["steps"])
+                            == 1
+                        )
+                        retry = await worker.runtime.retry_now(task_id)
+                        status = await worker.task_worker.execute(
+                            task_id=task_id,
+                            dispatch_generation=retry.task.dispatch_generation,
+                            worker_id="restarted-worker",
+                        )
+                        assert attempts[0] != attempts[1]
+                        assert attempts[1:] == [attempts[1]] * 2
                     if status == "failed:ANALYSIS_FAILED" and not recurring and not calls:
                         retry = await worker.runtime.retry_now(task_id)
                         assert retry.task.dispatch_generation == 2
@@ -340,7 +585,9 @@ async def automatic_report(
                     ), (
                         status,
                         len(calls),
-                        (await worker.runtime.get_task(task_id)).task.result_manifest.keys(),
+                        (await worker.runtime.get_task(task_id)).task.result_manifest.get(
+                            "failure"
+                        ),
                     )
                     produced.append(dict(reply))
             finally:
@@ -352,6 +599,90 @@ async def automatic_report(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             assert (await client.get(path)).status_code == 204
+            if three_tasks:
+                for i, headings in enumerate(
+                    (["本窗"], ["结论｜判断", "专题｜条件", "要点｜补充"], ["详述｜主线｜过程"])
+                ):
+                    ref = "s1" if i else str(coverage.lines[0].anchor_id)
+                    reply = {
+                        "title": "综合观察",
+                        "brief": "归纳讨论",
+                        "brief_anchor_refs": [ref],
+                        "brief_evidence_refs": [],
+                        "sections": [
+                            {
+                                "heading": h,
+                                "kind": "creator_statement",
+                                "text": h + "的独立描述",
+                                "anchor_refs": [ref],
+                                "evidence_refs": [],
+                            }
+                            for h in headings
+                        ],
+                        "limitations": [],
+                    }
+                    await execute(False, i == 2 and coverage.partial)
+                assert not await handler.scan(worker.runtime, live=False, selected=session)
+                total_calls = 4 if two_pages else 3
+                assert len(calls) + int(kill_worker) == total_calls
+                view = (await client.get(path)).json()
+                assert [s["heading"] for s in view["sections"]] == [
+                    "结论｜判断",
+                    "专题｜条件",
+                    "要点｜补充",
+                    "详述｜主线｜过程",
+                ]
+                async with database.session() as db:
+                    rows = list(
+                        await db.scalars(
+                            select(Task)
+                            .where(
+                                Task.content_id == coverage.content_id, Task.kind == "live.summary"
+                            )
+                            .order_by(Task.created_at)
+                        )
+                    )
+                    assert [t.input_manifest["semantic_inputs"]["summary_stage"] for t in rows] == [
+                        "chapters",
+                        "overview",
+                        "detail",
+                    ]
+                    ledger = list(
+                        await db.scalars(
+                            select(UsageLedger)
+                            .join(
+                                UsageReservation, UsageReservation.id == UsageLedger.reservation_id
+                            )
+                            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                            .where(TaskAttempt.task_id.in_([t.id for t in rows]))
+                        )
+                    )
+                    assert len(ledger) == total_calls
+                    assert (
+                        sum(item.native_amount for item in ledger)
+                        == Decimal("0.00058") * total_calls
+                    )
+                    assert all(item.usage["cache_hit_input_tokens"] == 20 for item in ledger)
+                    assert all(item.usage["cache_miss_input_tokens"] == 80 for item in ledger)
+                    assert len(view["citations"]) == len(coverage.lines)
+                    for t, profile in zip(
+                        rows, ("chapter_page", "overview", "detail"), strict=True
+                    ):
+                        steps = t.result_manifest["workflows"]["summary-v1"]["steps"]
+                        assert len(steps) == (2 if two_pages and profile == "chapter_page" else 1)
+                        checkpoint = steps[profile + ":0"]
+                        run = await db.get(AgentRun, UUID(checkpoint["run_id"]))
+                        assert run
+                        assert run.model_snapshot["request_profile"] == profile
+                        assert run.model_snapshot["policy_revision"] == (
+                            71 if profile == "chapter_page" else 72
+                        )
+                        assert (
+                            run.model_snapshot["policy_revision"]
+                            == t.input_manifest["chat_policy"]["revision"]
+                        )
+                return
             if unknown:
                 task = await handler.scan(worker.runtime, live=True)
                 assert task
@@ -404,21 +735,19 @@ async def automatic_report(
                     "operations": [
                         {
                             "op": "APPEND",
-                            "local_key": f"a{i}",
+                            "local_key": "window",
                             "entry": {
                                 "heading": "样本",
-                                "summary": by_id[str(key)][:120],
-                                "anchor_refs": [str(key)],
+                                "summary": "。".join(by_id[str(key)] for key in window.anchor_ids)[
+                                    :120
+                                ],
+                                "anchor_refs": list(map(str, window.anchor_ids)),
                                 "state": "closed",
                             },
                         }
-                        for i, key in enumerate(window.anchor_ids)
                     ],
                     "continuity_notes": [],
                 }
-                if truncate and not count:
-                    reply["operations"][0]["local_key"] = "duplicate"
-                    reply["operations"].append(reply["operations"][0])
                 if manual and not count:
                     task = await handler.scan(worker.runtime, live=True, selected=session)
                     assert task
@@ -442,7 +771,13 @@ async def automatic_report(
                             if manual == "PUBLICATION_FAILED"
                             else "failed:ANALYSIS_FAILED"
                         )
+                # 无效输出触发一次预算内修复；两次响应均结算，摘录自身不得再外呼。
+                if manual:
+                    assert len(calls) == (2 if manual == "ANALYSIS_FAILED" else 1)
+                before_excerpt = len(calls)
                 await execute(True)
+                if manual:
+                    assert len(calls) == before_excerpt
                 delta = reply
                 count += 1
             assert bool(count) == topics
@@ -522,10 +857,15 @@ async def automatic_report(
                         _, updated = await current(db, session, coverage.content_id)
                         assert updated
                         assert updated.parent_version_id == old_id
-                        assert updated.payload["view"] == first
+                        # task_id 由读取层绑定本次发布任务，不写入历史报告的 view。
+                        assert updated.payload["view"] == {**first, "task_id": None}
+                    reprojected = (await client.get(path)).json()
+                    assert reprojected["task_id"] == updated.payload["task_id"]
+                    assert reprojected == {**first, "task_id": reprojected["task_id"]}
                 assert not await handler.scan(worker.runtime, live=False, selected=session)
                 assert set(calls) == {"deepseek-flash", "deepseek-v4-pro"}
-                assert calls.count("deepseek-flash") == count + len(finals)
+                # 另计一次已结算的 PT-003 重复操作修复。
+                assert calls.count("deepseek-flash") == count + len(finals) + 1
                 assert calls.count("deepseek-v4-pro") >= 4
                 assert (await client.get(path)).status_code == 200
                 from finintel.timeline.progress import read_progress
@@ -605,7 +945,8 @@ async def automatic_report(
             assert view["partial"] == coverage.partial
             assert len(view["citations"]) == len(by_id)
             summaries = node_count(len(finals)) + 1 + int(len(coverage.lines) > 3)
-            assert len(calls) == count + len(windows(coverage)) + summaries
+            repairs = int(manual == "ANALYSIS_FAILED")
+            assert len(calls) == count + repairs + len(windows(coverage)) + summaries
             assert set(calls[-summaries:]) == {"deepseek-v4-pro"}
             assert set(calls[:-summaries]) == {"deepseek-flash"}
             assert [s["heading"] for s in view["sections"]] == [
@@ -628,7 +969,8 @@ async def automatic_report(
                 assert view["task_id"] == head.payload["task_id"]
                 publisher = await db.get(Task, UUID(view["task_id"]))
                 assert publisher is not None
-                assert publisher.kind == "live.summary"
+                assert publisher.kind == ("live.summary" if recurring else "live.analysis")
+                assert publisher.input_manifest["semantic_inputs"]["code"] == "PT-010"
                 assert await db.scalar(
                     select(func.count())
                     .select_from(SearchChunk)
@@ -657,7 +999,17 @@ async def automatic_report(
                     ended = await db.get(LiveSession, session)
                     assert ended
                     ended.state = "CLOSED"
-                for code, sample in (("PT-003", delta), ("PT-004", finals[-1]), ("PT-010", reply)):
+                # PT-004 历史结果仍可读取，但 ADR-261 明确禁止为它新建 A/B。
+                with pytest.raises(ValueError, match="真实 A/B"):
+                    ReviewWrite(
+                        task_code="PT-004",
+                        mode="provider",
+                        source_run_id=uuid4(),
+                        baseline_version_id=uuid4(),
+                        candidate_version_id=uuid4(),
+                        max_cost_cny=Decimal("2"),
+                    )
+                for code, sample in (("PT-003", delta), ("PT-010", reply)):
                     reply = sample
                     original = await stack.prompts.published_snapshot(code)
                     async with database.session_factory.begin() as db:

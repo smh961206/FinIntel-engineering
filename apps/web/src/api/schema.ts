@@ -3589,6 +3589,10 @@ export interface components {
             end_ms: number | null;
         };
         TaskCall: {
+            request_profile?: string | null;
+            thinking?: boolean | null;
+            cache_hit_input_tokens?: number | null;
+            cache_miss_input_tokens?: number | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -3675,6 +3679,9 @@ export interface components {
             revision: number;
         };
         TaskRun: {
+            request_profile?: string | null;
+            thinking?: boolean | null;
+            policy_revision?: number | null;
             /** Format: uuid */
             id: string;
             attempt_no: number;
@@ -4516,7 +4523,41 @@ export interface components {
          *       "comparisons": {}
          *     }
          */
+        RequestProfile: {
+            /** @enum {string} */
+            model: "flash" | "pro";
+            thinking: boolean;
+            max_tokens: number;
+            timeout_seconds: number;
+            upgrade_chars: number;
+            comparisons: {
+                [key: string]: "flash" | "pro" | "tie";
+            };
+        };
+        SummaryProfiles: {
+            chapter_page: components["schemas"]["RequestProfile"];
+            chapter_merge: components["schemas"]["RequestProfile"];
+            overview: components["schemas"]["RequestProfile"];
+            detail: components["schemas"]["RequestProfile"];
+        };
+        /**
+         * @example {
+         *       "model": "flash",
+         *       "thinking": false,
+         *       "max_tokens": 2500,
+         *       "timeout_seconds": 45,
+         *       "upgrade_chars": 0,
+         *       "comparisons": {}
+         *     }
+         */
         SceneRoute: {
+            /** @description 仅 PT-025，缺省关闭 */
+            auto_apply?: boolean;
+            /** @description 仅 PT-010，允许按预算扩大单页，缺省关闭 */
+            adaptive_pages?: boolean;
+            /** @description 仅 PT-010，允许超预算时按主题拆分详述，缺省关闭 */
+            split_detail?: boolean;
+            profiles?: components["schemas"]["SummaryProfiles"];
             /** @enum {string} */
             model: "flash" | "pro";
             thinking: boolean;

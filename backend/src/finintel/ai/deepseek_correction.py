@@ -10,6 +10,7 @@ import httpx
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
+from finintel.ai.deepseek_asr import _retry_after
 from finintel.ai.deepseek_pricing import ChatTokenTariff, calculate_chat_cost
 from finintel.ai.errors import FailureStage, ProviderCallError, StrictJSONError
 from finintel.ai.models import ChatRequest, ChatResponse, ProviderEstimate, ProviderUsage
@@ -181,6 +182,9 @@ class DeepSeekCorrectionProvider:
                         "校对服务返回异常状态",
                         stage=FailureStage.BEFORE_SEND if rejected else FailureStage.AFTER_SEND,
                         retryable=response.status_code == 429,
+                        retry_after_seconds=_retry_after(response.headers.get("Retry-After"))
+                        if response.status_code == 429
+                        else None,
                         cost_unknown=not rejected,
                     )
                 body = bytearray()

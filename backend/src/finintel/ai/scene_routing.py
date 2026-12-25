@@ -13,7 +13,7 @@ SampleDigest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 MAX_ROUTE_OUTPUT_TOKENS = 393216
 
 
-class SceneRoute(BaseModel):
+class RequestProfile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     model: ChatModel
     thinking: bool
@@ -23,7 +23,7 @@ class SceneRoute(BaseModel):
     comparisons: dict[SampleDigest, Literal["flash", "pro", "tie"]] = Field(max_length=100)
 
     @model_validator(mode="after")
-    def require_evidence(self) -> "SceneRoute":
+    def require_evidence(self) -> "RequestProfile":
         votes = list(self.comparisons.values())
         if self.upgrade_chars and (
             self.model != "flash" or votes.count("pro") <= votes.count("flash")
@@ -35,6 +35,35 @@ class SceneRoute(BaseModel):
         return "pro" if self.upgrade_chars and chars >= self.upgrade_chars else self.model
 
 
+class SummaryProfiles(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    chapter_page: RequestProfile
+    chapter_merge: RequestProfile
+    overview: RequestProfile
+    detail: RequestProfile
+
+
+class SceneRoute(RequestProfile):
+    auto_apply: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    adaptive_pages: bool = Field(default=False, exclude_if=lambda value: not value)
+    split_detail: bool = Field(default=False, exclude_if=lambda value: not value)
+    profiles: SummaryProfiles | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def resolve(self, profile: str | None) -> RequestProfile:
+        if profile is None or self.profiles is None:
+            return self
+        if profile not in SummaryProfiles.model_fields:
+            raise ValueError("未知总结画像")
+        result: RequestProfile = getattr(self.profiles, profile)
+        return result
+
+
+class FrozenRoute(BaseModel):
+    code: str
+    revision: int
+    route: SceneRoute
+
+
 class ModelScene(BaseModel):
     code: str
     name: str
@@ -43,21 +72,24 @@ class ModelScene(BaseModel):
     defaults: SceneRoute
 
 
+def default_route(code: str, thinking: bool = False) -> SceneRoute:
+    pro = code in {"PT-010", "PT-016", "PT-018", "PT-019", "PT-022", "PT-023"}
+    return SceneRoute(
+        model="pro" if pro else "flash",
+        thinking=pro or thinking or code in {"PT-014", "PT-017"},
+        max_tokens=2500,
+        timeout_seconds=45 if code in {"PT-025", "PT-026"} else 90,
+        upgrade_chars=0,
+        comparisons={},
+        auto_apply=False if code == "PT-025" else None,
+    )
+
+
 def model_scene(template: PromptTemplateSpec) -> ModelScene:
-    pro = template.code in {"PT-010", "PT-016", "PT-018", "PT-019", "PT-022", "PT-023"}
     return ModelScene(
         code=template.code,
         name=template.name,
         integration=template.integration,
         vision=template.model_role == "vision",
-        defaults=SceneRoute(
-            model="pro" if pro else "flash",
-            thinking=pro
-            or template.thinking in ("enabled", True)
-            or template.code in {"PT-014", "PT-017"},
-            max_tokens=2500,
-            timeout_seconds=45 if template.code in {"PT-025", "PT-026"} else 90,
-            upgrade_chars=0,
-            comparisons={},
-        ),
+        defaults=default_route(template.code, template.thinking in ("enabled", True)),
     )

@@ -6,8 +6,26 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from finintel.ai.deepseek_pricing import ChatTokenTariff
 from finintel.db.models import Content, Creator, LiveSession, PlatformAccount
 from finintel.db.session import Database
+
+
+def chat_tariff() -> ChatTokenTariff:
+    """同库的文字处理适配器必须共享完整价目；分类用量仍由替身响应提供。"""
+    price = {
+        "cache_hit_input_per_million": "1",
+        "cache_miss_input_per_million": "2",
+        "output_per_million": "8",
+    }
+    return ChatTokenTariff.model_validate(
+        {
+            "effective_from": "2025-01-01T00:00:00Z",
+            "peak_windows": [{"start": "09:00", "end": "12:00"}],
+            "peak": price,
+            "off_peak": price,
+        }
+    )
 
 
 async def create_live(database: Database) -> tuple[UUID, UUID, UUID]:

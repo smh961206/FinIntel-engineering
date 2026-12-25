@@ -41,7 +41,6 @@ from finintel.ai.service_runtime import (
     SharedCredentialWrite,
     financial_credential_state,
     loaded_revision,
-    pending_tasks,
     publish_financial_credential,
     publish_runtime,
     publish_shared_credential,
@@ -955,15 +954,17 @@ def build_service_admin_router(
             if (
                 (scenes[code].integration == "pilot" or code in {"PT-003", "PT-010"})
                 and route != current.policy.routes.get(code)
-                and (route.model == "pro" or route.upgrade_chars)
+                and any(
+                    p.model == "pro" or p.upgrade_chars
+                    for p in (
+                        [route.resolve(key) for key in type(route.profiles).model_fields]
+                        if route.profiles
+                        else [route]
+                    )
+                )
                 and not await loaded_revision(db, "deepseek.pro")
             ):
                 raise HTTPException(409, "试用场景切换前请先完成 Pro 定价、授权及 Worker 加载")
-        if any(
-            routes.get(code) != current.policy.routes.get(code)
-            for code in ("PT-025", "PT-026", "PT-003", "PT-010")
-        ) and await pending_tasks(db, "deepseek.flash"):
-            raise HTTPException(409, "存在待完成的真实文字处理任务，请稍后修改试用模型分配")
         policy = body.policy.model_copy(
             update={
                 "a_share_provider": source,
@@ -977,6 +978,11 @@ def build_service_admin_router(
                 "monthly_limit": None,
             }
         )
+        if routes != current.policy.routes and source == previous:
+            # 提示词工程只发布路由，不复位已生效的准入范围或预算。
+            policy = current.policy.model_copy(
+                update={"routes": routes, "a_share_provider": source}
+            )
         version = PolicyVersion(
             revision=revision if revision is not None else await next_revision(db, current),
             published_at=datetime.now(UTC),

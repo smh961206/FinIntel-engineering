@@ -10,7 +10,7 @@ from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from finintel.ai.scene_routing import SceneRoute
+from finintel.ai.scene_routing import FrozenRoute, SceneRoute, default_route
 from finintel.ai.service_catalog import (
     DEEPSEEK_CREDENTIAL_LOADED_KEY,
     AShareProvider,
@@ -49,6 +49,13 @@ class ServicePolicy(BaseModel):
 
     @model_validator(mode="after")
     def validate_policy(self) -> "ServicePolicy":
+        for code, route in self.routes.items():
+            if route.auto_apply is not None and code != "PT-025":
+                raise ValueError("仅 PT-025 支持自动校对")
+            if (
+                route.profiles is not None or route.adaptive_pages or route.split_detail
+            ) and code != "PT-010":
+                raise ValueError("仅 PT-010 支持总结画像")
         if self.scope == "authorized" and self.scope_ids:
             raise ValueError("沿用部署授权时无需指定范围")
         if len(set(self.scope_ids)) != len(self.scope_ids):
@@ -85,6 +92,26 @@ def initial_version() -> PolicyVersion:
 async def read_policy(db: AsyncSession) -> PolicyVersion:
     row = await db.scalar(select(Setting.value).where(Setting.key == POLICY_KEY))
     return initial_version() if row is None else PolicyVersion.model_validate(row)
+
+
+async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> None:
+    handler = str(manifest.get("runtime_handler"))
+    spec = manifest.get("semantic_inputs")
+    code = {"live_correct_real": "PT-025", "transcript.reading_layout": "PT-026"}.get(handler)
+    if handler == "live.analysis" and isinstance(spec, dict):
+        code = str(spec.get("code"))
+    if handler == "prompt.review" and isinstance(spec, dict):
+        request = spec.get("request")
+        if isinstance(request, dict):
+            code = str(request.get("task_code"))
+    if code not in ("PT-003", "PT-010", "PT-025", "PT-026"):
+        return
+    version = await read_policy(db)
+    manifest["chat_policy"] = FrozenRoute(
+        code=code,
+        revision=version.revision,
+        route=version.policy.routes.get(code, default_route(code)),
+    ).model_dump(mode="json")
 
 
 async def policies_lock(db: AsyncSession, *, publish: bool = False) -> None:

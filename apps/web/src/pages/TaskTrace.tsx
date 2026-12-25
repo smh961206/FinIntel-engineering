@@ -164,6 +164,10 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
   const supplierAttempts = call.supplier_attempts ?? [];
   const usage = [
     call.input_tokens != null && "输入 " + String(call.input_tokens) + " Token",
+    call.request_profile,
+    call.thinking != null && (call.thinking ? "深度思考开启" : "深度思考关闭"),
+    call.cache_hit_input_tokens != null && `缓存命中 ${call.cache_hit_input_tokens} Token`,
+    call.cache_miss_input_tokens != null && `未命中 ${call.cache_miss_input_tokens} Token`,
     call.output_tokens != null && "输出 " + String(call.output_tokens) + " Token",
     call.audio_seconds != null && call.audio_seconds + " 秒音频",
     call.pages != null && String(call.pages) + " 页",
@@ -290,6 +294,18 @@ function FrozenPrompt({ prompt }: { prompt: ApiSchemas["TaskPrompt"] }) {
 function RunDetails({ run }: { run: ApiSchemas["TaskRun"] }) {
   return (
     <>
+      {run.policy_revision != null && (
+        <p>
+          策略 #{run.policy_revision} ·{" "}
+          {new Map([
+            ["chapter_page", "分章分页"],
+            ["chapter_merge", "中间归并"],
+            ["overview", "概览"],
+            ["detail", "详述"],
+          ]).get(run.request_profile ?? "") ?? run.scene}{" "}
+          · 深度思考{run.thinking ? "开启" : "关闭"}
+        </p>
+      )}
       <p className="truncate" title={run.model_versions.join("、") || "未记录"}>
         模型回执版本 {run.model_versions.join("、") || "未记录"}
       </p>

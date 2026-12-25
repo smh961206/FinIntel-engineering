@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi import FastAPI
-from live_fixture import create_live
+from live_fixture import chat_tariff, create_live
 from pydantic import SecretStr
 from sqlalchemy import select
 from test_asr_persistence import fixture
@@ -195,7 +195,7 @@ async def _local_noop(root: Path) -> None:
         transport=httpx.MockTransport(asr),
     )
     correction = DeepSeekCorrectionProvider(
-        SecretStr("fixture"), pilot, transport=httpx.MockTransport(chat)
+        SecretStr("fixture"), pilot, transport=httpx.MockTransport(chat), tariff=chat_tariff()
     )
     try:
         run_id = uuid4()
@@ -507,7 +507,7 @@ async def _scenario(
         price_version="correction-fixture",
         input_per_million="2",
         output_per_million="8",
-        auto_apply=True,
+        auto_apply=False,
     )
     audio_calls = []
     chat_calls = []
@@ -527,7 +527,11 @@ async def _scenario(
         body = json.loads(request.content)
         data = json.loads(body["messages"][-1]["content"].split("\n", 1)[1])
         if "boundary_refs" in data["payload"]:
-            refs = data["payload"]["boundary_refs"]
+            refs = [
+                item["boundary_ref"]
+                for item in data["payload"]["candidates"]
+                if item["required"] or item["kind"] == "terminal"
+            ]
             assert all(part["text"] == "融资融券" for part in data["payload"]["segments"])
             chat_calls.append("reading")
             return httpx.Response(
@@ -595,17 +599,38 @@ async def _scenario(
         transport=httpx.MockTransport(asr),
     )
     correction = DeepSeekCorrectionProvider(
-        SecretStr("fixture"), pilot, transport=httpx.MockTransport(chat)
+        SecretStr("fixture"), pilot, transport=httpx.MockTransport(chat), tariff=chat_tariff()
     )
     reading = (
         DeepSeekCorrectionProvider(
             SecretStr("fixture"),
             ReadingLayoutPilot.model_validate(pilot.model_dump(exclude={"auto_apply"})),
             transport=httpx.MockTransport(chat),
+            tariff=chat_tariff(),
         )
         if automatic
         else None
     )
+    from finintel.ai.scene_routing import default_route
+    from finintel.ai.service_policy import POLICY_KEY, read_policy
+
+    async with database.session_factory.begin() as db:
+        prior_policy = await read_policy(db)
+        policy = prior_policy.policy.model_copy(
+            update={
+                "routes": {
+                    **prior_policy.policy.routes,
+                    "PT-025": default_route("PT-025").model_copy(update={"auto_apply": True}),
+                }
+            }
+        )
+        row = await db.scalar(select(Setting).where(Setting.key == POLICY_KEY))
+        if row is None:
+            row = Setting(key=POLICY_KEY)
+            db.add(row)
+        row.value = prior_policy.model_copy(
+            update={"revision": prior_policy.revision + 1, "policy": policy}
+        ).model_dump(mode="json")
     try:
         run_id = uuid4()
         entries = {"terms": [{"term": "融资融券", "approved_aliases": ["融资容券"]}]}
@@ -674,7 +699,9 @@ async def _scenario(
             assert isinstance(reading.pilot, ReadingLayoutPilot)
             stages: dict[str, Page] = {}
 
-            async def collect(name: str, scan: Page, *, interval: float) -> None:
+            async def collect(
+                name: str, scan: Page, *, interval: float, wake: asyncio.Event | None = None
+            ) -> None:
                 stages[name] = scan
 
             async def stage_tasks(kind: str) -> list[Task]:
@@ -1105,6 +1132,13 @@ async def _scenario(
         assert len(chat_calls) == 1
         assert len(audio_calls) == 2
     finally:
+        async with database.session_factory.begin() as db:
+            row = await db.scalar(select(Setting).where(Setting.key == POLICY_KEY))
+            assert row
+            if prior_policy.revision:
+                row.value = prior_policy.model_dump(mode="json")
+            else:
+                await db.delete(row)
         if reading:
             await reading.close()
         await correction.close()

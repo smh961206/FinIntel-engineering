@@ -147,6 +147,7 @@ class Plan:
     base: UUID | None = None
     node: SummaryNode | None = None
     chapters: tuple[dict[str, Any], ...] = ()
+    leaf_chapters: tuple[dict[str, Any], ...] = ()
 
     source_runs: tuple[str, ...] = ()
     reproject: ReplayReport | None = None
@@ -477,6 +478,17 @@ class AnalysisHandler:
                 for task in records
             )
             summary_only = structured and self.pilot.session_id == "account" and not legacy_timeline
+            if (
+                not legacy_timeline
+                and "专题版 v1.3." in frozen.summary.task.body
+                and all(
+                    task.input_manifest["semantic_inputs"].get("summary_stage") for task in records
+                )
+            ):
+                from .summary_tasks import next_stage
+
+                first = replace(draft("PT-010", frozen.digest, 0, base), kind="live.summary")
+                return next_stage(first, frozen, base, records)
             pages = windows(frozen.coverage)
             jobs = [draft("PT-004", frozen.digest, i, base) for i in range(len(pages))]
             jobs.extend(
@@ -949,6 +961,10 @@ class AnalysisHandler:
         provider_confirmed = False
         try:
             plan = await resolve()
+            if plan.draft.semantic_inputs.get("summary_stage"):
+                from .summary_tasks import SummaryStage
+
+                return await SummaryStage(self, context, plan).execute()
             async with self.stack.runtime.database.session() as db:
                 task = (await context.runtime.get_task(context.claim.task_id)).task
                 approved = str(task.result_manifest.get("resend_ledger_id") or "")
@@ -1087,6 +1103,7 @@ class AnalysisHandler:
                         (result.reason or "").strip()[:200] or "分析未通过校验或费用待核对",
                         retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE
                         and not result.trace.cost_unknown,
+                        retry_after_seconds=result.retry_after_seconds,
                         side_effect_state=(
                             "unknown"
                             if result.trace.cost_unknown

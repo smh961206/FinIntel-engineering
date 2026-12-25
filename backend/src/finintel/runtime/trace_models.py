@@ -67,6 +67,10 @@ class TaskPromptSnapshot(BaseModel):
 
 class TaskCall(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    cache_hit_input_tokens: int | None = None
+    cache_miss_input_tokens: int | None = None
+    request_profile: str | None = None
+    thinking: bool | None = None
 
     id: UUID
     run_id: UUID
@@ -112,6 +116,9 @@ class TaskPrompt(BaseModel):
 
 class TaskRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    request_profile: str | None = None
+    thinking: bool | None = None
+    policy_revision: int | None = None
 
     id: UUID
     attempt_no: int

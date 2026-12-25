@@ -11,7 +11,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
-from live_fixture import create_live
+from live_fixture import chat_tariff, create_live
 from pydantic import SecretStr
 from sqlalchemy import select
 
@@ -147,7 +147,10 @@ async def _pipeline(real: bool, review: bool = False) -> None:
                 price_version="fixture",
             )
             chat = DeepSeekCorrectionProvider(
-                SecretStr("fixture"), pilot, transport=httpx.MockTransport(reply)
+                SecretStr("fixture"),
+                pilot,
+                transport=httpx.MockTransport(reply),
+                tariff=chat_tariff(),
             )
         worker, _ = await build_application_worker(
             database=db,

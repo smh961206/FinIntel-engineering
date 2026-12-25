@@ -41,6 +41,9 @@ export function routeErrors(route: Route): RouteErrors {
   return errors;
 }
 
-export function invalidRoute(route: Route) {
-  return Object.keys(routeErrors(route)).length > 0;
+export function invalidRoute(route: Route): boolean {
+  return (
+    Object.keys(routeErrors(route)).length > 0 ||
+    Object.values(route.profiles ?? {}).some(invalidRoute)
+  );
 }

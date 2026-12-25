@@ -450,6 +450,10 @@ class TaskRuntime:
         async with UnitOfWork(self.database.session_factory) as uow:
             if guard:
                 await guard(uow.session)
+            from finintel.ai.service_policy import freeze_task_route
+
+            manifest = draft.manifest()
+            await freeze_task_route(uow.session, manifest)
             task = Task(
                 id=draft.task_id or uuid.uuid4(),
                 kind=draft.kind,
@@ -458,7 +462,7 @@ class TaskRuntime:
                     TaskState.WAITING_DEPENDENCY.value if dependency_ids else TaskState.QUEUED.value
                 ),
                 idempotency_key=draft.idempotency_key(),
-                input_manifest=draft.manifest(),
+                input_manifest=manifest,
                 priority=draft.priority,
                 dispatch_generation=0 if dependency_ids else 1,
                 workflow_key=draft.workflow_key,

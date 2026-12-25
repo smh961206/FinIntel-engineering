@@ -82,6 +82,22 @@ function policy(route?: ApiSchemas["SceneRoute"]): ServicePolicy {
   };
 }
 
+it("自动校对默认关闭，开启时保留模型和评测", async () => {
+  const update = vi.fn<(next: ServicePolicy) => void>();
+  render(
+    <SceneRouteEditor
+      scene={scene("PT-025")}
+      data={data(true)}
+      policy={policy()}
+      update={update}
+    />,
+  );
+  const toggle = screen.getByRole("checkbox", { name: /自动校对/ });
+  expect(toggle).not.toBeChecked();
+  await userEvent.click(toggle);
+  expect(update.mock.calls[0]?.[0].routes?.["PT-025"]).toEqual({ ...defaults, auto_apply: true });
+});
+
 it("Pro 未接入时标明默认偏好不会生效，并允许改用 Flash", async () => {
   const user = userEvent.setup();
   const update = vi.fn<(next: ServicePolicy) => void>();
@@ -91,17 +107,21 @@ it("Pro 未接入时标明默认偏好不会生效，并允许改用 Flash", asy
   expect(model).toHaveValue("pro");
   expect(screen.getByRole("option", { name: "DeepSeek Pro（待接入）" })).toBeDisabled();
   expect(screen.getByRole("status")).toHaveTextContent(
-    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；自动任务实际使用 DeepSeek Flash。",
+    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；自动任务等待 Pro 可用。",
   );
   expect(model).toHaveAccessibleDescription(
-    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；自动任务实际使用 DeepSeek Flash。",
+    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；自动任务等待 Pro 可用。",
   );
 
   await user.selectOptions(model, "flash");
   expect(update).toHaveBeenCalledOnce();
   expect(update.mock.calls[0]?.[0].routes?.["PT-010"]).toMatchObject({
-    model: "flash",
-    upgrade_chars: 0,
+    profiles: {
+      chapter_page: { model: "flash", upgrade_chars: 0 },
+      detail: defaults,
+      overview: defaults,
+      chapter_merge: defaults,
+    },
   });
 });
 
@@ -122,7 +142,7 @@ it("规划场景仍可预设 Pro，不把尚未运行误报为回退", () => {
   expect(screen.queryByRole("status")).toBeNull();
 });
 
-it("Pro 未接入时说明自动升级也只能继续使用 Flash", () => {
+it("Pro 未接入时达到升级阈值须等待", () => {
   const upgraded = {
     ...defaults,
     model: "flash" as const,
@@ -140,7 +160,7 @@ it("Pro 未接入时说明自动升级也只能继续使用 Flash", () => {
 
   expect(screen.getByRole("option", { name: "DeepSeek Pro（待接入）" })).toBeDisabled();
   expect(screen.getByRole("status")).toHaveTextContent(
-    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；达到升级阈值时仍使用 DeepSeek Flash。",
+    "当前偏好为 DeepSeek Pro，但 Pro 尚未接入；达到升级阈值时等待 Pro 可用。",
   );
 });
 
@@ -152,7 +172,7 @@ it("总结输出上限可在设置页设到 DeepSeek 模型最大的 393216 Toke
   expect(input).toHaveAttribute("max", String(MAX_ROUTE_OUTPUT_TOKENS));
   fireEvent.change(input, { target: { value: "393216" } });
   expect(update.mock.calls.at(-1)?.[0].routes?.["PT-010"]).toMatchObject({
-    max_tokens: 393216,
+    profiles: { chapter_page: { max_tokens: 393216 } },
   });
   expect(screen.queryByRole("alert")).toBeNull();
 });

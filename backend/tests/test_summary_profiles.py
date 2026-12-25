@@ -1,0 +1,57 @@
+"""请求画像、冻结和 PT-010 阶段隔离，不访问外部服务。"""
+
+import asyncio
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+from pydantic import ValidationError
+
+from finintel.ai.scene_routing import FrozenRoute, SceneRoute, default_route
+from finintel.ai.service_policy import PolicyVersion, ServicePolicy, freeze_task_route
+from finintel.ai.summary_stages import stage_body
+
+
+def test_freeze_complete_profile_and_legacy_route() -> None:
+    legacy = default_route("PT-010")
+    assert legacy.resolve("detail") == legacy
+    fields = legacy.model_dump()
+    profiles = {
+        name: {**fields, "max_tokens": 3001 + i, "timeout_seconds": 123 + i}
+        for i, name in enumerate(("chapter_page", "chapter_merge", "overview", "detail"))
+    }
+    profiles["chapter_page"].update(
+        model="flash", thinking=False, upgrade_chars=10, comparisons={"f" * 64: "pro"}
+    )
+    route = SceneRoute.model_validate({**fields, "profiles": profiles})
+    db = AsyncMock()
+    db.scalar.return_value = PolicyVersion(
+        revision=7, published_at=None, policy=ServicePolicy(routes={"PT-010": route})
+    ).model_dump(mode="json")
+    manifest: dict[str, object] = {
+        "runtime_handler": "live.analysis",
+        "semantic_inputs": {"code": "PT-010"},
+    }
+    asyncio.run(freeze_task_route(db, manifest))
+    db.scalar.return_value = None
+    frozen = FrozenRoute.model_validate(manifest["chat_policy"])
+    assert frozen.revision == 7
+    for name, profile in profiles.items():
+        assert frozen.route.resolve(name).model_dump() == profile
+    assert frozen.route.resolve("chapter_page").choose(9) == "flash"
+    assert frozen.route.resolve("chapter_page").choose(10) == "pro"
+    with pytest.raises(ValidationError):
+        ServicePolicy(routes={"PT-025": route})
+    with pytest.raises(ValidationError):
+        SceneRoute.model_validate({**fields, "profiles": {"detail": fields}})
+    with pytest.raises(ValidationError):
+        ServicePolicy(routes={"PT-003": default_route("PT-025")})
+
+
+def test_overview_compiles_both_sections_only() -> None:
+    template = (Path(__file__).resolve().parents[2] / "prompts/tasks/pt-010.md").read_text()
+    overview = stage_body(template, "概览")
+    assert "结论｜短标题" in overview
+    assert "回应｜观众问题" in overview
+    assert "详述｜大主题" not in overview
+    assert "回应｜观众问题" not in stage_body(template, "详述")
