@@ -1,7 +1,14 @@
 version: '2.60'
 adr293_model_settings_20261225:
-  scope: M1-04、M1-06、M1-07、M3-01；新校对任务必经模型、四画像推荐页签和长场装箱。
-  status: mock_only
+  scope: M1-04、M1-06、M1-07、M3-01；新校对任务必经模型、四画像推荐页签、5000 锚点长场装箱。
+  status: deployed_pending_live_acceptance
+  deployment:
+    release: 22027361，已合入并推送 master，finintel-demo 快照 data/releases/profiles-22027361-20261225。
+    gate: 准备、逐服务更新前后、策略发布前后及最终复验均为只读检查；受保护对象和在途任务均为 0。仅申明辉 B 站 room_id 8877477、抖音 web_rid 15600057606 的直播监控在部分检查中被豁免，无豁免录制、录制运行或租约；Collector ee49f016c787、Scheduler、数据库和授权出口未替换。
+    services: 核验原 Compose 配置哈希后依次仅更新 batch-worker-1、batch-worker-2、worker、api、web，使用单服务 up -d --no-deps --no-build --pull never --wait --wait-timeout 100；九服务健康、更新实例重启数 0。
+    policy: 2026-12-25 Asia/Shanghai 通过 API 容器在同一事务锁内将 external_services.policy 由 r35 发布为 r36，写入策略历史与 external_services.policy_published 审计。PT-010 四画像均为 Flash、upgrade_chars=0：分章分页 16384 Token/120 秒、中间归并 8192/90 秒、概览 8192/120 秒且思考开、详述 16384/180 秒且思考开；无 adaptive_pages、split_detail 字段。PT-025 保持已发布路由且无 auto_apply。四个 Worker/API 均读回 r36，PT-010 提示词仍为 r22 published。本次未调用付费模型。
+    verification: API 与三个 Worker 各 280 个文件、Web 73 个文件 SHA-256 与快照一致；/api/v1/health 返回 ok，schema ok:m301_0002；Chrome 沙箱只读打开网关首页 HTTP 200、已渲染、无页面异常。策略历史共 31 条、最大 revision 36。
+    rollback: 无数据库迁移。需要回退时先通过录制保护门禁，再用 data/releases/profiles-22027361-20261225/rollback.json 逐服务恢复旧只读挂载；策略可通过版本管理回滚到 r35（r36 保留）。历史任务、费用、报告、提示词版本不回写。
   evidence:
     - docs/adr/ADR-293.md
     - backend/tests/test_transcript_summary_plan.py
@@ -15,8 +22,8 @@ adr293_model_settings_20261225:
       Web 目录 pnpm typecheck、lint、format:check、build 通过；pnpm test --maxWorkers=1 全量 47 文件 561 项通过。使用 Tailwind 与 shadcn 风格 Tabs 组件（键盘 roving focus、选中态阴影、窄屏隐藏图标），Chrome 沙箱五宽度提示词页浏览器检查通过。
     - >-
       prompt-input.schema.json 锚点上限由 500 扩到 5000，summary_tasks 的 MAX_PAGE_ANCHORS 与 fits 同为 5000。离线测试用 5000 锚点逐字稿跑装箱、详述分组和 PromptCompiler.compile，编译成功；5000 锚点得到 12 页、每页最多 439 个锚点，顺序和锚点不丢失。真实三份冻结输入分别 30、389、1083 个锚点；本轮再次离线编译校验（仅本地合成/冻结输入，不调用模型）。
-    - 已移除 adaptive_pages、split_detail 的前后端配置与 UI，旧快照读取时兼容丢弃；初次移除后相关单元、PG17、Web 全量回归全部通过。
-  pending: 本轮未部署、未发布新策略、未调用付费模型。生产仍为 ADR-292；新校对会增加模型调用，推荐参数待自然直播验证。
+    - 已移除 adaptive_pages、split_detail 的前后端配置与 UI，旧快照读取时兼容丢弃；初次移除后相关单元、PG17、Web 全量回归全部通过。隔离快照 UV_OFFLINE=1 make contracts 退出 0（291 ADR、生成 API 一致）。
+  pending: 已部署代码与策略 r36，尚未发起真实付费 A/B；自然直播的质量、费用与时延待验收。ASR 拼片、规则分段、纠错风险筛选仍待真实样本验证。
 adr294_usage_cost_20261225:
   scope: M1-06、M1-08、M0-05；UI-014、UI-037。调用记录移除预留，费用旁展示 Token 与音频时长，覆盖汇总、状态栏、任务、场景与评测。
   status: passed
