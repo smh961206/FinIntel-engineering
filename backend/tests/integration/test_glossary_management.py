@@ -63,7 +63,11 @@ async def _scenario() -> None:
             assert initial["id"] is None
             assert initial["terms"]
             assert set(initial["call_counts"]) == {item["term"] for item in initial["terms"]}
-            term = {"term": "测试术语", "cues": ["关联"], "approved_aliases": ["测试错词"]}
+            term: dict[str, object] = {
+                "term": "测试术语",
+                "cues": ["关联"],
+                "approved_aliases": ["测试错词"],
+            }
 
             async def create(
                 owner: str | None, base: str | None, terms: list[dict[str, object]], key: str
@@ -152,7 +156,11 @@ async def _scenario() -> None:
             assert (
                 await client.get("/glossary/versions", params={"creator_id": str(other_id)})
             ).json() == {"items": []}
-            personal = {"term": "专用术语", "cues": [], "approved_aliases": ["测试错词"]}
+            personal: dict[str, object] = {
+                "term": "专用术语",
+                "cues": [],
+                "approved_aliases": ["测试错词"],
+            }
             draft = await create(str(creator_id), None, [personal], str(uuid4()))
             assert draft.status_code == 200
             personal_id = draft.json()["id"]

@@ -84,7 +84,7 @@ def task_stage_expr(task: Any = Task) -> ColumnElement[str]:
     )
 
 
-def task_stage_clause(value: str, task: Any = Task) -> ColumnElement[bool]:
+def task_stage_clause(value: str, task: type[Task] = Task) -> ColumnElement[bool]:
     """单个业务类型条件。已知一一对应的原始 kind 仍直接比较列，便于使用索引。"""
     if value in _DERIVED_STAGES:
         return task_stage_expr(task) == value

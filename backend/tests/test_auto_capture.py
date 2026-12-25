@@ -1,6 +1,7 @@
 """双平台自动录制的开关、房间归属和媒体边界。"""
 
 import asyncio
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -34,6 +35,13 @@ from finintel.recording.douyin import (
 )
 from finintel.recording.preflight import PreflightBlocked
 from test_config import CONFIG_DIR, environment
+
+
+def stub_poll(poller: LivePoll, name: str, **kwargs: Any) -> AsyncMock:
+    """仅替换本测试实例已有的异步方法。"""
+    method = AsyncMock(spec=getattr(poller, name), **kwargs)
+    setattr(poller, name, method)
+    return method
 
 
 def test_auto_configuration(tmp_path: Path) -> None:
@@ -115,8 +123,8 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
     assert poller.period == 5.0
-    poller.current = AsyncMock()
-    poller._old_room = AsyncMock(return_value=False)
+    stub_poll(poller, "current")
+    old_room = stub_poll(poller, "_old_room", return_value=False)
     result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
     assert result.status == "LIVE"
     assert result.provider_room_id == "789"
@@ -147,7 +155,7 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
 
     # 已结束的旧房间即使 enter 仍返回 LIVE，也应走当前 UID/reflow。
     reader.douyin_enter = AsyncMock(return_value=payload)
-    poller._old_room.return_value = True
+    old_room.return_value = True
     reader.douyin_reflow.reset_mock()
     fallback = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
     assert fallback.source_kind == "reflow"
@@ -179,7 +187,7 @@ def test_due_accounts_poll_independently_with_bounded_concurrency(platform: Any)
         db.scalar = AsyncMock(return_value=None)
 
         @asynccontextmanager
-        async def session():
+        async def session() -> AsyncIterator[Mock]:
             yield db
 
         database = Mock()
@@ -190,12 +198,12 @@ def test_due_accounts_poll_independently_with_bounded_concurrency(platform: Any)
         async with asyncio.TaskGroup() as group:
             poller = LivePoll(database, Mock(), Mock(), platform, background=group)
 
-            async def probe(account):
+            async def probe(account: PlatformAccount) -> None:
                 index = accounts.index(account)
                 entered[index].set()
                 await release[index].wait()
 
-            poller._poll = AsyncMock(side_effect=probe)
+            stub_poll(poller, "_poll", side_effect=probe)
             await poller.tick()
             await asyncio.wait_for(entered[0].wait(), timeout=1)
             await asyncio.wait_for(entered[1].wait(), timeout=1)
@@ -230,7 +238,7 @@ def test_eof_recheck_uses_same_poll_gate_and_deduplicates(platform: Any, blocked
         db.scalar = AsyncMock(side_effect=[cursor, uuid4() if blocked else None])
 
         @asynccontextmanager
-        async def session():
+        async def session() -> AsyncIterator[Mock]:
             yield db
 
         database = Mock()
@@ -238,14 +246,14 @@ def test_eof_recheck_uses_same_poll_gate_and_deduplicates(platform: Any, blocked
         async with asyncio.TaskGroup() as group:
             poller = LivePoll(database, Mock(), Mock(), platform, background=group)
             poller.captures[session_id] = group.create_task(asyncio.sleep(0))
-            poller._poll = AsyncMock()
+            poll = stub_poll(poller, "_poll")
             await poller.recheck_capture(account, session_id, now)
             if blocked:
-                poller._poll.assert_not_awaited()
+                poll.assert_not_awaited()
             else:
-                poller._poll.assert_awaited_once_with(account)
+                poll.assert_awaited_once_with(account)
                 await poller.recheck_capture(account, session_id, now)
-                poller._poll.assert_awaited_once_with(account)
+                poll.assert_awaited_once_with(account)
 
     asyncio.run(exercise())
 
@@ -264,7 +272,7 @@ def test_eof_recheck_runs_when_monitor_is_unknown(platform: Any) -> None:
         db.scalar = AsyncMock(side_effect=[cursor, None])
 
         @asynccontextmanager
-        async def session():
+        async def session() -> AsyncIterator[Mock]:
             yield db
 
         database = Mock()
@@ -272,9 +280,9 @@ def test_eof_recheck_runs_when_monitor_is_unknown(platform: Any) -> None:
         async with asyncio.TaskGroup() as group:
             poller = LivePoll(database, Mock(), Mock(), platform, background=group)
             poller.captures[session_id] = group.create_task(asyncio.sleep(0))
-            poller._poll = AsyncMock()
+            poll = stub_poll(poller, "_poll")
             await poller.recheck_capture(account, session_id, now)
-            poller._poll.assert_awaited_once_with(account)
+            poll.assert_awaited_once_with(account)
 
     asyncio.run(exercise())
 
@@ -293,7 +301,7 @@ def test_eof_recheck_is_not_blocked_by_probe_before_this_eof(platform: Any) -> N
         db.scalar = AsyncMock(side_effect=[cursor, None, cursor, None])
 
         @asynccontextmanager
-        async def session():
+        async def session() -> AsyncIterator[Mock]:
             yield db
 
         database = Mock()
@@ -301,10 +309,10 @@ def test_eof_recheck_is_not_blocked_by_probe_before_this_eof(platform: Any) -> N
         async with asyncio.TaskGroup() as group:
             poller = LivePoll(database, Mock(), Mock(), platform, background=group)
             poller.captures[session_id] = group.create_task(asyncio.sleep(0))
-            poller._poll = AsyncMock()
+            poll = stub_poll(poller, "_poll")
             poller.capture_rechecks[session_id] = eof - timedelta(seconds=1)
             await poller.recheck_capture(account, session_id, eof)
-            poller._poll.assert_awaited_once_with(account)
+            poll.assert_awaited_once_with(account)
 
     asyncio.run(exercise())
 
@@ -341,7 +349,7 @@ def test_bilibili_monitor_hands_verified_response_to_same_capture_in_memory() ->
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "bilibili")
-    poller.current = AsyncMock()
+    stub_poll(poller, "current")
     result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
 
     assert result.status == "LIVE"
@@ -420,7 +428,7 @@ def test_bilibili_monitor_uses_independent_room_probe_only_for_slow_or_temporary
         sessions = Mock()
         sessions.request = AsyncMock(side_effect=request)
         poller = LivePoll(Mock(), sessions, reader, "bilibili")
-        poller.current = AsyncMock()
+        stub_poll(poller, "current")
         with (
             patch("finintel.collection.live_poll.BILIBILI_DISCOVERY_HEDGE", 0.001),
             patch("finintel.collection.live_poll.LIVE_PROBE_TIMEOUT", 0.03),
@@ -502,7 +510,7 @@ def test_bilibili_optional_title_lookup_never_delays_first_capture() -> None:
     context.__aexit__ = AsyncMock(return_value=False)
     db.session.return_value = context
     poller = LivePoll(db, sessions, reader, "bilibili")
-    poller.current = AsyncMock()
+    stub_poll(poller, "current")
     lease = Mock(spec=SessionLease)
 
     # 首次发现只依赖已经取得的官方状态，立即把 LIVE 响应交给建场和录制。
@@ -582,8 +590,8 @@ def test_douyin_verified_enter_discovers_live_before_uid_status(
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
-    poller._old_room = AsyncMock(return_value=False)
+    stub_poll(poller, "current")
+    stub_poll(poller, "_old_room", return_value=False)
 
     with caplog.at_level("WARNING"):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
@@ -614,6 +622,7 @@ def test_slow_enter_does_not_delay_independent_uid_and_new_room_discovery() -> N
         nonlocal cancelled
         try:
             await asyncio.Event().wait()
+            raise AssertionError("慢请求应被取消")
         finally:
             cancelled = True
 
@@ -639,13 +648,15 @@ def test_slow_enter_does_not_delay_independent_uid_and_new_room_discovery() -> N
     )
     sessions = Mock()
 
-    async def request(platform, lease, operation, *, guard=None):
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
         return await operation(b"fixture")
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
-    poller._old_room = AsyncMock(return_value=False)
+    stub_poll(poller, "current")
+    stub_poll(poller, "_old_room", return_value=False)
     with patch("finintel.collection.live_poll.DOUYIN_DISCOVERY_HEDGE", 0.01):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
     assert result.status == "LIVE"
@@ -695,7 +706,7 @@ def test_douyin_unconfirmed_offline_keeps_probe_failure_and_logs_transition_once
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
+    stub_poll(poller, "current")
 
     with caplog.at_level("WARNING"):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
@@ -750,7 +761,7 @@ def test_tracked_douyin_offline_requires_independent_room_evidence(
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
+    stub_poll(poller, "current")
     poller.confirmed[account.id] = (7, "789")
     result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
     assert result.status == expected
@@ -792,8 +803,8 @@ def test_douyin_enter_room_status_independent_of_media_candidates(
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
-    poller._old_room = AsyncMock(return_value=False)
+    stub_poll(poller, "current")
+    stub_poll(poller, "_old_room", return_value=False)
     result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
     assert result.status == expected
     if status == 2:
@@ -896,7 +907,7 @@ def test_douyin_live_status_and_enter_room_conflict_falls_back(
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
+    stub_poll(poller, "current")
     poller.confirmed[account.id] = (account.room_binding_revision, "555")
 
     with caplog.at_level("WARNING"):
@@ -977,7 +988,7 @@ def test_douyin_fast_enter_failure_falls_back_once_without_leaking_error(
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
+    stub_poll(poller, "current")
 
     with caplog.at_level("WARNING"):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
@@ -1044,7 +1055,7 @@ def test_douyin_fast_enter_propagates_rate_limit_and_verification(
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
+    stub_poll(poller, "current")
     sleeper = AsyncMock()
 
     with (
@@ -1405,7 +1416,7 @@ def test_same_platform_parallel() -> None:
             poller = LivePoll(
                 Mock(), sessions, Mock(), "bilibili", background=group, on_live=callback
             )
-            poller._hot_retry_delay = AsyncMock(return_value=None)
+            stub_poll(poller, "_hot_retry_delay", return_value=None)
             from unittest.mock import patch
 
             with (
@@ -1533,11 +1544,11 @@ def test_capture_task_stays_hot_after_transient_failure_and_rechecks() -> None:
         session = uuid4()
         callback = AsyncMock()
         poller = LivePoll(Mock(), Mock(), Mock(), "douyin", on_live=callback)
-        poller._hot_retry_delay = AsyncMock(side_effect=[0, None])
-        poller.poll = AsyncMock(return_value=(account, lease, session))
+        stub_poll(poller, "_hot_retry_delay", side_effect=[0, None])
+        poll = stub_poll(poller, "poll", return_value=(account, lease, session))
         await poller._capture(account, lease, session)
         assert callback.await_count == 2
-        poller.poll.assert_awaited_once_with(account)
+        poll.assert_awaited_once_with(account)
 
     asyncio.run(exercise())
 
@@ -1568,8 +1579,8 @@ def test_verified_monitor_reflow_is_primed_for_same_capture_only() -> None:
         poller = LivePoll(Mock(), Mock(), Mock(), "douyin", on_live=Capture())
         account, lease = Mock(spec=PlatformAccount), Mock(spec=SessionLease)
         poller.capture_hints[first] = (datetime.now(UTC), "enter", payload)
-        poller._hot_retry_delay = AsyncMock(side_effect=[0, None])
-        poller.poll = AsyncMock(return_value=(account, lease, first))
+        stub_poll(poller, "_hot_retry_delay", side_effect=[0, None])
+        stub_poll(poller, "poll", return_value=(account, lease, first))
         await poller._capture(account, lease, first)
         primed.assert_called_once_with(first, payload, "enter")
         assert first not in poller.capture_hints
@@ -1611,7 +1622,9 @@ def test_retry_is_bound_to_original_authorization_without_elapsed_cutoff() -> No
     assert later.attempt == 2
     assert later.since == start
     run.process_info["reconnect_attempt"] = 3
-    assert automatic_retry(run, "one", now + timedelta(hours=2)).attempt == 4
+    fourth = automatic_retry(run, "one", now + timedelta(hours=2))
+    assert fourth is not None
+    assert fourth.attempt == 4
     original = dict(run.process_info)
     for change in (
         {"manual_stop": True},
@@ -1746,23 +1759,17 @@ def test_admitted_resume_is_not_expired_again_during_preflight() -> None:
         last_success_at=now,
     )
 
-    class Session:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def scalar(self, _statement):
-            return cursor
+    @asynccontextmanager
+    async def session() -> AsyncIterator[AsyncMock]:
+        yield AsyncMock(scalar=AsyncMock(return_value=cursor))
 
     trial = object.__new__(BiliTrial)
-    trial.db = SimpleNamespace(session=lambda: Session())
+    trial.db = Mock(session=session)
     trial.provider_room_id = "provider"
     trial.scope = session_id
-    trial.resume = SimpleNamespace(observed_after=now - timedelta(minutes=7))
+    trial.resume = Mock(observed_after=now - timedelta(minutes=7))
     trial.disconnected_at = now - timedelta(minutes=6)
-    binding = SimpleNamespace(account_id=account_id, revision=7)
+    binding = Mock(account_id=account_id, revision=7)
     assert asyncio.run(trial._live(binding)) is True
 
 
@@ -1843,10 +1850,14 @@ def test_reconnect_counts_consecutive_faults_only_for_both_active_policies() -> 
         assert retry.attempt == 1
         assert retry.anchor == run.id
     run.process_info["gaps"].append({"end_ms": 900_001})
-    assert automatic_retry(run, "fixture", now).attempt == 4
+    retry = automatic_retry(run, "fixture", now)
+    assert retry is not None
+    assert retry.attempt == 4
     run.process_info["gaps"] = []
     run.process_info["last_end_ms"] -= 1
-    assert automatic_retry(run, "fixture", now).attempt == 4
+    retry = automatic_retry(run, "fixture", now)
+    assert retry is not None
+    assert retry.attempt == 4
     run.process_info["reconnect_attempt"] = 1
     retry = automatic_retry(run, "fixture", now)
     assert retry
@@ -2019,7 +2030,7 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
     ):
         run.process_info = {**mixed, **change}
         assert automatic_retry(run, "fixture", now) is None
-    for change in (
+    for terminal_change in (
         {"douyin_enter_failure": None},
         {"douyin_enter_failure": "ENTER_INVALID"},
         {"douyin_enter_failure": "ENTER_REJECTED"},
@@ -2034,7 +2045,7 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
         {"reconnect_attempt": -1},
         {"last_end_ms": 2000},
     ):
-        run.process_info = {**base, **change}
+        run.process_info = {**base, **terminal_change}
         assert automatic_retry(run, "fixture", now) is None
 
 

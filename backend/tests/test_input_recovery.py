@@ -322,7 +322,9 @@ def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path, part_byte
     assert result.videos[-1].end_ms == initial[-1].end_ms
     assert result.videos[-1].path.name == "recovered-tail-000001.mkv"
     assert (folder / initial[0].name).read_bytes() == old
-    assert manifest["raw_recovery"]["videos"] == [asdict(videos[-1])]
+    recovery = manifest["raw_recovery"]
+    assert isinstance(recovery, dict)
+    assert recovery["videos"] == [asdict(videos[-1])]
     # 提交失败或接管重放时，同一原始输入不得生成冲突文件或覆盖旧片。
     _, repeated, _ = recover_input(
         folder, ticket, session, 0, index, evidence, RollingPolicy(reserve_bytes=0), ()

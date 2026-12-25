@@ -1,10 +1,11 @@
 import asyncio
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Dialect
 
 from finintel.config.models import AnalysisPilot
 from finintel.timeline.analysis import AnalysisHandler
@@ -66,7 +67,7 @@ def test_summary_task_query_excludes_final_timeline_and_prefers_active_work() ->
     active = (uuid4(), "RUNNING", None)
 
     class Result:
-        def first(self):
+        def first(self) -> tuple[UUID, str, None]:
             return active
 
     db = AsyncMock()
@@ -75,9 +76,8 @@ def test_summary_task_query_excludes_final_timeline_and_prefers_active_work() ->
     assert asyncio.run(_summary_task(db, uuid4())) == active
     assert db.execute.await_count == 1
     statement = db.execute.await_args.args[0]
-    sql = str(
-        statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
-    )
+    dialect: type[Dialect] = postgresql.dialect
+    sql = str(statement.compile(dialect=dialect(), compile_kwargs={"literal_binds": True}))
     assert "live.summary" in sql
     assert "!= 'PT-004'" in sql
     assert "tasks.state IN" in sql
@@ -85,21 +85,24 @@ def test_summary_task_query_excludes_final_timeline_and_prefers_active_work() ->
 
 def test_final_plan_treats_unavailable_transcript_as_terminal_input_gap() -> None:
     session = uuid4()
+    stack = MagicMock()
     handler = AnalysisHandler(
-        MagicMock(),
+        stack,
         AnalysisPilot(session_id=session, limit_cny=Decimal("1"), max_calls=10),
     )
-    handler.allowed = AsyncMock(return_value=uuid4())
-    handler.report_snapshots = AsyncMock(return_value=(MagicMock(), MagicMock()))
     context = MagicMock()
     db = MagicMock()
     db.scalar = AsyncMock(return_value="CLOSED")
     context.__aenter__ = AsyncMock(return_value=db)
     context.__aexit__ = AsyncMock(return_value=False)
-    handler.stack.runtime.database.session.return_value = context
+    stack.runtime.database.session.return_value = context
 
-    with patch(
-        "finintel.timeline.analysis.freeze_report",
-        AsyncMock(side_effect=TranscriptUnavailable("缺少可信逐字稿")),
+    with (
+        patch.object(handler, "allowed", return_value=uuid4()),
+        patch.object(handler, "report_snapshots", return_value=(MagicMock(), MagicMock())),
+        patch(
+            "finintel.timeline.analysis.freeze_report",
+            AsyncMock(side_effect=TranscriptUnavailable("缺少可信逐字稿")),
+        ),
     ):
         assert asyncio.run(handler.plan(live=False)) is None

@@ -2,6 +2,7 @@
 
 import asyncio
 import subprocess
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -82,7 +83,7 @@ def test_restarts_online_after_published_video_and_ts_prefix(
         children = []
         spawn = asyncio.create_subprocess_exec
 
-        async def tracked(*args, **kwargs):
+        async def tracked(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
             child = await spawn(*args, **kwargs)
             children.append(child)
             return child
@@ -90,7 +91,7 @@ def test_restarts_online_after_published_video_and_ts_prefix(
         monkeypatch.setattr(asyncio, "create_subprocess_exec", tracked)
         old: dict[str, bytes] = {}
 
-        async def chunks():
+        async def chunks() -> AsyncIterator[bytes]:
             boundary = len(source) * 3 // 4
             yield source[:boundary]
             await asyncio.wait_for(store.prefix.wait(), timeout=20)

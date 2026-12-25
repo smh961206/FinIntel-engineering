@@ -1,25 +1,49 @@
-from types import SimpleNamespace
+from datetime import UTC, datetime
+from itertools import pairwise
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
+from finintel.timeline.coverage import Coverage, Line, Missing, summarize
 from finintel.timeline.final_coalesce import coalesce_final_timeline, final_timeline_entries
 
 
-def _coverage(spans: list[tuple[int, int]], gaps: tuple[tuple[int, int], ...] = ()):
+def _coverage(
+    spans: list[tuple[int, int]], gaps: tuple[tuple[int, int], ...] = ()
+) -> tuple[Coverage, list[Line]]:
     lines = [
-        SimpleNamespace(
+        Line(
             anchor_id=anchor,
+            raw_version_id=uuid4(),
+            corrected_version_id=uuid4(),
+            raw_text="样本",
+            text="样本",
+            precision="SEGMENT",
             start_ms=start,
             end_ms=end,
         )
         for anchor, (start, end) in ((uuid4(), span) for span in spans)
     ]
-    missing = tuple(SimpleNamespace(start_ms=start, end_ms=end) for start, end in gaps)
-    return SimpleNamespace(lines=tuple(lines), gaps=missing), lines
+    missing = [
+        Missing(start_ms=start, end_ms=end, reason="断流", precision="SEGMENT")
+        for start, end in gaps
+    ]
+    now = datetime.now(UTC)
+    return summarize(
+        session_id=uuid4(),
+        content_id=uuid4(),
+        ended_at=now,
+        sealed_at=now,
+        extent=spans[-1][1],
+        audio=[(0, spans[-1][1])],
+        silent=[(a, b) for (_, a), (b, _) in pairwise(spans) if a < b and (a, b) not in gaps],
+        lines=lines,
+        gaps=missing,
+    ), lines
 
 
-def _entry(line, heading: str):
+def _entry(line: Line, heading: str) -> dict[str, Any]:
     return {
         "heading": heading,
         "summary": f"{heading}摘要",

@@ -3,6 +3,7 @@ import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -211,7 +212,7 @@ def test_every_prompt_scene_reads_published_model_settings(
     code: str,
     base_role: str,
     handler: str,
-    model: str,
+    model: Literal["flash", "pro"],
     thinking: bool,
     max_tokens: int,
     timeout: int,
@@ -308,6 +309,7 @@ def test_every_prompt_scene_reads_published_model_settings(
             await runtime.run(request, claim, frozen_snapshot=snapshot(code))
 
         limits = captured["limits"]
+        assert isinstance(limits, AgentLimits)
         assert limits.max_output_tokens == max_tokens
         assert limits.deadline_seconds == timeout
         assert limits.max_total_tokens == max(40000, 2 * (12000 + max_tokens))

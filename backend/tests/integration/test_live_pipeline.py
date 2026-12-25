@@ -64,6 +64,7 @@ from finintel.runtime.config import load_runtime_config
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.service import TaskView
 from finintel.runtime.task_trace import read_task_trace
+from finintel.runtime.trace_models import TaskCall
 from finintel.timeline import Batch, freeze_inputs, timeline_draft
 from finintel.transcription.correction import Correction, correction_draft
 from finintel.transcription.pilot import resolve_correction_live, resolve_next_live
@@ -468,7 +469,7 @@ async def _real_asr_pipeline(
                 call
                 for trace in traces
                 for call in trace.items
-                if getattr(call, "supplier_attempts", ())
+                if isinstance(call, TaskCall) and call.supplier_attempts
             ]
             assert len(recovered) == 1
             call = recovered[0]

@@ -1,5 +1,6 @@
 """失败增量只生成本地原文摘录，不再次调用模型。"""
 
+from collections.abc import Sequence
 from dataclasses import replace
 from uuid import UUID
 
@@ -11,7 +12,7 @@ from finintel.runtime.service import TaskDraft, TaskRuntime
 
 
 def excerpt_bills_ready(
-    rows: list[tuple[str, str | None, str, int, str]], *, publication: bool
+    rows: Sequence[tuple[str, str | None, str, int, str]], *, publication: bool
 ) -> bool:
     """已结算且有账单，或分析失败后费用未知，都可以本地摘录。发布失败仍须校验通过。"""
     if not rows or any(code != "PT-003" for _, _, _, _, code in rows):

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from collections.abc import Iterable
 from uuid import uuid4
 
 import pytest
@@ -18,6 +19,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.task_trace import _relations
+from finintel.runtime.trace_models import TaskRelation
 
 pytestmark = [
     pytest.mark.integration,
@@ -231,35 +233,39 @@ async def _run_relations() -> None:
             local_noop.result_manifest = {"result_version_ids": [str(noop)]}
             await db.flush()
 
-            correction_links = (await _relations(db, correction.id, 10, None)).items
+            correction_links = _links((await _relations(db, correction.id, 10, None)).items)
             assert {(item.id, item.relation, item.business_role) for item in correction_links} == {
                 (asr.id, "upstream", "source_transcript"),
                 (reading.id, "downstream", "reading_layout"),
                 (calibrated_reading.id, "downstream", "reading_layout"),
             }
-            asr_links = (await _relations(db, asr.id, 10, None)).items
+            asr_links = _links((await _relations(db, asr.id, 10, None)).items)
             assert {(item.id, item.business_role) for item in asr_links} == {
                 (correction.id, "correction"),
                 (local_noop.id, "correction"),
             }
-            reading_links = (await _relations(db, reading.id, 10, None)).items
+            reading_links = _links((await _relations(db, reading.id, 10, None)).items)
             assert {(item.id, item.business_role) for item in reading_links} == {
                 (correction.id, "source_corrections"),
                 (local_noop.id, "source_corrections"),
             }
-            noop_links = (await _relations(db, local_noop.id, 10, None)).items
+            noop_links = _links((await _relations(db, local_noop.id, 10, None)).items)
             assert {(item.id, item.relation, item.business_role) for item in noop_links} == {
                 (asr.id, "upstream", "source_transcript"),
                 (reading.id, "downstream", "reading_layout"),
                 (calibrated_reading.id, "downstream", "reading_layout"),
             }
-            calibrated_links = (await _relations(db, calibrated_reading.id, 10, None)).items
+            calibrated_links = _links((await _relations(db, calibrated_reading.id, 10, None)).items)
             assert {(item.id, item.relation, item.business_role) for item in calibrated_links} == {
                 (correction.id, "upstream", "source_corrections"),
                 (local_noop.id, "upstream", "source_corrections"),
             }
     finally:
         await database.dispose()
+
+
+def _links(items: Iterable[object]) -> list[TaskRelation]:
+    return [TaskRelation.model_validate(item) for item in items]
 
 
 def test_summary_relations_follow_frozen_group_and_source_runs() -> None:
@@ -327,13 +333,13 @@ async def _run_summary_relations() -> None:
             publisher.result_manifest = {"source_runs": [str(run.id)]}
             await db.flush()
 
-            leaf_links = (await _relations(db, leaf.id, 20, None)).items
+            leaf_links = _links((await _relations(db, leaf.id, 20, None)).items)
             assert {(item.id, item.relation) for item in leaf_links} == {
                 (sibling.id, "related"),
                 (publisher.id, "related"),
                 (publisher.id, "downstream"),
             }
-            publisher_links = (await _relations(db, publisher.id, 20, None)).items
+            publisher_links = _links((await _relations(db, publisher.id, 20, None)).items)
             assert {(item.id, item.relation) for item in publisher_links} == {
                 (leaf.id, "related"),
                 (sibling.id, "related"),

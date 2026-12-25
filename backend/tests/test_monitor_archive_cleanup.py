@@ -2,6 +2,7 @@ import asyncio
 from uuid import uuid4
 
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Dialect
 
 from finintel.collection.accounts import archive_account
 from finintel.db.models import PlatformAccount
@@ -37,9 +38,10 @@ def test_archiving_account_removes_all_its_current_monitor_cursors() -> None:
     assert account.publication_enabled is False
     assert account.room_binding_revision == 5
     assert len(database.statements) == 1
+    dialect: type[Dialect] = postgresql.dialect
     sql = str(
         database.statements[0].compile(  # type: ignore[attr-defined]
-            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+            dialect=dialect(), compile_kwargs={"literal_binds": True}
         )
     )
     assert sql.startswith("DELETE FROM finintel.monitor_cursors")

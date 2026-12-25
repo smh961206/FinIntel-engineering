@@ -72,7 +72,9 @@ def test_ffmpeg_direct_and_guarded_flv_preserve_both_tracks(platform: Platform) 
                 _stream_hashes, f"http://127.0.0.1:{port}/live.flv?fixture=1"
             )
 
-            async def fixture_connection(*_args):
+            async def fixture_connection(
+                *_args: object,
+            ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
                 return await asyncio.open_connection("127.0.0.1", port)
 
             # 只替换底层连接，保留完整 HTTP 请求、FLV 读取和私有出口协议。

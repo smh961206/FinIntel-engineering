@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -59,7 +60,7 @@ def test_replay_rejects_wrong_phase() -> None:
 
 def test_summary_review_rejects_evidence_or_non_creator_kind() -> None:
     sample = envelope(payload={"edition": "详述", "timeline": []})
-    valid = {
+    valid: dict[str, Any] = {
         "title": "阅读与创作",
         "brief": "谈及读书",
         "brief_evidence_refs": [],

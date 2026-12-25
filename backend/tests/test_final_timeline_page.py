@@ -1,6 +1,7 @@
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -54,7 +55,7 @@ def line(start: int, end: int, text: str) -> Line:
     )
 
 
-def check(output: dict[str, object], env: PromptEnvelope) -> None:
+def check(output: dict[str, Any], env: PromptEnvelope) -> None:
     OutputValidator(AIResources(ROOT), ToolRegistry(AIResources(ROOT))).semantic(
         "PT-004",
         output,

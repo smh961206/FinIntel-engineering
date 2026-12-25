@@ -3,6 +3,7 @@
 import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
+from uuid import UUID
 
 from sqlalchemy import Select, select
 from sqlalchemy.dialects import postgresql
@@ -59,12 +60,12 @@ def test_task_search_maps_localized_kind_platform_state_and_short_id() -> None:
     assert task_search_filter("  ") is None
 
 
-def test_task_search_distinguishes_final_timeline_and_summary_by_prompt_input() -> None:
+def test_task_search_no_longer_exposes_retired_final_timeline_stage() -> None:
     clause = task_search_filter("最终时间轴")
     assert clause is not None
     sql = postgres(select(Task).where(clause))
-    assert "'PT-004'" in sql
-    assert "'live.final_timeline'" in sql
+    assert "'PT-004'" not in sql
+    assert "'live.final_timeline'" not in sql
     summary = task_search_filter("下播整场总结")
     assert summary is not None
     assert "'live.summary'" in postgres(select(Task).where(summary))
@@ -142,7 +143,7 @@ def test_task_list_filters_by_session_sequence() -> None:
         result.scalars.return_value.all.return_value = []
         uow.session.execute = AsyncMock(return_value=result)
         uow.commit = AsyncMock()
-        session_id = "00000000-0000-4000-8000-000000000222"
+        session_id = UUID("00000000-0000-4000-8000-000000000222")
         assert asyncio.run(
             runtime.list_tasks(live_session_id=session_id, sequence=12, limit=25)
         ) == ([], None, 0)

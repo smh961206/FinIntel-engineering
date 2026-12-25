@@ -155,8 +155,11 @@ def test_maintenance_pairs_only_active_scanners(with_seed: bool) -> None:
         correction = CorrectionPilot(session_id=session, limit_cny=Decimal(1), max_calls=1)
         scanned = asyncio.Event()
 
-        async def once(name: str, scan: maintenance.Page, *, interval: float) -> None:
+        async def once(
+            name: str, scan: maintenance.Page, *, interval: float, wake: asyncio.Event | None = None
+        ) -> None:
             if name == "reading-layout":
+                assert wake is None
                 await scan(None)
                 scanned.set()
 

@@ -200,10 +200,10 @@ async def scenario() -> None:
                 )
             )
             assert sorted([first.status_code, second.status_code]) == [200, 409]
-            legacy = await service.save_draft(
+            legacy_draft = await service.save_draft(
                 code="PT-025", body="旧接口草稿", change_reason="兼容旧调用"
             )
-            assert legacy.id != draft["id"]
+            assert legacy_draft.id != draft["id"]
             assert (await client.get(f"/prompt-versions/{draft['id']}")).json() == draft
             assert (await service.published_snapshot("PT-025")).task.id == initial.task.id
 

@@ -208,7 +208,7 @@ def test_duplicate_source_timestamps_preserve_raw_and_publish_full_recording(
             }
 
         expected = hashes(folder / "capture-input.flv")
-        output = {"audio": [], "video": []}
+        output: dict[str, list[str]] = {"audio": [], "video": []}
         for video in videos:
             for track, values in hashes(folder / video.name).items():
                 output[track].extend(values)

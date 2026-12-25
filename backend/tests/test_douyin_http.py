@@ -46,7 +46,7 @@ class H2Peer(httpcore.AsyncNetworkStream):
         assert self.tls
         for event in self.connection.receive_data(buffer):
             if isinstance(event, RequestReceived):
-                self.request = dict(event.headers)
+                self.request = {str(name): str(value) for name, value in event.headers}
                 self.connection.send_headers(
                     event.stream_id, [(":status", "200"), ("content-type", "application/json")]
                 )
@@ -78,6 +78,7 @@ def test_signed_read_negotiates_http2_and_keeps_original_host_on_numeric_connect
                 1024,
             )
         assert result == (200, [(b"content-type", b"application/json")], b"{}")
+        assert connect.await_args is not None
         assert connect.await_args.args == ("1.1.1.1", 443)
         assert peer.request[":authority"] == "live.douyin.com"
         assert peer.request[":path"] == "/webcast/room/web/enter/?msToken=&a_bogus=fixture"

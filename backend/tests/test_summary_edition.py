@@ -3,6 +3,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -63,8 +64,8 @@ def edition_draft() -> TaskDraft:
     )
 
 
-def edition_frozen() -> SimpleNamespace:
-    return SimpleNamespace(
+def edition_frozen() -> Mock:
+    return Mock(
         coverage=SimpleNamespace(lines=()),
         summary=SimpleNamespace(
             task=SimpleNamespace(body="专题版 v1.2", variables={}),

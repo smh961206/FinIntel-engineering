@@ -219,10 +219,11 @@ def test_reflow_business_rejection_falls_back_immediately_without_retry() -> Non
     async def check() -> None:
         # 真实开播传播期间业务拒绝常见。只请求一次并立即交回调用方回退页面；
         # 挑战及其他固定失败同样只请求一次。
-        for payload, reason in (
+        cases: tuple[tuple[dict[str, object], str], ...] = (
             ({"status_code": 5}, "business"),
             ({"status_code": 0, "verify_required": True}, "challenge"),
-        ):
+        )
+        for payload, reason in cases:
             calls = 0
 
             async def reject(
@@ -342,7 +343,7 @@ def test_transport_and_signature_failures_never_expose_inputs(
             await direct.enter("220", STATE)
         for bad in ("too-short", "X" * 79 + "\n", "X" * 79 + "&" + "Y" * 79):
             bad_direct = DouyinDirect(
-                Path("/private/tmp/egress.sock"), signer=lambda _q, _u, v=bad: v, send=failed
+                Path("/private/tmp/egress.sock"), signer=Mock(return_value=bad), send=failed
             )
             with pytest.raises(DirectFallback, match=r"^signature$"):
                 await bad_direct.enter("220", STATE)
@@ -367,7 +368,9 @@ def test_invalid_state_and_non_json_response_are_not_treated_as_offline() -> Non
     asyncio.run(check())
 
 
-def test_browser_adapter_prefers_direct_then_falls_back_on_rejection_or_schema() -> None:
+def test_browser_adapter_prefers_direct_then_falls_back_on_rejection_or_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def check() -> None:
         reply = [response({"status_code": 0, "data": [{"user_live": []}]})]
 
@@ -386,20 +389,22 @@ def test_browser_adapter_prefers_direct_then_falls_back_on_rejection_or_schema()
             intercept=Path("/private/tmp/egress.sock"),
             douyin_direct=direct,
         )
-        adapter.douyin.read = AsyncMock(return_value={"browser": "status"})
-        adapter._get = AsyncMock(return_value={"browser": "status"})
+        read = AsyncMock(return_value={"browser": "status"})
+        get = AsyncMock(return_value={"browser": "status"})
+        monkeypatch.setattr(adapter.douyin, "read", read)
+        monkeypatch.setattr(adapter, "_get", get)
         assert (await adapter.douyin_status("123", STATE))["status_code"] == 0
-        adapter.douyin.read.assert_not_awaited()
+        read.assert_not_awaited()
 
         reply[0] = response({"status_code": 0, "data": {"unexpected": True}})
         assert await adapter.douyin_status("123", STATE) == {"browser": "status"}
-        adapter._get.assert_awaited_once()
-        adapter._get.reset_mock()
+        get.assert_awaited_once()
+        get.reset_mock()
 
         reply[0] = response({"status_code": 0, "data": {"data": [{"status": 4}]}})
-        adapter.douyin.read.reset_mock()
+        read.reset_mock()
         assert (await adapter.douyin_enter("220", STATE))["status_code"] == 0
-        adapter.douyin.read.assert_not_awaited()
+        read.assert_not_awaited()
 
         reply[0] = response(
             {
@@ -414,21 +419,22 @@ def test_browser_adapter_prefers_direct_then_falls_back_on_rejection_or_schema()
             }
         )
         assert (await adapter.douyin_reflow("55", "sec-target", STATE))["status_code"] == 0
-        adapter._get.assert_not_awaited()
+        get.assert_not_awaited()
 
         reply[0] = (
             {"content-type": "application/json", DIRECT_STATUS_HEADER: "403"},
             b"{}",
         )
-        adapter._get.return_value = {"browser": "reflow"}
+        get.return_value = {"browser": "reflow"}
         assert await adapter.douyin_reflow("55", "sec-target", STATE) == {"browser": "reflow"}
-        adapter._get.assert_awaited_once()
+        get.assert_awaited_once()
 
     asyncio.run(check())
 
 
 def test_browser_adapter_logs_only_fixed_reason_when_fallback_also_fails(
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def check() -> None:
         async def rejected(_: Request) -> tuple[dict[str, str], bytes]:
@@ -443,7 +449,9 @@ def test_browser_adapter_logs_only_fixed_reason_when_fallback_also_fails(
             intercept=Path("/private/tmp/egress.sock"),
             douyin_direct=direct,
         )
-        adapter.douyin.read = AsyncMock(side_effect=OSError("browser private text"))
+        monkeypatch.setattr(
+            adapter.douyin, "read", AsyncMock(side_effect=OSError("browser private text"))
+        )
         with pytest.raises(OSError, match="browser private text"):
             await adapter.douyin_enter("220", STATE)
 

@@ -3,8 +3,10 @@
 import asyncio
 import os
 import subprocess
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -16,10 +18,10 @@ from test_live_pipeline import synthetic
 
 from finintel.db.models import MediaHold, RecordingGap, RecordingRun
 from finintel.db.session import Database, DatabaseSettings
-from finintel.recording.lease import PgLeaseStore
+from finintel.recording.lease import PgLeaseStore, Ticket
 from finintel.recording.playback import build_playback_router
 from finintel.recording.session import Session
-from finintel.recording.supervisor import RecorderSupervisor
+from finintel.recording.supervisor import Capture, RecorderSupervisor
 
 pytestmark = [
     pytest.mark.integration,
@@ -73,10 +75,10 @@ def test_deferred_archive_commits_old_run_while_next_run_is_recording(tmp_path: 
             creator, _, sid = await create_live(database)
             prior_store = PgLeaseStore(database, auto_identity="a" * 64, defer_archive=True)
 
-            async def first_chunks():
+            async def first_chunks() -> AsyncIterator[bytes]:
                 yield first
 
-            async def prior_prepare(ticket):
+            async def prior_prepare(ticket: Ticket) -> None:
                 await prior_store.update(
                     ticket, {"stop_reason": "STREAM_ENDED", "media_requested": True}
                 )
@@ -103,12 +105,12 @@ def test_deferred_archive_commits_old_run_while_next_run_is_recording(tmp_path: 
             )
             previous, start = await next_store.continuation(sid)
 
-            async def next_chunks():
+            async def next_chunks() -> AsyncIterator[bytes]:
                 yield second
                 active.set()
                 await release.wait()
 
-            async def next_prepare(ticket):
+            async def next_prepare(ticket: Ticket) -> None:
                 return None
 
             worker = asyncio.create_task(
@@ -213,7 +215,7 @@ def test_unclosed_input_checkpoint_recovers_without_overwriting_raw_media(tmp_pa
         try:
             creator, _, sid = await create_live(database)
 
-            async def chunks():
+            async def chunks() -> AsyncIterator[bytes]:
                 yield flv
                 # 模拟在数据库已经确认检查点但尚未正常关闭原始输入时发生故障。
                 async with asyncio.timeout(10):
@@ -227,7 +229,7 @@ def test_unclosed_input_checkpoint_recovers_without_overwriting_raw_media(tmp_pa
                         await asyncio.sleep(0.05)
                 raise OSError("fixture collector interruption")
 
-            async def prepare(ticket):
+            async def prepare(ticket: Ticket) -> None:
                 return None
 
             with pytest.raises(OSError, match="fixture collector interruption"):
@@ -563,14 +565,14 @@ def test_raw_input_recovery_is_registered_and_playable(
             child = None
             spawn = asyncio.create_subprocess_exec
 
-            async def tracked(*args, **kwargs):
+            async def tracked(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
                 nonlocal child
                 child = await spawn(*args, **kwargs)
                 return child
 
             monkeypatch.setattr(asyncio, "create_subprocess_exec", tracked)
 
-            async def chunks():
+            async def chunks() -> AsyncIterator[bytes]:
                 for offset in range(0, len(flv), 1024):
                     yield flv[offset : offset + 1024]
                     if offset == 2048:
@@ -579,10 +581,10 @@ def test_raw_input_recovery_is_registered_and_playable(
                         await child.wait()
                     await asyncio.sleep(0)
 
-            async def prepare(ticket):
+            async def prepare(ticket: Ticket) -> None:
                 return None
 
-            async def capture():
+            async def capture() -> Capture:
                 return await RecorderSupervisor(root, PgLeaseStore(database)).capture(
                     Session(sid, datetime.now(UTC)),
                     creator,
@@ -595,7 +597,7 @@ def test_raw_input_recovery_is_registered_and_playable(
                 from finintel.recording import supervisor
                 from finintel.recording.reconcile import recover_real_prefix
 
-                def interrupt(*args, **kwargs):
+                def interrupt(*args: object, **kwargs: object) -> None:
                     raise OSError("恢复前进程中断样本")
 
                 with monkeypatch.context() as patch:
@@ -616,6 +618,7 @@ def test_raw_input_recovery_is_registered_and_playable(
             assert len(index.items) == 1
             assert index.items[0].kind == "VIDEO"
             assert index.items[0].start_ms == 0
+            assert index.items[0].end_ms is not None
             assert index.items[0].end_ms >= duration * 1000 - 100
             async with database.session() as db:
                 run = await db.get(RecordingRun, run_id)

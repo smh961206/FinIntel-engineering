@@ -20,7 +20,6 @@ from finintel.ai.prompt_review import (
     REAL_KINDS,
     REVIEW_KIND,
     REVIEW_KINDS,
-    ReviewResult,
     ReviewSpec,
     ReviewWrite,
     build_spec,
@@ -50,6 +49,7 @@ from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.runtime.api import Dependency
 from finintel.runtime.models import Accepted, Ack
+from finintel.runtime.models import TaskReviewDetail as ReviewResult
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import read_task_contexts

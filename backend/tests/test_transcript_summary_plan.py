@@ -8,8 +8,9 @@ from uuid import uuid4
 from finintel.db.models import Task
 from finintel.runtime.service import TaskDraft
 from finintel.timeline.coverage import Coverage, Line
-from finintel.timeline.hierarchy import SummaryNode, node_count, windows
+from finintel.timeline.hierarchy import SummaryNode, node_count
 from finintel.timeline.summary_plan import plan_transcript_tasks, recoverable_transcript_jobs
+from finintel.timeline.transcript_final import windows
 
 
 def _coverage() -> Coverage:

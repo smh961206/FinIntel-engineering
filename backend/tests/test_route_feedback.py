@@ -29,7 +29,7 @@ def test_route_feedback_diversifies_and_recovers_without_blacklisting() -> None:
         "https://b.example/b.flv",
     )
     key = route_host_key(a)
-    record = {"route_failed_at": {key: now.isoformat(), "legacy": "invalid"}}
+    record: dict[str, object] = {"route_failed_at": {key: now.isoformat(), "legacy": "invalid"}}
     assert recent_failures({}, now) == {}
     assert preferred_routes([a, a2, b], key) == [a, b, a2]
     assert preferred_routes([a, a2, b], key, set(recent_failures(record, now))) == [b, a, a2]

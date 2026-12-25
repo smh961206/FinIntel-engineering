@@ -84,7 +84,7 @@ def test_single_window_accepts_one_closed_append_covering_every_anchor() -> None
                 {
                     "op": "UPDATE",
                     "entry_ref": "old",
-                    "entry": {**append(["a1", "a2"])["entry"], "state": "open"},
+                    "entry": append(["a1", "a2"], "open")["entry"],
                 }
             ),
             "window_single_append",

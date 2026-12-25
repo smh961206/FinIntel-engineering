@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -24,6 +24,7 @@ def test_reader_failure_does_not_stop_durable_input(tmp_path: Path) -> None:
         with InputJournal(tmp_path, max_bytes=100, reserve_bytes=0) as journal:
             capture = asyncio.create_task(journal.capture(parts()))
             reader = journal.chunks()
+            assert isinstance(reader, AsyncGenerator)
             assert await anext(reader) == b"first"
             await reader.aclose()
             await capture

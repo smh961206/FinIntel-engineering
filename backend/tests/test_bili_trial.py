@@ -1,6 +1,7 @@
 """单次媒体出口的拒绝路径，禁止网络。"""
 
 import asyncio
+from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -102,6 +103,7 @@ def test_trusted_redirect_normalizes_root_dot_and_platform_host_rules() -> None:
     )
 
     # 两个平台的受信来源链都交由 DNS、证书和对端校验，不再套用标签规则。
+    platform: Platform
     for platform, host in (
         ("douyin", "pull-flv-f5.douyincdn.com"),
         ("bilibili", "cdn.bilivideo.com"),
@@ -187,7 +189,8 @@ def test_flv_warning_preserves_partial_tag_when_media_recovers() -> None:
         stream = flv_tags(
             reader, AsyncMock(), continuous=True, warn=warned.set, recovered=recovered
         )
-        pending = asyncio.create_task(anext(stream))
+        assert isinstance(stream, AsyncGenerator)
+        pending = asyncio.ensure_future(anext(stream))
         await asyncio.wait_for(warned.wait(), 1)
         assert not pending.done()
         reader.feed_data(video[14:])
@@ -524,6 +527,7 @@ def test_platform_cdn_chain(platform: Platform, status: int, private: bool) -> N
             await task
             assert connect.await_count == 2
             assert connect.await_args
+            assert tcp.await_args is not None
             assert tcp.await_args.args == ("1.1.1.1",)
             assert connect.await_args.kwargs["sock"] is tcp.return_value
             assert connect.await_args.kwargs["server_hostname"] == edge_host

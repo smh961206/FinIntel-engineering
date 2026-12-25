@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -33,14 +34,16 @@ def test_failed_hedged_probe_is_not_repeated_in_the_same_poll(reflow_timeout: bo
     reader.douyin_reflow = AsyncMock(side_effect=slow)
     sessions = Mock()
 
-    async def request(platform, lease, operation, *, guard=None):
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
         return await operation(b"fixture")
 
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
-    poller._old_room = AsyncMock(return_value=False)
     with (
+        patch.object(poller, "current", AsyncMock()),
+        patch.object(poller, "_old_room", AsyncMock(return_value=False)),
         patch("finintel.collection.live_poll.DOUYIN_DISCOVERY_HEDGE", 0.001),
         patch("finintel.collection.live_poll.DOUYIN_ENTER_TIMEOUT", 0.03),
         patch("finintel.collection.live_poll.LIVE_PROBE_TIMEOUT", 0.02),

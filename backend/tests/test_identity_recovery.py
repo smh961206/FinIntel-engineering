@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import pytest
@@ -302,8 +302,8 @@ def test_collector_recheck_command_uses_manual_identity_check() -> None:
         collector = object.__new__(CollectorAuth)
         collector.sessions = Mock(spec=PlatformSessions)
         collector.sessions.manual_recheck = AsyncMock()
-        collector.credential = AsyncMock(return_value=None)
-        reply = await collector.dispatch(Command(action="recheck", platform="douyin"))
+        with patch.object(collector, "credential", AsyncMock(return_value=None)):
+            reply = await collector.dispatch(Command(action="recheck", platform="douyin"))
         assert reply.status == 200
         collector.sessions.manual_recheck.assert_awaited_once_with("douyin")
 

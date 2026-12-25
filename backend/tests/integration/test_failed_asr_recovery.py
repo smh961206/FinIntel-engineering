@@ -114,8 +114,8 @@ async def _scenario(root: Path) -> None:
         changed = 0
         cursor = None
         while True:
-            count, cursor = await release_terminal_holds(database, after=cursor, limit=1)
-            changed += count
+            released, cursor = await release_terminal_holds(database, after=cursor, limit=1)
+            changed += released
             if cursor is None:
                 break
         assert changed >= 1

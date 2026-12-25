@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -223,7 +224,7 @@ def test_live_summary_semantics_participate_in_model_repair() -> None:
             PromptAnchor(ref="a2", text="第二段原文", location={}),
         ),
     )
-    output = {
+    output: dict[str, Any] = {
         "title": "主题",
         "brief": "概述",
         "brief_anchor_refs": ["a1"],
@@ -341,7 +342,7 @@ def test_live_timeline_delta_domain_errors_participate_in_model_repair() -> None
         ),
     )
     context = SemanticContext(envelope, "base", approvals())
-    valid = {
+    valid: dict[str, Any] = {
         "base_version_ref": "base",
         "operations": [
             {

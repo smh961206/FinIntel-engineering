@@ -12,12 +12,7 @@ import { TaskStatusBadge } from "../components/taskStatus";
 import { RefreshLine } from "../components/ui/skeleton";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { TaskIcon } from "./TaskRow";
-import {
-  taskProgressLabel,
-  taskSource,
-  taskStatesForFilter,
-  taskTitle,
-} from "./taskPresentation";
+import { taskProgressLabel, taskSource, taskStatesForFilter, taskTitle } from "./taskPresentation";
 
 const activeStates = taskStatesForFilter("active").join(",");
 const previewLimit = 5;

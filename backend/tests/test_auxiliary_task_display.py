@@ -1,6 +1,6 @@
-from types import SimpleNamespace
 from uuid import uuid4
 
+from finintel.db.models import Task
 from finintel.runtime.task_context import _coverage_summary
 from finintel.runtime.task_trace import _auxiliary_input_version_ids, _business_role
 
@@ -40,11 +40,11 @@ def test_auxiliary_relation_roles_cover_sources_and_index() -> None:
 
 def test_auxiliary_input_version_ids_are_whitelisted() -> None:
     corrected, report = uuid4(), uuid4()
-    entity = SimpleNamespace(
+    entity = Task(
         kind="live_segment.classify_entities",
         input_manifest={"semantic_inputs": {"sample": {"corrected_version_id": str(corrected)}}},
     )
-    index = SimpleNamespace(
+    index = Task(
         kind="live.partial_report.index",
         input_manifest={"semantic_inputs": {"version_id": str(report)}},
     )
