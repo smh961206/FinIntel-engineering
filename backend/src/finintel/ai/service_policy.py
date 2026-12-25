@@ -10,7 +10,7 @@ from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from finintel.ai.scene_routing import FrozenRoute, SceneRoute, default_route
+from finintel.ai.scene_routing import FrozenRoute, SceneRoute, default_route, stored_route
 from finintel.ai.service_catalog import (
     DEEPSEEK_CREDENTIAL_LOADED_KEY,
     AShareProvider,
@@ -50,11 +50,7 @@ class ServicePolicy(BaseModel):
     @model_validator(mode="after")
     def validate_policy(self) -> "ServicePolicy":
         for code, route in self.routes.items():
-            if route.auto_apply is not None and code != "PT-025":
-                raise ValueError("仅 PT-025 支持自动校对")
-            if (
-                route.profiles is not None or route.adaptive_pages or route.split_detail
-            ) and code != "PT-010":
+            if route.profiles is not None and code != "PT-010":
                 raise ValueError("仅 PT-010 支持总结画像")
         if self.scope == "authorized" and self.scope_ids:
             raise ValueError("沿用部署授权时无需指定范围")
@@ -82,6 +78,16 @@ class PolicyVersion(BaseModel):
     created_at: datetime | None = None
     base_revision: int | None = None
 
+    @field_validator("policy", mode="before")
+    @classmethod
+    def read_legacy_policy(cls, value: object) -> object:
+        if isinstance(value, dict) and isinstance(routes := value.get("routes"), dict):
+            return {
+                **value,
+                "routes": {code: stored_route(route) for code, route in routes.items()},
+            }
+        return value
+
 
 def initial_version() -> PolicyVersion:
     return PolicyVersion(
@@ -107,10 +113,11 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
     if code not in ("PT-003", "PT-010", "PT-025", "PT-026"):
         return
     version = await read_policy(db)
+    route = version.policy.routes.get(code) or default_route(code)
     manifest["chat_policy"] = FrozenRoute(
         code=code,
         revision=version.revision,
-        route=version.policy.routes.get(code, default_route(code)),
+        route=route,
     ).model_dump(mode="json")
 
 

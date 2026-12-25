@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from finintel.ai.resources import PromptTemplateSpec
 
@@ -44,9 +44,6 @@ class SummaryProfiles(BaseModel):
 
 
 class SceneRoute(RequestProfile):
-    auto_apply: bool | None = Field(default=None, exclude_if=lambda value: value is None)
-    adaptive_pages: bool = Field(default=False, exclude_if=lambda value: not value)
-    split_detail: bool = Field(default=False, exclude_if=lambda value: not value)
     profiles: SummaryProfiles | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def resolve(self, profile: str | None) -> RequestProfile:
@@ -58,10 +55,21 @@ class SceneRoute(RequestProfile):
         return result
 
 
+def stored_route(value: object) -> object:
+    """历史快照只读兼容；新发布的路由不再接受已退役开关。"""
+    if isinstance(value, dict):
+        legacy = {"auto_apply", "adaptive_pages", "split_detail"} & value.keys()
+        if legacy:
+            return {key: item for key, item in value.items() if key not in legacy}
+    return value
+
+
 class FrozenRoute(BaseModel):
     code: str
     revision: int
     route: SceneRoute
+
+    _legacy_route = field_validator("route", mode="before")(stored_route)
 
 
 class ModelScene(BaseModel):
@@ -73,7 +81,26 @@ class ModelScene(BaseModel):
 
 
 def default_route(code: str, thinking: bool = False) -> SceneRoute:
-    pro = code in {"PT-010", "PT-016", "PT-018", "PT-019", "PT-022", "PT-023"}
+    if code == "PT-010":
+
+        def flash(tokens: int, timeout: int, *, reasoning: bool = False) -> RequestProfile:
+            return RequestProfile(
+                model="flash",
+                thinking=reasoning,
+                max_tokens=tokens,
+                timeout_seconds=timeout,
+                upgrade_chars=0,
+                comparisons={},
+            )
+
+        profiles = SummaryProfiles(
+            chapter_page=flash(16384, 120),
+            chapter_merge=flash(8192, 90),
+            overview=flash(8192, 120, reasoning=True),
+            detail=flash(16384, 180, reasoning=True),
+        )
+        return SceneRoute(**profiles.chapter_merge.model_dump(), profiles=profiles)
+    pro = code in {"PT-016", "PT-018", "PT-019", "PT-022", "PT-023"}
     return SceneRoute(
         model="pro" if pro else "flash",
         thinking=pro or thinking or code in {"PT-014", "PT-017"},
@@ -81,7 +108,6 @@ def default_route(code: str, thinking: bool = False) -> SceneRoute:
         timeout_seconds=45 if code in {"PT-025", "PT-026"} else 90,
         upgrade_chars=0,
         comparisons={},
-        auto_apply=False if code == "PT-025" else None,
     )
 
 

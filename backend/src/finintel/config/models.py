@@ -319,7 +319,14 @@ class CorrectionPilot(FlashPilotPricing):
     session_id: UUID | Literal["next_live", "account"]
     limit_cny: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
     max_calls: int = Field(ge=1, le=1000)
-    auto_apply: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def read_legacy_deployment(cls, value: object) -> object:
+        # 已安装实例的环境快照可能仍携带退役字段，不能让其控制新任务。
+        if isinstance(value, dict) and "auto_apply" in value:
+            return {key: item for key, item in value.items() if key != "auto_apply"}
+        return value
 
 
 class ReadingLayoutPilot(FlashPilotPricing):

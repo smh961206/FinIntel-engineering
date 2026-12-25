@@ -62,7 +62,7 @@
         "additionalProperties": false
       },
       "minItems": 0,
-      "maxItems": 500
+      "maxItems": 5000
     },
     "evidence": {
       "type": "array",

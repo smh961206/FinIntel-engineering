@@ -25,7 +25,7 @@ import { newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { useTabState } from "../stores/tabState";
 import { SceneRouteEditor } from "./settings/SceneRoutes";
-import { invalidRoute } from "./settings/sceneValidation";
+import { editorRoute, invalidRoute } from "./settings/sceneValidation";
 
 export function PromptModelSettings({ templateKey }: { templateKey: string }) {
   const { csrfToken } = useSession();
@@ -43,12 +43,15 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
     null,
   );
   const policy = draft ?? published?.policy;
-  const route = scene && policy ? (policy.routes?.[scene.code] ?? scene.defaults) : null;
+  const route = scene && policy ? editorRoute(scene, policy) : null;
+  const prefilled =
+    !!route?.profiles && !!published && !published.policy.routes?.[templateKey]?.profiles;
   const dirty =
-    !!draft &&
-    !!published &&
-    JSON.stringify(draft.routes?.[templateKey] ?? null) !==
-      JSON.stringify(published.policy.routes?.[templateKey] ?? null);
+    prefilled ||
+    (!!draft &&
+      !!published &&
+      JSON.stringify(draft.routes?.[templateKey] ?? null) !==
+        JSON.stringify(published.policy.routes?.[templateKey] ?? null));
   const mutation = useMutation({
     mutationKey: ["save-draft", `prompt-scene-route-${templateKey}`],
     mutationFn: () => {
@@ -89,11 +92,13 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
           <span className="hidden @sm:inline">模型设置</span>
         </Button>
       </DialogTrigger>
-      <DialogContent motion="right-sheet" className="w-[min(520px,calc(100vw-16px))]">
+      <DialogContent motion="right-sheet" className="w-[min(560px,calc(100vw-16px))]">
         <DialogHeader>
           <DialogTitle icon={Workflow}>模型设置</DialogTitle>
           <DialogDescription>
-            按当前提示词模板分配模型和参数。保存后新任务使用新设置。
+            {prefilled
+              ? "已预填四类推荐策略。保存后新任务使用这些设置。"
+              : "按当前提示词模板分配模型和参数。保存后新任务使用新设置。"}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

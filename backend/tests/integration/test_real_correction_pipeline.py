@@ -95,8 +95,9 @@ def test_account_live_pipeline(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path, automatic=True, account_mode=True))
 
 
-def test_local_noop_without_auto_apply(tmp_path: Path) -> None:
-    asyncio.run(_local_noop(tmp_path))
+@pytest.mark.parametrize("legacy", [False, True])
+def test_mandatory_correction_and_legacy_frozen_task(tmp_path: Path, legacy: bool) -> None:
+    asyncio.run(_correction_and_rerun(tmp_path, legacy))
 
 
 def test_standard_processing() -> None:
@@ -128,17 +129,16 @@ async def _standard_processing() -> None:
         await database.dispose()
 
 
-async def _local_noop(root: Path) -> None:
+async def _correction_and_rerun(root: Path, legacy: bool) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     creator, content, session = await create_live(database)
     pilot = CorrectionPilot(
         session_id=session,
-        limit_cny="0.04",
-        max_calls=2,
+        limit_cny="0.04" if legacy else "0.2",
+        max_calls=3,
         price_version="correction-fixture",
         input_per_million="2",
         output_per_million="8",
-        auto_apply=False,
     )
     audio_calls: list[int] = []
     chat_calls: list[str] = []
@@ -148,7 +148,7 @@ async def _local_noop(root: Path) -> None:
         return httpx.Response(
             200,
             json={
-                "request_id": f"local-noop-asr-{len(audio_calls)}",
+                "request_id": f"correction-rerun-asr-{session}-{len(audio_calls)}",
                 "text": "融资容券",
                 "duration_ms": 1,
             },
@@ -175,7 +175,7 @@ async def _local_noop(root: Path) -> None:
         return httpx.Response(
             200,
             json={
-                "id": f"local-noop-chat-{len(chat_calls)}",
+                "id": f"correction-rerun-chat-{session}-{len(chat_calls)}",
                 "model": "deepseek-flash",
                 "choices": [
                     {
@@ -267,6 +267,23 @@ async def _local_noop(root: Path) -> None:
                 )
             )
         assert len(tasks) == 2
+        if legacy:
+            # 仅在临时库构造升级前的待执行任务，验证旧免费签名不会意外转为收费。
+            async with database.session_factory.begin() as db:
+                for queued_task in tasks:
+                    old_task = await db.get(Task, queued_task.id)
+                    assert old_task
+                    manifest = old_task.input_manifest
+                    old_task.input_manifest = {
+                        **manifest,
+                        "config_signature": canonical_sha256(
+                            {
+                                "prompt": "PT-025",
+                                "pilot": {**pilot.model_dump(mode="json"), "auto_apply": False},
+                                "seed": manifest["semantic_inputs"]["seed_hash"],
+                            }
+                        ),
+                    }
         for task in tasks:
             assert (
                 await app.task_worker.execute(
@@ -276,19 +293,22 @@ async def _local_noop(root: Path) -> None:
                 )
                 == "completed:SUCCESS"
             )
-        assert chat_calls == []
+        assert chat_calls == ([] if legacy else ["s01", "s01"])
         async with database.session() as db:
             rows = (await db.execute(line_query(content))).all()
-            assert [row.text for row in rows] == ["融资容券", "融资容券"]
+            assert [row.text for row in rows] == ["融资容券" if legacy else "融资融券"] * 2
             versions = [await db.get(DocumentVersion, row.corrected_version_id) for row in rows]
-            assert all(version and version.origin == "system" for version in versions)
             assert all(
-                version and version.payload.get("local_noop") is True for version in versions
+                version and version.origin == ("system" if legacy else "ai") for version in versions
             )
-            assert all(version and version.agent_run_id is None for version in versions)
+            assert all(
+                version and bool(version.payload.get("local_noop")) is legacy
+                for version in versions
+            )
+            assert all(version and (version.agent_run_id is None) is legacy for version in versions)
         stored = (await app.runtime.get_task(tasks[0].id)).task
-        assert stored.result_manifest.get("local_noop") is True
-        assert stored.result_manifest.get("accepted_edits") == 0
+        assert bool(stored.result_manifest.get("local_noop")) is legacy
+        assert stored.result_manifest.get("accepted_edits") == (0 if legacy else 1)
 
         # 显式人工重校对仍会调用模型，可从本地直通版本继续生成新校对版本。
         from finintel.live_reprocess import LiveReprocessRequest, reprocess
@@ -309,14 +329,14 @@ async def _local_noop(root: Path) -> None:
             )
             == "completed:SUCCESS"
         )
-        assert chat_calls == ["s01"]
+        assert chat_calls == ["s01"] * (1 if legacy else 3)
         async with database.session() as db:
             row = (await db.execute(line_query(content))).all()[0]
             manual_version = await db.get(DocumentVersion, row.corrected_version_id)
             assert manual_version
             assert manual_version.origin == "ai"
             assert manual_version.agent_run_id is not None
-            assert manual_version.body == "融资容券"
+            assert manual_version.body == "融资融券"
     finally:
         await database.dispose()
 
@@ -507,7 +527,6 @@ async def _scenario(
         price_version="correction-fixture",
         input_per_million="2",
         output_per_million="8",
-        auto_apply=False,
     )
     audio_calls = []
     chat_calls = []
@@ -604,33 +623,13 @@ async def _scenario(
     reading = (
         DeepSeekCorrectionProvider(
             SecretStr("fixture"),
-            ReadingLayoutPilot.model_validate(pilot.model_dump(exclude={"auto_apply"})),
+            ReadingLayoutPilot.model_validate(pilot.model_dump()),
             transport=httpx.MockTransport(chat),
             tariff=chat_tariff(),
         )
         if automatic
         else None
     )
-    from finintel.ai.scene_routing import default_route
-    from finintel.ai.service_policy import POLICY_KEY, read_policy
-
-    async with database.session_factory.begin() as db:
-        prior_policy = await read_policy(db)
-        policy = prior_policy.policy.model_copy(
-            update={
-                "routes": {
-                    **prior_policy.policy.routes,
-                    "PT-025": default_route("PT-025").model_copy(update={"auto_apply": True}),
-                }
-            }
-        )
-        row = await db.scalar(select(Setting).where(Setting.key == POLICY_KEY))
-        if row is None:
-            row = Setting(key=POLICY_KEY)
-            db.add(row)
-        row.value = prior_policy.model_copy(
-            update={"revision": prior_policy.revision + 1, "policy": policy}
-        ).model_dump(mode="json")
     try:
         run_id = uuid4()
         entries = {"terms": [{"term": "融资融券", "approved_aliases": ["融资容券"]}]}
@@ -1132,13 +1131,6 @@ async def _scenario(
         assert len(chat_calls) == 1
         assert len(audio_calls) == 2
     finally:
-        async with database.session_factory.begin() as db:
-            row = await db.scalar(select(Setting).where(Setting.key == POLICY_KEY))
-            assert row
-            if prior_policy.revision:
-                row.value = prior_policy.model_dump(mode="json")
-            else:
-                await db.delete(row)
         if reading:
             await reading.close()
         await correction.close()

@@ -12546,9 +12546,6 @@ components:
       type: object
       additionalProperties: false
       properties:
-        auto_apply: {type: boolean, description: 仅 PT-025，缺省关闭}
-        adaptive_pages: {type: boolean, description: 仅 PT-010，允许按预算扩大单页，缺省关闭}
-        split_detail: {type: boolean, description: 仅 PT-010，允许超预算时按主题拆分详述，缺省关闭}
         profiles: {$ref: '#/components/schemas/SummaryProfiles'}
         model: {type: string, enum: [flash, pro]}
         thinking: {type: boolean}

@@ -33,6 +33,10 @@ from .transcript_final import (
 
 type Output = dict[str, Any]
 WORKFLOW = "summary-v1"
+INPUT_BYTES = 38000 * 4
+# 为分章导航项留出空间，保证整页也能成为详述的证据单元。
+PAGE_BYTES = INPUT_BYTES - 1024
+MAX_PAGE_ANCHORS = 5000
 
 
 def next_stage(
@@ -83,9 +87,7 @@ def next_stage(
     return None
 
 
-def pack_pages(
-    coverage: Coverage, output_limit: int, *, adaptive: bool = False
-) -> list[tuple[Line, ...]]:
+def pack_pages(coverage: Coverage, output_limit: int) -> list[tuple[Line, ...]]:
     """按序装箱，预算包含 JSON、原始锚点、最终稿、引用和固定提示词开销。"""
     pages: list[tuple[Line, ...]] = []
     current: list[Line] = []
@@ -100,13 +102,13 @@ def pack_pages(
         )
         if current and (
             gap
-            or size + cost > 38000 * 4
-            or len(current) >= (500 if adaptive else 32)
-            or 300 + (size + cost) // 32 > output_limit
+            or size + cost > PAGE_BYTES
+            or len(current) >= MAX_PAGE_ANCHORS
+            or 300 + (size + cost) // 32 + (len(current) + 1) * 4 > output_limit
         ):
             pages.append(tuple(current))
             current, size = [], 0
-        if cost > 38000 * 4 or 300 + cost // 32 > output_limit:
+        if cost > PAGE_BYTES or 300 + cost // 32 + 4 > output_limit:
             raise ValueError("单条逐字稿超过分章预算")
         current.append(line)
         size += cost
@@ -256,7 +258,6 @@ class SummaryStage:
         pages = pack_pages(
             self.coverage,
             self.route.resolve("chapter_page").max_tokens,
-            adaptive=self.route.adaptive_pages,
         )
         chapters = await self.layer(
             "chapter_page",
@@ -286,20 +287,52 @@ class SummaryStage:
             chapters = await self.layer(f"chapter_merge:{level}", groups)
         return chapters
 
-    def detail_source(self, full: SummaryNode, topics: list[Output]) -> SummaryNode:
+    def detail_groups(
+        self, full: SummaryNode, outline: list[Output], capacity: int
+    ) -> list[tuple[SummaryNode, list[Output]]]:
+        if capacity < 1 or not outline:
+            raise ValueError("详述预算不足或缺少概览")
+        groups: list[tuple[SummaryNode, list[Output]]] = []
+
+        def add(source: SummaryNode, topics: list[Output]) -> None:
+            if not fits(source):
+                raise ValueError("分章原文超出单次输入预算")
+            for i in range(0, len(topics), capacity):
+                groups.append((source, topics[i : i + capacity]))
+
         if fits(full):
-            return full
-        # 长场在一次详述内优先带齐所选主题的完整分章，不只截取被引用的单句。
-        refs = {ref for item in topics for ref in item["anchor_refs"]}
-        evidence: set[str] = set()
-        for chapter in self.plan.leaf_chapters:
-            anchors = {ref for section in chapter["sections"] for ref in section["anchor_refs"]}
-            if not anchors.isdisjoint(refs):
-                evidence.update(anchors)
-        lines = tuple(line for line in self.coverage.lines if str(line.anchor_id) in evidence)
-        if not lines or not refs.issubset(evidence):
-            raise ValueError("主题缺少完整分章依据")
-        return SummaryNode(lines, transcript_page_payload(self.coverage, lines), True)
+            add(full, outline)
+        else:
+            # 按原始页序装箱。跨页主题随各自的证据进入对应请求，不重复发送整页。
+            selected = {ref for topic in outline for ref in topic["anchor_refs"]}
+            remaining = selected.copy()
+            lines_by_ref = {str(line.anchor_id): line for line in self.coverage.lines}
+            order = {ref: i for i, ref in enumerate(lines_by_ref)}
+            bucket: set[str] = set()
+
+            def source_for(refs: set[str]) -> SummaryNode:
+                lines = tuple(lines_by_ref[r] for r in sorted(refs, key=order.__getitem__))
+                return SummaryNode(lines, transcript_page_payload(self.coverage, lines), True)
+
+            def topics_for(refs: set[str]) -> list[Output]:
+                return [topic for topic in outline if not refs.isdisjoint(topic["anchor_refs"])]
+
+            for chapter in self.plan.leaf_chapters:
+                page = {ref for section in chapter["sections"] for ref in section["anchor_refs"]}
+                if page.isdisjoint(selected):
+                    continue
+                remaining.difference_update(page)
+                combined = bucket | page
+                if bucket and (
+                    len(topics_for(combined)) > capacity or not fits(source_for(combined))
+                ):
+                    add(source_for(bucket), topics_for(bucket))
+                    bucket = set()
+                bucket.update(page)
+            if remaining or not bucket:
+                raise ValueError("主题缺少完整分章依据")
+            add(source_for(bucket), topics_for(bucket))
+        return groups
 
     def editions(self, stage: str) -> list[SummaryNode]:
         chapters = self.plan.chapters
@@ -314,25 +347,7 @@ class SummaryStage:
         if stage == "detail":
             limit = self.route.resolve("detail").max_tokens
             capacity = (limit - 300) // 360
-            source = self.detail_source(full, outline)
-            groups = [(source, outline)]
-            if not fits(source) or len(outline) > capacity:
-                if not self.route.split_detail or capacity < 1:
-                    raise ValueError("详述预计超限，须调整已发布预算或启用主题拆分")
-                groups = []
-                start = 0
-                while start < len(outline):
-                    end = min(len(outline), start + capacity)
-                    while end > start:
-                        topics = outline[start:end]
-                        source = self.detail_source(full, topics)
-                        if fits(source):
-                            groups.append((source, topics))
-                            break
-                        end -= 1
-                    if end == start:
-                        raise ValueError("主题原文超出单次输入预算")
-                    start = end
+            groups = self.detail_groups(full, outline, capacity)
         nodes = []
         for group, topics in groups:
             payload = {
@@ -436,4 +451,4 @@ def fits(node: SummaryNode) -> bool:
         len(e["summary"].encode()) + len(e["heading"].encode()) + 100
         for e in node.payload["timeline"]
     )
-    return len(node.lines) <= 500 and size <= 38000 * 4
+    return len(node.lines) <= MAX_PAGE_ANCHORS and size <= INPUT_BYTES

@@ -128,7 +128,7 @@ def test_three_summary_tasks(gap: bool, reject_page: bool, kill_worker: bool) ->
             session = await seed_ended(
                 database, ((0, 1000, "原始语句"), (2000 if gap else 1000, 3000, "第二句"))
             )
-            route = default_route("PT-010").model_dump()
+            route = default_route("PT-010").model_dump(exclude={"profiles"})
             profiles = {
                 key: {
                     **route,
@@ -334,7 +334,7 @@ async def automatic_report(
     reading = (
         DeepSeekCorrectionProvider(
             SecretStr("fixture"),
-            ReadingLayoutPilot.model_validate(pricing.model_dump(exclude={"auto_apply"})),
+            ReadingLayoutPilot.model_validate(pricing.model_dump()),
             transport=httpx.MockTransport(chat),
             tariff=tariff,
         )
@@ -348,6 +348,30 @@ async def automatic_report(
         price_version="fixture",
         transport=httpx.MockTransport(lambda _: httpx.Response(400)),
     )
+    # 历史五阶段样本绑定当时的单路由 Pro，不依赖新安装的四画像推荐值。
+    legacy_policy = None
+    if finals and not unknown:
+        legacy_policy = Setting(
+            key=POLICY_KEY,
+            value={
+                "revision": 34,
+                "published_at": now.isoformat(),
+                "policy": {
+                    "routes": {
+                        "PT-010": {
+                            "model": "pro",
+                            "thinking": True,
+                            "max_tokens": 2500,
+                            "timeout_seconds": 90,
+                            "upgrade_chars": 0,
+                            "comparisons": {},
+                        }
+                    }
+                },
+            },
+        )
+        async with database.session_factory.begin() as db:
+            db.add(legacy_policy)
     try:
         worker, stack = await build_application_worker(
             database=database,
@@ -1126,6 +1150,9 @@ async def automatic_report(
                 assert not await eligible(db, session)
             print("HTTP 替身增量、重建、总结、引用", count, len(finals), summaries, len(by_id))
     finally:
+        if legacy_policy is not None:
+            async with database.session_factory.begin() as db:
+                await db.delete(legacy_policy)
         if reading:
             await reading.close()
         await pro.close()

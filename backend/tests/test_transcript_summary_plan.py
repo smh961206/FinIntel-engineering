@@ -54,18 +54,92 @@ def _coverage(count: int = 72) -> Coverage:
 def test_page_budget_never_drops_or_reorders_anchors() -> None:
     coverage = _coverage()
     default = pack_pages(coverage, 8000)
-    expanded = pack_pages(coverage, 8000, adaptive=True)
-    constrained = pack_pages(coverage, 600, adaptive=True)
-    assert len(default) == 3
-    assert len(expanded) == 1
-    assert len(constrained) > len(expanded)
-    for pages in (default, expanded, constrained):
+    constrained = pack_pages(coverage, 600)
+    assert len(default) == 1
+    assert len(constrained) > len(default)
+    assert all(len(page) > 0 for page in constrained)
+    for pages in (default, constrained):
         assert tuple(line for page in pages for line in page) == coverage.lines
+
+
+def test_compiler_accepts_five_thousand_anchors_offline() -> None:
+    from finintel.ai.models import PromptAnchor, PromptEnvelope, RunMode
+    from finintel.ai.prompts import PromptCompiler
+    from test_ai_prompts import resources, snapshot
+
+    anchors = tuple(
+        PromptAnchor(
+            ref=f"s{i}",
+            text=f"文{i}",
+            location={"start_ms": i, "end_ms": i + 1, "precision": "SEGMENT"},
+        )
+        for i in range(5000)
+    )
+    envelope = PromptEnvelope(
+        task_code="PT-010",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 12, 24, tzinfo=UTC),
+        knowledge_cutoff=None,
+        payload={
+            "content_meta": {},
+            "timeline": [
+                {
+                    "heading": "窗口",
+                    "summary": "摘要",
+                    "anchor_refs": [f"s{i}" for i in range(5000)],
+                    "state": "closed",
+                }
+            ],
+            "coverage": {},
+            "intelligence": [],
+        },
+        anchors=anchors,
+    )
+    compiled = PromptCompiler(resources()).compile(snapshot("PT-010"), envelope)
+    assert compiled.compiler_version == "summary-compiler-v2"
+    assert '"s4999"' in compiled.messages[-1].content
+
+
+def test_five_thousand_anchors_keep_order_gap_and_full_coverage() -> None:
+    coverage = _coverage(5000)
+    pages = pack_pages(coverage, 16384)
+    assert len(pages) > 1
+    assert all(0 < len(page) <= 5000 for page in pages)
+    assert tuple(line for page in pages for line in page) == coverage.lines
+    plan = Mock()
+    plan.frozen.coverage = coverage
+    ctx = Mock()
+    ctx.manifest = {
+        "chat_policy": FrozenRoute(code="PT-010", revision=9, route=default_route("PT-010"))
+    }
+    ctx.runtime.config = None
+    plan.chapters = plan.leaf_chapters = tuple(
+        {
+            "title": "分章",
+            "brief": "摘要",
+            "brief_anchor_refs": [str(page[0].anchor_id)],
+            "sections": [{"anchor_refs": [str(line.anchor_id) for line in page]}],
+        }
+        for page in pages
+    )
+    plan.overview = {
+        "sections": [
+            {
+                "heading": "专题｜跨页",
+                "text": "复盘",
+                "anchor_refs": [str(page[0].anchor_id) for page in pages],
+            }
+        ]
+    }
+    nodes = SummaryStage(Mock(), ctx, plan).editions("detail")
+    assert len(nodes) == len(pages)
+    assert all(len(node.lines) <= 5000 for node in nodes)
+    assert tuple(line for node in nodes for line in node.lines) == coverage.lines
 
 
 def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> None:
     coverage = _coverage(520)
-    route = default_route("PT-010")
+    route = default_route("PT-010").model_copy(update={"profiles": None, "max_tokens": 2500})
     ctx = Mock()
     ctx.manifest = {"chat_policy": FrozenRoute(code="PT-010", revision=8, route=route)}
     ctx.runtime.config = None
@@ -82,8 +156,8 @@ def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> N
             results.append(
                 {
                     "title": "分章",
-                    "brief": "主题",
-                    "brief_anchor_refs": refs if profile == "chapter_page" else refs[:1],
+                    "brief": "长" * 15000 if profile == "chapter_page" else "摘要",
+                    "brief_anchor_refs": refs[:1],
                     "sections": [{"anchor_refs": refs}],
                 }
             )
@@ -94,7 +168,7 @@ def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> N
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(stage, "layer", synthesize)
         plan.chapters = asyncio.run(stage.chapters())
-    assert requests == [("chapter_page", 17), ("chapter_merge:1", 2)]
+    assert requests == [("chapter_page", 4), ("chapter_merge:1", 2)]
     plan.overview = {
         "sections": [
             {
@@ -104,7 +178,7 @@ def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> N
             }
         ]
     }
-    assert [node.lines for node in stage.editions("detail")] == [coverage.lines[:32]]
+    assert len(stage.editions("detail")) == 1
     plan.overview["sections"].append(
         {
             "heading": "专题｜风险",
@@ -112,12 +186,49 @@ def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> N
             "anchor_refs": [str(coverage.lines[-1].anchor_id)],
         }
     )
-    stage.route = route.model_copy(update={"max_tokens": 800})
-    with pytest.raises(ValueError, match="超限"):
-        stage.editions("detail")
-    stage.route = stage.route.model_copy(update={"split_detail": True})
+    pages = pack_pages(coverage, 2500)
     nodes = stage.editions("detail")
-    assert [node.lines for node in nodes] == [coverage.lines[:32], coverage.lines[512:]]
+    assert len(nodes) == 1
+    assert len(nodes[0].lines) <= 5000
+    assert {str(line.anchor_id) for line in nodes[0].lines} == {
+        str(line.anchor_id) for line in (*pages[0], *pages[-1])
+    }
+
+
+def test_cross_page_topic_keeps_every_source_page_once() -> None:
+    coverage = _coverage(1083)
+    ctx = Mock()
+    ctx.manifest = {
+        "chat_policy": FrozenRoute(code="PT-010", revision=9, route=default_route("PT-010"))
+    }
+    ctx.runtime.config = None
+    plan = Mock()
+    plan.frozen.coverage = coverage
+    pages = pack_pages(coverage, 16384)
+    plan.chapters = plan.leaf_chapters = tuple(
+        {
+            "title": "分章",
+            "brief": "摘要",
+            "brief_anchor_refs": [str(page[0].anchor_id)],
+            "sections": [{"anchor_refs": [str(line.anchor_id) for line in page]}],
+        }
+        for page in pages
+    )
+    plan.overview = {
+        "sections": [
+            {
+                "heading": "专题｜跨页",
+                "text": "复盘",
+                "anchor_refs": [str(page[0].anchor_id) for page in pages],
+            },
+            {"heading": "要点｜补充", "text": "说明", "anchor_refs": [str(pages[0][1].anchor_id)]},
+        ]
+    }
+    nodes = SummaryStage(Mock(), ctx, plan).editions("detail")
+    assert len(nodes) > 1
+    assert all(len(node.lines) <= 5000 for node in nodes)
+    assert tuple(line for node in nodes for line in node.lines) == coverage.lines
+    assert [len(node.payload["outline"]) for node in nodes] == [2] + [1] * (len(nodes) - 1)
 
 
 def _jobs(coverage: Coverage) -> list[TaskDraft]:

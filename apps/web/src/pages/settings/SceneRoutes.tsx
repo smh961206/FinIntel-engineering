@@ -2,7 +2,14 @@ import { Textarea } from "../../components/ui/textarea";
 import { formatUsage } from "../../lib/usage";
 import { formatMoney } from "../../lib/utils";
 import { PanelHeading } from "../../components/PanelHeader";
-import { GitCompareArrows, SlidersHorizontal } from "lucide-react";
+import {
+  BookOpen,
+  FileText,
+  GitCompareArrows,
+  GitMerge,
+  LayoutList,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useId, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import type { ExternalServicesState, ServicePolicy } from "../../api/externalServices";
@@ -10,11 +17,19 @@ import { Badge, StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
-import { MAX_ROUTE_OUTPUT_TOKENS, routeErrors } from "./sceneValidation";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { editorRoute, MAX_ROUTE_OUTPUT_TOKENS, routeErrors } from "./sceneValidation";
 
 type Route = ApiSchemas["SceneRoute"];
 type Scene = ApiSchemas["ModelScene"];
 const status = { pilot: "已接入", offline: "离线接入", planned: "规划中" };
+const profiles = [
+  ["chapter_page", "分章分页", FileText, "按原文分页整理分章，完整保留每个锚点"],
+  ["chapter_merge", "中间归并", GitMerge, "摘要过多时合并层级，供概览使用"],
+  ["overview", "概览", LayoutList, "一次生成综述与补充，分别展示"],
+  ["detail", "详述", BookOpen, "按主题展开，保留完整原文依据"],
+] as const;
+type Profile = keyof ApiSchemas["SummaryProfiles"];
 
 function Comparison({ route, change }: { route: Route; change: (next: Route) => void }) {
   const [sample, setSample] = useState("");
@@ -113,14 +128,8 @@ export function SceneRouteEditor({
   policy: ServicePolicy;
   update: (policy: ServicePolicy) => void;
 }) {
-  const base = policy.routes?.[scene.code] ?? scene.defaults;
-  const labels = {
-    chapter_page: "分章分页",
-    chapter_merge: "中间归并",
-    overview: "概览",
-    detail: "详述",
-  };
-  const [profile, setProfile] = useState<keyof typeof labels>("chapter_page");
+  const base = editorRoute(scene, policy);
+  const [profile, setProfile] = useState<Profile>("chapter_page");
   const summary = scene.code === "PT-010";
   const initial = {
     model: base.model,
@@ -145,85 +154,22 @@ export function SceneRouteEditor({
     update({ ...policy, routes: { ...policy.routes, [scene.code]: next } });
   const change = (next: Route) => {
     if (!summary) return save(next);
-    const profiles = base.profiles ?? {
+    const settings = base.profiles ?? {
       chapter_page: initial,
       chapter_merge: initial,
       overview: initial,
       detail: initial,
     };
-    save({ ...base, profiles: { ...profiles, [profile]: next } });
+    save({ ...base, profiles: { ...settings, [profile]: next } });
   };
   const votes = Object.values(route.comparisons);
   const better =
     votes.filter((v) => v === "pro").length > votes.filter((v) => v === "flash").length;
   const spend = (data.scene_spend ?? []).filter((item) => item.code === scene.code);
-  return (
-    <div className="space-y-4 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge>{scene.code}</Badge>
-        <StatusBadge tone="neutral">{status[scene.integration]}</StatusBadge>
-        {scene.vision && "视觉场景仅支持 Flash"}
-      </div>
-      {summary && (
-        <fieldset className="grid gap-2">
-          <legend>长场优化（待样本验证）</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={base.adaptive_pages ?? false}
-              onChange={(e) => save({ ...base, adaptive_pages: e.target.checked })}
-            />{" "}
-            按预算扩大分章页
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={base.split_detail ?? false}
-              onChange={(e) => save({ ...base, split_detail: e.target.checked })}
-            />{" "}
-            超出预算时按主题拆分详述
-          </label>
-        </fieldset>
-      )}
-      {scene.code === "PT-025" && (
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={base.auto_apply ?? false}
-            onChange={(e) => save({ ...base, auto_apply: e.target.checked })}
-          />
-          自动校对（关闭时保留原稿，仍可手动重新校对）
-        </label>
-      )}
-      {summary && (
-        <label>
-          请求画像
-          <Select
-            aria-label="请求画像"
-            value={profile}
-            onChange={(e) => setProfile(e.target.value as keyof typeof labels)}
-          >
-            {Object.entries(labels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </label>
-      )}
-      <p className="text-sm text-secondary">
-        {scene.vision
-          ? "该场景需要识别图片，目前只可选择 Flash。"
-          : "日常逐字稿校对建议使用 Flash。复杂分析可选 Pro，需要先配置单价、获得授权并等待后台启用。"}
-        {scene.integration !== "pilot" && " 该场景暂时不会发起真实调用。"}
-      </p>
-      {spend.map((item) => (
-        <p key={item.model + item.currency} className="text-xs text-secondary">
-          {item.model} · {item.calls} 次 · 用量 {formatUsage(item.tokens, item.audio_seconds)} ·
-          费用 {formatMoney(item.amount, item.currency)}
-        </p>
-      ))}
-      <div className="grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium [&_select]:w-full [&_select]:min-w-0">
+  const description = profiles.find(([key]) => key === profile)?.[3];
+  const panel = (
+    <div className="space-y-4">
+      <div className="grid gap-4 rounded-lg border border-border bg-surface-muted/30 p-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium [&_select]:w-full [&_select]:min-w-0">
         <label>
           默认模型
           <Select
@@ -272,13 +218,13 @@ export function SceneRouteEditor({
         开启深度思考可能增加等待时间和费用。
         {route.upgrade_chars > 0 && " 当前已启用自动升级，切换到 Pro 会关闭自动升级。"}
       </p>
-      <section className="rounded-lg border border-border px-4">
-        <div className="py-3 font-medium">
+      <section className="rounded-lg border border-border bg-surface px-4">
+        <div className="border-b border-border py-3 font-medium">
           <PanelHeading icon={SlidersHorizontal} as="span" className="inline-flex align-middle">
             参数与评测
           </PanelHeading>
         </div>
-        <div className="space-y-3 pb-4">
+        <div className="space-y-3 pt-4 pb-4">
           <div className="grid gap-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium">
             {(
               [
@@ -320,7 +266,7 @@ export function SceneRouteEditor({
               <p className="text-xs text-secondary">
                 先比较两份已有回答，再决定是否让长内容使用 Pro。这里不会自动请求模型。
               </p>
-              <Comparison key={scene.code} route={route} change={change} />
+              <Comparison key={`${scene.code}-${profile}`} route={route} change={change} />
               {route.model === "flash" && (
                 <label className="grid gap-1.5 font-medium">
                   自动升级至 Pro 的最少输入字符数
@@ -370,6 +316,42 @@ export function SceneRouteEditor({
           </Button>
         </div>
       </section>
+    </div>
+  );
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge>{scene.code}</Badge>
+        <StatusBadge tone="neutral">{status[scene.integration]}</StatusBadge>
+        {scene.vision && "视觉场景仅支持 Flash"}
+      </div>
+      {scene.integration !== "pilot" && (
+        <p className="text-sm text-secondary">该场景暂时不会发起真实调用。</p>
+      )}
+      {spend.map((item) => (
+        <p key={item.model + item.currency} className="text-xs text-secondary">
+          {item.model} · {item.calls} 次 · 用量 {formatUsage(item.tokens, item.audio_seconds)} ·
+          费用 {formatMoney(item.amount, item.currency)}
+        </p>
+      ))}
+      {summary ? (
+        <Tabs value={profile} onValueChange={(next) => setProfile(next as Profile)}>
+          <TabsList aria-label="请求画像" className="grid grid-cols-4">
+            {profiles.map(([key, label, Icon]) => (
+              <TabsTrigger key={key} value={key} className="px-1 text-xs @sm:px-2.5 @sm:text-sm">
+                <Icon aria-hidden className="hidden size-3.5 shrink-0 @sm:block" />
+                <span className="truncate">{label}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <p className="min-h-5 px-1 text-xs leading-5 text-secondary">{description}</p>
+          <TabsContent value={profile} className="space-y-4">
+            {panel}
+          </TabsContent>
+        </Tabs>
+      ) : (
+        panel
+      )}
     </div>
   );
 }

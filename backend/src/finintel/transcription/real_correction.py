@@ -461,12 +461,6 @@ class RealCorrectionHandler:
         try:
             spec = RealCorrection.model_validate(context.manifest["semantic_inputs"])
             manual = context.manifest.get("manual_live")
-            policy = context.manifest.get("chat_policy")
-            auto_apply = (
-                policy["route"].get("auto_apply", False)
-                if isinstance(policy, dict)
-                else self.pilot.auto_apply
-            )
             frozen = None
             if isinstance(manual, dict):
                 source = (await context.runtime.get_task(context.claim.task_id)).task
@@ -485,21 +479,33 @@ class RealCorrectionHandler:
             elif spec.base_version_id:
                 raise ValueError("自动任务禁止替换校对版本")
             registration = self.runtime.providers.registration_for_role(MODEL_ROLE)
+            pilot = self.pilot.model_copy(update={"session_id": spec.session_id}).model_dump(
+                mode="json"
+            )
+            signature = context.manifest.get("config_signature")
+            config = {"prompt": PROMPT, "pilot": pilot, "seed": spec.seed_hash}
+            legacy_noop = False
+            if signature != canonical_sha256(config):
+                # 只识别旧签名：避免把升级前已排队的免费任务变成付费请求。
+                old_flags = [
+                    flag
+                    for flag in (False, True)
+                    if signature
+                    == canonical_sha256({**config, "pilot": {**pilot, "auto_apply": flag}})
+                ]
+                if not old_flags:
+                    raise ValueError("校对授权快照不匹配")
+                policy = context.manifest.get("chat_policy")
+                legacy_noop = manual is None and not (
+                    policy["route"].get("auto_apply", False)
+                    if isinstance(policy, dict)
+                    else old_flags[0]
+                )
             if (
                 context.task_kind != KIND
                 or (not manual and context.claim.task_id != task_id(spec.raw_version_id))
                 or not isinstance(registration.provider, DeepSeekCorrectionProvider)
                 or registration.provider.pilot != self.pilot
-                or context.manifest.get("config_signature")
-                != canonical_sha256(
-                    {
-                        "prompt": PROMPT,
-                        "pilot": self.pilot.model_copy(
-                            update={"session_id": spec.session_id}
-                        ).model_dump(mode="json"),
-                        "seed": spec.seed_hash,
-                    }
-                )
             ):
                 raise ValueError("校对模型或授权不匹配")
             async with self.runtime.database.session() as db:
@@ -654,9 +660,7 @@ class RealCorrectionHandler:
                 "accepted_edits": len(output["edits"]),
             }
 
-        if manual is None and not auto_apply:
-            # 未开启自动采纳时，模型候选不会写入正文，页面也只展示已采纳修改。
-            # 本地保留原稿即可维持校对覆盖、分段解锁和任务记录，不发起外部调用。
+        if legacy_noop:
             local = {
                 "segment_ref": SEGMENT_REF,
                 "corrected_text": raw.body,
@@ -743,9 +747,7 @@ class RealCorrectionHandler:
                 side_effect_state="unknown" if result.trace.cost_unknown else "confirmed",
             )
         model_output = result.output
-        output = apply_proposals(
-            SEGMENT_REF, raw.body, model_output, approved if auto_apply else {}, nearby
-        )
+        output = apply_proposals(SEGMENT_REF, raw.body, model_output, approved, nearby)
         validated = {"segments": [output]}
         path = "schemas/ai/transcript-correction.schema.json"
         self.runtime.validator.validate_output(

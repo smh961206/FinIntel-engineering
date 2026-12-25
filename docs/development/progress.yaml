@@ -1,4 +1,22 @@
 version: '2.60'
+adr293_model_settings_20261225:
+  scope: M1-04、M1-06、M1-07、M3-01；新校对任务必经模型、四画像推荐页签和长场装箱。
+  status: mock_only
+  evidence:
+    - docs/adr/ADR-293.md
+    - backend/tests/test_transcript_summary_plan.py
+    - backend/tests/integration/test_real_correction_pipeline.py
+    - apps/web/src/pages/settings/SceneRoutes.test.tsx
+  checks:
+    - Ruff 检查和格式、mypy src tests、pytest -q --tb=short tests/test_{scene_routing,summary_profiles,config,summary_stages,transcript_summary_plan,real_correction}.py 退出 0；27 项通过。
+    - >-
+      backend/.venv/bin/pytest -q --tb=short（backend 内执行）1547 通过、290 跳过、1 警告。PG17 校对和三任务专项 bash scripts/test_m1_pipeline.sh 指定 analysis 用例退出 0，19 通过、197 未选；bash scripts/test_m1_pipeline.sh --system-budget 退出 0，1 通过。新校对任务保留旧免费签名兼容验证，历史五阶段流程显式登记旧单路由 Pro。
+    - >-
+      Web 目录 pnpm typecheck、lint、format:check、build 通过；pnpm test --maxWorkers=1 全量 47 文件 561 项通过。使用 Tailwind 与 shadcn 风格 Tabs 组件（键盘 roving focus、选中态阴影、窄屏隐藏图标），Chrome 沙箱五宽度提示词页浏览器检查通过。
+    - >-
+      prompt-input.schema.json 锚点上限由 500 扩到 5000，summary_tasks 的 MAX_PAGE_ANCHORS 与 fits 同为 5000。离线测试用 5000 锚点逐字稿跑装箱、详述分组和 PromptCompiler.compile，编译成功；5000 锚点得到 12 页、每页最多 439 个锚点，顺序和锚点不丢失。真实三份冻结输入分别 30、389、1083 个锚点；本轮再次离线编译校验（仅本地合成/冻结输入，不调用模型）。
+    - 已移除 adaptive_pages、split_detail 的前后端配置与 UI，旧快照读取时兼容丢弃；初次移除后相关单元、PG17、Web 全量回归全部通过。
+  pending: 本轮未部署、未发布新策略、未调用付费模型。生产仍为 ADR-292；新校对会增加模型调用，推荐参数待自然直播验证。
 adr294_usage_cost_20261225:
   scope: M1-06、M1-08、M0-05；UI-014、UI-037。调用记录移除预留，费用旁展示 Token 与音频时长，覆盖汇总、状态栏、任务、场景与评测。
   status: passed
