@@ -13,7 +13,7 @@ from finintel.ai.summary_stages import stage_body
 
 
 def test_freeze_complete_profile_and_legacy_route() -> None:
-    legacy = default_route("PT-010")
+    legacy = default_route("PT-010").model_copy(update={"profiles": None})
     assert legacy.resolve("detail") == legacy
     fields = legacy.model_dump()
     profiles = {
@@ -36,6 +36,8 @@ def test_freeze_complete_profile_and_legacy_route() -> None:
     db.scalar.return_value = None
     frozen = FrozenRoute.model_validate(manifest["chat_policy"])
     assert frozen.revision == 7
+    assert frozen.route.adaptive_pages is True
+    assert frozen.route.split_detail is True
     for name, profile in profiles.items():
         assert frozen.route.resolve(name).model_dump() == profile
     assert frozen.route.resolve("chapter_page").choose(9) == "flash"
@@ -45,7 +47,21 @@ def test_freeze_complete_profile_and_legacy_route() -> None:
     with pytest.raises(ValidationError):
         SceneRoute.model_validate({**fields, "profiles": {"detail": fields}})
     with pytest.raises(ValidationError):
-        ServicePolicy(routes={"PT-003": default_route("PT-025")})
+        SceneRoute.model_validate({**fields, "auto_apply": False})
+
+
+def test_summary_recommendations_and_retired_correction_setting() -> None:
+    route = default_route("PT-010")
+    assert route.profiles
+    assert not route.profiles.chapter_page.thinking
+    assert route.profiles.detail.max_tokens > route.profiles.overview.max_tokens
+    assert route.profiles.overview.thinking
+    old = {**default_route("PT-025").model_dump(), "auto_apply": False}
+    stored = PolicyVersion.model_validate(
+        {"revision": 35, "published_at": None, "policy": {"routes": {"PT-025": old}}}
+    )
+    assert stored.policy.routes["PT-025"] == default_route("PT-025")
+    assert "auto_apply" not in stored.model_dump_json()
 
 
 def test_overview_compiles_both_sections_only() -> None:

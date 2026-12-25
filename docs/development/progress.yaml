@@ -1,4 +1,20 @@
 version: '2.60'
+adr293_model_settings_20261225:
+  scope: M1-04、M1-06、M1-07、M3-01；新校对任务必经模型、四画像推荐页签和长场装箱。
+  status: mock_only
+  evidence:
+    - docs/adr/ADR-293.md
+    - backend/tests/test_transcript_summary_plan.py
+    - backend/tests/integration/test_real_correction_pipeline.py
+    - apps/web/src/pages/settings/SceneRoutes.test.tsx
+  checks:
+    - Ruff 检查和格式、mypy src tests、pytest -q --tb=short tests/test_{scene_routing,summary_profiles,config,summary_stages,transcript_summary_plan,real_correction}.py 退出 0；72 项通过。
+    - Web 目录 pnpm typecheck、lint、format:check、build 通过。pnpm test --maxWorkers=1 src/pages/settings/SceneRoutes.test.tsx src/pages/PromptsPage.test.tsx 初轮有一项超时，复验 18 通过。移出非组件导出，修正页签键盘索引检查。
+    - 临时 PG17 bash scripts/test_m1_pipeline.sh --system-budget 1 通过。旧测试仅为本地直通和一次人工重校预留预算，新样本独立配置三次模型请求的测试预算，旧免费签名仍单独验证；校对和三任务专项复验 12 通过。
+    - >-
+      backend/.venv/bin/pytest -q --tb=short（backend 内执行）1545 通过、290 跳过、1 警告。扩展 PG17 回归时六个历史流程用例依赖旧默认 Pro，现显式登记对应单路由 Pro，保留原断言。PYTEST_ADDOPTS='tests/integration/test_analysis_pipeline.py -k "test_real_correction_pipeline or test_analysis_pipeline"' bash scripts/test_m1_pipeline.sh 退出 0，19 通过、197 未选。
+    - 只读回放 ADR-292 的三份冻结输入，推荐参数和新默认页策略，使用原报告的概览引用与离线导航摘要。初测 1083 锚点跨页主题超过输入限额；修复后分页 348/386/240/109，详述 348/386/349，所选 15 个引用均保留、完整覆盖 1083 个锚点。30、389 锚点样本分别 1、38 页，均 1 个详述输入。未跨缺口分页。仅编译检查，不代表付费模型输出质量或费用。
+  pending: 本轮未部署、未发布新策略、未调用付费模型。生产仍为 ADR-292。新校对会增加模型调用；推荐参数待自然直播验证。
 adr292_summary_profiles_20261225:
   scope: M1-04、M1-06、M1-07、M3-01；PT-025 自动校对、PT-010 四画像与新版自动总结三任务。
   status: deployed_pending_live_acceptance

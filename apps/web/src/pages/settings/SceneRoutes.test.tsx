@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, it, vi } from "vitest";
 
 import type { ApiSchemas } from "../../api/client";
@@ -82,20 +83,57 @@ function policy(route?: ApiSchemas["SceneRoute"]): ServicePolicy {
   };
 }
 
-it("自动校对默认关闭，开启时保留模型和评测", async () => {
-  const update = vi.fn<(next: ServicePolicy) => void>();
+it("校对只编辑模型策略，不再显示自动校对或通用推荐说明", () => {
   render(
     <SceneRouteEditor
       scene={scene("PT-025")}
       data={data(true)}
       policy={policy()}
-      update={update}
+      update={vi.fn()}
     />,
   );
-  const toggle = screen.getByRole("checkbox", { name: /自动校对/ });
-  expect(toggle).not.toBeChecked();
-  await userEvent.click(toggle);
-  expect(update.mock.calls[0]?.[0].routes?.["PT-025"]).toEqual({ ...defaults, auto_apply: true });
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByText(/日常逐字稿校对建议/)).toBeNull();
+  expect(screen.getByLabelText("默认模型")).toBeVisible();
+});
+
+it("旧单路由预填四类推荐，页签独立保存编辑，支持键盘切换", async () => {
+  const user = userEvent.setup();
+  const summary = scene();
+  summary.defaults = {
+    ...defaults,
+    profiles: {
+      chapter_page: { ...defaults, model: "flash", thinking: false, max_tokens: 16384 },
+      chapter_merge: { ...defaults, thinking: false, max_tokens: 8192 },
+      overview: { ...defaults, timeout_seconds: 120 },
+      detail: { ...defaults, timeout_seconds: 180 },
+    },
+  };
+  function Editor() {
+    const [value, update] = useState(policy(defaults));
+    return <SceneRouteEditor scene={summary} data={data(true)} policy={value} update={update} />;
+  }
+  render(<Editor />);
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+    "分章分页",
+    "中间归并",
+    "概览",
+    "详述",
+  ]);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByLabelText("默认模型")).toHaveValue("flash");
+  const tokens = screen.getByLabelText("输出上限（Token）");
+  expect(tokens).toHaveValue(16384);
+  fireEvent.change(tokens, { target: { value: "15000" } });
+  await user.click(screen.getByRole("tab", { name: "中间归并" }));
+  expect(tokens).toHaveValue(8192);
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tabpanel", { name: "概览" })).toBeVisible();
+  expect(screen.getByLabelText("超时（秒）")).toHaveValue(120);
+  await user.keyboard("{End}");
+  expect(screen.getByLabelText("超时（秒）")).toHaveValue(180);
+  await user.keyboard("{Home}");
+  expect(tokens).toHaveValue(15000);
 });
 
 it("Pro 未接入时标明默认偏好不会生效，并允许改用 Flash", async () => {

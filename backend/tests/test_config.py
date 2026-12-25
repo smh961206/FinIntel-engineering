@@ -409,7 +409,7 @@ def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> N
     )
     assert enabled.deployment.correction_pilot is not None
     assert enabled.deployment.correction_pilot.max_calls == 10
-    assert enabled.deployment.correction_pilot.auto_apply is False
+    assert "auto_apply" not in enabled.deployment.correction_pilot.model_dump()
     assert enabled.deployment.asr_preprocessing == "gain-v1"
     managed_env = {
         key: val

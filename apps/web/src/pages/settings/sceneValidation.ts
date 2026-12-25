@@ -1,5 +1,14 @@
 import type { ApiSchemas } from "../../api/client";
 type Route = ApiSchemas["SceneRoute"];
+
+export function editorRoute(
+  scene: ApiSchemas["ModelScene"],
+  policy: ApiSchemas["ExternalServicePolicy"],
+): Route {
+  const current = policy.routes?.[scene.code] ?? scene.defaults;
+  if (scene.code !== "PT-010" || current.profiles || !scene.defaults.profiles) return current;
+  return { ...current, profiles: scene.defaults.profiles };
+}
 // 与后端 MAX_ROUTE_OUTPUT_TOKENS、OpenAPI SceneRoute.max_tokens 和 DeepSeek
 // /models 公布的 deepseek-flash / deepseek-v4-pro 最大单次输出一致。
 export const MAX_ROUTE_OUTPUT_TOKENS = 393216;

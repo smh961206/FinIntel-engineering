@@ -4551,11 +4551,9 @@ export interface components {
          *     }
          */
         SceneRoute: {
-            /** @description 仅 PT-025，缺省关闭 */
-            auto_apply?: boolean;
-            /** @description 仅 PT-010，允许按预算扩大单页，缺省关闭 */
+            /** @description 仅 PT-010，新任务缺省按预算扩大单页 */
             adaptive_pages?: boolean;
-            /** @description 仅 PT-010，允许超预算时按主题拆分详述，缺省关闭 */
+            /** @description 仅 PT-010，新任务缺省允许超预算时按主题拆分详述 */
             split_detail?: boolean;
             profiles?: components["schemas"]["SummaryProfiles"];
             /** @enum {string} */

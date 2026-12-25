@@ -222,8 +222,16 @@ async def scenario() -> None:
                 assert (await publish(0, {"routes": {code: route}})).status_code == 422
             assert (await publish(0, {"routes": {"PT-025": route}})).status_code == 409
             route["model"] = "flash"
-            route["auto_apply"] = True
+            assert (
+                await publish(0, {"routes": {"PT-025": {**route, "auto_apply": False}}})
+            ).status_code == 422
             summary = {**scenes["PT-010"]["defaults"], "model": "flash"}
+            assert set(summary.pop("profiles")) == {
+                "chapter_page",
+                "chapter_merge",
+                "overview",
+                "detail",
+            }
             profiles = {
                 key: {**summary, "max_tokens": 3000 + i}
                 for i, key in enumerate(("chapter_page", "chapter_merge", "overview", "detail"))

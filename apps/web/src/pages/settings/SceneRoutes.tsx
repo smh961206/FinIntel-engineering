@@ -6,13 +6,21 @@ import type { ApiSchemas } from "../../api/client";
 import type { ExternalServicesState, ServicePolicy } from "../../api/externalServices";
 import { Badge, StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
-import { MAX_ROUTE_OUTPUT_TOKENS, routeErrors } from "./sceneValidation";
+import { editorRoute, MAX_ROUTE_OUTPUT_TOKENS, routeErrors } from "./sceneValidation";
 
 type Route = ApiSchemas["SceneRoute"];
 type Scene = ApiSchemas["ModelScene"];
 const status = { pilot: "已接入", offline: "离线接入", planned: "规划中" };
+const profiles = [
+  ["chapter_page", "分章分页"],
+  ["chapter_merge", "中间归并"],
+  ["overview", "概览"],
+  ["detail", "详述"],
+] as const;
+type Profile = keyof ApiSchemas["SummaryProfiles"];
 
 function Comparison({ route, change }: { route: Route; change: (next: Route) => void }) {
   const [sample, setSample] = useState("");
@@ -111,14 +119,9 @@ export function SceneRouteEditor({
   policy: ServicePolicy;
   update: (policy: ServicePolicy) => void;
 }) {
-  const base = policy.routes?.[scene.code] ?? scene.defaults;
-  const labels = {
-    chapter_page: "分章分页",
-    chapter_merge: "中间归并",
-    overview: "概览",
-    detail: "详述",
-  };
-  const [profile, setProfile] = useState<keyof typeof labels>("chapter_page");
+  const base = editorRoute(scene, policy);
+  const [profile, setProfile] = useState<Profile>("chapter_page");
+  const tabId = useId();
   const summary = scene.code === "PT-010";
   const initial = {
     model: base.model,
@@ -143,13 +146,13 @@ export function SceneRouteEditor({
     update({ ...policy, routes: { ...policy.routes, [scene.code]: next } });
   const change = (next: Route) => {
     if (!summary) return save(next);
-    const profiles = base.profiles ?? {
+    const settings = base.profiles ?? {
       chapter_page: initial,
       chapter_merge: initial,
       overview: initial,
       detail: initial,
     };
-    save({ ...base, profiles: { ...profiles, [profile]: next } });
+    save({ ...base, profiles: { ...settings, [profile]: next } });
   };
   const votes = Object.values(route.comparisons);
   const better =
@@ -162,211 +165,210 @@ export function SceneRouteEditor({
         <StatusBadge tone="neutral">{status[scene.integration]}</StatusBadge>
         {scene.vision && "视觉场景仅支持 Flash"}
       </div>
-      {summary && (
-        <fieldset className="grid gap-2">
-          <legend>长场优化（待样本验证）</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={base.adaptive_pages ?? false}
-              onChange={(e) => save({ ...base, adaptive_pages: e.target.checked })}
-            />{" "}
-            按预算扩大分章页
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={base.split_detail ?? false}
-              onChange={(e) => save({ ...base, split_detail: e.target.checked })}
-            />{" "}
-            超出预算时按主题拆分详述
-          </label>
-        </fieldset>
+      {scene.integration !== "pilot" && (
+        <p className="text-sm text-secondary">该场景暂时不会发起真实调用。</p>
       )}
-      {scene.code === "PT-025" && (
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={base.auto_apply ?? false}
-            onChange={(e) => save({ ...base, auto_apply: e.target.checked })}
-          />
-          自动校对（关闭时保留原稿，仍可手动重新校对）
-        </label>
-      )}
-      {summary && (
-        <label>
-          请求画像
-          <Select
-            aria-label="请求画像"
-            value={profile}
-            onChange={(e) => setProfile(e.target.value as keyof typeof labels)}
-          >
-            {Object.entries(labels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </label>
-      )}
-      <p className="text-sm text-secondary">
-        {scene.vision
-          ? "该场景需要识别图片，目前只可选择 Flash。"
-          : "日常逐字稿校对建议使用 Flash。复杂分析可选 Pro，需要先配置单价、获得授权并等待后台启用。"}
-        {scene.integration !== "pilot" && " 该场景暂时不会发起真实调用。"}
-      </p>
       {spend.map((item) => (
         <p key={item.model + item.currency} className="text-xs text-secondary">
           {item.model} · {item.calls} 次 · {item.tokens} Token · {item.amount} {item.currency}
         </p>
       ))}
-      <div className="grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium [&_select]:w-full [&_select]:min-w-0">
-        <label>
-          默认模型
-          <Select
-            aria-label="默认模型"
-            aria-describedby={waitsForPro ? fallbackNoticeId : undefined}
-            value={route.model}
-            onChange={(e) =>
-              change({
-                ...route,
-                model: e.target.value === "pro" ? "pro" : "flash",
-                upgrade_chars: 0,
-              })
-            }
-          >
-            <option value="flash">DeepSeek Flash</option>
-            {!scene.vision && (
-              <option value="pro" disabled={proUnavailable}>
-                DeepSeek Pro{proUnavailable ? "（待接入）" : ""}
-              </option>
-            )}
-          </Select>
-        </label>
-        <label>
-          深度思考
-          <Select
-            aria-label="深度思考"
-            value={String(route.thinking)}
-            onChange={(e) => change({ ...route, thinking: e.target.value === "true" })}
-          >
-            <option value="false">关闭</option>
-            <option value="true">开启</option>
-          </Select>
-        </label>
-      </div>
-      {waitsForPro && (
-        <p
-          id={fallbackNoticeId}
-          role="status"
-          className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-5 text-warning"
+      {summary && (
+        <ContentTabs
+          role="tablist"
+          aria-label="请求画像"
+          className="grid grid-cols-[1.3fr_1.3fr_1fr_1fr]"
         >
-          当前偏好为 DeepSeek Pro，但 Pro 尚未接入；
-          {route.model === "pro" ? "自动任务等待 Pro 可用。" : "达到升级阈值时等待 Pro 可用。"}
-        </p>
+          {profiles.map(([key, label], i) => (
+            <ContentTab
+              key={key}
+              role="tab"
+              id={`${tabId}-${key}`}
+              aria-controls={`${tabId}-panel`}
+              active={key === profile}
+              aria-selected={key === profile}
+              aria-pressed={undefined}
+              tabIndex={key === profile ? 0 : -1}
+              className="min-w-0 px-0 text-xs sm:text-sm"
+              onClick={() => setProfile(key)}
+              onKeyDown={(e) => {
+                const nextIndex = {
+                  ArrowLeft: (i + profiles.length - 1) % profiles.length,
+                  ArrowRight: (i + 1) % profiles.length,
+                  Home: 0,
+                  End: profiles.length - 1,
+                };
+                if (!(e.key in nextIndex)) return;
+                e.preventDefault();
+                const next = profiles[nextIndex[e.key as keyof typeof nextIndex]]?.[0];
+                if (!next) return;
+                setProfile(next);
+                document.getElementById(`${tabId}-${next}`)?.focus();
+              }}
+            >
+              {label}
+            </ContentTab>
+          ))}
+        </ContentTabs>
       )}
-      <p className="text-xs text-secondary">
-        开启深度思考可能增加等待时间和费用。
-        {route.upgrade_chars > 0 && " 当前已启用自动升级，切换到 Pro 会关闭自动升级。"}
-      </p>
-      <section className="rounded-lg border border-border px-4">
-        <div className="py-3 font-medium">
-          <PanelHeading icon={SlidersHorizontal} as="span" className="inline-flex align-middle">
-            参数与评测
-          </PanelHeading>
+      <div
+        role={summary ? "tabpanel" : undefined}
+        id={`${tabId}-panel`}
+        aria-labelledby={summary ? `${tabId}-${profile}` : undefined}
+        className="space-y-4"
+      >
+        <div className="grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium [&_select]:w-full [&_select]:min-w-0">
+          <label>
+            默认模型
+            <Select
+              aria-label="默认模型"
+              aria-describedby={waitsForPro ? fallbackNoticeId : undefined}
+              value={route.model}
+              onChange={(e) =>
+                change({
+                  ...route,
+                  model: e.target.value === "pro" ? "pro" : "flash",
+                  upgrade_chars: 0,
+                })
+              }
+            >
+              <option value="flash">DeepSeek Flash</option>
+              {!scene.vision && (
+                <option value="pro" disabled={proUnavailable}>
+                  DeepSeek Pro{proUnavailable ? "（待接入）" : ""}
+                </option>
+              )}
+            </Select>
+          </label>
+          <label>
+            深度思考
+            <Select
+              aria-label="深度思考"
+              value={String(route.thinking)}
+              onChange={(e) => change({ ...route, thinking: e.target.value === "true" })}
+            >
+              <option value="false">关闭</option>
+              <option value="true">开启</option>
+            </Select>
+          </label>
         </div>
-        <div className="space-y-3 pb-4">
-          <div className="grid gap-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium">
-            {(
-              [
-                ["max_tokens", "输出上限（Token）", MAX_ROUTE_OUTPUT_TOKENS],
-                ["timeout_seconds", "超时（秒）", 600],
-              ] as const
-            ).map(([k, label, max]) => (
-              <label key={k}>
-                {label}
-                <Input
-                  type="number"
-                  min={1}
-                  max={max}
-                  value={route[k] || ""}
-                  aria-invalid={!!errors[k]}
-                  aria-describedby={errors[k] ? `${errorId}-${k}` : undefined}
-                  className={
-                    errors[k] ? "border-danger focus:border-danger focus:ring-danger/15" : undefined
-                  }
-                  onChange={(e) => change({ ...route, [k]: Number(e.target.value) })}
-                />
-                {errors[k] && (
-                  <span
-                    id={`${errorId}-${k}`}
-                    role="alert"
-                    className="text-xs font-normal text-danger"
-                  >
-                    {errors[k]}
-                  </span>
-                )}
-              </label>
-            ))}
-          </div>
-          <p className="text-xs text-secondary">
-            超时是单次请求最多等待的秒数。任务本身的限制更低时按较低值执行。
+        {waitsForPro && (
+          <p
+            id={fallbackNoticeId}
+            role="status"
+            className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-5 text-warning"
+          >
+            当前偏好为 DeepSeek Pro，但 Pro 尚未接入；
+            {route.model === "pro" ? "自动任务等待 Pro 可用。" : "达到升级阈值时等待 Pro 可用。"}
           </p>
-          {!scene.vision && (
-            <section className="space-y-3 text-sm">
-              <p className="text-xs text-secondary">
-                先比较两份已有回答，再决定是否让长内容使用 Pro。这里不会自动请求模型。
-              </p>
-              <Comparison key={scene.code} route={route} change={change} />
-              {route.model === "flash" && (
-                <label className="grid gap-1.5 font-medium">
-                  自动升级至 Pro 的最少输入字符数
+        )}
+        <p className="text-xs text-secondary">
+          开启深度思考可能增加等待时间和费用。
+          {route.upgrade_chars > 0 && " 当前已启用自动升级，切换到 Pro 会关闭自动升级。"}
+        </p>
+        <section className="rounded-lg border border-border px-4">
+          <div className="py-3 font-medium">
+            <PanelHeading icon={SlidersHorizontal} as="span" className="inline-flex align-middle">
+              参数与评测
+            </PanelHeading>
+          </div>
+          <div className="space-y-3 pb-4">
+            <div className="grid gap-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium">
+              {(
+                [
+                  ["max_tokens", "输出上限（Token）", MAX_ROUTE_OUTPUT_TOKENS],
+                  ["timeout_seconds", "超时（秒）", 600],
+                ] as const
+              ).map(([k, label, max]) => (
+                <label key={k}>
+                  {label}
                   <Input
                     type="number"
-                    min={0}
-                    max={1000000}
-                    disabled={!better && !route.upgrade_chars}
-                    value={route.upgrade_chars}
-                    aria-invalid={!!errors.upgrade_chars}
-                    aria-describedby={errors.upgrade_chars ? `${errorId}-upgrade_chars` : undefined}
+                    min={1}
+                    max={max}
+                    value={route[k] || ""}
+                    aria-invalid={!!errors[k]}
+                    aria-describedby={errors[k] ? `${errorId}-${k}` : undefined}
                     className={
-                      errors.upgrade_chars
+                      errors[k]
                         ? "border-danger focus:border-danger focus:ring-danger/15"
                         : undefined
                     }
-                    onChange={(e) => change({ ...route, upgrade_chars: Number(e.target.value) })}
+                    onChange={(e) => change({ ...route, [k]: Number(e.target.value) })}
                   />
-                  {errors.upgrade_chars && (
+                  {errors[k] && (
                     <span
-                      id={`${errorId}-upgrade_chars`}
+                      id={`${errorId}-${k}`}
                       role="alert"
                       className="text-xs font-normal text-danger"
                     >
-                      {errors.upgrade_chars}
+                      {errors[k]}
                     </span>
                   )}
-                  <span className="text-xs text-secondary">
-                    填 0 始终用 Flash。Pro 胜场更多时才能设置其他值。例如填
-                    5000，提示词和输入内容合计达到 5000 个字符时直接使用 Pro。
-                  </span>
                 </label>
-              )}
-            </section>
-          )}
-          <Button
-            size="compact"
-            disabled={!policy.routes?.[scene.code]}
-            onClick={() => {
-              const routes = Object.fromEntries(
-                Object.entries(policy.routes ?? {}).filter(([key]) => key !== scene.code),
-              );
-              update({ ...policy, routes });
-            }}
-          >
-            重置整个场景（含模型和评测）
-          </Button>
-        </div>
-      </section>
+              ))}
+            </div>
+            <p className="text-xs text-secondary">
+              超时是单次请求最多等待的秒数。任务本身的限制更低时按较低值执行。
+            </p>
+            {!scene.vision && (
+              <section className="space-y-3 text-sm">
+                <p className="text-xs text-secondary">
+                  先比较两份已有回答，再决定是否让长内容使用 Pro。这里不会自动请求模型。
+                </p>
+                <Comparison key={`${scene.code}-${profile}`} route={route} change={change} />
+                {route.model === "flash" && (
+                  <label className="grid gap-1.5 font-medium">
+                    自动升级至 Pro 的最少输入字符数
+                    <Input
+                      type="number"
+                      min={0}
+                      max={1000000}
+                      disabled={!better && !route.upgrade_chars}
+                      value={route.upgrade_chars}
+                      aria-invalid={!!errors.upgrade_chars}
+                      aria-describedby={
+                        errors.upgrade_chars ? `${errorId}-upgrade_chars` : undefined
+                      }
+                      className={
+                        errors.upgrade_chars
+                          ? "border-danger focus:border-danger focus:ring-danger/15"
+                          : undefined
+                      }
+                      onChange={(e) => change({ ...route, upgrade_chars: Number(e.target.value) })}
+                    />
+                    {errors.upgrade_chars && (
+                      <span
+                        id={`${errorId}-upgrade_chars`}
+                        role="alert"
+                        className="text-xs font-normal text-danger"
+                      >
+                        {errors.upgrade_chars}
+                      </span>
+                    )}
+                    <span className="text-xs text-secondary">
+                      填 0 始终用 Flash。Pro 胜场更多时才能设置其他值。例如填
+                      5000，提示词和输入内容合计达到 5000 个字符时直接使用 Pro。
+                    </span>
+                  </label>
+                )}
+              </section>
+            )}
+            <Button
+              size="compact"
+              disabled={!policy.routes?.[scene.code]}
+              onClick={() => {
+                const routes = Object.fromEntries(
+                  Object.entries(policy.routes ?? {}).filter(([key]) => key !== scene.code),
+                );
+                update({ ...policy, routes });
+              }}
+            >
+              重置整个场景（含模型和评测）
+            </Button>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

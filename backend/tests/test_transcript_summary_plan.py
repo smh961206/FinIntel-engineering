@@ -65,7 +65,7 @@ def test_page_budget_never_drops_or_reorders_anchors() -> None:
 
 def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> None:
     coverage = _coverage(520)
-    route = default_route("PT-010")
+    route = default_route("PT-010").model_copy(update={"profiles": None, "max_tokens": 2500})
     ctx = Mock()
     ctx.manifest = {"chat_policy": FrozenRoute(code="PT-010", revision=8, route=route)}
     ctx.runtime.config = None
@@ -118,6 +118,46 @@ def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> N
     stage.route = stage.route.model_copy(update={"split_detail": True})
     nodes = stage.editions("detail")
     assert [node.lines for node in nodes] == [coverage.lines[:32], coverage.lines[512:]]
+
+
+def test_cross_page_topic_keeps_every_source_page_once() -> None:
+    coverage = _coverage(1083)
+    ctx = Mock()
+    ctx.manifest = {
+        "chat_policy": FrozenRoute(
+            code="PT-010",
+            revision=9,
+            route=default_route("PT-010").model_copy(update={"split_detail": True}),
+        )
+    }
+    ctx.runtime.config = None
+    plan = Mock()
+    plan.frozen.coverage = coverage
+    pages = pack_pages(coverage, 16384, adaptive=True)
+    plan.chapters = plan.leaf_chapters = tuple(
+        {
+            "title": "分章",
+            "brief": "摘要",
+            "brief_anchor_refs": [str(page[0].anchor_id)],
+            "sections": [{"anchor_refs": [str(line.anchor_id) for line in page]}],
+        }
+        for page in pages
+    )
+    plan.overview = {
+        "sections": [
+            {
+                "heading": "专题｜跨页",
+                "text": "复盘",
+                "anchor_refs": [str(page[0].anchor_id) for page in pages],
+            },
+            {"heading": "要点｜补充", "text": "说明", "anchor_refs": [str(pages[0][1].anchor_id)]},
+        ]
+    }
+    nodes = SummaryStage(Mock(), ctx, plan).editions("detail")
+    assert len(nodes) > 1
+    assert all(len(node.lines) <= 500 for node in nodes)
+    assert tuple(line for node in nodes for line in node.lines) == coverage.lines
+    assert [len(node.payload["outline"]) for node in nodes] == [2] + [1] * (len(nodes) - 1)
 
 
 def _jobs(coverage: Coverage) -> list[TaskDraft]:

@@ -209,7 +209,6 @@ class AgentRuntime:
             route_snapshot = {
                 "policy_revision": policy.revision,
                 "request_profile": profile,
-                "auto_apply": policy.route.auto_apply,
                 "thinking": thinking,
                 "max_tokens": limits.max_output_tokens,
                 "timeout_seconds": limits.deadline_seconds,
