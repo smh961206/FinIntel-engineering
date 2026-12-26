@@ -19,6 +19,7 @@ from finintel.db.models import (
     VersionCitation,
     VersionInput,
 )
+from finintel.recording.retirement import session_processing_blocked
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
@@ -38,12 +39,13 @@ from .revision import covers, covers_entries, missing_entity_baselines, read_inp
 
 
 def active_session_content(session_id: UUID) -> Select[UUID]:
-    """扫描、生成和发布均排除已归档或已归并的直播。"""
+    """扫描、生成和发布均排除已归档、已归并或已删除全部录制的直播。"""
     return (
         select(LiveSession.content_id)
         .join(Content, Content.id == LiveSession.content_id)
         .where(
             LiveSession.id == session_id,
+            ~session_processing_blocked(),
             Content.kind == "live",
             Content.archived_at.is_(None),
             Content.merged_into_id.is_(None),

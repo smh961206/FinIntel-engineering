@@ -31,6 +31,7 @@ from .lease import LeaseConflict, Ticket, Video, _register_video
 from .packet_edges import edges
 from .playback import LIMIT, _status, _videos
 from .reconcile import verify_prefix
+from .retirement import recording_files_retired
 from .rolling import sealed_digest, spool_bounds
 from .supervisor import _sealed, claim_recorded_runs
 from .tail import verify_tail
@@ -141,7 +142,7 @@ def prepare(root: Path, run: RecordingRun, copies: list[Evidence]) -> Plan:
 
 
 async def _snapshot(
-    db: AsyncSession, sid: UUID, *, lock: bool
+    db: AsyncSession, sid: UUID, selected: set[UUID], *, lock: bool
 ) -> tuple[LiveSession, list[RecordingRun]]:
     query = (
         select(LiveSession)
@@ -155,6 +156,17 @@ async def _snapshot(
     live = await db.scalar(query.with_for_update(of=LiveSession) if lock else query)
     if not live or live.state != "CLOSED" or live.platform_state != "OFFLINE" or not live.ended_at:
         raise LeaseConflict("只允许核验已下播的可见场次")
+    # 仅补登记点名的运行，其余代次仍用于检查先后顺序与断流缺口。
+    if await db.scalar(
+        select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == sid,
+            RecordingRun.id.in_(selected),
+            recording_files_retired(),
+        )
+        .limit(1)
+    ):
+        raise LeaseConflict("已删除的录制不能补登记")
     now = await db.scalar(select(func.clock_timestamp()))
     lease = await db.scalar(
         select(RecordingLease).where(RecordingLease.account_id == live.account_id).with_for_update()
@@ -190,7 +202,7 @@ async def _commit(
 ) -> int:
     async with database.session_factory.begin() as db:
         await db.get(Creator, creator, with_for_update=True)
-        live, current = await _snapshot(db, sid, lock=True)
+        live, current = await _snapshot(db, sid, {plan.run.id for plan in plans}, lock=True)
         if (
             live.creator_id != creator
             or len(current) != len(runs)
@@ -339,7 +351,7 @@ async def backfill(
     apply: bool = False,
 ) -> int:
     async with database.session_factory.begin() as db:
-        live, runs = await _snapshot(db, sid, lock=False)
+        live, runs = await _snapshot(db, sid, set(copies), lock=False)
     selected = [r for r in runs if r.id in copies]
     if any(r.id not in copies and r.process_info.get("video_backfill") for r in runs):
         raise LeaseConflict("已有补登记，请核对原始范围")

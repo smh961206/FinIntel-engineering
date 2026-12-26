@@ -14,6 +14,7 @@ from finintel.db.session import Database
 from .deferred_archive import deferred_boundary
 from .input_journal import InputEvidence, verify_input
 from .lease import LeaseConflict
+from .retirement import recording_files_retired, recording_is_retired
 from .supervisor import claim_existing, original_lock_scope
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,8 @@ async def reserve_timeout(database: Database, root: Path, session_id: UUID, run_
             or not timed_out(snapshot)
         ):
             raise LeaseConflict("非关场核验超时")
+        if await recording_is_retired(db, run_id):
+            raise LeaseConflict("已删除的录制不能重新预约封存")
         scope = original_lock_scope(live, snapshot)
     with claim_existing(root, scope, account_scope=live.account_id) as (_, lock_id):
         if lock_id != snapshot.process_info["lock_id"]:
@@ -85,6 +88,9 @@ async def reserve_timeout(database: Database, root: Path, session_id: UUID, run_
         value = await asyncio.to_thread(checked_boundary, root / run_id.hex, snapshot)
         async with database.session_factory.begin() as db:
             current = await db.get(LiveSession, session_id, with_for_update=True)
+            # 文件核验期间允许删除。取得与删除操作相同的场次锁后重新读取标记。
+            if await recording_is_retired(db, run_id):
+                raise LeaseConflict("核验期间已删除录制，不能重新预约封存")
             lease = await db.scalar(
                 select(RecordingLease)
                 .where(RecordingLease.account_id == live.account_id)
@@ -154,6 +160,7 @@ async def scan_timeout(database: Database, root: Path, after: UUID | None) -> UU
                     RecordingLease.fence == run.fence,
                     run.state == "INTERRUPTED",
                     run.ended_at.is_not(None),
+                    ~recording_files_retired(),
                     info["stop_error_stage"].astext == "FINALIZE",
                     info["stop_error_type"].astext == "TimeoutExpired",
                     *([run.id > after] if after else []),

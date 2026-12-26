@@ -8,12 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import Creator, LiveSession, PlatformAccount, RecordingRun
 from finintel.live_policy import authorized_session
+from finintel.recording.retirement import session_processing_blocked
 
 
 async def _first_live(db: AsyncSession, scope: ASRNextLive) -> LiveSession | None:
     # 先锁定最早符合授权的场次。即使该场已结束或归档，绝不改选下一场。
-    return await db.scalar(
-        select(LiveSession)
+    first = (
+        select(LiveSession.id)
         .where(
             LiveSession.creator_id == scope.creator_id,
             LiveSession.account_id == scope.account_id,
@@ -22,6 +23,11 @@ async def _first_live(db: AsyncSession, scope: ASRNextLive) -> LiveSession | Non
         )
         .order_by(LiveSession.created_at, LiveSession.id)
         .limit(1)
+        .correlate(None)
+        .scalar_subquery()
+    )
+    return await db.scalar(
+        select(LiveSession).where(LiveSession.id == first, ~session_processing_blocked())
     )
 
 

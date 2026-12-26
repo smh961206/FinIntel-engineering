@@ -68,6 +68,10 @@ fi
 if [[ "${1:-}" == "--live-recovery" ]]; then
   python -m pytest -q --tb=short -m integration \
     "${live_analysis[@]}" \
+    tests/integration/test_live_delete_media.py \
+    tests/integration/test_live_retirement_admission.py \
+    tests/integration/test_retired_recording_recovery.py \
+    tests/integration/test_pause_dispatch.py \
     tests/integration/test_live_closeout.py \
     tests/integration/test_task_result_context.py \
     tests/integration/test_bili_monitor.py \
@@ -230,4 +234,6 @@ python -m pytest -q --tb=short -m integration \
   tests/integration/test_flv_transport.py \
   tests/integration/test_bili_start.py \
   tests/integration/test_entity_revision.py \
+  tests/integration/test_live_retirement_admission.py \
+  tests/integration/test_retired_recording_recovery.py \
   tests/integration/test_live_delete_media.py

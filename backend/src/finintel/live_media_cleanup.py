@@ -20,10 +20,17 @@ from finintel.db.models import (
     MediaBlob,
     MediaHold,
     MediaSegment,
+    RecordingLease,
     RecordingRun,
     Setting,
 )
 from finintel.db.session import Database
+from finintel.recording.retirement import (
+    DIRECTORIES,
+    LIVE_DELETE_PREFIX,
+    recording_files_retired,
+    valid_delete_plan,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +112,10 @@ async def prepare_live_media_cleanup(
         select(RecordingRun.id)
         .where(
             RecordingRun.session_id == live.id,
-            RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+            or_(
+                RecordingRun.ended_at.is_(None),
+                RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+            ),
         )
         .limit(1)
     ):
@@ -151,29 +161,37 @@ async def prepare_live_media_cleanup(
             blob.state = "deleting"
     await db.flush()
 
-    prefixes = _run_prefixes(run_ids)
-    deleting = list(
-        await db.scalars(
-            select(MediaBlob)
-            .where(
-                MediaBlob.state == "deleting",
-                *(MediaBlob.relative_path.like(prefix) for prefix in prefixes),
-            )
-            .order_by(MediaBlob.id)
-        )
+    return await _file_plan(db, live.id, run_ids)
+
+
+async def _file_plan(
+    db: AsyncSession, session_id: UUID, run_ids: list[UUID]
+) -> LiveMediaCleanupPlan:
+    """计划生成和中断重试用相同的目录并集。仍有引用或处于隔离的文件必须保留。"""
+    in_directory = or_(*(MediaBlob.relative_path.like(prefix) for prefix in _run_prefixes(run_ids)))
+    segment_blobs = (
+        select(MediaArtifact.blob_id)
+        .join(MediaSegment, MediaSegment.artifact_id == MediaArtifact.id)
+        .where(MediaSegment.run_id.in_(run_ids))
     )
-    retained = list(
-        await db.scalars(
-            select(MediaBlob.relative_path)
-            .where(
-                MediaBlob.state == "ready",
-                *(MediaBlob.relative_path.like(prefix) for prefix in prefixes),
-            )
-            .order_by(MediaBlob.relative_path)
-        )
+    referenced = (
+        select(MediaArtifact.id)
+        .where(MediaArtifact.blob_id == MediaBlob.id, MediaArtifact.released_at.is_(None))
+        .exists()
     )
+    rows = await db.execute(
+        select(MediaBlob, referenced)
+        .where(or_(in_directory, MediaBlob.id.in_(segment_blobs)))
+        .order_by(MediaBlob.id)
+    )
+    deleting, retained = [], []
+    for blob, used in rows:
+        if used or blob.state in ("ready", "quarantined", "missing"):
+            retained.append(blob.relative_path)
+        elif blob.state == "deleting":
+            deleting.append(blob)
     return LiveMediaCleanupPlan(
-        session_id=live.id,
+        session_id=session_id,
         run_directories=tuple(run_id.hex for run_id in run_ids),
         deleting_blobs=tuple(blob.id for blob in deleting),
         deleting_paths=tuple(blob.relative_path for blob in deleting),
@@ -186,48 +204,32 @@ async def _pending_plan(
     session_id: UUID,
     run_directories: tuple[str, ...],
 ) -> LiveMediaCleanupPlan | None:
+    if not run_directories:
+        return None
+    run_ids = [UUID(directory) for directory in run_directories]
     async with database.session() as db:
-        if await db.get(LiveSession, session_id) is None:
-            return None
-        run_ids = [UUID(directory) for directory in run_directories]
-        if not run_ids:
-            return None
-        prefixes = _run_prefixes(run_ids)
-        segment_artifacts = select(MediaSegment.artifact_id).where(MediaSegment.run_id.in_(run_ids))
-        deleting = list(
-            await db.scalars(
-                select(MediaBlob)
+        # 清理前复核本场每个目录的归属和当前状态。错误清单整份拒绝，不做部分清理。
+        count = await db.scalar(
+            select(func.count())
+            .select_from(RecordingRun)
+            .where(
+                RecordingRun.id.in_(run_ids),
+                RecordingRun.session_id == session_id,
+                recording_files_retired(),
+                RecordingRun.state.not_in(("STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING")),
+                RecordingRun.process_info["deferred_archive"].astext.is_(None),
+                ~select(RecordingLease.id)
                 .where(
-                    MediaBlob.state == "deleting",
-                    or_(
-                        *(MediaBlob.relative_path.like(prefix) for prefix in prefixes),
-                        MediaBlob.id.in_(
-                            select(MediaArtifact.blob_id).where(
-                                MediaArtifact.id.in_(segment_artifacts)
-                            )
-                        ),
-                    ),
+                    RecordingLease.session_id == session_id,
+                    RecordingLease.fence == RecordingRun.fence,
+                    RecordingLease.expires_at > func.clock_timestamp(),
                 )
-                .order_by(MediaBlob.id)
+                .exists(),
             )
         )
-        retained = list(
-            await db.scalars(
-                select(MediaBlob.relative_path)
-                .where(
-                    MediaBlob.state == "ready",
-                    *(MediaBlob.relative_path.like(prefix) for prefix in prefixes),
-                )
-                .order_by(MediaBlob.relative_path)
-            )
-        )
-        return LiveMediaCleanupPlan(
-            session_id=session_id,
-            run_directories=tuple(run_id.hex for run_id in run_ids),
-            deleting_blobs=tuple(blob.id for blob in deleting),
-            deleting_paths=tuple(blob.relative_path for blob in deleting),
-            retained_paths=tuple(retained),
-        )
+        if count != len(run_ids):
+            return None
+        return await _file_plan(db, session_id, run_ids)
 
 
 def _safe_path(root: Path, relative: str) -> Path:
@@ -244,8 +246,7 @@ def _safe_path(root: Path, relative: str) -> Path:
 
 def _prune(path: Path, retained: set[Path]) -> bool:
     if path.is_symlink():
-        path.unlink()
-        return True
+        raise OSError("录制目录包含符号链接")
     if path.is_dir():
         changed = False
         for child in path.iterdir():
@@ -323,26 +324,20 @@ async def resume_live_media_cleanup(database: Database, media_root: Path) -> int
             (
                 await db.execute(
                     select(Setting.key, Setting.value).where(
-                        Setting.key.like("history.deleted.live.%")
+                        Setting.key.like(LIVE_DELETE_PREFIX + "%"), valid_delete_plan()
                     )
                 )
             ).all()
         )
     completed = 0
     for key, value in markers:
-        if value.get("delete_recording_files") is not True:
-            continue
         try:
-            session_id = UUID(key.rsplit(".", 1)[1])
-        except (ValueError, IndexError):
-            continue
-        stored = value.get("recording_run_directories")
-        if not isinstance(stored, list) or not all(isinstance(item, str) for item in stored):
-            continue
-        try:
-            run_directories = tuple(UUID(item).hex for item in stored)
+            session_id = UUID(key.removeprefix(LIVE_DELETE_PREFIX))
         except ValueError:
             continue
+        if key != LIVE_DELETE_PREFIX + str(session_id):
+            continue
+        run_directories = tuple(value[DIRECTORIES])
         plan = await _pending_plan(database, session_id, run_directories)
         if plan is None:
             continue

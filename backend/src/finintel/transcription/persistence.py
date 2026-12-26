@@ -39,6 +39,7 @@ from finintel.db.models import (
     TranscriptSegment,
 )
 from finintel.live_policy import authorized_session
+from finintel.recording.retirement import recording_is_retired
 from finintel.runtime.models import EventTopic, TranscriptPayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
 from finintel.runtime.states import TaskState
@@ -268,6 +269,12 @@ async def enqueue_asr(
         sequence_no=sequence_no,
         signature=signature,
     )
+
+    async def guard(db: AsyncSession) -> None:
+        # 创建事务已锁住场次。接回后场次可用，旧录制仍可能已列入删除计划。
+        if await recording_is_retired(db, audio.run_id):
+            raise ValueError("录制已列入删除计划，停止投递音频")
+
     return await runtime.create_task(
         TaskDraft(
             kind="live_segment.asr",
@@ -282,7 +289,8 @@ async def enqueue_asr(
             handler="live_asr",
             hold_artifact_id=artifact_id,
             external_side_effects=True,
-        )
+        ),
+        guard=guard,
     )
 
 

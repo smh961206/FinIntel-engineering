@@ -31,6 +31,7 @@ from finintel.recording.media_discontinuity import scan_media_gaps
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
 from finintel.recording.reconnect_evidence import ReconnectEvidence, reconnect_evidence
+from finintel.recording.retirement import session_has_retired_recording
 from finintel.recording.retry import (
     automatic_retry,
     retryable_enter,
@@ -432,6 +433,8 @@ async def audit(
         ).one()
         live, detected = live_row
         platform = archive_platform(platform, detected)
+        if await session_has_retired_recording(tx, sid):
+            raise ValueError("本场含已删除的录制，无法验收整场封存")
         runs = (
             await tx.scalars(
                 select(RecordingRun)

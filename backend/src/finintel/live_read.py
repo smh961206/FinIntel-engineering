@@ -46,6 +46,7 @@ from finintel.live_documents import mount_documents
 from finintel.live_health import StageHealth, stage_health
 from finintel.recording.live_hls import published_tail
 from finintel.recording.quality import RecordingQuality, quality_columns, summarize
+from finintel.recording.retirement import recording_files_retired
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
 from finintel.timeline.progress import LiveAnalysisProgress, read_progress
@@ -599,8 +600,9 @@ def session_query(
             .select_from(RecordingRun)
             .where(
                 RecordingRun.session_id == LiveSession.id,
+                ~recording_files_retired(),
                 or_(
-                    RecordingRun.process_info["deferred_archive"].is_not(None),
+                    RecordingRun.process_info["deferred_archive"].astext.is_not(None),
                     and_(
                         RecordingRun.state == "INTERRUPTED",
                         RecordingRun.process_info["stop_error_stage"].astext == "FINALIZE",

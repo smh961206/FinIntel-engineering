@@ -40,6 +40,7 @@ from finintel.db.models import (
     VersionCitation,
     VersionInput,
 )
+from finintel.recording.retirement import session_processing_blocked
 from finintel.runtime.models import EventTopic, TranscriptPayload
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState, is_terminal_task_state
@@ -114,9 +115,9 @@ def task_id(raw_id: UUID) -> UUID:
     return uuid5(NAMESPACE_URL, f"finintel:live-correction:{raw_id}")
 
 
-async def _session(db: AsyncSession, pilot: CorrectionPilot) -> LiveSession:
-    live = await db.scalar(
-        select(LiveSession)
+async def _session(db: AsyncSession, pilot: CorrectionPilot) -> LiveSession | None:
+    rows = await db.execute(
+        select(LiveSession, session_processing_blocked())
         .join(Content, Content.id == LiveSession.content_id)
         .where(
             LiveSession.id == pilot.session_id,
@@ -125,9 +126,11 @@ async def _session(db: AsyncSession, pilot: CorrectionPilot) -> LiveSession:
             Content.merged_into_id.is_(None),
         )
     )
-    if not live:
+    row = rows.one_or_none()
+    if row is None:
         raise ValueError("校对场次不在授权范围")
-    return live
+    live, blocked = row
+    return None if blocked else live
 
 
 async def _asr_source(
@@ -267,6 +270,8 @@ async def scan_real_correction(
     drafts: list[TaskDraft] = []
     async with runtime.database.session() as db:
         session = await _session(db, pilot)
+        if session is None:
+            return None
         remaining = (
             None if account_mode else await remaining_corrections(db, session.content_id, pilot)
         )
@@ -381,6 +386,8 @@ class RealCorrectionHandler:
         if bound is None:
             raise ValueError("真实识别授权场次已变化")
         session = await _session(db, bound)
+        if session is None:
+            raise ValueError("校对场次不在授权范围")
         if (session.id, session.content_id) != (
             spec.session_id,
             spec.content_id,

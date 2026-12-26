@@ -28,6 +28,7 @@ from finintel.db.session import Database
 
 from .lease import Video
 from .media_discontinuity import MEDIA_DISCONTINUITY, scan_media_gaps
+from .retirement import session_has_retired_recording
 from .rolling import sealed_digest
 from .tail import _final
 
@@ -44,6 +45,8 @@ async def _closed(db: AsyncSession, sid: UUID, *, lock: bool = False) -> None:
     live = await db.get(LiveSession, sid, with_for_update=lock)
     if not live or live.state != "CLOSED" or not live.ended_at or live.platform_state != "OFFLINE":
         raise ValueError("仅核验已正式关闭的直播")
+    if await session_has_retired_recording(db, sid):
+        raise ValueError("本场含已删除的录制，无法核验整场缺口")
     if await db.scalar(
         select(RecordingLease.id).where(
             RecordingLease.session_id == sid, RecordingLease.expires_at > func.clock_timestamp()

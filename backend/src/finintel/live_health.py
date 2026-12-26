@@ -105,6 +105,20 @@ def unfinished_text_task_clause() -> ColumnElement[bool]:
     return and_(Task.state.not_in(TASK_TERMINAL_STATES), ~unknown_hold_clause())
 
 
+def blocks_text_closeout() -> ColumnElement[bool]:
+    """API 和 Worker 共用。仅为总结预留、且无在途提交的暂停任务不阻塞关场。"""
+    return and_(
+        unfinished_text_task_clause(),
+        ~and_(
+            Task.state == "WAITING_BUDGET",
+            Task.control_reason.is_not_distinct_from("creator_summary_reserve"),
+            func.coalesce(Task.result_manifest["side_effect_state"].astext, "").not_in(
+                ("submitted", "unknown")
+            ),
+        ),
+    )
+
+
 def unrecovered_failure_clause() -> ColumnElement[bool]:
     """未恢复失败只包含尚未被同范围后续成功覆盖的 FAILED 任务。"""
     later = aliased(Task)

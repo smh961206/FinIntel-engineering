@@ -49,6 +49,8 @@ from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.history import task_delete_blocker, visible
 from finintel.live_health import task_sequence_clause, unrecovered_failure_clause
+from finintel.live_policy import LIVE_TASK_KINDS
+from finintel.recording.retirement import lock_processable_session
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits
 from finintel.runtime.errors import (
     AttemptNotFound,
@@ -414,6 +416,7 @@ class TaskRuntime:
         *,
         dependency_ids: tuple[uuid.UUID, ...] = (),
         join_policy: JoinPolicy = JoinPolicy.SUCCESS,
+        guard: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> TaskView:
         idempotency_key = draft.idempotency_key()
         existing = await self._get_task_by_idempotency_key(idempotency_key)
@@ -431,6 +434,7 @@ class TaskRuntime:
                 draft,
                 dependency_ids=dependency_ids,
                 join_policy=join_policy,
+                guard=guard,
             )
         except IntegrityError:
             existing = await self._get_task_by_idempotency_key(idempotency_key)
@@ -448,6 +452,15 @@ class TaskRuntime:
         guard: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> TaskView:
         async with UnitOfWork(self.database.session_factory) as uow:
+            # 与历史删除统一先锁场次，再由各任务锁源任务或媒体，直到任务和 Outbox 提交。
+            if (
+                draft.kind in LIVE_TASK_KINDS
+                and draft.content_id is not None
+                and not await lock_processable_session(uow.session, draft.content_id)
+            ):
+                if rerun_of_task_id is not None:
+                    raise RerunNotAllowed("本场录制已删除，无法重跑。")
+                raise InvalidTaskInput("本场录制已删除，无法创建新任务。")
             if guard:
                 await guard(uow.session)
             from finintel.ai.service_policy import freeze_task_route
@@ -1631,18 +1644,7 @@ class TaskRuntime:
         source = await self.get_task(task_id)
         if source.task.kind.startswith("prompt.test"):
             raise RerunNotAllowed("提示词评测须在提示词工程重新选择样本并确认费用范围")
-        if source.task.kind in {
-            "live_segment.asr",
-            "live_segment.correct",
-            "transcript.reading_layout",
-            "live_segment.classify_entities",
-            "live.analysis",
-            "live.topics",
-            "live.summary",
-            "timeline.delta",
-            "live.partial_report",
-            "live.partial_report.index",
-        }:
+        if source.task.kind in LIVE_TASK_KINDS:
             raise RerunNotAllowed("直播结果重跑须先重新核验媒体和基准版本")
         if not is_terminal_task_state(source.task.state):
             raise RerunNotAllowed("only a terminal task can be rerun")

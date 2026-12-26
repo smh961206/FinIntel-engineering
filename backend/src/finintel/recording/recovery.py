@@ -10,7 +10,8 @@ from finintel.ai.providers import ProviderRegistry
 from finintel.db.models import MediaHold, MediaSegment, RecordingRun, Task
 from finintel.runtime.service import TaskRuntime
 
-from .dispatch import audio_dispatch_confirmed, dispatch_audio, dispatchable
+from .audio_status import audio_dispatch_confirmed, confirmed_audio_clause
+from .dispatch import dispatch_audio, dispatchable
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ async def recover_page(
             info["audio_batches"].as_integer() > 0,
             or_(
                 RecordingRun.ended_at.is_not(None),
-                info["audio_dispatch_complete"].as_boolean().is_not(True),
+                ~confirmed_audio_clause(),
                 registered < info["audio_batches"].as_integer(),
             )
             if real_sessions
@@ -58,12 +59,7 @@ async def recover_page(
                 # 合成流可能已在录制中投完全部批次，仍需核验最终清单。
                 and_(
                     RecordingRun.ended_at.is_not(None),
-                    or_(
-                        info["audio_dispatch_complete"].as_boolean().is_not(True),
-                        info["audio_dispatch_sha256"].astext.is_distinct_from(
-                            info["manifest_sha256"].astext
-                        ),
-                    ),
+                    ~confirmed_audio_clause(),
                 ),
             ),
         )

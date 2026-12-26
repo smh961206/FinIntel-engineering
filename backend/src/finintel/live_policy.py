@@ -19,6 +19,7 @@ from finintel.db.models import (
     Setting,
     Task,
 )
+from finintel.recording.retirement import session_processing_blocked
 
 type Stage = Literal["asr", "correction", "reading", "timeline", "summary"]
 GLOBAL_KEY = "live.ai.global.v1"
@@ -30,6 +31,24 @@ STAGES: dict[str, Stage] = {
     "live.topics": "timeline",
     "live.summary": "summary",
 }
+LIVE_REVIEW_KINDS = {
+    "PT-003": "prompt.test.topics",
+    "PT-010": "prompt.test.summary",
+    "PT-027": "prompt.test.partial_report",
+    "PT-025": "prompt.test.correction",
+    "PT-026": "prompt.test.reading",
+}
+LIVE_TASK_KINDS = frozenset(
+    {
+        *STAGES,
+        *LIVE_REVIEW_KINDS.values(),
+        "live_segment.classify_entities",
+        "live.analysis",
+        "timeline.delta",
+        "live.partial_report",
+        "live.partial_report.index",
+    }
+)
 
 
 STANDARD_KEY = "live.ai.standard.v1"
@@ -130,6 +149,7 @@ def _eligible(stage: Stage) -> Select[UUID]:
             Content.archived_at.is_(None),
             Content.merged_into_id.is_(None),
             PlatformAccount.room_binding_state == "VERIFIED",
+            ~session_processing_blocked(),
             monitoring_or_recovery(summary=stage == "summary"),
             LiveSession.room_id
             == case(

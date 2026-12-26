@@ -637,3 +637,164 @@ async def _audio_deletion_boundaries(tmp_path: Path) -> None:
             assert not await audio_drained(db, live, {run_id: digest})
     finally:
         await database.dispose()
+
+
+def test_shared_recording_survives_reconnect_and_second_delete(tmp_path: Path) -> None:
+    asyncio.run(_shared_reconnect(tmp_path))
+
+
+async def _shared_reconnect(root: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, sid, old_id, folder = await _seed_recording(database, root, shared=True)
+        async with database.session_factory.begin() as db:
+            live = await db.get(LiveSession, sid)
+            assert live
+            live.state = "INTERRUPTED"
+        assert (await _delete(_app(database), sid)).status_code == 204
+        await resume_live_media_cleanup(database, root)
+        shared = folder / "video-000000.mkv"
+        original = shared.read_bytes()
+        later = uuid4()
+        (root / later.hex).mkdir()
+        (root / later.hex / "video.mkv").write_bytes(b"new")
+        async with database.session_factory.begin() as db:
+            live = await db.get(LiveSession, sid)
+            assert live
+            now = datetime.now(UTC)
+            live.state, live.ended_at = "CLOSED", now
+            db.add(
+                RecordingRun(
+                    id=later,
+                    session_id=sid,
+                    run_no=2,
+                    fence=2,
+                    state="STOPPED",
+                    started_at=now,
+                    ended_at=now,
+                )
+            )
+        assert (await _delete(_app(database), sid)).status_code == 204
+        async with database.session() as db:
+            marker = await db.scalar(
+                select(Setting).where(Setting.key == f"history.deleted.live.{sid}")
+            )
+            assert marker
+            assert set(marker.value["recording_run_directories"]) == {
+                old_id.hex,
+                later.hex,
+            }
+        for _ in range(2):
+            await resume_live_media_cleanup(database, root)
+            assert shared.read_bytes() == original
+            assert not (root / later.hex).exists()
+    finally:
+        await database.dispose()
+
+
+def test_cleanup_rejects_wrong_session_active_or_malformed_plan(tmp_path: Path) -> None:
+    asyncio.run(_wrong_plan(tmp_path))
+
+
+async def _wrong_plan(root: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, sid, rid, folder = await _seed_recording(database, root)
+        _, _, _, other, other_folder = await _seed_recording(database, root)
+        key = f"history.deleted.live.{sid}"
+        for dirs in (
+            [rid.hex, other.hex],
+            [str(rid)],
+            [rid.hex, "bad"],
+            [rid.hex, rid.hex],
+            [rid.hex],
+        ):
+            async with database.session_factory.begin() as db:
+                plan = await db.scalar(select(Setting).where(Setting.key == key))
+                if plan is None:
+                    plan = Setting(key=key)
+                    db.add(plan)
+                plan.value = {"delete_recording_files": True, "recording_run_directories": dirs}
+                if dirs == [rid.hex]:
+                    run = await db.get(RecordingRun, rid)
+                    assert run
+                    run.state, run.ended_at = "RECORDING", None
+            await resume_live_media_cleanup(database, root)
+            for path in (folder, other_folder):
+                assert (path / "spool-000000.ts").read_bytes() == b"raw-spool"
+    finally:
+        await database.dispose()
+
+
+def test_sql_and_worker_share_closeout_rules(tmp_path: Path) -> None:
+    asyncio.run(_shared_rules(tmp_path))
+
+
+async def _shared_rules(root: Path) -> None:
+    from sqlalchemy import text
+
+    from finintel.recording.audio_status import audio_dispatch_confirmed
+    from finintel.recording.retirement import lock_retained_run
+    from finintel.timeline.closeout import pending_text
+
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, cid, sid, rid, _ = await _seed_recording(database, root)
+        async with database.session() as db:
+            run = await lock_retained_run(db, rid)
+            live = await db.get(LiveSession, sid)
+            assert run
+            assert live
+            async with database.session() as writer:
+                await writer.execute(text("SET LOCAL lock_timeout='500ms'"))
+                assert (
+                    await writer.scalar(
+                        select(LiveSession.id)
+                        .where(LiveSession.id == sid)
+                        .with_for_update(read=True, key_share=True)
+                    )
+                    == sid
+                )
+            info = {
+                "audio_batches": 1,
+                "manifest_sha256": "1",
+                "audio_dispatch_sha256": "1",
+                "audio_dispatch_complete": True,
+            }
+            for patch in (
+                {"audio_dispatch_complete": "true"},
+                {"audio_dispatch_complete": 1},
+                {"audio_dispatch_complete": "bad"},
+                {"manifest_sha256": 1},
+                {"audio_dispatch_sha256": 1},
+                {"manifest_sha256": "", "audio_dispatch_sha256": ""},
+                {},
+            ):
+                run.process_info = {**info, **patch}
+                await db.flush()
+                confirmed = audio_dispatch_confirmed(run.process_info)
+                assert (await db.scalar(pending_audio(sid)) is None) == confirmed
+                assert await audio_drained(db, live, {rid: "1"}) == confirmed
+            waiting = Task(
+                kind="live_segment.asr",
+                content_id=cid,
+                state="WAITING_BUDGET",
+                idempotency_key=str(uuid4()),
+                input_manifest={},
+                result_manifest={},
+                control_reason="creator_summary_reserve",
+            )
+            db.add(waiting)
+            for reason, side_effect, ready in (
+                ("creator_summary_reserve", "", True),
+                ("creator_summary_reserve", "submitted", False),
+                ("creator_summary_reserve", "unknown", False),
+                ("system_day_limit", "", False),
+            ):
+                waiting.control_reason = reason
+                waiting.result_manifest = {"side_effect_state": side_effect}
+                await db.flush()
+                assert (await db.scalar(pending_text(cid)) is None) == ready
+                assert await audio_drained(db, live, {rid: "1"}) == ready
+    finally:
+        await database.dispose()

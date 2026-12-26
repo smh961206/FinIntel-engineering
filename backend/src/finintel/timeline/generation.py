@@ -28,7 +28,7 @@ from finintel.runtime.worker import ExecutionContext
 from .audio_gaps import audio_gaps
 from .delta import Batch, Gap
 from .persistence import _evidence, active_session_content
-from .revision import WINDOW_SIZE, covers, read_inputs
+from .revision import WINDOW_SIZE, covers, covers_entries, read_inputs
 
 
 async def prepare(
@@ -53,6 +53,7 @@ async def window_request(
     versions: set[UUID] = set()
     current = []
     late_ranges = []
+    offline_revision = False
     gaps = [MissingRange.model_validate(g.model_dump()) for g in batch.missing_ranges]
     async with runtime.database.session() as db:
         if await db.scalar(active_session_content(batch.session_id)) != content:
@@ -103,6 +104,10 @@ async def window_request(
             if len(affected) > WINDOW_SIZE:
                 raise ValueError("受影响主题超过单次窗口，请重新分批")
             if affected:
+                # 离线校对复用既有锚点。与触发器共用覆盖校验，只能定点修订。
+                offline_revision = simulated and covers_entries(
+                    batch, baseline.payload["entry_anchors"]
+                )
                 order.insert(0, case((TimelineEntry.entry_key.in_(affected), 0), else_=1).asc())
             entries = await db.scalars(
                 select(TimelineEntry)
@@ -162,7 +167,9 @@ async def window_request(
         e["end_ms"] == anchors[0].location["start_ms"] and e["state"] == "open" for e in current
     )
     allowed = ["APPEND", "CLOSE"]
-    if contiguous or late_ranges:
+    if offline_revision:
+        allowed = ["UPDATE"]
+    elif contiguous or late_ranges:
         allowed.extend(["UPDATE", "EXTEND"])
     envelope = PromptEnvelope(
         task_code="PT-003",

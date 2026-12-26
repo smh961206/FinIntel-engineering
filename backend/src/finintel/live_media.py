@@ -12,9 +12,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from finintel.db.models import LiveSession, MediaArtifact, MediaBlob, MediaSegment, RecordingRun
+from finintel.db.models import LiveSession, MediaArtifact, MediaBlob, MediaSegment
 from finintel.db.session import Database
 from finintel.recording.audio import AudioSegment
+from finintel.recording.retirement import lock_retained_run, recording_is_retired
 from finintel.transcription import AudioSegment as ASRInput
 
 
@@ -58,11 +59,15 @@ async def seal_audio(
         sample_count=audio.sample_count,
     )
     relative = Path("audio", info.sha256[:2], info.sha256 + ".wav")
+    # 解码期间可能已提交历史删除。落盘不持锁，登记时再与删除串行。
+    async with database.session() as db:
+        if await recording_is_retired(db, audio.run_id):
+            raise ValueError("录制已列入删除计划，停止登记音频")
     await asyncio.to_thread(_persist, root, relative, audio.wav, info.sha256)
     async with database.session() as db, db.begin():
-        run = await db.get(RecordingRun, audio.run_id, with_for_update=True)
+        run = await lock_retained_run(db, audio.run_id)
         if not run or run.state == "FAILED":
-            raise ValueError("录制批次不存在或已失败")
+            raise ValueError("录制批次不存在或已失败、已列入删除计划")
         live = await db.get(LiveSession, run.session_id)
         if live is None:
             raise ValueError("缺少录制场次")

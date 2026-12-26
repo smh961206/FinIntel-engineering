@@ -28,6 +28,7 @@ from finintel.history import visible
 from .lease import TS_VIDEO, LeaseConflict, Ticket, Video, _register_video
 from .playback import _status, _videos
 from .reconcile import verify_prefix
+from .retirement import session_has_retired_recording
 from .rolling import sealed_digest
 from .spool_recovery import _remux, closed_spool_inputs, verified_short_spool
 from .supervisor import claim_recorded_runs
@@ -94,12 +95,16 @@ def prepare(root: Path, run: RecordingRun, *, apply: bool) -> SpoolPlan:
     return SpoolPlan(run, old, added, digest)
 
 
-async def _snapshot(db: AsyncSession, sid: UUID) -> tuple[LiveSession, list[RecordingRun]]:
-    live = await db.scalar(
-        select(LiveSession).where(LiveSession.id == sid, visible("live", LiveSession.id))
-    )
+async def _snapshot(
+    db: AsyncSession, sid: UUID, *, lock: bool = False
+) -> tuple[LiveSession, list[RecordingRun]]:
+    query = select(LiveSession).where(LiveSession.id == sid, visible("live", LiveSession.id))
+    live = await db.scalar(query.with_for_update() if lock else query)
     if not live or live.state != "INTERRUPTED" or not live.ended_at:
         raise LeaseConflict("仅允许已停止跟踪的可见场次")
+    # 重算缺口必须使用完整的相邻运行，不能跨过已删除的录制拼接。
+    if await session_has_retired_recording(db, sid):
+        raise LeaseConflict("本场含已删除的录制，不能按整场恢复原始分片")
     now = await db.scalar(select(func.clock_timestamp()))
     lease = await db.scalar(
         select(RecordingLease).where(RecordingLease.account_id == live.account_id)
@@ -150,7 +155,7 @@ async def recover_stopped_spool(
                 raise LeaseConflict("恢复提交前派生证据变化")
         async with database.session_factory.begin() as db:
             await db.get(Creator, creator, with_for_update=True)
-            current, fresh = await _snapshot(db, sid)
+            current, fresh = await _snapshot(db, sid, lock=True)
             if current.creator_id != creator or [
                 (r.id, r.state, r.ended_at, r.process_info) for r in fresh
             ] != [(r.id, r.state, r.ended_at, r.process_info) for r in runs]:

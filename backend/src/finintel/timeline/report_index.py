@@ -20,6 +20,7 @@ from finintel.db.models import (
     Task,
     VersionCitation,
 )
+from finintel.recording.retirement import session_processing_blocked
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 from finintel.runtime.service import TaskDraft, TaskRuntime
@@ -83,6 +84,7 @@ def _current() -> Select[DocumentVersion, UUID]:
             Content.kind == "live",
             Content.archived_at.is_(None),
             Content.merged_into_id.is_(None),
+            ~session_processing_blocked(),
             Document.content_id == Content.id,
             Document.kind == "report",
             Document.state == "active",

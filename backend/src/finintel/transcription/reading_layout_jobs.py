@@ -40,8 +40,9 @@ from finintel.db.models import (
     UsageReservation,
     VersionInput,
 )
-from finintel.live_health import unfinished_text_task_clause
-from finintel.recording.audio_status import audio_dispatch_confirmed, recording_files_retired
+from finintel.live_health import blocks_text_closeout
+from finintel.recording.audio_status import audio_dispatch_confirmed
+from finintel.recording.retirement import processing_blocked, recording_files_retired
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.models import EventTopic, ResourcePayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
@@ -194,6 +195,7 @@ async def _authorize(db: AsyncSession, content_id: UUID, pilot: ReadingLayoutPil
     if (
         not live
         or live.content_id != content_id
+        or (live.ended_at is not None and await processing_blocked(db, live.id))
         or not content
         or content.archived_at
         or content.merged_into_id
@@ -227,7 +229,7 @@ async def audio_drained(db: AsyncSession, live: LiveSession, completed: dict[UUI
         .where(
             Task.content_id == live.content_id,
             Task.kind == "live_segment.asr",
-            unfinished_text_task_clause(),
+            blocks_text_closeout(),
         )
         .limit(1)
     )
@@ -310,7 +312,7 @@ async def scan_reading_layouts(
     """Each approved live window waits for following context; closing flushes the tail."""
     async with runtime.database.session() as db:
         live = await db.get(LiveSession, pilot.session_id)
-        if live is None:
+        if live is None or (live.ended_at is not None and await processing_blocked(db, live.id)):
             return None
         content_id = live.content_id
         await _authorize(db, content_id, pilot)

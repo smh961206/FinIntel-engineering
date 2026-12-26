@@ -28,6 +28,7 @@ from .input_journal import InputEvidence
 from .input_reservation import INPUT_KIND, valid_reservation
 from .lease import LeaseConflict, Ticket, Video, register_capture
 from .packet_edges import edges
+from .retirement import recording_files_retired, recording_is_retired
 from .retry import stable_run
 from .rolling import (
     RollingIndex,
@@ -177,6 +178,7 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
             or snapshot.state != "STOPPED"
             or not snapshot.ended_at
             or not snapshot.process_info.get("deferred_archive")
+            or await recording_is_retired(db, run_id)
         ):
             return
         if not valid_reservation(snapshot.process_info, snapshot.process_info["deferred_archive"]):
@@ -216,6 +218,8 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
             await asyncio.gather(job, return_exceptions=True)
         async with database.session() as db, db.begin():
             live = await db.get(LiveSession, ticket.session_id, with_for_update=True)
+            if await recording_is_retired(db, run_id):
+                raise LeaseConflict("核验期间已删除录制，不能登记封存结果")
             current = await db.get(RecordingRun, run_id, with_for_update=True)
             if (
                 not live
@@ -353,6 +357,7 @@ async def reconcile_deferred(
                     RecordingRun.state == "STOPPED",
                     RecordingRun.ended_at.is_not(None),
                     RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+                    ~recording_files_retired(),
                     *([RecordingRun.id > after] if after is not None else []),
                 )
                 .order_by(RecordingRun.id)

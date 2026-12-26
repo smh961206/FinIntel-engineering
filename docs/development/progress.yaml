@@ -7954,6 +7954,21 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    retirement_298:
+      status: in_progress
+      approval: 用户批准跨服务处理相同删除问题。审核暂编号 297，因并行工作已使用该编号归档为 ADR-298。允许门禁通过后逐服务部署，不授权重发、历史清理或更改预算。
+      scope: M1-02、03、04、07、08 的双平台录制恢复、登记和任务准入、收尾、读模型及来源评测。AT-004、005、UI-008、038，尚未验收真实新开播。
+      findings:
+        - ADR-296 当时的主 Worker 五分钟结果有效，但未覆盖其他服务或建任务并发。首次复查累计 686 秒无音频补投失败。57 份非空删除计划中有 22 份含多目录，首次审计时没有命中多目录下状态 ready 的共享文件，不能追溯断言从未丢失文件。
+        - 以代码和运行实例为准。并行的 610fe216 已单独上线 API、主 Worker 和两个批 Worker，重新以其源码为基线复验。原检查发现 12 月 23 日整场总结有 1 条 unknown 预留，无费用账本条目，保持待对账。
+        - 统一删除计划严格类型、运行归属与结束状态、锁后重新读取、保留接回序号及真正文件缺失告警。共享文件按多目录并集识别。只剩已删除运行的结束场次不得新建直播处理及真实评测任务，纯隐藏、离线回放和无关内容不受影响。
+      checks:
+        - 原 24 项专项集成通过。扩大选集发现离线时间轴校对失败，188 通过、1 失败。在未加改动的 610fe216 单独复现。修复离线定点 UPDATE 后，原用例及 24 个专项用例在独立 PG17 共 25 通过。
+        - 旧快照非集成 1614 通过、17 个 SQL 字面量编译失败。改为 JSON 类型和文本双检后，录制读取及搜索 79 通过。在 610fe216 叠加修正后执行 backend 下 .venv/bin/python -m pytest -q --tb=short -m 'not integration' 退出 0，1639 通过、315 未选、1 条警告。离线定点修订另跑 tests/test_timeline*.py，20 通过。
+        - 独立快照 backend 下 .venv/bin/ruff check .、.venv/bin/ruff format --check .、.venv/bin/mypy src tests 均退出 0，格式检查 505 文件，类型检查 482 文件。
+        - PYTEST_ADDOPTS="-k 'test_summary_handoff_pg or test_transcript_final'" bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，2 通过、31 未选。真实费用测试未执行。
+      rollback: 无数据迁移。逐个核对当前版本、录制、任务、费用及清理计划，再按保存的各服务原挂载回退。清理器回退会重现多目录共享保护风险。
+      remaining: 等待自然实播，完整核验两平台复核、断流、分段、下播总结及费用。保留历史待对账，禁止手工重发。
     audio_cleanup_20261226:
       status: deployed_pending_live_acceptance
       scope: ADR-296。用户批准只更新 finintel-demo 主 Worker，不删除媒体，不手工重发，不更改预算。涉及 AT-004 和 AT-005 的补投、接回和尾窗复核。
@@ -7978,7 +7993,7 @@ tasks:
           finintel-demo 的 9 个容器健康，仅主 Worker 更换，其他 8 个标识不变。容器内 4 个文件 SHA-256 与已验证快照一致，心跳 ready。未修改凭据、媒体、预算、服务路由或网络。
         - 只读复核当前授权范围内的已结束连续录制，28 次含音频的录制中 23 次精确命中已删除目录，5 次保留的录制均存在目录和终场清单，持久化投递摘要与清单一致。未检查未授权场次的文件。
         - 北京时间 14:10:09 至 14:15:09 新 Worker 启动后首 5 分钟，docker logs 按开始、结束时间统计，音频补投失败、账号自动处理失败、直播维护失败及异常堆栈均为 0。14:15:16 门禁仍无受保护对象，未使用豁免。13 场历史任务仍为 7525 个，其中 ASR 3072 个。上线至复核时没有新增业务任务、任务尝试、费用预留和账单记录。5 个监控游标均为 OFFLINE，未出现自然开播。
-      remaining: 下次自然开播观察平台授权复核、录制续接、分段、下播总结和实际费用。不主动触发真实任务。API 仍使用旧版关场进度查询。
+      remaining: 下次自然开播观察平台授权复核、录制续接、分段、下播总结和实际费用。不主动触发真实任务。当时 API 仍使用旧版关场进度查询，后续核验见 retirement_298。
       rollback: 无迁移。先复核录制保护、在途任务和预留，再单独切回旧版 Worker 只读源码挂载，旧告警可能恢复。
     backlog_recovery_20261221:
       status: passed
@@ -8114,6 +8129,12 @@ tasks:
       scope: 已归档原稿或校对稿不得进入时间轴修订和下播覆盖统计。临时 PG17 验证历史关联保留，恢复有效后再次可读。
       evidence: docs/development/M1-parallel.md
     evidence:
+      - docs/adr/ADR-298.md
+      - backend/src/finintel/recording/retirement.py
+      - backend/tests/integration/test_live_retirement_admission.py
+      - backend/tests/integration/test_retired_recording_recovery.py
+      - scripts/check_live_consistency.py
+      - scripts/test_live_consistency.py
       - docs/adr/ADR-296.md
       - backend/src/finintel/recording/audio_status.py
       - backend/tests/integration/test_pause_dispatch.py

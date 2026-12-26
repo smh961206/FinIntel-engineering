@@ -2,30 +2,25 @@
 
 from collections.abc import Mapping
 
-from sqlalchemy import ColumnElement, Text, and_, cast, func, select
-from sqlalchemy.dialects.postgresql import JSONPATH
+from sqlalchemy import ColumnElement, and_, func
 
-from finintel.db.models import RecordingRun, Setting
+from finintel.db.models import RecordingRun
 
 
-def recording_files_retired() -> ColumnElement[bool]:
-    """只认 ADR-098 删除时冻结的目录。接回后同场的新录制仍须复核。"""
-    directories = Setting.value["recording_run_directories"]
-    run_hex = func.replace(cast(RecordingRun.id, Text), "-", "")
-    # 与清理器一样拒绝损坏的清单，避免由部分匹配掩盖实际缺失。
-    invalid = '$[*] ? (@.type() != "string" || !(@ like_regex "^[0-9a-f]{32}$"))'
-    plan = (
-        select(Setting.id)
-        .where(
-            Setting.key == "history.deleted.live." + cast(RecordingRun.session_id, Text),
-            Setting.value.contains({"delete_recording_files": True}),
-            func.jsonb_typeof(directories) == "array",
-            directories.bool_op("?")(run_hex),
-            ~func.jsonb_path_exists(directories, cast(invalid, JSONPATH)),
-        )
-        .correlate(RecordingRun)
+def confirmed_audio_clause() -> ColumnElement[bool]:
+    """与 Python 检查使用相同的 JSON 类型，避免 PG 强制转换字符串布尔值。"""
+    info = RecordingRun.process_info
+    digest = info["manifest_sha256"]
+    return func.coalesce(
+        and_(
+            func.jsonb_typeof(info["audio_dispatch_complete"]) == "boolean",
+            info["audio_dispatch_complete"].astext == "true",
+            func.jsonb_typeof(digest) == "string",
+            digest.astext != "",
+            info["audio_dispatch_sha256"] == digest,
+        ),
+        False,
     )
-    return and_(RecordingRun.ended_at.is_not(None), plan.exists())
 
 
 def audio_dispatch_confirmed(process_info: Mapping[str, object]) -> bool:

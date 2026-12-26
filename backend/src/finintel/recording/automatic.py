@@ -20,6 +20,7 @@ from .bili_sources import DouyinReflowReader, PlayReader
 from .bili_trial import BiliTrial
 from .lease import LeaseConflict
 from .reconcile import recover_real_prefix
+from .retirement import recording_is_retired
 from .retry import automatic_retry, capture_identity
 from .rolling import StoragePressure
 from .route_feedback import HANDOFF_TTL, FlvHandoff, recent_failures
@@ -119,6 +120,12 @@ class AutoRecorder:
                 .order_by(RecordingRun.run_no.desc())
                 .limit(1)
             )
+            # 始终保留最新代次作为续录依据。已删除的目录不再参与文件恢复。
+            retired = (
+                last is not None
+                and last.state == "INTERRUPTED"
+                and await recording_is_retired(db, last.id)
+            )
             prior_route = None
             if last is None or last.process_info.get("input_protocol") == "HLS":
                 # 仅从当前账号、长期房间近期已自然封存的 FLV 取流记录提取偏好；
@@ -148,6 +155,7 @@ class AutoRecorder:
             info = last.process_info
             if (
                 last.state == "INTERRUPTED"
+                and not retired
                 and last.ended_at
                 and datetime.now(UTC) - last.ended_at <= timedelta(minutes=5)
                 and info.get("auto_identity") == identity
@@ -181,6 +189,8 @@ class AutoRecorder:
             if self.platform == "bilibili" and last.id == self.restart_failed_run:
                 restart = last.id
             elif self.platform == "bilibili" and last.id == self.recover_interrupted_run:
+                if retired:
+                    return
                 recovery = last.id
                 await recover_real_prefix(self.db, self.root, session_id, recovery)
             elif (

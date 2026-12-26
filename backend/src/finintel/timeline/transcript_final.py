@@ -15,6 +15,7 @@ from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.validation import SemanticContext
+from finintel.recording.retirement import processing_blocked
 
 from .closeout import pending_archive, pending_audio, pending_text
 from .coverage import Coverage, Line, read_coverage
@@ -48,6 +49,8 @@ class ReplayReport(BaseModel):
 
 async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = False) -> Coverage:
     coverage = await read_coverage(db, session_id, lock=lock)
+    if await processing_blocked(db, session_id):
+        raise ValueError("已删除录制的场次不能启动整场处理")
     if await db.scalar(pending_archive(session_id)):
         raise ValueError("尾片仍待独立封存")
     if await db.scalar(pending_audio(session_id)):

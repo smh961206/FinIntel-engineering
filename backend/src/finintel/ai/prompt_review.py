@@ -9,7 +9,7 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
@@ -41,6 +41,8 @@ from finintel.db.models import (
     UsageLedger,
     UsageReservation,
 )
+from finintel.live_policy import LIVE_REVIEW_KINDS
+from finintel.recording.retirement import session_processing_blocked
 from finintel.runtime.models import TaskReviewDetail as ReviewResult
 from finintel.runtime.models import TaskReviewSide as ReviewSide
 from finintel.runtime.states import TaskState
@@ -66,13 +68,7 @@ from finintel.transcription.real_correction import (
 )
 
 REVIEW_KIND = "prompt.test"
-REAL_KINDS = {
-    "PT-003": "prompt.test.topics",
-    "PT-010": "prompt.test.summary",
-    "PT-027": "prompt.test.partial_report",
-    "PT-025": "prompt.test.correction",
-    "PT-026": "prompt.test.reading",
-}
+REAL_KINDS = LIVE_REVIEW_KINDS
 REVIEW_KINDS = (REVIEW_KIND, *REAL_KINDS.values())
 Mode = Literal["replay", "provider"]
 
@@ -189,6 +185,16 @@ async def current_snapshot(
     )
 
 
+def review_source_blocked() -> ColumnElement[bool]:
+    """候选、建单和执行复核使用相同的直播删除范围，独立回放不依赖历史任务。"""
+    return (
+        select(LiveSession.id)
+        .where(LiveSession.content_id == Task.content_id, session_processing_blocked())
+        .correlate(Task)
+        .exists()
+    )
+
+
 async def source_task(db: AsyncSession, run_id: UUID, task_code: str) -> tuple[AgentRun, Task]:
     row = (
         await db.execute(
@@ -199,11 +205,12 @@ async def source_task(db: AsyncSession, run_id: UUID, task_code: str) -> tuple[A
                 AgentRun.id == run_id,
                 AgentRun.agent_kind == task_code,
                 ~Task.kind.in_(REVIEW_KINDS),
+                ~review_source_blocked(),
             )
         )
     ).one_or_none()
     if row is None or row.Task.content_id is None or row.AgentRun.state != "VALIDATED":
-        raise ValueError("历史运行不存在、未通过验证或没有正式内容归属")
+        raise ValueError("历史运行不存在、未通过验证、没有正式内容归属或本场录制已删除")
     return row.AgentRun, row.Task
 
 
@@ -525,7 +532,8 @@ class PromptReviewHandler:
             source_as_of = datetime.fromisoformat(str(run.input_manifest["as_of"]))
             correction_cap = reading_cap = None
             if body.task_code == "PT-025" and isinstance(pilot, CorrectionPilot):
-                await _session(db, pilot)
+                if await _session(db, pilot) is None:
+                    raise ValueError("本场录制已删除，无法使用历史校对样本")
                 source = RealCorrection.model_validate(task.input_manifest["semantic_inputs"])
                 line = await db.get(TranscriptSegment, source.segment_id)
                 raw = await db.get(DocumentVersion, source.raw_version_id)

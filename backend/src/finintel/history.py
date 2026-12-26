@@ -31,6 +31,7 @@ from finintel.live_media_cleanup import (
     prepare_live_media_cleanup,
     recording_media_delete_blocker,
 )
+from finintel.recording.retirement import DIRECTORIES, LIVE_DELETE_PREFIX
 from finintel.runtime.states import TASK_TERMINAL_STATES, is_terminal_task_state
 from finintel.transcription.failed_asr import (
     FAILED_ASR_DELETE_BLOCKER,
@@ -42,7 +43,7 @@ type Kind = Literal["task", "live"]
 
 
 def _prefix(kind: Kind) -> str:
-    return f"history.deleted.{kind}."
+    return LIVE_DELETE_PREFIX if kind == "live" else "history.deleted.task."
 
 
 def visible(kind: Kind, identifier: InstrumentedAttribute[UUID]) -> ColumnElement[bool]:
@@ -127,6 +128,7 @@ async def live_delete_blocker(
         .where(
             RecordingRun.session_id == session_id,
             or_(
+                RecordingRun.ended_at.is_(None),
                 RecordingRun.state.in_(("STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING")),
                 RecordingRun.process_info["deferred_archive"].astext.is_not(None),
             ),
@@ -218,9 +220,7 @@ async def delete_record(
                 media_plan = await prepare_live_media_cleanup(db, record)
             except LiveMediaCleanupBlocked as error:
                 raise HTTPException(409, str(error)) from error
-            value["recording_run_directories"] = (
-                list(media_plan.run_directories) if media_plan is not None else []
-            )
+            value[DIRECTORIES] = list(media_plan.run_directories) if media_plan is not None else []
         if marker is None:
             db.add(Setting(key=key, value=value))
         else:

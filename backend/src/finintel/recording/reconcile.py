@@ -36,6 +36,7 @@ from .input_recovery import recover_input
 from .lease import LeaseConflict, Ticket, Video, _register_video, register_capture
 from .media_discontinuity import MEDIA_DISCONTINUITY, media_gap_evidence
 from .packet_edges import edges
+from .retirement import recording_is_retired
 from .rolling import (
     RollingIndex,
     StoragePressure,
@@ -368,6 +369,8 @@ async def recover_real_prefix(
         snapshot = await db.get(RecordingRun, run_id)
         if not live or not snapshot or snapshot.session_id != session_id:
             raise LeaseConflict("恢复场次与运行不匹配")
+        if snapshot.ended_at and await recording_is_retired(db, run_id):
+            raise LeaseConflict("已删除的录制不能恢复前缀")
         creator_id = live.creator_id
         account_id = live.account_id
         scope = original_lock_scope(live, snapshot)
@@ -630,6 +633,8 @@ async def recover_real_prefix(
         async with database.session() as db, db.begin():
             await db.get(Creator, creator_id, with_for_update=True)
             current = await db.get(LiveSession, session_id, with_for_update=True)
+            if snapshot.ended_at and await recording_is_retired(db, run_id):
+                raise LeaseConflict("复核期间已删除录制，不能登记恢复结果")
             lease = await db.scalar(
                 select(RecordingLease)
                 .where(RecordingLease.account_id == account_id)

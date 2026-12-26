@@ -25,6 +25,7 @@ from finintel.ai.prompt_review import (
     build_spec,
     current_snapshot,
     frozen_snapshots,
+    review_source_blocked,
 )
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService, _version_hash
 from finintel.ai.resources import AIResources, ResourceError
@@ -49,6 +50,7 @@ from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.runtime.api import Dependency
+from finintel.runtime.errors import InvalidTaskInput
 from finintel.runtime.models import Accepted, Ack
 from finintel.runtime.models import TaskReviewDetail as ReviewResult
 from finintel.runtime.service import TaskDraft, TaskRuntime
@@ -677,6 +679,7 @@ def build_prompt_admin_router(
                         AgentRun.state == "VALIDATED",
                         Task.content_id.is_not(None),
                         ~Task.kind.in_(REVIEW_KINDS),
+                        ~review_source_blocked(),
                         *filters,
                     )
                     .order_by(AgentRun.created_at.desc())
@@ -743,6 +746,8 @@ def build_prompt_admin_router(
             )
             try:
                 row = (await task_runtime.create_task(draft)).task
+            except InvalidTaskInput as error:
+                raise HTTPException(422, str(error)) from error
             except IntegrityError:
                 row = await existing()
                 if row is None:

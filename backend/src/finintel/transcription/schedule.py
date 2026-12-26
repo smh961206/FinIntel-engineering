@@ -16,6 +16,7 @@ from finintel.db.models import (
     Task,
     TranscriptSegment,
 )
+from finintel.recording.retirement import recording_files_retired
 from finintel.runtime.service import TaskRuntime
 
 from .correction import Correction, _snapshot, correction_draft
@@ -54,6 +55,7 @@ async def _match(db: AsyncSession, sample: CorrectionSample) -> UUID | None:
             Content.archived_at.is_(None),
             Content.merged_into_id.is_(None),
             RecordingRun.process_info.contains({"synthetic": True}),
+            ~recording_files_retired(),
             MediaSegment.track == "audio",
             SourceAnchor.id == spec.anchor_id,
             SourceAnchor.artifact_id == MediaSegment.artifact_id,

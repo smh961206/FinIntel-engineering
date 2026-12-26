@@ -14,6 +14,7 @@ from finintel.db.models import (
     Task,
     TranscriptSegment,
 )
+from finintel.recording.retirement import session_processing_blocked
 from finintel.runtime.service import TaskRuntime
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 
@@ -55,6 +56,7 @@ async def schedule_page(
             LiveSession.state.in_(("FINALIZING", "CLOSED")),
             LiveSession.platform_state == "OFFLINE",
             LiveSession.ended_at.is_not(None),
+            ~session_processing_blocked(),
             runs.exists(),
             ~non_synthetic.exists(),
             ~pending_archive(LiveSession.id).exists(),

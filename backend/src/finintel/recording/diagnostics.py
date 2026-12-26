@@ -21,6 +21,8 @@ from sqlalchemy import func, select, text
 from finintel.db.models import RecordingLease, RecordingRun
 from finintel.db.session import Database
 
+from .retirement import recording_is_retired
+
 type Status = Literal[
     "MATCH", "PENDING", "NO_DIGEST", "MISSING", "CORRUPT", "UNSAFE", "UNREADABLE", "LIMIT"
 ]
@@ -355,6 +357,8 @@ async def diagnose_tail(
         run = await db.get(RecordingRun, run_id)
         if not run or run.process_info.get("synthetic") is not True:
             raise ValueError("没有可检查的合成录制")
+        if run.ended_at and await recording_is_retired(db, run_id):
+            raise ValueError("已删除的录制不能检查尾片")
         active = run.ended_at is None and await db.scalar(
             select(RecordingLease.id).where(
                 RecordingLease.session_id == run.session_id,

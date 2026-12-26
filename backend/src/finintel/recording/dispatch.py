@@ -31,8 +31,8 @@ from finintel.transcription.persistence import enqueue_asr
 
 from .audio import decode_spools
 from .audio_status import audio_dispatch_confirmed as audio_dispatch_confirmed
-from .audio_status import recording_files_retired
 from .diagnostics import _folder
+from .retirement import lock_retained_run, recording_files_retired
 from .speech import VERSION, divide, pauses, speech_edges, split_points
 
 
@@ -337,6 +337,17 @@ def dispatchable(real_sessions: tuple[UUID, ...] = ()) -> ColumnElement[bool]:
     )
 
 
+async def _mark_unverified(runtime: TaskRuntime, run_id: UUID, skipped: set[int]) -> None:
+    async with runtime.database.session_factory.begin() as db:
+        current = await lock_retained_run(db, run_id)
+        if current is None:
+            raise ValueError("录制批次不在已授权的封存范围内")
+        current.process_info = {
+            **current.process_info,
+            "audio_unverified_batches": sorted(skipped),
+        }
+
+
 async def dispatch_audio(
     runtime: TaskRuntime,
     providers: ProviderRegistry,
@@ -498,13 +509,7 @@ async def dispatch_audio(
                 # 不可核验的封存片只保留缺口，不猜测时间，也不阻断后续独立批次。
                 logging.getLogger(__name__).warning("真实音轨不可核验，保留缺口 batch=%s", batch_id)
                 skipped.add(batch_id)
-                async with runtime.database.session_factory.begin() as db:
-                    current = await db.get(RecordingRun, run.id, with_for_update=True)
-                    if current:
-                        current.process_info = {
-                            **current.process_info,
-                            "audio_unverified_batches": sorted(skipped),
-                        }
+                await _mark_unverified(runtime, run.id, skipped)
                 previous_end = max(previous_end, batch[-1][1])
                 packet_end = None
                 previous_clock = None
@@ -534,13 +539,7 @@ async def dispatch_audio(
                             "真实音频批次包时间重叠，保留缺口 batch=%s", batch_id
                         )
                         skipped.add(batch_id)
-                        async with runtime.database.session_factory.begin() as db:
-                            current = await db.get(RecordingRun, run.id, with_for_update=True)
-                            if current:
-                                current.process_info = {
-                                    **current.process_info,
-                                    "audio_unverified_batches": sorted(skipped),
-                                }
+                        await _mark_unverified(runtime, run.id, skipped)
                         previous_end = max(previous_end, batch[-1][1])
                         packet_end = None
                         previous_clock = None
@@ -639,12 +638,13 @@ async def dispatch_audio(
     dispatched_digest = run.process_info.get("manifest_sha256")
     if run.ended_at is not None and isinstance(dispatched_digest, str):
         async with runtime.database.session_factory.begin() as db:
-            current = await db.get(RecordingRun, run.id, with_for_update=True)
+            current = await lock_retained_run(db, run.id)
+            if current is None:
+                raise ValueError("录制批次不在已授权的封存范围内")
             # 只有本轮读过的清单仍是当前清单时才确认完成。并发发布最终尾片时
             # 留下旧清单的确认摘要，下一次恢复会因摘要不同而继续补齐。
             if (
-                current
-                and current.ended_at is not None
+                current.ended_at is not None
                 and current.process_info.get("manifest_sha256") == dispatched_digest
             ):
                 current.process_info = {
