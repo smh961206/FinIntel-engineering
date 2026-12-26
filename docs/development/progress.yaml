@@ -4,11 +4,13 @@ version: '2.63'
 cross_module_history: docs/history/progress/cross-module.yaml
 live_recovery_311:
   scope: M1-02、M1-04、M1-07 及共用任务运行时和任务中心
-  status: in_progress
+  status: deployed_pending_live_acceptance
   decision: docs/adr/ADR-311.md
   evidence: docs/development/M1-02/live-recovery-311.md
   replay: 9ac1668a 补登 7 片共 420478 毫秒，API 索引、MP4 和 HLS 派生通过。
-  remaining: 录制保护下的发布、双平台自然直播续录与真实分章质量验收。
+  deployment: 2026-12-26 将 e0942ebc 的修复逐服务部署至 finintel-demo，九服务健康。发布前后无受保护对象，未使用豁免。无数据库迁移。
+  summary: 补登后旧版后台自动生成第 2 版报告，部分分章使用本地摘录，4 笔用量合计 0.04920308 元。未手动重发。
+  remaining: 登录态跨断点回放、双平台自然直播续录与新版真实分章质量验收。
 documentation_consistency_20261226:
   scope: 现行文档校对、任务查询、归档和离线检查。未变更任务验收状态。
   decision: docs/adr/ADR-310.md
