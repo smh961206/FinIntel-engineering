@@ -73,8 +73,25 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     context.route("**/*", intercept)
     page.goto(ORIGIN + "/contents")
     expect(page.get_by_role("tab", name="内容中心", exact=True)).to_be_visible()
+
+    def check_touch_targets(container) -> None:
+        if width >= 768:
+            return
+        small = container.get_by_role(
+            "button"
+        ).evaluate_all("""buttons => buttons
+          .filter(b => b.offsetWidth < 44 || b.offsetHeight < 44)
+          .map(b => [b.getAttribute("aria-label") || b.innerText, b.offsetWidth, b.offsetHeight])""")
+        assert not small, small
+
     if width < 768:
-        page.get_by_role("button", name="打开导航").click()
+        trigger = page.get_by_role("button", name="打开导航")
+        expect(trigger).to_be_visible()
+        assert trigger.evaluate(
+            "button => button.offsetWidth >= 44 && button.offsetHeight >= 44"
+        )
+        trigger.click()
+        check_touch_targets(page.get_by_role("dialog", name="FinIntel 导航"))
     nav = page.get_by_role("navigation", name="主导航")
     manage = nav.get_by_role("button", name="管理常用入口")
     manage.click()
@@ -85,6 +102,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(editor.get_by_role("button", name="上移直播中心")).to_have_attribute(
         "aria-disabled", "true"
     )
+    check_touch_targets(editor)
+    assert editor.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.keyboard.press("Escape")
     expect(editor).to_have_count(0)
@@ -199,7 +218,7 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True)
         try:
-            for width, height in [(390, 844), (1440, 900)]:
+            for width, height in [(320, 640), (390, 844), (1440, 900)]:
                 verify(browser, bundle, width, height)
         finally:
             browser.close()

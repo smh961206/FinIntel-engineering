@@ -1494,11 +1494,13 @@ tasks:
   M0-08:
     status: in_progress
     evidence: [docs/development/R1.md]
-    remaining: UI-040 全端样式、公共组件与应用标签。逐项核验 decisions 范围，并保留原任务验收。
+    completed_scope: 六组目录、常用排序、规划可见性、旧名搜索、页签与筛选键盘操作及动效。d5cc1407 已部署 Web，具体边界见证据。
+    remaining: UI-040 继续核验关闭标签恢复、跨尺寸草稿和焦点、八类页面模板与各模块例外、真实触控和缩放。
   M1-10:
     status: in_progress
     evidence: [docs/development/R1.md]
-    remaining: UI-041 来源范围、监控状态与跨页返回。逐项核验 decisions 范围，并保留原任务验收。
+    completed_scope: d5cc1407 已部署 Web。账单和任务保留来源、监控意愿与实际状态分开、评测与逐字稿按可信来源返回。
+    remaining: UI-041 仍需核实真实长场原句、跨版本与失权、重做预览及任务费用闭环。M1-04、06、08 正式门槛保留。
   M1-11:
     status: not_started
     evidence: []

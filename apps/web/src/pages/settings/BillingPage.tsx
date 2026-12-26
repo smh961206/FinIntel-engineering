@@ -10,7 +10,7 @@ import { Pagination } from "../../components/Pagination";
 import { useCursorPagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, RefreshCw, Wallet, X } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import {
   externalServicesQueryKey,
   loadExternalServices,
@@ -28,7 +28,8 @@ import { PanelLoading } from "../../components/Loading";
 import { formatBeijingTime, formatMoney } from "../../lib/utils";
 import { useTabState } from "../../stores/tabState";
 import { billableTaskKindGroups, taskKinds } from "../taskPresentation";
-import { TaskReference } from "../TaskReference";
+import { TaskReference, TaskReturn } from "../TaskReference";
+import { isBillingId, reservationTask } from "../billingNavigation";
 import { billAmount } from "../taskBill";
 
 const root = externalServicesQueryKey;
@@ -83,13 +84,14 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     filters: initialUsageFilters,
   });
   const [url, setUrl] = useSearchParams();
+  const origin: unknown = useLocation().state;
   const reservation = url.get("reservation");
   const source = reservation ?? url.get("task");
   const validSource =
     source === null ||
     (url.getAll("task").length <= 1 &&
       url.getAll("reservation").length <= 1 &&
-      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(source));
+      isBillingId(source));
   const filters = source
     ? scoped.source === source
       ? scoped.filters
@@ -357,7 +359,11 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                 compact
                 title={source || clearable ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
                 action={
-                  !source && clearable ? (
+                  source ? (
+                    <TaskReturn
+                      taskId={reservation ? reservationTask(origin, reservation) : source}
+                    />
+                  ) : clearable ? (
                     <Button
                       size="compact"
                       variant="ghost"

@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, GitFork, ListOrdered, Layers, ReceiptText } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { readPromptVersion } from "../api/prompts";
 import { queryKeys } from "../api/queryKeys";
@@ -15,6 +15,7 @@ import { RowSkeletons } from "../components/Loading";
 import { useCursorPagination } from "../lib/usePagination";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { summaryProfiles } from "./summaryProfiles";
+import { reservationOrigin } from "./billingNavigation";
 import { billAmount } from "./taskBill";
 import { formatUsage } from "../lib/usage";
 import { taskStatusInfo, taskTitle, terminalTaskStates } from "./taskPresentation";
@@ -187,6 +188,7 @@ function PromptSnapshot({ snapshot }: { snapshot: ApiSchemas["TaskPromptSnapshot
 }
 
 function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
+  const { taskId } = useParams();
   const [showIds, setShowIds] = useState(false);
   const supplierAttempts = call.supplier_attempts ?? [];
   const tokens =
@@ -242,6 +244,7 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
         <Link
           className="text-xs text-accent hover:underline"
           to={`/settings/billing?reservation=${call.id}`}
+          state={reservationOrigin(taskId, call.id)}
         >
           查看该笔预留
         </Link>

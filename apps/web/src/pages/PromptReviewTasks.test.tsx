@@ -465,8 +465,7 @@ it.each([
   expect(reads).toBe(0);
 });
 
-it("从目录页返回原选历史版本，不另建模板标签，已移除的评测不误选其余记录", async () => {
-  const user = userEvent.setup();
+function serveDirectoryReview() {
   const publishedId = "00000000-0000-4000-8000-000000000784";
   const template = {
     id: reviewTemplate,
@@ -524,6 +523,12 @@ it("从目录页返回原选历史版本，不另建模板标签，已移除的�
     ),
     http.get(`*/api/v1/prompts/${reviewTemplate}/tests`, () => HttpResponse.json({ items: [row] })),
   );
+  return { previous, current };
+}
+
+it("从目录页返回原选历史版本，不另建模板标签，已移除的评测不误选其余记录", async () => {
+  const user = userEvent.setup();
+  const { previous } = serveDirectoryReview();
   useLayoutStore.getState().setTabValue("/prompts", "prompt-editor-view", JSON.stringify("editor"));
   window.history.replaceState({}, "", source);
   const page = render(<App />);
@@ -547,4 +552,104 @@ it("从目录页返回原选历史版本，不另建模板标签，已移除的�
   render(<App />);
   expect(await screen.findByText(/原评测记录已不可用/)).toBeVisible();
   expect(document.getElementById("review-" + reviewTaskId)).not.toHaveAttribute("aria-current");
+});
+
+it("返回评测后连续用方向键切换页签，清理定位参数时焦点保留在原编辑器", async () => {
+  const user = userEvent.setup();
+  const { previous } = serveDirectoryReview();
+  window.history.replaceState({}, "", source);
+  render(<App />);
+  await user.click(await screen.findByRole("link", { name: "返回评测历史" }));
+  await waitFor(() =>
+    expect(document.getElementById("review-" + reviewTaskId)?.querySelector("a")).toHaveFocus(),
+  );
+  const tabs = within(screen.getByRole("group", { name: "编辑区域" }));
+  tabs.getByRole("button", { name: "评测历史" }).focus();
+  await user.keyboard("{ArrowLeft}");
+  expect(window.location.search).toBe("");
+  expect(tabs.getByRole("button", { name: "编译预览", pressed: true })).toHaveFocus();
+  await user.keyboard("{ArrowLeft}{ArrowLeft}");
+  expect(tabs.getByRole("button", { name: "提示词正文", pressed: true })).toHaveFocus();
+  expect(screen.getByLabelText("模板正文")).toHaveValue(previous.body);
+});
+
+it.each(["放弃修改", "保存草稿"])(
+  "从当前版本返回同模板的历史评测，继续编辑不丢修改，%s 后定位到正确版本",
+  async (action) => {
+    const user = userEvent.setup();
+    const { current, previous } = serveDirectoryReview();
+    window.history.replaceState({}, "", source);
+    render(<App />);
+    await screen.findByRole("link", { name: "返回评测历史" });
+    await user.click(screen.getByRole("button", { name: "提示词工程" }));
+    const editor = await screen.findByRole("textbox", { name: "模板正文" });
+    expect(editor).toHaveValue(current.body);
+    await user.type(editor, "待确认");
+    await user.click(screen.getByRole("tab", { name: /任务详情/ }));
+    await user.click(await screen.findByRole("link", { name: "返回评测历史" }));
+    expect(await screen.findByText(/已保留未保存的修改/)).toBeVisible();
+    expect(await screen.findByRole("textbox", { name: "模板正文" })).toHaveValue(
+      current.body + "待确认",
+    );
+    await user.click(screen.getByRole("button", { name: "放弃修改" }));
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(current.body + "待确认");
+    if (action === "保存草稿") {
+      const draft = {
+        ...current,
+        id: "00000000-0000-4000-8000-000000000785",
+        revision: 4,
+        state: "draft",
+        body: current.body + "待确认",
+      };
+      server.use(
+        http.post(`*/api/v1/prompts/${reviewTemplate}/versions`, async ({ request }) => {
+          expect(await request.json()).toMatchObject({
+            body: draft.body,
+            base_version_id: current.id,
+          });
+          return HttpResponse.json(draft);
+        }),
+        http.get(`*/api/v1/prompts/${reviewTemplate}/versions`, () =>
+          HttpResponse.json({ items: [draft, current, previous], next_cursor: null }),
+        ),
+        http.get(`*/api/v1/prompt-versions/${draft.id}`, () => HttpResponse.json(draft)),
+      );
+      await user.click(screen.getByRole("button", { name: "保存草稿" }));
+      expect(await screen.findByText(/草稿 V4 已保存/)).toBeVisible();
+      expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(draft.body);
+      expect(window.location.search).toBe("");
+      return;
+    }
+    await user.click(screen.getByRole("button", { name: "放弃修改" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "放弃修改" }));
+    await waitFor(() =>
+      expect(document.getElementById("review-" + reviewTaskId)?.querySelector("a")).toHaveFocus(),
+    );
+    expect(screen.getByRole("button", { name: /当前为历史版本 V2/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "提示词正文" }));
+    expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(previous.body);
+  },
+);
+
+it("同模板同评测在基准和候选版本间前进后退时，焦点与正文跟随目标版本", async () => {
+  const user = userEvent.setup();
+  const { current, previous } = serveDirectoryReview();
+  const target = `/prompts/${reviewTemplate}?view=history&${anchor}`;
+  window.history.replaceState({}, "", target);
+  window.history.pushState({}, "", target.replace(previous.id, current.id));
+  render(<App />);
+  const expectVersion = async (version: string) => {
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: `打开版本历史，当前为${version}` })).toBeVisible();
+      expect(document.getElementById("review-" + reviewTaskId)?.querySelector("a")).toHaveFocus();
+    });
+  };
+  await expectVersion("已发布 V3");
+  window.history.back();
+  await expectVersion("历史版本 V2");
+  window.history.forward();
+  await expectVersion("已发布 V3");
+  await user.click(screen.getByRole("button", { name: "提示词正文" }));
+  expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(current.body);
 });

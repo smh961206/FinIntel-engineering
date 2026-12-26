@@ -1,7 +1,22 @@
 import type { MouseEvent } from "react";
 import { Link } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
+import { useTaskHref } from "./billingNavigation";
 import { isPromptReviewKind, promptReviewSourceLabel, taskTitle } from "./taskPresentation";
+
+export function TaskReturn({ taskId }: { taskId: string | null }) {
+  const href = useTaskHref(taskId, true);
+  return href ? (
+    <Button asChild size="compact">
+      <Link to={href}>
+        <ArrowLeft aria-hidden />
+        返回任务详情
+      </Link>
+    </Button>
+  ) : null;
+}
 
 export function TaskReference({
   taskId,
@@ -28,14 +43,15 @@ export function TaskReference({
     ? promptReviewSourceLabel(kind ?? "prompt.test", content, creatorName)
     : [content ? kindLabel : null, creatorName?.trim()].filter(Boolean).join(" · ");
   const summary = [heading, detail].filter(Boolean).join(" · ");
-  if (!taskId) {
+  const href = useTaskHref(taskId, false);
+  if (!taskId || !href) {
     return (
       <span className={cn("text-secondary", className)}>{kind ? kindLabel : "未关联任务"}</span>
     );
   }
   return (
     <Link
-      to={"/tasks/" + taskId}
+      to={href}
       title={[summary, taskId].join(" · ")}
       onClick={onClick}
       className={cn(

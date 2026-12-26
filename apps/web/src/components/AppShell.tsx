@@ -156,7 +156,7 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
   return (
     <nav
       aria-label="主导航"
-      className={cn("app-scrollbar px-2 py-3", !mobile && "h-full overflow-y-auto")}
+      className={cn("fi-navigation app-scrollbar px-2 py-3", !mobile && "h-full overflow-y-auto")}
     >
       <NavigationFavorites
         collapsed={isCollapsed}
@@ -667,7 +667,8 @@ function AppTabs() {
             const taskText = task && `任务详情 · ${taskTitle(task.kind, task.stage)}`;
             const taskLabel = task && `${taskText} · #${task.id.slice(0, 8)}`;
             const glossaryOwner = glossaryByPath.get(tab.path);
-            const glossaryText = glossaryOwner && `财经词库 · ${glossaryOwner.name}`;
+            const glossaryText =
+              glossaryOwner && `${navigationLabelForPath("/glossary")} · ${glossaryOwner.name}`;
             const title =
               liveTitle?.label ??
               creatorTitle ??
@@ -1127,7 +1128,7 @@ function ShellContent() {
             type="button"
             variant="ghost"
             size="iconCompact"
-            className="md:hidden"
+            className="fi-navigation-trigger md:hidden"
             aria-label="打开导航"
             onClick={() => setMobileNavigationOpen(true)}
           >
@@ -1271,7 +1272,7 @@ function ShellContent() {
 
       <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
         <DialogSheetContent
-          className="md:hidden"
+          className="fi-navigation md:hidden"
           closeLabel="关闭导航"
           onCloseAutoFocus={(event) => {
             event.preventDefault();

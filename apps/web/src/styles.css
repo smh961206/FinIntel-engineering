@@ -572,7 +572,8 @@
 
 @layer utilities {
   @media (pointer: coarse) {
-    :is(.fi-content-tab, .fi-segment) {
+    .fi-navigation button,
+    :is(.fi-navigation-trigger, .fi-content-tab, .fi-segment) {
       min-width: 44px;
       min-height: 44px;
     }

@@ -920,7 +920,10 @@ export function PromptsPage() {
   const [version, setVersion] = useTabState<string | null>("prompt-version", null);
   const [copy, setCopy] = useTabState<Copy | null>("prompt-editor", null);
   const initialView = searchParams.get("view") === "history" ? "history" : undefined;
-  const [view, setView] = useTabState<View>("prompt-editor-view", initialView ?? "editor");
+  const [view, setView] = useTabState<View>(
+    "prompt-editor-view",
+    copy ? "editor" : (initialView ?? "editor"),
+  );
   const requested =
     initialView === "history" && searchParams.size === 4 ? reviewAnchor(searchParams) : null;
   const restore =
@@ -1130,7 +1133,7 @@ export function PromptsPage() {
           </aside>
           {current ? (
             <PromptEditor
-              key={current.id + ":" + (focusedReviewTask ?? "")}
+              key={current.id}
               focused={focused}
               view={restore ? "history" : view}
               setView={(next) => {

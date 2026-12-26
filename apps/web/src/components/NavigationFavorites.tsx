@@ -60,6 +60,7 @@ export function NavigationFavorites({
       </DialogTrigger>
       <DialogContent
         variant="form"
+        className="fi-navigation"
         onOpenAutoFocus={(event) => {
           if (selected.current) {
             event.preventDefault();

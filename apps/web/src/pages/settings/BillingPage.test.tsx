@@ -5,6 +5,8 @@ import { expect, it } from "vitest";
 import { App } from "../../App";
 import type { ApiSchemas } from "../../api/client";
 import { server } from "../../test/server";
+import { taskFixture } from "../../test/fixtures";
+import { useLayoutStore } from "../../stores/layoutStore";
 import { taskKindsForFilter } from "../taskPresentation";
 
 const taskId = "00000000-0000-4000-8000-000000000101";
@@ -351,4 +353,101 @@ it.each(["task", "reservation"])("拒绝重复的 %s 范围，避免按首个编
   render(<App />);
   expect(await screen.findByText("来源编号无效，无法定位调用记录")).toBeVisible();
   expect(called).toHaveLength(0);
+});
+
+const session = "00000000-0000-4000-8000-000000000203";
+const template = "00000000-0000-4000-8000-000000000204";
+const version = "00000000-0000-4000-8000-000000000205";
+const review = `reviewTemplate=${template}&reviewVersion=${version}&reviewTask=${taskId}`;
+
+it.each(["live", "review-directory", "review-template"])(
+  "从 %s 的任务查费用并返回，行链接和空态都复用已核对的任务来源",
+  async (from) => {
+    const user = userEvent.setup();
+    const live = from === "live";
+    const query = live ? "live_session_id=" + session : review;
+    const path = `/tasks/${taskId}?from=${from}&${query}`;
+    const kind = live ? "live_segment.correct" : "prompt.test.correction";
+    server.use(
+      http.get("*/api/v1/tasks/" + taskId, () =>
+        HttpResponse.json({
+          ...taskFixture,
+          kind,
+          state: "RETRY_WAITING",
+          context: {
+            live_session_id: live ? session : null,
+            bills: [
+              { amount: null, currency: "CNY", unknown: true, pending: false, estimated: false },
+            ],
+          },
+        }),
+      ),
+      http.get("*/api/v1/tasks/" + taskId + "/attempts", () =>
+        HttpResponse.json({ items: [], next_cursor: null, total_count: 0 }),
+      ),
+      http.get(`*/api/v1/prompts/${template}/tests`, () =>
+        HttpResponse.json({ items: [{ id: taskId }] }),
+      ),
+      http.get(`*/api/v1/prompt-versions/${version}`, () =>
+        HttpResponse.json({ id: version, template_id: template }),
+      ),
+      http.get("*/api/v1/external-services/usage", ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const items = params.has("state") ? [] : [{ ...usageRow, task_kind: kind }];
+        return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
+      }),
+    );
+    window.history.replaceState({}, "", path);
+    render(<App />);
+    const back = live ? "返回直播" : "返回评测历史";
+    expect(await screen.findByRole("link", { name: back })).toBeVisible();
+    await user.click(await screen.findByRole("link", { name: "前往处理 · 用量与费用" }));
+    const records = within(await screen.findByRole("table", { name: "调用记录" }));
+    expect(records.getByRole("link")).toHaveAttribute("href", path);
+    await user.click(records.getByRole("link"));
+    expect(await screen.findByRole("link", { name: back })).toBeVisible();
+    expect(window.location.pathname + window.location.search).toBe(path);
+    await user.click(await screen.findByRole("link", { name: "前往处理 · 用量与费用" }));
+    await user.selectOptions(await screen.findByLabelText("结算状态"), "unknown");
+    const empty = await screen.findByRole("link", { name: "返回任务详情" });
+    expect(empty).toHaveAttribute("href", path);
+    await user.click(empty);
+    expect(await screen.findByRole("link", { name: back })).toBeVisible();
+    expect(window.location.pathname + window.location.search).toBe(path);
+  },
+);
+
+it.each([
+  `/tasks/${session}?from=live&live_session_id=${session}`,
+  `/tasks/${taskId}?from=live&live_session_id=${session}&next=https://invalid.example`,
+  `/tasks/${taskId}?from=live&live_session_id=bad`,
+  `/tasks/${taskId}?from=review-template&${review.replace(taskId, session)}`,
+])("账单不沿用其他任务或夹带额外参数的来源 · %s", async (path) => {
+  useLayoutStore.setState({ tabs: [{ path, title: "任务详情" }] });
+  server.use(
+    http.get("*/api/v1/external-services/usage", () =>
+      HttpResponse.json({ items: [usageRow], total_count: 1, next_cursor: null }),
+    ),
+  );
+  window.history.replaceState({}, "", "/settings/billing?task=" + taskId);
+  render(<App />);
+  const records = within(await screen.findByRole("table", { name: "调用记录" }));
+  expect(records.getByRole("link")).toHaveAttribute("href", "/tasks/" + taskId);
+});
+
+it("预留来源不匹配，即使打开同名任务也不显示返回入口", async () => {
+  useLayoutStore.setState({ tabs: [{ path: "/tasks/" + taskId, title: "任务详情" }] });
+  server.use(
+    http.get("*/api/v1/external-services/usage", () =>
+      HttpResponse.json({ items: [], total_count: 0, next_cursor: null }),
+    ),
+  );
+  window.history.replaceState(
+    { usr: { billingTaskId: taskId, billingReservationId: session } },
+    "",
+    "/settings/billing?reservation=" + usageRow.reservation_id,
+  );
+  render(<App />);
+  expect(await screen.findByText("没有匹配的调用记录")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
 });

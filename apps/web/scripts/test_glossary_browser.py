@@ -116,6 +116,9 @@ def check_scope(page) -> None:
     assert directory.evaluate("el => el.scrollWidth <= el.clientWidth")
     row.click()
     expect(page.get_by_text("博主词条", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("tab", name="词库工程 · " + creator["name"], exact=True)
+    ).to_have_attribute("aria-selected", "true")
     expect(page).to_have_url("https://glossary.invalid/glossary")
     if toggle.is_visible():
         toggle.click()

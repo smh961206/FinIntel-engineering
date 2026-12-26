@@ -526,3 +526,21 @@ it("时间线读取失败可以单独重试，不重新执行任务", async () =
   expect(await screen.findByText("时间未知")).toBeVisible();
   expect(reads).toBe(2);
 });
+
+it("从任务调用查看单笔预留，明细为空仍能回到已打开的同一任务", async () => {
+  server.use(
+    http.get(endpoint + "/trace", () =>
+      HttpResponse.json({ items: [call], total_count: 1, next_cursor: null }),
+    ),
+    http.get("*/api/v1/external-services/usage", () =>
+      HttpResponse.json({ items: [], total_count: 0, next_cursor: null }),
+    ),
+  );
+  const user = await setup();
+  await user.click(await screen.findByRole("link", { name: "查看该笔预留" }));
+  expect(window.location.search).toBe("?reservation=" + call.id);
+  const back = await screen.findByRole("link", { name: "返回任务详情" });
+  expect(back).toHaveAttribute("href", "/tasks/" + taskFixture.id);
+  await user.click(back);
+  expect(await screen.findByTestId("task-detail-page")).toBeVisible();
+});
