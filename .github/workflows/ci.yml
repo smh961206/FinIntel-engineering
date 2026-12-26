@@ -58,6 +58,9 @@ jobs:
       - name: Lint, typecheck, test and contracts
         run: make check
 
+      - name: 核对仓库体积趋势和冗余候选
+        run: backend/.venv/bin/python -B scripts/repo_audit.py --history 5
+
       - name: Validate Compose structure
         run: make compose-config
 

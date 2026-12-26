@@ -6,6 +6,8 @@
 backend/.venv/bin/python scripts/task_context.py M1-02
 ```
 
+先看[产品功能全景与缺口](docs/product/capabilities.md)。同一命令加 `--module 直播 --pending` 可反查模块及未通过的前置，单用 `--pending` 列出全部待验和未开始任务。
+
 ## 四层资料结构
 
 按 [ADR-310](docs/adr/ADR-310.md) 只查任务相关段落，交付时更新受影响的层。

@@ -21,6 +21,8 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 
 ## 代码与现行文档一致性
 
+[产品全景](../product/capabilities.md)关联全部任务，一级入口与任务映射从 Web 导航校验。[接口注册清单](../architecture/api-current.md)由实际启动分支生成，更新方式见[接口索引](../architecture/api-endpoints.md#更新与核对)。改 ADR 后运行 `backend/.venv/bin/python scripts/adr_relations.py --check`。常规 CI 同时运行 [UI 分册与锚点检查](../../scripts/test_ui_docs.py)、[归档恢复用例](../../scripts/test_evidence_archive.py)和[仓库体积与冗余检查](repo-audit.md)，仅测试可达、重复及未达候选需人工复核。
+
 常规 CI 的 `make check` 经 `make test` 运行 Web 与后端两组检查。只修改相关功能时可从仓库根目录定向执行。
 
 1. 修改导航、直播阅读页签、提示词目录、请求阶段、编辑分区或任务分组后，执行 `pnpm --dir apps/web docs:sync`，复核[生成清单](../design/web-current.md)的差异。同步功能只写清单，现行需求、界面说明、验收条目和计划仍需逐项复核。

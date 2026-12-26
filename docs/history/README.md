@@ -22,3 +22,9 @@ rg --no-ignore -l 'CAP-02' docs/development/poc/POC-03/evidence
 ```
 
 进度主表 2.63 将 2.62 的专项明细移到归档，原字段名保持不变。旧工具如需完整视图，将 `cross_module_history` 指向的映射并入根节点，各 `history` 映射并入相应任务，当前字段优先。新增工作在主表更新状态和待验项，在对应任务报告记录命令、结果和适用版本，主表用 `evidence` 引用。未启动任务的设计材料放在 `requirement_documents`。
+
+## 私有归档与恢复
+
+用 `backend/.venv/bin/python -B scripts/evidence_archive.py export` 为当前提交生成独立 ZIP 和逐文件 SHA-256 索引。默认写入仓库同级的 `FinIntel-engineering-evidence/`，目录仅限当前用户，已有版本拒绝覆盖。只打包 Git 提交中的开发资料、历史、ADR 和 POC-03 所需的代码及许可。另补最终清单列出且摘要匹配的本机日志。不扫描运行数据、凭据或未登记日志。原始清单和归档索引作用不同，同一磁盘副本仍需要异地备份。
+
+在可信本机用 `backend/.venv/bin/python -B scripts/evidence_archive.py verify <压缩包路径>` 逐项核对，可加 `--restore <仓库外不存在的新目录>`。恢复后用项目解释器执行恢复目录下的 `scripts/poc03_closeout_audit.py`。索引可检测损坏，不能证明外来归档可信。现有测试和发布脚本仍读取原路径，保留仓库和本机原件。

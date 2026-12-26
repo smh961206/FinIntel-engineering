@@ -67,3 +67,17 @@ def test_normal_live_period_matches_product_and_task() -> None:
         if line.startswith("| 直播检测 |")
     )
     assert any(period in check for check in capture["acceptance_checks"]["AT-001"])
+
+
+def test_product_and_navigation_cover_real_tasks() -> None:
+    from task_context import module_rows, select_module
+
+    plan = read_plan(DEV / "backlog.yaml")["tasks"]
+    known = {task["id"] for task in plan}
+    rows = module_rows()
+    assert {key for label, ids in rows if "`/" not in label for key in ids} == known
+    assert all(keys and set(keys) <= known for _, keys in rows)
+    assert {task["id"] for task in select_module(plan, "/reports")} == {"M4-03"}
+    assert "M1-06" in {task["id"] for task in select_module(plan, "费用")}
+    with pytest.raises(ValueError, match="不能为空"):
+        select_module(plan, " ")

@@ -1,6 +1,6 @@
 # 架构决策索引
 
-从[架构基线与后续修订](../architecture/decisions.md)按业务定位，再读对应 ADR 的适用范围和替代关系。状态反映决策审批，代码、部署和验收分别核对。历史说明见[历次修订摘要](../history/decisions-through-309.md)。
+从[架构基线与后续修订](../architecture/decisions.md)按业务定位，通过[替代与修订索引](relations.md)确认调整范围，再读对应 ADR。状态反映决策审批，代码、部署和验收分别核对。历史说明见[历次修订摘要](../history/decisions-through-309.md)。
 
 | ADR | 主题 | 状态 |
 |---|---|---|
@@ -286,7 +286,7 @@
 | [ADR-282](ADR-282.md) | 恢复总结状态提示并调整当前处理任务入口文案 | accepted |
 | [ADR-283](ADR-283.md) | 逐字稿只在完整句末或不可跨越中断处分段 | accepted |
 | [ADR-284](ADR-284.md) | 修复直播清单确认、过期分段结果与总结预算 | accepted |
-| [ADR-285](ADR-285.md) | 下播总结使用模型供应商最大输出额度 | accepted |
+| [ADR-285](ADR-285.md) | 下播总结使用模型供应商最大输出额度 | accepted_partially_superseded_by_ADR-287 |
 | [ADR-286](ADR-286.md) | 调用策略保存后立即发布 | accepted |
 | [ADR-287](ADR-287.md) | 所有提示词正式调用统一读取已发布模型设置 | accepted |
 | [ADR-288](ADR-288.md) | 本地时间轴重建只消费完整报告输入 | accepted |

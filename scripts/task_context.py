@@ -13,7 +13,9 @@ DEV = ROOT / "docs/development"
 class PlanLoader(yaml.SafeLoader):
     """任务台账不允许同层字段被后一个同名字段静默覆盖。"""
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+    def construct_mapping(
+        self, node: yaml.MappingNode, deep: bool = False
+    ) -> dict[Any, Any]:
         result = super().construct_mapping(node, deep=deep)
         if len(result) != len(node.value):
             raise ValueError(f"{node.start_mark} 同一层出现重复字段")
@@ -24,18 +26,22 @@ def read_plan(path: Path) -> dict[str, Any]:
     with path.open(encoding="utf-8") as stream:
         data = yaml.load(stream, Loader=PlanLoader)
     if not isinstance(data, dict):
-        raise ValueError(f"{path} 的根节点须为映射")
+        raise TypeError(f"{path} 的根节点须为映射")
     return data
 
 
-def describe(task: dict[str, Any], states: dict[str, Any], *, detail: bool = True) -> str:
+def describe(
+    task: dict[str, Any], states: dict[str, Any], *, detail: bool = True
+) -> str:
     key = task["id"]
     current = states[key]
     if current["status"] != task["status"]:
         raise ValueError(f"{key} 的计划与进度状态不一致")
 
     def pending(deps: list[str]) -> str:
-        return "、".join(dep for dep in deps if states[dep]["status"] != "passed") or "无"
+        return (
+            "、".join(dep for dep in deps if states[dep]["status"] != "passed") or "无"
+        )
 
     formal = task["depends_on"]
     offline = task.get("offline_depends_on", formal)
@@ -66,22 +72,69 @@ def describe(task: dict[str, Any], states: dict[str, Any], *, detail: bool = Tru
                 lines.append(f"{label}　{value}")
         for path in current.get("requirement_documents", []):
             lines.append(f"关联　{path}")
-        lines.append(f"证据　progress.yaml → tasks.{key}.evidence（{len(current['evidence'])} 项）")
+        lines.append(
+            f"证据　progress.yaml → tasks.{key}.evidence（{len(current['evidence'])} 项）"
+        )
     return "\n".join(lines)
+
+
+def module_rows() -> list[tuple[str, list[str]]]:
+    """产品场景与自动生成的导航共用任务 ID，无需额外台账。"""
+    rows = []
+    for file, width in (("product/capabilities.md", 4), ("design/web-current.md", 5)):
+        text = (ROOT / "docs" / file).read_text(encoding="utf-8")
+        if width == 5:
+            text = text.split("## 导航", 1)[1].split("## ", 1)[0]
+        for line in text.splitlines():
+            fields = [value.strip() for value in line.split("|")[1:-1]]
+            if (
+                len(fields) != width
+                or fields[-1] == "关联任务"
+                or fields[-1].startswith("---")
+            ):
+                continue
+            label = fields[0] if width == 4 else " ".join(fields[:3])
+            rows.append((label, fields[-1].split("、")))
+    return rows
+
+
+def select_module(plan: list[dict[str, Any]], keyword: str) -> list[dict[str, Any]]:
+    key = keyword.strip().casefold()
+    if not key:
+        raise ValueError("模块名不能为空")
+    ids = {
+        task_id
+        for label, group in module_rows()
+        if key in label.casefold()
+        for task_id in group
+    }
+    return [
+        task for task in plan if task["id"] in ids or key in task["title"].casefold()
+    ]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", nargs="?", help="任务 ID，缺省列出进行中任务")
     parser.add_argument("--full", action="store_true", help="追加所选任务完整计划")
+    parser.add_argument("--module", help="按产品模块、页面、路径或任务标题查找")
+    parser.add_argument("--pending", action="store_true", help="只列出未通过的任务")
     args = parser.parse_args()
+    if args.task and (args.module is not None or args.pending):
+        parser.error("按 ID 查询时不能同时指定模块或待验筛选")
     plan = read_plan(DEV / "backlog.yaml")["tasks"]
     states = read_plan(DEV / "progress.yaml")["tasks"]
     if args.task is None:
         if args.full:
             parser.error("--full 需要任务 ID")
+        if args.module is not None:
+            plan = select_module(plan, args.module) if args.module.strip() else []
+            if not plan:
+                parser.error("未找到关联任务，请使用具体模块、页面或路径")
         for task in plan:
-            if task["status"] == "in_progress":
+            if args.pending and task["status"] == "passed":
+                continue
+            if args.pending or args.module or task["status"] == "in_progress":
                 print(describe(task, states, detail=False))
         return
     task = next((t for t in plan if t["id"] == args.task), None)
