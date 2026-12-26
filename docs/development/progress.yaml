@@ -7955,7 +7955,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
   M1-03:
     retirement_298:
-      status: in_progress
+      status: deployed_pending_live_acceptance
       approval: 用户批准跨服务处理相同删除问题。审核暂编号 297，因并行工作已使用该编号归档为 ADR-298。允许门禁通过后逐服务部署，不授权重发、历史清理或更改预算。
       scope: M1-02、03、04、07、08 的双平台录制恢复、登记和任务准入、收尾、读模型及来源评测。AT-004、005、UI-008、038，尚未验收真实新开播。
       findings:
@@ -7967,6 +7967,21 @@ tasks:
         - 旧快照非集成 1614 通过、17 个 SQL 字面量编译失败。改为 JSON 类型和文本双检后，录制读取及搜索 79 通过。在 610fe216 叠加修正后执行 backend 下 .venv/bin/python -m pytest -q --tb=short -m 'not integration' 退出 0，1639 通过、315 未选、1 条警告。离线定点修订另跑 tests/test_timeline*.py，20 通过。
         - 独立快照 backend 下 .venv/bin/ruff check .、.venv/bin/ruff format --check .、.venv/bin/mypy src tests 均退出 0，格式检查 505 文件，类型检查 482 文件。
         - PYTEST_ADDOPTS="-k 'test_summary_handoff_pg or test_transcript_final'" bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，2 通过、31 未选。真实费用测试未执行。
+        - >-
+          最终线上快照在独立 PostgreSQL 17.12 下执行 PYTEST_ADDOPTS="-k 'test_live_retirement_admission or test_retired_recording_recovery or test_live_delete_media or test_pause_dispatch or test_live_pipeline or test_live_closeout or test_recording_reconcile or test_recording_tail or test_input_reservation_pg or test_auto_record or test_playback or test_recording_diagnostics or test_reading_layout_pipeline or test_real_correction_pipeline or test_analysis_pipeline or test_whole_session_workflow or test_report_schedule or test_partial_report or test_report_index or test_asr_persistence or test_asr_holds or test_timeline_trigger or test_task_result_context or test_bili_monitor'"
+          bash scripts/test_m1_pipeline.sh，退出 0，189 通过、55 未选、6 个警告。包含首轮失败的时间轴用例，不与专项重复累计。
+        - bash scripts/test_m1_pipeline.sh --prompt-workspace 退出 0，4 通过。backend/.venv/bin/python -m pytest -q scripts/test_live_consistency.py scripts/test_live_recovery_check.py 退出 0，14 通过。
+        - 本地工作分支将同一补丁叠加到 6ff3bb4c，运行静态设计检查、Ruff、mypy 和 .venv/bin/python -m pytest -q --tb=short tests/test_{audio_dispatch_confirmation,live_reading_schedule,summary_profiles,summary_stages,live_policy,live_maintenance,recording_read,search_filters}.py 均退出 0，130 通过、1 条警告。
+        - 上线后在固定版本重新执行相同非集成测试，1639 通过、315 未选、1 条警告。bash scripts/test_m1_pipeline.sh --live-recovery 使用独立 PG17，前后门禁均通过，专项 11 通过、后续 139 通过、6 个警告，退出 0。各选集有重叠，不合并计算。
+        - 暂存树导出后 scripts/validate_final_design.py 静态检查通过，60 个任务、197 个验收或 POC ID、295 份 ADR。git diff --cached --check 通过。
+      deployment:
+        - 线上基线 610fe216，隔离发布提交 dc9052f5（本地 release/adr-298-20261226）。当前工作分支相同修复为 25955f20，保留并行的 6ff3bb4c 评测修复，该评测修复未随此发布。未改变网络、镜像、配置、凭据、模型或预算。
+        - 北京时间 2026-12-26 14:43:15 至 14:44:59，backend/.venv/bin/python data/releases/lifecycle-298-20261226/release.py deploy scheduler collector api batch-worker-1 batch-worker-2 worker 退出 0。逐个服务使用 up -d --no-deps --no-build --pull never，六次前后共十二次四类录制保护检查均无受保护对象，没有使用豁免。每次部署前无在途任务、未完成总结、已提交或预留中的调用、清理中媒体及待确认扫码。
+        - 只读源码挂载更新，Scheduler 只变更清理器与删除范围两个模块，Collector 只变更五个模块。API、主 Worker、两个批 Worker 叠加同一套 33 个变更文件。Web、数据库、鉴权出口容器标识未变。本机和局域网健康请求均为 200，要求密码，匿名直播列表均为 401。
+        - backend/.venv/bin/python scripts/check_live_consistency.py --revision dc9052f5 部署前退出 1，识别六个旧服务。部署后退出 0，API 24 项，主 Worker 和两个批 Worker 各 20 项，Collector 5 项，Scheduler 2 项，共 91 项全部一致。
+        - 从发布代码编译五个阶段的授权查询并在只读事务核对。每阶段保留 3 场合格直播，均排除原告警的 13 场。保持 7525 个历史任务，其中转写 3072 个。此前 1 笔未知预留仍待对账。未手动重发或清理历史媒体。
+        - 北京时间 14:50:04 复验，9 个容器健康，6 个目标服务运行 311 至 407 秒，版本检查 91 项一致，无重启、音频补投失败、账号自动处理失败、直播维护失败、FileNotFoundError 或异常堆栈。复查无受保护对象，未使用豁免。5 个监控账号均未开播。
+        - 14:43:15 至 14:50 复查期间无新增费用预留、账本条目或删除文件审计。14:49:53 另一个未删除场次 ba43894a 的分段窗口 110 执行一次成功，任务 2d91ea77 不含外部副作用，没有 AgentRun，与故障的 13 场无关。
       rollback: 无数据迁移。逐个核对当前版本、录制、任务、费用及清理计划，再按保存的各服务原挂载回退。清理器回退会重现多目录共享保护风险。
       remaining: 等待自然实播，完整核验两平台复核、断流、分段、下播总结及费用。保留历史待对账，禁止手工重发。
     audio_cleanup_20261226:
