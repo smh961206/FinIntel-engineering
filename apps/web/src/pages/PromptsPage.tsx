@@ -1,3 +1,5 @@
+import { businessTemplates } from "./promptCatalog";
+import { chapterPhaseNames, profileLabels } from "./summaryProfiles";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { summaryStage, stageOptions, splitLegacySummary } from "./summaryStages";
 import { SearchInput } from "../components/ui/search-input";
@@ -78,8 +80,6 @@ const integrations = {
   planned: "规划模板",
 } as const;
 const groups: PromptTemplate["integration"][] = ["pilot", "offline"];
-// M3-00 只展示业务流程调用的任务。离线登记还包括校验和 Fake 示例。
-const businessTemplates = new Set(["PT-025", "PT-026", "PT-003", "PT-010", "PT-027"]);
 const releaseNotice =
   "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
 const panel = "surface-panel";
@@ -581,8 +581,8 @@ function PromptEditor({
                 onChange={setStage}
               />
               <p className="text-xs text-secondary">
-                分章分页和中间归并共用分章规则。专题版 v1.3
-                在一次概览请求中使用综述和补充规则，详述按组生成。各阶段共用一个版本。
+                {chapterPhaseNames}共用分章规则。专题版 v1.3 在一次{profileLabels.overview}
+                请求中使用综述和补充规则，{profileLabels.detail}按组生成。各阶段共用一个版本。
               </p>
             </div>
           )}

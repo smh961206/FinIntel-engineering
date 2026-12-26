@@ -1,3 +1,10 @@
+import { supportsProvider } from "./promptCatalog";
+import {
+  chapterPhaseNames,
+  defaultEdition,
+  legacyEditions,
+  manualEditions,
+} from "./summaryProfiles";
 import { Tabs, TabsContent } from "../components/ui/tabs";
 import { SummaryProfileTabs } from "./SummaryProfileTabs";
 import { chapterReplay } from "./summaryStages";
@@ -34,12 +41,7 @@ import { InlineLoading } from "../components/ui/skeleton";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 
-const realTasks = new Set(["PT-025", "PT-026", "PT-003", "PT-010", "PT-027"]);
-const replayPhases = ["概览", "详述", "综述", "补充"];
-
-function supportsProvider(task?: PromptTemplate) {
-  return task?.integration === "pilot" && realTasks.has(task.key);
-}
+const replayPhases = [...manualEditions, ...legacyEditions];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -67,7 +69,7 @@ function inspectReplay(text: string, taskCode: string) {
   if (sample && sample.task_code !== taskCode) error = `历史输入的 task_code 应为 ${taskCode}。`;
   else if (!sample || !payload) error = "请补全历史输入 JSON 和 payload 对象。";
   else if (taskCode === "PT-010" && !phase)
-    error = "请选择与历史输入对应的回放阶段（payload.edition）。分章分页和中间归并不使用此字段。";
+    error = `请选择与历史输入对应的回放阶段（payload.edition）。${chapterPhaseNames}不使用此字段。`;
   else if (!sample.mode || !sample.as_of || !Object.hasOwn(sample, "knowledge_cutoff"))
     error = "请补全历史输入的 mode、as_of 和 knowledge_cutoff 字段。";
   return { sample, payload, phase, chapter, error };
@@ -147,7 +149,7 @@ export function PromptTestDialog({
         knowledge_cutoff: null,
         payload: {
           ...Object.fromEntries(version.required_payload_keys.map((key) => [key, null])),
-          ...(taskCode === "PT-010" ? { edition: "概览", timeline: [] } : {}),
+          ...(taskCode === "PT-010" ? { edition: defaultEdition, timeline: [] } : {}),
         },
       },
       null,
@@ -198,7 +200,7 @@ export function PromptTestDialog({
   });
   function changeEdition(edition: string) {
     if (!sample || !payload || chapter || edition === phase) return;
-    if (edition !== "概览" && edition !== "详述") return;
+    if (!manualEditions.includes(edition)) return;
     if (launch.isError) launch.reset();
     setEnvelope(JSON.stringify({ ...sample, payload: { ...payload, edition } }, null, 2));
   }
@@ -423,7 +425,7 @@ export function PromptTestDialog({
                       >
                         {chapter
                           ? `已根据原文引用识别为「${chapter}」。如需切换，请粘贴其他阶段的历史输入。`
-                          : "分章分页和中间归并由系统根据粘贴的历史输入自动识别。"}
+                          : `${chapterPhaseNames}由系统根据粘贴的历史输入自动识别。`}
                       </TabsContent>
                     )}
                   </Tabs>

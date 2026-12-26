@@ -694,11 +694,11 @@ tasks:
   depends_on: [M0-06]
   deliverable: 实际业务模板目录、试用/离线状态、版本历史、不可变审阅草稿、发布基线对比、Schema和本地编译预览
   acceptance: [AI-04, AI-05, UI-019, UI-026]
-  scope: 目录展示 PT-003/004/010/025/026，保留其他登记和历史版本；完整测试、发布、回滚、运行日志与 A/B 仍由 M3-01 验收
+  scope: 业务模板及评测任务见 docs/design/web-current.md，完整登记见 prompts/manifest.yaml。保留历史版本，接入状态与授权分开核验。完整测试、发布、回滚、运行日志与 A/B 由 M3-01 验收。
   approval: offline
   status: passed
 - id: M3-01
-  summary_replay_301: ADR-301，真实历史 PT-010 三个阶段按冻结输入离线核验，保留真实质量评测门槛。
+  summary_replay_301: ADR-301，按冻结输入离线核验 PT-010 分章整理、概览、详述三个逻辑阶段。分章请求区分分页与中间归并，模型设置与回放共用四个请求阶段，旧版输入按原值识别。保留真实质量评测门槛。
   replay_299: ADR-299，PT-010 离线回放与模型设置共用四个阶段页签，默认概览，保留历史输入双向同步、旧版兼容和分章只读识别。
   task_followup: 沿用模板历史和评测入口，联调冻结版本定位及 AT-011，重做业务产物由业务页面确认。见 docs/development/M1-08.md。
   title: Prompt IDE及评测
@@ -764,7 +764,7 @@ tasks:
   - M3-02
   - M1-07
   deliverable: 复用逐字稿报告与最终时间轴，追加音画、核验、条件预测、到期验证及报告修订
-  prompt_integration: PT-004/010/015 最终时间轴、完整直播总结及预测验证解释；复用 PT-005/014/024 对齐最终产物。
+  prompt_integration: 复用 PT-003 增量时间轴及 PT-010 整场总结。PT-004 仅兼容历史任务。按 M3-04 规划接入 PT-015 预测验证解释，复用 PT-005/014/024 对齐最终产物。
   acceptance:
   - AVAT-06
   - AT-005

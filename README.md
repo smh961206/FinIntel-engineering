@@ -9,6 +9,8 @@ M0 基础工程、M1-01 博主与双平台授权、M3-00 提示词集中管理�
 接手时先查 [任务依赖](docs/development/backlog.yaml) 和 [实际证据](docs/development/progress.yaml)，
 再按 [ADR-168](docs/adr/ADR-168.md) 优先推进直播闭环。提交、部署、单项测试和正式验收分别记录。
 
+[当前 Web 入口与处理阶段](docs/design/web-current.md)列出已接入页面、规划占位、直播阅读页签、提示词和任务筛选。涉及这些定义的改动按[回归说明](docs/development/testing.md#代码与现行文档一致性)同步。
+
 ## 从这里开始
 - [AGENTS.md](AGENTS.md)：Codex 持久开发规则。
 - [START-HERE.md](START-HERE.md)：首个任务及操作顺序。
@@ -23,7 +25,7 @@ M0 基础工程、M1-01 博主与双平台授权、M3-00 提示词集中管理�
 - [抖音跨视频 ID 的语义系列规格](docs/architecture/douyin-video-series.md)、[ADR-038](docs/adr/ADR-038.md)。
 - [M2 多 P 与跨视频系列预实施包](docs/development/M2-preimplementation/README.md)：数据库迁移、OpenAPI/DTO、任务幂等与验收矩阵评审草案。
 - [部署](docs/architecture/deployment.md)、[安全](docs/architecture/security.md)、[配置](docs/architecture/configuration.md)、[可观测性](docs/architecture/observability.md)、[测试](docs/development/testing.md)、[运行手册](docs/development/runbook.md)。
-- `openapi.yaml`、`config/workflows/dags.yaml`、`config/runtime/`、`schemas/`、`prompts/` 是继承的接口与AI契约；`docs/architecture/database/` 保留 73 张基础表原始设计，并记录最终 80 张业务表、Runtime 修复与完整性触发器。
+- `openapi.yaml`、`config/workflows/dags.yaml`、`config/runtime/`、`schemas/`、`prompts/` 保存接口、工作流、运行时和 AI 契约。[数据库设计](docs/architecture/database/runtime-extension-status.md)记录 M0-02 从 73 张基础表扩展至 80 张业务表的历史基线。当前迁移链见 [Alembic 版本目录](backend/alembic/versions/)，应用要求的迁移版本和业务表数量见 [app_runtime.py](backend/src/finintel/app_runtime.py)。
 
 ## 离线验证（不使用 API Key）
 在仓库根目录使用锁定工具链：

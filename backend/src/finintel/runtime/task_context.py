@@ -7,6 +7,7 @@ from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Subquery
 
+from finintel.ai.summary_stages import EDITIONS, PROFILE_PHASES
 from finintel.db.models import (
     AgentRun,
     BudgetPeriod,
@@ -178,11 +179,11 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
             if parts[-1].isdigit():
                 index = int(parts[-1]) + 1
                 if parts[0] == "chapter_page":
-                    return f"分章整理 · 第 {index} 页"
+                    return f"{PROFILE_PHASES['chapter_page']} · 第 {index} 页"
                 if parts[0] == "chapter_merge" and len(parts) == 3:
-                    return f"分章归并 · 第 {parts[1]} 层 · 第 {index} 组"
+                    return f"{PROFILE_PHASES['chapter_merge']} · 第 {parts[1]} 层 · 第 {index} 组"
                 if parts[0] == "detail":
-                    return f"详述 · 第 {index} 组" + (
+                    return f"{PROFILE_PHASES['detail']} · 第 {index} 组" + (
                         " · 汇编与发布" if task.result_manifest.get("result_version_ids") else ""
                     )
         if data.get("summary_stage") == "chapters":
@@ -204,9 +205,9 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
 
 def summary_scope(data: dict[str, object]) -> str | None:
     if data.get("summary_stage") == "overview":
-        return "综述与补充"
+        return PROFILE_PHASES["overview"]
     if data.get("summary_stage") == "detail":
-        return "详述 · 汇编与发布"
+        return f"{PROFILE_PHASES['detail']} · 汇编与发布"
     code = data.get("code")
     page = _number(data.get("page"))
     edition = data.get("edition")
@@ -216,7 +217,7 @@ def summary_scope(data: dict[str, object]) -> str | None:
         return f"时间轴重建批次 #{page}"
     if code != "PT-010" or page is None:
         return None
-    if isinstance(edition, str) and edition in ("综述", "补充", "详述"):
+    if isinstance(edition, str) and edition in EDITIONS:
         compact = " · 精简" if data.get("compact") is True else ""
         return f"整场 · {edition}{compact}"
     if isinstance(data.get("assemble_from"), str) and data.get("assemble_from"):

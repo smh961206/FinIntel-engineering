@@ -28,6 +28,7 @@
 - 用户指出问题时，先查全项目同类入口、共享实现和文档，按相同成因一并修复。共性行为优先落在公共组件或领域逻辑中，保留各业务的特有约束。为复现路径和其他受影响入口补回归测试，适合静态检查的规则纳入现有检查流程。交付时说明覆盖范围、例外和未验证项。
 
 Web 页面开发和审查遵循 [全项目界面与交互规范](docs/design/web-consistency.md)，公共组件、专用交互例外、回归命令和验收清单见该文档。
+- 改动导航、直播阅读页签、提示词目录、总结阶段或任务分组时，用 `pnpm --dir apps/web docs:sync` 刷新[现行清单](docs/design/web-current.md)，复核差异并执行[前后端一致性检查](docs/development/testing.md#代码与现行文档一致性)。清单只说明代码能力，部署和验收以实际证据为准。
 - 小步提交。先检查已有文件和测试，提供计划、实现、测试、更新文档；不批量生成空壳或伪实现。不存在的 endpoint/数据不可用应明确报错，不用虚假成功掩盖。
 - Python: uv锁定、Ruff、mypy、pytest；TypeScript strict、pnpm锁定、ESLint/Prettier、Vitest、Playwright。边界强类型，async I/O，CPU/FFmpeg隔离，不在事务内等待外部调用。所有时间 aware UTC，业务 Asia/Shanghai，金额 Decimal。
 - 新 API 先修改/评审 OpenAPI、DTO和契约样本；生成 TS 类型，禁止手写重复类型；数据库只用 Alembic 增量，原始参考 DDL 不直接用于正式库。改 Prompt/Schema 必须同步版本、manifest、评测。旧版本兼容或显式迁移。

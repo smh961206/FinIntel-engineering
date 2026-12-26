@@ -9606,6 +9606,20 @@ tasks:
       paid_calls: 0
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
+    web_current_20261226:
+      status: mock_only
+      scope: M1-04、M1-07、M1-08、M3-00、M3-01。按现有实现校正直播阅读、覆盖率、提示词评测与任务入口说明。共用总结查询和页签开放条件、模板目录与评测任务映射、请求阶段名称及旧版识别规则。保留三个业务阶段、四种请求与模板编辑分区的不同用途。
+      files: docs/design/web-current.md、ui-ux.md、web-consistency.md、产品需求、ADR 索引、AI 工作流、开发规范和历史验收说明。apps/web 的 promptCatalog、summaryProfiles、sessionPresentation 和相关调用方，backend 的 summary_stages、prompt_admin、prompt_review 和 task_context。
+      evidence:
+        - "pnpm --dir apps/web docs:sync 生成当前清单。pnpm --dir apps/web docs:check 退出 0。隔离副本故意改错中间归并、回放默认选项和 PT-010 接入状态，前后端各两项断言失败，符合预期。"
+        - "backend 下 .venv/bin/python -m pytest -q tests/{test_web_current,test_task_context,test_summary_profiles,test_summary_stages,test_summary_review_input,test_summary_edition,test_live_policy}.py 退出 0，51 项通过。相关六个 Python 文件的 Ruff 检查、格式及 mypy 退出 0。"
+        - "pnpm exec vite build 临时构建成功，有大分包提示。保留 Chrome 沙箱，FININTEL_UI_BUNDLE 指向该构建，backend/.venv/bin/python -B apps/web/scripts/test_glossary_browser.py 退出 0，1440、768、390、320 像素核对词库和多层吸顶。临时 replay.py 和 check.py 用合成数据验证 1440、390、320 像素宽度的回放页签、旧输入、总结隐藏时间、时间轴与逐字稿定位，回放另测 820 像素，两者均退出 0。"
+        - "apps/web 下 pnpm test --maxWorkers=1 stickyOffset.test.ts webCurrent.test.ts PageHeader.test.tsx 退出 0，共 28 项通过。覆盖多层高度独立更新与清理、所有一级导航实际占位状态、关场条件、编辑与回放的区分、指定说明与清单比对。路由页头等待懒加载完成，保持原有断言。"
+        - "Web 改动范围的 Prettier、ESLint 和 pnpm typecheck 退出 0。初次全量受并行改动和超时影响，隔离副本复跑剩总览日期用例，App.test.tsx 单跑 39 项通过。工作区最后以默认时限 pnpm test --maxWorkers=1 --reporter=dot 运行 748 项，747 项通过，BillingPage 一项 5 秒超时，单独重跑该文件 3 项通过。"
+        - "排除本机配置和凭据的源码副本中，scripts/validate_final_design.py、validate_ai_contracts.py、validate_runtime_contracts.py 均退出 0。校验设计依赖、AI 资源和运行时契约，不代表执行真实任务。"
+        - "临时将单测上限调为 15 秒，pnpm test --maxWorkers=1 --testTimeout=15000 --reporter=dot 退出 1，745/748 通过，CreatorsPage 两项、GlossaryPage 一项未在查询期限内找到元素。随后用默认时限 pnpm test --maxWorkers=1 src/pages/CreatorsPage.test.tsx src/pages/GlossaryPage.test.tsx src/pages/settings/BillingPage.test.tsx 三文件 49 项通过，退出 0。未改全局等待参数，未取得同轮全绿。"
+      remaining: 全套 Web 测试有间歇性等待失败，需继续核对高负载下的路由加载和异步等待。清单与指定行为有自动检查，其他自然语言说明继续按改动范围复核。未执行真实评测、付费调用或本轮部署，保留原任务验收状态。
+      rollback: 无数据库迁移，不改变提示词版本、原始引用、任务调度、评测权限或费用。回退对应前后端显示和文档检查时同步还原生成清单。
     version_history_268:
       status: deployed_pending_live_acceptance
       scope: 按 ADR-268 将提示词工程、财经词库和调用策略的历史抽屉、丢弃确认与焦点恢复收敛到公共组件。逐份确认，成功后保留抽屉及有效页码，提示版本号三秒。仅丢弃当前草稿才切换版本。同步现行界面规范和任务描述，保留历史验收记录。

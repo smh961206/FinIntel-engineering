@@ -11,6 +11,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "docs:sync": "FININTEL_WRITE_WEB_DOCS=1 vitest run src/test/webCurrent.test.ts",
+    "docs:check": "vitest run src/test/webCurrent.test.ts",
     "api:generate": "node scripts/generate-api.mjs",
     "api:check": "node scripts/generate-api.mjs --check",
     "lint": "eslint . --max-warnings 0",

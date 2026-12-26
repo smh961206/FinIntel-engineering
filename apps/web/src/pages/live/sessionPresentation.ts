@@ -194,3 +194,23 @@ export function matchesLiveSession(
     .map((value) => value.toLowerCase());
   return terms.every((term) => values.some((value) => value.includes(term)));
 }
+
+// 总结查询与阅读入口必须使用同一关场条件。单独一次离线观测不能确认下播。
+export function canReadSummary(
+  session: Pick<Session, "ended_at" | "platform_state" | "session_state">,
+) {
+  return (
+    !!session.ended_at &&
+    session.platform_state === "OFFLINE" &&
+    ["FINALIZING", "CLOSED"].includes(session.session_state)
+  );
+}
+
+const livePanels = ["时间轴", "逐字稿"] as const;
+const endedPanels = ["总结", ...livePanels] as const;
+export type PanelName = (typeof endedPanels)[number];
+export const defaultReadingPanel: PanelName = "逐字稿";
+
+export function readingPanels(ended: boolean): readonly PanelName[] {
+  return ended ? endedPanels : livePanels;
+}

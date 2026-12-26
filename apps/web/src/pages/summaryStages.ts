@@ -1,3 +1,5 @@
+import { profileLabels } from "./summaryProfiles";
+
 export const phases = ["综述", "补充", "详述"] as const;
 export const stageOptions = ["全文", "分章", ...phases].map((name) => [name, name] as const);
 
@@ -55,5 +57,5 @@ export function chapterReplay(payload: Record<string, unknown> | null) {
       "anchor_coverage" in meta &&
       meta.anchor_coverage === "all-v1") ||
     timeline.some((row: { heading?: unknown }) => row.heading === "最终逐字稿窗口");
-  return page ? "分章分页" : "中间归并";
+  return page ? profileLabels.chapter_page : profileLabels.chapter_merge;
 }

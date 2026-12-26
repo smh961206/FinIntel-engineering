@@ -2258,6 +2258,16 @@ it("正式总结生成期间显示加载引导，发布后自动由正式稿替�
   );
   expect(screen.queryByText(/可以先查看已发布的实时主题时间轴/)).toBeNull();
   expect(screen.getByRole("heading", { name: "正式总结" })).toBeVisible();
+  for (const name of ["总结", "时间轴", "逐字稿"]) {
+    const tab = screen.getByRole("button", { name });
+    fireEvent.click(tab);
+    expect(tab).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /回到顶部|滚至底部/ })).toBeNull();
+  }
+  fireEvent.keyDown(screen.getByRole("button", { name: "逐字稿" }), { key: "Home" });
+  expect(screen.getByRole("button", { name: "总结" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.keyDown(screen.getByRole("button", { name: "总结" }), { key: "End" });
+  expect(screen.getByRole("button", { name: "逐字稿" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("阅读区不再展示任务提示，保留已有正文", async () => {

@@ -1,15 +1,22 @@
 import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { App } from "../App";
-import { navigationItems } from "./navigation";
+import { navigationAvailable, navigationItemForPath, navigationItems } from "./navigation";
 
-it.each([...navigationItems, { path: "/notifications", title: "通知中心" }])(
-  "$title 使用带图标、标题和说明入口的一级页头",
+// 等待路由的懒加载模块就绪，再核对页面标题及实际接入状态。
+function pageHeading(name: string) {
+  return screen.findByRole("heading", { level: 1, name }, { timeout: 5000 });
+}
+
+it.each([...navigationItems, navigationItemForPath("/notifications")])(
+  "$title 的接入状态符合导航，一级页头包含图标、标题和说明入口",
   async ({ path, title }) => {
     window.history.replaceState({}, "", path);
     render(<App />);
-    const heading = await screen.findByRole("heading", { level: 1, name: title });
+    const heading = await pageHeading(title);
     const main = within(screen.getByRole("main"));
+    const placeholder = main.queryByRole("heading", { level: 2, name: "功能尚未接入" });
+    expect(Boolean(placeholder)).toBe(!navigationAvailable(path));
     expect(main.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(heading.querySelector("svg[aria-hidden=true]")).toBeInTheDocument();
     const header = heading.closest("header");
@@ -40,7 +47,7 @@ it.each([
 ])("%s 二级页面直接显示标题，页头没有返回行", async (path, title) => {
   window.history.replaceState({}, "", path);
   render(<App />);
-  const heading = await screen.findByRole("heading", { level: 1, name: title });
+  const heading = await pageHeading(title);
   const header = heading.closest("header");
   expect(header?.firstElementChild).toContainElement(heading);
   expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();

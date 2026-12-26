@@ -1,5 +1,7 @@
 # M1-04 直播工作台组件离线验证
 
+> 历史验收记录。下文保留当时的逐字稿定位交互和测试结果。现行[直播详情](../../design/ui-ux.md#72-实时直播)点击主题后留在时间轴，有可用录像时定位到主题起点。
+
 2026-12-17，部分实现。组件 [LiveWorkbench](../../../apps/web/src/pages/live/LiveWorkbench.tsx) 消费已有 OpenAPI 生成的 LiveSession、TranscriptSegment 和 Timeline。调用方按会话 ID 设置组件 key，负责数据读取、错误处理和会话切换。测试样本仅存在于 [组件测试](../../../apps/web/src/pages/live/LiveWorkbench.test.tsx)。
 
 - UI-005 覆盖离开末尾后暂停跟随、按分片 ID 去重和新增计数、返回末尾。新增数量按回看起点之后首次出现在当前已加载集合中的分片计算，包括补载分片。

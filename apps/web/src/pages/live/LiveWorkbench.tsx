@@ -30,7 +30,14 @@ import { TranscriptSearchProgress, type TranscriptPagination } from "./Transcrip
 import { useReading } from "./useReading";
 import { SelectionActions } from "./ReadingTools";
 import { Playback } from "./Playback";
-import { recordingInputStalled, sessionStatus } from "./sessionPresentation";
+import {
+  canReadSummary,
+  defaultReadingPanel,
+  readingPanels,
+  type PanelName,
+  recordingInputStalled,
+  sessionStatus,
+} from "./sessionPresentation";
 import { offset, playbackView, type PlaybackView } from "./playbackTime";
 import type { ApiSchemas } from "../../api/client";
 import { expectsLiveMedia } from "../../api/live";
@@ -60,8 +67,6 @@ function ReturnToPlayback({ onClick }: { onClick: () => void }) {
 type Topic = ApiSchemas["TimelineEntry"];
 
 const transcriptIdleMs = 5000;
-
-type PanelName = "总结" | "时间轴" | "逐字稿";
 
 interface Props {
   summary?: ApiSchemas["LiveTranscriptSummary"] | undefined;
@@ -393,13 +398,13 @@ export function LiveWorkbench({
     },
     [playback],
   );
-  const ended =
-    !!session.ended_at &&
-    session.platform_state === "OFFLINE" &&
-    ["FINALIZING", "CLOSED"].includes(session.session_state);
-  const panels: PanelName[] = ended ? ["总结", "时间轴", "逐字稿"] : ["时间轴", "逐字稿"];
-  const [savedPanel, setPanelName] = useTabState<PanelName>("live.reading.panel", "逐字稿");
-  const panelName: PanelName = panels.includes(savedPanel) ? savedPanel : "逐字稿";
+  const ended = canReadSummary(session);
+  const panels = readingPanels(ended);
+  const [savedPanel, setPanelName] = useTabState<PanelName>(
+    "live.reading.panel",
+    defaultReadingPanel,
+  );
+  const panelName: PanelName = panels.includes(savedPanel) ? savedPanel : defaultReadingPanel;
   const openedPanel = useRef(false);
   useEffect(() => {
     if (openedPanel.current || !openPanel) return;
@@ -1027,8 +1032,8 @@ export function LiveWorkbench({
               aria-label="切换工作区"
               className="reading-tabs bg-surface px-2 pt-3.5 pb-2"
               onKeyDown={(event) => {
-                if (event.key === "Home") switchPanel(ended ? "总结" : "时间轴");
-                else if (event.key === "End") switchPanel("逐字稿");
+                if (event.key === "Home") switchPanel(panels[0] ?? defaultReadingPanel);
+                else if (event.key === "End") switchPanel(panels.at(-1) ?? defaultReadingPanel);
                 else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
                   switchPanel(
                     panels[
@@ -1036,7 +1041,7 @@ export function LiveWorkbench({
                         (event.key === "ArrowRight" ? 1 : -1) +
                         panels.length) %
                         panels.length
-                    ] ?? "逐字稿",
+                    ] ?? defaultReadingPanel,
                   );
                 else return;
                 event.preventDefault();

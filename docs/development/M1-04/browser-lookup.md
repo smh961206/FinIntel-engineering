@@ -1,5 +1,7 @@
 # M1-04 · 工作台跨页定位浏览器回归
 
+> 历史验收记录。下文保留当时的逐字稿定位交互和测试结果。现行[直播详情](../../design/ui-ux.md#72-实时直播)点击主题后留在时间轴，有可用录像时定位到主题起点。
+
 2026-12-17。承接[跨页查找](cross-page.md)，补充 [UI-005 和 UI-006](../../design/ui-ux.md) 证据，遵循 [ADR-054 提案](../../adr/ADR-054.md)。
 
 [回归脚本](../../../apps/web/scripts/test_live_lookup.py)将 Vite 应用构建到临时目录，Playwright 启动本地 Chrome，显式启用 Chromium 沙箱，每例创建独立上下文并禁用 Service Worker。全部页面请求由本地拦截器响应，未启动 HTTP 服务或连接业务数据库。未识别请求会中止并使测试失败。

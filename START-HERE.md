@@ -3,6 +3,8 @@
 已有仓库从 `AGENTS.md`、`docs/architecture/decisions.md`、`docs/development/backlog.yaml` 和
 `docs/development/progress.yaml` 接续。当前按 ADR-168 推进 M1 直播闭环；历史首次建仓步骤只供复现。
 
+核对当前功能时先看[由代码生成的 Web 清单](docs/design/web-current.md)，再查对应实现和回归测试。规划目标、过去的验收结果与当前实现分别记录。修改共性行为时执行[一致性检查](docs/development/testing.md#代码与现行文档一致性)。
+
 ## 历史首次建仓步骤
 
 1. 将 ZIP 解压到独立 Git 仓库，提交**仅文档基线**；先审阅已批准的 ARCH-01～84 与 `docs/development/roadmap.md`。

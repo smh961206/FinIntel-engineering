@@ -12,7 +12,11 @@ PROFILE_PHASES = {
     "detail": "详述",
 }
 
-STAGES = ("综述", "补充", "详述", "分章", "输出")
+# 分章请求没有 edition。旧版综述和补充仍可原样回放，不能当作两种独立的模型配置。
+LEGACY_EDITIONS = ("综述", "补充")
+EDITIONS = (PROFILE_PHASES["overview"], PROFILE_PHASES["detail"], *LEGACY_EDITIONS)
+REPLAY_PHASES = (*PROFILE_PHASES.values(), *LEGACY_EDITIONS)
+STAGES = (*LEGACY_EDITIONS, "详述", "分章", "输出")
 MARKERS = re.compile(r"^【(综述|补充|详述|分章|输出)】[ \t]*\r?$", re.MULTILINE)
 
 
@@ -34,7 +38,7 @@ def summary_profile(payload: Mapping[str, object], recorded: object) -> str:
         return recorded
     if payload.get("edition") == "详述":
         return "detail"
-    if payload.get("edition") in ("概览", "综述", "补充"):
+    if payload.get("edition") in ("概览", *LEGACY_EDITIONS):
         return "overview"
     if full_chapter_page(payload):
         return "chapter_page"

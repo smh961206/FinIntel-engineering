@@ -1,10 +1,9 @@
 # 契约批准状态与版本解释
 
 - ARCH-01～84 全部获用户批准，所有 POC 保留。版本号 V1.0 是工程设计发布编号，不等于业务已经上线。
-- 原 `openapi.yaml` 的 0.5.0-draft、`runtime-extension-v0.5.sql` 的 PROPOSAL、
-  `config/ai/models.yaml` 的 proposal 等历史标记保留，表示当时实现状态。数据库设计现由
-  M0-02 的 `runtime-extension-v0.6.sql`、`integrity-v0.6.sql` 和正式 Alembic
-  `m002_0001`～`m002_0008` 表达；Procrastinate 已由 ADR-002 收敛为正式执行器。
+- [OpenAPI](../../openapi.yaml) 的 `0.5.0-draft` 版本号和 M0-03 描述保留了早期工程背景。核对具体接口时，检查对应路由、DTO、[生成类型](../../apps/web/src/api/schema.ts)与验收证据。参考 SQL、模型配置中的提案标记仅说明各自文件的历史状态。
+- M0-02 的 [DDL 设计](../architecture/database/runtime-extension-status.md)与 `m002_0001`～`m002_0008` 迁移建立了 80 张业务表的基线。[本地会话迁移](../../backend/alembic/versions/m003_0001_local_sessions.py)使其增至 82 张，[站内通知迁移](../../backend/alembic/versions/m109_0001_notices.py)使其增至 84 张。按 [ADR-002](../adr/ADR-002.md)，正式队列执行器采用 Procrastinate，其框架表单独管理。
+- 当前应用要求的版本与表数以 [app_runtime.py](../../backend/src/finintel/app_runtime.py) 中的 `CURRENT_MIGRATION_REVISION` 和 `EXPECTED_BUSINESS_TABLES` 为准。正式变更沿用 [Alembic 迁移链](../../backend/alembic/versions/)。实例实际版本须另行核对。
 - 业务接口、价格、性能、平台能力、Embedding、产品 Worker 与生产恢复仍保留 POC/
   实施 gate。数据库空库迁移、核心约束、角色隔离及 arm64 真实 PG17 已由 M0-02 执行；
   linux/amd64 与 72 小时长跑仍未通过。
@@ -15,12 +14,8 @@
 - M0-05 已使用 `openapi-spec-validator 0.9.0` 通过 OpenAPI 3.1.1 正式验证，使用
   `openapi-typescript 7.13.0` 生成前端类型；Task pause/resume 与 Fake Task 契约已同步，
   并通过正式子集契约测试和真实浏览器 E2E。
-- ADR-016 的直播房间绑定字段和账户编辑契约已接受，但尚未修改 `openapi.yaml`、数据库
-  Schema 或服务实现。M1-01 必须先完成 OAS/DTO 评审、Alembic 增量和生成类型，不能把
-  `docs/architecture/live-room-binding-v2.md` 的目标字段误认为已实现接口。
-- ADR-021 的正式登录态持续复用与按需扫码需求已接受，但 `credentials`/
-  `auth-sessions` 目标响应仍未实现。Collector 专用数据库凭证角色、AuthSession 单飞、
-  扫码复用和 CAS 写入门禁须随 M1-01 一起评审与测试，不得直接放宽通用应用角色权限。
+- ADR-016 的长期房间绑定已纳入平台账号契约。绑定字段、状态和版本见[账号 DTO](../../backend/src/finintel/collection/creator_models.py)与[房间绑定迁移](../../backend/alembic/versions/m101_0002_room_binding.py)。绑定、重查和手填核验的范围见[直播间绑定规格](../architecture/live-room-binding-v2.md)。
+- ADR-021 的凭据与扫码会话已接入[平台授权路由](../../backend/src/finintel/auth/platform_api.py)，包括 `/credentials` 和 `/auth-sessions`。M1-01 通过专用凭证角色、同平台活动扫码会话唯一约束和条件写入保护授权状态。授权复用、失效恢复和房间绑定的实测范围见 [M1-01 验收记录](M1-01/acceptance-20261218.md)。
 - ADR-022 已改变 PlatformAdapter 的 B站投稿发现通道：投稿视频使用
   `/x/space/wbi/arc/search`，投稿图文使用 `/x/polymer/web-dynamic/v1/opus/feed/space`；
   `/x/polymer/web-dynamic/v1/feed/space` 不再属于 POC-03 或正式 M2-01 的发现路径。

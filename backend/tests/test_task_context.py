@@ -260,3 +260,19 @@ def test_local_recovery_is_distinguished_from_paid_generation() -> None:
     assert task_scope(task) == "分章整理 · 本地补全 · 已完成 0 页 · 已归并 0 次"
     task.input_manifest["semantic_inputs"]["summary_stage"] = "overview"
     assert task_scope(task) == "已核验分章 · 本地汇编与发布"
+
+
+def test_summary_requests_use_profile_labels_but_keep_legacy_editions() -> None:
+    task = Task(kind="live.summary", result_manifest={})
+    for key, stage, expected in (
+        ("chapter_page:0", "chapters", "分章分页 · 第 1 页"),
+        ("chapter_merge:2:3", "chapters", "中间归并 · 第 2 层 · 第 4 组"),
+        ("overview", "overview", "概览"),
+        ("detail:1", "detail", "详述 · 第 2 组"),
+    ):
+        task.input_manifest = {"semantic_inputs": {"request_key": key, "summary_stage": stage}}
+        assert task_scope(task) == expected
+
+    for edition in ("综述", "补充", "概览", "详述"):
+        task.input_manifest = {"semantic_inputs": {"code": "PT-010", "page": 3, "edition": edition}}
+        assert task_scope(task) == f"整场 · {edition}"

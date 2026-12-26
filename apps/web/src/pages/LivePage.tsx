@@ -50,6 +50,7 @@ import {
 } from "./live/SessionInfo";
 import { liveSourceName, liveTitle } from "./live/sessionTitle";
 import {
+  canReadSummary,
   matchesLiveSession,
   matchesSessionStateFilter,
   type SessionStateFilter,
@@ -194,10 +195,7 @@ function Documents({ session }: { session: Session }) {
     queryFn: ({ signal }) => getTimeline(id, signal),
     refetchInterval: refreshing ? 30000 : false,
   });
-  const ended =
-    !!session.ended_at &&
-    session.platform_state === "OFFLINE" &&
-    ["FINALIZING", "CLOSED"].includes(session.session_state);
+  const ended = canReadSummary(session);
   const summaryActive = summaryBusy(session.analysis_progress);
   const summary = useQuery({
     queryKey: ["documents", id, "summary"],

@@ -25,7 +25,7 @@ from finintel.ai.models import (
 from finintel.ai.prompts import PromptSnapshot, _version_hash
 from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.runtime import AgentRuntime
-from finintel.ai.summary_stages import PROFILE_PHASES
+from finintel.ai.summary_stages import EDITIONS, PROFILE_PHASES, REPLAY_PHASES
 from finintel.ai.validation import SemanticContext
 from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
@@ -254,7 +254,7 @@ async def build_spec(
                     or meta.get("edition")
                     or PROFILE_PHASES.get(str(recorded))
                 )
-                if phase not in ("综述", "补充", "详述", "概览", "分章分页", "中间归并"):
+                if phase not in REPLAY_PHASES:
                     raise ValueError("请选择分阶段整场总结样本")
             live = await db.get(LiveSession, UUID(meta["session_id"]))
             if (
@@ -316,7 +316,7 @@ def validate_domain(template: str, envelope: PromptEnvelope, output: dict[str, A
         from finintel.timeline.hierarchy import SummaryNode
 
         phase = envelope.payload["edition"]
-        if phase not in ("综述", "补充", "详述", "概览") or not output["sections"]:
+        if phase not in EDITIONS or not output["sections"]:
             raise ValueError("缺少有效阶段或章节")
         validate_edition(output, SummaryNode((), envelope.payload, True))
         if output.get("brief_evidence_refs") or any(

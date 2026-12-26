@@ -1,3 +1,4 @@
+import { replayLabel } from "./summaryProfiles";
 import { PanelHeading } from "../components/PanelHeader";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
@@ -113,7 +114,7 @@ function ReviewList({
                     <span className="font-medium text-ink" title={row.task_code}>
                       {name}
                     </span>
-                    {row.summary_phase && <Badge>{row.summary_phase}</Badge>}
+                    {row.summary_phase && <Badge>{replayLabel(row.summary_phase)}</Badge>}
                     {version.state === "draft" && evidence.has(row.id) && (
                       <Badge className="text-accent">随发布提交</Badge>
                     )}
