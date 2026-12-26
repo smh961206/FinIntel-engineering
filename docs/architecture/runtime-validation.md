@@ -1,8 +1,6 @@
 # FLOW 专项验证 V0.6
 
-> V1.0 状态同步：ARCH-57～70 已确认；全部实现参数、数据库扩展和真实运行仍须 POC。以下为 V0.5 契约技术内容。
-
-全部为待执行 POC/集成验收，离线结构验证不代表通过。继承 CAP-01～12、DB-01～12、AI-01～14 以及 Procrastinate/Embedding POC。
+以下为验收要求。原始 FLOW 清单保留，已执行范围按[任务进度与证据](../development/progress.yaml)核对。继承 CAP-01～12、DB-01～12、AI-01～14 及队列与检索 POC。离线结构检查不能代替真实验收。
 
 | ID | 场景 | 通过条件 |
 |---|---|---|
@@ -22,9 +20,9 @@
 | FLOW-14 | 安全 | cookie/CSRF/Host/Origin、凭证脱敏、API 访问权限、prompt injection |
 | FLOW-15 | 限流/公平/背压 | provider quota跨进程、研究不饿死、批任务老化、Retry-After |
 | FLOW-16 | 72小时与恢复演练 | 容器重启、备份恢复、任务/事件/未知费用一致性，运行指标记录 |
-| FLOW-17 | 直播房间绑定与取流 | B站优先直查已有或手填房间号，无号时从空间解析，通过授权 BrowserContext 请求官方直播 API 并核验标准 room_id 和 UID；抖音先保存 sec_uid 与数字 UID，按 UID 轮询状态，开播后由 room_id 经 reflow 解析并校验 web_rid，再查询页面生成的 web/enter；状态失败不清空绑定、provider_room_id 仅会话级、手填未核验或检查异常不启动 FFmpeg |
+| FLOW-17 | 直播房间绑定与取流 | 按[绑定与取流规格](live-room-binding-v2.md)分别验证 B站房间归属和播放探测、抖音 UID 初次发现与换绑、已核验房间每轮优先 enter 和慢响应并行 UID。检查异常不得清空绑定，单场标识不得长期复用，未核验的手填值不能直接录制。授权浏览器与受控直连分别验收 |
 
-建议故障注入矩阵按「故障时点、外部副作用、业务事实、恢复动作、验收断言」记录真实测试；mock 验证不等同供应商计费/权限验证。离线脚本 `scripts/validate_runtime_contracts.py` 仅校验 YAML/JSON、OpenAPI内部引用、操作ID、路径参数、DAG无环、状态与旧DDL一致、事件样本；独立 OpenAPI validator、真实迁移、业务状态机/并发和浏览器测试仍需执行。测试集 `tests/contracts/runtime-scenarios.yaml` 为待实现用例，非已跑通过。
+故障注入记录故障时点、外部副作用、业务事实、恢复动作与验收断言。运行 `backend/.venv/bin/python scripts/validate_runtime_contracts.py` 校验契约内部引用、操作 ID、路径参数、DAG、状态、事件等静态规则。正式 OpenAPI 验证、数据库迁移、并发、浏览器及真实供应商验收另行记录。场景见 [runtime-scenarios.yaml](../../tests/contracts/runtime-scenarios.yaml)。
 
 ## M0-04 实际结果
 

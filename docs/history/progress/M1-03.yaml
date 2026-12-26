@@ -1,0 +1,202 @@
+version_history_268:
+  status: deployed_pending_live_acceptance
+  scope: 财经词库共用版本历史和丢弃确认。丢弃其他草稿保留当前版本，丢弃当前草稿时切回发布版或初始词库。
+  evidence: "apps/web 下 pnpm test src/pages/GlossaryPage.test.tsx 退出 0，9 项通过。FININTEL_UI_BUNDLE 指向临时 Vite 构建，仓库根目录 backend/.venv/bin/python -u apps/web/scripts/test_glossary_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度覆盖连续丢弃 V3 和 V2、焦点和只读归档。共用验证与边界见 M3-01.version_history_268。"
+glossary_sticky_20261226:
+  status: deployed_pending_live_acceptance
+  scope: 词库编辑栏和搜索栏按实测高度叠加表头偏移。
+  evidence: 独立 vite build 和 FININTEL_UI_BUNDLE 指向该构建的 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度验证编辑栏与搜索栏，桌面另验表头。
+  deployment: f0506e5c 已发布，详见 M1-04 reading_controls_20261226。
+audio_clock_301:
+  status: deployed_pending_live_acceptance
+  scope: 首次关场确认在事务外核验 TS 首尾音视频包，证据绑定清单，不回填旧运行。见 ADR-301 和 M1-07 summary_clock_301。
+retirement_298:
+  status: deployed_pending_live_acceptance
+  approval: 用户批准跨服务处理相同删除问题。审核暂编号 297，因并行工作已使用该编号归档为 ADR-298。允许门禁通过后逐服务部署，不授权重发、历史清理或更改预算。
+  scope: M1-02、03、04、07、08 的双平台录制恢复、登记和任务准入、收尾、读模型及来源评测。AT-004、005、UI-008、038，尚未验收真实新开播。
+  findings:
+    - ADR-296 当时的主 Worker 五分钟结果有效，但未覆盖其他服务或建任务并发。首次复查累计 686 秒无音频补投失败。57 份非空删除计划中有 22 份含多目录，首次审计时没有命中多目录下状态 ready 的共享文件，不能追溯断言从未丢失文件。
+    - 以代码和运行实例为准。并行的 610fe216 已单独上线 API、主 Worker 和两个批 Worker，重新以其源码为基线复验。原检查发现 12 月 23 日整场总结有 1 条 unknown 预留，无费用账本条目，保持待对账。
+    - 统一删除计划严格类型、运行归属与结束状态、锁后重新读取、保留接回序号及真正文件缺失告警。共享文件按多目录并集识别。只剩已删除运行的结束场次不得新建直播处理及真实评测任务，纯隐藏、离线回放和无关内容不受影响。
+  checks:
+    - 原 24 项专项集成通过。扩大选集发现离线时间轴校对失败，188 通过、1 失败。在未加改动的 610fe216 单独复现。修复离线定点 UPDATE 后，原用例及 24 个专项用例在独立 PG17 共 25 通过。
+    - 旧快照非集成 1614 通过、17 个 SQL 字面量编译失败。改为 JSON 类型和文本双检后，录制读取及搜索 79 通过。在 610fe216 叠加修正后执行 backend 下 .venv/bin/python -m pytest -q --tb=short -m 'not integration' 退出 0，1639 通过、315 未选、1 条警告。离线定点修订另跑 tests/test_timeline*.py，20 通过。
+    - 独立快照 backend 下 .venv/bin/ruff check .、.venv/bin/ruff format --check .、.venv/bin/mypy src tests 均退出 0，格式检查 505 文件，类型检查 482 文件。
+    - PYTEST_ADDOPTS="-k 'test_summary_handoff_pg or test_transcript_final'" bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，2 通过、31 未选。真实费用测试未执行。
+    - >-
+      最终线上快照在独立 PostgreSQL 17.12 下执行 PYTEST_ADDOPTS="-k 'test_live_retirement_admission or test_retired_recording_recovery or test_live_delete_media or test_pause_dispatch or test_live_pipeline or test_live_closeout or test_recording_reconcile or test_recording_tail or test_input_reservation_pg or test_auto_record or test_playback or test_recording_diagnostics or test_reading_layout_pipeline or test_real_correction_pipeline or test_analysis_pipeline or test_whole_session_workflow or test_report_schedule or test_partial_report or test_report_index or test_asr_persistence or test_asr_holds or test_timeline_trigger or test_task_result_context or test_bili_monitor'"
+      bash scripts/test_m1_pipeline.sh，退出 0，189 通过、55 未选、6 个警告。包含首轮失败的时间轴用例，不与专项重复累计。
+    - bash scripts/test_m1_pipeline.sh --prompt-workspace 退出 0，4 通过。backend/.venv/bin/python -m pytest -q scripts/test_live_consistency.py scripts/test_live_recovery_check.py 退出 0，14 通过。
+    - 本地工作分支将同一补丁叠加到 6ff3bb4c，运行静态设计检查、Ruff、mypy 和 .venv/bin/python -m pytest -q --tb=short tests/test_{audio_dispatch_confirmation,live_reading_schedule,summary_profiles,summary_stages,live_policy,live_maintenance,recording_read,search_filters}.py 均退出 0，130 通过、1 条警告。
+    - 上线后在固定版本重新执行相同非集成测试，1639 通过、315 未选、1 条警告。bash scripts/test_m1_pipeline.sh --live-recovery 使用独立 PG17，前后门禁均通过，专项 11 通过、后续 139 通过、6 个警告，退出 0。各选集有重叠，不合并计算。
+    - 暂存树导出后 scripts/validate_final_design.py 静态检查通过，60 个任务、197 个验收或 POC ID、295 份 ADR。git diff --cached --check 通过。
+  deployment:
+    - 线上基线 610fe216，隔离发布提交 dc9052f5（本地 release/adr-298-20261226）。当前工作分支相同修复为 25955f20，保留并行的 6ff3bb4c 评测修复，该评测修复未随此发布。未改变网络、镜像、配置、凭据、模型或预算。
+    - 北京时间 2026-12-26 14:43:15 至 14:44:59，backend/.venv/bin/python data/releases/lifecycle-298-20261226/release.py deploy scheduler collector api batch-worker-1 batch-worker-2 worker 退出 0。逐个服务使用 up -d --no-deps --no-build --pull never，六次前后共十二次四类录制保护检查均无受保护对象，没有使用豁免。每次部署前无在途任务、未完成总结、已提交或预留中的调用、清理中媒体及待确认扫码。
+    - 只读源码挂载更新，Scheduler 只变更清理器与删除范围两个模块，Collector 只变更五个模块。API、主 Worker、两个批 Worker 叠加同一套 33 个变更文件。Web、数据库、鉴权出口容器标识未变。本机和局域网健康请求均为 200，要求密码，匿名直播列表均为 401。
+    - backend/.venv/bin/python scripts/check_live_consistency.py --revision dc9052f5 部署前退出 1，识别六个旧服务。部署后退出 0，API 24 项，主 Worker 和两个批 Worker 各 20 项，Collector 5 项，Scheduler 2 项，共 91 项全部一致。
+    - 从发布代码编译五个阶段的授权查询并在只读事务核对。每阶段保留 3 场合格直播，均排除原告警的 13 场。保持 7525 个历史任务，其中转写 3072 个。此前 1 笔未知预留仍待对账。未手动重发或清理历史媒体。
+    - 北京时间 14:50:04 复验，9 个容器健康，6 个目标服务运行 311 至 407 秒，版本检查 91 项一致，无重启、音频补投失败、账号自动处理失败、直播维护失败、FileNotFoundError 或异常堆栈。复查无受保护对象，未使用豁免。5 个监控账号均未开播。
+    - 14:43:15 至 14:50 复查期间无新增费用预留、账本条目或删除文件审计。14:49:53 另一个未删除场次 ba43894a 的分段窗口 110 执行一次成功，任务 2d91ea77 不含外部副作用，没有 AgentRun，与故障的 13 场无关。
+  rollback: 无数据迁移。逐个核对当前版本、录制、任务、费用及清理计划，再按保存的各服务原挂载回退。清理器回退会重现多目录共享保护风险。
+  remaining: 等待自然实播，完整核验两平台复核、断流、分段、下播总结及费用。保留历史待对账，禁止手工重发。
+audio_cleanup_20261226:
+  status: deployed_pending_live_acceptance
+  scope: ADR-296。用户批准只更新 finintel-demo 主 Worker，不删除媒体，不手工重发，不更改预算。涉及 AT-004 和 AT-005 的补投、接回和尾窗复核。
+  findings: 5 分钟内 1265 条告警来自 13 场直播的 23 次录制。14 次缺文件共 770 条，9 次前序未确认共 495 条。23 次均已结束、列入本场删除清单，Worker 媒体目录下无对应目录。涉及 7525 个历史任务，其中 3072 个 ASR 任务。
+  changes: 按 ADR-098 精确识别已删除的录制，分页前和投递时排除。接回保留旧序号，关场仍核对保留录制的当前摘要、投递确认与进程复核结果。保留未授权删除的文件缺失告警。
+  checks:
+    - backend 下 .venv/bin/ruff check .、.venv/bin/ruff format --check .、.venv/bin/mypy src tests 均退出 0，502 个文件格式合规，479 个文件类型检查通过。
+    - backend 下 .venv/bin/pytest -q --tb=short tests/test_audio_dispatch_confirmation.py tests/test_live_reading_schedule.py 退出 0，26 通过。
+    - 首轮独立 PG17 选集 36 通过、1 失败，前序查询仅返回实体，接回时未取得删除标记。改为同时读取实体与判定结果后，PYTEST_ADDOPTS="-k 'test_pause_dispatch or test_live_delete_media'" bash scripts/test_m1_pipeline.sh 退出 0，11 通过、220 未选。合成流与隔离模拟供应商，没有真实外呼。
+    - >-
+      修复后 PYTEST_ADDOPTS="-k 'test_live_delete_media or test_live_closeout or test_pause_dispatch or test_live_pipeline or test_recording_reconcile or test_report_schedule or test_reading_layout_pipeline or test_whole_session_workflow or test_analysis_pipeline or test_partial_report'"
+      bash scripts/test_m1_pipeline.sh 退出 0，PG 17.12 共 53 通过、178 未选、6 个警告。前后 scripts/check_live_recovery.py 均无受保护对象，未使用豁免。
+    - >-
+      backend 下 .venv/bin/python -m pytest -q --tb=short tests/test_{analysis_progress_status,asr_empty_recovery,audio_dispatch_confirmation,chapter_recovery,live_closeout_unit,live_maintenance,live_policy,live_reading_schedule,live_window_policy,progress_gaps,reading_layout,recording_mapping,recording_prefix,recording_rolling,reschedule_inputs,speech_timing,spool_tail_recovery,summary_stage_recovery,timeline_excerpt_recovery}.py
+      退出 0，220 通过，含前述 26 项单测。再次在与上线代码一致的 3c636123 隔离快照中运行，仍为 220 通过，不重复计数。
+    - 暂存树导出后运行 backend/.venv/bin/python 临时目录/scripts/validate_final_design.py 退出 0，60 个任务、197 个验收或 POC ID、293 份 ADR 静态检查通过。git diff --cached --check 退出 0。
+  deployment:
+    - 2026-12-26 北京时间 14:10:07 和 14:10:15，scripts/check_live_recovery.py 部署前后只读核对四类对象，均无受保护对象，未使用豁免。部署前运行任务、在途预留和待确认二维码均为 0。
+    - >-
+      3c636123 的 backend/src 隔离快照与原版本仅 4 个文件不同。核对 Compose 配置指纹和镜像，仅变更只读 /app/src。
+      backend/.venv/bin/python data/releases/audio-296-20261226/release.py deploy worker 退出 0，使用 up -d --no-deps --no-build --pull never worker。
+      finintel-demo 的 9 个容器健康，仅主 Worker 更换，其他 8 个标识不变。容器内 4 个文件 SHA-256 与已验证快照一致，心跳 ready。未修改凭据、媒体、预算、服务路由或网络。
+    - 只读复核当前授权范围内的已结束连续录制，28 次含音频的录制中 23 次精确命中已删除目录，5 次保留的录制均存在目录和终场清单，持久化投递摘要与清单一致。未检查未授权场次的文件。
+    - 北京时间 14:10:09 至 14:15:09 新 Worker 启动后首 5 分钟，docker logs 按开始、结束时间统计，音频补投失败、账号自动处理失败、直播维护失败及异常堆栈均为 0。14:15:16 门禁仍无受保护对象，未使用豁免。13 场历史任务仍为 7525 个，其中 ASR 3072 个。上线至复核时没有新增业务任务、任务尝试、费用预留和账单记录。5 个监控游标均为 OFFLINE，未出现自然开播。
+  remaining: 下次自然开播观察平台授权复核、录制续接、分段、下播总结和实际费用。不主动触发真实任务。当时 API 仍使用旧版关场进度查询，后续核验见 retirement_298。
+  rollback: 无迁移。先复核录制保护、在途任务和预留，再单独切回旧版 Worker 只读源码挂载，旧告警可能恢复。
+backlog_recovery_20261221:
+  status: passed
+  evidence: [docs/adr/ADR-196.md]
+  result: 李大霄抖音本场 472 片转写成功，序号连续。389 片非空全部有校对，83 片空识别。监控保持关闭，本次四阶段限时授权提前结束。
+stage_recovery_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-193.md]
+  result: Chrome 实测逐字稿跳转，抽查音视频包时间戳。未验收口型同步。已独立发布，李大霄第 176 批音频时间重叠后续已处理，见 ADR-196。
+replay_e6733a43_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
+  result: 本场 97 句定位回查无倒退和越界，94 句估计、3 句附近片段，Chrome 实测 4 处。未全量人工听校。
+audio_window_recovery_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-191.md]
+  result: 21:16:11 李大霄在播，转写 99 片，60 片非空均已校对，媒体、当前原文锚点和逐字稿时间不一致 0 片，未登记断流。申明辉 135 片中 84 片非空均已校对。 仅更新 Worker，未验收浏览器回放与下播总结。
+pause_replay_cf384e91:
+  status: in_progress
+  evidence: [docs/development/M1-03/pause-replay-20261221.md]
+  result: 211 片真实云端识别已结算，新增 0.26260075 元。193 句回放，抽检 56 点中位误差 0.278 秒，P95 2.930 秒。新场待验。
+local_whisper_replay_cf384e91:
+  status: in_progress
+  evidence: [docs/development/M1-03/whisper-replay-20261221.md]
+  result: 38 片独立转写，7 片异常两轮复测。留出句首 13/17 唯一匹配，P95 2.882 秒。三模式仅离线复演，未达到线上替换要求。
+live_cf384e91_20261221:
+  status: in_progress
+  scope: 38 片真实转写及校对成功，4 条建议，未自动改稿。未验证故障恢复和逐字准确率。
+  evidence: [docs/development/M1-07.md]
+creator_live_ai_173:
+  status: mock_only
+  scope: 按全局和博主两个版本保存，扫描与费用预留共用准入条件。单场单独核算，同博主跨平台共享日月额度。
+  evidence: [docs/adr/ADR-173.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py]
+  checks: 2026-12-21 后端专项 85 项、OpenAPI 6 项、Web 43 项、临时 PG17 与 HTTP Mock 复测 16 项通过。沙箱 Chrome 四种宽度合成响应验证继承、独立配置和恢复继承，均退出 0。
+  remaining: 未部署、未访问真实平台或付费模型，正式上线前核对历史授权与未决费用。两次联调前实际目标四类录制保护对象均为空，未使用豁免。
+account_live_ai_170:
+  superseded_by: creator_live_ai_173
+  status: mock_only
+  scope: 按账号长期授权、单场及日月额度、等待恢复、跨场隔离。
+  evidence: [docs/adr/ADR-170.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/test_live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/CreatorsPage.test.tsx]
+  checks: 83 项后端测试、37 项博主管理测试、临时 PG17 HTTP Mock 7 项通过。身份核对和预留审计增量在空门禁下完整复测通过，历史失败及修复详见验证记录。
+  remaining: 真实授权联调和跨日多场稳定性。未部署或启用。
+next_live_text_169:
+  status: mock_only
+  evidence: [docs/adr/ADR-169.md, docs/development/M1-03/next-live-text.md, backend/tests/integration/test_real_correction_pipeline.py, backend/tests/test_live_reading_schedule.py]
+  checks: 2026-12-21，72 项单测及临时 PG17 的 6 项 HTTP Mock 和合成测试通过，七片转写、七片校对、在播及尾窗各一次。两次重建 Worker，未部署。
+  limits: PT-025/026 另两项提示词评测发布 HTTP 409 未通过。真实平台、付费、跨进程故障、浏览器与常态多场均未验收。
+live_pipeline_168:
+  status: mock_only
+  scope: 复用 PT-025 的确定性任务 ID 与同场次数统计，按业务任务状态区分可派发、等待、失败与已发布版本。
+  evidence: [docs/adr/ADR-168.md, backend/src/finintel/live_maintenance.py, backend/src/finintel/transcription/real_correction.py, backend/src/finintel/transcription/reading_layout_jobs.py, backend/tests/test_live_reading_schedule.py]
+  checks: 2026-12-21 在 backend 以 .venv/bin/ruff format --check、ruff check、mypy 检查上述四个 Python 文件，退出 0。定向 .venv/bin/python -m pytest -q tests/test_{live_reading_schedule,reading_layout,live_maintenance,real_correction,deepseek_asr,correction_inputs}.py --tb=short 共 47 项通过，退出 0。无密钥临时目录运行 scripts/validate_final_design.py 退出 0，59 项任务无环、195 项验收映射、168 项 ADR。另核对 M1-07 无 M2/M3 或 POC-08 传递依赖，M3-04 仍依赖音画与核验。
+  limits: 只读门禁发现李大霄抖音活动会话、监控、录制及租约，无豁免。未启动共享 Docker 联调、未部署或付费。待隔离 PG17、同场连续处理与实际浏览器验证。常态跨场自动授权与额度尚未实现，AT-004/005 未整体通过。
+glossary_scope_filter_20261221:
+  status: mock_only
+  scope: ADR-154、ADR-166、ADR-171。全局词库与博主专用并排切换，打开选择器再按名称或平台账号搜索，分页按博主计数。专用词库直达按 ID 读取名称，词条搜索及未保存草稿按原标签隔离。
+  evidence:
+    - apps/web/src/pages/GlossaryScope.tsx
+    - apps/web/src/pages/GlossaryPage.tsx
+    - apps/web/src/api/creators.ts
+    - apps/web/src/pages/GlossaryPage.test.tsx
+    - apps/web/scripts/test_glossary_browser.py
+    - docs/design/ui-ux.md
+  checks:
+    - 在 apps/web 运行 pnpm typecheck 和 pnpm test src/pages/GlossaryPage.test.tsx src/pages/CreatorsPage.test.tsx --maxWorkers=1，最终均退出 0，43 项通过。包含博主直达、按账号搜索、空结果、取消、续页重试、新搜索回首页和切回草稿。并行修改期间首次类型检查退出 2，首次联合测试因直播自动处理缺少模拟响应退出 1。
+    - 在 788eced 的 Web 临时快照仅叠加本次改动及原有手动接管类型依赖，pnpm build、同一组 Vitest（42 项）、pnpm exec eslint 和 pnpm exec prettier --check 定向检查均退出 0。保留原有大包警告。
+    - backend/.venv/bin/ruff check 及 format --check 检查词库浏览器脚本均退出 0。用 FININTEL_UI_BUNDLE 指向独立构建运行 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py，退出 0。Chrome 合成响应在 1440、768、390、320px 验证搜索、长名称、切换、键盘焦点、编辑和弹窗，宽屏校验吸顶表头。首次浏览器启动受限，获准保留 Chrome 沙箱复测，切回页面的表头断言改为等待实际工具栏高度生效后通过。
+  limits: 测试前只读门禁四类对象均为空，无豁免。未部署、未访问真实平台或修改词库数据，未验登录后实际页面。无迁移，回退仅需恢复词库筛选和对应 Web 读取适配器。下一步可离线验证多博主同名及双平台标识检索。
+glossary_usage_181:
+  status: mock_only
+  scope: PT-025 入选标准词按全局及各博主独立累计真实结算请求，读取时返回 call_counts，历史无摘要不推算。
+  checks:
+    - "bash scripts/test_m1_pipeline.sh --glossary 退出 0，临时 PG17 与 HTTP Mock 2 passed，含同名词作用域隔离、未命中及版本读取。"
+    - "backend 下 .venv/bin/python -m pytest -q tests/test_real_correction.py tests/test_openapi_contract.py --tb=short，16 passed。相关 Ruff 与 mypy 退出 0。"
+    - "apps/web 下 pnpm exec vitest run src/pages/GlossaryPage.test.tsx，5 passed。pnpm api:check、页面 ESLint、pnpm exec tsc -b --pretty false 退出 0。"
+  remaining: 统计口径审核，独立发布后验证真实结算、待对账恢复、大账本性能及真机窄屏展示。无正式迁移或部署。
+  evidence: [docs/adr/ADR-181.md, backend/src/finintel/ai/glossary_usage.py, backend/tests/integration/test_real_correction_pipeline.py, backend/tests/integration/test_glossary_management.py, apps/web/src/pages/GlossaryPage.test.tsx]
+glossary_management_154:
+  status: passed
+  global_v2:
+    published: "2026-12-21T12:45:38+08:00"
+    id: 0ec4d83e-a046-41ca-afab-b238b35587a1
+    delta: config/ai/glossary/financial-common-v1.yaml
+    scope: 正式全局 V1 的 15 条基础上新增 385 个标准词，另为 7 个旧词补充召回词，共 400 条。新增 325 个召回线索，包含 22 个证券代码。原有 7 个核准错词不变。未改种子和博主词库。
+    checks: 在 backend 运行 .venv/bin/python -m pytest -q tests/test_real_correction.py，10 项通过。一次性离线校验 GlossaryWrite、重复合并、768 次逐项召回和 8 组例句通过。上述命令退出 0。
+    publication: 网页需登录，使用本机应用数据库适配器按全局作用域加锁并检查 V1 基线，单事务创建草稿、发布及写入两条审计记录。首次检查李大霄抖音会话、游标、录制、租约受保护，写入前复查及事务内检查均为空，无豁免。无迁移、部署、服务重启或付费请求。
+    verification: 首次跨模块验证因 Worker 不含网页管理模块退出 1，改用正式 Worker 自身版本选择与校对读取路径只读复验，V2 为 400 条，V1 仍为 15 条，7 组召回和 2 条审计记录核对通过，退出 0。未验登录后页面与真实语音效果。回滚可从历史载入 V1 重新发布，下一步可继续离线多词长句召回评测。
+  scope: ADR-154 用户批准独立财经词库管理，沿用 shadcn/ui 与 Tailwind CSS。
+  evidence: [docs/adr/ADR-154.md, backend/src/finintel/transcription/glossary_api.py, backend/alembic/versions/m103_0001_glossary_publish.py, apps/web/src/pages/GlossaryPage.tsx, backend/tests/integration/test_glossary_management.py, apps/web/src/pages/GlossaryPage.test.tsx, apps/web/scripts/test_glossary_browser.py, docs/development/M1-03/glossary-release-20261221.md]
+  checks: 临时 PG17 从空库和含旧词库的 m102_0002 升级至 m103_0001，原快照哈希保留、最新旧版有效；仅词库改动独立快照的词库（含并发发布）及校对管线集成 2 项通过；ASR/校对定向 18 项通过，Ruff、mypy 及隔离契约静态校验通过。Web 定向 39 项、ESLint、TypeScript/Vite 构建及实际 Chrome 合成 1440×900、390×844 词库操作和无外层横向溢出通过。
+  limitation: 并行工作区未完成 PT-026 提示词触发模板安全检查；未改该并行任务，独立词库快照复测通过。
+  deployment: 2026-12-21 01:23 用户批准正式库 m102_0002 → m103_0001 迁移与恢复，82 表及队列权限核验通过，API/Worker/Web 发布，Collector/Scheduler 仅版本常量更新，七服务健康。多次录制门禁均为空、未使用豁免，DB 和 auth-egress 未重建。
+  production_ui: 正式 Chrome 登录及全局15词条检索、增删改、草稿隔离、保存发布V1、历史载入和个人作用域通过；V1 与初始种子逐项相同，临时编辑未进入正式词库。部署 Worker 读取真实 V1 并在无费用合成错词测试中成功采纳1处。
+  paid_correction: 用户批准本人此前封存抖音场次追加10次 Flash、累计2元。本轮10/10 SUCCESS、10个唯一请求和10笔已结算，刊例价0.029696元、保守预留0.250128元；10个新校对版本均使用 V1，零自动编辑/疑难建议，其他场次与ASR新增费用请求为零。累计14成功/6历史失败。
+  remaining: 本轮额度耗尽；真实HTTP逐字稿100段/51非空/14校对版本及锚点通过。封存场次用户删除历史标记仍生效、页面404，真实在播校对页面、财经实错采纳与ADR-048独立质量验收保留。
+quality_correction_153:
+  status: in_progress
+  scope: 用户要求优化识别质量和自动校对；可选增益、PT-025 候选、同场邻文、词库、真实 Flash 路由、受控预算与版本发布。
+  evidence: [docs/adr/ADR-153.md, docs/development/M1-03/quality-correction-20261221.md, backend/src/finintel/transcription/quality.py, backend/src/finintel/transcription/real_correction.py, backend/tests/test_real_correction.py, backend/tests/integration/test_real_correction_pipeline.py]
+  checks: 67 项定向单测通过，Ruff、mypy 与 AI 契约校验通过；前六段真实封存 WAV 增益预检保持长度、样本、时间，尚无真实识别对照。提交 a4b8c72 精确快照离线静态检查及候选镜像 finintel-asr-worker:a4b8c72 构建通过；正式新抖音房间在录保护门禁阻止共享 Docker 联调和部署，未使用豁免，七个服务仍健康且实例未变。
+  integration: 用户已批准 20 次 ASR/Flash 合计、2 元累计及保守自动采纳；明确不采用 Whisper。原场次已停止封存、解绑后 INTERRUPTED，保护门禁为空。临时 PG17 首次 3 通过、1 失败，修正测试价格快照格式后定向复测 4 项通过、185 未选择，含已解绑历史场次只读原稿校对隔离。
+  real_asr_comparison: 用户另行批准先前 B 站封存副本，五段原始/增强配对 10 次均成功、费用计算 0.06673334 元；原始组与先前结果逐字一致，增强组两段相同、三段变化，两组均非空，无独立真值证明增强效果。部署保持原始 PCM，未使用 Whisper。
+  real_correction_deployment: 00:37 仅部署 e3a8af6 Worker，八次真实 Flash 2 SUCCESS、6 FAILED，费用已结算；修正 PT-025 v1.0.1、单片稳定短引用及裸候选 JSON 无损封装，45 项单测、临时 PG17 两项复测通过。00:42 仅部署 c35ae9b Worker，提示词 revision 2，剩余两次真实 Flash 均成功。总 Flash 十次（4 SUCCESS、6 FAILED）、费用计算 0.029982 元，四个原稿对应校对版本和发布事件，零自动采纳；真实 API DTO 返回100段/51非空/4校对版本。浏览器认证未续期，未声称页面端实际校对渲染通过。两次部署门禁为空、无豁免，其他六服务实例与启动时间未变化，七服务健康。
+  remaining: 本轮真实 ASR/Flash 合计20次、刊例价计算0.09671534元，保守预留0.31214134元，授权次数耗尽，其他场次新增付费为零。实际语音质量独立真值、财经词对实际自动采纳、真实在播自动校对及全量上线仍待验收。不得以最后两次成功覆盖先前六次失败，保留 ADR-048 质量门槛。
+next_live_asr_152:
+  status: in_progress
+  scope: 用户批准申明辉抖音下一场实时 ASR 端到端验收，累计 2 元上限，独立 Worker 发布，保留其他在录保护。
+  evidence: [docs/adr/ADR-152.md, docs/development/M1-03/next-live-deploy-20261220.md, backend/src/finintel/transcription/pilot.py, backend/src/finintel/ai/budget.py, deploy/docker/asr-worker.Dockerfile, backend/tests/integration/test_live_pipeline.py]
+  checks: 配置、ASR 定向 32 项通过，临时 PG17 两项定向通过，Mock HTTP 验证在播发布、累计额度拒绝续发及不改选第二场。
+  deployment: 2026-12-20 23:27 独立真实 Worker 镜像 finintel-asr-worker:046e7cd 已部署且健康；原房间账户已归档且未发生调用，用户确认新房间 764416793518，23:32 仅更新 Worker 一次性范围并启用本人抖音监控。两次实际部署录制保护门禁均为空、无豁免，另外六个服务的容器与启动时间均未变化。
+  live_ui_acceptance: 真实在播逐字稿端到端通过。23:37:22 时录制仍 ACTIVE/RECORDING，九个任务、原稿、锚点、唯一供应商请求、账本及事件均成功，识别覆盖 269826 毫秒；三段非空共 164 字符、六段空正文，刊例价累计计算 0.05893334 元，其他场次新增 DeepSeek 账本为零。实际 Chrome 登录后详情页可显示非空原稿、同页实时新增非空分片，并验证 29.824 秒录像定位。
+  remaining: 本次场次仍在播，关场尾片、最终费用及独立人工真值未完成；自动校对与长期付费权限尚未验收。
+real_asr_pilot_151:
+  status: in_progress
+  scope: ADR-151，真实连续录制滚动清单及关场尾片接入独立音频派发，按授权场次、独立凭据、价格快照与预算注册 DeepSeek ASR，复用原始逐字稿、锚点、费用和 SSE 事务发布。
+  evidence: [docs/adr/ADR-151.md, docs/development/M1-03/real-asr.md, backend/src/finintel/recording/dispatch.py, backend/src/finintel/ai/deepseek_asr.py, backend/src/finintel/entrypoints/worker.py, backend/src/finintel/transcription/persistence.py, backend/tests/test_deepseek_asr.py, backend/tests/integration/test_live_pipeline.py]
+  checks: 真实接口 HTTP Mock、配置、原有供应商、转写及运行时契约定向 79 项通过；临时 PG17 完整 186 项通过，最终精确供应商路由增量定向 30 项通过、156 未选择，包括录制期间原稿发布与关场尾片、费用记录、锚点和事件。Web SSE 与 LivePage 51 项通过，uv lock --check --offline、Ruff、mypy、隔离快照静态设计检查通过。李大霄抖音 UNKNOWN 一度阻止测试，自然恢复后门禁为空再执行，未使用豁免。
+  remaining: 已完成下列真实录制封存样本付费验收；正式在播实时识别、复杂媒体缺口、真实并发、生产长稳及自动校对和实体工作流仍待验收，持续自动付费与部署待授权，正式依赖门槛保持。
+  migration: 无数据库迁移、无公开 API 变更；回退须先暂停真实派发并核对在途任务及费用，保留原稿、账本和媒体保护。
+paid_asr_closed_samples_20261220:
+  status: passed
+  scope: 用户授权申明辉本人 B 站及抖音各五个约 30 秒封存音频分片，最多十次请求、本次费用上限 2 元。仅隔离产品 Worker 及真实 DeepSeek ASR，正式在播与独立识别准确率不在本专项。
+  evidence: [docs/development/M1-03/paid-asr-20261220.md, docs/development/M1-03/evidence/paid-asr-20261220.json, docs/adr/ADR-151.md]
+  checks: 真实封存清单与正式库摘要一致，两场滚动前缀共 50 个 TS 逐片核验。首次无费用预检发现视频片界导致音频误判重叠；修复按实际音轨包 PTS 与终点及 PCM 映射，十份真实音频预检通过。实际十次调用、十个唯一请求号、十个成功 Task、原稿、锚点、费用记录与发布事件，供应商报告 303.249 秒，Worker P50 1753.5 毫秒、最近秩 P95 2735 毫秒。无重试、无未知费用；刊例价计算 0.06651668 元。Ruff、mypy 通过，定向单测 10 项、临时 PG17 定向 30 项通过。
+  limits: 抖音四段供应商返回空文本，其余六段共 653 字符，未做独立人工真值；账本为供应商返回用量与官方刊例价计算，实际账单待核对。十次授权已消费，未部署或新增持续付费权限，无正式数据库迁移；门禁均为空、未使用豁免。
+late_revision_archive:
+  status: mock_only
+  scope: Fake 时间轴修订已生成后归档校对稿或目标时间轴，扫描不补投、生成准备拒绝、发布事务回滚。历史版本、当前指针及事件保持不变。
+  evidence: docs/development/M1-parallel.md
+archived_transcript:
+  status: mock_only
+  scope: 已归档原稿或校对稿不得进入时间轴修订和下播覆盖统计。临时 PG17 验证历史关联保留，恢复有效后再次可读。
+  evidence: docs/development/M1-parallel.md
+scope: ASR Task、Outbox 和媒体保护、Fake 预算与账本、乱序逐字稿及锚点事务发布
+recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联

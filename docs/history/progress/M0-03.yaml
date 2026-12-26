@@ -1,0 +1,27 @@
+api_mount_recovery:
+  evidence: docs/development/M0-03/acceptance.md
+  result: 2026-12-19 仅重建 API，4 份凭据改为持久目录只读挂载。31 项测试、原版就绪探针、本机及局域网健康和密码保护检查通过。无数据库迁移。
+  follow_up: 下方持久化部署已完成管理角色轮换及其余挂载迁移。
+persistent_deployment:
+  evidence: docs/development/M0-03/persistent-deployment.md
+  result: 2026-12-19 隔离恢复 11 场 24 次运行，三个管理角色轮换并认证。7 个常驻容器健康，原 PG 集群不变，2380 个文件及 183 个已登记媒体核验通过。挂载测试 10 项、相关回归 45 项通过。
+  checks: scripts/check_local_mounts.py 与 scripts/test_local_mounts.py。发布前检查配置，发布后加 --running 检查实际挂载。
+  observation: 持久目录的 72 小时窗口从 00:51:37 单独统计。00:54:37 监控超时一次，00:55:08 抖音恢复 OFFLINE。未执行整机重启或异机恢复。
+verification:
+  make_check: passed_67_python_33_db_skipped_11_web
+  offline_contracts: 4_passed
+  make_test_db: passed_m003_0001_82_tables_13_real_postgresql_invariants
+  make_test_compose: passed_six_resident_recreate_persistence_and_migrate_recover_failure_blocks
+  make_supply_chain: passed_zero_known_python_vulnerabilities
+  arm64_images_and_smoke: passed_four_images
+  arm64_chromium_sandbox_ffmpeg_media: passed
+  image_sbom: passed_four_images
+  arm64_security_gate: passed_zero_critical_high_no_exceptions_or_vex
+  amd64: not_run
+  github_actions: configured_not_run
+limitations:
+  - linux/amd64 was not built, run, browser-smoke-tested or scanned.
+  - GitHub Actions compose-fake, amd64 build and remote secret scan were configured but not run in this task.
+  - Session invalidation closing an already-established SSE connection was completed in the final M0-04 integration.
+  - No real platform collection, AI, financial-tool or paid request was made.
+  - Remote mode, production TLS, full business REST and product Task/Worker/Recovery remain for later tasks.

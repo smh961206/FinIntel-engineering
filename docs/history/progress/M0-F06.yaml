@@ -1,0 +1,6 @@
+scope: 临时源码副本，两组独立 PG17。供应商为 Fake。SIGKILL 用例在两组中各运行一次，共 21 个不同集成用例。
+checks:
+  - {command: 'FININTEL_M004_PROJECT=finintel-f06-fjpkvwcs FININTEL_M004_PORT=56592 FININTEL_M004_TARGET=tests/integration/test_runtime_integration.py bash scripts/test_m0_04.sh', exit_code: 0, passed: 10}
+  - {command: 'COMPOSE_PROJECT_NAME=finintel-f06-ai-fjpkvwcs FININTEL_M006_PORT=56593 bash scripts/test_m0_06.sh', exit_code: 0, passed: 12}
+  - {command: "cd backend && .venv/bin/python -m pytest -q -m 'not integration' --tb=short", exit_code: 0, passed: 95, deselected: 40}
+  - {command: cd backend && .venv/bin/ruff check src tests && .venv/bin/mypy src tests, exit_code: 0}

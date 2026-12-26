@@ -1,0 +1,16 @@
+verification:
+  make_check: passed
+  offline_contracts: 4_passed
+  make_test_db: passed_13_real_postgresql_invariants
+  make_supply_chain: passed
+  arm64_images_and_smoke: passed
+  arm64_chromium_ffmpeg_media_regression: passed
+  arm64_security_gate: passed_zero_critical_high_no_exceptions
+  image_sbom: passed
+  amd64_database_and_images: not_run
+  github_actions: configured_not_run
+limitations:
+  - linux/amd64 PostgreSQL, image, Chromium Sandbox and scan were not run.
+  - No 72-hour, extension upgrade, real backup restore or product Worker/Recovery fault injection.
+  - PostgreSQL owner/app/backup are currently coarse service roles; finer role splitting remains M5-02.
+  - Procrastinate remains an executor only; product Scheduler/Worker/Recovery and unknown external-side-effect handling remain M0-04/M0-06.

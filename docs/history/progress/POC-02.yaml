@@ -1,0 +1,11 @@
+supplementary:
+  DB-07: passed_poc_transaction_probe_pending_M0-04
+  DB-09: passed_poc_concurrency_probe_pending_M0-06
+  FLOW-05: passed_core_transaction_rules_pending_M1-04
+  FLOW-06: passed_unknown_reconciliation_fixture_pending_M0-06
+  FLOW-11: passed_poc_commit_order_probe_pending_M0-04
+limitations:
+  - Procrastinate 3.12.0 is retained as a candidate executor; application-level Task/Outbox/recovery/fence remain mandatory.
+  - Five DDL follow-ups are documented in ddl-remediation.md and were not silently modified; four were reproduced as DB-accepted invalid states.
+  - Runtime was executed on linux/arm64 only; linux/amd64 has recorded digests but no runtime execution.
+  - No 72-hour, extension upgrade, Procrastinate upgrade, backup restore or real paid side-effect test.

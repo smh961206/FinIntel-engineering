@@ -1,47 +1,24 @@
 # 契约批准状态与版本解释
 
-- ARCH-01～84 全部获用户批准，所有 POC 保留。版本号 V1.0 是工程设计发布编号，不等于业务已经上线。
-- [OpenAPI](../../openapi.yaml) 的 `0.5.0-draft` 版本号和 M0-03 描述保留了早期工程背景。核对具体接口时，检查对应路由、DTO、[生成类型](../../apps/web/src/api/schema.ts)与验收证据。参考 SQL、模型配置中的提案标记仅说明各自文件的历史状态。
-- M0-02 的 [DDL 设计](../architecture/database/runtime-extension-status.md)与 `m002_0001`～`m002_0008` 迁移建立了 80 张业务表的基线。[本地会话迁移](../../backend/alembic/versions/m003_0001_local_sessions.py)使其增至 82 张，[站内通知迁移](../../backend/alembic/versions/m109_0001_notices.py)使其增至 84 张。按 [ADR-002](../adr/ADR-002.md)，正式队列执行器采用 Procrastinate，其框架表单独管理。
-- 当前应用要求的版本与表数以 [app_runtime.py](../../backend/src/finintel/app_runtime.py) 中的 `CURRENT_MIGRATION_REVISION` 和 `EXPECTED_BUSINESS_TABLES` 为准。正式变更沿用 [Alembic 迁移链](../../backend/alembic/versions/)。实例实际版本须另行核对。
-- 业务接口、价格、性能、平台能力、Embedding、产品 Worker 与生产恢复仍保留 POC/
-  实施 gate。数据库空库迁移、核心约束、角色隔离及 arm64 真实 PG17 已由 M0-02 执行；
-  linux/amd64 与 72 小时长跑仍未通过。
-- M0-04 已与 M0-03 完成正式集成：Task/Attempt、Procrastinate Worker、Recovery、
-  动态 DAG 与 SSE Router 已挂载正式 FastAPI 入口，Session/CSRF/Host/Origin 和
-  Compose 启动顺序已通过真实 Nginx/PG17 E2E。正式 OAS 校验和 TS 客户端生成已由
-  M0-05 完成。
-- M0-05 已使用 `openapi-spec-validator 0.9.0` 通过 OpenAPI 3.1.1 正式验证，使用
-  `openapi-typescript 7.13.0` 生成前端类型；Task pause/resume 与 Fake Task 契约已同步，
-  并通过正式子集契约测试和真实浏览器 E2E。
-- ADR-016 的长期房间绑定已纳入平台账号契约。绑定字段、状态和版本见[账号 DTO](../../backend/src/finintel/collection/creator_models.py)与[房间绑定迁移](../../backend/alembic/versions/m101_0002_room_binding.py)。绑定、重查和手填核验的范围见[直播间绑定规格](../architecture/live-room-binding-v2.md)。
-- ADR-021 的凭据与扫码会话已接入[平台授权路由](../../backend/src/finintel/auth/platform_api.py)，包括 `/credentials` 和 `/auth-sessions`。M1-01 通过专用凭证角色、同平台活动扫码会话唯一约束和条件写入保护授权状态。授权复用、失效恢复和房间绑定的实测范围见 [M1-01 验收记录](M1-01/acceptance-20261218.md)。
-- ADR-022 已改变 PlatformAdapter 的 B站投稿发现通道：投稿视频使用
-  `/x/space/wbi/arc/search`，投稿图文使用 `/x/polymer/web-dynamic/v1/opus/feed/space`；
-  `/x/polymer/web-dynamic/v1/feed/space` 不再属于 POC-03 或正式 M2-01 的发现路径。
-  POC-03 离线实现已更新，正式 Adapter 仍待 M2-01。
-- ADR-024 规定当前 B站 Adapter 不输出 `ARTICLE`：所有 Opus，包括详情 `type=1` 的
-  历史专栏形态，统一输出 `IMAGE_TEXT`；来源 `opus_type`、`legacy_article_id` 和
-  `source_major_type` 仅用于审计。抖音文章仍使用 `ARTICLE`。
-- ADR-028 只调整 POC-03/CAP-07 的图文验收样本：从目标 UID 的独立 Opus feed 动态选择
-  最新 `IMAGE_TEXT`，再通过统一详情 API 校验身份和正文/图片，不要求固定 Opus ID 或
-  `type=1` 历史形态。该真实 POC 证据已通过；正式产品内容范围仍按 PRD、ADR-020、
-  ADR-022 和 ADR-024，M2-01 的持久游标、幂等导入和版本语义尚未实现。
-- ADR-025 经 ADR-058 修订：优先自动绑定，未命中时允许手填并核验，成功后锁定，仍不支持 B站短号。
-  B站账号字段使用标准 `room_id`，抖音账号字段使用长期 `web_rid`，抖音当次
-  `provider_room_id` 仅进入直播会话。M1-01 已按批准范围通过。
-- ADR-026 的授权浏览器路径与 ADR-102 的抖音受控签名直连分别验收。直连只适用于限定的官方请求，
-  仍需身份、房间和租约核验。匿名资源换域与凭证隔离按 AGENTS.md 和 ADR-015、145 执行。
-- ADR-029 部分修订 ADR-027：抖音先保存 `sec_uid` 和数字主播 UID，按数字 UID 查询
-  `LIVE/OFFLINE/UNKNOWN`；未开播允许 `web_rid=null`，开播后由当次
-  `provider_room_id` 经首方 reflow 校验并解析长期 `web_rid`，再进入 `web/enter`。
-  以上为 UID 发现路径；已有长期房间的发现与复核需另查 M1-02 当前实现及关联 ADR。
-- ADR-030 细化抖音 UID 状态响应：`status_code=0`、有效 `user_live` 分组、目标 UID
-  缺失或 `live_status=0` 时为 `OFFLINE`；空 `data`、结构损坏和异常保持 `UNKNOWN`。
-  M1-02 真实异常恢复及持续录制仍需独立验收。
-- ADR-037/038 已接受，且已在
-  `docs/development/M2-preimplementation/` 形成数据库迁移、OpenAPI/DTO、任务幂等和
-  AT-046～052 验收矩阵的预实施评审包。该目录中的 `openapi-proposal.yaml` 是独立
-  3.1.1 草案，尚未合入正式 `openapi.yaml`；数据库目标表和数值均未迁移，运行时代码仍
-  未实现，不得据此宣称多 P、系列候选或用户确认 API 可用。
-- 真正运行实现后更新契约版本、生成代码、迁移、兼容性及回归。未通过 OAS 官方规范检查及实际 HTTP 测试不能称API已实现。
+ARCH-01～84 已获批准。工程设计 V1.0、接口版本、数据库迁移版本、部署状态和验收结论分别记录。POC 门槛见[验证矩阵](poc-matrix.md)，任务证据见[进度](progress.yaml)。
+
+## 如何核对实现
+
+| 范围 | 当前依据 |
+|---|---|
+| API 与 Web | [OpenAPI](../../openapi.yaml)含规划投影。按[路由入口](../architecture/api-endpoints.md)、DTO、[生成类型](../../apps/web/src/api/schema.ts)、[实际页面](../design/web-current.md)及 HTTP 测试核实。契约中登记的接口可能尚无页面，例如[直播单阶段重算](M1-08.md) |
+| 数据库 | [参考 DDL](../architecture/database/runtime-extension-status.md)保留 M0-02 的 80 张业务表基线。[会话迁移](../../backend/alembic/versions/m003_0001_local_sessions.py)和[站内通知迁移](../../backend/alembic/versions/m109_0001_notices.py)各增加两张。运行要求查 [app_runtime.py](../../backend/src/finintel/app_runtime.py)，实例版本另核对。Procrastinate 框架表单独管理 |
+| 任务和服务 | M0-04 的 Task、Attempt、Worker、恢复和 SSE 已集成。按[任务运行时](../architecture/task-runtime.md)核对实际处理器，按[配置管理](../architecture/configuration.md)区分已发布、进程加载及任务冻结版本。常规直播、受控试用和历史 A/B 分别核验授权与费用 |
+| 正式变更 | 先评审契约、样本和兼容性，更新路由、DTO、生成类型与测试。数据库只用 [Alembic 增量](../../backend/alembic/versions/)。M0-05 的 OpenAPI 3.1.1 与生成类型校验仅证明当时版本，新增接口需重跑适用检查 |
+
+## 平台授权与直播
+
+- 复用有效加密登录态。扫码单飞、失效和房间归属见 [M1-01 验收](M1-01/acceptance-20261218.md)。按[房间绑定规格](../architecture/live-room-binding-v2.md)优先自动解析，未命中允许手填核验，成功后锁定。B 站不支持短号。监控与录制按[平台账号独立](../adr/ADR-162.md)。
+- [监控实现](../../backend/src/finintel/collection/live_poll.py)正常周期为 5 秒，临时故障、限流、身份验证和授权按各自规则处理。B 站使用已核验标准房间，先查播放状态，慢响应或指定临时异常补查房间。抖音已核验长期房间优先 `web/enter`，可独立发现 LIVE。缺少绑定、地址变化或需要复核时使用数字 UID 与当次房间 `reflow`。当次 `provider_room_id` 不写入账号绑定。
+- [ADR-030](../adr/ADR-030.md) 仅规定 UID 查询的状态映射。完整成功响应缺目标或明确 `live_status=0` 可判 OFFLINE，结构损坏或异常保持 UNKNOWN。单次查询结果还需结合已跟踪场次和独立房间证据核验。保留身份、房间、凭证、租约及[匿名资源换域](../adr/ADR-145.md)约束。正式双平台完整链路按 FLOW-17 验收。
+
+## 作品采集与系列规划
+
+POC-03 已在获批范围验证作品通道。按 ADR-022、024、028，B 站投稿视频使用 `arc/search`，图文使用 `opus/feed/space` 和 `opus/detail`，不走动态 feed。Opus 统一为 `IMAGE_TEXT`，历史专栏形态仅记来源，不要求固定样本。抖音文章保留 `ARTICLE`。
+
+M2-01 仍需正式适配器、持久游标、幂等导入和版本语义。ADR-037、038 的[多 P 与系列评审包](M2-preimplementation/README.md)含独立 OpenAPI 草案、迁移设计与 AT-046～052 矩阵，相关接口、表与运行逻辑尚未交付。

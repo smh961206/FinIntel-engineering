@@ -1,0 +1,5 @@
+limitations:
+  - No formal OpenAPI validator, SQL, queue, browser, application build or Compose startup.
+  - No real platform, AI, financial data or paid calls.
+  - douyin-monitor has no LICENSE file; no source may be copied.
+  - bili-video production dependencies contain critical/high advisories and auto-follow defaults on.

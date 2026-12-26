@@ -1,18 +1,12 @@
-# REST API / 前后端契约 V0.5
+# REST API 与前后端契约
 
-> V1.0 状态同步：ARCH-57～70 已确认；全部实现参数、数据库扩展和真实运行仍须 POC。以下为 V0.5 契约技术内容。
+[OpenAPI 3.1.1](../../openapi.yaml) 定义 `/api/v1` 契约。[接口查找](api-endpoints.md)按业务指向已挂载的路由与条件。[生成脚本](../../apps/web/scripts/generate-api.mjs)从契约生成前端类型，客户端使用 `openapi-fetch`。未注册路由返回 404，不得伪造业务成功。
 
-> M0-03 实现范围：`GET /api/v1/health`、`GET /api/v1/session`、
-> `POST /api/v1/session/login`、`POST /api/v1/session/logout`。其余 OpenAPI 路径仍是契约，
-> 未注册路由返回明确 404，不返回伪造业务成功。SSE 认证与断线集成属于 M0-04。
+[授权通道](platform-session-lifecycle.md)启用时，`POST /auth-sessions` 优先复用有效凭证，返回 Credential 或授权会话。会话的 `qr_url` 固定为空，二维码图片经同源会话校验并禁止缓存。默认 Fake 预览不访问真实平台。
 
-> ADR-021：正式 `credentials` 与 `auth-sessions` 必须表达“有效登录态直接复用，缺失/
-> 过期才扫码”。ADR-040 的显式授权通道路由已在临时库验证。POST 返回 Credential 或
-> AuthSession，后者的 qr_url 固定为空，图片经同源登录校验、禁止缓存。默认 Fake 预览不挂载此通道。
+## 公共规则与设计约束
 
-`openapi.yaml` 使用 OpenAPI 3.1.1，base `/api/v1`；`api-endpoints.md` 是生成的操作清单。定义所有核心功能域的首轮接口，供应商特定返回、文档 kind-specific payload 以及工作流详细 DTO 待后续实际实现补齐。本文件不宣称服务已存在。TypeScript 客户端建议 `openapi-typescript` + 类型化 fetch wrapper，版本/生成行为需 POC；CI 比对生成差异，不能把 Python ORM 暴露为 API。
-
-## 公共规则
+下列为跨业务设计目标。具体游标、分页上限、幂等和版本检查按各路由契约核对。例如逐字稿续页使用分片 UUID，按分 P 与序号定位。
 
 - UUID / 证券代码 / SSE bigint 均字符串；UTC RFC3339 datetime，金融 NUMERIC 序列化十进制字符串，bytes/ms 安全整数范围内非负；超过 JS 安全范围应升级为字符串协议，不能四舍五入。缺失 null 不等于0。日期区间 `[from,to)`；源发表时间不等于入库时间。
 - GET 列表使用不透明签名 keyset cursor，排序固定 `(time DESC,id DESC)`（无业务时间用 created_at），时间空值统一 NULLS LAST；cursor 绑定排序/过滤条件和快照上界，改筛选重新开始。搜索结果 cursor 绑定检索快照/索引代次，过期返回409并重查；新数据不会导致同页重复，但跨请求非数据库长事务快照，版本变化需重新查询。limit默认50，max100。业务分页栏按 [ADR-171](../adr/ADR-171.md) 显示准确总条数与总页数。
@@ -22,7 +16,7 @@
 - PATCH/版本 publish/merge 等使用 `If-Match` 强 ETag，格式服务端生成并与资源版本同事务比较，冲突412；同一 idempotency key 重放先核对已记录命令（包括原 If-Match），再处理当前版本。`resource_revisions` 提案支持原 DDL 缺少 revision 的资源；只读不可变 version 用 hash ETag。没有 If-Match 返回400，过期 version 返回412；版本写入需要 base_version_id 及业务约束，不覆盖原始 ASR/OCR、文章、证据。`PATCH /accounts/{account_id}` 按账号版本独立启停直播监控；兼容 `creator/live-platform` 原单选及全部关闭操作。关闭涉及的进行中录制先显式受控封存，不因设置变更重复启动。
 - 错误格式 `application/problem+json`，字段 type/title/status/detail/code/request_id/retryable/field_errors。HTTP 400 参数/协议、401 无认证、403 权限/CSRF、404 不存在、409 状态/幂等冲突、410 媒体已清理、412 ETag冲突、422 Schema/业务验证、429 限流、503 服务未就绪；429/503 Retry-After。业务任务执行失败通过 Task 状态展示，不用 HTTP 500 代表已登记任务后续失败。安全日志只记 request_id、operationId、脱敏错误码。
 
-## 关键 API 模块
+## 功能域规划与现行列表查询
 
 | 域 | 交互 |
 |---|---|
@@ -50,7 +44,7 @@
 
 直播场次搜索覆盖实际标题、原平台昵称、本地博主名、平台、完整与短场次编号、Asia/Shanghai 展示时间、会话与录制状态、已录状态及缺失标题/昵称提示。任务搜索覆盖任务编号、类型或显示名称、平台、状态、控制状态、关联内容、服务端返回的原因和更新时间。博主搜索覆盖档案名、编号及当前有效平台账号的公开标识或昵称。词面无匹配时不回退到已加载数据，也不返回模拟结果。日期范围继续使用 `from` 含、`to` 不含的 UTC 半开区间；Web 日期输入按 Asia/Shanghai 的日界线转换后提交。
 
-## 示例：提交深度研究
+## 规划示例 · 提交深度研究（M4-02）
 
 ```http
 POST /api/v1/conversations/00000000-0000-4000-8000-000000000001/messages
@@ -63,54 +57,32 @@ Content-Type: application/json
 
 202 表示 durable task 已创建；Location 指向 `/api/v1/tasks/{id}`。客户端通过 task.result_resource_url / research id 查询研究详情；SSE 负责实时提醒，不是唯一存储。mode/scope/cutoff 在服务端冻结，客户端不能传任意工具/API 参数。knowledge 模式仍可能使用已配置云 LLM 生成，禁止联网搜索和专业数据工具。
 
-## 媒体访问
+## 直播房间绑定
 
-### 直播房间绑定只读契约（ADR-025、ADR-027、ADR-029）
-
-`Account` 响应在 M1-01 已提供以下只读自动绑定字段：
-
-```text
-room_id                 B站标准房间号，其他平台为空
-platform_user_id       抖音数字主播 UID，其他平台为空
-web_rid                 抖音长期直播标识，其他平台为空
-room_binding_state      UNRESOLVED | RESOLVING | VERIFIED |
-                        UNKNOWN | INVALID | CONFLICT
-room_id_source          BILIBILI_PROFILE_API | DOUYIN_PROFILE | DOUYIN_REFLOW
-live_status             # LIVE / OFFLINE / UNKNOWN，最近检查结果，非持续监控
-room_checked_at
-room_error_code
-room_binding_revision
-```
+[账号响应](../../backend/src/finintel/collection/creator_models.py)按平台返回 B 站标准 `room_id` 或抖音数字 `platform_user_id` 与长期 `web_rid`，另有来源、状态、最近检查、错误码和版本。抖音当次 `provider_room_id` 只属于直播场次。
 
 新增和更换账号的 `profile_url` 按 [ADR-145](../adr/ADR-145.md) 支持带分享参数的主页、移动主页和本平台 `b23.tv` 或 `v.douyin.com` 短链。短链仅经匿名 HTTPS 解析至同平台主页，再按账号标识调用官方接口。无有效落地主页时不绑定。响应继续返回规范主页。作品导入规则不变。
 
 本地博主列表、创建、详情、修改、账号列表、已有账号监控修改和直播平台切换已在临时 PG17 验证。列表可带本页 accounts。博主与账号分别使用 `"creator-revision-N"` 和 `"account-revision-N"`，账号版本沿用 room_binding_revision。仅修改作品开关时不传 live_enabled。按 ADR-138，博主列表和详情的 `closing_session_id` 指示尚需自然关场的会话；此时立即切换或关闭直播监控返回 409，可通过现有下播安排接口在确认结束后执行。
 
-不提供人工房间号 PATCH。通过本机授权通道离线验证的自动刷新接口使用
-`POST /api/v1/accounts/{account_id}/room-binding/refresh` 触发持久自动解析，并使用
-`If-Match` 与幂等键。解析失败不得回滚平台账号。只读字段已写入 `openapi.yaml`，绑定和刷新已接通合成适配器，正式平台未接入。绑定回执为身份保存时的快照，解析后重读账号列表。详细语义见 `docs/architecture/live-room-binding-v2.md`。
+按 [ADR-058](../adr/ADR-058.md)，自动绑定未命中且博主启用时，可用 `PATCH /accounts/{account_id}` 携带 `If-Match` 单独提交 `manual_room_id`。手填值标记为 `MANUAL`、`UNRESOLVED`，不能直接取流。自动复查使用 `POST /accounts/{account_id}/room-binding/refresh`、`If-Match` 和幂等键。自动核验成功后锁定。身份保存回执不随复查更新，需重新读取账号。抖音的长期房间与 UID 双路径见[绑定与发现规格](live-room-binding-v2.md)。
 
-抖音监控与房间绑定按 ADR-029 分为独立语义：
+## 媒体访问
 
-1. 从 `sec_uid` 主页保存数字 `platform_user_id`，账号即可进入直播监控；
-2. 使用数字 UID 查询当前状态，结果为 `LIVE/OFFLINE/UNKNOWN`；
-3. 状态为 LIVE 时，用当次 `provider_room_id` 经首方 reflow 解析/确认长期 `web_rid`；
-4. 随后使用 `web_rid` 进入 `web/enter` 取流。
+[直播回放](../../backend/src/finintel/recording/playback.py)通过 `GET /live-sessions/{session_id}/playback` 返回时间范围与播放原点。按段读取 `playback/{segment_id}` 的 MP4，归档连续段使用 `archive-hls/{program_id}/index.m3u8` 和同目录的 `{sequence}.ts`。服务端校验归属和可用性，在生成派生文件时持有源媒体，返回私有、禁止缓存的响应。
 
-未开播时允许 `web_rid=null`。`OFFLINE/UNKNOWN` 不得清空已知 `web_rid` 或回滚绑定
-版本；只有 UID/reflow 身份校验成功且标准地址明确变化时，才更新 `web_rid` 并增加
-`room_binding_revision`。`provider_room_id` 不进入 Account 响应，只出现在 LiveSession。
-结构完整且目标 UID 缺失的状态响应映射 `OFFLINE`；空 `data`、结构损坏、鉴权/网络/风控
-或非零业务码保持 `UNKNOWN`，不能用于下播判断。
+以下保留通用媒体和导出规划，不能据此判断已开放。
 
 `GET /media/{media_id}/file` 支持 Range 200/206/416；仅在有效授权、媒体 READY、路径归属于 data root 且非 symlink escape 时提供；Nginx internal location 或受控文件流。HLS playlist 只能引用服务器生成的媒体 segment ID，`/media/{media_id}/segments/{segment_id}` 验证归属及状态；禁止任意文件名。流开始先获取短时 reader hold，续期及结束释放；清理流程必须协调 hold；expired=410，missing 明确区分。导出任务冻结选择，已清理原媒体列入 missing_media_ids，不因缺文件伪称完整。下载文件名安全编码，限制 Range 与体积、并发；不公开真实磁盘目录。
 
 ## UI 集成
 
-TanStack Query 管理服务器数据，Zustand 仅管理标签页/布局/主题；全局 SSE coordinator 按 topic invalidate 或依据 version/sequence 局部 patch；独立浏览器标签协调共享连接（BroadcastChannel/leader 可选 POC，回退每页一连接），绝不为每个应用内标签页建立 EventSource。来源引用打开冻结版本/anchor，媒体清理只改变播放可用性。分页和新事件不强行跳转阅读位置；重试应复用 idempotency key。前端用 MSW 或契约 mock 生成请求、响应和异常 fixtures；构建阶段校验 openapi 及生成 TypeScript，不允许使用 any 规避核心 DTO。API 兼容变更新增可选字段/新 endpoint；破坏性变更提升协议版本。
+TanStack Query 管理服务器数据，Zustand 仅管理标签页/布局/主题；每个已授权 SPA 维护独立的全局 [SSE](sse.md) 连接和游标，按事件与查询范围刷新，应用内标签页不单独建立 EventSource。来源引用打开冻结版本/anchor，媒体清理只改变播放可用性。分页和新事件不强行跳转阅读位置；重试应复用 idempotency key。前端用契约 mock 生成请求、响应和异常 fixtures；构建阶段校验 openapi 及生成 TypeScript，不允许使用 any 规避核心 DTO。API 兼容变更新增可选字段/新 endpoint；破坏性变更提升协议版本。
 
 参考：[OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html)。
 
-## ADR-155 逐字稿阅读断点
+## 逐字稿阅读断点（ADR-155、ADR-308）
 
 `GET /contents/{content_id}/transcript` 保留原 ASR 分片分页及起止时间接口。已发布且完整输入窗口仍匹配当前原稿/校对稿时，分片可附加 `reading_breaks`，其中 `sentence_ends`、`paragraph_ends` 是当前展示文字的 Unicode code point 结束偏移，`layout_version_id` 指向不可变派生布局，`simulated` 标明离线样本。布局缺失/失效时返回空值并允许前端临时分句。句子可跨源分片，点击使用第一源分片的真实时间；显示与复制时间按播放器回放原点换算。
+
+[逐字稿接口](../../backend/src/finintel/live_documents.py)在左片返回可选的 `audio_gap_after`。相邻片之间有正时长空档且与已核验的音频缺口相交时，强制收句收段，跨页仍有效。普通停顿或单独视频缺口不触发该规则。缺字段时兼容旧数据。详见 [ADR-308](../adr/ADR-308.md)。

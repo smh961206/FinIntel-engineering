@@ -1,0 +1,184 @@
+version_history_268:
+  status: deployed_pending_live_acceptance
+  scope: 调用策略共用版本历史和丢弃确认。同一次确认失败后重试复用幂等键。保存设置后仍立即尝试发布，凭据和运行配置独立。
+  evidence: "apps/web 下 pnpm test src/pages/settings/ExternalServicesPage.test.tsx 退出 0，4 项通过。FININTEL_UI_BUNDLE 指向临时 Vite 构建，仓库根目录 backend/.venv/bin/python -u apps/web/scripts/test_external_services_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度通过，1440 和 390 在第二页连续丢弃 V5 和 V4，滚动偏差小于 1 像素。共用验证与边界见 M3-01.version_history_268。"
+unknown_review_301:
+  status: reconciled_manual_upper_bound
+  scope: ADR-301，人工批量仅含已停止执行的真实直播未知预留。旧 submitted 仅按指定任务兼容已结束的丢失租约。写入前复查，有其他未决预留不批准重发。已随 9cf950c2 发布，历史未决预留须独立核对。
+  evidence: "核账前只读核对 #74fbaa62，2026-12-23 22:31:19 至 22:31:39（上海）DeepSeek Flash PT-010，尝试 1 次，预留 #b97e3407 金额 CNY 0.08922000。无请求号、无账本、未重发。新筛选 SQL 只读计数 1，未提交任何对账操作。"
+  reconciliation: "2026-12-26 18:29，用户指定按正常流程处理。按原预留 #b97e3407 上限人工估算入账 0.08922 元，流水 #e47682b3 和审计各 1 条。预演、单笔执行及再预演均退出 0。全库未知预留 0，原任务保持 FAILED、1 次尝试。未重发、未改额度，录制保护通过且未用豁免。"
+  remaining: 未取得逐笔供应商回执，实际扣款未确认。核验及通知解除见 docs/development/M1-live-audit-20261226.md。
+deepseek_time_pricing:
+  status: deployed_pending_live_acceptance
+  scope: M1-06、ADR-260。DeepSeek Flash/Pro 聊天 Token 按版本保存峰谷、法定节假日与缓存命中/未命中价目；预留保持高峰未命中上限，结算只在区间明确且分类用量一致时采用对应价格，否则保守估算。旧固定上限配置与历史账本保持兼容。
+  evidence: [docs/adr/ADR-260.md, docs/development/M1-06/deepseek-time-pricing.md, data/releases/deepseek-time-pricing-c1e64662-20261224/deployed.json, data/releases/deepseek-time-pricing-c1e64662-20261224/flash-published.json, data/releases/deepseek-time-pricing-c1e64662-20261224/pro-published.json]
+  checks:
+    - backend/.venv/bin/python -m pytest -q backend/tests/test_deepseek_pricing.py backend/tests/test_real_correction.py backend/tests/test_scene_routing.py backend/tests/test_config.py backend/tests/test_ai_providers.py backend/tests/test_openapi_contract.py --tb=short，78 项通过，退出码 0。覆盖峰谷、周末、节假日、边界、超长跨时段、生效前、缓存分类、保守估算、独立版本价目存储与旧 Worker 可读信封。
+    - backend/.venv/bin/ruff check 与 mypy 对相关源码通过；scripts/validate_openapi_official.py 通过；apps/web 的 pnpm api:check、tsc --noEmit、定向 ESLint 与 Prettier、Vitest ExternalServicesPage.test.tsx 3 项及 Vite 构建通过。
+    - 独立临时 PG17 运行 test_managed_service_runtime.py::test_managed_runtime_migration 通过 1 项，退出码 0；测试使用随机端口和内存卷，结束即删除。
+  deployment: 2026-12-24 02:34～02:37（北京时间）。发布 data/releases/deepseek-time-pricing-c1e64662-20261224，以 retire-final-timeline 线上快照叠加本次源码、Web 产物和保持线上任务阶段描述的 OpenAPI。每次重建前门禁均 PROTECTED=0 EXEMPT=0，未使用申明辉豁免；仅更新 API、主 Worker、两个批处理 Worker、Web，Collector 07d7a9643234、Scheduler 5b2316adb3ff、auth-egress cd61beb62a4b、DB 9a766fc10fd7 实例未变。九个容器均健康，API ok:m103_0002。Flash/Pro 正式发布并加载 V2，价目分别 deepseek-official-flash-20261224-tiered-v1、deepseek-official-pro-20261224-tiered-v1，生效 2026-12-24T02:30:00+08:00，含 2027 年 29 个法定节假日；provider_configs 两项均为 enclosing_band_with_cache_v1。无 DDL。
+  remaining: 部署检查时暂无发布后的自然 DeepSeek 调用账本，未主动发起付费调用、未读取生产账单或做登录后浏览器目视验收；首笔自然调用待抽查时段、缓存分类、质量和金额，供应商跨时段扣款归属仍以最终账单核对。无数据库迁移，旧 Worker 可忽略独立价目继续使用固定上限。
+pro_loaded_marker:
+  status: deployed
+  scope: M1-06、ADR-262。修复批处理 Worker 启动时清空主 Worker Pro 已加载标记的竞态。凭据加载仍按 Worker 记录；只有构造 Pro 适配器或负责主实时路由的 Worker 可修改 Pro 标记，仅批处理或专用队列保留共享状态。
+  evidence: [docs/adr/ADR-262.md, docs/development/M1-06/pro-loaded-marker.md, data/releases/pro-marker-7a8fb9e5-20261224/deployed.json, backend/src/finintel/entrypoints/worker.py, backend/src/finintel/ai/service_runtime.py, backend/tests/test_pro_loaded_marker.py]
+  checks:
+    - backend/.venv/bin/python -m pytest -q backend/tests/test_pro_loaded_marker.py --tb=short，8 项通过，退出码 0；相邻价目、适配器与缓存测试合计 28 项通过；Ruff、格式和 mypy 通过。
+    - 临时 PG17 运行 test_managed_service_runtime.py::test_managed_runtime_migration 通过 1 项，退出码 0。
+  deployment: 2026-12-24 02:48～02:50（北京时间）。发布 data/releases/pro-marker-7a8fb9e5-20261224，仅重建主 Worker、批处理 Worker 1、批处理 Worker 2；每次门禁 PROTECTED=0 EXEMPT=0，未使用豁免，三个 Worker 均健康且重启 0。API、Web、Collector、Scheduler、auth-egress、DB 实例未变。主 Worker 启动后 Pro V2 标记存在；随后再次启动批处理 Worker 1，Flash/Pro 标记仍均为 V2，原故障顺序复验通过。无 DDL。
+  remaining: 无。后续 Worker 重启继续按三态责任维护；真实供应商付费调用验收仍归 deepseek_time_pricing 的自然调用核对。
+pro_unavailable_display:
+  status: mock_only
+  scope: 提示词工程模型设置区分模型偏好与已登记的实际路由。运行场景的 DeepSeek Pro 未接入时标注「待接入」并禁止新选，明确自动任务或条件升级实际继续使用 Flash；规划场景仍可预设 Pro。不改发布策略、运行准入或计费。
+  evidence: [apps/web/src/pages/settings/SceneRoutes.tsx, apps/web/src/pages/settings/SceneRoutes.test.tsx, apps/web/src/pages/PromptsPage.test.tsx]
+  checks:
+    - pnpm exec vitest run --maxWorkers=1 src/pages/settings/SceneRoutes.test.tsx src/pages/PromptsPage.test.tsx 通过 13 项；单独运行 ExternalServicesPage.test.tsx 通过 3 项，退出码均为 0。覆盖 Pro 未接入、已接入、规划场景预设、条件升级回退及模型设置保存。
+    - pnpm exec tsc --noEmit、定向 ESLint --max-warnings 0 和 Prettier --check 均退出 0。
+  deployment: 2026-12-23 14:24（北京时间）。从最新线上总览包的 source map 恢复精确源码，隔离重建与线上 39 个非 source map 文件逐字节一致，仅叠加本次 SceneRoutes.tsx 修复，保留任务详情与总览改动。产物 data/releases/pro-ui-20261223/web-dist，38 个静态资源、根入口及 SPA 路径回读一致，入口 SHA-256 90bdf1c4e56290d7435748999d8005f6fc0fe44c5db2c39373d380639e4fe4c7；旧入口摘要 d897f17c9affebb528e06186629c807bacb98b6c5f62ec9806cd6aec3d7e8143。发布前后门禁 total/exempt/protected_nonexempt 均为 0/0/0，七个容器实例 ID、启动时间与重启次数未变，未重启 Collector。回退恢复 data/releases/pro-ui-20261223/previous.html，旧资源保留。
+  remaining: 仅 Web 展示与交互，未做已登录浏览器目视验收、未调用真实供应商、无迁移。后续并行 task-stages 构建仍包含本次回退提示与禁用逻辑；Pro 真实启用见下一条。
+pro_enabled_official_price:
+  status: in_progress
+  scope: M1-06、ADR-164。按用户确认的 DeepSeek 官方 Pro 高峰、缓存未命中上限口径开通：输入 9 元、输出 27 元每百万 Token，币种 CNY，模型 deepseek-v4-pro，价目版本 deepseek-official-pro-20261223-peak。复用既有共享凭据，不新增或读取明文密钥。
+  evidence: [data/releases/pro-enable-20261223/deployed.json, data/releases/pro-enable-20261223/settings.prior.txt, data/releases/pro-enable-20261223/providers.prior.txt]
+  checks:
+    - 官方文档当前列明 V4 Pro 高峰缓存未命中输入 9 元、输出 27 元每百万 Token；FinIntel 只有单一输入/输出单价，沿用 Flash 的 peak_uncached_upper_bound 保守口径，空闲时段及缓存命中时本地记账可能高于实际账单。
+    - 通过正式 publish_runtime 发布 deepseek.pro v1，审计与版本保存正常。仅重建 Worker，FININTEL_PRO_AUTHORIZED 由 false 改为 true，其余 Worker 环境变量键值不变，其余六个服务实例不变。
+    - Worker c988b7417416 健康、重启 0；deepseek.pro published=1、loaded=1，provider_configs 中 deepseek-v4-pro active=true，价目版本与 9/27 一致。发布前后门禁 total/exempt/protected_nonexempt 均 0/0/0。
+  remaining: 验证时 Pro 已加载登记但尚无真实 Pro AgentRun 完成或供应商结算证据；首次自然任务或另行明确授权的付费验收待补。未验证逐时峰谷、缓存命中拆分或实际账单对账，无数据库迁移。回退参考 data/releases/pro-enable-20261223/worker-pro.yaml 与 deployed.json，先复查录制门禁。
+usage_history_182:
+  status: mock_only
+  scope: ADR-182、AT-015、UI-014。长期 Worker 去除校对、语义分段、主题与总结三组单场次数限制。真实服务记录独立接口按调用时间及 ID 倒序分页，支持北京时间日期、任务类型、供应商、结算状态、关键词。
+  evidence: [docs/adr/ADR-182.md, backend/tests/integration/test_external_service_admin.py, backend/tests/integration/test_real_correction_pipeline.py, backend/tests/integration/test_analysis_pipeline.py, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+  checks:
+    - bash scripts/test_m1_pipeline.sh --system-budget 和 --next-live-text 分别通过 1 项与 19 项，退出码 0。临时 PG17 验证 53 条同时间记录翻 6 页、超出原限额和次数、单场试用保护，全部使用合成数据。
+    - pytest -q tests/test_live_policy.py tests/test_openapi_contract.py tests/test_live_maintenance.py 通过 16 项。Ruff、mypy 变更范围通过。
+    - pnpm exec vitest run 覆盖外部服务与日期组件 5 项，pnpm api:check、pnpm run build、ESLint、Prettier 和 test_external_services_browser.py 四种宽度通过，退出码 0。日期输入及组合筛选在独立构建上复核。
+  remaining: 未部署，未进行真实供应商调用、生产大账本性能和长场实播验收。无结构迁移，Web 和 API 需配套更新，发布前复查录制门禁。
+standard_billing_179:
+  status: mock_only
+  scope: M1-06、M1-03、M1-04、M1-07，BR-09、UI-014、AT-014/015。直播五阶段默认启用。常规任务不再比较金额或读取旧暂停开关，按北京时间统计真实入账。下方 ADR-176 记录为历史版本。
+  evidence: [docs/adr/ADR-179.md, backend/tests/integration/test_external_service_admin.py, backend/tests/integration/test_real_correction_pipeline.py, backend/tests/integration/test_analysis_pipeline.py, apps/web/scripts/test_external_services_browser.py, apps/web/scripts/test_live_ai_browser.py]
+  checks:
+    - 后端 pytest -q tests/test_live_policy.py tests/test_openapi_contract.py tests/test_live_maintenance.py，16 项通过，退出码 0。变更范围 Ruff 和 mypy 通过。
+    - bash scripts/test_m1_pipeline.sh --system-budget 和 --next-live-text 分别通过 1 和 19 项，退出码 0。临时 PG17 合成数据与 HTTP 替身，包含模拟费用隔离、旧零限额、下播等待与 513 段总结。
+    - Web pnpm exec vitest run 覆盖 SettingsPage、CreatorsPage、ExternalServicesPage，39 项通过。pnpm api:check、pnpm run build、两套 Chrome 合成布局脚本退出码 0。
+  remaining: 未部署，未发真实请求。下次发布前重新检查录制保护，部署后核验真实账单和切换生效时间。无表结构迁移。
+system_budget_176:
+  status: in_progress
+  scope: M1-06、M1-03、M1-04、M1-07，按已发布策略准入，支持单场下播预留和费用等待提示。BR-09、UI-014、AT-014/015。
+  evidence: [docs/adr/ADR-176.md, docs/development/M1-03/account-live-ai.md, backend/tests/integration/test_external_service_admin.py, apps/web/scripts/test_live_ai_browser.py]
+  checks: 2026-12-21 后端 50 项、PG17 临时库 17+1 项、Web 44 项、Chrome 合成布局两套通过；Ruff、mypy、隔离契约检查、OpenAPI 3.1.1、前端生成物和构建通过。
+  deployment: Worker 与 API 单独更新，Web 静态入口已切换。部署前后四类保护对象为空，无豁免，Collector 实例不变。正式登录页面确认系统 20/500，默认单场 3、日 5、月 100、下播预留 0 元，未新增费用请求。
+  remaining: 实际多场跨日和下播预留耗尽后的供应商结果待验收，本轮未发付费请求。
+settings_navigation:
+  status: mock_only
+  scope: 系统设置按可用宽度使用左侧纵向分区导航或窄屏折叠菜单。导航和正文复用同一模块清单。保留外部服务及直播自动处理入口、旧链接说明与统一应用标签。
+  evidence: [apps/web/src/pages/SettingsPage.tsx, apps/web/scripts/test_external_services_browser.py, docs/design/ui-ux.md, docs/adr/ADR-159.md]
+  verification:
+    - apps/web 下 pnpm exec vitest run --maxWorkers=1 src/pages/settings/ExternalServicesPage.test.tsx src/pages/SettingsPage.test.tsx src/App.test.tsx 通过 40 项。pnpm exec tsc --noEmit、定向 ESLint 与 Prettier、脚本 Ruff check 与 format --check 均退出 0。
+    - pnpm exec vite build --outDir 临时目录和 FININTEL_UI_BUNDLE 指向构建产物的 backend/.venv/bin/python apps/web/scripts/test_external_services_browser.py 均退出 0。保留既有大分包提示。Chrome 沙箱模拟响应验证 1440、768、390、320 像素宽度，含分区往返、选中态、窄屏收起与 Esc 返回焦点、临时增加 30 项后的滚动可达性。
+  protection: 只读检查受保护 0、豁免 0。无部署、无真实调用、无迁移。可单独回退导航布局，保留两个已有分区。下一步可在后续模块接入时复用清单和导航回归。
+automatic_service_settings:
+  status: mock_only
+  scope: 按用户要求精简系统设置。外部服务首页直接编辑付费开关和日月上限，单独配置 DeepSeek 共享密钥并显示后台加载状态。保留直播自动处理分区。调用范围、模型及评测、服务明细、财经数据和版本历史默认折叠。确认只列改动项，修改预算保留旧范围、服务限制、选源和模型。
+  evidence: [docs/adr/ADR-159.md, docs/design/ui-ux.md, apps/web/src/pages/SettingsPage.tsx, apps/web/src/pages/settings/ExternalServicesPage.tsx, apps/web/src/pages/settings/DeepSeekCredentialCard.tsx, apps/web/src/pages/settings/FinancialCredential.tsx, apps/web/src/pages/settings/SceneRoutes.tsx, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+  verification:
+    - apps/web 下 pnpm exec vitest run --maxWorkers=1 src/pages/settings/ExternalServicesPage.test.tsx src/pages/SettingsPage.test.tsx src/App.test.tsx 共 40 项通过，退出 0。覆盖直接保存、恢复、未配置预算、空范围、折叠校验、历史载入和设置导航。
+    - 并行接口改动期间全量类型检查曾失败。更新后的工作区 pnpm exec tsc --noEmit 退出 0。改动文件 ESLint、Prettier、Ruff check 及 Ruff format --check 均退出 0。
+    - pnpm exec vite build --outDir 临时目录退出 0，保留大于 500 kB 的分包警告。FININTEL_UI_BUNDLE 指向临时产物，backend/.venv/bin/python apps/web/scripts/test_external_services_browser.py 退出 0。Chrome 保留沙箱，合成响应下 1440×900、768×1024、390×844、320×640 验证开关、预算、折叠、详情、确认与放弃，无横向溢出。
+  protection: 验证前只读核对实际部署目标的直播会话、监控、录制运行和租约，受保护对象 0，豁免 0。未部署或更改运行配置，未调用真实供应商。
+  remaining: 仅 Web 展示与交互，无数据库迁移。回退本次界面改动须保留并行的直播自动处理入口。下一步可继续做设置页与真实接口的离线联调。AT-015、DB-09、AI-12 沿用原证据和门槛，未新增正式验收。
+settings_groups:
+  status: mock_only
+  scope: 常用设置提供服务开关、密钥、财经数据源、模型和深度思考、预算及记录。高级设置默认折叠，集中管理接口与单价、音频处理、模型参数、对照评测、自动升级与策略历史。折叠保留策略草稿，无效参数阻止发布并提示修改入口。
+  evidence: [docs/design/ui-ux.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, apps/web/src/pages/settings/SceneRoutes.tsx, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+  verification:
+    - vitest run --maxWorkers=1 src/pages/settings 通过 2 个文件共 3 项，退出 0。
+    - tsc --noEmit、eslint src/pages/settings --max-warnings 0、prettier --check src/pages/settings、浏览器脚本 Ruff format --check 和 Ruff check 均退出 0。
+    - vite build --outDir 临时目录退出 0，存在大于 500 kB 的分包提示。FININTEL_UI_BUNDLE 指向独立构建，backend/.venv/bin/python apps/web/scripts/test_external_services_browser.py 退出 0。Chrome 沙箱内使用模拟响应，1440×900、768×1024、390×844、320×640 均通过折叠、服务切换、场景编辑和布局检查。
+  pending: 未部署，未做正式环境和付费验收。无需迁移，发布和回滚只涉及 Web 静态资源，部署前重新检查录制保护。
+external_service_guidance:
+  status: mock_only
+  scope: 逐字稿设置指引、开关与接入状态、密钥和价格生效版本、预算和调用范围说明，折叠技术标识与高级评测。不改配置值、接口、数据库或授权。
+  evidence: [apps/web/src/pages/settings/ExternalServicesPage.tsx, apps/web/src/pages/settings/SceneRoutes.tsx, apps/web/src/pages/settings/ServiceRuntimeConfig.tsx, apps/web/src/pages/settings/DeepSeekCredentialCard.tsx, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+  verification: vitest run --maxWorkers=1 src/pages/settings/ExternalServicesPage.test.tsx 通过 1 项，tsc --noEmit、eslint src/pages/settings --max-warnings 0、prettier --check src/pages/settings 和浏览器脚本 Ruff 检查均退出 0。
+  pending: 本轮未运行浏览器或部署，待录制空闲窗口复查。仅需 Web 更新，回滚恢复原 Web 资源。
+external_service_ui:
+  status: mock_only
+  scope: 外部服务工具栏、服务行、策略草稿底栏、凭据与价格表单、场景分配及调用记录筛选、历史版本摘要。沿用原有准入、预算与独立发布契约。
+  evidence:
+    - apps/web/src/pages/settings/ExternalServicesPage.tsx
+    - apps/web/src/pages/settings/ServiceControls.tsx
+    - apps/web/src/pages/settings/SceneRoutes.tsx
+    - apps/web/src/pages/settings/ServiceRuntimeConfig.tsx
+    - apps/web/src/pages/settings/FinancialCredential.tsx
+    - apps/web/src/pages/settings/DeepSeekCredentialCard.tsx
+    - apps/web/src/pages/settings/ExternalServicesPage.test.tsx
+    - apps/web/scripts/test_external_services_browser.py
+  verification:
+    - apps/web 下 vitest run --maxWorkers=1 src/pages/settings/ExternalServicesPage.test.tsx 通过 1 项，覆盖重置、搜索清空、筛选、金额校验、撤销与确认发布。
+    - tsc --noEmit、eslint src/pages/settings --max-warnings 0、prettier --check src/pages/settings、vite build --outDir 独立临时目录，退出码 0。构建有大于 500 kB 的分块提示。
+    - Chrome 沙箱与本地合成响应，测试脚本副本增加截图，1440×900、768×1024、390×844、320×640 通过，退出码 0。仅模拟界面，不代表线上验收。
+  pending: 未部署、未调用真实服务，无数据库或 API 变更。回滚仅需还原 Web 静态资源。
+scene_routing:
+  status: mock_only
+  evidence: [docs/adr/ADR-164.md, docs/development/M1-06/scene-routing.md]
+  scope: 26 个 PT 场景，PT-025/026 试用路由，独立 Pro 价目与部署授权、模型手动选择、参数快照、费用汇总、人工对照和按条件升级。后端 70 项及前端 3 项离线通过。
+  pending: 录制保护窗口结束后临时 PG17、浏览器验收。未经额外授权不启用真实 Pro。
+provider_credential_groups:
+  status: mock_only
+  scope: DeepSeek 服务区统一凭据，财经数据服务按同花顺、Tushare 和 Longbridge 分别加密保存版本，选源与保存独立。
+  evidence: [docs/adr/ADR-159.md, openapi.yaml, backend/src/finintel/ai/service_runtime.py, backend/src/finintel/ai/service_admin.py, backend/tests/integration/test_managed_service_runtime.py, apps/web/src/pages/settings/FinancialCredential.tsx, apps/web/src/pages/settings/DeepSeekCredentialCard.tsx, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+  checks: 2026-12-21 临时 PG17 pytest tests/integration/test_managed_service_runtime.py 1 项、Vitest ExternalServicesPage.test.tsx 1 项通过。沙箱 Chrome 隔离构建与合成响应 1440×900 和 390×844 均通过。Ruff、mypy、ESLint、tsc --noEmit、Vite 构建、API 生成校验退出码 0。
+  pending: 未部署，未写入真实凭据，未调用真实供应商。正式财经适配器及实际加载版本待 M3-03 验收。
+a_share_source_selection:
+  status: mock_only
+  scope: 同花顺与 Tushare 必选其一，版本化发布、注册表初始化读取、旧来源在途切换阻断及准入校验。Longbridge 保持独立。
+  evidence: [docs/adr/ADR-159.md, backend/tests/integration/test_external_service_admin.py, apps/web/src/pages/settings/ExternalServicesPage.test.tsx]
+  checks: 2026-12-21 临时 PG17 pytest tests/integration/test_external_service_admin.py 1 项、pytest tests/test_ai_providers.py 22 项、Vitest ExternalServicesPage.test.tsx 1 项均通过。Ruff、mypy、ESLint、tsc --noEmit、API 生成校验退出码 0。
+  pending: 未部署，未调用真实财经服务。M3-03 接入时验证真实注册表重建与来源权限。
+external_service_management_157:
+  status: passed
+  scope: 用户批准优先实施外部服务管理中心及统一设置样式；真实外部调用配置、范围、预算、版本和费用记录。
+  evidence: [docs/adr/ADR-157.md, apps/web/src/pages/SettingsPage.tsx, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py, backend/src/finintel/ai/service_policy.py, backend/tests/integration/test_external_service_admin.py, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py, docs/development/M1-06/release-20261221.md]
+  checks: 独立提交候选快照中临时 PG17 3项通过（新策略发布幂等、并发发布、范围/停用/暂停、并发附加预算、Fake隔离，以及既有50路并发预算与预算等待回归）；前端路由、外观及策略页面38项通过，TypeScript/Vite构建、ESLint、Ruff、mypy、静态契约校验通过，真实沙箱 Chrome 合成 1440×900/390×844 的导航、策略编辑、发布与放弃弹窗及布局验证通过。
+  deployment: 2026-12-21 02:06–02:07 正式发布 e56794e，仅 API/Worker/Web 更新；02:11–02:12 发布 ef75ffd 历史 ASR 快照兼容修复，仅 API/Worker 更新。无迁移，Collector/Scheduler/DB/auth-egress 实例及启动时间不变，七服务健康，正式 HTTP 200。
+  production_checks: 实际 Chrome 系统设置统一导航、服务登记、调用开关与范围/预算编辑、草稿隔离、等价默认策略 V1 发布、历史载入与放弃及费用记录通过。首次发现历史 ASR 100条仅模型快照存登记ID，修复兼容后临时PG17四项通过，实际Worker ASR和Flash读取同一V1，正式费用页50条（ASR30、Flash20），无新费用预留或供应商请求。
+  protected: 所有发布前后实际录制保护门禁均为空，无豁免；未重建录制服务；DB版本仍 m103_0001，付费调用0。
+  remaining: 密钥轮换、模型/价格变更及真实供应商连接测试与后续供应商POC；本阶段已通过，M1-06总体保持进行中。
+official_service_catalog_159:
+  status: passed
+  scope: 正式目录九项、登记状态、A股单选配置、稳定服务级附加准入，以及移除设置页第三级Tab。
+  evidence: [docs/adr/ADR-159.md, backend/src/finintel/ai/service_catalog.py, backend/tests/integration/test_external_service_admin.py, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+  checks: 独立提交快照临时PG17四项通过，覆盖九项服务目录、实际登记关联、服务准入、历史ASR兼容及既有费用并发；Vitest专项一项、TypeScript/Vite构建、Ruff和mypy通过；沙箱Chrome 1440×900及390×844导航与弹窗验收通过。
+  deployment: 2026-12-21 02:25–02:27 正式发布 a4ce8cb，依次独立更新 Worker/API/Web，只读挂载差异经验证；七服务健康，Collector/Scheduler/DB/auth-egress 原实例不变。无迁移。
+  production_checks: 正式 Chrome 登录检查九项服务、两项启用登记、同花顺 A 股配置、服务明细、调用策略/记录/版本历史弹窗及草稿放弃通过；已发布 V1 与费用记录前后一致，新增付费调用0。
+  protected: 各目标发布前门禁0受保护、0豁免；发布完成后发现李大霄抖音监控状态受保护，停止后续部署操作，随后仅浏览正式页面并放弃未发布草稿。
+  release_evidence: docs/development/M1-06/service-catalog-release-20261221.md
+  remaining: 正式供应商凭据轮换、模型路由、价格变更、真实连接验收仍待实施。
+ongoing_service_onboarding:
+  scope: 2026-12-21 用户确认后续开发相应业务模块时同步接入管理中心；随已批准正式服务扩展目录及类别，验收记录对应模块的登记、路由、准入及适用计费证据。
+  evidence: [AGENTS.md, docs/adr/ADR-159.md, docs/development/backlog.yaml]
+  remaining: 后续服务接入与真实验收分别随具体业务任务实施；本次为工程规则及规划更新。
+managed_runtime_configuration_160:
+  status: passed
+  scope: ASR/Flash 首次等价迁移、已发布运行配置、实际 Worker 读取、AES-GCM 密钥托管/更换、价格及预处理编辑、历史参数回退、待处理任务保护。
+  evidence: [docs/adr/ADR-160.md, backend/src/finintel/ai/service_runtime.py, backend/src/finintel/entrypoints/worker.py, backend/tests/integration/test_managed_service_runtime.py, apps/web/src/pages/settings/ServiceRuntimeConfig.tsx, apps/web/src/pages/settings/ExternalServicesPage.test.tsx]
+  checks: 独立快照临时 PG17 管理运行配置专项1项通过、既有真实 ASR/Flash 模拟与策略/预算4项通过；配置与适配器41项、前端Vitest专项、TypeScript/Vite、ESLint、Ruff、mypy、OpenAPI与运行时静态契约检查通过；沙箱Chrome 桌面1440×900与手机390×844配置页面验证通过。
+  deployment: 2026-12-21 02:50–02:52 正式发布 d76e458，Worker 导入 ASR/Flash 已审核配置及加密凭据 V1，独立更新 API/Web；再独立更新 Worker 移除旧密钥路径、价目及预处理环境参数和 Flash 试用价格字段，仍健康并确认两个服务使用管理中心 V1。无生产数据库结构迁移。
+  production_checks: 正式 Chrome 登录，两项运行配置 V1 已发布及 Worker 已加载；实际价格、密钥录入控件无明文回显、历史版本入口通过。迁移前后两项价格、数据库版本、费用预留一致，新增真实付费调用0。
+  protected: 各目标每次发布前及最终发布后门禁0受保护、0豁免，Collector/Scheduler/DB/auth-egress 原实例不变，全部七服务健康。
+  release_evidence: docs/development/M1-06/managed-runtime-release-20261221.md
+  combined_release: 2026-12-21 03:16 等待外部服务中心与提示词工程两个对话完成后，基于已提交 08a669d 统一更新 API/Worker 的 OpenAPI 挂载及 Web 构建资源，角色源码保持各自已核验发布版本。ASR 与 Flash 已发布和已加载均为 V1，凭据已配置，统一发布后新增付费记录 0；完整记录见 M3-01 combined_release。
+  remaining: 其他正式服务随相应业务模块纳管；额外模型/接口选择和真实供应商连接测试待批准。
+deepseek_shared_credential_163:
+  status: passed
+  scope: 用户确认全部 DeepSeek 服务共用一项供应商加密 API Key，ASR/Flash 独立价目和配置版本保持，后续服务直接复用共享凭据。
+  evidence: [docs/adr/ADR-163.md, backend/src/finintel/ai/service_runtime.py, backend/src/finintel/entrypoints/worker.py, backend/tests/integration/test_managed_service_runtime.py, apps/web/src/pages/settings/DeepSeekCredentialCard.tsx]
+  checks: 独立临时PG17专项通过，覆盖首次导入、旧独立密钥一致迁移及不一致拒绝、零明文输出、统一轮换、任务/真实评测等待、Fake隔离、旧版本费用准入和价目回滚；Vitest专项、TypeScript/Vite、Ruff、mypy、ESLint、OpenAPI与运行时契约通过；沙箱Chrome桌面及手机布局与唯一共享凭据入口通过。
+  predeployment: 正式 Worker 内仅比较现有 ASR/Flash 密钥，两者一致，适合等价迁移；李大霄抖音监控状态一度触发保护门禁，未执行部署，随后复查门禁为空。
+  deployment: 2026-12-21 10:20–10:22 正式发布 8cd267f；仅独立更新 Worker/API/Web，共享凭据V1发布并加载，ASR/Flash两项登记同一凭据引用，原服务版本、价目、费用预留及数据库 m101_0005 前后一致。
+  production_checks: 正式 Chrome 登录验证唯一共享密钥入口、无明文回显和ASR/Flash独立价目；未轮换实际密钥，新增真实付费调用0。
+  protected: 李大霄抖音监控一度受保护，等待自然恢复后各次更新前及最终门禁0受保护、0豁免；七服务健康，Collector/Scheduler/DB/auth-egress原实例。
+  release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
+  remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。

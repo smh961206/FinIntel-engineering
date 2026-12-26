@@ -1,0 +1,5 @@
+scope: 仅固定样本与离线回放一致性通过。人工真值与供应商账单未验收，POC-04 保持进行中。
+checks:
+  - {command: 'cd poc/POC-04 && export PATH="$PWD/.venv/bin:$PATH" && ruff check finintel_poc04 tests && ruff format --check finintel_poc04 tests && mypy finintel_poc04 tests && python -m pytest -q', exit_code: 0, passed: 76}
+  - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression, exit_code: 0, result: 100 段音频、12 段校对、12 份 OCR、166 条历史用量记录匹配}
+  - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}

@@ -1,6 +1,6 @@
 # RAG Pipeline V0.4
 
-> V0.5 状态同步：ARCH-43～56 已确认，所有 AI POC 与阈值实测要求保留；以下 V0.4 技术内容保持不变，任务/API 参见 V0.5 架构文档。
+> [POC-06](../development/poc/POC-06/report.md)已在本地 CPU、临时 PG17 与合成财经数据上完成离线验证。下文为 M4-01 检索和 M4-02 研究规划，真实语料、引用与产品性能仍待验收。
 
 ```mermaid
 flowchart TD

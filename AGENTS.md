@@ -6,10 +6,10 @@
 - 看到 `CODEX_SANDBOX=seatbelt` 时不要试启动或循环重试。未获授权时明确记录浏览器测试未执行，继续其他可独立执行的检查。保留 Chrome 自身的沙箱和隔离的临时用户目录，禁止使用 `--no-sandbox`、清除沙箱标记或复用日常浏览器会话。真实平台访问、凭据和录制保护仍按下文执行。
 
 ## 任务入口
-先读 `START-HERE.md`、`docs/architecture/decisions.md` 和 `docs/development/backlog.yaml`。每次只实现一个明确 ID（或用户明确批准的一组），遵守依赖与 POC gate；先读关联 PRD BR/AT、UI、领域契约和 ADR。用户新决策 > 已批准决策/PRD/UI > 对应版本化契约 > 建议参数；冲突记录 ADR，不自行扩大范围。ARCH-01～84 全部已批准，所有 POC 门槛保留；允许离线设计/POC准备，不自动运行真实服务。
+先读 `START-HERE.md`、`docs/architecture/decisions.md` 的修订表和 `docs/development/backlog.yaml` 中对应任务。用 `backend/.venv/bin/python scripts/task_context.py <ID>` 同查计划、依赖和待验项，需要完整任务字段时加 `--full`。按需查 `docs/history/README.md`，无需通读历史台账。每次只实现一个明确 ID（或用户明确批准的一组），遵守依赖与 POC gate；先读关联 PRD BR/AT、UI、领域契约和 ADR。用户新决策 > 已批准决策/PRD/UI > 对应版本化契约 > 建议参数；冲突记录 ADR，不自行扩大范围。ARCH-01～84 全部已批准，所有 POC 门槛保留；允许离线设计/POC准备，不自动运行真实服务。
 
 ## 必守架构和业务规则
-- 单用户本地 Compose；Python 3.12/FastAPI/Pydantic/SQLAlchemy/Alembic、React/TS/Vite、PG17。模块化单体，录制独立于 AI。队列/Embedding 仍须 POC；不擅加 Redis/K8s 或更换模型。
+- 单用户本地 Compose；Python 3.12/FastAPI/Pydantic/SQLAlchemy/Alembic、React/TS/Vite、PG17。模块化单体，录制独立于 AI。队列和 Embedding 按 POC-02、06 的已验范围复用，保留各自的产品验收；不擅加 Redis/K8s 或更换模型。
 - 同博主多个平台账号、作品与直播监控按平台独立开关，直播场次和录制互斥按平台账号隔离；逻辑作品和发布记录分离，去重可逆，阶段复用需输入配置等价。不可因音频相同忽略新增图表。
 - 原始识别/证据不可变；版本、引用、事件、任务和费用须一致；数字由 Python 计算；不得伪造逐字时间戳或事实；迟到结果不得覆盖最新人工修改。
 - 业务 Task 是权威；Outbox 至少一次，fence 防止过期写入，外部副作用可能重复，未知费用先对账。预算等待不能丢弃媒体。音视频7天、图片/文字永久；媒体依赖/hold 优先。
@@ -44,4 +44,4 @@ Web 页面开发和审查遵循 [全项目界面与交互规范](docs/design/web
 - 修改安全、供应商、数据库、工作流语义或已确认产品范围须 ADR + 测试 + 用户审核。开源复用记录 commit、文件、许可、NOTICE、SBOM；不直接复制三个参考项目的数据库/前端。
 
 ## 完成定义
-列出任务ID、变更文件、验收条目、实际测试命令/结果、遗留风险/未测、迁移与回滚影响、下一未阻塞任务；更新 `docs/development/progress.yaml`（只有实际证据才标 passed）。没有真实运行权限时标 blocked 或 mock-only。禁止承诺未实现的功能。
+列出任务ID、变更文件、验收条目、实际测试命令/结果、遗留风险/未测、迁移与回滚影响、下一未阻塞任务；更新 `docs/development/progress.yaml` 的任务状态、待验项和证据路径，专项明细写入对应报告（只有实际证据才标 passed）。没有真实运行权限时标 blocked 或 mock-only。禁止承诺未实现的功能。

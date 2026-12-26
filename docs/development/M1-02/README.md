@@ -1,8 +1,8 @@
 # M1-02 · 会话状态与封存音频
 
-当前 24 个验收 ID 的证据缺口见[完成度审计](completion-audit.md)。该审计区分 POC、合成覆盖与正式 M1-02 证据，任务状态仍以 `progress.yaml` 为准。
+当前实现与缺口见[主线复核](../M1-live-audit-20261226.md)和[现行路线](../roadmap.md)。[早期完成度审计](completion-audit.md)保留 24 个验收 ID 的历史证据。该审计区分 POC、合成覆盖与正式 M1-02 证据，任务状态仍以 `progress.yaml` 为准。
 
-2026-12-18 最新验证见[稳定性专项、抖音复查与关场自动验收](acceptance.md)。关场验收和 72 小时运行观察均独立于采集。
+2026-12-18 验证见[稳定性专项、抖音复查与关场自动验收](acceptance.md)。关场验收和 72 小时运行观察均独立于采集。
 
 已部署的[后台开播检测与工作台](live-monitor.md)单独记录。以下为离线组件实现，整体验收仍在进行。依据 [ADR-013](../../adr/ADR-013.md)、[直播间绑定 V2](../../architecture/live-room-binding-v2.md) 和[采集契约](../../architecture/capture-media.md)。没有启动 Collector、登录、取流、录制真实平台或调用付费服务。
 

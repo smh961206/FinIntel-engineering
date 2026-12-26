@@ -1,0 +1,4 @@
+# 仅供遵循 .ignore 的搜索工具使用。追查历史时见 history/README.md。
+/history/
+/development/**/evidence/
+/development/supply-chain/reports/

@@ -10,7 +10,7 @@ M0-02 更新（2026-12-13）：已在一次性 PostgreSQL 17.12 linux/arm64 容�
 8 个正式 Revision 的空库升级、失败恢复、重复升级与 ORM drift 检查。
 
 M0-03 更新（2026-12-13）：`m003_0001` 增加 `local_sessions` 与 `login_throttle`，
-当前为 82 张业务表、83 张 `finintel` 表（含 Alembic 版本表）和 4 张 Procrastinate 表。
-完整表格、
-索引与权限快照由 `docs/development/M0-02/evidence/schema-inventory.json` 保存。
-linux/amd64 未实际运行。
+当时为 82 张业务表、83 张 `finintel` 表（含 Alembic 版本表）和 4 张 Procrastinate 表。
+[M0-02 快照](../../development/M0-02/evidence/schema-inventory.json)只反映该阶段的表格、索引与权限，linux/amd64 未实际运行。
+
+M1-09 的 `m109_0001` 增加两张业务表，详见[迁移链](../../../backend/alembic/versions/)和[当前应用要求](../../../backend/src/finintel/app_runtime.py)。本页不代表现有实例已迁移。

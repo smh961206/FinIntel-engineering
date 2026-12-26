@@ -1,0 +1,22 @@
+verification:
+  make_check: passed_67_python_33_expected_integration_skip_11_web_and_build
+  make_test_db: passed_13_real_pg17_invariants
+  m0_04_full_suite: 69_passed_11_expected_m0_06_skips_2_deselected
+  m0_06_real_pg_suite: 11_passed
+  worker_sigkill_target: 1_passed
+  fake_agent_worker_e2e: passed_production_worker_schema_time_budget_resume_document_and_domain_event_closure
+  browser_agent_e2e: passed_real_compose_success_budget_exhausted_unknown_cost_fake_spend_only
+  poc03_stage_b1_container: passed_300_hits_1_allowed_15_denied
+  poc03_code_checks: 53_passed_5_environment_skipped_15_subtests
+  make_supply_chain: passed_on_final_merge_state_no_known_vulnerabilities
+  make_test_compose: passed_current_merge_real_nginx_pg17_worker_playwright
+  offline_contracts: passed_32_schemas_24_prompts_14_tools
+  image_scan_security_gate: passed_on_final_merge_state_four_arm64_images_zero_critical_high
+  provider_calls: fake_only_zero_real_ai_or_financial_spend
+limitations:
+  - POC-04 real DeepSeek capability, JSON/tool quality, pricing, latency and bill reconciliation remain unverified.
+  - Provider quota and supplier-side idempotency remain POC/follow-up requirements; unknown results are conservatively held.
+  - Fake financial/search results are synthetic and cannot establish real provider coverage or data facts.
+  - M1 live analysis, M2 work analysis and M3 complete financial business remain out of scope.
+  - linux/amd64, 72-hour soak and production restore were not run.
+  - Compose E2E, supply-chain audit, image SBOM, full image scan and Security Gate were all rerun and passed for this merged tree.

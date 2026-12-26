@@ -1,6 +1,8 @@
 """Offline design lint. Does not execute Docker, SQL, CI, application or external calls."""
 from pathlib import Path
 import re, json, yaml
+from urllib.parse import unquote
+from task_context import read_plan
 ROOT=Path(__file__).resolve().parents[1]
 def y(p): return yaml.safe_load((ROOT/p).read_text())
 def read(p): return (ROOT/p).read_text()
@@ -46,13 +48,29 @@ assert c['media']['retention_days']==7 and c['media']['keep_images'] and c['medi
 assert c['access']['bind']=='127.0.0.1' and not c['access']['lan_enabled'] and not c['access']['remote_enabled']
 for p in c['contracts'].values(): assert (ROOT/p).is_file(),p
 print('Compose structural lint: 8 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)')
-b=y('docs/development/backlog.yaml'); ts=b['tasks']; ids={t['id'] for t in ts}; assert len(ids)==len(ts)
+b=read_plan(ROOT/'docs/development/backlog.yaml'); ts=b['tasks']; ids={t['id'] for t in ts}; assert len(ids)==len(ts)
 assert b['first_task']=='POC-00'
 graph={t['id']:set(t['depends_on']) for t in ts}; assert all(v<=ids for v in graph.values())
 done=set()
 while done!=ids:
     nxt={k for k,v in graph.items() if k not in done and v<=done}; assert nxt,'task cycle';done|=nxt
-p=y('docs/development/progress.yaml'); progress=p['tasks']; assert set(progress)==ids
+p=read_plan(ROOT/'docs/development/progress.yaml'); progress=p['tasks']; assert set(progress)==ids
+# 现行状态只读主表。历史明细必须可定位，防止错链或迁移漏项。
+history_dir = ROOT/'docs/history/progress'
+archive = ROOT/p['cross_module_history']
+assert archive == history_dir/'cross-module.yaml'
+history_files = {archive}
+for key, state in progress.items():
+    if 'history' in state:
+        path = ROOT/state['history']
+        assert path == history_dir/f'{key}.yaml', key
+        history_files.add(path)
+assert history_files == set(history_dir.glob('*.yaml')), 'progress history index mismatch'
+for path in sorted(history_files):
+    detail = read_plan(path)
+    assert detail, path
+    active = p if path == archive else progress[path.stem]
+    assert not detail.keys() & active.keys(), (path, detail.keys() & active.keys())
 statuses={'not_started','in_progress','blocked','mock_only','failed','passed'}
 backlog_status={t['id']:t['status'] for t in ts}
 for task_id,state in progress.items():
@@ -83,10 +101,14 @@ for task in ts:
 print('Backlog and progress dependency checks passed')
 refs={a for t in ts for a in t['acceptance']}
 required=set()
-for prefix,n,digits in [('AT',63,3),('UI',38,3),('NFR',7,2),('AVAT',6,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:
+for prefix,n,digits in [('AT',63,3),('UI',38,3),('NFR',7,2),('AVAT',6,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',17,2),('SEC',10,2),('DEP',7,2)]:
     required|={f'{prefix}-{i:0{digits}d}' for i in range(1,n+1)}
 required|={'QUEUE-01','EMBED-01'}|{f'MOBAT-{i:02d}' for i in range(10)}
-assert required<=refs,required-refs
+assert required==refs, required^refs
+release=next(task for task in ts if task['id']=='M5-04')
+assert set(release['release_coverage'])=={'AT','UI','AVAT','NFR'}
+runtime_checks=set(re.findall(r'^\| (FLOW-\d+) \|',read('docs/architecture/runtime-validation.md'),re.M))
+assert runtime_checks=={ref for ref in refs if ref.startswith('FLOW-')},runtime_checks
 for path,prefixes in [('docs/development/traceability.md',{'AT','UI','NFR','AVAT'}),('docs/development/poc-matrix.md',{'CAP','DB','AI','FLOW','SEC','DEP','QUEUE','EMBED'})]:
     expected_ids={x for x in required if x.split('-')[0] in prefixes}
     rows=re.findall(r'^\| (?:\[([A-Z]+-\d+)\]\([^)]+\)|([A-Z]+-\d+)) \|[^|]*\|([^|]+)\|',read(path),re.M)
@@ -164,5 +186,16 @@ for decision in ("ADR-029", "ADR-030"):
     assert decision in entry and decision in read("docs/architecture/live-room-binding-v2.md")
 assert "按数字 UID 查询开播状态" in entry
 assert "使用该 `web_rid` 查询开播状态" not in entry
+# 只校验仓库相对文件路径，网页、标题锚点和代码示例不在此检查范围内。
+documents = [ROOT / name for name in ('README.md', 'AGENTS.md', 'START-HERE.md')]
+documents.extend(path for path in (ROOT / 'docs').rglob('*.md') if 'evidence' not in path.parts)
+for document in documents:
+    prose = re.sub(r'```.*?```', '', document.read_text(encoding='utf-8'), flags=re.S)
+    for target in re.findall(r'\[[^\]\n]*\]\(([^)\n ]+)\)', prose):
+        if target.startswith(('#', 'https://', 'http://', 'mailto:', '/')):
+            continue
+        relative = unquote(target.split('#', 1)[0])
+        destination = (document.parent / relative).resolve()
+        assert destination.is_relative_to(ROOT) and destination.exists(), (document, target)
 assert not (ROOT/'secrets').exists() and not (ROOT/'.env').exists()
 print('PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.')

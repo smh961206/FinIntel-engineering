@@ -1,0 +1,105 @@
+task_trace_density_20261224:
+  status: deployed_pending_page_acceptance
+  evidence: [docs/adr/ADR-269.md, apps/web/src/pages/TaskTrace.tsx, apps/web/src/pages/TaskDetails.tsx, apps/web/src/pages/TaskTrace.test.tsx, apps/web/src/pages/TasksPage.test.tsx, apps/web/scripts/test_task_detail_browser.py]
+  scope: ADR-269、M1-08。更多详情按执行过程、调用信息、关联任务排列；执行步骤持续展示且无折叠入口；调用顶部复用服务端账单并显示总次数，超过 3 条按尝试、调用性质及供应商归组收起，待核对费用保持可见，其余已入账调用显示数量并按需展开；调用区不再重复结果版本；关联任务按业务上游、下游与重跑归组并保留服务端分页和单行空状态。
+  checks:
+    - apps/web 下 pnpm test --maxWorkers=2：48 个文件、528 项通过，退出 0；定向 TaskTrace 与 TasksPage 52 项通过。pnpm exec eslint 覆盖 TaskTrace、TaskDetails 及两份相关测试，--max-warnings 0 退出 0；Prettier 与 git diff --check 通过。
+    - 从提交 b1fc7219 的干净归档执行 pnpm exec vite build，退出 0，生成 73 个静态文件，仅有大包体积提醒。更新 test_task_detail_browser.py 后以该构建和合成接口在沙箱 Chrome 的 320、390、768、1024、1280、1440 像素通过，覆盖新顺序、无时间线折叠、待核对调用持续可见、同组已入账调用默认收起、按需展开、结果版本去重和模型关联。
+    - 全量 pnpm typecheck 仍只受未修改设置页及测试中的既有 tariff 字段和 retired 夹具类型错误阻塞；本次修改文件定向 ESLint 通过，排除未修改设置页错误后本次文件无 TypeScript 诊断。未运行真实模型、平台或付费调用。
+  deploy:
+    - 提交 b1fc7219，发布目录 data/releases/task-detail-density-b1fc7219-20261224。仅以原子写入更新 Web 当前挂载 data/releases/versioned-editor-b462bbd4-20261224/web-dist，不重建或重启容器；释放前、写入前及写入后只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。
+    - 九个常驻服务均 running 且 healthy，Web 容器保持 21abfdda8e78、重启次数 0，其余八个服务实例、启动时间与重启次数未变。73 个发布文件在构建、挂载与容器内哈希一致，线上入口 SHA-256 为 4d2cb7fb35c856f5fb95eb1b18347d4823cc7d3602b533fe1ec115c04446df1c；本机 Web 与 /api/v1/health 均 HTTP 200，API 返回 status=ok、schema=ok:m301_0002。
+  remaining: 已部署，登录后的真实任务详情待刷新目视核对；本次未改变 API、OpenAPI、Worker、数据库、任务、费用或录制，无迁移。回滚先重新通过只读门禁，再用发布目录的 previous-index.html 和 backup-current 中保存的同名资源原子恢复旧入口及被替换文件，保留新增哈希资源，无需容器或数据库回滚；旧入口 SHA-256 为 ec439f1479bd79d0e26f1047dec0acca5a9ae10b905d2ad2e75b81e39f119aad。
+task_trace_density_followup_20261224:
+  status: passed
+  evidence: [docs/adr/ADR-269.md, apps/web/src/pages/TaskTrace.tsx, apps/web/src/pages/taskGuidance.ts, apps/web/src/pages/TaskTrace.test.tsx, apps/web/src/pages/taskGuidance.test.ts, apps/web/scripts/test_task_detail_browser.py]
+  scope: 补齐用户复核截图指出的三项。执行版本超过 3 条时先显示场景、尝试、供应商和模型摘要，模型回执、配置、运行标识及冻结模板按次展开；校对调用说明财经词库随真实模型请求发送、不另记外部调用，本地直通或模拟执行明确提示不读真实词库；失败入口按费用、平台授权、外部服务、输入与发布原因分流，未识别的提示词驱动任务进入提示词工程，转写回到直播，PUBLICATION_FAILED 回到直播核对，不再统一导向提示词工程。
+  checks:
+    - apps/web 下定向 TaskTrace、taskGuidance、TasksPage、PromptReviewTasks 共 74 项通过，退出 0；改动 TypeScript 文件 ESLint、Prettier 和过滤既有设置页错误后的 typecheck 无诊断。全量 pnpm test --maxWorkers=1 最终 48 个文件、543 项全部通过，退出 0；此前并行运行出现的 1 项未修改 CreatorsPage 创建档案偶发失败已由全量串行运行覆盖。
+    - 从提交 0f4c6794 的干净归档执行 vite build，退出 0，生成 73 个静态文件。更新 test_task_detail_browser.py 用 4 次执行版本、6 条调用、1 条待对账和财经词库说明驱动，在 Chromium 沙箱的 320、390、768、1024、1280、1440 像素通过；核对版本默认收起与展开、真实校对词库说明、调用分组、结果版本去重和关联归组。
+  deploy:
+    - 提交 0f4c6794，发布目录 data/releases/task-detail-density-0f4c6794-20261224。写入前线上为并行任务 assistant-prompt-83382260 的静态产物，入口 SHA-256 4564f320a7cef3d1e743d357467de899adf22d34133bb9b7e5214ebe8266930f；本次干净构建包含该已提交主线及 ADR-269 修订，以原子写入更新当前 Web 挂载，不重建或重启容器。
+    - 写入前后只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。九个常驻服务均 running 且 healthy，Web 保持 21abfdda8e78、重启次数 0，其余八个服务实例、启动时间与重启次数未变。73 个文件在构建、挂载和容器内哈希一致，线上入口 SHA-256 为 15e3cb484e1a8be3419f743a78aebe857d655677900cc39d1ef3e92dac9645a7；Web 与 /api/v1/health 均 HTTP 200，API 返回 status=ok、schema=ok:m301_0002。
+    - 使用已登录 Chrome 只读核对真实页面：校对任务 ddc1efd8 的更多详情顺序为执行过程、调用信息、关联任务，执行步骤持续可见，关系按上游和下游归组，无调用时明确显示本地直通不读取真实词库；发布失败总结 32a7315a 的错误码为 PUBLICATION_FAILED，页头提供前往处理·直播详情，更多详情展示 7 条 DeepSeek 调用及 7 次执行版本且均默认收起，展开单次运行后才显示模型回执、配置、运行 ID 与 3 个冻结模板入口，关联空状态保持单行。仅打开只读详情和展开项，未触发重跑、调用或业务写操作。
+  remaining: 已通过离线、真实登录页面与线上健康验收，无遗留阻塞。无 API、OpenAPI、Worker、数据库、任务、费用或录制改动，无迁移。回滚先重新通过只读门禁，再用发布目录 previous-index.html 与 backup-current 恢复并行任务入口 4564f320… 及被替换同名资源，保留新增哈希资源，无需容器或数据库回滚。
+task_type_presentation_20261224:
+  status: deployed_pending_live_acceptance
+  scope: ADR-264。按 13 种产品任务分别处理列表结果、详情主内容、直播或提示词评测历史跳转；从直播明确进入时返回直播；更多详情按业务角色关联任务、默认展开执行步骤并按音频转写、模型供应商和其他服务分组调用。
+  checks:
+    - apps/web 全量 Vitest 47 个文件、521 项通过；TaskTrace、TasksPage、PromptReviewTasks、LivePage 定向 113 项通过。修改的 TypeScript 文件定向 ESLint、Prettier、pnpm api:check 与临时目录 Vite 构建通过，构建只有大包提示。
+    - FININTEL_UI_BUNDLE 指向本次提交 99475767 的干净构建，test_tasks_browser.py 与 test_task_detail_browser.py 在沙箱 Chrome 的 320、390、768、1024、1280、1440 像素通过；覆盖列表、详情、定位、返回直播、执行步骤与调用分组。
+    - 一次性 PG17 集成测试 test_task_result_context.py 验证冻结版本的语义分段边界、时间轴主题和实体关联；test_task_trace_relations.py 验证转写、校对、语义分段的版本输入双向关联及业务角色；scripts/test_m1_pipeline.sh --system-budget 通过调用去重与追溯回归。backend Ruff、格式、mypy 定向检查与单测通过。
+    - 已知主线问题保持单列：全量 pnpm typecheck、pnpm lint 和 test_openapi_contract.py 的资费阶梯 tariff 契约失败发生在未修改的 ServiceRuntimeConfig、ExternalServicesPage 与既存 OpenAPI，不能计为本次全量通过；本次修改文件定向检查均通过，使用 vite build 生成发布包。
+  deploy:
+    - 提交 99475767 已推送 origin/master。发布目录 data/releases/task-types-99475767-20261224，API 与 Web 均从该提交的干净归档构建；线上入口 SHA-256 为 5e5a9b3929aa606658462a85cedc3f28dcfbd24e8e31b3fb42664b2e378f0e6e，73 个静态文件与容器逐字节一致。
+    - API 更新前后及 Web 更新前只读门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。先仅重建 API，健康后仅重建 Web；API 由 63a14f7a07ae 换为 35190a9a4c4e，Web 由 de3a3987ac2c 换为 1c539b64c00e，均 healthy、重启 0。Collector、Worker、两个批处理 Worker、Scheduler、auth-egress、DB 实例未变。
+    - 部署后 API 健康返回 status=ok、schema=ok:m301_0002，线上加载的 /app/src/finintel/runtime/task_trace.py 返回 audio_transcription 与 model 分类；未登录任务接口保持 401。最终门禁 PROTECTED=0 EXEMPT=0。无数据库迁移，无真实模型调用。
+  remaining: 登录后的真实任务页面待刷新目视核对。回滚无需迁移：重新通过只读门禁后用 call-prompt-evidence-a9d0d01b-20261224 的原 API 与 Web 挂载分别重建 API、Web，保留任务、版本、账本和审计。
+task_relation_local_noop_20261224:
+  status: deployed_pending_page_acceptance
+  scope: ADR-264 关联修订、M1-08。语义分段详情应关联来源校对；未启用自动采纳时本地直通发布的校对版本没有 agent_run，改为同时从任务结果清单的 result_version_ids 双向确认冻结版本产出任务，并排除自身、去重。
+  evidence: 提交 3a431969。现网只读核对最新成功语义分段任务 c9a2d1fe-83eb-4a43-b0f8-49c0516cc0a6，其产物版本 2cd07774-33f4-4c02-904b-28a275adca5a 有 5 条 reading_source 版本输入，均为 origin=system 的 transcript-correction.v1 且 agent_run_id 为空；按其版本 ID 查询任务结果清单找回 5 个 live_segment.correct 任务。现网任务共 6744 条、239 条此类系统校对版本。仅执行只读查询，未写现网数据。
+  checks:
+    - backend/.venv/bin/ruff check 与 ruff format --check 覆盖 task_trace.py、test_task_trace_relations.py，退出 0；mypy 检查 task_trace.py 无问题。
+    - backend/.venv/bin/python -m pytest -q -p no:cacheprovider backend/tests/test_task_trace_projection.py，5 项通过，退出 0。
+    - FININTEL_M004_TARGET=tests/integration/test_task_trace_relations.py bash scripts/test_m0_04.sh 在一次性 PG17 上 1 项通过，退出 0；覆盖有 AgentRun 的正常校对、无 AgentRun 的本地直通校对、转写与校对的上下游、校对与语义分段的上下游及业务角色；临时数据库、容器与网络已清理。
+    - 现网只读执行补全后的 jsonb_exists 反查，最新语义分段找回 5 个来源校对任务，均为 SUCCESS。
+  deploy:
+    - 发布目录 data/releases/task-relation-3a431969-20261224，从提交 3a431969 干净归档生成源码快照；只读展开 Compose 确认 API 镜像 finintel-transcript-api:4cf3c52 与 OpenAPI、提示词、Schema、配置、媒体等其余挂载不变，仅 /app/src 指向新快照。
+    - 部署前独立检查与 deploy.sh 更新前门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免；仅以 --no-deps --no-build --pull never --force-recreate 重建 api。部署后最终门禁 PROTECTED=0 EXEMPT=0。API 实例由 35190a9a4c4e 换为 60ebdfd92236，healthy、重启次数 0；其余八个常驻容器的实例 ID、启动时间、重启次数和健康状态均未变。
+    - 容器内健康接口返回 status=ok、schema=ok:m301_0002、business_runtime=ready:auth。快照与容器 /app/src/finintel/runtime/task_trace.py 的 SHA-256 均为 081693d6551603911d08ce0b1a4ef9e65b72fc7eb53f872a615a96f4f2cf84a0，导入模块的 _relations 含两处 jsonb_exists。
+    - 在新 API 容器内以现有只读数据库配置调用 _relations 查询现网最新语义分段任务 c9a2d1fe-83eb-4a43-b0f8-49c0516cc0a6，返回 total_count=5，5 项均为 live_segment.correct upstream source_corrections，确认线上投影已恢复来源校对关联。
+  remaining: 已部署 API，无数据库迁移、OpenAPI、Worker 或 Web 改动；登录后的任务详情页面刷新目视核对待完成。回滚先重新执行只读录制门禁，仅将 API 的 /app/src 恢复为 data/releases/task-types-99475767-20261224/snapshot/backend/src 并重建 API；历史任务、版本、账本和审计均不变。
+task_relation_calibrated_lineage_20261224:
+  status: deployed_pending_page_acceptance
+  scope: ADR-264 父链修订、M1-08。音频包时间校正补投偏移发布的系统修订没有 AgentRun 或任务结果清单认领；任务关联投影沿不可变 parent_version_id 双向越过无任务产出的 system 修订，再以 AgentRun 或 result_version_ids 确认任务，遇到任务产出即停止，人工修订不追溯。
+  evidence: 提交 9ae4948b。现网只读审计发现 160 个系统修订属于该情况：transcript-correction.v1 127 个、transcript-reading.v1 31 个、timeline-live-v1 2 个，全部有父版本且父版本可定位到任务。其输入引用使 87 个任务缺少直接来源关联：实时主题时间轴 80 个缺 3419 对、下播整场总结 6 个缺 635 对、语义分段 1 个缺 6 对，共 4060 对；例如语义分段 36fb06cb 缺 6 个来源校对，时间轴 4c59d4e8 缺 43 个来源校对。另有 4106 条 raw_asr.v1 输入有 AgentRun 但无结果清单、3979 条引用指向这些系统修订，说明只查清单或只查运行都不完整。
+  checks:
+    - backend/.venv/bin/ruff format、ruff check 覆盖 task_trace.py、test_task_trace_relations.py，退出 0；mypy 检查 task_trace.py 无问题。
+    - backend/.venv/bin/python -m pytest -q -p no:cacheprovider backend/tests/test_task_trace_projection.py，5 项通过，退出 0。
+    - FININTEL_M004_TARGET=tests/integration/test_task_trace_relations.py bash scripts/test_m0_04.sh 在一次性 PG17 上 1 项通过，退出 0；覆盖 AgentRun 产出、无 AgentRun 的本地直通清单产出、单级和多级系统修订、上游来源校对与下游语义分段双向关联，以及直接来源去重；临时数据库、容器与网络已清理。
+    - 现网只读审计同时确认不存在已有 AgentRun 但未归属任务的版本，也不存在同一结果版本 ID 被多个任务结果清单认领的情况；本次仅查询，未写现网业务数据。
+  deploy:
+    - 首次功能版本 9ae4948b 发布到 data/releases/task-relation-lineage-9ae4948b-20261224，API 由 60ebdfd92236 换为 83b45b2f6f21，healthy、重启 0。只读核对关联数量恢复，但三个大任务查询耗时 586、9443、9736 毫秒，随即准备预展开生产者的性能修复 db71e769。
+    - db71e769 的 CASE 展开在现网与 SQLAlchemy 参数组合下触发 jsonb_array_elements_text 标量错误，立即回滚至功能正常版本 9ae4948b，API 换为 57c6fa71fbbb、healthy。补充缺少 result_version_ids 键任务的 PG17 回归后以 5c6cf075 修正为直接跳过 SQL NULL。以上更新与回滚的门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。
+    - 最终发布目录 data/releases/task-relation-lineage-5c6cf075-20261224，从提交 5c6cf075 干净归档生成源码快照；只读展开 Compose 确认镜像 finintel-transcript-api:4cf3c52 与 OpenAPI、提示词、Schema、配置、媒体等其余挂载不变，仅 /app/src 指向最终快照。仅以 --no-deps --no-build --pull never --force-recreate 更新 api，最终 API 实例 7bd7e12b2c3a，healthy、重启 0；其余八个常驻容器实例 ID、启动时间、重启次数和健康状态均未变。
+    - 最终部署后门禁 PROTECTED=0 EXEMPT=0；API 健康返回 status=ok、schema=ok:m301_0002、business_runtime=ready:auth。快照与容器 /app/src/finintel/runtime/task_trace.py 的 SHA-256 均为 7d5c8b68d7116d7fc802bd82422eb0e333e6b279e3669e600480fdf9745643a1。
+    - 在最终 API 容器内只读查询：语义分段 36fb06cb total=8，含 7 个 source_corrections 与 1 个上游转写；时间轴 4c59d4e8 total=778，含 389 个上游转写与 389 个 source_corrections；总结 0c3f2f85 total=778，含 389 个上游转写与 389 个业务角色为空的来源校对。三个任务单次全量查询含 200、877、711 毫秒。工作区并行的 Web 与文档改动未纳入本次提交或部署。
+  remaining: 已部署 API，无数据库迁移、OpenAPI、Worker 或 Web 改动；刷新登录后的任务详情页核对展示待完成。回滚先重新通过只读录制门禁，将 API 源码挂载恢复为 data/releases/task-relation-lineage-9ae4948b-20261224/snapshot/backend/src（功能正确但大任务较慢），历史任务、版本、账本和审计均不变。
+stage_recovery_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-193.md]
+  result: 直播详情五阶段进度和逐阶段预览确认。隔离 PG17 共 5 项通过，前端 129 项通过。未测真实收费复算。已部署，Chrome 实测五阶段预览，未提交生产复算。
+acceptance_20261221:
+  status: partial
+  release: finintel-demo，data/releases/m108-ESjfzF。基于 align179 API 和 digest185 Web 隔离合入任务中心，保留并行发布的 digest186 Worker。
+  build: 快照补齐演练模块依赖后 pnpm api:generate、pnpm typecheck、pnpm exec vite build、pnpm test --maxWorkers=1 src/pages/{TaskTrace,TasksPage}.test.tsx 退出 0，41 项通过。
+  deploy: deploy.py check 和 deploy 退出 0。首次 publish.py 因并行 Worker 切换停止，核对 digest186 后复跑退出 0。40 个资源和 8 个入口 HTTP 核对一致，健康接口 200，七服务健康。
+  verification: audit.py 只读抽查时可见 453 项，443 项账单与 443 笔明细按币种核对一致。28 项详情共 87 个时间点、27 条运行版本、48 次冻结模板引用，时间线查询最慢 7.8 毫秒。relations.py 验证一组双向可见、一组重跑记录隐藏。
+  browser: 已登录 Chrome 核对失败任务 7b94a10e 的建议、直播跳转、账单、执行时间线和 PT-010 V2 正文。任务详情只读。
+  protection: API 和 Web 各步门禁及事后复核均无保护对象，未使用豁免。Collector 实例 15c1c1a03c2a 未变。本次未触发业务重跑、付费请求或迁移。
+  remaining: 现场没有直接依赖、等待授权和重试后成功的样本，历史缺失仅离线验证。UI-037 保留部分验收。
+p2_timeline_20261221:
+  status: mock_only
+  scope: UI-037 执行记录内按需分页展示入队、等待、尝试、重试和终态。保留事件缺失时仅展示可核实信息。
+  backend: validate_openapi_official.py、validate_runtime_contracts.py（94 个样本）、pytest -q tests/test_openapi_contract.py（6 项）、定向 Ruff 和 mypy 退出 0。bash scripts/test_m1_pipeline.sh --system-budget 在临时 PG17.12 通过 1 项，覆盖重试跨页耗时、合并重复事件、缺失时间、隐藏任务和错误游标。
+  web: apps/web 下 pnpm api:check、pnpm typecheck、pnpm lint、定向 Prettier、pnpm test --maxWorkers=1 src/pages/{TaskTrace,TasksPage}.test.tsx（41 项）、pnpm exec vite build --outDir 临时目录均退出 0。构建仍有大包提示。
+  regression: 首轮尝试请求完成时展开面板丢失，设置稳定的任务键后复测通过。test_task_detail_browser.py、test_tasks_browser.py 在沙箱 Chrome 拦截网络并模拟 GET，320、390、768、1024、1280、1440 像素通过。
+  protection: 三次只读门禁检查均无保护对象，无豁免。未更新实际服务、使用付费接口或调整录制。
+  remaining: P0 至 P2 离线开发完成。真实任务历史、费用和大事件表读取时延待验收，未部署。
+p1_trace_20261221:
+  status: mock_only
+  scope: UI-037 三项 P1。按请求核对费用，分页查看直接依赖和重跑关系，按执行快照追溯提示词与模型。
+  checks: validate_openapi_official.py、validate_runtime_contracts.py、pytest tests/test_openapi_contract.py（6 项）、Ruff 和 mypy 定向检查退出 0。bash scripts/test_m1_pipeline.sh --system-budget 在临时 PG17 通过，覆盖追加对账不重复计次、隐藏任务和冻结版本。
+  web: pnpm api:check、pnpm typecheck、定向 ESLint、Vitest 39 项和临时目录 Vite 构建通过，存在大包提示。test_task_detail_browser.py 和 test_tasks_browser.py 在沙箱 Chrome 使用模拟接口通过六档宽度检查。
+  protection: 三次只读检查均无保护对象，无豁免。未部署、重启或调用真实外部服务。
+  remaining: P2 执行时间线待开发，真实任务及费用联调待验收。
+p0_readonly_20261221:
+  status: mock_only
+  scope: UI-037 P0 复用已有任务和当前尝试。只读展示失败原因、建议及可用入口，费用未决优先，平台面板与模型设置分流。无后端和数据库变更。
+  checks: apps/web 下 pnpm test --maxWorkers=1 src/pages/TasksPage.test.tsx 34 项、pnpm typecheck、pnpm lint、最终四个相关文件 ESLint 和 Prettier 检查均退出 0。pnpm exec vite build --outDir 临时目录退出 0，存在大包提示。
+  regression: test_task_detail_browser.py 首轮 320 像素首屏失败，成功任务的待对账建议移至执行概况。保留原断言，重跑详情和 test_tasks_browser.py 均退出 0。
+  browser: 临时静态包，Chrome 保留沙箱，任务详情及列表六档宽度通过。320 和 1440 验证失败提示、直播跳转与平台授权面板，非 GET 请求即失败。
+  protection: 三次只读检查无保护对象，无豁免。未重启、部署、修改录制或调用外部服务。
+  remaining: 未部署，未验收真实任务。P1 调用明细、上下游、版本和 P2 时间线另行实施。
+planned: UI-037 真实样本补验见 acceptance_20261221。UI-038 归直播模块，内容重做沿用 AT-011、UI-020。原 M0-05 的离线验证不抵扣新增验收。

@@ -3,12 +3,12 @@
 ## 测试层次
 | 层 | 工具 | 数据 | 门槛 |
 |---|---|---|---|
-| 离线契约 | jsonschema / PyYAML / 完整 OAS validator候选 | 现有 schemas、YAML、合成样本 | 静态检查全部通过 |
+| 离线契约 | jsonschema / PyYAML / openapi-spec-validator | 现有 schemas、YAML、合成样本 | 静态检查全部通过 |
 | 单元 | pytest, pytest-asyncio, Hypothesis候选 | 固定时钟、fixture、Fake provider | 核心不变量和错误分支明确断言 |
 | DB集成 | pytest + disposable PG17 pgvector / Testcontainers候选 | 真实事务和迁移 | DB-01～12、并发及回滚 |
 | 队列集成 | Procrastinate真实 worker / fake upstream | 多进程、kill/restart | FLOW、queue POC |
 | 前端 | Vitest、Testing Library、MSW | API/SSE契约样本 | 组件状态、权限、事件与冲突 |
-| 浏览器 E2E | Playwright | 本地 Fake 全链路 | UI-001～035、双主题多尺寸 |
+| 浏览器 E2E | Playwright | 本地 Fake 全链路 | UI-001～038、双主题多尺寸 |
 | 故障注入 | pytest subprocess / 本地网络故障 fixture | 假直播、故障API、临时磁盘 | 无静默丢数据、未知费用对账 |
 | 真实供应商 POC | 专项脚本 + 人工授权 | 合法测试账号、真实媒体、固定预算 | 按 POC 矩阵记录通过/失败/阻塞 |
 | 长期运行 | Compose + 指标快照 | 5路本地合成，另做允许的真实采集 | 72h、资源/延迟/丢失区间/恢复 |
@@ -26,6 +26,7 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 1. 修改导航、直播阅读页签、提示词目录、请求阶段、编辑分区或任务分组后，执行 `pnpm --dir apps/web docs:sync`，复核[生成清单](../design/web-current.md)的差异。同步功能只写清单，现行需求、界面说明、验收条目和计划仍需逐项复核。
 2. `pnpm --dir apps/web docs:check` 只读比对清单和指定的产品、界面说明。另用 `pnpm --dir apps/web test PageHeader` 打开每个一级入口，核对导航状态与实际占位页。修改交互还要运行对应的组件和业务回归。
 3. `(cd backend && uv run --frozen --extra browser pytest tests/test_web_current.py)` 以运行时加载的 manifest、评测权限、请求模型和任务阶段核对清单。前后端检查需同时通过。真实试用、外部调用和部署仍按各自门槛验收。
+4. 任务与文档调整后，在[无本机凭据的快照](../../README.md#本地验证)中执行 `backend/.venv/bin/python scripts/validate_final_design.py`（外置虚拟环境用对应解释器的绝对路径）。检查 YAML 重复字段、归档索引、依赖、验收编号、任务映射、决策状态与文档相对路径。另在 backend 下运行 `.venv/bin/python -m pytest -q ../scripts/test_task_context.py`，核对双平台常态监控周期、离线前置与正式前置、任务摘要和拒绝重复字段。跟踪新文件时将本次新增的文档和脚本纳入快照。
 
 改动跨模块依赖时，运行 `backend/tests/test_entrypoint_imports.py`。每个服务入口在独立解释器加载，避免测试收集阶段的导入顺序掩盖循环依赖。发布预检还需在目标镜像内按实际 Compose 启动入口和工厂加载候选源码。授权 API 使用 `finintel.entrypoints.auth_api:create_auth_app`，普通 API 使用 `finintel.main:app`。离线检查不进入应用生命周期或启动真实服务。
 
@@ -73,25 +74,20 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 - Web 默认最多并行 3 个 Vitest worker，避免本地多进程争用导致 jsdom 交互超时。保留逐文件隔离、断言及原有超时。
 - 默认单元、契约、E2E 全部离线；Fake Provider 支持可编程延迟、超时、429、401、Schema错、乱序、重复事件、请求已发响应丢失及费用记录；测试使用隔离目录、临时 DB、虚拟时钟和固定 seed，不读取真实账号与付费 key。
 - 实际 PostgreSQL 17/pgvector 不能用 SQLite mock 代替；验证空库、runtime extension、版本升级、锁竞争、并发预算、SSE提交顺序、恢复epoch、旧Worker fence。真实队列 POC 失败后走 ADR，不静默换框架。
-- OpenAPI 3.1.1 使用独立规范验证器（如 openapi-spec-validator，版本须验证）并生成 TypeScript 客户端；服务运行后比较 `/openapi.json` 的路径/方法/DTO/状态、安全、媒体与 SSE 契约；动态事件 JSON Schema 单独验证。Pydantic 与 schema 语义不能只做类型比较。
+- OpenAPI 3.1.1 用独立规范验证器检查，并生成 TypeScript 类型；服务运行后比较 `/openapi.json` 的路径/方法/DTO/状态、安全、媒体与 SSE 契约；动态事件 JSON Schema 单独验证。Pydantic 与 schema 语义不能只做类型比较。
 - 性能统计注明硬件、并发、网络、分片、样本数、预热、P50/P95/P99、错误率及缺失数据；目标 NFR-01～07，禁止把模拟吞吐视为真实模型时延。72h 在实际完成后报告，不加速时钟冒充。
 - UI E2E：1440/1024/768/390 px、深浅色、200%缩放、键盘、回看不抢焦点、SSE reset、预算等待、人工版本冲突、跨平台双来源、移动阅读。视觉快照须人工审核，禁止无条件更新 snapshot。测试报告不可包含真实凭证/完整敏感逐字稿。
 - 单元覆盖率候选：总体 branch ≥80%、核心安全/预算/版本/时间口径 ≥90%，仅作回归指标，关键断言全覆盖优先。测试 skipped/xfail 要有问题ID、理由、期限；不能作为发布通过证据。
 
 ## 直播房间绑定与抖音 `web/enter` 专项
 
-ADR-025/ADR-027/ADR-029/ADR-030 的 AT-039～045、UI-033～034 至少覆盖：
+AT-039～045、UI-033～034、FLOW-17 按[绑定规格](../architecture/live-room-binding-v2.md)和[轮询实现](../../backend/src/finintel/collection/live_poll.py)分路径验收。
 
-- B站只自动解析标准 `room_id`；不产生 `short_id`/短号别名；UID 不匹配时拒绝。
-- 抖音从 `sec_uid` 首方资料保存数字主播 UID；未开播或无合法 `web_rid` 时仍可按 UID
-  轮询并返回 `OFFLINE/UNKNOWN`；不产生人工候选；`provider_room_id` 不写回账号。
-- `status_code=0`、有效 `user_live` 分组、目标 UID 缺失或 `live_status=0` 映射
-  `OFFLINE`；空 `data`、部分/全部结构损坏、目标字段无效和异常保持 `UNKNOWN`。
-- 数字 UID 状态为 LIVE 后，其 `provider_room_id` 必须经首方 reflow 查询；校验房间 ID、
-  owner `sec_uid` 和 `web_rid` 后才可写入长期绑定并进入 `web/enter`。
-- 状态/reflow/`web/enter` 三段 provider room 必须一致；未开播、状态未知、超时、reflow
-  失败或 `web/enter` 缺失不得清空已知绑定。测试必须断言调用顺序和绑定/状态分层。
-- 按 ADR-058 验证自动未命中才允许手填、核验前禁止取流、身份不符拒绝、成功后锁定及并发修改冲突；B站短号仍拒绝。
+- 验证 B 站和抖音稳定监控周期 5 秒，另测限频冷却、本人验证、异常退避和授权租约。按账号隔离。同博主双平台同时开播可以分别录制，同账号不重复开录。
+- B 站已有标准号时直接核对房间与 UID，无号时从空间解析。标准房间号之外不接受短号。验证主查询慢响应和受控补查。
+- 按 ADR-058 验证自动未命中才允许手填、核验前禁止取流、身份不符拒绝、成功后锁定及并发修改冲突。
+- 抖音无已核验绑定时，验证从首方资料取得数字 UID、按 UID 发现当次房间及 reflow 核验。目标归属、房间与长期标识须一致，`provider_room_id` 不写回账号。身份与候选均已通过的 reflow 可以交接媒体，不要求每次追加 enter。
+- 已核验房间优先验证 `web/enter` 独立发现、慢响应并行 UID、必要的 reflow 复核、旧场拒绝和换绑。核对已跟踪房间对离线观测的补查。仅依赖 UID 判定时，完整成功响应中目标缺失或明确离线才能判 OFFLINE。异常保留 UNKNOWN 和既有绑定。验证两条路径返回冲突时的处理。
 - 抖音授权页面精确产生 `/webcast/room/web/enter/` 响应；不得拦截推荐流、遥测或写接口；
   `data.data[0]`、`data.user`、`status=2`、`stream_url`、`pull_datas`、
   `live_core_sdk_data`、ORIGIN 候选和 `VCodec` 非空处理。
@@ -99,7 +95,7 @@ ADR-025/ADR-027/ADR-029/ADR-030 的 AT-039～045、UI-033～034 至少覆盖：
   ADR-102 抖音受控直连另验官方路径、身份、房间、签名参数脱敏及传输租约。两条路径均验证单上游、
   匿名资源换域、逐跳公网检查与凭证隔离。不得用一条路径的结果代替另一条。
 - 空响应、非 JSON、风控、`data.data` 为空、缺 `stream_url`、签名失败、平台 Schema
-  变化、媒体 URL 过期和断流重连，必须断言显式错误且不启动 FFmpeg。
+  变化、媒体 URL 过期时分别验证错误分类、受控回退和拒绝路径。无已核验候选不得新启 FFmpeg，断流后另验同场换线、已有媒体保留和真实缺口。
 - Cookie、`msToken`、完整 query、`a_bogus`、签名媒体 URL 不出现在日志、fixture、错误
   响应和快照；固定 Cookie 或示例 `Referer` 不得进入实现。
 - 自动与人工并发、旧 revision 迟到、重复任务、迁移回填、迁移 downgrade 和真实 PG
@@ -121,4 +117,4 @@ DTO 样本用 `scripts/validate_m2_preimplementation.py` 单独校验；通过�
 和样本一致，不能代替正式契约、真实 PG17 迁移、平台授权或模型质量评测。
 
 ## 发布 DoD
-所有适用的 PRD AT-001～052、UI-001～035、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。
+所有适用的 PRD AT-001～063、UI-001～038、AVAT-01～06、NFR-01～07、FLOW-01～17、POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。

@@ -1,0 +1,11 @@
+conclusions:
+  MKV: pass_stream_copy_60s_keyframe_segments
+  AUDIO_PCM: pass_16khz_mono_pcm16_30s_and_tail
+  AUDIO_ISOLATION: passed_single_upstream_six_second_spool_independent_worker
+  SEGMENTATION: pass_actual_pts_measured
+limitations:
+  - ADR-013 is accepted: one upstream with 60-second MKV plus 6-second bounded TS spool and an independent audio worker.
+  - Real platform protocol/CDN/codec compatibility remains for POC-03 and M1-02; synthetic POC-01 evidence is not extrapolated.
+  - Spool capacity/high-water/cleanup and disk-full behavior remain for M2-04 and M5-03.
+  - linux/amd64 runtime, long-term spool backpressure, final image pin and 72-hour duration remain for M5-03/M5-04.
+  - Resource and sealing latency are synthetic Apple M2 host measurements, not production guarantees.

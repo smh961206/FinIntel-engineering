@@ -1,0 +1,3 @@
+scope: 仅指引一致性，未重新验收真实平台 AT-041。临时源码副本排除本地运行数据和密钥。
+checks:
+  - {command: 'PATH="$PWD/backend/.venv/bin:$PATH" bash scripts/ci_contracts.sh', exit_code: 0}

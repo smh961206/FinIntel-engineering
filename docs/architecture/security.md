@@ -10,8 +10,7 @@ ADR-015 于 2026-12-14 修订：平台采集不设请求次数、媒体字节预
 使用用户添加监控目标和平台凭证形成的持续授权，不要求逐次测试审批。
 
 ADR-021 要求正式 Collector 先复用有效加密凭证，只在缺失、过期或不可解密时单飞扫码。
-当前通用应用角色不得读取 `platform_credentials.ciphertext`；正式实现必须使用经审核的
-Collector 专用凭证通道，不能通过放宽通用角色权限解决。
+通用角色不得读取 `platform_credentials.ciphertext`。授权改由 [Collector 专用通道](platform-session-lifecycle.md)处理，角色与授权事务分别见 `m101_0001` 和 `m101_0003`。
 
 | 边界 | 控制 | 验收 |
 |---|---|---|
@@ -24,7 +23,7 @@ Collector 专用凭证通道，不能通过放宽通用角色权限解决。
 | 备份/日志 | 加密或受保护目录；独立密钥；脱敏 | SEC-08/09 |
 
 ## 访问控制
-本地无密码模式仍要求 GET /session 发放短时同源会话，HttpOnly、SameSite=Strict，HTTPS 时 Secure，随机高熵 token，服务端仅存 digest，闲置30分钟/最长12小时候选，可配置。密码模式采用 Argon2id（成熟库，参数基于机器 POC），失败限速且无账号枚举，登录后旋转 token；退出、改密码、恢复时撤销会话。所有写接口包括登录/退出需 CSRF、Origin/Host校验，幂等回执不含凭证；不以 X-Forwarded-For 判断是否可免密码。GET session/health/二维码不缓存；二维码仅授权会话可读，短时过期，禁止日志/备份。SSE 同源 cookie；过期/撤销后关闭流，客户端重新鉴权。无密码仅在固定 localhost 监听且 Host 验证通过。远程模式需要明确开启、密码必需、TLS 可信证书/私有网络，不允许公网默认发布；无安全远程配置则拒绝启动。远程覆盖配置不在此包内自动开启。
+本地无密码模式仍要求 GET /session 发放短时同源会话，HttpOnly、SameSite=Strict，HTTPS 时 Secure，随机高熵 token，服务端仅存 digest，闲置30分钟/最长12小时候选，可配置。密码模式采用 Argon2id（成熟库，参数基于机器 POC），失败限速且无账号枚举，登录后旋转 token；退出、改密码、恢复时撤销会话。所有写接口包括登录/退出需 CSRF、Origin/Host校验，幂等回执不含凭证；不以 X-Forwarded-For 判断是否可免密码。GET session/health/二维码不缓存；二维码仅授权会话可读，短时过期，禁止日志/备份。SSE 同源 cookie；过期/撤销后关闭流，客户端重新鉴权。无密码仅在固定 localhost 监听且 Host 验证通过。[访问配置](../../backend/src/finintel/config/models.py)拒绝 `remote_enabled=true`。私有局域网使用独立开关。
 
 ADR-035 的可信局域网 HTTP 例外于 2026-12-18 经用户批准，取代 12 月 17 日暂缓决定。标准 Compose 仍仅发布本机回环端口；例外须显式启用，绑定单一指定 RFC1918 IPv4、精确 Origin，并强制本机和局域网密码。未启用例外时局域网仍要求 HTTPS 和 Secure Cookie。
 
@@ -52,13 +51,12 @@ Markdown 禁止原始 HTML、危险 URL 和脚本；渲染前消毒，链接 rel
 ## 供应链与安全响应
 三个参考仓库固定 commit、逐文件许可及 NOTICE，禁止无审计整库复制；依赖 uv/pnpm 锁文件、镜像 digest、SBOM，CI secret scan + pip/npm 审计 + 镜像扫描；高危可利用漏洞阻断发布，例外有 ADR、负责人和到期日。真实测试不得自动读取用户环境密钥；失败日志只留脱敏分类。异常泄漏时停相关进程、撤销/轮换凭证、隔离备份、保全脱敏审计并记录影响范围。
 
-## M0-03 实施状态
+## 本地会话与请求校验
 
 - 本地 Session token/CSRF 只以摘要进入 `finintel.local_sessions`。Cookie token 使用
   active Session key HMAC，并携带 `key_id` 支持 keyring 轮换。
 - 无密码 local mode 仍发 authenticated local session；password mode 使用 Argon2id，
   连续 5 次失败后持久限速 300 秒。Cookie 为 HttpOnly、SameSite=Strict，HTTPS 才 Secure。
-- login/logout 与未来写接口必须同时通过精确 Origin、Session-bound CSRF 和 Host allowlist。
+- login/logout 与业务写接口必须同时通过精确 Origin、Session-bound CSRF 和 Host allowlist。
   `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 在 API 边界直接拒绝，不用于来源信任。
-- 当前只实现 health/session。SSE 在 M0-04 实现；Session 撤销后主动关闭现有 SSE 连接也由
-  M0-04 集成验证，本任务不据此宣称完成。
+- [API 入口](../../backend/src/finintel/main.py)在启动阶段装配业务路由。[SSE](../../backend/src/finintel/runtime/api.py)认证连接并默认每两秒复查会话，失效时结束流。部署环境和真实业务就绪另行核对。

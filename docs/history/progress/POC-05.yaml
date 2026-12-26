@@ -1,0 +1,6 @@
+limitations:
+  - Synthetic media covers exact copies, metadata/title/cover changes, re-encoding, clips, subtitles/numbers, added charts, background music, different topics and reversed image order; it does not prove real finance-content accuracy.
+  - Audio approximation uses an 8-band Goertzel temporal proxy; Chromaprint/fpcalc was unavailable offline and remains untested.
+  - Approximate thresholds are observation-only and never auto-merge; real authorized labeled data and human review are still required before any product threshold change.
+  - The concurrency gate uses isolated POC tables on PostgreSQL 17, not formal Alembic tables or the M2-02 product runtime; it performs no real paid calls.
+  - Timing is limited to one Apple M2 arm64 run; linux/amd64 and large-scale performance remain untested.

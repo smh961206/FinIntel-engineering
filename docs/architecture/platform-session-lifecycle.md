@@ -1,14 +1,13 @@
 # FinIntel · 正式平台登录态生命周期规格 V1.0
 
-- 日期：2026-12-14
-- 状态：会话管理和本机通道已离线验证，真实平台适配待接入
-- 权威决策：ADR-021、ADR-032
+- 状态见 [M1-01 验收](../development/M1-01/acceptance-20261218.md)。已按批准范围验证双平台扫码与重启复用，并用独立测试账号验证失效与恢复。M1-02、M2-01 各自验证真实业务中途本人操作。
+- 依据 ADR-021、032、040、057。授权请求与凭据复用见 [平台会话](../../backend/src/finintel/auth/platform_sessions.py)、[扫码单飞](../../backend/src/finintel/auth/scan_sessions.py)。
 - 关联：ARCH-10、16、67、74、80；FR-01、AT-018、POC-03、M1-01、M2-01
 
 ## 1. 目标
 
 正式系统对每个平台维护一份本地授权会话。登录一次后，后续直播监控、作品采集、链接导入、
-详情获取和周期性复核都复用同一加密凭证；只有凭证不可用时才进入扫码。
+详情获取和周期性复核应复用同一加密凭证。作品与链接操作属于 M2 规划。登录态有效时默认复用，用户可显式重新授权。
 
 “复用”不代表跳过授权检查。系统仍用官方身份/授权接口确认当前状态，但检查成功时不产生
 二维码，也不要求用户交互。
@@ -19,12 +18,14 @@
 flowchart TD
   START[Collector 启动或平台任务开始] --> META[读取 active credential 元数据]
   META --> EXISTS{存在且未撤销?}
-  EXISTS -- 否 --> AUTH[创建或复用 AuthSession]
+  EXISTS -- 否 --> NEED[提示需要授权]
+  NEED -->|用户启动扫码| AUTH[创建或复用 AuthSession]
   EXISTS -- 是 --> DECRYPT[Collector 专用通道解密 Storage State]
   DECRYPT --> CHECK[官方身份/授权检查]
   CHECK --> VALID{有效?}
   VALID -- 是 --> LEASE[发放短时 Session Lease]
-  VALID -- 否/无法解密 --> AUTH
+  VALID -- 已过期或无法解密 --> NEED
+  VALID -- 未知 --> RETRY[稍后复查]
   AUTH --> QR[授权 UI 返回一次短时二维码]
   QR --> SCANNED{用户扫码并确认?}
   SCANNED -- 否 --> END[取消/过期/失败，不覆盖旧密文]
@@ -153,41 +154,12 @@ CAS 失败时：
 
 ## 9. API 与 UI
 
-### 9.1 凭证
+[授权路由](../../backend/src/finintel/auth/platform_api.py)只在显式授权通道挂载。响应字段见 [通道 DTO](../../backend/src/finintel/auth/channel.py) 与 [OpenAPI](../../openapi.yaml)。
 
-`GET /credentials` 返回：
-
-- platform；
-- masked display name；
-- state；
-- checked_at；
-- reusable；
-- requires_scan；
-- safe error code。
-
-永不返回 Cookie、localStorage、QR URL、ciphertext、nonce、key_id 或签名请求参数。
-
-### 9.2 授权
-
-- `POST /auth-sessions` 在已有有效 credential 时返回脱敏“已复用”结果，不创建二维码；
-- 需要扫码时返回稳定 auth_session id；
-- `GET /auth-sessions/{id}` 返回 pending/scanned/confirmed/expired/failed/cancelled；
-- 重复 POST 在单飞窗口内返回同一 AuthSession；
-- 成功后 `credential_id` 有值，客户端刷新凭证和等待任务。
-
-正式 OpenAPI 字段必须在 M1-01 一并评审；本规格不宣称这些响应已实现。
-
-### 9.3 页面行为
-
-- App Shell 右下角状态栏提供全局平台授权状态入口，持续显示 B站与抖音的脱敏摘要；只有本地服务健康检查正常后才请求授权状态。点击后从右侧滑入面板，查看状态、最近检查时间、可复用性、是否需扫码和安全错误码。系统设置保留完整凭证管理。
-- 未授权、已过期、凭据不可读或已撤销时，在对应平台卡片内显示扫码授权区域，扫码成功后隐藏二维码并恢复“已连接，正在复用本地授权”；状态未知时只提供检查重试，不自动弹二维码。
-- 有效：显示“已连接 · 复用本地授权”，提供“检查”和“重新授权”；
-- 检查中：不弹二维码；
-- 缺失/过期：弹出二维码和倒计时；
-- 网络错误：显示重试网络检查，不要求扫码；
-- 权限不足：显示权限说明；
-- 等待授权任务：显示阻塞原因，授权成功后恢复；
-- 进行中的合法直播录制不被凭证状态页面强制停止。
+- `GET /credentials` 按平台返回脱敏身份、状态、最近检查、是否可复用、是否需要扫码及安全错误码，可附检查进度和下次检查时间。禁止返回 Cookie、localStorage、密文、密钥或签名参数。
+- `POST /auth-sessions` 默认复用已有有效凭证。需要扫码或显式重新授权时返回单飞会话，`qr_url` 固定为空，短时二维码由同源受控接口提供。
+- `GET /auth-sessions/{session_id}` 返回 pending、scanned、confirmed、expired、failed 或 cancelled。可提示本人操作或安全失败原因。成功后重新读取凭证，响应不暴露数据库凭证编号。
+- [平台授权面板](../../apps/web/src/components/PlatformAuthStatus.tsx)在本地服务就绪后读取授权。用户可检查连接、发起扫码或重新授权。检查中、状态未知和网络故障不自动触发扫码。页面状态变化不能单独切断合法录制。
 
 ## 10. 故障与恢复
 
@@ -233,13 +205,6 @@ CAS 失败时：
 - `403 PERMISSION_DENIED` 只做离线契约和故障注入验收；业务不构造私有/受限目标，
   真实 403 不是通过门槛。
 
-## 12. 实施顺序与当前阻塞
+## 12. 后续验收
 
-1. 完成 M0-05 OpenAPI 正式校验和 TS 生成基础设施（已通过）；
-2. 收口 POC-03 剩余验收（已通过）；
-3. 用户审核 Collector 专用数据库角色方案（已批准）；
-4. 实施 M1-01 后端会话管理、AuthSession 单飞、API 契约与 UI；
-5. M2-01 所有平台数据 Adapter 强制使用 Session Lease；
-6. 真实平台复用和过期恢复验证。
-
-已用合成适配器验证统一会话入口、授权接口和并发扫码，下一步接入官方适配器。AT-018 和 M1-01 仍待正式验证。
+沿用专用 Collector 角色与会话租约。M1-02 核验直播中的授权恢复，M2-01 接入作品与链接采集时同步验证全部平台适配器。按 [ADR-057](../adr/ADR-057.md) 等待自然出现的本人验证，不主动触发风控。

@@ -1,0 +1,53 @@
+prompt_workspace_ui:
+  status: mock_only
+  business_directory:
+    status: mock_only
+    scope: 仅展示 PT-025/026/003/004/010，目录计数、搜索、默认选择与直接链接一致。保留后台注册、公共层编译和版本历史。
+    files: [PromptsPage.tsx, PromptsPage.test.tsx, ADR-158.md, ui-ux.md, backlog.yaml, progress.yaml]
+    verification:
+      - apps/web 下 pnpm exec vitest run src/pages/Prompt --maxWorkers=1 --testTimeout=20000 退出 0，3 文件 14 项通过，覆盖目录、隐藏链接、UI-019 缺变量及 UI-026 草稿保护相关交互。
+      - pnpm typecheck、pnpm exec prettier --check src/pages/PromptsPage{,.test}.tsx、pnpm exec eslint src/pages/PromptsPage{,.test}.tsx --max-warnings 0 均退出 0。
+    remaining: 未部署、未做真实浏览器或模型验收。无迁移，回退页面即可恢复全量展示。后续新增业务调用同步维护目录与测试。
+  layout_round_5:
+    scope: M3-00 提示词工作区收尾。支持双栏逐行对齐、统一视图、变更块跳转、放大、字词高亮和版本摘要。未保存修改固定在当前侧，支持切换基准及回到编辑前版本对照。
+    files: [PromptDiff.tsx, PromptsPage.tsx, PromptDiff.test.tsx, PromptsPage.test.tsx, test_prompts_browser.py, docs/design/ui-ux.md, docs/development/progress.yaml]
+    verification:
+      - apps/web 下 pnpm exec vitest run src/pages/Prompt --maxWorkers=1 --testTimeout=20000 退出 0，3 个文件共 10 项通过。覆盖重复行、空行、长段落、单侧空缺、折叠提示、快捷键、版本选择和草稿保护。
+      - apps/web 下 pnpm exec eslint src/pages/Prompt*.tsx、pnpm exec prettier --check src/pages/Prompt*.tsx、pnpm exec tsc --noEmit 和 pnpm exec vite build --outDir /private/tmp/finintel-prompts.bla4GY/dist 均退出 0。构建仍有大包提示。
+      - backend/.venv/bin/ruff check apps/web/scripts/test_prompts_browser.py 和 PROMPTS_WEB_DIST=/private/tmp/finintel-prompts.bla4GY/dist backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py 均退出 0。Chrome 模拟接口验证 1440×900、1280×800、820×1024、390×844、320×700 的自适应布局、双栏对齐、放大与跳转、正文与修改说明保留、双向选择版本、恢复发布基准、模拟编译和评测。
+    web_release:
+      scope: 2026-12-21 12:15 北京时间，用户专项授权在所列保护对象仍存在时仅更新独立 Web。以 web-early-99b2fed4 快照为基线，合入 26547aa 的提示词对比页面与测试，保留旧静态资源。发布目录 data/releases/web-prompts-26547aa。
+      checks: 候选包 pnpm api:check、pnpm typecheck、Vite 构建和 pnpm exec vitest run --config vitest.slow.ts --maxWorkers=1 均退出 0，28 个文件 380 项通过。使用该包复跑 test_prompts_browser.py 五种视口模拟接口退出 0。
+      gate: 部署前后只读核对李大霄抖音 LIVE、ACTIVE、RECORDING 与有效租约，李大霄和奇点财情 B 站 UNKNOWN。仅申明辉 B 站指定房间 UNKNOWN 符合豁免。李大霄同一场次第 1 次录制、租约及 fence 未变，心跳推进，缺口记录均为 0，监控开关未变。
+      result: Compose up -d --no-deps --no-build --pull never --wait --wait-timeout 60 web 退出 0。仅切换 Web 只读静态目录，其余六服务容器 ID、启动时间和重启次数未变，七服务健康。本机 127.0.0.1:8080 首页、新旧入口脚本及样式、提示词页面脚本、健康检查均为 200，页面资源与发布包逐字节一致。
+    remaining: 未做真实登录、真机、跨浏览器或音视频逐帧验收。超出计算预算的差异按行或整块显示。无接口、提示词、依赖或数据库变更。回滚时重新核验录制门禁，仅将 Web 静态目录切回 web-early-99b2fed4。
+  layout_round_4:
+    scope: M3-00 正文编辑器。逻辑行号、轻量 Markdown 高亮、单行字面查找、替换与单步撤销、独立放大和选区恢复。保留同期固定操作区及原有草稿和发布流程。
+    files: [PromptsPage.tsx, PromptTextEditor.tsx, PromptSource.tsx, promptSource.css, PromptTextEditor.test.tsx, test_prompts_browser.py]
+    verification:
+      - apps/web 下 pnpm exec vitest run src/pages/Prompt --maxWorkers=1 退出 0，3 个文件共 7 项通过，包含空行、文本安全显示、循环查找、字面替换与长度边界。
+      - apps/web 下 pnpm exec eslint src/pages/Prompt*.tsx、pnpm exec prettier --check src/pages/Prompt*.tsx src/pages/promptSource.css、pnpm exec tsc --noEmit 和 pnpm exec vite build --outDir /private/tmp/finintel-prompts.bla4GY/dist 退出 0，仍有大包提示。
+      - backend/.venv/bin/ruff check apps/web/scripts/test_prompts_browser.py 和 PROMPTS_WEB_DIST=/private/tmp/finintel-prompts.bla4GY/dist backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py 退出 0。Chrome 模拟接口 1440×900、1280×800、820×1024、390×844、320×700 验证放大选区、快捷键、退出保留、中文长文第 322 行定位和遮挡、替换撤销、保存草稿与模拟评测。
+    remaining: 未做真机输入法、跨浏览器及真实登录验收。无依赖、提示词或数据库变更，未部署，回滚只涉及 Web。
+  layout_round_3: 用户确认第三轮布局优化。仅模板导航取消分页，支持分组折叠、独立滚动、搜索展开和清空恢复。顶部说明进入使用帮助，评测时仍显示发布规则。右侧收起 Schema 路径，输出结构按当前版本查看，版本历史使用时间线并保留分页。
+  layout_round_3_checks: 复跑下列命令，Vitest 4 项、ESLint、Prettier、全站 TypeScript、Vite、Ruff 及 Chrome 五种视口均退出 0。覆盖超过 10 个模板的分组、搜索和折叠恢复、帮助与输出结构弹窗、版本选择和草稿保护。前轮设置页类型错误此次未复现。仅离线构建与合成接口验证，无迁移或部署，回退 Web 即可。
+  iteration_3: 目录单行展示名称，编辑器标题和详情隐藏编号，悬停可查编号，保留编号检索。评测场景、待完成项和历史优先展示名称，未登记的历史场景回退编号。正文、JSON、日志和接口标识不变。
+  iteration_3_checks: 复跑下列 Vitest 4 项、ESLint、Prettier、Vite、Ruff 和 Chrome 五种视口均退出 0，覆盖名称、悬停标题、编号检索和评测提示。此轮 pnpm exec tsc --noEmit 两次退出 2，设置页 ServiceRuntimeConfig.tsx 第 274 行 TS2375，未改该并行工作。
+  scope: 模板目录按接入状态筛选、跨页计数、手机折叠、专注模式、正文计数与恢复原文后清除空修改。保留已有分页与草稿确认流程。
+  iteration_2: 版本标记展开历史，专注模式可选版本。编辑区 Ctrl/⌘+S 保存或定位修改说明，对比展示双侧行号。样本 JSON 预检可补齐缺失键，保存草稿保留输入，预览结果随版本隔离。收紧窄屏导航与评测表单，支持复制正文和编译消息。仅涉及 Web，无迁移，回滚前端即可。
+  verification:
+    - apps/web 下 pnpm exec vitest run src/pages/Prompt --maxWorkers=1 退出 0，4 项通过。
+    - apps/web 下 pnpm exec eslint src/pages/Prompt*.tsx、pnpm exec prettier --check src/pages/Prompt*.tsx、pnpm exec tsc --noEmit 和 pnpm exec vite build --outDir /private/tmp/finintel-prompts.bla4GY/dist 均退出 0，构建有大包提示。
+    - backend/.venv/bin/ruff check apps/web/scripts/test_prompts_browser.py 退出 0。PROMPTS_WEB_DIST=/private/tmp/finintel-prompts.bla4GY/dist backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py 退出 0，Chrome 合成接口 1440×900、1280×800、820×1024、390×844、320×700 验证目录、专注切换版本、快捷键保存、对比、缺失键补齐、模拟编译及评测、取消放弃修改、标签保护和横向溢出。
+  remaining: 未部署，未使用真实账号或模型。下一步为登录态页面复核，M3-01 真实验收门槛不变。
+scope: 已接入 AI 场景的模板目录、版本、审阅草稿、对比和离线编译预览。完整评测、发布及回滚由 M3-01 验收。
+verification:
+  targeted_python: 5_passed
+  temporary_pg17: 2_passed
+  targeted_web: 35_passed
+  browser: 1440x900_and_390x844_passed_synthetic_responses
+  design_contract: passed_isolated_source_view_dependency_and_acceptance_mapping
+  production_deployment: passed_api_web_7272a16_health_static_manifest_browser_login_required
+  production_gate: four_checks_empty_no_exempt_collector_and_other_services_unchanged
+  paid_calls: 0
+  deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero

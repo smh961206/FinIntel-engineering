@@ -1,0 +1,762 @@
+summary_hide_playback_time_20261226:
+  status: deployed_pending_live_acceptance
+  scope: 总结正文移除引用时间和播放按钮，保留底层引用、搜索、复制及时间轴与逐字稿定位。
+  evidence: apps/web 下 pnpm test LiveSummary LiveWorkbench LivePage 复跑 169 项通过，pnpm typecheck、相关 ESLint 和 Prettier 检查均退出 0。
+  deployment: f24a426c 已部署。Chrome 沙箱使用带 7 秒引用的合成视频，在 1440、390、320 宽度验证摘要、核心结论和专题无播放时间及按钮，时间轴点击定位到第 7 秒，逐字稿时间可点击。未用真实场次验收。发布和回退见 M3-01 replay_tabs_299。
+reading_controls_20261226:
+  status: deployed_pending_live_acceptance
+  scope: 三页签移除底部首尾按钮，已有总结移除顶部状态行。时间轴返回当前播放主题，保留搜索与播放时间。
+  evidence: apps/web 下 pnpm test GlossaryPage LiveWorkbench SummaryStatus LivePage LiveProcessing.partial 共 186 项通过，pnpm typecheck、改动前端文件 ESLint 和 Prettier 检查均退出 0。时间轴使用模拟媒体和布局，未验证真实录像。
+  deployment: 2026-12-26 16:38 仅更新 Web。f0506e5c 归档 pnpm build、快照回归及 publish.py publish 均退出 0。门禁前后均无保护或豁免对象，其他八个容器 ID 不变。Web 6a0b6dfe4653 healthy，重启 0，入口和 39 个 JS/CSS 文件逐字节一致。无迁移，复查门禁后可用 data/releases/reading-f0506e5c-20261226/rollback.json 仅恢复 Web 上一挂载。
+coverage_clock_301:
+  status: deployed_pending_live_acceptance
+  scope: 进度与冻结覆盖共用音轨核验，覆盖率保留原分母、真实样本和原始比例。缺少核验或真实缺口不豁免。见 M1-07 summary_clock_301。
+reading_299:
+  status: deployed_pending_live_acceptance
+  release_evidence: docs/development/M3-01/reading-release-299.md
+  scope: ADR-299，AT-005。时间轴和总结统一阅读、搜索、复制与预览文案，沿用 ADR-297 三页签搜索，保留引用和原话。结构化任务结果可查看原始版本。
+  verification:
+    - apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/{LivePage,PromptsPage,PromptReviewTasks,TasksPage,TaskTrace,TaskReference,summaryStages}.test.tsx --maxWorkers=2，19 个文件首版 418 项、补丁版 437 项通过，退出 0。jsdom 未模拟媒体加载。
+    - apps/web 下 pnpm exec tsc --noEmit、pnpm exec eslint 变更文件 --max-warnings 0、pnpm exec prettier --check 变更文件均退出 0。
+    - Playwright 使用保留沙箱的 Chrome 和本地合成场次，拦截外部请求。1360、390、320 像素下三页签搜索、高亮、Enter、Shift + Enter 和 Esc 通过。50 条合成样本下，阶段选择框与输入框等宽，分别为 578、324、254 像素，弹窗无横向溢出，退出 0。
+  remaining: 已部署并通过 ba43894a 历史场次只读快照验收。实际登录、播放、下一场直播和其他历史文案仍待复核。
+reading_and_handoff_297:
+  status: deployed_pending_live_acceptance
+  scope: ADR-297，M1-01 授权按钮、M1-03 文字接续、M1-04 三视图和 M1-07 自动总结请求。AT-005、AT-015 已定向部署 610fe216，随后以 dbfc2b66 更新 M1-04、M1-07 和 M3-01 总结评测与阅读交互，待实播验证。
+  changes: 事务通知按内容和阶段定向唤醒，按请求键接续并复用阶段冻结路由。整场进度与阅读统一等待原因，页签共享搜索导航、滚动操作、复制和真实引用定位。
+  evidence:
+    - "临时 PG17 合成供应商，bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，33 passed，6 条 SQLAlchemy 弃用警告。"
+    - "cfbe5619 加本次后端变更的独立快照，补充前序关联、请求输出和等待状态断言后，PYTEST_ADDOPTS 按 test_three_summary_tasks、test_summary_transition、test_transcript_final 筛选同一命令，退出 0，7 passed，26 deselected。"
+    - "独立快照 python -m pytest -q tests/test_{summary_handoff,analysis_progress_status,live_closeout_unit,live_maintenance,summary_profiles}.py 退出 0，41 passed。Ruff 检查本次变更和 mypy src/finintel 退出 0。"
+    - "apps/web 的 pnpm api:check、pnpm build、相关 ESLint 均退出 0。pnpm exec vitest run src/pages/live src/pages/LivePage.test.tsx src/components/AuthorizationActions.test.tsx src/App.test.tsx --maxWorkers=2 退出 0，329 passed。"
+    - "本地 Chrome 沙箱合成页，1360、390、320 像素三页签搜索、Enter、Esc、上下滚动按钮、检查连接加载宽度通过。媒体网络被拦截，未验证真实播放。"
+    - "2026-12-26 上海时间 14:33 至 14:35，data/releases/reading-297-20261226/release.py deploy api batch-worker-1 batch-worker-2 worker web 及 verify.py 均退出 0。逐服务前后录制检查无受保护对象，无豁免，Collector 容器 ID 未变。4 个后端各 279 份源码及 Web 37 份 JS/CSS 哈希一致，9 个服务健康。"
+    - "部署后只读复核，PT-010 发布修订 22，专题版 v1.3.0。无新总结任务，历史 unknown 1 笔未重发。当时追加的评测回放修复仅离线验证，独立快照 python -m pytest -q tests/test_{summary_handoff,summary_profiles,summary_stage_recovery,summary_stages,ai_prompts,prompt_governance,analysis_progress_status,live_closeout_unit,live_maintenance}.py 和 tests/test_{analysis_review,review_model}.py 分别 90 和 7 passed。ruff check 和 mypy src/finintel 通过。"
+    - "dbfc2b66 独立快照，python -m pytest -q tests/test_{analysis_review,review_model,ai_prompts,ai_strict_validation,analysis_progress_status,live_closeout_unit,live_maintenance,summary_handoff,summary_profiles,summary_stage_recovery,summary_stages,summary_review_input,transcript_summary_plan,summary_edition,task_stages,live_health,search_filters,final_transcript_input,analysis_round_policy,prompt_governance,task_context}.py --tb=short 退出 0，175 passed。Ruff 与 mypy src/finintel 均通过。"
+    - "临时 PG17 和合成供应商，bash scripts/test_m1_pipeline.sh --prompt-workspace 和 --summary-requests 均退出 0，分别 4 和 33 passed，后者 6 条 SQLAlchemy 弃用警告。覆盖分章分页、归并回放、各请求调用归属和阶段接续。"
+    - "apps/web 的 pnpm api:check、pnpm build、变更文件 ESLint 均退出 0。pnpm exec vitest run src/pages/live src/pages/LivePage.test.tsx src/components/AuthorizationActions.test.tsx src/components/ui/button.test.tsx src/pages/PromptsPage.test.tsx src/pages/PromptReviewTasks.test.tsx src/pages/summaryStages.test.tsx src/App.test.tsx --maxWorkers=2 退出 0，350 passed。构建有大资源提示，jsdom 不支持真实媒体加载。"
+    - "2026-12-26 上海时间 15:10:58 至 15:11:46，data/releases/review-297-dbfc2b66-20261226/release.py deploy api batch-worker-1 batch-worker-2 worker web 退出 0，包含 6ff3bb4c。各服务切换前后无受保护对象、无豁免，未替换 Collector、Scheduler、数据库或授权出口。无在途任务、授权扫码或费用预留。"
+    - "15:13 复查 verify.py、scripts/check_live_consistency.py --revision dbfc2b66 和 post.py 退出 0。9 个服务健康，4 个后端各 280 份 Python 源码及 Web 入口与 37 份 JS/CSS 一致。PT-010 修订 22 已发布，25 仍为草稿。上线后新增总结和评测任务均为 0，历史 unknown 1 笔未重发。"
+  remaining: 长场顺序接续吞吐、真实通知时延、真实模型质量和费用及跨端播放待验收。无数据库迁移。排空或隔离新请求链后方可回退旧规划器。
+backlog_recovery_20261221:
+  status: passed
+  evidence: [docs/adr/ADR-196.md]
+  result: 79 窗中 2 窗全空，77 窗匹配当前版本。时间轴第 93 版 108 条，含 9 个摘录，引用 389/389 个非空锚点。8 个缺口均保留，跨缺口 0 条。未执行第 5 项。
+stage_recovery_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-193.md]
+  result: 已结算的分析与发布失败按同一窗口生成本地摘录。验证失败回滚、未知费用保护和重建。已部署，Chrome 验证异常展示与任务回查。
+replay_e6733a43_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
+  result: 补回 46、114 两片，增量 27 条、最终 14 条，均覆盖 84 个非空锚点。
+audio_window_recovery_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-191.md]
+  result: 李大霄分段窗口 0～15 中 14 个当前摘要匹配、2 个全空，窗口 16 在播等邻文。窗口 14 无效断点已核对结算并单独补算成功。21:16:11 时间轴 31 条覆盖 59/60 个非空锚点，最新 29.838 秒待满窗。申明辉时间轴保留 82/84 个非空锚点，另两个与媒体缺口相交。 仅更新 Worker，未验收浏览器回放与下播总结。
+transcript_plain_copy:
+  status: mock_only
+  scope: ADR-155 逐字稿仅复制纯文字，取消时间戳与选区引用，保留回放定位及手动复制。未部署。
+  evidence:
+    - apps/web 下 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 首轮 124/128 通过，4 项页面异步加载断言失败或超时，单独复跑这 4 项及整场搜索复制用例 5/5 通过。
+    - backend/.venv/bin/python -u apps/web/scripts/test_live_lookup.py 退出 0，390 和 1440 宽度 Chrome 离线验证手动复制仅含原文且全文选中。
+    - apps/web 下 pnpm typecheck 和 5 个相关 TSX 文件 ESLint 均退出 0。
+timeline_actions_183:
+  status: mock_only
+  scope: ADR-183 时间轴取消搜索和逐字稿引用定位，保留主题及摘要复制、录像跳转与播放高亮。未部署。
+  evidence:
+    - apps/web 下 pnpm typecheck、四个相关 TSX 文件 ESLint 均退出 0。
+    - apps/web 下 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 最终退出 0，128 项通过。
+    - backend/.venv/bin/python -u apps/web/scripts/test_live_lookup.py 退出 0，离线 Chrome 合成回放覆盖 390 和 1440，空文稿覆盖 320 至 1440，手动分页和快照恢复覆盖 320、390 和 1440。
+alignment_180:
+  status: in_progress
+  scope: B 站 cf384e91 已验证 38 片、193 句，其中 186 句首估计、7 邻词定位。另取 17 句听辨 P95 约 0.8 秒。已部署 API 和 Web，新增外部费用 0。下一场实时增量待验。
+  evidence: [docs/development/M1-04-alignment.md]
+reading_alignment_228:
+  status: mock_only
+  scope: ADR-228。逐字稿段头去掉分片入口；片头、首句和同片后句优先定位可信发声锚点，无锚点保留真实分片起点且不倒退。
+  evidence:
+    - docs/adr/ADR-228.md
+    - apps/web/src/pages/live/transcriptGroups.test.ts
+    - apps/web/src/pages/live/LiveWorkbench.test.tsx
+    - backend/tests/test_speech_timing.py
+  checks: >-
+    apps/web 下 pnpm exec vitest run src/pages/live/transcriptGroups.test.ts
+    src/pages/live/LiveWorkbench.test.tsx src/pages/live/Playback.archiveHls.test.tsx
+    --maxWorkers=1 共 96 项通过；backend 下 pytest test_speech_timing、test_local_alignment、
+    test_transcription_recording、test_deepseek_asr 共 19 项及 OpenAPI 契约 6 项通过；
+    Ruff、mypy、ESLint、Prettier 和 Vite 构建通过。合成媒体断言扣除回放原点后的
+    video.currentTime 与段头、首句和同片后句所选发声锚点一致。
+  remaining: >-
+    未部署，未接入真实直播做新的听辨；时间轴、任务和处理进度仍按真实分片起点定位，
+    无可靠停顿锚点的句子不承诺精确句首。工作区全量 tsc 受并行未提交文件现有类型错误影响，
+    本次修改文件未出现在错误列表中；直播页整组 234 项中 1 项慢加载用例超过默认 1 秒查找窗口，
+    定向相关 96 项全部通过。无数据库迁移，回滚恢复 Web 与 API 对应文件。
+detail_task_status:
+  status: mock_only
+  scope: 详情页头移除全部 AI 提示。逐字稿与时间轴按 task_groups 展示任务状态和详情链接，实测超过 90 秒显示本场延迟。总结保留独立进度、缺失范围及任务入口。列表和录制诊断不变。
+  evidence:
+    - 在 apps/web 运行 node_modules/.bin/vitest run src/pages/live/{LiveWorkbench,RecordingNotice,SummaryStatus}.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1，首次新增用例定位错误已改用实际按钮角色，慢加载用例首次超时，整组重跑 182 项通过，退出 0。
+    - 在 backend 运行 .venv/bin/pytest -q tests/test_recording_read.py tests/test_openapi_contract.py，76 项通过，退出 0。Ruff、live_read.py mypy、运行契约样本校验、API 生成校验、tsc --noEmit、改动组件 ESLint 和 Prettier 检查退出 0。
+  remaining: 未实连 PostgreSQL、未部署、未验收登录后真实场次。无迁移，回滚前后端对应代码即可。
+timeline_player_seek:
+  status: mock_only
+  scope: 点击时间、标题或摘要定位主题起点并保留时间轴，独立按钮查看逐字稿引用。
+  evidence:
+    - 在 apps/web 运行 node_modules/.bin/vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1，退出 0，136 项通过。主题起点 1250 ms 与引用起点 1100 ms 分别验证。
+    - 在 apps/web 运行 node_modules/.bin/eslint src/pages/live/ReadingItems.tsx src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx，退出 0。
+    - 2026-12-21 测试环境以 48d9335 加 ReadingItems.tsx 隔离发布，同一 Vitest 命令 135 项通过，pnpm build 和 python3 data/releases/timeline-seek-AE5nq6/publish.py 均退出 0。三次保护检查均为零，无豁免，8 入口和 38 资源一致，七服务健康且实例与启动时间未变。回退先复查门禁及线上版本，再恢复发布目录 previous.html。
+  remaining: 已部署测试环境，浏览器真实录像跳转待验。
+live_cf384e91_20261221:
+  status: in_progress
+  scope: 分段覆盖 38 片，实测自动追加、主题回查与录像跳转。实时轴第 15 次发布失败。ADR-178 下播重建已实测补回末 12 片，时间轴第 15 版 11 个主题覆盖 38 片。修复后的直播中连续发布待新场验收。
+  evidence: [docs/development/M1-07.md]
+live_tail_177:
+  status: in_progress
+  scope: 连续同名尾主题去重与收束，逐字稿静默补读与跨页跟随，Web 135 项通过。
+  evidence: [docs/adr/ADR-177.md, docs/development/M1-07.md]
+  deployment: 7ae15d0 已发布，正式库单场 3 元含预留 0.5 元，实播待验收。
+incremental_replay_20261221:
+  status: mock_only
+  scope: 显式 PT-003 样本可由直播维护扫描器创建首窗、后续增量和修订任务，使用冻结基线、原始引用、校对和实体输入，比对录制代次，重扫沿用任务幂等键。
+  evidence: [backend/src/finintel/timeline/trigger.py, backend/tests/integration/test_timeline_trigger.py, docs/development/M1-07.md]
+  remaining: 尚未启用真实供应商和无样本自动生成，待验证实时延迟、断线恢复和录像跳转。
+creator_live_ai_173:
+  status: mock_only
+  scope: 语义分段使用博主有效配置和连续启用时间，保持场次和关场处理独立。
+  evidence: [docs/adr/ADR-173.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py]
+  checks: 2026-12-21 后端专项 85 项、OpenAPI 6 项、Web 43 项、临时 PG17 与 HTTP Mock 复测 16 项通过。沙箱 Chrome 四种宽度合成响应验证继承、独立配置和恢复继承，均退出 0。
+  remaining: 未部署、未访问真实平台或付费模型，正式上线前核对历史授权与未决费用。两次联调前实际目标四类录制保护对象均为空，未使用豁免。
+account_live_ai_170:
+  superseded_by: creator_live_ai_173
+  status: mock_only
+  scope: 逐账号控制语义分段，按同场校对开关协调处理及关场收尾。
+  evidence: [docs/adr/ADR-170.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/test_live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/CreatorsPage.test.tsx]
+  checks: 83 项后端测试、37 项博主管理测试、临时 PG17 HTTP Mock 7 项通过。身份核对和预留审计增量在空门禁下完整复测通过，历史失败及修复详见验证记录。
+  remaining: 真实授权联调和跨日多场稳定性。未部署或启用。
+next_live_text_169:
+  status: mock_only
+  evidence: [docs/adr/ADR-169.md, docs/development/M1-03/next-live-text.md, backend/tests/integration/test_real_correction_pipeline.py, backend/tests/test_live_reading_schedule.py]
+  checks: 2026-12-21，72 项单测及临时 PG17 的 6 项 HTTP Mock 和合成测试通过，七片转写、七片校对、在播及尾窗各一次。两次重建 Worker，未部署。
+  limits: PT-025/026 另两项提示词评测发布 HTTP 409 未通过。真实平台、付费、跨进程故障、浏览器与常态多场均未验收。
+live_pipeline_168:
+  status: mock_only
+  scope: PT-026 在同场校对开启时等待目标及邻文，按已检查的文字快照建任务，独立分段及关场尾窗保留。
+  evidence: [docs/adr/ADR-168.md, backend/src/finintel/live_maintenance.py, backend/src/finintel/transcription/real_correction.py, backend/src/finintel/transcription/reading_layout_jobs.py, backend/tests/test_live_reading_schedule.py]
+  checks: 2026-12-21 在 backend 以 .venv/bin/ruff format --check、ruff check、mypy 检查上述四个 Python 文件，退出 0。定向 .venv/bin/python -m pytest -q tests/test_{live_reading_schedule,reading_layout,live_maintenance,real_correction,deepseek_asr,correction_inputs}.py --tb=short 共 47 项通过，退出 0。无密钥临时目录运行 scripts/validate_final_design.py 退出 0，59 项任务无环、195 项验收映射、168 项 ADR。另核对 M1-07 无 M2/M3 或 POC-08 传递依赖，M3-04 仍依赖音画与核验。
+  limits: 只读门禁发现李大霄抖音活动会话、监控、录制及租约，无豁免。未启动共享 Docker 联调、未部署或付费。待隔离 PG17、同场连续处理与实际浏览器验证。常态跨场自动授权与额度尚未实现，AT-004/005 未整体通过。
+post_live_presentation_156:
+  status: not_started
+  scope: 用户确认下播覆盖率置于录制诊断，整场标准总结置于直播详情总结页签；移动端按直播信息、录像、页签、正文、AI问答顺序排列，并提供完整报告跳转。
+  requirement_documents: [docs/adr/ADR-156.md, docs/design/ui-ux.md, docs/product/PRD.md]
+  checks: 独立无密钥工作区的 validate_final_design.py 退出 0（56 项任务、195 项验收/POC ID、156 项 ADR，依赖无环）；文档 diff 检查及 ADR 链接、YAML 状态和原验收依赖核对通过。
+  remaining: 前端和读取契约尚未开发，覆盖率及报告状态、版本、缺口和引用回查待联调；AT-005、UI-005、UI-030 与原依赖保留。本轮仅设计文档。
+transcript_semantic_sentences:
+  status: mock_only
+  scope: >-
+    ADR-155，用户批准独立 PT-026 Flash 语义分段、完整句子阅读和点击高亮；随后明确继续使用现有 ASR，只采用真实分片级时间定位。
+    句子可跨相邻分片，允许同一分片多句；显示和复制时间使用播放器回放原点，跳转使用第一源分片会话时间。保留句子与原分片映射、搜索、引用和播放跟随。
+    六片目标窗口加前后邻文，模型仅选择已登记 Unicode 断点，校验无未知/重复/乱序断点和缺口连续性。派生布局独立不可变版本，读接口验证冻结窗口及当前文字版本；失效时仍显示原文字和临时句子。独立真实场次预算与调用次数配置默认关闭，未经授权不发付费请求。
+  evidence: [docs/adr/ADR-155.md, backend/src/finintel/transcription/reading_layout.py, backend/src/finintel/transcription/reading_layout_jobs.py, backend/src/finintel/live_documents.py, backend/src/finintel/live_maintenance.py, backend/src/finintel/entrypoints/worker.py, prompts/tasks/pt-026.md, schemas/ai/transcript-reading-boundaries.schema.json, openapi.yaml, apps/web/src/pages/live/transcriptGroups.ts, apps/web/src/pages/live/ReadingItems.tsx, apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingTools.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, backend/tests/test_reading_layout.py, backend/tests/integration/test_reading_layout_pipeline.py]
+  checks: >-
+    先后定向 Web 203 项通过，最终 pnpm test LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=1 两文件 130 项通过，最终 TypeScript 与 Vite 构建通过。
+    Chrome 沙箱合成媒体在 390、1440 像素通过搜索、跳转、点击高亮及手动阅读五秒恢复跟随，320 至 1440 像素五种宽度通过空稿与媒体回归；
+    最终构建在 320、390、1440 像素的六项跨页引用定位、停止查找及快照恢复场景通过。独立临时 PG17 Fake 与本地 HTTP Mock Flash 两项通过，语义分段/原有 ASR 与校对定向检查 27 项通过；
+    AI 契约 34 Schema、26 模板、14 工具通过，OpenAPI 官方验证、TS 类型生成、Ruff、变更模块 mypy 通过。
+  integration_gate: 临时数据库测试前实际部署四类保护对象查询为空，复测未发现非豁免对象；仅创建并清理独立临时内存卷容器，未修改已运行服务。
+  deployment: >-
+    2026-12-21 北京时间 01:47，按用户授权部署提交 4cf3c52 至 finintel-demo。独立 Git archive Web 构建通过，旧 API 镜像缺少 HTTPX，复用已核验锁定 wheel 无网络构建 finintel-transcript-api:4cf3c52 后 API 与 Worker 无网络导入和 AI 契约校验通过。仅独立重建 API、Worker、Web，其他四个服务实例及启动时间不变。部署各步骤前后四类录制保护对象均为空，未使用本人豁免。七个服务健康，正式 HTTP 健康接口 200，20 项首页和 JS/CSS 文件摘要一致；实际 API 句子契约、Worker PT-026 资源及数据库提示词登记均通过。Worker 启动后的 DeepSeek 新增账本及语义分段任务均为 0。发布目录 data/releases/transcript-4cf3c52 保留前后服务信息和增量挂载配置。
+  limits: 真实 ASR 只提供分片时长，不声称句级精确定位；未付费调用 Flash 验证语义质量，真实试用待明确场次与预算授权。实际已发布服务健康，真实录像页面复验待完成；无数据库迁移、Collector 或媒体变更。
+  rollback: 关闭独立语义分段试用并回退 Web/读取/Worker 增量，既有 ASR、校对、派生版本及账本保留。
+transcript_paragraph_length:
+  status: mock_only
+  scope: >-
+    2026-12-21 用户确认阅读段长约束。优先保留既有 AI 语义段落，参考 3～6 句、120～240 字；超过 350 个 Unicode 字符或首末真实 ASR 分片跨度超过 120 秒时仅在完整句子边界拆段。
+    超长段优先在接近理想长度的句子边界排版，剩余段符合上限后保留语义结束位置。单句自身超限时独立显示，原文、句子标识、时间锚点、AI 派生版本和提示词不变。
+  evidence: [apps/web/src/pages/live/transcriptGroups.ts, apps/web/src/pages/live/transcriptGroups.test.ts, docs/adr/ADR-155.md, docs/design/ui-ux.md]
+  checks: >-
+    pnpm test transcriptGroups.test.ts LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=1 三文件 134 项通过；最终新增上限等值断言后定向三项通过，包含同片多句、350 字与 120 秒限值、AI 合理段落保留、超限完整句及跨片时间映射。
+    独立发布基线快照 TypeScript 和 Vite 构建通过，变更 TS ESLint 与 Prettier 通过。
+  deployment: >-
+    2026-12-21 北京时间 02:12，将提交 2389176 的交互与段长控制合并发布到 finintel-demo。独立提交快照 pnpm build 及定向 134 项通过。四类保护对象部署前后均为空，未使用本人豁免。仅以 Compose 独立更新 Web 只读静态资源挂载，发布过程中并行任务另行更新 API，复核其发布目录为 external-services-asr-compat-20261221；本轮 Collector、Scheduler、DB、auth-egress 及当时 Worker 实例未改变。七服务健康，正式 HTTP 健康接口 200，22 项首页与 JS/CSS 文件摘要一致。发布目录 data/releases/transcript-refined-2389176 保留前后状态与挂载配置。
+  limits: 已发布 Web 阅读排版增量，未重新调用 AI 或修改正式文稿，无 API 和数据库迁移；真实录像页面复验待完成。
+  rollback: 回退 transcriptGroups 阅读分组增量即可，保留全部来源数据与 AI 版本。
+transcript_reading_refinement:
+  status: mock_only
+  scope: >-
+    2026-12-21 用户确认优化四项阅读交互。实际播放或明确选择的完整句子浅蓝高亮、所属段落采用更淡蓝底及边框，搜索命中仅用深浅橙色表示；
+    自动跟随优先把当前句起点保持在正文上三分之一，手动阅读优先及五秒恢复规则保留。主动搜索期间暂停跟随，上下匹配只移动正文，点击完整句才定位录像。
+    段头仍显示第一句实际源分片起点，悬停句子显示首末来源分片真实时间范围及精度，播放器使用相同回放原点。搜索期间保留复制命中句、分页和跨页引用能力。
+  evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingItems.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+  checks: >-
+    pnpm test LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=1 两文件 131 项通过；独立发布基线快照复测 130 项通过，原有直播记录服务端搜索测试一次超时，单独复跑该项通过。
+    独立快照 TypeScript 和 Vite 构建、变更 TS ESLint/Prettier、浏览器脚本 Ruff 均通过。Chrome 沙箱合成媒体 390、1440 像素双尺寸播放/搜索/复制/五秒跟随通过，320、390、1440 像素六项跨页引用定位与快照恢复通过。
+  deployment: 与 transcript_paragraph_length 合并提交 2389176 并独立更新 Web，正式发布证据见相邻条目。
+  limits: 本轮 Web 增量已部署，未访问真实平台或录像、未新增数据库迁移和 AI 调用。真实回放页面复验待完成。
+  rollback: 回退本轮 Web 阅读组件及配套 UI 规范，无迁移。
+transcript_playback_follow:
+  status: mock_only
+  scope: >-
+    2026-12-21 用户要求播放器进度与逐字稿双向定位、手动滚动优先及恢复跟随。播放和暂停定位均按真实 ASR 起止区间更新高亮；
+    当前小段可见时保留位置，离开视野时只滚动逐字稿正文。手动滚动、触摸、键盘浏览重置 5 秒静默计时，
+    高亮离开视野时显示返回当前播放位置，点击或计时结束恢复跟随；返回只移动文字。点击小段继承原播放、暂停及静音状态。
+    搜索与引用选择独立于实际播放高亮；超出已加载转写范围时沿用分页，缺口不猜测文字位置。
+  evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingItems.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+  checks: pnpm test src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 五文件 195 项通过，pnpm typecheck、变更 TypeScript 文件 ESLint、Prettier、pnpm build --outDir /private/tmp/finintel-follow-build 和浏览器脚本 Ruff check 退出 0。390、1440 像素 Chrome 沙箱合成媒体测得手动阅读优先、返回按钮及五秒恢复跟随通过；完整 test_live_lookup.py 退出 0，另五个空稿和媒体场景及六个跨页查找、停止、恢复场景通过。
+  limits: 未访问真实平台、真实录像或移动真机，未部署。播放定位使用已有分片精度；缺失逐字稿不生成替代文字。无数据库、API 或采集变更。
+  rollback: 独立回退 Web 播放器、逐字稿跟随逻辑和 UI 规范，无迁移。
+transcript_paragraph_find:
+  status: mock_only
+  scope: >-
+    2026-12-21 按用户两张参考图调整逐字稿。阅读正文连续接排非空 ASR 小段，大段头仅显示第一小段起点和通用说话人标签。
+    暂复用最多 4 段、90 秒、240 字及 1.5 秒停顿阈值，遇跨 P、跳号、重叠及已知缺口另起大段。点击小段按真实起点定位录像，
+    蓝色小段高亮及更浅的大段选中样式联动；空字符串及纯空白小段隐藏。全文内搜索保留大段、非命中文本及缺口，
+    每处字面匹配独立计数，当前深橙色、其他浅橙色，搜索框内上一处/下一处与取消按钮，保留分页、暂停、重试及阅读位置恢复。
+  evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingItems.tsx, apps/web/src/pages/live/transcriptGroups.ts, apps/web/src/pages/live/TranscriptSearch.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+  checks: pnpm test --maxWorkers=1 全量 22 文件 355 项通过，最终修改后 pnpm test LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=2 两文件 126 项通过；pnpm build --outDir /private/tmp/finintel-transcript-final-build、变更 TypeScript 文件 ESLint 及 Prettier 均退出 0。390、1440 像素 Chrome 沙箱合成媒体测试通过点击定位、高亮、全文搜索、复制与清空搜索，另五种宽度空稿和媒体回归通过；修复引用定位留白后，以最终构建复测 320、390、1440 像素的六个跨页查找、停止与快照恢复场景通过。Python 浏览器脚本 Ruff check 退出 0。
+  limits: 现有 ASR DTO 无说话人身份字段；分组仅为阅读排版。未访问真实平台或真实媒体，未部署。无数据库、接口或录制修改。
+  rollback: 回退本次 Web 阅读组件、测试及 UI 规范即可；无迁移。
+playback_pip_continuous:
+  status: mock_only
+  scope: >-
+    2026-12-19 用户要求详情页与原生小窗复用同一播放器逻辑，并让直播和回放正常跨片时不换源。
+    直播继续以单个 video 承载滚动 HLS，清单标记 EVENT；归档由 API 将连续可播的正式 MKV
+    按需临时转封装为只读 VOD HLS，各正式录像以不连续点由同一 MSE 接续。真实断流、停录和
+    缺失不补假画面，仍在缺口停止。单段、不支持 HLS 或连续流失败时回退原分段播放。
+  evidence:
+    - docs/adr/ADR-105.md
+    - docs/development/M1-02/playback.md
+    - backend/src/finintel/recording/playback.py
+    - backend/src/finintel/recording/live_hls.py
+    - backend/tests/test_archive_hls.py
+    - backend/tests/integration/test_playback.py
+    - apps/web/src/pages/live/Playback.tsx
+    - apps/web/src/pages/live/MediaVideo.tsx
+    - apps/web/src/pages/live/Playback.archiveHls.test.tsx
+    - apps/web/scripts/check_local_playback.py
+    - openapi.yaml
+    - apps/web/src/api/schema.ts
+  checks: >-
+    Web 全量 Vitest 20 文件 275 项通过，TypeScript、ESLint、Prettier、生成契约与构建通过。
+    后端回放清单、前缀、OpenAPI 与读取测试 89 项通过，Ruff、格式及 mypy 通过。
+    临时 PG17 正式回放集成以真实 FFmpeg 转封装两段正式 MKV，ffprobe 识别 TS 双轨，
+    鉴权、摘要、断流冲突与读取保护释放通过。Chrome 独立沙箱使用 100 秒合成录像在
+    1440、390 像素跨 60064 毫秒片界，同一 video 对象和同一 MSE src 不变，实际加载两个 TS；
+    真实断流停播、回看、跳过、恢复前 1 毫秒无画面及定位通过。
+  limits: >-
+    仅在合成媒体和沙箱 Chrome 验证，未在系统原生画中画浮窗人工长时间观察，
+    未验证真实平台长场次、直播自然结束切换或移动真机。站内人工定位仍会重建媒体源。
+  deployment: >-
+    2026-12-19T10:02:37Z 首次门禁因李大霄（抖音）在途直播及两条查询到的 B 站监控而阻止，
+    未更新服务。后续确认财经导师大将之风、UID:519049565 的 B 站游标属于已归档账号，
+    界面不显示且轮询已停止，是 M1-01 已修复的残留状态，不属于仍在监控的对象。
+    10:31:39Z 复查仍有李大霄的 LIVE/ACTIVE 会话与 LIVE 监控，不满足豁免；
+    用户随后明确要求重新部署，授权本次更新。发布目录 pip-continuous-ed67caf：
+    API 从原快照复制后仅覆盖提交 ed67caf 的 playback.py 与 live_hls.py，容器内哈希与工作树一致；
+    只重建 API，新 ID 3d3c4163e8a0，健康。Collector、DB、Worker、Scheduler、Web、授权出口的
+    ID、启动时间、重启次数和健康状态均未变化，未豁免或停录任何对象。静态 Web 先复制全部新资源
+    再原子替换入口，入口 SHA-256 f2bc0b304d4d，本机与局域网入口及新资源均 200，匿名归档接口 401。
+    最终发布构建用临时 PG17 与 Chrome 在 1440、390 像素再次通过跨 60064 毫秒片界、断流和恢复验收。
+  release: >-
+    data/releases/pip-continuous-ed67caf。回退静态入口使用 previous-index.html，旧资源保留；
+    API 回退恢复 monitorcheck-3awCpc/api-final-src 配置并重建 API。无数据库迁移。
+  rollback: >-
+    无数据库迁移或原始媒体改写。回退前端播放器、生成类型及两条归档 HLS API 即可；
+    保留原录像、缺口、时间轴和采集进程。
+overview_live_layout:
+  status: mock_only
+  scope: 用户要求总览正在直播与历史时间流参照实时直播页统一样式。两区沿用同一面板标题、表头、场次整行链接和响应式网格，正在直播由横向卡片改为列表，历史记录在单一面板内按日期分组，复用平台筛选、加载、空状态及局部失败提示。只有监控确认而尚无会话的行标注暂无场次并跳转实时直播，既有去重、搜索、筛选及分页语义保留。
+  evidence: [apps/web/src/pages/OverviewPage.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/components/PanelHeader.tsx, apps/web/scripts/test_overview.py, docs/design/ui-ux.md]
+  checks: 定向 Vitest 首轮 76 项通过、1 项既有逐字稿加载等待失败，单独复跑通过。pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。Chrome 独立沙箱在 320、390、768、1440 像素的有记录及空状态共 8 个场景通过，核对总览两区和实时直播的行类名及网格一致、候场链接、日期分组、状态、搜索和平台筛选，桌面截图确认两区使用统一表格样式。
+  deployment: 本机 8080 入口与新 dist 一致。无 API、数据库迁移或服务重启，未访问真实平台。
+  rollback: 回退 Web 总览及共享直播记录布局即可。
+reading_toolbar_removal:
+  status: mock_only
+  scope: 用户要求移除直播详情阅读面板右上角的阅读设置、全文导出及专注阅读三个入口，保留页签、搜索、选文复制和既有字号行距偏好。
+  evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingTools.tsx, apps/web/src/pages/live/useReading.ts, apps/web/src/pages/live/Playback.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+  checks: pnpm build、定向 ESLint、Prettier 与浏览器脚本 Ruff 退出 0。定向 Vitest 两文件首轮 99 项通过、1 项加载等待失败；单独复跑该项退出 0。Chrome 独立沙箱合成媒体在 390、1440 像素确认三个入口移除、已保存的字号、搜索、选文和引用复制及回放交互，另含桌面空内容场景，退出 0。
+  deployment: 本机 8080 入口与新 dist 一致。未访问真实平台，无 API、数据库迁移或服务重启。
+  rollback: 回退 Web 阅读组件及相应测试即可。
+full_height_reading_panel:
+  status: mock_only
+  scope: 用户要求直播详情左侧阅读面板铺满双栏工作区高度，空内容时也与工作区底部对齐。页签及工具栏固定，逐字稿与时间轴正文各自滚动并阻止滚动传播到外层页面。
+  evidence: [apps/web/src/components/AppShell.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+  checks: 首轮定向 Vitest（LiveWorkbench、LivePage、App）123 项通过。Chrome 发现窄屏播放器吸顶距离回归，随后将等高布局限定在实际双栏工作区宽度。修正后 pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。独立沙箱 Chrome 合成录像在 1120、1440 像素验证空内容边框顶部和底部对齐、页签切换高度稳定；1440 像素验证长逐字稿滚动时边框、页签及外层滚动位置不动；320、390 像素及桌面既有播放、搜索和引用交互通过。
+  deployment: 本机 8080 入口与构建产物一致。无 API 或数据库变更，未访问真实平台，未单独复验真实场次。
+  rollback: 回退直播详情和工作台布局即可。无迁移。
+overview_release_42545eb:
+  scope: >-
+    2026-12-18，本机 8080 前端静态发布。总览展示确认开播的账号、按北京时间分组的直播记录、搜索及平台筛选，
+    与直播目录共用场次查询。包含此前尚未发布的直播详情阅读、播放及页头调整。
+  checks: >-
+    独立快照执行 pnpm build、pnpm lint、pnpm test --maxWorkers=2，均退出 0，16 个测试文件、198 项通过。
+    首次快照中 6 项旧总览断言失败，重新纳入工作区同步更新的测试后通过，Git 提交树与验证快照一致。
+  deployment: >-
+    先复制新资源，再原子替换 apps/web/dist/index.html。发布目录 /private/tmp/finintel-workspace-release.AcIHKG
+    下 check_release.py initial、staged、after 均退出 0。/、/live、/tasks、/creators、直播详情入口、
+    index-CH6iH1gu.js、index-A9r0ffFQ.css、hls-CYX9ichZ.js 返回 200，内容与构建一致；旧入口资源仍可访问。
+    七项服务均健康，容器标识、启动时间和重启次数一致。无服务重启、接口变更或数据库迁移。
+  rollback: 原子恢复 /private/tmp/finintel-workspace-release.AcIHKG/previous-index.html 到 apps/web/dist/index.html。
+  limits: >-
+    本次业务回归为 mock_only，未验证真实平台、移动真机或发布后浏览器交互。已有相同 HLS JS 的旧调试映射保留。
+    下一步可离线验证总览窄屏、场次更新及断线恢复。
+quiet_realtime_status:
+  status: mock_only
+  scope: >-
+    2026-12-18，UI-030 连接反馈调整。移除直播列表、详情的页面级重连说明和自动弹层，
+    统一在全局底栏显示实时更新状态。短暂重连保持中性样式，持续 8 秒提示「更新暂缓」，
+    点击后查看说明及最后事件时间。恢复后撤去提示，保留已加载内容和原阅读位置。
+  evidence:
+    - apps/web/src/components/RealtimeStatus.tsx
+    - apps/web/src/components/RealtimeStatus.test.tsx
+    - apps/web/src/components/AppShell.tsx
+    - apps/web/src/pages/LivePage.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - apps/web/src/sse/labels.ts
+    - apps/web/scripts/test_live_lookup.py
+    - docs/design/ui-ux.md
+  checks: >-
+    apps/web 下 pnpm test RealtimeStatus.test.tsx LivePage.test.tsx --maxWorkers=2 通过 29 项，
+    pnpm test --maxWorkers=2 通过 199 项，pnpm lint、
+    pnpm build --outDir /private/tmp/finintel-connection.e8wPzt/build 退出 0。
+    backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+    及同方式执行 ../apps/web/scripts/test_overview.py /private/tmp/finintel-connection.e8wPzt/build 均退出 0。
+    共 13 个直播详情与 8 个总览沙箱浏览器场景，合成数据验证连续异常、点击说明、缺口、回放与各屏宽。
+  limits: >-
+    未部署此修订，未做真实平台、断网或手机真机验收。连接反馈只读现有 SSE 状态，无 API、任务执行或迁移变更。
+    回退本次前端即可，下一步本机发布后复验实际连接状态。
+overview_platform_marks:
+  status: mock_only
+  scope: 2026-12-18，总览正在直播卡片与时间流的 B站、抖音标识调整为 16 像素和 4 像素圆角，与博主名保持紧凑间距。
+  evidence:
+    - apps/web/src/pages/OverviewPage.tsx
+    - apps/web/scripts/test_overview.py
+    - docs/design/ui-ux.md
+  checks: >-
+    apps/web 下 pnpm exec prettier --write src/pages/OverviewPage.tsx、
+    pnpm exec eslint src/pages/OverviewPage.tsx --max-warnings 0、
+    pnpm build --outDir /private/tmp/finintel-overview-logo.VN5Tma/build 和 pnpm test --maxWorkers=2 退出 0，
+    198 项通过。Ruff check 与 format --check 通过。
+    backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_overview.py
+    /private/tmp/finintel-overview-logo.VN5Tma/build 退出 0，8 个沙箱 Chrome 场景覆盖 320 至 1440 像素，
+    并断言两个区域的平台图标宽高为 16 像素。
+  limits: 未部署此修订，未做真机验收。无 API 或迁移变更，回退前端即可。下一步发布后确认用户实际视觉体验。
+overview_mobile_aligned:
+  status: mock_only
+  scope: >-
+    2026-12-18，M1-04 的 UI-005 延伸及 M0-05 的 UI-001。用户确认 Web 总览与移动端首页组织一致，
+    目前仅呈现支持真实读取的直播、时间流及其搜索筛选。简报、每日播报、推荐及消息中心未接入时隐藏。
+    直播卡片只显示确认开播的账号，链接有效场次，横向滑动。时间流按发现时间和北京时间分组，
+    支持分页加载及按已加载内容搜索，避免活跃场次重复出现。复用直播记录查询和录制状态样式。
+  evidence:
+    - apps/web/src/pages/OverviewPage.tsx
+    - apps/web/src/pages/useLiveSessions.ts
+    - apps/web/src/pages/LivePage.tsx
+    - apps/web/src/pages/live/RecordingNotice.tsx
+    - apps/web/src/App.test.tsx
+    - apps/web/src/components/PageHeader.test.tsx
+    - apps/web/scripts/test_overview.py
+    - docs/design/ui-ux.md
+    - docs/product/mobile.md
+  checks: >-
+    apps/web 下 pnpm exec prettier --check（变更 TS/TSX）、pnpm lint、
+    pnpm build --outDir /private/tmp/finintel-overview.IddAkL/final、pnpm test --maxWorkers=2 退出 0，
+    共 16 个测试文件、198 项通过。backend 下 uv run --offline --frozen --extra browser --isolated
+    python -u ../apps/web/scripts/test_overview.py /private/tmp/finintel-overview.IddAkL/final 退出 0，
+    320、390、768、1440 像素共 8 个沙箱 Chrome 场景通过，全部接口拦截并检查实际布局、搜索和筛选。
+    同一 uv 命令运行 ../apps/web/scripts/test_live_lookup.py 退出 0，13 个直播详情回归场景通过。
+    test_overview.py Ruff check 和 format 通过。
+  limits: >-
+    42545eb 主版本已有本机静态部署记录。后续录制简要提示、搜索细节及这批验证记录为本次本地修订，
+    尚未再次发布。暂无全文搜索、推荐、简报、音频播报和消息中心集成。真实平台和手机真机未参与本次验收。
+    下一步待 M2-05 和 MOB-M2 等完成后接入统一情报信息流，播报和推荐仍遵循 MOB-M8 依赖。
+    无数据库迁移或新增 API，回滚前端即可。构建仍有现有包大小提示。
+live_header:
+  status: mock_only
+  scope: >-
+    2026-12-18，M1-04 UI-005。按用户确认移除独立状态栏，合并平台与会话标签。
+    开播或发现时间、结束时间、录制状态与时长并入页头，保留异常、手停和估算说明。
+    AI 仅显示处理中、部分完成和失败，未结束且实测延迟超过 PRD 的 90 秒目标上限才提示。
+  evidence:
+    - apps/web/src/components/DetailPageHeader.tsx
+    - apps/web/src/pages/LivePage.tsx
+    - apps/web/src/pages/live/RecordingNotice.tsx
+    - apps/web/src/pages/live/SessionInfo.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - apps/web/src/pages/live/RecordingNotice.test.tsx
+    - docs/design/ui-ux.md
+  checks: >-
+    apps/web 下 pnpm exec prettier --check（上述 TSX）、pnpm lint、pnpm test --maxWorkers=2
+    和 pnpm build --outDir /private/tmp/finintel-header.Dvx3uW/verified 退出 0，199 项通过。
+    backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+    退出 0，13 个沙箱 Chrome 场景通过。最后微调极窄屏换行后复跑变更组件 ESLint、构建、全量单测，
+    同一 uv 命令运行 /private/tmp/finintel-header.Dvx3uW/review.py 退出 0，
+    以合成场次检查 320、390、768、1280、1440 像素下的录制、手停、已结束和重连异常页头。
+  limits: >-
+    未部署，未连接真实平台或手机。后端 lag_ms 缺失时隐藏。构建仍有包体积提示，jsdom 不实现媒体 load。
+    无迁移，回退本次前端变更即可。下一步可在本机部署后复验页头和录制提示。
+live_detail_reading_and_playback:
+  status: mock_only
+  scope: >-
+    2026-12-18，UI-005、UI-030。按场次精简页头和指标，复制完整编号，连接异常连续 8 秒才展开底栏说明。
+    详情按内容汇总已登记的转写、校对和时间轴任务，区分等待、处理、失败、部分完成和暂无内容。
+    支持吸顶、快捷键、浏览器本地进度与偏好、主题悬停、画中画和窄屏倍速。
+    阅读区增加专注模式、字号、行距、时间轴搜索、选文复制与引用、两种文稿的 Markdown 和 TXT 全文导出。
+  evidence:
+    - backend/src/finintel/live_read.py
+    - backend/tests/test_recording_read.py
+    - apps/web/src/api/live.ts
+    - apps/web/src/components/AppShell.tsx
+    - apps/web/src/components/CopyValue.tsx
+    - apps/web/src/components/DetailPageHeader.tsx
+    - apps/web/src/pages/LivePage.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - apps/web/src/pages/live/SessionInfo.tsx
+    - apps/web/src/pages/live/Playback.tsx
+    - apps/web/src/pages/live/PlaybackRail.tsx
+    - apps/web/src/pages/live/preferences.ts
+    - apps/web/src/pages/live/LiveWorkbench.tsx
+    - apps/web/src/pages/live/LiveWorkbench.test.tsx
+    - apps/web/src/pages/live/ReadingItems.tsx
+    - apps/web/src/pages/live/ReadingTools.tsx
+    - apps/web/src/pages/live/useReading.ts
+    - apps/web/src/pages/live/readingExport.ts
+    - apps/web/scripts/test_live_lookup.py
+    - docs/design/ui-ux.md
+    - docs/development/M1-parallel.md
+  checks: >-
+    apps/web 下变更文件 pnpm exec prettier --check、pnpm lint、
+    pnpm build --outDir /private/tmp/finintel-detail.xCzoWp/final、pnpm test --maxWorkers=2 均退出 0，
+    16 个文件 197 项通过。backend 下 .venv/bin/python -m pytest -q tests/test_recording_read.py
+    退出 0，21 项通过。变更 Python 文件 Ruff check、format --check 及后端两文件 mypy 退出 0。
+    backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+    退出 0，Chrome 沙箱内合成录像与请求拦截，13 个场景覆盖 320 至 1440 像素、吸顶、主题悬停、
+    窄屏倍速、阅读设置、专注模式、时间轴搜索及下载、手动复制编号、断线提示、缺口与跨页定位。
+  limits: >-
+    未部署。数据库为模拟行和 PostgreSQL 查询编译，未连真实平台、数据库、付费模型或手机。
+    画中画仅测试模拟接口，卸载媒体元素、换片或跳转时可能退出。AI 状态仅代表整场已登记任务。
+    jsdom 缺少媒体 load，Vite 包体积与 Starlette 测试客户端弃用提示仍存在。
+    无迁移，回退前后端代码即可，浏览器本机偏好不影响录制。下一步可用临时 PG 验证实际任务组合和查询耗时。
+transcript_search_and_copy:
+  status: mock_only
+  scope: >-
+    2026-12-18，UI-005、UI-030 局部交互。按用户要求补齐整场逐字稿搜索、连续短段共用段头和带时间戳复制。
+    搜索复用已有分页，支持暂停、继续、失败重试和重复游标保护。修订插入更早命中时保留当前选择，
+    清空后回到原文上下文。仅按时间和分片信息分组，不识别说话人。复制支持当前原文或附上每段起点，
+    触屏从更多入口选择，剪贴板拒绝时可手动复制。
+  evidence:
+    - apps/web/src/pages/LivePage.tsx
+    - apps/web/src/pages/live/LiveWorkbench.tsx
+    - apps/web/src/pages/live/TranscriptSearch.tsx
+    - apps/web/src/pages/live/transcriptGroups.ts
+    - apps/web/src/pages/live/ReadingItems.tsx
+    - apps/web/src/components/CopyValue.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - apps/web/src/pages/live/LiveWorkbench.test.tsx
+    - apps/web/scripts/test_live_lookup.py
+    - docs/design/ui-ux.md
+  checks: >-
+    apps/web 下 pnpm test LivePage.test.tsx LiveWorkbench.test.tsx --maxWorkers=2 通过 64 项，
+    pnpm test --maxWorkers=2 全部 190 项通过。pnpm exec prettier --check（上述 TS 和 TSX）、
+    pnpm lint、pnpm build --outDir /private/tmp/finintel-fulltext.BOOFKB/build 以及脚本的 Ruff check、
+    format --check 均退出 0。jsdom 不实现媒体 load，构建仍提示部分包超过 500 kB。
+    backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+    退出 0。沙箱 Chrome 拦截全部业务请求，使用合成录像，13 个场景覆盖跨页搜索、返回原文、手动复制、
+    播放跟随、空状态与断线恢复。同一 uv 命令执行 /private/tmp/finintel-fulltext.BOOFKB/preview.py
+    退出 0，已检查 320、390、1440 像素下的连续段排版、搜索和触屏复制选项。
+  limits: >-
+    搜索按现有逐字稿分片匹配，长场次首次查全需逐页读取，未加载完时批量复制仅覆盖已加载内容。
+    未部署、未连接真实平台或测试移动真机。无接口、采集或数据库变更，可独立回退前端。
+    下一步可离线压测超长场次搜索完成后清空筛选的渲染耗时。
+workbench_release_7532b04:
+  deployment: >-
+    2026-12-18 本机 8080 更新静态前端，含 f95ea5b 录制提醒、01f7008 播放器精简、f11701b 阅读区精简和
+    7532b04 逐字稿与时间轴交互。保留旧资源，先验证新资源再原子替换 apps/web/dist/index.html。
+    发布前后七个服务均健康，容器标识、启动时间和重启次数不变。无服务重启、接口变动或数据库迁移。
+  checks: >-
+    从提交 7532b04 独立导出 apps/web、scripts/m101_handoff_client.ts 和 docs/development/M1-01/handoff.generated.d.ts。
+    复用本地依赖，在导出的 apps/web 下执行 pnpm build、pnpm lint、pnpm test --maxWorkers=2 均退出 0，183 项测试通过。
+    发布目录 /private/tmp/finintel-7532b04-release.TGSkdt 下 check_release.py initial、staged、after 均退出 0。
+    /healthz、/live、直播详情入口、index-BTpVTjlB.js、index-Du6Nxrrg.css 与 hls-CYX9ichZ.js 均返回 200，
+    页面和资源与发布构建逐字节一致，旧入口引用的 JS 和 CSS 仍可访问。
+  deployed_checks: >-
+    backend 下 uv run --offline --frozen --extra browser --isolated python -u
+    /private/tmp/finintel-7532b04-release.TGSkdt/apps/web/scripts/check_release_ui.py 退出 0。
+    沙箱 Chrome 从 8080 读取已发布页面和资源，拦截业务请求并使用合成录像。13 个场景通过，
+    覆盖 320、390、768、1120、1440 像素空状态、切换、播放跟随、时间跳转、缺口、跨页引用和快照恢复。
+  rollback: 将 /private/tmp/finintel-7532b04-release.TGSkdt/previous-index.html 原子恢复到 apps/web/dist/index.html。
+  limits: 业务验证仍为 mock_only，未连接真实平台或测试移动真机。下一步可离线验证跨页搜索和迟到修订。
+reading_tabs_and_playback:
+  status: mock_only
+  scope: >-
+    2026-12-18，UI-005、UI-030 局部交互。时间轴与逐字稿采用文字页签，默认读稿。
+    主题起点定位录像，正文定位引用。逐字稿按段搜索、显示命中并支持复制。
+    播放高亮使用真实区间，回放只滚动阅读区，手动阅读后等显式定位再恢复。
+    分别展示无稿、无主题、尚未生成和无搜索结果，保留加载、失败及缺口提示。
+  evidence:
+    - apps/web/src/pages/live/LiveWorkbench.tsx
+    - apps/web/src/pages/live/ReadingItems.tsx
+    - apps/web/src/pages/live/Playback.tsx
+    - apps/web/src/pages/LivePage.tsx
+    - apps/web/src/components/CopyValue.tsx
+    - apps/web/src/pages/CreatorPlatform.tsx
+    - apps/web/src/pages/CreatorBinding.tsx
+    - apps/web/src/pages/live/LiveWorkbench.test.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - apps/web/scripts/test_live_lookup.py
+    - docs/design/ui-ux.md
+  checks: >-
+    apps/web 下 pnpm test LivePage.test.tsx LiveWorkbench.test.tsx --maxWorkers=2 通过 57 项，
+    pnpm test --maxWorkers=2 全部 183 项通过。pnpm lint、pnpm exec prettier --check（上述 TSX）、
+    pnpm build --outDir /private/tmp/finintel-reader.aKLtuZ/build、浏览器脚本的 Ruff check 及 format --check 均退出 0。
+    jsdom 不实现媒体 load，构建仍提示部分包超过 500 kB。
+    backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+    退出 0。沙箱 Chrome 使用拦截响应和合成录像，13 个场景覆盖跨片播放、手动阅读与重新定位、空状态、键盘、
+    引用、缺口和快照恢复。同一 uv 命令运行 /private/tmp/finintel-reader.aKLtuZ/preview.py 退出 0，
+    检查 320、390、1440 像素下的长文、搜索和空状态，未见横向溢出。
+  limits: >-
+    仅搜索及复制已加载文字。未识别说话人，未提供编辑和删除。已随 7532b04 发布，未连接真实平台或移动真机，
+    无接口或数据库迁移，前端可独立回退。下一步可离线验证跨页搜索及迟到修订下的阅读位置。
+compact_reading_header:
+  status: mock_only
+  scope: >-
+    2026-12-18，UI-005、UI-030 局部交互。阅读区去掉回看和跟随提示、返回按钮、段数、主题数与缺口计数，
+    删除 GapJump.tsx。保留正文缺口、搜索匹配、读屏新增段数及播放器返回直播。普通阅读滚到底部恢复文字跟随。
+  evidence:
+    - apps/web/src/pages/live/LiveWorkbench.tsx
+    - apps/web/src/pages/live/InlineGaps.tsx
+    - apps/web/src/pages/live/LiveWorkbench.test.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - apps/web/scripts/test_live_lookup.py
+    - docs/design/ui-ux.md
+  checks: >-
+    apps/web 下 pnpm test LivePage.test.tsx LiveWorkbench.test.tsx --maxWorkers=2 通过 53 项，
+    pnpm test --maxWorkers=2 全部 179 项通过。pnpm lint、pnpm exec prettier --check（上述 TSX）、
+    pnpm build --outDir /private/tmp/finintel-reading.Ylp944/build 及浏览器脚本的 Ruff check、format --check 退出 0。
+    jsdom 不实现媒体 load，构建仍有包体积提示。backend 下 uv run --offline --frozen --extra browser --isolated
+    python -u ../apps/web/scripts/test_live_lookup.py 退出 0。沙箱 Chrome 使用拦截响应和合成录像验证切换页签、
+    阅读位置、断线恢复、跨页查找和缺口回放。相同 uv 命令执行 /private/tmp/finintel-reading.Ylp944/check.py
+    退出 0，320、390、1440 三种宽度下页签与搜索框间距均为 12 像素。
+  limits: 已随 7532b04 发布，未连接真实平台或移动真机。无接口或数据库变更，可独立回退前端。下一步可离线验证多页搜索期间的迟到修订。
+compact_playback_controls:
+  status: mock_only
+  scope: >-
+    2026-12-18，界面规范 7.2、ADR-073。按用户要求移除播放器下方的标题和统计区，删除 PlaybackSummary.tsx。
+    录像缺口明细移入控制栏，保留精确定位、手动恢复与键盘焦点。正常播放不在画面下方预留空行。
+  evidence:
+    - apps/web/src/pages/live/Playback.tsx
+    - apps/web/src/pages/live/LiveWorkbench.test.tsx
+    - apps/web/scripts/test_live_lookup.py
+    - docs/design/ui-ux.md
+  historical_evidence:
+    - 01f700880823efc3b80e4aa33198a24f7014ec04:apps/web/src/pages/live/PlaybackGaps.tsx
+  checks: >-
+    apps/web 下 pnpm test LiveWorkbench.test.tsx 29 项、pnpm test --maxWorkers=2 全部 179 项通过。
+    pnpm lint、pnpm exec prettier --check（上述 TSX）、pnpm build --outDir /private/tmp/finintel-player.LGyOKr/build
+    和浏览器脚本的 Ruff check、format --check 均退出 0。jsdom 不实现媒体 load，构建有包体积提示。
+    backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+    退出 0。沙箱 Chrome 拦截请求，以合成 MP4 在 320、390、768、1120、1440 宽度检查无摘要空行、
+    缺口开合及定位，另回归跨片、断流恢复、跨页查找、快照恢复和迟到响应。
+  limits: 已随 7532b04 发布，未接入真实平台或移动真机。无接口、录制或数据库变更，可回退前端提交。下一步可离线验证后台补登缺口时已打开的明细更新。
+live_recording_hints:
+  status: mock_only
+  scope: >-
+    2026-12-18，ADR-066、071、072，界面规范 7.2。列表与详情将提醒合入录制栏，区分异常、手停、封存和恢复。
+    统一停录原因、重连计数、估算进度和监控异常的悬停、焦点及触控说明。手停确认后避免重复停录入口。
+  evidence:
+    - apps/web/src/pages/live/LiveHint.tsx
+    - apps/web/src/pages/live/RecordingNotice.tsx
+    - apps/web/src/pages/live/SessionInfo.tsx
+    - apps/web/src/pages/LiveMonitors.tsx
+    - apps/web/src/pages/LivePage.tsx
+    - apps/web/src/pages/live/RecordingNotice.test.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - docs/design/ui-ux.md
+  checks: >-
+    apps/web 下 pnpm test --maxWorkers=2 全部 179 项通过，pnpm lint、pnpm exec prettier --check（上述 TSX）、
+    pnpm build --outDir /private/tmp/finintel-live-hints.B0VaYV/build 均退出 0。jsdom 不实现媒体 load，构建仍有包体积提示。
+    backend 下 uv run --offline --frozen --extra browser --isolated python /private/tmp/finintel-live-hints.B0VaYV/check.py
+    退出 0。沙箱 Chrome 拦截请求，模拟 7 种状态，在 320、390、560、768、1040、1440 宽度检查提示完整可见、
+    指标不换行、卡片高度不随展开变化、整行跳转和监控提示，含深色、键盘及模拟触控。临时脚本与截图仅本机留存。
+    同一 uv 命令执行 ../apps/web/scripts/test_live_lookup.py 退出 0，合成媒体回归跨片、缺口定位、阅读位置与快照恢复。
+  limits: 已随 7532b04 发布，未接入真实平台、未测移动真机。无接口、采集或数据库变更，可独立回退前端。下一步可离线验证 SSE 断线后录制状态和提示的恢复。
+reading_and_playback_summary:
+  status: mock_only
+  scope: 2026-12-18，UI-005、UI-030 局部交互。阅读区页签键盘切换、居中空状态、清空搜索后保留焦点、收紧问答占位、回放时长分列和录像缺口明细定位。
+  evidence:
+    - apps/web/src/pages/live/LiveWorkbench.tsx
+    - apps/web/src/pages/live/Playback.tsx
+    - apps/web/src/pages/live/PlaybackRail.tsx
+    - apps/web/src/pages/live/LiveWorkbench.test.tsx
+    - apps/web/scripts/test_live_lookup.py
+    - docs/design/ui-ux.md
+  historical_evidence:
+    - 16cf6d96b41d5d7b37fcd9c36a52550ba155617e:apps/web/src/pages/live/PlaybackSummary.tsx
+  checks: >-
+    e9cae26 叠加上述前端源码和测试的独立快照，在 apps/web 执行 pnpm test --maxWorkers=1 通过 169 项，
+    pnpm build --outDir /private/tmp/finintel-workbench.UMiwXg/isolated、pnpm lint、pnpm exec prettier --check（上述 TSX）均退出 0。
+    uv run --project backend --offline --isolated --frozen --extra browser python -u apps/web/scripts/test_live_lookup.py
+    及脚本 Ruff 检查与格式检查均退出 0。沙箱 Chrome 使用拦截响应及合成 MP4，320、390、768、1120、1440 宽度下
+    验证空稿、键盘切换、时长不折行、展开明细保留视频节点、选择缺口后准确停播及聚焦进度条。另回归跨片续播、手动恢复、跨页定位和快照重建。
+  deployment: >-
+    2026-12-18 本机 8080 发布 16cf6d9。独立导出暂存树 9bd9869b95458e47011d7254cc0d6cbf87e1b2ed，与提交树一致。
+    在快照 apps/web 下 pnpm build、pnpm lint、pnpm test --maxWorkers=1 均退出 0，169 项通过。
+    保留旧资源并原子切换入口，/live、index-DkH4drJB.js、index-vuJxJUy8.css、hls-CYX9ichZ.js 均返回 200 且与快照构建逐字节一致。
+    /healthz 返回 200，发布前后七个容器均健康，容器 ID、启动时间及重启次数不变。
+  deployed_checks: >-
+    临时目录 /private/tmp/finintel-m104-deploy.ybi5IW 下 check_release.py after、apps/web/scripts/check_release_ui.py 退出 0。
+    Chrome 从 8080 加载已部署页面和静态资源，业务响应由本地拦截，使用合成录像复验五档宽度的空稿、页签、时长与缺口定位，
+    另验证跨片、断流恢复、文字定位、跨页查找、快照重建和迟到响应。
+  rollback: 保留旧资源，可将 /private/tmp/finintel-m104-deploy.ybi5IW/previous-index.html 原子恢复到 apps/web/dist/index.html。无数据库迁移。
+  limits: 未连接真实平台，未验收真实直播或真机。未改接口和录制逻辑。后续可继续离线验证 SSE 断线时新增缺口的展示。
+workbench_release_2d84a86:
+  deployment: 2026-12-18 本机 8080 仅原子替换前端入口。/live、index-BcTVLLmY.js、hls-CYX9ichZ.js 和 index-BrmaOH7M.css 均返回 200 且与构建逐字节一致。七个主服务健康。
+  checks: >-
+    隔离快照 pnpm test --maxWorkers=2 通过 168 项，补齐快照中跨目录 handoff 客户端与生成类型后 pnpm build、pnpm lint 退出 0。
+    两份变更的浏览器验收脚本 Ruff 检查通过。发布前端源码与 2d84a86 一致。
+  real_archive: >-
+    部署后沙箱 Chrome 只读复验本机已停录场次 cfe67174，78 段有效录像合计 01:15:09，两处录制暂停估算共 00:08:21，总长 01:23:30。
+    390 和 1440 宽度页签切换与空白问答区正常，无横向溢出。自动跨过 60066 ms 分片边界，
+    在 1080599 和 4712875 ms 停播，主动跳过后分别从 1467976 和 4826768 ms 恢复解码播放。验收会话退出 200。
+  simulated_live: >-
+    使用已部署静态资源与本地合成 HLS，1280、390、320 宽度验证刷新重新请求清单、回放刷新返回直播、悬停提示与缺口恢复。
+    1440、1120、768、390、320 宽度模拟数据验证切换标签保留视频节点与阅读位置。未验证真实平台直播刷新。
+  evidence: /private/tmp/finintel-live-release.WdfRSo 下 assets.py、real.py、refresh-return.cjs 和 layout.cjs 均退出 0，临时脚本仅本机留存。
+  rollback: 无数据库迁移。将 /private/tmp/finintel-live-release.WdfRSo/previous-index.html 原子恢复为 apps/web/dist/index.html，旧入口引用 index-B6xxwPx8.js 和 index-BpwI3Miy.css。
+live_stream_reload:
+  status: mock_only
+  evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx]
+  checks: >-
+    pnpm test LiveWorkbench.test.tsx 通过 28 项，pnpm build 与变更组件 ESLint 退出 0。
+    沙箱 Chrome 合成 HLS 在 1280、390、320 宽度验证点击刷新后重新请求清单、恢复播放、
+    拖动回看后点击刷新重新请求清单并返回直播，退出 0。未连接平台，未改变采集或数据库。
+result_layout:
+  status: mock_only
+  scope: ADR-073，左栏逐字稿与时间轴切换，右上保留播放器，右下空白预留 AI 问答。窄屏播放器优先。
+  evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/scripts/test_live_lookup.py]
+  checks: >-
+    apps/web 下 pnpm test --maxWorkers=1 通过 167 项，pnpm build（临时输出目录）、
+    LiveWorkbench.tsx 的 ESLint 和 Prettier、浏览器脚本 Ruff 检查均退出 0。
+    python apps/web/scripts/test_live_lookup.py 退出 0，沙箱 Chrome 离线验证 390 和 1440 宽度的布局顺序、
+    播放器节点复用、阅读位置保持、跨片和缺口恢复，另含 320 宽度跨页定位及迟到响应检查。
+    仅使用拦截响应和合成媒体，未接真实平台或问答服务。无接口与数据库变更，可回滚前端布局。
+workspace_fill:
+  status: mock_only
+  scope: UI-005、M1-04。修复直播详情活动出口未继承工作区高度，桌面双栏阅读卡片从播放器顶部延伸至工作区底部，正文在卡片内滚动，窄屏保持自然高度。
+  evidence: [apps/web/src/components/AppShell.tsx, apps/web/src/App.test.tsx, docs/design/ui-ux.md]
+  checks: >-
+    apps/web 下 pnpm exec vitest run --maxWorkers=1 通过 20 个文件 276 项，pnpm build 与变更 TSX 的 ESLint、Prettier 退出 0。
+    Chrome 使用已构建静态资源和合成离线响应，在 1036、1120、1280、1440 宽度及 900、1116 高度验证阅读卡片底边与工作区底部误差为 0；
+    80 段逐字稿时正文 scrollHeight 为 3352 像素，在可见高度 551 至 767 像素的阅读区内滚动，卡片与页签位置不变，工作区不滚动。
+    872、1000、1024、1035 宽度保持单栏自然高度。未连接真实平台、无迁移；可回滚前端高度类。
+  deployment: 2026-12-19 19:33 从提交 8296af6 的当前 Web 源码执行 pnpm build 到 data/releases/workspacefill-x7qVlN/web-dist，复制新资源并原子替换 apps/web/dist/index.html。构建、服务入口和实际 8080 响应摘要均为 7afce088a39240c323f5296adfa52b78ab2a8df32d8011285703173a9fd9c097；主 JS、CSS、LivePage 与 HLS 资源均返回 200。Web 继续由 dbb68e1e0009 容器直接读取原挂载目录，无需重启；发布前保护门禁为 protected_nonexempt=0、exempt=0、total=0。旧入口保存在 workspacefill-x7qVlN/previous-index.html，旧哈希资源保留。
+continuous_playback:
+  status: mock_only
+  scope: ADR-073，单窗口整场时钟、相邻片预载续播、缺口悬停与画面内恢复、拖动回看及末端返回直播。
+  evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/PlaybackRail.tsx, apps/web/src/pages/live/MediaVideo.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/check_local_playback.py]
+  checks: >-
+    pnpm test --maxWorkers=1 通过 166 项。pnpm build、播放器 ESLint、Prettier 和浏览器脚本 Ruff 退出 0。
+    隔离后端 bash scripts/test_m1_pipeline.sh --local-playback 使用 98 秒合成 MP4 与本地构建，
+    临时 PG17 和沙箱 Chrome 在 1440、390 像素下跨过 60023 ms，75023 ms 停止，85023 ms 恢复，退出 0。
+    本地模拟 HLS EVENT 在 1280、390、320 像素下拖回、缺口悬停和跳过、End 与返回直播按钮验证通过。
+  limits: 未接入真实平台直播，未验收真机或网络抖动下的跨片延迟。前端变更无需迁移，可回退静态入口。
+playback_duration_summary:
+  status: passed
+  real_playback: >-
+    2026-12-18 本机 8080 已停录场次 cfe67174，uv run --project backend --offline --isolated --frozen --extra browser python -u /private/tmp/finintel-real-duration.JlPXC7/verify.py 退出 0。
+    临时脚本复用 check_deployed_playback.py 登录，校验全部 78 个视频区间及两处 CAPTURE_PAUSE 首尾相接。
+    实录 4509297 ms，按本机时钟估算暂停 [1080599,1467976) 和 [4712875,4826768) ms 合计 501270 ms，时间轴终点 5010567 ms。
+    Chrome 390 和 1440 宽度时长及片段数一致，无横向溢出。桌面两处缺口均按边界停播，末端前 1 ms 仍无播放器，跳过后均解码播放，退出会话 HTTP 200。
+    限于本场时长与缺口交互，未逐帧解码全场，未验证自然断流。
+  scope: ADR-071，录制时长悬停说明估算上限和已确认进度。回放分别统计有效录像、已闭合缺口及不可用区间，保留会话时间轴。
+  evidence: [apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx]
+  checks: >-
+    apps/web 下 pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/LiveWorkbench.test.tsx 独立提交快照 45 项、并行播放器工作区 47 项通过，
+    pnpm exec eslint src/pages/{live/{Playback,SessionInfo,LiveWorkbench.test},LivePage.test}.tsx 与 pnpm build 均退出 0。
+    模拟两处缺口合计 00:08:21，有效录像 01:15:09，时间轴总长 01:23:30。无迁移，回退前端即可。
+  deployment: 本机 8080 已提供并行播放器构建 index-CIoyuE0p.js，HTML、JS、CSS 与 dist 逐字节相同。通过本地源映射核对 RecordingClock 和 PlaybackSummary 与独立提交内容一致，保留现有播放器。
+live_detail_header:
+  ai_icon: 「AI 处理」改用 Sparkles 星光图标。SessionInfo.tsx ESLint 与 LivePage.test.tsx 已结束场次省略延迟定向测试退出 0（1 项通过，20 项未运行）。
+  title_check: >-
+    博主名、平台标识和场次短 ID 替换固定标题，时间留在下方。pnpm exec vitest run src/pages/LivePage.test.tsx
+    19 项通过，改动文件 ESLint、pnpm build 和 Chrome 离线布局检查均退出 0，1360、390、320px 无横向溢出。
+  status: mock_only
+  scope: 直播详情复用博主档案页头，合并头像、平台、场次和时间，独立展示五项指标。保留停录与删除确认。
+  evidence: [apps/web/src/components/DetailPageHeader.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/LivePage.test.tsx]
+  checks: >-
+    pnpm build、改动文件 ESLint 与 Prettier、pnpm test --maxWorkers=1（151 项）均退出 0。
+    沙箱 Chrome 模拟进行中和已结束场次，320、390、768、1440 像素下无横向溢出，长名称不遮挡操作。
+  limits: 未连接真实直播。无接口或数据库变更，可单独回退前端。
+live_clock:
+  status: mock_only
+  scope: ADR-071，滚动录制进度、重连暂停、时间轴未生成与真正错误分离。
+  checks:
+    - bash scripts/test_m1_pipeline.sh 退出 0，临时 PG17 合成录制回归 76 项通过。
+    - pytest -q tests/test_openapi_contract.py tests/test_recording_read.py 退出 0，19 项通过。Ruff、mypy、运行契约和 OpenAPI 校验通过。
+    - pnpm api:check、lint、build 退出 0。pnpm test --maxWorkers=1 首轮慢加载用例超时，未改代码复跑 143 项通过。
+    - 本地 Chrome 模拟接口 390 和 1440 像素宽度秒表推进，未生成时间轴无错误，退出 0。
+  rollback: 无迁移。仅恢复 API 和静态入口，保持采集容器运行。
+  next: 本场实际封存后的最终时长核对。
+review_copy:
+  status: mock_only
+  scope: UI-005 回看时隐藏零计数，按是否还有分页及场次结束时间区分三个返回按钮文案，保留原跟随与计数逻辑。
+  evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+  checks: apps/web 下 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx 通过 37 项，pnpm exec tsc --noEmit 和三份 TSX 的 Prettier 检查均退出 0。
+  next: 窄屏跨页回看已随双栏工作区离线复验。
+live_inline_gaps:
+  status: mock_only
+  scope: UI-005、M1-04，播放器管理录像缺口，逐字稿和主题时间轴双栏按时间插入已知缺口，空稿及结束状态精简。
+  checks:
+    - pnpm build、pnpm lint、pnpm test --maxWorkers=1 退出 0，16 个文件 160 项通过。
+    - 后端目录 Ruff 检查三个回放脚本退出 0。沙箱 Chrome 运行 test_live_lookup.py 退出 0，合成视频跨片、暂停、跳过、跨页定位、快照与回看恢复通过。
+    - 模拟 502.964 秒录像缺口，1440、390、320 宽度悬停、毫秒定位、缺口聚焦均通过，无页面横向溢出。
+  rollback: 仅恢复前端入口，无数据库迁移，无采集服务变更。
+  next: 真实设备触控与长场次回放仍待验收。
+session_identity:
+  status: mock_only
+  scope: 界面规范 7.2。直播记录和直播详情与监控列表统一使用 36 像素圆头像和名称旁的 16 像素平台 Logo。场次读取博主档案名和原账号，关闭监控后仍可搜索。停用、解绑、无授权或图片加载失败显示首字。博主变更后刷新列表和详情。
+  evidence: [openapi.yaml, tests/contracts/api-examples.json, backend/src/finintel/live_read.py, backend/tests/integration/test_live_pipeline.py, apps/web/src/api/schema.ts, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/sse/queryBridge.ts, apps/web/src/sse/events.test.ts, docs/design/ui-ux.md]
+  checks: backend/.venv/bin/python scripts/validate_runtime_contracts.py 校验 47 项，pytest -q tests/test_openapi_contract.py 通过 6 项，bash scripts/test_m1_pipeline.sh 临时 PG17 通过 75 项。apps/web 下 pnpm test 通过 136 项，pnpm api:check、pnpm build、变更文件 ESLint、Prettier、Ruff 和 mypy 均退出 0。主包有体积警告。node /private/tmp/finintel-avatar.tpi0X2/check.cjs 退出 0，Chrome 模拟 API 和头像，320、390、820、1280、1440 像素检查图标位置、长名、换绑回退和列表进入详情。
+  deployment: 本机 8080 已部署 f5903c3。隔离快照 pnpm build、pnpm test 退出 0，136 项通过。API 仅切换至 data/releases/f5903c3/backend/src 只读挂载，容器源码哈希一致，session 返回 200，七服务健康，采集容器启动时间未变。/live、index-xbf6tn-t.js、index-DiVMq5qr.css 与快照构建逐字节一致。node /private/tmp/finintel-avatar.tpi0X2/deployed.cjs 退出 0，使用已部署静态资源和模拟 API 验证五种宽度。
+  rollback: 无数据库迁移。前端恢复 /private/tmp/finintel-avatar.tpi0X2/previous.html 至 apps/web/dist/index.html。API 沿用原配置，去掉 data/releases/f5903c3/api.yaml 覆盖后仅重建 api，恢复 169c577 只读挂载。
+  next: 可继续离线检查多场次分页期间博主改名的刷新行为。真实平台头像和直播回看待授权验收。
+live_player:
+  status: mock_only
+  scope: ADR-073，本地直播跟随、拖动回看、录像缺口停止及时间轴缺口分轨展示。
+  checks:
+    - PYTEST_ADDOPTS="-k playback" bash scripts/test_m1_pipeline.sh 退出 0，临时 PG17、合成媒体 2 项通过。
+    - pytest tests/test_openapi_contract.py 退出 0，6 项通过。许可策略检查通过。
+    - pnpm build、api:check、lint、test --maxWorkers=1 退出 0，合并 8c2db05 后离线 Web 测试 151 项通过。
+    - Chrome 沙箱合成 HLS 和 MP4，1440 与 390 宽度下切换、回拖、断流停住并返回直播，横向溢出均为零。
+  remaining: 真机 Safari、长时间直播与弱网连续性未验收，不改变采集和平台访问权限。
+module_retry:
+  status: mock_only
+  scope: 直播会话、逐字稿、时间轴、录像索引、播放、监控与记录的局部错误和独立重试。
+  checks:
+    - pnpm build、pnpm lint、pnpm test --maxWorkers=1 退出 0，16 个测试文件 153 项通过。首次断网测试按已有自动退避周期调整等待时间后复跑通过。
+    - 沙箱 Chrome 模拟接口 1440、390、320 像素无横向溢出，刷新失败保留会话，重试成功清除提示。
+  rollback: 只回滚静态入口，无数据库迁移。未在真实直播中注入网络故障。
+live_navigation_playback:
+  status: mock_only
+  scope: 实时直播双栏、监控折叠、按博主和平台筛选场次、分页去重与重试、返回原行、独立回放和缺口标识、逐字稿键盘定位。UI-005、UI-030 离线回归。未改变采集、授权或停录语义。
+  evidence: [apps/web/src/components/PanelHeader.tsx, apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, docs/design/ui-ux.md]
+  checks: apps/web 下 pnpm test 134 项通过，pnpm build、变更文件 ESLint 和 Prettier 退出 0。主包有体积警告。backend 下 uv run --offline --isolated --frozen --extra browser python ../apps/web/scripts/test_live_lookup.py 退出 0，合成录像、触屏、跨页定位及断线恢复等 8 个场景通过。node /private/tmp/finintel-next-live.n7C7sA/check.cjs 退出 0，模拟 API，Chrome 320、390、820、1280、1440 像素检查场次筛选、焦点恢复、逐字稿搜索、键盘定位和面板切换。
+  deployment: 本机 8080 已部署 ece0c24。隔离快照 pnpm build、pnpm test 退出 0，134 项通过。/live、index-Cke4uBUq.js、index-DqQl12dT.css 与测试产物逐字节一致。node /private/tmp/finintel-next-live.n7C7sA/deployed.cjs 退出 0，使用实际静态资源和模拟 API，五种宽度均通过。
+  next: 真实直播回看仍待授权验收。无数据库迁移。保留旧资源，回退时恢复 /private/tmp/finintel-next-live.n7C7sA/previous.html 至 apps/web/dist/index.html。
+live_detail_ui:
+  status: mock_only
+  scope: 实时直播监控展开、直播记录筛选及搜索、直播详情标题与标签、返回保留条件、失效链接及窄屏工作区切换。无 API 或数据库变更。
+  evidence: [apps/web/src/pages/LivePage.tsx, apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/components/navigation.tsx, apps/web/src/components/DetailNotFound.tsx, docs/design/ui-ux.md]
+  checks: apps/web 下 c2f78db 合并本次前端改动后 pnpm build 与 pnpm test 退出 0，128 项通过，变更文件 ESLint、Prettier 通过。de586d8 加本次前端改动的隔离快照 pnpm build 和 pnpm test LivePage LiveWorkbench App.test.tsx DetailNotFound 退出 0，49 项通过。node /private/tmp/finintel-live.aJ07kL/check.cjs 退出 0，模拟 API，Chrome 320、390、820、1440 像素验证搜索、详情、返回、窄屏切换及横向溢出。
+  deployment: 本机 8080 已部署 fbda43b。提交快照 pnpm build 退出 0，HTML、index-Bpx8diID.js、index-qF47vfJ7.css 与测试构建和实际响应逐字节一致。node /private/tmp/finintel-live.aJ07kL/deployed.cjs 退出 0，模拟 API 验证四种宽度的直播详情标签、页头、搜索、返回和窄屏工作区切换。
+  next: 真实直播待验证。无迁移，保留旧资源，回滚可恢复 /private/tmp/finintel-live.aJ07kL/previous.html 至 apps/web/dist/index.html。
+missing_review_row:
+  status: mock_only
+  scope: UI-005、UI-006。快照移除首个可见回看分片时提示，保留回看模式，不以同时间其他行代替。桌面和两种模拟触摸视口验证二次快照与返回操作。
+  evidence: docs/development/M1-parallel.md
+review_position:
+  status: mock_only
+  scope: UI-005、UI-006。模拟断线续接与 SSE 快照重建，跨页回看时保持首个可见逐字稿分片的面板内位置。桌面与两种模拟触摸视口已验证。
+  evidence: docs/development/M1-parallel.md
+scope: 工作台、离线 PT-003 编译与样本回放、六种操作归约、增量版本和多锚点读取
+recovery: 冻结校对和实体引用、迟到缺口回填、SSE 断线续接与缺口重建组件测试、已冻结样本匹配后幂等触发局部修订、跨窗口重编译与新版本补齐历史实体摘要、下播覆盖率与离线部分报告版本发布、合成场次自动调度和迟到修订、部分报告按版本建立离线文本索引并核对原始引用、当前摘录命中回溯至音频分片、独立返回合成音频可用性与录像映射状态、工作台按主题引用顺序定位已加载文字并保留回看位置、按需跨页查找及停止后迟到结果隔离、沙箱 Chrome 桌面合成回归验证跨页定位和停止后不抢位置、同摘要人工稿保护与窄屏触摸定位回归

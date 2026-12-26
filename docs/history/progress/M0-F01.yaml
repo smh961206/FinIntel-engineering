@@ -1,0 +1,6 @@
+scope: 工具故障注入使用模拟适配器和预算服务，不含真实付费请求。ADR-043 已获用户复核。
+checks:
+  - {command: 'COMPOSE_PROJECT_NAME=finintel-f01-fjpkvwcs FININTEL_M006_PORT=56591 COMPOSE_PULL_POLICY=never bash scripts/test_m0_06.sh', exit_code: 0, passed: 12, scope: 临时源码副本及独立 PG17，含中断恢复 1 项和 AI 集成 11 项，重复对账返回同一账目且仅一行}
+  - {command: "cd backend && .venv/bin/python -m pytest -q -m 'not integration'", exit_code: 0, passed: 92, deselected: 39}
+  - {command: "cd backend && .venv/bin/ruff check src tests", exit_code: 0}
+  - {command: "cd backend && .venv/bin/mypy src tests/test_paid_tool_failures.py tests/test_session_api.py tests/integration/test_ai_runtime_integration.py", exit_code: 0}

@@ -8,17 +8,12 @@
 
 `result_manifest.workflows.summary-v1` 中 `steps` 按画像、层级、序号保存摘要、验证后输出和运行编号；`inflight` 记录待核对步骤。失败后仅恢复已确认安全的请求。任务详情从检查点计数；费用按请求从账本读取。详述在发布事务内复核授权、覆盖与报告基线，写入报告、引用及索引。任务终态与事件沿用原事务。
 
-状态：ARCH-01～84 已确认（V1.0 定稿）、全部 POC 保留。本文与
-`config/runtime/queues.yaml`、`task-states.yaml`、`config/workflows/dags.yaml` 配套，
-优先遵守已确认 PRD/数据库/AI 不变量；不是完整产品运行时。Procrastinate 3.12.0 已由
-ADR-002 收敛为正式执行器，M0-02 已落地数据库扩展与 DDL 修复；M0-04 已实现并验证
-Task/Attempt、Worker、Scheduler/Recovery 骨架与本地故障注入，72 小时、linux/amd64、
-正式部署入口及后续业务 Handler 仍保留门槛。
+[ADR-002](../adr/ADR-002.md) 已选定 Procrastinate 3.12.0。M0-04 已验证 Task、Attempt、调度、恢复与本地故障注入。当前实现见[运行时](../../backend/src/finintel/runtime/)、[调度入口](scheduling.md)与[部署拓扑](deployment.md)。[机器工作流](../../config/workflows/dags.yaml)同时包含规划节点，登记队列不代表已接入业务处理器。各阶段的实测范围和门槛以[任务记录](../development/progress.yaml)为准。
 
 ## 1. 职责与部署
 
-- API 接收命令、查询/返回任务状态；Collector 管理浏览器授权、平台监听与录制进程；Scheduler 管理 occurrence、依赖释放、outbox、恢复扫描；Worker 执行有限时长业务阶段。FFmpeg 长直播不占用普通队列槽位。下载/音频提取由 capture 队列交给具备媒体权限的执行进程，不在 API 中进行。
-- 六类 Compose 服务不变；worker 可用独立进程组分别监听实时 ASR、实时分析、核验、批处理、研究、索引、维护。多个逻辑队列共享 PG，必要时同一 worker 镜像多副本，不能仅靠优先级解决长任务占槽。
+- API 接收命令和查询。Collector 管理授权、平台监听与录制，长直播不占普通队列槽。Scheduler 释放依赖、派发 Outbox、巡检及补扫。Worker 执行有限时长的业务阶段。
+- 主 Worker 监听除 `batch_analysis` 以外的队列。两个独立批处理 Worker 各以并发 1 消费 `batch_analysis`，不运行维护任务。具体队列见 [Compose](../../compose.yaml)。
 - `tasks`/`task_attempts` 为业务事实；队列 job payload 仅 `{task_id,dispatch_generation}`，不放 cookie、API key、媒体 URL 或大文本。队列内部 schema 与业务 schema 分开，框架迁移与 Alembic 分别管理；恢复从业务状态重建队列唤醒，不能把供应商 job status 当产品状态。
 - 业务 at-least-once 投递，结果至多一次晋升；不承诺付费供应商 exactly-once。禁止两层独立自动重试叠加：队列只处理传输/worker 崩溃，业务 retry policy 负责外部调用，POC 固化其边界。
 
@@ -41,7 +36,7 @@ DAG 定义采用 `requires` 边，`join=success` 要求所有必要依赖 SUCCES
 实体、情报、核验和索引增强仍按各阶段验收。兼容轻任务可合批调度，保留各阶段的契约与证据。历史设计中的 90 秒缺口等待为候选参数，不能据此认定当前直播处理会等待或合并音频。
 
 视频工作流为 M2 后续规划。发布清单同步按稳定分 P 标识发现新增或变化的内容单元。M2-03 接入时沿用 [ADR-304](../adr/ADR-304.md) 的媒体边界、模型校对和语义分段要求。每个内容单元独立执行
-resolve/download -> fingerprint/dedup -> audio/ASR/correct + optional vision -> coverage ->
+resolve/download -> fingerprint/dedup -> audio/ASR/correct + vision (按覆盖情况记录缺失) -> coverage ->
 final timeline -> claims/views/events -> report + verify -> supplement -> index。投稿级汇总以
 冻结分 P 清单为输入，新增 P 只生成新修订；已确认的语义系列分析另以系列关系版本驱动，
 不把多个 P 拼成连续标量时间。图文/文章：源快照/图片顺序 -> 指纹/归并 -> OCR/vision ->
@@ -90,13 +85,7 @@ T6 结果提交：锁 task/attempt 检查有效 fence、lease 未过期、取消
 
 ## 6. 数据库适配
 
-上一轮 `schema.sql` 保留 73 张基础表。`runtime-extension-v0.5.sql` 保留 POC 基线；
-M0-02 已通过正式 Alembic 与 `runtime-extension-v0.6.sql` 落地
-task generation/control/revision/result/checkpoint、attempt lease、outbox lease token、
-event epoch、resource revision、API idempotency、workflow run/barrier、runtime slot，
-并增加不可变投递代次表与规范化 Barrier 成员表。最终为 80 张业务表。索引和约束不能单独
-保证外部副作用 exactly-once；DTO、限频 token accounting、ETag 投影和产品 runtime 仍属于
-M0-03/M0-04。任何不可执行状态不应由伪造数据补足。
+M0-02 以 73 张参考表为起点，经 Alembic 实现任务代次、尝试与 Outbox 租约、事件游标与 epoch、幂等、工作流与屏障、执行槽，形成 80 张业务表的[历史基线](database/runtime-extension-status.md)。后续会话和通知迁移另见[数据库设计](database/design.md)。当前应用门槛由 [app_runtime.py](../../backend/src/finintel/app_runtime.py) 定义。数据库约束不能单独保证外部副作用只发生一次。
 
 参考：Procrastinate [API](https://procrastinate.readthedocs.io/en/stable/reference.html)、[queueing locks](https://procrastinate.readthedocs.io/en/main/howto/advanced/queueing_locks.html)、[external connection](https://procrastinate.readthedocs.io/en/main/howto/production/external_connection.html)。
 
@@ -114,7 +103,7 @@ M0-03/M0-04。任何不可执行状态不应由伪造数据补足。
 
 按 [ADR-304](../adr/ADR-304.md)，`live_segment.correct` 对来源可核验的非空真实原稿创建 PT-025 任务。同一原稿的自动任务幂等，人工重新校对核对基线后另建关联任务。两类新任务均按冻结路由走大模型，词库与风险判断不参与是否调用的决策。旧签名的已排队免费任务沿用原约定。无调用记录时只陈述可核实的任务状态，不能推断为本地直通。旧版本、模拟任务和人工修订按实际来源保留。
 
-`transcript.reading_layout` 每窗以 6 个分片序号为目标，前后各取至多一片作为上下文。无可选句末时保存唯一合法的原文边界。需要语义选择时调用 PT-026，规则型分段替代方案暂缓。Web 临时排版不发布版本。局部补偿或模拟排版不能作为模型质量验收证据。
+`transcript.reading_layout` 每窗以 6 个分片序号为目标，前后各取至多一片作为上下文。按 [ADR-308](../adr/ADR-308.md) 排除隔着已核验音频缺口的邻文，在窗口内强制收句收段。迟到缺口使跨越缺口的旧排版失效，不能自动重复已结算的请求。无可选句末时保存唯一合法的原文边界。需要语义选择时调用 PT-026，规则型分段替代方案暂缓。Web 临时排版不发布版本。局部补偿或模拟排版不能作为模型质量验收证据。
 
 任务详情的 `correction_source` 依据任务登记的冻结结果，场次进度依据当前有效版本。两者用[同一来源判据](../../backend/src/finintel/transcription/provenance.py)核对版本、所属内容、任务类型和已校验的真实模型运行。分段还要核对[输入窗口摘要和合法断点](../../backend/src/finintel/transcription/reading_query.py)。任务完成、正文未改和没有费用记录均不能单独证明处理来源。
 

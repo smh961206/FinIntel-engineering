@@ -1,0 +1,131 @@
+summary_clock_301:
+  status: deployed_pending_live_acceptance
+  scope: ADR-301，AT-005、AT-015。录制登记、覆盖和进度共用证据，四条旧报告路径使用 partial_summary 保留本地摘录和汇编降级。
+  evidence:
+    - "2026-12-26 只读核对 #dbff4940 的 FLV 与 4 个 MKV。ffprobe 逐包核验 4881 个音频和 3787 个视频包的内容摘要和顺序一致。首尾 TS 及 41 片 PCM 的 3332096 个采样通过新时钟条件。原报告仍冻结为部分完成，未重发。"
+    - "backend 下 .venv/bin/python -m pytest -q --tb=short tests/test_{audio_boundaries,audio_dispatch_confirmation,audio_clock_tail,coverage,task_outcome,analysis_progress_status,progress_gaps,live_maintenance,live_closeout_unit,live_reconcile,summary_publication_status,summary_stage_recovery,summary_handoff,summary_profiles,summary_stages,summary_edition,summary_leaf_budget,summary_review_input,summary_numbers,summary_task_link,transcript_summary_plan,chapter_recovery,analysis_review,review_model,ai_prompts,ai_strict_validation,final_transcript_input,analysis_round_policy,prompt_governance,task_context}.py 退出 0，242 passed。14 个变更文件 Ruff 检查、格式检查与 mypy 均退出 0。"
+    - "录制检查无受保护对象、未使用豁免。bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，37 passed。精简时钟查询后 PYTEST_ADDOPTS=tests/integration/test_pause_dispatch.py bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，44 passed（含前述 37 项），6 条 SQLAlchemy 弃用警告。使用一次性 PG17 与合成服务。"
+    - "工作区含本地运行配置，设计检查按预期拒绝直接运行。以 git archive 加本轮文件的隔离快照运行 python scripts/validate_final_design.py、python scripts/validate_ai_contracts.py、mypy src/finintel 与上述 242 项单测均退出 0，未读改运行密钥。"
+    - "用户批准定向部署。上海时间 2026-12-26 16:10:03 至 16:11:19，发布目录 data/releases/clock-301-9cf950c2-20261226。git archive 9cf950c2 含 45303ce0。对照运行版 a99afaec，仅 9 个后端文件变更，保留原有提示词与 Web。"
+    - "build.py build 和 release.py preflight 退出 0。两个镜像均经临时断网只读容器验证 9 个模块及音轨时钟正反例。配置仅变更目标镜像及只读源码路径，回退配置已比对。"
+    - "release.py deploy api batch-worker-1 batch-worker-2 worker 退出 0。逐服务 --no-deps --no-build --pull never。每次切换前后均无受保护对象、未使用豁免。各次切换前在途任务、已提交或预留费用、有效授权扫码均为 0。只读复查切换时段内相交录制运行数为 0。"
+    - "verify.py、scripts/check_live_consistency.py --revision 9cf950c2、post.py 退出 0。4 个后端各 281 个 Python 文件一致，Web 入口及 37 个静态资源匹配。9 个服务健康，Collector、Scheduler、数据库、授权出口、Web 的容器 ID、启动时间和重启计数未变。"
+    - "16:12 复查未新增下播总结，#fb4cc9be 保留部分完成，#b97e3407 仍为 unknown 且无账本。PT-010 V22 在用，V25 与 V26 仍为草稿。切换结束后另有 PT-003 评测 #c8775f57 成功，非本次发布触发。"
+  remaining: 无数据库迁移。保留单场重连、异常封存或证据不足的原判定。后续按自然下播验收调度、长场吞吐、模型请求和费用。回退前须隔离在途新证据任务。详见 ADR-301。
+editorial_299:
+  status: published_pending_live_acceptance
+  release_evidence: docs/development/M3-01/reading-release-299.md
+  scope: ADR-299，manifest 1.6.5，PT-003/004/010/027 源模板统一博主称谓与精简要求。下播总结和阶段报告区分转述、保留否定及假设，PT-004 保持停用。
+  verification:
+    - backend 下 .venv/bin/python -m pytest -q tests/test_live_window_summary.py tests/test_timeline_heading.py tests/test*prompt*.py tests/test*summary*.py tests/test_task_context.py tests/test_live_health.py tests/test_reading_layout.py，148 项通过，退出 0。覆盖旧版冻结规则、四个模板及 PT-010 各阶段编译。
+    - backend 下 .venv/bin/ruff check、.venv/bin/ruff format --check 检查 10 个变更文件，.venv/bin/mypy 检查 5 个变更源码，均退出 0。
+    - 仓库根目录执行 backend/.venv/bin/python scripts/validate_ai_contracts.py 退出 0，34 个 Schema 和 27 个模板校验通过。此命令仅检查语义样本的 Schema。
+    - scripts/validate_final_design.py 在本机工作区因环境文件隔离断言退出 1。以当前 git ls-files 对应工作区文件及本次 4 个新增文件建立临时源码快照，保留原校验脚本复测退出 0。git diff --check 退出 0。
+    - 更新模板后复跑上述后端定向测试，159 项通过。新增 test_summary_attribution.py 的 Ruff 和 mypy 通过，覆盖 PT-010 六种输入和 PT-027 编译后的编辑要求。
+    - 2026-12-26，用户授权本轮 DeepSeek Flash 评测每侧最多输出 8192 Token，累计不超过 2 元。已结束场次 dbff4940 共 25 组 49 次调用，含失败和复测结清 0.48965524 元。按原文复核及发布证据校验，已发布 PT-003 V8、PT-010 V31、PT-027 V6。四个实例读到的发布正文与仓库一致。正式模型策略 39 及 393216 上限未变。
+  remaining: 待新场次自动处理和长场中间归并实测。历史业务未重跑。镜像内置清单仍为 1.6.4，后续常规构建同步源清单。
+summary_loading_20261221:
+  status: mock_only
+  result: AT-005 总结页签首次读取、等待及生成显示加载动画，生成新版时保留旧正文。未部署，未验证真实场次。
+  evidence: [apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/SummaryStatus.test.tsx]
+  verification: "apps/web 下 pnpm typecheck、改动文件 ESLint 和 Prettier、pnpm exec vitest run src/pages/live/SummaryStatus.test.tsx src/pages/LivePage.test.tsx 均退出 0，57 项通过。"
+closed_summary_e7bef37b_20261221:
+  status: passed
+  scope: 李大霄本场下播后补算及尾段验收，未覆盖下一场自动触发
+  evidence: [docs/adr/ADR-197.md]
+  result: 472 片成功，389 非空均有校对及时间轴引用，77 个有效分段窗口版本匹配。报告 READY，因覆盖缺口为 PARTIAL_SUCCESS。12 节、292 引用、13 个检索块。仅更新 Worker 和 Web。
+stage_recovery_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-193.md]
+  result: 申明辉场次首版报告已发布，部分完成。隔离库验证总结单独生成新版本。已部署并验证预览。另一场 f36e5083 封存超时待复核。
+replay_e6733a43_20261221:
+  status: in_progress
+  evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
+  result: 正式报告已发布，12 节、73 个可回查引用。含分章汇编及无文字区间，状态 PARTIAL_SUCCESS。
+summary_detail_depth:
+  status: mock_only
+  scope: PT-010 v1.2.3 常规详述与截断精简分开，单小节不编号，空状态移除引用提示。未上线，未做真实新版本质量评测。
+  evidence:
+    - docs/adr/ADR-186.md
+    - 旧场第 4 版在隔离 Chrome 的 1440 和 390 像素回放，三个小节逐项比对页面和拦截复制结果。
+summary_edition:
+  status: in_progress
+  scope: ADR-186，PT-010 v1.2.2 按主题综合，独立于时间轴。旧场重生成与隔离回放完成，待新场端到端验收。
+  evidence:
+    - docs/development/M1-07.md
+    - 本场报告第 4 版，时间轴仍为第 15 版，保留 6 毫秒音频缺口。桌面与窄屏复制首行一致。
+summary_content_title:
+  status: mock_only
+  scope: 总结页和复制首行共用本场内容标题，复用已有具体标题，通用标题由已发布主题或摘要自动提炼。无额外模型调用或历史报告改写。
+  evidence:
+    - apps/web/src/pages/live/summaryTitle.ts
+    - apps/web/src/pages/live/LiveSummary.test.tsx
+    - 发布基线 pnpm run build 与 pnpm exec vitest run --config wait.config.ts --no-file-parallelism src/pages/live src/pages/LivePage.test.tsx（214 项通过，退出码 0，元素等待 8 秒，用例上限 20 秒）
+    - 本场冻结总结 Chrome 隔离回放，1440 和 390 像素下标题均为「从吆喝卖书到价值投资」，拦截复制验证首行相同及正文完整。未写入系统剪贴板。
+summary_clean_view:
+  status: mock_only
+  scope: 按 ADR-156 补充修订精简总结页签与复制文本，覆盖此前 summary_layout 的诊断及引用展示规则。保留底层证据及录制诊断。
+  evidence:
+    - apps/web/src/pages/live/LiveSummary.test.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - 隔离基线 pnpm run build 和 pnpm exec vitest run --no-file-parallelism --config wait.config.ts src/pages/live src/pages/LivePage.test.tsx（元素等待 8 秒，用例上限 20 秒，213 项通过，退出码 0）
+    - Chrome 隔离回放本场冻结总结，1440 与 390 像素均通过标题、隐藏项、编号及复制内容检查。拦截写入 1013 字符，未操作系统剪贴板。
+summary_layout:
+  status: mock_only
+  scope: 下播图文总结取消搜索，按章节展示重点话题、摘录表与编号正文，右上复制全文并支持手动复制。保留原文引用、覆盖率、限制及缺失范围。
+  evidence:
+    - apps/web/src/pages/live/LiveSummary.test.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - 首次隔离验证 pnpm exec vitest run --no-file-parallelism src/pages/live src/pages/LivePage.test.tsx（212 项通过，退出码 0），pnpm run build（退出码 0）
+    - 调整分栏断点后默认等待下两轮分别有 6 项、2 项非总结用例失败。隔离配置将元素等待延长至 8 秒、单测上限至 20 秒，212 项全部通过（退出码 0），未修改仓库测试配置。
+    - Chrome 隔离回放本场冻结总结，1440 与 390 像素下无横向溢出，拦截剪贴板写入并校验全部章节。未验收登录态系统剪贴板及真机。
+summary_empty_state:
+  status: mock_only
+  scope: 总结为空时沿用阅读区居中提示，优先跳转已有时间轴，其次逐字稿。读取失败保留错误。未验证实机视觉，不改变 AT-005 结论。
+  evidence:
+    - apps/web/src/pages/LivePage.test.tsx
+    - pnpm exec vitest run src/pages/LivePage.test.tsx --maxWorkers=1（48 项通过，退出码 0）
+live_cf384e91_20261221:
+  status: in_progress
+  scope: 本场复用两页重建与分章。PT-010 综合截断后已发布全场汇编及索引，38 条引用，音频尾差 6 毫秒，PARTIAL_SUCCESS。111 笔共 0.88834671 元。新场 AT-005 自动综合待验。
+  evidence: [docs/development/M1-07.md]
+live_tail_177:
+  status: in_progress
+  scope: 核心摘要漏引分章单列补充，按引用核对数字，临时 PG17 模拟供应商 17 项通过。
+  evidence: [docs/adr/ADR-177.md, docs/development/M1-07.md]
+  deployment: 7ae15d0 已发布，正式库单场 3 元含预留 0.5 元，实播待验收。
+long_live_release_20261221:
+  status: in_progress
+  evidence: [docs/development/M1-07.md, docs/adr/ADR-174.md]
+  deployment: 仅 Worker 长期模式部署健康，管理中心策略 V2、五阶段全局 V2，单场 1 元，系统日 5 月 100 元。PT-025/026/003/004/010 发布版本及 Flash 路由已实读。
+  checks: backend 下 .venv/bin/python -m pytest -q tests/test_config.py tests/test_live_policy.py tests/test_live_maintenance.py tests/test_timeline_delta.py tests/test_timeline_trigger_inputs.py 49 项及 bash scripts/test_m1_pipeline.sh --next-live-text 临时 PG17 模拟 17 项通过，退出 0。
+  protection: 部署前后四类保护对象为空，未使用豁免，其他六容器 ID 未变。126 笔历史预留均已结算，无新增费用请求。
+  remaining: 无新场次，待实播页面、模型输出、长场额度及下播报告验收。
+summary_preview_20261221:
+  status: mock_only
+  scope: 多引用冻结读取投影、工作台下播总结页签及独立离线预览。李大霄 53 段离线稿整理 8 章，51 个 PT-003 增量任务、2 个 PT-004 重建窗口，PT-010 标注输出校验通过。
+  evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/summary_view.py, apps/web/src/pages/live/LiveSummary.tsx, apps/web/scripts/build-summary-preview.mjs, backend/tests/integration/test_local_transcript.py]
+  checks: 本地标注回放 1 项通过，Chrome 沙箱断网三种宽度通过，pnpm api:check、typecheck、lint、build、test --maxWorkers=2 退出 0，397 项通过。静态契约 82 项样本与实际离线投影校验通过。Ruff 和定向 mypy 通过。
+  remaining: 离线样本未部署，不代表模型自动生成。待正式查询、任务发布与索引、录像联动实播验证。
+scope: 逐字稿整场工作流、长场分层归并、单场及长期任务和工作台联调。已部署代码，第二阶段正式付费保持关闭。
+checks: 真实 Flash 仅在隔离库单场评测，详见 flash_eval_20261221。
+flash_eval_20261221:
+  status: in_progress
+  evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/generation.py, backend/src/finintel/timeline/transcript_final.py, backend/src/finintel/timeline/analysis.py, backend/tests/integration/test_transcript_final.py]
+  sample: 李大霄抖音 11:34 场授权 3 元，含失败与重测共 97 次，按登记单价 1.424552 元。PT-003 分两批 46 和 5 窗，第二版 PT-004/010 下播耗时 123.90 秒、0.246894 元，含一次格式修复。隔离库发布部分完成，53 条引用，核心摘要仅直接引用 3 组标注。
+  checks: 定向 54 项、临时 PG17 集成 17 项、样本 HTTP 替身 1 项及两版离线 Chrome 三宽度通过。
+  release: 单独更新 Worker，门禁前后 0 受保护、0 豁免，七服务健康。本次未改 Collector 或模型路由。本人 B 站下一场 2 元仅第一阶段，15:58 仍离线。
+long_analysis_20261221:
+  status: mock_only
+  evidence: [docs/adr/ADR-174.md, backend/src/finintel/timeline/hierarchy.py, backend/src/finintel/timeline/analysis.py, backend/src/finintel/live_policy.py, backend/tests/integration/test_analysis_pipeline.py, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py]
+  scope: PT-003、下播总结独立开关及按博主五阶段共享预算。长期分析需 Worker 另行启用。PT-010 分章与逐级汇总，重扫复用业务任务，拒绝请求可重试，未知费用阻止同阶段重发。
+  checks: 临时 PG17 回归 17 项通过，含 513 行关闭主题后 17 页重建和 25 次分层汇总、429 及 503。李大霄离线样本 1 项通过，51 次增量、2 页重建、3 次汇总、53 条引用。定向后端 54 项，前端 41 项，Chrome 四种宽度通过，均退出 0。
+  protection: 仅 HTTP 替身和本地样本，未发送原稿，未启用付费、未部署。录制门禁为空，无豁免。
+analysis_20261221:
+  status: mock_only
+  evidence: [docs/adr/ADR-172.md, backend/src/finintel/timeline/analysis.py, backend/src/finintel/timeline/final_store.py, backend/tests/integration/test_analysis_pipeline.py, backend/src/finintel/live_documents.py, apps/web/src/pages/LivePage.tsx]
+  scope: PT-003 增量及独立 PT-004 重建、PT-010 整场汇总，单场共用分析金额和次数上限，版本、引用、文本索引和事件同事务发布，工作台接入 GET live-summary 和 SSE 刷新。
+  sample: 李大霄 2026-12-21 抖音 67 个分片、57 处缺口、53 条可引用原稿。转写覆盖 8011 基点，按部分完成发布。HTTP 替身走 Flash 51 次增量及 2 页重建、Pro 1 次汇总，8 章标注和 53 条引用回读。无外发或正式费用。
+  checks: bash scripts/test_m1_pipeline.sh --next-live-text 14 项通过，--offline-transcript 本机 annotated.json 1 项通过。Ruff、定向 mypy 243 文件及 pytest 配置、维护、时间轴与提示词 40 项通过，退出 0。
+  web: 在 c3cb30c 加本次前端与 OpenAPI 的隔离副本执行 pnpm api:check、typecheck、lint、build、test --maxWorkers=2，398 项通过。独立 OAS 3.1.1 校验及 82 个 DTO 样本通过。并行设置页和提示词改动不在本轮验收范围。
+  protection: 独立临时 PG17 前门禁无受保护对象，未使用豁免，未更新生产实例。本人 B 站原 2 元授权不变，第二阶段默认关闭。

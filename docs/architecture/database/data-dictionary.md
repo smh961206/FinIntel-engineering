@@ -1,7 +1,5 @@
 # FinIntel 数据字典 V1.0
-状态：已由 M0-02 正式 ORM/Alembic 落地，并由 M0-03 增加本地会话表。73 张基础表、
-7 张 runtime/修复表与 2 张会话表合计 82 张业务表；`procrastinate` schema 的 4 张框架表
-由官方迁移单独管理，不计入本数。
+M0-02 的 80 张业务表加上本地会话与限速、通知证据与巡检观察各两张，至 `m109_0001` 为 84 张。Procrastinate 框架表另计。本文作检索索引，实际约束、字段及权限以 [ORM](../../../backend/src/finintel/db/models/) 与 [迁移链](../../../backend/alembic/versions/) 为准。
 未标 NOT NULL 的字段可为空（未知不等于零）。`id` 为 UUID，所有时刻为 timestamptz；
 金额用 numeric；状态的完整转换规则在后续工作流阶段锁定。
 
@@ -38,28 +36,23 @@
 | `platform_user_id` | `text` | 抖音数字主播 UID，非抖音为空；直播状态轮询键 |
 | `web_rid` | `text` | 抖音长期直播标识，非抖音为空 |
 | `room_binding_state` | `text NOT NULL DEFAULT 'UNRESOLVED'` | 长期绑定状态 |
-| `room_id_source` | `text` | 自动解析来源 |
+| `room_id_source` | `text` | 自动解析来源或待核验的 MANUAL |
 | `room_checked_at` | `timestamptz` | 最近检查时间 |
 | `room_error_code` | `text` | 脱敏错误码 |
 | `room_binding_revision` | `bigint NOT NULL DEFAULT 0` | 防止旧结果覆盖新版本 |
 | `live_enabled` | `boolean NOT NULL DEFAULT false` | 当前账号直播监控开关 |
 | `publication_enabled` | `boolean NOT NULL DEFAULT true` | 作品监控 |
 | `profile` | `jsonb NOT NULL DEFAULT '{}'` | 脱敏平台资料 |
+| `archived_at` | `timestamptz` | 归档时须关闭直播与作品监控 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
 
 表级约束：
-- `UNIQUE (platform,external_uid)`
-- `UNIQUE (creator_id,platform)`
+- `(platform,external_uid)` 与 `(creator_id,platform)` 分别只对 `archived_at IS NULL` 的当前绑定唯一（`m101_0004`）
 - `UNIQUE (id,creator_id)`
 - `UNIQUE (id,platform)`
 - `CHECK (platform = 'douyin' OR platform_user_id IS NULL)`
 
-ADR-039 的 `m101_0002` 已在临时 PG17 验证 B站与抖音字段互斥，不接受人工房间号。
-
-ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按数字 UID 查询
-`LIVE/OFFLINE/UNKNOWN`。未开播时 `web_rid` 可空；只有开播后当次
-`provider_room_id` 经首方 reflow 校验成功，才写入长期 `web_rid`。当前状态不是绑定
-状态；状态查询失败不得清空已知 `web_rid` 或降低 `room_binding_revision`。
+按平台互斥保存房间标识。自动绑定未命中时可录入待核验值，成功后锁定。抖音数字 UID 用于发现，首方 reflow 校验成功后才能确认或更新长期 `web_rid`。已有可信绑定的每轮探测优先检查长期房间。查询失败不清空绑定或回退版本。见[长期绑定规格](../live-room-binding-v2.md)。
 
 ## auth_sessions — 短时扫码状态，不持久化二维码秘密
 | 字段 | SQL 类型及约束 | 语义 |
@@ -364,7 +357,7 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 | `body` | `text NOT NULL` | 模板文本 |
 | `variables` | `jsonb NOT NULL DEFAULT '{}'` | 变量定义 |
 | `output_schema` | `jsonb NOT NULL DEFAULT '{}'` | 输出Schema快照 |
-| `state` | `text NOT NULL CHECK (state IN ('draft','published','retired'))` | 生命周期 |
+| `state` | `text NOT NULL CHECK (state IN ('draft','published','retired','discarded'))` | 生命周期 |
 | `published_at` | `timestamptz` | 发布时间 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
 
@@ -379,7 +372,7 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 | `revision` | `integer NOT NULL CHECK (revision>0)` | 版本号 |
 | `entries` | `jsonb NOT NULL` | 词条及来源 |
 | `checksum` | `text NOT NULL` | 规范快照哈希 |
-| `state` | `text NOT NULL DEFAULT 'draft'` | draft/published/retired |
+| `state` | `text NOT NULL DEFAULT 'draft'` | draft/published/retired/discarded |
 | `base_version_id` | `uuid REFERENCES glossary_versions(id)` | 草稿建立时的已发布版本 |
 | `published_at` | `timestamptz` | 确认发布时间；迁移旧版无记录保持空 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
@@ -890,6 +883,7 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 | `estimated_amount` | `numeric(24,8) NOT NULL CHECK (estimated_amount>=0)` | 估算预留（预算币种） |
 | `state` | `text NOT NULL CHECK (state IN ('reserved','submitted','unknown','settled','released'))` | 预算状态 |
 | `expires_at` | `timestamptz` | 仅未提交预留可自动释放 |
+| `prompt_snapshot` | `jsonb` | 适用的模型请求消息快照，历史记录可空（`m301_0002`） |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
 
 表级约束：
@@ -979,7 +973,26 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 | `read_at` | `timestamptz` | 阅读时间 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
 
-## settings — 非敏感系统配置
+[通知迁移](../../../backend/alembic/versions/m109_0001_notices.py)保留历史记录，新增以下字段。已读与解除独立。
+
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `incident_key` | `text` | 非空且未解除时唯一 |
+| `reason`、`target` | `text NOT NULL` | 原因与定位目标 |
+| `platform` | `text` | 关联平台 |
+| `occurrences`、`revision` | `bigint NOT NULL` | 正数，分别为发生次数和修订号 |
+| `last_seen_at`、`changed_at` | `timestamptz NOT NULL` | 最近发现及变更时间 |
+| `resolved_at`、`resolution` | `timestamptz`、`text` | 解除时间与说明 |
+
+## notification_evidence — 通知证据去重
+
+`notification_id` 引用 `notifications.id`，与 `evidence_digest`（`char(64)`）组成联合主键。
+
+## notice_observations — 业务巡检观察
+
+`key` 为文本主键，`data` 为非空 JSONB 对象，`observed_at` 为非空 timestamptz，按观察时间建索引。
+
+## settings — 系统配置与加密托管记录
 | 字段 | SQL 类型及约束 | 语义 |
 |---|---|---|
 | `id` | `uuid PRIMARY KEY DEFAULT gen_random_uuid()` | 内部稳定标识 |
@@ -1134,13 +1147,13 @@ Task INSERT/UPDATE 触发器自动登记新代次。
   Artifact 和下游 FK 继续阻止逻辑释放错误。
 - Task 投递代次触发器只向 `task_dispatch_generations` 追加，不修改历史 Attempt。
 
-## 后置约束及索引
+## 后置约束及索引（历史参考，不用于正式迁移）
 ```sql
 ALTER TABLE documents ADD CONSTRAINT fk_document_current_version FOREIGN KEY (current_version_id,id) REFERENCES document_versions(id,document_id);
 CREATE UNIQUE INDEX uq_active_credential ON platform_credentials(platform) WHERE revoked_at IS NULL;
 -- 历史基线索引 uq_creator_live_platform 于 ADR-161 的 m101_0005 迁移移除。
 -- ADR-162 将正式库活动场次唯一索引从 creator_id 切换为 account_id。
-CREATE UNIQUE INDEX uq_open_live_session ON live_sessions(creator_id) WHERE state IN ('ACTIVE','SUSPECT_END','FINALIZING');
+CREATE UNIQUE INDEX uq_open_live_session ON live_sessions(account_id) WHERE state IN ('ACTIVE','SUSPECT_END','FINALIZING');
 CREATE UNIQUE INDEX uq_external_session ON live_sessions(account_id,external_session_key) WHERE external_session_key IS NOT NULL;
 CREATE UNIQUE INDEX uq_ready_blob_hash ON media_blobs(sha256) WHERE state='ready';
 CREATE UNIQUE INDEX uq_published_prompt ON prompt_versions(template_id) WHERE state='published';

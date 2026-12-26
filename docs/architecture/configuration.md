@@ -1,20 +1,8 @@
 # 配置管理 V1.0
 
-默认配置 `config/defaults.yaml`，原 `config/ai`、`config/runtime`、`config/workflows` 保持版本化契约。Pydantic Settings 在启动时严格校验；未知字段、负预算、无界并发、无有效供应商能力/价格均拒绝执行相关付费任务。优先级：不可覆盖安全不变量 > 显式启动参数/环境部署变量 > DB 已发布可编辑业务配置 > 按版本 YAML 默认。secret file 是独立命名空间，禁止 UI 覆盖部署安全。运行任务冻结有效配置、prompt、schema、model、price/version hash；动态配置仅影响新任务，预算/取消/权限撤销等 gate 在每次外部调用前重新检查。DB 设置变更生成审计及事件，不能直接执行任意代码。
+[部署配置加载](../../backend/src/finintel/config/loader.py)与[正式服务运行配置](../../backend/src/finintel/ai/service_runtime.py)分开管理。部署决定模式、可访问范围与密钥挂载。正式服务由管理中心发布，任务保存当时实际使用的配置、价格和模型快照。
 
-| 配置组 | 来源 | 可热更新 |
-|---|---|---|
-| 监听地址、DB、卷、密钥路径、运行模式 | env/secret files | 否 |
-| 平台监听、博主、保留策略 | DB、YAML | 新任务，依赖保护不变 |
-| 模型、Provider quota、工具权限 | DB 版本化、配置文件 | 新任务；撤权即时 |
-| 预算日/月、价格快照 | DB + provider 记录 | 准入即时，历史不改 |
-| 报告调度、时区 | DB | 生成新 occurrence，旧周期保留 |
-| 队列/心跳/磁盘阈值 | config/runtime + 管理设置白名单 | 需 drain 或重启 |
-| UI偏好 | 前端局部持久 + DB必要配置 | 是 |
-
-初始预算日/月=0，付费请求禁用；只有用户明确设置预算、有效价格/配额并启用真实模式才允许提交。多币种账本原币与预算币分离，汇率带来源/时点；无有效换算不允许新付费请求。禁止把 API key 明文写入 .env 或 YAML；`*_FILE` 为仅路径引用，读取后不打印；缺少必需文件应 fail closed。Fake mode 不调用网络，`capture_enabled=false` 默认，不以可用 API key 自动切换。价格、请求时限、模型版本均待供应商 POC。
-
-## M0-03 正式实现
+## 启动配置
 
 Pydantic Settings 叠加版本化 YAML、DB 白名单配置和部署环境，最终执行不可覆盖的安全校验：
 
@@ -26,13 +14,13 @@ Pydantic Settings 叠加版本化 YAML、DB 白名单配置和部署环境，最
 - DB 仅允许 `config.budget.currency`、`config.budget.daily_limit`、
   `config.budget.monthly_limit`、`config.media.retention_days`、
   `config.media.asr_temp_hours`。其他 `config.*` 键自动阻塞。
-- M0-03 仅接受 `mode=fake`，`capture_enabled=false`、`paid_calls_enabled=false`、
-  `remote_enabled=false`。API Key 是否存在不改变模式。
-- ADR-151 提出 M1-03 的 Worker 专用 `live_asr` 受控模式。仅显式开启付费调用、指定场次、独立 secret file、价格快照和正数日/月人民币预算后允许启动。默认模式和其他服务配置沿用现状，真实启用待审核。
+- 基础 Compose 使用 `fake`，真实采集和付费开关均关闭。授权通道另由[部署叠加配置](deployment.md)控制。密钥存在不会自动开启真实能力。
+- `bili_trial` 与 `auto_record` 仅允许 Collector 显式开启采集，前者需指定单场，后者拒绝混入单场变量。两者均关闭付费。
+- `live_asr` 仅允许 Worker 显式开启付费，范围须为指定场次、下一场或长期账号模式。指定场次与下一场试用要求正数日、月人民币预算。长期账号模式遵循 [ADR-179](../adr/ADR-179.md)，常规调用不设置本地金额上限，保留授权、服务停用、费用估算、预留、结算和未知费用对账。开发测试仍需独立授权和预算。
 - 日/月预算默认均精确为 `Decimal("0")`；负值、非法币种、月预算小于日预算均拒绝。
 - 队列并发必须为 1～32；配置校验失败不会发布 setup 成功或启动业务服务。
-- `public_origin` 必须为 loopback HTTP(S) 且存在于精确 Origin allowlist；Host 仅允许
-  `localhost`、`127.0.0.1`、`::1`。远程模式在完整 TLS、密码、可信代理和审计未实现前拒绝。
+- 默认模式下 `public_origin` 必须为 loopback HTTP(S) 且存在于精确 Origin allowlist；Host 仅允许
+  `localhost`、`127.0.0.1`、`::1`。公网远程模式拒绝启动。
 - ADR-035 显式私有局域网模式默认关闭。`lan_enabled=true` 时仅允许显式 RFC1918 IPv4、
   强制 `password_required=true`，并校验 `public_origin`、`allowed_origins` 与
   `allowed_hosts`。常规局域网模式要求 HTTPS 和 Secure Cookie。
@@ -50,8 +38,7 @@ Pydantic Settings 叠加版本化 YAML、DB 白名单配置和部署环境，最
 | Prompt、Schema、模型与价格 | 冻结到任务；仅影响新任务 |
 | Secret keyring active `key_id` | 新密文使用新 key；旧 key 保留只读至重加密完成 |
 
-`finintel.config.snapshot` 提供冻结 Task 配置快照和 canonical SHA-256 接口，只供后续 Task
-`input_manifest` 使用；M0-03 不创建或执行 AI 任务。
+对已登记任务，配置、提示词、输入和计费版本按场景冻结。发布后复核实际加载情况，避免用最新设置解释历史任务。
 
 ### Secret files
 
@@ -65,6 +52,9 @@ Pydantic Settings 叠加版本化 YAML、DB 白名单配置和部署环境，最
 - Collector 仅获得 platform keyring；Worker 仅获得 provider keyring；API 仅获得 Session
   与 provider keyring；Scheduler 无业务密钥。普通 app DB 角色仍不能读取凭证 ciphertext。
 
-## ADR-157 外部服务准入策略
+## 正式外部服务配置与准入
 
-`external_services.policy` 与其 `external_services.policy.version.<revision>` 历史是独立业务配置，不进入 deployment `config.*` 白名单。发布校验基准 revision、幂等和审计。真实适配器每次新费用预留读取最新策略；暂停、服务限制、博主/场次限制、日/月附加额度与现有部署授权共同生效。附加额度只收紧现有额度，原有费用预留与结算保持。新准入同事务保留策略版本；服务器密钥、接口地址和真实运行模式仍受部署及供应商审批控制。
+- [管理中心](../../backend/src/finintel/ai/service_admin.py)维护目录、可用范围、服务停用、场景路由与版本。业务策略 `external_services.policy` 独立于 `config.*`，发布校验基线、幂等和审计。ADR-157 的全局暂停与金额限制字段按 ADR-179 保留历史兼容。
+- [Worker](../../backend/src/finintel/entrypoints/worker.py)在受控模式启动时经 `load_managed_providers` 读取管理中心配置，登记实际加载版本。按 [ADR-160](../adr/ADR-160.md) 区分已发布与已加载。旧试用文件兼容仅用于既有迁移路径，不能据此绕过管理中心。
+- 按 [ADR-163](../adr/ADR-163.md)，DeepSeek 服务共用加密托管凭据，服务参数、价格与准入分别管理。密钥只写入，界面核对配置状态与版本。禁止把明文写入 YAML、.env、日志、测试快照和普通回执。
+- [准入与费用](../../backend/src/finintel/ai/budget.py)按实际模式核查授权、请求键与适用额度。多币种需保留原币、转换来源和时点。等待预算保护输入媒体，结果或费用未知先对账。

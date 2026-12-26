@@ -1,0 +1,7 @@
+paid_authorization: "poc04-smoke-20261217-01 已用完 4/4，估算 0.021646 CNY；poc04-real-20261217-01 已用完 26/26，估算 0.186984 CNY；poc04-real-20261217-02 已用完 59/59，估算 0.410918 CNY；poc04-real-20261217-03 已用完 12/12，估算 0.078 CNY；poc04-correction-20261217-01 在 1/12 中止，估算 0.006034 CNY；poc04-correction-v2-20261217-01 已用完 12/12，估算 0.032074 CNY；poc04-correction-v3-20261217-01 已用完 12/12，估算 0.043412 CNY；poc04-extra40-20261217-01 已用完 40/40，估算 0.2600 CNY；poc04-flow04-20261217-01 已用完 10/10，估算 0.0650 CNY。三项服务日汇总均相符，合计 0.54333312 CNY，无逐笔账单"
+limitations:
+  - Stage A uses MockTransport, synthetic silence and in-process simulation only; it does not prove DeepSeek account access, response stability, latency, billing or concurrency.
+  - ADR-045 已接受，真实 429 未观测，转后续运行观察，不阻塞验收。模拟 429 专项 3 项通过。
+  - CAP-05/AI-02 采用 60 段独立盲听和 40 段辅助复核。辅助样本不计入独立基准，校对质量仍待验收。AI-03 待双轮读图。
+  - FLOW-04 五路本地实时回放已接入真实 ASR，故障隔离仅离线注入，未实测平台直播和长稳运行。
+  - Any request whose result is unknown remains unretried until provider billing reconciliation.

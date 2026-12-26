@@ -1,0 +1,763 @@
+closeout_date: '2026-12-14'
+closeout_audit: docs/development/poc/POC-03/evidence/closeout-audit-v1/summary.json
+stage_a:
+  status: passed_offline_fake_container
+  platform_adapters: bilibili_and_douyin
+  container: linux_arm64_nonroot_readonly_network_none_chromium_sandbox
+  tests: pytest_29_plus_11_subtests
+stage_b:
+  status: partial_pass_with_request_budget_failure
+  image_digest: sha256:c7202628c11529a6df852a532b72ac1c3c201168cedecce849f76ad18eaa085d
+  security_gate: high_and_critical_zero
+  platforms: bilibili_and_douyin
+  login_and_container_restart: passed
+  request_budget: failed_conservative_all_xhr_accounting
+  live_media: not_tested_no_active_live_stream
+stage_b1:
+  status: passed_offline_request_budget_control
+  scope: local_http_and_synthetic_playwright_only
+  baseline_commit: ade2f6b
+  precommit_head: 4b56806
+  real_platform_access: false
+  image_digest: sha256:ca543b4db13132a9dc3eb420ccec4dd6786c518f86e8e56a0647828b4960a720
+  request_budget_preflight: passed
+  atomic_concurrency: 299_consumed_then_one_of_16_allowed
+  redirect_recheck: passed_http_and_playwright
+  new_context_and_container_restart: passed_persistent_ledger
+  media_byte_limit: passed
+  fail_closed: passed
+  high_critical_findings: 0
+  tests: pytest_45_plus_11_subtests_in_container
+  historical_stage_b_budget_fail_preserved: true
+  architecture_decision: ADR-015_accepted_user_2026-12-14
+  supplement:
+    status: passed_real_test_readiness_checks_offline
+    image_digest: sha256:7105206aa0e490218bbc0729cab3306e24aad8e28f8a0c5bc9132744534c89f3
+    host_tests: pytest_53_passed_5_skipped
+    container_tests: pytest_58_passed_15_subtests
+    hidden_retry: passed
+    redirect_hop_checks: passed
+    cross_origin_credentials: passed_deny_before_target
+    browser_background_network: passed_disabled
+    ffmpeg_direct_connection: passed_absent_formal_gate_retained
+    unknown_length_range_concurrent_media: passed
+    expiry_revocation_inflight_termination: passed
+    high_critical_findings: 0
+stage_b2:
+  status: historical_partial_pass_under_superseded_media_allowlist_policy
+  bilibili_room: https://live.bilibili.com/7777
+  bilibili_result: official_api_live_status_1_http_flv_hls_resolved_media_cdn_not_authorized
+  bilibili_api_latency_ms: 1121.4039169990428
+  bilibili_media_bytes: 0
+  douyin_room: https://live.douyin.com/352031498645
+  douyin_protocol: FLV
+  douyin_media_host: pull-flv-f26.douyinliving.com
+  douyin_bounded_bytes: 20971520
+  douyin_pts_span_seconds: 148.867
+  douyin_codecs: h264_960x540_60fps_aac_48000_stereo
+  douyin_first_10_seconds_decode: passed
+  final_image: finintel-poc03@sha256:30e7b48de53a5c1b1bbb92da5a330ff1f7f0af76d54f7548e8c51cf5f85cfbf0
+  final_runtime_image: finintel-poc03@sha256:68490f60389998f9cad12cb775fa580ec61f955a101395f994042470f7fc3b6b
+  final_security_scan_image: finintel-poc03@sha256:7d5673ec2cfcd40d07bf31ff4674be0c0da9eb52cf1dafc76509ca4b683d6f87
+  high_critical_findings: 0
+  isolated_no_network_container: passed
+  code_checks: ruff_format_mypy_passed
+  tests: pytest_49_plus_11_subtests_in_container
+  historical_request_budget_restart_gate: 300_consumed_one_of_16_allowed_server_hits_300
+  original_offline_contracts: passed
+  content_interface_reference: partial_pass_cap07
+  mkv_stream_copy: not_tested
+  reference_commit: add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a
+  reauthorization_status: ready_for_single_shared_b2_b3_envelope
+stage_b2_offline_reimplementation:
+  status: passed_offline_fake_and_unit
+  scope: automatic_binding_bilibili_room_id_douyin_uid_status_reflow_web_rid_then_web_enter
+  ruff_format_mypy: passed
+  pytest: 149_passed_5_skipped_15_subtests
+  skipped_reason: host_playwright_chromium_unavailable
+  stage_b3_tests_included: true
+  evidence: docs/development/poc/POC-03/evidence/live-room-binding-v1/README.md
+  real_ab_sign: official_page_signed_request_observed
+  real_douyin_web_enter: passed
+  real_bilibili_binding_and_media: passed
+adr_023_douyin_direct_http:
+  status: superseded_by_adr_026
+  chromium_used_for_web_enter: false
+  publication_acquisition_chromium: true
+  publication_network_modes:
+    bilibili: browser_context_request
+    douyin: page_response_interception
+  cookie_source: encrypted_storage_state_in_memory
+  a_bogus: local_pure_python_versioned_with_golden_fixture
+  upstream_commit: add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a
+  upstream_file_sha256: 3bae4e46e405206357107c15a516f305c635de2b49dff145d41643d5e8e8ad68
+  license_notice: THIRD_PARTY_NOTICES.md_and_licenses
+  offline_checks:
+    ruff: passed
+    ruff_format: passed
+    mypy_strict: passed
+    final_design_static_validation: passed
+    pytest: 136_passed_5_skipped_15_subtests
+  real_direct_http_web_enter: not_run_authorization_required
+adr_026_browser_context_live:
+  status: passed_offline_real_revalidation_pending
+  bilibili_live_mode: AUTHORIZED_BROWSER_CONTEXT_API
+  douyin_live_mode: AUTHORIZED_BROWSER_PAGE_RESPONSE_INTERCEPTION
+  douyin_intercepted_path: /webcast/room/web/enter/
+  douyin_dom_parsed: false
+  media_requests_blocked_in_page_context: true
+  real_platform_access_in_this_increment: false
+adr_027_douyin_binding_before_status:
+  status: superseded_partially_by_adr_029
+  order:
+    - resolve_profile_web_rid
+    - persist_verified_web_rid
+    - query_live_status_with_persisted_web_rid
+  status_failure_preserves_web_rid: true
+  binding_state_independent_from_provider_state: true
+  status_mapping:
+    "2": LIVE
+    "0": OFFLINE
+    unknown: UNKNOWN
+  provider_room_id_writeback_allowed: false
+  owner_mismatch_binding_state: INVALID
+  evidence:
+    - docs/adr/ADR-027.md
+    - docs/development/poc/POC-03/evidence/douyin-web-rid-first-v1/README.md
+    - docs/development/poc/POC-03/evidence/douyin-web-rid-first-v1/summary.json
+  checks:
+    ruff: passed
+    ruff_format: passed
+    mypy_strict: passed
+    final_design_static_validation: passed
+    pytest: 140_passed_5_skipped_15_subtests
+adr_029_douyin_uid_status_first:
+  status: passed_offline_and_real_single_target_formal_pending
+  order:
+    - resolve_profile_sec_uid_and_numeric_uid
+    - query_live_status_by_numeric_uid
+    - persist_optional_web_rid_only_after_live
+    - resolve_room_reflow_from_provider_room_id
+    - verify_reflow_owner_sec_uid
+    - capture_web_enter_for_record
+  offline_web_rid_optional: true
+  status_failure_preserves_known_web_rid: true
+  provider_room_id_writeback_allowed: false
+  web_enter_provider_room_must_match_status_and_reflow: true
+  status_mapping:
+    uid_live_status_1: LIVE
+    uid_live_status_0: OFFLINE
+    target_absent_with_valid_groups_and_no_malformed_entries: OFFLINE
+    empty_data_array: UNKNOWN
+    structure_invalid: UNKNOWN
+    missing_or_error: UNKNOWN
+  polling:
+    interval_seconds_recommended: 30
+    max_in_flight_per_account: 1
+    backoff: bounded
+    unknown_counts_as_offline: false
+  reference:
+    repository: Johnserf-Seed/f2
+    commit: f6be8c0ffba9a127075bbeafe4838716650b6325
+    license: Apache-2.0
+    reuse_gate: logic_reference_only
+  evidence:
+    - docs/adr/ADR-029.md
+    - docs/development/poc/POC-03/evidence/douyin-uid-status-first-v1/README.md
+    - docs/development/poc/POC-03/evidence/douyin-uid-status-first-v1/summary.json
+    - docs/development/poc/POC-03/evidence/douyin-uid-status-first-v1/MANIFEST.sha256
+    - docs/development/poc/POC-03/evidence/douyin-status-shape-diagnostics-v1/README.md
+    - docs/development/poc/POC-03/evidence/douyin-status-shape-diagnostics-v1/summary.json
+    - docs/development/poc/POC-03/evidence/douyin-status-shape-diagnostics-v1/MANIFEST.sha256
+    - docs/development/poc/POC-03/evidence/adr-030-v1/README.md
+    - docs/development/poc/POC-03/evidence/adr-030-v1/summary.json
+    - docs/development/poc/POC-03/evidence/adr-030-v1/MANIFEST.sha256
+  checks:
+    ruff: passed
+    ruff_format: passed
+    mypy_strict: passed
+    final_design_static_validation: passed
+    pytest: 179_passed_6_skipped_15_subtests
+  real_platform_validation: passed_single_target
+  response_diagnostics_v1:
+    status_response_shape_redacted: true
+    raw_response_retained: false
+    cookie_context_comparison_flag: POC03_DOUYIN_STATUS_COOKIE_COMPARE=1
+    target_absent_maps_to_offline: true
+    real_status_target_absent_comparison: passed
+  real_run_20261214_1543_uid_status_compare:
+    status: diagnostic_passed_decision_accepted
+    approval_reference: cap02-uid-status-compare-user-20261214-1543
+    authorization_valid_from: 2026-12-14T15:43:40+08:00
+    authorization_valid_until: 2026-12-14T16:43:40+08:00
+    image_manifest: sha256:a51851d52f43ca16ea19434bc2c09da625861f1594657fe28e50a4e1603b6a3d
+    security:
+      architecture: linux/arm64
+      packages_indexed: 751
+      critical: 0
+      high: 0
+      medium: 240
+      low: 17
+      critical_high_gate: passed
+      all_severity_zero: false
+    live_target:
+      platform_user_id: "74907973890"
+      provider_state: LIVE
+      provider_room_id: "7719020248250288950"
+      web_rid: "434577089759"
+      cookie_context_match: true
+    offline_target:
+      platform_user_id: "1842377753107949"
+      status_result: TARGET_ABSENT
+      provider_state: UNKNOWN
+      post_decision_provider_state: OFFLINE
+      status_code: 0
+      valid_user_live_groups: 1
+      user_live_entries: 0
+      cookie_context_match: true
+    interpretation:
+      schema_change_observed: false
+      login_cookie_empty_response_reproduced: false
+      target_absent_likely_offline: true
+      decision: ADR-030
+      decision_status: accepted
+      target_absent_maps_to_offline: true
+    recording_started: false
+    media_files: 0
+    credentials_deleted: true
+    temporary_directory_deleted: true
+    evidence:
+      - docs/development/poc/POC-03/evidence/cap02-uid-status-compare-authorization-20261214-1543.md
+      - docs/development/poc/POC-03/evidence/cap02-uid-status-compare-real-run-20261214-1543/README.md
+      - docs/development/poc/POC-03/evidence/cap02-uid-status-compare-real-run-20261214-1543/summary.json
+      - docs/development/poc/POC-03/evidence/cap02-uid-status-compare-real-run-20261214-1543/MANIFEST.sha256
+real_run_20261214_1455_uid_status_first:
+  status: blocked_status_schema_unknown
+  approval_reference: cap02-uid-status-user-20261214-1455
+  authorization_valid_from: 2026-12-14T14:55:12+08:00
+  authorization_valid_until: 2026-12-14T16:55:12+08:00
+  image_digest: sha256:eaf08955219f235198fb740a36c9a3498a74ff6851e6064a726df018302aae19
+  evidence:
+    - docs/development/poc/POC-03/evidence/cap02-uid-status-authorization-20261214-1455.md
+    - docs/development/poc/POC-03/evidence/cap02-uid-status-real-run-20261214-1455/README.md
+    - docs/development/poc/POC-03/evidence/cap02-uid-status-real-run-20261214-1455/summary.json
+    - docs/development/poc/POC-03/evidence/cap02-uid-status-real-run-20261214-1455/MANIFEST.sha256
+  security:
+    architecture: linux/arm64
+    packages_indexed: 751
+    critical_high_findings: 0
+  identity:
+    auth_preflight: VALID
+    sec_uid_matches: true
+    platform_user_id: "1842377753107949"
+  login:
+    first_qr: expired
+    second_qr: expired
+    third_qr: scan_succeeded
+  live_status:
+    result: UNKNOWN
+    error_code: SCHEMA_CHANGED
+    expected_user_present: false
+    provider_room_id: null
+  web_rid:
+    resolved: false
+    reflow_executed: false
+  recording_started: false
+  media_files: 0
+  temporary_credentials_deleted: true
+  temporary_directory_deleted: true
+  qr_in_chat_or_log: false
+  limitation: Numeric UID extraction and auth preflight passed, but the first-party live-status response did not contain the target user; the run must remain UNKNOWN rather than OFFLINE.
+real_run_20261214_1508_uid_status_live:
+  status: passed_adr029_single_target
+  approval_reference: cap02-uid-status-live-user-20261214-1508
+  authorization_valid_from: 2026-12-14T15:08:02+08:00
+  authorization_valid_until: 2026-12-14T17:08:02+08:00
+  image_digest: sha256:797f386b9e93de2ae2698732246ca75e6a52fecd37fcd6d72b6a15dbf0808030
+  evidence:
+    - docs/development/poc/POC-03/evidence/cap02-uid-status-live-authorization-20261214-1508.md
+    - docs/development/poc/POC-03/evidence/cap02-uid-status-live-real-run-20261214-1508/README.md
+    - docs/development/poc/POC-03/evidence/cap02-uid-status-live-real-run-20261214-1508/summary.json
+  security:
+    architecture: linux/arm64
+    packages_indexed: 751
+    critical_high_findings: 0
+  identity:
+    sec_uid_matches: true
+    platform_user_id: "74907973890"
+  binding:
+    uid_live_flag: 1
+    provider_room_id: "7719020248250288950"
+    reflow_status: 2
+    web_rid: "434577089759"
+    room_id_source: DOUYIN_REFLOW
+  recording:
+    status: PASS
+    elapsed_s: 302.99788059899583
+    video_segments: 6
+    full_60s_video_segments: 5
+    tail_video_duration_s: 4.015
+    spool_segments: 51
+    audio_tasks: 11
+    hls_playlist_requests: 135
+    hls_resources: 154
+    source_size_bytes: 748974736
+    source_sha256: 82fc42b6639070b3c8e1cac422a973324e2b41460a5aceb1a75167fcfd2f8ae1
+  attempts:
+    first: failed_upstream_hls_transport_after_284s
+    second: aborted_after_reauth_qr
+    third: passed_5m
+  data_disposition:
+    temporary_credentials_deleted: true
+    qr_in_chat_or_log: false
+    remote_media_urls_logged: false
+    media_retention_hours: 0
+    media_deleted: true
+    deletion_reason: user_request_after_review
+    media_root: /tmp/finintel-poc03-uid-status-live-20261214-1508.XH2rLi
+  limitation: HLS source required one sequential retry after segment loss, corrupt timestamps and CDN timeout; the failed attempt is preserved separately.
+real_run_20261214_1437_web_rid_first:
+  status: historical_blocked_under_superseded_adr_027
+  approval_reference: cap02-web-rid-first-user-20261214-1437
+  authorization_valid_from: 2026-12-14T14:37:49+08:00
+  authorization_valid_until: 2026-12-14T16:37:49+08:00
+  code_commit: "089d610"
+  image_digest: sha256:d7f11daa14aa31c595eb3908a8fe24a587c74dc2e270047351e780a009393a89
+  evidence:
+    - docs/development/poc/POC-03/evidence/cap02-web-rid-first-authorization-20261214-1437.md
+    - docs/development/poc/POC-03/evidence/cap02-web-rid-first-real-run-20261214-1437/README.md
+    - docs/development/poc/POC-03/evidence/cap02-web-rid-first-real-run-20261214-1437/summary.json
+  login:
+    first_qr: expired
+    second_qr: scan_succeeded
+  binding:
+    phase: web_rid_resolution
+    binding_state: UNRESOLVED
+    provider_state: UNKNOWN
+    web_rid_resolved: false
+    error_code: PLATFORM_UNAVAILABLE
+  status_query_executed: false
+  recording_started: false
+  temporary_credentials_deleted: true
+  qr_in_chat_or_log: false
+  limitation: ADR-027 required web_rid before status polling, so this run stopped when the offline profile omitted it; ADR-029 replaces that order with numeric-UID status polling.
+cap_01:
+  status: passed_for_active_revocation_and_reauth_scope
+  evidence:
+    - docs/development/poc/POC-03/cap-01-auth-validation.md
+    - docs/development/poc/POC-03/evidence/cap01-authorization-20261214-1159.md
+    - docs/development/poc/POC-03/evidence/cap01-real-run-20261214-1159/README.md
+    - docs/development/poc/POC-03/evidence/cap01-real-run-20261214-1159/summary.json
+  auth_preflight_entrypoints:
+    - bind
+    - discover
+    - record
+    - stage_b3
+    - auth
+  session_bootstrap:
+    status: passed_offline
+    valid_state: reused_without_qr
+    missing_expired_unreadable_state: serialized_qr_then_atomic_save
+    transient_network_or_permission_error: no_qr_retrigger
+    default_auto_login: true
+    disable_switch: POC03_AUTO_LOGIN_0_or_no_auto_login
+    evidence: docs/development/poc/POC-03/evidence/session-reuse-v1/README.md
+  valid_login_and_cross_container_resume: passed
+  encrypted_storage_state: passed
+  credential_leakage: not_observed
+  auth_expired_mapping: passed_offline
+  permission_denied_mapping: passed_offline
+  live_state_on_auth_failure: UNKNOWN
+  real_platform_revocation: passed
+  real_permission_denial: not_required_for_public_target_scope_per_ADR-032
+  reauthorization_after_revocation: passed
+  natural_elapsed_expiry: not_separately_awaited
+  stale_state_cas: product_M1_pending
+stage_b2_reauthorization:
+  status: superseded_by_real_run_20261214_1047
+  reuse_previous_authorization: false
+  target_scope: two_platform_real_live_and_adr013
+  platform_request_budget: none
+  platform_host_allowlist: none
+  approval_trace: one_shared_envelope_audit_reference
+  approval_reference: poc03-common-20261214-01
+  authorization_valid_from: 2026-12-14T02:24:08+08:00
+  authorization_valid_until: 2026-12-14T06:24:08+08:00
+  authorization_envelope: docs/development/poc/POC-03/real-authorization-checklist-stage-b2-b3.md
+  stage_b3_runs_in_same_envelope: true
+  separate_stage_authorization_required: false
+  max_recording_seconds: 900
+  sequential_media_reconnect_allowed: true
+  concurrent_upstream_limit: 1
+  api_redirect_limit: 5
+  offline_revision_checks: passed
+  offline_revision_evidence: docs/development/poc/POC-03/evidence/adr-015-revision-2026-12-14/README.md
+  offline_revision_tests: pytest_66_passed_5_skipped_15_subtests
+  shared_envelope_offline_gate: passed
+  shared_envelope_evidence: docs/development/poc/POC-03/evidence/adr-015-revision-2026-12-14/README.md
+  offline_synthetic_media_gate: passed
+  checklist: docs/development/poc/POC-03/real-authorization-checklist-stage-b2-b3.md
+real_run_20261214_1047:
+  status: passed_for_authorized_normal_live_scope
+  approval_reference: poc03-user-20261214-1047
+  authorization_valid_from: 2026-12-14T10:47:04+08:00
+  authorization_valid_until: 2026-12-14T12:47:04+08:00
+  evidence:
+    - docs/development/poc/POC-03/evidence/real-authorization-20261214-1047.md
+    - docs/development/poc/POC-03/evidence/real-run-20261214-1047/README.md
+    - docs/development/poc/POC-03/evidence/real-run-20261214-1047/summary.json
+  recordings:
+    bilibili_flv: pass_300s_5_full_60s_segments_51_spool_11_audio
+    bilibili_hls: pass_300s_5_full_60s_segments_51_spool_11_audio
+    douyin_web_enter_hls: pass_300s_5_full_60s_segments_52_spool_11_audio
+  content:
+    bilibili: partial_pass_video_parts_image_text
+    douyin: partial_pass_4_pages_39_incremental_video_detail
+  security:
+    architecture: linux_arm64
+    packages_indexed: 751
+    critical_high_findings: 0
+  limitations:
+    - Douyin FLV redirect timed out twice; HLS candidate passed.
+    - Real cookie expiry, platform revocation and permission denial remain untested without an independent revocable identity.
+    - Bilibili article detail and Douyin image-text/article samples remain incomplete; platform subtitle probing was removed by ADR-019.
+real_run_20261214_1358_cap02:
+  status: partial_pass_bilibili_flv_hls_douyin_not_live
+  approval_reference: cap02-user-20261214-1358
+  authorization_valid_from: 2026-12-14T13:58:03+08:00
+  authorization_valid_until: 2026-12-14T15:58:03+08:00
+  evidence:
+    - docs/development/poc/POC-03/evidence/cap02-authorization-20261214-1358.md
+    - docs/development/poc/POC-03/evidence/cap02-real-run-20261214-1358/README.md
+    - docs/development/poc/POC-03/evidence/cap02-real-run-20261214-1358/summary.json
+  bilibili:
+    binding_state: VERIFIED
+    room_id: 545068
+    target_uid: "8739477"
+    uid_matches: true
+    provider_state: LIVE
+    flv: pass_301_72s_6_video_segments_51_spool_11_audio
+    hls: pass_303_99s_6_video_segments_52_spool_11_audio
+    hls_playlist_requests: 91
+    hls_resources: 104
+  douyin:
+    login_attempt: qr_scan_completed_then_profile_opened
+    binding_state: UNRESOLVED
+    provider_state: UNKNOWN
+    error_code: NO_ROOM
+    recording_started: false
+  data_disposition:
+    temporary_credentials_deleted: true
+    qr_in_chat_or_log: false
+    remote_media_urls_logged: false
+    media_retention_hours: 24
+    media_root: /tmp/finintel-poc03-cap02-20261214-1358.hm28c5
+  limitation: Douyin target profile did not expose an active live room during the authorized window.
+real_run_20261214_1417_douyin_cap02:
+  status: passed_douyin_web_enter_hls_5m
+  approval_reference: cap02-douyin-user-20261214-1417
+  authorization_valid_from: 2026-12-14T14:17:13+08:00
+  authorization_valid_until: 2026-12-14T16:17:13+08:00
+  evidence:
+    - docs/development/poc/POC-03/evidence/cap02-douyin-authorization-20261214-1417.md
+    - docs/development/poc/POC-03/evidence/cap02-douyin-real-run-20261214-1417/README.md
+    - docs/development/poc/POC-03/evidence/cap02-douyin-real-run-20261214-1417/summary.json
+  binding:
+    binding_state: VERIFIED
+    web_rid: "434577089759"
+    provider_room_id: "7719020248250288950"
+    sec_uid_matches: true
+    provider_state: LIVE
+    web_enter_mode: OFFICIAL_PAGE_SIGNED_REQUEST
+    web_enter_observed: true
+  recording:
+    mode: HLS
+    status: PASS
+    elapsed_s: 302.42034567900555
+    video_segments: 6
+    full_60s_video_segments: 5
+    tail_video_duration_s: 2.029
+    spool_segments: 51
+    audio_tasks: 11
+    hls_playlist_requests: 136
+    hls_resources: 154
+    source_size_bytes: 604413157
+    source_sha256: 83a1dcee7ec6da5c17c93c10208053f0ec742716b060a5d9a94a27712a131999
+  data_disposition:
+    temporary_credentials_deleted: true
+    qr_in_chat_or_log: false
+    remote_media_urls_logged: false
+    media_retention_hours: 24
+    media_root: /tmp/finintel-poc03-cap02-douyin-20261214-1417.eJIw3X
+real_run_20261214_1418_bilibili_cap02:
+  status: observed_not_live
+  approval_reference: cap02-bilibili-user-20261214-1418
+  authorization_valid_from: 2026-12-14T14:18:27+08:00
+  authorization_valid_until: 2026-12-14T16:18:27+08:00
+  evidence:
+    - docs/development/poc/POC-03/evidence/cap02-bilibili-authorization-20261214-1418.md
+    - docs/development/poc/POC-03/evidence/cap02-bilibili-real-run-20261214-1418/README.md
+    - docs/development/poc/POC-03/evidence/cap02-bilibili-real-run-20261214-1418/summary.json
+    - docs/development/poc/POC-03/evidence/cap02-bilibili-real-run-20261214-1418/bilibili-room-binding.json
+    - docs/development/poc/POC-03/evidence/cap02-bilibili-real-run-20261214-1418/MANIFEST.sha256
+  target_url: https://space.bilibili.com/2137589551
+  binding_state: VERIFIED
+  room_id: 32770304
+  target_uid: "2137589551"
+  room_uid: "2137589551"
+  uid_matches: true
+  provider_state: OFFLINE
+  live_status: 0
+  recording_started: false
+  media_bytes: 0
+  requested_protocol: HLS
+  maximum_duration_s: 300
+  temporary_credentials_deleted: true
+  qr_deleted: true
+  remote_media_urls_logged: false
+  container_digest: sha256:e2b5a0303abcf36e6d7d39332e70f7b0cc314d924d9efca3b92a2c381aa09fde
+  relevant_tests: 49_passed_in_network_disabled_container
+  ruff: passed
+  mypy_strict: passed
+  limitation: Single OFFLINE observation; no HLS recording or media compatibility result exists for this target.
+stage_b3:
+  status: real_run_passed_prior_design_adr022_adr024_revalidation_pending
+  scope: bilibili_parts_pagination_douyin_image_text_article_incremental_auth_failure
+  checklist: docs/development/poc/POC-03/real-authorization-checklist-stage-b2-b3.md
+  independent_revocable_test_identity: not_provided
+  collection_decision: ADR-017_and_ADR-020_and_ADR-022
+  douyin_mode: browser_intercepted_response
+  douyin_accepted_paths:
+    - /aweme/v1/web/aweme/post/
+    - /aweme/v1/web/aweme/detail/
+    - /aweme/v1/web/user/profile/other/
+  bilibili_mode: direct_http_api
+  bilibili_endpoints:
+    - /x/space/wbi/arc/search
+    - /x/polymer/web-dynamic/v1/opus/feed/space
+    - /x/web-interface/view
+    - /x/polymer/web-dynamic/v1/opus/detail
+  douyin_detail_channels:
+    - AWEME_DETAIL_API
+    - BROWSER_SSR_PACE_JSON
+  encrypted_storage_state_reuse: implemented_offline
+  session_bootstrap:
+    status: passed_offline
+    initial_state_check: implemented
+    valid_state_reused_without_qr: passed
+    missing_expired_unreadable_state_qr: passed
+    failed_qr_preserves_previous_state: passed
+    post_scan_validation_failure_restores_previous_state: passed
+    permission_denied_requires_review_without_qr: passed_offline
+    permission_denied_maps_to_unknown_not_offline: passed_offline
+    permission_denied_preserves_ciphertext_bytes: passed_offline
+    per_credential_lock: passed_offline
+    real_platform_access_in_this_increment: false
+  bilibili_submission_channels:
+    decision: ADR-022
+    submission_video: /x/space/wbi/arc/search
+    submission_opus: /x/polymer/web-dynamic/v1/opus/feed/space
+    forbidden_dynamic_feed: /x/polymer/web-dynamic/v1/feed/space
+    wbi_signature: wts_and_w_rid
+    opus_cursor: last_opus_id
+    status: passed_offline
+  bilibili_opus_normalization:
+    decision: ADR-024
+    all_opus_kind: IMAGE_TEXT
+    preserved_fields:
+      - opus_type
+      - opus_content_form
+      - legacy_article_id
+      - source_major_type
+    douyin_article_kind: ARTICLE
+    image_text_example_url: https://www.bilibili.com/opus/1279068310513647637
+    acceptance_decision: ADR-028
+    type_1_acceptance_required: false
+    selection_strategy: first_IMAGE_TEXT_in_opus_feed
+    fixed_image_text_id_required: false
+    status: passed_offline_and_real
+  live_room_binding:
+    decision: ADR-025_ADR-029
+    mode: AUTO_ONLY
+    bilibili_binding: standard_room_id
+    bilibili_short_id: unsupported
+    douyin_identity: sec_uid_plus_numeric_platform_user_id
+    douyin_binding: web_rid_resolved_after_live_reflow
+    douyin_offline_web_rid_required: false
+    douyin_session_identity: provider_room_id
+    manual_room_input: unsupported
+    status: passed_offline_real_revalidation_pending
+  pagination:
+    bilibili_video: pn_ps_up_to_5_pages_without_five_item_short_circuit
+    bilibili_opus: has_more_and_last_opus_id_up_to_5_pages
+    douyin: distinct_max_cursor_pages_with_minimum_3_page_scroll_target
+    status: passed_offline
+  offline_evidence:
+    - poc/POC-03/finintel_poc03/stage_b3.py
+    - poc/POC-03/finintel_poc03/stage_b3_auth.py
+    - poc/POC-03/finintel_poc03/platform_session.py
+    - poc/POC-03/tests/test_stage_b3.py
+    - poc/POC-03/tests/test_platform_session.py
+    - docs/development/poc/POC-03/evidence/bilibili-submission-channels-v1/README.md
+    - docs/development/poc/POC-03/evidence/bilibili-submission-channels-v1/summary.json
+    - docs/development/poc/POC-03/evidence/bilibili-opus-unified-image-text-v1/README.md
+    - docs/development/poc/POC-03/evidence/bilibili-opus-unified-image-text-v1/summary.json
+    - docs/development/poc/POC-03/evidence/room-auto-binding-v2/README.md
+    - docs/development/poc/POC-03/evidence/room-auto-binding-v2/summary.json
+    - docs/development/poc/POC-03/evidence/douyin-browser-live-v1/README.md
+    - docs/development/poc/POC-03/evidence/douyin-browser-live-v1/summary.json
+    - docs/development/poc/POC-03/evidence/session-reuse-v1/README.md
+    - docs/development/poc/POC-03/evidence/session-reuse-v1/summary.json
+    - docs/development/poc/POC-03/evidence/stage-b2/capture-interface-reference.md
+    - docs/development/poc/POC-03/evidence/stage-b3-contract-v1/README.md
+    - docs/development/poc/POC-03/evidence/stage-b3-contract-v1/summary.json
+    - docs/development/poc/POC-03/evidence/status-split-v1/README.md
+    - docs/development/poc/POC-03/evidence/status-split-v1/summary.json
+    - docs/development/poc/POC-03/evidence/status-split-v1/MANIFEST.sha256
+    - docs/development/poc/POC-03/evidence/adr-028-v1/README.md
+    - docs/development/poc/POC-03/evidence/adr-028-v1/summary.json
+    - docs/development/poc/POC-03/evidence/adr-028-v1/MANIFEST.sha256
+  status_split:
+    decision: user_approved_2026_12_14
+    compatibility_status_field: target_status
+    target_status_field: target_status
+    acceptance_status_field: acceptance_status
+    evidence_fields:
+      - target_evidence
+      - acceptance_evidence
+    bilibili_real: historical_target_PASS_acceptance_PARTIAL_PASS_before_ADR-028
+    douyin_real: target_PASS_acceptance_PASS
+    evidence: docs/development/poc/POC-03/evidence/status-split-v1/
+  adr_028:
+    status: passed_real
+    target_uid: "2137589551"
+    selected_image_text_id_last_run: "1279068310513647637"
+    selection_strategy: first_IMAGE_TEXT_in_opus_feed
+    fixed_image_text_id_required: false
+    target_status: PASS
+    acceptance_status: PASS
+    type_1_acceptance_required: false
+    evidence: docs/development/poc/POC-03/evidence/adr-028-v1/
+  offline_tests: 202_passed_7_skipped_17_subtests
+  offline_container_tests: 206_passed_17_subtests_network_none_read_only_nonroot
+  real_bilibili_feed_and_details: pass_recent_video_parts_and_required_new_image_text
+  real_douyin_interception: pass_recent_5_pages_video_image_text_article
+  real_article_image_parts: bilibili_required_new_image_text_passed_douyin_article_image_text_passed
+  real_auth_expiry_revocation: passed_cap_01_active_revocation_scope
+  cap_07_plan: docs/development/poc/POC-03/cap-07-content-validation.md
+  bilibili_opus_detail: real_required_new_image_text_passed_type_1_acceptance_not_required
+  douyin_article_route: pass_real_aweme_detail_article
+  evidence: docs/development/poc/POC-03/evidence/cap07-real-run-20261214-1217/
+  current_closeout_check:
+    date: '2026-12-14'
+    host_checks: ruff_format_mypy_passed_pytest_202_passed_7_skipped_17_subtests
+    final_design: passed_35_tasks_31_adrs_159_ids
+    evidence_manifests: cap07_and_adr_028_passed
+    real_platform_access_in_this_increment: false
+    product_scope_status: m2_01_blocked_by_m1_01
+cap_02:
+  status: pass_poc_authorized_normal_live_continuous_detection_and_recording
+  real_bilibili_recording:
+    flv: pass_5_minutes
+    hls: pass_5_minutes
+  real_douyin_recording:
+    status: pass_5_minutes
+    chain: numeric_uid_status_reflow_web_rid_web_enter_hls
+  real_douyin_continuous:
+    status: pass
+    approval_reference: cap02-monitor-douyin-user-20261214-1650
+    platform_user_id: "85846942059"
+    initial_provider_state: OFFLINE
+    initial_web_rid: null
+    status_latency_p95_ms: 1020.9465839870973
+    provider_sessions_distinct: true
+    session_end_elapsed_samples_s:
+      - 122.94929588800005
+      - 123.35841888999857
+      - 122.57165576399711
+    recording_seconds: 60
+    actual_video_seconds: 56.362
+    recording_status: PASS
+    codecs: H264_AAC
+    full_decode: passed
+    media_deleted: true
+  real_bilibili_continuous:
+    status: pass
+    approval_reference: cap02-monitor-bilibili-user-20261214-1621
+    target_uid: "260295435"
+    room_id: "8877477"
+    offline_to_live_adjacent_poll_delta_s: 30.606268
+    status_latency_p95_ms: 897.9180829919642
+    continuous_offline_observations: 5
+    session_end_elapsed_s: 122.492768
+    live_status_2_semantics: ROUND_PLAYBACK_NORMALIZED_TO_OFFLINE
+    recording_seconds: 60
+    recording_status: PASS
+    video_segments:
+      - 60.003
+      - 3.011
+    codecs: H264_AAC
+    full_decode: passed
+    media_deleted: true
+  offline_monitor:
+    poll_interval_s: 30
+    max_in_flight_per_account: 1
+    offline_confirmation_s: 120
+    unknown_counts_as_offline: false
+    unknown_ends_active_session: false
+    provider_session_change_creates_new_session: true
+    status_latency_p95_statistics: implemented
+    poc_cli_mode: monitor
+    same_session_recording_attempts_max: 1
+    recording_failure_same_session_retry: false
+    monitor_events_file: "{platform}-live-monitor.json"
+  real_continuous_detection: passed_bilibili_and_douyin_authorized_targets
+  real_session_change_and_offline_confirmation: pass_both_platforms_120s_continuous_offline
+  formal_collector_supervisor: m1_02_pending
+  evidence:
+    - docs/development/poc/POC-03/evidence/cap02-monitor-bilibili-real-20261214-1621/
+    - docs/development/poc/POC-03/evidence/cap02-monitor-douyin-real-20261214-1650/
+cap_11:
+  status: passed
+  session_scope: pass_offline_platform_domains_only
+  short_link_support: unsupported_per_adr_033_rejected_before_network
+  credential_redaction: pass_offline_and_existing_real_logs
+  malicious_media: pass_offline_probe_and_decode_rejection
+  active_revocation: pass_existing_real_cap_01_scope
+  image_high_critical_findings: 0
+  real_permission_denied: not_an_acceptance_gate_per_adr_032_offline_failure_semantics_required
+  browser_dns_rebinding: pass_offline_local_chromium_controlled_proxy
+  real_browser_background_network: pass_bilibili_and_douyin_with_pinned_egress_proxy
+  real_browser_media_files: 0
+  host_tests: 202_passed_7_skipped_17_subtests
+  offline_container_tests: 206_passed_17_subtests_network_none_read_only_nonroot
+  linux_amd64: pass_emulated_qemu_206_passed_756_packages_zero_high_critical
+  linux_amd64_native_performance_and_long_run: not_tested
+  target_deployment_network: pass_current_macos_arm64_docker_bridge_dns_tls_and_volume_scope
+  evidence: docs/development/poc/POC-03/evidence/cap11-security-v3/
+  linux_amd64_evidence: docs/development/poc/POC-03/evidence/cap11-amd64-v1/
+  target_environment_evidence: docs/development/poc/POC-03/evidence/target-environment-v1/
+  real_browser_evidence: docs/development/poc/POC-03/evidence/cap11-real-browser-v1/
+limitations:
+  - Both platforms completed real QR login, encrypted storage state and new-container resume. Real active revocation is covered; natural Cookie expiry remains untested. Real 403 is not an acceptance gate because the business monitors only public targets.
+  - Bilibili room page returned a promotional landing state, but the official getRoomPlayInfo API returned live_status=1, room_id=545068 and HTTP-FLV/HLS metadata. The promotional page is not authoritative for live status.
+  - ADR-025 removes manual room input, Bilibili short-room logic and MANUAL binding. B站 guards auto-resolve standard room_id and verify UID. ADR-029 lets Douyin persist sec_uid and numeric UID without requiring web_rid, poll UID live status, then resolve/verify web_rid through first-party room reflow after going live. provider_room_id remains session-only. A real single-target ADR-029 chain passed; formal M1-01/M1-02 implementation remains pending.
+  - Douyin stage-B2 uses ADR-026's authorized BrowserContext path: Chromium opens the web_rid live page, the platform page generates web/enter, and the adapter only captures that exact JSON response. Bilibili live remains an authorized BrowserContext request to the official API. A real single-target 5-minute HLS recording passed; broader runtime validation remains pending.
+  - CAP-02 now passes for the authorized POC normal-live scope on both platforms. Bilibili evidence includes a 122.493-second session-end confirmation; Douyin observed distinct provider sessions, three continuous-offline end confirmations around 122-123 seconds, and a final fully decodable one-minute HLS recording. POC recording remains synchronous; fleet-level P95 and the M1-02 Supervisor remain pending.
+  - Historical Bilibili media download remained BLOCKED because observed CDN hosts were outside the then-active explicit allowlist; ADR-015 no longer applies that host allowlist or request budget to new runs.
+  - Bilibili ADR-024 normalization remains, but ADR-028 removes the type=1 acceptance gate. The current real run dynamically selects the first IMAGE_TEXT from the independent Opus feed and confirms type=0 in detail; 1279068310513647637 was observed as the latest at run time but is not a fixed acceptance ID.
+  - Douyin real CAP-07 evidence now covers five pages/57 incremental records, two video details, one image-text and one article. Image-text uses exact-ID first-party SSR JSON when aweme/detail is not emitted.
+  - ADR-020 fixes real classification: Bilibili uses major.type and the unified opus/detail API; Douyin classifies article/image-text/video from article_info, aweme_type/media_type/images and video. Douyin note pages without aweme/detail use an exact-ID first-party SSR JSON fallback without DOM text parsing.
+  - CAP-07 real runs pass for Bilibili recent publications, video details/parts and three Opus records that are now unified as image-text, and for Douyin recent publications, five pages/57 incremental records, two videos, one image-text and one article. Product-level persistent cursor rollback, duplicate import and content-version semantics remain M2-01 work.
+  - Historical conservative all-XHR request totals exceeded 300 for both platforms; the evidence is preserved, but request counts no longer form an admission gate after the ADR-015 revision.
+  - The final linux/arm64 and emulated linux/amd64 images have zero High/Critical findings. The confirmed current target machine passes Docker bridge DNS/TLS, non-root read-only container and UID/GID bind-volume checks. Native amd64 performance and long-duration behavior remain for M5-03/M5-04.
+  - CAP-11 routes Chromium through a loopback controlled egress proxy and rejects mixed public/private DNS answers. The user authorized the public Bilibili and Douyin targets; both identities matched and metadata collection passed through the pinned proxy. Media requests were blocked with zero media files, and temporary QR/session/key data was deleted. CAP-11 passes for the POC scope.
+  - ADR-032 supersedes ADR-031's real 403 requirement. The business does not support private or restricted targets, so no second account or restricted target is required; the original ADR-031 security semantics remain.
+  - AT-018 offline coverage proves 403 maps to permission review and UNKNOWN, does not invoke QR authorization, and leaves saved ciphertext byte-for-byte unchanged. Real authorization failure is covered through 401/active revocation and reauthorization, not an artificial public-target 403.
+  - Stage B1 request-budget code remains as historical offline evidence and is no longer a Stage B2/B3 runtime gate.
+  - Historical Stage B2 reused both encrypted sessions; Douyin returned a real FLV stream with H.264/AAC, captured to the then-active 20 MiB safety limit.
+  - The historical 20 MiB FLV tail is truncated at the old limit; whole-file decode, five-minute capture, 60-second MKV stream copy and real ASR are not asserted.
+  - Natural Cookie expiry, native amd64 performance and 72-hour platform behavior remain for later authorized work/M5. Real permission denial is not a business acceptance scenario under ADR-032.
+  - ADR-015 is accepted and revised; the historical POC SQLite ledger is not a product business database and is not used by the new Stage B2/B3 runtime path.
+  - ADR-015 does not itself approve real-platform access; Stage B2/B3 are authorized by user approval poc03-common-20261214-01 through 2026-12-14T06:24:08+08:00.
+  - Stage B2 and B3 use the same explicit authorization envelope; previous windows are exhausted and must not be reused.

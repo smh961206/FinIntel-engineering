@@ -1,6 +1,6 @@
 # FinIntel Mobile 与跨端媒体需求 V1
 
-2026-12-18 用户确认。个人设备自行安装，首期 iOS、Android，业务仅在局域网内联机。下列为交付要求。技术边界见 [ADR-055](../adr/ADR-055.md)，任务及验收见[交付计划](../development/mobile-media.md)。
+2026-12-18 用户确认。个人设备自行安装，首期 iOS、Android，业务仅在局域网内联机。本文记录 MOB 系列的规划及交付要求。当前仓库已接入的是[响应式 Web 页面](../design/web-current.md)，App 功能与双端真机验收独立记录。技术边界见 [ADR-055](../adr/ADR-055.md)，任务及验收见[交付计划](../development/mobile-media.md)。
 
 ## 核心使用路径
 

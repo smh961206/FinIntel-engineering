@@ -1,0 +1,10 @@
+scope: 2026-12-18 用户确认可信局域网 HTTP 例外，默认仍限回环。SEC-01/02 已在宿主机验证，未测独立设备及 TLS。
+lan_checks:
+  - {command: 'cd backend && .venv/bin/python -m pytest -q tests/test_session_api.py tests/test_config.py --tb=short', exit_code: 0, passed: 28}
+  - {command: 'cd apps/web && pnpm exec vitest run src/lib/utils.test.ts && pnpm build --emptyOutDir=false', exit_code: 0, passed: 1}
+  - {command: 'docker compose 按 ADR-035 分别执行 up -d --no-deps --no-build --pull never --wait --wait-timeout 35 api 和 web', exit_code: 0}
+  - {command: 'lsof -nP -iTCP:8080 -sTCP:LISTEN 与 httpx 直连', exit_code: 0, result: '仅回环和 192.168.100.151，三入口首页 200 且需密码，错误 Host 421、Origin 403，登录及注销 200，SSE 无参数 422，带快照 epoch/after 返回 200 text/event-stream'}
+lan_files: [deploy/lan.compose.yaml, backend/src/finintel/config/loader.py, apps/web/src/lib/utils.ts, apps/web/src/lib/utils.test.ts]
+checks:
+  - {command: cd backend && .venv/bin/python -m pytest -q tests/test_session_api.py tests/test_config.py --tb=short, exit_code: 0, passed: 21}
+  - {command: 'FININTEL_BIND=0.0.0.0 FININTEL_LAN_ENABLED=true docker compose --env-file .env.example config --format json', exit_code: 0, result: 仅在内存中检查发布端口的 host_ip 列表，仅 127.0.0.1}

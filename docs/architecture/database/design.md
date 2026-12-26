@@ -2,13 +2,13 @@
 
 状态：ARCH-01～42 已确认；M0-02 已在 PostgreSQL 17.12 + pgvector 1.0.0 +
 pg_trgm 1.6 上执行正式 ORM、分阶段 Alembic、角色隔离和真实不变量测试。
-M0-03 通过 `m003_0001` 增加持久本地 Session 摘要与登录限速，最终为 82 张业务表。
-ADR-025、029、030 修订为仅自动绑定。M1-01 通过 `m101_0002` 增加账号长期绑定字段与
+M0-03 通过 `m003_0001` 增加持久本地 Session 摘要与登录限速，当时为 82 张业务表。
+房间优先自动绑定，按 ADR-058 允许在未核验时补录，核验后锁定。M1-01 通过 `m101_0002` 增加账号长期绑定字段与
 活动扫码会话唯一性，已在临时 PG17 验证。`schema.sql` 保留 73 张基础表设计，
 `runtime-extension-v0.5.sql` 保留 POC 历史，正式 Runtime 扩展及 DDL 修复由
 `runtime-extension-v0.6.sql`、`integrity-v0.6.sql` 和 Alembic Revision 表达。
 M1-02 的 `m102_0001` 增加 `live_sessions.platform_title` 可空字段，保存本场平台标题，历史缺失值为空，见 ADR-093。2026-12-19 用户批准正式环境增量迁移。
-`data-dictionary.md`、`er-model.md`、`er-full.dot` 已同步为 80 张业务表。
+[M1-09 迁移](../../../backend/alembic/versions/m109_0001_notices.py)扩展站内通知，增加证据去重与巡检观察两张表。当前应用要求的版本和表数见 [app_runtime.py](../../../backend/src/finintel/app_runtime.py)。[数据字典](data-dictionary.md)提供字段索引。[ER 图](er-model.md)与 DOT 保留 M0-02 基线，新增关系以 [ORM](../../../backend/src/finintel/db/models/) 和 [Alembic](../../../backend/alembic/versions/) 为准。
 Procrastinate 3.12.0 内部 4 张表由官方迁移管理，不手写或混入业务表。所有模块共享
 一个数据库 `finintel` schema；不引入多租户、分片、Redis、对象存储。
 
@@ -62,7 +62,7 @@ FinancialEvent 是现实世界事件的版本化聚合，IntelligenceItem 是单
 | AI产物发布 | 锁 Document，校验输入版本、任务 attempt fence、预算结算状态；追加 Version 和结构化投影、输入依赖、引用；CAS 更新 current_version_id，写 Outbox/SSE | 旧输入迟到结果标为可查历史，不覆盖用户最新修订；外部调用重复只能用供应商幂等/核对降低风险，非 exactly-once |
 | 任务投递 | 业务 Task + DAG + Outbox 同事务；dispatcher 领取持久 outbox，投递成功后标记 | Procrastinate 若能共享业务事务可原子投递；否则至少一次，消费方唯一执行键/attempt fence；发送成功但ACK前崩溃可重复投递，不重复应用结果 |
 | 媒体释放 | 锁 Blob 和所有未释放 Artifact；检查 holds、pinned、期限和活动录制；先标记逻辑释放，所有引用释放才将 Blob 改 deleting | 事务外删除物理文件；后续标 deleted；恢复扫描重试；deleting 不允许新引用，必要时重新下载为新 Blob |
-| 预算预留 | 按固定顺序锁日/月 BudgetPeriod，验证币种与窗口；spent+reserved+预计费用均≤limit 才写 Reservation 并增加预留 | 付费请求前持久标 submitted；结果未知标 unknown，不自动释放/盲重试；核对供应商账单；结算事务同时更新两期和 UsageLedger |
+| 预算预留 | 按固定顺序锁日/月 BudgetPeriod，验证币种与窗口，有限额模式检查 spent+reserved+预计费用，长期账号模式按 ADR-179 登记费用 | 付费请求前持久标 submitted；结果未知标 unknown，不自动释放/盲重试；核对供应商账单；结算事务同时更新两期和 UsageLedger |
 | 调度 | 插入唯一 schedule_id+scheduled_for occurrence、Task、outbox | 重启扫描缺失窗口；日报/周报同 report_key 追加版本而不是重复报告 |
 
 Outbox 的领取使用 `FOR UPDATE SKIP LOCKED` 或队列库等效机制，更新 lease_until/attempts 后提交；发送后确认时须匹配领取代次（attempts）；过期后可重新领取。消息唯一键不等于任务唯一运行键，重跑使用新的运行意图键。任务依赖 DAG 不可成环，取消状态和媒体 hold 解绑定必须确认外部执行已停止。已完成外部请求可能超预算，因此预算为新请求准入硬门槛而非供应商最终账单绝对上限；未结算请求、估算和汇率单独显示。默认预算币种建议 CNY，真实价格与汇率快照持久保存；具体预算额与换汇策略尚未确认。
@@ -126,9 +126,9 @@ WHERE model_id = '<verified-model-uuid>'::uuid;
 | DB-11 | 备份恢复 | 隔离恢复、哈希/引用验证、密钥缺失时安全降级，无重复运行旧lease |
 | DB-12 | 安全与运维 | 业务role不能迁移/读取不必要凭证；日志无秘密；SQL注入由M0-02验证；路径逃逸由SEC-03/M2-04验证 |
 
-## 7.1 M0-02 实际结果
+## 7.1 M0-02 与 M0-03 历史验证
 
-- 空库按 9 个正式 Revision 从 `m002_0001` 升级至 `m003_0001`；最终 82 张业务表加
+- 当时从空库按 9 个 Revision 从 `m002_0001` 升级至 `m003_0001`，该版 82 张业务表加
   `alembic_version` 共 83 张 `finintel` 表，另有 4 张 Procrastinate 表。
 - Alembic `check` 无 ORM/Schema drift（仅忽略生成列 nullable 的 Alembic 已知比较项）。
 - 在 Runtime V0.5 基线注入非法 Attempt 后，升级 DDL 修复 Revision 原子失败；清理异常

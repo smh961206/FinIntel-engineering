@@ -1,10 +1,7 @@
 # FinIntel · 直播间长期绑定实施规格 V2
 
-- 日期：2026-12-14
-- 状态：M1-01 已按批准范围通过，M1-02 仍在验收。下文 Chromium 步骤描述浏览器路径；抖音受控直连另遵循 ADR-102、149。
-- 权威决策：ADR-058、ADR-025、ADR-026、ADR-027、ADR-029、ADR-030、ADR-086、ADR-102、ADR-149
-- 取代：`live-room-binding.md` 中的人工填写、`MANUAL` 模式、B站短号及抖音
-  `room_id` 长期绑定语义
+- [M1-01 授权和绑定](../development/M1-01/acceptance-20261218.md)已按批准范围通过，M1-02 仍在验收。绑定依据 ADR-025、[ADR-029](../adr/ADR-029.md)、[ADR-030](../adr/ADR-030.md)、ADR-058。发现与取流另见 ADR-026、027、086、102、131、149。
+- [旧规格](live-room-binding.md)的自由覆盖、短号与长期标识语义已被本版取代。现行手填只适用于未核验账号。
 - 实施任务：M1-01 房间绑定、M1-02 取流与会话
 
 ## 1. 标识语义
@@ -25,7 +22,7 @@
 
 ### 2.1 B站
 
-按 ADR-058 补充决策，以下顺序适用于 M1-01 绑定与重查、M1-02 持续检查。首次绑定仍须核验空间账号身份。下表只描述房间查询，主动刷新平台资料独立执行。
+按 ADR-058，以下顺序适用于 M1-01 绑定与重查。首次绑定仍须核验空间账号身份。下表只描述房间查询，主动刷新平台资料独立执行。
 
 | 已有数据 | 查询顺序 | 处理结果 |
 |---|---|---|
@@ -40,7 +37,11 @@
 3. 授权失效、网络错误、限流、响应异常或归属核验失败时，保留原号，状态为 `UNKNOWN`，不得据此判定下播或启动录制。持续监听遵守平台限频及退避要求。
 4. 取流仍按 ADR-026 调用 `getRoomPlayInfo` 并执行第 7 节守卫。手填、缓存或一次开播检查均不能代替取流前核验。
 
+持续检查走[直播轮询](../../backend/src/finintel/collection/live_poll.py)。已绑定房间优先探测播放信息，慢响应或临时故障时可补查房间信息。两路均核对房间与 UID，已取得的冲突结果不能直接用作下播确认。
+
 ### 2.2 抖音
+
+以下是首次发现长期房间时的 UID 链路，后半段演示授权浏览器取流。实际传输方式还包括受控直连。
 
 ```text
 添加 www.douyin.com/user/<sec_uid>
@@ -64,10 +65,11 @@
 
 - 未自动解析时可补录长期 `web_rid` 或 live.douyin.com 直链。
 - `webRid/web_rid` 是长期绑定值；`room_id/roomId/id_str` 不得替代。
-- 账号身份以 `sec_uid` 和数字 `platform_user_id` 校验；缺少数字 UID 时不得开始状态轮询。
+- 数字 UID 发现依赖 `platform_user_id`，不能用房间号代替。
 - 未开播时可以 `web_rid=null`、`binding_state=UNRESOLVED`，但账号仍可保存并轮询。
 - 只有 UID 状态、reflow 房间 ID和 owner `sec_uid` 全部匹配后，才可写入/更新 `web_rid`。
-- ADR-131 补充已核验长期房间的轮询顺序：官方 `web/enter` 的可信 LIVE 可立即交接当次录制。当房间离线、响应不可用或需要复核换场时，继续以数字 UID 状态和 reflow 独立发现当前场次与新长期房间；旧地址明确离线也不能跳过此链路。已有绑定的 enter 未确认与 UID 离线同时出现时记录 UNKNOWN，并继续轮询。
+- 已核验 `web_rid` 且有可用入口时，[每轮优先查询 web/enter](../../backend/src/finintel/collection/live_poll.py)，包括正在跟踪的场次。响应慢时可并行查数字 UID。已核实当前场次的 LIVE 可直接交接，旧场、换场或身份不一致须独立复核。
+- 旧房间离线或探测失败时，仍利用可用的 UID 与 reflow 独立发现当前场次和新地址。已绑定房间未确认而 UID 离线时，保持 UNKNOWN，继续复查。
 - 状态或 reflow 失败不得清空或降级已有 `web_rid`。
 - 只有直播响应的 owner `sec_uid` 明确不匹配时，才将长期绑定标记为 `INVALID`。
 - 开播状态查询使用数字 UID，不得依赖主页是否展示直播入口。
@@ -93,11 +95,11 @@ CONFLICT
 | `CONFLICT` | 否 |
 | `VERIFIED` | 仅平台状态 `LIVE` 时 |
 
-`OFFLINE/LIVE/UNKNOWN` 表示开播状态。B站按房间号查询，抖音按数字 UID 查询，均与绑定状态分开记录。
+`OFFLINE/LIVE/UNKNOWN` 表示开播状态。B站按房间查询，抖音按上述长期房间与 UID 两条路径发现，均与绑定状态分开记录。
 `binding_state=VERIFIED` 可以与 `provider_state=OFFLINE/UNKNOWN` 同时存在。认证、网络、
 限流、风控、状态字段缺失和 `reflow/web/enter` 失败均不得把已取得的 `web_rid` 清空。
 
-抖音 `check_user_live_status` 的具体映射：
+以下仅为抖音 `check_user_live_status` 单路结果映射，最终状态还需综合房间证据。
 
 - `status_code=0`、`data` 为数组、至少一个有效 `user_live` 分组、所有分组和条目结构有效：
   - 目标数字 UID 缺失或 `live_status=0`：`OFFLINE`；
@@ -138,7 +140,7 @@ CHECK (platform = 'douyin' OR web_rid IS NULL)
 ```
 
 手填使用现有字段，来源为 MANUAL，状态为 UNRESOLVED。ADR-039 已批准绑定增量，
-`m101_0002` 已在临时 PG17 验证。真实平台与正式账号界面待验收。
+`m101_0002` 已在临时 PG17 验证。平台与账号界面证据见 [M1-01](../development/M1-01/acceptance-20261218.md)。
 
 `live_sessions`：
 
@@ -177,13 +179,8 @@ Idempotency-Key: room-binding-refresh-...
 - B站：标准 `room_id` 对应房间 UID 必须等于账号 `mid`。
 - 抖音：直播状态查询参数中的数字 UID 必须等于账号 `platform_user_id`。
 - 抖音：`web_rid` 对应 owner `sec_uid` 必须等于账号 `sec_uid`。
-- 抖音取流前先按数字 UID 查询状态；状态为 LIVE 后由当次 `provider_room_id` 经首方
-  reflow 解析/确认 `web_rid`，再访问 `web/enter`。
-- UID 状态、reflow 和 `web/enter` 返回的 `provider_room_id` 必须属于同一场直播。
-- 抖音每次请求都从响应重新取得 `provider_room_id`，并与当前 `web_rid`、`sec_uid` 一起
-  记录到直播会话。
-- B站通过授权 BrowserContext 请求官方直播 API；抖音通过授权页面响应拦截
-  `web/enter`，两者均不解析直播 DOM。
+- 既有绑定按第 2 节核实本场与归属。经 UID 发现或变更长期地址时，状态、reflow 与取流响应所指的 `provider_room_id` 必须一致。禁止用旧场次标识创建新录制。
+- B站使用授权官方直播接口。抖音可用授权页面拦截 `web/enter` 或经批准的受控直连，均不解析直播 DOM。两条路径都须通过授权、租约、身份、场次及媒体检查。
 - 未绑定、UNKNOWN、TARGET_MISMATCH、NOT_LIVE、锁定/加密或媒体不可用时不得启动 FFmpeg。
 
 ## 8. 验收
@@ -195,8 +192,8 @@ Idempotency-Key: room-binding-refresh-...
 - 抖音同 `sec_uid` 跨不同 `provider_room_id` 仍解析长期 `web_rid`。
 - 抖音响应只有 `room_id`、没有 `web_rid` 时不得把 `room_id` 当长期地址。
 - 未开播时允许 `web_rid=null`，账号仍可通过数字 UID 轮询并返回 `OFFLINE`；
-- 直播中必须先由 UID 状态取得当次 `provider_room_id`，再由 reflow 解析 `web_rid`；
+- 首次发现或换绑时先由 UID 状态取得当次 `provider_room_id`，再由 reflow 解析 `web_rid`。
 - 正确取得 `web_rid` 后，即使后续状态查询超时，账号绑定仍保留 `web_rid`；
   平台状态单独记录为 `OFFLINE/UNKNOWN`。
-- 取流路径必须先完成 UID 状态和 reflow 身份校验，再执行 `web/enter` 与媒体守卫。
+- 覆盖已核验房间快速确认、在录复查、慢响应并行 UID、旧场重放与冲突降级。所有取流路径都要核对身份、场次与媒体。
 - 自动解析失败保持 UNKNOWN/UNRESOLVED，并可通过有限任务重试。

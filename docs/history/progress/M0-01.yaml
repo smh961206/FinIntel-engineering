@@ -1,0 +1,17 @@
+verification:
+  make_check: passed
+  make_release_check: passed
+  offline_contracts: 3_passed
+  dependency_audit: passed_zero_known_vulnerabilities
+  sbom_and_license: passed
+  arm64_build_and_smoke: passed
+  arm64_media_regression: passed
+  arm64_security_gate: passed_zero_critical_high
+  amd64_build_and_smoke: not_run
+  github_actions: configured_not_run
+limitations:
+  - Final arm64 images report zero Critical/High; backend still has 39 Medium/5 Low, collector 207 Medium/17 Low. These remain in unfiltered reports.
+  - douyin-monitor lacks a LICENSE and bili-video retains vulnerable production dependencies; no third-party source or dependency system was reused.
+  - PostgreSQL client tools were removed from the generic runtime; backup/recovery must provide a separately reviewed PG17 maintenance image in M5-01.
+  - linux/amd64 was not built or run; only child digests were recorded.
+  - No formal business API, authentication, production migration, real platform collection, AI call, or full Compose startup was implemented.

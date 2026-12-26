@@ -1,0 +1,5 @@
+scope: 仅限真实 FFmpeg、合成媒体、32 MiB tmpfs 写满及恢复，预算和共享引用为离线规则测试。未接入生产。
+checks:
+  - {command: bash -n scripts/test_m0_f05.sh, exit_code: 0}
+  - {command: bash scripts/test_m0_f05.sh, exit_code: 0, result: 10 个 TS 共 1429176 字节，FFmpeg 故障退出 228，独立 ENOSPC，已封存文件校验通过，恢复后共 3 个模拟任务}
+  - {command: 'cd poc/POC-01 && export PATH="$PWD/../../backend/.venv/bin:$PATH" && ruff check finintel_poc01 tests && ruff format --check finintel_poc01 tests && mypy && python -m pytest -q', exit_code: 0, passed: 43}

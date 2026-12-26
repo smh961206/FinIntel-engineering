@@ -1,0 +1,30 @@
+verification:
+  real_pg17_suite: 69_passed_11_m0_06_expected_skips_2_m0_03_only_deselected
+  waiting_resume: passed_budget_and_auth_available_at_gate
+  procrastinate_worker: real_process_passed
+  worker_sigkill: passed
+  outbox_fault_injection: passed
+  sse_http_protocol: passed
+  queue_wait_without_worker_slot: passed
+  ruff: passed
+  mypy: passed
+  backend_build: passed
+  offline_contracts: passed
+  integrated_make_check: passed_67_python_33_db_skip_11_web
+  integrated_make_test_db: passed_m003_0001_82_tables_13_invariants
+  m0_04_original_scope: 69_passed_11_m0_06_expected_skips_2_m003_only_deselected
+  integrated_make_test_compose: passed_full_fake_task_sse_recovery_e2e
+  integrated_supply_chain: passed
+  integrated_images_sbom_smoke: passed
+  integrated_security_gate: passed_zero_critical_high_zero_exceptions_zero_vex
+  official_openapi_validator: not_run_M0_05
+  unified_master_pre_archive: ae75219
+  unified_master_is_descendant_of_codex_m0_04_integration: true
+limitations:
+  - Session/CSRF dependencies, formal routers, recovery marker, Worker, Scheduler and Recovery are now wired into the production FastAPI and Compose entrypoints.
+  - Snapshot creators/live_sessions remain empty and storage is explicitly not_available_in_m0_04 until M1 aggregate providers are wired.
+  - Dynamic DAG execution is implemented for explicit persisted child sets; M1/M2 business node handlers and late-arriving domain revisions remain subsequent tasks.
+  - Unknown external side effects are held without retry; provider reconciliation and cost settlement remain M0-06.
+  - No 72-hour soak, linux/amd64 runtime, real external API or production backup restore was run.
+  - SSE was verified through Nginx with a real HTTP streaming client; browser-native EventSource automation was subsequently completed by M0-05.
+  - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.

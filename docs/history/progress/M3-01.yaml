@@ -1,0 +1,165 @@
+web_current_20261226:
+  status: deployed_pending_live_acceptance
+  scope: M1-04、M1-07、M1-08、M3-00、M3-01。按现有实现校正直播阅读、覆盖率、提示词评测与任务入口说明。共用总结查询和页签开放条件、模板目录与评测任务映射、请求阶段名称及旧版识别规则。保留三个业务阶段、四种请求与模板编辑分区的不同用途。
+  files: docs/design/web-current.md、ui-ux.md、web-consistency.md、产品需求、ADR 索引、AI 工作流、开发规范和历史验收说明。apps/web 的 promptCatalog、summaryProfiles、sessionPresentation 和相关调用方，backend 的 summary_phases、summary_stages、prompt_admin、prompt_review 和 task_context。
+  evidence:
+    - "pnpm --dir apps/web docs:sync 生成当前清单。pnpm --dir apps/web docs:check 退出 0。隔离副本故意改错中间归并、回放默认选项和 PT-010 接入状态，前后端各两项断言失败，符合预期。"
+    - "backend 下 .venv/bin/python -m pytest -q tests/{test_web_current,test_task_context,test_summary_profiles,test_summary_stages,test_summary_review_input,test_summary_edition,test_live_policy}.py 退出 0，51 项通过。相关六个 Python 文件的 Ruff 检查、格式及 mypy 退出 0。"
+    - "pnpm exec vite build 临时构建成功，有大分包提示。保留 Chrome 沙箱，FININTEL_UI_BUNDLE 指向该构建，backend/.venv/bin/python -B apps/web/scripts/test_glossary_browser.py 退出 0，1440、768、390、320 像素核对词库和多层吸顶。临时 replay.py 和 check.py 用合成数据验证 1440、390、320 像素宽度的回放页签、旧输入、总结隐藏时间、时间轴与逐字稿定位，回放另测 820 像素，两者均退出 0。"
+    - "apps/web 下 pnpm test --maxWorkers=1 stickyOffset.test.ts webCurrent.test.ts PageHeader.test.tsx 退出 0，共 28 项通过。覆盖多层高度独立更新与清理、所有一级导航实际占位状态、关场条件、编辑与回放的区分、指定说明与清单比对。路由页头等待懒加载完成，保持原有断言。"
+    - "Web 改动范围的 Prettier、ESLint 和 pnpm typecheck 退出 0。初次全量受并行改动和超时影响，隔离副本复跑剩总览日期用例，App.test.tsx 单跑 39 项通过。工作区最后以默认时限 pnpm test --maxWorkers=1 --reporter=dot 运行 748 项，747 项通过，BillingPage 一项 5 秒超时，单独重跑该文件 3 项通过。"
+    - "排除本机配置和凭据的源码副本中，scripts/validate_final_design.py、validate_ai_contracts.py、validate_runtime_contracts.py 均退出 0。校验设计依赖、AI 资源和运行时契约，不代表执行真实任务。"
+    - "临时将单测上限调为 15 秒，pnpm test --maxWorkers=1 --testTimeout=15000 --reporter=dot 退出 1，745/748 通过，CreatorsPage 两项、GlossaryPage 一项未在查询期限内找到元素。随后用默认时限 pnpm test --maxWorkers=1 src/pages/CreatorsPage.test.tsx src/pages/GlossaryPage.test.tsx src/pages/settings/BillingPage.test.tsx 三文件 49 项通过，退出 0。未改全局等待参数，未取得同轮全绿。"
+    - "eaed0394 独立暂存快照，pnpm test --maxWorkers=1 --testTimeout=15000 --reporter=dot 退出 0，54 套 748 项全部通过。pnpm build、pnpm lint、后端 51 项及设计、AI、运行时契约校验均通过。大分包提示保留。"
+    - "首次 API 切换因授权入口冷启动导入 runtime.service、task_context、ai.runtime 形成循环而失败。原离线预检只加载普通入口。门禁通过后按原挂载恢复 API 至 c545bdd4450b，健康检查通过，其他八个实例不变，Web 未切换。该次准备、切换与恢复期间保护检查无对象且未使用豁免。记录见 data/releases/web-current-20261226-88c10a3f。"
+    - "新增 test_entrypoint_imports.py，修正前定向 auth_api 用例复现 ClaimedAttempt 循环导入。阶段常量移到无依赖的 finintel.summary_phases 后，普通及授权 API、两个采集入口、Worker 和 Scheduler 各用新进程核对。加上上述后端测试共 57 项通过，Ruff 与 mypy 通过。"
+    - "6d7a1c4c 与 eaed0394 的 apps/web 树相同。修复版提交快照的 57 项后端测试及设计校验均退出 0。发布预检核实实际 Compose 授权入口，在现有 API 镜像内禁用网络，首个导入即为 finintel.entrypoints.auth_api 并调用 create_auth_app，退出 0。"
+  deployment: "2026-12-26 北京时间 18:37 至 18:38，finintel-demo 按 API、Web 顺序仅更换目标只读挂载。data/releases/web-current-20261226-b7720703/release.py 的 prepare、api、web、verify 均退出 0。新 API e4127f0d59a0 与 Web 2eccc7ca8d5f 健康，重启次数为零。API 290 份文件逐一匹配，健康状态 ok，未登录查询任务、提示词及直播接口均返回 401。Web 六个入口及 40 个新构建和 37 个保留的旧版 JS/CSS 逐字节匹配。"
+  protection: "首次切换和恢复日志 8 次、修复后发布及验证日志 11 次录制保护检查均无受保护对象，未使用申明辉豁免。两次正式切换前的在途任务、已提交或预留费用、扫码授权计数均为 0。最终九个容器健康，其余七个实例 ID 和启动时间保持不变，含 Collector b8886d7eb4cf。"
+  remaining: 合成浏览器验证和部署核验已完成。真实登录交互和模型质量仍按原任务验收。自然语言文档仍按改动范围复核。
+  rollback: 无数据库迁移，未调整模型、授权、费用和录制。回退时逐次复查录制保护及实例基线，按同目录 prior.json 和 rollback.json 依次单独恢复 Web、API 原挂载。首次失败快照 88c10a3f 不用于回退。
+version_history_268:
+  status: deployed_pending_live_acceptance
+  scope: 按 ADR-268 将提示词工程、财经词库和调用策略的历史抽屉、丢弃确认与焦点恢复收敛到公共组件。逐份确认，成功后保留抽屉及有效页码，提示版本号三秒。仅丢弃当前草稿才切换版本。同步现行界面规范和任务描述，保留历史验收记录。
+  evidence:
+    - "apps/web 下 pnpm test VersionHistorySheet PromptsPage GlossaryPage ExternalServicesPage --maxWorkers=1 首次一项超过 5 秒，原命令复跑退出 0，4 个文件共 27 项通过。覆盖慢刷新、空列表、末页清空、取消、失败重试、非目标选择、未保存保护与已丢弃只读查看。"
+    - "apps/web 下 pnpm lint、pnpm typecheck、改动的 TS 和 ESLint 配置 Prettier 检查、临时 Vite 构建均退出 0。用 ESLint.lintText 验证业务页手写历史标题、丢弃确认及历史范围切换均被拦截，普通放弃修改弹窗不受影响。"
+    - "PROMPTS_WEB_DIST 指向临时构建，仓库根目录 backend/.venv/bin/python -u apps/web/scripts/test_prompts_browser.py 退出 0。沙箱 Chrome 合成数据 1440、1280、820、390、320 宽度通过，1440 和 390 在第二页连续丢弃三份草稿，滚动偏差小于 1 像素。词库和调用策略分别见 M1-03、M1-06 同名条目。"
+    - "在 apps/web 用 pnpm exec vite build --outDir /private/tmp/fi-history.iHB6Hf/latest 重新构建。FININTEL_UI_BUNDLE 和 PROMPTS_WEB_DIST 指向同一构建后依次复跑三个浏览器脚本，均退出 0。三个脚本使用 backend/pyproject.toml 执行 Ruff check 和 format --check 均退出 0。"
+    - "并行修改期间 pnpm exec vitest run --maxWorkers=1 两轮均退出 1，分别 719/730、727/734 通过，出现交互超时和未在时限内找到页面元素。在临时 waits.config.mts 继承原配置，仅将 Vitest 的用例和钩子超时改为 30 秒、Testing Library 默认异步等待改为 10 秒。原用例的显式时限、断言和仓库配置不变。上轮未通过的四个文件按新快照复跑 23 项通过。"
+    - "apps/web 下 pnpm exec vitest run --config /private/tmp/fi-history.iHB6Hf/waits.config.mts --maxWorkers=1 退出 1，53 个文件共 746/747 通过。仅 src/App.test.tsx 总览日期范围未在显式 4 秒内找到开始日期。默认配置单独复测仍未通过，同一临时配置追加 src/App.test.tsx -t '总览日期范围按 Asia' 单独复测退出 0。未取得全量一次通过的结果。pnpm docs:check 退出 0，4 项通过。"
+    - "提交 7d094096 的独立快照执行 pnpm build、pnpm lint、改动文件 Prettier 检查、pnpm test VersionHistorySheet PromptsPage GlossaryPage ExternalServicesPage --maxWorkers=1 均退出 0，默认时限 27 项通过。同一发布包在沙箱 Chrome 用合成接口复跑上述三个浏览器脚本均退出 0。"
+  deployment: "2026-12-26 18:25 上海时间，data/releases/draft-history-268-20261226/publish.py publish 退出 0，仅更新 Web 静态挂载。容器 696dcb49fe7d 健康，重启 0 次。首页、提示词工程、财经词库、密钥与服务入口及 40 个 JS/CSS 文件逐字节匹配。部署前后录制保护检查均无受保护对象、无豁免。其余八个容器 ID 不变。"
+  rollback: 复查录制门禁后按同目录 rollback.json 单独恢复 Web 上一静态挂载。无接口或数据库迁移，回退界面不会恢复已丢弃的草稿。
+  remaining: 未操作真实草稿、改动运行配置或调用模型。真实登录后的交互验收和 AT-011 真实评测仍按原门槛执行。
+prompt_history_discard_20261226:
+  status: deployed_pending_live_acceptance
+  scope: ADR-158 补充。提示词版本历史支持连续逐份丢弃。确认成功后保留抽屉、有效页码和滚动位置，显示版本号并聚焦相邻版本。仅丢弃当前草稿时编辑区回到发布版。
+  evidence:
+    - "apps/web 下 pnpm exec vitest run --maxWorkers=1 退出 0，51 个文件共 727 项通过。单独运行 pnpm test src/pages/PromptsPage.test.tsx 退出 0，12 项通过。覆盖第二页连续丢弃、末页清空、确认和取消、失败重试、未保存保护与已丢弃只读查看。pnpm lint、pnpm typecheck、改动前端文件 Prettier 检查退出 0。"
+    - "apps/web 下 node_modules/.bin/vite build --outDir /private/tmp/fi-prompt-discard.Vh24pb/dist2，仓库根目录 PROMPTS_WEB_DIST=/private/tmp/fi-prompt-discard.Vh24pb/dist2 backend/.venv/bin/python -u apps/web/scripts/test_prompts_browser.py 均退出 0。沙箱 Chrome 合成接口 1440、1280、820、390、320 宽度通过，1440 和 390 在第二页连续丢弃三份草稿，滚动偏差均小于 1 像素。"
+    - "浏览器脚本 Ruff check 和 format --check 退出 0。独立 mypy 仍有 22 处既有类型诊断，与修改前比较未新增。"
+  remaining: 已并入同任务 version_history_268 的 Web 部署。未操作真实草稿或调用模型，AT-011 真实验收仍按原门槛执行。
+replay_tabs_299:
+  status: deployed_pending_live_acceptance
+  scope: 按修订后的 ADR-299，PT-010 离线回放和模型设置共用四个页签，任务追踪复用名称。默认概览，详述可切换，旧版综述和补充按输入单独显示，分章自动识别只读。
+  evidence:
+    - "在 4e00d91e 上仅加入本次前端改动的快照内，apps/web 下 pnpm test PromptsPage PromptModelSettings summaryStages SceneRoutes TaskTrace PromptReviewTasks 通过 41 项，pnpm build、改动文件 ESLint 与 Prettier 检查退出 0。并行修改期间版本历史的两项丢弃测试曾失败，工作区复跑六组测试 42 项均通过。"
+    - "临时 Playwright 脚本 replay.py 对隔离构建执行 Chrome 沙箱离线检查，退出 0。1440、820、390、320 宽度覆盖浅色和深色、左右键、旧版输入、分章识别、无效输入、模式切换和历史运行参考，未见页签截断及横向溢出。"
+    - "f24a426c 合并发布快照 pnpm build、Prettier、ESLint 通过。并行构建时首次测试有 3 项未通过。pnpm test --maxWorkers=1 PromptsPage PromptModelSettings summaryStages SceneRoutes TaskTrace PromptReviewTasks LiveSummary LiveWorkbench LivePage 串行复测 210 项全部通过。合并包 Chrome 沙箱复测上述四种宽度均通过。"
+  deployment: 2026-12-26 17:48 上海时间，data/releases/replay-summary-20261226/publish.py publish 退出 0。仅更新 Web 静态挂载，d84157d44116 healthy，重启 0，入口和 39 个 JS/CSS 文件逐字节一致。前后门禁均无保护对象、无豁免，其他八个容器 ID 不变。
+  rollback: 复查录制门禁后使用同目录 rollback.json 定向恢复 Web 上个挂载。无数据库迁移、提示词或模型配置变更。
+  remaining: 未使用真实账号或调用模型，真实评测及发布门槛保持不变。
+summary_replay_301:
+  status: offline_verified_pending_live_acceptance
+  scope: ADR-301，PT-010 原请求和候选兼容性，未执行真实模型 A/B 或发布回滚。
+  evidence:
+    - "已授权且未删除的 #dbff4940，按正式准入、已发布冻结版本与成功检查点取样，本机内存中执行 verify_summary_input、PromptCompiler、PromptReviewHandler.replay_side，退出 0。分章分页、概览、详述各 34 个锚点，三份输入版本与哈希吻合。原修订 V22 与实际草稿 V26 共 6 项历史输出通过，6 项非法引用均被拒绝。"
+    - "独立合成样本覆盖分章分页、归并、概览、详述、旧综述和补充。两版源模板合计 12 项有效输出通过，12 项非法引用拒绝。无新运行、业务写入或付费调用。"
+  remaining: 该场无真实归并，未评测新模型输出质量。V25、V26 保留草稿，线上 V22 未变。AT-011 实际重跑和回滚未验收。
+replay_299:
+  status: deployed_pending_live_acceptance
+  release_evidence: docs/development/M3-01/reading-release-299.md
+  scope: ADR-299，PT-010 离线回放四种 edition 与历史输入同步，分章分页和中间归并按已有契约自动识别并只读。无效 JSON、阶段或任务不匹配时保留输入并阻止提交。共用 Select 全宽布局。
+  verification: 见 M1-04 reading_299 和 M1-07 editorial_299。Chrome 验证手动阶段切换、粘贴历史输入反向更新、分章识别不改写原文、无效输入禁用。已另经应用服务完成真实 A/B、原文复核、发布及回读，未执行线上界面发布和回滚演练。
+prompt_review_task_presentation:
+  status: deployed_pending_live_acceptance
+  scope: ADR-237。提示词评测任务在任务中心、调用记录、执行日志和任务详情中以评测类型为主；真实模型的直播标题与博主标为评测样本，手工回放明确显示未关联直播。任务详情保留真实评测的次要「查看样本直播」入口，输出与失败建议回到提示词工程。
+  evidence:
+    - docs/adr/ADR-237.md
+    - apps/web/src/pages/PromptReviewTasks.test.tsx
+    - apps/web/src/pages/TaskReference.test.tsx
+  checks:
+    - apps/web 下 pnpm typecheck 退出 0；改动文件 ESLint、Prettier 检查退出 0。
+    - TaskReference.test.tsx 与 PromptReviewTasks.test.tsx 共 7 项通过，覆盖真实评测样本来源、手工回放未关联、任务中心与详情入口、评测结果入口及失败建议。
+    - 相关回归 TasksPage.test.tsx 39 项、BillingPage.test.tsx 2 项、taskStagePresentation.test.tsx 2 项均通过；并行负载下曾出现懒加载超时，冷却后整文件复跑通过。pnpm build 含 tsc --noEmit 与 Vite 生产构建退出 0。
+    - 提交 1f3ccc48 从干净归档构建 75 个文件；独立构建入口哈希与部署包一致，JS/CSS 资源一致，source map 仅因临时构建路径不同而异。并行部署目录 data/releases/review-tasks-1f3ccc48/web-dist；Web 容器由 e95d16a0d231 更新为 917dd663b83a，健康且重启次数 0。
+    - 部署后只读门禁为 0 个未结束直播、0 个直播监控、0 个未结束录制、0 个有效租约，未使用申明辉豁免；RUNNING 任务 0。线上根入口与 TasksPage 资源 SHA-256 均与部署包一致，/api/v1/health 返回 ok:m103_0002。
+  remaining: 已部署，待登录后正式页面核验真实评测样本、手工回放和任务详情入口；无 API、Worker、数据库迁移或模型调用。回滚先复过门禁，按 data/releases/review-tasks-1f3ccc48/web.prior.json 恢复上一 Web 挂载并仅重建 web。
+call_prompt_evidence:
+  status: deployed_pending_live_acceptance
+  scope: ADR-263。提示词工程移除执行日志；模型调用、费用与编译后的提示词以任务详情为入口。每次请求在发送前冻结完整消息和摘要，保留样本输入、宿主协议、工具结果与修复上下文。
+  evidence:
+    - docs/adr/ADR-263.md
+    - backend/alembic/versions/m301_0002_usage_prompt_snapshot.py
+    - backend/tests/integration/test_ai_runtime_integration.py
+    - backend/tests/test_task_trace_projection.py
+    - apps/web/src/pages/TaskTrace.test.tsx
+    - apps/web/src/pages/PromptsPage.test.tsx
+  checks:
+    - bash scripts/test_m0_06.sh 退出 0；一次性 PostgreSQL 17 从空库升级到 m301_0002，Alembic 复查无新操作，13 项 AI 运行时集成测试通过，包括多轮消息、首次请求、修复重试与费用预留同事务保存。
+    - 临时 PG17 审计日志记录 m301_0002 已有 82 张业务表；运行时、前端合成接口和任务调用投影测试使用 Fake，没有真实供应商调用。
+    - 任务详情模型调用默认收起，展开后纯文本展示每条实际发送消息、实际角色、宿主分类和消息摘要；旧记录或损坏证据显示未保存；提示词工程页不再提供执行日志入口。
+    - 最终临时构建的 Chrome 合成接口测试在 1440×900、1280×800、820×1024、390×844、320×700 五种宽度退出 0，确认无旧日志入口且编辑、对比、编译、A/B、草稿和标签保护正常。
+    - 提交 a9d0d01b 已推送 origin/master。正式迁移前完整备份为 data/releases/call-prompt-evidence-a9d0d01b-20261224/backup/pre-m301_0002.dump；migrate 与 recover 后正式库为 m301_0002，82 张业务表，新增 prompt_snapshot jsonb。
+    - 迁移前、恢复前及每次目标重建前门禁均为 PROTECTED=0 EXEMPT=0，未使用申明辉豁免。仅更新 API、Scheduler、Collector、主 Worker、两个批处理 Worker 与 Web；DB 与 auth-egress 实例不变，最终九个常驻容器均 healthy、重启 0。
+    - API 健康接口返回 schema=ok:m301_0002；Web 首页与健康接口 200，未登录任务接口 401。线上入口 SHA-256 与发布包一致，线上任务页包含编译后的提示词，提示词页产物不含执行日志。
+  remaining: 已正式部署，登录后任务详情的真实回放样本展示与真实模型调用待验收。部署前已存在一个 unknown 费用预留，保持待对账；本次无真实模型调用，也未写入样本提示词快照。回滚应用须先过录制门禁；数据库降级会删除新提示词证据，须先备份并确认无需审计。
+live_prompt_release:
+  status: in_progress
+  scope: ADR-190，PT-003/004/010 真实 A/B 入口、相同输入校验、发布证据及单场复算隔离。录制保护期间未部署。
+  evidence:
+    - docs/adr/ADR-190.md
+    - backend/tests/test_analysis_review.py
+    - backend/tests/integration/test_analysis_pipeline.py
+    - 前端提示词及总结组件 22 项、后端定向单元测试 32 项通过。真实评测与发布验收另记。
+live_prompt_history:
+  status: in_progress
+  scope: ADR-189，PT-003/004/010 受控试用，PT-010 v1.2.4 分阶段编辑、编译、导入评测与同稿历史回放。未上线，真实模型 A/B 与发布待验。
+  evidence:
+    - docs/development/M3-01/report.md
+    - 同稿 V5 与 V6 只读对照，详述分别为 392 和 70 字符，精简路径不同。
+scope: 用户批准提前实施现有场景历史样本 A/B、独立测试、发布回滚及执行记录；主要功能已通过离线回归，保留 M2-05 与真实质量验收。
+verification:
+  prompt_discard_buttons: >-
+    2026-12-21 M3-01 / UI-018、UI-026。选中已保存的草稿后，在主区版本号旁显示丢弃草稿。
+    版本历史直接显示丢弃按钮。两处复用确认、未保存保护和失败重试。隔离快照中 apps/web 下
+    pnpm exec vitest run src/pages/Prompt*.test.tsx --maxWorkers=1 --testTimeout=20000
+    通过 13 项，初次运行出现超时，低优先级重跑通过。pnpm build、定向 ESLint、Prettier、Ruff 和
+    backend/.venv/bin/python apps/web/scripts/test_prompts_browser.py 均退出 0。
+    Chrome 合成接口覆盖 1440、1280、820、390、320 五种宽度，含主区及历史入口、取消、确认、切回发布版。
+    本轮仅前端，无新增迁移，可回退按钮改动。未部署，未修改实际草稿，正式库迁移仍未执行。
+  prompt_workspace_discard: >-
+    2026-12-21 M3-01 / UI-018、UI-019、UI-026、AI-04、AI-05。丢弃草稿并保留审计及评测快照，
+    可折叠目录与主区两栏、按需抽屉、表格和卡片日志。隔离快照下 bash scripts/test_m1_pipeline.sh --prompt-workspace
+    通过临时 PG17 集成 3 项，Python 单测和契约 15 项、提示词 Vitest 12 项通过。Chrome 合成接口 1440、1280、
+    820、390、320 五种宽度通过。类型、构建、静态检查和契约记录见 M3-01/report.md。
+    Alembic m301_0001 仅在临时库验证。未部署、未迁移正式库、未操作真实草稿、无付费请求。
+    保留 M2-05、AI-14、AT-011 及正式环境验收。
+  transcript_prompt_examples: >-
+    2026-12-21 M3-01 / AI-05，prompts/manifest.yaml 1.3.1，PT-025 1.0.2 明确词对方向、
+    重复定位与待核对条件，PT-026 1.0.1 区分必选边界、跨片续句与话题切换。
+    evals/ai/cases.jsonl E31～E36 由 backend/tests/test_transcript_prompt_examples.py 读取，
+    覆盖两份正文示例编译、校对保留及断点校验。在 backend 执行 .venv/bin/python ../scripts/validate_ai_contracts.py、
+    .venv/bin/python -m pytest -q tests/test_{transcript_prompt_examples,ai_prompts,real_correction,reading_layout,scene_routing}.py
+    （32 项通过）、定向 Ruff 检查和格式检查、MYPYPATH=tests .venv/bin/mypy tests/test_transcript_prompt_examples.py。
+    apps/web 下 PROMPTS_WEB_DIST 指向临时构建，运行 ../../backend/.venv/bin/python scripts/test_prompts_browser.py，
+    用新版 PT-025 和合成接口验证 1440、1280、820、390、320 五种宽度。以上命令退出码均为 0。
+    本次仅更新仓库模板与评测，未写入既有数据库、未部署。无迁移，可回退正文和清单。
+    真实效果、耗时和费用待分别建立草稿、授权同场历史样本 A/B 并人工复核。
+  prompt_review_ui: >-
+    2026-12-21 M3-01 / UI-018，评测与发布按版本展示操作，弹窗按需读取历史样本，
+    评测历史标记随发布提交的记录。apps/web 下 pnpm exec vitest run src/pages/Prompt*.test.tsx
+    通过 10 项，pnpm typecheck、定向 ESLint、Prettier、Ruff 和 pnpm exec vite build --outDir 临时目录通过。
+    PROMPTS_WEB_DIST 指向临时构建，运行 ../../backend/.venv/bin/python scripts/test_prompts_browser.py，
+    Chrome 合成接口 1440、1280、820、390、320 五种宽度通过，覆盖草稿切换、选样翻页、
+    额度清空、A/B 结果和弹窗宽度。以上最终检查退出码均为 0。未部署，未调用付费模型，保留正式验收门槛。
+  prompt_diff_ui: >-
+    2026-12-21 UI-018 离线回归。目录按名称展示并保留编号检索，正文原样保存。
+    版本对比可选已加载基准，默认只看变更，单行替换标记字词，连续多行替换按行标记。
+    apps/web 下 pnpm exec vitest run src/pages/Prompt{Diff,sPage}.test.tsx 4 项通过，
+    pnpm typecheck、定向 ESLint、Prettier、Ruff、pnpm exec vite build --outDir 临时目录通过。
+    PROMPTS_WEB_DIST 指向该目录运行 ../../backend/.venv/bin/python scripts/test_prompts_browser.py，
+    Chrome Mock 1440×900、390×844 增删标记及宽度检查通过。上述命令退出码均为 0。
+    未部署、未调用真实模型，保留正式验收门槛。
+  python_unit: 12_passed
+  isolated_pg17: 7_passed_including_http_mock_ab_publish_rollback_and_budget_gate
+  targeted_web: 34_passed
+  browser: desktop_mobile_synthetic_ab_passed
+  api_and_design_contracts: passed
+  paid_calls: 0
+  production_deployment: deployed_8e0dab4_worker_api_web_healthy_static_and_routes_verified_login_required
+  deployment_gate: empty_pre_each_update_post_no_exempt_no_running_tasks_collector_unchanged
+  combined_release: >-
+    2026-12-21 03:16 用户要求等待 M1-06 与 M3-01 均完成后统一发布。确认两个对话完成且功能及原发布记录已提交 d76e458/da80d1f、8e0dab4/08a669d。独立 Git archive 08a669d TypeScript/Vite 构建通过；Web 368 项通过、原直播列表搜索单项超时后独立复测通过；后端定向 48 项通过；设计、运行时与 AI 静态契约通过。提示词正式源文件 18 项摘要一致；统一只更新 API/Worker 的只读 OpenAPI 契约和 Web 发布资源，保留旧哈希静态资源。
+    发布前后及每个目标之前门禁均 0 受保护、0 豁免，Worker 无运行中任务；七项服务健康，75 项首页与静态 JS/CSS 摘要一致，HTTP 健康及管理页、提示词页 200，未登录 API 返回 401。正式库只读核对 ASR、Flash 已发布及已加载 V1，28 个提示词模板、28 个已发布版本，新增真实 DeepSeek 费用记录 0。Collector/Scheduler/DB/auth-egress 未重启，无迁移。发布目录 data/releases/combined-08a669d 保留基线与挂载配置。第三个独立监控任务 ADR-161 的代码及迁移未纳入此次发布。

@@ -5,27 +5,27 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | ID | 验证内容 | 负责任务 | 当前状态 |
 |---|---|---|---|
 | AT-061～063 | [直播与作品轮询对比](poc/POC-03/poll-comparison.md) | POC-03 增补、M1-02、M2-01 | 离线合成核对，真实对比未执行。原 CAP-02/07 的 PASS 不含本次选型。 |
-| CAP-01 | 扫码授权 | POC-03, M1-01 | PASS（POC-03 主动撤销与重新授权范围：B站/抖音真实扫码、加密状态、新容器恢复、平台主动撤销、旧状态阻断和重扫恢复通过；自然过期等待及正式 CAS 归 M1-01） |
-| CAP-02 | 直播检测 | POC-03, M1-02 | PASS（POC 授权正常范围：B站和抖音均完成真实 OFFLINE→LIVE、连续 OFFLINE 120 秒以上后结束会话和 1 分钟 H.264/AAC 录制；30 秒单飞轮询、UNKNOWN 不结束会话、provider 会话隔离已覆盖。正式持久 Collector、多目标统计 P95 与产品 M1-02 仍待实现） |
-| CAP-03 | 5路录制 | POC-01, M1-02 | PASS（POC-01 合成流5路） |
-| CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（linux/arm64真实容器stop/start、SIGKILL、源中断与manifest恢复） |
+| CAP-01 | 扫码授权 | POC-03, M1-01 | PASS（POC-03 双平台扫码、加密复用、主动撤销与重扫。另见 [M1-01](M1-01/acceptance-20261218.md) 的隔离重登和并发测试，自然到期未实测） |
+| CAP-02 | 直播检测 | POC-03, M1-02 | PASS（POC-03 双平台 OFFLINE→LIVE、连续离线 120 秒关场、1 分钟 H.264/AAC 录制，当时周期 30 秒）。[正式监控](../../backend/src/finintel/collection/live_poll.py)正常周期 5 秒，有双平台自然实录，多目标 P95 和完整验收待补 |
+| CAP-03 | 5路录制 | POC-01, M1-02 | PASS（POC-01 与 [M1-02](M1-02/completion-audit.md) 五路合成流）。真实并发与资源验收保留 |
+| CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（POC-01 linux/arm64 容器重启、强退、源中断和清单恢复）。M1-02 实际场次恢复见[审计](M1-02/completion-audit.md) |
 | CAP-05 | ASR分片 | M0-F08（离线样本专项）, POC-04, M1-03 | POC PASS（ADR-048）（真实音频 100 个整片及 1 个尾片返回，辅助抽检已完成，独立评测待做） |
-| CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
+| CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4、Range 和 Chrome 定位）。[产品回放](M1-02/acceptance.md)有单场证据，新版恢复另验 |
 | CAP-07 | 增量发现 | POC-03, M2-01 | PASS（POC-03 内容获取范围：双平台列表/分页/平台 ID，B站视频/分 P 与 ADR-028 动态新版图文，抖音视频/图文/文章均通过真实脱敏证据；产品级持久游标回滚、重复导入和内容更新版本仍由 M2-01 验收） |
 | CAP-08 | 指纹 | POC-05, M2-02 | PASS（POC-05 合成标注集：23 组配对；精确自动路径 4/4、0 误归并；重编码/剪辑只进入候选；字幕/图表只复用 ASR；阈值待真实数据评审，Chromaprint 未运行；正式 M2-02 未实现） |
 | CAP-09 | 并发归并 | POC-05, M2-02 | PASS（POC-05 临时 PG17：50 组并发发现、25 组确认、20 组拆分；旧引用 100/100 可解析；同音频视觉差异只共享 ASR；正式 M2-02 未实现） |
-| CAP-10 | 媒体清理 | M0-F05（离线专项）, M1-05（直播冗余文件回收）, M2-04（完整） | NOT_RUN（正式；M0-F05 有限 tmpfs 写满与恢复演练已通过，正式高水位/磁盘写满仍待验） |
+| CAP-10 | 媒体清理 | M0-F05（离线专项）, M1-05（直播冗余文件回收）, M2-04（完整） | NOT_RUN（M0-F05 有限 tmpfs 写满与恢复已演练。[已删除录制清理](../../backend/src/finintel/live_media_cleanup.py)不覆盖自动回收及完整生命周期） |
 | CAP-11 | 采集安全 | POC-03 | PASS（平台Storage State作用域、规范直链校验、Chromium受控出口代理、本地HTTP/HTTPS DNS重绑定、凭证脱敏、恶意媒体及403失败关闭通过；既有真实主动撤销通过；短链按ADR-033不支持；linux/amd64 QEMU、当前目标机器和双平台真实浏览器后台网络通过，媒体落盘0；长期压力归CAP-12/M5） |
 | CAP-12 | 72小时 | M5-03 | NOT_RUN（POC-01仅合成短时） |
 | DB-01 | DDL/迁移 | POC-02, M0-02 | PASS（POC-02 真实 PG17 执行 DDL/扩展与 bridge Alembic；M0-02 完成正式 ORM、分阶段迁移及真实数据库不变量验证） |
-| DB-02 | 双平台身份 | M1-01 | NOT_RUN |
+| DB-02 | 双平台身份 | M1-01 | PASS_SCOPE（[M1-01](M1-01/acceptance-20261218.md) 临时 PG17 验证同博主双平台、重复账号和归属冲突。[ADR-162](../adr/ADR-162.md) 另验独立录制） |
 | DB-03 | 并发归并 | POC-05, M2-02 | PASS（POC-05 专用表/真实 PG17：50 组并发重复候选无错误自动合并；150 个逻辑阶段意图无重复；合并/拆分后旧引用可访问；正式迁移与运行时仍由 M2-02 验收） |
 | DB-04 | 版本冲突 | M2-05 | NOT_RUN |
-| DB-05 | 转写分片 | M1-03 | NOT_RUN |
+| DB-05 | 转写分片 | M1-03 | [持久分片及幂等](M1-03/persistence.md)已有临时库测试，多进程与实播故障待验 |
 | DB-06 | 持久任务 | POC-02, M0-04 | PASS（真实 PG17 + Procrastinate 3.12.0，覆盖 outbox 崩溃窗口、丢失 job 与幂等结果） |
 | DB-07 | SSE排序 | M0-04 | PASS（真实 PG17 并发提交、断线重放、游标过期与 epoch reset） |
 | DB-08 | 媒体依赖 | M0-F05（离线专项）, M1-05（直播回收专项）, M2-04（完整） | NOT_RUN（正式；M0-F05 离线依赖保护规则已通过） |
-| DB-09 | 预算并发 | M0-F01, M0-F06（离线专项）, M0-06, M1-06（管理策略专项） | PASS（真实 PG17，50 路跨两个独立 DB engine/连接池；日/月原子预留无超卖） |
+| DB-09 | 预算并发 | M0-F01, M0-F06（离线专项）, M0-06, M1-06（管理策略专项） | PASS_SCOPE（M0 原日月限额在 PG17 双连接池 50 路验证）。[常规调用取消旧额度](../adr/ADR-179.md)后，M1-06 核对并发登记、独立试用限额与未决费用 |
 | DB-10 | 中文检索 | POC-06, M4-01 | PASS_SCOPE（POC-06 真实 PG17/pgvector 1.0、10,000 个真实 BGE 512 维向量与 96 条合成标注查询：RRF Recall@20=1.0、过滤/as-of 泄漏 0、P95=421 ms；HNSW 过滤后召回仅约 0.63，保留精确余弦默认。10万/50万规模、真实内容和正式 M4-01 未测） |
 | DB-11 | 备份恢复 | M0-F04（隔离演练）, M5-01 | NOT_RUN（正式；M0-F04 临时数据库备份恢复演练已通过） |
 | DB-12 | 安全与运维 | M0-02, M0-03, M2-04 | PASS_SCOPE（ADR-034：角色、密文列、日志和 SQL 注入通过；媒体路径逃逸仍由 SEC-03/M2-04 验证） |
@@ -34,7 +34,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-03 | OCR/Vision | M0-F08（离线样本专项）, POC-08（未开始）, POC-04, M2-03 | POC PASS（ADR-048）（12 图预读数字 OCR 14/32、Vision 30/32；第二批十图 OCR 两份截断、一份空文本均已离线拦截，Vision 小字有误读，4 图辅助抽检完成，独立双轮读图待做） |
 | AI-04 | Prompt编译发布 | M0-06, M3-00, M3-01 | PASS（导入、编译、冻结、发布、回滚、diff 与并发发布防护通过；Prompt IDE、审核和 A/B UI 仍归 M3-01） |
 | AI-05 | Schema及语义验证 | M0-06, M3-00, M3-01 | PASS（Runtime 强制 JSON Schema 2020-12、重复键、ref、截止时点、预测和逐字稿 edit 可重放；完整业务评测仍归 M3-01） |
-| AI-06 | 时间轴乱序 | M1-04, M3-02 | NOT_RUN |
+| AI-06 | 时间轴乱序 | M1-04, M3-02 | [增量归约](M1-04/incremental.md)和[迟到修订](M1-04/revision.md)有离线证据，正式乱序及下游场景待验 |
 | AI-07 | 工具权限/注入 | POC-07, M3-03 | [POC_PASS](poc/POC-07/assessment.md)（网页正文与权限隔离、注入拒绝和地址检查，正式运行时安全验收留 M3-03） |
 | AI-08 | 核验时点 | POC-07, M3-03 | [POC_PASS](poc/POC-07/assessment.md)（真实披露字段抽样及历史时点冲突回归，真实核验质量留 M3-03） |
 | AI-09 | 金融数据及计算 | POC-07, M3-03, M3-04 | [POC_PASS](poc/POC-07/assessment.md)（数据口径报告、Decimal、交易窗口与预测规则，正式质量留 M3-03/M3-04） |
@@ -42,7 +42,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-11 | 深研恢复取消 | M4-02 | NOT_RUN |
 | AI-12 | 预算对账 | M0-06, M1-06（管理策略专项） | PASS（Fake/PG17 已验证 known settle、unknown 持有、禁止盲目重发、显式 usage ledger 对账与 Fake 费用标记；POC-04 已核对真实供应商日汇总，未提供逐笔编号） |
 | AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
-| AI-14 | A/B真实评测 | M3-01 | NOT_RUN |
+| AI-14 | A/B真实评测 | M3-01 | IN_PROGRESS，[M3-01](../history/progress/M3-01.yaml) 已有部分授权对照记录，完整评测待验。单次直接发布不计为 A/B 证据 |
 | FLOW-01 | PG/队列迁移 | POC-02, M0-02 | PASS（POC-02 验证空库 PG17、pgvector、pg_trgm 与 Procrastinate schema；M0-02 验证正式 Alembic 和失败恢复流程） |
 | FLOW-02 | Outbox故障窗口 | M0-F06（离线专项）, POC-02, M0-04 | PASS（T1 前/后、defer 后标记前、job 丢失四窗口） |
 | FLOW-03 | Lease/Fence | M0-F06（离线专项）, POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
@@ -55,10 +55,11 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | FLOW-10 | API幂等及版本 | M2-05 | NOT_RUN |
 | FLOW-11 | SSE提交顺序 | M0-04 | PASS（事务反序提交、rollback 无游标洞） |
 | FLOW-12 | SSE回放/epoch | M0-04 | PASS（Last-Event-ID、心跳、断线、慢客户端、prune、epoch、cursor ahead、unknown schema 与 Snapshot 水位） |
-| FLOW-13 | 媒体Range/HLS | M1-02 | NOT_RUN |
+| FLOW-13 | 媒体Range/HLS | M1-02 | [回放定位](M1-02/acceptance.md)和 [HLS 恢复](../adr/ADR-306.md)已有分项记录，当前版本实播与完整跨片回查待验 |
 | FLOW-14 | API安全 | M5-02 | NOT_RUN |
 | FLOW-15 | 并发限流公平 | M5-03 | NOT_RUN |
 | FLOW-16 | 72h及恢复 | M5-03 | NOT_RUN |
+| FLOW-17 | 直播房间绑定与取流 | M1-02, M5-04 | [双平台实播](M1-02/completion-audit.md)有分项记录，按[当前监控](contract-status.md)补验身份、绑定、快速发现、回退和拒绝条件 |
 | SEC-01 | loopback/Host/CORS | M0-F02, M0-F07（补充专项）, M0-03, M5-02 | PASS_SCOPE（M0-03 loopback、Host、Origin、代理头与网络隔离；生产远程边界仍由 M5-02） |
 | SEC-02 | session/CSRF/TLS | M0-F02, M0-F07（补充专项）, M0-03, M5-02 | PASS_SCOPE（Session/CSRF/过期/撤销/限速通过；生产远程 TLS 仍由 M5-02） |
 | SEC-03 | 媒体授权/路径 | M2-04, M5-02 | NOT_RUN |

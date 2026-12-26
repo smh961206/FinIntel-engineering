@@ -1,0 +1,6 @@
+scope: TestClient 共用会话及 MSW 验证，覆盖登录轮换和拒绝重放。Chrome 实测同一上下文双标签页先读后写与注销，使用内存会话库，ADR-043 已获用户复核。
+checks:
+  - {command: "cd backend && PYTHONPATH=tests:src uv run --offline --isolated --frozen --extra browser python ../scripts/m0_f02_browser.py", exit_code: 0}
+  - {command: "cd backend && .venv/bin/python -m pytest -q tests/test_paid_tool_failures.py tests/test_session_api.py -x --tb=short", exit_code: 0, passed: 11}
+  - {command: "cd apps/web && pnpm test", exit_code: 0, passed: 23}
+  - {command: "cd apps/web && pnpm typecheck && pnpm lint && pnpm exec prettier --check src/App.test.tsx src/session/SessionProvider.tsx", exit_code: 0}

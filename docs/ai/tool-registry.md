@@ -1,6 +1,6 @@
 # Tool Registry & Financial Verification V0.4
 
-> V0.5 状态同步：ARCH-43～56 已确认，所有 AI POC 与阈值实测要求保留；以下 V0.4 技术内容保持不变，任务/API 参见 V0.5 架构文档。
+> 工具权限检查见[执行器](../../backend/src/finintel/ai/tools.py)。外部服务登记及凭据管理与实际查询分开验收。下文的事实核验、预测和研究分别按 M3-03、M3-04、M4-02 实施，供应商能力不得超出 [POC-07](../development/poc/POC-07/assessment.md) 及实际授权范围。
 
 `config/ai/tools.yaml` 为14个逻辑工具的注册表；每个参数均有独立 JSON Schema，返回 `tool-result` envelope，具体 data DTO 由 adapter 校验（本轮尚未实现 SDK 或所有供应商响应 DTO）。工具名称不等于供应商原生方法。用户/模型不能提交任意 URL、SQL、Python、HTTP headers、token 或账户交易操作。
 

@@ -1,0 +1,1062 @@
+backlog_recovery_20261221:
+  status: passed
+  evidence: [docs/adr/ADR-196.md]
+  result: 申明辉 B 站末次录制 10 片 411026739 字节双轨解码、摘要、大小与回放索引全匹配。Chrome 跳转至 11 分 34 秒确认解码。原始断流仍保留。
+overview_search_184:
+  status: mock_only
+  scope: ADR-184 移除 Web 总览独立搜索、关键词查询及吸顶占位。近期直播的平台与日期筛选不影响正在直播，保留全局搜索及查看全部后的直播记录检索。
+  checks:
+    - apps/web 下 vitest run src/App.test.tsx src/components/PageHeader.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 --testTimeout=15000 首轮 104/106，直播页逐字稿和缺昵称用例未找到元素。相同参数单独重跑 LivePage.test.tsx 退出 0，48/48。
+    - vite build --outDir 临时目录、tsc --noEmit、改动 TSX 的 eslint、TSX 与 CSS 的 prettier --check 和两份浏览器脚本的 ruff check 均退出 0。
+    - 工作区沙箱内 Chrome 启动失败，外层执行 test_overview.py 和 test_web_optimizations.py --date-range 均退出 0。Chrome 沙箱开启，合成数据覆盖 320、390、768、1440px、空状态、筛选隔离、日期与跳转。
+  limitations: 未运行全站回归或真实服务，未部署，无迁移。回滚恢复总览组件与关联样式。
+live_retry_167:
+  status: mock_only
+  scope: ADR-167 双平台直播监控持续重试、历史读取暂停恢复、脱敏日志及角标说明。无迁移。
+  recovery: 2026-12-21 12:26 仅对奇点财情、李大霄、申明辉三条无在途录制的 B 站暂停游标重排检测并重置错误计数。12:26 和 12:29 均实测 OFFLINE，错误 0，下一轮 5 秒。由旧版 Collector 完成。
+  deployment: 李大霄抖音 LIVE、开放场次、未结束录制及有效租约受保护，原录制运行未变。未重启、未部署。仅申明辉指定 B 站房间符合初查豁免。
+  evidence:
+    - "backend 下 .venv/bin/python -m pytest -q tests/test_auto_capture.py tests/test_recording_read.py -k 'not test_transcript_pages_and_corrected_text_projection' 退出 0，227 passed，1 deselected。该逐字稿用例在原版 1fe5896 也因 read_window 的模拟查询结果耗尽而失败。"
+    - "Ruff、mypy 两个业务源文件通过，测试文件 test_auto_capture.py 单独 mypy 有 38 个存量错误。未运行临时数据库集成。"
+    - "apps/web 下 vitest run src/pages/LivePage.test.tsx --maxWorkers=1 通过 44 项，API 生成检查、Prettier、ESLint 通过。"
+  next: 待录制自然结束后重新检查门禁，再发布和验证新版。未做真实故障注入。
+recording_quality_165:
+  status: mock_only
+  scope: 2026-12-21 B站主备请求原画，抖音直链与 SDK 统一按档位降序，保留失败主机降权和 FLV 优先。
+  evidence:
+    - "backend 下 .venv/bin/python -m pytest -q tests/test_{bili_sources,bili_trial,bili_timing,recording_bili,recording_candidates,route_feedback,douyin_route_selection,auto_capture,douyin_direct}.py 退出 0，347 passed。同步试录模式两条过期错误文案断言。"
+    - "Ruff check 和 format --check 退出 0。mypy 五个实现文件及两份选流测试退出 0。test_auto_capture.py 单独检查退出 1，与 HEAD shadow-file 对比同为 38 条且输出一致。"
+  remaining: 未部署，待授权验证实际画质、吞吐及断流恢复。
+dual_platform_recording_162:
+  status: mock_only
+  scope: 2026-12-21 用户确认同一博主 B 站与抖音同时录制。活动场次、租约和进程锁按账号隔离，旧租约保留 fence 与 owner 并迁移账号归属；旧博主锁运行与新账号锁运行均按原锁恢复、封存和补登记。单账号关停保护其他平台，整位博主延迟停用等待全部场次结束。
+  evidence:
+    - docs/adr/ADR-162.md
+    - backend/alembic/versions/m102_0003_account_recording_leases.py
+    - backend/tests/integration/test_dual_platform_recording.py
+    - backend/tests/integration/test_collector_credentials.py
+    - backend/tests/integration/test_recording_reconcile.py
+    - backend/tests/integration/test_recording_crash.py
+    - backend/tests/integration/test_recording_tail.py
+    - backend/tests/integration/test_manual_recording_stop.py
+    - backend/tests/integration/test_auto_record.py
+    - apps/web/src/pages/CreatorsPage.test.tsx
+  checks:
+    - {command: '临时 PG17.12：alembic upgrade m101_0005；插入合成历史租约；alembic upgrade head；SELECT 核对 account_id 与 fence=7；alembic check；python -m finintel.db.maintenance verify', exit_code: 0, result: 历史租约迁移与账号归属保持，m102_0003 无 ORM 漂移，82 张业务表及角色核验通过}
+    - {command: 'pytest -q --tb=short tests/integration/test_collector_credentials.py tests/integration/test_dual_platform_recording.py tests/integration/test_postgres_invariants.py::test_live_platform_publication_and_cross_creator_constraints tests/integration/test_manual_recording_stop.py tests/integration/test_recording_reconcile.py tests/integration/test_recording_crash.py tests/integration/test_recording_tail.py tests/integration/test_auto_record.py::test_auto_record tests/integration/test_auto_record.py::test_auto_record_recovery[orphan] tests/integration/test_live_pipeline.py::test_delete_history tests/integration/test_live_pipeline.py::test_live_progress_excludes_previous_offset_and_stalls tests/integration/test_playback.py::test_deferred_archive_commits_old_run_while_next_run_is_recording tests/integration/test_bili_start.py::test_fence_during_final_auth', exit_code: 0, result: 54 passed，在两个真实合成 FFmpeg 同时持有独立锁时先封存 B 站和关闭监控，抖音进程仍运行后独立封存，同账号重复开录与跨账号租约拒绝；验证旧锁恢复及双平台 Fake 自动录制}
+    - {command: 'pytest -q -m "not integration" tests/test_recording_supervisor.py tests/test_input_reservation.py tests/test_online_replay.py tests/test_database_metadata.py tests/test_monitor_archive_cleanup.py', exit_code: 0, result: 49 passed}
+    - {command: 'pnpm --dir apps/web exec vitest run src/pages/CreatorsPage.test.tsx', exit_code: 0, result: 36 passed，停用博主时须先确认两个场次封存}
+    - {command: '定向 Ruff、mypy、前端 typecheck、ESLint、api:check、validate_openapi_official.py、validate_runtime_contracts.py', exit_code: 0, result: 通过}
+  deployment_gate: 隔离测试启动前只读检查正式部署，受保护对象为零，未使用申明辉豁免。未部署、未迁移正式库，未启停正式监控与录制。
+  limitations: 真实双平台并发开播、真实媒体首尾覆盖与五路长时容量尚未验收。新旧版本 Collector 不可混用；已有双账号租约时旧唯一索引会阻止降级，需先评估历史锁与数据兼容性。
+recording_diagnostics_header:
+  status: mock_only
+  evidence: [apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
+  summary: 录制诊断取消可见副标题，标题、短场次编号与完整编号复制按钮同行。保留读屏描述和完整诊断复制。
+  checks: 9b3aad4 独立提交快照 pnpm run build、pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2（191 项）、ESLint、Prettier 均通过。隔离 Chrome 合成数据 960×850、390×844、320×568 标题和编号复制按钮垂直中心一致、完整编号复制、无横向溢出均通过。
+  deployment: finintel-demo 仅发布 Web 静态资源，初查、两次发布前和发布后门禁均为空，未使用豁免。HTTP 首页与静态资源一致，Web 和 Collector 启动时间不变；并行任务更新 API 后复查七服务均健康。无迁移，真实场次浏览器复验待完成。回滚入口 data/releases/diagnostic-header-9b3aad4/previous-index.html。
+recording_diagnostics_stop_error:
+  status: mock_only
+  evidence: [apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, backend/src/finintel/recording/supervisor.py, backend/src/finintel/recording/input_journal.py, backend/src/finintel/recording/quality.py, backend/tests/test_recording_diagnostics.py, backend/tests/test_recording_read.py, openapi.yaml, apps/web/src/api/schema.ts, docs/adr/ADR-143.md, docs/design/ui-ux.md]
+  summary: 场次标题和短编号优化，复制完整编号，删除指标说明，简化核验范围文案。新运行持久化停录异常阶段、异常类型和 errno，沿用 FFmpeg 分类及退出码。详情返回终止异常和最近取流候选失败的受限字段，历史无终止异常详情时明确证据缺失，避免把 IPC_TIMEOUT 当作 OSError 直接原因。未改变录制状态和重试语义。
+  checks: 前端 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 通过 190 项，typecheck、ESLint、Prettier、api:check 和临时目录 Vite 构建退出 0。后端 pytest -q tests/test_recording_diagnostics.py tests/test_recording_read.py tests/test_input_journal.py tests/test_recording_supervisor.py 通过 88 项，修改模块 Ruff 和 mypy 通过，OpenAPI 3.1.1 官方校验退出 0。隔离 Chrome 合成数据 960×850、390×844、320×568 复制完整场次编号、具体错误、候选错误分行、指标说明隐藏和横向溢出为零均通过。
+  limitations: 既有李大霄 bf681938 运行只有 IPC_TIMEOUT 候选失败记录，Collector 历史日志记录 OSError，终止异常详情没有持久化，不能从候选错误补造终止证据。无数据库迁移，已部署。新增终止异常的真实发生样本及已登录浏览器复验尚未完成。
+  deployment: d0ca9c1 独立提交快照 190 项前端、88 项后端测试及构建通过，API 解耦取流模块版本常量。在并行发布 monitor-recovery-35a6c59 后按实际挂载重新生成快照，仅替换 Collector 的 supervisor.py、input_journal.py 和 API 的 quality.py，保持既有监控恢复源码。初查和准备阶段最多仅有申明辉抖音精确豁免对象，Collector、API、Web 实际执行前四类门禁均为空。逐一无依赖重建 Collector 和 API，源码摘要一致，Web 原子切换静态资源，七服务健康，HTTP 首页及非调试映射资源比对通过。发布后李大霄抖音监控受保护，仅做只读检查。历史 bf681938 登录接口 HTTP 401，使用实际数据库限定字段及已部署 API 汇总验证 last_candidate_failure=FLV:IPC_TIMEOUT、stop_error=null、verified_gap_count=0、incomplete=false。回滚入口 data/releases/diagnostic-errors-d0ca9c1/previous-index.html，服务源回退到 monitor-recovery-35a6c59 对应挂载，回滚前重新执行门禁。
+recording_diagnostics_clarity:
+  status: mock_only
+  evidence: [docs/development/M1-02/douyin-bf681938-diagnostics.md, apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, apps/web/src/pages/LivePage.test.tsx, docs/design/ui-ux.md]
+  summary: 李大霄 bf681938 场次只读排查，恢复后 51 个正式录像片，双轨缺口扫描已核验，临时直播分片仍待复核。OSError 具体 errno 和失败操作未记录。弹窗保留独立核验结论及证据范围，明确通用失败信息，优化时长与技术指标布局。
+  checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 通过 190 项，pnpm typecheck、改动文件 ESLint、Prettier 检查及 pnpm exec vite build --outDir 临时目录均退出 0。真实场次排查为只读历史证据复核，未重扫媒体，已发布 Web，无迁移。
+  deployment: d68631b 独立 Git 快照构建及 190 项测试均通过。finintel-demo 发布前初查、资源复制和首页切换前门禁均为空，未使用豁免。原子切换首页后首次 HTTP 404，重查挂载以及连续两次 HTTP 文件比对通过，healthz 正常，七服务健康。Collector 和 Web 启动时间均不变，发布后门禁为空。回滚入口 data/releases/diagnostic-clarity-d68631b/previous-index.html。真实浏览器复验仍待完成。
+recording_diagnostics_consolidation:
+  status: mock_only
+  evidence: [apps/web/src/pages/LivePage.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/sessionPresentation.ts, docs/design/ui-ux.md, docs/adr/ADR-116.md, docs/adr/ADR-127.md, docs/adr/ADR-133.md]
+  summary: 核验进度、分片复核、失败原因、累计自动重试移至录制诊断及复制文本。仅回放索引有待核验标记时也开放入口。保留业务状态、进度条和缺口操作。
+  checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx 通过 189 项，pnpm typecheck、改动文件 ESLint 和 Prettier 均退出 0。已发布，待真实浏览器复验。无迁移，回滚仅需恢复前端。
+  deployment: 24c432e 独立快照 pnpm run build 与 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 均退出 0（189 项）。发布前因奇点财情 B 站直播监控受保护退出，状态自然解除后复查为空。复制资源与切换首页前四类对象均为空，未使用豁免。仅更新 finintel-demo Web，HTTP 首页及 JS、CSS 与构建一致，healthz 正常，七服务健康，Web 与 Collector 启动时间不变。回滚入口 data/releases/gaps-24c432e/previous-index.html。
+playback_gap_ui:
+  status: mock_only
+  evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/Playback.archiveHls.test.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
+  summary: 取消播放器上方缺口清单与页头缺失计数。保留进度条颜色和悬停内容。拖入漏录或断流时居中展示，仅在终点可播放时提供跳过缺口按钮。
+  checks: apps/web 下 pnpm exec vitest run src/pages/live 通过 186 项，pnpm typecheck、改动文件 ESLint 和 Prettier 检查均退出 0。覆盖拖动松手、恢复位置和无可用恢复点。已发布，待浏览器真实媒体复验。
+recording_diagnostics_dialog:
+  status: mock_only
+  evidence: [apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
+  summary: 录制诊断按核验结论、连接与取流、续录与恢复分组，说明可展开，支持复制和受限时手动复制。保留停滞时不估算采集跨度的逻辑。
+  checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=1 通过 180 项，pnpm typecheck、改动文件 ESLint 和 Prettier 均退出 0。离线 Chrome 模拟数据 800×800、320×568、640×320 无横向溢出，手动复制与 Esc 焦点恢复通过，未部署或验证真实直播。
+recording_diagnostics_ui:
+  status: mock_only
+  evidence: [apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
+  summary: 详情将跨度和录制质量移入录制诊断弹窗，页头缺失提示已按 playback_gap_ui 移除。保留断流恢复与跳过缺口操作。
+  checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=1 通过 174 项，pnpm typecheck、改动文件 ESLint 和 Prettier 检查均退出 0。jsdom 无真实媒体播放，待浏览器复验。
+  deployment: ab7f260 独立构建 pnpm run build 退出 0。finintel-demo 三次只读门禁均为空，未使用豁免。仅发布 Web 静态资源并原子切换首页，保留同名旧调试映射。HTTP 首页、全部 JS 与 CSS 对比一致，healthz 正常，七服务健康。未重启容器，无迁移。回滚可使用 data/releases/diagnostics-ab7f260/previous-index.html。
+platform_domains_145:
+  status: mock_only
+  evidence: [docs/adr/ADR-145.md, backend/tests/test_platform_domains.py, apps/web/src/pages/creatorConfig.test.ts]
+  result: 双平台域名专项及关联回归，后端 450 项与单独重跑的 Unix 套接字 1 项通过，前端 46 项通过。4ab760b 已部署至 finintel-demo，三服务健康、20 份源码与 15 份 Web 资源一致。真实扫码、分享跳转、资源换域和录制待验。
+flv_trial_hosts_144:
+  status: mock_only
+  evidence: [docs/adr/ADR-144.md]
+  result: 六组离线测试 349 项通过，真实平台未验收。
+continuity_146:
+  status: in_progress
+  evidence: [docs/adr/ADR-146.md, docs/development/M1-02/continuity-146.md]
+  scope: 双平台同一候选临时 DNS 重试限额、HLS 清单阻塞后同序号重读、在播续接提示、逐包音频片界证据、直播恢复与双轨重复派生修复。
+  checks: 后端单测 1027、临时 PG17 完整 177 和新增定向 4、Web 323、并行发布后定向 220 通过。Chrome 合成流跨片及等待续录后自动播放通过。
+  deployed: 5706d9a 分服务部署，门禁为空，未使用豁免。后续 14849fa 更新后复查运行文件。历史场 8 片封存通过，56 毫秒单轨片界允许衔接，682 毫秒断流估算保留。
+  remaining: 正式 Chrome 页面本场已登录。18:00 抖音实播首连与自然续录未通过，首尾覆盖、在播画面和双平台长稳待复测。旧场跨协议漏录时长未知。
+douyin_long_live_20261220_1800:
+  status: in_progress
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1800.md]
+  real: 本场验收失败。18:00:22 发现，FLV 五次 DNS_NAME_NOT_FOUND，HLS 两次清单失败，发现后 18.122 秒收到 HLS、35.846 秒收到 FLV。18:01:56 起未再收件，18:02:02 中断。用户确认正常下播，18:09:32 首次 OFFLINE，18:11:34 自然 CLOSED。
+  checks: 正式 archive_check 退出 1，持续录制链不完整。Chrome 仅首段 16.281 秒可回放。FLV 原件 8084256 字节，核对检查点、8 片 TS、失败目录 MKV 前缀和双轨解码通过。FLV 实时播放未验。
+  remaining: 首连失败、配置变化后续录被前片核验阻塞、原件 1099 毫秒时间戳回拨、两处双轨时间空档、迟确认下播及未登记媒体提示待处理。本场记录复核结果。用户补充曾有网络波动，18:35:57 已标记删除文件，无法用新版本重放原件。
+douyin_long_live_20261220_1821:
+  status: in_progress
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1821.md]
+  real: 18:21:38.987 发现，FLV 首连 DNS 名称解析失败，2.271 秒收到 HLS，第 36 片等待超时。18:22:55.993 收到 FLV，后续两次重连。18:30:35 末次收件，用户确认正常下播，18:32:58 自然关闭。
+  checks: 两次运行 24 片共 533804 毫秒，输入与归档核对及解码通过。两处重连跳时合计 810929 毫秒，Chrome 直播卡住，跳过异常后归档可播到末尾。实播未通过。真实跨协议及头尾覆盖未知。
+douyin_long_live_20261220_1905:
+  status: in_progress
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1905.md]
+  real: 19:05:33.601 发现，2.582 秒首次 FLV 成功，DNS 失败 0。19:14:20.962 末次收件与用户所述下播时间相符，随后一次收件超时，19:15:08 首次确认 OFFLINE，19:17:10 自然关场。
+  checks: 单次运行 9 片 527260 毫秒。正式 API 索引覆盖率 100%，逐包核对 9485 个视频与 12349 个音频均匹配。Chrome 直播、回看、返回直播、归档跨片及末尾播放通过。
+  remaining: 下播时监控 UNKNOWN 期间顶部仍显示直播中与录制中。未验证真实点击开播时间、15 分钟长稳和在播断流恢复。保留双平台复验。
+douyin_long_live_20261220_1922:
+  status: in_progress
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1922.md]
+  real: 19:22:39.822 发现，FLV 一次成功，2.022 秒收到媒体。本场 DNS 失败 0，HLS 0。19:27:59.567 末次收件，用户确认正常下播。随后一次收件超时，19:28:24.768 确认离线，19:30:26.691 自然关场。
+  checks: 单运行 6 片 318886 毫秒，索引跨度 318888 毫秒，2 毫秒片界自动衔接。原件与 6 片的 5735 个视频包和 7465 个音频包顺序与摘要均匹配，Chrome 直播、回看、返回直播及归档首中尾通过。
+  remaining: 收尾时顶部时长虚增，短暂显示在播却未录制。未达到 15 分钟，没有在播自然断流，开播端点击时间未知。本场未开 B 站。
+live_pair_20261220_2048_2113:
+  status: in_progress
+  evidence: [docs/development/M1-02/bili-live-20261220-2048.md, docs/development/M1-02/douyin-live-20261220-2113.md]
+  real: B站与抖音发现后 0.692 秒、1.676 秒收到 FLV 首包，分别持续约 9 分 40 秒、7 分 52 秒。两场均一次连接，用户确认正常下播。
+  checks: 两场首尾与归档逐包摘要顺序一致，10 片和 8 片均完整解码，Chrome 直播、回看及归档播放通过。185 项 PG17、69 项读取测试、352 项 Web 测试通过。
+  deployment: 4095b26 修复封存登记期间的时长、虚假重试、回放等待与未知状态展示。API 与包含此次修复的 Web 9b3aad4 已核验，发布门禁为空。
+  remaining: 开播端真实首尾、超过 15 分钟长场、真实在播断流和切换恢复仍待验收。
+continuity_148:
+  status: in_progress
+  evidence: [docs/adr/ADR-148.md, docs/development/M1-02/continuity-148.md]
+  scope: 双平台收件停滞与排空展示、FLV 续录并行复核、探测起点判定、抖音同场离线复核与共享请求、直播窗口转归档终点重播。
+  checks: 后端离线 1154、独立 PG17 录制流水线 185、Web 350 通过。Chrome 合成流验证停滞、未知、恢复、归档终点和重新播放。
+  deployed: 4608c51 的 Collector 和 API 分别更新，部署前门禁均为空，未使用豁免。保留含本次修复的 Web 24c432e。七服务健康，正式监控、搜索和详情只读复核通过。
+  remaining: 新版双平台真实长稳、自然断流恢复、开播和末帧证据、各种关场时序仍待复测。
+collector_startup_monitor_149:
+  status: in_progress
+  evidence: [docs/adr/ADR-149.md, backend/src/finintel/auth/channel.py, backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/entrypoints/auth_collector.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/live_read.py, backend/tests/test_identity_recovery.py, backend/tests/test_recording_read.py, backend/tests/test_auto_capture.py, backend/tests/integration/test_collector_credentials.py]
+  scope: 用户进一步要求双平台统一；启动身份复核不阻塞直播传输租约签发，两平台共用后台复核周期、新鲜监控状态投影、明确授权限制和同场直播续租规则。普通身份授权流程仍独立。
+  checks: 四组定向 pytest 261 通过，退出 0。独立 CPU 限额 1 的临时 PG17 17.12 迁移、队列及角色检查通过，两平台 LIVE/OFFLINE 与凭证复核变化定向 2 通过、14 未选择，退出 0。Ruff、格式与源代码及三组类型严谨测试文件 mypy 通过。扩展检查 test_auto_capture.py 存在已有方法赋值、无类型注解等存量 mypy 报错，未修改无关测试。
+  deployment: 35a6c59 已发布。奇点财情 B 站 UNKNOWN 初次阻止 Collector 更新，等待自然恢复后两服务更新门禁仅有申明辉抖音指定房间豁免对象。Collector 21:22:33、API 21:23:37 启动，七服务健康，源码与提交一致；见 docs/development/M1-02/monitor-recovery-149-150.md。
+  remaining: 正式 API 与数据库已复核三个监控账号正常，两平台凭据 VALID、真实观测与当前凭证一致；首次请求准确恢复耗时、临时 UNKNOWN 下的自然投影和双平台长稳自然直播待验。无需数据库迁移。
+monitor_temporary_recovery_150:
+  status: in_progress
+  evidence: [docs/adr/ADR-150.md, backend/src/finintel/collection/live_poll.py, backend/tests/test_auto_capture.py, backend/tests/test_douyin_discovery_retries.py, backend/tests/test_douyin_offline.py, backend/tests/integration/test_collector_credentials.py]
+  scope: 双平台固定临时故障前两次按 5 秒重试，第 3～4 次 10 秒，持续临时故障空闲 15 秒/同场最多 10 秒；保留原导航超时/离线不确定的 5 秒复核及正常平台限频。B 站慢主入口或临时错误有界官方房间补查；抖音已跟踪场次的两条慢探测提前并行复核，明确异常不被其他结果覆盖。
+  checks: 四组监控定向 pytest 首轮 195 通过，补充冲突和超时回归后最终 197 通过。ADR-149 和 ADR-150 联合六组回归首次 290 通过、1 失败，失败为并行录制质量字段改动增加 last_candidate_failure/stop_error 后的既有详情断言，未修改该在途质量任务。仅排除该断言用例后复跑 290 通过、1 未选择，退出 0。 用户批准发布后，隔离其他并行修改的精确提交候选六组联合回归 292 通过、无排除，退出 0；21 个文件候选范围的源程序与类型测试通过。隔离临时 PG17 迁移、队列及角色检查通过，双平台直连和重试游标、Retry-After 定向 4 通过、14 未选择，退出 0。Ruff、格式和源代码及类型严谨测试文件 mypy 通过。
+  deployment: 与 ADR-149 同一提交 35a6c59 分服务部署，实际使用申明辉抖音指定房间豁免，未操作其他受保护对象，七服务健康；见 docs/development/M1-02/monitor-recovery-149-150.md。
+  remaining: 真实李大霄抖音 21:24:02.269 OFFLINE_UNCONFIRMED 后 21:24:08.043 成功离线，约 5.77 秒；三个监控均正常 5 秒周期。B 站备用复核自然触发、长稳与实际开播/录制验收仍待完成。无数据库迁移。
+continuity_147:
+  status: in_progress
+  evidence: [docs/adr/ADR-147.md, docs/development/M1-02/continuity-147.md]
+  scope: 双平台快速 DNS 复查、稳定 HLS 短片重读、FLV 重连首媒体计时与配置变更切段、派生回拨修复、关闭原件独立封存、直播跟随与累计时长。
+  checks: 后端单测 1122、隔离 PG17 集成 183 和 Web 335 通过。Chrome 合成流跨 404766 毫秒断点后自动续播。详见验证记录。
+  deployed: 755bc7b 分服务只读挂载更新及前端静态入口发布，门禁为空，未使用豁免。
+  remaining: 新版抖音两场首连、已收媒体逐包比对和回放通过。仍待更长实播、自然断流恢复、开播端首尾对照及 B 站复验。下播显示滞后转 ADR-148。
+recording_quality_143:
+  status: in_progress
+  evidence: [docs/adr/ADR-143.md, docs/development/M1-02/quality-143.md]
+  scope: FLV 临时 DNS 快速重试与错误细分、HLS 稳定短分片失新交接、录制质量详情。
+  checks: 离线后端 345 通过，隔离 PG17 定向 8 通过，Web 直播模块 150 通过。虚拟时钟 5 秒目标周期稳定到片且备用有效时清单等待由 12.5 秒缩至 10 秒。
+  remaining: 未部署，未真实验收。待双平台首连、清单迟发及同场续录复验，不推断原故障原因或实际漏录时长。
+douyin_long_live_20261220_1659:
+  status: in_progress
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1659.md]
+  real: 16:59:45.924 发现，FLV 首次 DNS_FAILED，3.071 秒收到 HLS。一次 PLAYLIST 失新后 17:01:34.484 收到 FLV，持续至正常下播，17:09:45 确认结束。88 次在播采样均为 LIVE。
+  checks: archive_check 退出 0，2 次 8 片 443697 毫秒。两份原始输入校验和双轨解码摘要通过，FLV 视频 6277 包、音频 8172 包按原顺序一致，片尾三次回退在归档中已修整。Chrome 实测顶部、在播回看、返回直播及播放到片尾。
+  remaining: FLV 首连失败、HLS 清单超时。跨协议 682 毫秒估算间隔实际缺失未知，视频片界 56 毫秒处音频连续仍停播，原始片尾重复内容保留。本轮只记录，未修复或部署。
+recovery_142_recheck:
+  status: in_progress
+  evidence: [docs/adr/ADR-142.md, docs/development/M1-02/recovery-142-recheck.md]
+  scope: 双平台 FLV 首包分层及串行换址，HLS 完整首片预检、动态慢片预算、预警预取与同场恢复，登记时长、实际媒体证据、重试状态与回放提示。
+  checks: 977 项非集成、177 项隔离 PG17 流水线、300 项 Web 测试通过，含连续三次 HLS 中断后第九次 FLV 成功及回环 FFmpeg 双轨对照。Ruff、mypy、TypeScript、ESLint、Prettier、构建通过。
+  deployment: recovery142，独立更新出口、采集器、API 及 Web。每次更新前保护检查为空，无豁免。中途申明辉抖音 UNKNOWN 自行恢复后再更新。七服务健康，19 处运行源码和静态入口摘要一致，无迁移。
+  real: 上场 4 次 14 片 681953 毫秒重新核验通过，Chrome 确认三个断流点都能跳过并继续播放。历史录像源端缺失量未知。
+  next: 新版真实抖音及 B 站分别验证发现至首媒体、FLV 命中、持续录制与自然断流恢复、首尾覆盖及 WebUI。保留长稳验收。
+douyin_long_live_20261220_1611:
+  status: in_progress
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1611.md]
+  real: 用户约16:11开播约16:23下播；16:11:00.670发现、25.399ms建运行、16:11:10.725首HLS媒体，前三次HLS完整分片失新TIMEOUT；16:12:14.453恢复FLV并持续至16:22:51.791末实际媒体，16:23:00.134自然停录，16:23:13.485确认OFFLINE，16:25:16.685正常关场。137个在播采样全LIVE，113次独立观测中位6.055秒、最大18.636秒。
+  checks: 正式archive_check --require-disconnect退出0，四次14片681953ms、三处登记断流8333ms估算；原始93507925字节清单摘要一致，前三次HLS双轨解码摘要一致、FLV视频11544包音频15029包逐包顺序一致。实际WebUI顶部直播中及正常关场、FLV直播、断流暂停和跳过播放通过；中尾浏览器定位受自动化工具限制未完成。
+  remaining: FLV首连八次NETWORK及三次实际出口ConnectionResetError，三次HLS媒体失新，实际全程覆盖未通过；发现至自然停录比实际媒体长37.511秒，首尾平台精确时刻未知。WebUI已录时长含估算缺口，口径需明确。本轮未修改代码或部署，归档核验前保护门禁为空且未用豁免。
+startup_continuity_141_recheck:
+  status: in_progress
+  evidence: [docs/adr/ADR-141.md, docs/development/M1-02/startup-continuity-141-recheck.md, docs/development/M1-02/fast-recovery-140-recheck.md]
+  scope: 抖音官方直链ORIGIN FLV优先及UID/reflow失败探测单次使用，合并ADR-140双平台提前预警、动态失新识别、EOF主动复核及快连热恢复；B站保留ADR-139近期官方PLAY_URL成功优先。
+  checks: 完整非集成916项通过（223筛除，含Unix套接字）、实际隔离PG17完整管线171项通过、Ruff及7处源码mypy通过，Collector镜像离线入口导入通过。
+  deployment: continuity141，Collector 22b82ce44781，更新前及最终保护门禁为空、未使用豁免，七服务健康、七处实际源码摘要与测试快照一致，无迁移。抖音监控启用、OFFLINE错误0。
+  next: 双平台实播比较发现至首份媒体，持续与断流恢复、自然下播及WebUI真实直播回放；实际FLV 404线路原因、跨协议无缺口及五路72小时仍待验收。
+fast_recovery_140_recheck:
+  status: mock_only
+  evidence: [docs/adr/ADR-140.md, docs/development/M1-02/fast-recovery-140-recheck.md]
+  scope: 双平台FLV提前预取、动态媒体失新、EOF主动复核、第一轮快速续录、失败主机短时降序、HLS动态分片预算及首个新媒体到达诊断。
+  checks: 专项非集成276项、隔离PG17专项12项及完整管线171项、全量非集成912项、独立Unix串行连接1项及Ruff、7处源码mypy通过。
+  deployment: eof140-on141-n1r08ba1，保留ADR-141运行版本并补齐AutoRecorder EOF主动复核回调；仅Collector更新为a545ae311bf3，七服务健康、其他六实例不变、实际七处源码及授权ready核验通过，发布前后保护门禁全空、未使用豁免，无迁移。抖音监控启用OFFLINE错误0，真实复验待用户开播。
+  next: 双平台真实自然断流及长场、实际媒体缺口及误切换率、平台请求次数、五路72小时仍待验证。
+continuity_139_recheck:
+  status: in_progress
+  evidence: [docs/adr/ADR-139.md, docs/development/M1-02/bili-long-live-20261220-1525.md]
+  scope: 双平台新鲜官方FLV优先与近期成功线路顺序、原始输入先写盘、首末实际媒体到达证据、HLS失新后首次即时续录、5ms以内滚动分片边界容差。
+  checks: 非集成905项及独立Unix1项、临时PG17完整管线171项、Ruff及8处源码mypy通过。真实B站原始两卷523857663字节、11片656079ms、全部16402视频包和30753音频包逐包匹配并解码通过。
+  deployment: continuity139，Collector b053756857f1、API 3e6aa5d3d631，部署前及最终门禁为空、未使用豁免，七服务健康，两个容器各8处实际源码摘要与测试发布快照一致，无迁移。
+  next: 新版双平台真实长场及首末实际媒体证据、断流与连续回放、五路72小时保留验收。
+bili_long_live_20261220_1525:
+  status: in_progress
+  evidence: [docs/development/M1-02/bili-long-live-20261220-1525.md]
+  real: 用户估计15:25:05实际开播，15:25:10.758发现、29.761ms建运行，15:25:22.249进入RECORDING；主FLV两次404后备用PLAY_URL成功。15:36:14.229发现OFFLINE、15:36:17.903自然停录、15:38:15.514正常关场；1次FLV运行，无续录断流、无误判下播。
+  checks: 正式archive_check退出0，原始FLV两卷清单摘要及正式归档双轨全部媒体包一致，实际API直播状态与HLS窗口可渲染。浏览器会话失效，实际WebUI复验待用户登录；3ms分片边界修正。
+  remaining: 约17秒开录状态延迟，实际点击下播时刻未知；新版真实开播及末端覆盖待复验。
+closing_switch_138_recheck:
+  status: in_progress
+  evidence: [docs/adr/ADR-138.md, docs/development/M1-02/douyin-long-live-20261220-1451.md]
+  scope: 下播确认或封存期间的监控切换及关闭保护、下播后安排；抖音原画FLV优先、首候选失败后并行查询新鲜enter、保留单媒体连接和终止门禁、HLS失新后重新首选FLV。
+  checks: 非集成903项、PG17完整管线167项、最终专项11项、M1-01管理接口15项、Web全量294项及API生成一致性、TypeScript、ESLint、Ruff、mypy通过；Web首次全量并发期间一项旧搜索用例超时，单项和全量独立复跑均通过。
+  deployment: start138，Collector427e4960e4a9、APIc731118a4d41、Web入口2bf465ed0d，四次部署及最终门禁全空、未使用豁免，七服务健康，实际源码与Web HTTP入口摘要一致，无迁移。
+  next: 真实新一轮抖音、B站开录全场和下播确认后自动安排，核对开录延迟与实际缺口。
+douyin_long_live_20261220_1451:
+  status: in_progress
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1451.md]
+  real: 14:51:39发现、39ms创建运行，约47.7至52.8秒后首份HLS媒体进入，HLS 12104ms后TIMEOUT，14:52:41自动恢复FLV至15:02:04自然结束，557398ms。121次LIVE采样未误判下播，100次独立监控中位6.054秒、最大8.512秒。两次封存共11片569502ms，跨运行估算缺口1550ms。
+  checks: 两次正式运行清单与登记及全部音视频解码单独通过；FLV视频10027、音频13059包逐包哈希顺序一致，HLS源与归档双轨解码哈希一致；WebUI在播及起中尾回放通过，实际手动切换监控后顶部显示停止跟踪。
+  remaining: 首轮FLV 404及取流等待、初始漏录范围待核验；用户确认手动切换监控导致INTERRUPTED/UNKNOWN，正式archive_check退出1，未通过正常CLOSED/OFFLINE关场条件。
+start_retry_137_recheck:
+  status: in_progress
+  scope: 实际抖音14:35开播已发现但媒体请求6次、网络失败和备用enter未开播组合阻断后续尝试；用户确认下播，14:38:50.388752关场，零媒体。
+  evidence: [docs/adr/ADR-137.md, docs/development/M1-02/douyin-live-20261220-1435.md]
+  checks: 临时PG完整管线164项、最终复现恢复专项7项、最终非集成902项、独立Unix1项、Ruff与mypy通过；三个候选实际入口无网络导入通过。
+  deployment: start137，授权出口cfea4211d8c2、Collector76783109f379、API92d91a8de81f；四次部署与最终门禁全空、未使用豁免，七服务健康，监控OFFLINE错误0，实际目标源码摘要一致，无迁移。
+  next: 发布后新版抖音及B站真实长场、恢复与全量媒体核验，五路72小时保留。
+flv_priority_136_recheck:
+  status: in_progress
+  scope: 用户明确双平台首选FLV；HLS备用失新后重新优先FLV、真实短回拨尾片完整恢复。
+  evidence: [docs/adr/ADR-136.md, docs/development/M1-02/flv-priority-136-recheck.md, docs/development/M1-02/douyin-long-live-20261220-1405.md]
+  checks: 非集成897及独立Unix1项、临时PG完整管线162项、HLS专项11项、Ruff及mypy通过。真实抖音末段29668300字节原始输入重复脚本/关键帧回拨494ms，双轨统一偏移546ms，候选六片339070ms，与原件视频6102包、音频7947包逐包顺序完全一致。B站历史输入修整0且摘要一致。
+  deployment: flv136，Collector aff06d13c9d5、API 5a8d5119b760，已验证镜像离线仅增量更新7处源码；两部署门禁及一次尾片补登记门禁全空、未使用豁免，七服务健康，无迁移。
+  historical_recovery: 实际显式补登记尾片39045ms成功，原件、原5片及下播事件保留、尾片审计一次；真实archive_check --require-disconnect退出0，7次13片574589ms，WebUI起中尾实际720x1280解码正常。保留六处跨运行缺口116731ms估算和部分TS待复核标记。
+  next: 修复后的真实双平台FLV首选、持续采集、真实断流恢复、开播至下播覆盖及五路72小时压力保留验收。
+douyin_long_live_20261220_1405:
+  status: in_progress
+  scope: ADR-135真实抖音长场和HLS失新后FLV恢复。
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1405.md]
+  real: 14:05:45.865发现、27ms创建运行，146次LIVE采样无误判；116次独立监控中位6.072秒、最长17.558秒。前6次HLS输入共235519ms、五次MediaStalled超时和一次EOF，第7次预检失败，第8次FLV连续采集338520ms源跨度；用户确认主播端正常。14:18:13检测OFFLINE、14:20:17关场。
+  failed_and_recovered: 六处跨运行断流缺口116731ms估算；末段真实双轨回拨导致派生上限触发，仅初始5片300025ms登记。ADR-136已恢复原始尾片并确认全部已接收媒体归档574589ms，真实缺口保留；完整实播覆盖尚未通过。
+media_timestamp_135_recheck:
+  status: in_progress
+  scope: ADR-135 双平台共用FLV派生有界修整重复AVC PTS/DTS、原始输入独立采集跨度展示与全场归档覆盖验收。
+  evidence: [docs/adr/ADR-135.md, docs/development/M1-02/timestamp-135-recheck.md, docs/development/M1-02/douyin-long-live-20261220-1315.md, docs/development/M1-02/bili-long-live-20261220-1334.md]
+  checks: 后端非集成894及独立Unix1项、临时PG17管线159项、最终归档单测31项、WebUI287项通过。实际FFmpeg候选故障样本11TS/2MKV/66110ms及逐包哈希及回放解码通过；B站真实412200788字节分卷修整前后摘要完全一致，修整0。
+  deployment: timeline135；标准离线构建apt缓存未命中，改在已验证ADR-133候选镜像上仅追加隔离源码快照；Collector fb5f18f66b97、回放API 724b88a07ae4、Web入口更新；三个实际保护门禁均为空，未使用豁免，七服务健康，无迁移。
+  next: 发布后重新进行抖音/B站长场真实实播及现场断流恢复，首尾实际覆盖和五路72小时保留。抖音13:15失败场已于13:39:47至48本地删除原件，无法恢复原件或重验。M1-05前置保持M1-02整体passed。
+bili_long_live_20261220_1334:
+  status: in_progress
+  scope: ADR-133发布后B站长场真实自动发现、持续采集、自然结束及回放。
+  evidence: [docs/development/M1-02/bili-long-live-20261220-1334.md]
+  passed: 13:34:00.707本地启用B站监控，13:34:05.040发现，19ms后创建运行；124个实播采样全LIVE/ACTIVE/RECORDING且原始输入增长，105个观测中位6.052秒、最长6.877秒。13:44:42检测OFFLINE、13:44:46自然STOPPED、13:46:43关场。两原始分卷412200788字节逻辑摘要一致，视频16045包、音频30084包与11MKV逐包哈希顺序完全一致，无达到250ms的双轨共同缺口；实际archive_check 641800ms通过，WebUI直播及起中尾回放均正常。新版发布后历史WebUI回放再验。
+  limits: 实际开播前监控关闭，收到开播消息后用户切换，不能证明完整首段；实播未触发中途断流恢复。正式关场保护门禁全零，实播期间无任何服务更新。
+douyin_long_live_20261220_1315:
+  status: in_progress
+  scope: ADR-133发布后真实抖音长场自动发现、持续采集、自然下播、实际媒体保留、独立归档和WebUI直播回放验收。
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1315.md]
+  real_capture: 13:15:01.502发现、49ms后创建运行；录制时123个采样始终LIVE/ACTIVE/RECORDING、错误0，101次成功监控观测间隔中位6.065秒、最长6.892秒。13:25:43.695检测OFFLINE，用户确认实际下播，13:27:49关场。原始FLV 218078347字节摘要正确；11个原始MKV合计625160ms，与FLV视频11246包和音频14638包逐包哈希及顺序完全相同；物理录像双轨共同缺口扫描为空。
+  failed: 实际源视频60处重复PTS、37次非严格递增DTS，TS前缀14.082秒后SpoolTimelineError导致WebUI直播和已录时长卡住；正常下播后运行INTERRUPTED且只登记14082ms，余611078ms的原始物理录像未登记。archive_check退出0但仅覆盖登记的14秒，真实WebUI只可播前段，完整正式回放未通过。物理11片解码命令退出0但均有诊断，需修复时间轴。
+  next: 双平台可信派生与完整归档覆盖修复见ADR-135；本场在B站复测期间13:39:47至48经本地删除录像记录与媒体文件，无法恢复剩余原件。随后再实播；本场未触发真实中途断流恢复，首尾平台精确时刻未知。未修改该运行或部署，实际保护门禁无其他对象，正式关场后全零。
+continuous_media_133_recheck:
+  status: in_progress
+  scope: ADR-133，抖音慢enter独立数字UID/reflow发现、双平台FLV/HLS实际媒体失新与旧出口主动释放、同场恢复及逐包双轨缺口审计和WebUI标记。
+  evidence: [docs/adr/ADR-133.md, docs/development/M1-02/media-continuity-133-recheck.md, docs/development/M1-02/douyin-long-live-20261220-1228.md]
+  checks: 后端非集成891及独立Unix1项、完整临时PG17管线159项、双平台连接仍打开的失新专项2项、M1-01绑定15项、前端286项通过；各目标镜像和Web构建成功；真实历史MKV逐包扫描识别三段双轨缺口825、19360、5749毫秒。
+  deployment: continuity133；auth-egress a1727cdc55e4、Collector 4e30e649e111、专用回放API b33090b8926d；出口后仅申明辉临时UNKNOWN时暂缓，恢复后所有目标更新门禁均为空，未用豁免；七服务健康，15处源码摘要一致，HTTP/2与5秒目标周期实测，FFmpeg/FFprobe 6.1.1，无迁移。
+  historical_recheck: 12:28长场实际API只读预览及两次幂等缺口补登记通过，仅三条缺口及一次审计；正式归档633081ms通过并显示三条精确区间，真实Chrome可展开及定位19.360秒缺口并跳过恢复，720x1280且readyState4。12:01旧短场此前被本地用户删除，已无原件可复验，该状态早于本次变更。
+  next: 新发布后的真实双平台长场、开播检测时效、途中媒体网络异常同场恢复和自然下播，核对实际原始录像和缺口；五路72小时保留独立验收。
+douyin_long_live_20261220_1228:
+  status: in_progress
+  scope: ADR-131/132真实抖音长场开播、连续原始采集、媒体失新与时间轴、自然下播、正式归档及WebUI直播回看。
+  evidence: [docs/development/M1-02/douyin-long-live-20261220-1228.md]
+  checks: 12:28:31自动发现，315ms后创建录制运行，1.373秒后创建原始FLV；12:39:27自然停录，用户确认下播，12:41:33正式关场；单运行11个MKV/106个TS共633081ms，原始FLV 60030033字节及正式归档验收退出0；原始至MKV视频10910包、音频14215包的顺序及逐包SHA-256全部一致；WebUI直播回看切换与已结束录像0、316.540、569.772、633.080秒定位通过。
+  limits: 用户开播后首次观察仍OFFLINE，约34秒才发现，期间NAV_TIMEOUT；成功监控观测间隔曾达29.123、32.649秒。原始FLV存在约19.5秒、5.8秒、1.1秒双轨PTS跳跃，用户确认相应时段有网络或直播异常；数据库未登记缺口，原连接恢复后持续采集，未触发重连。整场录像完整性验收未通过；具体异常环节待定位。未评估真实开播前后精确覆盖。
+  next: 仅记录本轮真实故障；下一修复范围为抖音开播发现时效、原始双轨媒体失新和PTS跳跃可靠识别、连续采集同场恢复以及缺口准确登记与WebUI提示，保持B站和抖音共同录制逻辑。
+playback_image_132_recheck:
+  status: passed
+  scope: ADR-132，专用回放API镜像FFmpeg/FFprobe及标准构建、镜像真实双轨烟测、本地API就绪门禁；12:01抖音短场实际原件派生、归档和WebUI回放。
+  evidence: [docs/adr/ADR-132.md, docs/development/M1-02/douyin-short-live-20261220-1201.md]
+  checks: 35项回放/归档单元测试通过；断网只读镜像实际合成MKV→MP4双轨解码通过；真实短场MKV正式MP4与TS派生并完整解码通过；实际API归档核验6162ms退出0，浏览器从头自然播放到尾且3.080秒正常定位，业务时间轴6162ms，播放器6.106秒。
+  deployment: playback132，仅API更新至34af0580d472；四项实际保护门禁全部为空，未使用豁免；Collector 271a46705532及其余服务保持运行，七服务健康，FFmpeg及FFprobe 6.1.1，原始文件摘要一致，无迁移。
+  next: 抖音真实长场开播至下播复验，含实时回放、持续录像、自然下播及首尾覆盖。
+douyin_discovery_131_recheck:
+  status: in_progress
+  scope: ADR-131，抖音长期房间自动发现及变更、HTTP/2受控直连、已核验房间快速开播发现与媒体未就绪独立重试、未确认离线继续检测。
+  evidence: [docs/adr/ADR-131.md, docs/development/M1-02/douyin-discovery-131-recheck.md, docs/development/M1-02/douyin-short-live-20261220-1201.md]
+  checks: 定向203项、非集成886项、独立Unix套接字1项、临时PG17 M1管线157项、M1-01绑定15项通过；Ruff、mypy、两目标隔离镜像构建成功。
+  real_douyin: 11:29至11:34复测未发现用户确认的直播，无新场次或录制运行，WebUI无本场录像；实际已核验长期房间来源DOUYIN_PROFILE，版本23。
+  deployment: dlr131-http2，auth-egress 85c21a8a5d1b、Collector 271a46705532、API 25026e6dc666；两次实际录制保护门禁均为空，未使用豁免，七服务健康；三容器源码摘要与锁定依赖一致，真实enter/status协商HTTP/2，12:00:28至12:00:40连续三轮OFFLINE且错误0，完成间隔约6秒，无迁移。
+  real_douyin_short: 用户开播后立即下播，12:01:12.521发现，176ms后创建录制运行，12:02:00.865正常停止，12:03:33.341正式关场。录像6162ms，原始HLS 702556字节与录像640475字节摘要一致，整段解码退出0并有一次视频DTS重复提示。WebUI头部状态正确，回放失败；已定位新版API runtime镜像未安装FFmpeg/FFprobe，归档核验退出1。实际开播及下播精确时刻未知，不能据此判误下播或整场无损。
+  next: API回放镜像及短场回放已按ADR-132复验通过；新版实际持续开播至下播复测，核验发现时延、首字节、持续原始录像、断流与误判下播、自然封存及WebUI状态和首中尾回放；保持双平台长场专项验收。
+offline_corroboration_130_recheck:
+  status: in_progress
+  scope: ADR-130，抖音错误OFFLINE独立房间复核、直连租约并发续签、双平台已有媒体持续采集、HLS同场刷新与跨运行续录、WebUI直播跟随18秒和确认结束时间。
+  evidence: [docs/adr/ADR-130.md, docs/development/M1-02/offline-corroboration-130-recheck.md, docs/development/M1-02/douyin-live-20261220-1056.md, docs/development/M1-02/bili-live-20261220-1043.md]
+  checks: 临时PG17定向6项、两轮完整各157项、非集成882项及Unix套接字1项、前端285项、TypeScript及隔离构建均通过。B站2ms视频PTS片界残差与连续音轨逐包核验通过。最后完整管线133.74秒退出0。
+  deployment: offline130-qyatks7a，API 38dead5373b1、Collector ce02047e4151两目标更新，新版源码摘要一致，Web静态入口原子替换并在真实浏览器核验确认结束标签。所有发布保护门禁为空，无保护或豁免对象，七服务健康，无迁移。抖音OFFLINE、5秒轮询、错误0。
+  next: 重新进行抖音真实开播到下播验收，保留B站短延迟跟随、故障恢复及五路72小时专项。
+continuous_enhancements_129_recheck:
+  status: in_progress
+  scope: ADR-129，跨运行独立封存、FFmpeg在线派生重启、双平台官方HLS明文TS/fMP4备用、256MiB原始物理分卷。
+  evidence: [docs/adr/ADR-129.md, docs/development/M1-02/continuous-enhancements-129-recheck.md, docs/development/M1-02/bili-live-20261220-1043.md, docs/development/M1-02/douyin-live-20261220-1056.md]
+  checks: 全量非集成877项、受控Unix套接字1项，临时PG17完整管线153项，HLS双平台定向六项和离线HLS13项均通过；已有公开录像摘要不变，独立旧运行封存和新录像并行、在线FFmpeg重启、跨卷前缀恢复均有本地证据。
+  deployment: hls129-hxz5ve6q，两次实际门禁均为空且待封存预约为零；仅更新auth-egress 51c510be793c、API 18aed8c27104、Collector a32b55bb5d5a，七服务健康，无迁移。10:39:46 B站轮询5秒且错误0，抖音按原单平台选择待切换。
+  real_bilibili: 10:43:37自动发现并启动，10:50:16自然封存，10:52:07正式关场。单运行7个MKV、65个TS，384958ms有效录像与2ms切片时基缺口，原生归档验收退出0；256MiB原始分卷逻辑摘要与307697059字节独立核验退出0。WebUI直播、待确认、已结束及起中尾回放通过。实播未触发跨运行和HLS切换，实际开播时刻未知；记录本地直播播放器延迟及业务关场时间差。
+  real_douyin: 10:56:35发现，成功观测间隔78.805秒且出现SESSION_STALE。真实官方HLS/TS取流成功，4次候选请求、2个MKV、12个TS、71997ms；10:57:37错误OFFLINE，10:58:34 NETWORK停录，10:59:52误关场，用户约11:03确认仍在开播，整场录制未通过。归档校验及10374404字节原始HLS输入摘要均退出0，WebUI已有录像起中尾可播。实际下播后保护门禁为空。
+  next: 抖音误判离线、轮询租约和HLS持续录制/续录修复见ADR-130及对应进度；完成双平台真实复测、异常在线派生、跨运行封存、五路72小时及容量压力验收。
+continuous_capture_128_recheck:
+  status: in_progress
+  scope: ADR-128，双平台独立有界轮询、真实EOF复验、离线排空与同场恢复、原始输入持久检查点和启动失败保留媒体、真实媒体卷容量保护。
+  evidence: [docs/adr/ADR-128.md, docs/development/M1-02/continuous-capture-128-recheck.md]
+  checks: 独立非集成后端861项加单独Unix套接字1项全部通过。原始输入检查点和FFmpeg启动失败定向通过，Ruff、mypy通过。最终临时PG17管线146项通过，100.80秒，退出0；两平台OFFLINE排空与完整EOF同场新鲜LIVE换线、媒体网关响应截断、未登记尾部保留均通过。M101临时数据库14项通过，外围旧迁移检查退出1。
+  deployment: continuity128-0x481x7q，实际四项保护门禁为空，无保护或豁免对象。仅更新API 85933479df27及Collector 4ff8b16ab4a0，七服务健康，无迁移；10:06:36 B站5秒轮询正常、错误0，抖音仍按原单平台选择关闭。
+  next: 真实双平台自然开播关场及WebUI起中尾回放；保留跨运行并行封存、实时派生重启、备用HLS、长场容量与五路72小时专项验收。
+media_decoupling_127_recheck:
+  status: in_progress
+  scope: ADR-127，双平台共用持续输入、媒体核验独立调度、原始FLV持久输入和独立MKV归档，兼容核验状态投影及回放证据。
+  evidence: [docs/adr/ADR-127.md, docs/development/M1-02/media-decoupling-127-recheck.md]
+  checks: 独立定向124项、临时PG17最终管线139项、跨分钟B帧片界修正后输入恢复4项、非集成852项及唯一Unix套接字用例受控单跑、媒体探测超时故障注入2项、Web285项、TypeScript和生成API校验、隔离构建均通过。历史B站六片包边界与CSV一致。真实本地FFmpeg子进程退出后仍完整保存输入，并独立派生录像。
+  limits: 单运行原始输入8GiB、TS8GiB、总32GiB，保留共享磁盘5GiB。测试期间四项实际录制保护门禁均为零。真实双平台自然开播关场、浏览器起中尾回放、五路72小时和磁盘硬配额仍待验收。
+  deployment: 独立复核journal127-j0sjrq8v快照，API 57c3acb54bd9及Collector 50a754cc4d72实际挂载与11个源码文件逐字节一致，七服务健康，Web入口与隔离构建摘要一致。四项保护门禁均零，无豁免对象，无迁移，B站09:22:02为OFFLINE、5秒周期。
+  next: 实播闭环待用户开播，保留原始文件及未通过核验的证据。抖音按现有监控选择待切换。
+live_boundary_recovery_126:
+  status: in_progress
+  scope: ADR-126，双平台共用低帧率包时长推导、20秒轮询租约余量、自然流结束未知状态投影、已验证TS首尾片回放及停止跟踪后的明确历史补登记。
+  evidence: [docs/adr/ADR-126.md, docs/development/M1-02/boundary-recovery-126.md, docs/development/M1-02/real-recovery-recheck-20261220.md]
+  checks: 抖音真实四处原始误拒边界均通过且13个源TS完整识别；本次后端非集成843项及唯一受控Unix套接字用例通过，最新定向222项通过。临时PG17最初132通过1失败（去重路径误拒），修复后133项全过退出0；独立双平台慢轮询下播联测14项通过，外围脚本尾部退出1。前端283项、TypeScript、隔离构建、Ruff、格式、mypy通过。
+  deployment: data/releases/boundary126-7fiaga_4，仅API5154a55a5931、Collector c58861e601e1重建，门禁无受保护、无豁免对象，七服务健康，无迁移。Web入口增量原子替换。预览扩展属性权限失败后在四项门禁均为0时修复独立恢复命令的copyfile兼容，无服务重启。
+  historical: 指定已停止跟踪的抖音eb4989cf场次预览及补登记均退出0，新增4片62995ms、总7片83078ms，三处估算断流合计8771ms，保留原失败和媒体，补登记审计1条。线上API索引全部7片VIDEO、无UNAVAILABLE，逐片派生双轨解码退出0。未取得媒体无法补造；场次仍INTERRUPTED/UNKNOWN。
+  enter_first: 进一步修复已核验抖音房间未确认场次时仍先等待UID的串行路径，enter先通过完整门禁与旧场复核后立即交接，失败才查UID及按需reflow；已确认场次保持UID优先和场次冲突核验。test_auto_capture 140项、Ruff/格式/mypy通过；临时PG17采集14项通过、外围脚本退出1。增量发布enterfirst126-efj42h3i，门禁为空，仅Collector更新至050397b20073，其余六服务不变；七服务健康，无迁移。08:56:06 B站OFFLINE、错误0、5秒周期。
+  next: 最新B站5秒轮询OFFLINE、错误0，待用户开播复验全程录制和自然关场；抖音监控仍按原单平台选择关闭，待切换复验。浏览器需重新登录后验收详情与播放。M1-02仍in_progress。
+  rollback: 空闲门禁通过后恢复parityfix125-jIx7hk的API与Collector源码、发布目录previous-index.html；保留恢复媒体、审计和真实缺口，旧代码不会接受无滚动清单的恢复片。
+real_recovery_recheck_20261220:
+  status: in_progress
+  evidence: docs/development/M1-02/real-recovery-recheck-20261220.md
+  checks: 双平台5秒轮询与8秒慢响应跨多次60秒租约更新、120秒自然关场且唯一下播事件的临时PG17集成用例通过；test_collector_credentials.py全14项通过，外围test_m101_db.sh后续校验退出1。四处真实TS故障边界候选代码复验aligned均为True。候选回放索引使三片已登记恢复录像均可播放，派生和双轨完整解码退出0。
+  recovery: 四轮13个关闭TS的隔离副本与原件摘要逐文件一致，全部独立重封装及双轨完整解码通过。08:49独立只读核对已正式登记7片83078毫秒（原登记20083毫秒），保留3197、981、4593毫秒真实断流及唯一恢复审计，已部署API七片全部派生和双轨完整解码退出0。私有候选位于data/recovery/spool-dryrun-20261220-eb4989cf。
+  deployment: 并行发布boundary126-7fiaga_4，七个常驻服务健康，相关发布快照文件与当时工作区SHA-256一致；B站08:49:10监控OFFLINE、5秒周期、零错误。后端非集成845项通过（844沙箱加1项临时Unix套接字单独复跑），前端283项及TypeScript通过。
+  next: 最终完整PG17回归133项通过，见boundary-recovery-126.md。08:51:05新版B站仍为5秒轮询零错误。已请求用户准备下一场，双平台自然闭环及开播延迟、重新登录后的实际WebUI播放仍待真实验收。
+douyin_live_20261220:
+  status: in_progress
+  evidence: docs/development/M1-02/douyin-live-20261220.md
+  scope: 申明辉抖音房间15600057606自然开播后仅只读复测，场次eb4989cf-fd5a-4d55-914b-c514073da05f，用户要求异常先告知、后续集中处理。
+  incident: 07:55:26自动建场并在33毫秒后启动；四轮均取到媒体后SpoolTimelineError中断，前三次自动续录，07:56:57停止。三片登记共20083毫秒、两处断流23696毫秒。原始CSV四处2至3毫秒TS重叠复现aligned=False，edges报无法确认分片帧间隔。13个关闭TS及3个恢复MKV逐片双轨解码退出0，仍待完整边界及恢复资格核验。
+  review: WebUI录制中、录制中断、等待下播确认、停止跟踪状态均按实际更新，直播与第三轮恢复片可播放，前两轮提示录像不可用。07:57:53观测OFFLINE，07:59:19监控关闭导致INTERRUPTED/UNKNOWN，未完成自然关场；只读archive_check退出1。观察期间未修改业务服务、监控、配置或媒体。
+  next: 后续集中修复双平台共同分片边界误拒、核验原始TS恢复及回放，复测真实开播至自然关场完整连续录制。保留所有原始失败和媒体证据。
+bili_live_20261220_0803:
+  status: in_progress
+  evidence: docs/development/M1-02/bili-live-20261220-0803.md
+  scope: 申明辉B站标准房间8877477自然开播至下播只读复测，场次3f02717b-9146-45b2-ba72-865938a9ae3a。
+  recording: 08:03:12.251确认LIVE，21毫秒后创建唯一运行，首次取流成功，5秒监控周期；08:08:32.959正常STREAM_ENDED停止，0重连、0登记断流、54个TS、6个MKV最终登记321879毫秒。真实开播时刻未记录，不能计算开播至发现延迟。
+  review: WebUI自动显示直播中·录制中，计时和直播跨片播放正常；下播后自动显示等待下播确认·已停止，回放起点、跨片定位和尾段播放无错误。监控出现反复SESSION_STALE，UNKNOWN打断120秒下播确认，页头一度显示进行中·已停止；截至08:16:08仍未自然关场。
+  checks: 正式archive_check.audit返回2待下播确认；业务空闲且无其他受保护对象、活动录制或有效租约时低优先级独立复用check_run，6片清单摘要、媒体登记、回放派生及双轨完整解码通过退出0，回放索引0至321879毫秒连续无缺口。
+  next: 后续集中处理B站周期性SESSION_STALE、下播确认计时及状态投影，与抖音分片帧间隔误拒一并复验双平台全链路。只读观察与文档记录，无业务变更、迁移或部署。
+fast_douyin_start_120:
+  status: in_progress
+  scope: ADR-120，抖音数字 UID 状态 LIVE 且长期 web_rid 已核验时直接以固定官方 web/enter 完成目标与媒体候选确认，enter/reflow 响应只在内存交接录制；抖音监控5秒周期并保留共享限流、429冷却、本人验证、PAUSED和错误退避。
+  decision: docs/adr/ADR-120.md
+  evidence: [docs/adr/ADR-120.md, docs/development/M1-02/fast-start.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py]
+  incident: 真实开播确认中，22:57:45 检查开始后因直接 reflow business 与身份 no_response 延迟到 22:58:19 才建场，实际开播后的开头未录到；此前仅从 detected_at 起计算的0.52秒不能代表用户真实开播等待。
+  checks: 提交70a6cf6；后端非集成全量792项、完整临时 PG17 130项通过；已核验账号快速 enter、enter/reflow响应交接、同轮预检恢复、半截 FLV 续接及权限限流边界通过。Ruff、格式与四个变更源文件 mypy 通过。
+  deployment: 发布目录 data/releases/faststart120-th9v0c_u。以 capture119 Collector 快照为基线替换 collection/rooms.py、collection/live_poll.py、recording/automatic.py、recording/bili_trial.py；部署前门禁 protected_nonexempt=0、exempt=0、total=0。Collector 实例 369690dde1ac→ff8046088b69，健康且重启次数0；API、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。四文件摘要与提交一致，无迁移。
+  review: 上一场38bfb067已CLOSED/OFFLINE且无有效租约；申明辉抖音监控保持开启并处于OFFLINE，未改变监控选择。
+  real_review: 2026-12-19 23:14:05 的5秒周期检查触发；本次快速 enter 未命中后回退 reflow，23:14:08 建场，检查到建场约3秒，上一版34秒身份阻塞未复现。快速 enter 直接成功的真实分支仍待下一场；本项保持 in_progress。
+  next: 下一场自然抖音直播从用户实际开播时刻核对5秒轮询、官方房间独立发现、固定日志、建场、首份媒体和最终封存；同轮串行复验已由 ADR-124 取代。
+  rollback: 无数据库迁移或公开 API/Web 变更；空闲时恢复上一版 Collector 源码与30秒抖音周期，原运行、媒体、缺口和审计不回写。
+fast_enter_retry_122:
+  status: superseded_by_adr_124
+  scope: ADR-122，已确认 LIVE 后的快速 enter 仅对固定瞬时分类在同一次5秒检查内最多请求三次（重试等待0.25、0.5秒），耗尽后回退原reflow；429与本人验证原样交统一暂停，不回退、不短重试，其他结构、媒体、目标和格式拒绝不重试，日志不含外部异常正文。
+  decision: docs/adr/ADR-122.md
+  evidence: [docs/adr/ADR-122.md, docs/development/M1-02/fast-start.md, backend/src/finintel/collection/live_poll.py, backend/tests/test_auto_capture.py]
+  incident: 23:14:05 快速 enter 未命中时只有笼统回退日志，未记录具体固定分类；确认链约3秒后建场，存在可避免的等待。
+  checks: 提交3afa873；test_auto_capture 113项通过，定向快速enter场景12项覆盖两次重试上限、不可恢复不重试、日志脱敏及Limited/VerificationStopped传播；后端非集成813项全部通过（沙箱内812项通过，唯一临时Unix套接字用例在受控环境单跑通过）；完整临时PG17 130项通过；变更文件Ruff、格式及live_poll.py mypy通过。
+  deployment: 发布 data/releases/fastenter122-voYtMB，以 tailrecover121 Collector 快照为基线仅替换 finintel/collection/live_poll.py，提交、发布文件与容器内 SHA-256 均为 bad117560228164a8a15c0518e163800276f23d1e1e74784a47589b84ffcb69f。部署前后只读门禁 protected_nonexempt=0、exempt=0、total=0；只重建 Collector，dcae93966116→1abee426e8de，健康且重启0，其余六个常驻实例未变，七个服务健康，无迁移。
+  review: 发布后监控成功轮询，申明辉抖音游标为 OFFLINE/OFFLINE，last_success_at=2026-12-19 15:50:21.238128+00，next_poll_at=15:50:26.238128+00，策略与下一次检查计划正常；未改变监控选择。
+  next: 历史策略已停止；后续自然开播改按 fast_enter_discovery_124 核对独立官方房间发现与立即回退。
+  rollback: 无迁移、公开API或Web变更；空闲门禁通过后只恢复上一版Collector源码并重建Collector，既有运行、媒体、缺口与审计不回写。
+  real_review: 2026-12-20 00:52 场次30d613c1中三次enter均返回ENTER_NOT_LIVE，两次复验未成功，回退起点较首次失败晚约1.49秒；该策略已由ADR-124取代，保留此失败实测记录。
+fast_enter_discovery_124:
+  status: mock_only
+  scope: ADR-124，已核验长期抖音房间每次检查直接以固定官方 enter通过主播、绑定、当次房间、访问限制和媒体门禁独立发现 LIVE；enter失败只请求一次立即回退，直连reflow业务拒绝立即回退官方授权页。场次状态变化立即发布实时事件，Web下播确认期间显示“等待下播确认 · 已停止”，不误报直播中未录制。
+  decision: docs/adr/ADR-124.md
+  evidence: [docs/adr/ADR-124.md, docs/development/M1-02/fast-start.md, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/douyin.py, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/collection/live_sessions.py, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/sessionPresentation.ts, backend/tests/test_auto_capture.py, backend/tests/test_douyin_direct.py, backend/tests/integration/test_collector_credentials.py, apps/web/src/pages/live/RecordingNotice.test.tsx]
+  incident: 23:51:15.645至23:52:22.003的检查仍为OFFLINE，下一轮约23:52:27检查才读到数字状态LIVE；enter三次ENTER_NOT_LIVE后29.780回退，直连reflow business两次且间隔2秒，32.753才建场，运行32.789开始。23:56:10.748运行STOPPED后至23:58:17.945场次CLOSED之间，WebUI误显“直播中但未录制，媒体流已结束”和“直播中·已停止”。
+  checks: 提交90ef793、57dac49，已合并主线B站5秒监控与响应交接。后端非集成839项全部通过（838项沙箱内通过，唯一临时Unix套接字用例在受控环境单跑通过）；最终test_auto_capture 139项、test_douyin_direct定向通过；临时PG17 scripts/test_m1_pipeline.sh 131项通过。test_collector_credentials 12项通过，其中新增真实临时库场景验证UID状态OFFLINE时官方enter独立建场并保存内存响应；该脚本在测试通过后的既有超级用户授权检查处退出1，不宣称整脚本通过。Web全量20文件282项、TypeScript、定向ESLint/Prettier和生产构建通过。
+  deployment: 发布data/releases/startroom124-B2mw2Y，以handoff124-ECSRd2的Collector为基线仅替换auth/douyin_direct.py、collection/live_poll.py、collection/live_sessions.py、recording/douyin.py。部署前及最终门禁protected_nonexempt=0、exempt=0、total=0；只重建Collector，1f8679bdc479→66263d36b9a0，健康且重启0，其余六个常驻实例未变，七个服务健康，无迁移。Web静态资源原子更新，入口SHA-256 201737bf3965…、SessionInfo-PanVP1DD.js 26d522ea6600…，8080入口与脚本HTTP 200且与容器文件一致，旧资源保留。
+  review: 新Collector66263d36b9a0于07:31:39启动，B站及后续抖音轮询正常。为满足用户“开始干直到全部完成”，经现有业务切换把申明辉直播监控设为抖音并完成审计；单平台约束下B站直播监控关闭。抖音07:37:47.701首轮成功、07:39:48.388成功轮询，周期5秒、OFFLINE/OFFLINE。随后诊断增量只重建Collector为21590d908e8a，健康且重启0，其余六个实例未变；真实离线探测记录一次“enter 离线探测未确认 reason=ENTER_NOT_LIVE”，重复同因未刷日志。
+  next: 持续监控并等待自然开播后，核对UID仍OFFLINE时官方enter能否独立发现（日志“enter 独立发现 LIVE 数字状态=OFFLINE”）、enter/reflow未通过时是否同次立即回退、真实开播到首份媒体延迟、下播确认即时显示，以及最终封存回放。真实平台收益验收前保持mock_only，M1-02仍in_progress。
+  rollback: 无迁移或公开API/DTO变更；空闲门禁通过后恢复handoff124-ECSRd2四个Collector模块并仅重建Collector（诊断增量另恢复startroom124-B2mw2Y/live_poll.py），Web恢复发布目录previous-index.html且保留旧哈希资源；不修改既有运行、媒体、事件或审计。
+platform_parity_123:
+  status: mock_only
+  scope: ADR-123，B站与抖音正常直播监控周期统一为5秒，共用固定临时故障分类、5秒退避、四次后低频探测及自动录制热重试；从发现、开录、滚动、换线、封存到回放共用同一业务链。录制首次进入RECORDING立即提交状态事件，详情对STARTING与RECORDING均5秒刷新兜底。
+  decision: docs/adr/ADR-123.md
+  evidence: [docs/adr/ADR-123.md, docs/development/M1-02/platform-parity.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/auth/poll_errors.py, backend/src/finintel/auth/browser.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/lease.py, apps/web/src/api/live.ts, backend/tests/test_auto_capture.py, backend/tests/integration/test_auto_record.py]
+  checks: 提交170820c、2416b5b；最终后端非集成全量832项通过，Web单Worker20文件281项通过，完整临时PG17 131项通过；test_auto_capture 132项、直播详情39项通过；Ruff、格式、mypy、TypeScript、ESLint、Prettier和生产构建通过。临时PG17实际断言双平台自动录制事件为RECORDING→STOPPED，验证B站固定临时故障热重试与不重试边界；monitor_bili_hint场景验证录制器read.await_count=0并直接使用监控官方响应通过全部门禁。
+  title_defer: 提交91124d3。首次确认B站LIVE无标题时不再同步请求第二接口，立即交原始响应建场开录；只有后续轮询同场已ACTIVE且存在未结束STARTING/RECORDING运行、未存标题时才补取。补取普通失败保留LIVE与录制，限流/验证仍进入统一暂停且不终止已开始FFmpeg。最终后端非集成840项、临时PG17 131项通过；新增单测及临时PG17账号绑定/标题12项通过（脚本随后在既有超级用户权限检查处退出1）。
+  deployment: 发布 data/releases/parity123-j4FnCN，以fastenter122 Collector快照为基线替换auth/browser.py、auth/douyin_direct.py、auth/poll_errors.py、collection/live_poll.py、recording/bili_trial.py、recording/lease.py、recording/retry.py。部署前后保护门禁 protected_nonexempt=0、exempt=0、total=0；只重建Collector，1abee426e8de→3149b8ad7668，健康且重启0，其余六个常驻实例未变，七个服务健康，无迁移。Web挂载apps/web/dist，新入口摘要922f9f24c9fb…、主JS 036745caa574…，8080实际入口与JS和构建产物一致，Web实例未重建。
+  review: 新Collector于07:23:54启动；B站旧计划07:24:16首轮后，新写入last_success_at=07:24:23.063、next_poll_at=07:24:28.063，随后实际成功07:24:29.012、下一轮07:24:34.012；周期5秒、OFFLINE/OFFLINE、错误0、授权VALID。申明辉抖音监控保持用户关闭状态，未擅自改变。
+  handoff: 补充发布data/releases/handoff124-ECSRd2，在parity123-j4FnCN上只替换collection/rooms.py、collection/live_poll.py、recording/automatic.py、recording/bili_trial.py。提交2416b5b；最终Collector 3149b8ad7668→1f8679bdc479，健康且重启0，其余六个实例未变，七个服务健康；四文件容器内摘要与提交一致。新实例07:28:58启动，07:29:03.686成功B站轮询、下一轮07:29:08.686，周期5秒、OFFLINE/OFFLINE、错误0、VALID，无迁移。
+  title_deployment: 最终提交91124d3随并发主线修复data/releases/parityfix125-jIx7hk上线，生产Collector bf48d1902b91健康且重启0，挂载该源码；容器内live_poll.py SHA-256 c22816252301…与提交及候选快照titlelag125b-nd94DF一致。七个常驻服务最终均健康，无迁移。实例07:49:00启动后抖音成功轮询07:49:21.922、下一轮07:49:26.922，周期5秒、OFFLINE/OFFLINE、错误0、VALID；B站保持用户关闭状态。
+  next: 下一场B站自然开播核对正常检查周期、从真实开播到确认的剩余平台传播时间、预检临时故障同轮/热重试、自动弹出页立即显示录制中；下一场抖音开播核对相同状态事件与固定5秒周期。未获真实新场验证前本项保持mock_only，M1-02仍in_progress。
+  rollback: 无数据库迁移、公开API/DTO变更；门禁通过后恢复parity123-j4FnCN的Collector源码可回退B站交接，回到统一前则使用fastenter122-voYtMB并恢复上一版Web静态入口；保留运行、媒体、缺口和审计。
+parity_recovery_125:
+  status: mock_only
+  scope: ADR-125，B站与抖音持有已核验监控响应时对预检固定NETWORK/HEADER_INTERRUPTED在同一运行内最多快速复验三次；稳定有效录满五分钟共用连续故障退避重置；合法FLV头部分前缀中断后轮换候选，安全拒绝的URL永不复用并继续尝试本轮其他安全候选，主备全部拒绝仍停止。
+  decision: docs/adr/ADR-125.md
+  evidence: [docs/adr/ADR-125.md, docs/development/M1-02/parity-recovery.md, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/archive_check.py, backend/tests/test_auto_capture.py, backend/tests/integration/test_auto_record.py]
+  checks: 提交d8d059b，基于含B站首开标题延后修复的91124d3。最终test_auto_capture与test_archive_check定向169项通过；后端非集成840项全部通过（839项沙箱内通过，唯一临时Unix套接字用例受控环境单跑通过）；临时PG17与真实FFmpeg集成scripts/test_m1_pipeline.sh 133项通过退出0；三份变更源码Ruff、格式与mypy通过。新增B站同运行预检恢复、首包半截后第二候选成功、主备302后只连新安全候选且全部拒绝停止，抖音既有矩阵继续通过。
+  deployment: 发布data/releases/parityfix125-jIx7hk。API以tailrecover121的旧快照增量加auth/poll_errors.py、recording/retry.py、recording/archive_check.py，实例96353e354fee→f725a8e6dc1f健康且重启0。与另一并行Collector发布短暂冲突期间确认在途直播、运行、租约均为0；清理未启动临时容器后仅创建Collector为bf48d1902b91，健康且重启0。最终七个常驻服务健康，DB/Worker/Scheduler/Web/授权出口实例未变。Collector live_poll摘要c22816252301…包含最终标题修复；bili_trial23b2dd09a417…、retry ee7eab11568d…、archive_check6b5f1fb7bff0…与发布目录一致；API三文件一致。
+  review: 最终保护门禁protected_nonexempt=0、exempt=0、total=0。恢复后抖音监控保持live_enabled=true，07:49:16.162成功轮询、07:49:21.162下一轮，5秒周期、OFFLINE/OFFLINE、无错误计数；日志只有一次离线探测固定分类。B站直播监控仍按用户单平台选择关闭。
+  next: 下一场自然直播继续核对B站同运行快速预检恢复、长时间稳定后的退避重置、首包中断/候选被拒后换线能否保住录像，以及同时待验的抖音官方房间独立发现与下播确认即时显示。未获真实新场验证前保持mock_only，M1-02仍in_progress。
+  rollback: 无数据库迁移或公开API/DTO变更；空闲门禁通过后恢复API旧快照tailrecover121-j1koklz4/api-src与Collector当前前置快照，保留全部运行、媒体、事件、重连计数与审计不回写。
+capture_start_handoff_119:
+  status: passed
+  scope: ADR-119，监控已核验抖音 reflow 响应在内存交接同场录制，录制侧仍执行当前租约与全部门禁；首份媒体前的瞬时网络/首包失败在同一运行快速复验，消除可避免的启动失败运行与状态闪退。
+  decision: docs/adr/ADR-119.md
+  evidence: [docs/adr/ADR-119.md, docs/development/M1-02/capture-start.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py]
+  incident: 真实新场 9703cc9d 于 22:31:52 发现，监控已经取得官方 reflow 媒体；录制重复请求 reflow 并回退，首轮 PRECHECK/NETWORK 无媒体结束，第二轮热重试后才持续录制，发现到首份媒体约 5 秒。
+  checks: 提交 c8aacc1、1743631；后端非集成全量 791 项、完整临时 PG17 129 项、自动录制矩阵 36 项通过；新增监控 reflow 内存交接与抖音同轮预检重试场景通过。Web 完整 Vitest 280 项、TypeScript、ESLint、Prettier 与生产构建通过。Ruff、格式与四个变更源文件 mypy 通过。
+  deployment: 发布目录 data/releases/capture119-a22g_r17。以 capture118 的 Collector 为基线仅替换 collection/rooms.py、collection/live_poll.py、recording/automatic.py 与 recording/bili_trial.py；部署前门禁 protected_nonexempt=0、exempt=0、total=0。Collector 实例 0144d45ce2ae→369690dde1ac，健康且重启次数 0；API 28d5230e851a、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。四个文件摘要与提交一致，无迁移。Web 静态入口原子更新为 SHA-256 d9ce797f1d72，新 JS 与入口实际返回 200，旧入口 e6af244bfadc 保留。
+  real_validation: 2026-12-19 22:58:19.267 自动发现申明辉抖音新场 38bfb067-51e8-4122-bd6f-220bad632910；22:58:19.785 创建唯一运行 1，相差 0.52 秒。运行直接进入 RECORDING，media_started=true、media_attempts=1，没有 douyin_reflow_failure、预检重试或 FAILED 运行。录制期间短暂凭据 UNKNOWN 于 22:59:40 自动恢复 VALID，同一运行未中断。23:03:40 以 STREAM_ENDED 正常封存 306296 毫秒、6 个 MKV、0 登记缺口，无换线、无 FFmpeg 错误；场次 23:05:50 CLOSED/OFFLINE。归档只读验收退出 0，6 片摘要、时间轴和音视频完整解码通过。
+  review: WebUI 直播阶段直接显示“直播中·录制中”，没有失败闪屏或累计自动重试；授权角标短暂未知后自动恢复已授权。下播确认期间显示等待下播确认·已停止，关闭后显示已结束和 00:05:06。归档回放入口 readyState=4，可从 0 播放并定位到 00:04:56。
+  next: 专项关闭；继续观察后续真实直播中半截 FLV 同进程换线样本，归 capture_continuity_118。
+  rollback: 无数据库迁移或公开 API 变更；空闲时恢复上一版 Collector 源码及 Web 入口 e6af244bfadc，原运行、媒体、缺口和审计不回写。
+reconnect_tail_121:
+  status: passed
+  scope: ADR-121，换线后的亚帧边界、已关闭完整TS尾段独立恢复、恢复尾片审计和重复输入DTS的仅派生回退。
+  decision: docs/adr/ADR-121.md
+  evidence: [docs/adr/ADR-121.md, docs/development/M1-02/reconnect-tail.md, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/recording/rolling.py, backend/src/finintel/recording/spool_recovery.py, backend/src/finintel/recording/reconcile.py, backend/src/finintel/recording/playback.py]
+  checks: 提交87e112e、58950db、41108c8、9c7322d、6ebd864；后端非集成全量800项、完整临时PG17 130项通过。真实24毫秒边界aligned=True；真实已关闭TS副本重封装为199,594毫秒独立尾片；真实运行追加第4片并保留原INTERRUPTED与审计。归档验收通过4片199516毫秒，回放索引含4视频段与17/31/30毫秒真实缺口。Web新增已恢复状态，21项定向组件、TypeScript、ESLint、Prettier与生产构建通过。
+  deployment: 发布目录 data/releases/tailrecover121-j1koklz4。Collector 369690dde1ac→dcae93966116，API最终96353e354fee，Web静态入口689f9e9061dd；门禁均为0且只更新目标服务，七个服务健康、重启次数0，无迁移。
+  review: 真实API详情返回CLOSED/RECOVERED/null，WebUI显示已结束·已恢复、00:03:19，原始运行仍保留INTERRUPTED/FAILURE及恢复审计。
+  rollback: 保留恢复文件、媒体登记与审计；空闲时可回退源码，但旧归档器不能识别recovered-tail名称。
+capture_continuity_118:
+  status: passed
+  scope: ADR-118，真实直播 FLV 容错输入、固定 FFmpeg 诊断、同进程上游换线与时间戳续接、真实 B 帧展示前跳、无媒体瞬时 reflow 热重试及等待重试状态投影。
+  decision: docs/adr/ADR-118.md
+  evidence: [docs/adr/ADR-118.md, docs/development/M1-02/capture-continuity.md, backend/src/finintel/recording/flv_continuity.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/supervisor.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/live_read.py]
+  incident: 真实场次 afe6834c-30a4-47e0-ab7e-3071ed012cfc 第 1～4 轮均取得媒体后异常结束，第 5 轮 PRECHECK/LEASE_STALE 后热重试停止；最终登记 184769 毫秒，存在 3 个断流缺口和首尾不可用区间。
+  checks: 提交 2a42063；后端非集成全量 790 项、完整临时 PG17 127 项、自动录制矩阵 34 项通过；真实 FFmpeg 与临时 PG17 验证首连接中途截断后同进程续接为同一 STOPPED 运行并保留前后媒体。Ruff、格式与六个变更源文件 mypy 通过。
+  deployment: 发布目录 data/releases/capture118-2w5qaycp。API 以 retry116 快照为基线仅替换 live_read.py；Collector 以 hotretry117 快照为基线仅替换 bili_trial.py、flv_continuity.py、packet_edges.py、retry.py 和 supervisor.py。部署前及每次服务重建前门禁均为 protected_nonexempt=0、exempt=0、total=0。API 实例 02ebc7b761a3→28d5230e851a，Collector 3df9090c402d→0144d45ce2ae，均健康且重启次数为 0；其它五个常驻服务未重建，七个服务健康，容器内六文件摘要与提交一致。无迁移。
+  review: 旧事故场次已 CLOSED/OFFLINE；发布后无活动运行或有效租约。申明辉抖音监控保持开启并处于 OFFLINE，下一次自然开播会直接进入新版本；未修改 B 站监控选择。
+  real_validation: 2026-12-19 22:31:52 自动发现申明辉抖音新场 9703cc9d-0684-456c-b5dc-2b4c7b2d61be。首轮因瞬时直连 transport/business 回退后 PRECHECK/NETWORK 失败、无媒体；热重试于 22:31:56 创建第 2 轮并持续至 22:38:33，以 STREAM_ENDED 正常封存，实录 394750 毫秒、7 个 MKV、66 个 TS、登记断流缺口 0、未触发同进程换线、无 FFmpeg 错误。场次于 22:40:44 CLOSED/OFFLINE。只读归档验收退出 0，7 片摘要、时间轴和音视频完整解码通过；WebUI 下播显示已结束和 00:06:34，回放可播放并定位至 00:06:19，媒体 readyState=4。
+  review_live: 本场实时录制期间 WebUI 顶部持续正确显示直播中和录制中，时长与租约更新。用户确认约 3 分钟处播放器回到开头是其主动操作，不是播放器缺陷。首次 reflow 瞬时回退仍带来约 5 秒发现到首份媒体的启动延迟，另由 capture_start_handoff_119 处理。
+  real_revalidation: 真实场次27372c83-e73c-45b4-8370-0e39d9259edf在开播后同进程换线一次，记录238毫秒真实跨度，同一FFmpeg、同一运行继续并进入滚动清单；自然结束边界的24毫秒清单重叠由ADR-121接纳、恢复已关闭尾段并完成4片归档。
+  next: 专项关闭；后续自然直播继续观察换线次数、真实时间跨度和恢复情况。
+  rollback: 无数据库迁移、公开 API/DTO 或 Web 结构变更；空闲时恢复上一版 API/Collector 源码，保留已登记运行、原始媒体、缺口与审计。
+hot_retry_117:
+  status: mock_only
+  scope: ADR-117，已发现直播的捕获任务在可恢复失败后保持存活，主动重新走正常 LIVE/租约/限流复核，按 1～30 秒上限指数退避立即续录，不再等普通 30 秒监控周期；已收到媒体完整保留，物理不可用期间不伪造连续。
+  decision: docs/adr/ADR-117.md
+  evidence: [docs/adr/ADR-117.md, docs/development/M1-02/hot-retry.md, backend/src/finintel/collection/live_poll.py, backend/tests/test_auto_capture.py]
+  checks: test_auto_capture 98 项、后端非集成 772 项及沙箱外 Unix 套接字 1 项、完整临时 PG17 126 项通过；Ruff、格式与 live_poll.py mypy 通过。
+  deployment: 提交 3745512，发布 data/releases/hotretry117-3745512.RRlxAw。门禁 protected_nonexempt=0、exempt=0，仅重建 Collector 为 3df9090c402d（21:51:50 健康），其余容器实例未变；live_poll.py SHA-256 67086c5136e70cbc133cf9d7c311c748cebc47ed4f6c860f2c39004e4b1de399，发布后活动场次、未结束运行和有效租约均为 0。
+  next: 用户重新开启监控并自然开播后，核对可恢复失败到同场再次录制的真实等待、断流缺口和最终封存。
+  rollback: 无迁移；空闲时恢复上一版 Collector 源码，保留已登记运行、媒体、缺口和审计。
+retry_state_candidate_117:
+  status: mock_only
+  scope: ADR-116，参照 DouyinLiveRecorder 的持续尝试与备选线路思路，把仍可自动恢复的临时失败投影为等待自动重试，抖音自动录制在同一次预检内轮换全部已核验 AVC FLV 候选；重试次数只留在说明，不再冒充录制状态后缀；归档核验默认识别会话实际平台。
+  decision: docs/adr/ADR-116.md
+  evidence: [docs/adr/ADR-116.md, docs/development/M1-02/retry-state.md, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/live_read.py, backend/src/finintel/recording/archive_check.py, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/sessionPresentation.ts]
+  incident: 真实抖音场次 9e109a77-b55b-4b09-8458-75f3fff04f3a 前两轮均因 PRECHECK/NETWORK 只尝试首候选而失败，界面两次闪成录制失败；第 3 轮自动恢复并完整录制 5 片 262459 毫秒。
+  checks: 自动录制临时 PG17 矩阵 33 项通过；完整临时 PG17 126 项通过；后端非集成 770 项通过，唯一 Unix 套接字权限用例在沙箱外单独通过；Web 单 Worker 全量 20 文件 279 项通过；全量 mypy 195 源文件、Ruff、格式、TypeScript、ESLint、Prettier、OpenAPI 生成检查和生产构建退出 0。
+  deployment: 提交 d3e5122，发布 data/releases/retry116-d3e5122.oG4Sai。部署前及最终门禁 protected_nonexempt=0、exempt=0；只重建 API 与 Collector，无迁移。API bd9b09991284→02ebc7b761a3（21:43:29 健康）、Collector 3b56440b5a57→3a175a389360（21:43:21 健康），容器内 live_read.py、archive_check.py、bili_trial.py 摘要与提交一致；DB、Worker、Scheduler、授权出口和 Web 容器实例未变，七个常驻服务健康。Web 新入口 SHA-256 e6af244bfadc9b332db7e8f3401d8b61f18662762f63ff651307a4e619b112c7，8080 实际响应一致。
+  review: 21:26 删除前归档显式平台核验本场 1 次封存 5 片 262459 毫秒通过；发布后通用归档已自动识别抖音并进入回放索引。21:44:04、21:44:07 审计记录出现 local/delete_live_record，Scheduler 清除两场录像，21:44:31 有 local/creator.live_platform 更新；这些写操作不是本轮命令发出，且与本轮只读归档核验重叠，原媒体已按删除流程移除。当前申明辉 B 站与抖音 live_enabled 均为 false、活动场次 0，不修改用户监控选择。
+  next: 用户重新开启监控并自然开播后，真实核对首候选临时失败时同轮切线、等待自动重试展示和正常录制；不再使用已删除场次做媒体审计。
+  rollback: 无数据库迁移；空闲时恢复 API、Collector 与 Web 发布前快照，保留原始运行、失败、已删除对象、媒体与审计记录。
+direct_cookie_candidate_107:
+  status: in_progress
+  scope: ADR-107，修复抖音直连因单个空名称 Cookie 触发 reason=state 的序列化问题，并让自动录制在同一运行内轮换同次授权响应的全部已核验 AVC FLV 候选；受信跳转仅安全规范化单个 DNS 根点并细化脱敏诊断，不放宽域名、路径、端口或证书门禁。
+  decision: docs/adr/ADR-107.md
+  evidence: [docs/adr/ADR-107.md, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/auth/bili_media.py, backend/src/finintel/recording/douyin.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_douyin_direct.py, backend/tests/test_auto_capture.py, backend/tests/test_bili_trial.py, backend/tests/integration/test_auto_record.py]
+  review: 真实申明辉抖音场次中，正常授权状态含 61 个 Cookie，其中 1 个空名称无关 Cookie使 status/reflow/enter 全部回退 reason=state；回退路径随后进入媒体请求并在出口以 REDIRECT_REJECTED / HOST_LABEL 结束。未输出任何 Cookie 名称、值、域名或密钥。
+  checks: backend/.venv/bin/pytest -q backend/tests --ignore=backend/tests/integration 通过 737 项；bash scripts/test_m1_pipeline.sh 临时 PG17 集成通过 124 项，其中包括抖音首候选 302 被拒后同运行使用第二已核验候选成功录制，以及所有候选失败仍按 REDIRECT_REJECTED 停止；定向 Ruff、格式及 mypy 通过。
+  deployment: 2026-12-19 19:27 发布 data/releases/direct107-jDf5wZ。授权出口以 direct102-Vz2LL9/auth-egress-src 为基线仅叠加 bili_media.py，实例由 2216bcf441dc 更新为 152a7b45de25；Collector 以 direct102-Vz2LL9/collector-src 为基线叠加 douyin_direct.py、bili_media.py、recording/douyin.py 和 recording/bili_trial.py，实例由 9d9695f00b2c 更新为 213df1106729。API、DB、Scheduler、Web、Worker 五个常驻实例未变，七个常驻服务健康，Collector 授权通道 ready；无数据库迁移或公开 API 变更。
+  gate: 发布前及出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
+  deployment_review: 新 Collector 对真实授权状态做只读脱敏检查得到 direct_state=ok、60 个安全 Cookie 对；部署后自然监控轮询于 19:27:12 成功返回 OFFLINE，未出现 fallback reason=state 警告。未主动触发真实平台请求。
+  next: 已部署，待下一场自然抖音直播只读验证 status/reflow/enter 真实直连接受、单候选被拒后的同运行切换、持续长时录制、自然关场和归档回放。
+  rollback: 无数据库或公开 API 变更；空闲时恢复当前 direct102-Vz2LL9 的 auth-egress-src 与 collector-src 并仅重建对应服务，保留授权状态、原始媒体、运行和缺口。
+trusted_douyin_host_labels_108:
+  status: in_progress
+  scope: ADR-108，对照 DouyinLiveRecorder 取消受信抖音 CDN 跳转的 DNS 标签字符、首尾连字符、长度和 TLD 格式限制；交给系统 DNS、证书主机名和实际对端校验。B 站、首次试录及非受信候选保持原规则。
+  decision: docs/adr/ADR-108.md
+  evidence: [docs/adr/ADR-108.md, docs/development/M1-02/trusted-host.md, backend/src/finintel/auth/bili_media.py, backend/tests/test_auto_capture.py, backend/tests/test_bili_trial.py]
+  checks: 后端非集成全量 744 项通过；定向 test_auto_capture.py 与 test_bili_trial.py 162 项通过；mypy src 195 个源文件通过；Ruff 与格式检查通过。新增回归覆盖下划线、首尾连字符、超长标签、空标签和非字母 TLD 进入 DNS 校验，同时非公网解析仍在连接前拒绝。
+  deployment: 2026-12-19 19:34 发布 data/releases/direct108-8O2Eqa。以 direct107-jDf5wZ 为基线，Collector 与媒体出口分别只替换同一 bili_media.py；实例分别由 213df1106729 更新为 3e8fe25fffd2、由 152a7b45de25 更新为 a130fa83cc92。两个容器文件摘要一致，七个常驻服务健康，Collector 授权通道 ready；API、DB、Scheduler、Web、Worker 实例未变，无迁移。
+  gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
+  next: 已部署，由下一场自然抖音直播复核原 HOST_LABEL 目标能否通过 DNS/TLS 并进入媒体管道；真实通过前不关闭本项。
+  rollback: 无数据库或公开 API 变更；业务空闲时恢复 direct107-jDf5wZ/{auth-egress,collector}-src 并仅重建对应服务，保留凭证、运行、缺口和媒体。
+trusted_bilibili_host_labels_109:
+  status: in_progress
+  scope: ADR-109，与 ADR-108 对齐，取消常态 B 站受信官方候选和跳转的 DNS 标签格式限制；交给系统解析、TLS 证书和实际对端校验，首次试录及连接安全边界保持。
+  decision: docs/adr/ADR-109.md
+  evidence: [docs/adr/ADR-109.md, docs/development/M1-02/trusted-host.md, backend/src/finintel/auth/bili_media.py, backend/tests/test_bili_trial.py]
+  checks: test_auto_capture.py、test_bili_trial.py、test_bili_sources.py 定向 191 项通过；mypy 对 bili_media.py 通过；Ruff 与格式检查通过。新增回归验证受信 B 站标签进入 DNS 公网地址校验，同时保留 IP、非 443 端口与非公网解析拒绝。
+  deployment: 2026-12-19 19:55 发布 data/releases/direct109-t1AqVv。以 direct108-8O2Eqa 为基线，Collector 与媒体出口分别只替换同一 bili_media.py；实例分别由 3e8fe25fffd2 更新为 99644d145462、由 a130fa83cc92 更新为 5e1342c5783d。两个容器摘要一致，七个常驻服务健康，Collector 授权通道 ready；API、DB、Scheduler、Web、Worker 实例未变，无迁移。
+  gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
+  next: 已部署，由下一场自然 B 站直播复核官方候选、302 跳转和实际录制；真实通过前不关闭本项。
+  rollback: 无数据库或公开 API 变更；业务空闲时恢复 direct108-8O2Eqa/{auth-egress,collector}-src 并仅重建对应服务，保留凭证、运行、缺口和媒体。
+mkv_audio_missing_duration_110:
+  status: in_progress
+  scope: ADR-110，自然结束最终核验允许 MKV 音频缺省 duration_time 在相邻 PTS 间隔与同轨帧节奏中位数相差不超过 5 毫秒时保守推导；TS、错序、损坏、重放和证据不足继续拒绝。
+  decision: docs/adr/ADR-110.md
+  evidence: [docs/adr/ADR-110.md, docs/development/M1-02/audio-boundary.md, backend/src/finintel/recording/packet_edges.py, backend/tests/test_recording_prefix.py]
+  review: 真实运行 c49dd434-0737-4b36-b099-5233062edb9d 最终封存失败根因是 video-000000.mkv 首个 AAC 包缺少 duration_time；不是最后短尾片。同一边界 TS 和最后 MKV 均通过。
+  checks: 修复后真实视频 0→1 边界 aligned=True，只读 _sealed 识别 7 个 MKV 和 61 个 TS，均为 62108～428311 毫秒；后端非集成全量 753 项通过，195 个源文件 mypy、Ruff 与格式检查通过。
+  deployment: 2026-12-19 19:56 发布 data/releases/endfix110-JvyyaP。Collector 由 99644d145462 更新为 1e437d4aa68f，七个常驻服务健康，Collector 授权通道 ready；无迁移。
+  gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
+  next: 已部署，由下一场自然抖音直播验证自然结束时直接生成最终 manifest 并进入 STOPPED/STREAM_ENDED；此前不补写历史运行。
+  rollback: 无数据库迁移；空闲时恢复 direct109-t1AqVv/collector-src 并仅重建 Collector，原始 MKV、TS、滚动清单和已登记首段不变。
+douyin_reflow_fixed_params_111:
+  status: in_progress
+  scope: ADR-111，给抖音直连 reflow 固定只读请求补充参考实现使用的 verifyFp 与 version_code=99.99.99，并仅在私有出口该端点白名单中允许这两个固定键。
+  decision: docs/adr/ADR-111.md
+  evidence: [docs/adr/ADR-111.md, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/auth/gateway.py, backend/tests/test_douyin_direct.py, backend/tests/test_auth_gateway.py, docs/development/M1-02/direct-transport.md]
+  checks: 直连、网关与录制定向 97 项通过；后端非集成全量 753 项通过；195 个源文件 mypy、Ruff 与格式检查通过。真实申明辉场次中 reflow 以 reason=business 回退，status/enter 未报同类业务回退。
+  deployment: 2026-12-19 19:56 发布 data/releases/endfix110-JvyyaP。媒体出口由 5e1342c5783d 更新为 f20fb7c03ec3，Collector 由 99644d145462 更新为 1e437d4aa68f；两份 gateway.py 与 douyin_direct.py 摘要核验通过，七个常驻服务健康，Collector 授权通道 ready。
+  gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
+  next: 已部署，下一场自然开播确认 reflow 直连成功且不再出现 reason=business；失败时仍回退官方授权页。
+  rollback: 无数据库或公开 API 变更；空闲时恢复 direct109-t1AqVv/{auth-egress,collector}-src 并仅重建 Collector 与媒体出口。
+initial_wait_reflow_112:
+  status: passed
+  scope: ADR-112，修复首次抖音直连 reflow 瞬时业务拒绝和首次无媒体预检自动重试被错误登记为首录前录制暂停；历史场次只读兼容，真实中断与录像后暂停保持原语义。
+  decision: docs/adr/ADR-112.md
+  evidence: [docs/adr/ADR-112.md, docs/development/M1-02/initial-wait.md, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/lease.py, backend/src/finintel/recording/playback.py, apps/web/src/pages/live/playbackTime.ts, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/PlaybackRail.tsx, apps/web/src/pages/live/InlineGaps.tsx, openapi.yaml]
+  checks: 提交 d5cc6fe。后端非集成 754 项，另有 1 项 Unix 套接字用例在沙箱外单独通过；Web 全量 278 项；临时 PG17 自动进入恢复 6 项；Ruff、格式、mypy 195 文件、TypeScript、ESLint、Prettier、构建、OpenAPI 与生成契约通过。真实场次 8aa447e6-98e1-4157-8f78-f2535b4138e4 的新 API 返回 playback_origin_ms=31382；真实 Chrome 回放从 00:00:00 开始、无录制暂停标记、总长 00:07:22，开头与尾部播放无错误并自然结束。
+  deployment: 2026-12-19 发布 data/releases/startwait112-5nefZt。门禁在发布前、API 重建前和 Collector 重建前均为 protected_nonexempt=0,exempt=0,total=0。API f976b8bf1734→bd9b09991284，Collector 1e437d4aa68f→3d3d33f29ed4；其余五个业务实例未变，七个服务健康。Web 入口 4eec5f9d67948283400b9ce7a7ccd5c7d94613f4b55b9c6df303f361cdce462e 与 8080 实际响应一致。无迁移。
+  next: 专项关闭；首次 reflow 业务拒绝的单次 2 秒重试和未来首录从零开始由下一场自然抖音直播继续只读观察，不重复修改已完成项。
+  rollback: 无数据库迁移；空闲时恢复 retry-unlimited-888305f/api-src 与 endfix110-JvyyaP/collector-src，仅重建 API 与 Collector，并恢复旧 Web 入口，保留历史缺口、录像、运行与归档时间。
+reflow_media_first_113:
+  status: in_progress
+  scope: ADR-113，监控确认 LIVE 后优先使用同一授权和完整身份门禁通过的官方 reflow 房间媒体，避免 web/enter 状态传播滞后造成开录前丢录；enter 保留为未就绪或无可用候选时的回退。
+  decision: docs/adr/ADR-113.md
+  evidence: [docs/adr/ADR-113.md, docs/development/M1-02/reflow-media.md, backend/src/finintel/recording/douyin.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/entrypoints/auth_collector.py, backend/tests/test_auto_capture.py, backend/tests/integration/test_auto_record.py]
+  incident: 真实场次 9f12ce47-74aa-4f72-afce-9d29ecbfb96d 于 20:46:09 确认 LIVE 且 reflow 已核验本场；自动录制丢弃其媒体并等待 web/enter，前三轮均 ENTER_NOT_LIVE，20:47:42 第四轮才进入录制，丢失约 93 秒开头。
+  checks: 后端非集成全量 756 项通过；取流单测 96 项通过；临时 PG17 的 reflow 直接开录与 enter 回退 2 项通过；Ruff、全量格式、5 个变更源文件 mypy 与差异检查通过。原抖音恢复矩阵 17 项中 14 项通过；3 项首次媒体失败的缺口断言在未修改基线 11a7e13 快照同样失败，未计作本次通过。
+  deployment: 提交 488fc2b，发布 data/releases/reflow113-oz6y98/collector-src。自然下播且门禁确认无在录运行、有效租约或活动监控后只重建 Collector，实例 3d3d33f29ed4→a7a2954b04ed；其他六个常驻业务实例未变，七个服务健康，/healthz 为 ok，无数据库迁移。
+  gate: 最终仅有申明辉抖音 web_rid=15600057606、场次 9f12ce47-74aa-4f72-afce-9d29ecbfb96d 的 SUSPECT_END/OFFLINE 豁免会话；无活动录制运行、有效租约或 LIVE/UNKNOWN 监控。
+  next: 已部署；下一场自然抖音直播核对首次真实媒体时间、reflow 成功时是否跳过 enter、明确未就绪时是否回退 enter，以及自然下播后的最终归档。
+  limitation: 同一旧场次第 4 轮在部署前于 20:54:24 以 SpoolTimelineError 结束；其完整末片已由 ADR-114 恢复为第 7 片，最终 7 片 384570 毫秒，开头的 93 秒仍无法从本地恢复。
+  rollback: 无数据库或公开 API 变更；空闲时恢复上一版 Collector 源码即可，保留凭证、原始媒体、运行和固定诊断分类。
+complete_tail_recovery_114:
+  status: passed
+  scope: ADR-114，真实连续录制因 SpoolTimelineError 中断后，只追加原始 CSV 已关闭且完整 MKV 通过摘要、包时间、相邻边界和双轨解码门禁的末片；不修改源 TS、原视频或最终封存摘要，不把失败运行伪装为自然成功。
+  decision: docs/adr/ADR-114.md
+  evidence: [docs/adr/ADR-114.md, docs/development/M1-02/complete-tail.md, backend/src/finintel/recording/reconcile.py, backend/src/finintel/recording/tail.py, backend/tests/test_recording_prefix.py]
+  incident: 运行 147e7d89-5625-4e7b-86f6-be1125b7bd42 滚动提交 6 片至 362123 毫秒，完整 video-000006.mkv 为 362123～384570 毫秒且 FFmpeg 双轨完整解码；源 TS 最后一小片包数不足，继续保留为不可核验源证据。
+  checks: 取流前后缀与归档定向 72 项通过；后端非集成全量 757 项通过；真实末片只读核验返回 7 片并完整双轨解码；Ruff、全量格式、mypy、差异检查及最终真实场次只读归档退出 0。
+  result: 运行由 6 片 362123 毫秒恢复为 7 片 384570 毫秒；播放索引连续到 384570；保留原 INTERRUPTED 与原下播事件 362123，追加更正事件 384570 和 recording.video_tail_recovery 审计。
+  deployment: 提交 096a1a0、d84cd3d，发布 data/releases/completetail114b-1enTm1/collector-src。门禁四项均为 0 后只重建 Collector，最终实例 520036a1f7ea 健康；其他六个常驻业务实例未变，七个服务健康。
+  next: 专项关闭；下一场自然抖音直播继续验证 ADR-113 的首次媒体时间以及自然结束完整封存。
+  rollback: 无数据库迁移；回退代码保留已核验追加媒体与审计，原始 CSV、TS、MKV 和失败运行事实不回写。
+natural_boundary_115:
+  status: in_progress
+  scope: ADR-115，常态连续录制的已验证 2～5 毫秒相邻重叠与试录共用边界核验；录像真实正向缺口保留；自然结束时仅省略最后一片无法独立核验的极小 TS，完整 MKV 摘要和双轨解码门禁不变。
+  decision: docs/adr/ADR-115.md
+  evidence: [docs/adr/ADR-115.md, docs/development/M1-02/natural-boundary.md, backend/src/finintel/recording/rolling.py, backend/src/finintel/recording/supervisor.py, backend/tests/test_recording_prefix.py]
+  incident: 运行 147e7d89-5625-4e7b-86f6-be1125b7bd42 的第 61 片 TS 与上一片重叠 3 毫秒，实际包边界核验通过，但常态自动录制未调用该核验而触发 SpoolTimelineError；自然结束所得完整 MKV 共 7 片到 384570 毫秒，最后 TS 仅 61288 字节、包数不足。
+  checks: 定向 test_recording_prefix.py 54 项通过；后端离线 765 项通过，唯一 Unix 套接字受沙箱限制的既有测试在沙箱外单独通过；Ruff、格式、mypy 通过。事故真实目录调用生产 _prepare_manifest 得到 7 个 MKV、64 个 TS、71 个清单段、384570 毫秒和 0 缺口，原始第 65 个 TS 保留。临时 PG17 原始运行 121 通过、5 个既有缺口断言失败；五个失败已用干净 096a1a0 或既有记录确认非本次回归，过滤后全链路 119 项通过。
+  deployment: 提交 58eccec，发布 data/releases/naturalboundary115-wm14qJ/collector-src，两个变更文件与提交 blob 摘要一致。发布前门禁及最终门禁均为 protected_sessions=0、protected_monitors=0、protected_runs=0、protected_leases=0，豁免也均为 0；只重建 Collector，实例 520036a1f7ea→3b56440b5a57，其他六个常驻业务实例未变，七个服务健康且 /healthz 为 ok。新容器内对真实事故目录执行同一生产封存函数得到 7 个 MKV、64 个 TS、71 个清单段、384570 毫秒、0 缺口，原始末端 TS 保留。
+  next: 下一场长时间自然抖音录制验证跨过真实重叠点、自然下播后直接 STOPPED/STREAM_ENDED、无需事后补登，并完整双轨解码和回放；当前不把离线真实文件通过写成新一场实播验收。
+  rollback: 无数据库迁移、无公开 API/DTO 变化；空闲恢复 data/releases/completetail114b-1enTm1/collector-src 并只重建 Collector，保留原始 CSV、TS、MKV、已恢复媒体与审计，不回写历史运行事实。
+retry_count_wording:
+  status: passed
+  scope: 将录制链路累计尝试的统一文案由“自动重连”改为“累计自动重试”，并说明包含启动预检和录制中断后的自动尝试；真实 RECONNECT_WAIT 状态仍显示“等待重连”。仅改 WebUI 文案，不改变采集、重试次数或恢复规则。
+  evidence: [apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
+  checks: apps/web 定向 RecordingNotice.test.tsx 与 LivePage.test.tsx 57 项通过；pnpm typecheck、变更文件 ESLint 与 Prettier、生产构建通过。已登录 Chrome 打开真实失败场次，实际显示“录制或封存失败，累计自动重试 2 次，包含启动预检和录制中断后的自动尝试”。
+  deployment: 2026-12-19 发布 data/releases/retrycopy-nxBJVi，构建入口 SHA-256 98f5c1d05535957421641ce91843926e02e74517005bc67d6aac3df5e8236d8a。8080 实际返回入口与新构建逐字节一致，新主 JS 与 CSS 均返回 200；Web 容器 dbb68e1e0009 未重建，旧入口与旧静态资源保留。
+  rollback: 恢复发布目录 previous-index.html 为 apps/web/dist/index.html 即可；保留旧静态资源，无数据库或 API 变化。
+unlimited_live_reconnect:
+  status: mock_only
+  scope: >-
+    2026-12-19 用户明确取消自动重连次数限制：只要平台仍新鲜确认本场 LIVE、授权与目标有效、
+    没有手动停录或明确下播，录制临时中断后继续封存可信前缀并重试，不再受三次、运行代次、
+    五分钟等待窗口或出口每场连接次数限制。权限拒绝、需重新扫码的明确失效、身份或绑定变化、
+    离线、格式错误、存储不足和手停仍停止。续录次数保留为审计计数，界面不再显示 /3。
+  decision: docs/adr/ADR-106.md
+  evidence:
+    - backend/src/finintel/recording/retry.py
+    - backend/src/finintel/recording/bili_trial.py
+    - backend/src/finintel/recording/archive_check.py
+    - backend/src/finintel/auth/bili_media.py
+    - backend/src/finintel/live_read.py
+    - apps/web/src/pages/live/RecordingNotice.tsx
+    - backend/tests/test_auto_capture.py
+    - backend/tests/test_archive_check.py
+    - backend/tests/integration/test_bili_start.py
+    - backend/tests/integration/test_auto_record.py
+    - openapi.yaml
+  checks: >-
+    Web 全量 Vitest 20 文件 275 项通过，RecordingNotice 18 项、TypeScript、ESLint、Prettier、
+    OpenAPI 生成一致性和生产构建通过。OpenAPI 官方校验、后端定向及运行时契约 171 项通过，
+    Ruff、格式与 mypy 通过。出口 Unix 套接字回归 61 项通过。
+    一次性临时 PG17 的 30 项自动录制恢复矩阵通过；B 站 direct_continuous 五场景通过，
+    临时中断持续创建 attempt 0～6 共 7 个运行，出口实际连接 7 次；旧上限后的继续录制、
+    临时状态过期后恢复、最终弃流后仍可重试均通过，明确离线、权限拒绝和凭证变化仍停止。
+    严格归档核验接受超过三次和两小时真实间隔，拒绝次数跳变、非整数、手停和永久失效。
+  deployment: >-
+    提交 888305f。发布目录 retry-unlimited-888305f：API、Collector 源码按各自现有快照仅覆盖
+    本提交模块；Collector 的旧归档核验快照仅应用移除次数与窗口限制的等价增量，未夹带其他修改。
+    部署前检查无活动场次、未结束录制或有效租约；仅重建 API 与 Collector，新 ID 分别
+    f976b8bf1734 与 5ec6446283d6，均健康；其余五个容器 ID、启动时间、重启次数不变且健康。
+    静态 Web 新入口 SHA-256 13923c7873b2，本机实际服务入口逐字节一致，主 JS、LivePage、HLS、
+    CSS 均返回 200；API health 返回 ok:m102_0002。无数据库迁移，无一次性人工开关。
+  rollback: >-
+    恢复上一版 API、Collector 与 Web 入口即可；原录像、缺口、尝试计数和历史运行不回写。
+    新入口失败可原子恢复 previous-index.html，旧静态资源保留。
+live_delete_media:
+  status: passed
+  scope: 删除已结束直播记录时，同时释放本场录像制品并由 Scheduler 清理对应录播文件。确认框明确告知文件永久删除；逐字稿、时间轴、任务历史、业务记录和审计保留。有效租约、在录或封存、未结束任务、固定媒体、有效 hold 和隔离媒体阻止删除；共享 Blob 有其他引用时保留文件。
+  evidence: [docs/adr/ADR-098.md, backend/src/finintel/live_media_cleanup.py, backend/src/finintel/history.py, backend/src/finintel/runtime/scheduler.py, backend/tests/integration/test_live_delete_media.py, apps/web/src/components/DeleteRecord.tsx, compose.yaml, openapi.yaml]
+  checks: 提交 1fddbf8；后端全量非集成 679 项通过、169 项集成按标记排除；前端全量 264 项通过；临时 PG17 定向 8 项通过，覆盖隐藏与释放同事务、整场目录删除、共享 Blob 保留、固定媒体阻止、删除失败重试、旧隐藏标记不追溯及重连新 Run 不被旧标记删除。Ruff 全量检查与格式通过，修改的 5 个 Python 文件 mypy strict 通过；TypeScript、ESLint、Prettier、生产构建、OpenAPI、生成契约和隔离 Compose 配置检查通过。全量 mypy 在无关的 tests/test_search_filters.py:22 有 2 项既有类型错误，未修改该文件。
+  deployment: 15:39:31～15:40:09 从 live-delete-1fddbf8 发布 API、Scheduler 与 Web；API/Web 仍只读挂载媒体，Scheduler 新增 /data/media 读写挂载。七个常驻业务服务全部健康；数据库仍为 20 个 ready 与 189 个 deleted Blob，三个保留录制目录 311 MB 未改，无活动运行或有效租约。Web 容器入口 SHA-256 与本地新构建一致，另五个服务未重建。
+  review: 临时 PG17 与真实临时文件系统验证了正常删除及故障重试；运行发布后只做只读核验、模块加载和挂载检查，没有为了验收删除用户要求保留的两场真实录像。旧版纯隐藏标记不追溯清理，删除时固定 Run 清单避免影响后续重连产生的新录像。
+  rollback: 无数据库迁移。空闲时恢复 API/Scheduler 源码到 archivefix-eqLSW5/api-src 与 persistence-jVum5h/workers，Web 恢复 finintel-web:linux-arm64；尚未完成的 deleting Blob 应先由新 Scheduler 清理。记录隐藏与审计可保留。
+offline_monitor_filter:
+  status: mock_only
+  scope: 直播监控状态筛选补齐「未开播」，对应已有 OFFLINE 状态，与全部、直播中、状态未知并列。无匹配账号时显示对应空状态，切换筛选保留直播记录的独立筛选逻辑。
+  evidence: [apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_overview.py, docs/design/ui-ux.md]
+  checks: 定向 Vitest 2 项通过，pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。独立 Chrome 沙箱在 320、390、768、1440 像素下验证四个筛选项、仅显示未开播账号、窄屏无横向溢出及总览各场景，8 个场景通过。
+  deployment: 随 M0-05 web_playback_release 发布，本机 8080 入口已核验。
+  rollback: 仅 Web 筛选项及空状态，无 API、数据库迁移或录制逻辑调整。
+identity_recovery_095:
+  status: passed
+  scope: 双平台自动身份复核、共享冷却、WebUI 手动检查与已启用身份异常监听恢复。
+  evidence: [docs/adr/ADR-095.md, docs/development/M1-02/acceptance.md, backend/tests/test_identity_recovery.py, backend/tests/integration/test_collector_credentials.py, apps/web/src/components/AuthorizationActions.test.tsx]
+  checks: 后端非集成 648 项通过；原 Unix socket 沙箱受限用例独立复跑 1 项通过。临时 PG17 授权和监听集成 10 项通过。前端授权与应用专项 37 项通过，类型与生成契约检查通过。
+  deployment: 2026-12-19 12:52:26～12:53:13 API、Collector 与 Web 发布到 identity095-wLME0f，七个常驻服务健康，发布前后媒体登记计数一致，无迁移。
+  review: 13:03:58 两路抖音仍因 SESSION_UNKNOWN 处于 ERROR；13:04:13 原凭证自动复核回到 VALID，两路随后恢复 OFFLINE 且失败计数清零。截至 13:06:38 三条已启用监控均 OFFLINE，B 站及两路抖音最近成功为 13:06:26、13:06:35、13:06:11，无活动场次、在录运行或有效租约。线上入口和脚本包含重新检查连接及 recheck 接口。
+  rollback: 无迁移，回退 API、Collector 源码及 Web 构建快照。
+identity_response_retry_095:
+  status: passed
+  scope: 修复抖音官方身份页偶发漏发 profile/self 或页面观察短暂失效时被误记为未知的问题；复用原有两次只读预算，在单次自动复核内重试一次并保留固定脱敏分类。
+  evidence: [backend/src/finintel/auth/browser.py, backend/src/finintel/auth/douyin_scan.py, backend/src/finintel/auth/douyin_session.py, backend/src/finintel/auth/platform_sessions.py, backend/tests/test_douyin_identity.py, docs/development/M1-02/acceptance.md]
+  checks: 最终提交 658 项后端非集成测试通过；定向 Ruff、格式与 mypy 5 个文件通过；bash scripts/test_m101_db.sh 临时 PG17 与合成凭证授权集成 10 项通过，升降级、Alembic check 和角色权限验证通过。
+  deployment: 提交 a91a2fa、75ee03d；13:59:48 仅重建 Collector 并使用 identity096-final-hULbY7/collector-src，其余六个容器实例编号未变，七个常驻服务健康，Collector 角色与授权通道健康检查 ready，无数据库迁移。
+  review: 最终快照 13:59:59 首次复核 VALID；14:01:16 真实命中 reason=no_response 并在 14:01:23 同轮复核成功，未写 UNKNOWN。此前等价隔离运行 13:45～13:59 处理 13:46:39、13:52:06、13:56:58 三次漏响应，期间凭据持续 VALID、两路监控未再因 SESSION_UNKNOWN 中断；长时稳定性和平台主动验证仍未宣称通过。
+  rollback: 无数据或迁移影响；业务空闲时把 Collector 源码挂载恢复为 identity095-wLME0f/collector-src 并重建容器。
+identity_response_retry_bilibili:
+  status: passed
+  scope: 核对并修复 B 站官方 nav 一次导航、传输或解析失败就直接把凭据写成 UNKNOWN 的同类窗口；B 站在一次自动复核内最多执行两次只读身份检查，明确失效、限频和本人验证不重试，第二次仍未知才进入共享冷却。
+  evidence: [backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/auth/browser.py, backend/tests/test_identity_recovery.py, docs/development/M1-02/acceptance.md]
+  checks: 最终 HEAD 后端非集成 662 项通过；定向 Ruff、格式与 mypy 6 个文件通过；bash scripts/test_m101_db.sh 临时 PG17 授权集成 10 项通过，升降级、Alembic check 和角色权限验证通过。
+  deployment: 提交 536b1ee、9b5ba44；14:04:49 仅重建 Collector 并使用 identity097-final-XJ7zYm/collector-src，其余六个容器实例编号未变，七个常驻服务健康，无数据库迁移。
+  review: B 站 14:04:51、14:06:11、14:07:13、14:08:15 自动复核均为 VALID，三路监控 OFFLINE、错误计数 0；本次短观察未真实命中 B 站瞬时未知。历史日志已出现同类 platform=bilibili outcome=unknown，修复后的重试路径由离线及临时 PG17 测试覆盖，持续稳定性仍随 M1-02 观察。
+  rollback: 无数据或迁移影响；业务空闲时把 Collector 源码挂载恢复为 identity096-final-hULbY7/collector-src 并重建容器。
+douyin_redirect_diagnostic:
+  status: in_progress
+  scope: 抖音真实 302 路径拒绝的脱敏细分诊断；只补固定原因码和回归，不放宽安全允许范围。
+  evidence: [backend/src/finintel/auth/bili_media.py, backend/tests/test_auto_capture.py, docs/development/M1-02/acceptance.md]
+  checks: 提交 af36847；pytest test_auto_capture.py 与 test_bili_trial.py 共 139 项通过；目标文件 Ruff、格式和 mypy 通过。
+  deployment: 14:32:25 出口切换至 pathdiag-y7chFG/auth-egress-src，仅替换 bili_media.py 的脱敏分类；Collector 14:32:31 健康，七个常驻服务健康。一次性复核目标更新为第三轮失败运行，未取得新的 LIVE，未使用第四次取流；参数已撤下。
+  review: 真实场次共 3 次预检失败，其中 2 次 REDIRECT_REJECTED、1 次 ENTER_NOT_SENT，无媒体或有效租约；旧日志只能确认 PATH_OTHER，新分类尚未命中真实响应。观察器等待场次终态并保留 manual_review=true 证据。
+  next: 下一场抖音自然开播取得具体脱敏路径类别；确认属于普通安全非保留字符后再以 ADR 和测试决定是否调整路径规则，不盲重试。
+  rollback: 无数据库或媒体变化；业务空闲时将 auth-egress 源码挂载恢复为 cdn091-LdfyWV/auth-egress-src 并重建出口。
+recording_duration_actual_096:
+  status: passed
+  scope: 修复 B 帧边界正常节奏误触发 SpoolTimelineError、恢复后顶部已录时长未包含实际中断跨度、后台返回后落后服务端确认值，以及归档验收器不识别封存后尾部失败重试的问题。
+  evidence: [docs/adr/ADR-096.md, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/live_read.py, backend/src/finintel/recording/archive_check.py, apps/web/src/pages/live/SessionInfo.tsx, backend/tests/test_recording_prefix.py, backend/tests/test_recording_read.py, backend/tests/test_archive_check.py, apps/web/src/pages/live/RecordingNotice.test.tsx]
+  checks: 提交 6cbeb42；后端全量离线 679 项、前端完整 264 项、临时 PG17 时长投影 1 项通过；Ruff、格式、mypy、TypeScript、ESLint、Prettier、生成契约与 OpenAPI 校验通过。真实样本为 CSV 重叠 5 ms、展示间隔 50 ms、末帧时长 55.556 ms，修复后 aligned=True 且 spool_bounds=(312129,318120)。归档修复后对真实结束场次只读验收通过 2 次封存、12 片、692577 ms 和恢复区间 300135～363640 ms。
+  deployment: 15:27～15:28 从 finalfix-Y0i2WM 发布 API、Collector 与 Web；15:31:41 又从 archivefix-eqLSW5/api-src 仅重建 API，加载提交 ce2879b 的归档验收修复，其他六个容器实例未变，七服务健康，无迁移。
+  review: 已关场真实数据为真实媒体 692577 毫秒、场次跨度 756088 毫秒；新详情与总览显示“已录 00:12:36”，回放点击后位置从 444136 前进到 446137 毫秒，媒体无错误。使用部署快照复验得到 ARCHIVE_DECODED、2 次封存、12 片、覆盖率 91.6001%、自动衔接 6 毫秒和断流恢复区间 300135～363640 毫秒。后续新场 run2 又连续录制 378.513 秒并自然封存，真实媒体 600714 毫秒、场次跨度 857511 毫秒、覆盖率 70.0532%，新详情显示“已录时长 00:14:17”且回放无错误。
+  next: 专项已关闭；后续自然直播继续观察偶发身份复核和长期稳定性，不重复建设已完成项。
+  rollback: 空闲时恢复 API 源码 webopt-ed29230-SowF7Q/api-src、Collector 源码 identity097-final-XJ7zYm/collector-src 和旧 Web 构建，保留所有原始 CSV、媒体、缺口与历史登记。
+mkv_b_frame_tail_finalize:
+  status: in_progress
+  scope: 修复 H.264 带 B 帧 MKV 最终封存边界误判，避免自然下播的完整末片因展示顺序重排和 Matroska 缺失前缀 DTS 被记为 SpoolTimelineError。
+  evidence: [backend/src/finintel/recording/packet_edges.py, backend/tests/test_recording_prefix.py, docs/adr/ADR-096.md, docs/development/M1-02/acceptance.md]
+  checks: 提交 2a65cd8、df05ddc；录制相关 67 项、归档定向 28 项通过，Ruff、mypy 通过。真实尾片 video-000005.mkv 的 615 个视频包重排后首展示 PTS 301845、末 PTS 335945、帧时长 59 ms，完整解码退出 0；修复后 aligned=True，_sealed 得到 6 个 MKV 和 56 个 TS，终边 336004 ms。事故场次直接只读归档验收退出 0，确认 1 次封存、5 片、301848 ms 一致。
+  deployment: 最终 API 为 monitorcheck-3awCpc/api-final-src，archive_check.py 与提交 df05ddc 一致；Collector 为 mkvbframe-TQ0Yv2/collector-src，packet_edges.py 与提交 2a65cd8 一致；七个常驻服务健康，无迁移。
+  review: 16:44:01 真实场次自然结束时旧代码把 video-000005.mkv 的 B 帧 PTS 乱序误判为视频包顺序不可信，run 被记为 INTERRUPTED / SpoolTimelineError，只登记前 5 片到 301848 ms，完整尾片 301845～336004 ms 保留未登记。16:53 身份自动恢复 VALID/OFFLINE，16:54:03.725 场次 CLOSED；归档验收已接受可信 INTERRUPTED 前缀，但历史运行不自动改写或补记尾片。
+  next: 下一场自然抖音直播验证自然结束时最终短 MKV 正常纳入最终清单、run 以 STREAM_ENDED/STOPPED 封存且完整解码；在此之前继续观察身份恢复和历史场次。
+  rollback: 空闲时恢复 Collector 源码 redirectdot-OdjYol/collector-src，保留原始文件、登记、缺口和历史清单。
+recording_auth_grace_097:
+  status: passed
+  scope: 防止已建立的有效录制流因到期身份复核的瞬时 no_response/UNKNOWN 立即中断；宽限期间同时容忍监控状态刷新滞后，确定失效、拒绝、明确离线或独立截止到期立即停止。
+  evidence: [docs/adr/ADR-097.md, backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_identity_recovery.py, docs/development/M1-02/acceptance.md]
+  checks: 提交 6cbeb42、498fc2a；身份与自动录制定向 91 项通过，状态刷新用例验证 75 秒内正常、76.3 秒仅在宽限期内放行、到期或未来时间戳拒绝。此前后端全量 677 项及临时 PG17 回归通过。
+  deployment: 15:52:24 仅重建 Collector，使用 statusgrace-IgITo5/collector-src 加载提交 498fc2a；其他六个容器实例未变，七个服务健康，无迁移。
+  review: 15:49:49 旧版首次真实触发宽限却在 15:50:04 因监控游标 76.3 秒未刷新以 STATUS_STALE 停录；修复后 Collector 于 15:54:21 自动续录为 run2，持续 378.513 秒至自然 STREAM_ENDED，未再中断。16:27:04 新场再次真实进入 120 秒授权宽限；16:28:12 距最后成功监控已 112 秒，run3 仍保持 RECORDING 且租约正常；16:28:20 身份恢复 VALID，16:28:22 监控恢复 LIVE，同一 run3 无中断并自然封存。场次 16:32:32 关闭，只读归档核验通过 1 次封存、8 片、433107 毫秒真实媒体。
+  next: 专项已通过；保留官方授权页与本人验证边界，不引入第三方签名直连接口，后续只在自然直播中继续观察长时稳定性。
+  rollback: 空闲时恢复 Collector 源码 finalfix-Y0i2WM/collector-src 并重建，保留凭证、媒体、任务与记录。
+douyin_enter_not_live_retry:
+  status: passed
+  scope: 抖音监控新鲜 LIVE 与官方取流页短暂返回未开播不一致时，在不扩大临时故障分类的前提下允许同场有界预检复核。
+  evidence: [docs/adr/ADR-099.md, backend/src/finintel/auth/poll_errors.py, backend/src/finintel/recording/retry.py, backend/tests/test_auto_capture.py, docs/development/M1-02/acceptance.md]
+  checks: 提交 f4a2c7b；将 ENTER_NOT_LIVE 纳入独立 ENTER_RECOVERABLE，原 ENTER_RETRY 不变；自动录制、身份恢复与归档定向 119 项通过，Ruff、mypy 通过。验证最多首次加三次、五分钟窗口以及媒体已请求、错类、权限拒绝等不重试。
+  deployment: 16:07:20 仅重建 Collector，源码挂载 enterlive-DxFpKh/collector-src，加载提交 f4a2c7b；其他六个容器实例未变，Collector 健康，无迁移。
+  review: 李大霄真实场次 6252d207 在 16:04:22 因 ENTER_NOT_LIVE 失败；16:07:56 取得新鲜 LIVE 后自动启动 run2、attempt 1，证明预检复核通过。run2 于 16:08:10 因既有 REDIRECT_REJECTED 停止，未写媒体，不把本次计为录制成功。
+  next: 该修复已由真实重试行为验证；李大霄若需继续录制，其 REDIRECT_REJECTED 按 ADR-091 另行授权复核。下一场申明辉继续验证 ADR-097 的宽限保持路径。
+  rollback: 无数据或媒体迁移；空闲时恢复 Collector 源码 statusgrace-IgITo5/collector-src 并重建。
+trusted_cdn_unreserved_path_100:
+  status: passed
+  scope: 抖音受信 CDN 的 302 跳转路径允许普通点号与非保留字符，同时保持穿越、编码、空段、非法字符、后缀和网络校验。
+  evidence: [docs/adr/ADR-100.md, backend/src/finintel/auth/bili_media.py, backend/tests/test_auto_capture.py]
+  checks: 提交 fb09ef7；模型路径、重定向、录制与旧平台回归 150 项通过，Ruff、mypy 通过。受信路径 `/live.1/a.flv`、`/live/a~1.flv` 和组合可解析；穿越、二次编码、段首尾点、双斜杠、非法字符及大写后缀仍拒绝。
+  deployment: 16:11:47 出口、16:11:53 Collector 切换至 redirectdot-OdjYol 对应快照，两者健康，其他五个容器实例未变，无迁移。
+  review: 李大霄真实 run2 由部署的细分诊断确认为 HTTP 302 PATH_DOT_INSIDE。用户明确要求继续录制后，对 run2 做一次性人工复核；16:13:38 启动 run3、attempt 2，16:14:08 进入 RECORDING，PID 895，租约有效且 MKV/TS 持续生成，证明受信点号路径已被真实接受。
+  next: 专项已关闭；继续观察该场自然下播封存，后续按真实失败分类补充兼容规则，不把真实权限、目标或安全拒绝放宽。
+  rollback: 空闲时恢复出口 pathdiag-y7chFG/auth-egress-src 与 Collector enterlive-DxFpKh/collector-src 并重建，保留凭证、运行和媒体。
+monitor_auth_checking_projection_101:
+  status: passed
+  scope: 临时平台凭据未知且监控原因仅为空、过期或错误时，WebUI 显示“授权复核中”，不显示“检测失败/结果过期”，不伪造授权成功。
+  evidence: [docs/adr/ADR-101.md, backend/src/finintel/live_read.py, backend/tests/test_recording_read.py, apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/LivePage.test.tsx]
+  checks: 后端监控投影与录播读取 40 项通过；前端 LivePage 39 项、TypeScript、Prettier 通过。保留真实错误、限频、验证、暂停及明确授权失效分类。
+  deployment: 提交 9fc76ed；16:56:25 API 切换到 monitorcheck-3awCpc/api-final-src，Web 原子替换入口为 index-CVEonls_.js/index-CXGNw4Os.css；8080 入口及主包与发布构建逐字节一致，七个常驻服务健康，无迁移。
+  review: 线上脚本实际包含“授权复核中”和“平台正在复核身份”；本次发布时三个活动监控凭据均为 VALID，未等到线上自然临时 UNKNOWN，真实展示由下一场自然复核触发确认。后端参数化测试已确认 UNKNOWN 凭据下 ERROR/STALE/空原因投影为 AUTH_CHECKING，而 VALID 真实错误和显式异常分类保持不变。
+  next: 专项已关闭；下一次自然身份复核未知时只读确认角标与恢复后的自动回退。
+  rollback: 恢复旧 API 源码与 Web 构建，保留真实凭据状态、冷却与监控记录；无数据库或媒体变更。
+douyin_direct_transport_102:
+  status: in_progress
+  scope: ADR-102，用受控 `a_bogus` 签名直连固定官方只读端点，并以独立短期传输租约解除抖音直播监控、重新取流和在录续租对 `profile/self` 的等待；固定分类失败回退同一授权官方页面。
+  evidence: [docs/adr/ADR-102.md, docs/development/M1-02/direct-transport.md, backend/src/finintel/auth/douyin_ab_sign.py, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/auth/gateway.py, backend/src/finintel/auth/platform_sessions.py, backend/tests/test_douyin_direct.py]
+  checks: 后端非集成 730 项通过；直连、网关、身份恢复与自动录制定向 160 项通过；一次性 PG17 集成 11 项通过，含凭证 UNKNOWN 时直连保存真实 LIVE/OFFLINE 游标且不调用身份复核。Ruff、194 文件 mypy 和 `git diff --check` 退出 0。真实平台签名接受与自然直播尚未验证。
+  deployment: 2026-12-19 19:04 发布 data/releases/direct102-Vz2LL9。Collector 以 retry-unlimited-888305f/collector-src 为基线仅叠加 ADR-102 八个运行时文件，授权出口以 redirectdot-OdjYol/auth-egress-src 为基线仅叠加 gateway.py；九个文件摘要与提交 cb34da6 一致。先出口后 Collector，均以 no-deps/no-build/pull-never 等待健康，实例分别由 3b7aad89e8c6 变为 2216bcf441dc、由 5ec6446283d6 变为 9d9695f00b2c。其余 API、DB、Scheduler、Web、Worker 五个常驻服务实例未变；七个常驻服务健康，Collector 授权通道 ready，实际 transport=direct。无数据库迁移或公开 API 变更。
+  gate: 部署前只读检查 protected_nonexempt=0、exempt=1，唯一对象为允许豁免的申明辉抖音监控（web_rid=15600057606，UNKNOWN / OFFLINE）；出口更新后、Collector 更新前复查 protected_nonexempt=0、exempt=0、total=0，无受保护会话、运行或租约。
+  next: 已部署，待下一场自然抖音直播只读观察直连状态、自动建场、取流、断线续租、自然下播和归档核验；失败时先报告并保护在途媒体，不主动触发平台请求或风控。
+  rollback: 无数据库或公开 API 变更；业务空闲时可将 FININTEL_DOUYIN_TRANSPORT 设为 browser，或恢复 redirectdot-OdjYol/auth-egress-src 与 retry-unlimited-888305f/collector-src 后仅重建对应服务；保留凭证、监控记录、运行和媒体。
+reliability_094:
+  status: in_progress
+  scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
+  checks: 2026-12-19 低负载复跑 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17 完整回归 124 项通过，此前因主机资源竞争中止的完整回归已补齐；`--storage-check` 退出 0，压力中断、拒绝开录、损坏与无摘要复核、释放后重开均通过，加速 30 分钟合成流登记 300 个 TS、30 个 MKV 和 1800064 毫秒终点；当前 HEAD 后端全量非集成 753 项通过，Web 全量单 Worker 276 项通过。此前真实历史副本 6 个已公布 TS 重封装 36213 毫秒，重复执行摘要一致；隔离跨容器录制恢复及容器删除重建自动接管退出 0。仍需宿主机硬配额与生产盘压力独立验收。
+  deployment: 2026-12-19 11:04:29 采集器单独发布，其他六个容器编号未变，13 个历史原文件摘要与副本一致。11:05 重新开启旧版暂停账号，11:06 两路抖音成功轮询且凭据 VALID，11:07 再次 SESSION_UNKNOWN、凭据 UNKNOWN。用户选择稍后重新授权并保留部署。
+  review: 2026-12-19 12:10 提交部分验收，七个常驻服务健康，B 站轮询正常，两路抖音 SESSION_UNKNOWN 后 PAUSED、凭据 UNKNOWN。真实新场自动续录与监控稳定性待验，M1-02 仍 in_progress。
+  next: 继续观察两路抖音稳定轮询，下一场复验自动首段续录及计时；宿主机硬配额与生产盘压力待独立验收。
+playback_controls:
+  status: mock_only
+  scope: 2026-12-19 按用户要求移除播放器控制栏快进、快退及独立缺口图标与浮层，保留进度条橙色缺口、原因及起止提示、键盘定位和进入缺口时停止播放的交互。
+  evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/test_live_lookup.py]
+  checks: 更新缺口进度条提示的异步测试断言后，pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx --maxWorkers=1 62 项通过，pnpm build 与定向 Prettier 退出 0。Chrome 独立沙箱以本地合成录像在 390、1440 像素下通过空文稿、精简控制栏、键盘切换、进度条缺口提示及键盘和鼠标或触屏定位验证。尚未部署或访问真实平台。
+  control_order: 2026-12-19 用户要求调整按钮顺序，播放、直播刷新及播放时间和返回直播依次位于左侧，音量、倍速、画中画及全屏依次位于右侧，窄屏时间与返回直播移至上一行。播放器测试 62 项通过，修正测试类型后 pnpm build、定向 Prettier 与刷新和画中画专项 2 项复验通过。Chrome 独立沙箱合成录像在 390、1440 像素验证控件顺序、宽窄屏时间位置及进度条缺口定位通过，尚未部署。
+  seek_loading: 2026-12-19 用户反馈定位期间中央播放图标先闪现、随后缓冲。引入定位等待及播放意图，拖动和键盘连续定位开始即显示缓冲，播放中等待实际播放事件后撤下缓冲，暂停定位待画面就绪后恢复播放入口，缺口仍按既有规则停住。pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx --maxWorkers=1 63 项通过，pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 退出 0。390 与 1440 像素的 Chrome 独立沙箱合成录像故意延迟目标分片响应，确认缓冲先行、无播放入口闪现且目标续播通过。尚未部署。
+  rollback: 仅播放器前端控制栏及测试，无数据库迁移。
+playback_gap_layout:
+  status: mock_only
+  scope: 用户反馈录像缺口画面样式。采用紧凑的居中状态、琥珀色图标、分级时间和缺失说明，回看为深色描边按钮，跳过为白底主按钮；已显示的缺口结束时间从按钮正文移除并保留在悬停提示和可访问名称中。
+  evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+  checks: 定向 Vitest 64 项通过，pnpm build、定向 ESLint、Prettier 及浏览器脚本 Ruff 退出 0。独立沙箱 Chrome 以合成媒体在 320、390、1440 像素验证回看和跳过按钮同行、位于进度条上方、无横向溢出及既有定位恢复流程，退出 0。
+  deployment: 本机 8080 页面入口与新 dist 一致。未重启服务或访问真实平台，真实录像样式尚未单独复验。
+  rollback: 仅 Web 样式和按钮文案，可回退前端，无数据库迁移。
+playback_range_recovery:
+  status: mock_only
+  scope: 用户反馈回放拖动后加载失败。已封存录像片段请求在两个回放槽位繁忙时最多等待 5 秒，仍超时则返回 429；录像网络或媒体源临时错误在原位置保留播放意图自动重试一次，持续失败保留手动重试。
+  evidence: [backend/src/finintel/recording/playback.py, backend/tests/integration/test_playback.py, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/MediaVideo.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/test_live_lookup.py]
+  checks: PYTEST_ADDOPTS="-k playback" bash scripts/test_m1_pipeline.sh 退出 0，临时 PG17、真实 FFmpeg 和合成媒体 2 项通过（包括三个同时到达的 Range 请求）。定向 Vitest 64 项通过，TypeScript 构建和定向 ESLint 通过。Chrome 沙箱以合成媒体及一次 HTTP 429 在 390、1440 像素下验证定位缓冲、自动重新加载及续播，退出 0。
+  diagnosis: 本机场次 b8c393d4 的 302105–362058 ms 片段登记为 ready，截图 317000 ms 用现有 FFmpeg 派生及定位解码成功。现有 HTTP 日志未提供此次失败的响应码，独立本机会话缺少受保护密码文件，未取得真实浏览器复现证据。
+  deployment: 用户明确授权后随 M0-05 web_playback_release 单独更新 API 回放模块，API 容器健康，其他服务未重启。Web 入口与提交快照一致，正式数据库版本保持 m101_0004。
+  rollback: 无数据库迁移或原始录像变更，回退播放器和 API 回放模块即可。
+live_record_fields:
+  status: mock_only
+  scope: 2026-12-19 用户要求直播记录及总览时间流按详情页内容重新规划。宽屏采用场次、状态及 AI、起止时间、已录时长四列，场次标题与短 ID 同行、平台昵称与 Logo 同行；状态复用详情合并标签，未知 AI 和延迟不占字段。窄屏按字段分组。搜索共用标题、平台昵称、本地博主名、平台、ID、北京时间、状态、已录时长、AI 提示及空格多关键词匹配，保留已加载范围和按日分组。
+  evidence: [apps/web/src/pages/live/sessionPresentation.ts, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/OverviewPage.tsx, apps/web/src/App.test.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_overview.py]
+  checks: 直播记录专项 52 项、扩展总览前 pnpm test --maxWorkers=2 全量 243 项通过。合入总览后全量复测遇等待超时，单 Worker 242 项通过、1 项总览搜索测试超时，精简测试输入后 pnpm exec vitest run src/App.test.tsx -t '总览' --testTimeout=15000 两项通过。pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 退出 0。
+  browser: Chrome 独立沙箱使用合成数据，直播列表 1440、1100、768、390 像素验证字段对齐、无横向溢出和多关键词搜索；总览运行 apps/web/scripts/test_overview.py，320、390、768、1440 像素的有记录及空状态共 8 个场景通过，包含按日分组、合并状态、搜索和平台筛选。未部署或访问真实平台。
+  rollback: 仅 Web 展示、搜索及相应测试，无数据库迁移。
+live_source_name:
+  status: mock_only
+  scope: 2026-12-19 按用户要求，总览、直播监控、直播记录及详情的 Logo 前显示原平台账号公开昵称。缺失时明确显示「平台昵称未获取」，搜索兼容平台昵称和本地档案名，换绑后的旧场次保留原账号昵称归属。
+  evidence: [backend/src/finintel/live_read.py, openapi.yaml, apps/web/src/pages/live/sessionTitle.ts, apps/web/src/pages/OverviewPage.tsx, backend/tests/integration/test_collector_credentials.py]
+  checks: pnpm test 230 项通过，补充原平台昵称标签及筛选入口后 App.test.tsx 与 LivePage.test.tsx 54 项复验通过；TypeScript、ESLint、构建、Prettier 及 api:check 通过。pytest -q tests/test_recording_read.py 25 项，bash scripts/test_m101_db.sh 临时 PG17 集成 10 项通过，覆盖换绑历史昵称归属，定向 Ruff、mypy 与运行契约检查退出 0。
+  strict_nickname: 去除本地博主名的显示回退，保留本地博主名搜索。全量 pnpm test 首次有一项异步文稿读取等待超时，专项复跑通过；pnpm test --maxWorkers=2 240 项通过，pnpm typecheck、pnpm lint、pnpm build 与定向 Prettier 退出 0。backend 下 .venv/bin/python -m pytest -q tests/test_recording_read.py 25 项通过。随后随 ADR-093 发布，正式 API 已核对可见场次及三路监控的昵称投影。
+  rollback: 本项复用现有账号资料字段，无新增数据库迁移，需同步发布 API 与 Web。
+live_record_rows:
+  status: mock_only
+  scope: 2026-12-19 按用户要求直播记录身份区压缩为两行，标题、博主、平台、短 ID 同行，完整时间区间独占一行，窄屏时间可横向滚动。
+  checks: pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/RecordingNotice.test.tsx 48 项通过，定向 Prettier 与 pnpm build 退出 0。
+  rollback: 仅 Web 列表排版，无数据库迁移。
+live_time_format:
+  status: mock_only
+  scope: 2026-12-19 用户要求列表与详情的开始时间完整到秒，结束时间按北京时间同日、跨日、跨月、跨年分别显示 HH:mm:ss、DD HH:mm:ss、MM/DD HH:mm:ss、YYYY/MM/DD HH:mm:ss，保留发现和停止跟踪标记。
+  checks: pnpm test 230 项通过，新增四种日期边界的列表及详情回归，更新正常结束与未结束时间断言；pnpm typecheck、pnpm lint、pnpm build、定向 Prettier 通过。
+  visible_time_only: 用户要求时间区间去掉中文，列表及详情仅显示日期和时间，悬停保留开播、发现、结束和停止跟踪的含义。pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/RecordingNotice.test.tsx --maxWorkers=2 51 项通过，pnpm build 和定向 Prettier 退出 0；尚未部署。
+  rollback: 仅 Web 时间格式，无数据库迁移。
+detail_header:
+  status: mock_only
+  scope: 2026-12-19 按用户要求直播详情页头与博主档案对齐，取消底部分隔线和独立复制图标，显示可点击的短场次编号，悬停或键盘聚焦呈按钮状态，复制完整编号及失败回退。
+  checks: pnpm test 226 项通过，pnpm typecheck、pnpm lint、pnpm build 退出 0；补充剪贴板拒绝时的手动复制复验后 pnpm exec vitest run src/pages/LivePage.test.tsx 28 项通过，定向 Prettier 通过。
+  platform_logo: 直播详情平台 Logo 与直播列表统一 16 像素。pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/RecordingNotice.test.tsx 48 项通过，pnpm build 与定向 Prettier 退出 0；尚未部署。
+  combined_status: 2026-12-19 用户要求合并直播详情的会话及录制状态，如「已停止跟踪 · 手动停录」「已结束 · 录制失败」。保留原因与重连次数提示，正常结束只显示「已结束」，时间行保留已录时长和相关 AI 信息。调整原状态断言后专项 51 项、pnpm test --maxWorkers=2 全量 242 项通过，pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 通过；仅 Web 改动，尚未部署。
+  header_rows: 2026-12-19 用户要求场次 ID 移至首行状态标签后，以普通文字展示并附独立复制按钮；第二行统一排列平台昵称及 Logo、起止时间、时长和必要 AI 提示。专项 51 项及 pnpm test --maxWorkers=2 全量 242 项通过，pnpm typecheck、pnpm lint、pnpm build、定向 Prettier 退出 0。Chrome 独立沙箱合成数据验证 1440 像素两行对齐，768 与 390 像素均无横向溢出，短 ID 文字和独立复制按钮存在。尚未部署。
+  rollback: 仅 Web 布局及复制交互，无数据库迁移。
+live_title_093:
+  status: in_progress
+  scope: 2026-12-19 用户要求修正直播列表、详情、总览及应用标签的主标题；本场实际平台标题持久化、标题搜索及历史空值兼容。
+  decision: docs/adr/ADR-093.md
+  offline: passed
+  checks: pnpm test 224 项、pnpm exec vitest run src/App.test.tsx 21 项，ESLint、Prettier、TypeScript、构建及生成契约检查退出 0。后端非集成 631 项通过，另 1 项本地 Unix socket 用例首次受沙箱权限阻止，单独授权复跑通过。bash scripts/test_m1_pipeline.sh 临时 PG17 115 项通过；补齐自动占位标题后 bash scripts/test_m101_db.sh 再验 10 项。定向 Ruff、mypy、运行时契约与无私有文件快照设计 lint 通过。
+  tabs: 2026-12-19 标签标题修正后 pnpm test 225 项通过，覆盖恢复多场标签、真实标题、历史日期与博主回退、平台及场次提示和独立关闭；pnpm typecheck、pnpm lint、pnpm build 及定向 Prettier 通过。
+  tab_style: 用户进一步确认直播详情标签移除平台 Logo，统一显示「直播详情 · 标题」，历史缺失沿用日期时间和博主回退。pnpm test 225 项、TypeScript、ESLint、构建和定向 Prettier 通过。
+  tab_fallback: 2026-12-19 根据用户反馈，缺少历史标题时改为「直播详情 · 平台简称 月/日 时:分」，博主昵称保留于悬停信息，实际标题优先。pnpm exec vitest run src/App.test.tsx src/pages/LivePage.test.tsx 55 项通过，pnpm build 与定向 Prettier 退出 0，尚未部署。
+  migration: m102_0001 新增可空平台标题列，临时 PG17 升降级和 Alembic check 通过。正式库已由 m101_0004 升级到 m102_0001，17 条历史场次标题仍为空。
+  release_checks: 2026-12-19 再执行 bash scripts/test_m101_db.sh（临时 PG17，10 项集成通过，升降级、Alembic check 和权限验证退出 0），pytest -q tests/test_recording_read.py tests/test_room_binding.py 46 项通过，定向 Ruff 退出 0。暂存树 b1734aa06124a56554affdaa5f30c334ab623994 独立快照的正式 OpenAPI、运行契约及设计 lint 通过。
+  deployment: 用户批准剩余 ADR-093 采集、昵称投影及增量迁移。正式库空闲检查无活动场次、录制、任务、有效租约、扫码，B 站监控离线、两路抖音未知。发布目录 data/releases/title093-dFvrk0，私有 PG17 备份 pre-m102_0001.dump 经 pg_restore -l 和全量解码校验，保留校验和。首次 Compose run 参数不兼容，迁移未执行且原服务恢复，修正后项目 migrate 入口成功升级。17 场次、197 媒体记录、17 内容、19 账号迁移前后数量一致，项目 recover 入口更新旧版本恢复标记，恢复统计全部为零，七个服务健康；DB 和 Web 未重启。API、Collector、Worker、Scheduler 和授权出口各自保留原源码挂载，更新相关模块及版本检查，发布前文件保存在 before 目录。正式 API 只读投影验证 1 条可见直播列表及详情和 3 路监控，原账号昵称与数据库一致。真实平台标题仍待自然开播核验。
+  rollback: 当前迁移新增可空列；回退需等待空闲，备份新保存标题并经审核后协调代码、迁移及恢复标记。不得直接用旧数据库或丢弃新录制，发布前版本与备份保留于本次发布目录。
+  next: 下一次两平台自然开播后核验实际页面标题、持久化值和客户端显示一致性。
+recording_acceptance:
+  status: in_progress
+  evidence: docs/development/M1-02/acceptance.md
+  audit: docs/development/M1-02/completion-audit.md
+  checks: 2026-12-18 录制相关单测 330 项、临时 PG17 集成 107 项、Ruff 和 mypy 通过；2026-12-19 低负载完整临时 PG17 回归 124 项、后端非集成 753 项与 Web 单 Worker 全量 276 项通过。五路各 30 分钟加速合成流、跨容器恢复、限容盘与五进程准入专项退出 0。
+  douyin: 离线验证取流、跳转、两场自动封存、权限拒绝、网络及进程恢复和损坏样本。2026-12-19 00:37 真实开播检测与建场成功，首录预检失败，0 秒，未请求媒体。首场已关场，NO_PLAYABLE_VIDEO。
+  douyin_085: 2026-12-19 抖音页面等待、嵌套 FLV 与同场有界预检重试已部署。555 项后端单测、111 项临时 PG17 集成、8 项断网浏览器场景和授权联测通过。01:02 实播复验未通过。开播建场成功，web/enter 校验报 TARGET_MISMATCH，未请求媒体，关场 0 秒，NO_PLAYABLE_VIDEO。10 组离线对照复现主播字段兼容差异，本场具体失败字段未确定。
+  douyin_086: 2026-12-19 01:17 仅更新采集器。兼容 data.user 单独提供主播身份，校验冲突，按编码筛选 FLV，恢复首包中断。576 项单测、113 项临时 PG17 集成、8 项离线浏览器场景通过。01:20 实播通过身份校验，媒体候选均为 HTTP，未取流。
+  douyin_087: 本场一次人工复核后 HTTPS 取流、直播播放、回看和一次自动恢复实测成功。因两次 TS 边界误拒，01:33 关场 CHECK_FAILED。只登记 60007 毫秒，另从完整 TS 提取两份双轨可解码副本，与已登记录像部分重合。原片保留。
+  douyin_cdn_090: 2026-12-19 08:27 新场授权页面的 6 条候选均为 pull-cold 节点，旧版拒绝。首跳通过，302 跨域被拒。按用户决定由 ADR-091 的常态来源链规则替代。
+  douyin_cdn_091: 2026-12-19 08:40 已部署。两平台分别从各自受控接口和跳转链取址，复用主机格式与公网校验。08:42 新场自动取流成功。
+  douyin_spool_092: 08:43 首个 MKV 封存前中断。已备份并逐包核验 8 个关闭 TS，恢复 48204 毫秒。08:51 已同场续录，保留 506188 毫秒真实缺口。626 项非集成和 115 项临时 PG17 测试通过，待正常关场与最终回放验收。
+  douyin_088: 2026-12-19 01:35 采集器已更新并移除一次性复核参数。596 项非集成测试、114 项 PG17 集成测试通过。01:41 真实自动录制首次取流成功，1 次运行、0 重连、8 个 MKV、76 个 TS，正常关场独立验收 ARCHIVE_DECODED 退出 0，454479 毫秒、索引覆盖率 99.9699%。封存回放原遇 33 至 34 毫秒缺口停止，ADR-089 已修复。独立验收 5 处自动衔接共 137 毫秒，Chrome 分别实测跨过全部 5 处并从尾段自然播完。
+  deployment: 2026-12-18 23:15 在现有服务之外上线下一场关场验收与 72 小时只读观察。初始 WAITING，启用监控 1 路，0 超时。无业务服务重启。
+  replay: 已关场 B 站样本自动核验退出 0，72 段完整双轨解码，回放轴覆盖率 85.9391%，28 处自动衔接和 10 处保留缺口，报告识别人工介入。原片与副本共 144 项 SHA-256 匹配。
+  cross_midnight: 2026-12-19 B 站自动关场验收退出 0，1 次运行、19 段摘要匹配且双轨全解码，1121962 毫秒索引覆盖率 100%，无缺口。Chrome 抽查跨片及自然播完。
+  recording_clock: 前端 217 项通过，Chrome 合成轮询连续逐秒。2026-12-19 01:41 真实抖音实播仍复现 04:07 停顿后跳至 04:24，录制持续正常。下播后确认时长正确。ADR-089 逐片进度与逐秒恢复修复已部署，224 项 Web、602 项后端非集成、114 项 PG17 测试及共享校验定向回归通过。最终构建 Chrome 合成轮询 03:56 至 04:20 逐秒递增，待下一场实播计时复验。
+  bili_20261220:
+    status: in_progress
+    scope: 申明辉 B 站标准房间 8877477 自然开播至结束的只读实测，场次 aaa53128-b51a-4366-beef-cb49a3572255，标题“直播录制测试”。
+    evidence: docs/development/M1-02/bili-live-20261220.md
+    recording: 00:02:08.387 确认 LIVE，00:02:08.415 建唯一运行并直接 RECORDING，建场到运行 28 毫秒。一次取流成功、0 次重连、0 个登记断流；00:05:59.098 以 OFFLINE 停止，最终 42 个 TS、4 个 MKV、登记 223481 毫秒。原始清单一处 2 毫秒 TS 时间基差未形成登记断流，保留供复核。
+    archive: 00:08:27.713 场次 CLOSED/OFFLINE，监控授权 VALID、游标错误 0、无有效租约。只读归档验收退出 0：封存验收通过 1 次 4 片 223481 ms，已登记断流续录区间 []，摘要、时间轴、逐片派生与音视频完整解码通过。
+    webui: 直播中手动刷新后顶部为直播中·录制中且时长推进，播放器 readyState=4、paused=false、无媒体错误；停录过渡显示直播中·已停止，首次离线确认后显示等待下播确认·已停止，最终已结束、00:03:43。归档回放可从头播放并定位到 120 秒后继续播放，readyState=4、无错误。关闭期间一次身份 unknown/browser_error 已自动恢复，无录制影响。
+    pending:
+      - 本场用户告知已开播后，00:01:05.797 和 00:01:36.323 两次官方状态检查仍 OFFLINE，直到 00:02:08.387 才确认；不能把本场认定为真实开播零丢失。ADR-123 已把 B 站监控周期统一为 5 秒并部署，平台状态传播与真实新场发现收益仍待复验。
+      - 本场新场详情初次自动打开时顶部暂显直播中·启动中，而数据库已 RECORDING；手动刷新后恢复。录制未中断。ADR-123 已增加进入 RECORDING 的即时事件和 STARTING 的 5 秒刷新兜底，已通过临时 PG17 及前端回归，待下一场自然开播核对页面即时更新。
+    rollback: 本次只读观察与文档记录，无代码、配置、服务或数据库变更。
+  api_recovery: 2026-12-19 见 M0-03 的 API 挂载复核。采集器未重启，自动录制保持开启，切换前后监控正常，2366 个媒体和索引文件与保护副本一致。
+  next: 下一场复验计时，完整观察窗口后复核运行样本。另验双平台各连续两场、真实并发与生产容量。
+archive_playback_084:
+  status: passed
+  evidence: docs/development/M1-02/playback.md
+  scope: 2026-12-18 本机已发布 Web，已关场 B 站录像的毫秒片界衔接、定位和缺口恢复。
+  checks: Web 215 项、ESLint、Prettier、TypeScript、构建、验收脚本 Ruff 和 mypy 通过。
+  result: Chrome 逐处验证全部 38 个间隔。28 处自动续播，2 处断流、1 处录制暂停及 7 处较长录像缺口均提示并可恢复。窄屏模拟定位和末片自然结束通过。72 段原片和副本摘要一致。
+  next: 下一场自然录制结束后复核新生成的片界及缺口，移动真机另验。
+live_playback_081:
+  status: in_progress
+  scope: ADR-081，录制详情估算与确认时长、已关闭分片发布、当前运行的历史回看。
+  evidence: docs/development/M1-02/playback.md
+  checks: 282 项后端单测、96 项临时 PG17 集成测试、84 项 Web 测试通过。Ruff、mypy、ESLint、TypeScript 和构建通过。
+  live: 2026-12-18 Web 和 API 已发布。本机 Chrome 90 秒内跨批次播放、顶部计时不倒退、回看开场第 30 秒及返回直播通过。本场沿用原采集进程。
+  recovery: 21:24:50 与 21:29:59 两次因 TS 反向重叠 3 和 2 毫秒中断，均自动续录。前两次运行的 45 段独立副本逐片解码通过，系统只登记 8 段。重新打开页头时长偏短，跨运行回看未通过。
+  result: 本场 21:58 新版恢复后逐片播放、跳转回看和返回直播通过。关场补登后 Chrome 显示已录 01:10:38，实测 6 个可播位置和 3 个跨运行间隔。
+  next: 继续观察下一场自然录制和封存。
+verified_backfill_082:
+  status: passed
+  evidence: docs/development/M1-02/backfill.md
+  checks: 289 项单测和 98 项临时 PG17 集成测试通过，发布快照断网核验 621 个完整 TS 的清单、两处重叠和 63 个原始 MKV 的包时间。独立副本逐片解码并复核摘要。
+  reviewed_resume: ADR-083 指定无媒体预检复核，21:58:05 第五次运行取得新租约，Chrome 16 秒内视频帧由 87 增至 408。新增人工暂停缺口匹配及拒绝测试，289 项单测、99 项临时 PG17 集成测试通过。
+  result: 22:09 确认下播并撤下一次性配置。补登 38 段，共 72 段，实录 4238389 毫秒。审计、更正事件、缺口和 Chrome 回放复验通过。仅限此授权场次。
+bili_cdn_recovery:
+  status: in_progress
+  scope: ADR-079、080，B 站常态取流、备用接口、串行换线和真实 MKV 封存。
+  evidence: docs/development/M1-02/auto-record.md
+  checks: 281 项单测、96 项临时 PG17 集成测试、12 文件 Ruff 与 mypy、两接口离线桩、两个容器离线导入及 Compose 配置通过。
+  live: 2026-12-18 20:40 发布 f353801，上一场 404 未录到。20:44:41 下一场新 LIVE 自动启动，首次音视频解码通过。真实换线及备用接口仍待验证。
+  next: 21:58 双接口快照已部署，首次取流即成功。备用接口与换线仍待真实样本。
+historical_next_live_joint_check_20261218:
+  status: historical_one_time_reservation_expired
+  scope: 本轮真实验收仅跟踪用户许可的一个 B 站房间的下一场，其他路为合成流。不人为断流，不转写，零付费。
+  evidence:
+    - 2026-12-18 在已确认上场 CLOSED、房间 OFFLINE、绑定有效、无在录和有效租约后启用一次性预留。ADR-074 并行部署后复核 auto_record 保留相同预留、上场与绑定版本，付费关闭。验收编号不限制共享实例的日常录制。
+    - 两个只读 API 容器分别运行 bili_watch 和 bili_timing，媒体挂载只读。16:06 仍 WAITING，七项常驻服务健康。未认定真实开播、持续时长、重连或下播验收通过。
+    - 2540ad6 加本轮工具和测试，bash scripts/test_m1_pipeline.sh 临时 PG17 通过 79 项。d39ed54 加本轮改动以 -k 选择 auto_record、bili、manual_stop、live_progress 通过 26 项，57 未选。均退出 0。
+    - 合成 FLV 覆盖授权暂不可核验、过期状态、连接重置、三次重连、离线 119 秒后 UNKNOWN 重新累计 120 秒、唯一下播事件及逐片音视频解码。四段实录合计 96256 ms，不含三个断流区间。
+    - pytest -q tests/test_bili_timing.py tests/test_archive_check.py 通过 28 项。四个 Python 文件 Ruff 与 mypy 检查退出 0。
+    - 2540ad6 的 bash scripts/test_m1_pipeline.sh --soak-check 退出 0。五路各 30 分钟合成输入以 6 倍速运行，重叠 303.164 秒，150 轮采样，每路至少 60 个心跳时间点，150 个录像分片全部核验并解码，启动预算释放。未验证真实多平台并发或数小时墙钟运行。
+    - 16:17～16:18 原两项验收以退出码 1 终止，房间绑定版本变更使预留失效。本场后续独立验收见 one_time_reviewed_restart。
+  disposition:
+    closed_at: 2026-12-19
+    outcome: reservation_invalidated_and_superseded
+    reason: 房间绑定版本变化后原一次性预留失效，后续已由独立观察任务继续核验同场自然下播、封存和实际媒体长度；本条不再代表当前阻塞或待执行预留。
+    current_blocker: false
+  next: 无。需要继续观察的现行任务由 recording_acceptance 和其他在途专项记录，不复用已经失效的一次性预留。
+  rollback: 无迁移。可单独撤下两个只读任务，不重启采集端。Docker 重启或共享实例再次发布后复核验收进程和预留，不将验收转给后续场次。
+auto_record:
+  priority: P0
+  status: in_progress
+  scope: ADR-074，B 站和抖音按监控开关每场自动录制，零付费，不开启转写。
+  evidence: docs/development/M1-02/auto-record.md
+  checks: 165 项单测、25 项临时 PG17 测试、离线 Chrome、Ruff、mypy 和 8080 部署核验退出 0。
+  latest_attempt:
+    status: in_progress
+    scope: 2026-12-18 19:18:26 B 站真实 LIVE 自动建场并触发首录；19:18:57 FAILED，零封存录像。原媒体保留。
+    evidence: docs/development/M1-02/auto-record.md
+    offline_fix: 同一 FFmpeg TS 序列的相邻边界容许 1 毫秒精度差异，滚动与最终清单使用同一计算，较大偏差仍拒绝。
+    checks: 172 项单测、13 项临时 PG17 集成测试通过，Ruff、格式检查、mypy 退出 0。
+    remaining: 首次录制失败，未完成自然下播及封存验收。无已封存前缀时不自动重开本场。
+  one_time_reviewed_restart:
+    status: in_progress
+    scope: ADR-075 用户批准本场一次重录，保留首录失败记录和未封存原文件。
+    evidence: docs/development/M1-02/auto-record.md
+    checks: 172 项单测、14 项临时 PG17 集成测试通过，Ruff、格式及七个文件 mypy 退出 0。Collector 单独部署完成。
+    latest: 19:28:15 第二代录制启动，19:32:14 INTERRUPTED；19:34:24 平台仍 LIVE，无有效租约。35 个 TS 与 3 个已关闭 MKV 摘要匹配，滚动进度 210001 毫秒，可信录像前缀 180001 毫秒，尚无 MediaSegment 登记。
+    observers: 19:59:52 已关场。连续离线核验退出 0，整场封存核验退出 1，详见 media_recovery。
+    remaining: 新样本存在 2961 毫秒的 TS 清单跨片时差，当前守卫拒绝。需进一步区分时间映射异常和真实缺口，设计并验收真实录像可信前缀的故障恢复。一次性人工复核授权已消费，最终封存与回放尚未通过。
+historical_bili_redirect_review_078:
+  status: historical_evidence_gap_closed_as_superseded
+  scope: ADR-078，2026-12-18 20:20:03 检测申明辉 B 站新场次，常态首录和三次指定复核。
+  evidence: docs/development/M1-02/auto-record.md
+  result: 首次 PATH，第二次 AUTHORITY，第三和第四次 OUTSIDE_DOMAIN。20:26:27 仍 LIVE，四次均未进入媒体管道，实录 0 秒。常态监控已恢复。
+  checks: 221 项录制单测、12 项配置及守卫复验、11 项临时 PG17 集成测试和七个文件 Ruff、mypy 通过。
+  disposition:
+    closed_at: 2026-12-19
+    outcome: not_passed_and_not_reopened
+    reason: 本场四次复核授权已经消费，0 秒实录作为不可改写的失败证据保留，不补造媒体、不标为通过，也不再重开本场。当时的固定媒体域名与整场连接次数规则已分别由 ADR-079、ADR-080 和 ADR-106 替代，本项不再作为当前 M1-02 阻塞。
+    superseded_by: [docs/adr/ADR-079.md, docs/adr/ADR-080.md, docs/adr/ADR-106.md]
+    current_blocker: false
+  next: 无。后续 B 站自然场次按现行受信来源链、备用线路和续录规则验收，不用本场历史失败替代新版本的真实证据。
+media_recovery:
+  status: in_progress
+  scope: ADR-077，安全跳转、取流前网络错误和常态录制进程退出后的对账。五分钟三次重连上限保持不变。
+  evidence: docs/development/M1-02/auto-record.md
+  checks: 214 项单测、92 项临时 PG17 集成测试、两次独立合成 FLV 容器强制重启及双轨回放核验、Ruff 和 14 个文件 mypy 通过。
+  session: 2026-12-18 19:59:52 已确认下播。下播观察 123.939149 秒，计时通过，整场封存未通过。没有第五次取流。
+  media: 系统已登记 180001 ms。含独立导出的首录可读区间及末段，五份副本视频轨合计 269921 ms，均完整解码通过，未修改原媒体。
+  remaining: 旧日志没有被拒跳转的具体分类，本场已关闭，无法补录。等待下一场自然 LIVE 复验真实跳转、断流恢复、下播与回放。
+real_interrupted_recovery:
+  status: in_progress
+  scope: ADR-076，真实 TS 正向时间间隔及可核验的异常录像前缀恢复。
+  evidence: docs/development/M1-02/auto-record.md
+  recovered_media: 第二代三片真实 MKV 已登记，实录 180001 毫秒，全部双轨解码通过；原始未封存媒体保留。
+  deployment: final076-ualynujw 的 Collector、API 与前端已发布，七项常驻服务健康，清除已消费的一次性编号；19:53:54 复查本场仅四次运行、无有效租约，已恢复录像仍可播放。
+  checks: 后端 198 项单测、18 项临时 PG17 集成测试，以及最终 HLS 31 项定向单测和 7 项临时 PG17 集成测试通过，Ruff、格式检查、mypy、设计校验退出 0。前端 TypeScript、ESLint、构建及 43 项组件测试通过。
+  live_resume:
+    status: blocked
+    reason: 两次合规媒体申请均返回出口拒绝的非法 HTTP 302 目标，第三及第四代均未启动 FFmpeg。本场四次顺序连接额度已用完，保留授权出口和限制。
+  remaining: 等待合规新场次复验真实 TS 间隔与自动重连，本场已下播。隔离容器强制中断与恢复、尾片独立导出见 media_recovery。
+  next: 核对修复后真实开录、自然下播、跨场和有界重连。抖音仍待开启监控后的真实样本。
+recording_reconnect:
+  status: mock_only
+  scope: ADR-072，同场暂时核验异常和过期观测恢复，停录原因、重连次数及页面提醒。
+  evidence:
+    - 临时 PG17 上 scripts/test_m1_pipeline.sh 选择 bili、manual_stop、live_progress，23 项通过，54 项未选，退出 0。合成流以 UNKNOWN 和 STATUS_STALE 触发同场续录并验证上限。
+    - pytest -q tests/test_bili_trial.py tests/test_recording_read.py 通过 41 项，test_openapi_contract.py 通过 6 项。Ruff、mypy 与 OpenAPI 校验通过。
+    - pnpm api:check、lint、build、test --maxWorkers=1 退出 0，149 项通过。
+    - ADR-072 严格验收额外核对可重试原因、非人工停止、递增序号和五分钟内恢复。archive_check.py、test_archive_check.py、integration/test_bili_start.py 的 Ruff、mypy 退出 0。pytest -q tests/test_archive_check.py 25 项通过，临时 PG17 上 test_bili_monitor.py 与 test_bili_start.py 20 项通过，均退出 0。仅离线证据，普通历史回放核验不变。
+  next: 已在两次录制之间切换 02229e4。此前两次中断未自动恢复，均为人工续录。新版仍待另有授权的真实断流样本。
+  rollback: 无迁移。保留已登记录像和缺口，仅无在途录制时回退采集端。
+bili_next_once:
+  status: in_progress
+  scope: 原房间本场 302 后经授权复核，真实进流。因明确停录、解绑及归档最终为 INTERRUPTED，已登记 78 片共 4509297 毫秒。未实现本场自动恢复和自然下播验收，已撤下取流配置，无下一场授权。
+  evidence: docs/development/M1-02/bili-continuous.md
+bili_direct_continuous:
+  status: in_progress
+  scope: ADR-065 持续首录、本场复核重开、同场新观测、五分钟窗口、三次重连上限与下播竞态。真实复核重开已进流，三次重连仅临时 PG17 和合成 FLV 验证。
+  evidence: docs/development/M1-02/bili-continuous.md
+bili_continuous:
+  status: passed
+  scope: ADR-065 指定 B 站本场持续录制至自然下播并自动封存。11 片共 584132 毫秒，停录空档单列，唯一下播事件、清单摘要及逐片回放解码通过。未发生真实断流，未验收跨场自动录制或 AT-001 整体，不延续下一场。
+  evidence: docs/development/M1-02/bili-continuous.md
+bili_trial:
+  status: passed
+  scope: ADR-064 仅限当前场次一次授权试录。首轮 CDN 403 后经用户复核重新授权，真实 LIVE 触发录制并封存 20.066 秒，MKV 与回放 MP4 完整解码通过。试录及付费关闭，取消下一场。长期录制、真实下播和 AT-001 整体验收未完成。
+  permission_review: ADR-032 拒绝分类、权限提示、错误复核和重启不重复取流均离线验证通过。原 403 具体原因未确定。
+  evidence: docs/development/M1-02/bili-trial.md
+auto_session:
+  status: in_progress
+  scope: ADR-063 已部署 faed99c，确认 B 站 1 场及抖音 2 场真实 LIVE 自动建场，多轮无重复。换场与下播计时仅临时 PG17 验证。
+  evidence: docs/development/M1-02/live-monitor.md
+real_file_playback:
+  status: in_progress
+  evidence: docs/development/M1-02/playback.md
+  scope: 两份已保存的 B 站直播回放经临时 PG17、回放 API 和沙箱 Chrome 实播。1440 与 390 像素验证跨片、注入缺口暂停和定位。首片浏览器片长与登记相差 137 毫秒。自然断流和本机真实采集全链路未验收。
+natural_reconnect:
+  status: in_progress
+  evidence: docs/development/M1-02/playback.md
+  scope: 真实 11 片逐片解码，实录 584132 毫秒，双端跨片和时钟抽查通过。唯一缺口为录制暂停，封存与浏览器严格模式均退出 3，缺少自然断流样本。
+captured_browser_playback:
+  status: in_progress
+  evidence: docs/development/M1-02/playback.md
+  scope: 既有 B 站自采单片在本机真实登录后双端播放、定位通过。副本注入 4 秒断流验证回看和恢复。原库无自然断流样本，未新增取流。
+local_playback:
+  status: mock_only
+  evidence: docs/development/M1-02/playback.md
+  scope: 已封存录像按会话偏移定位、相邻片续播、断流暂停与显式恢复。临时 PG17 管线 61 项、工作台组件 19 项、断网 Chrome 8 个场景通过。浏览器实播合成 MP4，未验收真实平台。
+feed_guard:
+  status: mock_only
+  scope: AT-053、AT-056 B站合成管道首次写入前复核，创建进程时关闭监控或撤销凭证均不写入媒体并回收子进程。数据库检查与管道写入仍非原子操作。
+  evidence: docs/development/M1-02/preflight.md
+capacity_reservations:
+  status: mock_only
+  scope: 同文件系统跨目录、跨进程共享启动预留。临时 PG17 和 32 MiB 内存盘，五目录两路封存三路拒绝，另一文件系统独立准入。五进程模拟余量交替 3000 轮、15000 次申请。
+  evidence: docs/development/M1-02/rolling.md
+volume_soak:
+  status: mock_only
+  scope: 五路各 30 分钟合成媒体加速供流，独立目录、共享 1 GiB 内存盘，定期验证第六个目录的超额拒绝及全部结束后释放。未完成真实 72 小时长跑。
+  evidence: docs/development/M1-02/rolling.md
+concurrent_capture:
+  status: mock_only
+  scope: CAP-03 五个合成场次分钟级并发，首次运行重叠 135.880 秒，拒绝同博主重复启动和低空间新增录制。15 个 MKV 完整解码，未验收五路真实平台和 72 小时长跑。
+  evidence: docs/development/M1-02/rolling.md
+storage_pressure:
+  status: mock_only
+  scope: 限容临时盘实测低空间中断、拒绝新开录及释放占位后新场开录。损坏合成副本和无摘要尾片只读复核。加速 30 分钟合成流共 300 个 TS、30 个 MKV，未测生产硬配额。
+  evidence: docs/development/M1-02/rolling.md
+  checks: 2026-12-19 低负载 `bash scripts/test_m1_pipeline.sh --storage-check` 退出 0，压力中断、拒绝开录、损坏与无摘要复核、释放占位后重新开录两条输出均完整；加速合成 30 分钟生成 300 个 TS、30 个 MKV，终点 1800064 毫秒。
+host_quota_capability:
+  status: blocked
+  scope: 宿主机业务卷硬配额下的真实写满、ENOSPC/EDQUOT、原片保留、拒绝新录和容量恢复验收。
+  evidence: docs/development/M1-02/rolling.md
+  blocker: 当前工作区和业务数据目录位于共享 APFS 数据卷，普通目录与 Compose 绑定不会形成独立硬配额；需要专用限额卷或支持项目/卷配额的文件系统。
+  next: 在可回退的独立限额卷或专用配额卷上接入一次性 Collector，执行实际写满与恢复演练；创建或调整宿主卷属于存储拓扑变更，须等待无在录条件和明确环境授权。
+  rollback: 本项只有文档审计，无挂载、卷、代码或数据变更。
+container_restart:
+  status: mock_only
+  scope: AT-012 临时采集容器 SIGKILL 后原容器重启，真实租约到期后恢复可信前缀，旧票据失效，合成同场续录及缺口两侧音视频完整解码。未验证生产调度自动接管或跨卷重建。
+  evidence: docs/development/M1-02/crash.md
+container_recreate_auto_takeover:
+  status: mock_only
+  scope: AT-012 一次性 Collector 容器 SIGKILL 后彻底删除，再以相同镜像、源码挂载和持久媒体目录创建新容器；旧租约自然到期后自动接管并续录合成场次。
+  evidence: [docs/development/M1-02/crash.md, scripts/test_m1_pipeline.sh, backend/tests/integration/container_restart.py]
+  checks: bash scripts/test_m1_pipeline.sh --container-recreate 退出 0，缺口 60064～112792 毫秒；原 --auto-restart 回归退出 0，缺口 60064～112718 毫秒。两条路径均保留未核验尾片并完成前后片双轨解码；测试入口 Ruff、格式、mypy 与 Shell 语法检查通过。
+  limits: 仅一次性容器、合成媒体和临时 PG17。未在生产常驻服务上实际重建，未验证真实平台、跨卷恢复或整机掉电。
+  rollback: 仅测试脚本与文档，无迁移、生产配置或真实媒体变更；撤销测试入口和记录即可回退。
+manual_tail_disposition:
+  status: mock_only
+  scope: 损坏、无摘要、缺失或不可读尾片的人工处置边界：只读诊断、保留原件、可信备份复核、不可播放结论和事故记录；不在 M1-02 自动修复、补登记或删除媒体。
+  evidence: [docs/development/M1-02/diagnostics.md, backend/src/finintel/recording/diagnostics.py, backend/tests/test_tail_diagnostics.py]
+  checks: backend/.venv/bin/pytest -q backend/tests/test_tail_diagnostics.py backend/tests/test_tail_decode.py backend/tests/test_tail_seek.py --tb=short 通过 16 项；覆盖摘要匹配、损坏或无摘要保留、链接与资源边界、可选双轨解码和定位。
+  limits: 合成样本与操作手册，不代表已修复真实损坏 MKV，也不实现跨过 M1-02 边界的删除、生命周期清理或自动恢复。
+  rollback: 仅文档和进度记录，无代码、迁移或媒体变更。
+restart_after_unregistered_tail:
+  status: mock_only
+  scope: AT-003、AT-012 同场次续录拒绝未登记尾片终点，无历史封存时从零开始，有历史封存时按合成起点记录一次断流。录制单测 86 项、临时 PG17 管线 60 项通过。
+  evidence: docs/development/M1-02/tail.md
+unregistered_short_tail:
+  status: mock_only
+  scope: AT-003、AT-012 无检查点短录制在最终清单落盘后、摘要登记前中断，重复对账保留文件且不推进恢复位置。与首次写入复核共用临时 PG17 管线，59 项通过。
+  evidence: docs/development/M1-02/tail.md
+pending_target_change:
+  status: mock_only
+  scope: AT-053 B站合成开录前拒绝未提交的关闭监控、停用博主和场次转为未知，回滚后可再次复核。临时 PG17 管线 56 项及复核单测 10 项通过。释放锁至启动进程间仍有竞态。
+  evidence: docs/development/M1-02/preflight.md
+digest_lease:
+  status: mock_only
+  scope: 计算合成录像摘要期间使租约过期，验证同博主并发启动被拒，旧代不发布最终清单，完成对账后新代可重新录制。
+  evidence: docs/development/M1-parallel.md
+short_capture_lease:
+  status: mock_only
+  scope: 合成 FFmpeg 短录制结束后、生成最终清单前复核租约。临时 PG17 验证旧代失效时不生成最终清单，保留未完成运行供对账。
+  evidence: docs/development/M1-parallel.md
+overview_layout:
+  status: mock_only
+  scope: OverviewPage、LiveMonitors 共用 PanelHeader。AppShell 左下角通过 ServiceDetails 展示组件明细。App.test 和 PageHeader.test 覆盖入口位置与对话框。
+  checks: apps/web 执行 pnpm test src/App.test.tsx src/components/PageHeader.test.tsx src/pages/LivePage.test.tsx src/pages/CreatorsPage.test.tsx src/pages/TasksPage.test.tsx，65 项通过。变更文件 ESLint、Prettier 和 pnpm build 均退出 0。
+  deployment: 本机 Web index-vicWtAGC.js。/private/tmp/overview-align.9KQ5fT 下 node check.cjs deployed vicWtAGC 与 node add.cjs deployed vicWtAGC 退出 0。Chrome 模拟 API，验证筛选对齐、入口与添加平台，未访问真实平台。无迁移，保留旧资源及临时 previous.html。后续可排查原有授权弹窗测试失败。
+overview_monitor_ui:
+  status: mock_only
+  evidence: docs/development/M1-02/live-monitor.md
+  scope: 按平台账号匹配头像与昵称，异常原因提示，总览监控及任务筛选，系统组件折叠。已更新本机 Web 静态资源，未运行真实平台测试。
+scope: 真实账号后台直播检测、工作台状态展示、单机合成录制监管、同博主租约和锁、MKV 与断流登记、TS 复核与音频 PTS 映射
+recovery: 合成流滚动封存、磁盘余量保护、已提交恢复终点查询、租约过期后锁与封存前缀对账、强制终止监管器后同场续录实测、可信滚动录像和完整清单补登、合成尾片只读诊断命令、合成 MKV 摘要核对后可选音视频解码、按片内视频 PTS 抽检目标位置、同一合成运行跨 MKV 区间映射与断流拒绝、B站合成状态轮询前后复核授权租约与绑定版本、同一响应核查合成媒体候选并重新过滤过期项、合成录制启动前复核场次绑定及双租约与两轮候选、最终授权查询期间租约失效或接管时拒绝旧代启动

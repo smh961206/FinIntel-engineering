@@ -1,0 +1,5 @@
+scope: 仅限同一临时 PG17.12 实例中两个独立库、合成数据及平台密钥。M5-01 正式验收不变。
+checks:
+  - {command: bash scripts/test_m0_f04.sh, exit_code: 0, result: 两库均通过权限校验，82 张业务表，197 个索引定义一致，文档版本与配置一致，独立密钥解密成功，拒绝损坏和重复恢复}
+  - {command: bash -n scripts/test_m0_f04.sh, exit_code: 0}
+  - {command: cd backend && .venv/bin/ruff format --check ../scripts/m0_f04_drill.py && .venv/bin/ruff check ../scripts/m0_f04_drill.py && .venv/bin/mypy ../scripts/m0_f04_drill.py, exit_code: 0}

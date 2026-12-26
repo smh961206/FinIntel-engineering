@@ -1,11 +1,6 @@
 # SEC / DEP 专项验收
 
-执行状态见 `docs/development/progress.yaml` 与 `poc-matrix.md`。M0-01 已完成
-arm64 依赖锁、基础镜像 digest、实际构建/冒烟、依赖审计、许可证清单、SBOM、完整未过滤
-扫描和独立安全策略门禁。M0-02 增加独立 PG17 client 维护镜像并重新构建四个最终镜像，
-当前四个 arm64 镜像均为 0 Critical/0 High，且无例外/VEX；数据库 owner/app/backup
-角色隔离已在真实 PG17 通过。AMD64 仅记录 manifest 子 digest，未实际运行；本表条件不因
-静态检查自动通过。
+执行状态见[进度](progress.yaml)与 [POC 矩阵](poc-matrix.md)。M0-01、M0-02 当时完成 arm64 依赖与镜像锁定、构建、冒烟、SBOM 和安全门禁。当时四个镜像扫描均为 0 Critical / 0 High，无例外或 VEX，PG17 验证了 owner、app、backup 隔离。上述结论只适用于对应版本。发布前需按实际镜像重新校验，双架构产品验收仍归 M5-03。
 
 | ID | 可执行验收条件 |
 |---|---|
