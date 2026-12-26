@@ -29,6 +29,11 @@ from finintel.runtime.states import TaskControl, TaskState
 DEFAULT_FETCH_POLLING_INTERVAL = 1.0
 
 
+def fetch_poll_interval(queues: list[str]) -> float:
+    """两个入口均使用 LISTEN。只放宽独占批处理队列的断线兜底。"""
+    return 5.0 if set(queues) == {"batch_analysis"} else DEFAULT_FETCH_POLLING_INTERVAL
+
+
 def _publication_reason(error: Exception) -> str:
     text = str(error).strip()
     if text and "/" not in text and "SELECT" not in text.upper() and len(text) <= 180:
@@ -458,7 +463,7 @@ class RuntimeWorkerApp:
                         name=name,
                         wait=wait,
                         listen_notify=True,
-                        fetch_job_polling_interval=DEFAULT_FETCH_POLLING_INTERVAL,
+                        fetch_job_polling_interval=fetch_poll_interval(queues),
                         update_heartbeat_interval=heartbeat_seconds,
                         stalled_worker_timeout=max(3.0, heartbeat_seconds * 3),
                         install_signal_handlers=True,
@@ -598,6 +603,7 @@ __all__ = [
     "async_to_sync_dsn",
     "build_runtime_worker",
     "create_runtime_worker",
+    "fetch_poll_interval",
     "main",
 ]
 

@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import http.client
 import json
 import os
-import socket
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
-from urllib.parse import urlsplit
+from typing import TYPE_CHECKING, Any
 
 from finintel.heartbeat import read_heartbeat
+
+if TYPE_CHECKING:
+    import socket
 
 _COLLECTOR_SOCKET = Path("/run/finintel-auth/collector.sock")
 _DEFAULT_API_HEALTH_URL = "http://127.0.0.1:8000/api/v1/health"
@@ -115,6 +114,8 @@ def _read_collector_reply(connection: socket.socket, deadline: float) -> dict[st
 
 
 def _check_authorization(path: Path = _COLLECTOR_SOCKET) -> dict[str, str]:
+    import socket
+
     deadline = time.monotonic() + _PROBE_TIMEOUT_SECONDS
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
@@ -130,6 +131,8 @@ def _check_authorization(path: Path = _COLLECTOR_SOCKET) -> dict[str, str]:
 
 
 def _api_health_target(url: str | None) -> tuple[str, int, str]:
+    from urllib.parse import urlsplit
+
     target = url or os.environ.get("FININTEL_API_HEALTH_URL", _DEFAULT_API_HEALTH_URL)
     parts = urlsplit(target)
     if (
@@ -151,6 +154,8 @@ def _api_health_target(url: str | None) -> tuple[str, int, str]:
 
 def _check_api_http(url: str | None = None) -> dict[str, Any]:
     """复用运行中 API 的连接池与健康路由，避免每 5 秒重建整套应用。"""
+    import http.client
+
     host, port, path = _api_health_target(url)
     connection = http.client.HTTPConnection(host, port, timeout=_PROBE_TIMEOUT_SECONDS)
     try:
@@ -206,7 +211,18 @@ def _check_api_http(url: str | None = None) -> dict[str, Any]:
     }
 
 
-def main() -> None:
+def _probe(argv: list[str]) -> dict[str, Any]:
+    # Compose 固定参数只加载对应角色的依赖，其他写法和错误处理仍走通用解析。
+    match argv:
+        case ["--role", "worker" | "scheduler" | "collector" as role]:
+            return _check_fake(role)
+        case ["--role", "collector", "--auth-channel"]:
+            return _check_authorization()
+        case ["--role", "api", "--api-http"]:
+            return _check_api_http()
+
+    import argparse
+
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--role",
@@ -216,7 +232,7 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--auth-channel", action="store_true")
     mode.add_argument("--api-http", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.auth_channel:
         if args.role != "collector":
             parser.error("授权通道探测仅适用于 Collector")
@@ -226,10 +242,16 @@ def main() -> None:
             parser.error("HTTP 就绪探测仅适用于 API")
         result = _check_api_http()
     elif args.role == "api":
+        import asyncio
+
         result = asyncio.run(_check_api())
     else:
         result = _check_fake(args.role)
-    print(json.dumps(result, sort_keys=True))
+    return result
+
+
+def main() -> None:
+    print(json.dumps(_probe(sys.argv[1:]), sort_keys=True))
 
 
 if __name__ == "__main__":

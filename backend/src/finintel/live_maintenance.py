@@ -4,14 +4,16 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
 from psycopg import AsyncConnection
+from sqlalchemy import func, or_, select
 
 from finintel.ai.providers import ProviderRegistry
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
+from finintel.db.models import LiveSession, RecordingRun
 from finintel.db.notifications import SUMMARY_TRANSITION_CHANNEL
 from finintel.heartbeat import count_activity, measure_activity
 from finintel.live_policy import Stage, authorized_session, eligible_page
@@ -136,6 +138,24 @@ async def listen_summary_transitions(dsn: str, wake: asyncio.Event) -> None:
             retry_seconds = min(30.0, retry_seconds * 2)
 
 
+# 沉寂的历史场次仍扫全量，只在整轮完成后短暂等待。判断结果不能作为授权。
+HISTORY_SECONDS = 5.0
+_RECENT_WORK = select(
+    or_(
+        select(LiveSession.id)
+        .where(
+            or_(
+                LiveSession.ended_at.is_(None),
+                LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
+                LiveSession.ended_at >= func.now() - timedelta(minutes=5),
+            )
+        )
+        .exists(),
+        select(RecordingRun.id).where(RecordingRun.ended_at.is_(None)).exists(),
+    )
+)
+
+
 type SessionScan = Callable[[UUID, UUID | None], Awaitable[UUID | None]]
 
 
@@ -146,13 +166,17 @@ def account_scanner(
     wake: SummaryWake | None = None,
     interval: float = 1,
     observer: PipelineObserver | None = None,
+    *,
+    defer_history: bool = False,
 ) -> Page:
     """一轮每场处理一页。单场的异常不会使其余账号停在同一游标。"""
     cursors: dict[UUID, UUID] = {}
     next_scan = 0.0
+    history_due = 0.0
+    retry_round = False
 
     async def run(after: UUID | None) -> UUID | None:
-        nonlocal next_scan
+        nonlocal next_scan, history_due, retry_round
         sessions: list[UUID] = []
         following = after
         scanned = False
@@ -166,13 +190,28 @@ def account_scanner(
                     if selected:
                         sessions.append(selected)
                 except Exception as exc:
+                    history_due = 0.0
                     logger.warning("接续核验失败 stage=%s error=%s", stage, type(exc).__name__)
             if wake.pending:
                 wake.set()
         now = asyncio.get_running_loop().time()
         if not wake or now >= next_scan:
             async with runtime.database.session() as db:
+                if (
+                    defer_history
+                    and after is None
+                    and not sessions
+                    and now < history_due
+                    and await db.scalar(_RECENT_WORK) is False
+                ):
+                    count_activity(f"history.{stage}.skipped")
+                    return None
+                history_due = 0.0
+                if after is None:
+                    retry_round = False
                 page, following = await eligible_page(db, stage, after)
+                if defer_history and following is None and not retry_round:
+                    history_due = now + HISTORY_SECONDS
             sessions.extend(page)
             scanned = not sessions
             next_scan = now + interval
@@ -184,11 +223,16 @@ def account_scanner(
                 scanned = True
                 if observer is not None:
                     observer.observe(evidence, datetime.now(UTC), complete=not cursor)
+                if cursor or evidence.missing or evidence.unverified:
+                    retry_round = True
+                    history_due = 0.0
                 if cursor:
                     cursors[session] = cursor
                 else:
                     cursors.pop(session, None)
             except Exception as exc:
+                retry_round = True
+                history_due = 0.0
                 # 已生成候选但建单失败时，仍然有本轮实际扫描的证据。
                 if observer is not None and evidence.missing:
                     scanned = True
@@ -277,7 +321,15 @@ async def live_maintenance(
     def scanner(name: str, stage: Stage, scan: SessionScan) -> Page:
         period = SCAN_SECONDS[name]
         observer.periods[stage] = period
-        return account_scanner(runtime, stage, scan, wakes.get(name), period, observer)
+        return account_scanner(
+            runtime,
+            stage,
+            scan,
+            wakes.get(name),
+            period,
+            observer,
+            defer_history=stage in ("asr", "correction"),
+        )
 
     stages: dict[str, Page | CountedPage] = {
         "recording": lambda after: reconcile_page(runtime.database, root, after=after),
@@ -366,8 +418,6 @@ async def live_maintenance(
             )
 
         async def account_read(session: UUID, after: UUID | None) -> UUID | None:
-            from finintel.db.models import LiveSession
-
             async with runtime.database.session() as db:
                 live = await db.get(LiveSession, session)
                 if not live:
@@ -405,8 +455,6 @@ async def live_maintenance(
                 await analysis.scan(runtime, live=True, selected=session)
 
             async def summarize(session: UUID, _: UUID | None) -> None:
-                from finintel.db.models import LiveSession
-
                 # 最终清单刚替换时，末批语音任务可能还没有入队。
                 async with runtime.database.session() as db:
                     live = await db.get(LiveSession, session)

@@ -46,7 +46,11 @@ async def recover_page(
     )
     info = RecordingRun.process_info
     query = (
-        select(RecordingRun.id, info["manifest_sha256"].astext)
+        select(
+            RecordingRun.id,
+            info["manifest_sha256"].astext,
+            or_(RecordingRun.ended_at.is_(None), confirmed_audio_clause()),
+        )
         .where(
             dispatchable(real_sessions),
             info["audio_batches"].as_integer() > 0,
@@ -72,12 +76,15 @@ async def recover_page(
         query = query.where(RecordingRun.id > after)
     async with runtime.database.session() as db:
         pending = (await db.execute(query)).all()
-    for run_id, digest in pending:
-        if completed_manifests is not None and digest and completed_manifests.get(run_id) == digest:
-            async with runtime.database.session() as db:
-                run = await db.get(RecordingRun, run_id)
-                if run and (run.ended_at is None or audio_dispatch_confirmed(run.process_info)):
-                    continue
+    for run_id, digest, confirmed in pending:
+        # 只在本次事务内清单、关场状态及确认标记一致时复用，省去逐条重新开会话。
+        if (
+            confirmed
+            and digest
+            and completed_manifests is not None
+            and completed_manifests.get(run_id) == digest
+        ):
+            continue
         try:
             await dispatch_audio(
                 runtime, providers, root, run_id, missing_only=True, real_sessions=real_sessions

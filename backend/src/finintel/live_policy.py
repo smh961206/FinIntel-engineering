@@ -1,6 +1,7 @@
 """直播五阶段统一准入，保留升级前已授权场次的处理范围。"""
 
 from datetime import timedelta
+from functools import lru_cache
 from typing import Literal
 from uuid import UUID
 
@@ -113,6 +114,8 @@ def monitoring_or_recovery(*, summary: bool = False) -> ColumnElement[bool]:
     )
 
 
+# 只缓存五种不可变 SQL 结构。授权、当前时钟、删除证据始终在库内按本次快照求值。
+@lru_cache(maxsize=5)
 def _eligible(stage: Stage) -> Select[UUID]:
     """扫描、单场核验和预留共用筛选条件，先排除未授权历史场次再分页。"""
     local = aliased(Setting)

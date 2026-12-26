@@ -204,7 +204,7 @@ def test_missing_manifest_before_submission_is_redacted_and_does_not_stop_scanni
         db = runtime.database.session.return_value.__aenter__.return_value
         sid, key = uuid4(), uuid4()
         db.execute = AsyncMock(return_value=MagicMock())
-        db.execute.return_value.all.return_value = [(key, "敏感清单")]
+        db.execute.return_value.all.return_value = [(key, "敏感清单", False)]
         observer = PipelineObserver({"asr": 1}, datetime.now(UTC))
 
         async def scan(session: UUID, after: UUID | None) -> UUID | None:

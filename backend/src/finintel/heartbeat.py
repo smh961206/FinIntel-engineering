@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 import time
 from collections import Counter
 from collections.abc import Iterator
@@ -38,6 +37,8 @@ def measure_activity(name: str) -> Iterator[None]:
 
 def publish_activity(role: Literal["api", "collector"]) -> None:
     """复用容器已有的健康请求发布计数。写入故障不影响就绪判断。"""
+    import tempfile
+
     now = time.monotonic()
     if role in _last_export and now - _last_export[role] < 4:
         return

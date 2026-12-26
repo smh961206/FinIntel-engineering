@@ -305,11 +305,13 @@ async def scan_real_correction(
                 rows.order_by(TranscriptSegment.part_no, TranscriptSegment.sequence_no).limit(8)
             )
         ).all()
+        # 一页最多八段，仅取已有的确定任务 ID。实际创建仍走任务运行时的幂等核验。
+        ids = [task_id(raw.id) for _, raw, _ in page if raw.body.strip()]
+        existing = set(await db.scalars(select(Task.id).where(Task.id.in_(ids)))) if ids else set()
         for line, raw, anchor_id in page:
             if remaining is not None and len(drafts) >= remaining:
                 break
-            existing_task = await db.get(Task, task_id(raw.id))
-            if not raw.body.strip() or existing_task is not None:
+            if not raw.body.strip() or task_id(raw.id) in existing:
                 continue
             # 确认原稿由同一场已成功的真实 ASR Task 发布。
             source = await _asr_source(db, session.content_id, line.id, raw.id, anchor_id)
