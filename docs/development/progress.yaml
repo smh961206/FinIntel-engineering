@@ -7955,7 +7955,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
   M1-03:
     audio_cleanup_20261226:
-      status: in_progress
+      status: deployed_pending_live_acceptance
       scope: ADR-296。用户批准只更新 finintel-demo 主 Worker，不删除媒体，不手工重发，不更改预算。涉及 AT-004 和 AT-005 的补投、接回和尾窗复核。
       findings: 5 分钟内 1265 条告警来自 13 场直播的 23 次录制。14 次缺文件共 770 条，9 次前序未确认共 495 条。23 次均已结束、列入本场删除清单，Worker 媒体目录下无对应目录。涉及 7525 个历史任务，其中 3072 个 ASR 任务。
       changes: 按 ADR-098 精确识别已删除的录制，分页前和投递时排除。接回保留旧序号，关场仍核对保留录制的当前摘要、投递确认与进程复核结果。保留未授权删除的文件缺失告警。
@@ -7966,6 +7966,18 @@ tasks:
         - >-
           修复后 PYTEST_ADDOPTS="-k 'test_live_delete_media or test_live_closeout or test_pause_dispatch or test_live_pipeline or test_recording_reconcile or test_report_schedule or test_reading_layout_pipeline or test_whole_session_workflow or test_analysis_pipeline or test_partial_report'"
           bash scripts/test_m1_pipeline.sh 退出 0，PG 17.12 共 53 通过、178 未选、6 个警告。前后 scripts/check_live_recovery.py 均无受保护对象，未使用豁免。
+        - >-
+          backend 下 .venv/bin/python -m pytest -q --tb=short tests/test_{analysis_progress_status,asr_empty_recovery,audio_dispatch_confirmation,chapter_recovery,live_closeout_unit,live_maintenance,live_policy,live_reading_schedule,live_window_policy,progress_gaps,reading_layout,recording_mapping,recording_prefix,recording_rolling,reschedule_inputs,speech_timing,spool_tail_recovery,summary_stage_recovery,timeline_excerpt_recovery}.py
+          退出 0，220 通过，含前述 26 项单测。再次在与上线代码一致的 3c636123 隔离快照中运行，仍为 220 通过，不重复计数。
+        - 暂存树导出后运行 backend/.venv/bin/python 临时目录/scripts/validate_final_design.py 退出 0，60 个任务、197 个验收或 POC ID、293 份 ADR 静态检查通过。git diff --cached --check 退出 0。
+      deployment:
+        - 2026-12-26 北京时间 14:10:07 和 14:10:15，scripts/check_live_recovery.py 部署前后只读核对四类对象，均无受保护对象，未使用豁免。部署前运行任务、在途预留和待确认二维码均为 0。
+        - >-
+          3c636123 的 backend/src 隔离快照与原版本仅 4 个文件不同。核对 Compose 配置指纹和镜像，仅变更只读 /app/src。
+          backend/.venv/bin/python data/releases/audio-296-20261226/release.py deploy worker 退出 0，使用 up -d --no-deps --no-build --pull never worker。
+          finintel-demo 的 9 个容器健康，仅主 Worker 更换，其他 8 个标识不变。容器内 4 个文件 SHA-256 与已验证快照一致，心跳 ready。未修改凭据、媒体、预算、服务路由或网络。
+        - 只读复核当前授权范围内的已结束连续录制，28 次含音频的录制中 23 次精确命中已删除目录，5 次保留的录制均存在目录和终场清单，持久化投递摘要与清单一致。未检查未授权场次的文件。
+        - 北京时间 14:10:09 至 14:15:09 新 Worker 启动后首 5 分钟，docker logs 按开始、结束时间统计，音频补投失败、账号自动处理失败、直播维护失败及异常堆栈均为 0。14:15:16 门禁仍无受保护对象，未使用豁免。13 场历史任务仍为 7525 个，其中 ASR 3072 个。上线至复核时没有新增业务任务、任务尝试、费用预留和账单记录。5 个监控游标均为 OFFLINE，未出现自然开播。
       remaining: 下次自然开播观察平台授权复核、录制续接、分段、下播总结和实际费用。不主动触发真实任务。API 仍使用旧版关场进度查询。
       rollback: 无迁移。先复核录制保护、在途任务和预留，再单独切回旧版 Worker 只读源码挂载，旧告警可能恢复。
     backlog_recovery_20261221:
