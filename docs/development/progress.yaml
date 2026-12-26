@@ -8192,9 +8192,10 @@ tasks:
     remaining: 已有实播转写、校对与空识别恢复记录；补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
   M1-04:
     summary_hide_playback_time_20261226:
-      status: mock_only
+      status: deployed_pending_live_acceptance
       scope: 总结正文移除引用时间和播放按钮，保留底层引用、搜索、复制及时间轴与逐字稿定位。
-      evidence: apps/web 下 pnpm test LiveSummary LiveWorkbench LivePage 复跑 169 项通过，pnpm typecheck、相关 ESLint 和 Prettier 检查均退出 0。未部署，未实机验收。
+      evidence: apps/web 下 pnpm test LiveSummary LiveWorkbench LivePage 复跑 169 项通过，pnpm typecheck、相关 ESLint 和 Prettier 检查均退出 0。
+      deployment: f24a426c 已部署。Chrome 沙箱使用带 7 秒引用的合成视频，在 1440、390、320 宽度验证摘要、核心结论和专题无播放时间及按钮，时间轴点击定位到第 7 秒，逐字稿时间可点击。未用真实场次验收。发布和回退见 M3-01 replay_tabs_299。
     reading_controls_20261226:
       status: deployed_pending_live_acceptance
       scope: 三页签移除底部首尾按钮，已有总结移除顶部状态行。时间轴返回当前播放主题，保留搜索与播放时间。
@@ -9580,12 +9581,15 @@ tasks:
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
     replay_tabs_299:
-      status: mock_only
+      status: deployed_pending_live_acceptance
       scope: 按修订后的 ADR-299，PT-010 离线回放和模型设置共用四个页签，任务追踪复用名称。默认概览，详述可切换，旧版综述和补充按输入单独显示，分章自动识别只读。
       evidence:
         - "在 4e00d91e 上仅加入本次前端改动的快照内，apps/web 下 pnpm test PromptsPage PromptModelSettings summaryStages SceneRoutes TaskTrace PromptReviewTasks 通过 41 项，pnpm build、改动文件 ESLint 与 Prettier 检查退出 0。并行修改期间版本历史的两项丢弃测试曾失败，工作区复跑六组测试 42 项均通过。"
         - "临时 Playwright 脚本 replay.py 对隔离构建执行 Chrome 沙箱离线检查，退出 0。1440、820、390、320 宽度覆盖浅色和深色、左右键、旧版输入、分章识别、无效输入、模式切换和历史运行参考，未见页签截断及横向溢出。"
-      remaining: 未部署，未使用真实账号或调用模型。无数据库、提示词或模型配置变更，回退 Web 即可。真实评测及发布门槛保持不变。
+        - "f24a426c 合并发布快照 pnpm build、Prettier、ESLint 通过。并行构建时首次测试有 3 项未通过。pnpm test --maxWorkers=1 PromptsPage PromptModelSettings summaryStages SceneRoutes TaskTrace PromptReviewTasks LiveSummary LiveWorkbench LivePage 串行复测 210 项全部通过。合并包 Chrome 沙箱复测上述四种宽度均通过。"
+      deployment: 2026-12-26 17:48 上海时间，data/releases/replay-summary-20261226/publish.py publish 退出 0。仅更新 Web 静态挂载，d84157d44116 healthy，重启 0，入口和 39 个 JS/CSS 文件逐字节一致。前后门禁均无保护对象、无豁免，其他八个容器 ID 不变。
+      rollback: 复查录制门禁后使用同目录 rollback.json 定向恢复 Web 上个挂载。无数据库迁移、提示词或模型配置变更。
+      remaining: 未使用真实账号或调用模型，真实评测及发布门槛保持不变。
     summary_replay_301:
       status: offline_verified_pending_live_acceptance
       scope: ADR-301，PT-010 原请求和候选兼容性，未执行真实模型 A/B 或发布回滚。
