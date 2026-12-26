@@ -8184,13 +8184,14 @@ tasks:
     remaining: 已有实播转写、校对与空识别恢复记录；补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
   M1-04:
     reading_299:
-      status: mock_only
+      status: deployed_pending_live_acceptance
+      release_evidence: docs/development/M3-01/reading-release-299.md
       scope: ADR-299，AT-005。时间轴和总结统一阅读、搜索、复制与预览文案，沿用 ADR-297 三页签搜索，保留引用和原话。结构化任务结果可查看原始版本。
       verification:
-        - apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/{LivePage,PromptsPage,PromptReviewTasks,TasksPage,TaskTrace,TaskReference,summaryStages}.test.tsx --maxWorkers=2，19 个文件 413 项通过，退出 0。jsdom 未模拟媒体加载。
+        - apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/{LivePage,PromptsPage,PromptReviewTasks,TasksPage,TaskTrace,TaskReference,summaryStages}.test.tsx --maxWorkers=2，19 个文件首版 418 项、补丁版 437 项通过，退出 0。jsdom 未模拟媒体加载。
         - apps/web 下 pnpm exec tsc --noEmit、pnpm exec eslint 变更文件 --max-warnings 0、pnpm exec prettier --check 变更文件均退出 0。
         - Playwright 使用保留沙箱的 Chrome 和本地合成场次，拦截外部请求。1360、390、320 像素下三页签搜索、高亮、Enter、Shift + Enter 和 Esc 通过。50 条合成样本下，阶段选择框与输入框等宽，分别为 578、324、254 像素，弹窗无横向溢出，退出 0。
-      remaining: 未部署，未使用真实账号、历史场次或供应商。上线前复核历史文案误删与遗漏。
+      remaining: 已部署并通过 ba43894a 历史场次只读快照验收。实际登录、播放、下一场直播和其他历史文案仍待复核。
     reading_and_handoff_297:
       status: deployed_pending_live_acceptance
       scope: ADR-297，M1-01 授权按钮、M1-03 文字接续、M1-04 三视图和 M1-07 自动总结请求。AT-005、AT-015 已定向部署 610fe216，随后以 dbfc2b66 更新 M1-04、M1-07 和 M3-01 总结评测与阅读交互，待实播验证。
@@ -9149,14 +9150,15 @@ tasks:
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
     editorial_299:
-      status: mock_only
+      status: draft_registered_pending_evaluation
+      release_evidence: docs/development/M3-01/reading-release-299.md
       scope: ADR-299，manifest 1.6.4，PT-003/004/010/027 源模板统一博主称谓与精简要求，PT-004 保持停用。
       verification:
         - backend 下 .venv/bin/python -m pytest -q tests/test_live_window_summary.py tests/test_timeline_heading.py tests/test*prompt*.py tests/test*summary*.py tests/test_task_context.py tests/test_live_health.py tests/test_reading_layout.py，148 项通过，退出 0。覆盖旧版冻结规则、四个模板及 PT-010 各阶段编译。
         - backend 下 .venv/bin/ruff check、.venv/bin/ruff format --check 检查 10 个变更文件，.venv/bin/mypy 检查 5 个变更源码，均退出 0。
         - 仓库根目录执行 backend/.venv/bin/python scripts/validate_ai_contracts.py 退出 0，34 个 Schema 和 27 个模板校验通过。语义样本只检查 Schema，未做真实模型质量验收。
         - scripts/validate_final_design.py 在本机工作区因环境文件隔离断言退出 1。以当前 git ls-files 对应工作区文件及本次 4 个新增文件建立临时源码快照，保留原校验脚本复测退出 0。git diff --check 退出 0。
-      remaining: 需在提示词工程审核候选、按授权完成真实评测再发布。未重生成历史内容。
+      remaining: PT-003 V8、PT-010 V26、PT-027 V5 已建草稿，待真实评测及复核。未重生成历史内容。
     summary_loading_20261221:
       status: mock_only
       result: AT-005 总结页签首次读取、等待及生成显示加载动画，生成新版时保留旧正文。未部署，未验证真实场次。
@@ -9525,7 +9527,8 @@ tasks:
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
     replay_299:
-      status: mock_only
+      status: deployed_pending_live_acceptance
+      release_evidence: docs/development/M3-01/reading-release-299.md
       scope: ADR-299，PT-010 离线回放四种 edition 与历史输入同步，分章分页和中间归并按已有契约自动识别并只读。无效 JSON、阶段或任务不匹配时保留输入并阻止提交。共用 Select 全宽布局。
       verification: 见 M1-04 reading_299。Chrome 验证手动阶段切换、粘贴历史输入反向更新、分章识别不改写原文、无效输入禁用。未执行真实付费评测及 AT-011 线上发布回滚。
     prompt_review_task_presentation:
