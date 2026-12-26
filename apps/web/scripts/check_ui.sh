@@ -4,6 +4,7 @@ set -e
 cd "$(dirname "$0")/.."
 root="$(pwd)"
 python="$root/../../backend/.venv/bin/python"
+"$python" scripts/browser_preflight.py
 out="$(mktemp -d "${TMPDIR:-/tmp}/finintel-ui.XXXXXX")"
 echo "本次界面验收目录 $out"
 export FININTEL_UI_BUNDLE="$out/web" PROMPTS_WEB_DIST="$out/web" FININTEL_UI_SCREENSHOTS="$out"

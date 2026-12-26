@@ -1,5 +1,10 @@
 # FinIntel — Codex repository instructions
 
+## macOS 本机浏览器测试
+
+- 在 macOS 上使用 Codex 时，凡需启动本机 Chrome 或 Chromium 的测试，首次执行就为该条浏览器命令申请沙箱外运行（`sandbox_permissions="require_escalated"`）。包括无头 Playwright、临时脚本、`apps/web/scripts/check_ui.sh`、单页验收及间接启动浏览器的 pytest 用例。普通构建、静态检查和不启动浏览器的测试仍在默认环境执行。
+- 看到 `CODEX_SANDBOX=seatbelt` 时不要试启动或循环重试。未获授权时明确记录浏览器测试未执行，继续其他可独立执行的检查。保留 Chrome 自身的沙箱和隔离的临时用户目录，禁止使用 `--no-sandbox`、清除沙箱标记或复用日常浏览器会话。真实平台访问、凭据和录制保护仍按下文执行。
+
 ## 任务入口
 先读 `START-HERE.md`、`docs/architecture/decisions.md` 和 `docs/development/backlog.yaml`。每次只实现一个明确 ID（或用户明确批准的一组），遵守依赖与 POC gate；先读关联 PRD BR/AT、UI、领域契约和 ADR。用户新决策 > 已批准决策/PRD/UI > 对应版本化契约 > 建议参数；冲突记录 ADR，不自行扩大范围。ARCH-01～84 全部已批准，所有 POC 门槛保留；允许离线设计/POC准备，不自动运行真实服务。
 

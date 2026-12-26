@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Route, expect, sync_playwright
 from test_web_optimizations import fixture_state
@@ -127,6 +128,7 @@ def verify(
 
 
 if __name__ == "__main__":
+    require_local_browser()
     with sync_playwright() as pw:
         chrome = pw.chromium.launch(channel="chrome", chromium_sandbox=True)
         try:

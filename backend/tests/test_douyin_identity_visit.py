@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -62,6 +63,8 @@ class IdentitySite:
 
 @asynccontextmanager
 async def identity_browser() -> AsyncIterator[tuple[Browser, DouyinSession, str, IdentitySite]]:
+    if sys.platform == "darwin" and os.environ.get("CODEX_SANDBOX") == "seatbelt":
+        pytest.fail("浏览器测试未执行。请为该用例申请 require_escalated 后再运行。", pytrace=False)
     site = IdentitySite()
     server = await asyncio.start_server(site.handle, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]

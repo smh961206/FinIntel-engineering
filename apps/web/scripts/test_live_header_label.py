@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Route, expect, sync_playwright
 from test_web_optimizations import fixture_state
@@ -151,6 +152,7 @@ def verify(browser, width: int, height: int, errors: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    require_local_browser()
     errors: list[str] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(

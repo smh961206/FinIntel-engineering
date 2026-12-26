@@ -13,6 +13,12 @@
 | 真实供应商 POC | 专项脚本 + 人工授权 | 合法测试账号、真实媒体、固定预算 | 按 POC 矩阵记录通过/失败/阻塞 |
 | 长期运行 | Compose + 指标快照 | 5路本地合成，另做允许的真实采集 | 72h、资源/延迟/丢失区间/恢复 |
 
+## macOS 上的本机浏览器测试
+
+在 Codex 中先把纯构建、单元测试与本机浏览器测试分开。只有需要本机浏览器的命令才申请沙箱外运行，首次运行就申请，详见[仓库规则](../../AGENTS.md#macos-本机浏览器测试)。保留 Playwright 的 Chromium 沙箱，使用本地合成数据。
+
+macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向系统注册。Web 脚本在启动 Playwright 前检查该标记，`check_ui.sh` 在构建前检查一次，`test_douyin_identity_visit.py` 在启动本地测试服务前检查。被拦截时返回非零状态并提示 `require_escalated`，按未执行记录。新增 Web 浏览器脚本在启动前调用 `browser_preflight.require_local_browser()`。运行 `backend/.venv/bin/python -m pytest -q backend/tests/test_browser_preflight.py` 可离线验证检查逻辑，无需打开 Chrome。
+
 ## 代码与现行文档一致性
 
 常规 CI 的 `make check` 经 `make test` 运行 Web 与后端两组检查。只修改相关功能时可从仓库根目录定向执行。

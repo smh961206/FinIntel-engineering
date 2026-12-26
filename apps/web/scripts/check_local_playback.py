@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from browser_preflight import require_local_browser
 from fastapi import FastAPI
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_read import build_live_router
@@ -326,6 +327,8 @@ async def verify(
 
 
 async def run(source: Path, bundle: Path) -> None:
+    require_local_browser()
+
     async def fixture_session() -> None:
         return None
 

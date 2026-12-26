@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from browser_preflight import require_local_browser
 from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
 
 ORIGIN = "http://127.0.0.1:8080"
@@ -228,6 +229,7 @@ def main() -> None:
         "--require-disconnect", action="store_true", help="缺少断流回放样本时退出 3"
     )
     args = parser.parse_args()
+    require_local_browser()
     counts: list[int] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", chromium_sandbox=True)

@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
+from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Locator, Route, expect, sync_playwright
 
@@ -742,6 +743,7 @@ def verify(
 
 
 if __name__ == "__main__":
+    require_local_browser()
     with TemporaryDirectory() as folder, sync_playwright() as playwright:
         root = Path(folder).resolve()
         subprocess.run(

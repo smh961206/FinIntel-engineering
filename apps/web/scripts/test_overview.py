@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Route, expect, sync_playwright
 
@@ -294,6 +295,7 @@ def verify(
 
 
 if __name__ == "__main__":
+    require_local_browser()
     bundle = Path(sys.argv[1]).resolve()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True)

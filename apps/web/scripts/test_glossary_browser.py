@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
 from playwright.sync_api import expect, sync_playwright
 from sticky_checks import check_columns
@@ -394,6 +395,7 @@ def verify(browser, width: int, height: int) -> None:
 
 
 if __name__ == "__main__":
+    require_local_browser()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
         try:

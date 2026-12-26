@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from browser_preflight import require_local_browser
 from playwright.sync_api import Browser, Route, expect, sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
@@ -88,6 +89,7 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
 
 
 if __name__ == "__main__":
+    require_local_browser()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             channel="chrome", chromium_sandbox=True, headless=True

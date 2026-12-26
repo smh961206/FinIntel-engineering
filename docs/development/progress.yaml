@@ -1,4 +1,12 @@
 version: '2.62'
+macos_browser_preflight_20261226:
+  scope: 本机开发测试环境，覆盖 M1-09 通知、M1-04 直播等 Web 浏览器脚本和 M1-01 本地身份合成用例。不改变产品功能或任务验收状态。
+  change: Codex 在 macOS 首次运行本机浏览器测试时申请授权。受限时 Web 脚本和批量入口提前退出，后端用例在创建本地服务前报告未执行。保留 Chrome 自身沙箱。
+  verification:
+    - 受限环境逐项核对 18 个 Web 入口均在打开浏览器前返回授权提示。check_ui.sh、test_notifications_browser.py、pytest -x backend/tests/test_douyin_identity_visit.py 均按预期退出 1，未计为业务测试通过。
+    - backend/.venv/bin/python -m pytest -q backend/tests/test_browser_preflight.py 离线回归 5 项通过，退出 0。后端变更与预检模块 Ruff 检查、格式检查通过。
+    - 授权环境使用本地静态包和合成响应运行 apps/web/scripts/test_notifications_browser.py，320 至 1440 像素的 7 组视口通过，退出 0。未运行其余页面的完整浏览器验收。
+  protection: 运行浏览器前只读检查 finintel-demo，未发现受保护对象，未使用豁免。未部署或修改录制、系统设置和浏览器配置。独立临时脚本和旧副本需遵循仓库指令。
 live_recovery_20261226:
   scope: M0-05、M1-01、M1-02、M1-04、M1-07、M1-08。修复直播语义分段、下播整场总结及双平台身份和房间检测。
   status: deployed_pending_live_acceptance
