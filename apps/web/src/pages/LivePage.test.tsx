@@ -1932,7 +1932,7 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
       },
     }),
   );
-  expect(reportPanel.getByText("正在生成新版总结，当前显示上一版")).toBeVisible();
+  expect(reportPanel.queryByText("正在生成新版总结，当前显示上一版")).toBeNull();
   expect(reportPanel.getByText("市场情绪回顾")).toBeVisible();
   rerender(view(closed, { ...summary, session_id: "other" }));
   expect(screen.getByText("总结与当前场次不匹配。")).toBeVisible();

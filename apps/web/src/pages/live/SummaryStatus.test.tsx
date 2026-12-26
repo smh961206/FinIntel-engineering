@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { liveDetailInterval } from "../../api/live";
 import { RecordingDiagnostics } from "./RecordingDiagnostics";
-import { SummaryStatus, SummaryUpdate } from "./SummaryStatus";
+import { SummaryStatus } from "./SummaryStatus";
 
 const progress: ApiSchemas["LiveAnalysisProgress"] = {
   audio_bps: 9999,
@@ -96,16 +96,6 @@ it.each(["FAILED", "CANCELLED", "UNAVAILABLE"] as const)(
     expect(document.querySelector("[data-summary-state-icon]")).toHaveClass("text-warning");
   },
 );
-
-it("已有正式总结时用细进度线提示后台刷新", () => {
-  const { container, rerender } = render(<SummaryUpdate state="PROCESSING" />);
-
-  expect(screen.getByRole("status")).toHaveTextContent("正在生成新版总结，当前显示上一版");
-  expect(container.querySelector(".fi-refresh")).not.toBeNull();
-  expect(container.querySelector("svg.motion-safe\\:animate-spin")).toBeNull();
-  rerender(<SummaryUpdate state="READY" />);
-  expect(container).toBeEmptyDOMElement();
-});
 
 it("没有可用逐字稿时显示确定原因，不保留生成动画或任务链接", () => {
   render(

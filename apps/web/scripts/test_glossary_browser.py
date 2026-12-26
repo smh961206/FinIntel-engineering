@@ -122,7 +122,10 @@ def check_scope(page) -> None:
     assert directory.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     search.fill("")
-    if toggle.is_visible() and not directory.get_by_role("button", name="全局词库").is_visible():
+    if (
+        toggle.is_visible()
+        and not directory.get_by_role("button", name="全局词库").is_visible()
+    ):
         toggle.click()
     directory.get_by_role("button", name="全局词库").click()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
@@ -212,7 +215,9 @@ def verify(browser, width: int, height: int) -> None:
         elif path == f"/api/v1/glossary/versions/{published_id}":
             route.fulfill(json=published)
         elif path == f"/api/v1/glossary/versions/{draft_id}":
-            route.fulfill(json={**draft, "state": "discarded"} if discarded["value"] else draft)
+            route.fulfill(
+                json={**draft, "state": "discarded"} if discarded["value"] else draft
+            )
         elif (
             path == f"/api/v1/glossary/versions/{draft_id}/discard"
             and route.request.method == "POST"
@@ -278,10 +283,22 @@ def verify(browser, width: int, height: int) -> None:
     expect(page.get_by_text("当前编辑基线为已发布 V1。")).to_be_visible()
     expect(page.get_by_role("button", name="保存草稿")).to_be_disabled()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
+    # 拉长词条列表，核对编辑栏换行后搜索栏仍紧贴其下沿。
+    delta = page.locator(".list-toolbar").evaluate("""bar => {
+      const ws = document.querySelector("#app-workspace");
+      const editor = document.querySelector(".editor-toolbar");
+      const table = document.querySelector('table[aria-label="词条列表"]');
+      const start = ws.scrollTop;
+      const height = table.style.height;
+      table.style.height = "160vh";
+      ws.scrollTop += bar.getBoundingClientRect().top - ws.getBoundingClientRect().top + 100;
+      const gap = bar.getBoundingClientRect().top - editor.getBoundingClientRect().bottom;
+      table.style.height = height;
+      ws.scrollTop = start;
+      return gap;
+    }""")
+    assert abs(delta) < 1, (width, delta)
     if width >= 1440:
-        # 切回全局词库后，等待新表头应用实测的工具栏高度再检查滚动位置。
-        toolbar_height = page.locator(".list-toolbar").evaluate("el => el.offsetHeight")
-        expect(page.locator("thead")).to_have_css("top", f"{toolbar_height}px")
         check_columns(page.locator("thead"))
     dims = page.evaluate("""() => [innerWidth,document.documentElement.scrollWidth]""")
     assert dims[1] <= dims[0], dims

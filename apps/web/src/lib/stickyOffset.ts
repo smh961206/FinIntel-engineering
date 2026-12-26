@@ -15,6 +15,7 @@ function measureOffset(property: string) {
   };
 }
 
+export const measureEditor = measureOffset("--editor-height");
 export const measureToolbar = measureOffset("--toolbar-height");
 export const measurePlayer = measureOffset("--player-height");
 

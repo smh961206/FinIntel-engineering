@@ -391,7 +391,7 @@
   @media (min-height: 620px) {
     .list-toolbar {
       position: sticky;
-      top: 0;
+      top: var(--editor-height, 0px);
       z-index: 10;
       background: var(--fi-surface);
       box-shadow: 0 1px var(--fi-border);
@@ -399,7 +399,7 @@
 
     .column-heading {
       position: sticky;
-      top: var(--toolbar-height, 0px);
+      top: calc(var(--editor-height, 0px) + var(--toolbar-height, 0px));
       z-index: 5;
       box-shadow: 0 1px var(--fi-border);
     }

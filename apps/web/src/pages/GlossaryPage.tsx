@@ -5,7 +5,7 @@ import { PanelTitle } from "../components/PanelHeader";
 import { VersionedEditorHeader } from "../components/VersionedEditorHeader";
 import { VersionHistoryTag } from "../components/VersionHistoryTag";
 import { VersionRollbackButton } from "../components/VersionRollbackButton";
-import { measureToolbar } from "../lib/stickyOffset";
+import { measureEditor, measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -451,7 +451,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const selectedVersion = displayed ?? active;
   return (
     <section className="space-y-4">
-      <div className="editor-toolbar surface-panel p-4">
+      <div ref={measureEditor} className="editor-toolbar surface-panel p-4">
         <VersionedEditorHeader
           icon={BookOpenText}
           title={owner ? "博主专用词库" : "全局词库"}

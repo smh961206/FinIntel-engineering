@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Search, ChevronUp, ChevronDown, ArrowUpToLine, ArrowDownToLine } from "lucide-react";
+import { Search, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { useTabState } from "../../stores/tabState";
@@ -250,64 +250,5 @@ export function SearchableReading({
       </div>
       {children}
     </Query.Provider>
-  );
-}
-
-export function ScrollHints({
-  panel,
-  label,
-  revision,
-}: {
-  panel: Panel;
-  label: string;
-  revision: unknown;
-}) {
-  const [edges, setEdges] = useState(0);
-  useLayoutEffect(() => {
-    const box = panel.current;
-    if (!box) {
-      setEdges(0);
-      return;
-    }
-    const measure = () =>
-      setEdges(
-        (box.scrollTop > 5 ? 1 : 0) |
-          (box.scrollHeight - box.clientHeight - box.scrollTop > 5 ? 2 : 0),
-      );
-    measure();
-    box.addEventListener("scroll", measure, { passive: true });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(box);
-    if (box.firstElementChild) observer?.observe(box.firstElementChild);
-    return () => {
-      observer?.disconnect();
-      box.removeEventListener("scroll", measure);
-    };
-  }, [panel, label, revision]);
-  if (!edges) return null;
-  return (
-    <div className="flex shrink-0 justify-center gap-3 border-t border-border bg-surface py-0.5">
-      {([1, 2] as const).map((edge) => {
-        if (!(edges & edge)) return null;
-        const Icon = edge === 1 ? ArrowUpToLine : ArrowDownToLine;
-        const title = edge === 1 ? "回到顶部" : "滚至底部";
-        return (
-          <Button
-            key={edge}
-            variant="ghost"
-            size="compact"
-            className="gap-1 text-secondary"
-            aria-label={label + title}
-            onClick={() => {
-              const box = panel.current;
-              if (box) scrollReading(box, edge === 1 ? 0 : box.scrollHeight);
-            }}
-          >
-            <Icon aria-hidden />
-            {title}
-          </Button>
-        );
-      })}
-    </div>
   );
 }

@@ -359,6 +359,10 @@ it("时间轴搜索期间回放跨主题只更新播放高亮，不抢滚动位�
   fireEvent.timeUpdate(video, { target: { currentTime: 4 } });
   expect(next).toHaveAttribute("aria-current", "time");
   expect(panel.scrollTop).toBe(80);
+  fireEvent.click(screen.getByRole("button", { name: "回到当前播放位置" }));
+  expect(panel.scrollTop).toBe(463);
+  expect(video).toHaveProperty("currentTime", 4);
+  expect(screen.queryByRole("button", { name: "回到当前播放位置" })).toBeNull();
   expect(screen.getByText("板块", { selector: "mark" })).toHaveAttribute("data-current");
 });
 

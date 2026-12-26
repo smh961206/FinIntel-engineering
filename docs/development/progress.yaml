@@ -7954,6 +7954,10 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    glossary_sticky_20261226:
+      status: mock_only
+      scope: 词库编辑栏和搜索栏按实测高度叠加表头偏移。
+      evidence: 独立 vite build 和 FININTEL_UI_BUNDLE 指向该构建的 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度验证编辑栏与搜索栏，桌面另验表头。未部署。
     audio_clock_301:
       status: deployed_pending_live_acceptance
       scope: 首次关场确认在事务外核验 TS 首尾音视频包，证据绑定清单，不回填旧运行。见 ADR-301 和 M1-07 summary_clock_301。
@@ -8186,6 +8190,10 @@ tasks:
     recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联
     remaining: 已有实播转写、校对与空识别恢复记录；补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
   M1-04:
+    reading_controls_20261226:
+      status: mock_only
+      scope: 三页签移除底部首尾按钮，已有总结移除顶部状态行。时间轴返回当前播放主题，保留搜索与播放时间。
+      evidence: apps/web 下 pnpm test GlossaryPage LiveWorkbench SummaryStatus LivePage LiveProcessing.partial 共 186 项通过，pnpm typecheck、改动前端文件 ESLint 和 Prettier 检查均退出 0。时间轴使用模拟媒体和布局，未验证真实录像，未部署。
     coverage_clock_301:
       status: deployed_pending_live_acceptance
       scope: 进度与冻结覆盖共用音轨核验，覆盖率保留原分母、真实样本和原始比例。缺少核验或真实缺口不豁免。见 M1-07 summary_clock_301。

@@ -2,7 +2,7 @@ import { ArrowRight, CircleAlert, FileText, type LucideIcon } from "lucide-react
 
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
-import { RefreshLine, Spinner } from "../../components/ui/skeleton";
+import { Spinner } from "../../components/ui/skeleton";
 import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
 import { StatusBadge } from "../../components/ui/badge";
 import { cn } from "../../lib/utils";
@@ -35,32 +35,6 @@ const stateMeta: Record<
   READY: { tone: "text-accent", loading: true },
   UNAVAILABLE: { icon: CircleAlert, tone: "text-warning", loading: false },
 };
-
-export function SummaryUpdate({
-  state,
-  progress,
-}: {
-  state: Progress["summary_state"] | undefined;
-  progress?: Progress | null | undefined;
-}) {
-  if (!state || state === "NONE" || state === "READY") return null;
-  const badge = progress ? summaryBadge(progress) : null;
-  return (
-    <div role="status" className="relative overflow-hidden px-5 pt-4 text-sm text-secondary">
-      <RefreshLine active={state === "PROCESSING"} />
-      {badge && <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
-      <span className="ml-2">{progress?.summary_message}</span>
-      {progress && summaryTiming(progress) && <p>{summaryTiming(progress)}</p>}
-      {(state === "WAITING" || state === "PROCESSING") && (
-        <p>
-          {state === "WAITING"
-            ? "等待生成新版总结，当前显示上一版"
-            : "正在生成新版总结，当前显示上一版"}
-        </p>
-      )}
-    </div>
-  );
-}
 
 export function SummaryStatus({
   progress,

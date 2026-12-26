@@ -1,5 +1,5 @@
 import { readingTopic } from "./digestText";
-import { SummaryStatus, SummaryUpdate } from "./SummaryStatus";
+import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
@@ -37,7 +37,7 @@ import { expectsLiveMedia } from "../../api/live";
 import { Button } from "../../components/ui/button";
 import { TextSkeleton } from "../../components/Loading";
 import { InlineLoading } from "../../components/ui/skeleton";
-import { ReadingSearch, ScrollHints, SearchableReading } from "./ReadingNavigation";
+import { ReadingSearch, SearchableReading } from "./ReadingNavigation";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
@@ -45,6 +45,18 @@ import { useLayoutStore } from "../../stores/layoutStore";
 import { recall, remember } from "./preferences";
 
 type Segment = ApiSchemas["TranscriptSegment"];
+function ReturnToPlayback({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      size="compact"
+      className="absolute right-4 bottom-3 z-10 gap-1.5 rounded-full border-accent/20 bg-surface text-accent shadow-md hover:bg-accent-soft"
+      onClick={onClick}
+    >
+      <LocateFixed aria-hidden /> 回到当前播放位置
+    </Button>
+  );
+}
+
 type Topic = ApiSchemas["TimelineEntry"];
 
 const transcriptIdleMs = 5000;
@@ -622,6 +634,7 @@ export function LiveWorkbench({
   }
 
   function reviewScroll({ currentTarget: panel }: React.UIEvent<HTMLDivElement>) {
+    if (panel === chronology.current) syncTopic(false);
     const last = autoScroll.current.get(panel);
     autoScroll.current.delete(panel);
     if (last === panel.scrollTop || panel.hasAttribute("data-searching")) return;
@@ -762,29 +775,55 @@ export function LiveWorkbench({
     pagination.load();
   }, [needsPlaybackPage, panelName, transcriptHold, pagination]);
 
-  // 主题阅读区沿用独立的原有回放跟随行为。
+  const [topicOutside, setTopicOutside] = useState(false);
+  const syncTopic = useCallback(
+    (follow: boolean) => {
+      const panel = chronology.current;
+      const row = panel?.querySelector('[aria-current="time"]');
+      if (!panel?.clientHeight || !row || panelName !== "时间轴") {
+        setTopicOutside(false);
+        return;
+      }
+      const bounds = panel.getBoundingClientRect();
+      const rect = row.getBoundingClientRect();
+      const outside = rect.bottom <= bounds.top || rect.top >= bounds.bottom;
+      if (follow && (rect.top < bounds.top || rect.bottom > bounds.bottom)) {
+        scrollPanel(
+          panel,
+          panel.scrollTop + rect.top - bounds.top - Math.max(0, (bounds.height - rect.height) / 4),
+        );
+        setTopicOutside(false);
+      } else setTopicOutside(outside);
+    },
+    [panelName, scrollPanel],
+  );
+
   useLayoutEffect(() => {
-    if (
-      panelName !== "时间轴" ||
-      !replaying ||
-      browsing.current ||
-      keyword ||
-      clickedLine ||
-      missingRow
-    )
-      return;
     const panel = chronology.current;
-    if (panel?.hasAttribute("data-searching")) return;
-    const row = panel?.querySelector('[aria-current="time"]');
-    if (!panel?.clientHeight || !row || panel.contains(document.activeElement)) return;
-    const bounds = panel.getBoundingClientRect();
-    const rect = row.getBoundingClientRect();
-    if (rect.top >= bounds.top && rect.bottom <= bounds.bottom) return;
-    scrollPanel(
-      panel,
-      panel.scrollTop + rect.top - bounds.top - Math.max(0, (bounds.height - rect.height) / 4),
+    syncTopic(
+      replaying &&
+        !browsing.current &&
+        !keyword &&
+        !clickedLine &&
+        !missingRow &&
+        !panel?.hasAttribute("data-searching") &&
+        (document.activeElement === panel || !panel?.contains(document.activeElement)),
     );
-  }, [replaying, playingTopic, panelName, keyword, clickedLine, missingRow, scrollPanel]);
+    if (!panel || panelName !== "时间轴" || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => syncTopic(false));
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [
+    replaying,
+    playingTopic,
+    panelName,
+    keyword,
+    clickedLine,
+    missingRow,
+    syncTopic,
+    topics,
+    playback,
+  ]);
 
   useLayoutEffect(() => {
     if (request.reveal) player.current?.scrollIntoView({ block: "nearest" });
@@ -1076,10 +1115,6 @@ export function LiveWorkbench({
                   </p>
                 ) : (
                   <>
-                    <SummaryUpdate
-                      progress={session.analysis_progress}
-                      state={session.analysis_progress?.summary_state}
-                    />
                     <LiveSummary
                       origin={playback?.origin_ms ?? 0}
                       panel={summaryPanel}
@@ -1237,13 +1272,7 @@ export function LiveWorkbench({
                 </TranscriptPanel>
                 {panelName === "逐字稿" &&
                   (playbackOutside || (needsPlaybackPage && transcriptHold !== null)) && (
-                    <Button
-                      size="compact"
-                      className="absolute right-4 bottom-3 z-10 gap-1.5 rounded-full border-accent/20 bg-surface text-accent shadow-md hover:bg-accent-soft"
-                      onClick={returnToPlayback}
-                    >
-                      <LocateFixed aria-hidden /> 回到当前播放位置
-                    </Button>
+                    <ReturnToPlayback onClick={returnToPlayback} />
                   )}
               </div>
               {nextPageFailed && failures?.transcript && (
@@ -1303,81 +1332,79 @@ export function LiveWorkbench({
                 }
               >
                 <ManualCopy text={manualTimeline} close={() => setManualTimeline(null)} />
-                <div
-                  ref={chronology}
-                  onScroll={reviewScroll}
-                  tabIndex={0}
-                  className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
-                >
-                  {loading?.timeline ? (
-                    <TextSkeleton label="正在读取时间轴" />
-                  ) : (
-                    !failures?.timeline &&
-                    !listGaps.topics.length &&
-                    !topics.length && (
-                      <ReadingPlaceholder
-                        icon={ListTree}
-                        sessionId={session.id}
-                        stage={session.stage_health?.find((s) => s.kind === "live.topics")}
-                        title={
-                          transcriptUnavailable
-                            ? "未生成时间轴"
-                            : current
-                              ? "暂无时间轴主题"
-                              : timeline === null
-                                ? "时间轴尚未生成"
-                                : "时间轴数据不可用"
-                        }
-                        description={
-                          transcriptUnavailable
-                            ? "本场没有可用于生成主题时间轴的逐字稿，请查看 AI 处理进度中的转写状态。"
-                            : timeline === null && !session.ended_at
-                              ? "直播期间约每 3～5 分钟生成一次主题更新。"
-                              : "主题生成后，可按时间查看内容摘要。"
-                        }
-                      >
-                        {lines.length > 0 && (
-                          <Button
-                            variant="primary"
-                            size="compact"
-                            onClick={() => switchPanel("逐字稿")}
-                          >
-                            查看逐字稿 <ArrowRight aria-hidden />
-                          </Button>
-                        )}
-                      </ReadingPlaceholder>
-                    )
-                  )}
-                  {withGaps(
-                    topics,
-                    listGaps.topics,
-                    (topic) => (
-                      <TimelineRow
-                        key={topic.entry_key}
-                        origin={playback?.origin_ms ?? 0}
-                        topic={topic}
-                        playing={!!playback && topic.entry_key === playingTopic}
-                        onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
-                      />
-                    ),
-                    playback?.origin_ms,
+                <div className="relative flex min-h-0 flex-1 flex-col">
+                  <div
+                    ref={chronology}
+                    onScroll={reviewScroll}
+                    tabIndex={0}
+                    className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
+                  >
+                    {loading?.timeline ? (
+                      <TextSkeleton label="正在读取时间轴" />
+                    ) : (
+                      !failures?.timeline &&
+                      !listGaps.topics.length &&
+                      !topics.length && (
+                        <ReadingPlaceholder
+                          icon={ListTree}
+                          sessionId={session.id}
+                          stage={session.stage_health?.find((s) => s.kind === "live.topics")}
+                          title={
+                            transcriptUnavailable
+                              ? "未生成时间轴"
+                              : current
+                                ? "暂无时间轴主题"
+                                : timeline === null
+                                  ? "时间轴尚未生成"
+                                  : "时间轴数据不可用"
+                          }
+                          description={
+                            transcriptUnavailable
+                              ? "本场没有可用于生成主题时间轴的逐字稿，请查看 AI 处理进度中的转写状态。"
+                              : timeline === null && !session.ended_at
+                                ? "直播期间约每 3～5 分钟生成一次主题更新。"
+                                : "主题生成后，可按时间查看内容摘要。"
+                          }
+                        >
+                          {lines.length > 0 && (
+                            <Button
+                              variant="primary"
+                              size="compact"
+                              onClick={() => switchPanel("逐字稿")}
+                            >
+                              查看逐字稿 <ArrowRight aria-hidden />
+                            </Button>
+                          )}
+                        </ReadingPlaceholder>
+                      )
+                    )}
+                    {withGaps(
+                      topics,
+                      listGaps.topics,
+                      (topic) => (
+                        <TimelineRow
+                          key={topic.entry_key}
+                          origin={playback?.origin_ms ?? 0}
+                          topic={topic}
+                          playing={!!playback && topic.entry_key === playingTopic}
+                          onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
+                        />
+                      ),
+                      playback?.origin_ms,
+                    )}
+                  </div>
+                  {panelName === "时间轴" && topicOutside && (
+                    <ReturnToPlayback
+                      onClick={() => {
+                        browsing.current = false;
+                        syncTopic(true);
+                        chronology.current?.focus({ preventScroll: true });
+                      }}
+                    />
                   )}
                 </div>
               </SearchableReading>
             </section>
-            <ScrollHints
-              label={panelName}
-              panel={
-                panelName === "总结"
-                  ? summaryPanel
-                  : panelName === "时间轴"
-                    ? chronology
-                    : transcript
-              }
-              revision={
-                panelName === "总结" ? summary : panelName === "时间轴" ? topics : paragraphs
-              }
-            />
           </div>
         </div>
         <div
