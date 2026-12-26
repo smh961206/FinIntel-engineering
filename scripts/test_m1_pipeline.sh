@@ -62,6 +62,7 @@ if [[ "${1:-}" == "--summary-requests" ]]; then
     tests/integration/test_transcript_final.py \
     tests/integration/test_live_closeout.py \
     tests/integration/test_task_result_context.py \
+    tests/integration/test_coverage_db.py \
     tests/integration/test_summary_handoff_pg.py
   exit 0
 fi

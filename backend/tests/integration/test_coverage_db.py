@@ -305,3 +305,114 @@ async def _verify_empty_gain_recovery() -> None:
             ] == []
     finally:
         await database.dispose()
+
+
+def test_verified_audio_clock_does_not_hide_missing_text_or_change_percentages() -> None:
+    asyncio.run(_verify_audio_clock())
+
+
+async def _verify_audio_clock() -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        session = await seed_ended(database, ((0, 1000, "样本原文"),))
+        async with database.session_factory.begin() as db:
+            live = await db.get(LiveSession, session)
+            run = await db.scalar(select(RecordingRun).where(RecordingRun.session_id == session))
+            assert live
+            assert run
+            audio = await db.scalar(select(MediaSegment).where(MediaSegment.run_id == run.id))
+            assert audio
+            audio.source_pts = {**audio.source_pts, "audio_packet_end": "107/40"}
+            digest = "e" * 64
+            info = {
+                "start_ms": 0,
+                "last_end_ms": 1257,
+                "continuous": True,
+                "synthetic": False,
+                "stop_reason": "OFFLINE",
+                "media_gap_validation": "VERIFIED",
+                "manifest": "manifest.json",
+                "manifest_sha256": digest,
+                "audio_dispatch_complete": True,
+                "audio_dispatch_sha256": digest,
+            }
+            run.process_info = info
+            key = uuid4().hex + uuid4().hex
+            blob = MediaBlob(
+                sha256=key,
+                size_bytes=1000,
+                relative_path=f"{key}.mkv",
+                mime_type="video/x-matroska",
+                state="ready",
+                sealed_at=run.started_at,
+            )
+            db.add(blob)
+            await db.flush()
+            video = MediaArtifact(
+                content_id=live.content_id,
+                blob_id=blob.id,
+                kind="video",
+                part_no=1,
+                duration_ms=1257,
+                retention_class="seven_days",
+            )
+            db.add(video)
+            await db.flush()
+            db.add(
+                MediaSegment(
+                    run_id=run.id,
+                    artifact_id=video.id,
+                    track="video",
+                    sequence_no=0,
+                    start_ms=0,
+                    end_ms=1257,
+                    precision="PTS",
+                )
+            )
+            await db.flush()
+            original = await read_coverage(db, session)
+            before = await read_progress(db, session, live.content_id)
+            assert before.audio_gap_count == 1
+            assert [g.reason for g in original.gaps] == ["CORRECTION_MISSING", "AUDIO_MISSING"]
+            proof = {
+                "manifest_sha256": digest,
+                "video_dts": 126000,
+                "audio_pts": 150750,
+                "audio_end": 240750,
+                "video_end": 239130,
+                "samples": 16000,
+                "pieces": 1,
+            }
+            run.process_info = {**info, "audio_boundary_v1": proof}
+            await db.flush()
+            after = await read_coverage(db, session, lock=True)
+            now = await read_progress(db, session, live.content_id)
+            assert after.audio_ms == 1000
+            assert after.duration_ms == 1257
+            assert (
+                after.audio_bps == original.audio_bps == now.audio_bps == before.audio_bps == 7955
+            )
+            assert now.audio_gap_count == 0
+            assert now.correction_gap_count == 1
+            assert after.partial
+            assert [g.reason for g in after.gaps] == ["CORRECTION_MISSING"]
+            # 末包证据失效、跳过的批次、过期清单或其他缺口，都必须保守回到原判定。
+            changes: list[dict[str, object]] = [
+                {"audio_boundary_v1": {**proof, "audio_end": 239129}},
+                {"audio_boundary_v1": {**proof, "samples": 15999}},
+                {"audio_boundary_v1": {**proof, "pieces": 2}},
+                {"audio_boundary_v1": {**proof, "manifest_sha256": "f" * 64}},
+                {"audio_boundary_v1": {"invalid": True}},
+                {"audio_dispatch_sha256": "f" * 64},
+                {"audio_unverified_batches": [0]},
+                {"media_validation_state": "PARTIAL"},
+                {"media_gap_validation": "PENDING"},
+                {"stop_reason": "MONITOR_DISABLED"},
+            ]
+            for change in changes:
+                run.process_info = {**info, "audio_boundary_v1": proof, **change}
+                await db.flush()
+                assert await read_coverage(db, session) == original
+                assert (await read_progress(db, session, live.content_id)).audio_gap_count == 1
+    finally:
+        await database.dispose()

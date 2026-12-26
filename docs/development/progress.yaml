@@ -7954,6 +7954,9 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    audio_clock_301:
+      status: offline_verified_pending_review
+      scope: 首次关场确认在事务外核验 TS 首尾音视频包，证据绑定清单，不回填旧运行。见 ADR-301 和 M1-07 summary_clock_301。
     retirement_298:
       status: deployed_pending_live_acceptance
       approval: 用户批准跨服务处理相同删除问题。审核暂编号 297，因并行工作已使用该编号归档为 ADR-298。允许门禁通过后逐服务部署，不授权重发、历史清理或更改预算。
@@ -8183,6 +8186,9 @@ tasks:
     recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联
     remaining: 已有实播转写、校对与空识别恢复记录；补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
   M1-04:
+    coverage_clock_301:
+      status: offline_verified_pending_review
+      scope: 进度与冻结覆盖共用音轨核验，覆盖率保留原分母、真实样本和原始比例。缺少核验或真实缺口不豁免。见 M1-07 summary_clock_301。
     reading_299:
       status: deployed_pending_live_acceptance
       release_evidence: docs/development/M3-01/reading-release-299.md
@@ -8971,6 +8977,11 @@ tasks:
     entry_gate: M1-02 passed 后按 ADR-168 安排 P1，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
+    unknown_review_301:
+      status: blocked_pending_provider_receipt
+      scope: ADR-301，人工批量仅含已停止执行的真实直播未知预留。旧 submitted 仅按指定任务兼容已结束的丢失租约。写入前复查，有其他未决预留不批准重发。离线修复待审核。
+      evidence: "只读核对 #74fbaa62，2026-12-23 22:31:19 至 22:31:39（上海）DeepSeek Flash PT-010，尝试 1 次，预留 #b97e3407 金额 CNY 0.08922000。无请求号、无账本、未重发。新筛选 SQL 只读计数 1，未提交任何对账操作。"
+      remaining: 实扣金额须以供应商回执为准。人工上限不能证明实扣。未修改预算、账本、凭证或旧任务。测试见 M1-07 summary_clock_301。
     remaining: 已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     deepseek_time_pricing:
       status: deployed_pending_live_acceptance
@@ -9149,6 +9160,15 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    summary_clock_301:
+      status: offline_verified_pending_review
+      scope: ADR-301，AT-005、AT-015。录制登记、覆盖和进度共用证据，四条旧报告路径使用 partial_summary 保留本地摘录和汇编降级。
+      evidence:
+        - "2026-12-26 只读核对 #dbff4940 的 FLV 与 4 个 MKV。ffprobe 逐包核验 4881 个音频和 3787 个视频包的内容摘要和顺序一致。首尾 TS 及 41 片 PCM 的 3332096 个采样通过新时钟条件。原报告仍冻结为部分完成，未重发。"
+        - "backend 下 .venv/bin/python -m pytest -q --tb=short tests/test_{audio_boundaries,audio_dispatch_confirmation,audio_clock_tail,coverage,task_outcome,analysis_progress_status,progress_gaps,live_maintenance,live_closeout_unit,live_reconcile,summary_publication_status,summary_stage_recovery,summary_handoff,summary_profiles,summary_stages,summary_edition,summary_leaf_budget,summary_review_input,summary_numbers,summary_task_link,transcript_summary_plan,chapter_recovery,analysis_review,review_model,ai_prompts,ai_strict_validation,final_transcript_input,analysis_round_policy,prompt_governance,task_context}.py 退出 0，242 passed。14 个变更文件 Ruff 检查、格式检查与 mypy 均退出 0。"
+        - "录制检查无受保护对象、未使用豁免。bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，37 passed。精简时钟查询后 PYTEST_ADDOPTS=tests/integration/test_pause_dispatch.py bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，44 passed（含前述 37 项），6 条 SQLAlchemy 弃用警告。使用一次性 PG17 与合成服务。"
+        - "工作区含本地运行配置，设计检查按预期拒绝直接运行。以 git archive 加本轮文件的隔离快照运行 python scripts/validate_final_design.py、python scripts/validate_ai_contracts.py、mypy src/finintel 与上述 242 项单测均退出 0，未读改运行密钥。"
+      remaining: 新业务判定待复核和部署，无数据库迁移。保留单场重连、异常封存或证据不足的原判定。后续按自然下播验收调度、长场吞吐、模型请求和费用。回退前须隔离在途新证据任务。详见 ADR-301。
     editorial_299:
       status: draft_registered_pending_evaluation
       release_evidence: docs/development/M3-01/reading-release-299.md
@@ -9526,6 +9546,13 @@ tasks:
       paid_calls: 0
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
+    summary_replay_301:
+      status: offline_verified_pending_live_acceptance
+      scope: ADR-301，PT-010 原请求和候选兼容性，未执行真实模型 A/B 或发布回滚。
+      evidence:
+        - "已授权且未删除的 #dbff4940，按正式准入、已发布冻结版本与成功检查点取样，本机内存中执行 verify_summary_input、PromptCompiler、PromptReviewHandler.replay_side，退出 0。分章分页、概览、详述各 34 个锚点，三份输入版本与哈希吻合。原修订 V22 与实际草稿 V26 共 6 项历史输出通过，6 项非法引用均被拒绝。"
+        - "独立合成样本覆盖分章分页、归并、概览、详述、旧综述和补充。两版源模板合计 12 项有效输出通过，12 项非法引用拒绝。无新运行、业务写入或付费调用。"
+      remaining: 该场无真实归并，未评测新模型输出质量。V25、V26 保留草稿，线上 V22 未变。AT-011 实际重跑和回滚未验收。
     replay_299:
       status: deployed_pending_live_acceptance
       release_evidence: docs/development/M3-01/reading-release-299.md

@@ -18,7 +18,7 @@ from finintel.ai.validation import SemanticContext
 from finintel.recording.retirement import processing_blocked
 
 from .closeout import pending_archive, pending_audio, pending_text
-from .coverage import Coverage, Line, read_coverage
+from .coverage import AUDIO_CLOCK_NOTE, Coverage, Line, read_coverage
 from .final_coalesce import final_timeline_entries
 from .final_policy import FINAL_TIMELINE_POLICY, LEGACY_FINAL_TIMELINE_POLICY
 
@@ -395,6 +395,12 @@ async def assemble_report(
     limits = ["仅据逐字稿整理，未核验博主陈述，未分析画面。"]
     if coverage.partial:
         limits.append("部分完成，缺失范围见冻结覆盖清单。")
+    if (
+        coverage.duration_ms
+        and coverage.audio_ms < coverage.duration_ms
+        and all(gap.reason in ("ASR_MISSING", "CORRECTION_MISSING") for gap in coverage.gaps)
+    ):
+        limits.append(AUDIO_CLOCK_NOTE)
     async with stack.runtime.database.session() as db:
         if await ready_coverage(db, coverage.session_id) != coverage:
             raise ValueError("逐字稿或缺口已变化，需要重新生成")

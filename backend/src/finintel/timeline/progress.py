@@ -22,10 +22,11 @@ from finintel.db.models import (
 )
 from finintel.live_health import unknown_hold_clause
 from finintel.live_policy import authorized_session
+from finintel.recording.audio_boundary import verified_audio_tail
 from finintel.task_stages import STAGE_LABELS, task_stage, task_stage_clause
 
 from .closeout import pending_archive, pending_audio, pending_text
-from .coverage import _duration, _merge, _subtract
+from .coverage import AUDIO_CLOCK_NOTE, _duration, _merge, _subtract
 from .summary_view import LOCAL_ASSEMBLY_NOTE, LOCAL_CHAPTER_NOTE
 from .transcript_final import WORKFLOW
 
@@ -328,6 +329,14 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         _duration(_merge(spans)) * 10000 // duration if duration else None for spans in tracks
     ]
     audio_gaps, audio_gap_count = _gap_view([(0, duration)] if duration else [], tracks[0])
+    clock_tail = (
+        audio_gap_count == 1
+        and audio_gaps[0].end_ms == duration
+        and audio_gaps[0].start_ms > 0
+        and await verified_audio_tail(db, session, audio_gaps[0].start_ms, duration)
+    )
+    if clock_tail:
+        audio_gaps, audio_gap_count = [], 0
     transcript_gaps, transcript_gap_count = _gap_view(tracks[0], tracks[1])
     correction_gaps, correction_gap_count = _gap_view(tracks[1], tracks[2])
     timeline_gaps, timeline_gap_count = _gap_view(tracks[2], tracks[3])
@@ -388,6 +397,8 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         view.summary_state = "WAITING"
         view.summary_wait_reason = "LIVE"
         view.summary_message = "下播后，尾片封存和逐字稿处理完成时自动生成。"
+    if clock_tail and view.summary_state == "READY":
+        view.summary_message += AUDIO_CLOCK_NOTE
     if view.summary_state == "PARTIAL" and report and isinstance(report[2], list):
         notes = [note for note in (LOCAL_CHAPTER_NOTE, LOCAL_ASSEMBLY_NOTE) if note in report[2]]
         if notes:

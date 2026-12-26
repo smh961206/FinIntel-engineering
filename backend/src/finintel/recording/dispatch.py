@@ -30,6 +30,7 @@ from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import enqueue_asr
 
 from .audio import decode_spools
+from .audio_boundary import AudioBoundary, measure_boundary, sealed_audio
 from .audio_status import audio_dispatch_confirmed as audio_dispatch_confirmed
 from .diagnostics import _folder
 from .retirement import lock_retained_run, recording_files_retired
@@ -115,6 +116,19 @@ def _batches(records: list[tuple[int, int, int, str]]) -> list[tuple[int, int]]:
                 left = index
         batches.append((left, end))
     return batches
+
+
+def _boundary(
+    folder: Path, records: list[tuple[int, int, int, str]], digest: str, samples: int, pieces: int
+) -> AudioBoundary | None:
+    """仅在首次关场确认前读已核验的首尾片。独立核验失败时保留原缺口。"""
+    try:
+        first = _read(folder, 0, records[:1])[0]
+        last = first if len(records) == 1 else _read(folder, len(records) - 1, records[-1:])[0]
+        return measure_boundary(first, last, digest, samples, pieces)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        logging.getLogger(__name__).warning("音视频时钟未能核验 type=%s", type(exc).__name__)
+        return None
 
 
 def _audio_pts(piece: bytes) -> Fraction:
@@ -637,6 +651,23 @@ async def dispatch_audio(
             )
     dispatched_digest = run.process_info.get("manifest_sha256")
     if run.ended_at is not None and isinstance(dispatched_digest, str):
+        proof = None
+        if (
+            real
+            and not previous
+            and not skipped
+            and run.state == "STOPPED"
+            and sealed_audio(run.process_info)
+            and not audio_dispatch_confirmed(run.process_info)
+            and packet_end is not None
+            and records[0][0] == 0
+            and previous_end < records[-1][1]
+        ):
+            proof = await asyncio.to_thread(
+                _boundary, folder, records, dispatched_digest, samples, next_seq
+            )
+            if proof and not proof.matches(previous_end, records[-1][1], packet_end):
+                proof = None
         async with runtime.database.session_factory.begin() as db:
             current = await lock_retained_run(db, run.id)
             if current is None:
@@ -647,6 +678,17 @@ async def dispatch_audio(
                 current.ended_at is not None
                 and current.process_info.get("manifest_sha256") == dispatched_digest
             ):
+                # 旧场次和并发完成的批次不得补写证据或改变冻结输入。
+                if (
+                    proof
+                    and current.state == "STOPPED"
+                    and sealed_audio(current.process_info)
+                    and not audio_dispatch_confirmed(current.process_info)
+                ):
+                    current.process_info = {
+                        **current.process_info,
+                        "audio_boundary_v1": proof.model_dump(),
+                    }
                 current.process_info = {
                     **current.process_info,
                     "audio_dispatch_complete": True,

@@ -411,6 +411,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
+  audio_clock_301: ADR-301，首尾包与采样核验，首次关场确认记录清单绑定证据。
   pause_replay: ADR-188 试播后由 ADR-200 收紧：新真实批次对全部账号按停顿切分，片内估计只按句末配对，片头使用真实分片时间。逐句真实开口时间仍未具备。
   task_followup: 直播分片重新转写与校对，按已登记媒体和原稿复核，避免重复付费。见 docs/development/M1-08.md。
   creator_live_ai: ADR-179 取代 ADR-173 的阶段开关与额度设置。保留跨场隔离、调用登记、未知费用对账和等待恢复。
@@ -441,6 +442,7 @@ tasks:
   offline_depends_on: [M0-06, POC-04]
   status: in_progress
 - id: M1-04
+  coverage_clock_301: ADR-301，处理进度以核验后的音轨尾差判定缺口，保留真实时长和比例。
   reading_299: ADR-299，历史主题和总结共用阅读文案，保留原始证据，统一搜索、复制和任务预览。
   reading_and_handoff: ADR-297，直播三视图共用搜索与滚动，按真实引用定位，整场状态统一。M1-07 新自动总结按请求建任务，M1-03 文字任务终态定向接续。
   task_followup: 直播详情承接分阶段预览、确认与结果回查，支持语义分段与主题重建，复用自动补偿和版本保护。见 docs/development/M1-08.md。
@@ -490,6 +492,7 @@ tasks:
   offline_depends_on: [M1-02]
   status: not_started
 - id: M1-06
+  unknown_review_301: ADR-301，待对账筛选隔离在途、无关和模拟调用，旧租约按任务核对。
   task_followup: 任务调用明细与管理中心同源，按请求与币种核对，提供服务配置和未决费用定位，已发送费用不明先对账。见 docs/development/M1-08.md。
   title: 外部服务管理中心
   priority: 直播所需准入、配置及费用保护 P0，其余管理增强 P1（ADR-168）
@@ -502,6 +505,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-07
+  summary_clock_301: ADR-301，按源包证据排除假尾缺，完整性统一计入真实缺口及本地降级。
   editorial_299: ADR-299，直播主题和总结统一称谓、精简重复内容和无关缺项，保持既有输入和原文引用。
   task_followup: 在直播详情按版本重新生成整场总结，复用已完成分章，与自动续算互斥。见 docs/development/M1-08.md。
   stage_brief: ADR-273 取代 ADR-265 的速报展示，等待时提示实际收尾状态；保留任务终态通知接续及 30 秒兜底扫描。
@@ -693,6 +697,7 @@ tasks:
   approval: offline
   status: passed
 - id: M3-01
+  summary_replay_301: ADR-301，真实历史 PT-010 三个阶段按冻结输入离线核验，保留真实质量评测门槛。
   replay_299: ADR-299，PT-010 离线回放阶段与历史输入双向同步，保留其他字段，区分真实请求类型。
   task_followup: 沿用模板历史和评测入口，联调冻结版本定位及 AT-011，重做业务产物由业务页面确认。见 docs/development/M1-08.md。
   title: Prompt IDE及评测

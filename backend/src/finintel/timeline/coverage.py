@@ -21,11 +21,14 @@ from finintel.db.models import (
     SourceAnchor,
     TranscriptSegment,
 )
+from finintel.recording.audio_boundary import verified_audio_tail
 
 from .audio_gaps import audio_gaps
 from .revision import read_inputs
 
 type Span = tuple[int, int]
+
+AUDIO_CLOCK_NOTE = "音视频时钟起点不同。已核验音轨覆盖录像结尾，覆盖率仍按登记时长计算。"
 
 
 class _Snapshot(BaseModel):
@@ -128,6 +131,7 @@ def summarize(
     lines: list[Line],
     gaps: list[Missing],
     silent: Iterable[Span] = (),
+    verified_tail: Span | None = None,
 ) -> Coverage:
     sound = _merge(audio)
     raw = _merge((line.start_ms, line.end_ms) for line in lines)
@@ -147,8 +151,17 @@ def summarize(
         raise ValueError("无语音证据与逐字稿重叠")
     recognized = _merge(raw + silence)
     missing = list(gaps)
+    audio_missing = _subtract([(0, end)], _merge(sound + known))
+    if (
+        verified_tail is not None
+        and not gaps
+        and sound == [(0, verified_tail[0])]
+        and audio_missing == [verified_tail]
+    ):
+        # 仅移除由音轨归零推导的假尾缺。保留原始时间分母、登记样本和转写范围。
+        audio_missing = []
     for reason, spans in (
-        ("AUDIO_MISSING", _subtract([(0, end)], _merge(sound + known))),
+        ("AUDIO_MISSING", audio_missing),
         ("ASR_MISSING", _subtract(sound, recognized)),
         ("CORRECTION_MISSING", _subtract(raw, corrected)),
     ):
@@ -351,6 +364,10 @@ async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fals
             )
         )
     lines, silent = await _lines(db, live.content_id, audio, lock=lock)
+    pcm_end = max((item.end_ms for item in audio.values()), default=0)
+    verified = (
+        not gaps and pcm_end > 0 and await verified_audio_tail(db, session_id, pcm_end, extent)
+    )
     return summarize(
         session_id=session_id,
         content_id=live.content_id,
@@ -361,4 +378,5 @@ async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fals
         lines=lines,
         gaps=gaps,
         silent=silent,
+        verified_tail=(pcm_end, extent) if verified else None,
     )
