@@ -1,5 +1,5 @@
 export const phases = ["综述", "补充", "详述"] as const;
-export const stageOptions = ["全文", ...phases].map((name) => [name, name] as const);
+export const stageOptions = ["全文", "分章", ...phases].map((name) => [name, name] as const);
 
 const markers = [...phases, "分章", "输出"];
 export function summaryStage(body: string, stage: string) {
@@ -31,4 +31,29 @@ export function splitLegacySummary(body: string) {
     (text, n, i) => text.slice(0, n) + "\n【" + String(markers[i]) + "】" + text.slice(n),
     body,
   );
+}
+
+// 分章没有 edition。只识别已提供的原始输入，禁止把展示名写入样本。
+export function chapterReplay(payload: Record<string, unknown> | null) {
+  if (!payload || "edition" in payload) return "";
+  const { content_meta: meta, timeline } = payload;
+  if (!Array.isArray(timeline) || !timeline.length) return "";
+  if (
+    !timeline.every(
+      (row: unknown) =>
+        row &&
+        typeof row === "object" &&
+        "anchor_refs" in row &&
+        Array.isArray(row.anchor_refs) &&
+        row.anchor_refs.length > 0,
+    )
+  )
+    return "";
+  const page =
+    (meta !== null &&
+      typeof meta === "object" &&
+      "anchor_coverage" in meta &&
+      meta.anchor_coverage === "all-v1") ||
+    timeline.some((row: { heading?: unknown }) => row.heading === "最终逐字稿窗口");
+  return page ? "分章分页" : "中间归并";
 }

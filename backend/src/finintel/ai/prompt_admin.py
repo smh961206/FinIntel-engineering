@@ -30,7 +30,7 @@ from finintel.ai.prompt_review import (
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService, _version_hash
 from finintel.ai.resources import AIResources, ResourceError
 from finintel.ai.summary_history import SummaryHistory, read_history
-from finintel.ai.summary_stages import PROFILE_PHASES
+from finintel.ai.summary_stages import PROFILE_PHASES, summary_profile
 from finintel.db.models import (
     AgentPromptVersion,
     AgentRun,
@@ -222,9 +222,12 @@ def review_view(task: Task) -> ReviewView:
     report = task.result_manifest.get("prompt_review")
     phase: str | None = spec.summary_phase
     if spec.request.task_code == "PT-010" and spec.request.envelope:
-        value = spec.request.envelope.payload.get("edition")
+        payload = spec.request.envelope.payload
+        value = payload.get("edition")
         if isinstance(value, str) and value in ("综述", "补充", "详述", "概览"):
             phase = value
+        elif "edition" not in payload and payload.get("timeline"):
+            phase = PROFILE_PHASES[summary_profile(payload, None)]
     return ReviewView(
         summary_phase=phase,
         id=task.id,
@@ -652,6 +655,7 @@ def build_prompt_admin_router(
                     ]
                 )
             sample_phase = func.coalesce(
+                AgentRun.input_manifest["analysis_payload"]["edition"].astext,
                 Task.input_manifest["semantic_inputs"]["edition"].astext,
                 case(
                     PROFILE_PHASES,

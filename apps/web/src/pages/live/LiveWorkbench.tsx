@@ -474,10 +474,10 @@ export function LiveWorkbench({
       pause(reason);
       if (reason === "seek") {
         setClickedLine(null);
-        resumeTranscript(true);
+        if (!keyword && !composing) resumeTranscript(true);
       }
     },
-    [pause, resumeTranscript],
+    [pause, resumeTranscript, keyword, composing],
   );
 
   function switchPanel(name: typeof panelName) {
@@ -597,6 +597,7 @@ export function LiveWorkbench({
       const readingTop = Math.max(0, Math.min(bounds.height / 3, bounds.height - rect.height - 8));
       if (
         follow &&
+        !composing &&
         transcriptHoldRef.current === null &&
         (!within || rect.top > bounds.top + readingTop + 1)
       ) {
@@ -604,7 +605,7 @@ export function LiveWorkbench({
         setPlaybackOutside(false);
       } else setPlaybackOutside(!within);
     },
-    [panelName, scrollPanel],
+    [panelName, scrollPanel, composing],
   );
 
   function returnToPlayback() {
@@ -622,7 +623,7 @@ export function LiveWorkbench({
   function reviewScroll({ currentTarget: panel }: React.UIEvent<HTMLDivElement>) {
     const last = autoScroll.current.get(panel);
     autoScroll.current.delete(panel);
-    if (last === panel.scrollTop) return;
+    if (last === panel.scrollTop || panel.hasAttribute("data-searching")) return;
     const distance = panel.scrollHeight - panel.scrollTop - panel.clientHeight;
     const isTranscript = panel === transcript.current;
     if (isTranscript) {
@@ -668,8 +669,10 @@ export function LiveWorkbench({
       transcriptPanel &&
       transcriptPanel.scrollHeight > transcriptPanel.clientHeight
     ) {
-      scrollPanel(transcriptPanel, savedReadingScroll.current.transcript);
-      if (hasVideo && !keyword) holdTranscript("manual");
+      if (!keyword && !composing) {
+        scrollPanel(transcriptPanel, savedReadingScroll.current.transcript);
+        if (hasVideo) holdTranscript("manual");
+      }
       restoredReading.current.transcript = true;
     }
     const timelinePanel = chronology.current;
@@ -679,19 +682,38 @@ export function LiveWorkbench({
       timelinePanel &&
       timelinePanel.scrollHeight > timelinePanel.clientHeight
     ) {
-      scrollPanel(timelinePanel, savedReadingScroll.current.timeline);
+      if (!timelinePanel.hasAttribute("data-searching"))
+        scrollPanel(timelinePanel, savedReadingScroll.current.timeline);
       restoredReading.current.timeline = true;
     }
-  }, [tab, lines.length, topics.length, panelName, scrollPanel, holdTranscript, hasVideo, keyword]);
+  }, [
+    tab,
+    lines.length,
+    topics.length,
+    panelName,
+    scrollPanel,
+    holdTranscript,
+    hasVideo,
+    keyword,
+    composing,
+  ]);
 
   useLayoutEffect(() => {
     if (read || session.ended_at || replaying) return;
     const transcriptPanel = transcript.current;
-    if (transcriptPanel && !playingLine && !needsPlaybackPage && !transcriptHold) {
+    if (
+      transcriptPanel &&
+      !playingLine &&
+      !needsPlaybackPage &&
+      !transcriptHold &&
+      !keyword &&
+      !composing
+    ) {
       scrollPanel(transcriptPanel, transcriptPanel.scrollHeight);
     }
     const timelinePanel = chronology.current;
-    if (timelinePanel) scrollPanel(timelinePanel, timelinePanel.scrollHeight);
+    if (timelinePanel && !timelinePanel.hasAttribute("data-searching"))
+      scrollPanel(timelinePanel, timelinePanel.scrollHeight);
   }, [
     read,
     segments,
@@ -702,6 +724,8 @@ export function LiveWorkbench({
     playingLine,
     needsPlaybackPage,
     transcriptHold,
+    keyword,
+    composing,
     scrollPanel,
   ]);
 
@@ -749,6 +773,7 @@ export function LiveWorkbench({
     )
       return;
     const panel = chronology.current;
+    if (panel?.hasAttribute("data-searching")) return;
     const row = panel?.querySelector('[aria-current="time"]');
     if (!panel?.clientHeight || !row || panel.contains(document.activeElement)) return;
     const bounds = panel.getBoundingClientRect();
@@ -765,7 +790,7 @@ export function LiveWorkbench({
   }, [request]);
   useLayoutEffect(() => {
     const panel = transcript.current;
-    if (!panel) return;
+    if (!panel || composing || panelName !== "逐字稿") return;
     if (keyword) {
       if (transcriptHoldRef.current !== "inspect") return;
       const row = panel.querySelector('[data-active-search-hit="true"]')?.getBoundingClientRect();
@@ -791,7 +816,7 @@ export function LiveWorkbench({
       else scrollPanel(panel, top);
     }
     syncTranscript(false);
-  }, [keyword, resultId, panelName, transcriptHold, scrollPanel, syncTranscript]);
+  }, [keyword, resultId, panelName, transcriptHold, composing, scrollPanel, syncTranscript]);
 
   const compact = !lines.length && !topics.length && !listGaps.topics.length && !missingRow;
 

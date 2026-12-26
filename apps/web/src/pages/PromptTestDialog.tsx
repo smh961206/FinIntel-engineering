@@ -1,3 +1,4 @@
+import { chapterReplay } from "./summaryStages";
 import { Textarea } from "../components/ui/textarea";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { Pagination } from "../components/Pagination";
@@ -40,6 +41,17 @@ function objectJson(text: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+function replayPayload(text: string) {
+  try {
+    const { payload } = objectJson(text);
+    if (payload && typeof payload === "object" && !Array.isArray(payload))
+      return payload as Record<string, unknown>;
+  } catch {
+    // 输入未完成时保留用户正在编辑的内容。
+  }
+  return null;
+}
+
 export function PromptTestDialog({
   template,
   version,
@@ -73,7 +85,7 @@ export function PromptTestDialog({
   const [sourceRun, setSourceRun] = useState("");
   const [maxCost, setMaxCost] = useState("");
   const [sampleIds, setSampleIds] = useState("");
-  const [phase, setPhase] = useState("综述");
+  const [asOf] = useState(() => new Date().toISOString());
   const [envelope, setEnvelope] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [baselineOutput, setBaselineOutput] = useState("");
@@ -107,16 +119,24 @@ export function PromptTestDialog({
     {
       task_code: taskCode,
       mode: version.allowed_modes[0] ?? "pipeline",
-      as_of: new Date().toISOString(),
+      as_of: asOf,
       knowledge_cutoff: null,
       payload: {
         ...Object.fromEntries(version.required_payload_keys.map((key) => [key, null])),
-        ...(taskCode === "PT-010" ? { edition: phase, timeline: [] } : {}),
+        ...(taskCode === "PT-010" ? { edition: "综述", timeline: [] } : {}),
       },
     },
     null,
     2,
   );
+  const phases = ["概览", "详述", "综述", "补充"];
+  const payload = taskCode === "PT-010" ? replayPayload(envelope ?? starter) : null;
+  const chapter = chapterReplay(payload);
+  const phase =
+    chapter ||
+    (typeof payload?.edition === "string" && phases.includes(payload.edition)
+      ? payload.edition
+      : "");
   const launch = useMutation({
     mutationFn: () => {
       if (!template.published_version_id) throw new Error("缺少发布基线");
@@ -135,16 +155,7 @@ export function PromptTestDialog({
       } else {
         data.sample_version_ids = sampleIds.split(/[\s,，]+/).filter(Boolean);
         const sample = objectJson(envelope ?? starter);
-        if (taskCode === "PT-010") {
-          const payload = sample.payload;
-          if (
-            !payload ||
-            typeof payload !== "object" ||
-            !("edition" in payload) ||
-            payload.edition !== phase
-          )
-            throw new Error("历史输入的 payload.edition 须与所选回放阶段一致");
-        }
+        if (taskCode === "PT-010" && !phase) throw new Error("请核对历史输入中的回放阶段");
         data.envelope = sample;
         data.baseline_output = objectJson(baselineOutput);
         data.candidate_output = objectJson(candidateOutput);
@@ -168,7 +179,8 @@ export function PromptTestDialog({
       !!selectedSample &&
       Number.isFinite(Number(maxCost)) &&
       Number(maxCost) > 0
-    : !!(label.trim() && baselineOutput.trim() && candidateOutput.trim());
+    : (taskCode !== "PT-010" || !!phase) &&
+      !!(label.trim() && baselineOutput.trim() && candidateOutput.trim());
   return (
     <Dialog
       open={open}
@@ -361,14 +373,37 @@ export function PromptTestDialog({
                       className="w-full"
                       aria-label="回放阶段"
                       value={phase}
-                      onChange={(e) => setPhase(e.target.value)}
+                      disabled={!payload || !!chapter}
+                      onChange={(e) => {
+                        if (!payload || chapter) return;
+                        setEnvelope(
+                          JSON.stringify(
+                            {
+                              ...objectJson(envelope ?? starter),
+                              payload: { ...payload, edition: e.target.value },
+                            },
+                            null,
+                            2,
+                          ),
+                        );
+                        launch.reset();
+                      }}
                     >
-                      {["概览", "详述", "综述", "补充"].map((name) => (
+                      {chapter && <option value={chapter}>{chapter}</option>}
+                      {!phase && (
+                        <option value="" disabled>
+                          请核对历史输入
+                        </option>
+                      )}
+                      {phases.map((name) => (
                         <option key={name} value={name}>
                           {name}
                         </option>
                       ))}
                     </Select>
+                    <span className="block text-xs text-secondary">
+                      粘贴不含 edition 的分章输入后，系统根据原文引用自动识别分页或归并。
+                    </span>
                   </label>
                 )}
                 <label className="block space-y-1 text-sm">

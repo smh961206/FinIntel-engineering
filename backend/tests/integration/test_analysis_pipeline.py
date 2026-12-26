@@ -762,6 +762,7 @@ async def automatic_report(
                     assert all(item.usage["cache_hit_input_tokens"] == 20 for item in ledger)
                     assert all(item.usage["cache_miss_input_tokens"] == 80 for item in ledger)
                     assert len(view["citations"]) == len(coverage.lines)
+                    prior_runs: list[str] = []
                     for t, profile in zip(
                         rows,
                         (["chapter_page"] * (2 if two_pages else 1) + ["overview", "detail"]),
@@ -776,6 +777,10 @@ async def automatic_report(
                             assert rows[0].result_manifest["next_request"] == key
                             assert rows[0].result_manifest["output"]
                         checkpoint = steps[key]
+                        assert t.result_manifest["run_ids"] == [checkpoint["run_id"]]
+                        assert t.result_manifest["run_id"] == checkpoint["run_id"]
+                        assert t.result_manifest["source_runs"] == prior_runs
+                        prior_runs.append(checkpoint["run_id"])
                         assert len(steps) == (2 if key == "chapter_page:1" else 1)
                         run = await db.get(AgentRun, UUID(checkpoint["run_id"]))
                         assert run

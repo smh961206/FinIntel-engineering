@@ -82,7 +82,9 @@ def test_summary_task_query_excludes_final_timeline_and_prefers_active_work() ->
     dialect: type[Dialect] = postgresql.dialect
     sql = str(statement.compile(dialect=dialect(), compile_kwargs={"literal_binds": True}))
     assert "live.summary" in sql
-    assert "!= 'PT-004'" in sql
+    assert "'PT-004' THEN 'legacy.final_timeline'" in sql
+    assert "'PT-010' THEN 'live.summary'" in sql
+    assert "'live.analysis'" in sql
     assert "tasks.state IN" in sql
     assert "unknown_external_side_effect" in sql
 

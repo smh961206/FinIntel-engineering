@@ -74,7 +74,7 @@ def test_stale_correction_link() -> None:
     assert "校对任务租约已过期" in view.summary_message
 
 
-def test_legacy_final_timeline_lease_uses_summary_stage_name() -> None:
+def test_legacy_final_timeline_lease_is_not_a_summary() -> None:
     db = AsyncMock()
     now = datetime.now(UTC)
     db.get.return_value = LiveSession(ended_at=now)
@@ -93,7 +93,7 @@ def test_legacy_final_timeline_lease_uses_summary_stage_name() -> None:
     )
     asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
     assert view.task_id == tid
-    assert "下播整场总结任务租约已过期" in view.summary_message
+    assert "历史时间轴任务租约已过期" in view.summary_message
 
 
 def test_closeout_waits_for_audio_dispatch() -> None:

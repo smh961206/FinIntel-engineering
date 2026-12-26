@@ -7,6 +7,7 @@ from typing import Any
 from finintel.ai.models import PromptEnvelope
 from finintel.ai.prompt_governance import template_owns_business_rules
 from finintel.ai.resources import canonical_sha256
+from finintel.ai.summary_stages import edition_sources
 from finintel.db.models import Task
 from finintel.runtime.service import TaskDraft
 
@@ -195,7 +196,7 @@ def validate_edition(output: Output, node: SummaryNode) -> None:
         phase = OVERVIEW
     seen = set()
     kinds = set()
-    banned = {e.get("summary", "").strip() for e in node.payload["timeline"]}
+    banned = edition_sources(node.payload)
     banned.update(x.text.strip() for x in node.lines)
     banned.update(x.raw_text.strip() for x in node.lines)
     headings = {e["heading"].strip() for e in node.payload["timeline"]}

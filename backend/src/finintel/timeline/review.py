@@ -45,6 +45,30 @@ def verify_input(
         raise ValueError("无法精确重建历史输入，请选择其他运行")
 
 
+def verify_summary_input(
+    envelope: PromptEnvelope,
+    manifest: dict[str, Any],
+    versions: tuple[UUID, ...],
+    source: tuple[UUID, ...],
+    profile: object,
+) -> PromptEnvelope:
+    # 采用最终稿与记录请求类型之间有一版只保留 final_transcript。
+    # 两种历史格式都必须通过同一批原始版本和完整输入哈希核验。
+    expected = manifest["envelope_hash"]
+    if (
+        profile is None
+        and "analysis_payload" in manifest
+        and "final_transcript" in envelope.payload
+        and "corrections" in envelope.payload
+        and canonical_sha256(envelope.model_dump(mode="json")) != expected
+    ):
+        payload = dict(envelope.payload)
+        del payload["corrections"]
+        envelope = envelope.model_copy(update={"payload": payload})
+    verify_input(envelope, expected, versions, source)
+    return envelope
+
+
 def legacy_page_payload(current: dict[str, Any]) -> dict[str, Any]:
     """重建 v1.1 以前最终时间轴的宿主 requirements，仅供历史评测摘要核验。"""
     groups = current["continuous_groups"]
@@ -237,7 +261,9 @@ async def analysis_request(
             )
         )
         envelope = envelope.model_copy(update={"as_of": datetime.fromisoformat(manifest["as_of"])})
-        verify_input(envelope, manifest["envelope_hash"], versions, source)
+        envelope = verify_summary_input(
+            envelope, manifest, versions, source, run.model_snapshot.get("request_profile")
+        )
     elif code == "PT-004":
         versions = tuple(
             sorted(

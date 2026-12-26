@@ -277,6 +277,77 @@ async def scenario() -> None:
             ).status_code == 409
             saved = await client.post(path + "/versions", json=write, headers=key())
             assert saved.json()["revision"] == draft["revision"] + 1
+            # 分章请求没有 edition，不应被标为概览，也不应进入供应商队列。
+            summary = next(item for item in rows if item["key"] == "PT-010")
+            summary_path = f"/prompts/{summary['id']}"
+            current = (await client.get(summary_path + "/versions")).json()["items"][0]
+            new = await client.post(
+                summary_path + "/versions",
+                headers=key(),
+                json={
+                    "base_version_id": current["id"],
+                    "body": current["body"] + "\n测试校验",
+                    "model_role": current["model_role"],
+                    "schema_ref": current["schema_ref"],
+                    "change_reason": "验证分章回放",
+                },
+            )
+            assert new.status_code in (200, 201), new.text
+            output = {
+                "title": "经营变化",
+                "brief": "讨论成本",
+                "brief_anchor_refs": ["s1"],
+                "brief_evidence_refs": [],
+                "sections": [
+                    {
+                        "heading": "成本",
+                        "text": "讨论生产费用",
+                        "kind": "creator_statement",
+                        "anchor_refs": ["s1"],
+                        "evidence_refs": [],
+                    }
+                ],
+                "limitations": [],
+            }
+            for phase in ("分章分页", "中间归并"):
+                envelope = {
+                    "task_code": "PT-010",
+                    "mode": "pipeline",
+                    "as_of": datetime.now(UTC).isoformat(),
+                    "knowledge_cutoff": None,
+                    "anchors": [{"ref": "s1", "text": "讨论生产中的成本变化", "location": {}}],
+                    "payload": {
+                        "content_meta": {"anchor_coverage": "all-v1"}
+                        if phase == "分章分页"
+                        else {},
+                        "timeline": [{"heading": "经营", "anchor_refs": ["s1"]}],
+                        "coverage": {},
+                        "intelligence": [],
+                    },
+                }
+                created = await client.post(
+                    summary_path + "/test",
+                    headers=key(),
+                    json={
+                        **body,
+                        "task_code": "PT-010",
+                        "candidate_version_id": new.json()["id"],
+                        "baseline_version_id": current["id"],
+                        "envelope": envelope,
+                        "baseline_output": output,
+                        "candidate_output": output,
+                    },
+                )
+                assert created.status_code == 202, created.text
+                task = (await runtime.get_task(UUID(created.json()["task_id"]))).task
+                status = await worker.execute(
+                    task_id=task.id,
+                    dispatch_generation=task.dispatch_generation,
+                    worker_id="offline-summary",
+                )
+                entry = (await client.get(summary_path + "/tests")).json()["items"][0]
+                assert entry["summary_phase"] == phase
+                assert status == "completed:SUCCESS", entry
             async with db.session() as session:
                 assert (
                     await session.scalar(

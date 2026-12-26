@@ -17,7 +17,7 @@ from finintel.ai.models import ApprovalSet, PromptEnvelope
 from finintel.ai.prompt_governance import SINGLE_LIVE_WINDOW_POLICY
 from finintel.ai.resources import AIResources
 from finintel.ai.strict_json import parse_strict_json
-from finintel.ai.summary_stages import full_chapter_page
+from finintel.ai.summary_stages import edition_sources, full_chapter_page
 from finintel.ai.tools import ToolRegistry, ToolRunContext
 
 _NUMBER_PATTERN = re.compile(r"(?<![A-Za-z0-9_])-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
@@ -873,9 +873,7 @@ def _validate_live_summary(
         issues.append(ValidationIssue("summary_phase", "edition", "总结阶段无效"))
         return
     title = str(output.get("title", "")).strip()
-    banned = {
-        str(entry.get("summary", "")).strip() for entry in timeline if isinstance(entry, dict)
-    }
+    banned = edition_sources(envelope.payload)
     banned.update(anchor.text.strip() for anchor in envelope.anchors)
     headings = {
         str(entry.get("heading", "")).strip() for entry in timeline if isinstance(entry, dict)

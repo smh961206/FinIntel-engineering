@@ -22,7 +22,7 @@ from finintel.db.models import (
 )
 from finintel.live_health import unknown_hold_clause
 from finintel.live_policy import authorized_session
-from finintel.task_stages import STAGE_LABELS, task_stage
+from finintel.task_stages import STAGE_LABELS, task_stage, task_stage_clause
 
 from .closeout import pending_archive, pending_audio, pending_text
 from .coverage import _duration, _merge, _subtract
@@ -152,8 +152,7 @@ async def _summary_task(
     """只读取整场总结阶段；最终时间轴沿用的 live.summary kind 不属于该状态。"""
     conditions = (
         Task.content_id == content,
-        Task.kind == "live.summary",
-        func.coalesce(Task.input_manifest["semantic_inputs"]["code"].astext, "") != "PT-004",
+        task_stage_clause("live.summary"),
     )
     stage = Task.input_manifest["semantic_inputs"]["summary_stage"].astext
     query = select(Task.id, Task.state, Task.control_reason, stage).where(*conditions)
@@ -246,7 +245,12 @@ async def closeout_wait(
     if blocked:
         view.task_id = blocked[0]
         view.summary_state = "WAITING"
-        label = STAGE_LABELS.get(task_stage(blocked[1], blocked[3]), blocked[1])
+        stage = task_stage(blocked[1], blocked[3])
+        label = (
+            "历史时间轴"
+            if stage == "legacy.final_timeline"
+            else STAGE_LABELS.get(stage, blocked[1])
+        )
         view.summary_wait_reason = "RECOVERY"
         view.summary_message = label + "任务租约已过期，正在等待恢复检查。"
     elif await db.scalar(pending_archive(session)):

@@ -183,6 +183,8 @@ class PromptVersionService:
         change_reason: str,
     ) -> PromptVersion:
         _reject_unsafe_template(body)
+        if code == "PT-010":
+            stage_body(body, None)
         if output_schema is not None:
             _validate_output_schema(output_schema)
         async with UnitOfWork(self.database.session_factory) as uow:
@@ -514,8 +516,12 @@ class PromptCompiler:
         if compact_summary and "final_transcript" in payload["payload"]:
             # 只裁剪发送副本，运行摘要和证据仍按完整冻结 envelope 核验。
             transcript = payload["payload"].pop("final_transcript")
+            if not isinstance(transcript, list) or len(payload["anchors"]) != len(transcript):
+                raise PromptVariableError("最终稿与锚点数量不一致")
             for anchor, line in zip(payload["anchors"], transcript, strict=True):
-                if anchor["ref"] != line["ref"]:
+                if not isinstance(line, dict) or not isinstance(line.get("text"), str):
+                    raise PromptVariableError("最终稿条目缺少文本")
+                if anchor["ref"] != line.get("ref"):
                     raise PromptVariableError("最终稿与锚点顺序不一致")
                 anchor["text"] = line["text"]
         trusted = "\n\n".join(

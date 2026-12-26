@@ -54,6 +54,12 @@ def chapter_material(task: Task) -> tuple[tuple[Output, ...], tuple[Output, ...]
     return tuple(result["chapters"]), leaves
 
 
+def chapter_run_ids(task: Task) -> tuple[str, ...]:
+    """分章末任务保留全阶段来源；旧任务全部记在 run_ids，本地补全没有新调用。"""
+    result = task.result_manifest
+    return (*result.get("source_runs", ()), *result["run_ids"])
+
+
 def next_stage(
     draft: TaskDraft,
     frozen: FrozenInput,
@@ -140,9 +146,10 @@ def next_stage(
             return None
         if stage == "chapters":
             chapters, leaves = chapter_material(task)
+            runs.extend(chapter_run_ids(task))
         elif stage == "overview":
             overview = result["output"]
-        runs.extend(result["source_runs"] if result.get("source_task_id") else result["run_ids"])
+            runs.extend(result["run_ids"])
     return None
 
 
@@ -562,6 +569,12 @@ class SummaryStage:
         earlier = self.plan.prior_steps or {}
         if earlier.keys() & self.saved.keys():
             raise ValueError("总结前序请求重复")
+        inherited = [step["run_id"] for step in (resumed or {}).values()]
+        source_runs = [
+            *self.plan.source_runs,
+            *(step["run_id"] for step in earlier.values() if step.get("run_id")),
+            *inherited,
+        ]
         self.saved = {**earlier, **self.saved}
         if any(step["digest"] != self.frozen.digest for step in self.saved.values()):
             raise ValueError("检查点输入摘要不匹配")
@@ -621,6 +634,7 @@ class SummaryStage:
                         WORKFLOW: {"steps": {unit_key: self.saved[unit_key]}, "inflight": []}
                     },
                     "run_ids": [self.saved[unit_key]["run_id"]],
+                    "source_runs": source_runs,
                     "run_id": self.saved[unit_key]["run_id"],
                     "output": self.saved[unit_key]["output"],
                     "next_request": following.key,
@@ -647,9 +661,8 @@ class SummaryStage:
         runs = [
             step["run_id"]
             for key, step in self.saved.items()
-            if step.get("run_id") and key not in (resumed or {})
+            if step.get("run_id") and key not in earlier and key not in (resumed or {})
         ]
-        inherited = [step["run_id"] for step in (resumed or {}).values()]
 
         async def promote(db: AsyncSession, task: Task) -> dict[str, object]:
             if (
@@ -665,9 +678,7 @@ class SummaryStage:
                 if self.source or earlier
                 else task.result_manifest.get("workflows", {}),
                 "run_ids": [] if self.source else runs,
-                "source_runs": [*self.plan.source_runs, *runs]
-                if self.source
-                else [*self.plan.source_runs, *inherited],
+                "source_runs": [*source_runs, *runs] if self.source else source_runs,
             }
             if self.source:
                 result["source_task_id"] = self.source

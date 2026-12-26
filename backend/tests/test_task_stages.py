@@ -48,7 +48,7 @@ def test_task_stage_splits_final_timeline_from_summary_without_changing_kind() -
     assert task_stage("live_segment.correct", {}) == "live_segment.correct"
     assert task_stage("transcript.reading_layout", {}) == "transcript.reading_layout"
     assert task_stage("live.topics", manifest("PT-003")) == "live.topics"
-    assert task_stage("live.summary", manifest("PT-004")) == "live.summary"
+    assert task_stage("live.summary", manifest("PT-004")) == "legacy.final_timeline"
     assert task_stage("live.summary", manifest("PT-010")) == "live.summary"
     assert task_stage("live.summary", {}) == "live.summary"
     assert task_stage("live.analysis", manifest("PT-003")) == "live.topics"
@@ -107,3 +107,4 @@ def test_stage_health_splits_shared_summary_kind_and_does_not_cross_recover() ->
     assert [(row.kind, row.stage) for row in health] == [("live.summary", "下播整场总结")]
     assert health[0].state == "SUCCESS"
     assert health[0].unrecovered_failures == 0
+    assert _summarize_stage_health(rows[1:], {}) == []

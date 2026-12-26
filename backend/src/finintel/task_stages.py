@@ -23,7 +23,7 @@ STAGE_LABELS: dict[str, str] = {
 
 STAGE_ORDER = tuple(STAGE_LABELS)
 
-# 只有这三个阶段可能同时由多个原始 kind 承载，需要在 SQL 中按输入提示词归类。
+# 只有这两个阶段可能同时由多个原始 kind 承载，需要在 SQL 中按输入提示词归类。
 _DERIVED_STAGES = frozenset({"live.topics", "live.summary"})
 _ANALYSIS_STAGE = {
     "PT-003": "live.topics",
@@ -53,9 +53,7 @@ def _manifest_code(manifest: object) -> str | None:
 
 def task_stage(kind: str, manifest: object = None) -> str:
     """返回用户可见业务阶段；无法归类的历史任务保留原始 kind。"""
-    if kind == "live.summary":
-        return "live.summary"
-    if kind == "live.analysis":
+    if kind in ("live.summary", "live.analysis"):
         return _ANALYSIS_STAGE.get(_manifest_code(manifest) or "", kind)
     if kind == "timeline.delta":
         return "live.topics"
@@ -66,19 +64,10 @@ def task_stage_expr(task: Any = Task) -> ColumnElement[str]:
     """与 task_stage 等价、可用于筛选或关联子查询的 SQL 表达式。"""
     code = task.input_manifest["semantic_inputs"]["code"].astext
     return case(
-        (
-            task.kind == "live.summary",
-            "live.summary",
-        ),
         (task.kind == "timeline.delta", "live.topics"),
         (
-            task.kind == "live.analysis",
-            case(
-                (code == "PT-003", "live.topics"),
-                (code == "PT-004", "legacy.final_timeline"),
-                (code == "PT-010", "live.summary"),
-                else_=task.kind,
-            ),
+            task.kind.in_(("live.summary", "live.analysis")),
+            case(_ANALYSIS_STAGE, value=code, else_=task.kind),
         ),
         else_=task.kind,
     )

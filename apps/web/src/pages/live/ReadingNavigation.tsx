@@ -40,6 +40,11 @@ export function ReadingSearch({
   children: ReactNode;
 }) {
   const keyword = search.trim();
+  const composing = useRef(false);
+  function updateComposition(value: boolean) {
+    composing.current = value;
+    setComposing?.(value);
+  }
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-center rounded-lg border border-border bg-surface focus-within:border-accent/60">
@@ -51,12 +56,12 @@ export function ReadingSearch({
           placeholder="请输入关键词"
           className="h-8 min-w-0 flex-1 rounded-none border-0 bg-transparent px-2 text-[13px] focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
           value={search}
-          onCompositionStart={() => setComposing?.(true)}
-          onCompositionEnd={() => setComposing?.(false)}
-          onBlur={() => setComposing?.(false)}
+          onCompositionStart={() => updateComposition(true)}
+          onCompositionEnd={() => updateComposition(false)}
+          onBlur={() => updateComposition(false)}
           onChange={(event) => changeSearch(event.target.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || !keyword) return;
+            if (composing.current || event.nativeEvent.isComposing || !keyword) return;
             if (event.key === "Escape") {
               event.preventDefault();
               clearSearch();
@@ -158,6 +163,7 @@ export function SearchableReading({
   revision: unknown;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const [composing, setComposing] = useState(false);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const [count, setCount] = useState(0);
@@ -170,31 +176,32 @@ export function SearchableReading({
   useLayoutEffect(() => {
     const box = panel.current;
     if (!box || !active || !enabled) return;
-    if (!query.trim()) {
+    if (!query.trim() && !composing) {
       if (before.current !== null) scrollReading(box, before.current);
       before.current = null;
       setCount(0);
       return;
     }
+    box.setAttribute("data-searching", "");
     const hits = box.querySelectorAll<HTMLElement>("[data-reading-hit]");
     setCount(hits.length);
     const hit = hits[index];
-    if (!hit) {
-      if (index) setIndex(0);
-      return;
+    if (!hit && index) setIndex(0);
+    if (hit && !composing) {
+      hit.setAttribute("data-current", "true");
+      scrollReading(
+        box,
+        box.scrollTop +
+          hit.getBoundingClientRect().top -
+          box.getBoundingClientRect().top -
+          box.clientHeight / 3,
+      );
     }
-    hit.setAttribute("data-current", "true");
-    scrollReading(
-      box,
-      box.scrollTop +
-        hit.getBoundingClientRect().top -
-        box.getBoundingClientRect().top -
-        box.clientHeight / 3,
-    );
     return () => {
-      hit.removeAttribute("data-current");
+      box.removeAttribute("data-searching");
+      hit?.removeAttribute("data-current");
     };
-  }, [panel, query, index, active, revision, enabled]);
+  }, [panel, query, index, active, revision, enabled, composing]);
   if (!enabled) return children;
   return (
     <Query.Provider value={query.trim()}>
@@ -202,6 +209,7 @@ export function SearchableReading({
         <ReadingSearch
           label={label}
           searchInput={input}
+          setComposing={setComposing}
           search={query}
           changeSearch={change}
           clearSearch={() => {

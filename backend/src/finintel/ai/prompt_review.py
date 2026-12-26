@@ -244,8 +244,15 @@ async def build_spec(
             ):
                 raise ValueError("不接受非正式分析样本")
             if source_code == "PT-010" and body.task_code == "PT-010":
-                phase = meta.get("edition") or PROFILE_PHASES.get(
-                    str(source.model_snapshot.get("request_profile"))
+                recorded = source.model_snapshot.get("request_profile")
+                if recorded is not None and (
+                    not isinstance(recorded, str) or recorded not in PROFILE_PHASES
+                ):
+                    raise ValueError("未知总结画像")
+                phase = (
+                    source.input_manifest.get("analysis_payload", {}).get("edition")
+                    or meta.get("edition")
+                    or PROFILE_PHASES.get(str(recorded))
                 )
                 if phase not in ("综述", "补充", "详述", "概览", "分章分页", "中间归并"):
                     raise ValueError("请选择分阶段整场总结样本")
@@ -395,6 +402,9 @@ class PromptReviewHandler:
                 raise ValueError("真实评测任务类型不符")
             try:
                 request = await self.provider_request(spec)
+                # 两侧使用同一份冻结输入。候选不支持该阶段时，在基线计费前退出。
+                if body.task_code == "PT-010":
+                    self.runtime.compiler.compile(candidate, request.envelope)
             except (AIError, ValueError, KeyError, TypeError) as error:
                 raise WorkerExecutionError(
                     "PROMPT_REVIEW_SOURCE_UNAVAILABLE",

@@ -60,20 +60,25 @@ export function Button({
       {...props}
       disabled={props.disabled || loading}
       aria-busy={loading || props["aria-busy"]}
-      className={cn(classes, loading && "grid cursor-progress disabled:opacity-90")}
+      className={cn(
+        classes,
+        loading && "grid max-w-full grid-cols-1 cursor-progress disabled:opacity-90",
+      )}
     >
       {loading ? (
         <>
-          {/* 同一网格单元按较宽内容定宽，保留原可访问名称。 */}
-          <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-[inherit] opacity-0">
+          {/* 同一网格单元按较宽内容定宽。窄处让整段加载文案换至不可见的第二行，只显示居中的图标。 */}
+          <span className="col-start-1 row-start-1 inline-flex min-w-0 items-center justify-center gap-[inherit] overflow-hidden opacity-0">
             {children}
           </span>
           <span
             aria-hidden
-            className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1 whitespace-nowrap"
+            className="col-start-1 row-start-1 inline-flex h-4 min-w-0 flex-wrap content-start items-center justify-center gap-x-1 overflow-hidden"
           >
             <Spinner />
-            {loadingLabel}
+            {loadingLabel && (
+              <span className="shrink-0 whitespace-nowrap leading-4">{loadingLabel}</span>
+            )}
           </span>
         </>
       ) : (

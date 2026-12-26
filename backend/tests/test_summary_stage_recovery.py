@@ -896,3 +896,55 @@ def test_manual_regeneration_reuses_published_pages_after_local_assembly(
     publisher.input_manifest = {**publisher.input_manifest, "external_side_effects": True}
     with pytest.raises(ValueError, match="发布凭据"):
         asyncio.run(manual.published_chapters(db, head, publisher, report))
+
+
+def test_detail_groups_only_own_their_request_and_reuse_prior_groups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frozen = _fixture(3)
+    coverage = frozen.coverage
+    base = _jobs(coverage)[0]
+    records: list[Task] = []
+    prior: list[str] = []
+    publish = AsyncMock(return_value={"result_version_ids": [str(uuid4())]})
+    monkeypatch.setattr(summary_tasks, "publish_report", publish)
+    for index, key in enumerate(
+        ("chapter_page:0", "overview:0", "detail:0", "detail:1", "detail:2")
+    ):
+        plan = next_stage(base, frozen, None, records, settled=set())
+        assert plan
+        assert plan.draft.semantic_inputs["request_key"] == key
+        task = _task(plan, "RUNNING")
+        task.input_manifest["chat_policy"]["route"]["profiles"]["detail"]["max_tokens"] = 660
+        stage, run, ctx = _execution(plan, task, None, monkeypatch)
+        ctx.runtime.save_workflow_checkpoint = AsyncMock()
+        output = _chapter(["s1"])
+        if index == 0:
+            output = _chapter(["s1", "s2", "s3"])
+        elif index == 1:
+            output["sections"] = [
+                {**output["sections"][0], "heading": label, "text": label + "内容"}
+                for label in ("结论｜观点", "专题｜案例", "要点｜条件")
+            ]
+        else:
+            output["sections"][0].update(heading=f"详述｜观点｜依据{index}", text=f"论述{index}")
+        run_id = uuid4()
+        run.return_value = SimpleNamespace(
+            kind=AgentOutcomeKind.VALIDATED,
+            output=output,
+            trace=SimpleNamespace(cost_unknown=False, simulated_cost=False, agent_run_id=run_id),
+        )
+        result = asyncio.run(stage.execute())
+        run.assert_awaited_once()
+        task.state = result.state
+        task.result_manifest = {"workflows": {WORKFLOW: {"steps": {key: stage.saved[key]}}}}
+        task.result_manifest = (
+            asyncio.run(_publish(result, task)) if result.publish else result.result_manifest
+        )
+        assert task.result_manifest["run_ids"] == [str(run_id)]
+        assert task.result_manifest["source_runs"] == prior
+        prior.append(str(run_id))
+        records.append(task)
+    publish.assert_awaited_once()
+    assert publish.await_args
+    assert str(publish.await_args.args[-1]) == prior[-1]

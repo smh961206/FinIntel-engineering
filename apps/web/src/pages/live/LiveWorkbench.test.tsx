@@ -13,6 +13,8 @@ import type { ReactElement } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { LiveWorkbench } from "./LiveWorkbench";
 import { playbackView } from "./playbackTime";
+import { TabIdentityContext } from "../../stores/tabState";
+import { useLayoutStore } from "../../stores/layoutStore";
 
 function render(ui: ReactElement) {
   const view = rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
@@ -2385,4 +2387,113 @@ it("任务分片按会话毫秒定位，真实缺口不跳到下一片", () => {
     />,
   );
   expect(screen.getByText(/暂无可用录像，未定位/)).toBeVisible();
+});
+
+it("直播时间轴组词时保持位置，新增主题、返回页签与清空均尊重搜索定位", () => {
+  const view = (version: string) => (
+    <LiveWorkbench
+      session={session}
+      segments={[first]}
+      timeline={{ ...timeline, version_id: version }}
+    />
+  );
+  const { rerender } = render(view("v1"));
+  fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
+  const input = screen.getByLabelText("搜索整场时间轴");
+  const panel = screen.getByText("板块观察").closest<HTMLElement>(".app-scrollbar");
+  if (!panel) throw Error("时间轴滚动区缺失");
+  Object.defineProperties(panel, { clientHeight: { value: 120 }, scrollHeight: { value: 900 } });
+  panel.scrollTop = 220;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return new DOMRect(0, this.tagName === "MARK" ? 360 - panel.scrollTop : 0, 300, 24);
+  });
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: "观察" } });
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(input).toHaveValue("观察");
+  rerender(view("v2"));
+  expect(panel.scrollTop).toBe(220);
+  fireEvent.compositionEnd(input);
+  expect(panel.scrollTop).toBe(320);
+  rerender(view("v3"));
+  expect(panel.scrollTop).toBe(320);
+  fireEvent.click(screen.getByRole("button", { name: "逐字稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
+  expect(panel.scrollTop).toBe(320);
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(panel.scrollTop).toBe(220);
+});
+
+it("逐字稿组词时不移到候选词，确认后定位，拖动进度条不覆盖搜索定位", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 90000 }],
+  };
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[first, last]}
+      timeline={null}
+      playback={playback}
+    />,
+  );
+  const panel = screen.getByLabelText("逐字稿分片");
+  const input = screen.getByLabelText("搜索整场逐字稿");
+  Object.defineProperties(panel, { clientHeight: { value: 100 }, scrollHeight: { value: 900 } });
+  panel.getBoundingClientRect = () => new DOMRect(0, 0, 300, 100);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return new DOMRect(0, (this.tagName === "MARK" ? 360 : 0) - panel.scrollTop, 300, 24);
+  });
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: "回顾" } });
+  expect(panel.scrollTop).toBe(0);
+  fireEvent.compositionEnd(input);
+  expect(panel.scrollTop).toBe(292);
+  fireEvent.change(screen.getByRole("slider", { name: "会话回放位置" }), {
+    target: { value: "1500" },
+  });
+  expect(panel.scrollTop).toBe(292);
+  expect(within(panel).getByText(first.text)).toHaveAttribute("data-playing-transcript", "true");
+});
+
+it("时间轴延后变得可滚动时，旧页签阅读位置不覆盖本次搜索", () => {
+  const tab = "/live/" + session.id;
+  useLayoutStore.getState().setTabValue(tab, "live.reading.timelineScroll", "450");
+  const view = (more: boolean) => (
+    <TabIdentityContext.Provider value={tab}>
+      <LiveWorkbench
+        session={session}
+        segments={[first]}
+        timeline={
+          more
+            ? {
+                ...timeline,
+                entries: timeline.entries.concat(
+                  timeline.entries.map((entry) => ({
+                    ...entry,
+                    entry_key: "new",
+                    position: 1,
+                    heading: "新增",
+                  })),
+                ),
+              }
+            : timeline
+        }
+      />
+    </TabIdentityContext.Provider>
+  );
+  const { rerender } = render(view(false));
+  fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
+  fireEvent.change(screen.getByLabelText("搜索整场时间轴"), { target: { value: "观察" } });
+  const mark = screen.getByText("观察", { selector: "mark" });
+  const panel = mark.closest<HTMLElement>(".app-scrollbar");
+  if (!panel) throw Error("时间轴滚动区缺失");
+  Object.defineProperties(panel, { clientHeight: { value: 120 }, scrollHeight: { value: 900 } });
+  mark.getBoundingClientRect = () => new DOMRect(0, 360 - panel.scrollTop, 80, 24);
+  rerender(view(true));
+  expect(panel.scrollTop).toBe(320);
 });

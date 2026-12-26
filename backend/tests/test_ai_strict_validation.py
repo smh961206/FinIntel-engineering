@@ -472,3 +472,47 @@ def test_partial_report_requires_anchor_and_limitations() -> None:
         validator().semantic(
             "PT-027", missing, context, schema_path="schemas/ai/report.schema.json"
         )
+
+
+@pytest.mark.parametrize("field", ["final_transcript", "chapters"])
+def test_compact_summary_rejects_verbatim_material_in_repair_and_review(field: str) -> None:
+    from finintel.ai.prompt_review import validate_domain
+
+    text = "校对后与原始语音不同的内容"
+    envelope = PromptEnvelope(
+        task_code="PT-010",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 1, 1, tzinfo=UTC),
+        knowledge_cutoff=None,
+        payload={
+            "edition": "详述",
+            "timeline": [{"heading": "主题", "anchor_refs": ["s1"]}],
+            field: [{"ref": "s1", "text": text}] if field == "final_transcript" else [text],
+        },
+        anchors=(PromptAnchor(ref="s1", text="未校对原文", location={}),),
+    )
+    output = {
+        "title": "供需变化",
+        "brief": "讨论市场需求",
+        "brief_anchor_refs": ["s1"],
+        "brief_evidence_refs": [],
+        "sections": [
+            {
+                "heading": "详述｜观点｜条件",
+                "text": text,
+                "kind": "creator_statement",
+                "anchor_refs": ["s1"],
+                "evidence_refs": [],
+            }
+        ],
+        "limitations": [],
+    }
+    with pytest.raises(SemanticValidationError, match="summary_edition"):
+        validator().semantic(
+            "PT-010",
+            output,
+            SemanticContext(envelope=envelope, base_version_ref=None, approvals=approvals()),
+            schema_path="schemas/ai/report.schema.json",
+        )
+    with pytest.raises(ValueError, match="专题格式"):
+        validate_domain("PT-010", envelope, output)

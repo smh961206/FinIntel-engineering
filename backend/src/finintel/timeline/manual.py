@@ -31,7 +31,7 @@ from .analysis import AnalysisHandler, Plan
 from .final_store import current, publish_report, rebuild_timeline
 from .hierarchy import SummaryNode
 from .summary_plan import Output, settled_failures
-from .summary_tasks import WORKFLOW, SummaryStage, chapter_material
+from .summary_tasks import WORKFLOW, SummaryStage, chapter_material, chapter_run_ids
 from .summary_view import LOCAL_ASSEMBLY_NOTE
 from .transcript_final import (
     ReplayReport,
@@ -405,12 +405,6 @@ class ManualReport(AnalysisHandler):
             if not source_task or "专题版 v1.3." not in frozen.summary.task.body:
                 raise ValueError("原总结分章版本不匹配")
             chapters, leaves = chapter_material(source_task)
-            checkpoint = source_task.result_manifest
-            runs = (
-                checkpoint["source_runs"]
-                if checkpoint.get("source_task_id")
-                else checkpoint["run_ids"]
-            )
             plan = Plan(
                 draft,
                 frozen.summary,
@@ -419,7 +413,7 @@ class ManualReport(AnalysisHandler):
                 base=base,
                 chapters=chapters,
                 leaf_chapters=leaves,
-                source_runs=tuple(runs),
+                source_runs=chapter_run_ids(source_task),
             )
             return await SummaryStage(self, context, plan).execute(resumed=resumed)
         finals = ({"entries": list(old.timeline), "coverage_notes": list(old.coverage_notes)},)

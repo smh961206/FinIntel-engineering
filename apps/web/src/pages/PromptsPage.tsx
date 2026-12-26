@@ -568,7 +568,8 @@ function PromptEditor({
                 onChange={setStage}
               />
               <p className="text-xs text-secondary">
-                每次生成只使用当前阶段和公共规则。保存时各阶段共用一个版本。
+                分章分页和中间归并共用分章规则。专题版 v1.3
+                在一次概览请求中使用综述和补充规则，详述按组生成。各阶段共用一个版本。
               </p>
             </div>
           )}

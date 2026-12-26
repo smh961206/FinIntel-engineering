@@ -46,13 +46,27 @@ def summary_profile(payload: Mapping[str, object], recorded: object) -> str:
     return "chapter_merge"
 
 
+def edition_sources(payload: Mapping[str, object]) -> set[str]:
+    """短引用输入移除了 timeline.summary，仍需核对采用文本和分章摘要。"""
+    sources: set[str] = set()
+    for key, field in (("timeline", "summary"), ("final_transcript", "text"), ("chapters", None)):
+        rows = payload.get(key)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            value = row.get(field) if field and isinstance(row, dict) else row
+            if isinstance(value, str) and value.strip():
+                sources.add(value.strip())
+    return sources
+
+
 def compact_summary_refs(payload: Mapping[str, object]) -> bool:
     return "edition" in payload or full_chapter_page(payload)
 
 
 def stage_body(body: str, phase: object) -> str:
     parts = MARKERS.split(body)
-    if len(parts) == 1 and "专题版 v1.2.4" not in body:
+    if len(parts) == 1 and "专题版 v1.2.4" not in body and "专题版 v1.3." not in body:
         return body
     if tuple(parts[1::2]) != STAGES or not all(p.strip() for p in parts[::2]):
         raise PromptTemplateUnsafe("总结模板须按顺序保留综述、补充、详述、分章和输出，每段不能为空")

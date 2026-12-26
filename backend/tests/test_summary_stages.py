@@ -119,3 +119,16 @@ def test_history_fingerprint_and_metrics() -> None:
     assert first.sections[0].timeline_copy
     assert first.sections[0].references == 1
     assert first.sections[0].phase == "详述"
+
+
+def test_v13_requires_complete_stage_markers_and_matching_final_transcript() -> None:
+    frozen = snapshot("PT-010")
+    with pytest.raises(PromptTemplateUnsafe):
+        stage_body("专题版 v1.3.0\n只剩混合规则", "详述")
+    data: dict[str, object] = dict.fromkeys(frozen.template.required_payload_keys)
+    data.update(edition="详述", timeline=[], final_transcript=[{"text": "空引用"}])
+    sample = envelope(payload=data).model_copy(
+        update={"task_code": "PT-010", "mode": RunMode.PIPELINE, "anchors": ()}
+    )
+    with pytest.raises(PromptVariableError, match="数量"):
+        PromptCompiler(resources()).compile(frozen, sample)

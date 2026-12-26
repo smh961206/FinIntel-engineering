@@ -121,7 +121,11 @@ async def read_history(db: AsyncSession, template_id: UUID, content_id: UUID) ->
             AgentRun.model_snapshot["provider"].astext == "deepseek",
             PromptVersion.template_id == template_id,
             Task.content_id == content_id,
-            inputs["edition"].astext == "详述",
+            (inputs["edition"].astext == "详述")
+            | (
+                (inputs["summary_stage"].astext == "regenerate")
+                & (AgentRun.model_snapshot["request_profile"].astext == "detail")
+            ),
         )
         .order_by(DocumentVersion.revision.desc())
         .limit(20)

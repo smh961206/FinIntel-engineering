@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -303,6 +303,9 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
     http.post("*/api/v1/prompts/:id/test", async ({ request }) => {
       const data = (await request.json()) as ApiSchemas["PromptTest"];
       expect(data.mode).toBe("replay");
+      expect(data.envelope?.payload).toEqual({
+        timeline: [{ heading: "主题", anchor_refs: ["s1"] }],
+      });
       expect(data.candidate_version_id).toBe(draft.id);
       const side: ApiSchemas["PromptReviewSide"] = {
         valid: true,
@@ -400,6 +403,19 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.paste('{"sections":[]}');
   await user.click(screen.getByRole("textbox", { name: "B 候选输出 JSON" }));
   await user.paste('{"sections":[]}');
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "历史输入 envelope" });
+  const phase = screen.getByRole("combobox", { name: "回放阶段" });
+  const original = JSON.parse(input.value) as { payload: Record<string, unknown> };
+  const chapterRows = [{ heading: "主题", anchor_refs: ["s1"] }];
+  for (const payload of [
+    { timeline: chapterRows, content_meta: { anchor_coverage: "all-v1" } },
+    { timeline: chapterRows },
+  ]) {
+    const raw = JSON.stringify({ ...original, payload });
+    fireEvent.change(input, { target: { value: raw } });
+    expect(phase).toHaveValue(payload.content_meta ? "分章分页" : "中间归并");
+    expect(input).toHaveValue(raw);
+  }
   await user.click(screen.getByRole("button", { name: "开始离线 A/B 校验" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
   expect(await screen.findByRole("button", { name: "评测历史" })).toHaveAttribute(
