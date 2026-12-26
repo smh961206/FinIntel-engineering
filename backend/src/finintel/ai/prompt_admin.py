@@ -29,6 +29,7 @@ from finintel.ai.prompt_review import (
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService, _version_hash
 from finintel.ai.resources import AIResources, ResourceError
 from finintel.ai.summary_history import SummaryHistory, read_history
+from finintel.ai.summary_stages import PROFILE_PHASES
 from finintel.db.models import (
     AgentPromptVersion,
     AgentRun,
@@ -651,12 +652,7 @@ def build_prompt_admin_router(
             sample_phase = func.coalesce(
                 Task.input_manifest["semantic_inputs"]["edition"].astext,
                 case(
-                    {
-                        "chapter_page": "分章分页",
-                        "chapter_merge": "中间归并",
-                        "overview": "概览",
-                        "detail": "详述",
-                    },
+                    PROFILE_PHASES,
                     value=AgentRun.model_snapshot["request_profile"].astext,
                 ),
             )

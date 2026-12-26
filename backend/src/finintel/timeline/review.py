@@ -11,7 +11,7 @@ from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompt_review import ReviewSpec, source_task
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import AgentRuntime
-from finintel.ai.summary_stages import compact_summary_refs
+from finintel.ai.summary_stages import compact_summary_refs, summary_profile
 from finintel.config.models import AnalysisPilot
 from finintel.db.models import DocumentVersion, LiveSession, Task
 from finintel.live_policy import authorized_session
@@ -266,6 +266,13 @@ async def analysis_request(
         verify_input(envelope, manifest["envelope_hash"], versions, source)
     return AgentRequest(
         task_code=code,
+        extra_metadata={
+            "request_profile": summary_profile(
+                envelope.payload, run.model_snapshot.get("request_profile")
+            )
+        }
+        if code == "PT-010"
+        else {},
         model_role="live_analysis" + (".pro" if body.review_model == "pro" else ""),
         mode=RunMode.PIPELINE,
         envelope=envelope,

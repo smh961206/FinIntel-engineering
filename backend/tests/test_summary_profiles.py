@@ -72,3 +72,20 @@ def test_overview_compiles_both_sections_only() -> None:
     assert "回应｜观众问题" in overview
     assert "详述｜大主题" not in overview
     assert "回应｜观众问题" not in stage_body(template, "详述")
+
+
+def test_summary_replay_uses_recorded_profile_before_generated_headings() -> None:
+    from finintel.ai.scene_routing import SummaryProfiles
+    from finintel.ai.summary_stages import PROFILE_PHASES, summary_profile
+
+    assert PROFILE_PHASES.keys() == SummaryProfiles.model_fields.keys()
+    payload = {"timeline": [{"heading": "最终逐字稿窗口"}]}
+    assert summary_profile(payload, "chapter_merge") == "chapter_merge"
+    assert summary_profile(payload, None) == "chapter_page"
+    assert summary_profile({"content_meta": {"anchor_coverage": "all-v1"}}, None) == "chapter_page"
+    assert summary_profile({"timeline": []}, None) == "chapter_merge"
+    for phase in ("综述", "补充", "概览"):
+        assert summary_profile({"edition": phase}, None) == "overview"
+    assert summary_profile({"edition": "详述"}, None) == "detail"
+    with pytest.raises(ValueError, match="未知总结画像"):
+        summary_profile(payload, "unknown")

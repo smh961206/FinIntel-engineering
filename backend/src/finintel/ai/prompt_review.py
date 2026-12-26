@@ -25,6 +25,7 @@ from finintel.ai.models import (
 from finintel.ai.prompts import PromptSnapshot, _version_hash
 from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.runtime import AgentRuntime
+from finintel.ai.summary_stages import PROFILE_PHASES
 from finintel.ai.validation import SemanticContext
 from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
@@ -236,12 +237,9 @@ async def build_spec(
             ):
                 raise ValueError("不接受非正式分析样本")
             if source_code == "PT-010" and body.task_code == "PT-010":
-                phase = meta.get("edition") or {
-                    "chapter_page": "分章分页",
-                    "chapter_merge": "中间归并",
-                    "overview": "概览",
-                    "detail": "详述",
-                }.get(str(source.model_snapshot.get("request_profile")))
+                phase = meta.get("edition") or PROFILE_PHASES.get(
+                    str(source.model_snapshot.get("request_profile"))
+                )
                 if phase not in ("综述", "补充", "详述", "概览", "分章分页", "中间归并"):
                     raise ValueError("请选择分阶段整场总结样本")
             live = await db.get(LiveSession, UUID(meta["session_id"]))

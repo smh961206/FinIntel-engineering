@@ -55,7 +55,7 @@ from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.scene_routing import FrozenRoute, model_scene
 from finintel.ai.service_policy import read_policy
 from finintel.ai.strict_json import strict_dumps
-from finintel.ai.summary_stages import compact_summary_refs
+from finintel.ai.summary_stages import compact_summary_refs, summary_profile
 from finintel.ai.tools import ToolRegistry, ToolRunContext
 from finintel.ai.validation import OutputValidator, SemanticContext
 from finintel.db.models import AgentPromptVersion, AgentRun, ToolCall
@@ -142,21 +142,8 @@ class AgentRuntime:
                     ),
                 )
             profile = request.extra_metadata.get("request_profile")
-            if request.task_code == "PT-010" and profile is None:
-                payload = request.envelope.payload
-                profile = {
-                    "详述": "detail",
-                    "概览": "overview",
-                    "综述": "overview",
-                    "补充": "overview",
-                }.get(
-                    str(payload.get("edition")),
-                    "chapter_page"
-                    if any(
-                        e.get("heading") == "最终逐字稿窗口" for e in payload.get("timeline", [])
-                    )
-                    else "chapter_merge",
-                )
+            if request.task_code == "PT-010":
+                profile = summary_profile(request.envelope.payload, profile)
             route = policy.route.resolve(profile)
             chars = sum(len(message.content) for message in compiled.messages)
             manual = claim.input_manifest.get("runtime_handler") == "prompt.review"

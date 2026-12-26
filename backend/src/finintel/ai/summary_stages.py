@@ -5,6 +5,13 @@ from collections.abc import Mapping
 
 from finintel.ai.errors import PromptTemplateUnsafe, PromptVariableError
 
+PROFILE_PHASES = {
+    "chapter_page": "分章分页",
+    "chapter_merge": "中间归并",
+    "overview": "概览",
+    "detail": "详述",
+}
+
 STAGES = ("综述", "补充", "详述", "分章", "输出")
 MARKERS = re.compile(r"^【(综述|补充|详述|分章|输出)】[ \t]*\r?$", re.MULTILINE)
 
@@ -17,6 +24,26 @@ def full_chapter_page(payload: Mapping[str, object]) -> bool:
         and isinstance(meta, dict)
         and meta.get("anchor_coverage") == "all-v1"
     )
+
+
+def summary_profile(payload: Mapping[str, object], recorded: object) -> str:
+    """优先使用正式请求的画像。仅旧输入缺少结构化标记时兼容导航标题。"""
+    if recorded is not None:
+        if not isinstance(recorded, str) or recorded not in PROFILE_PHASES:
+            raise ValueError("未知总结画像")
+        return recorded
+    if payload.get("edition") == "详述":
+        return "detail"
+    if payload.get("edition") in ("概览", "综述", "补充"):
+        return "overview"
+    if full_chapter_page(payload):
+        return "chapter_page"
+    timeline = payload.get("timeline")
+    if isinstance(timeline, list) and any(
+        isinstance(entry, dict) and entry.get("heading") == "最终逐字稿窗口" for entry in timeline
+    ):
+        return "chapter_page"
+    return "chapter_merge"
 
 
 def compact_summary_refs(payload: Mapping[str, object]) -> bool:
