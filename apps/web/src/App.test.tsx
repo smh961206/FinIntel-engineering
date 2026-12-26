@@ -271,8 +271,8 @@ describe("application shell", () => {
     await user.click(feed.getByRole("button", { name: "B站" }));
     expect(live.getByRole("link", { name: /本场抖音昵称/ })).toBeVisible();
     expect(live.getByRole("link", { name: /候场平台昵称/ })).toBeVisible();
-    await user.click(await screen.findByRole("button", { name: "本地服务正常" }));
-    const components = screen.getByRole("dialog", { name: "系统组件" });
+    await user.click(await screen.findByRole("button", { name: "系统正常" }));
+    const components = screen.getByRole("dialog", { name: "系统状态" });
     expect(components).toBeVisible();
     expect(components).not.toHaveTextContent(/最近检查|今日费用|北京时间/);
     expect(within(components).getByText("服务响应")).toBeVisible();
@@ -883,6 +883,26 @@ describe("application shell", () => {
     expect(calls).toBe(1);
   });
 
+  it("授权结果缺少一个平台时，窄屏盾牌与桌面都提示状态未知", async () => {
+    server.use(
+      http.get("*/api/v1/fake/credentials", () =>
+        HttpResponse.json({
+          ...credentialPageFixture,
+          items: credentialPageFixture.items.slice(0, 1),
+        }),
+      ),
+    );
+    render(<App />);
+    const trigger = await screen.findByRole("button", {
+      name: "模拟平台授权：B站已授权，抖音状态未知",
+    });
+    expect(within(trigger).getByText("状态未知")).toHaveClass("text-warning");
+    expect(trigger.querySelector(".lucide-shield-alert")).toHaveClass("text-warning");
+    expect(within(trigger).getByText("1")).toBeInTheDocument();
+    await userEvent.click(trigger);
+    expect(await screen.findByText("抖音授权状态未知，请稍后再查看。")).toBeVisible();
+  });
+
   it("shows global platform authorization states and updates the Fake preview", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -995,7 +1015,7 @@ describe("application shell", () => {
     );
     render(<App />);
 
-    expect(await screen.findByText("检查服务中")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "检查中" })).toBeVisible();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(credentialRequests).toBe(0);
 

@@ -270,21 +270,22 @@ export function PlatformAuthStatus({
     },
   });
 
-  const loading = serviceReady && credentialsQuery.isPending;
-  const failed = serviceReady && credentialsQuery.isError;
+  const paused = credentialsQuery.fetchStatus === "paused";
+  const failed = serviceReady && (credentialsQuery.isError || paused);
+  const loading = serviceReady && !failed && credentialsQuery.isPending;
   // 本地状态轮询短暂中断时，保持独立扫码会话挂载。不能用旧授权结果发起新操作。
   const stale =
     failed &&
     !fakeMode &&
-    credentialsQuery.isRefetchError &&
-    isTemporaryAuthReadError(credentialsQuery.error);
+    ((paused && !!credentialsQuery.data) ||
+      (credentialsQuery.isRefetchError && isTemporaryAuthReadError(credentialsQuery.error)));
   const credentials =
     serviceReady && (!failed || stale) ? (credentialsQuery.data?.items ?? []) : [];
-  const needsAttention =
-    serviceReady && (failed || credentials.some((credential) => credential.state !== "valid"));
-  const attentionCount = failed
-    ? 0
-    : credentials.filter((credential) => credential.state !== "valid").length;
+  const checked = serviceReady && !loading && !failed;
+  const attentionCount = checked
+    ? platformOrder.filter((platform) => credentialFor(platform)?.state !== "valid").length
+    : 0;
+  const needsAttention = failed || attentionCount > 0;
   const summary = credentialSummary({
     serviceReady,
     loading,
@@ -301,7 +302,7 @@ export function PlatformAuthStatus({
     <>
       <button
         type="button"
-        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-secondary transition-colors hover:bg-surface-muted focus-visible:outline-offset-0 aria-expanded:bg-surface-muted sm:gap-2"
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-secondary transition-colors hover:bg-surface-muted focus-visible:outline-offset-0 aria-expanded:bg-surface-muted md:gap-2"
         title={summary}
         aria-label={fakeMode ? "模拟" + summary : summary}
         aria-haspopup="dialog"
@@ -313,21 +314,15 @@ export function PlatformAuthStatus({
         {!serviceReady || loading ? (
           <Spinner className="text-accent" />
         ) : needsAttention ? (
-          <ShieldAlert aria-hidden="true" className="size-4 text-warning sm:hidden" />
+          <ShieldAlert aria-hidden="true" className="size-4 text-warning md:hidden" />
         ) : (
-          <ShieldCheck
-            aria-hidden="true"
-            className={cn("size-4 sm:hidden", !failed ? "text-success" : "text-muted")}
-          />
+          <ShieldCheck aria-hidden="true" className="size-4 text-success md:hidden" />
         )}
 
-        {serviceReady && !failed && credentials.length > 0 ? (
-          <span className="hidden items-center gap-3 sm:flex">
+        {checked ? (
+          <span className="hidden items-center gap-3 md:flex">
             {platformOrder.map((platform, index) => {
               const credential = credentialFor(platform);
-              if (credential === undefined) {
-                return null;
-              }
               return (
                 <Fragment key={platform}>
                   {index > 0 ? <span aria-hidden="true" className="h-3.5 w-px bg-border" /> : null}
@@ -337,12 +332,12 @@ export function PlatformAuthStatus({
                     <span
                       className={cn(
                         "rounded px-1.5 py-0.5 text-[11px] font-medium",
-                        credential.state === "valid"
+                        credential?.state === "valid"
                           ? "bg-success/10 text-success"
                           : "bg-warning/10 text-warning",
                       )}
                     >
-                      {credentialLabel(credential)}
+                      {credential ? credentialLabel(credential) : stateMeta.unknown.label}
                     </span>
                   </span>
                 </Fragment>
@@ -350,16 +345,16 @@ export function PlatformAuthStatus({
             })}
           </span>
         ) : (
-          <span className="hidden sm:inline">{triggerText}</span>
+          <span className="hidden md:inline">{triggerText}</span>
         )}
 
-        <ChevronUp aria-hidden className="hidden size-3.5 text-muted sm:block" />
-        <span className="flex items-center sm:hidden" aria-hidden="true">
-          {needsAttention && attentionCount > 0 ? (
+        <ChevronUp aria-hidden className="hidden size-3.5 text-muted md:block" />
+        <span className="flex items-center md:hidden" aria-hidden="true">
+          {attentionCount > 0 ? (
             <span className="grid size-5 place-items-center rounded-full bg-warning/15 text-[10px] font-semibold text-warning tabular">
               {attentionCount}
             </span>
-          ) : serviceReady && !loading && !failed ? (
+          ) : checked ? (
             <span className="size-1.5 rounded-full bg-success" />
           ) : null}
         </span>
@@ -430,11 +425,15 @@ export function PlatformAuthStatus({
               ) : null}
 
               <div className="space-y-4">
-                {serviceReady && (credentialsQuery.isSuccess || stale)
+                {checked || stale
                   ? orderedPlatforms.map((platform) => {
                       const credential = credentialFor(platform);
                       if (credential === undefined) {
-                        return null;
+                        return (
+                          <p key={platform} className="text-sm text-warning">
+                            {platformNames[platform]}授权状态未知，请稍后再查看。
+                          </p>
+                        );
                       }
                       const meta = stateMeta[stale ? "unknown" : credential.state];
                       const platformName = platformNames[platform];
@@ -569,7 +568,7 @@ export function PlatformAuthStatus({
                   : null}
               </div>
 
-              {serviceReady && fakeMode && credentialsQuery.isSuccess ? (
+              {checked && fakeMode && credentials.length > 0 ? (
                 <section
                   aria-label="Fake 授权状态控制"
                   className="mt-5 rounded-[8px] border border-border bg-surface-muted/60 p-4"

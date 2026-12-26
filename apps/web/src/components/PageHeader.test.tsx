@@ -8,12 +8,28 @@ function pageHeading(name: string) {
   return screen.findByRole("heading", { level: 1, name }, { timeout: 5000 });
 }
 
+function expectGlobalStatus() {
+  const banner = screen.getByRole("banner", { name: "全局工具栏" });
+  expect(banner.querySelectorAll('a[href^="/notifications"]')).toHaveLength(1);
+  expect(within(banner).getByRole("link", { name: /^通知中心，/ })).toHaveAttribute(
+    "href",
+    "/notifications",
+  );
+  expect(banner).not.toHaveTextContent(
+    /业务正常|业务异常|上次核验|巡检中|系统正常|状态未知|服务异常/,
+  );
+  const footer = screen.getByRole("contentinfo", { name: "全局状态栏" });
+  expect(footer).toContainElement(screen.getByTitle("查看系统状态"));
+  expect(footer).not.toHaveTextContent(/本地服务正常|业务正常|上次核验/);
+}
+
 it.each([...navigationItems, navigationItemForPath("/notifications")])(
   "$title 的接入状态符合导航，一级页头包含图标、标题和说明入口",
   async ({ path, title }) => {
     window.history.replaceState({}, "", path);
     render(<App />);
     const heading = await pageHeading(title);
+    expectGlobalStatus();
     const main = within(screen.getByRole("main"));
     const placeholder = main.queryByRole("heading", { level: 2, name: "功能尚未接入" });
     expect(Boolean(placeholder)).toBe(!navigationAvailable(path));
@@ -48,6 +64,7 @@ it.each([
   window.history.replaceState({}, "", path);
   render(<App />);
   const heading = await pageHeading(title);
+  expectGlobalStatus();
   const header = heading.closest("header");
   expect(header?.firstElementChild).toContainElement(heading);
   expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();
@@ -57,6 +74,7 @@ it("无法识别的详情路径保留全局导航，无页内返回按钮", asyn
   window.history.replaceState({}, "", "/contents/example/invalid");
   render(<App />);
   expect(await screen.findByRole("heading", { name: "页面不存在" })).toBeVisible();
+  expectGlobalStatus();
   expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();
   expect(screen.getByRole("tab", { name: "总览" })).toBeVisible();
 });

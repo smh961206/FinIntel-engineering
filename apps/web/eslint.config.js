@@ -64,6 +64,7 @@ export default tseslint.config(
           allowExportNames: [
             "useSession",
             "useSseCoordinator",
+            "useNotificationHealth",
             "buttonVariants",
             "taskStateLabels",
             "terminalTaskStates",
@@ -73,6 +74,25 @@ export default tseslint.config(
     },
   },
 
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/useNotificationHealth.tsx", "**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/api/notifications"],
+              importNames: ["getNotificationHealth"],
+              message:
+                "全局巡检由应用外壳统一订阅，使用 useNotificationHealth 共享状态和过期时间。",
+            },
+          ],
+        },
+      ],
+    },
+  },
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/sse/SseCoordinator.tsx", "**/*.test.{ts,tsx}"],

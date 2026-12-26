@@ -3,7 +3,9 @@ import { Skeleton } from "./ui/skeleton";
 import { PageLoading } from "./Loading";
 import { ServiceDetails } from "./ServiceDetails";
 import { RealtimeStatus } from "./RealtimeStatus";
-import { NotificationStatus } from "./NotificationStatus";
+import { NotificationBell } from "./NotificationBell";
+import { NotificationHealthProvider } from "../lib/useNotificationHealth";
+import type { ServiceState } from "../lib/systemStatus";
 import { queryOptions, useIsMutating, useQueries, useQuery } from "@tanstack/react-query";
 import {
   TriangleAlert,
@@ -83,8 +85,6 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { TabIdentityContext } from "../stores/tabState";
-
-type HealthState = "ok" | "degraded" | "pending" | "error";
 
 function ThemeButton({
   preference,
@@ -798,7 +798,7 @@ function StatusBar({
   fakeMode,
   health,
 }: {
-  healthState: HealthState;
+  healthState: ServiceState;
   fakeMode: boolean;
   health: Health | undefined;
 }) {
@@ -810,30 +810,21 @@ function StatusBar({
     refetchInterval: 10_000,
   });
   const snapshot = snapshotQuery.data;
-  const serviceLabel =
-    healthState === "ok"
-      ? "本地服务正常"
-      : healthState === "error"
-        ? "服务状态未知"
-        : healthState === "pending"
-          ? "检查服务中"
-          : "服务降级";
   // 短时刷新失败仍保留已打开的身份交接，不能由状态栏替用户中止验证。
   const serviceReady = health?.status === "ok";
 
   return (
-    <footer className="flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-xs text-secondary sm:gap-4 sm:px-4">
-      <ServiceDetails
-        pending={healthState === "pending"}
-        label={serviceLabel}
-        health={healthState === "error" ? undefined : health}
-      />
+    <footer
+      aria-label="全局状态栏"
+      className="flex h-10 min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-t border-border bg-surface px-2 text-xs text-secondary lg:gap-4 lg:px-4"
+    >
+      <ServiceDetails service={healthState} health={healthState === "error" ? undefined : health} />
       <RealtimeStatus status={sse.status} lastEventAt={sse.lastEventAt} />
-      <div className="hidden min-w-0 items-center gap-4 border-l border-border pl-4 sm:flex">
+      <div className="@container hidden min-w-0 flex-1 items-center gap-4 sm:flex">
         <Link
           to="/tasks"
           title="打开任务中心"
-          className="inline-flex items-center gap-1.5 rounded hover:text-accent focus-visible:outline-accent"
+          className="hidden shrink-0 items-center gap-1.5 rounded border-l border-border pl-4 hover:text-accent focus-visible:outline-accent @min-[7rem]:inline-flex"
         >
           <ListChecks aria-hidden className="size-4 text-muted" />
           任务{" "}
@@ -852,11 +843,11 @@ function StatusBar({
               ? `今日用量 ${periodUsage(snapshot.budget, "day")} · 打开用量与费用`
               : "打开用量与费用"
           }
-          className="hidden min-w-0 items-center gap-1.5 rounded hover:text-accent focus-visible:outline-accent md:inline-flex"
+          className="hidden min-w-0 items-center gap-1.5 rounded hover:text-accent focus-visible:outline-accent @min-[19rem]:inline-flex"
         >
           <WalletCards aria-hidden className="size-4 text-muted" />
           今日费用{" "}
-          <span className="font-medium text-ink">
+          <span className="min-w-0 truncate font-medium text-ink">
             {snapshotQuery.isLoading ? (
               <Skeleton className="w-10" />
             ) : snapshot ? (
@@ -885,7 +876,9 @@ export function AppShell() {
   const [panel, setPanel] = useState<AuthPanel>(null);
   return (
     <PlatformAuthContext value={{ panel, setPanel }}>
-      <ShellContent />
+      <NotificationHealthProvider>
+        <ShellContent />
+      </NotificationHealthProvider>
     </PlatformAuthContext>
   );
 }
@@ -1053,7 +1046,7 @@ function ShellContent() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  const healthState: HealthState =
+  const healthState: ServiceState =
     healthQuery.isError || healthQuery.fetchStatus === "paused"
       ? "error"
       : healthQuery.data === undefined
@@ -1079,7 +1072,10 @@ function ShellContent() {
 
   return (
     <div className="grid h-screen grid-rows-[56px_minmax(0,1fr)_40px] pb-[env(safe-area-inset-bottom)] supports-[height:100dvh]:h-dvh bg-canvas text-ink">
-      <header className="flex min-w-0 items-stretch border-b border-border bg-surface">
+      <header
+        aria-label="全局工具栏"
+        className="flex min-w-0 items-stretch border-b border-border bg-surface"
+      >
         <div
           className={cn(
             "flex shrink-0 items-center gap-1 bg-surface px-1 min-[420px]:gap-2 min-[420px]:px-2 sm:px-3 md:border-r md:border-border md:bg-sidebar",
@@ -1147,7 +1143,7 @@ function ShellContent() {
           </button>
 
           <div className="ml-auto flex shrink-0 items-center gap-0.5 min-[420px]:gap-1 sm:gap-1.5">
-            {session?.authenticated && <NotificationStatus />}
+            {session?.authenticated && <NotificationBell />}
             <ThemeControls />
             <span aria-hidden="true" className="mx-0.5 hidden h-5 w-px bg-border sm:block" />
             <Button

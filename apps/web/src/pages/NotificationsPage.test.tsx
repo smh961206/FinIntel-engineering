@@ -217,7 +217,11 @@ it("从任意页面用键盘进入通知、查看详情，已读与解除独立�
     }),
   );
   open("/contents");
-  const bell = await screen.findByRole("link", { name: "通知中心，1 条未读" });
+  const bell = await screen.findByRole("link", {
+    name: "通知中心，1 条未读，1 条未解除，1 条紧急",
+  });
+  expect(bell.textContent).toBe("1");
+  expect(bell).toHaveClass("text-danger");
   bell.focus();
   await user.keyboard("{Enter}");
   const title = await screen.findByRole("button", { name: item.title }, { timeout: 5000 });
@@ -230,10 +234,13 @@ it("从任意页面用键盘进入通知、查看详情，已读与解除独立�
   await user.keyboard("{Escape}");
   await waitFor(() => expect(title).toHaveFocus());
   await user.click(screen.getByRole("button", { name: "标为已读" }));
-  await screen.findByRole("link", { name: "通知中心，0 条未读" });
+  await screen.findByRole("link", { name: "通知中心，0 条未读，1 条未解除，1 条紧急" });
+  expect(bell.textContent).toBe("");
+  expect(bell).toHaveClass("text-danger");
+  expect(screen.getByRole("button", { name: "业务异常 1" })).toBeVisible();
   expect(screen.getByText("1 条未解除")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "标为未读" }));
-  await screen.findByRole("link", { name: "通知中心，1 条未读" });
+  await screen.findByRole("link", { name: "通知中心，1 条未读，1 条未解除，1 条紧急" });
   expect(headers).toHaveLength(2);
   for (const [index, header] of headers.entries()) {
     expect(header.get("If-Match")).toBe(`"notification-revision-${index + 1}"`);
@@ -243,6 +250,65 @@ it("从任意页面用键盘进入通知、查看详情，已读与解除独立�
   expect(headers[0]?.get("Idempotency-Key")).not.toBe(headers[1]?.get("Idempotency-Key"));
   await user.click(screen.getByRole("button", { name: "平台授权" }));
   expect(await screen.findByTestId("platform-credential-douyin")).toBeVisible();
+});
+
+it("系统状态和通知中心共用核验结果，详情可直达未解除，恢复后仍保留未读", async () => {
+  const user = userEvent.setup();
+  const checked = new Date().toISOString();
+  let current = health({ active: 2, critical: 0, checked_at: checked });
+  let checks = 0;
+  server.use(
+    http.get(api + "/health", () => {
+      checks++;
+      return HttpResponse.json(current);
+    }),
+  );
+  open("/contents");
+  await user.click(await screen.findByRole("button", { name: "业务异常 2" }));
+  const dialog = within(screen.getByRole("dialog", { name: "系统状态" }));
+  const inspection = within(dialog.getByRole("region", { name: "业务巡检" }));
+  expect(inspection.getByText("2 条未解除")).toBeVisible();
+  expect(inspection.getByText("上次核验 " + formatBeijingTime(checked))).toBeVisible();
+  expect(dialog.getByRole("region", { name: "基础服务" })).toHaveTextContent("服务响应");
+  await user.click(inspection.getByRole("link", { name: "查看未解除异常" }));
+  await screen.findByRole("heading", { name: "通知中心" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(location.search).toBe("?filter=active");
+  expect(screen.getByRole("link", { name: "通知中心，1 条未读，2 条未解除" })).toHaveClass(
+    "text-warning",
+  );
+  expect(checks).toBe(1);
+  current = health({ status: "ok", active: 0, critical: 0 });
+  notificationUpdated();
+  await screen.findByRole("button", { name: "系统正常" });
+  const bell = screen.getByRole("link", { name: "通知中心，1 条未读" });
+  expect(bell).toHaveTextContent("1");
+  expect(bell).not.toHaveClass("text-warning");
+  expect(screen.getByText("0 条未解除")).toBeVisible();
+});
+
+it.each([503, 403])("巡检刷新返回 %i 时不报正常，仅临时故障可保留旧告警", async (status) => {
+  let failed = false;
+  server.use(
+    http.get(api + "/health", () =>
+      failed ? HttpResponse.json({}, { status }) : HttpResponse.json(health()),
+    ),
+  );
+  open();
+  await screen.findByRole("button", { name: "业务异常 1" });
+  failed = true;
+  await userEvent.click(await screen.findByRole("button", { name: "刷新" }));
+  await screen.findByRole("button", { name: "状态未知" });
+  const bell = within(screen.getByRole("banner", { name: "全局工具栏" })).getByRole("link", {
+    name: /^通知中心，/,
+  });
+  expect(bell).toHaveAccessibleName(
+    status === 503
+      ? "通知中心，1 条未读，业务状态未知，1 条未解除，1 条紧急"
+      : "通知中心，未读数未知，业务状态未知",
+  );
+  expect(bell.textContent).toBe(status === 503 ? "1" : "");
+  expect(screen.queryByText("系统正常")).toBeNull();
 });
 
 it("续页失败原地重试，切换筛选从首页开始，历史未读仍保留解除依据", async () => {
@@ -307,7 +373,7 @@ it("过期巡检和刷新失败均保留上次核验及未读，冲突不乐观�
     }),
   );
   open();
-  await screen.findByRole("link", { name: /业务状态未知，上次核验/ });
+  await screen.findByRole("button", { name: "状态未知" });
   const toggle = await screen.findByRole("button", { name: "标为已读" });
   await user.click(toggle);
   expect(await screen.findByText(/通知已发生变化/)).toBeVisible();
@@ -317,9 +383,9 @@ it("过期巡检和刷新失败均保留上次核验及未读，冲突不乐观�
   await user.click(screen.getByRole("button", { name: "刷新" }));
   await screen.findByRole("button", { name: "重试业务巡检" });
   expect(screen.getByText("上次核验 " + formatBeijingTime(checked_at))).toBeVisible();
-  expect(screen.getByRole("link", { name: "通知中心，1 条未读" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "通知中心，1 条未读，业务状态未知" })).toBeVisible();
   expect(screen.getByText(item.title)).toBeVisible();
-  expect(screen.queryByText("业务正常")).toBeNull();
+  expect(screen.queryByText(/业务正常|系统正常/)).toBeNull();
 });
 
 it("其他标签的通知更新、断线重连、游标重建均重读通知与快照", async () => {
@@ -338,7 +404,7 @@ it("其他标签的通知更新、断线重连、游标重建均重读通知与�
   current = { ...item, read_at: item.last_seen_at, revision: 2 };
   const source = notificationUpdated();
   await screen.findByRole("button", { name: "标为未读" });
-  await screen.findByRole("link", { name: "通知中心，0 条未读" });
+  await screen.findByRole("link", { name: "通知中心，0 条未读，1 条未解除，1 条紧急" });
   expect(snapshots).toBeGreaterThan(1);
   const count = snapshots;
   current = { ...item, title: "断线补读", revision: 3 };

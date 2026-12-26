@@ -335,7 +335,7 @@ function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
 export default function NotificationsPage() {
   const [params, setParams] = useSearchParams();
   const filter = filters.find(([key]) => key === params.get("filter"))?.[0] ?? "all";
-  const { query: health, unknown, lastCheck } = useNotificationHealth();
+  const { query: health, state, stats, lastCheck } = useNotificationHealth();
   const list = useInfiniteQuery({
     queryKey: [...queryKeys.notifications, "list", filter],
     initialPageParam: null as string | null,
@@ -346,7 +346,6 @@ export default function NotificationsPage() {
   });
   const pagination = useCursorPagination("notifications.page", filter, list, pageSize);
   const rows = cursorPageItems(list.data?.pages ?? [], pagination.page);
-  const stats = health.data;
   const client = useQueryClient();
   return (
     <div className="@container min-w-0 space-y-5">
@@ -382,9 +381,7 @@ export default function NotificationsPage() {
           role="status"
           className="flex flex-wrap gap-x-4 gap-y-1 border-b border-border bg-surface-muted/50 px-4 py-2.5 text-xs tabular-nums text-secondary"
         >
-          {unknown && !health.isLoading && (
-            <span className="font-medium text-warning">业务状态未知</span>
-          )}
+          {state === "unknown" && <span className="font-medium text-warning">业务状态未知</span>}
           {stats && (
             <>
               <span>{stats.unread} 条未读</span>
@@ -394,13 +391,7 @@ export default function NotificationsPage() {
               )}
             </>
           )}
-          <span className="sm:ml-auto">
-            {lastCheck
-              ? `上次核验 ${lastCheck}`
-              : health.isLoading
-                ? "正在读取巡检状态"
-                : "暂无完整巡检时间"}
-          </span>
+          <span className="sm:ml-auto">{lastCheck}</span>
         </div>
         {health.isError && (
           <div className="px-4 py-3">
@@ -432,7 +423,7 @@ export default function NotificationsPage() {
         {list.isSuccess && rows.length === 0 && (
           <EmptyState
             title={filter === "all" ? "暂无通知记录" : "没有符合筛选条件的通知"}
-            description={unknown ? "巡检状态待确认，请稍后刷新。" : null}
+            description={state === "unknown" ? "巡检状态待确认，请稍后刷新。" : null}
             action={
               filter !== "all" ? (
                 <Button size="compact" onClick={() => setParams({}, { replace: true })}>

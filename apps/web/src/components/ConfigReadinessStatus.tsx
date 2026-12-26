@@ -31,9 +31,13 @@ export function ConfigReadinessStatus({ serviceReady }: { serviceReady: boolean 
     refetchInterval: 30000,
   });
   const loading = enabled && (services.isPending || deepseek.isPending || financial.isPending);
-  const failed = enabled && (services.isError || deepseek.isError || financial.isError);
+  const failed =
+    enabled &&
+    [services, deepseek, financial].some(
+      (query) => query.isError || query.fetchStatus === "paused",
+    );
   const readiness =
-    services.data && deepseek.data && financial.data
+    enabled && !failed && !loading && services.data && deepseek.data && financial.data
       ? configReadiness({
           services: services.data,
           deepseek: deepseek.data,
@@ -42,7 +46,7 @@ export function ConfigReadinessStatus({ serviceReady }: { serviceReady: boolean 
       : null;
   const label = !serviceReady
     ? "等待服务"
-    : loading
+    : loading && !failed
       ? "检查配置中"
       : failed || !readiness
         ? "配置状态未知"
@@ -53,6 +57,7 @@ export function ConfigReadinessStatus({ serviceReady }: { serviceReady: boolean 
     <Link
       to="/settings/status"
       title="打开配置状态"
+      aria-label={label}
       data-testid="config-readiness-trigger"
       className={cn(
         "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-secondary transition-colors hover:bg-surface-muted hover:text-accent focus-visible:outline-accent",

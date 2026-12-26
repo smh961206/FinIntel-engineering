@@ -40,13 +40,17 @@ export function RealtimeStatus({
 
   if (!warning && !needsSession) {
     return (
-      <span role="status" className="inline-flex shrink-0 items-center gap-1.5 text-secondary">
+      <span
+        role="status"
+        title={label}
+        className="inline-flex shrink-0 items-center gap-1.5 text-secondary"
+      >
         {online ? (
           <Wifi aria-hidden className="size-4 text-success" />
         ) : (
           <Spinner className="size-3.5 text-muted" />
         )}
-        {label}
+        <span className="max-[360px]:sr-only">{label}</span>
       </span>
     );
   }
@@ -56,11 +60,13 @@ export function RealtimeStatus({
       <DialogTrigger asChild>
         <button
           type="button"
-          title="查看实时更新说明"
+          title={`${label} · 查看实时更新说明`}
           className="inline-flex shrink-0 items-center gap-1.5 rounded text-warning hover:underline"
         >
           <WifiOff aria-hidden className="size-4 shrink-0" />
-          <span aria-live="polite">{label}</span>
+          <span aria-live="polite" className="max-[360px]:sr-only">
+            {label}
+          </span>
         </button>
       </DialogTrigger>
       <DialogContent variant="confirm">
