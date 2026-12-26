@@ -7,7 +7,6 @@ from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Subquery
 
-from finintel.ai.summary_stages import EDITIONS, PROFILE_PHASES
 from finintel.db.models import (
     AgentRun,
     BudgetPeriod,
@@ -47,6 +46,7 @@ from finintel.runtime.models import (
     TaskReviewDetail,
 )
 from finintel.search import contains, label_selected
+from finintel.summary_phases import EDITIONS, PROFILE_PHASES
 
 
 def context_query() -> Select[UUID, str, str, UUID, str]:

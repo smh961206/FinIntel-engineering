@@ -25,7 +25,6 @@ from finintel.ai.models import (
 from finintel.ai.prompts import PromptSnapshot, _version_hash
 from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.runtime import AgentRuntime
-from finintel.ai.summary_stages import EDITIONS, PROFILE_PHASES, REPLAY_PHASES
 from finintel.ai.validation import SemanticContext
 from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
@@ -47,6 +46,7 @@ from finintel.runtime.models import TaskReviewDetail as ReviewResult
 from finintel.runtime.models import TaskReviewSide as ReviewSide
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
+from finintel.summary_phases import EDITIONS, PROFILE_PHASES, REPLAY_PHASES
 from finintel.transcription.candidates import load_seed, relevant_terms
 from finintel.transcription.reading_layout import (
     candidates,

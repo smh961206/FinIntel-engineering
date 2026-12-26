@@ -21,6 +21,8 @@
 2. `pnpm --dir apps/web docs:check` 只读比对清单和指定的产品、界面说明。另用 `pnpm --dir apps/web test PageHeader` 打开每个一级入口，核对导航状态与实际占位页。修改交互还要运行对应的组件和业务回归。
 3. `(cd backend && uv run --frozen --extra browser pytest tests/test_web_current.py)` 以运行时加载的 manifest、评测权限、请求模型和任务阶段核对清单。前后端检查需同时通过。真实试用、外部调用和部署仍按各自门槛验收。
 
+改动跨模块依赖时，运行 `backend/tests/test_entrypoint_imports.py`。每个服务入口在独立解释器加载，避免测试收集阶段的导入顺序掩盖循环依赖。发布预检还需在目标镜像内按实际 Compose 启动入口和工厂加载候选源码。授权 API 使用 `finintel.entrypoints.auth_api:create_auth_app`，普通 API 使用 `finintel.main:app`。离线检查不进入应用生命周期或启动真实服务。
+
 新增同类入口时扩展共用定义和参数化用例。测试至少覆盖一条原始复现路径、一条同因路径和应保留的例外。历史记录保留验收时的行为与时间，后续差异注明现行说明的链接。
 
 ## 测试规则

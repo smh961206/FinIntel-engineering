@@ -9620,7 +9620,10 @@ tasks:
         - "Web 改动范围的 Prettier、ESLint 和 pnpm typecheck 退出 0。初次全量受并行改动和超时影响，隔离副本复跑剩总览日期用例，App.test.tsx 单跑 39 项通过。工作区最后以默认时限 pnpm test --maxWorkers=1 --reporter=dot 运行 748 项，747 项通过，BillingPage 一项 5 秒超时，单独重跑该文件 3 项通过。"
         - "排除本机配置和凭据的源码副本中，scripts/validate_final_design.py、validate_ai_contracts.py、validate_runtime_contracts.py 均退出 0。校验设计依赖、AI 资源和运行时契约，不代表执行真实任务。"
         - "临时将单测上限调为 15 秒，pnpm test --maxWorkers=1 --testTimeout=15000 --reporter=dot 退出 1，745/748 通过，CreatorsPage 两项、GlossaryPage 一项未在查询期限内找到元素。随后用默认时限 pnpm test --maxWorkers=1 src/pages/CreatorsPage.test.tsx src/pages/GlossaryPage.test.tsx src/pages/settings/BillingPage.test.tsx 三文件 49 项通过，退出 0。未改全局等待参数，未取得同轮全绿。"
-      remaining: 全套 Web 测试有间歇性等待失败，需继续核对高负载下的路由加载和异步等待。清单与指定行为有自动检查，其他自然语言说明继续按改动范围复核。未执行真实评测、付费调用或本轮部署，保留原任务验收状态。
+        - "eaed0394 独立暂存快照，pnpm test --maxWorkers=1 --testTimeout=15000 --reporter=dot 退出 0，54 套 748 项全部通过。pnpm build、pnpm lint、后端 51 项及设计、AI、运行时契约校验均通过。大分包提示保留。"
+        - "首次 API 切换因授权入口冷启动导入 runtime.service、task_context、ai.runtime 形成循环而失败。原离线预检只加载普通入口。门禁通过后按原挂载恢复 API 至 c545bdd4450b，健康检查通过，其他八个实例不变，Web 未切换。该次准备、切换与恢复期间保护检查无对象且未使用豁免。记录见 data/releases/web-current-20261226-88c10a3f。"
+        - "新增 test_entrypoint_imports.py，修正前定向 auth_api 用例复现 ClaimedAttempt 循环导入。阶段常量移到无依赖的 finintel.summary_phases 后，普通及授权 API、两个采集入口、Worker 和 Scheduler 各用新进程核对。加上上述后端测试共 57 项通过，Ruff 与 mypy 通过。"
+      remaining: 复查真实授权入口对应镜像与回退路径，逐服务门禁通过后再切换。真实登录交互和模型质量仍按原任务验收。自然语言文档仍按改动范围复核。
       rollback: 无数据库迁移，不改变提示词版本、原始引用、任务调度、评测权限或费用。回退对应前后端显示和文档检查时同步还原生成清单。
     version_history_268:
       status: deployed_pending_live_acceptance

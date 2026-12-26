@@ -1,0 +1,13 @@
+"""PT-010 请求与回放共用的阶段定义。保持无依赖，供任务展示和 AI 分别导入。"""
+
+PROFILE_PHASES = {
+    "chapter_page": "分章分页",
+    "chapter_merge": "中间归并",
+    "overview": "概览",
+    "detail": "详述",
+}
+
+# 分章请求没有 edition。旧版综述和补充仍可原样回放，不能当作两种独立的模型配置。
+LEGACY_EDITIONS = ("综述", "补充")
+EDITIONS = (PROFILE_PHASES["overview"], PROFILE_PHASES["detail"], *LEGACY_EDITIONS)
+REPLAY_PHASES = (*PROFILE_PHASES.values(), *LEGACY_EDITIONS)

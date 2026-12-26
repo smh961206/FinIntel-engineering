@@ -76,7 +76,8 @@ def test_overview_compiles_both_sections_only() -> None:
 
 def test_summary_replay_uses_recorded_profile_before_generated_headings() -> None:
     from finintel.ai.scene_routing import SummaryProfiles
-    from finintel.ai.summary_stages import PROFILE_PHASES, summary_profile
+    from finintel.ai.summary_stages import summary_profile
+    from finintel.summary_phases import PROFILE_PHASES
 
     assert PROFILE_PHASES.keys() == SummaryProfiles.model_fields.keys()
     payload = {"timeline": [{"heading": "最终逐字稿窗口"}]}

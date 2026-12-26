@@ -30,7 +30,7 @@ from finintel.ai.prompt_review import (
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService, _version_hash
 from finintel.ai.resources import AIResources, ResourceError
 from finintel.ai.summary_history import SummaryHistory, read_history
-from finintel.ai.summary_stages import EDITIONS, PROFILE_PHASES, REPLAY_PHASES, summary_profile
+from finintel.ai.summary_stages import summary_profile
 from finintel.db.models import (
     AgentPromptVersion,
     AgentRun,
@@ -56,6 +56,7 @@ from finintel.runtime.models import TaskReviewDetail as ReviewResult
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import read_task_contexts
+from finintel.summary_phases import EDITIONS, PROFILE_PHASES, REPLAY_PHASES
 from finintel.task_stages import task_stage
 
 Integration = Literal["pilot", "offline", "planned", "shared"]

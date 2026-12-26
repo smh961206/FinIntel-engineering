@@ -5,14 +5,14 @@ from pathlib import Path
 from finintel.ai.prompt_review import ReviewSpec
 from finintel.ai.resources import AIResources
 from finintel.ai.scene_routing import SummaryProfiles
-from finintel.ai.summary_stages import (
+from finintel.ai.summary_stages import STAGES
+from finintel.live_policy import LIVE_REVIEW_KINDS
+from finintel.summary_phases import (
     EDITIONS,
     LEGACY_EDITIONS,
     PROFILE_PHASES,
     REPLAY_PHASES,
-    STAGES,
 )
-from finintel.live_policy import LIVE_REVIEW_KINDS
 from finintel.task_stages import STAGE_LABELS
 
 ROOT = Path(__file__).resolve().parents[2]

@@ -4,18 +4,8 @@ import re
 from collections.abc import Mapping
 
 from finintel.ai.errors import PromptTemplateUnsafe, PromptVariableError
+from finintel.summary_phases import LEGACY_EDITIONS, PROFILE_PHASES
 
-PROFILE_PHASES = {
-    "chapter_page": "分章分页",
-    "chapter_merge": "中间归并",
-    "overview": "概览",
-    "detail": "详述",
-}
-
-# 分章请求没有 edition。旧版综述和补充仍可原样回放，不能当作两种独立的模型配置。
-LEGACY_EDITIONS = ("综述", "补充")
-EDITIONS = (PROFILE_PHASES["overview"], PROFILE_PHASES["detail"], *LEGACY_EDITIONS)
-REPLAY_PHASES = (*PROFILE_PHASES.values(), *LEGACY_EDITIONS)
 STAGES = (*LEGACY_EDITIONS, "详述", "分章", "输出")
 MARKERS = re.compile(r"^【(综述|补充|详述|分章|输出)】[ \t]*\r?$", re.MULTILINE)
 
