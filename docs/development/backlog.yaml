@@ -548,7 +548,7 @@ tasks:
   integration: UI-029 的直播业务部分，M5-02 全量验收及前置不变。按 ADR-300 审核范围执行，禁止由通知触发重发、补录或改账。
   acceptance: [UI-029]
   approval: offline
-  status: not_started
+  status: in_progress
 - id: M2-01
   task_followup: 按平台发布记录重新采集，复用授权、共享限流和去重，不改变其他账号游标。见 docs/development/M1-08.md。
   title: 增量作品及链接采集

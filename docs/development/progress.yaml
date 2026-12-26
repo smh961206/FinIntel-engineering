@@ -9427,10 +9427,16 @@ tasks:
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md]
     planned: UI-037 真实样本补验见 acceptance_20261221。UI-038 归直播模块，内容重做沿用 AT-011、UI-020。原 M0-05 的离线验证不抵扣新增验收。
   M1-09:
-    status: not_started
-    evidence: []
+    status: in_progress
+    evidence: [docs/development/M1-09.md]
     requirement_documents: [docs/adr/ADR-300.md, docs/development/M1-09.md]
-    planned: ADR-300 待审核。UI-029 分阶段验收，保留 M5-02 全量回归。未实施通知功能，未部署。
+    inspection_300:
+      decision: 用户批准 ADR-300 全局方案及测试、备份、逐服务录制保护后的 finintel-demo 部署。
+      implementation: 32b4b3d8。Collector 异步观察、主 Worker 五阶段扫描记录、Scheduler 独立巡检、通知及业务状态 API、Web 铃铛和通知中心。已读、解除与账务分开。
+      validation: 隔离归档后端 pytest 419 项，通知子集最终复跑 30 项，PG17 通知与五阶段集成分别 6、37 项，Web Vitest 191 项，沙箱 Chrome 320、390、820、1440 合成页面。命令见 M1-09.md。
+      deployment: 2026-12-26 16:38:24 完成 finintel-demo 逐服务切换。完整备份目录、全量解压和摘要已核验。m109_0001 / 84，禁采集和付费的 recover 成功。迁移和各服务更新前受保护对象均为 0，无豁免。
+      observed: 16:39:11 九个容器健康，双平台当前绑定观测有效，五阶段扫描均有成功时间。正式库多轮巡检仅 1 条 BILLING_UNKNOWN，1 次创建、1 条证据。历史待核预留 0.08922 元，未销账。
+      pending: UI-029 双平台自然实播和真实登录页面验收、供应商回执对账、M5-02 全量回归。
     baseline_20261226:
       monitoring: 15:36:52 只读检查，两平台已启用监控均正常。抖音 15:30:34 已再次核验有效。9 个容器健康，通知表 0 条，仍有 1 笔待核预留。
       protection: scripts/check_live_recovery.py 退出 0。受保护对象 0，未使用豁免。未执行部署、重发或改账。

@@ -1,6 +1,7 @@
 """M1-09 仅用静态包与合成响应验收通知、键盘及窄屏。"""
 
 import json
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -120,7 +121,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     page.get_by_role("button", name="标为已读").click()
     expect(page.get_by_role("link", name="通知中心，0 条未读")).to_be_visible()
     expect(page.get_by_text("1 条未解除", exact=True)).to_be_visible()
-    page.screenshot(path=bundle.parent / f"notifications-{width}.png")
+    # 静态包可能是正在发布的只读快照，证据只写入验收命令指定的目录。
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        page.screenshot(path=Path(output) / f"notifications-{width}.png")
     overflow = page.evaluate("""() => {
       const boxes = [document.documentElement,document.querySelector('header'),
         document.querySelector('main'),document.querySelector('article')];
