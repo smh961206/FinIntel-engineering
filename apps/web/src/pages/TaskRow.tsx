@@ -1,5 +1,5 @@
 import { taskReadingLabels } from "./live/taskReading";
-import { safeErrorCode } from "./taskGuidance";
+import { safeErrorCode, visibleSession } from "./taskGuidance";
 import { taskBill, taskUsage } from "./taskBill";
 import {
   AudioLines,
@@ -21,6 +21,7 @@ import {
   type TaskSection,
   hasAcceptedEdits,
   isPromptReviewKind,
+  liveTaskHref,
   promptReviewSourceLabel,
   registeredResultLabel,
   taskStatusInfo,
@@ -262,10 +263,12 @@ function TaskScope({ task, compact = false }: { task: Task; compact?: boolean })
 }
 
 function TaskRow({
+  liveSessionId,
   task,
   grouped,
   updateLabel,
 }: {
+  liveSessionId: string;
   task: Task;
   grouped: boolean;
   updateLabel: (full: string) => string;
@@ -285,7 +288,11 @@ function TaskRow({
   const secondary = review ? reviewSource : [title, source].filter(Boolean).join(" · ");
   return (
     <Link
-      to={"/tasks/" + task.id}
+      to={
+        liveSessionId && !review && visibleSession(task) === liveSessionId
+          ? liveTaskHref(task.id, liveSessionId)
+          : "/tasks/" + task.id
+      }
       title={[title, review ? reviewSource : subject, review ? null : source, task.id]
         .filter(Boolean)
         .join(" · ")}
@@ -458,10 +465,12 @@ function TaskGroupHeader({
 }
 
 export function TaskRows({
+  liveSessionId,
   sections,
   collapsed,
   toggle,
 }: {
+  liveSessionId: string;
   sections: TaskSection[];
   collapsed: string[];
   toggle: (ids: string[], collapse: boolean) => void;
@@ -486,7 +495,13 @@ export function TaskRows({
           <>
             <TaskColumns grouped={grouped} />
             {items.map((task) => (
-              <TaskRow key={task.id} task={task} grouped={grouped} updateLabel={updateLabel} />
+              <TaskRow
+                key={task.id}
+                liveSessionId={liveSessionId}
+                task={task}
+                grouped={grouped}
+                updateLabel={updateLabel}
+              />
             ))}
           </>
         )}

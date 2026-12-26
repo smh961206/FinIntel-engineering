@@ -60,6 +60,7 @@ function ReturnToPlayback({ onClick }: { onClick: () => void }) {
 type Topic = ApiSchemas["TimelineEntry"];
 
 const transcriptIdleMs = 5000;
+const maxTaskLookupPages = 10;
 
 interface Props {
   summary?: ApiSchemas["LiveTranscriptSummary"] | undefined;
@@ -137,16 +138,23 @@ export function LiveWorkbench({
     }
     return { targets, markers };
   }, [playback, topics]);
+  // 任务给的是原分片起点，重排后的句子可能跨片或使用估计时间。
+  // 不同 part 可重用序号。只有序号时需要读完才能排除重复。
+  const taskSource = useMemo(() => {
+    if (openPanel === "时间轴" || openPanel === "总结") return;
+    if (taskStart === null && (taskSequence === null || hasMore)) return;
+    const matches = lines.filter(
+      (line) =>
+        (taskStart === null || line.start_ms === taskStart) &&
+        (taskSequence === null || line.sequence_no === taskSequence),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  }, [hasMore, lines, openPanel, taskSequence, taskStart]);
   const taskEnd =
-    taskStart === null
-      ? null
-      : openPanel === "时间轴"
-        ? topics.find((item) => item.start_ms === taskStart)?.end_ms
-        : lines.find(
-            (line) =>
-              line.start_ms === taskStart &&
-              (taskSequence === null || line.sequence_no === taskSequence),
-          )?.end_ms;
+    openPanel === "时间轴"
+      ? topics.find((item) => item.start_ms === taskStart)?.end_ms
+      : taskSource?.end_ms;
+  // 没有转写结果时，任务仍可能持有可信的原音频时间。
   const taskPosition = readingTarget(playback, { start_ms: taskStart, end_ms: taskEnd ?? null });
   // 首次回放定位落在音画边界时，需要等目标行给出终点，防止先挂载在错误位置。
   const awaitingTarget =
@@ -303,44 +311,47 @@ export function LiveWorkbench({
   const summaryPanel = useRef<HTMLDivElement>(null);
   const [manualTimeline, setManualTimeline] = useState<string | null>(null);
   const chronology = useRef<HTMLDivElement>(null);
-  const locatedSlice = useRef(false);
+  const [sliceStatus, setSliceStatus] = useState<"pending" | "paused" | "missing" | "done">(
+    openPanel !== "时间轴" &&
+      openPanel !== "总结" &&
+      (taskStart !== null || taskSequence !== null) &&
+      !search.trim()
+      ? "pending"
+      : "done",
+  );
+  const requestedCursors = useRef(new Set<string>());
+  const transcriptPending = !!(
+    loading?.transcript ||
+    pagination?.busy ||
+    pagination?.loadingMore ||
+    pagination?.failed ||
+    failures?.transcript ||
+    nextPageFailed
+  );
   useEffect(() => {
     if (
-      openPanel === "时间轴" ||
-      locatedSlice.current ||
-      (taskStart === null && taskSequence === null)
+      (sliceStatus !== "pending" && sliceStatus !== "paused") ||
+      panelName !== "逐字稿" ||
+      transcriptPending
     )
       return;
-    if (panelName !== "逐字稿" || loading?.transcript) return;
-    const line =
-      sentences.find(
-        (item) =>
-          (taskSequence !== null &&
-            (item.sequence_no === taskSequence || item.firstSource.sequence_no === taskSequence)) ||
-          (taskStart !== null &&
-            (item.start_ms === taskStart ||
-              item.firstSource.start_ms === taskStart ||
-              (item.start_ms <= taskStart && taskStart < item.end_ms))),
-      ) ?? null;
+    const line = taskSource && sentences.find((item) => item.sourceIds.includes(taskSource.id));
     if (!line) {
-      if (hasMore && pagination && !pagination.busy && !pagination.failed) pagination.load();
-      else if (!hasMore && !loading?.transcript) locatedSlice.current = true;
+      if (!hasMore) setSliceStatus("missing");
+      else if (sliceStatus === "paused") return;
+      else if (!pagination?.cursor || requestedCursors.current.size >= maxTaskLookupPages)
+        setSliceStatus("paused");
+      else if (!requestedCursors.current.has(pagination.cursor)) {
+        requestedCursors.current.add(pagination.cursor);
+        pagination.load();
+      }
       return;
     }
-    locatedSlice.current = true;
+    setSliceStatus("done");
     setClickedLine(line.id);
     const row = transcript.current?.querySelector(`[data-segment-id="${line.id}"]`);
     row?.scrollIntoView({ block: "center" });
-  }, [
-    hasMore,
-    loading?.transcript,
-    openPanel,
-    pagination,
-    panelName,
-    sentences,
-    taskSequence,
-    taskStart,
-  ]);
+  }, [hasMore, pagination, panelName, sentences, sliceStatus, taskSource, transcriptPending]);
   const keyword = search.trim();
   const results = useMemo(() => {
     if (!keyword) return [];
@@ -379,6 +390,7 @@ export function LiveWorkbench({
     (reason?: "seek") => {
       pause(reason);
       if (reason === "seek") {
+        setSliceStatus("done");
         setClickedLine(null);
         if (!keyword && !composing) resumeTranscript(true);
       }
@@ -387,12 +399,14 @@ export function LiveWorkbench({
   );
 
   function switchPanel(name: typeof panelName) {
+    setSliceStatus("done");
     setPanelName(name);
     const tab = name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab;
     tab.current?.focus({ preventScroll: true });
   }
 
   function changeSearch(value: string) {
+    setSliceStatus("done");
     if (!keyword && value.trim())
       restoreSearch.current = { top: transcript.current?.scrollTop ?? 0 };
     if (!value.trim() && result && restoreSearch.current) restoreSearch.current.id = result.lineId;
@@ -424,6 +438,7 @@ export function LiveWorkbench({
   const reading = useReading();
   const showPlayback = useCallback(
     (ms: number) => {
+      setSliceStatus("done");
       setClickedLine(null);
       pause();
       resumeTranscript();
@@ -443,6 +458,7 @@ export function LiveWorkbench({
   const canSeekLine = useCallback((ms: number) => lineTargets.has(ms), [lineTargets]);
   const selectLine = useCallback(
     (line: ReadingSentence) => {
+      setSliceStatus("done");
       pause();
       const target = lineTargets.get(line.start_ms);
       const playable = target !== undefined && target < line.end_ms;
@@ -463,6 +479,7 @@ export function LiveWorkbench({
   const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
 
   function resetReview() {
+    setSliceStatus("done");
     restoreSearch.current = null;
     browsing.current = false;
     resumeTranscript(true);
@@ -513,6 +530,7 @@ export function LiveWorkbench({
   );
 
   function returnToPlayback() {
+    setSliceStatus("done");
     setClickedLine(null);
     setMissingRow(null);
     resumeTranscript();
@@ -521,6 +539,7 @@ export function LiveWorkbench({
   }
 
   function holdManualReading() {
+    setSliceStatus("done");
     if (hasVideo && !(keyword && transcriptHoldRef.current === "inspect")) holdTranscript("manual");
   }
 
@@ -655,6 +674,8 @@ export function LiveWorkbench({
     }
     if (
       panelName !== "逐字稿" ||
+      sliceStatus === "pending" ||
+      sliceStatus === "paused" ||
       transcriptHold ||
       !pagination?.cursor ||
       pagination.busy ||
@@ -664,7 +685,7 @@ export function LiveWorkbench({
       return;
     lastPlaybackCursor.current = pagination.cursor;
     pagination.load();
-  }, [needsPlaybackPage, panelName, transcriptHold, pagination]);
+  }, [needsPlaybackPage, panelName, transcriptHold, pagination, sliceStatus]);
 
   const [topicOutside, setTopicOutside] = useState(false);
   const syncTopic = useCallback(
@@ -962,6 +983,16 @@ export function LiveWorkbench({
                       />
                     )}
                   </ReadingSearch>
+                )}
+                {sliceStatus === "missing" && !taskSource && !transcriptPending && !hasMore && (
+                  <p role="status" className="px-1 text-xs text-muted">
+                    无法确认任务对应的文字，已打开本场逐字稿。
+                  </p>
+                )}
+                {sliceStatus === "paused" && hasMore && !transcriptPending && (
+                  <p role="status" className="px-1 text-xs text-muted">
+                    已暂停自动加载。手动加载更多逐字稿可继续定位。
+                  </p>
                 )}
                 {keyword && !composing && !result && !searchIncomplete && (
                   <p role="status" className="px-1 text-xs text-muted">

@@ -140,9 +140,19 @@ def verify(browser, width: int, height: int) -> None:
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
-        elif path == "/api/v1/tasks" and "kind=live_segment.asr" in urlsplit(route.request.url).query:
-            states = parse_qs(urlsplit(route.request.url).query).get("states", ["SUCCESS"])
-            row = {**items[-1], "state": states[0]}
+        elif path == "/api/v1/tasks" and (
+            "kind=live_segment.asr" in urlsplit(route.request.url).query
+            or "live_session_id=" in urlsplit(route.request.url).query
+        ):
+            params = parse_qs(urlsplit(route.request.url).query)
+            row = {**items[-1], "state": params.get("states", ["SUCCESS"])[0]}
+            if "live_session_id" in params:
+                row["context"] = {
+                    **row["context"],
+                    "live_session_id": live_session,
+                    "sequence": 12,
+                    "scope": "分片 #12",
+                }
             route.fulfill(json={"items": [row], "total_count": 1, "next_cursor": None})
         elif path == "/api/v1/tasks" and "kinds=" in urlsplit(route.request.url).query:
             route.fulfill(json={"items": items, "total_count": 6, "next_cursor": None})
@@ -308,6 +318,16 @@ def verify(browser, width: int, height: int) -> None:
         expect(origin).not_to_contain_text("未恢复失败")
         assert "unrecovered" not in urlsplit(page.url).query
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    expect(panel.get_by_role("link").filter(has_text="直播转写")).to_have_attribute(
+        "href", f"/tasks/{items[-1]['id']}?from=live&live_session_id={live_session}"
+    )
+    panel.get_by_role("button", name="清除筛选", exact=True).click()
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("")
+    expect(origin).to_contain_text("分片 #12")
+    assert parse_qs(urlsplit(page.url).query) == {
+        "live_session_id": [live_session],
+        "sequence": ["12"],
+    }
     origin.get_by_role("button", name="清除本场").click()
     expect(origin).to_have_count(0)
     assert all(

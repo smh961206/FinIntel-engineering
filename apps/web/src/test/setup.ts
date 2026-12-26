@@ -62,6 +62,7 @@ afterEach(() => {
   useLayoutStore.setState({
     sidebarCollapsed: false,
     showPlanned: false,
+    favoritePaths: [],
     expandedGroups: {},
     mobileNavigationOpen: false,
     theme: "system",

@@ -86,7 +86,10 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
   const reservation = url.get("reservation");
   const source = reservation ?? url.get("task");
   const validSource =
-    source === null || /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(source);
+    source === null ||
+    (url.getAll("task").length <= 1 &&
+      url.getAll("reservation").length <= 1 &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(source));
   const filters = source
     ? scoped.source === source
       ? scoped.filters

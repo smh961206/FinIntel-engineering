@@ -1657,3 +1657,135 @@ it("旧重建结果中的逐字稿原话不重复展示或改写", async () => {
   expect(outputs.getByText(text)).toBeVisible();
   expect(outputs.queryByText("博主说。")).toBeNull();
 });
+
+const liveOrigin = "00000000-0000-4000-8000-000000000222";
+
+it.each([true, false])("清空普通任务筛选保留场次与第零分片，有匹配=%s", async (found) => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions/:id", () => HttpResponse.json(originLive(liveOrigin))),
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      const items = found || !params.has("sequence") ? [taskFixture] : [];
+      return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
+    }),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    `/tasks?live_session_id=${liveOrigin}&sequence=0&kind=live_segment.asr&state=failed&unrecovered=1`,
+  );
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  await user.type(list.getByLabelText("搜索任务"), "样本");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("样本"));
+  const count = requests.length;
+  await user.click(await list.findByRole("button", { name: "清除筛选" }));
+  await waitFor(() => expect(requests.length).toBeGreaterThan(count));
+  expect(requests.slice(count).map((p) => Object.fromEntries(p))).toEqual([
+    { limit: "25", live_session_id: liveOrigin, sequence: "0" },
+  ]);
+  expect(list.getByLabelText("搜索任务")).toHaveValue("");
+  expect(list.getByLabelText("任务类型筛选")).toHaveValue("");
+  expect(list.getByRole("region", { name: "来自直播的本场筛选" })).toHaveTextContent("分片 #0");
+  expect(location.search).toBe(`?live_session_id=${liveOrigin}&sequence=0`);
+  expect(list.queryByRole("button", { name: "清除筛选" })).toBeNull();
+  if (!found) {
+    await user.click(await list.findByRole("button", { name: "查看本场全部任务" }));
+    await waitFor(() => expect(location.search).toBe(`?live_session_id=${liveOrigin}`));
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
+      limit: "25",
+      live_session_id: liveOrigin,
+    });
+  }
+});
+
+it("本场任务分组和平铺只为已核验的同场业务任务保留直播返回入口", async () => {
+  const user = userEvent.setup();
+  const task = {
+    ...taskFixture,
+    kind: "live_segment.asr",
+    content_id: originLive(liveOrigin).content_id,
+    context: {
+      live_session_id: liveOrigin,
+      content_title: "盘后复盘与下周市场展望",
+      sequence: 0,
+      bills: [],
+    },
+  };
+  const items = [
+    task,
+    { ...task, id: "same" },
+    { ...task, id: "other", context: { ...task.context, live_session_id: taskFixture.id } },
+    { ...task, id: "review", kind: "prompt.test.correction" },
+    { ...task, id: "missing", context: null },
+  ];
+  server.use(
+    http.get("*/api/v1/live-sessions/:id", () => HttpResponse.json(originLive(liveOrigin))),
+    http.get("*/api/v1/tasks", () =>
+      HttpResponse.json({ items, total_count: items.length, next_cursor: null }),
+    ),
+    http.get("*/api/v1/tasks/:id", () => HttpResponse.json(task)),
+    http.get("*/api/v1/tasks/:id/attempts", () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+  );
+  window.history.replaceState({}, "", `/tasks?live_session_id=${liveOrigin}`);
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  const links = () => list.getAllByRole("link").map((link) => link.getAttribute("href"));
+  const scoped = (id: string) => `/tasks/${id}?from=live&live_session_id=${liveOrigin}`;
+  const expected = [
+    scoped(task.id),
+    scoped("same"),
+    "/tasks/other",
+    "/tasks/review",
+    "/tasks/missing",
+  ];
+  await waitFor(() => expect(links()).toEqual(expect.arrayContaining(expected)));
+  await user.click(list.getByRole("button", { name: "平铺" }));
+  expect(links()).toEqual(expect.arrayContaining(expected));
+  const link = list
+    .getAllByRole("link")
+    .find((row) => row.getAttribute("href") === scoped(task.id));
+  if (!link) throw Error("缺少带场次的任务链接");
+  await user.click(link);
+  expect(await screen.findByRole("link", { name: "返回直播" })).toHaveAttribute(
+    "href",
+    "/live/" + liveOrigin,
+  );
+  window.history.back();
+  const back = within(await screen.findByTestId("tasks-page"));
+  await user.click(await back.findByRole("button", { name: "清除本场" }));
+  await waitFor(() =>
+    expect(back.getAllByRole("link").map((row) => row.getAttribute("href"))).toContain(
+      "/tasks/" + task.id,
+    ),
+  );
+});
+
+it.each([
+  "live_session_id=错误",
+  "sequence=0",
+  `live_session_id=${liveOrigin}&sequence=-1`,
+  `live_session_id=${liveOrigin}&live_session_id=${taskFixture.id}`,
+  `live_session_id=${liveOrigin}&sequence=0&sequence=1`,
+])("来源无效不自动查询全部任务 · %s", async (search) => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [], next_cursor: null, total_count: 0 });
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks?" + search);
+  render(<App />);
+  const remove = await screen.findByRole("button", { name: "移除无效范围" });
+  expect(requests).toHaveLength(0);
+  await user.click(remove);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(location.search).toBe("");
+});

@@ -334,3 +334,21 @@ it("来源无效时不降级为关键词搜索，后退到空编号也不展示�
   expect(screen.queryByRole("table", { name: "调用记录" })).toBeNull();
   expect(requests).toHaveLength(1);
 });
+
+it.each(["task", "reservation"])("拒绝重复的 %s 范围，避免按首个编号显示错误账单", async (key) => {
+  const called: string[] = [];
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      called.push(request.url);
+      return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+    }),
+  );
+  const query = new URLSearchParams([
+    [key, taskId],
+    [key, usageRow.reservation_id],
+  ]);
+  window.history.replaceState({}, "", "/settings/billing?" + query.toString());
+  render(<App />);
+  expect(await screen.findByText("来源编号无效，无法定位调用记录")).toBeVisible();
+  expect(called).toHaveLength(0);
+});

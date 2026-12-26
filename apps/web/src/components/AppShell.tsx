@@ -63,6 +63,7 @@ import { root as creatorRoot } from "../pages/creatorConfig";
 import { cn, formatMoney } from "../lib/utils";
 import { periodUsage } from "../lib/usage";
 import { DouyinVerification } from "./DouyinVerification";
+import { NavigationFavorites } from "./NavigationFavorites";
 import { CommandPalette } from "./CommandPalette";
 import {
   navigationAvailable,
@@ -144,6 +145,10 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
   const showPlanned = useLayoutStore((state) => state.showPlanned);
   const setShowPlanned = useLayoutStore((state) => state.setShowPlanned);
   const entries = visibleNavigation(showPlanned);
+  const paths = useLayoutStore((state) => state.favoritePaths);
+  const favorites = paths.flatMap((path) => entries.filter((item) => item.path === path));
+  const [selectedPath, selectFavorite] = useState<string | null>(null);
+  const groups = ["常用", ...navigationGroups] as const;
   const expandedGroups = useLayoutStore((state) => state.expandedGroups);
   const setGroupExpanded = useLayoutStore((state) => state.setGroupExpanded);
   const isCollapsed = mobile ? false : collapsed;
@@ -153,18 +158,28 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
       aria-label="主导航"
       className={cn("app-scrollbar px-2 py-3", !mobile && "h-full overflow-y-auto")}
     >
-      {navigationGroups.map((group) => {
-        const items = entries.filter((item) => item.group === group);
+      <NavigationFavorites
+        collapsed={isCollapsed}
+        favorites={favorites}
+        selectedPath={selectedPath}
+        onSelect={selectFavorite}
+      />
+      {groups.map((group) => {
+        const items =
+          group === "常用"
+            ? favorites
+            : entries.filter((item) => item.group === group && !paths.includes(item.path));
         if (!items.length) return null;
         const activeItem = items.find(
           (item) => pathname === item.path || pathname.startsWith(item.path + "/"),
         );
         const expanded =
-          expandedGroups[group] ??
-          (Boolean(activeItem) || items.some((item) => navigationAvailable(item.path)));
+          group === "常用" ||
+          (expandedGroups[group] ??
+            (Boolean(activeItem) || items.some((item) => navigationAvailable(item.path))));
         return (
           <div key={group} className="mb-3">
-            {!isCollapsed ? (
+            {!isCollapsed && group !== "常用" ? (
               <button
                 type="button"
                 aria-expanded={expanded}
@@ -181,7 +196,7 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                 />
               </button>
             ) : null}
-            <ul hidden={!isCollapsed && !expanded} className="space-y-0.5">
+            <ul aria-label={group} hidden={!isCollapsed && !expanded} className="space-y-0.5">
               {items.map((item) => {
                 const Icon = item.icon;
                 const available = navigationAvailable(item.path);
@@ -198,6 +213,11 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                             : undefined
                       }
                       aria-label={item.title}
+                      onContextMenu={(event) => {
+                        if (!available) return;
+                        event.preventDefault();
+                        selectFavorite(item.path);
+                      }}
                       aria-description={available ? undefined : "尚未接入"}
                       data-availability={available ? "available" : "planned"}
                       aria-current={active ? "page" : undefined}

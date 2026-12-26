@@ -716,6 +716,171 @@ it("任务定位打开逐字稿并标出对应分片", async () => {
   );
 });
 
+it("任务的分片序号和时间必须同时匹配，不能选中其他分段的同序号或相邻文字", () => {
+  const view = (time: number) => (
+    <LiveWorkbench
+      session={session}
+      segments={[first, last]}
+      timeline={null}
+      taskSequence={first.sequence_no}
+      taskStart={time}
+      openPanel="逐字稿"
+    />
+  );
+  const { unmount } = render(view(last.start_ms));
+  expect(screen.getByText(/无法确认任务对应的文字/)).toBeVisible();
+  for (const text of [first.text, last.text])
+    expect(screen.getByText(text).closest("[aria-pressed]")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  unmount();
+  render(view(first.start_ms + 1));
+  expect(screen.getByText(/无法确认任务对应的文字/)).toBeVisible();
+});
+
+it("同序号的前一部分不能拦截后页精确定位", () => {
+  const target = { ...last, part_no: 2, sequence_no: first.sequence_no };
+  const load = vi.fn();
+  const view = (ready: boolean) => (
+    <LiveWorkbench
+      session={session}
+      segments={ready ? [first, target] : [first]}
+      timeline={null}
+      taskStart={target.start_ms}
+      taskSequence={target.sequence_no}
+      openPanel="逐字稿"
+      hasMore={!ready}
+      pagination={{ cursor: ready ? null : "a", busy: false, failed: false, load, count: 1 }}
+    />
+  );
+  const { rerender } = render(view(false));
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(first.text).closest("[aria-pressed]")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  rerender(view(true));
+  expect(screen.getByText(target.text).closest("[aria-pressed]")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+it("原分片在跨片合句中仍能定位，不依赖句首序号或句首时间", () => {
+  const second = { ...last, sequence_no: 1, start_ms: first.end_ms };
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[{ ...first, audio_gap_after: false }, second]}
+      timeline={null}
+      taskSequence={second.sequence_no}
+      openPanel="逐字稿"
+    />,
+  );
+  expect(screen.getByText(first.text + second.text).closest("[aria-pressed]")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+it("单独的序号在不同部分重复时不猜测原句", () => {
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[first, { ...last, part_no: 2, sequence_no: first.sequence_no }]}
+      timeline={null}
+      taskSequence={first.sequence_no}
+      openPanel="逐字稿"
+    />,
+  );
+  expect(screen.getByText(/无法确认任务对应的文字/)).toBeVisible();
+});
+
+it("查找分片时只补载同一游标一次，等加载和重试结束才提示无法定位", () => {
+  const load = vi.fn();
+  const view = (cursor: string | null, busy = false, failed = false, loading = false) => (
+    <LiveWorkbench
+      session={session}
+      segments={[first]}
+      timeline={null}
+      taskStart={last.start_ms}
+      taskSequence={last.sequence_no}
+      openPanel="逐字稿"
+      loading={{ transcript: loading, timeline: false, playback: false }}
+      hasMore={!!cursor}
+      pagination={{ cursor, busy, failed, load, count: 1 }}
+    />
+  );
+  const { rerender } = render(view(null, false, false, true));
+  expect(screen.queryByText(/无法确认任务对应的文字/)).toBeNull();
+  rerender(view("a"));
+  rerender(view("a"));
+  expect(load).toHaveBeenCalledTimes(1);
+  rerender(view(null, true));
+  expect(screen.queryByText(/无法确认任务对应的文字/)).toBeNull();
+  rerender(view(null, false, true));
+  expect(screen.queryByText(/无法确认任务对应的文字/)).toBeNull();
+  rerender(view(null));
+  expect(screen.getByText(/无法确认任务对应的文字/)).toBeVisible();
+});
+
+it("用户已开始阅读，迟到的分片不再抢回位置", () => {
+  const load = vi.fn();
+  const view = (ready: boolean) => (
+    <LiveWorkbench
+      session={session}
+      segments={ready ? [first, last] : [first]}
+      timeline={null}
+      taskStart={last.start_ms}
+      taskSequence={last.sequence_no}
+      openPanel="逐字稿"
+      hasMore={!ready}
+      pagination={{ cursor: ready ? null : "a", busy: false, failed: false, load, count: 1 }}
+    />
+  );
+  const { rerender } = render(view(false));
+  expect(load).toHaveBeenCalledTimes(1);
+  fireEvent.wheel(screen.getByText(first.text), { deltaY: 120 });
+  rerender(view(true));
+  expect(screen.getByText(last.text).closest("[aria-pressed]")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect(screen.queryByText(/无法确认任务对应的文字/)).toBeNull();
+});
+
+it("长场定位有补载上限，暂停后仍可手动加载", () => {
+  const load = vi.fn();
+  const view = (count: number, hasMore = true) => (
+    <LiveWorkbench
+      session={session}
+      segments={[first]}
+      timeline={null}
+      taskStart={last.start_ms}
+      taskSequence={last.sequence_no}
+      openPanel="逐字稿"
+      hasMore={hasMore}
+      pagination={{
+        cursor: hasMore ? String(count) : null,
+        busy: false,
+        failed: false,
+        load,
+        count,
+      }}
+    />
+  );
+  const { rerender } = render(view(1));
+  for (let count = 2; count <= 12; count++) rerender(view(count));
+  expect(load).toHaveBeenCalledTimes(10);
+  expect(screen.getByText(/已暂停自动加载/)).toBeVisible();
+  expect(screen.queryByText(/无法确认任务对应的文字/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "加载更多逐字稿" }));
+  expect(load).toHaveBeenCalledTimes(11);
+  rerender(view(13, false));
+  expect(screen.getByText(/无法确认任务对应的文字/)).toBeVisible();
+});
+
 it("任务分片按会话毫秒定位，真实缺口不跳到下一片", () => {
   const playback: ApiSchemas["LivePlayback"] = {
     session_id: session.id,

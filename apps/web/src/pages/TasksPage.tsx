@@ -183,6 +183,11 @@ function TaskListPage() {
   const liveSessionId = readSessionFilter(searchParams.get("live_session_id"));
   const unrecovered = stateGroup === "failed" && searchParams.get("unrecovered") === "1";
   const sequence = liveSessionId ? readSequenceFilter(searchParams.get("sequence")) : null;
+  const invalidScope =
+    (searchParams.has("live_session_id") &&
+      (!liveSessionId || searchParams.getAll("live_session_id").length !== 1)) ||
+    (searchParams.has("sequence") &&
+      (sequence === null || searchParams.getAll("sequence").length !== 1));
   const patchParams = (update: (next: URLSearchParams) => void) => {
     const next = new URLSearchParams(searchParams);
     update(next);
@@ -213,8 +218,10 @@ function TaskListPage() {
   };
   const [search, setSearch] = useTabState("tasks.search", "");
   const query = search.trim().toLowerCase();
-  const serverQuery = useDebouncedValue(search.trim(), 220);
+  const debouncedQuery = useDebouncedValue(search.trim(), 220);
+  const serverQuery = query ? debouncedQuery : "";
   const tasksQuery = useInfiniteQuery({
+    enabled: !invalidScope,
     queryKey: [
       ...queryKeys.tasks,
       "list",
@@ -265,24 +272,33 @@ function TaskListPage() {
     });
   };
   const forbidden = isProblemError(tasksQuery.error) && tasksQuery.error.forbidden;
-  const reset = () => {
+  const clearFilters = (scope: "ordinary" | "whole-session" | "remove-session") => {
     setStoredKind("");
-    setSearch("");
-    setPersistedState("");
-    setSearchParams(new URLSearchParams(), { replace: true });
-  };
-  const clearLiveOrigin = () => {
-    setStoredKind("");
+    if (scope !== "remove-session") setSearch("");
     setPersistedState("");
     patchParams((next) => {
-      for (const key of ["live_session_id", "sequence", "unrecovered", "kind", "state"]) {
-        next.delete(key);
-      }
+      if (scope === "remove-session") next.delete("live_session_id");
+      if (scope !== "ordinary") next.delete("sequence");
+      for (const key of ["unrecovered", "kind", "state"]) next.delete(key);
     });
   };
-  const filtered = Boolean(
-    state || kind || query || liveSessionId || unrecovered || sequence !== null,
-  );
+  const ordinaryFilters = Boolean(state || kind || query || unrecovered);
+  const extraFilters = ordinaryFilters || sequence !== null;
+  const filtered = Boolean(liveSessionId || extraFilters);
+
+  if (invalidScope)
+    return (
+      <section className="surface-panel" data-testid="tasks-page" aria-label="任务列表">
+        <EmptyState
+          title="直播或分片来源无效，无法定位任务"
+          action={
+            <Button size="compact" onClick={() => clearFilters("remove-session")}>
+              移除无效范围
+            </Button>
+          }
+        />
+      </section>
+    );
 
   return (
     <div className="@container space-y-5" data-testid="tasks-page">
@@ -331,12 +347,12 @@ function TaskListPage() {
                   {collapsePage ? "收起本页" : "展开本页"}
                 </Button>
               )}
-              {matches.length > 0 && filtered && (
+              {matches.length > 0 && ordinaryFilters && (
                 <Button
                   size="compact"
                   variant="ghost"
                   className="px-1.5 text-accent"
-                  onClick={reset}
+                  onClick={() => clearFilters("ordinary")}
                 >
                   清除筛选
                 </Button>
@@ -371,9 +387,14 @@ function TaskListPage() {
                   </span>
                 )}
                 {sequence !== null && (
-                  <span className="rounded-full border border-accent/20 bg-surface px-2 py-0.5 font-medium text-accent">
-                    {sliceLabel(sequence)}
-                  </span>
+                  <Button
+                    size="compact"
+                    className="h-7 gap-1 rounded-full border-accent/20 px-2 text-accent"
+                    aria-label={`清除「${sliceLabel(sequence)}」筛选`}
+                    onClick={() => patchParams((next) => next.delete("sequence"))}
+                  >
+                    {sliceLabel(sequence)} <X aria-hidden />
+                  </Button>
                 )}
                 <Link
                   className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-accent transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
@@ -386,7 +407,7 @@ function TaskListPage() {
                   size="compact"
                   variant="ghost"
                   className="h-7 gap-1 px-2 text-secondary"
-                  onClick={clearLiveOrigin}
+                  onClick={() => clearFilters("remove-session")}
                 >
                   <X aria-hidden className="size-3.5" />
                   清除本场
@@ -481,7 +502,12 @@ function TaskListPage() {
               </p>
             )}
             <div className="divide-y divide-border border-t border-border">
-              <TaskRows sections={sections} collapsed={collapsed} toggle={toggle} />
+              <TaskRows
+                sections={sections}
+                collapsed={collapsed}
+                toggle={toggle}
+                liveSessionId={liveSessionId}
+              />
               {!matches.length && !filtered ? (
                 <EmptyState
                   title="暂无任务记录"
@@ -493,9 +519,20 @@ function TaskListPage() {
                     <h3 className="font-medium">
                       {query ? "没有匹配的任务" : "当前筛选下没有任务"}
                     </h3>
-                    <Button size="compact" onClick={reset}>
-                      清除筛选
-                    </Button>
+                    {liveSessionId && sequence !== null && (
+                      <Button
+                        size="compact"
+                        variant="primary"
+                        onClick={() => clearFilters("whole-session")}
+                      >
+                        查看本场全部任务
+                      </Button>
+                    )}
+                    {ordinaryFilters && (
+                      <Button size="compact" onClick={() => clearFilters("ordinary")}>
+                        清除筛选
+                      </Button>
+                    )}
                   </div>
                 )
               )}

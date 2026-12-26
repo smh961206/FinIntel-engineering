@@ -46,6 +46,7 @@ it("六组导航默认隐藏规划和空组，桌面、图标、移动抽屉共�
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label") ?? button.textContent);
   expect(names()).toEqual([
+    "管理常用入口",
     "工作台",
     "总览",
     "通知中心",
@@ -77,7 +78,7 @@ it("六组导航默认隐藏规划和空组，桌面、图标、移动抽屉共�
   await user.click(nav.getByRole("button", { name: "工程管理" }));
   expect(nav.queryByRole("button", { name: "任务中心" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "折叠侧栏" }));
-  expect(names()).toHaveLength(15);
+  expect(names()).toHaveLength(16);
   await user.click(screen.getByRole("button", { name: "打开导航" }));
   const mobile = within(await screen.findByRole("dialog", { name: "FinIntel 导航" }));
   expect(mobile.getByRole("button", { name: "财经情报", expanded: true })).toBeVisible();
@@ -85,7 +86,7 @@ it("六组导航默认隐藏规划和空组，桌面、图标、移动抽屉共�
   await user.click(mobile.getByRole("button", { name: "情报中心" }));
   await waitFor(() => expect(window.location.pathname).toBe("/intelligence"));
   await user.click(nav.getByRole("button", { name: "显示规划中页面", pressed: true }));
-  expect(names()).toHaveLength(9);
+  expect(names()).toHaveLength(10);
   expect(nav.queryByRole("button", { name: "情报中心" })).toBeNull();
   expect(await screen.findByRole("heading", { name: "情报中心" })).toBeVisible();
 });

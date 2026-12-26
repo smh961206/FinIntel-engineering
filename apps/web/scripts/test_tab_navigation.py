@@ -73,6 +73,39 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     context.route("**/*", intercept)
     page.goto(ORIGIN + "/contents")
     expect(page.get_by_role("tab", name="内容中心", exact=True)).to_be_visible()
+    if width < 768:
+        page.get_by_role("button", name="打开导航").click()
+    nav = page.get_by_role("navigation", name="主导航")
+    manage = nav.get_by_role("button", name="管理常用入口")
+    manage.click()
+    editor = page.get_by_role("dialog", name="管理常用入口")
+    editor.get_by_role("button", name="固定任务中心", exact=True).click()
+    editor.get_by_role("button", name="固定直播中心", exact=True).click()
+    editor.get_by_role("button", name="上移直播中心", exact=True).press("Enter")
+    expect(editor.get_by_role("button", name="上移直播中心")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.keyboard.press("Escape")
+    expect(editor).to_have_count(0)
+    expect(nav.get_by_role("button", name="直播中心", exact=True)).to_have_count(1)
+    expect(
+        nav.get_by_role("list", name="常用").get_by_role("button").first
+    ).to_have_accessible_name("直播中心")
+    page.reload()
+    if width < 768:
+        page.get_by_role("button", name="打开导航").click()
+    expect(
+        nav.get_by_role("list", name="常用").get_by_role("button").first
+    ).to_have_accessible_name("直播中心")
+    manage.click()
+    for key in ("直播中心", "任务中心"):
+        editor.get_by_role("button", name="取消固定" + key).click()
+    page.keyboard.press("Escape")
+    expect(editor).to_have_count(0)
+    if width < 768:
+        page.keyboard.press("Escape")
+    expect(page.get_by_role("tab", name="内容中心", exact=True)).to_be_visible()
     page.evaluate(
         """() => {
         const saved=JSON.parse(localStorage.getItem('finintel-layout-v1'));

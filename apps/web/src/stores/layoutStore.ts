@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import type { NavigationGroup } from "../components/navigation";
+import { visibleNavigation, type NavigationGroup } from "../components/navigation";
 
 export type ThemePreference = "light" | "dark" | "system";
 
@@ -17,6 +17,8 @@ export interface TabViewState {
 
 interface LayoutState {
   sidebarCollapsed: boolean;
+  favoritePaths: string[];
+  setFavoritePaths: (paths: string[]) => void;
   showPlanned: boolean;
   setShowPlanned: (showPlanned: boolean) => void;
   expandedGroups: Partial<Record<NavigationGroup, boolean>>;
@@ -109,6 +111,14 @@ function rememberTab(history: readonly string[], path: string): string[] {
   return [identity, ...history.filter((item) => item !== identity)];
 }
 
+function favoritePaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const available = new Set(visibleNavigation(false).map((item) => item.path));
+  return [...new Set(value)].filter(
+    (path): path is string => typeof path === "string" && available.has(path),
+  );
+}
+
 function normalizeViewStates(value: unknown): Record<string, TabViewState> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   const result: Record<string, TabViewState> = {};
@@ -137,6 +147,8 @@ export const useLayoutStore = create<LayoutState>()(
     (set) => ({
       sidebarCollapsed: false,
       showPlanned: false,
+      favoritePaths: [],
+      setFavoritePaths: (paths) => set({ favoritePaths: favoritePaths(paths) }),
       setShowPlanned: (showPlanned) => set({ showPlanned }),
       expandedGroups: {},
       setGroupExpanded: (group, expanded) =>
@@ -239,6 +251,7 @@ export const useLayoutStore = create<LayoutState>()(
             LayoutState,
             | "expandedGroups"
             | "showPlanned"
+            | "favoritePaths"
             | "sidebarCollapsed"
             | "theme"
             | "taskStateFilter"
@@ -250,6 +263,7 @@ export const useLayoutStore = create<LayoutState>()(
         const tabs = normalizeTabs(stringTabs(persisted.tabs));
         return {
           ...currentState,
+          favoritePaths: favoritePaths(persisted.favoritePaths),
           showPlanned: persisted.showPlanned === true,
           expandedGroups: persisted.expandedGroups ?? {},
           ...(persisted.sidebarCollapsed === undefined
@@ -267,6 +281,7 @@ export const useLayoutStore = create<LayoutState>()(
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         showPlanned: state.showPlanned,
+        favoritePaths: state.favoritePaths,
         expandedGroups: state.expandedGroups,
         theme: state.theme,
         taskStateFilter: state.taskStateFilter,
