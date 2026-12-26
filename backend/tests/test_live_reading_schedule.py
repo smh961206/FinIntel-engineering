@@ -420,6 +420,18 @@ def test_next_text_scope_waits_for_verified_account_and_does_not_follow_archived
     assert asyncio.run(bind_text_pilot(db, reading, scope)) is None
 
 
+def test_no_runs_and_all_runs_deleted_are_distinct_for_closeout() -> None:
+    from finintel.db.models import RecordingRun
+
+    db = Mock(spec=AsyncSession)
+    live = LiveSession(id=uuid4(), content_id=uuid4())
+    db.scalar.return_value = None
+    db.execute.return_value = []
+    assert asyncio.run(jobs.audio_drained(db, live, {}))
+    db.execute.return_value = [(RecordingRun(id=uuid4(), ended_at=datetime.now(UTC)), True)]
+    assert not asyncio.run(jobs.audio_drained(db, live, {}))
+
+
 def test_tail_waits_for_latest_manifest_after_restart_and_outstanding_asr() -> None:
     from finintel.db.models import RecordingRun
 
@@ -430,10 +442,15 @@ def test_tail_waits_for_latest_manifest_after_restart_and_outstanding_asr() -> N
         ended_at=datetime.now(UTC),
         process_info={"audio_batches": 2, "manifest_sha256": "final"},
     )
-    db.scalars.return_value = [run]
+    db.execute.return_value = [(run, False)]
     db.scalar.side_effect = [uuid4(), None]
     assert not asyncio.run(jobs.audio_drained(db, live, {}))
     assert not asyncio.run(jobs.audio_drained(db, live, {run.id: "rolling"}))
+    assert not asyncio.run(jobs.audio_drained(db, live, {run.id: "final"}))
+    run.process_info.update(audio_dispatch_complete=True, audio_dispatch_sha256="rolling")
+    assert not asyncio.run(jobs.audio_drained(db, live, {run.id: "final"}))
+    run.process_info["audio_dispatch_sha256"] = "final"
+    assert not asyncio.run(jobs.audio_drained(db, live, {}))
     db.scalar.assert_not_awaited()
     assert not asyncio.run(jobs.audio_drained(db, live, {run.id: "final"}))
     assert asyncio.run(jobs.audio_drained(db, live, {run.id: "final"}))

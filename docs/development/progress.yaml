@@ -1,4 +1,4 @@
-version: '2.61'
+version: '2.62'
 live_recovery_20261226:
   scope: M0-05、M1-01、M1-02、M1-04、M1-07、M1-08。修复直播语义分段、下播整场总结及双平台身份和房间检测。
   status: deployed_pending_live_acceptance
@@ -7954,6 +7954,20 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    audio_cleanup_20261226:
+      status: in_progress
+      scope: ADR-296。用户批准只更新 finintel-demo 主 Worker，不删除媒体，不手工重发，不更改预算。涉及 AT-004 和 AT-005 的补投、接回和尾窗复核。
+      findings: 5 分钟内 1265 条告警来自 13 场直播的 23 次录制。14 次缺文件共 770 条，9 次前序未确认共 495 条。23 次均已结束、列入本场删除清单，Worker 媒体目录下无对应目录。涉及 7525 个历史任务，其中 3072 个 ASR 任务。
+      changes: 按 ADR-098 精确识别已删除的录制，分页前和投递时排除。接回保留旧序号，关场仍核对保留录制的当前摘要、投递确认与进程复核结果。保留未授权删除的文件缺失告警。
+      checks:
+        - backend 下 .venv/bin/ruff check .、.venv/bin/ruff format --check .、.venv/bin/mypy src tests 均退出 0，502 个文件格式合规，479 个文件类型检查通过。
+        - backend 下 .venv/bin/pytest -q --tb=short tests/test_audio_dispatch_confirmation.py tests/test_live_reading_schedule.py 退出 0，26 通过。
+        - 首轮独立 PG17 选集 36 通过、1 失败，前序查询仅返回实体，接回时未取得删除标记。改为同时读取实体与判定结果后，PYTEST_ADDOPTS="-k 'test_pause_dispatch or test_live_delete_media'" bash scripts/test_m1_pipeline.sh 退出 0，11 通过、220 未选。合成流与隔离模拟供应商，没有真实外呼。
+        - >-
+          修复后 PYTEST_ADDOPTS="-k 'test_live_delete_media or test_live_closeout or test_pause_dispatch or test_live_pipeline or test_recording_reconcile or test_report_schedule or test_reading_layout_pipeline or test_whole_session_workflow or test_analysis_pipeline or test_partial_report'"
+          bash scripts/test_m1_pipeline.sh 退出 0，PG 17.12 共 53 通过、178 未选、6 个警告。前后 scripts/check_live_recovery.py 均无受保护对象，未使用豁免。
+      remaining: 下次自然开播观察平台授权复核、录制续接、分段、下播总结和实际费用。不主动触发真实任务。API 仍使用旧版关场进度查询。
+      rollback: 无迁移。先复核录制保护、在途任务和预留，再单独切回旧版 Worker 只读源码挂载，旧告警可能恢复。
     backlog_recovery_20261221:
       status: passed
       evidence: [docs/adr/ADR-196.md]
@@ -8088,6 +8102,10 @@ tasks:
       scope: 已归档原稿或校对稿不得进入时间轴修订和下播覆盖统计。临时 PG17 验证历史关联保留，恢复有效后再次可读。
       evidence: docs/development/M1-parallel.md
     evidence:
+      - docs/adr/ADR-296.md
+      - backend/src/finintel/recording/audio_status.py
+      - backend/tests/integration/test_pause_dispatch.py
+      - backend/tests/integration/test_live_delete_media.py
       - docs/development/M1-03/offline.md
       - docs/development/M1-parallel.md
       - docs/development/M1-03/persistence.md

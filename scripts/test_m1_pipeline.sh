@@ -185,6 +185,7 @@ if [[ "${1:-}" == "--local-playback" ]]; then
 fi
 python -m pytest -q --tb=short -m integration \
   tests/integration/test_live_pipeline.py \
+  tests/integration/test_pause_dispatch.py \
   tests/integration/test_asr_persistence.py \
   tests/integration/test_timeline.py \
   tests/integration/test_correction.py \

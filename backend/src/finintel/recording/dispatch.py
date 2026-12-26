@@ -7,7 +7,6 @@ import logging
 import os
 import stat
 import subprocess
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
@@ -31,18 +30,10 @@ from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import enqueue_asr
 
 from .audio import decode_spools
+from .audio_status import audio_dispatch_confirmed as audio_dispatch_confirmed
+from .audio_status import recording_files_retired
 from .diagnostics import _folder
 from .speech import VERSION, divide, pauses, speech_edges, split_points
-
-
-def audio_dispatch_confirmed(process_info: Mapping[str, object]) -> bool:
-    """完成标记必须对应仍在使用的清单；旧布尔值不能证明尾片已登记。"""
-    digest = process_info.get("manifest_sha256")
-    return (
-        process_info.get("audio_dispatch_complete") is True
-        and isinstance(digest, str)
-        and process_info.get("audio_dispatch_sha256") == digest
-    )
 
 
 def _sealed_bytes(folder: Path, name: str, limit: int) -> bytes:
@@ -340,6 +331,7 @@ def dispatchable(real_sessions: tuple[UUID, ...] = ()) -> ColumnElement[bool]:
             and_(
                 RecordingRun.state.in_(terminal),
                 RecordingRun.ended_at.is_not(None),
+                ~recording_files_retired(),
             ),
         ),
     )
@@ -364,7 +356,7 @@ async def dispatch_audio(
         )
         if not run:
             raise ValueError("录制批次不在已授权的封存范围内")
-        previous_query = select(RecordingRun).where(
+        previous_query = select(RecordingRun, recording_files_retired()).where(
             RecordingRun.session_id == run.session_id,
             RecordingRun.run_no < run.run_no,
         )
@@ -372,32 +364,17 @@ async def dispatch_audio(
             previous_query = previous_query.where(
                 RecordingRun.state.in_(("INTERRUPTED", "RECONNECT_WAIT"))
             )
-        previous = (await db.scalars(previous_query)).all()
+        previous = (await db.execute(previous_query)).all()
         if real and any(
-            p.ended_at is None or p.process_info.get("deferred_archive") for p in previous
+            p.ended_at is None or p.process_info.get("deferred_archive") for p, _ in previous
         ):
             raise ValueError("前序录制尚未完成封存")
         if real:
-            for prior in previous:
+            for prior, retired in previous:
                 batches = prior.process_info.get("audio_batches") or 0
-                if not batches or audio_dispatch_confirmed(prior.process_info):
-                    continue
-                if prior.ended_at is not None:
+                if not retired and batches and not audio_dispatch_confirmed(prior.process_info):
                     raise ValueError("前序录制音频尚未完成登记")
-                registered = int(
-                    await db.scalar(
-                        select(func.count())
-                        .select_from(MediaSegment)
-                        .where(
-                            MediaSegment.run_id == prior.id,
-                            MediaSegment.track == "audio",
-                        )
-                    )
-                    or 0
-                )
-                if registered < int(batches):
-                    raise ValueError("前序录制音频尚未完成登记")
-        first = sum(p.process_info.get("audio_batches", 0) for p in previous) if not real else 0
+        first = sum(p.process_info.get("audio_batches", 0) for p, _ in previous) if not real else 0
         # 真实录音的新批次按停顿切分。已有批次沿用原计划，不能按新阈值重切。
         pilot = real
         frozen: dict[int, dict[str, object]] = {}
@@ -405,7 +382,7 @@ async def dispatch_audio(
         if real:
             pieces = await db.scalars(
                 select(MediaSegment).where(
-                    MediaSegment.run_id.in_([run.id, *(p.id for p in previous)]),
+                    MediaSegment.run_id.in_([run.id, *(p.id for p, _ in previous)]),
                     MediaSegment.track == "audio",
                 )
             )
@@ -443,10 +420,11 @@ async def dispatch_audio(
     folder = root / run.id.hex
     records = await asyncio.to_thread(_manifest, folder, run, real=real)
     if real:
-        for prior in previous:
-            if prior.process_info.get("audio_batches"):
+        for prior, retired in previous:
+            if not retired and prior.process_info.get("audio_batches"):
                 await asyncio.to_thread(_manifest, root / prior.id.hex, prior, real=True)
-                first += counts.get(prior.id, 0)
+            # ADR-098 保留原有分片和逐字稿，接回后不得复用这些全场序号。
+            first += counts.get(prior.id, 0)
     tasks = []
     origin = None
     packet_end: Fraction | None = None

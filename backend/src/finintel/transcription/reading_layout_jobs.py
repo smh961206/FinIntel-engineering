@@ -41,6 +41,7 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.live_health import unfinished_text_task_clause
+from finintel.recording.audio_status import audio_dispatch_confirmed, recording_files_retired
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.models import EventTopic, ResourcePayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
@@ -202,13 +203,23 @@ async def _authorize(db: AsyncSession, content_id: UUID, pilot: ReadingLayoutPil
 
 async def audio_drained(db: AsyncSession, live: LiveSession, completed: dict[UUID, str]) -> bool:
     """重启后由音频扫描器先复核终场清单，再允许无后文的尾窗入队。"""
-    runs = await db.scalars(select(RecordingRun).where(RecordingRun.session_id == live.id))
+    rows = list(
+        await db.execute(
+            select(RecordingRun, recording_files_retired()).where(
+                RecordingRun.session_id == live.id
+            )
+        )
+    )
+    runs = [run for run, retired in rows if not retired]
+    if rows and not runs:
+        # 删除全部目录不能成为新的尾窗或付费总结触发条件。
+        return False
     for run in runs:
         info = run.process_info
         if run.ended_at is None or info.get("deferred_archive"):
             return False
         if info.get("audio_batches") and (
-            not info.get("manifest_sha256") or completed.get(run.id) != info["manifest_sha256"]
+            not audio_dispatch_confirmed(info) or completed.get(run.id) != info["manifest_sha256"]
         ):
             return False
     pending = await db.scalar(

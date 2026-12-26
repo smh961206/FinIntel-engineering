@@ -6,6 +6,7 @@ from sqlalchemy import Select, SQLColumnExpression, and_, func, or_, select
 
 from finintel.db.models import RecordingRun, Task
 from finintel.live_health import unfinished_text_task_clause
+from finintel.recording.audio_status import recording_files_retired
 
 
 def pending_archive(session: UUID | SQLColumnExpression[UUID]) -> Select[UUID]:
@@ -30,10 +31,12 @@ def pending_audio(session: UUID | SQLColumnExpression[UUID]) -> Select[UUID]:
         .where(
             RecordingRun.session_id == session,
             RecordingRun.ended_at.is_not(None),
+            ~recording_files_retired(),
             info["audio_batches"].as_integer() > 0,
             or_(
                 info["audio_dispatch_complete"].as_boolean().is_not(True),
                 info["manifest_sha256"].astext.is_(None),
+                info["manifest_sha256"].astext == "",
                 info["audio_dispatch_sha256"].astext.is_distinct_from(
                     info["manifest_sha256"].astext
                 ),

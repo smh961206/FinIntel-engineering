@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -22,6 +22,7 @@ from finintel.db.models import (
     MediaBlob,
     MediaHold,
     MediaSegment,
+    RecordingLease,
     RecordingRun,
     Setting,
     Task,
@@ -30,9 +31,12 @@ from finintel.db.models import (
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_media_cleanup import resume_live_media_cleanup
 from finintel.live_read import build_live_router
+from finintel.recording.dispatch import dispatchable
 from finintel.runtime.api import build_task_router
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.service import TaskRuntime
+from finintel.timeline.closeout import pending_audio
+from finintel.transcription.reading_layout_jobs import audio_drained
 
 pytestmark = [
     pytest.mark.integration,
@@ -488,7 +492,22 @@ async def _later_run(tmp_path: Path) -> None:
             assert live
             live.state = "INTERRUPTED"
             live.ended_at = now
+            previous = await db.get(RecordingRun, old_run)
+            assert previous
+            previous.process_info = {
+                "continuous": True,
+                "audio_batches": 1,
+                "manifest_sha256": "a" * 64,
+            }
         assert (await _delete(_app(database), session)).status_code == 204
+        eligible = select(RecordingRun.id).where(dispatchable((session,)))
+        async with database.session() as db:
+            live = await db.get(LiveSession, session)
+            assert live
+            # 删除计划已经提交，即使物理目录还在，也不能再次派发或把空集当成已排空。
+            assert await db.scalar(eligible) is None
+            assert await db.scalar(pending_audio(session)) is None
+            assert not await audio_drained(db, live, {old_run: "a" * 64})
         new_run = uuid4()
         new_folder = tmp_path / new_run.hex
         new_folder.mkdir()
@@ -507,6 +526,13 @@ async def _later_run(tmp_path: Path) -> None:
                     state="STOPPED",
                     started_at=now,
                     ended_at=now,
+                    process_info={
+                        "continuous": True,
+                        "audio_batches": 1,
+                        "manifest_sha256": "b" * 64,
+                        "audio_dispatch_complete": True,
+                        "audio_dispatch_sha256": "a" * 64,
+                    },
                 )
             )
         assert await resume_live_media_cleanup(database, tmp_path) == 1
@@ -518,5 +544,96 @@ async def _later_run(tmp_path: Path) -> None:
             )
             assert stored
             assert stored.state == "deleted"
+            live = await db.get(LiveSession, session)
+            current = await db.get(RecordingRun, new_run)
+            assert live
+            assert current
+            assert list(await db.scalars(eligible)) == [new_run]
+            live.state, live.platform_state, live.ended_at = "CLOSED", "OFFLINE", datetime.now(UTC)
+            await db.flush()
+            assert await db.scalar(pending_audio(session)) == new_run
+            assert not await audio_drained(db, live, {new_run: "b" * 64})
+            current.process_info = {**current.process_info, "audio_dispatch_sha256": "b" * 64}
+            await db.flush()
+            assert await db.scalar(pending_audio(session)) is None
+            assert not await audio_drained(db, live, {})
+            assert not await audio_drained(db, live, {new_run: "a" * 64})
+            assert await audio_drained(db, live, {new_run: "b" * 64})
+    finally:
+        await database.dispose()
+
+
+def test_only_explicit_run_deletion_excludes_audio(tmp_path: Path) -> None:
+    asyncio.run(_audio_deletion_boundaries(tmp_path))
+
+
+async def _audio_deletion_boundaries(tmp_path: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, session, run_id, _ = await _seed_recording(database, tmp_path)
+        eligible = select(RecordingRun.id).where(dispatchable((session,)))
+        digest = "c" * 64
+        plan = {"delete_recording_files": True, "recording_run_directories": [run_id.hex]}
+        async with database.session() as db:
+            live = await db.get(LiveSession, session)
+            run = await db.get(RecordingRun, run_id)
+            assert live
+            assert run
+            metadata = {"continuous": True, "audio_batches": 1, "manifest_sha256": digest}
+            # 其他场的同名目录、纯隐藏、伪布尔和非数组都不是此次运行的删除凭据。
+            db.add(Setting(key=f"history.deleted.live.{uuid4()}", value=plan))
+            marker = Setting(key=f"history.deleted.live.{session}", value={})
+            db.add(marker)
+            for value in (
+                {"revision": 0},
+                {"delete_recording_files": True},
+                {**plan, "delete_recording_files": "true"},
+                {**plan, "delete_recording_files": 1},
+                {**plan, "delete_recording_files": False},
+                {**plan, "recording_run_directories": [uuid4().hex]},
+                {**plan, "recording_run_directories": [run_id.hex, "bad"]},
+                {**plan, "recording_run_directories": [run_id.hex, 123]},
+                {**plan, "recording_run_directories": []},
+                {**plan, "recording_run_directories": run_id.hex},
+                {**plan, "recording_run_directories": {run_id.hex: True}},
+            ):
+                marker.value = value
+                run.process_info = metadata
+                await db.flush()
+                assert await db.scalar(eligible) == run_id, value
+                assert await db.scalar(pending_audio(session)) == run_id, value
+                assert not await audio_drained(db, live, {run_id: digest}), value
+                run.process_info = {
+                    **metadata,
+                    "audio_dispatch_complete": True,
+                    "audio_dispatch_sha256": digest,
+                }
+                await db.flush()
+                assert await audio_drained(db, live, {run_id: digest}), value
+
+            marker.value = {**plan, "recording_run_directories": [uuid4().hex, run_id.hex]}
+            await db.flush()
+            assert await db.scalar(eligible) is None
+            assert not await audio_drained(db, live, {run_id: digest})
+
+            # 伪造与在录运行同名的旧计划也不能压制有效租约下的新音频。
+            marker.value = plan
+            now = datetime.now(UTC)
+            live.state, live.ended_at = "ACTIVE", None
+            run.state, run.ended_at = "RECORDING", None
+            db.add(
+                RecordingLease(
+                    session_id=session,
+                    account_id=live.account_id,
+                    creator_id=live.creator_id,
+                    owner_id=str(run_id),
+                    fence=run.fence,
+                    heartbeat_at=now,
+                    expires_at=now + timedelta(minutes=1),
+                )
+            )
+            await db.flush()
+            assert await db.scalar(eligible) == run_id
+            assert not await audio_drained(db, live, {run_id: digest})
     finally:
         await database.dispose()
