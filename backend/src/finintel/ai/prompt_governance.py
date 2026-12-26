@@ -41,7 +41,6 @@ _SELF_CONTAINED_RULES: dict[str, tuple[str, ...]] = {
     "PT-003": (
         SINGLE_LIVE_WINDOW_MARKER,
         "一个 `APPEND`",
-        "整窗",
     ),
     "PT-004": (
         "continuous_groups",
@@ -80,6 +79,8 @@ def candidate_owns_business_rules(code: str, body: str, base_variables: Mapping[
         return True
     required = _SELF_CONTAINED_RULES.get(code)
     if required is None:
+        return False
+    if code == "PT-003" and not ("整窗" in body or "整段主线" in body):
         return False
     return all(item in body for item in required)
 

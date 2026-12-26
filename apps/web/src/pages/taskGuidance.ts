@@ -151,7 +151,7 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
       );
     case "READING_LAYOUT_FAILED":
     case "READING_LAYOUT_INVALID":
-      return live("本次分段未生效，逐字稿原文保留。请核对同一窗口是否已有后续分段结果。");
+      return live("本次分段未生效，逐字稿原文保留。请核对同一段逐字稿是否已有更新的分段结果。");
     case "INVALID_ANALYSIS":
       return live("本次分析未通过校验。请核对本场使用的逐字稿、引用和后续任务。");
     case "success_dependency_not_successful":

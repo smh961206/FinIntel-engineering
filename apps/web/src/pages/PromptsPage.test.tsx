@@ -303,9 +303,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
     http.post("*/api/v1/prompts/:id/test", async ({ request }) => {
       const data = (await request.json()) as ApiSchemas["PromptTest"];
       expect(data.mode).toBe("replay");
-      expect(data.envelope?.payload).toEqual({
-        timeline: [{ heading: "主题", anchor_refs: ["s1"] }],
-      });
+      expect(data.envelope).toMatchObject({ payload: { edition: "详述", timeline: ["原始材料"] } });
       expect(data.candidate_version_id).toBe(draft.id);
       const side: ApiSchemas["PromptReviewSide"] = {
         valid: true,
@@ -393,6 +391,32 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.click(screen.getByRole("button", { name: "新建评测" }));
   expect(await screen.findByRole("dialog", { name: "新建 A/B 评测" })).toBeVisible();
   expect(screen.queryByLabelText("本次费用上限")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /真实模型/ })).toBeNull();
+  const phase = screen.getByRole("combobox", { name: "回放阶段" });
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "历史输入 envelope" });
+  expect(phase.parentElement).toHaveClass("w-full");
+  expect(phase).toHaveValue("综述");
+  expect(
+    within(phase)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["概览", "详述", "综述", "补充"]);
+  const initial = JSON.parse(input.value) as { payload: Record<string, unknown> };
+  fireEvent.change(input, { target: { value: "{" } });
+  expect(phase).toBeDisabled();
+  expect(input).toHaveValue("{");
+  expect(input).toHaveAccessibleDescription(/补全历史输入/);
+  const edited = {
+    ...initial,
+    payload: { ...initial.payload, edition: "补充", timeline: ["原始材料"] },
+  };
+  fireEvent.change(input, { target: { value: JSON.stringify(edited) } });
+  expect(phase).toHaveValue("补充");
+  await user.selectOptions(phase, "详述");
+  expect(JSON.parse(input.value)).toEqual({
+    ...edited,
+    payload: { ...edited.payload, edition: "详述" },
+  });
   await user.type(
     screen.getByRole("textbox", { name: "历史输入版本 ID" }),
     "00000000-0000-4000-8000-000000000420",
@@ -403,20 +427,44 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await user.paste('{"sections":[]}');
   await user.click(screen.getByRole("textbox", { name: "B 候选输出 JSON" }));
   await user.paste('{"sections":[]}');
-  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "历史输入 envelope" });
-  const phase = screen.getByRole("combobox", { name: "回放阶段" });
-  const original = JSON.parse(input.value) as { payload: Record<string, unknown> };
+  const submit = screen.getByRole("button", { name: "开始离线 A/B 校验" });
+  expect(submit).toBeEnabled();
+  const candidate = screen.getByLabelText("B 候选输出 JSON");
+  fireEvent.change(candidate, { target: { value: "[]" } });
+  expect(candidate).toBeInvalid();
+  expect(submit).toBeDisabled();
+  fireEvent.change(candidate, { target: { value: '{"sections":[]}' } });
+  expect(submit).toBeEnabled();
+  fireEvent.change(input, { target: { value: JSON.stringify({ ...edited, payload: [] }) } });
+  expect(phase).toBeDisabled();
+  expect(submit).toBeDisabled();
+  fireEvent.change(input, {
+    target: { value: JSON.stringify({ ...edited, task_code: "PT-027" }) },
+  });
+  expect(input).toHaveAccessibleDescription(/task_code 应为 PT-010/);
+  expect(submit).toBeDisabled();
   const chapterRows = [{ heading: "主题", anchor_refs: ["s1"] }];
   for (const payload of [
     { timeline: chapterRows, content_meta: { anchor_coverage: "all-v1" } },
     { timeline: chapterRows },
   ]) {
-    const raw = JSON.stringify({ ...original, payload });
+    const raw = JSON.stringify({ ...initial, payload });
     fireEvent.change(input, { target: { value: raw } });
     expect(phase).toHaveValue(payload.content_meta ? "分章分页" : "中间归并");
     expect(input).toHaveValue(raw);
+    expect(submit).toBeEnabled();
   }
-  await user.click(screen.getByRole("button", { name: "开始离线 A/B 校验" }));
+  const wrongPhase = JSON.stringify({
+    ...edited,
+    payload: { ...edited.payload, edition: "分章分页" },
+  });
+  fireEvent.change(input, { target: { value: wrongPhase } });
+  expect(input).toHaveValue(wrongPhase);
+  expect(phase).toHaveValue("");
+  expect(submit).toBeDisabled();
+  await user.selectOptions(phase, "详述");
+  expect(submit).toBeEnabled();
+  await user.click(submit);
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
   expect(await screen.findByRole("button", { name: "评测历史" })).toHaveAttribute(
     "aria-pressed",
@@ -465,11 +513,11 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await waitFor(() => expect(restored?.revision).toBe(3));
 });
 
-function withDraft() {
+function withDraft(key: "PT-025" | "PT-010" = "PT-025") {
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000025",
-    key: "PT-025",
-    name: "逐字稿校对",
+    key,
+    name: key === "PT-010" ? "下播整场总结" : "逐字稿校对",
     integration: "pilot",
     revision: 3,
     published_version_id: "00000000-0000-4000-8000-000000000225",
@@ -483,7 +531,8 @@ function withDraft() {
     model_role: "fast",
     schema_ref: "schemas/ai/report.schema.json",
     output_schema: {},
-    required_payload_keys: ["segments"],
+    required_payload_keys:
+      key === "PT-010" ? ["content_meta", "timeline", "coverage", "intelligence"] : ["segments"],
     allowed_modes: ["pipeline"],
     created_at: "2026-12-21T00:00:00Z",
     change_reason: null,
@@ -534,6 +583,49 @@ function withDraft() {
   render(<App />);
   return { base, draft, requests };
 }
+
+it("整场总结保留离线输入，历史参考只带入版本，切换评测方式清空授权额度", async () => {
+  const user = userEvent.setup();
+  const versionId = "00000000-0000-4000-8000-000000000420";
+  server.use(
+    http.get("*/api/v1/prompts/:id/tests", () => HttpResponse.json({ items: [] })),
+    http.get("*/api/v1/prompts/:id/samples", () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: "run",
+            task_code: "PT-010",
+            content_id: "live",
+            content_title: "复盘 · 分章分页",
+            provider: "deepseek",
+            created_at: "2026-12-21T00:00:00Z",
+            input_version_ids: [versionId],
+          },
+        ],
+      }),
+    ),
+  );
+  withDraft("PT-010");
+  const button = (name: string | RegExp) => screen.findByRole("button", { name });
+  await user.click(await button(/打开版本历史/));
+  await user.click(await button(/草稿 V3/));
+  await user.click(await button("新建评测"));
+  await user.selectOptions(await screen.findByLabelText("历史运行"), "run");
+  await user.type(screen.getByLabelText("本次费用上限"), "0.1");
+  await user.click(await button(/离线回放/));
+  await user.selectOptions(screen.getByLabelText("回放阶段"), "概览");
+  const input = screen.getByLabelText<HTMLTextAreaElement>("历史输入 envelope").value;
+  await user.selectOptions(screen.getByLabelText("历史运行参考"), "run");
+  expect(screen.getByLabelText("历史输入版本 ID")).toHaveValue(versionId);
+  expect(screen.getByLabelText("历史输入 envelope")).toHaveValue(input);
+  await user.click(await button(/真实模型/));
+  expect(screen.queryByLabelText("回放阶段")).toBeNull();
+  expect(screen.getByLabelText("本次费用上限")).toHaveValue(null);
+  expect(await button("授权并开始真实 A/B 测试")).toBeDisabled();
+  await user.click(await button(/离线回放/));
+  expect(screen.getByLabelText("回放阶段")).toHaveValue("概览");
+  expect(screen.getByLabelText("历史输入 envelope")).toHaveValue(input);
+});
 
 it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等键，成功回到发布版并可只读查看", async () => {
   const user = userEvent.setup();

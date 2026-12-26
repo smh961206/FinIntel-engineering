@@ -260,3 +260,73 @@ it("总结匹配循环并只定位同一段落可播放的已登记引用", asyn
   expect(hits[0]).toHaveAttribute("data-current");
   expect(seek).toHaveBeenCalledTimes(1);
 });
+
+it("总结搜索和复制共用阅读正文，保留原文摘录及原始报告", async () => {
+  const user = userEvent.setup();
+  const brief = { ...report.brief, text: "本窗主播谈到政策窗口。未给出证券、数字或来源。" };
+  const source = {
+    ...report,
+    brief,
+    sections: [{ heading: "逐字稿原文", text: "主播说本窗。", anchor_ids: [] }],
+  };
+  render(<LiveSummary summary={source} />);
+  const search = screen.getByRole("searchbox", { name: "搜索整场总结" });
+  await user.type(search, "博主");
+  expect(screen.getByText("博主", { selector: "mark" })).toHaveAttribute("data-current");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain("博主谈到政策窗口。");
+  expect(copy).not.toContain("未给出证券");
+  expect(copy).toContain("主播说本窗。");
+  expect(source.brief.text).toContain("本窗主播");
+});
+
+it("分章汇编、数字复核和模型失败的原文摘录在阅读、搜索与复制中保持一致", async () => {
+  const user = userEvent.setup();
+  const original = "本窗主播说。主播说。未给出代码、来源或口径。";
+  const source = {
+    ...report,
+    title: "主播谈政策窗口",
+    brief: { ...report.brief, text: "原文摘录：" + original },
+    sections: [
+      { ...report.brief, text: "逐字稿摘录 · " + original },
+      { ...report.brief, text: "模型总结未完成，以下按原文顺序保留本窗逐字稿：" + original },
+      {
+        ...report.brief,
+        heading: "本窗主播判断",
+        text: "本窗主播未确认规模。未给出标的、数据或口径。",
+      },
+    ],
+  };
+  render(<LiveSummary summary={source} />);
+  expect(screen.getByRole("heading", { name: "博主谈政策窗口" })).toBeVisible();
+  await user.type(screen.getByRole("searchbox", { name: "搜索整场总结" }), "本窗主播");
+  expect(screen.getAllByText("本窗主播", { selector: "mark" })).toHaveLength(3);
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy.split(original)).toHaveLength(4);
+  expect(copy).toContain("模型总结未完成，以下按原文顺序保留逐字稿：" + original);
+  expect(copy).toContain("博主判断\n博主未确认规模。");
+  expect(copy).not.toContain("未给出标的");
+});
+
+it("称谓统一后同名的普通章节仍按发言顺序阅读和复制", async () => {
+  const user = userEvent.setup();
+  const sections = [
+    ["主播判断", "早盘预计上涨。"],
+    ["风险提示", "午间条件变化。"],
+    ["博主判断", "尾盘转为谨慎。"],
+  ].map(([heading = "", text = ""]) => ({ heading, text, anchor_ids: [] }));
+  render(<LiveSummary summary={{ ...report, sections }} />);
+  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+    "一、博主判断",
+    "二、风险提示",
+    "三、博主判断",
+  ]);
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect(await navigator.clipboard.readText()).toMatch(
+    /早盘预计上涨。.*午间条件变化。.*尾盘转为谨慎。/s,
+  );
+});

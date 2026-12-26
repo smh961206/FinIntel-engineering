@@ -1,5 +1,6 @@
 import type { ApiSchemas } from "../../api/client";
 import { getTranscript } from "../../api/live";
+import { readingTopic } from "./digestText";
 import { offset } from "./playbackTime";
 import type { documentGaps } from "./InlineGaps";
 
@@ -36,10 +37,16 @@ export async function readingText(data: ReadingData, md: boolean, signal: AbortS
   const transcript = panel === "逐字稿";
   const rows = transcript
     ? (await allLines(data, signal)).map((l) => time(l.start_ms) + " " + plain(l.text))
-    : topics.map(
-        (t) =>
-          (md ? "## " : "") + time(t.start_ms) + " " + plain(t.heading) + "\n\n" + plain(t.summary),
-      );
+    : topics
+        .map(readingTopic)
+        .map(
+          (t) =>
+            (md ? "## " : "") +
+            time(t.start_ms) +
+            " " +
+            plain(t.heading) +
+            (t.summary ? "\n\n" + plain(t.summary) : ""),
+        );
   const missing = (transcript ? gaps.transcript : gaps.topics).map(
     (g) => time(g.start_ms) + " – " + time(g.end_ms) + " " + plain(g.reason),
   );

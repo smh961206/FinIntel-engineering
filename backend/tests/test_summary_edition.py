@@ -169,7 +169,7 @@ def test_detail_depth_uses_published_template(compact: bool, mode: str) -> None:
     assert "三到五个小节" not in template
     assert "kind 固定为 creator_statement" in template
     assert "brief_evidence_refs 固定为空数组" in template
-    assert "避免每句重复“主播表示”" in template
+    assert "避免每句重复“博主表示”" in template
     assert "无法由原文确认的单位、标的和涨跌原因不推断" in template
     assert "不写阿拉伯数字，也不改用汉字或大写规避" in template
     assert "同一事实、例子或论据只在一个详述小节充分展开" in template

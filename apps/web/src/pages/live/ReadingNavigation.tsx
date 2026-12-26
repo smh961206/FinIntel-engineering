@@ -10,6 +10,7 @@ import {
 import { Search, ChevronUp, ChevronDown, ArrowUpToLine, ArrowDownToLine } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { useTabState } from "../../stores/tabState";
 import { keywordPattern } from "./transcriptGroups";
 
 function scrollReading(box: HTMLElement, top: number) {
@@ -25,6 +26,7 @@ export function ReadingSearch({
   moveResult,
   current,
   count,
+  composing,
   setComposing,
   children,
 }: {
@@ -36,15 +38,11 @@ export function ReadingSearch({
   moveResult: (delta: number) => void;
   current: number;
   count: number;
-  setComposing?: (value: boolean) => void;
+  composing: boolean;
+  setComposing: (value: boolean) => void;
   children: ReactNode;
 }) {
   const keyword = search.trim();
-  const composing = useRef(false);
-  function updateComposition(value: boolean) {
-    composing.current = value;
-    setComposing?.(value);
-  }
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-center rounded-lg border border-border bg-surface focus-within:border-accent/60">
@@ -56,17 +54,20 @@ export function ReadingSearch({
           placeholder="请输入关键词"
           className="h-8 min-w-0 flex-1 rounded-none border-0 bg-transparent px-2 text-[13px] focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
           value={search}
-          onCompositionStart={() => updateComposition(true)}
-          onCompositionEnd={() => updateComposition(false)}
-          onBlur={() => updateComposition(false)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          onBlur={() => setComposing(false)}
           onChange={(event) => changeSearch(event.target.value)}
           onKeyDown={(event) => {
-            if (composing.current || event.nativeEvent.isComposing || !keyword) return;
-            if (event.key === "Escape") {
+            // 部分输入法先结束组词再发确认键，此时仅有 229 能区分普通回车。
+            // eslint-disable-next-line @typescript-eslint/no-deprecated
+            if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === "Escape" && search) {
               event.preventDefault();
+              event.stopPropagation();
               clearSearch();
             }
-            if (event.key === "Enter") {
+            if (event.key === "Enter" && keyword) {
               event.preventDefault();
               moveResult(event.shiftKey ? -1 : 1);
             }
@@ -84,7 +85,7 @@ export function ReadingSearch({
               variant="ghost"
               aria-label="上一处匹配"
               title="上一处匹配（Shift + Enter）"
-              disabled={count < 2}
+              disabled={composing || count < 2}
               onClick={() => moveResult(-1)}
             >
               <ChevronUp aria-hidden />
@@ -94,7 +95,7 @@ export function ReadingSearch({
               variant="ghost"
               aria-label="下一处匹配"
               title="下一处匹配（Enter）"
-              disabled={count < 2}
+              disabled={composing || count < 2}
               onClick={() => moveResult(1)}
             >
               <ChevronDown aria-hidden />
@@ -156,7 +157,7 @@ export function SearchableReading({
 }: {
   enabled?: boolean;
   panel: Panel;
-  label: string;
+  label: "总结" | "时间轴";
   copy: ReactNode;
   children: ReactNode;
   active: boolean;
@@ -164,12 +165,17 @@ export function SearchableReading({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [composing, setComposing] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useTabState(
+    label === "总结" ? "live.reading.summarySearch" : "live.reading.timelineSearch",
+    "",
+  );
   const [index, setIndex] = useState(0);
   const [count, setCount] = useState(0);
   const before = useRef<number | null>(null);
+  const selected = useRef<HTMLElement | null>(null);
   function change(value: string) {
     if (value.trim() && !query.trim()) before.current = panel.current?.scrollTop ?? 0;
+    if (value.trim()) selected.current = null;
     setQuery(value);
     setIndex(0);
   }
@@ -177,25 +183,34 @@ export function SearchableReading({
     const box = panel.current;
     if (!box || !active || !enabled) return;
     if (!query.trim() && !composing) {
-      if (before.current !== null) scrollReading(box, before.current);
+      // 有命中时保留阅读上下文，无命中才恢复搜索前的位置。
+      if (!selected.current && before.current !== null) scrollReading(box, before.current);
+      selected.current = null;
       before.current = null;
       setCount(0);
       return;
     }
     box.setAttribute("data-searching", "");
-    const hits = box.querySelectorAll<HTMLElement>("[data-reading-hit]");
+    const hits = Array.from(box.querySelectorAll<HTMLElement>("[data-reading-hit]"));
     setCount(hits.length);
-    const hit = hits[index];
-    if (!hit && index) setIndex(0);
+    // 直播更新可能插入更早的主题。保留原命中节点，切页或刷新时不抢手动滚动位置。
+    const retained = selected.current ? hits.indexOf(selected.current) : -1;
+    const next = retained >= 0 ? retained : index < hits.length ? index : 0;
+    if (next !== index) setIndex(next);
+    const hit = hits[next];
+    if (!hit) selected.current = null;
     if (hit && !composing) {
       hit.setAttribute("data-current", "true");
-      scrollReading(
-        box,
-        box.scrollTop +
-          hit.getBoundingClientRect().top -
-          box.getBoundingClientRect().top -
-          box.clientHeight / 3,
-      );
+      if (hit !== selected.current) {
+        selected.current = hit;
+        scrollReading(
+          box,
+          box.scrollTop +
+            hit.getBoundingClientRect().top -
+            box.getBoundingClientRect().top -
+            box.clientHeight / 3,
+        );
+      }
     }
     return () => {
       box.removeAttribute("data-searching");
@@ -209,6 +224,7 @@ export function SearchableReading({
         <ReadingSearch
           label={label}
           searchInput={input}
+          composing={composing}
           setComposing={setComposing}
           search={query}
           changeSearch={change}
@@ -217,14 +233,16 @@ export function SearchableReading({
             input.current?.focus();
           }}
           moveResult={(d) => {
-            if (count) setIndex((i) => (i + d + count) % count);
+            if (count < 2) return;
+            selected.current = null;
+            setIndex((i) => (i + d + count) % count);
           }}
           current={count ? index + 1 : 0}
           count={count}
         >
           {copy}
         </ReadingSearch>
-        {query.trim() && !count && (
+        {query.trim() && !composing && !count && (
           <p role="status" className="mt-1 text-xs text-muted">
             没有找到匹配的内容
           </p>

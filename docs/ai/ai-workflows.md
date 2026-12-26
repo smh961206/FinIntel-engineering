@@ -4,6 +4,10 @@
 
 ## 1. 直播实时与最终工作流
 
+当前实现以 ADR-297、ADR-299 和 prompts/manifest.yaml 为准。PT-003 每次按连续原文追加一条闭合主题，PT-010 分阶段生成整场总结，PT-027 用于部分报告。PT-004 已停用。文案统一称博主，保留有依据的条件和不确定性，省略处理过程和无关缺项清单。
+
+### 历史设计（下图及以下参数不代表已启用的运行链路）
+
 ```mermaid
 flowchart TD
   A[AudioSegment finalized] --> B[ASR provider]

@@ -1446,3 +1446,99 @@ it("没有可核验结果目标时由直播标题承担所属直播入口", asyn
   expect(titleLink.querySelector("svg")).toBeVisible();
   expect(within(header).queryByRole("link", { name: "定位时间轴" })).toBeNull();
 });
+
+it("旧时间轴按阅读文案展示和复制，保留带时间的原文摘录及原始结果", async () => {
+  const user = userEvent.setup();
+  const sections = [
+    {
+      heading: "00:00:00–00:01:00 · 主播谈成交量",
+      text: "本窗主播提到放量，未给出具体指数、标的或口径。",
+    },
+    { heading: "00:01:00.005–未定 · 逐字稿摘录（主题待重建）", text: "主播说本窗。" },
+  ];
+  const text = sections.map((row) => [row.heading, row.text].join("\n")).join("\n\n");
+  const task = {
+    ...taskFixture,
+    kind: "live.topics",
+    state: "SUCCESS",
+    context: {
+      ...taskFixture.context,
+      result_detail: {
+        version_id: null,
+        text,
+        sections,
+        title: "实时主题时间轴",
+        brief: "本次登记版本包含 2 个主题节点",
+        source_text: null,
+        edits: null,
+      },
+    },
+  };
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByText("博主提到放量。")).toBeVisible();
+  expect(outputs.getByText("主播说本窗。")).toBeVisible();
+  await user.click(outputs.getByRole("button", { name: "复制总结正文" }));
+  expect(await navigator.clipboard.readText()).toBe(
+    "00:00:00–00:01:00 · 博主谈成交量\n博主提到放量。\n\n00:01:00.005–未定 · 逐字稿摘录（主题待重建）\n主播说本窗。",
+  );
+  await user.click(outputs.getByRole("button", { name: "查看原始结果" }));
+  await user.click(outputs.getByRole("button", { name: "复制总结正文" }));
+  expect(await navigator.clipboard.readText()).toBe(text);
+});
+
+it("任务列表只统一生成总结的称谓，校对结果保留原话", async () => {
+  const items = ["live.summary", "live_segment.correct"].map((kind, index) => ({
+    ...taskFixture,
+    kind,
+    id: "row-" + String(index),
+    state: "SUCCESS",
+    context: {
+      ...taskFixture.context,
+      result_summary: null,
+      result_preview: "本窗主播表示暂不增持。",
+    },
+  }));
+  server.use(http.get("*/api/v1/tasks", () => HttpResponse.json({ items, next_cursor: null })));
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  expect(await list.findByText("博主表示暂不增持。")).toBeVisible();
+  expect(list.getByText("本窗主播表示暂不增持。")).toBeVisible();
+});
+
+it("旧重建结果中的逐字稿原话不重复展示或改写", async () => {
+  const text = "本窗主播说。";
+  const title = "重建 1 个主题";
+  const task = {
+    ...taskFixture,
+    kind: "live.summary",
+    state: "SUCCESS",
+    context: {
+      ...taskFixture.context,
+      result_summary: title,
+      result_preview: text,
+      result_detail: {
+        version_id: null,
+        text: [title, text, "逐字稿摘录\n" + text].join("\n\n"),
+        sections: [{ heading: "逐字稿摘录", text }],
+        title,
+        brief: text,
+        source_text: null,
+        edits: null,
+      },
+    },
+  };
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
+  expect(outputs.getByText(text)).toBeVisible();
+  expect(outputs.queryByText("博主说。")).toBeNull();
+});

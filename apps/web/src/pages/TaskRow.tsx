@@ -1,3 +1,4 @@
+import { taskReadingLabels } from "./live/taskReading";
 import { safeErrorCode } from "./taskGuidance";
 import { taskBill, taskUsage } from "./taskBill";
 import {
@@ -111,8 +112,8 @@ function TaskHighlight({ task }: { task: Task }) {
   const { terminal, failed, retry, reconcile, controlled, reason, title } = taskStatusInfo(task);
   const bill = taskBill(task);
   const usage = taskUsage(task);
-  const preview = task.context?.result_preview;
-  const summary = task.context?.result_summary && compactTaskSummary(task.context.result_summary);
+  const { preview, summary: label } = taskReadingLabels(task);
+  const summary = label && compactTaskSummary(label);
   const missing = task.missing_inputs.length ? "缺失输入：" + task.missing_inputs.join("、") : null;
   const issue = [reason, missing].filter(Boolean).join(" · ");
   const result =

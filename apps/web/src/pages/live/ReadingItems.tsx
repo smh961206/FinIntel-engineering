@@ -253,7 +253,7 @@ export function TimelineRow({
         compact
         className={cn("absolute top-1 right-1", showOnHover)}
         label="主题和摘要"
-        value={topic.heading + "\n" + topic.summary}
+        value={[topic.heading, topic.summary].filter(Boolean).join("\n")}
       />
     </div>
   );

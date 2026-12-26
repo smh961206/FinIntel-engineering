@@ -28,7 +28,7 @@ export function railTopicLabel(heading: string): string {
   const clean = heading.replace(/\s+/g, " ").trim();
   if (!clean) return "";
   // 历史标题可能由主题名和多个论据组成。展示时统一只保留主题名，
-  // 最多十五个字符且不使用省略号；复制仍使用已保存的标题。
+  // 最多十五个字符且不使用省略号。复制保留阅读版的完整标题。
   const colon = clean.search(/[：:]/);
   const prefix =
     colon > 0

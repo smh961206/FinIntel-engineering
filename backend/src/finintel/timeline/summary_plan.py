@@ -273,7 +273,7 @@ def collect_transcript(lines: tuple[Line, ...]) -> Output:
     excerpt = text[:3900]
     return {
         "title": "逐字稿摘录",
-        "brief": f"模型总结未完成，以下按原文顺序保留本窗逐字稿：{excerpt}",
+        "brief": f"模型总结未完成，以下按原文顺序保留逐字稿：{excerpt}",
         "brief_anchor_refs": refs[:1],
         "brief_evidence_refs": [],
         "sections": [
@@ -285,7 +285,7 @@ def collect_transcript(lines: tuple[Line, ...]) -> Output:
                 "evidence_refs": [],
             }
         ],
-        "limitations": ["模型总结未完成，本窗未生成主题归纳，仅保留已校对逐字稿原文摘录。"],
+        "limitations": ["模型总结未完成，仅保留已校对逐字稿原文摘录。"],
     }
 
 

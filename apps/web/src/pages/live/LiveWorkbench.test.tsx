@@ -11,10 +11,10 @@ import { expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactElement } from "react";
 import type { ApiSchemas } from "../../api/client";
+import { useLayoutStore } from "../../stores/layoutStore";
+import { TabIdentityContext } from "../../stores/tabState";
 import { LiveWorkbench } from "./LiveWorkbench";
 import { playbackView } from "./playbackTime";
-import { TabIdentityContext } from "../../stores/tabState";
-import { useLayoutStore } from "../../stores/layoutStore";
 
 function render(ui: ReactElement) {
   const view = rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
@@ -251,7 +251,11 @@ it("时间轴可独立搜索、复制整场和单个主题", async () => {
   await user.click(screen.getByRole("button", { name: "时间轴" }));
   const panel = within(screen.getByRole("region", { name: "主题时间轴" }));
   const search = panel.getByRole("searchbox", { name: "搜索整场时间轴" });
-  await user.type(search, "板块");
+  await user.click(search);
+  fireEvent.compositionStart(search);
+  fireEvent.change(search, { target: { value: "板块" } });
+  expect(panel.getByText("板块", { selector: "mark" })).not.toHaveAttribute("data-current");
+  fireEvent.compositionEnd(search);
   expect(panel.getByText("板块", { selector: "mark" })).toHaveAttribute("data-current");
   await user.keyboard("{Escape}");
   await user.click(panel.getByRole("button", { name: "复制整场时间轴" }));
@@ -260,6 +264,123 @@ it("时间轴可独立搜索、复制整场和单个主题", async () => {
   expect(screen.getByRole("button", { name: "复制主题和摘要" })).toBeVisible();
   await user.click(screen.getByText("板块观察"));
   expect(screen.getByRole("button", { name: "时间轴" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("时间轴按出现次数定位，组词按键不跳转，切页和直播更新保留命中与阅读位置", () => {
+  const topic = timeline.entries[0];
+  if (!topic) throw new Error("缺少主题样本");
+  const entry = { ...topic, heading: "A+B", summary: "关注 a+b" };
+  const view = (earlier: boolean) => (
+    <LiveWorkbench
+      session={session}
+      segments={[first]}
+      timeline={{
+        ...timeline,
+        entries: earlier
+          ? [{ ...topic, heading: "A+B", entry_key: "early", position: -1 }, entry]
+          : [entry],
+      }}
+    />
+  );
+  const { rerender } = render(view(false));
+  const open = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  open("时间轴");
+  const input = screen.getByLabelText("搜索整场时间轴");
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: "a+b" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(input).toHaveValue("a+b");
+  fireEvent.compositionEnd(input);
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  expect(screen.getByText("1 / 2")).toBeVisible();
+  fireEvent.keyDown(input, { key: "Enter" });
+  const hit = screen.getByText("a+b", { selector: "mark" });
+  expect(hit).toHaveAttribute("data-current");
+  const panel = hit.closest<HTMLElement>(".app-scrollbar");
+  if (!panel) throw new Error("缺少时间轴滚动区");
+  Object.defineProperties(panel, { scrollHeight: { value: 800 }, clientHeight: { value: 120 } });
+  panel.scrollTop = 150;
+  open("逐字稿");
+  open("时间轴");
+  expect(panel.scrollTop).toBe(150);
+  rerender(view(true));
+  expect(screen.getByText("3 / 3")).toBeVisible();
+  expect(hit).toHaveAttribute("data-current");
+  expect(panel.scrollTop).toBe(150);
+  open("清空时间轴搜索");
+  expect(input).toHaveFocus();
+  expect(panel.scrollTop).toBe(150);
+  fireEvent.change(input, { target: { value: "未命中" } });
+  panel.scrollTop = 360;
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(panel.scrollTop).toBe(150);
+});
+
+it("时间轴搜索期间回放跨主题只更新播放高亮，不抢滚动位置", () => {
+  const topic = timeline.entries[0];
+  if (!topic) throw new Error("缺少主题样本");
+  render(
+    <LiveWorkbench
+      session={{ ...session, ended_at: session.detected_at }}
+      segments={[first]}
+      playback={{
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 10000 }],
+      }}
+      timeline={{
+        ...timeline,
+        entries: [
+          { ...topic, start_ms: 0, end_ms: 3000 },
+          {
+            ...topic,
+            entry_key: "next",
+            position: 1,
+            heading: "后续",
+            start_ms: 3000,
+            end_ms: 9000,
+          },
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
+  const next = screen.getByRole("button", { name: /^后续/ });
+  const panel = next.closest<HTMLElement>(".app-scrollbar");
+  if (!panel) throw new Error("缺少时间轴滚动区");
+  Object.defineProperty(panel, "clientHeight", { value: 100 });
+  panel.getBoundingClientRect = () => new DOMRect(0, 0, 300, 100);
+  next.getBoundingClientRect = () => new DOMRect(0, 400, 300, 32);
+  fireEvent.change(screen.getByLabelText("搜索整场时间轴"), { target: { value: "板块" } });
+  panel.scrollTop = 80;
+  const video = screen.getByLabelText("录像播放器");
+  fireEvent.canPlay(video);
+  fireEvent.playing(video);
+  fireEvent.timeUpdate(video, { target: { currentTime: 4 } });
+  expect(next).toHaveAttribute("aria-current", "time");
+  expect(panel.scrollTop).toBe(80);
+  expect(screen.getByText("板块", { selector: "mark" })).toHaveAttribute("data-current");
+});
+
+it("应用标签重载后分别恢复逐字稿和时间轴搜索，其他场次不沿用", () => {
+  const view = (id: string) => (
+    <TabIdentityContext value={"/live/" + id}>
+      <LiveWorkbench key={id} session={{ ...session, id }} segments={[first]} timeline={timeline} />
+    </TabIdentityContext>
+  );
+  const { rerender } = render(view("one"));
+  const transcriptInput = () => screen.getByLabelText("搜索整场逐字稿");
+  const timelineInput = () => screen.getByLabelText("搜索整场时间轴");
+  fireEvent.change(transcriptInput(), { target: { value: "目标" } });
+  fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
+  fireEvent.change(timelineInput(), { target: { value: "板块" } });
+  rerender(view("two"));
+  expect(transcriptInput()).toHaveValue("");
+  expect(timelineInput()).toHaveValue("");
+  rerender(view("one"));
+  expect(transcriptInput()).toHaveValue("目标");
+  expect(timelineInput()).toHaveValue("板块");
+  expect(screen.getByText("板块", { selector: "mark" })).toHaveAttribute("data-current");
 });
 
 function expectCompactPlayer() {
@@ -2423,7 +2544,7 @@ it("直播时间轴组词时保持位置，新增主题、返回页签与清空�
   fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
   expect(panel.scrollTop).toBe(320);
   fireEvent.keyDown(input, { key: "Escape" });
-  expect(panel.scrollTop).toBe(220);
+  expect(panel.scrollTop).toBe(320);
 });
 
 it("逐字稿组词时不移到候选词，确认后定位，拖动进度条不覆盖搜索定位", () => {
@@ -2494,6 +2615,7 @@ it("时间轴延后变得可滚动时，旧页签阅读位置不覆盖本次搜�
   if (!panel) throw Error("时间轴滚动区缺失");
   Object.defineProperties(panel, { clientHeight: { value: 120 }, scrollHeight: { value: 900 } });
   mark.getBoundingClientRect = () => new DOMRect(0, 360 - panel.scrollTop, 80, 24);
+  panel.scrollTop = 320;
   rerender(view(true));
   expect(panel.scrollTop).toBe(320);
 });

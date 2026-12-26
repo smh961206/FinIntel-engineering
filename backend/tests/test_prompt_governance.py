@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+from finintel.ai.models import PromptEnvelope, RunMode
 from finintel.ai.prompt_governance import (
     DECISION_PROTOCOL,
     REPAIR_PROTOCOL,
@@ -19,7 +20,7 @@ from finintel.timeline.transcript_final import analysis_envelope, page_payload, 
 from test_ai_prompts import envelope, resources, snapshot
 
 
-@pytest.mark.parametrize("code", ["PT-003", "PT-004", "PT-010"])
+@pytest.mark.parametrize("code", ["PT-003", "PT-004", "PT-010", "PT-027"])
 def test_source_rules_are_frozen_in_prompt_version(code: str) -> None:
     base = snapshot(code)
     assert f"v{base.template.version}" in base.task.body.splitlines()[0]
@@ -95,3 +96,44 @@ def test_host_protocol_is_explicit_and_separate_from_business_rules() -> None:
     ]
     repair = _repair_messages(messages, "{}", "校验失败")[-1]
     assert repair.content == f"{REPAIR_PROTOCOL}\n校验错误：校验失败"
+
+
+@pytest.mark.parametrize(
+    ("code", "phase"),
+    [
+        ("PT-003", None),
+        ("PT-004", None),
+        ("PT-027", None),
+        *(("PT-010", phase) for phase in (None, "概览", "综述", "补充", "详述")),
+    ],
+)
+def test_live_editorial_rules_survive_stage_compilation(code: str, phase: str | None) -> None:
+    """每个实际发送阶段都带有读者文案规则，旧摘要和原话仅作输入。"""
+    frozen = snapshot(code)
+    payload: dict[str, object] = dict.fromkeys(frozen.template.required_payload_keys)
+    if phase:
+        payload["edition"] = phase
+    old = "本窗主播未给出数据、来源或口径。"
+    payload["current_entries" if code == "PT-003" else "timeline"] = [{"summary": old}]
+    sample = PromptEnvelope(
+        task_code=code,
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 12, 26, tzinfo=UTC),
+        knowledge_cutoff=None,
+        payload=payload,
+    )
+    compiled = PromptCompiler(resources()).compile(frozen, sample)
+    system, data = compiled.messages
+    assert "统一称“博主”" in system.content
+    assert "主播" not in system.content
+    assert "不得描述处理窗口" in system.content
+    assert "不列举未提及" in system.content
+    assert "保留判断的前提" in system.content
+    assert "政策窗口" in system.content
+    assert "披露缺失" in system.content
+    assert old in data.content
+    if code == "PT-003":
+        assert "current_entries 仅供衔接和去重" in system.content
+        assert "只有重复或寒暄时" in system.content
+    if code == "PT-027":
+        assert "统一写在 limitations" in system.content

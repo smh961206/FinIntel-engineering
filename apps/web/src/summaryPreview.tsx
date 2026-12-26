@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ApiSchemas } from "./api/client";
 import { ContentTab, ContentTabs } from "./components/ui/content-tabs";
+import { readingSummary } from "./pages/live/digestText";
 import { LiveSummary } from "./pages/live/LiveSummary";
 import { offset } from "./pages/live/playbackTime";
 import "./styles.css";
@@ -10,8 +11,9 @@ type Summary = ApiSchemas["LiveTranscriptSummary"];
 
 export function Preview({ summary }: { summary: Summary }) {
   const [panel, setPanel] = useState("总结");
+  const reading = readingSummary(summary);
   const sections = new Map(
-    summary.sections.flatMap((block) => block.anchor_ids.map((id) => [id, block.heading] as const)),
+    reading.sections.flatMap((block) => block.anchor_ids.map((id) => [id, block.heading] as const)),
   );
   return (
     <div className="mx-auto max-w-3xl bg-surface">
@@ -36,11 +38,11 @@ export function Preview({ summary }: { summary: Summary }) {
         </ContentTabs>
       </header>
       <div hidden={panel !== "总结"}>
-        <LiveSummary summary={summary} />
+        <LiveSummary summary={summary} active={panel === "总结"} />
       </div>
       {panel === "分片时间轴" && (
         <article className="px-5 py-6">
-          <h1 className="text-lg font-semibold">{summary.title}</h1>
+          <h1 className="text-lg font-semibold">{reading.title}</h1>
           <p className="my-3 text-sm text-muted">
             离线标注 · 仅列出有引用的分片。时间为录像偏移，缺失区间见总结。
           </p>

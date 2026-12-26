@@ -159,7 +159,7 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
     if task.kind == "transcript.reading_layout":
         part, window = _number(data.get("part_no")), _number(data.get("window"))
         if part is not None and window is not None:
-            return f"第 {part} 段 · 逐字稿处理窗口 #{window}"
+            return f"第 {part} 段 · 逐字稿分段批次 #{window}"
     if task.kind == "live.summary":
         recovery = (
             bool(data.get("recovered_from_task_id"))
@@ -206,7 +206,7 @@ def summary_scope(data: dict[str, object]) -> str | None:
     if code == "PT-004" and isinstance(data.get("assemble_timeline"), str):
         return "整场 · 最终大主题时间轴"
     if code == "PT-004" and page is not None:
-        return f"重建窗口 #{page}"
+        return f"时间轴重建批次 #{page}"
     if code != "PT-010" or page is None:
         return None
     if isinstance(edition, str) and edition in ("综述", "补充", "详述"):
@@ -470,7 +470,8 @@ def summary_from_output(
                 sections.append(TaskResultSection(heading=heading, text=text))
         if not sections:
             return None
-        return f"重建 {len(sections)} 个主题", sections[0].text, sections
+        # 首条可能是逐字稿摘录，不能重复用作整场摘要。
+        return f"重建 {len(sections)} 个主题", None, sections
     title = _plain(data.get("title"))
     brief = _summary_brief(data.get("brief"))
     sections = []

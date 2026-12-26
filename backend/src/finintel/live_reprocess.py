@@ -196,12 +196,12 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
             lines = await read_window(db, cid, 1, w)
             targets = target_lines(lines, w)
             if not any(x.text.strip() for x in targets):
-                raise RerunNotAllowed("该窗口没有有效文本。")
+                raise RerunNotAllowed("所选分片没有有效文本。")
             scope = f"分片 {targets[0].sequence_no}～{targets[-1].sequence_no}"
-            impact = "复用当前文本和相邻上下文，只更新本窗口的语义断点。"
+            impact = "参考相邻内容，只更新所选分片范围内的语义断点。"
             external_side_effects = needs_semantic_selection(candidates(lines, w))
             if not external_side_effects:
-                cost = "该窗口没有可选句末，本地处理，不调用模型。"
+                cost = "所选分片没有可选句末，在本地处理，不调用模型。"
     source = await db.scalar(search.order_by(Task.created_at.desc(), Task.id.desc()).limit(1))
     if not source or await TaskRuntime.reconciliation_required(db, source):
         raise RerunNotAllowed("缺少可复用的原任务，或需先对账。")

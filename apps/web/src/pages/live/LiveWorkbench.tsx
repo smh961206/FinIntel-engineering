@@ -1,3 +1,4 @@
+import { readingTopic } from "./digestText";
 import { SummaryStatus, SummaryUpdate } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
@@ -254,7 +255,7 @@ export function LiveWorkbench({
   const sentences = useMemo(() => transcriptSentences(lines, gaps.transcript), [lines, gaps]);
   const paragraphs = useMemo(() => groupTranscript(sentences, gaps.transcript), [sentences, gaps]);
   const topics = useMemo(
-    () => [...(current?.entries ?? [])].sort((a, b) => a.position - b.position),
+    () => (current?.entries ?? []).map(readingTopic).sort((a, b) => a.position - b.position),
     [current],
   );
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
@@ -712,7 +713,7 @@ export function LiveWorkbench({
       scrollPanel(transcriptPanel, transcriptPanel.scrollHeight);
     }
     const timelinePanel = chronology.current;
-    if (timelinePanel && !timelinePanel.hasAttribute("data-searching"))
+    if (panelName === "时间轴" && timelinePanel && !timelinePanel.hasAttribute("data-searching"))
       scrollPanel(timelinePanel, timelinePanel.scrollHeight);
   }, [
     read,
@@ -790,7 +791,7 @@ export function LiveWorkbench({
   }, [request]);
   useLayoutEffect(() => {
     const panel = transcript.current;
-    if (!panel || composing || panelName !== "逐字稿") return;
+    if (!panel || panelName !== "逐字稿" || composing) return;
     if (keyword) {
       if (transcriptHoldRef.current !== "inspect") return;
       const row = panel.querySelector('[data-active-search-hit="true"]')?.getBoundingClientRect();
@@ -816,7 +817,7 @@ export function LiveWorkbench({
       else scrollPanel(panel, top);
     }
     syncTranscript(false);
-  }, [keyword, resultId, panelName, transcriptHold, composing, scrollPanel, syncTranscript]);
+  }, [keyword, resultId, panelName, composing, transcriptHold, scrollPanel, syncTranscript]);
 
   const compact = !lines.length && !topics.length && !listGaps.topics.length && !missingRow;
 
@@ -1116,6 +1117,7 @@ export function LiveWorkbench({
                     moveResult={moveResult}
                     current={result ? resultIndex + 1 : 0}
                     count={results.length}
+                    composing={composing}
                     setComposing={setComposing}
                   >
                     {lines.length > 0 && (
@@ -1127,7 +1129,7 @@ export function LiveWorkbench({
                     )}
                   </ReadingSearch>
                 )}
-                {keyword && !result && !searchIncomplete && (
+                {keyword && !composing && !result && !searchIncomplete && (
                   <p role="status" className="px-1 text-xs text-muted">
                     没有找到匹配的内容
                   </p>
@@ -1222,7 +1224,7 @@ export function LiveWorkbench({
                         }
                         keyword={keyword}
                         activeHit={
-                          paragraph.lines.some((line) => line.id === result?.lineId)
+                          !composing && paragraph.lines.some((line) => line.id === result?.lineId)
                             ? result
                             : undefined
                         }

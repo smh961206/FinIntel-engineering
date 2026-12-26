@@ -202,7 +202,7 @@ def issue_from_task(
     elif sequence is not None:
         scope = f"分片 #{sequence}"
     elif kind == "transcript.reading_layout" and _number(inputs.get("window")) is not None:
-        scope = f"逐字稿处理窗口 #{inputs['window']}"
+        scope = f"逐字稿分段批次 #{inputs['window']}"
     reason_code = _reason_code(reason, state) if reason or state else None
     return StageIssue(
         task_id=task_id,

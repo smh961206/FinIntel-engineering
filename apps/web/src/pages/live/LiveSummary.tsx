@@ -1,7 +1,8 @@
+import { readingSummary } from "./digestText";
 import { ReadingText, SearchableReading } from "./ReadingNavigation";
 import { offset } from "./playbackTime";
 import { PlayCircle } from "lucide-react";
-import { useRef, useState, type RefObject, type ReactNode } from "react";
+import { useMemo, useRef, useState, type RefObject, type ReactNode } from "react";
 
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
@@ -10,7 +11,7 @@ import { summaryTitle } from "./summaryTitle";
 type Summary = ApiSchemas["LiveTranscriptSummary"];
 
 export function LiveSummary({
-  summary,
+  summary: original,
   liveTitle,
   panel,
   active = true,
@@ -26,6 +27,7 @@ export function LiveSummary({
   onSeek?: (ms: number) => void;
   canSeek?: (ms: number) => boolean;
 }) {
+  const summary = useMemo(() => readingSummary(original), [original]);
   const fallback = useRef<HTMLDivElement>(null);
   const times = new Map(summary.citations.map((c) => [c.anchor_id, c.start_ms]));
   function source(row: Row) {
@@ -108,7 +110,7 @@ export function LiveSummary({
           {body.chapters.length > 0 && (
             <div className="space-y-6 border-t border-border pt-5">
               {body.chapters.map(([name, items], i) => (
-                <section key={name} className="space-y-3">
+                <section key={i} className="space-y-3">
                   <h3 className="text-base font-semibold leading-7">
                     <ReadingText text={sectionTitle(i, name)} />
                   </h3>
@@ -164,7 +166,8 @@ const groups = [
 type Group = { label: (typeof groups)[number][1]; items: Row[] };
 
 function organize(summary: Summary) {
-  const chapters = new Map<string, Row[]>();
+  const chapters: [string, Row[]][] = [];
+  const details = new Map<string, Row[]>();
   const overview = new Map<string, Row[]>();
   for (const block of summary.sections) {
     const [kind, topic, sub] = block.heading.split("｜");
@@ -173,12 +176,17 @@ function organize(summary: Summary) {
       const list = overview.get(kind) ?? [];
       list.push({ ...block, heading: topic, text: block.text });
       overview.set(kind, list);
+    } else if (structured && kind === "详述" && sub) {
+      let list = details.get(topic);
+      if (!list) {
+        list = [];
+        details.set(topic, list);
+        chapters.push([topic, list]);
+      }
+      list.push({ ...block, heading: sub });
     } else {
-      const detail = structured && kind === "详述" && sub;
-      const name = detail ? topic : block.heading;
-      const list = chapters.get(name) ?? [];
-      list.push({ ...block, heading: detail ? sub : "", text: block.text });
-      chapters.set(name, list);
+      // 普通章节即使统一称谓后同名，也须保留原顺序和引用。
+      chapters.push([block.heading, [{ ...block, heading: "" }]]);
     }
   }
   return {
@@ -186,7 +194,7 @@ function organize(summary: Summary) {
       const items = overview.get(key);
       return items ? [{ label, items }] : [];
     }),
-    chapters: [...chapters],
+    chapters,
   };
 }
 

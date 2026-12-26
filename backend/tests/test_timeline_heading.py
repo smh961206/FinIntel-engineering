@@ -34,8 +34,8 @@ def test_concise_heading_drops_existing_ellipsis_and_unclosed_parenthetical() ->
 def test_timeline_source_prompts_share_fifteen_character_no_ellipsis_rule() -> None:
     root = Path(__file__).resolve().parents[2]
     for relative, version in (
-        ("prompts/tasks/pt-003.md", "1.3.2"),
-        ("prompts/tasks/pt-004.md", "1.2.2"),
+        ("prompts/tasks/pt-003.md", "1.3.3"),
+        ("prompts/tasks/pt-004.md", "1.2.3"),
     ):
         body = (root / relative).read_text(encoding="utf-8")
         assert f"v{version}" in body.splitlines()[0]

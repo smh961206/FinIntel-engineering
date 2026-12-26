@@ -1,3 +1,4 @@
+import { taskReadingDetail, taskReadingLabels } from "./live/taskReading";
 import { usePlatformAuthPanel } from "../components/platformAuthContext";
 import { Button } from "../components/ui/button";
 import {
@@ -442,9 +443,18 @@ const resultTitles: Record<string, string> = {
   "live.summary": "下播整场总结结果",
 };
 
-function TaskSummaryResult({ result }: { result: NonNullable<Task["context"]>["result_detail"] }) {
+function TaskSummaryResult({
+  kind,
+  original,
+}: {
+  kind: string;
+  original: NonNullable<Task["context"]>["result_detail"];
+}) {
   const [manual, setManual] = useState<string | null>(null);
-  if (!result) return null;
+  const [raw, setRaw] = useState(false);
+  if (!original) return null;
+  const reading = taskReadingDetail(kind, original);
+  const result = raw ? original : reading;
   const sections = result.sections ?? [];
   return (
     <div className="space-y-4">
@@ -464,6 +474,11 @@ function TaskSummaryResult({ result }: { result: NonNullable<Task["context"]>["r
       ))}
       <div className="flex flex-wrap items-center gap-3">
         <CopyValue showLabel label="总结正文" value={result.text} onBlocked={setManual} />
+        {reading !== original && (
+          <Button size="compact" variant="ghost" onClick={() => setRaw(!raw)}>
+            {raw ? "返回阅读版" : "查看原始结果"}
+          </Button>
+        )}
       </div>
       <ManualCopy text={manual} close={() => setManual(null)} />
     </div>
@@ -547,17 +562,18 @@ function TaskOutputs({ task }: { task: Task }) {
   const replay = isPromptReplayKind(task.kind);
   const auxiliary = isAuxiliaryTaskKind(task.kind);
   const unchanged = result && result.source_text === result.text;
+  const { preview, summary: label } = taskReadingLabels(task);
   const summary = edits?.length
     ? `已采纳 ${edits.length} 处修改`
     : unchanged
       ? "未发生修改"
-      : task.context?.result_summary
-        ? compactTaskSummary(task.context.result_summary)
+      : label
+        ? compactTaskSummary(label)
         : null;
   const editPage = usePagination(edits ?? [], "task.edits.page", task.id, 10);
   const [showEdits, setShowEdits] = useState(false);
   const structured = !auxiliary && hasStructuredSummaryResult(result);
-  const body = result || task.context?.result_preview || reviewResult;
+  const body = result || preview || reviewResult;
   const empty = !body && !versions.length && !resultUrl && !summary;
   if (empty) {
     if (task.state !== "SUCCESS") return null;
@@ -633,7 +649,7 @@ function TaskOutputs({ task }: { task: Task }) {
               </p>
             )}
             {!body && summary && <p className="break-words text-base font-medium">{summary}</p>}
-            {structured && <TaskSummaryResult result={result} />}
+            {structured && <TaskSummaryResult key={task.id} kind={task.kind} original={result} />}
             {result && !structured && (
               <div className="space-y-4">
                 <TaskResultText
@@ -678,10 +694,8 @@ function TaskOutputs({ task }: { task: Task }) {
                 )}
               </div>
             )}
-            {!result && task.context?.result_preview && (
-              <p className="whitespace-pre-wrap break-words text-sm leading-6">
-                {task.context.result_preview}
-              </p>
+            {!result && preview && (
+              <p className="whitespace-pre-wrap break-words text-sm leading-6">{preview}</p>
             )}
             {review && !body && !summary && versions.length === 0 && (
               <p className="text-secondary">

@@ -56,6 +56,14 @@ def test_correction_scope_checks_content_and_reports_actual_edits() -> None:
     assert result_summary(task) is None
 
 
+def test_reading_scope_uses_the_registered_batch() -> None:
+    task = Task(
+        kind="transcript.reading_layout",
+        input_manifest={"semantic_inputs": {"part_no": 2, "window": 0}},
+    )
+    assert task_scope(task) == "第 2 段 · 逐字稿分段批次 #0"
+
+
 def test_summary_scope_uses_registered_step_fields() -> None:
     rebuild = Task(
         kind="live.summary",
@@ -107,7 +115,7 @@ def test_summary_scope_uses_registered_step_fields() -> None:
             }
         },
     )
-    assert task_scope(rebuild) == "重建窗口 #4"
+    assert task_scope(rebuild) == "时间轴重建批次 #4"
     assert task_scope(final_timeline) == "整场 · 最终大主题时间轴"
     assert task_scope(chapter) == "第 2 页 · 分章"
     assert task_scope(branch) == "第 2 页 · 分章片段"
@@ -157,6 +165,7 @@ def test_summary_output_keeps_display_fields_and_drops_refs() -> None:
     )
     assert rebuild is not None
     assert rebuild[0] == "重建 1 个主题"
+    assert rebuild[1] is None
     assert rebuild[2][0].heading == "酒店直播布置与网友指点"
     content = uuid4()
     published = summary_from_view(

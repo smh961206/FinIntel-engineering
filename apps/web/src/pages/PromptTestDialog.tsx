@@ -4,7 +4,7 @@ import { SegmentedControl } from "../components/ui/segmented-control";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { FlaskConical } from "lucide-react";
 import {
   listPromptSamples,
@@ -32,24 +32,42 @@ import { InlineLoading } from "../components/ui/skeleton";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 
-const realTasks = new Set(["PT-025", "PT-026", "PT-003", "PT-004", "PT-010", "PT-027"]);
+const realTasks = new Set(["PT-025", "PT-026", "PT-003", "PT-010", "PT-027"]);
+const replayPhases = ["概览", "详述", "综述", "补充"];
 
-function objectJson(text: string): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(text);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    throw new Error("请输入 JSON 对象");
-  return parsed as Record<string, unknown>;
+function supportsProvider(task?: PromptTemplate) {
+  return task?.integration === "pilot" && realTasks.has(task.key);
 }
 
-function replayPayload(text: string) {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function objectJson(text: string) {
+  if (!text) return null;
   try {
-    const { payload } = objectJson(text);
-    if (payload && typeof payload === "object" && !Array.isArray(payload))
-      return payload as Record<string, unknown>;
+    const value: unknown = JSON.parse(text);
+    return isObject(value) ? value : null;
   } catch {
-    // 输入未完成时保留用户正在编辑的内容。
+    return null;
   }
-  return null;
+}
+
+function inspectReplay(text: string, taskCode: string) {
+  const sample = objectJson(text);
+  const payload = isObject(sample?.payload) ? sample.payload : null;
+  const edition = payload?.edition;
+  const chapter = chapterReplay(payload);
+  const phase =
+    chapter || (typeof edition === "string" && replayPhases.includes(edition) ? edition : "");
+  let error = "";
+  if (!sample || !payload) error = "请补全历史输入 JSON 和 payload 对象。";
+  else if (sample.task_code !== taskCode) error = `历史输入的 task_code 应为 ${taskCode}。`;
+  else if (taskCode === "PT-010" && !phase)
+    error = "请选择与历史输入对应的回放阶段（payload.edition）。分章分页和中间归并不使用此字段。";
+  else if (!sample.mode || !sample.as_of || !Object.hasOwn(sample, "knowledge_cutoff"))
+    error = "请补全历史输入的 mode、as_of 和 knowledge_cutoff 字段。";
+  return { sample, payload, phase, chapter, error };
 }
 
 export function PromptTestDialog({
@@ -79,13 +97,12 @@ export function PromptTestDialog({
     template.integration === "shared" ? "PT-025" : template.key,
   );
   const [mode, setMode] = useState<"replay" | "provider">(
-    realTasks.has(taskCode) && template.integration === "pilot" ? "provider" : "replay",
+    supportsProvider(template) ? "provider" : "replay",
   );
   const [reviewModel, setReviewModel] = useState<"flash" | "pro">("flash");
   const [sourceRun, setSourceRun] = useState("");
   const [maxCost, setMaxCost] = useState("");
   const [sampleIds, setSampleIds] = useState("");
-  const [asOf] = useState(() => new Date().toISOString());
   const [envelope, setEnvelope] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [baselineOutput, setBaselineOutput] = useState("");
@@ -96,6 +113,8 @@ export function PromptTestDialog({
     enabled: open,
   });
   const current = taskOptions.find((item) => item.key === taskCode);
+  const canProvider = supportsProvider(current);
+  const provider = mode === "provider" && canProvider;
   const taskPage = usePagination(taskOptions, "prompt.review.tasks.page", template.id, 10);
   const samplePage = usePagination(
     samples.data?.items ?? [],
@@ -104,7 +123,7 @@ export function PromptTestDialog({
     10,
   );
   const selectedSample = samples.data?.items.find(
-    (item) => item.id === (mode === "provider" ? sourceRun : reference),
+    (item) => item.id === (provider ? sourceRun : reference),
   );
   const sampleOptions =
     selectedSample && !samplePage.items.some((item) => item.id === selectedSample.id)
@@ -114,29 +133,30 @@ export function PromptTestDialog({
     current && !taskPage.items.some((item) => item.key === current.key)
       ? [current, ...taskPage.items]
       : taskPage.items;
-  const canProvider = realTasks.has(taskCode);
-  const starter = JSON.stringify(
-    {
-      task_code: taskCode,
-      mode: version.allowed_modes[0] ?? "pipeline",
-      as_of: asOf,
-      knowledge_cutoff: null,
-      payload: {
-        ...Object.fromEntries(version.required_payload_keys.map((key) => [key, null])),
-        ...(taskCode === "PT-010" ? { edition: "综述", timeline: [] } : {}),
+  const [asOf, setAsOf] = useState(() => new Date().toISOString());
+  const input =
+    envelope ??
+    JSON.stringify(
+      {
+        task_code: taskCode,
+        mode: version.allowed_modes[0] ?? "pipeline",
+        as_of: asOf,
+        knowledge_cutoff: null,
+        payload: {
+          ...Object.fromEntries(version.required_payload_keys.map((key) => [key, null])),
+          ...(taskCode === "PT-010" ? { edition: "综述", timeline: [] } : {}),
+        },
       },
-    },
-    null,
-    2,
+      null,
+      2,
+    );
+  const inputErrorId = useId();
+  const { sample, payload, phase, chapter, error } = useMemo(
+    () => inspectReplay(input, taskCode),
+    [input, taskCode],
   );
-  const phases = ["概览", "详述", "综述", "补充"];
-  const payload = taskCode === "PT-010" ? replayPayload(envelope ?? starter) : null;
-  const chapter = chapterReplay(payload);
-  const phase =
-    chapter ||
-    (typeof payload?.edition === "string" && phases.includes(payload.edition)
-      ? payload.edition
-      : "");
+  const baselineJson = useMemo(() => objectJson(baselineOutput), [baselineOutput]);
+  const candidateJson = useMemo(() => objectJson(candidateOutput), [candidateOutput]);
   const launch = useMutation({
     mutationFn: () => {
       if (!template.published_version_id) throw new Error("缺少发布基线");
@@ -144,21 +164,21 @@ export function PromptTestDialog({
         candidate_version_id: version.id,
         baseline_version_id: template.published_version_id,
         task_code: taskCode,
-        mode,
+        mode: provider ? "provider" : "replay",
       };
-      if (mode === "provider") {
+      if (provider) {
         if (!selectedSample || !Number.isFinite(Number(maxCost)) || Number(maxCost) <= 0)
           throw new Error("请选择历史运行并输入评测费用上限");
         data.source_run_id = sourceRun;
         data.review_model = reviewModel;
         data.max_cost_cny = maxCost;
       } else {
+        if (error || !sample || !baselineJson || !candidateJson)
+          throw new Error(error || "基线和候选输出都须为 JSON 对象。");
         data.sample_version_ids = sampleIds.split(/[\s,，]+/).filter(Boolean);
-        const sample = objectJson(envelope ?? starter);
-        if (taskCode === "PT-010" && !phase) throw new Error("请核对历史输入中的回放阶段");
         data.envelope = sample;
-        data.baseline_output = objectJson(baselineOutput);
-        data.candidate_output = objectJson(candidateOutput);
+        data.baseline_output = baselineJson;
+        data.candidate_output = candidateJson;
         data.model_label = label;
       }
       const fingerprint = JSON.stringify(data);
@@ -173,14 +193,12 @@ export function PromptTestDialog({
       setOpen(false);
     },
   });
-  const provider = mode === "provider";
   const ready = provider
     ? samples.isSuccess &&
       !!selectedSample &&
       Number.isFinite(Number(maxCost)) &&
       Number(maxCost) > 0
-    : (taskCode !== "PT-010" || !!phase) &&
-      !!(label.trim() && baselineOutput.trim() && candidateOutput.trim());
+    : !error && !!(label.trim() && baselineJson && candidateJson);
   return (
     <Dialog
       open={open}
@@ -188,6 +206,7 @@ export function PromptTestDialog({
         if (launch.isPending) return;
         launch.reset();
         setMaxCost("");
+        if (next && envelope === null) setAsOf(new Date().toISOString());
         setOpen(next);
       }}
     >
@@ -209,7 +228,13 @@ export function PromptTestDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="@container [&_span:has(>select)]:max-w-full [&_select]:min-w-0 [&_select]:truncate [&_nav]:border-0 [&_nav]:p-0">
-          <fieldset disabled={launch.isPending} className="min-w-0 space-y-4 text-sm">
+          <fieldset
+            disabled={launch.isPending}
+            className="min-w-0 space-y-4 text-sm"
+            onChange={() => {
+              if (launch.isError) launch.reset();
+            }}
+          >
             {template.integration === "shared" && (
               <div className="grid grid-cols-1 gap-1">
                 <label htmlFor="prompt-review-task">评测场景</label>
@@ -224,10 +249,11 @@ export function PromptTestDialog({
                     setMaxCost("");
                     setSampleIds("");
                     setEnvelope(null);
+                    setAsOf(new Date().toISOString());
                     setBaselineOutput("");
                     setCandidateOutput("");
-                    launch.reset();
-                    if (!realTasks.has(e.target.value)) setMode("replay");
+                    const next = taskOptions.find((item) => item.key === e.target.value);
+                    if (!supportsProvider(next)) setMode("replay");
                   }}
                 >
                   {taskPageOptions.map((item) => (
@@ -291,6 +317,11 @@ export function PromptTestDialog({
                     </option>
                   ))}
                 </Select>
+                {!provider && (
+                  <p className="text-xs text-secondary">
+                    选择参考运行只会填入历史输入版本 ID。请粘贴对应的历史输入和两组输出。
+                  </p>
+                )}
                 <Pagination {...samplePage.controls} />
               </div>
             ) : (
@@ -367,35 +398,29 @@ export function PromptTestDialog({
                   />
                 </label>
                 {taskCode === "PT-010" && (
-                  <label className="block space-y-1 text-sm">
+                  <label className="grid min-w-0 grid-cols-1 gap-1.5 text-sm">
                     <span>回放阶段</span>
                     <Select
                       className="w-full"
                       aria-label="回放阶段"
+                      aria-invalid={!phase}
+                      aria-describedby={error ? inputErrorId : undefined}
                       value={phase}
-                      disabled={!payload || !!chapter}
+                      disabled={!payload || !!chapter || sample?.task_code !== taskCode}
                       onChange={(e) => {
-                        if (!payload || chapter) return;
-                        setEnvelope(
-                          JSON.stringify(
-                            {
-                              ...objectJson(envelope ?? starter),
-                              payload: { ...payload, edition: e.target.value },
-                            },
-                            null,
-                            2,
-                          ),
-                        );
-                        launch.reset();
+                        const edition = e.target.value;
+                        if (!sample || !payload || chapter) return;
+                        const next = { ...sample, payload: { ...payload, edition } };
+                        setEnvelope(JSON.stringify(next, null, 2));
                       }}
                     >
                       {chapter && <option value={chapter}>{chapter}</option>}
                       {!phase && (
                         <option value="" disabled>
-                          请核对历史输入
+                          请选择回放阶段
                         </option>
                       )}
-                      {phases.map((name) => (
+                      {replayPhases.map((name) => (
                         <option key={name} value={name}>
                           {name}
                         </option>
@@ -410,32 +435,54 @@ export function PromptTestDialog({
                   <span>历史输入 envelope</span>
                   <Textarea
                     aria-label="历史输入 envelope"
+                    aria-invalid={!!error}
+                    aria-describedby={error ? inputErrorId : undefined}
+                    spellCheck={false}
                     className="font-mono text-xs leading-5"
                     rows={5}
-                    value={envelope ?? starter}
+                    value={input}
                     onChange={(e) => setEnvelope(e.target.value)}
                   />
                 </label>
-                <div className="grid gap-2 @xl:grid-cols-2">
+                {error && (
+                  <p id={inputErrorId} role="alert" className="text-xs text-danger">
+                    {error}
+                  </p>
+                )}
+                <div className="grid min-w-0 grid-cols-1 gap-2 @xl:grid-cols-2">
                   <label className="space-y-1 text-sm">
                     <span>A 基线输出 JSON</span>
                     <Textarea
                       aria-label="A 基线输出 JSON"
+                      aria-invalid={!!baselineOutput && !baselineJson}
+                      spellCheck={false}
                       className="font-mono text-xs leading-5"
                       rows={4}
                       value={baselineOutput}
                       onChange={(e) => setBaselineOutput(e.target.value)}
                     />
+                    {baselineOutput && !baselineJson && (
+                      <span role="alert" className="text-xs text-danger">
+                        请填写有效的基线输出 JSON 对象。
+                      </span>
+                    )}
                   </label>
                   <label className="space-y-1 text-sm">
                     <span>B 候选输出 JSON</span>
                     <Textarea
                       aria-label="B 候选输出 JSON"
+                      aria-invalid={!!candidateOutput && !candidateJson}
+                      spellCheck={false}
                       className="font-mono text-xs leading-5"
                       rows={4}
                       value={candidateOutput}
                       onChange={(e) => setCandidateOutput(e.target.value)}
                     />
+                    {candidateOutput && !candidateJson && (
+                      <span role="alert" className="text-xs text-danger">
+                        请填写有效的候选输出 JSON 对象。
+                      </span>
+                    )}
                   </label>
                 </div>
               </div>

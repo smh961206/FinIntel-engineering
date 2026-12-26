@@ -2416,3 +2416,32 @@ it("处理进度只按阶段统计错误，不列出失败分片或重试入口"
   expect(modal.queryByRole("button", { name: /展开其余|收起失败分片/ })).toBeNull();
   expect(modal.queryByRole("link", { name: "查看重试任务" })).toBeNull();
 });
+
+it("时间轴导出与阅读正文一致，原始数据不变", async () => {
+  const topic = {
+    entry_key: "topic",
+    position: 0,
+    heading: "主播回应",
+    summary: "本窗主播确认休市。未给出证券、数字或来源。",
+    state: "closed",
+    part_no: 1,
+    start_ms: 1000,
+    end_ms: 5000,
+    anchor_ids: ["a"],
+  };
+  const data = {
+    panel: "时间轴" as const,
+    session,
+    lines: [],
+    topics: [topic],
+    gaps: { topics: [], transcript: [] },
+    hasMore: false,
+  };
+  for (const md of [true, false]) {
+    const text = await readingText(data, md, new AbortController().signal);
+    expect(text).toContain("博主回应");
+    expect(text).toContain("博主确认休市。");
+    expect(text).not.toContain("未给出");
+  }
+  expect(topic.heading).toBe("主播回应");
+});
