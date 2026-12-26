@@ -217,7 +217,7 @@ export function LiveMonitors({
       <PanelHeader
         icon={Radio}
         title="直播监控"
-        link={overview ? { to: "/live", label: "实时直播" } : undefined}
+        link={overview ? { to: "/live", label: "直播中心" } : undefined}
         collapsed={collapsed}
         summary={
           <div className="flex items-center gap-2">

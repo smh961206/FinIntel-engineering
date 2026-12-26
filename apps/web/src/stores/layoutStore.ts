@@ -17,6 +17,8 @@ export interface TabViewState {
 
 interface LayoutState {
   sidebarCollapsed: boolean;
+  showPlanned: boolean;
+  setShowPlanned: (showPlanned: boolean) => void;
   expandedGroups: Partial<Record<NavigationGroup, boolean>>;
   setGroupExpanded: (group: NavigationGroup, expanded: boolean) => void;
   mobileNavigationOpen: boolean;
@@ -134,6 +136,8 @@ export const useLayoutStore = create<LayoutState>()(
   persist(
     (set) => ({
       sidebarCollapsed: false,
+      showPlanned: false,
+      setShowPlanned: (showPlanned) => set({ showPlanned }),
       expandedGroups: {},
       setGroupExpanded: (group, expanded) =>
         set((state) => ({ expandedGroups: { ...state.expandedGroups, [group]: expanded } })),
@@ -234,6 +238,7 @@ export const useLayoutStore = create<LayoutState>()(
           Pick<
             LayoutState,
             | "expandedGroups"
+            | "showPlanned"
             | "sidebarCollapsed"
             | "theme"
             | "taskStateFilter"
@@ -245,6 +250,7 @@ export const useLayoutStore = create<LayoutState>()(
         const tabs = normalizeTabs(stringTabs(persisted.tabs));
         return {
           ...currentState,
+          showPlanned: persisted.showPlanned === true,
           expandedGroups: persisted.expandedGroups ?? {},
           ...(persisted.sidebarCollapsed === undefined
             ? {}
@@ -260,6 +266,7 @@ export const useLayoutStore = create<LayoutState>()(
       },
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
+        showPlanned: state.showPlanned,
         expandedGroups: state.expandedGroups,
         theme: state.theme,
         taskStateFilter: state.taskStateFilter,

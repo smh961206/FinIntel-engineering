@@ -3,8 +3,9 @@ import { PanelHeading } from "../components/PanelHeader";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { promptTestsKey, reviewTaskHref } from "./promptReviewNavigation";
 import { ArrowUpRight, History, Send } from "lucide-react";
 import {
   listPromptTests,
@@ -32,7 +33,6 @@ import { InlineLoading } from "../components/ui/skeleton";
 import { cn, formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 
-const testKey = (id: string) => ["prompt-tests", id] as const;
 const terminal = new Set(["SUCCESS", "FAILED", "CANCELLED", "PARTIAL_SUCCESS"]);
 const stateText: Record<string, string> = {
   QUEUED: "排队中",
@@ -63,7 +63,12 @@ function ReviewList({
   created: string | null;
   focusedTaskId: string | null;
 }) {
+  const { templateId } = useParams();
   const focused = focusedTaskId ? rows.find((row) => row.id === focusedTaskId) : undefined;
+  const focusedLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (focused?.id) focusedLink.current?.focus();
+  }, [focused?.id]);
   const ordered = focused ? [focused, ...rows.filter((row) => row.id !== focused.id)] : rows;
   const pagination = usePagination(
     ordered,
@@ -75,9 +80,15 @@ function ReviewList({
     const number = revisions.get(id);
     return number ? `V${number}` : "#" + id.slice(0, 8);
   }
-  if (!rows.length) return <p className="py-6 text-center text-sm text-secondary">暂无评测记录</p>;
+  if (!rows.length && !focusedTaskId)
+    return <p className="py-6 text-center text-sm text-secondary">暂无评测记录</p>;
   return (
     <div>
+      {focusedTaskId && !focused && (
+        <p role="status" className="py-2 text-sm text-secondary">
+          原评测记录已不可用，已返回该模板的评测历史。
+        </p>
+      )}
       <ul aria-label="评测记录" className="divide-y divide-border">
         {pagination.items.map((row) => {
           const highlighted = row.id === created || row.id === focusedTaskId;
@@ -90,7 +101,8 @@ function ReviewList({
               className="scroll-mt-4"
             >
               <Link
-                to={"/tasks/" + row.id}
+                ref={row.id === focusedTaskId ? focusedLink : undefined}
+                to={reviewTaskHref(row.id, version.template_id, version.id, !templateId)}
                 title="在任务详情查看完整评测结果"
                 className={cn(
                   "group flex min-w-0 items-start gap-3 rounded-md px-2 py-3 text-sm transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
@@ -163,7 +175,7 @@ function usePromptReviewTests({
   const baseline = publishedRevision ? `V${publishedRevision}` : "当前发布版";
   const published = version.state === "published";
   const tests = useQuery({
-    queryKey: testKey(template.id),
+    queryKey: promptTestsKey(template.id),
     queryFn: ({ signal }) => listPromptTests(template.id, signal),
     enabled,
     refetchInterval: (query) =>
@@ -377,7 +389,7 @@ export function PromptReviewActions({
         disabled={!!reviewDisabledReason}
         disabledReason={reviewDisabledReason ?? undefined}
         onCreated={async (id) => {
-          await client.invalidateQueries({ queryKey: testKey(template.id) });
+          await client.invalidateQueries({ queryKey: promptTestsKey(template.id) });
           await onCreated(id);
         }}
       />

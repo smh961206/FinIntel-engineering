@@ -4,6 +4,8 @@
 
 :root {
   color-scheme: light;
+  --fi-motion-fast: 150ms;
+  --fi-motion-overlay: 180ms;
   --fi-canvas: #ffffff;
   --fi-sidebar: #f7f8fa;
   --fi-surface: #ffffff;
@@ -199,11 +201,11 @@
   /* 静态启动页和会话验证共用同一挂载点，避免重复淡入。 */
   #root:has(> .fi-boot),
   .fi-page-loading {
-    animation: fi-fade-in 150ms 120ms backwards;
+    animation: fi-fade-in var(--fi-motion-fast) 120ms backwards;
   }
 
   .fi-refresh {
-    animation: fi-fade-in 160ms 600ms backwards;
+    animation: fi-fade-in var(--fi-motion-fast) 600ms backwards;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -378,13 +380,30 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* 内容页签的选中线与筛选分段块分开，焦点框在裁切区域内仍然可见。 */
+  .fi-content-tab {
+    position: relative;
+  }
+
+  .fi-content-tab:is([aria-pressed="true"], [aria-selected="true"])::after {
+    content: "";
+    position: absolute;
+    inset-inline: 6px;
+    bottom: 0;
+    border-bottom: 2px solid currentColor;
+  }
+
+  :is(.fi-content-tab, .fi-segment):focus-visible {
+    outline-offset: -2px;
+  }
+
   .surface-panel {
     border: 1px solid var(--fi-border);
     border-radius: var(--radius-panel, 8px);
     background: var(--fi-surface);
     transition:
-      background-color 180ms ease,
-      border-color 180ms ease;
+      background-color var(--fi-motion-fast) ease,
+      border-color var(--fi-motion-fast) ease;
   }
 
   /* 工作区是唯一的页面滚动容器，工具栏随所属列表结束而离开。 */
@@ -493,48 +512,48 @@
   }
 
   .fi-dialog-overlay[data-state="open"] {
-    animation: fi-fade-in 180ms ease-out both;
+    animation: fi-fade-in var(--fi-motion-overlay) ease-out both;
   }
 
   .fi-dialog-overlay[data-state="closed"] {
-    animation: fi-fade-out 140ms ease-in both;
+    animation: fi-fade-out var(--fi-motion-overlay) ease-in both;
   }
 
   .fi-dialog-center[data-state="open"] {
-    animation: fi-dialog-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fi-dialog-in var(--fi-motion-overlay) cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   .fi-dialog-center[data-state="closed"] {
-    animation: fi-dialog-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+    animation: fi-dialog-out var(--fi-motion-overlay) cubic-bezier(0.4, 0, 1, 1) both;
   }
 
   .fi-sheet-right[data-state="open"] {
-    animation: fi-sheet-right-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fi-sheet-right-in var(--fi-motion-overlay) cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   .fi-sheet-right[data-state="closed"] {
-    animation: fi-sheet-right-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+    animation: fi-sheet-right-out var(--fi-motion-overlay) cubic-bezier(0.4, 0, 1, 1) both;
   }
 
   .fi-sheet-left[data-state="open"] {
-    animation: fi-sheet-left-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fi-sheet-left-in var(--fi-motion-overlay) cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   .fi-sheet-left[data-state="closed"] {
-    animation: fi-sheet-left-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+    animation: fi-sheet-left-out var(--fi-motion-overlay) cubic-bezier(0.4, 0, 1, 1) both;
   }
 
   .fi-popover {
-    animation: fi-popover-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fi-popover-in var(--fi-motion-overlay) cubic-bezier(0.16, 1, 0.3, 1) both;
     transform-origin: top left;
   }
 
   .fi-rise-in {
-    animation: fi-rise-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fi-rise-in var(--fi-motion-overlay) cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   .fi-command-item {
-    animation: fi-rise-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fi-rise-in var(--fi-motion-overlay) cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 }
 
@@ -543,6 +562,8 @@
   *::before,
   *::after {
     scroll-behavior: auto !important;
+    transition-delay: 0ms !important;
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
@@ -550,6 +571,13 @@
 }
 
 @layer utilities {
+  @media (pointer: coarse) {
+    :is(.fi-content-tab, .fi-segment) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+
   .fi-dialog-center {
     --available: min(100dvh, var(--visible-height, 100dvh));
     --cap: min(var(--limit), var(--available) - 24px);
@@ -595,7 +623,7 @@
     padding: 0.75rem 1rem;
   }
   .interactive-row {
-    transition: background-color 150ms ease;
+    transition: background-color var(--fi-motion-fast) ease;
   }
   .interactive-row:is(:hover, :focus-within) {
     background-color: color-mix(in srgb, var(--fi-surface-muted) 65%, transparent);

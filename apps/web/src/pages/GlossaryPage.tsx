@@ -441,7 +441,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   if (!active)
     return (
       <ReadFailure
-        name="财经词库"
+        name="词库工程"
         retry={() => {
           void current.refetch();
         }}

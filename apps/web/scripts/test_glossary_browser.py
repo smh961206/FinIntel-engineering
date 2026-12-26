@@ -243,7 +243,7 @@ def verify(browser, width: int, height: int) -> None:
     page.set_default_timeout(5000)
     page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
     page.goto("https://glossary.invalid/glossary")
-    expect(page.get_by_role("heading", name="财经词库", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="词库工程", exact=True)).to_be_visible()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
     check_scope(page)
     if width >= 1024:
@@ -369,6 +369,8 @@ def verify(browser, width: int, height: int) -> None:
     expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_enabled()
     page.set_viewport_size({"width": width, "height": height})
     expect(dialog).to_have_count(0)
+    # 默认只显示已接入页面，在短视口核对结果滚动时搜索框保持定位。
+    page.set_viewport_size({"width": width, "height": 520})
     page.keyboard.press("Control+k")
     search = page.get_by_label("全局搜索关键词")
     expect(search).to_be_visible()

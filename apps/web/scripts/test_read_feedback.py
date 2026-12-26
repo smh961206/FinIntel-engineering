@@ -277,9 +277,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         page.wait_for_function(
             """() => document.querySelector('[role="tablist"]').scrollLeft > 0"""
         )
-        live = tabs.get_by_role("tab", name="实时直播", exact=True)
+        live = tabs.get_by_role("tab", name="直播中心", exact=True)
         menu = page.get_by_role("navigation", name="主导航").get_by_role(
-            "button", name="实时直播", exact=True
+            "button", name="直播中心", exact=True
         )
         for _ in range(2):
             tabs.evaluate("n=>n.scrollLeft=n.scrollWidth")

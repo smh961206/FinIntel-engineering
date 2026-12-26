@@ -37,46 +37,90 @@ it("主题统一在顶栏切换，旧外观链接跳转且保留浏览状态", a
   });
 });
 
-it("主导航区分已接入与尚未接入功能", async () => {
+it("六组导航默认隐藏规划和空组，桌面、图标、移动抽屉共享显示与展开偏好", async () => {
+  const user = userEvent.setup();
   render(<App />);
-  await screen.findByRole("heading", { name: "总览" });
-  const nav = within(screen.getByRole("navigation", { name: "主导航" }));
-  expect(nav.getByRole("button", { name: "实时直播" })).toHaveAttribute(
+  const nav = within(await screen.findByRole("navigation", { name: "主导航" }));
+  const names = () =>
+    nav
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+  expect(names()).toEqual([
+    "工作台",
+    "总览",
+    "通知中心",
+    "采集管理",
+    "博主管理",
+    "直播中心",
+    "工程管理",
+    "任务中心",
+    "提示词工程",
+    "词库工程",
+    "系统管理",
+    "系统设置",
+    "显示规划中页面",
+  ]);
+  expect(nav.getByRole("button", { name: "直播中心" })).toHaveAttribute(
     "data-availability",
     "available",
   );
-  const user = userEvent.setup();
-  expect(
-    nav
-      .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label") ?? button.textContent),
-  ).toEqual([
-    "工作台",
-    "总览",
-    "实时直播",
-    "博主管理",
-    "任务中心",
-    "内容与情报",
-    "财经研究",
-    "系统管理",
-    "财经词库",
-    "提示词工程",
-    "系统设置",
-  ]);
-  expect(nav.queryByRole("button", { name: "情报中心" })).toBeNull();
-  await user.click(nav.getByRole("button", { name: "内容与情报", expanded: false }));
+  const toggle = nav.getByRole("button", { name: "显示规划中页面", pressed: false });
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(nav.getByRole("button", { name: "内容中心" })).toBeVisible();
+  expect(nav.getByRole("button", { name: "研究分析", expanded: false })).toBeVisible();
+  await user.click(nav.getByRole("button", { name: "财经情报", expanded: false }));
   const planned = nav.getByRole("button", { name: "情报中心" });
   expect(planned).toHaveAttribute("data-availability", "planned");
   expect(within(planned).getByText("规划中")).toBeVisible();
   expect(planned).toHaveAccessibleDescription("尚未接入");
-  await user.click(nav.getByRole("button", { name: "工作台" }));
+  await user.click(nav.getByRole("button", { name: "工程管理" }));
   expect(nav.queryByRole("button", { name: "任务中心" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "折叠侧栏" }));
-  expect(nav.getAllByRole("button")).toHaveLength(13);
+  expect(names()).toHaveLength(15);
   await user.click(screen.getByRole("button", { name: "打开导航" }));
   const mobile = within(await screen.findByRole("dialog", { name: "FinIntel 导航" }));
-  expect(mobile.getByRole("button", { name: "内容与情报", expanded: true })).toBeVisible();
-  expect(mobile.getByRole("button", { name: "工作台", expanded: false })).toBeVisible();
+  expect(mobile.getByRole("button", { name: "财经情报", expanded: true })).toBeVisible();
+  expect(mobile.getByRole("button", { name: "工程管理", expanded: false })).toBeVisible();
   await user.click(mobile.getByRole("button", { name: "情报中心" }));
   await waitFor(() => expect(window.location.pathname).toBe("/intelligence"));
+  await user.click(nav.getByRole("button", { name: "显示规划中页面", pressed: true }));
+  expect(names()).toHaveLength(9);
+  expect(nav.queryByRole("button", { name: "情报中心" })).toBeNull();
+  expect(await screen.findByRole("heading", { name: "情报中心" })).toBeVisible();
+});
+
+it("全局搜索与侧栏共用规划偏好，通知入口唯一，直播和词库可用旧名定位", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const nav = within(await screen.findByRole("navigation", { name: "主导航" }));
+  async function search() {
+    await user.keyboard("{Control>}k{/Control}");
+    return within(await screen.findByRole("dialog", { name: "全局搜索" }));
+  }
+  const initial = await search();
+  expect(initial.getAllByRole("button", { name: /通知中心/ })).toHaveLength(1);
+  expect(initial.queryByRole("button", { name: /报告中心/ })).toBeNull();
+  const input = initial.getByLabelText("全局搜索关键词");
+  for (const [oldName, title] of [
+    ["实时直播", "直播中心"],
+    ["财经词库", "词库工程"],
+    ["报告中心", null],
+  ] as const) {
+    await user.clear(input);
+    await user.type(input, oldName);
+    if (title) expect(initial.getByRole("button", { name: new RegExp(title) })).toBeVisible();
+    else expect(initial.queryByRole("button", { name: /报告中心/ })).toBeNull();
+  }
+  await user.clear(input);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await user.click(nav.getByRole("button", { name: "显示规划中页面" }));
+  const planned = await search();
+  await user.type(planned.getByLabelText("全局搜索关键词"), "报告中心");
+  await user.click(planned.getByRole("button", { name: /报告中心.*规划中/ }));
+  expect(await screen.findByRole("link", { name: "查看直播记录" })).toHaveAttribute(
+    "href",
+    "/live",
+  );
 });

@@ -4,8 +4,8 @@ import { expect, it } from "vitest";
 
 import {
   navigationAvailable,
-  navigationItemForPath,
-  navigationItems,
+  navigationGroups,
+  navigationItems as navigation,
 } from "../components/navigation";
 import {
   canReadSummary,
@@ -25,41 +25,36 @@ import { taskKindGroups, taskKinds } from "../pages/taskPresentation";
 
 const root = resolve(process.cwd(), "../..");
 const current = resolve(root, "docs/design/web-current.md");
-const navigation = [
-  ...navigationItems,
-  { ...navigationItemForPath("/notifications"), group: "独立入口" },
-];
-
 // 开发索引只参与文档生成和检查，用户界面不显示内部任务编号。
 const pageTasks: Record<string, string[]> = {
   "/": ["M0-05", "M1-02", "M1-06", "M1-08"],
-  "/live": ["M1-02", "M1-03", "M1-04", "M1-07"],
+  "/notifications": ["M1-09"],
   "/creators": ["M1-01"],
-  "/tasks": ["M0-04", "M1-08"],
+  "/live": ["M1-02", "M1-03", "M1-04", "M1-07"],
   "/contents": ["M2-05"],
   "/intelligence": ["M3-02", "M3-03"],
+  "/views": ["M3-04"],
   "/research": ["M4-02"],
   "/knowledge": ["M4-01"],
-  "/views": ["M3-04"],
   "/reports": ["M4-03"],
-  "/glossary": ["M1-03"],
+  "/tasks": ["M0-04", "M1-08"],
   "/prompts": ["M3-00", "M3-01"],
+  "/glossary": ["M1-03"],
   "/settings": ["M0-03", "M1-06"],
-  "/notifications": ["M1-09"],
 };
 
 it("所有一级导航及通知均可追溯至已登记任务，页面名称和路径与设计索引一致", () => {
   const plan = readFileSync(resolve(root, "docs/development/backlog.yaml"), "utf8");
   const ids = new Set(Array.from(plan.matchAll(/^- id: (\S+)$/gm), (match) => match[1]));
   const ui = readFileSync(resolve(root, "docs/design/ui-ux.md"), "utf8");
+  expect([...new Set(navigation.map(({ group }) => group))]).toEqual(navigationGroups);
   expect(Object.keys(pageTasks)).toEqual(navigation.map(({ path }) => path));
   for (const { path, group, title } of navigation) {
     const tasks = pageTasks[path] ?? [];
     expect(tasks.length, path).toBeGreaterThan(0);
     expect(new Set(tasks).size, path).toBe(tasks.length);
     for (const id of tasks) expect(ids.has(id), `${path} 缺少任务 ${id}`).toBe(true);
-    const section = path === "/notifications" ? "二级入口" : group;
-    expect(ui).toContain(`| ${section} | ${title} | \`${path}\``);
+    expect(ui).toContain(`| ${group} | ${title} | \`${path}\``);
   }
 });
 
@@ -71,7 +66,7 @@ function renderReference() {
     "",
     "## 导航",
     "",
-    "页面已接入仅说明有业务入口。实际数据与操作仍受权限、配置和任务状态限制。关联任务指向[开发计划](../development/backlog.yaml)，不代表任务已验收。",
+    "[M0-08](../development/backlog.yaml) 的侧栏与搜索默认隐藏规划占位，打开「显示规划中页面」后可查看说明。页面已接入仅说明有业务入口。实际数据与操作仍受权限、配置和任务状态限制。关联任务指向[开发计划](../development/backlog.yaml)，不代表任务已验收。",
     "",
     "| 分组 | 页面 | 路径 | 状态 | 关联任务 |",
     "|---|---|---|---|---|",

@@ -507,7 +507,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   expect(within(evidenceRow).getByText("离线回放")).toBeVisible();
   expect(within(evidenceRow).getByRole("link")).toHaveAttribute(
     "href",
-    "/tasks/00000000-0000-4000-8000-000000000320",
+    `/tasks/00000000-0000-4000-8000-000000000320?from=review-directory&reviewTemplate=${template.id}&reviewVersion=${draft.id}&reviewTask=00000000-0000-4000-8000-000000000320`,
   );
   const records = within(screen.getByRole("list", { name: "评测记录" }));
   expect(records.queryByText("发布基线 A")).not.toBeInTheDocument();

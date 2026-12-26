@@ -41,6 +41,7 @@ import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails";
 import { visibleSession } from "./taskGuidance";
+import { useReviewReturn } from "./promptReviewNavigation";
 import {
   terminalTaskStates,
   liveResultTarget,
@@ -514,6 +515,10 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     queryFn: ({ signal }) => getTask(taskId, signal),
   });
   const [moreOpen, setMoreOpen] = useState(false);
+  const reviewReturn = useReviewReturn(
+    detailParams,
+    taskQuery.data?.id === taskId ? taskQuery.data : undefined,
+  );
   if (
     !taskQuery.data ||
     (isProblemError(taskQuery.error) &&
@@ -562,6 +567,14 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         <DetailPageHeader
           actions={
             <>
+              {reviewReturn && !reviewReturn.unavailable && (
+                <Button asChild size="compact" variant="secondary">
+                  <Link to={reviewReturn.path}>
+                    <ArrowLeft aria-hidden />
+                    返回评测历史
+                  </Link>
+                </Button>
+              )}
               {returnSession && returnSession === session && (
                 <Button asChild size="compact" variant="secondary">
                   <Link to={`/live/${returnSession}`}>
@@ -605,6 +618,11 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           }
         >
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            {reviewReturn?.unavailable && (
+              <span role="status" className="text-warning">
+                原评测记录或版本暂不可用，已保留任务详情。
+              </span>
+            )}
             {review && task.context?.review_detail && (
               <span className="truncate text-secondary">
                 {task.context.review_detail.mode === "provider" ? "真实模型评测" : "离线回放评测"}

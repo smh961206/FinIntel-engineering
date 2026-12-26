@@ -1,4 +1,5 @@
 import { businessTemplates } from "./promptCatalog";
+import { reviewAnchor } from "./promptReviewNavigation";
 import { chapterPhaseNames, profileLabels } from "./summaryProfiles";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { summaryStage, stageOptions, splitLegacySummary } from "./summaryStages";
@@ -135,7 +136,8 @@ function PromptEditor({
   setSelectedVersion,
   askDiscard,
   focused,
-  initialView,
+  view,
+  setView,
   focusedReviewTask,
 }: {
   templates: PromptTemplate[];
@@ -146,7 +148,8 @@ function PromptEditor({
   setSelectedVersion: (value: string | null) => void;
   focused: boolean;
   askDiscard: (action: () => void) => void;
-  initialView?: View | undefined;
+  view: View;
+  setView: (view: View) => void;
   focusedReviewTask?: string | null;
 }) {
   const { csrfToken } = useSession();
@@ -164,7 +167,6 @@ function PromptEditor({
       editor.scrollIntoView({ block: "start" });
     }
   }
-  const [view, setView] = useTabState<View>("prompt-editor-view", initialView ?? "editor");
   const versions = usePromptVersions(template.id);
   const latest = versions.data?.pages[0]?.items[0];
   const activeId = selectedVersion ?? template.published_version_id ?? latest?.id;
@@ -335,6 +337,13 @@ function PromptEditor({
       <div className={cn(panel, "p-5 text-sm text-secondary")}>
         尚无已导入的版本，请检查模板初始化状态。
       </div>,
+    );
+  }
+  if (version.template_id !== template.id || version.id !== activeId) {
+    return (
+      <p role="alert" className="p-4 text-sm text-warning">
+        版本与当前模板不匹配，请从目录重新选择。
+      </p>
     );
   }
   if (version.state === "discarded") {
@@ -901,7 +910,7 @@ function TemplateGroups({
 
 export function PromptsPage() {
   const { templateId } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const [search, setSearch] = useTabState("prompt-search", "");
   const [directoryOpen, setDirectoryOpen] = useState(false);
@@ -911,7 +920,23 @@ export function PromptsPage() {
   const [version, setVersion] = useTabState<string | null>("prompt-version", null);
   const [copy, setCopy] = useTabState<Copy | null>("prompt-editor", null);
   const initialView = searchParams.get("view") === "history" ? "history" : undefined;
-  const focusedReviewTask = searchParams.get("reviewTask");
+  const [view, setView] = useTabState<View>("prompt-editor-view", initialView ?? "editor");
+  const requested =
+    initialView === "history" && searchParams.size === 4 ? reviewAnchor(searchParams) : null;
+  const restore =
+    requested && !copy && (!templateId || templateId === requested.template) ? requested : null;
+  const focusedReviewTask = restore?.task ?? (!requested ? searchParams.get("reviewTask") : null);
+
+  // 显式定位优先于旧标签状态。用户切换时将位置交还给标签，不让历史参数锁住编辑器。
+  function leaveReview() {
+    if (!requested) return;
+    if (restore) {
+      setSelected(restore.template);
+      setVersion(restore.version);
+      setView("history");
+    }
+    setSearchParams({}, { replace: true });
+  }
   const saving = useIsMutating({ mutationKey: ["prompt-draft-save"] }) > 0;
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const query = useQuery({ queryKey: templateKey, queryFn: ({ signal }) => listPrompts(signal) });
@@ -919,8 +944,10 @@ export function PromptsPage() {
     (item) => businessTemplates.has(item.key) && groups.includes(item.integration),
   );
   const current =
-    items.find((item) => item.id === (templateId ?? selected)) ??
-    (!templateId ? (items.find((item) => item.integration === "pilot") ?? items[0]) : undefined);
+    items.find((item) => item.id === (templateId ?? restore?.template ?? selected)) ??
+    (!templateId && !restore
+      ? (items.find((item) => item.integration === "pilot") ?? items[0])
+      : undefined);
   const keyword = search.trim().toLowerCase();
   const matches = items.filter((item) =>
     `${item.key} ${item.name}`.toLowerCase().includes(keyword),
@@ -936,6 +963,7 @@ export function PromptsPage() {
     if (current?.id === item.id) setDirectoryOpen(false);
     else
       askDiscard(() => {
+        if (!templateId) leaveReview();
         setCopy(null);
         setDirectoryOpen(false);
         setVersion(null);
@@ -1020,6 +1048,11 @@ export function PromptsPage() {
         <PageHeader>{actions}</PageHeader>
       )}
 
+      {requested && copy && (
+        <p role="status" className="text-sm text-warning">
+          已保留未保存的修改。保存或放弃修改后再返回原评测记录。
+        </p>
+      )}
       {query.isPending ? (
         <PanelLoading label="读取提示词目录" />
       ) : query.isError ? (
@@ -1099,14 +1132,21 @@ export function PromptsPage() {
             <PromptEditor
               key={current.id + ":" + (focusedReviewTask ?? "")}
               focused={focused}
-              initialView={initialView}
+              view={restore ? "history" : view}
+              setView={(next) => {
+                if (next !== "history") leaveReview();
+                setView(next);
+              }}
               focusedReviewTask={focusedReviewTask}
               templates={items}
               template={current}
               copy={copy}
               setCopy={setCopy}
-              selectedVersion={version}
-              setSelectedVersion={setVersion}
+              selectedVersion={restore?.version ?? version}
+              setSelectedVersion={(id) => {
+                leaveReview();
+                setVersion(id);
+              }}
               askDiscard={askDiscard}
             />
           ) : (

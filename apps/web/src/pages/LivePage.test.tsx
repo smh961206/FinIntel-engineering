@@ -560,8 +560,8 @@ it("筛选已加载的直播记录，进入直播详情再返回时保留筛选�
   expect(tab).toHaveAttribute("aria-selected", "true");
   expect(tab).toHaveTextContent("直播详情 · 抖音 12/17 08:00");
   expect(await screen.findByText("本场未录制")).toBeVisible();
-  expect(screen.queryByRole("link", { name: "返回实时直播" })).toBeNull();
-  await user.click(screen.getByRole("tab", { name: "实时直播" }));
+  expect(screen.queryByRole("link", { name: "返回直播中心" })).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "直播中心" }));
   expect(await screen.findByLabelText("搜索直播记录")).toHaveValue("抖音");
   await waitFor(() => expect(screen.getByRole("link", { name: /e42c62bb/ })).toHaveFocus());
   expect(screen.getByRole("button", { name: "已结束" })).toHaveAttribute("aria-pressed", "true");
@@ -636,7 +636,7 @@ it("直播列表按详情字段合并状态，并支持标题、账号、时间�
   expect(records.getByRole("link", { name: /晨间观察/ })).toBeVisible();
 });
 
-it("失效直播链接返回实时直播并关闭失效标签", async () => {
+it("失效直播链接返回直播中心并关闭失效标签", async () => {
   server.use(
     http.get(directory + "/" + session.id, missing),
     http.get(directory, () => HttpResponse.json({ items: [], next_cursor: null })),
@@ -644,7 +644,7 @@ it("失效直播链接返回实时直播并关闭失效标签", async () => {
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
   expect(await screen.findByRole("heading", { name: "找不到这场直播" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "返回实时直播" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "返回直播中心" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "关闭标签页" }));
   expect(await screen.findByText("暂无直播会话")).toBeVisible();
   expect(screen.queryByRole("tab", { name: /直播详情/ })).toBeNull();

@@ -607,7 +607,7 @@ describe("application shell", () => {
           { path: "/", title: "总览" },
           { path: "/tasks?state=SUCCESS", title: "任务中心" },
           { path: "/contents", title: "内容中心" },
-          { path: "/live", title: "实时直播" },
+          { path: "/live", title: "直播中心" },
         ],
       });
       window.history.replaceState({}, "", "/tasks?state=SUCCESS");
@@ -659,14 +659,14 @@ describe("application shell", () => {
         { path: "/", title: "总览" },
         { path: "/contents", title: "内容中心" },
         { path: "/tasks", title: "任务中心" },
-        { path: "/live", title: "实时直播" },
+        { path: "/live", title: "直播中心" },
         { path: "/reports", title: "报告中心" },
       ],
     });
     window.history.replaceState({}, "", "/contents");
     render(<App />);
     const tabs = within(await screen.findByRole("tablist", { name: "应用标签页" }));
-    await user.click(tabs.getByRole("tab", { name: "实时直播" }));
+    await user.click(tabs.getByRole("tab", { name: "直播中心" }));
     await waitFor(() => expect(window.location.pathname).toBe("/live"));
     await user.click(tabs.getByRole("tab", { name: "任务中心" }));
     await waitFor(() => expect(window.location.pathname).toBe("/tasks"));
@@ -675,7 +675,7 @@ describe("application shell", () => {
 
     await user.click(tabs.getByRole("button", { name: "关闭 内容中心" }));
     expect(window.location.pathname).toBe("/live");
-    await user.click(tabs.getByRole("button", { name: "关闭 实时直播" }));
+    await user.click(tabs.getByRole("button", { name: "关闭 直播中心" }));
     expect(window.location.pathname).toBe("/reports");
     await user.click(tabs.getByRole("button", { name: "关闭 报告中心" }));
     expect(window.location.pathname).toBe("/");
@@ -689,7 +689,7 @@ describe("application shell", () => {
         { path: "/", title: "总览" },
         { path: "/contents", title: "内容中心" },
         { path: "/tasks", title: "任务中心" },
-        { path: "/live", title: "实时直播" },
+        { path: "/live", title: "直播中心" },
       ],
     });
     window.history.replaceState({}, "", "/contents");
@@ -698,14 +698,15 @@ describe("application shell", () => {
     const tabs = within(screen.getByRole("tablist", { name: "应用标签页" }));
     const names = () => tabs.getAllByRole("tab").map((tab) => tab.textContent);
 
+    await user.click(nav.getByRole("button", { name: "显示规划中页面" }));
+    await user.click(nav.getByRole("button", { name: "财经情报" }));
     await user.click(nav.getByRole("button", { name: "情报中心" }));
     await waitFor(() => expect(window.location.pathname).toBe("/intelligence"));
-    expect(names()).toEqual(["总览", "内容中心", "情报中心", "任务中心", "实时直播"]);
+    expect(names()).toEqual(["总览", "内容中心", "情报中心", "任务中心", "直播中心"]);
 
-    await user.click(nav.getByRole("button", { name: "财经研究" }));
     await user.click(nav.getByRole("button", { name: "观点追踪" }));
     await waitFor(() => expect(window.location.pathname).toBe("/views"));
-    expect(names()).toEqual(["总览", "内容中心", "情报中心", "观点追踪", "任务中心", "实时直播"]);
+    expect(names()).toEqual(["总览", "内容中心", "情报中心", "观点追踪", "任务中心", "直播中心"]);
   });
 
   it("状态栏任务和今日费用进入对应页面", async () => {
@@ -739,7 +740,7 @@ describe("application shell", () => {
     ]);
     const settings = tabs.getByRole("tab", { name: "系统设置" });
     expect(settings).toHaveAttribute("aria-selected", "true");
-    await user.click(nav.getByRole("button", { name: "内容与情报" }));
+    await user.click(nav.getByRole("button", { name: "显示规划中页面" }));
     await user.click(nav.getByRole("button", { name: "内容中心" }));
     await user.click(nav.getByRole("button", { name: "系统设置" }));
     expect(tabs.getAllByRole("tab")).toHaveLength(3);
@@ -752,7 +753,7 @@ describe("application shell", () => {
         { path: "/", title: "总览" },
         { path: "/contents", title: "内容中心" },
         { path: "/tasks", title: "任务中心" },
-        { path: "/live", title: "实时直播" },
+        { path: "/live", title: "直播中心" },
       ],
     });
     window.history.replaceState({}, "", "/contents");
@@ -766,7 +767,7 @@ describe("application shell", () => {
     const home = within(list).getByRole("tab", { name: "总览" });
     const contents = within(list).getByRole("tab", { name: "内容中心" });
     const tasks = within(list).getByRole("tab", { name: "任务中心" });
-    const live = within(list).getByRole("tab", { name: "实时直播" });
+    const live = within(list).getByRole("tab", { name: "直播中心" });
     expect(home).toHaveAttribute("draggable", "false");
     expect(live).toHaveAttribute("draggable", "true");
 
@@ -798,13 +799,13 @@ describe("application shell", () => {
       fireEvent.dragEnd(source, { dataTransfer: transfer });
     };
     drag(live, contents, 120);
-    expect(order()).toEqual(["总览", "实时直播", "内容中心", "任务中心"]);
+    expect(order()).toEqual(["总览", "直播中心", "内容中心", "任务中心"]);
     drag(live, tasks, 180);
-    expect(order()).toEqual(["总览", "内容中心", "任务中心", "实时直播"]);
+    expect(order()).toEqual(["总览", "内容中心", "任务中心", "直播中心"]);
     drag(live, home, 120);
-    expect(order()).toEqual(["总览", "内容中心", "任务中心", "实时直播"]);
+    expect(order()).toEqual(["总览", "内容中心", "任务中心", "直播中心"]);
     fireEvent.keyDown(contents, { key: "ArrowRight", shiftKey: true });
-    expect(order()).toEqual(["总览", "任务中心", "内容中心", "实时直播"]);
+    expect(order()).toEqual(["总览", "任务中心", "内容中心", "直播中心"]);
     expect(contents).toHaveAttribute("aria-selected", "true");
     expect(window.location.pathname).toBe("/contents");
     await waitFor(() => expect(contents).toHaveFocus());

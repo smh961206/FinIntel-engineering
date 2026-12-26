@@ -10,10 +10,12 @@ CHAPTERS = ENTRY.with_suffix("")
 
 
 def anchors(path: Path) -> set[str]:
-    headings = re.findall(r"^#{1,6} (.+)$", path.read_text(), re.MULTILINE)
+    text = path.read_text()
+    headings = re.findall(r"^#{1,6} (.+)$", text, re.MULTILINE)
+    legacy = re.findall(r'^<a id="([\w-]+)"></a>$', text, re.MULTILINE)
     return {
         re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in headings
-    }
+    } | set(legacy)
 
 
 def test_chapter_navigation_and_anchors() -> None:

@@ -1492,8 +1492,8 @@ tasks:
     status: passed
     evidence: [docs/development/alignment-334.md]
   M0-08:
-    status: not_started
-    evidence: []
+    status: in_progress
+    evidence: [docs/development/R1.md]
     remaining: UI-040 全端样式、公共组件与应用标签。逐项核验 decisions 范围，并保留原任务验收。
   M1-10:
     status: in_progress

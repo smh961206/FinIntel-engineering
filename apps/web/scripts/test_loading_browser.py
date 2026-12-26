@@ -92,7 +92,9 @@ def verify(
     capture("boot")
     held.pop("session").fulfill(json=fixtures["sessionFixture"])
     loading = page.locator(".fi-page-loading")
-    expect(loading).to_have_css("animation-delay", "0.12s")
+    expect(loading).to_have_css("animation-delay", "0s" if reduced else "0.12s")
+    if not reduced:
+        expect(loading).to_have_css("animation-duration", "0.15s")
     expect(loading).to_have_css("opacity", "1")
     expect(loading).to_contain_text("正在加载页面")
     expect(page.locator('[role="tablist"]')).to_be_visible()

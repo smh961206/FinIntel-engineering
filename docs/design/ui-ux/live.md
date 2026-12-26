@@ -1,4 +1,4 @@
-# 7.2 实时直播 · 播放与阅读
+# 7.2 直播中心 · 播放与阅读
 
 [UI/UX 目录](../ui-ux.md) · [当前 Web 清单](../web-current.md) · [验收场景](../ui-ux.md#11-ui-验收清单) · [监控与录制](monitoring.md)
 

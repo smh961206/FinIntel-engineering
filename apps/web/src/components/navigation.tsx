@@ -16,7 +16,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export const navigationGroups = ["工作台", "内容与情报", "财经研究", "系统管理"] as const;
+export const navigationGroups = [
+  "工作台",
+  "采集管理",
+  "财经情报",
+  "研究分析",
+  "工程管理",
+  "系统管理",
+] as const;
 export type NavigationGroup = (typeof navigationGroups)[number];
 
 export interface NavigationItem {
@@ -24,6 +31,7 @@ export interface NavigationItem {
   title: string;
   description: string;
   plannedDescription?: string;
+  keywords?: string;
   icon: LucideIcon;
   group: NavigationGroup;
 }
@@ -37,10 +45,10 @@ export const navigationItems: NavigationItem[] = [
     group: "工作台",
   },
   {
-    path: "/live",
-    title: "实时直播",
-    description: "直播会话与实时工作区",
-    icon: Radio,
+    path: "/notifications",
+    title: "通知中心",
+    icon: Bell,
+    description: "查看业务异常与恢复记录。标记已读不会解除异常。",
     group: "工作台",
   },
   {
@@ -48,22 +56,23 @@ export const navigationItems: NavigationItem[] = [
     title: "博主管理",
     description: "账号绑定与监控配置",
     icon: UsersRound,
-    group: "工作台",
+    group: "采集管理",
   },
   {
-    path: "/tasks",
-    title: "任务中心",
-    description: "任务、Attempt 与错误详情",
-    icon: ListChecks,
-    group: "工作台",
+    path: "/live",
+    title: "直播中心",
+    keywords: "实时直播",
+    description: "直播会话与实时工作区",
+    icon: Radio,
+    group: "采集管理",
   },
   {
     path: "/contents",
-    plannedDescription: "作品列表尚未开放。查看已录制的直播和逐字稿，请前往「实时直播」。",
+    plannedDescription: "作品列表尚未开放。查看已录制的直播和逐字稿，请前往「直播中心」。",
     title: "内容中心",
     description: "作品、发布记录与逐字稿",
     icon: FolderKanban,
-    group: "内容与情报",
+    group: "采集管理",
   },
   {
     path: "/intelligence",
@@ -71,23 +80,7 @@ export const navigationItems: NavigationItem[] = [
     title: "情报中心",
     description: "事件、观点与证据核验",
     icon: Sparkles,
-    group: "内容与情报",
-  },
-  {
-    path: "/research",
-    plannedDescription: "研究会话和研究结果尚未开放。",
-    title: "AI 研究助手",
-    description: "知识库、联网与深度研究",
-    icon: Bot,
-    group: "财经研究",
-  },
-  {
-    path: "/knowledge",
-    plannedDescription: "跨博主检索原文和出处尚未开放。可在全局搜索中查找页面、博主、直播和任务。",
-    title: "知识库",
-    description: "跨博主混合检索",
-    icon: BookOpen,
-    group: "财经研究",
+    group: "财经情报",
   },
   {
     path: "/views",
@@ -95,7 +88,23 @@ export const navigationItems: NavigationItem[] = [
     title: "观点追踪",
     description: "观点历史与预测验证",
     icon: ChartNoAxesCombined,
-    group: "财经研究",
+    group: "财经情报",
+  },
+  {
+    path: "/research",
+    plannedDescription: "研究会话和研究结果尚未开放。",
+    title: "AI 研究助手",
+    description: "知识库、联网与深度研究",
+    icon: Bot,
+    group: "研究分析",
+  },
+  {
+    path: "/knowledge",
+    plannedDescription: "跨博主检索原文和出处尚未开放。可在全局搜索中查找页面、博主、直播和任务。",
+    title: "知识库",
+    description: "跨博主混合检索",
+    icon: BookOpen,
+    group: "研究分析",
   },
   {
     path: "/reports",
@@ -104,21 +113,29 @@ export const navigationItems: NavigationItem[] = [
     title: "报告中心",
     description: "日报、周报与专题报告",
     icon: FileText,
-    group: "财经研究",
+    group: "研究分析",
   },
   {
-    path: "/glossary",
-    title: "财经词库",
-    description: "全局与博主专用词库、校对映射和版本发布",
-    icon: BookOpenText,
-    group: "系统管理",
+    path: "/tasks",
+    title: "任务中心",
+    description: "任务、Attempt 与错误详情",
+    icon: ListChecks,
+    group: "工程管理",
   },
   {
     path: "/prompts",
     title: "提示词工程",
     description: "AI 模板、审阅草稿、版本与编译预览",
     icon: BriefcaseBusiness,
-    group: "系统管理",
+    group: "工程管理",
+  },
+  {
+    path: "/glossary",
+    title: "词库工程",
+    keywords: "财经词库",
+    description: "全局与博主专用词库、校对映射和版本发布",
+    icon: BookOpenText,
+    group: "工程管理",
   },
   {
     path: "/settings",
@@ -129,20 +146,17 @@ export const navigationItems: NavigationItem[] = [
   },
 ];
 
+const availableItems = navigationItems.filter((item) => !item.plannedDescription);
+
+export function visibleNavigation(showPlanned: boolean) {
+  return showPlanned ? navigationItems : availableItems;
+}
+
 export function navigationAvailable(path: string): boolean {
   return navigationItems.find((item) => item.path === path)?.plannedDescription === undefined;
 }
 
 export function navigationItemForPath(pathname: string): NavigationItem {
-  if (pathname === "/notifications") {
-    return {
-      path: pathname,
-      title: "通知中心",
-      icon: Bell,
-      description: "查看业务异常与恢复记录。标记已读不会解除异常。",
-      group: "工作台",
-    };
-  }
   const direct = navigationItems.find((item) => item.path === pathname);
   if (direct !== undefined) {
     return direct;
@@ -174,7 +188,7 @@ export function navigationLabelForPath(pathname: string): string {
     return item.title;
   }
   const suffix = pathname.slice(item.path.length + 1).split("/")[0] ?? "";
-  if (item.path === "/glossary" && suffix) return "财经词库 · 专用词库";
+  if (item.path === "/glossary" && suffix) return item.title + " · 专用词库";
   const shortId = suffix.length > 8 ? `${suffix.slice(0, 8)}…` : suffix;
   const title = detailTitles[item.path] ?? item.title;
   return shortId.length > 0 ? `${title} · ${shortId}` : item.title;

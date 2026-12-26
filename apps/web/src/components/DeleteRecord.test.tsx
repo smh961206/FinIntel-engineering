@@ -95,7 +95,7 @@ it("直播记录 可取消删除，失败保留当前标签，确认成功后自
   expect(window.location.pathname).toBe("/live");
   expect(hasDetailTab()).toBe(false);
   expect(screen.queryByRole("heading", { name: "直播记录已删除" })).toBeNull();
-  expect(screen.getByRole("tab", { name: "实时直播" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: "直播中心" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("tab", { name: "内容中心" })).toBeVisible();
 }, 15000);
 

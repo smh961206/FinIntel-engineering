@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Command,
   LogOut,
+  Map as MapIcon,
   Menu,
   Monitor,
   Moon,
@@ -66,7 +67,7 @@ import { CommandPalette } from "./CommandPalette";
 import {
   navigationAvailable,
   navigationGroups,
-  navigationItems,
+  visibleNavigation,
   navigationLabelForPath,
 } from "./navigation";
 import { PlatformAuthContext, type AuthPanel } from "./platformAuthContext";
@@ -140,6 +141,9 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
   const navigate = useNavigate();
   const collapsed = useLayoutStore((state) => state.sidebarCollapsed);
   const setMobileNavigationOpen = useLayoutStore((state) => state.setMobileNavigationOpen);
+  const showPlanned = useLayoutStore((state) => state.showPlanned);
+  const setShowPlanned = useLayoutStore((state) => state.setShowPlanned);
+  const entries = visibleNavigation(showPlanned);
   const expandedGroups = useLayoutStore((state) => state.expandedGroups);
   const setGroupExpanded = useLayoutStore((state) => state.setGroupExpanded);
   const isCollapsed = mobile ? false : collapsed;
@@ -150,7 +154,8 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
       className={cn("app-scrollbar px-2 py-3", !mobile && "h-full overflow-y-auto")}
     >
       {navigationGroups.map((group) => {
-        const items = navigationItems.filter((item) => item.group === group);
+        const items = entries.filter((item) => item.group === group);
+        if (!items.length) return null;
         const activeItem = items.find(
           (item) => pathname === item.path || pathname.startsWith(item.path + "/"),
         );
@@ -232,6 +237,21 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
           </div>
         );
       })}
+      <Button
+        variant="ghost"
+        size="compact"
+        aria-label="显示规划中页面"
+        aria-pressed={showPlanned}
+        title={showPlanned ? "在导航和搜索中隐藏规划页面" : "在导航和搜索中显示规划页面"}
+        className={cn(
+          "w-full border-t-border text-muted aria-pressed:bg-accent-soft aria-pressed:text-accent",
+          !isCollapsed && "justify-start",
+        )}
+        onClick={() => setShowPlanned(!showPlanned)}
+      >
+        <MapIcon aria-hidden />
+        {!isCollapsed && "显示规划中页面"}
+      </Button>
     </nav>
   );
 }
@@ -1242,7 +1262,7 @@ function ShellContent() {
             <DialogTitle icon={Menu}>FinIntel 导航</DialogTitle>
           </DialogHeader>
           <DialogDescription className="sr-only">
-            选择工作台、内容与情报、财经研究或系统管理页面。
+            选择页面。可在导航底部切换是否显示规划中页面。
           </DialogDescription>
           <DialogBody className="p-0">
             <SidebarNavigation mobile />

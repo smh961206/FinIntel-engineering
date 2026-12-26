@@ -61,6 +61,7 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
   useLayoutStore.setState({
     sidebarCollapsed: false,
+    showPlanned: false,
     expandedGroups: {},
     mobileNavigationOpen: false,
     theme: "system",

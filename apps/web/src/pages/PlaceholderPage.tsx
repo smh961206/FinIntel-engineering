@@ -1,3 +1,7 @@
+import { ArrowRight } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { openedTabPath } from "../stores/layoutStore";
+import { Button } from "../components/ui/button";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 
 import { PageHeader } from "../components/PageHeader";
@@ -12,10 +16,25 @@ export function PlaceholderPage({
   description: string;
   detail?: boolean;
 }) {
+  const { pathname } = useLocation();
+  const hasLiveSource = /^\/(contents|reports)(\/|$)/.test(pathname);
+  const destination = hasLiveSource ? "/live" : "/";
   return (
     <div className="space-y-5">
       {detail ? <DetailPageHeader title={module} /> : <PageHeader />}
-      <NotImplementedState module={module} description={description} pageHeading={false} />
+      <NotImplementedState
+        module={module}
+        description={description}
+        pageHeading={false}
+        action={
+          <Button asChild>
+            <Link to={openedTabPath(destination)}>
+              {hasLiveSource ? "查看直播记录" : "前往总览"}
+              <ArrowRight aria-hidden />
+            </Link>
+          </Button>
+        }
+      />
     </div>
   );
 }

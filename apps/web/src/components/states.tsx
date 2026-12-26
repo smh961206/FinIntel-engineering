@@ -108,8 +108,10 @@ export function NotImplementedState({
   module,
   description,
   pageHeading = true,
+  action,
 }: {
   pageHeading?: boolean;
+  action?: React.ReactNode;
   module: string;
   description: string;
 }) {
@@ -124,6 +126,7 @@ export function NotImplementedState({
         )}
         <p className="mt-2 max-w-xl text-sm text-secondary">{description}</p>
       </div>
+      {action}
     </div>
   );
 }

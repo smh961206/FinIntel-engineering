@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
+import { choiceNavigation } from "./choice-navigation";
 
 type TabsContextValue = {
   value: string;
@@ -34,40 +35,14 @@ export function Tabs({
 }
 
 export function TabsList({ className, onKeyDown, ...props }: React.ComponentProps<"div">) {
-  const { value, onValueChange } = useTabsContext();
   return (
     <div
       role="tablist"
       className={cn(
-        "inline-flex w-full items-center justify-center gap-1 rounded-lg bg-surface-muted p-1 text-secondary",
+        "inline-flex w-full items-center justify-center gap-1 text-secondary",
         className,
       )}
-      onKeyDown={(event) => {
-        onKeyDown?.(event);
-        if (event.defaultPrevented) return;
-        const tabs = Array.from(
-          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:not([disabled])'),
-        );
-        const current = tabs.findIndex((tab) => tab.dataset.value === value);
-        if (current < 0) return;
-        const nextIndex =
-          event.key === "ArrowRight"
-            ? (current + 1) % tabs.length
-            : event.key === "ArrowLeft"
-              ? (current + tabs.length - 1) % tabs.length
-              : event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? tabs.length - 1
-                  : null;
-        if (nextIndex === null) return;
-        event.preventDefault();
-        const next = tabs[nextIndex];
-        const nextValue = next?.dataset.value;
-        if (!next || !nextValue) return;
-        onValueChange(nextValue);
-        next.focus();
-      }}
+      onKeyDown={choiceNavigation(onKeyDown)}
       {...props}
     />
   );
@@ -91,7 +66,7 @@ export function TabsTrigger({
       data-value={value}
       tabIndex={active ? 0 : -1}
       className={cn(
-        "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-secondary transition-[background-color,color,box-shadow] duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-surface data-[state=active]:text-accent data-[state=active]:shadow-sm",
+        "fi-content-tab inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-secondary transition-colors duration-150 ease-out hover:bg-surface-muted hover:text-ink active:bg-accent-soft disabled:pointer-events-none disabled:opacity-50 data-[state=active]:text-accent",
         className,
       )}
       onClick={() => context.onValueChange(value)}

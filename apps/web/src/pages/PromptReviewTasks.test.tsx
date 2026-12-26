@@ -7,6 +7,7 @@ import type { Task } from "../api/tasks";
 import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
 import { taskGuidance } from "./taskGuidance";
+import { useLayoutStore } from "../stores/layoutStore";
 
 const sessionId = "00000000-0000-4000-8000-000000000701";
 const contentId = "00000000-0000-4000-8000-000000000702";
@@ -21,7 +22,7 @@ function serve(task: Task) {
   );
 }
 
-it("真实模型评测把直播标为样本来源，任务详情不再跳回评测历史", async () => {
+it("评测任务从普通列表进入不补造来源，从评测历史进入可返回原模板、版本及记录", async () => {
   const user = userEvent.setup();
   const task = {
     ...taskFixture,
@@ -149,8 +150,34 @@ it("真实模型评测把直播标为样本来源，任务详情不再跳回评�
   const review = document.getElementById(`review-${task.id}`);
   if (!review) throw new Error("评测历史应定位到目标任务");
   expect(review).toHaveAttribute("aria-current", "true");
-  expect(within(review).getByRole("link")).toHaveAttribute("href", `/tasks/${task.id}`);
   expect(screen.getByText("尚缺：逐字稿校对")).toBeVisible();
+  await user.click(within(review).getByRole("link"));
+  const back = await screen.findByRole("link", { name: "返回评测历史" });
+  expect(back).toHaveAttribute(
+    "href",
+    `/prompts/${templateId}?view=history&reviewTemplate=${templateId}&reviewVersion=${versionId}&reviewTask=${task.id}`,
+  );
+  await user.click(back);
+  await waitFor(() =>
+    expect(document.getElementById(`review-${task.id}`)).toHaveAttribute("aria-current", "true"),
+  );
+  expect(screen.getByRole("button", { name: "评测历史" })).toHaveAttribute("aria-pressed", "true");
+  expect(document.getElementById(`review-${task.id}`)?.querySelector("a")).toHaveFocus();
+  window.history.back();
+  expect(await screen.findByRole("link", { name: "返回评测历史" })).toBeVisible();
+  window.history.forward();
+  await waitFor(() => expect(document.getElementById(`review-${task.id}`)).toBeVisible());
+  await user.click(screen.getByRole("tab", { name: /任务详情/ }));
+  await user.click(await screen.findByRole("link", { name: "返回评测历史" }));
+  expect(await screen.findByRole("button", { name: "评测历史" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await user.click(screen.getByRole("button", { name: "提示词正文" }));
+  expect(screen.getByRole("button", { name: "提示词正文" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 it("评测成功后在任务详情显示 A/B 结论、双方指标并按需展开输出", async () => {
@@ -373,4 +400,151 @@ it("评测失败的通用处理建议进入提示词工程，即使样本来源�
     advice: "请查看执行记录，核对任务编号和错误码。",
     destination: "提示词工程",
   });
+});
+
+const reviewTaskId = "00000000-0000-4000-8000-000000000781";
+const reviewTemplate = "00000000-0000-4000-8000-000000000782";
+const reviewVersion = "00000000-0000-4000-8000-000000000783";
+const anchor = `reviewTemplate=${reviewTemplate}&reviewVersion=${reviewVersion}&reviewTask=${reviewTaskId}`;
+const source = `/tasks/${reviewTaskId}?from=review-directory&${anchor}`;
+
+it.each(["其他模板", "记录移除", "无权限"])(
+  "评测来源失效时保留任务但不跳转 · %s",
+  async (reason) => {
+    serve({
+      ...taskFixture,
+      id: reviewTaskId,
+      kind: "prompt.test.correction",
+      result_resource_url: null,
+    });
+    server.use(
+      http.get(`*/api/v1/prompts/${reviewTemplate}/tests`, () =>
+        reason === "无权限"
+          ? new HttpResponse(null, { status: 403 })
+          : HttpResponse.json({ items: reason === "记录移除" ? [] : [{ id: reviewTaskId }] }),
+      ),
+      http.get(`*/api/v1/prompt-versions/${reviewVersion}`, () =>
+        HttpResponse.json({
+          id: reviewVersion,
+          template_id: reason === "其他模板" ? sessionId : reviewTemplate,
+        }),
+      ),
+    );
+    window.history.replaceState({}, "", source);
+    render(<App />);
+    expect(await screen.findByText("原评测记录或版本暂不可用，已保留任务详情。")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "返回评测历史" })).toBeNull();
+  },
+);
+
+it.each([
+  "/tasks/" + reviewTaskId,
+  source + "&from=live",
+  source + "&return=https://invalid.example",
+  source.replace("reviewTask=" + reviewTaskId, "reviewTask=" + sessionId),
+  source.replace(reviewTemplate, sessionId),
+  source.replace(reviewVersion, "../wrong"),
+])("直达及非明确来源不读取评测清单、不显示返回 · %s", async (url) => {
+  let reads = 0;
+  serve({
+    ...taskFixture,
+    id: reviewTaskId,
+    kind: "prompt.test.correction",
+    result_resource_url: "/prompts/" + reviewTemplate,
+  });
+  server.use(
+    http.get("*/api/v1/prompts/:id/tests", () => {
+      reads++;
+      return HttpResponse.json({ items: [] });
+    }),
+  );
+  window.history.replaceState({}, "", url);
+  render(<App />);
+  await screen.findByTestId("task-detail-page");
+  expect(screen.queryByRole("link", { name: "返回评测历史" })).toBeNull();
+  expect(reads).toBe(0);
+});
+
+it("从目录页返回原选历史版本，不另建模板标签，已移除的评测不误选其余记录", async () => {
+  const user = userEvent.setup();
+  const publishedId = "00000000-0000-4000-8000-000000000784";
+  const template = {
+    id: reviewTemplate,
+    key: "PT-025",
+    name: "逐字稿校对",
+    integration: "pilot",
+    revision: 3,
+    published_version_id: publishedId,
+  };
+  const previous = {
+    id: reviewVersion,
+    template_id: reviewTemplate,
+    revision: 2,
+    state: "retired",
+    body: "历史规则",
+    model_role: "fast",
+    schema_ref: "",
+    output_schema: {},
+    required_payload_keys: [],
+    allowed_modes: [],
+    created_at: "2026-12-10T00:00:00Z",
+    change_reason: null,
+    etag: "old",
+  };
+  const current = {
+    ...previous,
+    id: publishedId,
+    revision: 3,
+    state: "published",
+    body: "当前规则",
+  };
+  const row = {
+    id: reviewTaskId,
+    state: "SUCCESS",
+    task_code: "PT-025",
+    mode: "replay",
+    candidate_version_id: publishedId,
+    baseline_version_id: reviewVersion,
+    created_at: previous.created_at,
+    result: null,
+  };
+  serve({
+    ...taskFixture,
+    id: reviewTaskId,
+    kind: "prompt.test.correction",
+    result_resource_url: null,
+  });
+  server.use(
+    http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [template], next_cursor: null })),
+    http.get(`*/api/v1/prompts/${reviewTemplate}/versions`, () =>
+      HttpResponse.json({ items: [current, previous], next_cursor: null }),
+    ),
+    http.get("*/api/v1/prompt-versions/:id", ({ params }) =>
+      HttpResponse.json(params.id === reviewVersion ? previous : current),
+    ),
+    http.get(`*/api/v1/prompts/${reviewTemplate}/tests`, () => HttpResponse.json({ items: [row] })),
+  );
+  useLayoutStore.getState().setTabValue("/prompts", "prompt-editor-view", JSON.stringify("editor"));
+  window.history.replaceState({}, "", source);
+  const page = render(<App />);
+  await user.click(await screen.findByRole("link", { name: "返回评测历史" }));
+  await waitFor(() =>
+    expect(document.getElementById("review-" + reviewTaskId)).toHaveAttribute(
+      "aria-current",
+      "true",
+    ),
+  );
+  expect(window.location.pathname).toBe("/prompts");
+  expect(screen.getByRole("button", { name: /打开版本历史，当前为历史版本 V2/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "提示词正文" }));
+  expect(await screen.findByLabelText("模板正文")).toHaveValue(previous.body);
+  page.unmount();
+  window.history.replaceState(
+    {},
+    "",
+    `/prompts?view=history&${anchor.replace(reviewTaskId, sessionId)}`,
+  );
+  render(<App />);
+  expect(await screen.findByText(/原评测记录已不可用/)).toBeVisible();
+  expect(document.getElementById("review-" + reviewTaskId)).not.toHaveAttribute("aria-current");
 });

@@ -94,7 +94,7 @@ describe("layout preferences", () => {
     useLayoutStore.setState({
       tabs: [
         { path: "/", title: "总览" },
-        { path: "/live", title: "实时直播" },
+        { path: "/live", title: "直播中心" },
         { path: "/contents", title: "内容中心" },
         { path: "/tasks", title: "任务中心" },
       ],
@@ -121,7 +121,7 @@ describe("layout preferences", () => {
     });
     const { openTab, closeTab, closeOtherTabs, closeAllTabs } = useLayoutStore.getState();
 
-    openTab({ path: "/live", title: "实时直播" });
+    openTab({ path: "/live", title: "直播中心" });
     openTab({ path: "/tasks", title: "任务中心" });
     openTab({ path: "/contents", title: "内容中心" });
     openTab({ path: "/tasks?state=SUCCESS", title: "任务中心" });
@@ -145,7 +145,7 @@ describe("layout preferences", () => {
         { path: "/", title: "总览" },
         { path: "/contents", title: "内容中心" },
         { path: "/tasks", title: "任务中心" },
-        { path: "/live", title: "实时直播" },
+        { path: "/live", title: "直播中心" },
         { path: "/reports", title: "报告中心" },
       ],
       tabHistory: ["/tasks", "/contents"],
@@ -189,7 +189,7 @@ describe("layout preferences", () => {
         { path: "/", title: "总览" },
         { path: "/contents", title: "内容中心" },
         { path: "/tasks", title: "任务中心" },
-        { path: "/live", title: "实时直播" },
+        { path: "/live", title: "直播中心" },
       ],
       tabHistory: ["/contents"],
     });
@@ -216,7 +216,7 @@ describe("layout preferences", () => {
   it("moves tabs in both directions and restores the saved order by route identity", async () => {
     const initial = [
       { path: "/", title: "总览" },
-      { path: "/live", title: "实时直播" },
+      { path: "/live", title: "直播中心" },
       { path: "/tasks?state=SUCCESS", title: "任务中心" },
       { path: "/creators", title: "博主管理" },
     ];
@@ -240,7 +240,7 @@ describe("layout preferences", () => {
     useLayoutStore.setState({
       tabs: [
         { path: "/", title: "总览" },
-        { path: "/live", title: "实时直播" },
+        { path: "/live", title: "直播中心" },
         ...Array.from({ length: 14 }, (_, index) => ({
           path: `/tasks/${index + 1}`,
           title: `任务 ${index + 1}`,
@@ -249,12 +249,12 @@ describe("layout preferences", () => {
     });
 
     useLayoutStore.getState().openTab({ path: "/tasks/15", title: "任务 15" });
-    useLayoutStore.getState().openTab({ path: "/live", title: "实时直播" });
+    useLayoutStore.getState().openTab({ path: "/live", title: "直播中心" });
 
     const tabs = useLayoutStore.getState().tabs;
     expect(tabs).toHaveLength(17);
     expect(tabs[0]).toEqual({ path: "/", title: "总览" });
-    expect(tabs[1]).toEqual({ path: "/live", title: "实时直播" });
+    expect(tabs[1]).toEqual({ path: "/live", title: "直播中心" });
     expect(tabs.at(-1)).toEqual({ path: "/tasks/15", title: "任务 15" });
     await useLayoutStore.persist.rehydrate();
     expect(useLayoutStore.getState().tabs).toEqual(tabs);

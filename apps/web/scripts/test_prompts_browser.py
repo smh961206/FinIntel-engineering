@@ -584,7 +584,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(evidence_row).to_contain_text("V1 → V2")
     expect(evidence_row).to_contain_text("真实模型")
     expect(evidence_row.get_by_role("link")).to_have_attribute(
-        "href", "/tasks/00000000-0000-4000-8000-000000000425"
+        "href",
+        "/tasks/00000000-0000-4000-8000-000000000425?from=review-directory"
+        f"&reviewTemplate={TEMPLATE}&reviewVersion={DRAFT}"
+        "&reviewTask=00000000-0000-4000-8000-000000000425",
     )
     preview("results")
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")

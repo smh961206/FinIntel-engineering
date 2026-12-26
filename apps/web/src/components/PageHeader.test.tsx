@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { App } from "../App";
-import { navigationAvailable, navigationItemForPath, navigationItems } from "./navigation";
+import { navigationAvailable, navigationItems } from "./navigation";
 
 // 等待路由的懒加载模块就绪，再核对页面标题及实际接入状态。
 function pageHeading(name: string) {
@@ -23,7 +23,7 @@ function expectGlobalStatus() {
   expect(footer).not.toHaveTextContent(/本地服务正常|业务正常|上次核验/);
 }
 
-it.each([...navigationItems, navigationItemForPath("/notifications")])(
+it.each(navigationItems)(
   "$title 的接入状态符合导航，一级页头包含图标、标题和说明入口",
   async ({ path, title, plannedDescription }) => {
     window.history.replaceState({}, "", path);
@@ -35,6 +35,10 @@ it.each([...navigationItems, navigationItemForPath("/notifications")])(
     expect(Boolean(placeholder)).toBe(!navigationAvailable(path));
     if (plannedDescription !== undefined) {
       expect(main.getByText(plannedDescription)).toBeVisible();
+      const liveSource = path === "/contents" || path === "/reports";
+      expect(
+        main.getByRole("link", { name: liveSource ? "查看直播记录" : "前往总览" }),
+      ).toHaveAttribute("href", liveSource ? "/live" : "/");
       expect(screen.getByRole("main")).not.toHaveTextContent(/M\d+|API|SSE|模拟|虚构/);
     }
     expect(main.getAllByRole("heading", { level: 1 })).toHaveLength(1);

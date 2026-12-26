@@ -13,8 +13,8 @@ import { liveSourceName, liveTitle } from "../pages/live/sessionTitle";
 import { platform } from "../pages/creatorConfig";
 import { taskTitle } from "../pages/taskPresentation";
 import { taskStateLabels } from "./taskStatus";
-import { openedTabPath } from "../stores/layoutStore";
-import { navigationAvailable, navigationItems } from "./navigation";
+import { openedTabPath, useLayoutStore } from "../stores/layoutStore";
+import { navigationAvailable, visibleNavigation } from "./navigation";
 import {
   Dialog,
   DialogContent,
@@ -108,6 +108,7 @@ export function CommandPalette({
   onOpenChange: (open: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
+  const showPlanned = useLayoutStore((state) => state.showPlanned);
   const navigate = useNavigate();
   const normalized = query.trim().toLocaleLowerCase("zh-CN");
   const serverQuery = useDebouncedValue(query.trim(), 180);
@@ -142,13 +143,15 @@ export function CommandPalette({
     staleTime: 10_000,
   });
   const filtered = useMemo(() => {
-    if (normalized.length === 0) return navigationItems;
-    return navigationItems.filter(
+    const entries = visibleNavigation(showPlanned);
+    if (!normalized) return entries;
+    return entries.filter(
       (item) =>
         item.title.toLocaleLowerCase("zh-CN").includes(normalized) ||
-        item.description.toLocaleLowerCase("zh-CN").includes(normalized),
+        item.description.toLocaleLowerCase("zh-CN").includes(normalized) ||
+        item.keywords?.toLocaleLowerCase("zh-CN").includes(normalized),
     );
-  }, [normalized]);
+  }, [normalized, showPlanned]);
   const creatorItems = enabled
     ? uniqueResults(
         creators.data?.pages.flatMap((page) =>
@@ -245,7 +248,7 @@ export function CommandPalette({
                         {item.title}
                         {!available ? (
                           <span className="rounded-full border border-border px-1.5 text-[10px] font-normal leading-4 text-muted">
-                            未接入
+                            规划中
                           </span>
                         ) : null}
                       </span>

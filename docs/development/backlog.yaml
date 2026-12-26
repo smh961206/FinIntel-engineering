@@ -1039,7 +1039,7 @@ tasks:
   deliverable: 六组导航、常用和规划入口，按模板统一外观及交互。切换主题与尺寸，已打开对象去重，非敏感草稿和焦点保留。验证快捷键、缩放、触控及窄屏
   acceptance: [UI-040]
   approval: offline
-  status: not_started
+  status: in_progress
 - id: M1-10
   title: 来源范围、监控状态与跨页返回
   batch: R1
