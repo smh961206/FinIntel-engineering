@@ -13,6 +13,8 @@ function renderMenu(overrides: Partial<Parameters<typeof TabContextMenu>[0]> = {
     onCloseCurrent: vi.fn(),
     onCloseOthers: vi.fn(),
     onCloseAll: vi.fn(),
+    onCloseRight: vi.fn(),
+    onReopen: undefined,
     onDismiss: vi.fn(),
   };
   render(
@@ -56,6 +58,17 @@ describe("TabContextMenu", () => {
     expect(screen.getByRole("menuitem", { name: "关闭当前" })).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "关闭其它" })).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "关闭全部" })).toBeDisabled();
+  });
+
+  it("末项没有右侧标签，键盘可以直接找到可恢复项", () => {
+    const onReopen = vi.fn();
+    renderMenu({ tab: tasksTab, onReopen });
+    expect(screen.getByRole("menuitem", { name: "关闭右侧" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "End" });
+    const reopen = screen.getByRole("menuitem", { name: "重新打开关闭的标签" });
+    expect(reopen).toHaveFocus();
+    fireEvent.click(reopen);
+    expect(onReopen).toHaveBeenCalledOnce();
   });
 
   it("dismisses on outside press and returns focus on Escape", () => {

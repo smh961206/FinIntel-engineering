@@ -588,7 +588,7 @@ describe("application shell", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["关闭当前", "关闭其它", "关闭全部"]);
+    ).toEqual(["关闭当前", "关闭其它", "关闭右侧", "关闭全部", "重新打开关闭的标签"]);
     expect(within(menu).getByRole("menuitem", { name: "关闭当前" })).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: "Escape" });
@@ -596,6 +596,52 @@ describe("application shell", () => {
       expect(screen.queryByRole("menu", { name: "标签页操作" })).not.toBeInTheDocument();
       expect(tab).toHaveFocus();
     });
+  });
+
+  it("关闭右侧可取消，放弃后恢复任务来源和焦点，保留左侧草稿，离开会话清空记录", async () => {
+    const user = userEvent.setup();
+    const source = "/tasks?state=SUCCESS";
+    const draft = { values: { "prompt-editor": JSON.stringify({ body: "不复活" }) } };
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/glossary", title: "词库工程" },
+        { path: "/contents", title: "内容中心" },
+        { path: "/prompts", title: "提示词工程" },
+        { path: source, title: "任务中心" },
+      ],
+      viewStates: {
+        "/prompts": draft,
+        "/glossary": { values: { "glossary-copy": '{"dirty":true}' } },
+      },
+    });
+    window.history.replaceState({}, "", source);
+    const app = render(<App />);
+    const from = await screen.findByRole("tab", { name: "内容中心" });
+    const closeRight = async () => {
+      fireEvent.contextMenu(from);
+      await user.click(screen.getByRole("menuitem", { name: "关闭右侧" }));
+    };
+    await closeRight();
+    await user.click(screen.getByRole("button", { name: "取消关闭" }));
+    expect(useLayoutStore.getState().closedPaths).toEqual([]);
+    expect(useLayoutStore.getState().viewStates["/prompts"]).toEqual(draft);
+    await closeRight();
+    await user.click(screen.getByRole("button", { name: "放弃并关闭" }));
+    expect(window.location.pathname).toBe("/contents");
+    expect(useLayoutStore.getState().closedPaths).toEqual([source, "/prompts"]);
+    expect(useLayoutStore.getState().viewStates["/prompts"]?.values["prompt-editor"]).toBe("null");
+    expect(useLayoutStore.getState().viewStates["/glossary"]?.values["glossary-copy"]).toBe(
+      '{"dirty":true}',
+    );
+    await user.click(screen.getByRole("button", { name: "重新打开关闭的标签" }));
+    expect(window.location.pathname + window.location.search).toBe(source);
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "任务中心", selected: true })).toHaveFocus(),
+    );
+    expect(useLayoutStore.getState().closedPaths).toEqual(["/prompts"]);
+    app.unmount();
+    expect(useLayoutStore.getState().closedPaths).toEqual([]);
   });
 
   it.each(["关闭按钮", "右键菜单", "Delete"])(

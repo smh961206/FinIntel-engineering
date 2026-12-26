@@ -18,7 +18,9 @@ interface TabContextMenuProps {
   y: number;
   onCloseCurrent: () => void;
   onCloseOthers: () => void;
+  onCloseRight: () => void;
   onCloseAll: () => void;
+  onReopen: (() => void) | undefined;
   onDismiss: (restoreFocus?: boolean) => void;
 }
 
@@ -36,13 +38,16 @@ export function TabContextMenu({
   y,
   onCloseCurrent,
   onCloseOthers,
+  onCloseRight,
   onCloseAll,
+  onReopen,
   onDismiss,
 }: TabContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [position, setPosition] = useState({ left: x, top: y });
 
+  const index = tabs.findIndex((item) => item.path === tab.path);
   const actions: MenuAction[] = [
     {
       label: "关闭当前",
@@ -55,9 +60,20 @@ export function TabContextMenu({
       onSelect: onCloseOthers,
     },
     {
+      label: "关闭右侧",
+      disabled: index < 0 || index === tabs.length - 1,
+      onSelect: onCloseRight,
+    },
+    {
       label: "关闭全部",
       disabled: !tabs.some((candidate) => candidate.path !== "/"),
       onSelect: onCloseAll,
+      separated: true,
+    },
+    {
+      label: "重新打开关闭的标签",
+      disabled: !onReopen,
+      onSelect: () => onReopen?.(),
       separated: true,
     },
   ];
@@ -138,7 +154,7 @@ export function TabContextMenu({
       ref={menuRef}
       role="menu"
       aria-label="标签页操作"
-      className="fi-popover fixed z-50 w-40 rounded-[8px] border border-border bg-surface p-1 text-ink shadow-[var(--fi-shadow)]"
+      className="fi-popover fixed z-50 max-h-[calc(100dvh-16px)] w-44 overflow-y-auto rounded-[8px] border border-border bg-surface p-1 text-ink shadow-[var(--fi-shadow)]"
       style={{ left: position.left, top: position.top }}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={moveFocus}
@@ -156,7 +172,7 @@ export function TabContextMenu({
             role="menuitem"
             disabled={action.disabled}
             className={cn(
-              "flex h-8 w-full items-center rounded-[5px] px-2.5 text-left text-xs transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99]",
+              "flex h-8 pointer-coarse:h-11 w-full items-center rounded-[5px] px-2.5 text-left text-xs transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99]",
               action.disabled
                 ? "cursor-not-allowed text-muted opacity-45"
                 : "text-ink hover:bg-surface-muted focus:bg-surface-muted",

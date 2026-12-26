@@ -68,6 +68,7 @@ afterEach(() => {
     theme: "system",
     tabs: [{ path: "/", title: "总览" }],
     tabHistory: [],
+    closedPaths: [],
     taskStateFilter: "",
     viewStates: {},
   });

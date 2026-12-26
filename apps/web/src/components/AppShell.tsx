@@ -8,6 +8,7 @@ import { NotificationHealthProvider } from "../lib/useNotificationHealth";
 import type { ServiceState } from "../lib/systemStatus";
 import { queryOptions, useIsMutating, useQueries, useQuery } from "@tanstack/react-query";
 import {
+  Undo2,
   TriangleAlert,
   ListChecks,
   WalletCards,
@@ -297,6 +298,8 @@ function AppTabs() {
   const viewStates = useLayoutStore((state) => state.viewStates);
   const moveTab = useLayoutStore((state) => state.moveTab);
   const closeTab = useLayoutStore((state) => state.closeTab);
+  const recentlyClosed = useLayoutStore((state) => state.closedPaths[0]);
+  const closeRightTabs = useLayoutStore((state) => state.closeRightTabs);
   const closeOtherTabs = useLayoutStore((state) => state.closeOtherTabs);
   const closeAllTabs = useLayoutStore((state) => state.closeAllTabs);
   const [tabMenu, setTabMenu] = useState<{
@@ -312,7 +315,12 @@ function AppTabs() {
         event.preventDefault();
     }
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      // 会话失效或退出时外壳卸载，下一次登录不继承关闭记录。
+      if (useLayoutStore.getState().closedPaths.length)
+        useLayoutStore.setState({ closedPaths: [] });
+    };
   }, []);
   const [pendingTabClose, setPendingTabClose] = useState<(() => void) | null>(null);
   const savingDraft = useIsMutating({ mutationKey: ["save-draft"] }) > 0;
@@ -508,25 +516,34 @@ function AppTabs() {
     focusTab(path);
   }
 
-  function closeOthersFromMenu() {
-    if (tabMenu === null) {
-      return;
-    }
+  function closeFromMenu(scope: "others" | "right") {
+    if (!tabMenu) return;
     const targetPath = tabMenu.tab.path;
+    const index = tabs.findIndex((tab) => tab.path === targetPath);
+    if (index < 0) return;
+    const closing = tabs.filter(
+      (tab, i) => tab.path !== "/" && (scope === "right" ? i > index : i !== index),
+    );
     confirmTabClose(
-      tabs.filter((tab) => tab.path !== targetPath).map((tab) => tab.path),
-      () => closeOthersConfirmed(targetPath),
+      closing.map((tab) => tab.path),
+      () => {
+        if (scope === "right") closeRightTabs(targetPath);
+        else closeOtherTabs(targetPath);
+        setTabMenu(null);
+        if (closing.some((tab) => tabIdentity(tab.path) === currentIdentity)) {
+          void navigate(targetPath);
+        }
+        focusCurrentTab();
+      },
     );
   }
 
-  function closeOthersConfirmed(targetPath: string) {
-    const currentTabClosed = currentIdentity !== "/" && currentIdentity !== tabIdentity(targetPath);
-    closeOtherTabs(targetPath);
+  function reopenTab() {
     setTabMenu(null);
-    if (currentTabClosed) {
-      void navigate(targetPath);
-    }
-    focusCurrentTab();
+    if (!recentlyClosed) return;
+    // 仍由正常路由打开，成功进入后才从关闭记录中移除。
+    void navigate(recentlyClosed);
+    focusTab(recentlyClosed);
   }
 
   function closeAllFromMenu() {
@@ -534,7 +551,7 @@ function AppTabs() {
       return;
     }
     confirmTabClose(
-      tabs.map((tab) => tab.path),
+      tabs.filter((tab) => tab.path !== "/").map((tab) => tab.path),
       closeAllConfirmed,
     );
   }
@@ -631,7 +648,7 @@ function AppTabs() {
 
   return (
     <>
-      <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-sidebar">
+      <div className="flex h-9 pointer-coarse:h-11 shrink-0 items-stretch border-b border-border bg-sidebar">
         <div
           ref={tabList}
           role="tablist"
@@ -758,6 +775,19 @@ function AppTabs() {
             );
           })}
         </div>
+        {recentlyClosed && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="iconCompact"
+            aria-label="重新打开关闭的标签"
+            title={`重新打开 ${navigationLabelForPath(tabIdentity(recentlyClosed))}`}
+            className="self-center pointer-coarse:size-11"
+            onClick={reopenTab}
+          >
+            <Undo2 aria-hidden="true" />
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -825,7 +855,9 @@ function AppTabs() {
           onCloseCurrent={() =>
             closeSingleTab(tabs.findIndex((tab) => tab.path === tabMenu.tab.path))
           }
-          onCloseOthers={closeOthersFromMenu}
+          onCloseOthers={() => closeFromMenu("others")}
+          onCloseRight={() => closeFromMenu("right")}
+          onReopen={recentlyClosed ? reopenTab : undefined}
           onCloseAll={closeAllFromMenu}
           onDismiss={dismissTabMenu}
         />
