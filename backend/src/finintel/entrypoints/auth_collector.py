@@ -68,6 +68,7 @@ async def authorization_service(
                 await disconnected.wait()
                 raise RuntimeError("授权浏览器已断开，停止平台核验服务")
 
+            adapter: BrowserAdapter | None = None
             try:
                 transport = os.getenv("FININTEL_DOUYIN_TRANSPORT", "direct").strip().lower()
                 if transport not in {"direct", "browser"}:
@@ -236,6 +237,8 @@ async def authorization_service(
                         watcher.cancel()
             finally:
                 await browser.close()
+                if adapter is not None:
+                    await adapter.drain_reads()
     finally:
         await runtime.close()
 

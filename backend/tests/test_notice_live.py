@@ -108,6 +108,27 @@ def test_monitor_boundaries(age: int, reason: str | None, expected: str | None) 
     assert [s.reason for s in result] == ([expected] if expected else [])
 
 
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_transient_identity_and_monitor_failures_recover_independently(platform: str) -> None:
+    other = "bilibili" if platform == "douyin" else "douyin"
+    a = watch(platform, age=75, reason="ERROR")
+    b = watch(other)
+    assert a.cursor
+    a.cursor.next_poll_at = NOW + 5 * SECOND
+    credentials = {platform: ("UNKNOWN", NOW), other: ("VALID", NOW)}
+    assert not monitor_signals([a, b], credentials, {}, NOW)
+    alerts = monitor_signals([a, b], credentials, {}, NOW + SECOND)
+    assert [(s.reason, s.platform) for s in alerts] == [("MONITOR_FAILED", platform)]
+    # 仅登录复核恢复不能清除监控失败。新的有效直播观测可以独立恢复。
+    credentials[platform] = ("VALID", NOW + SECOND)
+    assert monitor_signals([a, b], credentials, {}, NOW + SECOND)[0].key == alerts[0].key
+    a.cursor.state = "OFFLINE"
+    a.cursor.cursor_data = {"checked": (NOW + SECOND).isoformat()}
+    a.cursor.last_success_at = NOW + SECOND
+    credentials[platform] = ("UNKNOWN", NOW + SECOND)
+    assert not monitor_signals([a, b], credentials, {}, NOW + SECOND)
+
+
 def test_missing_cursor_and_platform_block_are_not_per_account_failures() -> None:
     a = Watch(uuid4(), "新账号", "douyin", 1, None, NOW)
     credentials = {"douyin": ("VALID", NOW)}

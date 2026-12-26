@@ -206,6 +206,7 @@ def main() -> int:
                 "backend/tests/test_summary_stage_recovery.py",
                 "backend/tests/test_auth_scan_network.py",
                 "backend/tests/test_gateway_capacity.py",
+                "backend/tests/test_gateway_pressure.py",
                 "backend/tests/test_avatar_recovery.py",
                 "backend/tests/test_bili_read_recovery.py",
                 "backend/tests/test_platform_read_timeouts.py",
@@ -215,6 +216,8 @@ def main() -> int:
                 "backend/tests/test_auto_capture.py::test_read_error_log_and_monitor_projection",
                 "backend/tests/test_bili_trial.py::test_bili_auto_serial_connections",
                 "backend/tests/test_identity_recovery.py::test_collector_monitor_can_start_while_other_platform_checks_identity",
+                "backend/tests/test_identity_recovery.py::test_concurrent_recovery_respects_backoff_and_does_not_block_other_platform",
+                "backend/tests/test_notice_live.py::test_transient_identity_and_monitor_failures_recover_independently",
             ],
             ["bash", "apps/web/scripts/check_ui.sh"],
         ]

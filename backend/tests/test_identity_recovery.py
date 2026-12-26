@@ -380,6 +380,87 @@ def test_manual_recheck_joins_inflight_check_even_after_transient_failure(
     asyncio.run(asyncio.wait_for(exercise(), 1))
 
 
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_concurrent_recovery_respects_backoff_and_does_not_block_other_platform(
+    platform: Platform,
+) -> None:
+    async def exercise() -> None:
+        other: Platform = "douyin" if platform == "bilibili" else "bilibili"
+        now = 1000.0
+        records = {
+            p: ActiveCredential(p, uuid4(), "fixture", b"cipher", "VALID", None)
+            for p in (platform, other)
+        }
+        original = records[platform]
+        store = Mock(spec=PlatformCredentialStore)
+        store.active.side_effect = records.__getitem__
+        store.decrypt.return_value = b"fixture"
+
+        async def save(expected: ActiveCredential, state: str, **_: object) -> bool:
+            assert expected == records[expected.platform]
+            records[expected.platform] = replace(
+                expected, state=state, checked_at=datetime.now(UTC)
+            )
+            return True
+
+        calls: list[Platform] = []
+        failure: Exception | None = None
+
+        async def verify(p: Platform, _: bytes) -> Verdict:
+            calls.append(p)
+            await asyncio.sleep(0)
+            if p == platform and failure:
+                raise failure
+            return Verdict.VALID
+
+        store.record_check.side_effect = save
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify.side_effect = verify
+        sessions = PlatformSessions(
+            store, adapter, clock=lambda: now, douyin_direct=True, bilibili_direct=True
+        )
+
+        async def burst() -> None:
+            await asyncio.gather(*(sessions.recheck_due(platform) for _ in range(24)))
+
+        for error, cooldown in (
+            (PollTemporary("NO_RESPONSE"), 60),
+            (TimeoutError(), 120),
+            (Limited("330"), 330),
+        ):
+            failure = error
+            before = calls.count(platform)
+            await asyncio.gather(burst(), sessions.recheck_due(other))
+            expected = 2 if platform == "bilibili" and not isinstance(error, Limited) else 1
+            assert calls.count(platform) == before + expected
+            assert records[platform].state == "UNKNOWN"
+            assert records[other].state == "VALID"
+            assert not sessions.checking(platform)
+            now += cooldown - 1
+            await burst()
+            if isinstance(error, Limited):
+                await sessions.manual_recheck(platform)
+                with pytest.raises(SessionBlocked, match="LIMITED"):
+                    await sessions.acquire_direct(platform)
+            else:
+                assert (await sessions.acquire_direct(platform)).credential_id == original.id
+            assert (await sessions.acquire_direct(other)).credential_id == records[other].id
+            assert calls.count(platform) == before + expected
+            now += 1
+
+        failure = None
+        before = calls.count(platform)
+        await burst()
+        assert calls.count(platform) == before + 1
+        assert calls.count(other) == 1
+        assert sessions.retry_info(records[platform]) is None
+        assert records[platform].state == "VALID"
+        assert records[platform].ciphertext == original.ciphertext
+        assert (await sessions.acquire_direct(platform)).credential_id == original.id
+
+    asyncio.run(exercise())
+
+
 def test_collector_recheck_command_uses_manual_identity_check() -> None:
     async def exercise() -> None:
         collector = object.__new__(CollectorAuth)

@@ -28,6 +28,7 @@ from finintel.auth.handoff import BusinessVerification, ManualSession, Rejected
 from finintel.auth.live_endpoints import ENTER_ENDPOINT, REFERER
 from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, douyin_guard
 from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
+from finintel.auth.read_cleanup import ReadCleanup
 from finintel.auth.read_timeouts import (
     DOUYIN_NAVIGATION_TIMEOUT,
     DOUYIN_PAGE_OBSERVE_SECONDS,
@@ -191,6 +192,8 @@ class DouyinSession:
         self.pending: dict[tuple[int, bytes, str, str | None], asyncio.Future[SharedRead]] = {}
         self.browser = browser
         self.lock = asyncio.Lock()
+        # 同一会话复用浏览器上下文。下一页、扫码或重试必须等上一页真正关闭。
+        self.page_cleanup = ReadCleanup()
         self.guest = Profile()
         self.account = Profile()
         self.verification = BusinessVerification()
@@ -236,6 +239,7 @@ class DouyinSession:
         self.verification.close()
         await self.guest.close()
         await self.account.close()
+        await self.page_cleanup.drain()
 
     @asynccontextmanager
     async def _use(
@@ -251,6 +255,7 @@ class DouyinSession:
             except (ValueError, KeyError, TypeError, AttributeError):
                 raise OSError("抖音授权格式错误") from None
         async with self.lock:
+            await self.page_cleanup.drain()
             if epoch != self.epoch:
                 raise OSError("抖音授权已变更")
             if state is None:
@@ -290,7 +295,8 @@ class DouyinSession:
                 if profile.context:
                     try:
                         for page in profile.context.pages:
-                            await page.close()
+                            if not self.page_cleanup.pending(page):
+                                await page.close()
                     except (Error, asyncio.CancelledError):
                         await profile.close()
                         raise
@@ -320,6 +326,8 @@ class DouyinSession:
         try:
             async with self._use(state, identity=identity) as ctx:
                 for attempt in range(2):
+                    if attempt:
+                        await self.page_cleanup.drain()
                     await self._check(epoch, identity=identity)
                     try:
                         response = await self._visit(ctx, url, endpoint, allow_home=attempt == 0)
@@ -413,6 +421,7 @@ class DouyinSession:
         identity_sent = False
         identity_pending = False
         ready_at: float | None = None
+        retired = False
 
         def ready(_: object) -> None:
             nonlocal ready_at
@@ -484,7 +493,7 @@ class DouyinSession:
             async def restrict(route: Route) -> None:
                 nonlocal sent
                 req = route.request
-                if req.method == "GET":
+                if not retired and req.method == "GET":
                     if req.url.split("?")[0] == ENTER:
                         sent = True
                         await route.fallback()
@@ -719,7 +728,12 @@ class DouyinSession:
             invalid_before_close = observer.invalid
             first_failure_before_close = observer.first_failure
             had_results = bool(results)
-            await page.close()
+            retired = True
+            if blocked or resumed:
+                # 本人验证及后续官方页面的交接仍须同步完成。
+                await page.close()
+            else:
+                await self.page_cleanup.close(page, page.close)
         if blocked:
             if not open_official_challenge(blocked=blocked, resumed=resumed, allow_home=allow_home):
                 raise VerificationStopped("未出现可操作的抖音验证控件")

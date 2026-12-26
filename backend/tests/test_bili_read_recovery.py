@@ -130,6 +130,107 @@ def test_play_refusal_wins_over_cleanup_error() -> None:
         asyncio.run(adapter.play_status("12345", STATE))
 
 
+@pytest.mark.parametrize("kind", ["identity", "room", "play_status", "play_backup"])
+@pytest.mark.parametrize("status", [200, 429])
+def test_completed_json_does_not_expire_while_closing(kind: str, status: int) -> None:
+    async def exercise() -> None:
+        url = BILI_IDENTITY_ENDPOINT if kind == "identity" else ROOM
+        browser, ctx, _ = _browser(url, status)
+        adapter = BrowserAdapter(browser, resolve=None, intercept=Path("fixture.sock"))
+        release = asyncio.Event()
+        ctx.close.side_effect = release.wait
+        try:
+            async with asyncio.timeout(0.5):
+                with patch("finintel.auth.browser.browser_proxy"):
+                    if kind in ("identity", "room"):
+                        read = adapter._get("bilibili", STATE, url)
+                    else:
+                        play = adapter.play_status if kind == "play_status" else adapter.play_backup
+                        read = play("12345", STATE)
+                    if status == 429:
+                        with pytest.raises(Limited) as caught:
+                            await read
+                        assert caught.value.delay == 123
+                    else:
+                        assert await read == PAYLOAD
+                ctx.close.assert_awaited_once()
+        finally:
+            release.set()
+            await adapter.drain_reads()
+
+    asyncio.run(exercise())
+
+
+def test_burst_bounds_outstanding_contexts_and_never_reuses_retired_routes() -> None:
+    async def exercise() -> None:
+        release = asyncio.Event()
+        contexts: list[Mock] = []
+        peak = active = 0
+
+        async def slow_close() -> None:
+            nonlocal active
+            await release.wait()
+            active -= 1
+
+        async def create(**_: object) -> Mock:
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            _, ctx, _page = _browser(ROOM)
+            ctx.close.side_effect = slow_close
+            contexts.append(ctx)
+            await asyncio.sleep(0)
+            return ctx
+
+        browser = Mock(new_context=AsyncMock(side_effect=create))
+        adapter = BrowserAdapter(browser, resolve=None, intercept=Path("fixture.sock"))
+        async with asyncio.timeout(4):
+            batch = [asyncio.create_task(adapter.bilibili_room("12345", STATE)) for _ in range(32)]
+            assert await asyncio.gather(*batch[:8]) == [PAYLOAD] * 8
+            assert active == 8
+            assert all(not task.done() for task in batch[8:])
+            batch[8].cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await batch[8]
+            route = Mock(abort=AsyncMock())
+            await contexts[0].route.await_args.args[1](route)
+            route.abort.assert_awaited_once()
+            release.set()
+            assert await asyncio.gather(*batch[9:]) == [PAYLOAD] * 23
+            await adapter.drain_reads()
+        assert len(contexts) == 31
+        assert (peak, active) == (8, 0)
+        for ctx in contexts:
+            ctx.close.assert_awaited_once()
+
+    asyncio.run(exercise())
+
+
+def test_interrupted_body_never_becomes_a_completed_room() -> None:
+    async def exercise() -> None:
+        browser, ctx, page = _browser(ROOM)
+        adapter = BrowserAdapter(browser, resolve=None, intercept=Path("fixture.sock"))
+        reading, release = asyncio.Event(), asyncio.Event()
+
+        async def body() -> None:
+            reading.set()
+            await asyncio.Future[None]()
+
+        page.goto.return_value.json.side_effect = body
+        ctx.close.side_effect = release.wait
+        async with asyncio.timeout(2):
+            task = asyncio.create_task(adapter.bilibili_room("12345", STATE))
+            await reading.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            ctx.close.assert_awaited_once()
+            release.set()
+            await adapter.drain_reads()
+
+    asyncio.run(exercise())
+
+
 def test_room_slow_context_and_cancelled_navigation_are_distinct(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

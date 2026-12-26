@@ -29,6 +29,7 @@ from finintel.auth.egress import (
     resource_url,
 )
 from finintel.auth.live_endpoints import (
+    BILI_IDENTITY_ENDPOINT,
     BILI_STATUS_ENDPOINTS,
     ENTER_ENDPOINT,
     REFERER,
@@ -637,9 +638,45 @@ class _GatewayCapacity:
                 yield
 
 
+def _cancel_on_disconnect(req: Request) -> bool:
+    # 扫码、验证和一次性提交仍按原时限处理，不能根据断开推定操作未发生。
+    if req.scope or req.submission:
+        return False
+    parsed = urlsplit(req.url)
+    if parsed.path not in _AUTH_READS.get(parsed.netloc, set()):
+        return True
+    return req.url.partition("?")[0] in {
+        BILI_IDENTITY_ENDPOINT,
+        "https://www.douyin.com/aweme/v1/web/user/profile/self/",
+    }
+
+
 async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Server:
     capacity = _GatewayCapacity()
     images = ImagePermissions()
+
+    async def transfer(
+        req: Request,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        *,
+        cancellable: bool,
+    ) -> None:
+        async with capacity.slot(req):
+            if cancellable and reader.at_eof():
+                return
+            try:
+                headers, body = await fetch(req, resolver, images)
+            except (ValueError, OSError, h11.ProtocolError, asyncio.CancelledError) as exc:
+                if req.submission:
+                    logging.getLogger(__name__).warning(
+                        "douyin_exchange failed=%s", type(exc).__name__
+                    )
+                raise
+            writer.write(json.dumps([headers, len(body)]).encode() + b"\n" + body)
+            if req.submission:
+                logging.getLogger(__name__).warning("douyin_exchange stage=response_complete")
+            await writer.drain()
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -650,21 +687,23 @@ async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Se
                 await writer.drain()
             else:
                 req = Request.model_validate_json(line)
-                async with capacity.slot(req):
-                    try:
-                        headers, body = await fetch(req, resolver, images)
-                    except (ValueError, OSError, h11.ProtocolError, asyncio.CancelledError) as exc:
-                        if req.submission:
-                            logging.getLogger(__name__).warning(
-                                "douyin_exchange failed=%s", type(exc).__name__
-                            )
-                        raise
-                    writer.write(json.dumps([headers, len(body)]).encode() + b"\n" + body)
-                    if req.submission:
-                        logging.getLogger(__name__).warning(
-                            "douyin_exchange stage=response_complete"
-                        )
-                    await writer.drain()
+                # 一条连接只承载一次读取，exchange 等回复期间保持写端打开。
+                # 断开时一并撤销排队或在途读取。扫码、验证和一次性提交沿用原流程。
+                if not _cancel_on_disconnect(req):
+                    await transfer(req, reader, writer, cancellable=False)
+                    return
+                operation = asyncio.create_task(transfer(req, reader, writer, cancellable=True))
+                disconnected = asyncio.create_task(reader.read(1))
+                try:
+                    await asyncio.wait(
+                        (operation, disconnected), return_when=asyncio.FIRST_COMPLETED
+                    )
+                    if operation.done():
+                        operation.result()
+                finally:
+                    operation.cancel()
+                    disconnected.cancel()
+                    await asyncio.gather(operation, disconnected, return_exceptions=True)
         except (ValueError, OSError, h11.ProtocolError, asyncio.IncompleteReadError):
             pass
         finally:
@@ -685,10 +724,24 @@ async def exchange(req: Request, path: Path = SOCKET) -> tuple[dict[str, str], b
                 raise OSError("出口请求过大")
             writer.write(line)
             await writer.drain()
-            headers, size = json.loads(await reader.readline())
-            if not isinstance(headers, dict) or type(size) is not int or not 0 <= size <= LIMIT:
-                raise OSError("出口响应无效")
-            return headers, await reader.readexactly(size)
+            try:
+                line = await reader.readline()
+                if not line.endswith(b"\n"):
+                    raise ValueError
+                envelope = json.loads(line)
+                if not isinstance(envelope, list) or len(envelope) != 2:
+                    raise ValueError
+                headers, size = envelope
+                if (
+                    not isinstance(headers, dict)
+                    or not all(isinstance(value, str) for value in headers.values())
+                    or type(size) is not int
+                    or not 0 <= size <= LIMIT
+                ):
+                    raise ValueError
+                return headers, await reader.readexactly(size)
+            except (ValueError, RecursionError, asyncio.IncompleteReadError):
+                raise OSError("出口响应无效或不完整") from None
         finally:
             writer.close()
 

@@ -39,6 +39,14 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 2. 在根目录执行 `PYTEST_ADDOPTS="-k 'test_pause_dispatch or test_coverage_db or test_timeline or test_playback'" bash scripts/test_m1_pipeline.sh` 和 `bash scripts/test_m1_pipeline.sh --summary-requests`。使用临时 PG17，检查同窗任务、过期发布和排版并发，首次冻结仍等待文字任务。
 3. 执行 `pnpm --dir apps/web test --maxWorkers=1 src/pages/live src/pages/LivePage.test.tsx PageHeader`。按本机浏览器规则执行 `apps/web/scripts/test_live_lookup.py` 与 `apps/web/scripts/test_summary_brief_browser.py`。核对暂停与恢复、字幕、任务页签、空识别定位、部分稿及减少动态。
 
+## 双平台并发与故障恢复
+
+按 [ADR-307](../adr/ADR-307.md) 先在仓库根目录执行 `backend/.venv/bin/python scripts/check_live_recovery.py`。通过后在 backend 运行以下本地专项。涉及真实 Unix 套接字及沙箱 Chrome，使用合成上游、离线浏览器路由和本机回环。macOS 首次启动沿用上方浏览器授权规则。
+
+1. `.venv/bin/python -m pytest -q -s tests/test_gateway_pressure.py tests/test_gateway_capacity.py`。每轮并发 48 个资料与头像请求、16 个身份与直播请求，模拟上游延迟 2 毫秒，预热 2 轮，采样 30 轮。另测排队和在途断开、截断、扫码和一次性操作。分位数为本机观测，验收依据为响应完整、名额归还、保留关键容量及不重发。
+2. `.venv/bin/python -m pytest -q tests/test_bili_read_recovery.py tests/test_douyin_identity.py tests/test_douyin_identity_visit.py tests/test_identity_recovery.py tests/test_notice_live.py`。覆盖慢关闭、取消、完整结果与明确限制、双平台并发复核和 75 秒监控巡检边界。持续退避用合成时钟，不能计入长期运行时间。
+3. 关键回归已加入 `scripts/check_live_recovery.py --verify`。上线后只读核对实际挂载版本、授权检查时间、直播最近成功时间及连续失败次数。区分发布前后样本，保留持续负载和自然开播录制验收。
+
 ## 后台与前端刷新开销回归
 
 按 [ADR-305](../adr/ADR-305.md) 新增后台任务时，检查同类轮询、共享读模型、通知入口和空闲路径，明确时限、进展判据和恢复方式。不得因游标非空推断已有处理进展。页面共享 SSE 和查询缓存，新增事件要验证相关、无关页面和隐藏页的请求次数。

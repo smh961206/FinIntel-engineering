@@ -9,10 +9,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
-from playwright.async_api import Browser, async_playwright
+from playwright.async_api import Browser, BrowserContext, async_playwright
 
+from finintel.auth.browser import BrowserAdapter, OfflineRoute
 from finintel.auth.douyin_session import DouyinSession
-from finintel.auth.platform_sessions import Unauthorized
+from finintel.auth.live_endpoints import BILI_IDENTITY_ENDPOINT, ROOM_ENDPOINT
+from finintel.auth.platform_sessions import Unauthorized, Verdict
 from finintel.auth.poll_errors import PollTemporary
 
 pytest.importorskip("playwright.async_api")
@@ -89,6 +91,68 @@ async def identity_browser() -> AsyncIterator[tuple[Browser, DouyinSession, str,
             await browser.close()
             thread_server.close()
             await thread_server.wait_closed()
+
+
+def test_concurrent_platform_reads_release_real_browser_contexts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """同一沙箱浏览器同时完成 B 站合成路由与抖音回环补读，确认没有遗留页面。"""
+    monkeypatch.setattr("finintel.auth.douyin_session.observe_seconds", lambda **_: 0.4)
+    state = (
+        b'{"cookies":[{"name":"SESSDATA","value":"fixture","domain":".bilibili.com",'
+        b'"path":"/"}],"origins":[]}'
+    )
+    room = {"code": 0, "data": {"uid": "42", "room_id": "123", "live_status": 0}}
+
+    async def resolve(_: str) -> tuple[str, ...]:
+        return ("1.1.1.1",)
+
+    async def intercept(route: OfflineRoute) -> None:
+        if route.url == BILI_IDENTITY_ENDPOINT:
+            await route.fulfill(json={"code": 0, "data": {"isLogin": True, "mid": 42}})
+        elif route.url == ROOM_ENDPOINT + "?room_id=123":
+            await route.fulfill(json=room)
+        else:
+            await route.abort()
+
+    async def exercise() -> None:
+        async with identity_browser() as (browser, session, origin, site):
+            adapter = BrowserAdapter(browser, resolve=resolve, intercept=intercept)
+            context = await browser.new_context()
+            original = BrowserContext.close
+            release = asyncio.Event()
+
+            async def delayed_close(ctx: BrowserContext) -> None:
+                await original(ctx)
+                if ctx is not context:
+                    await release.wait()
+
+            monkeypatch.setattr(BrowserContext, "close", delayed_close)
+            try:
+                async with asyncio.timeout(15):
+                    identity, status, profile = await asyncio.gather(
+                        adapter.verify("bilibili", state),
+                        adapter.bilibili_room("123", state),
+                        session._visit(
+                            context,
+                            origin,
+                            origin + "aweme/v1/web/user/profile/self/",
+                            allow_home=True,
+                        ),
+                    )
+                    assert identity is Verdict.VALID
+                    assert status == room
+                    assert profile is not None
+                    assert profile["status_code"] == 0
+                    assert site.hits == 1
+            finally:
+                release.set()
+                await adapter.drain_reads()
+                await session.page_cleanup.drain()
+                await context.close()
+            assert not browser.contexts
+
+    asyncio.run(exercise())
 
 
 def test_identity_visit_fetches_self_when_homepage_stays_silent(

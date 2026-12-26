@@ -407,7 +407,10 @@ def test_identity_fetch_and_body_do_not_exhaust_entire_check(hanging: str) -> No
 
 
 @pytest.mark.parametrize("case", ["slow_body", "slow_dispatch", "limit", "expired"])
-def test_identity_headers_received_within_fetch_window_are_not_lost(case: str) -> None:
+@pytest.mark.parametrize("slow_close", [False, True])
+def test_identity_headers_received_within_fetch_window_are_not_lost(
+    case: str, slow_close: bool
+) -> None:
     """页面补读与响应事件交错。已收到的限制不能被紧随的普通响应覆盖。"""
 
     async def exercise() -> None:
@@ -415,7 +418,8 @@ def test_identity_headers_received_within_fetch_window_are_not_lost(case: str) -
         ctx, page = Mock(), Mock()
         ctx.new_page = AsyncMock(return_value=page)
         page.goto = AsyncMock(return_value=Mock(status=200))
-        page.close = AsyncMock()
+        closing = asyncio.Event()
+        page.close = AsyncMock(side_effect=closing.wait if slow_close else None)
         observer = Mock(invalid=False, pending=False, first_failure=None)
         observer.challenge_target = AsyncMock(return_value=None)
         payload = {"status_code": 0, "user": {"uid": "1", "sec_uid": "fixture"}}
@@ -471,6 +475,18 @@ def test_identity_headers_received_within_fetch_window_are_not_lost(case: str) -
                     await visit
             else:
                 assert await visit == payload
+        if slow_close:
+            assert session.page_cleanup.pending(page)
+            waiter = asyncio.create_task(session.page_cleanup.drain())
+            await asyncio.sleep(0)
+            assert not waiter.done()
+            waiter.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiter
+            assert session.page_cleanup.pending(page)
+        closing.set()
+        await session.page_cleanup.drain()
+        assert not session.page_cleanup.pending(page)
         page.evaluate.assert_awaited_once()
         page.close.assert_awaited_once()
 
