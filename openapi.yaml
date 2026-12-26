@@ -2,9 +2,9 @@ openapi: 3.1.1
 info:
   title: FinIntel API
   version: 0.5.0-draft
-  description: M0-03 implements health and local same-origin session/login/logout. Remaining routes are approved
-    contract projections and return 404 until their owning milestone. Request/response DTOs are API projections, not
-    table columns; provider-specific and kind-specific payloads require domain validation.
+  description: >-
+    本契约覆盖已注册接口和规划接口。实际注册受运行模式和授权通道影响，详见 docs/architecture/api-current.md。
+    请求与响应 DTO 按 API 定义，供应商及业务类型特有的载荷仍须执行领域校验。
 servers:
 - url: /api/v1
 security:

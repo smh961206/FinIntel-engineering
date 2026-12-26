@@ -253,7 +253,7 @@ def build_creator_router(
             messages.get(reply.status, "未收到有效回执"),
         )
 
-    @router.post("/creators/{creator_id}/accounts", dependencies=writes)
+    @router.post("/creators/{creator_id}/accounts", dependencies=writes, operation_id="bindAccount")
     async def bind_account(creator_id: UUID, body: AccountWrite, key: Key) -> AccountView:
         return await execute(
             Bind(
@@ -264,7 +264,11 @@ def build_creator_router(
             )
         )
 
-    @router.post("/accounts/{account_id}/room-binding/refresh", dependencies=writes)
+    @router.post(
+        "/accounts/{account_id}/room-binding/refresh",
+        dependencies=writes,
+        operation_id="refreshRoomBinding",
+    )
     async def refresh_binding(
         request: Request, account_id: UUID, key: Key, if_match: Match = None
     ) -> AccountView:
@@ -281,7 +285,7 @@ def build_creator_router(
             )
         )
 
-    @router.get("/creators")
+    @router.get("/creators", operation_id="listCreators")
     async def list_creators(
         limit: Limit = 50,
         cursor: UUID | None = None,
@@ -349,7 +353,7 @@ def build_creator_router(
                 total_count=total,
             )
 
-    @router.get("/creators/{creator_id}")
+    @router.get("/creators/{creator_id}", operation_id="getCreator")
     async def get_creator(creator_id: UUID, response: Response) -> CreatorDetail:
         async with database.session() as db:
             view = tagged(response, await detail(db, creator_id, history=True))
@@ -357,7 +361,7 @@ def build_creator_router(
                 **view.model_dump(), delete_blocker=await delete_blocker(db, creator_id)
             )
 
-    @router.post("/creators", dependencies=writes)
+    @router.post("/creators", dependencies=writes, operation_id="createCreator")
     async def create_creator(body: CreatorWrite, key: Key, response: Response) -> CreatorView:
         identity = ("local", "createCreator", digest(b"creator:key:" + key.encode()))
         checksum = digest(b"creator:body:" + body.model_dump_json().encode())
@@ -391,7 +395,7 @@ def build_creator_router(
             receipt.response_body = view.model_dump(mode="json")
             return tagged(response, view)
 
-    @router.patch("/creators/{creator_id}", dependencies=writes)
+    @router.patch("/creators/{creator_id}", dependencies=writes, operation_id="updateCreator")
     async def update_creator(
         creator_id: UUID, body: CreatorPatch, response: Response, if_match: Match = None
     ) -> CreatorView:
@@ -422,7 +426,7 @@ def build_creator_router(
             )
             return tagged(response, await detail(db, creator_id))
 
-    @router.get("/creators/{creator_id}/accounts")
+    @router.get("/creators/{creator_id}/accounts", operation_id="listAccounts")
     async def accounts(
         creator_id: UUID, limit: Limit = 50, cursor: UUID | None = None
     ) -> Page[AccountDetail]:
@@ -466,7 +470,9 @@ def build_creator_router(
                 raise HTTPException(409, str(exc)) from exc
             return tagged(response, await detail(db, creator_id))
 
-    @router.patch("/creators/{creator_id}/live-platform", dependencies=writes)
+    @router.patch(
+        "/creators/{creator_id}/live-platform", dependencies=writes, operation_id="setLivePlatform"
+    )
     async def set_live(
         creator_id: UUID, body: LivePlatformWrite, response: Response, if_match: Match = None
     ) -> CreatorView:
@@ -476,7 +482,7 @@ def build_creator_router(
             await switch(db, creator, body.account_id)
             return tagged(response, await detail(db, creator_id))
 
-    @router.patch("/accounts/{account_id}", dependencies=writes)
+    @router.patch("/accounts/{account_id}", dependencies=writes, operation_id="updateAccount")
     async def update_account(
         account_id: UUID, body: AccountPatch, response: Response, if_match: Match = None
     ) -> AccountView:
@@ -527,7 +533,12 @@ def build_creator_router(
             response.headers["ETag"] = f'"account-revision-{row.room_binding_revision}"'
             return (await account_views(db, [row]))[0]
 
-    @router.delete("/creators/{creator_id}", dependencies=writes, status_code=204)
+    @router.delete(
+        "/creators/{creator_id}",
+        dependencies=writes,
+        status_code=204,
+        operation_id="archiveCreator",
+    )
     async def archive_creator(creator_id: UUID, if_match: Match = None) -> Response:
         async with database.session() as db, db.begin():
             creator = await lock_creator(db, creator_id)
@@ -549,7 +560,9 @@ def build_creator_router(
             await bump_creator(db, creator_id)
         return Response(status_code=204)
 
-    @router.delete("/accounts/{account_id}", dependencies=writes, status_code=204)
+    @router.delete(
+        "/accounts/{account_id}", dependencies=writes, status_code=204, operation_id="unlinkAccount"
+    )
     async def unlink_account(account_id: UUID, if_match: Match = None) -> Response:
         async with database.session() as db, db.begin():
             creator, row = await lock_account(db, account_id, if_match)
@@ -559,7 +572,11 @@ def build_creator_router(
             await bump_creator(db, creator.id)
         return Response(status_code=204)
 
-    @router.post("/creators/{creator_id}/accounts/{account_id}/replace", dependencies=writes)
+    @router.post(
+        "/creators/{creator_id}/accounts/{account_id}/replace",
+        dependencies=writes,
+        operation_id="replaceAccount",
+    )
     async def replace_account(
         creator_id: UUID,
         account_id: UUID,

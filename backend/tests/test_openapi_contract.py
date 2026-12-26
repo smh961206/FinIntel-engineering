@@ -1,100 +1,35 @@
 from __future__ import annotations
 
+import asyncio
+import os
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
-from fastapi import FastAPI
 from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
 
+from api_inventory import INVENTORY, mounted_app, render
 from finintel.ai.deepseek_pricing import ChatTokenTariff
-from finintel.ai.fake_api import build_fake_ai_task_router
-from finintel.ai.service_admin import build_service_admin_router
 from finintel.ai.service_runtime import RuntimeServiceValues
 from finintel.auth.channel import AuthView
-from finintel.auth.fake_api import (
-    FakeCredentialPage,
-    build_fake_platform_auth_router,
-)
+from finintel.auth.fake_api import FakeCredentialPage
 from finintel.auth.scan_failure import ScanFailure, public_failure
-from finintel.collection.creator_api import build_creator_router
-from finintel.db.session import Database, DatabaseSettings
 from finintel.main import Ack, Health, Login, Session, create_app
-from finintel.notice_api import build_notice_router
-from finintel.runtime.api import build_event_router, build_task_router
-from finintel.runtime.config import load_runtime_config
-from finintel.runtime.fake_api import build_fake_task_router
 from finintel.runtime.models import AttemptDTO, TaskDTO
-from finintel.runtime.service import TaskRuntime
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-async def _allow() -> None:
-    return None
-
-
+@cache
 def _formal_openapi() -> dict[str, Any]:
     document = yaml.safe_load((ROOT / "openapi.yaml").read_text(encoding="utf-8"))
     if not isinstance(document, dict):
         raise AssertionError("openapi.yaml must contain an object")
     validate(document, base_uri=(ROOT / "openapi.yaml").as_uri())
     return cast(dict[str, Any], document)
-
-
-def _runtime_openapi() -> dict[str, Any]:
-    config = load_runtime_config(ROOT)
-    database = Database(
-        DatabaseSettings(dsn="postgresql+psycopg://contract:contract@127.0.0.1/contract")
-    )
-    runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
-    app = FastAPI()
-    app.include_router(
-        build_notice_router(
-            database, lambda _: "fixture", require_session=_allow, require_csrf=_allow
-        ),
-        prefix="/api/v1",
-    )
-    app.include_router(
-        build_creator_router(
-            database, lambda _: "fixture", require_session=_allow, require_csrf=_allow
-        ),
-        prefix="/api/v1",
-    )
-    app.include_router(
-        build_task_router(runtime, require_session=_allow, require_csrf=_allow),
-        prefix="/api/v1",
-    )
-    app.include_router(
-        build_event_router(database, require_session=_allow),
-        prefix="/api/v1",
-    )
-    app.include_router(
-        build_fake_task_router(runtime, require_session=_allow, require_csrf=_allow),
-        prefix="/api/v1",
-    )
-    app.include_router(
-        build_fake_ai_task_router(
-            runtime,
-            database,
-            require_session=_allow,
-            require_csrf=_allow,
-        ),
-        prefix="/api/v1",
-    )
-    app.include_router(
-        build_fake_platform_auth_router(require_session=_allow, require_csrf=_allow),
-        prefix="/api/v1",
-    )
-    app.include_router(
-        build_service_admin_router(
-            database, lambda _: "fixture", require_session=_allow, require_csrf=_allow
-        ),
-        prefix="/api/v1",
-    )
-    return app.openapi()
 
 
 def _validate_formal(schema_name: str, payload: dict[str, Any]) -> None:
@@ -106,9 +41,19 @@ def _validate_formal(schema_name: str, payload: dict[str, Any]) -> None:
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(payload)
 
 
-def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> None:
+def test_api_inventory_matches_lifespan_registrations(tmp_path: Path) -> None:
+    fake = asyncio.run(mounted_app("fake", None, tmp_path))
+    expected = render(_formal_openapi(), fake, tmp_path)
+    if os.environ.get("FININTEL_WRITE_API_DOCS") == "1":
+        INVENTORY.write_text(expected, encoding="utf-8")
+    assert INVENTORY.read_text(encoding="utf-8") == expected, (
+        "请按 docs/architecture/api-endpoints.md 刷新 API 注册清单"
+    )
+
+
+def test_formal_openapi_311_is_valid_and_matches_implemented_operations(tmp_path: Path) -> None:
     formal = _formal_openapi()
-    runtime = _runtime_openapi()
+    runtime = asyncio.run(mounted_app("fake", None, tmp_path)).openapi()
     expected = {
         ("/notifications", "get"): ("listNotifications", "200"),
         ("/notifications/health", "get"): ("getNotificationHealth", "200"),
