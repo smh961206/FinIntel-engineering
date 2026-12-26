@@ -176,6 +176,7 @@ it("合并结算下分别展示两次供应商请求及各自费用和技术标�
             ...call,
             service: "asr",
             amount: "0.00173334",
+            cost_sources: [{ source: "reported", amount: "0.00173334" }],
             audio_seconds: "6.074",
             supplier_attempts: [
               {
@@ -221,6 +222,12 @@ it("合并结算下分别展示两次供应商请求及各自费用和技术标�
   expect(screen.getByText(/首次识别 · 原始音频 · 空文本/)).toBeVisible();
   expect(screen.getByText(/空文本恢复 · 自动增益 · 空文本/)).toBeVisible();
   expect(screen.getAllByText("¥0.00086667")).toHaveLength(2);
+  expect(screen.getAllByText(/按供应商用量估算/)).toHaveLength(2);
+  expect(screen.getByText("¥0.00173334 · 按供应商报告用量计价")).toBeVisible();
+  expect(screen.getByRole("link", { name: "查看该笔预留" })).toHaveAttribute(
+    "href",
+    "/settings/billing?reservation=" + call.id,
+  );
 
   await user.click(screen.getByRole("button", { name: "查看首次识别的供应商请求标识" }));
   expect(screen.getByText("供应商请求 #request-first")).toBeVisible();

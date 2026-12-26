@@ -1,19 +1,35 @@
 """M1-09 扫描证据仅来自实际调度，不能替代调度。"""
 
 import asyncio
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import NamedTuple
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.db.models import NoticeObservation
+from finintel.ai.providers import ProviderRegistry
+from finintel.db.models import NoticeObservation, RecordingRun
 from finintel.db.session import Database
 from finintel.live_maintenance import account_scanner
-from finintel.notice_pipeline import _scanner_signals
-from finintel.pipeline_observation import REGISTRY, PipelineObserver, ScanPage, observe_submission
-from finintel.runtime.service import TaskDraft, TaskRuntime
+from finintel.notice_pipeline import _scanner_signals, _tasks, running_grace
+from finintel.pipeline_observation import (
+    REGISTRY,
+    SCOPE,
+    PipelineObserver,
+    ScanPage,
+    audio_dispatch_failed,
+    observe_audio_read,
+    observe_submission,
+)
+from finintel.recording.recovery import recover_page
+from finintel.runtime.service import ClaimedAttempt, HeartbeatResult, TaskDraft, TaskRuntime
+from finintel.runtime.states import TaskControl
+from finintel.runtime.worker import LeaseGuard
 
 
 def _summary(content: UUID, digest: str) -> TaskDraft:
@@ -123,9 +139,216 @@ def test_failed_evidence_write_does_not_discard_business_observation(
     now = datetime.now(UTC)
     worker = PipelineObserver({"summary": 30}, now)
     database = MagicMock(spec=Database)
-    database.session.side_effect = RuntimeError("凭据和原始日志不可输出")
+    database.session_factory = MagicMock()
+    database.session_factory.begin.side_effect = RuntimeError("凭据和原始日志不可输出")
     worker.success("summary", now)
     asyncio.run(worker.flush(database, now))
     assert worker.dirty
     assert not worker.registered
     assert "凭据和原始日志" not in caplog.text
+
+
+def test_restart_carries_legacy_clocks_and_respects_rechecks_before_registration() -> None:
+    async def run() -> None:
+        start = datetime.now(UTC)
+        last = start + timedelta(seconds=8)
+        now = last + timedelta(seconds=95)
+        db = MagicMock(spec=AsyncSession)
+        db.get.return_value = NoticeObservation(
+            key=REGISTRY,
+            data={
+                "worker": "legacy",
+                "started": start.isoformat(),
+                "periods": {"asr": 1, "summary": 30, "timeline": 15, "correction": 1},
+                "scans": {"summary": last.isoformat(), "timeline": last.isoformat()},
+            },
+        )
+        checked, waiting = uuid4(), uuid4()
+        old = {
+            "missing": {},
+            "audio": {"audio.input": {"first": start.isoformat(), "last": last.isoformat()}},
+        }
+        db.execute.return_value = [(f"{SCOPE}asr.{sid}", old) for sid in (checked, waiting)]
+        worker = PipelineObserver({"asr": 1, "summary": 30, "timeline": 20}, now)
+        worker.observe(ScanPage("asr", checked), now, complete=True)
+        worker.observe(ScanPage("asr", waiting, unverified={"audio.input"}), now, complete=True)
+        await worker._resume(db)
+        assert set(worker.rounds) == {f"{SCOPE}asr.{waiting}"}
+        assert worker.enabled == {"asr": start.isoformat(), "summary": start.isoformat()}
+        assert worker.scans == {"summary": last.isoformat()}
+        db.get.return_value.data = {
+            "worker": worker.worker,
+            "started": now.isoformat(),
+            "periods": worker.periods,
+            "scans": worker.scans,
+            "enabled": worker.enabled,
+        }
+        db.execute.return_value = []
+        assert {s.key for s in await _scanner_signals(db, now)} == {
+            "pipeline.scan.asr",
+            "pipeline.scan.summary",
+        }
+        worker.success("summary", now)
+        assert [s.key for s in await _scanner_signals(db, now)] == ["pipeline.scan.asr"]
+
+    asyncio.run(run())
+
+
+def test_missing_manifest_before_submission_is_redacted_and_does_not_stop_scanning(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def run() -> None:
+        runtime = MagicMock(spec=TaskRuntime)
+        runtime.database = MagicMock()
+        db = runtime.database.session.return_value.__aenter__.return_value
+        sid, key = uuid4(), uuid4()
+        db.execute = AsyncMock(return_value=MagicMock())
+        db.execute.return_value.all.return_value = [(key, "敏感清单")]
+        observer = PipelineObserver({"asr": 1}, datetime.now(UTC))
+
+        async def scan(session: UUID, after: UUID | None) -> UUID | None:
+            return await recover_page(
+                runtime,
+                MagicMock(spec=ProviderRegistry),
+                tmp_path,
+                after=after,
+                real_sessions=(session,),
+            )
+
+        poll = account_scanner(runtime, "asr", scan, observer=observer)
+        with (
+            patch("finintel.live_maintenance.eligible_page", return_value=([sid], None)),
+            patch(
+                "finintel.recording.recovery.dispatch_audio",
+                side_effect=[
+                    ValueError("敏感供应商错误"),
+                    FileNotFoundError("敏感路径"),
+                    FileNotFoundError("敏感路径"),
+                    FileNotFoundError("敏感路径"),
+                    [],
+                ],
+            ),
+        ):
+            await poll(None)
+            assert not observer.rounds
+            for _ in range(3):
+                await poll(None)
+                failures = next(iter(observer.rounds.values())).missing
+                assert next(iter(failures)).startswith(f"audio.{key}.")
+                assert len(failures) == 1
+                assert "敏感" not in str(failures)
+            assert "asr" in observer.scans
+            await poll(None)
+            assert not observer.rounds
+        runtime.create_task.assert_not_called()
+
+    asyncio.run(run())
+    assert "敏感" not in caplog.text
+
+
+def test_manifest_read_and_dispatch_failures_are_not_conflated() -> None:
+    sid = uuid4()
+    current = RecordingRun(id=uuid4(), process_info={"manifest_sha256": "b" * 64})
+    prior = RecordingRun(id=uuid4(), process_info={"manifest_sha256": "a" * 64})
+    page = ScanPage("asr", sid)
+    with page.tracking():
+        with observe_audio_read(current):
+            pass
+        audio_dispatch_failed(current.id, "b" * 64, FileNotFoundError("解码器"))
+        assert not page.missing
+        with pytest.raises(ValueError, match="清单"), observe_audio_read(prior):
+            raise ValueError("清单损坏")
+        audio_dispatch_failed(current.id, "b" * 64, ValueError("前序未完成"))
+        assert list(page.missing.values()) == [{"run": str(prior.id)}]
+
+
+class _Running(NamedTuple):
+    task: UUID
+    state: str
+    kind: str
+    sid: UUID
+    platform: str
+    updated_at: datetime
+    lost: bool
+    generation: int
+    attempt_id: UUID
+    running_since: datetime
+    deadline_at: datetime | None
+    progress_at: datetime | None
+
+
+def test_renewals_alone_do_not_hide_an_indefinitely_waiting_handler() -> None:
+    async def run() -> None:
+        runtime = MagicMock(spec=TaskRuntime)
+        renewed = asyncio.Event()
+        blocked = asyncio.Event()
+        start = datetime.now(UTC)
+        when = start + running_grace("asr")
+
+        async def pulse(*args: object, **kwargs: object) -> HeartbeatResult:
+            if runtime.heartbeat.await_count >= 2:
+                renewed.set()
+            return HeartbeatResult(True, TaskControl.NONE, "ok")
+
+        runtime.heartbeat.side_effect = pulse
+        handler = asyncio.create_task(blocked.wait())
+        guard = LeaseGuard(
+            runtime, MagicMock(spec=ClaimedAttempt), heartbeat_seconds=0.01, lease_seconds=30
+        )
+        try:
+            async with guard:
+                await asyncio.wait_for(renewed.wait(), timeout=2)
+                assert not handler.done()
+                assert not guard.revoked.is_set()
+                row = _Running(
+                    uuid4(),
+                    "RUNNING",
+                    "live_segment.asr",
+                    uuid4(),
+                    "douyin",
+                    when,
+                    False,
+                    1,
+                    uuid4(),
+                    start,
+                    None,
+                    None,
+                )
+                db = MagicMock(spec=AsyncSession)
+                result = MagicMock()
+                result.all.return_value = [row]
+                db.execute.side_effect = [
+                    result,
+                    [],
+                    result,
+                    [],
+                    result,
+                    [(row.attempt_id, start, None, 600.0)],
+                ]
+                assert not await _tasks(db, when - timedelta(seconds=1))
+                alarms = await _tasks(db, when)
+                assert [(s.object_id, s.reason) for s in alarms] == [
+                    (row.task, "PIPELINE_TASK_STALLED")
+                ]
+                assert not await _tasks(db, when)
+        finally:
+            blocked.set()
+            await handler
+
+    asyncio.run(run())
+
+
+def test_scheduler_inspection_does_not_require_worker_providers() -> None:
+    """Scheduler 的最小镜像没有付费请求客户端，巡检只依赖准入判定。"""
+    subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "import sys; sys.modules['httpx'] = None; import finintel.notice_pipeline",
+        ],
+        cwd=Path(__file__).resolve().parents[1] / "src",
+        check=True,
+        timeout=20,
+    )

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
+import { BrowserEventSource } from "../test/setup";
 import {
   taskKindsForFilter,
   taskPlatform,
@@ -238,6 +239,39 @@ function renderDetail() {
   window.history.replaceState({}, "", "/tasks/" + taskFixture.id);
   render(<App />);
 }
+
+it("任务复核被拒绝后隐藏标题、详情和已打开的追踪抽屉", async () => {
+  let denied = false;
+  server.use(
+    http.get(endpoint, () =>
+      denied
+        ? HttpResponse.json({}, { status: 403 })
+        : HttpResponse.json({ ...taskFixture, context: { content_title: "受限任务标题" } }),
+    ),
+    http.get(endpoint + "/attempts", () =>
+      HttpResponse.json({ items: [], next_cursor: null, total_count: 0 }),
+    ),
+    http.get(endpoint + "/trace", () =>
+      HttpResponse.json({ items: [], next_cursor: null, total_count: 0 }),
+    ),
+  );
+  renderDetail();
+  await userEvent.click(await screen.findByRole("button", { name: "更多详情" }, { timeout: 5000 }));
+  await screen.findByRole("dialog", { name: "更多详情" });
+  expect(screen.getAllByText("受限任务标题").length).toBeGreaterThan(0);
+  denied = true;
+  const source = BrowserEventSource.instances.at(-1);
+  if (!source) throw new Error("没有事件连接");
+  act(() => {
+    source.dispatchEvent(
+      new MessageEvent("stream.reset", { data: JSON.stringify({ reason: "cursor_expired" }) }),
+    );
+  });
+  await screen.findByText("任务详情加载失败", {}, { timeout: 5000 });
+  expect(screen.queryByText("受限任务标题")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "更多详情" })).toBeNull();
+});
 
 it("任务详情把控制状态并入同一个状态标签", async () => {
   server.use(
@@ -986,11 +1020,22 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
           currency: "CNY",
           amount: "0.00000001",
           estimated: true,
+          cost_sources: [{ source: "manual_upper_bound", amount: "0.00000001" }],
           pending: false,
           unknown: true,
           tokens: 1001,
         },
-        { currency: "USD", amount: "1.20000000", estimated: false, pending: false, unknown: false },
+        {
+          currency: "USD",
+          amount: "1.20000000",
+          estimated: false,
+          pending: false,
+          unknown: false,
+          cost_sources: [
+            { source: "reported", amount: "1.00" },
+            { source: "reconciled", amount: "0.20" },
+          ],
+        },
       ],
     },
   };
@@ -1000,7 +1045,8 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
   );
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
-  const amount = "¥0.00000001（含估算） · 待对账 / 1.20 USD";
+  const amount =
+    "¥0.00000001 · 人工按上限核账（估算） · 待对账 / 1.20 USD · 按供应商报告用量计价 1.00 USD · 其他对账调整 0.20 USD";
   const list = within(await screen.findByTestId("tasks-page"));
   await userEvent.click(await list.findByText(amount));
   const summary = within(await screen.findByRole("region", { name: "执行概况" }));
@@ -1009,7 +1055,7 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
   expect(summary.getByText(amount)).toBeVisible();
   expect(summary.getByRole("link", { name: "前往处理 · 用量与费用" })).toHaveAttribute(
     "href",
-    "/settings/billing",
+    "/settings/billing?task=" + task.id,
   );
   expect(screen.queryByLabelText("任务状态")).toBeNull();
 });
@@ -1095,7 +1141,10 @@ it("账单待对账优先于重试计划，忽略旧尝试的错误", async () =
   const status = await screen.findByLabelText("任务状态");
   expect(status).toHaveTextContent("核对费用");
   expect(status).not.toHaveTextContent(/最早重试|自动重试|提示词工程/);
-  expect(within(status).getByRole("link")).toHaveAttribute("href", "/settings/billing");
+  expect(within(status).getByRole("link")).toHaveAttribute(
+    "href",
+    "/settings/billing?task=" + taskFixture.id,
+  );
 });
 
 it.each([null, "../settings/providers"])(

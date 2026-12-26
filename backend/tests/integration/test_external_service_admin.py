@@ -15,18 +15,23 @@ from sqlalchemy import select
 from task_trace_checks import check_trace
 
 from finintel.ai.budget import BudgetLimits, BudgetReservation, BudgetService, BudgetWaiting
-from finintel.ai.service_admin import build_service_admin_router
+from finintel.ai.service_admin import build_service_admin_router, scene_spend
 from finintel.ai.service_policy import external_admission
 from finintel.db.models import (
     AgentRun,
     LiveSession,
+    Notification,
     ProviderConfig,
+    Setting,
     Task,
     TaskAttempt,
+    ToolCall,
+    UsageLedger,
     UsageReservation,
 )
 from finintel.db.session import Database, DatabaseSettings
-from finintel.runtime.task_context import read_task_contexts
+from finintel.notice_api import _views
+from finintel.runtime.task_context import read_task_bills, read_task_contexts
 from finintel.runtime.task_trace import read_task_trace
 
 pytestmark = [
@@ -644,6 +649,153 @@ async def scenario() -> None:
                     headers={"Idempotency-Key": str(uuid4())},
                 )
             ).status_code == 409
+            await check_charge_sources(
+                database, client, real_run, task_ids[real_run], large.id, simulated.id
+            )
     finally:
         await database.dispose()
         await second.dispose()
+
+
+async def check_charge_sources(
+    database: Database,
+    client: httpx.AsyncClient,
+    run_id: UUID,
+    task_id: UUID,
+    billed_id: UUID,
+    fake_id: UUID,
+) -> None:
+    """同任务两笔待确认、工具预留与多来源混合，不能混用定位与金额。"""
+    first, second, settled = uuid4(), uuid4(), uuid4()
+    async with database.session_factory.begin() as db:
+        template = await db.get(UsageReservation, billed_id)
+        run = await db.get(AgentRun, run_id)
+        assert template
+        assert run
+        run.agent_kind = "PT-302"
+        tool = ToolCall(
+            id=uuid4(),
+            agent_run_id=run_id,
+            call_no=302,
+            tool_name="fixture-tool",
+            tool_version="1",
+            arguments={},
+            state="SUCCESS",
+        )
+        db.add(tool)
+        await db.flush()
+        for rid in (first, second, settled):
+            db.add(
+                UsageReservation(
+                    id=rid,
+                    agent_run_id=run_id if rid == first else None,
+                    tool_call_id=tool.id if rid != first else None,
+                    request_key=str(rid),
+                    day_budget_id=template.day_budget_id,
+                    month_budget_id=template.month_budget_id,
+                    estimated_amount=Decimal("0.12"),
+                    state="settled" if rid == settled else "unknown",
+                )
+            )
+        await db.flush()
+        for quality, value, basis in (
+            ("reconciled", "0.12", "reserved_upper_bound"),
+            ("reconciled", "-0.01", "adjustment"),
+            ("reported", "0.02", "usage"),
+            ("estimated", "0", "price"),
+        ):
+            db.add(
+                UsageLedger(
+                    reservation_id=settled,
+                    entry_key=str(uuid4()),
+                    provider="deepseek",
+                    native_amount=Decimal(value),
+                    native_currency="CNY",
+                    budget_amount=Decimal(value),
+                    budget_currency="CNY",
+                    fx_rate=1,
+                    quality=quality,
+                    pricing_snapshot={},
+                    usage={"real_supplier_spend": True, "basis": basis},
+                )
+            )
+
+    def notice(key: UUID | str | None, target: UUID = task_id) -> Notification:
+        return Notification(
+            id=uuid4(),
+            title="费用",
+            body="待核对",
+            severity="critical",
+            reason="BILLING_UNKNOWN",
+            target="billing",
+            object_id=target,
+            revision=1,
+            occurrences=1,
+            incident_key=f"pipeline.billing.{key}" if key is not None else None,
+            created_at=datetime.now(UTC),
+            last_seen_at=datetime.now(UTC),
+        )
+
+    expected = [
+        {"source": "manual_upper_bound", "amount": "0.12000000"},
+        {"source": "estimated", "amount": "0.00000000"},
+        {"source": "reported", "amount": "0.02000000"},
+        {"source": "reconciled", "amount": "-0.01000000"},
+    ]
+    async with database.session() as db:
+        views = await _views(
+            db,
+            [
+                notice(first),
+                notice(second),
+                notice(None),
+                notice("bad"),
+                notice(first, uuid4()),
+                notice(uuid4()),
+                notice(fake_id),
+                notice(None, uuid4()),
+            ],
+        )
+        assert [item.reservation_id for item in views[:3]] == [first, second, None]
+        assert all(item.object_id == task_id for item in views[:3])
+        assert all(item.reservation_id is None and item.object_id is None for item in views[3:])
+        task = await db.get(Task, task_id)
+        assert task
+        (bill,) = (await read_task_bills(db, [task]))[task_id]
+        assert bill.unknown
+        assert bill.estimated
+        # check_trace 另向首笔写入了 0.01 元调整。
+        assert Decimal(bill.amount or "0") == Decimal("6.13345679") + Decimal("0.13")
+        assert bill.amount is not None
+        assert bill.cost_sources[0].model_dump() == expected[0]
+        assert sum(Decimal(item.amount) for item in bill.cost_sources) == Decimal(bill.amount)
+        (scene,) = [s for s in await scene_spend(db) if s.code == "PT-302"]
+        assert scene.calls == 1
+        assert scene.model_dump()["cost_sources"] == expected
+    calls = await read_task_trace(database, task_id, "calls", 50, None)
+    (call,) = [item for item in calls.model_dump()["items"] if item["id"] == settled]
+    assert call["estimated"]
+    assert call["cost_sources"] == expected
+    assert call["tool"] == "fixture-tool"
+    for rid in (first, second, settled):
+        data = (await client.get("/external-services/usage", params={"q": str(rid)})).json()
+        assert data["total_count"] == 1
+        (item,) = data["items"]
+        assert item["task_id"] == str(task_id)
+        assert item["reservation_id"] == str(rid)
+        assert item["cost_sources"] == (expected if rid == settled else [])
+
+    async with database.session_factory.begin() as db:
+        db.add(Setting(key=f"history.deleted.task.{task_id}", value={}))
+    for key in (task_id, second):
+        data = (
+            await client.get("/external-services/usage", params={"q": str(key), "limit": 100})
+        ).json()
+        (item,) = [i for i in data["items"] if i["reservation_id"] == str(second)]
+        assert item["task_id"] is None
+        assert item["creator_name"] is None
+        assert item["content_title"] is None
+        assert item["state"] == "unknown"
+    async with database.session() as db:
+        (view,) = await _views(db, [notice(second)])
+        assert view.reservation_id == second

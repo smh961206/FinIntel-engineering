@@ -2,11 +2,11 @@
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Text, and_, cast, func, or_, select
+from sqlalchemy import ColumnElement, String, Text, and_, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.db.models import LiveSession, RecordingRun, Setting
+from finintel.db.models import LiveSession, RecordingLease, RecordingRun, Setting
 
 LIVE_DELETE_PREFIX = "history.deleted.live."
 DIRECTORIES = "recording_run_directories"
@@ -116,4 +116,40 @@ async def processing_blocked(db: AsyncSession, session_id: UUID) -> bool:
         await db.scalar(
             select(LiveSession.id).where(LiveSession.id == session_id, session_processing_blocked())
         )
+    )
+
+
+def dispatchable(real_sessions: tuple[UUID, ...] = ()) -> ColumnElement[bool]:
+    """过期运行须先完成异常对账。正常录制时只消费当前租约下已提交的前缀。"""
+    active = (
+        select(RecordingLease.id)
+        .where(
+            RecordingLease.session_id == RecordingRun.session_id,
+            RecordingLease.owner_id == cast(RecordingRun.id, String),
+            RecordingLease.fence == RecordingRun.fence,
+            RecordingLease.expires_at > func.clock_timestamp(),
+        )
+        .correlate(RecordingRun)
+        .exists()
+    )
+    source = (
+        and_(
+            RecordingRun.session_id.in_(real_sessions),
+            RecordingRun.process_info["continuous"].as_boolean().is_(True),
+            RecordingRun.process_info["synthetic"].as_boolean().is_not(True),
+        )
+        if real_sessions
+        else RecordingRun.process_info["synthetic"].as_boolean().is_(True)
+    )
+    terminal = ("INTERRUPTED", "STOPPED") if real_sessions else ("INTERRUPTED", "RECONNECT_WAIT")
+    return and_(
+        source,
+        or_(
+            and_(RecordingRun.state == "RECORDING", RecordingRun.ended_at.is_(None), active),
+            and_(
+                RecordingRun.state.in_(terminal),
+                RecordingRun.ended_at.is_not(None),
+                ~recording_files_retired(),
+            ),
+        ),
     )

@@ -324,7 +324,7 @@ function LiveRecord({ id }: { id: string }) {
     queryKey: ["live", "detail", id],
     queryFn: ({ signal }) => getLive(id, signal),
     refetchInterval: ({ state }) =>
-      isProblemError(state.error) && state.error.status === 404
+      isProblemError(state.error) && [401, 403, 404].includes(state.error.status)
         ? false
         : liveDetailInterval(state.data),
   });
@@ -341,7 +341,7 @@ function LiveRecord({ id }: { id: string }) {
   const name = session ? liveSourceName(session) : undefined;
   return (
     <>
-      <ManualCopy text={manual} close={() => setManual(null)} />
+      {session && <ManualCopy text={manual} close={() => setManual(null)} />}
       <DetailPageHeader
         title={session ? liveTitle(session) : "直播详情"}
         showAvatarOnMobile
@@ -402,6 +402,11 @@ function LiveRecord({ id }: { id: string }) {
         <section aria-label="直播会话">
           <ReadFailure
             name="直播会话"
+            message={
+              isProblemError(detail.error) && detail.error.forbidden
+                ? "无权查看该直播会话。"
+                : undefined
+            }
             stale={detail.isRefetchError}
             retrying={detail.isFetching}
             retry={() => void detail.refetch()}

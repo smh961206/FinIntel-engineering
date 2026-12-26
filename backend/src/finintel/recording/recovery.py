@@ -8,10 +8,12 @@ from sqlalchemy import and_, func, or_, select
 
 from finintel.ai.providers import ProviderRegistry
 from finintel.db.models import MediaHold, MediaSegment, RecordingRun, Task
+from finintel.pipeline_observation import audio_dispatch_failed
 from finintel.runtime.service import TaskRuntime
 
 from .audio_status import audio_dispatch_confirmed, confirmed_audio_clause
-from .dispatch import dispatch_audio, dispatchable
+from .dispatch import dispatch_audio
+from .retirement import dispatchable
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +89,6 @@ async def recover_page(
                         completed_manifests[run_id] = digest
         except Exception as exc:
             # 保留故障媒体，避免把文件路径、清单内容或数据库参数写进日志。
-            detail = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
-            logger.warning("音频补投失败 run=%s error=%s", run_id, detail)
+            audio_dispatch_failed(run_id, digest, exc)
+            logger.warning("音频补投失败 run=%s error=%s", run_id, type(exc).__name__)
     return pending[-1][0] if len(pending) == limit else None

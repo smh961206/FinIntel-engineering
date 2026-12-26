@@ -99,7 +99,7 @@ function SupplierAttemptRow({ attempt }: { attempt: ApiSchemas["TaskSupplierAtte
         </span>
         <span className="font-medium tabular-nums text-ink">
           用量 {formatUsage(attempt.input_tokens + attempt.output_tokens, attempt.audio_seconds)} ·
-          费用 <span>{billAmount(attempt.amount, attempt.currency, false)}</span>
+          按供应商用量估算 <span>{billAmount(attempt.amount, attempt.currency, false)}</span>
         </span>
       </p>
       <p className="flex flex-wrap items-center gap-x-2 text-muted">
@@ -210,7 +210,7 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
   const amount =
     call.amount === null
       ? states[call.state]
-      : billAmount(call.amount, call.currency, call.estimated);
+      : billAmount(call.amount, call.currency, call.estimated, call.cost_sources);
   return (
     <div className="space-y-2 rounded-lg border border-border/80 bg-surface px-3 py-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -239,6 +239,12 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
         <time dateTime={call.created_at} className="text-[11px] text-muted">
           {formatBeijingTime(call.created_at)}
         </time>
+        <Link
+          className="text-xs text-accent hover:underline"
+          to={`/settings/billing?reservation=${call.id}`}
+        >
+          查看该笔预留
+        </Link>
         {usage && <InfoPill>{usage}</InfoPill>}
         {call.request_profile && (
           <InfoPill tone="accent">

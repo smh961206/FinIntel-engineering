@@ -83,6 +83,28 @@ function policy(route?: ApiSchemas["SceneRoute"]): ServicePolicy {
   };
 }
 
+it("同一模型的多币种费用分开展示，人工上限和定价估算各自保留来源", () => {
+  const service = data(true);
+  const row = { code: "PT-010", model: "deepseek-flash", tokens: 15, calls: 1 };
+  service.scene_spend = [
+    {
+      ...row,
+      currency: "CNY",
+      amount: "0.012",
+      cost_sources: [{ source: "manual_upper_bound", amount: "0.012" }],
+    },
+    {
+      ...row,
+      currency: "USD",
+      amount: "0.022",
+      cost_sources: [{ source: "estimated", amount: "0.022" }],
+    },
+  ];
+  render(<SceneRouteEditor scene={scene()} data={service} policy={policy()} update={vi.fn()} />);
+  expect(screen.getByText("¥0.012 · 人工按上限核账（估算）")).toBeVisible();
+  expect(screen.getByText("0.022 USD · 定价估算")).toBeVisible();
+});
+
 it("校对只编辑模型策略，不再显示自动校对或通用推荐说明", () => {
   render(
     <SceneRouteEditor

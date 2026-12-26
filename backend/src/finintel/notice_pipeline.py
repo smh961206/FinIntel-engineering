@@ -1,10 +1,12 @@
 """直播五阶段业务巡检。仅读取 Worker 扫描证据、业务任务、租约及费用预留。"""
 
 from datetime import UTC, datetime, timedelta
+from math import ceil
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Text, and_, case, func, or_, select
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -31,8 +33,12 @@ from finintel.db.models import (
 from finintel.live_health import unknown_hold_clause
 from finintel.live_policy import STAGES, STANDARD_KEY, Stage, _eligible, authorized_session
 from finintel.notices import Signal
-from finintel.pipeline_observation import REGISTRY, SCOPE
-from finintel.recording.retirement import recording_files_retired, session_processing_blocked
+from finintel.pipeline_observation import REGISTRY, SCOPE, audio_identity
+from finintel.recording.retirement import (
+    dispatchable,
+    recording_files_retired,
+    session_processing_blocked,
+)
 from finintel.runtime.states import TASK_TERMINAL_STATES
 from finintel.task_stages import STAGE_LABELS, STAGE_SOURCE_KINDS, task_stage_expr
 from finintel.timeline.closeout import pending_archive, pending_audio, pending_text
@@ -102,6 +108,42 @@ _WAITING = {
 }
 
 
+# 默认调用上限（秒），为排队和执行各留一份，再加 60 秒收尾。
+# 五阶段历史成功尝试均在 60 秒内。长调用使用本次运行实际冻结的更高上限。
+_CALL_SECONDS: dict[Stage, int] = {
+    "asr": 60,
+    "correction": 45,
+    "reading": 45,
+    "timeline": 90,
+    "summary": 180,
+}
+
+
+def running_grace(stage: Stage, timeout: int = 0) -> timedelta:
+    return timedelta(seconds=2 * max(_CALL_SECONDS[stage], timeout) + 60)
+
+
+async def _run_activity(db: AsyncSession, attempts: list[UUID]) -> dict[UUID, tuple[datetime, int]]:
+    """只对超出常规时长的当前尝试批量补查执行边界，不读取提示词、响应和心跳。"""
+    activity: dict[UUID, tuple[datetime, int]] = {}
+    if not attempts:
+        return activity
+    query = select(
+        AgentRun.task_attempt_id,
+        AgentRun.created_at,
+        AgentRun.finished_at,
+        AgentRun.model_snapshot["timeout_seconds"],
+    ).where(AgentRun.task_attempt_id.in_(attempts))
+    for attempt, started, ended, raw in await db.execute(query):
+        if attempt is None:
+            continue
+        observed, timeout = activity.get(attempt, (started, 0))
+        if not ended and isinstance(raw, (int, float)) and 0 < raw <= 600:
+            timeout = max(timeout, ceil(raw))
+        activity[attempt] = max(observed, ended or started), timeout
+    return activity
+
+
 async def _tasks(db: AsyncSession, now: datetime) -> list[Signal]:
     """激活的业务任务只检查最老的同场同阶段阻塞。正常重试、暂停及在途执行除外。"""
     stage = task_stage_expr()
@@ -133,6 +175,19 @@ async def _tasks(db: AsyncSession, now: datetime) -> list[Signal]:
             and_(TaskAttempt.id.is_(None), Task.updated_at <= cutoff),
         ),
     )
+    running_since = func.coalesce(TaskAttempt.started_at, TaskAttempt.created_at)
+    # 接回后旧录制的转写任务仍可保留，但不能继续提示它的处理积压。
+    retired_audio = (
+        select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == LiveSession.id,
+            sql_cast(RecordingRun.id, Text)
+            == Task.input_manifest["semantic_inputs"]["audio"]["run_id"].astext,
+            recording_files_retired(),
+        )
+        .correlate(LiveSession, Task)
+        .exists()
+    )
     query = (
         select(
             Task.id,
@@ -141,8 +196,18 @@ async def _tasks(db: AsyncSession, now: datetime) -> list[Signal]:
             LiveSession.id,
             PlatformAccount.platform,
             Task.updated_at,
-            expired,
+            expired.label("lost"),
             Task.dispatch_generation,
+            TaskAttempt.id.label("attempt_id"),
+            running_since.label("running_since"),
+            Task.deadline_at,
+            # 当前尝试启动、进度和工作流检查点是业务变化。单独 updated_at 不算进展。
+            case(
+                (
+                    or_(Task.progress.is_not(None), Task.result_manifest["workflows"].is_not(None)),
+                    Task.updated_at,
+                )
+            ).label("progress_at"),
         )
         .select_from(Task)
         .join(LiveSession, LiveSession.content_id == Task.content_id)
@@ -156,6 +221,7 @@ async def _tasks(db: AsyncSession, now: datetime) -> list[Signal]:
             Task.state.not_in(TASK_TERMINAL_STATES),
             unknown_hold_clause().is_not(True),
             ~session_processing_blocked(),
+            or_(Task.kind != "live_segment.asr", ~retired_audio),
             or_(
                 expired,
                 Task.state.in_(("WAITING_AUTH", "WAITING_BUDGET")),
@@ -173,12 +239,27 @@ async def _tasks(db: AsyncSession, now: datetime) -> list[Signal]:
                 and_(
                     Task.state == "RUNNING", Task.deadline_at <= cutoff, Task.updated_at <= cutoff
                 ),
+                and_(
+                    Task.state == "RUNNING",
+                    Task.deadline_at.is_(None),
+                    running_since <= now - min(map(running_grace, _CALL_SECONDS)),
+                ),
             ),
         )
         .order_by(Task.updated_at, Task.id)
     )
+    rows = (await db.execute(query)).all()
+    activity = await _run_activity(
+        db,
+        [
+            row.attempt_id
+            for row in rows
+            if row.attempt_id and row.deadline_at is None and not row.lost
+        ],
+    )
     signals: dict[str, Signal] = {}
-    for task_id, state, kind, sid, platform, changed, lost, generation in await db.execute(query):
+    for row in rows:
+        task_id, state, kind, sid, platform, changed, lost, generation = row[:8]
         if kind not in STAGE_LABELS:
             continue
         if lost:
@@ -189,6 +270,17 @@ async def _tasks(db: AsyncSession, now: datetime) -> list[Signal]:
             )
         elif state in _WAITING:
             reason, title, body = _WAITING[state]
+        elif state == "RUNNING" and row.deadline_at is None:
+            start = row.running_since
+            latest, timeout = activity.get(row.attempt_id, (start, 0))
+            changed = max(start, latest, row.progress_at or start)
+            if now - changed < running_grace(STAGES[kind], timeout):
+                continue
+            reason, title, body = (
+                "PIPELINE_TASK_STALLED",
+                "任务未推进",
+                "执行租约仍有效，但长时间没有业务进展，请检查执行记录及服务状态。",
+            )
         else:
             reason, title, body = (
                 "PIPELINE_TASK_STALLED",
@@ -291,6 +383,60 @@ async def _still_missing(
     ) == item["base"]
 
 
+async def _audio_signals(
+    db: AsyncSession, session: UUID, failures: dict[str, dict[str, str]], now: datetime
+) -> list[Signal]:
+    """仅复核已连续失败的同版输入。复核完成由 Worker 报告，不能只看重启前的确认位。"""
+    candidates = {
+        UUID(item["run"]): (key, item["first"])
+        for key, item in failures.items()
+        if datetime.fromisoformat(item["first"]) + _GRACE
+        <= datetime.fromisoformat(item["last"])
+        <= now
+    }
+    if not candidates or not await db.scalar(_eligible("asr").where(LiveSession.id == session)):
+        return []
+    info = RecordingRun.process_info
+    paused = (
+        select(MediaSegment.id)
+        .join(MediaHold, MediaHold.artifact_id == MediaSegment.artifact_id)
+        .join(Task, Task.id == MediaHold.task_id)
+        .where(
+            MediaSegment.run_id == RecordingRun.id,
+            MediaHold.reason == "asr",
+            MediaHold.released_at.is_(None),
+            Task.kind == "live_segment.asr",
+            Task.control.in_(("pause_requested", "paused")),
+        )
+        .correlate(RecordingRun)
+        .exists()
+    )
+    query = select(RecordingRun.id, info["manifest_sha256"].astext).where(
+        RecordingRun.id.in_(candidates.keys()),
+        dispatchable((session,)),
+        info["audio_batches"].as_integer() > 0,
+        info["deferred_archive"].astext.is_(None),
+        ~paused,
+    )
+    signals = []
+    for run, digest in await db.execute(query):
+        key, first = candidates[run]
+        if audio_identity(run, digest) == key:
+            signals.append(
+                Signal(
+                    key=f"pipeline.{key}",
+                    reason="PIPELINE_AUDIO_INPUT_FAILED",
+                    severity="warning",
+                    title="转写音频读取失败",
+                    body="多次无法读取或核验同一版录制清单或音频片段，请检查录制诊断和存储。",
+                    target="live",
+                    object_id=session,
+                    evidence=first,
+                )
+            )
+    return signals
+
+
 async def _scanner_signals(db: AsyncSession, now: datetime) -> list[Signal]:
     registry = await db.get(NoticeObservation, REGISTRY, populate_existing=True)
     if registry is None:
@@ -317,10 +463,10 @@ async def _scanner_signals(db: AsyncSession, now: datetime) -> list[Signal]:
             )
         ]
     data = registry.data
-    started = datetime.fromisoformat(data["started"])
     signals = []
     for stage, period in data["periods"].items():
-        last = datetime.fromisoformat(data["scans"][stage]) if stage in data["scans"] else started
+        enabled = data.get("enabled", {}).get(stage, data["started"])
+        last = datetime.fromisoformat(data["scans"].get(stage, enabled))
         age = now - last
         if age >= _GRACE and age > timedelta(seconds=3 * period):
             signals.append(
@@ -331,7 +477,8 @@ async def _scanner_signals(db: AsyncSession, now: datetime) -> list[Signal]:
                     title=f"{_NAMES[stage]}扫描中断",
                     body="主 Worker 未按期完成该阶段扫描，请检查处理服务和调度日志。",
                     target="system",
-                    evidence=f"{data['worker']}:{last.isoformat()}",
+                    evidence=f"{period}:{last.isoformat()}",
+                    continuous=True,
                 )
             )
     rows = await db.execute(
@@ -346,6 +493,8 @@ async def _scanner_signals(db: AsyncSession, now: datetime) -> list[Signal]:
             continue
         stage = cast(Stage, name)
         session = UUID(sid)
+        if stage == "asr" and observation.get("audio"):
+            signals.extend(await _audio_signals(db, session, observation["audio"], now))
         for identity, item in observation["missing"].items():
             first = datetime.fromisoformat(item["first"])
             last = datetime.fromisoformat(item["last"])

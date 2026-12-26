@@ -2,13 +2,31 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
 
 from finintel.auth.handoff import Binding, BusinessVerification
-from finintel.db.models import LiveSession, MonitorCursor, RecordingLease, RecordingRun
-from finintel.notice_live import Watch, monitor_signals, recording_signals
+from finintel.db.models import (
+    LiveSession,
+    MonitorCursor,
+    NoticeObservation,
+    RecordingLease,
+    RecordingRun,
+)
+from finintel.notice_live import (
+    COLLECTOR,
+    COLLECTOR_WAIT,
+    HANDOFF,
+    VERIFY,
+    LiveAssessment,
+    Watch,
+    handoff_evidence,
+    live_signals,
+    monitor_signals,
+    recording_signals,
+)
 
 NOW = datetime(2026, 12, 26, 7, tzinfo=UTC)
 SECOND = timedelta(seconds=1)
@@ -132,7 +150,11 @@ def test_recording_retry_is_same_wait_and_only_fresh_matching_media_heals(platfo
     assert (
         recording_signals(a, live, run, lease, True, memory, NOW)[0].reason == "RECORDING_STALLED"
     )
-    assert not recording_signals(a, live, run, lease, False, memory, NOW)
+    assert (
+        recording_signals(a, live, run, lease, False, memory, NOW)[0].reason == "RECORDING_STALLED"
+    )
+    run.process_info["stream_first_media_after_reconnect_at"] = (NOW + SECOND).isoformat()
+    assert not recording_signals(a, live, run, lease, False, memory, NOW + SECOND)
     run.process_info = {"manual_stop": True}
     assert not recording_signals(a, live, run, None, True, memory, NOW)
     run.ended_at = NOW - SECOND
@@ -154,3 +176,177 @@ def test_platform_pause_does_not_clear_unrelated_room_rejection() -> None:
         "MONITOR_PAUSED",
     ]
     assert next(item.object_id for item in items if item.reason == "MONITOR_PAUSED") == room.account
+
+
+@pytest.mark.parametrize("state", ["EXPIRED", "UNREADABLE", "REVOKED"])
+def test_invalid_credential_supersedes_pending_check_and_requires_new_probe(state: str) -> None:
+    a = watch()
+    assert a.cursor
+    opened = NOW - 120 * SECOND
+    data = {
+        "opened": opened.isoformat(),
+        "identity": True,
+        "phase": "checking",
+        "event": "checking",
+        "scope": [[str(a.account), a.revision]],
+    }
+    checking = monitor_signals([a], {"douyin": ("UNKNOWN", NOW)}, data, NOW)[0]
+    data = handoff_evidence(data, state, NOW, NOW, monitored=True)
+    invalid = monitor_signals([a], {"douyin": (state, NOW)}, data, NOW)
+    assert len(invalid) == 1
+    assert invalid[0].reason == "AUTH_INVALID"
+    assert invalid[0].key == checking.key == VERIFY
+    assert "复核" not in invalid[0].title
+    checked = NOW + SECOND
+    data = handoff_evidence(data, "VALID", checked, checked, monitored=True)
+    credentials = {"douyin": ("VALID", checked)}
+    a.cursor.last_success_at = checked + 2 * SECOND
+    # 探测完成晚于授权恢复，但发起于授权无效时，不得作为恢复依据。
+    a.cursor.cursor_data["probe_started_at"] = NOW.isoformat()
+    pending = monitor_signals([a], credentials, data, checked + 3 * SECOND)[0]
+    assert pending.key == VERIFY
+    assert pending.evidence != checking.evidence
+    assert not monitor_signals([], credentials, data, checked + 3 * SECOND)
+    a.cursor.cursor_data["probe_started_at"] = (checked + SECOND).isoformat()
+    assert not monitor_signals([a], credentials, data, checked + 3 * SECOND)
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+def test_stall_retained_across_run_lease_and_delayed_or_future_media(platform: str) -> None:
+    a = watch(platform)
+    assert a.cursor
+    live = LiveSession(id=uuid4(), account_id=a.account, state="ACTIVE", platform_state="LIVE")
+    a.cursor.state = "LIVE"
+    a.cursor.cursor_data = {"session_id": str(live.id)}
+    run = RecordingRun(
+        id=uuid4(),
+        session_id=live.id,
+        state="RECORDING",
+        started_at=NOW - 100 * SECOND,
+        fence=1,
+        process_info={
+            "media_stall_at": NOW.isoformat(),
+            "input_first_media_at": (NOW - 90 * SECOND).isoformat(),
+        },
+    )
+    lease = RecordingLease(
+        account_id=a.account,
+        session_id=live.id,
+        owner_id=str(run.id),
+        fence=1,
+        expires_at=NOW + 180 * SECOND,
+    )
+    memory: dict[str, object] = {}
+    (stalled,) = recording_signals(a, live, run, lease, True, memory, NOW)
+    run.state = "STOPPED"
+    run.ended_at = NOW + SECOND
+    run.process_info["stop_reason"] = "STREAM_ENDED"
+    assert recording_signals(a, live, run, None, False, memory, NOW + 2 * SECOND) == [stalled]
+    run = RecordingRun(
+        id=uuid4(),
+        session_id=live.id,
+        state="STARTING",
+        started_at=NOW + 10 * SECOND,
+        fence=2,
+        process_info={},
+    )
+    pending = recording_signals(a, live, run, lease, False, memory, NOW + 10 * SECOND)
+    assert [s.reason for s in pending] == ["RECORDING_LEASE", "RECORDING_STALLED"]
+    lease.owner_id, lease.fence = str(run.id), run.fence
+    for t in (10, 65, 70):
+        # 模拟 Scheduler 重启后读取已有观察行。
+        memory = dict(memory)
+        assert recording_signals(a, live, run, lease, False, memory, NOW + t * SECOND) == [stalled]
+    run.process_info = {
+        "input_first_media_at": (NOW + 9 * SECOND).isoformat(),
+        "input_last_media_at": (NOW + 80 * SECOND).isoformat(),
+    }
+    assert recording_signals(a, live, run, lease, False, memory, NOW + 72 * SECOND) == [stalled]
+    live.state = "SUSPECT_END"
+    assert recording_signals(a, live, run, lease, False, memory, NOW + 73 * SECOND) == [stalled]
+    live.state = "ACTIVE"
+    for kind in ("manual_stop", "closed", "binding"):
+        scope = LiveAssessment()
+        if kind == "manual_stop":
+            run.process_info["manual_stop"] = True
+        elif kind == "closed":
+            live.state = "CLOSED"
+        else:
+            memory["revision"] = a.revision - 1
+        assert not recording_signals(
+            a, live, run, lease, False, dict(memory), NOW + 74 * SECOND, assessment=scope
+        )
+        assert stalled.key in scope.resolutions
+        assert "收到" not in scope.resolutions[stalled.key]
+        run.process_info.pop("manual_stop", None)
+        live.state = "ACTIVE"
+        memory["revision"] = a.revision
+    run.process_info = {"input_last_media_at": (NOW + 74 * SECOND).isoformat()}
+    scope = LiveAssessment()
+    assert not recording_signals(
+        a, live, run, lease, False, memory, NOW + 75 * SECOND, assessment=scope
+    )
+    assert "收到" in scope.resolutions[stalled.key]
+
+
+def test_initial_collector_wait_is_unknown_until_registration_and_persists_across_restart() -> None:
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.get.return_value = None
+    db.scalar.return_value = uuid4()
+    scope = LiveAssessment()
+    assert not asyncio.run(live_signals(db, NOW, assessment=scope))
+    assert scope.unverified_prefixes
+    assert db.scalar.await_count == 1
+    waiting = db.add.call_args.args[0]
+    assert isinstance(waiting, NoticeObservation)
+    assert waiting.key == COLLECTOR_WAIT
+    for age in (90, 91, 300):
+        scope = LiveAssessment()
+        db.get.side_effect = [None, None, waiting]
+        alerts = asyncio.run(live_signals(db, NOW + age * SECOND, assessment=scope))
+        assert [alert.reason for alert in alerts] == ([] if age == 90 else ["MONITOR_STALE"])
+        assert scope.unverified_prefixes
+    db.scalar.return_value = None
+    db.get.side_effect = [None, None, waiting]
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.all.return_value = []
+    db.scalars.return_value = []
+    scope = LiveAssessment()
+    assert not asyncio.run(live_signals(db, NOW + 310 * SECOND, assessment=scope))
+    assert not scope.unverified_prefixes
+    db.delete.assert_awaited_once_with(waiting)
+
+
+def test_unknown_collector_capability_preserves_alerts_and_explicit_auth_failure() -> None:
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.scalar.return_value = uuid4()
+    incomplete = NoticeObservation(key=COLLECTOR, data={}, observed_at=NOW)
+    opened = NOW - 120 * SECOND
+    handoff = NoticeObservation(
+        key=HANDOFF,
+        data={
+            "phase": "checking",
+            "opened": opened.isoformat(),
+            "identity": True,
+            "scope": [[str(uuid4()), 3]],
+            "event": "checking",
+        },
+        observed_at=opened,
+    )
+    db.get.side_effect = [incomplete, handoff, None]
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.first.return_value = ("UNREADABLE", NOW)
+    scope = LiveAssessment()
+    (alert,) = asyncio.run(live_signals(db, NOW, assessment=scope))
+    assert "recording:" in scope.unverified_prefixes
+    assert alert.key == VERIFY
+    assert alert.reason == "AUTH_INVALID"
+    assert handoff.data["invalid_at"] == NOW.isoformat()
+    db.get.side_effect = [None, handoff, db.add.call_args.args[0]]
+    db.execute.return_value.first.return_value = ("VALID", NOW + SECOND)
+    assert not asyncio.run(live_signals(db, NOW + 2 * SECOND, assessment=scope))
+    assert "auth:" in scope.unverified_prefixes
+    assert handoff.data["phase"] == "checking"
+    assert handoff.data["valid_after"] == (NOW + SECOND).isoformat()

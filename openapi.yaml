@@ -10510,11 +10510,27 @@ components:
         reason: {type: string}
         start_ms: {type: integer, minimum: 0}
         end_ms: {type: [integer, 'null'], minimum: 0}
+    CostSource:
+      type: object
+      additionalProperties: false
+      required: [source, amount]
+      properties:
+        source:
+          type: string
+          enum: [manual_upper_bound, estimated, reported, reconciled]
+          description: 依次为人工上限核账、定价估算、按供应商用量计价、其他对账调整。
+        amount:
+          type: string
+          pattern: '^-?[0-9]+([.][0-9]{1,8})?$'
     TaskCall:
       type: object
       additionalProperties: false
       required: [id, run_id, attempt_no, created_at, provider, model_id, service, tool, state, amount, currency, estimated, input_tokens, output_tokens, audio_seconds, pages, model_version]
       properties:
+        cost_sources:
+          type: array
+          description: 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。
+          items: {$ref: '#/components/schemas/CostSource'}
         request_profile: {type: [string, 'null']}
         thinking: {type: [boolean, 'null']}
         cache_hit_input_tokens: {type: [integer, 'null']}
@@ -10650,6 +10666,10 @@ components:
       additionalProperties: false
       required: [currency, amount, estimated, pending, unknown]
       properties:
+        cost_sources:
+          type: array
+          description: 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。
+          items: {$ref: '#/components/schemas/CostSource'}
         tokens: {type: [integer, 'null'], description: 已记录的输入与输出 Token 合计}
         audio_seconds: {type: [string, 'null'], description: 已记录的音频秒数}
         currency:
@@ -11581,6 +11601,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        reservation_id:
+          type: [string, 'null']
+          format: uuid
+          description: 费用异常对应的可核实预留。object_id 仍可提供任务上下文，旧记录可能缺少预留标识。
         id: {type: string, format: uuid}
         severity: {type: string, enum: [warning, critical, info]}
         title: {type: string}
@@ -12724,6 +12748,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        cost_sources:
+          type: array
+          description: 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。
+          items: {$ref: '#/components/schemas/CostSource'}
         code: {type: string}
         model: {type: string}
         calls: {type: integer}
@@ -12910,6 +12938,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        cost_sources:
+          type: array
+          description: 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。
+          items: {$ref: '#/components/schemas/CostSource'}
         tokens: {type: [integer, 'null'], description: 输入与输出之和，不重复累加缓存}
         audio_seconds: {type: [string, 'null'], description: 供应商报告的音频秒数}
         reservation_id:

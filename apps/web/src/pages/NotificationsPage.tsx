@@ -56,16 +56,14 @@ function isEditorial(item: Notice) {
   return item.target === "live" && item.reason.startsWith("EDITORIAL_");
 }
 
-function sourceId(item: Notice) {
-  return item.object_id && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(item.object_id)
-    ? item.object_id
-    : null;
+function validId(id?: string | null) {
+  return id && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id) ? id : null;
 }
 
 function NoticeSource({ item }: { item: Notice }) {
   const { setPanel } = usePlatformAuthPanel();
   // 只按契约内的对象和固定路由构造入口。标题、正文和解除依据一律作为纯文本。
-  const id = sourceId(item);
+  const id = validId(item.object_id);
   const linkClass =
     "inline-flex min-h-8 items-center gap-1 text-xs font-medium text-accent hover:underline";
   const icon = <ArrowUpRight aria-hidden className="size-3.5" />;
@@ -86,12 +84,16 @@ function NoticeSource({ item }: { item: Notice }) {
           直播监控 {icon}
         </Link>
       );
-    case "billing":
+    case "billing": {
+      const reservation = validId(item.reservation_id);
+      const lookup = reservation ? "reservation=" + reservation : id ? "task=" + id : null;
+      if (!lookup) return <span className="text-xs text-muted">没有可定位的预留或任务编号</span>;
       return (
-        <Link className={linkClass} to={id ? `/settings/billing?task=${id}` : "/settings/billing"}>
-          用量与费用 {icon}
+        <Link className={linkClass} to={"/settings/billing?" + lookup}>
+          {reservation ? "查看该笔预留" : "用量与费用"} {icon}
         </Link>
       );
+    }
     case "live":
     case "task": {
       if (!id) return <span className="text-xs text-muted">来源已删除或无权查看</span>;
@@ -114,7 +116,8 @@ function NoticeSource({ item }: { item: Notice }) {
           </Link>
         );
       }
-      const recording = item.reason.startsWith("RECORDING_");
+      const recording =
+        item.reason.startsWith("RECORDING_") || item.reason === "PIPELINE_AUDIO_INPUT_FAILED";
       return (
         <Link
           className={linkClass}
@@ -258,7 +261,7 @@ function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
     },
   });
   const resolved = !!item.resolved_at;
-  const showIssues = isEditorial(item) && !!sourceId(item) && !resolved && !listError;
+  const showIssues = isEditorial(item) && !!validId(item.object_id) && !resolved && !listError;
   const source = item.platform === "bilibili" ? "B 站" : item.platform === "douyin" ? "抖音" : null;
   return (
     <article className="grid min-w-0 items-center gap-x-5 gap-y-2 px-4 py-4 @3xl:grid-cols-[minmax(0,1fr)_auto]">

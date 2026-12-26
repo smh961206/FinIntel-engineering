@@ -113,7 +113,7 @@ function TaskAdvice({ task, error }: { task: Task; error: string | null }) {
   const session = visibleSession(task);
   const path =
     destination === "用量与费用"
-      ? "/settings/billing"
+      ? `/settings/billing?task=${task.id}`
       : destination === "外部服务"
         ? "/settings/providers"
         : destination === "提示词工程"

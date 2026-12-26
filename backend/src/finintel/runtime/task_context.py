@@ -29,7 +29,14 @@ from finintel.db.models import (
 )
 from finintel.history import visible
 from finintel.live_health import WINDOW_SIZE
-from finintel.runtime.ledger_usage import ledger_audio_seconds, ledger_tokens
+from finintel.runtime.ledger_usage import (
+    cost_columns,
+    cost_sources,
+    ledger_audio_seconds,
+    ledger_source,
+    ledger_tokens,
+    reservation_runs,
+)
 from finintel.runtime.models import (
     TaskBill,
     TaskContext,
@@ -844,11 +851,10 @@ def task_charge_entries(ids: list[UUID]) -> Subquery:
             UsageLedger.budget_amount.label("amount"),
             ledger_tokens().label("tokens"),
             ledger_audio_seconds().label("audio_seconds"),
-            (UsageLedger.quality == "estimated").label("estimated"),
+            ledger_source().label("cost_source"),
         )
-        .select_from(TaskAttempt)
-        .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
-        .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+        .select_from(reservation_runs())
+        .join(TaskAttempt, AgentRun.task_attempt_id == TaskAttempt.id)
         .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
         .join(ProviderConfig, registered_provider_join())
         .outerjoin(
@@ -877,7 +883,7 @@ async def read_task_bills(db: AsyncSession, tasks: list[Task]) -> dict[UUID, lis
             func.sum(charges.amount).label("amount"),
             func.sum(charges.tokens).label("tokens"),
             func.sum(charges.audio_seconds).label("audio_seconds"),
-            func.bool_or(charges.estimated).label("estimated"),
+            *cost_columns(charges.amount, charges.cost_source),
             func.bool_or(charges.state == "submitted").label("pending"),
             func.bool_or(charges.state == "unknown").label("unknown"),
         )
@@ -892,7 +898,8 @@ async def read_task_bills(db: AsyncSession, tasks: list[Task]) -> dict[UUID, lis
                 tokens=row.tokens,
                 audio_seconds=row.audio_seconds,
                 amount=format(row.amount, "f") if row.amount is not None else None,
-                estimated=bool(row.estimated),
+                cost_sources=cost_sources(row._mapping),
+                estimated=row.cost_manual_upper_bound is not None or row.cost_estimated is not None,
                 pending=row.pending,
                 unknown=row.unknown,
             )

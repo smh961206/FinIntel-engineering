@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import batched
@@ -38,6 +39,7 @@ class Signal:
     object_id: UUID | None = None
     platform: str | None = None
     evidence: str = ""
+    continuous: bool = False  # 同一中断延续，换代或兼容旧观察不构成新的发生次数。
 
     def __post_init__(self) -> None:
         if (
@@ -90,11 +92,11 @@ async def mark_inspection_failed(db: AsyncSession, observed_at: datetime) -> Non
 
 
 async def _watermarks(
-    db: AsyncSession, observed_at: datetime, prefix: str | None
+    db: AsyncSession, observed_at: datetime, prefix: str | None, *, partial: bool
 ) -> tuple[str, ...] | None:
     """锁定水位。较晚抵达的全局快照仍可更新其他范围，不覆盖已处理的局部快照。"""
     row = await _locked_heartbeat(db)
-    checked = row.value.get("checked_at")
+    checked = row.value.get("partial_at") or row.value.get("checked_at")
     if checked and datetime.fromisoformat(checked) >= observed_at:
         return None
     scopes = {
@@ -111,15 +113,21 @@ async def _watermarks(
         }
     else:
         failed = row.value.get("failed_at")
-        row.value = {
-            "checked_at": observed_at.isoformat(),
-            "scopes": newer,
-            **(
-                {"failed_at": failed}
-                if failed and datetime.fromisoformat(failed) > observed_at
-                else {}
-            ),
-        }
+        later_failure = bool(failed and datetime.fromisoformat(failed) > observed_at)
+        if partial:
+            # 仅部分来源可核验时保留最近完整巡检时间，独立水位防止旧快照回写。
+            row.value = {
+                **row.value,
+                "partial_at": observed_at.isoformat(),
+                "failed_at": failed if later_failure else observed_at.isoformat(),
+                "scopes": newer,
+            }
+        else:
+            row.value = {
+                "checked_at": observed_at.isoformat(),
+                "scopes": newer,
+                **({"failed_at": failed} if later_failure else {}),
+            }
     row.updated_at = func.clock_timestamp()
     return tuple(newer)
 
@@ -130,15 +138,17 @@ async def sync_notices(
     observed_at: datetime,
     *,
     prefix: str | None = None,
+    unverified_prefixes: tuple[str, ...] = (),
+    resolutions: Mapping[str, str] | None = None,
 ) -> None:
-    """同步完整快照。局部范围不推进整体核验时间。读取失败或不完整时调用方不得提交。"""
+    """缺失证据的范围不能推断恢复。局部或不完整巡检都不推进整体核验时间。"""
     if observed_at.utcoffset() is None:
         raise ValueError("巡检时间必须包含时区")
     observed_at = observed_at.astimezone(UTC)
     if prefix is not None and (not prefix or len(prefix) > 128 or _UNSAFE.search(prefix)):
         raise ValueError("巡检范围无效")
     scope = prefix or ""
-    skip = await _watermarks(db, observed_at, prefix)
+    skip = await _watermarks(db, observed_at, prefix, partial=bool(unverified_prefixes))
     if skip is None:
         return
 
@@ -159,8 +169,11 @@ async def sync_notices(
     groups: dict[str, dict[str, Signal]] = {}
     for signal in signals:
         if signal.key.startswith(scope) and not signal.key.startswith(skip):
+            group = groups.setdefault(signal.key, {})
+            if signal.continuous and signal.key in current:
+                continue
             digest = hashlib.sha256(signal.evidence.encode()).hexdigest()
-            groups.setdefault(signal.key, {}).setdefault(digest, signal)
+            group.setdefault(digest, signal)
 
     # 先完成所有业务行锁、去重和更新，再按提交顺序写 SSE。证据和原始键不进入事件。
     changed: list[tuple[Notification, bool]] = []
@@ -205,8 +218,10 @@ async def sync_notices(
         novel.update((uid, digest) for uid, digest in inserted)
     for key, item in current.items():
         if key not in groups:
+            if key.startswith(unverified_prefixes):
+                continue
             item.resolved_at = observed_at
-            item.resolution = "最新核验中已不再满足此项提醒条件。"
+            item.resolution = (resolutions or {}).get(key, "最新核验中已不再满足此项提醒条件。")
         else:
             fresh = [s for digest, s in groups[key].items() if (item.id, digest) in novel]
             if not fresh:

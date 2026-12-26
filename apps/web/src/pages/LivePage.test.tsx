@@ -61,6 +61,36 @@ const timeline: ApiSchemas["Timeline"] = {
 const directory = "*/api/v1/live-sessions";
 const content = "*/api/v1/contents/" + session.content_id;
 const detail = http.get(directory + "/" + session.id, () => HttpResponse.json(session));
+
+it("直播会话重新读取被拒绝后清除标题、诊断对话框与操作", async () => {
+  let denied = false;
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      denied
+        ? HttpResponse.json({}, { status: 403 })
+        : HttpResponse.json({ ...session, title: "受限直播标题", recording_state: "NOT_RECORDED" }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "录制诊断" }, { timeout: 5000 }));
+  await screen.findByRole("dialog", { name: "录制诊断" });
+  expect(screen.getAllByText("受限直播标题").length).toBeGreaterThan(0);
+  denied = true;
+  const source = BrowserEventSource.instances.at(-1);
+  if (!source) throw new Error("没有事件连接");
+  act(() => {
+    source.dispatchEvent(
+      new MessageEvent("stream.reset", { data: JSON.stringify({ reason: "cursor_expired" }) }),
+    );
+  });
+  await screen.findByText("无权查看该直播会话。", {}, { timeout: 5000 });
+  expect(screen.queryByText("受限直播标题")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "录制诊断" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "AI 处理进度" })).toBeNull();
+});
+
 const missing = () =>
   HttpResponse.json(
     {

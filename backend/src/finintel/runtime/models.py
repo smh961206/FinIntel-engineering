@@ -221,6 +221,16 @@ class TaskResultDetail(BaseModel):
     sections: list[TaskResultSection] | None = None
 
 
+type CostKind = Literal["manual_upper_bound", "estimated", "reported", "reconciled"]
+
+
+class CostSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: CostKind
+    amount: str = Field(pattern=r"^-?[0-9]+(\.[0-9]{1,8})?$")
+
+
 class TaskBill(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -228,6 +238,7 @@ class TaskBill(BaseModel):
     audio_seconds: Decimal | None = None
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     amount: str | None = Field(pattern=r"^-?[0-9]+(\.[0-9]{1,8})?$")
+    cost_sources: list[CostSource] = Field(default_factory=list)
     estimated: bool
     pending: bool
     unknown: bool

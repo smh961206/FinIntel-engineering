@@ -4,8 +4,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from finintel.runtime.models import CostSource
 from finintel.runtime.states import TaskState
 
 type TraceSection = Literal["calls", "relations", "versions", "timeline"]
@@ -84,6 +85,7 @@ class TaskCall(BaseModel):
     state: Literal["submitted", "unknown", "settled"]
     amount: str | None
     currency: str
+    cost_sources: list[CostSource] = Field(default_factory=list)
     estimated: bool
     input_tokens: int | None
     output_tokens: int | None

@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import yaml
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, or_, select, tuple_
+from sqlalchemy import case, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,9 +66,17 @@ from finintel.db.models import (
 )
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
+from finintel.history import visible
 from finintel.runtime.api import Dependency
-from finintel.runtime.ledger_usage import ledger_audio_seconds, ledger_tokens
-from finintel.runtime.models import Ack, BudgetDTO
+from finintel.runtime.ledger_usage import (
+    COST_KINDS,
+    cost_columns,
+    cost_sources,
+    ledger_audio_seconds,
+    ledger_tokens,
+    reservation_runs,
+)
+from finintel.runtime.models import Ack, BudgetDTO, CostSource
 from finintel.runtime.service import TASK_KIND_LABELS, TASK_KIND_SEARCH_ALIASES
 from finintel.runtime.snapshot import SnapshotService
 from finintel.search import contains, search_terms
@@ -91,6 +99,7 @@ class ServiceRegistration(BaseModel):
 
 
 class ServiceUsage(BaseModel):
+    cost_sources: list[CostSource] = Field(default_factory=list)
     reservation_id: UUID
     provider: str
     model_id: str
@@ -115,6 +124,7 @@ class ServiceCatalogEntry(ServiceDefinition):
 
 
 class SceneSpend(BaseModel):
+    cost_sources: list[CostSource] = Field(default_factory=list)
     code: str
     model: str
     calls: int
@@ -136,10 +146,10 @@ async def scene_spend(db: AsyncSession) -> list[SceneSpend]:
             func.sum(ledger_audio_seconds()).label("audio_seconds"),
             func.sum(UsageLedger.budget_amount).label("amount"),
             UsageLedger.budget_currency.label("currency"),
+            *cost_columns(),
         )
-        .select_from(UsageLedger)
-        .join(UsageReservation, UsageReservation.id == UsageLedger.reservation_id)
-        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+        .select_from(reservation_runs())
+        .join(UsageLedger, UsageReservation.id == UsageLedger.reservation_id)
         .where(
             usage["real_supplier_spend"].as_boolean().is_(True),
             AgentRun.agent_kind.like("PT-%") | (AgentRun.agent_kind == "asr"),
@@ -149,7 +159,10 @@ async def scene_spend(db: AsyncSession) -> list[SceneSpend]:
         .group_by(AgentRun.agent_kind, model, UsageLedger.budget_currency)
         .order_by(AgentRun.agent_kind, model)
     )
-    return [SceneSpend.model_validate(row) for row in rows.mappings()]
+    return [
+        SceneSpend.model_validate({**row, "cost_sources": cost_sources(row)})
+        for row in rows.mappings()
+    ]
 
 
 class ExternalServicesState(BaseModel):
@@ -285,6 +298,7 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         select(
             UsageLedger.reservation_id,
             func.sum(UsageLedger.budget_amount).label("actual_amount"),
+            *cost_columns(),
             func.sum(ledger_tokens()).label("tokens"),
             func.sum(ledger_audio_seconds()).label("audio_seconds"),
         )
@@ -292,30 +306,35 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         .group_by(UsageLedger.reservation_id)
         .subquery()
     )
+    # 隐藏业务详情后仍可按原编号对账，但不能通过账单重新暴露标题或不可用的链接。
+    can_open = visible("task", Task.id)
+    can_show = can_open & visible("live", LiveSession.id)
+    title = case(
+        (can_show, func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title))
+    )
+    creator = case((can_show, Creator.name))
     query = (
         select(
             UsageReservation.id.label("reservation_id"),
             ProviderConfig.provider,
             ProviderConfig.model_id,
-            Task.id.label("task_id"),
+            case((can_open, Task.id)).label("task_id"),
             Task.kind.label("task_kind"),
             task_stage_expr().label("task_stage"),
-            func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title).label(
-                "content_title"
-            ),
-            Creator.name.label("creator_name"),
+            title.label("content_title"),
+            creator.label("creator_name"),
             UsageReservation.state,
             UsageReservation.estimated_amount,
             billed.c.actual_amount,
+            *(billed.c["cost_" + kind] for kind in COST_KINDS),
             billed.c.tokens,
             billed.c.audio_seconds,
             BudgetPeriod.currency,
             UsageReservation.created_at,
         )
-        .select_from(UsageReservation)
+        .select_from(reservation_runs())
         .outerjoin(billed, billed.c.reservation_id == UsageReservation.id)
         .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
-        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
         .join(ProviderConfig, registered_provider_join())
         .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
         .outerjoin(Task, Task.id == TaskAttempt.task_id)
@@ -364,11 +383,8 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         options = [
             contains(ProviderConfig.provider, term),
             contains(ProviderConfig.model_id, term),
-            contains(Creator.name, term),
-            contains(
-                func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title),
-                term,
-            ),
+            contains(creator, term),
+            contains(title, term),
             contains(Task.kind, term),
             ProviderConfig.provider.in_([k for k, v in providers.items() if term in v]),
         ]
@@ -390,7 +406,10 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         .mappings()
         .all()
     )
-    items = [ServiceUsage.model_validate(row) for row in rows[: filters.limit]]
+    items = [
+        ServiceUsage.model_validate({**row, "cost_sources": cost_sources(row)})
+        for row in rows[: filters.limit]
+    ]
     following = None
     if len(rows) > filters.limit:
         last = items[-1]

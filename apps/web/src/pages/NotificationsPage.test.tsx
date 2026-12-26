@@ -362,6 +362,7 @@ it("来源只使用允许的路由和 UUID，账单按任务定位，无效目�
   const task = taskFixture.id;
   const rows = [
     { ...item, target: "billing", object_id: task },
+    { ...item, target: "billing", reservation_id: "../tasks", object_id: null },
     { ...item, target: "task", object_id: task },
     { ...item, target: "task", object_id: "https://example.invalid/private" },
     { ...item, target: "live", object_id: task, reason: "RECORDING_STALLED" },
@@ -380,6 +381,7 @@ it("来源只使用允许的路由和 UUID，账单按任务定位，无效目�
   open();
   const list = within(await screen.findByRole("region", { name: "站内通知" }));
   expect(await list.findByText("来源已删除或无权查看")).toBeVisible();
+  expect(list.getByText("没有可定位的预留或任务编号")).toBeVisible();
   for (const [label, path] of [
     ["任务详情", "/tasks/" + task],
     ["录制诊断", "/live/" + task],
@@ -390,6 +392,143 @@ it("来源只使用允许的路由和 UUID，账单按任务定位，无效目�
   expect(list.getAllByRole("link")).toHaveLength(5);
   await user.click(list.getByRole("link", { name: "用量与费用" }));
   await waitFor(() => expect(q).toBe(task), { timeout: 5000 });
+  expect(screen.getByText(/已按任务编号筛选/)).toBeVisible();
+});
+
+it("同一任务的多笔预留逐笔定位，任务不可见时仍能按预留核账", async () => {
+  const reservations = [id, id.slice(0, -1) + "2", id.slice(0, -1) + "3"];
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get(api, () =>
+      page(
+        reservations.map((reservation, i) => ({
+          ...item,
+          id: reservation,
+          reason: "BILLING_UNKNOWN",
+          target: "billing",
+          object_id: i === 2 ? null : taskFixture.id,
+          reservation_id: reservation,
+        })),
+      ),
+    ),
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+    }),
+  );
+  open();
+  const links = await screen.findAllByRole("link", { name: "查看该笔预留" });
+  expect(links.map((link) => link.getAttribute("href"))).toEqual(
+    reservations.map((reservation) => "/settings/billing?reservation=" + reservation),
+  );
+  const user = userEvent.setup();
+  const second = links[1];
+  if (!second) throw new Error("缺少第二笔预留入口");
+  await user.click(second);
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe(reservations[1]));
+  expect(screen.getByText(/已按预留编号定位/)).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("结算状态"), "unknown");
+  await waitFor(() => expect(requests.at(-1)?.get("state")).toBe("unknown"));
+  expect(requests.at(-1)?.has("q")).toBe(false);
+  expect(window.location.search).toBe("");
+});
+
+it("通知列表刷新被拒绝后清除旧内容、来源和操作，重试可恢复", async () => {
+  let denied = false;
+  server.use(http.get(api, () => (denied ? HttpResponse.json({}, { status: 403 }) : page([item]))));
+  open();
+  await screen.findByText(item.title);
+  denied = true;
+  await userEvent.click(screen.getByRole("button", { name: "刷新" }));
+  await screen.findByText("无权查看通知，请确认当前登录状态。");
+  expect(screen.queryByText(item.title)).toBeNull();
+  expect(screen.queryByText(item.body)).toBeNull();
+  expect(screen.queryByRole("button", { name: "标为已读" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "平台授权" })).toBeNull();
+  denied = false;
+  await userEvent.click(screen.getByRole("button", { name: "重试通知列表" }));
+  expect(await screen.findByText(item.title)).toBeVisible();
+});
+
+function reconnect() {
+  const source = BrowserEventSource.instances.at(-1);
+  if (!source) throw new Error("没有事件连接");
+  act(() => {
+    source.onerror?.(new Event("error"));
+    source.onopen?.(new Event("open"));
+  });
+}
+
+it("重连时列表被拒绝，关闭详情，切回原筛选也不展示缓存", async () => {
+  let denied = false;
+  let reads = 0;
+  server.use(
+    http.get(api, () => {
+      reads++;
+      return denied ? HttpResponse.json({}, { status: 403 }) : page([item]);
+    }),
+    http.get(api + "/" + id, () => HttpResponse.json(item)),
+  );
+  open();
+  await screen.findByText(item.title);
+  const filters = within(screen.getByRole("group", { name: "筛选通知" }));
+  await userEvent.click(filters.getByRole("button", { name: "未读" }));
+  await userEvent.click(await screen.findByRole("button", { name: item.title }));
+  await within(await screen.findByRole("dialog")).findByText(item.body);
+  denied = true;
+  reconnect();
+  await screen.findByText("无权查看通知，请确认当前登录状态。");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const before = reads;
+  await userEvent.click(filters.getByRole("button", { name: "全部" }));
+  await waitFor(() => expect(reads).toBeGreaterThan(before));
+  expect(await screen.findByText("无权查看通知，请确认当前登录状态。")).toBeVisible();
+  expect(screen.queryByText(item.title)).toBeNull();
+  expect(screen.queryByRole("button", { name: "标为已读" })).toBeNull();
+});
+
+it("已有通知详情刷新遇到 503 保留上次结果与重试，明确拒绝后隐藏正文", async () => {
+  let status = 200;
+  server.use(
+    http.get(api, () => page([item])),
+    http.get(api + "/" + id, () =>
+      status === 200 ? HttpResponse.json(item) : HttpResponse.json({}, { status }),
+    ),
+  );
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: item.title }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText(item.body);
+  status = 503;
+  reconnect();
+  const retry = await dialog.findByRole("button", { name: "重试通知详情" });
+  expect(dialog.getByText(item.body)).toBeVisible();
+  expect(dialog.getByText("· 上次结果")).toBeVisible();
+  status = 403;
+  await userEvent.click(retry);
+  await dialog.findByText("无权查看通知，请确认当前登录状态。");
+  expect(dialog.queryByText(item.body)).toBeNull();
+});
+
+it("通知列表刷新收到 401 时回到登录页，不保留历史正文与操作", async () => {
+  let expired = false;
+  server.use(
+    http.get("*/api/v1/session", () =>
+      HttpResponse.json({
+        ...sessionFixture,
+        authenticated: !expired,
+        password_required: expired,
+      }),
+    ),
+    http.get(api, () => (expired ? HttpResponse.json({}, { status: 401 }) : page([item]))),
+  );
+  open();
+  await screen.findByText(item.title);
+  expired = true;
+  await userEvent.click(screen.getByRole("button", { name: "刷新" }));
+  await screen.findByRole("button", { name: "进入 FinIntel" });
+  expect(screen.queryByText(item.body)).toBeNull();
+  expect(screen.queryByRole("button", { name: "标为已读" })).toBeNull();
 });
 
 it("未登录时不读取通知，登录后无权读取不展示假空状态", async () => {
@@ -416,6 +555,7 @@ it("未登录时不读取通知，登录后无权读取不展示假空状态", a
 
 it.each([
   ["RECORDING_MISSING", "录制诊断"],
+  ["PIPELINE_AUDIO_INPUT_FAILED", "录制诊断"],
   ["PIPELINE_TASK_MISSING", "AI 处理进度"],
   ["EDITORIAL_SUMMARY", "查看场次正文"],
   ["EDITORIAL_TIMELINE", "查看场次正文"],
@@ -429,7 +569,6 @@ it.each([
     platform_state: "LIVE",
     session_state: "ACTIVE",
     recording_state: "NOT_RECORDED",
-    recording_stop_reason: "NETWORK",
     ai_state: "UNKNOWN",
     started_at: null,
     ended_at: null,
@@ -455,5 +594,12 @@ it.each([
     expect(screen.queryByRole("dialog")).toBeNull();
     return;
   }
-  expect(await screen.findByRole("dialog", { name: label }, { timeout: 5000 })).toBeVisible();
+  const dialog = await screen.findByRole("dialog", { name: label }, { timeout: 5000 });
+  expect(dialog).toBeVisible();
+  if (label === "录制诊断") {
+    expect(dialog).toHaveTextContent("尚未创建录制");
+    expect(dialog).toHaveTextContent("场次检测时间 " + formatBeijingTime(item.created_at));
+    expect(dialog).toHaveTextContent("平台状态 直播中");
+    expect(dialog).not.toHaveTextContent("停录原因");
+  }
 });

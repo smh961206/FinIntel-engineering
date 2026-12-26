@@ -2,12 +2,12 @@
 
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, case, select
+from sqlalchemy import ColumnElement, and_, case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.live_poll import probe_started_after
@@ -16,6 +16,7 @@ from finintel.db.models import (
     LiveSession,
     MonitorCursor,
     NoticeObservation,
+    Notification,
     PlatformAccount,
     PlatformCredential,
     RecordingLease,
@@ -28,9 +29,23 @@ FRESH = timedelta(seconds=75)
 MISSING = timedelta(seconds=60)
 PLATFORMS = {"douyin": "抖音", "bilibili": "B 站"}
 COLLECTOR = "live:collector"
+COLLECTOR_WAIT = "live:collector:expected"
+COLLECTOR_GRACE = timedelta(seconds=90)
 HANDOFF = "live:handoff"
 WATCH = "live:account:"
 VERIFY = "auth:douyin:verify"
+
+
+@dataclass
+class LiveAssessment:
+    """本轮可证明的解除原因和缺少证据的范围。"""
+
+    resolutions: dict[str, str] = field(default_factory=dict)
+    unverified_prefixes: tuple[str, ...] = ()
+
+    def exit_recording(self, session: str, detail: str) -> None:
+        for suffix in ("STALLED", "MISSING", "LEASE"):
+            self.resolutions[f"recording:{session}:RECORDING_{suffix}"] = detail
 
 
 def stamp(value: object) -> datetime | None:
@@ -89,6 +104,74 @@ def verification(status: str, opened: datetime, evidence: str, affected: int) ->
     )
 
 
+def handoff_evidence(
+    data: dict[str, Any],
+    state: str | None,
+    checked: datetime | None,
+    now: datetime,
+    *,
+    monitored: bool,
+) -> dict[str, Any]:
+    """交接过程中明确失效后，记住首次重新核验成功的时间，后续例行复核不移动此边界。"""
+    if state in {"EXPIRED", "UNREADABLE", "REVOKED"} or (state is None and monitored):
+        blocked = checked or stamp(data.get("invalid_at")) or now
+        return {**data, "invalid_at": blocked.isoformat(), "valid_after": None}
+    invalid = stamp(data.get("invalid_at"))
+    if (
+        invalid
+        and state == "VALID"
+        and checked
+        and checked > invalid
+        and not data.get("valid_after")
+    ):
+        return {**data, "valid_after": checked.isoformat()}
+    return data
+
+
+def invalid_auth(
+    platform: str,
+    state: str | None,
+    checked: datetime | None,
+    count: int,
+    handoff: dict[str, Any],
+) -> Signal | None:
+    opened = handoff.get("opened") if platform == "douyin" else None
+    if (
+        state not in {"EXPIRED", "UNREADABLE", "REVOKED"}
+        and not (state is None and count)
+        and not (opened and handoff.get("invalid_at") and not handoff.get("valid_after"))
+    ):
+        return None
+    # 仍是同一次交接。更新原通知，禁止把更明确的失效证据作为已恢复而关闭。
+    return Signal(
+        key=VERIFY if opened else f"auth:{platform}:invalid",
+        reason="AUTH_INVALID",
+        severity="critical",
+        title=f"{PLATFORMS[platform]}授权不可用",
+        body=f"请检查平台授权，已启用监控的账号共 {count} 个。",
+        target="auth",
+        platform=platform,
+        evidence=(f"{opened}:" if opened else "") + f"{state}:{checked}:{count}",
+    )
+
+
+async def inspect_handoff(
+    db: AsyncSession, data: dict[str, Any], now: datetime
+) -> tuple[dict[str, Any], Signal | None]:
+    """交接即时发布和采集器未登记时，只读已有授权状态，不凭此确认房间恢复。"""
+    credential = (
+        await db.execute(
+            select(PlatformCredential.state, PlatformCredential.checked_at).where(
+                PlatformCredential.platform == "douyin", PlatformCredential.revoked_at.is_(None)
+            )
+        )
+    ).first()
+    state, checked = credential if credential else (None, None)
+    scope = data["scope"]
+    updated = handoff_evidence(data, state, checked, now, monitored=bool(scope))
+    return updated, invalid_auth("douyin", state, checked, len(scope), updated)
+
+
 def _auth_signal(
     platform: str,
     accounts: list[Watch],
@@ -105,28 +188,21 @@ def _auth_signal(
         in {"SESSION_VERIFY", "SESSION_PERMISSION_DENIED", "AUTH_BLOCKED"}
     ]
     name = PLATFORMS[platform]
-    invalid = state in {"EXPIRED", "UNREADABLE", "REVOKED"} or (state is None and accounts)
-    if invalid and not (platform == "douyin" and handoff):
-        return Signal(
-            key=f"auth:{platform}:invalid",
-            reason="AUTH_INVALID",
-            severity="critical",
-            title=f"{name}授权不可用",
-            body=f"请检查平台授权，已启用监控的账号共 {len(accounts)} 个。",
-            target="auth",
-            platform=platform,
-            evidence=f"{state}:{checked}:{len(accounts)}",
-        )
+    invalid = invalid_auth(platform, state, checked, len(accounts), handoff)
+    if invalid:
+        return invalid
     if platform == "douyin":
         opened = stamp(handoff.get("opened"))
         if opened is not None:
             phase = handoff["phase"]
+            recovered = stamp(handoff.get("valid_after"))
+            cutoff = max(opened, recovered) if recovered else opened
             # 成功领取和验证层消失都不能代替成功身份复核或下一次有效观测。
             waiting = [
                 w
                 for w in accounts
                 if [str(w.account), w.revision] in handoff["scope"]
-                and not (w.fresh(now) and w.cursor and probe_started_after(w.cursor, opened))
+                and not (w.fresh(now) and w.cursor and probe_started_after(w.cursor, cutoff))
             ]
             verified = state == "VALID" and checked is not None and checked > opened
             if not handoff["identity"] and state == "VALID" and not waiting:
@@ -134,7 +210,11 @@ def _auth_signal(
             if now >= opened + FRESH and phase in {"pending", "claimed"}:
                 phase = "incomplete"
             if phase in {"pending", "claimed"} or not verified or waiting or blocked:
-                return verification(phase, opened, handoff["event"], len(blocked))
+                event = handoff["event"]
+                if recovered:
+                    phase = "checking"
+                    event = f"recheck:{recovered.isoformat()}"
+                return verification(phase, opened, event, len(blocked))
         for w in blocked:
             if w.info.get("diagnostic") == "SESSION_VERIFY":
                 return verification(
@@ -253,6 +333,29 @@ def monitor_signals(
     return result
 
 
+def _reset_recording(memory: dict[str, Any]) -> None:
+    for key in ("session", "missing_since", "reported", "stalled_since"):
+        memory.pop(key, None)
+
+
+def _received_after(run: RecordingRun, cutoff: datetime | None, now: datetime) -> bool:
+    """只信本次运行时间范围内的收件，同一时刻或乱序到达的旧首包不能解除停滞。"""
+    return any(
+        received is not None
+        and run.started_at <= received <= now
+        and (not run.ended_at or received <= run.ended_at)
+        and (not cutoff or received > cutoff)
+        for received in (
+            stamp(run.process_info.get(k))
+            for k in (
+                "input_first_media_at",
+                "input_last_media_at",
+                "stream_first_media_after_reconnect_at",
+            )
+        )
+    )
+
+
 def recording_signals(
     w: Watch,
     live: LiveSession,
@@ -261,13 +364,17 @@ def recording_signals(
     stalled: bool,
     memory: dict[str, Any],
     now: datetime,
+    *,
+    assessment: LiveAssessment | None = None,
 ) -> list[Signal]:
-    """同场换线、换运行不重置等待。手停、疑似下播和未确认的 EOF 均不推断漏录。"""
+    """停滞属于同一场中断，租约属于当前运行，二者不能互相代替。"""
     result = []
+    evidence = assessment or LiveAssessment()
+    session = str(live.id)
 
-    def alert(reason: str, title: str, body: str, evidence: str) -> Signal:
+    def alert(reason: str, title: str, body: str, source: str) -> Signal:
         return Signal(
-            key=f"recording:{live.id}:{reason}",
+            key=f"recording:{session}:{reason}",
             reason=reason,
             severity="critical",
             title=f"{w.name} · {title}",
@@ -275,33 +382,37 @@ def recording_signals(
             target="live",
             object_id=live.id,
             platform=w.platform,
-            evidence=evidence,
+            evidence=source,
+            continuous=reason == "RECORDING_STALLED",
         )
 
+    if memory.get("session") != session or memory.get("revision", w.revision) != w.revision:
+        if old := memory.get("session"):
+            evidence.exit_recording(old, "直播场次或监控绑定已变更，原范围结束。")
+        _reset_recording(memory)
+    memory.update(session=session, revision=w.revision)
+    memory.setdefault("stalled_since", None)
     info = run.process_info if run else {}
-    previous = stamp(memory.pop("missing_since", None))
-    reported = memory.pop("reported", False)
-    if memory.get("session") != str(live.id):
-        previous = None
-    memory["session"] = str(live.id)
-    if (
-        live.state != "ACTIVE"
-        or live.ended_at
-        or info.get("manual_stop")
-        or info.get("stop_reason") == "MANUAL"
-    ):
+    manual = info.get("manual_stop") or info.get("stop_reason") == "MANUAL"
+    if live.ended_at or live.state in {"CLOSED", "INTERRUPTED"} or manual:
+        evidence.exit_recording(
+            session, "已手动停止本场录制。" if manual else "直播已结束或退出监控。"
+        )
+        _reset_recording(memory)
         return []
-    if run and run.ended_at is None:
-        if run.state in {"STOPPING", "FINALIZING"}:
-            return []
-        if not (
+    active = live.state == "ACTIVE"
+    ongoing = bool(run and not run.ended_at and run.state not in {"STOPPING", "FINALIZING"})
+    lease_lost = False
+    if active and run and ongoing:
+        lease_lost = not (
             lease
             and lease.account_id == w.account
             and lease.session_id == live.id
             and lease.owner_id == str(run.id)
             and lease.fence == run.fence
             and lease.expires_at > now
-        ):
+        )
+        if lease_lost:
             result.append(
                 alert(
                     "RECORDING_LEASE",
@@ -310,35 +421,45 @@ def recording_signals(
                     str(run.id),
                 )
             )
-        if stalled:
+        if stalled and not stamp(memory.get("stalled_since")):
+            # SQL _input_stalled 已验证时间及运行。持久化起点，不以新运行的编号重复计次。
+            memory["stalled_since"] = (stamp(info.get("media_stall_at")) or now).isoformat()
+
+    interrupted = stamp(memory.get("stalled_since"))
+    if interrupted:
+        if (
+            not run
+            or stalled
+            or lease_lost
+            or (run.session_id and run.session_id != live.id)
+            or not _received_after(run, interrupted, now)
+        ):
             result.append(
                 alert(
                     "RECORDING_STALLED",
                     "媒体输入停滞",
                     "录制器未收到新媒体，请查看接收进度。",
-                    str(info.get("media_stall_at")),
+                    interrupted.isoformat(),
                 )
             )
-        received = any(
-            received_at is not None and run.started_at <= received_at <= now
-            for received_at in (
-                stamp(info.get(k))
-                for k in (
-                    "input_first_media_at",
-                    "input_last_media_at",
-                    "stream_first_media_after_reconnect_at",
-                )
-            )
-        )
-        if stalled or received:
             return result
+        evidence.resolutions[f"recording:{session}:RECORDING_STALLED"] = "同场已收到新的媒体。"
+        _reset_recording(memory)
+        memory.update(session=session, stalled_since=None)
+    previous = stamp(memory.pop("missing_since", None))
+    reported = memory.pop("reported", False)
+    if not active or (run and not run.ended_at and not ongoing):
+        return result
+    if run and ongoing and _received_after(run, None, now):
+        evidence.resolutions[f"recording:{session}:RECORDING_MISSING"] = "同场已收到新的媒体。"
+        return result
     cursor = w.cursor
     confirmed = bool(
         live.platform_state == "LIVE"
         and cursor
         and w.fresh(now)
         and cursor.state == "LIVE"
-        and w.info.get("session_id") == str(live.id)
+        and w.info.get("session_id") == session
         and w.info.get("provider_room_id") == live.external_session_key
     )
     if not confirmed:
@@ -379,7 +500,11 @@ def _label(name: str, account: UUID) -> str:
 
 
 async def _recordings(
-    db: AsyncSession, accounts: dict[UUID, Watch], memory: dict[UUID, dict[str, Any]], now: datetime
+    db: AsyncSession,
+    accounts: dict[UUID, Watch],
+    memory: dict[UUID, dict[str, Any]],
+    now: datetime,
+    assessment: LiveAssessment,
 ) -> list[Signal]:
     latest = (
         select(RecordingRun.id)
@@ -403,7 +528,7 @@ async def _recordings(
                 else_=PlatformAccount.room_id,
             ),
             LiveSession.ended_at.is_(None),
-            LiveSession.state == "ACTIVE",
+            LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
         )
     )
     result = []
@@ -419,38 +544,79 @@ async def _recordings(
                 bool(stalled),
                 memory[live.account_id],
                 now,
+                assessment=assessment,
             )
         )
     for key in accounts.keys() - active:
-        memory[key].pop("session", None)
-        memory[key].pop("missing_since", None)
+        if session := memory[key].get("session"):
+            assessment.exit_recording(session, "直播已结束或原房间不再监控。")
+        _reset_recording(memory[key])
     return result
 
 
-async def live_signals(db: AsyncSession, now: datetime) -> list[Signal]:
-    """只消费采集器登记的能力；Scheduler 自己的运行模式不代表是否要开录。"""
-    collector = await db.get(NoticeObservation, COLLECTOR)
-    if not collector:
-        if await db.scalar(
-            select(NoticeObservation.key)
-            .where((NoticeObservation.key == HANDOFF) | NoticeObservation.key.startswith(WATCH))
-            .limit(1)
-        ):
-            raise RuntimeError("采集器登记缺失")
+def _enabled_accounts() -> tuple[ColumnElement[bool], ...]:
+    return (
+        PlatformAccount.live_enabled.is_(True),
+        PlatformAccount.archived_at.is_(None),
+        Creator.active.is_(True),
+        Creator.archived_at.is_(None),
+    )
+
+
+async def _collector_wait(
+    db: AsyncSession, now: datetime, expected: bool, assessment: LiveAssessment
+) -> list[Signal]:
+    """保留第一次应登记的时间。Scheduler 换代不能无限重置启动宽限。"""
+    waiting = await db.get(NoticeObservation, COLLECTOR_WAIT)
+    if not expected:
+        if waiting:
+            await db.delete(waiting)
         return []
-    result = []
-    if now - collector.observed_at > timedelta(seconds=90):
-        result.append(
-            Signal(
-                key="monitor:collector",
-                reason="MONITOR_STALE",
-                severity="critical",
-                title="采集器业务状态未更新",
-                body="超过 90 秒未收到运行状态，请检查采集器和监控进度。",
-                target="monitors",
-                evidence=collector.observed_at.isoformat(),
-            )
+    assessment.unverified_prefixes = ("recording:", "monitor:", "auth:")
+    if not waiting:
+        db.add(NoticeObservation(key=COLLECTOR_WAIT, data={}, observed_at=now))
+        return []
+    if now - waiting.observed_at <= COLLECTOR_GRACE:
+        return []
+    return [
+        Signal(
+            key="monitor:collector",
+            reason="MONITOR_STALE",
+            severity="critical",
+            title="采集器尚未登记",
+            body="直播监控已启用，超过 90 秒仍未收到采集器的运行状态，请检查采集服务。",
+            target="monitors",
+            evidence=waiting.observed_at.isoformat(),
         )
+    ]
+
+
+async def live_signals(
+    db: AsyncSession, now: datetime, *, assessment: LiveAssessment | None = None
+) -> list[Signal]:
+    """只消费采集器登记的能力；Scheduler 自己的运行模式不代表是否要开录。"""
+    evidence = assessment or LiveAssessment()
+    collector = await db.get(NoticeObservation, COLLECTOR)
+    if collector and not isinstance(collector.data.get("automatic"), bool):
+        # 仅显式 False 表示只监控，缺失能力字段不能作为关闭录制提醒的依据。
+        collector = None
+    handoff = await db.get(NoticeObservation, HANDOFF)
+    active_handoff = handoff if handoff and handoff.data.get("phase") != "resolved" else None
+    if not collector:
+        enabled = await db.scalar(
+            select(PlatformAccount.id)
+            .join(Creator, Creator.id == PlatformAccount.creator_id)
+            .where(*_enabled_accounts())
+            .limit(1)
+        )
+        if enabled or active_handoff:
+            incomplete = await _collector_wait(db, now, True, evidence)
+            if active_handoff:
+                active_handoff.data, invalid = await inspect_handoff(db, active_handoff.data, now)
+                if invalid:
+                    incomplete.append(invalid)
+            return incomplete
+    result = await _collector_wait(db, now, False, evidence)
     records = await db.execute(
         select(
             PlatformCredential.platform, PlatformCredential.state, PlatformCredential.checked_at
@@ -479,12 +645,7 @@ async def live_signals(db: AsyncSession, now: datetime) -> list[Signal]:
                 MonitorCursor,
                 and_(MonitorCursor.account_id == PlatformAccount.id, MonitorCursor.kind == "live"),
             )
-            .where(
-                PlatformAccount.live_enabled,
-                PlatformAccount.archived_at.is_(None),
-                Creator.active,
-                Creator.archived_at.is_(None),
-            )
+            .where(*_enabled_accounts())
             .order_by(PlatformAccount.id)
             .limit(128)
         )
@@ -499,13 +660,35 @@ async def live_signals(db: AsyncSession, now: datetime) -> list[Signal]:
             cursor: MonitorCursor | None = raw_cursor
             saved = prior.get(WATCH + str(aid))
             data = dict(saved.data) if saved and saved.data.get("revision") == revision else {}
+            if saved and not data and saved.data.get("session"):
+                evidence.exit_recording(saved.data["session"], "监控绑定已变更，原范围结束。")
             if cursor and cursor.cursor_data.get("revision") != revision:
                 cursor = None
             since = stamp(data.get("since")) or now
             memory[aid] = {"revision": revision, "since": since.isoformat(), **data}
             accounts[aid] = Watch(aid, _label(name, aid), platform, revision, cursor, since)
-        if collector.data.get("automatic") is True:
-            result.extend(await _recordings(db, accounts, memory, now))
+        if collector and collector.data.get("automatic") is True:
+            # ADR-300 只保存 session。升级时接住正在提醒的停滞，避免换代丢掉故障起点。
+            legacy = {
+                data["session"]: data
+                for data in memory.values()
+                if data.get("session") and "stalled_since" not in data
+            }
+            if legacy:
+                for sid, start in await db.execute(
+                    select(Notification.object_id, Notification.created_at).where(
+                        Notification.reason == "RECORDING_STALLED",
+                        Notification.resolved_at.is_(None),
+                        Notification.object_id.in_([UUID(key) for key in legacy]),
+                    )
+                ):
+                    legacy[str(sid)]["stalled_since"] = start.isoformat()
+            result.extend(await _recordings(db, accounts, memory, now, evidence))
+        else:
+            for data in memory.values():
+                if old := data.get("session"):
+                    evidence.exit_recording(old, "自动录制已关闭，原监控范围结束。")
+                _reset_recording(data)
         all_watches.extend(accounts.values())
         for aid, data in memory.items():
             key = WATCH + str(aid)
@@ -519,9 +702,32 @@ async def live_signals(db: AsyncSession, now: datetime) -> list[Signal]:
         if len(rows) < 128:
             break
     for removed in prior.values():
+        if old := removed.data.get("session"):
+            evidence.exit_recording(old, "账号已停用或移出监控范围。")
         await db.delete(removed)
-    handoff = await db.get(NoticeObservation, HANDOFF)
-    active_handoff = handoff if handoff and handoff.data.get("phase") != "resolved" else None
+    if not collector:
+        return []
+    if (all_watches or active_handoff) and now - collector.observed_at > COLLECTOR_GRACE:
+        result.append(
+            Signal(
+                key="monitor:collector",
+                reason="MONITOR_STALE",
+                severity="critical",
+                title="采集器业务状态未更新",
+                body="超过 90 秒未收到运行状态，请检查采集器和监控进度。",
+                target="monitors",
+                evidence=collector.observed_at.isoformat(),
+            )
+        )
+    if active_handoff:
+        state, checked = credentials.get("douyin", (None, None))
+        active_handoff.data = handoff_evidence(
+            active_handoff.data,
+            state,
+            checked,
+            now,
+            monitored=any(w.platform == "douyin" for w in all_watches),
+        )
     alerts = monitor_signals(
         all_watches, credentials, active_handoff.data if active_handoff else {}, now
     )
@@ -529,4 +735,5 @@ async def live_signals(db: AsyncSession, now: datetime) -> list[Signal]:
         # 保留已处理的来源时间，防止 Collector 重试迟到的交接消息。
         active_handoff.data = {"opened": active_handoff.data["opened"], "phase": "resolved"}
         active_handoff.observed_at = now
+        evidence.resolutions[VERIFY] = "授权已复核，原绑定的监控已恢复或退出范围。"
     return result + alerts

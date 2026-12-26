@@ -12,7 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, String, and_, cast, func, or_, select
+from sqlalchemy import select
 
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.models import ProviderCapability
@@ -20,11 +20,11 @@ from finintel.ai.providers import ProviderRegistry
 from finintel.db.models import (
     MediaHold,
     MediaSegment,
-    RecordingLease,
     RecordingRun,
     Task,
 )
 from finintel.live_media import seal_audio
+from finintel.pipeline_observation import observe_audio_read
 from finintel.runtime.service import TaskRuntime, TaskView
 from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import enqueue_asr
@@ -33,6 +33,7 @@ from .audio import decode_spools
 from .audio_boundary import AudioBoundary, measure_boundary, sealed_audio
 from .audio_status import audio_dispatch_confirmed as audio_dispatch_confirmed
 from .diagnostics import _folder
+from .retirement import dispatchable as dispatchable
 from .retirement import lock_retained_run, recording_files_retired
 from .speech import VERSION, divide, pauses, speech_edges, split_points
 
@@ -315,42 +316,6 @@ def _real_audio_start(offset: int, previous_end: int, gap: Fraction | None) -> i
     return max(offset, previous_end)
 
 
-def dispatchable(real_sessions: tuple[UUID, ...] = ()) -> ColumnElement[bool]:
-    """过期运行须先完成异常对账。正常录制时只消费当前租约下已提交的前缀。"""
-    active = (
-        select(RecordingLease.id)
-        .where(
-            RecordingLease.session_id == RecordingRun.session_id,
-            RecordingLease.owner_id == cast(RecordingRun.id, String),
-            RecordingLease.fence == RecordingRun.fence,
-            RecordingLease.expires_at > func.clock_timestamp(),
-        )
-        .correlate(RecordingRun)
-        .exists()
-    )
-    source = (
-        and_(
-            RecordingRun.session_id.in_(real_sessions),
-            RecordingRun.process_info["continuous"].as_boolean().is_(True),
-            RecordingRun.process_info["synthetic"].as_boolean().is_not(True),
-        )
-        if real_sessions
-        else RecordingRun.process_info["synthetic"].as_boolean().is_(True)
-    )
-    terminal = ("INTERRUPTED", "STOPPED") if real_sessions else ("INTERRUPTED", "RECONNECT_WAIT")
-    return and_(
-        source,
-        or_(
-            and_(RecordingRun.state == "RECORDING", RecordingRun.ended_at.is_(None), active),
-            and_(
-                RecordingRun.state.in_(terminal),
-                RecordingRun.ended_at.is_not(None),
-                ~recording_files_retired(),
-            ),
-        ),
-    )
-
-
 async def _mark_unverified(runtime: TaskRuntime, run_id: UUID, skipped: set[int]) -> None:
     async with runtime.database.session_factory.begin() as db:
         current = await lock_retained_run(db, run_id)
@@ -443,11 +408,13 @@ async def dispatch_audio(
     }
 
     folder = root / run.id.hex
-    records = await asyncio.to_thread(_manifest, folder, run, real=real)
+    with observe_audio_read(run):
+        records = await asyncio.to_thread(_manifest, folder, run, real=real)
     if real:
         for prior, retired in previous:
             if not retired and prior.process_info.get("audio_batches"):
-                await asyncio.to_thread(_manifest, root / prior.id.hex, prior, real=True)
+                with observe_audio_read(prior):
+                    await asyncio.to_thread(_manifest, root / prior.id.hex, prior, real=True)
             # ADR-098 保留原有分片和逐字稿，接回后不得复用这些全场序号。
             first += counts.get(prior.id, 0)
     tasks = []
@@ -500,7 +467,8 @@ async def dispatch_audio(
                     previous_clock = None
                 else:
                     # 旧版没有包终点证据。从对应的可信封存片补核验，不猜测时间。
-                    prior_parts = await asyncio.to_thread(_read, folder, index, batch)
+                    with observe_audio_read(run):
+                        prior_parts = await asyncio.to_thread(_read, folder, index, batch)
                     previous_clock = await asyncio.to_thread(_packet_clock, prior_parts)
                     packet_end = previous_clock.end
                 previous_span = (index, batch)
@@ -511,7 +479,8 @@ async def dispatch_audio(
             previous_clock = None
             previous_span = None
             continue
-        parts = await asyncio.to_thread(_read, folder, index, batch)
+        with observe_audio_read(run):
+            parts = await asyncio.to_thread(_read, folder, index, batch)
         clock = None
         span = None
         next_packet_end = None

@@ -174,3 +174,27 @@ def test_summary_wait_reasons(state: str, reason: str) -> None:
     summary_status(view, state, None)
     assert view.summary_state == "WAITING"
     assert view.summary_wait_reason == reason
+
+
+def test_hidden_summary_does_not_change_report_status_or_expose_an_old_task() -> None:
+    session, content, task_id = uuid4(), uuid4(), uuid4()
+    db = AsyncMock()
+    published = MagicMock()
+    published.first.return_value = (str(task_id), False, [])
+    db.execute.side_effect = [[], published]
+    db.scalar.return_value = None
+    with patch(
+        "finintel.timeline.progress._summary_task",
+        AsyncMock(return_value=(task_id, "SUCCESS", None, "detail")),
+    ):
+        view = asyncio.run(read_progress(db, session, content))
+    assert view.summary_state == "READY"
+    assert view.task_id is None
+    dialect: type[Dialect] = postgresql.dialect
+    sql = str(
+        db.scalar.await_args.args[0].compile(
+            dialect=dialect(), compile_kwargs={"literal_binds": True}
+        )
+    )
+    assert "history.deleted.task." in sql
+    assert str(task_id) in sql

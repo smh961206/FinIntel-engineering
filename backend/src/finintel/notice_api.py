@@ -26,6 +26,7 @@ from finintel.history import visible
 from finintel.notice_editorial import DETAIL_LIMIT, PREFIX, EditorialIssue, editorial_detail
 from finintel.notices import HEARTBEAT_KEY, Target, notify_change
 from finintel.runtime.api import Dependency
+from finintel.runtime.ledger_usage import bill_targets
 from finintel.runtime.models import Ack
 
 Filter = Literal["all", "active", "unread", "resolved"]
@@ -44,6 +45,7 @@ class Notification(BaseModel):
     target: Target
     reason: str
     object_id: UUID | None
+    reservation_id: UUID | None = None
     platform: Literal["bilibili", "douyin"] | None
     created_at: AwareDatetime
     last_seen_at: AwareDatetime
@@ -86,8 +88,6 @@ async def _views(db: AsyncSession, rows: Sequence[Row]) -> list[Notification]:
     lookups = {
         "live": select(LiveSession.id).where(visible("live", LiveSession.id)),
         "task": select(Task.id).where(visible("task", Task.id)),
-        # 账单按任务标识筛选。隐藏业务记录不移除已登记费用。
-        "billing": select(Task.id),
         "monitors": select(PlatformAccount.id)
         .join(Creator, Creator.id == PlatformAccount.creator_id)
         .where(
@@ -103,10 +103,33 @@ async def _views(db: AsyncSession, rows: Sequence[Row]) -> list[Notification]:
         if ids:
             found = await db.scalars(query.where(query.selected_columns.id.in_(ids)))
             available.update((target, identifier) for identifier in found)
+    reservations: dict[UUID, UUID] = {}
+    legacy: set[UUID] = set()
+    for row in rows:
+        if row.target != "billing":
+            continue
+        key = row.incident_key or ""
+        if key.startswith("pipeline.billing."):
+            try:
+                reservations[row.id] = UUID(key.removeprefix("pipeline.billing."))
+            except ValueError:
+                continue  # 预留键损坏时禁止回落到整个任务。
+        elif row.object_id:
+            legacy.add(row.object_id)
+    targets = await bill_targets(db, set(reservations.values()), legacy)
+    legacy &= {task for task in targets.values() if task}
     result = []
     for row in rows:
         item = Notification.model_validate(row)
-        if item.object_id and (item.target, item.object_id) not in available:
+        if item.target == "billing":
+            reservation = reservations.get(row.id)
+            if reservation in targets and targets[reservation] == item.object_id:
+                item.reservation_id = reservation
+            elif (row.incident_key or "").startswith(
+                "pipeline.billing."
+            ) or item.object_id not in legacy:
+                item.object_id = None
+        elif item.object_id and (item.target, item.object_id) not in available:
             item.object_id = None
         result.append(item)
     return result

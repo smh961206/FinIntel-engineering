@@ -15,7 +15,15 @@ from finintel.auth.handoff import VerificationStep
 from finintel.db.models import Creator, NoticeObservation, PlatformAccount
 from finintel.db.session import Database
 from finintel.notice_editorial import editorial_signals
-from finintel.notice_live import COLLECTOR, HANDOFF, live_signals, stamp, verification
+from finintel.notice_live import (
+    COLLECTOR,
+    HANDOFF,
+    LiveAssessment,
+    inspect_handoff,
+    live_signals,
+    stamp,
+    verification,
+)
 from finintel.notices import mark_inspection_failed, sync_notices
 
 logger = logging.getLogger(__name__)
@@ -53,10 +61,17 @@ async def inspect_once(database: Database) -> None:
     from finintel.notice_pipeline import pipeline_signals
 
     async with inspection(database) as (db, now):
-        signals = await live_signals(db, now)
+        assessment = LiveAssessment()
+        signals = await live_signals(db, now, assessment=assessment)
         signals.extend(await pipeline_signals(db, now))
         signals.extend(await editorial_signals(db, now))
-        await sync_notices(db, signals, now)
+        await sync_notices(
+            db,
+            signals,
+            now,
+            unverified_prefixes=assessment.unverified_prefixes,
+            resolutions=assessment.resolutions,
+        )
 
 
 async def patrol(database: Database) -> None:
@@ -101,19 +116,22 @@ async def publish_handoff(database: Database, step: VerificationStep) -> None:
             )
             scope = [[str(key), revision] for key, revision in accounts]
         data = {
+            **(saved.data if saved and previous == opened else {}),
             "opened": opened.isoformat(),
             "phase": phase,
             "scope": scope,
             "identity": identity,
             "event": phase,
         }
+        # 异步交接消息可能落后于最新身份结果，不能将明确失效降回「正在复核」。
+        data, alert = await inspect_handoff(db, data, now)
         if not saved:
             db.add(NoticeObservation(key=HANDOFF, data=data, observed_at=now))
         else:
             saved.data = data
             saved.observed_at = now
         await sync_notices(
-            db, [verification(phase, opened, phase, 0)], now, prefix="auth:douyin:verify"
+            db, [alert or verification(phase, opened, phase, 0)], now, prefix="auth:douyin:verify"
         )
 
 

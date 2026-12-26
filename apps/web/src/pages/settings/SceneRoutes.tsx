@@ -1,6 +1,6 @@
 import { Textarea } from "../../components/ui/textarea";
 import { formatUsage } from "../../lib/usage";
-import { formatMoney } from "../../lib/utils";
+import { billAmount } from "../taskBill";
 import { PanelHeading } from "../../components/PanelHeader";
 import { GitCompareArrows, SlidersHorizontal } from "lucide-react";
 import { useId, useState } from "react";
@@ -319,7 +319,7 @@ export function SceneRouteEditor({
       <section aria-label="模型调用统计" className="grid gap-2 sm:grid-cols-2">
         {spend.map((item) => (
           <div
-            key={item.key}
+            key={item.model + "/" + item.currency}
             className="rounded-lg border border-border bg-surface-muted/30 px-3 py-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -330,7 +330,7 @@ export function SceneRouteEditor({
               <span>
                 费用{" "}
                 <span className="font-medium tabular-nums text-ink">
-                  {formatMoney(item.amount, item.currency)}
+                  {billAmount(item.amount, item.currency, false, item.cost_sources)}
                 </span>
               </span>
               <span className="tabular-nums">

@@ -25,6 +25,39 @@ const usageRow: ApiSchemas["ExternalServiceUsage"] = {
   created_at: "2026-12-21T00:00:00Z",
 };
 
+it("账单展示人工上限估算，待对账预留不显示入账金额，隐藏任务不提供跳转", async () => {
+  const items: ApiSchemas["ExternalServiceUsage"][] = [
+    {
+      ...usageRow,
+      actual_amount: "0.01",
+      cost_sources: [{ source: "manual_upper_bound", amount: "0.01" }],
+    },
+    {
+      ...usageRow,
+      reservation_id: "00000000-0000-4000-8000-000000000094",
+      actual_amount: null,
+      estimated_amount: "0.025",
+      state: "unknown",
+      task_id: null,
+      task_kind: null,
+      cost_sources: [],
+    },
+  ];
+  server.use(
+    http.get("*/api/v1/external-services/usage", () =>
+      HttpResponse.json({ items, total_count: items.length, next_cursor: null }),
+    ),
+  );
+  window.history.replaceState({}, "", "/settings/billing");
+  render(<App />);
+  const records = within(await screen.findByRole("table", { name: "调用记录" }, { timeout: 5000 }));
+  expect(records.getByText("¥0.01 · 人工按上限核账（估算）")).toBeVisible();
+  expect(records.getByText("预留上限 ¥0.025")).toBeVisible();
+  expect(records.getByText("待对账")).toBeVisible();
+  expect(records.getAllByRole("link")).toHaveLength(1);
+  expect(records.getByText("未关联任务")).toBeVisible();
+});
+
 it("用量与费用独立展示入账汇总和调用记录，支持筛选、分页和跳转任务详情", async () => {
   const user = userEvent.setup();
   const requests: URLSearchParams[] = [];

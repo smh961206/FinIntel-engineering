@@ -57,13 +57,8 @@ export function editorRoute(
 }
 
 /** 统计固定按 Flash / Pro 两个模型分组，即使某一模型尚未发生调用也保留零值。 */
-export type ModelSpend = {
+export type ModelSpend = Omit<ApiSchemas["SceneSpend"], "code"> & {
   key: ModelKey;
-  calls: number;
-  tokens: number;
-  audio_seconds: string | null;
-  amount: string;
-  currency: string;
 };
 
 export function spendByModel(
@@ -72,21 +67,26 @@ export function spendByModel(
 ): ModelSpend[] {
   const rows = (sceneSpend ?? []).filter((item) => item.code === scene.code);
   const keys: ModelKey[] = scene.vision ? ["deepseek-flash"] : ["deepseek-flash", "deepseek-pro"];
-  return keys.map((key) => {
-    // 后端按实际 model_id（deepseek-flash / deepseek-v4-pro）与币种分组，每模型取对应记录。
-    const matched = rows.find((item) =>
+  return keys.flatMap((key): ModelSpend[] => {
+    // 保留后端按模型与币种拆分的全部来源，避免只显示第一种币种。
+    const matched = rows.filter((item) =>
       key === "deepseek-pro"
         ? /(?:^|[-_])pro(?:$|[-_])|v4-pro/i.test(item.model)
         : /flash/i.test(item.model),
     );
-    return {
-      key,
-      calls: matched?.calls ?? 0,
-      tokens: matched?.tokens ?? 0,
-      audio_seconds: matched?.audio_seconds ?? null,
-      amount: matched?.amount ?? "0",
-      currency: matched?.currency ?? "CNY",
-    };
+    return matched.length
+      ? matched.map((item) => ({ ...item, key }))
+      : [
+          {
+            key,
+            model: key,
+            calls: 0,
+            tokens: 0,
+            audio_seconds: null,
+            amount: "0",
+            currency: "CNY",
+          },
+        ];
   });
 }
 // 与后端 MAX_ROUTE_OUTPUT_TOKENS、OpenAPI SceneRoute.max_tokens 和 DeepSeek

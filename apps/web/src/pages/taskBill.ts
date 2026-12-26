@@ -1,3 +1,4 @@
+import type { ApiSchemas } from "../api/client";
 import type { Task } from "../api/tasks";
 import { formatMoney } from "../lib/utils";
 import { formatUsage } from "../lib/usage";
@@ -8,15 +9,32 @@ export function taskUsage(task: Task) {
     .join(" / ");
 }
 
-export function billAmount(amount: string, currency: string, estimated: boolean) {
-  return formatMoney(amount, currency) + (estimated ? "（含估算）" : "");
+const labels = {
+  manual_upper_bound: "人工按上限核账（估算）",
+  estimated: "定价估算",
+  reported: "按供应商报告用量计价",
+  reconciled: "其他对账调整",
+};
+
+export function billAmount(
+  amount: string,
+  currency: string,
+  estimated: boolean,
+  sources?: ApiSchemas["CostSource"][],
+) {
+  const total = formatMoney(amount, currency);
+  if (!sources?.length) return total + (estimated ? "（含估算）" : "");
+  const parts = sources.map(({ source, amount }) =>
+    sources.length === 1 ? labels[source] : `${labels[source]} ${formatMoney(amount, currency)}`,
+  );
+  return [total, ...parts].join(" · ");
 }
 
 export function taskBill(task: Task) {
   return task.context?.bills
-    ?.map(({ currency, amount, estimated, pending, unknown }) => {
+    ?.map(({ currency, amount, estimated, pending, unknown, cost_sources }) => {
       const parts: string[] = [];
-      if (amount !== null) parts.push(billAmount(amount, currency, estimated));
+      if (amount !== null) parts.push(billAmount(amount, currency, estimated, cost_sources));
       if (pending) parts.push("待结算");
       if (unknown) parts.push("待对账");
       return parts.join(" · ");

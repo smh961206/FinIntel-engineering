@@ -25,7 +25,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../../components/ui/dialog";
-import { cn } from "../../lib/utils";
+import { cn, formatBeijingTime } from "../../lib/utils";
 import { offset } from "./playbackTime";
 import { recordingInputStalled, showsRecordedDuration } from "./sessionPresentation";
 import { liveTitle } from "./sessionTitle";
@@ -260,7 +260,9 @@ export function RecordingDiagnostics({
     input > (span ?? s.recorded_ms);
   const shown = raw ? input : span;
   const hasSpan = showsRecordedDuration(s) && shown !== undefined && shown > s.recorded_ms;
-  if (!hasSpan && !q && !rows.length) return null;
+  const noReport = !hasSpan && !q && !rows.length;
+  const noRun = s.recording_state === "NOT_RECORDED";
+  if (noReport && !noRun && !defaultOpen) return null;
   return (
     <>
       <Dialog
@@ -315,14 +317,26 @@ export function RecordingDiagnostics({
             </span>
             <DialogDescription className="sr-only">{liveTitle(s)}</DialogDescription>
           </DialogHeader>
-          <DiagnosticReport
-            rows={rows}
-            pending={gapPending || !!s.recording_validation_state}
-            session={s}
-            span={hasSpan ? shown : null}
-            raw={raw}
-            onBlocked={setManual}
-          />
+          {noReport ? (
+            <DialogBody className="space-y-2">
+              <h3 className="font-medium">{noRun ? "尚未创建录制" : "暂无录制核验记录"}</h3>
+              <p className="text-secondary">场次检测时间 {formatBeijingTime(s.detected_at)}</p>
+              <p className="text-secondary">
+                平台状态{" "}
+                {{ LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "待确认" }[s.platform_state]}
+              </p>
+              {noRun && <p className="text-muted">本场暂无取流、重试或停录记录。</p>}
+            </DialogBody>
+          ) : (
+            <DiagnosticReport
+              rows={rows}
+              pending={gapPending || !!s.recording_validation_state}
+              session={s}
+              span={hasSpan ? shown : null}
+              raw={raw}
+              onBlocked={setManual}
+            />
+          )}
         </DialogContent>
       </Dialog>
       <ManualCopy text={manual} close={() => setManual(null)} />

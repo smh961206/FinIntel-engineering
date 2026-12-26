@@ -29,6 +29,7 @@ import { formatBeijingTime, formatMoney } from "../../lib/utils";
 import { useTabState } from "../../stores/tabState";
 import { billableTaskKindGroups, taskKinds } from "../taskPresentation";
 import { TaskReference } from "../TaskReference";
+import { billAmount } from "../taskBill";
 
 const root = externalServicesQueryKey;
 const providerNames: Record<string, string> = {
@@ -77,14 +78,16 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
   const client = useQueryClient();
   const [saved, saveFilters] = useTabState("services.usage.filters", initialUsageFilters);
   const [url, setUrl] = useSearchParams();
-  const source = url.get("task");
+  const reservation = url.get("reservation");
+  const source = reservation || url.get("task");
   const filters = source ? { ...initialUsageFilters, search: source } : saved;
   function setFilters(next: typeof saved) {
-    saveFilters(next);
+    saveFilters(source && next.search === source ? { ...next, search: "" } : next);
     if (source) setUrl({}, { replace: true });
   }
   const { dates, search, provider, kind, state } = filters;
-  const q = useDebouncedValue(search.trim());
+  const debounced = useDebouncedValue(search.trim());
+  const q = source || (search.trim() ? debounced : "");
   const params: UsageQuery = {
     ...(q && { q }),
     ...(dates.from && { date_from: dates.from }),
@@ -208,9 +211,16 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
           </div>
         </div>
       </div>
+      {source && (
+        <p className="px-4 pt-3 text-xs leading-5 text-secondary">
+          {reservation
+            ? "已按预留编号定位该笔调用。"
+            : "已按任务编号筛选，请逐笔核对该任务的调用记录。"}
+        </p>
+      )}
       <p className="px-4 pt-3 text-xs leading-5 text-secondary">
         按北京时间的调用时间倒序显示。Token
-        为输入与输出之和，音频按时长统计。费用按本地配置的价格计算，可能含估算。
+        为输入与输出之和，音频按时长统计。预留上限和按供应商用量计价的金额均不代表实际扣款。
       </p>
       {usage.isError && !usage.isFetchNextPageError && (
         <div className="px-4 py-3">
@@ -249,6 +259,9 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                     >
                       <td className="px-4 py-3 text-muted @max-2xl:col-span-2 @max-2xl:px-0 @max-2xl:pb-1">
                         {formatBeijingTime(item.created_at)}
+                        <p className="mt-0.5 text-xs" title={item.reservation_id}>
+                          预留 #{item.reservation_id.slice(0, 8)}
+                        </p>
                       </td>
                       <td className="px-3 py-3 @max-2xl:col-span-2 @max-2xl:px-0">
                         <p className="font-medium">
@@ -279,7 +292,14 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums @max-2xl:px-0 @max-2xl:text-left">
                         <span className="text-muted @2xl:hidden">费用 </span>
-                        {item.actual_amount ? formatMoney(item.actual_amount, item.currency) : "—"}
+                        {item.actual_amount !== null
+                          ? billAmount(item.actual_amount, item.currency, false, item.cost_sources)
+                          : "—"}
+                        {["reserved", "submitted", "unknown"].includes(item.state) && (
+                          <p className="mt-0.5 text-xs text-muted">
+                            预留上限 {formatMoney(item.estimated_amount, item.currency)}
+                          </p>
+                        )}
                       </td>
                     </tr>
                   ))}

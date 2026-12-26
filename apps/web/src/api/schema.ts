@@ -3631,7 +3631,17 @@ export interface components {
             start_ms: number;
             end_ms: number | null;
         };
+        CostSource: {
+            /**
+             * @description 依次为人工上限核账、定价估算、按供应商用量计价、其他对账调整。
+             * @enum {string}
+             */
+            source: "manual_upper_bound" | "estimated" | "reported" | "reconciled";
+            amount: string;
+        };
         TaskCall: {
+            /** @description 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。 */
+            cost_sources?: components["schemas"]["CostSource"][];
             request_profile?: string | null;
             thinking?: boolean | null;
             cache_hit_input_tokens?: number | null;
@@ -3753,6 +3763,8 @@ export interface components {
             total_count: number;
         };
         TaskBill: {
+            /** @description 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。 */
+            cost_sources?: components["schemas"]["CostSource"][];
             /** @description 已记录的输入与输出 Token 合计 */
             tokens?: number | null;
             /** @description 已记录的音频秒数 */
@@ -4197,6 +4209,11 @@ export interface components {
             text: string;
         };
         Notification: {
+            /**
+             * Format: uuid
+             * @description 费用异常对应的可核实预留。object_id 仍可提供任务上下文，旧记录可能缺少预留标识。
+             */
+            reservation_id?: string | null;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -4654,6 +4671,8 @@ export interface components {
             defaults: components["schemas"]["SceneRoute"];
         };
         SceneSpend: {
+            /** @description 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。 */
+            cost_sources?: components["schemas"]["CostSource"][];
             code: string;
             model: string;
             calls: number;
@@ -4743,6 +4762,8 @@ export interface components {
             source_selected: boolean | null;
         };
         ExternalServiceUsage: {
+            /** @description 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。 */
+            cost_sources?: components["schemas"]["CostSource"][];
             /** @description 输入与输出之和，不重复累加缓存 */
             tokens?: number | null;
             /** @description 供应商报告的音频秒数 */

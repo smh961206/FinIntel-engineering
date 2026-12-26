@@ -20,6 +20,7 @@ from finintel.db.models import (
     TranscriptSegment,
     VersionCitation,
 )
+from finintel.history import visible
 from finintel.live_health import unknown_hold_clause
 from finintel.live_policy import authorized_session
 from finintel.recording.audio_boundary import verified_audio_tail
@@ -420,4 +421,12 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
             )
             if age is not None:
                 view.summary_idle_seconds = max(0, int(age))
+    # 任务仍是进度、报告归属和等待时长的依据。仅在最终投影时裁掉不可用的入口，
+    # 包括 closeout_wait 选择的上游恢复任务，不回退到较旧的可见任务。
+    if view.task_id is not None and not await db.scalar(
+        select(Task.id).where(
+            Task.id == view.task_id, Task.content_id == content, visible("task", Task.id)
+        )
+    ):
+        view.task_id = None
     return view

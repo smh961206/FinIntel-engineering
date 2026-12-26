@@ -28,6 +28,7 @@ from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.history import visible
 from finintel.runtime.errors import InvalidTaskInput, TaskNotFound
+from finintel.runtime.ledger_usage import cost_columns, cost_sources
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import task_charge_entries
 from finintel.runtime.task_timeline import timeline
@@ -509,7 +510,7 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
         select(
             *columns,
             func.sum(entry.amount).label("amount"),
-            func.bool_or(entry.estimated).label("estimated"),
+            *cost_columns(entry.amount, entry.cost_source),
         )
         .group_by(*columns)
         .subquery()
@@ -608,7 +609,8 @@ async def _calls(db: AsyncSession, task_id: UUID, limit: int, cursor: str | None
                 tool=row.tool,
                 state=row.state,
                 currency=row.currency,
-                estimated=bool(row.estimated),
+                cost_sources=cost_sources(row._mapping),
+                estimated=row.cost_manual_upper_bound is not None or row.cost_estimated is not None,
                 amount=format(row.amount, "f") if row.amount is not None else None,
                 input_tokens=int(data["input_tokens"]) if "input_tokens" in data else None,
                 output_tokens=int(data["output_tokens"]) if "output_tokens" in data else None,

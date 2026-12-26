@@ -53,6 +53,23 @@ const session: ApiSchemas["LiveSession"] = {
   ],
 };
 
+it("总结任务不可见时保留进度说明，隐藏任务直达链接", async () => {
+  const progress = session.analysis_progress;
+  if (!progress) throw Error("缺少进度");
+  render(
+    <MemoryRouter>
+      <LiveProcessing session={{ ...session, analysis_progress: { ...progress, task_id: null } }} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  expect(dialog.getByText(progress.summary_message)).toBeVisible();
+  expect(dialog.queryByRole("link", { name: "查看当前处理任务" })).toBeNull();
+  expect(
+    dialog.getAllByRole("link").every((link) => !link.getAttribute("href")?.startsWith("/tasks/")),
+  ).toBe(true);
+});
+
 it("把已发布但覆盖不完整的总结显示为部分完成", async () => {
   const user = userEvent.setup();
   render(
