@@ -127,3 +127,19 @@ backend/.venv/bin/python scripts/check_live_consistency.py --revision 4e00d91e
 - 在隔离目录执行 `sh scripts/ci_contracts.sh`、`python scripts/validate_openapi_official.py`、`pnpm api:check`、`pnpm typecheck`、`pnpm lint` 和 `pnpm exec vite build` 均退出 0。合并版 `python -B -m pytest -q --tb=short -p no:cacheprovider -m 'not integration'` 首轮 1,812 通过，331 项未选入，不计通过。按变更文件追加最终检查。
 - `pnpm exec vitest run --maxWorkers=1 --testTimeout=15000` 在合并版覆盖 App、通知、场次、任务、账单和场景等 9 套共 224 项，退出 0。jsdom 的媒体加载提示不能作为真实播放证据。真实登录双标签、自然直播、供应商实扣、备份恢复演练和 72 小时稳定性仍待核验。
 - 预检发现 Scheduler 最小镜像不含 httpx。将录制准入查询提取到不依赖请求客户端的模块，调度和派发共用，原导入路径兼容。断网镜像复查与独立进程缺依赖回归均保留。沿用 m109_0001，无新增迁移，回退仅恢复各服务发布前的只读挂载，不还原数据库。
+- 代码提交 `017f7103`，状态行修正 `8d86fe06`，合成录制的测试同步修正 `f59f0881`。与另一会话已上线的 `03cb2aa9` 集成，保留其文案巡检与阅读页面。对发布源码、Web、接口、测试及关联文档共 776 个文件按 Git 归档逐字节核对。后两项修正不改变运行代码。
+- 22 个变更后端文件执行 Ruff、格式检查和 mypy，退出 0。后端最终定向 pytest 123 通过。临时 PG17 `bash scripts/test_m1_pipeline.sh --business-notices` 17 通过，含一次执行持续续租、版本切换、隐藏任务仍可按原编号对账和通知并发。测试数据均为合成。
+- `bash scripts/test_m1_pipeline.sh --live-recovery` 首次因模拟认证的短有效期失败，未改原断言，复跑授权与采集组 11 通过。后续组 138 通过、1 失败。HLS 重复断流用例原先在异步写入开始后等 100 毫秒，偶尔提前模拟恢复，取消了写入。改成等待真实诊断事务完成，故障码和原有结果断言均保留。沿用同一临时库初始化脚本，定向重验该用例及删除、退役、接回保护共 18 通过，Ruff 与 mypy 通过。未把两轮相加计算总数。
+- 合并版 `python apps/web/scripts/test_notifications_browser.py <本地构建目录>` 使用带沙箱 Chrome 和合成响应，320、390、820、1440 四种宽度均通过。追加 Vitest 复跑在高负载下出现日历、调用、直播和通知懒加载等待超时。按原断言在实际发布版单进程定向复跑上述 4 项，4 通过，未选中的用例不计入。文档状态元数据按校验器修正后，契约、设计与官方 OpenAPI 校验通过。
+- 发布包及回退基线保存在私有目录 `data/releases/recovery-302-20261226/`，目录内 `backup/finintel-before-302.dump` 权限为 0600。压缩备份 45,334,210 字节，85 份表数据含版本表，目录和完整解码通过，SHA-256 为 `70f5229a4cbbab154eb5bd0b4cad8a3563f3f739eb73b1c49ee548f75bc392ad`。未恢复数据。回退前仍需逐服务核对录制保护、镜像、在途任务和预留，用 `prior.json` 记录的原配置加 `rollback.json` 按相反顺序单服务切回。
+
+- 最终版本临时 PG17 `bash scripts/test_m1_pipeline.sh --summary-requests` 37 项通过，退出 0。Web 负载回落后用 `pnpm exec vitest run --maxWorkers=1 --testTimeout=20000` 将上述范围和录制提醒、总结状态一起串行复跑，11 套中 291 项通过、1 项在总览日期控件加载时超时，退出 1。单独运行同版本同配置的 `src/App.test.tsx`，39 项通过，退出 0。保留已有 SQLAlchemy 弃用提示、jsdom 媒体加载和构建体积提示。
+
+### 发布结果
+
+北京时间 2026-12-26 18:18:14 至 18:20:53，在 `finintel-demo` 依次更新 Collector、两个批处理 Worker、主 Worker、API、Scheduler 和 Web。两个批处理进程与主 Worker 共享录制退役和派发准入模块，只有主 Worker 启动扫描。每次只切换目标服务的只读挂载，逐个使用 `up -d --no-deps --no-build --pull never <服务>`。每次切换前复核镜像、上一版容器、在途任务、调用、扫码及录制保护，切换后核对健康、镜像、实例和挂载。本次发布日志共 16 次录制检查均无受保护对象，未使用申明辉豁免。数据库和授权出口实例保持不变。没有迁移，没有修改预算、模型、提示词、历史媒体或账本，没有手动重发。
+
+- 18:21 运行私有发布目录的 `verify.py` 和 `python scripts/check_live_consistency.py --revision 017f7103`，均退出 0。9 个常驻实例健康，6 个后端实例各核对 289 个源码文件一致。经本机网关核对站点入口、通知、费用页与 40 个 JS 和 CSS 文件一致。健康接口正常，未登录请求通知列表、健康、详情与费用接口均返回 401。仍只绑定 127.0.0.1 和 192.168.67.39 的 8080 端口。
+- 正式库只读复查显示，两平台各 1 个启用账号，均未开播且观测有效。五阶段保留了 16:37:47 的启用时间，主 Worker 换代后均有新扫描成功记录。巡检时间持续推进，未见新故障。以上不能代替实播。
+- 正式账本仍有 9,344 笔真实支出标记。只读费用查询中，49 个任务的上限核账估算标识由 0 个变更为 49 个，金额仍为 CNY 0.68233080。7 个场景各自的分项金额与合计一致。唯一未解除通知为已读的 `BILLING_UNKNOWN`，任务 `74fbaa62…`，预留 `b97e3407…`，预留金额为 CNY 0.08922。两种编号分别查询均唯一命中，发生次数仍为 1。没有供应商实扣依据，保留 unknown。
+- 下一项在授权范围内等待抖音和 B 站分别自然开播，按发现、首包、连续收件、封存、五阶段、冻结版本、报告和账单逐项核对。真实登录跨标签验收和供应商回执核对仍单独保留，M1-02、03、04、06、07、08、09 继续为 `in_progress`。
