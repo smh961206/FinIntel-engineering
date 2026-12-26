@@ -7955,9 +7955,10 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
   M1-03:
     glossary_sticky_20261226:
-      status: mock_only
+      status: deployed_pending_live_acceptance
       scope: 词库编辑栏和搜索栏按实测高度叠加表头偏移。
-      evidence: 独立 vite build 和 FININTEL_UI_BUNDLE 指向该构建的 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度验证编辑栏与搜索栏，桌面另验表头。未部署。
+      evidence: 独立 vite build 和 FININTEL_UI_BUNDLE 指向该构建的 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度验证编辑栏与搜索栏，桌面另验表头。
+      deployment: f0506e5c 已发布，详见 M1-04 reading_controls_20261226。
     audio_clock_301:
       status: deployed_pending_live_acceptance
       scope: 首次关场确认在事务外核验 TS 首尾音视频包，证据绑定清单，不回填旧运行。见 ADR-301 和 M1-07 summary_clock_301。
@@ -8191,9 +8192,10 @@ tasks:
     remaining: 已有实播转写、校对与空识别恢复记录；补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
   M1-04:
     reading_controls_20261226:
-      status: mock_only
+      status: deployed_pending_live_acceptance
       scope: 三页签移除底部首尾按钮，已有总结移除顶部状态行。时间轴返回当前播放主题，保留搜索与播放时间。
-      evidence: apps/web 下 pnpm test GlossaryPage LiveWorkbench SummaryStatus LivePage LiveProcessing.partial 共 186 项通过，pnpm typecheck、改动前端文件 ESLint 和 Prettier 检查均退出 0。时间轴使用模拟媒体和布局，未验证真实录像，未部署。
+      evidence: apps/web 下 pnpm test GlossaryPage LiveWorkbench SummaryStatus LivePage LiveProcessing.partial 共 186 项通过，pnpm typecheck、改动前端文件 ESLint 和 Prettier 检查均退出 0。时间轴使用模拟媒体和布局，未验证真实录像。
+      deployment: 2026-12-26 16:38 仅更新 Web。f0506e5c 归档 pnpm build、快照回归及 publish.py publish 均退出 0。门禁前后均无保护或豁免对象，其他八个容器 ID 不变。Web 6a0b6dfe4653 healthy，重启 0，入口和 39 个 JS/CSS 文件逐字节一致。无迁移，复查门禁后可用 data/releases/reading-f0506e5c-20261226/rollback.json 仅恢复 Web 上一挂载。
     coverage_clock_301:
       status: deployed_pending_live_acceptance
       scope: 进度与冻结覆盖共用音轨核验，覆盖率保留原分母、真实样本和原始比例。缺少核验或真实缺口不豁免。见 M1-07 summary_clock_301。
