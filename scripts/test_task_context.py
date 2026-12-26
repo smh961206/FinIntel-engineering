@@ -109,3 +109,10 @@ def test_confirmed_plan_rejects_drift(change: str, message: str) -> None:
     next(task for task in plan if task["id"] == "M0-07")["decisions"] = change
     with pytest.raises(ValueError, match=message):
         load_decisions(plan)
+
+
+def test_development_entry_points_link_to_open_source_guidance() -> None:
+    guide = "docs/development/open-source.md"
+    assert (ROOT / guide).is_file()
+    for name in ("START-HERE.md", "AGENTS.md"):
+        assert f"]({guide})" in (ROOT / name).read_text(encoding="utf-8")

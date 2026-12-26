@@ -6,6 +6,8 @@
 backend/.venv/bin/python scripts/task_context.py M1-02
 ```
 
+重构和新开发必读 [GitHub 同类开源方案的调研与接入规则](docs/development/open-source.md)。调研与选型证据随任务记录。
+
 重构从[确认清单](docs/product/confirmed/README.md)、[全端规范](docs/design/experience.md)和[新批次](docs/development/roadmap.md)定位。按单项查询用 `backend/.venv/bin/python scripts/task_context.py --decision D17-02`，默认不展开历史材料。
 
 先看[产品功能全景与缺口](docs/product/capabilities.md)。同一命令加 `--module 直播 --pending` 可反查模块及未通过的前置，单用 `--pending` 列出全部待验和未开始任务。
