@@ -8185,7 +8185,7 @@ tasks:
   M1-04:
     reading_and_handoff_297:
       status: deployed_pending_live_acceptance
-      scope: ADR-297，M1-01 授权按钮、M1-03 文字接续、M1-04 三视图和 M1-07 自动总结请求。AT-005、AT-015 已定向部署 610fe216，待实播验证。
+      scope: ADR-297，M1-01 授权按钮、M1-03 文字接续、M1-04 三视图和 M1-07 自动总结请求。AT-005、AT-015 已定向部署 610fe216，随后以 dbfc2b66 更新 M1-04、M1-07 和 M3-01 总结评测与阅读交互，待实播验证。
       changes: 事务通知按内容和阶段定向唤醒，按请求键接续并复用阶段冻结路由。整场进度与阅读统一等待原因，页签共享搜索导航、滚动操作、复制和真实引用定位。
       evidence:
         - "临时 PG17 合成供应商，bash scripts/test_m1_pipeline.sh --summary-requests 退出 0，33 passed，6 条 SQLAlchemy 弃用警告。"
@@ -8194,8 +8194,13 @@ tasks:
         - "apps/web 的 pnpm api:check、pnpm build、相关 ESLint 均退出 0。pnpm exec vitest run src/pages/live src/pages/LivePage.test.tsx src/components/AuthorizationActions.test.tsx src/App.test.tsx --maxWorkers=2 退出 0，329 passed。"
         - "本地 Chrome 沙箱合成页，1360、390、320 像素三页签搜索、Enter、Esc、上下滚动按钮、检查连接加载宽度通过。媒体网络被拦截，未验证真实播放。"
         - "2026-12-26 上海时间 14:33 至 14:35，data/releases/reading-297-20261226/release.py deploy api batch-worker-1 batch-worker-2 worker web 及 verify.py 均退出 0。逐服务前后录制检查无受保护对象，无豁免，Collector 容器 ID 未变。4 个后端各 279 份源码及 Web 37 份 JS/CSS 哈希一致，9 个服务健康。"
-        - "部署后只读复核，PT-010 发布修订 22，专题版 v1.3.0。无新总结任务，历史 unknown 1 笔未重发。追加评测回放修复仅离线验证，独立快照 python -m pytest -q tests/test_{summary_handoff,summary_profiles,summary_stage_recovery,summary_stages,ai_prompts,prompt_governance,analysis_progress_status,live_closeout_unit,live_maintenance}.py 和 tests/test_{analysis_review,review_model}.py 分别 90 和 7 passed。ruff check 和 mypy src/finintel 通过。"
-      remaining: 评测画像修复尚未部署。长场顺序接续吞吐、真实通知时延、真实模型费用及跨端播放待验收。无数据库迁移。排空或隔离新请求链后方可回退旧规划器。
+        - "部署后只读复核，PT-010 发布修订 22，专题版 v1.3.0。无新总结任务，历史 unknown 1 笔未重发。当时追加的评测回放修复仅离线验证，独立快照 python -m pytest -q tests/test_{summary_handoff,summary_profiles,summary_stage_recovery,summary_stages,ai_prompts,prompt_governance,analysis_progress_status,live_closeout_unit,live_maintenance}.py 和 tests/test_{analysis_review,review_model}.py 分别 90 和 7 passed。ruff check 和 mypy src/finintel 通过。"
+        - "dbfc2b66 独立快照，python -m pytest -q tests/test_{analysis_review,review_model,ai_prompts,ai_strict_validation,analysis_progress_status,live_closeout_unit,live_maintenance,summary_handoff,summary_profiles,summary_stage_recovery,summary_stages,summary_review_input,transcript_summary_plan,summary_edition,task_stages,live_health,search_filters,final_transcript_input,analysis_round_policy,prompt_governance,task_context}.py --tb=short 退出 0，175 passed。Ruff 与 mypy src/finintel 均通过。"
+        - "临时 PG17 和合成供应商，bash scripts/test_m1_pipeline.sh --prompt-workspace 和 --summary-requests 均退出 0，分别 4 和 33 passed，后者 6 条 SQLAlchemy 弃用警告。覆盖分章分页、归并回放、各请求调用归属和阶段接续。"
+        - "apps/web 的 pnpm api:check、pnpm build、变更文件 ESLint 均退出 0。pnpm exec vitest run src/pages/live src/pages/LivePage.test.tsx src/components/AuthorizationActions.test.tsx src/components/ui/button.test.tsx src/pages/PromptsPage.test.tsx src/pages/PromptReviewTasks.test.tsx src/pages/summaryStages.test.tsx src/App.test.tsx --maxWorkers=2 退出 0，350 passed。构建有大资源提示，jsdom 不支持真实媒体加载。"
+        - "2026-12-26 上海时间 15:10:58 至 15:11:46，data/releases/review-297-dbfc2b66-20261226/release.py deploy api batch-worker-1 batch-worker-2 worker web 退出 0，包含 6ff3bb4c。各服务切换前后无受保护对象、无豁免，未替换 Collector、Scheduler、数据库或授权出口。无在途任务、授权扫码或费用预留。"
+        - "15:13 复查 verify.py、scripts/check_live_consistency.py --revision dbfc2b66 和 post.py 退出 0。9 个服务健康，4 个后端各 280 份 Python 源码及 Web 入口与 37 份 JS/CSS 一致。PT-010 修订 22 已发布，25 仍为草稿。上线后新增总结和评测任务均为 0，历史 unknown 1 笔未重发。"
+      remaining: 长场顺序接续吞吐、真实通知时延、真实模型质量和费用及跨端播放待验收。无数据库迁移。排空或隔离新请求链后方可回退旧规划器。
     backlog_recovery_20261221:
       status: passed
       evidence: [docs/adr/ADR-196.md]
