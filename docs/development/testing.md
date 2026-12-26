@@ -54,6 +54,8 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 1. 在 backend 下运行 `.venv/bin/pytest -q tests/test_runtime_idle.py tests/test_runtime_polling.py tests/test_live_maintenance.py tests/test_collector_idle.py tests/test_healthcheck.py ../scripts/test_runtime_baseline.py`。常规 make test 包含计数回归。Web 使用 `pnpm --dir apps/web lint` 与 `pnpm --dir apps/web exec vitest run src/sse`，覆盖重复连接、隐藏页和请求数量。
 2. 运行 `backend/.venv/bin/python scripts/check_live_recovery.py` 复查录制保护后，使用 `bash scripts/test_m1_pipeline.sh --idle-runtime` 在临时 PG17 验证删除通知、共享文件、跨目录和进程中断恢复、账本保护、报告、SSE 回放与重置。此入口仅使用本机镜像及合成数据。
 3. [只读基线](../architecture/observability.md)分负载采样。同一窗口内观察业务事件密度、维护次数、API 请求、CPU 及读行数。对照服务实际加载版本、通知连接、批处理权重和真实业务延迟。未复测时不得按单元测试推算上线 CPU 降幅。
+4. 在 backend 下运行 `.venv/bin/python -m pytest -q tests/test_idle_maintenance.py tests/test_pipeline_observation.py tests/test_audio_dispatch_confirmation.py`。验证通知与权限撤销、时钟、分页与失败重试、清单变化、独占与混合队列，以及短探针的依赖和参数边界。重新检查录制保护后，在项目根目录运行 `bash scripts/test_m1_pipeline.sh --idle-history`，用临时 PG17 验证新开播、刚下播、关场、历史场次、录制和转写校对。
+5. 以 `backend/.venv/bin/python scripts/runtime_baseline.py --samples 21 --interval 3 --cpu-time` 对照同版服务、启用账号和任务负载。分别记录 Docker 点采样、容器累计 CPU 用时、提交速率、顺序扫描，以及主 Worker 的 `history.asr.skipped`、`history.correction.skipped` 和阶段调用次数。未上报的指标按未知处理。采样中若有服务替换、计数重置或超时，另开完整窗口复测。
 
 ## 测试规则
 - Web 默认最多并行 3 个 Vitest worker，避免本地多进程争用导致 jsdom 交互超时。保留逐文件隔离、断言及原有超时。

@@ -858,6 +858,20 @@ asr_supplier_attempt_trace:
     - 首次 Web 重建因历史局域网地址 10.97.131.115 已不存在而绑定失败；复检门禁仍为空后，用当前 en0 地址 172.20.10.12 覆盖端口并仅重建 Web，恢复健康。本机与局域网入口首页哈希均与发布包一致，入口资源含“合并入账含 2 次供应商请求”。
   remaining: 无数据迁移或回填；历史普通单次调用的 supplier_attempts 保持空数组。后续若增加新的供应商尝试角色或预处理版本，需同步扩展该只读白名单。
   rollback: 重新通过只读门禁后，仅将 API 与 Web 恢复到上一发布快照；原稿版本、账本、费用和任务结果不变，新字段只是从既有证据投影。
+runtime_idle_history_305:
+  date: '2026-12-26'
+  status: deployed_pending_live_acceptance
+  scope: ADR-305 第二轮，M0-03～05、M1-02～04。账号模式的空闲历史复核、音频和校对批量查询、批处理 Worker 取件、各角色健康探针。原有通知、录制与开播检测频率、准入条件和数据库结构不变。
+  evidence: 代码 fff047d2，finintel-demo 发布目录 data/releases/idle-history-305-fff047d2-20261226。边界详见 docs/adr/ADR-305.md，测量方法及数据见 docs/development/runtime-baseline-305.md。
+  checks:
+    - 在隔离快照中用后端虚拟环境运行 Ruff 格式和检查、mypy，11 个改动的 Python 文件通过。pytest -q tests/test_idle_maintenance.py tests/test_live_maintenance.py tests/test_healthcheck.py tests/test_pipeline_observation.py tests/test_runtime_idle.py tests/test_runtime_polling.py tests/test_entrypoint_imports.py tests/test_audio_dispatch_confirmation.py 通过 56 项，已有 Starlette TestClient 弃用警告 1 条。
+    - bash scripts/test_m1_pipeline.sh --idle-history 通过 25 项，--idle-runtime 通过 24 项，退出码均为 0。使用临时 PG17、合成媒体和本机模拟接口，未调用真实供应商。独立断网容器以合成心跳交替运行 20 次，旧版与新版 Worker 单次 CPU 用时中位数为 53.67 和 21.21 毫秒。
+    - release.py pack、prepare、deploy 均退出 0。预检和发布共 26 次只读门禁，无受保护对象，未使用申明辉豁免。每个目标切换前在途任务、尝试、预留、扫码、活动队列、待投递和多跳切分检查均为零。逐一更新两个批处理副本、主 Worker、Scheduler、Collector 和 API，仅替换只读源码。原镜像、批处理权重 256、Web、数据库及授权出口实例不变。九服务健康，各目标挂载摘要与发布包一致，API 健康和三项未登录保护验证通过。
+    - 在 backend 下运行 .venv/bin/python -m pytest -q ../scripts/test_runtime_baseline.py tests/test_collector_idle.py 通过 41 项，退出码 0，包含采样口径、跨窗口重置和 Collector 空闲行为。
+    - 同版部署前后各两个 21 点窗口，平均每秒事务提交 28.780 → 21.155。更新后每窗转写和校对各省去 38、39 次历史复核，录制恢复检查均为 59 次。累计 CPU 用时折算分别为更新前 181.112%、35.670% 和更新后 35.275%、56.818%。保留异常波动和小表额外扫描，不以峰值推算降幅。
+    - 后续 ADR-307 的 6a85ea8b 更新授权出口和 Collector。再取两窗，累计 CPU 为 26.581%、29.317%，平均 27.949%，每秒事务提交平均 21.378。两次测量均未观察到排队、业务执行或录制。该变化包含多个版本与环境影响。最终核验九服务健康且重启数为零，六个目标保留本轮全部变更文件摘要，未使用豁免。
+  remaining: 没有达到九容器空闲 CPU 稳定低于 20% 的目标。待自然开播验证两平台检测、录制、转写和批处理竞争，另需 72 小时持续观测。未发起真实直播或付费测试。
+  rollback: 无数据库迁移。重查录制保护和当前运行版本，仅撤回对应服务的本轮源码差异。若已有后续发布，保留其修改，禁止直接覆盖新挂载。保留清单、费用与任务记录。
 runtime_performance_305:
   date: '2026-12-26'
   status: deployed_pending_live_acceptance
