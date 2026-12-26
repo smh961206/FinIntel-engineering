@@ -813,9 +813,9 @@ asr_supplier_attempt_trace:
   rollback: 重新通过只读门禁后，仅将 API 与 Web 恢复到上一发布快照；原稿版本、账本、费用和任务结果不变，新字段只是从既有证据投影。
 runtime_performance_305:
   date: '2026-12-26'
-  status: mock_only
+  status: deployed_pending_live_acceptance
   scope: ADR-305。M0-03～05、M1-01～04、M1-07、M1-09 的媒体删除恢复、维护任务、双平台探测、批处理、指标和 Web/API 按需刷新。保留 5 秒开播探测及原有录制、授权、删除和费用保护。
-  evidence: 本地提交 ed5fd38a、c1d5867d。详见 docs/adr/ADR-305.md 和 docs/development/runtime-baseline-305.md。原部署只读采样与新代码离线回归分开记录，未发布。
+  evidence: 提交 ed5fd38a、c1d5867d，发布依据 e77fb83e，采样工具修正 d7785391。详见 docs/adr/ADR-305.md 和 docs/development/runtime-baseline-305.md。finintel-demo 已发布，保留前后实测、独立合成回归与实播验收的区别。
   checks:
     - backend/.venv/bin/python scripts/runtime_baseline.py --samples 21 --interval 3 两次退出 0。原部署无运行任务和录制的采样窗口内，九容器平均合计 62.688% CPU，media_blobs 顺序扫描 649 次。未安装 pg_stat_statements，无法精确分摊各 SQL 的 CPU。
     - 临时 PG17 三轮交替对照 57 份合成清单，原版每轮 115 条 SQL，新版首次 2 条、后续每轮 1 条。媒体文件表查询从每轮 57 条降至首轮 1 条、后续 0 条。未读取或清理真实媒体。
@@ -823,9 +823,15 @@ runtime_performance_305:
     - 在 backend 运行 .venv/bin/python -m pytest -q tests --ignore=tests/integration -m 'not integration' --tb=short 首轮退出 1，1832 项通过，7 项因沙箱禁止本机套接字绑定失败。授权后重跑该 7 项退出 0，合计 1839 项通过。另测 ../scripts/test_runtime_baseline.py 共 33 项通过。改动文件 Ruff、格式检查与 mypy 退出 0。
     - 在隔离的 apps/web 运行 pnpm exec vitest run --maxWorkers=1 首轮退出 1，724 项通过、28 项失败。原超时下定向重跑 27 项通过、1 项超时，单独重跑 BillingPage.test.tsx 全部 3 项通过。累计 752 项均有通过记录，未取得单次全绿。pnpm lint、pnpm build 与改动文件 Prettier 检查退出 0，构建仍提示大包。
     - backend/.venv/bin/python apps/web/scripts/test_overview.py apps/web/dist 退出 0。本机 Chrome 保留沙箱，合成数据覆盖 4 种宽度和有无直播两种状态，共 8 组。
-    - backend/.venv/bin/python scripts/check_live_recovery.py 初查 protected=0、exempt=4，仅申明辉 B 站指定房间，后续复核为 protected=0、exempt=0。本轮未重建服务、变更挂载或触发真实平台及付费调用。
-  remaining: 发布前重新检查录制保护。发布后核验各服务实际版本、清理通知、批处理权重和心跳计数。对照同负载窗口的资源占用、开播发现、录制、转写、批处理等待及页面时延，并补长期稳定性验收。实际 CPU 收益尚未确认。
-  rollback: 无数据库迁移。按受影响服务回退对应源码及 Web 资源，批处理恢复原 CPU 权重。保留删除清单、任务及媒体证据。
+    - backend/.venv/bin/python scripts/check_live_recovery.py 初查 protected=0、exempt=4，仅申明辉 B 站指定房间，后续复核为 protected=0、exempt=0。该开发阶段未重建服务或触发付费调用。
+  release:
+    - 快照 data/releases/performance-305-e77fb83e-20261226。Web 继承镜像默认启动命令，修正首次预检的显式命令假设后通过。四类目标镜像断网导入、API 工厂、两套原挂载各 14 个源码差异校验、目标快照 pytest 定向 69 项、pnpm build、前后配置和回退配置均通过。
+    - 逐次确认 protected=0、exempt=0、运行任务及尝试、待结算预留、有效扫码、队列及到期待投递均为 0。依次执行 docker compose up -d --no-deps --no-build --pull never --wait --wait-timeout 105 单服务更新 scheduler、batch-worker-1、batch-worker-2、worker、collector、api、web，均退出 0。每次非目标 8 个实例未变，原镜像未变。未重建数据库及授权出口，未执行数据库迁移或测试付费调用。
+    - 发布时九服务 healthy、重启 0，容器内文件摘要匹配。两批处理副本 CPU 权重均为 256，清理通知监听连接 1 条。6 路由与 114 份 JS/CSS 下载校验、本机与局域网首页、API 健康及 3 项未登录 401 通过。未观察到在途录制中断。
+    - 21 点、间隔 3 秒，各取两个没有观察到队列任务与录制的窗口。两张媒体表顺序扫描合计从每窗 1410、1364 次降至 0、0 次。每秒事务提交 44.54 → 30.69（-31.1%），总 CPU 点采样均值 54.41 → 63.88（+17.4%）。首轮 CPU 未观测到下降，保留原始结果。
+    - 另两个任务随后发布 8a17c72d 与 ba6031fb。跨 Web 替换的采样退出 2，已剔除。修正启用账号与游标的统计，新增 --cpu-time 复核。脚本 pytest 35 项、Ruff 和严格 mypy 通过。稳定后两窗 Docker 点采样 31.526%、35.043%，累计用时折算 35.022%、38.445%。不可将并行发布后的差异归因于单个变更。
+  remaining: 两平台各 1 个账号启用监控，未发起测试直播。待自然开播核对检测、录制、转写、批处理竞争及长期稳定性。未把短时复测当作 NFR 全量通过。
+  rollback: 无数据库迁移。保留 prior.json、逐服务原配置参数和 rollback.json。后续发布已覆盖部分服务，回退先复核现行挂载与录制保护，保留后续修改，仅撤回对应源码、静态资源和批处理权重。保留删除清单、任务及媒体证据。
 runtime_idle_polling_optimization:
   scope: 运行维护优化。Procrastinate 在 listen_notify=True 时把兜底队列轮询从 0.2 秒放宽到 1 秒；Outbox 写入事务通过 pg_notify 唤醒 Scheduler，Scheduler 空闲时按 1、2、4、5 秒退避并在有新工作时复位；Collector 的 LivePoll 按最早 next_poll_at 休眠，最长 5 秒，不改账号原有 5 秒探测周期或并发策略。不修改数据库结构、业务状态机、录制协议或供应商调用。
   status: deployed
