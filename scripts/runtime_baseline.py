@@ -284,6 +284,24 @@ def report(
 ) -> dict[str, Any]:
     if len(stats) != len(snapshots) or len(browsers) != len(stats) or len(stats) < 2:
         raise ValueError("样本数不完整")
+    return {
+        **database_window(snapshots),
+        "chromium_processes": distribution([float(n) for n in browsers]),
+        "services": {
+            name: {
+                "cpu_pct": distribution([row[name][0] for row in stats]),
+                "memory_mib": distribution([row[name][1] for row in stats]),
+            }
+            for name in sorted(stats[0])
+        },
+        "cpu_total_pct": distribution([sum(cpu for cpu, _ in row.values()) for row in stats]),
+    }
+
+
+def database_window(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
+    """手工复测和持续观测共用同一增量与重置判定。"""
+    if len(snapshots) < 2:
+        raise ValueError("样本数不完整")
     first, last = snapshots[0], snapshots[-1]
     if not first["tables"].keys() >= BUSINESS_TABLES:
         raise ValueError("缺少业务表统计")
@@ -320,19 +338,10 @@ def report(
     return {
         "project": PROJECT,
         "started_at": datetime.fromtimestamp(first["epoch"], UTC).isoformat(),
-        "samples": len(stats),
+        "samples": len(snapshots),
         "elapsed_s": round(elapsed, 3),
         "activity": "work_observed" if active else "no_work_observed",
         "peak": peak,
-        "chromium_processes": distribution([float(n) for n in browsers]),
-        "services": {
-            name: {
-                "cpu_pct": distribution([row[name][0] for row in stats]),
-                "memory_mib": distribution([row[name][1] for row in stats]),
-            }
-            for name in sorted(stats[0])
-        },
-        "cpu_total_pct": distribution([sum(cpu for cpu, _ in row.values()) for row in stats]),
         "commits": commits,
         "commits_per_s": round(commits / elapsed, 3),
         "seq_scans": sorted(scans, key=lambda r: -int(r["rows"])),

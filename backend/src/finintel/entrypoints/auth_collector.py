@@ -76,6 +76,7 @@ async def authorization_service(
                 douyin_direct = transport == "direct" and isinstance(intercept, Path)
                 adapter = BrowserAdapter(
                     browser,
+                    requests=driver.request,
                     resolve=resolve,
                     intercept=intercept,
                     offline_manual=offline_manual,

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.resources import canonical_sha256
@@ -449,11 +449,10 @@ async def recoverable_transcript_jobs(
 ) -> list[TaskDraft]:
     """替换已证明未发送的计划异常或取消，保留原任务作为不可变证据。"""
 
-    recovered: list[TaskDraft] = []
+    candidates = {}
     for job in jobs:
         previous = tasks.get(job.idempotency_key())
         if previous is None:
-            recovered.append(job)
             continue
         failure = (previous.result_manifest or {}).get("failure")
         reason = str(failure.get("reason", "")) if isinstance(failure, dict) else ""
@@ -468,26 +467,23 @@ async def recoverable_transcript_jobs(
         stale_cancel = (
             previous.state == "CANCELLED" and previous.control_reason == "input_superseded"
         )
-        if not planning_error and not stale_cancel:
+        if planning_error or stale_cancel:
+            candidates[job.idempotency_key()] = previous.id
+    if not candidates:
+        return jobs
+    # 按页查询而非每个计划节点开两次查询。保留第二次独立核验，覆盖晚到的费用。
+    runs = select(TaskAttempt.task_id).join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+    ids = set(candidates.values())
+    ids.difference_update(await db.scalars(runs.where(TaskAttempt.task_id.in_(ids))))
+    if ids:
+        reservations = runs.join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+        ids.difference_update(await db.scalars(reservations.where(TaskAttempt.task_id.in_(ids))))
+    recovered: list[TaskDraft] = []
+    for job in jobs:
+        if candidates.get(job.idempotency_key()) not in ids:
             recovered.append(job)
             continue
-        runs = await db.scalar(
-            select(func.count(AgentRun.id))
-            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-            .where(TaskAttempt.task_id == previous.id)
-        )
-        if runs:
-            recovered.append(job)
-            continue
-        reservations = await db.scalar(
-            select(func.count(UsageReservation.id))
-            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-            .where(TaskAttempt.task_id == previous.id)
-        )
-        if reservations:
-            recovered.append(job)
-            continue
+        previous = tasks[job.idempotency_key()]
         recovered.append(
             replace(
                 job,

@@ -66,6 +66,14 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+if [[ "${1:-}" == "--idle-cost" ]]; then
+  export M004_EVIDENCE_DIR
+  M004_EVIDENCE_DIR=$(mktemp -d)
+  python -m pytest -q --tb=short -m integration \
+    tests/integration/test_reading_layout_pipeline.py \
+    tests/integration/test_summary_handoff_pg.py
+  exit 0
+fi
 if [[ "${1:-}" == "--idle-history" ]]; then
   export M004_EVIDENCE_DIR
   M004_EVIDENCE_DIR=$(mktemp -d)

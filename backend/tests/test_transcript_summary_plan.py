@@ -409,14 +409,14 @@ def test_pre_send_source_runs_name_error_gets_one_clean_replacement() -> None:
         },
     )
     db = AsyncMock()
-    db.scalar.side_effect = [0, 0]
+    db.scalars.side_effect = [[], []]
 
     recovered = asyncio.run(recoverable_transcript_jobs(db, jobs, {failed.idempotency_key: failed}))
 
     assert recovered[0].rerun_generation == 1
     assert recovered[0].semantic_inputs["recovered_from_task_id"] == str(failed.id)
     assert recovered[0].idempotency_key() != failed.idempotency_key
-    assert db.scalar.await_count == 2
+    assert db.scalars.await_count == 2
 
 
 def test_failure_with_model_run_or_reservation_is_never_auto_replaced() -> None:
@@ -431,9 +431,9 @@ def test_failure_with_model_run_or_reservation_is_never_auto_replaced() -> None:
         result_manifest={"failure": {"reason": "NameError: source_runs is unavailable"}},
     )
 
-    for counts in ([1], [0, 1]):
+    for counts in ([[failed.id]], [[], [failed.id]]):
         db = AsyncMock()
-        db.scalar.side_effect = counts
+        db.scalars.side_effect = counts
         recovered = asyncio.run(
             recoverable_transcript_jobs(db, jobs, {failed.idempotency_key: failed})
         )
@@ -452,7 +452,7 @@ def test_pre_send_stale_cancel_gets_one_clean_replacement() -> None:
         result_manifest={},
     )
     db = AsyncMock()
-    db.scalar.side_effect = [0, 0]
+    db.scalars.side_effect = [[], []]
 
     recovered = asyncio.run(
         recoverable_transcript_jobs(db, jobs, {cancelled.idempotency_key: cancelled})
@@ -461,7 +461,7 @@ def test_pre_send_stale_cancel_gets_one_clean_replacement() -> None:
     assert recovered[0].rerun_generation == 1
     assert recovered[0].semantic_inputs["recovered_from_task_id"] == str(cancelled.id)
     assert recovered[0].idempotency_key() != cancelled.idempotency_key
-    assert db.scalar.await_count == 2
+    assert db.scalars.await_count == 2
 
 
 def test_truncated_transcript_page_keeps_real_text_in_local_excerpt() -> None:
@@ -508,11 +508,11 @@ def test_stale_cancel_with_model_run_is_never_auto_replaced() -> None:
         idempotency_key=jobs[0].idempotency_key(),
     )
     db = AsyncMock()
-    db.scalar.side_effect = [1]
+    db.scalars.side_effect = [[cancelled.id]]
 
     recovered = asyncio.run(
         recoverable_transcript_jobs(db, jobs, {cancelled.idempotency_key: cancelled})
     )
 
     assert recovered == jobs
-    assert db.scalar.await_count == 1
+    assert db.scalars.await_count == 1

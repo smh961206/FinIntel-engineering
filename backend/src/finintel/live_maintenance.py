@@ -10,16 +10,19 @@ from uuid import UUID
 
 from psycopg import AsyncConnection
 from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.providers import ProviderRegistry
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
-from finintel.db.models import LiveSession, RecordingRun
+from finintel.db.models import LiveSession, RecordingRun, TranscriptSegment
 from finintel.db.notifications import SUMMARY_TRANSITION_CHANNEL
 from finintel.heartbeat import count_activity, measure_activity
 from finintel.live_policy import Stage, authorized_session, eligible_page
 from finintel.pipeline_observation import PipelineObserver, ScanPage
+from finintel.recording.audio_status import confirmed_audio_clause
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
+from finintel.recording.retirement import dispatchable
 from finintel.runtime.recovery import RecoveryManager
 from finintel.runtime.service import TaskRuntime
 from finintel.timeline import Batch
@@ -156,6 +159,48 @@ _RECENT_WORK = select(
 )
 
 
+async def _empty_sessions(
+    db: AsyncSession, stage: Stage, sessions: list[UUID], completed: dict[UUID, str]
+) -> set[UUID]:
+    """只排除已证明本页无需处理的场次。未结束、疑似缺失或清单变更仍逐场核验。"""
+    if not sessions:
+        return set()
+    if stage == "correction":
+        need = (
+            select(TranscriptSegment.id)
+            .where(
+                TranscriptSegment.content_id == LiveSession.content_id,
+                TranscriptSegment.corrected_document_id.is_(None),
+            )
+            .exists()
+        )
+        return set(
+            await db.scalars(
+                select(LiveSession.id).where(
+                    LiveSession.id.in_(sessions), LiveSession.ended_at.is_not(None), ~need
+                )
+            )
+        )
+    if stage != "asr":
+        return set()
+    # 不调用带空元组的 dispatchable，空元组代表合成流。
+    info = RecordingRun.process_info
+    runs = await db.execute(
+        select(
+            RecordingRun.session_id,
+            RecordingRun.id,
+            info["manifest_sha256"].astext,
+            RecordingRun.ended_at,
+            confirmed_audio_clause(),
+        ).where(dispatchable(tuple(sessions)), info["audio_batches"].as_integer() > 0)
+    )
+    empty = set(sessions)
+    for sid, run_id, digest, ended, confirmed in runs:
+        if ended is None or not confirmed or not digest or completed.get(run_id) != digest:
+            empty.discard(sid)
+    return empty
+
+
 type SessionScan = Callable[[UUID, UUID | None], Awaitable[UUID | None]]
 
 
@@ -168,6 +213,7 @@ def account_scanner(
     observer: PipelineObserver | None = None,
     *,
     defer_history: bool = False,
+    completed: dict[UUID, str] | None = None,
 ) -> Page:
     """一轮每场处理一页。单场的异常不会使其余账号停在同一游标。"""
     cursors: dict[UUID, UUID] = {}
@@ -178,6 +224,7 @@ def account_scanner(
     async def run(after: UUID | None) -> UUID | None:
         nonlocal next_scan, history_due, retry_round
         sessions: list[UUID] = []
+        empty: set[UUID] = set()
         following = after
         scanned = False
         if wake:
@@ -210,6 +257,11 @@ def account_scanner(
                 if after is None:
                     retry_round = False
                 page, following = await eligible_page(db, stage, after)
+                if defer_history and completed is not None and not retry_round:
+                    # 定向通知和续页一律交给原来的扫描器；查询出错不得推断为空。
+                    eligible = [sid for sid in page if sid not in cursors and sid not in sessions]
+                    if len(eligible) > 1:
+                        empty = await _empty_sessions(db, stage, eligible, completed)
                 if defer_history and following is None and not retry_round:
                     history_due = now + HISTORY_SECONDS
             sessions.extend(page)
@@ -219,7 +271,11 @@ def account_scanner(
             evidence = ScanPage(stage, session)
             try:
                 with evidence.tracking():
-                    cursor = await scan(session, cursors.get(session))
+                    if session in empty:
+                        count_activity(f"history.{stage}.empty")
+                        cursor = None
+                    else:
+                        cursor = await scan(session, cursors.get(session))
                 scanned = True
                 if observer is not None:
                     observer.observe(evidence, datetime.now(UTC), complete=not cursor)
@@ -329,6 +385,7 @@ async def live_maintenance(
             period,
             observer,
             defer_history=stage in ("asr", "correction"),
+            completed=completed_manifests,
         )
 
     stages: dict[str, Page | CountedPage] = {

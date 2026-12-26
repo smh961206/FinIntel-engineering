@@ -8,9 +8,18 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+
+_scope = ContextVar("activity_scope", default="other")
+
+
+def count_reservation_read() -> None:
+    """只记录预留表查询次数及既有的低基数业务阶段，不接收 SQL 或参数。"""
+    count_activity(f"reservation.{_scope.get()}.reads")
+
 
 _started_ns = time.time_ns()
 _counts: Counter[str] = Counter()
@@ -24,6 +33,7 @@ def count_activity(key: str, amount: int = 1) -> None:
 
 @contextmanager
 def measure_activity(name: str) -> Iterator[None]:
+    token = _scope.set(name)
     started = time.monotonic_ns()
     try:
         yield
@@ -31,6 +41,7 @@ def measure_activity(name: str) -> Iterator[None]:
         count_activity(f"{name}.errors")
         raise
     finally:
+        _scope.reset(token)
         count_activity(f"{name}.calls")
         count_activity(f"{name}.us", (time.monotonic_ns() - started) // 1000)
 

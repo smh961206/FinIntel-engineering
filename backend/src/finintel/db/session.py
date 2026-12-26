@@ -7,13 +7,27 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+
+from finintel.heartbeat import count_reservation_read
+
+
+def _observe_usage(
+    conn: object,
+    cursor: object,
+    statement: str,
+    parameters: object,
+    context: object,
+    executemany: bool,
+) -> None:
+    if "usage_reservations" in statement and statement.startswith(("SELECT", "WITH")):
+        count_reservation_read()
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +83,7 @@ class Database:
                 )
             },
         )
+        event.listen(self.engine.sync_engine, "before_cursor_execute", _observe_usage)
         self.session_factory = async_sessionmaker(
             self.engine,
             class_=AsyncSession,

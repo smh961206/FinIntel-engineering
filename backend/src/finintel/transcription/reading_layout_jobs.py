@@ -3,12 +3,14 @@
 Real provider calls remain disabled until a separate budget/scope pilot is approved.
 """
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, literal, or_, select
+from sqlalchemy import Boolean, Row, Text, and_, column, or_, select, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
@@ -249,11 +251,76 @@ async def audio_drained(db: AsyncSession, live: LiveSession, completed: dict[UUI
     return pending is None
 
 
+async def _blocked_layouts(db: AsyncSession, content_id: UUID, drafts: list[TaskDraft]) -> set[str]:
+    """按页一次匹配同场窗口和摘要。保留每个候选各自的外呼许可及版本键。"""
+    if not drafts:
+        return set()
+    pending = values(
+        column("scope", Text),
+        column("digest", Text),
+        column("draft_key", Text),
+        column("external", Boolean),
+        name="layout_candidates",
+    ).data(
+        [
+            (
+                draft.scope_key,
+                draft.semantic_inputs["digest"],
+                draft.idempotency_key(),
+                draft.external_side_effects,
+            )
+            for draft in drafts
+        ]
+    )
+    # 不按任务执行相关子查询。任一尝试未决，或换版重试遇到已结算失败，均拦截该候选。
+    query = (
+        select(pending.c.draft_key)
+        .select_from(pending)
+        .join(
+            Task,
+            and_(
+                Task.kind == KIND,
+                Task.content_id == content_id,
+                Task.input_manifest["scope_key"].astext == pending.c.scope,
+                Task.input_manifest["semantic_inputs"]["digest"].astext == pending.c.digest,
+            ),
+        )
+        .outerjoin(TaskAttempt, TaskAttempt.task_id == Task.id)
+        .outerjoin(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+        .outerjoin(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+        .where(
+            or_(
+                Task.state.not_in(TASK_TERMINAL_STATES),
+                UsageReservation.state.in_(("reserved", "submitted", "unknown")),
+                and_(
+                    pending.c.external,
+                    Task.idempotency_key != pending.c.draft_key,
+                    Task.state.in_(("FAILED", "CANCELLED")),
+                    Task.input_manifest["external_side_effects"].as_boolean(),
+                    UsageReservation.state == "settled",
+                ),
+            )
+        )
+        .distinct()
+    )
+    return set(await db.scalars(query))
+
+
 async def settled_layout_failure(db: AsyncSession, draft: TaskDraft) -> UUID | None:
-    """关场后仅为同一窗口、同一次运行且每一轮均已核实的失败生成系统排版。"""
+    key = draft.idempotency_key()
+    return (await _layout_failures(db, draft.content_id, [key])).get(key)
+
+
+async def _layout_failures(
+    db: AsyncSession, content_id: UUID | None, keys: list[str]
+) -> dict[str, UUID]:
+    """不同窗口单独核验证据，不能跨任务拼接账本或以已结算覆盖未决。"""
+    if not keys:
+        return {}
     rows = (
         await db.execute(
             select(
+                Task.idempotency_key,
                 Task.id.label("task_id"),
                 Task.control_reason,
                 Task.result_manifest["failure"]["side_effect_state"].astext.label("effect"),
@@ -271,16 +338,27 @@ async def settled_layout_failure(db: AsyncSession, draft: TaskDraft) -> UUID | N
             .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
             .where(
                 Task.kind == KIND,
-                Task.content_id == draft.content_id,
+                Task.content_id == content_id,
                 Task.state == "FAILED",
                 Task.control_reason.in_(
                     ("READING_LAYOUT_INVALID", "READING_LAYOUT_FAILED", "READING_PRIOR_USAGE")
                 ),
-                Task.idempotency_key == draft.idempotency_key(),
+                Task.idempotency_key.in_(keys),
                 UsageReservation.state != "released",
             )
         )
     ).all()
+    by_key: dict[str, list[Row[Any]]] = {}
+    for row in rows:
+        by_key.setdefault(row.idempotency_key, []).append(row)
+    return {
+        key: task
+        for key, entries in by_key.items()
+        if (task := _confirmed_failure(entries)) is not None
+    }
+
+
+def _confirmed_failure(rows: Sequence[Row[Any]]) -> UUID | None:
     if len(rows) not in (1, 2) or len({row.reservation_id for row in rows}) != len(rows):
         return None
     # 旧任务在编译时拒绝断点，新任务在运行时校验并最多修复一次。
@@ -346,6 +424,7 @@ async def scan_reading_layouts(
             query = query.where(TranscriptSegment.id > after)
         rows = (await db.execute(query)).all()
         keys = {(part, seq // WINDOW_SIZE) for _, part, seq in rows[:24]}
+        candidates: list[tuple[TaskDraft, tuple[SourceLine, ...]]] = []
         ready: list[TaskDraft] = []
         prompts = None
         boundaries = None
@@ -386,48 +465,30 @@ async def scan_reading_layouts(
                 pilot,
                 window_boundaries(lines, boundaries),
             )
-            blocked = await db.scalar(
-                select(Task.id)
-                .where(
-                    Task.kind == KIND,
-                    Task.content_id == content_id,
-                    Task.input_manifest["scope_key"].astext == draft.scope_key,
-                    Task.input_manifest["semantic_inputs"]["digest"].astext
-                    == draft.semantic_inputs["digest"],
-                    # 换版不能绕过未决费用，也不能把已结算的失败当作新授权。
-                    # 同键失败继续由关场检查决定是否可做无外呼的系统排版。
-                    or_(
-                        Task.state.not_in(TASK_TERMINAL_STATES),
-                        select(UsageReservation.id)
-                        .select_from(TaskAttempt)
-                        .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
-                        .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
-                        .where(
-                            TaskAttempt.task_id == Task.id,
-                            or_(
-                                UsageReservation.state.in_(("reserved", "submitted", "unknown")),
-                                and_(
-                                    literal(draft.external_side_effects),
-                                    Task.idempotency_key != draft.idempotency_key(),
-                                    Task.input_manifest["external_side_effects"].as_boolean(),
-                                    UsageReservation.state == "settled",
-                                ),
-                            ),
-                        )
-                        .correlate(Task)
-                        .exists(),
-                    ),
-                )
-                .limit(1)
+            candidates.append((draft, lines))
+        blocked = await _blocked_layouts(db, content_id, [item[0] for item in candidates])
+        failures = (
+            await _layout_failures(
+                db,
+                content_id,
+                [
+                    item[0].idempotency_key()
+                    for item in candidates
+                    if item[0].idempotency_key() not in blocked
+                ],
             )
-            if blocked:
+            if ended
+            else {}
+        )
+        for draft, lines in candidates:
+            if draft.idempotency_key() in blocked:
                 continue
             if paired:
                 if can_schedule is None:
                     can_schedule = await remaining_corrections(db, content_id, paired) > 0
                 if await corrections_pending(db, content_id, lines, can_schedule=can_schedule):
                     continue
-            if ended and (failed := await settled_layout_failure(db, draft)):
+            if failed := failures.get(draft.idempotency_key()):
                 draft = replace(
                     draft,
                     external_side_effects=False,
