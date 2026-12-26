@@ -640,3 +640,33 @@
     outline-color: var(--fi-focus);
   }
 }
+
+/* 音量轨道与进度条同色，保留原生滑块的键盘、触摸和读屏行为。 */
+.player-volume {
+  appearance: none;
+  background:
+    linear-gradient(#00bfff 0 0) left center no-repeat,
+    linear-gradient(rgb(255 255 255 / 34%) 0 0) left center no-repeat;
+  border: 0;
+  padding: 0;
+}
+.player-volume::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 0 2px #00bfff;
+}
+.player-volume::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 0;
+  background: white;
+  box-shadow: 0 0 0 2px #00bfff;
+}
+.player-volume:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}

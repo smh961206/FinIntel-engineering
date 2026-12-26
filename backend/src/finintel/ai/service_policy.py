@@ -16,7 +16,7 @@ from finintel.ai.service_catalog import (
     AShareProvider,
     ServiceKey,
 )
-from finintel.db.models import AgentRun, ProviderConfig, Setting
+from finintel.db.models import AgentRun, ProviderConfig, Setting, Task
 
 POLICY_KEY = "external_services.policy"
 HISTORY_PREFIX = "external_services.policy.version."
@@ -111,6 +111,20 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
         if isinstance(request, dict):
             code = str(request.get("task_code"))
     if code not in ("PT-003", "PT-010", "PT-025", "PT-026"):
+        return
+    if code == "PT-010" and isinstance(spec, dict) and spec.get("stage_root"):
+        root = await db.get(Task, UUID(str(spec["stage_root"])))
+        if not root or root.kind != "live.summary" or root.state != "SUCCESS":
+            raise ValueError("总结阶段起始任务无效")
+        previous = root.input_manifest["semantic_inputs"]
+        if any(
+            previous.get(k) != spec.get(k)
+            for k in ("code", "digest", "session_id", "base", "summary_stage")
+        ):
+            raise ValueError("总结阶段冻结范围不同")
+        manifest["chat_policy"] = FrozenRoute.model_validate(
+            root.input_manifest["chat_policy"]
+        ).model_dump(mode="json")
         return
     version = await read_policy(db)
     route = version.policy.routes.get(code) or default_route(code)

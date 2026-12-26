@@ -20,19 +20,24 @@ from finintel.runtime.service import TaskRuntime
 def test_summary_transition_notification_is_transactional() -> None:
     async def run() -> None:
         session = AsyncMock(spec=AsyncSession)
-        await notify_summary_transition(session)
+        content = uuid4()
+        await notify_summary_transition(session, content)
         statement, parameters = session.execute.await_args.args
-        assert str(statement) == "SELECT pg_notify(:channel, '')"
-        assert parameters == {"channel": SUMMARY_TRANSITION_CHANNEL}
+        assert str(statement) == "SELECT pg_notify(:channel, :content)"
+        assert parameters == {
+            "channel": SUMMARY_TRANSITION_CHANNEL,
+            "content": f"live.summary:{content}",
+        }
 
     asyncio.run(run())
 
 
-def test_only_terminal_summary_task_notifies_main_worker() -> None:
+def test_text_and_summary_terminal_tasks_notify_main_worker() -> None:
     async def run(kind: str, state: str) -> None:
         task = Mock(spec=Task)
         task.id = uuid4()
         task.kind = kind
+        task.content_id = uuid4()
         task.state = state
         task.progress = None
         writer = Mock()
@@ -46,11 +51,12 @@ def test_only_terminal_summary_task_notifies_main_worker() -> None:
                 attempt_no=1,
                 reason=None,
             )
-            assert notify.await_count == int(kind == "live.summary" and state == "SUCCESS")
+            assert notify.await_count == int(kind != "live.topics" and state == "SUCCESS")
 
     asyncio.run(run("live.summary", "SUCCESS"))
     asyncio.run(run("live.summary", "RUNNING"))
     asyncio.run(run("live.topics", "SUCCESS"))
+    asyncio.run(run("transcript.reading_layout", "SUCCESS"))
 
 
 def test_poll_wakes_immediately_when_summary_child_finishes() -> None:
@@ -121,3 +127,12 @@ def test_summary_listener_uses_dedicated_channel(monkeypatch: pytest.MonkeyPatch
 
     asyncio.run(run())
     assert Connection.queries == [f"LISTEN {SUMMARY_TRANSITION_CHANNEL}"]
+
+
+def test_wake_coalesces_valid_contents_and_tolerates_legacy_notifications() -> None:
+    wake = maintenance.SummaryWake()
+    first, second = uuid4(), uuid4()
+    for payload in ("", "bad", str(first), str(second), str(first)):
+        wake.receive(payload)
+    assert list(wake.pending) == [first, second]
+    assert wake.is_set()

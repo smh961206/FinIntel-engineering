@@ -1,3 +1,8 @@
+import type { ApiSchemas } from "../../api/client";
+import { StatusBadge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { sessionTasksHref } from "./sessionTasks";
+import { stageCurrentStatus } from "./stageStatus";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -40,23 +45,41 @@ export function ReadingPlaceholder({
   icon,
   title,
   description,
+  stage,
+  sessionId,
   children,
 }: {
   icon: LucideIcon;
   title: string;
   description?: string;
+  stage?: ApiSchemas["LiveStageHealth"] | undefined;
+  sessionId?: string;
   children?: ReactNode;
 }) {
+  const status = stage ? stageCurrentStatus(stage) : null;
   return (
-    <div className="flex min-h-full flex-col items-center justify-center gap-3 px-3 py-4 text-center">
-      <PlaceholderArt icon={icon} />
-      <div>
-        <h3 className="text-sm font-semibold text-ink">{title}</h3>
+    <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 py-6 text-center">
+      <div
+        role={status?.tone === "danger" ? "alert" : "status"}
+        className="flex flex-col items-center"
+      >
+        <PlaceholderArt icon={icon} animated={!!stage?.running} />
+        {status && <StatusBadge tone={status.tone}>{status.badge}</StatusBadge>}
+        <h3 className="mt-2 text-sm font-semibold leading-6 text-ink">
+          {status && stage?.state !== "SUCCESS" ? status.text : title}
+        </h3>
         {description && (
-          <p className="mt-1.5 max-w-64 text-xs leading-5 text-muted">{description}</p>
+          <p className="mt-1 max-w-md text-sm leading-6 text-secondary">{description}</p>
         )}
       </div>
-      {children}
+      <div className="flex flex-wrap items-center justify-center gap-2 empty:hidden">
+        {children}
+        {stage && sessionId && (
+          <Button asChild size="compact" variant={children ? "secondary" : "primary"}>
+            <a href={sessionTasksHref(sessionId, { kind: stage.kind })}>查看任务</a>
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

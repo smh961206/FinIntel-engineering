@@ -3193,6 +3193,8 @@ export interface components {
          *       "correction_bps": 9999,
          *       "timeline_bps": 7121,
          *       "summary_state": "FAILED",
+         *       "summary_wait_reason": null,
+         *       "summary_idle_seconds": null,
          *       "summary_message": "总结输出达到长度上限，未发布不完整内容。",
          *       "task_id": "3fc1a950-5308-44cf-a9f2-e98a4189c411"
          *     }
@@ -3205,6 +3207,13 @@ export interface components {
             /** @enum {string} */
             summary_state: "NONE" | "WAITING" | "PROCESSING" | "PARTIAL" | "FAILED" | "READY" | "CANCELLED" | "UNAVAILABLE";
             summary_message: string;
+            /**
+             * @description 等待原因。非等待或旧版响应可为空。
+             * @enum {string|null}
+             */
+            summary_wait_reason?: "LIVE" | "ARCHIVE" | "AUDIO" | "TEXT" | "DISPATCH" | "QUEUE" | "AUTH" | "BUDGET" | "RETRY" | "DEPENDENCY" | "RECONCILE" | "RECOVERY" | "CONTINUE" | null;
+            /** @description 等待调度或执行时距相关任务最近更新的秒数。非精确入队时长，缺少记录为 null。 */
+            summary_idle_seconds?: number | null;
             /** Format: uuid */
             task_id: string | null;
             audio_gaps?: components["schemas"]["LiveCoverageGap"][];

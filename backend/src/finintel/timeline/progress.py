@@ -50,6 +50,25 @@ class LiveAnalysisProgress(BaseModel):
         "CANCELLED",
         "UNAVAILABLE",
     ] = "NONE"
+    summary_wait_reason: (
+        Literal[
+            "LIVE",
+            "ARCHIVE",
+            "AUDIO",
+            "TEXT",
+            "DISPATCH",
+            "QUEUE",
+            "AUTH",
+            "BUDGET",
+            "RETRY",
+            "DEPENDENCY",
+            "RECONCILE",
+            "RECOVERY",
+            "CONTINUE",
+        ]
+        | None
+    ) = None
+    summary_idle_seconds: int | None = None
     summary_message: str = "本场尚无可读取的整场总结。"
     task_id: UUID | None = None
     audio_gaps: list[CoverageGap] = []
@@ -88,7 +107,14 @@ def summary_status(view: LiveAnalysisProgress, state: str, reason: str | None) -
         "ANALYSIS_PRIOR_USAGE",
     ):
         view.summary_state = "FAILED" if state == "FAILED" else "WAITING"
+        view.summary_wait_reason = "RECONCILE" if state != "FAILED" else None
         view.summary_message = "总结调用结果或费用待核对，确认前不会自动重发。"
+    elif state in ("PENDING", "QUEUED"):
+        view.summary_state = "WAITING"
+        view.summary_wait_reason = "QUEUE"
+        view.summary_message = (
+            "总结任务已创建，等待执行。" if state == "PENDING" else "总结任务已入队，等待执行。"
+        )
     elif state == "FAILED":
         view.summary_state = "FAILED"
         view.summary_message = {
@@ -102,6 +128,14 @@ def summary_status(view: LiveAnalysisProgress, state: str, reason: str | None) -
         view.summary_message = "总结任务已取消。"
     elif state in ("WAITING_AUTH", "WAITING_BUDGET", "RETRY_WAITING", "WAITING_DEPENDENCY"):
         view.summary_state = "WAITING"
+        if state == "WAITING_AUTH":
+            view.summary_wait_reason = "AUTH"
+        elif state == "WAITING_BUDGET":
+            view.summary_wait_reason = "BUDGET"
+        elif state == "RETRY_WAITING":
+            view.summary_wait_reason = "RETRY"
+        else:
+            view.summary_wait_reason = "DEPENDENCY"
         view.summary_message = {
             "WAITING_AUTH": "等待服务授权。",
             "WAITING_BUDGET": "等待可用预算。",
@@ -160,9 +194,20 @@ def _apply_summary_task(
         # 分章/详述任务成功不等于整场报告已发布。保持等待状态，
         # 避免把两次计划之间的汇编间隙误报为仍在调用模型。
         view.summary_state = "WAITING"
-        view.summary_message = "分章结果已保存，正在等待整场汇编与发布。"
+        view.summary_wait_reason = "CONTINUE"
+        view.summary_message = {
+            "chapters": "分章结果已保存，等待调度后续分章或综述。",
+            "overview": "综述与补充已保存，等待调度详述与发布。",
+            "detail": "详述结果已保存，等待后续详述与发布。",
+        }.get(latest[3] or "", "分章结果已保存，正在等待整场汇编与发布。")
     else:
         summary_status(view, state, latest[2])
+        if state == "RUNNING":
+            view.summary_message = {
+                "chapters": "正在整理分章。",
+                "overview": "正在生成综述与补充。",
+                "detail": "正在生成详述并汇编发布。",
+            }.get(latest[3] or "", view.summary_message)
 
 
 async def closeout_wait(
@@ -202,26 +247,32 @@ async def closeout_wait(
         view.task_id = blocked[0]
         view.summary_state = "WAITING"
         label = STAGE_LABELS.get(task_stage(blocked[1], blocked[3]), blocked[1])
+        view.summary_wait_reason = "RECOVERY"
         view.summary_message = label + "任务租约已过期，正在等待恢复检查。"
     elif await db.scalar(pending_archive(session)):
         view.summary_state = "WAITING"
+        view.summary_wait_reason = "ARCHIVE"
         view.summary_message = "尾片仍在核验封存，完成后再生成整场总结。"
     elif await db.scalar(pending_audio(session)):
         view.summary_state = "WAITING"
+        view.summary_wait_reason = "AUDIO"
         view.summary_message = "关场后音频仍在登记或核验，完成后再生成整场总结。"
     elif not view.task_id:
         if await db.scalar(pending_text(content)):
+            view.summary_wait_reason = "TEXT"
             view.summary_message = "正在等待直播转写、逐字稿校对和语义分段收尾。"
         elif view.transcript_bps in (None, 0):
             # 所有自动文字任务都已结束却没有可用正文。不能反复用“等待收尾”
             # 掩盖输入缺失，也不自动追加第三次付费识别。
             view.summary_state = "UNAVAILABLE"
+            view.summary_wait_reason = None
             view.summary_message = (
                 "已登记的音频未形成可用逐字稿，因此未生成整场总结。"
                 "请查看转写任务与录制诊断，核对空识别、执行异常或覆盖缺口。"
             )
         else:
-            view.summary_message = "关场文字处理已结束，正在准备整场总结。"
+            view.summary_wait_reason = "DISPATCH"
+            view.summary_message = "关场文字处理已结束，已有可用逐字稿，等待调度创建整场总结任务。"
 
 
 async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveAnalysisProgress:
@@ -331,6 +382,7 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         )
     elif await authorized_session(db, content, "summary") == session:
         view.summary_state = "WAITING"
+        view.summary_wait_reason = "LIVE"
         view.summary_message = "下播后，尾片封存和逐字稿处理完成时自动生成。"
     if view.summary_state == "PARTIAL" and report and isinstance(report[2], list):
         notes = [note for note in (LOCAL_CHAPTER_NOTE, LOCAL_ASSEMBLY_NOTE) if note in report[2]]
@@ -338,4 +390,19 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
             view.summary_message = "".join(notes)
     if view.summary_state in ("WAITING", "PROCESSING"):
         await closeout_wait(db, session, content, view)
+        if view.summary_wait_reason in ("DISPATCH", "CONTINUE", "QUEUE"):
+            target = (
+                Task.id == view.task_id
+                if view.task_id
+                else Task.kind.in_(
+                    ("live_segment.asr", "live_segment.correct", "transcript.reading_layout")
+                )
+            )
+            age = await db.scalar(
+                select(
+                    func.extract("epoch", func.clock_timestamp() - func.max(Task.updated_at))
+                ).where(Task.content_id == content, target)
+            )
+            if age is not None:
+                view.summary_idle_seconds = max(0, int(age))
     return view

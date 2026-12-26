@@ -153,6 +153,7 @@ class Plan:
     source_runs: tuple[str, ...] = ()
     reproject: ReplayReport | None = None
     overview: dict[str, Any] | None = None
+    prior_steps: dict[str, dict[str, Any]] | None = None
     parallel_leaf: bool = False
     page_index: int | None = None
 

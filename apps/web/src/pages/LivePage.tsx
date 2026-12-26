@@ -1,3 +1,4 @@
+import { summaryBusy } from "./live/summaryState";
 import { LiveProcessing } from "./live/LiveProcessing";
 import { RecordingDiagnostics } from "./live/RecordingDiagnostics";
 import { SearchInput } from "../components/ui/search-input";
@@ -190,9 +191,7 @@ function Documents({ session }: { session: Session }) {
     !!session.ended_at &&
     session.platform_state === "OFFLINE" &&
     ["FINALIZING", "CLOSED"].includes(session.session_state);
-  const summaryActive =
-    session.analysis_progress?.summary_state === "WAITING" ||
-    session.analysis_progress?.summary_state === "PROCESSING";
+  const summaryActive = summaryBusy(session.analysis_progress);
   const summary = useQuery({
     queryKey: ["documents", id, "summary"],
     queryFn: ({ signal }) => getLiveSummary(id, signal),
@@ -200,6 +199,17 @@ function Documents({ session }: { session: Session }) {
     refetchInterval: ({ state }) =>
       state.data !== null && !processing && !summaryActive ? false : summaryActive ? 5000 : 30000,
   });
+  const publishedTask = ["READY", "PARTIAL"].includes(
+    session.analysis_progress?.summary_state ?? "",
+  )
+    ? session.analysis_progress?.task_id
+    : null;
+  const loadedTask = summary.data?.task_id;
+  useEffect(() => {
+    if (ended && publishedTask && publishedTask !== loadedTask) {
+      void client.invalidateQueries({ queryKey: ["documents", id, "summary"] });
+    }
+  }, [client, ended, id, publishedTask, loadedTask]);
   const reportVersion = summary.data?.version;
   useEffect(() => {
     if (!reportVersion) return;

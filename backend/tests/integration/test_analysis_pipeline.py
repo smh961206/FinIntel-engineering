@@ -520,7 +520,7 @@ async def automatic_report(
                             }
                         )
                     generation = 1
-                    if kill_worker and inputs.get("summary_stage") == "chapters":
+                    if kill_worker and inputs.get("request_key") == "chapter_page:0":
                         child = await asyncio.create_subprocess_exec(
                             sys.executable,
                             "-c",
@@ -567,14 +567,18 @@ async def automatic_report(
                         dispatch_generation=generation,
                         worker_id="offline-analysis",
                     )
-                    if kill_worker and inputs.get("summary_stage") == "chapters":
+                    if kill_worker and inputs.get("request_key") == "chapter_page:1":
                         assert attempts == [str(coverage.lines[1].anchor_id)]
-                    if reject_page and inputs.get("summary_stage") == "chapters":
+                    if reject_page and inputs.get("request_key") == "chapter_page:1":
                         assert status == "failed:ANALYSIS_FAILED"
                         failed_task = (await worker.runtime.get_task(task_id)).task
                         assert (
-                            len(failed_task.result_manifest["workflows"]["summary-v1"]["steps"])
-                            == 1
+                            len(
+                                failed_task.result_manifest["workflows"]["summary-v1"].get(
+                                    "steps", {}
+                                )
+                            )
+                            == 0
                         )
                         retry = await worker.runtime.retry_now(task_id)
                         status = await worker.task_worker.execute(
@@ -703,6 +707,16 @@ async def automatic_report(
                             await reprocess(worker.runtime, session, request)
                         assert len(calls) == 1
                         return
+                    if i == 0 and two_pages:
+                        from finintel.timeline.progress import read_progress as read_stage
+
+                        await execute(False)
+                        async with database.session() as db:
+                            waiting = await read_stage(db, session, coverage.content_id)
+                            assert waiting.summary_state == "WAITING"
+                            assert waiting.summary_wait_reason == "CONTINUE"
+                            assert waiting.summary_idle_seconds is not None
+                            assert waiting.summary_idle_seconds >= 0
                     await execute(False, i == 2 and coverage.partial)
                 assert not await handler.scan(worker.runtime, live=False, selected=session)
                 total_calls = 4 if two_pages else 3
@@ -725,7 +739,7 @@ async def automatic_report(
                         )
                     )
                     assert [t.input_manifest["semantic_inputs"]["summary_stage"] for t in rows] == [
-                        "chapters",
+                        *(["chapters"] * (2 if two_pages else 1)),
                         "overview",
                         "detail",
                     ]
@@ -749,11 +763,20 @@ async def automatic_report(
                     assert all(item.usage["cache_miss_input_tokens"] == 80 for item in ledger)
                     assert len(view["citations"]) == len(coverage.lines)
                     for t, profile in zip(
-                        rows, ("chapter_page", "overview", "detail"), strict=True
+                        rows,
+                        (["chapter_page"] * (2 if two_pages else 1) + ["overview", "detail"]),
+                        strict=True,
                     ):
                         steps = t.result_manifest["workflows"]["summary-v1"]["steps"]
-                        assert len(steps) == (2 if two_pages and profile == "chapter_page" else 1)
-                        checkpoint = steps[profile + ":0"]
+                        key = t.input_manifest["semantic_inputs"]["request_key"]
+                        assert key.startswith(profile + ":")
+                        if key == "chapter_page:1":
+                            spec = t.input_manifest["semantic_inputs"]
+                            assert spec["previous_task"] == spec["stage_root"] == str(rows[0].id)
+                            assert rows[0].result_manifest["next_request"] == key
+                            assert rows[0].result_manifest["output"]
+                        checkpoint = steps[key]
+                        assert len(steps) == (2 if key == "chapter_page:1" else 1)
                         run = await db.get(AgentRun, UUID(checkpoint["run_id"]))
                         assert run
                         assert run.model_snapshot["request_profile"] == profile

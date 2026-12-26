@@ -441,6 +441,7 @@ tasks:
   offline_depends_on: [M0-06, POC-04]
   status: in_progress
 - id: M1-04
+  reading_and_handoff: ADR-297，直播三视图共用搜索与滚动，按真实引用定位，整场状态统一。M1-07 新自动总结按请求建任务，M1-03 文字任务终态定向接续。
   task_followup: 直播详情承接分阶段预览、确认与结果回查，支持语义分段与主题重建，复用自动补偿和版本保护。见 docs/development/M1-08.md。
   creator_live_ai: ADR-179 取代 ADR-173 的阶段开关与额度设置。按同场已登记输入协调语义分段和关场收尾。
   next_live_text: ADR-169，下一场语义分段跟随授权，在播滚动更新，下播等待最终音频派发及 ASR 终态后补尾窗。

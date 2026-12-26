@@ -11,18 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  FileText,
-  ListTree,
-  Film,
-  AudioLines,
-  Search,
-  ChevronUp,
-  ChevronDown,
-  ArrowRight,
-  LocateFixed,
-  X,
-} from "lucide-react";
+import { FileText, ListTree, Film, AudioLines, ArrowRight, LocateFixed, X } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
 import { LiveSummary } from "./LiveSummary";
@@ -47,7 +36,8 @@ import { expectsLiveMedia } from "../../api/live";
 import { Button } from "../../components/ui/button";
 import { TextSkeleton } from "../../components/Loading";
 import { InlineLoading } from "../../components/ui/skeleton";
-import { Input } from "../../components/ui/input";
+import { ReadingSearch, ScrollHints, SearchableReading } from "./ReadingNavigation";
+import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
 import { useLayoutStore } from "../../stores/layoutStore";
@@ -418,6 +408,8 @@ export function LiveWorkbench({
   if (missingRow && sentences.some((line) => line.id === missingRow)) setMissingRow(null);
   if (clickedLine && !sentences.some((line) => line.id === clickedLine)) setClickedLine(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const summaryPanel = useRef<HTMLDivElement>(null);
+  const [manualTimeline, setManualTimeline] = useState<string | null>(null);
   const chronology = useRef<HTMLDivElement>(null);
   const locatedSlice = useRef(false);
   useEffect(() => {
@@ -1018,7 +1010,7 @@ export function LiveWorkbench({
                 aria-label="整场总结"
                 className={
                   panelName === "总结"
-                    ? "app-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                    ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
                     : "hidden"
                 }
               >
@@ -1041,7 +1033,11 @@ export function LiveWorkbench({
                       description="生成后，可查看核心结论和专题详解。"
                     >
                       {topics.length > 0 ? (
-                        <Button size="compact" onClick={() => switchPanel("时间轴")}>
+                        <Button
+                          variant="primary"
+                          size="compact"
+                          onClick={() => switchPanel("时间轴")}
+                        >
                           查看时间轴 <ArrowRight aria-hidden />
                         </Button>
                       ) : null}
@@ -1054,8 +1050,16 @@ export function LiveWorkbench({
                   </p>
                 ) : (
                   <>
-                    <SummaryUpdate state={session.analysis_progress?.summary_state} />
+                    <SummaryUpdate
+                      progress={session.analysis_progress}
+                      state={session.analysis_progress?.summary_state}
+                    />
                     <LiveSummary
+                      origin={playback?.origin_ms ?? 0}
+                      panel={summaryPanel}
+                      active={panelName === "总结"}
+                      canSeek={canSeekLine}
+                      onSeek={showPlayback}
                       key={summary.version}
                       summary={summary}
                       liveTitle={liveTitle(session)}
@@ -1078,84 +1082,25 @@ export function LiveWorkbench({
             >
               <div className="space-y-2 px-4 pt-1 pb-1.5 empty:hidden">
                 {(lines.length > 0 || hasMore || !!search) && (
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 items-center rounded-lg border border-border bg-surface focus-within:border-accent/60">
-                      <Search aria-hidden className="ml-2.5 size-4 shrink-0 text-muted" />
-                      <Input
-                        ref={searchInput}
-                        type="search"
-                        aria-label="搜索整场逐字稿"
-                        placeholder="请输入关键词"
-                        className="h-8 min-w-0 flex-1 rounded-none border-0 bg-transparent px-2 text-[13px] focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
-                        value={search}
-                        onCompositionStart={() => setComposing(true)}
-                        onCompositionEnd={() => setComposing(false)}
-                        onBlur={() => setComposing(false)}
-                        onChange={(event) => changeSearch(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing || !keyword) return;
-                          if (event.key === "Escape") {
-                            event.preventDefault();
-                            clearSearch();
-                          }
-                          if (event.key === "Enter") {
-                            event.preventDefault();
-                            moveResult(event.shiftKey ? -1 : 1);
-                          }
-                        }}
+                  <ReadingSearch
+                    label="逐字稿"
+                    searchInput={searchInput}
+                    search={search}
+                    changeSearch={changeSearch}
+                    clearSearch={clearSearch}
+                    moveResult={moveResult}
+                    current={result ? resultIndex + 1 : 0}
+                    count={results.length}
+                    setComposing={setComposing}
+                  >
+                    {lines.length > 0 && (
+                      <TranscriptCopy
+                        className="-mr-1"
+                        label={hasMore || pagination?.failed ? "已加载逐字稿" : "整场逐字稿"}
+                        lines={sentences.some((s) => s.timing) ? sentences : lines}
                       />
-                      {keyword && (
-                        <div className="flex shrink-0 items-center gap-0.5 pr-0.5">
-                          <span
-                            role="status"
-                            className="whitespace-nowrap px-1 text-xs tabular-nums text-muted"
-                          >
-                            <span className="sr-only">匹配 </span>
-                            {result ? resultIndex + 1 : 0} / {results.length}
-                            <span className="sr-only"> 处</span>
-                          </span>
-                          <Button
-                            size="iconCompact"
-                            variant="ghost"
-                            aria-label="上一处匹配"
-                            title="上一处匹配（Shift + Enter）"
-                            disabled={results.length < 2}
-                            onClick={() => moveResult(-1)}
-                          >
-                            <ChevronUp aria-hidden />
-                          </Button>
-                          <Button
-                            size="iconCompact"
-                            variant="ghost"
-                            aria-label="下一处匹配"
-                            title="下一处匹配（Enter）"
-                            disabled={results.length < 2}
-                            onClick={() => moveResult(1)}
-                          >
-                            <ChevronDown aria-hidden />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                    {search ? (
-                      <Button
-                        variant="secondary"
-                        size="compact"
-                        aria-label="清空逐字稿搜索"
-                        onClick={clearSearch}
-                      >
-                        取消
-                      </Button>
-                    ) : (
-                      lines.length > 0 && (
-                        <TranscriptCopy
-                          className="-mr-1"
-                          label={hasMore || pagination?.failed ? "已加载逐字稿" : "整场逐字稿"}
-                          lines={sentences.some((s) => s.timing) ? sentences : lines}
-                        />
-                      )
                     )}
-                  </div>
+                  </ReadingSearch>
                 )}
                 {keyword && !result && !searchIncomplete && (
                   <p role="status" className="px-1 text-xs text-muted">
@@ -1210,6 +1155,8 @@ export function LiveWorkbench({
                     !missingRow ? (
                     <ReadingPlaceholder
                       icon={AudioLines}
+                      sessionId={session.id}
+                      stage={session.stage_health?.find((s) => s.kind === "live_segment.asr")}
                       title={transcriptUnavailable ? "未形成可用逐字稿" : "暂无逐字稿"}
                       description={
                         transcriptUnavailable
@@ -1220,7 +1167,11 @@ export function LiveWorkbench({
                       }
                     >
                       {topics.length > 0 && (
-                        <Button size="compact" onClick={() => switchPanel("时间轴")}>
+                        <Button
+                          variant="primary"
+                          size="compact"
+                          onClick={() => switchPanel("时间轴")}
+                        >
                           查看时间轴 <ArrowRight aria-hidden />
                         </Button>
                       )}
@@ -1295,60 +1246,111 @@ export function LiveWorkbench({
               aria-label="主题时间轴"
             >
               {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
-              <div
-                ref={chronology}
-                onScroll={reviewScroll}
-                tabIndex={0}
-                className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
+              <SearchableReading
+                panel={chronology}
+                active={panelName === "时间轴"}
+                label="时间轴"
+                revision={topics}
+                enabled={!!topics.length}
+                copy={
+                  <CopyValue
+                    compact
+                    label="整场时间轴"
+                    onBlocked={setManualTimeline}
+                    value={() =>
+                      topics
+                        .map((t) =>
+                          [
+                            t.start_ms === null
+                              ? ""
+                              : offset(t.start_ms - (playback?.origin_ms ?? 0)),
+                            t.heading,
+                            t.summary,
+                          ]
+                            .filter(Boolean)
+                            .join("\n"),
+                        )
+                        .join("\n\n")
+                    }
+                  />
+                }
               >
-                {loading?.timeline ? (
-                  <TextSkeleton label="正在读取时间轴" />
-                ) : (
-                  !failures?.timeline &&
-                  !listGaps.topics.length &&
-                  !topics.length && (
-                    <ReadingPlaceholder
-                      icon={ListTree}
-                      title={
-                        transcriptUnavailable
-                          ? "未生成时间轴"
-                          : current
-                            ? "暂无时间轴主题"
-                            : timeline === null
-                              ? "时间轴尚未生成"
-                              : "时间轴数据不可用"
-                      }
-                      description={
-                        transcriptUnavailable
-                          ? "本场没有可用于生成主题时间轴的逐字稿，请查看 AI 处理进度中的转写状态。"
-                          : timeline === null && !session.ended_at
-                            ? "直播期间约每 3～5 分钟生成一次主题更新。"
-                            : "主题生成后，可按时间查看内容摘要。"
-                      }
-                    >
-                      {lines.length > 0 && (
-                        <Button size="compact" onClick={() => switchPanel("逐字稿")}>
-                          查看逐字稿 <ArrowRight aria-hidden />
-                        </Button>
-                      )}
-                    </ReadingPlaceholder>
-                  )
-                )}
-                {withGaps(
-                  topics,
-                  listGaps.topics,
-                  (topic) => (
-                    <TimelineRow
-                      key={topic.entry_key}
-                      topic={topic}
-                      playing={!!playback && topic.entry_key === playingTopic}
-                      onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
-                    />
-                  ),
-                  playback?.origin_ms,
-                )}
-              </div>
+                <ManualCopy text={manualTimeline} close={() => setManualTimeline(null)} />
+                <div
+                  ref={chronology}
+                  onScroll={reviewScroll}
+                  tabIndex={0}
+                  className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
+                >
+                  {loading?.timeline ? (
+                    <TextSkeleton label="正在读取时间轴" />
+                  ) : (
+                    !failures?.timeline &&
+                    !listGaps.topics.length &&
+                    !topics.length && (
+                      <ReadingPlaceholder
+                        icon={ListTree}
+                        sessionId={session.id}
+                        stage={session.stage_health?.find((s) => s.kind === "live.topics")}
+                        title={
+                          transcriptUnavailable
+                            ? "未生成时间轴"
+                            : current
+                              ? "暂无时间轴主题"
+                              : timeline === null
+                                ? "时间轴尚未生成"
+                                : "时间轴数据不可用"
+                        }
+                        description={
+                          transcriptUnavailable
+                            ? "本场没有可用于生成主题时间轴的逐字稿，请查看 AI 处理进度中的转写状态。"
+                            : timeline === null && !session.ended_at
+                              ? "直播期间约每 3～5 分钟生成一次主题更新。"
+                              : "主题生成后，可按时间查看内容摘要。"
+                        }
+                      >
+                        {lines.length > 0 && (
+                          <Button
+                            variant="primary"
+                            size="compact"
+                            onClick={() => switchPanel("逐字稿")}
+                          >
+                            查看逐字稿 <ArrowRight aria-hidden />
+                          </Button>
+                        )}
+                      </ReadingPlaceholder>
+                    )
+                  )}
+                  {withGaps(
+                    topics,
+                    listGaps.topics,
+                    (topic) => (
+                      <TimelineRow
+                        key={topic.entry_key}
+                        origin={playback?.origin_ms ?? 0}
+                        topic={topic}
+                        playing={!!playback && topic.entry_key === playingTopic}
+                        onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
+                      />
+                    ),
+                    playback?.origin_ms,
+                  )}
+                </div>
+              </SearchableReading>
             </section>
+            <ScrollHints
+              label={panelName}
+              panel={
+                panelName === "总结"
+                  ? summaryPanel
+                  : panelName === "时间轴"
+                    ? chronology
+                    : transcript
+              }
+              revision={
+                panelName === "总结" ? summary : panelName === "时间轴" ? topics : paragraphs
+              }
+            />
           </div>
         </div>
         <div

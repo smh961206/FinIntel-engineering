@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { ReadingText, SearchableReading } from "./ReadingNavigation";
+import { offset } from "./playbackTime";
+import { PlayCircle } from "lucide-react";
+import { useRef, useState, type RefObject, type ReactNode } from "react";
 
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
@@ -6,7 +9,45 @@ import { summaryTitle } from "./summaryTitle";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
 
-export function LiveSummary({ summary, liveTitle }: { summary: Summary; liveTitle?: string }) {
+export function LiveSummary({
+  summary,
+  liveTitle,
+  panel,
+  active = true,
+  origin = 0,
+  onSeek,
+  canSeek,
+}: {
+  summary: Summary;
+  liveTitle?: string;
+  panel?: RefObject<HTMLDivElement | null>;
+  active?: boolean;
+  origin?: number;
+  onSeek?: (ms: number) => void;
+  canSeek?: (ms: number) => boolean;
+}) {
+  const fallback = useRef<HTMLDivElement>(null);
+  const times = new Map(summary.citations.map((c) => [c.anchor_id, c.start_ms]));
+  function source(row: Row) {
+    if (!onSeek || !canSeek) return null;
+    const start = row.anchor_ids
+      .map((id) => times.get(id))
+      .find(
+        (ms): ms is number => ms !== undefined && Number.isFinite(ms) && ms >= 0 && canSeek(ms),
+      );
+    if (start === undefined) return null;
+    return (
+      <button
+        type="button"
+        className="mx-1 inline-flex items-center gap-1 rounded-control px-1 py-0.5 align-middle text-xs text-accent tabular-nums hover:bg-accent-soft"
+        aria-label={`定位总结录像 ${offset(start - origin)}`}
+        onClick={() => onSeek(start)}
+      >
+        <PlayCircle aria-hidden className="size-3.5" />
+        {offset(start - origin)}
+      </button>
+    );
+  }
   const [manual, setManual] = useState<string | null>(null);
   const { brief } = summary;
   const title = summaryTitle(summary);
@@ -35,37 +76,62 @@ export function LiveSummary({ summary, liveTitle }: { summary: Summary; liveTitl
   }
 
   return (
-    <article className="@container min-w-0 space-y-5 px-4 pb-6 text-sm leading-6 text-ink [overflow-wrap:anywhere] sm:px-6">
-      <header className="sticky top-0 z-10 flex items-start justify-between gap-3 bg-surface pt-4 pb-2">
-        <h2 className="min-w-0 text-xl font-semibold leading-8 tracking-tight">{title}</h2>
-        <CopyValue compact label="整场总结" value={copyText} onBlocked={setManual} />
-      </header>
-      <ManualCopy text={manual} close={() => setManual(null)} />
-      <p className="whitespace-pre-wrap text-secondary">
-        <strong className="font-semibold text-ink">{brief.heading}：</strong>
-        {brief.text}
-      </p>
-      {body.groups.map((group) => (
-        <SummaryGroup key={group.label} {...group} />
-      ))}
-      {body.chapters.length > 0 && (
-        <div className="space-y-6 border-t border-border pt-5">
-          {body.chapters.map(([name, items], i) => (
-            <section key={name} className="space-y-3">
-              <h3 className="text-base font-semibold leading-7">{sectionTitle(i, name)}</h3>
-              {items.map((row, j) => (
-                <div className="space-y-1" key={j}>
-                  {row.heading && (
-                    <h4 className="font-semibold">{subheading(row.heading, j, items.length)}</h4>
-                  )}
-                  <p className="whitespace-pre-wrap text-secondary">{row.text}</p>
-                </div>
-              ))}
-            </section>
+    <SearchableReading
+      label="总结"
+      panel={panel ?? fallback}
+      active={active}
+      revision={summary}
+      copy={<CopyValue compact label="整场总结" value={copyText} onBlocked={setManual} />}
+    >
+      <div
+        ref={panel ?? fallback}
+        tabIndex={0}
+        className="app-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <article className="@container min-w-0 space-y-5 px-4 pb-6 text-sm leading-6 text-ink [overflow-wrap:anywhere] sm:px-6">
+          <header className="flex items-start justify-between gap-3 bg-surface pt-4 pb-2">
+            <h2 className="min-w-0 text-xl font-semibold leading-8 tracking-tight">
+              <ReadingText text={title} />
+            </h2>
+          </header>
+          <ManualCopy text={manual} close={() => setManual(null)} />
+          <p className="whitespace-pre-wrap text-secondary">
+            <strong className="font-semibold text-ink">
+              <ReadingText text={brief.heading} />：
+            </strong>
+            <ReadingText text={brief.text} />
+            {source(brief)}
+          </p>
+          {body.groups.map((group) => (
+            <SummaryGroup key={group.label} {...group} source={source} />
           ))}
-        </div>
-      )}
-    </article>
+          {body.chapters.length > 0 && (
+            <div className="space-y-6 border-t border-border pt-5">
+              {body.chapters.map(([name, items], i) => (
+                <section key={name} className="space-y-3">
+                  <h3 className="text-base font-semibold leading-7">
+                    <ReadingText text={sectionTitle(i, name)} />
+                  </h3>
+                  {items.map((row, j) => (
+                    <div className="space-y-1" key={j}>
+                      {row.heading && (
+                        <h4 className="font-semibold">
+                          <ReadingText text={subheading(row.heading, j, items.length)} />
+                        </h4>
+                      )}
+                      <p className="whitespace-pre-wrap text-secondary">
+                        <ReadingText text={row.text} />
+                        {source(row)}
+                      </p>
+                    </div>
+                  ))}
+                </section>
+              ))}
+            </div>
+          )}
+        </article>
+      </div>
+    </SearchableReading>
   );
 }
 
@@ -83,7 +149,7 @@ function sectionTitle(index: number, heading: string) {
   return label + "、" + heading;
 }
 
-type Row = Pick<Summary["brief"], "heading" | "text">;
+type Row = Summary["brief"];
 
 function subheading(heading: string, index: number, count: number) {
   return count === 1 ? heading : String(index + 1) + ". " + heading;
@@ -105,13 +171,13 @@ function organize(summary: Summary) {
     const structured = summary.brief.heading === "主题摘要" && topic && kind;
     if (structured && groups.some(([tag]) => kind === tag)) {
       const list = overview.get(kind) ?? [];
-      list.push({ heading: topic, text: block.text });
+      list.push({ ...block, heading: topic, text: block.text });
       overview.set(kind, list);
     } else {
       const detail = structured && kind === "详述" && sub;
       const name = detail ? topic : block.heading;
       const list = chapters.get(name) ?? [];
-      list.push({ heading: detail ? sub : "", text: block.text });
+      list.push({ ...block, heading: detail ? sub : "", text: block.text });
       chapters.set(name, list);
     }
   }
@@ -124,11 +190,13 @@ function organize(summary: Summary) {
   };
 }
 
-function SummaryGroup({ label, items }: Group) {
+function SummaryGroup({ label, items, source }: Group & { source: (row: Row) => ReactNode }) {
   if (label === "重点专题")
     return (
       <section className="space-y-2.5">
-        <h3 className="text-base font-semibold">{label}</h3>
+        <h3 className="text-base font-semibold">
+          <ReadingText text={label} />
+        </h3>
         <div className={items.length > 1 ? "grid gap-3 @min-[26rem]:grid-cols-2" : ""}>
           {items.map((row, i) => (
             <div
@@ -145,9 +213,12 @@ function SummaryGroup({ label, items }: Group) {
                     <span className="text-surface">{String(i + 1).padStart(2, "0")}</span>
                   </span>
                 )}
-                {row.heading}
+                <ReadingText text={row.heading} />
               </h4>
-              <p className="whitespace-pre-wrap text-[13px]">{row.text}</p>
+              <p className="whitespace-pre-wrap text-[13px]">
+                <ReadingText text={row.text} />
+                {source(row)}
+              </p>
             </div>
           ))}
         </div>
@@ -156,7 +227,9 @@ function SummaryGroup({ label, items }: Group) {
   if (label === "互动与回应")
     return (
       <section className="space-y-2.5">
-        <h3 className="text-base font-semibold">{label}</h3>
+        <h3 className="text-base font-semibold">
+          <ReadingText text={label} />
+        </h3>
         <table
           aria-label={label}
           className="data-table w-full table-fixed border-y border-t-secondary border-b-border text-left"
@@ -175,9 +248,12 @@ function SummaryGroup({ label, items }: Group) {
             {items.map((row, i) => (
               <tr key={i} className="border-t border-dotted border-border align-top">
                 <th scope="row" className="p-2 font-medium">
-                  {row.heading}
+                  <ReadingText text={row.heading} />
                 </th>
-                <td className="p-2 text-secondary">{row.text}</td>
+                <td className="p-2 text-secondary">
+                  <ReadingText text={row.text} />
+                  {source(row)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -193,12 +269,17 @@ function SummaryGroup({ label, items }: Group) {
           : "bg-surface-muted px-4 py-3"
       }
     >
-      <h3 className="mb-2 border-b border-dotted border-current/30 pb-2 font-semibold">{label}</h3>
+      <h3 className="mb-2 border-b border-dotted border-current/30 pb-2 font-semibold">
+        <ReadingText text={label} />
+      </h3>
       <ul className="list-disc space-y-1.5 pl-4 text-secondary marker:text-accent">
         {items.map((row, i) => (
           <li key={i}>
-            <strong className="font-medium text-ink">{row.heading}：</strong>
-            {row.text}
+            <strong className="font-medium text-ink">
+              <ReadingText text={row.heading} />：
+            </strong>
+            <ReadingText text={row.text} />
+            {source(row)}
           </li>
         ))}
       </ul>

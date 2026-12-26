@@ -83,6 +83,7 @@ async def published_chapters(
         fields["session_id"].astext == str(coverage.session_id),
         fields["digest"].astext == report.input_hash,
         fields["summary_stage"].astext == "chapters",
+        Task.result_manifest["next_request"].astext.is_(None),
         visible("task", Task.id),
     )
     if stage == "regenerate":

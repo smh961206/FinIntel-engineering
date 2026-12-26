@@ -372,7 +372,7 @@ export function AuthorizationActions({
           {message}
         </p>
       ) : null}
-      <fieldset disabled={action.isPending} className="mt-3 flex flex-wrap gap-2">
+      <fieldset disabled={action.isPending} className="mt-3 flex min-w-0 flex-wrap gap-2">
         {scan || (action.isPending && action.variables === "cancel") ? (
           <Button
             size="compact"
@@ -403,7 +403,7 @@ export function AuthorizationActions({
               loading={
                 action.isPending && (action.variables === "check" || action.variables === "scan")
               }
-              loadingLabel={action.variables === "check" ? "正在检查连接" : "请求中"}
+              loadingLabel={action.variables === "check" ? "检查中" : "请求中"}
               disabled={!credential.requires_scan && credential.check_phase === "checking"}
               onClick={() => action.mutate(credential.requires_scan ? "scan" : "check")}
             >

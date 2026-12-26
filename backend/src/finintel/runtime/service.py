@@ -2247,8 +2247,13 @@ class TaskRuntime:
         )
         # 新下播总结按节点生成，父节点要等子节点终态后才能排入。
         # 通知与任务状态在同一事务提交，避免轮询空档延长整条关键路径。
-        if task.kind == "live.summary" and is_terminal_task_state(task.state):
-            await notify_summary_transition(session)
+        if task.kind in (
+            "live.summary",
+            "live_segment.asr",
+            "live_segment.correct",
+            "transcript.reading_layout",
+        ) and is_terminal_task_state(task.state):
+            await notify_summary_transition(session, task.content_id, task.kind)
         return event
 
     async def _refresh_workflow_run(

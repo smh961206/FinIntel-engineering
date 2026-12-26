@@ -60,15 +60,17 @@ export function Button({
       {...props}
       disabled={props.disabled || loading}
       aria-busy={loading || props["aria-busy"]}
-      className={cn(classes, loading && "relative cursor-progress disabled:opacity-90")}
+      className={cn(classes, loading && "grid cursor-progress disabled:opacity-90")}
     >
       {loading ? (
         <>
-          {/* 原文保留宽度及可访问名称，短按钮和图标按钮仅覆盖进度图标。 */}
-          <span className="inline-flex items-center gap-[inherit] opacity-0">{children}</span>
+          {/* 同一网格单元按较宽内容定宽，保留原可访问名称。 */}
+          <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-[inherit] opacity-0">
+            {children}
+          </span>
           <span
             aria-hidden
-            className="absolute inset-0 inline-flex items-center justify-center gap-1 whitespace-nowrap"
+            className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1 whitespace-nowrap"
           >
             <Spinner />
             {loadingLabel}

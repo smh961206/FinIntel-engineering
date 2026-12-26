@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,11 +19,13 @@ async def notify_outbox(session: AsyncSession) -> None:
     )
 
 
-async def notify_summary_transition(session: AsyncSession) -> None:
-    """在总结任务进入终态的事务提交后唤醒主 Worker 的总结扫描器。"""
+async def notify_summary_transition(
+    session: AsyncSession, content: UUID | None = None, kind: str = "live.summary"
+) -> None:
+    """通知只携带任务类型和内容编号，接收端重新核验授权。"""
     await session.execute(
-        text("SELECT pg_notify(:channel, '')"),
-        {"channel": SUMMARY_TRANSITION_CHANNEL},
+        text("SELECT pg_notify(:channel, :content)"),
+        {"channel": SUMMARY_TRANSITION_CHANNEL, "content": f"{kind}:{content}" if content else ""},
     )
 
 

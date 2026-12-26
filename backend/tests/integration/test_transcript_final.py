@@ -72,7 +72,7 @@ async def _run() -> None:
             await db.flush()
             assert (await ready_coverage(db, session)).sealed_at == run.ended_at
             await closeout_wait(db, session, coverage.content_id, progress)
-            assert "正在准备整场总结" in progress.summary_message
+            assert "已有可用逐字稿，等待调度创建整场总结任务" in progress.summary_message
             await db.rollback()
         async with database.session() as db:
             waiting = Task(

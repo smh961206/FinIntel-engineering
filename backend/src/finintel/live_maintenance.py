@@ -12,7 +12,7 @@ from psycopg import AsyncConnection
 from finintel.ai.providers import ProviderRegistry
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.notifications import SUMMARY_TRANSITION_CHANNEL
-from finintel.live_policy import Stage, eligible_page
+from finintel.live_policy import Stage, authorized_session, eligible_page
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
 from finintel.runtime.recovery import RecoveryManager
@@ -57,6 +57,30 @@ async def _poll(
             await asyncio.wait_for(wake.wait(), timeout=interval)
 
 
+class SummaryWake(asyncio.Event):
+    """同场合并，溢出或旧版空通知由常规扫描接管。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pending: dict[UUID, None] = {}
+
+        self.downstream: dict[str, tuple[SummaryWake, ...]] = {}
+
+    def receive(self, payload: str) -> None:
+        kind, _, raw = payload.rpartition(":")
+        if not raw:
+            self.set()
+            return
+        try:
+            content = UUID(raw)
+        except ValueError:
+            return
+        for wake in (*self.downstream.get(kind, ()), self):
+            if len(wake.pending) < 512:
+                wake.pending[content] = None
+            wake.set()
+
+
 async def listen_summary_transitions(dsn: str, wake: asyncio.Event) -> None:
     """监听已提交的总结节点终态；断线期间由 30 秒兜底扫描保证继续推进。"""
     retry_seconds = 1.0
@@ -65,8 +89,11 @@ async def listen_summary_transitions(dsn: str, wake: asyncio.Event) -> None:
             async with await AsyncConnection.connect(dsn, autocommit=True) as connection:
                 await connection.execute(f"LISTEN {SUMMARY_TRANSITION_CHANNEL}")
                 retry_seconds = 1.0
-                async for _notification in connection.notifies():
-                    wake.set()
+                async for notification in connection.notifies():
+                    if isinstance(wake, SummaryWake):
+                        wake.receive(notification.payload)
+                    else:
+                        wake.set()
             raise ConnectionError("summary notification stream closed")
         except asyncio.CancelledError:
             raise
@@ -79,14 +106,41 @@ async def listen_summary_transitions(dsn: str, wake: asyncio.Event) -> None:
 type SessionScan = Callable[[UUID, UUID | None], Awaitable[UUID | None]]
 
 
-def account_scanner(runtime: TaskRuntime, stage: Stage, scan: SessionScan) -> Page:
+def account_scanner(
+    runtime: TaskRuntime,
+    stage: Stage,
+    scan: SessionScan,
+    wake: SummaryWake | None = None,
+    interval: float = 1,
+) -> Page:
     """一轮每场处理一页。单场的异常不会使其余账号停在同一游标。"""
     cursors: dict[UUID, UUID] = {}
+    next_scan = 0.0
 
     async def run(after: UUID | None) -> UUID | None:
-        async with runtime.database.session() as db:
-            sessions, following = await eligible_page(db, stage, after)
-        for session in sessions:
+        nonlocal next_scan
+        sessions: list[UUID] = []
+        following = after
+        if wake:
+            # 定向唤醒与补扫共用同场游标。执行中收到的通知留至下一轮。
+            for content in list(wake.pending)[:16]:
+                wake.pending.pop(content)
+                try:
+                    async with runtime.database.session() as db:
+                        selected = await authorized_session(db, content, stage)
+                    if selected:
+                        sessions.append(selected)
+                except Exception as exc:
+                    logger.warning("接续核验失败 stage=%s error=%s", stage, type(exc).__name__)
+            if wake.pending:
+                wake.set()
+        now = asyncio.get_running_loop().time()
+        if not wake or now >= next_scan:
+            async with runtime.database.session() as db:
+                page, following = await eligible_page(db, stage, after)
+            sessions.extend(page)
+            next_scan = now + interval
+        for session in dict.fromkeys(sessions):
             try:
                 cursor = await scan(session, cursors.get(session))
                 if cursor:
@@ -159,6 +213,23 @@ async def live_maintenance(
     async def classify(_: UUID | None) -> None:
         await scan_entities(runtime, entities)
 
+    intervals = {"expired-leases": 5, "topics": 15, "summary": 30, "reading-layout": 10}
+    wakes: dict[str, SummaryWake] = {}
+    summary_wake = SummaryWake() if (analysis or account_mode) and notification_dsn else None
+    if summary_wake:
+        wakes["summary"] = summary_wake
+        if account_mode:
+            for name in ("real-correction", "reading-layout", "topics"):
+                wakes[name] = SummaryWake()
+            summary_wake.downstream = {
+                "live_segment.asr": (wakes["real-correction"], wakes["reading-layout"]),
+                "live_segment.correct": (wakes["reading-layout"], wakes["topics"]),
+                "transcript.reading_layout": (wakes["topics"],),
+            }
+
+    def scanner(name: str, stage: Stage, scan: SessionScan) -> Page:
+        return account_scanner(runtime, stage, scan, wakes.get(name), intervals.get(name, 1))
+
     stages: dict[str, Page] = {
         "recording": lambda after: reconcile_page(runtime.database, root, after=after),
         "audio": audio,
@@ -219,7 +290,7 @@ async def live_maintenance(
             )
 
         stages["real-correction"] = (
-            account_scanner(runtime, "correction", account_correct)
+            scanner("real-correction", "correction", account_correct)
             if account_mode
             else real_correct
         )
@@ -247,7 +318,6 @@ async def live_maintenance(
 
         async def account_read(session: UUID, after: UUID | None) -> UUID | None:
             from finintel.db.models import LiveSession
-            from finintel.live_policy import authorized_session
 
             async with runtime.database.session() as db:
                 live = await db.get(LiveSession, session)
@@ -266,7 +336,7 @@ async def live_maintenance(
             )
 
         stages["reading-layout"] = (
-            account_scanner(runtime, "reading", account_read) if account_mode else reading
+            scanner("reading-layout", "reading", account_read) if account_mode else reading
         )
     if entities:
         stages["entities"] = classify
@@ -287,25 +357,24 @@ async def live_maintenance(
 
             async def summarize(session: UUID, _: UUID | None) -> None:
                 from finintel.db.models import LiveSession
-                from finintel.live_policy import authorized_session
 
                 # 最终清单刚替换时，末批语音任务可能还没有入队。
                 async with runtime.database.session() as db:
                     live = await db.get(LiveSession, session)
+                    if not live or not live.ended_at:
+                        return
                     if (
-                        live
-                        and completed_manifests is not None
+                        completed_manifests is not None
                         and await authorized_session(db, live.content_id, "asr") == session
                         and not await audio_drained(db, live, completed_manifests)
                     ):
                         return
                 await analysis.scan(runtime, live=False, selected=session)
 
-            stages["topics"] = account_scanner(runtime, "timeline", topics)
-            stages["summary"] = account_scanner(runtime, "summary", summarize)
+            stages["topics"] = scanner("topics", "timeline", topics)
+            stages["summary"] = scanner("summary", "summary", summarize)
         else:
             stages.update({"topics": incremental, "summary": final})
-    summary_wake = asyncio.Event() if analysis and notification_dsn else None
     listener = (
         asyncio.create_task(
             listen_summary_transitions(notification_dsn, summary_wake),
@@ -321,13 +390,8 @@ async def live_maintenance(
                     _poll(
                         name,
                         scan,
-                        interval={
-                            "expired-leases": 5,
-                            "topics": 15,
-                            "summary": 30,
-                            "reading-layout": 10,
-                        }.get(name, 1),
-                        wake=summary_wake if name == "summary" else None,
+                        interval=intervals.get(name, 1),
+                        wake=wakes.get(name),
                     ),
                     name=f"live-{name}",
                 )

@@ -3,6 +3,8 @@ import { ArrowRight, CircleAlert, FileText, type LucideIcon } from "lucide-react
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { RefreshLine, Spinner } from "../../components/ui/skeleton";
+import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
+import { StatusBadge } from "../../components/ui/badge";
 import { cn } from "../../lib/utils";
 import { PlaceholderArt } from "./ReadingPlaceholder";
 import { sessionTasksHref } from "./sessionTasks";
@@ -34,18 +36,28 @@ const stateMeta: Record<
   UNAVAILABLE: { icon: CircleAlert, tone: "text-warning", loading: false },
 };
 
-function summaryInProgress(state: Progress["summary_state"]) {
-  return state === "WAITING" || state === "PROCESSING";
-}
-
-export function SummaryUpdate({ state }: { state: Progress["summary_state"] | undefined }) {
-  if (!state || !summaryInProgress(state)) return null;
+export function SummaryUpdate({
+  state,
+  progress,
+}: {
+  state: Progress["summary_state"] | undefined;
+  progress?: Progress | null | undefined;
+}) {
+  if (!state || state === "NONE" || state === "READY") return null;
+  const badge = progress ? summaryBadge(progress) : null;
   return (
     <div role="status" className="relative overflow-hidden px-5 pt-4 text-sm text-secondary">
-      <RefreshLine active />
-      {state === "WAITING"
-        ? "等待生成新版总结，当前显示上一版"
-        : "正在生成新版总结，当前显示上一版"}
+      <RefreshLine active={state === "PROCESSING"} />
+      {badge && <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
+      <span className="ml-2">{progress?.summary_message}</span>
+      {progress && summaryTiming(progress) && <p>{summaryTiming(progress)}</p>}
+      {(state === "WAITING" || state === "PROCESSING") && (
+        <p>
+          {state === "WAITING"
+            ? "等待生成新版总结，当前显示上一版"
+            : "正在生成新版总结，当前显示上一版"}
+        </p>
+      )}
     </div>
   );
 }
@@ -63,16 +75,21 @@ export function SummaryStatus({
   const Icon = meta.icon;
   const failed = progress.summary_state === "FAILED";
   const warning = meta.tone === "text-warning";
-  const loading = summaryInProgress(progress.summary_state);
+  const loading = summaryBusy(progress);
+  const badge = summaryBadge(progress);
   const showArtwork =
     progress.summary_state === "WAITING" || progress.summary_state === "PROCESSING";
   const showTimeline = Boolean(openTimeline) && (loading || failed);
-  const showActions = showTimeline || !!progress.task_id;
+  const showTasks = !!progress.task_id || !!(sessionId && progress.summary_wait_reason);
+  const showActions = showTimeline || showTasks;
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-6 text-center">
       <div role={failed ? "alert" : "status"} className="flex flex-col items-center">
-        {showArtwork && <PlaceholderArt icon={FileText} animated />}
-        <div className="flex items-center justify-center gap-2">
+        {showArtwork && (
+          <PlaceholderArt icon={FileText} animated={progress.summary_state === "PROCESSING"} />
+        )}
+        <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+        <div className="mt-2 flex items-center justify-center gap-2">
           {meta.loading && !showArtwork ? (
             <Spinner className={cn("size-4", meta.tone)} />
           ) : Icon ? (
@@ -89,6 +106,9 @@ export function SummaryStatus({
           </h3>
         </div>
         <p className="mt-1 max-w-md text-sm leading-6 text-secondary">{progress.summary_message}</p>
+        {summaryTiming(progress) && (
+          <p className="mt-1 text-xs text-muted">{summaryTiming(progress)}</p>
+        )}
       </div>
       {showActions && (
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -97,7 +117,7 @@ export function SummaryStatus({
               查看时间轴 <ArrowRight aria-hidden />
             </Button>
           )}
-          {progress.task_id && (
+          {showTasks && (
             <SummaryTaskLink
               progress={progress}
               sessionId={sessionId}
@@ -119,13 +139,15 @@ function SummaryTaskLink({
   sessionId?: string | undefined;
   variant: "primary" | "secondary";
 }) {
-  if (!progress.task_id) return null;
+  const allTasks =
+    progress.summary_wait_reason &&
+    ["AUDIO", "TEXT", "RECOVERY", "ARCHIVE", "DISPATCH"].includes(progress.summary_wait_reason);
   return (
     <Button asChild size="compact" variant={variant}>
       <a
         href={
           sessionId
-            ? sessionTasksHref(sessionId, { kind: "live.summary" })
+            ? sessionTasksHref(sessionId, allTasks ? {} : { kind: "live.summary" })
             : "/tasks?kind=live.summary"
         }
       >

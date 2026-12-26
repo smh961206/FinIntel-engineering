@@ -113,3 +113,30 @@ it("空识别结束后显示无可用逐字稿，不再保留进行中动画", a
   expect(within(card).getByText("无可用逐字稿")).toBeVisible();
   expect(within(card).getByText(/未生成整场总结/)).toBeVisible();
 });
+
+it("分章成功但未发布时，整场状态仍等待接续，不显示成功或执行动画", async () => {
+  const user = userEvent.setup();
+  const progress = session.analysis_progress;
+  if (!progress) throw Error("缺少进度");
+  render(
+    <MemoryRouter>
+      <LiveProcessing
+        session={{
+          ...session,
+          analysis_progress: {
+            ...progress,
+            summary_state: "WAITING",
+            summary_wait_reason: "CONTINUE",
+            summary_message: "等待调度综述",
+            summary_idle_seconds: 121,
+          },
+        }}
+      />
+    </MemoryRouter>,
+  );
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("等待下一步调度")).toBeVisible();
+  expect(dialog.queryByText("成功")).toBeNull();
+  expect(dialog.getByText(/2 分 1 秒/)).toBeVisible();
+});

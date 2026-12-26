@@ -243,12 +243,17 @@ it("其他内容的时间轴不得串入", () => {
   expect(screen.getByText("暂无逐字稿")).toBeVisible();
 });
 
-it("时间轴只保留复制操作，无搜索和逐字稿引用入口", async () => {
+it("时间轴可独立搜索、复制整场和单个主题", async () => {
   const user = userEvent.setup();
   render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
   await user.click(screen.getByRole("button", { name: "时间轴" }));
   const panel = within(screen.getByRole("region", { name: "主题时间轴" }));
-  expect(panel.queryByRole("searchbox")).toBeNull();
+  const search = panel.getByRole("searchbox", { name: "搜索整场时间轴" });
+  await user.type(search, "板块");
+  expect(panel.getByText("板块", { selector: "mark" })).toHaveAttribute("data-current");
+  await user.keyboard("{Escape}");
+  await user.click(panel.getByRole("button", { name: "复制整场时间轴" }));
+  expect(await navigator.clipboard.readText()).toContain("板块观察");
   expect(panel.queryByRole("button", { name: /查看逐字稿引用/ })).toBeNull();
   expect(screen.getByRole("button", { name: "复制主题和摘要" })).toBeVisible();
   await user.click(screen.getByText("板块观察"));

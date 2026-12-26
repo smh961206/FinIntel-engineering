@@ -223,3 +223,40 @@ it("直播标题与总结主旨相同时复制不重复该标题", async () => {
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
   expect((await navigator.clipboard.readText()).split("\n")[0]).toBe(report.title);
 });
+
+it("总结匹配循环并只定位同一段落可播放的已登记引用", async () => {
+  const user = userEvent.setup();
+  const seek = vi.fn();
+  const citations = ["gap", "playable"].map((anchor_id, i) => ({
+    anchor_id,
+    start_ms: i * 3200,
+    end_ms: i * 3200 + 1000,
+    raw_version_id: "v",
+    corrected_version_id: null,
+    raw_text: "",
+    text: "",
+    precision: "interval",
+  }));
+  render(
+    <LiveSummary
+      summary={{
+        ...report,
+        citations,
+        brief: { ...report.brief, anchor_ids: ["unknown", "gap", "playable"] },
+      }}
+      onSeek={seek}
+      canSeek={(ms) => ms > 0}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "定位总结录像 00:00:03" }));
+  expect(seek).toHaveBeenCalledWith(3200);
+  const search = screen.getByRole("searchbox", { name: "搜索整场总结" });
+  await user.type(search, "补充说明。");
+  const hits = screen.getAllByText("补充说明。", { selector: "mark" });
+  expect(hits).toHaveLength(4);
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(hits[3]).toHaveAttribute("data-current");
+  await user.keyboard("{Enter}");
+  expect(hits[0]).toHaveAttribute("data-current");
+  expect(seek).toHaveBeenCalledTimes(1);
+});

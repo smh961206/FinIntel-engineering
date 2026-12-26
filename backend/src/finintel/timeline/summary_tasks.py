@@ -1,4 +1,4 @@
-"""PT-010 三个独立的业务任务。只有本阶段的请求共用租约和检查点。"""
+"""PT-010 三个业务阶段。自动分页、归并和详述分组按请求接续。"""
 
 import asyncio
 from dataclasses import replace
@@ -80,7 +80,37 @@ def next_stage(
                 ),
             },
         )
+        # 旧阶段按原协议收尾。新阶段每次只授权一个请求，前序成功后才创建后继。
         task = tasks.get(job.idempotency_key())
+        prior_steps: dict[str, Output] = {}
+        if task is None:
+            key = "chapter_page:0" if stage == "chapters" else f"{stage}:0"
+            root = None
+            previous = None
+            while True:
+                unit = replace(
+                    job,
+                    semantic_inputs={
+                        **job.semantic_inputs,
+                        "request_key": key,
+                        **({"stage_root": root, "previous_task": previous} if root else {}),
+                    },
+                )
+                task = tasks.get(unit.idempotency_key())
+                if (
+                    not task
+                    or task.state != "SUCCESS"
+                    or not task.result_manifest.get("next_request")
+                ):
+                    job = unit
+                    break
+                steps = task.result_manifest["workflows"][WORKFLOW]["steps"]
+                if key in prior_steps or key not in steps:
+                    raise ValueError("总结接续检查点重复或缺失")
+                prior_steps[key] = steps[key]
+                root = root or str(task.id)
+                previous = str(task.id)
+                key = task.result_manifest["next_request"]
         # 原失败任务保留。仅为已核实结算的同一阶段派发一个无外呼的恢复任务。
         if task and task.state in ("FAILED", "RETRY_WAITING") and task.idempotency_key in settled:
             job = replace(
@@ -103,6 +133,7 @@ def next_stage(
                 leaf_chapters=leaves,
                 overview=overview,
                 source_runs=tuple(runs),
+                prior_steps=prior_steps,
             )
         result = task.result_manifest
         if result.get("result_version_ids"):
@@ -207,6 +238,11 @@ def chapter_excerpt(lines: tuple[Line, ...]) -> Output:
         "sections": sections,
         "limitations": [LOCAL_CHAPTER_NOTE],
     }
+
+
+class ContinueStage(Exception):
+    def __init__(self, key: str):
+        self.key = key
 
 
 class Waiting(Exception):
@@ -333,6 +369,17 @@ class SummaryStage:
         return output
 
     async def layer(self, profile: str, nodes: list[SummaryNode]) -> tuple[Output, ...]:
+        target = self.plan.draft.semantic_inputs.get("request_key")
+        if target and not self.source:
+            parts = []
+            for index, node in enumerate(nodes):
+                key = f"{profile}:{index}"
+                if key not in self.saved and key != target:
+                    if str(target) not in self.saved:
+                        raise TaskSuperseded("总结分页与冻结范围不匹配")
+                    raise ContinueStage(key)
+                parts.append(await self.call(key, node))
+            return tuple(parts)
         outputs: list[Output] = []
         for start in range(0, len(nodes), self.width):
             batch = await asyncio.gather(
@@ -512,6 +559,10 @@ class SummaryStage:
             self.route = FrozenRoute.model_validate(prior.input_manifest["chat_policy"]).route
             previous = prior.result_manifest.get("workflows", {}).get(WORKFLOW, {})
             self.saved = dict(previous.get("steps", {}))
+        earlier = self.plan.prior_steps or {}
+        if earlier.keys() & self.saved.keys():
+            raise ValueError("总结前序请求重复")
+        self.saved = {**earlier, **self.saved}
         if any(step["digest"] != self.frozen.digest for step in self.saved.values()):
             raise ValueError("检查点输入摘要不匹配")
         report = None
@@ -561,6 +612,20 @@ class SummaryStage:
                     report = await assemble_report(
                         self.handler.stack, self.frozen, (), output, self.plan.leaf_chapters
                     )
+        except ContinueStage as following:
+            unit_key = str(self.plan.draft.semantic_inputs["request_key"])
+            return ExecutionOutcome(
+                TaskState.SUCCESS,
+                {
+                    "workflows": {
+                        WORKFLOW: {"steps": {unit_key: self.saved[unit_key]}, "inflight": []}
+                    },
+                    "run_ids": [self.saved[unit_key]["run_id"]],
+                    "run_id": self.saved[unit_key]["run_id"],
+                    "output": self.saved[unit_key]["output"],
+                    "next_request": following.key,
+                },
+            )
         except Waiting as wait:
             return ExecutionOutcome(wait.state, {"wait_reason": wait.reason})
         except (SchemaValidationError, SemanticValidationError) as exc:
@@ -597,7 +662,7 @@ class SummaryStage:
                 raise ValueError("总结发布基线已变化")
             result: dict[str, object] = {
                 "workflows": {WORKFLOW: {"steps": self.saved, "inflight": []}}
-                if self.source
+                if self.source or earlier
                 else task.result_manifest.get("workflows", {}),
                 "run_ids": [] if self.source else runs,
                 "source_runs": [*self.plan.source_runs, *runs]
@@ -612,7 +677,13 @@ class SummaryStage:
                 run_id = None if self.source else UUID((runs or inherited)[-1])
                 result.update(await publish_report(db, report, self.plan.base, task.id, run_id))
             else:
-                result.update(output=output, chapters=list(chapters))
+                request_key = str(self.plan.draft.semantic_inputs.get("request_key", ""))
+                result.update(
+                    output=self.saved[request_key]["output"]
+                    if request_key in self.saved and not self.source
+                    else output,
+                    chapters=list(chapters),
+                )
             return result
 
         return ExecutionOutcome(

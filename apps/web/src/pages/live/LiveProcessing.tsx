@@ -1,8 +1,9 @@
+import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
 import { useEffect, useState } from "react";
 import { CircleAlert, CircleCheck, ListChecks } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
-import { taskStateLabels } from "../../components/taskStatus";
+import { stageName, stageCurrentStatus } from "./stageStatus";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/skeleton";
@@ -18,8 +19,8 @@ import {
   DialogTrigger,
 } from "../../components/ui/dialog";
 import { cn, formatBeijingTime } from "../../lib/utils";
-import type { Task } from "../../api/tasks";
-import { liveTaskHref, taskTitle } from "../taskPresentation";
+
+import { liveTaskHref } from "../taskPresentation";
 import { MediaCoverage } from "./MediaCoverage";
 import { liveDelay } from "./sessionPresentation";
 import { sessionTasksHref } from "./sessionTasks";
@@ -40,76 +41,16 @@ function stageRank(kind: string) {
   return index < 0 ? stageOrder.length : index;
 }
 
-function stageName(row: Stage) {
-  const title = taskTitle(row.kind);
-  return title === row.kind ? row.stage || row.kind : title;
-}
-
-function knownState(state: string): state is Task["state"] {
-  return Object.hasOwn(taskStateLabels, state);
-}
-
-function summaryBusy(progress: Progress | null | undefined) {
-  return progress?.summary_state === "WAITING" || progress?.summary_state === "PROCESSING";
-}
-
 function sessionTasksActive(session: ApiSchemas["LiveSession"]) {
   return (
-    !!session.stage_health?.some((row) => row.pending + row.running + row.reconciling > 0) ||
+    !!session.stage_health?.some(
+      (row) => row.running > 0 || (row.kind !== "live.summary" && row.pending > 0),
+    ) ||
     !!session.task_groups?.some(
       (group) => group.state === "PENDING" || group.state === "RUNNING",
     ) ||
-    session.analysis_progress?.summary_state === "WAITING" ||
     session.analysis_progress?.summary_state === "PROCESSING"
   );
-}
-
-function stageActivity(row: Stage) {
-  const title = stageName(row);
-  if (row.running > 0) {
-    const extra = row.pending > 0 ? `，另有 ${row.pending} 项等待处理` : "";
-    return {
-      badge: "处理中",
-      tone: "accent" as const,
-      text: title + "处理中" + (row.running > 1 ? `（${row.running} 项）` : "") + extra,
-    };
-  }
-  if (row.pending > 0)
-    return {
-      badge: "等待处理",
-      tone: "neutral" as const,
-      text: title + "等待处理" + (row.pending > 1 ? `（${row.pending} 项）` : ""),
-    };
-  if (row.reconciling > 0)
-    return {
-      badge: "待对账",
-      tone: "warning" as const,
-      text:
-        title +
-        "调用结果待对账，暂不重发" +
-        (row.reconciling > 1 ? `（${row.reconciling} 项）` : ""),
-    };
-  return null;
-}
-
-function stageCurrentStatus(row: Stage) {
-  const activity = stageActivity(row);
-  if (activity) return activity;
-  const title = stageName(row);
-  if (row.unrecovered_failures > 0 && row.state === "SUCCESS")
-    return {
-      badge: "成功",
-      tone: "success" as const,
-      text: `${title}成功，仍有 ${row.unrecovered_failures} 项未恢复失败`,
-    };
-  if (row.state === "FAILED")
-    return { badge: "失败", tone: "danger" as const, text: title + "失败" };
-  if (row.state === "PARTIAL_SUCCESS")
-    return { badge: "部分完成", tone: "warning" as const, text: title + "部分完成" };
-  if (row.state === "SUCCESS")
-    return { badge: "成功", tone: "success" as const, text: title + "成功" };
-  const label = knownState(row.state) ? taskStateLabels[row.state] : row.state;
-  return { badge: label, tone: "neutral" as const, text: title + label };
 }
 
 function hasProcessingError(session: ApiSchemas["LiveSession"]) {
@@ -187,12 +128,13 @@ const stepTones: Record<StatusTone, string> = {
 };
 
 function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId?: string }) {
-  const busy = summaryBusy(progress);
+  const busy = progress.summary_state === "PROCESSING";
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/80 bg-surface-muted/60 px-2.5 py-2 text-xs">
       {busy && <Spinner className="size-3.5 shrink-0 text-accent" />}
       <p role="status" className="min-w-[13rem] flex-1 leading-5 text-secondary">
         {progress.summary_message}
+        {summaryTiming(progress) && <span className="block">{summaryTiming(progress)}</span>}
       </p>
       {progress.task_id && (
         <DialogClose asChild>
@@ -220,7 +162,10 @@ function StageCard({
   summary?: Progress | null | undefined;
 }) {
   const title = stageName(row);
-  const status = stageCurrentStatus(row);
+  const badge = summary ? summaryBadge(summary) : null;
+  const status = badge
+    ? { badge: badge.label, tone: badge.tone, text: "" }
+    : stageCurrentStatus(row);
   const step = stageRank(row.kind) + 1;
   const stats = (
     [
@@ -257,10 +202,12 @@ function StageCard({
               <span className="text-xs text-warning">未恢复失败 {row.unrecovered_failures}</span>
             )}
           </div>
-          <p role="status" className="mt-1 flex items-center gap-1.5 text-xs text-secondary">
-            {status.tone === "accent" && <Spinner className="size-3 shrink-0 text-accent" />}
-            <span>{status.text}</span>
-          </p>
+          {!summary && (
+            <p role="status" className="mt-1 flex items-center gap-1.5 text-xs text-secondary">
+              {status.tone === "accent" && <Spinner className="size-3 shrink-0 text-accent" />}
+              <span>{status.text}</span>
+            </p>
+          )}
         </div>
         <DialogClose asChild>
           <Link
@@ -305,21 +252,6 @@ function StageCard({
   );
 }
 
-function summaryBadge(progress: Progress) {
-  if (progress.summary_state === "FAILED") return { label: "失败", tone: "danger" as const };
-  if (progress.summary_state === "PARTIAL") return { label: "部分完成", tone: "warning" as const };
-  if (progress.summary_state === "READY") return { label: "已生成", tone: "success" as const };
-  if (progress.summary_state === "CANCELLED") return { label: "已取消", tone: "neutral" as const };
-  if (progress.summary_state === "UNAVAILABLE")
-    return { label: "无可用逐字稿", tone: "neutral" as const };
-  if (summaryBusy(progress))
-    return {
-      label: progress.summary_state === "PROCESSING" ? "处理中" : "等待处理",
-      tone: "accent" as const,
-    };
-  return { label: "暂无状态", tone: "neutral" as const };
-}
-
 function SummaryOnlyCard({ progress, sessionId }: { progress: Progress; sessionId: string }) {
   const badge = summaryBadge(progress);
   return (
@@ -332,7 +264,7 @@ function SummaryOnlyCard({ progress, sessionId }: { progress: Progress; sessionI
             stepTones[badge.tone],
           )}
         >
-          06
+          {String(stageRank("live.summary") + 1).padStart(2, "0")}
         </span>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -353,8 +285,9 @@ function ProcessingOverview({
   rows: Stage[];
   progress?: Progress | null | undefined;
 }) {
-  const hasSummaryRow = rows.some((row) => row.kind === "live.summary");
-  const summaryOnly = progress && !hasSummaryRow ? progress : undefined;
+  const summaryOnly = progress;
+  const summaryRow = rows.find((row) => row.kind === "live.summary");
+  if (progress) rows = rows.filter((row) => row.kind !== "live.summary");
   const total = rows.length + (summaryOnly ? 1 : 0);
   if (!total) return null;
   const activeRows = rows.filter(
@@ -364,14 +297,18 @@ function ProcessingOverview({
   const failed =
     rows.some((row) => row.unrecovered_failures > 0 || row.state === "FAILED") ||
     summaryOnly?.summary_state === "FAILED";
-  const unavailable = summaryOnly?.summary_state === "UNAVAILABLE";
+  const summaryWarning =
+    (summaryOnly?.summary_state === "WAITING" && summaryBadge(summaryOnly).tone === "warning") ||
+    summaryOnly?.summary_state === "UNAVAILABLE" ||
+    summaryOnly?.summary_state === "PARTIAL" ||
+    Boolean(summaryRow?.unrecovered_failures || summaryRow?.reconciling);
   const warning =
     rows.some(
       (row) =>
         row.reconciling > 0 ||
         row.state === "PARTIAL_SUCCESS" ||
         (row.unrecovered_failures > 0 && row.state === "SUCCESS"),
-    ) || unavailable;
+    ) || summaryWarning;
   const attention =
     rows.filter(
       (row) =>
@@ -379,7 +316,7 @@ function ProcessingOverview({
         row.reconciling > 0 ||
         row.state === "FAILED" ||
         row.state === "PARTIAL_SUCCESS",
-    ).length + (summaryOnly?.summary_state === "FAILED" || unavailable ? 1 : 0);
+    ).length + (summaryOnly?.summary_state === "FAILED" || summaryWarning ? 1 : 0);
   const done =
     rows.filter(
       (row) =>
@@ -401,7 +338,9 @@ function ProcessingOverview({
       ? "本场处理中，存在需要关注的异常"
       : "本场有阶段需要关注"
     : warning || attention > 0
-      ? "本场有阶段待对账或部分完成"
+      ? summaryOnly?.summary_state === "WAITING"
+        ? "本场有阶段需要关注"
+        : "本场有阶段待对账或部分完成"
       : active > 0
         ? "本场正在处理"
         : "本场阶段任务已结束";
@@ -454,12 +393,7 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
   const progress = session.analysis_progress;
   const rows = [...(rawRows ?? [])]
     .filter((row) => row.kind !== "live.final_timeline")
-    .sort((left, right) => stageRank(left.kind) - stageRank(right.kind))
-    .map((row) =>
-      row.kind === "live.summary" && progress?.summary_state === "PARTIAL"
-        ? { ...row, state: "PARTIAL_SUCCESS" as const }
-        : row,
-    );
+    .sort((left, right) => stageRank(left.kind) - stageRank(right.kind));
   const error = hasProcessingError(session);
   const errorKey = processingErrorKey(session);
   const delay = liveDelay(session);

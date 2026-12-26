@@ -154,3 +154,21 @@ def test_summary_waiting_on_reconciliation_is_not_an_automatic_retry() -> None:
     summary_status(view, "RETRY_WAITING", "unknown_external_side_effect")
     assert view.summary_state == "WAITING"
     assert "不会自动重发" in view.summary_message
+
+
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [
+        ("PENDING", "QUEUE"),
+        ("QUEUED", "QUEUE"),
+        ("WAITING_AUTH", "AUTH"),
+        ("WAITING_BUDGET", "BUDGET"),
+        ("WAITING_DEPENDENCY", "DEPENDENCY"),
+        ("RETRY_WAITING", "RETRY"),
+    ],
+)
+def test_summary_wait_reasons(state: str, reason: str) -> None:
+    view = _progress()
+    summary_status(view, state, None)
+    assert view.summary_state == "WAITING"
+    assert view.summary_wait_reason == reason

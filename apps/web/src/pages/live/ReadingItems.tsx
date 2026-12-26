@@ -1,3 +1,4 @@
+import { ReadingText } from "./ReadingNavigation";
 import { AudioLines } from "lucide-react";
 import { memo, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
@@ -212,10 +213,12 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
 });
 
 export function TimelineRow({
+  origin = 0,
   topic,
   playing,
   onSeek,
 }: {
+  origin?: number;
   topic: Topic;
   playing: boolean;
   onSeek: Seek;
@@ -228,7 +231,7 @@ export function TimelineRow({
           "bg-sky-100 text-blue-950 hover:bg-sky-100 dark:bg-accent-soft dark:text-blue-200 dark:hover:bg-accent-soft",
       )}
     >
-      <ReadingTime item={topic} onSeek={onSeek} topic />
+      <ReadingTime item={topic} origin={origin} onSeek={onSeek} topic />
       <button
         type="button"
         aria-disabled={!onSeek}
@@ -242,9 +245,9 @@ export function TimelineRow({
         }}
       >
         <strong className={cn("mr-1.5 font-semibold", !playing && "text-ink")}>
-          {railTopicLabel(topic.heading)}
+          <ReadingText text={railTopicLabel(topic.heading)} />
         </strong>{" "}
-        {topic.summary}
+        <ReadingText text={topic.summary} />
       </button>
       <CopyValue
         compact

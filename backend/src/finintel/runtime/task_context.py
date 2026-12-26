@@ -165,6 +165,19 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
             bool(data.get("recovered_from_task_id"))
             and task.input_manifest.get("external_side_effects") is False
         )
+        key = data.get("request_key")
+        if isinstance(key, str) and not recovery:
+            parts = key.split(":")
+            if parts[-1].isdigit():
+                index = int(parts[-1]) + 1
+                if parts[0] == "chapter_page":
+                    return f"分章整理 · 第 {index} 页"
+                if parts[0] == "chapter_merge" and len(parts) == 3:
+                    return f"分章归并 · 第 {parts[1]} 层 · 第 {index} 组"
+                if parts[0] == "detail":
+                    return f"详述 · 第 {index} 组" + (
+                        " · 汇编与发布" if task.result_manifest.get("result_version_ids") else ""
+                    )
         if data.get("summary_stage") == "chapters":
             state = task.result_manifest.get("workflows", {}).get("summary-v1", {})
             steps = state.get("steps", {})

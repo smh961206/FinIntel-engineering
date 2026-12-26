@@ -56,6 +56,15 @@ live_analysis=(
   tests/integration/test_analysis_pipeline.py
   tests/integration/test_whole_session_workflow.py
 )
+if [[ "${1:-}" == "--summary-requests" ]]; then
+  python -m pytest -q --tb=short -m integration \
+    "${live_analysis[@]}" \
+    tests/integration/test_transcript_final.py \
+    tests/integration/test_live_closeout.py \
+    tests/integration/test_task_result_context.py \
+    tests/integration/test_summary_handoff_pg.py
+  exit 0
+fi
 if [[ "${1:-}" == "--live-recovery" ]]; then
   python -m pytest -q --tb=short -m integration \
     "${live_analysis[@]}" \

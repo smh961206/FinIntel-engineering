@@ -182,7 +182,7 @@ def test_closeout_prepares_summary_after_usable_text_finishes() -> None:
     asyncio.run(closeout_wait(db, uuid4(), uuid4(), view))
 
     assert view.summary_state == "WAITING"
-    assert view.summary_message == "关场文字处理已结束，正在准备整场总结。"
+    assert view.summary_message == "关场文字处理已结束，已有可用逐字稿，等待调度创建整场总结任务。"
 
 
 def test_reuse_checks_versions_and_ignores_own_reservation() -> None:

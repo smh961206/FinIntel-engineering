@@ -1133,7 +1133,8 @@ export function Playback({
                   step="0.01"
                   aria-label="音量"
                   aria-valuetext={muted ? "0%（已静音）" : `${Math.round(volume * 100)}%`}
-                  className="mr-1 h-7 w-16 shrink-0 cursor-pointer accent-sky-400"
+                  className="player-volume mr-1 h-8 w-14 shrink-0 cursor-pointer @md:w-20"
+                  style={{ backgroundSize: `${muted ? 0 : volume * 100}% 4px, 100% 4px` }}
                   value={muted ? 0 : volume}
                   onChange={(event) => {
                     const value = event.currentTarget.valueAsNumber;

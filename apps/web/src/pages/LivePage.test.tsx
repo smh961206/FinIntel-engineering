@@ -1905,7 +1905,10 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
   ).toHaveTextContent("时间轴");
   await user.keyboard("{Home}");
   const reportPanel = within(screen.getByRole("region", { name: "整场总结" }));
-  expect(reportPanel.queryByRole("searchbox")).toBeNull();
+  const search = reportPanel.getByRole("searchbox", { name: "搜索整场总结" });
+  await user.type(search, "市场");
+  expect(reportPanel.getAllByText("市场", { selector: "mark" })[0]).toHaveAttribute("data-current");
+  await user.keyboard("{Escape}");
   await user.click(reportPanel.getByRole("button", { name: "复制整场总结" }));
   const copied = await navigator.clipboard.readText();
   expect(copied.split("\n")[0]).toBe("直播标题未获取");

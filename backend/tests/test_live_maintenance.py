@@ -120,3 +120,38 @@ def test_account_scanner_recovers_failed_page_without_blocking_other_accounts(
     asyncio.run(run())
     assert "OSError" in caplog.text
     assert "不应记录的任务正文" not in caplog.text
+
+
+def test_targeted_handoff_precedes_fallback_and_preserves_cursor() -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from finintel.live_maintenance import SummaryWake, account_scanner
+
+    async def run() -> None:
+        content, selected, marker, other = uuid4(), uuid4(), uuid4(), uuid4()
+        wake = SummaryWake()
+        reading = SummaryWake()
+        wake.downstream = {"live_segment.correct": (reading,)}
+        runtime = Mock(spec=TaskRuntime)
+        runtime.database = MagicMock()
+        process = AsyncMock(return_value=None)
+        scan = account_scanner(runtime, "summary", process, wake, 30)
+        with (
+            patch(
+                "finintel.live_maintenance.eligible_page", return_value=([other], marker)
+            ) as page,
+            patch("finintel.live_maintenance.authorized_session", return_value=selected) as check,
+        ):
+            assert await scan(None) == marker
+            wake.receive(f"live_segment.correct:{content}")
+            wake.receive(f"live.summary:{content}")
+            assert list(reading.pending) == [content]
+            assert await scan(marker) == marker
+            assert [c.args[0] for c in process.await_args_list] == [other, selected]
+            assert page.await_count == 1
+            check.return_value = None
+            wake.receive(str(content))
+            await scan(marker)
+            assert process.await_count == 2
+
+    asyncio.run(run())
