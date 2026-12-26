@@ -66,6 +66,8 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 3. [只读基线](../architecture/observability.md)分负载采样。同一窗口内观察业务事件密度、维护次数、API 请求、CPU 及读行数。对照服务实际加载版本、通知连接、批处理权重和真实业务延迟。未复测时不得按单元测试推算上线 CPU 降幅。
 4. 在 backend 下运行 `.venv/bin/python -m pytest -q tests/test_idle_maintenance.py tests/test_pipeline_observation.py tests/test_audio_dispatch_confirmation.py`。验证通知与权限撤销、时钟、分页与失败重试、清单变化、独占与混合队列，以及短探针的依赖和参数边界。重新检查录制保护后，在项目根目录运行 `bash scripts/test_m1_pipeline.sh --idle-history`，用临时 PG17 验证新开播、刚下播、关场、历史场次、录制和转写校对。
 5. 以 `backend/.venv/bin/python scripts/runtime_baseline.py --samples 21 --interval 3 --cpu-time` 对照同版服务、启用账号和任务负载。分别记录 Docker 点采样、容器累计 CPU 用时、提交速率、顺序扫描，以及主 Worker 的 `history.asr.skipped`、`history.correction.skipped` 和阶段调用次数。未上报的指标按未知处理。采样中若有服务替换、计数重置或超时，另开完整窗口复测。
+6. 在 backend 目录运行 `.venv/bin/python -m pytest -q tests/test_runtime_cost.py tests/test_bili_read_recovery.py tests/test_transcript_summary_plan.py ../scripts/test_runtime_baseline.py ../scripts/test_runtime_watch.py`。检查同场多次录制、确认与摘要变化、隔离请求的代理和取消释放、跨窗口重置、工作负载分类、连续告警及过期记录。监测脚本回归已加入 make test。
+7. 重新检查录制保护后，在项目根目录分别运行 `bash scripts/test_m1_pipeline.sh --idle-history` 与 `bash scripts/test_m1_pipeline.sh --idle-cost`，每次调用使用独立的临时 PG17。前者验证录制与转写，后者验证排版的真实费用状态机及总结接续，供应商使用本机模拟。避免将会预置排版任务的套件与要求新鲜 Outbox 的实时取件断言串在同一个库中。
 
 ## 测试规则
 - Web 默认最多并行 3 个 Vitest worker，避免本地多进程争用导致 jsdom 交互超时。保留逐文件隔离、断言及原有超时。

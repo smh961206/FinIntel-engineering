@@ -953,6 +953,21 @@ asr_supplier_attempt_trace:
     - 首次 Web 重建因历史局域网地址 10.97.131.115 已不存在而绑定失败；复检门禁仍为空后，用当前 en0 地址 172.20.10.12 覆盖端口并仅重建 Web，恢复健康。本机与局域网入口首页哈希均与发布包一致，入口资源含“合并入账含 2 次供应商请求”。
   remaining: 无数据迁移或回填；历史普通单次调用的 supplier_attempts 保持空数组。后续若增加新的供应商尝试角色或预处理版本，需同步扩展该只读白名单。
   rollback: 重新通过只读门禁后，仅将 API 与 Web 恢复到上一发布快照；原稿版本、账本、费用和任务结果不变，新字段只是从既有证据投影。
+runtime_cost_305:
+  date: '2026-12-26'
+  status: deployed_pending_live_acceptance
+  scope: ADR-305 第三轮，M0-04、M1-01～04 和 M1-09。费用预留批量核验、Worker 空场次检查、Collector 主备播放请求、后台性能趋势和持续异常识别。
+  evidence: 代码 a58c2f89、379c5963，发布目录 data/releases/runtime-cost-305-a58c2f89-20261226 和 data/releases/collector-cost-305-379c5963-20261226。见 docs/development/runtime-baseline-305.md 与 docs/architecture/observability.md。
+  checks:
+    - 变更的 12 个 Python 文件 Ruff、格式与 mypy 通过。定向 pytest 174 项通过，1 条既有 Starlette TestClient 弃用提示。包含双平台读取、取消和权限、批量恢复、费用计数、空闲检查、时间窗口和持续异常。Makefile 纳入监测脚本测试。
+    - 初次合并运行 29 通过、3 失败，排版等测试先填充队列后实时取件断言失败。更新到 ffa80595 并拆成两套全新 PG17。bash scripts/test_m1_pipeline.sh --idle-history 通过 27 项，--idle-cost 通过 12 项，退出码均为 0。合成录制及模拟接口未使用真实供应商。
+    - 本机 PG17 只读对照同一组 24 项排版任务，费用筛选结果双向差集为 0。预留表执行计划顺序扫描由 24 轮变为 1 轮。上一轮 397 次扫描缺少逐条来源记录，不能全部归因于排版。
+    - a58c2f89 发布至两批处理、Worker、Scheduler、Collector 和 API。B 站自然探测返回 LIMITED，保留冷却并仅恢复原 Collector。冷却结束后确认两平台未开播。379c5963 撤回独立请求上下文，保留原平台访问方式，增加取消后迟到上下文回收并精简授权探针。最终 Ruff、格式、mypy 覆盖 13 个 Python 文件，176 项定向 pytest 通过，1 条已有弃用提示。断网探针对照没有证明 CPU 降幅。
+    - 六服务更新、单服务回退及最终 Collector 发布分别执行 26、3 和 8 次录制门禁，没有受保护对象，仅曾豁免申明辉的 B 站直播监控。最终门禁为空，九服务健康。Web、数据库和授权出口未更新。运行镜像未变，原有录制、费用和任务证据保留。
+    - 登录用户的 local.finintel.runtime-watch 每分钟运行。已核验预热、三次连续 CPU 超标记录、容器切换缺口。仅本地持久化聚合，不发送外部通知。
+    - 最终版本两个完整窗口的九服务 CPU 合计为单核的 121.872% 和 76.112%，费用预留表顺序扫描 7 和 8 次。每窗转写空场次命中 40 次，录制恢复执行 58 和 60 次。持续监测发现浏览器子进程短时高占用，部分窗口有前台访问。
+  remaining: 仍有空闲 CPU 超过单核 20% 的窗口，需按页面用途及前台访问分离负载，继续跟踪费用查询来源、72 小时趋势及自然实播恢复。不能将历史 397 次扫描全部归因于排版，未宣称总体 CPU 达标。
+  rollback: 无迁移。复查录制保护后按服务恢复各自发布前的源码快照，Collector 跳过独立请求的中间版本。可独立卸载本机监测，保留历史聚合和账本。
 runtime_idle_history_305:
   date: '2026-12-26'
   status: deployed_pending_live_acceptance

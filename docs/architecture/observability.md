@@ -41,3 +41,12 @@ Douyin `web/enter` 日志不得包含 Cookie、`msToken`、完整 query、`a_bog
 可追溯。Trace 只存脱敏元数据，采样不影响账本及审计。
 
 健康：liveness 仅本进程响应；readiness 检查 DB/schema/恢复门闩、角色心跳；外部供应商故障显示 degraded，不使录制因 AI 不可用而重启。API `/api/v1/health` 公共内容仅最小状态；详细状态需会话。worker/scheduler/collector 的 `finintel.healthcheck --role ...` 由 foundation 实现，需检测实例自身实际进度/心跳，不能永远返回0。
+
+## 本机持续性能观测（ADR-305）
+
+`scripts/runtime_watch.py` 每次采集一个端点。复用 `runtime_baseline.py` 的本机目标、只读事务、cgroup v2 累计 CPU 和数据库计数重置规则。连续两点形成一个窗口。稳定服务名、容器 ID 和启动时间必须一致，窗口间隔为 40～100 秒，各容器与数据库采样跨度的差不得超过 10 秒。首次、重启、换容器、计数回退和采样故障分别以预热或缺口记录，不用零补齐。单角色心跳过期或不连续时该角色的活动计数为 null。报告超过 150 秒未更新时标记 stale。
+
+- 预警参数为未见业务活动时九容器 CPU 总和超过单核的 20%，或费用预留表顺序扫描超过每分钟 30 次。前者沿用本轮目标，后者约为正常巡检每分钟 6 次的五倍。单窗记录 spikes，同类连续 3 个有效超标窗口记录 sustained。业务活动清除空闲 CPU 连续计数，费用异常独立判断。统计表变化、过期和缺口不能作为验收证据。
+- 采集主机使用 macOS 当前登录用户的 launchd，任务名 `local.finintel.runtime-watch`。登录和每 60 秒执行一次发布目录冻结的脚本。依赖本机 Docker 和项目 Python 3.12 环境，休眠与退出登录期间不保证采集。数据仅保存在本机 `data/runtime-observation-305`，日记录按 UTC 日期保留最近七个自然日。只记录低基数计数和运行状态，不持久化 SQL 原文、参数、Cookie 或业务文本。
+- 执行 `backend/.venv/bin/python scripts/runtime_watch.py --directory data/runtime-observation-305 --report` 读取最新窗口与分日趋势。报告显示空闲均值、P95、峰值、预留表扫描峰值、持续异常窗口及不完整记录数。无可用数据、采集中断或当前记录过期时退出码为 2。可同时查看 `latest.json` 和相应日期的 JSONL，按各角色的 reservation 阶段计数缩小排查范围。仅本机记录，不外发通知。
+- 回退监测时用 `launchctl bootout gui/$(id -u)/local.finintel.runtime-watch` 卸载当前用户任务，再将对应的 plist 移出 `~/Library/LaunchAgents`，保留历史记录。后端单独按录制保护回退，不需要重启 Docker、调整数据库或清除账本。
