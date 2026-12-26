@@ -9488,13 +9488,16 @@ tasks:
     status: in_progress
     evidence: [docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md]
     global_status_20261226:
-      status: mock_only
+      status: deployed_pending_live_acceptance
+      release: 2026-12-26 19:54 上海时间，仅在 finintel-demo 发布 ba6031fb 的 Web。目录 data/releases/global-status-ba6031fb-20261226。沿用镜像与端口，仅切换静态资源挂载，保留 rollback.json 和上版静态包。无迁移。
+      checks: 以 8a17c72d 加本次改动组成的独立提交树 ffb05a20 构建。pnpm build、8 个文件的 120 项定向 Vitest、七档 Chrome 合成回归、scripts/validate_final_design.py 均退出 0。
+      production: 发布前后及补齐旧资源前后只读录制门禁均无受保护对象，未使用豁免。九个实例健康，只有 Web 更新至 a46d9363ead5，重启计数 0，Collector 1265c32bebe8 未变。8 个路由和入口一致，API 与 Web 健康，通知列表及巡检未登录读取均返回 401。39 个新版 JS/CSS 与 112 个旧标签页兼容资源共 151 个逐份比对通过。
       validation: Web 的 pnpm build、pnpm lint、变更文件 Prettier、pnpm docs:check 4 项及 git diff --check 均退出 0。并行测试曾有两个设置页面首屏等待超时。共享工作区 pnpm test --maxWorkers=1 --testTimeout=15000 全量 810/811 通过，两个设置页面已通过。唯一未通过的是 Playback.archiveHls.test.tsx 的 9 毫秒定位断言，单独复跑该文件 8/8 通过。未改回放逻辑或放宽断言。
       isolation: 以 15675efe 和本次 Web 改动组成独立目录，排除并行开发。相同命令首轮 753/773 通过，20 项页面元素等待失败。按失败用例名筛选、保留原等待时间和断言复测 20/20 通过。只记录分批验证结果，未取得单次全绿。本次范围的 scripts/validate_final_design.py 退出 0。
       scope: UI-029、ADR-300。已登录页面由 AppShell 统一订阅巡检。顶部只保留通知铃铛，数字表示未读，响铃和颜色提示未解除异常。底部汇总基础服务和业务巡检，点击可查看核验时间、组件和未解除异常。实时连接、配置和平台授权仍各自独立。
       regression: 跨一级页、详情页和不存在的路由检查单一入口。覆盖已读未解除、解除后未读、巡检过期、刷新失败、拒绝读取、授权缺项和配置刷新。ESLint 禁止业务页直接导入巡检请求，已用模拟重复导入验证能拦截。
       browser: 用 pnpm build 输出的本地包运行 apps/web/scripts/test_notifications_browser.py。带沙箱 Chrome 拦截所有请求并使用合成数据，320、360、390、640、768、820、1440px 均通过。覆盖 99+、键盘、弹窗定位、已读与解除独立、过期降级、状态栏文字碰撞与入口越界。
-      remaining: 本项未部署，未使用实际账号或触发平台验证。后续在登录环境核对自然产生的告警和恢复。仅涉及 Web 展示，无迁移，回退 Web 不改变已读或解除记录。
+      remaining: 未使用实际账号或触发平台验证。后续在登录环境核对自然产生的告警及恢复。回退 Web 不改变已读或解除记录。
     live_cross_module_audit_20261226:
       scope: M1-02、03、04、06、07、08、09。基线 4e00d91e。各项保持 in_progress。
       findings: 正式库 49 笔按预留上限人工核账的任务均未标为估算。另有 8 项合成复现、2 项待集成验证的风险，见审计表。以上为 ADR-302 修复前的审计基线。
