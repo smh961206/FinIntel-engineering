@@ -12,11 +12,10 @@ from finintel.ai.prompts import PromptCompiler
 from finintel.ai.strict_json import parse_strict_json
 from finintel.db.models import DocumentVersion, TranscriptSegment
 from finintel.transcription.candidates import Term, apply_proposals
-from finintel.transcription.reading_layout import BoundarySelection, candidates, compile_selection
-from finintel.transcription.reading_layout_jobs import Window, build_reading_envelope
+from finintel.transcription.reading_layout import BoundarySelection, compile_selection
 from finintel.transcription.real_correction import RealCorrection, build_envelope
+from reading_quality import labels, reading_window, score
 from test_ai_prompts import ROOT, resources, snapshot
-from test_reading_layout import line
 
 
 def case(case_id: str) -> dict[str, Any]:
@@ -68,20 +67,7 @@ def test_term_proposal_examples(case_id: str) -> None:
 @pytest.mark.parametrize("case_id", ["E33", "E34", "E35", "E38"])
 def test_reading_boundary_examples(case_id: str) -> None:
     sample = case(case_id)
-    context = sample["context"]
-    lines = tuple(
-        line(i, text)
-        for i, text in enumerate(context["segments"], start=context.get("first_sequence", 0))
-    )
-    options = candidates(lines, 0)
-    window = Window(
-        content_id=uuid4(),
-        part_no=1,
-        window=0,
-        digest="fixture",
-        prompt_version_ids=(uuid4(), uuid4(), uuid4()),
-    )
-    envelope = build_reading_envelope(lines, options, window)
+    lines, options, envelope = reading_window(sample["context"])
     selection = BoundarySelection.model_validate(sample["output"])
     if sample["expected"] != "valid":
         # E38 句中逗号在模型输入中已被剔除，编译器仍会针对原始候选独立拒绝。
@@ -101,3 +87,49 @@ def test_reading_boundary_examples(case_id: str) -> None:
         assert layout[str(lines[1].id)] == {"sentence_ends": [4, 9, 14], "paragraph_ends": [9, 14]}
     else:
         assert str(lines[1].id) not in layout
+
+
+@pytest.mark.parametrize("case_id", list(labels()))
+def test_reading_reference_uses_only_host_boundaries(case_id: str) -> None:
+    sample = case(case_id)
+    _, options, envelope = reading_window(sample["context"])
+    check_output(sample, envelope)
+    compile_selection(options, BoundarySelection.model_validate(sample["output"]))
+
+
+def test_reading_quality_can_detect_valid_but_misplaced_boundaries() -> None:
+    samples = {key: case(key) for key in ("E39", "E40", "E41", "E42", "E43")}
+    # 手写的结构合法反例，只验证评测器，不用参考答案冒充模型结果。
+    outputs = {
+        key: BoundarySelection.model_validate(sample["output"]) for key, sample in samples.items()
+    }
+    outputs["E39"] = BoundarySelection(
+        sentence_end_refs=["s0:10", "s1:7", "s1:15", "s2:5"],
+        paragraph_end_refs=["s0:10", "s2:5"],
+    )
+    outputs["E40"] = BoundarySelection(
+        sentence_end_refs=["s1:6", "s2:12", "s3:13"],
+        paragraph_end_refs=["s1:6", "s2:12", "s3:13"],
+    )
+    result = score(samples, outputs)
+    assert result["总窗口"] == 5
+    assert result["有语义选择的窗口"] == 4
+    assert result["句末"] == {"命中": 8, "漏切": 1, "误切": 1, "F1": 16 / 18}
+    assert result["段末"] == {"命中": 3, "漏切": 1, "误切": 2, "F1": 6 / 9}
+    assert result["偏差"]["E39"]["段末"] == {"漏切": ["s1:15"], "误切": ["s0:10"]}
+    assert result["偏差"]["E40"]["句末"] == {"漏切": ["s2:5"], "误切": []}
+
+
+def test_reading_quality_never_rewards_forced_boundaries_or_ignores_gaps() -> None:
+    forced = case("E43")
+    result = score({"E43": forced}, {"E43": BoundarySelection.model_validate(forced["output"])})
+    assert result["有语义选择的窗口"] == 0
+    assert result["句末"]["F1"] is None
+    assert result["段末"]["F1"] is None
+    with pytest.raises(ValueError, match="样本 ID"):
+        score({"E43": forced}, {})
+    gap = BoundarySelection(
+        sentence_end_refs=["s2:5", "s2:11", "s3:6"], paragraph_end_refs=["s2:11", "s3:6"]
+    )
+    with pytest.raises(ValueError, match="E41 输出断点无效"):
+        score({"E41": case("E41")}, {"E41": gap})

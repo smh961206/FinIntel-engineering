@@ -64,10 +64,45 @@ it("总结任务不可见时保留进度说明，隐藏任务直达链接", asyn
   await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));
   const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
   expect(dialog.getByText(progress.summary_message)).toBeVisible();
+  expect(dialog.getByText("模型校对覆盖").closest("div")).toHaveTextContent("暂无数据");
+  expect(dialog.getByText("分段覆盖").closest("div")).toHaveTextContent("暂无数据");
   expect(dialog.queryByRole("link", { name: "查看当前处理任务" })).toBeNull();
   expect(
     dialog.getAllByRole("link").every((link) => !link.getAttribute("href")?.startsWith("/tasks/")),
   ).toBe(true);
+});
+
+it("校对和分段按媒体时长分别展示总覆盖与来源，零覆盖与未知分开", async () => {
+  const progress = session.analysis_progress;
+  if (!progress) throw Error("缺少进度");
+  render(
+    <MemoryRouter>
+      <LiveProcessing
+        session={{
+          ...session,
+          analysis_progress: {
+            ...progress,
+            correction_model_bps: 7800,
+            reading_bps: 7501,
+            reading_model_bps: 7000,
+            reading_deterministic_bps: 501,
+            reading_fallback_bps: 0,
+            timeline_bps: null,
+          },
+        }}
+      />
+    </MemoryRouter>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const coverage = within(await screen.findByRole("region", { name: "已登记媒体覆盖率" }));
+  expect(coverage.getByText("逐字稿校对覆盖").closest("div")).toHaveTextContent("80.62%");
+  expect(coverage.getByText("模型校对覆盖").closest("div")).toHaveTextContent("78.00%");
+  expect(coverage.getByText("分段覆盖").closest("div")).toHaveTextContent("75.01%");
+  expect(coverage.getByText("模型分段覆盖").closest("div")).toHaveTextContent("70.00%");
+  expect(coverage.getByText("原文边界覆盖").closest("div")).toHaveTextContent("5.01%");
+  expect(coverage.getByText("系统补偿覆盖").closest("div")).toHaveTextContent("0.00%");
+  expect(coverage.getByText("主题时间轴引用覆盖").closest("div")).toHaveTextContent("暂无数据");
+  expect(coverage.getByText(/覆盖率不代表质量/)).toBeVisible();
 });
 
 it("把已发布但覆盖不完整的总结显示为部分完成", async () => {

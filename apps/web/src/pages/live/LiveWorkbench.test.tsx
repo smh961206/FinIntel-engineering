@@ -1761,6 +1761,7 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
     />,
   );
   const full = screen.getByRole("button", { name: "这个观点还没有说完。" });
+  expect(screen.getByText("临时排版")).toBeVisible();
   const gold = screen.getByRole("button", { name: "另一个观点是黄金。" });
   const silver = screen.getByRole("button", { name: "再看白银。" });
   expect(screen.getAllByRole("article")).toHaveLength(3);
@@ -1784,6 +1785,7 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
           ...firstLine,
           reading_breaks: {
             layout_version_id,
+            source: "deterministic",
             sentence_ends: [],
             paragraph_ends: [],
             simulated: false,
@@ -1793,6 +1795,7 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
           ...second,
           reading_breaks: {
             layout_version_id,
+            source: "model",
             sentence_ends: [3, 12, second.text.length],
             paragraph_ends: [3, second.text.length],
             simulated: false,
@@ -1808,9 +1811,19 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
   );
   expect(screen.getAllByText("说话人")).toHaveLength(2);
   const transcript = within(screen.getByLabelText("逐字稿分片"));
+  expect(transcript.getByText("原文边界 · 模型分段")).toBeVisible();
+  expect(
+    transcript.getByRole("button", { name: "这个观点还没有说完。" }),
+  ).toHaveAccessibleDescription("原文边界 · 模型分段");
+  expect(transcript.getByText("模型分段")).toBeVisible();
+  expect(transcript.queryByText("临时排版")).toBeNull();
   expect(transcript.getByText("这个观点还没有说完。")).toBeVisible();
   expect(transcript.getByText("另一个观点是黄金。")).toBeVisible();
   expect(transcript.getByText("再看白银。")).toBeVisible();
+  await user.click(transcript.getByRole("button", { name: "复制本段逐字稿" }));
+  expect(await navigator.clipboard.readText()).toBe("这个观点还没有说完。");
+  await user.type(screen.getByRole("searchbox"), "模型分段");
+  expect(screen.getByLabelText("逐字稿分片").querySelector("mark")).toBeNull();
 });
 
 it("首录前等待已从播放器时间原点扣除，句子时间与画面一致且仅复制文字", async () => {

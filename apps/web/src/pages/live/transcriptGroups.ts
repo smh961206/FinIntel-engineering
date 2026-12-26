@@ -2,11 +2,22 @@ import type { ApiSchemas } from "../../api/client";
 
 type Segment = ApiSchemas["TranscriptSegment"];
 type Gap = { start_ms: number; end_ms: number | null };
+type LayoutSource = NonNullable<ApiSchemas["TranscriptReadingBreaks"]["source"]> | "temporary";
+
+export const layoutLabels = {
+  model: "模型分段",
+  deterministic: "原文边界",
+  settled_fallback: "系统补偿",
+  simulated: "模拟排版",
+  unknown: "来源未知",
+  temporary: "临时排版",
+} satisfies Record<LayoutSource, string>;
 
 export interface ReadingSentence extends Segment {
   /** 原始 ASR 分片不变。估计时间只用于回放。 */
   timing?: "sentence" | "nearby";
   sourceIds: string[];
+  layoutSources: LayoutSource[];
   firstSource: Segment;
   lastSource: Segment;
   sourceOffset: number;
@@ -28,14 +39,18 @@ const maxParagraphCharacters = 350;
 const maxParagraphMs = 120_000;
 
 function continuous(previous: Segment, line: Segment, gaps: readonly Gap[]) {
-  return (
-    line.part_no === previous.part_no &&
-    line.sequence_no === previous.sequence_no + 1 &&
-    line.start_ms >= previous.end_ms &&
-    !gaps.some(
-      (gap) =>
-        gap.start_ms < line.end_ms && (gap.end_ms === null || gap.end_ms > previous.start_ms),
-    )
+  if (
+    line.part_no !== previous.part_no ||
+    line.sequence_no !== previous.sequence_no + 1 ||
+    line.start_ms < previous.end_ms ||
+    !previous.text.trim() ||
+    !line.text.trim()
+  )
+    return false;
+  // 音频缺口按相邻片投影。只有旧响应才参考回放和时间轴的混合缺口。
+  if (previous.audio_gap_after != null) return !previous.audio_gap_after;
+  return !gaps.some(
+    (gap) => gap.start_ms < line.end_ms && (gap.end_ms === null || gap.end_ms > previous.start_ms),
   );
 }
 
@@ -138,10 +153,15 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
     const chars = Array.from(line.text);
     if (previous && !continuous(previous, line, gaps)) finish(true, false, false);
     const breaks = validatedBreaks(line, chars.length);
+    const source = !breaks
+      ? "temporary"
+      : breaks.simulated
+        ? "simulated"
+        : (breaks.source ?? "unknown");
     const terminals = terminalOffsets(line.text);
     const offsets = breaks ? [...breaks.sentence_ends] : [...terminals];
     const canContinue = !!next && continuous(line, next, gaps);
-    // 无标点短句保留既有片界；明显未完的句子在后片有句末标点时继续拼接。
+    // 旧响应没有音频连续性证据时，保留无标点短句的临时展示方式。
     const unfinishedTail =
       (terminals.length > 0 && terminals.at(-1) !== chars.length) ||
       /(?:因为|所以|如果|但是|然后|以及|包括|接下来|的|把|将|和|与|在|是|为|到|从|关于|对于|而且|或者|比如|例如|其中|一个)[，,\s]*$/u.test(
@@ -150,6 +170,7 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
     const fallbackEnd =
       !canContinue ||
       (!breaks &&
+        line.audio_gap_after == null &&
         !unfinishedTail &&
         (!terminalOffsets(next.text).length || next.start_ms - line.end_ms > 1500));
     if (fallbackEnd && !offsets.includes(chars.length)) offsets.push(chars.length);
@@ -174,6 +195,7 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
           id: start === 0 ? line.id : `${line.id}:${start}`,
           text,
           sourceIds: [line.id],
+          layoutSources: [source],
           firstSource: line,
           lastSource: line,
           sourceOffset: start,
@@ -184,16 +206,22 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
       } else {
         pending.text += text;
         if (pending.lastSource.id !== line.id) pending.sourceIds.push(line.id);
+        if (!pending.layoutSources.includes(source)) pending.layoutSources.push(source);
         pending.lastSource = line;
         pending.end_ms = line.end_ms;
       }
       start = end;
       if (offsets.includes(end)) {
+        // 跨片句以句末所在分片的实际断点为准，分页末尾可能只是网页暂时收句。
+        const selected = !!breaks?.sentence_ends.includes(end);
+        if (!selected && !pending.layoutSources.includes("temporary"))
+          pending.layoutSources.push("temporary");
         finish(
           !!breaks?.paragraph_ends.includes(end) ||
-            (end === chars.length && !canContinue && !!next),
-          !!breaks && !breaks.simulated,
-          !!breaks?.sentence_ends.includes(end) || terminals.includes(end),
+            (end === chars.length && !canContinue && (!!next || line.audio_gap_after === true)),
+          selected && source === "model" && breaks?.simulated === false,
+          // 必选中断也会进入 sentence_ends，不能据此把半句标成完整句。
+          terminals.includes(end),
         );
       }
     }
@@ -233,7 +261,9 @@ export function groupTranscript(sentences: readonly ReadingSentence[], gaps: rea
         (characters >= minimumPreferredCharacters &&
           group.lines.length >= preferredParagraphSentences) ||
         line.end_ms - first.start_ms > preferredParagraphMs ||
-        (!sameSource && line.start_ms - previous.end_ms > 1500));
+        (!sameSource &&
+          previous.lastSource.audio_gap_after == null &&
+          line.start_ms - previous.end_ms > 1500));
     if (!group || !adjacent || previous.paragraphEnd || fallbackSplit) {
       groups.push({ start_ms: line.start_ms, lines: [line] });
       characters = length;

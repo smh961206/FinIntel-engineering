@@ -66,7 +66,9 @@ from .reading_layout import (
     needs_semantic_selection,
     system_selection,
     target_lines,
+    window_boundaries,
 )
+from .reading_query import audio_boundaries, line_query
 from .real_correction import corrections_pending, remaining_corrections
 
 KIND = "transcript.reading_layout"
@@ -84,6 +86,16 @@ class Window(BaseModel):
     prompt_version_ids: tuple[UUID, UUID, UUID]
     fake_output: BoundarySelection | None = None
     pilot_hash: str | None = None
+    # 保留旧版无中断窗口的幂等键与输入快照。正文摘要仍只描述源版本。
+    audio_gap_after: tuple[int, ...] = Field(default=(), exclude_if=lambda value: not value)
+
+    async def matches(
+        self, db: AsyncSession, lines: tuple[SourceLine, ...], *, lock: bool = False
+    ) -> bool:
+        if input_digest(lines) != self.digest:
+            return False
+        boundaries = await audio_boundaries(db, self.content_id, lock=lock)
+        return self.audio_gap_after == window_boundaries(lines, boundaries)
 
 
 async def read_window(
@@ -94,9 +106,6 @@ async def read_window(
     *,
     lock: bool = False,
 ) -> tuple[SourceLine, ...]:
-    # Imported here so the read API can use the verifier without a dependency cycle.
-    from finintel.live_documents import line_query
-
     segment = TranscriptSegment
     first = max(0, window * WINDOW_SIZE - 1)
     last = (window + 1) * WINDOW_SIZE
@@ -148,9 +157,10 @@ async def enqueue_reading_layout(
         if pilot is not None:
             await _authorize(db, content_id, pilot)
         lines = await read_window(db, content_id, part_no, window)
+        breaks = window_boundaries(lines, await audio_boundaries(db, content_id))
         prompts = await prompt_versions(db)
     return await runtime.create_task(
-        _layout_draft(content_id, part_no, window, lines, prompts, fake_output, pilot)
+        _layout_draft(content_id, part_no, window, lines, prompts, fake_output, pilot, breaks)
     )
 
 
@@ -162,6 +172,7 @@ def _layout_draft(
     prompts: tuple[UUID, UUID, UUID],
     fake_output: BoundarySelection | None,
     pilot: ReadingLayoutPilot | None,
+    audio_gap_after: tuple[int, ...] = (),
 ) -> TaskDraft:
     if not target_lines(lines, window):
         raise ValueError("缺少目标逐字稿窗口")
@@ -172,6 +183,7 @@ def _layout_draft(
         digest=input_digest(lines),
         prompt_version_ids=prompts,
         fake_output=fake_output,
+        audio_gap_after=audio_gap_after,
         pilot_hash=canonical_sha256(pilot.model_dump(mode="json")) if pilot else None,
     )
     return TaskDraft(
@@ -186,7 +198,7 @@ def _layout_draft(
         semantic_inputs=spec.model_dump(mode="json"),
         config_signature=spec.pilot_hash or SIGNATURE,
         external_side_effects=pilot is not None
-        and needs_semantic_selection(candidates(lines, window)),
+        and needs_semantic_selection(candidates(lines, window, audio_gap_after)),
     )
 
 
@@ -336,6 +348,7 @@ async def scan_reading_layouts(
         keys = {(part, seq // WINDOW_SIZE) for _, part, seq in rows[:24]}
         ready: list[TaskDraft] = []
         prompts = None
+        boundaries = None
         for part, window in keys:
             lines = await read_window(db, content_id, part, window)
             targets = target_lines(lines, window)
@@ -362,7 +375,17 @@ async def scan_reading_layouts(
             # 冻结刚核对过的窗口，避免二次读取混入尚未校对的新邻文。
             if prompts is None:
                 prompts = await prompt_versions(db)
-            draft = _layout_draft(content_id, part, window, lines, prompts, None, pilot)
+                boundaries = await audio_boundaries(db, content_id)
+            draft = _layout_draft(
+                content_id,
+                part,
+                window,
+                lines,
+                prompts,
+                None,
+                pilot,
+                window_boundaries(lines, boundaries),
+            )
             blocked = await db.scalar(
                 select(Task.id)
                 .where(
@@ -386,7 +409,6 @@ async def scan_reading_layouts(
                                 and_(
                                     literal(draft.external_side_effects),
                                     Task.idempotency_key != draft.idempotency_key(),
-                                    Task.state.in_(("FAILED", "CANCELLED")),
                                     Task.input_manifest["external_side_effects"].as_boolean(),
                                     UsageReservation.state == "settled",
                                 ),
@@ -437,6 +459,16 @@ def build_reading_envelope(
                     "target": line.sequence_no // WINDOW_SIZE == spec.window,
                 }
                 for line in lines
+                if not (
+                    (
+                        line.sequence_no < spec.window * WINDOW_SIZE
+                        and line.sequence_no in spec.audio_gap_after
+                    )
+                    or (
+                        line.sequence_no >= (spec.window + 1) * WINDOW_SIZE
+                        and line.sequence_no - 1 in spec.audio_gap_after
+                    )
+                )
             ],
             "candidates": [
                 {
@@ -541,8 +573,8 @@ class ReadingLayoutHandler:
                             side_effect_state="unknown",
                         )
                 lines = await read_window(db, spec.content_id, spec.part_no, spec.window)
-            if input_digest(lines) != spec.digest:
-                raise TaskSuperseded("逐字稿窗口版本已变化")
+                if not await spec.matches(db, lines):
+                    raise TaskSuperseded("逐字稿窗口版本或音频缺口已变化")
             if boundary_after is not None:
                 if not pilot:
                     raise ValueError("须为已结算的真实分段")
@@ -554,12 +586,13 @@ class ReadingLayoutHandler:
                     spec.prompt_version_ids,
                     None,
                     pilot,
+                    spec.audio_gap_after,
                 )
                 async with self.runtime.database.session() as db:
                     failed_id = await settled_layout_failure(db, draft)
                     if not failed_id or str(failed_id) != boundary_after:
                         raise ValueError("分段费用或原任务状态变化")
-            options = candidates(lines, spec.window)
+            options = candidates(lines, spec.window, spec.audio_gap_after)
             if not options:
                 return ExecutionOutcome(TaskState.SUCCESS, {"empty": True, "simulated": simulated})
             sample = spec.fake_output or fixture_selection(options) if simulated else None
@@ -608,13 +641,9 @@ class ReadingLayoutHandler:
                     ):
                         raise ValueError("语义分段场次授权已变化")
                     await _authorize(db, spec.content_id, pilot)
-                    if (
-                        input_digest(
-                            await read_window(db, spec.content_id, spec.part_no, spec.window)
-                        )
-                        != spec.digest
-                    ):
-                        raise ValueError("语义分段源版本已变化")
+                    current = await read_window(db, spec.content_id, spec.part_no, spec.window)
+                    if not await spec.matches(db, current):
+                        raise ValueError("语义分段源版本或音频缺口已变化")
 
         async def before_send() -> None:
             await context.runtime.record_side_effect_state(context.claim, "submitted")
@@ -691,7 +720,7 @@ class ReadingLayoutHandler:
             if pilot:
                 await _authorize(db, spec.content_id, pilot)
             latest = await read_window(db, spec.content_id, spec.part_no, spec.window, lock=True)
-            if input_digest(latest) != spec.digest:
+            if not await spec.matches(db, latest, lock=True):
                 raise TaskSuperseded("迟到分段结果已过期")
             identity = document_id(spec.content_id, spec.part_no, spec.window)
             doc = await db.get(Document, identity, with_for_update=True)
@@ -740,6 +769,7 @@ class ReadingLayoutHandler:
                 parent
                 and parent.input_hash == spec.digest
                 and parent.origin == origin
+                and tuple(parent.payload.get("audio_gap_after", ())) == spec.audio_gap_after
                 and parent.payload.get("boundary_after") == boundary_after
                 and parent.payload.get("annotations") == annotations
                 and parent.payload.get("simulated") == simulated
@@ -756,6 +786,11 @@ class ReadingLayoutHandler:
                 schema_version=SCHEMA_VERSION,
                 payload={
                     **({"boundary_after": boundary_after} if boundary_after else {}),
+                    **(
+                        {"audio_gap_after": list(spec.audio_gap_after)}
+                        if spec.audio_gap_after
+                        else {}
+                    ),
                     "annotations": annotations,
                     "simulated": simulated,
                     "prompt_version_ids": list(map(str, spec.prompt_version_ids)),

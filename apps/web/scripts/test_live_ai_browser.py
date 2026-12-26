@@ -1,4 +1,4 @@
-"""使用本地构建和合成响应检查直播自动处理的两个入口及窄屏布局。"""
+"""使用本地构建和合成响应检查直播自动处理入口、排版来源和窄屏布局。"""
 
 import json
 import os
@@ -7,7 +7,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from browser_preflight import require_local_browser
-from playwright.sync_api import Browser, Route, expect, sync_playwright
+from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
+from test_live_lookup import key, line
 
 WEB = Path(__file__).resolve().parents[1]
 BUNDLE = Path(os.environ.get("FININTEL_UI_BUNDLE", WEB / "dist")).resolve()
@@ -27,6 +28,123 @@ PROFILE = "/creators/" + CREATOR
 ORIGIN = "https://live-policy.invalid"
 
 
+def verify_reading(page: Page, routes: dict[str, object]) -> None:
+    texts = ["跨片", "合句。", "临时正文。", "旧版正文。", "离线正文。", "恢复正文。"]
+    segments = [line(index) for index in range(len(texts))]
+    sources = (
+        "deterministic",
+        "model",
+        None,
+        "unknown",
+        "simulated",
+        "settled_fallback",
+    )
+    for index, (segment, source) in enumerate(zip(segments, sources, strict=True)):
+        segment["text"] = texts[index]
+        if index < 5:
+            segment["corrected_version_id"] = key(400 + index)
+        if source is not None:
+            ends = [len(texts[index])] if index else []
+            segment["reading_breaks"] = {
+                "layout_version_id": key(500 + index),
+                "sentence_ends": ends,
+                "paragraph_ends": ends,
+                "simulated": source == "simulated",
+                # 老响应不带来源，不能视为模型分段。
+                **({"source": source} if source != "unknown" else {}),
+            }
+    path = "/live-sessions/" + key(1)
+    routes[path] = {
+        "id": key(1),
+        "content_id": key(2),
+        "creator_id": CREATOR,
+        "platform": "bilibili",
+        "platform_state": "OFFLINE",
+        "session_state": "CLOSED",
+        "recording_state": "STOPPED",
+        "ai_state": "SUCCESS",
+        "started_at": "2026-12-17T00:00:00Z",
+        "ended_at": "2026-12-17T00:00:06Z",
+        "recorded_ms": 6000,
+        "lag_ms": None,
+        "revision": 1,
+        "detected_at": "2026-12-17T00:00:00Z",
+        "analysis_progress": {
+            "audio_bps": 10000,
+            "transcript_bps": 10000,
+            "correction_bps": 8333,
+            "correction_model_bps": 6667,
+            "reading_bps": 5000,
+            "reading_model_bps": 1667,
+            "reading_deterministic_bps": 1667,
+            "reading_fallback_bps": 1667,
+            "timeline_bps": 0,
+            "summary_state": "NONE",
+            "summary_message": "",
+            "task_id": None,
+        },
+    }
+    routes[path + "/playback"] = {"session_id": key(1), "items": []}
+    routes[f"/contents/{key(2)}/transcript"] = {"items": segments, "next_cursor": None}
+    # 复制写入临时页面，绝不接触系统剪贴板。
+    page.add_init_script("""Object.defineProperty(navigator, "clipboard", {
+      value: {writeText: async text => { window.copiedText = text; }}
+    })""")
+    page.goto(ORIGIN + "/live/" + key(1))
+    page.get_by_role("button", name="AI 处理进度", exact=True).click()
+    dialog = page.get_by_role("dialog", name="AI 处理进度")
+    coverage = dialog.get_by_role("region", name="已登记媒体覆盖率")
+    expected = {
+        "音频覆盖": "100.00%",
+        "直播转写覆盖": "100.00%",
+        "逐字稿校对覆盖": "83.33%",
+        "分段覆盖": "50.00%",
+        "主题时间轴引用覆盖": "0.00%",
+        "模型校对覆盖": "66.67%",
+        "模型分段覆盖": "16.67%",
+        "原文边界覆盖": "16.67%",
+        "系统补偿覆盖": "16.67%",
+    }
+    expect(coverage.locator("dt")).to_have_count(len(expected))
+    for label, value in expected.items():
+        expect(coverage.get_by_text(label, exact=True).locator("..").locator("dd")).to_have_text(
+            value
+        )
+    expect(coverage).to_contain_text("覆盖率不代表质量")
+    assert coverage.evaluate("""node => [node, ...node.querySelectorAll('dl, dl div')]
+        .every(el => el.scrollWidth <= el.clientWidth + 1)""")
+    assert dialog.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+    tabs = page.get_by_role("group", name="切换工作区")
+    tabs.get_by_role("button", name="逐字稿", exact=True).click()
+    pane = page.get_by_label("逐字稿分片", exact=True)
+    sentence = pane.get_by_role("button", name="跨片合句。", exact=True)
+    expect(sentence).to_have_attribute("aria-description", "原文边界 · 模型分段")
+    for label in (
+        "原文边界 · 模型分段",
+        "临时排版",
+        "来源未知",
+        "模拟排版",
+        "系统补偿",
+    ):
+        expect(pane).to_contain_text(label)
+    assert pane.evaluate("""node => [node, ...node.querySelectorAll('[data-transcript-paragraph]')]
+        .every(el => el.scrollWidth <= el.clientWidth + 1)""")
+    search = page.get_by_role("searchbox", name="搜索整场逐字稿")
+    search.fill("模型分段")
+    expect(page.get_by_text("没有找到匹配的内容", exact=True)).to_be_visible()
+    expect(pane.locator("mark")).to_have_count(0)
+    search.fill("片合")
+    expect(pane.locator("mark[data-active-search-hit]")).to_have_text("片合")
+    search.press("Escape")
+    expect(search).to_have_value("")
+    page.get_by_role("button", name="复制整场逐字稿").click()
+    assert page.evaluate("window.copiedText") == "\n\n".join(texts)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> None:
     page = browser.new_page(
         viewport={"width": width, "height": height},
@@ -35,7 +153,7 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
     )
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    routes = {
+    routes: dict[str, object] = {
         "/session": FIXTURES["sessionFixture"],
         "/health": FIXTURES["healthFixture"],
         "/snapshot": FIXTURES["snapshotFixture"],
@@ -62,6 +180,13 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
             route.abort()
         elif url.path.startswith("/api/v1/"):
             path = url.path.removeprefix("/api/v1")
+            if path in (
+                "/stream",
+                f"/contents/{key(2)}/timeline",
+                f"/contents/{key(2)}/live-summary",
+            ):
+                route.fulfill(status=204)
+                return
             if path.endswith("/live-ai"):
                 errors.append(path)
             route.fulfill(
@@ -83,17 +208,16 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
     page.goto(ORIGIN + "/settings/live-ai")
     expect(page).to_have_url(ORIGIN + "/settings/providers")
     expect(page.get_by_role("link", name="直播自动处理")).to_have_count(0)
+    verify_reading(page, routes)
     assert not errors, errors
     page.close()
-    print(f"{width}×{height} 博主详情、旧入口跳转及布局通过")
+    print(f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制与布局通过")
 
 
 if __name__ == "__main__":
     require_local_browser()
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            channel="chrome", chromium_sandbox=True, headless=True
-        )
+        browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
         try:
             for width, height in [(1440, 900), (768, 1024), (390, 844), (320, 640)]:
                 verify(browser, width, height)

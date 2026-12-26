@@ -2,7 +2,46 @@
 
 > V0.5 状态同步：ARCH-43～56 已确认，所有 AI POC 与阈值实测要求保留；以下 V0.4 技术内容保持不变，任务/API 参见 V0.5 架构文档。
 
-本轮只交付评测规范、合成样本、静态验证脚本；没有调用真实模型、没有真实 benchmark。所有阈值为候选 POC 门槛，不是已达到指标。`evals/ai/cases.jsonl` 含结构正反例与领域场景（合成数据非真实行情）。真实评测需用户授权的原始直播/视频、人工复核稿及固定金融数据快照。
+V0.4 交付了评测规范、合成样本和静态验证脚本。后续新增 PT-026 授权历史窗口复核、盲标及同窗对照。各阶段证据见[开发进度](../development/progress.yaml)。所有阈值为候选 POC 门槛。`evals/ai/cases.jsonl` 含结构正反例与领域场景（合成数据非真实行情）。真实评测需用户授权的原始直播或视频、人工复核稿及适用的固定金融数据快照。
+
+## PT-026 断点评测
+
+按 [ADR-304](../adr/ADR-304.md)，先复核完整句、话题转换和跨片衔接。离线对照工具使用当前 PT-026 的候选生成、引用校验及断点编译。将相同输入的基线和候选输出分别保存为 JSON，键为样本 ID，值为仅含 `sentence_end_refs` 和 `paragraph_end_refs` 的输出对象。在 backend 目录执行以下命令。
+
+```bash
+PYTHONPATH=src .venv/bin/python tests/reading_quality.py 基线.json 候选.json --cases 独立标注.jsonl
+```
+
+标注沿用 [E39 至 E43](../../evals/ai/cases.jsonl) 的 JSONL 格式，登记 `quality`、目标窗口、相邻正文、分片序号与预期断点。省略 `--cases` 只读取上述合成样本。两份输出须与标注 ID 一一对应。禁止用系统补偿代填缺失的模型输出。另报真实调用失败和无法对照的窗口数。
+
+必选中断、非法引用、乱序、半句和非句末段落属于硬校验。句末和段末分别统计可选点的命中、误切、漏切与微平均 F1，无可评分点时记为空。逐条复核否定、条件和结论、引文、数字单位、跨窗邻文及话题切换。真实质量结论还需要冻结输入、提示词、模型版本、独立人工标注、时延和费用。覆盖率和合成回归均不能替代真实质量证明。
+
+### 历史窗口盲标
+
+1. 仅在明确的场次和数量授权内，从已结束且允许处理的场次取同一只读快照。筛选已校验、非模拟、实际生效的 PT-026 运行。排除原文唯一边界、系统补偿和过期版本。历史成功样本独立核对，不能据此估算所有请求成功率。每场只属于一个数据分组。
+2. 将本地材料保存在 Git 忽略的私有目录。每行 JSON 含 `lines` 和 `entry`。`lines` 使用与业务一致的 SourceLine，含两侧邻文。`entry` 使用原场次和运行 ID、Window、原 as_of、入模摘要、运行和文档输入版本、提示词版本、文档 ID、布局摘要和分片注释。字段及完整性检查见 [reading_blind.py](../../backend/tests/reading_blind.py) 与[合成样例](../../backend/tests/test_reading_blind.py)。脚本本身不访问数据库，不证明快照来源。
+3. 打开生成的 `blind.html`，在不查看历史答案的情况下逐点标注。全部完成后下载 `pt-026-labels.json`，关闭页面前先保存。下载仅含窗口标识和判定。复核人可独立再标一次。保留分歧，仲裁后再评分。标注生成的 JSONL 仍含原文，保留在快照目录。
+
+在 backend 目录执行以下命令。首行仅用于首次生成，已有页面直接从导入标注开始。
+
+```bash
+PYTHONPATH=src .venv/bin/python tests/reading_blind.py "$D/evidence.jsonl"
+PYTHONPATH=src .venv/bin/python tests/reading_blind.py "$D/evidence.jsonl" --labels "$HOME/Downloads/pt-026-labels.json"
+PYTHONPATH=src .venv/bin/python tests/reading_quality.py --cases "$D/pt-026-labels.jsonl" --history "$D/evidence.jsonl"
+PYTHONPATH=src .venv/bin/python tests/reading_quality.py --cases "$D/pt-026-labels.jsonl" --reports "$D/reports.json"
+```
+
+`D` 为本地快照目录。历史核验和两侧对照分别执行。最后一条只在已有真实报告时运行。`reports.json` 按盲标样本 ID 映射到任务的 `context.review_detail`，逐窗核对同一版本顺序、两侧模型、费用状态、运行编号和合法断点。单侧失败或报告缺失时保留原因，双方均不计入该窗口的 F1。导入报告无法单独验证供应商、模型配置、提示词快照或账本。
+
+[候选正文](../../evals/ai/pt-026-candidate.md) 仅供离线编译和评审，不覆盖生产模板。按 [ADR-158](../adr/ADR-158.md) 执行真实 A/B 前，另行确认场次、历史运行、模型、已保存候选、当前发布基线、已授权该场次的 Worker 及费用上限。常规自动处理授权不授予历史评测权限。
+
+按 [ADR-308](../adr/ADR-308.md)，增加三个合成右邻文示例，分别检验词内续读、同一话题只收句和转换话题同时收句收段。即便版本编号相同，新增缺口证据仍可能改变候选、必选点和邻文。核对冻结请求，单列不可直接对照的窗口。必选点排除在语义得分外。参与诊断的整场退出独立留出集，辅助盲标仅供排查。
+
+### PT-026 真实对照的发送前核验
+
+1. 核对 [评测建单](../../backend/src/finintel/ai/prompt_admin.py) 对应的 `batch_analysis` 消费者。按[执行逻辑](../../backend/src/finintel/ai/prompt_review.py)，账号自动处理或下一场授权均不能评测历史窗口。确认已结束场次、范围及有效单场授权后，才能外发。保留当前自动处理配置。
+2. 核对 [入模请求](../../backend/src/finintel/transcription/reading_layout_jobs.py) 的完整摘要。旧版曾将逗号和普通片尾一同下发。即使原文、版本和邻文一致，现行代码过滤不可选点后也可能生成不同请求。旧版能还原、现行摘要不相等时，单列排除。不得改写原摘要、截断候选或向历史评分工具导入改造后的标注。合成回归、现行候选的本地盲标、真实同输入对照分开记录。
+3. 核对已保存的候选、发布基线、公共层、选定模型和适用价格版本。每窗按两侧编译后的消息及场景最大输出核算预留。逐次评测上限与[单场累计约束](../../backend/src/finintel/ai/budget.py)分别检查。后者计入同场该阶段和真实评测的历史预留，包括已结算记录。账本实付、预留、待对账和本次新增费用分别列示。缺少明确金额或无法安全接单时不创建付费任务。
 
 ## 1. 数据集与版本
 

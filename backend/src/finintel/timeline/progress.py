@@ -1,4 +1,4 @@
-"""详情页只读取媒体区间、当前引用及任务状态，不加载逐字稿正文。"""
+"""按已登记媒体的区间核对逐字稿、分段来源、引用及任务进度。"""
 
 from typing import Literal
 from uuid import UUID
@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from finintel.db.models import (
     AgentRun,
@@ -26,6 +27,8 @@ from finintel.live_health import unknown_hold_clause
 from finintel.live_policy import authorized_session
 from finintel.recording.audio_boundary import verified_audio_tail
 from finintel.task_stages import STAGE_LABELS, task_stage, task_stage_clause
+from finintel.transcription.provenance import correction_source
+from finintel.transcription.reading_query import current_layouts
 
 from .closeout import pending_archive, pending_audio, pending_text
 from .coverage import AUDIO_CLOCK_NOTE, _duration, _merge, _subtract, verified_empty_asr
@@ -42,6 +45,11 @@ class LiveAnalysisProgress(BaseModel):
     audio_bps: int | None
     transcript_bps: int | None
     correction_bps: int | None
+    correction_model_bps: int | None = None
+    reading_bps: int | None = None
+    reading_model_bps: int | None = None
+    reading_deterministic_bps: int | None = None
+    reading_fallback_bps: int | None = None
     timeline_bps: int | None
     summary_state: Literal[
         "NONE",
@@ -290,6 +298,7 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
     )
     cited = select(VersionCitation.anchor_id).where(VersionCitation.version_id.in_(timeline))
     s = TranscriptSegment
+    corrected_doc, corrected_version = aliased(Document), aliased(DocumentVersion)
     # 只对当前空原稿读取结算证据。正常文字行不加载模型响应。
     empty_source = (
         (Document.content_id == content)
@@ -311,9 +320,11 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
             MediaSegment.end_ms,
             MediaSegment.track,
             s.id,
-            s.corrected_document_id,
+            corrected_version.id,
             DocumentVersion.body,
             SourceAnchor.id.in_(cited),
+            DocumentVersion.id,
+            correction_source(corrected_version, corrected_doc),
             case((empty_source, DocumentVersion.payload)).label("empty_payload"),
             AgentRun.state.label("asr_state"),
         )
@@ -334,6 +345,17 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
             & (func.btrim(DocumentVersion.body) == ""),
         )
         .outerjoin(
+            corrected_doc,
+            (corrected_doc.id == s.corrected_document_id)
+            & (corrected_doc.content_id == content)
+            & (corrected_doc.kind == "transcript")
+            & (corrected_doc.state == "active"),
+        )
+        .outerjoin(
+            corrected_version,
+            corrected_version.id == corrected_doc.current_version_id,
+        )
+        .outerjoin(
             SourceAnchor,
             (SourceAnchor.source_version_id == Document.current_version_id)
             & (SourceAnchor.media_segment_id == MediaSegment.id),
@@ -342,8 +364,16 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
     )
     tracks: list[list[tuple[int, int]]] = [[], [], [], []]
     empty: list[tuple[int, int]] = []
+    model_corrections: list[tuple[int, int]] = []
+    reading: dict[str, list[tuple[int, int]]] = {
+        "model": [],
+        "deterministic": [],
+        "settled_fallback": [],
+    }
+    rows = list(await db.execute(q))
+    layouts = await current_layouts(db, content) if any(row[3] for row in rows) else {}
     duration = 0
-    for start, end, track, _raw, corrected, raw_text, topic, payload, state in await db.execute(q):
+    for start, end, track, line_id, corrected, raw_text, topic, raw, source, payload, state in rows:
         duration = max(duration, end)
         if track == "audio" and 0 <= start < end:
             recognized = isinstance(raw_text, str) and bool(raw_text.strip())
@@ -354,9 +384,23 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
             ):
                 if include:
                     spans.append((start, end))
-    audio, transcript, correction, topics = [
-        _duration(_merge(spans)) * 10000 // duration if duration else None for spans in tracks
-    ]
+            if recognized and source == "model":
+                model_corrections.append((start, end))
+            entry = layouts.get(line_id)
+            if entry and recognized:
+                line, breaks = entry
+                if (
+                    line.raw_version_id == raw
+                    and line.corrected_version_id == corrected
+                    and (line.start_ms, line.end_ms) == (start, end)
+                    and breaks.source in reading
+                ):
+                    reading[breaks.source].append((start, end))
+
+    def coverage(spans: list[tuple[int, int]]) -> int | None:
+        return _duration(_merge(spans)) * 10000 // duration if duration else None
+
+    audio, transcript, correction, topics = map(coverage, tracks)
     audio_gaps, audio_gap_count = _gap_view([(0, duration)] if duration else [], tracks[0])
     clock_tail = (
         audio_gap_count == 1
@@ -374,6 +418,11 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         audio_bps=audio,
         transcript_bps=transcript,
         correction_bps=correction,
+        correction_model_bps=coverage(model_corrections),
+        reading_bps=coverage([span for group in reading.values() for span in group]),
+        reading_model_bps=coverage(reading["model"]),
+        reading_deterministic_bps=coverage(reading["deterministic"]),
+        reading_fallback_bps=coverage(reading["settled_fallback"]),
         timeline_bps=topics,
         audio_gaps=audio_gaps,
         audio_gap_count=audio_gap_count,

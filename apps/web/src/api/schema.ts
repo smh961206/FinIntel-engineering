@@ -3230,6 +3230,11 @@ export interface components {
          *       "empty_asr_ranges": [],
          *       "empty_asr_ms": 0,
          *       "correction_bps": 9999,
+         *       "correction_model_bps": 9700,
+         *       "reading_bps": 9000,
+         *       "reading_model_bps": 8200,
+         *       "reading_deterministic_bps": 600,
+         *       "reading_fallback_bps": 200,
          *       "timeline_bps": 7121,
          *       "summary_state": "FAILED",
          *       "summary_wait_reason": null,
@@ -3242,6 +3247,16 @@ export interface components {
             audio_bps: number | null;
             transcript_bps: number | null;
             correction_bps: number | null;
+            /** @description 当前采用真实模型校对版本的媒体时长占比，零采纳也计入。 */
+            correction_model_bps?: number | null;
+            /** @description 具有有效分段结果的非空正文覆盖时长占比。分母同已登记媒体，排除模拟和网页临时排版。 */
+            reading_bps?: number | null;
+            /** @description 当前采用模型语义分段的媒体时长占比，不代表语义质量。 */
+            reading_model_bps?: number | null;
+            /** @description 只有唯一合法断点结果时由系统排版的媒体时长占比。 */
+            reading_deterministic_bps?: number | null;
+            /** @description 关场后采用系统补偿排版的媒体时长占比。 */
+            reading_fallback_bps?: number | null;
             timeline_bps: number | null;
             /** @enum {string} */
             summary_state: "NONE" | "WAITING" | "PROCESSING" | "PARTIAL" | "FAILED" | "READY" | "CANCELLED" | "UNAVAILABLE";
@@ -3806,6 +3821,12 @@ export interface components {
             scope: string | null;
             /** @description 基于已登记结果的实际产出摘要。 */
             result_summary: string | null;
+            /**
+             * @description 校对产出来源。旧签名直通为 legacy，证据不足为 unknown，其他任务为空。不能根据调用列表为空推断直通。
+             * @example legacy
+             * @enum {string|null}
+             */
+            correction_source?: "model" | "legacy" | "simulated" | "unknown" | null;
             /** @description 已登记单一文本产物或总结步骤可展示摘要的前 160 字，超出时附省略号。 */
             result_preview?: string | null;
             /** @description 仅详情返回该任务冻结结果版本或已校验总结步骤的可展示正文。校对任务附带来源和采纳修改。 */
@@ -4461,9 +4482,30 @@ export interface components {
             text: string;
             /** @description 停顿检测所得的语音区间估计，非逐字时间戳。Unicode 码点左闭右开，毫秒为会话坐标。空数组表示仅有分片时间。 */
             word_times?: components["schemas"]["TranscriptWordTime"][];
+            /** @description 本片与后一相邻分片之间是否存在影响逐字稿的已登记音频缺口。按音轨证据投影，与回放缺口分开。空值或省略表示无法判断。 */
+            audio_gap_after?: boolean | null;
             reading_breaks?: components["schemas"]["TranscriptReadingBreaks"] | null;
         };
+        /**
+         * @example {
+         *       "layout_version_id": "1a167e36-f8ab-4f3e-b172-d26cb3474324",
+         *       "sentence_ends": [
+         *         8,
+         *         17
+         *       ],
+         *       "paragraph_ends": [
+         *         17
+         *       ],
+         *       "simulated": false,
+         *       "source": "settled_fallback"
+         *     }
+         */
         TranscriptReadingBreaks: {
+            /**
+             * @description 模型语义分段、原文唯一边界、已结算失败后的系统补偿、离线模拟或未知。旧响应缺失时不可推断为模型。
+             * @enum {string}
+             */
+            source?: "model" | "deterministic" | "settled_fallback" | "simulated" | "unknown";
             /** Format: uuid */
             layout_version_id: string;
             sentence_ends: number[];

@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>逐字稿分段标注 · FinIntel</title>
+  <style>
+    :root {
+      --ink: #1e302e; --secondary: #516361; --rule: #d6dfdc;
+      --accent: #116456; --soft: #e3f2ed; --paper: #fff;
+      --muted: #f3f6f5; --amber: #865213; --sand: #fff3de;
+      font: 14px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink); background: var(--muted);
+    }
+    * { box-sizing: border-box; }
+    body, h1, h2, p { margin: 0; }
+    button, select {
+      font: inherit; color: inherit; background: var(--paper);
+      border: 1px solid var(--rule); border-radius: 7px; min-height: 38px;
+      padding: 5px 12px; cursor: pointer;
+    }
+    :focus-visible, input:focus-visible + span {
+      outline: 3px solid #3882bc; outline-offset: 2px;
+    }
+    button:disabled { cursor: default; opacity: .46; }
+    button:enabled:hover, select:hover { border-color: var(--accent); }
+    .shell { width: min(100% - 40px, 960px); margin-inline: auto; }
+    header {
+      background: var(--paper); border-bottom: 1px solid var(--rule);
+      position: sticky; top: 0; z-index: 1;
+    }
+    header .shell, nav, .page-controls, .window-header {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    }
+    header .shell { padding-block: 16px; gap: 16px; }
+    h1, h2 { font-size: 18px; font-weight: 650; }
+    h1 { display: flex; align-items: center; gap: 9px; }
+    h1 svg { color: var(--accent); }
+    .meter { flex: 1; max-width: 240px; margin-left: auto; font-size: 13px; }
+    #progress { display: block; font-variant-numeric: tabular-nums; }
+    progress {
+      appearance: none; display: block; background: var(--muted); border: 0;
+      width: 100%; height: 5px; margin-top: 4px; border-radius: 4px; overflow: hidden;
+    }
+    progress::-webkit-progress-bar { background: var(--muted); }
+    progress::-webkit-progress-value { background: var(--accent); }
+    progress::-moz-progress-bar { background: var(--accent); }
+    #download { background: var(--accent); color: white; border-color: transparent; }
+    #download:enabled:hover { background: #084a3f; }
+    main { padding-block: 24px 50px; }
+    .note, footer { font-size: 13px; color: var(--secondary); }
+    nav { margin: 18px 0 12px; justify-content: space-between; }
+    .page-controls { gap: 6px; }
+    #next-open { color: var(--accent); font-weight: 600; }
+    #window, #error {
+      background: var(--paper); border: 1px solid var(--rule); border-radius: 12px;
+    }
+    #error { padding: 20px; color: #93361c; }
+    .window-header { padding: 16px 24px; justify-content: space-between; }
+    #window-count { font-size: 13px; color: var(--secondary); }
+    .row {
+      display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px;
+      border-top: 1px solid var(--rule); padding: 15px 24px;
+    }
+    .row-label {
+      font-size: 12px; font-variant-numeric: tabular-nums;
+      color: var(--secondary); line-height: 24px; padding-top: 8px;
+    }
+    .copy {
+      font: 18px/2.45 "Songti SC", "STSong", "SimSun", serif;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .context { background: var(--muted); color: var(--secondary); }
+    .context:last-child { border-radius: 0 0 12px 12px; }
+    .context .row-label { padding-top: 2px; }
+    .context .copy { font-family: inherit; font-size: 15px; line-height: 1.9; }
+    .choices, .locked {
+      display: inline-flex; vertical-align: middle; align-items: center; margin: 2px 5px;
+      font: 13px/1.4 system-ui, sans-serif; white-space: nowrap;
+      border: 1px solid var(--rule); border-radius: 7px; padding: 2px;
+      scroll-margin-block: 140px; background: var(--muted);
+    }
+    .locked { gap: 5px; padding: 6px 9px; color: var(--secondary); }
+    .choices.pending { background: var(--sand); border-color: #e3bf80; color: var(--amber); }
+    .number { padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .choices label { position: relative; cursor: pointer; }
+    .choices input {
+      position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: inherit;
+      scroll-margin-block: 140px;
+    }
+    .choices label span { display: block; padding: 7px 9px; border-radius: 5px; }
+    .choices label:hover span { background: var(--soft); color: var(--accent); }
+    .choices input:checked + span { background: var(--accent); color: white; font-weight: 600; }
+    footer { margin-top: 16px; }
+    @media (max-width: 640px) {
+      .shell { width: calc(100% - 24px); }
+      header .shell { padding-block: 10px; gap: 8px; justify-content: space-between; }
+      h1, h2 { font-size: 16px; }
+      .meter { order: 3; flex-basis: 100%; max-width: none; }
+      main { padding-block: 16px 36px; }
+      .row { display: block; padding: 10px 14px; }
+      .row-label { display: block; padding-top: 0; }
+      .window-header { padding: 12px 14px; gap: 4px; }
+      button, select { padding-inline: 8px; }
+      .copy { font-size: 17px; line-height: 2.65; }
+      .choices label span { padding: 9px; }
+      .choices { margin-inline: 2px; }
+    }
+    @media (max-height: 480px) { header { position: static; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell">
+      <h1>
+        <svg aria-hidden="true" viewBox="0 0 28 28" width="28" height="28" fill="none">
+          <rect width="28" height="28" rx="7" fill="currentColor"/>
+          <path d="M7 8h14M7 14h8M7 20h11" stroke="white" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        逐字稿分段标注
+      </h1>
+      <div class="meter">
+        <output id="progress" aria-live="polite"></output>
+        <progress id="bar" aria-label="人工标注进度" value="0" max="1"></progress>
+      </div>
+      <button id="download" disabled>下载标注 JSON</button>
+    </div>
+  </header>
+  <main class="shell">
+    <p id="error" role="alert" hidden>无法读取样本。请用原始数据重新生成标注页，核对窗口、目标分片与断点位置。</p>
+    <div id="workspace" hidden>
+      <p class="note">只标注正文里的断点，邻文供理解语境。意思还没说完选<strong>连读</strong>，完整一句选<strong>句末</strong>，话题或观点告一段落选<strong>段末</strong>。段末同时记作句末。</p>
+      <nav aria-label="切换窗口">
+        <div class="page-controls">
+          <button id="prev">上一窗</button>
+          <select id="jump" aria-label="选择窗口"></select>
+          <button id="next">下一窗</button>
+        </div>
+        <button id="next-open">定位未标断点</button>
+      </nav>
+      <section id="window" aria-labelledby="title">
+        <div class="window-header">
+          <h2 id="title"></h2>
+          <span id="window-count" aria-live="polite"></span>
+        </div>
+        <div id="rows"></div>
+      </section>
+      <footer>本页仅在本机内存中处理。锁定处必须结束段落，全部可选断点标完后即可下载。刷新或关闭会清空选择，请妥善保管含原文的标注页。</footer>
+    </div>
+  </main>
+  <script type="application/json" id="windows">__FININTEL_WINDOWS__</script>
+  <script>
+    "use strict";
+    const byId = id => document.getElementById(id);
+    const make = (tag, className, text) => {
+      const element = document.createElement(tag);
+      element.className = className;
+      element.textContent = text;
+      return element;
+    };
+
+    // 只有数据脚本携带原始样本。显示正文始终创建文本节点，不解释其中的标签。
+    function readSamples() {
+      const data = JSON.parse(byId("windows").textContent);
+      if (!Array.isArray(data) || !data.length) throw Error();
+      const ids = new Set();
+      return data.map(({id, segments, candidates}) => {
+        if (typeof id !== "string" || !id.trim() || ids.has(id) ||
+            !Array.isArray(segments) || !Array.isArray(candidates)) throw Error();
+        ids.add(id);
+        const rows = new Map();
+        for (const {sequence_no: seq, text, target} of segments) {
+          if (!Number.isSafeInteger(seq) || seq < 0 || rows.has(seq) ||
+              typeof text !== "string" || typeof target !== "boolean") throw Error();
+          rows.set(seq, {seq, target, chars: Array.from(text), points: []});
+        }
+        if (![...rows.values()].some(row => row.target)) throw Error();
+        const refs = new Set();
+        const points = candidates.map(({boundary_ref: ref, required}, index) => {
+          if (typeof ref !== "string" || typeof required !== "boolean" || refs.has(ref)) throw Error();
+          const match = /^s(0|[1-9]\d*):([1-9]\d*)$/.exec(ref);
+          if (!match) throw Error();
+          const row = rows.get(Number(match[1]));
+          const offset = Number(match[2]);
+          if (!row?.target || offset > row.chars.length) throw Error();
+          refs.add(ref);
+          const point = {ref, required, offset, index, value: required ? 2 : null};
+          row.points.push(point);
+          return point;
+        });
+        for (const row of rows.values()) row.points.sort((a, b) => a.offset - b.offset);
+        return {id, rows, points};
+      });
+    }
+
+    function start(samples) {
+      let current = 0;
+      let dirty = false;
+      const jump = byId("jump");
+      const choices = ["连读", "句末", "段末"];
+      const total = samples.reduce((sum, sample) => sum + sample.points.filter(p => !p.required).length, 0);
+      const remaining = sample => sample.points.filter(p => p.value === null).length;
+      const options = samples.map((_, index) => new Option("", String(index)));
+      jump.replaceChildren(...options);
+      byId("workspace").hidden = false;
+
+      function update() {
+        let left = 0;
+        samples.forEach((sample, index) => {
+          const count = remaining(sample);
+          left += count;
+          options[index].textContent = "窗口 " + (index + 1) + (count ? " · 待标 " + count : " · 已完成");
+        });
+        const locked = samples[current].points.filter(point => point.required).length;
+        byId("window-count").textContent = "待标 " + remaining(samples[current]) + "  ·  锁定 " + locked;
+        byId("progress").textContent = left ? "已标 " + (total - left) + " / " + total : "已完成 · 可下载标注";
+        byId("bar").max = total || 1;
+        byId("bar").value = total ? total - left : 1;
+        byId("download").disabled = left > 0;
+        byId("next-open").disabled = left === 0;
+      }
+
+      function marker(point) {
+        if (point.required) return make("span", "locked", "段末 · 已锁定");
+        const group = make("span", "choices", "");
+        group.id = "point-" + point.index;
+        group.setAttribute("role", "radiogroup");
+        group.setAttribute("aria-label", "断点 " + (point.index + 1));
+        group.append(make("span", "number", String(point.index + 1)));
+        group.classList.toggle("pending", point.value === null);
+        choices.forEach((text, value) => {
+          const label = document.createElement("label");
+          const input = document.createElement("input");
+          input.type = "radio";
+          input.name = group.id;
+          input.checked = point.value === value;
+          input.addEventListener("change", () => {
+            point.value = value;
+            dirty = true;
+            group.classList.remove("pending");
+            update();
+          });
+          label.append(input, make("span", "", text));
+          group.append(label);
+        });
+        return group;
+      }
+
+      function show(index) {
+        current = index;
+        jump.value = String(index);
+        byId("prev").disabled = index === 0;
+        byId("next").disabled = index === samples.length - 1;
+        byId("title").textContent = "窗口 " + (index + 1) + " / " + samples.length;
+        const rows = byId("rows");
+        rows.replaceChildren();
+        for (const {seq, target, chars, points} of samples[index].rows.values()) {
+          const row = make("div", target ? "row" : "row context", "");
+          const copy = make("div", "copy", "");
+          let start = 0;
+          for (const point of points) {
+            copy.append(chars.slice(start, point.offset).join(""), marker(point));
+            start = point.offset;
+          }
+          copy.append(chars.slice(start).join(""));
+          row.append(make("span", "row-label", (target ? "正文 " : "邻文 ") + seq), copy);
+          rows.append(row);
+        }
+        update();
+        window.scrollTo(0, 0);
+      }
+
+      byId("prev").onclick = () => show(current - 1);
+      byId("next").onclick = () => show(current + 1);
+      jump.onchange = () => show(Number(jump.value));
+      byId("next-open").onclick = () => {
+        const index = remaining(samples[current]) ? current : samples.findIndex(remaining);
+        if (index < 0) return;
+        if (current !== index) show(index);
+        const point = samples[index].points.find(p => p.value === null);
+        const group = byId("point-" + point.index);
+        group.scrollIntoView({block: "center"});
+        group.querySelector("input").focus({preventScroll: true});
+      };
+      byId("download").onclick = () => {
+        if (samples.some(remaining)) return;
+        const result = Object.fromEntries(samples.map(({id, points}) => [id, {
+          sentence_end_refs: points.filter(p => p.value >= 1).map(p => p.ref),
+          paragraph_end_refs: points.filter(p => p.value === 2).map(p => p.ref),
+        }]));
+        const labels = {format: "pt-026-blind.v1", windows: result};
+        const url = URL.createObjectURL(new Blob([JSON.stringify(labels, null, 2)], {type: "application/json"}));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "pt-026-labels.json";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        dirty = false;
+      };
+      window.addEventListener("beforeunload", event => {
+        if (dirty) {
+          event.preventDefault();
+          event.returnValue = "";
+        }
+      });
+      show(0);
+    }
+    try { start(readSamples()); }
+    catch {
+      byId("workspace").hidden = true;
+      byId("error").hidden = false;
+    }
+  </script>
+</body>
+</html>

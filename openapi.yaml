@@ -9437,6 +9437,11 @@ components:
         audio_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
         transcript_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
         correction_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
+        correction_model_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000, description: 当前采用真实模型校对版本的媒体时长占比，零采纳也计入。}
+        reading_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000, description: 具有有效分段结果的非空正文覆盖时长占比。分母同已登记媒体，排除模拟和网页临时排版。}
+        reading_model_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000, description: 当前采用模型语义分段的媒体时长占比，不代表语义质量。}
+        reading_deterministic_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000, description: 只有唯一合法断点结果时由系统排版的媒体时长占比。}
+        reading_fallback_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000, description: 关场后采用系统补偿排版的媒体时长占比。}
         timeline_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
         summary_state:
           type: string
@@ -9479,6 +9484,11 @@ components:
         empty_asr_ranges: []
         empty_asr_ms: 0
         correction_bps: 9999
+        correction_model_bps: 9700
+        reading_bps: 9000
+        reading_model_bps: 8200
+        reading_deterministic_bps: 600
+        reading_fallback_bps: 200
         timeline_bps: 7121
         summary_state: FAILED
         summary_wait_reason: null
@@ -10733,6 +10743,11 @@ components:
         result_summary:
           type: [string, 'null']
           description: 基于已登记结果的实际产出摘要。
+        correction_source:
+          type: [string, 'null']
+          enum: [model, legacy, simulated, unknown, null]
+          description: 校对产出来源。旧签名直通为 legacy，证据不足为 unknown，其他任务为空。不能根据调用列表为空推断直通。
+          example: legacy
         result_preview:
           type: [string, 'null']
           description: 已登记单一文本产物或总结步骤可展示摘要的前 160 字，超出时附省略号。
@@ -12337,6 +12352,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TranscriptWordTime'
+        audio_gap_after:
+          description: 本片与后一相邻分片之间是否存在影响逐字稿的已登记音频缺口。按音轨证据投影，与回放缺口分开。空值或省略表示无法判断。
+          anyOf:
+          - type: boolean
+          - type: 'null'
         reading_breaks:
           anyOf:
           - $ref: '#/components/schemas/TranscriptReadingBreaks'
@@ -12356,6 +12376,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        source:
+          type: string
+          enum: [model, deterministic, settled_fallback, simulated, unknown]
+          description: 模型语义分段、原文唯一边界、已结算失败后的系统补偿、离线模拟或未知。旧响应缺失时不可推断为模型。
         layout_version_id:
           type: string
           format: uuid
@@ -12372,6 +12396,12 @@ components:
         simulated:
           type: boolean
       required: [layout_version_id, sentence_ends, paragraph_ends, simulated]
+      example:
+        layout_version_id: 1a167e36-f8ab-4f3e-b172-d26cb3474324
+        sentence_ends: [8, 17]
+        paragraph_ends: [17]
+        simulated: false
+        source: settled_fallback
     TimelineEntry:
       type: object
       additionalProperties: false

@@ -39,8 +39,10 @@ from finintel.transcription.reading_layout import (
     input_digest,
     needs_semantic_selection,
     target_lines,
+    window_boundaries,
 )
 from finintel.transcription.reading_layout_jobs import Window, prompt_versions, read_window
+from finintel.transcription.reading_query import audio_boundaries
 from finintel.transcription.real_correction import RealCorrection, _neighbors
 
 
@@ -199,7 +201,8 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
                 raise RerunNotAllowed("所选分片没有有效文本。")
             scope = f"分片 {targets[0].sequence_no}～{targets[-1].sequence_no}"
             impact = "参考相邻内容，只更新所选分片范围内的语义断点。"
-            external_side_effects = needs_semantic_selection(candidates(lines, w))
+            breaks = window_boundaries(lines, await audio_boundaries(db, cid))
+            external_side_effects = needs_semantic_selection(candidates(lines, w, breaks))
             if not external_side_effects:
                 cost = "所选分片没有可选句末，在本地处理，不调用模型。"
     source = await db.scalar(search.order_by(Task.created_at.desc(), Task.id.desc()).limit(1))
@@ -326,6 +329,9 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
         ):
             raise RerunNotAllowed("分段授权或模板已变化。")
         spec["digest"] = input_digest(lines)
+        spec.pop("audio_gap_after", None)
+        if breaks:
+            spec["audio_gap_after"] = list(breaks)
     else:
         handler = "live.analysis"
         spec = {

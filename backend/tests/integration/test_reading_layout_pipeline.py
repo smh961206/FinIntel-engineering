@@ -26,11 +26,14 @@ from finintel.db.models import (
     Document,
     DocumentVersion,
     LiveSession,
+    RecordingGap,
     Setting,
     SourceAnchor,
     Task,
     TaskAttempt,
     TranscriptSegment,
+    UsageLedger,
+    UsageReservation,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
@@ -41,12 +44,22 @@ from finintel.live_reprocess import LiveReprocessRequest, reprocess
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.worker import RuntimeWorkerApp
-from finintel.transcription.reading_layout import BoundarySelection, document_id
+from finintel.transcription.reading_layout import (
+    BoundarySelection,
+    candidates,
+    compile_selection,
+    document_id,
+    input_digest,
+    window_boundaries,
+)
 from finintel.transcription.reading_layout_jobs import (
     KIND,
+    Window,
     enqueue_reading_layout,
+    read_window,
     scan_reading_layouts,
 )
+from finintel.transcription.reading_query import audio_boundaries, current_layouts
 
 pytestmark = [
     pytest.mark.integration,
@@ -77,6 +90,125 @@ def test_unsettled_layout_window_blocks_automatic_resend_after_pilot_change() ->
 
 def test_manual_layout_with_identical_breaks_replaces_system_provenance() -> None:
     asyncio.run(_pipeline(True, mode="manual"))
+
+
+@pytest.mark.parametrize("mode", ["valid", "forced"])
+def test_registered_gap_forces_paragraph_without_duplicate_spend(
+    mode: Literal["valid", "forced"],
+) -> None:
+    asyncio.run(_pipeline(True, mode=mode, gap="registered"))
+
+
+def test_late_gap_hides_crossing_breaks_without_resending_published_window() -> None:
+    asyncio.run(_pipeline(True, gap="late"))
+
+
+def _recording_gap(session_id: UUID) -> RecordingGap:
+    return RecordingGap(
+        session_id=session_id,
+        start_ms=30_000,
+        end_ms=60_000,
+        reason="MEDIA_GAP",
+        precision="PTS",
+    )
+
+
+def _transcript_app(db: Database) -> FastAPI:
+    app = FastAPI()
+    router = APIRouter()
+    mount_documents(router, db)
+    app.include_router(router)
+    return app
+
+
+async def _verify_gap(
+    worker: RuntimeWorkerApp,
+    pilot: ReadingLayoutPilot,
+    task: Task,
+    *,
+    late: bool,
+    forced: bool,
+) -> None:
+    db = worker.runtime.database
+    assert isinstance(pilot.session_id, UUID)
+    spec = Window.model_validate(task.input_manifest["semantic_inputs"])
+    content = spec.content_id
+    if late:
+        assert "audio_gap_after" not in task.input_manifest["semantic_inputs"]
+    assert spec.audio_gap_after == (() if late else (0,))
+    assert task.input_manifest["external_side_effects"] is (not forced)
+    async with db.session_factory.begin() as session:
+        lines = await read_window(session, content, 1, 0)
+        left, right = lines
+        assert (left.sequence_no, right.sequence_no) == (0, 1)
+        assert right.start_ms - left.end_ms == 30_000
+        assert spec.digest == input_digest(lines)
+        assert await audio_boundaries(session, content) == (
+            frozenset() if late else frozenset({(1, 0)})
+        )
+        layouts = await current_layouts(session, content)
+        prior = layouts[left.id][1]
+        assert prior.source == ("deterministic" if forced else "model")
+        assert prior.sentence_ends == prior.paragraph_ends == ([] if late else [7])
+        if late:
+            # 只有时间差时允许续句。发布后才登记缺口，不能改写原始版本或自动重发。
+            session.add(_recording_gap(pilot.session_id))
+        live = await session.get(LiveSession, pilot.session_id)
+        assert live is not None
+        live.state = "CLOSED"
+        live.platform_state = "OFFLINE"
+        live.ended_at = datetime.now(UTC)
+
+    assert (
+        await worker.task_worker.execute(
+            task_id=task.id,
+            dispatch_generation=task.dispatch_generation,
+            worker_id="reading-gap-redelivery",
+        )
+    ).startswith("noop:")
+    await scan_reading_layouts(worker.runtime, pilot, None)
+    await scan_reading_layouts(
+        worker.runtime, pilot.model_copy(update={"max_calls": pilot.max_calls + 1}), None
+    )
+    async with db.session() as session:
+        boundaries = await audio_boundaries(session, content)
+        assert boundaries == frozenset({(1, 0)})
+        end = f"s1:{len(right.text)}"
+        with pytest.raises(ValueError, match="不可跨越"):
+            compile_selection(
+                candidates(lines, 0, window_boundaries(lines, boundaries)),
+                BoundarySelection(sentence_end_refs=["s0:7", end], paragraph_end_refs=[end]),
+            )
+        doc = await session.get(Document, document_id(content, 1, 0))
+        assert doc
+        assert doc.current_version_id == prior.layout_version_id
+        jobs = await session.scalars(select(Task.id).where(Task.content_id == content))
+        assert list(jobs) == [task.id]
+        charges = await session.scalars(
+            select(UsageLedger.quality)
+            .join(UsageReservation, UsageReservation.id == UsageLedger.reservation_id)
+            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(TaskAttempt.task_id == task.id)
+        )
+        assert list(charges) == ([] if forced else ["reported"])
+
+    # 页尾看不到右片时也要提示缺口。旧版只屏蔽缺少必选段末的那片。
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_transcript_app(db)), base_url="http://test"
+    ) as client:
+        url = f"/contents/{content}/transcript"
+        page = (await client.get(url, params={"limit": 1})).json()
+        (first,) = page["items"]
+        assert page["next_cursor"] == str(left.id)
+        assert first["audio_gap_after"] is True
+        if late:
+            assert first["reading_breaks"] is None
+        else:
+            assert first["reading_breaks"]["paragraph_ends"] == [7]
+        (second,) = (await client.get(url, params={"cursor": page["next_cursor"]})).json()["items"]
+        assert second["audio_gap_after"] is False
+        assert second["reading_breaks"]["paragraph_ends"] == [len(right.text)]
 
 
 async def _manual_layout(
@@ -124,6 +256,8 @@ async def _pipeline(
     mode: Literal[
         "valid", "review", "invalid", "forced", "repair_wait", "unknown", "manual"
     ] = "valid",
+    *,
+    gap: Literal["registered", "late"] | None = None,
 ) -> None:
     db = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     asr = None
@@ -133,8 +267,11 @@ async def _pipeline(
         _, content, session_id = await create_live(db)
         async with db.session() as session, session.begin():
             source_ids = []
+            if gap == "registered":
+                session.add(_recording_gap(session_id))
             ending = "说完。" if mode == "forced" else "说完。另一个观点是黄金。"
             for seq, body in enumerate(("这个观点还没有", ending)):
+                start_ms = seq * (60_000 if gap else 30_000)
                 doc = Document(id=uuid4(), kind="raw_asr", content_id=content)
                 session.add(doc)
                 await session.flush()
@@ -157,8 +294,8 @@ async def _pipeline(
                     raw_document_id=doc.id,
                     part_no=1,
                     sequence_no=seq,
-                    start_ms=seq * 30000,
-                    end_ms=(seq + 1) * 30000,
+                    start_ms=start_ms,
+                    end_ms=start_ms + 30_000,
                     precision="SEGMENT",
                 )
                 source_ids.append(source.id)
@@ -175,8 +312,10 @@ async def _pipeline(
                         ),
                     ]
                 )
+        required = ["s0:7"] if gap == "registered" else []
         output = BoundarySelection(
-            sentence_end_refs=["s1:3", "s1:12"], paragraph_end_refs=["s1:12"]
+            sentence_end_refs=[*required, "s1:3", "s1:12"],
+            paragraph_end_refs=[*required, "s1:12"],
         )
         pilot = None
         calls = []
@@ -327,6 +466,11 @@ async def _pipeline(
             await scan_reading_layouts(worker.runtime, pilot, None)
             assert (await worker.runtime.get_task(failed.id)).task.state == "FAILED"
         assert outcome == "completed:SUCCESS"
+        if gap:
+            assert pilot
+            await _verify_gap(worker, pilot, task.task, late=gap == "late", forced=mode == "forced")
+            assert calls == ([] if mode == "forced" else ["/chat/completions"])
+            return
         if recovery or mode == "forced":
             async with db.session() as session:
                 system_doc = await session.get(Document, document_id(content, 1, 0))
@@ -336,6 +480,11 @@ async def _pipeline(
                 assert version
                 assert version.origin == "system"
                 assert version.agent_run_id is None
+                layouts = await current_layouts(session, content)
+                assert len(layouts) == 2
+                assert {item.source for _, item in layouts.values()} == {
+                    "settled_fallback" if recovery else "deterministic"
+                }
                 annotations = version.payload["annotations"]
                 assert annotations[str(source_ids[0])] == {
                     "sentence_ends": [],
@@ -358,6 +507,9 @@ async def _pipeline(
             if mode == "manual":
                 await _manual_layout(worker, session_id, version)
                 assert len(calls) == 3
+                async with db.session() as session:
+                    layouts = await current_layouts(session, content)
+                    assert {item.source for _, item in layouts.values()} == {"model"}
             return
         if mode == "review":
             async with db.session_factory.begin() as session:
@@ -450,12 +602,8 @@ async def _pipeline(
                 )
                 assert release.status_code == 200, release.text
             return
-        app = FastAPI()
-        router = APIRouter()
-        mount_documents(router, db)
-        app.include_router(router)
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+            transport=httpx.ASGITransport(app=_transcript_app(db)), base_url="http://test"
         ) as client:
             url = f"/contents/{content}/transcript"
             response = await client.get(url)
@@ -464,6 +612,7 @@ async def _pipeline(
             assert first["reading_breaks"]["sentence_ends"] == []
             assert second["reading_breaks"]["sentence_ends"] == [3, 12]
             assert second["reading_breaks"]["simulated"] is not real
+            assert second["reading_breaks"]["source"] == ("model" if real else "simulated")
             assert calls == (["/chat/completions"] if real else [])
             assert second["start_ms"] == 30000
             async with db.session() as session, session.begin():

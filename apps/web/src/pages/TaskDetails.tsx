@@ -558,6 +558,7 @@ function TaskOutputs({ task }: { task: Task }) {
   const reviewResult = task.context?.review_detail;
   const edits = result?.edits;
   const correction = task.kind === "live_segment.correct";
+  const legacy = correction && task.context?.correction_source === "legacy";
   const review = isPromptReviewKind(task.kind);
   const replay = isPromptReplayKind(task.kind);
   const auxiliary = isAuxiliaryTaskKind(task.kind);
@@ -565,7 +566,7 @@ function TaskOutputs({ task }: { task: Task }) {
   const { preview, summary: label } = taskReadingLabels(task);
   const summary = edits?.length
     ? `已采纳 ${edits.length} 处修改`
-    : unchanged
+    : unchanged && !legacy
       ? "未发生修改"
       : label
         ? compactTaskSummary(label)
@@ -656,13 +657,15 @@ function TaskOutputs({ task }: { task: Task }) {
                   key={result.version_id}
                   result={result}
                   label={
-                    correction
-                      ? "校对后逐字稿"
-                      : task.kind === "live_segment.asr"
-                        ? "原始转写"
-                        : task.kind === "live.partial_report"
-                          ? "阶段报告正文"
-                          : "结果正文"
+                    legacy
+                      ? "保留的逐字稿原文"
+                      : correction
+                        ? "校对后逐字稿"
+                        : task.kind === "live_segment.asr"
+                          ? "原始转写"
+                          : task.kind === "live.partial_report"
+                            ? "阶段报告正文"
+                            : "结果正文"
                   }
                 />
                 {showEdits && edits && edits.length > 0 && (
@@ -795,7 +798,7 @@ export function TaskPanels({ task }: { task: Task }) {
                 section="calls"
                 bill={taskBill(task)}
                 usage={taskUsage(task)}
-                taskKind={task.kind}
+                task={task}
               />
             </DetailGroup>
             <DetailGroup title="模型与版本">

@@ -49,7 +49,6 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
-from finintel.live_documents import line_query
 from finintel.live_maintenance import Page, live_maintenance
 from finintel.live_media import seal_audio
 from finintel.live_policy import (
@@ -66,10 +65,13 @@ from finintel.live_policy import (
 )
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.task_context import read_task_contexts
 from finintel.runtime.worker import RuntimeWorkerApp
+from finintel.timeline.progress import read_progress
 from finintel.transcription import AudioSegment
 from finintel.transcription.candidates import load_seed
 from finintel.transcription.persistence import enqueue_asr
+from finintel.transcription.reading_query import line_query
 from finintel.transcription.real_correction import scan_real_correction, task_id
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -95,9 +97,19 @@ def test_account_live_pipeline(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path, automatic=True, account_mode=True))
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_mandatory_correction_and_legacy_frozen_task(tmp_path: Path, legacy: bool) -> None:
-    asyncio.run(_correction_and_rerun(tmp_path, legacy))
+@pytest.mark.parametrize(
+    ("legacy", "raw_text"),
+    [
+        pytest.param(False, "融资容券", id="approved-alias"),
+        pytest.param(False, "嗯。", id="short-no-glossary"),
+        pytest.param(False, "听得到吗？大家下午好。", id="greeting-no-glossary"),
+        pytest.param(True, "融资容券", id="legacy-free"),
+    ],
+)
+def test_mandatory_correction_and_legacy_frozen_task(
+    tmp_path: Path, legacy: bool, raw_text: str
+) -> None:
+    asyncio.run(_correction_and_rerun(tmp_path, legacy, raw_text))
 
 
 def test_standard_processing() -> None:
@@ -129,7 +141,7 @@ async def _standard_processing() -> None:
         await database.dispose()
 
 
-async def _correction_and_rerun(root: Path, legacy: bool) -> None:
+async def _correction_and_rerun(root: Path, legacy: bool, raw_text: str) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     creator, content, session = await create_live(database)
     pilot = CorrectionPilot(
@@ -142,6 +154,8 @@ async def _correction_and_rerun(root: Path, legacy: bool) -> None:
     )
     audio_calls: list[int] = []
     chat_calls: list[str] = []
+    has_alias = raw_text == "融资容券"
+    expected_text = "融资融券" if has_alias else raw_text
 
     def asr(_: httpx.Request) -> httpx.Response:
         audio_calls.append(1)
@@ -149,7 +163,7 @@ async def _correction_and_rerun(root: Path, legacy: bool) -> None:
             200,
             json={
                 "request_id": f"correction-rerun-asr-{session}-{len(audio_calls)}",
-                "text": "融资容券",
+                "text": raw_text,
                 "duration_ms": 1,
             },
         )
@@ -157,19 +171,27 @@ async def _correction_and_rerun(root: Path, legacy: bool) -> None:
     def chat(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         data = json.loads(body["messages"][-1]["content"].split("\n", 1)[1])
+        assert data["payload"]["segments"][0]["raw_text"] == raw_text
         chat_calls.append(data["payload"]["segment_refs"][0])
+        proposals = []
+        if has_alias:
+            proposals.append(
+                {
+                    "original": raw_text,
+                    "replacement": expected_text,
+                    "reason": "已登记财经术语",
+                    "uncertain": False,
+                }
+            )
+        else:
+            # 同场相邻分片也没有命中，排除邻文召回词条触发调用的可能。
+            assert data["glossary"] == []
+            assert data["creator_context"]["terms"] == []
         output = {
             "decision": "final",
             "output": {
                 "segment_ref": data["payload"]["segment_refs"][0],
-                "proposals": [
-                    {
-                        "original": "融资容券",
-                        "replacement": "融资融券",
-                        "reason": "已登记财经术语",
-                        "uncertain": False,
-                    }
-                ],
+                "proposals": proposals,
             },
         }
         return httpx.Response(
@@ -296,7 +318,7 @@ async def _correction_and_rerun(root: Path, legacy: bool) -> None:
         assert chat_calls == ([] if legacy else ["s01", "s01"])
         async with database.session() as db:
             rows = (await db.execute(line_query(content))).all()
-            assert [row.text for row in rows] == ["融资容券" if legacy else "融资融券"] * 2
+            assert [row.text for row in rows] == [raw_text if legacy else expected_text] * 2
             versions = [await db.get(DocumentVersion, row.corrected_version_id) for row in rows]
             assert all(
                 version and version.origin == ("system" if legacy else "ai") for version in versions
@@ -306,9 +328,19 @@ async def _correction_and_rerun(root: Path, legacy: bool) -> None:
                 for version in versions
             )
             assert all(version and (version.agent_run_id is None) is legacy for version in versions)
-        stored = (await app.runtime.get_task(tasks[0].id)).task
-        assert bool(stored.result_manifest.get("local_noop")) is legacy
-        assert stored.result_manifest.get("accepted_edits") == (0 if legacy else 1)
+            # 领取前的任务快照没有发布清单，按任务详情入口重新加载。
+            tasks = list(await db.scalars(select(Task).where(Task.id.in_([t.id for t in tasks]))))
+            contexts = await read_task_contexts(db, tasks)
+            for ctx in contexts.values():
+                assert ctx.correction_source == ("legacy" if legacy else "model")
+            assert len(contexts) == 2
+            progress = await read_progress(db, session, content)
+            assert progress.correction_bps == 10000
+            assert progress.correction_model_bps == (0 if legacy else 10000)
+        for task in tasks:
+            stored = (await app.runtime.get_task(task.id)).task
+            assert bool(stored.result_manifest.get("local_noop")) is legacy
+            assert stored.result_manifest.get("accepted_edits") == int(has_alias and not legacy)
 
         # 显式人工重校对仍会调用模型，可从本地直通版本继续生成新校对版本。
         from finintel.live_reprocess import LiveReprocessRequest, reprocess
@@ -336,7 +368,15 @@ async def _correction_and_rerun(root: Path, legacy: bool) -> None:
             assert manual_version
             assert manual_version.origin == "ai"
             assert manual_version.agent_run_id is not None
-            assert manual_version.body == "融资融券"
+            assert manual_version.body == expected_text
+            progress = await read_progress(db, session, content)
+            assert progress.correction_model_bps == (5000 if legacy else 10000)
+            # 原有任务保持冻结来源，重新校对仅影响当前版本。
+            finished = await db.get(Task, job.id)
+            assert finished
+            contexts = await read_task_contexts(db, [*tasks, finished], detail=True)
+            assert contexts[tasks[0].id].correction_source == ("legacy" if legacy else "model")
+            assert contexts[job.id].correction_source == "model"
     finally:
         await database.dispose()
 
@@ -777,6 +817,11 @@ async def _scenario(
                         assert all(task.state == "SUCCESS" for task in published)
             assert chat_calls == ["s01"] * 7 + ["reading", "reading"]
             assert len(audio_calls) == 7
+            async with database.session() as db:
+                progress = await read_progress(db, session, content)
+                assert progress.correction_bps == progress.correction_model_bps == 10000
+                assert progress.reading_bps == progress.reading_model_bps == 10000
+                assert progress.reading_deterministic_bps == progress.reading_fallback_bps == 0
             if account_mode:
                 from finintel.live_health import stage_health
                 from finintel.live_reprocess import LiveReprocessRequest, reprocess
@@ -826,6 +871,11 @@ async def _scenario(
                         )
                     )
                     current_corrected.current_version_id = calibrated.id
+                async with database.session() as db:
+                    progress = await read_progress(db, session, content)
+                    assert progress.correction_model_bps == 10000
+                    # 校时改变第一窗的摘要，但末窗及其邻文仍有效。
+                    assert progress.reading_bps == progress.reading_model_bps == 10000 // 7
                 for operation in ("asr", "correction", "reading"):
                     req = LiveReprocessRequest(stage=operation, sequence=0)
                     preview = await reprocess(app.runtime, session, req)

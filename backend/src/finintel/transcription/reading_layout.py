@@ -5,6 +5,8 @@ model only selects host-issued boundaries. Audio times are never model output.
 """
 
 import re
+from itertools import pairwise
+from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -35,12 +37,16 @@ class SourceLine(BaseModel):
         return self.corrected_version_id or self.raw_version_id
 
 
+ReadingSource = Literal["model", "deterministic", "settled_fallback", "simulated", "unknown"]
+
+
 class ReadingBreaks(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     layout_version_id: UUID
     sentence_ends: list[int]
     paragraph_ends: list[int]
     simulated: bool
+    source: ReadingSource = "unknown"
 
     @model_validator(mode="after")
     def validate_offsets(self) -> "ReadingBreaks":
@@ -96,7 +102,29 @@ def complete_sentence_offsets(options: tuple[Candidate, ...]) -> dict[UUID, set[
     return allowed
 
 
-def candidates(lines: tuple[SourceLine, ...], window: int) -> tuple[Candidate, ...]:
+type AudioBoundaries = frozenset[tuple[int, int]]
+
+
+def window_boundaries(
+    lines: tuple[SourceLine, ...], boundaries: AudioBoundaries | None
+) -> tuple[int, ...]:
+    """仅冻结本窗及左右邻文间已核实的额外中断。空片、跳号等仍由原有规则处理。"""
+    if not boundaries:
+        return ()
+    return tuple(
+        a.sequence_no
+        for a, b in pairwise(lines)
+        if (a.part_no, a.sequence_no) in boundaries
+        and adjacent(a, b)
+        and a.end_ms < b.start_ms
+        and a.text.strip()
+        and b.text.strip()
+    )
+
+
+def candidates(
+    lines: tuple[SourceLine, ...], window: int, audio_gap_after: tuple[int, ...] = ()
+) -> tuple[Candidate, ...]:
     result = []
     for index, line in enumerate(lines):
         if line.sequence_no // WINDOW_SIZE != window or not line.text.strip():
@@ -108,7 +136,10 @@ def candidates(lines: tuple[SourceLine, ...], window: int) -> tuple[Candidate, .
         offsets.setdefault(len(line.text), "fragment")
         for offset, kind in sorted(offsets.items()):
             required = offset == len(line.text) and (
-                next_line is None or not adjacent(line, next_line) or not next_line.text.strip()
+                next_line is None
+                or not adjacent(line, next_line)
+                or not next_line.text.strip()
+                or line.sequence_no in audio_gap_after
             )
             result.append(
                 Candidate(

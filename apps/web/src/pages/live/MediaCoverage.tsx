@@ -2,15 +2,23 @@ import type { ApiSchemas } from "../../api/client";
 
 type Progress = ApiSchemas["LiveAnalysisProgress"];
 
-function coverageLabel(bps: number | null) {
-  return bps === null ? "暂无数据" : (bps / 100).toFixed(2) + "%";
+function coverageLabel(bps: number | null | undefined) {
+  return bps == null ? "暂无数据" : (bps / 100).toFixed(2) + "%";
 }
 
 const items = [
   ["音频覆盖", "audio_bps"],
   ["直播转写覆盖", "transcript_bps"],
   ["逐字稿校对覆盖", "correction_bps"],
+  ["分段覆盖", "reading_bps"],
   ["主题时间轴引用覆盖", "timeline_bps"],
+] as const;
+
+const sources = [
+  ["模型校对覆盖", "correction_model_bps"],
+  ["模型分段覆盖", "reading_model_bps"],
+  ["原文边界覆盖", "reading_deterministic_bps"],
+  ["系统补偿覆盖", "reading_fallback_bps"],
 ] as const;
 
 export function MediaCoverage({ progress }: { progress: Progress }) {
@@ -22,23 +30,21 @@ export function MediaCoverage({ progress }: { progress: Progress }) {
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">已登记媒体覆盖率</h3>
-        <span className="text-[11px] text-muted">按已登记媒体时长计算</span>
+        <span className="text-xs text-muted">均按已登记媒体时长计算，覆盖率不代表质量</span>
       </div>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {items.map(([label, key]) => {
           const bps = progress[key];
           return (
             <div
               key={label}
-              className="min-w-0 rounded-lg border border-border/70 bg-surface/80 px-2.5 py-2"
+              className="min-w-0 rounded-lg border border-border/70 bg-surface/80 px-2.5 py-2 last:col-span-2 sm:last:col-span-1"
             >
-              <dt className="truncate text-[11px] text-muted" title={label}>
-                {label}
-              </dt>
+              <dt className="text-xs text-muted">{label}</dt>
               <dd className="mt-0.5 text-base leading-6 font-semibold tabular-nums text-ink">
                 {coverageLabel(bps)}
               </dd>
-              {bps !== null && (
+              {bps != null && (
                 <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-border" aria-hidden>
                   <div
                     className="h-full rounded-full bg-accent"
@@ -61,6 +67,20 @@ export function MediaCoverage({ progress }: { progress: Progress }) {
           段音频尚无已核验的转写结果，请查看直播转写任务。
         </p>
       )}
+      <dl aria-label="按处理来源统计" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {sources.map(([label, key]) => (
+          <div
+            key={key}
+            className="flex flex-wrap items-baseline justify-between gap-x-1 px-1 text-xs"
+          >
+            <dt className="text-muted">{label}</dt>
+            <dd className="font-medium tabular-nums text-ink">{coverageLabel(progress[key])}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs leading-5 text-muted">
+        模型校对包含未采纳修改的结果。分段覆盖包含模型分段、按原文唯一边界排版和关场后的系统补偿。
+      </p>
     </section>
   );
 }

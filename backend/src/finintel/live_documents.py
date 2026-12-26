@@ -1,13 +1,12 @@
 """从不可变版本读取逐字稿和时间轴，禁止跨内容拼接。"""
 
 from asyncio import to_thread
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field, ValidationError, model_validator
-from sqlalchemy import Select, and_, func, select, tuple_
-from sqlalchemy.orm import aliased
+from sqlalchemy import select, tuple_
 
 from finintel.db.models import (
     Content,
@@ -15,7 +14,6 @@ from finintel.db.models import (
     DocumentVersion,
     LiveSession,
     MediaSegment,
-    SourceAnchor,
     TimelineEntry,
     TranscriptSegment,
 )
@@ -24,17 +22,9 @@ from finintel.timeline.final_store import current
 from finintel.timeline.summary_view import LiveTranscriptSummary, published_summary
 from finintel.transcription.alignment import TranscriptWordTime, read_alignment
 from finintel.transcription.pause_alignment import speech_times
-from finintel.transcription.reading_layout import (
-    SCHEMA_VERSION,
-    WINDOW_SIZE,
-    ReadingBreaks,
-    SourceLine,
-    candidates,
-    complete_sentence_offsets,
-    document_id,
-    input_digest,
-    target_lines,
-)
+from finintel.transcription.reading_layout import WINDOW_SIZE, ReadingBreaks, SourceLine
+from finintel.transcription.reading_query import audio_boundaries, current_layouts
+from finintel.transcription.reading_query import line_query as line_query
 
 
 class Line(BaseModel):
@@ -50,6 +40,7 @@ class Line(BaseModel):
     text: str
     word_times: list[TranscriptWordTime] = Field(default_factory=list)
     reading_breaks: ReadingBreaks | None = None
+    audio_gap_after: bool | None = None
 
 
 class Lines(BaseModel):
@@ -86,61 +77,6 @@ class Timeline(BaseModel):
     content_id: UUID
     entries: list[Topic]
     missing_ranges: list[MissingRange]
-
-
-def line_query(content_id: UUID) -> Select[*tuple[Any, ...]]:
-    segment = TranscriptSegment
-    corrected = aliased(Document)
-    version = aliased(DocumentVersion)
-    # 锚点必须来自同一原始版本、同一分片，无法定位时由调用方报告缺失。
-    anchor = (
-        select(SourceAnchor.id)
-        .where(
-            SourceAnchor.source_version_id == DocumentVersion.id,
-            SourceAnchor.part_no == segment.part_no,
-            SourceAnchor.start_ms == segment.start_ms,
-            SourceAnchor.end_ms == segment.end_ms,
-        )
-        .order_by(SourceAnchor.id)
-        .limit(1)
-        .correlate(segment, DocumentVersion)
-        .scalar_subquery()
-    )
-    return (
-        select(
-            segment.id,
-            segment.part_no,
-            segment.sequence_no,
-            segment.start_ms,
-            segment.end_ms,
-            segment.precision,
-            DocumentVersion.id.label("raw_version_id"),
-            version.id.label("corrected_version_id"),
-            anchor.label("anchor_id"),
-            func.coalesce(version.body, DocumentVersion.body).label("text"),
-        )
-        .select_from(segment)
-        .outerjoin(
-            Document,
-            and_(
-                Document.id == segment.raw_document_id,
-                Document.content_id == content_id,
-                Document.kind == "raw_asr",
-            ),
-        )
-        .outerjoin(DocumentVersion, DocumentVersion.id == Document.current_version_id)
-        .outerjoin(
-            corrected,
-            and_(
-                corrected.id == segment.corrected_document_id,
-                corrected.content_id == content_id,
-                corrected.kind == "transcript",
-            ),
-        )
-        .outerjoin(version, version.id == corrected.current_version_id)
-        .where(segment.content_id == content_id)
-        .order_by(segment.part_no, segment.sequence_no)
-    )
 
 
 def mount_documents(router: APIRouter, database: Database) -> None:
@@ -185,84 +121,29 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                 items = [Line.model_validate(row) for row in rows[:limit]]
             except ValidationError as exc:
                 raise HTTPException(503, "原始稿或证据锚点缺失") from exc
-            timings: dict[UUID, object] = dict(
-                (
-                    await db.execute(
-                        select(segment.id, MediaSegment.source_pts["speech"]["onsets"])
-                        .join(MediaSegment, MediaSegment.artifact_id == segment.artifact_id)
-                        .where(
-                            segment.content_id == content_id,
-                            segment.id.in_([item.id for item in items]),
-                            MediaSegment.start_ms == segment.start_ms,
-                            MediaSegment.end_ms == segment.end_ms,
-                            MediaSegment.source_pts["speech"]["version"].astext == "pause-v1",
-                        )
-                    )
+            onsets = await db.execute(
+                select(segment.id, MediaSegment.source_pts["speech"]["onsets"])
+                .join(MediaSegment, MediaSegment.artifact_id == segment.artifact_id)
+                .where(
+                    segment.content_id == content_id,
+                    segment.id.in_([item.id for item in items]),
+                    MediaSegment.start_ms == segment.start_ms,
+                    MediaSegment.end_ms == segment.end_ms,
+                    MediaSegment.source_pts["speech"]["version"].astext == "pause-v1",
                 )
-                .tuples()
-                .all()
             )
-            # A derived layout can become stale after corrections or late neighbours.
-            # Validate the full frozen target/context window before exposing any annotation.
-            from finintel.transcription.reading_layout_jobs import read_window
-
+            timings = {key: value for key, value in onsets}
             windows = {(line.part_no, line.sequence_no // WINDOW_SIZE) for line in items}
-            layouts: dict[UUID, tuple[DocumentVersion, SourceLine, set[int]]] = {}
-            for part, window in windows:
-                version = await db.scalar(
-                    select(DocumentVersion)
-                    .join(Document, Document.current_version_id == DocumentVersion.id)
-                    .where(
-                        Document.id == document_id(content_id, part, window),
-                        Document.content_id == content_id,
-                        Document.kind == "transcript",
-                        DocumentVersion.schema_version == SCHEMA_VERSION,
-                    )
-                )
-                if version is None:
-                    continue
-                try:
-                    snapshot = await read_window(db, content_id, part, window)
-                except ValidationError:
-                    continue
-                if version.input_hash != input_digest(snapshot):
-                    continue
-                # 按各自的冻结窗口核验，邻文不得覆盖相邻窗口的断点。
-                allowed = complete_sentence_offsets(candidates(snapshot, window))
-                for source in target_lines(snapshot, window):
-                    layouts[source.id] = version, source, allowed.get(source.id, set())
+            gaps = await audio_boundaries(db, content_id) if windows else None
+            layouts = await current_layouts(db, content_id, windows, boundaries=gaps or frozenset())
             for line in items:
+                if gaps is not None:
+                    line.audio_gap_after = (line.part_no, line.sequence_no) in gaps
                 entry = layouts.get(line.id)
-                if not entry:
-                    continue
-                layout, source, safe = entry
-                if source != SourceLine.model_validate(
-                    line.model_dump(exclude={"reading_breaks", "word_times"})
+                if entry and entry[0] == SourceLine.model_validate(
+                    line.model_dump(exclude={"reading_breaks", "word_times", "audio_gap_after"})
                 ):
-                    continue
-                annotations = layout.payload.get("annotations")
-                if not isinstance(annotations, dict):
-                    continue
-                raw_breaks = annotations.get(str(line.id))
-                if not isinstance(raw_breaks, dict):
-                    continue
-                try:
-                    breaks = ReadingBreaks.model_validate(
-                        {
-                            **raw_breaks,
-                            "layout_version_id": layout.id,
-                            "simulated": layout.payload.get("simulated", False),
-                        }
-                    )
-                    if any(offset > len(line.text) for offset in breaks.sentence_ends):
-                        continue
-                    # 旧提示词曾把逗号后的半句选为句末和段末。历史版本不改写，
-                    # 但读取时只有宿主可证明的完整句界才能影响排版。
-                    if any(offset not in safe for offset in breaks.sentence_ends):
-                        continue
-                except ValidationError:
-                    continue
-                line.reading_breaks = breaks
+                    line.reading_breaks = entry[1]
 
         def attach_times() -> None:
             for item in items:

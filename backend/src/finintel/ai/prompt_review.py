@@ -48,10 +48,7 @@ from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 from finintel.summary_phases import EDITIONS, PROFILE_PHASES, REPLAY_PHASES
 from finintel.transcription.candidates import load_seed, relevant_terms
-from finintel.transcription.reading_layout import (
-    candidates,
-    input_digest,
-)
+from finintel.transcription.reading_layout import candidates
 from finintel.transcription.reading_layout_jobs import (
     Window,
     _authorize,
@@ -587,9 +584,9 @@ class PromptReviewHandler:
                 if window.content_id != task.content_id:
                     raise ValueError("历史语义分段归属不匹配")
                 lines = await read_window(db, window.content_id, window.part_no, window.window)
-                if input_digest(lines) != window.digest:
-                    raise ValueError("历史语义分段窗口已变化")
-                options = candidates(lines, window.window)
+                if not await window.matches(db, lines):
+                    raise ValueError("历史语义分段窗口已变化，请核对版本和音频缺口")
+                options = candidates(lines, window.window, window.audio_gap_after)
                 envelope = build_reading_envelope(lines, options, window)
                 inputs = tuple(dict.fromkeys(line.version_id for line in lines))
                 reading_cap = (task.content_id, pilot.limit_cny, pilot.max_calls)

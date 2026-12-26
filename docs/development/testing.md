@@ -39,6 +39,16 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 2. 在根目录执行 `PYTEST_ADDOPTS="-k 'test_pause_dispatch or test_coverage_db or test_timeline or test_playback'" bash scripts/test_m1_pipeline.sh` 和 `bash scripts/test_m1_pipeline.sh --summary-requests`。使用临时 PG17，检查同窗任务、过期发布和排版并发，首次冻结仍等待文字任务。
 3. 执行 `pnpm --dir apps/web test --maxWorkers=1 src/pages/live src/pages/LivePage.test.tsx PageHeader`。按本机浏览器规则执行 `apps/web/scripts/test_live_lookup.py` 与 `apps/web/scripts/test_summary_brief_browser.py`。核对暂停与恢复、字幕、任务页签、空识别定位、部分稿及减少动态。
 
+## 直播校对和语义分段
+
+按 [ADR-304](../adr/ADR-304.md) 核对 M1-03、M1-04、M1-08 和 M3-01。未来 M2-03 复用这些约束。只在现行任务字段登记保留、暂缓和取消的状态，历史验收记录不作新待办。
+
+1. 在 backend 下运行 `.venv/bin/python -m pytest -q tests/test_web_current.py tests/test_live_reading_schedule.py tests/test_transcript_prompt_examples.py tests/test_reading_layout.py`。检查任务计划、现行 PRD、路由、OpenAPI 来源、窗口失效和断点校验。修改策略时要同步更新测试依据和批准记录。
+2. 录制保护通过后，从仓库根目录运行 `bash scripts/test_m1_pipeline.sh --summary-requests`。临时 PG17 和模拟供应商覆盖短句、零命中、零采纳、旧签名、重新校对、校时、补偿和已失效分段，核对任务冻结结果和当前覆盖率。
+3. 运行 `pnpm --dir apps/web test --maxWorkers=1 TaskTrace LiveProcessing.partial transcriptGroups LiveWorkbench`。以临时构建目录设置 `FININTEL_UI_BUNDLE`，运行 `apps/web/scripts/test_live_ai_browser.py` 及 `test_task_detail_browser.py`。使用有沙箱的 Chrome 和合成接口验证桌面、窄屏、搜索、复制、来源与调用信息。
+4. 真实语义质量按[评测方法](../ai/evaluation.md#pt-026-断点评测)另验。人工标注、模型输出、授权和费用证据不完整时保持待验收。
+5. 按 [ADR-308](../adr/ADR-308.md)，在 backend 下运行 `.venv/bin/python -m pytest -q tests/test_{audio_boundaries,live_reading_schedule,reading_blind,reading_quality,reading_candidate,reading_layout}.py`。验证窗口首尾邻文、相同文本的不同后文、登记缺口与单轨差异。第 2 步另覆盖迟到缺口使旧排版失效、无可选点不外呼、已结算窗口不自动重发。第 3 步核对跨页和旧响应兼容。
+
 ## 双平台并发与故障恢复
 
 按 [ADR-307](../adr/ADR-307.md) 先在仓库根目录执行 `backend/.venv/bin/python scripts/check_live_recovery.py`。通过后在 backend 运行以下本地专项。涉及真实 Unix 套接字及沙箱 Chrome，使用合成上游、离线浏览器路由和本机回环。macOS 首次启动沿用上方浏览器授权规则。

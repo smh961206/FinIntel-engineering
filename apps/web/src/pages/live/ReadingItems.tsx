@@ -6,7 +6,7 @@ import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
 import { railTopicLabel } from "./playbackTopicLabel";
-import { keywordPattern, type ReadingSentence } from "./transcriptGroups";
+import { keywordPattern, layoutLabels, type ReadingSentence } from "./transcriptGroups";
 
 type Segment = ApiSchemas["TranscriptSegment"];
 type Topic = ApiSchemas["TimelineEntry"];
@@ -133,6 +133,7 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
   const found = lines.find((line) => line.id === activeHit?.lineId);
   const copyLine = found ?? active;
   const copied = copyLine ? [copyLine] : lines;
+  const sources = [...new Set(lines.flatMap((line) => line.layoutSources))];
   return (
     <div
       data-transcript-paragraph={first.id}
@@ -142,7 +143,7 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
         active && "border-sky-100/80 bg-sky-50/50 dark:border-accent/20 dark:bg-accent/5",
       )}
     >
-      <div className="mb-1 flex items-center gap-2 text-[13px] leading-6 text-muted">
+      <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-6 text-muted select-none">
         <span
           aria-hidden
           className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground"
@@ -155,6 +156,10 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
           origin={origin}
           onSeek={canSeek(first.start_ms) ? () => onSelect(first) : undefined}
         />
+        <span className="min-w-0 text-xs leading-5">
+          <span className="sr-only">本段排版来源</span>
+          {sources.map((source) => layoutLabels[source]).join(" · ")}
+        </span>
         <TranscriptCopy
           className={cn("ml-auto -my-1", showOnHover)}
           label={copied.length === 1 ? "本段逐字稿" : "本大段逐字稿"}
@@ -165,6 +170,10 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
         {lines.map((line, index) => {
           const current = line.id === currentId;
           const playing = line.id === playingId;
+          const sourceHint =
+            sources.length > 1
+              ? line.layoutSources.map((source) => layoutLabels[source]).join(" · ")
+              : undefined;
           return (
             <article
               key={line.id}
@@ -178,9 +187,10 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
               <span
                 role="button"
                 tabIndex={0}
+                aria-description={sourceHint}
                 data-source={line.start_ms}
                 data-playing-transcript={playing ? "true" : undefined}
-                title={`${line.timing === "sentence" ? "句首估计" : line.timing === "nearby" ? "语音片段起点" : "分片级时间"} ${offset(line.start_ms - origin, true)}${line.timing ? "" : " – " + offset(line.end_ms - origin, true)}${line.complete ? "" : " · 句末待确认"}${canSeek(line.start_ms) ? " · 定位录像" : " · 录像不可用"}`}
+                title={`${line.timing === "sentence" ? "句首估计" : line.timing === "nearby" ? "语音片段起点" : "分片级时间"} ${offset(line.start_ms - origin, true)}${line.timing ? "" : " – " + offset(line.end_ms - origin, true)}${line.complete ? "" : " · 句末待确认"}${sourceHint ? " · " + sourceHint : ""}${canSeek(line.start_ms) ? " · 定位录像" : " · 录像不可用"}`}
                 aria-pressed={current || playing}
                 className={cn(
                   "cursor-pointer select-text scroll-my-2 rounded-sm box-decoration-clone focus-visible:outline-2 focus-visible:outline-accent",

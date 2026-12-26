@@ -25,12 +25,158 @@ function segment(sequence: number, texts: string[], endParagraph = false): Segme
     text: texts.join(""),
     reading_breaks: {
       layout_version_id: "semantic-layout",
+      source: "model",
       sentence_ends: sentenceEnds,
       paragraph_ends: endParagraph ? [offset] : [],
       simulated: false,
     },
   };
 }
+
+it.each([
+  ["model", false, "model", true],
+  ["model", true, "simulated", false],
+  ["deterministic", false, "deterministic", false],
+  ["settled_fallback", false, "settled_fallback", false],
+  ["simulated", false, "simulated", false],
+  ["unknown", false, "unknown", false],
+  [null, false, "unknown", false],
+  [null, true, "simulated", false],
+] as const)(
+  "只有已核实的模型结果决定语义边界，来源 %s，模拟 %s",
+  (source, simulated, expected, semantic) => {
+    const line = segment(0, ["甲".repeat(150) + "。", "乙".repeat(150) + "。"]);
+    if (!line.reading_breaks) throw Error("缺少排版");
+    if (source) line.reading_breaks.source = source;
+    else delete line.reading_breaks.source;
+    line.reading_breaks.simulated = simulated;
+    const sentences = transcriptSentences([line], []);
+    expect(sentences[0]).toMatchObject({ layoutSources: [expected], semanticEnd: semantic });
+    expect(groupTranscript(sentences, [])).toHaveLength(semantic ? 1 : 2);
+  },
+);
+
+it("跨片合句保留全部来源，句末只认实际断点，未加载的后文暂时收句", () => {
+  const first = segment(0, ["首片"]);
+  const middle = segment(1, ["中间"]);
+  const last = segment(2, ["末句。"]);
+  for (const line of [first, middle]) {
+    if (!line.reading_breaks) throw Error("缺少排版");
+    line.reading_breaks.sentence_ends = [];
+  }
+  if (middle.reading_breaks) middle.reading_breaks.source = "deterministic";
+  if (last.reading_breaks) last.reading_breaks.source = "settled_fallback";
+  expect(transcriptSentences([first], [])[0]).toMatchObject({
+    layoutSources: ["model", "temporary"],
+    semanticEnd: false,
+    complete: false,
+  });
+  const sentences = transcriptSentences([first, middle, last], []);
+  expect(sentences).toHaveLength(1);
+  expect(sentences[0]).toMatchObject({
+    text: "首片中间末句。",
+    layoutSources: ["model", "deterministic", "settled_fallback"],
+    semanticEnd: false,
+  });
+  if (last.reading_breaks) last.reading_breaks.source = "model";
+  expect(transcriptSentences([first, middle, last], [])[0]).toMatchObject({
+    layoutSources: ["model", "deterministic"],
+    semanticEnd: true,
+  });
+});
+
+it("跨窗音频连续时忽略仅视频缺口，保留模型选择的连读、句末和段末", () => {
+  const left = segment(5, ["如果缩量。"]);
+  if (!left.reading_breaks) throw Error("缺少排版");
+  left.reading_breaks.sentence_ends = [];
+  left.audio_gap_after = false;
+  const right = segment(6, ["就先等。", "再看黄金。"], true);
+  const gaps = [{ start_ms: left.end_ms - 1, end_ms: right.start_ms + 1 }];
+  const lines = transcriptSentences([left, right], gaps);
+  expect(lines.map((line) => line.text)).toEqual(["如果缩量。就先等。", "再看黄金。"]);
+  expect(lines[0]).toMatchObject({
+    sourceIds: [left.id, right.id],
+    layoutSources: ["model"],
+    semanticEnd: true,
+    paragraphEnd: false,
+    complete: true,
+  });
+  expect(lines[1]?.paragraphEnd).toBe(true);
+  expect(groupTranscript(lines, gaps)).toHaveLength(1);
+});
+
+it("真实缺口独立于回放清单，已选必选段末的半句话仍待确认", () => {
+  const before = { ...segment(5, ["如果缩量，"], true), audio_gap_after: true };
+  const after = segment(6, ["再看黄金。"]);
+  const lines = transcriptSentences([before, after], []);
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toMatchObject({
+    text: "如果缩量，",
+    complete: false,
+    paragraphEnd: true,
+    layoutSources: ["model"],
+  });
+  expect(lines[1]?.complete).toBe(true);
+  expect(groupTranscript(lines, [])).toHaveLength(2);
+  before.reading_breaks = null;
+  expect(transcriptSentences([before, after], [])[0]).toMatchObject({
+    sourceIds: [before.id],
+    complete: false,
+    paragraphEnd: true,
+  });
+});
+
+it("已投影音频缺口的右侧不受录像边界多出 2 毫秒的影响", () => {
+  const before = { ...segment(3, ["断流前"]), end_ms: 129112, audio_gap_after: true };
+  const after = {
+    ...segment(4, ["断流后"]),
+    start_ms: 135559,
+    audio_gap_after: false,
+    reading_breaks: null,
+  };
+  const last = segment(5, ["继续。"]);
+  const gaps = [{ start_ms: 129159, end_ms: 135561 }];
+  const lines = transcriptSentences([before, after, last], gaps);
+  expect(lines.map((line) => line.text)).toEqual(["断流前", "断流后继续。"]);
+  expect(lines[1]?.start_ms).toBe(135559);
+  expect(groupTranscript(lines, gaps)).toHaveLength(2);
+});
+
+it("连续标志不越过分 P、断号、时间重叠、空白分片或未加载的末尾", () => {
+  const first = { ...segment(0, ["尚未说完"]), reading_breaks: null, audio_gap_after: false };
+  const next = segment(1, ["后半句。"]);
+  for (const second of [
+    { ...next, part_no: 2 },
+    { ...next, sequence_no: 2 },
+    { ...next, start_ms: first.end_ms - 1 },
+  ]) {
+    const lines = transcriptSentences([first, second], []);
+    expect(lines.map((line) => line.text)).toEqual([first.text, second.text]);
+    expect(groupTranscript(lines, [])).toHaveLength(2);
+  }
+  const empty = { ...next, text: "  ", reading_breaks: null, audio_gap_after: false };
+  const lines = transcriptSentences([first, empty, segment(2, ["后文。"])], []);
+  expect(lines.map((line) => line.text)).toEqual([first.text, "后文。"]);
+  expect(lines[0]?.sourceIds).toEqual([first.id]);
+  expect(transcriptSentences([first], [])[0]).toMatchObject({ text: first.text, complete: false });
+});
+
+it("旧响应保留混合缺口和临时排版，已核实音频连续时不按时间差猜测断句", () => {
+  const first = { ...segment(0, ["开头"]), reading_breaks: null };
+  const next = { ...segment(1, ["结尾。"]), start_ms: first.end_ms + 2000 };
+  const gap = [{ start_ms: first.end_ms, end_ms: null }];
+  for (const legacy of [first, { ...first, audio_gap_after: null }]) {
+    expect(transcriptSentences([legacy, next], [])).toHaveLength(2);
+    expect(transcriptSentences([legacy, segment(1, ["后文。"])], gap)).toHaveLength(2);
+  }
+  const continuous = { ...first, audio_gap_after: false };
+  expect(transcriptSentences([continuous, next], gap).map((line) => line.text)).toEqual([
+    "开头结尾。",
+  ]);
+  const lines = transcriptSentences([{ ...continuous, text: "一句。" }, next], gap);
+  expect(lines).toHaveLength(2);
+  expect(groupTranscript(lines, gap)).toHaveLength(1);
+});
 
 it("AI 超长段落在完整句子之间拆分，保留原文与同片时间", () => {
   const texts = Array.from({ length: 14 }, (_, index) => `第${index + 1}句${"黄金".repeat(11)}。`);

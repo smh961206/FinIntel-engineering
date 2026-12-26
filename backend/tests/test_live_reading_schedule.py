@@ -11,7 +11,6 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
-from sqlalchemy import Select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Dialect
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,7 +25,13 @@ from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import WorkerExecutionError
 from finintel.transcription import reading_layout_jobs as jobs
-from finintel.transcription.reading_layout import SourceLine, document_id, input_digest
+from finintel.transcription.reading_layout import (
+    SourceLine,
+    candidates,
+    document_id,
+    input_digest,
+    window_boundaries,
+)
 from finintel.transcription.real_correction import corrections_pending, task_id
 
 
@@ -51,14 +56,17 @@ def test_page_checks_each_layout_against_its_own_window() -> None:
     versions = {
         document_id(content, 1, window): SimpleNamespace(
             id=uuid4(),
+            document_id=document_id(content, 1, window),
+            origin="ai",
             input_hash=input_digest(lines),
             payload={
+                "simulated": False,
                 "annotations": {
                     str(line.id): {
                         "sentence_ends": [len(line.text)],
                         "paragraph_ends": [len(line.text)],
                     }
-                }
+                },
             },
         )
         for window, line in enumerate(lines)
@@ -66,17 +74,12 @@ def test_page_checks_each_layout_against_its_own_window() -> None:
     database = MagicMock(spec=Database)
     db = Mock(spec=AsyncSession)
     database.session.return_value.__aenter__.return_value = db
-    rows, timings = Mock(), Mock()
+    rows = Mock()
     rows.mappings.return_value.all.return_value = [line.model_dump() for line in lines]
-    timings.tuples.return_value.all.return_value = []
-    db.execute.side_effect = [rows, timings, rows, timings]
-
-    def lookup(query: Select[object]) -> object:
-        return next(
-            (versions[key] for key in query.compile().params.values() if key in versions), content
-        )
-
-    db.scalar.side_effect = lookup
+    db.scalar.return_value = content
+    snapshots = Mock()
+    snapshots.mappings.return_value = [line.model_dump() for line in lines]
+    db.execute.side_effect = [rows, [], [(v, True) for v in versions.values()], snapshots] * 2
     app, router = FastAPI(), APIRouter()
     live_documents.mount_documents(router, database)
     app.include_router(router)
@@ -90,10 +93,11 @@ def test_page_checks_each_layout_against_its_own_window() -> None:
             return [item["reading_breaks"] for item in response.json()["items"]]
 
     with (
-        patch.object(jobs, "read_window", return_value=lines),
         patch.object(live_documents, "read_alignment", return_value=[]),
+        patch.object(live_documents, "audio_boundaries", return_value=frozenset()),
     ):
         first, second = asyncio.run(fetch())
+        assert first["source"] == second["source"] == "model"
         assert first["sentence_ends"] == [3]
         assert second["sentence_ends"] == [5]
         assert first["layout_version_id"] != second["layout_version_id"]
@@ -111,6 +115,58 @@ def test_local_fallback_keeps_paid_identity_but_uses_its_own_task() -> None:
     assert draft.idempotency_key() == previous.idempotency_key()
     local = replace(draft, semantic_inputs={**draft.semantic_inputs, "boundary_after": str(failed)})
     assert local.idempotency_key() != previous.idempotency_key()
+
+
+def test_gap_is_frozen_separately_and_checked_again_before_external_work() -> None:
+    content = uuid4()
+    prompt_ids = uuid4(), uuid4(), uuid4()
+    pilot = ReadingLayoutPilot(session_id=uuid4(), limit_cny=Decimal(1), max_calls=2)
+    first = fragment(5, "如果明天。")
+    right = fragment(6).model_copy(update={"start_ms": first.end_ms + 10_000})
+    source = first, right
+    old = jobs._layout_draft(content, 1, 0, source, prompt_ids, None, pilot)
+    updated = jobs._layout_draft(content, 1, 0, source, prompt_ids, None, pilot, (5,))
+    assert old.external_side_effects
+    assert not updated.external_side_effects
+    assert "audio_gap_after" not in old.semantic_inputs
+    assert updated.semantic_inputs == {**old.semantic_inputs, "audio_gap_after": [5]}
+    assert old.idempotency_key() != updated.idempotency_key()
+    legacy = jobs.Window.model_validate(old.semantic_inputs)
+    assert legacy.model_dump(mode="json") == old.semantic_inputs
+    latest = jobs.Window.model_validate(updated.semantic_inputs)
+    db = Mock(spec=AsyncSession)
+    with patch.object(jobs, "audio_boundaries", return_value=frozenset({(1, 5)})):
+        assert not asyncio.run(legacy.matches(db, source))
+        assert asyncio.run(latest.matches(db, source))
+    with patch.object(jobs, "audio_boundaries", return_value=frozenset()):
+        assert asyncio.run(legacy.matches(db, source))
+        assert not asyncio.run(latest.matches(db, source))
+
+
+def test_registered_gap_limits_both_outer_neighbors_even_at_a_clause() -> None:
+    first = fragment(5, "如果放量，")
+    right = fragment(6).model_copy(update={"start_ms": first.end_ms + 25_000})
+    lines = first, right
+    assert window_boundaries(lines, frozenset({(2, 5), (1, 4)})) == ()
+    frozen = window_boundaries(lines, frozenset({(1, 5)}))
+    assert frozen == (5,)
+    for window in (0, 1):
+        spec = jobs.Window(
+            content_id=uuid4(),
+            part_no=1,
+            window=window,
+            digest=input_digest(lines),
+            prompt_version_ids=(uuid4(), uuid4(), uuid4()),
+            audio_gap_after=frozen,
+        )
+        options = candidates(lines, window, spec.audio_gap_after)
+        payload = jobs.build_reading_envelope(lines, options, spec).payload
+        assert payload["segments"] == [
+            {"sequence_no": 5 + window, "text": lines[window].text, "target": True}
+        ]
+        if window == 0:
+            assert payload["boundary_refs"] == ["s5:5"]
+            assert payload["candidates"][0]["required"] is True
 
 
 @pytest.mark.parametrize("state", list(TaskState))
@@ -191,6 +247,7 @@ def test_window_before_and_after_correction(pair: str) -> None:
             ],
         ) as read,
         patch.object(jobs, "prompt_versions", return_value=(uuid4(), uuid4(), uuid4())),
+        patch.object(jobs, "audio_boundaries", return_value=frozenset()),
         patch.object(jobs, "remaining_corrections", return_value=0) as remaining,
     ):
 
@@ -326,7 +383,11 @@ def test_wait_for_budget_only_before_first_reading_call(first_call_settled: bool
         )
     )
     handler = jobs.ReadingLayoutHandler(agent, pilot)
-    with patch.object(jobs, "_authorize"), patch.object(jobs, "read_window", return_value=lines):
+    with (
+        patch.object(jobs, "_authorize"),
+        patch.object(jobs, "read_window", return_value=lines),
+        patch.object(jobs, "audio_boundaries", return_value=frozenset()),
+    ):
         if first_call_settled:
             with pytest.raises(WorkerExecutionError) as failure:
                 asyncio.run(handler.execute(ctx))

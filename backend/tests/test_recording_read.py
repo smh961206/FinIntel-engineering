@@ -590,7 +590,7 @@ def test_transcript_requires_session_and_evidence() -> None:
 def test_transcript_pages_and_corrected_text_projection() -> None:
     content = uuid4()
     client, db = api()
-    db.scalar.side_effect = [content, None]  # 内容存在，未生成阅读排版版本。
+    db.scalar.return_value = content
     line = dict(
         id=uuid4(),
         part_no=1,
@@ -607,9 +607,9 @@ def test_transcript_pages_and_corrected_text_projection() -> None:
     page.mappings.return_value.all.return_value = [line, dict(line, id=uuid4(), sequence_no=2)]
     cursor = MagicMock()
     cursor.one_or_none.return_value = (1, 0)
-    timings = MagicMock()
-    timings.tuples.return_value.all.return_value = []
-    db.execute.side_effect = [cursor, page, timings]
+    boundaries = MagicMock()
+    boundaries.one_or_none.return_value = (uuid4(), False)
+    db.execute.side_effect = [cursor, page, [], boundaries, []]
     response = client.get(
         f"/contents/{content}/transcript",
         params={"limit": 1, "from_ms": 30, "to_ms": 450, "part_no": 1, "cursor": str(uuid4())},
@@ -617,7 +617,10 @@ def test_transcript_pages_and_corrected_text_projection() -> None:
     assert response.status_code == 200
     assert response.json()["next_cursor"] == str(line["id"])
     assert response.json()["items"][0]["text"] == "校对稿"
-    assert "source_pts" in sql(db)
+    assert response.json()["items"][0]["audio_gap_after"] is False
+    assert "source_pts" in sql(db, 2)
+    assert "recording_gaps" in sql(db, 3)
+    assert "schema_version" in sql(db, 4)
     compiled = sql(db, 1)
     assert "end_ms > 30" in compiled
     assert "start_ms < 450" in compiled

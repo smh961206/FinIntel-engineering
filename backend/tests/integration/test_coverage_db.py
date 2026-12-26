@@ -431,3 +431,64 @@ async def _verify_audio_clock() -> None:
                 assert (await read_progress(db, session, live.content_id)).audio_gap_count == 1
     finally:
         await database.dispose()
+
+
+def test_reading_coverage_excludes_stale_simulated_and_unverified_windows() -> None:
+    asyncio.run(_reading_sources())
+
+
+async def _reading_sources() -> None:
+    from finintel.transcription.reading_layout import (
+        SCHEMA_VERSION,
+        WINDOW_SIZE,
+        candidates,
+        compile_selection,
+        document_id,
+        input_digest,
+        system_selection,
+    )
+    from finintel.transcription.reading_layout_jobs import read_window
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        segments = tuple(
+            (i * 1000, (i + 1) * 1000, "无标点" if i < WINDOW_SIZE else "第一句。第二句。")
+            for i in range(5 * WINDOW_SIZE)
+        )
+        session = await seed_ended(database, segments)
+        async with database.session_factory.begin() as db:
+            live = await db.get(LiveSession, session)
+            assert live
+            content = live.content_id
+            for w, mode in enumerate(("only", "fallback", "fake", "unknown", "stale")):
+                snapshot = await read_window(db, content, 1, w)
+                options = candidates(snapshot, w)
+                doc = Document(id=document_id(content, 1, w), kind="transcript", content_id=content)
+                db.add(doc)
+                await db.flush()
+                version = DocumentVersion(
+                    document_id=doc.id,
+                    revision=1,
+                    origin="system" if mode in ("only", "fallback", "stale") else "ai",
+                    schema_version=SCHEMA_VERSION,
+                    input_hash="stale" if mode == "stale" else input_digest(snapshot),
+                    payload={
+                        "annotations": compile_selection(options, system_selection(options)),
+                        "simulated": mode == "fake",
+                        **(
+                            {"boundary_after": str(uuid4())}
+                            if mode != "only" and mode != "unknown"
+                            else {}
+                        ),
+                    },
+                )
+                db.add(version)
+                await db.flush()
+                doc.current_version_id = version.id
+            await db.flush()
+            progress = await read_progress(db, session, content)
+            assert progress.reading_bps == 4000
+            assert progress.reading_model_bps == 0
+            assert progress.reading_deterministic_bps == progress.reading_fallback_bps == 2000
+    finally:
+        await database.dispose()

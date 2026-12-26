@@ -88,6 +88,68 @@ macos_browser_preflight_20261226:
     - backend/.venv/bin/python -m pytest -q backend/tests/test_browser_preflight.py 离线回归 5 项通过，退出 0。后端变更与预检模块 Ruff 检查、格式检查通过。
     - 授权环境使用本地静态包和合成响应运行 apps/web/scripts/test_notifications_browser.py，320 至 1440 像素的 7 组视口通过，退出 0。未运行其余页面的完整浏览器验收。
   protection: 运行浏览器前只读检查 finintel-demo，未发现受保护对象，未使用豁免。未部署或修改录制、系统设置和浏览器配置。独立临时脚本和旧副本需遵循仓库指令。
+transcript_sources_304:
+  date: '2026-12-26'
+  status: mock_only
+  scope: ADR-304。M1-03 校对、M1-04 逐字稿与覆盖、M1-08 重校与来源、M3-01 语义分段评测。M2-03 仅继承要求。沿用 M1-06 服务路由与费用约束。
+  decisions: 现行选择见 backlog.yaml 的 transcript_policy 和 reading_policy。新建真实校对沿用 PT-025，取消纠错风险筛选。优先验证 PT-026，规则型分段暂缓。ASR 短碎片合并保留规划，验证后由系统自动处理新批次。
+  changes:
+    - 统一按发布版本、任务、模板和运行证据确认来源。任务保留冻结结果，直播进度核对当前版本。区分零采纳、旧签名直通、模拟与调用明细缺失。历史记录和账单不改写。
+    - 逐字稿和进度共用窗口、邻文与合法断点检查。分别列出模型校对、分段总计、模型分段、唯一原文边界和系统补偿覆盖。过期、模拟、未知与临时排版不计入分段覆盖。
+    - 新增 E39 至 E43 和 backend/tests/reading_quality.py。离线对照核对同窗句末与段末，区分漏切、误切和必选中断。流程见 docs/development/testing.md 与 docs/ai/evaluation.md。
+  verification:
+    - 后端在 backend 目录执行 .venv/bin/python -m pytest -q tests/test_{live_reading_schedule,task_context,analysis_progress_status,reading_layout,web_current,transcript_prompt_examples,live_policy,deepseek_asr,transcription}.py，115 项通过，退出 0。变更范围 Ruff 检查和格式检查、mypy 通过。内存模拟三项任务状态被错误修改，三次均被一致性测试拦截。
+    - bash scripts/test_m1_pipeline.sh --summary-requests 使用临时 PG17 和模拟供应商。首轮 4 项读取执行前的任务快照，改为核对已提交结果并补混合来源用例，复测 40 项通过，退出 0。覆盖短句、词库零命中、零采纳、历史直通后重校、校时、失效窗口及同断点重算。
+    - 以 15675efe 和本项改动建立独立快照。pnpm --dir apps/web test --maxWorkers=1 TaskTrace LiveProcessing.partial transcriptGroups LiveWorkbench TasksPage 首轮两项等待超时，单独按原配置复测 190 项通过，退出 0。docs:check 4 项、api:check、lint、format:check 和 build 通过，构建仍有大包提示。
+    - 使用隔离构建的 FININTEL_UI_BUNDLE，通过带沙箱的 Chrome 和合成接口运行 apps/web/scripts/test_live_ai_browser.py 和 test_task_detail_browser.py，退出 0。直播 5 组、任务详情 6 组视口。搜索态须先退出再复制整场，按实际交互复测通过。未验证真实媒体或模型。
+    - 工作区有本地运行配置，validate_final_design.py 要求干净目录。未读取或移走配置。独立快照运行 scripts/ 下的 validate_openapi_official.py、validate_ai_contracts.py、validate_runtime_contracts.py、validate_final_design.py 均退出 0。
+  protection: 在集成和浏览器验证前执行 scripts/check_live_recovery.py。finintel-demo 未发现受保护对象，早期仅豁免申明辉的 B 站 8877477，后续复查未使用豁免。未部署或操作录制。
+  rollback: 只新增兼容的可选 API 字段，无数据库迁移、历史重算或供应商变动。可回退 Web 与 API，保留版本、任务和费用记录。
+  pending: PT-026 授权样本准备见下方 reading_review_304。待独立标注复核和真实对照后，再评估新音频短碎片合并。未发布提示词或修改阶段验收状态。
+reading_review_304:
+  date: '2026-12-26'
+  status: pending_independent_annotation
+  scope: M1-04、M3-01，ADR-304 与 ADR-158。仅获准在本机只读核验指定的一个已结束场次，最多 13 个窗口。初次取样时独立保留。后续用作诊断，见 reading_audio_boundaries_308，不再作为独立留出集。
+  evidence:
+    - 正式 PT-026 当前基线为 V1。V2、V3 已丢弃，未找到可直接使用的同窗真实评测报告。evals/ai/pt-026-candidate.md 为离线候选，示例只用 E33，验证宿主过滤半句后的合法断点。不改变已发布版本或生产模板。
+    - 使用只读事务及应用角色核对 13 次已校验的真实成功运行，13 个不同窗口的当前分段版本、邻文、原始时间范围、冻结输入、请求摘要与历史断点均可重建。共 73 个目标分片，其中 71 个非空。104 个断点含 102 个待判定点和 2 个必选段末。样本只覆盖成功运行，未推算全场成功率。
+    - 本地私有目录分别保存原始快照、历史结果、核验报告和离线盲标页。Git 不收录真实数据。盲标页无历史选择和调用信息。标注与模型输出采用不同文件格式，真实对照不使用模拟或补偿结果填补缺失。
+  verification:
+    - 在 backend 下以 PYTHONPATH=src 执行 .venv/bin/python tests/reading_blind.py 和授权快照，首次文件写入参数不兼容，修正后 13 窗核验完成。另核对生成页样本与快照的关联、文件权限及 Git 忽略范围。
+    - 在 backend 下执行 .venv/bin/python -m pytest -q tests/test_{reading_blind,reading_candidate,reading_quality,reading_layout,transcript_prompt_examples,web_current}.py，59 项通过。Ruff 检查与格式、mypy 和 scripts/validate_ai_contracts.py 通过，均退出 0。
+    - backend/.venv/bin/python apps/web/scripts/test_reading_label_browser.py 在带沙箱 Chrome 的 1280、390 和 320 像素视口验证合成样本，覆盖标注、导航、Unicode、异常输入、下载与意外网络请求，退出 0。
+  protection: scripts/check_live_recovery.py 只读检查无受保护对象。早期仅豁免申明辉本人抖音或 B 站监控，取样和浏览器检查时未用豁免。未部署、改动录制、变更生产数据或调用供应商。
+  pending: 待人工独立标注、复核后先计算历史误切、漏切和 F1。真实 A/B 须另行确认单场授权、候选版本、同模型及费用上限。未验证真实质量、时延与费用。仅新增离线材料和工具，无数据库迁移，回退不影响生产任务。
+reading_audio_boundaries_308:
+  date: '2026-12-26'
+  status: deployment_approved
+  scope: M1-04、M1-08、M3-01。ADR-308，逐字稿跨片语义、音频缺口和评测的输入一致性。未变更整项验收状态。
+  evidence:
+    - 经授权在本次对话完成同一场 13 个窗口的辅助盲标，原始标注与历史结果单独保留。随后结合只读时间证据补入 4 处中断，复核稿 21 段，2061 字符完全保留。正文、断点和历史答案仅限本地私有目录。
+    - 登记的 4 处双轨时钟缺口共 92404 毫秒，相邻音频片的对应空档共 92474 毫秒。历史排版在这 4 处已收段。剔除全部 6 个必选点后剩余 98 个判断位置，三种选择有 67 处分歧。历史断开而辅助盲标连读的 33 处中 31 处在片尾。不能推定实际误切率。
+    - 按当前实现重建，6 窗的候选或邻文发生变化，7 窗与当时请求摘要相同。候选新增 3 个合成右邻文示例，未修改发布版本。该场只作诊断，待独立标注及另行授权的同输入真实对照。
+  verification:
+    - 在 backend 下执行 .venv/bin/python -m pytest -q tests/test_{audio_boundaries,live_reading_schedule,reading_blind,reading_quality,reading_candidate,reading_layout,web_current,transcript_prompt_examples,task_context}.py，118 项通过。14 个相关 Python 文件 Ruff 格式、检查与 mypy 通过。均退出 0。
+    - bash scripts/test_m1_pipeline.sh --summary-requests 使用临时 PG17 和模拟服务。首轮 42 通过、1 失败。租约到期测试改用数据库时钟后全组 43 项通过，退出 0。未改变生产租约处理逻辑。
+    - 补充历史快照的缺口范围和时间校验后，以 PYTEST_ADDOPTS="-k test_reading_layout_pipeline" 复跑上述命令，11 项通过、32 项未选中，退出 0。离线复核原 13 窗，缺口位置、统计与复核稿一致。
+    - pnpm --dir apps/web 分别执行 api:check、docs:check、typecheck 和 test --maxWorkers=1 transcriptGroups LiveProcessing.partial LiveWorkbench，均退出 0，阅读相关 122 项通过。
+    - backend/.venv/bin/python 分别执行 scripts/validate_openapi_official.py、scripts/validate_ai_contracts.py 和 scripts/validate_runtime_contracts.py，均退出 0。
+    - 隔离源码快照执行 scripts/validate_final_design.py 通过，退出 0。未复制本机凭据及真实样本。仅核对静态设计与依赖。
+  protection: 本次复查 scripts/check_live_recovery.py 无受保护对象，未使用豁免。无新外呼、生产写入或部署，无数据库迁移。回退前由兼容版本处理含新增边界的在途任务并核对费用。
+  pending: 工作流已获准部署。以独立样本核验句末、段末、费用及时延。ASR 短碎片合并仍保留规划，规则分段暂缓，校对不做风险筛选。
+reading_review_preflight_308:
+  date: '2026-12-26'
+  scope: M3-01。ADR-158、ADR-304、ADR-308。获准在本机按时间倒序筛选最近 10 场已结束直播的 PT-026 元数据，排除已参与优化的旧场次。仅为排在首位的符合初筛条件的单场生成本地材料，上限 13 个窗口。未把新正文或历史答案送入对话。
+  status: blocked
+  evidence:
+    - 初次聚合因 3 秒语句时限停止，拆分只读查询后按实际保留状态复核。有 3 场保留生效的真实模型运行。第一场 6 个成功任务中 4 个由系统处理，仅 2 个进入逐窗复核。其余场次未读正文，不推断可比性。
+    - 2 窗的源版本和输入摘要一致，按旧版候选可精确重建历史请求。按现行逻辑候选数分别从 10、20 变为 7、9，现行请求摘要均与历史不同。真实同输入对照 0 窗。已分开保存现行候选的本地盲标材料，含 15 个可选点和 1 个必选点。未生成历史评分或真实 A/B 结论。
+    - PT-026 发布基线 V1，本地候选尚无可用草稿。两个 batch_analysis 消费者均为账号自动模式。未取得指定场次的历史外发和付费授权。两侧离线编译用于核对预留，预留与实际账单分开。完整说明见 docs/ai/evaluation.md。
+  verification:
+    - 在 backend 下运行 .venv/bin/python -m pytest -q --tb=short tests/test_reading_{blind,candidate,quality}.py tests/test_live_reading_schedule.py，69 项通过，退出 0。
+    - 本机使用启用沙箱、禁用网络的 Chrome 在 1280、390、320 像素宽度核对独立盲标页面，两窗翻页、可选点数量、初始禁用下载及无横向溢出均通过。无意外请求或页面报错，退出 0。
+  protection: 只读复查录制保护，无受保护对象，未使用豁免。未新建草稿、评测或业务任务，未外发、付费、部署、迁移或改写历史版本。仅更新核验说明和本地私有材料。
+  pending: 先核对当前请求构造方式下的独立成功运行，保留原摘要，再确认独立标注、已保存候选、单场授权、同模型和逐窗及累计费用上限。真实质量、费用、时延未验收。
 live_recovery_20261226:
   scope: M0-05、M1-01、M1-02、M1-04、M1-07、M1-08。修复直播语义分段、下播整场总结及双平台身份和房间检测。
   status: deployed_pending_live_acceptance
@@ -207,7 +269,7 @@ adr293_model_settings_20261225:
     - >-
       PT-010 模型设置固定展示 deepseek-flash 与 deepseek-pro 两项统计（未调用模型显示 0）；总结评测回放的「回放阶段」增加可见 label；模型设置对持久化的旧草稿清理 adaptive_pages/split_detail/auto_apply 等退役字段并验证保存成功、弹窗关闭（PromptModelSettings.test.tsx）。任务中心费用/用量改为紧凑徽标，任务详情执行概况改为网格指标卡，调用记录改为卡片与画像/思考/缓存指标徽标。Chrome 沙箱任务列表与任务详情六宽度、提示词页五宽度浏览器检查均通过。
     - 已移除 adaptive_pages、split_detail 的前后端配置与 UI，旧快照读取时兼容丢弃；移除后相关单元、PG17、Web 全量回归全部通过。Web 全量 pnpm test --maxWorkers=1 为 48 文件 562 项通过；后端 PG17 专项 12 通过。隔离快照 UV_OFFLINE=1 make contracts 退出 0（291 ADR、生成 API 一致）。
-  pending: 已部署代码与策略，尚未发起真实付费 A/B；自然直播的质量、费用与时延待验收。ASR 拼片、规则分段、纠错风险筛选仍待真实样本验证。
+  pending: 已部署代码与策略，尚未发起真实付费 A/B；自然直播的质量、费用与时延待验收。本条仅跟踪原有上线后的实播验收。优化范围统一见 ADR-304 和 backlog.yaml 的 transcript_policy、reading_policy。
 adr294_usage_cost_20261225:
   scope: M1-06、M1-08、M0-05；UI-014、UI-037。调用记录移除预留，费用旁展示 Token 与音频时长，覆盖汇总、状态栏、任务、场景与评测。
   status: passed
@@ -268,7 +330,7 @@ adr292_summary_profiles_20261225:
     - 工作目录含本地 secrets 导致设计校验拒绝，未读取或改动该目录。隔离索引导出仅版本化文件，UV_OFFLINE=1 npm_config_offline=true make contracts 退出 0，151 路径、206 Schema、104 DTO 样本、27 模板、289 ADR、运行时静态契约与 API 生成一致。
   blocked:
     - 用户选择直接发布后自然直播验收；真实供应商 Token、缓存命中、质量、同场费用及总时延未验收。事务通知测试不是自然直播时延证据。
-    - 三场冻结样本未包含可对照的纠错变化。无真实封存音频 A/B 及分段质量标注，未启用 ASR 拼片、规则分段、纠错筛选或批量调用。扩大页容量和拆详述默认关闭；本地字节估算不能视为精确分词。无数据库迁移，回滚顺序见 ADR-292。
+    - ADR-292 历史试验记录，当前计划见 ADR-304。三场冻结样本未包含可对照的纠错变化。无真实封存音频 A/B 及分段质量标注，未启用 ASR 拼片、规则分段、纠错筛选或批量调用。扩大页容量和拆详述默认关闭；本地字节估算不能视为精确分词。无数据库迁移，回滚顺序见 ADR-292。
 adr291_release_20261225:
   scope: ADR-291 已获用户确认；M1-02、04、06、07、08、M3-01 相关回归。仅本轮第 1～7、9 项，不含真实直播验收。
   status: deployed_verified_scope_only
@@ -8280,6 +8342,7 @@ tasks:
       scope: 已归档原稿或校对稿不得进入时间轴修订和下播覆盖统计。临时 PG17 验证历史关联保留，恢复有效后再次可读。
       evidence: docs/development/M1-parallel.md
     evidence:
+      - docs/adr/ADR-304.md
       - docs/adr/ADR-298.md
       - backend/src/finintel/recording/retirement.py
       - backend/tests/integration/test_live_retirement_admission.py
@@ -9081,6 +9144,8 @@ tasks:
       scope: UI-005、UI-006。模拟断线续接与 SSE 快照重建，跨页回看时保持首个可见逐字稿分片的面板内位置。桌面与两种模拟触摸视口已验证。
       evidence: docs/development/M1-parallel.md
     evidence:
+      - docs/adr/ADR-304.md
+      - docs/adr/ADR-308.md
       - docs/development/M1-04/workbench.md
       - docs/development/M1-parallel.md
       - docs/development/M1-04/incremental.md
@@ -9519,6 +9584,8 @@ tasks:
       result: 直播详情五阶段进度和逐阶段预览确认。隔离 PG17 共 5 项通过，前端 129 项通过。未测真实收费复算。已部署，Chrome 实测五阶段预览，未提交生产复算。
     status: in_progress
     evidence:
+      - docs/adr/ADR-304.md
+      - docs/adr/ADR-308.md
       - apps/web/src/pages/taskGuidance.ts
       - apps/web/src/pages/taskPresentation.ts
       - apps/web/src/pages/TaskDetails.tsx
@@ -9646,6 +9713,7 @@ tasks:
     status: not_started
     evidence: []
     requirement_documents:
+      - docs/adr/ADR-304.md
       - docs/adr/ADR-056.md
       - docs/development/poc/POC-08/plan.md
       - docs/adr/ADR-037.md
@@ -9857,6 +9925,8 @@ tasks:
     status: in_progress
     scope: 用户批准提前实施现有场景历史样本 A/B、独立测试、发布回滚及执行记录；主要功能已通过离线回归，保留 M2-05 与真实质量验收。
     evidence:
+      - docs/adr/ADR-304.md
+      - docs/adr/ADR-308.md
       - docs/adr/ADR-158.md
       - docs/ai/evaluation.md
       - docs/development/M3-01/report.md

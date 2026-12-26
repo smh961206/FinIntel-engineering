@@ -17,7 +17,7 @@ import { cn, formatBeijingTime } from "../lib/utils";
 import { summaryProfiles } from "./summaryProfiles";
 import { billAmount } from "./taskBill";
 import { formatUsage } from "../lib/usage";
-import { taskTitle, terminalTaskStates } from "./taskPresentation";
+import { taskStatusInfo, taskTitle, terminalTaskStates } from "./taskPresentation";
 
 const sections = {
   timeline: { title: "执行步骤", icon: ListOrdered, empty: "暂无可用的执行步骤记录。" },
@@ -751,7 +751,35 @@ type TraceProps = {
   bill?: string | undefined;
   usage?: string | undefined;
   taskKind?: string | undefined;
-} & ({ section: "timeline"; phase: string } | { section: Exclude<TraceSection, "timeline"> });
+} & (
+  | { section: "timeline"; phase: string }
+  | { section: "calls"; task: ApiSchemas["Task"] }
+  | { section: Exclude<TraceSection, "timeline" | "calls"> }
+);
+
+function emptyCalls(task: ApiSchemas["Task"]) {
+  switch (task.kind) {
+    case "live.partial_report":
+      return "当前模型调用为离线回放，未发生真实外部服务调用。";
+    case "live_segment.classify_entities":
+    case "live.partial_report.index":
+      return "无外部调用。";
+    case "live_segment.correct": {
+      const { reconcile, controlled } = taskStatusInfo(task);
+      if (reconcile) return "校对调用结果待核对，暂无可展示的调用明细。";
+      const source = task.context?.correction_source;
+      if (source === "legacy") return "历史任务采用本地直通，保留原稿，未调用校对模型。";
+      if (source === "simulated" || (source == null && task.context?.simulated))
+        return "本次为离线模拟校对，没有真实模型调用记录。";
+      if (source === "model") return "已确认由模型校对，暂无对应的调用明细。";
+      if (task.state === "SUCCESS") return "暂无校对调用记录，无法确认是否调用过模型。";
+      if (controlled) return `${controlled}暂无校对调用记录。`;
+      return `校对任务${taskStateLabels[task.state]}，暂无模型调用记录。`;
+    }
+    default:
+      return sections.calls.empty;
+  }
+}
 
 export function TaskTraceContent(props: TraceProps) {
   if (props.section === "timeline" && props.taskKind && props.taskKind in auxiliarySteps) {
@@ -763,16 +791,7 @@ export function TaskTraceContent(props: TraceProps) {
 function TaskTraceQuery(props: TraceProps) {
   const { id, section } = props;
   const { title } = sections[section];
-  const empty =
-    section === "calls" && props.taskKind === "live.partial_report"
-      ? "当前模型调用为离线回放，未发生真实外部服务调用。"
-      : section === "calls" &&
-          (props.taskKind === "live_segment.classify_entities" ||
-            props.taskKind === "live.partial_report.index")
-        ? "无外部调用。"
-        : section === "calls" && props.taskKind === "live_segment.correct"
-          ? "本次校对未调用外部模型；本地直通或离线模拟不读取真实词库，也不会产生供应商请求。"
-          : sections[section].empty;
+  const empty = props.section === "calls" ? emptyCalls(props.task) : sections[section].empty;
   const query = useInfiniteQuery({
     // 单纯进度事件不会改变阶段，避免随每次进度刷新扫描事件表。
     queryKey:
@@ -820,7 +839,7 @@ function TaskTraceQuery(props: TraceProps) {
                       bill={props.bill}
                       usage={props.usage}
                     />
-                    {props.taskKind === "live_segment.correct" && (
+                    {props.task.kind === "live_segment.correct" && (
                       <p className="mb-2 px-1 text-muted">
                         真实模型校对会在同一次请求中携带冻结的财经词库，词库核对不单独产生外部调用。
                       </p>

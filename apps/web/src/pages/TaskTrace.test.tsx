@@ -280,18 +280,53 @@ it("模型调用可展开本次实际发送的编译结果、样本输入与修�
   expect(screen.getByText("该调用未保存编译后的提示词。")).toBeVisible();
 });
 
-it("校对没有真实外部调用时明确说明本地直通不读取真实词库", async () => {
+it.each([
+  ["SUCCESS", "legacy", "历史任务采用本地直通"],
+  ["SUCCESS", "simulated", "离线模拟校对"],
+  ["SUCCESS", "model", "已确认由模型校对"],
+  ["SUCCESS", "unknown", "无法确认是否调用过模型"],
+  ["SUCCESS", null, "无法确认是否调用过模型"],
+  ["QUEUED", null, "校对任务排队中"],
+  ["WAITING_BUDGET", null, "校对任务等待预算"],
+  ["WAITING_AUTH", null, "校对任务等待授权"],
+  ["RUNNING", null, "校对任务运行中"],
+  ["FAILED", null, "校对任务失败"],
+] as const)("校对调用明细为空时区分任务状态 %s 和来源 %s", async (state, source, label) => {
   server.use(
     http.get(endpoint + "/trace", () =>
       HttpResponse.json({ items: [], total_count: 0, next_cursor: null }),
     ),
   );
-  await setup({ kind: "live_segment.correct", context: { simulated: true } });
-  expect(
-    await screen.findByText(
-      "本次校对未调用外部模型；本地直通或离线模拟不读取真实词库，也不会产生供应商请求。",
+  await setup({
+    kind: "live_segment.correct",
+    state,
+    context: {
+      correction_source: source,
+      result_summary: source === "legacy" ? "历史直通，保留原稿" : "采纳 0 处校对修改",
+      result_detail: { text: "原稿", source_text: "原稿", version_id: "v", edits: [] },
+    },
+  });
+  const details = within(await screen.findByRole("region", { name: "调用明细" }));
+  expect(await details.findByText(new RegExp(label))).toBeVisible();
+  expect(details.queryByText(/不读取真实词库/)).toBeNull();
+  if (source !== "legacy") expect(details.queryByText(/直通|未调用.*模型/)).toBeNull();
+  if (source === "legacy") {
+    expect(screen.getByText("历史直通，保留原稿")).toBeInTheDocument();
+    expect(screen.getByLabelText("保留的逐字稿原文")).toHaveTextContent("原稿");
+  }
+});
+
+it.each([
+  [{ context: { simulated: true } }, "离线模拟校对"],
+  [{ reason: "CORRECTION_USAGE_UNKNOWN" }, "校对调用结果待核对"],
+] as const)("兼容旧版模拟标记和费用未决状态 %s", async (overrides, label) => {
+  server.use(
+    http.get(endpoint + "/trace", () =>
+      HttpResponse.json({ items: [], total_count: 0, next_cursor: null }),
     ),
-  ).toBeVisible();
+  );
+  await setup({ kind: "live_segment.correct", ...overrides });
+  expect(await screen.findByText(new RegExp(label))).toBeVisible();
 });
 
 it("相同目标的任务依赖和重跑关系均可回查", async () => {

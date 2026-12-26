@@ -270,6 +270,9 @@ class TaskReviewDetail(BaseModel):
     safe_to_review: bool
 
 
+CorrectionSource = Literal["model", "legacy", "simulated", "unknown"]
+
+
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -282,6 +285,7 @@ class TaskContext(BaseModel):
     sequence: int | None = Field(default=None, ge=0)
     playback_start_ms: int | None = Field(default=None, ge=0)
     result_summary: str | None = None
+    correction_source: CorrectionSource | None = None
     result_preview: str | None = None
     result_detail: TaskResultDetail | None = None
     review_detail: TaskReviewDetail | None = None

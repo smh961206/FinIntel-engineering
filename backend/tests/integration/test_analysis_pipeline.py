@@ -547,7 +547,10 @@ async def automatic_report(
                                 select(TaskAttempt).where(TaskAttempt.task_id == task_id)
                             )
                             assert attempt
-                            attempt.lease_expires_at = datetime.now(UTC)
+                            # 恢复器按 PG 时钟判断过期，本机与临时数据库可能存在时差。
+                            attempt.lease_expires_at = (
+                                await db.execute(select(func.clock_timestamp()))
+                            ).scalar_one()
                         manager = RecoveryManager(
                             database,
                             worker.runtime,

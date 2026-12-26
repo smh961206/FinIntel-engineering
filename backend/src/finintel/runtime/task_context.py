@@ -38,6 +38,7 @@ from finintel.runtime.ledger_usage import (
     reservation_runs,
 )
 from finintel.runtime.models import (
+    CorrectionSource,
     TaskBill,
     TaskContext,
     TaskCorrectionEdit,
@@ -47,6 +48,7 @@ from finintel.runtime.models import (
 )
 from finintel.search import contains, label_selected
 from finintel.summary_phases import EDITIONS, PROFILE_PHASES
+from finintel.transcription.provenance import correction_source
 
 
 def context_query() -> Select[UUID, str, str, UUID, str]:
@@ -543,7 +545,7 @@ def _summary_detail(
 
 async def read_text_results(
     db: AsyncSession, tasks: list[Task], *, detail: bool
-) -> dict[UUID, tuple[str | None, TaskResultDetail | None]]:
+) -> dict[UUID, tuple[str | None, TaskResultDetail | None, CorrectionSource | None]]:
     result_ids = {task.id: _text_result_id(task) for task in tasks}
     ids = {key for key in result_ids.values() if key is not None}
     if not ids:
@@ -556,6 +558,7 @@ async def read_text_results(
             Document.kind,
             DocumentVersion.schema_version,
             body,
+            correction_source(DocumentVersion, Document),
         )
         .join(Document, Document.id == DocumentVersion.document_id)
         .where(DocumentVersion.id.in_(ids))
@@ -598,7 +601,11 @@ async def read_text_results(
                 )
                 edits = _correction_edits(payload)
             output = TaskResultDetail(version_id=row[0], text=text, source_text=source, edits=edits)
-        results[task.id] = (_preview(text), output)
+        results[task.id] = (
+            _preview(text),
+            output,
+            cast(CorrectionSource, row[5]) if task.kind == "live_segment.correct" else None,
+        )
     return results
 
 
@@ -951,7 +958,11 @@ async def read_task_contexts(
         session_id = subject[3] if subject and subject[3] in visible_sessions else None
         summary = result_summary(task)
         review = task_review_detail(task, detail=detail)
-        preview, result_detail = text_results.get(task.id, (None, None))
+        preview, result_detail, source = text_results.get(task.id, (None, None, None))
+        if task.kind == "live_segment.correct" and source is None:
+            source = "simulated" if task.result_manifest.get("simulated") is True else "unknown"
+        if source == "legacy":
+            summary = "历史任务本地保留原稿，未调用校对模型"
         if task.id in summary_results:
             preview, summary_title, result_detail = summary_results[task.id]
             if summary_title:
@@ -990,6 +1001,7 @@ async def read_task_contexts(
                 ),
                 scope=scope,
                 result_summary=summary,
+                correction_source=source,
                 result_preview=preview,
                 result_detail=result_detail,
                 review_detail=review,
