@@ -1494,8 +1494,8 @@ tasks:
   M0-08:
     status: in_progress
     evidence: [docs/development/R1.md]
-    completed_scope: 六组目录、常用排序、规划可见性、旧名搜索、页签与筛选键盘操作及动效。0933fd61 已部署 Web，含导航触控及评测焦点回归。
-    remaining: UI-040 继续核验关闭标签恢复、跨尺寸草稿和焦点、八类页面模板与各模块例外、真实触控和缩放。
+    completed_scope: 六组目录、常用排序、规划可见性、旧名搜索、页签与筛选键盘操作及动效。Web 已更新到 7d81dd93，支持关闭右侧、会话内连续恢复最近 20 个标签及放弃草稿保护。
+    remaining: UI-040 继续核验跨尺寸草稿和焦点、八类页面模板与各模块例外、真实触控和缩放。普通标签固定、后台打开、跨会话工作区、移动端已打开列表和双页对照仍需开发。
   M1-10:
     status: in_progress
     evidence: [docs/development/R1.md]
