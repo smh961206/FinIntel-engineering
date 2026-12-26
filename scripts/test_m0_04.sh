@@ -75,7 +75,7 @@ FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance grant-runtime
 FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance verify \
-  --expected-business-tables 82
+  --expected-business-tables 84
 
 export M004_APP_ASYNC_DSN="$app_url"
 export M004_APP_SYNC_DSN="$app_dsn"

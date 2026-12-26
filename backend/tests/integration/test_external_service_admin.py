@@ -571,6 +571,12 @@ async def scenario() -> None:
             assert page["next_cursor"] is None
             assert found == sorted(ids, reverse=True)
             del params["cursor"]
+            for query, count in ((task_ids[real_run], 53), (found[0], 1), (uuid4(), 0)):
+                filtered = await client.get(url, params={**params, "q": str(query)})
+                assert filtered.status_code == 200
+                assert filtered.json()["total_count"] == count
+                if count == 1:
+                    assert filtered.json()["items"][0]["reservation_id"] == str(query)
             grouped = await client.get(
                 url,
                 params={**params, "task_kind": "live_segment.correct,live.summary"},

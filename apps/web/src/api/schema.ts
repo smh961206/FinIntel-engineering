@@ -1529,6 +1529,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** getNotificationHealth */
+        get: operations["getNotificationHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications/{id}": {
         parameters: {
             query?: never;
@@ -2136,6 +2153,23 @@ export interface paths {
         put?: never;
         /** readNotification */
         post: operations["readNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{id}/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** unreadNotification */
+        post: operations["unreadNotification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4145,15 +4179,38 @@ export interface components {
             /** @constant */
             confirmation: "RESTORE";
         };
+        NotificationHealth: {
+            /**
+             * @description 最近一次完整巡检缺失或超过 90 秒时为 unknown，保留已知计数。
+             * @enum {string}
+             */
+            status: "ok" | "attention" | "unknown";
+            checked_at: string | null;
+            active: number;
+            unread: number;
+            critical: number;
+        };
         Notification: {
             /** Format: uuid */
             id: string;
-            severity: string;
+            /** @enum {string} */
+            severity: "warning" | "critical" | "info";
             title: string;
             body: string;
-            read_at: string | null;
+            reason: string;
+            /** @enum {string} */
+            target: "auth" | "monitors" | "live" | "task" | "billing" | "system";
+            object_id: string | null;
+            platform: ("bilibili" | "douyin") | null;
             /** Format: date-time */
             created_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            occurrences: number;
+            resolved_at: string | null;
+            resolution: string | null;
+            read_at: string | null;
+            revision: number;
         };
         Setting: {
             key: string;
@@ -4308,6 +4365,7 @@ export interface components {
             next_cursor: string | null;
         };
         NotificationPage: {
+            total: number;
             items: components["schemas"]["Notification"][];
             next_cursor: string | null;
         };
@@ -8461,6 +8519,7 @@ export interface operations {
     listNotifications: {
         parameters: {
             query?: {
+                filter?: "all" | "unread" | "active" | "resolved";
                 limit?: number;
                 cursor?: string;
             };
@@ -8477,6 +8536,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getNotificationHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationHealth"];
                 };
             };
             400: components["responses"]["HTTP400"];
@@ -9786,6 +9874,44 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description "notification-revision-<revision>" */
+                "If-Match": string;
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ack"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    unreadNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description "notification-revision-<revision>" */
+                "If-Match": string;
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };

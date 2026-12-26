@@ -20,6 +20,7 @@ export const domainEventTopics = [
   "creator.updated",
   "auth.updated",
   "notification.created",
+  "notification.updated",
   "budget.threshold_reached",
   "index.updated",
   "system.updated",

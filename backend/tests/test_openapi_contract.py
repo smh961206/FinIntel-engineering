@@ -22,6 +22,7 @@ from finintel.auth.scan_failure import ScanFailure, public_failure
 from finintel.collection.creator_api import build_creator_router
 from finintel.db.session import Database, DatabaseSettings
 from finintel.main import Ack, Health, Login, Session, create_app
+from finintel.notice_api import build_notice_router
 from finintel.runtime.api import build_event_router, build_task_router
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.fake_api import build_fake_task_router
@@ -50,6 +51,12 @@ def _runtime_openapi() -> dict[str, Any]:
     )
     runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
     app = FastAPI()
+    app.include_router(
+        build_notice_router(
+            database, lambda _: "fixture", require_session=_allow, require_csrf=_allow
+        ),
+        prefix="/api/v1",
+    )
     app.include_router(
         build_creator_router(
             database, lambda _: "fixture", require_session=_allow, require_csrf=_allow
@@ -103,6 +110,11 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> Non
     formal = _formal_openapi()
     runtime = _runtime_openapi()
     expected = {
+        ("/notifications", "get"): ("listNotifications", "200"),
+        ("/notifications/health", "get"): ("getNotificationHealth", "200"),
+        ("/notifications/{id}", "get"): ("getNotificationsItem", "200"),
+        ("/notifications/{id}/read", "post"): ("readNotification", "200"),
+        ("/notifications/{id}/unread", "post"): ("unreadNotification", "200"),
         ("/external-services/usage", "get"): ("listExternalServiceUsage", "200"),
         ("/tasks", "get"): ("listTasks", "200"),
         ("/tasks/{id}", "get"): ("getTasksItem", "200"),

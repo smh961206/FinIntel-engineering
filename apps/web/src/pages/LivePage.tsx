@@ -22,7 +22,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionPageRows, useLiveSessions } from "./useLiveSessions";
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import {
   getLive,
@@ -308,6 +308,10 @@ function Documents({ session }: { session: Session }) {
 }
 
 function LiveRecord({ id }: { id: string }) {
+  const { state } = useLocation() as {
+    state: { noticeSession?: unknown; noticePanel?: unknown } | null;
+  };
+  const panel = state?.noticeSession === id ? state.noticePanel : null;
   const [manual, setManual] = useState<string | null>(null);
   const detail = useQuery({
     queryKey: ["live", "detail", id],
@@ -357,10 +361,15 @@ function LiveRecord({ id }: { id: string }) {
             <>
               <RecordingDiagnostics
                 key={"diag-" + session.id}
+                defaultOpen={panel === "recording"}
                 session={session}
                 gapPending={!!gapPending}
               />
-              <LiveProcessing key={"process-" + session.id} session={session} />
+              <LiveProcessing
+                key={"process-" + session.id}
+                session={session}
+                defaultOpen={panel === "processing"}
+              />
               <StopRecording key={session.id} session={session} />
               <DeleteRecord
                 kind="live"
@@ -445,6 +454,9 @@ const initial: Filters = {
 let lastVisitedSessionId: string | undefined;
 
 function Directory({ value, update }: { value: Filters; update: (value: Filters) => void }) {
+  const [params, setParams] = useSearchParams();
+  const monitor = params.get("monitor");
+  const collapsed = !monitor && value.collapsed;
   const monitors = useLiveMonitors();
   const serverQuery = useDebouncedValue(value.search.trim(), 220);
   const list = useLiveSessions({
@@ -486,16 +498,23 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
         <div
           className={cn(
             "grid grid-cols-1 items-start gap-4",
-            !value.collapsed && "@[61rem]:grid-cols-[minmax(19rem,27%)_minmax(0,1fr)]",
+            !collapsed && "@[61rem]:grid-cols-[minmax(19rem,27%)_minmax(0,1fr)]",
           )}
         >
           <LiveMonitors
             query={monitors}
-            filter={value.monitor}
+            filter={monitor ? "all" : value.monitor}
+            source={monitor}
             records={{ selected: (m) => sameSource(value.scope, m), choose }}
-            collapsed={value.collapsed}
-            toggle={() => update({ ...value, collapsed: !value.collapsed })}
-            setFilter={(monitor) => update({ ...value, monitor })}
+            collapsed={collapsed}
+            toggle={() => {
+              if (monitor) setParams({}, { replace: true });
+              update({ ...value, collapsed: !collapsed });
+            }}
+            setFilter={(next) => {
+              if (monitor) setParams({}, { replace: true });
+              update({ ...value, collapsed: false, monitor: next });
+            }}
           />
           <section
             ref={records}

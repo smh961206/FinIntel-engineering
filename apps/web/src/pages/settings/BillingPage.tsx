@@ -10,6 +10,7 @@ import { Pagination } from "../../components/Pagination";
 import { useCursorPagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, RefreshCw, Wallet } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import {
   externalServicesQueryKey,
   loadExternalServices,
@@ -74,7 +75,14 @@ function TaskCell({ item }: { item: ServiceUsage }) {
 
 function UsageRecords({ data }: { data: ExternalServicesState }) {
   const client = useQueryClient();
-  const [filters, setFilters] = useTabState("services.usage.filters", initialUsageFilters);
+  const [saved, saveFilters] = useTabState("services.usage.filters", initialUsageFilters);
+  const [url, setUrl] = useSearchParams();
+  const source = url.get("task");
+  const filters = source ? { ...initialUsageFilters, search: source } : saved;
+  function setFilters(next: typeof saved) {
+    saveFilters(next);
+    if (source) setUrl({}, { replace: true });
+  }
   const { dates, search, provider, kind, state } = filters;
   const q = useDebouncedValue(search.trim());
   const params: UsageQuery = {

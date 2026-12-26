@@ -158,6 +158,7 @@ export type MonitorFilter = "all" | Monitor["state"];
 
 export function LiveMonitors({
   query,
+  source,
   overview = false,
   filter,
   setFilter,
@@ -166,6 +167,7 @@ export function LiveMonitors({
   toggle,
 }: {
   records?: RecordFilter;
+  source?: string | null;
   collapsed?: boolean;
   toggle?: () => void;
   query: ReturnType<typeof useLiveMonitors>;
@@ -194,8 +196,17 @@ export function LiveMonitors({
   }, [missing, hasNextPage, isFetching, isError, fetchNextPage]);
   const sorted = rows
     .filter((m) => filter === "all" || m.state === filter)
-    .sort((a, b) => rank[a.state] - rank[b.state]);
-  const pagination = usePagination(sorted, "live.monitors.page", filter, overview ? 5 : 6);
+    .sort(
+      (a, b) =>
+        Number(b.account_id === source) - Number(a.account_id === source) ||
+        rank[a.state] - rank[b.state],
+    );
+  const pagination = usePagination(
+    sorted,
+    "live.monitors.page",
+    source ? "source:" + source : filter,
+    overview ? 5 : 6,
+  );
   return (
     <section className="@container surface-panel relative min-w-0" aria-label="直播监控">
       <RefreshLine active={!collapsed && query.isRefetching} />
@@ -243,6 +254,15 @@ export function LiveMonitors({
           className={overview ? "mt-1" : "mt-3 border-t border-border [&>div]:min-h-20"}
         />
       )}
+      {!collapsed &&
+        query.isSuccess &&
+        source &&
+        source !== "all" &&
+        !rows.some((m) => m.account_id === source) && (
+          <p role="status" className="px-4 py-3 text-xs text-secondary">
+            通知对应的账号已不在当前监控范围内。
+          </p>
+        )}
       {!collapsed && query.isError && (
         <div className="p-4">
           <ReadFailure

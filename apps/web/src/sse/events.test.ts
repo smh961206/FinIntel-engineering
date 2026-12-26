@@ -33,8 +33,8 @@ interface TestInfiniteTaskPages {
 }
 
 describe("SSE event contract", () => {
-  it("covers all 32 versioned topics and rejects malformed payloads", () => {
-    expect(domainEventTopics).toHaveLength(32);
+  it("covers all 33 versioned topics and rejects malformed payloads", () => {
+    expect(domainEventTopics).toHaveLength(33);
     expect(parseDomainEvent(JSON.stringify(taskUpdated))).not.toBeNull();
     expect(parseDomainEvent(JSON.stringify({ ...taskUpdated, topic: "unknown.event" }))).toBeNull();
     expect(parseDomainEvent(JSON.stringify({ ...taskUpdated, event_id: 101 }))).toBeNull();
@@ -167,3 +167,28 @@ it("整场报告发布后重读工作台总结，保留已读版本直到查询�
   expect(client.getQueryData(summary)).toBe("旧版");
   bridge.dispose();
 });
+
+it.each(["notification.created", "notification.updated"] as const)(
+  "%s 只刷新通知和快照，不影响直播与任务",
+  (topic) => {
+    const client = new QueryClient();
+    const bridge = new QueryEventBridge(client);
+    const keys = [
+      ["notifications", "list", "unread"],
+      ["notifications", "detail", "id"],
+      ["notifications", "health"],
+      ["snapshot"],
+    ];
+    for (const key of [...keys, ["live"], ["tasks"]]) client.setQueryData(key, {});
+    bridge.apply({
+      ...taskUpdated,
+      topic,
+      payload: { resource_id: taskFixture.id, revision: 2, version_id: null },
+    });
+    bridge.flushNow();
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    for (const key of [["live"], ["tasks"]])
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    bridge.dispose();
+  },
+);

@@ -9,11 +9,11 @@ echo "本次界面验收目录 $out"
 export FININTEL_UI_BUNDLE="$out/web" PROMPTS_WEB_DIST="$out/web" FININTEL_UI_SCREENSHOTS="$out"
 pnpm exec vite build --outDir "$out/web"
 failed=0
-for name in live_ai_browser loading_browser control_styles overview tasks_browser task_detail_browser glossary_browser external_services_browser read_feedback web_optimizations date_range prompts_browser tab_navigation; do
+for name in notifications_browser live_ai_browser loading_browser control_styles overview tasks_browser task_detail_browser glossary_browser external_services_browser read_feedback web_optimizations date_range prompts_browser tab_navigation; do
   script="scripts/test_$name.py"
   case "$name" in
     loading_browser) args=("$out/web" "$out");;
-    control_styles|overview|read_feedback|web_optimizations|tab_navigation) args=("$out/web");;
+    notifications_browser|control_styles|overview|read_feedback|web_optimizations|tab_navigation) args=("$out/web");;
     date_range) script="scripts/test_web_optimizations.py"; args=("$out/web" --date-range);;
     tasks_browser|task_detail_browser) args=("$out");;
     *) args=();;

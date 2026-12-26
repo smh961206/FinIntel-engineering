@@ -131,7 +131,7 @@ FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance grant-runtime
 FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance verify \
-  --expected-business-tables 82
+  --expected-business-tables 84
 
 echo "STEP running real PostgreSQL 17 invariants"
 M002_APP_DSN="postgresql://finintel_app@127.0.0.1:$port/m003_test" \

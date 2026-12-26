@@ -1,6 +1,8 @@
 export const queryKeys = {
   session: ["session"] as const,
   health: ["health"] as const,
+  notifications: ["notifications"] as const,
+  notificationHealth: ["notifications", "health"] as const,
   credentials: ["credentials"] as const,
   liveMonitors: ["live", "monitors"] as const,
   snapshot: ["snapshot"] as const,

@@ -41,6 +41,7 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.live_health import blocks_text_closeout
+from finintel.pipeline_observation import observe_submission
 from finintel.recording.audio_status import audio_dispatch_confirmed
 from finintel.recording.retirement import processing_blocked, recording_files_retired
 from finintel.runtime.errors import TaskSuperseded
@@ -412,7 +413,8 @@ async def scan_reading_layouts(
                 )
             ready.append(draft)
     for draft in ready:
-        await runtime.create_task(draft)
+        with observe_submission(draft):
+            await runtime.create_task(draft)
     return rows[23][0] if len(rows) > 24 else None
 
 

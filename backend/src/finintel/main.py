@@ -37,6 +37,7 @@ from finintel.auth.service import SessionService
 from finintel.collection.creator_api import build_creator_router
 from finintel.config.models import Role
 from finintel.live_read import build_live_router
+from finintel.notice_api import build_notice_router
 from finintel.recording.playback import build_playback_router
 from finintel.runtime.api import install_runtime_exception_handlers, mount_runtime_routes
 from finintel.runtime.bootstrap import (
@@ -228,6 +229,15 @@ def create_app(
                 session_check_seconds=0.5,
             )
             application.include_router(
+                build_notice_router(
+                    active.database,
+                    active.require_session_service().auth_request_digest,
+                    require_session=_require_session_dependency,
+                    require_csrf=_require_csrf_dependency,
+                ),
+                prefix="/api/v1",
+            )
+            application.include_router(
                 build_live_router(active.database, _require_session_dependency),
                 prefix="/api/v1",
             )
@@ -414,7 +424,13 @@ def create_app(
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
         if request.url.path.startswith(
-            ("/api/v1/session", "/api/v1/health", "/api/v1/credentials", "/api/v1/auth-sessions")
+            (
+                "/api/v1/session",
+                "/api/v1/health",
+                "/api/v1/credentials",
+                "/api/v1/auth-sessions",
+                "/api/v1/notifications",
+            )
         ):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Pragma"] = "no-cache"

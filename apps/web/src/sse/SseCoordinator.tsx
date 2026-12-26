@@ -59,6 +59,7 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
   const [resetReason, setResetReason] = useState<string | null>(null);
   const lastAppliedRef = useRef("0");
   const resetInFlightRef = useRef<symbol | null>(null);
+  const refreshOnReconnect = useRef(false);
   const authenticated = session?.authenticated === true;
 
   const rebuildFromSnapshot = useCallback(
@@ -98,6 +99,7 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authenticated) {
       resetInFlightRef.current = null;
+      refreshOnReconnect.current = false;
       setControl(null);
       setStatus("session_required");
       return;
@@ -218,9 +220,16 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
       if (sessionCheckTimer !== null) clearTimeout(sessionCheckTimer);
       sessionCheckTimer = null;
       setStatus("connected");
+      if (refreshOnReconnect.current) {
+        refreshOnReconnect.current = false;
+        // 断线期间可能已有其他标签页操作通知。重读权威状态，避免只依赖事件回放。
+        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.snapshot });
+      }
     };
     source.onerror = () => {
       if (!disposed) {
+        refreshOnReconnect.current = true;
         setStatus("reconnecting");
         checkSessionAfterDrop();
       }

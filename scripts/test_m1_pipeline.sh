@@ -29,7 +29,21 @@ done
 psql -XAtc "SHOW server_version" | grep '^17\.'
 export FININTEL_DATABASE_URL="postgresql+psycopg://finintel_owner@127.0.0.1:$port/finintel"
 export FININTEL_MAINTENANCE_DSN="postgresql://finintel_owner@127.0.0.1:$port/finintel"
+if [[ "${1:-}" == "--business-notices" ]]; then
+  alembic upgrade m301_0002
+  psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO finintel.notifications
+    (id,dedup_key,severity,title,body) VALUES
+    (gen_random_uuid(),'prior-notice','warning','迁移前通知','合成记录')"
+fi
 alembic upgrade head
+if [[ "${1:-}" == "--business-notices" ]]; then
+  alembic downgrade m301_0002
+  alembic upgrade head
+  alembic check
+  psql -XAtc "SELECT count(*) FROM finintel.notifications
+    WHERE dedup_key='prior-notice' AND title='迁移前通知' AND read_at IS NULL" | grep -x 1
+  psql -X -v ON_ERROR_STOP=1 -c "DELETE FROM finintel.notifications WHERE dedup_key='prior-notice'"
+fi
 python -m finintel.db.maintenance apply-queue-schema
 python -m finintel.db.maintenance grant-runtime
 python -m finintel.db.maintenance verify
@@ -44,11 +58,30 @@ if [[ "${1:-}" == "--live-recovery" ]]; then
     tests/integration/test_collector_credentials.py::test_verified_douyin_enter_discovers_live_before_uid_status \
     tests/integration/test_collector_credentials.py::test_authorization_recovery_gate
 fi
+if [[ "${1:-}" == "--business-notices" ]]; then
+  temporary_owner_password="$PGPASSWORD"
+fi
 export PGUSER=finintel_app PGPASSWORD="$POSTGRES_PASSWORD-app"
 unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+if [[ "${1:-}" == "--business-notices" ]]; then
+  python -m pytest -q --tb=short -m integration \
+    tests/integration/test_notices.py \
+    tests/integration/test_notice_live_pg.py \
+    tests/integration/test_notice_pipeline.py \
+    tests/integration/test_external_service_admin.py
+  export PGUSER=finintel_owner
+  export PGPASSWORD="$temporary_owner_password"
+  export FININTEL_DATABASE_URL="postgresql+psycopg://finintel_owner@127.0.0.1:$port/finintel"
+  if alembic downgrade m301_0002 2>/dev/null; then
+    echo "有通知证据时降级未被阻止" >&2
+    exit 1
+  fi
+  psql -XAtc "SELECT version_num='m109_0001' FROM finintel.alembic_version" | grep -x t
+  exit 0
+fi
 # 使用完整模块，避免分段、分页或人工重算新增用例被旧的单节点清单遗漏。
 live_analysis=(
   tests/integration/test_real_correction_pipeline.py

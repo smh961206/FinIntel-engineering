@@ -351,6 +351,14 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
     labels["live_segment.correct"] += " 自动校对"
     providers = {"hithink": "同花顺", "longbridge": "长桥"}
     for term in search_terms(filters.q):
+        # 通知中心带入完整编号时仅定位该任务或该次预留，避免命中同名内容。
+        try:
+            source_id = UUID(term)
+        except ValueError:
+            pass
+        else:
+            query = query.where(or_(Task.id == source_id, UsageReservation.id == source_id))
+            continue
         matched_types = [k for k, v in labels.items() if term.lower() in v.lower()]
         type_clause = task_stages_clause(matched_types)
         options = [

@@ -39,6 +39,7 @@ from finintel.db.models import (
     TranscriptSegment,
 )
 from finintel.live_policy import authorized_session
+from finintel.pipeline_observation import observe_submission
 from finintel.recording.retirement import recording_is_retired
 from finintel.runtime.models import EventTopic, TranscriptPayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
@@ -275,23 +276,22 @@ async def enqueue_asr(
         if await recording_is_retired(db, audio.run_id):
             raise ValueError("录制已列入删除计划，停止投递音频")
 
-    return await runtime.create_task(
-        TaskDraft(
-            kind="live_segment.asr",
-            queue="realtime_asr",
-            workflow_key="live_segment",
-            workflow_version=runtime.config.dags.version if runtime.config else "0.5",
-            scope_key=f"{content_id}:1:{sequence_no}",
-            node_id="asr",
-            semantic_inputs=spec.model_dump(mode="json"),
-            config_signature=signature,
-            content_id=content_id,
-            handler="live_asr",
-            hold_artifact_id=artifact_id,
-            external_side_effects=True,
-        ),
-        guard=guard,
+    draft = TaskDraft(
+        kind="live_segment.asr",
+        queue="realtime_asr",
+        workflow_key="live_segment",
+        workflow_version=runtime.config.dags.version if runtime.config else "0.5",
+        scope_key=f"{content_id}:1:{sequence_no}",
+        node_id="asr",
+        semantic_inputs=spec.model_dump(mode="json"),
+        config_signature=signature,
+        content_id=content_id,
+        handler="live_asr",
+        hold_artifact_id=artifact_id,
+        external_side_effects=True,
     )
+    with observe_submission(draft):
+        return await runtime.create_task(draft, guard=guard)
 
 
 async def _authority(db: AsyncSession, spec: Input, task_id: UUID) -> tuple[MediaHold, UUID]:

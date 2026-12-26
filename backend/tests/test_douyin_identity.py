@@ -332,7 +332,7 @@ def test_official_challenge_before_lease_is_for_exact_identity_only(
         ):
             if allowed:
                 assert await session._visit(ctx, url, endpoint, allow_home=True) is None
-                challenge.assert_awaited_once_with(ctx)
+                challenge.assert_awaited_once_with(ctx, identity=True)
             else:
                 with pytest.raises(SessionBlocked, match="MISSING"):
                     await session._visit(ctx, url, endpoint, allow_home=True)

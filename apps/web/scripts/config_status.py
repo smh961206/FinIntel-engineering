@@ -1,6 +1,13 @@
 """合成浏览器验收共用的配置状态接口响应。"""
 
 CONFIG_STATUS_API: dict[str, object] = {
+    "/api/v1/notifications/health": {
+        "status": "unknown",
+        "checked_at": None,
+        "active": 0,
+        "critical": 0,
+        "unread": 0,
+    },
     "/api/v1/external-services": {
         "a_share_provider": "hithink",
         "scenes": [],

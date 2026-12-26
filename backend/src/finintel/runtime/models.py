@@ -33,6 +33,7 @@ class EventTopic(StrEnum):
     CREATOR_UPDATED = "creator.updated"
     AUTH_UPDATED = "auth.updated"
     NOTIFICATION_CREATED = "notification.created"
+    NOTIFICATION_UPDATED = "notification.updated"
     BUDGET_THRESHOLD_REACHED = "budget.threshold_reached"
     INDEX_UPDATED = "index.updated"
     SYSTEM_UPDATED = "system.updated"
@@ -139,6 +140,7 @@ EVENT_PAYLOAD_TYPES: dict[EventTopic, type[EventPayload]] = {
     EventTopic.CREATOR_UPDATED: ResourcePayload,
     EventTopic.AUTH_UPDATED: ResourcePayload,
     EventTopic.NOTIFICATION_CREATED: ResourcePayload,
+    EventTopic.NOTIFICATION_UPDATED: ResourcePayload,
     EventTopic.BUDGET_THRESHOLD_REACHED: ResourcePayload,
     EventTopic.INDEX_UPDATED: ResourcePayload,
     EventTopic.SYSTEM_UPDATED: ResourcePayload,

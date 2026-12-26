@@ -102,13 +102,16 @@ M003_TABLES = {
 }
 
 
-def test_metadata_contains_73_base_7_runtime_and_2_session_tables() -> None:
+M109_TABLES = {"notice_observations", "notification_evidence"}
+
+
+def test_metadata_contains_base_runtime_session_and_notice_tables() -> None:
     names = {table.name for table in Base.metadata.tables.values()}
     assert len(BASE_TABLES) == 73
     assert len(RUNTIME_TABLES) == 7
     assert len(M003_TABLES) == 2
-    assert names == BASE_TABLES | RUNTIME_TABLES | M003_TABLES
-    assert len(names) == 82
+    assert names == BASE_TABLES | RUNTIME_TABLES | M003_TABLES | M109_TABLES
+    assert len(names) == 84
 
 
 def test_domain_types_preserve_database_precision() -> None:

@@ -375,15 +375,17 @@ class DouyinSession:
             if not shared.done():
                 shared.set_result(None)
 
-    async def _handoff(self, observer: DouyinScan) -> None:
+    async def _handoff(self, observer: DouyinScan, *, identity: bool) -> None:
+        completed = False
         try:
             async with asyncio.timeout(75):
-                observer.manual = await self.verification.offer()
+                observer.manual = await self.verification.offer(identity=identity)
                 await observer.guard()
+                completed = True
         except (Rejected, TimeoutError):
             raise VerificationStopped("本人验证未完成") from None
         finally:
-            self.verification.close()
+            self.verification.close(completed=completed)
             observer.manual = None
 
     async def _visit(
@@ -550,7 +552,7 @@ class DouyinSession:
                         results.clear()
                         logging.getLogger(__name__).warning("douyin_verify stage=handoff")
                         blocked = True
-                        await self._handoff(observer)
+                        await self._handoff(observer, identity=_identity_read(url, endpoint))
                         resumed = True
                         blocked = False
                         deadline = loop.time() + 10
@@ -689,7 +691,7 @@ class DouyinSession:
             logging.getLogger(__name__).warning("douyin_verify stage=homepage")
             await self._check(epoch, identity=_identity_read(url, endpoint))
             try:
-                await self._official_challenge(ctx)
+                await self._official_challenge(ctx, identity=_identity_read(url, endpoint))
             except asyncio.CancelledError:
                 note_verification_interrupted()
                 raise
@@ -705,7 +707,7 @@ class DouyinSession:
             raise InvalidObservation(first_failure_before_close or "response_pending")
         return None
 
-    async def _official_challenge(self, ctx: BrowserContext) -> None:
+    async def _official_challenge(self, ctx: BrowserContext, *, identity: bool) -> None:
         page = await ctx.new_page()
         observer = DouyinScan(page, lambda _: None, native=True, read_url=LOGIN)
         try:
@@ -715,7 +717,7 @@ class DouyinSession:
                 observer.check_page()
                 if not observer.pending and await observer.challenge_target():
                     logging.getLogger(__name__).warning("douyin_verify stage=handoff")
-                    await self._handoff(observer)
+                    await self._handoff(observer, identity=identity)
                     return
                 await asyncio.sleep(0.15)
             logging.getLogger(__name__).warning("douyin_verify stage=page_missing")

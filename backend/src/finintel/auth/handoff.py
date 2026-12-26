@@ -320,6 +320,9 @@ class ManualSession:
             raise
 
 
+VerificationStep = tuple[datetime, str, bool]
+
+
 class BusinessVerification:
     """串行只读访问中的一次交接。仅首个打开画面流的已认证页面可操作。"""
 
@@ -329,14 +332,25 @@ class BusinessVerification:
         self.id: UUID | None = None
         self.manual: ManualSession | None = None
         self.expires = datetime.now(UTC)
+        self.observations: asyncio.Queue[VerificationStep] | None = None
+        self.identity_check = False
 
-    async def offer(self) -> ManualSession:
+    def _observe(self, phase: str) -> None:
+        # 独立队列无 IO，不交出操作权、原始会话 ID、画面或输入。
+        if self.observations is not None and not self.observations.full():
+            self.observations.put_nowait(
+                (self.expires - timedelta(seconds=75), phase, self.identity_check)
+            )
+
+    async def offer(self, *, identity: bool = False) -> ManualSession:
         if self.id is not None:
             raise OSError("已有本人操作")
         self.id = uuid4()
         self.expires = datetime.now(UTC) + timedelta(seconds=75)
         self.claimed.clear()
         self.available.set()
+        self.identity_check = identity
+        self._observe("pending")
         await asyncio.wait_for(self.claimed.wait(), 70)
         if self.manual is None:
             raise OSError("操作已结束")
@@ -354,10 +368,13 @@ class BusinessVerification:
             self.manual.checking = True
             self.available.clear()
             self.claimed.set()
+            self._observe("claimed")
         self.manual.authorize(binding)
         return self.manual
 
-    def close(self) -> None:
+    def close(self, *, completed: bool = False) -> None:
+        if self.id is not None:
+            self._observe("checking" if completed else "incomplete")
         self.available.clear()
         self.claimed.set()
         if self.manual:

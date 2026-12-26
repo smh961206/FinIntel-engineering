@@ -21,9 +21,11 @@ from finintel.auth.browser import BrowserAdapter, Intercept, ManualSource, brows
 from finintel.auth.channel import SOCKET, CollectorAuth
 from finintel.auth.douyin_direct import DouyinDirect
 from finintel.auth.egress import Resolver
+from finintel.auth.handoff import VerificationStep
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_poll import LivePoll
 from finintel.config.models import Role
+from finintel.notice_inspection import observe_collector
 from finintel.recording.automatic import AutoRecorder
 from finintel.recording.bili_trial import BiliTrial
 from finintel.recording.deferred_archive import watch_deferred
@@ -92,6 +94,18 @@ async def authorization_service(
                         async with server.serve(socket):
                             workers = []
                             if monitor and isinstance(intercept, Path):
+                                observations: asyncio.Queue[VerificationStep] = asyncio.Queue(64)
+                                server.verification.observations = observations
+                                workers.append(
+                                    group.create_task(
+                                        observe_collector(
+                                            runtime.database,
+                                            observations,
+                                            automatic=runtime.settings.runtime.mode
+                                            == "auto_record",
+                                        )
+                                    )
+                                )
                                 if runtime.settings.runtime.mode == "auto_record":
                                     workers.append(
                                         group.create_task(

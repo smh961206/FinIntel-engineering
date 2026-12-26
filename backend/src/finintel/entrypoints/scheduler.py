@@ -14,6 +14,7 @@ from finintel.app_runtime import (
 )
 from finintel.config.models import Role
 from finintel.heartbeat import write_heartbeat
+from finintel.notice_inspection import patrol
 from finintel.runtime.bootstrap import (
     require_recovery_marker,
     runtime_config_from_environment,
@@ -60,6 +61,7 @@ async def run_scheduler_service() -> None:
             await asyncio.sleep(5)
 
     heartbeat_task = asyncio.create_task(heartbeat_loop())
+    patrol_task = asyncio.create_task(patrol(context.database), name="business-inspection")
     try:
         await run_scheduler_loop(
             runtime=runtime,
@@ -70,6 +72,9 @@ async def run_scheduler_service() -> None:
             poll_seconds=config.queues.limits.outbox_poll_seconds,
         )
     finally:
+        patrol_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await patrol_task
         heartbeat_task.cancel()
         with suppress(asyncio.CancelledError):
             await heartbeat_task

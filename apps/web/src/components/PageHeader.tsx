@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Bell } from "lucide-react";
 import { useLocation } from "react-router-dom";
 
 import { navigationItemForPath } from "./navigation";
@@ -14,13 +13,7 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   const { pathname } = useLocation();
-  const {
-    title,
-    icon: Icon,
-    description: summary,
-  } = pathname === "/notifications"
-    ? { title: "通知中心", icon: Bell, description: "查看系统通知和已读状态" }
-    : navigationItemForPath(pathname);
+  const { title, icon: Icon, description: summary } = navigationItemForPath(pathname);
 
   return (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-1">

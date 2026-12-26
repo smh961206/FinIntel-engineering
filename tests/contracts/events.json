@@ -1,5 +1,22 @@
 [
   {
+    "name": "notification update",
+    "valid": true,
+    "event": {
+      "schema_version": "1",
+      "epoch": "00000000-0000-4000-8000-000000000032",
+      "event_id": "100",
+      "occurred_at": "2026-12-26T07:00:00Z",
+      "object_id": "00000000-0000-4000-8000-000000000032",
+      "topic": "notification.updated",
+      "payload": {
+        "resource_id": "00000000-0000-4000-8000-000000000032",
+        "revision": 2,
+        "version_id": null
+      }
+    }
+  },
+  {
     "name": "task complete",
     "valid": true,
     "event": {

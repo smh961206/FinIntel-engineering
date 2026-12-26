@@ -42,8 +42,8 @@ def grant_runtime_roles(dsn: str | None = None) -> None:
 def verify_database(
     *,
     dsn: str | None = None,
-    expected_revision: str = "m301_0002",
-    expected_business_tables: int = 82,
+    expected_revision: str = "m109_0001",
+    expected_business_tables: int = 84,
 ) -> None:
     with psycopg.connect(dsn or _dsn()) as connection:
         version = connection.execute("SELECT version_num FROM finintel.alembic_version").fetchone()
@@ -128,8 +128,8 @@ def main() -> None:
         "command",
         choices=("apply-queue-schema", "grant-runtime", "verify"),
     )
-    parser.add_argument("--expected-revision", default="m301_0002")
-    parser.add_argument("--expected-business-tables", type=int, default=82)
+    parser.add_argument("--expected-revision", default="m109_0001")
+    parser.add_argument("--expected-business-tables", type=int, default=84)
     args = parser.parse_args()
     if args.command == "apply-queue-schema":
         apply_queue_schema(_dsn())

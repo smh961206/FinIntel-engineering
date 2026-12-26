@@ -25,6 +25,7 @@ const PromptsPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
 );
+const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 
 function DetailPlaceholder({ module, description }: { module: string; description: string }) {
   const params = useParams();
@@ -161,12 +162,7 @@ export function AppRouter() {
         <Route path="settings/live-ai" element={<Navigate to="/settings/providers" replace />} />
         <Route path="settings/budget" element={<Navigate to="/settings/billing" replace />} />
         <Route path="settings/:section" element={<SettingsPage />} />
-        <Route
-          path="notifications"
-          element={
-            <PlaceholderPage module="通知中心" description="持久通知列表和已读操作尚未接入。" />
-          }
-        />
+        <Route path="notifications" element={<NotificationsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

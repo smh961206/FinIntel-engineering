@@ -82,7 +82,7 @@ if alembic downgrade m101_0001 2>/dev/null; then
   echo "已有绑定信息时降级未停止" >&2
   exit 1
 fi
-psql -XAtc "SELECT version_num='m102_0001' AND EXISTS (
+psql -XAtc "SELECT version_num='m109_0001' AND EXISTS (
   SELECT FROM finintel.platform_accounts WHERE web_rid='222')
   FROM finintel.alembic_version" | grep -x t
 psql -X -v ON_ERROR_STOP=1 -c "GRANT SELECT ON finintel.tasks TO finintel_collector"

@@ -27,6 +27,7 @@ from finintel.db.models import (
     UsageReservation,
 )
 from finintel.live_policy import authorized_session, monitoring_or_recovery
+from finintel.pipeline_observation import observe_submission
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
@@ -826,7 +827,8 @@ class AnalysisHandler:
                         plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
                 if not live and plan.draft.node_id == "PT-004":
                     plan = replace(plan, draft=await recover_page_draft(db, plan.draft))
-            created.append((await runtime.create_task(plan.draft)).task.id)
+            with observe_submission(plan.draft):
+                created.append((await runtime.create_task(plan.draft)).task.id)
             if not plan.parallel_leaf:
                 break
         return created[0] if created else None

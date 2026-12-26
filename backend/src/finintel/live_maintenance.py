@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from finintel.ai.providers import ProviderRegistry
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.notifications import SUMMARY_TRANSITION_CHANNEL
 from finintel.live_policy import Stage, authorized_session, eligible_page
+from finintel.pipeline_observation import PipelineObserver, ScanPage
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
 from finintel.runtime.recovery import RecoveryManager
@@ -112,6 +114,7 @@ def account_scanner(
     scan: SessionScan,
     wake: SummaryWake | None = None,
     interval: float = 1,
+    observer: PipelineObserver | None = None,
 ) -> Page:
     """一轮每场处理一页。单场的异常不会使其余账号停在同一游标。"""
     cursors: dict[UUID, UUID] = {}
@@ -121,6 +124,7 @@ def account_scanner(
         nonlocal next_scan
         sessions: list[UUID] = []
         following = after
+        scanned = False
         if wake:
             # 定向唤醒与补扫共用同场游标。执行中收到的通知留至下一轮。
             for content in list(wake.pending)[:16]:
@@ -139,21 +143,33 @@ def account_scanner(
             async with runtime.database.session() as db:
                 page, following = await eligible_page(db, stage, after)
             sessions.extend(page)
+            scanned = not sessions
             next_scan = now + interval
         for session in dict.fromkeys(sessions):
+            evidence = ScanPage(stage, session)
             try:
-                cursor = await scan(session, cursors.get(session))
+                with evidence.tracking():
+                    cursor = await scan(session, cursors.get(session))
+                scanned = True
+                if observer is not None:
+                    observer.observe(evidence, datetime.now(UTC), complete=not cursor)
                 if cursor:
                     cursors[session] = cursor
                 else:
                     cursors.pop(session, None)
             except Exception as exc:
+                # 已生成候选但建单失败时，仍然有本轮实际扫描的证据。
+                if observer is not None and evidence.missing:
+                    scanned = True
+                    observer.observe(evidence, datetime.now(UTC), complete=False, retry=True)
                 logger.warning(
                     "账号自动处理失败 stage=%s session=%s error=%s",
                     stage,
                     session,
                     type(exc).__name__,
                 )
+        if observer is not None and scanned:
+            observer.success(stage, datetime.now(UTC))
         return following
 
     return run
@@ -227,8 +243,12 @@ async def live_maintenance(
                 "transcript.reading_layout": (wakes["topics"],),
             }
 
+    observer = PipelineObserver({}, datetime.now(UTC))
+
     def scanner(name: str, stage: Stage, scan: SessionScan) -> Page:
-        return account_scanner(runtime, stage, scan, wakes.get(name), intervals.get(name, 1))
+        period = intervals.get(name, 1)
+        observer.periods[stage] = period
+        return account_scanner(runtime, stage, scan, wakes.get(name), period, observer)
 
     stages: dict[str, Page] = {
         "recording": lambda after: reconcile_page(runtime.database, root, after=after),
@@ -265,7 +285,7 @@ async def live_maintenance(
                 completed_manifests=completed_manifests,
             )
 
-        stages["audio"] = account_scanner(runtime, "asr", account_audio)
+        stages["audio"] = scanner("audio", "asr", account_audio)
     if corrections:
         stages["correction"] = correct
     if correction_pilot is not None and correction_seed_path is not None:
@@ -397,6 +417,10 @@ async def live_maintenance(
                 )
                 for name, scan in stages.items()
             ]
+            if notification_dsn or account_mode:
+                tasks.append(
+                    group.create_task(observer.publish(runtime.database), name="pipeline-evidence")
+                )
             try:
                 yield
             finally:

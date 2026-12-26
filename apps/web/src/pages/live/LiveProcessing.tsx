@@ -388,7 +388,13 @@ function ProcessingOverview({
   );
 }
 
-export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"] }) {
+export function LiveProcessing({
+  session,
+  defaultOpen = false,
+}: {
+  session: ApiSchemas["LiveSession"];
+  defaultOpen?: boolean;
+}) {
   const rawRows = session.stage_health;
   const progress = session.analysis_progress;
   const rows = [...(rawRows ?? [])]
@@ -406,6 +412,7 @@ export function LiveProcessing({ session }: { session: ApiSchemas["LiveSession"]
   const hasSummaryRow = rows.some((row) => row.kind === "live.summary");
   return (
     <Dialog
+      defaultOpen={defaultOpen}
       onOpenChange={(open) => {
         if (open && error) {
           rememberProcessingError(session.id, errorKey);

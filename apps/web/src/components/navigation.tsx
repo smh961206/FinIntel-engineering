@@ -1,4 +1,5 @@
 import {
+  Bell,
   BookOpen,
   BookOpenText,
   Bot,
@@ -134,6 +135,15 @@ export function navigationAvailable(path: string): boolean {
 }
 
 export function navigationItemForPath(pathname: string): NavigationItem {
+  if (pathname === "/notifications") {
+    return {
+      path: pathname,
+      title: "通知中心",
+      icon: Bell,
+      description: "查看业务异常与恢复记录。标记已读不会解除异常。",
+      group: "工作台",
+    };
+  }
   const direct = navigationItems.find((item) => item.path === pathname);
   if (direct !== undefined) {
     return direct;

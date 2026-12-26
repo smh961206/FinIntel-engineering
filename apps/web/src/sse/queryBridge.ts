@@ -130,8 +130,8 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
   if (event.topic === "budget.threshold_reached") {
     return [["budget"], queryKeys.snapshot, ["external-services"]];
   }
-  if (event.topic === "notification.created") {
-    return [["notifications"], queryKeys.snapshot];
+  if (event.topic === "notification.created" || event.topic === "notification.updated") {
+    return [queryKeys.notifications, queryKeys.snapshot];
   }
   if (event.topic === "creator.updated") {
     return [

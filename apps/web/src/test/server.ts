@@ -45,6 +45,18 @@ export const handlers = [
   ),
   http.get("*/api/v1/session", () => HttpResponse.json(sessionFixture)),
   http.get("*/api/v1/health", () => HttpResponse.json(healthFixture)),
+  http.get("*/api/v1/notifications/health", () =>
+    HttpResponse.json({
+      status: "ok",
+      active: 0,
+      critical: 0,
+      unread: 0,
+      checked_at: new Date().toISOString(),
+    }),
+  ),
+  http.get("*/api/v1/notifications", () =>
+    HttpResponse.json({ items: [], total: 0, next_cursor: null }),
+  ),
   http.get("*/api/v1/snapshot", () => HttpResponse.json(snapshotFixture)),
   http.get("*/api/v1/fake/credentials", () => HttpResponse.json(credentialPageFixture)),
   http.post("*/api/v1/fake/credentials/:platform", async ({ params, request }) => {

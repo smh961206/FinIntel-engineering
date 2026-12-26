@@ -40,6 +40,7 @@ from finintel.db.models import (
     VersionCitation,
     VersionInput,
 )
+from finintel.pipeline_observation import observe_submission
 from finintel.recording.retirement import session_processing_blocked
 from finintel.runtime.models import EventTopic, TranscriptPayload
 from finintel.runtime.service import TaskDraft, TaskRuntime
@@ -350,7 +351,8 @@ async def scan_real_correction(
             )
     for draft in drafts:
         try:
-            await runtime.create_task(draft)
+            with observe_submission(draft):
+                await runtime.create_task(draft)
         except IntegrityError:
             async with runtime.database.session() as db:
                 if draft.task_id is None or await db.get(Task, draft.task_id) is None:

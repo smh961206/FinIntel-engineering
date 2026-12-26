@@ -4953,6 +4953,10 @@ paths:
       - system
       summary: listNotifications
       parameters:
+      - name: filter
+        in: query
+        required: false
+        schema: {type: string, enum: [all, unread, active, resolved], default: all}
       - name: limit
         in: query
         required: false
@@ -4966,6 +4970,7 @@ paths:
         required: false
         schema:
           type: string
+          maxLength: 128
       responses:
         '200':
           description: Success
@@ -4973,6 +4978,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotificationPage'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /notifications/health:
+    get:
+      operationId: getNotificationHealth
+      tags:
+      - system
+      summary: getNotificationHealth
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationHealth'
         '400':
           $ref: '#/components/responses/HTTP400'
         '401':
@@ -6842,6 +6878,66 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        description: '"notification-revision-<revision>"'
+        schema: {type: string, minLength: 1, maxLength: 128}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /notifications/{id}/unread:
+    post:
+      operationId: unreadNotification
+      tags:
+      - system
+      summary: unreadNotification
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        description: '"notification-revision-<revision>"'
+        schema: {type: string, minLength: 1, maxLength: 128}
       - name: Idempotency-Key
         in: header
         required: true
@@ -11453,34 +11549,58 @@ components:
       required:
       - backup_id
       - confirmation
+    NotificationHealth:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, attention, unknown]
+          description: 最近一次完整巡检缺失或超过 90 秒时为 unknown，保留已知计数。
+        checked_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        active: {type: integer, minimum: 0}
+        unread: {type: integer, minimum: 0}
+        critical: {type: integer, minimum: 0}
+      required: [status, checked_at, active, unread, critical]
     Notification:
       type: object
       additionalProperties: false
       properties:
-        id:
-          type: string
-          format: uuid
-        severity:
-          type: string
-        title:
-          type: string
-        body:
-          type: string
+        id: {type: string, format: uuid}
+        severity: {type: string, enum: [warning, critical, info]}
+        title: {type: string}
+        body: {type: string}
+        reason: {type: string}
+        target: {type: string, enum: [auth, monitors, live, task, billing, system]}
+        object_id:
+          anyOf:
+          - {type: string, format: uuid}
+          - {type: 'null'}
+        platform:
+          anyOf:
+          - {type: string, enum: [bilibili, douyin]}
+          - {type: 'null'}
+        created_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        occurrences: {type: integer, minimum: 1}
+        resolved_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        resolution:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
         read_at:
           anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        created_at:
-          type: string
-          format: date-time
-      required:
-      - id
-      - severity
-      - title
-      - body
-      - read_at
-      - created_at
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        revision: {type: integer, minimum: 1}
+      required: [id, severity, title, body, reason, target, object_id, platform, created_at,
+        last_seen_at, occurrences, resolved_at, resolution, read_at, revision]
     Setting:
       type: object
       additionalProperties: false
@@ -11977,6 +12097,7 @@ components:
       type: object
       additionalProperties: false
       properties:
+        total: {type: integer, minimum: 0}
         items:
           type: array
           items:
@@ -11988,6 +12109,7 @@ components:
       required:
       - items
       - next_cursor
+      - total
     VerificationPage:
       type: object
       additionalProperties: false

@@ -385,6 +385,14 @@ class Notification(Base):
             text("created_at DESC"),
             postgresql_where=text("read_at IS NULL"),
         ),
+        Index(
+            "uq_notifications_active",
+            "incident_key",
+            unique=True,
+            postgresql_where=text("resolved_at IS NULL AND incident_key IS NOT NULL"),
+        ),
+        Index("ix_notifications_changed", "changed_at", "id"),
+        CheckConstraint("revision > 0 AND occurrences > 0", name="ck_notifications_counts"),
     )
 
     id: Mapped[uuid.UUID] = uuid_primary_key()
@@ -395,6 +403,41 @@ class Notification(Base):
     object_id: Mapped[uuid.UUID | None] = mapped_column(UUIDType)
     read_at: Mapped[datetime | None] = optional_datetime()
     created_at: Mapped[datetime] = created_at_column()
+    incident_key: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text, server_default="LEGACY")
+    target: Mapped[str] = mapped_column(Text, server_default="system")
+    platform: Mapped[str | None] = mapped_column(Text)
+    occurrences: Mapped[int] = mapped_column(BigInteger, server_default="1")
+    revision: Mapped[int] = mapped_column(BigInteger, server_default="1")
+    last_seen_at: Mapped[datetime] = created_at_column()
+    changed_at: Mapped[datetime] = created_at_column()
+    resolved_at: Mapped[datetime | None] = optional_datetime()
+    resolution: Mapped[str | None] = mapped_column(Text)
+
+
+class NotificationEvidence(Base):
+    """同一次异常内的证据去重。仅保存摘要，不存来源内容。"""
+
+    __tablename__ = "notification_evidence"
+
+    notification_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("finintel.notifications.id"), primary_key=True
+    )
+    evidence_digest: Mapped[str] = mapped_column(CHAR(64), primary_key=True)
+
+
+class NoticeObservation(Base):
+    """采集与处理服务提交的脱敏业务观察，按来源键更新。"""
+
+    __tablename__ = "notice_observations"
+    __table_args__ = (
+        Index("ix_notice_observations_time", "observed_at"),
+        CheckConstraint("jsonb_typeof(data) = 'object'", name="ck_notice_observations_object"),
+    )
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    data: Mapped[JsonObject] = mapped_column(JSONB)
+    observed_at: Mapped[datetime] = required_datetime()
 
 
 class Setting(Base):
@@ -616,7 +659,9 @@ __all__ = [
     "EventCursor",
     "ExportRun",
     "Message",
+    "NoticeObservation",
     "Notification",
+    "NotificationEvidence",
     "Outbox",
     "Report",
     "ResearchRun",

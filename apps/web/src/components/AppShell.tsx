@@ -3,10 +3,10 @@ import { Skeleton } from "./ui/skeleton";
 import { PageLoading } from "./Loading";
 import { ServiceDetails } from "./ServiceDetails";
 import { RealtimeStatus } from "./RealtimeStatus";
+import { NotificationStatus } from "./NotificationStatus";
 import { queryOptions, useIsMutating, useQueries, useQuery } from "@tanstack/react-query";
 import {
   TriangleAlert,
-  Bell,
   ListChecks,
   WalletCards,
   ChevronLeft,
@@ -818,11 +818,16 @@ function StatusBar({
         : healthState === "pending"
           ? "检查服务中"
           : "服务降级";
-  const serviceReady = healthState === "ok";
+  // 短时刷新失败仍保留已打开的身份交接，不能由状态栏替用户中止验证。
+  const serviceReady = health?.status === "ok";
 
   return (
     <footer className="flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-xs text-secondary sm:gap-4 sm:px-4">
-      <ServiceDetails pending={healthState === "pending"} label={serviceLabel} health={health} />
+      <ServiceDetails
+        pending={healthState === "pending"}
+        label={serviceLabel}
+        health={healthState === "error" ? undefined : health}
+      />
       <RealtimeStatus status={sse.status} lastEventAt={sse.lastEventAt} />
       <div className="hidden min-w-0 items-center gap-4 border-l border-border pl-4 sm:flex">
         <Link
@@ -1049,13 +1054,13 @@ function ShellContent() {
   }, []);
 
   const healthState: HealthState =
-    healthQuery.data === undefined
-      ? healthQuery.isError
-        ? "error"
-        : "pending"
-      : healthQuery.data.status === "ok"
-        ? "ok"
-        : "degraded";
+    healthQuery.isError || healthQuery.fetchStatus === "paused"
+      ? "error"
+      : healthQuery.data === undefined
+        ? "pending"
+        : healthQuery.data.status === "ok"
+          ? "ok"
+          : "degraded";
   const fakeMode =
     healthQuery.data !== undefined &&
     healthQuery.data.status === "ok" &&
@@ -1077,7 +1082,7 @@ function ShellContent() {
       <header className="flex min-w-0 items-stretch border-b border-border bg-surface">
         <div
           className={cn(
-            "flex shrink-0 items-center gap-2 bg-surface px-2 sm:px-3 md:border-r md:border-border md:bg-sidebar",
+            "flex shrink-0 items-center gap-1 bg-surface px-1 min-[420px]:gap-2 min-[420px]:px-2 sm:px-3 md:border-r md:border-border md:bg-sidebar",
             sidebarCollapsed ? "md:w-14 md:justify-center md:px-0" : "md:w-[220px]",
           )}
         >
@@ -1094,7 +1099,7 @@ function ShellContent() {
           </Button>
           <button
             type="button"
-            className="flex min-w-0 shrink-0 items-center gap-2.5"
+            className="hidden min-w-0 shrink-0 items-center gap-2.5 min-[360px]:flex"
             onClick={() => {
               void navigate("/");
             }}
@@ -1113,15 +1118,16 @@ function ShellContent() {
           </button>
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center gap-2 px-3 xl:gap-2.5 xl:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-1 pr-1 min-[420px]:gap-2 min-[420px]:px-3 xl:gap-2.5 xl:px-4">
           <button
             type="button"
             data-testid="global-search-trigger"
+            aria-label="搜索或跳转"
             onClick={() => setCommandOpen(true)}
-            className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-[6px] border border-transparent bg-surface-muted px-3 text-left text-xs text-muted transition-colors hover:border-border hover:bg-surface sm:max-w-[280px] xl:max-w-[360px]"
+            className="flex h-9 min-w-8 flex-1 items-center justify-center gap-2 rounded-[6px] border border-transparent bg-surface-muted px-1 text-left text-xs text-muted transition-colors hover:border-border hover:bg-surface min-[420px]:justify-start min-[420px]:px-3 sm:max-w-[280px] xl:max-w-[360px]"
           >
             <Search aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">搜索或跳转</span>
+            <span className="hidden truncate min-[420px]:inline">搜索或跳转</span>
             <kbd className="ml-auto hidden h-5 items-center gap-0.5 rounded-[4px] border border-border bg-surface px-1.5 font-sans text-[10px] leading-none text-muted sm:inline-flex">
               <Command aria-hidden="true" className="size-3" />K
             </kbd>
@@ -1140,18 +1146,8 @@ function ShellContent() {
             </span>
           </button>
 
-          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="iconCompact"
-              className="hidden text-muted md:inline-flex"
-              aria-label="通知，尚未接入"
-              title="通知中心尚未接入"
-              disabled
-            >
-              <Bell aria-hidden="true" />
-            </Button>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5 min-[420px]:gap-1 sm:gap-1.5">
+            {session?.authenticated && <NotificationStatus />}
             <ThemeControls />
             <span aria-hidden="true" className="mx-0.5 hidden h-5 w-px bg-border sm:block" />
             <Button

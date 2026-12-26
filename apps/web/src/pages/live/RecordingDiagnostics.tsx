@@ -207,9 +207,11 @@ function DiagnosticCard({
 export function RecordingDiagnostics({
   session: s,
   gapPending,
+  defaultOpen = false,
 }: {
   session: Session;
   gapPending: boolean;
+  defaultOpen?: boolean;
 }) {
   const [manual, setManual] = useState<string | null>(null);
   const active = recordingDiagnosticsActive(s, gapPending);
@@ -262,6 +264,7 @@ export function RecordingDiagnostics({
   return (
     <>
       <Dialog
+        defaultOpen={defaultOpen}
         onOpenChange={(open) => {
           if (open && error) {
             rememberRecordingError(s.id, errorKey);
