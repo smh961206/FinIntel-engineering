@@ -2,8 +2,8 @@ version: '2.62'
 platform_reads_307:
   date: '2026-12-26'
   scope: M1-01、M1-02，ADR-307。覆盖主动与自动身份复核、直播探测、后台资料争用和监控提示。对应 AT-031、AT-054、AT-056 的相关分支。
-  status: mock_only
-  review: 用户要求全局处理共性。离线修复已完成，未部署，未将已有任务的实际验收状态改为通过。
+  status: deployed_pending_live_acceptance
+  review: 用户批准 ADR-307，逐次通过录制保护后定向部署授权出口、Collector 和 API。仅观察系统自身复核。代码为 8a17c72d，保留原任务的实播验收门槛。
   evidence:
     - 对照只读挂载和脱敏日志。Collector 运行 recovery-302，授权出口运行 recovery-295。北京时间 19:29:52、19:30:18、19:30:55 B 站连续三轮 NO_RESPONSE。19:32:57 两平台已取得新的 OFFLINE，连续失败均为 0。抖音身份 19:31:08、19:33:14 仍未知，19:37:28 自动复核有效。均为旧版运行证据，未触发手动重检。
     - 旧版的抖音身份补读与 B 站播放接口等待分别短于、等于浏览器代理期限。原日志记录抖音未发身份请求、补读和响应待处理，B 站未区分主备失败阶段。同期宿主负载高，缺少完整分段耗时，无法唯一归因。
@@ -18,8 +18,13 @@ platform_reads_307:
     - PYTEST_ADDOPTS='-k "test_collector_credentials or test_bili_monitor or test_stale_monitor_does_not_stop_still_arriving_media or test_transient_offline_drains_still_arriving_media"' bash scripts/test_m1_pipeline.sh --live-recovery，临时 PG17 两组 11 项和 9 项通过，另有 133 项未选，退出 0。
     - backend/.venv/bin/python -m pytest -q scripts/test_live_recovery_check.py 共 11 项通过。所改 17 个 Python 文件 Ruff 检查、格式检查与 mypy 均退出 0。
     - 以 e77fb83e 和本项差异建立独立快照，未纳入在途的其他授权、播放或阅读改动。复跑上述 464 项与门禁 11 项均通过，不与首轮重复计数。scripts/validate_final_design.py 退出 0，校验任务依赖、验收映射和 ADR 索引。
-  protection: 多次只读检查 finintel-demo，在浏览器测试和临时库测试前均无受保护对象，未用申明辉豁免。未操作真实平台、真实凭证、媒体、付费调用或生产数据。
-  next: 审核后逐次检查录制保护并定向更新授权出口、Collector 和 API。核对自然授权复核与直播探测的恢复、耗时及连续失败次数，保留自然开播及长时间负载验收。无迁移，回退按相同门禁恢复原服务版本。
+    - 按实际发布源码分别运行授权出口 101 项、Collector 250 项、API 1 项，均通过，与前述测试有重叠。三个目标镜像断网导入、运行配置和回退配置核对通过。
+  deployment:
+    - 本地发布目录 data/releases/platform-307-8a17c72d-20261226。用 backend/.venv/bin/python -B 依次运行目录中 release.py 的 pack、prepare、deploy，退出 0。授权出口以 recovery-295 为基线，Collector 和 API 沿用 performance-305 的各自基线，分别仅替换 3、7、1 个只读源码文件。
+    - 北京时间 19:51:47 至 19:53:36 在 finintel-demo 按服务执行 compose up -d --no-deps --no-build --pull never --wait。授权出口 cf9da49bc19a、Collector 1265c32bebe8、API ec1b61f1d07c 分别核对 278、289、290 份挂载源码。镜像未变，九服务健康，部署前后其余六个实例一致。健康接口正常，未登录请求直播、任务、提示词均返回 401。后续独立 Web 更新不在此次发布范围。
+    - 新 Collector 启动后，B 站 19:52:46、抖音 19:53:15 的登录复核均为 VALID。抖音 19:53:11 记录 no_request 和 page_fetch，随后核验成功。未手动触发重检或请求平台。19:54:41 及 19:55:10 至 19:55:37 的四次追加抽样中，两平台已启用的监控均有新的 OFFLINE，最近成功时间持续前进，连续失败均为 0。
+  protection: 浏览器与临时库测试前均无受保护对象，未使用豁免。部署逐服务前后执行只读录制保护，各次均无其他博主的受保护对象，切换前运行任务、费用预留和扫码均为 0。19:51:57、19:51:58 仅豁免申明辉的 B 站 8877477 和抖音 15600057606 的直播监控，19:52:03 仅豁免其抖音监控。没有豁免直播会话、录制运行或租约。19:55:37 复查无受保护对象，未使用豁免。
+  next: 继续观察长期高负载下的自动复核、主备探测及下一次自然开播和录制衔接。短时未开播抽样不能代替实播验收。无数据库或凭证迁移。回退时复查录制保护和各服务当前版本，按服务恢复发布前挂载，保留后续独立变更。
 macos_browser_preflight_20261226:
   scope: 本机开发测试环境，覆盖 M1-09 通知、M1-04 直播等 Web 浏览器脚本和 M1-01 本地身份合成用例。不改变产品功能或任务验收状态。
   change: Codex 在 macOS 首次运行本机浏览器测试时申请授权。受限时 Web 脚本和批量入口提前退出，后端用例在创建本地服务前报告未执行。保留 Chrome 自身沙箱。
