@@ -444,7 +444,7 @@ tasks:
 - id: M1-04
   coverage_clock_301: ADR-301，处理进度以核验后的音轨尾差判定缺口，保留真实时长和比例。
   reading_299: ADR-299，历史主题和总结共用阅读文案，保留原始证据，统一搜索、复制和任务预览。
-  reading_and_handoff: ADR-297，直播三视图共用搜索与滚动，按真实引用定位，整场状态统一。M1-07 新自动总结按请求建任务，M1-03 文字任务终态定向接续。
+  reading_and_handoff: ADR-297，直播三视图共用搜索与复制，时间轴和逐字稿可定位录像，整场状态统一。M1-07 新自动总结按请求建任务，M1-03 文字任务终态定向接续。
   task_followup: 直播详情承接分阶段预览、确认与结果回查，支持语义分段与主题重建，复用自动补偿和版本保护。见 docs/development/M1-08.md。
   creator_live_ai: ADR-179 取代 ADR-173 的阶段开关与额度设置。按同场已登记输入协调语义分段和关场收尾。
   next_live_text: ADR-169，下一场语义分段跟随授权，在播滚动更新，下播等待最终音频派发及 ASR 终态后补尾窗。
@@ -455,7 +455,7 @@ tasks:
   depends_on:
   - M1-03
   - M0-05
-  post_live_presentation: ADR-156、ADR-297，录制诊断内查看覆盖率，直播详情总结页签阅读、搜索与复制，按可用引用定位。
+  post_live_presentation: ADR-156、ADR-297，AI 处理进度展示已登记媒体覆盖率，直播详情总结页签支持阅读、搜索与复制，隐藏引用时间和定位按钮。
   deliverable: PT-003、版本操作、回看、逐字稿、SSE联动、下播覆盖率及总结展示基础
   prompt_integration: PT-003 增量时间轴、PT-026 语义排版、PT-027 部分报告，PT-010 整场交付归 M1-07。
   acceptance:
@@ -517,7 +517,7 @@ tasks:
   service_gate: M1-06 直播场景的发布配置、凭据、模型路由、准入和计费必须在本任务内验收，不等待管理中心其他功能。
   approval: offline
   offline_depends_on: [M0-06, POC-04]
-  deliverable: 尾片收齐、覆盖快照、逐字稿标准报告、场次索引、总结页签与引用回放、迟到修订；仅完整主题输入允许本地重建（ADR-288）。
+  deliverable: 尾片收齐、覆盖快照、逐字稿标准报告、场次索引、总结页签与引用留存、迟到修订；仅完整主题输入允许本地重建（ADR-288）。
   prompt_integration: 新总结按 ADR-261 使用 PT-010，登记管理中心场景与费用，冻结模板、模型和输入版本，校验输出并评测；PT-004 保留历史重放。
   acceptance: [AT-005, UI-038]
   acceptance_checks:

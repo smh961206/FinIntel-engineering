@@ -371,49 +371,57 @@ it("博主续页失败保留当前页，可重试并从第二页发起新搜索"
   expect(window.location.pathname).toBe("/glossary");
 });
 
-it("保存草稿后可丢弃，已丢弃列表只读查看词条", async () => {
-  const user = userEvent.setup();
-  const published: Glossary = {
-    id: "00000000-0000-4000-8000-000000000091",
+function renderGlossaryDrafts(count: number, published: boolean) {
+  const active: Glossary = {
+    id: published ? "00000000-0000-4000-8000-000000000091" : null,
     creator_id: null,
     base_version_id: null,
-    revision: 1,
-    state: "published",
-    created_at: "2026-12-21T00:00:00Z",
-    published_at: "2026-12-21T00:00:00Z",
+    revision: published ? 1 : 0,
+    state: published ? "published" : "seed",
+    created_at: published ? "2026-12-21T00:00:00Z" : null,
+    published_at: published ? "2026-12-21T00:00:00Z" : null,
     call_counts: { 融资融券: 17 },
     terms: [{ term: "融资融券", cues: ["两融"], approved_aliases: ["融资容券"] }],
   };
-  let draft: Glossary | null = {
-    ...published,
-    id: "00000000-0000-4000-8000-000000000092",
-    base_version_id: published.id,
-    revision: 2,
-    state: "draft",
-    published_at: null,
-    terms: [
-      { term: "融资融券", cues: ["两融"], approved_aliases: ["融资容券"] },
-      { term: "费半指数", cues: ["半导体"], approved_aliases: ["费班指数"] },
-    ],
-  };
+  const drafts = Array.from({ length: count }, (_, index): Glossary => {
+    const revision = count + 1 - index;
+    return {
+      ...active,
+      id: `00000000-0000-4000-8000-${String(90 + revision).padStart(12, "0")}`,
+      base_version_id: active.id,
+      revision,
+      state: "draft",
+      published_at: null,
+      terms: [
+        ...active.terms,
+        { term: "费半指数", cues: ["半导体"], approved_aliases: ["费班指数"] },
+      ],
+    };
+  });
+  const versions = published ? [...drafts, active] : drafts;
   server.use(
-    http.get("*/api/v1/glossary", () => HttpResponse.json(published)),
-    http.get("*/api/v1/glossary/versions", () =>
-      HttpResponse.json({ items: draft ? [draft, published] : [published] }),
-    ),
+    http.get("*/api/v1/glossary", () => HttpResponse.json(active)),
+    http.get("*/api/v1/glossary/versions", () => HttpResponse.json({ items: versions })),
     http.get("*/api/v1/glossary/versions/:id", ({ params }) =>
-      HttpResponse.json(params.id === draft?.id ? draft : published),
+      HttpResponse.json(versions.find((item) => item.id === params.id)),
     ),
     http.post("*/api/v1/glossary/versions/:id/discard", ({ request, params }) => {
-      expect(request.headers.get("If-Match")).toBe(`"glossary-${draft?.id}-2-draft"`);
-      expect(params.id).toBe(draft?.id);
-      if (!draft) return new HttpResponse(null, { status: 409 });
-      draft = { ...draft, state: "discarded" };
+      const draft = drafts.find((item) => item.id === params.id);
+      if (draft?.state !== "draft") return new HttpResponse(null, { status: 409 });
+      expect(request.headers.get("If-Match")).toBe(
+        `"glossary-${draft.id}-${draft.revision}-draft"`,
+      );
+      draft.state = "discarded";
       return HttpResponse.json({ ok: true });
     }),
   );
   window.history.replaceState({}, "", "/glossary");
   render(<App />);
+}
+
+it("保存草稿后可丢弃，已丢弃列表只读查看词条", async () => {
+  const user = userEvent.setup();
+  renderGlossaryDrafts(1, true);
   await screen.findByText("融资融券");
   await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   const history = screen.getByRole("dialog", { name: "版本历史" });
@@ -432,3 +440,49 @@ it("保存草稿后可丢弃，已丢弃列表只读查看词条", async () => {
   await user.click(within(sheet).getByText("已丢弃 V2"));
   expect(await within(sheet).findByText("费半指数")).toBeVisible();
 });
+
+it.each([
+  [true, "当前发布版", "已发布 V1"],
+  [false, "初始词库", "初始词库"],
+] as const)(
+  "连续丢弃保留词库抽屉和阅读位置，仅丢弃选中草稿时切回对应版本（已有发布版 %s）",
+  async (published, fallback, label) => {
+    const user = userEvent.setup();
+    renderGlossaryDrafts(13, published);
+    await user.click(await screen.findByRole("button", { name: /打开版本历史/ }));
+    await user.click(await screen.findByRole("button", { name: "下一页" }));
+    await user.click(await screen.findByRole("button", { name: "草稿 V3" }));
+    await user.click(await screen.findByRole("button", { name: "打开版本历史，当前为草稿 V3" }));
+    const sheet = await screen.findByRole("dialog", { name: "版本历史" });
+    const history = within(sheet);
+    const body = sheet.querySelector('[data-dialog-section="body"]');
+    if (!body) throw new Error("缺少版本历史滚动区");
+    body.scrollTop = 45;
+    for (const revision of [4, 3]) {
+      await user.click(history.getByRole("button", { name: `丢弃 V${revision} 草稿` }));
+      const confirmation = screen.getByRole("dialog", { name: `丢弃草稿 V${revision}？` });
+      expect(confirmation).toHaveTextContent(
+        revision === 3 ? `丢弃后将切回${fallback}。` : "丢弃后仍保留当前查看的版本。",
+      );
+      await user.click(within(confirmation).getByRole("button", { name: "确认丢弃" }));
+      await waitFor(() => expect(confirmation).not.toBeInTheDocument());
+      expect(sheet).toBeVisible();
+      expect(history.getByRole("status")).toHaveTextContent(`已丢弃草稿 V${revision}`);
+      await waitFor(() =>
+        expect(history.queryByRole("button", { name: `草稿 V${revision}` })).toBeNull(),
+      );
+      expect(history.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 2 / 2 页");
+      expect(history.getByRole("button", { name: `草稿 V${revision - 1}` })).toHaveFocus();
+      if (revision === 4)
+        expect(history.getByRole("button", { name: "草稿 V3" })).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+      expect(body).toBeInTheDocument();
+      expect(body.scrollTop).toBe(45);
+    }
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: `打开版本历史，当前为${label}` })).toBeVisible();
+    expect(screen.queryByText("费半指数")).not.toBeInTheDocument();
+  },
+);

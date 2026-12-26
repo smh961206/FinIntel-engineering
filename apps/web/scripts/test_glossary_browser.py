@@ -122,10 +122,7 @@ def check_scope(page) -> None:
     assert directory.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     search.fill("")
-    if (
-        toggle.is_visible()
-        and not directory.get_by_role("button", name="全局词库").is_visible()
-    ):
+    if toggle.is_visible() and not directory.get_by_role("button", name="全局词库").is_visible():
         toggle.click()
     directory.get_by_role("button", name="全局词库").click()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
@@ -182,11 +179,14 @@ def verify(browser, width: int, height: int) -> None:
         "/api/v1/live-sessions": {"items": [], "total_count": 0, "next_cursor": None},
         "/api/v1/tasks": {"items": [], "total_count": 0, "next_cursor": None},
         "/api/v1/glossary": published,
-        "/api/v1/glossary/versions": {"items": [draft_info, published_info]},
         "/api/v1/live-monitors": {"items": []},
         **CONFIG_STATUS_API,
     }
-    discarded = {"value": False}
+    newer_id = "00000000-0000-4000-8000-000000000093"
+    drafts = {
+        newer_id: {**draft_info, "id": newer_id, "revision": 3},
+        draft_id: draft_info.copy(),
+    }
     errors = []
 
     def intercept(route):
@@ -198,9 +198,7 @@ def verify(browser, width: int, height: int) -> None:
             return
         if path == "/glossary":
             route.fulfill(path=bundle / "index.html")
-        elif path.startswith("/assets/") and (
-            bundle / path[1:]
-        ).resolve().is_relative_to(bundle):
+        elif path.startswith("/assets/") and (bundle / path[1:]).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
         elif path == "/api/v1/creators" and query.get("q", [""])[0] in ("", "海风"):
             route.fulfill(json={**api[path], "items": [creator], "total_count": 1})
@@ -214,23 +212,21 @@ def verify(browser, width: int, height: int) -> None:
             )
         elif path == f"/api/v1/glossary/versions/{published_id}":
             route.fulfill(json=published)
-        elif path == f"/api/v1/glossary/versions/{draft_id}":
-            route.fulfill(
-                json={**draft, "state": "discarded"} if discarded["value"] else draft
-            )
-        elif (
-            path == f"/api/v1/glossary/versions/{draft_id}/discard"
-            and route.request.method == "POST"
-        ):
-            discarded["value"] = True
-            route.fulfill(json={"ok": True})
         elif path == "/api/v1/glossary/versions":
-            items = (
-                [{**draft_info, "state": "discarded"}, published_info]
-                if discarded["value"]
-                else [draft_info, published_info]
-            )
-            route.fulfill(json={"items": items})
+            route.fulfill(json={"items": [*drafts.values(), published_info]})
+        elif path.startswith("/api/v1/glossary/versions/"):
+            resource = path.removeprefix("/api/v1/glossary/versions/")
+            key, _, action = resource.partition("/")
+            info = drafts[key]
+            if action == "discard":
+                assert route.request.method == "POST"
+                assert info["state"] == "draft"
+                info["state"] = "discarded"
+                route.fulfill(json={"ok": True})
+            else:
+                assert not action
+                assert route.request.method == "GET"
+                route.fulfill(json={**draft, **info})
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
@@ -264,13 +260,24 @@ def verify(browser, width: int, height: int) -> None:
     expect(version).to_be_visible()
     expect(version).to_have_attribute("aria-pressed", "true")
     expect(history.get_by_role("list", name="版本历史")).to_be_visible()
-    history.get_by_role("button", name="丢弃 V2 草稿").click()
-    confirm = page.get_by_role("dialog", name="丢弃草稿 V2？")
-    expect(confirm).to_be_visible()
-    check_dialog_title(confirm, "丢弃草稿 V2？")
-    confirm.get_by_role("button", name="确认丢弃").click()
-    expect(confirm).to_have_count(0)
-    expect(history.get_by_role("button", name="草稿 V2")).to_have_count(0)
+    selected = history.get_by_role("button", name="草稿 V2")
+    selected.click()
+    page.get_by_role("button", name="打开版本历史，当前为草稿 V2").click()
+    for revision in (3, 2):
+        expect(selected).to_have_attribute("aria-pressed", "true")
+        history.get_by_role("button", name=f"丢弃 V{revision} 草稿").click()
+        title = f"丢弃草稿 V{revision}？"
+        confirm = page.get_by_role("dialog", name=title)
+        expect(confirm).to_be_visible()
+        check_dialog_title(confirm, title)
+        message = "切回当前发布版" if revision == 2 else "保留当前查看的版本"
+        expect(confirm).to_contain_text(message)
+        confirm.get_by_role("button", name="确认丢弃").click()
+        expect(confirm).to_have_count(0)
+        expect(history.get_by_role("status")).to_have_text(f"已丢弃草稿 V{revision}")
+        expect(history.get_by_role("button", name=f"草稿 V{revision}")).to_have_count(0)
+        expect(selected if revision == 3 else version).to_be_focused()
+    expect(version).to_have_attribute("aria-pressed", "true")
     history.get_by_role("button", name="已丢弃").click()
     discarded_row = history.get_by_text("已丢弃 V2")
     expect(discarded_row).to_be_visible()
@@ -310,9 +317,7 @@ def verify(browser, width: int, height: int) -> None:
     expect(dialog).to_be_visible()
     check_dialog_title(dialog, "新增词条")
     body = dialog.locator('[data-dialog-section="body"]')
-    assert dialog.evaluate(
-        "el => el.offsetHeight < parseFloat(getComputedStyle(el).maxHeight)"
-    )
+    assert dialog.evaluate("el => el.offsetHeight < parseFloat(getComputedStyle(el).maxHeight)")
     assert dialog.evaluate("el => el.offsetWidth") == min(width - 24, 480)
     header = dialog.locator('[data-dialog-section="header"]')
     expect(header).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
@@ -340,7 +345,8 @@ def verify(browser, width: int, height: int) -> None:
     }""")
     assert geometry["scrollTop"] > 0, geometry
     assert geometry["before"] == geometry["after"], geometry
-    assert geometry["top"] >= 0 and geometry["bottom"] <= geometry["viewport"], geometry
+    assert geometry["top"] >= 0, geometry
+    assert geometry["bottom"] <= geometry["viewport"], geometry
     assert geometry["overflow"] == "hidden", geometry
     first = dialog.get_by_role("textbox", name="标准词")
     first.evaluate("""el => {
@@ -352,9 +358,7 @@ def verify(browser, width: int, height: int) -> None:
     page.set_viewport_size({"width": width, "height": height})
     expect(header).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
     assert dialog.evaluate("el => el.offsetHeight") == natural_height
-    assert body.evaluate(
-        "el => el.scrollTop === 0 && el.scrollHeight === el.clientHeight"
-    )
+    assert body.evaluate("el => el.scrollTop === 0 && el.scrollHeight === el.clientHeight")
     first.fill("测试词")
     dialog.get_by_role("textbox", name="关联词、简称").fill("关联")
     dialog.get_by_role("textbox", name="核准错词").fill("测式词")
@@ -391,9 +395,7 @@ def verify(browser, width: int, height: int) -> None:
 
 if __name__ == "__main__":
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            channel="chrome", chromium_sandbox=True, headless=True
-        )
+        browser = pw.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
         try:
             for width, height in [(1440, 900), (768, 1024), (390, 844), (320, 640)]:
                 verify(browser, width, height)

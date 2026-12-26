@@ -1,21 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { ProblemError } from "../api/client";
 import { discardPromptDraft, type PromptTemplate, type PromptVersion } from "../api/prompts";
-import { Button } from "../components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "../components/ui/dialog";
-import { cn, newIdempotencyKey } from "../lib/utils";
+import { DraftDiscardAction, DraftDiscardConfirmation } from "../components/DraftDiscard";
+import { Dialog, DialogTrigger } from "../components/ui/dialog";
+import { discardEffect } from "../lib/useHistoryDiscard";
+import { newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { historyKey } from "./usePromptVersions";
 
@@ -26,14 +16,15 @@ export function DiscardDraftButton({
   draft,
   editing,
   onDiscarded,
-  inHistory = false,
+  historySelection,
 }: {
   template: PromptTemplate;
   draft: PromptVersion;
   editing: boolean;
-  onDiscarded: () => void;
-  inHistory?: boolean;
+  onDiscarded: (draft: PromptVersion) => void;
+  historySelection?: string;
 }) {
+  const inHistory = historySelection !== undefined;
   const client = useQueryClient();
   const { csrfToken } = useSession();
   const [request, setRequest] = useState<DiscardRequest | null>(null);
@@ -49,9 +40,9 @@ export function DiscardDraftButton({
   const discard = useMutation({
     mutationFn: ({ draft, publishedId, key }: DiscardRequest) =>
       discardPromptDraft(draft, { expected_published_version_id: publishedId }, csrfToken, key),
-    onSuccess: async () => {
+    onSuccess: async (_, { draft }) => {
       setRequest(null);
-      onDiscarded();
+      onDiscarded(draft);
       await refresh();
     },
     onError: async (error) => {
@@ -79,57 +70,31 @@ export function DiscardDraftButton({
       }}
     >
       <DialogTrigger asChild>
-        <Button
-          type="button"
-          size="compact"
-          variant="ghost"
-          className={cn(
-            "gap-1 px-2 text-danger hover:bg-danger/10 hover:text-danger [&_svg]:size-3.5",
-            inHistory ? "mt-1" : "border-danger/25",
-          )}
+        <DraftDiscardAction
+          inHistory={inHistory}
+          revision={draft.revision}
           disabled={!!reason || discard.isPending}
-          aria-label={inHistory ? `丢弃 V${draft.revision} 草稿` : "丢弃草稿"}
-          title={reason ?? `丢弃草稿 V${draft.revision}`}
-        >
-          <Trash2 aria-hidden /> {inHistory ? "丢弃" : "丢弃草稿"}
-        </Button>
+          title={reason ?? undefined}
+        />
       </DialogTrigger>
-      <DialogContent variant="confirm">
-        <DialogHeader>
-          <DialogTitle icon={TriangleAlert}>丢弃草稿 V{request?.draft.revision}？</DialogTitle>
-        </DialogHeader>
-        <DialogBody>
-          <DialogDescription>
-            丢弃后将切回当前发布版。草稿和评测记录仍会保留，不能再发布这份草稿。已开始的评测会继续运行。
-          </DialogDescription>
-          <p className="text-sm wrap-anywhere">
-            {template.name} · {request?.draft.change_reason}
-          </p>
-          {discard.isError && (
-            <p role="alert" className="text-sm text-danger">
-              {discard.error.message}
-            </p>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button disabled={discard.isPending}>取消</Button>
-          </DialogClose>
-          <Button
-            variant="danger"
-            loading={discard.isPending}
-            disabled={
-              !request ||
-              editing ||
-              request.publishedId !== publishedId ||
-              request.draft.etag !== draft.etag
-            }
-            onClick={() => request && discard.mutate(request)}
-          >
-            确认丢弃
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+      <DraftDiscardConfirmation
+        revision={request?.draft.revision}
+        pending={discard.isPending}
+        error={discard.error}
+        disabled={
+          !request ||
+          editing ||
+          request.publishedId !== publishedId ||
+          request.draft.etag !== draft.etag
+        }
+        onConfirm={() => request && discard.mutate(request)}
+        effect={discardEffect(!inHistory || historySelection === draft.id)}
+        retention="草稿和评测记录仍会保留，不能再发布这份草稿。已开始的评测会继续运行。"
+      >
+        <p className="text-sm wrap-anywhere">
+          {template.name} · {request?.draft.change_reason}
+        </p>
+      </DraftDiscardConfirmation>
     </Dialog>
   );
 }

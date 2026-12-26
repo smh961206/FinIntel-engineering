@@ -69,6 +69,7 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
         next_cursor: null,
       }),
     ),
+    http.get("*/api/v1/prompts/:id/tests", () => HttpResponse.json({ items: [] })),
     http.get("*/api/v1/prompts/:id/versions", () =>
       HttpResponse.json({
         items: draft ? [draft, baseline] : [baseline],
@@ -539,19 +540,22 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   await waitFor(() => expect(restored?.revision).toBe(3));
 });
 
-function withDraft(key: "PT-025" | "PT-010" = "PT-025") {
+function withDraft(
+  key: "PT-025" | "PT-010" = "PT-025",
+  { draftCount = 1, failFirst = false, publishedFirst = false } = {},
+) {
   const template: PromptTemplate = {
     id: "00000000-0000-4000-8000-000000000025",
     key,
     name: key === "PT-010" ? "下播整场总结" : "逐字稿校对",
     integration: "pilot",
-    revision: 3,
+    revision: 2 + draftCount + Number(publishedFirst),
     published_version_id: "00000000-0000-4000-8000-000000000225",
   };
   const base: PromptVersion = {
     id: template.published_version_id ?? "",
     template_id: template.id,
-    revision: 2,
+    revision: publishedFirst ? template.revision : 2,
     state: "published",
     body: "当前发布指令",
     model_role: "fast",
@@ -564,50 +568,57 @@ function withDraft(key: "PT-025" | "PT-010" = "PT-025") {
     change_reason: null,
     etag: "published",
   };
-  const draft: PromptVersion = {
-    ...base,
-    id: "00000000-0000-4000-8000-000000000325",
-    revision: 3,
-    state: "draft",
-    body: "单独保存的测试草稿",
-    change_reason: "测试",
-    etag: "draft",
-  };
-  let discarded = false;
+  const drafts = Array.from({ length: draftCount }, (_, index): PromptVersion => {
+    const revision = 2 + draftCount - index;
+    return {
+      ...base,
+      id: `00000000-0000-4000-8000-${String(revision).padStart(10, "0")}25`,
+      revision,
+      state: "draft",
+      body: `单独保存的测试草稿 V${revision}`,
+      change_reason: "测试",
+      etag: `draft-${revision}`,
+    };
+  });
+  const [latest] = drafts;
+  if (!latest) throw new Error("测试至少需要一份草稿");
+  const versions = publishedFirst ? [base, ...drafts] : [...drafts, base];
   const requests: string[] = [];
   server.use(
     http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [template], next_cursor: null })),
     http.get("*/api/v1/prompts/:id/versions", ({ request }) => {
-      const archived = new URL(request.url).searchParams.get("discarded_only");
-      const items = archived
-        ? discarded
-          ? [{ ...draft, state: "discarded" }]
-          : []
-        : discarded
-          ? [base]
-          : [draft, base];
-      return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
+      const query = new URL(request.url).searchParams;
+      const archived = query.get("discarded_only") === "true";
+      const matching = versions.filter((row) => (row.state === "discarded") === archived);
+      const cursor = Number(query.get("cursor") ?? Infinity);
+      const limit = Number(query.get("limit") ?? 50);
+      const rows = matching.filter((row) => row.revision < cursor);
+      const items = rows.slice(0, limit);
+      return HttpResponse.json({
+        items,
+        total_count: matching.length,
+        next_cursor: rows.length > limit ? String(items.at(-1)?.revision) : null,
+      });
     }),
     http.get("*/api/v1/prompt-versions/:id", ({ params }) =>
-      HttpResponse.json(
-        params.id === draft.id ? (discarded ? { ...draft, state: "discarded" } : draft) : base,
-      ),
+      HttpResponse.json(versions.find((row) => row.id === params.id)),
     ),
     http.post("*/api/v1/prompt-versions/:id/discard", async ({ request, params }) => {
-      expect(params.id).toBe(draft.id);
-      expect(request.headers.get("If-Match")).toBe("draft");
+      const draft = drafts.find((row) => row.id === params.id);
+      if (draft?.state !== "draft") return new HttpResponse(null, { status: 409 });
+      expect(request.headers.get("If-Match")).toBe(draft.etag);
       expect(request.headers.get("X-CSRF-Token")).toBeTruthy();
       expect(await request.json()).toEqual({ expected_published_version_id: base.id });
       requests.push(request.headers.get("Idempotency-Key") ?? "");
-      if (requests.length === 1)
+      if (failFirst && requests.length === 1)
         return HttpResponse.json({ detail: "服务暂时不可用" }, { status: 503 });
-      discarded = true;
+      draft.state = "discarded";
       return HttpResponse.json({ ok: true });
     }),
   );
   window.history.replaceState({}, "", "/prompts");
   render(<App />);
-  return { base, draft, requests };
+  return { base, draft: latest, requests };
 }
 
 it("整场总结保留离线输入，历史参考只带入版本，切换评测方式清空授权额度", async () => {
@@ -655,7 +666,7 @@ it("整场总结保留离线输入，历史参考只带入版本，切换评测�
 
 it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等键，成功回到发布版并可只读查看", async () => {
   const user = userEvent.setup();
-  const { base, draft, requests } = withDraft();
+  const { base, draft, requests } = withDraft("PT-025", { failFirst: true });
   const button = (name: string | RegExp) => screen.findByRole("button", { name });
   await user.click(await button(/打开版本历史，当前为已发布 V2/));
   expect(screen.getAllByRole("button", { name: /^丢弃 V/ })).toHaveLength(1);
@@ -694,7 +705,7 @@ it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等�
 
 it("发布版主区没有丢弃操作，历史列表可直接丢弃另一份草稿", async () => {
   const user = userEvent.setup();
-  const { base, requests } = withDraft();
+  const { base, requests } = withDraft("PT-025", { failFirst: true });
   await screen.findByDisplayValue(base.body);
   expect(screen.queryByRole("button", { name: "丢弃草稿" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
@@ -703,10 +714,72 @@ it("发布版主区没有丢弃操作，历史列表可直接丢弃另一份草�
   await user.click(screen.getByRole("button", { name: "确认丢弃" }));
   expect(await screen.findByText("服务暂时不可用")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "确认丢弃" }));
-  expect(await screen.findByText("已丢弃草稿，当前为发布版。")).toBeVisible();
+  const history = within(await screen.findByRole("dialog", { name: "版本历史" }));
+  expect(await history.findByRole("status")).toHaveTextContent("已丢弃草稿 V3");
+  await waitFor(() => expect(history.queryByRole("button", { name: "丢弃 V3 草稿" })).toBeNull());
+  expect(history.getByRole("button", { name: /已发布 V2/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await user.keyboard("{Escape}");
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(base.body);
   expect(requests).toHaveLength(2);
   expect(requests[1]).toBe(requests[0]);
+});
+
+it("第二页连续丢弃保留版本抽屉和滚动位置，仅丢弃选中草稿时回到发布版", async () => {
+  const user = userEvent.setup();
+  const { base, requests } = withDraft("PT-010", { draftCount: 18 });
+  await user.click(await screen.findByRole("button", { name: /打开版本历史/ }));
+  await user.click(await screen.findByRole("button", { name: "下一页" }));
+  await user.click(await screen.findByRole("button", { name: /草稿 V3/ }));
+  await user.click(await screen.findByRole("button", { name: /打开版本历史，当前为草稿 V3/ }));
+  const sheet = await screen.findByRole("dialog", { name: "版本历史" });
+  const history = within(sheet);
+  const body = sheet.querySelector('[data-dialog-section="body"]');
+  if (!body) throw new Error("缺少版本历史滚动区");
+  body.scrollTop = 128;
+
+  for (const [revision, message, selected] of [
+    [4, "丢弃后仍保留当前查看的版本。", /草稿 V3/],
+    [3, "丢弃后将切回当前发布版。", /已发布 V2/],
+  ] as const) {
+    const name = `丢弃 V${revision} 草稿`;
+    await user.click(await history.findByRole("button", { name }));
+    const confirmation = await screen.findByRole("dialog", { name: `丢弃草稿 V${revision}？` });
+    expect(confirmation).toHaveTextContent(message);
+    await user.click(within(confirmation).getByRole("button", { name: "确认丢弃" }));
+    await waitFor(() => expect(confirmation).not.toBeInTheDocument());
+    expect(sheet).toBeVisible();
+    expect(await history.findByRole("status")).toHaveTextContent(`已丢弃草稿 V${revision}`);
+    await waitFor(() => expect(history.queryByRole("button", { name })).toBeNull());
+    expect(history.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 2 / 2 页");
+    const next = history.getByRole("button", { name: selected });
+    expect(next).toHaveAttribute("aria-pressed", "true");
+    expect(next).toHaveFocus();
+    expect(body).toBeInTheDocument();
+    expect(body.scrollTop).toBe(128);
+  }
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).not.toBe(requests[1]);
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("textbox", { name: "模板正文" })).toHaveValue(base.body);
+});
+
+it("丢弃末页唯一草稿后保留抽屉并显示上一页", async () => {
+  const user = userEvent.setup();
+  withDraft("PT-010", { draftCount: 10, publishedFirst: true });
+  await user.click(await screen.findByRole("button", { name: /打开版本历史/ }));
+  const sheet = within(await screen.findByRole("dialog", { name: "版本历史" }));
+  await user.click(await sheet.findByRole("button", { name: "下一页" }));
+  await user.click(await sheet.findByRole("button", { name: "丢弃 V3 草稿" }));
+  await user.click(await screen.findByRole("button", { name: "确认丢弃" }));
+  expect(await sheet.findByRole("button", { name: /已发布 V13/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(sheet.getAllByRole("listitem")).toHaveLength(10);
+  expect(sheet.queryByRole("navigation", { name: "分页" })).toBeNull();
 });
 
 it("旧链接不能打开仅供模拟的问答模板", async () => {

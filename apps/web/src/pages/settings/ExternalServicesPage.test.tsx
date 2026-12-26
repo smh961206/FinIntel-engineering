@@ -434,8 +434,7 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   expect(await screen.findByText("已回滚至 V0")).toBeVisible();
 });
 
-it("保存草稿后可丢弃，已丢弃列表只读查看来源", async () => {
-  const user = userEvent.setup();
+function renderPolicyDrafts({ count = 1, failFirst = false } = {}) {
   const published: ApiSchemas["ExternalServicePolicyVersion"] = {
     revision: 1,
     published_at: "2026-12-21T00:00:00Z",
@@ -452,14 +451,18 @@ it("保存草稿后可丢弃，已丢弃列表只读查看来源", async () => {
       a_share_provider: "hithink",
     },
   };
-  let draft: ApiSchemas["ExternalServicePolicyVersion"] | null = {
-    ...published,
-    revision: 2,
-    state: "draft",
-    published_at: null,
-    base_revision: 1,
-    policy: { ...published.policy, a_share_provider: "tushare" },
-  };
+  const drafts = Array.from(
+    { length: count },
+    (_, index): ApiSchemas["ExternalServicePolicyVersion"] => ({
+      ...published,
+      revision: count + 1 - index,
+      state: "draft",
+      published_at: null,
+      base_revision: 1,
+      policy: { ...published.policy, a_share_provider: "tushare" },
+    }),
+  );
+  const keys: string[] = [];
   server.use(
     http.get("*/api/v1/external-services", () =>
       HttpResponse.json({
@@ -530,23 +533,41 @@ it("保存草稿后可丢弃，已丢弃列表只读查看来源", async () => {
       }),
     ),
     http.get("*/api/v1/external-services/versions", () =>
-      HttpResponse.json({ items: draft ? [draft, published] : [published] }),
+      HttpResponse.json({ items: [...drafts, published] }),
     ),
-    http.post("*/api/v1/external-services/drafts/:revision/discard", ({ params }) => {
-      expect(params.revision).toBe("2");
-      if (!draft) return new HttpResponse(null, { status: 409 });
-      draft = { ...draft, state: "discarded" };
+    http.post("*/api/v1/external-services/drafts/:revision/discard", ({ params, request }) => {
+      const draft = drafts.find((item) => item.revision === Number(params.revision));
+      if (draft?.state !== "draft") return new HttpResponse(null, { status: 409 });
+      keys.push(request.headers.get("Idempotency-Key") ?? "");
+      if (failFirst && keys.length === 1)
+        return HttpResponse.json({ detail: "暂时无法丢弃" }, { status: 503 });
+      draft.state = "discarded";
       return HttpResponse.json({ ok: true });
     }),
   );
   window.history.replaceState({}, "", "/settings/providers");
   render(<App />);
+  return keys;
+}
+
+it("保存草稿后可丢弃，已丢弃列表只读查看来源", async () => {
+  const user = userEvent.setup();
+  const keys = renderPolicyDrafts();
   expect(await screen.findByText("已发布 V1")).toBeVisible();
   await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
   const history = screen.getByRole("dialog", { name: "版本历史" });
   await user.click(await within(history).findByRole("button", { name: "草稿 V2" }));
   expect(await screen.findByRole("button", { name: "打开版本历史，当前为草稿 V2" })).toBeVisible();
   expect(screen.getByRole("radio", { name: "Tushare" })).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "同花顺 Financial-API" }));
+  expect(screen.getByRole("button", { name: "丢弃草稿" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
+  expect(await screen.findByRole("button", { name: "丢弃 V2 草稿" })).toBeDisabled();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("radio", { name: "Tushare" }));
+  await user.click(screen.getByRole("button", { name: "丢弃草稿" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
+  expect(keys).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "丢弃草稿" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认丢弃" }));
   await screen.findByText("已丢弃草稿 V2");
@@ -557,6 +578,53 @@ it("保存草稿后可丢弃，已丢弃列表只读查看来源", async () => {
   await user.click(within(sheet).getByRole("button", { name: "已丢弃" }));
   await user.click(within(sheet).getByText("已丢弃 V2"));
   expect(await within(sheet).findByText("A 股数据源 · Tushare")).toBeVisible();
+});
+
+it("调用策略逐份丢弃保留抽屉、页码和非目标版本，重试复用原确认", async () => {
+  const user = userEvent.setup();
+  const keys = renderPolicyDrafts({ count: 18, failFirst: true });
+  const open = () => screen.findByRole("button", { name: /打开版本历史/ });
+  await user.click(await open());
+  await user.click(await screen.findByRole("button", { name: "下一页" }));
+  await user.click(await screen.findByRole("button", { name: "草稿 V2" }));
+  expect(await open()).toHaveAccessibleName("打开版本历史，当前为草稿 V2");
+  await user.click(await open());
+  const sheet = screen.getByRole("dialog", { name: "版本历史" });
+  const history = within(sheet);
+  const body = sheet.querySelector('[data-dialog-section="body"]');
+  if (!body) throw new Error("缺少调用策略版本历史滚动区");
+  body.scrollTop = 96;
+  for (const [revision, effect, selected] of [
+    [3, "丢弃后仍保留当前查看的版本。", "草稿 V2"],
+    [2, "丢弃后将切回当前发布设置。", "已发布 V1"],
+  ] as const) {
+    const name = `丢弃 V${revision} 草稿`;
+    await user.click(await history.findByRole("button", { name }));
+    const confirmation = screen.getByRole("dialog", { name: `丢弃草稿 V${revision}？` });
+    expect(confirmation).toHaveTextContent(effect);
+    const confirm = within(confirmation).getByRole("button", { name: "确认丢弃" });
+    await user.click(confirm);
+    if (revision === 3) {
+      expect(await within(confirmation).findByText("暂时无法丢弃")).toBeVisible();
+      await user.click(confirm);
+    }
+    await waitFor(() => expect(confirmation).not.toBeInTheDocument());
+    expect(await history.findByRole("status")).toHaveTextContent(`已丢弃草稿 V${revision}`);
+    await waitFor(() => expect(history.queryByRole("button", { name })).toBeNull());
+    expect(history.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 2 / 2 页");
+    const next = history.getByRole("button", { name: selected });
+    expect(next).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(next).toHaveFocus());
+    expect(body).toBeInTheDocument();
+    expect(body.scrollTop).toBe(96);
+  }
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[1]);
+  await user.keyboard("{Escape}");
+  expect(await open()).toHaveAccessibleName("打开版本历史，当前为已发布 V1");
+  expect(screen.getByRole("radio", { name: "同花顺 Financial-API" })).toBeChecked();
 });
 
 it("配置状态页提示缺项，并说明录制仍可使用", async () => {

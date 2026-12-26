@@ -5,15 +5,53 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from urllib.parse import urlsplit
+from typing import cast
+from urllib.parse import parse_qs, urlsplit
 
 from config_status import CONFIG_STATUS_API
-from playwright.sync_api import Browser, Route, expect, sync_playwright
+from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
 TEMPLATE = "00000000-0000-4000-8000-000000000025"
 VERSION = "00000000-0000-4000-8000-000000000125"
 DRAFT = "00000000-0000-4000-8000-000000000225"
+
+
+def check_continuous_discard(page: Page) -> None:
+    page.reload()
+    switch = page.get_by_role("button", name=re.compile("^打开版本历史"))
+    sheet = page.get_by_role("dialog", name="版本历史")
+    switch.click()
+    sheet.get_by_role("button", name="下一页").click()
+    current = sheet.get_by_role("button", name=re.compile("^草稿 V6"))
+    current.click()
+    editor = page.get_by_role("textbox", name="模板正文")
+    expect(editor).to_have_value("合成提示词 V6")
+    switch.click()
+    # 等滑入结束，避免 Playwright 重试点击时在按下前自行把目标行滚到顶部。
+    sheet.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    body = sheet.locator('[data-dialog-section="body"]')
+    for discarded, revision in enumerate((8, 7, 6), 1):
+        expect(current).to_have_attribute("aria-pressed", "true")
+        row = sheet.get_by_role("button", name=f"丢弃 V{revision} 草稿")
+        row.evaluate("el => el.scrollIntoView({block: 'center'})")
+        top = body.evaluate("el => el.scrollTop")
+        assert top > 0
+        row.click()
+        confirm = page.get_by_role("dialog", name=f"丢弃草稿 V{revision}？")
+        message = "丢弃后将切回当前发布版" if revision == 6 else "丢弃后仍保留当前查看的版本"
+        expect(confirm).to_contain_text(message)
+        confirm.get_by_role("button", name="确认丢弃").click()
+        expect(confirm).to_have_count(0)
+        expect(sheet.get_by_role("status")).to_contain_text(f"已丢弃草稿 V{revision}")
+        expect(row).to_have_count(0)
+        expect(sheet.get_by_role("navigation")).to_contain_text("第 2 / 2 页")
+        expect(sheet.get_by_role("listitem")).to_have_count(10 - discarded)
+        after = body.evaluate("el => el.scrollTop")
+        assert abs(top - after) < 1, (revision, top, after)
+    expect(sheet.get_by_role("button", name="已发布 V1")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    expect(switch).to_have_accessible_name("打开版本历史，当前为已发布 V1")
 
 
 def verify(browser: Browser, width: int, height: int) -> None:
@@ -51,8 +89,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "change_reason": None,
         "etag": "fixture-published",
     }
-    draft: dict[str, object] | None = None
-    discarded: dict[str, object] | None = None
+    versions = [original]
     review: dict[str, object] | None = None
     responses = {
         "/api/v1/session": fixtures["sessionFixture"],
@@ -60,7 +97,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "/api/v1/snapshot": fixtures["snapshotFixture"],
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/live-monitors": {"items": []},
-        f"/api/v1/prompt-versions/{VERSION}": original,
     }
     bundle = Path(os.environ.get("PROMPTS_WEB_DIST", WEB / "dist")).resolve()
     context = browser.new_context(
@@ -72,7 +108,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     errors: list[str] = []
 
     def intercept(route: Route) -> None:
-        nonlocal draft, review, discarded
+        nonlocal review
         url = urlsplit(route.request.url)
         if url.netloc != "prompts.invalid":
             route.abort()
@@ -85,7 +121,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         elif url.path == "/api/v1/prompts":
             route.fulfill(
                 json={
-                    "items": [{**template, "revision": 2 if draft else 1}],
+                    "items": [{**template, "revision": versions[0]["revision"]}],
                     "next_cursor": None,
                 }
             )
@@ -103,30 +139,35 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     "change_reason": body["change_reason"],
                     "etag": "fixture-draft",
                 }
+                versions.insert(0, draft)
                 route.fulfill(json=draft)
-            elif "discarded_only=true" in url.query:
-                route.fulfill(
-                    json={
-                        "items": [discarded] if discarded else [],
-                        "next_cursor": None,
-                    }
-                )
             else:
+                query = parse_qs(url.query)
+                archived = query.get("discarded_only") == ["true"]
+                rows = [v for v in versions if (v["state"] == "discarded") == archived]
+                total = len(rows)
+                if "cursor" in query:
+                    before = int(query["cursor"][0])
+                    rows = [v for v in rows if cast(int, v["revision"]) < before]
+                limit = int(query["limit"][0])
                 route.fulfill(
                     json={
-                        "items": [draft, original] if draft else [original],
-                        "next_cursor": None,
+                        "items": rows[:limit],
+                        "total_count": total,
+                        "next_cursor": str(rows[limit - 1]["revision"])
+                        if len(rows) > limit
+                        else None,
                     }
                 )
-        elif url.path == f"/api/v1/prompt-versions/{DRAFT}/discard":
-            assert draft is not None
+        elif url.path.startswith("/api/v1/prompt-versions/") and url.path.endswith("/discard"):
+            draft = next(v for v in versions if v["id"] == url.path.split("/")[-2])
+            assert draft["state"] == "draft"
             assert route.request.headers["if-match"] == draft["etag"]
             assert route.request.post_data_json == {"expected_published_version_id": VERSION}
-            discarded = {**draft, "state": "discarded", "etag": "fixture-discarded"}
-            draft = None
+            draft.update(state="discarded", etag="fixture-discarded")
             route.fulfill(json={"ok": True})
-        elif url.path == f"/api/v1/prompt-versions/{DRAFT}" and discarded:
-            route.fulfill(json=discarded)
+        elif url.path.startswith("/api/v1/prompt-versions/"):
+            route.fulfill(json=next(v for v in versions if v["id"] == url.path.split("/")[-1]))
         elif url.path == f"/api/v1/prompts/{TEMPLATE}/runs":
             route.fulfill(
                 json={
@@ -155,8 +196,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     ]
                 }
             )
-        elif url.path == f"/api/v1/prompt-versions/{DRAFT}" and draft:
-            route.fulfill(json=draft)
         elif url.path == f"/api/v1/prompts/{TEMPLATE}/preview":
             assert route.request.post_data_json["version_id"] == DRAFT
             route.fulfill(
@@ -582,8 +621,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
         discard.click()
     expect(page.get_by_role("dialog", name="丢弃草稿 V2？")).to_be_visible()
     page.get_by_role("button", name="确认丢弃").click()
-    expect(switch).to_have_accessible_name("打开版本历史，当前为已发布 V1")
-    switch.click()
+    if width == 820:
+        expect(page.get_by_role("dialog", name="版本历史")).to_be_visible()
+    else:
+        expect(switch).to_have_accessible_name("打开版本历史，当前为已发布 V1")
+        switch.click()
     expect(page.get_by_role("button", name="草稿 V2")).to_have_count(0)
     page.get_by_role("button", name="已丢弃", exact=True).click()
     page.get_by_text("已丢弃 V2").click()
@@ -591,6 +633,23 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.keyboard.press("Escape")
     page.get_by_role("button", name="提示词正文").click()
     expect(editor).to_have_value(original["body"])
+    if width in (1440, 390):
+        # V2 已丢弃，另有 19 份草稿与已发布 V1，刚好两页。
+        versions[:0] = [
+            {
+                **original,
+                "id": f"00000000-0000-4000-8000-{revision:012d}",
+                "revision": revision,
+                "state": "draft",
+                "body": f"合成提示词 V{revision}",
+                "change_reason": "合成样本，检查跨页丢弃后当前版本和阅读位置保持一致。" * 3,
+                "etag": f"fixture-draft-{revision}",
+            }
+            for revision in range(21, 2, -1)
+        ]
+        check_continuous_discard(page)
+        expect(editor).to_have_value(str(original["body"]))
+        print(f"{width}×{height} 第二页连续丢弃、滚动位置、选中状态与确认提示通过")
     switch.click()
     page.get_by_role("button", name="已发布 V1").click()
     editor.fill("未保存文本")
@@ -605,7 +664,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
     assert dims[1] <= dims[0], dims
     assert not errors, errors
     print(
-        f"{width}×{height} 两栏布局、抽屉、草稿丢弃、无旧日志入口、编辑、对比、编译、A/B 和标签关闭保护通过"
+        f"{width}×{height} 两栏布局、抽屉、草稿丢弃、无旧日志入口、"
+        "编辑、对比、编译、A/B 和标签关闭保护通过"
     )
     context.close()
 

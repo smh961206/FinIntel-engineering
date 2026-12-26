@@ -7954,6 +7954,10 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    version_history_268:
+      status: mock_only
+      scope: 财经词库共用版本历史和丢弃确认。丢弃其他草稿保留当前版本，丢弃当前草稿时切回发布版或初始词库。
+      evidence: "apps/web 下 pnpm test src/pages/GlossaryPage.test.tsx 退出 0，9 项通过。FININTEL_UI_BUNDLE 指向临时 Vite 构建，仓库根目录 backend/.venv/bin/python -u apps/web/scripts/test_glossary_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度覆盖连续丢弃 V3 和 V2、焦点和只读归档。共用验证与边界见 M3-01.version_history_268。"
     glossary_sticky_20261226:
       status: deployed_pending_live_acceptance
       scope: 词库编辑栏和搜索栏按实测高度叠加表头偏移。
@@ -8992,6 +8996,10 @@ tasks:
     entry_gate: M1-02 passed 后按 ADR-168 安排 P1，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
+    version_history_268:
+      status: mock_only
+      scope: 调用策略共用版本历史和丢弃确认。同一次确认失败后重试复用幂等键。保存设置后仍立即尝试发布，凭据和运行配置独立。
+      evidence: "apps/web 下 pnpm test src/pages/settings/ExternalServicesPage.test.tsx 退出 0，4 项通过。FININTEL_UI_BUNDLE 指向临时 Vite 构建，仓库根目录 backend/.venv/bin/python -u apps/web/scripts/test_external_services_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度通过，1440 和 390 在第二页连续丢弃 V5 和 V4，滚动偏差小于 1 像素。共用验证与边界见 M3-01.version_history_268。"
     unknown_review_301:
       status: blocked_pending_provider_receipt
       scope: ADR-301，人工批量仅含已停止执行的真实直播未知预留。旧 submitted 仅按指定任务兼容已结束的丢失租约。写入前复查，有其他未决预留不批准重发。已随 9cf950c2 发布，历史未决预留须独立核对。
@@ -9595,6 +9603,25 @@ tasks:
       paid_calls: 0
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
+    version_history_268:
+      status: mock_only
+      scope: 按 ADR-268 将提示词工程、财经词库和调用策略的历史抽屉、丢弃确认与焦点恢复收敛到公共组件。逐份确认，成功后保留抽屉及有效页码，提示版本号三秒。仅丢弃当前草稿才切换版本。同步现行界面规范和任务描述，保留历史验收记录。
+      evidence:
+        - "apps/web 下 pnpm test VersionHistorySheet PromptsPage GlossaryPage ExternalServicesPage --maxWorkers=1 首次一项超过 5 秒，原命令复跑退出 0，4 个文件共 27 项通过。覆盖慢刷新、空列表、末页清空、取消、失败重试、非目标选择、未保存保护与已丢弃只读查看。"
+        - "apps/web 下 pnpm lint、pnpm typecheck、改动的 TS 和 ESLint 配置 Prettier 检查、临时 Vite 构建均退出 0。用 ESLint.lintText 验证业务页手写历史标题、丢弃确认及历史范围切换均被拦截，普通放弃修改弹窗不受影响。"
+        - "PROMPTS_WEB_DIST 指向临时构建，仓库根目录 backend/.venv/bin/python -u apps/web/scripts/test_prompts_browser.py 退出 0。沙箱 Chrome 合成数据 1440、1280、820、390、320 宽度通过，1440 和 390 在第二页连续丢弃三份草稿，滚动偏差小于 1 像素。词库和调用策略分别见 M1-03、M1-06 同名条目。"
+        - "在 apps/web 用 pnpm exec vite build --outDir /private/tmp/fi-history.iHB6Hf/latest 重新构建。FININTEL_UI_BUNDLE 和 PROMPTS_WEB_DIST 指向同一构建后依次复跑三个浏览器脚本，均退出 0。三个脚本使用 backend/pyproject.toml 执行 Ruff check 和 format --check 均退出 0。"
+        - "并行修改期间 pnpm exec vitest run --maxWorkers=1 两轮均退出 1，分别 719/730、727/734 通过，出现交互超时和未在时限内找到页面元素。在临时 waits.config.mts 继承原配置，仅将 Vitest 的用例和钩子超时改为 30 秒、Testing Library 默认异步等待改为 10 秒。原用例的显式时限、断言和仓库配置不变。上轮未通过的四个文件按新快照复跑 23 项通过。"
+        - "apps/web 下 pnpm exec vitest run --config /private/tmp/fi-history.iHB6Hf/waits.config.mts --maxWorkers=1 退出 1，53 个文件共 746/747 通过。仅 src/App.test.tsx 总览日期范围未在显式 4 秒内找到开始日期。默认配置单独复测仍未通过，同一临时配置追加 src/App.test.tsx -t '总览日期范围按 Asia' 单独复测退出 0。未取得全量一次通过的结果。pnpm docs:check 退出 0，4 项通过。"
+      remaining: 本次公共组件调整未部署，未丢弃真实草稿、改动运行配置或调用模型。无接口或数据库迁移，回退 Web 不恢复已丢弃的草稿。后续按录制保护门禁独立发布 Web 后验收，AT-011 真实评测门槛保持不变。
+    prompt_history_discard_20261226:
+      status: mock_only
+      scope: ADR-158 补充。提示词版本历史支持连续逐份丢弃。确认成功后保留抽屉、有效页码和滚动位置，显示版本号并聚焦相邻版本。仅丢弃当前草稿时编辑区回到发布版。
+      evidence:
+        - "apps/web 下 pnpm exec vitest run --maxWorkers=1 退出 0，51 个文件共 727 项通过。单独运行 pnpm test src/pages/PromptsPage.test.tsx 退出 0，12 项通过。覆盖第二页连续丢弃、末页清空、确认和取消、失败重试、未保存保护与已丢弃只读查看。pnpm lint、pnpm typecheck、改动前端文件 Prettier 检查退出 0。"
+        - "apps/web 下 node_modules/.bin/vite build --outDir /private/tmp/fi-prompt-discard.Vh24pb/dist2，仓库根目录 PROMPTS_WEB_DIST=/private/tmp/fi-prompt-discard.Vh24pb/dist2 backend/.venv/bin/python -u apps/web/scripts/test_prompts_browser.py 均退出 0。沙箱 Chrome 合成接口 1440、1280、820、390、320 宽度通过，1440 和 390 在第二页连续丢弃三份草稿，滚动偏差均小于 1 像素。"
+        - "浏览器脚本 Ruff check 和 format --check 退出 0。独立 mypy 仍有 22 处既有类型诊断，与修改前比较未新增。"
+      remaining: 未部署，未操作真实草稿或调用模型。无后端接口或迁移变更，回退 Web 不恢复已丢弃版本。AT-011 真实验收仍按原门槛执行。
     replay_tabs_299:
       status: deployed_pending_live_acceptance
       scope: 按修订后的 ADR-299，PT-010 离线回放和模型设置共用四个页签，任务追踪复用名称。默认概览，详述可切换，旧版综述和补充按输入单独显示，分章自动识别只读。

@@ -68,6 +68,12 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         {
+          selector:
+            "JSXElement[openingElement.name.name='DialogTitle'] > JSXText[value=/版本历史|丢弃草稿 V/], JSXOpeningElement[name.name='SegmentedControl'] > JSXAttribute[name.name='label'][value.value='历史范围']",
+          message:
+            "版本历史与丢弃确认请复用 VersionHistorySheet 和 DraftDiscardConfirmation，保留抽屉、分页和焦点。",
+        },
+        {
           selector: "JSXOpeningElement[name.name='textarea']",
           message: "多行输入请复用 ui/textarea。语法镜像编辑器保留专用实现。",
         },

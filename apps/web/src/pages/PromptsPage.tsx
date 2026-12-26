@@ -35,7 +35,7 @@ import {
   TestTube,
   GitCompareArrows,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import {
@@ -227,13 +227,17 @@ function PromptEditor({
       ]);
     },
   });
-  function afterDiscard() {
-    setHistoryOpen(false);
+  function afterDiscard(draft: PromptVersion) {
+    if (draft.id !== activeId) {
+      if (baseChoice === draft.id) setBaseChoice(null);
+      return;
+    }
     setSelectedVersion(null);
     setBaseChoice(null);
-    if (activeId !== publishedId) setSample(null);
+    setSample(null);
+    setCreatedReview(null);
     save.reset();
-    setDiscarded(true);
+    setDiscarded(!historyOpen);
   }
 
   function chooseVersion(id: string, keepBase: string | null = null) {
@@ -290,11 +294,31 @@ function PromptEditor({
     });
   }
 
+  // 丢弃当前草稿后，发布版的加载和重试都不能卸载正在浏览的版本历史。
+  function withHistory(editor: ReactNode) {
+    return (
+      <>
+        {editor}
+        <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+          {historyOpen && activeId && (
+            <PromptVersionSheet
+              template={template}
+              selectedId={activeId}
+              editing={!!working || save.isPending}
+              onChoose={chooseVersion}
+              onDiscarded={afterDiscard}
+            />
+          )}
+        </Dialog>
+      </>
+    );
+  }
+
   if (versions.isPending || (activeId && selected.isPending)) {
-    return <PanelLoading label="读取提示词版本" />;
+    return withHistory(<PanelLoading label="读取提示词版本" />);
   }
   if ((versions.isError && !versions.data) || selected.isError) {
-    return (
+    return withHistory(
       <div className={cn(panel, "p-5")}>
         <ReadFailure
           name="提示词版本"
@@ -303,23 +327,23 @@ function PromptEditor({
             void selected.refetch();
           }}
         />
-      </div>
+      </div>,
     );
   }
   if (!version || !latest) {
-    return (
+    return withHistory(
       <div className={cn(panel, "p-5 text-sm text-secondary")}>
         尚无已导入的版本，请检查模板初始化状态。
-      </div>
+      </div>,
     );
   }
   if (version.state === "discarded") {
-    return (
+    return withHistory(
       <div className={cn(panel, "p-4 space-y-3")}>
         <p role="alert">此草稿已丢弃，请切换到当前发布版。</p>
         {working && <pre className="whitespace-pre-wrap wrap-anywhere">{working.body}</pre>}
         {publishedId && <Button onClick={() => chooseVersion(publishedId)}>返回当前发布版</Button>}
-      </div>
+      </div>,
     );
   }
   const isSummary = template.key === "PT-010";
@@ -390,7 +414,7 @@ function PromptEditor({
       ))}
     </>
   );
-  return (
+  return withHistory(
     <section ref={editorSection} className={cn(panel, "min-w-0 @container")}>
       <div ref={measureToolbar} className="prompt-toolbar rounded-t-[inherit] bg-surface">
         <div className={cn("border-b border-border px-4 py-3", "@max-md:px-2 @max-md:py-2")}>
@@ -470,17 +494,6 @@ function PromptEditor({
             }
             actions={
               <>
-                <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-                  {historyOpen && (
-                    <PromptVersionSheet
-                      template={template}
-                      selectedId={version.id}
-                      editing={!!working || save.isPending}
-                      onChoose={(id) => chooseVersion(id)}
-                      onDiscarded={afterDiscard}
-                    />
-                  )}
-                </Dialog>
                 {working && (
                   <Button disabled={save.isPending} onClick={() => askDiscard(() => setCopy(null))}>
                     放弃修改
@@ -718,7 +731,7 @@ function PromptEditor({
             focusedTaskId={focusedReviewTask ?? null}
           />
         ))}
-    </section>
+    </section>,
   );
 }
 
