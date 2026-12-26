@@ -36,7 +36,7 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import mount_documents
 from finintel.live_policy import CREATOR_PREFIX
-from finintel.live_reconcile import reconcile_unknown_calls
+from finintel.live_reconcile import pending_unknown, reconcile_unknown_calls
 from finintel.live_reprocess import LiveReprocessRequest, reprocess
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
@@ -190,9 +190,12 @@ async def _pipeline(
                 output_per_million="8",
             )
 
-            def reply(request: httpx.Request) -> httpx.Response:
+            async def reply(request: httpx.Request) -> httpx.Response:
                 calls.append(request.url.path)
                 if mode == "unknown":
+                    # 已提交且仍执行中的请求不能被批量或指定任务的人工对账取得。
+                    assert not await pending_unknown(db, [task.task.id])
+                    assert all(row.task_id != task.task.id for row in await pending_unknown(db))
                     raise httpx.ReadTimeout("fixture", request=request)
                 # 裸对象符合 Schema，但引用的是不允许结束句子的普通片尾。
                 answer = (
@@ -287,6 +290,11 @@ async def _pipeline(
 
             await assert_no_resend()
             if mode == "unknown":
+                candidates = await pending_unknown(db, [failed.id])
+                assert len(candidates) == 1
+                assert candidates[0].reservation_state == "unknown"
+                assert candidates[0] in await pending_unknown(db)
+                assert not await pending_unknown(db, [])
                 entries = await reconcile_unknown_calls(
                     db,
                     worker.runtime,
@@ -296,6 +304,7 @@ async def _pipeline(
                 )
                 assert len(entries) == 1
                 assert not entries[0].requeued
+                assert not await pending_unknown(db, [failed.id])
                 await assert_no_resend()
                 return
             await scan_reading_layouts(worker.runtime, pilot, None)

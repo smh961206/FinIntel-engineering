@@ -12,18 +12,23 @@ from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.budget import BudgetLimits, BudgetService
+from finintel.ai.service_policy import registered_provider_join
 from finintel.db.models import (
     AgentRun,
     AuditLog,
     BudgetPeriod,
+    LiveSession,
+    ProviderConfig,
     Task,
     TaskAttempt,
     UsageReservation,
 )
 from finintel.db.session import Database
+from finintel.live_policy import LIVE_TASK_KINDS
 from finintel.runtime.service import TaskRuntime
 
 
@@ -50,8 +55,22 @@ class ReconcileResult:
 
 
 async def pending_unknown(
-    database: Database, task_ids: list[UUID] | None = None
+    database: Database, task_ids: list[UUID] | None = None, *, reservation_id: UUID | None = None
 ) -> list[UnknownCall]:
+    """批量仅核对未知调用。明确指定任务时兼容 ADR-249 租约丢失后的旧预留。"""
+    if task_ids == []:
+        return []
+    eligible = UsageReservation.state == "unknown"
+    if task_ids is not None:
+        eligible = or_(
+            eligible,
+            and_(
+                UsageReservation.state == "submitted",
+                TaskAttempt.state == "LOST",
+                AgentRun.state == "UNKNOWN_EXTERNAL",
+                AgentRun.finished_at.is_not(None),
+            ),
+        )
     async with database.session() as db:
         query = (
             select(
@@ -62,18 +81,31 @@ async def pending_unknown(
                 UsageReservation.state,
                 UsageReservation.estimated_amount,
                 BudgetPeriod.currency,
-                AgentRun.model_snapshot,
+                ProviderConfig.provider,
+                ProviderConfig.model_id,
                 TaskAttempt.error,
             )
             .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
             .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
             .join(Task, Task.id == TaskAttempt.task_id)
             .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
-            .where(UsageReservation.state.in_(("submitted", "unknown")))
+            .join(ProviderConfig, registered_provider_join())
+            .where(
+                eligible,
+                Task.kind.in_(LIVE_TASK_KINDS),
+                select(LiveSession.id).where(LiveSession.content_id == Task.content_id).exists(),
+                Task.state != "RUNNING",
+                TaskAttempt.state != "RUNNING",
+                TaskAttempt.ended_at.is_not(None),
+                ProviderConfig.provider != "fake",
+                AgentRun.model_snapshot["simulated"].as_boolean().is_not(True),
+            )
             .order_by(Task.created_at, UsageReservation.id)
         )
-        if task_ids:
+        if task_ids is not None:
             query = query.where(Task.id.in_(task_ids))
+        if reservation_id is not None:
+            query = query.where(UsageReservation.id == reservation_id)
         rows = (await db.execute(query)).all()
     return [
         UnknownCall(
@@ -84,12 +116,26 @@ async def pending_unknown(
             reservation_state=row[4],
             estimated_amount=str(row[5]),
             currency=row[6],
-            provider=str((row[7] or {}).get("provider") or "unknown"),
-            model_id=str((row[7] or {}).get("model_id") or "unknown"),
-            error_code=(row[8] or {}).get("code"),
+            provider=row[7],
+            model_id=row[8],
+            error_code=(row[9] or {}).get("code"),
         )
         for row in rows
     ]
+
+
+async def _has_pending_usage(db: AsyncSession, task_id: UUID) -> bool:
+    pending = await db.scalar(
+        select(UsageReservation.id)
+        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(
+            TaskAttempt.task_id == task_id,
+            UsageReservation.state.in_(("reserved", "submitted", "unknown")),
+        )
+        .limit(1)
+    )
+    return pending is not None
 
 
 async def reconcile_unknown_calls(
@@ -118,14 +164,9 @@ async def reconcile_unknown_calls(
     )
     results: list[ReconcileResult] = []
     for call in calls:
-        async with database.session() as db:
-            reservation = await db.get(UsageReservation, call.reservation_id)
-            if (
-                reservation is None
-                or reservation.state not in ("submitted", "unknown")
-                or reservation.estimated_amount != Decimal(call.estimated_amount)
-            ):
-                continue
+        # 复查时沿用原选择范围，不能将批量查询升级成指定任务的遗留预留核对。
+        if await pending_unknown(database, task_ids, reservation_id=call.reservation_id) != [call]:
+            continue
         pricing: dict[str, object] = {
             "price_version": "manual-reconcile-upper-bound-v1",
             "basis": "reservation_estimated_upper_bound",
@@ -164,10 +205,13 @@ async def reconcile_unknown_calls(
             )
         requeued = False
         if approve_retry and call.task_state == "RETRY_WAITING":
-            await runtime.approve_reconciled_retry(
-                call.task_id, ledger_id=ledger.id, evidence=evidence
-            )
-            requeued = True
+            async with database.session() as db:
+                pending = await _has_pending_usage(db, call.task_id)
+            if not pending:
+                await runtime.approve_reconciled_retry(
+                    call.task_id, ledger_id=ledger.id, evidence=evidence
+                )
+                requeued = True
         results.append(
             ReconcileResult(
                 task_id=call.task_id,
@@ -199,17 +243,7 @@ async def cancel_stalled_tasks(
                 or not TaskRuntime._unknown_effect(task)
             ):
                 raise ValueError("仅能取消仍等待人工核对的旧任务")
-            pending = await db.scalar(
-                select(UsageReservation.id)
-                .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                .where(
-                    TaskAttempt.task_id == task_id,
-                    UsageReservation.state.in_(("reserved", "submitted", "unknown")),
-                )
-                .limit(1)
-            )
-            if pending:
+            if await _has_pending_usage(db, task_id):
                 raise ValueError("任务仍有未确认费用，不能直接取消")
         await runtime.request_cancel(task_id, reason="manual_reconcile_cancelled")
         async with database.session_factory.begin() as db:
