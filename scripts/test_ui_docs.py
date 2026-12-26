@@ -53,3 +53,9 @@ def test_ui_acceptance_ids_match_traceability() -> None:
     actual = identifiers(ENTRY)
     assert actual and len(actual) == len(set(actual))
     assert actual == identifiers(DOCS / "development/traceability.md")
+
+
+def test_experience_covers_every_ui_scenario() -> None:
+    scenarios = set(re.findall(r"^\| (UI-\d+)\b", ENTRY.read_text(), re.MULTILINE))
+    linked = set(re.findall(r"\bUI-\d+\b", (DOCS / "design/experience.md").read_text()))
+    assert linked == scenarios

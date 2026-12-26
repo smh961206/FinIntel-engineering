@@ -1,4 +1,4 @@
-version: '2.63'
+version: '2.64'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
@@ -1488,3 +1488,46 @@ tasks:
   MOB-M9:
     status: not_started
     evidence: []
+  M0-07:
+    status: passed
+    evidence: [docs/development/alignment-334.md]
+  M0-08:
+    status: not_started
+    evidence: []
+    remaining: UI-040 全端样式、公共组件与应用标签。逐项核验 decisions 范围，并保留原任务验收。
+  M1-10:
+    status: not_started
+    evidence: []
+    remaining: UI-041 来源范围、监控状态与跨页返回。逐项核验 decisions 范围，并保留原任务验收。
+  M1-11:
+    status: not_started
+    evidence: []
+    remaining: UI-042 总览、直播及统一阅读。逐项核验 decisions 范围，并保留原任务验收。
+  M1-12:
+    status: not_started
+    evidence: []
+    remaining: UI-043 博主、平台授权与异常处理。逐项核验 decisions 范围，并保留原任务验收。
+  M1-13:
+    status: not_started
+    evidence: []
+    remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
+  M2-07:
+    status: not_started
+    evidence: []
+    remaining: UI-045 统一导入、内容与多来源回看。逐项核验 decisions 范围，并保留原任务验收。
+  M3-05:
+    status: not_started
+    evidence: []
+    remaining: UI-046 情报、观点及预测回查。逐项核验 decisions 范围，并保留原任务验收。
+  M4-05:
+    status: not_started
+    evidence: []
+    remaining: UI-047 跨内容搜索、研究与个人引用。逐项核验 decisions 范围，并保留原任务验收。
+  M5-05:
+    status: not_started
+    evidence: []
+    remaining: UI-048 存储、设备与安全维护。逐项核验 decisions 范围，并保留原任务验收。
+  M4-06:
+    status: not_started
+    evidence: []
+    remaining: UI-049 三端衔接、报告与导出体验。逐项核验 decisions 范围，并保留原任务验收。

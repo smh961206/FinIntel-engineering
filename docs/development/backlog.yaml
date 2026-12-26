@@ -925,6 +925,8 @@ tasks:
   depends_on:
   - M1-08
   - M5-03
+  - M4-06
+  - M5-05
   - M2-06
   - POC-08
   - M3-01
@@ -1016,5 +1018,112 @@ tasks:
   depends_on: [MOB-M4, MOB-M7, MOB-M8, M5-04]
   deliverable: 三端回归、设备证据、资源与安全报告、回滚演练
   acceptance: [MOBAT-09]
+  approval: offline
+  status: not_started
+
+# ADR-312～314 的增量验收；原任务的既有证据独立保留。
+- id: M0-07
+  title: 确认范围和追溯校验
+  batch: R0
+  decisions: "16:22-24"
+  depends_on: [M0-01]
+  deliverable: 全量编号无断档，需求分清实现与验收，按编号查到页面、主责增量、原任务、ADR 与证据。改错编号或漏掉归属时校验失败
+  acceptance: [UI-039]
+  approval: offline
+  status: passed
+- id: M0-08
+  title: 全端样式、公共组件与应用标签
+  batch: R1
+  decisions: "01:01-03 02:01-10 16:01-07 16:09-16 17:08 17:10-11 17:13-15"
+  depends_on: [M0-07, M0-05]
+  deliverable: 六组导航、常用和规划入口，按模板统一外观及交互。切换主题与尺寸，已打开对象去重，非敏感草稿和焦点保留。验证快捷键、缩放、触控及窄屏
+  acceptance: [UI-040]
+  approval: offline
+  status: not_started
+- id: M1-10
+  title: 来源范围、监控状态与跨页返回
+  batch: R1
+  decisions: "12:01-24 15:18-20 16:08 16:21 17:02-03 17:07 17:12"
+  depends_on: [M0-07, M0-05, M1-01, M1-08, M1-06, M1-04]
+  offline_depends_on: [M0-07, M0-05, M1-01]
+  deliverable: 作品设置不误报已监听。直播→任务→费用追加筛选时原范围不丢，返回原句或说明降级。直达、评测、旧版、跨标签和一次调用均验证，任务只读
+  acceptance: [UI-041]
+  approval: offline
+  status: not_started
+- id: M1-11
+  title: 总览、直播及统一阅读
+  batch: R2
+  decisions: "01:04 05:01-11 05:14-21 07:01-20 08:01-24 16:17 17:05-06 17:09"
+  depends_on: [M0-08, M1-02, M1-04, M1-07, M1-10]
+  offline_depends_on: [M0-08]
+  deliverable: 从总览一次续读，查看更多保留平台日期；三端布局无重叠，选区不抢滚动。连续观看保留缺口证据，导出、发布需独立确认。核对单双栏及断线恢复
+  acceptance: [UI-042]
+  approval: offline
+  status: not_started
+- id: M1-12
+  title: 博主、平台授权与异常处理
+  batch: R3
+  decisions: "03:05-06 04:01-16 06:01-17 15:01-04 15:13-17 17:04 17:16"
+  depends_on: [M0-08, M1-01, M1-02, M1-09, M2-01]
+  offline_depends_on: [M0-08, M1-01]
+  deliverable: 主页只填一次，复核已有绑定、冲突和账号隔离。通知直达受影响对象，请求组与尝试逐笔可查，脱敏、积压、冷却及容量门槛不影响录制
+  acceptance: [UI-043]
+  approval: offline
+  status: not_started
+- id: M1-13
+  title: 三类工程与下播提速
+  batch: R4
+  decisions: "09:01-24 11:01-24 15:05-12 16:18"
+  depends_on: [M0-08, M1-03, M1-06, M1-07, M3-01]
+  offline_depends_on: [M0-08]
+  deliverable: 从原句复核转写方案、校对、词库和提示词。验证发布与加载、版本冻结、实测质量、成本和耗时，保留旧结果、费用和人工修改
+  acceptance: [UI-044]
+  approval: offline
+  status: not_started
+- id: M2-07
+  title: 统一导入、内容与多来源回看
+  batch: R5
+  decisions: "03:07-12 10:01-24 17:01 17:17"
+  depends_on: [M0-08, M2-01, M2-04, M2-05, M2-06, POC-08]
+  offline_depends_on: [M0-08, POC-08]
+  deliverable: 主页、作品、临时直播先预览，认领与独立采集分开；跨来源返回同一对象，新增画面不错误复用，验证共享文件和过期降级
+  acceptance: [UI-045]
+  approval: offline
+  status: not_started
+- id: M3-05
+  title: 情报、观点及预测回查
+  batch: R6
+  decisions: "13:01-24 17:18"
+  depends_on: [M2-07, M3-02, M3-03, M3-04]
+  deliverable: 原句到事件、观点和预测可双向定位。相同转述不重复佐证，条件缺失不评分，修订保留当时资料和口径
+  acceptance: [UI-046]
+  approval: offline
+  status: not_started
+- id: M4-05
+  title: 跨内容搜索、研究与个人引用
+  batch: R7
+  decisions: "03:01-04 14:01-02 14:08-24"
+  depends_on: [M2-07, M4-01, M4-02, M4-03]
+  offline_depends_on: [M2-07, M4-01]
+  deliverable: 搜索与研究带入资料范围，输出可回原版本、图片或原句。核验专题、私密笔记、报告补跑、引用失效、取消和未决费用
+  acceptance: [UI-047]
+  approval: offline
+  status: not_started
+- id: M5-05
+  title: 存储、设备与安全维护
+  batch: R9
+  decisions: "15:21-24"
+  depends_on: [M1-05, M2-04, M5-01, M5-02]
+  deliverable: 清理先预览后复核，未知或有依赖即保护。异盘备份与隔离恢复分别验收，核对身份失效、费用及恢复后无重复执行
+  acceptance: [UI-048]
+  approval: offline
+  status: not_started
+- id: M4-06
+  title: 三端衔接、报告与导出体验
+  batch: R8
+  decisions: "05:12-13 14:03-07 16:19-20"
+  depends_on: [M4-04, M4-05, M3-05, M1-11, M1-12, M1-13]
+  deliverable: 核对关注、日报周报、专题、每日播报、移动 Web、导出与跨端交接，冲突保留两份。App 真机及接续另按 MOBAT 验收，不凭 Web 通过关闭
+  acceptance: [UI-049]
   approval: offline
   status: not_started

@@ -56,6 +56,8 @@ def describe(
             f"授权类别　{task['approval']}（不授予真实调用或部署权限）",
         ]
         for field, label in (
+            ("batch", "批次"),
+            ("decisions", "确认范围"),
             ("priority", "优先级"),
             ("scope", "范围"),
             ("entry_gate", "启动条件"),
@@ -119,11 +121,27 @@ def main() -> None:
     parser.add_argument("--full", action="store_true", help="追加所选任务完整计划")
     parser.add_argument("--module", help="按产品模块、页面、路径或任务标题查找")
     parser.add_argument("--pending", action="store_true", help="只列出未通过的任务")
+    parser.add_argument(
+        "--decision", help="按已确认需求编号反查主责与原任务，如 D17-02"
+    )
     args = parser.parse_args()
+    if args.decision and (args.task or args.module is not None or args.pending):
+        parser.error("按需求编号反查时不能指定任务或其他筛选")
     if args.task and (args.module is not None or args.pending):
         parser.error("按 ID 查询时不能同时指定模块或待验筛选")
     plan = read_plan(DEV / "backlog.yaml")["tasks"]
     states = read_plan(DEV / "progress.yaml")["tasks"]
+    if args.decision:
+        from confirmed import load_decisions
+
+        code = args.decision.upper()
+        item = load_decisions(plan).get(code)
+        if not item:
+            parser.error(f"未登记需求 {code}")
+        print(f"{code} · {item.status}（整合基线）　{item.text}")
+        print(f"来源　{item.source}　原任务　{item.related}　验收　{item.ui}")
+        print("决策　ADR-312（体验） ADR-313（采集与处理） ADR-314（工程与运行）")
+        args.task = item.owner
     if args.task is None:
         if args.full:
             parser.error("--full 需要任务 ID")

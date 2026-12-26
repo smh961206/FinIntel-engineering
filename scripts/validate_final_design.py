@@ -3,6 +3,7 @@ from pathlib import Path
 import re, json, yaml
 from urllib.parse import unquote
 from task_context import read_plan
+from confirmed import load_decisions
 ROOT=Path(__file__).resolve().parents[1]
 def y(p): return yaml.safe_load((ROOT/p).read_text())
 def read(p): return (ROOT/p).read_text()
@@ -99,9 +100,10 @@ for task in ts:
         gates=required_gates if task['status']=='passed' else offline
         assert all(backlog_status[dep]=='passed' for dep in gates),task['id']
 print('Backlog and progress dependency checks passed')
+print(f"确认需求 {len(load_decisions(ts))} 项，已核对编号、归属与发布依赖")
 refs={a for t in ts for a in t['acceptance']}
 required=set()
-for prefix,n,digits in [('AT',63,3),('UI',38,3),('NFR',7,2),('AVAT',6,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',17,2),('SEC',10,2),('DEP',7,2)]:
+for prefix,n,digits in [('AT',63,3),('UI',49,3),('NFR',7,2),('AVAT',6,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',17,2),('SEC',10,2),('DEP',7,2)]:
     required|={f'{prefix}-{i:0{digits}d}' for i in range(1,n+1)}
 required|={'QUEUE-01','EMBED-01'}|{f'MOBAT-{i:02d}' for i in range(10)}
 assert required==refs, required^refs

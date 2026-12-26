@@ -1,6 +1,7 @@
 # Web 界面与交互规范
 
-适用 M0-05 和后续 Web 页面。业务信息与可执行动作以 [UI 详细规范](ui-ux.md) 和已批准的业务决策为准。组件位于 `apps/web/src/components`，基础样式在 `apps/web/src/styles.css`。新增场景先找相同用途的组件，确有新语义时补充组件变体、示例和测试。
+适用已有页面重构与所有后续 Web 页面。先按[全端规范](experience.md)选择页面模板并核对八项问题。旧实现与目标有差异时在任务内列明差距。复用已有交互，新增例外要说明适用场景和回归用例。
+业务信息与可执行动作以 [UI 详细规范](ui-ux.md) 和已批准的业务决策为准。组件位于 `apps/web/src/components`，基础样式在 `apps/web/src/styles.css`。新增场景先找相同用途的组件，确有新语义时补充组件变体、示例和测试。
 
 当前入口、阅读顺序、提示词目录、请求阶段和任务名称见[代码生成的清单](web-current.md)。修改共用交互时同时核对列表、详情、弹窗、抽屉、深链和窄屏等适用入口，并执行[跨端一致性检查](../development/testing.md#代码与现行文档一致性)。
 
@@ -31,7 +32,7 @@
 - 表格提供 aria-label 或 aria-labelledby 并使用 data-table。列头左对齐，数值列右对齐，时间和数字用 tabular-nums，操作靠右。标准表头上下 10px，普通数据行上下 12px。紧凑日志缩短水平间距。自适应 Grid 共用列模板和表头、行内边距。窄屏把关键字段放在首行，补回隐藏表头对应的字段标签。
 - 进入详情用 Link，展开使用带 aria-expanded 的按钮或 details/summary。展开行同时提供键盘入口。整行热区用 interactive-row，行内复制、编辑和删除独立响应。不得把交互元素嵌在另一按钮中。
 - 列表搜索使用 SearchInput。输入框和清空按钮共享更新函数。输入法组词中保留内容，Esc 先清空非空查询，再允许关闭弹窗，点击清空后恢复焦点。远端查询复用 useDebouncedValue，本地过滤即时更新。日期用 DateRangePicker，按北京时间处理边界。
-- 用 SegmentedControl 切换筛选或模式，ContentTabs 切换内容，应用标签由 AppShell 管理。选中态、展开态和悬停态可区分。
+- 用 SegmentedControl 切换筛选或模式，ContentTabs 以选中线切换内容，应用标签由 AppShell 管理。选中态、展开态和悬停态可区分。
 - 使用 usePagination 或 useCursorPagination 配合 Pagination。筛选变化重置页码，返回标签恢复视图。按 ADR-171 展示全量计数，续页失败原地重试。全局搜索、连续文稿和媒体定位沿用专用机制。
 
 ## 4. 表单与编辑
@@ -98,3 +99,14 @@ macOS 上首次运行浏览器脚本即按 [AGENTS.md](../../AGENTS.md) 申请�
 ## 8. 防止后续偏离
 
 ESLint 随 pnpm lint 检查业务页面自建的版本历史和丢弃确认、重复的历史范围切换、多行输入、开关、表格类及可访问名称、原生弹窗与阻塞式浏览器确认。业务新增例外需要解释特殊交互、限制影响范围、补回归并更新本文。公共组件变化同步检查调用页面。视觉和交互验收以实际浏览器与测试证据为准。
+
+### 按用途登记的颜色例外
+
+常规页面使用语义色，录制使用独立的 recording 变量。以下路径均相对 apps/web/src，例外仅限所述用途。
+
+- 平台图形与二维码。components/PlatformLogo.tsx 保留平台识别色，components/PlatformAuthStatus.tsx 保留二维码的固定明暗对比。
+- 系统主题。components/themeController.tsx 在浏览器主题元数据使用与画布一致的颜色。
+- 深色视频背景。pages/live/Playback.tsx、pages/live/PlaybackRail.tsx 区分轨道、缺口、进度、禁用与拖动手柄，结合说明和时间表达语义。
+- 阅读与专题。pages/live/ReadingItems.tsx、pages/live/ReadingNavigation.tsx 区分播放跟随与搜索命中，pages/live/LiveSummary.tsx 延续重点专题的交替排版。不得将专题色解读为看涨或看跌。
+
+[全端产品与交互规范](experience.md)约束用户路径。新增路由或设置分区须同时登记页面、主要动作、错误恢复和 UI 验收编号。运行 `pnpm --dir apps/web docs:check` 核对路由表、编号、浅深主题、圆角及常见固定色。脚本不替代人工核对文案、对比度、触控、键盘、权限与业务结果。修改专用例外必须同时更新本节、契约测试及对应浏览器场景。

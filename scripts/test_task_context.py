@@ -81,3 +81,31 @@ def test_product_and_navigation_cover_real_tasks() -> None:
     assert "M1-06" in {task["id"] for task in select_module(plan, "费用")}
     with pytest.raises(ValueError, match="不能为空"):
         select_module(plan, " ")
+
+
+def test_confirmed_plan_is_complete_and_navigable() -> None:
+    from confirmed import load_decisions
+
+    decisions = load_decisions(read_plan(DEV / "backlog.yaml")["tasks"])
+    assert len(decisions) == 316 + 18
+    assert decisions["D17-02"].owner == "M1-10"
+    assert decisions["D17-02"].ui == "UI-041"
+    assert decisions["D15-01"].source.endswith("operations.md")
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("16:22-23", "缺失主责"),
+        ("16:22-24 16:23", "主责重复"),
+        ("16:22-24 18:01", "多出需求"),
+        ("16:24-22", "逆序"),
+    ],
+)
+def test_confirmed_plan_rejects_drift(change: str, message: str) -> None:
+    from confirmed import load_decisions
+
+    plan = read_plan(DEV / "backlog.yaml")["tasks"]
+    next(task for task in plan if task["id"] == "M0-07")["decisions"] = change
+    with pytest.raises(ValueError, match=message):
+        load_decisions(plan)

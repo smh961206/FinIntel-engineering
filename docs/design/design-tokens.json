@@ -20,6 +20,7 @@
       "success": "#15803D",
       "warning": "#92400E",
       "danger": "#B91C1C",
+      "recording": "#EF4444",
       "info": "#1D4ED8",
       "marketUp": "#B91C1C",
       "marketDown": "#15803D"
@@ -41,6 +42,7 @@
       "success": "#4ADE80",
       "warning": "#FBBF24",
       "danger": "#F87171",
+      "recording": "#EF4444",
       "info": "#93C5FD",
       "marketUp": "#F87171",
       "marketDown": "#4ADE80"
@@ -112,7 +114,7 @@
     "wide": 1440
   },
   "motion": {
-    "fastMs": 120,
+    "fastMs": 150,
     "normalMs": 180,
     "reduceMotion": true
   }
