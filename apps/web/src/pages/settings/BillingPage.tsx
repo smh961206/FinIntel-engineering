@@ -9,7 +9,7 @@ import { measureToolbar } from "../../lib/stickyOffset";
 import { Pagination } from "../../components/Pagination";
 import { useCursorPagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, RefreshCw, Wallet } from "lucide-react";
+import { Activity, RefreshCw, Wallet, X } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import {
   externalServicesQueryKey,
@@ -45,6 +45,7 @@ const stateNames: Record<string, string> = {
   unknown: "待对账",
   released: "已释放",
 };
+const maxQueryLength = 120;
 const initialUsageFilters = {
   dates: { from: "", to: "" },
   search: "",
@@ -77,17 +78,37 @@ function TaskCell({ item }: { item: ServiceUsage }) {
 function UsageRecords({ data }: { data: ExternalServicesState }) {
   const client = useQueryClient();
   const [saved, saveFilters] = useTabState("services.usage.filters", initialUsageFilters);
+  const [scoped, saveScoped] = useTabState("services.usage.scope", {
+    source: "",
+    filters: initialUsageFilters,
+  });
   const [url, setUrl] = useSearchParams();
   const reservation = url.get("reservation");
-  const source = reservation || url.get("task");
-  const filters = source ? { ...initialUsageFilters, search: source } : saved;
-  function setFilters(next: typeof saved) {
-    saveFilters(source && next.search === source ? { ...next, search: "" } : next);
-    if (source) setUrl({}, { replace: true });
+  const source = reservation ?? url.get("task");
+  const validSource =
+    source === null || /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(source);
+  const filters = source
+    ? scoped.source === source
+      ? scoped.filters
+      : initialUsageFilters
+    : saved;
+  function setFilters(next: typeof initialUsageFilters) {
+    if (source) saveScoped({ source, filters: next });
+    else saveFilters(next);
+  }
+  function removeSource() {
+    const next = new URLSearchParams(url);
+    next.delete("reservation");
+    next.delete("task");
+    if (validSource) saveFilters(filters);
+    setUrl(next, { replace: true });
   }
   const { dates, search, provider, kind, state } = filters;
-  const debounced = useDebouncedValue(search.trim());
-  const q = source || (search.trim() ? debounced : "");
+  const keyword = search.trim();
+  const debounced = useDebouncedValue(keyword);
+  const searching = !!keyword && debounced !== keyword;
+  // 服务端按空白拆词并取交集，完整 UUID 只匹配任务或预留编号。
+  const q = [source, keyword ? debounced : ""].filter(Boolean).join(" ");
   const params: UsageQuery = {
     ...(q && { q }),
     ...(dates.from && { date_from: dates.from }),
@@ -98,10 +119,11 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     }),
     ...(state && { state }),
   };
-  const filtered = Object.keys(params).length > 0;
+  const clearable = !!(search || dates.from || dates.to || provider || kind || state);
   const size = 10;
   const usage = useInfiniteQuery({
     queryKey: [...root, "usage", params],
+    enabled: validSource && !searching,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
       loadServiceUsage({ ...params, limit: size, ...(pageParam && { cursor: pageParam }) }, signal),
@@ -115,7 +137,20 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     size,
   );
   const rows = usage.data?.pages[pagination.page]?.items ?? [];
-  const searching = q !== search.trim();
+  if (!validSource)
+    return (
+      <section aria-label="调用记录" className="surface-panel">
+        <EmptyState
+          compact
+          title="来源编号无效，无法定位调用记录"
+          action={
+            <Button size="compact" onClick={removeSource}>
+              移除无效范围
+            </Button>
+          }
+        />
+      </section>
+    );
   const providers = [
     ...new Set([...data.providers.map((item) => item.provider), ...(provider ? [provider] : [])]),
   ];
@@ -133,11 +168,27 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         }
       />
       <div ref={measureToolbar} className="list-toolbar grid gap-2">
+        {source && (
+          <Button
+            variant="ghost"
+            size="compact"
+            className="min-w-0 max-w-full justify-self-start bg-accent-soft text-accent hover:bg-accent/15"
+            aria-label={reservation ? "移除预留范围" : "移除任务范围"}
+            title={source}
+            onClick={removeSource}
+          >
+            <span className="shrink-0">
+              {reservation ? "已按预留编号定位" : "已按任务编号筛选"}
+            </span>
+            <span className="truncate">{source}</span>
+            <X aria-hidden className="shrink-0" />
+          </Button>
+        )}
         <div className="grid min-w-0 gap-2 @2xl:flex @2xl:items-center">
           <SearchInput
             label="搜索调用记录"
             placeholder="搜索服务、模型、任务、直播标题或博主"
-            maxLength={120}
+            maxLength={source ? maxQueryLength - source.length - 1 : maxQueryLength}
             value={search}
             onChange={(value) => setFilters({ ...filters, search: value })}
           />
@@ -190,7 +241,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
             ))}
           </Select>
           <div className="col-span-2 flex items-center justify-end gap-2 @md:col-span-3">
-            {(filtered || search) && (
+            {clearable && (
               <Button
                 size="compact"
                 variant="ghost"
@@ -211,13 +262,6 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
           </div>
         </div>
       </div>
-      {source && (
-        <p className="px-4 pt-3 text-xs leading-5 text-secondary">
-          {reservation
-            ? "已按预留编号定位该笔调用。"
-            : "已按任务编号筛选，请逐笔核对该任务的调用记录。"}
-        </p>
-      )}
       <p className="px-4 pt-3 text-xs leading-5 text-secondary">
         按北京时间的调用时间倒序显示。Token
         为输入与输出之和，音频按时长统计。预留上限和按供应商用量计价的金额均不代表实际扣款。
@@ -308,9 +352,9 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
             ) : (
               <EmptyState
                 compact
-                title={filtered ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
+                title={source || clearable ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
                 action={
-                  filtered || search ? (
+                  !source && clearable ? (
                     <Button
                       size="compact"
                       variant="ghost"

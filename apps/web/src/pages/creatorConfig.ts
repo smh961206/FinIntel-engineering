@@ -2,6 +2,7 @@ import type { Account } from "../api/creators";
 
 export const platform = { bilibili: "B站", douyin: "抖音" };
 export const root = ["creators"] as const;
+export const publicationMonitorNotice = "仅保存设置，尚未监听";
 
 export function roomBase(kind: keyof typeof platform) {
   return kind === "douyin" ? "https://live.douyin.com/" : "https://live.bilibili.com/";

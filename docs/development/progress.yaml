@@ -1496,8 +1496,8 @@ tasks:
     evidence: []
     remaining: UI-040 全端样式、公共组件与应用标签。逐项核验 decisions 范围，并保留原任务验收。
   M1-10:
-    status: not_started
-    evidence: []
+    status: in_progress
+    evidence: [docs/development/R1.md]
     remaining: UI-041 来源范围、监控状态与跨页返回。逐项核验 decisions 范围，并保留原任务验收。
   M1-11:
     status: not_started

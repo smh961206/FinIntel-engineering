@@ -1049,7 +1049,7 @@ tasks:
   deliverable: 作品设置不误报已监听。直播→任务→费用追加筛选时原范围不丢，返回原句或说明降级。直达、评测、旧版、跨标签和一次调用均验证，任务只读
   acceptance: [UI-041]
   approval: offline
-  status: not_started
+  status: in_progress
 - id: M1-11
   title: 总览、直播及统一阅读
   batch: R2

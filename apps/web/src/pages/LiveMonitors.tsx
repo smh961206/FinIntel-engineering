@@ -96,6 +96,7 @@ function MonitorRow({
 }) {
   const name = liveSourceName({ platform_nickname: nickname });
   const filterName = nickname || m.name;
+  const accountLabel = `${filterName} · ${platform[m.platform]}`;
   return (
     <div
       className={cn(
@@ -112,19 +113,22 @@ function MonitorRow({
         <div className="flex items-center justify-between gap-1.5">
           <Link
             to={"/creators/" + m.creator_id + "#account-" + m.account_id}
-            title={name}
-            className="flex min-w-0 items-center gap-1.5 text-sm after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
+            title={accountLabel + " · 监控设置"}
+            className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
           >
-            <span className="truncate font-semibold group-hover:text-accent">{name}</span>
-            <span className="relative z-10 inline-flex shrink-0 [&_svg]:size-4">
-              <PlatformBadge kind={m.platform} />
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-semibold group-hover:text-accent">{name}</span>
+              <span className="relative z-10 inline-flex shrink-0 [&_svg]:size-4">
+                <PlatformBadge kind={m.platform} />
+              </span>
             </span>
+            <span className="text-xs font-medium text-accent">监控设置</span>
           </Link>
           <div className="shrink-0">
             <MonitorStatus monitor={m} />
           </div>
         </div>
-        <div className="mt-1 flex items-center justify-between gap-1 text-xs tabular-nums text-muted">
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-xs tabular-nums text-muted">
           <span>
             <span className={cn(records && "sr-only")}>最近检测 </span>
             {records && <Clock3 aria-hidden className="mr-1 inline size-3.5 align-text-bottom" />}
@@ -140,12 +144,12 @@ function MonitorRow({
             <button
               type="button"
               className="relative z-10 inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 font-medium text-accent hover:bg-accent/10 aria-pressed:bg-accent/10"
-              aria-label={`筛选${filterName}的${platform[m.platform]}直播记录`}
+              aria-label={"查看直播记录 · " + accountLabel}
               aria-pressed={records.selected(m)}
               onClick={() => records.choose(m, filterName)}
             >
               <ListFilter aria-hidden className="size-3.5" />
-              场次
+              查看直播记录
             </button>
           )}
         </div>

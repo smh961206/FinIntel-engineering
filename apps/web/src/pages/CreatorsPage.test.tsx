@@ -134,8 +134,12 @@ it("直播平台和作品独立设置，房间标识只读", async () => {
   expect(screen.getByRole("article").parentElement).toHaveClass("items-start");
   const checkbox = screen.getByRole("checkbox", { name: "抖音作品监控" });
   await waitFor(() => expect(checkbox).toBeEnabled());
+  expect(checkbox).toBeChecked();
+  expect(checkbox).toHaveAccessibleDescription("仅保存设置，尚未监听");
+  expect(settings.getByText("仅保存设置，尚未监听")).toBeVisible();
   await user.click(checkbox);
   await waitFor(() => expect(checkbox).not.toBeChecked());
+  expect(checkbox).toHaveAccessibleDescription("仅保存设置");
   expect(row.live_enabled).toBe(true);
 });
 
@@ -226,11 +230,12 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   expect(screen.queryByText(/最近检查|最近检测/)).toBeNull();
   expect(dy).toHaveTextContent("抖音号 · sea.77");
   expect(dy).toHaveTextContent("未开启");
+  expect(dy).not.toHaveTextContent("已开启");
   expect(dy).not.toHaveTextContent("检查异常");
   expect(dy).not.toHaveTextContent("暂未检查");
   for (const row of [bili, dy]) {
     expect(row.querySelectorAll('svg[viewBox="0 0 36 36"]')).toHaveLength(1);
-    expect(row).toHaveTextContent("已开启");
+    expect(row).toHaveTextContent("仅保存设置，尚未监听");
   }
   server.use(
     http.get(profile, () => HttpResponse.json({ ...creator, live_platform: "bilibili" })),
@@ -370,8 +375,7 @@ it("授权通道仅提交主页，绑定后按账号版本刷新房间", async (
   const input = screen.getByLabelText("博主主页地址");
   expect(screen.queryByText("平台")).toBeNull();
   expect(screen.queryByText("博主主页地址")).toBeNull();
-  const guidance =
-    "绑定后，系统会自动监控新作品并解析直播间。直播监控可在对应平台的账号卡片上开启。";
+  const guidance = "绑定后自动查找直播间。直播监控需手动开启，作品监控暂时只保存设置。";
   expect(input).toHaveAccessibleDescription(guidance);
   await user.type(input, "https://live.douyin.com/222");
   expect(input).toHaveAccessibleDescription(/直播间链接不可用/);

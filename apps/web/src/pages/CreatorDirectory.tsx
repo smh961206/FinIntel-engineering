@@ -6,7 +6,7 @@ import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, cursorPageItems } from "../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { UserPlus, ChevronRight, Plus, UsersRound, Check, Radio } from "lucide-react";
+import { UserPlus, ChevronRight, Plus, UsersRound, Radio } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isProblemError } from "../api/client";
@@ -29,7 +29,7 @@ import {
 } from "../components/ui/dialog";
 import { cn, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
-import { accountIdentifier, platform, root } from "./creatorConfig";
+import { accountIdentifier, platform, publicationMonitorNotice, root } from "./creatorConfig";
 import { Avatar, StateBadge, PlatformBadge, Failure } from "./creatorUi";
 import { ReadFailure } from "../components/ReadFailure";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
@@ -168,21 +168,11 @@ function AccountLine({ creator, account }: { creator: Creator; account: Account 
         </span>
         {issue && <span className="basis-full text-warning">{issue}</span>}
       </span>
-      <span className="inline-flex items-center gap-1.5">
+      <span className="inline-flex flex-wrap items-center gap-x-1.5">
         <span className="@[740px]:sr-only">作品监控</span>
-        {account.publication_enabled ? (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 font-medium",
-              creator.active && "text-success",
-            )}
-          >
-            <Check aria-hidden className="size-3.5" strokeWidth={2.5} />
-            {creator.active ? "已开启" : "已配置"}
-          </span>
-        ) : (
-          <span className="text-muted">未开启</span>
-        )}
+        <span className="text-balance text-muted">
+          {account.publication_enabled ? publicationMonitorNotice : "未开启"}
+        </span>
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="@[740px]:sr-only">直播监控</span>

@@ -680,7 +680,7 @@ it("同名博主与跨平台场次按身份筛选，折叠监控不影响结果�
   window.history.replaceState({}, "", "/live");
   render(<App />);
   const original = await screen.findByRole("link", { name: /abdcbabc/ });
-  const choices = await screen.findAllByRole("button", { name: "筛选海风的B站直播记录" });
+  const choices = await screen.findAllByRole("button", { name: "查看直播记录 · 海风 · B站" });
   expect(choices).toHaveLength(2);
   const [firstChoice] = choices;
   if (!firstChoice) throw new Error("缺少筛选入口");
@@ -704,7 +704,7 @@ it("同名博主与跨平台场次按身份筛选，折叠监控不影响结果�
   expect(screen.getByRole("group", { name: "筛选监控账号" })).toBeVisible();
   const filters = within(screen.getByRole("group", { name: "筛选监控账号" }));
   await user.click(filters.getByRole("button", { name: "未开播" }));
-  const offline = screen.getByRole("button", { name: "筛选海风的B站直播记录" });
+  const offline = screen.getByRole("button", { name: "查看直播记录 · 海风 · B站" });
   expect(offline.closest(".group")).toHaveTextContent("未开播");
   expect(
     within(screen.getByRole("region", { name: "直播监控" })).queryByText("直播中", {
@@ -712,7 +712,7 @@ it("同名博主与跨平台场次按身份筛选，折叠监控不影响结果�
     }),
   ).toBeNull();
   await user.click(filters.getByRole("button", { name: "全部" }));
-  expect(screen.getAllByRole("button", { name: "筛选海风的B站直播记录" })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: "查看直播记录 · 海风 · B站" })).toHaveLength(2);
 });
 
 it("直播记录翻页失败后原地重试，重叠场次按较新版本展示一次", async () => {
@@ -821,9 +821,14 @@ it("直播记录与详情显示平台标题及本场原账号，历史缺失标�
   window.history.replaceState({}, "", "/live");
   render(<App />);
   const link = await screen.findByRole("link", { name: /abdcbabc/ });
-  expect(
-    await screen.findByRole("button", { name: "筛选当前平台昵称的B站直播记录" }),
-  ).toBeVisible();
+  const history = await screen.findByRole("button", { name: "查看直播记录 · 当前平台昵称 · B站" });
+  expect(history).toHaveTextContent("查看直播记录");
+  const panel = within(screen.getByRole("region", { name: "直播监控" }));
+  expect(panel.getByText("监控设置").closest("a")).toHaveAttribute(
+    "href",
+    "/creators/" + live.creator_id + "#account-replacement",
+  );
+  expect(panel.queryByRole("link", { name: /进入直播/ })).toBeNull();
   await user.type(screen.getByLabelText("搜索直播记录"), "海风档案");
   expect(link).toBeVisible();
   await waitFor(() =>

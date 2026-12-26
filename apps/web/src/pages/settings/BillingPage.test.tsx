@@ -256,3 +256,81 @@ it("旧费用锚点跳转到用量与费用页", async () => {
     await screen.findByRole("heading", { name: "用量与费用" }, { timeout: 5000 }),
   ).toBeVisible();
 });
+
+it("任务范围与普通筛选取交集，无匹配和清除筛选均保留来源", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      const items = params.get("state") === "unknown" ? [] : [usageRow];
+      return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
+    }),
+  );
+  const scope = `?task=${taskId}&from=notice`;
+  window.history.replaceState({}, "", "/settings/billing" + scope);
+  render(<App />);
+  const source = await screen.findByRole("button", { name: "移除任务范围" }, { timeout: 5000 });
+  expect(source).toHaveTextContent(taskId);
+  const search = screen.getByLabelText("搜索调用记录");
+  expect(search).toHaveValue("");
+  expect(search).toHaveAttribute("maxlength", "83");
+  expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /调用日期/ }));
+  const calendar = within(await screen.findByLabelText("调用日期（北京时间）"));
+  fireEvent.change(await calendar.findByLabelText("开始日期", {}, { timeout: 4000 }), {
+    target: { value: "2026-12-01" },
+  });
+  fireEvent.change(calendar.getByLabelText("结束日期"), { target: { value: "2026-12-21" } });
+  await user.click(calendar.getByRole("button", { name: "应用" }));
+  await user.selectOptions(screen.getByLabelText("任务类型"), "live_segment.asr");
+  await user.selectOptions(screen.getByLabelText("结算状态"), "unknown");
+  await user.type(search, "复盘 转写");
+  await waitFor(() =>
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
+      q: taskId + " 复盘 转写",
+      date_from: "2026-12-01",
+      date_to: "2026-12-21",
+      task_kind: "live_segment.asr",
+      state: "unknown",
+      limit: "10",
+    }),
+  );
+  expect(await screen.findByText("没有匹配的调用记录")).toBeVisible();
+  expect(source).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "清除筛选" }));
+  expect(await screen.findByRole("table", { name: "调用记录" })).toBeVisible();
+  expect(search).toHaveValue("");
+  expect(window.location.search).toBe(scope);
+  expect(source).toBeVisible();
+  expect(requests.every((params) => params.get("q")?.split(" ")[0] === taskId)).toBe(true);
+  await user.click(source);
+  await waitFor(() => expect(requests.at(-1)?.has("q")).toBe(false));
+  expect(window.location.search).toBe("?from=notice");
+  expect(screen.getByLabelText("搜索调用记录")).toHaveAttribute("maxlength", "120");
+});
+
+it("来源无效时不降级为关键词搜索，后退到空编号也不展示缓存的全部调用", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [usageRow], total_count: 1, next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/billing?task=");
+  window.history.pushState({}, "", "/settings/billing?reservation=deepseek");
+  render(<App />);
+  expect(await screen.findByText("来源编号无效，无法定位调用记录")).toBeVisible();
+  expect(requests).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "移除无效范围" }));
+  expect(await screen.findByRole("table", { name: "调用记录" })).toBeVisible();
+  expect(requests.at(-1)?.has("q")).toBe(false);
+  window.history.back();
+  expect(await screen.findByText("来源编号无效，无法定位调用记录")).toBeVisible();
+  expect(window.location.search).toBe("?task=");
+  expect(screen.queryByRole("table", { name: "调用记录" })).toBeNull();
+  expect(requests).toHaveLength(1);
+});

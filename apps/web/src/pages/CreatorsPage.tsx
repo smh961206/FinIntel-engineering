@@ -39,7 +39,7 @@ import {
 } from "../components/ui/dialog";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
-import { platform, root, roomErrorMessage } from "./creatorConfig";
+import { platform, publicationMonitorNotice, root, roomErrorMessage } from "./creatorConfig";
 import { Avatar, StateBadge, Failure } from "./creatorUi";
 import { ReadFailure } from "../components/ReadFailure";
 import { BindForm, RoomBinding } from "./CreatorBinding";
@@ -496,13 +496,22 @@ function Profile({ id }: { id: string }) {
                   <input
                     type="checkbox"
                     aria-label={platform[account.platform] + "作品监控"}
+                    aria-describedby={"publication-setting-" + account.id}
                     className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                     checked={account.publication_enabled}
                     disabled={disabled}
                     onChange={() => change.mutate(() => setPublications(account, csrfToken))}
                   />
                   <SwitchTrack checked={account.publication_enabled} />
-                  作品监控
+                  <span className="text-left">
+                    作品监控
+                    <span
+                      id={"publication-setting-" + account.id}
+                      className="block text-balance text-xs text-muted"
+                    >
+                      {account.publication_enabled ? publicationMonitorNotice : "仅保存设置"}
+                    </span>
+                  </span>
                 </label>
                 <button
                   type="button"

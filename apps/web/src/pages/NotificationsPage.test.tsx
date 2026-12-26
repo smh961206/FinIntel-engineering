@@ -495,7 +495,19 @@ it("同一任务的多笔预留逐笔定位，任务不可见时仍能按预留�
   expect(screen.getByText(/已按预留编号定位/)).toBeVisible();
   await user.selectOptions(screen.getByLabelText("结算状态"), "unknown");
   await waitFor(() => expect(requests.at(-1)?.get("state")).toBe("unknown"));
-  expect(requests.at(-1)?.has("q")).toBe(false);
+  expect(requests.at(-1)?.get("q")).toBe(reservations[1]);
+  expect(new URLSearchParams(window.location.search).get("reservation")).toBe(reservations[1]);
+  await user.click(screen.getByRole("button", { name: "移除预留范围" }));
+  await waitFor(() => expect(requests.at(-1)?.has("q")).toBe(false));
+  expect(requests.at(-1)?.get("state")).toBe("unknown");
+  expect(window.location.pathname).toBe("/settings/billing");
+  expect(window.location.search).toBe("");
+
+  window.history.back();
+  expect(await screen.findByRole("region", { name: "站内通知" })).toBeVisible();
+  window.history.forward();
+  expect(await screen.findByLabelText("结算状态")).toHaveValue("unknown");
+  expect(screen.queryByRole("button", { name: "移除预留范围" })).toBeNull();
   expect(window.location.search).toBe("");
 });
 

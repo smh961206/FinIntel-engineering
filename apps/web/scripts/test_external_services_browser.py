@@ -211,6 +211,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         has_touch=width < 700,
     )
     errors: list[str] = []
+    usage_queries: list[dict[str, list[str]]] = []
 
     def intercept(route: Route) -> None:
         nonlocal published, next_revision
@@ -296,6 +297,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
             route.fulfill(json={"items": list(reversed(history))})
         elif url.path == "/api/v1/external-services/usage":
             params = parse_qs(url.query)
+            usage_queries.append(params)
             empty = params.get("state") == ["unknown"]
             route.fulfill(
                 json={
@@ -540,6 +542,23 @@ def verify(browser: Browser, width: int, height: int) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
         page.screenshot(path=Path(output) / f"billing-{width}.png", animations="disabled")
+    task_id = "00000000-0000-4000-8000-000000000101"
+    usage_queries.clear()
+    page.goto(f"https://settings.invalid/settings/billing?task={task_id}")
+    remove = records.get_by_role("button", name="移除任务范围")
+    expect(remove).to_be_visible()
+    records.get_by_label("结算状态").select_option("unknown")
+    expect(records.get_by_text("没有匹配的调用记录")).to_be_visible()
+    expect(remove).to_be_visible()
+    records.get_by_role("button", name="清除筛选").first.click()
+    expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
+    assert usage_queries and all(item.get("q") == [task_id] for item in usage_queries)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        page.screenshot(path=Path(output) / f"billing-scope-{width}.png", animations="disabled")
+    remove.click()
+    expect(remove).to_have_count(0)
+    expect(page).to_have_url("https://settings.invalid/settings/billing")
     assert not errors, errors
     print(f"{width}×{height} 分区导航、用量与费用、策略保存发布、版本历史及布局通过")
     context.close()

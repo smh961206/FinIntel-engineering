@@ -104,7 +104,7 @@ export function BindForm({
     if (credentials.isPending) return "正在检查平台授权…";
     if (credentials.isError || !credential) return "无法读取授权状态，请打开平台授权面板重试。";
     if (!ready) return "请检查或重新授权" + platform[credential.platform] + "账号。";
-    return "绑定后，系统会自动监控新作品并解析直播间。直播监控可在对应平台的账号卡片上开启。";
+    return "绑定后自动查找直播间。直播监控需手动开启，作品监控暂时只保存设置。";
   }
   const valid = validProfileUrl(target, url);
   return (
