@@ -90,7 +90,8 @@ macos_browser_preflight_20261226:
   protection: 运行浏览器前只读检查 finintel-demo，未发现受保护对象，未使用豁免。未部署或修改录制、系统设置和浏览器配置。独立临时脚本和旧副本需遵循仓库指令。
 transcript_sources_304:
   date: '2026-12-26'
-  status: mock_only
+  status: deployed_pending_live_acceptance
+  release: 初次离线验证记录保留如下。部署与候选登记见 reading_release_308。
   scope: ADR-304。M1-03 校对、M1-04 逐字稿与覆盖、M1-08 重校与来源、M3-01 语义分段评测。M2-03 仅继承要求。沿用 M1-06 服务路由与费用约束。
   decisions: 现行选择见 backlog.yaml 的 transcript_policy 和 reading_policy。新建真实校对沿用 PT-025，取消纠错风险筛选。优先验证 PT-026，规则型分段暂缓。ASR 短碎片合并保留规划，验证后由系统自动处理新批次。
   changes:
@@ -122,7 +123,8 @@ reading_review_304:
   pending: 待人工独立标注、复核后先计算历史误切、漏切和 F1。真实 A/B 须另行确认单场授权、候选版本、同模型及费用上限。未验证真实质量、时延与费用。仅新增离线材料和工具，无数据库迁移，回退不影响生产任务。
 reading_audio_boundaries_308:
   date: '2026-12-26'
-  status: deployment_approved
+  status: deployed_pending_live_acceptance
+  release: 初次离线验证记录保留如下。部署与候选登记见 reading_release_308。
   scope: M1-04、M1-08、M3-01。ADR-308，逐字稿跨片语义、音频缺口和评测的输入一致性。未变更整项验收状态。
   evidence:
     - 经授权在本次对话完成同一场 13 个窗口的辅助盲标，原始标注与历史结果单独保留。随后结合只读时间证据补入 4 处中断，复核稿 21 段，2061 字符完全保留。正文、断点和历史答案仅限本地私有目录。
@@ -136,7 +138,7 @@ reading_audio_boundaries_308:
     - backend/.venv/bin/python 分别执行 scripts/validate_openapi_official.py、scripts/validate_ai_contracts.py 和 scripts/validate_runtime_contracts.py，均退出 0。
     - 隔离源码快照执行 scripts/validate_final_design.py 通过，退出 0。未复制本机凭据及真实样本。仅核对静态设计与依赖。
   protection: 本次复查 scripts/check_live_recovery.py 无受保护对象，未使用豁免。无新外呼、生产写入或部署，无数据库迁移。回退前由兼容版本处理含新增边界的在途任务并核对费用。
-  pending: 工作流已获准部署。以独立样本核验句末、段末、费用及时延。ASR 短碎片合并仍保留规划，规则分段暂缓，校对不做风险筛选。
+  pending: 已部署，待实播与独立样本验证。ASR 短碎片合并仍保留规划，规则分段暂缓，校对不做风险筛选。
 reading_review_preflight_308:
   date: '2026-12-26'
   scope: M3-01。ADR-158、ADR-304、ADR-308。获准在本机按时间倒序筛选最近 10 场已结束直播的 PT-026 元数据，排除已参与优化的旧场次。仅为排在首位的符合初筛条件的单场生成本地材料，上限 13 个窗口。未把新正文或历史答案送入对话。
@@ -149,7 +151,30 @@ reading_review_preflight_308:
     - 在 backend 下运行 .venv/bin/python -m pytest -q --tb=short tests/test_reading_{blind,candidate,quality}.py tests/test_live_reading_schedule.py，69 项通过，退出 0。
     - 本机使用启用沙箱、禁用网络的 Chrome 在 1280、390、320 像素宽度核对独立盲标页面，两窗翻页、可选点数量、初始禁用下载及无横向溢出均通过。无意外请求或页面报错，退出 0。
   protection: 只读复查录制保护，无受保护对象，未使用豁免。未新建草稿、评测或业务任务，未外发、付费、部署、迁移或改写历史版本。仅更新核验说明和本地私有材料。
-  pending: 先核对当前请求构造方式下的独立成功运行，保留原摘要，再确认独立标注、已保存候选、单场授权、同模型和逐窗及累计费用上限。真实质量、费用、时延未验收。
+  pending: 上述为初次预检。后续授权和 V4 草稿见 reading_release_308。尚无可同输入对照的独立窗口，真实质量、费用、时延未验收。
+reading_release_308:
+  date: '2026-12-26'
+  status: deployed_pending_live_acceptance
+  scope: M1-03、M1-04、M1-08、M3-01。ADR-304、ADR-308。用户批准定向部署及候选登记，ADR-158 真实报告与人工评审门槛保留。
+  revision: ffa80595
+  target: finintel-demo
+  package: data/releases/reading-308-ffa80595-20261226
+  verification:
+    - 冻结 Git 树 6bab7cd5a0d4d88d5f30de7f1337598e4db48a22。23 个 Python 文件的 Ruff 检查、格式及 mypy 通过。scripts/validate_{final_design,runtime_contracts,ai_contracts,openapi_official}.py 均退出 0。
+    - 在 backend 下运行 .venv/bin/python -B -m pytest -q --tb=short tests/test_{audio_boundaries,live_reading_schedule,reading_blind,reading_quality,reading_candidate,reading_layout,recording_read,web_current,transcript_prompt_examples,task_context}.py，193 项通过。有一条 Starlette 测试客户端弃用提示。临时 PG17 与模拟服务执行 bash scripts/test_m1_pipeline.sh --summary-requests，43 项通过。均退出 0。
+    - pnpm --dir apps/web 分别执行 api:check、docs:check、build 和 test --maxWorkers=1 --testTimeout=20000 TaskTrace LiveProcessing.partial transcriptGroups LiveWorkbench PromptReviewTasks，分别核对生成接口、4 项清单、构建和 152 项回归，均退出 0。构建有大包提醒。带沙箱 Chrome 运行 apps/web/scripts/test_{live_ai,task_detail,reading_label}_browser.py，合成接口的 5、6、3 组视口通过。未使用真实登录和媒体播放。
+  deployment:
+    - 在发布目录按顺序用 backend/.venv/bin/python -B 执行 release.py 的 pack、prepare、deploy，均退出 0。按部署前只读挂载分别叠加 10 个后端文件的变更，保留两处 Worker 与 API 已有的总结阶段差异。断网导入、镜像、配置及逐服务回退验证通过。
+    - 北京时间 20:49 至 20:52 先后更新 batch-worker-1、batch-worker-2、worker、api、web。逐服务使用 --no-deps --no-build --pull never --wait，仅替换对应的只读挂载。部署脚本执行期间 17 次录制保护检查均无受保护对象，未使用豁免。每次切换前运行任务、执行尝试、在途预留、扫码、队列、待投递及多跳切分计数均为零。
+    - 20:52:59 复核九服务健康，镜像未变，采集器、调度、数据库和授权出口实例未变。3 个 Worker 各 291 份及 API 292 份挂载源码与快照一致。Web 7 个路由及 225 个脚本和样式内容一致，含 186 份保留资源。健康及匿名访问保护通过。无数据库迁移，未执行生产回滚。回退前按 ADR-308 先处理在途任务和费用。
+  prompt:
+    status: blocked_no_matching_window
+    baseline: PT-026 V1 保持发布
+    candidate: PT-026 V4 草稿。初次本机只读核对进程达到 10 秒超时，延长进程等待后核验通过。通过新 API 实例的 PromptVersionService、幂等回执及审计事务登记，回读确认 V1 和 V4 的状态、正文摘要、输出契约及审计。未改写旧版。
+    candidate_sha256: 3be1627105bf1c6c1376a7f89b26c1d6806bc8b275f9734d83d97ced31dfd1ea
+    authorization: 仅限此前初筛剩余两场，每场至多 13 窗。只允许首个完全一致的窗口通过已授权单场通道使用 DeepSeek Flash，最多 2 次，合计上限 6.50 元。未授权修改常驻账号模式或全局预算。
+    result: 只读核验 6 窗与 13 窗。18 窗仅匹配旧版请求，另 1 窗没有可选句末。本次没有合格窗口，未建评测任务，未外发，调用 0 次，新增费用 0 元。未把用于诊断的旧场次加入独立样本。
+    next: 在当前请求构造逻辑下取得新的独立成功样本后，核对新增授权范围、独立标注、单场评测通道和预算。完成真实同窗 A/B 和人工评审后再决定是否发布 V4。未宣称模型质量、实播表现、时延或费用已验收。
 live_recovery_20261226:
   scope: M0-05、M1-01、M1-02、M1-04、M1-07、M1-08。修复直播语义分段、下播整场总结及双平台身份和房间检测。
   status: deployed_pending_live_acceptance
