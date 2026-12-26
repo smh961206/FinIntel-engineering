@@ -785,6 +785,21 @@ asr_supplier_attempt_trace:
     - 首次 Web 重建因历史局域网地址 10.97.131.115 已不存在而绑定失败；复检门禁仍为空后，用当前 en0 地址 172.20.10.12 覆盖端口并仅重建 Web，恢复健康。本机与局域网入口首页哈希均与发布包一致，入口资源含“合并入账含 2 次供应商请求”。
   remaining: 无数据迁移或回填；历史普通单次调用的 supplier_attempts 保持空数组。后续若增加新的供应商尝试角色或预处理版本，需同步扩展该只读白名单。
   rollback: 重新通过只读门禁后，仅将 API 与 Web 恢复到上一发布快照；原稿版本、账本、费用和任务结果不变，新字段只是从既有证据投影。
+runtime_performance_305:
+  date: '2026-12-26'
+  status: mock_only
+  scope: ADR-305。M0-03～05、M1-01～04、M1-07、M1-09 的媒体删除恢复、维护任务、双平台探测、批处理、指标和 Web/API 按需刷新。保留 5 秒开播探测及原有录制、授权、删除和费用保护。
+  evidence: 本地提交 ed5fd38a、c1d5867d。详见 docs/adr/ADR-305.md 和 docs/development/runtime-baseline-305.md。原部署只读采样与新代码离线回归分开记录，未发布。
+  checks:
+    - backend/.venv/bin/python scripts/runtime_baseline.py --samples 21 --interval 3 两次退出 0。原部署无运行任务和录制的采样窗口内，九容器平均合计 62.688% CPU，media_blobs 顺序扫描 649 次。未安装 pg_stat_statements，无法精确分摊各 SQL 的 CPU。
+    - 临时 PG17 三轮交替对照 57 份合成清单，原版每轮 115 条 SQL，新版首次 2 条、后续每轮 1 条。媒体文件表查询从每轮 57 条降至首轮 1 条、后续 0 条。未读取或清理真实媒体。
+    - bash scripts/test_m1_pipeline.sh --idle-runtime 退出 0，临时 PG17 集成 24 项通过。涵盖提交与回滚通知、跨目录分片、共享保护、恢复重试、重复复核查询预算及 SSE 游标。
+    - 在 backend 运行 .venv/bin/python -m pytest -q tests --ignore=tests/integration -m 'not integration' --tb=short 首轮退出 1，1832 项通过，7 项因沙箱禁止本机套接字绑定失败。授权后重跑该 7 项退出 0，合计 1839 项通过。另测 ../scripts/test_runtime_baseline.py 共 33 项通过。改动文件 Ruff、格式检查与 mypy 退出 0。
+    - 在隔离的 apps/web 运行 pnpm exec vitest run --maxWorkers=1 首轮退出 1，724 项通过、28 项失败。原超时下定向重跑 27 项通过、1 项超时，单独重跑 BillingPage.test.tsx 全部 3 项通过。累计 752 项均有通过记录，未取得单次全绿。pnpm lint、pnpm build 与改动文件 Prettier 检查退出 0，构建仍提示大包。
+    - backend/.venv/bin/python apps/web/scripts/test_overview.py apps/web/dist 退出 0。本机 Chrome 保留沙箱，合成数据覆盖 4 种宽度和有无直播两种状态，共 8 组。
+    - backend/.venv/bin/python scripts/check_live_recovery.py 初查 protected=0、exempt=4，仅申明辉 B 站指定房间，后续复核为 protected=0、exempt=0。本轮未重建服务、变更挂载或触发真实平台及付费调用。
+  remaining: 发布前重新检查录制保护。发布后核验各服务实际版本、清理通知、批处理权重和心跳计数。对照同负载窗口的资源占用、开播发现、录制、转写、批处理等待及页面时延，并补长期稳定性验收。实际 CPU 收益尚未确认。
+  rollback: 无数据库迁移。按受影响服务回退对应源码及 Web 资源，批处理恢复原 CPU 权重。保留删除清单、任务及媒体证据。
 runtime_idle_polling_optimization:
   scope: 运行维护优化。Procrastinate 在 listen_notify=True 时把兜底队列轮询从 0.2 秒放宽到 1 秒；Outbox 写入事务通过 pg_notify 唤醒 Scheduler，Scheduler 空闲时按 1、2、4、5 秒退避并在有新工作时复位；Collector 的 LivePoll 按最早 next_poll_at 休眠，最长 5 秒，不改账号原有 5 秒探测周期或并发策略。不修改数据库结构、业务状态机、录制协议或供应商调用。
   status: deployed

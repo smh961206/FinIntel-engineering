@@ -156,6 +156,7 @@ tasks:
   approval: offline
   status: passed
 - id: M0-04
+  runtime_performance: ADR-305。M0-03～05、M1-01～04、M1-07、M1-09 共用空闲开销回归与分负载采样。真实发布后按相同窗口复测，保留 NFR-01～06。
   title: 任务运行时和SSE骨架
   depends_on:
   - M0-02

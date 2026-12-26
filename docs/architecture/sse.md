@@ -24,6 +24,8 @@ data: {"schema_version":"1","epoch":"00000000-0000-4000-8000-000000000001","even
 
 ## 2. 无丢失的初始化与重连
 
+[ADR-305](../adr/ADR-305.md) 的读取规则适用于所有页面。服务端校验游标后，同一快照中已追平水位的请求省略事件明细查询。浏览器在同一批中按查询键去重，按场次、内容与用量范围更新。缺少可靠归属时保留大范围刷新。隐藏页暂存普通查询的失效状态，可见时合并重读，录制播放、凭据与基础健康查询保留即时更新，退出时清空等待集合。每个已授权 SPA 保留独立连接及重连游标。
+
 1. `GET /snapshot` 在 PG REPEATABLE READ 只读事务中读取 event_cursor 与 dashboard aggregate，返回 `{epoch,cursor,...}`；其他页面用 REST 单独获取资源，先建立全局流并缓冲变化，GET 完成后按 resource revision 去重/重取；不要把初次请求的页面数据视作全局快照的一部分。
 2. EventSource 连接 `after=cursor`，自动重连时 Last-Event-ID header 优先于初始 after；服务端以 snapshot epoch 校验。首次 replay 按 `event_id > after ORDER BY event_id LIMIT N`；每批短事务。PG LISTEN/NOTIFY 可作为唤醒提示（NOTIFY 丢失无影响），poll 兜底；连接不能持有长期数据库事务/连接，避免连接池耗尽。
 3. 每次取批在同一快照判断 epoch/最早可读 event id/当前 high watermark；若 after 已过保留边界、比 high watermark 更新、epoch 已改变或协议不兼容，发送 `event: stream.reset` + `{reason,snapshot_url}` 不带 id，关闭；客户端关闭旧 EventSource、刷新 snapshot/活动页面、重建流。完整 stream 不做服务器端按对象过滤，避免游标洞无法区分；未来过滤需要独立协议。

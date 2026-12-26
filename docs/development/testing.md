@@ -31,6 +31,14 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 
 新增同类入口时扩展共用定义和参数化用例。测试至少覆盖一条原始复现路径、一条同因路径和应保留的例外。历史记录保留验收时的行为与时间，后续差异注明现行说明的链接。
 
+## 后台与前端刷新开销回归
+
+按 [ADR-305](../adr/ADR-305.md) 新增后台任务时，检查同类轮询、共享读模型、通知入口和空闲路径，明确时限、进展判据和恢复方式。不得因游标非空推断已有处理进展。页面共享 SSE 和查询缓存，新增事件要验证相关、无关页面和隐藏页的请求次数。
+
+1. 在 backend 下运行 `.venv/bin/pytest -q tests/test_runtime_idle.py tests/test_runtime_polling.py tests/test_live_maintenance.py tests/test_collector_idle.py tests/test_healthcheck.py ../scripts/test_runtime_baseline.py`。常规 make test 包含计数回归。Web 使用 `pnpm --dir apps/web lint` 与 `pnpm --dir apps/web exec vitest run src/sse`，覆盖重复连接、隐藏页和请求数量。
+2. 运行 `backend/.venv/bin/python scripts/check_live_recovery.py` 复查录制保护后，使用 `bash scripts/test_m1_pipeline.sh --idle-runtime` 在临时 PG17 验证删除通知、共享文件、跨目录和进程中断恢复、账本保护、报告、SSE 回放与重置。此入口仅使用本机镜像及合成数据。
+3. [只读基线](../architecture/observability.md)分负载采样。同一窗口内观察业务事件密度、维护次数、API 请求、CPU 及读行数。对照服务实际加载版本、通知连接、批处理权重和真实业务延迟。未复测时不得按单元测试推算上线 CPU 降幅。
+
 ## 测试规则
 - Web 默认最多并行 3 个 Vitest worker，避免本地多进程争用导致 jsdom 交互超时。保留逐文件隔离、断言及原有超时。
 - 默认单元、契约、E2E 全部离线；Fake Provider 支持可编程延迟、超时、429、401、Schema错、乱序、重复事件、请求已发响应丢失及费用记录；测试使用隔离目录、临时 DB、虚拟时钟和固定 seed，不读取真实账号与付费 key。
