@@ -9001,10 +9001,11 @@ tasks:
       scope: 调用策略共用版本历史和丢弃确认。同一次确认失败后重试复用幂等键。保存设置后仍立即尝试发布，凭据和运行配置独立。
       evidence: "apps/web 下 pnpm test src/pages/settings/ExternalServicesPage.test.tsx 退出 0，4 项通过。FININTEL_UI_BUNDLE 指向临时 Vite 构建，仓库根目录 backend/.venv/bin/python -u apps/web/scripts/test_external_services_browser.py 退出 0。沙箱 Chrome 合成数据 1440、768、390、320 宽度通过，1440 和 390 在第二页连续丢弃 V5 和 V4，滚动偏差小于 1 像素。共用验证与边界见 M3-01.version_history_268。"
     unknown_review_301:
-      status: blocked_pending_provider_receipt
+      status: reconciled_manual_upper_bound
       scope: ADR-301，人工批量仅含已停止执行的真实直播未知预留。旧 submitted 仅按指定任务兼容已结束的丢失租约。写入前复查，有其他未决预留不批准重发。已随 9cf950c2 发布，历史未决预留须独立核对。
-      evidence: "只读核对 #74fbaa62，2026-12-23 22:31:19 至 22:31:39（上海）DeepSeek Flash PT-010，尝试 1 次，预留 #b97e3407 金额 CNY 0.08922000。无请求号、无账本、未重发。新筛选 SQL 只读计数 1，未提交任何对账操作。"
-      remaining: 实扣金额须以供应商回执为准。人工上限不能证明实扣。未修改预算、账本、凭证或旧任务。测试见 M1-07 summary_clock_301。
+      evidence: "核账前只读核对 #74fbaa62，2026-12-23 22:31:19 至 22:31:39（上海）DeepSeek Flash PT-010，尝试 1 次，预留 #b97e3407 金额 CNY 0.08922000。无请求号、无账本、未重发。新筛选 SQL 只读计数 1，未提交任何对账操作。"
+      reconciliation: "2026-12-26 18:29，用户指定按正常流程处理。按原预留 #b97e3407 上限人工估算入账 0.08922 元，流水 #e47682b3 和审计各 1 条。预演、单笔执行及再预演均退出 0。全库未知预留 0，原任务保持 FAILED、1 次尝试。未重发、未改额度，录制保护通过且未用豁免。"
+      remaining: 未取得逐笔供应商回执，实际扣款未确认。核验及通知解除见 docs/development/M1-live-audit-20261226.md。
     remaining: 已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     deepseek_time_pricing:
       status: deployed_pending_live_acceptance
@@ -9447,16 +9448,17 @@ tasks:
       findings: 正式库 49 笔按预留上限人工核账的任务均未标为估算。另有 8 项合成复现、2 项待集成验证的风险，见审计表。以上为 ADR-302 修复前的审计基线。
       production: 六个后端实例各核对 287 个源码文件，Web 核对 234 个发布源码文件、40 个线上资源。ASR、Flash、Pro 和共享凭据发布与加载登记一致。提示词清单仓库 1.6.5、挂载 1.6.4，已发布 PT-003 V8、PT-010 V31、PT-027 V6 仍待自然业务调用验证。
       validation: 既有后端 294 项、Web 156 项通过。隔离追加的无录制诊断和刷新 403 缓存断言均失败，未计为通过。只读门禁无保护对象，未使用豁免。无重发、核账、部署或迁移。
-      pending: 实施情况见 recovery_302。保留真实登录、双平台自然验收及唯一历史未知预留 0.08922 元的供应商回执核对。
+      pending: 实施情况见 recovery_302。保留真实登录与双平台自然验收。历史预留已按上限核账，见 M1-06.unknown_review_301。
     recovery_302:
       decision: 2026-12-26 用户批准全局方案，测试、备份、逐服务录制保护通过后仅更新受影响服务。
       status: deployed_pending_live_acceptance
       release: 017f7103，2026-12-26 18:20:53 逐服务发布到 finintel-demo。备份完整解码通过，发布前后 16 次录制检查无保护对象，未使用豁免。9 个实例健康，6 个后端各 289 文件及 Web 40 项资源一致。无迁移、手动重发或改账。
       validation: 后端定向 123 通过，临时 PG17 通知 17、总结 37，HLS 诊断测试同步修正后定向 18 通过。Web 合测 291 项通过、1 项超时，单独复跑 App 全部 39 项通过，带沙箱 Chrome 四种宽度合成验证通过。完整范围与前序失败见审计。
-      production: 正式库 49 笔上限核账均显示估算，合计 0.68233080 元未变。唯一待核预留 0.08922 元仍为 unknown，按预留唯一命中，未重复告警。两平台未开播，五阶段持续扫描。
+      production: 18:21 快照，正式库 49 笔上限核账均显示估算，合计 0.68233080 元未变。唯一待核预留 0.08922 元仍为 unknown，按预留唯一命中，未重复告警。两平台未开播，五阶段持续扫描。
       scope: 统一采集、持续停滞、建单前音频、五阶段进展、费用来源和通知权限。兼容既有观察与账本，无迁移。
       evidence: docs/development/M1-live-audit-20261226.md
-      pending: 双平台自然开播到报告与费用的端到端核验、真实登录跨标签和唯一未知预留的供应商对账。
+      billing_followup: 18:29:23 原费用告警在核账后自动解除，未重复发生。通知健康恢复 ok，未解除、严重及未读均为 0。人工上限核账共 50 笔，合计 0.77155080 元。
+      pending: 双平台自然开播到报告与费用的端到端核验、真实登录跨标签。
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
     editorial_303:
       status: deployed_pending_live_acceptance
