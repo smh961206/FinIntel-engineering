@@ -1,6 +1,9 @@
 """合成验证录制优先、上下文隔离和费用读取可观测性。"""
 
 import asyncio
+import os
+import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
@@ -9,11 +12,10 @@ from uuid import uuid4
 import pytest
 
 from finintel.auth.browser import BrowserAdapter
-from finintel.auth.platform_sessions import SessionBlocked
 from finintel.db.session import _observe_usage
 from finintel.heartbeat import measure_activity
 from finintel.live_maintenance import _empty_sessions
-from test_bili_read_recovery import PAYLOAD, STATE
+from test_bili_read_recovery import STATE
 
 
 def test_reservation_counts_only_fixed_scopes() -> None:
@@ -64,74 +66,46 @@ def test_closed_page_only_skips_fully_confirmed_audio() -> None:
     asyncio.run(run())
 
 
-def test_play_status_uses_disposable_request_for_each_route() -> None:
+@pytest.mark.parametrize("route", ["play_status", "play_backup", "bilibili_room"])
+def test_cancelled_open_reclaims_late_browser_without_any_request(route: str) -> None:
     async def run() -> None:
-        browser = Mock()
-        contexts = [
-            Mock(
-                get=AsyncMock(
-                    return_value=Mock(
-                        status=status, headers={}, json=AsyncMock(return_value=PAYLOAD)
-                    )
-                ),
-                dispose=AsyncMock(),
-            )
-            for status in (200, 403)
-        ]
-        factory = Mock(new_context=AsyncMock(side_effect=contexts))
-        adapter = BrowserAdapter(
-            browser, requests=factory, resolve=None, intercept=Path("fixture.sock")
-        )
-        with patch("finintel.auth.browser.browser_proxy") as proxy:
-            assert await adapter.play_status("123", STATE) == PAYLOAD
-            with pytest.raises(SessionBlocked):
-                await adapter.play_backup("123", STATE)
-            await adapter.drain_reads()
-            for options in factory.new_context.await_args_list:
-                assert options.kwargs["storage_state"]["origins"] == []
-                assert options.kwargs["proxy"] is proxy.return_value.__aenter__.return_value
-                assert options.kwargs["max_redirects"] == 0
-            for ctx in contexts:
-                assert ctx.get.await_args.kwargs["max_redirects"] == 0
-                ctx.dispose.assert_awaited_once()
-            browser.new_context.assert_not_called()
-            with pytest.raises(OSError, match="直播状态读取失败"):
-                await adapter.play_status("123", STATE.replace(b".bilibili.com", b".invalid"))
-            assert factory.new_context.await_count == 2
+        began = asyncio.Event()
+        release = asyncio.Event()
+        ctx = Mock(close=AsyncMock(), request=Mock(get=AsyncMock()))
 
-    asyncio.run(run())
+        async def create(**kwargs: object) -> Mock:
+            began.set()
+            await release.wait()
+            return ctx
 
-
-def test_light_request_disposes_on_cancel_before_slot_reuse() -> None:
-    async def run() -> None:
-        started = asyncio.Event()
-        closing = asyncio.Event()
-        dispose = asyncio.Event()
-
-        async def wait_for_response(*args: object, **kwargs: object) -> None:
-            started.set()
-            await asyncio.Event().wait()
-
-        async def wait_for_close() -> None:
-            closing.set()
-            await dispose.wait()
-
-        ctx = Mock(get=wait_for_response, dispose=wait_for_close)
-        factory = Mock(new_context=AsyncMock(return_value=ctx))
-        adapter = BrowserAdapter(
-            Mock(), requests=factory, resolve=None, intercept=Path("fixture.sock")
-        )
+        browser = Mock(new_context=AsyncMock(side_effect=create))
+        adapter = BrowserAdapter(browser, resolve=None, intercept=Path("fixture.sock"))
         adapter._json_slots = asyncio.BoundedSemaphore(1)
         with patch("finintel.auth.browser.browser_proxy"):
-            task = asyncio.create_task(adapter.play_status("123", STATE))
-            await asyncio.wait_for(started.wait(), 1)
+            task = asyncio.create_task(getattr(adapter, route)("123", STATE))
+            await asyncio.wait_for(began.wait(), 2)
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-            await asyncio.wait_for(closing.wait(), 1)
             assert adapter._json_slots.locked()
-            dispose.set()
-            await asyncio.wait_for(adapter.drain_reads(), 1)
+            release.set()
+            await asyncio.wait_for(adapter.drain_reads(), 2)
             assert not adapter._json_slots.locked()
+            ctx.request.get.assert_not_called()
+            ctx.new_page.assert_not_called()
+            ctx.close.assert_awaited_once()
 
     asyncio.run(run())
+
+
+def test_authorization_probe_does_not_load_heartbeat_runtime() -> None:
+    src = Path(__file__).resolve().parents[1] / "src"
+    code = """import sys
+from finintel import healthcheck
+healthcheck._check_authorization=lambda: {"status":"ready"}
+assert healthcheck._probe(["--role","collector","--auth-channel"])["status"]=="ready"
+assert not {"finintel.heartbeat","pathlib","datetime","asyncio","http.client"} & sys.modules.keys()
+"""
+    subprocess.run(
+        [sys.executable, "-S", "-c", code], env={**os.environ, "PYTHONPATH": str(src)}, check=True
+    )

@@ -12,17 +12,7 @@ from pathlib import Path
 from time import monotonic
 from typing import Literal
 
-from playwright.async_api import (
-    APIRequest,
-    APIRequestContext,
-    Browser,
-    BrowserContext,
-    Error,
-    ProxySettings,
-    Response,
-    Route,
-    StorageState,
-)
+from playwright.async_api import Browser, BrowserContext, Error, Response, Route, StorageState
 from playwright.async_api import Request as BrowserRequest
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -427,7 +417,6 @@ class BrowserAdapter:
         intercept: Intercept,
         offline_manual: ManualSource | None = None,
         douyin_direct: DouyinDirect | None = None,
-        requests: APIRequest | None = None,
     ):
         if isinstance(intercept, Path) != (resolve is None):
             raise ValueError("出口和合成解析器不得混用")
@@ -435,7 +424,6 @@ class BrowserAdapter:
             raise ValueError("合成操作源禁止使用平台出口")
         self.offline_manual = offline_manual
         self.browser = browser
-        self.requests = requests
         self.douyin = DouyinSession(
             browser, intercept.with_name("scan.sock") if isinstance(intercept, Path) else None
         )
@@ -464,17 +452,29 @@ class BrowserAdapter:
 
         await self._json_slots.acquire()
         try:
-            ctx = await _bili_step(kind, "context", create())
+            opening = asyncio.create_task(_bili_step(kind, "context", create()))
         except BaseException:
             self._json_slots.release()
             raise
 
         async def finish() -> None:
             try:
-                await _bili_step(kind, "close", ctx.close())
+                opened = await opening
+                await _bili_step(kind, "close", opened.close())
             finally:
                 self._json_slots.release()
 
+        # 探测提前结束时，浏览器端可能已经分配上下文。保留创建任务的所有权，
+        # 迟到的结果只允许关闭，不再发请求或提前释放名额。
+        try:
+            ctx = await asyncio.shield(opening)
+        except asyncio.CancelledError:
+            count_activity("browser.cancelled_open")
+            await self._json_cleanup.close(opening, finish)
+            raise
+        except BaseException:
+            self._json_slots.release()
+            raise
         try:
             yield ctx
         finally:
@@ -893,52 +893,6 @@ class BrowserAdapter:
                 raise OSError("头像尺寸无效")
             return base64.b64decode(data, validate=True)
 
-    @asynccontextmanager
-    async def _play_request(
-        self, kind: _BiliRead, saved: StorageState, proxy: ProxySettings
-    ) -> AsyncIterator[APIRequestContext]:
-        # 正式 Collector 注入同一 Playwright 驱动。旧嵌入入口仍走隔离的浏览器上下文。
-        if self.requests is None:
-            async with self._browser_context(
-                kind,
-                lambda: self.browser.new_context(
-                    storage_state=saved,
-                    proxy=proxy,
-                    accept_downloads=False,
-                    service_workers="block",
-                ),
-            ) as ctx:
-                count_activity("browser.contexts")
-                yield ctx.request
-            return
-        # 不共用 Cookie 容器或响应缓存。关闭完成前仍占用同一批读取名额。
-        await self._json_slots.acquire()
-        try:
-            request = await _bili_step(
-                kind,
-                "context",
-                self.requests.new_context(
-                    storage_state=saved,
-                    proxy=proxy,
-                    max_redirects=0,
-                ),
-            )
-        except BaseException:
-            self._json_slots.release()
-            raise
-
-        async def dispose() -> None:
-            try:
-                await _bili_step(kind, "close", request.dispose())
-            finally:
-                self._json_slots.release()
-
-        try:
-            count_activity("browser.request_contexts")
-            yield request
-        finally:
-            await self._json_cleanup.close(request, dispose)
-
     async def play_status(self, room_id: str, state: bytes) -> Document:
         """只读取授权房间状态，不跟随重定向，不获取媒体。"""
         if not decimal_id(room_id) or not isinstance(self.intercept, Path):
@@ -971,12 +925,21 @@ class BrowserAdapter:
                 browser_proxy(
                     self.intercept.with_name("scan.sock"), only_host=BILI_LIVE.encode("ascii")
                 ) as proxy,
-                self._play_request(kind, saved, proxy) as request,
+                self._browser_context(
+                    kind,
+                    lambda: self.browser.new_context(
+                        storage_state=saved,
+                        proxy=proxy,
+                        accept_downloads=False,
+                        service_workers="block",
+                    ),
+                ) as ctx,
             ):
+                count_activity("browser.contexts")
                 response = await _bili_step(
                     kind,
                     "response",
-                    request.get(
+                    ctx.request.get(
                         url,
                         timeout=BILIBILI_PLAY_TIMEOUT * 1000,
                         max_redirects=0,

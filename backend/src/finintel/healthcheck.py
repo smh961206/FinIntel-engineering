@@ -6,16 +6,13 @@ import json
 import os
 import sys
 import time
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-from finintel.heartbeat import read_heartbeat
 
 if TYPE_CHECKING:
     import socket
+    from pathlib import Path
 
-_COLLECTOR_SOCKET = Path("/run/finintel-auth/collector.sock")
+_COLLECTOR_SOCKET = "/run/finintel-auth/collector.sock"
 _DEFAULT_API_HEALTH_URL = "http://127.0.0.1:8000/api/v1/health"
 _PROBE_TIMEOUT_SECONDS = 3.0
 _MAX_COLLECTOR_REPLY = 1024 * 1024
@@ -58,6 +55,11 @@ async def _check_api() -> dict[str, Any]:
 
 
 def _check_fake(role: str) -> dict[str, Any]:
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+
+    from finintel.heartbeat import read_heartbeat
+
     role_name = str(role)
     path = Path(os.environ.get("FININTEL_HEARTBEAT_FILE", "/tmp/finintel-heartbeat.json"))
     payload = read_heartbeat(path)
@@ -113,7 +115,7 @@ def _read_collector_reply(connection: socket.socket, deadline: float) -> dict[st
     return value
 
 
-def _check_authorization(path: Path = _COLLECTOR_SOCKET) -> dict[str, str]:
+def _check_authorization(path: str | Path = _COLLECTOR_SOCKET) -> dict[str, str]:
     import socket
 
     deadline = time.monotonic() + _PROBE_TIMEOUT_SECONDS
