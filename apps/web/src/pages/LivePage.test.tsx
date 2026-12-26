@@ -1809,6 +1809,49 @@ it("按服务端全量筛选结果刷新直播总页数，筛选后不沿用上�
   expect(requests.at(-1)?.has("cursor")).toBe(false);
 });
 
+it.each([
+  [session.id, "总结", "总结"],
+  [session.id, "时间轴", "时间轴"],
+  [session.creator_id, "时间轴", "逐字稿"],
+  [session.id, "录制诊断", "逐字稿"],
+] as const)(
+  "文案巡检场次 %s 请求 %s 时只为匹配的正文选中 %s",
+  async (noticeSession, livePanel, expected) => {
+    const closed: ApiSchemas["LiveSession"] = {
+      ...session,
+      ai_state: "SUCCESS",
+      platform_state: "OFFLINE",
+      session_state: "CLOSED",
+      ended_at: "2026-12-17T01:00:00Z",
+    };
+    server.use(
+      http.get(directory + "/" + session.id, () => HttpResponse.json(closed)),
+      http.get(directory + "/" + session.id + "/playback", () =>
+        HttpResponse.json({ session_id: session.id, items: [] }),
+      ),
+      http.get(content + "/transcript", () =>
+        HttpResponse.json({ items: [first], next_cursor: null }),
+      ),
+      http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+      http.get(content + "/live-summary", () => new HttpResponse(null, { status: 204 })),
+    );
+    window.history.replaceState({ usr: { noticeSession, livePanel } }, "", "/live/" + session.id);
+    render(<App />);
+    expect(await screen.findByRole("button", { name: expected, pressed: true })).toBeVisible();
+    if (expected === "总结") {
+      expect(await screen.findByRole("region", { name: "整场总结" })).toBeVisible();
+    } else {
+      expect(
+        await screen.findByText(expected === "时间轴" ? "本周回顾" : first.text),
+      ).toBeVisible();
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const other = expected === "时间轴" ? "逐字稿" : "时间轴";
+    await userEvent.click(screen.getByRole("button", { name: other }));
+    expect(screen.getByRole("button", { name: other, pressed: true })).toBeVisible();
+  },
+);
+
 it("从任务详情进入时可直接打开总结页签", async () => {
   const closed: ApiSchemas["LiveSession"] = {
     ...session,

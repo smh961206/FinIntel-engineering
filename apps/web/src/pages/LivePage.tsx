@@ -134,6 +134,7 @@ function StopRecording({ session }: { session: Session }) {
 function Documents({ session }: { session: Session }) {
   const { state } = useLocation() as {
     state: {
+      noticeSession?: unknown;
       taskSession?: unknown;
       taskStart?: unknown;
       taskSequence?: unknown;
@@ -154,12 +155,18 @@ function Documents({ session }: { session: Session }) {
     state.taskSequence >= 0
       ? state.taskSequence
       : null;
+  const noticePanel =
+    state?.noticeSession === session.id &&
+    (state.livePanel === "总结" || state.livePanel === "时间轴")
+      ? state.livePanel
+      : undefined;
   const openPanel =
-    state?.taskSession === session.id && state.livePanel === "总结"
+    noticePanel ??
+    (state?.taskSession === session.id && state.livePanel === "总结"
       ? "总结"
       : taskStart !== null || taskSequence !== null
         ? "逐字稿"
-        : undefined;
+        : undefined);
   const id = session.content_id;
   const processing = ["PENDING", "RUNNING"].includes(session.ai_state);
   const refreshing = !session.ended_at || processing || session.session_state === "FINALIZING";

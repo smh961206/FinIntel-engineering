@@ -4190,6 +4190,12 @@ export interface components {
             unread: number;
             critical: number;
         };
+        EditorialIssue: {
+            location: string;
+            reasons: string[];
+            heading: string;
+            text: string;
+        };
         Notification: {
             /** Format: uuid */
             id: string;
@@ -4211,6 +4217,8 @@ export interface components {
             resolution: string | null;
             read_at: string | null;
             revision: number;
+            /** @description 仅登录后读取未解除的文案提醒详情时，按当前可见版本返回前 20 个问题位置和原文。列表省略。 */
+            quality_issues?: components["schemas"]["EditorialIssue"][] | null;
         };
         Setting: {
             key: string;

@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Bell, Inbox, Mail, MailOpen, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Bell, FileText, Inbox, Mail, MailOpen, RefreshCw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { isProblemError } from "../api/client";
@@ -52,13 +52,20 @@ const targetNames = {
 };
 const pageSize = 10;
 
+function isEditorial(item: Notice) {
+  return item.target === "live" && item.reason.startsWith("EDITORIAL_");
+}
+
+function sourceId(item: Notice) {
+  return item.object_id && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(item.object_id)
+    ? item.object_id
+    : null;
+}
+
 function NoticeSource({ item }: { item: Notice }) {
   const { setPanel } = usePlatformAuthPanel();
   // 只按契约内的对象和固定路由构造入口。标题、正文和解除依据一律作为纯文本。
-  const id =
-    item.object_id && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(item.object_id)
-      ? item.object_id
-      : null;
+  const id = sourceId(item);
   const linkClass =
     "inline-flex min-h-8 items-center gap-1 text-xs font-medium text-accent hover:underline";
   const icon = <ArrowUpRight aria-hidden className="size-3.5" />;
@@ -94,6 +101,19 @@ function NoticeSource({ item }: { item: Notice }) {
             任务详情 {icon}
           </Link>
         );
+      if (isEditorial(item)) {
+        const livePanel =
+          item.reason === "EDITORIAL_TIMELINE"
+            ? "时间轴"
+            : item.reason === "EDITORIAL_SUMMARY"
+              ? "总结"
+              : undefined;
+        return (
+          <Link className={linkClass} to={`/live/${id}`} state={{ noticeSession: id, livePanel }}>
+            查看场次正文 {icon}
+          </Link>
+        );
+      }
       const recording = item.reason.startsWith("RECORDING_");
       return (
         <Link
@@ -136,25 +156,72 @@ function readError(error: unknown) {
   if (error.status === 404) return "通知已不存在，请刷新列表。";
 }
 
-function NoticeDetail({ id }: { id: string }) {
+const issueLimit = 20;
+
+function QualityIssues({ summary, item }: { summary: Notice; item: Notice }) {
+  const current =
+    item.revision >= summary.revision &&
+    item.target === summary.target &&
+    item.reason === summary.reason &&
+    item.object_id === summary.object_id;
+  const issues = current ? item.quality_issues?.slice(0, issueLimit) : null;
+  if (!issues?.length) return <p className="text-sm text-muted">暂无可查看的问题原文。</p>;
+  return (
+    <section aria-label="问题原文" className="border-t border-border pt-3">
+      <h4 className="text-sm font-semibold">问题原文</h4>
+      {issues.length === issueLimit && (
+        <p className="mt-1 text-xs text-muted">详情最多展示前 {issueLimit} 处。</p>
+      )}
+      <ol className="divide-y divide-border text-sm leading-6 wrap-anywhere">
+        {issues.map((issue, index) => (
+          <li key={`${index}-${issue.location}`} className="space-y-1.5 py-3 last:pb-0">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-medium">{issue.location}</span>
+              <span className="text-xs text-secondary">{issue.reasons.join(" · ")}</span>
+            </div>
+            <blockquote className="border-l-2 border-border pl-3 whitespace-pre-wrap">
+              {issue.heading && <p className="font-medium">{issue.heading}</p>}
+              {issue.text && <p>{issue.text}</p>}
+            </blockquote>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function NoticeDetail({ summary, showIssues }: { summary: Notice; showIssues: boolean }) {
+  const editorial = isEditorial(summary);
   const detail = useQuery({
-    queryKey: [...queryKeys.notifications, "detail", id],
-    queryFn: ({ signal }) => getNotification(id, signal),
+    queryKey: [...queryKeys.notifications, "detail", summary.id, summary.revision, showIssues],
+    queryFn: ({ signal }) => getNotification(summary.id, signal),
+    gcTime: 0,
+    refetchOnMount: "always",
+    // 正常轮询保留当前阅读位置。收到通知变更事件时立即失效，重新核验前撤下原文。
+    ...(showIssues && {
+      staleTime: 60000,
+      refetchOnWindowFocus: "always",
+      refetchOnReconnect: "always",
+      refetchInterval: 30000,
+    }),
     retry: false,
   });
-  const item = detail.data;
+  // 原文仅取本次成功的详情。列表更新、来源隐藏或解除时，不沿用此前的原文。
+  const item =
+    editorial && (!detail.isFetchedAfterMount || detail.isError) ? undefined : detail.data;
   return (
     <>
       <DialogHeader>
+        <RefreshLine active={detail.isRefetching} />
         <DialogTitle icon={Bell}>通知详情</DialogTitle>
       </DialogHeader>
       <DialogBody>
-        {detail.isPending && <RowSkeletons label="正在读取通知详情" />}
+        {!item && !detail.isError && <RowSkeletons label="正在读取通知详情" />}
         {detail.isError && (
           <ReadFailure
             name="通知详情"
             message={readError(detail.error)}
-            stale={detail.isRefetchError}
+            stale={detail.isRefetchError && !!item}
             retrying={detail.isFetching}
             retry={() => void detail.refetch()}
           />
@@ -166,6 +233,9 @@ function NoticeDetail({ id }: { id: string }) {
             <p className="text-xs text-muted">
               {item.read_at ? `已读于 ${formatBeijingTime(item.read_at)}` : "未读"}
             </p>
+            {showIssues && !detail.isStale && !detail.isPaused && !item.resolved_at && (
+              <QualityIssues summary={summary} item={item} />
+            )}
           </div>
         )}
       </DialogBody>
@@ -173,7 +243,7 @@ function NoticeDetail({ id }: { id: string }) {
   );
 }
 
-function NoticeRow({ item }: { item: Notice }) {
+function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const mutation = useMutation({
@@ -188,6 +258,7 @@ function NoticeRow({ item }: { item: Notice }) {
     },
   });
   const resolved = !!item.resolved_at;
+  const showIssues = isEditorial(item) && !!sourceId(item) && !resolved && !listError;
   const source = item.platform === "bilibili" ? "B 站" : item.platform === "douyin" ? "抖音" : null;
   return (
     <article className="grid min-w-0 items-center gap-x-5 gap-y-2 px-4 py-4 @3xl:grid-cols-[minmax(0,1fr)_auto]">
@@ -218,11 +289,17 @@ function NoticeRow({ item }: { item: Notice }) {
                 item.read_at ? "font-medium" : "font-semibold",
               )}
             >
-              {item.title}
+              <span>{item.title}</span>
+              {showIssues && (
+                <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs font-medium text-accent">
+                  <FileText aria-hidden className="size-3.5" />
+                  查看问题原文
+                </span>
+              )}
             </DialogTrigger>
           </h3>
-          <DialogContent variant="form">
-            <NoticeDetail id={item.id} />
+          <DialogContent variant={isEditorial(item) ? "large" : "form"}>
+            <NoticeDetail summary={item} showIssues={showIssues} />
           </DialogContent>
         </Dialog>
         <Evidence item={item} />
@@ -346,7 +423,7 @@ export default function NotificationsPage() {
         )}
         <div className="divide-y divide-border">
           {rows.map((item) => (
-            <NoticeRow key={item.id} item={item} />
+            <NoticeRow key={item.id} item={item} listError={list.isRefetchError} />
           ))}
         </div>
         {list.isSuccess && rows.length === 0 && (

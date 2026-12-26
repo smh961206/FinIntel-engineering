@@ -9440,7 +9440,14 @@ tasks:
       production: 六个后端实例各核对 287 个源码文件，Web 核对 234 个发布源码文件、40 个线上资源。ASR、Flash、Pro 和共享凭据发布与加载登记一致。提示词清单仓库 1.6.5、挂载 1.6.4，已发布 PT-003 V8、PT-010 V31、PT-027 V6 仍待自然业务调用验证。
       validation: 既有后端 294 项、Web 156 项通过。隔离追加的无录制诊断和刷新 403 缓存断言均失败，未计为通过。只读门禁无保护对象，未使用豁免。无重发、核账、部署或迁移。
       pending: 复核 ADR-302，优先处理费用来源与异常漏报。保留真实登录、双平台自然验收及唯一历史未知预留 0.08922 元的供应商回执核对。
-    requirement_documents: [docs/adr/ADR-300.md, docs/development/M1-09.md]
+    requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
+    editorial_303:
+      status: implemented_pending_deployment
+      scope: 时间轴、总结的生成文案按新版本巡检，登录后可核对问题原文。历史阅读保留引语、混合摘录和有意义的限制。
+      evidence: docs/development/M1-09.md
+      validation: 后端 104 项、隔离 PG17 11 项、Web 409 项通过，合成通知页沙箱 Chrome 四种宽度通过。已部署旧页面另验登录后的 B 站搜索和定位、抖音真实录像单片和 PT-010 回放快照。
+      history: 双平台 2 位博主 12 场，269 条时间轴和 149 个总结块。最终规则在新阅读版无命中。指代不明及实质缺失说明保留。
+      remaining: 新变更未部署。无新付费、业务配置变更或历史重跑。待自然实播验证发布版本、质量提醒和解除，回滚演练另行安排。
     inspection_300:
       decision: 用户批准 ADR-300 全局方案及测试、备份、逐服务录制保护后的 finintel-demo 部署。
       implementation: 32b4b3d8。Collector 异步观察、主 Worker 五阶段扫描记录、Scheduler 独立巡检、通知及业务状态 API、Web 铃铛和通知中心。已读、解除与账务分开。

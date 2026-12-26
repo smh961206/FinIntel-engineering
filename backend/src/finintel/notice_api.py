@@ -23,6 +23,7 @@ from finintel.db.models import Notification as Row
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.history import visible
+from finintel.notice_editorial import DETAIL_LIMIT, PREFIX, EditorialIssue, editorial_detail
 from finintel.notices import HEARTBEAT_KEY, Target, notify_change
 from finintel.runtime.api import Dependency
 from finintel.runtime.models import Ack
@@ -51,6 +52,9 @@ class Notification(BaseModel):
     read_at: AwareDatetime | None
     resolved_at: AwareDatetime | None
     resolution: str | None
+    quality_issues: list[EditorialIssue] | None = Field(
+        default=None, max_length=DETAIL_LIMIT, exclude_if=lambda value: value is None
+    )
 
     @field_validator("severity", mode="before")
     @classmethod
@@ -213,7 +217,17 @@ def build_notice_router(
             if row is None:
                 raise HTTPException(404, "通知不存在")
             response.headers["ETag"] = _etag(row)
-            return (await _views(db, [row]))[0]
+            item = (await _views(db, [row]))[0]
+            if (
+                item.target == "live"
+                and item.object_id
+                and item.resolved_at is None
+                and row.incident_key
+                and row.incident_key.startswith(PREFIX)
+            ):
+                response.headers["Cache-Control"] = "no-store"
+                item.quality_issues = await editorial_detail(db, row.incident_key, item.object_id)
+            return item
 
     async def mark(identifier: UUID, key: str, match: str, *, read: bool) -> Ack:
         scope = ("local", "notification.readState", digest(b"notification:key:" + key.encode()))

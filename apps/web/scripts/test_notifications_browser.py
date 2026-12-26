@@ -134,9 +134,49 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
       ].map(el => [el.tagName, el.getAttribute('aria-label'), el.clientWidth, el.scrollWidth]);
     }""")
     assert not overflow, (width, overflow)
+    # 列表只给脱敏摘要，点击后才加载原文。长标题、无断词正文和尖括号按纯文本展示。
+    notice.update(
+        title="时间轴文案待核对",
+        body="场次 #10101010 · 时间轴 00:09:17。共 20 处，涉及处理术语。",
+        target="live",
+        reason="EDITORIAL_TIMELINE",
+        object_id=ID,
+        severity="warning",
+        revision=3,
+    )
+    api["/api/v1/notifications/" + ID] = {
+        **notice,
+        "quality_issues": [
+            {
+                "location": f"时间轴 00:09:{i + 17}",
+                "reasons": ["处理术语", "博主称谓"],
+                "heading": "读稿延续" * 8,
+                "text": "本窗主播提到 <合成测试> " + "X" * 200,
+            }
+            for i in range(20)
+        ],
+    }
+    page.reload()
+    opener = page.get_by_role("button", name="查看问题原文")
+    expect(page.get_by_role("link", name="查看场次正文")).to_have_attribute("href", "/live/" + ID)
+    expect(page.get_by_text("本窗主播", exact=False)).to_have_count(0)
+    opener.focus()
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("本窗主播提到 <合成测试>")
+    last = dialog.get_by_text("时间轴 00:09:36")
+    last.scroll_into_view_if_needed()
+    expect(last).to_be_in_viewport()
+    assert dialog.evaluate(
+        "(el) => el.scrollWidth <= el.clientWidth+1 && el.getBoundingClientRect().right <= innerWidth+1"
+    )
+    if output:
+        page.screenshot(path=Path(output) / f"editorial-{width}.png")
+    page.keyboard.press("Escape")
+    expect(opener).to_be_focused()
     assert not errors, errors
     context.close()
-    print(width, "通知跳转、键盘与焦点、已读独立、窄屏通过")
+    print(width, "通知跳转、键盘与焦点、已读独立、文案原文、窄屏通过")
 
 
 if __name__ == "__main__":

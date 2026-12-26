@@ -11565,6 +11565,18 @@ components:
         unread: {type: integer, minimum: 0}
         critical: {type: integer, minimum: 0}
       required: [status, checked_at, active, unread, critical]
+    EditorialIssue:
+      type: object
+      additionalProperties: false
+      properties:
+        location: {type: string}
+        reasons:
+          type: array
+          items: {type: string}
+          minItems: 1
+        heading: {type: string}
+        text: {type: string}
+      required: [location, reasons, heading, text]
     Notification:
       type: object
       additionalProperties: false
@@ -11599,6 +11611,13 @@ components:
           - {type: string, format: date-time}
           - {type: 'null'}
         revision: {type: integer, minimum: 1}
+        quality_issues:
+          description: 仅登录后读取未解除的文案提醒详情时，按当前可见版本返回前 20 个问题位置和原文。列表省略。
+          anyOf:
+          - type: array
+            maxItems: 20
+            items: {$ref: '#/components/schemas/EditorialIssue'}
+          - {type: 'null'}
       required: [id, severity, title, body, reason, target, object_id, platform, created_at,
         last_seen_at, occurrences, resolved_at, resolution, read_at, revision]
     Setting:

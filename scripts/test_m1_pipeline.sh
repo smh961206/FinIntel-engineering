@@ -71,6 +71,7 @@ if [[ "${1:-}" == "--business-notices" ]]; then
     tests/integration/test_notices.py \
     tests/integration/test_notice_live_pg.py \
     tests/integration/test_notice_pipeline.py \
+    tests/integration/test_notice_editorial.py \
     tests/integration/test_external_service_admin.py
   export PGUSER=finintel_owner
   export PGPASSWORD="$temporary_owner_password"

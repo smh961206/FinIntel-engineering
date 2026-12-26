@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from finintel.notice_api import Notification, NotificationHealth, NotificationPage
+from finintel.notice_editorial import EditorialIssue
 from finintel.notices import Signal
 from finintel.runtime.models import EventTopic, validate_payload
 
@@ -50,7 +51,7 @@ def test_notice_event_rejects_business_content(topic: EventTopic) -> None:
 
 def test_notice_api_samples_match_runtime_views() -> None:
     samples = json.loads((ROOT / "tests/contracts/api-examples.json").read_text(encoding="utf-8"))
-    for model in (Notification, NotificationHealth, NotificationPage):
+    for model in (Notification, NotificationHealth, NotificationPage, EditorialIssue):
         matching = [sample for sample in samples if sample["schema"] == model.__name__]
         assert matching
         for sample in matching:

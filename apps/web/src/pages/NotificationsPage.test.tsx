@@ -50,6 +50,154 @@ function open(path = "/notifications") {
 }
 const api = "*/api/v1/notifications";
 
+const editorial: Notice = {
+  ...item,
+  title: "时间轴文案待核对",
+  body: "共 2 处，涉及处理术语、博主称谓。",
+  target: "live",
+  object_id: taskFixture.id,
+  reason: "EDITORIAL_TIMELINE",
+  severity: "warning",
+};
+const issue: ApiSchemas["EditorialIssue"] = {
+  location: "时间轴 09:17",
+  heading: "直播读稿延续",
+  text: '本窗主播提到 <a href="https://example.invalid">消息</a>',
+  reasons: ["处理术语", "博主称谓"],
+};
+
+function notificationUpdated() {
+  const source = BrowserEventSource.instances.at(-1);
+  if (!source) throw new Error("没有事件连接");
+  const event = {
+    schema_version: "1",
+    epoch: snapshotFixture.epoch,
+    event_id: "11",
+    occurred_at: item.last_seen_at,
+    object_id: id,
+    topic: "notification.updated",
+    payload: { resource_id: id, revision: 2, version_id: null },
+  };
+  act(() => {
+    source.dispatchEvent(
+      new MessageEvent(event.topic, { data: JSON.stringify(event), lastEventId: "11" }),
+    );
+  });
+  return source;
+}
+
+it("文案巡检只在打开详情后逐条展示原文、位置与原因，保留原字句且不解析链接", async () => {
+  const user = userEvent.setup();
+  const second = {
+    location: "时间轴 10:26",
+    heading: "",
+    text: "https://example.invalid/next",
+    reasons: ["内容重复"],
+  };
+  let requests = 0;
+  server.use(
+    http.get(api, () => page([editorial])),
+    http.get(api + "/" + id, () => {
+      requests++;
+      return HttpResponse.json({ ...editorial, quality_issues: [issue, second] });
+    }),
+  );
+  open();
+  const trigger = await screen.findByRole("button", { name: /时间轴文案待核对.*查看问题原文/ });
+  expect(requests).toBe(0);
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const dialog = within(await screen.findByRole("dialog", { name: "通知详情" }));
+  const original = await dialog.findByRole("region", { name: "问题原文" });
+  const rows = within(original).getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent(issue.location);
+  expect(rows[0]).toHaveTextContent("处理术语 · 博主称谓");
+  expect(rows[0]).toHaveTextContent(issue.heading);
+  expect(rows[0]).toHaveTextContent(issue.text);
+  expect(rows[1]).toHaveTextContent(second.location);
+  expect(rows[1]).toHaveTextContent("内容重复");
+  expect(rows[1]).toHaveTextContent(second.text);
+  expect(dialog.queryByRole("link")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+  server.use(http.get(api + "/" + id, () => HttpResponse.json({}, { status: 403 })));
+  await user.click(trigger);
+  expect(await screen.findByText("无权查看通知，请确认当前登录状态。")).toBeVisible();
+  expect(screen.queryByText(issue.text)).toBeNull();
+});
+
+it("总结文案只展示前 20 处，收到变更后在新详情返回前撤下原文", async () => {
+  const user = userEvent.setup();
+  const summary: Notice = { ...editorial, reason: "EDITORIAL_SUMMARY", title: "总结文案待核对" };
+  const issues = Array.from({ length: 21 }, (_, i) => ({ ...issue, location: `专题 ${i + 1}` }));
+  let release: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let updated = false;
+  server.use(
+    http.get(api, () => page([summary])),
+    http.get(api + "/" + id, async () => {
+      if (!updated) return HttpResponse.json({ ...summary, quality_issues: issues });
+      await pending;
+      return HttpResponse.json({
+        ...summary,
+        revision: 2,
+        quality_issues: [{ ...issue, text: "修订后的原文" }],
+      });
+    }),
+  );
+  open();
+  await user.click(await screen.findByRole("button", { name: /查看问题原文/ }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText("专题 20")).toBeVisible();
+  expect(dialog.queryByText("专题 21")).toBeNull();
+  updated = true;
+  notificationUpdated();
+  try {
+    await waitFor(() => expect(dialog.queryByText("专题 20")).toBeNull());
+  } finally {
+    release();
+  }
+  expect(await dialog.findByText("修订后的原文")).toBeVisible();
+});
+
+it.each(["详情失败", "原文缺失", "来源隐藏", "通知解除", "列表版本更新", "列表刷新失败"])(
+  "文案巡检刷新后%s时撤下旧原文",
+  async (scenario) => {
+    const user = userEvent.setup();
+    let updated = false;
+    server.use(
+      http.get(api, () => {
+        if (updated && scenario === "列表刷新失败") return HttpResponse.json({}, { status: 503 });
+        return page([{ ...editorial, revision: updated && scenario === "列表版本更新" ? 2 : 1 }]);
+      }),
+      http.get(api + "/" + id, () => {
+        const detail = { ...editorial, quality_issues: [issue] };
+        if (!updated) return HttpResponse.json(detail);
+        if (scenario === "详情失败") return HttpResponse.json({}, { status: 503 });
+        return HttpResponse.json({
+          ...detail,
+          title: "最新通知详情",
+          object_id: scenario === "来源隐藏" ? null : detail.object_id,
+          resolved_at: scenario === "通知解除" ? item.last_seen_at : null,
+          quality_issues: scenario === "原文缺失" ? null : detail.quality_issues,
+        });
+      }),
+    );
+    open();
+    await user.click(await screen.findByRole("button", { name: /查看问题原文/ }));
+    expect(await screen.findByText(issue.text)).toBeVisible();
+    updated = true;
+    notificationUpdated();
+    if (scenario === "详情失败") await screen.findByRole("button", { name: "重试通知详情" });
+    else await screen.findByText("最新通知详情");
+    await waitFor(() => expect(screen.queryByText(issue.text)).toBeNull());
+    if (scenario === "原文缺失") expect(screen.getByText("暂无可查看的问题原文。")).toBeVisible();
+  },
+);
+
 it("从任意页面用键盘进入通知、查看详情，已读与解除独立，授权复用现有面板", async () => {
   const user = userEvent.setup();
   let current = item;
@@ -187,22 +335,8 @@ it("其他标签的通知更新、断线重连、游标重建均重读通知与�
   );
   open();
   await screen.findByText(item.title);
-  const source = BrowserEventSource.instances.at(-1);
-  if (!source) throw new Error("没有事件连接");
   current = { ...item, read_at: item.last_seen_at, revision: 2 };
-  const event = {
-    schema_version: "1",
-    epoch: snapshotFixture.epoch,
-    event_id: "11",
-    occurred_at: item.last_seen_at,
-    object_id: id,
-    topic: "notification.updated",
-    payload: { resource_id: id, revision: 2, version_id: null },
-  };
-  const change = new MessageEvent(event.topic, { data: JSON.stringify(event), lastEventId: "11" });
-  act(() => {
-    source.dispatchEvent(change);
-  });
+  const source = notificationUpdated();
   await screen.findByRole("button", { name: "标为未读" });
   await screen.findByRole("link", { name: "通知中心，0 条未读" });
   expect(snapshots).toBeGreaterThan(1);
@@ -283,6 +417,8 @@ it("未登录时不读取通知，登录后无权读取不展示假空状态", a
 it.each([
   ["RECORDING_MISSING", "录制诊断"],
   ["PIPELINE_TASK_MISSING", "AI 处理进度"],
+  ["EDITORIAL_SUMMARY", "查看场次正文"],
+  ["EDITORIAL_TIMELINE", "查看场次正文"],
 ] as const)("从 %s 直接进入本场 %s", async (reason, label) => {
   const user = userEvent.setup();
   const session = {
@@ -309,5 +445,15 @@ it.each([
   );
   open();
   await user.click(await screen.findByRole("link", { name: label }));
+  if (reason.startsWith("EDITORIAL_")) {
+    expect(await screen.findByText("本场未录制", {}, { timeout: 5000 })).toBeVisible();
+    expect(window.location.pathname).toBe("/live/" + session.id);
+    expect(window.history.state).toHaveProperty("usr", {
+      noticeSession: session.id,
+      livePanel: reason === "EDITORIAL_SUMMARY" ? "总结" : "时间轴",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    return;
+  }
   expect(await screen.findByRole("dialog", { name: label }, { timeout: 5000 })).toBeVisible();
 });

@@ -542,6 +542,7 @@ tasks:
 - id: M1-09
   title: 直播业务巡检与站内异常通知
   decision: ADR-300
+  editorial_303: 正式直播时间轴和总结文案巡检，站内按场次定位并鉴权核对原文。沿用 ADR-299、303，不新增付费或重跑。
   depends_on: [M0-03, M0-04, M0-05, M0-06, M1-01, M1-02, M1-03, M1-04, M1-06, M1-07, M1-08]
   offline_depends_on: [M0-03, M0-04, M0-05, M0-06, M1-01]
   deliverable: 双平台授权与监控、应录未录与停滞、五阶段进展、待对账与等待状态。站内聚合、已读、恢复留史及定位。见 docs/development/M1-09.md。

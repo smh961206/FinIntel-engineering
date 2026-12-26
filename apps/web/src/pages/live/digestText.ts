@@ -4,16 +4,19 @@ import { railTopicLabel } from "./playbackTopicLabel";
 // 只处理生成文字。时间轴重建、分章汇编和数字复核失败时都可能直接返回证据。
 function isExcerpt(heading: string, text: string) {
   return (
-    /^(?:分章补充\s*·\s*)?(?:逐字稿(?:原文|摘录)|原文摘录)(?:（主题待重建）)?$/u.test(heading) ||
+    // 旧版归并分别去重、拼接标题和正文，无法从分号推断哪段是原话。
+    /(?:^|[;；｜·])\s*(?:逐字稿(?:原文|摘录)|原文摘录)(?:（主题待重建）)?\s*(?:$|[;；｜])/u.test(
+      heading,
+    ) ||
     /^(?:原文摘录|逐字稿摘录|逐字稿原文)\s*[：:·]|^模型总结未完成，以下按原文顺序保留/u.test(text)
   );
 }
 
 // “窗口”也可能是交易、政策或时间概念，只在明确的叙述环境下移除。
 const frame =
-  /^(?:(?:本|全|整|当前|这一?)个?窗(?!口|户|帘|台|外|边|框|子|玻璃)|(?:本|全|整|当前|这一?)?个?窗口(?=(?:中|内)?(?:主播|博主|仅新增|主要(?:讲|围绕|讨论)|为(?:主播|博主)|谈到|提到|重申|未(?:说明|给出|新增)|延续[^，；：。]*重申|为[^，；：。]*互动)))(?:中|内)?/u;
+  /^(?:(?:本|全|整|当前|这一?)个?窗(?!口|户|帘|台|外|边|框|子|玻璃)|(?:本|全|整|当前|这一?)?个?窗口(?=(?:中|内)?(?:主播|博主|仅新增|主要(?:讲|围绕|讨论)|为(?:主播|博主)|谈到|提到|重申|[前后]半[^。]{0,48}(?:闲聊|寒暄|互动|读稿)|未(?:说明|给出|新增)|延续[^，；：。]*重申|为[^，；：。]*互动)))(?:中|内)?/u;
 const repetition =
-  /^(?:(?:所转为|属于?|仅为)?对(?:前|上)一?窗(?:口)?(?:已出现)?内容的重复|属(?:于)?(?:对)?前述(?:财经)?(?:读稿|闲聊|互动)?话题的延续(?:性强调|与口头互动)?|未展开实质内容|无实质财经内容|不构成主题性判断)$/u;
+  /^(?:(?:所转为|属于?|仅为)?对(?:前|上)一?窗(?:口)?(?:已出现)?内容的重复|属(?:于)?(?:对)?前述(?:财经)?(?:读稿|闲聊|互动)?话题的延续(?:性强调|与口头互动)?|未展开实质内容|不构成主题性判断)$/u;
 const transition =
   /^(?:仅新增|只有|仅有)(?:博主|主播)?(?:一句|少量)(?:口头)?(?:过渡语|寒暄|语气词)$/u;
 
@@ -30,7 +33,14 @@ function isCommentary(text: string) {
     );
 }
 
-// 单项缺失通常是具体的不确定性。只有明确在概述处理过程时才略去较短的清单。
+// 只处理完整的编辑套话。披露范围、条件或判断依据可能包含相同词汇。
+const evidence =
+  /如果|假设|假如|若|只要|只有|除非|一旦|否则|前提|条件|限制|风险|不得|不能|不应|不宜|不代表|不构成(?!主题性判断)|并非|尚未|未必|不确定|不保证|仅供|提示投资者|公司|企业|发行人|证据|公告|披露|研报|招股书|财报|质疑|理由|原因|依据|核实|采信|警示|监管要求/u;
+const emptyComment =
+  /^(?:全程|整段)?(?:无实质(?:财经)?(?:信息|内容)|未涉及(?:具体|实质)?财经内容)$/u;
+const shortChecklist =
+  /^(?:(?:具体)?证券或财经数据|具体数据口径或可核验的?引文|可核验的?口径或具体标的)$/u;
+
 function isChecklist(raw: string, minimum: number) {
   const text = raw.replace(frame, "");
   const list = /^(?:也|且|但)?(?:未(?:给出?|提供|新增|提及|指明|说明|涉及)|无)(.+)$/u.exec(
@@ -42,9 +52,9 @@ function isChecklist(raw: string, minimum: number) {
   const fields = text !== raw ? list.replace(/^[\p{Script=Han}]{2,8}的(?=具体)/u, "") : list;
   const items = fields.split(/[、或及与和]/u);
   return (
-    items.length >= minimum &&
+    (items.length >= minimum || shortChecklist.test(fields)) &&
     items.every((item) =>
-      /^(?:具体|任何|可核验的?|明确的?|新的?)?(?:证券(?:代码|标的|名称)?|书名|文件|数量|数字|数据(?:口径)?|(?:原文|消息|数据)?来源|口径|单位|标的|时段|幅度|消息原文|对象|生效安排|时间口径|发布(?:方|时间)|引文|币种|指数|个股|财经细节|细节|观点)$/u.test(
+      /^(?:具体|任何|明确的?|新的?)?(?:可核验的?)?(?:证券(?:代码|标的|名称)?|书名|文件|数量|数字|(?:财经)?数据(?:口径)?|(?:原文|消息|数据)?来源|口径|单位|标的|时段|幅度|消息原文|对象|生效安排|时间口径|发布(?:方|时间)|引文|币种|指数|个股|财经细节|细节|观点|政策|预测)$/u.test(
         item,
       ),
     )
@@ -60,6 +70,7 @@ function cleanClause(raw: string, commentary: boolean, trailing: boolean, checkl
     repetition.test(content) ||
     transition.test(content) ||
     ((commentary || (checklist && content.startsWith("多为"))) && isCommentary(content)) ||
+    (trailing && emptyComment.test(content)) ||
     (trailing && commentary && vagueNumbers.test(content)) ||
     (checklist && /^(?:相关)?(?:数字|数据)均为口述$/u.test(content)) ||
     (trailing && isChecklist(raw, commentary ? (framed ? 2 : 1) : 3))
@@ -72,13 +83,14 @@ function cleanClause(raw: string, commentary: boolean, trailing: boolean, checkl
           "博主继续$1$2$3",
         )
         .replace(/^延续(.+)的逐条重申$/u, "重申$1")
-        .replace(/^(?:主要)?(?:为|是)(?=主播|博主)/u, "")
+        .replace(/^(?:主要)?(?:为|是)(?=主播|博主|直播|互动|闲聊|读稿)/u, "")
     : content;
   return narrative
-    .replace(/延续(?:前|上)一?个?窗(?=的|\uE000)/gu, "延续此前")
+    .replace(/^(?:直播)?(读稿|朗读|问答|互动|闲聊|连线)延续$/u, "继续$1")
+    .replace(/(延续|承接|与|和)(?:前|上)一?个?窗(?=的|\uE000)/gu, "$1此前")
     .replace(/(?:前一|上一|上|前)个?窗(?:口)?(?=已(?:出现|提到|提及)|提到|提及|所述)/gu, "此前")
     .replace(
-      /(^|[\s｜、或与和由向据对称问请但若如按喷]|本场|随后|认为|提到|表示|仅新增|如果|来自|指出|其中|关于|最后|当时|本次|延续)主播(?!行业|群体|们|岗位|培训|职业|招聘|带货)/gu,
+      /(^|[\s｜、或与和由向据对称问请但若如按喷]|本场|随后|认为|提到|表示|仅新增|如果|来自|指出|其中|关于|最后|当时|本次|延续|直播中|(?:网友|观众|读者|粉丝)感谢|(?<!不)是(?=主播对))主播(?!行业|群体|们|岗位|培训|职业|招聘|带货|从业|资格|收入|薪资|这个职业|的(?:工作|职业|收入|岗位))/gu,
       "$1博主",
     );
 }
@@ -122,12 +134,14 @@ function cleanSentence(body: string) {
   const commentary = frame.test(body.trimStart());
   // 只清理句尾的缺项清单。后接判断、条件或因果时，这些信息可能就是依据。
   let tail = parts.length;
-  for (let i = parts.length - 1; i >= 0; i -= 2) {
+  const protectedContext = evidence.test(body);
+  for (let i = parts.length - 1; !protectedContext && i >= 0; i -= 2) {
     const raw = (parts[i] ?? "").trim();
     const clause = raw.replace(frame, "");
     if (
       clause &&
       !isChecklist(raw, 1) &&
+      !emptyComment.test(clause) &&
       !vagueNumbers.test(clause) &&
       !repetition.test(clause) &&
       !transition.test(clause)

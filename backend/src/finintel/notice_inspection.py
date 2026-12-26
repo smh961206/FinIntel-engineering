@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.auth.handoff import VerificationStep
 from finintel.db.models import Creator, NoticeObservation, PlatformAccount
 from finintel.db.session import Database
+from finintel.notice_editorial import editorial_signals
 from finintel.notice_live import COLLECTOR, HANDOFF, live_signals, stamp, verification
 from finintel.notices import mark_inspection_failed, sync_notices
 
@@ -54,6 +55,7 @@ async def inspect_once(database: Database) -> None:
     async with inspection(database) as (db, now):
         signals = await live_signals(db, now)
         signals.extend(await pipeline_signals(db, now))
+        signals.extend(await editorial_signals(db, now))
         await sync_notices(db, signals, now)
 
 
