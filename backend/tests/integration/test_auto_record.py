@@ -1052,9 +1052,28 @@ async def verify(
 
                             read.side_effect = timeout
                             try:
-                                self.warn()
-                                await asyncio.wait_for(called.wait(), timeout=3)
-                                await asyncio.sleep(0.1)
+                                # 请求返回早于诊断事务提交。确认真实写入后再模拟恢复，
+                                # 避免 recovered() 取消尚未提交的预取，误报诊断丢失。
+                                saved = asyncio.Event()
+
+                                async def observe_update(
+                                    target: PgLeaseStore,
+                                    ticket: Ticket,
+                                    changes: dict[str, object],
+                                    *,
+                                    terminal: str | None = None,
+                                ) -> None:
+                                    await update(target, ticket, changes, terminal=terminal)
+                                    if (
+                                        changes.get("douyin_alternate_enter_failure")
+                                        == "NAV_TIMEOUT"
+                                    ):
+                                        saved.set()
+
+                                with patch.object(PgLeaseStore, "update", new=observe_update):
+                                    self.warn()
+                                    await asyncio.wait_for(called.wait(), timeout=3)
+                                    await asyncio.wait_for(saved.wait(), timeout=3)
                                 assert self.recovered
                                 await self.recovered()
                             finally:
