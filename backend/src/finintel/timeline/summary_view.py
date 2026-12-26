@@ -6,6 +6,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from finintel.ai.resources import canonical_sha256
+from finintel.summary_phases import LOCAL_ASSEMBLY_NOTE as LOCAL_ASSEMBLY_NOTE
+from finintel.summary_phases import LOCAL_CHAPTER_NOTE as LOCAL_CHAPTER_NOTE
 
 from .coverage import Line, Missing
 from .transcript_final import ReplayReport
@@ -55,8 +57,6 @@ def numbers(text: str) -> set[str]:
 
 
 ASSEMBLY_NOTE = "整场综合输出截断，按已校验分章汇编，未再次调用模型。"
-LOCAL_CHAPTER_NOTE = "分章模型结果未通过校验，部分分章使用冻结逐字稿本地摘录。"
-LOCAL_ASSEMBLY_NOTE = "概览或详述未完成，以下仅按已校验的分章和原文引用汇编。"
 PROJECTION = "topic-brief-v3"
 
 

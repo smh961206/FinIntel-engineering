@@ -90,7 +90,7 @@ def test_full_page_repair_rejects_partial_citations_and_restores_short_refs() ->
     envelope = request.envelope
     refs = [str(line.anchor_id) for line in coverage.lines]
     assert [anchor.ref for anchor in envelope.anchors] == ["s1", "s2", "s3"]
-    assert envelope.payload["timeline"][0]["anchor_refs"] == ["s1", "s2", "s3"]
+    assert [row["anchor_refs"] for row in envelope.payload["timeline"]] == [["s1"], ["s2"], ["s3"]]
     assert request.limits.max_rounds == 2
     assert request.limits.max_repairs == 1
     context = SemanticContext(envelope, None, NO_TOOLS)
@@ -112,6 +112,28 @@ def test_full_page_repair_rejects_partial_citations_and_restores_short_refs() ->
     check.semantic(
         "PT-010", _chapter(refs[:1]), SemanticContext(legacy, None, NO_TOOLS), schema_path="report"
     )
+
+
+@pytest.mark.parametrize("count", [33, 500])
+def test_page_repair_has_complete_checklist_within_runtime_limit(count: int) -> None:
+    frozen = _fixture(count)
+    coverage = frozen.coverage
+    node = chapter_page(coverage, coverage.lines)
+    plan = Plan(_jobs(coverage)[0], frozen.summary, coverage.content_id, frozen=frozen, node=node)
+    request = asyncio.run(plan.request(MagicMock(), MagicMock(), pilot(coverage.session_id)))
+    envelope = request.envelope
+    PromptCompiler(resources()).compile(frozen.summary, envelope)
+    missing = {3, 4, 10, 19, 21, 26, 27} if count == 33 else set(range(2, count + 1))
+    output = _chapter([f"s{i}" for i in range(1, count + 1) if i not in missing])
+    with pytest.raises(SemanticValidationError) as error:
+        validator().semantic(
+            "PT-010", output, SemanticContext(envelope, None, NO_TOOLS), schema_path="report"
+        )
+    message = str(error.value)
+    assert len(message) < 4000
+    assert ", ".join(f"s{i}" for i in sorted(missing)) in message
+    assert "uncited_timeline" not in message
+    assert f"全部 {count} 条" in message
 
 
 def test_large_page_excerpt_is_schema_valid_and_preserves_every_line() -> None:

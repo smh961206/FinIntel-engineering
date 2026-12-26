@@ -61,6 +61,7 @@ from finintel.ai.validation import OutputValidator, SemanticContext
 from finintel.db.models import AgentPromptVersion, AgentRun, ToolCall
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
+from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import ClaimedAttempt
 
 AuthorityCheck = Callable[[], Awaitable[None]]
@@ -425,6 +426,13 @@ class AgentRuntime:
                         limitations=(("费用状态未知，正式发布前必须对账",) if cost_unknown else ()),
                     )
                 raise AgentLimitExceeded("agent round limit exceeded")
+        except TaskSuperseded as error:
+            # _chat_with_budget 已释放尚未发出的预留。此前已返回且结算的轮次
+            # 不能随输入作废而抹掉，未知费用仍走 AgentUnknownExternalEffect。
+            await self._finish_run(run_id, AgentRunState.CANCELLED)
+            if reservation_ids and not simulated_cost:
+                raise TaskSuperseded(str(error), confirmed=True) from error
+            raise
         except BudgetAdmissionRejected as error:
             await self._finish_run(run_id, AgentRunState.WAITING_BUDGET)
             return _outcome(

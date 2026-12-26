@@ -5,15 +5,48 @@ from finintel.db.models import Task, TaskAttempt, TranscriptSegment
 from finintel.runtime.api import _attempt_dto
 from finintel.runtime.task_context import (
     format_summary_text,
+    partial_summary_scope,
     playback_start_ms,
     result_summary,
     summary_from_output,
     summary_from_view,
     summary_scope,
+    task_display_reason,
     task_review_detail,
     task_scope,
     task_sequence,
 )
+from finintel.summary_phases import LOCAL_ASSEMBLY_NOTE, LOCAL_CHAPTER_NOTE
+
+
+def test_failure_projection_is_scoped_and_does_not_copy_exception_text() -> None:
+    for kind, code, reason, expected in (
+        (
+            "transcript.reading_layout",
+            "EXECUTION_EXCEPTION",
+            "ValueError: 语义分段源版本或音频缺口已变化",
+            "READING_LAYOUT_INPUT_CHANGED",
+        ),
+        (
+            "live.summary",
+            "ANALYSIS_FAILED",
+            "uncited_chapter_anchors@sections: private",
+            "SUMMARY_CITATIONS_MISSING",
+        ),
+    ):
+        task = Task(
+            kind=kind,
+            state="FAILED",
+            control_reason=code,
+            result_manifest={"failure": {"code": code, "reason": reason}},
+        )
+        assert task_display_reason(task) == expected
+        assert task.control_reason == code
+        task.kind = "live.topics"
+        assert task_display_reason(task) == code
+        task.kind = kind
+        task.result_manifest["failure"]["reason"] = "unknown error: private"
+        assert task_display_reason(task) == code
 
 
 def test_asr_scope_uses_registered_audio_bounds() -> None:
@@ -258,8 +291,25 @@ def test_local_recovery_is_distinguished_from_paid_generation() -> None:
         "semantic_inputs": {"summary_stage": "chapters", "recovered_from_task_id": str(uuid4())},
     }
     assert task_scope(task) == "分章整理 · 本地补全 · 已完成 0 页 · 已归并 0 次"
+    task.state = "PARTIAL_SUCCESS"
+    steps = {
+        "chapter_page:0": {"run_id": str(uuid4())},
+        "chapter_page:1": {"local": True},
+        "chapter_merge:1:1": {"local": True},
+    }
+    task.result_manifest = {"workflows": {"summary-v1": {"steps": steps}}}
+    assert task_scope(task) == "分章整理 · 共 2 页 · 第 2 页使用本地摘录"
     task.input_manifest["semantic_inputs"]["summary_stage"] = "overview"
     assert task_scope(task) == "已核验分章 · 本地汇编与发布"
+
+
+def test_partial_summary_separates_frozen_coverage_and_local_generation() -> None:
+    assert partial_summary_scope(["未登记说明"], None) is None
+    assert partial_summary_scope([], True) == "材料覆盖不完整"
+    assert partial_summary_scope([LOCAL_ASSEMBLY_NOTE], False) == "按已核验分章本地汇编"
+    assert partial_summary_scope([LOCAL_CHAPTER_NOTE], True) == (
+        "部分分章使用本地摘录 · 材料覆盖不完整"
+    )
 
 
 def test_summary_requests_use_profile_labels_but_keep_legacy_editions() -> None:

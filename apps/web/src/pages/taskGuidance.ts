@@ -100,6 +100,11 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
     review || promptDrivenTasks.has(task.kind)
       ? { advice, destination: "提示词工程" }
       : live(advice);
+  // 历史尝试保留通用错误码，任务读取投影能按已知原因提供更具体的建议。
+  if (task.reason === "READING_LAYOUT_INPUT_CHANGED")
+    return live("请核对最新逐字稿的分段结果，旧版本无需重试。");
+  if (task.reason === "SUMMARY_CITATIONS_MISSING")
+    return live("请核对后续分章是否已用原文摘录补全。重新生成可能产生费用。");
   switch (error || task.reason) {
     case "analysis_model_unavailable":
     case "ASR_CONFIG_CHANGED":

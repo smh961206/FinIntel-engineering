@@ -60,6 +60,11 @@ class AutoRetry:
 
 
 STABLE_RETRY_POLICIES = frozenset({"bili_incident_v1", "douyin_enter_v1"})
+RECOVERABLE_CAPTURE_FAILURES = (
+    "RecorderProcessFailed",
+    "SpoolTimelineError",
+    "RecordingDatabaseBusy",
+)
 TRANSIENT_PREFLIGHT_STATUS = frozenset(
     {"STATUS_STALE", "STATUS_UNAVAILABLE", "LEASE_STALE", "TARGET_STALE"}
 )
@@ -432,11 +437,7 @@ def automatic_retry(
         elif run.state == "INTERRUPTED":
             if not info.get("recovered_video_end_ms") or (
                 reason != "STORAGE"
-                and info.get("recoverable_failure")
-                not in (
-                    "RecorderProcessFailed",
-                    "SpoolTimelineError",
-                )
+                and info.get("recoverable_failure") not in RECOVERABLE_CAPTURE_FAILURES
             ):
                 return None
         else:

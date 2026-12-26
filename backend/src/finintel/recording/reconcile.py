@@ -37,6 +37,7 @@ from .lease import LeaseConflict, Ticket, Video, _register_video, register_captu
 from .media_discontinuity import MEDIA_DISCONTINUITY, media_gap_evidence
 from .packet_edges import edges
 from .retirement import recording_is_retired
+from .retry import RECOVERABLE_CAPTURE_FAILURES
 from .rolling import (
     RollingIndex,
     StoragePressure,
@@ -584,8 +585,7 @@ async def recover_real_prefix(
             and (
                 expired
                 or snapshot.process_info.get("stop_reason") == "STORAGE"
-                or snapshot.process_info.get("recoverable_failure")
-                in ("RecorderProcessFailed", "SpoolTimelineError")
+                or snapshot.process_info.get("recoverable_failure") in RECOVERABLE_CAPTURE_FAILURES
             )
         ):
             from .spool_recovery import recover_published_spool
@@ -671,12 +671,13 @@ async def recover_real_prefix(
             ):
                 return
             ticket = Ticket(creator_id, session_id, run_id, run.run_no, run.fence, True)
+            # 录制期间音频已独立登记，序号从零开始。只有视频轨可与 MKV 前缀比对。
             registered = (
                 await db.execute(
                     select(MediaSegment, MediaBlob)
                     .join(MediaArtifact, MediaArtifact.id == MediaSegment.artifact_id)
                     .join(MediaBlob, MediaBlob.id == MediaArtifact.blob_id)
-                    .where(MediaSegment.run_id == run_id)
+                    .where(MediaSegment.run_id == run_id, MediaSegment.track == "video")
                     .order_by(MediaSegment.sequence_no)
                 )
             ).all()

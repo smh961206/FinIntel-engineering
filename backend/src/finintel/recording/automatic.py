@@ -21,7 +21,7 @@ from .bili_trial import BiliTrial
 from .lease import LeaseConflict
 from .reconcile import recover_real_prefix
 from .retirement import recording_is_retired
-from .retry import automatic_retry, capture_identity
+from .retry import RECOVERABLE_CAPTURE_FAILURES, automatic_retry, capture_identity
 from .rolling import StoragePressure
 from .route_feedback import HANDOFF_TTL, FlvHandoff, recent_failures
 
@@ -163,8 +163,7 @@ class AutoRecorder:
                 and not info.get("recovered_video_end_ms")
                 and (
                     info.get("stop_reason") == "STORAGE"
-                    or info.get("recoverable_failure")
-                    in ("RecorderProcessFailed", "SpoolTimelineError")
+                    or info.get("recoverable_failure") in RECOVERABLE_CAPTURE_FAILURES
                 )
             ):
                 try:

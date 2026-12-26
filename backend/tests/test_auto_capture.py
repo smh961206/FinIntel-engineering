@@ -1486,6 +1486,39 @@ def test_hot_retry_uses_immediate_exponential_backoff_only_for_recoverable_runs(
     assert automatic_retry(closed, "a" * 64, now) is None
 
 
+@pytest.mark.parametrize("policy", ["bili_incident_v1", "douyin_enter_v1"])
+def test_database_wait_reconnect_requires_verified_video_and_same_identity(policy: str) -> None:
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    info = {
+        "auto_identity": "fixture",
+        "synthetic": False,
+        "continuous": True,
+        "reconnect_attempt": 1,
+        "media_requested": True,
+        "retry_policy": policy,
+        "stop_reason": "FAILURE",
+        "stop_error_stage": "CAPTURE",
+        "recoverable_failure": "RecordingDatabaseBusy",
+    }
+    run = RecordingRun(id=uuid4(), run_no=2, state="INTERRUPTED", ended_at=now, process_info=info)
+    assert automatic_retry(run, "fixture", now) is None
+    run.process_info = {**info, "recovered_video_end_ms": 20000}
+    retry = automatic_retry(run, "fixture", now)
+    assert retry is not None
+    assert retry.anchor == run.id
+    assert retry.attempt == 2
+    assert automatic_retry(run, "other", now) is None
+    for change in (
+        {"manual_stop": True},
+        {"error_code": "PERMISSION_DENIED"},
+        {"recoverable_failure": "OperationalError"},
+    ):
+        run.process_info = {**info, "recovered_video_end_ms": 20000, **change}
+        assert automatic_retry(run, "fixture", now) is None
+
+
 def test_hls_to_flv_first_handoff_has_no_fixed_wait() -> None:
     now = datetime.now(UTC)
     run = RecordingRun(id=uuid4(), run_no=1, state="STOPPED", ended_at=now)

@@ -525,6 +525,13 @@ async def _window(root: Path) -> None:
                 assert lease
                 lease.expires_at = datetime.now(UTC) - timedelta(seconds=1)
             assert (await client.get(url + "/index.m3u8")).status_code == 404
+            # 临时库由多个用例共用。结束本用例的人造过期运行，防止其他测试
+            # 在不同的临时媒体目录对账时读到它。
+            async with database.session_factory.begin() as db:
+                expired = await db.get(RecordingRun, ticket.run_id)
+                assert expired is not None
+                expired.ended_at = datetime.now(UTC)
+                expired.state = "INTERRUPTED"
     finally:
         await database.dispose()
 

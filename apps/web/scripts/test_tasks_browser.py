@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
@@ -141,7 +141,9 @@ def verify(browser, width: int, height: int) -> None:
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
         elif path == "/api/v1/tasks" and "kind=live_segment.asr" in urlsplit(route.request.url).query:
-            route.fulfill(json={"items": [items[-1]], "total_count": 1, "next_cursor": None})
+            states = parse_qs(urlsplit(route.request.url).query).get("states", ["SUCCESS"])
+            row = {**items[-1], "state": states[0]}
+            route.fulfill(json={"items": [row], "total_count": 1, "next_cursor": None})
         elif path == "/api/v1/tasks" and "kinds=" in urlsplit(route.request.url).query:
             route.fulfill(json={"items": items, "total_count": 6, "next_cursor": None})
         elif path == "/api/v1/tasks" and "cursor=next" in urlsplit(route.request.url).query:
@@ -284,7 +286,7 @@ def verify(browser, width: int, height: int) -> None:
     expect(origin).to_contain_text("盘后复盘与下周市场展望")
     expect(origin).to_contain_text("抖音")
     expect(origin).to_contain_text("海风说财经")
-    expect(origin).to_contain_text("直播中")
+    expect(origin).to_contain_text("直播中 · 录制中")
     expect(origin).to_contain_text("开播 2026/12/18 11:00:00")
     expect(origin).to_contain_text("#e00d2405")
     expect(origin).not_to_contain_text("本场直播 #e00d2405")
@@ -298,6 +300,14 @@ def verify(browser, width: int, height: int) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"tasks-live-{width}.png")
+    controls = panel.get_by_role("group", name="状态筛选")
+    for label, status in [("部分完成", "部分完成"), ("已取消", "已取消"), ("已完成", "成功")]:
+        controls.get_by_role("button", name=label, exact=True).click()
+        expect(panel.get_by_role("link").filter(has_text="直播转写")).to_contain_text(status)
+        expect(panel).not_to_contain_text("失败列表包含历史失败")
+        expect(origin).not_to_contain_text("未恢复失败")
+        assert "unrecovered" not in urlsplit(page.url).query
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     origin.get_by_role("button", name="清除本场").click()
     expect(origin).to_have_count(0)
     assert all(

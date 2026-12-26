@@ -1,7 +1,9 @@
 """临时 PG 模拟监管器丢失，测试进程持真实文件锁模拟子进程存活。"""
 
 import asyncio
+import io
 import os
+import wave
 from datetime import timedelta
 from pathlib import Path
 
@@ -11,8 +13,10 @@ from sqlalchemy import func, select
 
 from finintel.db.models import DomainEvent, MediaSegment, RecordingLease, RecordingRun
 from finintel.db.session import Database, DatabaseSettings
+from finintel.live_media import seal_audio
+from finintel.recording.audio import AudioSegment
 from finintel.recording.dispatch import dispatchable
-from finintel.recording.lease import LeaseConflict, PgLeaseStore
+from finintel.recording.lease import LeaseConflict, PgLeaseStore, RecordingDatabaseBusy
 from finintel.recording.playback import playback_index
 from finintel.recording.reconcile import reconcile_page, recover_real_prefix
 from finintel.recording.rolling import RollingIndex
@@ -26,6 +30,39 @@ pytestmark = [
 
 def test_expired_recording(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path))
+
+
+def test_recording_update_rolls_back_under_real_statement_timeout() -> None:
+    async def scenario() -> None:
+        dsn = os.environ["M004_APP_ASYNC_DSN"]
+        database = Database(DatabaseSettings(dsn))
+        writer = Database(DatabaseSettings(dsn, statement_timeout_ms=200))
+        try:
+            creator, _, session = await create_live(database)
+            store = PgLeaseStore(database)
+            ticket = await store.acquire(creator, session, {"synthetic": True, "start_ms": 0})
+            async with database.session_factory.begin() as blocking:
+                lease = await blocking.scalar(
+                    select(RecordingLease)
+                    .where(RecordingLease.session_id == session)
+                    .with_for_update()
+                )
+                assert lease is not None
+                with pytest.raises(RecordingDatabaseBusy):
+                    await PgLeaseStore(writer).update(ticket, {"media_started": True})
+            # 争用解除后原租约仍可正常结束。终态后不能补写超时进度。
+            await store.update(ticket, {}, terminal="FAILED")
+            with pytest.raises(LeaseConflict):
+                await store.update(ticket, {"media_started": True})
+            async with database.session() as db:
+                run = await db.get(RecordingRun, ticket.run_id)
+                assert run is not None
+                assert "media_started" not in run.process_info
+        finally:
+            await writer.dispose()
+            await database.dispose()
+
+    asyncio.run(scenario())
 
 
 def test_real_interrupted_prefix(tmp_path: Path) -> None:
@@ -55,6 +92,13 @@ async def _real_interrupted_prefix(root: Path) -> None:
             prefix = RollingIndex(folder, ticket, 0).checkpoint()
             assert prefix
             await store.update(ticket, prefix)
+            # 两轨均从序号 0 开始。模拟 ASR 已登记，录像尚待异常恢复的真实顺序。
+            wav = io.BytesIO()
+            with wave.open(wav, "wb") as writer:
+                writer.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                writer.writeframes(ticket.run_id.bytes * 2000)
+            audio = AudioSegment(ticket.run_id, 0, 0, 16000, wav.getvalue())
+            audio_id = await seal_audio(database, root, audio)
             await store.update(ticket, {"stop_reason": "FAILURE"}, terminal="FAILED")
             with pytest.raises(LeaseConflict):
                 await recover_real_prefix(database, root, session, ticket.run_id)
@@ -66,14 +110,15 @@ async def _real_interrupted_prefix(root: Path) -> None:
         await recover_real_prefix(database, root, session, ticket.run_id)
         await recover_real_prefix(database, root, session, ticket.run_id)
         async with database.session() as db:
-            assert (
-                await db.scalar(
-                    select(func.count())
-                    .select_from(MediaSegment)
+            tracks = list(
+                await db.scalars(
+                    select(MediaSegment)
                     .where(MediaSegment.run_id == ticket.run_id)
+                    .order_by(MediaSegment.track)
                 )
-                == 1
             )
+            assert [(s.track, s.sequence_no) for s in tracks] == [("audio", 0), ("video", 0)]
+            assert tracks[0].artifact_id == audio_id
             events = (
                 await db.scalars(select(DomainEvent).where(DomainEvent.object_id == session))
             ).all()

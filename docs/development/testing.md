@@ -42,6 +42,8 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 2. 在根目录执行 `PYTEST_ADDOPTS="-k 'test_pause_dispatch or test_coverage_db or test_timeline or test_playback'" bash scripts/test_m1_pipeline.sh` 和 `bash scripts/test_m1_pipeline.sh --summary-requests`。使用临时 PG17，检查同窗任务、过期发布和排版并发，首次冻结仍等待文字任务。
 3. 执行 `pnpm --dir apps/web test --maxWorkers=1 src/pages/live src/pages/LivePage.test.tsx PageHeader`。按本机浏览器规则执行 `apps/web/scripts/test_live_lookup.py` 与 `apps/web/scripts/test_summary_brief_browser.py`。核对暂停与恢复、字幕、任务页签、空识别定位、部分稿及减少动态。
 
+回归 [ADR-311](../adr/ADR-311.md) 时，录制保护通过后运行 `bash scripts/test_m1_pipeline.sh --live-recovery`。临时 PG 覆盖录像续租和超时回滚、双轨同序号登记、过期分段的两种发送时点以及总结的冻结来源。共用临时库的用例应结束自己模拟的过期运行，避免影响后续对账。另跑 `pnpm --dir apps/web test TasksPage RecordingNotice taskGuidance`。六种宽度的状态切换已纳入 `apps/web/scripts/test_tasks_browser.py`，按本机浏览器规则执行。完整命令见[本次记录](M1-02/live-recovery-311.md)。
+
 ## 直播校对和语义分段
 
 按 [ADR-304](../adr/ADR-304.md) 核对 M1-03、M1-04、M1-08 和 M3-01。未来 M2-03 复用这些约束。只在现行任务字段登记保留、暂缓和取消的状态，历史验收记录不作新待办。

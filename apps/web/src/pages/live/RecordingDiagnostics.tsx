@@ -62,6 +62,8 @@ function stopErrorLabel(error: ApiSchemas["RecordingStopError"]) {
     RecorderProcessFailed: "录制子进程异常退出",
     MediaPermissionDenied: "媒体访问权限被拒绝",
     StoragePressure: "录制存储空间不足",
+    OperationalError: "数据库操作失败",
+    RecordingDatabaseBusy: "数据库持续繁忙，录制状态写入未完成",
   };
   const kind = error.exception_type;
   const exception = kind && exceptionLabels[kind] ? `${exceptionLabels[kind]}（${kind}）` : kind;
@@ -387,6 +389,10 @@ function DiagnosticReport({
       : "时间轴跨度";
   const spanValue = span === null ? "" : raw ? "约" + offset(span) : offset(span, true);
   const durationValue = s.recorded_ms > 0 ? offset(s.recorded_ms, true) : "";
+  const durationNote =
+    !raw && span !== null && s.recorded_ms > 0 && (gap || span > s.recorded_ms)
+      ? "已录时长按登记录像片段累计，可能包含片内缺口。播放器时间轴还包含片段之间的空档。两者之差不能用来推算整场漏录时长。"
+      : "";
   const durationRows = [
     ...(durationValue ? [["已录时长", durationValue]] : []),
     ...(gap && q.video_without_gaps_ms != null
@@ -423,6 +429,7 @@ function DiagnosticReport({
       result,
       note,
       ...durationRows.map((row) => row.join(" ")),
+      durationNote,
       ...rows.map((row) => row.join(" ")),
       ...groups.flatMap((group) => group.rows.map((row) => row.join(" "))),
     ]
@@ -467,6 +474,7 @@ function DiagnosticReport({
             ) : (
               <DiagnosticRows rows={durationRows} />
             )}
+            {durationNote && <p className="text-xs leading-5 text-secondary">{durationNote}</p>}
           </DiagnosticCard>
         )}
         {rows.length > 0 && (

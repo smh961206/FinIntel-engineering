@@ -11,3 +11,7 @@ PROFILE_PHASES = {
 LEGACY_EDITIONS = ("综述", "补充")
 EDITIONS = (PROFILE_PHASES["overview"], PROFILE_PHASES["detail"], *LEGACY_EDITIONS)
 REPLAY_PHASES = (*PROFILE_PHASES.values(), *LEGACY_EDITIONS)
+
+# 报告冻结的系统说明。任务列表只识别这些固定值，不展示任意模型说明。
+LOCAL_CHAPTER_NOTE = "分章模型结果未通过校验，部分分章使用冻结逐字稿本地摘录。"
+LOCAL_ASSEMBLY_NOTE = "概览或详述未完成，以下仅按已校验的分章和原文引用汇编。"

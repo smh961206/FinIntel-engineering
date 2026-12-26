@@ -15,6 +15,7 @@ from finintel.db.models import RecordingRun
 
 from .lease import TS_VIDEO, Video
 from .packet_edges import aligned, edges
+from .retry import RECOVERABLE_CAPTURE_FAILURES
 from .rolling import StoragePressure, sealed_digest, spool_bounds
 from .supervisor import Segment, _sealed
 
@@ -145,8 +146,7 @@ def recover_published_spool(root: Path, run: RecordingRun) -> tuple[Video, str] 
         or info.get("sealed_videos")
         or info.get("pending_final_sha256")
         or info.get("stop_reason") not in (None, "FAILURE", "STORAGE")
-        or info.get("recoverable_failure")
-        not in (None, "RecorderProcessFailed", "SpoolTimelineError")
+        or info.get("recoverable_failure") not in (None, *RECOVERABLE_CAPTURE_FAILURES)
     ):
         return None
     folder = root / run.id.hex

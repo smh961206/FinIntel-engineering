@@ -33,6 +33,7 @@ from finintel.recording.reconcile import verify_prefix
 from finintel.recording.reconnect_evidence import ReconnectEvidence, reconnect_evidence
 from finintel.recording.retirement import session_has_retired_recording
 from finintel.recording.retry import (
+    RECOVERABLE_CAPTURE_FAILURES,
     automatic_retry,
     retryable_enter,
     retryable_preflight_status,
@@ -258,7 +259,7 @@ def check_reconnections(
                         and not (
                             recovered
                             and prior.process_info.get("recoverable_failure")
-                            in ("RecorderProcessFailed", "SpoolTimelineError")
+                            in RECOVERABLE_CAPTURE_FAILURES
                         )
                     )
                 ):

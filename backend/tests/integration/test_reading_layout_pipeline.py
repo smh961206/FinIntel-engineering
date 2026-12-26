@@ -7,6 +7,7 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import httpx
@@ -17,6 +18,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
+from finintel.ai.budget import BudgetReservation, BudgetService
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
 from finintel.ai.prompt_admin import build_prompt_admin_router
@@ -101,6 +103,13 @@ def test_registered_gap_forces_paragraph_without_duplicate_spend(
 
 def test_late_gap_hides_crossing_breaks_without_resending_published_window() -> None:
     asyncio.run(_pipeline(True, gap="late"))
+
+
+@pytest.mark.parametrize("gap", ["before_send", "before_repair"])
+def test_gap_changed_after_reservation_cancels_without_sending(
+    gap: Literal["before_send", "before_repair"],
+) -> None:
+    asyncio.run(_pipeline(True, gap=gap))
 
 
 def _recording_gap(session_id: UUID) -> RecordingGap:
@@ -257,7 +266,7 @@ async def _pipeline(
         "valid", "review", "invalid", "forced", "repair_wait", "unknown", "manual"
     ] = "valid",
     *,
-    gap: Literal["registered", "late"] | None = None,
+    gap: Literal["registered", "late", "before_send", "before_repair"] | None = None,
 ) -> None:
     db = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     asr = None
@@ -339,7 +348,7 @@ async def _pipeline(
                 # 裸对象符合 Schema，但引用的是不允许结束句子的普通片尾。
                 answer = (
                     {"sentence_end_refs": ["s0:7", "s1:12"], "paragraph_end_refs": ["s1:12"]}
-                    if recovery and len(calls) <= 2
+                    if (recovery or gap == "before_repair") and len(calls) <= 2
                     else {"decision": "final", "output": output.model_dump(mode="json")}
                 )
                 return httpx.Response(
@@ -388,6 +397,48 @@ async def _pipeline(
         task = await enqueue_reading_layout(
             worker.runtime, content, 1, 0, fake_output=None if real else output, pilot=pilot
         )
+        if gap in ("before_send", "before_repair"):
+            original = BudgetService.mark_submitted
+            sent = int(gap == "before_repair")
+
+            async def inject_gap(service: BudgetService, reservation_id: UUID) -> BudgetReservation:
+                reserved = await original(service, reservation_id)
+                if len(calls) == sent:
+                    async with db.session_factory.begin() as session:
+                        session.add(_recording_gap(session_id))
+                return reserved
+
+            with patch.object(BudgetService, "mark_submitted", inject_gap):
+                await worker.task_worker.execute(
+                    task_id=task.task.id,
+                    dispatch_generation=task.task.dispatch_generation,
+                    worker_id="reading-layout-stale",
+                )
+            cancelled = (await worker.runtime.get_task(task.task.id)).task
+            assert cancelled.state == "CANCELLED"
+            assert cancelled.control_reason == "input_superseded"
+            assert cancelled.result_manifest["side_effect_state"] == (
+                "confirmed" if sent else "none"
+            )
+            assert len(calls) == sent
+            async with db.session() as session:
+                cancelled_run = (
+                    await session.scalars(
+                        select(AgentRun)
+                        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                        .where(TaskAttempt.task_id == cancelled.id)
+                    )
+                ).one()
+                assert cancelled_run.state == "CANCELLED"
+                assert cancelled_run.finished_at
+                reservations = await session.scalars(
+                    select(UsageReservation.state).where(
+                        UsageReservation.agent_run_id == cancelled_run.id
+                    )
+                )
+                assert sorted(reservations) == (["released", "settled"] if sent else ["released"])
+                assert not await current_layouts(session, content)
+            return
         outcome = await worker.task_worker.execute(
             task_id=task.task.id,
             dispatch_generation=task.task.dispatch_generation,

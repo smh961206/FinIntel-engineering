@@ -838,14 +838,23 @@ def _validate_live_summary(
     if full_chapter_page(envelope.payload):
         missing = [anchor.ref for anchor in envelope.anchors if anchor.ref not in cited]
         if missing:
-            issues.append(
+            # 一页最多 500 个短编号，唯一一次修复需要拿到全部遗漏项。旧长引用
+            # 保持限长，且不把正文或来自模型的任意内容插入修复消息。
+            short_refs = all(re.fullmatch(r"s[1-9]\d{0,2}", ref) for ref in missing)
+            refs = missing[:500] if short_refs else missing[:50]
+            issues.insert(
+                0,
                 ValidationIssue(
                     "uncited_chapter_anchors",
                     "sections",
-                    f"分章缺少 {len(missing)} 条原文引用：{', '.join(missing[:50])}。"
-                    "请在直接对应的小节引用每条原文，按需拆分小节。",
-                )
+                    f"分章缺少 {len(missing)} 条原文引用：{', '.join(refs)}。"
+                    f"sections[].anchor_refs 的并集须覆盖本页全部 {len(envelope.anchors)} 条原文。"
+                    "保留已有的有效引用，逐条核对遗漏原文，补到直接对应的小节。"
+                    "没有对应小节时另写小节，每节最多 50 条引用。仅在摘要中引用不算覆盖。",
+                ),
             )
+            # 全页清单已精确列出缺项，避免再拼接数百条重复的主题错误。
+            return
     edition = envelope.payload.get("edition")
     if edition == "概览":
         edition = "综述"

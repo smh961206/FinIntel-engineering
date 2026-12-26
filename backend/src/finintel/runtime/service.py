@@ -78,7 +78,7 @@ from finintel.runtime.states import (
     ensure_task_transition,
     is_terminal_task_state,
 )
-from finintel.runtime.task_context import context_search, read_task_contexts
+from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import (
     task_stage,
@@ -325,7 +325,7 @@ class TaskView:
             context=self.context,
             state=TaskState(self.task.state),
             control=TaskControl(self.task.control),
-            reason=self.task.control_reason,
+            reason=task_display_reason(self.task),
             progress=(None if self.task.progress is None else float(self.task.progress)),
             attempt_no=self.attempt_no,
             available_at=self.task.available_at,

@@ -28,11 +28,12 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.recording.lease import PgLeaseStore
 from finintel.runtime.errors import TaskSuperseded
 from finintel.timeline import Batch, Gap, freeze_inputs
 from finintel.timeline.coverage import read_coverage
 from finintel.timeline.live_window import next_window
-from finintel.timeline.persistence import publish
+from finintel.timeline.persistence import _lock_session, publish
 from finintel.timeline.revision import read_inputs
 
 pytestmark = [
@@ -43,6 +44,32 @@ pytestmark = [
 
 def test_publish_and_conflicts() -> None:
     asyncio.run(_publish())
+
+
+def test_timeline_transaction_does_not_block_recording_heartbeat() -> None:
+    from live_fixture import create_live
+
+    async def scenario() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            creator, content, sid = await create_live(database)
+            store = PgLeaseStore(database)
+            ticket = await store.acquire(creator, sid, {"synthetic": True, "start_ms": 0})
+            batch = Batch(session_id=sid, fence=ticket.fence, anchor_ids=(), delta={})
+            async with database.session_factory.begin() as publishing:
+                await _lock_session(publishing, batch, content)
+                # 发布事务不提交，在另一条 PG 连接上真实续租并登记进度。
+                async with asyncio.timeout(3):
+                    await store.update(ticket, {"media_started": True})
+                with pytest.raises(ValueError, match="录制代次"):
+                    await _lock_session(
+                        publishing, batch.model_copy(update={"fence": ticket.fence + 1}), content
+                    )
+            await store.update(ticket, {}, terminal="FAILED")
+        finally:
+            await database.dispose()
+
+    asyncio.run(scenario())
 
 
 def test_live_window_waits_for_its_own_input_versions() -> None:

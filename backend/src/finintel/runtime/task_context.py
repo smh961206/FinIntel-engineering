@@ -1,5 +1,6 @@
 """任务中心只读展示；只提取明确允许展示的业务字段。"""
 
+import re
 from typing import Literal, cast
 from uuid import UUID
 
@@ -47,7 +48,12 @@ from finintel.runtime.models import (
     TaskReviewDetail,
 )
 from finintel.search import contains, label_selected
-from finintel.summary_phases import EDITIONS, PROFILE_PHASES
+from finintel.summary_phases import (
+    EDITIONS,
+    LOCAL_ASSEMBLY_NOTE,
+    LOCAL_CHAPTER_NOTE,
+    PROFILE_PHASES,
+)
 from finintel.transcription.provenance import correction_source
 
 
@@ -189,10 +195,21 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
                         " · 汇编与发布" if task.result_manifest.get("result_version_ids") else ""
                     )
         if data.get("summary_stage") == "chapters":
-            state = task.result_manifest.get("workflows", {}).get("summary-v1", {})
-            steps = state.get("steps", {})
+            workflows = _mapping(task.result_manifest.get("workflows"))
+            steps = _mapping(_mapping(workflows.get("summary-v1")).get("steps"))
             pages = sum(key.startswith("chapter_page:") for key in steps)
             merges = sum(key.startswith("chapter_merge:") for key in steps)
+            if recovery and task.state == "PARTIAL_SUCCESS":
+                local = sorted(
+                    int(match[1]) + 1
+                    for key, step in steps.items()
+                    if (match := re.fullmatch(r"chapter_page:([0-9]{1,7})", key))
+                    and _mapping(step).get("local") is True
+                )
+                if local:
+                    which = "、".join(map(str, local[:3]))
+                    suffix = f"等 {len(local)} 页" if len(local) > 3 else ""
+                    return f"分章整理 · 共 {pages} 页 · 第 {which} 页{suffix}使用本地摘录"
             label = "分章整理 · 本地补全" if recovery else "分章整理"
             return f"{label} · 已完成 {pages} 页 · 已归并 {merges} 次"
         if recovery and data.get("summary_stage") in ("overview", "detail"):
@@ -227,6 +244,30 @@ def summary_scope(data: dict[str, object]) -> str | None:
     if isinstance(data.get("branch"), str) and data.get("branch"):
         return f"第 {page} 页 · 分章片段"
     return f"第 {page} 页 · 分章"
+
+
+def task_display_reason(task: Task) -> str | None:
+    """列表和详情共用固定原因码。历史错误正文可能含敏感信息，不直接返回。"""
+    code = task.control_reason
+    if task.state != "FAILED":
+        return code
+    failure = _mapping(_mapping(task.result_manifest).get("failure"))
+    reason = failure.get("reason")
+    if failure.get("code") != code or not isinstance(reason, str):
+        return code
+    if (
+        task.kind == "transcript.reading_layout"
+        and code == "EXECUTION_EXCEPTION"
+        and reason == "ValueError: 语义分段源版本或音频缺口已变化"
+    ):
+        return "READING_LAYOUT_INPUT_CHANGED"
+    if (
+        task.kind == "live.summary"
+        and code == "ANALYSIS_FAILED"
+        and reason.startswith("uncited_chapter_anchors@sections:")
+    ):
+        return "SUMMARY_CITATIONS_MISSING"
+    return code
 
 
 def result_summary(task: Task) -> str | None:
@@ -609,9 +650,22 @@ async def read_text_results(
     return results
 
 
+def partial_summary_scope(limitations: object, coverage_partial: object) -> str | None:
+    """材料覆盖和生成方式分别取自本次任务的冻结报告，不能从当前直播状态推断。"""
+    labels = []
+    if isinstance(limitations, list):
+        if LOCAL_CHAPTER_NOTE in limitations:
+            labels.append("部分分章使用本地摘录")
+        if LOCAL_ASSEMBLY_NOTE in limitations:
+            labels.append("按已核验分章本地汇编")
+    if coverage_partial is True:
+        labels.append("材料覆盖不完整")
+    return " · ".join(labels) or None
+
+
 async def read_summary_results(
     db: AsyncSession, tasks: list[Task], *, detail: bool
-) -> dict[UUID, tuple[str | None, str | None, TaskResultDetail | None]]:
+) -> dict[UUID, tuple[str | None, str | None, TaskResultDetail | None, str | None]]:
     published: dict[UUID, UUID] = {}
     parsed_outputs: dict[UUID, tuple[str | None, str | None, list[TaskResultSection]]] = {}
     for task in tasks:
@@ -626,7 +680,7 @@ async def read_summary_results(
         parsed = summary_from_output(task.result_manifest.get("output"))
         if parsed is not None:
             parsed_outputs[task.id] = parsed
-    views: dict[UUID, tuple[UUID | None, str, str, object]] = {}
+    views: dict[UUID, tuple[UUID | None, str, str, object, object, object]] = {}
     if published:
         rows = await db.execute(
             select(
@@ -635,12 +689,14 @@ async def read_summary_results(
                 Document.kind,
                 DocumentVersion.schema_version,
                 DocumentVersion.payload["view"],
+                DocumentVersion.payload["limitations"],
+                DocumentVersion.payload["coverage"]["partial"],
             )
             .join(Document, Document.id == DocumentVersion.document_id)
             .where(DocumentVersion.id.in_(set(published.values())))
         )
-        views = {row[0]: (row[1], row[2], row[3], row[4]) for row in rows}
-    results: dict[UUID, tuple[str | None, str | None, TaskResultDetail | None]] = {}
+        views = {row[0]: (row[1], row[2], row[3], row[4], row[5], row[6]) for row in rows}
+    results: dict[UUID, tuple[str | None, str | None, TaskResultDetail | None, str | None]] = {}
     tasks_by_id = {task.id: task for task in tasks}
     for task_id, version_id in published.items():
         task = tasks_by_id[task_id]
@@ -661,6 +717,7 @@ async def read_summary_results(
             preview,
             title,
             _summary_detail(version_id, parsed) if detail else None,
+            partial_summary_scope(row[4], row[5]) if task.state == "PARTIAL_SUCCESS" else None,
         )
     for task_id, parsed in parsed_outputs.items():
         title, brief, sections = parsed
@@ -669,6 +726,7 @@ async def read_summary_results(
             preview,
             title,
             _summary_detail(None, parsed) if detail else None,
+            None,
         )
     return results
 
@@ -964,7 +1022,9 @@ async def read_task_contexts(
         if source == "legacy":
             summary = "历史任务本地保留原稿，未调用校对模型"
         if task.id in summary_results:
-            preview, summary_title, result_detail = summary_results[task.id]
+            preview, summary_title, result_detail, partial_scope = summary_results[task.id]
+            if partial_scope:
+                scope = f"{scope} · {partial_scope}" if scope else partial_scope
             if summary_title:
                 summary = summary_title
         if task.id in registered_results:

@@ -61,24 +61,24 @@ def active_session_content(session_id: UUID) -> Select[UUID]:
 
 
 async def _lock_session(db: AsyncSession, batch: Batch, content_id: UUID) -> None:
+    # PgLeaseStore.acquire 在换代前先锁同一场次。保留场次、内容写互斥和
+    # fence 核验，但发布期间不能占住 Collector 续租和写检查点所需的两行。
+    # NO KEY UPDATE 同时允许录制登记缺口等操作取得外键 KEY SHARE。
     matched = await db.scalar(
         active_session_content(batch.session_id)
         .where(LiveSession.content_id == content_id)
-        .with_for_update()
+        .with_for_update(key_share=True)
     )
     if matched is None:
         raise ValueError("会话与内容不匹配")
     lease = await db.scalar(
-        select(RecordingLease.fence)
-        .where(RecordingLease.session_id == batch.session_id)
-        .with_for_update()
+        select(RecordingLease.fence).where(RecordingLease.session_id == batch.session_id)
     )
     fence = await db.scalar(
         select(RecordingRun.fence)
         .where(RecordingRun.session_id == batch.session_id)
         .order_by(RecordingRun.run_no.desc())
         .limit(1)
-        .with_for_update()
     )
     if fence != batch.fence or lease not in (None, fence):
         raise ValueError("录制代次已失效")

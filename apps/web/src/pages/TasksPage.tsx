@@ -33,7 +33,7 @@ import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine, Skeleton } from "../components/ui/skeleton";
 import { EmptyState, ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
 import { taskStateLabels, TaskStatusBadge } from "../components/taskStatus";
-import { Badge, StatusBadge } from "../components/ui/badge";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Select } from "../components/ui/select";
@@ -46,6 +46,7 @@ import {
   liveResultTarget,
   isPromptReviewKind,
   isTaskKindGroup,
+  isTaskStateFilter,
   promptReviewSourceLabel,
   taskKindTitle,
   taskKindGroups,
@@ -61,7 +62,8 @@ import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
 import { TaskCreateSheet } from "./TaskCreateSheet";
 import { platform } from "./creatorConfig";
-import { sessionStatus, sessionTimes } from "./live/sessionPresentation";
+import { SessionStatusBadge } from "./live/SessionInfo";
+import { sessionTimes } from "./live/sessionPresentation";
 import { liveTitle } from "./live/sessionTitle";
 import { readSequenceFilter, readSessionFilter, sliceLabel } from "./live/sessionTasks";
 
@@ -69,10 +71,7 @@ const taskStates = Object.keys(taskStateLabels) as Task["state"][];
 
 function readStateFilter(requested: string | null, persisted: string) {
   const allowed = (value: string) =>
-    taskStates.includes(value as Task["state"]) ||
-    value === "active" ||
-    value === "failed" ||
-    value === "done";
+    taskStates.includes(value as Task["state"]) || isTaskStateFilter(value);
   if (requested && allowed(requested)) return requested;
   if (allowed(persisted)) return persisted;
   return "";
@@ -113,15 +112,8 @@ function LiveOriginInfo({ sessionId }: { sessionId: string }) {
       </div>
     );
   const session = query.data;
-  const status = sessionStatus(session);
   const times = sessionTimes(session);
   const creator = session.creator_name?.trim() || session.platform_nickname?.trim() || "博主未获取";
-  const tone =
-    status.state === "LIVE" || status.state === "ACTIVE"
-      ? "success"
-      : ["UNKNOWN", "SUSPECT_END", "INTERRUPTED"].includes(status.state)
-        ? "warning"
-        : "neutral";
   return (
     <div className="grid min-w-0 gap-1">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -134,7 +126,7 @@ function LiveOriginInfo({ sessionId }: { sessionId: string }) {
         <span className="shrink-0 font-mono text-xs tabular-nums text-muted" title={session.id}>
           #{session.id.slice(0, 8)}
         </span>
-        <StatusBadge tone={tone}>{status.label ?? "状态待确认"}</StatusBadge>
+        <SessionStatusBadge session={session} inLink />
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-secondary">
         <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -188,7 +180,7 @@ function TaskListPage() {
   const exactState = taskStates.includes(state as Task["state"]);
   const stateGroup = taskStateFilterGroup(state);
   const liveSessionId = readSessionFilter(searchParams.get("live_session_id"));
-  const unrecovered = searchParams.get("unrecovered") === "1";
+  const unrecovered = stateGroup === "failed" && searchParams.get("unrecovered") === "1";
   const sequence = liveSessionId ? readSequenceFilter(searchParams.get("sequence")) : null;
   const patchParams = (update: (next: URLSearchParams) => void) => {
     const next = new URLSearchParams(searchParams);
@@ -415,11 +407,12 @@ function TaskListPage() {
             <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 @[820px]:ml-auto @[820px]:gap-3">
               <SegmentedControl
                 label="状态筛选"
+                className="@max-[380px]:grid @max-[380px]:w-full @max-[380px]:grid-cols-3"
                 value={stateGroup}
                 onChange={setStateFilter}
                 options={taskStateFilters.map((item) => [item.id, item.label] as const)}
               />
-              {exactState && (
+              {exactState && stateGroup === "active" && (
                 <span className="text-xs text-secondary">
                   {taskStateLabels[state as Task["state"]]}
                 </span>
@@ -479,11 +472,13 @@ function TaskListPage() {
         ) : (
           <>
             <RefreshWarning query={tasksQuery} label="任务" />
-            <p className="px-4 py-2 text-xs text-secondary">
-              {unrecovered
-                ? "当前只列出尚未被后续成功覆盖的失败。"
-                : "失败列表包含历史失败。同一对象若已有后续成功，直播详情只统计尚未恢复的失败。"}
-            </p>
+            {stateGroup === "failed" && (
+              <p className="px-4 py-2 text-xs text-secondary">
+                {unrecovered
+                  ? "当前只列出尚未被后续成功覆盖的失败。"
+                  : "失败列表包含历史失败。同一对象若已有后续成功，直播详情只统计尚未恢复的失败。"}
+              </p>
+            )}
             <div className="divide-y divide-border border-t border-border">
               <TaskRows sections={sections} collapsed={collapsed} toggle={toggle} />
               {!matches.length && !filtered ? (

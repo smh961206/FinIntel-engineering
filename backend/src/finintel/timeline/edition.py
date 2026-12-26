@@ -7,7 +7,7 @@ from typing import Any
 from finintel.ai.models import PromptEnvelope
 from finintel.ai.prompt_governance import template_owns_business_rules
 from finintel.ai.resources import canonical_sha256
-from finintel.ai.summary_stages import edition_sources
+from finintel.ai.summary_stages import edition_sources, full_chapter_page
 from finintel.db.models import Task
 from finintel.runtime.service import TaskDraft
 
@@ -153,13 +153,18 @@ def compact_envelope(envelope: PromptEnvelope) -> PromptEnvelope:
     """只在单次请求使用短引用，登记原始定位供审计。"""
     refs = {a.ref: f"s{i}" for i, a in enumerate(envelope.anchors, 1)}
     payload = envelope.payload
-    compact_payload = {
-        **payload,
-        "timeline": [
+    if full_chapter_page(payload):
+        # 每条冻结原文单列引用目标，避免按整页导航只选一个引用。
+        # 不改变原始分页、检查点以及归并和综合阶段的主题结构。
+        timeline = [
+            {"heading": f"原文 {i}", "anchor_refs": [ref]} for i, ref in enumerate(refs.values(), 1)
+        ]
+    else:
+        timeline = [
             {"heading": e["heading"], "anchor_refs": [refs[r] for r in e["anchor_refs"]]}
             for e in payload["timeline"]
-        ],
-    }
+        ]
+    compact_payload = {**payload, "timeline": timeline}
     if "corrections" in payload:
         compact_payload["corrections"] = {refs[k]: v for k, v in payload["corrections"].items()}
     if "final_transcript" in payload:

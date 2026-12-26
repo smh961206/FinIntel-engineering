@@ -4,15 +4,28 @@ import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
+import { taskStateLabels } from "../components/taskStatus";
 import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
 import { BrowserEventSource } from "../test/setup";
 import {
   taskKindsForFilter,
   taskPlatform,
+  taskStateFilterGroup,
+  taskStateFilters,
+  taskStatesForFilter,
   compactTaskRange,
   taskUpdateLabeler,
 } from "./taskPresentation";
+
+it("每个服务端任务状态都只属于一个筛选项，精确状态链接可反查", () => {
+  const all = taskStateFilters.flatMap(({ id }) => taskStatesForFilter(id));
+  expect(all.sort()).toEqual(Object.keys(taskStateLabels).sort());
+  for (const state of all) {
+    const group = taskStateFilterGroup(state);
+    expect(taskStatesForFilter(group)).toContain(state);
+  }
+});
 
 function originLive(sessionId: string): ApiSchemas["LiveSession"] {
   return {
@@ -1291,6 +1304,59 @@ it("总结失败优先展示中文原因，悬停保留错误码，账单和尝�
   for (const row of list.getAllByRole("link")) {
     expect(row).toHaveTextContent("下播整场总结");
     expect(within(row).getByText("4 次尝试").parentElement).toHaveTextContent("¥0.068668");
+  }
+});
+
+it("直播来源保留录制中断，失败、已完成、部分完成和已取消分别向服务端筛选", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  const sessionId = "00000000-0000-4000-8000-000000000222";
+  server.use(
+    http.get("*/api/v1/live-sessions/:id", () =>
+      HttpResponse.json({
+        ...originLive(sessionId),
+        session_state: "CLOSED",
+        platform_state: "OFFLINE",
+        recording_state: "INTERRUPTED",
+        recording_stop_reason: "FAILURE",
+        ended_at: "2026-12-18T03:37:00Z",
+      }),
+    ),
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      requests.push(query);
+      const items =
+        query.get("states") === "FAILED"
+          ? [
+              "SUMMARY_CITATIONS_MISSING",
+              "READING_LAYOUT_INPUT_CHANGED",
+              "EXECUTION_EXCEPTION",
+            ].map((reason) => ({ ...taskFixture, id: reason, state: "FAILED", reason }))
+          : [];
+      return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks?live_session_id=" + sessionId + "&state=failed");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  expect(await list.findByText("已结束 · 录制中断")).toBeVisible();
+  expect(await list.findByText(/失败列表包含历史失败/)).toBeVisible();
+  expect(list.getByText(/分章未引用全部原文/)).toBeVisible();
+  expect(list.getByText(/旧分段未生效/)).toBeVisible();
+  expect(list.getByText("任务执行异常")).toHaveAttribute(
+    "title",
+    expect.stringContaining("EXECUTION_EXCEPTION"),
+  );
+  const filters = within(list.getByRole("group", { name: "状态筛选" }));
+  for (const [name, state] of [
+    ["已完成", "SUCCESS"],
+    ["部分完成", "PARTIAL_SUCCESS"],
+    ["已取消", "CANCELLED"],
+  ] as const) {
+    await user.click(filters.getByRole("button", { name }));
+    await waitFor(() => expect(requests.at(-1)?.get("states")).toBe(state));
+    expect(list.queryByText(/失败列表包含历史失败/)).toBeNull();
+    expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId);
   }
 });
 

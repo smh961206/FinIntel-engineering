@@ -21,6 +21,7 @@ from finintel.db.models import (
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.task_context import read_task_contexts
 from finintel.runtime.task_trace import _relations
+from finintel.summary_phases import LOCAL_CHAPTER_NOTE
 
 pytestmark = [
     pytest.mark.integration,
@@ -295,6 +296,39 @@ async def _read_frozen_version() -> None:
                 input_manifest={},
                 result_manifest={"result_version_ids": [str(partial_version)], "simulated": True},
             )
+            summary_version = uuid4()
+            db.add(
+                DocumentVersion(
+                    id=summary_version,
+                    document_id=report_doc,
+                    revision=2,
+                    parent_version_id=partial_version,
+                    origin="ai",
+                    body="下播总结",
+                    schema_version="transcript_final_v1",
+                    input_hash="summary",
+                    payload={
+                        "view": {"content_id": str(content), "title": "整场", "brief": "原文摘要"},
+                        "limitations": [LOCAL_CHAPTER_NOTE, "未登记信息"],
+                        "coverage": {"partial": True},
+                    },
+                )
+            )
+            await db.flush()
+            summary_task = Task(
+                id=uuid4(),
+                kind="live.summary",
+                content_id=content,
+                state="PARTIAL_SUCCESS",
+                input_manifest={"semantic_inputs": {"summary_stage": "detail"}},
+                result_manifest={"result_version_ids": [str(summary_version)]},
+            )
+            for detail_mode in (False, True):
+                summary = (await read_task_contexts(db, [summary_task], detail=detail_mode))[
+                    summary_task.id
+                ]
+                assert summary.result_preview == "原文摘要"
+                assert summary.scope == "详述 · 汇编与发布 · 部分分章使用本地摘录 · 材料覆盖不完整"
             anchor = SourceAnchor(
                 source_version_id=raw,
                 part_no=1,

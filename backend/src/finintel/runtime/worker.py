@@ -317,7 +317,11 @@ class TaskWorker:
                 return await self._finish_revoked(claim)
             except TaskSuperseded as error:
                 try:
-                    cancelled = await self.runtime.cancel_superseded(claim, reason=str(error))
+                    cancelled = await self.runtime.cancel_superseded(
+                        claim,
+                        reason=str(error),
+                        side_effect_state="confirmed" if error.confirmed else "none",
+                    )
                 except RuntimeErrorBase:
                     return await self._finish_revoked(claim)
                 return f"cancelled:{cancelled.task.state}"

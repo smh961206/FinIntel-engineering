@@ -19,7 +19,7 @@ from finintel.db.models import LiveSession, RecordingRun
 from .capacity import reserve_capacity
 from .input_journal import InputEvidence
 from .input_recovery import recover_input
-from .lease import LeaseConflict, LeaseStore, PgLeaseStore, Ticket, Video
+from .lease import LeaseConflict, LeaseStore, PgLeaseStore, RecordingDatabaseBusy, Ticket, Video
 from .media_discontinuity import media_gap_evidence
 from .packet_edges import edges
 from .rolling import (
@@ -611,7 +611,10 @@ class RecorderSupervisor:
                             stop_error_type=type(exc).__name__,
                             stop_error_errno=exc.errno if isinstance(exc, OSError) else None,
                         )
-                    if trial and isinstance(exc, (RecorderProcessFailed, SpoolTimelineError)):
+                    if trial and (
+                        isinstance(exc, (RecorderProcessFailed, SpoolTimelineError))
+                        or (failure_stage == "CAPTURE" and isinstance(exc, RecordingDatabaseBusy))
+                    ):
                         info["recoverable_failure"] = type(exc).__name__
                     if isinstance(exc, RecorderProcessFailed):
                         info["ffmpeg_exit_code"] = exc.exit_code

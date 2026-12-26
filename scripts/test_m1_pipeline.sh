@@ -141,7 +141,8 @@ if [[ "${1:-}" == "--live-recovery" ]]; then
     tests/integration/test_retired_recording_recovery.py \
     tests/integration/test_pause_dispatch.py \
     tests/integration/test_playback.py::test_live_window \
-    tests/integration/test_timeline.py::test_live_window_waits_for_its_own_input_versions \
+    tests/integration/test_timeline.py \
+    tests/integration/test_recording_reconcile.py \
     tests/integration/test_coverage_db.py \
     tests/integration/test_transcript_final.py \
     tests/integration/test_live_closeout.py \

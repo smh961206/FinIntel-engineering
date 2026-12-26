@@ -954,6 +954,50 @@ it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核�
   expect(screen.queryByText("历史运行未保存终止异常详情")).toBeNull();
 });
 
+it.each(["OperationalError", "RecordingDatabaseBusy"])(
+  "录制诊断与复制都说明时长差异和数据库错误 %s",
+  async (kind) => {
+    const user = userEvent.setup();
+    render(
+      <DetailSession
+        session={{
+          ...sample,
+          session_state: "CLOSED",
+          platform_state: "OFFLINE",
+          recording_state: "INTERRUPTED",
+          recording_stop_reason: "FAILURE",
+          recorded_ms: 1219255,
+          recording_elapsed_ms: 1315133,
+          recording_quality: {
+            runs: 6,
+            last_protocol: "FLV",
+            first_media_ms: 728,
+            dns_failed_candidates: 0,
+            hls_stalls: 0,
+            longest_receipt_interval_ms: 59068,
+            last_recovery_ms: 16074,
+            incomplete: true,
+            verified_gap_count: 5,
+            verified_gap_ms: 43364,
+            stop_error: { stage: "CAPTURE", exception_type: kind },
+          },
+        }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "录制诊断" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("00:20:19.255");
+    expect(dialog).toHaveTextContent("00:21:55.133");
+    expect(dialog).toHaveTextContent("43.364 秒");
+    expect(dialog).toHaveTextContent("录制采集 · 数据库");
+    expect(dialog).toHaveTextContent("片段之间的空档");
+    await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
+    const copy = await navigator.clipboard.readText();
+    expect(copy).toContain("片段之间的空档");
+    expect(copy).toContain(kind);
+  },
+);
+
 it("录制诊断各区块使用同一卡片样式，标题位于卡片内", async () => {
   const user = userEvent.setup();
   const session = {

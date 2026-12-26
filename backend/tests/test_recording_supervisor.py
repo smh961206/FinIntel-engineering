@@ -7,12 +7,14 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from finintel.recording.audio import decode_spools
-from finintel.recording.lease import LeaseConflict, Ticket
+from finintel.recording.lease import LeaseConflict, PgLeaseStore, RecordingDatabaseBusy, Ticket
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor, ffmpeg_failure_code
 
@@ -36,6 +38,40 @@ class Store:
             self.started.set()
             if self.block:
                 await asyncio.Event().wait()
+
+
+def _database_error(code: str, message: str = "") -> OperationalError:
+    cause = Mock(spec=Exception)
+    cause.sqlstate = code
+    cause.diag = Mock(message_primary=message)
+    return OperationalError("fixture", {}, cause)
+
+
+@pytest.mark.parametrize("code", ["55P03", "40P01", "40001", "57014"])
+def test_lease_update_rechecks_fence_once_after_transaction_abort(code: str) -> None:
+    store = PgLeaseStore(Mock())
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 1, True)
+    error = _database_error(code, "canceling statement due to statement timeout")
+    update = AsyncMock(side_effect=[error, None, error, LeaseConflict(), error, error])
+    with patch.object(store, "_update_once", update):
+        asyncio.run(store.update(ticket, {"audio_batches": 1}))
+        assert update.await_count == 2
+        with pytest.raises(LeaseConflict):
+            asyncio.run(store.update(ticket, {}))
+        with pytest.raises(RecordingDatabaseBusy):
+            asyncio.run(store.update(ticket, {}))
+        assert update.await_count == 6
+
+
+@pytest.mark.parametrize("code", ["08006", "57014", "42501"])
+def test_lease_does_not_replay_uncertain_cancelled_or_forbidden_write(code: str) -> None:
+    store = PgLeaseStore(Mock())
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 1, True)
+    error = _database_error(code, "canceling statement due to user request")
+    update = AsyncMock(side_effect=error)
+    with patch.object(store, "_update_once", update), pytest.raises(OperationalError):
+        asyncio.run(store.update(ticket, {}))
+    update.assert_awaited_once()
 
 
 @pytest.fixture(scope="module")

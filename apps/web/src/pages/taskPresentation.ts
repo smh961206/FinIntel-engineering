@@ -289,7 +289,9 @@ export const taskStateFilters = [
     ],
   },
   { id: "failed", label: "失败", states: ["FAILED"] },
-  { id: "done", label: "已完成", states: ["SUCCESS", "PARTIAL_SUCCESS", "CANCELLED"] },
+  { id: "done", label: "已完成", states: ["SUCCESS"] },
+  { id: "partial", label: "部分完成", states: ["PARTIAL_SUCCESS"] },
+  { id: "cancelled", label: "已取消", states: ["CANCELLED"] },
 ] as const;
 
 export type TaskStateFilter = (typeof taskStateFilters)[number]["id"];
@@ -352,6 +354,7 @@ const reasonLabels = new Map([
   ["ASR_NOT_AUTHORIZED", "转写场次未授权"],
   ["ASR_MEDIA_INVALID", "音频文件不可用"],
   ["READING_LAYOUT_STALE", "分段输入版本已变化"],
+  ["READING_LAYOUT_INPUT_CHANGED", "逐字稿版本或音频缺口已变化，旧分段未生效"],
   ["READING_LAYOUT_INPUT_INVALID", "分段输入已失效或场次未授权"],
   ["READING_LAYOUT_FAILED", "语义分段未取得可用结果"],
   ["READING_LAYOUT_INVALID", "分段结果未通过校验"],
@@ -364,6 +367,8 @@ const reasonLabels = new Map([
   ["INVALID_ANALYSIS", "分析输入或引用未通过校验"],
   ["SUMMARY_TRUNCATED", "总结输出达到长度上限"],
   ["ANALYSIS_FAILED", "分析未完成"],
+  ["SUMMARY_CITATIONS_MISSING", "分章未引用全部原文，未通过校验"],
+  ["EXECUTION_EXCEPTION", "任务执行异常"],
   ["PUBLICATION_FAILED", "结果发布失败"],
   ["PROMPT_NOT_PUBLISHED", "提示词尚未发布"],
   ["OUTPUT_SCHEMA_INVALID", "输出格式未通过校验"],

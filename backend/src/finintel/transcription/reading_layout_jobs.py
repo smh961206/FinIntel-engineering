@@ -700,11 +700,11 @@ class ReadingLayoutHandler:
                         and await bind_text_pilot(db, self.pilot, self.next_live, spec.content_id)
                         != pilot
                     ):
-                        raise ValueError("语义分段场次授权已变化")
+                        raise TaskSuperseded("语义分段场次授权已变化")
                     await _authorize(db, spec.content_id, pilot)
                     current = await read_window(db, spec.content_id, spec.part_no, spec.window)
                     if not await spec.matches(db, current):
-                        raise ValueError("语义分段源版本或音频缺口已变化")
+                        raise TaskSuperseded("语义分段源版本或音频缺口已变化")
 
         async def before_send() -> None:
             await context.runtime.record_side_effect_state(context.claim, "submitted")

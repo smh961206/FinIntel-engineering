@@ -1,12 +1,14 @@
 """录制短事务。外层必须持有传给 FFmpeg 的同一平台账号排他锁。"""
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
@@ -30,6 +32,23 @@ from .retry import AutoRetry, automatic_retry
 
 class LeaseConflict(RuntimeError):
     """旧进程、租约或场次不允许本轮接管。"""
+
+
+class RecordingDatabaseBusy(RuntimeError):
+    """录制短事务因数据库争用连续回滚，不能继续以旧租约写入。"""
+
+
+def _transaction_aborted(exc: OperationalError) -> bool:
+    # 不重放断连、提交结果未知或人工取消的写入。57014 同时涵盖用户取消和语句超时。
+    code = getattr(exc.orig, "sqlstate", None)
+    return not exc.connection_invalidated and (
+        code in ("40001", "40P01", "55P03")
+        or (
+            code == "57014"
+            and getattr(getattr(exc.orig, "diag", None), "message_primary", None)
+            == "canceling statement due to statement timeout"
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -643,7 +662,26 @@ class PgLeaseStore:
     async def update(
         self, ticket: Ticket, info: dict[str, Any], *, terminal: str | None = None
     ) -> None:
+        # 每次重入都是新事务，重新锁定、读数据库时钟并复核 owner、fence 和有效期。
+        for attempt in range(2):
+            try:
+                await self._update_once(ticket, info, terminal, retry=attempt > 0)
+                return
+            except OperationalError as exc:
+                if not _transaction_aborted(exc):
+                    raise
+                if attempt:
+                    raise RecordingDatabaseBusy from exc
+                await asyncio.sleep(0.05)
+
+    async def _update_once(
+        self, ticket: Ticket, info: dict[str, Any], terminal: str | None, *, retry: bool
+    ) -> None:
         async with self.database.session() as db, db.begin():
+            # 默认语句时限 15 秒，租约 30 秒。第二次争用不能再等满 15 秒。
+            # 仅收紧本事务的时限，保留更短的数据库配置。
+            if retry and self.database.settings.statement_timeout_ms > 2000:
+                await db.execute(text("SET LOCAL statement_timeout = '2000ms'"))
             lease = await db.scalar(
                 select(RecordingLease)
                 .where(

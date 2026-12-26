@@ -73,9 +73,13 @@ class UnknownExternalSideEffect(RuntimeErrorBase):
 
 
 class TaskSuperseded(RuntimeErrorBase):
-    """The frozen input is no longer the current plan; no external call occurred."""
+    """冻结输入已过期。修复轮发送前过期时，前一轮可能已结算。"""
 
     code = "TASK_SUPERSEDED"
+
+    def __init__(self, reason: str, *, confirmed: bool = False) -> None:
+        super().__init__(reason)
+        self.confirmed = confirmed
 
 
 class UnsupportedEventTopic(RuntimeErrorBase):
