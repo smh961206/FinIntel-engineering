@@ -25,7 +25,7 @@ function expectGlobalStatus() {
 
 it.each([...navigationItems, navigationItemForPath("/notifications")])(
   "$title 的接入状态符合导航，一级页头包含图标、标题和说明入口",
-  async ({ path, title }) => {
+  async ({ path, title, plannedDescription }) => {
     window.history.replaceState({}, "", path);
     render(<App />);
     const heading = await pageHeading(title);
@@ -33,6 +33,10 @@ it.each([...navigationItems, navigationItemForPath("/notifications")])(
     const main = within(screen.getByRole("main"));
     const placeholder = main.queryByRole("heading", { level: 2, name: "功能尚未接入" });
     expect(Boolean(placeholder)).toBe(!navigationAvailable(path));
+    if (plannedDescription !== undefined) {
+      expect(main.getByText(plannedDescription)).toBeVisible();
+      expect(screen.getByRole("main")).not.toHaveTextContent(/M\d+|API|SSE|模拟|虚构/);
+    }
     expect(main.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(heading.querySelector("svg[aria-hidden=true]")).toBeInTheDocument();
     const header = heading.closest("header");
@@ -65,6 +69,7 @@ it.each([
   render(<App />);
   const heading = await pageHeading(title);
   expectGlobalStatus();
+  expect(screen.getByRole("main")).not.toHaveTextContent(/M\d+|伪造详情|模拟统计/);
   const header = heading.closest("header");
   expect(header?.firstElementChild).toContainElement(heading);
   expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();

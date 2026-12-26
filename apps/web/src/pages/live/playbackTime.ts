@@ -120,3 +120,48 @@ export function gapDurationLabel(span: Span, detail = false) {
   }
   return (detail ? "按本机时钟估算，缺失约 " : "约 ") + duration;
 }
+
+type Topic = ApiSchemas["TimelineEntry"];
+
+export function covers(row: Pick<Topic, "start_ms" | "end_ms">, ms: number | null) {
+  return (
+    ms !== null &&
+    row.start_ms !== null &&
+    row.end_ms !== null &&
+    row.start_ms <= ms &&
+    ms < row.end_ms
+  );
+}
+
+// 播放器索引按会话时间排列。长场次逐行定位时避免反复从头扫描录像。
+export function hasVideoAt(playback: PlaybackView | undefined, ms: number | null) {
+  if (!playback || ms === null) return false;
+  ms = playback.resolve(ms);
+  if (playback.media_gaps?.some((gap) => covers(gap, ms))) return false;
+  if (playback.live && covers(playback.live, ms)) return true;
+  let left = 0;
+  let right = playback.items.length;
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+    const span = playback.items[mid];
+    if (!span) return false;
+    if (ms < span.start_ms) right = mid;
+    else if (span.end_ms !== null && ms >= span.end_ms) left = mid + 1;
+    else return span.kind === "VIDEO" && !!span.segment_id && span.end_ms !== null;
+  }
+  return false;
+}
+
+// 音轨与画面时钟可能在恢复边界相差数毫秒。只为阅读定位取本行内已核验的
+// 首个可播位置，保留原始文字时间和完整录像缺口。手工拖动仍按原位置停住。
+export function readingTarget(
+  playback: PlaybackView | undefined,
+  { start_ms, end_ms }: Pick<Topic, "start_ms" | "end_ms">,
+) {
+  if (!playback || start_ms === null) return null;
+  const gap = playback.media_gaps?.find((item) => covers(item, start_ms));
+  if (gap && (gap.gap_precision !== "PTS" || gap.end_ms === null || end_ms === null)) return null;
+  const target = playback.resolve(gap?.end_ms ?? start_ms);
+  if (end_ms !== null && target >= end_ms) return null;
+  return hasVideoAt(playback, target) ? target : null;
+}

@@ -398,7 +398,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
         _navigate(page, "知识库")
         _wait_heading(page, "知识库")
-        expect(page.get_by_text("未接入当前 M0-05 交付，不展示模拟统计")).to_be_visible()
+        expect(page.get_by_role("heading", name="功能尚未接入", exact=True)).to_be_visible()
         evidence.scenario("not_implemented_route", visible=True)
 
         _navigate(page, "任务中心")

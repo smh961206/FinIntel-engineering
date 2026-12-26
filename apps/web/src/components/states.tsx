@@ -1,4 +1,4 @@
-import { AlertTriangle, Ban, CircleSlash2, Inbox, RefreshCw, Wrench } from "lucide-react";
+import { AlertTriangle, Ban, CircleSlash2, Inbox, RefreshCw } from "lucide-react";
 
 import { Button } from "./ui/button";
 import { ReadFailure } from "./ReadFailure";
@@ -123,10 +123,6 @@ export function NotImplementedState({
           <h2 className="font-semibold">功能尚未接入</h2>
         )}
         <p className="mt-2 max-w-xl text-sm text-secondary">{description}</p>
-      </div>
-      <div className="mt-1 inline-flex items-center gap-2 rounded-full border border-border bg-surface-muted px-3 py-1 text-xs text-secondary">
-        <Wrench aria-hidden="true" className="size-3.5" />
-        未接入当前 M0-05 交付，不展示模拟统计
       </div>
     </div>
   );

@@ -6,6 +6,17 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     sourcemap: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // 两者都是首屏已有依赖，独立缓存后页面改动无需重新下载它们。
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: "events", test: /[\\/]events\.validator\.generated\.js$/ },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: "jsdom",

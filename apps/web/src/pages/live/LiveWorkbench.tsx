@@ -3,15 +3,7 @@ import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
-import {
-  Component,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FileText, ListTree, Film, AudioLines, ArrowRight, LocateFixed, X } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
@@ -38,7 +30,7 @@ import {
   recordingInputStalled,
   sessionStatus,
 } from "./sessionPresentation";
-import { offset, playbackView, type PlaybackView } from "./playbackTime";
+import { covers, hasVideoAt, offset, playbackView, readingTarget } from "./playbackTime";
 import type { ApiSchemas } from "../../api/client";
 import { expectsLiveMedia } from "../../api/live";
 import { Button } from "../../components/ui/button";
@@ -49,7 +41,8 @@ import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
 import { useLayoutStore } from "../../stores/layoutStore";
-import { recall, remember } from "./preferences";
+import { TranscriptPanel } from "./TranscriptPanel";
+import { useWorkbenchSplit } from "./useWorkbenchSplit";
 
 type Segment = ApiSchemas["TranscriptSegment"];
 function ReturnToPlayback({ onClick }: { onClick: () => void }) {
@@ -82,169 +75,6 @@ interface Props {
   nextPageFailed?: boolean;
   loading?: { summary?: boolean; transcript: boolean; timeline: boolean; playback: boolean };
   pagination?: TranscriptPagination;
-}
-
-function covers(row: Pick<Topic, "start_ms" | "end_ms">, ms: number | null) {
-  return (
-    ms !== null &&
-    row.start_ms !== null &&
-    row.end_ms !== null &&
-    row.start_ms <= ms &&
-    ms < row.end_ms
-  );
-}
-
-// 播放器索引按会话时间排列。长场次逐行定位时避免反复从头扫描录像。
-function hasVideoAt(playback: PlaybackView | undefined, ms: number | null) {
-  if (!playback || ms === null) return false;
-  ms = playback.resolve(ms);
-  if (playback.media_gaps?.some((gap) => covers(gap, ms))) return false;
-  if (playback.live && covers(playback.live, ms)) return true;
-  let left = 0;
-  let right = playback.items.length;
-  while (left < right) {
-    const mid = Math.floor((left + right) / 2);
-    const span = playback.items[mid];
-    if (!span) return false;
-    if (ms < span.start_ms) right = mid;
-    else if (span.end_ms !== null && ms >= span.end_ms) left = mid + 1;
-    else return span.kind === "VIDEO" && !!span.segment_id && span.end_ms !== null;
-  }
-  return false;
-}
-
-// 音轨与画面时钟可能在恢复边界相差数毫秒。只为阅读定位取本行内已核验的
-// 首个可播位置，保留原始文字时间和完整录像缺口。手工拖动仍按原位置停住。
-function readingTarget(
-  playback: PlaybackView | undefined,
-  { start_ms, end_ms }: Pick<Topic, "start_ms" | "end_ms">,
-) {
-  if (!playback || start_ms === null) return null;
-  const gap = playback.media_gaps?.find((item) => covers(item, start_ms));
-  if (gap && (gap.gap_precision !== "PTS" || gap.end_ms === null || end_ms === null)) return null;
-  const target = playback.resolve(gap?.end_ms ?? start_ms);
-  if (end_ms !== null && target >= end_ms) return null;
-  return hasVideoAt(playback, target) ? target : null;
-}
-
-function clampedSplit(percent: number, total: number) {
-  const minLeft = 18 * 16;
-  const minRight = 22 * 16;
-  const splitter = 12;
-  if (total < minLeft + minRight + splitter) return Math.min(75, Math.max(25, percent));
-  return Math.min(
-    ((total - splitter - minRight) / total) * 100,
-    Math.max((minLeft / total) * 100, percent),
-  );
-}
-
-interface TranscriptProps {
-  panel: React.RefObject<HTMLDivElement | null>;
-  onScroll: React.UIEventHandler<HTMLDivElement>;
-  onAutoScroll: (panel: HTMLDivElement) => void;
-  onManualScroll: () => void;
-  reviewFilter: string | null;
-  keepVisibleId: string | undefined;
-  onMissing: (id: string) => void;
-  children: React.ReactNode;
-}
-
-type ReadingPosition = { row: Element; offset: number; useText: boolean } | null;
-
-// 只有 DOM 更新前才能测得旧稿的位置。复用同一分片节点，不按估算行高或时间定位。
-class TranscriptPanel extends Component<TranscriptProps> {
-  override getSnapshotBeforeUpdate(previous: TranscriptProps): ReadingPosition {
-    const { reviewFilter, panel } = this.props;
-    const node = panel.current;
-    if (reviewFilter === null || reviewFilter !== previous.reviewFilter || !node?.clientHeight)
-      return null;
-    const bounds = node.getBoundingClientRect();
-    const top = bounds.top;
-    const preferredId = previous.keepVisibleId;
-    if (preferredId) {
-      const preferred = Array.from(node.getElementsByTagName("article")).find(
-        (row) => row.dataset.segmentId === preferredId,
-      );
-      const rect = preferred?.querySelector("[data-source]")?.getBoundingClientRect();
-      if (preferred && rect && rect.top < bounds.bottom && rect.bottom > top) {
-        return { row: preferred, offset: rect.top - top, useText: true };
-      }
-    }
-    let left = 0;
-    // 只跟踪真实分片，忽略穿插的缺口提示。
-    const articles = node.getElementsByTagName("article");
-    let right = articles.length;
-    while (left < right) {
-      const mid = Math.floor((left + right) / 2);
-      const child = articles.item(mid);
-      if (!child) return null;
-      if (child.getBoundingClientRect().bottom <= top) left = mid + 1;
-      else right = mid;
-    }
-    const row = articles.item(left);
-    if (!row) return null;
-    return { row, offset: row.getBoundingClientRect().top - top, useText: false };
-  }
-
-  override componentDidUpdate(_prev: TranscriptProps, _state: unknown, position: ReadingPosition) {
-    const panel = this.props.panel.current;
-    if (!position || !panel?.clientHeight) return;
-    const id = position.row.getAttribute("data-segment-id");
-    let row: Element | undefined = panel.contains(position.row) ? position.row : undefined;
-    if (!row) {
-      const rows = Array.from(panel.getElementsByTagName("article"));
-      row = rows.find((node) => node.dataset.segmentId === id);
-      if (!row) {
-        const source = position.row.getAttribute("data-source-segment-ids")?.split(" ")[0];
-        const sourceOffset = Number(position.row.getAttribute("data-source-char-start") ?? 0);
-        const sourceRows = rows.filter(
-          (node) => source && node.dataset.sourceSegmentIds?.split(" ").includes(source),
-        );
-        row =
-          sourceRows
-            .filter(
-              (node) =>
-                node.dataset.sourceSegmentIds?.split(" ")[0] === source &&
-                Number(node.dataset.sourceCharStart ?? 0) <= sourceOffset,
-            )
-            .at(-1) ?? sourceRows[0];
-      }
-    }
-    if (!row) {
-      // 搜索期间优先保持命中定位，普通阅读中原分片消失才提示。
-      if (id && !this.props.reviewFilter) this.props.onMissing(id);
-      return;
-    }
-    const measured = position.useText ? (row.querySelector("[data-source]") ?? row) : row;
-    const offset = measured.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    if (offset !== position.offset) {
-      panel.scrollTop += offset - position.offset;
-      this.props.onAutoScroll(panel);
-    }
-  }
-
-  override render() {
-    return (
-      <div
-        ref={this.props.panel}
-        onScroll={this.props.onScroll}
-        onWheel={this.props.onManualScroll}
-        onTouchMove={this.props.onManualScroll}
-        onKeyDown={(event) => {
-          if (
-            event.target === event.currentTarget &&
-            ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
-          )
-            this.props.onManualScroll();
-        }}
-        tabIndex={0}
-        aria-label="逐字稿分片"
-        className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 text-sm empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
-      >
-        {this.props.children}
-      </div>
-    );
-  }
 }
 
 export function LiveWorkbench({
@@ -590,18 +420,7 @@ export function LiveWorkbench({
   }
 
   const root = useRef<HTMLDivElement>(null);
-  const splitLayout = useRef<HTMLDivElement>(null);
-  const splitDrag = useRef<{
-    pointerId: number;
-    startX: number;
-    startWidth: number;
-    total: number;
-  } | null>(null);
-  const [splitPercent, setSplitPercent] = useState(() => {
-    const stored = recall("split", 42);
-    return stored >= 25 && stored <= 75 ? stored : 42;
-  });
-  const splitPercentRef = useRef(splitPercent);
+  const { splitLayout, splitPercent, separatorHandlers } = useWorkbenchSplit(root);
   const reading = useReading();
   const showPlayback = useCallback(
     (ms: number) => {
@@ -931,93 +750,6 @@ export function LiveWorkbench({
   }, [keyword, resultId, panelName, composing, transcriptHold, scrollPanel, syncTranscript]);
 
   const compact = !lines.length && !topics.length && !listGaps.topics.length && !missingRow;
-
-  const applySplit = useCallback((percent: number, total: number) => {
-    const next = clampedSplit(percent, total);
-    splitPercentRef.current = next;
-    setSplitPercent(next);
-  }, []);
-
-  function resetSplit() {
-    const total = splitLayout.current?.clientWidth ?? 0;
-    if (total > 0) applySplit(42, total);
-    else {
-      splitPercentRef.current = 42;
-      setSplitPercent(42);
-    }
-    remember("split", splitPercentRef.current);
-  }
-
-  useEffect(() => {
-    const node = splitLayout.current;
-    if (!node) return;
-    const adjust = () => {
-      if (node.clientWidth > 0) applySplit(splitPercentRef.current, node.clientWidth);
-    };
-    adjust();
-    if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(adjust);
-      observer.observe(node);
-      return () => observer.disconnect();
-    }
-    window.addEventListener("resize", adjust);
-    return () => window.removeEventListener("resize", adjust);
-  }, [applySplit]);
-
-  function startSplit(event: React.PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
-    const total = splitLayout.current?.clientWidth ?? 0;
-    const left = root.current?.getBoundingClientRect().width ?? 0;
-    if (total <= 0 || left <= 0) return;
-    splitDrag.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: left,
-      total,
-    };
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      /* 旧浏览器或测试 DOM 不支持指针捕获时仍可拖动。 */
-    }
-    event.preventDefault();
-  }
-
-  function moveSplit(event: React.PointerEvent<HTMLDivElement>) {
-    const drag = splitDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const width = drag.startWidth + event.clientX - drag.startX;
-    applySplit((width / drag.total) * 100, drag.total);
-  }
-
-  function finishSplit(event: React.PointerEvent<HTMLDivElement>) {
-    const drag = splitDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    splitDrag.current = null;
-    try {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-    } catch {
-      /* 指针已由浏览器释放。 */
-    }
-    remember("split", splitPercentRef.current);
-  }
-
-  function keyboardSplit(event: React.KeyboardEvent<HTMLDivElement>) {
-    const total = splitLayout.current?.clientWidth ?? 0;
-    if (event.key === "Home") {
-      event.preventDefault();
-      resetSplit();
-      return;
-    }
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    if (total <= 0) return;
-    event.preventDefault();
-    const step = event.shiftKey ? 4 : 2;
-    applySplit(splitPercentRef.current + (event.key === "ArrowRight" ? step : -step), total);
-    remember("split", splitPercentRef.current);
-  }
 
   return (
     <div className="@container min-h-0 flex-1">
@@ -1490,12 +1222,7 @@ export function LiveWorkbench({
           aria-valuenow={Math.round(splitPercent)}
           tabIndex={0}
           title="拖动调整宽度；方向键微调；Home 或双击恢复默认"
-          onPointerDown={startSplit}
-          onPointerMove={moveSplit}
-          onPointerUp={finishSplit}
-          onPointerCancel={finishSplit}
-          onDoubleClick={resetSplit}
-          onKeyDown={keyboardSplit}
+          {...separatorHandlers}
           className="group relative hidden min-h-0 cursor-col-resize touch-none items-stretch justify-center select-none @[48rem]:col-start-2 @[48rem]:row-span-2 @[48rem]:row-start-1 @[48rem]:flex"
         >
           <span

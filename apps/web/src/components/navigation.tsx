@@ -23,6 +23,7 @@ export interface NavigationItem {
   path: string;
   title: string;
   description: string;
+  plannedDescription?: string;
   icon: LucideIcon;
   group: NavigationGroup;
 }
@@ -58,6 +59,7 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     path: "/contents",
+    plannedDescription: "作品列表尚未开放。查看已录制的直播和逐字稿，请前往「实时直播」。",
     title: "内容中心",
     description: "作品、发布记录与逐字稿",
     icon: FolderKanban,
@@ -65,6 +67,7 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     path: "/intelligence",
+    plannedDescription: "事件汇总、证据对照和事实核验尚未开放。",
     title: "情报中心",
     description: "事件、观点与证据核验",
     icon: Sparkles,
@@ -72,6 +75,7 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     path: "/research",
+    plannedDescription: "研究会话和研究结果尚未开放。",
     title: "AI 研究助手",
     description: "知识库、联网与深度研究",
     icon: Bot,
@@ -79,6 +83,7 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     path: "/knowledge",
+    plannedDescription: "跨博主检索原文和出处尚未开放。可在全局搜索中查找页面、博主、直播和任务。",
     title: "知识库",
     description: "跨博主混合检索",
     icon: BookOpen,
@@ -86,6 +91,7 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     path: "/views",
+    plannedDescription: "博主观点历史、预测条件和到期验证尚未开放。",
     title: "观点追踪",
     description: "观点历史与预测验证",
     icon: ChartNoAxesCombined,
@@ -93,6 +99,8 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     path: "/reports",
+    plannedDescription:
+      "日报、周报和专题报告尚未开放。查看已生成的整场总结，请前往对应的直播详情。",
     title: "报告中心",
     description: "日报、周报与专题报告",
     icon: FileText,
@@ -121,17 +129,8 @@ export const navigationItems: NavigationItem[] = [
   },
 ];
 
-const plannedNavigationPaths = new Set([
-  "/intelligence",
-  "/contents",
-  "/research",
-  "/knowledge",
-  "/views",
-  "/reports",
-]);
-
 export function navigationAvailable(path: string): boolean {
-  return !plannedNavigationPaths.has(path);
+  return navigationItems.find((item) => item.path === path)?.plannedDescription === undefined;
 }
 
 export function navigationItemForPath(pathname: string): NavigationItem {

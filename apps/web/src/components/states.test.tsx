@@ -14,8 +14,8 @@ describe("shared state components", () => {
     rerender(<ForbiddenState description="CSRF 校验失败。" />);
     expect(screen.getByRole("heading", { name: "访问被拒绝" })).toBeVisible();
 
-    rerender(<NotImplementedState module="知识库" description="M2 尚未接入。" />);
+    rerender(<NotImplementedState module="知识库" description="跨博主检索尚未开放。" />);
     expect(screen.getByRole("heading", { name: "知识库" })).toBeVisible();
-    expect(screen.getByText("未接入当前 M0-05 交付，不展示模拟统计")).toBeVisible();
+    expect(screen.getByText("跨博主检索尚未开放。")).toBeVisible();
   });
 });
