@@ -70,8 +70,11 @@ SELECT jsonb_build_object(
  'live', (SELECT count(*) FROM finintel.live_sessions
           WHERE state IN ('ACTIVE','SUSPECT_END','FINALIZING')),
  'recording', (SELECT count(*) FROM finintel.recording_runs WHERE ended_at IS NULL),
- 'monitored', (SELECT count(*) FROM finintel.monitor_cursors
+ 'scheduled_cursors', (SELECT count(*) FROM finintel.monitor_cursors
                WHERE kind='live' AND next_poll_at IS NOT NULL),
+ 'monitored', (SELECT count(*) FROM finintel.platform_accounts a
+               JOIN finintel.creators c ON c.id=a.creator_id
+               WHERE a.live_enabled AND c.active AND c.archived_at IS NULL),
  'tables', (SELECT jsonb_object_agg(schemaname || '.' || relname,
      jsonb_build_array(relid::bigint, seq_scan, seq_tup_read, n_tup_ins, n_tup_upd))
      FROM pg_stat_user_tables WHERE schemaname IN ('finintel','procrastinate')))
@@ -217,6 +220,43 @@ def distribution(values: list[float]) -> dict[str, float]:
     }
 
 
+class CPUTime(NamedTuple):
+    started: str
+    at: float
+    usec: int
+
+
+def cpu_times(ids: dict[str, str]) -> dict[str, CPUTime]:
+    """每个容器只在窗口首尾读取 cgroup v2 累计值。核对相同 ID 的进程重启。"""
+    started = docker("inspect", "--format", "{{.State.StartedAt}}", *ids.values()).splitlines()
+    result = {}
+    for (name, container), stamp in zip(ids.items(), started, strict=True):
+        begin = time.monotonic()
+        raw = docker("exec", container, "cat", "/sys/fs/cgroup/cpu.stat")
+        at = (begin + time.monotonic()) / 2
+        match = re.search(r"^usage_usec ([0-9]+)$", raw, re.MULTILINE)
+        if not match or not stamp:
+            raise ValueError("容器缺少累计 CPU 用时")
+        result[name] = CPUTime(stamp, at, int(match[1]))
+    return result
+
+
+def cpu_window(first: dict[str, CPUTime], last: dict[str, CPUTime]) -> dict[str, Any]:
+    if first.keys() != last.keys() or not first:
+        raise ValueError("累计 CPU 样本不完整")
+    roles = {}
+    total = 0.0
+    for name, prev in first.items():
+        end = last[name]
+        elapsed = end.at - prev.at
+        if end.started != prev.started or elapsed <= 0 or end.usec < prev.usec:
+            raise ValueError("容器重启或 CPU 计数重置")
+        pct = (end.usec - prev.usec) / (10_000 * elapsed)
+        total += pct
+        roles[name] = {"elapsed_s": round(elapsed, 3), "cpu_pct": round(pct, 3)}
+    return {"total_pct": round(total, 3), "services": roles}
+
+
 def statements(first: Any, last: Any) -> dict[str, Any]:
     if first is None or last is None:
         return {"status": "unavailable", "top": None}
@@ -273,7 +313,7 @@ def report(
         prev = first["tables"][key]
         if row[1:3] != prev[1:3]:
             scans.append({"table": key, "scans": row[1] - prev[1], "rows": row[2] - prev[2]})
-    peak = {k: max(int(s[k]) for s in snapshots) for k in (*LOAD, "monitored")}
+    peak = {k: max(int(s[k]) for s in snapshots) for k in (*LOAD, "monitored", "scheduled_cursors")}
     active |= any(peak[k] for k in LOAD)
     elapsed = last["epoch"] - first["epoch"]
     commits = last["commits"] - first["commits"]
@@ -300,8 +340,9 @@ def report(
     }
 
 
-def sample(count: int, interval: int) -> dict[str, Any]:
+def sample(count: int, interval: int, *, cpu_time: bool = False) -> dict[str, Any]:
     ids = inventory()
+    initial = cpu_times(ids) if cpu_time else None
     stats, snapshots, browsers = [], [], []
     activity = []
     for index in range(count):
@@ -314,9 +355,12 @@ def sample(count: int, interval: int) -> dict[str, Any]:
             activity.append({role: read_activity(ids[role], role) for role in ACTIVITY_FILES})
         if index < count - 1:
             time.sleep(max(0, interval - (time.monotonic() - start)))
+    window = cpu_window(initial, cpu_times(ids)) if initial is not None else None
     if ids != inventory():
         raise ValueError("采样期间容器替换")
     result = report(snapshots, stats, browsers)
+    if window is not None:
+        result["cpu_time"] = window
     result["service_activity"] = {
         role: activity_delta(activity[0][role], activity[1][role]) for role in ACTIVITY_FILES
     }
@@ -327,11 +371,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=int, default=6, help="采样点数，2 至 360")
     parser.add_argument("--interval", type=int, default=10, help="两点起始间隔，至少 3 秒")
+    parser.add_argument(
+        "--cpu-time", action="store_true", help="另用 cgroup v2 累计用时复核 CPU 均值"
+    )
     args = parser.parse_args()
     if not 2 <= args.samples <= 360 or args.interval < 3:
         parser.error("样本数需在 2 至 360 之间，间隔至少 3 秒")
     try:
-        print(json.dumps(sample(args.samples, args.interval), indent=2, allow_nan=False))
+        result = sample(args.samples, args.interval, cpu_time=args.cpu_time)
+        print(json.dumps(result, indent=2, allow_nan=False))
     except (
         ValueError,
         OSError,

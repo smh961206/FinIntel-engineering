@@ -14,6 +14,7 @@ def point(seconds: int) -> dict[str, Any]:
         "epoch": seconds,
         "commits": seconds * 12,
         "monitored": 3,
+        "scheduled_cursors": 5,
         **dict.fromkeys(perf.LOAD, 0),
         "reset": None,
         "tables": {
@@ -105,6 +106,7 @@ def test_fixed_window_without_business_tasks() -> None:
         ] * 2
         assert result["activity"] == "no_work_observed"
         assert result["peak"]["monitored"] == 3
+        assert result["peak"]["scheduled_cursors"] == 5
         assert result["elapsed_s"] == 10
         assert result["commits"] == 120
         assert result["commits_per_s"] == 12
@@ -120,6 +122,48 @@ def test_fixed_window_without_business_tasks() -> None:
         assert "lock_timeout" in sql
         assert "pg_stat_statements(false)" in sql
         assert "SET LOCAL ROLE finintel_app" in sql
+        assert "a.live_enabled AND c.active AND c.archived_at IS NULL" in sql
+        assert "cpu_time" not in result
+
+
+def test_cpu_time_normalizes_each_service_by_its_own_elapsed_time() -> None:
+    ids = {"worker": "a", "scheduler": "b"}
+    with (
+        patch.object(
+            perf,
+            "docker",
+            side_effect=[
+                "time1\ntime2",
+                "usage_usec 2000000\nuser_usec 1000000",
+                "usage_usec 123",
+                "time1\ntime2",
+                "usage_usec 17000000",
+                "usage_usec 2000123",
+            ],
+        ),
+        patch("runtime_baseline.time.monotonic", side_effect=[0, 2, 2, 4, 10, 12, 22, 24]),
+    ):
+        assert perf.cpu_window(perf.cpu_times(ids), perf.cpu_times(ids)) == {
+            "total_pct": 160,
+            "services": {
+                "worker": {"cpu_pct": 150, "elapsed_s": 10},
+                "scheduler": {"cpu_pct": 10, "elapsed_s": 20},
+            },
+        }
+
+
+def test_cpu_time_rejects_missing_restarted_or_reset_readings() -> None:
+    original = {"api": perf.CPUTime("start", 5, 5)}
+    for last in (perf.CPUTime("restart", 10, 8), perf.CPUTime("start", 10, 3), original["api"]):
+        with pytest.raises(ValueError, match="重启"):
+            perf.cpu_window(original, {"api": last})
+    with pytest.raises(ValueError, match="不完整"):
+        perf.cpu_window(original, {})
+    with (
+        patch.object(perf, "docker", side_effect=["start", "user_usec 123"]),
+        pytest.raises(ValueError, match="缺少"),
+    ):
+        perf.cpu_times({"api": "container"})
 
 
 @pytest.mark.parametrize(

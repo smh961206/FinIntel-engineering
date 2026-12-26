@@ -5,6 +5,8 @@
 按 [ADR-305](../adr/ADR-305.md)，运行 `backend/.venv/bin/python scripts/runtime_baseline.py --samples 21 --interval 3` 读取本机 finintel-demo 九个常驻容器。无需启动新服务。对照前后保留相同采样点数、间隔、监控账号数、打开页面与浏览器可见性。队列或任务活动、直播、录制分组比较。无任务窗口仍包含监控、健康检查与可能的用户请求。容器 CPU 为逻辑核百分比，合计可超过 100%。P95 取最近秩，短窗口只供诊断。
 
 - 输出 CPU、内存、Chromium 进程数、队列与直播活动、数据库提交及顺序扫描增量。每个点包含采样自身的一次只读事务和少量检查。统计重置、容器替换等不能拿来对照。已启用 pg_stat_statements 时只报语句编号、总耗时和缓存块计数。未启用则标记 unavailable，不安装扩展，不读取 SQL 正文。
+- `peak.monitored` 按 Collector 的账号开关、博主启用与未归档条件计数。是否实际发起探测另看 probe、授权状态及上次成功时间。`peak.scheduled_cursors` 仅统计有下次检测时间的直播游标，可能含已关闭账号。早期版本 ed5fd38a 将这个数字记在 monitored，历史对照须区分口径。
+- 加上 `--cpu-time` 可在启用 cgroup v2 的本机容器首尾读取 `cpu.stat` 的累计微秒数，除以各自实测时长得到 `cpu_time.services`，总和为 `cpu_time.total_pct`。默认的 `cpu_total_pct` 仍来自 Docker 逐点采样。两种测量的窗口边界略有差异，累计值不可直接与历史点样本相减。缺少计数、计数倒退或启动时间变化时本次复测无效。
 - Worker 和 Scheduler 沿用本地心跳。API 与 Collector 在已有探针请求时节流写入容器临时目录 finintel-activity.json，写入失败不改变就绪判断。service_activity 按首尾记录的实际跨度计算差值。旧容器缺字段、进程重启或心跳未推进为 unknown。聚合项只用固定操作和阶段名，禁止用账号、房间、任务编号、URL、凭证与请求正文。
 - calls 是调用次数，us 是累计耗时（微秒），两者相除得到平均耗时。API 按 operation_id 统计至响应头返回，不计持续推流时长。probe 是两平台后台探测，browser 计应用显式新建的页面与上下文，隐式渲染进程另看 Chromium 样本。scan 为各维护阶段，inspection 为业务巡检。scheduler.idle 表示本轮没有释放或发布，cleanup.plans 是进入安全复核的计划次数，cleanup.cached 是省去复查次数。观察空闲窗口之外，还要核对活跃时开播到确认、录制启动、ASR、排队、任务收尾与清理重试的业务时间。
 
