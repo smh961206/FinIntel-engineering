@@ -2,10 +2,11 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { listLive, type LiveListFilters } from "../api/live";
 import type { ApiSchemas } from "../api/client";
 
-export function useLiveSessions(filters: LiveListFilters = {}) {
+export function useLiveSessions(filters: LiveListFilters = {}, { enabled = true } = {}) {
   const params = { limit: 25, ...filters };
   return useInfiniteQuery({
     queryKey: ["live", "list", params],
+    enabled,
     placeholderData: keepPreviousData,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => listLive(pageParam, signal, params),

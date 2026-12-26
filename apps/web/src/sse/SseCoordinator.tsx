@@ -51,6 +51,7 @@ export function useSseCoordinator(): SseCoordinatorValue {
 
 export function SseCoordinator({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const [bridge] = useState(() => new QueryEventBridge(queryClient));
   const { session, recoverAfterStreamInterruption } = useSession();
   const [control, setControl] = useState<StreamControl | null>(null);
   const [status, setStatus] = useState<SseStatus>("initializing");
@@ -61,6 +62,19 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
   const resetInFlightRef = useRef<symbol | null>(null);
   const refreshOnReconnect = useRef(false);
   const authenticated = session?.authenticated === true;
+
+  // 连接重建不应丢失隐藏标签页尚未补读的事件。退出登录时丢弃旧会话。
+  useEffect(() => {
+    if (!authenticated) return;
+    const resume = () => {
+      if (document.visibilityState === "visible") bridge.flushNow();
+    };
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      bridge.dispose();
+    };
+  }, [authenticated, bridge]);
 
   const rebuildFromSnapshot = useCallback(
     async (reason: string | null) => {
@@ -143,7 +157,6 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
     if (control === null || !authenticated) {
       return;
     }
-    const bridge = new QueryEventBridge(queryClient);
     const source = new EventSource(
       `/api/v1/stream?epoch=${encodeURIComponent(control.epoch)}&after=${encodeURIComponent(control.cursor)}`,
       { withCredentials: true },
@@ -246,10 +259,16 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
       if (sessionCheckTimer !== null) {
         clearTimeout(sessionCheckTimer);
       }
-      bridge.dispose();
       source.close();
     };
-  }, [authenticated, control, queryClient, rebuildFromSnapshot, recoverAfterStreamInterruption]);
+  }, [
+    authenticated,
+    bridge,
+    control,
+    queryClient,
+    rebuildFromSnapshot,
+    recoverAfterStreamInterruption,
+  ]);
 
   const value: SseCoordinatorValue = {
     status,

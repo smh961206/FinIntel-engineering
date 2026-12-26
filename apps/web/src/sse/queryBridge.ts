@@ -1,5 +1,6 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 
+import { externalServicesQueryKey } from "../api/externalServices";
 import { queryKeys } from "../api/queryKeys";
 import type { Snapshot } from "../api/session";
 import type { TaskPage } from "../api/tasks";
@@ -92,7 +93,17 @@ function patchTaskCache(value: unknown, event: DomainEvent & { topic: "task.upda
   return isTaskPage(value) ? patchTaskPage(value, event) : value;
 }
 
-function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])[] {
+type Prefix = readonly string[];
+// 任务和预算只影响用量总计、账单明细，不触发凭据、运行配置及策略历史查询。
+const usageKeys = [externalServicesQueryKey, [...externalServicesQueryKey, "usage"]] as const;
+
+function matchesKey(query: Query, key: Prefix) {
+  if (key.length === 1 && key[0] === externalServicesQueryKey[0] && query.queryKey.length !== 1)
+    return false;
+  return key.every((part, index) => query.queryKey[index] === part);
+}
+
+function topicInvalidationKeys(event: DomainEvent): readonly Prefix[] {
   if (event.topic.startsWith("task.")) {
     const id = event.topic === "task.updated" ? event.payload.task_id : (event.object_id ?? "");
     return [
@@ -100,25 +111,35 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
       queryKeys.task(id),
       queryKeys.attempts(id),
       queryKeys.snapshot,
-      ["external-services"],
+      ...usageKeys,
     ];
   }
-  if (event.topic.startsWith("live.")) {
+  if ("session_id" in event.payload && event.topic.startsWith("live.")) {
+    const id = event.payload.session_id;
+    const targets = [
+      queryKeys.liveMonitors,
+      ["live", "list"],
+      ["live", "detail", id],
+      ["live", id, "playback"],
+      queryKeys.snapshot,
+    ];
     if (
       event.topic === "live.started" ||
       event.topic === "live.ended" ||
       (event.topic === "live.recording.updated" && event.payload.session_state !== "ACTIVE")
     ) {
-      return [["live"], ["creators"], queryKeys.snapshot];
+      return [...targets, ["creators"]];
     }
-    return [["live"], queryKeys.snapshot];
+    return targets;
   }
   if (
-    event.topic.startsWith("transcript.") ||
-    event.topic.startsWith("timeline.") ||
-    event.topic === "report.updated" ||
-    event.topic === "document.updated"
+    "content_id" in event.payload &&
+    (event.topic.startsWith("transcript.") || event.topic.startsWith("timeline."))
   ) {
+    return [["documents", event.payload.content_id], ["contents"]];
+  }
+  if (event.topic === "report.updated" || event.topic === "document.updated") {
+    // 这些事件只携带资源 ID，没有可安全限定的内容 ID。
     return [["documents"], ["contents"]];
   }
   if (event.topic.startsWith("intelligence.") || event.topic.startsWith("verification.")) {
@@ -128,7 +149,7 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
     return [["research"]];
   }
   if (event.topic === "budget.threshold_reached") {
-    return [["budget"], queryKeys.snapshot, ["external-services"]];
+    return [["budget"], queryKeys.snapshot, ...usageKeys];
   }
   if (event.topic === "notification.created" || event.topic === "notification.updated") {
     return [queryKeys.notifications, queryKeys.snapshot];
@@ -153,7 +174,8 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
 
 export class QueryEventBridge {
   readonly #queryClient: QueryClient;
-  readonly #pending = new Set<string>();
+  readonly #pending = new Map<string, Prefix>();
+  #deferred: WeakSet<Query> | null = null;
   #flushTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(queryClient: QueryClient) {
@@ -199,11 +221,39 @@ export class QueryEventBridge {
       clearTimeout(this.#flushTimer);
       this.#flushTimer = null;
     }
-    for (const value of this.#pending) {
-      const key = JSON.parse(value) as string[];
-      void this.#queryClient.invalidateQueries({ queryKey: key });
-    }
+    const keys = Array.from(this.#pending.values());
     this.#pending.clear();
+    const hidden = document.visibilityState === "hidden";
+    const deferred = this.#deferred;
+    if (!hidden) this.#deferred = null;
+    if (!keys.length && (!deferred || hidden)) return;
+    // 只记录当前缓存中的匹配项，后台停留再久也不积压历史任务 ID。
+    const matches = (query: Query) =>
+      (!hidden && deferred?.has(query)) || keys.some((key) => matchesKey(query, key));
+    if (hidden) {
+      const pending = (this.#deferred ??= new WeakSet());
+      const immediate = new Set<Query>();
+      for (const query of this.#queryClient.getQueryCache().findAll({ predicate: matches })) {
+        const [resource, scope, kind] = query.queryKey;
+        // 保持后台播放、画中画和授权/基础服务状态的实时性。
+        if (
+          resource === "credentials" ||
+          resource === "health" ||
+          (resource === "live" && (scope === "detail" || kind === "playback"))
+        ) {
+          immediate.add(query);
+        } else {
+          pending.add(query);
+          query.invalidate();
+        }
+      }
+      if (immediate.size) {
+        void this.#queryClient.invalidateQueries({ predicate: (query) => immediate.has(query) });
+      }
+      return;
+    }
+    // 前缀重叠（如同一批的博主与录制事件）也只重读一次。
+    void this.#queryClient.invalidateQueries({ predicate: matches });
   }
 
   dispose(): void {
@@ -212,14 +262,15 @@ export class QueryEventBridge {
       this.#flushTimer = null;
     }
     this.#pending.clear();
+    this.#deferred = null;
   }
 
-  #queueInvalidation(keys: readonly (readonly string[])[]): void {
+  #queueInvalidation(keys: readonly Prefix[]): void {
     for (const key of keys) {
       if (key.length === 2 && key[1] === "") {
         continue;
       }
-      this.#pending.add(JSON.stringify(key));
+      this.#pending.set(JSON.stringify(key), key);
     }
     if (this.#flushTimer === null) {
       this.#flushTimer = setTimeout(() => {

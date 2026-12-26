@@ -4,6 +4,18 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
+const refreshRules = [
+  {
+    selector:
+      "NewExpression[callee.name='EventSource'], NewExpression[callee.property.name='EventSource']",
+    message: "领域事件统一接入 SseCoordinator，复用会话、游标、恢复与查询合并。",
+  },
+  {
+    selector: "Property[key.name='refetchIntervalInBackground']:not([value.value=false])",
+    message: "普通查询保留隐藏标签页暂停轮询。播放、授权等专用例外需单独评审和回归。",
+  },
+];
+
 export default tseslint.config(
   {
     ignores: [
@@ -62,11 +74,17 @@ export default tseslint.config(
   },
 
   {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/sse/SseCoordinator.tsx", "**/*.test.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", ...refreshRules] },
+  },
+  {
     files: ["src/pages/**/*.tsx", "src/session/**/*.tsx"],
     ignores: ["**/*.test.tsx", "src/pages/PromptSource.tsx"],
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...refreshRules,
         {
           selector:
             "JSXElement[openingElement.name.name='DialogTitle'] > JSXText[value=/版本历史|丢弃草稿 V/], JSXOpeningElement[name.name='SegmentedControl'] > JSXAttribute[name.name='label'][value.value='历史范围']",

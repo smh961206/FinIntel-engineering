@@ -108,7 +108,9 @@ export function OverviewPage() {
   const from = invalidRange ? undefined : startOfDay(fromDate);
   const to = invalidRange ? undefined : endOfDayExclusive(toDate);
   const dateFilterActive = !!fromDate || !!toDate;
-  const activeSessions = useLiveSessions({ limit: 100 });
+  // 只有监控已确认开播时，才需要额外查询可跳转的场次。近期列表始终独立刷新。
+  const liveMonitors = (monitors.data ?? []).filter((monitor) => monitor.state === "LIVE");
+  const activeSessions = useLiveSessions({ limit: 100 }, { enabled: liveMonitors.length > 0 });
   const activeRows = useMemo(
     () => liveSessionRows(activeSessions.data?.pages ?? []),
     [activeSessions.data],
@@ -125,7 +127,6 @@ export function OverviewPage() {
     )
       active.set(key, row);
   }
-  const liveMonitors = (monitors.data ?? []).filter((monitor) => monitor.state === "LIVE");
   const featuredIds = liveMonitors
     .flatMap((monitor) => {
       const session = active.get(sourceKey(monitor));

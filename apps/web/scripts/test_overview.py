@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from browser_preflight import require_local_browser
@@ -54,6 +54,7 @@ def verify(
     page = context.new_page()
     page.set_default_timeout(5000)
     errors: list[str] = []
+    list_limits: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     fixtures = json.loads(
         subprocess.check_output(
@@ -182,6 +183,8 @@ def verify(
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
         elif path in api:
+            if path == "/api/v1/live-sessions":
+                list_limits.extend(parse_qs(parsed.query).get("limit", []))
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
             route.fulfill(status=204)
@@ -289,6 +292,8 @@ def verify(
             0
         )
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert "25" in list_limits
+    assert ("100" in list_limits) == (not empty), list_limits
     assert not errors, errors
     context.close()
     print(width, "空状态" if empty else "直播、近期直播和筛选隔离通过")
