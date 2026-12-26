@@ -3,7 +3,7 @@ live_continuity_306:
   date: '2026-12-26'
   scope: M1-02、M1-03、M1-04、M1-07，ADR-306。AT-001、AT-004、AT-005 相关分支。
   review: 用户批准 ADR-306 及定向部署，保留实播验收门槛。
-  status: mock_only
+  status: deployed_pending_live_acceptance
   evidence:
     - 只读核对场次 60f2c9e0。原始两卷 FLV 有 31249 个媒体标签，三处约 30 秒跳变已存在于原始连接，另一次换线。9 段录像登记 527253 毫秒，已确认 4 处双轨缺口共 92404 毫秒。实际收件、登记跨度与确认关场各自独立。
     - 73 段转写成功，71 段有正文和校对，另外两段的首次识别及增益恢复均已结算且未返回文字，合计 37454 毫秒。归档音轨有信号，无法据此判定语音内容。
@@ -21,8 +21,14 @@ live_continuity_306:
     - Web 定向 Vitest 14 文件 449 项通过，退出 0。API 生成、类型检查、ESLint、Prettier、docs:sync、docs:check、Vite 临时构建、OpenAPI 3.1.1 校验退出 0。清单无功能差异。
     - 沙箱 Chrome 合成媒体 test_live_lookup.py 13 组通过。最终构建 test_summary_brief_browser.py 在 390 和 1440 像素下验证等待、执行、减少动态、历史混排和成稿替换，退出 0。未用浏览器访问真实平台。
     - scripts/check_live_recovery.py --verify 增补录制、音频与发布测试。scripts/test_live_recovery_check.py 11 项通过。此次按专项分组执行，未运行完整 --verify。
-  protection: 只读复查 finintel-demo。19:30:23 仅申明辉的 B 站直播监控满足豁免，后续多次复查无受保护对象。未部署、未迁移、未重启、未重发付费任务或修改正式数据。
-  next: 复查录制保护与在途批次，再按服务定向发布并验收自然实播。缺失媒体不可由本地修复还原。回退需等待多跳音频切分批次完成。
+    - 以上为开发工作区专项，包含同期逐字稿测试。发布使用独立提交 a6b5238b，共 72 文件，排除同期未提交改动。独立快照后端 31 模块 390 项通过，临时 PG17 执行 bash scripts/test_m1_pipeline.sh --summary-requests 并追加暂停派发与四个专项节点，48 项通过。分别有 1 条 Starlette 和 6 条 SQLAlchemy 弃用警告。
+    - 独立快照按 testing.md 的 Web 指令首次有 4 项超时，原样复跑 14 个文件 434 项通过。pnpm --dir apps/web 的 api:check、typecheck 和 exec vite build 退出 0，保留构建体积提示。scripts/validate_final_design.py 和 git diff --cached --check 通过。
+  deployment:
+    - 在 finintel-demo 用 backend/.venv/bin/python -B 执行 data/releases/live-306-a6b5238b-20261226/release.py 的 pack、prepare 和 deploy。保留各服务原镜像、命令和资源配置，断网导入及回退配置通过。每次用 compose up -d --no-deps --no-build --pull never --wait 仅切换一个服务的只读挂载。
+    - 北京时间 20:09:47 至 20:16:05，batch-worker-1 58a9b7d49579、batch-worker-2 9625f4f0610b、worker 94fc20d8b283、collector 12050f8baa04、api 7975d67497ea、web 0a87aa007f66。九实例健康，调度器、授权出口和数据库未替换。每个后端容器核对完整源码摘要。7 个 Web 路由、188 份脚本和样式逐字节匹配，包括保留的 149 份旧资源。健康接口正常，未登录读取直播、任务和提示词均返回 401。
+    - 通过新 API 容器内的业务查询只读复核 60f2c9e0。录像跨度 527253 毫秒，4 处缺口 92404 毫秒，扣除后 434849 毫秒。空识别 25544 至 62998 毫秒，共 37454 毫秒。其余转写缺口 0 处。原报告仍为部分汇编，读取 38 个区块和 71 条引用，未重写报告或重发付费调用。
+  protection: 开发期间 19:30:23 仅申明辉的 B 站直播监控满足豁免。本轮发布前后及每个服务切换前均无受保护对象，未使用豁免。20:14:12 只读复查，采集器启动后抖音和 B 站均已取得新的未开播结果，两平台授权状态有效。逐次切换前运行任务、尝试、预留、扫码、队列、待投递和未完成多跳切分均为 0。
+  next: 等待双平台授权自然实播，复验遇到异常片后的恢复、转写及整场发布。无数据库迁移。回退前复查门禁、在途多跳音频批次和后续独立发布，按服务恢复原挂载。已缺失媒体无法由本地恢复。
 platform_reads_307:
   date: '2026-12-26'
   scope: M1-01、M1-02，ADR-307。覆盖主动与自动身份复核、直播探测、后台资料争用和监控提示。对应 AT-031、AT-054、AT-056 的相关分支。
