@@ -204,6 +204,7 @@ def test_window_before_and_after_correction(pair: str) -> None:
         Content: SimpleNamespace(archived_at=None, merged_into_id=None),
     }.get(model)
     db.scalar.return_value = None
+    db.scalars.return_value = []
     runtime = Mock(spec=TaskRuntime)
     runtime.database = MagicMock()
     runtime.database.session.return_value.__aenter__.return_value = db
@@ -257,11 +258,13 @@ def test_window_before_and_after_correction(pair: str) -> None:
         scan()
         runtime.create_task.assert_not_awaited()
         scan()
-        pending = db.scalar.await_args.args[0]
+        db.scalars.assert_awaited_once()
+        pending = db.scalars.await_args.args[0]
         dialect: type[Dialect] = postgresql.dialect
         sql = str(pending.compile(dialect=dialect(), compile_kwargs={"literal_binds": True}))
         assert "usage_reservations.state IN ('reserved', 'submitted', 'unknown')" in sql
         assert "task_attempts.task_id = finintel.tasks.id" in sql
+        assert "tasks.idempotency_key != layout_candidates.draft_key" in sql
         assert str(document_id(content, 1, 0)) in sql
         assert input_digest((first, blank, following)) in sql
         if pair != "same":
@@ -292,6 +295,7 @@ def test_closed_window_requires_settlement_for_every_round_of_the_same_run() -> 
     draft.idempotency_key.return_value = "fixture"
     task_id, run_id = uuid4(), uuid4()
     receipt = {
+        "idempotency_key": draft.idempotency_key(),
         "task_id": task_id,
         "control_reason": "READING_LAYOUT_FAILED",
         "effect": "confirmed",
@@ -313,11 +317,23 @@ def test_closed_window_requires_settlement_for_every_round_of_the_same_run() -> 
     query = db.execute.await_args.args[0]
     dialect: type[Dialect] = postgresql.dialect
     sql = str(query.compile(dialect=dialect(), compile_kwargs={"literal_binds": True}))
-    assert "tasks.idempotency_key = 'fixture'" in sql
+    assert "tasks.idempotency_key IN ('fixture')" in sql
     assert "READING_LAYOUT_FAILED" in sql
     assert "READING_LAYOUT_INVALID" in sql
     assert "LEFT OUTER JOIN finintel.usage_ledger" in sql
     assert resolve(receipt, repair) == task_id
+    # 同页其他窗口的未决费用不应混入本窗口的回执。
+    other = {
+        **repair,
+        "idempotency_key": "other",
+        "task_id": uuid4(),
+        "run_id": uuid4(),
+        "reservation_state": "unknown",
+        "quality": None,
+    }
+    db.execute.return_value.all.return_value = [SimpleNamespace(**r) for r in (receipt, other)]
+    page = asyncio.run(jobs._layout_failures(db, draft.content_id, ["fixture", "other"]))
+    assert page == {"fixture": task_id}
     # 已结算的第一轮输出未通过，第二轮申请没有获批，不能再从头重试。
     budget = {**receipt, "run_state": "WAITING_BUDGET"}
     assert resolve(budget) == task_id

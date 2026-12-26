@@ -112,7 +112,7 @@ reading_review_304:
   status: pending_independent_annotation
   scope: M1-04、M3-01，ADR-304 与 ADR-158。仅获准在本机只读核验指定的一个已结束场次，最多 13 个窗口。初次取样时独立保留。后续用作诊断，见 reading_audio_boundaries_308，不再作为独立留出集。
   evidence:
-    - 正式 PT-026 当前基线为 V1。V2、V3 已丢弃，未找到可直接使用的同窗真实评测报告。evals/ai/pt-026-candidate.md 为离线候选，示例只用 E33，验证宿主过滤半句后的合法断点。不改变已发布版本或生产模板。
+    - 此轮复核时正式 PT-026 基线为 V1。V2、V3 已丢弃，未找到可直接使用的同窗真实评测报告。evals/ai/pt-026-candidate.md 当时为离线候选，示例只用 E33，验证宿主过滤半句后的合法断点。此轮未改变已发布版本或生产模板。
     - 使用只读事务及应用角色核对 13 次已校验的真实成功运行，13 个不同窗口的当前分段版本、邻文、原始时间范围、冻结输入、请求摘要与历史断点均可重建。共 73 个目标分片，其中 71 个非空。104 个断点含 102 个待判定点和 2 个必选段末。样本只覆盖成功运行，未推算全场成功率。
     - 本地私有目录分别保存原始快照、历史结果、核验报告和离线盲标页。Git 不收录真实数据。盲标页无历史选择和调用信息。标注与模型输出采用不同文件格式，真实对照不使用模拟或补偿结果填补缺失。
   verification:
@@ -146,7 +146,7 @@ reading_review_preflight_308:
   evidence:
     - 初次聚合因 3 秒语句时限停止，拆分只读查询后按实际保留状态复核。有 3 场保留生效的真实模型运行。第一场 6 个成功任务中 4 个由系统处理，仅 2 个进入逐窗复核。其余场次未读正文，不推断可比性。
     - 2 窗的源版本和输入摘要一致，按旧版候选可精确重建历史请求。按现行逻辑候选数分别从 10、20 变为 7、9，现行请求摘要均与历史不同。真实同输入对照 0 窗。已分开保存现行候选的本地盲标材料，含 15 个可选点和 1 个必选点。未生成历史评分或真实 A/B 结论。
-    - PT-026 发布基线 V1，本地候选尚无可用草稿。两个 batch_analysis 消费者均为账号自动模式。未取得指定场次的历史外发和付费授权。两侧离线编译用于核对预留，预留与实际账单分开。完整说明见 docs/ai/evaluation.md。
+    - 预检时 PT-026 发布基线 V1，本地候选尚无可用草稿。两个 batch_analysis 消费者均为账号自动模式。未取得指定场次的历史外发和付费授权。两侧离线编译用于核对预留，预留与实际账单分开。完整说明见 docs/ai/evaluation.md。
   verification:
     - 在 backend 下运行 .venv/bin/python -m pytest -q --tb=short tests/test_reading_{blind,candidate,quality}.py tests/test_live_reading_schedule.py，69 项通过，退出 0。
     - 本机使用启用沙箱、禁用网络的 Chrome 在 1280、390、320 像素宽度核对独立盲标页面，两窗翻页、可选点数量、初始禁用下载及无横向溢出均通过。无意外请求或页面报错，退出 0。
@@ -169,12 +169,33 @@ reading_release_308:
     - 20:52:59 复核九服务健康，镜像未变，采集器、调度、数据库和授权出口实例未变。3 个 Worker 各 291 份及 API 292 份挂载源码与快照一致。Web 7 个路由及 225 个脚本和样式内容一致，含 186 份保留资源。健康及匿名访问保护通过。无数据库迁移，未执行生产回滚。回退前按 ADR-308 先处理在途任务和费用。
   prompt:
     status: blocked_no_matching_window
-    baseline: PT-026 V1 保持发布
+    baseline: 代码部署完成时 PT-026 V1 仍为发布版。后续单独切换见 reading_release_309。
     candidate: PT-026 V4 草稿。初次本机只读核对进程达到 10 秒超时，延长进程等待后核验通过。通过新 API 实例的 PromptVersionService、幂等回执及审计事务登记，回读确认 V1 和 V4 的状态、正文摘要、输出契约及审计。未改写旧版。
     candidate_sha256: 3be1627105bf1c6c1376a7f89b26c1d6806bc8b275f9734d83d97ced31dfd1ea
     authorization: 仅限此前初筛剩余两场，每场至多 13 窗。只允许首个完全一致的窗口通过已授权单场通道使用 DeepSeek Flash，最多 2 次，合计上限 6.50 元。未授权修改常驻账号模式或全局预算。
     result: 只读核验 6 窗与 13 窗。18 窗仅匹配旧版请求，另 1 窗没有可选句末。本次没有合格窗口，未建评测任务，未外发，调用 0 次，新增费用 0 元。未把用于诊断的旧场次加入独立样本。
-    next: 在当前请求构造逻辑下取得新的独立成功样本后，核对新增授权范围、独立标注、单场评测通道和预算。完成真实同窗 A/B 和人工评审后再决定是否发布 V4。未宣称模型质量、实播表现、时延或费用已验收。
+    next: 同窗对照仍缺少独立样本。用户随后按 ADR-309 单独批准直接发布 V4。后续评测须按新的发布基线核对样本、授权、独立标注、单场评测通道和预算。
+reading_release_309:
+  date: '2026-12-26'
+  scope: M3-01、M1-04，仅 finintel-demo 的 PT-026 V4。用户获知缺少可比窗口后要求直接发布。其他候选仍适用 ADR-158。
+  status: published_pending_live_acceptance
+  published_at: '2026-12-26T21:16:13.334208+08:00'
+  revision: 4
+  version_id: 336b8158-3edd-4781-b7f4-da4969a1a8e8
+  candidate_sha256: 3be1627105bf1c6c1376a7f89b26c1d6806bc8b275f9734d83d97ced31dfd1ea
+  previous: PT-026 V1 已退役，V2 与 V3 仍为已丢弃。版本清单见 docs/adr/ADR-309.md。
+  evidence:
+    - 通过正式 API 容器的 PromptVersionService.publish_locked 在短事务内完成切换、幂等回执和审计。发布前后比对版本、正文摘要、模型角色、输出契约和 G-001、F-001。回读 prompt.published 一条，记录用户直接授权、真实 A/B 未执行及空评测任务列表。
+    - 21:15:05 预检、21:15:34 发布进程启动前和 21:16:13 写入事务加锁前及提交后均无受保护对象，未使用豁免。前后九服务健康，容器 ID、启动时间和重启计数未变。
+    - API 容器内通过 prompt_versions、published_snapshot 和 historical_snapshot 核对新任务选 V4，旧快照仍可读 V1。对两个版本各编译 4 个合成示例，不创建业务任务。
+    - 逐一在两个批处理 Worker 和主 Worker 容器内启动只读核验进程，三个实例均选中 V4，冻结的 V4 和历史 V1 各 4 例编译通过。21:17:37 正式库终查，V4 唯一发布，直接授权为真，真实 A/B 标记为假，评测任务和在途分段均为 0。各次检查无受保护对象、无豁免。
+  verification:
+    - backend 下 PYTHONPATH=src:tests .venv/bin/python -B -m pytest -q --tb=short tests/test_{ai_prompts,reading_candidate,transcript_prompt_examples,reading_quality,reading_layout,live_reading_schedule}.py 初次 80 通过、4 失败，退出 1。ADR-305 改成按页查询后，测试仍按单值读取并缺少幂等键。调整模拟和 SQL 断言，补同页不同窗口未决费用隔离回归。复跑 84 通过，退出 0，未改生产调度。
+    - bash scripts/test_m1_pipeline.sh --prompt-workspace 在独立临时库通过 4 项，退出 0。scripts/validate_ai_contracts.py 静态检查及 test_live_reading_schedule.py 的 Ruff、格式、mypy 均退出 0。
+    - 在排除本机凭据的独立快照中执行 scripts/validate_final_design.py，退出 0。核对 M3-01 证据索引、V4 版本 ID 及正文 SHA-256 一致。
+  evaluation: 沿用 reading_release_308 的不合格窗口结论。未执行真实 A/B，未发送样本，模型调用 0 次，新增费用 0 元。没有报告后评审，真实质量、费用和时延仍待独立验证。
+  rollback: 无迁移，无服务重启，不改授权、预算、历史任务或初始化模板。可通过提示词回滚从 V1 创建新发布版本。
+  next: 在既有授权下观察后续自然产生的分段任务，核对冻结版本、校验和结算。独立质量评测须重新核对样本、基线及预算。
 live_recovery_20261226:
   scope: M0-05、M1-01、M1-02、M1-04、M1-07、M1-08。修复直播语义分段、下播整场总结及双平台身份和房间检测。
   status: deployed_pending_live_acceptance
@@ -9967,6 +9988,7 @@ tasks:
     evidence:
       - docs/adr/ADR-304.md
       - docs/adr/ADR-308.md
+      - docs/adr/ADR-309.md
       - docs/adr/ADR-158.md
       - docs/ai/evaluation.md
       - docs/development/M3-01/report.md
