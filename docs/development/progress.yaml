@@ -9448,12 +9448,14 @@ tasks:
       pending: 双平台自然开播到报告与费用的端到端核验、真实登录跨标签和唯一未知预留的供应商对账。
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
     editorial_303:
-      status: implemented_pending_deployment
+      status: deployed_pending_live_acceptance
       scope: 时间轴、总结的生成文案按新版本巡检，登录后可核对问题原文。历史阅读保留引语、混合摘录和有意义的限制。
       evidence: docs/development/M1-09.md
       validation: 后端 104 项、隔离 PG17 11 项、Web 409 项通过，合成通知页沙箱 Chrome 四种宽度通过。已部署旧页面另验登录后的 B 站搜索和定位、抖音真实录像单片和 PT-010 回放快照。
       history: 双平台 2 位博主 12 场，269 条时间轴和 149 个总结块。最终规则在新阅读版无命中。指代不明及实质缺失说明保留。
-      remaining: 新变更未部署。无新付费、业务配置变更或历史重跑。待自然实播验证发布版本、质量提醒和解除，回滚演练另行安排。
+      deployment: 用户授权 03cb2aa9。2026-12-26 18:09:46 完成 finintel-demo 核验。仅切换 API、Web、Scheduler 的只读挂载。已校验备份，门禁无受保护对象，仅中间检查豁免申明辉的 B 站直播监控。无迁移，其他六个实例未变。
+      runtime: 文案巡检 18:09:14 建立起点，连续三轮成功。通知鉴权、静态资源与后端文件一致，未补发历史提醒。原有一项待核费用保留。
+      remaining: 待自然实播验证提示词发布版本、新文案质量提醒和解除。未补跑历史、付费评测或演练正式回滚。
     inspection_300:
       decision: 用户批准 ADR-300 全局方案及测试、备份、逐服务录制保护后的 finintel-demo 部署。
       implementation: 32b4b3d8。Collector 异步观察、主 Worker 五阶段扫描记录、Scheduler 独立巡检、通知及业务状态 API、Web 铃铛和通知中心。已读、解除与账务分开。
