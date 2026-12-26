@@ -1,0 +1,11 @@
+# 只影响遵循 .ignore 的搜索工具。查阅特定文件时给 rg 指定文件路径。
+/docs/history/
+/docs/development/**/evidence/
+/docs/development/supply-chain/reports/
+
+# API 和事件的输入分别在 openapi.yaml 和 schemas/events/。
+/apps/web/src/api/schema.ts
+/apps/web/src/api/events.validator.generated.js
+/apps/web/pnpm-lock.yaml
+/backend/uv.lock
+/poc/POC-*/uv.lock

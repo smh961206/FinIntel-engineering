@@ -112,4 +112,13 @@ Creator、PlatformAccount（被监控目标）、PlatformCredential（用户登�
 - DeepSeek: https://api-docs.deepseek.com/zh-cn/updates/ ; https://api-docs.deepseek.com/zh-cn/guides/asr/ ; https://api-docs.deepseek.com/zh-cn/api/ocr/
 - Embedding candidate: https://huggingface.co/BAAI/bge-small-zh-v1.5
 
+2026-12-13 补充查阅的资料仅用于设计，正式接入前重新核对接口和权限。
+
+- [Compose 启动顺序与依赖健康](https://docs.docker.com/compose/how-tos/startup-order/)和 [Compose 规范](https://github.com/compose-spec/compose-spec/blob/main/spec.md)
+- [Playwright Python 容器、非 root 用户与浏览器沙箱](https://playwright.dev/python/docs/docker)
+- PostgreSQL 17 [一致性备份与快照](https://www.postgresql.org/docs/17/app-pgdump.html)和[恢复](https://www.postgresql.org/docs/17/app-pgrestore.html)
+- [Codex 仓库指令与迭代开发](https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex)
+
+三个采集参考仓库的提交、许可、依赖、SBOM 和风险见[采集参考](capture-references.md)和 [POC-00](../development/poc/POC-00/)。禁止整体复制，静态检查不能证明真实平台能力。
+
 以上为原设计参考。V0.2～V0.5 依次补充[平台采集](capture-media.md)、[数据库](database/design.md)、[AI](../ai/ai-runtime.md)与[任务运行时](task-runtime.md)。各阶段的设计、迁移与验收范围见相应文档。

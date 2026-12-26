@@ -27,3 +27,11 @@ test-results/
 .DS_Store
 
 /apps/web/tsconfig.tsbuildinfo
+
+# 各 POC 的本地产物沿用原有目录范围。
+/poc/POC-01/**/*.egg-info/
+/poc/POC-0[1345]/**/artifacts/
+/poc/POC-06/artifacts/
+/poc/POC-06/data/
+/poc/POC-06/models/
+/poc/POC-06/secrets/

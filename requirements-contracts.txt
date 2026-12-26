@@ -1,3 +1,0 @@
-# Offline lint dependencies; pin hashes in foundation after compatibility check.
-PyYAML>=6,<7
-jsonschema>=4.18,<5

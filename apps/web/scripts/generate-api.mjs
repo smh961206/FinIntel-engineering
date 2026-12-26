@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,7 +67,6 @@ try {
     [join(repoRoot, "openapi.yaml"), "--output", join(outputRoot, "schema.ts")],
     { cwd: webRoot, stdio: "pipe" },
   );
-  copyFileSync(eventSchemaPath, join(outputRoot, "event.schema.json"));
   const eventSchema = JSON.parse(readFileSync(eventSchemaPath, "utf8"));
   writeFileSync(
     join(outputRoot, "events.generated.ts"),
@@ -109,7 +108,6 @@ try {
       "events.generated.ts",
       "events.topics.generated.ts",
       "events.validator.generated.js",
-      "event.schema.json",
     ]) {
       const actual = readFileSync(join(webRoot, "src/api", file));
       const generated = readFileSync(join(outputRoot, file));
@@ -119,7 +117,7 @@ try {
     }
     console.log("Generated API artifacts are current.");
   } else {
-    console.log("Generated OpenAPI, event types and event schema.");
+    console.log("Generated OpenAPI types, event types, topics and validator.");
   }
 } finally {
   if (checkOnly) {

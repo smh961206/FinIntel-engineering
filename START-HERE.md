@@ -6,10 +6,17 @@
 backend/.venv/bin/python scripts/task_context.py M1-02
 ```
 
-1. 找实现时从[现行 Web 清单](docs/design/web-current.md)、[API 入口](docs/architecture/api-endpoints.md)和[契约状态](docs/development/contract-status.md)定位源码、注册条件与测试。规划占位、历史部署和正式验收分开记录。
-2. 按任务查[验收映射](docs/development/traceability.md)、[POC 矩阵](docs/development/poc-matrix.md)、[需求](docs/product/PRD.md)、[界面](docs/design/ui-ux.md)及[对应决策](docs/adr/README.md)。默认只读关联段落。查旧证据见[归档说明](docs/history/README.md)。
-3. 交付时按[一致性检查](docs/development/testing.md#代码与现行文档一致性)同步文档与证据。[路线](docs/development/roadmap.md)按 ADR-168 优先推进 M1 直播闭环，M1-05 须等 M1-02 正式通过。
+## 四层资料结构
+
+按 [ADR-310](docs/adr/ADR-310.md) 只查任务相关段落，交付时更新受影响的层。
+
+1. **当前实现**。从[自动生成的 Web 清单](docs/design/web-current.md)和[API 入口](docs/architecture/api-endpoints.md)定位源码和注册条件，用[契约测试](docs/development/testing.md#代码与现行文档一致性)核对实际行为。生成清单从源码刷新。
+2. **产品目标**。在 [PRD](docs/product/PRD.md) 和 [UI/UX](docs/design/ui-ux.md) 写明预期行为，未实现部分标为规划。用[开发计划](docs/development/backlog.yaml)、[验收映射](docs/development/traceability.md)和 [POC 矩阵](docs/development/poc-matrix.md)追踪依赖和验收条件。
+3. **关键决策**。在 [ADR](docs/adr/README.md) 记录选择原因、适用范围、审批状态和替代关系。跨模块变更同步[架构修订表](docs/architecture/decisions.md)。
+4. **历史证据**。测试、发布、故障和复盘详见对应版本的报告。[进度表](docs/development/progress.yaml)保留任务状态、待验项与证据路径，仅在追溯时按[归档说明](docs/history/README.md)读取原始记录。
 
 ## 直播监控
+
+[开发路线](docs/development/roadmap.md)按 ADR-168 优先推进 M1 直播闭环，M1-05 须等 M1-02 正式通过。
 
 [实际轮询](backend/src/finintel/collection/live_poll.py)按平台账号隔离，正常周期 5 秒。自动绑定未命中允许手填核验（ADR-058）。B 站核验标准房间和 UID。抖音已核验房间优先走 `web/enter`，保留按数字 UID 查询开播状态及当次房间经 reflow 解析长期绑定的路径（ADR-029、ADR-030、ADR-149、ADR-150）。异常不清空已有绑定，UNKNOWN 不确认下播。详见[绑定与取流](docs/architecture/live-room-binding-v2.md)。

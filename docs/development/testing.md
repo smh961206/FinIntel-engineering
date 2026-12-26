@@ -107,7 +107,11 @@ AT-039～045、UI-033～034、FLOW-17 按[绑定规格](../architecture/live-roo
 Outbox 提交前/投递后/确认前；FFmpeg断流/kill；旧 fence 回写；付费 HTTP 发送前/发送后未知；ASR迟到；API 幂等冲突/旧 ETag；磁盘接近满；备份同时清理；SSE prune、断线、慢消费者；恢复到旧 epoch；浏览器重启后 Cookie 失效。每项记录初始状态、注入时刻、可观察副作用、恢复动作、最终DB与文件断言。
 
 ## CI 设计
-本地统一入口为 `make check`（Ruff/mypy/pytest、pnpm lint/format/typecheck/test/build、三组离线契约）、`make supply-chain`（漏洞审计、许可证策略、SBOM）和 `make release-check`（上述检查、三镜像构建、Chromium/FFmpeg 冒烟、完整镜像扫描与安全策略门禁）。`make scan-images` 保留完整未过滤 SARIF 并绑定镜像 Digest；`make security-gate` 读取机器策略、限时例外与已审核 VEX。`.github/workflows/ci.yml` 已固定 Actions commit，增加 secret scan、报告漂移检查与 linux/amd64 镜像构建/冒烟/扫描；该工作流尚未在远程 runner 实际运行。真实PG、Playwright完整业务流和真实平台/付费调用仍未进入默认 CI。`deploy/ci/contracts.workflow.yaml` 保留为历史候选，不替代已提交 workflow。
+[正式工作流](../../.github/workflows/ci.yml)和本地共用 [Makefile](../../Makefile)。`make check` 执行静态检查、测试、构建和 `make contracts`。契约检查使用锁定依赖校验 OpenAPI、AI、运行时、设计与 Web 生成文件。
+
+`make supply-chain` 检查依赖漏洞、许可证策略和 SBOM。`make release-check` 包含镜像构建、冒烟和安全检查。`make scan-images` 保留完整 SARIF 和镜像摘要，`make security-gate` 读取策略、限时例外与已审核 VEX。
+
+CI 还配置了密钥扫描、报告漂移检查、临时 PostgreSQL 17 集成测试、linux/amd64 镜像验证和隔离的 Fake Compose 测试。远程执行结果以对应任务日志为准，完整浏览器业务流、真实平台和付费调用另行验收。
 
 ## 多 P 与跨视频系列专项
 

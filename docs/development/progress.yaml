@@ -4,6 +4,7 @@ version: '2.63'
 cross_module_history: docs/history/progress/cross-module.yaml
 documentation_consistency_20261226:
   scope: 现行文档校对、任务查询、归档和离线检查。未变更任务验收状态。
+  decision: docs/adr/ADR-310.md
   evidence: docs/history/alignment-20261226.md
 status_legend:
   not_started: No implementation evidence.
@@ -645,6 +646,7 @@ tasks:
       - deploy/docker/backend.Dockerfile
       - deploy/docker/web.Dockerfile
       - docs/development/M0-01/report.md
+      - docs/history/alignment-20261226.md
       - docs/development/M0-01/environment.yaml
       - docs/development/M0-01/cve-disposition.md
       - docs/development/M0-01/remediation-comparison.md
