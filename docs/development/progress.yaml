@@ -9387,6 +9387,15 @@ tasks:
       remaining: 未部署，未验收真实任务。P1 调用明细、上下游、版本和 P2 时间线另行实施。
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md]
     planned: UI-037 真实样本补验见 acceptance_20261221。UI-038 归直播模块，内容重做沿用 AT-011、UI-020。原 M0-05 的离线验证不抵扣新增验收。
+  M1-09:
+    status: not_started
+    evidence: []
+    requirement_documents: [docs/adr/ADR-300.md, docs/development/M1-09.md]
+    planned: ADR-300 待审核。UI-029 分阶段验收，保留 M5-02 全量回归。未实施通知功能，未部署。
+    baseline_20261226:
+      monitoring: 15:36:52 只读检查，两平台已启用监控均正常。抖音 15:30:34 已再次核验有效。9 个容器健康，通知表 0 条，仍有 1 笔待核预留。
+      protection: scripts/check_live_recovery.py 退出 0。受保护对象 0，未使用豁免。未执行部署、重发或改账。
+      validation: 已有模块基线 pytest 121 项、Vitest 57 项通过。工作区静态检查因本地部署目录存在退出 1，干净 Git 归档叠加本提案后 sh scripts/ci_contracts.sh 退出 0。未读密钥，未改变检查规则。新通知场景未执行。
   M2-01:
     status: not_started
     evidence: []

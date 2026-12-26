@@ -535,6 +535,16 @@ tasks:
   acceptance: [UI-037]
   approval: offline
   status: in_progress
+- id: M1-09
+  title: 直播业务巡检与站内异常通知
+  decision: ADR-300
+  depends_on: [M0-03, M0-04, M0-05, M0-06, M1-01, M1-02, M1-03, M1-04, M1-06, M1-07, M1-08]
+  offline_depends_on: [M0-03, M0-04, M0-05, M0-06, M1-01]
+  deliverable: 双平台授权与监控、应录未录与停滞、五阶段进展、待对账与等待状态。站内聚合、已读、恢复留史及定位。见 docs/development/M1-09.md。
+  integration: UI-029 的直播业务部分，M5-02 全量验收及前置不变。按 ADR-300 审核范围执行，禁止由通知触发重发、补录或改账。
+  acceptance: [UI-029]
+  approval: offline
+  status: not_started
 - id: M2-01
   task_followup: 按平台发布记录重新采集，复用授权、共享限流和去重，不改变其他账号游标。见 docs/development/M1-08.md。
   title: 增量作品及链接采集
