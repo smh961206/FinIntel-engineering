@@ -13,6 +13,7 @@ from psycopg import AsyncConnection
 from finintel.ai.providers import ProviderRegistry
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.notifications import SUMMARY_TRANSITION_CHANNEL
+from finintel.heartbeat import count_activity, measure_activity
 from finintel.live_policy import Stage, authorized_session, eligible_page
 from finintel.pipeline_observation import PipelineObserver, ScanPage
 from finintel.recording.reconcile import reconcile_page
@@ -34,29 +35,59 @@ from finintel.transcription.schedule import CorrectionSample, scan_corrections
 
 logger = logging.getLogger(__name__)
 type Page = Callable[[UUID | None], Awaitable[UUID | None]]
+type CountedPage = Callable[[UUID | None], Awaitable[tuple[int, UUID | None]]]
+
+# 每个新阶段都要明确响应时限，不能隐式加入每秒扫描。
+SCAN_SECONDS = {
+    "recording": 1,
+    "audio": 1,
+    "real-correction": 1,
+    "correction": 1,
+    "holds": 5,
+    "index": 5,
+    "reports": 5,
+    "entities": 5,
+    "timeline": 5,
+    "expired-leases": 5,
+    "reading-layout": 10,
+    "topics": 15,
+    "summary": 30,
+}
 
 
 async def _poll(
     name: str,
-    scan: Page,
+    scan: Page | CountedPage,
     *,
-    interval: float = 1,
+    interval: float,
     wake: asyncio.Event | None = None,
 ) -> None:
     cursor = None
     while True:
         if wake is not None:
             wake.clear()
+        delay = interval
         try:
-            cursor = await scan(cursor)
+            with measure_activity(f"scan.{name}"):
+                page = await scan(cursor)
+                if isinstance(page, tuple):
+                    released, cursor = page
+                    count_activity(f"scan.{name}.released", released)
+                    if released and cursor:
+                        delay = 1
+                else:
+                    cursor = page
+                    if cursor and name in ("index", "reports"):
+                        delay = 1
         except Exception as exc:
             # 对外仅记录异常类型，避免 SQL 参数、内容或本地路径进入日志。
             logger.warning("直播维护失败 stage=%s error=%s", name, type(exc).__name__)
         if wake is None:
-            await asyncio.sleep(interval)
+            await asyncio.sleep(delay)
             continue
         with suppress(TimeoutError):
-            await asyncio.wait_for(wake.wait(), timeout=interval)
+            await asyncio.wait_for(wake.wait(), timeout=delay)
+            count_activity(f"scan.{name}.signals")
 
 
 class SummaryWake(asyncio.Event):
@@ -216,9 +247,8 @@ async def live_maintenance(
             completed_manifests=completed_manifests,
         )
 
-    async def holds(after: UUID | None) -> UUID | None:
-        _, cursor = await release_terminal_holds(runtime.database, after=after)
-        return cursor
+    async def holds(after: UUID | None) -> tuple[int, UUID | None]:
+        return await release_terminal_holds(runtime.database, after=after)
 
     async def revisions(_: UUID | None) -> None:
         await scan_revisions(runtime, samples, include_new=True)
@@ -229,7 +259,6 @@ async def live_maintenance(
     async def classify(_: UUID | None) -> None:
         await scan_entities(runtime, entities)
 
-    intervals = {"expired-leases": 5, "topics": 15, "summary": 30, "reading-layout": 10}
     wakes: dict[str, SummaryWake] = {}
     summary_wake = SummaryWake() if (analysis or account_mode) and notification_dsn else None
     if summary_wake:
@@ -246,11 +275,11 @@ async def live_maintenance(
     observer = PipelineObserver({}, datetime.now(UTC))
 
     def scanner(name: str, stage: Stage, scan: SessionScan) -> Page:
-        period = intervals.get(name, 1)
+        period = SCAN_SECONDS[name]
         observer.periods[stage] = period
         return account_scanner(runtime, stage, scan, wakes.get(name), period, observer)
 
-    stages: dict[str, Page] = {
+    stages: dict[str, Page | CountedPage] = {
         "recording": lambda after: reconcile_page(runtime.database, root, after=after),
         "audio": audio,
         "holds": holds,
@@ -410,7 +439,7 @@ async def live_maintenance(
                     _poll(
                         name,
                         scan,
-                        interval=intervals.get(name, 1),
+                        interval=SCAN_SECONDS[name],
                         wake=wakes.get(name),
                     ),
                     name=f"live-{name}",

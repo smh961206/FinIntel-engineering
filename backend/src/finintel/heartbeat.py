@@ -4,9 +4,57 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import time
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+_started_ns = time.time_ns()
+_counts: Counter[str] = Counter()
+_last_export: dict[str, float] = {}
+
+
+def count_activity(key: str, amount: int = 1) -> None:
+    """单事件循环内累加，键仅使用代码登记的阶段名。"""
+    _counts[key] += amount
+
+
+@contextmanager
+def measure_activity(name: str) -> Iterator[None]:
+    started = time.monotonic_ns()
+    try:
+        yield
+    except Exception:
+        count_activity(f"{name}.errors")
+        raise
+    finally:
+        count_activity(f"{name}.calls")
+        count_activity(f"{name}.us", (time.monotonic_ns() - started) // 1000)
+
+
+def publish_activity(role: Literal["api", "collector"]) -> None:
+    """复用容器已有的健康请求发布计数。写入故障不影响就绪判断。"""
+    now = time.monotonic()
+    if role in _last_export and now - _last_export[role] < 4:
+        return
+    _last_export[role] = now
+    data = {
+        "role": role,
+        "at": datetime.now(UTC).isoformat(),
+        "activity": {"started_ns": _started_ns, "counts": dict(_counts)},
+    }
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete_on_close=False) as file:
+            json.dump(data, file)
+            file.close()
+            temporary = Path(file.name)
+            temporary.replace(temporary.with_name("finintel-activity.json"))
+    except OSError:
+        return
 
 
 def write_heartbeat(
@@ -28,6 +76,8 @@ def write_heartbeat(
         "paid_calls_enabled": paid_calls_enabled,
         "business_runtime": business_runtime,
     }
+    if role in ("worker", "scheduler"):
+        payload["activity"] = {"started_ns": _started_ns, "counts": dict(_counts)}
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     temporary.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
@@ -42,4 +92,10 @@ def read_heartbeat(path: Path) -> dict[str, Any]:
     return value
 
 
-__all__ = ["read_heartbeat", "write_heartbeat"]
+__all__ = [
+    "count_activity",
+    "measure_activity",
+    "publish_activity",
+    "read_heartbeat",
+    "write_heartbeat",
+]

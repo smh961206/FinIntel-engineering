@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 OUTBOX_READY_CHANNEL = "finintel_outbox_ready"
+MEDIA_CLEANUP_CHANNEL = "finintel_live_media_cleanup"
 SUMMARY_TRANSITION_CHANNEL = "finintel_summary_transition"
 
 
@@ -16,6 +17,13 @@ async def notify_outbox(session: AsyncSession) -> None:
     await session.execute(
         text("SELECT pg_notify(:channel, '')"),
         {"channel": OUTBOX_READY_CHANNEL},
+    )
+
+
+async def notify_media_cleanup(session: AsyncSession) -> None:
+    """仅唤醒清理器。目录、文件和权限由清理器从已提交清单复核。"""
+    await session.execute(
+        text("SELECT pg_notify(:channel, '')"), {"channel": MEDIA_CLEANUP_CHANNEL}
     )
 
 
@@ -30,8 +38,10 @@ async def notify_summary_transition(
 
 
 __all__ = [
+    "MEDIA_CLEANUP_CHANNEL",
     "OUTBOX_READY_CHANNEL",
     "SUMMARY_TRANSITION_CHANNEL",
+    "notify_media_cleanup",
     "notify_outbox",
     "notify_summary_transition",
 ]

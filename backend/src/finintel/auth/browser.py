@@ -69,6 +69,7 @@ from finintel.collection.binding import public_profile
 from finintel.collection.rooms import decimal_id
 from finintel.collection.rooms import douyin_reflow as parse_douyin_reflow
 from finintel.collection.rooms import douyin_status as parse_douyin_status
+from finintel.heartbeat import count_activity
 
 BILI = "https://api.bilibili.com"
 DY = "https://www.douyin.com"
@@ -81,6 +82,23 @@ type Document = dict[str, object]
 
 def obj(value: object) -> Document:
     return value if isinstance(value, dict) else {}
+
+
+def _validated_storage(platform: Platform, state: bytes) -> StorageState:
+    """页面和纯请求路径先核验相同的授权边界，再选择需要恢复的状态。"""
+    saved: StorageState = json.loads(state)
+    if not isinstance(saved, dict) or not isinstance(saved.get("cookies"), list):
+        raise ValueError
+    if not any(c["name"] == COOKIE[platform] and c["value"] for c in saved["cookies"]):
+        raise ValueError
+    for cookie in saved["cookies"]:
+        domain = cookie["domain"].lstrip(".")
+        if domain != platform + ".com" and domain not in HOSTS[platform]:
+            raise ValueError
+    for origin in saved["origins"]:
+        if not allowed(platform, origin["origin"]):
+            raise ValueError
+    return saved
 
 
 def identity(platform: Platform, data: Document) -> Verdict:
@@ -430,21 +448,7 @@ class BrowserAdapter:
             await self.intercept(OfflineRoute(route, target))
 
         try:
-            saved: StorageState | None = json.loads(state) if state is not None else None
-            if state is not None and saved is None:
-                raise ValueError
-            if saved is not None:
-                if not isinstance(saved, dict) or not isinstance(saved.get("cookies"), list):
-                    raise ValueError
-                if not any(c["name"] == COOKIE[platform] and c["value"] for c in saved["cookies"]):
-                    raise ValueError
-                for cookie in saved["cookies"]:
-                    domain = cookie["domain"].lstrip(".")
-                    if domain != platform + ".com" and domain not in HOSTS[platform]:
-                        raise ValueError
-                for origin in saved["origins"]:
-                    if not allowed(platform, origin["origin"]):
-                        raise ValueError
+            saved = _validated_storage(platform, state) if state is not None else None
             if (
                 platform == "douyin"
                 and isinstance(self.intercept, Path)
@@ -455,6 +459,7 @@ class BrowserAdapter:
                 storage_state=saved, service_workers="block", accept_downloads=False, offline=True
             )
             try:
+                count_activity("browser.contexts")
                 await ctx.route("**/*", guard)
                 await ctx.route_web_socket("**/*", lambda socket: socket.close())
                 # 扫码首页、资料和身份/房间导航都经过同一受控出口。
@@ -473,6 +478,7 @@ class BrowserAdapter:
             return await self.douyin.scan(publish, manual)
         async with self.context(platform, manual=manual) as ctx:
             page = await ctx.new_page()
+            count_activity("browser.pages")
             if platform == "douyin":
                 scan = DouyinScan(page, publish)
                 if self.offline_manual and isinstance(publish, ScanOutput) and publish.manual:
@@ -528,6 +534,7 @@ class BrowserAdapter:
 
         async with self.context(platform, state, capture=capture) as ctx:
             page = await ctx.new_page()
+            count_activity("browser.pages")
             response: Response | None
             if endpoint:
                 async with page.expect_response(
@@ -756,6 +763,7 @@ class BrowserAdapter:
             raise OSError("头像类型或大小无效")
         async with self.context(platform) as ctx:
             page = await ctx.new_page()
+            count_activity("browser.pages")
             data = await page.evaluate(
                 """async ([mime,encoded]) => {
                 const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
@@ -797,16 +805,20 @@ class BrowserAdapter:
         if not isinstance(self.intercept, Path):
             raise ValueError("无效直播出口")
         try:
+            # BrowserContext.request 只读 Cookie。恢复非空 origins 会让 Playwright
+            # 隐式建页、逐来源导航并关闭，主备请求均无需这些页面存储。
+            saved = _validated_storage("bilibili", state)
             async with browser_proxy(
                 self.intercept.with_name("scan.sock"), only_host=BILI_LIVE.encode("ascii")
             ) as proxy:
                 ctx = await self.browser.new_context(
-                    storage_state=json.loads(state),
+                    storage_state={"cookies": saved["cookies"], "origins": []},
                     proxy=proxy,
                     accept_downloads=False,
                     service_workers="block",
                 )
                 try:
+                    count_activity("browser.contexts")
                     response = await ctx.request.get(
                         url,
                         timeout=BILIBILI_READ_TIMEOUT * 1000,
@@ -844,7 +856,7 @@ class BrowserAdapter:
             ):
                 raise PollTemporary("NETWORK_INTERRUPTED") from None
             raise OSError("直播状态读取失败") from None
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, KeyError, AttributeError):
             raise OSError("直播状态读取失败") from None
 
     async def bilibili_room(self, room_id: str, state: bytes) -> Document:

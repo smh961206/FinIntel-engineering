@@ -19,6 +19,7 @@ typecheck:
 
 test:
 	cd backend && uv run --frozen --extra browser pytest
+	cd backend && uv run --frozen pytest -q ../scripts/test_runtime_baseline.py
 	pnpm --dir apps/web run test
 
 test-db:

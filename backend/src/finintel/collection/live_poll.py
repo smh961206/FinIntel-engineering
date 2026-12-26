@@ -45,6 +45,7 @@ from finintel.db.models import (
 )
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
+from finintel.heartbeat import measure_activity
 from finintel.recording.douyin import (
     douyin_enter_ended,
     douyin_enter_observation,
@@ -1162,6 +1163,9 @@ class LivePoll:
         return None
 
     async def tick(self) -> float:
+        # 并发槽全部占用时，本轮无法投递。保留在途复查间隔，空出槽位后再读最新配置。
+        if self.background is not None and len(self.poll_tasks) >= POLL_CONCURRENCY:
+            return 1.0
         now = datetime.now(UTC)
         async with self.db.session() as db:
             rows = (
@@ -1196,26 +1200,29 @@ class LivePoll:
             )
             if limited:
                 return 5
-            checked = await db.scalar(
-                select(PlatformCredential.checked_at).where(
-                    PlatformCredential.platform == self.platform,
-                    PlatformCredential.state == "VALID",
-                    PlatformCredential.revoked_at.is_(None),
-                )
-            )
 
-            def recovered(a: Account, c: MonitorCursor) -> bool:
-                verified = bool(
-                    checked is not None
-                    and c.cursor_data.get("revision") == a.room_binding_revision
-                    and c.cursor_data.get("diagnostic")
-                    in (
-                        "SESSION_UNKNOWN",
-                        "SESSION_VERIFY",
-                        "SESSION_PERMISSION_DENIED",
-                        "AUTH_BLOCKED",
+            def session_paused(a: Account, c: MonitorCursor) -> bool:
+                same_binding = c.cursor_data.get("revision") == a.room_binding_revision
+                return same_binding and c.cursor_data.get("diagnostic") in (
+                    "SESSION_UNKNOWN",
+                    "SESSION_VERIFY",
+                    "SESSION_PERMISSION_DENIED",
+                    "AUTH_BLOCKED",
+                )
+
+            # 仅用于恢复授权暂停。实际探测仍逐请求核验租约与账号。
+            checked = None
+            if any(c and session_paused(a, c) for a, c in rows):
+                checked = await db.scalar(
+                    select(PlatformCredential.checked_at).where(
+                        PlatformCredential.platform == self.platform,
+                        PlatformCredential.state == "VALID",
+                        PlatformCredential.revoked_at.is_(None),
                     )
                 )
+
+            def recovered(a: Account, c: MonitorCursor) -> bool:
+                verified = checked is not None and session_paused(a, c)
                 direct_retry = bool(
                     self.sessions.live_transport_enabled(self.platform) is True
                     and c.cursor_data.get("revision") == a.room_binding_revision
@@ -1280,7 +1287,8 @@ class LivePoll:
 
     async def _scheduled_poll(self, account: Account) -> None:
         try:
-            await self.poll(account)
+            with measure_activity(f"probe.{self.platform}"):
+                await self.poll(account)
         except Changed:
             pass
         except Exception as exc:

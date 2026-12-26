@@ -36,6 +36,7 @@ from finintel.collection.binding import Bind, Refresh, StaleBinding
 from finintel.collection.creator_models import AccountView
 from finintel.db.models import ApiIdempotency, PlatformCredential
 from finintel.db.session import Database
+from finintel.heartbeat import publish_activity
 from finintel.runtime.bootstrap import runtime_config_from_environment
 from finintel.runtime.service import TaskRuntime
 
@@ -257,6 +258,7 @@ class CollectorAuth:
         if isinstance(cmd, (Bind, Refresh)):
             return await self.binding(cmd)
         if cmd.action == "ready":
+            publish_activity("collector")
             return Reply(status=200)
         if cmd.action == "verification":
             with suppress(TimeoutError):

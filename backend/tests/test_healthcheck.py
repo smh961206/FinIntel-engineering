@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -264,7 +265,13 @@ def _health_app() -> tuple[Any, uuid.UUID]:
     return app, uuid.uuid4()
 
 
-def test_api_health_route_reports_recovery_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_api_health_route_reports_recovery_marker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from finintel import heartbeat
+
+    monkeypatch.setattr(heartbeat, "_last_export", {})
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     app, epoch = _health_app()
 
     async def ready_marker(*args: object, **kwargs: object) -> SimpleNamespace:
@@ -280,6 +287,10 @@ def test_api_health_route_reports_recovery_marker(monkeypatch: pytest.MonkeyPatc
     statuses = {item["name"]: item["status"] for item in payload["components"]}
     assert statuses["recovery"] == f"ok:{epoch}"
     assert statuses["business_runtime"] == "ready:fake"
+    metrics = heartbeat.read_heartbeat(tmp_path / "finintel-activity.json")
+    assert set(metrics) == {"role", "at", "activity"}
+    assert metrics["activity"]["counts"]["api.gethealth.calls"] >= 1
+    assert "activity" not in payload
 
 
 def test_api_health_route_marks_missing_recovery_unavailable(

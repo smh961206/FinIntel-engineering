@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import finintel.runtime.scheduler as scheduler_module
 from finintel.collection.live_poll import LivePoll
-from finintel.db.notifications import OUTBOX_READY_CHANNEL, notify_outbox
+from finintel.db.notifications import MEDIA_CLEANUP_CHANNEL, OUTBOX_READY_CHANNEL, notify_outbox
 from finintel.runtime.scheduler import (
     MAX_IDLE_POLL_SECONDS,
     listen_outbox_notifications,
@@ -95,8 +95,8 @@ def test_scheduler_loop_resets_idle_backoff_after_work(
             ticks += 1
             return (1, 0) if ticks == 3 else (0, 0)
 
-        async def fake_listener(dsn: str, wake: asyncio.Event) -> None:
-            del dsn, wake
+        async def fake_listener(dsn: str, wake: asyncio.Event, cleanup: asyncio.Event) -> None:
+            del dsn, wake, cleanup
             await asyncio.Event().wait()
 
         async def fake_wait(*, wake: asyncio.Event, stop: asyncio.Event, delay: float) -> None:
@@ -135,6 +135,7 @@ def test_scheduler_wait_wakes_immediately_without_timeout() -> None:
 
 class _FakeNotificationConnection:
     queries: ClassVar[list[str]] = []
+    channel: ClassVar[str]
 
     @classmethod
     async def connect(cls, dsn: str, *, autocommit: bool) -> _FakeNotificationConnection:
@@ -152,25 +153,35 @@ class _FakeNotificationConnection:
         self.__class__.queries.append(query)
 
     async def notifies(self) -> Any:
-        yield Mock()
+        yield Mock(channel=self.channel)
         await asyncio.Event().wait()
 
 
+@pytest.mark.parametrize("channel", [OUTBOX_READY_CHANNEL, MEDIA_CLEANUP_CHANNEL])
 def test_scheduler_listener_wakes_on_postgres_notification(
     monkeypatch: pytest.MonkeyPatch,
+    channel: str,
 ) -> None:
     async def exercise() -> None:
-        wake = asyncio.Event()
+        wake, cleanup = asyncio.Event(), asyncio.Event()
         monkeypatch.setattr(scheduler_module, "AsyncConnection", _FakeNotificationConnection)
-        listener = asyncio.create_task(listen_outbox_notifications("postgresql://fixture/db", wake))
-        await asyncio.wait_for(wake.wait(), timeout=1.0)
+        _FakeNotificationConnection.channel = channel
+        listener = asyncio.create_task(
+            listen_outbox_notifications("postgresql://fixture/db", wake, cleanup)
+        )
+        expected, other = (wake, cleanup) if channel == OUTBOX_READY_CHANNEL else (cleanup, wake)
+        await asyncio.wait_for(expected.wait(), timeout=1.0)
+        assert not other.is_set()
         listener.cancel()
         with pytest.raises(asyncio.CancelledError):
             await listener
 
     _FakeNotificationConnection.queries = []
     asyncio.run(exercise())
-    assert _FakeNotificationConnection.queries == [f"LISTEN {OUTBOX_READY_CHANNEL}"]
+    assert _FakeNotificationConnection.queries == [
+        f"LISTEN {OUTBOX_READY_CHANNEL}",
+        f"LISTEN {MEDIA_CLEANUP_CHANNEL}",
+    ]
 
 
 def test_outbox_writer_emits_transactional_channel() -> None:

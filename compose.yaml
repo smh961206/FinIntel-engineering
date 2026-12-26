@@ -222,6 +222,8 @@ services:
 
   batch-worker-1: &batch-worker
     <<: *app
+    # 两个批处理进程在资源竞争时各使用较低权重，空闲时仍可利用空余 CPU。
+    cpu_shares: 256
     command: [python, -m, finintel.entrypoints.worker]
     secrets:
       - source: app_db_app

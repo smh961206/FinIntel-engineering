@@ -6,7 +6,10 @@ import asyncio
 import errno
 import logging
 import os
+import time
 from dataclasses import dataclass
+from datetime import datetime
+from itertools import batched
 from pathlib import Path, PurePosixPath
 from uuid import UUID
 
@@ -25,6 +28,7 @@ from finintel.db.models import (
     Setting,
 )
 from finintel.db.session import Database
+from finintel.heartbeat import count_activity
 from finintel.recording.retirement import (
     DIRECTORIES,
     LIVE_DELETE_PREFIX,
@@ -33,6 +37,10 @@ from finintel.recording.retirement import (
 )
 
 logger = logging.getLogger(__name__)
+
+# 仅在本次调度进程中复用成功核验的清单。重启、接回再删或到期都要重新核验。
+RECHECK_SECONDS = 900
+type CleanupChecks = dict[tuple[UUID, datetime, tuple[str, ...]], float]
 
 
 class LiveMediaCleanupBlocked(RuntimeError):
@@ -148,17 +156,19 @@ async def prepare_live_media_cleanup(
         artifact.released_at = now
     await db.flush()
 
-    selected_blobs = {blob.id: blob for _, blob in rows}
-    for blob in selected_blobs.values():
-        if blob.state not in ("ready", "deleting"):
-            continue
-        remaining = await db.scalar(
-            select(MediaArtifact.id)
-            .where(MediaArtifact.blob_id == blob.id, MediaArtifact.released_at.is_(None))
-            .limit(1)
+    selected_blobs = {b.id: b for _, b in rows if b.state in ("ready", "deleting")}
+    # 已按原顺序锁定文件。批量复核所有内容的共享引用，避免每段单发一次查询。
+    for ids in batched(selected_blobs, 1000):
+        remaining = set(
+            await db.scalars(
+                select(MediaArtifact.blob_id).where(
+                    MediaArtifact.blob_id.in_(ids), MediaArtifact.released_at.is_(None)
+                )
+            )
         )
-        if remaining is None:
-            blob.state = "deleting"
+        for blob_id in ids:
+            if blob_id not in remaining:
+                selected_blobs[blob_id].state = "deleting"
     await db.flush()
 
     return await _file_plan(db, live.id, run_ids)
@@ -317,20 +327,54 @@ async def _finish_plan(database: Database, plan: LiveMediaCleanupPlan) -> int:
         return len(blobs)
 
 
-async def resume_live_media_cleanup(database: Database, media_root: Path) -> int:
+async def _pending_directories(database: Database) -> set[str]:
+    """与 _file_plan 一致，同时覆盖文件实际目录和引用这个文件的跨目录分片。"""
+    query = (
+        select(func.split_part(MediaBlob.relative_path, "/", 1), MediaSegment.run_id)
+        .select_from(MediaBlob)
+        .outerjoin(MediaArtifact, MediaArtifact.blob_id == MediaBlob.id)
+        .outerjoin(MediaSegment, MediaSegment.artifact_id == MediaArtifact.id)
+        .where(MediaBlob.state == "deleting")
+        .distinct()
+    )
+    directories: set[str] = set()
+    async with database.session() as db:
+        for prefix, run_id in await db.execute(query):
+            directories.add(prefix)
+            if run_id is not None:
+                directories.add(run_id.hex)
+    return directories
+
+
+def _directories_missing(root: Path, directories: tuple[str, ...]) -> bool:
+    for directory in directories:
+        try:
+            (root / directory).lstat()
+        except FileNotFoundError:
+            continue
+        return False  # 包括断开的符号链接，交给原来的严格检查。
+    return True
+
+
+async def resume_live_media_cleanup(
+    database: Database, media_root: Path, *, checked: CleanupChecks | None = None
+) -> int:
     """完成已标记 deleting 的直播录像清理；供调度器重试。"""
     async with database.session() as db:
         markers = list(
             (
                 await db.execute(
-                    select(Setting.key, Setting.value).where(
+                    select(Setting.key, Setting.updated_at, Setting.value).where(
                         Setting.key.like(LIVE_DELETE_PREFIX + "%"), valid_delete_plan()
                     )
                 )
             ).all()
         )
     completed = 0
-    for key, value in markers:
+    now = time.monotonic()
+    current: CleanupChecks = {}
+    pending: set[str] | None = None
+    for key, updated_at, value in markers:
         try:
             session_id = UUID(key.removeprefix(LIVE_DELETE_PREFIX))
         except ValueError:
@@ -338,21 +382,40 @@ async def resume_live_media_cleanup(database: Database, media_root: Path) -> int
         if key != LIVE_DELETE_PREFIX + str(session_id):
             continue
         run_directories = tuple(value[DIRECTORIES])
-        plan = await _pending_plan(database, session_id, run_directories)
-        if plan is None:
+        if not run_directories:
             continue
+        version = (session_id, updated_at, run_directories)
+        if checked is not None and checked.get(version, 0) > now:
+            current[version] = checked[version]
+            count_activity("cleanup.cached")
+            continue
+        if pending is None:
+            pending = await _pending_directories(database)
         try:
-            worked = await asyncio.to_thread(_remove_plan_files, media_root, plan)
-            if worked:
-                completed += await _finish_plan(database, plan)
+            if not pending.isdisjoint(run_directories) or not await asyncio.to_thread(
+                _directories_missing, media_root, run_directories
+            ):
+                count_activity("cleanup.plans")
+                plan = await _pending_plan(database, session_id, run_directories)
+                if plan is None:
+                    continue
+                if await asyncio.to_thread(_remove_plan_files, media_root, plan):
+                    completed += await _finish_plan(database, plan)
+            if checked is not None:
+                current[version] = time.monotonic() + RECHECK_SECONDS
         except OSError as error:
+            count_activity("cleanup.file_errors")
             logger.warning(
                 "直播录像文件清理待重试 session=%s error=%s", session_id, type(error).__name__
             )
+    if checked is not None:
+        checked.clear()
+        checked.update(current)
     return completed
 
 
 __all__ = [
+    "CleanupChecks",
     "LiveMediaCleanupBlocked",
     "LiveMediaCleanupPlan",
     "prepare_live_media_cleanup",

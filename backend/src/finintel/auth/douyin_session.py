@@ -36,6 +36,7 @@ from finintel.auth.read_timeouts import (
 )
 from finintel.auth.scan_network import browser_proxy
 from finintel.collection.rooms import decimal_id
+from finintel.heartbeat import count_activity
 
 type Document = dict[str, object]
 type SharedRead = Document | Callable[[], Exception] | None
@@ -171,6 +172,7 @@ class Profile:
                     timezone_id="Asia/Shanghai",
                 )
                 stack.push_async_callback(ctx.close)
+                count_activity("browser.contexts")
                 ctx.set_default_timeout(DOUYIN_NAVIGATION_TIMEOUT * 1000)
                 self.stack = stack.pop_all()
                 self.context = ctx
@@ -221,6 +223,7 @@ class DouyinSession:
             raise OSError("扫码缺少本人操作权")
         async with self._use(None) as ctx:
             page = await ctx.new_page()
+            count_activity("browser.pages")
             scan = DouyinScan(page, publish, manual=manual, native=True)
             state = douyin_state(await scan.run(self.browser))
             self.guest.key = hashlib.sha256(state).digest()
@@ -394,6 +397,7 @@ class DouyinSession:
         """返回 None 仅代表交接后仍未取得原结果，调用方可重试一次只读访问。"""
         epoch = self.epoch
         page = await ctx.new_page()
+        count_activity("browser.pages")
         observer = DouyinScan(page, lambda _: None, native=True, read_url=url)
         results: list[Response] = []
 
@@ -709,6 +713,7 @@ class DouyinSession:
 
     async def _official_challenge(self, ctx: BrowserContext, *, identity: bool) -> None:
         page = await ctx.new_page()
+        count_activity("browser.pages")
         observer = DouyinScan(page, lambda _: None, native=True, read_url=LOGIN)
         try:
             await page.goto(LOGIN, wait_until="commit")

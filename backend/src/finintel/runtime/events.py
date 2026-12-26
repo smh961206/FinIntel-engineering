@@ -112,7 +112,9 @@ class EventStreamStore:
             elif after < earliest_event_id - 1:
                 reset_reason = ResetReason.CURSOR_EXPIRED
 
-            if reset_reason is not None:
+            # 当前快照已追平时，范围 (after, high_watermark] 一定为空。
+            # 必须先验证代次及保留边界，不能跨事务复用上次水位。
+            if reset_reason is not None or after == high_watermark:
                 return ReplayBatch(
                     state=EventReadState(
                         epoch=epoch,

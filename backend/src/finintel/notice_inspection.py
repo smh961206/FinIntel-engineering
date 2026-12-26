@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.auth.handoff import VerificationStep
 from finintel.db.models import Creator, NoticeObservation, PlatformAccount
 from finintel.db.session import Database
+from finintel.heartbeat import measure_activity
 from finintel.notice_editorial import editorial_signals
 from finintel.notice_live import (
     COLLECTOR,
@@ -78,7 +79,8 @@ async def patrol(database: Database) -> None:
     while True:
         started = datetime.now(UTC)
         try:
-            await retry_snapshot(lambda: inspect_once(database))
+            with measure_activity("inspection"):
+                await retry_snapshot(lambda: inspect_once(database))
         except Exception as exc:
             logger.warning("业务巡检未完成 error=%s", type(exc).__name__)
             try:

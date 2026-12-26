@@ -24,6 +24,7 @@ from finintel.db.models import (
     ToolCall,
     UsageReservation,
 )
+from finintel.db.notifications import notify_media_cleanup
 from finintel.db.session import Database
 from finintel.live_media_cleanup import (
     LiveMediaCleanupBlocked,
@@ -226,6 +227,8 @@ async def delete_record(
         else:
             marker.value = value
             marker.updated_at = func.clock_timestamp()
+        if media_plan is not None:
+            await notify_media_cleanup(db)
         db.add(
             AuditLog(
                 actor="local",

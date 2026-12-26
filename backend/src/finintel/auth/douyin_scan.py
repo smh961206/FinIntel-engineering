@@ -26,6 +26,7 @@ from finintel.auth.verification_followup import (
     verification_result,
 )
 from finintel.auth.verification_trace import Moment, VerificationTrace
+from finintel.heartbeat import count_activity
 
 LOGIN = "https://www.douyin.com/"
 QR = LOGIN + "passport/web/get_qrcode/"
@@ -1081,6 +1082,8 @@ class DouyinScan:
             offline=True, java_script_enabled=False, service_workers="block", accept_downloads=False
         )
         try:
+            count_activity("browser.pages")
+            count_activity("browser.contexts")
             if self.native and self.manual:
                 await self.trace.arm()
             if self.probe:

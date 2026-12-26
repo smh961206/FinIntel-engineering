@@ -11,7 +11,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from live_fixture import create_live
-from sqlalchemy import select
+from psycopg import AsyncConnection
+from sqlalchemy import event, select
 
 from finintel import live_media_cleanup
 from finintel.db.models import (
@@ -28,6 +29,7 @@ from finintel.db.models import (
     Task,
     TaskAttempt,
 )
+from finintel.db.notifications import MEDIA_CLEANUP_CHANNEL, notify_media_cleanup
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_media_cleanup import resume_live_media_cleanup
 from finintel.live_read import build_live_router
@@ -197,6 +199,55 @@ async def _failed_asr_hold(database: Database, content: UUID) -> tuple[UUID, UUI
 
 def test_delete_live_queues_and_removes_recording_files(tmp_path: Path) -> None:
     asyncio.run(_delete_and_remove(tmp_path))
+
+
+@pytest.mark.skipif(not os.getenv("M004_APP_SYNC_DSN"), reason="需要临时 PG17 监听连接")
+def test_media_cleanup_commit_signal_and_warm_query_budget(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            _, _, session, run_id, folder = await _seed_recording(database, tmp_path)
+            # 分片来自共享库目录，不能只按文件前缀猜是否完成。
+            async with database.session_factory.begin() as db:
+                blob = await db.scalar(
+                    select(MediaBlob).where(MediaBlob.relative_path.like(f"{run_id.hex}/%"))
+                )
+                assert blob
+                blob.relative_path = f"{uuid4().hex}/shared.mkv"
+            async with await AsyncConnection.connect(
+                os.environ["M004_APP_SYNC_DSN"], autocommit=True
+            ) as listener:
+                await listener.execute(f"LISTEN {MEDIA_CLEANUP_CHANNEL}")
+                async with database.session() as db:
+                    await notify_media_cleanup(db)
+                    await db.rollback()
+                await listener.execute(f"NOTIFY {MEDIA_CLEANUP_CHANNEL}, 'after_rollback'")
+                assert (await _delete(_app(database), session)).status_code == 204
+                messages = [msg.payload async for msg in listener.notifies(timeout=2, stop_after=2)]
+                assert messages == ["after_rollback", ""]
+            checked: live_media_cleanup.CleanupChecks = {}
+            # 模拟文件已移除、数据库尚未提交时进程中断。
+            for file in folder.iterdir():
+                file.unlink()
+            folder.rmdir()
+            assert await resume_live_media_cleanup(database, tmp_path, checked=checked) == 1
+            statements: list[str] = []
+
+            def count_sql(conn: object, cursor: object, sql: str, *args: object) -> None:
+                statements.append(sql)
+
+            event.listen(database.engine.sync_engine, "before_cursor_execute", count_sql)
+            try:
+                for _ in range(3):
+                    assert await resume_live_media_cleanup(database, tmp_path, checked=checked) == 0
+            finally:
+                event.remove(database.engine.sync_engine, "before_cursor_execute", count_sql)
+            assert len(statements) == 3
+            assert all("settings" in sql and "media_blobs" not in sql for sql in statements)
+        finally:
+            await database.dispose()
+
+    asyncio.run(exercise())
 
 
 async def _delete_and_remove(tmp_path: Path) -> None:
@@ -433,7 +484,9 @@ async def _retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         _, _, session, run_id, folder = await _seed_recording(database, tmp_path)
         target_session = session
         assert (await _delete(_app(database), session)).status_code == 204
-        assert await resume_live_media_cleanup(database, tmp_path) == 0
+        checked: live_media_cleanup.CleanupChecks = {}
+        assert await resume_live_media_cleanup(database, tmp_path, checked=checked) == 0
+        assert all(key[0] != session for key in checked)
         assert folder.is_dir()
         async with database.session() as db:
             blob = await db.scalar(
@@ -441,7 +494,10 @@ async def _retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             )
             assert blob
             assert blob.state == "deleting"
-        assert await resume_live_media_cleanup(database, tmp_path) == 1
+        assert await resume_live_media_cleanup(database, tmp_path, checked=checked) == 1
+        assert any(key[0] == session for key in checked)
+        assert await resume_live_media_cleanup(database, tmp_path, checked=checked) == 0
+        assert calls == 2
         assert not folder.exists()
         async with database.session() as db:
             stored = await db.get(MediaBlob, blob.id)
@@ -652,7 +708,8 @@ async def _shared_reconnect(root: Path) -> None:
             assert live
             live.state = "INTERRUPTED"
         assert (await _delete(_app(database), sid)).status_code == 204
-        await resume_live_media_cleanup(database, root)
+        checked: live_media_cleanup.CleanupChecks = {}
+        await resume_live_media_cleanup(database, root, checked=checked)
         shared = folder / "video-000000.mkv"
         original = shared.read_bytes()
         later = uuid4()
@@ -685,7 +742,7 @@ async def _shared_reconnect(root: Path) -> None:
                 later.hex,
             }
         for _ in range(2):
-            await resume_live_media_cleanup(database, root)
+            await resume_live_media_cleanup(database, root, checked=checked)
             assert shared.read_bytes() == original
             assert not (root / later.hex).exists()
     finally:
