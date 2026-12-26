@@ -14,6 +14,7 @@ import { TaskStatusBadge, taskStateLabels } from "../components/taskStatus";
 import { RowSkeletons } from "../components/Loading";
 import { useCursorPagination } from "../lib/usePagination";
 import { cn, formatBeijingTime } from "../lib/utils";
+import { summaryProfiles } from "./summaryProfiles";
 import { billAmount } from "./taskBill";
 import { formatUsage } from "../lib/usage";
 import { taskTitle, terminalTaskStates } from "./taskPresentation";
@@ -60,12 +61,7 @@ const preprocessingLabels = new Map([
   ["pcm16-v1", "原始音频"],
   ["gain-v1", "自动增益"],
 ]);
-const profileLabels = new Map([
-  ["chapter_page", "分章分页"],
-  ["chapter_merge", "中间归并"],
-  ["overview", "概览"],
-  ["detail", "详述"],
-]);
+const profileLabels = new Map<string, string>(summaryProfiles.map(([key, label]) => [key, label]));
 
 function InfoPill({
   children,

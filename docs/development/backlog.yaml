@@ -698,7 +698,7 @@ tasks:
   status: passed
 - id: M3-01
   summary_replay_301: ADR-301，真实历史 PT-010 三个阶段按冻结输入离线核验，保留真实质量评测门槛。
-  replay_299: ADR-299，PT-010 离线回放阶段与历史输入双向同步，保留其他字段，区分真实请求类型。
+  replay_299: ADR-299，PT-010 离线回放与模型设置共用四个阶段页签，默认概览，保留历史输入双向同步、旧版兼容和分章只读识别。
   task_followup: 沿用模板历史和评测入口，联调冻结版本定位及 AT-011，重做业务产物由业务页面确认。见 docs/development/M1-08.md。
   title: Prompt IDE及评测
   depends_on:

@@ -1,8 +1,6 @@
 import { readingSummary } from "./digestText";
 import { ReadingText, SearchableReading } from "./ReadingNavigation";
-import { offset } from "./playbackTime";
-import { PlayCircle } from "lucide-react";
-import { useMemo, useRef, useState, type RefObject, type ReactNode } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
@@ -15,41 +13,14 @@ export function LiveSummary({
   liveTitle,
   panel,
   active = true,
-  origin = 0,
-  onSeek,
-  canSeek,
 }: {
   summary: Summary;
   liveTitle?: string;
   panel?: RefObject<HTMLDivElement | null>;
   active?: boolean;
-  origin?: number;
-  onSeek?: (ms: number) => void;
-  canSeek?: (ms: number) => boolean;
 }) {
   const summary = useMemo(() => readingSummary(original), [original]);
   const fallback = useRef<HTMLDivElement>(null);
-  const times = new Map(summary.citations.map((c) => [c.anchor_id, c.start_ms]));
-  function source(row: Row) {
-    if (!onSeek || !canSeek) return null;
-    const start = row.anchor_ids
-      .map((id) => times.get(id))
-      .find(
-        (ms): ms is number => ms !== undefined && Number.isFinite(ms) && ms >= 0 && canSeek(ms),
-      );
-    if (start === undefined) return null;
-    return (
-      <button
-        type="button"
-        className="mx-1 inline-flex items-center gap-1 rounded-control px-1 py-0.5 align-middle text-xs text-accent tabular-nums hover:bg-accent-soft"
-        aria-label={`定位总结录像 ${offset(start - origin)}`}
-        onClick={() => onSeek(start)}
-      >
-        <PlayCircle aria-hidden className="size-3.5" />
-        {offset(start - origin)}
-      </button>
-    );
-  }
   const [manual, setManual] = useState<string | null>(null);
   const { brief } = summary;
   const title = summaryTitle(summary);
@@ -102,10 +73,9 @@ export function LiveSummary({
               <ReadingText text={brief.heading} />：
             </strong>
             <ReadingText text={brief.text} />
-            {source(brief)}
           </p>
           {body.groups.map((group) => (
-            <SummaryGroup key={group.label} {...group} source={source} />
+            <SummaryGroup key={group.label} {...group} />
           ))}
           {body.chapters.length > 0 && (
             <div className="space-y-6 border-t border-border pt-5">
@@ -123,7 +93,6 @@ export function LiveSummary({
                       )}
                       <p className="whitespace-pre-wrap text-secondary">
                         <ReadingText text={row.text} />
-                        {source(row)}
                       </p>
                     </div>
                   ))}
@@ -198,7 +167,7 @@ function organize(summary: Summary) {
   };
 }
 
-function SummaryGroup({ label, items, source }: Group & { source: (row: Row) => ReactNode }) {
+function SummaryGroup({ label, items }: Group) {
   if (label === "重点专题")
     return (
       <section className="space-y-2.5">
@@ -225,7 +194,6 @@ function SummaryGroup({ label, items, source }: Group & { source: (row: Row) => 
               </h4>
               <p className="whitespace-pre-wrap text-[13px]">
                 <ReadingText text={row.text} />
-                {source(row)}
               </p>
             </div>
           ))}
@@ -260,7 +228,6 @@ function SummaryGroup({ label, items, source }: Group & { source: (row: Row) => 
                 </th>
                 <td className="p-2 text-secondary">
                   <ReadingText text={row.text} />
-                  {source(row)}
                 </td>
               </tr>
             ))}
@@ -287,7 +254,6 @@ function SummaryGroup({ label, items, source }: Group & { source: (row: Row) => 
               <ReadingText text={row.heading} />：
             </strong>
             <ReadingText text={row.text} />
-            {source(row)}
           </li>
         ))}
       </ul>

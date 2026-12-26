@@ -2,14 +2,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { formatUsage } from "../../lib/usage";
 import { formatMoney } from "../../lib/utils";
 import { PanelHeading } from "../../components/PanelHeader";
-import {
-  BookOpen,
-  FileText,
-  GitCompareArrows,
-  GitMerge,
-  LayoutList,
-  SlidersHorizontal,
-} from "lucide-react";
+import { GitCompareArrows, SlidersHorizontal } from "lucide-react";
 import { useId, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import type { ExternalServicesState, ServicePolicy } from "../../api/externalServices";
@@ -17,19 +10,14 @@ import { Badge, StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { Tabs, TabsContent } from "../../components/ui/tabs";
+import { SummaryProfileTabs } from "../SummaryProfileTabs";
+import { summaryProfiles, type Profile } from "../summaryProfiles";
 import { editorRoute, MAX_ROUTE_OUTPUT_TOKENS, routeErrors, spendByModel } from "./sceneValidation";
 
 type Route = ApiSchemas["SceneRoute"];
 type Scene = ApiSchemas["ModelScene"];
 const status = { pilot: "已接入", offline: "离线接入", planned: "规划中" };
-const profiles = [
-  ["chapter_page", "分章分页", FileText, "按原文分页整理分章，完整保留每个锚点"],
-  ["chapter_merge", "中间归并", GitMerge, "摘要过多时合并层级，供概览使用"],
-  ["overview", "概览", LayoutList, "一次生成综述与补充，分别展示"],
-  ["detail", "详述", BookOpen, "按主题展开，保留完整原文依据"],
-] as const;
-type Profile = keyof ApiSchemas["SummaryProfiles"];
 
 function Comparison({ route, change }: { route: Route; change: (next: Route) => void }) {
   const [sample, setSample] = useState("");
@@ -166,7 +154,7 @@ export function SceneRouteEditor({
   const better =
     votes.filter((v) => v === "pro").length > votes.filter((v) => v === "flash").length;
   const spend = spendByModel(scene, data.scene_spend);
-  const description = profiles.find(([key]) => key === profile)?.[3];
+  const description = summaryProfiles.find(([key]) => key === profile)?.[3];
   const panel = (
     <div className="space-y-4">
       <div className="grid gap-4 rounded-lg border border-border bg-surface-muted/30 p-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium [&_select]:w-full [&_select]:min-w-0">
@@ -354,14 +342,7 @@ export function SceneRouteEditor({
       </section>
       {summary ? (
         <Tabs value={profile} onValueChange={(next) => setProfile(next as Profile)}>
-          <TabsList aria-label="请求画像" className="grid grid-cols-4">
-            {profiles.map(([key, label, Icon]) => (
-              <TabsTrigger key={key} value={key} className="px-1 text-xs sm:px-2.5 sm:text-sm">
-                <Icon aria-hidden className="hidden size-3.5 shrink-0 sm:block" />
-                <span className="truncate">{label}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
+          <SummaryProfileTabs />
           <p className="min-h-5 px-1 text-xs leading-5 text-secondary">{description}</p>
           <TabsContent value={profile} className="space-y-4">
             {panel}

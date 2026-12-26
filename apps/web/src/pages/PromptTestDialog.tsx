@@ -1,3 +1,5 @@
+import { Tabs, TabsContent } from "../components/ui/tabs";
+import { SummaryProfileTabs } from "./SummaryProfileTabs";
 import { chapterReplay } from "./summaryStages";
 import { Textarea } from "../components/ui/textarea";
 import { SegmentedControl } from "../components/ui/segmented-control";
@@ -55,14 +57,15 @@ function objectJson(text: string) {
 
 function inspectReplay(text: string, taskCode: string) {
   const sample = objectJson(text);
-  const payload = isObject(sample?.payload) ? sample.payload : null;
+  const payload =
+    sample?.task_code === taskCode && isObject(sample.payload) ? sample.payload : null;
   const edition = payload?.edition;
   const chapter = chapterReplay(payload);
   const phase =
     chapter || (typeof edition === "string" && replayPhases.includes(edition) ? edition : "");
   let error = "";
-  if (!sample || !payload) error = "请补全历史输入 JSON 和 payload 对象。";
-  else if (sample.task_code !== taskCode) error = `历史输入的 task_code 应为 ${taskCode}。`;
+  if (sample && sample.task_code !== taskCode) error = `历史输入的 task_code 应为 ${taskCode}。`;
+  else if (!sample || !payload) error = "请补全历史输入 JSON 和 payload 对象。";
   else if (taskCode === "PT-010" && !phase)
     error = "请选择与历史输入对应的回放阶段（payload.edition）。分章分页和中间归并不使用此字段。";
   else if (!sample.mode || !sample.as_of || !Object.hasOwn(sample, "knowledge_cutoff"))
@@ -144,7 +147,7 @@ export function PromptTestDialog({
         knowledge_cutoff: null,
         payload: {
           ...Object.fromEntries(version.required_payload_keys.map((key) => [key, null])),
-          ...(taskCode === "PT-010" ? { edition: "综述", timeline: [] } : {}),
+          ...(taskCode === "PT-010" ? { edition: "概览", timeline: [] } : {}),
         },
       },
       null,
@@ -193,6 +196,13 @@ export function PromptTestDialog({
       setOpen(false);
     },
   });
+  function changeEdition(edition: string) {
+    if (!sample || !payload || chapter || edition === phase) return;
+    if (edition !== "概览" && edition !== "详述") return;
+    if (launch.isError) launch.reset();
+    setEnvelope(JSON.stringify({ ...sample, payload: { ...payload, edition } }, null, 2));
+  }
+
   const ready = provider
     ? samples.isSuccess &&
       !!selectedSample &&
@@ -398,38 +408,25 @@ export function PromptTestDialog({
                   />
                 </label>
                 {taskCode === "PT-010" && (
-                  <label className="grid min-w-0 grid-cols-1 gap-1.5 text-sm">
-                    <span>回放阶段</span>
-                    <Select
-                      className="w-full"
-                      aria-label="回放阶段"
-                      aria-invalid={!phase}
-                      aria-describedby={error ? inputErrorId : undefined}
-                      value={phase}
-                      disabled={!payload || !!chapter || sample?.task_code !== taskCode}
-                      onChange={(e) => {
-                        const edition = e.target.value;
-                        if (!sample || !payload || chapter) return;
-                        const next = { ...sample, payload: { ...payload, edition } };
-                        setEnvelope(JSON.stringify(next, null, 2));
-                      }}
-                    >
-                      {chapter && <option value={chapter}>{chapter}</option>}
-                      {!phase && (
-                        <option value="" disabled>
-                          请选择回放阶段
-                        </option>
-                      )}
-                      {replayPhases.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </Select>
-                    <span className="block text-xs text-secondary">
-                      粘贴不含 edition 的分章输入后，系统根据原文引用自动识别分页或归并。
-                    </span>
-                  </label>
+                  <Tabs className="min-w-0 space-y-1.5" value={phase} onValueChange={changeEdition}>
+                    <p>回放阶段</p>
+                    <SummaryProfileTabs
+                      replayPhase={phase}
+                      disabled={!payload || !!chapter}
+                      errorId={error ? inputErrorId : undefined}
+                    />
+                    {phase && (
+                      <TabsContent
+                        value={phase}
+                        tabIndex={-1}
+                        className="px-1 text-xs leading-5 text-secondary"
+                      >
+                        {chapter
+                          ? `已根据原文引用识别为「${chapter}」。如需切换，请粘贴其他阶段的历史输入。`
+                          : "分章分页和中间归并由系统根据粘贴的历史输入自动识别。"}
+                      </TabsContent>
+                    )}
+                  </Tabs>
                 )}
                 <label className="block space-y-1 text-sm">
                   <span>历史输入 envelope</span>

@@ -1114,18 +1114,13 @@ export function LiveWorkbench({
                     总结与当前场次不匹配。
                   </p>
                 ) : (
-                  <>
-                    <LiveSummary
-                      origin={playback?.origin_ms ?? 0}
-                      panel={summaryPanel}
-                      active={panelName === "总结"}
-                      canSeek={canSeekLine}
-                      onSeek={showPlayback}
-                      key={summary.version}
-                      summary={summary}
-                      liveTitle={liveTitle(session)}
-                    />
-                  </>
+                  <LiveSummary
+                    panel={summaryPanel}
+                    active={panelName === "总结"}
+                    key={summary.version}
+                    summary={summary}
+                    liveTitle={liveTitle(session)}
+                  />
                 )}
               </section>
             )}

@@ -392,27 +392,47 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   expect(await screen.findByRole("dialog", { name: "新建 A/B 评测" })).toBeVisible();
   expect(screen.queryByLabelText("本次费用上限")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /真实模型/ })).toBeNull();
-  const phase = screen.getByRole("combobox", { name: "回放阶段" });
+  const phases = within(screen.getByRole("tablist", { name: "回放阶段" }));
+  const tab = (name: string) => phases.getByRole("tab", { name });
   const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "历史输入 envelope" });
-  expect(phase.parentElement).toHaveClass("w-full");
-  expect(phase).toHaveValue("综述");
-  expect(
-    within(phase)
-      .getAllByRole("option")
-      .map((option) => option.textContent),
-  ).toEqual(["概览", "详述", "综述", "补充"]);
+  expect(phases.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+    "分章分页",
+    "中间归并",
+    "概览",
+    "详述",
+  ]);
+  expect(tab("分章分页")).toBeDisabled();
+  expect(tab("中间归并")).toBeDisabled();
+  expect(tab("概览")).toHaveAttribute("aria-selected", "true");
   const initial = JSON.parse(input.value) as { payload: Record<string, unknown> };
+  expect(initial.payload.edition).toBe("概览");
+  await user.click(tab("概览"));
+  await user.keyboard("{ArrowRight}");
+  expect(tab("详述")).toHaveFocus();
+  expect(JSON.parse(input.value)).toEqual({
+    ...initial,
+    payload: { ...initial.payload, edition: "详述" },
+  });
+  await user.keyboard("{ArrowRight}");
+  expect(tab("概览")).toHaveFocus();
+  expect(JSON.parse(input.value)).toEqual(initial);
   fireEvent.change(input, { target: { value: "{" } });
-  expect(phase).toBeDisabled();
+  for (const phase of phases.getAllByRole("tab")) expect(phase).toBeDisabled();
   expect(input).toHaveValue("{");
   expect(input).toHaveAccessibleDescription(/补全历史输入/);
   const edited = {
     ...initial,
     payload: { ...initial.payload, edition: "补充", timeline: ["原始材料"] },
   };
-  fireEvent.change(input, { target: { value: JSON.stringify(edited) } });
-  expect(phase).toHaveValue("补充");
-  await user.selectOptions(phase, "详述");
+  for (const edition of ["综述", "补充"]) {
+    const raw = JSON.stringify({ ...edited, payload: { ...edited.payload, edition } });
+    fireEvent.change(input, { target: { value: raw } });
+    expect(phases.getAllByRole("tab")).toHaveLength(5);
+    expect(phases.getByRole("tab", { selected: true })).toHaveTextContent(edition + "（旧版）");
+    expect(input).toHaveValue(raw);
+  }
+  await user.click(tab("详述"));
+  expect(phases.queryByRole("tab", { name: /旧版/ })).toBeNull();
   expect(JSON.parse(input.value)).toEqual({
     ...edited,
     payload: { ...edited.payload, edition: "详述" },
@@ -436,12 +456,14 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   fireEvent.change(candidate, { target: { value: '{"sections":[]}' } });
   expect(submit).toBeEnabled();
   fireEvent.change(input, { target: { value: JSON.stringify({ ...edited, payload: [] }) } });
-  expect(phase).toBeDisabled();
+  expect(tab("概览")).toBeDisabled();
   expect(submit).toBeDisabled();
   fireEvent.change(input, {
     target: { value: JSON.stringify({ ...edited, task_code: "PT-027" }) },
   });
   expect(input).toHaveAccessibleDescription(/task_code 应为 PT-010/);
+  expect(phases.queryByRole("tab", { selected: true })).toBeNull();
+  expect(tab("详述")).toBeDisabled();
   expect(submit).toBeDisabled();
   const chapterRows = [{ heading: "主题", anchor_refs: ["s1"] }];
   for (const payload of [
@@ -450,7 +472,10 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   ]) {
     const raw = JSON.stringify({ ...initial, payload });
     fireEvent.change(input, { target: { value: raw } });
-    expect(phase).toHaveValue(payload.content_meta ? "分章分页" : "中间归并");
+    expect(phases.getByRole("tab", { selected: true })).toHaveTextContent(
+      payload.content_meta ? "分章分页" : "中间归并",
+    );
+    for (const phase of phases.getAllByRole("tab")) expect(phase).toBeDisabled();
     expect(input).toHaveValue(raw);
     expect(submit).toBeEnabled();
   }
@@ -460,9 +485,10 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
   });
   fireEvent.change(input, { target: { value: wrongPhase } });
   expect(input).toHaveValue(wrongPhase);
-  expect(phase).toHaveValue("");
+  expect(phases.queryByRole("tab", { selected: true })).toBeNull();
+  expect(tab("概览")).toHaveAttribute("tabindex", "0");
   expect(submit).toBeDisabled();
-  await user.selectOptions(phase, "详述");
+  await user.click(tab("详述"));
   expect(submit).toBeEnabled();
   await user.click(submit);
   await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
@@ -613,7 +639,7 @@ it("整场总结保留离线输入，历史参考只带入版本，切换评测�
   await user.selectOptions(await screen.findByLabelText("历史运行"), "run");
   await user.type(screen.getByLabelText("本次费用上限"), "0.1");
   await user.click(await button(/离线回放/));
-  await user.selectOptions(screen.getByLabelText("回放阶段"), "概览");
+  await user.click(screen.getByRole("tab", { name: "详述" }));
   const input = screen.getByLabelText<HTMLTextAreaElement>("历史输入 envelope").value;
   await user.selectOptions(screen.getByLabelText("历史运行参考"), "run");
   expect(screen.getByLabelText("历史输入版本 ID")).toHaveValue(versionId);
@@ -623,7 +649,7 @@ it("整场总结保留离线输入，历史参考只带入版本，切换评测�
   expect(screen.getByLabelText("本次费用上限")).toHaveValue(null);
   expect(await button("授权并开始真实 A/B 测试")).toBeDisabled();
   await user.click(await button(/离线回放/));
-  expect(screen.getByLabelText("回放阶段")).toHaveValue("概览");
+  expect(screen.getByRole("tab", { name: "详述", selected: true })).toBeVisible();
   expect(screen.getByLabelText("历史输入 envelope")).toHaveValue(input);
 });
 
