@@ -1,7 +1,7 @@
 version: '2.61'
 live_recovery_20261226:
   scope: M0-05、M1-01、M1-02、M1-04、M1-07、M1-08。修复直播语义分段、下播整场总结及双平台身份和房间检测。
-  status: mock_only
+  status: deployed_pending_live_acceptance
   review: ADR-295 已批准。仅允许在 finintel-demo 按现有正式授权和预算自动接续，不手动重发，不更换配置或发布提示词。
   observations:
     - 代码定位到 PT-026 候选与编译规则不一致、旧关场判定不覆盖新失败、同页跨窗口验证误用邻文。只读核对现有任务中心，抖音 0ed87ad6、e8758eef、23b4e5f9、77d9d3e0 和 B 站 9b9cd263、04cb37ff、cc008064 的第二轮消息均确认首轮错误为 complete_sentence_boundary。已结算首轮遇修复预算不足时保留回执，单笔结算核实后可在关场本地恢复。
@@ -69,15 +69,29 @@ live_recovery_20261226:
       backend/.venv/bin/python scripts/check_live_recovery.py --verify 退出 3，首轮无法取得录制快照，未启动测试容器或浏览器。该命令将检查时间、保护及豁免计数、测试统计、失败位置及各组退出码写入临时目录 finintel-live-check-*.log。
     - >-
       本次获本机授权后执行 backend/.venv/bin/python scripts/check_live_recovery.py --verify，首次退出 0，PG17 11+111 项、本机通信 9 项、浏览器 13 组通过。
-      增补同断点与已对账补偿回归后再跑，临时 PG17 11+112 通过、抖音慢复核 1 项失败，本机通信 9 通过。单独在复核提交时返回旧快照，两个平台均复现 stream_reconnect_count 缺失。
+      增补同断点与已对账补偿回归后再跑，临时 PG17 11+112 通过、抖音慢复核 1 项失败，本机通信 9 项及浏览器 13 组通过，整体退出 1。单独在复核提交时返回旧快照，两个平台均复现 stream_reconnect_count 缺失。
     - >-
       Node 22.22.0 下 apps/web 的 pnpm typecheck、pnpm lint、pnpm format:check、pnpm api:check 和 pnpm exec vitest run --maxWorkers=1 退出 0，48 个文件 575 项通过。jsdom 未实现媒体 load()，浏览器验收独立执行。
     - >-
       修正复核竞态后 backend 下 .venv/bin/ruff check .、.venv/bin/ruff format --check .、.venv/bin/mypy src tests 均退出 0。
       .venv/bin/python -m pytest -q --tb=short tests/test_{auto_capture,bili_trial,live_reading_schedule,platform_read_timeouts,summary_stage_recovery,reading_layout,chapter_recovery}.py --deselect tests/test_bili_trial.py::test_bili_auto_serial_connections 退出 0，354 项通过，本机通信另验。
-  deployment: 已批准定向更新，等待最终回归和实时门禁。无额外人工重发。
-  next: 核对部署后的自动恢复、正式报告、费用和监控状态。真实扫码、自然直播及供应商质量单独验收。
-  rollback: 无数据库迁移。先确认新增恢复任务不在运行，过录制保护门禁后按服务恢复旧代码，保留原始证据、版本、任务和费用。
+    - >-
+      修复后重跑 bash scripts/test_m1_pipeline.sh --live-recovery 退出 0，PG17 分角色 11+115 项通过，6 条 SQLAlchemy Result.tuples() 弃用警告。覆盖两平台复核完成前后、费用未知到对账和本地补偿、重复扫描及同断点重算。测试前后保护和豁免均为 0。
+    - >-
+      21fafdd7 的 Git 树在隔离目录执行 scripts/validate_final_design.py、scripts/validate_openapi_official.py、scripts/validate_ai_contracts.py、scripts/validate_runtime_contracts.py 均退出 0。scripts/test_live_recovery_check.py 11 项通过。四种当前镜像以只读、无网络和无凭据方式导入网关、采集器、API 和 Worker 成功。
+    - >-
+      发布目录独立构建的 CSS 与验收包不同，未采用。两次 check_ui.sh 静态包逐文件相同，发布使用通过 13 组验收的原包。Git 树与发布后端源码、Web 源码目录分别比对一致。
+  deployment:
+    release: 21fafdd7，finintel-demo，data/releases/recovery-295-20261226。依次定向更新 auth-egress、collector、api、web、batch-worker-1、batch-worker-2 和 worker。仅替换只读源码或静态资源挂载，镜像未变，数据库和 Scheduler 未重建。
+    gate: 每次更新前后执行只读保护检查。受保护对象始终为零。仅在授权出口更新后及 Collector 更新前豁免申明辉本人抖音和 B 站的两个监控游标，无会话、录制运行或租约豁免。更新前活跃扫码、运行任务及在途费用均为零。最终检查未用豁免。
+    lan: 原局域网地址已失效，Web 首次重建未能启动，先恢复回环访问。按用户授权及 ADR-035 更新 API 白名单和 Web 端口。只绑定 127.0.0.1 和 192.168.67.39 的 8080，保留密码登录。两个地址的 /healthz、/api/v1/health、/api/v1/session 均返回 200，匿名会话均未认证且要求密码。
+    verification: release.py 逐服务比对部署前配置摘要、镜像和挂载，verify.py 退出 0。6 个后端服务各 278 个 Python 文件与快照摘要一致，Web 入口及 37 份 JS/CSS 与浏览器验收包一致，9 个容器全部健康。
+    recovery: 原失败任务和费用保留。抖音 4 窗、B 站 3 窗全部自动生成当前 system 版本，未创建模型运行。B 站 84dcd1ba 关联原失败分章 f39e3edb，本地摘录部分完成。上述 8 项均未新增供应商调用或费用。未手动重发。
+    report: B 站概览 f0e4c391 成功，详述 b3547502 已发布当前正式报告，10 个小节，50 个不同原文锚点对应全部 50 行冻结材料。报告含本地分章摘录，且有 AUDIO_MISSING 18 毫秒，标记 PARTIAL_SUCCESS。抖音保留原稿 fb4cc9be，34 行对应 34 个锚点，原有 AUDIO_MISSING 257 毫秒。未将材料引用等同于完整录制或事实核验。
+    billing: 自动接续仅新增概览 0.01622672 元及详述 0.02157940 元，共 0.03780612 元。账本均为 settled 和 reported。只读核对时无未结束任务，未重发失败分章或分段调用。
+    monitoring: 部署后双平台各自重新复核为 VALID，直播游标均持续更新 OFFLINE。两个地址的 B 站直播详情入口 HTTP 200，未人工登录复核报告渲染。Worker 日志中另有历史录制音频补投 FileNotFoundError，脱敏运行编号未命中本次两场，不修改原始媒体及其记录。
+  next: 继续观察自然开播、授权复核、续录和新场完整 AI 分段与总结质量；另外排查其他历史录制的音频补投文件缺失。
+  rollback: 无数据库迁移。先确认新增恢复任务不在运行，通过录制保护门禁后按服务使用发布目录的 rollback.json 恢复旧挂载，保留当前授权的局域网配置及原始证据、版本、任务和费用。
 adr293_model_settings_20261225:
   scope: M1-04、M1-06、M1-07、M3-01；新校对任务必经模型、四画像推荐页签、5000 锚点长场测试与任务页面样式。
   status: deployed_pending_live_acceptance
