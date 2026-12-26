@@ -2,6 +2,8 @@
 # 只允许本机随机端口和全新内存卷。不会读取现有项目数据库地址。
 set -euo pipefail
 cd "$(dirname "$0")/../backend"
+# libpq 的 hostaddr 和 service 可覆盖下方 PGHOST。临时测试不继承外部连接目标。
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 export PATH="$PWD/.venv/bin:$PATH" PYTHONPATH="$PWD/src:$PWD/tests/integration"
 image=$(awk '/image:/{print $2}' ../deploy/db/m002-test-compose.yaml)
 POSTGRES_PASSWORD=$(python -c 'import secrets; print(secrets.token_hex(24))')
@@ -31,11 +33,38 @@ alembic upgrade head
 python -m finintel.db.maintenance apply-queue-schema
 python -m finintel.db.maintenance grant-runtime
 python -m finintel.db.maintenance verify
+if [[ "${1:-}" == "--live-recovery" ]]; then
+  # 专用角色测试需要刚创建的临时口令和随机端口。限定在本次测试进程。
+  M101_TEST_PORT="$port" python -m pytest -q --tb=short -m integration \
+    tests/integration/test_collector_credentials.py::test_session_lifecycle \
+    tests/integration/test_collector_credentials.py::test_local_channel \
+    tests/integration/test_collector_credentials.py::test_live_poll_renews_before_slow_query_and_can_confirm_end \
+    tests/integration/test_collector_credentials.py::test_direct_transport_polls_live_and_offline_while_identity_is_unknown \
+    tests/integration/test_collector_credentials.py::test_transient_poll_failure_persists_shared_fast_retry_and_respects_rate_limit \
+    tests/integration/test_collector_credentials.py::test_verified_douyin_enter_discovers_live_before_uid_status \
+    tests/integration/test_collector_credentials.py::test_authorization_recovery_gate
+fi
 export PGUSER=finintel_app PGPASSWORD="$POSTGRES_PASSWORD-app"
 unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+# 使用完整模块，避免分段、分页或人工重算新增用例被旧的单节点清单遗漏。
+live_analysis=(
+  tests/integration/test_real_correction_pipeline.py
+  tests/integration/test_reading_layout_pipeline.py
+  tests/integration/test_analysis_pipeline.py
+  tests/integration/test_whole_session_workflow.py
+)
+if [[ "${1:-}" == "--live-recovery" ]]; then
+  python -m pytest -q --tb=short -m integration \
+    "${live_analysis[@]}" \
+    tests/integration/test_live_closeout.py \
+    tests/integration/test_task_result_context.py \
+    tests/integration/test_bili_monitor.py \
+    tests/integration/test_auto_record.py
+  exit 0
+fi
 if [[ "${1:-}" == "--glossary" ]]; then
   python -m pytest -q --tb=short -m integration \
     tests/integration/test_real_correction_pipeline.py::test_real_correction_pipeline \
@@ -77,14 +106,7 @@ if [[ "${1:-}" == "--next-live-text" ]]; then
     tests/integration/test_timeline.py \
     tests/integration/test_live_pipeline.py::test_closed_archived_pilot_can_correct_but_cannot_resume_asr \
     tests/integration/test_live_pipeline.py::test_next_asr_pipeline \
-    tests/integration/test_real_correction_pipeline.py::test_authorized_prompt_review_pipeline \
-    tests/integration/test_reading_layout_pipeline.py::test_reading_prompt_review \
-    tests/integration/test_real_correction_pipeline.py::test_real_correction_pipeline \
-    tests/integration/test_real_correction_pipeline.py::test_standard_processing \
-    tests/integration/test_real_correction_pipeline.py::test_account_live_pipeline \
-    tests/integration/test_real_correction_pipeline.py::test_automatic_next_live_pipeline \
-    tests/integration/test_reading_layout_pipeline.py::test_reading_layout_publication_and_stale_version \
-    tests/integration/test_analysis_pipeline.py
+    "${live_analysis[@]}"
   exit 0
 fi
 # 仅故障注入到刚创建的测试容器，复用临时 PG 的网络命名空间和一次性账号。
@@ -190,7 +212,7 @@ python -m pytest -q --tb=short -m integration \
   tests/integration/test_playback.py \
   tests/integration/test_bili_monitor.py \
   tests/integration/test_correction_schedule.py \
-  tests/integration/test_real_correction_pipeline.py \
+  "${live_analysis[@]}" \
   tests/integration/test_entity_bridge.py \
   tests/integration/test_manual_recording_stop.py \
   tests/integration/test_input_reservation_pg.py \

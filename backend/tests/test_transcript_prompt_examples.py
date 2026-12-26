@@ -84,7 +84,12 @@ def test_reading_boundary_examples(case_id: str) -> None:
     envelope = build_reading_envelope(lines, options, window)
     selection = BoundarySelection.model_validate(sample["output"])
     if sample["expected"] != "valid":
-        with pytest.raises(ValueError, match=sample["expected"]):
+        # E38 句中逗号在模型输入中已被剔除，编译器仍会针对原始候选独立拒绝。
+        if case_id == "E38":
+            assert "s0:10" not in envelope.payload["boundary_refs"]
+        with pytest.raises(
+            ValueError, match="未知语义断点" if case_id == "E38" else sample["expected"]
+        ):
             check_output(sample, envelope)
         with pytest.raises(ValueError, match=sample["expected"] if case_id == "E38" else "中断"):
             compile_selection(options, selection)

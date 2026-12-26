@@ -2,6 +2,7 @@ export const queryKeys = {
   session: ["session"] as const,
   health: ["health"] as const,
   credentials: ["credentials"] as const,
+  liveMonitors: ["live", "monitors"] as const,
   snapshot: ["snapshot"] as const,
   tasks: ["tasks"] as const,
   task: (id: string) => ["task", id] as const,

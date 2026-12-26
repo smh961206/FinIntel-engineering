@@ -33,6 +33,7 @@ from finintel.transcription.reading_layout import (
     complete_sentence_offsets,
     document_id,
     input_digest,
+    target_lines,
 )
 
 
@@ -206,7 +207,7 @@ def mount_documents(router: APIRouter, database: Database) -> None:
             from finintel.transcription.reading_layout_jobs import read_window
 
             windows = {(line.part_no, line.sequence_no // WINDOW_SIZE) for line in items}
-            layouts: dict[tuple[int, int], tuple[DocumentVersion, dict[UUID, SourceLine]]] = {}
+            layouts: dict[UUID, tuple[DocumentVersion, SourceLine, set[int]]] = {}
             for part, window in windows:
                 version = await db.scalar(
                     select(DocumentVersion)
@@ -224,21 +225,24 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                     snapshot = await read_window(db, content_id, part, window)
                 except ValidationError:
                     continue
-                if version.input_hash == input_digest(snapshot):
-                    layouts[part, window] = (version, {source.id: source for source in snapshot})
+                if version.input_hash != input_digest(snapshot):
+                    continue
+                # 按各自的冻结窗口核验，邻文不得覆盖相邻窗口的断点。
+                allowed = complete_sentence_offsets(candidates(snapshot, window))
+                for source in target_lines(snapshot, window):
+                    layouts[source.id] = version, source, allowed.get(source.id, set())
             for line in items:
-                entry = layouts.get((line.part_no, line.sequence_no // WINDOW_SIZE))
+                entry = layouts.get(line.id)
                 if not entry:
                     continue
-                layout, sources = entry
-                if sources.get(line.id) != SourceLine.model_validate(
+                layout, source, safe = entry
+                if source != SourceLine.model_validate(
                     line.model_dump(exclude={"reading_breaks", "word_times"})
                 ):
                     continue
                 annotations = layout.payload.get("annotations")
                 if not isinstance(annotations, dict):
                     continue
-                allowed = complete_sentence_offsets(candidates(snapshot, window))
                 raw_breaks = annotations.get(str(line.id))
                 if not isinstance(raw_breaks, dict):
                     continue
@@ -254,7 +258,6 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                         continue
                     # 旧提示词曾把逗号后的半句选为句末和段末。历史版本不改写，
                     # 但读取时只有宿主可证明的完整句界才能影响排版。
-                    safe = allowed.get(line.id, set())
                     if any(offset not in safe for offset in breaks.sentence_ends):
                         continue
                 except ValidationError:

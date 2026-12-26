@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from playwright.async_api import Browser
@@ -28,7 +29,7 @@ from finintel.auth.douyin_session import (
     same_read_target,
 )
 from finintel.auth.live_endpoints import REFERER
-from finintel.auth.platform_sessions import Unauthorized
+from finintel.auth.platform_sessions import SessionBlocked, Unauthorized
 from finintel.auth.poll_errors import (
     EnterUnavailable,
     Limited,
@@ -186,10 +187,13 @@ def test_shared_live_read_preserves_poll_outcome(
     ("failure", "reason"),
     [
         (PollTemporary("NO_RESPONSE"), "no_response"),
+        (PollTemporary("NAV_TIMEOUT"), "nav_timeout"),
+        (PollTemporary("NETWORK_INTERRUPTED"), "network_interrupted"),
+        (PollTemporary("SERVER_ERROR"), "server_error"),
         (InvalidObservation("extra_page"), "extra_page"),
     ],
 )
-def test_identity_read_retries_one_missing_response(
+def test_identity_read_retries_temporary_failure_once(
     failure: OSError, reason: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def exercise() -> None:
@@ -270,5 +274,119 @@ def test_same_read_target_ignores_query_and_trailing_slash() -> None:
     assert "aid" in IDENTITY_FETCH
     assert "6383" in IDENTITY_FETCH
     assert identity_payload_ready({"status_code": 0, "user": {"uid": "123", "sec_uid": "fixture"}})
+    assert identity_payload_ready({"status_code": 0, "user": {"uid": 123, "sec_uid": "fixture"}})
+    assert identity_payload_ready(
+        {"status_code": 0, "user": {}, "data": {"user": {"uid": 123, "sec_uid": "fixture"}}}
+    )
+    assert not identity_payload_ready({"status_code": 0, "user": {"uid": 0, "sec_uid": "x"}})
+    assert not identity_payload_ready({"status_code": False, "user": {"uid": 1, "sec_uid": "x"}})
     assert not identity_payload_ready({"status_code": 8, "user": {"uid": "123", "sec_uid": "x"}})
     assert not identity_payload_ready({"status_code": 0})
+
+
+@pytest.mark.parametrize(
+    ("url", "endpoint", "allowed"),
+    [
+        (LOGIN, SELF, True),
+        (LOGIN, SELF + "?other=1", False),
+        (LOGIN + "user/fixture", SELF, False),
+        (LOGIN, LOGIN + "aweme/v1/web/user/profile/other/", False),
+    ],
+)
+def test_official_challenge_before_lease_is_for_exact_identity_only(
+    url: str,
+    endpoint: str,
+    allowed: bool,
+) -> None:
+    async def exercise() -> None:
+        session = DouyinSession(Mock(), Path("/tmp/fixture.sock"))
+        session.require_lease = True
+        ctx = Mock()
+        page = Mock()
+        ctx.new_page = AsyncMock(return_value=page)
+        page.goto = AsyncMock(return_value=Mock(status=200))
+        page.close = AsyncMock()
+        observer = Mock(invalid=False, pending=False, first_failure=None)
+        observer.challenge_target = AsyncMock(return_value=None)
+
+        def receive(event: str, callback: object) -> None:
+            if event != "response" or not callable(callback):
+                return
+            response = Mock(
+                url=endpoint,
+                status=200,
+                from_service_worker=False,
+                frame=page.main_frame,
+                headers={"x-vc-bdturing-parameters": "challenge"},
+            )
+            response.request.method = "GET"
+            response.request.redirected_from = None
+            callback(response)
+
+        page.on.side_effect = receive
+        with (
+            patch("finintel.auth.douyin_session.DouyinScan", return_value=observer),
+            patch("finintel.auth.douyin_session.observe_seconds", return_value=0.05),
+            patch("finintel.auth.douyin_session.CHALLENGE_RENDER_SECONDS", 0.01),
+            patch.object(session, "_official_challenge", AsyncMock()) as challenge,
+        ):
+            if allowed:
+                assert await session._visit(ctx, url, endpoint, allow_home=True) is None
+                challenge.assert_awaited_once_with(ctx)
+            else:
+                with pytest.raises(SessionBlocked, match="MISSING"):
+                    await session._visit(ctx, url, endpoint, allow_home=True)
+                challenge.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("hanging", ["evaluate", "body"])
+def test_identity_fetch_and_body_do_not_exhaust_entire_check(hanging: str) -> None:
+    async def exercise() -> None:
+        session = DouyinSession(Mock(), Path("/tmp/fixture.sock"))
+        ctx, page = Mock(), Mock()
+        ctx.new_page = AsyncMock(return_value=page)
+        page.goto = AsyncMock(return_value=Mock(status=200))
+        page.close = AsyncMock()
+        observer = Mock(invalid=False, pending=False, first_failure=None)
+        observer.challenge_target = AsyncMock(return_value=None)
+        wait = AsyncMock(side_effect=asyncio.Event().wait)
+        page.evaluate = AsyncMock(side_effect=lambda _: None)
+
+        async def hang(_script: str) -> None:
+            await wait()
+
+        if hanging == "evaluate":
+            page.evaluate = AsyncMock(side_effect=hang)
+        else:
+
+            def receive(event: str, callback: object) -> None:
+                if event != "response" or not callable(callback):
+                    return
+                response = Mock(
+                    url=SELF,
+                    status=200,
+                    from_service_worker=False,
+                    frame=page.main_frame,
+                    headers={"content-type": "application/json"},
+                )
+                response.request.method = "GET"
+                response.request.redirected_from = None
+                response.json = wait
+                callback(response)
+
+            page.on.side_effect = receive
+
+        with (
+            patch("finintel.auth.douyin_session.DouyinScan", return_value=observer),
+            patch("finintel.auth.douyin_session.observe_seconds", return_value=0.05),
+            patch("finintel.auth.douyin_session.IDENTITY_FETCH_SECONDS", 0.05),
+            pytest.raises(PollTemporary) as caught,
+        ):
+            await session._visit(ctx, LOGIN, SELF, allow_home=True)
+        assert caught.value.reason == "NO_RESPONSE"
+        wait.assert_awaited_once()
+        page.close.assert_awaited_once()
+
+    asyncio.run(asyncio.wait_for(exercise(), 1))

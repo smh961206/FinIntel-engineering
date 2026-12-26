@@ -6,6 +6,7 @@ import { api, isProblemError } from "../api/client";
 import {
   cancelAuth,
   getAuth,
+  isTemporaryAuthReadError,
   leaseHeader,
   recheckCredential,
   revokeAuth,
@@ -29,6 +30,10 @@ import {
 
 type ScanInfo = Pick<AuthSession, "id" | "expires_at" | "platform"> & { lease: string | undefined };
 
+// 仅重试原会话的只读请求。抖音扫码页超过 15 秒未收到心跳会由 Collector 关闭。
+const scanRetryDelays = [1000, 2000, 4000];
+const scanHeartbeatMs = 15_000;
+
 const scanFailures: Record<NonNullable<AuthSession["failure_code"]>, string> = {
   SCAN_CHALLENGE: "抖音提示需要本人验证，但未能加载可操作的验证区域，扫码已停止。",
   SCAN_FRAME: "抖音登录页出现未确认的子页面，扫码已停止。",
@@ -47,6 +52,7 @@ function ScanPanel({
   const [image, setImage] = useState<string>();
   const [seconds, setSeconds] = useState(0);
   const [scanned, setScanned] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const { id, expires_at, platform, lease } = scan;
   const { csrfToken } = useSession();
   const [manual, setManual] = useState(false);
@@ -59,10 +65,9 @@ function ScanPanel({
     [id, csrfToken, lease, finish],
   );
   useEffect(() => {
-    if (!manual) return;
     const tick = window.setInterval(
       () => setSeconds(Math.max(0, Math.ceil((Date.parse(expires_at) - Date.now()) / 1000))),
-      250,
+      manual ? 250 : 1000,
     );
     return () => window.clearInterval(tick);
   }, [manual, expires_at]);
@@ -75,6 +80,9 @@ function ScanPanel({
     let url: string | undefined;
     let timer: number | undefined;
     let stale: number | undefined;
+    let failures = 0;
+    const expires = Date.parse(expires_at);
+    let heartbeat = lease ? Date.now() + scanHeartbeatMs : Infinity;
     function clearImage() {
       window.clearTimeout(stale);
       if (url) URL.revokeObjectURL(url);
@@ -82,15 +90,21 @@ function ScanPanel({
       setImage(undefined);
     }
     async function check() {
-      const left = Math.ceil((Date.parse(expires_at) - Date.now()) / 1000);
-      if (left <= 0) {
+      const remainingMs = expires - Date.now();
+      if (remainingMs <= 0) {
         finish("二维码已过期，请重新授权");
         return;
       }
-      setSeconds(left);
+      setSeconds(Math.ceil(remainingMs / 1000));
+      let delay = 1000;
+      let requestingQr = false;
+      const timeout = AbortSignal.timeout(Math.min(4000, remainingMs));
+      const readSignal = AbortSignal.any([signal, timeout]);
       try {
-        const current = await getAuth(id, signal, lease);
+        const current = await getAuth(id, readSignal, lease);
         if (signal.aborted) return;
+        if (current.id !== id || current.platform !== platform) return stop();
+        heartbeat = lease && current.state === "pending" ? Date.now() + scanHeartbeatMs : Infinity;
         if (current.state === "confirmed") {
           finish("授权已确认");
           return;
@@ -101,7 +115,6 @@ function ScanPanel({
         } else if (current.state !== "pending") {
           if (
             platform === "douyin" &&
-            current.platform === platform &&
             current.state === "failed" &&
             current.failure_code &&
             Object.hasOwn(scanFailures, current.failure_code)
@@ -113,15 +126,15 @@ function ScanPanel({
           return;
         } else if (current.handoff_required) {
           clearImage();
-          if (!lease || current.id !== id || current.platform !== "douyin" || platform !== "douyin")
-            return stop();
+          if (!lease || platform !== "douyin") return stop();
           setManual(true);
           return;
         } else if (!url || platform === "douyin") {
+          requestingQr = true;
           const requested = Date.now();
           const { data } = await api.GET("/auth-sessions/{session_id}/qr", {
             params: { path: { session_id: id } },
-            signal,
+            signal: readSignal,
             headers: leaseHeader(lease),
             parseAs: "blob",
             cache: "no-store",
@@ -129,23 +142,44 @@ function ScanPanel({
           if (stopped()) return;
           clearImage();
           const remaining =
-            Math.min(Date.parse(expires_at), platform === "douyin" ? requested + 2000 : Infinity) -
-            Date.now();
+            Math.min(expires, platform === "douyin" ? requested + 2000 : Infinity) - Date.now();
           if (remaining > 0 && data?.type === "image/png") {
             url = URL.createObjectURL(data);
             setImage(url);
             stale = window.setTimeout(clearImage, remaining);
           }
         }
+        failures = 0;
+        setReconnecting(false);
       } catch (error) {
         if (signal.aborted) return;
         clearImage();
-        if (!isProblemError(error) || error.status !== 404) {
-          finish("暂时无法读取授权会话，请检查连接");
+        if (isProblemError(error) && (error.unauthenticated || error.forbidden)) {
+          finish("当前页面没有操作权限，请刷新后重试。");
           return;
         }
+        if (requestingQr && isProblemError(error) && error.status === 404) {
+          // 当前未发布二维码，正常轮询，以便及时发现已扫码或本人验证。
+          failures = 0;
+          setReconnecting(false);
+        } else {
+          const temporary = isTemporaryAuthReadError(error, timeout.aborted);
+          const backoff = scanRetryDelays[failures++];
+          if (!temporary || backoff === undefined) {
+            finish("暂时无法读取授权会话，请检查连接");
+            return;
+          }
+          const retryAfter = isProblemError(error) ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
+          delay = Math.max(backoff, retryAfter);
+          if (Date.now() + delay >= heartbeat) {
+            finish("扫码连接中断，请稍后重新检查授权状态");
+            return;
+          }
+          setReconnecting(true);
+        }
       }
-      if (!stopped()) timer = window.setTimeout(() => void check(), 1000);
+      if (!stopped())
+        timer = window.setTimeout(() => void check(), Math.min(delay, expires - Date.now()));
     }
     void check();
     return () => {
@@ -189,7 +223,12 @@ function ScanPanel({
   }
   return (
     <AuthorizationScanView seconds={seconds}>
-      {scanned ? (
+      {reconnecting ? (
+        <span className="inline-flex items-center gap-2">
+          <Spinner className="text-accent" />
+          正在重新连接授权会话
+        </span>
+      ) : scanned ? (
         <span className="inline-flex items-center gap-2">
           <Spinner className="text-accent" />
           已扫码，正在复验
@@ -221,7 +260,13 @@ export function AuthorizationScanView({
   );
 }
 
-export function AuthorizationActions({ credential }: { credential: Credential }) {
+export function AuthorizationActions({
+  credential,
+  stale = false,
+}: {
+  credential: Credential;
+  stale?: boolean;
+}) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [scan, setScan] = useState<ScanInfo>();
@@ -246,6 +291,7 @@ export function AuthorizationActions({ credential }: { credential: Credential })
       setMessage(value);
       setConfirm(false);
       void client.invalidateQueries({ queryKey: queryKeys.credentials });
+      void client.invalidateQueries({ queryKey: queryKeys.liveMonitors });
     },
     [client],
   );
@@ -310,6 +356,7 @@ export function AuthorizationActions({ credential }: { credential: Credential })
       finish("操作未确认，请检查连接后重试");
     },
   });
+  if (stale && !scan) return null;
   return (
     <>
       {scan ? (
@@ -320,7 +367,7 @@ export function AuthorizationActions({ credential }: { credential: Credential })
           cancel={() => action.mutate("cancel")}
         />
       ) : null}
-      {message ? (
+      {message && !stale ? (
         <p role="status" className="mt-2 text-xs text-secondary">
           {message}
         </p>

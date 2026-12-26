@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import and_, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
@@ -44,7 +44,7 @@ from finintel.live_health import unfinished_text_task_clause
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.models import EventTopic, ResourcePayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
-from finintel.runtime.states import TaskState
+from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
 from .pilot import bind_text_pilot
@@ -56,9 +56,12 @@ from .reading_layout import (
     SourceLine,
     candidates,
     compile_selection,
+    complete_sentence_end,
     document_id,
     fixture_selection,
     input_digest,
+    needs_semantic_selection,
+    system_selection,
     target_lines,
 )
 from .real_correction import corrections_pending, remaining_corrections
@@ -179,7 +182,8 @@ def _layout_draft(
         handler=KIND,
         semantic_inputs=spec.model_dump(mode="json"),
         config_signature=spec.pilot_hash or SIGNATURE,
-        external_side_effects=pilot is not None,
+        external_side_effects=pilot is not None
+        and needs_semantic_selection(candidates(lines, window)),
     )
 
 
@@ -220,9 +224,21 @@ async def audio_drained(db: AsyncSession, live: LiveSession, completed: dict[UUI
 
 
 async def settled_layout_failure(db: AsyncSession, draft: TaskDraft) -> UUID | None:
+    """关场后仅为同一窗口、同一次运行且每一轮均已核实的失败生成系统排版。"""
     rows = (
         await db.execute(
-            select(Task.id, UsageReservation.state, UsageLedger.quality, AgentRun.state)
+            select(
+                Task.id.label("task_id"),
+                Task.control_reason,
+                Task.result_manifest["failure"]["side_effect_state"].astext.label("effect"),
+                AgentRun.id.label("run_id"),
+                AgentRun.agent_kind,
+                AgentRun.state.label("run_state"),
+                UsageReservation.id.label("reservation_id"),
+                UsageReservation.state.label("reservation_state"),
+                UsageLedger.quality,
+                UsageLedger.usage["real_supplier_spend"].as_boolean().label("real_spend"),
+            )
             .join(TaskAttempt, TaskAttempt.task_id == Task.id)
             .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
             .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
@@ -231,20 +247,44 @@ async def settled_layout_failure(db: AsyncSession, draft: TaskDraft) -> UUID | N
                 Task.kind == KIND,
                 Task.content_id == draft.content_id,
                 Task.state == "FAILED",
-                Task.control_reason == "READING_LAYOUT_INVALID",
+                Task.control_reason.in_(
+                    ("READING_LAYOUT_INVALID", "READING_LAYOUT_FAILED", "READING_PRIOR_USAGE")
+                ),
                 Task.idempotency_key == draft.idempotency_key(),
                 UsageReservation.state != "released",
             )
         )
     ).all()
-    if (
-        len(rows) == 1
-        and rows[0][1] == "settled"
-        and rows[0][2] in ("reported", "reconciled")
-        and rows[0][3] == "VALIDATED"
+    if len(rows) not in (1, 2) or len({row.reservation_id for row in rows}) != len(rows):
+        return None
+    # 旧任务在编译时拒绝断点，新任务在运行时校验并最多修复一次。
+    first = rows[0]
+    if first.run_state == "WAITING_BUDGET":
+        # 第一轮已结算但未通过，第二轮在预留前被拒绝。旧版恢复等待时曾将
+        # 同一笔已有回执误标为 READING_PRIOR_USAGE。只有单笔确切回执可补偿。
+        if (
+            len(rows) != 1
+            or first.quality != "reported"
+            or (first.control_reason, first.effect)
+            not in (("READING_LAYOUT_FAILED", "confirmed"), ("READING_PRIOR_USAGE", "unknown"))
+        ):
+            return None
+    elif first.control_reason == "READING_LAYOUT_FAILED":
+        if first.run_state != "FAILED" or first.effect != "confirmed":
+            return None
+    elif first.control_reason != "READING_LAYOUT_INVALID" or first.run_state != "VALIDATED":
+        return None
+    if any(
+        row.run_id != first.run_id
+        or row.agent_kind != PROMPT
+        or row.reservation_state != "settled"
+        or row.quality not in ("reported", "reconciled")
+        or row.real_spend is not True
+        for row in rows
     ):
-        return rows[0][0]
-    return None
+        return None
+    task_id: UUID = first.task_id
+    return task_id
 
 
 async def scan_reading_layouts(
@@ -281,6 +321,7 @@ async def scan_reading_layouts(
         rows = (await db.execute(query)).all()
         keys = {(part, seq // WINDOW_SIZE) for _, part, seq in rows[:24]}
         ready: list[TaskDraft] = []
+        prompts = None
         for part, window in keys:
             lines = await read_window(db, content_id, part, window)
             targets = target_lines(lines, window)
@@ -304,39 +345,52 @@ async def scan_reading_layouts(
                 )
             ):
                 continue
-            pending = await db.scalar(
+            # 冻结刚核对过的窗口，避免二次读取混入尚未校对的新邻文。
+            if prompts is None:
+                prompts = await prompt_versions(db)
+            draft = _layout_draft(content_id, part, window, lines, prompts, None, pilot)
+            blocked = await db.scalar(
                 select(Task.id)
                 .where(
                     Task.kind == KIND,
                     Task.content_id == content_id,
-                    Task.input_manifest["scope_key"].astext
-                    == str(document_id(content_id, part, window)),
-                    Task.input_manifest["semantic_inputs"]["digest"].astext == input_digest(lines),
-                    Task.state.in_(
-                        (
-                            "PENDING",
-                            "QUEUED",
-                            "RUNNING",
-                            "WAITING_DEPENDENCY",
-                            "WAITING_BUDGET",
-                            "WAITING_AUTH",
-                            "RETRY_WAITING",
+                    Task.input_manifest["scope_key"].astext == draft.scope_key,
+                    Task.input_manifest["semantic_inputs"]["digest"].astext
+                    == draft.semantic_inputs["digest"],
+                    # 换版不能绕过未决费用，也不能把已结算的失败当作新授权。
+                    # 同键失败继续由关场检查决定是否可做无外呼的系统排版。
+                    or_(
+                        Task.state.not_in(TASK_TERMINAL_STATES),
+                        select(UsageReservation.id)
+                        .select_from(TaskAttempt)
+                        .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+                        .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+                        .where(
+                            TaskAttempt.task_id == Task.id,
+                            or_(
+                                UsageReservation.state.in_(("reserved", "submitted", "unknown")),
+                                and_(
+                                    literal(draft.external_side_effects),
+                                    Task.idempotency_key != draft.idempotency_key(),
+                                    Task.state.in_(("FAILED", "CANCELLED")),
+                                    Task.input_manifest["external_side_effects"].as_boolean(),
+                                    UsageReservation.state == "settled",
+                                ),
+                            ),
                         )
+                        .correlate(Task)
+                        .exists(),
                     ),
                 )
                 .limit(1)
             )
-            if pending:
+            if blocked:
                 continue
             if paired:
                 if can_schedule is None:
                     can_schedule = await remaining_corrections(db, content_id, paired) > 0
                 if await corrections_pending(db, content_id, lines, can_schedule=can_schedule):
                     continue
-            # 冻结刚核对过的窗口，避免二次读取混入尚未校对的新邻文。
-            if not ready:
-                prompts = await prompt_versions(db)
-            draft = _layout_draft(content_id, part, window, lines, prompts, None, pilot)
             if ended and (failed := await settled_layout_failure(db, draft)):
                 draft = replace(
                     draft,
@@ -353,6 +407,8 @@ def build_reading_envelope(
     lines: tuple[SourceLine, ...], options: tuple[Candidate, ...], spec: Window
 ) -> PromptEnvelope:
     texts = {line.id: line.text for line in lines}
+    # 上下文保留整段原文。只向模型发放能够通过编译校验的断点编号。
+    selectable = tuple(option for option in options if complete_sentence_end(option))
     return PromptEnvelope(
         task_code=PROMPT,
         mode=RunMode.PIPELINE,
@@ -375,9 +431,9 @@ def build_reading_envelope(
                     "before": texts[option.segment_id][max(0, option.offset - 18) : option.offset],
                     "after": texts[option.segment_id][option.offset : option.offset + 18],
                 }
-                for option in options
+                for option in selectable
             ],
-            "boundary_refs": [option.boundary_ref for option in options],
+            "boundary_refs": [option.boundary_ref for option in selectable],
         },
     )
 
@@ -550,17 +606,12 @@ class ReadingLayoutHandler:
 
         run_id = None
         provider_confirmed = False
-        if boundary_after is not None:
+        local = boundary_after is not None or (
+            not simulated and not needs_semantic_selection(options)
+        )
+        if local:
             await check()
-            annotations = compile_selection(
-                options,
-                BoundarySelection(
-                    sentence_end_refs=[
-                        c.boundary_ref for c in options if c.required or c.kind == "terminal"
-                    ],
-                    paragraph_end_refs=[c.boundary_ref for c in options if c.required],
-                ),
-            )
+            annotations = compile_selection(options, system_selection(options))
         else:
             result = await self.runtime.run(
                 request,
@@ -572,7 +623,8 @@ class ReadingLayoutHandler:
             if result.trace.reservation_ids and not result.trace.cost_unknown:
                 await context.runtime.record_side_effect_state(context.claim, "confirmed")
                 provider_confirmed = True
-            if result.kind == AgentOutcomeKind.WAITING_BUDGET:
+            # 修复轮预算不足时，已入账的首轮不能通过重新排队再调用一次。
+            if result.kind == AgentOutcomeKind.WAITING_BUDGET and not result.trace.reservation_ids:
                 return ExecutionOutcome(
                     TaskState.WAITING_BUDGET,
                     {
@@ -646,6 +698,13 @@ class ReadingLayoutHandler:
             manual = context.manifest.get("manual_live")
             if isinstance(manual, dict) and manual["base"] != (str(parent.id) if parent else None):
                 raise ValueError("排版基线已变化")
+            if (
+                boundary_after is not None
+                and parent
+                and parent.input_hash == spec.digest
+                and not parent.payload.get("simulated")
+            ):
+                raise TaskSuperseded("已有当前窗口排版，取消迟到的系统补偿")
             if parent and (
                 parent.schema_version != SCHEMA_VERSION
                 or parent.origin == "human"
@@ -660,9 +719,13 @@ class ReadingLayoutHandler:
                 and await prompt_versions(db) != spec.prompt_version_ids
             ):
                 raise ValueError("旧提示词结果不能覆盖更新的排版版本")
+            # 人工重算可与系统补偿选出相同断点，仍须保留新版本的实际来源和运行。
+            origin = "system" if local else "ai"
             if (
                 parent
                 and parent.input_hash == spec.digest
+                and parent.origin == origin
+                and parent.payload.get("boundary_after") == boundary_after
                 and parent.payload.get("annotations") == annotations
                 and parent.payload.get("simulated") == simulated
                 and parent.payload.get("prompt_version_ids")
@@ -673,7 +736,7 @@ class ReadingLayoutHandler:
                 document_id=doc.id,
                 revision=parent.revision + 1 if parent else 1,
                 parent_version_id=parent.id if parent else None,
-                origin="system" if boundary_after else "ai",
+                origin=origin,
                 input_hash=spec.digest,
                 schema_version=SCHEMA_VERSION,
                 payload={
@@ -705,6 +768,13 @@ class ReadingLayoutHandler:
 
         return ExecutionOutcome(
             TaskState.SUCCESS,
-            {"side_effect_state": "confirmed" if provider_confirmed else "none"},
+            {
+                "side_effect_state": "confirmed" if provider_confirmed else "none",
+                **(
+                    {"reading_mode": "settled_fallback" if boundary_after else "deterministic"}
+                    if local
+                    else {}
+                ),
+            },
             publish=publish,
         )

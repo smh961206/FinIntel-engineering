@@ -8,6 +8,7 @@ import { RowSkeletons } from "./Loading";
 import { Fragment } from "react";
 
 import {
+  isTemporaryAuthReadError,
   listCredentials,
   listFakeCredentials,
   updateFakeCredential,
@@ -107,6 +108,22 @@ const stateMeta: Record<
   },
 };
 
+function credentialLabel(credential: Credential) {
+  if (credential.state !== "unknown") return stateMeta[credential.state].label;
+  if (credential.check_phase === "checking") return "复核中";
+  if (credential.check_phase !== "retry_wait") return stateMeta.unknown.label;
+  switch (credential.check_reason) {
+    case "LIMITED":
+      return "已限频";
+    case "PERMISSION_DENIED":
+      return "权限受限";
+    case "VERIFY":
+      return "待验证";
+    default:
+      return "待复核";
+  }
+}
+
 const previewStates: readonly CredentialState[] = [
   "valid",
   "expired",
@@ -138,12 +155,12 @@ function credentialSummary({
     return "平台授权检查中";
   }
   if (failed) {
-    return "平台授权状态不可用";
+    return "平台授权状态读取失败";
   }
   return `平台授权：${platformOrder
     .map((platform) => {
       const credential = credentials.find((item) => item.platform === platform);
-      return `${platformNames[platform]}${credential === undefined ? "状态未知" : stateMeta[credential.state].label}`;
+      return `${platformNames[platform]}${credential === undefined ? "状态未知" : credentialLabel(credential)}`;
     })
     .join("，")}`;
 }
@@ -253,20 +270,28 @@ export function PlatformAuthStatus({
     },
   });
 
-  const credentials =
-    serviceReady && !credentialsQuery.isError ? (credentialsQuery.data?.items ?? []) : [];
   const loading = serviceReady && credentialsQuery.isPending;
   const failed = serviceReady && credentialsQuery.isError;
+  // 本地状态轮询短暂中断时，保持独立扫码会话挂载。不能用旧授权结果发起新操作。
+  const stale =
+    failed &&
+    !fakeMode &&
+    credentialsQuery.isRefetchError &&
+    isTemporaryAuthReadError(credentialsQuery.error);
+  const credentials =
+    serviceReady && (!failed || stale) ? (credentialsQuery.data?.items ?? []) : [];
   const needsAttention =
     serviceReady && (failed || credentials.some((credential) => credential.state !== "valid"));
-  const attentionCount = credentials.filter((credential) => credential.state !== "valid").length;
+  const attentionCount = failed
+    ? 0
+    : credentials.filter((credential) => credential.state !== "valid").length;
   const summary = credentialSummary({
     serviceReady,
     loading,
     failed,
     credentials,
   });
-  const triggerText = !serviceReady ? "等待服务" : loading ? "检查中" : failed ? "状态未知" : null;
+  const triggerText = !serviceReady ? "等待服务" : loading ? "检查中" : failed ? "读取失败" : null;
 
   function credentialFor(platform: CredentialPlatform): Credential | undefined {
     return credentials.find((item) => item.platform === platform);
@@ -296,14 +321,13 @@ export function PlatformAuthStatus({
           />
         )}
 
-        {serviceReady && credentials.length > 0 ? (
+        {serviceReady && !failed && credentials.length > 0 ? (
           <span className="hidden items-center gap-3 sm:flex">
             {platformOrder.map((platform, index) => {
               const credential = credentialFor(platform);
               if (credential === undefined) {
                 return null;
               }
-              const meta = stateMeta[credential.state];
               return (
                 <Fragment key={platform}>
                   {index > 0 ? <span aria-hidden="true" className="h-3.5 w-px bg-border" /> : null}
@@ -318,7 +342,7 @@ export function PlatformAuthStatus({
                           : "bg-warning/10 text-warning",
                       )}
                     >
-                      {meta.label}
+                      {credentialLabel(credential)}
                     </span>
                   </span>
                 </Fragment>
@@ -390,6 +414,7 @@ export function PlatformAuthStatus({
                 <ReadFailure
                   name="平台授权状态"
                   message="平台授权状态读取失败。"
+                  stale={stale}
                   retrying={credentialsQuery.isFetching}
                   retry={() => void credentialsQuery.refetch()}
                 />
@@ -405,13 +430,13 @@ export function PlatformAuthStatus({
               ) : null}
 
               <div className="space-y-4">
-                {serviceReady && credentialsQuery.isSuccess
+                {serviceReady && (credentialsQuery.isSuccess || stale)
                   ? orderedPlatforms.map((platform) => {
                       const credential = credentialFor(platform);
                       if (credential === undefined) {
                         return null;
                       }
-                      const meta = stateMeta[credential.state];
+                      const meta = stateMeta[stale ? "unknown" : credential.state];
                       const platformName = platformNames[platform];
                       const showQr = shouldShowScan(credential.state);
                       const platformBusy =
@@ -428,7 +453,7 @@ export function PlatformAuthStatus({
                               <div className="min-w-0">
                                 <h3 className="font-semibold text-ink">{platformName}</h3>
                                 <p className="break-words text-xs text-muted">
-                                  {accountLabel(credential, fakeMode)}
+                                  {stale ? "等待刷新授权状态" : accountLabel(credential, fakeMode)}
                                 </p>
                               </div>
                             </div>
@@ -442,11 +467,11 @@ export function PlatformAuthStatus({
                                 aria-hidden="true"
                                 className={cn("size-1.5 rounded-full", meta.dot)}
                               />
-                              {meta.label}
+                              {stale ? "待更新" : credentialLabel(credential)}
                             </span>
                           </div>
 
-                          {credential.check_phase === "checking" ? (
+                          {stale ? null : credential.check_phase === "checking" ? (
                             <div
                               role="status"
                               className="mt-4 rounded-[6px] border border-border bg-surface-muted/60 px-3 py-2 text-xs text-secondary"
@@ -459,45 +484,48 @@ export function PlatformAuthStatus({
                             </div>
                           ) : null}
 
-                          <dl className="mt-4 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
-                            <dt className="text-muted">最近检查</dt>
-                            <dd className="text-right text-secondary">
-                              {credential.checked_at === null
-                                ? "尚未检查"
-                                : formatBeijingTime(credential.checked_at)}
-                            </dd>
-                            {credential.check_phase === "retry_wait" && credential.next_check_at ? (
-                              <>
-                                <dt className="text-muted">检查结果</dt>
-                                <dd className="text-right text-secondary">
-                                  {credential.check_reason
-                                    ? checkReasons[credential.check_reason]
-                                    : "待确认"}
-                                </dd>
-                                <dt className="text-muted">下次检查</dt>
-                                <dd className="text-right text-secondary">
-                                  {formatBeijingTime(credential.next_check_at)}
-                                </dd>
-                              </>
-                            ) : null}
-                            <dt className="text-muted">本地复用</dt>
-                            <dd className="text-right text-secondary">
-                              {credential.reusable ? "可复用本地授权" : "不可复用"}
-                            </dd>
-                            <dt className="text-muted">后续动作</dt>
-                            <dd className="text-right text-secondary">{meta.detail}</dd>
-                            {credential.error_code !== null ? (
-                              <>
-                                <dt className="text-muted">安全错误码</dt>
-                                <dd className="text-right font-mono text-[11px] text-secondary">
-                                  {credential.error_code}
-                                </dd>
-                              </>
-                            ) : null}
-                          </dl>
+                          {!stale && (
+                            <dl className="mt-4 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+                              <dt className="text-muted">最近检查</dt>
+                              <dd className="text-right text-secondary">
+                                {credential.checked_at === null
+                                  ? "尚未检查"
+                                  : formatBeijingTime(credential.checked_at)}
+                              </dd>
+                              {credential.check_phase === "retry_wait" &&
+                              credential.next_check_at ? (
+                                <>
+                                  <dt className="text-muted">检查结果</dt>
+                                  <dd className="text-right text-secondary">
+                                    {credential.check_reason
+                                      ? checkReasons[credential.check_reason]
+                                      : "待确认"}
+                                  </dd>
+                                  <dt className="text-muted">下次检查</dt>
+                                  <dd className="text-right text-secondary">
+                                    {formatBeijingTime(credential.next_check_at)}
+                                  </dd>
+                                </>
+                              ) : null}
+                              <dt className="text-muted">本地复用</dt>
+                              <dd className="text-right text-secondary">
+                                {credential.reusable ? "可复用本地授权" : "不可复用"}
+                              </dd>
+                              <dt className="text-muted">后续动作</dt>
+                              <dd className="text-right text-secondary">{meta.detail}</dd>
+                              {credential.error_code !== null ? (
+                                <>
+                                  <dt className="text-muted">安全错误码</dt>
+                                  <dd className="text-right font-mono text-[11px] text-secondary">
+                                    {credential.error_code}
+                                  </dd>
+                                </>
+                              ) : null}
+                            </dl>
+                          )}
 
                           {!fakeMode && open ? (
-                            <AuthorizationActions credential={credential} />
+                            <AuthorizationActions credential={credential} stale={stale} />
                           ) : null}
                           {fakeMode && showQr ? (
                             <div className="mt-4 rounded-[8px] border border-border bg-surface-muted/60 p-4 text-center">
@@ -530,7 +558,7 @@ export function PlatformAuthStatus({
                             </div>
                           ) : null}
 
-                          {credential.state === "unknown" ? (
+                          {!stale && credential.state === "unknown" ? (
                             <div className="mt-4 rounded-[6px] border border-warning/20 bg-warning/5 px-3 py-2 text-xs leading-5 text-secondary">
                               已保留上次已知凭证，系统会自动复核连接。核验有效后自动恢复因登录异常暂停的直播监控。
                             </div>

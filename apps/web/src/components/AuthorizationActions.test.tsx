@@ -118,6 +118,112 @@ it("抖音二维码轮换时释放旧图，撤图后不保留最后一帧", asyn
   }
 }, 10000);
 
+const scanSessionId = "00000000-0000-4000-8000-000000000724";
+
+async function openDouyinScan(
+  read: (n: number) => Response,
+  qr: (n: number) => Response = () => new HttpResponse(null, { status: 404 }),
+) {
+  const user = userEvent.setup();
+  const activity = { starts: 0, reads: 0, images: 0, leases: new Set<string | null>() };
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth,capture:off,paid:off,remote:off" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
+    http.post("*/api/v1/auth-sessions", ({ request }) => {
+      activity.starts++;
+      activity.leases.add(request.headers.get("X-Handoff-Lease"));
+      return scanState("pending");
+    }),
+    http.get(`*/api/v1/auth-sessions/${scanSessionId}`, ({ request }) => {
+      activity.leases.add(request.headers.get("X-Handoff-Lease"));
+      return read(++activity.reads);
+    }),
+    http.get("*/api/v1/auth-sessions/:id/qr", ({ request }) => {
+      activity.leases.add(request.headers.get("X-Handoff-Lease"));
+      return qr(++activity.images);
+    }),
+  );
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "平台授权：B站已授权，抖音已过期" }));
+  await user.click(await screen.findByRole("button", { name: "扫码授权" }));
+  return activity;
+}
+
+function scanState(state: "pending" | "scanned" | "confirmed") {
+  return HttpResponse.json({
+    id: scanSessionId,
+    platform: "douyin",
+    state,
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+    qr_url: null,
+  });
+}
+
+it("已扫码后会话读取短暂失败，继续原会话直至确认", async () => {
+  const activity = await openDouyinScan((n) =>
+    n === 2
+      ? new HttpResponse(null, { status: 503 })
+      : scanState(n === 1 ? "scanned" : "confirmed"),
+  );
+  expect(await screen.findByText("已扫码，正在复验")).toBeVisible();
+  expect(await screen.findByText("正在重新连接授权会话", {}, { timeout: 2000 })).toBeVisible();
+  expect(await screen.findByText("授权已确认", {}, { timeout: 2000 })).toBeVisible();
+  expect(activity).toMatchObject({ starts: 1, reads: 3, images: 0 });
+  expect([...activity.leases]).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)]);
+});
+
+it("取图网络中断立即撤图，恢复后只显示新图", async () => {
+  const release = vi.fn();
+  class TestURL extends URL {
+    static override createObjectURL = vi
+      .fn()
+      .mockReturnValueOnce("blob:old")
+      .mockReturnValue("blob:new");
+    static override revokeObjectURL = release;
+  }
+  vi.stubGlobal("URL", TestURL);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const activity = await openDouyinScan(
+    (n) => scanState(n > 3 ? "confirmed" : "pending"),
+    (n) =>
+      n === 2
+        ? HttpResponse.error()
+        : new HttpResponse(new Uint8Array([n]), {
+            headers: { "Content-Type": "image/png" },
+          }),
+  );
+  const label = "平台授权二维码";
+  expect(await screen.findByAltText(label)).toHaveAttribute("src", "blob:old");
+  expect(await screen.findByText("正在重新连接授权会话", {}, { timeout: 2000 })).toBeVisible();
+  expect(screen.queryByAltText(label)).toBeNull();
+  expect(release).toHaveBeenCalledWith("blob:old");
+  expect(await screen.findByAltText(label, {}, { timeout: 2000 })).toHaveAttribute(
+    "src",
+    "blob:new",
+  );
+  expect(await screen.findByText("授权已确认", {}, { timeout: 2000 })).toBeVisible();
+  expect(activity).toMatchObject({ starts: 1, reads: 4, images: 3 });
+  expect(activity.leases.size).toBe(1);
+}, 8000);
+
+it.each([403, 429])("扫码读取被拒绝或冷却超过页面心跳时停止轮询 %i", async (status) => {
+  const activity = await openDouyinScan(
+    () => new HttpResponse(null, { status, headers: { "Retry-After": "60" } }),
+  );
+  expect(
+    await screen.findByText(status === 403 ? /当前页面没有操作权限/ : /扫码连接中断/),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "取消扫码" })).toBeNull();
+  expect(activity).toMatchObject({ starts: 1, reads: 1, images: 0 });
+});
+
 it.each([
   ["SCAN_CHALLENGE", "抖音提示需要本人验证，但未能加载可操作的验证区域，扫码已停止。"],
   ["SCAN_FRAME", "抖音登录页出现未确认的子页面，扫码已停止。"],
@@ -343,7 +449,7 @@ it("两平台未知状态显示复核计划，手动检查仅调用复核接口"
     }),
   );
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: /平台授权：B站.*抖音/ }));
+  await user.click(await screen.findByRole("button", { name: "平台授权：B站待复核，抖音待复核" }));
   expect(screen.getAllByText("未取得预期响应")).toHaveLength(2);
   expect(screen.getAllByText("下次检查")).toHaveLength(2);
   for (const button of screen.getAllByRole("button", { name: "重新检查连接" })) {
@@ -353,3 +459,73 @@ it("两平台未知状态显示复核计划，手动检查仅调用复核接口"
   expect(checked).toEqual(["bilibili", "douyin"]);
   expect(scan).not.toHaveBeenCalled();
 });
+
+it.each([408, 503])(
+  "双平台状态刷新返回 %i 时保留扫码，恢复后同步直播监控",
+  async (status) => {
+    const user = userEvent.setup();
+    const session = {
+      id: "00000000-0000-4000-8000-000000000723",
+      platform: "douyin",
+      state: "scanned",
+      expires_at: new Date(Date.now() + 60000).toISOString(),
+      qr_url: null,
+    };
+    const cancel = vi.fn();
+    const monitors = vi.fn();
+    let disrupted = false;
+    server.use(
+      http.get("*/api/v1/health", () =>
+        HttpResponse.json({
+          ...healthFixture,
+          components: [{ name: "runtime", status: "mode:auth,capture:off,paid:off,remote:off" }],
+        }),
+      ),
+      http.get("*/api/v1/live-monitors", () => {
+        monitors();
+        return HttpResponse.json({ items: [] });
+      }),
+      http.get("*/api/v1/credentials", () =>
+        disrupted ? HttpResponse.json({}, { status }) : HttpResponse.json(credentialPageFixture),
+      ),
+      http.post("*/api/v1/auth-sessions", () => HttpResponse.json(session)),
+      http.get("*/api/v1/auth-sessions/" + session.id, () => HttpResponse.json(session)),
+      http.post("*/api/v1/auth-sessions/:id/cancel", () => {
+        cancel();
+        return HttpResponse.json({ ok: true });
+      }),
+      http.post("*/api/v1/credentials/bilibili/recheck", () => {
+        disrupted = true;
+        return HttpResponse.json(credentialPageFixture.items[0]);
+      }),
+    );
+    window.history.replaceState({}, "", "/live");
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "平台授权：B站已授权，抖音已过期" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "扫码授权" }));
+    expect(await screen.findByText("已扫码，正在复验")).toBeVisible();
+    await waitFor(() => expect(monitors).toHaveBeenCalled());
+    monitors.mockClear();
+    await user.click(screen.getByRole("button", { name: "检查连接" }));
+    await waitFor(() => expect(monitors).toHaveBeenCalled());
+    const retry = await screen.findByRole(
+      "button",
+      { name: "重试平台授权状态" },
+      { timeout: 5500 },
+    );
+    expect(screen.getByText("已扫码，正在复验")).toBeVisible();
+    expect(screen.queryByText("已授权")).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新授权" })).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
+    disrupted = false;
+    await user.click(retry);
+    expect(await screen.findByRole("button", { name: "检查连接" })).toBeVisible();
+    expect(screen.getByText("已扫码，正在复验")).toBeVisible();
+    expect(cancel).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "取消扫码" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+  },
+  10000,
+);

@@ -31,10 +31,12 @@ from finintel.auth.egress import (
     resource_url,
 )
 from finintel.auth.egress import allowed as allowed
-from finintel.auth.gateway import Request, exchange, permitted
+from finintel.auth.gateway import DIRECT_STATUS_HEADER, Request, exchange, permitted
 from finintel.auth.handoff import ManualSession, Rejected
 from finintel.auth.live_endpoints import (
+    BILI_IDENTITY_ENDPOINT,
     BILI_LIVE,
+    BILI_STATUS_ENDPOINTS,
     REFERER,
     REFLOW_ENDPOINT,
     ROOM_ENDPOINT,
@@ -49,6 +51,7 @@ from finintel.auth.poll_errors import (
     VerificationStopped,
     temporary_http_error,
 )
+from finintel.auth.read_timeouts import BILIBILI_READ_TIMEOUT
 from finintel.auth.scan_network import browser_proxy
 from finintel.auth.scan_sessions import ScanOutput, ScanSessions
 from finintel.auth.verification_followup import (
@@ -133,6 +136,15 @@ async def document(response: Response | None) -> Document:
     if response is None or response.status != 200 or response.request.redirected_from:
         raise OSError("首方响应不可用")
     return obj(await response.json())
+
+
+def _check_bilibili_access(status: int, retry_after: str | None) -> None:
+    if status == 401:
+        raise Unauthorized
+    if status == 403:
+        raise SessionBlocked("PERMISSION_DENIED", platform="bilibili")
+    if status in (412, 429):
+        raise Limited(retry_after)
 
 
 class OfflineRoute:
@@ -289,6 +301,22 @@ async def controlled(
             ),
             path,
         )
+        if DIRECT_STATUS_HEADER in reply:
+            status = reply[DIRECT_STATUS_HEADER]
+            if (
+                platform != "bilibili"
+                or request.url.partition("?")[0] not in BILI_STATUS_ENDPOINTS
+                or status not in ("401", "403", "412", "429")
+            ):
+                raise OSError("未识别的读取状态")
+            # 只还原受控出口确认的 HTTP 状态，不把私有通道字段交给页面。
+            cooldown = reply.get("retry-after", "")
+            await route.fulfill(
+                status=int(status),
+                headers={"retry-after": cooldown} if cooldown.isdigit() else {},
+                json={},
+            )
+            return
         if submit and manual:
             result = verification_result(body)
             if result == "code_201_success" and manual.checking:
@@ -429,7 +457,10 @@ class BrowserAdapter:
             try:
                 await ctx.route("**/*", guard)
                 await ctx.route_web_socket("**/*", lambda socket: socket.close())
-                ctx.set_default_timeout(8000)
+                # 扫码首页、资料和身份/房间导航都经过同一受控出口。
+                ctx.set_default_timeout(
+                    BILIBILI_READ_TIMEOUT * 1000 if platform == "bilibili" else 8000
+                )
                 yield ctx
             finally:
                 await ctx.close()
@@ -504,12 +535,21 @@ class BrowserAdapter:
                 ) as result:
                     await page.goto(url, wait_until="domcontentloaded")
                 response = await result.value
+            elif platform == "bilibili":
+                # 身份及房间只读接口经受控出口返回，页面不能先于出口放弃响应。
+                try:
+                    response = await page.goto(url, wait_until="domcontentloaded")
+                except PlaywrightTimeoutError:
+                    raise PollTemporary("NAV_TIMEOUT") from None
             else:
                 response = await page.goto(url, wait_until="domcontentloaded")
             if not allowed(platform, page.url):
                 raise OSError("页面来源不符")
-            if response and response.status == 401 and not response.request.redirected_from:
-                raise Unauthorized
+            if response and not response.request.redirected_from:
+                if platform == "bilibili" and url.partition("?")[0] in BILI_STATUS_ENDPOINTS:
+                    _check_bilibili_access(response.status, response.headers.get("retry-after"))
+                elif response.status == 401:
+                    raise Unauthorized
             if endpoint and isinstance(self.intercept, Path):
                 if response is None or response.status != 200 or response.request.redirected_from:
                     raise OSError("身份响应不可用")
@@ -539,7 +579,9 @@ class BrowserAdapter:
     async def verify(self, platform: Platform, storage_state: bytes) -> Verdict | VerifiedNickname:
         try:
             if platform == "bilibili":
-                data = await self._get(platform, storage_state, BILI + "/x/web-interface/nav")
+                data = await self._get(platform, storage_state, BILI_IDENTITY_ENDPOINT)
+                if data.get("code") in (-412, -509):
+                    raise Limited()
             else:
                 data = await self._get(
                     platform, storage_state, DY + "/", DY + "/aweme/v1/web/user/profile/self/"
@@ -565,6 +607,8 @@ class BrowserAdapter:
         except SessionBlocked as exc:
             if str(exc) == "EXPIRED" and exc.platform == platform:
                 return Verdict.EXPIRED
+            if str(exc) == "PERMISSION_DENIED" and exc.platform == platform:
+                return Verdict.PERMISSION_DENIED
             raise
         except (Limited, PollTemporary, VerificationStopped):
             raise
@@ -765,19 +809,14 @@ class BrowserAdapter:
                 try:
                     response = await ctx.request.get(
                         url,
-                        timeout=12000,
+                        timeout=BILIBILI_READ_TIMEOUT * 1000,
                         max_redirects=0,
                         headers={
                             "Referer": "https://live.bilibili.com/" + room_id,
                             "Origin": "https://live.bilibili.com",
                         },
                     )
-                    if response.status == 401:
-                        raise Unauthorized
-                    if response.status == 403:
-                        raise SessionBlocked("PERMISSION_DENIED", platform="bilibili")
-                    if response.status in (412, 429):
-                        raise Limited(response.headers.get("retry-after"))
+                    _check_bilibili_access(response.status, response.headers.get("retry-after"))
                     if temporary := temporary_http_error(response.status):
                         raise temporary
                     if response.status in (404, 410):

@@ -23,11 +23,14 @@ from finintel.auth.poll_errors import (
     VerificationStopped,
     verification_detail,
 )
+from finintel.auth.read_timeouts import read_timeout
 from finintel.db.session import Database
 from finintel.secret_store.crypto import CredentialDecryptionError
 
 RECORDING_GRACE_SECONDS = 120
 DOUYIN_IDENTITY_TIMEOUT = 140
+BILIBILI_IDENTITY_TIMEOUT = 20
+BILIBILI_IDENTITY_ATTEMPTS = 2
 
 # 排队和人工操作可能跨过授权变更。只传播复核函数，不传播明文凭据。
 douyin_guard: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
@@ -62,11 +65,13 @@ class SessionBlocked(RuntimeError):
         platform: Platform | None = None,
         diagnostic: str | None = None,
         retry_after: float | None = None,
+        identity: bool = False,
     ):
         super().__init__(code)
         self.platform = platform
         self.diagnostic = diagnostic
         self.retry_after = retry_after
+        self.identity = identity
 
     @property
     def requires_scan(self) -> bool:
@@ -160,6 +165,9 @@ class PlatformSessions:
     def live_transport_enabled(self, platform: Platform) -> bool:
         return self._douyin_direct if platform == "douyin" else self._bilibili_direct
 
+    def remaining(self, lease: SessionLease) -> float:
+        return max(0, lease.deadline - self._clock())
+
     def _recording_grace(
         self, platform: Platform, prior: SessionLease | None, now: float
     ) -> SessionLease | None:
@@ -196,16 +204,25 @@ class PlatformSessions:
     ) -> tuple[Verdict, VerifiedNickname | None]:
         # 抖音在会话内部复用两次只读预算；B 站是直接导航官方身份接口，在一次复核内同样
         # 最多再试一次。明确的失效、限频和本人验证分支不会进入这里重试。
-        attempts = 2 if platform == "bilibili" else 1
+        attempts = BILIBILI_IDENTITY_ATTEMPTS if platform == "bilibili" else 1
+        timeout = DOUYIN_IDENTITY_TIMEOUT if platform == "douyin" else BILIBILI_IDENTITY_TIMEOUT
         logger = logging.getLogger(__name__)
         for attempt in range(attempts):
             retry = attempt + 1 < attempts
             try:
-                async with asyncio.timeout(DOUYIN_IDENTITY_TIMEOUT if platform == "douyin" else 20):
+                async with read_timeout(timeout):
                     result = await self._adapter.verify(platform, state)
             except Unauthorized:
                 return Verdict.EXPIRED, None
-            except (Limited, PollTemporary, VerificationStopped):
+            except (Limited, PollTemporary, VerificationStopped) as exc:
+                if retry and isinstance(exc, PollTemporary):
+                    logger.warning(
+                        "identity_retry platform=%s attempt=%d reason=%s",
+                        platform,
+                        attempt + 1,
+                        exc.reason.lower(),
+                    )
+                    continue
                 if preserve_poll_failures:
                     raise
                 return Verdict.UNKNOWN, None
@@ -323,7 +340,10 @@ class PlatformSessions:
         if retry.code in ("VERIFY", "PERMISSION_DENIED") or (
             retry.code == "LIMITED" and remaining > 0
         ):
-            return SessionBlocked(retry.code, platform=record.platform, retry_after=remaining)
+            # 直连租约签发后也可能遇到后台身份复核的阻断。保留来源，区别于房间拒绝。
+            return SessionBlocked(
+                retry.code, platform=record.platform, retry_after=remaining, identity=True
+            )
         return None
 
     def invalidate(self, lease: SessionLease, *, credential_invalid: bool = False) -> None:
@@ -362,6 +382,9 @@ class PlatformSessions:
         min_remaining: float = 0,
         manual_retry: bool = False,
     ) -> SessionLease:
+        # 手动操作只可提前结束点击时已经存在的冷却。若等待锁期间另一轮
+        # 完成了读取、复核或落库，则不能消费它新产生的冷却再访问一次平台。
+        clicked_retry = self._retries.get(platform) if manual_retry else None
         async with self._locks[platform]:
             record = await self.store.active(platform)
             cached = self._leases.get(platform)
@@ -388,13 +411,14 @@ class PlatformSessions:
                 remaining = retry.deadline - self._clock()
                 # 自动调度、监控和有效期刷新继续共享失败冷却。只有用户主动重检
                 # 可以提前结束一般未知或等待本人验证的冷却；限频与权限拒绝不能绕过。
-                manual_bypass = manual_retry and retry.code in {"UNKNOWN", "VERIFY"}
+                manual_bypass = retry is clicked_retry and retry.code in {"UNKNOWN", "VERIFY"}
                 if remaining > 0 and not manual_bypass:
                     raise SessionBlocked(
                         retry.code,
                         platform=platform,
                         diagnostic=retry.diagnostic,
                         retry_after=remaining,
+                        identity=True,
                     )
             else:
                 self._retries.pop(platform, None)
@@ -423,7 +447,7 @@ class PlatformSessions:
                         platform,
                         verification_detail(exc),
                     )
-                    error = SessionBlocked("VERIFY", platform=platform)
+                    error = SessionBlocked("VERIFY", platform=platform, identity=True)
                 else:
                     error = SessionBlocked("UNKNOWN", platform=platform, diagnostic=exc.reason)
                 self._retry(record, error)
@@ -439,7 +463,7 @@ class PlatformSessions:
             ):
                 raise SessionBlocked("STALE", platform=platform)
             if verdict is not Verdict.VALID:
-                error = SessionBlocked(verdict.value, platform=platform)
+                error = SessionBlocked(verdict.value, platform=platform, identity=True)
                 if verdict is not Verdict.EXPIRED:
                     self._retry(record, error)
                 raise error

@@ -21,7 +21,14 @@ from finintel.auth.avatars import Avatars
 from finintel.auth.handoff import Binding, BusinessVerification, HandoffFrame, Pointer, Rejected
 from finintel.auth.nickname import MASK
 from finintel.auth.platform_credentials import Platform, PlatformCredentialStore
-from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
+from finintel.auth.platform_sessions import (
+    BILIBILI_IDENTITY_ATTEMPTS,
+    BILIBILI_IDENTITY_TIMEOUT,
+    DOUYIN_IDENTITY_TIMEOUT,
+    PlatformSessions,
+    SessionBlocked,
+    SessionLease,
+)
 from finintel.auth.scan_failure import ScanFailure
 from finintel.auth.scan_sessions import ScanSessions
 from finintel.collection.accounts import AccountStore
@@ -518,10 +525,14 @@ class CollectorAuth:
 
 
 def command_timeout(cmd: Command | Bind | Refresh | Avatar) -> int:
-    if isinstance(cmd, (Bind, Refresh, Avatar)) or (
-        cmd.action in ("start", "recheck") and cmd.platform == "douyin"
-    ):
+    if isinstance(cmd, (Bind, Refresh, Avatar)):
         return 150
+    if cmd.action in ("start", "recheck"):
+        # 允许一次完整身份复核（含已有重试）及本地状态和幂等回执提交。
+        if cmd.platform == "douyin":
+            return DOUYIN_IDENTITY_TIMEOUT + 10
+        if cmd.platform == "bilibili":
+            return BILIBILI_IDENTITY_ATTEMPTS * BILIBILI_IDENTITY_TIMEOUT + 10
     return 25
 
 

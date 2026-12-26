@@ -503,6 +503,7 @@ def test_bilibili_optional_title_lookup_never_delays_first_capture() -> None:
         side_effect=[
             Mock(one_or_none=Mock(return_value=None)),
             Mock(one_or_none=Mock(return_value=(None, uuid4()))),
+            Mock(one_or_none=Mock(return_value=(None, uuid4()))),
         ]
     )
     context = Mock()
@@ -519,6 +520,13 @@ def test_bilibili_optional_title_lookup_never_delays_first_capture() -> None:
     assert first.title is None
     assert first.source is payload
     assert first.source_kind == "bili_play_info"
+    reader.bilibili_room.assert_not_awaited()
+
+    # 缩短整轮剩余时限模拟慢探测。剩余不足时延后标题，不损失有效的 LIVE。
+    with patch("finintel.collection.live_poll.REGULAR_POLL_TIMEOUT", 5):
+        slow = asyncio.run(poller.observe(account, lease))
+    assert slow.status == "LIVE"
+    assert slow.source is payload
     reader.bilibili_room.assert_not_awaited()
 
     # 场次已存在且媒体正在写入后，下一轮再补取可选标题，不影响同场录制。
@@ -2259,6 +2267,7 @@ def test_poll_temporary_failure_keeps_unknown_and_passes_fixed_diagnostic(
         poller = LivePoll(Mock(), Mock(), Mock(), platform)
         sessions = Mock()
         sessions.acquire = AsyncMock()
+        sessions.remaining.return_value = 60
         poller.sessions = sessions
         account = Mock(spec=PlatformAccount)
         account.id = uuid4()

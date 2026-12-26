@@ -128,6 +128,19 @@ class BoundarySelection(BaseModel):
     paragraph_end_refs: list[str]
 
 
+def needs_semantic_selection(options: tuple[Candidate, ...]) -> bool:
+    """没有可选句末时，只有一种合法结果（包括跨窗续句的空断点）。"""
+    return any(complete_sentence_end(option) and not option.required for option in options)
+
+
+def system_selection(options: tuple[Candidate, ...]) -> BoundarySelection:
+    """系统排版只保留原稿句末和必选中断，不推断语义段落。"""
+    return BoundarySelection(
+        sentence_end_refs=[c.boundary_ref for c in options if complete_sentence_end(c)],
+        paragraph_end_refs=[c.boundary_ref for c in options if c.required],
+    )
+
+
 def compile_selection(
     options: tuple[Candidate, ...],
     selection: BoundarySelection,

@@ -3,18 +3,31 @@
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.resources import canonical_sha256
 from finintel.db.models import AgentRun, Task, TaskAttempt, UsageLedger, UsageReservation
-from finintel.runtime.service import TaskDraft
+from finintel.runtime.service import TaskDraft, TaskRuntime
 
 from .coverage import Coverage, Line
 from .hierarchy import SummaryNode, next_transcript_node, node_count
 from .transcript_final import summary_payload, windows
 
 type Output = dict[str, Any]
+SUMMARY_WORKFLOW = "summary-v1"
+
+
+def _checkpoint_runs(task: Task) -> set[str]:
+    spec = task.input_manifest.get("semantic_inputs") or {}
+    if task.kind != "live.summary" or spec.get("code") != "PT-010" or not spec.get("summary_stage"):
+        return set()
+    workflow = (task.result_manifest or {}).get("workflows", {}).get(SUMMARY_WORKFLOW, {})
+    return {
+        step["run_id"]
+        for step in workflow.get("steps", {}).values()
+        if step.get("run_id") and step.get("digest") and step["digest"] == spec.get("digest")
+    }
 
 
 async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str], set[str]]:
@@ -38,18 +51,49 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
     waiting_unknown = {
         t.id: t.idempotency_key
         for t in tasks
-        if t.state == "RETRY_WAITING" and t.control_reason == "unknown_external_side_effect"
+        if (t.state == "RETRY_WAITING" and t.control_reason == "unknown_external_side_effect")
+        or (
+            t.state == "FAILED"
+            and t.control_reason == "UNKNOWN_EXTERNAL_EFFECT"
+            and (t.input_manifest.get("semantic_inputs") or {}).get("summary_stage")
+        )
     }
     candidates = {**failed, **waiting_unknown}
     if not candidates and not publication:
         return set(), set()
+    staged = {
+        task.id
+        for task in tasks
+        if (task.id in candidates or task.id in publication)
+        and (task.input_manifest.get("semantic_inputs") or {}).get("summary_stage")
+    }
+    # 保留每笔预留参与判定。其他场景或模拟调用没有资格证明分阶段总结已真实结算。
+    quality_column = case(
+        (TaskAttempt.task_id.not_in(staged), UsageLedger.quality),
+        (
+            (AgentRun.agent_kind == "PT-010")
+            & UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True),
+            UsageLedger.quality,
+        ),
+    )
+    # 已提交检查点后 Worker 可能丢失租约。LOST 只记录 LEASE_EXPIRED，
+    # 不带 side_effect_state。后续尝试校验失败时仍要按同任务和同摘要逐笔核对。
+    saved = {task.id: _checkpoint_runs(task) for task in tasks if task.id in failed}
     rows = await db.execute(
         select(
             TaskAttempt.task_id,
             UsageReservation.state,
             UsageLedger.usage,
-            UsageLedger.quality,
+            quality_column,
             TaskAttempt.error,
+            case(
+                (
+                    (TaskAttempt.state == "LOST")
+                    & (AgentRun.agent_kind == "PT-010")
+                    & (AgentRun.state == "VALIDATED"),
+                    AgentRun.id,
+                )
+            ).label("lost_validated_run"),
         )
         .select_from(TaskAttempt)
         .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
@@ -62,14 +106,45 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
         for t in tasks
         if (t.id in failed or t.id in waiting_unknown)
         and t.control_reason
-        in ("ANALYSIS_FAILED", "INVALID_ANALYSIS", "unknown_external_side_effect")
+        in (
+            "ANALYSIS_FAILED",
+            "INVALID_ANALYSIS",
+            "unknown_external_side_effect",
+            "UNKNOWN_EXTERNAL_EFFECT",
+        )
         and t.kind == "live.summary"
         and (t.input_manifest.get("semantic_inputs", {})).get("code") == "PT-010"
     }
     invalid: set[str] = set()
     known = set()
     blocked = set()
-    for key, state, usage, quality, error in rows:
+    for key, state, usage, quality, error, lost_run in rows:
+        if key in staged and (not usage or usage.get("real_supplier_spend") is not True):
+            blocked.add(candidates[key])
+            continue
+        if (
+            lost_run is not None
+            and str(lost_run) in saved.get(key, set())
+            and (error or {}).get("code") == "LEASE_EXPIRED"
+            and (error or {}).get("side_effect_state") in (None, "none", "confirmed")
+            and state == "settled"
+            and quality == "reported"
+            and usage
+            and usage.get("real_supplier_spend") is True
+            and usage.get("finish_reason") in ("length", "stop")
+        ):
+            # 这只是先前已验证的页，既不能代替失败请求的结算凭据，也不需要重发。
+            continue
+        if (
+            key in waiting_unknown
+            and state == "settled"
+            and quality == "reported"
+            and usage
+            and usage.get("finish_reason") in ("length", "stop")
+        ):
+            # 同一尝试中其他页面可能已正常入账。它们不能单独证明未知请求已对账，
+            # 也不能阻止同一任务另有明确的 reconciled 记录时本地恢复。
+            continue
         if state == "settled" and quality == "reconciled" and candidates[key] in summaries:
             # 响应丢失但费用已人工对账，不能复用不可见输出，也不再次付费；
             # 该总结节点使用当前冻结、已校验的子摘要或时间轴主题和原文摘录。
@@ -95,6 +170,15 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
                 blocked.add(failed[key])
         else:
             blocked.add(candidates[key])
+    for task in tasks:
+        if (
+            task.id in waiting_unknown
+            and task.idempotency_key in invalid
+            and (task.input_manifest.get("semantic_inputs") or {}).get("summary_stage")
+            and await TaskRuntime.reconciliation_required(db, task)
+        ):
+            # 不能用更早尝试的对账记录证明最后一次未知请求已结清。
+            blocked.add(task.idempotency_key)
     if publication:
         publication_rows = (
             await db.execute(
@@ -103,7 +187,7 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
                     TaskAttempt.attempt_no,
                     AgentRun.state,
                     UsageReservation.state,
-                    UsageLedger.quality,
+                    quality_column,
                 )
                 .select_from(TaskAttempt)
                 .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)

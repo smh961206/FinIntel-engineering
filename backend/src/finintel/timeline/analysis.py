@@ -13,6 +13,7 @@ from finintel.ai.models import AgentLimits, AgentOutcomeKind, AgentRequest, RunM
 from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
+from finintel.ai.summary_stages import compact_summary_refs
 from finintel.config.models import AnalysisPilot
 from finintel.db.models import (
     AgentRun,
@@ -189,7 +190,7 @@ class Plan:
             key for line in lines for key in (line.raw_version_id, line.corrected_version_id) if key
         }
         envelope = analysis_envelope(self.snapshot, coverage, lines, payload)
-        if "edition" in payload:
+        if compact_summary_refs(payload):
             envelope = edition.compact_envelope(envelope)
         return AgentRequest(
             task_code=code,
@@ -488,7 +489,8 @@ class AnalysisHandler:
                 from .summary_tasks import next_stage
 
                 first = replace(draft("PT-010", frozen.digest, 0, base), kind="live.summary")
-                return next_stage(first, frozen, base, records)
+                truncated, invalid = await settled_failures(db, records)
+                return next_stage(first, frozen, base, records, settled=truncated | invalid)
             pages = windows(frozen.coverage)
             jobs = [draft("PT-004", frozen.digest, i, base) for i in range(len(pages))]
             jobs.extend(

@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Route, expect, sync_playwright
@@ -55,6 +55,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     }
     task_path = "/tasks/" + task["id"]
     attempts_path = "/api/v1" + task_path + "/attempts"
+    trace_path = "/api/v1" + task_path + "/trace"
     creator = {
         "id": "00000000-0000-4000-8000-000000000021",
         "name": "状态样式测试博主",
@@ -134,6 +135,13 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             )
         elif path in api:
             route.fulfill(json=api[path])
+        elif path == trace_path and parse_qs(parsed.query).get("section") in (
+            ["timeline"],
+            ["calls"],
+            ["versions"],
+            ["relations"],
+        ):
+            route.fulfill(json={"items": [], "next_cursor": None, "total_count": 0})
         elif path in {
             "/api/v1/stream",
             content_path + "/timeline",
@@ -160,8 +168,10 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         assert header and value and abs(header["x"] - value["x"]) < 2
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.goto(ORIGIN + task_path)
-    expect(page.get_by_text("执行记录加载失败", exact=True)).to_be_visible()
-    detail_header = page.locator('[data-testid="task-detail-page"] header')
+    detail = page.get_by_test_id("task-detail-page")
+    detail_header = detail.locator("header")
+    expect(detail.get_by_role("region", name="执行概况")).to_be_visible()
+    expect(page.get_by_text("执行记录加载失败", exact=True)).to_have_count(0)
 
     def status_style(label: str) -> list:
         badge = page.locator("header").get_by_text(label, exact=True)
@@ -187,14 +197,29 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     ).to_have_attribute("title", task["id"])
     detail_header.get_by_role("button", name="复制任务 ID").click()
     expect(page.get_by_label("待复制内容")).to_have_value(task["id"])
-    page.get_by_role("dialog").get_by_role("button", name="关闭").click()
+    copy = page.get_by_role("dialog", name="手动复制")
+    copy.get_by_role("button", name="关闭", exact=True).click()
+    expect(copy).to_have_count(0)
     expect(page.get_by_text("最近更新", exact=True)).to_be_visible()
     expect(page.get_by_text("可调度时间", exact=True)).to_be_visible()
     expect(page.get_by_text("北京时间", exact=False)).to_have_count(0)
+    detail_header.get_by_role("button", name="更多详情").click()
+    drawer = page.get_by_role("dialog", name="更多详情")
+    history = drawer.get_by_role("region", name="执行记录")
+    failure = history.get_by_text("执行记录加载失败", exact=True)
+    expect(failure).to_be_visible()
+    expect(drawer.get_by_text("暂无可用的执行步骤记录。", exact=True)).to_be_visible()
+    # 排队中任务没有执行记录，空区域高度可为零。确认真实重试响应和错误恢复。
     failures.remove(attempts_path)
-    page.get_by_role("button", name="重试执行记录").click()
-    expect(page.get_by_text("执行记录加载失败", exact=True)).to_have_count(0)
-    expect(page.get_by_role("region", name="执行记录")).to_be_visible()
+    with page.expect_response(
+        lambda response: urlsplit(response.url).path == attempts_path
+    ) as retried:
+        history.get_by_role("button", name="重试执行记录").click()
+    assert retried.value.status == 200
+    expect(failure).to_have_count(0)
+    expect(history).to_be_attached()
+    expect(history.get_by_label("正在读取执行记录")).to_have_count(0)
+    drawer.get_by_role("button", name="关闭", exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     page.get_by_test_id("platform-auth-trigger").click()
     auth = page.get_by_role("dialog", name="平台授权")
@@ -202,6 +227,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     failures.remove("/api/v1/fake/credentials")
     auth.get_by_role("button", name="重试平台授权状态").click()
     expect(auth.get_by_text("平台授权状态读取失败。")).to_have_count(0)
+    for platform in ("bilibili", "douyin"):
+        expect(auth.get_by_test_id(f"platform-credential-{platform}")).to_be_visible()
     auth.get_by_role("button", name="关闭").click()
     expect(auth).to_have_count(0)
     page.goto(ORIGIN + "/creators")

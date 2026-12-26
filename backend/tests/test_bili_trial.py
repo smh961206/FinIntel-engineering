@@ -10,7 +10,12 @@ from finintel.auth.bili_media import RedirectRejected, _redirect, media_host, re
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionBlocked
 from finintel.config.models import RuntimeConfig
-from finintel.recording.bili_trial import flv_chunks, stop_reason
+from finintel.recording.bili_trial import (
+    EOF_RECHECK_SECONDS,
+    EOF_RECHECK_WAIT_SECONDS,
+    flv_chunks,
+    stop_reason,
+)
 from finintel.recording.preflight import PreflightBlocked
 
 
@@ -137,6 +142,11 @@ def test_encrypted_tag() -> None:
             await anext(chunks)
 
     asyncio.run(check())
+
+
+def test_eof_recheck_keeps_recording_deadlines_independent_of_live_probes() -> None:
+    assert EOF_RECHECK_SECONDS == 8.0
+    assert EOF_RECHECK_WAIT_SECONDS == 24.0
 
 
 @pytest.mark.parametrize("has_tag_header", [False, True])

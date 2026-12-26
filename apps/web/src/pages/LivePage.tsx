@@ -608,17 +608,25 @@ export function LivePage() {
     }
     let attempts = 0;
     let timer = 0;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const stop = () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+    const finish = () => {
+      previous.current = undefined;
+      if (lastVisitedSessionId === returningTo) lastVisitedSessionId = undefined;
+      stop();
+    };
     const reveal = () => {
-      if (cancelled || timer !== 0) return;
+      if (signal.aborted || timer !== 0) return;
       const row = document.getElementById("live-row-" + returningTo);
       if (row) {
+        finish();
         row.focus({ preventScroll: true });
         row.scrollIntoView({ block: "nearest" });
-        previous.current = undefined;
-        lastVisitedSessionId = undefined;
-        window.clearTimeout(timer);
-        observer.disconnect();
         return;
       }
       if (attempts++ < 40)
@@ -627,19 +635,18 @@ export function LivePage() {
           reveal();
         }, 20);
       else {
-        window.clearTimeout(timer);
-        observer.disconnect();
+        finish();
         root.current?.scrollIntoView({ block: "start" });
       }
     };
     const observer = new MutationObserver(reveal);
-    observer.observe(document.body, { childList: true, subtree: true });
+    // 返回定位只在用户尚未继续操作时有效，慢列表不能抢走搜索或筛选焦点。
+    for (const event of ["pointerdown", "keydown", "focusin", "wheel"]) {
+      document.addEventListener(event, finish, { capture: true, passive: true, signal });
+    }
+    observer.observe(root.current ?? document.body, { childList: true, subtree: true });
     reveal();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      observer.disconnect();
-    };
+    return stop;
   }, [sessionId]);
   return (
     <section

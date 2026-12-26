@@ -13,17 +13,21 @@ from finintel.db.models import (
     LiveSession,
     MediaSegment,
     RecordingRun,
+    Report,
     SourceAnchor,
     Task,
     TaskAttempt,
     TranscriptSegment,
     VersionCitation,
 )
+from finintel.live_health import unknown_hold_clause
 from finintel.live_policy import authorized_session
 from finintel.task_stages import STAGE_LABELS, task_stage
 
 from .closeout import pending_archive, pending_audio, pending_text
 from .coverage import _duration, _merge, _subtract
+from .summary_view import LOCAL_ASSEMBLY_NOTE, LOCAL_CHAPTER_NOTE
+from .transcript_final import WORKFLOW
 
 
 class CoverageGap(BaseModel):
@@ -78,7 +82,14 @@ _SUMMARY_ACTIVE_STATES = (
 
 
 def summary_status(view: LiveAnalysisProgress, state: str, reason: str | None) -> None:
-    if state == "FAILED":
+    if state in ("RETRY_WAITING", "FAILED") and reason in (
+        "unknown_external_side_effect",
+        "UNKNOWN_EXTERNAL_EFFECT",
+        "ANALYSIS_PRIOR_USAGE",
+    ):
+        view.summary_state = "FAILED" if state == "FAILED" else "WAITING"
+        view.summary_message = "总结调用结果或费用待核对，确认前不会自动重发。"
+    elif state == "FAILED":
         view.summary_state = "FAILED"
         view.summary_message = {
             "SUMMARY_TRUNCATED": "总结输出达到上限，费用核实且可拆分时自动续算。",
@@ -101,43 +112,42 @@ def summary_status(view: LiveAnalysisProgress, state: str, reason: str | None) -
         view.summary_message = "正在生成分章和整场总结…"
 
 
-async def _summary_task(db: AsyncSession, content: UUID) -> tuple[UUID, str, str | None] | None:
+async def _summary_task(
+    db: AsyncSession, content: UUID
+) -> tuple[UUID, str, str | None, str | None] | None:
     """只读取整场总结阶段；最终时间轴沿用的 live.summary kind 不属于该状态。"""
     conditions = (
         Task.content_id == content,
         Task.kind == "live.summary",
         func.coalesce(Task.input_manifest["semantic_inputs"]["code"].astext, "") != "PT-004",
     )
+    stage = Task.input_manifest["semantic_inputs"]["summary_stage"].astext
+    query = select(Task.id, Task.state, Task.control_reason, stage).where(*conditions)
     order = (Task.created_at.desc(), Task.id.desc())
     # 并行的分章任务可能一成一败。只要还有活跃任务，就展示处理中；
     # 不按最新创建的那一条终态来回跳成失败或等待汇编。
     active = (
         await db.execute(
-            select(Task.id, Task.state, Task.control_reason)
-            .where(*conditions, Task.state.in_(_SUMMARY_ACTIVE_STATES))
+            query.where(Task.state.in_(_SUMMARY_ACTIVE_STATES), ~unknown_hold_clause())
             .order_by(*order)
             .limit(1)
         )
     ).first()
-    if active:
-        return active[0], active[1], active[2]
-    return (
-        await db.execute(
-            select(Task.id, Task.state, Task.control_reason)
-            .where(*conditions)
-            .order_by(*order)
-            .limit(1)
-        )
-    ).first()
+    row = active or (await db.execute(query.order_by(*order).limit(1))).first()
+    return (row[0], row[1], row[2], row[3]) if row else None
 
 
 def _apply_summary_task(
     view: LiveAnalysisProgress,
-    latest: tuple[UUID, str, str | None],
+    latest: tuple[UUID, str, str | None, str | None],
     published_partial: bool | None,
+    published_task: str | None = None,
 ) -> None:
     view.task_id = latest[0]
     state = latest[1]
+    # 分章与概览之间可能仍有上一版正式稿，不能据旧稿提前宣告本轮完成。
+    if latest[3] and published_task != str(view.task_id):
+        published_partial = None
     if state in ("SUCCESS", "PARTIAL_SUCCESS") and published_partial is not None:
         incomplete = published_partial or state == "PARTIAL_SUCCESS"
         view.summary_state = "PARTIAL" if incomplete else "READY"
@@ -283,14 +293,23 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
     report = (
         await db.execute(
             select(
-                Document.id,
+                DocumentVersion.payload["task_id"].astext,
                 func.coalesce(
                     DocumentVersion.payload["partial"].as_boolean(),
                     False,
                 ),
+                DocumentVersion.payload["limitations"],
             )
+            .select_from(Document)
+            .join(Report, Report.document_id == Document.id)
             .join(DocumentVersion, DocumentVersion.id == Document.current_version_id)
             .where(
+                Report.report_key == f"{WORKFLOW}:{session}",
+                Report.content_id == content,
+                Report.kind == "live_transcript",
+                DocumentVersion.document_id == Document.id,
+                DocumentVersion.schema_version == WORKFLOW,
+                DocumentVersion.origin == "ai",
                 Document.content_id == content,
                 Document.kind == "report",
                 Document.state == "active",
@@ -300,7 +319,9 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
     ).first()
     latest = await _summary_task(db, content)
     if latest:
-        _apply_summary_task(view, latest, bool(report[1]) if report else None)
+        _apply_summary_task(
+            view, latest, bool(report[1]) if report else None, report[0] if report else None
+        )
     elif report:
         view.summary_state = "PARTIAL" if report[1] else "READY"
         view.summary_message = (
@@ -311,6 +332,10 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
     elif await authorized_session(db, content, "summary") == session:
         view.summary_state = "WAITING"
         view.summary_message = "下播后，尾片封存和逐字稿处理完成时自动生成。"
+    if view.summary_state == "PARTIAL" and report and isinstance(report[2], list):
+        notes = [note for note in (LOCAL_CHAPTER_NOTE, LOCAL_ASSEMBLY_NOTE) if note in report[2]]
+        if notes:
+            view.summary_message = "".join(notes)
     if view.summary_state in ("WAITING", "PROCESSING"):
         await closeout_wait(db, session, content, view)
     return view

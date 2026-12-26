@@ -10,10 +10,13 @@ from uuid import uuid4
 
 import pytest
 
-from finintel.auth.channel import CollectorAuth, Command
+from finintel.auth.channel import CollectorAuth, Command, command_timeout
 from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import (
+    BILIBILI_IDENTITY_ATTEMPTS,
+    BILIBILI_IDENTITY_TIMEOUT,
+    DOUYIN_IDENTITY_TIMEOUT,
     IdentityAdapter,
     PlatformSessions,
     SessionBlocked,
@@ -22,6 +25,31 @@ from finintel.auth.platform_sessions import (
 from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
 from finintel.auth.scan_sessions import ScanSessions
 from finintel.db.session import Database
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_identity_commands_allow_all_check_attempts(platform: Platform) -> None:
+    required = (
+        DOUYIN_IDENTITY_TIMEOUT
+        if platform == "douyin"
+        else BILIBILI_IDENTITY_ATTEMPTS * BILIBILI_IDENTITY_TIMEOUT
+    )
+    assert command_timeout(Command(action="start", platform=platform)) > required
+    assert command_timeout(Command(action="recheck", platform=platform)) > required
+    assert command_timeout(Command(action="credentials")) == 25
+
+
+def test_bilibili_transient_probe_retries_without_replaying_limit() -> None:
+    async def exercise() -> None:
+        adapter = Mock(spec=IdentityAdapter)
+        sessions = PlatformSessions(Mock(spec=PlatformCredentialStore), adapter)
+        adapter.verify = AsyncMock(side_effect=[PollTemporary("NAV_TIMEOUT"), Limited("30")])
+        with pytest.raises(Limited) as caught:
+            await sessions.verify("bilibili", b"fixture", preserve_poll_failures=True)
+        assert caught.value.delay == 30
+        assert adapter.verify.await_count == 2
+
+    asyncio.run(exercise())
 
 
 def test_bilibili_unknown_retried_once_in_same_verification(
@@ -230,12 +258,15 @@ def test_manual_recheck_bypasses_retryable_identity_cooldown(
 
         store.record_check = AsyncMock(side_effect=save)
         adapter = Mock(spec=IdentityAdapter)
-        adapter.verify = AsyncMock(side_effect=[first_failure, VerifiedNickname("测***试")])
+        attempts = 2 if platform == "bilibili" else 1
+        adapter.verify = AsyncMock(
+            side_effect=[first_failure] * attempts + [VerifiedNickname("测***试")]
+        )
         sessions = PlatformSessions(store, adapter, clock=lambda: current)
 
         # 自动复核失败后保留原凭证并进入冷却；强制普通 acquire 也不能提前重试。
         await sessions.recheck_due(platform)
-        assert adapter.verify.await_count == 1
+        assert adapter.verify.await_count == attempts
         assert record.state == "UNKNOWN"
         info = sessions.retry_info(record)
         assert info
@@ -243,11 +274,11 @@ def test_manual_recheck_bypasses_retryable_identity_cooldown(
         with pytest.raises(SessionBlocked):
             await sessions.acquire(platform, force=True)
         await sessions.recheck_due(platform)
-        assert adapter.verify.await_count == 1
+        assert adapter.verify.await_count == attempts
 
         # 用户点击重新检查时必须立即开始一轮新复核，成功后清除冷却。
         await sessions.manual_recheck(platform)
-        assert adapter.verify.await_count == 2
+        assert adapter.verify.await_count == attempts + 1
         assert record.state == "VALID"
         assert sessions.retry_info(record) is None
 
@@ -295,6 +326,58 @@ def test_manual_recheck_respects_platform_cooldown(first_failure: object, reason
         assert record.state == "VALID"
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("stage", ["loading", "checking", "saving"])
+def test_manual_recheck_joins_inflight_check_even_after_transient_failure(
+    platform: Platform,
+    stage: str,
+) -> None:
+    async def exercise() -> None:
+        record = ActiveCredential(platform, uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.decrypt.return_value = b"fixture"
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def pause(at: str) -> None:
+            if stage == at:
+                started.set()
+                await release.wait()
+
+        async def active(_: Platform) -> ActiveCredential:
+            await pause("loading")
+            return record
+
+        async def save(_: ActiveCredential, state: str, **kwargs: object) -> bool:
+            nonlocal record
+            await pause("saving")
+            record = replace(record, state=state, checked_at=datetime.now(UTC))
+            return True
+
+        async def unavailable(*args: object) -> None:
+            await pause("checking")
+            raise PollTemporary("NAV_TIMEOUT")
+
+        store.active = AsyncMock(side_effect=active)
+        store.record_check = AsyncMock(side_effect=save)
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=unavailable)
+        sessions = PlatformSessions(store, adapter)
+        first = asyncio.create_task(
+            sessions.manual_recheck(platform)
+            if stage == "loading"
+            else sessions.recheck_due(platform)
+        )
+        await started.wait()
+        asyncio.get_running_loop().call_soon(release.set)
+        await sessions.manual_recheck(platform)
+        await first
+        assert record.state == "UNKNOWN"
+        assert adapter.verify.await_count == (2 if platform == "bilibili" else 1)
+        store.record_check.assert_awaited_once()
+
+    asyncio.run(asyncio.wait_for(exercise(), 1))
 
 
 def test_collector_recheck_command_uses_manual_identity_check() -> None:

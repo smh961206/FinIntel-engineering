@@ -1,11 +1,26 @@
 """PT-010 共享一个冻结修订，每轮仅加载当前阶段和公共规则。"""
 
 import re
+from collections.abc import Mapping
 
 from finintel.ai.errors import PromptTemplateUnsafe, PromptVariableError
 
 STAGES = ("综述", "补充", "详述", "分章", "输出")
 MARKERS = re.compile(r"^【(综述|补充|详述|分章|输出)】[ \t]*\r?$", re.MULTILINE)
+
+
+def full_chapter_page(payload: Mapping[str, object]) -> bool:
+    """只识别新版分章分页。旧版、归并和专题引用范围不变。"""
+    meta = payload.get("content_meta")
+    return (
+        "edition" not in payload
+        and isinstance(meta, dict)
+        and meta.get("anchor_coverage") == "all-v1"
+    )
+
+
+def compact_summary_refs(payload: Mapping[str, object]) -> bool:
+    return "edition" in payload or full_chapter_page(payload)
 
 
 def stage_body(body: str, phase: object) -> str:

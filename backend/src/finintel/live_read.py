@@ -89,6 +89,7 @@ _MONITOR_FAILURES = {
     "STATUS_UNKNOWN": "平台未返回明确直播状态",
     "REFLOW_UNKNOWN": "备用接口未确认直播状态",
     "PERMISSION_DENIED": "访问权限被拒绝",
+    "SESSION_PERMISSION_DENIED": "平台拒绝身份检查，复核成功后恢复检测",
     "SESSION_STALE": "授权会话已失效",
     "SESSION_UNKNOWN": "授权状态待确认",
 }

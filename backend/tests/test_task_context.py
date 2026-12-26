@@ -232,3 +232,22 @@ def test_review_detail_is_typed_and_only_exposed_for_task_detail() -> None:
     task.result_manifest = {"prompt_review": report}
     task.kind = "live.topics"
     assert task_review_detail(task, detail=True) is None
+
+
+def test_local_recovery_is_distinguished_from_paid_generation() -> None:
+    task = Task(
+        kind="transcript.reading_layout", result_manifest={"reading_mode": "settled_fallback"}
+    )
+    assert result_summary(task) == "已按原文句末和中断位置补充分段，未再次调用模型"
+    task.result_manifest = {"reading_mode": "deterministic"}
+    assert result_summary(task) == "按原文边界分段，无需调用模型"
+    task.result_manifest = {}
+    assert result_summary(task) is None
+    task.kind = "live.summary"
+    task.input_manifest = {
+        "external_side_effects": False,
+        "semantic_inputs": {"summary_stage": "chapters", "recovered_from_task_id": str(uuid4())},
+    }
+    assert task_scope(task) == "分章整理 · 本地补全 · 已完成 0 页 · 已归并 0 次"
+    task.input_manifest["semantic_inputs"]["summary_stage"] = "overview"
+    assert task_scope(task) == "已核验分章 · 本地汇编与发布"

@@ -19,9 +19,9 @@ for name in live_ai_browser loading_browser control_styles overview tasks_browse
     *) args=();;
   esac
   if "$python" "$script" "${args[@]}" >"$out/$name.log" 2>&1; then
-    echo "通过 $name"
+    printf '通过 %s\n' "$name"
   else
-    echo "失败 $name，详见 $out/$name.log"
+    printf '失败 %s，详见 %s/%s.log\n' "$name" "$out" "$name"
     failed=1
   fi
 done

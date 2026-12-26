@@ -11,6 +11,7 @@ from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompt_review import ReviewSpec, source_task
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import AgentRuntime
+from finintel.ai.summary_stages import compact_summary_refs
 from finintel.config.models import AnalysisPilot
 from finintel.db.models import DocumentVersion, LiveSession, Task
 from finintel.live_policy import authorized_session
@@ -223,7 +224,7 @@ async def analysis_request(
                 payload["requirements"] = requirements
     if code == "PT-010":
         envelope = analysis_envelope(snap, coverage, lines, payload)
-        if "edition" in payload:
+        if compact_summary_refs(payload):
             envelope = compact_envelope(envelope)
         versions = tuple(
             sorted(

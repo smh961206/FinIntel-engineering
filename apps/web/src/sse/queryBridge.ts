@@ -136,14 +136,14 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
   if (event.topic === "creator.updated") {
     return [
       ["creators"],
-      ["live", "monitors"],
+      queryKeys.liveMonitors,
       ["live", "list"],
       ["live", "detail"],
       queryKeys.snapshot,
     ];
   }
   if (event.topic === "auth.updated") {
-    return [["credentials"]];
+    return [queryKeys.credentials, queryKeys.liveMonitors];
   }
   if (event.topic === "system.updated") {
     return [queryKeys.health, queryKeys.snapshot];

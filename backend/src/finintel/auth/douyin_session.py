@@ -28,7 +28,14 @@ from finintel.auth.handoff import BusinessVerification, ManualSession, Rejected
 from finintel.auth.live_endpoints import ENTER_ENDPOINT, REFERER
 from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, douyin_guard
 from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
+from finintel.auth.read_timeouts import (
+    DOUYIN_NAVIGATION_TIMEOUT,
+    DOUYIN_PAGE_OBSERVE_SECONDS,
+    note_verification_interrupted,
+    verification_interrupted,
+)
 from finintel.auth.scan_network import browser_proxy
+from finintel.collection.rooms import decimal_id
 
 type Document = dict[str, object]
 type SharedRead = Document | Callable[[], Exception] | None
@@ -37,7 +44,7 @@ SELF = LOGIN + "aweme/v1/web/user/profile/self/"
 # 官网可能先返回验证提示，随后才挂载可操作控件。
 CHALLENGE_RENDER_SECONDS = 10.0
 # 身份首页脚本启动可能晚于旧的 15 秒观察窗；仍短于 140 秒总时限。
-IDENTITY_OBSERVE_SECONDS = 26.0
+IDENTITY_OBSERVE_SECONDS = float(DOUYIN_PAGE_OBSERVE_SECONDS)
 IDENTITY_PENDING_SECONDS = 10.0
 IDENTITY_FETCH_SECONDS = 10.0
 IDENTITY_FETCH = (
@@ -48,8 +55,8 @@ IDENTITY_FETCH = (
     ' version_code: "170400", version_name: "17.4.0", cookie_enabled: "true",'
     ' platform: "PC"'
     " });"
-    ' return fetch("/aweme/v1/web/user/profile/self/?" + query.toString(),'
-    ' {credentials: "same-origin", redirect: "error"});'
+    ' void fetch("/aweme/v1/web/user/profile/self/?" + query.toString(),'
+    ' {credentials: "same-origin", redirect: "error"}).catch(() => {});'
     " }"
 )
 
@@ -75,20 +82,25 @@ def is_identity_endpoint(endpoint: str | None) -> bool:
     return urlsplit(endpoint).path.rstrip("/") == "/aweme/v1/web/user/profile/self"
 
 
+def _identity_read(url: str, endpoint: str | None) -> bool:
+    """只有内部固定的官网首页及本人接口可在签发业务租约前核验身份。"""
+    return url == LOGIN and endpoint == SELF
+
+
 def identity_payload_ready(payload: Document) -> bool:
     """补读结果必须带齐登录用户，避免把缺参业务码当成身份结论。"""
     if verification_required(payload):
         return True
-    if payload.get("status_code") != 0:
+    if type(payload.get("status_code")) is not int or payload.get("status_code") != 0:
         return False
     user = payload.get("user")
-    if not isinstance(user, dict):
+    if not isinstance(user, dict) or not user:
         data = payload.get("data")
         user = data.get("user") if isinstance(data, dict) else None
     if not isinstance(user, dict):
         return False
     uid, sec_uid = user.get("uid"), user.get("sec_uid")
-    return isinstance(uid, str) and uid.isdecimal() and isinstance(sec_uid, str) and bool(sec_uid)
+    return decimal_id(uid) is not None and isinstance(sec_uid, str) and bool(sec_uid)
 
 
 def challenge_deadline(now: float, deadline: float) -> float:
@@ -159,7 +171,7 @@ class Profile:
                     timezone_id="Asia/Shanghai",
                 )
                 stack.push_async_callback(ctx.close)
-                ctx.set_default_timeout(15000)
+                ctx.set_default_timeout(DOUYIN_NAVIGATION_TIMEOUT * 1000)
                 self.stack = stack.pop_all()
                 self.context = ctx
             logging.getLogger(__name__).info("douyin_context created")
@@ -286,7 +298,7 @@ class DouyinSession:
                 raise OSError("抖音直播间无效")
         elif not allowed("douyin", url) or (endpoint and not endpoint.startswith(LOGIN)):
             raise OSError("抖音目标来源不符")
-        identity = url == LOGIN and endpoint == SELF
+        identity = _identity_read(url, endpoint)
         epoch = self.epoch
         key = (epoch, hashlib.sha256(state).digest(), url, endpoint)
         shared = self.pending.get(key)
@@ -307,14 +319,9 @@ class DouyinSession:
                     try:
                         response = await self._visit(ctx, url, endpoint, allow_home=attempt == 0)
                     except (PollTemporary, InvalidObservation) as exc:
-                        # 首页偶尔未在观察窗口内发出身份请求或页面状态短暂漂移；使用已有的
-                        # 一次只读重试预算。限频、验证和业务失败不在此重试。
-                        no_response = isinstance(exc, PollTemporary) and exc.reason == "NO_RESPONSE"
-                        if (
-                            identity
-                            and attempt == 0
-                            and (no_response or isinstance(exc, InvalidObservation))
-                        ):
+                        # 首页未响应、超时、断网或临时服务故障共用一次只读重试。
+                        # 业务读取、限频、验证和明确失效不在此重试。
+                        if identity and attempt == 0:
                             reason = (
                                 exc.reason.lower() if isinstance(exc, PollTemporary) else exc.reason
                             )
@@ -358,6 +365,8 @@ class DouyinSession:
                 shared.set_result(limited)
             elif isinstance(outcome, (VerificationStopped, Unauthorized)):
                 shared.set_result(type(outcome))
+            elif isinstance(exc, asyncio.CancelledError) and verification_interrupted():
+                shared.set_result(VerificationStopped)
             else:
                 shared.set_result(lambda: PollTemporary("NETWORK_INTERRUPTED"))
             raise
@@ -540,6 +549,7 @@ class DouyinSession:
                             raise VerificationStopped("抖音再次要求本人验证")
                         results.clear()
                         logging.getLogger(__name__).warning("douyin_verify stage=handoff")
+                        blocked = True
                         await self._handoff(observer)
                         resumed = True
                         blocked = False
@@ -580,7 +590,18 @@ class DouyinSession:
                         ):
                             raise EnterUnavailable("ENTER_REJECTED")
                         try:
-                            payload = await current.json()
+                            # 首部已到而正文停滞也属于本轮观察，不能阻塞整轮身份复核。
+                            if identity:
+                                async with asyncio.timeout_at(deadline):
+                                    payload = await current.json()
+                            else:
+                                payload = await current.json()
+                        except TimeoutError:
+                            if not identity:
+                                raise
+                            if blocked or resumed:
+                                raise VerificationStopped("抖音未返回业务结果") from None
+                            raise PollTemporary("NO_RESPONSE") from None
                         except (Error, ValueError):
                             if enter:
                                 raise EnterUnavailable("ENTER_INVALID") from None
@@ -597,9 +618,14 @@ class DouyinSession:
                             blocked = True
                             deadline = challenge_deadline(loop.time(), deadline)
                         elif current.status == 200 or (enter and 200 <= current.status < 300):
-                            if identity and fetched and not identity_payload_ready(payload):
+                            if (
+                                identity
+                                and (fetched or payload.get("status_code") == 0)
+                                and not identity_payload_ready(payload)
+                            ):
                                 logging.getLogger(__name__).warning(
-                                    "douyin_identity stage=page_fetch_rejected"
+                                    "douyin_identity stage=%s",
+                                    "page_fetch_rejected" if fetched else "identity_incomplete",
                                 )
                                 continue
                             return payload
@@ -611,6 +637,7 @@ class DouyinSession:
                 if (
                     identity
                     and identity_pending
+                    and not fetched
                     and not extended
                     and not results
                     and not blocked
@@ -635,11 +662,18 @@ class DouyinSession:
                         "no_request" if not identity_sent else "no_response",
                     )
                     logging.getLogger(__name__).warning("douyin_identity stage=page_fetch")
-                    with suppress(Error):
-                        await page.evaluate(IDENTITY_FETCH)
                     deadline = loop.time() + IDENTITY_FETCH_SECONDS
+                    # 响应从监听器按来源及请求校验。脚本启动也要计入观察期限，
+                    # 否则挂起的 fetch 会耗尽整轮身份复核，连第二次机会都没有。
+                    with suppress(Error, TimeoutError):
+                        async with asyncio.timeout_at(deadline):
+                            await page.evaluate(IDENTITY_FETCH)
                     continue
                 break
+        except asyncio.CancelledError:
+            if blocked:
+                note_verification_interrupted()
+            raise
         finally:
             # 主动关页也会触发 close 监听器。先保存页面真实状态，避免把本地主动关闭
             # 误分类成平台要求验证或无法确认页面。
@@ -653,8 +687,12 @@ class DouyinSession:
             # 身份复核本身就在首页。首次页面可能早于验证 Cookie 或控件挂载，
             # 因此即使当前地址已是官方首页，也再打开一次固定首页查找可操作验证。
             logging.getLogger(__name__).warning("douyin_verify stage=homepage")
-            await self._check(epoch)
-            await self._official_challenge(ctx)
+            await self._check(epoch, identity=_identity_read(url, endpoint))
+            try:
+                await self._official_challenge(ctx)
+            except asyncio.CancelledError:
+                note_verification_interrupted()
+                raise
         elif not resumed:
             if enter:
                 if rejected or not allow_home:

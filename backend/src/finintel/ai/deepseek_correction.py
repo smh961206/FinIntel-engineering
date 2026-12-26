@@ -20,12 +20,22 @@ from finintel.config.models import CorrectionPilot, ReadingLayoutPilot
 
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
 _MODEL = "deepseek-flash"
-_CANDIDATE_SCHEMA = "https://finintel.local/schemas/ai/transcript-term-proposals/1.0.0"
+_BARE_OUTPUT_KEYS = {
+    "https://finintel.local/schemas/ai/transcript-term-proposals/1.0.0": {
+        "segment_ref",
+        "proposals",
+    },
+    "https://finintel.local/schemas/ai/transcript-reading-boundaries/1.0.0": {
+        "sentence_end_refs",
+        "paragraph_end_refs",
+    },
+}
 
 
 def _normalize_candidate(content: str, schema: dict[str, object]) -> tuple[str, str]:
-    """只兼容该校对 Schema 的完整裸候选对象；语义仍由宿主严格校验。"""
-    if schema.get("$id") != _CANDIDATE_SCHEMA:
+    """仅为校对和分段的完整裸输出补决策外层，引用与语义仍由运行时校验。"""
+    keys = _BARE_OUTPUT_KEYS.get(str(schema.get("$id")))
+    if keys is None:
         return content, "unchanged"
     try:
         value = parse_strict_json(content)
@@ -33,7 +43,7 @@ def _normalize_candidate(content: str, schema: dict[str, object]) -> tuple[str, 
         return content, "invalid_json"
     if not isinstance(value, dict):
         return content, "invalid_shape"
-    if set(value) == {"segment_ref", "proposals"} and Draft202012Validator(schema).is_valid(value):
+    if set(value) == keys and Draft202012Validator(schema).is_valid(value):
         return strict_dumps({"decision": "final", "output": value}), "wrapped_candidate"
     return content, "decision" if "decision" in value else "invalid_shape"
 

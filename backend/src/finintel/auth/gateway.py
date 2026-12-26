@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import socket
 from contextlib import AsyncExitStack
@@ -27,6 +28,7 @@ from finintel.auth.egress import (
     resource_url,
 )
 from finintel.auth.live_endpoints import (
+    BILI_STATUS_ENDPOINTS,
     ENTER_ENDPOINT,
     REFERER,
     REFLOW_ENDPOINT,
@@ -34,7 +36,14 @@ from finintel.auth.live_endpoints import (
     STATUS_ENDPOINT,
 )
 from finintel.auth.platform_credentials import Platform
+from finintel.auth.poll_errors import Limited
 from finintel.auth.profile_links import profile_target
+from finintel.auth.read_timeouts import (
+    DIRECT_EXCHANGE_TIMEOUT,
+    DIRECT_GATEWAY_TIMEOUT,
+    EXCHANGE_TIMEOUT,
+    GATEWAY_TIMEOUT,
+)
 from finintel.auth.scan_network import serve_scan
 from finintel.auth.verification_followup import (
     CREDENTIAL_HEADERS,
@@ -474,6 +483,22 @@ async def _fetch_once(
                     raise _ResourceRedirect(destinations[0].decode("ascii"))
                 if req.resource == "share":
                     raise OSError("分享短链未返回主页跳转")
+                if (
+                    not anonymous
+                    and req.platform == "bilibili"
+                    and req.url.partition("?")[0] in BILI_STATUS_ENDPOINTS
+                    and event.status_code in (401, 403, 412, 429)
+                ):
+                    # 仅传递明确的拒绝类别和冷却秒数。错误正文、票据和原始头不出网关。
+                    headers[DIRECT_STATUS_HEADER] = str(event.status_code)
+                    if event.status_code in (412, 429):
+                        for key, value in event.headers:
+                            if key == b"retry-after":
+                                delay = Limited(value.decode("ascii", errors="replace")).delay
+                                if delay and delay > 0:
+                                    headers["retry-after"] = str(math.ceil(delay))
+                                break
+                    return headers, b""
                 if event.status_code != 200:
                     if submit or extra:
                         logging.getLogger(__name__).warning(
@@ -575,7 +600,8 @@ async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Se
                 await writer.drain()
             else:
                 req = Request.model_validate_json(line)
-                async with asyncio.timeout(20 if req.direct else 10), slots:
+                timeout = DIRECT_GATEWAY_TIMEOUT if req.direct else GATEWAY_TIMEOUT
+                async with asyncio.timeout(timeout), slots:
                     try:
                         headers, body = await fetch(req, resolver, images)
                     except (ValueError, OSError, h11.ProtocolError, asyncio.CancelledError) as exc:
@@ -602,7 +628,7 @@ async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Se
 
 
 async def exchange(req: Request, path: Path = SOCKET) -> tuple[dict[str, str], bytes]:
-    async with asyncio.timeout(22 if req.direct else 11):
+    async with asyncio.timeout(DIRECT_EXCHANGE_TIMEOUT if req.direct else EXCHANGE_TIMEOUT):
         reader, writer = await asyncio.open_unix_connection(path)
         try:
             line = req.model_dump_json().encode() + b"\n"

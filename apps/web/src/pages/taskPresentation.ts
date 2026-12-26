@@ -352,6 +352,8 @@ const reasonLabels = new Map([
   ["ASR_NOT_AUTHORIZED", "转写场次未授权"],
   ["ASR_MEDIA_INVALID", "音频文件不可用"],
   ["READING_LAYOUT_STALE", "分段输入版本已变化"],
+  ["READING_LAYOUT_INPUT_INVALID", "分段输入已失效或场次未授权"],
+  ["READING_LAYOUT_FAILED", "语义分段未取得可用结果"],
   ["READING_LAYOUT_INVALID", "分段结果未通过校验"],
   ["PARTIAL_SUCCESS", "部分完成"],
   ["FAILED", "处理失败"],
@@ -393,8 +395,12 @@ export function taskReasonLabel(reason?: string | null) {
 
 export function taskStatusInfo(task: Task, error?: string | null) {
   const terminal = terminalTaskStates.includes(task.state);
-  const partialCoverage = task.outcome?.execution_state === "SUCCEEDED";
-  const failed = task.state === "FAILED" || (task.state === "PARTIAL_SUCCESS" && !partialCoverage);
+  const partialResult =
+    task.state === "PARTIAL_SUCCESS" &&
+    (task.outcome?.execution_state === "SUCCEEDED" ||
+      (task.stage === "live.summary" && Boolean(task.context?.result_preview)));
+  const partialCoverage = partialResult && task.outcome?.coverage_state === "PARTIAL";
+  const failed = task.state === "FAILED" || (task.state === "PARTIAL_SUCCESS" && !partialResult);
   const retry = task.state === "RETRY_WAITING" && task.control === "none";
   const reconcile = needsReconciliation(task, error);
   const controlled =
@@ -410,7 +416,17 @@ export function taskStatusInfo(task: Task, error?: string | null) {
     reconcile && retry
       ? "外部调用结果尚未确认，需先人工核对。"
       : (controlled ?? (partialCoverage ? "处理已完成，内容部分覆盖" : taskStateDescription(task)));
-  return { terminal, failed, retry, reconcile, controlled, reason, title };
+  return {
+    terminal,
+    failed,
+    retry,
+    reconcile,
+    controlled,
+    reason,
+    title,
+    partialResult,
+    partialCoverage,
+  };
 }
 
 function taskStateDescription(task: Task) {

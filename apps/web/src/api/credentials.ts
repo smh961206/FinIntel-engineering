@@ -1,4 +1,4 @@
-import { api, writeHeaders, type ApiSchemas } from "./client";
+import { api, isProblemError, writeHeaders, type ApiSchemas } from "./client";
 import { newIdempotencyKey } from "../lib/utils";
 
 export type Credential = ApiSchemas["Credential"];
@@ -36,6 +36,12 @@ export async function updateFakeCredential(
 }
 
 export type AuthSession = ApiSchemas["AuthSession"];
+
+export function isTemporaryAuthReadError(error: unknown, timedOut = false): boolean {
+  return isProblemError(error)
+    ? error.status === 408 || error.rateLimited || error.status >= 500
+    : error instanceof TypeError || timedOut;
+}
 
 export async function listCredentials(signal: AbortSignal): Promise<CredentialPage> {
   const { data } = await api.GET("/credentials", { signal });

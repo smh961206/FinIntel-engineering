@@ -55,6 +55,7 @@ from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.scene_routing import FrozenRoute, model_scene
 from finintel.ai.service_policy import read_policy
 from finintel.ai.strict_json import strict_dumps
+from finintel.ai.summary_stages import compact_summary_refs
 from finintel.ai.tools import ToolRegistry, ToolRunContext
 from finintel.ai.validation import OutputValidator, SemanticContext
 from finintel.db.models import AgentPromptVersion, AgentRun, ToolCall
@@ -618,13 +619,13 @@ class AgentRuntime:
                 # 最终逐字稿继续从冻结业务版本读取，跨模型复核时在内存中重建；
                 # 这里只记录输入代次，避免把同一份长文永久重复写入运行清单。
                 input_manifest["final_transcript_version"] = "adopted-v1"
-            if request.task_code == "PT-010" and "edition" not in data:
+            if request.task_code == "PT-010" and not compact_summary_refs(data):
                 input_manifest["analysis_payload"] = {
                     k: v
                     for k, v in data.items()
                     if k not in ("coverage", "corrections", "final_transcript")
                 }
-            if request.task_code == "PT-010" and "edition" in data:
+            if request.task_code == "PT-010" and compact_summary_refs(data):
                 refs = {a.ref: a.location["original_ref"] for a in request.envelope.anchors}
                 input_manifest["analysis_payload"] = {
                     **{

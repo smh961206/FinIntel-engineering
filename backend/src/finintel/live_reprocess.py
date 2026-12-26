@@ -34,8 +34,10 @@ from finintel.timeline.transcript_final import ReplayReport, ready_coverage
 from finintel.transcription.persistence import Input, _media
 from finintel.transcription.reading_layout import (
     WINDOW_SIZE,
+    candidates,
     document_id,
     input_digest,
+    needs_semantic_selection,
     target_lines,
 )
 from finintel.transcription.reading_layout_jobs import Window, prompt_versions, read_window
@@ -81,11 +83,12 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
         raise RerunNotAllowed("场次不可见或阶段未授权。")
     cid = live.content_id
     stage = req.stage
+    external_side_effects = stage != "timeline"
     kind = next(k for k, v in STAGES.items() if v == stage)
     whole = stage in ("timeline", "summary")
     if whole != (req.sequence is None):
         raise RerunNotAllowed("分片操作需指定序号，整场操作请勿填写序号。")
-    if await db.scalar(
+    active = await db.scalar(
         select(Task.id)
         .where(
             Task.content_id == cid,
@@ -93,7 +96,8 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
             Task.state.not_in(TASK_TERMINAL_STATES),
         )
         .limit(1)
-    ):
+    )
+    if active and stage != "summary":
         raise RerunNotAllowed("本场仍有处理中的任务，请等待完成后再预览。")
     if await db.scalar(
         select(UsageReservation.id)
@@ -117,7 +121,7 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
         if live.state != "CLOSED":
             raise RerunNotAllowed("请等待自然下播和自动总结完成。")
         _, head = await current(db, sid, cid)
-        if not head or not head.agent_run_id:
+        if not head or (stage == "timeline" and not head.agent_run_id):
             raise RerunNotAllowed("需要已发布的真实整场总结。")
         report = ReplayReport.model_validate(
             {k: head.payload[k] for k in ReplayReport.model_fields}
@@ -195,12 +199,50 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
                 raise RerunNotAllowed("该窗口没有有效文本。")
             scope = f"分片 {targets[0].sequence_no}～{targets[-1].sequence_no}"
             impact = "复用当前文本和相邻上下文，只更新本窗口的语义断点。"
+            external_side_effects = needs_semantic_selection(candidates(lines, w))
+            if not external_side_effects:
+                cost = "该窗口没有可选句末，本地处理，不调用模型。"
     source = await db.scalar(search.order_by(Task.created_at.desc(), Task.id.desc()).limit(1))
     if not source or await TaskRuntime.reconciliation_required(db, source):
         raise RerunNotAllowed("缺少可复用的原任务，或需先对账。")
     m = source.input_manifest
     spec = dict(m["semantic_inputs"])
     handler = m["runtime_handler"]
+    if stage == "summary":
+        assert head is not None
+        if spec.get("summary_stage") in ("overview", "detail", "regenerate"):
+            from finintel.timeline.manual import (
+                only_recovered_holds,
+                published_chapters,
+                regeneration_resume,
+            )
+
+            chapter_task = await published_chapters(db, head, source, report)
+            if active and not await only_recovered_holds(db, chapter_task, report):
+                raise RerunNotAllowed("本场仍有处理中的任务，请等待完成后再预览。")
+            extra.update(summary_stage="regenerate", chapter_task_id=str(chapter_task.id))
+            retry, steps = await regeneration_resume(db, head, source, chapter_task, report)
+            extra.update(retry)
+            impact = "复用本场已核验的分章和引用，重新生成概览与详述。保留旧报告和时间轴。"
+            if steps:
+                detail = f"和 {len(steps) - 1} 页详述" if len(steps) > 1 else ""
+                impact = f"复用分章及上次已核验的概览{detail}，保留旧报告和时间轴。"
+                if conflicts := retry.get("conflicting_detail_pages"):
+                    assert isinstance(conflicts, list)
+                    cost = (
+                        f"有 {len(conflicts)} 页详述重复。确认后仅对重复页和缺失页调用模型并计费。"
+                        + cost
+                    )
+                else:
+                    cost = "仅缺失的详述页会调用模型。" + cost
+            else:
+                cost = "概览与详述会分别调用模型，长场可能拆分多次调用。" + cost
+                if retry:
+                    impact = "上次重算未完成，当前配置下无可复用的概览和详述。" + impact
+        elif active:
+            raise RerunNotAllowed("本场仍有处理中的任务，请等待完成后再预览。")
+        elif not head.agent_run_id:
+            raise RerunNotAllowed("缺少可核验的整场总结来源。")
     if stage == "asr":
         assert line
         assert anchor
@@ -273,6 +315,8 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
         if len(prompt_ids) != 3:
             raise RerunNotAllowed("原校对模板已变化或未发布。")
     elif stage == "reading":
+        # 手动重算使用当前窗口与基线，不继承上次系统补偿绑定的失败任务。
+        spec.pop("boundary_after", None)
         window = Window.model_validate(spec)
         if (
             window.content_id != cid
@@ -311,7 +355,7 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
         config_signature=m["config_signature"],
         content_id=cid,
         handler=handler,
-        external_side_effects=stage != "timeline",
+        external_side_effects=external_side_effects,
         hold_artifact_id=hold,
         input_manifest={
             "manual_live": marker,

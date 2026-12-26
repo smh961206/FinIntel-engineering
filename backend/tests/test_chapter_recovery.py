@@ -35,7 +35,14 @@ def test_chapter_fallback(state: str) -> None:
         idempotency_key=key,
     )
     db = AsyncMock()
-    row = (task.id, "settled", {"finish_reason": "stop"}, "reported", {"side_effect_state": "none"})
+    row = (
+        task.id,
+        "settled",
+        {"finish_reason": "stop"},
+        "reported",
+        {"side_effect_state": "none"},
+        None,
+    )
     db.execute.return_value = [row, (task.id, state, *row[2:])]
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
     assert not truncated
@@ -129,6 +136,7 @@ def test_settled_invalid_chapter_uses_validated_timeline_fallback(
             {"finish_reason": "stop"},
             "reported",
             {"side_effect_state": side_effect_state},
+            None,
         )
     ]
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
@@ -172,8 +180,8 @@ def test_settled_truncation_then_invalid_chapter_uses_local_excerpt() -> None:
     error = {"side_effect_state": "confirmed"}
     db = AsyncMock()
     db.execute.return_value = [
-        (task.id, "settled", {"finish_reason": "length"}, "reported", error),
-        (task.id, "settled", {"finish_reason": "stop"}, "reported", error),
+        (task.id, "settled", {"finish_reason": "length"}, "reported", error, None),
+        (task.id, "settled", {"finish_reason": "stop"}, "reported", error, None),
     ]
 
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
@@ -255,6 +263,7 @@ def test_reconciled_unknown_response_uses_local_chapter_excerpt() -> None:
             {"finish_reason": None},
             "reconciled",
             {"side_effect_state": "unknown"},
+            None,
         )
     ]
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
@@ -284,7 +293,7 @@ def test_reconciled_retry_waiting_chapter_also_uses_local_excerpt() -> None:
     )
     db = AsyncMock()
     db.execute.return_value = [
-        (task.id, "settled", {}, "reconciled", {"side_effect_state": "unknown"})
+        (task.id, "settled", {}, "reconciled", {"side_effect_state": "unknown"}, None)
     ]
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
     assert not truncated
@@ -314,8 +323,8 @@ def test_settled_invalid_edition_is_not_blocked_as_terminal_failure() -> None:
     error = {"side_effect_state": "confirmed"}
     db = AsyncMock()
     db.execute.return_value = [
-        (task.id, "settled", {"finish_reason": "length"}, "reported", error),
-        (task.id, "settled", {"finish_reason": "stop"}, "reported", error),
+        (task.id, "settled", {"finish_reason": "length"}, "reported", error, None),
+        (task.id, "settled", {"finish_reason": "stop"}, "reported", error, None),
     ]
 
     truncated, invalid = asyncio.run(settled_failures(db, [task]))
@@ -346,7 +355,7 @@ def test_reconciled_edition_response_uses_local_fallback() -> None:
     )
     db = AsyncMock()
     db.execute.return_value = [
-        (task.id, "settled", {}, "reconciled", {"side_effect_state": "unknown"})
+        (task.id, "settled", {}, "reconciled", {"side_effect_state": "unknown"}, None)
     ]
 
     truncated, invalid = asyncio.run(settled_failures(db, [task]))

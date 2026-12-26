@@ -3,6 +3,7 @@ import type { Task } from "../api/tasks";
 const uncertainCalls = new Set([
   "unknown_external_side_effect",
   "UNKNOWN_EXTERNAL_RESULT",
+  "UNKNOWN_EXTERNAL_EFFECT",
   "AGENT_UNKNOWN_EXTERNAL_EFFECT",
   "ASR_USAGE_UNKNOWN",
   "ASR_RESPONSE_UNKNOWN",
@@ -128,7 +129,6 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
     case "OUTPUT_SCHEMA_INVALID":
     case "CORRECTION_DECISION_INVALID":
     case "CORRECTION_REFERENCE_INVALID":
-    case "READING_LAYOUT_INVALID":
       return {
         advice: "请在提示词工程中找到对应场景，核对模板版本、输入变量与输出校验要求。",
         destination: "提示词工程",
@@ -149,6 +149,11 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
       return live(
         "逐字稿在任务执行前已更新，旧版本已被拦截且未调用模型。请稍后核对是否已按最新版本生成分段任务，无需补传音频或手工重试。",
       );
+    case "READING_LAYOUT_FAILED":
+    case "READING_LAYOUT_INVALID":
+      return live("本次分段未生效，逐字稿原文保留。请核对同一窗口是否已有后续分段结果。");
+    case "INVALID_ANALYSIS":
+      return live("本次分析未通过校验。请核对本场使用的逐字稿、引用和后续任务。");
     case "success_dependency_not_successful":
     case "dependency_failed":
       return live("请先检查前置任务的执行结果和缺失输入。");

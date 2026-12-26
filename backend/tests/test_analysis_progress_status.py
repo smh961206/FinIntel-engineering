@@ -13,8 +13,11 @@ from finintel.timeline.progress import (
     LiveAnalysisProgress,
     _apply_summary_task,
     _summary_task,
+    read_progress,
+    summary_status,
 )
-from finintel.timeline.transcript_final import TranscriptUnavailable
+from finintel.timeline.summary_view import LOCAL_ASSEMBLY_NOTE, LOCAL_CHAPTER_NOTE
+from finintel.timeline.transcript_final import WORKFLOW, TranscriptUnavailable
 
 
 def _progress() -> LiveAnalysisProgress:
@@ -55,7 +58,7 @@ def test_summary_state_distinguishes_active_work_from_assembled_report(
     view = _progress()
     task_id = uuid4()
 
-    _apply_summary_task(view, (task_id, state, None), published_partial)
+    _apply_summary_task(view, (task_id, state, None, None), published_partial)
 
     assert view.task_id == task_id
     assert view.summary_state == expected
@@ -64,10 +67,10 @@ def test_summary_state_distinguishes_active_work_from_assembled_report(
 
 
 def test_summary_task_query_excludes_final_timeline_and_prefers_active_work() -> None:
-    active = (uuid4(), "RUNNING", None)
+    active = (uuid4(), "RUNNING", None, "chapters")
 
     class Result:
-        def first(self) -> tuple[UUID, str, None]:
+        def first(self) -> tuple[UUID, str, None, str]:
             return active
 
     db = AsyncMock()
@@ -81,6 +84,34 @@ def test_summary_task_query_excludes_final_timeline_and_prefers_active_work() ->
     assert "live.summary" in sql
     assert "!= 'PT-004'" in sql
     assert "tasks.state IN" in sql
+    assert "unknown_external_side_effect" in sql
+
+
+def test_summary_progress_reads_only_current_report_and_discloses_local_fallback() -> None:
+    session, content, task_id = uuid4(), uuid4(), uuid4()
+    db = AsyncMock()
+    published = MagicMock()
+    published.first.return_value = (
+        str(task_id),
+        True,
+        [LOCAL_CHAPTER_NOTE, "未受信任的模型备注", LOCAL_ASSEMBLY_NOTE],
+    )
+    db.execute.side_effect = [[], published]
+    with patch(
+        "finintel.timeline.progress._summary_task",
+        AsyncMock(return_value=(task_id, "PARTIAL_SUCCESS", None, "overview")),
+    ):
+        view = asyncio.run(read_progress(db, session, content))
+    assert view.summary_state == "PARTIAL"
+    assert view.task_id == task_id
+    assert view.summary_message == LOCAL_CHAPTER_NOTE + LOCAL_ASSEMBLY_NOTE
+    query = db.execute.await_args_list[1].args[0]
+    dialect: type[Dialect] = postgresql.dialect
+    sql = str(query.compile(dialect=dialect(), compile_kwargs={"literal_binds": True}))
+    assert f"{WORKFLOW}:{session}" in sql
+    assert "live_transcript" in sql
+    assert "origin = 'ai'" in sql
+    assert "document_versions.document_id = finintel.documents.id" in sql
 
 
 def test_final_plan_treats_unavailable_transcript_as_terminal_input_gap() -> None:
@@ -106,3 +137,20 @@ def test_final_plan_treats_unavailable_transcript_as_terminal_input_gap() -> Non
         ),
     ):
         assert asyncio.run(handler.plan(live=False)) is None
+
+
+def test_new_stage_does_not_claim_previous_published_report() -> None:
+    view = _progress()
+    task = uuid4()
+    _apply_summary_task(view, (task, "PARTIAL_SUCCESS", None, "chapters"), False, str(uuid4()))
+    assert view.summary_state == "WAITING"
+    published = _progress()
+    _apply_summary_task(published, (task, "PARTIAL_SUCCESS", None, "overview"), True, str(task))
+    assert published.summary_state == "PARTIAL"
+
+
+def test_summary_waiting_on_reconciliation_is_not_an_automatic_retry() -> None:
+    view = _progress()
+    summary_status(view, "RETRY_WAITING", "unknown_external_side_effect")
+    assert view.summary_state == "WAITING"
+    assert "不会自动重发" in view.summary_message

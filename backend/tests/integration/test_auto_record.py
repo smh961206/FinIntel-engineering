@@ -175,17 +175,32 @@ def test_clean_eof_uses_fresh_live_observation_before_reconnecting(
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("commit_during_read", [False, True])
 def test_clean_eof_waits_for_recheck_slower_than_base_deadline(
-    tmp_path: Path, platform: Platform
+    tmp_path: Path, platform: Platform, commit_during_read: bool
 ) -> None:
-    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "clean_eof_slow"))
+    asyncio.run(
+        verify(
+            tmp_path.resolve(),
+            platform,
+            False,
+            False,
+            "clean_eof_slow",
+            commit_during_read=commit_during_read,
+        )
+    )
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_open_flv_stall_releases_egress_and_recovers_same_recording(
     tmp_path: Path, platform: Platform
 ) -> None:
-    with patch("finintel.recording.bili_trial.MEDIA_IDLE_SECONDS", 0.5):
+    # 第二条连接正常结束时故意让主动复核挂起。缩短本例 EOF 等待，
+    # 仍验证复核被取消及同场次媒体完整封存。
+    with (
+        patch("finintel.recording.bili_trial.MEDIA_IDLE_SECONDS", 0.5),
+        patch("finintel.recording.bili_trial.EOF_RECHECK_WAIT_SECONDS", 1.0),
+    ):
         asyncio.run(verify(tmp_path.resolve(), platform, False, False, "media_stall"))
 
 
@@ -265,7 +280,13 @@ def test_capture_writes_before_slow_processor_start(tmp_path: Path, platform: Pl
 
 
 async def verify(
-    root: Path, platform: Platform, restart: bool, process_failure: bool, fault: str = ""
+    root: Path,
+    platform: Platform,
+    restart: bool,
+    process_failure: bool,
+    fault: str = "",
+    *,
+    commit_during_read: bool = False,
 ) -> None:
     database = Database(
         DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], pool_size=1, max_overflow=0)
@@ -418,8 +439,6 @@ async def verify(
                 assert kwargs.get("platform", "bilibili") == platform
                 if fault == "enter_review":
                     assert url == "https://pull-cold-f5.douyincdn.com/live/test.flv?fixture=1"
-                if fault in ("partial_header", "partial_status"):
-                    assert url.endswith(f"fixture={relay.await_count}")
                 if fault in ("hls_switch", "config_change") and relay.await_count == 1:
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
                 elif fault == "config_change" and relay.await_count == 2:
@@ -561,6 +580,10 @@ async def verify(
                             await asyncio.sleep(0.02)
 
             relay.side_effect = send
+
+            def relayed_queries() -> list[str]:
+                return [urlsplit(call.args[0]).query for call in relay.await_args_list]
+
             read = AsyncMock()
             backup = AsyncMock(
                 return_value={
@@ -767,7 +790,8 @@ async def verify(
                             },
                         }
                         if fault in ("fresh_flv_overlap", "fresh_flv_rejected"):
-                            primary["stream_url"]["flv_pull_url"]["HD1"] = (
+                            # 备用请求只在首候选失败后并发发起，等待它的线路必须排在第二。
+                            primary["stream_url"]["flv_pull_url"]["SD2"] = (
                                 "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=3"
                             )
 
@@ -1215,6 +1239,7 @@ async def verify(
                         return
                     if fault == "fresh_flv_rejected":
                         await recorder(account, lease, session_id)
+                        assert relayed_queries() == ["fixture=1", "fixture=3"]
                         async with database.session() as db:
                             failed = await db.scalar(
                                 select(RecordingRun).where(RecordingRun.session_id == session_id)
@@ -1230,6 +1255,8 @@ async def verify(
                         return
                     if fault in ("hls_fresh_flv", "fresh_flv_only", "fresh_flv_overlap"):
                         await recorder(account, lease, session_id)
+                        if fault == "fresh_flv_overlap":
+                            assert relayed_queries() == ["fixture=1", "fixture=3", "fixture=2"]
                         async with database.session() as db:
                             actual = await db.scalar(
                                 select(RecordingRun).where(RecordingRun.session_id == session_id)
@@ -1309,6 +1336,7 @@ async def verify(
 
                             read.side_effect = read_during_stall
                         eof_waiting = asyncio.Event()
+                        sample_committed = asyncio.Event()
                         original_live = BiliTrial._live
 
                         async def observe_eof_wait(
@@ -1318,6 +1346,7 @@ async def verify(
                             observed_after: datetime | None = None,
                             original_live: Callable[..., Awaitable[bool]] = original_live,
                             eof_waiting: asyncio.Event = eof_waiting,
+                            sample_committed: asyncio.Event = sample_committed,
                         ) -> bool:
                             if (
                                 fault in ("clean_eof", "clean_eof_slow")
@@ -1341,7 +1370,12 @@ async def verify(
                                 trial, binding, observed_after=observed_after
                             )
                             if observed_after is not None and not live and relay.await_count == 1:
+                                first_read = not eof_waiting.is_set()
                                 eof_waiting.set()
+                                # 游标查询读取旧快照，返回结果前同场复核恰好提交。
+                                # 基础等待已结束，仍须重读一次已提交的结果。
+                                if commit_during_read and first_read:
+                                    await sample_committed.wait()
                             return live
 
                         async def confirm_next_sample(
@@ -1360,11 +1394,14 @@ async def verify(
 
                         if fault in ("clean_eof", "clean_eof_slow"):
 
-                            async def recheck_capture(*args: object) -> None:
+                            async def recheck_capture(
+                                *args: object, committed: asyncio.Event = sample_committed
+                            ) -> None:
                                 if fault == "clean_eof_slow":
                                     # 基础等待已结束，复核仍在进行时不得提前封存。
                                     await asyncio.sleep(0.7)
                                 await confirm_next_sample()
+                                committed.set()
 
                             recorder.recheck = AsyncMock(side_effect=recheck_capture)
                         stall_checked = asyncio.Event()
@@ -1442,6 +1479,7 @@ async def verify(
                         return
                     if platform == "bilibili" and fault in ("partial_header", "partial_status"):
                         await recorder(account, lease, session_id)
+                        assert relayed_queries() == ["fixture=1", "fixture=2"]
                         async with database.session() as db:
                             history = (
                                 await db.scalars(
@@ -1670,6 +1708,9 @@ async def verify(
                         ):
                             # 同一官方响应中的首候选临时失败后，应在本轮立即尝试
                             # 下一候选并成功录制，不再等下一次 LIVE 轮询。
+                            if fault in ("partial_header", "partial_status"):
+                                # 自动录制按画质优先选择 HD1，再切换到 SD1。
+                                assert relayed_queries() == ["fixture=2", "fixture=1"]
                             assert relay.await_count == 2
                             assert read.await_count == 1
                             async with database.session() as db:

@@ -537,7 +537,8 @@ async def _scenario(
             200,
             json={
                 "request_id": f"correction-asr-{len(audio_calls)}",
-                "text": "融资容券",
+                # 自动场次含可选句末，首窗与尾窗都需模型判断。
+                "text": "融资容券。继续。" if automatic else "融资容券",
                 "duration_ms": 1,
             },
         )
@@ -551,7 +552,7 @@ async def _scenario(
                 for item in data["payload"]["candidates"]
                 if item["required"] or item["kind"] == "terminal"
             ]
-            assert all(part["text"] == "融资融券" for part in data["payload"]["segments"])
+            assert all(part["text"] == "融资融券。继续。" for part in data["payload"]["segments"])
             chat_calls.append("reading")
             return httpx.Response(
                 200,

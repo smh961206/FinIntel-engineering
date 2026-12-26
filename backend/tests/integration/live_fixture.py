@@ -1,13 +1,18 @@
 """合成直播样本，无平台凭证或网络访问。"""
 
 import subprocess
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
 from finintel.ai.deepseek_pricing import ChatTokenTariff
-from finintel.db.models import Content, Creator, LiveSession, PlatformAccount
+from finintel.ai.prompts import PromptVersionService
+from finintel.ai.service_policy import POLICY_KEY, PolicyVersion, ServicePolicy
+from finintel.db.models import Content, Creator, LiveSession, PlatformAccount, Setting
 from finintel.db.session import Database
 
 
@@ -101,9 +106,6 @@ def synthetic(seconds: int, *, timeout: int = 20, frequency: int = 440) -> bytes
 
 
 async def seed_system_budget(database: Database) -> None:
-    from finintel.ai.service_policy import POLICY_KEY, PolicyVersion, ServicePolicy
-    from finintel.db.models import Setting
-
     async with database.session_factory.begin() as db:
         published = PolicyVersion(
             revision=1,
@@ -112,3 +114,54 @@ async def seed_system_budget(database: Database) -> None:
         )
         if not await db.scalar(select(Setting).where(Setting.key == POLICY_KEY)):
             db.add(Setting(key=POLICY_KEY, value=published.model_dump(mode="json")))
+
+
+@asynccontextmanager
+async def temporary_summary_route(
+    database: Database, revision: int, route: dict[str, Any]
+) -> AsyncIterator[None]:
+    """临时库已有系统预算时只覆盖 PT-010 路由。提交后子进程也能读取该版本。"""
+    query = select(Setting).where(Setting.key == POLICY_KEY).with_for_update()
+    async with database.session_factory.begin() as db:
+        row = await db.scalar(query)
+        previous = row.value if row is not None else None
+        policy = (previous or {}).get("policy", {})
+        value = {
+            "revision": revision,
+            "published_at": datetime.now(UTC).isoformat(),
+            "policy": {**policy, "routes": {**policy.get("routes", {}), "PT-010": route}},
+        }
+        if row is None:
+            db.add(Setting(key=POLICY_KEY, value=value))
+        else:
+            row.value = value
+    try:
+        yield
+    finally:
+        async with database.session_factory.begin() as db:
+            row = await db.scalar(query)
+            assert row is not None
+            if previous is None:
+                await db.delete(row)
+            else:
+                row.value = previous
+
+
+@asynccontextmanager
+async def temporary_summary_prompt(prompts: PromptVersionService, body: str) -> AsyncIterator[None]:
+    """旧协议测试结束后还原原模板，下一场不沿用这个兼容样本。"""
+    current = (await prompts.published_snapshot("PT-010")).task
+    draft = await prompts.save_draft(
+        code="PT-010",
+        body=body,
+        variables=current.variables,
+        output_schema=current.output_schema,
+        change_reason="旧协议兼容性回归",
+    )
+    await prompts.publish(draft.id)
+    try:
+        yield
+    finally:
+        await prompts.rollback(
+            code="PT-010", target_revision=current.revision, reason="恢复临时库原总结模板"
+        )

@@ -39,7 +39,7 @@ from finintel.auth.poll_errors import (
     PollTemporary,
     VerificationStopped,
 )
-from finintel.collection.live_poll import LIVE_PROBE_TIMEOUT, probe_started_after
+from finintel.collection.live_poll import probe_started_after
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
@@ -80,9 +80,9 @@ from .supervisor import (
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 STATUS_REFRESH_AFTER_GRACE_SECONDS = 45
 EOF_RECHECK_SECONDS = 8.0
-# 主动复核可能先等账号锁上的在途探测，再完成一次最长探测。8 秒基础等待
-# 结束时若复核仍在进行，继续等到该上限，避免直播仍可能继续时提前封存。
-EOF_RECHECK_WAIT_SECONDS = LIVE_PROBE_TIMEOUT * 2
+# ADR-217 约定 EOF 后等待同场复核的总上限。独立于监控探测时限，
+# 避免调整平台网络超时时连带推迟录制封存。
+EOF_RECHECK_WAIT_SECONDS = 24.0
 FAST_CONNECT_SECONDS = 5.0
 FAST_HEADER_SECONDS = 3.0
 TRANSIENT_CAPTURE_CODES = frozenset(
@@ -1630,10 +1630,15 @@ class BiliTrial:
                         try:
                             while True:
                                 await ongoing(draining=False)
+                                pending_at_read = observation is not None and not observation.done()
                                 if await self._live(binding, observed_after=clean_eof_at):
                                     break
                                 now = loop.time()
                                 recheck_pending = observation is not None and not observation.done()
+                                if pending_at_read and not recheck_pending:
+                                    # 查询可能读到复核提交前的游标。仅在完成瞬间重读一次，
+                                    # 不延长截止时间、不发起新的平台请求。
+                                    continue
                                 if now >= wait_deadline or (
                                     now >= deadline and not recheck_pending
                                 ):

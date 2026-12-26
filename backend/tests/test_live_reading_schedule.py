@@ -1,21 +1,32 @@
 """在不连接平台、数据库或供应商的情况下验证同场任务顺序。"""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 from uuid import uuid4
 
+import httpx
 import pytest
+from fastapi import APIRouter, FastAPI
+from sqlalchemy import Select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Dialect
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel import live_documents
+from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.models import AgentOutcomeKind
 from finintel.config.models import CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import Content, LiveSession
-from finintel.runtime.service import TaskRuntime
+from finintel.db.session import Database
+from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
+from finintel.runtime.worker import WorkerExecutionError
 from finintel.transcription import reading_layout_jobs as jobs
-from finintel.transcription.reading_layout import SourceLine, input_digest
+from finintel.transcription.reading_layout import SourceLine, document_id, input_digest
 from finintel.transcription.real_correction import corrections_pending, task_id
 
 
@@ -32,6 +43,74 @@ def fragment(seq: int, text: str = "原稿。") -> SourceLine:
         anchor_id=uuid4(),
         text=text,
     )
+
+
+def test_page_checks_each_layout_against_its_own_window() -> None:
+    content = uuid4()
+    lines = (fragment(5, "继续。"), fragment(6, "换个话题。"))
+    versions = {
+        document_id(content, 1, window): SimpleNamespace(
+            id=uuid4(),
+            input_hash=input_digest(lines),
+            payload={
+                "annotations": {
+                    str(line.id): {
+                        "sentence_ends": [len(line.text)],
+                        "paragraph_ends": [len(line.text)],
+                    }
+                }
+            },
+        )
+        for window, line in enumerate(lines)
+    }
+    database = MagicMock(spec=Database)
+    db = Mock(spec=AsyncSession)
+    database.session.return_value.__aenter__.return_value = db
+    rows, timings = Mock(), Mock()
+    rows.mappings.return_value.all.return_value = [line.model_dump() for line in lines]
+    timings.tuples.return_value.all.return_value = []
+    db.execute.side_effect = [rows, timings, rows, timings]
+
+    def lookup(query: Select[object]) -> object:
+        return next(
+            (versions[key] for key in query.compile().params.values() if key in versions), content
+        )
+
+    db.scalar.side_effect = lookup
+    app, router = FastAPI(), APIRouter()
+    live_documents.mount_documents(router, database)
+    app.include_router(router)
+
+    async def fetch() -> list[dict[str, object]]:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.get(f"/contents/{content}/transcript")
+            response.raise_for_status()
+            return [item["reading_breaks"] for item in response.json()["items"]]
+
+    with (
+        patch.object(jobs, "read_window", return_value=lines),
+        patch.object(live_documents, "read_alignment", return_value=[]),
+    ):
+        first, second = asyncio.run(fetch())
+        assert first["sentence_ends"] == [3]
+        assert second["sentence_ends"] == [5]
+        assert first["layout_version_id"] != second["layout_version_id"]
+        versions[document_id(content, 1, 0)].input_hash = "stale"
+        assert asyncio.run(fetch()) == [None, second]
+
+
+def test_local_fallback_keeps_paid_identity_but_uses_its_own_task() -> None:
+    content, failed = uuid4(), uuid4()
+    pilot = ReadingLayoutPilot(session_id=uuid4(), limit_cny=Decimal(1), max_calls=2)
+    source = (fragment(5, "未完，"), fragment(6, "下一窗口。"))
+    draft = jobs._layout_draft(content, 1, 0, source, (uuid4(), uuid4(), uuid4()), None, pilot)
+    assert not draft.external_side_effects
+    previous = replace(draft, external_side_effects=True)
+    assert draft.idempotency_key() == previous.idempotency_key()
+    local = replace(draft, semantic_inputs={**draft.semantic_inputs, "boundary_after": str(failed)})
+    assert local.idempotency_key() != previous.idempotency_key()
 
 
 @pytest.mark.parametrize("state", list(TaskState))
@@ -80,7 +159,8 @@ def test_window_before_and_after_correction(pair: str) -> None:
             session_id=session if pair == "same" else uuid4(), limit_cny=Decimal(1), max_calls=1
         )
     )
-    first = fragment(0).model_copy(update={"corrected_version_id": uuid4()})
+    first = fragment(0, "原稿。下一句。").model_copy(update={"corrected_version_id": uuid4()})
+    blank = fragment(2, " ")
     following = fragment(6)
     corrected = following.model_copy(update={"corrected_version_id": uuid4(), "text": "校对稿。"})
     page = Mock()
@@ -94,7 +174,6 @@ def test_window_before_and_after_correction(pair: str) -> None:
             [(task_id(following.raw_version_id), "WAITING_BUDGET")],
             page,
             page,
-            page,
             settled,
         ]
         if pair == "same"
@@ -106,7 +185,7 @@ def test_window_before_and_after_correction(pair: str) -> None:
             "read_window",
             side_effect=[
                 (first,),
-                (first, fragment(2, " "), following),
+                (first, blank, following),
                 (first, corrected),
                 (first,),
             ],
@@ -121,6 +200,13 @@ def test_window_before_and_after_correction(pair: str) -> None:
         scan()
         runtime.create_task.assert_not_awaited()
         scan()
+        pending = db.scalar.await_args.args[0]
+        dialect: type[Dialect] = postgresql.dialect
+        sql = str(pending.compile(dialect=dialect(), compile_kwargs={"literal_binds": True}))
+        assert "usage_reservations.state IN ('reserved', 'submitted', 'unknown')" in sql
+        assert "task_attempts.task_id = finintel.tasks.id" in sql
+        assert str(document_id(content, 1, 0)) in sql
+        assert input_digest((first, blank, following)) in sql
         if pair != "same":
             remaining.assert_not_awaited()
             runtime.create_task.assert_awaited_once()
@@ -139,6 +225,120 @@ def test_window_before_and_after_correction(pair: str) -> None:
         assert runtime.create_task.await_args.args[0].semantic_inputs["digest"] == input_digest(
             (first,)
         )
+
+
+def test_closed_window_requires_settlement_for_every_round_of_the_same_run() -> None:
+    db = Mock(spec=AsyncSession)
+    db.execute.return_value = Mock()
+    draft = Mock(spec=TaskDraft)
+    draft.content_id = uuid4()
+    draft.idempotency_key.return_value = "fixture"
+    task_id, run_id = uuid4(), uuid4()
+    receipt = {
+        "task_id": task_id,
+        "control_reason": "READING_LAYOUT_FAILED",
+        "effect": "confirmed",
+        "agent_kind": jobs.PROMPT,
+        "run_state": "FAILED",
+        "run_id": run_id,
+        "reservation_state": "settled",
+        "reservation_id": uuid4(),
+        "quality": "reported",
+        "real_spend": True,
+    }
+    repair = {**receipt, "reservation_id": uuid4(), "quality": "reconciled"}
+
+    def resolve(*rows: dict[str, object]) -> object:
+        db.execute.return_value.all.return_value = [SimpleNamespace(**row) for row in rows]
+        return asyncio.run(jobs.settled_layout_failure(db, draft))
+
+    assert resolve(receipt) == task_id
+    query = db.execute.await_args.args[0]
+    dialect: type[Dialect] = postgresql.dialect
+    sql = str(query.compile(dialect=dialect(), compile_kwargs={"literal_binds": True}))
+    assert "tasks.idempotency_key = 'fixture'" in sql
+    assert "READING_LAYOUT_FAILED" in sql
+    assert "READING_LAYOUT_INVALID" in sql
+    assert "LEFT OUTER JOIN finintel.usage_ledger" in sql
+    assert resolve(receipt, repair) == task_id
+    # 已结算的第一轮输出未通过，第二轮申请没有获批，不能再从头重试。
+    budget = {**receipt, "run_state": "WAITING_BUDGET"}
+    assert resolve(budget) == task_id
+    assert resolve(budget, {**repair, "run_state": "WAITING_BUDGET"}) is None
+    assert resolve({**budget, "reservation_state": "unknown"}) is None
+    assert resolve({**budget, "effect": "unknown"}) is None
+    legacy_budget = {**budget, "control_reason": "READING_PRIOR_USAGE", "effect": "unknown"}
+    assert resolve(legacy_budget) == task_id
+    assert resolve({**legacy_budget, "run_state": "FAILED"}) is None
+    assert resolve({**legacy_budget, "quality": "estimated"}) is None
+    assert (
+        resolve({**receipt, "control_reason": "READING_LAYOUT_INVALID", "run_state": "VALIDATED"})
+        == task_id
+    )
+    assert resolve() is None
+    assert resolve(receipt, receipt) is None
+    assert resolve({**receipt, "effect": "unknown"}) is None
+    assert resolve({**receipt, "run_state": "PARTIAL"}) is None
+    assert resolve({**receipt, "run_state": "UNKNOWN_EXTERNAL"}) is None
+    assert resolve(receipt, repair, {**repair, "reservation_id": uuid4()}) is None
+    for patch_row in (
+        {"reservation_state": "unknown"},
+        {"reservation_state": "submitted"},
+        {"quality": None},
+        {"quality": "estimated"},
+        {"real_spend": False},
+        {"run_id": uuid4()},
+        {"agent_kind": "PT-025"},
+    ):
+        assert resolve(receipt, {**repair, **patch_row}) is None
+
+
+@pytest.mark.parametrize("first_call_settled", [False, True])
+def test_wait_for_budget_only_before_first_reading_call(first_call_settled: bool) -> None:
+    content = uuid4()
+    lines = (fragment(0, "先说第一点。再说第二点。"),)
+    pilot = ReadingLayoutPilot(session_id=uuid4(), limit_cny=Decimal(1), max_calls=1)
+    draft = jobs._layout_draft(content, 1, 0, lines, (uuid4(), uuid4(), uuid4()), None, pilot)
+    ctx = MagicMock()
+    ctx.task_kind = jobs.KIND
+    ctx.manifest = draft.manifest()
+    ctx.runtime.get_task = AsyncMock(
+        return_value=SimpleNamespace(task=SimpleNamespace(content_id=content, result_manifest={}))
+    )
+    ctx.runtime.record_side_effect_state = AsyncMock()
+    db = Mock(spec=AsyncSession)
+    db.execute.return_value = Mock()
+    db.execute.return_value.all.return_value = []
+    agent = MagicMock()
+    agent.database.session.return_value.__aenter__.return_value = db
+    agent.providers.registration_for_role.return_value.provider = Mock(
+        spec=DeepSeekCorrectionProvider
+    )
+    agent.prompts.historical_snapshot = AsyncMock()
+    agent.run = AsyncMock(
+        return_value=SimpleNamespace(
+            kind=AgentOutcomeKind.WAITING_BUDGET,
+            reason="reading_pilot_limit",
+            trace=SimpleNamespace(
+                reservation_ids=(uuid4(),) if first_call_settled else (),
+                cost_unknown=False,
+            ),
+        )
+    )
+    handler = jobs.ReadingLayoutHandler(agent, pilot)
+    with patch.object(jobs, "_authorize"), patch.object(jobs, "read_window", return_value=lines):
+        if first_call_settled:
+            with pytest.raises(WorkerExecutionError) as failure:
+                asyncio.run(handler.execute(ctx))
+            assert failure.value.code == "READING_LAYOUT_FAILED"
+            assert failure.value.side_effect_state == "confirmed"
+            assert not failure.value.retryable
+            ctx.runtime.record_side_effect_state.assert_awaited_once_with(ctx.claim, "confirmed")
+        else:
+            result = asyncio.run(handler.execute(ctx))
+            assert result.state == TaskState.WAITING_BUDGET
+            ctx.runtime.record_side_effect_state.assert_not_awaited()
+    agent.run.assert_awaited_once()
 
 
 @pytest.mark.parametrize("with_seed", [True, False])

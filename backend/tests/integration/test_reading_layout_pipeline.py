@@ -6,7 +6,8 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from typing import Literal
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -25,17 +26,27 @@ from finintel.db.models import (
     Document,
     DocumentVersion,
     LiveSession,
+    Setting,
     SourceAnchor,
+    Task,
     TaskAttempt,
     TranscriptSegment,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import mount_documents
+from finintel.live_policy import CREATOR_PREFIX
+from finintel.live_reconcile import reconcile_unknown_calls
+from finintel.live_reprocess import LiveReprocessRequest, reprocess
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.worker import RuntimeWorkerApp
 from finintel.transcription.reading_layout import BoundarySelection, document_id
-from finintel.transcription.reading_layout_jobs import enqueue_reading_layout
+from finintel.transcription.reading_layout_jobs import (
+    KIND,
+    enqueue_reading_layout,
+    scan_reading_layouts,
+)
 
 pytestmark = [
     pytest.mark.integration,
@@ -50,18 +61,80 @@ def test_reading_layout_publication_and_stale_version(real: bool) -> None:
 
 
 def test_reading_prompt_review() -> None:
-    asyncio.run(_pipeline(True, review=True))
+    asyncio.run(_pipeline(True, mode="review"))
 
 
-async def _pipeline(real: bool, review: bool = False) -> None:
+@pytest.mark.parametrize("mode", ["invalid", "forced", "repair_wait"])
+def test_system_layout_without_extra_provider_call(
+    mode: Literal["invalid", "forced", "repair_wait"],
+) -> None:
+    asyncio.run(_pipeline(True, mode=mode))
+
+
+def test_unsettled_layout_window_blocks_automatic_resend_after_pilot_change() -> None:
+    asyncio.run(_pipeline(True, mode="unknown"))
+
+
+def test_manual_layout_with_identical_breaks_replaces_system_provenance() -> None:
+    asyncio.run(_pipeline(True, mode="manual"))
+
+
+async def _manual_layout(
+    worker: RuntimeWorkerApp, session_id: UUID, fallback: DocumentVersion
+) -> None:
+    request = LiveReprocessRequest(stage="reading", sequence=0)
+    preview = await reprocess(worker.runtime, session_id, request)
+    assert preview.task_id is None
+    receipt = await reprocess(
+        worker.runtime, session_id, request.model_copy(update={"confirm": preview.digest})
+    )
+    assert receipt.task_id
+    job = (await worker.runtime.get_task(receipt.task_id)).task
+    assert "boundary_after" not in job.input_manifest["semantic_inputs"]
+    assert (
+        await worker.task_worker.execute(
+            task_id=job.id,
+            dispatch_generation=job.dispatch_generation,
+            worker_id="reading-manual-test",
+        )
+        == "completed:SUCCESS"
+    )
+    async with worker.runtime.database.session() as session:
+        layout = await session.get(Document, fallback.document_id)
+        assert layout
+        assert layout.current_version_id
+        current = await session.get(DocumentVersion, layout.current_version_id)
+        assert current
+        assert current.parent_version_id == fallback.id
+        assert current.payload["annotations"] == fallback.payload["annotations"]
+        assert current.origin == "ai"
+        assert "boundary_after" not in current.payload
+        run = await session.scalar(
+            select(AgentRun)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(TaskAttempt.task_id == job.id)
+        )
+        assert run
+        assert run.state == "VALIDATED"
+        assert current.agent_run_id == run.id
+
+
+async def _pipeline(
+    real: bool,
+    mode: Literal[
+        "valid", "review", "invalid", "forced", "repair_wait", "unknown", "manual"
+    ] = "valid",
+) -> None:
     db = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     asr = None
     chat = None
+    recovery = mode in ("invalid", "repair_wait", "manual")
     try:
         _, content, session_id = await create_live(db)
         async with db.session() as session, session.begin():
             source_ids = []
-            for seq, body in enumerate(("这个观点还没有", "说完。另一个观点是黄金。")):
+            ending = "说完。" if mode == "forced" else "说完。另一个观点是黄金。"
+            for seq, body in enumerate(("这个观点还没有", ending)):
                 doc = Document(id=uuid4(), kind="raw_asr", content_id=content)
                 session.add(doc)
                 await session.flush()
@@ -71,6 +144,7 @@ async def _pipeline(real: bool, review: bool = False) -> None:
                     revision=1,
                     origin="source",
                     body=body,
+                    payload={"simulated": not real},
                     schema_version="raw_asr.v1",
                     input_hash=str(uuid4()),
                 )
@@ -110,7 +184,7 @@ async def _pipeline(real: bool, review: bool = False) -> None:
             pilot = ReadingLayoutPilot(
                 session_id=session_id,
                 limit_cny="1",
-                max_calls=4 if review else 2,
+                max_calls={"review": 4, "repair_wait": 1, "manual": 3}.get(mode, 2),
                 price_version="correction-fixture",
                 input_per_million="2",
                 output_per_million="8",
@@ -118,6 +192,14 @@ async def _pipeline(real: bool, review: bool = False) -> None:
 
             def reply(request: httpx.Request) -> httpx.Response:
                 calls.append(request.url.path)
+                if mode == "unknown":
+                    raise httpx.ReadTimeout("fixture", request=request)
+                # 裸对象符合 Schema，但引用的是不允许结束句子的普通片尾。
+                answer = (
+                    {"sentence_end_refs": ["s0:7", "s1:12"], "paragraph_end_refs": ["s1:12"]}
+                    if recovery and len(calls) <= 2
+                    else {"decision": "final", "output": output.model_dump(mode="json")}
+                )
                 return httpx.Response(
                     200,
                     json={
@@ -125,18 +207,16 @@ async def _pipeline(real: bool, review: bool = False) -> None:
                         "model": "deepseek-flash",
                         "choices": [
                             {
-                                "message": {
-                                    "content": json.dumps(
-                                        {
-                                            "decision": "final",
-                                            "output": output.model_dump(mode="json"),
-                                        }
-                                    )
-                                },
+                                "message": {"content": json.dumps(answer)},
                                 "finish_reason": "stop",
                             }
                         ],
-                        "usage": {"prompt_tokens": 200, "completion_tokens": 50},
+                        "usage": {
+                            "prompt_tokens": 200,
+                            "completion_tokens": 50,
+                            "prompt_cache_hit_tokens": 0,
+                            "prompt_cache_miss_tokens": 200,
+                        },
                     },
                 )
 
@@ -166,15 +246,111 @@ async def _pipeline(real: bool, review: bool = False) -> None:
         task = await enqueue_reading_layout(
             worker.runtime, content, 1, 0, fake_output=None if real else output, pilot=pilot
         )
-        assert (
-            await worker.task_worker.execute(
-                task_id=task.task.id,
-                dispatch_generation=task.task.dispatch_generation,
+        outcome = await worker.task_worker.execute(
+            task_id=task.task.id,
+            dispatch_generation=task.task.dispatch_generation,
+            worker_id="reading-layout-test",
+        )
+        if recovery or mode == "unknown":
+            assert outcome == "failed:READING_LAYOUT_FAILED"
+            assert len(calls) == (2 if mode in ("invalid", "manual") else 1)
+            assert pilot
+            failed = (await worker.runtime.get_task(task.task.id)).task
+            effect = "unknown" if mode == "unknown" else "confirmed"
+            assert failed.result_manifest["failure"]["side_effect_state"] == effect
+            async with db.session_factory.begin() as session:
+                live = await session.get(LiveSession, session_id)
+                assert live is not None
+                live.state = "CLOSED"
+                live.platform_state = "OFFLINE"
+                live.ended_at = datetime.now(UTC)
+                if mode == "manual":
+                    session.add(
+                        Setting(
+                            key=CREATOR_PREFIX + str(live.creator_id),
+                            value={
+                                "settings": {"reading": True},
+                                "since": {"reading": live.created_at.isoformat()},
+                            },
+                        )
+                    )
+            # 配置换版不能自动重发已付费失败或费用未明的同一窗口。
+            changed = pilot.model_copy(update={"max_calls": pilot.max_calls + 1})
+
+            async def assert_no_resend() -> None:
+                await scan_reading_layouts(worker.runtime, changed, None)
+                async with db.session() as session:
+                    existing = await session.scalars(
+                        select(Task.id).where(Task.content_id == content)
+                    )
+                    assert list(existing) == [failed.id]
+
+            await assert_no_resend()
+            if mode == "unknown":
+                entries = await reconcile_unknown_calls(
+                    db,
+                    worker.runtime,
+                    task_ids=[failed.id],
+                    evidence="临时库模拟对账，不批准重发",
+                    approve_retry=False,
+                )
+                assert len(entries) == 1
+                assert not entries[0].requeued
+                await assert_no_resend()
+                return
+            await scan_reading_layouts(worker.runtime, pilot, None)
+            async with db.session() as session:
+                job = await session.scalar(
+                    select(Task).where(
+                        Task.kind == KIND,
+                        Task.content_id == content,
+                        Task.state == "QUEUED",
+                    )
+                )
+                assert job
+                assert not job.input_manifest["external_side_effects"]
+                assert job.input_manifest["semantic_inputs"]["boundary_after"] == str(failed.id)
+            outcome = await worker.task_worker.execute(
+                task_id=job.id,
+                dispatch_generation=job.dispatch_generation,
                 worker_id="reading-layout-test",
             )
-            == "completed:SUCCESS"
-        )
-        if review:
+            await scan_reading_layouts(worker.runtime, pilot, None)
+            assert (await worker.runtime.get_task(failed.id)).task.state == "FAILED"
+        assert outcome == "completed:SUCCESS"
+        if recovery or mode == "forced":
+            async with db.session() as session:
+                system_doc = await session.get(Document, document_id(content, 1, 0))
+                assert system_doc is not None
+                assert system_doc.current_version_id
+                version = await session.get(DocumentVersion, system_doc.current_version_id)
+                assert version
+                assert version.origin == "system"
+                assert version.agent_run_id is None
+                annotations = version.payload["annotations"]
+                assert annotations[str(source_ids[0])] == {
+                    "sentence_ends": [],
+                    "paragraph_ends": [],
+                }
+                assert annotations[str(source_ids[1])] == {
+                    "sentence_ends": [3, 12] if recovery else [3],
+                    "paragraph_ends": [len(ending)],
+                }
+                if recovery:
+                    assert version.payload["boundary_after"] == str(task.task.id)
+                else:
+                    assert not task.task.input_manifest["external_side_effects"]
+                tasks = (
+                    await session.scalars(select(Task).where(Task.content_id == content))
+                ).all()
+                assert len(tasks) == (2 if recovery else 1)
+                expected_calls = {"invalid": 2, "repair_wait": 1, "forced": 0, "manual": 2}
+                assert len(calls) == expected_calls[mode]
+            if mode == "manual":
+                await _manual_layout(worker, session_id, version)
+                assert len(calls) == 3
+            return
+        if mode == "review":
             async with db.session_factory.begin() as session:
                 live = await session.get(LiveSession, session_id)
                 assert live is not None
@@ -242,8 +418,6 @@ async def _pipeline(real: bool, review: bool = False) -> None:
                     },
                 )
                 assert start.status_code == 202, start.text
-                from uuid import UUID
-
                 test = (await worker.runtime.get_task(UUID(start.json()["task_id"]))).task
                 assert (
                     await worker.task_worker.execute(

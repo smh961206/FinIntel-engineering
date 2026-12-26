@@ -1469,6 +1469,43 @@ it("直播记录筛选覆盖等待确认、收尾、停止跟踪与录制异常"
   expect(region.queryByRole("link", { name: /active00/ })).toBeNull();
 });
 
+it("从详情返回后已开始操作搜索框，迟到的直播记录不能抢走输入焦点", async () => {
+  const user = userEvent.setup();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    detail,
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(directory, async () => {
+      await gate;
+      return HttpResponse.json({ items: [session], next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await screen.findByRole("button", { name: "复制场次编号" });
+  act(() => {
+    window.history.pushState({}, "", "/live");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  const search = await screen.findByLabelText("搜索直播记录");
+  await user.click(search);
+  expect(search).toHaveFocus();
+  release();
+  await screen.findByRole("link", { name: /abdcbabc/ });
+  await act(async () => {
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+  });
+  await user.keyboard("远端年度");
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("远端年度");
+});
+
 it("直播记录搜索把关键词发给服务端并返回首屏之外的匹配场次", async () => {
   const user = userEvent.setup();
   const remote = {
@@ -1572,6 +1609,7 @@ it("状态未知时右上角角标只显示极简原因，不显示独立提示�
   render(<App />);
   expect(await screen.findByTestId("monitor-status-auth-account")).toHaveTextContent("待授权");
   expect(screen.getByTestId("monitor-status-binding-account")).toHaveTextContent("待核验");
+  expect(screen.getByTestId("monitor-status-retry-account")).toHaveTextContent("检测待重试");
   expect(screen.getByTestId("monitor-status-paused-account")).toHaveTextContent("检测暂停");
   expect(screen.getByTestId("monitor-status-paused-account")).not.toHaveTextContent("状态未知");
   expect(screen.getByTestId("monitor-status-checking-account")).toHaveTextContent("授权复核中");

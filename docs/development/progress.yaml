@@ -1,4 +1,83 @@
-version: '2.60'
+version: '2.61'
+live_recovery_20261226:
+  scope: M0-05、M1-01、M1-02、M1-04、M1-07、M1-08。修复直播语义分段、下播整场总结及双平台身份和房间检测。
+  status: mock_only
+  review: ADR-295 已批准。仅允许在 finintel-demo 按现有正式授权和预算自动接续，不手动重发，不更换配置或发布提示词。
+  observations:
+    - 代码定位到 PT-026 候选与编译规则不一致、旧关场判定不覆盖新失败、同页跨窗口验证误用邻文。只读核对现有任务中心，抖音 0ed87ad6、e8758eef、23b4e5f9、77d9d3e0 和 B 站 9b9cd263、04cb37ff、cc008064 的第二轮消息均确认首轮错误为 complete_sentence_boundary。已结算首轮遇修复预算不足时保留回执，单笔结算核实后可在关场本地恢复。
+    - f39e3edb 的 PT-010 V22 分章分页共 1 次调用，8,628 Token，费用 0.01482712 元，页面显示已结算，0 页完成。未取得最终模型原始输出，无法断言具体漏引。只读现场核对与本地新版本验收分开记录。
+    - PT-010 v1.3 分页漏引可进入已有的一轮修复。已结算的失败按同一冻结基线恢复，未知费用须先对账。保留合格页，本地摘录或汇编显示部分完成。费用核对不等于授权重新发送。
+    - 旧尝试丢失租约后可复用同摘要且有结算证据的已核验页。现有整场总结重算接口支持本地汇编后的二次确认，复用唯一的已完成分章，按概览和详述分别保存检查点。人工重算失败或取消后可重新预览，旧确认保持幂等，新确认在基线、版本、路由与结算核实后复用有效步骤。未新增前端操作。
+    - 复核与直播探测按层设置时限，B 站的可选标题不抢占已确认开播状态。受控出口只回传既有本人及房间接口的明确拒绝类别和规范化冷却秒数。并发手动检查不重复启动平台读取。凭证刷新暂时失败时保留扫码会话，操作和显示按最新可用状态限制。
+    - 二维码和会话查询瞬断时清旧码并保留原扫码会话有限重试。抖音房间页按现有租约余量等待，已有本人验证提示时区分 VERIFY 和普通超时，外部取消仍传播。
+    - 本机界面验收回传 12 组通过、read_feedback 失败。原日志显示等待执行记录加载失败提示超时。按实际界面改为打开更多详情，校验失败、重试响应、空记录及授权状态恢复。另用慢列表复现返回直播列表后搜索焦点被抢走，用户开始交互即取消延迟定位。
+    - 仅从本机 pytest 缓存找到本组选集中的 15 个失败节点，覆盖分析 10、旧版关场 1、录制恢复 4。未保留完整异常栈。按代码修正共用临时库的策略键冲突、模板还原与场次隔离，增加逐页幂等断言。录制封存不再随监控超时一同延长，保留原 8 秒基础等待及 24 秒上限，合成流按实际候选优先级校验。
+    - 连带检查 --next-live-text 时发现提示词管理测试会留下 PT-010 旧版变量和评测草稿，影响分析用例的编辑基线。将旧版模拟和候选创建放在同一回滚事务，验证原变量恢复、临时候选不再存在。
+    - 直接只读核验两场均已 CLOSED，7 个分段窗口各有两笔已结算 reported 回执，分章 f39e3edb 有一笔已结算 reported 回执，均为真实调用。未读取模型输出或凭据。
+    - 已结算的失败或取消窗口换配置后不自动重复付费，单纯对账不批准重发。手工重算断点与系统版本相同时保留新 AI 来源。重算预览只放行同基线已对账且已有本地补偿的总结挂起任务，提示需重算的重复详述页。身份拒绝恢复与业务权限拒绝分开，408/503 均保留扫码会话。
+    - 追加慢复核测试时发现 EOF 后复核恰好在旧游标读取期间提交可能提前封存。在临时 PG17 控制提交顺序，修复前两平台均未换线。仅在复核完成时重读一次本地游标，保留原 8 秒基础等待和 24 秒上限。
+  evidence:
+    - scripts/check_live_recovery.py
+    - scripts/test_live_recovery_check.py
+    - scripts/test_m1_pipeline.sh
+    - docs/adr/ADR-295.md
+    - backend/tests/test_live_reading_schedule.py
+    - backend/tests/test_reading_layout.py
+    - backend/tests/test_summary_stage_recovery.py
+    - backend/tests/test_chapter_recovery.py
+    - backend/tests/integration/test_reading_layout_pipeline.py
+    - backend/tests/integration/test_analysis_pipeline.py
+    - backend/tests/integration/test_whole_session_workflow.py
+    - backend/tests/integration/test_prompt_admin.py
+    - backend/tests/integration/test_live_fixture.py
+    - backend/tests/integration/test_auto_record.py
+    - backend/tests/test_bili_trial.py
+    - apps/web/scripts/check_ui.sh
+    - apps/web/scripts/test_read_feedback.py
+    - backend/tests/test_analysis_progress_status.py
+    - backend/tests/test_platform_read_timeouts.py
+    - backend/tests/test_auto_capture.py
+    - backend/tests/test_identity_recovery.py
+    - backend/tests/test_douyin_identity.py
+    - apps/web/src/components/AuthorizationActions.test.tsx
+    - apps/web/src/pages/LivePage.test.tsx
+    - apps/web/src/pages/taskGuidance.test.ts
+  checks:
+    - >-
+      backend 下 .venv/bin/ruff check .、.venv/bin/ruff format --check . 和 .venv/bin/mypy src tests
+      退出 0，501 个文件格式合规，478 个文件类型检查通过。
+    - >-
+      backend 下 .venv/bin/python -m pytest -q -p no:cacheprovider --tb=short tests/integration/test_live_fixture.py
+      tests/test_{reading_layout,transcript_prompt_examples,ai_strict_validation,live_reading_schedule,real_correction,identity_recovery,douyin_identity,auto_capture,douyin_discovery_retries,douyin_offline,douyin_direct,auth_gateway,platform_read_timeouts,platform_domains,analysis_round_policy,transcript_summary_plan,chapter_recovery,analysis_review,scene_routing,paid_tool_failures,ai_prompts,analysis_progress_status,task_context,bili_trial,flv_continuity}.py
+      tests/test_summary_*.py --deselect tests/test_identity_recovery.py::test_collector_monitor_can_start_while_other_platform_checks_identity
+      --deselect tests/test_bili_trial.py::test_bili_auto_serial_connections
+      退出 0，653 通过，2 项需要本机通信的测试在本轮选集中排除。包含从分章失败恢复、概览、详述、发布至停止重复调度的离线回归，及人工重算与检查点复用。
+    - >-
+      前轮 backend 下 .venv/bin/pytest -q --tb=short 退出 1。1614 通过，294 跳过，9 失败。
+      7 项回环端口绑定、2 项 Unix 套接字因 EPERM 无法执行，涉及 test_flv_transport、test_bili_trial、test_douyin_identity_visit、test_identity_recovery。无 PG17 临时库，集成用例不计为通过。
+    - >-
+      apps/web 下 pnpm typecheck、pnpm lint、pnpm format:check、pnpm api:check、pnpm exec vite build --outDir 临时目录、pnpm exec vitest run --maxWorkers=1
+      全部退出 0，48 文件 574 通过，含返回列表延迟定位回归。Node 26.15.1 高于项目声明的 22。
+      前轮本环境 bash apps/web/scripts/check_ui.sh 退出 1，构建成功，沙箱 Chrome 无法启动。用户本机 12 组通过，1 组失败，修正后的浏览器脚本尚待复验。
+    - >-
+      使用 backend/.venv/bin/python 运行 scripts/validate_openapi_official.py、scripts/validate_ai_contracts.py、
+      scripts/validate_runtime_contracts.py 均退出 0。scripts/validate_final_design.py 在当前工作区因本地凭证路径存在检查退出 1，未读取或修改凭证。
+      在临时目录复用原校验脚本，仅连接版本化文件与本次新增的七个项目文件，退出 0，60 项任务、197 个验收或 POC ID、292 份 ADR 通过静态校验。git diff --check 退出 0。
+    - >-
+      backend/.venv/bin/python -m pytest -q -p no:cacheprovider --tb=short scripts/test_live_recovery_check.py 退出 0，11 项离线测试通过。
+      脚本 Ruff、mypy --strict、bash -n scripts/test_m1_pipeline.sh 和 bash -n apps/web/scripts/check_ui.sh 通过。按 --live-recovery 选集执行 pytest --collect-only -m integration，收集 122 项。另对 test_prompt_admin.py、test_whole_session_workflow.py 和 test_analysis_pipeline.py 复核收集共 14 项，含重叠项。无修复后的实跑结果。
+      backend/.venv/bin/python scripts/check_live_recovery.py --verify 退出 3，首轮无法取得录制快照，未启动测试容器或浏览器。该命令将检查时间、保护及豁免计数、测试统计、失败位置及各组退出码写入临时目录 finintel-live-check-*.log。
+    - >-
+      本次获本机授权后执行 backend/.venv/bin/python scripts/check_live_recovery.py --verify，首次退出 0，PG17 11+111 项、本机通信 9 项、浏览器 13 组通过。
+      增补同断点与已对账补偿回归后再跑，临时 PG17 11+112 通过、抖音慢复核 1 项失败，本机通信 9 通过。单独在复核提交时返回旧快照，两个平台均复现 stream_reconnect_count 缺失。
+    - >-
+      Node 22.22.0 下 apps/web 的 pnpm typecheck、pnpm lint、pnpm format:check、pnpm api:check 和 pnpm exec vitest run --maxWorkers=1 退出 0，48 个文件 575 项通过。jsdom 未实现媒体 load()，浏览器验收独立执行。
+    - >-
+      修正复核竞态后 backend 下 .venv/bin/ruff check .、.venv/bin/ruff format --check .、.venv/bin/mypy src tests 均退出 0。
+      .venv/bin/python -m pytest -q --tb=short tests/test_{auto_capture,bili_trial,live_reading_schedule,platform_read_timeouts,summary_stage_recovery,reading_layout,chapter_recovery}.py --deselect tests/test_bili_trial.py::test_bili_auto_serial_connections 退出 0，354 项通过，本机通信另验。
+  deployment: 已批准定向更新，等待最终回归和实时门禁。无额外人工重发。
+  next: 核对部署后的自动恢复、正式报告、费用和监控状态。真实扫码、自然直播及供应商质量单独验收。
+  rollback: 无数据库迁移。先确认新增恢复任务不在运行，过录制保护门禁后按服务恢复旧代码，保留原始证据、版本、任务和费用。
 adr293_model_settings_20261225:
   scope: M1-04、M1-06、M1-07、M3-01；新校对任务必经模型、四画像推荐页签、5000 锚点长场测试与任务页面样式。
   status: deployed_pending_live_acceptance

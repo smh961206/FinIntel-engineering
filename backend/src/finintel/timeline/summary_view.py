@@ -55,7 +55,15 @@ def numbers(text: str) -> set[str]:
 
 
 ASSEMBLY_NOTE = "整场综合输出截断，按已校验分章汇编，未再次调用模型。"
+LOCAL_CHAPTER_NOTE = "分章模型结果未通过校验，部分分章使用冻结逐字稿本地摘录。"
+LOCAL_ASSEMBLY_NOTE = "概览或详述未完成，以下仅按已校验的分章和原文引用汇编。"
 PROJECTION = "topic-brief-v2"
+
+
+def partial_summary(result: ReplayReport) -> bool:
+    return result.coverage.partial or any(
+        note in result.limitations for note in (LOCAL_CHAPTER_NOTE, LOCAL_ASSEMBLY_NOTE)
+    )
 
 
 def summary_view(
@@ -171,7 +179,7 @@ def summary_view(
         version=canonical_sha256(
             {"projection": PROJECTION, "result": result.model_dump(mode="json")}
         ),
-        partial=coverage.partial,
+        partial=partial_summary(result),
         title=checked(data["title"], list(cited), "直播总结"),
         brief=brief,
         sections=sections,

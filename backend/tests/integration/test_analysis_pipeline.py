@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import sys
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -14,7 +15,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
-from live_fixture import chat_tariff
+from live_fixture import chat_tariff, temporary_summary_prompt, temporary_summary_route
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
@@ -116,10 +117,18 @@ def test_unknown_analysis_stops_resend() -> None:
 @pytest.mark.integration
 @pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
 @pytest.mark.parametrize(
-    ("gap", "reject_page", "kill_worker"),
-    [(False, False, False), (True, False, False), (True, True, False), (True, False, True)],
+    ("gap", "reject_page", "kill_worker", "lost_overview"),
+    [
+        (False, False, False, False),
+        (True, False, False, False),
+        (True, True, False, False),
+        (True, False, True, False),
+        (False, False, False, True),
+    ],
 )
-def test_three_summary_tasks(gap: bool, reject_page: bool, kill_worker: bool) -> None:
+def test_three_summary_tasks(
+    gap: bool, reject_page: bool, kill_worker: bool, lost_overview: bool
+) -> None:
     from test_coverage_db import seed_ended
 
     async def scenario() -> None:
@@ -139,32 +148,19 @@ def test_three_summary_tasks(gap: bool, reject_page: bool, kill_worker: bool) ->
                 }
                 for i, key in enumerate(("chapter_page", "chapter_merge", "overview", "detail"))
             }
-            async with database.session_factory.begin() as db:
-                db.add(
-                    Setting(
-                        key=POLICY_KEY,
-                        value={
-                            "revision": 71,
-                            "published_at": datetime.now(UTC).isoformat(),
-                            "policy": {"routes": {"PT-010": {**route, "profiles": profiles}}},
-                        },
-                    )
+            async with temporary_summary_route(database, 71, {**route, "profiles": profiles}):
+                await automatic_report(
+                    database,
+                    session,
+                    [],
+                    {},
+                    three_tasks=True,
+                    two_pages=gap,
+                    reject_page=reject_page,
+                    kill_worker=kill_worker,
+                    lost_overview=lost_overview,
                 )
-            await automatic_report(
-                database,
-                session,
-                [],
-                {},
-                three_tasks=True,
-                two_pages=gap,
-                reject_page=reject_page,
-                kill_worker=kill_worker,
-            )
         finally:
-            async with database.session_factory.begin() as db:
-                row = await db.scalar(select(Setting).where(Setting.key == POLICY_KEY))
-                if row and row.value["revision"] in (71, 72):
-                    await db.delete(row)
             await database.dispose()
 
     asyncio.run(scenario())
@@ -202,6 +198,7 @@ async def automatic_report(
     two_pages: bool = False,
     reject_page: bool = False,
     kill_worker: bool = False,
+    lost_overview: bool = False,
     child_task: UUID | None = None,
 ) -> None:
     calls = []
@@ -237,7 +234,8 @@ async def automatic_report(
             assert req.extensions["timeout"]["read"] == 120 + index
             if "edition" not in data["payload"]:
                 refs = [a["ref"] for a in data["anchors"]]
-                attempts.append(refs[0])
+                assert refs == [f"s{i + 1}" for i in range(len(refs))]
+                attempts.append(data["anchors"][0]["location"]["original_ref"])
                 if reject_page and len(attempts) == 2:
                     calls.pop()
                     return httpx.Response(429, headers={"Retry-After": "15"})
@@ -277,7 +275,7 @@ async def automatic_report(
         async with database.session_factory.begin() as db:
             fixture = await db.get(LiveSession, session)
             assert fixture
-            if manual:
+            if manual or lost_overview:
                 fixture.state = "CLOSED"
             # 升级前已开启总结的关场样本，应可延续原有处理，保留下播尾窗时间。
             db.add(
@@ -348,31 +346,28 @@ async def automatic_report(
         price_version="fixture",
         transport=httpx.MockTransport(lambda _: httpx.Response(400)),
     )
-    # 历史五阶段样本绑定当时的单路由 Pro，不依赖新安装的四画像推荐值。
-    legacy_policy = None
-    if finals and not unknown:
-        legacy_policy = Setting(
-            key=POLICY_KEY,
-            value={
-                "revision": 34,
-                "published_at": now.isoformat(),
-                "policy": {
-                    "routes": {
-                        "PT-010": {
-                            "model": "pro",
-                            "thinking": True,
-                            "max_tokens": 2500,
-                            "timeout_seconds": 90,
-                            "upgrade_chars": 0,
-                            "comparisons": {},
-                        }
-                    }
-                },
-            },
-        )
-        async with database.session_factory.begin() as db:
-            db.add(legacy_policy)
-    try:
+    async with AsyncExitStack() as cleanup:
+        cleanup.push_async_callback(audio.close)
+        cleanup.push_async_callback(provider.close)
+        cleanup.push_async_callback(pro.close)
+        if reading:
+            cleanup.push_async_callback(reading.close)
+        if finals and not unknown:
+            # 历史五阶段样本绑定当时的单路由 Pro，不依赖新安装的四画像推荐值。
+            await cleanup.enter_async_context(
+                temporary_summary_route(
+                    database,
+                    34,
+                    {
+                        "model": "pro",
+                        "thinking": True,
+                        "max_tokens": 2500,
+                        "timeout_seconds": 90,
+                        "upgrade_chars": 0,
+                        "comparisons": {},
+                    },
+                )
+            )
         worker, stack = await build_application_worker(
             database=database,
             queue_database_url=os.environ["M004_APP_SYNC_DSN"],
@@ -391,15 +386,9 @@ async def automatic_report(
         )
         if truncate:
             # 旧版汇编的冻结任务必须仍能续算和只读重投影。
-            old = await stack.prompts.published_snapshot("PT-010")
-            draft = await stack.prompts.save_draft(
-                code="PT-010",
-                body="旧版 PT-010 分章汇编回归样本",
-                output_schema=old.task.output_schema,
-                variables=old.task.variables,
-                change_reason="旧协议兼容性回归",
+            await cleanup.enter_async_context(
+                temporary_summary_prompt(stack.prompts, "旧版 PT-010 分章汇编回归样本")
             )
-            await stack.prompts.publish(draft.id)
         frozen = await freeze_report(stack, session)
         coverage = frozen.coverage
         if child_task:
@@ -645,6 +634,75 @@ async def automatic_report(
                         ],
                         "limitations": [],
                     }
+                    if lost_overview and i == 1:
+                        from finintel.live_reprocess import LiveReprocessRequest, reprocess
+                        from finintel.runtime.errors import RerunNotAllowed
+                        from finintel.runtime.service import ClaimedAttempt
+
+                        # 模拟概览已发送但丢失响应。持久化真实挂起状态和临时库对账凭据。
+                        held_id = await handler.scan(worker.runtime, live=False, selected=session)
+                        assert held_id
+                        claim = await worker.runtime.claim(
+                            task_id=held_id, dispatch_generation=1, worker_id="lost-overview"
+                        )
+                        assert isinstance(claim, ClaimedAttempt)
+                        async with database.session_factory.begin() as db:
+                            lost = AgentRun(
+                                agent_kind="PT-010",
+                                task_attempt_id=claim.attempt_id,
+                                model_snapshot={"provider": "fake", "request_profile": "overview"},
+                                input_manifest={},
+                                state="UNKNOWN_EXTERNAL",
+                            )
+                            db.add(lost)
+                            await db.flush()
+                            lost_id = lost.id
+                        pending = await stack.budgets.reserve(
+                            request_key=str(uuid4()), amount=Decimal("0.001"), agent_run_id=lost_id
+                        )
+                        assert isinstance(pending, BudgetReservation)
+                        await stack.budgets.mark_submitted(pending.id)
+                        await stack.budgets.mark_unknown(pending.id)
+                        await worker.runtime.fail_attempt(
+                            claim,
+                            code="UNKNOWN_EXTERNAL_EFFECT",
+                            reason="离线模拟响应丢失",
+                            retryable=True,
+                            side_effect_state="unknown",
+                        )
+                        request = LiveReprocessRequest(stage="summary")
+                        with pytest.raises(RerunNotAllowed):
+                            await reprocess(worker.runtime, session, request)
+                        await stack.budgets.reconcile_unknown(
+                            pending.id,
+                            actual_amount=Decimal("0.00058"),
+                            provider="fixture",
+                            provider_request_id=str(uuid4()),
+                            pricing_snapshot={},
+                            usage={},
+                            simulated=False,
+                        )
+                        with pytest.raises(RerunNotAllowed):
+                            await reprocess(worker.runtime, session, request)
+                        await execute(False, True)
+                        assert (
+                            await worker.runtime.get_task(held_id)
+                        ).task.state == "RETRY_WAITING"
+                        assert not await handler.scan(worker.runtime, live=False, selected=session)
+                        preview = await reprocess(worker.runtime, session, request)
+                        assert "复用本场" in preview.impact
+                        assert "分别调用模型" in preview.cost
+                        receipt = await reprocess(
+                            worker.runtime,
+                            session,
+                            request.model_copy(update={"confirm": preview.digest}),
+                        )
+                        assert receipt.task_id
+                        assert receipt.task_id != held_id
+                        with pytest.raises(RerunNotAllowed, match="处理中的任务"):
+                            await reprocess(worker.runtime, session, request)
+                        assert len(calls) == 1
+                        return
                     await execute(False, i == 2 and coverage.partial)
                 assert not await handler.scan(worker.runtime, live=False, selected=session)
                 total_calls = 4 if two_pages else 3
@@ -1149,15 +1207,6 @@ async def automatic_report(
             async with database.session() as db:
                 assert not await eligible(db, session)
             print("HTTP 替身增量、重建、总结、引用", count, len(finals), summaries, len(by_id))
-    finally:
-        if legacy_policy is not None:
-            async with database.session_factory.begin() as db:
-                await db.delete(legacy_policy)
-        if reading:
-            await reading.close()
-        await pro.close()
-        await provider.close()
-        await audio.close()
 
 
 @pytest.mark.integration

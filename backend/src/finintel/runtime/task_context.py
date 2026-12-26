@@ -161,12 +161,21 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
         if part is not None and window is not None:
             return f"第 {part} 段 · 逐字稿处理窗口 #{window}"
     if task.kind == "live.summary":
+        recovery = (
+            bool(data.get("recovered_from_task_id"))
+            and task.input_manifest.get("external_side_effects") is False
+        )
         if data.get("summary_stage") == "chapters":
             state = task.result_manifest.get("workflows", {}).get("summary-v1", {})
             steps = state.get("steps", {})
             pages = sum(key.startswith("chapter_page:") for key in steps)
             merges = sum(key.startswith("chapter_merge:") for key in steps)
-            return f"分章整理 · 已完成 {pages} 页 · 已归并 {merges} 次"
+            label = "分章整理 · 本地补全" if recovery else "分章整理"
+            return f"{label} · 已完成 {pages} 页 · 已归并 {merges} 次"
+        if recovery and data.get("summary_stage") in ("overview", "detail"):
+            return "已核验分章 · 本地汇编与发布"
+        if data.get("summary_stage") == "regenerate":
+            return "复用已核验分章 · 重新生成概览与详述"
         return summary_scope(data)
     if task.kind == "live.partial_report":
         return "当前已取得内容"
@@ -207,8 +216,13 @@ def result_summary(task: Task) -> str | None:
         entities = manifest.get("entity_ids")
         if isinstance(entities, list) and all(isinstance(value, str) for value in entities):
             return f"{len(entities)} 个实体提及"
-    if task.kind == "transcript.reading_layout" and manifest.get("empty") is True:
-        return "本次没有需要处理的目标内容"
+    if task.kind == "transcript.reading_layout":
+        if manifest.get("empty") is True:
+            return "本次没有需要处理的目标内容"
+        if manifest.get("reading_mode") == "settled_fallback":
+            return "已按原文句末和中断位置补充分段，未再次调用模型"
+        if manifest.get("reading_mode") == "deterministic":
+            return "按原文边界分段，无需调用模型"
     return None
 
 

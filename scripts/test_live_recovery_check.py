@@ -1,0 +1,206 @@
+"""在内存合成数据上验证只读筛选与停止条件，未连接实际部署。"""
+
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from io import StringIO
+from pathlib import Path
+from unittest.mock import ANY, patch
+
+import check_live_recovery as gate
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def isolate_reports(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+
+def test_protected_objects() -> None:
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.create_function("clock_timestamp", 0, lambda: 100)
+    try:
+        db.executescript("""
+            ATTACH ':memory:' AS finintel;
+            CREATE TABLE finintel.creators(id, name);
+            CREATE TABLE finintel.platform_accounts(
+              id, creator_id, platform, room_binding_revision, room_binding_state, room_id, web_rid
+            );
+            CREATE TABLE finintel.live_sessions(id,account_id,room_id,state);
+            CREATE TABLE finintel.monitor_cursors(account_id,kind,state,cursor_data);
+            CREATE TABLE finintel.recording_runs(session_id,ended_at);
+            CREATE TABLE finintel.recording_leases(session_id,account_id,expires_at);
+            INSERT INTO finintel.creators VALUES (1,'申明辉'), (2,'其他');
+            INSERT INTO finintel.platform_accounts VALUES
+              (1,1,'douyin',3,'VERIFIED',NULL,'15600057606'),
+              (2,2,'bilibili',1,'VERIFIED','8877477',NULL);
+            INSERT INTO finintel.live_sessions VALUES
+              (1,1,'15600057606','ACTIVE'), (2,2,'8877477','SUSPECT_END'),
+              (3,1,'999','FINALIZING'), (4,2,'8877477','CLOSED');
+            INSERT INTO finintel.monitor_cursors VALUES
+              (1,'live','UNKNOWN','{"revision": 3}'), (2,'live','LIVE','{}'),
+              (1,'live','OFFLINE','{"last_known":"LIVE","revision":2}'),
+              (2,'live','OFFLINE','{}'), (2,'publication','UNKNOWN','{}');
+            INSERT INTO finintel.recording_runs VALUES (4,NULL), (1,25);
+            INSERT INTO finintel.recording_leases VALUES (4,2,100), (4,2,101);
+        """)
+        rows = [dict(row) for row in db.execute(gate.OBJECTS)]
+        assert len(rows) == 8
+        assert sorted(row["kind"] for row in rows if gate.exempt(row)) == [
+            "直播会话",
+            "直播监控",
+        ]
+        assert sorted(row["kind"] for row in rows if not gate.exempt(row)) == sorted(
+            ["直播会话", "直播会话", "直播监控", "直播监控", "录制运行", "录制租约"]
+        )
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+def test_exact_binding_required(platform: str) -> None:
+    field = "room_id" if platform == "bilibili" else "web_rid"
+    room = gate.ROOMS[platform]
+    row = {
+        "name": "申明辉",
+        "platform": platform,
+        "kind": "录制运行",
+        field: room,
+        "room_binding_state": "VERIFIED",
+        "room": room,
+    }
+    assert gate.exempt(row)
+    for change in (
+        {"name": "申明辉 "},
+        {field: None},
+        {field: "111"},
+        {"room": None},
+        {"room": "123"},
+        {"room_binding_state": "UNKNOWN"},
+    ):
+        assert not gate.exempt({**row, **change})
+
+
+@pytest.mark.parametrize(
+    "error", [ValueError(), subprocess.TimeoutExpired("docker", 10), False]
+)
+def test_stop_before_starting_anything(error: Exception | bool) -> None:
+    with (
+        patch("sys.argv", ["check_live_recovery.py", "--verify"]),
+        patch.object(gate, "inspect_recording", side_effect=[error]),
+        patch.object(gate, "run_suite") as run,
+    ):
+        assert gate.main() == (2 if error is False else 3)
+        run.assert_not_called()
+
+
+def test_recheck_before_browser() -> None:
+    with (
+        patch("sys.argv", ["check_live_recovery.py", "--verify"]),
+        patch.object(gate, "inspect_recording", side_effect=[True, False]),
+        patch.object(gate, "run_suite", return_value=0) as run,
+    ):
+        assert gate.main() == 2
+        run.assert_called_once_with(
+            ["bash", "scripts/test_m1_pipeline.sh", "--live-recovery"],
+            ANY,
+        )
+
+
+def test_default_is_read_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DOCKER_HOST", raising=False)
+    with (
+        patch("sys.argv", ["check_live_recovery.py"]),
+        patch.object(
+            gate,
+            "docker",
+            side_effect=[
+                "unix:///fixture",
+                "0123456789ab db\n0123456789ac collector",
+                json.dumps({"time": "fixture", "objects": []}),
+            ],
+        ) as docker,
+        patch("subprocess.run") as run,
+    ):
+        assert gate.main() == 0
+        run.assert_not_called()
+        assert [call.args[0] for call in docker.call_args_list] == [
+            "context",
+            "ps",
+            "exec",
+        ]
+        assert "BEGIN READ ONLY;" in docker.call_args.kwargs["query"]
+        assert "SET LOCAL ROLE finintel_app;" in docker.call_args.kwargs["query"]
+
+
+def test_saved_summary_includes_gate_counts_without_creator_or_room(
+    tmp_path: Path,
+) -> None:
+    rows = [
+        {
+            "kind": "直播会话",
+            "name": name,
+            "platform": "bilibili",
+            "room_binding_state": "VERIFIED",
+            "room_id": "8877477",
+            "room": "8877477",
+        }
+        for name in ("申明辉", "其他博主")
+    ]
+    with (
+        patch("sys.argv", ["check_live_recovery.py", "--verify"]),
+        patch.object(gate, "target", return_value="fixture"),
+        patch.object(
+            gate, "docker", return_value=json.dumps({"time": "now", "objects": rows})
+        ),
+        patch.object(gate, "run_suite") as run,
+    ):
+        assert gate.main() == 2
+        run.assert_not_called()
+    (report,) = tmp_path.glob("finintel-live-check-*.log")
+    assert report.read_text().splitlines() == [
+        "录制保护检查 now 受保护 1 豁免 1",
+        "验收退出码 2",
+    ]
+
+
+def test_check_after_each_suite_and_retain_failure() -> None:
+    with (
+        patch("sys.argv", ["check_live_recovery.py", "--verify"]),
+        patch.object(gate, "inspect_recording", return_value=True) as checks,
+        patch.object(gate, "run_suite", side_effect=[1, 0, 0]) as run,
+    ):
+        assert gate.main() == 1
+        assert checks.call_count == 4
+        assert run.call_count == 3
+        assert run.call_args.args[0] == ["bash", "apps/web/scripts/check_ui.sh"]
+
+
+def test_summary_only_records_test_locations_and_status() -> None:
+    report = StringIO()
+    sample = (
+        "tests/integration/test_work.py:87: in execute\n"
+        "E   sqlalchemy.exc.IntegrityError: private\n"
+        "FAILED tests/integration/test_work.py::test_checkout[private] - private\n"
+        "1 failed, 21 passed, 1 warning in 7.25s\n"
+        "本次界面验收目录 /var/folders/test/T//finintel-ui.X2Y9Zo\n"
+        "本次界面验收目录 private /tmp/finintel-ui.X2Y9Zo\n"
+        "失败 read_feedback，详见 /tmp/private\n"
+        "通过 overview\n"
+        "private"
+    )
+    code = gate.run_suite([sys.executable, "-c", f"print({sample!r}); exit(1)"], report)
+    assert code == 1
+    summary = report.getvalue()
+    assert "private" not in summary
+    assert "tests/integration/test_work.py:87" in summary
+    assert "sqlalchemy.exc.IntegrityError" in summary
+    assert "test_checkout" in summary
+    assert "1 failed, 21 passed" in summary
+    assert "本次界面验收目录 /var/folders/test/T//finintel-ui.X2Y9Zo" in summary
+    assert "失败 read_feedback" in summary
+    assert "通过 overview" in summary
+    assert "退出码 1" in summary

@@ -8,9 +8,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.ai.errors import ProviderNotFound
+from finintel.ai.errors import ProviderNotFound, SchemaValidationError, SemanticValidationError
 from finintel.ai.models import AgentOutcomeKind
 from finintel.ai.scene_routing import FrozenRoute
+from finintel.ai.summary_stages import compact_summary_refs
 from finintel.db.models import AgentRun, Task, TaskAttempt, UsageReservation
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
@@ -20,8 +21,10 @@ from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerEx
 from . import edition
 from .analysis import AnalysisHandler, Plan
 from .coverage import Coverage, Line
-from .final_store import publish_report
+from .final_store import current, publish_report
 from .hierarchy import SummaryNode
+from .summary_plan import SUMMARY_WORKFLOW
+from .summary_view import LOCAL_ASSEMBLY_NOTE, LOCAL_CHAPTER_NOTE, partial_summary
 from .transcript_final import (
     FrozenInput,
     assemble_report,
@@ -32,7 +35,7 @@ from .transcript_final import (
 )
 
 type Output = dict[str, Any]
-WORKFLOW = "summary-v1"
+WORKFLOW = SUMMARY_WORKFLOW
 INPUT_BYTES = 38000 * 4
 # 为分章导航项留出空间，保证整页也能成为详述的证据单元。
 PAGE_BYTES = INPUT_BYTES - 1024
@@ -40,8 +43,24 @@ PAGE_BYTES = INPUT_BYTES - 1024
 MAX_PAGE_ANCHORS = 500
 
 
+def chapter_material(task: Task) -> tuple[tuple[Output, ...], tuple[Output, ...]]:
+    """自动接续和人工重算共用已发布的归并结果及有序分页。"""
+    result = task.result_manifest
+    steps = result["workflows"][WORKFLOW]["steps"]
+    leaves = tuple(
+        steps[f"chapter_page:{i}"]["output"]
+        for i in range(sum(key.startswith("chapter_page:") for key in steps))
+    )
+    return tuple(result["chapters"]), leaves
+
+
 def next_stage(
-    draft: TaskDraft, frozen: FrozenInput, base: UUID | None, records: list[Task]
+    draft: TaskDraft,
+    frozen: FrozenInput,
+    base: UUID | None,
+    records: list[Task],
+    *,
+    settled: set[str],
 ) -> Plan | None:
     tasks = {task.idempotency_key: task for task in records}
     chapters: tuple[Output, ...] = ()
@@ -62,6 +81,17 @@ def next_stage(
             },
         )
         task = tasks.get(job.idempotency_key())
+        # 原失败任务保留。仅为已核实结算的同一阶段派发一个无外呼的恢复任务。
+        if task and task.state in ("FAILED", "RETRY_WAITING") and task.idempotency_key in settled:
+            job = replace(
+                job,
+                semantic_inputs={**job.semantic_inputs, "recovered_from_task_id": str(task.id)},
+                external_side_effects=False,
+                rerun_generation=job.rerun_generation + 1,
+            )
+            task = tasks.get(job.idempotency_key())
+        if task and task.state in ("FAILED", "CANCELLED"):
+            return None
         if not task or task.state not in ("SUCCESS", "PARTIAL_SUCCESS"):
             return Plan(
                 job,
@@ -75,16 +105,13 @@ def next_stage(
                 source_runs=tuple(runs),
             )
         result = task.result_manifest
+        if result.get("result_version_ids"):
+            return None
         if stage == "chapters":
-            chapters = tuple(result["chapters"])
-            steps = result["workflows"][WORKFLOW]["steps"]
-            leaves = tuple(
-                steps[f"chapter_page:{i}"]["output"]
-                for i in range(sum(key.startswith("chapter_page:") for key in steps))
-            )
+            chapters, leaves = chapter_material(task)
         elif stage == "overview":
             overview = result["output"]
-        runs.extend(result["run_ids"])
+        runs.extend(result["source_runs"] if result.get("source_task_id") else result["run_ids"])
     return None
 
 
@@ -140,6 +167,48 @@ def navigation(
     return SummaryNode(lines, payload, False)
 
 
+def chapter_page(coverage: Coverage, lines: tuple[Line, ...]) -> SummaryNode:
+    payload = transcript_page_payload(coverage, lines)
+    payload["content_meta"].update(
+        scope="分章分页",
+        anchor_coverage="all-v1",
+        required_section_anchor_count=len(lines),
+        max_anchors_per_section=50,
+    )
+    return SummaryNode(lines, payload, False)
+
+
+def chapter_excerpt(lines: tuple[Line, ...]) -> Output:
+    """按 report v1 的条数、正文长度限制原样分组；摘要只引用实际摘录的首句。"""
+    sections: list[Output] = []
+    for line in lines:
+        if (
+            not sections
+            or len(sections[-1]["anchor_refs"]) >= 50
+            or len(sections[-1]["text"]) + 1 + len(line.text) > 20000
+        ):
+            sections.append(
+                {
+                    "heading": "逐字稿原文",
+                    "text": "",
+                    "kind": "creator_statement",
+                    "anchor_refs": [],
+                    "evidence_refs": [],
+                }
+            )
+        section = sections[-1]
+        section["text"] += ("\n" if section["text"] else "") + line.text
+        section["anchor_refs"].append(str(line.anchor_id))
+    return {
+        "title": "逐字稿摘录",
+        "brief": "原文摘录：" + lines[0].text[:75],
+        "brief_anchor_refs": [str(lines[0].anchor_id)],
+        "brief_evidence_refs": [],
+        "sections": sections,
+        "limitations": [LOCAL_CHAPTER_NOTE],
+    }
+
+
 class Waiting(Exception):
     def __init__(self, state: TaskState, reason: str):
         self.state, self.reason = state, reason
@@ -153,6 +222,7 @@ class SummaryStage:
         self.coverage = self.frozen.coverage
         self.route = FrozenRoute.model_validate(context.manifest["chat_policy"]).route
         self.saved: dict[str, Output] = {}
+        self.source = plan.draft.semantic_inputs.get("recovered_from_task_id")
         config = context.runtime.config
         self.width = config.queues.queues["batch_analysis"].concurrency if config else 1
 
@@ -164,10 +234,29 @@ class SummaryStage:
                 or await ready_coverage(db, self.coverage.session_id) != self.coverage
             ):
                 raise TaskSuperseded("总结授权或冻结输入已变化")
+            if self.plan.draft.semantic_inputs.get("summary_stage") == "regenerate":
+                _, head = await current(db, self.coverage.session_id, self.plan.content)
+                if not head or head.id != self.plan.base:
+                    raise TaskSuperseded("重新生成前报告已经更新")
+
+    def validate(self, node: SummaryNode, output: Output) -> None:
+        if "edition" in node.payload:
+            edition.validate_edition(output, node)
+        validate_summary(
+            self.handler.stack, self.plan.snapshot, self.coverage, node.lines, node.payload, output
+        )
 
     async def call(self, key: str, node: SummaryNode) -> Output:
         if key in self.saved:
-            return dict(self.saved[key]["output"])
+            output = dict(self.saved[key]["output"])
+            self.validate(node, output)
+            return output
+        if self.source:
+            # 只补缺页，保留已完成的分页与归并。没有模型运行的本地结果不填 run_id。
+            output = chapter_excerpt(node.lines)
+            self.validate(node, output)
+            self.saved[key] = {"digest": self.frozen.digest, "output": output, "local": True}
+            return output
         ctx, stack = self.context, self.handler.stack
         await self.authority()
         request = await replace(self.plan, node=node).request(stack, ctx, self.handler.pilot)
@@ -176,6 +265,8 @@ class SummaryStage:
         )
 
         async def before_send() -> None:
+            if self.plan.draft.semantic_inputs.get("summary_stage") == "regenerate":
+                await self.authority()
             await ctx.runtime.begin_workflow_step(ctx.claim, WORKFLOW, key)
 
         try:
@@ -218,14 +309,20 @@ class SummaryStage:
                 side_effect_state="confirmed",
             )
         output = result.output
-        if "edition" in node.payload:
-            output = edition.restore(output, request.envelope)
-            edition.validate_edition(output, node)
-        validate_summary(stack, self.plan.snapshot, self.coverage, node.lines, node.payload, output)
-        if key.startswith("chapter_page:"):
-            cited = {ref for section in output["sections"] for ref in section["anchor_refs"]}
-            if cited != {str(line.anchor_id) for line in node.lines}:
-                raise ValueError("分章引用未覆盖本页完整原文")
+        try:
+            if compact_summary_refs(node.payload):
+                output = edition.restore(output, request.envelope)
+            self.validate(node, output)
+        except (KeyError, ValueError, SchemaValidationError, SemanticValidationError) as exc:
+            await ctx.runtime.abort_workflow_step(
+                ctx.claim, WORKFLOW, key, side_effect_state="confirmed"
+            )
+            raise WorkerExecutionError(
+                "INVALID_ANALYSIS",
+                "总结输出或原文引用未通过复核",
+                retryable=False,
+                side_effect_state="confirmed",
+            ) from exc
         checkpoint: Output = {
             "digest": self.frozen.digest,
             "run_id": str(result.trace.agent_run_id),
@@ -262,10 +359,7 @@ class SummaryStage:
         )
         chapters = await self.layer(
             "chapter_page",
-            [
-                SummaryNode(lines, transcript_page_payload(self.coverage, lines), False)
-                for lines in pages
-            ],
+            [chapter_page(self.coverage, lines) for lines in pages],
         )
         level = 0
         while not fits(navigation(self.coverage, chapters)):
@@ -360,16 +454,20 @@ class SummaryStage:
             nodes.append(SummaryNode(group.lines, payload, True))
         return nodes
 
-    async def execute(self) -> ExecutionOutcome:
+    async def execute(self, *, resumed: dict[str, Output] | None = None) -> ExecutionOutcome:
         ctx = self.context
         stage = str(self.plan.draft.semantic_inputs["summary_stage"])
         task = (await ctx.runtime.get_task(ctx.claim.task_id)).task
         state = task.result_manifest.get("workflows", {}).get(WORKFLOW, {})
         self.saved = dict(state.get("steps", {}))
         completed = [UUID(step["run_id"]) for step in self.saved.values()]
+        if resumed:
+            if stage != "regenerate" or self.saved.keys() & resumed.keys():
+                raise ValueError("人工重算检查点存在冲突")
+            self.saved = {**resumed, **self.saved}
         async with ctx.runtime.database.session() as db:
             unresolved = await db.scalar(
-                select(UsageReservation.id)
+                select(UsageReservation.state)
                 .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
                 .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
                 .where(
@@ -377,15 +475,43 @@ class SummaryStage:
                     UsageReservation.state.in_(("reserved", "submitted", "unknown"))
                     | ((UsageReservation.state == "settled") & AgentRun.id.not_in(completed)),
                 )
+                # 先判定任何未知或未结算请求，已结算但未形成检查点的步骤单独处理。
+                .order_by((UsageReservation.state == "settled").asc())
                 .limit(1)
             )
-        if state.get("inflight") or unresolved:
+        if state.get("inflight") or (unresolved and unresolved != "settled"):
             raise WorkerExecutionError(
                 "UNKNOWN_EXTERNAL_EFFECT",
                 "存在未确认请求",
                 retryable=False,
                 side_effect_state="unknown",
             )
+        if unresolved == "settled":
+            # 例如修复轮在准入时等待预算。原调用不再重发，由下一轮规划核对全部账本。
+            raise WorkerExecutionError(
+                "INVALID_ANALYSIS",
+                "存在已结算但未形成有效检查点的总结请求",
+                retryable=False,
+                side_effect_state="confirmed",
+            )
+        if self.source:
+            # plan() 在执行前按相同的冻结摘要、报告基线和全部费用重新验证了恢复资格。
+            prior = (await ctx.runtime.get_task(UUID(str(self.source)))).task
+            if (
+                task.input_manifest.get("external_side_effects") is not False
+                or not (
+                    prior.state == "FAILED"
+                    or (
+                        prior.state == "RETRY_WAITING"
+                        and prior.control_reason == "unknown_external_side_effect"
+                    )
+                )
+                or prior.content_id != self.plan.content
+            ):
+                raise TaskSuperseded("分章恢复来源已变化")
+            self.route = FrozenRoute.model_validate(prior.input_manifest["chat_policy"]).route
+            previous = prior.result_manifest.get("workflows", {}).get(WORKFLOW, {})
+            self.saved = dict(previous.get("steps", {}))
         if any(step["digest"] != self.frozen.digest for step in self.saved.values()):
             raise ValueError("检查点输入摘要不匹配")
         report = None
@@ -394,7 +520,30 @@ class SummaryStage:
             if stage == "chapters":
                 chapters = await self.chapters()
                 output = chapters[0]
+            elif self.source:
+                # 综合失败只能汇编已校验的分章和概览，不发布模型的无效回复。
+                available = list(self.plan.leaf_chapters)
+                if self.plan.overview:
+                    available.insert(0, self.plan.overview)
+                for i, node in enumerate(self.editions(stage)):
+                    if step := self.saved.get(f"{stage}:{i}"):
+                        self.validate(node, step["output"])
+                        available.append(step["output"])
+                first = available.pop(0)
+                output = {
+                    **first,
+                    "title": "下播分章汇编",
+                    "limitations": [*first["limitations"], LOCAL_ASSEMBLY_NOTE],
+                }
+                report = await assemble_report(
+                    self.handler.stack, self.frozen, (), output, tuple(available)
+                )
             else:
+                if stage == "regenerate":
+                    # 人工确认覆盖概览和详述。沿用独立检查点，预算恢复后不重发已完成的概览。
+                    (overview,) = await self.layer("overview", self.editions("overview"))
+                    self.plan = replace(self.plan, overview=overview)
+                    stage = "detail"
                 parts = await self.layer(stage, self.editions(stage))
                 output = parts[0]
                 for part in parts[1:]:
@@ -414,7 +563,28 @@ class SummaryStage:
                     )
         except Waiting as wait:
             return ExecutionOutcome(wait.state, {"wait_reason": wait.reason})
-        runs = [step["run_id"] for step in self.saved.values()]
+        except (SchemaValidationError, SemanticValidationError) as exc:
+            raise WorkerExecutionError(
+                "INVALID_ANALYSIS",
+                "总结检查点或汇编未通过校验",
+                retryable=False,
+                side_effect_state="confirmed" if self.saved and not self.source else "none",
+            ) from exc
+        if (
+            report
+            and LOCAL_CHAPTER_NOTE not in report.limitations
+            and any(LOCAL_CHAPTER_NOTE in ch["limitations"] for ch in self.plan.chapters)
+        ):
+            # 仅中间归并发生降级时，叶页不含该提示，仍需保留到最终报告。
+            report = report.model_copy(
+                update={"limitations": (*report.limitations, LOCAL_CHAPTER_NOTE)}
+            )
+        runs = [
+            step["run_id"]
+            for key, step in self.saved.items()
+            if step.get("run_id") and key not in (resumed or {})
+        ]
+        inherited = [step["run_id"] for step in (resumed or {}).values()]
 
         async def promote(db: AsyncSession, task: Task) -> dict[str, object]:
             if (
@@ -426,21 +596,29 @@ class SummaryStage:
             ):
                 raise ValueError("总结发布基线已变化")
             result: dict[str, object] = {
-                "workflows": task.result_manifest["workflows"],
-                "run_ids": runs,
-                "source_runs": list(self.plan.source_runs),
-                "run_id": runs[-1],
+                "workflows": {WORKFLOW: {"steps": self.saved, "inflight": []}}
+                if self.source
+                else task.result_manifest.get("workflows", {}),
+                "run_ids": [] if self.source else runs,
+                "source_runs": [*self.plan.source_runs, *runs]
+                if self.source
+                else [*self.plan.source_runs, *inherited],
             }
+            if self.source:
+                result["source_task_id"] = self.source
+            else:
+                result["run_id"] = (runs or inherited)[-1]
             if report:
-                result.update(
-                    await publish_report(db, report, self.plan.base, task.id, UUID(runs[-1]))
-                )
+                run_id = None if self.source else UUID((runs or inherited)[-1])
+                result.update(await publish_report(db, report, self.plan.base, task.id, run_id))
             else:
                 result.update(output=output, chapters=list(chapters))
             return result
 
         return ExecutionOutcome(
-            TaskState.PARTIAL_SUCCESS if report and self.coverage.partial else TaskState.SUCCESS,
+            TaskState.PARTIAL_SUCCESS
+            if self.source or (report and partial_summary(report))
+            else TaskState.SUCCESS,
             {},
             publish=promote,
         )

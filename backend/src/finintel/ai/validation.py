@@ -17,6 +17,7 @@ from finintel.ai.models import ApprovalSet, PromptEnvelope
 from finintel.ai.prompt_governance import SINGLE_LIVE_WINDOW_POLICY
 from finintel.ai.resources import AIResources
 from finintel.ai.strict_json import parse_strict_json
+from finintel.ai.summary_stages import full_chapter_page
 from finintel.ai.tools import ToolRegistry, ToolRunContext
 
 _NUMBER_PATTERN = re.compile(r"(?<![A-Za-z0-9_])-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
@@ -834,6 +835,17 @@ def _validate_live_summary(
         )
     if not sections:
         issues.append(ValidationIssue("summary_sections", "sections", "整场总结至少包含一个主题"))
+    if full_chapter_page(envelope.payload):
+        missing = [anchor.ref for anchor in envelope.anchors if anchor.ref not in cited]
+        if missing:
+            issues.append(
+                ValidationIssue(
+                    "uncited_chapter_anchors",
+                    "sections",
+                    f"分章缺少 {len(missing)} 条原文引用：{', '.join(missing[:50])}。"
+                    "请在直接对应的小节引用每条原文，按需拆分小节。",
+                )
+            )
     edition = envelope.payload.get("edition")
     if edition == "概览":
         edition = "综述"

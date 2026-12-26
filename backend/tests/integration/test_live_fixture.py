@@ -1,0 +1,74 @@
+"""离线核对共享临时库的夹具隔离，不作为 PG17 集成验收。"""
+
+import asyncio
+from copy import deepcopy
+from unittest.mock import AsyncMock, MagicMock, Mock
+
+import pytest
+from live_fixture import seed_system_budget, temporary_summary_prompt, temporary_summary_route
+
+from finintel.ai.prompts import PromptVersionService
+from finintel.ai.scene_routing import default_route
+from finintel.ai.service_policy import POLICY_KEY, PolicyVersion
+from finintel.db.models import Setting
+
+
+@pytest.mark.parametrize("seeded", [False, True])
+def test_temporary_summary_route_restores_budget_after_error(seeded: bool) -> None:
+    async def scenario() -> None:
+        row: Setting | None = None
+
+        def insert(setting: Setting) -> None:
+            nonlocal row
+            assert row is None
+            assert setting.key == POLICY_KEY
+            row = setting
+
+        def remove(setting: Setting) -> None:
+            nonlocal row
+            assert row is setting
+            row = None
+
+        database = MagicMock()
+        session = database.session_factory.begin.return_value.__aenter__.return_value
+        session.scalar = AsyncMock(side_effect=lambda _: row)
+        session.add = Mock(side_effect=insert)
+        session.delete = AsyncMock(side_effect=remove)
+        if seeded:
+            await seed_system_budget(database)
+        original = row
+        saved = deepcopy(row.value) if row is not None else None
+        route = default_route("PT-010").model_dump()
+
+        async def change_route() -> None:
+            async with temporary_summary_route(database, 71, route):
+                assert row is not None
+                version = PolicyVersion.model_validate(row.value)
+                assert version.revision == 71
+                assert version.policy.routes["PT-010"] == default_route("PT-010")
+                if seeded:
+                    assert version.policy.daily_limit == 5
+                    assert version.policy.monthly_limit == 20
+                row.value = {**row.value, "revision": 72}
+                raise RuntimeError("模拟重启")
+
+        with pytest.raises(RuntimeError, match="模拟重启"):
+            await change_route()
+        assert row is original
+        assert (row.value if row is not None else None) == saved
+
+    asyncio.run(scenario())
+
+
+def test_temporary_summary_prompt_restores_previous_revision() -> None:
+    async def scenario() -> None:
+        prompts = Mock(spec=PromptVersionService)
+        prompts.published_snapshot.return_value.task.revision = 22
+        async with temporary_summary_prompt(prompts, "旧版分章样本"):
+            prompts.publish.assert_awaited_once_with(prompts.save_draft.return_value.id)
+            prompts.rollback.assert_not_awaited()
+        prompts.rollback.assert_awaited_once()
+        assert prompts.rollback.await_args.kwargs["code"] == "PT-010"
+        assert prompts.rollback.await_args.kwargs["target_revision"] == 22
+
+    asyncio.run(scenario())

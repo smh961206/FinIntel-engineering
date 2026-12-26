@@ -20,6 +20,12 @@ from finintel.auth.poll_errors import (
     PollTemporary,
     VerificationStopped,
 )
+from finintel.auth.read_timeouts import (
+    BILIBILI_READ_TIMEOUT,
+    DIRECT_PROBE_TIMEOUT,
+    DOUYIN_ROOM_TIMEOUT,
+    read_timeout,
+)
 from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
@@ -50,11 +56,16 @@ from finintel.recording.retry import automatic_retry
 PERIOD = 5
 HOT_RETRY_MAX = 30.0
 POLL_CONCURRENCY = 2
-LIVE_PROBE_TIMEOUT = 12.0
-DOUYIN_ENTER_TIMEOUT = 12.0
+LIVE_PROBE_TIMEOUT = float(DIRECT_PROBE_TIMEOUT)
+DOUYIN_ENTER_TIMEOUT = float(DOUYIN_ROOM_TIMEOUT)
+DOUYIN_BROWSER_POLL_TIMEOUT = DOUYIN_ENTER_TIMEOUT + 2
 DOUYIN_DISCOVERY_HEDGE = 1.0
 BILIBILI_DISCOVERY_HEDGE = 3.0
-BILIBILI_FALLBACK_TIMEOUT = 5.0
+BILIBILI_PROBE_TIMEOUT = BILIBILI_READ_TIMEOUT + 2
+BILIBILI_TITLE_TIMEOUT = 5
+# 一轮共享时限覆盖并发 enter、UID 和必要的串行 reflow，留出写入前核验余量。
+DIRECT_POLL_TIMEOUT = 50
+REGULAR_POLL_TIMEOUT = 18
 MIN_IDLE_WAIT = 0.25
 
 
@@ -225,6 +236,8 @@ class LivePoll:
             await self.current(a)
 
         if self.platform == "bilibili":
+            loop = asyncio.get_running_loop()
+            title_deadline = loop.time() + REGULAR_POLL_TIMEOUT - 1
             room = a.room_id
             if not room or a.room_binding_state != "VERIFIED":
                 return Observation(error="BINDING")
@@ -241,7 +254,7 @@ class LivePoll:
 
             async def probe_play() -> Observation:
                 try:
-                    async with asyncio.timeout(LIVE_PROBE_TIMEOUT):
+                    async with asyncio.timeout(min(LIVE_PROBE_TIMEOUT, BILIBILI_PROBE_TIMEOUT)):
                         payload = await self.sessions.request(
                             self.platform,
                             lease,
@@ -259,7 +272,7 @@ class LivePoll:
 
             async def probe_room() -> Observation:
                 try:
-                    async with asyncio.timeout(BILIBILI_FALLBACK_TIMEOUT):
+                    async with asyncio.timeout(BILIBILI_PROBE_TIMEOUT):
                         payload = await self.sessions.request(
                             self.platform,
                             lease,
@@ -356,9 +369,12 @@ class LivePoll:
                 if known:
                     self.title_checks[a.id] = (a.room_binding_revision, now)
                     return result
+                # 慢探测已确认开播。整轮剩余时间不足时推迟可选标题，避免丢失 LIVE。
+                if loop.time() + BILIBILI_TITLE_TIMEOUT > title_deadline:
+                    return result
                 self.title_checks[a.id] = (a.room_binding_revision, now)
                 try:
-                    async with asyncio.timeout(5):
+                    async with asyncio.timeout(BILIBILI_TITLE_TIMEOUT):
                         metadata = await self.sessions.request(
                             self.platform,
                             lease,
@@ -385,7 +401,7 @@ class LivePoll:
             return Observation(error="BINDING")
 
         async def read_reflow(single: str) -> Observation:
-            async with asyncio.timeout(LIVE_PROBE_TIMEOUT):
+            async with read_timeout(LIVE_PROBE_TIMEOUT):
                 data = await self.sessions.request(
                     self.platform,
                     lease,
@@ -428,7 +444,7 @@ class LivePoll:
             assert callable(enter)
             assert a.web_rid
             try:
-                async with asyncio.timeout(DOUYIN_ENTER_TIMEOUT):
+                async with read_timeout(DOUYIN_ENTER_TIMEOUT):
                     enter_payload = await self.sessions.request(
                         self.platform,
                         lease,
@@ -471,7 +487,7 @@ class LivePoll:
         async def read_uid() -> Observation:
             if not uid:
                 return Observation(error="STATUS_UNKNOWN")
-            async with asyncio.timeout(LIVE_PROBE_TIMEOUT):
+            async with read_timeout(LIVE_PROBE_TIMEOUT):
                 payload = await self.sessions.request(
                     self.platform,
                     lease,
@@ -771,12 +787,24 @@ class LivePoll:
                     self.confirmed[a.id] = (a.room_binding_revision, tracked)
             # 房间查询可等待官方响应，避免新一轮刚启动便跨过旧租约终点，
             # 将可信 OFFLINE/LIVE 错误降级为 UNKNOWN。两平台使用同一余量。
+            direct = self.sessions.live_transport_enabled(self.platform) is True
+            timeout: float = DIRECT_POLL_TIMEOUT if direct else REGULAR_POLL_TIMEOUT
             lease = (
-                await self.sessions.acquire_direct(self.platform, min_remaining=55)
-                if self.sessions.live_transport_enabled(self.platform) is True
-                else await self.sessions.acquire(self.platform, min_remaining=20)
+                await self.sessions.acquire_direct(self.platform, min_remaining=timeout + 5)
+                if direct
+                else await self.sessions.acquire(self.platform, min_remaining=timeout + 2)
             )
-            result = await self.observe(a, lease)
+            if self.platform == "douyin" and not direct:
+                # 普通浏览器加载房间页需要导航和页面观察两段时间。只用已有租约
+                # 的可用余量，保留写前复核时间，不因此提前触发额外身份请求。
+                timeout = min(
+                    DOUYIN_BROWSER_POLL_TIMEOUT, max(0, self.sessions.remaining(lease) - 2)
+                )
+            try:
+                async with read_timeout(timeout):
+                    result = await self.observe(a, lease)
+            except TimeoutError:
+                raise PollTemporary("NAV_TIMEOUT") from None
             record = await self.sessions.store.active(self.platform)
             if not record or not self.sessions.current(lease, record):
                 raise SessionBlocked("STALE")
@@ -797,14 +825,18 @@ class LivePoll:
                 )
                 reason = "BINDING" if result.error in ("TARGET_MISMATCH", "BINDING") else "ERROR"
         except SessionBlocked as exc:
+            # 只有身份复核导致的暂停能在身份恢复后解除。房间权限拒绝和业务验证保持暂停。
+            identity_blocked = lease is None or exc.identity
             if str(exc) in ("LIMITED", "VERIFY"):
                 reason = str(exc)
                 delay = exc.retry_after
-                if lease is None and reason == "VERIFY":
+                if identity_blocked and reason == "VERIFY":
                     diagnostic = "SESSION_VERIFY"
             elif str(exc) == "PERMISSION_DENIED":
                 reason = "PAUSED"
-                diagnostic = "PERMISSION_DENIED"
+                diagnostic = (
+                    "SESSION_PERMISSION_DENIED" if identity_blocked else "PERMISSION_DENIED"
+                )
             else:
                 reason = "AUTH" if exc.requires_scan else "ERROR"
                 diagnostic = (
@@ -1177,7 +1209,12 @@ class LivePoll:
                     checked is not None
                     and c.cursor_data.get("revision") == a.room_binding_revision
                     and c.cursor_data.get("diagnostic")
-                    in ("SESSION_UNKNOWN", "SESSION_VERIFY", "AUTH_BLOCKED")
+                    in (
+                        "SESSION_UNKNOWN",
+                        "SESSION_VERIFY",
+                        "SESSION_PERMISSION_DENIED",
+                        "AUTH_BLOCKED",
+                    )
                 )
                 direct_retry = bool(
                     self.sessions.live_transport_enabled(self.platform) is True

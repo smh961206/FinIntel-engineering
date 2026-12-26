@@ -28,6 +28,19 @@ function failedTask(kind: string, reason: string): Task {
   };
 }
 
+it.each([
+  ["transcript.reading_layout", "READING_LAYOUT_FAILED", "语义分段未取得可用结果"],
+  ["transcript.reading_layout", "READING_LAYOUT_INVALID", "分段结果未通过校验"],
+  ["transcript.reading_layout", "READING_LAYOUT_INPUT_INVALID", "分段输入已失效或场次未授权"],
+  ["live.summary", "INVALID_ANALYSIS", "分析输入或引用未通过校验"],
+  ["live.topics", "INVALID_ANALYSIS", "分析输入或引用未通过校验"],
+])("%s 的 %s 保留中文说明并回查本场，费用未确定时优先对账", (kind, reason, label) => {
+  const task = failedTask(kind, reason);
+  expect(taskStatusInfo(task).reason).toBe(label);
+  expect(taskGuidance(task, reason)?.destination).toBe("直播详情");
+  expect(taskGuidance(task, "UNKNOWN_EXTERNAL_EFFECT")?.destination).toBe("用量与费用");
+});
+
 it("分段输入更新时说明旧任务被拦截，并引导核对自动生成的新任务", () => {
   const guidance = taskGuidance({
     ...taskFixture,
@@ -76,6 +89,27 @@ it("覆盖缺口导致的 PARTIAL_SUCCESS 表示处理完成，不是执行失�
     title: "处理已完成，内容部分覆盖",
   });
   expect(taskGuidance(task)).toBeNull();
+});
+
+it("本地汇编部分完成可与材料完整并存，正常成功也不显示覆盖缺口", () => {
+  const task: Task = {
+    ...taskFixture,
+    kind: "live.summary",
+    stage: "live.summary",
+    state: "PARTIAL_SUCCESS",
+    outcome: { execution_state: "SUCCEEDED", coverage_state: "COMPLETE", coverage_gaps: [] },
+  };
+  expect(taskStatusInfo(task)).toMatchObject({
+    failed: false,
+    partialResult: true,
+    partialCoverage: false,
+    title: "任务仅部分完成",
+  });
+  expect(taskStatusInfo({ ...task, state: "SUCCESS" })).toMatchObject({
+    failed: false,
+    partialResult: false,
+    partialCoverage: false,
+  });
 });
 
 it("输入更新导致的自动取消显示中文原因，不暴露内部状态码", () => {

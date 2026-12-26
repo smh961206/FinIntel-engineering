@@ -47,7 +47,12 @@ const labels = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "状态未知
 
 function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
   const detail = m.reason ? reasons[m.reason] : null;
-  const badgeText = m.reason ? badgeReasons[m.reason] : labels[m.state];
+  const badgeText =
+    m.reason === "ERROR" && m.next_poll_at
+      ? "检测待重试"
+      : m.reason
+        ? badgeReasons[m.reason]
+        : labels[m.state];
   const badge = (
     <StatusBadge
       data-testid={`monitor-status-${m.account_id}`}

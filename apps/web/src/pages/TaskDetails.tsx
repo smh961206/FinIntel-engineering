@@ -152,17 +152,22 @@ function TaskAdvice({ task, error }: { task: Task; error: string | null }) {
 
 function TaskStatus({ task, latest }: ExecutionProps) {
   const error = safeErrorCode(latest?.error_code);
-  const { terminal, failed, retry, reconcile, reason, controlled, title } = taskStatusInfo(
-    task,
-    error,
-  );
+  const {
+    terminal,
+    failed,
+    retry,
+    reconcile,
+    reason,
+    controlled,
+    title,
+    partialResult,
+    partialCoverage,
+  } = taskStatusInfo(task, error);
   const missing = task.missing_inputs.length > 0;
   const waiting = task.state.startsWith("WAITING_") || retry || missing || reconcile;
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
   const showProgress = percent !== null && (!terminal || percent < 100);
   const working = task.state === "RUNNING" && !controlled;
-  const partialCoverage =
-    task.state === "PARTIAL_SUCCESS" && task.outcome?.execution_state === "SUCCEEDED";
   if (task.state === "SUCCESS" && !missing && !reason && !showProgress) return null;
   return (
     <section
@@ -172,7 +177,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         "surface-panel space-y-3 p-4 text-sm",
         failed
           ? "border-danger/25 bg-danger/5"
-          : partialCoverage || waiting
+          : partialResult || waiting
             ? "border-warning/30 bg-warning/5"
             : undefined,
       )}
@@ -214,11 +219,12 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         <div role="progressbar" aria-label="执行进度" className="fi-track h-1.5" />
       )}
       <div className="space-y-1 break-words text-secondary empty:hidden">
+        {partialResult && task.stage === "live.summary" && (
+          <p>已保存部分结果。请在直播详情的「AI 处理进度」查看总结说明。</p>
+        )}
         {partialCoverage && (
           <div className="space-y-1.5">
-            <p>
-              模型处理与结果发布均已完成。以下缺口来自冻结的源材料覆盖范围，不代表总结步骤执行失败。
-            </p>
+            <p>以下缺口来自生成结果时使用的源材料。</p>
             {task.outcome?.coverage_gaps.length ? (
               <ul className="space-y-1 text-xs text-secondary">
                 {task.outcome.coverage_gaps.map((gap, index) => (
@@ -243,7 +249,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         )}
         {failed && !reason && !error && !missing && !reconcile && <p>请查看执行记录。</p>}
       </div>
-      {task.state !== "SUCCESS" && !partialCoverage && <TaskAdvice task={task} error={error} />}
+      {task.state !== "SUCCESS" && !partialResult && <TaskAdvice task={task} error={error} />}
     </section>
   );
 }
