@@ -498,7 +498,6 @@ async def _account_session(database: Database, creator: UUID, session: UUID) -> 
 async def _scenario(
     root: Path, review: bool = False, automatic: bool = False, account_mode: bool = False
 ) -> None:
-    armed = datetime.now(UTC)
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     creator, content, session = await create_live(database)
     scope = None
@@ -517,7 +516,8 @@ async def _scenario(
                 account_id=live.account_id,
                 platform="bilibili",
                 room_id="123",
-                armed_after=armed,
+                # 场次创建和授权边界共用 PG 时钟，避免宿主与临时库时差导致误拒。
+                armed_after=live.created_at,
                 limit_cny=Decimal("2"),
             )
     pilot = CorrectionPilot(

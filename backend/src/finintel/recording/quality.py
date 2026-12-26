@@ -31,6 +31,7 @@ class RecordingQuality(BaseModel):
     hls_stalls: int = 0
     verified_gap_count: int = 0
     verified_gap_ms: int = 0
+    video_without_gaps_ms: int | None = None
     first_media_ms: int | None = None
     longest_receipt_interval_ms: int | None = None
     last_recovery_ms: int | None = None

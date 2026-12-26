@@ -161,6 +161,8 @@ export function Playback({
     : playback.items;
   const last = items.at(-1);
   const end = last?.end_ms ?? last?.start_ms ?? 0;
+  // 同一次录制也可能重新起播。旧窗口没有归档索引时，不把此前的时段当成已丢失。
+  const windowStart = live && !playback.items.length ? live.start_ms : origin;
   const progressKey = "position." + session_id;
   const [seek, setSeek] = useState(() => {
     const saved = resolve(recall(progressKey, -1));
@@ -252,14 +254,31 @@ export function Playback({
     run: live?.run_id,
     start: live?.start_ms,
     waiting: retrying && !live,
+    failedEnd: null as number | null,
   });
+  // HLS 与原生播放器的失败可能只持续一批分片。仅在已发布新媒体时重新跟随，
+  // 相同索引的轮询、主动暂停和手动回看不能触发重复加载。
+  const retryPublishedWindow =
+    !!error &&
+    !!live &&
+    recording &&
+    seek.follow &&
+    !delayed &&
+    source.failedEnd !== null &&
+    live.end_ms > source.failedEnd;
   // 详情可能先于索引停止，也可能在旧窗口已撤回、等待续录时才停止。
   const stoppedWaiting = source.waiting && !recording && !live;
-  if (source.run !== live?.run_id || source.start !== live?.start_ms || stoppedWaiting) {
+  if (
+    source.run !== live?.run_id ||
+    source.start !== live?.start_ms ||
+    stoppedWaiting ||
+    retryPublishedWindow
+  ) {
     const wait = !live && recording && seek.follow && !delayed;
-    setSource({ run: live?.run_id, start: live?.start_ms, waiting: wait });
+    setSource({ run: live?.run_id, start: live?.start_ms, waiting: wait, failedEnd: null });
     setReloading(false);
     if (live && seek.follow && !delayed) {
+      if (retryPublishedWindow) setSeek({ ...seek, revision: seek.revision + 1 });
       // 默认静音只用于尚未选择过的用户；手动取消静音后重连不覆盖。
       if (mutedChoice !== false) setMuted(true);
       setPosition(Math.max(live.start_ms, live.end_ms - LIVE_SYNC_SECONDS * 1000));
@@ -344,9 +363,13 @@ export function Playback({
   // 片内缺口与 VIDEO 重叠。主动定位时停在所选时间，避免解码器自行跳到后续帧。
   const sourceGap = !followSource && current?.kind === "VIDEO" ? mediaGapAt(position) : undefined;
   const gap = current?.kind === "GAP" ? current : sourceGap;
-  const skipTo = gap?.end_ms != null && canLoadAt(gap.end_ms) ? gap.end_ms : null;
+  const beforeWindow = !current && seek.ms < windowStart;
+  const resumeAt = gap?.end_ms != null ? resolve(gap.end_ms) : null;
+  const skipTo = resumeAt !== null && canLoadAt(resumeAt) ? resumeAt : null;
   const resume =
-    !gap && items.find((s) => s.kind === "VIDEO" && s.start_ms > (current?.start_ms ?? seek.ms));
+    !gap &&
+    !beforeWindow &&
+    items.find((s) => s.kind === "VIDEO" && s.start_ms > (current?.start_ms ?? seek.ms));
   const playable =
     !waiting &&
     !(sourceGap && sourceGap.start_ms <= seek.ms && seek.ms < (sourceGap.end_ms ?? Infinity)) &&
@@ -384,6 +407,7 @@ export function Playback({
   // 回放时刷新等同于返回直播，已跟随时仅重建播放器，保留文字阅读状态。
   function reloadLive() {
     if (following) {
+      setSource((old) => ({ ...old, failedEnd: null }));
       setError("");
       setHint("");
       setPlaying(false);
@@ -403,6 +427,7 @@ export function Playback({
     return () => window.clearTimeout(timeout);
   }, [reloading]);
   function jump(ms: number, play = wantsPlay, advance = false, retry = false) {
+    if (source.failedEnd !== null) setSource((old) => ({ ...old, failedEnd: null }));
     if (!retry) setClipRetries(0);
     const edge = !!live && ms >= end;
     const target = resolve(Math.max(0, Math.min(ms, last?.end_ms === null ? end : end - 1)));
@@ -464,9 +489,18 @@ export function Playback({
   }
   function clipFailure(video: HTMLVideoElement) {
     if (!video.isConnected || video.hidden) return;
+    if (stream) {
+      if (following) setSource((old) => ({ ...old, failedEnd: end }));
+      reportError(
+        following && recording
+          ? "直播源暂不可用，新的直播片段就绪后将自动重试。"
+          : "当前直播片段暂不可用，请稍后重试。",
+      );
+      return;
+    }
     // Range 请求暂时失败时，浏览器可能报告网络错误或不支持媒体源。
     // 从当前会话时间重新请求一次，持续错误仍展示明确的手动重试入口。
-    if (!stream && (video.error?.code === 2 || video.error?.code === 4) && clipRetries === 0) {
+    if ((video.error?.code === 2 || video.error?.code === 4) && clipRetries === 0) {
       setClipRetries(1);
       jump(cursor, wantsPlay, false, true);
       return;
@@ -481,7 +515,7 @@ export function Playback({
   }
   function toggle() {
     const video = frame.current?.querySelector("video:not([hidden])");
-    if (!(video instanceof HTMLVideoElement)) return;
+    if (!(video instanceof HTMLVideoElement) || gap || error) return;
     if (!live && seek.follow) setSeek((old) => ({ ...old, follow: false }));
     if (finished) jump(items.find((item) => item.kind === "VIDEO")?.start_ms ?? 0, true);
     else if (pendingSeek !== null) {
@@ -823,7 +857,7 @@ export function Playback({
                     setReloading(false);
                     setBuffering(false);
                     setPendingSeek(null);
-                    if (pendingSeek === "pause") {
+                    if (pendingSeek === "pause" || gap || error) {
                       event.currentTarget.pause();
                       setPlaying(false);
                       return;
@@ -837,7 +871,8 @@ export function Playback({
                   if (active) mediaReady(event.currentTarget);
                 }}
                 onPause={(event) => {
-                  if (!active || event.currentTarget.ended || event.currentTarget.error) return;
+                  if (!active || error || event.currentTarget.ended || event.currentTarget.error)
+                    return;
                   setPlaying(false);
                   if (pendingSeek !== null) return;
                   setBuffering(false);
@@ -847,15 +882,28 @@ export function Playback({
                   }
                 }}
                 onTimeUpdate={(event) => {
-                  if (!active || finished) return;
+                  if (!active || finished || gap || error) return;
                   const mediaMs = Math.round(event.currentTarget.currentTime * 1000);
                   const ms = renderArchive
                     ? archiveSessionMs(archiveProgram ?? [], mediaMs)
                     : span.start_ms + mediaMs;
-                  setPosition(Math.min(stop, ms));
+                  // 解码器可能一次更新就跨过整段 PTS 空洞，仍应停在第一处缺失，
+                  // 等待用户选择恢复点。显式定位已将 position 设为目标会话时间。
+                  const crossed =
+                    !stream &&
+                    mediaGaps.find(
+                      (item) => item.start_ms >= position && item.start_ms <= Math.min(stop, ms),
+                    );
+                  if (crossed) {
+                    event.currentTarget.pause();
+                    setPosition(crossed.start_ms);
+                    setPlaying(false);
+                    setBuffering(false);
+                    setPendingSeek(null);
+                  } else setPosition(Math.min(stop, ms));
                 }}
                 onEnded={() => {
-                  if (!active) return;
+                  if (!active || gap || error) return;
                   if (renderArchive) {
                     setPosition(stop);
                     if (programRight) {
@@ -985,11 +1033,13 @@ export function Playback({
           >
             <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
               <CircleAlert aria-hidden className="size-4 text-amber-400 @md:size-5" />
-              {outside
-                ? "此位置超出片内可播放范围"
-                : current
-                  ? "此段录像不可用"
-                  : "此处没有已登记录像"}
+              {beforeWindow
+                ? "此前片段暂不可回看"
+                : outside
+                  ? "此位置超出片内可播放范围"
+                  : current
+                    ? "此段录像不可用"
+                    : "此处没有已登记录像"}
             </p>
             {current && !outside && (
               <p className="text-zinc-200 @md:text-sm">
@@ -1044,6 +1094,7 @@ export function Playback({
             items={[...items, ...mediaGaps]}
             end={end}
             origin={origin}
+            windowStart={windowStart}
             position={cursor}
             live={!!live}
             seek={jump}
@@ -1053,7 +1104,7 @@ export function Playback({
               className={iconButton}
               aria-label={action}
               title={action + "（空格）"}
-              disabled={!playable || !!error}
+              disabled={!playable || !!error || !!gap}
               onClick={toggle}
             >
               {wantsPlay ? (

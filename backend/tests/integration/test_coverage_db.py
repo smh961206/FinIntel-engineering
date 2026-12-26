@@ -266,6 +266,8 @@ async def _verify_silence() -> None:
             # 1000 毫秒计入逐字稿覆盖，UI 与冻结覆盖率保持同一口径。
             assert progress.audio_bps == 10000
             assert progress.transcript_bps == 3333
+            assert progress.transcript_gap_count == 0
+            assert [(g.start_ms, g.end_ms) for g in progress.empty_asr_ranges] == [(1000, 3000)]
             run_id = await db.scalar(
                 select(DocumentVersion.agent_run_id)
                 .join(Document, Document.current_version_id == DocumentVersion.id)
@@ -279,6 +281,10 @@ async def _verify_silence() -> None:
             await db.flush()
             unverified = await read_coverage(db, session, lock=True)
             assert unverified.no_speech_ms == 0
+            progress = await read_progress(db, session, coverage.content_id)
+            assert not progress.empty_asr_ranges
+            assert progress.transcript_gap_count == 1
+            assert [(g.start_ms, g.end_ms) for g in progress.transcript_gaps] == [(1000, 3000)]
             assert [(gap.start_ms, gap.end_ms, gap.reason) for gap in unverified.gaps] == [
                 (0, 1000, "CORRECTION_MISSING"),
                 (1000, 3000, "ASR_MISSING"),
@@ -294,10 +300,19 @@ def test_settled_empty_gain_recovery_is_verified_no_speech() -> None:
 async def _verify_empty_gain_recovery() -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
-        session = await seed_ended(database, failed_recovery=True)
+        session = await seed_ended(
+            database,
+            ((0, 25544, "开头"), (25544, 29995, ""), (29995, 62998, ""), (62998, 71703, "后续")),
+            failed_recovery=True,
+        )
         async with database.session() as db:
             coverage = await read_coverage(db, session)
-            assert coverage.no_speech_ms == 2000
+            assert coverage.no_speech_ms == 37454
+            progress = await read_progress(db, session, coverage.content_id)
+            assert progress.transcript_bps == coverage.transcribed_bps
+            assert not progress.transcript_gaps
+            assert [(g.start_ms, g.end_ms) for g in progress.empty_asr_ranges] == [(25544, 62998)]
+            assert progress.empty_asr_ms == 37454
             assert [
                 (gap.start_ms, gap.end_ms, gap.reason)
                 for gap in coverage.gaps

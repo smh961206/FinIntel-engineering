@@ -1882,6 +1882,55 @@ it.each([
   },
 );
 
+it("任务定位时间轴时，索引先到仍按主题内首个可播位置打开，不误进逐字稿", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    detail,
+    http.get(directory + "/" + session.id + "/playback", () =>
+      HttpResponse.json({
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: first.id, start_ms: 0, end_ms: 31000 }],
+        media_gaps: [
+          {
+            kind: "GAP",
+            segment_id: null,
+            start_ms: 2000,
+            end_ms: 8009,
+            gap_cause: "DISCONNECT",
+            gap_precision: "PTS",
+          },
+        ],
+      }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", async () => {
+      await gate;
+      return HttpResponse.json({
+        ...timeline,
+        entries: timeline.entries.map((entry) => ({ ...entry, start_ms: 8000 })),
+      });
+    }),
+  );
+  window.history.replaceState(
+    { usr: { taskSession: session.id, livePanel: "时间轴", taskStart: 8000 } },
+    "",
+    "/live/" + session.id,
+  );
+  render(<App />);
+  expect(
+    await screen.findByRole("button", { name: "时间轴", pressed: true }, { timeout: 5000 }),
+  ).toBeVisible();
+  expect(screen.queryByText(/暂无可用录像，未定位/)).toBeNull();
+  release();
+  expect(await screen.findByLabelText("会话回放位置")).toHaveValue("8009");
+  expect(screen.getByRole("button", { name: /本周回顾/ })).toHaveAttribute("aria-current", "time");
+});
+
 it("从任务详情进入时可直接打开总结页签", async () => {
   const closed: ApiSchemas["LiveSession"] = {
     ...session,

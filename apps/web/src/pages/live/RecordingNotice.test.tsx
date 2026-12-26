@@ -790,6 +790,37 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
   expect(screen.queryByText(/录制诊断/)).toBeNull();
 });
 
+it("单列已核验片内缺口扣除后的录像时长，不按收包间隔推算", () => {
+  render(
+    <DetailSession
+      session={{
+        ...sample,
+        session_state: "CLOSED",
+        recording_state: "STOPPED",
+        recorded_ms: 527253,
+        recording_quality: {
+          runs: 1,
+          last_protocol: "FLV",
+          first_media_ms: 2343,
+          dns_failed_candidates: 0,
+          hls_stalls: 0,
+          longest_receipt_interval_ms: 2454,
+          last_recovery_ms: 2453,
+          verified_gap_count: 4,
+          verified_gap_ms: 92404,
+          video_without_gaps_ms: 434849,
+          incomplete: false,
+        },
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
+  expect(screen.getByText("00:08:47.253")).toBeVisible();
+  expect(screen.getByText("扣除片内缺口后")).toBeVisible();
+  expect(screen.getByText("00:07:14.849")).toBeVisible();
+  expect(screen.getByText("已确认 4 处缺失 · 共 92.404 秒")).toBeVisible();
+});
+
 it("平台状态未知且录像中断时明确待确认，避免误认主播仍在播", () => {
   render(
     <SessionStatusBadge

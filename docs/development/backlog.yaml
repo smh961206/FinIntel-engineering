@@ -310,6 +310,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-02
+  continuity_306: ADR-306，隔离跨时钟跳变的直播片，保留原件与归档。区分接收间隔、片内缺失和录像跨度。
   priority: P0
   recording_quality_165: ADR-165，双平台优先高画质，故障保留降档，待实录复验。
   dual_platform_recording: ADR-162，同一博主两平台可同时建场和录制，活动会话、租约、进程锁、恢复、停录及封存按账号隔离；保留全局容量、防重复及历史媒体核验。
@@ -414,6 +415,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
+  continuity_306: ADR-306，识别完成但无文字按核验证据单列，不虚增正文覆盖。
   audio_clock_301: ADR-301，首尾包与采样核验，首次关场确认记录清单绑定证据。
   pause_replay: ADR-188 试播后由 ADR-200 收紧：新真实批次对全部账号按停顿切分，片内估计只按句末配对，片头使用真实分片时间。逐句真实开口时间仍未具备。
   task_followup: 直播分片重新转写与校对，按已登记媒体和原稿复核，避免重复付费。见 docs/development/M1-08.md。
@@ -445,6 +447,7 @@ tasks:
   offline_depends_on: [M0-06, POC-04]
   status: in_progress
 - id: M1-04
+  continuity_306: ADR-306，直播窗口恢复、跨轨定位、过期主题结果隔离及混合分章阅读。待实播复验。
   coverage_clock_301: ADR-301，处理进度以核验后的音轨尾差判定缺口，保留真实时长和比例。
   reading_299: ADR-299，历史主题和总结共用阅读文案，保留原始证据，统一搜索、复制和任务预览。
   reading_and_handoff: ADR-297，直播三视图共用搜索与复制，时间轴和逐字稿可定位录像，整场状态统一。M1-07 新自动总结按请求建任务，M1-03 文字任务终态定向接续。
@@ -508,6 +511,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-07
+  continuity_306: ADR-306，首轮保留文字就绪门槛，既有冻结输入接续与发布排除独立排版干扰，保留有效概览。
   summary_clock_301: ADR-301，按源包证据排除假尾缺，完整性统一计入真实缺口及本地降级。
   editorial_299: ADR-299，直播主题和总结统一称谓、精简重复内容和无关缺项，保持既有输入和原文引用。
   task_followup: 在直播详情按版本重新生成整场总结，复用已完成分章，与自动续算互斥。见 docs/development/M1-08.md。

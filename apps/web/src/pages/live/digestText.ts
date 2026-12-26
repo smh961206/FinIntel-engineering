@@ -1,11 +1,12 @@
 import type { ApiSchemas } from "../../api/client";
 import { railTopicLabel } from "./playbackTopicLabel";
+import { summarySection, summaryTitle } from "./summaryTitle";
 
 // 只处理生成文字。时间轴重建、分章汇编和数字复核失败时都可能直接返回证据。
 function isExcerpt(heading: string, text: string) {
   return (
     // 旧版归并分别去重、拼接标题和正文，无法从分号推断哪段是原话。
-    /(?:^|[;；｜·])\s*(?:逐字稿(?:原文|摘录)|原文摘录)(?:（主题待重建）)?\s*(?:$|[;；｜])/u.test(
+    /(?:^|[;；|｜·])\s*(?:逐字稿(?:原文|摘录)|原文摘录)(?:（主题待重建）)?\s*(?:$|[;；|｜])/u.test(
       heading,
     ) ||
     /^(?:原文摘录|逐字稿摘录|逐字稿原文)\s*[：:·]|^模型总结未完成，以下按原文顺序保留/u.test(text)
@@ -213,16 +214,39 @@ export function readingBlock<T extends { heading: string; text: string }>(item: 
   }
   return {
     ...item,
-    heading: item.heading.split("｜").map(digestText).join("｜"),
+    heading: summarySection(item.heading)
+      ? item.heading
+          .split(/([|｜])/u)
+          .map(digestText)
+          .join("")
+      : digestText(item.heading),
     text: digestText(item.text),
   };
 }
 
 export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
-  return {
+  // 部分汇编会同时带上概览和分章。只在阅读投影去掉原文、栏目和非空引用都相同的重复项。
+  // 要在精简称谓前比较，保留同名分章、摘录及不同出处的相同表述。
+  const seen = new Set<string>();
+  const sections = summary.sections
+    .filter(({ heading, text, anchor_ids }) => {
+      if (!summary.partial || !anchor_ids.length || isExcerpt(heading, text)) return true;
+      const tag = summarySection(heading);
+      if (!tag) return true;
+      const key = JSON.stringify([tag, text, anchor_ids]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map(readingBlock);
+  const brief = readingBlock(summary.brief);
+  const kinds = new Set(sections.map(({ heading }) => summarySection(heading)?.kind));
+  const structured = kinds.has("结论") && (kinds.has("专题") || kinds.has("详述"));
+  const reading = {
     ...summary,
     title: digestText(summary.title),
-    brief: readingBlock(summary.brief),
-    sections: summary.sections.map(readingBlock),
+    brief: structured && brief.heading === "核心摘要" ? { ...brief, heading: "主题摘要" } : brief,
+    sections,
   };
+  return { ...reading, title: summaryTitle(reading) };
 }

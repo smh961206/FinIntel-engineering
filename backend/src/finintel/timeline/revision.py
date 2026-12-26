@@ -24,6 +24,10 @@ from .delta import Batch, Evidence, Gap
 WINDOW_SIZE = 5
 
 
+class TimelineInputChanged(ValueError):
+    """已核实原稿的校对版本或实体快照与本批冻结值不同。"""
+
+
 def covers_entries(batch: Batch, entries: dict[str, list[str]]) -> bool:
     # 仅支持定点 UPDATE。所有涉及这些锚点的主题须在同一批次更新。
     refs = {str(key) for key in batch.anchor_ids}
@@ -62,7 +66,7 @@ class Inputs:
 
     def check(self, batch: Batch) -> None:
         if batch.corrected != self.corrected or batch.entity_hash != self.entity_hash:
-            raise ValueError("校对版本或实体输入已变化，须重新编译增量")
+            raise TimelineInputChanged("校对版本或实体输入已变化，须重新编译增量")
 
 
 async def read_inputs(

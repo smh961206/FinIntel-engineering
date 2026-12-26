@@ -31,6 +31,14 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 
 新增同类入口时扩展共用定义和参数化用例。测试至少覆盖一条原始复现路径、一条同因路径和应保留的例外。历史记录保留验收时的行为与时间，后续差异注明现行说明的链接。
 
+## 直播时钟、转写和发布回归
+
+按 [ADR-306](../adr/ADR-306.md) 复核同一运行的超长片、连续空识别、跨轨边界及总结发布并发。检查实际录制保护后再执行可能影响采集的测试。
+
+1. 在 backend 下执行 `.venv/bin/python -m pytest -q tests/test_{recording_prefix,recording_read,input_reservation,spool_tail_recovery,deepseek_asr,coverage,summary_stage_recovery}.py`。核对长片前后原序号、未验摘要拒绝、原件预约上限、多处正跳变样本及历史计划。
+2. 在根目录执行 `PYTEST_ADDOPTS="-k 'test_pause_dispatch or test_coverage_db or test_timeline or test_playback'" bash scripts/test_m1_pipeline.sh` 和 `bash scripts/test_m1_pipeline.sh --summary-requests`。使用临时 PG17，检查同窗任务、过期发布和排版并发，首次冻结仍等待文字任务。
+3. 执行 `pnpm --dir apps/web test --maxWorkers=1 src/pages/live src/pages/LivePage.test.tsx PageHeader`。按本机浏览器规则执行 `apps/web/scripts/test_live_lookup.py` 与 `apps/web/scripts/test_summary_brief_browser.py`。核对暂停与恢复、字幕、任务页签、空识别定位、部分稿及减少动态。
+
 ## 后台与前端刷新开销回归
 
 按 [ADR-305](../adr/ADR-305.md) 新增后台任务时，检查同类轮询、共享读模型、通知入口和空闲路径，明确时限、进展判据和恢复方式。不得因游标非空推断已有处理进展。页面共享 SSE 和查询缓存，新增事件要验证相关、无关页面和隐藏页的请求次数。

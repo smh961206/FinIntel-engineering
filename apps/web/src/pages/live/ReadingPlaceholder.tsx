@@ -1,12 +1,12 @@
 import type { ApiSchemas } from "../../api/client";
 import { StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Spinner } from "../../components/ui/skeleton";
 import { sessionTasksHref } from "./sessionTasks";
 import { stageCurrentStatus } from "./stageStatus";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-
-import { cn } from "../../lib/utils";
+import { Link } from "react-router-dom";
 
 export function PlaceholderArt({
   icon: Icon,
@@ -19,24 +19,12 @@ export function PlaceholderArt({
     <div
       aria-hidden
       data-reading-placeholder
-      className="relative my-5 grid h-14 w-24 place-items-center text-accent"
+      className="relative mb-4 grid size-12 shrink-0 place-items-center rounded-full bg-accent-soft text-accent"
     >
-      <span className="absolute inset-x-5 inset-y-1 -rotate-12 rounded-xl bg-accent/10" />
-      <span className="relative grid size-11 place-items-center rounded-lg bg-accent-soft">
-        <Icon className="size-6" strokeWidth={1.6} />
-      </span>
-      <span
-        className={cn(
-          "absolute top-1 right-1 size-1.5 rounded-full bg-accent/30",
-          animated && "motion-safe:animate-pulse",
-        )}
-      />
-      <span
-        className={cn(
-          "absolute bottom-2 left-1 size-1 rounded-full bg-accent/40",
-          animated && "motion-safe:animate-pulse [animation-delay:300ms]",
-        )}
-      />
+      <Icon className="size-5" strokeWidth={1.7} />
+      {animated && (
+        <Spinner className="absolute size-14 [animation-duration:1.5s] [stroke-width:0.9] motion-reduce:hidden" />
+      )}
     </div>
   );
 }
@@ -76,7 +64,7 @@ export function ReadingPlaceholder({
         {children}
         {stage && sessionId && (
           <Button asChild size="compact" variant={children ? "secondary" : "primary"}>
-            <a href={sessionTasksHref(sessionId, { kind: stage.kind })}>查看任务</a>
+            <Link to={sessionTasksHref(sessionId, { kind: stage.kind })}>查看任务</Link>
           </Button>
         )}
       </div>

@@ -5,6 +5,7 @@ import { ContentTab, ContentTabs } from "./components/ui/content-tabs";
 import { readingSummary } from "./pages/live/digestText";
 import { LiveSummary } from "./pages/live/LiveSummary";
 import { offset } from "./pages/live/playbackTime";
+import { chapterHeading, summarySection } from "./pages/live/summaryTitle";
 import "./styles.css";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
@@ -13,7 +14,13 @@ export function Preview({ summary }: { summary: Summary }) {
   const [panel, setPanel] = useState("总结");
   const reading = readingSummary(summary);
   const sections = new Map(
-    reading.sections.flatMap((block) => block.anchor_ids.map((id) => [id, block.heading] as const)),
+    reading.sections.flatMap((block) => {
+      const section = summarySection(block.heading);
+      const name = section
+        ? [section.topic, section.sub].filter(Boolean).join(" · ")
+        : chapterHeading(block.heading);
+      return block.anchor_ids.map((id) => [id, name] as const);
+    }),
   );
   return (
     <div className="mx-auto max-w-3xl bg-surface">

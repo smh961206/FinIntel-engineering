@@ -3109,6 +3109,7 @@ export interface components {
          *       "hls_stalls": 1,
          *       "verified_gap_count": 0,
          *       "verified_gap_ms": 0,
+         *       "video_without_gaps_ms": null,
          *       "first_media_ms": 3071,
          *       "longest_receipt_interval_ms": 14164,
          *       "last_recovery_ms": 1642,
@@ -3129,6 +3130,8 @@ export interface components {
             hls_stalls: number;
             verified_gap_count: number;
             verified_gap_ms: number;
+            /** @description 已停录、已登记且双轨核验完整时，已录时长扣除片内 PTS 缺口并集后的时长。未知时为空。 */
+            video_without_gaps_ms?: number | null;
             first_media_ms: number | null;
             longest_receipt_interval_ms: number | null;
             last_recovery_ms: number | null;
@@ -3224,6 +3227,8 @@ export interface components {
          * @example {
          *       "audio_bps": 9999,
          *       "transcript_bps": 9999,
+         *       "empty_asr_ranges": [],
+         *       "empty_asr_ms": 0,
          *       "correction_bps": 9999,
          *       "timeline_bps": 7121,
          *       "summary_state": "FAILED",
@@ -3252,8 +3257,13 @@ export interface components {
             task_id: string | null;
             audio_gaps?: components["schemas"]["LiveCoverageGap"][];
             audio_gap_count?: number;
+            /** @description 已登记音频中尚无有效文字或已核验空识别证据的区间。进行中可能仍在等待处理。 */
             transcript_gaps?: components["schemas"]["LiveCoverageGap"][];
             transcript_gap_count?: number;
+            /** @description 已核验且已结算的真实空识别区间。连续区间合并，不计入转写正文覆盖率，不等同于录制断流。 */
+            empty_asr_ranges?: components["schemas"]["LiveCoverageGap"][];
+            /** @description 已核验的空识别区间合并并扣除有正文部分后的毫秒数。 */
+            empty_asr_ms?: number;
             correction_gaps?: components["schemas"]["LiveCoverageGap"][];
             correction_gap_count?: number;
             timeline_gaps?: components["schemas"]["LiveCoverageGap"][];

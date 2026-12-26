@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type RefObject } from "react";
 
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
-import { summaryTitle } from "./summaryTitle";
+import { chapterHeading, summaryGroups, summarySection } from "./summaryTitle";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
 
@@ -22,11 +22,10 @@ export function LiveSummary({
   const summary = useMemo(() => readingSummary(original), [original]);
   const fallback = useRef<HTMLDivElement>(null);
   const [manual, setManual] = useState<string | null>(null);
-  const { brief } = summary;
-  const title = summaryTitle(summary);
+  const { brief, title } = summary;
   const sessionTitle = liveTitle?.trim() ?? "";
   const copyLiveTitle = !!sessionTitle && sessionTitle !== title;
-  const body = organize(summary);
+  const body = useMemo(() => organize(summary), [summary]);
 
   function copyText() {
     return [
@@ -126,26 +125,25 @@ function subheading(heading: string, index: number, count: number) {
   return count === 1 ? heading : String(index + 1) + ". " + heading;
 }
 
-const groups = [
-  ["结论", "核心结论"],
-  ["专题", "重点专题"],
-  ["要点", "补充要点"],
-  ["回应", "互动与回应"],
-] as const;
-type Group = { label: (typeof groups)[number][1]; items: Row[] };
+type Group = { label: (typeof summaryGroups)[number][1]; items: Row[] };
 
 function organize(summary: Summary) {
   const chapters: [string, Row[]][] = [];
   const details = new Map<string, Row[]>();
   const overview = new Map<string, Row[]>();
   for (const block of summary.sections) {
-    const [kind, topic, sub] = block.heading.split("｜");
-    const structured = summary.brief.heading === "主题摘要" && topic && kind;
-    if (structured && groups.some(([tag]) => kind === tag)) {
+    const section = summarySection(block.heading);
+    if (!section) {
+      // 普通章节即使统一称谓后同名，也须保留原顺序和引用。
+      chapters.push([chapterHeading(block.heading), [{ ...block, heading: "" }]]);
+      continue;
+    }
+    const { kind, topic, sub } = section;
+    if (kind !== "详述") {
       const list = overview.get(kind) ?? [];
-      list.push({ ...block, heading: topic, text: block.text });
+      list.push({ ...block, heading: topic });
       overview.set(kind, list);
-    } else if (structured && kind === "详述" && sub) {
+    } else {
       let list = details.get(topic);
       if (!list) {
         list = [];
@@ -153,13 +151,10 @@ function organize(summary: Summary) {
         chapters.push([topic, list]);
       }
       list.push({ ...block, heading: sub });
-    } else {
-      // 普通章节即使统一称谓后同名，也须保留原顺序和引用。
-      chapters.push([block.heading, [{ ...block, heading: "" }]]);
     }
   }
   return {
-    groups: groups.flatMap(([key, label]) => {
+    groups: summaryGroups.flatMap(([key, label]) => {
       const items = overview.get(key);
       return items ? [{ label, items }] : [];
     }),

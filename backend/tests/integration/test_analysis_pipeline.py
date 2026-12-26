@@ -717,7 +717,26 @@ async def automatic_report(
                             assert waiting.summary_wait_reason == "CONTINUE"
                             assert waiting.summary_idle_seconds is not None
                             assert waiting.summary_idle_seconds >= 0
+                    late_layout = i == 2 and not two_pages
+                    if late_layout:
+                        # 已冻结的详述接续、执行与发布期间，排版任务不改变原文、摘要和费用。
+                        layout_id = uuid4()
+                        async with database.session_factory.begin() as db:
+                            db.add(
+                                Task(
+                                    id=layout_id,
+                                    kind="transcript.reading_layout",
+                                    content_id=coverage.content_id,
+                                    state="QUEUED",
+                                    idempotency_key=str(uuid4()),
+                                )
+                            )
                     await execute(False, i == 2 and coverage.partial)
+                    if late_layout:
+                        async with database.session_factory.begin() as db:
+                            layout = await db.get(Task, layout_id)
+                            assert layout
+                            layout.state = "SUCCESS"
                 assert not await handler.scan(worker.runtime, live=False, selected=session)
                 total_calls = 4 if two_pages else 3
                 assert len(calls) + int(kill_worker) == total_calls

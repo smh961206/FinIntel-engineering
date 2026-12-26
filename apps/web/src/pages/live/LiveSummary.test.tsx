@@ -161,6 +161,102 @@ it("专题版按语义归组，复制顺序一致，不输出协议前缀或发�
   for (const { text } of sections) expect(copied.split(text)).toHaveLength(2);
 });
 
+it("下播分章汇编按已校验的栏目展示概览，保留普通分章和原文，搜索与复制一致", async () => {
+  const user = userEvent.setup();
+  const sections = [
+    ["分章补充 · 家庭聚餐", "开场提到聚会安排。"],
+    ["结论｜市场情绪", "主播指出情绪低迷。"],
+    ["专题| 宽基指数", "宽基成交活跃。"],
+    ["结论 | 风险偏好", "短期仍有不确定性。"],
+    ["专题｜市场调整", "市场延续回调。"],
+    ["分章补充 · 逐字稿摘录", "本窗主播说。主播说。"],
+    ["后续观察", "等待后续变化。"],
+  ].map(([heading = "", text = ""], i) => ({ heading, text, anchor_ids: [String(i)] }));
+  const source = {
+    ...report,
+    title: "下播分章汇编",
+    brief: { ...report.brief, text: "情绪与资金变化。" },
+    partial: true,
+    limitations: ["概览或详述未完成，以下仅按已校验的分章和原文引用汇编。"],
+    sections,
+  };
+  render(<LiveSummary summary={source} liveTitle="直播回顾" />);
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("宽基指数、市场调整");
+  expect(screen.getByText("主题摘要：")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "核心结论" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "重点专题" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: /01.*宽基指数/ })).toBeVisible();
+  expect(screen.getByRole("heading", { name: /02.*市场调整/ })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "一、家庭聚餐" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "二、逐字稿摘录" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "三、后续观察" })).toBeVisible();
+  expect(screen.getByRole("article")).not.toHaveTextContent(/分章补充|下播分章汇编|[|｜]/u);
+  await user.type(screen.getByRole("searchbox"), "博主指出");
+  expect(screen.getByText("博主指出", { selector: "mark" })).toHaveAttribute("data-current");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const copied = await navigator.clipboard.readText();
+  expect(copied).toMatch(
+    /直播回顾.*宽基指数、市场调整.*主题摘要.*核心结论.*博主指出.*重点专题.*一、家庭聚餐.*本窗主播说。主播说。.*三、后续观察/s,
+  );
+  expect(copied).not.toMatch(/分章补充|下播分章汇编|[|｜]/u);
+  expect(copied.split("宽基成交活跃。")).toHaveLength(2);
+  expect(source.title).toBe("下播分章汇编");
+  expect(source.brief.heading).toBe("核心摘要");
+  expect(source.sections[0]?.heading).toBe("分章补充 · 家庭聚餐");
+});
+
+it("新稿混排时仅按完整协议处理栏目，未知标签和多余字段保留原文", () => {
+  const sections = [
+    "详述 | 市场 | 走势",
+    "专题｜风险｜附注",
+    "普通｜完整表述",
+    "详述｜仅有大标题",
+    "结论｜",
+    "“主播|主播”",
+  ].map((heading) => ({ ...report.brief, heading }));
+  render(
+    <LiveSummary
+      summary={{ ...report, brief: { ...report.brief, heading: "主题摘要" }, sections }}
+    />,
+  );
+  expect(screen.getByRole("heading", { name: "一、市场" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "走势" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "重点专题" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "核心结论" })).toBeNull();
+  expect(screen.getByRole("article")).toHaveTextContent("二、专题｜风险｜附注");
+  expect(screen.getByRole("article")).toHaveTextContent("三、普通｜完整表述");
+  expect(screen.getByRole("article")).toHaveTextContent("四、详述｜仅有大标题");
+  expect(screen.getByRole("article")).toHaveTextContent("五、结论｜");
+  expect(screen.getByRole("article")).toHaveTextContent("六、“主播|主播”");
+});
+
+it("汇编仅合并原文、栏目和非空引用都相同的栏目副本，保留同名分章和不同出处", async () => {
+  const user = userEvent.setup();
+  const row = { heading: "专题｜市场", text: "成交活跃。", anchor_ids: ["a"] };
+  const ordinary = { ...row, heading: "分章补充 · 市场", text: "开场回顾。" };
+  const sections = [
+    row,
+    { ...row, heading: "专题 | 市场" },
+    { ...row, anchor_ids: ["b"] },
+    { ...row, heading: "结论｜方向", text: "主播仍在观望。" },
+    { ...row, heading: "结论｜方向", text: "博主仍在观望。" },
+    ordinary,
+    ordinary,
+  ];
+  const source = { ...report, partial: true, sections };
+  render(<LiveSummary summary={source} />);
+  expect(screen.getAllByText("成交活跃。")).toHaveLength(2);
+  expect(screen.getByRole("heading", { name: "一、市场" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "二、市场" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const copy = await navigator.clipboard.readText();
+  for (const text of ["成交活跃。", "博主仍在观望。", "开场回顾。"]) {
+    expect(copy.split(text)).toHaveLength(3);
+  }
+  expect(source.sections).toHaveLength(7);
+});
+
 it("只有一个重点专题时不显示序号，多个专题继续编号", () => {
   function topic(label: string) {
     return { heading: "专题｜" + label, text: label + "的论据", anchor_ids: [] };

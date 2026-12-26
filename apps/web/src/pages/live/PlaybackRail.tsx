@@ -17,6 +17,7 @@ export function PlaybackRail({
   items,
   end,
   origin = 0,
+  windowStart = origin,
   position,
   live,
   seek,
@@ -26,12 +27,12 @@ export function PlaybackRail({
   items: Span[];
   end: number;
   origin?: number;
+  windowStart?: number;
   position: number;
   live: boolean;
   seek: (ms: number, play?: boolean) => void;
 }) {
   const [drag, setDrag] = useState<number | null>(null);
-  const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
   const draggedToEnd = useRef(false);
   const edgeFollowRequested = useRef(false);
@@ -41,7 +42,7 @@ export function PlaybackRail({
   const knownTopics = topics.filter(knownTopic).sort((a, b) => a.start_ms - b.start_ms);
   const topicNodes = knownTopics.filter(
     (item) =>
-      item.start_ms >= origin &&
+      item.start_ms >= windowStart &&
       item.start_ms < end &&
       !gaps.some(
         (gap) =>
@@ -75,23 +76,19 @@ export function PlaybackRail({
     }
   }
   const span = Math.max(end - origin, 1);
-  const pct = (ms: number) => String((100 * (ms - origin)) / span) + "%";
-  const tolerance = width > 0 ? (span * 3) / width : 0;
+  // 坐标要扣除回放原点，区间长度不能再次扣除。可见最小刻度不扩大实际缺口。
+  const lengthPct = (duration: number) => String((100 * duration) / span) + "%";
+  const pct = (ms: number) => lengthPct(ms - origin);
   const hit =
     point === null
       ? null
-      : gaps.find(
-          (g) =>
-            point >= g.start_ms &&
-            (g.end_ms === null || point < Math.max(g.start_ms + tolerance, g.end_ms)),
-        );
+      : gaps.find((g) => point >= g.start_ms && (g.end_ms === null || point < g.end_ms));
   return (
     <div
       className="group/rail relative flex h-7 items-center"
       onPointerLeave={() => setHover(null)}
       onPointerMove={(e) => {
         const box = e.currentTarget.getBoundingClientRect();
-        setWidth(Math.max(1, box.width - 14));
         setHover(
           Math.round(
             origin +
@@ -117,6 +114,8 @@ export function PlaybackRail({
         >
           {hit ? (
             gapDescription(hit, origin)
+          ) : point < windowStart ? (
+            "此前片段暂不可回看"
           ) : topic ? (
             <>
               <span className="shrink-0 text-[11px] font-medium text-white/80">
@@ -139,6 +138,13 @@ export function PlaybackRail({
       )}
       <div className="pointer-events-none absolute inset-x-[7px] h-1.5 rounded-full bg-white/20">
         <div className="h-full rounded-full bg-sky-400" style={{ width: pct(value) }} />
+        {windowStart > origin && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 rounded-l-full bg-zinc-600"
+            style={{ width: pct(windowStart) }}
+          />
+        )}
         {topic && topicUntil !== undefined && !hit && (
           <span
             aria-hidden="true"
@@ -146,7 +152,7 @@ export function PlaybackRail({
             className="absolute inset-y-0 rounded-full bg-white/25 transition-[opacity] duration-150"
             style={{
               left: pct(topic.start_ms),
-              width: pct(topicUntil - topic.start_ms),
+              width: lengthPct(topicUntil - topic.start_ms),
             }}
           />
         )}
@@ -158,7 +164,7 @@ export function PlaybackRail({
             className="absolute inset-y-0 min-w-[3px] bg-orange-400 focus-visible:outline-2 focus-visible:outline-white"
             style={{
               left: g.end_ms === null ? "calc(100% - 3px)" : pct(g.start_ms),
-              width: g.end_ms === null ? "3px" : pct(g.end_ms - g.start_ms),
+              width: g.end_ms === null ? "3px" : lengthPct(g.end_ms - g.start_ms),
             }}
             onFocus={() => setHover(g.start_ms)}
             onBlur={() => setHover(null)}
@@ -184,7 +190,13 @@ export function PlaybackRail({
         ref={ref}
         type="range"
         aria-label="会话回放位置"
-        aria-valuetext={live && value === end ? "直播" : offset(value - origin, true)}
+        aria-valuetext={
+          value < windowStart
+            ? "此前片段暂不可回看"
+            : live && value === end
+              ? "直播"
+              : offset(value - origin, true)
+        }
         min={origin}
         max={end}
         step={1}

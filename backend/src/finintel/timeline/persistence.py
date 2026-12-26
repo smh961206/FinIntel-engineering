@@ -20,6 +20,7 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.recording.retirement import session_processing_blocked
+from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
@@ -35,7 +36,13 @@ from .delta import (
     split_across_gaps,
     split_base_across_gaps,
 )
-from .revision import covers, covers_entries, missing_entity_baselines, read_inputs
+from .revision import (
+    TimelineInputChanged,
+    covers,
+    covers_entries,
+    missing_entity_baselines,
+    read_inputs,
+)
 
 
 def active_session_content(session_id: UUID) -> Select[UUID]:
@@ -136,7 +143,14 @@ async def publish(
     schema = "timeline-offline-v1" if simulated else "timeline-live-v1"
     await _lock_session(db, batch, content_id)
     inputs = await read_inputs(db, content_id, set(batch.anchor_ids), lock=True)
-    inputs.check(batch)
+    try:
+        inputs.check(batch)
+    except TimelineInputChanged as exc:
+        # 调用期间的迟到修改使原增量过期。保留原调用及费用证据，
+        # 按新版本由扫描器重新选窗，禁止将旧结果或摘录套到新输入。
+        if simulated or final_rebuild:
+            raise
+        raise TaskSuperseded(str(exc)) from exc
     digest = canonical_sha256(batch.model_dump(mode="json"))
     document = (
         await db.scalars(

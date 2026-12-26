@@ -488,6 +488,25 @@ async def _window(root: Path) -> None:
             assert (await client.get(url + "/index.m3u8")).text.count("#EXTINF:") == 1
             assert (await client.get(url + "/0.ts")).status_code == 200
             assert (await client.get(url + "/1.ts")).status_code == 404
+            # 同一运行出现片内时钟跳变，仅跳过超长片，恢复时沿用原始序号。
+            end = pieces[-1][2]
+            (active / "spool-000006.ts").write_bytes((active / first[0]).read_bytes())
+            async with database.session_factory.begin() as db:
+                run = await db.get(RecordingRun, ticket.run_id)
+                assert run
+                run.process_info = {
+                    **saved,
+                    "hls_tail": [
+                        [end, end + 33000, first[3], data["spool_sha256"][0]],
+                        [end + 33000, end + 39000, first[3], data["spool_sha256"][0]],
+                    ],
+                }
+            window = (await client.get(f"/live-sessions/{target}/playback")).json()["live"]
+            assert (window["start_ms"], window["end_ms"]) == (end + 33000, end + 39000)
+            playlist = await client.get(url + "/index.m3u8")
+            assert "#EXT-X-MEDIA-SEQUENCE:6\n" in playlist.text
+            assert (await client.get(url + "/5.ts")).status_code == 404
+            assert (await client.get(url + "/6.ts")).status_code == 200
             async with database.session_factory.begin() as db:
                 run = await db.get(RecordingRun, ticket.run_id)
                 assert run

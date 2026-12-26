@@ -70,6 +70,36 @@ def test_access_denied_before_lookup() -> None:
     db.scalar.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("registered", "validation", "expected"),
+    [(True, None, 434849), (False, None, None), (True, "PARTIAL", None)],
+)
+def test_verified_media_excludes_only_in_video_gaps(
+    registered: bool, validation: str | None, expected: int | None
+) -> None:
+    client, db = api()
+    info = {
+        "input_first_media_at": DETECTED.isoformat(),
+        "media_gap_validation": "VERIFIED",
+        "media_validation_state": validation,
+    }
+    db.execute.return_value.mappings.return_value = [
+        dict(
+            row(1),
+            registered=registered,
+            recording_state="STOPPED",
+            recorded_ms=527253,
+            run_info=info,
+            quality_runs=[info],
+            quality_gaps=[[108769, 138764], [255879, 285879], [352959, 355373], [488346, 518341]],
+        )
+    ]
+    detail = client.get(f"/live-sessions/{UUID(int=1)}").json()
+    assert detail["recorded_ms"] == 527253
+    assert detail["recording_quality"]["verified_gap_ms"] == 92404
+    assert detail["recording_quality"]["video_without_gaps_ms"] == expected
+
+
 def test_empty_list_missing_detail_and_invalid_cursor() -> None:
     client, db = api()
     assert client.get("/live-sessions").json() == {
@@ -195,6 +225,38 @@ def test_stalled_input_freezes_estimates_without_losing_confirmed_media(stalled:
         assert data["recording_elapsed_ms"] == 32000
         assert data["recording_estimate_ms"] == (None if stalled else 36000)
         assert data["recording_elapsed_estimate_ms"] == (None if stalled else 38000)
+
+
+@pytest.mark.parametrize(("clock", "estimate"), [(140999, None), (141000, 140000)])
+def test_long_live_part_estimate_requires_raw_clock_and_keeps_35_second_cap(
+    clock: int, estimate: int | None
+) -> None:
+    client, db = api()
+    now = DETECTED + timedelta(seconds=146)
+    db.execute.return_value.mappings.return_value = [
+        dict(
+            row(1),
+            platform_state="LIVE",
+            recording_state="RECORDING",
+            run_info={"input_elapsed_ms": clock},
+            continuous=True,
+            run_started=DETECTED,
+            run_ended=None,
+            heartbeat_at=now,
+            expires_at=now + timedelta(seconds=10),
+            sampled=now,
+            registered=False,
+            registered_start_ms=None,
+            registered_end_ms=None,
+            origin="0",
+            checkpoint="105000",
+            hls_tail=[[105000, 141000, 1234, "a" * 64]],
+        )
+    ]
+    detail = client.get(f"/live-sessions/{UUID(int=1)}").json()
+    assert detail["recorded_ms"] == 105000
+    assert detail["recording_estimate_ms"] == estimate
+    assert detail["recording_elapsed_estimate_ms"] == (141000 if estimate else None)
 
 
 def retryable_row() -> dict[str, object]:
@@ -660,6 +722,7 @@ def test_detail_quality_distinguishes_receipts_recovery_and_verified_media() -> 
         last_recovery_ms=1642,
         verified_gap_count=2,
         verified_gap_ms=520,
+        video_without_gaps_ms=None,
         last_protocol="FLV",
         hls_stalls=1,
         dns_failed_candidates=3,

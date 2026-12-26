@@ -896,6 +896,10 @@ def apply_progress(
         # 批量确认值仍以不可变清单为准，尾片仅为播放器和计时提供进度。
         end = int(origin) + confirmed
         parts = published_tail(tail, end, int(origin))
+        if parts is None and type(input_elapsed) is int and 0 < input_elapsed <= 0xFFFFFFFF:
+            longer = published_tail(tail, end, int(origin), max_part_ms=input_elapsed)
+            if longer and longer[-1][1] <= int(origin) + input_elapsed:
+                parts = longer
         if parts is None:
             return
         if parts:
@@ -1058,6 +1062,17 @@ def build_live_router(
             quality = summarize(
                 view.detected_at, row.get("quality_runs") or [], row.get("quality_gaps") or []
             )
+            if (
+                quality
+                and not quality.incomplete
+                and view.recording_state in ("STOPPED", "RECOVERED")
+                and not view.recording_validation_state
+                and row.get("registered")
+                and view.recorded_ms > 0
+                and quality.verified_gap_ms <= view.recorded_ms
+            ):
+                # 仅扣除已与登记视频求交的双轨 PTS 空洞。停录间隔本就不在已录时长中。
+                quality.video_without_gaps_ms = view.recorded_ms - quality.verified_gap_ms
             return SessionDetail(
                 **view.model_dump(),
                 stage_health=await stage_health(db, view.content_id),

@@ -247,13 +247,16 @@ def verify(
         blank = page.get_by_role("region", name="AI 问答")
         expect(blank).to_be_empty()
         expect(video).to_be_visible()
-        expect(media.locator("[data-topic-node]")).to_have_count(1)
+        expect(media.locator("[data-topic-node]")).to_have_count(0 if empty_documents else 1)
         subtitle = media.get_by_role("note", name="视频字幕")
-        expect(subtitle).to_have_text("离线分片 0")
-        subtitle_box = subtitle.bounding_box()
-        rail_box = media.get_by_role("slider", name="会话回放位置").bounding_box()
-        assert subtitle_box and rail_box
-        assert subtitle_box["y"] + subtitle_box["height"] <= rail_box["y"]
+        if empty_documents:
+            expect(subtitle).to_have_count(0)
+        else:
+            expect(subtitle).to_have_text("离线分片 0")
+            subtitle_box = subtitle.bounding_box()
+            rail_box = media.get_by_role("slider", name="会话回放位置").bounding_box()
+            assert subtitle_box and rail_box
+            assert subtitle_box["y"] + subtitle_box["height"] <= rail_box["y"]
         for name in ("时间轴", "逐字稿"):
             tab = tabs.get_by_role("button", name=name, exact=True)
             expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
@@ -426,9 +429,10 @@ def verify(
             rail = media.get_by_label("会话回放位置")
             box = rail.bounding_box()
             assert box
-            rail.hover(position={"x": 7 + (box["width"] - 14) * 8 / 9, "y": 10})
+            # 对准第 8.5 秒，避免像素取整恰好落到秒边界；提示显示指针时间。
+            rail.hover(position={"x": 7 + (box["width"] - 14) * 8.5 / 9, "y": 10})
             tooltip = media.get_by_role("tooltip")
-            expect(tooltip).to_contain_text("00:00:07")
+            expect(tooltip).to_contain_text("00:00:08")
             expect(tooltip).to_contain_text("跨页主题")
         activate(page.get_by_role("button", name="复制场次编号"))
         expect(page.get_by_label("待复制内容")).to_have_value(key(1))
@@ -454,7 +458,7 @@ def verify(
             0
         )
         timeline = page.get_by_role("region", name="主题时间轴")
-        expect(timeline.get_by_role("searchbox")).to_have_count(0)
+        expect(timeline.get_by_role("searchbox", name="搜索整场时间轴")).to_be_visible()
         expect(timeline.get_by_title("查看逐字稿引用")).to_have_count(0)
         expect(timeline.get_by_role("button", name="复制主题和摘要")).to_have_count(1)
         activate(tabs.get_by_role("button", name="逐字稿", exact=True))
@@ -528,12 +532,17 @@ def verify(
             assert original.evaluate("node => node.isConnected")
         assert position > 0
         assert transcript.evaluate("node => node.scrollTop") == position
+        # 重新模拟手动阅读，保证跨片时仍在这次滚动的 5 秒保护期内。
+        transcript.dispatch_event("wheel", {"deltaY": -40})
+        transcript.evaluate("node => node.scrollTop -= 40")
+        position = transcript.evaluate("node => node.scrollTop")
         video.evaluate("v => v.play()")
         page.wait_for_function(
             "id => document.querySelector('video')?.src.endsWith(id)", arg=key(11)
         )
-        assert transcript.evaluate("node => node.scrollTop") == position, (
-            "手动阅读期间跨片播放抢走了阅读位置"
+        after = transcript.evaluate("node => node.scrollTop")
+        assert after == position, (
+            "手动阅读期间跨片播放抢走了阅读位置", position, after,
         )
         expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
         expect(video).to_have_count(0)

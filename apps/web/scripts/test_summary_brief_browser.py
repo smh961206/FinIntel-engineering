@@ -83,27 +83,50 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         ],
         "missing_ranges": [],
     }
+    assembled = width < 768
     final = {
         "task_id": None,
         "session_id": session_id,
         "content_id": content_id,
         "version": "1" * 64,
-        "partial": False,
+        "partial": assembled,
         "simulated": False,
-        "title": "正式整场总结",
+        "title": "下播分章汇编" if assembled else "正式整场总结",
         "brief": {"heading": "核心摘要", "text": "正式稿已发布。", "anchor_ids": []},
-        "sections": [],
+        "sections": [
+            {"heading": "分章补充 · 开场", "text": "早盘回顾。", "anchor_ids": []},
+            {"heading": "结论｜留意量能", "text": "观察量能变化。", "anchor_ids": []},
+            {"heading": "专题｜早盘板块", "text": "板块走强。", "anchor_ids": []},
+            {"heading": "专题|尾盘表现", "text": "冲高回落。", "anchor_ids": []},
+        ]
+        if assembled
+        else [],
         "citations": [],
         "gaps": [],
         "transcribed_bps": 10000,
-        "limitations": [],
+        "limitations": ["详述未完成，按已校验分章汇编。"] if assembled else [],
     }
     state = {"final": False}
-    media = subprocess.check_output([
-        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=1",
-        "-t", "300", "-c:v", "libx264", "-movflags", "frag_keyframe+empty_moov",
-        "-f", "mp4", "pipe:1",
-    ])
+    media = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=size=160x90:rate=1",
+            "-t",
+            "300",
+            "-c:v",
+            "libx264",
+            "-movflags",
+            "frag_keyframe+empty_moov",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ]
+    )
     live_path = "/live/" + session_id
     content_path = "/api/v1/contents/" + content_id
     api = {
@@ -117,7 +140,14 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/api/v1/live-sessions/" + session_id: session,
         "/api/v1/live-sessions/" + session_id + "/playback": {
             "session_id": session_id,
-            "items": [{"kind": "VIDEO", "segment_id": "fixture", "start_ms": 0, "end_ms": 300000}],
+            "items": [
+                {
+                    "kind": "VIDEO",
+                    "segment_id": "fixture",
+                    "start_ms": 0,
+                    "end_ms": 300000,
+                }
+            ],
         },
         content_path + "/transcript": {"items": [], "next_cursor": None},
         content_path + "/timeline": timeline,
@@ -142,7 +172,10 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         elif path == content_path + "/live-summary":
             if state["final"]:
                 session["analysis_progress"].update(
-                    summary_state="READY", summary_message="整场总结已生成。"
+                    summary_state="PARTIAL" if assembled else "READY",
+                    summary_message="详述未完成，按已校验分章汇编。"
+                    if assembled
+                    else "整场总结已生成。",
                 )
                 route.fulfill(json=final)
             else:
@@ -176,20 +209,45 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     rail.hover()
     topic = page.get_by_role("tooltip").get_by_text(timeline["entries"][0]["heading"])
     expect(topic).to_be_visible()
-    assert topic.evaluate("el => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1")
+    assert topic.evaluate(
+        "el => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1"
+    )
     page.get_by_role("button", name="总结", exact=True).click()
-    waiting = page.get_by_role("status").filter(has_text="等待生成下播整场总结")
+    waiting = page.get_by_role("status").filter(has_text="等待处理")
     expect(waiting.locator("[data-reading-placeholder]")).to_be_visible()
+    expect(waiting.locator("[class*=animate-spin]")).to_have_count(0)
     expect(waiting).to_contain_text(session["analysis_progress"]["summary_message"])
     expect(page.get_by_role("article", name="下播速报")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
+    session["analysis_progress"].update(
+        summary_state="PROCESSING",
+        summary_message="正在生成详述并汇编发布。",
+        task_id="00000000-0000-4000-8000-000000000126",
+    )
+    processing = page.get_by_role("status").filter(has_text="正在生成详述并汇编发布。")
+    ring = processing.locator("[data-reading-placeholder] [class*=animate-spin]")
+    expect(ring).to_be_visible(timeout=8000)
+    expect(ring).to_have_css("animation-name", "spin")
+    page.emulate_media(reduced_motion="reduce")
+    expect(ring).to_be_hidden()
+    page.emulate_media(reduced_motion="no-preference")
+    expect(page.get_by_role("link", name="查看任务", exact=True)).to_have_attribute(
+        "href", "/tasks?live_session_id=" + session_id + "&kind=live.summary"
+    )
     state["final"] = True
-    expect(page.get_by_role("heading", name="正式整场总结")).to_be_visible(timeout=8000)
+    title = "早盘板块、尾盘表现" if assembled else "正式整场总结"
+    expect(page.get_by_role("heading", name=title)).to_be_visible(timeout=8000)
+    expect(processing).to_have_count(0)
+    if assembled:
+        for heading in ("核心结论", "重点专题", "一、开场"):
+            expect(page.get_by_role("heading", name=heading)).to_be_visible()
+        expect(page.get_by_text("下播分章汇编")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     expect(page.get_by_role("article", name="下播速报")).to_have_count(0)
     assert not errors, errors
     context.close()
-    print(width, "音量、主题换行、等待提示与插画、正式稿替换通过")
+    print(width, "音量、主题换行、等待与运行提示、减少动态效果、正式稿替换通过")
 
 
 if __name__ == "__main__":

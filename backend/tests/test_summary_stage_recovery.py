@@ -250,7 +250,11 @@ def test_scanner_resumes_a_failed_v13_chapter_then_dispatches_overview_and_detai
     records: list[Task] = []
     db.scalars.return_value = records
     stack.runtime.database.session.return_value.__aenter__.return_value = db
+    # 同场尚无冻结请求时，排版在途须等待。已有同一摘要与基线后可继续。
+    db.scalar.side_effect = ["CLOSED", uuid4(), "CLOSED", None]
+    assert asyncio.run(handler.plan(live=False, selected=coverage.session_id)) is None
     plan = asyncio.run(handler.plan(live=False, selected=coverage.session_id))
+    db.scalar.side_effect = None
     assert plan
     assert plan.draft.semantic_inputs["summary_stage"] == "chapters"
     failed = _task(plan, "FAILED")
@@ -447,8 +451,17 @@ def test_failed_edition_publishes_only_checked_material_as_partial(
         overview = next_stage(base, frozen, None, records, settled=set())
         assert overview
         done = _task(overview, "SUCCESS")
+        section = output["sections"][0]
         done.result_manifest = {
-            "output": {**output, "brief": "已校验概览"},
+            "output": {
+                **output,
+                "title": "市场与风险",
+                "brief": "已校验概览",
+                "sections": [
+                    {**section, "heading": "结论｜判断", "text": "结论正文"},
+                    {**section, "heading": "专题｜原因", "text": "专题正文"},
+                ],
+            },
             "run_ids": [str(uuid4())],
         }
         records.append(done)
@@ -477,6 +490,13 @@ def test_failed_edition_publishes_only_checked_material_as_partial(
     assert not coverage.partial
     assert LOCAL_ASSEMBLY_NOTE in view.limitations
     assert view.citations == coverage.lines
+    if phase == "detail":
+        assert view.title == "市场与风险"
+        assert view.brief.heading == "主题摘要"
+        assert [item.heading for item in view.sections] == ["结论｜判断", "专题｜原因", "主题"]
+    else:
+        assert view.title == "下播分章汇编"
+        assert view.brief.heading == "核心摘要"
 
 
 def test_rejected_host_output_clears_only_its_inflight_step(

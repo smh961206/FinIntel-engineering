@@ -73,7 +73,7 @@ class Coverage(_Snapshot):
 
 
 def _verified_no_speech(response: ASRResponse, run_state: str | None) -> bool:
-    """真实结算且最终为空的响应可证明无语音；全部恢复尝试也必须为空。"""
+    """只认真实结算且最终为空的识别响应。不能据此断定原始音轨静音。"""
     return (
         not response.text.strip()
         and not response.simulated
@@ -82,6 +82,17 @@ def _verified_no_speech(response: ASRResponse, run_state: str | None) -> bool:
         and all(attempt.outcome == "empty" for attempt in response.attempts)
         and run_state == "VALIDATED"
     )
+
+
+def verified_empty_asr(payload: object, run_state: str | None) -> bool:
+    """冻结覆盖与在线进度必须对同一空识别证据作相同判断。"""
+    if run_state != "VALIDATED":
+        return False
+    try:
+        response = ASRResponse.model_validate(payload)
+    except ValueError:
+        return False
+    return _verified_no_speech(response, run_state)
 
 
 def _merge(spans: Iterable[Span]) -> list[Span]:
@@ -262,14 +273,10 @@ async def _lines(
             and not (version.payload.get("text") or "").strip()
             and anchor.id not in inputs.text
         ):
-            # 只有已结算的真实 ASR 成功空响应才能证明无语音；失败、未知或
-            # 模拟空响应仍只是未转录区间，不能用来缩短总结范围。
-            try:
-                response = ASRResponse.model_validate(version.payload)
-            except ValueError:
-                response = None
-            if response is not None and _verified_no_speech(
-                response,
+            # 仅已结算的真实空结果完成了识别。失败、未知或模拟空响应
+            # 仍只是未转录区间，不能用来缩短总结范围。
+            if verified_empty_asr(
+                version.payload,
                 run_states.get(version.agent_run_id) if version.agent_run_id is not None else None,
             ):
                 silent.append((row.start_ms, row.end_ms))

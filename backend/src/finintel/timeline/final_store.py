@@ -105,7 +105,7 @@ async def publish_report(
 ) -> dict[str, object]:
     coverage = result.coverage
     session, content = coverage.session_id, coverage.content_id
-    if await ready_coverage(db, session, lock=True) != coverage:
+    if await ready_coverage(db, session, lock=True, frozen=True) != coverage:
         raise ValueError("覆盖已变化")
     doc, head = await current(db, session, content, lock=True)
     if (head.id if head else None) != base:

@@ -389,6 +389,9 @@ function DiagnosticReport({
   const durationValue = s.recorded_ms > 0 ? offset(s.recorded_ms, true) : "";
   const durationRows = [
     ...(durationValue ? [["已录时长", durationValue]] : []),
+    ...(gap && q.video_without_gaps_ms != null
+      ? [["扣除片内缺口后", offset(q.video_without_gaps_ms, true)]]
+      : []),
     ...(spanValue ? [[spanLabel, spanValue]] : []),
   ];
   const groups = q
@@ -419,8 +422,7 @@ function DiagnosticReport({
       run,
       result,
       note,
-      durationValue && `已录时长 ${durationValue}`,
-      spanValue && `${spanLabel} ${spanValue}`,
+      ...durationRows.map((row) => row.join(" ")),
       ...rows.map((row) => row.join(" ")),
       ...groups.flatMap((group) => group.rows.map((row) => row.join(" "))),
     ]

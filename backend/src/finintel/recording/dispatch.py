@@ -29,6 +29,7 @@ from finintel.runtime.service import TaskRuntime, TaskView
 from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import enqueue_asr
 
+from .audio import AudioSegment as DecodedAudio
 from .audio import decode_spools
 from .audio_boundary import AudioBoundary, measure_boundary, sealed_audio
 from .audio_status import audio_dispatch_confirmed as audio_dispatch_confirmed
@@ -164,18 +165,46 @@ def _audio_pts(piece: bytes) -> Fraction:
 
 
 @dataclass(frozen=True)
+class PacketJump:
+    index: int
+    cut_ms: int
+    delta: Fraction
+
+
+@dataclass(frozen=True)
 class PacketClock:
     first: Fraction
     pcm_span: Fraction
     end: Fraction
-    boundary: int | None = None
-    jump: Fraction = Fraction(0)
-    cut_ms: int = 0
+    jumps: tuple[PacketJump, ...] = ()
     first_hash: str = ""
     last_hash: str = ""
     sample_rate: int = 0
     codec_name: str = ""
     time_base: Fraction = Fraction(0)
+
+    def evidence(self) -> dict[str, object]:
+        if not self.jumps:
+            return {}
+        if len(self.jumps) == 1:
+            # 旧任务必须复用完全相同的切点和证据。
+            item = self.jumps[0]
+            return {"packet_jump": str(item.delta), "packet_index": item.index}
+        return {"packet_jumps": [[item.index, str(item.delta)] for item in self.jumps]}
+
+
+def _split_at_jumps(
+    sealed: DecodedAudio, jumps: tuple[PacketJump, ...], points: object
+) -> tuple[list[int], list[DecodedAudio]]:
+    cuts = [0, *(item.cut_ms * 16 for item in jumps), sealed.sample_count]
+    if points is not None and points != cuts:
+        raise ValueError("真实音频跳变与历史切点不符")
+    chunks = divide(sealed, cuts, sealed.seq)
+    elapsed = Fraction(0)
+    for pos, item in enumerate(jumps, 1):
+        elapsed += item.delta
+        chunks[pos] = replace(chunks[pos], start_ms=chunks[pos].start_ms + round(elapsed * 1000))
+    return cuts, chunks
 
 
 def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction, Fraction]:
@@ -223,8 +252,7 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
     previous = None
     duration = Fraction(0)
     tolerance = Fraction(5, 1000)
-    jump = Fraction(0)
-    boundary = None
+    jumps: list[PacketJump] = []
     stream = data["streams"][0]
     for index, packet in enumerate(packets):
         pts = Fraction(packet["pts"]) * time_base
@@ -232,11 +260,13 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
         if "C" in packet.get("flags", "") or not 0 < length <= 1:
             raise ValueError("真实音轨存在坏包或无效时长")
         if previous is not None and abs(pts - previous) > tolerance:
-            # 仅处理单处、严格递增的 AAC 时间戳异常。不同包不可按重叠去重。
+            # 冻结计划至多八个端点。允许多处独立可证的前跳，重叠只沿用单帧规则。
             prior = packets[index - 1]
             rate = int(stream.get("sample_rate", 0))
+            delta = pts - previous
             if (
-                boundary is not None
+                len(jumps) >= 6
+                or (jumps and (delta < 0 or jumps[0].delta < 0))
                 or stream.get("codec_name") != "aac"
                 or rate not in (44100, 48000)
                 or time_base != Fraction(1, 90000)
@@ -244,40 +274,36 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
                 or not packet.get("data_hash")
                 or not prior.get("data_hash")
                 or packet["data_hash"] == prior["data_hash"]
-                or any(
-                    abs(Fraction(row["duration"]) * time_base - Fraction(1024, rate)) > time_base
-                    for row in packets
-                )
             ):
                 raise ValueError("真实音轨存在未解析的包边界或缺口")
-            jump = pts - previous
-            boundary = index
+            jumps.append(PacketJump(index, round(Fraction(1024 * index * 1000, rate)), delta))
         previous = pts + length
         duration += length
     assert previous is not None
     # MPEG-TS 将 AAC 44.1 kHz 的每包时长截为 2089 个时钟刻度，
     # 相加会累积舍入误差。首尾 PTS 只需使用一次末包时长。
-    span = previous - first - jump
+    span = previous - first - sum(item.delta for item in jumps)
     if abs(span - duration) > max(tolerance, len(data["packets"]) * time_base):
         raise ValueError("真实音轨累计时间偏差超限")
-    cut_ms = 0
-    if boundary is not None:
+    if jumps:
         frame = Fraction(1024, int(stream["sample_rate"]))
-        # 前后两段均须独立匹配采样时钟，避免两个方向的误差互相抵消。
-        cut_ms = round(frame * boundary * 1000)
-        restart = Fraction(packets[boundary]["pts"]) * time_base
-        if (
-            abs(restart - first - jump - frame * boundary) > tolerance
-            or abs(previous - restart - frame * (len(packets) - boundary)) > tolerance
-        ):
-            raise ValueError("音频跳变两侧与样本时钟不符")
+        if any(abs(Fraction(p["duration"]) * time_base - frame) > time_base for p in packets):
+            raise ValueError("真实音轨包时长与采样率不符")
+        # 每个连续区间独立复核，禁止中间两段的误差相互抵消。
+        start = 0
+        for stop in [*(item.index for item in jumps), len(packets)]:
+            last = packets[stop - 1]
+            length = (
+                Fraction(last["pts"]) + Fraction(last["duration"]) - Fraction(packets[start]["pts"])
+            ) * time_base
+            if abs(length - frame * (stop - start)) > tolerance:
+                raise ValueError("音频跳变两侧与样本时钟不符")
+            start = stop
     return PacketClock(
         first,
         span,
         previous,
-        boundary,
-        jump,
-        cut_ms,
+        tuple(jumps),
         str(packets[0].get("data_hash") or ""),
         str(packets[-1].get("data_hash") or ""),
         int(stream.get("sample_rate") or 0),
@@ -554,27 +580,20 @@ async def dispatch_audio(
         previous_end = sealed.end_ms
         # 正向跳变按包计数切开原 PCM，后段使用跳变后的坐标，不填静音。
         # 单帧内重叠保留两包，解码时长与源包终点分别核验。
-        discontinuity = clock is not None and clock.boundary is not None
-        use_plan = pilot or bool(saved) or discontinuity
-        if clock and clock.boundary and clock.jump > 0:
-            cut = clock.cut_ms * 16
-            cuts = [0, cut, sealed.sample_count]
-            if points and points != cuts:
-                raise ValueError("真实音频跳变与历史切点不符")
-        elif isinstance(points, list):
-            cuts = points
+        jumps = clock.jumps if clock else ()
+        use_plan = pilot or bool(saved) or bool(jumps)
+        if jumps and jumps[0].delta > 0:
+            cuts, chunks = _split_at_jumps(sealed, jumps, points)
+            previous_end = chunks[-1].end_ms
         else:
-            cuts = [0, sealed.sample_count]
-            if use_plan:
+            cuts = points if isinstance(points, list) else [0, sealed.sample_count]
+            if use_plan and not isinstance(points, list):
                 try:
                     quiet = await asyncio.to_thread(pauses, sealed.wav[44:])
                     cuts = split_points(sealed.sample_count, quiet)
                 except (OSError, subprocess.SubprocessError, ValueError):
                     logging.getLogger(__name__).warning("停顿检测不可用，保留完整批次 %s", batch_id)
-        chunks = divide(sealed, cuts, sequence) if use_plan else [sealed]
-        if clock and clock.jump > 0:
-            chunks[1] = replace(chunks[1], start_ms=chunks[1].start_ms + round(clock.jump * 1000))
-            previous_end = chunks[-1].end_ms
+            chunks = divide(sealed, cuts, sequence) if use_plan else [sealed]
         next_seq += len(chunks)
         for pos, chunk in enumerate(chunks):
             if chunk.seq in done:
@@ -583,11 +602,7 @@ async def dispatch_audio(
                 {
                     "version": VERSION,
                     "points": cuts,
-                    **(
-                        {"packet_jump": str(clock.jump), "packet_index": clock.boundary}
-                        if clock and clock.boundary
-                        else {}
-                    ),
+                    **(clock.evidence() if clock else {}),
                     "index": pos,
                     "batch": batch_id,
                     "onsets": await asyncio.to_thread(speech_edges, chunk.wav[44:]),

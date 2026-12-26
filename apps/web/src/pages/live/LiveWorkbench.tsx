@@ -113,6 +113,20 @@ function hasVideoAt(playback: PlaybackView | undefined, ms: number | null) {
   return false;
 }
 
+// 音轨与画面时钟可能在恢复边界相差数毫秒。只为阅读定位取本行内已核验的
+// 首个可播位置，保留原始文字时间和完整录像缺口。手工拖动仍按原位置停住。
+function readingTarget(
+  playback: PlaybackView | undefined,
+  { start_ms, end_ms }: Pick<Topic, "start_ms" | "end_ms">,
+) {
+  if (!playback || start_ms === null) return null;
+  const gap = playback.media_gaps?.find((item) => covers(item, start_ms));
+  if (gap && (gap.gap_precision !== "PTS" || gap.end_ms === null || end_ms === null)) return null;
+  const target = playback.resolve(gap?.end_ms ?? start_ms);
+  if (end_ms !== null && target >= end_ms) return null;
+  return hasVideoAt(playback, target) ? target : null;
+}
+
 function clampedSplit(percent: number, total: number) {
   const minLeft = 18 * 16;
   const minRight = 22 * 16;
@@ -249,7 +263,6 @@ export function LiveWorkbench({
   pagination,
 }: Props) {
   const playback = useMemo(() => source && playbackView(source), [source]);
-  const taskAvailable = taskStart !== null && hasVideoAt(playback, taskStart);
   const hasVideo = !!(playback?.live || playback?.items.some((span) => span.kind === "VIDEO"));
   const lines = useMemo(
     () =>
@@ -261,7 +274,15 @@ export function LiveWorkbench({
   const transcriptUnavailable =
     session.analysis_progress?.summary_state === "UNAVAILABLE" && lines.length === 0;
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
-  const gaps = useMemo(() => documentGaps(current, playback), [current, playback]);
+  const reportedEmpty = session.analysis_progress?.empty_asr_ranges;
+  const loadedEnd = useMemo(
+    () => segments.reduce((end, line) => Math.max(end, line.end_ms), 0),
+    [segments],
+  );
+  const gaps = useMemo(
+    () => documentGaps(current, playback, reportedEmpty, lines, loadedEnd),
+    [current, playback, reportedEmpty, lines, loadedEnd],
+  );
   const listGaps = useMemo(
     () => ({
       transcript: readingListGaps(gaps.transcript),
@@ -275,6 +296,33 @@ export function LiveWorkbench({
     () => (current?.entries ?? []).map(readingTopic).sort((a, b) => a.position - b.position),
     [current],
   );
+  const topicPlayback = useMemo(() => {
+    const targets = new Map<string, number>();
+    const markers: Topic[] = [];
+    for (const topic of topics) {
+      const target = readingTarget(playback, topic);
+      if (target === null) continue;
+      targets.set(topic.entry_key, target);
+      markers.push({ ...topic, start_ms: target });
+    }
+    return { targets, markers };
+  }, [playback, topics]);
+  const taskEnd =
+    taskStart === null
+      ? null
+      : openPanel === "时间轴"
+        ? topics.find((item) => item.start_ms === taskStart)?.end_ms
+        : lines.find(
+            (line) =>
+              line.start_ms === taskStart &&
+              (taskSequence === null || line.sequence_no === taskSequence),
+          )?.end_ms;
+  const taskPosition = readingTarget(playback, { start_ms: taskStart, end_ms: taskEnd ?? null });
+  // 首次回放定位落在音画边界时，需要等目标行给出终点，防止先挂载在错误位置。
+  const awaitingTarget =
+    taskStart !== null &&
+    playback?.media_gaps?.some((item) => covers(item, taskStart)) &&
+    (openPanel === "时间轴" ? loading?.timeline : loading?.transcript);
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();
   const subtitle = useMemo(() => {
@@ -282,10 +330,6 @@ export function LiveWorkbench({
     return sentence?.text.replace(/\s+/g, " ").trim() || undefined;
   }, [playingLine, sentences]);
   const [needsPlaybackPage, setNeedsPlaybackPage] = useState(false);
-  const loadedEnd = useMemo(
-    () => segments.reduce((end, line) => Math.max(end, line.end_ms), 0),
-    [segments],
-  );
   const lastPlaybackCursor = useRef<string | null>(null);
   const preferredPlaybackLine = useRef<string | undefined>(undefined);
   const [playingTopic, setPlayingTopic] = useState<string | undefined>();
@@ -431,7 +475,12 @@ export function LiveWorkbench({
   const chronology = useRef<HTMLDivElement>(null);
   const locatedSlice = useRef(false);
   useEffect(() => {
-    if (locatedSlice.current || (taskStart === null && taskSequence === null)) return;
+    if (
+      openPanel === "时间轴" ||
+      locatedSlice.current ||
+      (taskStart === null && taskSequence === null)
+    )
+      return;
     if (panelName !== "逐字稿" || loading?.transcript) return;
     const line =
       sentences.find(
@@ -452,7 +501,16 @@ export function LiveWorkbench({
     setClickedLine(line.id);
     const row = transcript.current?.querySelector(`[data-segment-id="${line.id}"]`);
     row?.scrollIntoView({ block: "center" });
-  }, [hasMore, loading?.transcript, pagination, panelName, sentences, taskSequence, taskStart]);
+  }, [
+    hasMore,
+    loading?.transcript,
+    openPanel,
+    pagination,
+    panelName,
+    sentences,
+    taskSequence,
+    taskStart,
+  ]);
   const keyword = search.trim();
   const results = useMemo(() => {
     if (!keyword) return [];
@@ -555,11 +613,20 @@ export function LiveWorkbench({
     [pause, seek, resumeTranscript],
   );
 
-  const canSeekLine = useCallback((ms: number) => hasVideoAt(playback, ms), [playback]);
+  const lineTargets = useMemo(() => {
+    const targets = new Map<number, number>();
+    for (const line of sentences) {
+      const target = readingTarget(playback, line);
+      if (target !== null) targets.set(line.start_ms, target);
+    }
+    return targets;
+  }, [sentences, playback]);
+  const canSeekLine = useCallback((ms: number) => lineTargets.has(ms), [lineTargets]);
   const selectLine = useCallback(
     (line: ReadingSentence) => {
       pause();
-      const playable = canSeekLine(line.start_ms);
+      const target = lineTargets.get(line.start_ms);
+      const playable = target !== undefined && target < line.end_ms;
       setClickedLine(playable ? null : line.id);
       if (keyword && keywordPattern(keyword).test(line.text) && result?.lineId !== line.id) {
         setResultId(`${line.id}:0`);
@@ -568,10 +635,10 @@ export function LiveWorkbench({
         resumeTranscript();
         preferredPlaybackLine.current = line.id;
         setPlayingLine(line.id);
-        seek(line.start_ms, true);
+        seek(target, true);
       } else holdTranscript("inspect");
     },
-    [pause, canSeekLine, keyword, seek, result?.lineId, holdTranscript, resumeTranscript],
+    [pause, lineTargets, keyword, seek, result?.lineId, holdTranscript, resumeTranscript],
   );
 
   const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
@@ -963,7 +1030,7 @@ export function LiveWorkbench({
           ref={hasVideo ? measurePlayer : undefined}
           className={cn("min-w-0 @[48rem]:col-start-3", hasVideo && "live-player self-start z-10")}
         >
-          {loading?.playback && (
+          {(loading?.playback || awaitingTarget) && (
             <div className="surface-panel flex items-center px-4 py-3">
               <InlineLoading label="正在读取录像索引" />
             </div>
@@ -976,20 +1043,20 @@ export function LiveWorkbench({
               {failures.playback}
             </section>
           )}
-          {playback && (
+          {playback && !awaitingTarget && (
             <div ref={player} className="scroll-my-3">
-              {taskStart !== null && !taskAvailable && request.revision === 0 && (
+              {taskStart !== null && taskPosition === null && request.revision === 0 && (
                 <p role="status" className="mb-2 rounded-md bg-warning/10 p-2 text-xs text-warning">
                   任务分片起点 {offset(taskStart, true)} 暂无可用录像，未定位。
                 </p>
               )}
               <Playback
-                topics={topics}
+                topics={topicPlayback.markers}
                 subtitle={subtitle}
                 indexFailure={failures?.playback}
                 key={request.revision}
                 playback={playback}
-                start={request.ms ?? (taskAvailable ? taskStart : null)}
+                start={request.ms ?? taskPosition}
                 startPlaying={request.play}
                 startMuted={request.muted}
                 onReview={reviewPlayback}
@@ -1268,6 +1335,10 @@ export function LiveWorkbench({
                       />
                     ),
                     playback?.origin_ms,
+                    (gap) => {
+                      const target = readingTarget(playback, gap);
+                      return target === null ? undefined : () => showPlayback(target);
+                    },
                   )}
                 </TranscriptPanel>
                 {panelName === "逐字稿" &&
@@ -1381,15 +1452,18 @@ export function LiveWorkbench({
                     {withGaps(
                       topics,
                       listGaps.topics,
-                      (topic) => (
-                        <TimelineRow
-                          key={topic.entry_key}
-                          origin={playback?.origin_ms ?? 0}
-                          topic={topic}
-                          playing={!!playback && topic.entry_key === playingTopic}
-                          onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
-                        />
-                      ),
+                      (topic) => {
+                        const target = topicPlayback.targets.get(topic.entry_key);
+                        return (
+                          <TimelineRow
+                            key={topic.entry_key}
+                            origin={playback?.origin_ms ?? 0}
+                            topic={topic}
+                            playing={!!playback && topic.entry_key === playingTopic}
+                            onSeek={target === undefined ? undefined : () => showPlayback(target)}
+                          />
+                        );
+                      },
                       playback?.origin_ms,
                     )}
                   </div>

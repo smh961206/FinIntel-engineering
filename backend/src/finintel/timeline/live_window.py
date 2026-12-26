@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from finintel.db.models import (
     Document,
@@ -14,8 +15,11 @@ from finintel.db.models import (
     LiveSession,
     RecordingRun,
     SourceAnchor,
+    Task,
     TranscriptSegment,
 )
+from finintel.live_health import blocks_text_closeout
+from finintel.live_policy import authorized_session
 
 from .audio_gaps import audio_gaps
 from .delta import Batch
@@ -139,12 +143,61 @@ class LiveWindow:
         )
 
 
+async def _pending_inputs(
+    db: AsyncSession,
+    content: UUID,
+    session: UUID,
+    segments: tuple[UUID, ...],
+    uncorrected: tuple[tuple[str, str, str], ...],
+    *,
+    account_mode: bool,
+) -> bool:
+    """只等本窗会改变 PT-003 输入的任务，已失败和待对账的校对不阻塞原稿。"""
+    pending = select(Task.id).where(
+        Task.content_id == content,
+        Task.kind.in_(("live_segment.correct", "live_segment.classify_entities")),
+        Task.input_manifest["scope_key"].astext.in_(tuple(map(str, segments))),
+        blocks_text_closeout(),
+    )
+    # 长期模式 ASR 提交与校对建单之间也可能触发扫描。只对同场、已授权、
+    # 有成功真实 ASR 证据且还没有对应校对任务的原稿等待；不挂起历史单场试用。
+    if (
+        not account_mode
+        or not uncorrected
+        or await authorized_session(db, content, "correction") != session
+    ):
+        return bool(await db.scalar(pending.limit(1)))
+    correction = aliased(Task)
+    result = Task.result_manifest
+    scheduled = select(correction.id).where(
+        correction.content_id == content,
+        correction.kind == "live_segment.correct",
+        correction.input_manifest["semantic_inputs"]["raw_version_id"].astext
+        == result["raw_version_id"].astext,
+    )
+    unscheduled = select(Task.id).where(
+        Task.content_id == content,
+        Task.kind == "live_segment.asr",
+        Task.state == "SUCCESS",
+        result.contains({"simulated": False}),
+        tuple_(
+            result["segment_id"].astext,
+            result["raw_version_id"].astext,
+            result["anchor_id"].astext,
+        ).in_(uncorrected),
+        ~scheduled.exists(),
+    )
+    # 在同一读快照中检查已建单和待建单，避免两次查询之间刚好创建校对任务。
+    return bool(await db.scalar(select(pending.exists() | unscheduled.exists())))
+
+
 async def next_window(
     db: AsyncSession,
     session_id: UUID,
     *,
     limit: int = MAX_WINDOW_ANCHORS,
     simulated: bool = True,
+    account_mode: bool = False,
 ) -> LiveWindow | None:
     """以已发布主题的引用为准，合并同一分部的相邻分片，直播中累计 3～5 分钟再更新。"""
     if not 1 <= limit <= MAX_WINDOW_ANCHORS:
@@ -177,7 +230,16 @@ async def next_window(
         used = {UUID(a) for refs in head.payload["entry_anchors"].values() for a in refs}
     s, a = TranscriptSegment, SourceAnchor
     query = (
-        select(s.part_no, s.sequence_no, s.start_ms, s.end_ms, a.id)
+        select(
+            s.part_no,
+            s.sequence_no,
+            s.start_ms,
+            s.end_ms,
+            a.id,
+            s.id.label("segment_id"),
+            a.source_version_id,
+            s.corrected_document_id,
+        )
         .select_from(s)
         .join(Document, Document.id == s.raw_document_id)
         .join(a, a.source_version_id == Document.current_version_id)
@@ -211,7 +273,9 @@ async def next_window(
     if selected is None:
         return None
     ids, end = selected
-    first = next(row for row in rows if row.id == ids[0])
+    chosen = set(ids)
+    window = [row for row in rows if row.id in chosen]
+    first = window[0]
     if any(
         g.start_ms < end
         and (g.end_ms is None or g.end_ms > first.start_ms)
@@ -219,5 +283,18 @@ async def next_window(
         for g in await audio_gaps(db, session_id)
     ):
         return None
-    inputs = await read_inputs(db, content, set(ids))
+    if not simulated and await _pending_inputs(
+        db,
+        content,
+        session_id,
+        tuple(row.segment_id for row in window),
+        tuple(
+            (str(row.segment_id), str(row.source_version_id), str(row.id))
+            for row in window
+            if row.corrected_document_id is None
+        ),
+        account_mode=account_mode,
+    ):
+        return None
+    inputs = await read_inputs(db, content, chosen)
     return LiveWindow(session_id, content, fence, base, ids, inputs.corrected, inputs.entity_hash)

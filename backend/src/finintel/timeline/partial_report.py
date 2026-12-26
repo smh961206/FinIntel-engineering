@@ -64,9 +64,9 @@ def _key(session_id: UUID) -> str:
 
 
 async def _snapshot(
-    db: AsyncSession, session_id: UUID, *, lock: bool = False
+    db: AsyncSession, session_id: UUID, *, lock: bool = False, frozen: bool = False
 ) -> tuple[Coverage, Snapshot, Document | None, DocumentVersion | None]:
-    coverage = await ready_coverage(db, session_id, lock=lock)
+    coverage = await ready_coverage(db, session_id, lock=lock, frozen=frozen)
     flags = (
         await db.scalars(
             select(RecordingRun.process_info).where(RecordingRun.session_id == session_id)
@@ -356,7 +356,7 @@ class PartialReportHandler:
                 raise ValueError("仅允许离线报告")
             spec = Snapshot.model_validate(context.manifest["semantic_inputs"])
             async with self.runtime.database.session() as db:
-                coverage, current, _, _ = await _snapshot(db, spec.session_id)
+                coverage, current, _, _ = await _snapshot(db, spec.session_id, frozen=True)
             if current != spec:
                 raise ValueError("报告输入已变更")
             request = _request(
@@ -399,7 +399,7 @@ class PartialReportHandler:
 async def _publish(
     db: AsyncSession, task_id: UUID, spec: Snapshot, run_id: UUID, output: dict[str, Any]
 ) -> dict[str, object]:
-    coverage, current, doc, head = await _snapshot(db, spec.session_id, lock=True)
+    coverage, current, doc, head = await _snapshot(db, spec.session_id, lock=True, frozen=True)
     if current != spec:
         raise ValueError("覆盖清单或报告基线已变化")
     if not doc:

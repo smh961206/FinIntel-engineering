@@ -324,7 +324,7 @@ class ManualReport(AnalysisHandler):
             old = ReplayReport.model_validate(
                 {k: head.payload[k] for k in ReplayReport.model_fields}
             )
-            if old.coverage != await ready_coverage(db, session, lock=lock):
+            if old.coverage != await ready_coverage(db, session, lock=lock, frozen=True):
                 raise ValueError("覆盖变化")
             if topics:
                 q = select(Document.current_version_id).where(
@@ -386,9 +386,11 @@ class ManualReport(AnalysisHandler):
             return ExecutionOutcome(TaskState.SUCCESS, {}, publish=local)
         if regenerate:
             rebuild, summary = await self.report_snapshots(session, cid)
-            frozen = await freeze_report(self.stack, session, rebuild=rebuild, summary=summary)
+            frozen = await freeze_report(
+                self.stack, session, rebuild=rebuild, summary=summary, recheck=True
+            )
         else:
-            frozen = await freeze_report(self.stack, session)
+            frozen = await freeze_report(self.stack, session, recheck=True)
         if frozen.digest != old.input_hash:
             raise ValueError("提示词或输入变化")
         draft = TaskDraft(

@@ -40,11 +40,11 @@ export function MediaVideo({
     }
     let disposed = false;
     let detach = () => video.removeAttribute("src");
-    const fail = () => {
-      if (!disposed) {
-        if (archiveHls) failRequest(video);
-        else report("直播源暂不可用，请重试或选择已封存的录像。");
-      }
+    const fail = (status?: number) => {
+      if (disposed) return;
+      if (status === 401 || status === 403) {
+        report("当前无权播放，请检查登录状态。");
+      } else failRequest(video);
     };
     if (typeof MediaSource === "undefined" && video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = url;
@@ -73,12 +73,12 @@ export function MediaVideo({
           );
           detach = () => engine.destroy();
           engine.on(Hls.Events.ERROR, (_, data) => {
-            if (data.fatal) fail();
+            if (data.fatal) fail(data.response?.code);
           });
           engine.loadSource(url);
           engine.attachMedia(video);
         })
-        .catch(fail);
+        .catch(() => fail());
     }
     return () => {
       disposed = true;

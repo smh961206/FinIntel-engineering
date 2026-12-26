@@ -3,6 +3,7 @@
 import asyncio
 import os
 from datetime import UTC, datetime
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -19,6 +20,7 @@ from finintel.db.models import (
     PlatformAccount,
     RecordingRun,
     SourceAnchor,
+    Task,
     TimelineEntry,
     TranscriptSegment,
     VersionCitation,
@@ -26,7 +28,9 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.runtime.errors import TaskSuperseded
 from finintel.timeline import Batch, Gap, freeze_inputs
+from finintel.timeline.coverage import read_coverage
 from finintel.timeline.live_window import next_window
 from finintel.timeline.persistence import publish
 from finintel.timeline.revision import read_inputs
@@ -39,6 +43,84 @@ pytestmark = [
 
 def test_publish_and_conflicts() -> None:
     asyncio.run(_publish())
+
+
+def test_live_window_waits_for_its_own_input_versions() -> None:
+    from test_coverage_db import seed_ended
+
+    async def scenario() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            sid = await seed_ended(database)
+            async with database.session() as db:
+                coverage = await read_coverage(db, sid)
+                cid = coverage.content_id
+                (line,) = coverage.lines
+                segment = await db.scalar(
+                    select(TranscriptSegment.id).where(TranscriptSegment.content_id == cid)
+                )
+                assert segment
+                ids = {
+                    "segment_id": str(segment),
+                    "raw_version_id": str(line.raw_version_id),
+                    "anchor_id": str(line.anchor_id),
+                }
+                asr = Task(
+                    kind="live_segment.asr",
+                    content_id=cid,
+                    state="SUCCESS",
+                    idempotency_key=str(uuid4()),
+                    result_manifest={**ids, "simulated": False},
+                )
+                db.add(asr)
+                await db.flush()
+                # 未授权校对的历史场次及单场试用可继续使用原稿。
+                assert await next_window(db, sid, simulated=False)
+                with patch("finintel.timeline.live_window.authorized_session", return_value=None):
+                    assert await next_window(db, sid, simulated=False, account_mode=True)
+                with patch("finintel.timeline.live_window.authorized_session", return_value=sid):
+                    assert not await next_window(db, sid, simulated=False, account_mode=True)
+                    correction = Task(
+                        kind="live_segment.correct",
+                        content_id=cid,
+                        state="RUNNING",
+                        idempotency_key=str(uuid4()),
+                        input_manifest={"scope_key": str(segment), "semantic_inputs": ids},
+                    )
+                    db.add(correction)
+                    await db.flush()
+                    assert not await next_window(db, sid, simulated=False, account_mode=True)
+                    assert not await next_window(db, sid, simulated=False)
+                    assert await next_window(db, sid)  # 离线重放沿用原协议。
+                    correction.state = "RETRY_WAITING"
+                    correction.control_reason = "unknown_external_side_effect"
+                    await db.flush()
+                    assert await next_window(db, sid, simulated=False, account_mode=True)
+                    correction.state = "FAILED"
+                    await db.flush()
+                    assert await next_window(db, sid, simulated=False, account_mode=True)
+                correction.kind = "live_segment.classify_entities"
+                correction.state = "RUNNING"
+                correction.control_reason = None
+                await db.flush()
+                assert not await next_window(db, sid, simulated=False)
+                correction.input_manifest = {"scope_key": str(uuid4())}
+                await db.flush()
+                window = await next_window(db, sid, simulated=False)
+                assert window
+                batch = window.replay({"base_version_ref": None})
+                for updates in ({"corrected": {line.anchor_id: uuid4()}}, {"entity_hash": "old"}):
+                    with pytest.raises(TaskSuperseded, match="校对版本或实体"):
+                        await publish(db, batch.model_copy(update=updates), cid, simulated=False)
+                assert not await db.scalar(
+                    select(Document.id).where(
+                        Document.content_id == cid, Document.kind == "timeline"
+                    )
+                )
+        finally:
+            await database.dispose()
+
+    asyncio.run(scenario())
 
 
 async def _publish() -> None:

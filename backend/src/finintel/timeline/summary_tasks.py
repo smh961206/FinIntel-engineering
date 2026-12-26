@@ -274,7 +274,7 @@ class SummaryStage:
         async with self.handler.stack.runtime.database.session() as db:
             if (
                 await self.handler.allowed(db, self.coverage.session_id, False) != self.plan.content
-                or await ready_coverage(db, self.coverage.session_id) != self.coverage
+                or await ready_coverage(db, self.coverage.session_id, frozen=True) != self.coverage
             ):
                 raise TaskSuperseded("总结授权或冻结输入已变化")
             if self.plan.draft.semantic_inputs.get("summary_stage") == "regenerate":
@@ -596,7 +596,7 @@ class SummaryStage:
                 first = available.pop(0)
                 output = {
                     **first,
-                    "title": "下播分章汇编",
+                    "title": first["title"] if self.plan.overview else "下播分章汇编",
                     "limitations": [*first["limitations"], LOCAL_ASSEMBLY_NOTE],
                 }
                 report = await assemble_report(
@@ -670,7 +670,8 @@ class SummaryStage:
                 or task.content_id != self.plan.content
                 or await self.handler.allowed(db, self.coverage.session_id, False, lock=True)
                 != self.plan.content
-                or await ready_coverage(db, self.coverage.session_id, lock=True) != self.coverage
+                or await ready_coverage(db, self.coverage.session_id, lock=True, frozen=True)
+                != self.coverage
             ):
                 raise ValueError("总结发布基线已变化")
             result: dict[str, object] = {

@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -23,6 +23,7 @@ from finintel.db.models import (
     RecordingGap,
     RecordingRun,
     Report,
+    Task,
     VersionCitation,
     VersionInput,
 )
@@ -39,7 +40,7 @@ pytestmark = [
 ]
 
 
-@pytest.mark.parametrize("scenario", ["publish", "stale", "blocked"])
+@pytest.mark.parametrize("scenario", ["publish", "stale", "blocked", "late_layout"])
 def test_partial_report(scenario: str) -> None:
     asyncio.run(_report(scenario))
 
@@ -111,7 +112,26 @@ async def _report(scenario: str) -> None:
                 )
             assert (await enqueue_partial_report(runtime, session)).task.id != first.task.id
             return
+        if scenario == "late_layout":
+            layout_id = uuid4()
+            async with database.session_factory.begin() as db:
+                db.add(
+                    Task(
+                        id=layout_id,
+                        kind="transcript.reading_layout",
+                        content_id=first.task.content_id,
+                        state="QUEUED",
+                        idempotency_key=str(uuid4()),
+                    )
+                )
+            with pytest.raises(ValueError, match="在途"):
+                await enqueue_partial_report(runtime, session)
         status = await execute(first)
+        if scenario == "late_layout":
+            async with database.session_factory.begin() as db:
+                layout = await db.get(Task, layout_id)
+                assert layout
+                layout.state = "SUCCESS"
         published = (await runtime.get_task(first.task.id)).task
         query = select(Report).where(Report.content_id == first.task.content_id)
         if blocked:

@@ -14,6 +14,7 @@ const items = [
 ] as const;
 
 export function MediaCoverage({ progress }: { progress: Progress }) {
+  const emptyMs = progress.empty_asr_ms;
   return (
     <section
       aria-label="已登记媒体覆盖率"
@@ -49,6 +50,17 @@ export function MediaCoverage({ progress }: { progress: Progress }) {
           );
         })}
       </dl>
+      {!!emptyMs && (
+        <p className="text-xs leading-5 text-muted">
+          已完成识别但未返回文字的音频共 {emptyMs / 1000} 秒，不计入正文覆盖率。
+        </p>
+      )}
+      {progress.empty_asr_ranges && !!progress.transcript_gap_count && (
+        <p className="text-xs leading-5 text-warning">
+          {emptyMs ? "另有" : "有"} {progress.transcript_gap_count}{" "}
+          段音频尚无已核验的转写结果，请查看直播转写任务。
+        </p>
+      )}
     </section>
   );
 }

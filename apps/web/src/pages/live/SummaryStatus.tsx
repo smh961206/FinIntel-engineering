@@ -1,4 +1,5 @@
 import { ArrowRight, CircleAlert, FileText, type LucideIcon } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
@@ -13,27 +14,21 @@ type Progress = ApiSchemas["LiveAnalysisProgress"];
 
 const titles = {
   NONE: "暂无下播整场总结",
-  WAITING: "等待生成下播整场总结",
-  PROCESSING: "正在生成下播整场总结",
-  PARTIAL: "下播整场总结已生成，但覆盖不完整",
+  WAITING: "下播整场总结",
+  PROCESSING: "下播整场总结",
+  PARTIAL: "下播整场总结部分完成",
   FAILED: "下播整场总结生成失败",
   CANCELLED: "下播整场总结已取消",
   READY: "正在读取已发布的下播整场总结",
   UNAVAILABLE: "暂无可总结的逐字稿",
 };
 
-const stateMeta: Record<
-  Progress["summary_state"],
-  { icon?: LucideIcon; tone: string; loading: boolean }
-> = {
-  NONE: { icon: FileText, tone: "text-muted", loading: false },
-  WAITING: { tone: "text-accent", loading: true },
-  PROCESSING: { tone: "text-accent", loading: true },
-  PARTIAL: { icon: CircleAlert, tone: "text-warning", loading: false },
-  FAILED: { icon: CircleAlert, tone: "text-warning", loading: false },
-  CANCELLED: { icon: CircleAlert, tone: "text-warning", loading: false },
-  READY: { tone: "text-accent", loading: true },
-  UNAVAILABLE: { icon: CircleAlert, tone: "text-warning", loading: false },
+const stateIcons: Partial<Record<Progress["summary_state"], LucideIcon>> = {
+  NONE: FileText,
+  PARTIAL: CircleAlert,
+  FAILED: CircleAlert,
+  CANCELLED: CircleAlert,
+  UNAVAILABLE: CircleAlert,
 };
 
 export function SummaryStatus({
@@ -45,44 +40,43 @@ export function SummaryStatus({
   openTimeline?: (() => void) | undefined;
   sessionId?: string;
 }) {
-  const meta = stateMeta[progress.summary_state];
-  const Icon = meta.icon;
+  const Icon = stateIcons[progress.summary_state];
   const failed = progress.summary_state === "FAILED";
-  const warning = meta.tone === "text-warning";
+  const warning = Icon === CircleAlert;
   const loading = summaryBusy(progress);
   const badge = summaryBadge(progress);
-  const showArtwork =
-    progress.summary_state === "WAITING" || progress.summary_state === "PROCESSING";
+  const timing = summaryTiming(progress);
   const showTimeline = Boolean(openTimeline) && (loading || failed);
   const showTasks = !!progress.task_id || !!(sessionId && progress.summary_wait_reason);
   const showActions = showTimeline || showTasks;
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-6 text-center">
-      <div role={failed ? "alert" : "status"} className="flex flex-col items-center">
-        {showArtwork && (
+      <div role={failed ? "alert" : "status"} className="flex max-w-full flex-col items-center">
+        {loading && (
           <PlaceholderArt icon={FileText} animated={progress.summary_state === "PROCESSING"} />
         )}
-        <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-        <div className="mt-2 flex items-center justify-center gap-2">
-          {meta.loading && !showArtwork ? (
-            <Spinner className={cn("size-4", meta.tone)} />
-          ) : Icon ? (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {progress.summary_state === "READY" && <Spinner className="text-accent" />}
+          {Icon && (
             <Icon
               aria-hidden
               data-summary-state-icon
-              className={cn("size-4 shrink-0", meta.tone)}
+              className={cn("size-4 shrink-0", warning ? "text-warning" : "text-muted")}
             />
-          ) : null}
+          )}
           <h3
             className={cn("text-sm font-semibold leading-6", warning ? "text-warning" : "text-ink")}
           >
             {titles[progress.summary_state]}
           </h3>
+          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
         </div>
-        <p className="mt-1 max-w-md text-sm leading-6 text-secondary">{progress.summary_message}</p>
-        {summaryTiming(progress) && (
-          <p className="mt-1 text-xs text-muted">{summaryTiming(progress)}</p>
-        )}
+        <div
+          className={cn("mt-2 max-w-md text-sm leading-6 text-secondary", loading && "min-h-12")}
+        >
+          <p>{progress.summary_message}</p>
+          {timing && <p className="mt-1 text-xs tabular-nums text-muted">{timing}</p>}
+        </div>
       </div>
       {showActions && (
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -118,15 +112,15 @@ function SummaryTaskLink({
     ["AUDIO", "TEXT", "RECOVERY", "ARCHIVE", "DISPATCH"].includes(progress.summary_wait_reason);
   return (
     <Button asChild size="compact" variant={variant}>
-      <a
-        href={
+      <Link
+        to={
           sessionId
             ? sessionTasksHref(sessionId, allTasks ? {} : { kind: "live.summary" })
             : "/tasks?kind=live.summary"
         }
       >
         查看任务
-      </a>
+      </Link>
     </Button>
   );
 }

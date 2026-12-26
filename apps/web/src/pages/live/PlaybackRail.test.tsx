@@ -104,6 +104,38 @@ it("主题起点显示分段刻度，悬停展示指针时间与小标题并高�
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
+it("非零播放原点只影响坐标，缺口和主题长度保持比例，极窄缺口不遮挡恢复点", () => {
+  const view = render(
+    <PlaybackRail
+      ref={createRef<HTMLInputElement>()}
+      topics={[topic("restored", 60000, 90000, "恢复后的主题")]}
+      items={[
+        { kind: "VIDEO", segment_id: "a", start_ms: 30000, end_ms: 59900 },
+        { kind: "GAP", segment_id: null, start_ms: 59900, end_ms: 60000 },
+        { kind: "VIDEO", segment_id: "b", start_ms: 60000, end_ms: 90000 },
+      ]}
+      end={90000}
+      origin={30000}
+      position={60000}
+      live={false}
+      seek={vi.fn()}
+    />,
+  );
+  const rail = view.container.firstElementChild as HTMLDivElement;
+  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 614, 28));
+  expect(screen.getByRole("button", { name: /录像缺口/ })).toHaveStyle({
+    width: String(100 / 600) + "%",
+  });
+  fireEvent.pointerMove(rail, { clientX: 306 });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("录像缺口 · 00:00:29.900 – 00:00:30");
+  fireEvent.pointerMove(rail, { clientX: 307 });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:30 恢复后的主题");
+  expect(view.container.querySelector("[data-topic-range]")).toHaveStyle({
+    left: "50%",
+    width: "50%",
+  });
+});
+
 it("长场次按最多三分钟的间隔收敛轨道刻度，完整主题仍可悬停定位", () => {
   const topics = Array.from({ length: 31 }, (_, index) =>
     topic(`topic-${index}`, index * 60_000, index * 60_000 + 50_000, `主题 ${index}`),

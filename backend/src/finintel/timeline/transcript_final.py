@@ -47,7 +47,10 @@ class ReplayReport(BaseModel):
     limitations: tuple[str, ...]
 
 
-async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = False) -> Coverage:
+async def ready_coverage(
+    db: AsyncSession, session_id: UUID, *, lock: bool = False, frozen: bool = False
+) -> Coverage:
+    """已冻结任务复核时排除纯阅读排版，调用方仍须校验完整覆盖或输入摘要。"""
     coverage = await read_coverage(db, session_id, lock=lock)
     if await processing_blocked(db, session_id):
         raise ValueError("已删除录制的场次不能启动整场处理")
@@ -55,7 +58,7 @@ async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fal
         raise ValueError("尾片仍待独立封存")
     if await db.scalar(pending_audio(session_id)):
         raise ValueError("尾片仍在登记")
-    if await db.scalar(pending_text(coverage.content_id)):
+    if await db.scalar(pending_text(coverage.content_id, frozen=frozen)):
         raise ValueError("仍有在途文字任务")
     return coverage
 
@@ -153,9 +156,10 @@ async def freeze_report(
     *,
     rebuild: PromptSnapshot | None = None,
     summary: PromptSnapshot | None = None,
+    recheck: bool = False,
 ) -> FrozenInput:
     async with stack.runtime.database.session() as db:
-        coverage = await ready_coverage(db, session_id)
+        coverage = await ready_coverage(db, session_id, frozen=recheck)
     windows(coverage)
     rebuild = rebuild or await stack.prompts.published_snapshot("PT-004")
     summary = summary or await stack.prompts.published_snapshot("PT-010")
@@ -402,7 +406,7 @@ async def assemble_report(
     ):
         limits.append(AUDIO_CLOCK_NOTE)
     async with stack.runtime.database.session() as db:
-        if await ready_coverage(db, coverage.session_id) != coverage:
+        if await ready_coverage(db, coverage.session_id, frozen=True) != coverage:
             raise ValueError("逐字稿或缺口已变化，需要重新生成")
     return ReplayReport(
         input_hash=frozen.digest,

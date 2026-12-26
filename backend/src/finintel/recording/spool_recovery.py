@@ -164,7 +164,8 @@ def recover_published_spool(root: Path, run: RecordingRun) -> tuple[Video, str] 
             (*part[1:], digest)
             for part, digest in zip(data["segments"], data["spool_sha256"], strict=True)
         )
-    tail = published_tail(info.get("hls_tail", []), end, offset)
+    # 直播单片时长限制不适用于恢复。下方仍逐一复核 90 秒内的 CSV、摘要和包边界。
+    tail = published_tail(info.get("hls_tail", []), end, offset, max_part_ms=90000)
     if tail is None:
         raise ValueError("已公布尾片元数据无效")
     known.extend(tail)

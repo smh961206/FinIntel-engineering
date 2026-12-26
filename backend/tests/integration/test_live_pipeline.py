@@ -144,7 +144,6 @@ def test_closed_archived_pilot_can_correct_but_cannot_resume_asr() -> None:
     async def check() -> None:
         database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
         try:
-            armed = datetime.now(UTC)
             creator, _, session_id = await create_live(database)
             async with database.session_factory.begin() as db:
                 live = await db.get(LiveSession, session_id)
@@ -155,10 +154,15 @@ def test_closed_archived_pilot_can_correct_but_cannot_resume_asr() -> None:
                     account_id=live.account_id,
                     platform="bilibili",
                     room_id="123",
-                    armed_after=armed,
+                    armed_after=live.created_at,
                     limit_cny=Decimal("2"),
                 )
                 assert await resolve_next_live(db, scope) == session_id
+                # 只用临时库的时间基准验证边界，禁止以时钟容差放宽授权。
+                late = scope.model_copy(
+                    update={"armed_after": live.created_at + timedelta(microseconds=1)}
+                )
+                assert await resolve_next_live(db, late) is None
                 account = await db.get(PlatformAccount, live.account_id)
                 assert account is not None
                 account.live_enabled = False
@@ -218,7 +222,6 @@ async def _real_asr_pipeline(
         transport=httpx.MockTransport(respond),
     )
     try:
-        armed = datetime.now(UTC)
         creator, content, session = await create_live(database)
         next_live = None
         if pilot:
@@ -231,7 +234,7 @@ async def _real_asr_pipeline(
                     account_id=live.account_id,
                     platform="bilibili",
                     room_id="123",
-                    armed_after=armed,
+                    armed_after=live.created_at,
                     limit_cny=Decimal("0.005"),
                 )
                 assert await resolve_next_live(db, next_live) == session

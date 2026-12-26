@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { LiveWorkbench } from "./LiveWorkbench";
 
-const engines = vi.hoisted(() => [] as { url?: string; options: unknown }[]);
+type Failure = (name: string, data: { fatal: boolean; response: { code: number } }) => void;
+const engines = vi.hoisted(() => [] as { url?: string; options: unknown; error?: Failure }[]);
 
 vi.mock("hls.js", () => {
   class Hls {
@@ -12,7 +13,10 @@ vi.mock("hls.js", () => {
     constructor(options: unknown) {
       engines.push({ options });
     }
-    on() {}
+    on(name: string, callback: Failure) {
+      const engine = engines.at(-1);
+      if (engine && name === Hls.Events.ERROR) engine.error = callback;
+    }
     loadSource(url: string) {
       const engine = engines.at(-1);
       if (engine) engine.url = url;
@@ -55,6 +59,41 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it("直播 HLS 仅因致命故障等待新片重连，旧播放器回调和权限拒绝均不能启动重试", async () => {
+  const page = (end_ms: number) => (
+    <LiveWorkbench
+      session={{
+        ...session,
+        platform_state: "LIVE",
+        session_state: "ACTIVE",
+        recording_state: "RECORDING",
+      }}
+      segments={[]}
+      timeline={null}
+      playback={{ session_id: session.id, items: [], live: { run_id: "run", start_ms: 0, end_ms } }}
+    />
+  );
+  const view = render(page(108000));
+  await waitFor(() => expect(engines[0]?.error).toBeDefined());
+  const fail = (index: number, code: number, fatal = true) => {
+    act(() => engines[index]?.error?.("error", { fatal, response: { code } }));
+  };
+  fail(0, 503, false);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fail(0, 503);
+  expect(screen.getByRole("alert")).toHaveTextContent("直播源暂不可用");
+  view.rerender(page(114000));
+  await waitFor(() => expect(engines).toHaveLength(2));
+  fail(0, 503);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fail(1, 403);
+  const denied = screen.getByLabelText("录像播放器");
+  view.rerender(page(120000));
+  expect(screen.getByRole("alert")).toHaveTextContent("当前无权播放");
+  expect(screen.getByLabelText("录像播放器")).toBe(denied);
 });
 
 it("归档连续段用一条 HLS 清单，跨过 60 秒片界仍是同一个 video", async () => {
@@ -121,6 +160,7 @@ it("归档间仅有数值差而缺少明确 PTS 间隔时不合并 HLS 清单", 
 });
 
 it("片内媒体缺口在回放提示并可跳到恢复点，保留原始可播放分片", async () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const withGap: ApiSchemas["LivePlayback"] = {
     ...playback,
     media_gaps: [
@@ -156,6 +196,140 @@ it("片内媒体缺口在回放提示并可跳到恢复点，保留原始可播�
   await waitFor(() => expect(engines.at(-1)?.options).toEqual({ startPosition: 40 }));
   expect(screen.queryByText("此处漏录")).toBeNull();
   expect(screen.getByLabelText("录像播放器")).toBeVisible();
+});
+
+const ends = [63000, 141000, 179999, 243000, 302999, 361374, 421373, 481373, 527253];
+const interrupted: ApiSchemas["LivePlayback"] = {
+  session_id: session.id,
+  items: ends.map((end_ms, i) => ({
+    kind: "VIDEO",
+    segment_id: `part-${i}`,
+    start_ms: ends[i - 1] ?? 0,
+    end_ms,
+  })),
+  media_gaps: (
+    [
+      [108769, 138764],
+      [255879, 285879],
+      [352959, 355373],
+      [488346, 518341],
+    ] as const
+  ).map(([start_ms, end_ms]) => ({
+    kind: "GAP",
+    segment_id: null,
+    start_ms,
+    end_ms,
+    gap_cause: "DISCONNECT",
+    gap_precision: "PTS",
+  })),
+};
+
+it("媒体播放器一次跳过缺口仍在缺失起点停止，用户恢复后允许继续播放", async () => {
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={interrupted} />);
+  await waitFor(() => expect(engines).toHaveLength(1));
+  const video = screen.getByLabelText("录像播放器");
+  fireEvent.playing(video);
+  fireEvent.timeUpdate(video, { target: { currentTime: 108.5 } });
+  fireEvent.timeUpdate(video, { target: { currentTime: 138.9 } });
+  expect(pause).toHaveBeenCalledOnce();
+  const rail = screen.getByLabelText("会话回放位置");
+  expect(rail).toHaveValue("108769");
+  fireEvent.timeUpdate(video, { target: { currentTime: 139 } });
+  expect(screen.getByText("此处漏录")).toBeVisible();
+  expect(rail).toHaveValue("108769");
+  fireEvent.click(screen.getByRole("button", { name: "跳过缺口 · 00:02:18.764" }));
+  expect(rail).toHaveValue("138764");
+  expect(screen.queryByText("此处漏录")).toBeNull();
+  await waitFor(() => expect(engines.at(-1)?.options).toEqual({ startPosition: 138.764 }));
+});
+
+it("主题和逐字稿早于片内恢复点9毫秒时，定位同一可播起点，原始缺口及时间标签保留", async () => {
+  const topic = (entry_key: string, position: number, start_ms: number, end_ms: number) => ({
+    entry_key,
+    position,
+    heading: entry_key,
+    summary: "摘要",
+    state: "CLOSED",
+    part_no: 1,
+    start_ms,
+    end_ms,
+    anchor_ids: [],
+  });
+  const timeline = {
+    version_id: "v1",
+    content_id: session.content_id,
+    missing_ranges: [
+      { start_ms: 108758, end_ms: 138753, reason: "MEDIA_DISCONTINUITY" },
+      { start_ms: 255832, end_ms: 285870, reason: "MEDIA_DISCONTINUITY" },
+      { start_ms: 352923, end_ms: 355369, reason: "MEDIA_DISCONTINUITY" },
+      { start_ms: 488341, end_ms: 518336, reason: "MEDIA_DISCONTINUITY" },
+    ],
+    entries: [
+      topic("开场", 0, 0, 25544),
+      topic("第二段", 1, 62998, 255832),
+      topic("完全缺失", 2, 260000, 285879),
+      topic("恢复后的主题", 3, 285870, 527253),
+    ],
+  };
+  const segment: ApiSchemas["TranscriptSegment"] = {
+    id: "line",
+    part_no: 1,
+    sequence_no: 1,
+    start_ms: 285870,
+    end_ms: 290000,
+    precision: "SEGMENT",
+    raw_version_id: "raw",
+    corrected_version_id: null,
+    anchor_id: "anchor",
+    text: "恢复后的原文。",
+  };
+  const segments = timeline.missing_ranges.map(({ end_ms }, index) => ({
+    ...segment,
+    id: `line-${index}`,
+    sequence_no: index,
+    start_ms: end_ms,
+    end_ms: end_ms + 4000,
+    text: `第${index + 1}处恢复后的原文。`,
+  }));
+  const view = render(
+    <LiveWorkbench
+      session={session}
+      segments={segments}
+      timeline={timeline}
+      playback={interrupted}
+      openPanel="时间轴"
+      taskStart={285870}
+    />,
+  );
+  const rail = () => screen.getByLabelText("会话回放位置");
+  expect(rail()).toHaveValue("285879");
+  const nodes = view.container.querySelectorAll("[data-topic-node]");
+  expect(nodes).toHaveLength(3);
+  expect(nodes[2]).toHaveAttribute("data-topic-node", "恢复后的主题");
+  expect(nodes[2]).toHaveStyle({ left: String((100 * 285879) / 527253) + "%" });
+  expect(screen.getAllByRole("button", { name: /^断流 ·/ })).toHaveLength(4);
+  expect(screen.getByRole("button", { name: /完全缺失/ })).toHaveAttribute("aria-disabled", "true");
+  fireEvent.change(rail(), { target: { value: "285870" } });
+  expect(screen.getByText("此处漏录")).toBeVisible();
+  const row = screen.getByRole("button", { name: /恢复后的主题/ });
+  expect(row).toHaveAttribute("data-source", "285870");
+  fireEvent.click(row);
+  expect(rail()).toHaveValue("285879");
+  expect(screen.queryByText("此处漏录")).toBeNull();
+  expect(row).toHaveAttribute("aria-current", "time");
+  fireEvent.click(screen.getByRole("button", { name: "逐字稿" }));
+  for (const [index, line] of segments.entries()) {
+    const target = interrupted.media_gaps?.[index]?.end_ms;
+    if (!target) throw new Error("缺少测试恢复点");
+    fireEvent.change(rail(), { target: { value: "5000" } });
+    const sentence = screen.getByRole("button", { name: line.text });
+    fireEvent.click(sentence);
+    expect(rail()).toHaveValue(String(target));
+    expect(sentence).toHaveAttribute("data-playing-transcript", "true");
+    expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent(line.text);
+    await waitFor(() => expect(engines.at(-1)?.options).toEqual({ startPosition: target / 1000 }));
+  }
 });
 
 it("真实断流不并入连续清单，恢复点的新连续段另起清单", async () => {

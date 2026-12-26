@@ -156,18 +156,13 @@ function Documents({ session }: { session: Session }) {
     state.taskSequence >= 0
       ? state.taskSequence
       : null;
-  const noticePanel =
-    state?.noticeSession === session.id &&
+  const requestedPanel =
+    (state?.noticeSession === session.id || state?.taskSession === session.id) &&
     (state.livePanel === "总结" || state.livePanel === "时间轴")
       ? state.livePanel
       : undefined;
   const openPanel =
-    noticePanel ??
-    (state?.taskSession === session.id && state.livePanel === "总结"
-      ? "总结"
-      : taskStart !== null || taskSequence !== null
-        ? "逐字稿"
-        : undefined);
+    requestedPanel ?? (taskStart !== null || taskSequence !== null ? "逐字稿" : undefined);
   const id = session.content_id;
   const processing = ["PENDING", "RUNNING"].includes(session.ai_state);
   const refreshing = !session.ended_at || processing || session.session_state === "FINALIZING";

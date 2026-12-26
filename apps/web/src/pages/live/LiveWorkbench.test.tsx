@@ -2234,7 +2234,8 @@ it("正式总结生成期间显示加载引导，发布后自动由正式稿替�
   expect(
     within(screen.getByRole("region", { name: "整场总结" })).queryByText("银行板块率先走强。"),
   ).toBeNull();
-  expect(screen.getByRole("heading", { name: "正在生成下播整场总结" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "下播整场总结" })).toBeVisible();
+  expect(screen.getByText("正在生成分章和整场总结…")).toBeVisible();
   expect(screen.queryByText(/可以先查看已发布的实时主题时间轴/)).toBeNull();
   expect(screen.getByRole("button", { name: "查看时间轴" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
@@ -2632,4 +2633,57 @@ it("时间轴延后变得可滚动时，旧页签阅读位置不覆盖本次搜�
   panel.scrollTop = 320;
   rerender(view(true));
   expect(panel.scrollTop).toBe(320);
+});
+
+it("转写的相邻空响应显示一次，不混入正文或显示成故障", () => {
+  const progress = {
+    audio_bps: 10000,
+    transcript_bps: 5000,
+    correction_bps: null,
+    timeline_bps: null,
+    empty_asr_ranges: [{ start_ms: 25544, end_ms: 62998 }],
+    summary_state: "NONE" as const,
+    task_id: null,
+    summary_message: "",
+  };
+  const view = (restored: boolean) => (
+    <LiveWorkbench
+      session={{ ...session, analysis_progress: progress }}
+      playback={livePlayback("run")}
+      segments={[
+        { ...first, end_ms: 25544 },
+        {
+          ...first,
+          id: "empty",
+          start_ms: 25544,
+          end_ms: 29995,
+          sequence_no: 1,
+          text: restored ? "新稿" : "",
+        },
+        { ...first, id: "empty2", start_ms: 29995, end_ms: 62998, sequence_no: 2, text: "" },
+        { ...last, start_ms: 62998, sequence_no: 3 },
+      ]}
+      timeline={{
+        ...timeline,
+        missing_ranges: [
+          { start_ms: 25544, end_ms: 29995, reason: "ASR_MISSING" },
+          { start_ms: 29995, end_ms: 62998, reason: "ASR_MISSING" },
+        ],
+      }}
+    />
+  );
+  const { rerender } = render(view(false));
+  expect(screen.getByText("已识别，未返回文字")).toBeVisible();
+  expect(screen.getByTitle("00:00:25.544 – 00:01:02.998")).toBeVisible();
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  expect(screen.queryByText("转写缺失")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /定位未返回文字的录像/ }));
+  rerender(view(true));
+  expect(screen.queryByText("已识别，未返回文字")).toBeNull();
+  expect(screen.queryByText("转写缺失")).toBeNull();
+  expect(screen.getByRole("button", { name: "新稿" })).toHaveAttribute(
+    "data-playing-transcript",
+    "true",
+  );
+  expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent("新稿");
 });

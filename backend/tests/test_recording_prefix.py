@@ -934,3 +934,104 @@ def test_long_breaks_restart_live_without_truncating_verified_history(tmp_path: 
     snap.window.start_ms = 416766
     with pytest.raises(ValueError, match="断点"):
         render(tmp_path, snap, None)
+
+
+def test_hls_keeps_verified_audio_prefix_and_moves_past_long_parts(tmp_path: Path) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    from finintel.recording.live_hls import playable_window, snapshot
+
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 8, True)
+    folder = tmp_path / ticket.run_id.hex
+    folder.mkdir()
+    index = RollingIndex(folder, ticket, 93000)
+    run = RecordingRun(
+        id=ticket.run_id,
+        session_id=ticket.session_id,
+        fence=ticket.fence,
+        process_info={"start_ms": 93000},
+    )
+    db = AsyncMock()
+    db.scalar.return_value = run
+    # 与真实场次相同，长片横跨 30 秒 PTS 跳变，片间却没有空隙。
+    bounds = [0, 6, 12, 48, 51, 54, 87, 120, 126, 132, 138]
+    expected = [
+        (0, 6),
+        (0, 12),
+        (0, 12),
+        (3, 51),
+        (3, 54),
+        (3, 54),
+        (3, 54),
+        (7, 126),
+        (7, 132),
+        (7, 138),
+    ]
+    (folder / "spool-000000.ts").write_bytes(b"0")
+    for seq, (first, end) in enumerate(expected):
+        with (folder / "spool.csv").open("a") as csv:
+            csv.write(f"spool-{seq:06d}.ts,{bounds[seq]},{bounds[seq + 1]}\n")
+        (folder / f"spool-{seq + 1:06d}.ts").write_bytes(str(seq + 1).encode())
+        change = index.checkpoint(publish_live=True)
+        assert change
+        run.process_info.update(change, hls_tail=[list(part) for part in change["hls_tail"]])
+        snap = asyncio.run(snapshot(db, ticket.session_id))
+        assert snap
+        playable = playable_window(tmp_path, snap)
+        assert playable
+        assert playable.start_ms == 93000 + bounds[first] * 1000
+        assert playable.end_ms == 93000 + end * 1000
+        listing = render(tmp_path, snap, None)
+        assert f"#EXT-X-MEDIA-SEQUENCE:{first}\n".encode() in listing
+        assert b"#EXTINF:36." not in listing
+        assert b"#EXTINF:33." not in listing
+        assert b"#EXT-X-TARGETDURATION:12\n" in listing
+        assert render(tmp_path, snap, first) == str(first).encode()
+        if seq >= 2:
+            with pytest.raises(HTTPException) as error:
+                render(tmp_path, snap, 2)
+            assert error.value.status_code == 404
+    assert len(index.pieces) == 10
+    assert run.process_info["audio_batches"] == 2
+    assert snap
+    assert render(tmp_path, snap, 0) == b"0"
+    assert b"#EXT-X-DISCONTINUITY-SEQUENCE:2\n" in render(tmp_path, snap, None)
+    (folder / snap.filename).write_bytes(b"{}")
+    assert playable_window(tmp_path, snap) is None
+    with pytest.raises(ValueError, match="摘要"):
+        render(tmp_path, snap, None)
+
+
+def test_hls_oversize_part_is_never_read_and_cannot_poison_successor(tmp_path: Path) -> None:
+    from fastapi import HTTPException
+
+    from finintel.recording.live_hls import published_tail
+
+    window = LiveWindow(run_id=uuid4(), start_ms=0, end_ms=12000)
+    (tmp_path / window.run_id.hex).mkdir()
+    raw = [[0, 6000, 32 * 1024**2 + 1, "a" * 64], [6000, 12000, 9000, "b" * 64]]
+    assert published_tail(raw, 0, 0) is None
+    tail = published_tail(raw, 0, 0, playback=True)
+    assert tail
+    snap = Snapshot(window, uuid4(), 7, "", "", tail)
+    assert b"#EXT-X-MEDIA-SEQUENCE:1\n" in render(tmp_path, snap, None)
+    with pytest.raises(HTTPException) as error:
+        render(tmp_path, snap, 0)
+    assert error.value.status_code == 404
+
+
+def test_hls_first_long_part_does_not_promise_a_playable_window(tmp_path: Path) -> None:
+    from fastapi import HTTPException
+
+    from finintel.recording.live_hls import playable_window
+
+    window = LiveWindow(run_id=uuid4(), start_ms=0, end_ms=33000)
+    (tmp_path / window.run_id.hex).mkdir()
+    snap = Snapshot(window, uuid4(), 7, "", "", ((0, 33000, 200, "a" * 64),))
+    assert playable_window(tmp_path, snap) is None
+    with pytest.raises(HTTPException) as error:
+        render(tmp_path, snap, None)
+    assert error.value.status_code == 404

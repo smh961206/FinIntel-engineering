@@ -51,6 +51,21 @@ def _info() -> dict[str, Any]:
     }
 
 
+def test_long_closed_part_needs_independent_ingress_clock_before_handoff() -> None:
+    info = _info()
+    info["hls_tail"] = [[47037, 80037, 7800, "f" * 64]]
+    with pytest.raises(ValueError, match="直播尾片"):
+        input_boundary(info)
+    info["input_elapsed_ms"] = 64000
+    reservation = input_boundary(info)
+    assert reservation["published_end_ms"] == 80037
+    assert reservation["end_ms"] == 17037 + 64000 + 8021
+    assert valid_reservation(info, reservation)
+    info.update(input_elapsed_ms=500000, hls_tail=[[47037, 510000, 7800, "f" * 64]])
+    with pytest.raises(ValueError, match="直播尾片"):
+        input_boundary(info)
+
+
 def test_reservation_uses_full_ingress_and_never_counts_old_prefix_as_finished() -> None:
     info = _info()
     reservation = input_boundary(info)

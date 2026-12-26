@@ -25,6 +25,7 @@ from .rolling import LIVE_WINDOW_BREAK_MS, spool_gaps, window_start
 
 _HEADERS = {"Cache-Control": "private, no-store"}
 _PART_LIMIT = 32 * 1024**2
+_LIVE_PART_MS = 12_000
 
 
 class LiveWindow(BaseModel):
@@ -45,7 +46,7 @@ class Snapshot:
 
 
 def published_tail(
-    raw: object, end: int, origin: int
+    raw: object, end: int, origin: int, *, max_part_ms: int = _LIVE_PART_MS, playback: bool = False
 ) -> tuple[tuple[int, int, int, str], ...] | None:
     """仅接受本轮检查点之后的已关闭分片元数据。播放时仍独立验证原文件。"""
     first_batch = end == origin
@@ -61,8 +62,10 @@ def published_tail(
             or type(right) is not int
             or type(size) is not int
             or left < end
-            or not 0 < right - left <= 12000
-            or not 0 < size <= _PART_LIMIT
+            or not 0 < right - left < 2**32
+            or (not playback and right - left > max_part_ms)
+            or size <= 0
+            or (not playback and size > _PART_LIMIT)
             or not isinstance(sha, str)
             or not re.fullmatch(r"[0-9a-f]{64}", sha)
         ):
@@ -110,7 +113,7 @@ async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
             return None
     elif name or digest:
         return None
-    tail = published_tail(info.get("hls_tail", []), end, origin)
+    tail = published_tail(info.get("hls_tail", []), end, origin, playback=True)
     if tail is None or (end == origin and not tail):
         return None
     start = info.get("live_window_start_ms", origin)
@@ -143,74 +146,115 @@ def _read(directory: int, name: str, limit: int, digest: str) -> bytes:
     return data
 
 
-def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
+@dataclass(frozen=True)
+class _Playlist:
+    rows: list[tuple[str, int, int, int]]
+    digests: list[str]
+    first: int
+    stop: int
+    prior_breaks: int
+
+
+def _playlist(directory: int, snap: Snapshot) -> _Playlist:
+    """核验整个发布前缀。只有直播解码窗口可裁剪，录像、音频和原序号不变。"""
     window = snap.window
     origin = window.start_ms if snap.origin_ms is None else snap.origin_ms
-    with _folder(root / window.run_id.hex) as directory:
-        rows, digests = [], []
-        if snap.filename:
-            data = json.loads(_read(directory, snap.filename, 4 * 1024**2, snap.digest))
-            if (data["session"], data["run"], data["fence"]) != (
-                str(snap.session_id),
-                str(window.run_id),
-                snap.fence,
-            ):
-                raise ValueError("清单归属错误")
-            rows, digests = data["segments"], data["spool_sha256"]
-            if (
-                not isinstance(rows, list)
-                or not isinstance(digests, list)
-                or not rows
-                or len(rows) != len(digests)
-                or len(rows) != int(snap.filename[8:14]) * 5
-            ):
-                raise ValueError("清单不完整")
-            if spool_gaps(rows, origin) != data.get("spool_gaps", []):
-                raise ValueError("直播缺口清单不符")
-        for left, right, size, sha in snap.tail:
-            rows.append([f"spool-{len(rows):06d}.ts", left, right, size])
-            digests.append(sha)
-        if not rows:
-            raise ValueError("空直播清单")
-        gaps = spool_gaps(rows, origin)
-        if window_start(gaps, origin) != window.start_ms:
-            raise ValueError("直播窗口与清单断点不符")
-        first = 0
-        target_duration = 12
-        lines = []
-        for index, (name, left, right, size) in enumerate(rows):
-            if (
-                name != f"spool-{index:06d}.ts"
-                or type(left) is not int
-                or type(right) is not int
-                or not 0 < right - left <= 12000
-                or type(size) is not int
-                or not 0 < size <= _PART_LIMIT
-            ):
-                raise ValueError("分片位置异常")
-            if left < window.start_ms:
-                first += 1
-                continue
-            # 使用相邻起点映射到会话时钟。视频稀疏时同片音频可能延续到下一起点。
-            # 1–5ms 是已核验相邻分片常见的时间边界差。保留清单原始
-            # 偏移，却不因毫秒级舍入重置当前连续 HLS 播放解码器。
-            if index > first and left - rows[index - 1][2] > 5:
-                lines.append("#EXT-X-DISCONTINUITY\n")
-            until = rows[index + 1][1] if index + 1 < len(rows) else right
-            target_duration = max(target_duration, (until - left + 999) // 1000)
-            lines.append(f"#EXTINF:{(until - left) / 1000:.3f},\n{index}.ts\n")
-        if rows[-1][2] != window.end_ms:
-            raise ValueError("清单范围不符")
+    rows, digests = [], []
+    if snap.filename:
+        data = json.loads(_read(directory, snap.filename, 4 * 1024**2, snap.digest))
+        if (data["session"], data["run"], data["fence"]) != (
+            str(snap.session_id),
+            str(window.run_id),
+            snap.fence,
+        ):
+            raise ValueError("清单归属错误")
+        rows, digests = data["segments"], data["spool_sha256"]
+        if (
+            not isinstance(rows, list)
+            or not isinstance(digests, list)
+            or not rows
+            or len(rows) != len(digests)
+            or len(rows) != int(snap.filename[8:14]) * 5
+        ):
+            raise ValueError("清单不完整")
+        if spool_gaps(rows, origin) != data.get("spool_gaps", []):
+            raise ValueError("直播缺口清单不符")
+    for left, right, size, sha in snap.tail:
+        rows.append([f"spool-{len(rows):06d}.ts", left, right, size])
+        digests.append(sha)
+    if not rows:
+        raise ValueError("空直播清单")
+    gaps = spool_gaps(rows, origin)
+    if window_start(gaps, origin) != window.start_ms:
+        raise ValueError("直播窗口与清单断点不符")
+    if rows[-1][2] != window.end_ms:
+        raise ValueError("清单范围不符")
+    first = stop = prior_breaks = discontinuities = 0
+    for index, (name, left, right, size) in enumerate(rows):
+        if (
+            name != f"spool-{index:06d}.ts"
+            or type(size) is not int
+            or size <= 0
+            or not isinstance(digests[index], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", digests[index])
+            or right - left >= 2**32
+        ):
+            raise ValueError("分片位置异常")
+        # TS 内部时钟跳变也会造成过长分片，但不会出现在片间 spool_gaps。
+        # 未等到后继时保持上一可播前缀，不把长片的跨度加在前一片上。
+        if right - left > _LIVE_PART_MS or size > _PART_LIMIT:
+            continue
+        if index != stop or (index and left - rows[index - 1][2] > LIVE_WINDOW_BREAK_MS):
+            first = index
+            discontinuities += 1
+            prior_breaks = discontinuities
+        elif index and left - rows[index - 1][2] > 5:
+            discontinuities += 1
+        stop = index + 1
+    if not stop:
+        raise HTTPException(404, "尚无适合直播播放的分片")
+    return _Playlist(rows, digests, first, stop, prior_breaks)
+
+
+def playable_window(root: Path, snap: Snapshot) -> LiveWindow | None:
+    """索引和播放清单共用同一个闭合窗口，旧版采集器发布的清单同样适用。"""
+    try:
+        with _folder(root / snap.window.run_id.hex) as directory:
+            playlist = _playlist(directory, snap)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, HTTPException):
+        return None
+    return LiveWindow(
+        run_id=snap.window.run_id,
+        start_ms=playlist.rows[playlist.first][1],
+        end_ms=playlist.rows[playlist.stop - 1][2],
+    )
+
+
+def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
+    with _folder(root / snap.window.run_id.hex) as directory:
+        playlist = _playlist(directory, snap)
+        rows, digests = playlist.rows, playlist.digests
         if sequence is not None:
             if not 0 <= sequence < len(rows):
                 raise HTTPException(404, "该片尚不可用")
-            name, _, _, size = rows[sequence]
+            name, left, right, size = rows[sequence]
+            if right - left > _LIVE_PART_MS or size > _PART_LIMIT:
+                raise HTTPException(404, "该片不适用于直播播放")
             part = _read(directory, name, size, digests[sequence])
             if len(part) != size:
                 raise ValueError("分片长度异常")
             return part
-    # 已下发的旧 URL 可完成读取。新播放器从断点后首片独立起播，文件号不重用。
-    prior_breaks = sum(right <= window.start_ms and right - left > 5 for left, right in gaps)
+    first, stop = playlist.first, playlist.stop
+    target_duration = _LIVE_PART_MS // 1000
+    lines = []
+    for index in range(first, stop):
+        _, left, right, _ = rows[index]
+        if index > first and left - rows[index - 1][2] > 5:
+            lines.append("#EXT-X-DISCONTINUITY\n")
+        until = rows[index + 1][1] if index + 1 < stop else right
+        target_duration = max(target_duration, (until - left + 999) // 1000)
+        lines.append(f"#EXTINF:{(until - left) / 1000:.3f},\n{index}.ts\n")
+    prior_breaks = playlist.prior_breaks
     return (
         f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target_duration}\n"
         f"#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-DISCONTINUITY-SEQUENCE:{prior_breaks}\n"

@@ -2,12 +2,32 @@ import type { ApiSchemas } from "../../api/client";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
 
+export const summaryGroups = [
+  ["结论", "核心结论"],
+  ["专题", "重点专题"],
+  ["要点", "补充要点"],
+  ["回应", "互动与回应"],
+] as const;
+
+// 与 PT-010 的章节协议一致。旧版汇编可能混有普通分章，不能靠摘要名称或位置判断。
+export function summarySection(heading: string) {
+  const parts = heading.split(/[|｜]/u).map((part) => part.trim());
+  const [kind, topic, sub] = parts;
+  if (!kind || !topic) return null;
+  if (kind === "详述" && parts.length === 3 && sub) return { kind, topic, sub };
+  if (parts.length === 2 && summaryGroups.some(([tag]) => tag === kind)) {
+    return { kind, topic, sub: "" };
+  }
+  return null;
+}
+
+export function chapterHeading(heading: string) {
+  return heading.replace(/^分章补充\s*·\s*(?=\S)/u, "");
+}
+
 function topic(value: string) {
-  const text = value
-    .replace(/^#+\s*/, "")
-    .replace(/^分章补充\s*·\s*/, "")
-    .trim();
-  return /^(?:(?:整场|本场)?(?:直播)?(?:总结|回顾|摘要)(?:\s*[·・]\s*分章汇编)?|总结标题|核心摘要|待核对主题|开场|收尾|结束语|问答|观点|近况|分章汇编)$/.test(
+  const text = chapterHeading(value.replace(/^#+\s*/, "")).trim();
+  return /^(?:(?:整场|本场)?(?:直播)?(?:总结|回顾|摘要)(?:\s*[·・]\s*分章汇编)?|总结标题|核心摘要|待核对主题|开场|收尾|结束语|问答|观点|近况|(?:下播)?分章汇编)$/.test(
     text,
   )
     ? ""
@@ -19,7 +39,25 @@ export function summaryTitle({ title, sections, brief }: Summary) {
   const existing = topic(title.trim());
   if (existing) return existing;
 
-  const headings = [...new Set(sections.map((block) => topic(block.heading)).filter(Boolean))];
+  const subjects = sections.map(({ heading, anchor_ids }) => {
+    const tag = summarySection(heading);
+    return {
+      name: topic(tag?.topic ?? heading),
+      featured: tag?.kind === "专题",
+      weight: anchor_ids.length,
+    };
+  });
+  const featured = [
+    ...new Set(
+      subjects
+        .filter((item) => item.featured)
+        .map((item) => item.name)
+        .filter(Boolean),
+    ),
+  ];
+  // 专题已有明确主次，沿用原顺序与完整措辞，不从相似短语推断先后关系。
+  if (featured.length) return combine(featured);
+  const headings = [...new Set(subjects.map((item) => item.name).filter(Boolean))];
   if (!headings.length) {
     const source =
       [brief.text, ...sections.map((block) => block.text)].map(topic).find(Boolean) ?? "";
@@ -66,10 +104,12 @@ export function summaryTitle({ title, sections, brief }: Summary) {
     return headings[first.index] ?? first.part;
   }
 
-  const ranked = headings.sort((a, b) => weight(b) - weight(a));
   function weight(heading: string) {
-    return sections.find((block) => topic(block.heading) === heading)?.anchor_ids.length ?? 0;
+    return subjects.find((item) => item.name === heading)?.weight ?? 0;
   }
-  const [main = "", next = ""] = ranked;
-  return main.length + next.length <= 26 ? main + "、" + next : main;
+  return combine(headings.sort((a, b) => weight(b) - weight(a)));
+}
+
+function combine([main = "", next = ""]: string[]) {
+  return next && main.length + next.length <= 26 ? main + "、" + next : main;
 }

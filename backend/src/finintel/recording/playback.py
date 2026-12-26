@@ -33,7 +33,7 @@ from finintel.db.session import Database
 
 from .diagnostics import _folder
 from .lease import TS_VIDEO
-from .live_hls import LiveWindow, mount_hls, snapshot
+from .live_hls import LiveWindow, mount_hls, playable_window, snapshot
 from .media_discontinuity import MAX_AUDIO_JOIN_MS, MEDIA_DISCONTINUITY
 
 LIMIT = 64 * 1024**2
@@ -394,7 +394,9 @@ def _live_gap(
     return gap
 
 
-async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
+async def playback_index(
+    database: Database, session_id: UUID, *, root: Path | None = None
+) -> LivePlayback:
     async with database.session_factory.begin() as db:
         await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         if not await db.get(LiveSession, session_id):
@@ -470,6 +472,8 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
     ):
         raise HTTPException(409, "录像范围冲突或超过回放上限")
     window = active.window if active else None
+    if active and root is not None:
+        window = await asyncio.to_thread(playable_window, root, active)
     if window and spans:
         end = spans[-1].end_ms
         if end is None or end > window.start_ms:
@@ -639,7 +643,7 @@ def build_playback_router(
 
     @router.get("/live-sessions/{session_id}/playback", operation_id="getLivePlayback")
     async def index(session_id: UUID) -> LivePlayback:
-        return await playback_index(database, session_id)
+        return await playback_index(database, session_id, root=root)
 
     async def workspace() -> AsyncIterator[Path]:
         # 浏览器定位会取消旧 Range 请求，预载也可能仍在发送最后一段数据。
@@ -719,7 +723,7 @@ def build_playback_router(
         response_class=Response,
     )
     async def archive_playlist_route(session_id: UUID, program_id: UUID) -> Response:
-        index = await playback_index(database, session_id)
+        index = await playback_index(database, session_id, root=root)
         program = archive_program(index, program_id)
         if not program or program[0].segment_id != program_id:
             raise HTTPException(404, "连续回放段不存在")
@@ -740,7 +744,7 @@ def build_playback_router(
         sequence: int,
         output: Annotated[Path, Depends(workspace)],
     ) -> FileResponse:
-        index = await playback_index(database, session_id)
+        index = await playback_index(database, session_id, root=root)
         program = archive_program(index, program_id)
         if not program or program[0].segment_id != program_id:
             raise HTTPException(404, "连续回放段不存在")

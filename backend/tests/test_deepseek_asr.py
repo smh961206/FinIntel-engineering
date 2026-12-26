@@ -305,10 +305,12 @@ def test_aac_single_clock_jump(monkeypatch: pytest.MonkeyPatch, jump_ticks: int)
 
     monkeypatch.setattr(subprocess, "run", probe)
     clock = _packet_clock((b"fixture",))
-    assert clock.boundary == 112
-    assert clock.cut_ms == 2601
+    (jump,) = clock.jumps
+    assert jump.index == 112
+    assert jump.cut_ms == 2601
+    assert clock.evidence() == {"packet_index": 112, "packet_jump": str(jump.delta)}
     assert abs(clock.pcm_span - Fraction(191 * 1024, 44100)) < Fraction(3, 90000)
-    assert clock.end - clock.first == clock.pcm_span + clock.jump
+    assert clock.end - clock.first == clock.pcm_span + jump.delta
     for key, value in (
         ("flags", "C"),
         ("data_hash", "111"),
@@ -325,4 +327,96 @@ def test_aac_single_clock_jump(monkeypatch: pytest.MonkeyPatch, jump_ticks: int)
     stream["codec_name"] = "aac"
     packets[0].pop("duration")
     with pytest.raises(ValueError, match="真实音轨缺少可核验时间"):
+        _packet_clock((b"fixture",))
+
+
+@pytest.mark.parametrize("rate", [44100, 48000])
+def test_aac_ts_two_discontinuities_with_real_decode(rate: int) -> None:
+    from finintel.recording.audio import decode_spools
+    from finintel.recording.dispatch import _packet_clock, _split_at_jumps
+
+    # 在编码后修改包时钟，保留源样本。两种常用采样率均须逐样本复原。
+    shift = "if(gte(N,50),30/TB,0)+if(gte(N,100),2.414/TB,0)"
+    stream = subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"anoisesrc=r={rate}:d=4:s=16",
+            "-threads",
+            "1",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            "-bsf:a",
+            f"setts=pts='PTS+{shift}':dts='DTS+{shift}'",
+            "-f",
+            "mpegts",
+            "pipe:1",
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        timeout=10,
+    ).stdout
+    clock = _packet_clock((stream,))
+    sealed = asyncio.run(decode_spools(uuid4(), 3, 0, (stream,), tail=True))
+    assert abs(clock.pcm_span * 16000 - sealed.sample_count) < 80
+    _, chunks = _split_at_jumps(sealed, clock.jumps, None)
+    first, second, third = chunks
+    assert second.start_ms - first.end_ms == 30000
+    assert third.start_ms - second.end_ms == 2414
+    assert b"".join(chunk.wav[44:] for chunk in chunks) == sealed.wav[44:]
+
+
+def test_repeated_aac_gaps_keep_all_samples_and_original_positions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from finintel.recording.audio import AudioSegment
+    from finintel.recording.dispatch import _packet_clock, _split_at_jumps
+
+    stream = {"time_base": "1/90000", "codec_name": "aac", "sample_rate": "48000"}
+    packets = [
+        {
+            "pts": i * 1920 + (i >= 75) * 2700000 + (i >= 150) * 217260,
+            "duration": 1920,
+            "data_hash": str(i),
+        }
+        for i in range(225)
+    ]
+
+    def probe(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(
+            [], 0, json.dumps({"streams": [stream], "packets": packets}).encode(), b""
+        )
+
+    monkeypatch.setattr(subprocess, "run", probe)
+    clock = _packet_clock((b"fixture",))
+    assert clock.pcm_span == Fraction(48, 10)
+    assert clock.evidence() == {"packet_jumps": [[75, "30"], [150, "1207/500"]]}
+    pcm = bytes(range(256)) * 600
+    audio = AudioSegment(uuid4(), 3, 5000, len(pcm) // 2, bytes(44) + pcm)
+    cuts, chunks = _split_at_jumps(audio, clock.jumps, None)
+    assert cuts == [0, 25600, 51200, 76800]
+    assert [(c.seq, c.start_ms, c.end_ms) for c in chunks] == [
+        (3, 5000, 6600),
+        (4, 36600, 38200),
+        (5, 40614, 42214),
+    ]
+    assert b"".join(c.wav[44:] for c in chunks) == pcm
+    assert _split_at_jumps(audio, clock.jumps, cuts) == (cuts, chunks)
+    with pytest.raises(ValueError, match="历史切点"):
+        _split_at_jumps(audio, clock.jumps, [0, 76800])
+    with monkeypatch.context() as ctx:
+        ctx.setitem(packets[150], "data_hash", "149")
+        with pytest.raises(ValueError, match="缺口"):
+            _packet_clock((b"fixture",))
+    # 先跳再回、时钟多次交错不能用净偏差通过校验。
+    for i in range(150, len(packets)):
+        packets[i]["pts"] = i * 1920 + 2700000 - 900
+    with pytest.raises(ValueError, match="缺口"):
         _packet_clock((b"fixture",))

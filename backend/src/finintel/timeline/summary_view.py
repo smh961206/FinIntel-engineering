@@ -57,7 +57,7 @@ def numbers(text: str) -> set[str]:
 ASSEMBLY_NOTE = "整场综合输出截断，按已校验分章汇编，未再次调用模型。"
 LOCAL_CHAPTER_NOTE = "分章模型结果未通过校验，部分分章使用冻结逐字稿本地摘录。"
 LOCAL_ASSEMBLY_NOTE = "概览或详述未完成，以下仅按已校验的分章和原文引用汇编。"
-PROJECTION = "topic-brief-v2"
+PROJECTION = "topic-brief-v3"
 
 
 def partial_summary(result: ReplayReport) -> bool:
@@ -109,11 +109,12 @@ def summary_view(
 
     data = result.report
     assembled = ASSEMBLY_NOTE in data["limitations"] and bool(result.timeline)
-    if (
-        data["sections"]
-        and any(s["heading"].startswith(("结论｜", "结论|")) for s in data["sections"])
-        and any(s["heading"].startswith(("详述｜", "详述|")) for s in data["sections"])
-    ):
+    kinds = {
+        s["heading"].replace("|", "｜").split("｜", 1)[0].strip()
+        for s in data["sections"]
+        if "｜" in s["heading"] or "|" in s["heading"]
+    }
+    if {"结论", "详述"} <= kinds:
         # 继承已复核分章的来源，仅用于版本追溯，不扩大具体结论的引用。
         for chapter in result.chapters:
             refs = set(chapter["brief_anchor_refs"])
@@ -156,7 +157,12 @@ def summary_view(
             anchor_ids=tuple(dict.fromkeys(a for topic in topics for a in topic.anchor_ids)),
         )
     else:
-        brief = block("核心摘要", data["brief"], data["brief_anchor_refs"])
+        # 详述失败时保留已校验概览的专题结构，分章仍作为补充保留引用，
+        # 不将这些补充伪装成已生成的详述。
+        overview = LOCAL_ASSEMBLY_NOTE in data["limitations"] and {"结论", "专题"} <= kinds
+        brief = block(
+            "主题摘要" if overview else "核心摘要", data["brief"], data["brief_anchor_refs"]
+        )
         # 不把未引用章节的证据强行挂到核心摘要，另列可独立回查的分章摘要。
         supplements = tuple(
             block("分章补充 · " + ch["title"], ch["brief"], ch["brief_anchor_refs"])

@@ -37,6 +37,17 @@ def input_boundary(info: dict[str, Any]) -> dict[str, Any]:
     if type(published) is not int or published < start:
         raise ValueError("原件预约的滚动前缀不符")
     tail = published_tail(info.get("hls_tail", []), published, start)
+    if tail is None and proof.media_format == "flv":
+        # 闭合片可能跨越时间戳前跳。仅在独立的原件收件和媒体时钟均能
+        # 佐证时接受长片，不能用待检尾片自身放大预约上界。
+        elapsed = info.get("input_elapsed_ms")
+        if (
+            type(elapsed) is int
+            and 0 < elapsed <= max(timing["receipt_ms"], published - start) + 120_000
+        ):
+            candidate = published_tail(info.get("hls_tail"), published, start, max_part_ms=elapsed)
+            if candidate and candidate[-1][1] <= start + elapsed:
+                tail = candidate
     if tail is None:
         raise ValueError("原件预约的直播尾片不符")
     if tail:

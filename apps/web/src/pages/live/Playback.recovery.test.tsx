@@ -154,6 +154,61 @@ it("窗口错误后索引暂空，重新发布同一运行也能恢复", () => {
   expect(screen.getByText("直播中")).toBeVisible();
 });
 
+it("同一运行同一起点出错后，只在后续媒体发布时重连，正常增长不重复起播", () => {
+  const view = render(page(initial));
+  const first = video();
+  fireEvent.error(first);
+  fireEvent.pause(first);
+  expect(screen.getByRole("alert")).toHaveTextContent("新的直播片段就绪后将自动重试");
+  view.rerender(page({ ...initial }));
+  expect(video()).toBe(first);
+  const next = (end_ms: number) =>
+    page({ ...initial, live: { run_id: "old", start_ms: 0, end_ms } });
+  view.rerender(next(101152));
+  const recovered = video();
+  expect(recovered).not.toBe(first);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.loadedMetadata(recovered);
+  expect(play).toHaveBeenCalledOnce();
+  expect(recovered.currentTime).toBeCloseTo(83.152);
+  fireEvent.playing(recovered);
+  view.rerender(next(107152));
+  expect(video()).toBe(recovered);
+  expect(play).toHaveBeenCalledOnce();
+});
+
+it.each(["暂停", "回看"])("直播源出错时保留主动%s，不因同一窗口增长而返回跟随", (mode) => {
+  const view = render(page(initial));
+  fireEvent.playing(video());
+  if (mode === "暂停") fireEvent.pause(video());
+  else fireEvent.change(rail(), { target: { value: "20000" } });
+  const old = video();
+  fireEvent.timeUpdate(old, { target: { currentTime: 21 } });
+  fireEvent.error(old);
+  view.rerender(page({ ...initial, live: { run_id: "old", start_ms: 0, end_ms: 101152 } }));
+  expect(screen.getByRole("button", { name: "重试录像播放" })).toBeVisible();
+  expect(rail()).toHaveValue("21000");
+  expect(video()).toBe(old);
+  expect(play).not.toHaveBeenCalled();
+});
+
+it("直播跨过片内长空洞后，旧窗口暂不可回看不等同于整段漏录", () => {
+  const view = render(page(initial));
+  fireEvent.error(video());
+  const live = { run_id: "old", start_ms: 141000, end_ms: 171000 };
+  view.rerender(page({ ...initial, live }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(rail()).toHaveValue("171000");
+  fireEvent.change(rail(), { target: { value: "20000" } });
+  expect(screen.getByText("此前片段暂不可回看")).toBeVisible();
+  expect(screen.queryByLabelText("录像播放器")).toBeNull();
+  expect(screen.queryByText(/跳过缺口|缺失|漏录/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "返回直播" }));
+  fireEvent.loadedMetadata(video());
+  expect(video().currentTime).toBe(12);
+  expect(play).toHaveBeenCalledOnce();
+});
+
 it("在续录等待期间主动暂停跟随，下一运行出现时保持归档暂停位置", () => {
   const view = render(page(initial));
   fireEvent.playing(video());

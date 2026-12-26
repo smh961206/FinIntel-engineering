@@ -157,3 +157,29 @@ it("分章成功但未发布时，整场状态仍等待接续，不显示成功�
   expect(dialog.queryByText("成功")).toBeNull();
   expect(dialog.getByText(/2 分 1 秒/)).toBeVisible();
 });
+
+it("已核验的空识别、等待转写和非空正文覆盖分开显示", async () => {
+  const progress = session.analysis_progress;
+  if (!progress) throw Error("缺少进度");
+  render(
+    <MemoryRouter>
+      <LiveProcessing
+        session={{
+          ...session,
+          analysis_progress: {
+            ...progress,
+            empty_asr_ranges: [{ start_ms: 25544, end_ms: 62998 }],
+            empty_asr_ms: 37454,
+            transcript_gap_count: 1,
+            transcript_bps: 7535,
+          },
+        }}
+      />
+    </MemoryRouter>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const coverage = within(await screen.findByRole("region", { name: "已登记媒体覆盖率" }));
+  expect(coverage.getByText(/未返回文字的音频共 37.454 秒/)).toBeVisible();
+  expect(coverage.getByText(/1 段音频尚无已核验的转写结果/)).toBeVisible();
+  expect(coverage.getByText("75.35%")).toBeVisible();
+});

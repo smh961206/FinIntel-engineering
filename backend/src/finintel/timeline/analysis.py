@@ -34,6 +34,7 @@ from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
 from . import edition
+from .closeout import pending_text
 from .delta import Batch, TimelineOperationError
 from .final_coalesce import final_timeline_entries
 from .final_policy import (
@@ -57,6 +58,7 @@ from .live_window import next_window
 from .page_recovery import recover_page_draft, reusable_pages, successful_page
 from .persistence import active_session_content, publish
 from .recovery import excerpt_draft, recoverable
+from .revision import TimelineInputChanged
 from .summary_plan import (
     Pending,
     collect_entries,
@@ -343,7 +345,13 @@ class AnalysisHandler:
             content = await self.allowed(db, session, live)
             if not content:
                 return None
-            window = await next_window(db, session, simulated=False) if live else None
+            window = (
+                await next_window(
+                    db, session, simulated=False, account_mode=self.pilot.session_id == "account"
+                )
+                if live
+                else None
+            )
             if not live and await db.scalar(
                 select(LiveSession.state).where(LiveSession.id == session)
             ) not in ("FINALIZING", "CLOSED"):
@@ -394,6 +402,8 @@ class AnalysisHandler:
                 session,
                 rebuild=rebuild,
                 summary=summary,
+                # 取得真实输入摘要后再区分首次派发与已冻结任务接续。
+                recheck=True,
             )
         except TranscriptUnavailable:
             # 详情投影会把该终态显示为 UNAVAILABLE；扫描器不再把预期输入缺失
@@ -476,6 +486,16 @@ class AnalysisHandler:
                     )
                 )
             )
+            # 仅同场、同摘要、同发布基线的既有总结可在 PT-026 补尾期间继续。
+            # 首次派发仍与离线报告、进度诊断共用完整的文字收尾门槛。
+            started = any(
+                spec.get("session_id") == str(session)
+                and spec.get("code") in ("PT-004", "PT-010")
+                and spec.get("base") == (str(base) if base else None)
+                for spec in (task.input_manifest["semantic_inputs"] for task in records)
+            )
+            if not started and await db.scalar(pending_text(content)):
+                return None
             legacy_timeline = any(
                 (task.input_manifest.get("semantic_inputs") or {}).get("code") == "PT-004"
                 for task in records
@@ -874,7 +894,7 @@ class AnalysisHandler:
                 or await self.allowed(db, session, True, lock=True) != plan.content
             ):
                 raise ValueError("最终时间轴汇编范围已失效")
-            if await ready_coverage(db, session, lock=True) != plan.frozen.coverage:
+            if await ready_coverage(db, session, lock=True, frozen=True) != plan.frozen.coverage:
                 raise ValueError("最终时间轴覆盖已变化")
             entries = final_timeline_entries(
                 plan.frozen.coverage, plan.finals, policy=FINAL_TIMELINE_POLICY
@@ -1032,7 +1052,9 @@ class AnalysisHandler:
                         "source_task_id": plan.draft.semantic_inputs["excerpt_after"],
                     }
 
-                return ExecutionOutcome(TaskState.SUCCESS, {}, publish=recover)
+                return ExecutionOutcome(
+                    TaskState.SUCCESS, {"side_effect_state": "none"}, publish=recover
+                )
             if "page_excerpt_after" in plan.draft.semantic_inputs:
                 assert plan.frozen
                 output = excerpt_page(
@@ -1157,6 +1179,8 @@ class AnalysisHandler:
             return ExecutionOutcome(
                 TaskState.WAITING_AUTH, {"wait_reason": "analysis_model_unavailable"}
             )
+        except TimelineInputChanged as exc:
+            raise TaskSuperseded(str(exc)) from exc
         except (ValueError, KeyError) as exc:
             raise WorkerExecutionError(
                 "INVALID_ANALYSIS",
@@ -1220,14 +1244,16 @@ class AnalysisHandler:
                 return published
             if (
                 not plan.frozen
-                or await ready_coverage(db, session, lock=True) != plan.frozen.coverage
+                or await ready_coverage(db, session, lock=True, frozen=True) != plan.frozen.coverage
             ):
                 raise ValueError("重建窗口已失效")
             return {"output": output, "run_id": str(run)}
 
         return ExecutionOutcome(
             TaskState.PARTIAL_SUCCESS if report and partial_summary(report) else TaskState.SUCCESS,
-            {},
+            {"side_effect_state": "confirmed" if provider_confirmed else "none"}
+            if plan.batch
+            else {},
             publish=promote,
         )
 

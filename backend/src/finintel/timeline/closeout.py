@@ -41,15 +41,20 @@ def pending_audio(session: UUID | SQLColumnExpression[UUID]) -> Select[UUID]:
     )
 
 
-def pending_text(content: UUID | SQLColumnExpression[UUID]) -> Select[UUID]:
+def pending_text(
+    content: UUID | SQLColumnExpression[UUID], *, frozen: bool = False
+) -> Select[UUID]:
+    # 首次调度仍等分段收尾。已冻结的报告只消费原稿和校对版本，
+    # PT-026 只写独立的阅读断点，不会改变逐字稿、引用或媒体覆盖。
+    kinds: tuple[str, ...] = ("live_segment.asr", "live_segment.correct")
+    if not frozen:
+        kinds += ("transcript.reading_layout",)
     # 仅为下播预留而暂停且无在途副作用的任务不能反过来阻塞总结。
     return (
         select(Task.id)
         .where(
             Task.content_id == content,
-            Task.kind.in_(
-                ("live_segment.asr", "live_segment.correct", "transcript.reading_layout")
-            ),
+            Task.kind.in_(kinds),
             blocks_text_closeout(),
         )
         .limit(1)
