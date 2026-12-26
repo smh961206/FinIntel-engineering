@@ -47,7 +47,9 @@ CHALLENGE_RENDER_SECONDS = 10.0
 # 身份首页脚本启动可能晚于旧的 15 秒观察窗；仍短于 140 秒总时限。
 IDENTITY_OBSERVE_SECONDS = float(DOUYIN_PAGE_OBSERVE_SECONDS)
 IDENTITY_PENDING_SECONDS = 10.0
-IDENTITY_FETCH_SECONDS = 10.0
+# 补读也要经过 scan.sock 建连和浏览器 TLS，不能早于回环代理超时。
+IDENTITY_FETCH_SECONDS = float(DOUYIN_NAVIGATION_TIMEOUT)
+IDENTITY_BODY_SECONDS = 2.0
 IDENTITY_FETCH = (
     "() => {"
     " const query = new URLSearchParams({"
@@ -57,7 +59,7 @@ IDENTITY_FETCH = (
     ' platform: "PC"'
     " });"
     ' void fetch("/aweme/v1/web/user/profile/self/?" + query.toString(),'
-    ' {credentials: "same-origin", redirect: "error"}).catch(() => {});'
+    ' {credentials: "same-origin", redirect: "error", priority: "high"}).catch(() => {});'
     " }"
 )
 
@@ -400,6 +402,9 @@ class DouyinSession:
         count_activity("browser.pages")
         observer = DouyinScan(page, lambda _: None, native=True, read_url=url)
         results: list[Response] = []
+        loop = asyncio.get_running_loop()
+        response_ready = asyncio.Event()
+        received_at = 0.0
 
         enter = endpoint == ENTER
         identity = is_identity_endpoint(endpoint)
@@ -426,7 +431,7 @@ class DouyinSession:
                 identity_pending = True
 
         def receive(response: Response) -> None:
-            nonlocal rejected, identity_pending
+            nonlocal rejected, identity_pending, received_at
             target = endpoint or url
             matched = same_read_target(response.url, target) if endpoint else response.url == url
             if not matched:
@@ -461,9 +466,15 @@ class DouyinSession:
                     )
                 )
             ):
-                if enter and results:
+                if results and (
+                    enter
+                    or results[0].status in (401, 429)
+                    or results[0].headers.get("x-vc-bdturing-parameters")
+                ):
                     return
                 results[:] = [response]
+                received_at = loop.time()
+                response_ready.set()
             else:
                 rejected = True
 
@@ -487,7 +498,6 @@ class DouyinSession:
         if identity:
             page.on("request", note_request)
         page.on("response", receive)
-        loop = asyncio.get_running_loop()
         resumed = False
         blocked = False
         invalid_before_close = False
@@ -546,7 +556,16 @@ class DouyinSession:
             fetched = False
             extended = False
             while True:
-                while loop.time() < deadline:
+                # 响应回调与页面检查可能在同一次调度中跨过截止点。只给窗口内
+                # 已收到的身份响应一次有界读取机会，不延长等候新响应的时间。
+                while loop.time() < deadline or (
+                    identity
+                    and results
+                    and not observer.pending
+                    and received_at <= deadline
+                    and loop.time() < deadline + IDENTITY_BODY_SECONDS
+                ):
+                    response_ready.clear()
                     if enter and not resumed and not blocked and ready_at is not None:
                         deadline = min(deadline, ready_at + 20)
                     observer.check_page()
@@ -598,7 +617,8 @@ class DouyinSession:
                         try:
                             # 首部已到而正文停滞也属于本轮观察，不能阻塞整轮身份复核。
                             if identity:
-                                async with asyncio.timeout_at(deadline):
+                                body_end = max(deadline, received_at + IDENTITY_BODY_SECONDS)
+                                async with asyncio.timeout_at(body_end):
                                     payload = await current.json()
                             else:
                                 payload = await current.json()
@@ -607,6 +627,9 @@ class DouyinSession:
                                 raise
                             if blocked or resumed:
                                 raise VerificationStopped("抖音未返回业务结果") from None
+                            logging.getLogger(__name__).warning(
+                                "douyin_identity stage=body_timeout"
+                            )
                             raise PollTemporary("NO_RESPONSE") from None
                         except (Error, ValueError):
                             if enter:
@@ -639,7 +662,10 @@ class DouyinSession:
                             if enter:
                                 raise EnterUnavailable("ENTER_REJECTED")
                             raise OSError("抖音业务请求失败")
-                    await asyncio.sleep(0.15)
+                    # 本人验证仍定期检查。目标到达立即唤醒，避免在最后 150ms 丢弃响应。
+                    with suppress(TimeoutError):
+                        async with asyncio.timeout_at(min(deadline, loop.time() + 0.15)):
+                            await response_ready.wait()
                 if (
                     identity
                     and identity_pending
@@ -671,9 +697,16 @@ class DouyinSession:
                     deadline = loop.time() + IDENTITY_FETCH_SECONDS
                     # 响应从监听器按来源及请求校验。脚本启动也要计入观察期限，
                     # 否则挂起的 fetch 会耗尽整轮身份复核，连第二次机会都没有。
-                    with suppress(Error, TimeoutError):
+                    try:
                         async with asyncio.timeout_at(deadline):
                             await page.evaluate(IDENTITY_FETCH)
+                    except (Error, TimeoutError) as exc:
+                        logging.getLogger(__name__).warning(
+                            "douyin_identity stage=%s",
+                            "fetch_start_timeout"
+                            if isinstance(exc, TimeoutError)
+                            else "fetch_start_failed",
+                        )
                     continue
                 break
         except asyncio.CancelledError:
@@ -707,6 +740,11 @@ class DouyinSession:
             if not invalid_before_close and not had_results:
                 if identity and rejected:
                     raise InvalidObservation("response_rejected")
+                if identity:
+                    logging.getLogger(__name__).warning(
+                        "douyin_identity stage=%s",
+                        "response_timeout" if identity_pending else "no_usable_response",
+                    )
                 raise PollTemporary("NO_RESPONSE")
             raise InvalidObservation(first_failure_before_close or "response_pending")
         return None

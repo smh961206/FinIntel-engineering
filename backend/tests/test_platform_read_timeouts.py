@@ -17,6 +17,7 @@ from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, Unauthorized, Verdict
 from finintel.auth.poll_errors import Limited, VerificationStopped
 from finintel.auth.read_timeouts import (
+    BILIBILI_PLAY_TIMEOUT,
     BILIBILI_READ_TIMEOUT,
     DIRECT_EXCHANGE_TIMEOUT,
     DIRECT_GATEWAY_TIMEOUT,
@@ -24,9 +25,13 @@ from finintel.auth.read_timeouts import (
     DOUYIN_PAGE_OBSERVE_SECONDS,
     EXCHANGE_TIMEOUT,
     GATEWAY_TIMEOUT,
+    SCAN_CONNECT_TIMEOUT,
+    SCAN_PROXY_TIMEOUT,
     read_timeout,
 )
 from finintel.collection.live_poll import (
+    BILIBILI_DISCOVERY_HEDGE,
+    BILIBILI_PLAY_PROBE_TIMEOUT,
     BILIBILI_PROBE_TIMEOUT,
     DIRECT_POLL_TIMEOUT,
     DOUYIN_BROWSER_POLL_TIMEOUT,
@@ -41,7 +46,9 @@ from finintel.db.models import MonitorCursor, PlatformAccount
 
 def test_probe_timeouts_cover_transport_and_stay_within_lease() -> None:
     assert GATEWAY_TIMEOUT < EXCHANGE_TIMEOUT < BILIBILI_READ_TIMEOUT < BILIBILI_PROBE_TIMEOUT
-    assert BILIBILI_PROBE_TIMEOUT < REGULAR_POLL_TIMEOUT < 20
+    assert SCAN_CONNECT_TIMEOUT < SCAN_PROXY_TIMEOUT < BILIBILI_PLAY_TIMEOUT
+    assert BILIBILI_PLAY_TIMEOUT < BILIBILI_PLAY_PROBE_TIMEOUT < REGULAR_POLL_TIMEOUT
+    assert BILIBILI_DISCOVERY_HEDGE + BILIBILI_PROBE_TIMEOUT < REGULAR_POLL_TIMEOUT < 20
     assert DIRECT_GATEWAY_TIMEOUT < DIRECT_EXCHANGE_TIMEOUT < LIVE_PROBE_TIMEOUT
     assert DIRECT_EXCHANGE_TIMEOUT < DOUYIN_ENTER_TIMEOUT
     assert DOUYIN_NAVIGATION_TIMEOUT + DOUYIN_PAGE_OBSERVE_SECONDS < DOUYIN_ENTER_TIMEOUT

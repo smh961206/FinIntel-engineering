@@ -150,7 +150,8 @@ def evidence(line: str) -> str | None:
         r"^(?:FAILED|ERROR) (?:backend/)?tests/[\w/]+\.py::[\w:]+"
         r"|^(?:tests/|src/finintel/)[\w/]+\.py:\d+"
         r"|^E +[\w.]+(?:Error|Exception)(?=:|$)"
-        r"|^\d+ (?:failed|passed|skipped|errors?)(?:, \d+ (?:failed|passed|skipped|errors?|warnings?))*"
+        r"|^\d+ (?:failed|passed|skipped|errors?)"
+        r"(?:, \d+ (?:failed|passed|skipped|errors?|warnings?))*"
         r"|^(?:通过|失败) [a-z_]+"
         r"|^本次界面验收目录 /[\w./-]+/finintel-ui\.[A-Za-z0-9]+$",
         line.strip(),
@@ -197,7 +198,15 @@ def main() -> int:
                 "-q",
                 "--tb=short",
                 "backend/tests/integration/test_flv_transport.py",
+                "backend/tests/test_auth_scan_network.py",
+                "backend/tests/test_gateway_capacity.py",
+                "backend/tests/test_avatar_recovery.py",
+                "backend/tests/test_bili_read_recovery.py",
+                "backend/tests/test_platform_read_timeouts.py",
+                "backend/tests/test_douyin_identity.py",
                 "backend/tests/test_douyin_identity_visit.py",
+                "backend/tests/test_auto_capture.py::test_bilibili_monitor_uses_independent_room_probe_only_for_slow_or_temporary_read",
+                "backend/tests/test_auto_capture.py::test_read_error_log_and_monitor_projection",
                 "backend/tests/test_bili_trial.py::test_bili_auto_serial_connections",
                 "backend/tests/test_identity_recovery.py::test_collector_monitor_can_start_while_other_platform_checks_identity",
             ],

@@ -85,7 +85,7 @@ _MONITOR_FAILURES = {
     "NAV_TIMEOUT": "请求超时",
     "SERVER_ERROR": "平台服务异常",
     "NETWORK_INTERRUPTED": "网络中断",
-    "NO_RESPONSE": "平台未响应",
+    "NO_RESPONSE": "未及时取得直播状态",
     "OFFLINE_UNCONFIRMED": "尚未确认下播",
     "STATUS_UNKNOWN": "平台未返回明确直播状态",
     "REFLOW_UNKNOWN": "备用接口未确认直播状态",

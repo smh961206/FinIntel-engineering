@@ -9,6 +9,8 @@ import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
+from typing import Literal
 
 from playwright.async_api import Browser, BrowserContext, Error, Response, Route, StorageState
 from playwright.async_api import Request as BrowserRequest
@@ -51,7 +53,7 @@ from finintel.auth.poll_errors import (
     VerificationStopped,
     temporary_http_error,
 )
-from finintel.auth.read_timeouts import BILIBILI_READ_TIMEOUT
+from finintel.auth.read_timeouts import BILIBILI_PLAY_TIMEOUT, BILIBILI_READ_TIMEOUT
 from finintel.auth.scan_network import browser_proxy
 from finintel.auth.scan_sessions import ScanOutput, ScanSessions
 from finintel.auth.verification_followup import (
@@ -78,13 +80,16 @@ COOKIE = {"bilibili": "SESSDATA", "douyin": "sessionid"}
 _BILI_ORIGINAL_QN = 10000
 
 type Document = dict[str, object]
+type _BiliRead = Literal["identity", "room", "play_info", "play_backup"]
 
 
 def obj(value: object) -> Document:
     return value if isinstance(value, dict) else {}
 
 
-def _validated_storage(platform: Platform, state: bytes) -> StorageState:
+def _validated_storage(
+    platform: Platform, state: bytes, *, cookies_only: bool = False
+) -> StorageState:
     """页面和纯请求路径先核验相同的授权边界，再选择需要恢复的状态。"""
     saved: StorageState = json.loads(state)
     if not isinstance(saved, dict) or not isinstance(saved.get("cookies"), list):
@@ -98,7 +103,52 @@ def _validated_storage(platform: Platform, state: bytes) -> StorageState:
     for origin in saved["origins"]:
         if not allowed(platform, origin["origin"]):
             raise ValueError
+    if cookies_only and platform == "bilibili":
+        # 纯 JSON 读取不依赖 localStorage。恢复 origins 会逐个打开隐式页面。
+        return {"cookies": saved["cookies"], "origins": []}
     return saved
+
+
+async def _bili_step[T](
+    kind: _BiliRead | None,
+    stage: Literal["context", "page", "response", "body", "close"],
+    operation: Awaitable[T],
+) -> T:
+    """只记录固定入口、阶段及耗时。并行探测提前结束时，取消不算超时。"""
+    if kind is None:
+        return await operation
+    started = monotonic()
+    outcome = "ok"
+    try:
+        return await operation
+    except (PlaywrightTimeoutError, TimeoutError):
+        outcome = "timeout"
+        raise
+    except asyncio.CancelledError:
+        outcome = "cancelled"
+        raise
+    except (Error, OSError, ValueError):
+        outcome = "failed"
+        raise
+    finally:
+        elapsed = monotonic() - started
+        if elapsed >= 2 or outcome in ("timeout", "failed"):
+            logging.getLogger(__name__).warning(
+                "bili_read kind=%s stage=%s outcome=%s elapsed_ms=%d",
+                kind,
+                stage,
+                outcome,
+                elapsed * 1000,
+            )
+
+
+async def _close_context(ctx: BrowserContext, kind: _BiliRead | None) -> None:
+    try:
+        await _bili_step(kind, "close", ctx.close())
+    except (Error, OSError):
+        # 只读结果与收尾分开。关页失败已记录，不能覆盖明确的拒绝、限频或外部取消。
+        if kind is None:
+            raise
 
 
 def identity(platform: Platform, data: Document) -> Verdict:
@@ -409,6 +459,7 @@ class BrowserAdapter:
         *,
         capture: Capture | None = None,
         manual: ManualSession | None = None,
+        json_read: Literal["identity", "room"] | None = None,
     ) -> AsyncIterator[BrowserContext]:
         scope = secrets.token_hex(16) if manual and platform == "douyin" and state is None else None
 
@@ -448,15 +499,26 @@ class BrowserAdapter:
             await self.intercept(OfflineRoute(route, target))
 
         try:
-            saved = _validated_storage(platform, state) if state is not None else None
+            saved = (
+                _validated_storage(platform, state, cookies_only=json_read is not None)
+                if state is not None
+                else None
+            )
             if (
                 platform == "douyin"
                 and isinstance(self.intercept, Path)
                 and (saved or manual or capture)
             ):
                 raise OSError("正式授权访问须经抖音会话管理器")
-            ctx = await self.browser.new_context(
-                storage_state=saved, service_workers="block", accept_downloads=False, offline=True
+            ctx = await _bili_step(
+                json_read,
+                "context",
+                self.browser.new_context(
+                    storage_state=saved,
+                    service_workers="block",
+                    accept_downloads=False,
+                    offline=True,
+                ),
             )
             try:
                 count_activity("browser.contexts")
@@ -468,7 +530,7 @@ class BrowserAdapter:
                 )
                 yield ctx
             finally:
-                await ctx.close()
+                await _close_context(ctx, json_read)
         except (Error, ValueError, TypeError, KeyError, AttributeError):
             raise OSError("平台浏览器响应不可用") from None
 
@@ -532,8 +594,12 @@ class BrowserAdapter:
             if not captured and endpoint and request.url.split("?")[0] == endpoint:
                 captured[request] = body
 
-        async with self.context(platform, state, capture=capture) as ctx:
-            page = await ctx.new_page()
+        json_read: Literal["identity", "room"] | None = None
+        target = url.partition("?")[0]
+        if platform == "bilibili" and endpoint is None and target in BILI_STATUS_ENDPOINTS:
+            json_read = "identity" if target == BILI_IDENTITY_ENDPOINT else "room"
+        async with self.context(platform, state, capture=capture, json_read=json_read) as ctx:
+            page = await _bili_step(json_read, "page", ctx.new_page())
             count_activity("browser.pages")
             response: Response | None
             if endpoint:
@@ -545,7 +611,9 @@ class BrowserAdapter:
             elif platform == "bilibili":
                 # 身份及房间只读接口经受控出口返回，页面不能先于出口放弃响应。
                 try:
-                    response = await page.goto(url, wait_until="domcontentloaded")
+                    response = await _bili_step(
+                        json_read, "response", page.goto(url, wait_until="domcontentloaded")
+                    )
                 except PlaywrightTimeoutError:
                     raise PollTemporary("NAV_TIMEOUT") from None
             else:
@@ -578,7 +646,7 @@ class BrowserAdapter:
                     raise OSError("空间响应来源不符")
                 data = obj(json.loads(body))
             else:
-                data = await document(response)
+                data = await _bili_step(json_read, "body", document(response))
             if platform == "bilibili" and type(data.get("code")) is int and data["code"] == -101:
                 raise SessionBlocked("EXPIRED", platform=platform)
             return data
@@ -805,28 +873,37 @@ class BrowserAdapter:
         if not isinstance(self.intercept, Path):
             raise ValueError("无效直播出口")
         try:
-            # BrowserContext.request 只读 Cookie。恢复非空 origins 会让 Playwright
-            # 隐式建页、逐来源导航并关闭，主备请求均无需这些页面存储。
-            saved = _validated_storage("bilibili", state)
+            kind: _BiliRead = (
+                "play_backup" if url.partition("?")[0].endswith("/playUrl") else "play_info"
+            )
+            saved = _validated_storage("bilibili", state, cookies_only=True)
             async with browser_proxy(
                 self.intercept.with_name("scan.sock"), only_host=BILI_LIVE.encode("ascii")
             ) as proxy:
-                ctx = await self.browser.new_context(
-                    storage_state={"cookies": saved["cookies"], "origins": []},
-                    proxy=proxy,
-                    accept_downloads=False,
-                    service_workers="block",
+                ctx = await _bili_step(
+                    kind,
+                    "context",
+                    self.browser.new_context(
+                        storage_state=saved,
+                        proxy=proxy,
+                        accept_downloads=False,
+                        service_workers="block",
+                    ),
                 )
                 try:
                     count_activity("browser.contexts")
-                    response = await ctx.request.get(
-                        url,
-                        timeout=BILIBILI_READ_TIMEOUT * 1000,
-                        max_redirects=0,
-                        headers={
-                            "Referer": "https://live.bilibili.com/" + room_id,
-                            "Origin": "https://live.bilibili.com",
-                        },
+                    response = await _bili_step(
+                        kind,
+                        "response",
+                        ctx.request.get(
+                            url,
+                            timeout=BILIBILI_PLAY_TIMEOUT * 1000,
+                            max_redirects=0,
+                            headers={
+                                "Referer": "https://live.bilibili.com/" + room_id,
+                                "Origin": "https://live.bilibili.com",
+                            },
+                        ),
                     )
                     _check_bilibili_access(response.status, response.headers.get("retry-after"))
                     if temporary := temporary_http_error(response.status):
@@ -835,12 +912,12 @@ class BrowserAdapter:
                         raise ConnectionError("播放接口暂不可用")
                     if response.status != 200:
                         raise OSError("直播状态请求失败")
-                    data = await response.json()
+                    data = await _bili_step(kind, "body", response.json())
                     if not isinstance(data, dict):
                         raise OSError("直播状态响应异常")
                     return data
                 finally:
-                    await ctx.close()
+                    await _close_context(ctx, kind)
         except PlaywrightTimeoutError:
             raise PollTemporary("NO_RESPONSE") from None
         except Error as exc:

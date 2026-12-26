@@ -21,6 +21,7 @@ from finintel.auth.poll_errors import (
     VerificationStopped,
 )
 from finintel.auth.read_timeouts import (
+    BILIBILI_PLAY_TIMEOUT,
     BILIBILI_READ_TIMEOUT,
     DIRECT_PROBE_TIMEOUT,
     DOUYIN_ROOM_TIMEOUT,
@@ -62,6 +63,7 @@ DOUYIN_ENTER_TIMEOUT = float(DOUYIN_ROOM_TIMEOUT)
 DOUYIN_BROWSER_POLL_TIMEOUT = DOUYIN_ENTER_TIMEOUT + 2
 DOUYIN_DISCOVERY_HEDGE = 1.0
 BILIBILI_DISCOVERY_HEDGE = 3.0
+BILIBILI_PLAY_PROBE_TIMEOUT = BILIBILI_PLAY_TIMEOUT + 2
 BILIBILI_PROBE_TIMEOUT = BILIBILI_READ_TIMEOUT + 2
 BILIBILI_TITLE_TIMEOUT = 5
 # 一轮共享时限覆盖并发 enter、UID 和必要的串行 reflow，留出写入前核验余量。
@@ -255,7 +257,9 @@ class LivePoll:
 
             async def probe_play() -> Observation:
                 try:
-                    async with asyncio.timeout(min(LIVE_PROBE_TIMEOUT, BILIBILI_PROBE_TIMEOUT)):
+                    async with asyncio.timeout(
+                        min(LIVE_PROBE_TIMEOUT, BILIBILI_PLAY_PROBE_TIMEOUT)
+                    ):
                         payload = await self.sessions.request(
                             self.platform,
                             lease,
@@ -282,6 +286,10 @@ class LivePoll:
                         )
                 except (Limited, VerificationStopped, SessionBlocked):
                     raise
+                except PollTemporary as exc:
+                    return Observation(error=exc.reason)
+                except TimeoutError:
+                    return Observation(error="NO_RESPONSE")
                 except (OSError, ValueError):
                     return Observation(error="ROOM_UNKNOWN")
                 return bilibili_room(payload, a.external_uid, expected_room_id=room)
@@ -307,6 +315,12 @@ class LivePoll:
                     if not fallback.done() and not transient_probe(self.platform, observed.error):
                         return observed
                     alternate = await fallback
+                    if observed.status == alternate.status == "UNKNOWN":
+                        logging.getLogger(__name__).warning(
+                            "bilibili_discovery primary=%s fallback=%s",
+                            observed.error,
+                            alternate.error,
+                        )
                     if observed.error == "TARGET_MISMATCH":
                         return observed
                     if alternate.error == "TARGET_MISMATCH":

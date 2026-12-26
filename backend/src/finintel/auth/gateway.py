@@ -7,7 +7,8 @@ import logging
 import math
 import os
 import socket
-from contextlib import AsyncExitStack
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qsl, urljoin, urlsplit
@@ -57,21 +58,27 @@ from finintel.auth.verification_followup import (
 
 SOCKET = Path("/run/finintel-auth/egress.sock")
 LIMIT = 6 * 1024 * 1024
-READS = {
+_AUTH_READS = {
     "passport.bilibili.com": {
         "/login",
         "/x/passport-login/web/qrcode/generate",
         "/x/passport-login/web/qrcode/poll",
     },
-    "api.bilibili.com": {"/x/web-interface/nav", "/x/space/wbi/acc/info", "/x/frontend/finger/spi"},
+    "api.bilibili.com": {"/x/web-interface/nav"},
     "www.douyin.com": {
         "/",
         "/aweme/v1/web/user/profile/self/",
-        "/aweme/v1/web/user/profile/other/",
         "/passport/web/get_qrcode/",
         "/passport/web/check_qrconnect/",
     },
 }
+READS = {
+    **_AUTH_READS,
+    "api.bilibili.com": _AUTH_READS["api.bilibili.com"]
+    | {"/x/space/wbi/acc/info", "/x/frontend/finger/spi"},
+    "www.douyin.com": _AUTH_READS["www.douyin.com"] | {"/aweme/v1/web/user/profile/other/"},
+}
+_LIVE_READS = frozenset({ROOM_ENDPOINT, STATUS_ENDPOINT, REFLOW_ENDPOINT})
 DIRECT_READS = {
     STATUS_ENDPOINT: frozenset({"user_ids", "aid", "distribution_scenes", "channel", "a_bogus"}),
     ENTER_ENDPOINT: frozenset(
@@ -138,7 +145,7 @@ def permitted(platform: Platform, url: str) -> bool:
     host, path = parsed.netloc, parsed.path
     if parsed.fragment or "%" in path or "//" in path or ".." in path:
         return False
-    if url.partition("?")[0] in {ROOM_ENDPOINT, STATUS_ENDPOINT, REFLOW_ENDPOINT}:
+    if url.partition("?")[0] in _LIVE_READS:
         return True
     if path in READS.get(host, set()):
         return True
@@ -587,8 +594,51 @@ async def _fetch_once(
                 raise OSError("响应协议不符")
 
 
+def _priority_read(req: Request) -> bool:
+    """只按既有端点分配容量。实际访问仍由 fetch 核验来源、凭据及一次性授权。"""
+    if req.resource is not None:
+        return False
+    if req.direct:
+        return (
+            req.platform == "douyin"
+            and req.scope is None
+            and req.submission is None
+            and direct_permitted(req.url)
+        )
+    if req.scope is not None:
+        return (
+            challenge_read(req.platform, req.url)
+            or challenge_submit(req.platform, req.url)
+            or image_candidate(req.platform, req.url)
+            or followup(req.platform, req.url) is not None
+        )
+    if req.submission is not None or not permitted(req.platform, req.url):
+        return False
+    parsed = urlsplit(req.url)
+    return (
+        parsed.path in _AUTH_READS.get(parsed.netloc, set())
+        or req.url.partition("?")[0] in _LIVE_READS
+    )
+
+
+class _GatewayCapacity:
+    def __init__(self) -> None:
+        self._total = asyncio.Semaphore(12)
+        self._background = asyncio.Semaphore(8)
+
+    @asynccontextmanager
+    async def slot(self, req: Request) -> AsyncIterator[None]:
+        # 资料页和匿名资源先等自己的名额，不能边排队边占用授权和直播所需的总名额。
+        # 排队、读取和交付共用原时限。取消或异常时按相反顺序归还已取得的名额。
+        timeout = DIRECT_GATEWAY_TIMEOUT if req.direct else GATEWAY_TIMEOUT
+        async with asyncio.timeout(timeout):
+            background = nullcontext() if _priority_read(req) else self._background
+            async with background, self._total:
+                yield
+
+
 async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Server:
-    slots = asyncio.Semaphore(12)
+    capacity = _GatewayCapacity()
     images = ImagePermissions()
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -600,8 +650,7 @@ async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Se
                 await writer.drain()
             else:
                 req = Request.model_validate_json(line)
-                timeout = DIRECT_GATEWAY_TIMEOUT if req.direct else GATEWAY_TIMEOUT
-                async with asyncio.timeout(timeout), slots:
+                async with capacity.slot(req):
                     try:
                         headers, body = await fetch(req, resolver, images)
                     except (ValueError, OSError, h11.ProtocolError, asyncio.CancelledError) as exc:

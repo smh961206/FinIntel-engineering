@@ -1,4 +1,4 @@
-"""抖音授权浏览器的临时 HTTPS 通道。TLS 端点只有 Chromium 和网站。"""
+"""双平台浏览器与播放查询的临时 HTTPS 通道。TLS 端点只有浏览器客户端和网站。"""
 
 import asyncio
 import base64
@@ -13,12 +13,16 @@ from typing import TYPE_CHECKING
 import h11
 
 from finintel.auth.egress import Resolver, public, public_hostname
+from finintel.auth.read_timeouts import SCAN_CONNECT_TIMEOUT, SCAN_PROXY_TIMEOUT
 
 if TYPE_CHECKING:
     from playwright.async_api import ProxySettings
 
 type Stream = tuple[asyncio.StreamReader, asyncio.StreamWriter]
 type Connections = set[asyncio.Task[None]]
+
+# 有备选公网地址时给后续地址留出时间，最后一个候选沿用整条通道的剩余时限。
+_CONNECT_SLICE = 3.0
 
 _ERRORS = (
     OSError,
@@ -40,11 +44,13 @@ async def connect_public(host: str, resolver: Resolver) -> Stream:
     answers = await resolver(host)
     if not answers or not all(public(ip) for ip in answers):
         raise OSError("非公网目标")
-    for address in answers:
+    addresses = tuple(dict.fromkeys(answers))
+    for index, address in enumerate(addresses):
         try:
-            reader, writer = await asyncio.open_connection(
-                address, 443, flags=socket.AI_NUMERICHOST
-            )
+            async with asyncio.timeout(_CONNECT_SLICE if index + 1 < len(addresses) else None):
+                reader, writer = await asyncio.open_connection(
+                    address, 443, flags=socket.AI_NUMERICHOST
+                )
         except OSError:
             continue
         peer = writer.get_extra_info("peername")
@@ -109,7 +115,7 @@ async def serve_scan(path: Path, resolver: Resolver) -> asyncio.Server:
                 return
             tasks.add(task)
             try:
-                async with asyncio.timeout(10):
+                async with asyncio.timeout(SCAN_CONNECT_TIMEOUT):
                     remote = await connect_public(host.decode("ascii"), resolver)
                     writer.write(b"ok\n")
                     await writer.drain()
@@ -162,7 +168,7 @@ async def browser_proxy(
         tasks.add(task)
         remote: Stream | None = None
         try:
-            async with asyncio.timeout(12):
+            async with asyncio.timeout(SCAN_PROXY_TIMEOUT):
                 host = await _target(reader, credential)
                 if host is None:
                     writer.write(

@@ -15,6 +15,7 @@ from finintel.auth.browser import identity_diagnostic
 from finintel.auth.douyin_scan import LOGIN, InvalidObservation
 from finintel.auth.douyin_session import (
     ENTER,
+    IDENTITY_BODY_SECONDS,
     IDENTITY_FETCH,
     IDENTITY_FETCH_SECONDS,
     IDENTITY_OBSERVE_SECONDS,
@@ -29,7 +30,7 @@ from finintel.auth.douyin_session import (
     same_read_target,
 )
 from finintel.auth.live_endpoints import REFERER
-from finintel.auth.platform_sessions import SessionBlocked, Unauthorized
+from finintel.auth.platform_sessions import DOUYIN_IDENTITY_TIMEOUT, SessionBlocked, Unauthorized
 from finintel.auth.poll_errors import (
     EnterUnavailable,
     Limited,
@@ -37,6 +38,7 @@ from finintel.auth.poll_errors import (
     VerificationStopped,
     verification_detail,
 )
+from finintel.auth.read_timeouts import DOUYIN_NAVIGATION_TIMEOUT, SCAN_PROXY_TIMEOUT
 
 
 class ReusedProfile:
@@ -253,10 +255,21 @@ def test_identity_observe_window_covers_slow_homepage() -> None:
     assert observe_seconds(enter=False, identity=True) == IDENTITY_OBSERVE_SECONDS
     assert IDENTITY_OBSERVE_SECONDS == 26.0
     assert IDENTITY_PENDING_SECONDS == 10.0
-    assert IDENTITY_FETCH_SECONDS == 10.0
+    assert IDENTITY_FETCH_SECONDS > SCAN_PROXY_TIMEOUT
     assert observe_seconds(enter=True, identity=False) == 26.0
     assert observe_seconds(enter=False, identity=False) == 15.0
-    assert IDENTITY_OBSERVE_SECONDS + IDENTITY_PENDING_SECONDS + IDENTITY_FETCH_SECONDS < 140
+    # 两次导航、自发请求、延迟、补读和正文收尾都须放进同一轮复核。
+    assert (
+        2
+        * (
+            DOUYIN_NAVIGATION_TIMEOUT
+            + IDENTITY_OBSERVE_SECONDS
+            + IDENTITY_PENDING_SECONDS
+            + IDENTITY_FETCH_SECONDS
+            + IDENTITY_BODY_SECONDS
+        )
+        < DOUYIN_IDENTITY_TIMEOUT
+    )
 
 
 def test_same_read_target_ignores_query_and_trailing_slash() -> None:
@@ -382,6 +395,7 @@ def test_identity_fetch_and_body_do_not_exhaust_entire_check(hanging: str) -> No
             patch("finintel.auth.douyin_session.DouyinScan", return_value=observer),
             patch("finintel.auth.douyin_session.observe_seconds", return_value=0.05),
             patch("finintel.auth.douyin_session.IDENTITY_FETCH_SECONDS", 0.05),
+            patch("finintel.auth.douyin_session.IDENTITY_BODY_SECONDS", 0.05),
             pytest.raises(PollTemporary) as caught,
         ):
             await session._visit(ctx, LOGIN, SELF, allow_home=True)
@@ -390,3 +404,74 @@ def test_identity_fetch_and_body_do_not_exhaust_entire_check(hanging: str) -> No
         page.close.assert_awaited_once()
 
     asyncio.run(asyncio.wait_for(exercise(), 1))
+
+
+@pytest.mark.parametrize("case", ["slow_body", "slow_dispatch", "limit", "expired"])
+def test_identity_headers_received_within_fetch_window_are_not_lost(case: str) -> None:
+    """页面补读与响应事件交错。已收到的限制不能被紧随的普通响应覆盖。"""
+
+    async def exercise() -> None:
+        session = DouyinSession(Mock(), Path("/tmp/fixture.sock"))
+        ctx, page = Mock(), Mock()
+        ctx.new_page = AsyncMock(return_value=page)
+        page.goto = AsyncMock(return_value=Mock(status=200))
+        page.close = AsyncMock()
+        observer = Mock(invalid=False, pending=False, first_failure=None)
+        observer.challenge_target = AsyncMock(return_value=None)
+        payload = {"status_code": 0, "user": {"uid": "1", "sec_uid": "fixture"}}
+
+        async def read_body() -> dict[str, object]:
+            if case == "slow_body":
+                await asyncio.sleep(0.09)
+            return payload
+
+        async def evaluate(_: str) -> None:
+            callback = next(
+                call.args[1] for call in page.on.call_args_list if call.args[0] == "response"
+            )
+            response = Mock(
+                url=SELF,
+                from_service_worker=False,
+                frame=page.main_frame,
+                headers={"content-type": "application/json", "retry-after": "73"},
+                request=Mock(method="GET", redirected_from=None),
+            )
+            if case in ("limit", "expired"):
+                response.status = 429 if case == "limit" else 401
+                callback(response)
+            callback(
+                Mock(
+                    url=SELF,
+                    status=200,
+                    from_service_worker=False,
+                    frame=page.main_frame,
+                    headers={"content-type": "application/json"},
+                    request=Mock(method="GET", redirected_from=None),
+                    json=read_body,
+                )
+            )
+            if case == "slow_dispatch":
+                # 回调先到，页面脚本返回时已耗尽观察窗。
+                await asyncio.Event().wait()
+
+        page.evaluate = AsyncMock(side_effect=evaluate)
+        with (
+            patch("finintel.auth.douyin_session.DouyinScan", return_value=observer),
+            patch("finintel.auth.douyin_session.observe_seconds", return_value=0.02),
+            patch("finintel.auth.douyin_session.IDENTITY_FETCH_SECONDS", 0.05),
+            patch("finintel.auth.douyin_session.IDENTITY_BODY_SECONDS", 0.5),
+        ):
+            visit = session._visit(ctx, LOGIN, SELF, allow_home=True)
+            if case == "limit":
+                with pytest.raises(Limited) as caught:
+                    await visit
+                assert caught.value.delay == 73
+            elif case == "expired":
+                with pytest.raises(Unauthorized):
+                    await visit
+            else:
+                assert await visit == payload
+        page.evaluate.assert_awaited_once()
+        page.close.assert_awaited_once()
+
+    asyncio.run(asyncio.wait_for(exercise(), 2))

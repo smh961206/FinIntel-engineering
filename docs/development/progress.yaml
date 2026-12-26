@@ -1,4 +1,25 @@
 version: '2.62'
+platform_reads_307:
+  date: '2026-12-26'
+  scope: M1-01、M1-02，ADR-307。覆盖主动与自动身份复核、直播探测、后台资料争用和监控提示。对应 AT-031、AT-054、AT-056 的相关分支。
+  status: mock_only
+  review: 用户要求全局处理共性。离线修复已完成，未部署，未将已有任务的实际验收状态改为通过。
+  evidence:
+    - 对照只读挂载和脱敏日志。Collector 运行 recovery-302，授权出口运行 recovery-295。北京时间 19:29:52、19:30:18、19:30:55 B 站连续三轮 NO_RESPONSE。19:32:57 两平台已取得新的 OFFLINE，连续失败均为 0。抖音身份 19:31:08、19:33:14 仍未知，19:37:28 自动复核有效。均为旧版运行证据，未触发手动重检。
+    - 旧版的抖音身份补读与 B 站播放接口等待分别短于、等于浏览器代理期限。原日志记录抖音未发身份请求、补读和响应待处理，B 站未区分主备失败阶段。同期宿主负载高，缺少完整分段耗时，无法唯一归因。
+    - 19:45:53 另见一次抖音 ENTER_ANCHOR_MISSING，因缺少主播身份不能确认下播，保留 OFFLINE_UNCONFIRMED。19:46:40 两平台均为 VALID，有新鲜 OFFLINE，失败计数为 0。保留此类身份校验，不用缺少主播证明的结果消除告警。
+    - 使用 recovery-302 源码快照和工作区分别执行 test_identity_headers_received_within_fetch_window_are_not_lost 的四组相同合成事件。旧版在慢正文、脚本迟返、限频及失效信号被覆盖上均失败，退出 1。修复后四项均通过，退出 0。
+  changes:
+    - 统一浏览器隧道与外层时限，已核验的多地址在同一次解析和原总时限内顺序建连。B 站身份与房间纯 JSON 导航省去隐式页面存储恢复，主备探测保留各自的安全诊断。抖音响应到达立即唤醒，已收到的身份响应可限时完成正文读取，保留明确限制。
+    - 两平台后台自动头像失败短时退避，资料和匿名资源最多占用私有代读出口的 8 个名额，总量仍为 12。监控 NO_RESPONSE 显示未及时取得直播状态。保留未知、自动重试、限频、绑定及授权校验。
+    - 已在 scripts/check_live_recovery.py --verify 的平台组登记新用例。本轮分组运行，未执行完整 Web 及其他业务验收。
+  verification:
+    - 在 backend 用 .venv/bin/python -m pytest -q --tb=short 运行 tests/test_{avatar_recovery,bili_read_recovery,gateway_capacity,douyin_identity,platform_read_timeouts,identity_recovery,auto_capture,collector_idle,auth_egress,auth_gateway,auth_scan_network,auth_nickname,platform_domains,bili_sources,douyin_discovery_retries,douyin_http,douyin_route_selection,auth_tls,douyin_identity_visit}.py。首次受限环境有一项临时套接字绑定拒绝，退出 1。在授权环境用独立浏览器沙箱、回环合成页及本地套接字整组复验，最终 464 项通过，退出 0。含真实 Chrome 收到首部和首字节后延迟正文的单次补读。
+    - PYTEST_ADDOPTS='-k "test_collector_credentials or test_bili_monitor or test_stale_monitor_does_not_stop_still_arriving_media or test_transient_offline_drains_still_arriving_media"' bash scripts/test_m1_pipeline.sh --live-recovery，临时 PG17 两组 11 项和 9 项通过，另有 133 项未选，退出 0。
+    - backend/.venv/bin/python -m pytest -q scripts/test_live_recovery_check.py 共 11 项通过。所改 17 个 Python 文件 Ruff 检查、格式检查与 mypy 均退出 0。
+    - 以 e77fb83e 和本项差异建立独立快照，未纳入在途的其他授权、播放或阅读改动。复跑上述 464 项与门禁 11 项均通过，不与首轮重复计数。scripts/validate_final_design.py 退出 0，校验任务依赖、验收映射和 ADR 索引。
+  protection: 多次只读检查 finintel-demo，在浏览器测试和临时库测试前均无受保护对象，未用申明辉豁免。未操作真实平台、真实凭证、媒体、付费调用或生产数据。
+  next: 审核后逐次检查录制保护并定向更新授权出口、Collector 和 API。核对自然授权复核与直播探测的恢复、耗时及连续失败次数，保留自然开播及长时间负载验收。无迁移，回退按相同门禁恢复原服务版本。
 macos_browser_preflight_20261226:
   scope: 本机开发测试环境，覆盖 M1-09 通知、M1-04 直播等 Web 浏览器脚本和 M1-01 本地身份合成用例。不改变产品功能或任务验收状态。
   change: Codex 在 macOS 首次运行本机浏览器测试时申请授权。受限时 Web 脚本和批量入口提前退出，后端用例在创建本地服务前报告未执行。保留 Chrome 自身沙箱。

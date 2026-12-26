@@ -376,6 +376,7 @@ def test_bilibili_monitor_hands_verified_response_to_same_capture_in_memory() ->
 )
 def test_bilibili_monitor_uses_independent_room_probe_only_for_slow_or_temporary_read(
     failure: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def exercise() -> None:
         account = Mock(spec=PlatformAccount)
@@ -449,6 +450,8 @@ def test_bilibili_monitor_uses_independent_room_probe_only_for_slow_or_temporary
                         assert cancelled.is_set()
                 else:
                     assert result.status == "UNKNOWN"
+                    if failure in ("both_failed", "timeout"):
+                        assert "primary=NO_RESPONSE fallback=NETWORK_INTERRUPTED" in caplog.text
                     assert (
                         result.error
                         == {
@@ -2466,10 +2469,17 @@ def test_read_error_log_and_monitor_projection(caplog: pytest.LogCaptureFixture)
         db = Mock()
         credentials = Mock()
         credentials.all.return_value = []
-        db.execute = AsyncMock(side_effect=[credentials, [(account, "示例", cursor)]] * 2)
+        db.execute = AsyncMock(side_effect=[credentials, [(account, "示例", cursor)]] * 4)
         item = (await monitor_page(db)).items[0]
         assert item.failure_detail == "读取直播状态失败"
         assert item.consecutive_failures == 4
+        cursor.cursor_data["diagnostic"] = "NO_RESPONSE"
+        for platform in ("bilibili", "douyin"):
+            account.platform = platform
+            item = (await monitor_page(db)).items[0]
+            assert item.failure_detail == "未及时取得直播状态"
+            assert item.state == "UNKNOWN"
+            assert item.next_poll_at == cursor.next_poll_at
         cursor.cursor_data["diagnostic"] = "secret-fixture"
         assert (await monitor_page(db)).items[0].failure_detail is None
 

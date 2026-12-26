@@ -24,6 +24,7 @@ class IdentitySite:
         self.status = 200
         self.require_aid = False
         self.hits = 0
+        self.body_delay = 0.0
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -54,8 +55,13 @@ class IdentitySite:
                     f"HTTP/1.1 {status}\r\nContent-Type: {mime}\r\n"
                     f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"
                 ).encode()
-                + body
             )
+            if mime == "application/json" and self.body_delay:
+                writer.write(body[:1])
+                await writer.drain()
+                await asyncio.sleep(self.body_delay)
+                body = body[1:]
+            writer.write(body)
             await writer.drain()
         finally:
             writer.close()
@@ -134,6 +140,28 @@ def test_identity_visit_keeps_homepage_self_response(
                 await context.close()
             assert payload is not None
             assert payload["status_code"] == 0
+            assert site.hits == 1
+
+    asyncio.run(exercise())
+
+
+def test_identity_visit_finishes_a_started_response_without_a_second_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("finintel.auth.douyin_session.observe_seconds", lambda **_: 0.5)
+    monkeypatch.setattr("finintel.auth.douyin_session.IDENTITY_FETCH_SECONDS", 0.8)
+
+    async def exercise() -> None:
+        async with identity_browser() as (browser, session, origin, site):
+            site.body_delay = 1.1
+            context = await browser.new_context()
+            try:
+                payload = await session._visit(
+                    context, origin, origin + "aweme/v1/web/user/profile/self/", allow_home=True
+                )
+            finally:
+                await context.close()
+            assert payload == {"status_code": 0, "user": {"uid": "123", "sec_uid": "fixture"}}
             assert site.hits == 1
 
     asyncio.run(exercise())
