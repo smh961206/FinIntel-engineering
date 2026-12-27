@@ -333,3 +333,49 @@ it.each(["true", 1, false])("续读不接受伪造的依据定位标记 %s", (co
   expect(screen.getByText(/位置无效/)).toBeVisible();
   expect(view.load).not.toHaveBeenCalled();
 });
+
+it.each([true, false])("刷新拆句后按阅读位置续读，主引用合句仍在首行 %s", (visible) => {
+  const joined = { ...head, text: "开盘。因为", audio_gap_after: false };
+  const target = { ...tail, sequence_no: 1, start_ms: head.end_ms };
+  const topic = {
+    ...timeline,
+    content_id: live.content_id,
+    entries: timeline.entries.map((entry) => ({ ...entry, anchor_ids: [target.anchor_id] })),
+    missing_ranges: [],
+  };
+  const view = render(
+    <TabIdentityContext value={tab}>
+      <LiveWorkbench
+        session={live}
+        segments={[joined, target]}
+        timeline={topic}
+        openPanel="时间轴"
+      />
+    </TabIdentityContext>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "查看关联逐字稿" }));
+  const panel = screen.getByLabelText("逐字稿分片");
+  Object.defineProperties(panel, {
+    clientHeight: { value: 100 },
+    scrollHeight: { value: 1300 },
+  });
+  panel.getBoundingClientRect = () => new DOMRect(0, 20, 300, 100);
+  const current = screen.getByText("因为" + target.text).closest("article");
+  if (!current) throw Error("没有找到目标合句");
+  expect(current).toHaveAttribute("aria-current", "true");
+  for (const row of panel.getElementsByTagName("article")) {
+    const top = row === current ? 5 : -70;
+    row.getBoundingClientRect = () => new DOMRect(0, visible ? top : top + 75, 300, 60);
+  }
+  fireEvent.scroll(panel, { target: { scrollTop: 735 } });
+  view.unmount();
+  const saved = useLayoutStore.getState().viewStates[tab]?.values;
+  expect(JSON.parse(saved?.[transcriptAnchorKey] ?? "null")).toEqual(
+    visible ? position : { ...position, source: head.id },
+  );
+  const next = reader();
+  next.update(null, { full: true, busy: true, count: 2 });
+  next.measure(1600, 1100);
+  next.update(null, { full: true, count: 2 });
+  expect(next.panel.scrollTop).toBe(visible ? 1115 : 15);
+});

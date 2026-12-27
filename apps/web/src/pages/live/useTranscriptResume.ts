@@ -25,14 +25,27 @@ export function firstReadingRow(panel: HTMLDivElement, top: number, compare: boo
 }
 
 // 正文、候选词、搜索词和分页游标都不进入续读记录。
-export function transcriptAnchor(panel: HTMLDivElement | null, content: string): Anchor | null {
+export function transcriptAnchor(
+  panel: HTMLDivElement | null,
+  content: string,
+  lookupSource?: string,
+): Anchor | null {
   if (!panel?.clientHeight || !readSessionFilter(content)) return null;
   const bounds = panel.getBoundingClientRect();
   const row = firstReadingRow(panel, bounds.top, panel.hasAttribute("data-reading-compare"));
   if (!row) return null;
   const evidence = row.dataset.comparisonSource;
-  const source = readSessionFilter(evidence ?? row.dataset.sourceSegmentIds?.split(" ")[0] ?? null);
-  const start = evidence ? 0 : Number(row.dataset.sourceCharStart);
+  const ids = row.dataset.sourceSegmentIds?.split(" ");
+  // 仅在显式定位的合句仍位于视口首行时保留次片。次片从零开始，不沿用首片字位。
+  const secondary =
+    lookupSource &&
+    row.getAttribute("aria-current") === "true" &&
+    ids?.[0] !== lookupSource &&
+    ids?.includes(lookupSource)
+      ? lookupSource
+      : undefined;
+  const source = readSessionFilter(evidence ?? secondary ?? ids?.[0] ?? null);
+  const start = evidence || secondary ? 0 : Number(row.dataset.sourceCharStart);
   const offset = row.getBoundingClientRect().top - bounds.top;
   if (!source || !Number.isSafeInteger(start) || start < 0 || offset >= panel.clientHeight)
     return null;

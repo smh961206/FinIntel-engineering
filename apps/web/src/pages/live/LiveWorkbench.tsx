@@ -48,7 +48,13 @@ import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState
 import { useLayoutStore } from "../../stores/layoutStore";
 import { SegmentedControl } from "../../components/ui/segmented-control";
 import { Switch } from "../../components/ui/switch-track";
-import { editionSentence, editions, type Edition, type ReadingChoice } from "./readingEdition";
+import {
+  editionSearchHit,
+  editionSentence,
+  editions,
+  type Edition,
+  type ReadingChoice,
+} from "./readingEdition";
 import { useTranscriptEdition } from "./useTranscriptEdition";
 import { TranscriptChanges } from "./TranscriptChanges";
 import { TranscriptPanel } from "./TranscriptPanel";
@@ -333,14 +339,13 @@ export function LiveWorkbench({
   >(null);
   const [clicked, setClickedLine] = useState<
     | (ReadingChoice & {
-        topicSource?: { id: string; anchor: string; rawVersion: string };
+        lookup?: {
+          topic: boolean;
+          source: Pick<Segment, "id" | "anchor_id" | "raw_version_id" | "corrected_version_id">;
+        };
       })
     | null
   >(null);
-  const clickedLine = useMemo(
-    () => (clicked ? editionSentence(clicked, raw, sentences, sources)?.id : undefined),
-    [clicked, raw, sentences, sources],
-  );
   const [missingRow, setMissingRow] = useState<string | null>(null);
   // 原行重新出现即结束本次提示，避免它以后在别处消失时再次误报。
   if (missingRow && sentences.some((line) => line.id === missingRow)) setMissingRow(null);
@@ -396,17 +401,22 @@ export function LiveWorkbench({
     () => lookupSource && sentences.find((item) => item.sourceIds.includes(lookupSource.id)),
     [lookupSource, sentences],
   );
-  // 合句的首片没变也可能失去主引用。引用失效后只取消这次关联选中，不抢回手动阅读。
-  const original = clicked?.topicSource;
+  // 显式跳转指向原分片，合句拆开后主引用可能不在句首。手选句仍按字位换稿。
+  const clickedLine = useMemo(() => {
+    if (!clicked) return;
+    if (clicked.lookup) return lookupLine?.id;
+    return editionSentence(clicked, raw, sentences, sources)?.id;
+  }, [clicked, lookupLine, raw, sentences, sources]);
+  const original = clicked?.lookup?.source;
   if (
     clicked &&
     ((!clickedLine && clicked.raw === raw) ||
       (original &&
-        (!linked?.valid ||
-          linked.segment?.id !== original.id ||
-          linked.segment.anchor_id !== original.anchor ||
-          linked.segment.raw_version_id !== original.rawVersion ||
-          (clickedLine && lookupLine?.id !== clickedLine))))
+        (clicked.lookup?.topic !== !!linked ||
+          lookupSource?.id !== original.id ||
+          lookupSource.anchor_id !== original.anchor_id ||
+          lookupSource.raw_version_id !== original.raw_version_id ||
+          (!clicked.raw && lookupSource.corrected_version_id !== original.corrected_version_id))))
   )
     setClickedLine(null);
   const transcriptPending = !!(
@@ -427,13 +437,8 @@ export function LiveWorkbench({
     )
       return;
     const line = lookupLine;
-    if (!line) {
-      if (
-        raw &&
-        lookupSource &&
-        lookupSource.corrected_version_id &&
-        !lookupSource.raw_text?.trim()
-      ) {
+    if (!line || !lookupSource) {
+      if (raw && lookupSource?.corrected_version_id && !lookupSource.raw_text?.trim()) {
         // 原分片已经读到，继续翻页也不会补出缺少的原稿。
         setSliceStatus("missing");
         Array.from(transcript.current?.getElementsByTagName("article") ?? [])
@@ -455,15 +460,7 @@ export function LiveWorkbench({
     setClickedLine({
       line,
       raw,
-      ...(linked?.segment
-        ? {
-            topicSource: {
-              id: linked.segment.id,
-              anchor: linked.segment.anchor_id,
-              rawVersion: linked.segment.raw_version_id,
-            },
-          }
-        : {}),
+      lookup: { topic: !!linked, source: lookupSource },
     });
     const row = Array.from(transcript.current?.getElementsByTagName("article") ?? []).find(
       (item) => item.dataset.segmentId === line.id,
@@ -515,6 +512,13 @@ export function LiveWorkbench({
         results.findIndex((hit) => hit.key === resultId),
       );
     if (!resultId) return 0;
+    const exact = editionSearchHit(resultId, keyword, raw, sentences, sources);
+    if (exact) {
+      const index = results.findIndex(
+        (hit) => hit.lineId === exact.lineId && hit.occurrence === exact.occurrence,
+      );
+      if (index >= 0) return index;
+    }
     const mapped = editionSentence(resultId, raw, sentences, sources);
     const same = results.findIndex(
       (hit) => hit.lineId === mapped?.id && hit.occurrence === resultId.occurrence,
@@ -525,7 +529,7 @@ export function LiveWorkbench({
           0,
           results.findIndex((hit) => hit.lineId === mapped?.id),
         );
-  }, [resultId, results, raw, sentences, sources]);
+  }, [resultId, results, keyword, raw, sentences, sources]);
   const result = results[resultIndex];
   // 迟到的修订可能在当前命中之前插入文字，继续保留当前命中。
   if (result && result.key !== resultId) setResultId(result.key);
@@ -692,7 +696,8 @@ export function LiveWorkbench({
     if (tab === null) return;
     pendingReadingScroll.current.set(key, JSON.stringify(top));
     if (key === "live.reading.transcriptScroll") {
-      const anchor = top > 0 ? transcriptAnchor(transcript.current, session.content_id) : null;
+      const anchor =
+        top > 0 ? transcriptAnchor(transcript.current, session.content_id, original?.id) : null;
       pendingReadingScroll.current.set(transcriptAnchorKey, JSON.stringify(anchor));
     }
     if (readingScrollTimer.current !== null) return;
@@ -1334,9 +1339,7 @@ export function LiveWorkbench({
                   onMissing={setMissingRow}
                   onScroll={reviewScroll}
                   reviewFilter={read ? keyword : null}
-                  keepVisibleId={
-                    transcriptHold === "inspect" ? (result?.lineId ?? currentLineId) : currentLineId
-                  }
+                  keepVisibleId={result?.lineId ?? currentLineId}
                 >
                   {loading?.transcript && <TextSkeleton label="正在加载分片" />}
                   {withGaps(
