@@ -924,6 +924,7 @@ tasks:
   title: 全量验收和发布
   depends_on:
   - M1-08
+  - M1-14
   - M5-03
   - M4-06
   - M5-05

@@ -1467,6 +1467,7 @@ tasks:
     status: not_started
     release_requirements:
       - ADR-048 首次正式上线前须通过 CAP-05、AI-02、AI-03 独立质量评测，缺证据不放行
+      - ADR-315 要求 M1-14 通过，逐实例切换、异常续接、积压与费用均须有证据，隔离用例不能替代真实验收
     evidence: []
   MOB-P0:
     status: not_started

@@ -76,7 +76,7 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 依据 [ADR-315](../adr/ADR-315.md) 和 [M1-14 分项报告](M1-14.md)，先在当前主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`。本批重测只由集成负责人串行执行。录制保护未通过或资源余量不明时只做轻量离线检查。
 
-隔离回归拟使用 `bash scripts/test_m1_pipeline.sh --worker-resume`，入口交付前勿执行。只允许临时 PG17、本机随机回环端口、合成输入和 Fake 供应商。SIGKILL 仅针对用例启动的子进程。核对实际收集、通过、失败及跳过的用例，分别记录断点、失联、派发、费用、追赶与切换证据。尚未纳入的用例和真实环境不能随本次命令通过。
+从仓库根目录执行 `bash scripts/test_m1_pipeline.sh --worker-resume`，不追加参数。入口不继承外部 PG、FinIntel 和 pytest 选择配置，仅使用本地 Docker 套接字、临时 PG17、随机回环端口、合成输入与 Fake 或 MockTransport。临时库限 1 CPU、512 MiB。SIGKILL 仅针对用例启动的子进程。空结果、跳过或失败不能通过。证据放在本次专用的临时目录内，保留 JUnit 报告和运行时故障记录。执行 `backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q scripts/test_worker_resume_entry.py` 可离线检查参数、选例、隔离、失败退出及临时库释放，无需 Docker。
 
 ## 直播校对和语义分段
 
@@ -159,4 +159,6 @@ DTO 样本用 `scripts/validate_m2_preimplementation.py` 单独校验；通过�
 和样本一致，不能代替正式契约、真实 PG17 迁移、平台授权或模型质量评测。
 
 ## 发布 DoD
+M5-04 直接依赖 P0 [M1-14](M1-14.md)。正式发布前核验 Worker 逐实例切换、自动续接、新旧任务推进和费用一致性。独立开发环境的 PG17 故障注入不能代替实际运行验收。
+
 所有适用的 PRD AT-001～063、UI-001～038、AVAT-01～06、NFR-01～07、FLOW-01～17、POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。

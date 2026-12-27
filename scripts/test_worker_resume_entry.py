@@ -1,0 +1,158 @@
+"""用本地命令替身核对 --worker-resume 的隔离和失败行为，不启动 Docker。"""
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_entry(tmp: Path, *args: str, **settings: str) -> subprocess.CompletedProcess[str]:
+    for name in ("scripts/test_m1_pipeline.sh", "deploy/db/m002-test-compose.yaml"):
+        (tmp / name).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / name, tmp / name)
+    tools = tmp / "backend/.venv/bin"
+    tools.mkdir(parents=True)
+    stub = tools / "stub"
+    stub.write_text(
+        r"""#!/bin/bash
+set -eu
+case "${0##*/}" in
+  docker)
+    echo "$*" >> "$TMPDIR/docker.log"
+    case "$1" in
+      context) echo "${ENDPOINT:-unix:///fixture}" ;;
+      run) echo fixture-container ;;
+      port) echo 127.0.0.1:54567 ;;
+      stop) test "$2" = fixture-container ;;
+      *) exit 60 ;;
+    esac ;;
+  psql) echo 17.12 ;;
+  python)
+    case "$1" in
+      -c) [[ -z "${CHECK_ARGS_ONLY-}" ]] || exit 67; echo fixture ;;
+      -) exec "$INTERPRETER" "$@" ;;
+      -m)
+        if [[ "$2" == pytest ]]; then
+          test "$PGUSER" = finintel_app
+          test "$PGPASSFILE" = /dev/null
+          test "$M004_APP_SYNC_DSN" = postgresql://finintel_app@127.0.0.1:54567/finintel
+          test "$FININTEL_DATABASE_URL" = "$M004_APP_ASYNC_DSN"
+          test "$FININTEL_MEDIA_DIR" = "$M004_EVIDENCE_DIR/media"
+          test -z "${PGHOSTADDR-}${PGSERVICE-}${FININTEL_MAINTENANCE_DSN-}${PYTEST_ADDOPTS-}"
+          echo "$*" >> "$TMPDIR/pytest.log"
+          echo "<testsuite><testcase>${RESULT-}</testcase></testsuite>" \
+            > "$M004_EVIDENCE_DIR/results.xml"
+          exit "${STUB_STATUS:-0}"
+        fi ;;
+    esac ;;
+  pg_isready|alembic) exit 0 ;;
+  *) exit 61 ;;
+esac
+"""
+    )
+    stub.chmod(0o700)
+    for name in ("docker", "pg_isready", "psql", "alembic", "python"):
+        (tools / name).symlink_to(stub)
+    return subprocess.run(
+        ["/bin/bash", "scripts/test_m1_pipeline.sh", *args],
+        cwd=tmp,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "TMPDIR": str(tmp),
+            "INTERPRETER": sys.executable,
+            "PGHOSTADDR": "192.0.2.1",
+            "PGSERVICE": "unused",
+            "FININTEL_DATABASE_URL": "unused",
+            "FININTEL_MEDIA_DIR": "unused",
+            "PYTEST_ADDOPTS": "--collect-only",
+            **settings,
+        },
+        capture_output=True,
+        text=True,
+        timeout=8,
+    )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--worker-resume", "--extra"),
+        ("--worker-resum",),
+        ("--misspelled",),
+        ("--live-recovery", "--worker-resume"),
+        ("--local-playback",),
+        ("--offline-transcript",),
+        ("",),
+    ],
+)
+def test_invalid_mode_stops_before_docker(tmp_path: Path, args: tuple[str, ...]) -> None:
+    assert run_entry(tmp_path, *args).returncode == 2
+    assert not (tmp_path / "docker.log").exists()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "",
+        "--offline-transcript sample",
+        "--offline-transcript sample output",
+        "--local-playback sample output",
+        "--monitor-check",
+        "--live-recovery",
+        "--business-notices",
+        "--idle-cost",
+        "--idle-history",
+        "--idle-runtime",
+        "--summary-requests",
+        "--glossary",
+        "--prompt-workspace",
+        "--auxiliary-display",
+        "--system-budget",
+        "--next-live-text",
+        "--container-restart",
+        "--auto-restart",
+        "--container-recreate",
+        "--capacity-check",
+        "--volume-check",
+        "--concurrent-check",
+        "--soak-check",
+        "--storage-check",
+    ],
+)
+def test_existing_modes_are_still_accepted(tmp_path: Path, command: str) -> None:
+    result = run_entry(tmp_path, *command.split(), CHECK_ARGS_ONLY="1")
+    assert result.returncode == 67
+    assert not (tmp_path / "docker.log").exists()
+
+
+@pytest.mark.parametrize("key", ["DOCKER_HOST", "ENDPOINT"])
+def test_remote_docker_is_rejected(tmp_path: Path, key: str) -> None:
+    result = run_entry(tmp_path, "--worker-resume", **{key: "tcp://192.0.2.1"})
+    assert result.returncode == 2
+    log = tmp_path / "docker.log"
+    assert not log.exists() or "run " not in log.read_text()
+
+
+@pytest.mark.parametrize(
+    ("settings", "code"), [({}, 0), ({"RESULT": "<skipped/>"}, 1), ({"STUB_STATUS": "5"}, 5)]
+)
+def test_isolated_selection_and_teardown(
+    tmp_path: Path, settings: dict[str, str], code: int
+) -> None:
+    result = run_entry(tmp_path, "--worker-resume", **settings)
+    assert result.returncode == code, result.stderr
+    calls = (tmp_path / "docker.log").read_text()
+    assert "--pull=never --rm -d -p 127.0.0.1::5432" in calls
+    assert "--tmpfs /var/lib/postgresql/data" in calls
+    assert calls.endswith("stop fixture-container\n")
+    (suite,) = (tmp_path / "pytest.log").read_text().splitlines()
+    assert "test_asr_checkpoint.py" in suite
+    assert "test_asr_lost.py" in suite
+    assert "test_worker_sigkill_lease_recovery" in suite
+    assert "test_three_summary_tasks" in suite
+    assert "test_local_transcript" not in suite
+    assert "test_collector_credentials" not in suite
