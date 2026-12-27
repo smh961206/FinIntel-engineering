@@ -20,6 +20,7 @@ from finintel.runtime.config import load_runtime_config
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.service import TaskRuntime
 from finintel.runtime.worker import async_to_sync_dsn
+from finintel.runtime.worker_catchup import SchedulerRuntime
 
 logger = logging.getLogger(__name__)
 MAX_IDLE_POLL_SECONDS = 5.0
@@ -170,7 +171,7 @@ async def run_scheduler(*, once: bool) -> int:
         raise RuntimeError("FININTEL_DATABASE_URL is required")
     config = load_runtime_config()
     database = Database(DatabaseSettings(dsn=async_dsn))
-    runtime = TaskRuntime(
+    runtime = SchedulerRuntime(
         database,
         limits=config.queues.limits,
         config=config,
