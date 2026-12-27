@@ -223,3 +223,89 @@ it("换绑按平台核验，冲突保留原绑定，成功后只重置新账号�
   await user.click(link);
   await waitFor(() => expect(document.getElementById("account-" + replacement.id)).toHaveFocus());
 });
+
+it("停用和重新启用只改档案状态，保留各平台原有的开关选择", async () => {
+  const user = userEvent.setup();
+  const data = { creator, accounts: [bili, { ...douyin, live_enabled: false }] };
+  const writes: unknown[] = [];
+  mockPlatformAuth();
+  server.use(
+    http.patch(profile, async ({ request }) => {
+      writes.push([request.headers.get("If-Match"), await request.json()]);
+      data.creator = {
+        ...data.creator,
+        active: !data.creator.active,
+        revision: data.creator.revision + 1,
+      };
+      return HttpResponse.json(data.creator);
+    }),
+    http.patch("*/api/v1/accounts/:id", ({ params }) => {
+      writes.push(params.id);
+      return HttpResponse.json({}, { status: 409 });
+    }),
+  );
+  openDirectory(data);
+  await user.click(await screen.findByRole("link", { name: "查看B站账号设置" }));
+  await user.click(await screen.findByRole("button", { name: "停用博主" }));
+  await user.click(screen.getByRole("button", { name: "确认停用" }));
+  const resume = await screen.findByRole("button", { name: "启用博主" });
+  await waitFor(() => expect(resume).toBeEnabled());
+  expect(screen.getByText(/档案已停用，保留平台设置/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "更换B站账号" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "开启直播监控" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "关闭直播监控" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("checkbox", { name: "B站作品监控" })).toHaveAccessibleDescription(
+    "仅保存设置，尚未监听",
+  );
+  await user.click(resume);
+  await user.click(screen.getByRole("button", { name: "确认启用" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "更换B站账号" })).toBeEnabled());
+  expect(writes).toEqual([
+    ['"creator-revision-3"', { active: false }],
+    ['"creator-revision-4"', { active: true }],
+  ]);
+  await user.click(screen.getByRole("tab", { name: "博主管理" }));
+  expect(await screen.findByRole("group", { name: "B站账号" })).toHaveTextContent("直播监控已开启");
+  expect(screen.getByRole("group", { name: "抖音账号" })).toHaveTextContent("直播监控未开启");
+});
+
+it("手填房间有号码仍只算已配置，核验成功后才在列表显示已开启", async () => {
+  const user = userEvent.setup();
+  const manual: Account = {
+    ...bili,
+    room_id: "789",
+    room_id_source: "MANUAL",
+    room_binding_state: "UNRESOLVED",
+    room_checked_at: null,
+    live_status: "UNKNOWN",
+  };
+  const data = { creator, accounts: [manual] };
+  mockPlatformAuth();
+  server.use(
+    http.post("*/api/v1/accounts/" + bili.id + "/room-binding/refresh", () => {
+      const verified = { ...bili, revision: manual.revision + 1 };
+      data.accounts = [verified];
+      return HttpResponse.json(verified);
+    }),
+  );
+  openDirectory(data);
+  const row = await screen.findByRole("group", { name: "B站账号" });
+  expect(row).toHaveTextContent("直播监控已配置");
+  await user.click(within(row).getByRole("link"));
+  const room = within(await screen.findByRole("group", { name: "标准直播间" }));
+  expect(room.getByRole("status")).toHaveTextContent("待核验");
+  expect(room.getByText("789")).toBeVisible();
+  await user.click(await room.findByRole("button", { name: "重新核验直播间" }));
+  expect(await screen.findByText("4567")).toBeVisible();
+  expect(screen.queryByText("待核验")).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "博主管理" }));
+  await waitFor(() =>
+    expect(screen.getByRole("group", { name: "B站账号" })).toHaveTextContent("直播监控已开启"),
+  );
+  expect(screen.getByRole("group", { name: "B站账号" })).not.toHaveTextContent(
+    /已配置|直播中|录制中/,
+  );
+});
