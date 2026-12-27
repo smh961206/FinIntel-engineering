@@ -177,6 +177,106 @@ def test_live_monitors_share_five_second_period(platform: Any) -> None:
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_limit_without_retry_after_persists_bounded_jitter(platform: Platform) -> None:
+    """AT-055：用抖动的两端值验证无明确期限时的实际写回，不靠随机抽样。"""
+
+    async def exercise() -> None:
+        account = PlatformAccount(
+            id=uuid4(), platform=platform, live_enabled=True, room_binding_revision=1
+        )
+        cursor = Mock(cursor_data={"revision": 1}, state="LIVE", next_poll_at=None)
+        db = Mock()
+        db.get = AsyncMock(
+            side_effect=lambda model, *args, **kwargs: (
+                account if model is PlatformAccount else Mock(active=True, archived_at=None)
+            )
+        )
+        db.scalar = AsyncMock(return_value=cursor)
+        db.begin.return_value = AsyncMock()
+        database = Mock()
+        database.session.return_value = AsyncMock()
+        database.session.return_value.__aenter__.return_value = db
+        poller = LivePoll(database, Mock(), Mock(), platform)
+        now = datetime.now(UTC)
+        with (
+            patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock,
+            patch("finintel.collection.live_poll.observe_session", AsyncMock(return_value={})),
+            patch(
+                "finintel.collection.live_poll.random.uniform", side_effect=[0.9, 1.1] * 3
+            ) as draw,
+        ):
+            for count, seconds in enumerate((9, 22, 36, 88, 144, 176), 1):
+                clock.now.return_value = now
+                await poller.capture_limited(account, None)
+                draw.assert_called_with(0.9, 1.1)
+                assert cursor.state == "UNKNOWN"
+                assert cursor.cursor_data["reason"] == "LIMITED"
+                assert cursor.cursor_data["errors"] == count
+                assert cursor.next_poll_at == now + timedelta(seconds=seconds)
+                now = cursor.next_poll_at
+            assert draw.call_count == 6
+            clock.now.return_value = now
+            await poller.capture_limited(account, 900)
+            assert cursor.next_poll_at == now + timedelta(seconds=900)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_overdue_monitors_resume_in_batches_without_replaying_missed_rounds(
+    platform: Platform,
+) -> None:
+    """AT-053/055：七个逾期目标只补查一次，按旧到新逐批恢复。"""
+
+    async def exercise() -> None:
+        now = datetime.now(UTC)
+        accounts = [
+            PlatformAccount(id=uuid4(), platform=platform, room_binding_revision=1)
+            for _ in range(7)
+        ]
+        cursors = {
+            account.id: Mock(
+                cursor_data={"revision": 1}, next_poll_at=now - timedelta(seconds=120 - offset)
+            )
+            for offset, account in enumerate(accounts)
+        }
+        rows = Mock()
+        rows.all.return_value = [(a, cursors[a.id]) for a in reversed(accounts)]
+        db = Mock(execute=AsyncMock(return_value=rows), scalar=AsyncMock(return_value=uuid4()))
+        database = Mock()
+        database.session.return_value = AsyncMock()
+        database.session.return_value.__aenter__.return_value = db
+        starts: list[tuple[datetime, PlatformAccount]] = []
+
+        async def probe(account: PlatformAccount) -> None:
+            starts.append((now, account))
+            cursors[account.id].next_poll_at = now + timedelta(seconds=5)
+
+        with patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock:
+            async with asyncio.TaskGroup() as group:
+                poller = LivePoll(database, Mock(), Mock(), platform, background=group)
+                stub_poll(poller, "_poll", side_effect=probe)
+                clock.now.return_value = now
+                await poller.tick()
+                assert not poller.poll_tasks
+                db.scalar.return_value = None
+                for count in (2, 2, 2, 1):
+                    clock.now.return_value = now
+                    wait = await poller.tick()
+                    assert len(poller.poll_tasks) == count
+                    await asyncio.gather(*poller.poll_tasks.values())
+                    assert sum(start == now for start, _ in starts) == count
+                    assert wait == 1
+                    now += timedelta(seconds=wait)
+                clock.now.return_value = now
+                await poller.tick()
+                assert not poller.poll_tasks
+                assert [account for _, account in starts] == accounts
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_due_accounts_poll_independently_with_bounded_concurrency(platform: Any) -> None:
     async def exercise() -> None:
         accounts = [PlatformAccount(id=uuid4(), platform=platform) for _ in range(3)]
