@@ -18,6 +18,7 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    union_all,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH, UUID, array
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -649,17 +650,47 @@ def _recovered_tasks() -> CTE:
         .cte()
         .prefix_with("MATERIALIZED")
     )
-    published = (
-        select(later.id)
-        .where(later.id == matches.c.later_id, _summary(later, chapters=False))
+    # 同一失败可能匹配多个显式补救及后续发布。只有仍缺恢复证据的范围
+    # 才需要读取正式报告。跨工作流的补救不能替代本工作流的核验。
+    direct = (
+        select(matches.c.task_id, matches.c.same_workflow)
+        .where(matches.c.direct.is_(True))
+        .distinct()
+        .cte()
+    )
+    covered = (
+        select(direct.c.task_id)
+        .where(
+            direct.c.task_id == matches.c.task_id,
+            or_(direct.c.same_workflow.is_(True), matches.c.same_workflow.is_not(True)),
+        )
         .correlate(matches)
         .exists()
     )
-    return (
-        select(matches.c.task_id, matches.c.same_workflow)
-        .where(or_(matches.c.direct, published))
+    remaining = (
+        select(matches.c.task_id, matches.c.same_workflow, matches.c.later_id)
+        .where(matches.c.direct.is_not(True), ~covered)
         .cte()
     )
+    # 多个失败可对应同一个发布任务。先去重再校验，避免每个匹配对重读大快照。
+    candidates = select(remaining.c.later_id).distinct().cte().prefix_with("MATERIALIZED")
+    published = (
+        select(candidates.c.later_id)
+        .where(
+            select(later.id)
+            .where(later.id == candidates.c.later_id, _summary(later, chapters=False))
+            .correlate(candidates)
+            .exists()
+        )
+        .cte()
+        .prefix_with("MATERIALIZED")
+    )
+    return union_all(
+        select(direct.c.task_id, direct.c.same_workflow),
+        select(remaining.c.task_id, remaining.c.same_workflow).where(
+            remaining.c.later_id.in_(select(published.c.later_id))
+        ),
+    ).cte()
 
 
 _recovered = _recovered_tasks()
