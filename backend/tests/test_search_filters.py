@@ -82,11 +82,12 @@ def test_creator_search_keeps_account_exists_correlated_to_creator() -> None:
     assert creator_search_filter("") is None
 
 
-def test_task_search_correlates_content_creator_and_live_platform() -> None:
+def test_task_search_matches_content_creator_and_live_platform_by_id_sets() -> None:
     clause = task_search_filter("海风 校对 B站")
     assert clause is not None
     query = postgres(select(Task).where(clause))
-    assert "finintel.contents.id = finintel.tasks.content_id" in query
+    assert query.count("finintel.tasks.content_id IN (SELECT finintel.contents.id FROM") == 3
+    assert "finintel.contents.id = finintel.tasks.content_id" not in query
     assert "finintel.creators.name" in query
     assert "finintel.live_sessions.platform_title" in query
     assert "finintel.tasks.kind = 'live_segment.correct'" in query
