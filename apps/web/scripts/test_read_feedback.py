@@ -310,6 +310,12 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         assert settings.locator("span").evaluate("n=>n.scrollWidth<=n.clientWidth"), (
             "系统设置标题不应出现省略号"
         )
+        settings.click(button="right")
+        page.get_by_role("menuitem", name="固定标签", exact=True).click()
+        expect(settings).to_have_attribute("data-pinned", "true")
+        assert settings.locator("span").evaluate("n=>n.scrollWidth<=n.clientWidth"), (
+            "固定图标不应挤掉系统设置标题"
+        )
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not errors, errors
     context.close()

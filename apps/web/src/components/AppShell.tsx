@@ -705,6 +705,9 @@ function AppTabs({ onSearch }: { onSearch: () => void }) {
                 data-sort-tab={tab.path}
                 className={cn(
                   "group relative flex min-w-28 max-w-52 items-center border-r border-border px-3 text-xs transition-[background-color,color] duration-150 ease-out",
+                  !home && "md:min-w-32",
+                  !home && (pinned || dirty) && "md:min-w-36",
+                  !home && pinned && dirty && "md:min-w-40",
                   wide && "max-w-72",
                   active ? "max-md:max-w-none max-md:flex-1 max-md:min-w-0" : "max-md:hidden",
                   active ? "bg-canvas text-ink" : "text-secondary",
