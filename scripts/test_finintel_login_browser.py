@@ -8,11 +8,12 @@ import sys
 import warnings
 from collections import Counter
 from collections.abc import Callable
-from datetime import datetime
-from urllib.parse import urlsplit
+from datetime import date, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import Page, Route, sync_playwright
 from playwright.sync_api import TimeoutError as BrowserTimeout
 
@@ -34,12 +35,84 @@ def mark(label: str, value: bool | int) -> None:
     print(f"{label}={value}", flush=True)
 
 
+ZONE = ZoneInfo("Asia/Shanghai")
+
+
+def day_bounds(query: str, day: date) -> bool:
+    values = parse_qs(query, keep_blank_values=True)
+    for key, expected in (("from", day), ("to", day + timedelta(days=1))):
+        if len(values.get(key, [])) != 1:
+            return False
+        try:
+            stamp = datetime.fromisoformat(values[key][0])
+        except ValueError:
+            return False
+        if stamp.tzinfo is None or stamp.astimezone(ZONE) != datetime.combine(
+            expected, datetime.min.time(), ZONE
+        ):
+            return False
+    return True
+
+
+def report_check(registered: bool, visible: bool) -> bool:
+    # stage_health 不承诺返回仅面向合成样本的 live.partial_report。
+    # 一旦接口声明相应阶段，页面必须能看到该阶段。
+    mark("report_optional", not registered)
+    mark("report_not_triggered", not registered and not visible)
+    return not registered or visible
+
+
+def endpoint(path: str) -> str:
+    if path.startswith(API + "live-sessions"):
+        if path.endswith("/playback"):
+            return "playback_index"
+        if "/archive-hls/" in path:
+            return "archive_playlist"
+        return "live_list" if path == API + "live-sessions" else "live_detail"
+    if path.startswith(API + "contents/"):
+        return (
+            path.rsplit("/", 1)[1].replace("-", "_")
+            if path.endswith(("/timeline", "/live-summary", "/transcript"))
+            else "content"
+        )
+    for group in ("tasks", "creators", "session", "external-services"):
+        if path.startswith(API + group):
+            return group.replace("-", "_")
+    return "asset" if path.startswith("/assets/") else "other"
+
+
+def failure_kind(exc: Exception) -> str:
+    if isinstance(exc, BrowserTimeout):
+        return "timeout"
+    if isinstance(exc, (ValueError, KeyError, TypeError)):
+        return "shape"
+    # 只映射固定枚举。Playwright 异常可带请求头、查询或响应内容。
+    for marker, reason in (
+        ("ERR_ABORTED", "aborted"),
+        ("Target page, context or browser has been closed", "closed"),
+        ("ECONNRESET", "reset"),
+        ("ECONNREFUSED", "refused"),
+        ("socket hang up", "hangup"),
+        ("Timeout ", "timeout"),
+        ("Request context disposed", "disposed"),
+        ("already handled", "handled"),
+        ("No resource with given identifier", "gone"),
+    ):
+        if marker in str(exc):
+            return reason
+    return "playwright" if isinstance(exc, BrowserError) else "unknown"
+
+
 class Guard:
     def __init__(self) -> None:
         self.errors: Counter[str] = Counter()
         self.allow_login = False
         self.logged = False
         self.session = False
+        self.day = datetime.now(ZONE).date()
+        self.scoped = False
+        self.in_range = False
+        self.scoped_ids: set[str] = set()
         self.target = ""
         self.today_ids: set[str] = set()
         self.denied: Counter[str] = Counter()
@@ -77,7 +150,10 @@ class Guard:
             )
         ):
             # 头像可能经采集器外呼。媒体、长连接及未识别路由也不放行。
-            if path.endswith("/avatar"):
+            if path == API + "auth-sessions/verification":
+                # 该接口走采集器，验收不接管或探查平台授权。
+                kind = "auth_verification"
+            elif path.endswith("/avatar"):
                 kind = "avatar"
             elif path == API + "stream":
                 kind = "stream"
@@ -134,19 +210,22 @@ class Guard:
         elif not path.startswith(API) and not (
             path.startswith("/assets/")
             or path in ("/", "/live", "/creators", "/tasks")
-            or re.fullmatch(r"/live/[a-f0-9-]{36}", path)
+            or re.fullmatch(r"/(?:live|tasks)/[a-f0-9-]{36}", path)
         ):
             self.denied["static_or_page"] += 1
             route.abort()
             return
+        phase = "fetch"
         try:
             response = route.fetch(max_redirects=0, timeout=8000)
+            phase = "inspect"
             if 300 <= response.status < 400:
                 self.errors["redirects_blocked"] += 1
                 route.abort()
                 return
             if response.status >= 400:
                 self.errors["http_errors"] += 1
+                self.errors[f"failed_{endpoint(path)}_http_{response.status}"] += 1
             elif path == API + "session" or path == LOGIN:
                 data = response.json()
                 self.session = data.get("password_required") is True and bool(
@@ -154,10 +233,19 @@ class Guard:
                 )
                 self.logged = data.get("authenticated") is True
             elif path == API + "live-sessions":
-                for row in response.json()["items"]:
+                rows = response.json()["items"]
+                scoped = day_bounds(url.query, self.day)
+                if scoped:
+                    self.scoped = True
+                    self.scoped_ids = {str(UUID(item["id"])) for item in rows}
+                    self.in_range = all(
+                        datetime.fromisoformat(item["detected_at"]).astimezone(ZONE).date()
+                        == self.day
+                        for item in rows
+                    )
+                for row in rows:
                     moment = datetime.fromisoformat(row["detected_at"])
-                    zone = ZoneInfo("Asia/Shanghai")
-                    if moment.astimezone(zone).date() == datetime.now(zone).date():
+                    if moment.astimezone(ZONE).date() == self.day:
                         self.today_ids.add(str(UUID(row["id"])))
                     if (
                         row["platform"] == "bilibili"
@@ -165,8 +253,8 @@ class Guard:
                         and "申明辉" in (row["creator_name"], row.get("platform_nickname"))
                         and row["id"] in self.today_ids
                         and row.get("ended_at")
-                        and datetime.fromisoformat(row["ended_at"]).astimezone(zone).date()
-                        == datetime.now(zone).date()
+                        and datetime.fromisoformat(row["ended_at"]).astimezone(ZONE).date()
+                        == self.day
                     ):
                         self.target = self.target or str(UUID(row["id"]))
             elif self.target and path == API + "live-sessions/" + self.target:
@@ -176,6 +264,11 @@ class Guard:
                     and detail["platform"] == "bilibili"
                     and detail["session_state"] == "CLOSED"
                     and self.target in self.today_ids
+                    and "申明辉" in (detail.get("creator_name"), detail.get("platform_nickname"))
+                    and datetime.fromisoformat(detail["detected_at"]).astimezone(ZONE).date()
+                    == self.day
+                    and datetime.fromisoformat(detail["ended_at"]).astimezone(ZONE).date()
+                    == self.day
                 )
                 self.report_stage = any(
                     item.get("kind") in {"live.partial_report", "live.partial_report.index"}
@@ -185,29 +278,15 @@ class Guard:
                 mark("report_stage_registered", self.report_stage)
             if response.status == 200:
                 self.loaded[path] += 1
+            phase = "fulfill"
             route.fulfill(response=response)
         except Exception as exc:
             self.errors["request_errors"] += 1
-            kind = (
-                "timeout"
-                if isinstance(exc, BrowserTimeout)
-                else "shape"
-                if isinstance(exc, (ValueError, KeyError, TypeError))
-                else "transport"
-            )
-            source = (
-                "assets"
-                if path.startswith("/assets/")
-                else "contents"
-                if path.startswith(API + "contents/")
-                else "live"
-                if path.startswith(API + "live-sessions")
-                else "services"
-                if path.startswith(API + "external-services")
-                else "other"
-            )
-            self.errors["failed_" + source + "_" + kind] += 1
-            route.abort()
+            self.errors[f"failed_{endpoint(path)}_{phase}_{failure_kind(exc)}"] += 1
+            try:
+                route.abort()
+            except BrowserError:
+                self.errors["failed_abort"] += 1
 
 
 def measure(page: Page, name: str) -> bool:
@@ -233,7 +312,14 @@ def measure(page: Page, name: str) -> bool:
         mark(
             name + "_dialog_alerts_only", page.locator("[role=dialog] [role=alert]:visible").count()
         )
-    return overflow == 0 and not alerts
+    workspace = page.locator("#app-workspace")
+    inner = (
+        workspace.evaluate("el=>Math.max(0,el.scrollWidth-el.clientWidth)")
+        if workspace.count()
+        else 0
+    )
+    mark(name + "_workspace_overflow", inner)
+    return overflow == 0 and inner <= 1 and not alerts
 
 
 def visit(page: Page, guard: Guard, name: str, path: str, label: str, api: str) -> bool:
@@ -255,13 +341,23 @@ def visit(page: Page, guard: Guard, name: str, path: str, label: str, api: str) 
     layout = measure(page, name)
     if name == "today":
         scoped = page.locator('[aria-label="总览直播记录"]:visible').count() > 0
-        # 旧版页面可能只显示全部场次。用实际列表链接和北京时间发现日期交叉核对。
+        bounds = page.locator('[aria-label="来自总览的直播范围"]:visible').filter(
+            has_text=guard.day.isoformat()
+        )
         displayed = sum(
-            page.locator(f'a[href^="/live/{sid}"]:visible').count() > 0 for sid in guard.today_ids
+            page.locator(f'a[href^="/live/{sid}"]:visible').count() > 0 for sid in guard.scoped_ids
         )
         mark("today_scoped", scoped)
+        mark("today_query_scoped", guard.scoped)
+        mark("today_in_range", guard.in_range)
         mark("today_rows", displayed)
-        ready &= displayed > 0 or (scoped and not guard.today_ids)
+        ready &= (
+            scoped
+            and bounds.count() == 1
+            and guard.scoped
+            and guard.in_range
+            and (displayed > 0 or not guard.scoped_ids)
+        )
     return layout and ready
 
 
@@ -279,7 +375,9 @@ def step(name: str, check: Callable[[], bool]) -> bool:
 
 
 def inspect_pages(page: Page, guard: Guard) -> bool:
-    today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+    today = guard.day.isoformat()
+    guard.scoped = guard.in_range = False
+    guard.scoped_ids.clear()
     daily = f"/live?from=overview&start={today}&end={today}"
     guard.today_ids.clear()
     guard.target = ""
@@ -325,7 +423,7 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
             for key, pattern in fields.items():
                 seen = dialog.get_by_text(re.compile(pattern)).first.is_visible()
                 mark(key + "_visible", seen)
-                good &= seen
+                good &= report_check(guard.report_stage, seen) if key == "report" else seen
             return good
         finally:
             if page.get_by_role("dialog").count():
