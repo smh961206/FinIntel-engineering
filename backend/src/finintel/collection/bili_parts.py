@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from finintel.ai.resources import canonical_sha256
 
@@ -75,20 +75,56 @@ class BiliManifest(_Value):
         return canonical_sha256({"schema": "bili-parts.v1", **self.model_dump(mode="json")})
 
 
-@dataclass(frozen=True, slots=True)
-class PartHistory:
+class PartHistory(_Value):
     """每个曾见 cid 留一条对照记录，跨缺席和弱线索保留上次可比的媒体输入。"""
 
-    cid: str
+    cid: str = Field(pattern=r"^[1-9][0-9]*$")
     reference: BiliPart | None = None
-    verification_pending: bool = False
+    pending: BiliPart | None = None
+
+    @property
+    def verification_pending(self) -> bool:
+        return self.pending is not None
+
+    @property
+    def comparable_sha256(self) -> str | None:
+        if self.reference and self.reference.media_sha256:
+            return self.reference.media_sha256
+        return self.pending.media_sha256 if self.pending else None
+
+    @model_validator(mode="after")
+    def check_reference(self) -> Self:
+        if self.pending and not self.reference:
+            raise ValueError("待核对的分 P 缺少原始对照")
+        for part in (self.reference, self.pending):
+            if part and (part.cid != self.cid or part.availability != "AVAILABLE"):
+                raise ValueError("分 P 媒体对照与历史身份不符")
+        return self
 
 
-@dataclass(frozen=True, slots=True)
-class BiliPartState:
+class BiliPartState(_Value):
     manifest: BiliManifest
-    last_success_at: datetime
+    last_success_at: AwareDatetime
     history: tuple[PartHistory, ...]
+
+    @model_validator(mode="after")
+    def check_history(self) -> Self:
+        known = {item.cid: item for item in self.history}
+        if len(known) != len(self.history):
+            raise ValueError("分 P 历史身份重复")
+        for part in self.manifest.parts:
+            item = known.get(part.cid)
+            if item is None:
+                raise ValueError("分 P 历史缺少当前清单的对照")
+            if part.availability != "AVAILABLE":
+                continue
+            if (
+                not item.reference
+                or (not item.pending and item.reference.media_identity != part.media_identity)
+                or (part.media_sha256 and item.comparable_sha256 != part.media_sha256)
+            ):
+                raise ValueError("分 P 媒体对照与当前清单不符")
+        return self
 
 
 type ChangeKind = Literal[
@@ -125,15 +161,21 @@ def _compare_media(
         return history, None, False
     reference = history.reference
     if reference is None:
-        return PartHistory(part.cid, part), None, True
-    if reference.media_sha256 and part.media_sha256:
-        changed = reference.media_sha256 != part.media_sha256
-        return PartHistory(part.cid, part), "MEDIA_CHANGED" if changed else None, changed
+        return PartHistory(cid=part.cid, reference=part), None, True
+    # 首次取得指纹无法证明旧输入已变，但下一次可靠指纹可以与这一次比较。
+    prior_hash = history.comparable_sha256
+    if prior_hash and part.media_sha256:
+        if prior_hash != part.media_sha256:
+            return PartHistory(cid=part.cid, reference=part), "MEDIA_CHANGED", True
+        if reference.media_sha256:
+            return PartHistory(cid=part.cid, reference=part), None, False
+        return history, None, False
     if restored or reference.media_identity != part.media_identity:
         kind: ChangeKind | None = (
             None if history.verification_pending else "UNVERIFIED_MEDIA_CHANGE"
         )
-        return PartHistory(part.cid, reference, True), kind, False
+        pending = part if part.media_sha256 else history.pending or part
+        return PartHistory(cid=part.cid, reference=reference, pending=pending), kind, False
     return history, None, False
 
 
@@ -149,6 +191,8 @@ def observe_bili_parts(
     调用前由采集方确认本次同步范围。异常不产生新状态，调用方保留原检查点。
     """
     detail = BiliManifest.model_validate(detail)
+    if previous:
+        previous = BiliPartState.model_validate(previous)
     if target != detail.video or (previous and previous.manifest.video != target):
         raise ValueError("投稿或作者与复查目标不符")
     if observed_at.utcoffset() is None:
@@ -158,7 +202,7 @@ def observe_bili_parts(
         if observed_at < previous.last_success_at:
             raise ValueError("分 P 观测已过期")
         if previous.manifest.manifest_hash == detail.manifest_hash:
-            same = BiliPartState(previous.manifest, observed_at, previous.history)
+            same = previous.model_copy(update={"last_success_at": observed_at})
             return BiliPartDiff(same, (), ())
         if observed_at == previous.last_success_at:
             raise ValueError("同一观测时间的分 P 清单冲突")
@@ -185,7 +229,7 @@ def observe_bili_parts(
             elif known:
                 kinds.append("RESTORED")
         history[cid], media_change, candidate = _compare_media(
-            known or PartHistory(cid), part, restored="RESTORED" in kinds
+            known or PartHistory(cid=cid), part, restored="RESTORED" in kinds
         )
         if media_change:
             kinds.append(media_change)
@@ -198,5 +242,7 @@ def observe_bili_parts(
 
     # 清单缺席只改变当前可用性，历史引用仍可用同一 BV、cid 找回。
     changes.extend(PartChange(cid, ("UNAVAILABLE",)) for cid in remaining)
-    state = BiliPartState(detail, observed_at, tuple(history.values()))
+    state = BiliPartState(
+        manifest=detail, last_success_at=observed_at, history=tuple(history.values())
+    )
     return BiliPartDiff(state, tuple(changes), tuple(candidates))

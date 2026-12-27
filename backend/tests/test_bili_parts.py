@@ -1,6 +1,7 @@
 """M2-01 仅用归一化的合成详情检验 AT-046、AT-047 的差异规则。"""
 
 from datetime import UTC, datetime, timedelta
+from itertools import permutations
 from typing import Literal
 
 import pytest
@@ -78,7 +79,7 @@ def test_equivalent_detail_only_updates_freshness_and_exact_replay_is_idle() -> 
     first = _observe(_part("1", title="  "), _part("2", 2, title=" 开场 ")).state
     repeat = _observe(_part("1"), _part("2", 2, title="开场"), previous=first)
     assert repeat.state.last_success_at > first.last_success_at
-    assert repeat.state.manifest is first.manifest
+    assert repeat.state.manifest == first.manifest
     assert repeat.state.history == first.history
     assert repeat.changes == ()
     assert repeat.media_candidates == ()
@@ -109,10 +110,50 @@ def test_cid_replacement_at_same_position_and_return_after_multiple_absences() -
     assert swapped.media_candidates == ("3",)
     later = _observe(_part("1", title="修改"), _part("3", 2), previous=swapped.state)
     assert later.changes == (PartChange("1", ("TITLE_CHANGED",)),)
-    restored = _observe(_part("1"), _part("3", 2), _part("2", 3), previous=later.state)
+    resumed = BiliPartState.model_validate_json(later.state.model_dump_json())
+    restored = _observe(_part("1"), _part("3", 2), _part("2", 3), previous=resumed)
     assert restored.changes[-1] == PartChange("2", ("RESTORED",))
     assert restored.media_candidates == ()
     assert len(restored.state.history) == 3
+
+
+def test_inconsistent_history_cannot_turn_a_title_change_into_an_addition() -> None:
+    prior = _observe(_part("1"), _part("2", 2)).state
+    one, two = prior.history
+    for damaged in (
+        (one,),
+        (one, one, two),
+        (one, two.model_copy(update={"reference": None})),
+        (one, two.model_copy(update={"reference": one.reference})),
+        (one, two.model_copy(update={"reference": _part("2", 2, media=REPLACEMENT)})),
+    ):
+        previous = prior.model_copy(update={"history": damaged})
+        with pytest.raises(ValidationError, match="分 P"):
+            _observe(_part("1"), _part("2", 2, title="新标题"), previous=previous)
+
+
+def test_every_pair_of_nonempty_orders_of_three_cids_and_return() -> None:
+    orders = [
+        tuple(_part(cid, i) for i, cid in enumerate(order, start=1))
+        for count in (1, 2, 3)
+        for order in permutations(("1", "2", "3"), count)
+    ]
+    for original in orders:
+        first = _observe(*original).state
+        known = {part.cid for part in original}
+        for updated in orders:
+            diff = _observe(*updated, previous=first)
+            now = {part.cid for part in updated}
+            assert diff.media_candidates == tuple(p.cid for p in updated if p.cid not in known)
+            assert {c.cid for c in diff.changes if "UNAVAILABLE" in c.kinds} == known - now
+            assert len(diff.state.history) == len(known | now)
+            repeated = _observe(*updated, previous=diff.state)
+            assert repeated.changes == ()
+            assert repeated.media_candidates == ()
+            returned = _observe(*original, previous=repeated.state)
+            assert returned.media_candidates == ()
+            assert {c.cid for c in returned.changes if "RESTORED" in c.kinds} == known - now
+            assert returned.state.manifest == first.manifest
 
 
 def test_return_with_verified_replacement_only_affects_that_cid() -> None:
@@ -141,6 +182,44 @@ def test_weak_hints_keep_last_verified_media_until_rechecked() -> None:
     changed = _observe(_part("1", media=REPLACEMENT), previous=again.state)
     assert changed.changes == (PartChange("1", ("MEDIA_CHANGED",)),)
     assert changed.media_candidates == ("1",)
+
+
+def test_first_fingerprint_is_inconclusive_but_two_different_verified_inputs_are_not() -> None:
+    unverified = _observe(_part("1", media=None)).state
+    first_proof = _observe(_part("1"), previous=unverified)
+    assert first_proof.media_candidates == ()
+    assert first_proof.state.history[0].verification_pending
+    same = _observe(_part("1", title="简介"), previous=first_proof.state)
+    assert same.media_candidates == ()
+    assert same.state.history[0].verification_pending
+    weak = _observe(_part("1", media=None, size=32), previous=same.state)
+    replaced = _observe(_part("1", media=REPLACEMENT), previous=weak.state)
+    assert replaced.changes == (PartChange("1", ("MEDIA_CHANGED",)),)
+    assert replaced.media_candidates == ("1",)
+    assert not replaced.state.history[0].verification_pending
+
+
+def test_return_without_proof_stays_pending_even_if_the_old_hints_match() -> None:
+    part = _part("2", 2, media=None, size=123)
+    first = _observe(_part("1"), part).state
+    missing = _observe(_part("1"), previous=first).state
+    restored = _observe(_part("1"), part, previous=missing)
+    assert restored.changes == (PartChange("2", ("RESTORED", "UNVERIFIED_MEDIA_CHANGE")),)
+    assert restored.media_candidates == ()
+    assert restored.state.history[1].verification_pending
+    repeat = _observe(_part("1"), part, previous=restored.state)
+    assert repeat.changes == ()
+    assert repeat.state.history == restored.state.history
+
+
+def test_media_replaced_while_unavailable_only_becomes_actionable_when_available() -> None:
+    old = _observe(_part("1"), _part("2", 2)).state
+    blocked = _part("2", 2, media=REPLACEMENT, availability="UNAVAILABLE")
+    lost = _observe(_part("1"), blocked, previous=old)
+    assert lost.media_candidates == ()
+    changed = _observe(_part("1"), _part("2", 2, media=REPLACEMENT), previous=lost.state)
+    assert changed.changes == (PartChange("2", ("RESTORED", "MEDIA_CHANGED")),)
+    assert changed.media_candidates == ("2",)
 
 
 @pytest.mark.parametrize("availability", ["UNKNOWN", "UNAVAILABLE"])
