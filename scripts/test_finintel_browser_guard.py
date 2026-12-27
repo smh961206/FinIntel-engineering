@@ -971,3 +971,72 @@ def test_alert_classification_still_fails(
     out = capsys.readouterr().out
     assert "detail_alert_" + tag + "=1" in out
     assert message not in out
+
+
+@pytest.mark.parametrize(
+    ("cached", "status", "ok"),
+    [(True, None, True), (False, 200, True), (False, 503, False), (False, None, False)],
+)
+def test_summary_waits_for_same_session_without_click_retry(
+    cached: bool, status: int | None, ok: bool
+) -> None:
+    guard = Guard()
+    page, cta = MagicMock(), MagicMock()
+    guard.active_reads = 1
+    guard.releases[SOURCE if cached else OLD] = ("summary", PUBLISHED)
+    request = page.expect_request.return_value.__enter__.return_value.value
+    request.response.return_value = MagicMock(status=status) if status else None
+
+    def tick(_: int) -> None:
+        guard.active_reads = 0
+
+    def click() -> None:
+        assert guard.active_reads == 0
+        guard.active_reads = 1
+        if not cached:
+            matches = page.expect_request.call_args.args[0]
+            assert not matches(fake(ORIGIN + API + "live-sessions/" + OLD).request)
+            assert matches(fake(ORIGIN + API + "live-sessions/" + SOURCE).request)
+
+    page.wait_for_timeout.side_effect = tick
+    cta.click.side_effect = click
+    assert browser.follow_summary(page, guard, SOURCE, cta) is ok
+    cta.click.assert_called_once()
+    assert request.response.call_count == int(not cached)
+    if ok:
+        assert guard.active_reads == 0
+
+
+@pytest.mark.parametrize(("load", "delay"), [(2, 3000), (7, 12000)])
+def test_idle_document_is_one_shot_and_not_an_api(
+    monkeypatch: pytest.MonkeyPatch, load: int, delay: int
+) -> None:
+    monkeypatch.setattr(os, "getloadavg", lambda: (load, 0, 0))
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    page = MagicMock()
+    guard = Guard(browser.AUTHORIZED_SAMPLE, preload=True)
+    page.url = ORIGIN + "/__finintel_smoke_idle__"
+    assert browser.separate_sample(page, guard)
+    page.goto.assert_called_once_with(page.url, wait_until="domcontentloaded")
+    assert page.route.call_args.kwargs == {"times": 1}
+    url, handler = page.route.call_args.args
+    assert url == page.url
+    assert [c.args[0] for c in page.wait_for_timeout.call_args_list if c.args[0] > 75] == [delay]
+    for target in (url, ORIGIN + API + "live-sessions", "https://example.invalid/"):
+        route = fake(target)
+        route.request.frame = page.main_frame
+        route.request.is_navigation_request.return_value = True
+        handler(route)
+        route.fetch.assert_not_called()
+        assert route.fulfill.called is (url == target)
+        assert route.abort.called is (url != target)
+
+
+def test_unsettled_request_stops_before_navigation(monkeypatch: pytest.MonkeyPatch) -> None:
+    guard = Guard()
+    page, cta = MagicMock(), MagicMock()
+    monkeypatch.setattr(browser, "drain_reads", lambda *_: False)
+    assert not browser.follow_summary(page, guard, SOURCE, cta)
+    assert not browser.separate_sample(page, guard)
+    cta.click.assert_not_called()
+    page.goto.assert_not_called()
