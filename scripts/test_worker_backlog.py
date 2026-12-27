@@ -489,3 +489,82 @@ def test_missing_task_preserves_unverified_fee_warning_after_same_size_replaceme
     assert result["new"]["missing_with_unverified_fees"] == 0
     # 不能把失踪前的费用数量当成新的观测值。
     assert sum(result["old"]["reservations"].values()) == 0
+
+
+@pytest.mark.parametrize("offset_us", [0, -1])
+def test_success_with_nonadvancing_snapshot_clock_is_indeterminate(
+    docker: Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path, offset_us: int
+) -> None:
+    path = tmp_path / "before"
+    prior = task(1, "RUNNING")
+    when = T + offset_us
+    done = replace(prior, state="SUCCESS", updated_us=when)
+    docker.side_effect = [raw(snap(prior)), raw(replace(snap(done), at_us=when))]
+    run(capsys, "snapshot", "--output", str(path), code=0)
+    result = run(capsys, "verify", "--baseline", str(path), code=3)
+    assert result["status"] == "indeterminate"
+    assert result["alerts"] == ["inconsistent_clock"]
+
+
+def test_empty_batch_with_simultaneous_arrivals_tracks_each_stage_and_unknown_fees(
+    docker: Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    path = tmp_path / "before"
+    transcribed = task(1, "SUCCESS", 0)
+    writing = task(2, "RUNNING", 0, stage=SUMMARY, submitted=1)
+    uncertain = replace(writing, state="SUCCESS", updated_us=T + 2 * M, submitted=0, unknown=1)
+    docker.side_effect = [
+        raw(snap()),
+        raw(snap(transcribed, writing, minute=1)),
+        raw(snap(transcribed, uncertain, minute=2)),
+    ]
+    run(capsys, "snapshot", "--output", str(path), code=0)
+    verify = ["verify", "--baseline", str(path)]
+    waiting = run(capsys, *verify, code=2)
+    assert "t.created_at >= " in docker.call_args.kwargs["query"]
+    assert waiting["old"]["total"] == 0
+    assert waiting["new"]["total"] == 2
+    assert waiting["stages"][ASR]["completed"] == 1
+    assert waiting["stages"][SUMMARY]["new"]["unfinished"] == 1
+    unresolved = run(capsys, *verify, code=3)
+    assert unresolved["new"]["success"] == 2
+    assert unresolved["stages"][SUMMARY]["new"]["reconciliation_required"] == 1
+    assert "reconciliation_required" in unresolved["alerts"]
+
+
+def test_new_and_resumed_work_progress_together_across_stages() -> None:
+    asr = task(1, "RUNNING", dispatch_generation=1)
+    summary = task(2, stage=SUMMARY)
+    base = snap(asr, summary)
+    resumed = replace(asr, dispatch_generation=2, updated_us=T + M)
+    written = replace(summary, state="SUCCESS", updated_us=T + M)
+    incoming = [task(3, "SUCCESS", 1), task(4, "SUCCESS", 1, stage=SUMMARY), task(5, "RUNNING", 2)]
+    midway = wb.report(snap(resumed, written, *incoming, minute=2), base)
+    assert midway["exit_code"] == 2
+    assert midway["stages"][ASR]["redispatched_old"] == 1
+    assert midway["stages"][ASR]["completed"] == 1
+    assert midway["stages"][SUMMARY]["completed"] == 2
+    done = replace(resumed, state="SUCCESS", updated_us=T + 3 * M)
+    result = wb.report(snap(*incoming, written, done, minute=4), base)
+    assert result["exit_code"] == 0
+    assert result["old"]["success"] == 2
+    assert result["new"]["unfinished"] == 1
+    assert result["new"]["success"] == 2
+    for stage, arrivals, growth in [(ASR, 0.5, 0), (SUMMARY, 0.25, -0.25)]:
+        stats = result["stages"][stage]
+        assert stats["throughput_per_min"] == 0.5
+        assert stats["arrivals_per_min"] == arrivals
+        assert stats["growth_per_min"] == growth
+
+
+def test_matching_totals_cannot_hide_every_original_id_missing_from_observation() -> None:
+    # 总表增量与新建数一致，但观测结果漏掉了全部旧 ID，两个阶段的行数均不变。
+    base = snap(task(1), task(2, stage=SUMMARY), total=12)
+    after = snap(task(3, "SUCCESS", 0), task(4, "SUCCESS", 0, stage=SUMMARY), minute=1, total=14)
+    result = wb.report(after, base)
+    assert result["exit_code"] == 3
+    assert result["alerts"] == ["missing_tasks"]
+    assert result["old"]["missing"] == result["new"]["success"] == 2
+    for stage in (ASR, SUMMARY):
+        assert result["stages"][stage]["old"]["missing"] == 1
+        assert result["stages"][stage]["old"]["success"] == 0
