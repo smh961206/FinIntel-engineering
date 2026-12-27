@@ -115,3 +115,18 @@ backend/.venv/bin/python -B scripts/check_live_samples.py --since 2026-12-27T10:
 复核方法为只读事务，角色 `finintel_app`，锁等待 300 ms，语句限时 3 秒。按完整发现时刻和运行序号 1 关联分片。每轨按 `sequence_no` 排序，以 `lag(end_ms)` 与当前 `start_ms` 对照。封存后以区间 `[3363598, 3365317)` 定位两轨相邻分片和重叠的 `recording_gaps`，核对起止、原因、精度与可播放边界。若没有重叠记录，需结合实际解码与时间映射核实，不能根据两次观察直接补写。
 
 [采样脚本](../../../scripts/check_live_samples.py)增加最近成功打开时间和 FLV 最近重连估算，HLS、未确认重连及无效时间不套用该估算。执行 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q --tb=short scripts/test_live_samples.py scripts/test_check_closed_flv.py scripts/test_inspect_flv_timeline.py scripts/test_live_recovery_check.py backend/tests/test_flv_timeline.py`，126 项通过，含 30 项[样本测试](../../../scripts/test_live_samples.py)。两份脚本 Ruff、严格 mypy 和本机只读样本查询均退出 0。无需迁移，可单独撤回这次采样变更。
+
+### 12:07 复查与 AT-003 验收修正
+
+北京时间 12:03:24、12:07:20，沿用上文只读条件复查 10:54 场。重连后首份媒体于 11:50:30.595501 到达。检测到中断至恢复耗时 1,506 ms，前后媒体收件间隔 1,507 ms。已登记音频分别为 727、771 片，序号 594 与 595 之间的 1,719 ms 空档仍在。首轮持续录制，未取得正式双轨核验结果。11:58 和 12:07 门禁均退出 2，李大霄抖音直播会话、监控、录制运行及租约受保护，无豁免。11:58 复查在用挂载仍为 Web `0b8e2853`、Collector `0d3f108d`。
+
+| `bc2028db` 核验位置 | 新增证据与判断边界 |
+|---|---|
+| [只读验收摘要](../../../backend/src/finintel/recording/acceptance.py) | `run_evidence` 分运行列出重连次数、最近 FLV 接续估算、收件间隔、恢复耗时与核验状态，未知保留 null。`reconnections` 仍描述跨运行接续。两种证据不能互代 |
+| [回放索引](../../../backend/src/finintel/recording/playback.py) | 外层 `items` 与片内 `media_gaps` 分别受 8,192 项上限约束。修复同表混查时截断合法记录、片内项超限和直播补区间后超限。片内缺口必须是完整、非负且递增的 PTS 区间。冲突返回既有 409，禁止把墙钟估算解释成逐包证据 |
+| [录制诊断口径](../../../backend/src/finintel/recording/quality.py) | 报告保留外层 `gaps` 和索引覆盖率，单列 `media_gaps`、`media_gap_pending`。索引覆盖率 100% 仍可能有片内双轨缺口。通过封存与解码核对、前后索引一致且单轮正常结束、证据充分时，`video_without_gaps_ms` 从登记片长扣除已核验片内缺口的并集。片间空档、重连估算不重复相减 |
+
+- [模拟回放查询](../../../backend/tests/test_playback_evidence.py)在修复前复现 11 项失败。缩小上限测试两组各达上限、额外一条及直播窗口补间。另以[合成回放](../../../backend/tests/test_recording_acceptance.py)验证片内及跨片缺口、核验待定、未知、同轮重连和核验期间索引变化。合成的 1,719 ms 双轨缺口只用于检验报告，不能推定本场的音视频都缺失这么长。
+- 导出 `bc2028db`，在 backend 执行 `PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q --tb=short tests/test_{recording_acceptance,playback_evidence,archive_hls,archive_check,recording_read}.py tests/test_media_discontinuity.py::test_only_dual_track_uncovered_interval_is_reported`，158 项通过，退出 0。Starlette 提示测试客户端依赖弃用。四份变更文件的 Ruff 格式、检查和严格 mypy 均退出 0。未修改双轨检测的 250 ms 门槛。跨越很短片间空档时，裁剪后的两侧可能都低于门槛，仍须保留原始包边界复核。
+- 核对[历史观察](acceptance.md)和[持久化切换](../M0-03/persistent-deployment.md)，本机 `docker ps -a --filter name=finintel-m102-observe` 未找到在用或已退出的观察容器。发布目录 `persistence-jVum5h` 的两份旧采样分别为 96 和 97 条，前者完全包含在后者中。最长 5,766 秒，无法证明切换后的独立 72 小时窗口完成。未启动观察容器。
+- [11:08 中断场](douyin-live-20261227-1108.md)仍按关场检查顺序执行。保护解除后复核原件、CSV 和 7+1 个 MKV，独立校验分轨包时间与解码。10:54 场等待封存和延后归档结束，再对照双轨扫描结果、运行证据、缺口登记和回放。未读真实媒体、补登记或重发下游请求。本轮无迁移，未切换服务。只读命令可独立回退，后续 API 与 Web 切换须核对兼容性及各自回退包，保留并行变更。
