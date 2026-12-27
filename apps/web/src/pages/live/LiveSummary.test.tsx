@@ -141,6 +141,68 @@ it("极短场只有范围说明时最多展示一次，保留原稿入口", () =
   expect(screen.getByRole("button", { name: "查看原稿" })).toBeVisible();
 });
 
+it("长稿先读结论和例证，折叠时完整复制，循环检索仅展开当前命中区域", async () => {
+  const user = userEvent.setup();
+  const sections = [
+    "结论｜判断依据",
+    "结论｜适用情形",
+    "结论｜其他限制",
+    "专题｜案例甲",
+    "专题｜案例乙",
+    "专题｜案例丙",
+    "要点｜补充",
+    "回应｜现场提问",
+    "详述｜资金观察｜开盘",
+    "详述｜资金观察｜尾盘",
+  ].map((heading, i) => ({ heading, text: `证据${i}。`, anchor_ids: [String(i)] }));
+  render(<LiveSummary summary={{ ...report, sections }} />);
+  expect(screen.getByText("判断依据：")).toBeVisible();
+  expect(screen.getByRole("heading", { name: /01.*案例甲/ })).toBeVisible();
+  const extra = screen.getByText("证据2。").closest("details");
+  const examples = screen.getByText("证据5。").closest("details");
+  const detail = screen.getByText("证据9。").closest("details");
+  expect(extra?.open).toBe(false);
+  expect(examples?.open).toBe(false);
+  expect(detail?.open).toBe(false);
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const copied = await navigator.clipboard.readText();
+  expect(copied.match(/证据\d。/gu)).toEqual(sections.map((row) => row.text));
+  expect(copied).not.toMatch(/查看完整详述|收起|查看其余/);
+  const search = screen.getByRole("searchbox");
+  await user.type(search, "证据");
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(detail?.open).toBe(true);
+  expect(examples?.open).toBe(false);
+  expect(extra?.open).toBe(false);
+  expect(detail?.querySelector("mark[data-current]")).toHaveTextContent("证据");
+  await user.keyboard("{Escape}");
+  expect(screen.getByText("证据9。")).toBeVisible();
+  await user.clear(search);
+  await user.type(search, "案例丙");
+  expect(examples?.open).toBe(true);
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("heading", { name: /03.*案例丙/ })).toBeVisible();
+  const toggle = extra?.querySelector("summary");
+  if (!toggle) throw new Error("缺少更多结论的展开入口");
+  await user.click(toggle);
+  expect(extra?.open).toBe(true);
+  await user.click(toggle);
+  expect(extra?.open).toBe(false);
+});
+
+it("超长旧稿按整节展开，查看原稿保留段落和数值，短稿没有空折叠", async () => {
+  const user = userEvent.setup();
+  const text = "若未能确认风险，不建议买入。".repeat(60) + "收盘为 2,345.67 点。";
+  const row = { heading: "逐字稿原文", text, anchor_ids: ["ref"] };
+  const { rerender } = render(<LiveSummary summary={{ ...report, sections: [row] }} />);
+  expect(screen.getByText(text).closest("details")?.open).toBe(false);
+  await user.click(screen.getByRole("button", { name: "查看原稿" }));
+  expect(screen.getByText(text)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "返回概览" }));
+  rerender(<LiveSummary summary={report} />);
+  expect(screen.getByRole("article").querySelector("details")).toBeNull();
+});
+
 it("历史章节不按位置虚构专题和互动，保留完整复制", async () => {
   const user = userEvent.setup();
   render(<LiveSummary summary={report} liveTitle="夜间复盘直播" />);
