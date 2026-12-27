@@ -3,6 +3,15 @@ import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query
 import type { TaskPage } from "../api/tasks";
 import { useSearchParams } from "react-router-dom";
 
+import {
+  readTaskFilters,
+  removeInvalidTaskFilters,
+  writeTaskFilters,
+  taskPageScope,
+  useTaskToday,
+  type TaskFilters,
+  type TaskFocus,
+} from "./taskFilters";
 import type { TaskView } from "./taskViews";
 import { taskStateLabels } from "../components/taskStatus";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
@@ -34,6 +43,7 @@ interface PreviousFilters {
   state: string;
   kind: string;
   unrecovered: boolean;
+  extra?: string;
 }
 
 function previousParams(saved: PreviousFilters | null) {
@@ -50,17 +60,36 @@ function previousParams(saved: PreviousFilters | null) {
   if (saved.kind) params.set("kind", saved.kind);
   if (saved.unrecovered && taskStateFilterGroup(saved.state) === "failed")
     params.set("unrecovered", "1");
+  if (saved.extra !== undefined) {
+    if (typeof saved.extra !== "string" || saved.extra.length > 512) return null;
+    const copied = new URLSearchParams(saved.extra);
+    const filters = readTaskFilters(copied);
+    if (
+      !filters ||
+      Object.keys(filters).length !== copied.size ||
+      copied.toString() !== saved.extra
+    )
+      return null;
+    writeTaskFilters(params, filters);
+  }
   return params;
 }
 
 export function useTaskListScope() {
   const [params, setParams] = useSearchParams();
+  const today = useTaskToday();
+  const parsed = readTaskFilters(params);
+  const invalidFilters = parsed === null || params.has("created_before");
+  const filters = parsed ?? {};
+  const hasAdvanced = Object.keys(filters).length > 0;
+  const extra = new URLSearchParams(filters).toString();
   const overview = isOverviewTaskScope(params);
   const invalidOverview = params.has("from") && !overview;
   const liveSessionId = readSessionFilter(params.get("live_session_id"));
   const sequence = liveSessionId ? readSequenceFilter(params.get("sequence")) : null;
   const invalidScope =
     invalidOverview ||
+    invalidFilters ||
     (params.has("live_session_id") &&
       (!liveSessionId || params.getAll("live_session_id").length !== 1)) ||
     (params.has("sequence") && (sequence === null || params.getAll("sequence").length !== 1));
@@ -103,7 +132,7 @@ export function useTaskListScope() {
   const serverQuery = query && debounced.scope === scope ? debounced.query : query;
 
   const hasPrevious = Boolean(
-    state || kind || query || page.page || !regularGrouped || collapsed.length,
+    state || kind || query || extra || page.page || !regularGrouped || collapsed.length,
   );
   useEffect(() => {
     if (scoped) return;
@@ -112,11 +141,12 @@ export function useTaskListScope() {
     } else if (
       previous?.state !== state ||
       previous.kind !== kind ||
-      previous.unrecovered !== unrecovered
+      previous.unrecovered !== unrecovered ||
+      (previous.extra ?? "") !== extra
     ) {
-      setPrevious({ state, kind, unrecovered });
+      setPrevious({ state, kind, unrecovered, ...(extra ? { extra } : {}) });
     }
-  }, [hasPrevious, kind, previous, scoped, setPrevious, state, unrecovered]);
+  }, [extra, hasPrevious, kind, previous, scoped, setPrevious, state, unrecovered]);
 
   const [offset, setOffset] = useTabState("tasks.previousOffset", 0);
   const [restoring, setRestoring] = useState<RestoreGoal | null>(null);
@@ -167,7 +197,16 @@ export function useTaskListScope() {
     else next.set("sequence", String(target));
   };
 
-  const applyView = (view: TaskView, target: number | null = sequence) => {
+  const setFocus = (value: TaskFocus | undefined) =>
+    patchParams((next) => {
+      if (!value || filters.focus === value) next.delete("focus");
+      else next.set("focus", value);
+    });
+  const removeFilters = (keys: readonly (keyof TaskFilters)[]) =>
+    patchParams((next) => {
+      for (const key of keys) next.delete(key);
+    });
+  const applyView = (view: TaskView, target: number | null = sequence, draft?: TaskFilters) => {
     if (invalidScope || (overview && view.state && view.state !== "active")) return;
     if (target !== null && (!liveSessionId || readSequenceFilter(String(target)) !== target))
       return;
@@ -181,6 +220,12 @@ export function useTaskListScope() {
     // 一次导航更新全部条件，保留场次、分片、总览与当前范围的关键词。
     patchParams((next) => {
       changeSequence(next, target);
+      if (draft) writeTaskFilters(next, draft);
+      else if (view.period) {
+        next.delete("created_from");
+        next.delete("created_to");
+        next.set("period", view.period);
+      }
       if (state) next.set("state", state);
       else next.delete("state");
       if (view.kind) next.set("kind", view.kind);
@@ -192,13 +237,16 @@ export function useTaskListScope() {
 
   const clearFilters = (mode: "ordinary" | "whole-session" | "remove-scope") => {
     if (mode === "remove-scope") {
+      if (invalidFilters) return patchParams(removeInvalidTaskFilters);
       // 显式移除只带走允许保留的普通条件，不把未知来源参数带回任务中心。
       const keepKind = overview ? kind : "";
       setStoredKind(keepKind);
       setStoredState("");
       setRegularSearch(search);
       setScopedSearch(null);
-      setParams(keepKind ? { kind: keepKind } : {}, { replace: true });
+      const ordinary = new URLSearchParams(keepKind ? { kind: keepKind } : {});
+      writeTaskFilters(ordinary, filters);
+      setParams(ordinary, { replace: true });
       return;
     }
     if (scoped) setScopedSearch(null);
@@ -208,6 +256,7 @@ export function useTaskListScope() {
       setRegularSearch("");
     }
     patchParams((next) => {
+      writeTaskFilters(next, {});
       if (mode === "whole-session") next.delete("sequence");
       if (!overview) next.delete("state");
       next.delete("kind");
@@ -220,14 +269,18 @@ export function useTaskListScope() {
   const target = scoped ? previousParams(previous) : null;
   const restore = target
     ? () => {
-        const pageScope = JSON.stringify([
-          target.get("state") ?? "",
-          target.get("kind") ?? "",
-          regularSearch,
-          "",
-          target.has("unrecovered"),
-          null,
-        ]);
+        const pageScope = taskPageScope(
+          [
+            target.get("state") ?? "",
+            target.get("kind") ?? "",
+            regularSearch,
+            "",
+            target.has("unrecovered"),
+            null,
+          ],
+          readTaskFilters(target) ?? {},
+          today,
+        );
         const pageNumber =
           page.scope === pageScope && Number.isSafeInteger(page.page) && page.page >= 0
             ? page.page
@@ -239,6 +292,13 @@ export function useTaskListScope() {
 
   return {
     scope,
+    filters,
+    today,
+    focus: filters.focus,
+    setFocus,
+    removeFilters,
+    hasAdvanced,
+    invalidFilters,
     state,
     stateGroup,
     kind,

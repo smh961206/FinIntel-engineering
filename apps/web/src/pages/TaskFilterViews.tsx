@@ -16,6 +16,8 @@ import {
 import { Input } from "../components/ui/input";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { Select } from "../components/ui/select";
+import { TaskFilterFields } from "./TaskFilterFields";
+import { readTaskFilters, type TaskFilters } from "./taskFilters";
 import { maxTaskSequence, readSequenceFilter } from "./live/sessionTasks";
 import { taskKindGroups, taskKinds } from "./taskPresentation";
 import {
@@ -49,13 +51,14 @@ export function TaskKindOptions() {
 
 interface Props {
   current: TaskView;
+  filters: TaskFilters;
   overview: boolean;
   // 未核实场次时不展示分片输入。null 表示已核实且不限制分片。
   sequence: number | null | undefined;
-  onApply: (view: TaskView, sequence?: number | null) => void;
+  onApply: (view: TaskView, sequence?: number | null, filters?: TaskFilters) => void;
 }
 
-export function TaskFilterViews({ current, overview, sequence, onApply }: Props) {
+export function TaskFilterViews({ current, overview, sequence, filters, onApply }: Props) {
   const { key } = useLocation();
   const [open, setOpen] = useState(false);
   return (
@@ -78,10 +81,11 @@ export function TaskFilterViews({ current, overview, sequence, onApply }: Props)
         <ViewEditor
           key={key}
           current={current}
+          filters={filters}
           overview={overview}
           sequence={sequence}
-          onApply={(view, target) => {
-            onApply(view, target);
+          onApply={(view, target, fields) => {
+            onApply(view, target, fields);
             setOpen(false);
           }}
         />
@@ -90,15 +94,18 @@ export function TaskFilterViews({ current, overview, sequence, onApply }: Props)
   );
 }
 
-function ViewEditor({ current, overview, sequence, onApply }: Props) {
+function ViewEditor({ current, overview, sequence, filters, onApply }: Props) {
   const nameInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(current);
+  const [fields, setFields] = useState(filters);
+  const validated = readTaskFilters(new URLSearchParams(fields));
   const [typedSlice, setSlice] = useState<string | null>(null);
   const slice = typedSlice ?? sequence?.toString() ?? "";
   const selected = readSequenceFilter(slice);
   const invalid = sequence !== undefined && slice !== "" && selected === null;
   function apply(view: TaskView) {
-    if (!invalid) onApply(view, sequence === undefined ? undefined : selected);
+    if (!invalid && validated)
+      onApply(view, sequence === undefined ? undefined : selected, validated);
   }
   const [views, setViews] = useState(readViews);
   const [name, setName] = useState("");
@@ -119,7 +126,7 @@ function ViewEditor({ current, overview, sequence, onApply }: Props) {
       return setError("已有同名视图，请换个名称。");
     const next = editing
       ? views.map((v) => (v.name === editing ? { ...v, name: title } : v))
-      : [...views, { ...draft, name: title }];
+      : [...views, { ...draft, name: title, ...(fields.period ? { period: fields.period } : {}) }];
     if (commit(next)) {
       setName("");
       setEditing(null);
@@ -162,6 +169,7 @@ function ViewEditor({ current, overview, sequence, onApply }: Props) {
             </Select>
           </label>
         </div>
+        <TaskFilterFields value={fields} onChange={setFields} />
         {sequence !== undefined && (
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm">
@@ -211,7 +219,7 @@ function ViewEditor({ current, overview, sequence, onApply }: Props) {
             个人视图
           </h3>
           <p className="text-xs leading-5 text-secondary">
-            仅在本浏览器保存名称、状态、类型和布局。请勿在名称中填写敏感信息。
+            仅在本浏览器保存名称、状态、类型、布局和相对日期。其他条件沿用当前筛选。请勿在名称中填写敏感信息。
           </p>
           <form
             className="flex min-w-0 items-center gap-2"
@@ -356,7 +364,7 @@ function ViewEditor({ current, overview, sequence, onApply }: Props) {
         <DialogClose asChild>
           <Button variant="ghost">关闭面板</Button>
         </DialogClose>
-        <Button variant="primary" disabled={invalid} onClick={() => apply(draft)}>
+        <Button variant="primary" disabled={invalid || !validated} onClick={() => apply(draft)}>
           应用筛选
         </Button>
       </DialogFooter>

@@ -1,0 +1,297 @@
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it, vi } from "vitest";
+import { App } from "../App";
+import { canReopenTab } from "../stores/closedTabPath";
+import { taskFixture } from "../test/fixtures";
+import { server } from "../test/server";
+import { readTaskFilters, taskFilterQuery, taskPageScope, useTaskToday } from "./taskFilters";
+import { readViews } from "./taskViews";
+
+const session = "00000000-0000-4000-8000-000000000222";
+const account = "12345678-0000-4000-8000-000000000333";
+const version = "11111111-0000-4000-8000-000000000444";
+const live = "/tasks?live_session_id=" + session + "&sequence=0";
+const overview = "/tasks?from=overview&state=active";
+
+function openTasks(url: string, paged = false) {
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions/:id", () => HttpResponse.json({}, { status: 404 })),
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [
+          {
+            account_id: account,
+            name: "测试博主",
+            platform: "douyin",
+            platform_nickname: "测试号",
+          },
+        ],
+      }),
+    ),
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      const ordinary = paged && !params.has("live_session_id");
+      const next = params.has("cursor");
+      return HttpResponse.json({
+        items: ordinary ? [{ ...taskFixture, id: next ? "page-two" : "page-one" }] : [],
+        total_count: ordinary ? 26 : 0,
+        next_cursor: ordinary && !next ? "second" : null,
+        summary: { active: 0, waiting: 0, attention: 0, partial: 0, completed_today: 0 },
+      });
+    }),
+  );
+  window.history.replaceState({}, "", url);
+  render(<App />);
+  return requests;
+}
+
+function go(url: string) {
+  act(() => {
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+}
+
+it("按北京时间将创建日期换算为 UTC 半开区间，近七天含今天，支持跨年、闰日和单端", () => {
+  const day = "2026-01-01";
+  expect(taskFilterQuery({ period: "today" }, day)).toEqual({
+    created_from: "2025-12-31T16:00:00.000Z",
+    created_before: "2026-01-01T16:00:00.000Z",
+  });
+  expect(taskFilterQuery({ period: "yesterday" }, day)).toEqual({
+    created_from: "2025-12-30T16:00:00.000Z",
+    created_before: "2025-12-31T16:00:00.000Z",
+  });
+  expect(taskFilterQuery({ period: "week" }, day)).toEqual({
+    created_from: "2025-12-25T16:00:00.000Z",
+    created_before: "2026-01-01T16:00:00.000Z",
+  });
+  expect(taskFilterQuery({ created_from: "2024-02-29", created_to: "2024-02-29" }, day)).toEqual({
+    created_from: "2024-02-28T16:00:00.000Z",
+    created_before: "2024-02-29T16:00:00.000Z",
+  });
+  expect(taskFilterQuery({ created_to: "2025-12-31" }, day)).toEqual({
+    created_before: "2025-12-31T16:00:00.000Z",
+  });
+  expect(taskFilterQuery({ created_from: "2026-01-01" }, day)).toEqual({
+    created_from: "2025-12-31T16:00:00.000Z",
+  });
+  expect(taskPageScope(["legacy"], {}, day)).toBe(JSON.stringify(["legacy"]));
+  for (const filters of [{ period: "week" }, { focus: "completed_today" }] as const) {
+    expect(taskPageScope([], filters, day)).not.toBe(taskPageScope([], filters, "2026-01-02"));
+  }
+});
+
+it("跨北京零点、后台恢复均重新计算业务日期", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-31T15:59:59.900Z"));
+  const clock = renderHook(() => useTaskToday());
+  try {
+    expect(clock.result.current).toBe("2026-12-31");
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(clock.result.current).toBe("2027-01-01");
+    vi.setSystemTime(new Date("2027-01-03T17:00:00Z"));
+    fireEvent(window, new Event("pageshow"));
+    expect(clock.result.current).toBe("2027-01-04");
+  } finally {
+    clock.unmount();
+    vi.useRealTimers();
+  }
+});
+
+it("拒绝篡改或冲突的条件，来源和普通标签都只恢复完整合法的高级筛选", () => {
+  for (const invalid of [
+    "focus=constructor",
+    "focus=active&focus=partial",
+    "period=today&period=today",
+    "period=week&created_from=2026-04-01",
+    "created_from=2025-02-29",
+    "created_to=2026-2-1",
+    "created_to=2026-02-27&created_from=2026-02-28",
+    "platform=__proto__",
+    "model_id=text",
+    "billing_state=billed",
+    "prompt_version_id=bad",
+    "glossary_version_id=bad",
+    "account_id=",
+  ]) {
+    expect(readTaskFilters(new URLSearchParams(invalid))).toBeNull();
+    expect(canReopenTab(overview + "&" + invalid)).toBe(false);
+    expect(canReopenTab(live + "&" + invalid)).toBe(false);
+  }
+  const valid =
+    "&period=week&model_id=deepseek-flash&billing_state=unknown&focus=partial&account_id=" +
+    account;
+  expect(canReopenTab(live + valid)).toBe(true);
+  expect(canReopenTab(overview + valid)).toBe(true);
+  expect(canReopenTab("/tasks?created_before=2026-04-01")).toBe(false);
+});
+
+it.each([live, overview])("无效条件阻止查询，主动移除后保留来源和其他有效条件 %s", async (url) => {
+  const requests = openTasks(url + "&focus=bad&billing_state=reserved&period=week");
+  const remove = await screen.findByRole("button", { name: "移除无效范围" });
+  expect(requests).toHaveLength(0);
+  await userEvent.click(remove);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(location.pathname + location.search).toBe(url + "&billing_state=reserved&period=week");
+  expect(requests[0]?.has("created_from")).toBe(true);
+  expect(requests[0]?.get("billing_state")).toBe("reserved");
+  expect(requests[0]?.has("focus")).toBe(false);
+  if (url === live) expect(requests[0]?.get("sequence")).toBe("0");
+  else expect(requests[0]?.has("states")).toBe(true);
+});
+
+it("更多筛选整组应用到单场分片，个人视图只保存基础项与相对日期，每项可独立清除", async () => {
+  const requests = openTasks(live + "&focus=waiting");
+  const user = userEvent.setup();
+  const list = within(await screen.findByTestId("tasks-page"));
+  await user.click(await list.findByRole("button", { name: "更多筛选" }));
+  const menu = within(await screen.findByRole("dialog", { name: "更多筛选" }));
+  await user.selectOptions(menu.getByRole("combobox", { name: /创建日期/ }), "week");
+  await user.selectOptions(menu.getByRole("combobox", { name: "费用状态" }), "settled");
+  await user.click(menu.getByText("平台、账号、模型与版本"));
+  await menu.findByRole("option", { name: /测试博主/ });
+  await user.selectOptions(menu.getByRole("combobox", { name: "直播平台" }), "douyin");
+  await user.selectOptions(menu.getByRole("combobox", { name: "直播账号" }), account);
+  await user.selectOptions(menu.getByRole("combobox", { name: "运行模型" }), "deepseek-flash");
+  const apply = menu.getByRole("button", { name: "应用筛选" });
+  fireEvent.change(menu.getByLabelText("提示词版本编号"), { target: { value: version + "a" } });
+  expect(apply).toBeDisabled();
+  expect(location.search).not.toContain(version);
+  fireEvent.change(menu.getByLabelText("提示词版本编号"), { target: { value: version } });
+  fireEvent.change(menu.getByLabelText("词库版本编号"), { target: { value: session } });
+  await user.type(menu.getByLabelText("视图名称"), "最近");
+  await user.click(menu.getByRole("button", { name: "保存视图" }));
+  expect(readViews()).toEqual([
+    { name: "最近", kind: "", state: "", grouped: true, period: "week" },
+  ]);
+  expect(requests).toHaveLength(1);
+  await user.click(apply);
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(Object.fromEntries(requests[1] ?? [])).toMatchObject({
+    live_session_id: session,
+    sequence: "0",
+    focus: "waiting",
+    platform: "douyin",
+    account_id: account,
+    model_id: "deepseek-flash",
+    billing_state: "settled",
+    prompt_version_id: version,
+    glossary_version_id: session,
+  });
+  expect(requests[1]?.get("created_from")).toMatch(/T16:00:00.000Z$/);
+  expect(requests[1]?.get("created_before")).toMatch(/T16:00:00.000Z$/);
+  expect(canReopenTab(location.pathname + location.search)).toBe(true);
+  await user.click(list.getByRole("button", { name: "清除「创建于 近七天」筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.has("created_from")).toBe(false));
+  expect(requests.at(-1)?.get("focus")).toBe("waiting");
+  await user.click(list.getByRole("button", { name: "清除「摘要 等待中」筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.has("focus")).toBe(false));
+  expect(requests.at(-1)?.get("account_id")).toBe(account);
+  await user.click(list.getByRole("button", { name: "清除筛选" }));
+  expect(location.pathname + location.search).toBe(live);
+});
+
+it("自定义日期只保存为当前条件，旧视图保留绝对日期，相对视图替换日期，不污染总览来源", async () => {
+  const base = { kind: "", state: "", grouped: true };
+  localStorage.setItem(
+    "finintel.tasks.views.v1",
+    JSON.stringify([
+      { ...base, name: "旧版" },
+      { ...base, name: "昨日", period: "yesterday" },
+      { ...base, name: "未知", period: "all" },
+      { ...base, name: "夹带", focus: "active" },
+    ]),
+  );
+  expect(readViews().map((v) => v.name)).toEqual(["旧版", "昨日"]);
+  const requests = openTasks("/tasks?billing_state=unknown&focus=attention");
+  const user = userEvent.setup();
+  const list = within(await screen.findByTestId("tasks-page"));
+  async function openFilters() {
+    await user.click(await list.findByRole("button", { name: "更多筛选" }));
+    return within(await screen.findByRole("dialog", { name: "更多筛选" }));
+  }
+  const menu = await openFilters();
+  await user.selectOptions(menu.getByRole("combobox", { name: /创建日期/ }), "custom");
+  expect(menu.getByRole("button", { name: "应用筛选" })).toBeDisabled();
+  await user.click(menu.getByRole("button", { name: /选择任务创建日期/ }));
+  const calendar = within(await screen.findByRole("dialog", { name: "选择任务创建日期" }));
+  fireEvent.change(await calendar.findByLabelText("开始日期", {}, { timeout: 4000 }), {
+    target: { value: "2024-02-29" },
+  });
+  fireEvent.change(calendar.getByLabelText("结束日期"), { target: { value: "2024-03-02" } });
+  await user.click(calendar.getByRole("button", { name: "应用" }));
+  await user.type(menu.getByLabelText("视图名称"), "自定义");
+  await user.click(menu.getByRole("button", { name: "保存视图" }));
+  expect(readViews().at(-1)).toEqual({ ...base, name: "自定义" });
+  await user.click(menu.getByRole("button", { name: "应用筛选" }));
+  await waitFor(() =>
+    expect(requests.at(-1)?.get("created_before")).toBe("2024-03-02T16:00:00.000Z"),
+  );
+  expect(requests.at(-1)?.get("created_from")).toBe("2024-02-28T16:00:00.000Z");
+  await user.click((await openFilters()).getByRole("button", { name: "应用视图 旧版" }));
+  expect(location.search).toContain("created_to=2024-03-02");
+  await user.click((await openFilters()).getByRole("button", { name: "应用视图 昨日" }));
+  expect(location.search).not.toContain("created_to");
+  expect(location.search).toContain("period=yesterday");
+  go(overview + "&period=today&focus=waiting");
+  await waitFor(() => expect(requests.at(-1)?.get("focus")).toBe("waiting"));
+  expect(requests.at(-1)?.has("billing_state")).toBe(false);
+  await user.click(await list.findByRole("button", { name: "恢复之前的筛选" }));
+  expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({
+    billing_state: "unknown",
+    focus: "attention",
+    period: "yesterday",
+  });
+});
+
+it("普通视图恢复高级条件与页码，跨北京零点刷新时只请求新区间第一页", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T15:50:00Z"));
+  try {
+    const requests = openTasks("/tasks?focus=active&period=today&platform=douyin", true);
+    const user = userEvent.setup();
+    const list = within(await screen.findByTestId("tasks-page"));
+    await user.click(await list.findByRole("button", { name: "下一页" }));
+    await waitFor(() =>
+      expect(list.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 2 / 2 页"),
+    );
+    expect(requests.at(-1)?.get("cursor")).toBe("second");
+    expect(requests.at(-1)?.get("created_from")).toBe("2026-12-30T16:00:00.000Z");
+    go(live);
+    await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("0"));
+    expect(requests.at(-1)?.has("focus")).toBe(false);
+    expect(requests.at(-1)?.has("created_from")).toBe(false);
+    await user.click(await list.findByRole("button", { name: "恢复之前的筛选" }));
+    expect(list.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 2 / 2 页");
+    const before = requests.length;
+    now.mockReturnValue(Date.parse("2026-12-31T16:10:00Z"));
+    fireEvent(window, new Event("pageshow"));
+    await waitFor(() => expect(requests).toHaveLength(before + 1));
+    expect(requests.at(-1)?.has("cursor")).toBe(false);
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toMatchObject({
+      created_from: "2026-12-31T16:00:00.000Z",
+      created_before: "2027-01-01T16:00:00.000Z",
+      focus: "active",
+      platform: "douyin",
+    });
+    await waitFor(() =>
+      expect(list.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 1 / 2 页"),
+    );
+  } finally {
+    now.mockRestore();
+  }
+});

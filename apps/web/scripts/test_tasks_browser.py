@@ -142,6 +142,32 @@ def verify(browser, width: int, height: int) -> None:
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif (
+            path == "/api/v1/tasks"
+            and "created_from=" in urlsplit(route.request.url).query
+        ):
+            params = parse_qs(urlsplit(route.request.url).query)
+            assert (
+                params.get("include_summary") == ["true"] and "created_before" in params
+            )
+            focused = params.get("focus") == ["attention"]
+            sample = [{**items[2], "state": "FAILED"}]
+            if not focused:
+                sample.append({**items[0], "state": "RUNNING"})
+            route.fulfill(
+                json={
+                    "items": sample,
+                    "total_count": len(sample),
+                    "next_cursor": None,
+                    "summary": {
+                        "active": 1,
+                        "waiting": 0,
+                        "attention": 1,
+                        "partial": 0,
+                        "completed_today": 0,
+                    },
+                }
+            )
         elif path == "/api/v1/tasks" and (
             "kind=live_segment.asr" in urlsplit(route.request.url).query
             or "live_session_id=" in urlsplit(route.request.url).query
@@ -434,6 +460,23 @@ def verify(browser, width: int, height: int) -> None:
         for key in ("live_session_id", "kind", "state", "unrecovered", "sequence")
     )
     expect(panel.get_by_label("任务类型筛选")).to_have_value("")
+    more.click()
+    filters.get_by_role("combobox", name="创建日期（北京时间）").select_option("today")
+    apply_filters.click()
+    summary = panel.get_by_role("region", name="任务状态统计")
+    attention = summary.get_by_role("button").filter(has_text="需要处理")
+    expect(attention).to_contain_text("1")
+    expect(rows).to_have_count(2)
+    attention.click()
+    expect(attention).to_have_attribute("aria-pressed", "true")
+    expect(rows).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert summary.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-summary-{width}.png")
+    attention.click()
+    expect(attention).to_have_attribute("aria-pressed", "false")
+    expect(rows).to_have_count(2)
     assert not errors, errors
     print(f"{width}×{height} 任务分组、平铺、展开状态及布局通过")
     context.close()

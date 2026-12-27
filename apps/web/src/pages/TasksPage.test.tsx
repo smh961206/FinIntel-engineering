@@ -1531,7 +1531,7 @@ it("从空结果查看本场全部任务，保留来源和视图，不在其他�
   expect(list.getByRole("button", { name: "平铺" })).toHaveAttribute("aria-pressed", "true");
   expect(location.search).toBe("?live_session_id=" + sessionId);
   expect(requests.slice(previous).map((params) => Object.fromEntries(params))).toEqual([
-    { live_session_id: sessionId, limit: "25" },
+    { live_session_id: sessionId, limit: "25", include_summary: "true" },
   ]);
 });
 
@@ -1814,7 +1814,7 @@ it.each([true, false])("清空普通任务筛选保留场次与第零分片，�
   await user.click(await list.findByRole("button", { name: "清除筛选" }));
   await waitFor(() => expect(requests.length).toBeGreaterThan(count));
   expect(requests.slice(count).map((p) => Object.fromEntries(p))).toEqual([
-    { limit: "25", live_session_id: liveOrigin, sequence: "0" },
+    { limit: "25", include_summary: "true", live_session_id: liveOrigin, sequence: "0" },
   ]);
   expect(list.getByLabelText("搜索任务")).toHaveValue("");
   expect(list.getByLabelText("任务类型筛选")).toHaveValue("");
@@ -1826,6 +1826,7 @@ it.each([true, false])("清空普通任务筛选保留场次与第零分片，�
     await waitFor(() => expect(location.search).toBe(`?live_session_id=${liveOrigin}`));
     expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
       limit: "25",
+      include_summary: "true",
       live_session_id: liveOrigin,
     });
   }

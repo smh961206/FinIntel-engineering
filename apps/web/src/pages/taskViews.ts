@@ -1,3 +1,4 @@
+import { taskPeriods, type TaskPeriod } from "./taskFilters";
 import { taskStateLabels } from "../components/taskStatus";
 import {
   taskKindGroups,
@@ -11,6 +12,7 @@ export interface TaskView {
   state: string;
   kind: string;
   grouped: boolean;
+  period?: TaskPeriod;
 }
 
 export interface NamedTaskView extends TaskView {
@@ -38,9 +40,12 @@ export function viewState(state: string, unrecovered: boolean) {
 }
 
 export function viewSummary(view: TaskView) {
-  return [viewStates.get(view.state), kinds.get(view.kind), view.grouped ? "分组" : "平铺"].join(
-    " · ",
-  );
+  return [
+    viewStates.get(view.state),
+    kinds.get(view.kind),
+    view.grouped ? "分组" : "平铺",
+    ...(view.period ? [taskPeriods[view.period]] : []),
+  ].join(" · ");
 }
 
 export function validName(name: string) {
@@ -50,9 +55,10 @@ export function validName(name: string) {
 // 只登记视图名、可枚举的筛选与排版，地址、来源编号和搜索内容不进入个人视图。
 function isView(value: unknown): value is NamedTaskView {
   if (!value || typeof value !== "object") return false;
-  const { name, state, kind, grouped } = value as Partial<NamedTaskView>;
+  const { name, state, kind, grouped, period } = value as Partial<NamedTaskView>;
   return (
-    Object.keys(value).length === 4 &&
+    Object.keys(value).length === (period === undefined ? 4 : 5) &&
+    (period === undefined || (typeof period === "string" && Object.hasOwn(taskPeriods, period))) &&
     typeof name === "string" &&
     validName(name) &&
     typeof state === "string" &&

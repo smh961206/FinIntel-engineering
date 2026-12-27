@@ -1,3 +1,4 @@
+import { readTaskFilters, taskFilterKeys } from "../pages/taskFilters";
 import { navigationItems } from "../components/navigation";
 import { taskStateLabels } from "../components/taskStatus";
 import { readSequenceFilter, readSessionFilter } from "../pages/live/sessionTasks";
@@ -27,7 +28,12 @@ export function isOverviewTaskScope(params: URLSearchParams): boolean {
   if (kind !== null && !isTaskKindGroup(kind) && !Object.hasOwn(taskKinds, kind)) return false;
   if (params.has("search") && params.get("search") !== "1") return false;
   // 其余来源、重复字段或额外参数一律拒绝。
-  return params.size === 2 + Number(kind !== null) + Number(params.has("search"));
+  const advanced = readTaskFilters(params);
+  return (
+    advanced !== null &&
+    params.size ===
+      2 + Number(kind !== null) + Number(params.has("search")) + Object.keys(advanced).length
+  );
 }
 
 /** 仅记录能完整恢复的站内范围。剥掉无效参数再打开可能把单场任务变成全部任务。 */
@@ -53,7 +59,9 @@ export function canReopenTab(path: string): boolean {
     return params.size === 1 && (get("monitor") === "all" || uuid(get("monitor")));
   if (page === "/tasks") {
     if (params.has("from")) return isOverviewTaskScope(params);
+    if (!readTaskFilters(params)) return false;
     for (const [key, value] of params) {
+      if (taskFilterKeys.some((name) => name === key)) continue;
       if (key === "live_session_id" && uuid(value)) continue;
       if (key === "sequence" && params.has("live_session_id") && readSequenceFilter(value) !== null)
         continue;

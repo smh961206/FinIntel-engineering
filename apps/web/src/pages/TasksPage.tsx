@@ -55,7 +55,9 @@ import {
   taskStateFilters,
   taskStatesForFilter,
 } from "./taskPresentation";
+import { TaskSummaryBar } from "./TaskSummaryBar";
 import { TaskFilterViews, TaskKindOptions } from "./TaskFilterViews";
+import { hasSummary, taskChips, taskPageScope, taskFilterQuery } from "./taskFilters";
 import { viewState } from "./taskViews";
 import { useTaskListScope, useTaskPageRestore } from "./taskListScope";
 import { TaskCreateSheet } from "./TaskCreateSheet";
@@ -87,7 +89,7 @@ function TaskFilterChip({
   return (
     <Button
       size="compact"
-      className={`h-7 pointer-coarse:min-h-11 gap-1 rounded-full px-2 [&_svg]:size-3.5 ${
+      className={`h-7 max-w-full min-w-0 pointer-coarse:min-h-11 gap-1 rounded-full px-2 [&_svg]:size-3.5 ${
         danger
           ? "border-danger/25 bg-danger/10 text-danger hover:border-danger/40 hover:bg-danger/15"
           : "border-accent/20 text-accent"
@@ -96,7 +98,7 @@ function TaskFilterChip({
       title={hint}
       onClick={onRemove}
     >
-      {label}
+      <span className="truncate">{label}</span>
       <X aria-hidden />
     </Button>
   );
@@ -202,6 +204,13 @@ function TaskListPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const {
     scope,
+    filters,
+    focus,
+    setFocus,
+    removeFilters,
+    hasAdvanced,
+    invalidFilters,
+    today,
     state,
     stateGroup,
     kind,
@@ -235,6 +244,7 @@ function TaskListPage() {
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth(signal),
   });
+  const advancedQuery = taskFilterQuery(filters, today);
   const tasksQuery = useInfiniteQuery({
     enabled: !invalidScope,
     queryKey: [
@@ -246,6 +256,8 @@ function TaskListPage() {
       liveSessionId,
       unrecovered,
       sequence,
+      today,
+      advancedQuery,
     ],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => {
@@ -253,7 +265,9 @@ function TaskListPage() {
       const kinds = taskKindsForFilter(kind);
       return listTasks({
         limit: 25,
+        include_summary: true,
         signal,
+        ...advancedQuery,
         ...(pageParam === null ? {} : { cursor: pageParam }),
         ...(isTaskKindGroup(kind) ? { kinds: kinds.join(",") } : kind ? { kind } : {}),
         ...(exactState
@@ -267,13 +281,24 @@ function TaskListPage() {
         ...(sequence !== null ? { sequence } : {}),
       });
     },
-    getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
+    getNextPageParam: (lastPage) =>
+      hasAdvanced && !hasSummary(lastPage.summary)
+        ? undefined
+        : (lastPage.next_cursor ?? undefined),
   });
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
-  const pageScope = JSON.stringify([state, kind, search, liveSessionId, unrecovered, sequence]);
+  const pageScope = taskPageScope(
+    [state, kind, search, liveSessionId, unrecovered, sequence],
+    filters,
+    today,
+  );
   const pagination = useCursorPagination(pageKey, pageScope, tasksQuery);
   const restoreHint = useTaskPageRestore(restoring, pageScope, pagination.page, tasksQuery);
-  const matches = cursorPageItems(tasksQuery.data?.pages ?? [], pagination.page);
+  // 旧 API 会忽略未知筛选参数。没有相应范围的统计回执时，不能把整页当作已筛选结果。
+  const pages = tasksQuery.data?.pages;
+  const unsupported = hasAdvanced && pages?.some((page) => !hasSummary(page.summary));
+  const counts = pages?.at(-1)?.summary;
+  const matches = unsupported ? [] : cursorPageItems(pages ?? [], pagination.page);
   const sections = taskSections(matches, grouped);
   const groupIds = sections.flatMap(({ id }) => (id === null ? [] : [id]));
   const collapsePage = groupIds.some((id) => !collapsed.includes(id));
@@ -294,7 +319,9 @@ function TaskListPage() {
       恢复之前的筛选
     </Button>
   );
-  const ordinaryFilters = Boolean((state && !overview) || kind || query || unrecovered);
+  const ordinaryFilters = Boolean(
+    (state && !overview) || kind || query || unrecovered || hasAdvanced,
+  );
   const extraFilters = ordinaryFilters || sequence !== null;
   const filtered = Boolean(overview || liveSessionId || extraFilters);
 
@@ -303,7 +330,11 @@ function TaskListPage() {
       <section className="surface-panel" data-testid="tasks-page" aria-label="任务列表">
         <EmptyState
           title={
-            invalidOverview ? "任务来源无效，无法定位任务" : "直播或分片来源无效，无法定位任务"
+            invalidFilters
+              ? "筛选条件无效，无法定位任务"
+              : invalidOverview
+                ? "任务来源无效，无法定位任务"
+                : "直播或分片来源无效，无法定位任务"
           }
           action={
             <div className="flex flex-wrap justify-center gap-2">
@@ -355,6 +386,7 @@ function TaskListPage() {
           summary={
             <div className="flex flex-wrap items-center gap-1 empty:hidden">
               {filtered &&
+                !unsupported &&
                 !forbidden &&
                 pagination.controls.total != null &&
                 query === serverQuery && (
@@ -376,6 +408,7 @@ function TaskListPage() {
               {!forbidden && (
                 <TaskFilterViews
                   current={{ state: viewState(state, unrecovered), kind, grouped }}
+                  filters={filters}
                   overview={overview}
                   sequence={
                     liveSessionId && liveOrigin.isSuccess && liveOrigin.data.id === liveSessionId
@@ -398,6 +431,9 @@ function TaskListPage() {
             </div>
           }
         />
+        {!forbidden && !unsupported && query === serverQuery && hasSummary(counts) && (
+          <TaskSummaryBar summary={counts} focus={focus} onChange={setFocus} />
+        )}
         <div ref={measureToolbar} className="list-toolbar">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
@@ -476,6 +512,18 @@ function TaskListPage() {
               </span>
             </div>
           )}
+          {hasAdvanced && (
+            <div className="mb-2 flex flex-wrap gap-2">
+              {taskChips(filters).map(({ label, hint, keys }) => (
+                <TaskFilterChip
+                  key={label}
+                  label={label}
+                  hint={hint}
+                  onRemove={() => removeFilters(keys)}
+                />
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[820px]:flex @[820px]:gap-3">
             <SegmentedControl
               label="任务视图"
@@ -534,12 +582,19 @@ function TaskListPage() {
             </div>
           </div>
         </div>
-        {restoreHint && (
+        {!unsupported && restoreHint && (
           <p role="status" className="px-4 py-2 text-xs text-secondary">
             {restoreHint}
           </p>
         )}
-        {tasksQuery.isPending ? (
+        {unsupported ? (
+          <ErrorState
+            title="无法核验当前筛选"
+            description="任务服务尚未返回范围统计。请重试或移除高级条件，其他范围保持不变。"
+            onRetry={() => void tasksQuery.refetch()}
+            retrying={tasksQuery.isFetching}
+          />
+        ) : tasksQuery.isPending ? (
           <>
             <TaskColumns />
             <RowSkeletons
@@ -705,6 +760,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                   to={`/live/${session}`}
                   state={{
                     taskSession: session,
+                    taskOriginId: task.id,
                     taskStart: task.context?.playback_start_ms,
                     taskSequence: task.context?.sequence ?? undefined,
                     livePanel: liveTarget.panel,

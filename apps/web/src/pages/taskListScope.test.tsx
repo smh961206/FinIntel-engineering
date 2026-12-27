@@ -62,7 +62,7 @@ it("复用任务标签时隔离来源和普通筛选，恢复原查询、缓存�
   const restore = await list.findByRole("button", { name: "恢复之前的筛选" });
   expect(await list.findByText("当前筛选下没有任务")).toBeVisible();
   expect(requests.slice(index).map((q) => Object.fromEntries(q))).toEqual([
-    { limit: "25", live_session_id: session, sequence: "0" },
+    { limit: "25", include_summary: "true", live_session_id: session, sequence: "0" },
   ]);
   expect(list.getByLabelText("搜索任务")).toHaveValue("");
   await user.click(list.getByRole("button", { name: "分组" }));
@@ -123,7 +123,11 @@ it("跨分片不继承搜索，显式清除分片、清除本场保留当前搜�
   expect(location.search).toBe("");
   expect(list.getByLabelText("搜索任务")).toHaveValue("新的条件");
   await waitFor(() =>
-    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({ limit: "25", q: "新的条件" }),
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
+      limit: "25",
+      include_summary: "true",
+      q: "新的条件",
+    }),
   );
 });
 
@@ -242,7 +246,7 @@ it("总览查看全部不继承普通关键词、任务类型或分页，清除�
   go(overviewTasks);
   await waitFor(() => expect(requests.length).toBeGreaterThan(index));
   expect(requests.slice(index).map((q) => Object.fromEntries(q))).toEqual([
-    { limit: "25", states: activeStates },
+    { limit: "25", include_summary: "true", states: activeStates },
   ]);
   expect(list.getByLabelText("任务类型筛选")).toHaveValue("");
   expect(list.getByLabelText("搜索任务")).toHaveValue("");
@@ -282,6 +286,7 @@ it("从总览再次查看全部清空上次临时查询，显式移除进行中�
   await waitFor(() =>
     expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
       limit: "25",
+      include_summary: "true",
       kind: "live.topics",
       q: "保留这次",
     }),
@@ -325,6 +330,7 @@ it("原有进行中链接保留普通筛选，来自总览的空结果仍可恢�
   expect(list.getByRole("group", { name: "状态筛选" })).toBeVisible();
   expect(Object.fromEntries(requests[0] ?? [])).toEqual({
     limit: "25",
+    include_summary: "true",
     states: activeStates,
     kind: "live.summary",
     q: "之前",
@@ -332,7 +338,11 @@ it("原有进行中链接保留普通筛选，来自总览的空结果仍可恢�
   go(overviewTasks);
   expect(await list.findByText("当前筛选下没有任务")).toBeVisible();
   expect(list.getByRole("region", { name: "来自总览的进行中任务" })).toBeVisible();
-  expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({ limit: "25", states: activeStates });
+  expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
+    limit: "25",
+    include_summary: "true",
+    states: activeStates,
+  });
   await user.click(list.getByRole("button", { name: "恢复之前的筛选" }));
   expect(list.getByLabelText("搜索任务")).toHaveValue("之前");
   expect(list.getByLabelText("任务类型筛选")).toHaveValue("live.summary");
@@ -371,6 +381,7 @@ it("个人视图仅保存筛选和布局，应用时保留当前场次、分片�
     expect(requests.slice(before).map((p) => Object.fromEntries(p))).toEqual([
       {
         limit: "25",
+        include_summary: "true",
         live_session_id: session,
         sequence: "0",
         q: "本场",
@@ -629,4 +640,60 @@ it("切换直播分片时丢弃尚在选字中的旧查询", async () => {
   expect(current).toHaveValue("");
   await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("0"));
   expect(requests.some((p) => p.has("q"))).toBe(false);
+});
+
+it("服务端摘要跨页显示，点击聚焦与再次取消都保留场次、分片和起始日期", async () => {
+  const queries: URLSearchParams[] = [];
+  intercept();
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const p = new URL(request.url).searchParams;
+      queries.push(p);
+      return HttpResponse.json({
+        items: [],
+        total_count: p.has("focus") ? 15 : 129,
+        next_cursor: null,
+        summary: { active: 68, waiting: 43, attention: 15, partial: 5, completed_today: 0 },
+      });
+    }),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    sessionTasksHref(session, { sequence: 0 }) + "&period=yesterday",
+  );
+  const user = userEvent.setup();
+  render(<App />);
+  const box = within(await screen.findByRole("region", { name: "任务状态统计" }));
+  await user.click(box.getByRole("button", { name: /需要处理.*15/ }));
+  await waitFor(() => expect(queries.at(-1)?.get("focus")).toBe("attention"));
+  expect(await screen.findByText(/筛选结果 15 项/)).toBeVisible();
+  expect(screen.getByRole("button", { name: /需要处理.*15/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await user.click(screen.getByRole("button", { name: /需要处理.*15/ }));
+  await waitFor(() => expect(window.location.search).not.toContain("focus="));
+  for (const q of queries) {
+    expect(Object.fromEntries(q)).toMatchObject({
+      include_summary: "true",
+      live_session_id: session,
+      sequence: "0",
+    });
+    expect(q.get("created_from")).toMatch(/T16:00:00/);
+    expect(q.get("created_before")).toMatch(/T16:00:00/);
+  }
+});
+
+it("旧服务忽略高级查询时隐藏不可信的行、计数和分页，允许用户显式移除条件", async () => {
+  const requests = intercept();
+  window.history.replaceState({}, "", "/tasks?focus=attention");
+  render(<App />);
+  expect(await screen.findByText("无法核验当前筛选")).toBeVisible();
+  expect(screen.queryByText(/26 项/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /page-one/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /清除「摘要 需要处理」筛选/ }));
+  expect(await screen.findByRole("button", { name: "下一页" })).toBeEnabled();
+  expect(requests.at(-1)?.has("focus")).toBe(false);
 });
