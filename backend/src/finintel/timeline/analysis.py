@@ -17,6 +17,7 @@ from finintel.ai.summary_stages import compact_summary_refs
 from finintel.config.models import AnalysisPilot
 from finintel.db.models import (
     AgentRun,
+    AuditLog,
     Content,
     Creator,
     LiveSession,
@@ -212,6 +213,54 @@ class Plan:
             input_version_ids=tuple(sorted(versions)),
             analysis_content_cap=cap,
         )
+
+
+async def _may_send_analysis(db: AsyncSession, task: Task, attempt_no: int, code: object) -> bool:
+    """普通回执不能授权重发。一次批准仅绑定上次尝试的一笔真实对账。"""
+    rows = list(
+        await db.execute(
+            select(
+                UsageReservation.state,
+                UsageLedger.id,
+                UsageLedger.quality,
+                UsageLedger.usage["real_supplier_spend"].as_boolean(),
+                TaskAttempt.attempt_no,
+                AgentRun.agent_kind,
+            )
+            .select_from(UsageReservation)
+            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+            .where(
+                TaskAttempt.task_id == task.id,
+                UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+            )
+            .limit(2)
+        )
+    )
+    if "resend_ledger_id" not in task.result_manifest:
+        return not rows
+    if len(rows) != 1:
+        return False
+    state, ledger, quality, real, previous, kind = rows[0]
+    if (
+        state != "settled"
+        or quality != "reconciled"
+        or real is not True
+        or not ledger
+        or str(ledger) != task.result_manifest["resend_ledger_id"]
+        or previous != attempt_no - 1
+        or kind != code
+    ):
+        return False
+    # approve_reconciled_retry 在同一事务写入操作者批准和任务标记。
+    approval = select(AuditLog.id).where(
+        AuditLog.actor == "operator",
+        AuditLog.operation == "live.retry_approved",
+        AuditLog.object_id == task.id,
+        AuditLog.changes["ledger_id"].astext == str(ledger),
+    )
+    return bool(await db.scalar(select(approval.exists())))
 
 
 class AnalysisHandler:
@@ -995,33 +1044,9 @@ class AnalysisHandler:
                 return await SummaryStage(self, context, plan).execute()
             async with self.stack.runtime.database.session() as db:
                 task = (await context.runtime.get_task(context.claim.task_id)).task
-                approved = str(task.result_manifest.get("resend_ledger_id") or "")
-                rows = await db.execute(
-                    select(
-                        UsageReservation.state,
-                        UsageLedger.id,
-                        UsageLedger.quality,
-                    )
-                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                    .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
-                    .where(
-                        TaskAttempt.task_id == context.claim.task_id,
-                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
-                    )
-                )
-                prior_rows = list(rows)
-                blocking = [
-                    row
-                    for row in prior_rows
-                    if not (
-                        row[0] == "settled"
-                        and row[2] in ("reported", "reconciled")
-                        and approved
-                        and str(row[1]) == approved
-                    )
-                ]
-                if blocking:
+                if not await _may_send_analysis(
+                    db, task, context.claim.attempt_no, plan.draft.semantic_inputs.get("code")
+                ):
                     raise WorkerExecutionError(
                         "ANALYSIS_PRIOR_USAGE",
                         "已有费用或预留，请先核对",

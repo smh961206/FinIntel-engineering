@@ -826,6 +826,7 @@ def test_manual_regeneration_reuses_published_pages_after_local_assembly(
                 None,
                 publisher,
                 False,
+                False,  # 历次重算没有未决预留
                 False,
             ]
             db.scalars.side_effect = [[chapter], [previous]]
@@ -870,6 +871,7 @@ def test_manual_regeneration_reuses_published_pages_after_local_assembly(
             None,
             publisher,
             False,
+            False,  # 重新确认时复查历次预留
             False,
             job,
         ]
@@ -889,6 +891,7 @@ def test_manual_regeneration_reuses_published_pages_after_local_assembly(
             None,
             None,
             publisher,
+            False,
             False,
             True,
         ]
