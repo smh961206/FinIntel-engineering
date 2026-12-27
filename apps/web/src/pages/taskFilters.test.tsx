@@ -414,3 +414,28 @@ it("重复状态不能静默忽略待核验限制", async () => {
   expect(await screen.findByText("筛选条件无效，无法定位任务")).toBeVisible();
   expect(requests).toEqual([]);
 });
+
+it.each([
+  ["pending", "直播积压"],
+  ["reconciling", "直播待对账"],
+  ["history", "直播历史异常"],
+  ["unresolved", "直播未恢复失败"],
+  ["retries", "直播重试"],
+])("直播计数 %s 只在本场本阶段精确查询，输入关键词继续求交集", async (metric, term) => {
+  const path = live + "&kind=live_segment.asr&metric=" + metric;
+  expect(canReopenTab(path)).toBe(true);
+  const requests = openTasks(path);
+  const chip = await screen.findByRole("button", { name: "清除「" + term + "」筛选" });
+  await waitFor(() => expect(requests[0]?.get("q")).toBe(term));
+  fireEvent.change(screen.getByLabelText("搜索任务"), { target: { value: "abc" } });
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe(term + " abc"));
+  for (const request of requests) {
+    expect(request.get("kind")).toBe("live_segment.asr");
+    expect(request.get("live_session_id")).toBe(session);
+    expect(request.get("sequence")).toBe("0");
+    expect(request.has("states") || request.has("state") || request.has("metric")).toBe(false);
+  }
+  await userEvent.click(chip);
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("abc"));
+  expect(requests.at(-1)?.get("live_session_id")).toBe(session);
+});

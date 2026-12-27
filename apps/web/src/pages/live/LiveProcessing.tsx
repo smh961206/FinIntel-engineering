@@ -157,12 +157,12 @@ function StageCard({
   const step = stageRank(row.kind) + 1;
   const stats = (
     [
-      ["积压", row.pending, { state: "active" }],
+      ["积压", row.pending, { metric: "pending" }],
       ["运行", row.running, { state: "RUNNING" }],
-      ["重试", row.retries, {}],
-      ["历史异常", row.failures, { state: "failed" }],
-      ["未恢复失败", row.unrecovered_failures, { state: "failed", unrecovered: true }],
-      ["待对账", row.reconciling, { state: "RETRY_WAITING" }],
+      ["重试", row.retries, { metric: "retries" }],
+      ["历史异常", row.failures, { metric: "history" }],
+      ["未恢复失败", row.unrecovered_failures, { metric: "unresolved" }],
+      ["待对账", row.reconciling, { metric: "reconciling" }],
     ] as const
   ).filter(([, value]) => value > 0);
   return (

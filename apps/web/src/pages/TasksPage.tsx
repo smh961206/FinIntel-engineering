@@ -289,7 +289,7 @@ function TaskListPage() {
           : states.length
             ? { states: states.join(",") }
             : {}),
-        ...(serverQuery ? { q: serverQuery } : {}),
+        ...(serverQuery ? { q: [advancedQuery.q, serverQuery].filter(Boolean).join(" ") } : {}),
         ...(liveSessionId ? { live_session_id: liveSessionId } : {}),
         ...(unrecovered ? { unrecovered: true } : {}),
         ...(sequence !== null ? { sequence } : {}),
@@ -603,7 +603,7 @@ function TaskListPage() {
                 title="搜索任务、博主、直播标题或编号。同名标题或博主可加引号，如“已恢复”"
                 value={search}
                 onChange={setSearch}
-                maxLength={200}
+                maxLength={advancedQuery.q ? 199 - advancedQuery.q.length : 200}
               />
             </div>
           </div>
