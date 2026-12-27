@@ -1538,7 +1538,11 @@ tasks:
     - scripts/test_m1_pipeline.sh
     - backend/tests/integration/test_worker_resume.py
     - backend/tests/integration/test_worker_dispatch_recovery_pg.py
-    remaining: 首两批离线 248 项、隔离 PG17 25 项通过。旧版首次排空切换阻塞。待补已建任务观测、持续到件调度和未建任务等专项验证。未部署，真实续接、费用与录制不受影响待另行核验。
+    - backend/tests/integration/test_worker_backlog_pg.py
+    - backend/tests/integration/test_worker_catchup_pg.py
+    - backend/tests/integration/test_worker_terminal_fence.py
+    - backend/tests/integration/test_worker_manifest_gap.py
+    remaining: 3ea4a9fd 离线联合 520 项、隔离 PG17 35 项通过。旧版首次切换仍因缺乏可信排空证据阻塞。未部署，实机版本、切换回退、持续积压、真实续接、费用与录制不受影响须另行核验。
   M2-07:
     status: not_started
     evidence: []
