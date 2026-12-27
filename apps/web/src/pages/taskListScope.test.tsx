@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { readViews, writeViews } from "./taskViews";
 import { App } from "../App";
 import { useLayoutStore } from "../stores/layoutStore";
@@ -9,6 +9,11 @@ import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
 import { canReopenTab } from "../stores/closedTabPath";
 import { sessionTasksHref } from "./live/sessionTasks";
+
+// 先加载真实路由模块，避免把首次转换代码的时间计入界面交互等待。
+beforeAll(async () => {
+  await import("./TasksPage");
+});
 
 const session = "00000000-0000-4000-8000-000000000222";
 

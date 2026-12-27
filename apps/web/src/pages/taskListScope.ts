@@ -420,17 +420,25 @@ export function useTaskListScope() {
 interface RestoreGoal {
   scope: string;
   page: number;
-  offset: number;
+  offset?: number;
 }
 
-// 只有用户显式恢复后才续读冷缓存。使用新查询的游标，不保存或重放上次的游标。
+// 主动恢复普通筛选或重新进入原标签时，只沿新查询的游标续读。标签滚动由应用外壳恢复。
 export function useTaskPageRestore(
-  goal: RestoreGoal | null,
+  requested: RestoreGoal | null,
+  pageKey: string,
   scope: string,
   page: number,
   query: UseInfiniteQueryResult<InfiniteData<TaskPage>>,
 ) {
-  const [, setPage] = useTabState("tasks.page", { scope, page });
+  const [saved, setPage] = useTabState(pageKey, { scope, page });
+  // 仅在挂载时读取一次，筛选变更和手动翻页不能触发自动续读。
+  const [initial] = useState<RestoreGoal | null>(() =>
+    saved.scope === scope && Number.isSafeInteger(saved.page) && saved.page > page
+      ? { scope, page: saved.page }
+      : null,
+  );
+  const goal = requested ?? initial;
   const [finished, setFinished] = useState<RestoreGoal | null>(null);
   const [hint, setHint] = useState("");
   const active = goal && goal !== finished && goal.scope === scope;
@@ -451,6 +459,7 @@ export function useTaskPageRestore(
 
   useLayoutEffect(() => {
     if (!goal || !active) {
+      if (goal && goal.scope !== scope) setFinished(goal);
       setHint("");
       return;
     }
@@ -461,7 +470,12 @@ export function useTaskPageRestore(
     if (!query.data) return;
     if (page === goal.page) {
       const workspace = document.getElementById("app-workspace");
-      if (workspace && Number.isFinite(goal.offset) && goal.offset >= 0)
+      if (
+        workspace &&
+        goal.offset !== undefined &&
+        Number.isFinite(goal.offset) &&
+        goal.offset >= 0
+      )
         workspace.scrollTop = goal.offset;
       setFinished(goal);
       return;
@@ -479,6 +493,6 @@ export function useTaskPageRestore(
     } else {
       setHint("已恢复筛选，原页暂时无法定位，当前显示已加载的最后一页。");
     }
-  }, [active, goal, page, query]);
+  }, [active, goal, page, query, scope]);
   return active ? hint : "";
 }
