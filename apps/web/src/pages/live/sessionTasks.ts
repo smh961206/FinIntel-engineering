@@ -1,10 +1,27 @@
+// 地址保存来源计数，服务端继续使用任务搜索，不新增业务状态。
+export const liveMetrics = {
+  pending: "直播积压",
+  retries: "直播重试",
+  history: "直播历史异常",
+  unresolved: "直播未恢复失败",
+  reconciling: "直播待对账",
+} as const;
+export type LiveMetric = keyof typeof liveMetrics;
+
 export function sessionTasksHref(
   sessionId: string,
-  options: { kind?: string; state?: string; unrecovered?: boolean; sequence?: number } = {},
+  options: {
+    metric?: LiveMetric;
+    kind?: string;
+    state?: string;
+    unrecovered?: boolean;
+    sequence?: number;
+  } = {},
 ) {
   const params = new URLSearchParams();
   params.set("live_session_id", sessionId);
   if (options.kind) params.set("kind", options.kind);
+  if (options.metric) params.set("metric", options.metric);
   if (options.state) params.set("state", options.state);
   if (options.unrecovered) params.set("unrecovered", "1");
   if (options.sequence !== undefined) params.set("sequence", String(options.sequence));

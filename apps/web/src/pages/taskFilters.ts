@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { ApiSchemas } from "../api/client";
 import type { TaskListQuery } from "../api/tasks";
 import { platform } from "./creatorConfig";
-import { readSessionFilter } from "./live/sessionTasks";
+import { readSessionFilter, liveMetrics, type LiveMetric } from "./live/sessionTasks";
 
 export type TaskSort = ApiSchemas["TaskSort"];
 export const taskSortLabels = {
@@ -51,6 +51,7 @@ export type TaskFilters = Pick<
   "platform" | "account_id" | "billing_state" | "prompt_version_id" | "glossary_version_id"
 > & {
   focus?: TaskFocus | "partial";
+  metric?: LiveMetric;
   model_id?: Model;
   period?: TaskPeriod;
   created_from?: string;
@@ -68,6 +69,7 @@ export const taskFilterKeys = [
   "prompt_version_id",
   "glossary_version_id",
   "focus",
+  "metric",
 ] as const satisfies readonly (keyof TaskFilters)[];
 
 const dayMs = 86_400_000;
@@ -104,6 +106,7 @@ const options = {
   model_id: taskModels,
   billing_state: taskBillingStates,
   focus: taskFocusLabels,
+  metric: liveMetrics,
 };
 
 // 地址、标签恢复与来源快照使用同一校验。一个条件无效也不能静默退回无条件查询。
@@ -167,9 +170,10 @@ function boundary(day: string, shift = 0) {
 }
 
 export function taskFilterQuery(filters: TaskFilters, today: string) {
-  const { period, created_from, created_to, ...rest } = filters;
+  const { period, created_from, created_to, metric, ...rest } = filters;
   return {
     ...rest,
+    ...(metric ? { q: liveMetrics[metric] } : {}),
     ...(period
       ? {
           created_from: boundary(today, period === "week" ? -6 : period === "yesterday" ? -1 : 0),
@@ -233,6 +237,8 @@ export function taskChips(filters: TaskFilters) {
       label: "费用 " + taskBillingStates[billing_state],
       hint: "清除费用状态",
     });
+  if (filters.metric)
+    chips.push({ keys: ["metric"], label: liveMetrics[filters.metric], hint: "清除直播计数条件" });
   if (focus)
     chips.push({
       keys: ["focus"],

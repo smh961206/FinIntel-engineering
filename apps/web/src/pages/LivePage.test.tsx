@@ -2287,7 +2287,7 @@ it("处理进度只显示历史异常和未恢复失败统计，不展示具体�
             running: 1,
             failures: 3,
             unrecovered_failures: 1,
-            reconciling: 0,
+            reconciling: 5,
             retries: 4,
             last_at: session.detected_at,
             last_task_id: first.id,
@@ -2347,8 +2347,25 @@ it("处理进度只显示历史异常和未恢复失败统计，不展示具体�
   expect(modal.getByText("已发布")).toBeVisible();
   expect(modal.getByRole("link", { name: "3" })).toHaveAttribute(
     "href",
-    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&state=failed",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&metric=history",
   );
+  for (const [label, filter] of [
+    ["积压", "metric=pending"],
+    ["重试", "metric=retries"],
+    ["运行", "state=RUNNING"],
+    ["待对账", "metric=reconciling"],
+    ["未恢复失败", "metric=unresolved"],
+  ] as const) {
+    expect(
+      within(card as HTMLElement)
+        .getByText(label, { selector: "dt" })
+        .closest("div")
+        ?.querySelector("a"),
+    ).toHaveAttribute(
+      "href",
+      "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&" + filter,
+    );
+  }
   expect(modal.queryByText("历史异常 分析未完成")).toBeNull();
   expect(modal.queryByText("最近异常 分析未完成")).toBeNull();
   expect(modal.queryByText("分片 #0 · 00:00:00–00:00:30.100")).toBeNull();

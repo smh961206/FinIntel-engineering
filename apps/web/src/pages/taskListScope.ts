@@ -102,12 +102,15 @@ export function useTaskListScope() {
   const invalidScope =
     invalidOverview ||
     invalidFilters ||
+    (!!filters.metric && !liveSessionId) ||
     (params.has("live_session_id") &&
       (!liveSessionId || params.getAll("live_session_id").length !== 1)) ||
     (params.has("sequence") && (sequence === null || params.getAll("sequence").length !== 1));
   const scoped = invalidScope || overview || !!liveSessionId;
   const scopeKey = overview ? "tasks.overview" : "tasks.live";
-  const liveScope = liveSessionId ? liveSessionId + "/" + String(sequence) : "";
+  const liveKey = (part: number | null, metric = filters.metric ?? "") =>
+    liveSessionId + "/" + String(part) + (metric ? "/" + metric : "");
+  const liveScope = liveSessionId ? liveKey(sequence) : "";
   const scope = invalidScope ? "invalid" : overview ? "overview" : liveScope;
   const storedState = useLayoutStore((store) => store.taskStateFilter);
   const setStoredState = useLayoutStore((store) => store.setTaskStateFilter);
@@ -209,7 +212,7 @@ export function useTaskListScope() {
 
   const changeSequence = (next: URLSearchParams, target: number | null) => {
     if (!liveSessionId || target === sequence) return;
-    setScopedSearch({ scope: liveSessionId + "/" + String(target), value: search });
+    setScopedSearch({ scope: liveKey(target), value: search });
     if (target === null) next.delete("sequence");
     else next.set("sequence", String(target));
   };
@@ -221,6 +224,7 @@ export function useTaskListScope() {
     });
   const removeFilters = (keys: readonly (keyof TaskFilters)[]) =>
     patchParams((next) => {
+      if (keys.includes("metric")) setScopedSearch({ scope: liveKey(sequence, ""), value: search });
       for (const key of keys) next.delete(key);
     });
   const applyView = (view: TaskView, target: number | null = sequence, draft?: TaskFilters) => {
@@ -263,6 +267,7 @@ export function useTaskListScope() {
       setScopedSearch(null);
       const ordinary = new URLSearchParams(keepKind ? { kind: keepKind } : {});
       writeTaskFilters(ordinary, filters);
+      ordinary.delete("metric");
       setParams(ordinary, { replace: true });
       return;
     }
