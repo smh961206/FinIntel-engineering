@@ -153,12 +153,15 @@ it("快速搜索三组首批各显示五条，键盘可跨组，显示更多按�
   await user.click(await screen.findByRole("button", { name: "搜索或跳转" }));
   const dialog = within(await screen.findByRole("dialog", { name: "全局搜索" }));
   await user.type(dialog.getByLabelText("全局搜索关键词"), "山海");
-  const groups = [];
-  for (const [, name] of sources) {
-    const group = within(await dialog.findByRole("region", { name }));
-    groups.push(group);
+  async function expectFirstPage(palette: typeof dialog) {
+    const counts = [];
+    for (const [, name] of sources) {
+      const group = within(await palette.findByRole("region", { name }));
+      counts.push(group.getAllByRole("listitem").length);
+    }
+    expect(counts).toEqual([5, 5, 5]);
   }
-  expect(groups.map((group) => group.getAllByRole("listitem").length)).toEqual([5, 5, 5]);
+  await expectFirstPage(dialog);
   await user.keyboard("{ArrowDown>6/}");
   expect(dialog.getByRole("button", { name: /山海直播1/ })).toHaveFocus();
   for (const [, name] of sources) {
@@ -167,4 +170,93 @@ it("快速搜索三组首批各显示五条，键盘可跨组，显示更多按�
     await waitFor(() => expect(group.getAllByRole("listitem")).toHaveLength(10));
     expect(group.queryByRole("button", { name: `显示更多${name}` })).toBeNull();
   }
+
+  await user.keyboard("{Control>}k{/Control}");
+  await screen.findByRole("button", { name: "搜索或跳转" });
+  await user.keyboard("{Control>}k{/Control}");
+  const reopened = within(await screen.findByRole("dialog", { name: "全局搜索" }));
+  await user.type(reopened.getByLabelText("全局搜索关键词"), "山海");
+  await expectFirstPage(reopened);
+});
+
+it("键盘加载末页后可从新增首项继续选择，清空后同词搜索回到首批", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("*/api/v1/creators", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const next = params.get("cursor") === "next";
+      const ids = !params.has("q") ? [] : next ? [2, 3] : [1, 2];
+      return HttpResponse.json({
+        items: ids.map((i) => ({ id: String(i), name: `清泉博主${i}`, active: true, revision: 1 })),
+        accounts: [],
+        next_cursor: next ? null : "next",
+      });
+    }),
+  );
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "搜索或跳转" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "全局搜索" }));
+  const search = dialog.getByLabelText("全局搜索关键词");
+  await user.type(search, "清泉");
+  const more = await dialog.findByRole("button", { name: "显示更多博主" });
+  await user.keyboard("{ArrowDown>2/}");
+  await user.tab();
+  expect(more).toHaveFocus();
+  await user.keyboard("{Enter}");
+  const added = await dialog.findByRole("button", { name: /清泉博主3/ });
+  expect(added).toHaveFocus();
+  await user.keyboard("{ArrowUp}");
+  expect(dialog.getByRole("button", { name: /清泉博主2/ })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(search).toHaveFocus();
+  await user.type(search, "清泉");
+  expect(await dialog.findByRole("button", { name: /清泉博主1/ })).toBeVisible();
+  expect(dialog.queryByRole("button", { name: /清泉博主3/ })).toBeNull();
+  expect(dialog.getByRole("button", { name: "显示更多博主" })).toBeEnabled();
+});
+
+it.each([false, true])("任务续页重试不重复请求，焦点是否已离开按钮为 %s", async (leave) => {
+  const user = userEvent.setup();
+  let requests = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("*/api/v1/tasks", async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (!params.has("q")) return HttpResponse.json({ items: [], next_cursor: null });
+      if (!params.has("cursor"))
+        return HttpResponse.json({ items: [taskFixture], next_cursor: "next" });
+      if (++requests === 1) return new HttpResponse(null, { status: 503 });
+      await gate;
+      return HttpResponse.json({
+        items: [{ ...taskFixture, id: "abcdef12-0000-4000-8000-000000000001" }],
+        next_cursor: null,
+      });
+    }),
+  );
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "搜索或跳转" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "全局搜索" }));
+  const search = dialog.getByLabelText("全局搜索关键词");
+  await user.type(search, "任务续页");
+  const more = await dialog.findByRole("button", { name: "显示更多任务" });
+  more.focus();
+  await user.keyboard("{Enter}");
+  expect(await dialog.findByRole("button", { name: "重试加载" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  try {
+    expect(await dialog.findByRole("button", { name: "正在加载…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.keyboard("{Enter}");
+    if (leave) await user.click(search);
+  } finally {
+    release();
+  }
+  const added = await dialog.findByRole("button", { name: /abcdef12/ });
+  expect(requests).toBe(2);
+  expect(leave ? search : added).toHaveFocus();
 });
