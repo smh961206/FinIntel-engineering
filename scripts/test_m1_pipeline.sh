@@ -2,13 +2,42 @@
 # 只允许本机随机端口和全新内存卷。不会读取现有项目数据库地址。
 set -euo pipefail
 cd "$(dirname "$0")/../backend"
+# 无参数才运行默认套件。先拒绝误拼或混用开关，再创建临时库。
+invalid_pipeline_args() {
+  echo "未知专项或参数数量错误。默认套件不带参数，Worker 续接只传 --worker-resume。" >&2
+  exit 2
+}
+case "${1:-}" in
+  "") [[ $# == 0 ]] || invalid_pipeline_args ;;
+  --offline-transcript) [[ $# == 2 || $# == 3 ]] || invalid_pipeline_args ;;
+  --local-playback) [[ $# == 3 ]] || invalid_pipeline_args ;;
+  --worker-resume|--monitor-check|--live-recovery|--business-notices|\
+  --idle-cost|--idle-history|--idle-runtime|--summary-requests|--glossary|\
+  --prompt-workspace|--auxiliary-display|--system-budget|--next-live-text|\
+  --container-restart|--auto-restart|--container-recreate|--capacity-check|\
+  --volume-check|--concurrent-check|--soak-check|--storage-check)
+    [[ $# == 1 ]] || invalid_pipeline_args ;;
+  *) invalid_pipeline_args ;;
+esac
 # libpq 的 hostaddr 和 service 可覆盖下方 PGHOST。临时测试不继承外部连接目标。
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 export PATH="$PWD/.venv/bin:$PATH" PYTHONPATH="$PWD/src:$PWD/tests/integration"
+db_args=(--pull=never --rm -d -p 127.0.0.1::5432)
+if [[ "${1:-}" == --worker-resume ]]; then
+  # 本专项只用本机临时库。禁止继承真实服务、测试选择器、凭据文件或外部 PG 选项。
+  unset "${!FININTEL_@}" "${!PG@}" "${!M004_@}" "${!PYTEST_@}" LOCAL_TRANSCRIPT_SAMPLE
+  export PGPASSFILE=/dev/null PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+  db_args+=(--cpus=1 --memory=512m)
+  if [[ "${DOCKER_HOST:-unix://}" != unix://* ]] ||
+    [[ "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" != unix://* ]]; then
+    echo "Worker 续接回归仅允许本机 Docker 套接字" >&2
+    exit 2
+  fi
+fi
 image=$(awk '/image:/{print $2}' ../deploy/db/m002-test-compose.yaml)
 POSTGRES_PASSWORD=$(python -c 'import secrets; print(secrets.token_hex(24))')
 export POSTGRES_PASSWORD
-container=$(docker run --pull=never --rm -d -p 127.0.0.1::5432 \
+container=$(docker run "${db_args[@]}" \
   --tmpfs /var/lib/postgresql/data --tmpfs /run/secrets \
   -e POSTGRES_DB=finintel -e POSTGRES_PASSWORD \
   -v "$PWD/../deploy/db/10-bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro" \
@@ -71,6 +100,55 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+if [[ "${1:-}" == "--worker-resume" ]]; then
+  # 积压快照和调度翻页需要空库。随后是消费整个队列的故障注入，最后按任务隔离。
+  M004_EVIDENCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finintel-worker-resume.XXXXXXXX")
+  export M004_EVIDENCE_DIR FININTEL_MEDIA_DIR="$M004_EVIDENCE_DIR/media"
+  mkdir "$FININTEL_MEDIA_DIR"
+  echo "Worker 续接隔离报告 $M004_EVIDENCE_DIR/results.xml"
+  python -m pytest -v -p no:cacheprovider --tb=short -m integration \
+    --basetemp="$M004_EVIDENCE_DIR/pytest" --junitxml="$M004_EVIDENCE_DIR/results.xml" \
+    tests/integration/test_worker_backlog_pg.py \
+    tests/integration/test_worker_catchup_pg.py \
+    tests/integration/test_runtime_integration.py::test_outbox_crash_windows_and_lost_job_reconciliation \
+    tests/integration/test_runtime_integration.py::test_worker_sigkill_lease_recovery_requeues_only_safe_work \
+    tests/integration/test_runtime_integration.py::test_lease_recovery_fences_old_results_and_holds_unknown_side_effects \
+    tests/integration/test_worker_dispatch_recovery_pg.py \
+    tests/integration/test_worker_terminal_fence.py \
+    tests/integration/test_worker_manifest_gap.py \
+    tests/integration/test_worker_resume.py \
+    tests/integration/test_asr_checkpoint.py \
+    tests/integration/test_asr_lost.py \
+    tests/integration/test_analysis_pipeline.py::test_three_summary_tasks \
+    tests/integration/test_analysis_pipeline.py::test_unknown_analysis_stops_resend
+  python - "$M004_EVIDENCE_DIR/results.xml" <<'PY'
+import sys
+from xml.etree import ElementTree
+
+cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
+if not cases or any(case.find(tag) is not None for case in cases for tag in ("skipped", "failure", "error")):
+    sys.exit("Worker 续接回归没有执行或存在未通过项，请核对测试报告")
+# 标记误删可能使整组用例被 -m 静默排除，pytest 仍可退出 0。
+expected = {
+    "test_worker_resume": {
+        f"test_worker_resume[{cut}]" for cut in ("claimed", "before_settle", "before_publish")
+    },
+    "test_worker_dispatch_recovery_pg": {
+        "test_healthy_prefix_orphan_jobs_and_late_claim",
+        "test_recheck_after_selection_and_atomic_rollback",
+        "test_prior_costs_and_active_attempts_do_not_block_next_page",
+        "test_lease_recovery_rechecks_generation_and_expiry",
+    },
+}
+for module, names in expected.items():
+    executed = {
+        case.get("name") for case in cases if case.get("classname", "").split(".")[-1] == module
+    }
+    if missing := names - executed:
+        sys.exit(f"{module} 缺少必验场景 {sorted(missing)}")
+PY
+  exit 0
+fi
 if [[ "${1:-}" == "--idle-cost" ]]; then
   export M004_EVIDENCE_DIR
   M004_EVIDENCE_DIR=$(mktemp -d)

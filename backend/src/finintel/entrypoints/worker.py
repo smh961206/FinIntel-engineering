@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import os
-from contextlib import suppress
+import signal
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
+from procrastinate.worker import Worker
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -50,6 +51,7 @@ from finintel.config.models import (
 )
 from finintel.db.models import ProviderConfig
 from finintel.db.session import Database
+from finintel.entrypoints.worker_control import WorkerControl
 from finintel.heartbeat import write_heartbeat
 from finintel.live_maintenance import live_maintenance
 from finintel.runtime.bootstrap import (
@@ -82,6 +84,15 @@ from finintel.transcription.reading_layout_jobs import ReadingLayoutHandler
 from finintel.transcription.real_correction import HANDLER as REAL_CORRECTION_HANDLER
 from finintel.transcription.real_correction import MODEL_ROLE as CORRECTION_ROLE
 from finintel.transcription.real_correction import RealCorrectionHandler
+
+
+class _QueueWorker(Worker):
+    async def run(self) -> None:
+        await super().run()  # type: ignore[no-untyped-call]
+        # 3.12.0 的最后一次 fetch 超时会跳过注销且正常返回。此时不可证明
+        # 已经排空。只读核对该版本的异常标志，不干预队列内部任务或停止事件。
+        if self._database_unresponsive:
+            raise RuntimeError("队列抓取未确认，不能证明 Worker 已排空")
 
 
 def _pro_loaded_marker_state(
@@ -407,13 +418,29 @@ async def load_managed_providers(
 
 
 async def run_worker() -> None:
+    # 初始化的第一次 await 前就接管信号，直到最后一个资源关闭后才解除。
+    control = WorkerControl()
+    loop = asyncio.get_running_loop()
+    async with AsyncExitStack() as lifetime:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, control.terminate)
+            lifetime.callback(loop.remove_signal_handler, sig)
+        await _run_worker(control, lifetime)
+
+
+async def _run_worker(control: WorkerControl, lifetime: AsyncExitStack) -> None:
     context = await RuntimeContext.build(Role.WORKER)
+    lifetime.push_async_callback(context.close)
+    if control.is_closing():
+        return
     config = runtime_config_from_environment()
     await require_recovery_marker(
         context.database,
         schema_revision=CURRENT_MIGRATION_REVISION,
         business_tables=EXPECTED_BUSINESS_TABLES,
     )
+    if control.is_closing():
+        return
     budget_limits = (
         FAKE_BUDGET_LIMITS
         if context.settings.runtime.mode == "fake"
@@ -445,6 +472,11 @@ async def run_worker() -> None:
             runtime_configs,
             shared_credential,
         ) = await load_managed_providers(context.database, context.provider_cipher, deployment)
+        for provider in (real_asr, real_correction, real_reading):
+            if provider is not None:
+                lifetime.push_async_callback(provider.close)
+        if control.is_closing():
+            return
         if real_correction:
             assert isinstance(real_correction.pilot, CorrectionPilot)
             correction_pilot = real_correction.pilot
@@ -478,6 +510,9 @@ async def run_worker() -> None:
             model_id=pro.model_id,
             tariff=pro.tariff,
         )
+        lifetime.push_async_callback(real_pro.close)
+        if control.is_closing():
+            return
     real_sessions = deployment.asr_sessions if real_asr else ()
     worker, stack = await build_application_worker(
         database=context.database,
@@ -497,11 +532,15 @@ async def run_worker() -> None:
         shared_credential=shared_credential,
         pro_loaded_state=_pro_loaded_marker_state(real_pro, requested_queues),
     )
+    if control.is_closing():
+        return
     if deployment.asr_accounts:
         from finintel.live_policy import enable_standard_processing
 
         async with context.database.session_factory.begin() as db:
             await enable_standard_processing(db)
+        if control.is_closing():
+            return
     heartbeat_path = context.settings.deployment.heartbeat_file
 
     async def heartbeat_loop() -> None:
@@ -516,7 +555,6 @@ async def run_worker() -> None:
             )
             await asyncio.sleep(5)
 
-    heartbeat_task = asyncio.create_task(heartbeat_loop())
     if requested_queues:
         unknown = set(requested_queues) - set(config.queues.queues)
         if unknown:
@@ -530,27 +568,30 @@ async def run_worker() -> None:
     )
     if not 1 <= concurrency <= 32:
         raise ValueError("Worker 并发超出允许范围")
-    worker_options: dict[str, Any] = {
-        "queues": queues,
-        "concurrency": concurrency,
-        "name": "worker",
-        "wait": True,
-        "listen_notify": True,
-        "fetch_job_polling_interval": fetch_poll_interval(queues),
-        "update_heartbeat_interval": config.queues.limits.heartbeat_seconds,
-        "stalled_worker_timeout": max(3.0, config.queues.limits.heartbeat_seconds * 3),
-        "install_signal_handlers": True,
-        "delete_jobs": "never",
-    }
 
-    async def run_app() -> None:
-        await worker.app.run_worker_async(**worker_options)
+    def consumer(worker_id: str) -> Worker:
+        return _QueueWorker(
+            app=worker.app,
+            queues=queues,
+            concurrency=concurrency,
+            name=worker_id,
+            wait=True,
+            listen_notify=True,
+            fetch_job_polling_interval=fetch_poll_interval(queues),
+            update_heartbeat_interval=config.queues.limits.heartbeat_seconds,
+            stalled_worker_timeout=max(3.0, config.queues.limits.heartbeat_seconds * 3),
+            install_signal_handlers=False,
+            shutdown_graceful_timeout=None,
+            delete_jobs="never",
+        )
 
+    worker.app.perform_import_paths()  # type: ignore[no-untyped-call]
+    heartbeat_task = asyncio.create_task(heartbeat_loop())
     try:
         # 专用批处理进程不运行扫描器，只消费已经由主 Worker 排入的任务。
         if os.environ.get("FININTEL_WORKER_MAINTENANCE", "1") == "0":
             async with worker.app.open_async():
-                await run_app()
+                await control.serve(consumer)
             return
         async with (
             worker.app.open_async(),
@@ -576,21 +617,12 @@ async def run_worker() -> None:
                 notification_dsn=queue_database_url(context.settings),
             ),
         ):
-            await run_app()
+            await control.serve(consumer)
     finally:
         heartbeat_task.cancel()
         with suppress(asyncio.CancelledError):
             await heartbeat_task
         heartbeat_path.unlink(missing_ok=True)
-        if real_asr is not None:
-            await real_asr.close()
-        if real_correction is not None:
-            await real_correction.close()
-        if real_reading is not None:
-            await real_reading.close()
-        if real_pro is not None:
-            await real_pro.close()
-        await context.close()
 
 
 def main() -> None:

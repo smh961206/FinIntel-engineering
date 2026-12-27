@@ -33,6 +33,7 @@
 - 四类对象任一存在即禁止打断录制器。未结束直播会话为 `ACTIVE`、`SUSPECT_END` 或 `FINALIZING`。直播监控为 `monitor_cursors.kind='live'` 且（状态为 `LIVE`、`UNKNOWN` 或 `cursor_data.last_known='LIVE'`）。未结束录制为 `recording_runs.ended_at IS NULL`。有效租约为 `recording_leases.expires_at > clock_timestamp()`。
 - 按[部署门禁](docs/architecture/deployment.md#开发测试部署保护门禁)在实际目标逐服务只读复查。本机用当前主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service <服务名>`。不指定服务或加 `--affects-collector` 按录制器检查。旧工作树和历史发布包里的检查不得作为放行依据。检查失败停止该步骤。录制器受保护时报告博主、平台、对象类型，待自然结束后复查全部清零，禁止停录、强制封存、删除、清理或改挂载来解除保护。
 - 独立切换只更新目标服务，使用 `--no-deps` 并核对录制器实例、启动时间、重启次数和挂载不变。禁止整栈重建、`down`、`--remove-orphans` 或重启 Docker 绕过保护。回退同样执行。最终报告门禁结果、实际更新及暂缓的服务。
+- Worker 发布另按 [M1-14](docs/development/M1-14.md) 和 [ADR-315](docs/adr/ADR-315.md) 逐实例核对接单、排空、断点、在途费用及积压。禁止同时切换多个消费者。旧版无排空能力、排空超时或状态不明时停在切换前，不能通过强杀、删队列、盲重发或修改费用状态推进。录制保护通过不代表 Worker 已可切换。
 - 这是 Codex 操作约束和只读检查，不能拦截人工 Docker 命令。检查后仍可能有新直播开始，切换前必须复查。
 
 ## 工程执行

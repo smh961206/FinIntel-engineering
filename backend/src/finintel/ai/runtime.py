@@ -673,7 +673,8 @@ class AgentRuntime:
             run = await uow.session.scalar(
                 select(AgentRun).where(AgentRun.id == run_id).with_for_update()
             )
-            if run is None:
+            # 失租恢复可能已关闭本次运行。回执另行核账，迟到结果不能改写终态和结束时间。
+            if run is None or run.state != AgentRunState.RUNNING.value:
                 return
             run.state = state.value
             run.finished_at = datetime.now(UTC)

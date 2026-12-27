@@ -72,6 +72,23 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 回归 [ADR-311](../adr/ADR-311.md) 时，录制保护通过后运行 `bash scripts/test_m1_pipeline.sh --live-recovery`。临时 PG 覆盖录像续租和超时回滚、双轨同序号登记、过期分段的两种发送时点以及总结的冻结来源。共用临时库的用例应结束自己模拟的过期运行，避免影响后续对账。另跑 `pnpm --dir apps/web test TasksPage RecordingNotice taskGuidance`。六种宽度的状态切换已纳入 `apps/web/scripts/test_tasks_browser.py`，按本机浏览器规则执行。完整命令见[本次记录](M1-02/live-recovery-311.md)。
 
+## Worker 发布和自动续接
+
+依据 [ADR-315](../adr/ADR-315.md) 和 [M1-14 分项报告](M1-14.md)，先在当前主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`。本批重测只由集成负责人串行执行。录制保护未通过或资源余量不明时只做轻量离线检查。
+
+从仓库根目录执行 `bash scripts/test_m1_pipeline.sh --worker-resume`，不追加参数。入口不继承外部 PG、FinIntel 和 pytest 选择配置，仅使用本地 Docker 套接字、临时 PG17、随机回环端口、合成输入与 Fake 或 MockTransport。临时库限 1 CPU、512 MiB。SIGKILL 仅针对用例启动的子进程。空结果、跳过或失败不能通过。证据放在本次专用的临时目录内，保留 JUnit 报告和运行时故障记录。执行 `backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q scripts/test_worker_resume_entry.py` 可离线检查参数、选例、隔离、失败退出及临时库释放，无需 Docker。
+
+首两批联合离线回归在仓库根目录执行以下命令。排空测试会绑定临时 Unix 套接字。若沙箱禁止绑定，记录环境失败并按本机授权流程单独复测。脚本测试使用替身，不访问部署目标。
+
+```sh
+PYTHONPATH=backend/src:backend/tests:scripts backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q --tb=short \
+  scripts/test_worker_resume_entry.py scripts/test_worker_backlog.py \
+  scripts/test_worker_bootstrap_contract.py scripts/test_worker_rollout.py \
+  backend/tests/test_worker_catchup.py backend/tests/test_worker_charge_resume.py \
+  backend/tests/test_worker_charge_resume_stages.py backend/tests/test_worker_control.py \
+  backend/tests/test_worker_dispatch_recovery.py backend/tests/test_worker_manifest_resume.py
+```
+
 ## 直播校对和语义分段
 
 按 [ADR-304](../adr/ADR-304.md) 核对 M1-03、M1-04、M1-08 和 M3-01。未来 M2-03 复用这些约束。只在现行任务字段登记保留、暂缓和取消的状态，历史验收记录不作新待办。
@@ -153,4 +170,6 @@ DTO 样本用 `scripts/validate_m2_preimplementation.py` 单独校验；通过�
 和样本一致，不能代替正式契约、真实 PG17 迁移、平台授权或模型质量评测。
 
 ## 发布 DoD
+M5-04 直接依赖 P0 [M1-14](M1-14.md)。正式发布前核验 Worker 逐实例切换、自动续接、新旧任务推进和费用一致性。独立开发环境的 PG17 故障注入不能代替实际运行验收。
+
 所有适用的 PRD AT-001～063、UI-001～038、AVAT-01～06、NFR-01～07、FLOW-01～17、POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。

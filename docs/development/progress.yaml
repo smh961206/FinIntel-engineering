@@ -1467,6 +1467,7 @@ tasks:
     status: not_started
     release_requirements:
       - ADR-048 首次正式上线前须通过 CAP-05、AI-02、AI-03 独立质量评测，缺证据不放行
+      - ADR-315 要求 M1-14 通过，逐实例切换、异常续接、积压与费用均须有证据，隔离用例不能替代真实验收
     evidence: []
   MOB-P0:
     status: not_started
@@ -1525,6 +1526,23 @@ tasks:
     status: not_started
     evidence: []
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
+  M1-14:
+    status: in_progress
+    requirement_documents:
+    - docs/adr/ADR-315.md
+    - docs/architecture/deployment.md
+    - docs/architecture/runtime-validation.md
+    evidence:
+    - docs/development/M1-14.md
+    - docs/development/M1-14-bootstrap.md
+    - scripts/test_m1_pipeline.sh
+    - backend/tests/integration/test_worker_resume.py
+    - backend/tests/integration/test_worker_dispatch_recovery_pg.py
+    - backend/tests/integration/test_worker_backlog_pg.py
+    - backend/tests/integration/test_worker_catchup_pg.py
+    - backend/tests/integration/test_worker_terminal_fence.py
+    - backend/tests/integration/test_worker_manifest_gap.py
+    remaining: 首个交接点 4fc668de 与 3ea4a9fd 代码一致，离线联合 520 项、隔离 PG17 35 项通过。其后六笔至 0f6de181 仅验定向离线 180 项及静态检查，未重新验 PG。旧版首次切换缺乏可信排空证据，保持阻塞。未部署，实机切换回退、持续积压、真实续接、费用与录制不受影响待核验。
   M2-07:
     status: not_started
     evidence: []
