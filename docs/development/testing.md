@@ -4,6 +4,8 @@
 
 用 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -m pytest -q scripts/test_task_context.py scripts/test_ui_docs.py scripts/test_adr_relations.py` 检查需求、依赖、场景与决策索引。在不含本机配置和凭据的提交快照执行 `backend/.venv/bin/python scripts/validate_final_design.py`。UI-039 核对 334 项主责、关联任务及发布依赖。UI-040～049 在相应改造中逐条留证，真实业务、跨端、恢复、外部平台和付费验收不由文档检查代替。
 
+按 [ADR-316 分项矩阵](M1-07-delivery-316.md) 复测双平台交付、单页补救、音频包连续性、历史投影、通知、费用和双宽度阅读。评测流程与候选通过率分列。
+
 ## 测试层次
 | 层 | 工具 | 数据 | 门槛 |
 |---|---|---|---|
