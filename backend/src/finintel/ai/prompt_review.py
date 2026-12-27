@@ -9,7 +9,7 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
@@ -447,6 +447,13 @@ class PromptReviewHandler:
             new = await self.provider_side(
                 context, spec, candidate, request, model_identity, "候选"
             )
+            if old.agent_run_id == new.agent_run_id:
+                raise WorkerExecutionError(
+                    "PROMPT_REVIEW_INCOMPLETE",
+                    "基线和候选不能使用同一运行，请核对两侧记录",
+                    retryable=False,
+                    side_effect_state="unknown",
+                )
         report = ReviewResult(
             mode=body.mode,
             task_code=body.task_code,
@@ -687,26 +694,41 @@ class PromptReviewHandler:
                 validate_domain(request.task_code, request.envelope, result.output)
             except (ValueError, KeyError, TypeError) as error:
                 reason, valid = str(error), False
-        # 不能用空账本的合计零元证明已结算。逐笔核对本次运行和本次尝试的真实账本。
+        # 保留未结算和缺账本的预留，避免只看已结算的子集便放行下一侧。
+        versions = spec.baseline_ids if label == "基线" else spec.candidate_ids
         async with self.runtime.database.session() as db:
             receipts = list(
                 await db.execute(
                     select(UsageReservation.id, UsageLedger.budget_amount)
-                    .join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+                    .select_from(UsageReservation)
                     .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                    .outerjoin(
+                        UsageLedger,
+                        and_(
+                            UsageLedger.reservation_id == UsageReservation.id,
+                            UsageReservation.state == "settled",
+                            UsageLedger.usage.contains(
+                                {"simulated": False, "real_supplier_spend": True}
+                            ),
+                        ),
+                    )
                     .where(
                         AgentRun.task_attempt_id == context.claim.attempt_id,
                         AgentRun.id == trace.agent_run_id,
-                        UsageReservation.state == "settled",
-                        UsageLedger.usage.contains(
-                            {"simulated": False, "real_supplier_spend": True}
-                        ),
+                        AgentRun.agent_kind == request.task_code,
+                        AgentRun.state == ("PARTIAL" if refusal else "VALIDATED"),
+                        AgentRun.input_manifest["prompt_version_ids"] == [str(v) for v in versions],
+                        AgentRun.input_manifest["input_version_ids"]
+                        == [str(v) for v in request.input_version_ids],
+                        UsageReservation.state != "released",
                     )
                 )
             )
         if (
             not receipts
             or len(receipts) != len(trace.reservation_ids)
+            or len(receipts) != len(set(trace.reservation_ids))
+            or any(amount is None for _, amount in receipts)
             or {key for key, _ in receipts} != set(trace.reservation_ids)
         ):
             raise WorkerExecutionError(

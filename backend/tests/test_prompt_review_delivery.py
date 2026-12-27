@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 
 from finintel.ai import prompt_review as review
+from finintel.ai.errors import PromptVariableError
 from finintel.ai.models import (
     AgentOutcomeKind,
     AgentRunOutcome,
@@ -18,11 +19,12 @@ from finintel.ai.models import (
     ProviderUsage,
     RunMode,
 )
+from finintel.runtime.models import TaskReviewDetail
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import WorkerExecutionError
 
-GOOD = {"segment_ref": "a", "proposals": []}
-BAD = {"segment_ref": "b", "proposals": []}
+GOOD: dict[str, object] = {"segment_ref": "a", "proposals": []}
+BAD: dict[str, object] = {"segment_ref": "b", "proposals": []}
 
 
 def setup_review(
@@ -94,12 +96,22 @@ def test_replay_delivery_is_separate_from_review_eligibility(
         body[f"{failed}_output"] = BAD
     outcome = asyncio.run(handler.execute(context))
     assert outcome.state == TaskState.SUCCESS
-    report = review.ReviewResult.model_validate(outcome.result_manifest["prompt_review"])
+    report = TaskReviewDetail.model_validate(outcome.result_manifest["prompt_review"])
     assert report.safe_to_review == (failed == "neither")
     assert report.baseline.valid == (failed != "baseline")
     assert report.candidate.valid == (failed != "candidate")
     if failed in ("baseline", "candidate"):
         assert getattr(report, failed).reason == "候选校对返回了样本外分片"
+    service.run.assert_not_awaited()
+
+
+def test_replay_compile_failure_cannot_deliver_a_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    handler, context, service, _ = setup_review(monkeypatch)
+    service.compiler.compile.side_effect = PromptVariableError("样本参数缺失")
+    with pytest.raises(WorkerExecutionError, match="样本参数缺失") as failure:
+        asyncio.run(handler.execute(context))
+    assert failure.value.code == "PROMPT_REVIEW_COMPILE_FAILED"
+    assert not failure.value.retryable
     service.run.assert_not_awaited()
 
 
@@ -158,7 +170,7 @@ def test_confirmed_provider_conclusion(monkeypatch: pytest.MonkeyPatch, conclusi
     db.execute.side_effect = [receipts(old), receipts(new)]
     outcome = asyncio.run(handler.execute(context))
     assert outcome.state == TaskState.SUCCESS
-    report = review.ReviewResult.model_validate(outcome.result_manifest["prompt_review"])
+    report = TaskReviewDetail.model_validate(outcome.result_manifest["prompt_review"])
     assert report.safe_to_review == (conclusion == "pass")
     assert report.baseline.valid
     assert report.candidate.valid == (conclusion == "pass")
@@ -222,3 +234,38 @@ def test_missing_or_prior_usage_blocks_new_calls(
     assert not failure.value.retryable
     assert failure.value.side_effect_state == "unknown"
     assert service.run.await_count == (0 if proof == "prior" else 1)
+
+
+def test_same_provider_run_cannot_prove_both_sides(monkeypatch: pytest.MonkeyPatch) -> None:
+    handler, context, service, db = setup_review(monkeypatch, provider=True)
+    repeated = provider_result(output=GOOD)
+    service.run.return_value = repeated
+    db.execute.return_value = receipts(repeated)
+    with pytest.raises(WorkerExecutionError, match="同一运行") as failure:
+        asyncio.run(handler.execute(context))
+    assert not failure.value.retryable
+    assert service.run.await_count == 2
+
+
+@pytest.mark.parametrize("proof", ["unsettled", "extra_pending", "duplicate_trace"])
+def test_incomplete_receipts_stop_before_candidate(
+    monkeypatch: pytest.MonkeyPatch, proof: str
+) -> None:
+    handler, context, service, db = setup_review(monkeypatch, provider=True)
+    old = provider_result(output=GOOD)
+    key = old.trace.reservation_ids[0]
+    if proof == "duplicate_trace":
+        old = old.model_copy(
+            update={"trace": old.trace.model_copy(update={"reservation_ids": (key, key)})}
+        )
+    service.run.return_value = old
+    db.execute.return_value = {
+        "unsettled": [(key, None)],
+        "extra_pending": [*receipts(old), (uuid4(), None)],
+        "duplicate_trace": receipts(old),
+    }[proof]
+    with pytest.raises(WorkerExecutionError, match="对账") as failure:
+        asyncio.run(handler.execute(context))
+    assert failure.value.side_effect_state == "unknown"
+    assert not failure.value.retryable
+    service.run.assert_awaited_once()
