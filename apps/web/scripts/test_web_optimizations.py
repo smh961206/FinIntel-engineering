@@ -578,6 +578,9 @@ def run_checks(
     dialog.get_by_label("全局搜索关键词").fill("运行")
     expect(dialog.get_by_role("button", name="运行时模拟任务")).to_be_visible()
     page.keyboard.press("Escape")
+    expect(dialog.get_by_label("全局搜索关键词")).to_have_value("")
+    expect(dialog.get_by_label("全局搜索关键词")).to_be_focused()
+    page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
 
     page.goto(ORIGIN + "/live")

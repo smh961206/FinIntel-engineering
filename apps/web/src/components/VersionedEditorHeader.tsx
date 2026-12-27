@@ -32,7 +32,7 @@ export function VersionedEditorHeader({
         {status}
       </div>
       {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 @md:pt-0.5">
+        <div className="editor-actions flex max-w-full flex-wrap items-center justify-end gap-1 @md:shrink-0 @md:pt-0.5">
           {actions}
         </div>
       ) : null}

@@ -35,7 +35,7 @@ export function StatusBadge({
     <Badge className={cn("max-w-full font-medium", statusTones[tone], className)} {...props}>
       <span
         aria-hidden
-        className={cn("size-1.5 shrink-0 rounded-full", recording ? "bg-red-500" : "bg-current")}
+        className={cn("size-1.5 shrink-0 rounded-full", recording ? "bg-recording" : "bg-current")}
       />
       {children}
     </Badge>

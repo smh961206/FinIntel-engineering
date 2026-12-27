@@ -48,7 +48,7 @@ export function DetailPageHeader({
           {children && <div className="text-xs text-secondary">{children}</div>}
         </div>
         {actions && (
-          <div className="ml-auto flex shrink-0 items-center gap-1 @max-[32rem]:w-full @max-[32rem]:justify-end @sm:gap-2">
+          <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 @max-[32rem]:w-full @max-[32rem]:justify-end @sm:gap-2">
             {actions}
           </div>
         )}

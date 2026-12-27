@@ -54,7 +54,7 @@ describe("application shell", () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText("搜索页面、博主、直播或任务…")).toHaveFocus();
     });
-    expect(dialog).toHaveTextContent("内容与知识库搜索 API 尚未接入");
+    expect(dialog).toHaveTextContent("暂不支持搜索正文");
   });
 
   it("总览同时展示今日与本月调用费用并可进入用量与费用明细", async () => {
@@ -515,18 +515,18 @@ describe("application shell", () => {
     render(<App />);
     const creatorTab = await screen.findByRole("tab", { name: "博主详情 · 海风研究 · #7d2a934a" });
     expect(creatorTab.textContent).toBe("博主详情 · 海风研究");
-    expect(creatorTab.querySelector("svg")).toBeNull();
+    expect(creatorTab.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(creatorTab).toHaveAttribute("title", expect.stringContaining("#7d2a934a"));
     const second = await screen.findByRole("tab", { name: "博主详情 · 晨星观察 · #42f4eca7" });
     expect(second.textContent).toBe("博主详情 · 晨星观察");
-    expect(second.querySelector("svg")).toBeNull();
+    expect(second.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     const task = await screen.findByRole("tab", { name: "任务详情 · AI 模拟任务 · #ec5efd6b" });
     const secondTask = await screen.findByRole("tab", {
       name: "任务详情 · AI 模拟任务 · #102cc57f",
     });
     expect(task.textContent).toBe("任务详情 · AI 模拟任务");
     expect(secondTask.textContent).toBe("任务详情 · AI 模拟任务");
-    expect(task.querySelector("svg")).toBeNull();
+    expect(task.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     await user.click(
       screen.getByRole("button", { name: "关闭 任务详情 · AI 模拟任务 · #ec5efd6b" }),
     );
@@ -559,8 +559,8 @@ describe("application shell", () => {
     });
     expect(current).toHaveTextContent("直播详情 · 抖音实时分析");
     expect(historical.textContent).toBe("直播详情 · B站 12/17 23:59");
-    expect(current.querySelector("svg")).toBeNull();
-    expect(historical.querySelector("svg")).toBeNull();
+    expect(current.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(historical.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(historical).toHaveAttribute("title", expect.stringContaining("#archived"));
     await user.click(screen.getByRole("button", { name: /关闭 直播详情 · 抖音实时分析/ }));
     expect(current).not.toBeInTheDocument();
@@ -588,7 +588,7 @@ describe("application shell", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["关闭当前", "关闭其它", "关闭右侧", "关闭全部", "重新打开关闭的标签"]);
+    ).toEqual(["关闭当前", "关闭其它", "关闭右侧", "固定标签", "关闭全部", "重新打开关闭的标签"]);
     expect(within(menu).getByRole("menuitem", { name: "关闭当前" })).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: "Escape" });

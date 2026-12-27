@@ -1,0 +1,155 @@
+import { Check, ChevronDown, Pin, PinOff, X } from "lucide-react";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { tabIdentity, type AppTab } from "../stores/layoutStore";
+import { navigationItemForPath } from "./navigation";
+import { Button } from "./ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { SearchInput } from "./ui/search-input";
+
+type Item = AppTab & { active: boolean; dirty: boolean };
+export function TabSwitcher({
+  items,
+  onTogglePin,
+  onClose,
+}: {
+  items: readonly Item[];
+  onTogglePin: (path: string) => void;
+  onClose: (path: string) => void;
+}) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const visible = items.filter((item) => item.title.toLowerCase().includes(query));
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    if (!next) setFilter("");
+  }
+  function select(path: string) {
+    changeOpen(false);
+    void navigate(path);
+  }
+  return (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="compact"
+          className="h-11 self-center px-2 md:size-8 pointer-coarse:min-w-11 pointer-coarse:h-11"
+          aria-label={"切换已打开的标签，共" + String(items.length) + "个"}
+          title="查看已打开的标签"
+        >
+          <span className="md:hidden">已打开 {items.length}</span>
+          <ChevronDown aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-96 p-0"
+        aria-label="已打开的标签"
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing || filter) {
+            event.preventDefault();
+            if (!event.isComposing) setFilter("");
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey)
+            return;
+          const input = event.currentTarget.querySelector<HTMLInputElement>("[data-search-field]");
+          const buttons = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-switch-tab]"),
+          );
+          const index = buttons.findIndex((button) => event.target === button);
+          if (!input || (index < 0 && event.target !== input)) return;
+          if (event.key === "Enter" && event.target === input && visible[0]) {
+            event.preventDefault();
+            select(visible[0].path);
+          }
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const next =
+              event.key === "ArrowDown" ? index + 1 : index === -1 ? buttons.length - 1 : index - 1;
+            (buttons[next] ?? input).focus();
+          }
+        }}
+      >
+        <div className="sticky top-0 z-10 space-y-2 border-b border-border bg-surface p-3">
+          <div className="flex items-center justify-between text-sm font-semibold">
+            已打开的标签
+            <span className="text-xs font-normal text-muted">
+              {visible.length} / {items.length}
+            </span>
+          </div>
+          <SearchInput
+            label="查找已打开的标签"
+            placeholder="输入标题或短编号"
+            value={filter}
+            onChange={setFilter}
+          />
+        </div>
+        <ul className="p-1">
+          {visible.map((item) => {
+            const Icon = navigationItemForPath(tabIdentity(item.path)).icon;
+            const PinIcon = item.pinned ? PinOff : Pin;
+            return (
+              <li key={tabIdentity(item.path)} className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  data-switch-tab=""
+                  aria-current={item.active ? "page" : undefined}
+                  aria-description={item.pinned ? "已固定" : undefined}
+                  className="flex min-h-11 min-w-0 flex-1 scroll-mt-28 items-center gap-2 rounded-control px-2 py-2 text-left text-sm hover:bg-surface-muted aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent"
+                  onClick={() => select(item.path)}
+                >
+                  <Icon aria-hidden className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1 wrap-anywhere">{item.title}</span>
+                  {item.dirty && <span className="shrink-0 text-xs text-warning">未保存</span>}
+                  {item.active && <Check aria-hidden className="size-4 shrink-0" />}
+                </button>
+                {item.path !== "/" && (
+                  <>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-11 aria-pressed:text-accent"
+                      aria-pressed={!!item.pinned}
+                      title={item.pinned ? "取消固定标签" : "固定标签"}
+                      aria-label={(item.pinned ? "取消固定标签 " : "固定标签 ") + item.title}
+                      onClick={(event) => {
+                        const button = event.currentTarget;
+                        onTogglePin(item.path);
+                        requestAnimationFrame(() => button.scrollIntoView({ block: "nearest" }));
+                      }}
+                    >
+                      <PinIcon aria-hidden />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-11"
+                      title="关闭标签"
+                      aria-label={"关闭 " + item.title}
+                      onClick={() => {
+                        changeOpen(false);
+                        onClose(item.path);
+                      }}
+                    >
+                      <X aria-hidden />
+                    </Button>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {!visible.length && (
+          <p role="status" className="px-3 pb-4 text-center text-sm text-secondary">
+            没有匹配的标签，试试其他关键词。
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}

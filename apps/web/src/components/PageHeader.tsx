@@ -16,8 +16,8 @@ export function PageHeader({
   const { title, icon: Icon, description: summary } = navigationItemForPath(pathname);
 
   return (
-    <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <div className="flex min-h-9 flex-wrap items-center gap-2">
+    <header className="page-header flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
         <h1 className="flex items-center gap-2 text-2xl leading-[1.3] font-semibold text-ink">
           <Icon aria-hidden="true" className="size-5 shrink-0 text-accent" />
           {title}
@@ -29,7 +29,9 @@ export function PageHeader({
           {children}
         </div>
       ) : null}
-      <p className="basis-full text-sm text-secondary">{description ?? summary}</p>
+      <p className="min-w-0 basis-full text-sm wrap-anywhere text-secondary">
+        {description ?? summary}
+      </p>
     </header>
   );
 }

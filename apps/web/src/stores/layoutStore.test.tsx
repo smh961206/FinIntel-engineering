@@ -2,7 +2,13 @@ import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ThemeController } from "../components/themeController";
-import { openedTabPath, tabPathAfterClosingActive, useLayoutStore } from "./layoutStore";
+import {
+  isPinnedTab,
+  openedTabPath,
+  tabPathAfterClosingActive,
+  tabsToClose,
+  useLayoutStore,
+} from "./layoutStore";
 
 describe("layout preferences", () => {
   it("keeps one tab per primary page and one unique tab per detail content ID", () => {
@@ -313,5 +319,151 @@ describe("layout preferences", () => {
       "/tasks",
     ]);
     expect(openedTabPath("/settings")).toBe("/settings/security");
+  });
+});
+
+describe("应用标签固定与后台打开", () => {
+  const state = useLayoutStore.getState;
+  const tab = (path: string) => ({ path, title: path });
+  const paths = () => state().tabs.map((item) => item.path);
+  const pins = () =>
+    state()
+      .tabs.filter(isPinnedTab)
+      .map((item) => item.path);
+
+  it("固定项在总览后，可在组内排序，激活、变更查询和刷新均保留固定偏好", async () => {
+    const { openTab, toggleTabPin, moveTab } = state();
+    for (const path of ["/contents", "/tasks", "/reports", "/live"]) openTab(tab(path));
+    const history = state().tabHistory;
+    toggleTabPin("/live");
+    toggleTabPin("/tasks");
+    toggleTabPin("/");
+    toggleTabPin("/missing");
+    expect(paths()).toEqual(["/", "/live", "/tasks", "/contents", "/reports"]);
+    moveTab("/tasks", "/live", "before");
+    moveTab("/reports", "/contents", "before");
+    moveTab("/live", "/reports", "after");
+    moveTab("/reports", "/tasks", "before");
+    moveTab("/tasks", "/", "before");
+    expect(state().tabHistory).toEqual(history);
+    openTab(tab("/tasks?state=SUCCESS"));
+    expect(paths()).toEqual(["/", "/tasks?state=SUCCESS", "/live", "/reports", "/contents"]);
+    await useLayoutStore.persist.rehydrate();
+    expect(pins()).toEqual(["/", "/tasks?state=SUCCESS", "/live"]);
+    toggleTabPin("/tasks");
+    expect(paths()).toEqual(["/", "/live", "/tasks?state=SUCCESS", "/reports", "/contents"]);
+    expect(pins()).toEqual(["/", "/live"]);
+  });
+
+  it("旧版、错误类型的固定值和重复标签安全合并，只信任布尔 true", async () => {
+    localStorage.setItem(
+      "finintel-layout-v1",
+      JSON.stringify({
+        version: 0,
+        state: {
+          tabs: [
+            tab("/reports"),
+            { ...tab("/tasks"), pinned: "true" },
+            { ...tab("/live"), pinned: true },
+            { ...tab("/tasks?state=SUCCESS"), pinned: true },
+          ],
+        },
+      }),
+    );
+    await useLayoutStore.persist.rehydrate();
+    expect(paths()).toEqual(["/", "/live", "/reports", "/tasks"]);
+    expect(pins()).toEqual(["/", "/live"]);
+  });
+
+  it("后台打开保持当前访问历史和已打开对象的筛选，避开固定区", () => {
+    const { openTab, toggleTabPin, openBackgroundTab } = state();
+    for (const path of [
+      "/tasks?state=SUCCESS",
+      "/live",
+      "/settings/billing",
+      "/tasks?state=SUCCESS",
+    ])
+      openTab(tab(path));
+    toggleTabPin("/tasks");
+    toggleTabPin("/live");
+    const history = state().tabHistory;
+    openBackgroundTab(tab("/settings/status"));
+    openBackgroundTab(tab("/tasks?state=failed"));
+    openBackgroundTab(tab("/reports"));
+    expect(paths()).toEqual([
+      "/",
+      "/tasks?state=SUCCESS",
+      "/live",
+      "/reports",
+      "/settings/billing",
+    ]);
+    expect(state().tabHistory).toEqual(history);
+    openTab(tab("/reports"));
+    openBackgroundTab(tab("/contents"));
+    openBackgroundTab(tab("//outside.invalid"));
+    openBackgroundTab(tab("/live?token=private"));
+    openBackgroundTab(tab("/tasks?returnUrl=other"));
+    expect(paths()).toEqual([
+      "/",
+      "/tasks?state=SUCCESS",
+      "/live",
+      "/reports",
+      "/contents",
+      "/settings/billing",
+    ]);
+    expect(state().tabHistory).toEqual(["/reports", ...history]);
+  });
+
+  it("批量操作的确认范围与关闭结果一致，保留固定项和访问历史", () => {
+    const { openTab, toggleTabPin, closeRightTabs, closeAllTabs, closeOtherTabs } = state();
+    for (const path of ["/live", "/tasks", "/reports", "/contents"]) openTab(tab(path));
+    toggleTabPin("/live");
+    toggleTabPin("/tasks");
+    expect(tabsToClose(state().tabs, "right", "/live")).toEqual([
+      tab("/reports"),
+      tab("/contents"),
+    ]);
+    closeOtherTabs("/missing");
+    closeRightTabs("/reports");
+    expect(paths()).toEqual(["/", "/live", "/tasks", "/reports"]);
+    openTab(tab("/contents"));
+    closeOtherTabs("/contents");
+    expect(paths()).toEqual(["/", "/live", "/tasks", "/contents"]);
+    openTab(tab("/live"));
+    closeAllTabs();
+    expect(paths()).toEqual(["/", "/live", "/tasks"]);
+    expect(state().closedPaths).toEqual(["/contents", "/reports"]);
+    expect(state().tabHistory).toEqual(["/live", "/tasks"]);
+    expect(tabsToClose(state().tabs, "all")).toEqual([]);
+    expect(tabsToClose(state().tabs, "others", "/tasks")).toEqual([]);
+    expect(tabsToClose(state().tabs, "right", "/")).toEqual([]);
+  });
+
+  it("手动关闭后找回固定标签，失效或被淘汰的记录不再保留固定状态", () => {
+    const { openTab, toggleTabPin, closeTab, openBackgroundTab } = state();
+    openTab(tab("/live"));
+    toggleTabPin("/live");
+    openTab(tab("/contents"));
+    closeTab("/live");
+    expect(state().closedPaths).toEqual(["/live"]);
+    expect(localStorage.getItem("finintel-layout-v1")).not.toContain("closedPinnedPaths");
+    openBackgroundTab(tab("/live"));
+    expect(pins()).toEqual(["/", "/live"]);
+    expect(state().closedPaths).toEqual([]);
+    expect(state().tabHistory).toEqual(["/contents"]);
+    closeTab("/live");
+    closeTab("/live", "invalid");
+    expect(state().closedPinnedPaths).toEqual([]);
+    openTab(tab("/live"));
+    expect(pins()).toEqual(["/"]);
+    toggleTabPin("/live");
+    closeTab("/live");
+    for (let i = 0; i < 20; i++) {
+      const path = "/tasks/00000000-0000-0000-0000-" + String(i).padStart(12, "0");
+      openTab(tab(path));
+      closeTab(path);
+    }
+    expect(state().closedPaths).toHaveLength(20);
+    expect(state().closedPinnedPaths).toEqual([]);
   });
 });

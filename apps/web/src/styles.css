@@ -22,6 +22,7 @@
   --fi-success: #15803d;
   --fi-warning: #92400e;
   --fi-danger: #b91c1c;
+  --fi-recording: #ef4444;
   --fi-info: #1d4ed8;
   --fi-market-up: #b91c1c;
   --fi-market-down: #15803d;
@@ -51,6 +52,7 @@
   --fi-success: #4ade80;
   --fi-warning: #fbbf24;
   --fi-danger: #f87171;
+  --fi-recording: #ef4444;
   --fi-info: #93c5fd;
   --fi-market-up: #f87171;
   --fi-market-down: #4ade80;
@@ -88,6 +90,7 @@
   --color-success: var(--fi-success);
   --color-warning: var(--fi-warning);
   --color-danger: var(--fi-danger);
+  --color-recording: var(--fi-recording);
   --color-info: var(--fi-info);
   --radius-control: 6px;
   --radius-panel: 8px;
@@ -622,6 +625,22 @@
 @layer components {
   .list-toolbar {
     padding: 0.75rem 1rem;
+  }
+
+  /* 触屏优先放大操作区。固定栏和输入框内嵌按钮由各自容器管理。 */
+  @media (pointer: coarse) {
+    :is(.page-header, .detail-header, .editor-actions, [data-dialog-section="footer"])
+      :is(button, a),
+    [data-destination] {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+
+  @media (width < 640px) {
+    .page-header h1 {
+      font-size: 1.25rem;
+    }
   }
   .interactive-row {
     transition: background-color var(--fi-motion-fast) ease;

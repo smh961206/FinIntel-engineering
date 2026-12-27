@@ -1142,7 +1142,7 @@ export function Playback({
                         : "跟随本地可用直播片段，存在延迟"
                     }
                   >
-                    {liveConfirmed && <span className="size-2 rounded-full bg-red-500" />}
+                    {liveConfirmed && <span className="size-2 rounded-full bg-recording" />}
                     {liveConfirmed ? "直播中" : "跟随本地片段"}
                     <span className="hidden text-xs text-white/70 @md:inline"> · 本地延迟</span>
                   </span>

@@ -65,7 +65,7 @@ export function RecordingNotice({
 
   const dot =
     (detail || badge) && recording ? (
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red-500" />
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-recording" />
     ) : null;
   const combinedBadge = badge ? (
     <StatusBadge

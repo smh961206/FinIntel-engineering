@@ -48,6 +48,8 @@ import { useSession } from "../session/SessionProvider";
 import { useSseCoordinator } from "../sse/SseCoordinator";
 import {
   openedTabPath,
+  isPinnedTab,
+  tabsToClose,
   tabIdentity,
   tabPathAfterClosingActive,
   useLayoutStore,
@@ -68,6 +70,7 @@ import { NavigationFavorites } from "./NavigationFavorites";
 import { CommandPalette } from "./CommandPalette";
 import {
   navigationAvailable,
+  navigationItemForPath,
   navigationGroups,
   visibleNavigation,
   navigationLabelForPath,
@@ -75,6 +78,7 @@ import {
 import { PlatformAuthContext, type AuthPanel } from "./platformAuthContext";
 import { ConfigReadinessStatus } from "./ConfigReadinessStatus";
 import { PlatformAuthStatus } from "./PlatformAuthStatus";
+import { TabSwitcher } from "./TabSwitcher";
 import { TabContextMenu } from "./TabContextMenu";
 import { Button } from "./ui/button";
 import {
@@ -291,7 +295,7 @@ function revealTab(button: Element | null | undefined) {
     list.scrollLeft += Math.min(rect.right - bounds.right, rect.left - left);
 }
 
-function AppTabs() {
+function AppTabs({ onSearch }: { onSearch: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const tabs = useLayoutStore((state) => state.tabs);
@@ -299,6 +303,7 @@ function AppTabs() {
   const moveTab = useLayoutStore((state) => state.moveTab);
   const closeTab = useLayoutStore((state) => state.closeTab);
   const recentlyClosed = useLayoutStore((state) => state.closedPaths[0]);
+  const toggleTabPin = useLayoutStore((state) => state.toggleTabPin);
   const closeRightTabs = useLayoutStore((state) => state.closeRightTabs);
   const closeOtherTabs = useLayoutStore((state) => state.closeOtherTabs);
   const closeAllTabs = useLayoutStore((state) => state.closeAllTabs);
@@ -319,7 +324,7 @@ function AppTabs() {
       window.removeEventListener("beforeunload", warn);
       // 会话失效或退出时外壳卸载，下一次登录不继承关闭记录。
       if (useLayoutStore.getState().closedPaths.length)
-        useLayoutStore.setState({ closedPaths: [] });
+        useLayoutStore.setState({ closedPaths: [], closedPinnedPaths: [] });
     };
   }, []);
   const [pendingTabClose, setPendingTabClose] = useState<(() => void) | null>(null);
@@ -439,6 +444,7 @@ function AppTabs() {
 
   function focusCurrentTab() {
     window.requestAnimationFrame(() => {
+      if (document.activeElement?.closest('[role="dialog"]')) return;
       const button = tabList.current?.querySelector<HTMLButtonElement>(
         '[role="tab"][aria-selected="true"]',
       );
@@ -449,6 +455,7 @@ function AppTabs() {
 
   function focusTab(path: string) {
     window.requestAnimationFrame(() => {
+      if (document.activeElement?.closest('[role="dialog"]')) return;
       for (const tabButton of tabList.current?.querySelectorAll<HTMLButtonElement>(
         '[role="tab"]',
       ) ?? []) {
@@ -516,22 +523,20 @@ function AppTabs() {
     focusTab(path);
   }
 
-  function closeFromMenu(scope: "others" | "right") {
+  function closeFromMenu(scope: "others" | "right" | "all") {
     if (!tabMenu) return;
     const targetPath = tabMenu.tab.path;
-    const index = tabs.findIndex((tab) => tab.path === targetPath);
-    if (index < 0) return;
-    const closing = tabs.filter(
-      (tab, i) => tab.path !== "/" && (scope === "right" ? i > index : i !== index),
-    );
+    const closing = tabsToClose(tabs, scope, targetPath);
+    if (!closing.length) return;
     confirmTabClose(
       closing.map((tab) => tab.path),
       () => {
         if (scope === "right") closeRightTabs(targetPath);
+        else if (scope === "all") closeAllTabs();
         else closeOtherTabs(targetPath);
         setTabMenu(null);
         if (closing.some((tab) => tabIdentity(tab.path) === currentIdentity)) {
-          void navigate(targetPath);
+          void navigate(scope === "all" ? tabPathAfterClosingActive() : targetPath);
         }
         focusCurrentTab();
       },
@@ -544,25 +549,6 @@ function AppTabs() {
     // 仍由正常路由打开，成功进入后才从关闭记录中移除。
     void navigate(recentlyClosed);
     focusTab(recentlyClosed);
-  }
-
-  function closeAllFromMenu() {
-    if (tabMenu === null) {
-      return;
-    }
-    confirmTabClose(
-      tabs.filter((tab) => tab.path !== "/").map((tab) => tab.path),
-      closeAllConfirmed,
-    );
-  }
-
-  function closeAllConfirmed() {
-    closeAllTabs();
-    setTabMenu(null);
-    if (currentIdentity !== "/") {
-      void navigate("/");
-    }
-    focusCurrentTab();
   }
 
   function resetTabDrag() {
@@ -580,6 +566,9 @@ function AppTabs() {
         : null);
     const path = target?.dataset.sortTab;
     if (!target || !path || path === "/" || path === draggedTab) return null;
+    const source = tabs.find((tab) => tab.path === draggedTab);
+    const destination = tabs.find((tab) => tab.path === path);
+    if (!source || !destination || isPinnedTab(source) !== isPinnedTab(destination)) return null;
     const rect = target.getBoundingClientRect();
     const side = event.clientX < rect.left + rect.width / 2 ? "before" : "after";
     return { path, side } as const;
@@ -646,9 +635,44 @@ function AppTabs() {
     focusTab(next.path);
   }
 
+  const labeledTabs = tabs.map((tab) => {
+    const active = currentIdentity === tabIdentity(tab.path);
+    const pinned = isPinnedTab(tab);
+    // 恢复旧标签时以服务端会话及当前路由确定标题。
+    const live = liveByPath.get(tab.path);
+    const liveTitle = live ? liveTabTitle(live) : undefined;
+    const creator = creatorByPath.get(tab.path);
+    const creatorText = creator && `博主详情 · ${creator.name}`;
+    const creatorTitle = creator && `${creatorText} · #${creator.id.slice(0, 8)}`;
+    const task = taskByPath.get(tab.path);
+    const taskText = task && `任务详情 · ${taskTitle(task.kind, task.stage)}`;
+    const taskLabel = task && `${taskText} · #${task.id.slice(0, 8)}`;
+    const glossaryOwner = glossaryByPath.get(tab.path);
+    const glossaryText =
+      glossaryOwner && `${navigationLabelForPath("/glossary")} · ${glossaryOwner.name}`;
+    const title =
+      liveTitle?.label ??
+      creatorTitle ??
+      taskLabel ??
+      glossaryText ??
+      navigationLabelForPath(tabIdentity(tab.path));
+    const tabText = liveTitle?.text ?? creatorText ?? taskText ?? glossaryText ?? title;
+
+    return {
+      tab,
+      path: tab.path,
+      active,
+      pinned,
+      title,
+      tabText,
+      wide: Boolean(live || task),
+      dirty: pendingDrafts(viewStates[tabIdentity(tab.path)]).length > 0,
+    };
+  });
+
   return (
     <>
-      <div className="flex h-9 pointer-coarse:h-11 shrink-0 items-stretch border-b border-border bg-sidebar">
+      <div className="flex h-11 md:h-9 pointer-coarse:h-11 shrink-0 items-stretch border-b border-border bg-sidebar">
         <div
           ref={tabList}
           role="tablist"
@@ -671,28 +695,9 @@ function AppTabs() {
             resetTabDrag();
           }}
         >
-          {tabs.map((tab, index) => {
-            const active = currentIdentity === tabIdentity(tab.path);
-            const pinned = tab.path === "/";
-            // 恢复旧标签时以服务端会话及当前路由确定标题。
-            const live = liveByPath.get(tab.path);
-            const liveTitle = live ? liveTabTitle(live) : undefined;
-            const creator = creatorByPath.get(tab.path);
-            const creatorText = creator && `博主详情 · ${creator.name}`;
-            const creatorTitle = creator && `${creatorText} · #${creator.id.slice(0, 8)}`;
-            const task = taskByPath.get(tab.path);
-            const taskText = task && `任务详情 · ${taskTitle(task.kind, task.stage)}`;
-            const taskLabel = task && `${taskText} · #${task.id.slice(0, 8)}`;
-            const glossaryOwner = glossaryByPath.get(tab.path);
-            const glossaryText =
-              glossaryOwner && `${navigationLabelForPath("/glossary")} · ${glossaryOwner.name}`;
-            const title =
-              liveTitle?.label ??
-              creatorTitle ??
-              taskLabel ??
-              glossaryText ??
-              navigationLabelForPath(tabIdentity(tab.path));
-            const tabText = liveTitle?.text ?? creatorText ?? taskText ?? glossaryText ?? title;
+          {labeledTabs.map(({ tab, active, pinned, title, tabText, wide, dirty }, index) => {
+            const home = tab.path === "/";
+            const Icon = navigationItemForPath(tabIdentity(tab.path)).icon;
             return (
               <div
                 key={tabIdentity(tab.path)}
@@ -700,12 +705,13 @@ function AppTabs() {
                 data-sort-tab={tab.path}
                 className={cn(
                   "group relative flex min-w-28 max-w-52 items-center border-r border-border px-3 text-xs transition-[background-color,color] duration-150 ease-out",
-                  (live || task) && "max-w-72",
+                  wide && "max-w-72",
+                  active ? "max-md:max-w-none max-md:flex-1 max-md:min-w-0" : "max-md:hidden",
                   active ? "bg-canvas text-ink" : "text-secondary",
                   !active && "hover:bg-surface-muted",
-                  pinned &&
+                  home &&
                     "sticky left-0 z-10 shrink-0 bg-sidebar shadow-[4px_0_8px_-6px_rgba(15,23,42,0.28)]",
-                  pinned && active && "bg-canvas",
+                  home && active && "bg-canvas",
                   draggedTab === tab.path && "opacity-50",
                   dropTarget?.path === tab.path &&
                     dropTarget.side === "before" &&
@@ -723,21 +729,25 @@ function AppTabs() {
                   type="button"
                   role="tab"
                   aria-label={title}
+                  aria-description={
+                    [pinned && "已固定", dirty && "未保存修改"].filter(Boolean).join("，") ||
+                    undefined
+                  }
                   id={`app-tab-${index}`}
                   data-tab-path={tab.path}
                   data-pinned={pinned ? "true" : undefined}
                   aria-controls="app-workspace"
                   aria-selected={active}
                   aria-haspopup="menu"
-                  aria-keyshortcuts={pinned ? undefined : "Shift+ArrowLeft Shift+ArrowRight"}
+                  aria-keyshortcuts={home ? undefined : "Shift+ArrowLeft Shift+ArrowRight"}
                   tabIndex={active ? 0 : -1}
-                  draggable={!pinned}
+                  draggable={!home}
                   className={cn(
                     "flex min-w-0 flex-1 items-center gap-1.5 truncate text-left",
-                    !pinned && "cursor-grab select-none active:cursor-grabbing",
+                    !home && "cursor-grab select-none active:cursor-grabbing",
                   )}
                   onDragStart={(event) => {
-                    if (pinned) return;
+                    if (home) return;
                     event.dataTransfer.effectAllowed = "move";
                     event.dataTransfer.setData("application/x-finintel-tab", tab.path);
                     setTabMenu(null);
@@ -755,17 +765,26 @@ function AppTabs() {
                       : `${title}（拖动排序，右键查看更多操作）`
                   }
                 >
-                  {pinned ? (
-                    <Pin aria-hidden="true" className="size-3 shrink-0 text-muted" />
-                  ) : null}
+                  <Icon
+                    aria-hidden
+                    className={cn("size-3.5 shrink-0", active ? "text-accent" : "text-muted")}
+                  />
+                  {pinned && !home && <Pin aria-hidden className="size-3 shrink-0 text-accent" />}
                   <span className="truncate">{tabText}</span>
+                  {dirty && (
+                    <span
+                      className="size-1.5 shrink-0 rounded-full bg-warning"
+                      aria-hidden
+                      title="未保存修改"
+                    />
+                  )}
                 </button>
                 {tab.path !== "/" ? (
                   <button
                     type="button"
                     aria-label={`关闭 ${title}`}
                     tabIndex={-1}
-                    className="ml-2 grid size-5 place-items-center rounded-[4px] text-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90 group-hover:opacity-100"
+                    className="ml-2 max-md:hidden grid size-5 place-items-center rounded-[4px] text-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90 group-hover:opacity-100"
                     onClick={() => closeSingleTab(index)}
                   >
                     <X aria-hidden="true" className="size-3.5" />
@@ -782,7 +801,7 @@ function AppTabs() {
             size="iconCompact"
             aria-label="重新打开关闭的标签"
             title={`重新打开 ${navigationLabelForPath(tabIdentity(recentlyClosed))}`}
-            className="self-center pointer-coarse:size-11"
+            className="self-center max-md:size-11 pointer-coarse:size-11"
             onClick={reopenTab}
           >
             <Undo2 aria-hidden="true" />
@@ -794,13 +813,16 @@ function AppTabs() {
           size="iconCompact"
           aria-label="新建搜索标签"
           title="打开全局搜索"
-          className="m-0.5"
-          onClick={() =>
-            window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))
-          }
+          className="self-center max-md:hidden pointer-coarse:size-11"
+          onClick={onSearch}
         >
           <Plus aria-hidden="true" />
         </Button>
+        <TabSwitcher
+          items={labeledTabs}
+          onClose={(path) => closeSingleTab(tabs.findIndex((tab) => tab.path === path))}
+          onTogglePin={toggleTabPin}
+        />
       </div>
 
       <Dialog
@@ -858,7 +880,11 @@ function AppTabs() {
           onCloseOthers={() => closeFromMenu("others")}
           onCloseRight={() => closeFromMenu("right")}
           onReopen={recentlyClosed ? reopenTab : undefined}
-          onCloseAll={closeAllFromMenu}
+          onCloseAll={() => closeFromMenu("all")}
+          onTogglePin={() => {
+            toggleTabPin(tabMenu.tab.path);
+            dismissTabMenu(true);
+          }}
           onDismiss={dismissTabMenu}
         />
       ) : null}
@@ -1264,7 +1290,7 @@ function ShellContent() {
           </Button>
         </aside>
         <main className="flex min-h-0 min-w-0 flex-col">
-          <AppTabs />
+          <AppTabs onSearch={() => setCommandOpen(true)} />
           <div
             ref={workspace}
             id="app-workspace"
@@ -1323,7 +1349,7 @@ function ShellContent() {
         </DialogSheetContent>
       </Dialog>
 
-      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
+      {commandOpen && <CommandPalette open onOpenChange={setCommandOpen} />}
 
       {errorMessage !== null ? (
         <div

@@ -9,13 +9,14 @@ import {
 import { createPortal } from "react-dom";
 
 import { cn } from "../lib/utils";
-import type { AppTab } from "../stores/layoutStore";
+import { tabsToClose, type AppTab } from "../stores/layoutStore";
 
 interface TabContextMenuProps {
   tab: AppTab;
   tabs: AppTab[];
   x: number;
   y: number;
+  onTogglePin: () => void;
   onCloseCurrent: () => void;
   onCloseOthers: () => void;
   onCloseRight: () => void;
@@ -36,6 +37,7 @@ export function TabContextMenu({
   tabs,
   x,
   y,
+  onTogglePin,
   onCloseCurrent,
   onCloseOthers,
   onCloseRight,
@@ -47,7 +49,7 @@ export function TabContextMenu({
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [position, setPosition] = useState({ left: x, top: y });
 
-  const index = tabs.findIndex((item) => item.path === tab.path);
+  const keepPinned = tabs.some((item) => item.pinned);
   const actions: MenuAction[] = [
     {
       label: "关闭当前",
@@ -56,19 +58,24 @@ export function TabContextMenu({
     },
     {
       label: "关闭其它",
-      disabled: !tabs.some((candidate) => candidate.path !== "/" && candidate.path !== tab.path),
+      disabled: !tabsToClose(tabs, "others", tab.path).length,
       onSelect: onCloseOthers,
     },
     {
       label: "关闭右侧",
-      disabled: index < 0 || index === tabs.length - 1,
+      disabled: !tabsToClose(tabs, "right", tab.path).length,
       onSelect: onCloseRight,
     },
     {
-      label: "关闭全部",
-      disabled: !tabs.some((candidate) => candidate.path !== "/"),
-      onSelect: onCloseAll,
+      label: tab.pinned ? "取消固定标签" : "固定标签",
+      disabled: tab.path === "/",
+      onSelect: onTogglePin,
       separated: true,
+    },
+    {
+      label: keepPinned ? "关闭全部未固定标签" : "关闭全部",
+      disabled: !tabsToClose(tabs, "all").length,
+      onSelect: onCloseAll,
     },
     {
       label: "重新打开关闭的标签",

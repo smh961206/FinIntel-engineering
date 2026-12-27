@@ -76,6 +76,8 @@ export function LoginScreen({
                 </label>
                 <Input
                   id="local-password"
+                  aria-invalid={errorMessage !== null}
+                  aria-describedby={errorMessage !== null ? "login-problem" : undefined}
                   type="password"
                   autoComplete="current-password"
                   autoFocus
@@ -85,7 +87,7 @@ export function LoginScreen({
                   placeholder="输入设置时创建的密码"
                 />
                 {errorMessage !== null ? (
-                  <p role="alert" className="text-sm text-danger">
+                  <p id="login-problem" role="alert" className="text-sm text-danger">
                     {errorMessage}
                   </p>
                 ) : null}
@@ -110,7 +112,7 @@ export function LoginScreen({
                 <div>
                   <h2 className="font-semibold text-ink">已安全注销</h2>
                   <p className="mt-1 text-sm text-secondary">
-                    页面缓存与实时连接已关闭。重新连接会建立新的正式本地 Session。
+                    已关闭实时连接并清除页面缓存。重新连接后可继续使用。
                   </p>
                 </div>
               </div>
@@ -134,7 +136,7 @@ export function LoginScreen({
                 <div>
                   <h2 className="font-semibold text-ink">本地服务不可用</h2>
                   <p className="mt-1 text-sm text-secondary">
-                    {errorMessage ?? "未获得正式 Session，未启用任何绕过认证的本地模拟。"}
+                    {errorMessage ?? "无法连接本地服务，请确认服务已启动后重试。"}
                   </p>
                 </div>
               </div>

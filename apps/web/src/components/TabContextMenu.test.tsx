@@ -10,6 +10,7 @@ const tasksTab: AppTab = { path: "/tasks", title: "任务中心" };
 
 function renderMenu(overrides: Partial<Parameters<typeof TabContextMenu>[0]> = {}) {
   const callbacks = {
+    onTogglePin: vi.fn(),
     onCloseCurrent: vi.fn(),
     onCloseOthers: vi.fn(),
     onCloseAll: vi.fn(),

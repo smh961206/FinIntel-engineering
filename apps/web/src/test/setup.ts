@@ -69,6 +69,7 @@ afterEach(() => {
     tabs: [{ path: "/", title: "总览" }],
     tabHistory: [],
     closedPaths: [],
+    closedPinnedPaths: [],
     taskStateFilter: "",
     viewStates: {},
   });

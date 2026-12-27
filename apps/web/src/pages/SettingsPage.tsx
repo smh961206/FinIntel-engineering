@@ -1,7 +1,8 @@
-import { ChevronDown, CircleGauge, Plug, Settings, Wallet } from "lucide-react";
+import { ChevronDown, Settings } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 
+import { settingsSections as sections } from "../components/settingsNavigation";
 import { PageHeader } from "../components/PageHeader";
 import { cn } from "../lib/utils";
 import { PlaceholderPage } from "./PlaceholderPage";
@@ -9,29 +10,11 @@ import { BillingPage } from "./settings/BillingPage";
 import { ConfigStatusPage } from "./settings/ConfigStatusPage";
 import { ExternalServicesPage } from "./settings/ExternalServicesPage";
 
-const sections = [
-  {
-    key: "status",
-    title: "配置状态",
-    icon: CircleGauge,
-    description: "查看密钥是否齐全。配置未齐时，录制和已有内容仍可使用。",
-    page: ConfigStatusPage,
-  },
-  {
-    key: "providers",
-    title: "密钥与服务",
-    icon: Plug,
-    description: "统一配置外部服务密钥，并查看接口、计费和运行配置。",
-    page: ExternalServicesPage,
-  },
-  {
-    key: "billing",
-    title: "用量与费用",
-    icon: Wallet,
-    description: "查看真实服务的用量、费用和调用记录。",
-    page: BillingPage,
-  },
-];
+const sectionPages = {
+  status: <ConfigStatusPage />,
+  providers: <ExternalServicesPage />,
+  billing: <BillingPage />,
+};
 
 const pendingSections = new Map([
   ["platforms", "平台授权"],
@@ -98,15 +81,14 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
 export function SettingsPage() {
   const { section } = useParams();
   const current = sections.find(({ key }) => key === section);
-  const Section = current?.page;
   return (
     <div className="@container mx-auto max-w-6xl space-y-5">
       <PageHeader description={current?.description ?? "管理系统运行配置。"} />
       <div className="grid min-w-0 gap-4 @4xl:grid-cols-[12rem_minmax(0,1fr)] @4xl:gap-5">
         <SettingsNavigation key={section} current={current} />
         <div className="min-w-0">
-          {Section ? (
-            <Section />
+          {current ? (
+            sectionPages[current.key]
           ) : (
             <PlaceholderPage
               module={pendingSections.get(section ?? "") ?? "系统设置"}

@@ -145,7 +145,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     tabs = page.get_by_role("tablist", name="应用标签页")
 
     def paths() -> list[str]:
-        return tabs.get_by_role("tab").evaluate_all(
+        if width < 768:
+            expect(tabs.get_by_role("tab")).to_have_count(1)
+        return tabs.locator('[role="tab"]').evaluate_all(
             "nodes => nodes.map(node => node.dataset.tabPath)"
         )
 
@@ -186,36 +188,65 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/views",
         "/reports",
     ]
+    opener = page.get_by_title("查看已打开的标签")
+    popup = page.get_by_role("dialog", name="已打开的标签")
+
+    def open_tabs() -> None:
+        opener.click()
+        expect(popup).to_be_visible()
+        if width < 768:
+            assert opener.evaluate("b => b.offsetWidth >= 44 && b.offsetHeight >= 44")
+            check_touch_targets(popup)
+            assert popup.evaluate("node => node.scrollWidth <= node.clientWidth")
+
+    def switch_tab(title: str) -> None:
+        if width < 768:
+            open_tabs()
+            popup.locator("[data-switch-tab]").filter(has_text=title).first.click()
+        else:
+            tabs.get_by_role("tab", name=title, exact=True).click()
+        expect(tabs.get_by_role("tab", name=title, exact=True)).to_have_attribute(
+            "aria-selected", "true"
+        )
+
+    def close_tab(title: str) -> None:
+        if width < 768:
+            open_tabs()
+        (popup if width < 768 else tabs).get_by_role(
+            "button", name="关闭 " + title, exact=True
+        ).click()
+        expect(popup).to_have_count(0)
+
     # 首次关闭前没有历史记录。右键总览仍显示禁用项，Esc 不改变当前标签。
     home = tabs.get_by_role("tab", name="总览", exact=True)
     menu = page.get_by_role("menu", name="标签页操作")
     reopen = menu.get_by_role("menuitem", name="重新打开关闭的标签", exact=True)
-    home.click(button="right")
+    tabs.get_by_role("tab", selected=True).click(button="right")
     expect(reopen).to_be_disabled()
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
     expect(page).to_have_url(ORIGIN + "/intelligence")
 
-    tabs.get_by_role("button", name="关闭 情报中心", exact=True).click()
+    close_tab("情报中心")
     expect(page).to_have_url(ORIGIN + "/contents")
     expect(tabs.get_by_role("tab", name="内容中心", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
 
-    tabs.get_by_role("tab", name="知识库", exact=True).click()
+    switch_tab("知识库")
     expect(page).to_have_url(ORIGIN + "/knowledge")
-    tabs.get_by_role("tab", name="观点追踪", exact=True).click()
+    switch_tab("观点追踪")
     expect(page).to_have_url(ORIGIN + "/views")
-    tabs.get_by_role("button", name="关闭 观点追踪", exact=True).click()
+    close_tab("观点追踪")
     expect(page).to_have_url(ORIGIN + "/knowledge")
 
-    tabs.get_by_role("button", name="关闭 内容中心", exact=True).click()
+    close_tab("内容中心")
     expect(page).to_have_url(ORIGIN + "/knowledge")
-    tabs.get_by_role("button", name="关闭 知识库", exact=True).click()
+    close_tab("知识库")
     expect(page).to_have_url(ORIGIN + "/reports")
-    tabs.get_by_role("button", name="关闭 报告中心", exact=True).click()
+    close_tab("报告中心")
     expect(page).to_have_url(ORIGIN + "/research")
-    tabs.get_by_role("button", name="关闭 AI 研究助手", exact=True).click()
+    close_tab("AI 研究助手")
     expect(page).to_have_url(ORIGIN + "/")
     expect(tabs.get_by_role("tab")).to_have_count(1)
 
@@ -275,25 +306,87 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(tabs.get_by_role("tab", name="内容中心", exact=True)).to_be_visible()
     expect(restore).to_have_count(0)
     prompts = tabs.get_by_role("tab", name="提示词工程", exact=True)
-    prompts.click()
+    switch_tab("提示词工程")
     expect(page).to_have_url(ORIGIN + "/prompts")
-    close_prompts = tabs.get_by_role("button", name="关闭 提示词工程", exact=True)
-    close_prompts.click()
+    close_tab("提示词工程")
     confirm = page.get_by_role("dialog", name="关闭包含未保存提示词的标签？")
     confirm.get_by_role("button", name="放弃并关闭", exact=True).click()
     expect(confirm).to_have_count(0)
     expect(prompts).to_have_count(0)
     expect(page).to_have_url(ORIGIN + "/contents")
-    home.click(button="right")
+    tabs.get_by_role("tab", selected=True).click(button="right")
     reopen.click()
     expect(page).to_have_url(ORIGIN + "/prompts")
     expect(prompts).to_have_attribute("aria-selected", "true")
     assert not page.evaluate(
         "() => localStorage.getItem('finintel-layout-v1').includes('丢弃测试正文')"
     )
-    close_prompts.click()
+    close_tab("提示词工程")
     expect(prompts).to_have_count(0)
     expect(confirm).to_have_count(0)
+    close_tab("内容中心")
+    expect(page).to_have_url(ORIGIN + "/")
+
+    if width < 768:
+        page.get_by_role("button", name="打开导航").click()
+    planned = page.get_by_role("button", name="显示规划中页面")
+    expect(planned).to_have_attribute("aria-pressed", "false")
+    planned.click()
+    expect(planned).to_have_attribute("aria-pressed", "true")
+    if width < 768:
+        page.keyboard.press("Escape")
+
+    # 复用真实应用框架和隔离的合成接口，不访问平台。
+    page.keyboard.press("Control+k")
+    search = page.get_by_label("全局搜索关键词")
+    search.fill("账单")
+    page.keyboard.press("ArrowDown")
+    expect(
+        page.get_by_role("dialog").get_by_role("button", name="用量与费用")
+    ).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(search).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(search).to_have_value("")
+    search.fill("内容中心")
+    page.keyboard.press("Enter")
+    expect(page).to_have_url(ORIGIN + "/contents")
+    expect(page.get_by_role("link", name="查看直播记录")).to_have_attribute(
+        "href", "/live"
+    )
+    page.get_by_title("查看已打开的标签").click()
+    picker = page.get_by_label("查找已打开的标签")
+    picker.fill("总览")
+    picker.press("Enter")
+    expect(page).to_have_url(ORIGIN + "/")
+    expect(home).to_have_attribute("aria-selected", "true")
+    assert paths() == ["/", "/contents"]
+
+    # 后台打开不离开当前页，不覆盖已打开的标签。固定后批量关闭只处理普通项。
+    page.keyboard.press("Control+k")
+    search.fill("报告中心")
+    page.get_by_role("button", name="后台打开", exact=True).click()
+    search.press("Enter")
+    expect(page.get_by_text("已在后台打开报告中心")).to_be_visible()
+    expect(page).to_have_url(ORIGIN + "/")
+    search.press("Escape")
+    search.press("Escape")
+    expect(search).to_have_count(0)
+    open_tabs()
+    popup.get_by_role("button", name="固定标签 内容中心", exact=True).click()
+    expect(popup.get_by_role("button", name="取消固定标签 内容中心")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(popup).to_have_count(0)
+    expect(opener).to_be_focused()
+    assert paths() == ["/", "/contents", "/reports"]
+    home.press("Shift+F10")
+    menu.get_by_role("menuitem", name="关闭全部未固定标签").click()
+    assert paths() == ["/", "/contents"]
+    switch_tab("内容中心")
+    expect(tabs.get_by_role("tab", name="内容中心", exact=True)).to_have_attribute(
+        "data-pinned", "true"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
     context.close()
     print(width, "新标签紧跟来源、刷新保留顺序与历史、关闭回退、连续恢复及放弃草稿通过")
@@ -305,7 +398,7 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True)
         try:
-            for width, height in [(320, 640), (390, 844), (1440, 900)]:
+            for width, height in [(320, 640), (390, 844), (820, 900), (1440, 900)]:
                 verify(browser, bundle, width, height)
         finally:
             browser.close()

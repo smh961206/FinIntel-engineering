@@ -1,5 +1,5 @@
 import { Bell, BellRing } from "lucide-react";
-import { Link } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 
 import { displayCount } from "../lib/systemStatus";
 import { useNotificationHealth } from "../lib/useNotificationHealth";
@@ -20,18 +20,19 @@ export function NotificationBell() {
     .join("，");
   // 角标只表示未读。即使已经全部读过，未解除的异常仍然有独立的图形和颜色。
   const Icon = active ? BellRing : Bell;
+  const hint = active ? "角标显示未读数。标为已读不会解除异常。" : "查看异常和恢复记录。";
   return (
     <Button
       asChild
       variant="ghost"
       size="iconCompact"
       className={cn(
-        "relative",
+        "relative aria-[current=page]:bg-surface-muted",
         !!active &&
           (critical ? "text-danger hover:text-danger" : "text-warning hover:text-warning"),
       )}
     >
-      <Link to="/notifications" aria-label={label} title={label}>
+      <NavLink to="/notifications" aria-label={label} title={`${label}。${hint}`}>
         <Icon aria-hidden />
         {!!unread && (
           <span
@@ -41,7 +42,7 @@ export function NotificationBell() {
             {displayCount(unread)}
           </span>
         )}
-      </Link>
+      </NavLink>
     </Button>
   );
 }

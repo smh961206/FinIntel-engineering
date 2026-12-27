@@ -100,7 +100,7 @@ it("博主、直播和任务状态标签共用尺寸、圆点和语义色，保�
   expect(screen.getByText("已结束")).toHaveClass("bg-surface-muted", "text-secondary");
   expect(
     screen.getByText("直播中 · 录制中").parentElement?.querySelector('[aria-hidden="true"]'),
-  ).toHaveClass("bg-red-500");
+  ).toHaveClass("bg-recording");
 });
 
 it("直播中未录制保留业务告警，恢复后撤下提示", async () => {
@@ -292,7 +292,7 @@ it.each(["bilibili", "douyin"] as const)("%s 停滞后按新样本计时", async
     expect(screen.getByRole("tooltip")).toHaveTextContent("已暂停估算");
     const badge = screen.getByText("直播中 · 媒体接收停滞").parentElement;
     expect(badge).toHaveClass("text-warning");
-    expect(badge?.querySelector('[aria-hidden="true"]')).not.toHaveClass("bg-red-500");
+    expect(badge?.querySelector('[aria-hidden="true"]')).not.toHaveClass("bg-recording");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("暂未收到新媒体");
     view.rerender(detail({ ...stalled, platform_state: "UNKNOWN" }));

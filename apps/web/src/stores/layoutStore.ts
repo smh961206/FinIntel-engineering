@@ -9,6 +9,7 @@ export type ThemePreference = "light" | "dark" | "system";
 export interface AppTab {
   path: string;
   title: string;
+  pinned?: boolean;
 }
 
 export interface TabViewState {
@@ -31,6 +32,7 @@ interface LayoutState {
   tabHistory: string[];
   /** 只在当前会话内存中保存路径，不保存标题、草稿或历史 state。 */
   closedPaths: string[];
+  closedPinnedPaths: string[];
   taskStateFilter: string;
   viewStates: Record<string, TabViewState>;
   setSidebarCollapsed: (collapsed: boolean) => void;
@@ -41,6 +43,8 @@ interface LayoutState {
   setTabScroll: (tab: string, scrollTop: number) => void;
   setTaskStateFilter: (state: string) => void;
   openTab: (tab: AppTab) => void;
+  openBackgroundTab: (tab: AppTab) => void;
+  toggleTabPin: (path: string) => void;
   moveTab: (path: string, targetPath: string, side: "before" | "after") => void;
   closeTab: (path: string, reason?: "invalid") => void;
   closeRightTabs: (path: string) => void;
@@ -62,6 +66,24 @@ export function tabIdentity(path: string): string {
   return /^\/settings(?:\/[^/]+)?$/.test(pathname) ? "/settings" : pathname;
 }
 
+export function isPinnedTab(tab: AppTab): boolean {
+  return tab.path === "/" || tab.pinned === true;
+}
+
+type CloseScope = "others" | "right" | "all";
+
+/** 菜单可用性、草稿确认和实际关闭必须使用同一组标签。 */
+export function tabsToClose(tabs: readonly AppTab[], scope: CloseScope, path?: string): AppTab[] {
+  if (scope === "all") return tabs.filter((tab) => !isPinnedTab(tab));
+  if (!path) return [];
+  const key = tabIdentity(path);
+  const index = tabs.findIndex((tab) => tabIdentity(tab.path) === key);
+  if (index < 0) return [];
+  return tabs.filter(
+    (tab, i) => !isPinnedTab(tab) && (scope === "right" ? i > index : i !== index),
+  );
+}
+
 function stringTabs(value: unknown): AppTab[] {
   if (!Array.isArray(value)) {
     return [];
@@ -70,7 +92,7 @@ function stringTabs(value: unknown): AppTab[] {
     if (typeof item !== "object" || item === null) {
       return [];
     }
-    const candidate = item as { path?: unknown; title?: unknown };
+    const candidate = item as { path?: unknown; title?: unknown; pinned?: unknown };
     if (
       typeof candidate.path !== "string" ||
       typeof candidate.title !== "string" ||
@@ -79,22 +101,30 @@ function stringTabs(value: unknown): AppTab[] {
     ) {
       return [];
     }
-    return [{ path: candidate.path, title: candidate.title }];
+    return [
+      {
+        path: candidate.path,
+        title: candidate.title,
+        ...(candidate.pinned === true ? { pinned: true } : {}),
+      },
+    ];
   });
 }
 
 function normalizeTabs(tabs: readonly AppTab[]): AppTab[] {
   const seen = new Set<string>(["/"]);
-  const result: AppTab[] = [homeTab];
+  const pinned: AppTab[] = [homeTab];
+  const regular: AppTab[] = [];
   for (const tab of tabs) {
     const key = tabIdentity(tab.path);
     if (key === "/" || seen.has(key)) {
       continue;
     }
     seen.add(key);
-    result.push(tab);
+    if (isPinnedTab(tab)) pinned.push(tab);
+    else regular.push(tab);
   }
-  return result;
+  return pinned.concat(regular);
 }
 
 function normalizeTabHistory(value: unknown, tabs: readonly AppTab[]): string[] {
@@ -146,6 +176,55 @@ function normalizeViewStates(value: unknown): Record<string, TabViewState> {
   return result;
 }
 
+function openWorkspaceTab(state: LayoutState, tab: AppTab, background: boolean) {
+  if (background && !canReopenTab(tab.path)) return state;
+  const tabs = normalizeTabs(state.tabs);
+  const key = tabIdentity(tab.path);
+  const index = tabs.findIndex((candidate) => tabIdentity(candidate.path) === key);
+  const existing = tabs[index];
+  if (background && existing) return state;
+
+  const history = normalizeTabHistory(state.tabHistory, tabs);
+  const tabHistory = background ? history : rememberTab(history, key);
+  if (existing) {
+    // 路由变化只替换地址和标题，不覆盖用户的固定偏好。
+    if (key !== "/") tabs[index] = { ...existing, path: tab.path, title: tab.title };
+    return { tabs, tabHistory };
+  }
+
+  const closedPaths = state.closedPaths.filter((path) => tabIdentity(path) !== key);
+  const pinned = state.closedPinnedPaths.some((path) => tabIdentity(path) === key);
+  const firstRegular = tabs.findIndex((item) => !isPinnedTab(item));
+  const boundary = firstRegular < 0 ? tabs.length : firstRegular;
+  const afterCurrent = history.length
+    ? tabs.findIndex((item) => tabIdentity(item.path) === history[0]) + 1
+    : tabs.length;
+  // 来源在固定区时，普通页面从第一个非固定位置开始插入。
+  const insertAt = pinned ? boundary : Math.max(boundary, afterCurrent);
+  tabs.splice(insertAt, 0, {
+    path: tab.path,
+    title: tab.title,
+    ...(pinned ? { pinned: true } : {}),
+  });
+  return {
+    tabs,
+    tabHistory,
+    closedPaths,
+    closedPinnedPaths: state.closedPinnedPaths.filter((path) => closedPaths.includes(path)),
+  };
+}
+
+function closeBatch(state: LayoutState, scope: CloseScope, path?: string) {
+  const closing = new Set(tabsToClose(state.tabs, scope, path));
+  if (!closing.size) return state;
+  const next = afterClosing(
+    state,
+    state.tabs.filter((tab) => !closing.has(tab)),
+  );
+  if (scope === "all" && next.tabs.length === 1) next.tabHistory = [];
+  return next;
+}
+
 function afterClosing(state: LayoutState, keep: AppTab[], invalidPath?: string) {
   const tabs = normalizeTabs(keep);
   const tabHistory = normalizeTabHistory(state.tabHistory, tabs);
@@ -154,6 +233,9 @@ function afterClosing(state: LayoutState, keep: AppTab[], invalidPath?: string) 
       tabs,
       tabHistory,
       closedPaths: state.closedPaths.filter(
+        (path) => tabIdentity(path) !== tabIdentity(invalidPath),
+      ),
+      closedPinnedPaths: state.closedPinnedPaths.filter(
         (path) => tabIdentity(path) !== tabIdentity(invalidPath),
       ),
     };
@@ -169,7 +251,17 @@ function afterClosing(state: LayoutState, keep: AppTab[], invalidPath?: string) 
     if (path && !remaining.has(identity) && canReopenTab(path)) closedPaths.push(path);
     if (closedPaths.length === 20) break;
   }
-  return { tabs, tabHistory, closedPaths: [...closedPaths, ...state.closedPaths].slice(0, 20) };
+  const recent = [...closedPaths, ...state.closedPaths].slice(0, 20);
+  const pinned = new Set([
+    ...state.closedPinnedPaths,
+    ...state.tabs.filter(isPinnedTab).map((tab) => tab.path),
+  ]);
+  return {
+    tabs,
+    tabHistory,
+    closedPaths: recent,
+    closedPinnedPaths: recent.filter((path) => pinned.has(path)),
+  };
 }
 
 export const useLayoutStore = create<LayoutState>()(
@@ -188,6 +280,7 @@ export const useLayoutStore = create<LayoutState>()(
       tabs: [homeTab],
       tabHistory: [],
       closedPaths: [],
+      closedPinnedPaths: [],
       taskStateFilter: "",
       viewStates: {},
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
@@ -216,36 +309,19 @@ export const useLayoutStore = create<LayoutState>()(
           },
         })),
       setTaskStateFilter: (taskStateFilter) => set({ taskStateFilter }),
-      openTab: (tab) =>
+      openTab: (tab) => set((state) => openWorkspaceTab(state, tab, false)),
+      openBackgroundTab: (tab) => set((state) => openWorkspaceTab(state, tab, true)),
+      toggleTabPin: (path) =>
         set((state) => {
+          const key = tabIdentity(path);
           const tabs = normalizeTabs(state.tabs);
-          const currentHistory = normalizeTabHistory(state.tabHistory, tabs);
-          const key = tabIdentity(tab.path);
-          const tabHistory = rememberTab(currentHistory, key);
-          if (key === "/") {
-            return { tabs, tabHistory };
-          }
-          const existing = tabs.find((candidate) => tabIdentity(candidate.path) === key);
-          if (existing !== undefined) {
-            return existing.path === tab.path && existing.title === tab.title
-              ? { tabs, tabHistory }
-              : {
-                  tabs: tabs.map((candidate) =>
-                    tabIdentity(candidate.path) === key ? tab : candidate,
-                  ),
-                  tabHistory,
-                };
-          }
-          const afterCurrent = currentHistory.length
-            ? tabs.findIndex((candidate) => tabIdentity(candidate.path) === currentHistory[0])
-            : tabs.length - 1;
-          const nextTabs = [...tabs];
-          nextTabs.splice(afterCurrent + 1, 0, tab);
-          return {
-            tabs: nextTabs,
-            tabHistory,
-            closedPaths: state.closedPaths.filter((path) => tabIdentity(path) !== key),
-          };
+          const index = tabs.findIndex((tab) => tabIdentity(tab.path) === key);
+          const tab = tabs[index];
+          if (!tab || index === 0) return state;
+          tabs[index] = isPinnedTab(tab)
+            ? { path: tab.path, title: tab.title }
+            : { ...tab, pinned: true };
+          return { tabs: normalizeTabs(tabs) };
         }),
       moveTab: (path, targetPath, side) =>
         set((state) => {
@@ -253,7 +329,16 @@ export const useLayoutStore = create<LayoutState>()(
           const from = tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(path));
           const to = tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(targetPath));
           const moving = tabs[from];
-          if (!moving || from <= 0 || to <= 0 || from === to) return state;
+          const target = tabs[to];
+          if (
+            !moving ||
+            !target ||
+            from <= 0 ||
+            to <= 0 ||
+            from === to ||
+            isPinnedTab(moving) !== isPinnedTab(target)
+          )
+            return state;
           const destination = to - (from < to ? 1 : 0) + (side === "after" ? 1 : 0);
           if (destination === from) return state;
           tabs.splice(from, 1);
@@ -268,19 +353,9 @@ export const useLayoutStore = create<LayoutState>()(
             reason === "invalid" ? path : undefined,
           ),
         ),
-      closeRightTabs: (path) =>
-        set((state) => {
-          const index = state.tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(path));
-          return index < 0 ? state : afterClosing(state, state.tabs.slice(0, index + 1));
-        }),
-      closeOtherTabs: (path) =>
-        set((state) =>
-          afterClosing(
-            state,
-            state.tabs.filter((tab) => tabIdentity(tab.path) === tabIdentity(path)),
-          ),
-        ),
-      closeAllTabs: () => set((state) => ({ ...afterClosing(state, [homeTab]), tabHistory: [] })),
+      closeRightTabs: (path) => set((state) => closeBatch(state, "right", path)),
+      closeOtherTabs: (path) => set((state) => closeBatch(state, "others", path)),
+      closeAllTabs: () => set((state) => closeBatch(state, "all")),
     }),
     {
       name: "finintel-layout-v1",
@@ -303,6 +378,7 @@ export const useLayoutStore = create<LayoutState>()(
         return {
           ...currentState,
           closedPaths: [],
+          closedPinnedPaths: [],
           favoritePaths: favoritePaths(persisted.favoritePaths),
           showPlanned: persisted.showPlanned === true,
           expandedGroups: persisted.expandedGroups ?? {},

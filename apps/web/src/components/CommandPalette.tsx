@@ -1,6 +1,6 @@
-import { Command, Search, Sparkles } from "lucide-react";
+import { Command, Sparkles, PanelsTopLeft } from "lucide-react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { listCreators } from "../api/creators";
@@ -13,8 +13,13 @@ import { liveSourceName, liveTitle } from "../pages/live/sessionTitle";
 import { platform } from "../pages/creatorConfig";
 import { taskTitle } from "../pages/taskPresentation";
 import { taskStateLabels } from "./taskStatus";
-import { openedTabPath, useLayoutStore } from "../stores/layoutStore";
-import { navigationAvailable, visibleNavigation } from "./navigation";
+import { openedTabPath, tabIdentity, useLayoutStore } from "../stores/layoutStore";
+import {
+  navigationLabelForPath,
+  navigationItemForPath,
+  visibleNavigation,
+  type NavigationItem,
+} from "./navigation";
 import {
   Dialog,
   DialogContent,
@@ -23,8 +28,53 @@ import {
   DialogDescription,
   DialogTitle,
 } from "./ui/dialog";
-import { Input } from "./ui/input";
+import { Button } from "./ui/button";
+import { SearchInput } from "./ui/search-input";
+import { settingsSections } from "./settingsNavigation";
+import { ReadFailure } from "./ReadFailure";
 import { Spinner } from "./ui/skeleton";
+
+type Destination = Pick<
+  NavigationItem,
+  "title" | "icon" | "description" | "path" | "plannedDescription"
+> & { keywords?: string; exactPath?: boolean };
+
+// 直接找设置分区时必须到该分区，点击顶级“系统设置”仍恢复上次打开的位置。
+const settingsDestinations: Destination[] = [
+  ...settingsSections.map((section) => ({
+    ...section,
+    path: "/settings/" + section.key,
+    exactPath: true,
+  })),
+  navigationItemForPath("/settings"),
+];
+
+function moveResult(event: KeyboardEvent<HTMLElement>) {
+  if (
+    event.nativeEvent.isComposing ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    !(event.target instanceof HTMLElement)
+  )
+    return;
+  const input = event.currentTarget.querySelector<HTMLInputElement>("[data-search-field]");
+  const results = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-destination]"),
+  );
+  const index = results.findIndex((button) => button === event.target);
+  if (!input || (event.target !== input && index === -1)) return;
+  if (event.key === "Enter" && event.target === input && input.value.trim() && results[0]) {
+    event.preventDefault();
+    results[0].click();
+    return;
+  }
+  if (!results.length || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+  event.preventDefault();
+  const next =
+    event.key === "ArrowDown" ? index + 1 : index === -1 ? results.length - 1 : index - 1;
+  (results[next] ?? input).focus();
+}
 
 function ResultButton({
   children,
@@ -40,8 +90,9 @@ function ResultButton({
   return (
     <button
       type="button"
+      data-destination=""
       onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-[6px] px-3 py-2 text-left hover:bg-surface-muted"
+      className="flex w-full items-center gap-3 rounded-control px-3 py-2 text-left hover:bg-surface-muted focus-visible:bg-accent-soft"
     >
       {icon}
       <span className="min-w-0 flex-1">
@@ -108,6 +159,17 @@ export function CommandPalette({
   onOpenChange: (open: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [background, setBackground] = useState(false);
+  const [notice, setNotice] = useState("");
+  function reset() {
+    setQuery("");
+    setBackground(false);
+    setNotice("");
+  }
+  function changeQuery(next: string) {
+    setQuery(next);
+    setNotice("");
+  }
   const showPlanned = useLayoutStore((state) => state.showPlanned);
   const navigate = useNavigate();
   const normalized = query.trim().toLocaleLowerCase("zh-CN");
@@ -144,14 +206,21 @@ export function CommandPalette({
   });
   const filtered = useMemo(() => {
     const entries = visibleNavigation(showPlanned);
-    if (!normalized) return entries;
-    return entries.filter(
-      (item) =>
-        item.title.toLocaleLowerCase("zh-CN").includes(normalized) ||
-        item.description.toLocaleLowerCase("zh-CN").includes(normalized) ||
-        item.keywords?.toLocaleLowerCase("zh-CN").includes(normalized),
-    );
-  }, [normalized, showPlanned]);
+    const destinations: Destination[] = [
+      ...entries.filter((item) => !item.plannedDescription && item.path !== "/settings"),
+      ...settingsDestinations,
+      ...entries.filter((item) => item.plannedDescription),
+    ];
+    if (!normalized) return destinations;
+    return destinations
+      .filter(
+        (item) =>
+          item.title.toLocaleLowerCase("zh-CN").includes(normalized) ||
+          item.description.toLocaleLowerCase("zh-CN").includes(normalized) ||
+          item.keywords?.toLowerCase().includes(normalized),
+      )
+      .sort((a, b) => Number(b.title === query.trim()) - Number(a.title === query.trim()));
+  }, [normalized, query, showPlanned]);
   const creatorItems = enabled
     ? uniqueResults(
         creators.data?.pages.flatMap((page) =>
@@ -168,9 +237,11 @@ export function CommandPalette({
     : [];
   const busy =
     waitingForQuery || (enabled && (creators.isFetching || live.isFetching || tasks.isFetching));
-  const failed =
-    enabled &&
-    [creators, live, tasks].some((result) => result.isError && !result.isFetchNextPageError);
+  const failures = [
+    { name: "博主搜索", result: creators },
+    { name: "直播搜索", result: live },
+    { name: "任务搜索", result: tasks },
+  ].filter(({ result }) => enabled && result.isError && !result.isFetchNextPageError);
   const empty =
     normalized.length > 0 &&
     !filtered.length &&
@@ -179,10 +250,31 @@ export function CommandPalette({
     !taskItems.length &&
     !(enabled && (creators.hasNextPage || live.hasNextPage || tasks.hasNextPage));
 
-  function select(path: string) {
-    void navigate(openedTabPath(path));
+  function select(path: string, exactPath = false) {
+    if (background) {
+      const key = tabIdentity(path);
+      const state = useLayoutStore.getState();
+      const existing = state.tabs.find((item) => tabIdentity(item.path) === key);
+      if (existing) {
+        setNotice(
+          exactPath && existing.path.split("?")[0] !== path
+            ? "系统设置已打开。关闭后台打开模式可切换分区。"
+            : "标签已打开，已保留原来的位置。",
+        );
+        return;
+      }
+      const title = navigationLabelForPath(key);
+      state.openBackgroundTab({ path, title });
+      setNotice(
+        useLayoutStore.getState().tabs.some((item) => tabIdentity(item.path) === key)
+          ? "已在后台打开" + title
+          : "此结果无法在后台打开。",
+      );
+      return;
+    }
+    void navigate(exactPath ? path : openedTabPath(path));
     onOpenChange(false);
-    setQuery("");
+    reset();
   }
 
   return (
@@ -190,41 +282,57 @@ export function CommandPalette({
       open={open}
       onOpenChange={(next) => {
         onOpenChange(next);
-        if (!next) setQuery("");
+        if (!next) reset();
       }}
     >
-      <DialogContent variant="search">
+      <DialogContent
+        variant="search"
+        onKeyDown={moveResult}
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing || query) {
+            event.preventDefault();
+            if (!event.isComposing) {
+              changeQuery("");
+              document.querySelector<HTMLInputElement>('[aria-label="全局搜索关键词"]')?.focus();
+            }
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle icon={Command}>全局搜索</DialogTitle>
-          <DialogDescription>
-            搜索并跳转页面、博主、直播场次或任务。情报、内容与知识库搜索 API
-            尚未接入，当前不会返回或模拟业务结果。
-          </DialogDescription>
-          <div className="relative mt-4">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
-            />
-            <Input
+          <DialogDescription>搜索页面、博主、直播或任务。暂不支持搜索正文。</DialogDescription>
+          <div className="mt-3 flex items-center gap-2">
+            <SearchInput
               autoFocus
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  onOpenChange(false);
-                  setQuery("");
-                }
-              }}
+              onChange={changeQuery}
               placeholder="搜索页面、博主、直播或任务…"
-              aria-label="全局搜索关键词"
-              className="px-9"
+              label="全局搜索关键词"
             />
-            {busy && (
-              <Spinner
-                label="正在搜索"
-                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-accent"
-              />
-            )}
+            {busy && <Spinner label="正在搜索" className="shrink-0 text-accent" />}
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <Button
+              variant="ghost"
+              size="compact"
+              aria-pressed={background}
+              className="shrink-0 px-2 pointer-coarse:h-11 aria-pressed:bg-accent-soft aria-pressed:text-accent"
+              onClick={() => {
+                setBackground(!background);
+                setNotice("");
+              }}
+            >
+              <PanelsTopLeft aria-hidden />
+              后台打开
+            </Button>
+            <span role="status" className="text-xs text-secondary">
+              {notice ||
+                (background ? (
+                  "选中结果后停留在这里"
+                ) : (
+                  <span className="hidden sm:inline">↑ ↓ 选择 · Enter 打开 · Esc 清空或关闭</span>
+                ))}
+            </span>
           </div>
         </DialogHeader>
         <DialogBody key={normalized} className="space-y-2">
@@ -232,7 +340,7 @@ export function CommandPalette({
             <ResultSection title={normalized ? "页面" : "导航入口"}>
               {filtered.map((item, index) => {
                 const Icon = item.icon;
-                const available = navigationAvailable(item.path);
+                const available = !item.plannedDescription;
                 return (
                   <li
                     key={`${query}-${item.path}`}
@@ -242,7 +350,7 @@ export function CommandPalette({
                     <ResultButton
                       icon={<Icon aria-hidden="true" className="size-4 text-secondary" />}
                       description={item.description}
-                      onClick={() => select(item.path)}
+                      onClick={() => select(item.path, item.exactPath)}
                     >
                       <span className="flex items-center gap-2">
                         {item.title}
@@ -317,14 +425,17 @@ export function CommandPalette({
               正在搜索博主、直播场次和任务…
             </p>
           )}
-          {failed && (
-            <p role="alert" className="px-3 py-4 text-center text-xs text-danger">
-              {creatorItems.length || liveItems.length || taskItems.length
-                ? "部分业务搜索暂不可用，当前仅显示已成功返回的结果。"
-                : "业务搜索暂不可用，请检查本地 API 后重试。"}
-            </p>
-          )}
-          {empty && !busy && !failed && (
+          {failures.map(({ name, result }) => (
+            <div key={name} className="px-3 py-1">
+              <ReadFailure
+                name={name}
+                message={name + "暂不可用"}
+                retrying={result.isFetching}
+                retry={() => void result.refetch()}
+              />
+            </div>
+          ))}
+          {empty && !busy && failures.length === 0 && (
             <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-secondary">
               <Sparkles aria-hidden="true" className="size-5 text-muted" />
               没有匹配的页面、博主、直播场次或任务。
