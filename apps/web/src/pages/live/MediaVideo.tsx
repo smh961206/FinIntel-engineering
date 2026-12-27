@@ -34,6 +34,8 @@ export function MediaVideo({
 }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
   const failRequest = useEffectEvent(onFailure);
+  // HLS 明确拒绝或过期后，浏览器还可能上报同一次加载的原生 error。
+  const terminal = useRef(false);
   useLayoutEffect(() => {
     const video = ref.current;
     return () => {
@@ -44,6 +46,7 @@ export function MediaVideo({
     const element = ref.current;
     if (!element) return;
     const video = element;
+    terminal.current = false;
     if (!stream && !archiveHls) {
       const player = flvjs.createPlayer({ type: "mp4", url });
       player.attachMediaElement(video);
@@ -53,10 +56,15 @@ export function MediaVideo({
     let disposed = false;
     let detach = () => video.removeAttribute("src");
     const fail = (status?: number) => {
-      if (disposed) return;
-      if (status === 401 || status === 403) {
-        report("当前无权播放，请检查登录状态。");
-      } else failRequest(video);
+      if (disposed || !video.isConnected || terminal.current) return;
+      if (status === 401 || status === 403 || (archiveHls && status === 410)) {
+        terminal.current = true;
+        if (status === 401) report("登录已失效，请重新登录后播放。");
+        else if (status === 403) report("当前无权播放，请检查登录状态。");
+        else report("录像已过期，无法播放。");
+        return;
+      }
+      failRequest(video);
     };
     if (typeof MediaSource === "undefined" && video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = url;
@@ -101,7 +109,7 @@ export function MediaVideo({
   const activate = useEffectEvent(prepare);
   useEffect(() => {
     const video = ref.current;
-    if (!video || !active) return;
+    if (!video || !active || terminal.current) return;
     if (video.error) failRequest(video);
     else if (video.readyState >= 1) activate(video);
   }, [active, report]);
@@ -110,10 +118,10 @@ export function MediaVideo({
       {...props}
       ref={ref}
       onLoadedMetadata={(event) => {
-        if (active) prepare(event.currentTarget);
+        if (active && !terminal.current) prepare(event.currentTarget);
       }}
       onError={(event) => {
-        if (active) onFailure(event.currentTarget);
+        if (active && !terminal.current) onFailure(event.currentTarget);
       }}
     />
   );

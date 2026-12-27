@@ -390,3 +390,35 @@ it.each([200, 403, 503])("连续观看归档 HLS 按原始刻度确认下一帧�
   expect(rail).toHaveValue("108769");
   expect(screen.queryByText(/已略过/)).toBeNull();
 });
+
+it.each([
+  [401, "登录已失效"],
+  [403, "当前无权播放"],
+  [410, "录像已过期"],
+] as const)("归档 HLS 明确返回 %i 后，迟到的错误不能覆盖原因或另发 MP4", async (code, label) => {
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={playback} />);
+  await waitFor(() => expect(engines[0]?.error).toBeDefined());
+  const video = screen.getByLabelText("录像播放器");
+  const fail = engines[0]?.error;
+  act(() => fail?.("error", { fatal: true, response: { code } }));
+  expect(screen.getByRole("alert")).toHaveTextContent(label);
+  act(() => fail?.("error", { fatal: true, response: { code: 503 } }));
+  fireEvent.error(video);
+  expect(screen.getByLabelText("录像播放器")).toBe(video);
+  expect(screen.getByRole("alert")).toHaveTextContent(label);
+  fireEvent.click(screen.getByRole("button", { name: "重试录像播放" }));
+  await waitFor(() => expect(engines[1]?.error).toBeDefined());
+  act(() => fail?.("error", { fatal: true, response: { code } }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("归档清单临时失败仍可回退 MP4，旧 HLS 的权限错误不影响新播放器", async () => {
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={playback} />);
+  await waitFor(() => expect(engines[0]?.error).toBeDefined());
+  const fail = engines[0]?.error;
+  act(() => fail?.("error", { fatal: true, response: { code: 503 } }));
+  const video = screen.getByLabelText("录像播放器");
+  expect(video).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/first");
+  act(() => fail?.("error", { fatal: true, response: { code: 403 } }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
