@@ -143,3 +143,67 @@ def test_closed_detail_reuses_state_but_never_an_old_report() -> None:
     report = str(db.execute.await_args.args[0].compile(dialect=PG_DIALECT()))
     assert "current_version_id" in report
     assert "document_versions.input_hash" in report
+
+
+@pytest.mark.parametrize(("size", "issues"), [(1, False), (4096, False), (4096, True)])
+def test_long_session_keeps_constant_statement_count(size: int, *, issues: bool) -> None:
+    """按阶段、活跃、版本各一次；校对错误最多增加一次集合定位。"""
+    db = _db()
+    now = datetime.now(UTC)
+    rows = [
+        (
+            "live_segment.correct",
+            "FAILED" if issues else "SUCCESS",
+            UUID(int=100 + i),
+            now,
+            1,
+            None,
+            {"semantic_inputs": {"segment_id": str(UUID(int=5000 + i))}} if issues else None,
+            1,
+        )
+        for i in range(size)
+    ]
+    rows.append(("live.summary", "SUCCESS", KEY, now, 2, None, None, 1))
+    db.execute.side_effect = [
+        rows,
+        *([[]] if issues else []),
+        _active(),
+        [(KEY, 2, None, "published")],
+    ]
+    states: dict[UUID, tuple[int, str]] = {}
+    _, tasks = asyncio.run(stage_overview(db, CONTENT, summary_states=states))
+    assert len(tasks) == size + 1
+    assert states == {KEY: (2, "SUCCESS")}
+    snapshot = SummarySnapshot(SESSION, CONTENT, db.get_transaction(), states)
+    assert asyncio.run(_summary_task(db, CONTENT, session=SESSION, snapshot=snapshot)) == (
+        KEY,
+        "SUCCESS",
+        None,
+        "published",
+    )
+    assert db.execute.await_count == 3 + int(issues)
+    assert _checks(db) == 1
+
+
+def test_new_revision_of_same_task_rechecks_delivery_and_frozen_report() -> None:
+    from finintel.timeline.progress import read_progress
+    from test_analysis_progress_status import _published_row
+
+    db = _db()
+    old = SummarySnapshot(SESSION, CONTENT, db.get_transaction(), {KEY: (1, "FAILED")})
+    published = MagicMock()
+    published.first.return_value = _published_row(KEY, False, SESSION, CONTENT)
+    db.execute.side_effect = [
+        [],
+        _active(),
+        [(KEY, 2, None, "published")],
+        [(KEY, "SUCCESS", None, "published")],
+        published,
+    ]
+    db.scalar.return_value = KEY
+    result = asyncio.run(read_progress(db, SESSION, CONTENT, snapshot=old))
+    assert result.summary_state == "READY"
+    assert result.task_id == KEY
+    assert old.states[KEY] == (1, "FAILED")
+    assert _checks(db) == 1
+    assert db.execute.await_count == 5
