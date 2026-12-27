@@ -223,12 +223,13 @@ def test_paid_empty_checkpoint_never_resends(recovered_empty: ASRResponse) -> No
     assert not caught.value.retryable
 
 
-# 只读核验阶段的缺陷复现。用 --runxfail 查看原始失败，修复后移除对应标记。
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="M1-03 双次请求证据不完整或相互冲突仍被计入已核验空识别",
-)
+def test_legacy_single_receipt_needs_no_attempts_or_pcm_metadata() -> None:
+    payload = _empty(0).model_dump(mode="json", exclude={"attempts", "audio_quality"})
+    assert verified_empty_asr(payload, "VALIDATED")
+    assert not verified_empty_asr({**payload, "provider_request_id": None}, "VALIDATED")
+    assert not verified_empty_asr({**payload, "usage": {}}, "VALIDATED")
+
+
 @pytest.mark.parametrize("damage", ["absent", "truncated", "duplicate", "cost_mismatch"])
 def test_two_calls_require_both_consistent_receipts(
     recovered_empty: ASRResponse, damage: str
@@ -242,6 +243,32 @@ def test_two_calls_require_both_consistent_receipts(
         payload["attempts"][1] = payload["attempts"][0]
     else:
         payload["actual_cost"] = "0.01"
+    assert not verified_empty_asr(payload, "VALIDATED")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("role", "initial"),
+        ("preprocessing", "pcm16-v1"),
+        ("provider_request_id", "other"),
+        ("cost_currency", "USD"),
+        ("duration_seconds", "2"),
+        ("usage", {"requests": 2, "audio_seconds": "1"}),
+        ("usage", {"requests": 1, "audio_seconds": "2"}),
+    ],
+)
+def test_conflicting_gain_evidence_is_not_verified(
+    recovered_empty: ASRResponse, field: str, value: object
+) -> None:
+    payload = recovered_empty.model_dump(mode="json")
+    payload["attempts"][1][field] = value
+    assert not verified_empty_asr(payload, "VALIDATED")
+
+
+def test_recovery_requires_distinct_request_ids(recovered_empty: ASRResponse) -> None:
+    payload = recovered_empty.model_dump(mode="json")
+    payload["attempts"][0]["provider_request_id"] = payload["provider_request_id"]
     assert not verified_empty_asr(payload, "VALIDATED")
 
 
