@@ -2,14 +2,15 @@
 
 import asyncio
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from finintel.db.models import RecordingRun
+from finintel.db.models import LiveSession, RecordingRun
 from finintel.db.session import Database
 from finintel.recording import acceptance
 from finintel.recording.playback import LivePlayback, PlaybackSpan
@@ -142,4 +143,138 @@ def test_unfinished_archive_cannot_report_complete_coverage() -> None:
     index = sample(1)
     index.items = index.items[:1]
     index.media_gap_pending = True
-    assert acceptance.metrics(index)["indexed_coverage_pct"] is None
+    report = acceptance.metrics(index)
+    assert report["indexed_coverage_pct"] is None
+    assert report["media_gap_pending"] is True
+    assert report["media_gaps"] == []
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_indexed_coverage_does_not_hide_verified_media_holes(split: bool) -> None:
+    # 用合成的片内空档验证索引层和媒体层互不替代，缺口也可能跨越连续片界。
+    points = [0, 3_364_000, 3_450_000] if split else [0, 3_450_000]
+    index = LivePlayback(
+        session_id=uuid4(),
+        items=[
+            PlaybackSpan(kind="VIDEO", segment_id=uuid4(), start_ms=a, end_ms=b)
+            for a, b in pairwise(points)
+        ],
+        media_gaps=[
+            PlaybackSpan(
+                kind="GAP",
+                segment_id=None,
+                start_ms=3_363_598,
+                end_ms=3_365_317,
+                gap_cause="DISCONNECT",
+                gap_precision="PTS",
+            )
+        ],
+    )
+    report = acceptance.metrics(index)
+    assert report["indexed_coverage_pct"] == 100
+    assert report["indexed_video_ms"] == 3_450_000
+    assert report["gaps"] == []
+    assert report["media_gap_pending"] is False
+    assert report["media_gaps"] == [
+        {"start_ms": 3_363_598, "end_ms": 3_365_317, "cause": "DISCONNECT", "precision": "PTS"}
+    ]
+    index.media_gap_pending = True
+    partial = acceptance.metrics(index)
+    assert partial["media_gap_pending"] is True
+    assert partial["media_gaps"] == report["media_gaps"]
+    assert partial["indexed_video_ms"] is None
+
+
+def test_stream_reconnection_is_not_a_playback_gap() -> None:
+    run = RecordingRun(
+        run_no=1,
+        process_info={
+            "input_protocol": "FLV",
+            "stream_reconnect_count": 1,
+            "last_stream_gap_ms": 1507,
+            "media_gap_validation": "VERIFIED",
+            "last_stream_input_gap_ms": 1480,
+            "last_stream_recovery_ms": 355,
+            "private": "not-for-report",
+        },
+    )
+    assert acceptance.run_evidence(run) == {
+        "run_no": 1,
+        "stream_reconnect_count": 1,
+        "last_stream_gap_ms": 1507,
+        "media_gap_validation": "VERIFIED",
+        "last_stream_input_gap_ms": 1480,
+        "last_stream_recovery_ms": 355,
+    }
+    run.process_info["input_protocol"] = "HLS"
+    assert acceptance.run_evidence(run)["last_stream_gap_ms"] is None
+
+
+@pytest.mark.parametrize("count", [None, False, 0, -1, "1"])
+def test_unknown_reconnection_never_inherits_timings(count: object) -> None:
+    run = RecordingRun(
+        run_no=2,
+        process_info={
+            "input_protocol": "FLV",
+            "stream_reconnect_count": count,
+            "last_stream_gap_ms": 0,
+            "media_gap_validation": "untrusted",
+            "last_stream_input_gap_ms": 1,
+            "last_stream_recovery_ms": 2,
+        },
+    )
+    report = acceptance.run_evidence(run)
+    assert report["stream_reconnect_count"] == (0 if type(count) is int and count == 0 else None)
+    assert all(
+        value is None
+        for key, value in report.items()
+        if key not in ("run_no", "stream_reconnect_count")
+    )
+
+
+@pytest.mark.parametrize("case", ["verified", "legacy", "changed", "failed", "multi"])
+def test_only_stable_audited_media_can_report_net_duration(tmp_path: Path, case: str) -> None:
+    index = sample(100)
+    index.media_gaps = [
+        PlaybackSpan(
+            kind="GAP",
+            segment_id=None,
+            start_ms=300,
+            end_ms=550,
+            gap_cause="DISCONNECT",
+            gap_precision="PTS",
+        )
+    ]
+    after = index.model_copy(update={"media_gaps": []}) if case == "changed" else index
+    live = LiveSession(id=index.session_id, state="CLOSED", detected_at=datetime.now(UTC))
+    info = {
+        "input_protocol": "FLV",
+        "input_first_media_at": live.detected_at.isoformat(),
+        "stream_reconnect_count": 1,
+        "last_stream_gap_ms": 270,
+    }
+    if case != "legacy":
+        info["media_gap_validation"] = "VERIFIED"
+    runs = [RecordingRun(run_no=1, state="STOPPED", process_info=info)]
+    if case == "multi":
+        runs.append(RecordingRun(run_no=2, state="STOPPED", process_info=info))
+    db = MagicMock(spec=Database, session_factory=MagicMock())
+    tx = db.session_factory.begin.return_value.__aenter__.return_value
+    tx.execute.return_value = MagicMock()
+    tx.execute.return_value.one.return_value = live, "douyin"
+    tx.scalars.return_value = runs
+    tx.scalar.return_value = None
+    with (
+        patch.object(acceptance, "playback_index", side_effect=[index, after]),
+        patch.object(acceptance, "audit", return_value=int(case == "failed")),
+    ):
+        report = asyncio.run(acceptance.inspect_session(db, tmp_path, live.id))
+    assert report["indexed_video_ms"] == 900
+    assert report["run_evidence"] == [acceptance.run_evidence(run) for run in runs]
+    if case in ("changed", "failed"):
+        assert report["result"] == ("INDEX_CHANGED" if case == "changed" else "INCONSISTENT")
+        assert report.get("video_without_gaps_ms") is None
+    else:
+        assert report["result"] == "ARCHIVE_DECODED"
+        # 只扣已核验的 250ms，不重复扣除片间 100ms 或取流估算 270ms。
+        assert report["video_without_gaps_ms"] == (650 if case == "verified" else None)

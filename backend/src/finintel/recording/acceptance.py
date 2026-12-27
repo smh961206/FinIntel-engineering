@@ -22,7 +22,8 @@ from finintel.secret_store.runtime import normalize_runtime_secrets
 
 from .archive_check import audit
 from .observation import observe
-from .playback import LivePlayback, joins_boundary, playback_index
+from .playback import LivePlayback, PlaybackSpan, joins_boundary, playback_index
+from .quality import summarize
 from .reconnect_evidence import ReconnectEvidence
 
 _REASONS = frozenset(
@@ -69,8 +70,39 @@ def _reason(run: RecordingRun) -> str:
     return "UNKNOWN"
 
 
+def run_evidence(run: RecordingRun) -> dict[str, object]:
+    """同运行重连是取流观测，不能据此推断回放中缺失的区间。"""
+    info = run.process_info
+
+    def number(key: str) -> int | None:
+        value = info.get(key)
+        return value if type(value) is int and value >= 0 else None
+
+    count = number("stream_reconnect_count")
+    validation = info.get("media_gap_validation")
+    return {
+        "run_no": run.run_no,
+        "media_gap_validation": validation if validation in ("PENDING", "VERIFIED") else None,
+        "stream_reconnect_count": count,
+        "last_stream_gap_ms": (
+            number("last_stream_gap_ms") if count and info.get("input_protocol") == "FLV" else None
+        ),
+        "last_stream_input_gap_ms": number("last_stream_input_gap_ms") if count else None,
+        "last_stream_recovery_ms": number("last_stream_recovery_ms") if count else None,
+    }
+
+
+def _gap(span: PlaybackSpan) -> dict[str, object]:
+    return {
+        "start_ms": span.start_ms,
+        "end_ms": span.end_ms,
+        "cause": span.gap_cause or span.kind,
+        "precision": span.gap_precision,
+    }
+
+
 def metrics(index: LivePlayback) -> dict[str, object]:
-    """分母为索引原点至末端。缺片、未标注空档或重叠时不发布覆盖率。"""
+    """覆盖率只描述分片索引。片内双轨缺口与外层索引重叠，另列已知区间及待核验状态。"""
     items = index.items
     gaps: list[dict[str, object]] = []
     recorded = end = videos = joined = joined_ms = 0
@@ -91,14 +123,7 @@ def metrics(index: LivePlayback) -> dict[str, object]:
         else:
             if span.kind != "GAP":
                 complete = False
-            gaps.append(
-                {
-                    "start_ms": span.start_ms,
-                    "end_ms": stop,
-                    "cause": span.gap_cause or span.kind,
-                    "precision": span.gap_precision,
-                }
-            )
+            gaps.append(_gap(span))
     return {
         "videos": videos,
         "indexed_video_ms": recorded if complete else None,
@@ -107,6 +132,8 @@ def metrics(index: LivePlayback) -> dict[str, object]:
         "joins": joined,
         "join_ms": joined_ms,
         "gaps": gaps,
+        "media_gaps": [_gap(span) for span in index.media_gaps],
+        "media_gap_pending": index.media_gap_pending,
     }
 
 
@@ -149,6 +176,7 @@ async def inspect_session(db: Database, root: Path, sid: UUID) -> dict[str, obje
             "platform": platform,
             "state": live.state,
             "runs": len(runs),
+            "run_evidence": [run_evidence(run) for run in runs],
             "reasons": dict(Counter(_reason(r) for r in runs)),
             "manual_review": any(
                 any(
@@ -203,6 +231,17 @@ async def inspect_session(db: Database, root: Path, sid: UUID) -> dict[str, obje
         if await playback_index(db, sid) != index:
             return {**result, "result": "INDEX_CHANGED"}
         result["reconnections"] = [asdict(boundary) for boundary in boundaries]
+        # 与录制诊断共用时间区间去重及证据完整性规则。片间空档已排除在分片时长外。
+        result["video_without_gaps_ms"] = None
+        recorded = result["indexed_video_ms"]
+        if len(runs) == 1 and runs[0].state == "STOPPED" and isinstance(recorded, int):
+            quality = summarize(
+                live.detected_at,
+                [runs[0].process_info],
+                ((g.start_ms, g.end_ms) for g in index.media_gaps if g.end_ms is not None),
+            )
+            if quality and not quality.incomplete and quality.verified_gap_ms <= recorded:
+                result["video_without_gaps_ms"] = recorded - quality.verified_gap_ms
     except SQLAlchemyError:
         raise
     except Exception as exc:
