@@ -83,7 +83,10 @@ def context_search(term: str) -> ColumnElement[bool]:
         options.append(PlatformAccount.platform == "douyin")
     if label_selected(term, "B站", "bilibili"):
         options.append(PlatformAccount.platform == "bilibili")
-    return context_query().where(Content.id == Task.content_id, or_(*options)).exists()
+    # 搜索与其他字段按 OR 组合。让每个词独立匹配内容集合，避免逐任务查询来源。
+    matches = context_query().with_only_columns(Content.id).where(or_(*options)).correlate(None)
+    # 与原 EXISTS 一致，无内容的任务在此分支明确为 False（包括取反时）。
+    return Task.content_id.is_not(None) & Task.content_id.in_(matches)
 
 
 def _mapping(value: object) -> dict[str, object]:
