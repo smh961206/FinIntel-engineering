@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.errors import AIError, ProviderNotFound
@@ -14,6 +14,7 @@ from finintel.db.models import (
     AgentRun,
     Document,
     DocumentVersion,
+    Report,
     Task,
     TaskAttempt,
     UsageLedger,
@@ -33,6 +34,7 @@ from .hierarchy import SummaryNode
 from .summary_plan import Output, settled_failures
 from .summary_tasks import WORKFLOW, SummaryStage, chapter_material, chapter_run_ids
 from .summary_view import LOCAL_ASSEMBLY_NOTE, partial_summary
+from .transcript_final import WORKFLOW as REPORT_WORKFLOW
 from .transcript_final import (
     ReplayReport,
     assemble_report,
@@ -41,6 +43,9 @@ from .transcript_final import (
     summary_payload,
     validate_summary,
 )
+
+# 新旧终态只用于筛选候选，是否可复用由发布版本、来源与检查点共同决定。
+_PUBLISHED_STATES = ("SUCCESS", "PARTIAL_SUCCESS")
 
 
 async def published_chapters(
@@ -52,7 +57,8 @@ async def published_chapters(
     if (
         publisher.kind != "live.summary"
         or publisher.content_id != coverage.content_id
-        or publisher.state not in ("SUCCESS", "PARTIAL_SUCCESS")
+        or publisher.state not in _PUBLISHED_STATES
+        or publisher.result_manifest.get("next_request") is not None
         or publisher.result_manifest.get("result_version_ids") != [str(head.id)]
         or head.payload.get("task_id") != str(publisher.id)
         or head.payload.get("simulated") is not False
@@ -63,22 +69,25 @@ async def published_chapters(
     ):
         raise ValueError("整场总结来源不匹配")
     stage = spec.get("summary_stage")
-    if head.agent_run_id is None:
-        source = spec.get("recovered_from_task_id")
-        if (
-            not source
-            or stage not in ("overview", "detail")
-            or publisher.state != "PARTIAL_SUCCESS"
-            or publisher.input_manifest.get("external_side_effects") is not False
-            or publisher.result_manifest.get("source_task_id") != source
-            or LOCAL_ASSEMBLY_NOTE not in report.limitations
-        ):
-            raise ValueError("缺少本地汇编发布凭据")
+    source = spec.get("recovered_from_task_id")
+    if (head.agent_run_id is None or source is not None) and (
+        head.agent_run_id is not None
+        or not isinstance(source, str)
+        or UUID(source) == publisher.id
+        or stage not in ("overview", "detail")
+        or spec.get("base") != (str(head.parent_version_id) if head.parent_version_id else None)
+        or publisher.input_manifest.get("external_side_effects") is not False
+        or publisher.result_manifest.get("source_task_id") != source
+        or publisher.result_manifest.get("run_ids")
+        or LOCAL_ASSEMBLY_NOTE not in report.limitations
+        or LOCAL_ASSEMBLY_NOTE not in report.report.get("limitations", [])
+    ):
+        raise ValueError("缺少本地汇编发布凭据")
     fields = Task.input_manifest["semantic_inputs"]
     query = select(Task).where(
         Task.kind == "live.summary",
         Task.content_id == coverage.content_id,
-        Task.state.in_(("SUCCESS", "PARTIAL_SUCCESS")),
+        Task.state.in_(_PUBLISHED_STATES),
         fields["code"].astext == "PT-010",
         fields["session_id"].astext == str(coverage.session_id),
         fields["digest"].astext == report.input_hash,
@@ -139,7 +148,8 @@ async def only_recovered_holds(db: AsyncSession, chapter: Task, report: ReplayRe
         recovered = select(Task.id).where(
             Task.kind == task.kind,
             Task.content_id == task.content_id,
-            Task.state == "PARTIAL_SUCCESS",
+            Task.state.in_(_PUBLISHED_STATES),
+            Task.result_manifest["next_request"].astext.is_(None),
             Task.input_manifest["external_side_effects"].as_boolean().is_(False),
             Task.input_manifest["semantic_inputs"]
             == {**spec, "recovered_from_task_id": str(task.id)},
@@ -149,8 +159,27 @@ async def only_recovered_holds(db: AsyncSession, chapter: Task, report: ReplayRe
         if spec["summary_stage"] == "chapters":
             recovered = recovered.where(Task.id == chapter.id)
         else:
-            recovered = recovered.where(
-                Task.result_manifest["result_version_ids"][0].astext.is_not(None)
+            # 不能用无效版本号或同场其他报告替代本次恢复。后续人工重算可有新版，
+            # 这里核对原恢复任务自己的发布版本，不要求它仍是当前版。
+            recovered = (
+                recovered.join(
+                    DocumentVersion,
+                    Task.result_manifest["result_version_ids"]
+                    == func.jsonb_build_array(cast(DocumentVersion.id, String)),
+                )
+                .join(Report, Report.document_id == DocumentVersion.document_id)
+                .where(
+                    Report.content_id == task.content_id,
+                    Report.kind == "live_transcript",
+                    Report.report_key == f"{REPORT_WORKFLOW}:{report.coverage.session_id}",
+                    DocumentVersion.schema_version == REPORT_WORKFLOW,
+                    DocumentVersion.origin == "ai",
+                    DocumentVersion.agent_run_id.is_(None),
+                    DocumentVersion.input_hash == report.input_hash,
+                    DocumentVersion.payload["task_id"].astext == cast(Task.id, String),
+                    DocumentVersion.payload["simulated"].as_boolean().is_(False),
+                    DocumentVersion.payload["limitations"].contains([LOCAL_ASSEMBLY_NOTE]),
+                )
             )
         if not await db.scalar(recovered):
             return False
