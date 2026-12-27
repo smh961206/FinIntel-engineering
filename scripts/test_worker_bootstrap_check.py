@@ -145,6 +145,22 @@ def test_even_consistent_records_cannot_authorize_bootstrap(
     assert saved == {path: path.read_bytes() for path in tmp_path.iterdir()}
 
 
+def test_legacy_revival_after_empty_observation_cannot_authorize_handoff(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = dict(
+        before=inventory(), after=inventory("exited/unhealthy"), baseline=snapshot(), counts="0|0|0"
+    )
+    assert {"control_missing", "recheck_missing"} <= blocked(capsys, arguments(tmp_path, **records))
+    # 新一轮仅拿到新的实例清单与费用计数。旧进程复活，前一轮基线正好过期。
+    monkeypatch.setattr(time, "time_ns", lambda: (NOW + check.MAX_AGE_US) * 1000)
+    records["after"] = inventory().replace(f"worker {START} 0", f"worker {START} 1")
+    records["counts"] = "0|0|1"
+    assert {"target_changed", "not_exited", "stale_baseline", "unsettled"} <= blocked(
+        capsys, arguments(tmp_path, **records)
+    )
+
+
 def test_missing_evidence_and_untrusted_flags(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
