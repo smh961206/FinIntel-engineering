@@ -9,7 +9,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../components/ui/dialog";
-import { needsReconciliation, safeErrorCode, taskGuidance, visibleSession } from "./taskGuidance";
+import {
+  needsReconciliation,
+  safeErrorCode,
+  taskDisplayState,
+  taskGuidance,
+  visibleSession,
+} from "./taskGuidance";
 import { focusTaskDetail } from "./useCallLookup";
 import { TaskTraceContent } from "./TaskTrace";
 import { TaskReviewResult } from "./TaskReviewResult";
@@ -639,7 +645,11 @@ function TaskOutputs({ task }: { task: Task }) {
                 />
               </Button>
             ) : (
-              body && summary && !structured && !auxiliary && <Badge>{summary}</Badge>
+              body &&
+              summary &&
+              !reviewResult &&
+              !structured &&
+              !auxiliary && <Badge>{summary}</Badge>
             )}
             {!review && resultUrl && (
               <a
@@ -657,7 +667,10 @@ function TaskOutputs({ task }: { task: Task }) {
       />
       <div className="flex-1 space-y-4 p-4 text-sm empty:hidden">
         {reviewResult ? (
-          <TaskReviewResult review={reviewResult} />
+          <TaskReviewResult
+            review={reviewResult}
+            completed={taskDisplayState(task) === "SUCCESS"}
+          />
         ) : auxiliary && result ? (
           <TaskAuxiliaryResult task={task} result={result} />
         ) : (

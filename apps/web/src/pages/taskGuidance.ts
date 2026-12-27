@@ -1,5 +1,4 @@
 import type { Task } from "../api/tasks";
-import { readSessionFilter } from "./live/sessionTasks";
 
 const uncertainCalls = new Set([
   "unknown_external_side_effect",
@@ -40,35 +39,15 @@ export function needsReconciliation(task: Task, error?: string | null) {
   );
 }
 
-// 旧列表只在同内容的正式报告版本解析成功后返回预览。分章正文、进度和
-// outcome 本身都不能证明已发布。空识别与补救页的核验由服务端负责。
-export function hasPublishedSummary(task: Task) {
-  const result = task.context?.result_detail;
-  const [version] = task.result_version_ids;
-  return (
-    task.kind === "live.summary" &&
-    !!task.content_id &&
-    task.result_version_ids.length === 1 &&
-    !!readSessionFilter(version ?? null) &&
-    (result
-      ? result.version_id === version && !!result.text.trim()
-      : !!task.context?.result_preview?.trim())
-  );
-}
-
+// 任务中心由服务端核验交付、引用和费用后返回 SUCCESS。缓存里的预览、版本号
+// 和评测校验结果不具备同等证据，不能让列表、详情和统计产生三种判定。
 export function taskDisplayState(task: Task, error?: string | null) {
+  if (task.state === "FAILED" && /(?:^| · )历史失败，已恢复$/u.test(task.context?.scope ?? ""))
+    return needsReconciliation(task, error) ? "RECONCILE" : "RECOVERED";
   if (task.state !== "SUCCESS" && task.state !== "PARTIAL_SUCCESS") return task.state;
   if (needsReconciliation(task, error)) return "RECONCILE";
   if (task.missing_inputs.length || task.reason === "PUBLICATION_FAILED") return "UNDELIVERED";
-  if (task.state === "SUCCESS" || hasPublishedSummary(task)) return "SUCCESS";
-  const review = task.context?.review_detail;
-  if (
-    task.kind.startsWith("prompt.test.") &&
-    typeof review?.baseline.valid === "boolean" &&
-    typeof review.candidate.valid === "boolean"
-  )
-    return "SUCCESS";
-  return "PARTIAL_SUCCESS";
+  return task.state;
 }
 
 export function visibleSession(task: Task) {
@@ -106,6 +85,7 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
     return { advice: "请核对缺失输入和已有结果的覆盖范围。" };
   if (
     display === "SUCCESS" ||
+    display === "RECOVERED" ||
     task.state === "CANCELLED" ||
     (task.control !== "none" && task.state !== "FAILED" && task.state !== "PARTIAL_SUCCESS")
   )

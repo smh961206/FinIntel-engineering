@@ -89,14 +89,26 @@ function SideCard({
   );
 }
 
-export function TaskReviewResult({ review }: { review: Review }) {
+export function TaskReviewResult({ review, completed }: { review: Review; completed: boolean }) {
   const id = useId();
   const [expanded, setExpanded] = useState({ baseline: false, candidate: false });
   const failed = [!review.baseline.valid && "基线 A", !review.candidate.valid && "候选 B"].filter(
     Boolean,
   );
-  const passed = review.safe_to_review && !failed.length;
   const samples = review.sample_version_ids.length;
+  const passed = completed && review.safe_to_review && !failed.length && samples > 0;
+  const conclusion = failed.length
+    ? "A/B 评测未通过"
+    : passed
+      ? "A/B 评测通过"
+      : "A/B 评测需要复核";
+  const explanation = failed.length
+    ? `${failed.join("、")} 未通过校验，请核对失败原因或评测记录。`
+    : passed
+      ? "基线 A 与候选 B 均通过结构与语义校验。"
+      : !samples
+        ? "缺少复核样本，无法确认评测通过。"
+        : "评测结果仍需核验，请核对任务状态及费用。";
   const context = [
     review.mode === "provider" ? "真实模型" : "离线回放",
     samples > 0 && `${samples} 个历史样本`,
@@ -113,14 +125,10 @@ export function TaskReviewResult({ review }: { review: Review }) {
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-            <p className="font-medium text-ink">{passed ? "A/B 评测通过" : "A/B 评测需要复核"}</p>
+            <p className="font-medium text-ink">{conclusion}</p>
             <span className="text-xs text-muted">{context}</span>
           </div>
-          <p className="mt-0.5 break-words text-xs leading-5 text-secondary">
-            {passed
-              ? "基线 A 与候选 B 均通过结构与语义校验。"
-              : `${failed.join("、") || "评测结果"} 未通过校验，请核对失败原因或评测记录。`}
-          </p>
+          <p className="mt-0.5 break-words text-xs leading-5 text-secondary">{explanation}</p>
         </div>
       </div>
       <div className="grid gap-2 @xl/review-result:grid-cols-2">

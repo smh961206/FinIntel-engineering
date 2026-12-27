@@ -28,6 +28,7 @@ export const taskCenterLabels = {
   ...taskStateLabels,
   SUCCESS: "已完成",
   RECONCILE: "待对账",
+  RECOVERED: "已恢复",
   UNDELIVERED: "未交付",
 };
 
@@ -380,16 +381,17 @@ export const taskStateFilters = [
 export type TaskStateFilter = (typeof taskStateFilters)[number]["id"];
 
 export function retiredState(value: unknown) {
-  return value === "partial" || value === "PARTIAL_SUCCESS";
+  return value === "partial" || value === "PARTIAL_SUCCESS" || value === "部分完成";
 }
 
-// 已关闭标签的旧地址仍可恢复，进入列表后只移除已停用的筛选。
+// 旧地址仍能重开，待核验只作精确条件，不增加常用状态分组。
 export function isTaskStateFilter(value: string): value is TaskStateFilter | "partial" {
   return value === "partial" || taskStateFilters.some((item) => item.id === value);
 }
 
 export function taskStatesForFilter(value: string): Task["state"][] {
-  if (!value || retiredState(value)) return [];
+  if (!value) return [];
+  if (retiredState(value)) return ["PARTIAL_SUCCESS"];
   const group = taskStateFilters.find((item) => item.id === value);
   if (group && "states" in group) return [...group.states];
   return [value as Task["state"]];
@@ -401,6 +403,12 @@ export function taskStateFilterGroup(value: string): TaskStateFilter {
     if ("states" in group && (group.states as readonly string[]).includes(value)) return group.id;
   }
   return "";
+}
+
+export function taskScopeLabel(task: Task) {
+  const scope = task.context?.scope;
+  if (task.kind === "runtime.fake" && scope === "模拟场景 · 部分完成") return "模拟场景 · 输入缺失";
+  return scope;
 }
 
 export function taskProgressLabel(task: Pick<Task, "progress" | "state">) {
@@ -507,13 +515,15 @@ export function taskStatusInfo(task: Task, error?: string | null) {
       ? null
       : taskReasonLabel(task.reason);
   const title =
-    reconcile && (retry || terminal)
-      ? "外部调用结果尚未确认，需先人工核对。"
-      : completed
-        ? "材料覆盖说明"
-        : display === "UNDELIVERED"
-          ? "任务未交付"
-          : (controlled ?? taskStateDescription(task));
+    display === "RECOVERED"
+      ? "历史失败已恢复"
+      : reconcile && (retry || terminal)
+        ? "外部调用结果尚未确认，需先人工核对。"
+        : completed
+          ? "材料覆盖说明"
+          : display === "UNDELIVERED"
+            ? "任务未交付"
+            : (controlled ?? taskStateDescription(task));
   return {
     terminal,
     failed,

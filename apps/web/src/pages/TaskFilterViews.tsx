@@ -151,6 +151,9 @@ function ViewEditor({ current, overview, sequence, filters, onApply }: Props) {
               value={draft.state}
               onChange={(event) => setDraft({ ...draft, state: event.target.value })}
             >
+              {current.state === "PARTIAL_SUCCESS" && (
+                <option value="PARTIAL_SUCCESS">待核验</option>
+              )}
               {[...viewStates].map(([id, label]) => (
                 <option key={id} value={id}>
                   {label}
