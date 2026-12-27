@@ -415,3 +415,27 @@ def test_confirmed_twenty_is_not_a_magic_truncation_threshold() -> None:
     restored = db.refresh(full, 2, shorter)
     assert restored.units == old.units
     assert len(db.saved[VIDEO.bvid].outbox) == 22
+
+
+@pytest.mark.parametrize("new_part", [False, True])
+def test_swapped_unchanged_units_also_block_refresh(new_part: bool) -> None:
+    db = Store()
+    prior = db.refresh(manifest("1", "2"), 0)
+    units = db.saved[VIDEO.bvid].units
+    units["1"], units["2"] = units["2"], units["1"]
+    before = deepcopy(db.saved)
+    with pytest.raises(ValueError, match="来源"):
+        db.refresh(manifest("1", "2", "3") if new_part else manifest("1", "2"), 1, prior)
+    assert db.saved == before
+    assert db.steps == ["read"]
+
+
+def test_unchanged_archived_sibling_is_not_reactivated_by_a_new_part() -> None:
+    db = Store()
+    prior = db.refresh(manifest("1"), 0)
+    db.saved[VIDEO.bvid].archived.add("1")
+    updated = db.refresh(manifest("1", "2"), 1, prior)
+    rows = db.saved[VIDEO.bvid]
+    assert rows.archived == {"1"}
+    assert updated.units[:1] == prior.units
+    assert [key.unit_id for key in rows.tasks] == list(dict(updated.units).values())
