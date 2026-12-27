@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Nullable, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.models import ASRResponse
@@ -12,6 +12,8 @@ from finintel.ai.resources import canonical_sha256
 from finintel.db.models import AgentRun, Task, TaskAttempt, UsageLedger, UsageReservation
 from finintel.runtime.errors import RuntimeErrorBase
 from finintel.runtime.worker import ExecutionContext
+
+from .resend import has_resend_approval
 
 KEY = "asr_response_v1"
 DIGEST = "asr_response_sha256"
@@ -48,17 +50,62 @@ async def receipt(
     db: AsyncSession, task: Task, current: TaskAttempt, *, recovering: bool = False
 ) -> Receipt | None:
     """持任务锁检查全任务的已报告费用。即使检查点被移除也不得回退到重新发送。"""
-    rows = (
+    history = (
         await db.execute(
-            select(TaskAttempt, AgentRun, UsageReservation, UsageLedger)
+            select(TaskAttempt, AgentRun, UsageReservation, Nullable(UsageLedger))
             .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
             .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
-            .join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
-            .where(TaskAttempt.task_id == task.id, UsageLedger.quality == "reported")
+            .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+            .where(TaskAttempt.task_id == task.id)
             .with_for_update(of=(TaskAttempt, AgentRun, UsageReservation))
         )
     ).all()
+    rows = []
+    approvals: set[UUID] = set()
+    unfinished = False
+    for attempt, run, reservation, ledger in history:
+        if ledger is None and reservation.state == "released":
+            continue
+        if (
+            recovering
+            and attempt.id == current.id
+            and ledger is None
+            and reservation.state in ("reserved", "submitted", "unknown")
+        ):
+            # 当前失联尝试由 lost.py 在同一事务撤回未提交预留或标记未知。
+            unfinished = True
+            continue
+        if ledger is None or reservation.state != "settled":
+            raise ValueError("识别仍有未决预留或缺少结算凭据")
+        if ledger.quality == "reported":
+            rows.append((attempt, run, reservation, ledger))
+            continue
+        spec = task.input_manifest["semantic_inputs"]
+        simulated = str(spec["signature"]).startswith("pcm16-v1:fake:")
+        if (
+            ledger.quality != "reconciled"
+            or not isinstance(ledger.usage, dict)
+            or ledger.usage.get("simulated") is not simulated
+            or ledger.usage.get("real_supplier_spend") is not (not simulated)
+            or ledger.provider != ("fake" if simulated else "deepseek")
+            or run.agent_kind != "asr"
+            or run.input_manifest != spec
+            or not isinstance(run.model_snapshot, dict)
+            or run.model_snapshot.get("simulated") is not simulated
+            or run.model_snapshot.get("signature") != spec["signature"]
+        ):
+            raise ValueError("识别费用来源或对账凭据不符")
+        if not simulated:
+            approvals.add(ledger.id)
+    if unfinished and rows:
+        raise ValueError("识别回执与未决预留并存")
     if not rows and (recovering or KEY not in task.result_manifest):
+        if not recovering:
+            # 领取已消费 asr_resend_ledger_id。真实外呼仍需同任务、同账本的原人工批准。
+            # Fake 由 reschedule_asr 单独核准，不借用真实费用记录。
+            for ledger_id in approvals:
+                if not await has_resend_approval(db, task.id, ledger_id):
+                    raise ValueError("已对账但缺少本任务的重发批准")
         return None
     data = task.result_manifest.get(KEY)
     if len(rows) != 1 or not isinstance(data, dict):

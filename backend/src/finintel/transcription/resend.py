@@ -1,12 +1,24 @@
-"""PT-025、PT-026 在外呼前核验本任务全部尝试的费用和重发许可。"""
+"""ASR、PT-025、PT-026 在外呼前核验本任务的费用和重发许可。"""
 
 from collections.abc import Mapping
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.db.models import AgentRun, TaskAttempt, UsageLedger, UsageReservation
+from finintel.db.models import AgentRun, AuditLog, TaskAttempt, UsageLedger, UsageReservation
+
+
+async def has_resend_approval(db: AsyncSession, task_id: UUID, ledger_id: UUID) -> bool:
+    """仅核对 approve_reconciled_retry 在同一事务留下的原始批准，不以对账替代授权。"""
+    proof = select(AuditLog.id).where(
+        AuditLog.object_id == task_id,
+        AuditLog.actor == "operator",
+        AuditLog.operation == "live.retry_approved",
+        AuditLog.changes["ledger_id"].astext == str(ledger_id),
+        func.btrim(AuditLog.changes["evidence"].astext) != "",
+    )
+    return await db.scalar(select(proof.exists())) is True
 
 
 async def prior_usage_blocks(
@@ -18,7 +30,7 @@ async def prior_usage_blocks(
                 UsageReservation.state,
                 UsageLedger.id,
                 UsageLedger.quality,
-                UsageLedger.usage.contains({"real_supplier_spend": True}),
+                UsageLedger.usage.contains({"real_supplier_spend": True, "simulated": False}),
             )
             .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
             .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
@@ -43,4 +55,5 @@ async def prior_usage_blocks(
         and real_spend is True
         and ledger_id is not None
         and str(ledger_id) == approved
+        and await has_resend_approval(db, task_id, ledger_id)
     )
