@@ -2776,3 +2776,147 @@ it.each([403, 404])("后台播放失去回放索引（%s）时移除浮条和隐
   expect(screen.queryByRole("region", { name: "后台播放器" })).toBeNull();
   expect(window.location.pathname).toBe("/contents");
 });
+
+const reprocessPath = directory + "/" + session.id + "/reprocess";
+const previewReceipt = {
+  digest: "a".repeat(64),
+  scope: "分片 #0",
+  impact: "保留当前稿，生成候选版本。",
+  cost: "按实际使用量结算。",
+  task_id: null,
+};
+const redoTask = "8416a2f2-4ef7-47e8-95f3-455ffd9d8e9a";
+
+async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        session_state: "CLOSED",
+        ended_at: "2026-12-17T00:03:00Z",
+        recording_state: "STOPPED",
+        ai_state: "COMPLETED",
+        ...extra,
+      }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({
+        items: [first, { ...first, id: "part-2", part_no: 2 }],
+        next_cursor: null,
+      }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(content + "/live-summary", () => new HttpResponse(null, { status: 204 })),
+    http.get(directory + "/" + session.id + "/playback", () =>
+      HttpResponse.json({ session_id: session.id, items: [] }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "重新处理" }));
+  return user;
+}
+
+it("从直播业务页按时间选择原分片，先看影响与费用，明确确认后才创建关联任务", async () => {
+  const calls: { body: unknown; key: string | null; csrf: string | null }[] = [];
+  server.use(
+    http.post(reprocessPath, async ({ request }) => {
+      calls.push({
+        body: await request.json(),
+        key: request.headers.get("Idempotency-Key"),
+        csrf: request.headers.get("X-CSRF-Token"),
+      });
+      return HttpResponse.json({
+        ...previewReceipt,
+        task_id: calls.length === 1 ? null : redoTask,
+      });
+    }),
+  );
+  const user = await openReprocess();
+  await user.selectOptions(screen.getByLabelText("处理阶段"), "asr");
+  const preview = screen.getByRole("button", { name: "预览影响和费用" });
+  expect(preview).toBeDisabled();
+  expect(calls).toHaveLength(0);
+  expect(await screen.findAllByRole("option", { name: /#0/ })).toHaveLength(1);
+  await user.selectOptions(screen.getByLabelText("起始分片"), first.id);
+  await user.click(preview);
+  expect(await screen.findByText(previewReceipt.impact)).toBeVisible();
+  expect(screen.getByText(previewReceipt.cost)).toBeVisible();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ body: { stage: "asr", sequence: 0 }, csrf: "test-csrf-token" });
+  expect(calls[0]?.key).toMatch(/.+/);
+  expect(calls[0]?.key).not.toBe(previewReceipt.digest);
+  await user.click(screen.getByRole("button", { name: "确认并提交" }));
+  expect(await screen.findByRole("link", { name: "查看任务" })).toHaveAttribute(
+    "href",
+    "/tasks/" + redoTask + "?from=live&live_session_id=" + session.id,
+  );
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toEqual({
+    body: { stage: "asr", sequence: 0, confirm: previewReceipt.digest },
+    csrf: "test-csrf-token",
+    key: previewReceipt.digest,
+  });
+});
+
+it("待核验媒体不开放预览或确认", async () => {
+  await openReprocess({ recording_validation_state: "PENDING" });
+  expect(screen.getByText(/录像仍在核验/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "预览影响和费用" })).toBeNull();
+});
+
+it.each([409, 503, 200])(
+  "提交整场重建返回 %i 时不重发，失效需重新预览，回执不明查任务",
+  async (status) => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(reprocessPath, async ({ request }) => {
+        bodies.push(await request.json());
+        if (bodies.length === 1)
+          return HttpResponse.json({
+            ...previewReceipt,
+            scope: "整场",
+            cost: "本地重建，不调用模型。",
+          });
+        if (status === 200)
+          return HttpResponse.json({
+            ...previewReceipt,
+            task_id: redoTask,
+            digest: "b".repeat(64),
+          });
+        return HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "预览已过期",
+            code: "RERUN_NOT_ALLOWED",
+            request_id: "redo",
+            status,
+            retryable: false,
+          },
+          { status },
+        );
+      }),
+    );
+    const user = await openReprocess();
+    await user.selectOptions(screen.getByLabelText("处理阶段"), "timeline");
+    await user.click(screen.getByRole("button", { name: "预览影响和费用" }));
+    await user.click(await screen.findByRole("button", { name: "确认重建" }));
+    if (status === 409) {
+      expect(await screen.findByText(/请重新预览后再确认/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeEnabled();
+    } else {
+      expect(await screen.findByText(/提交结果尚未核实/)).toBeVisible();
+      expect(screen.getByRole("link", { name: "查看本场任务" })).toHaveAttribute(
+        "href",
+        "/tasks?live_session_id=" + session.id,
+      );
+      expect(screen.queryByRole("button", { name: "预览影响和费用" })).toBeNull();
+    }
+    expect(screen.queryByRole("button", { name: "确认重建" })).toBeNull();
+    expect(bodies).toEqual([
+      { stage: "timeline" },
+      { stage: "timeline", confirm: previewReceipt.digest },
+    ]);
+  },
+);

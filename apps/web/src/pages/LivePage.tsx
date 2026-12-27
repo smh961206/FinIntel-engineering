@@ -1,3 +1,4 @@
+import { LiveReprocess } from "./live/LiveReprocess";
 import { summaryBusy } from "./live/summaryState";
 import { LiveProcessing } from "./live/LiveProcessing";
 import { RecordingDiagnostics } from "./live/RecordingDiagnostics";
@@ -375,6 +376,7 @@ function LiveRecord({ id }: { id: string }) {
                 session={session}
                 defaultOpen={panel === "processing"}
               />
+              {!detail.isError && <LiveReprocess key={"redo-" + session.id} session={session} />}
               <StopRecording key={session.id} session={session} />
               <DeleteRecord
                 kind="live"
