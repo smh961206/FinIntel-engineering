@@ -48,8 +48,13 @@ CC-BY/CC0 及未修改动态链接的 LGPL-3.0 依赖。未知或未审查许可
 
 ## 当前 SEC-10 结论
 
-第三方源码复用门禁继续阻断：`douyin-monitor` 无 LICENSE，`bili-video` 的旧依赖
-漏洞体系被禁止复用。本项目未复制三者源码或依赖体系。
+第三方源码复用门禁保持不变。`douyin-monitor` 缺少许可证，禁止复用其源码。
+`bili-video` 存在已知漏洞的旧依赖体系仍禁止复用。
+
+[第三方声明](../../../THIRD_PARTY_NOTICES.md)已登记 DouyinLiveRecorder 的
+`src/ab_sign.py`（[MIT 许可](../../../licenses/DouyinLiveRecorder-MIT.txt)）。
+[授权模块](../../../backend/src/finintel/auth/douyin_ab_sign.py)和
+[POC-03 探针](../../../poc/POC-03/finintel_poc03/douyin_ab_sign.py)均含该文件的改编实现。
 
 最终 arm64 镜像的完整扫描、镜像 Digest 绑定与独立策略门禁结果见
 `reports/security-gate-result.json`。当前四个镜像均为 0 Critical、0 High，未使用风险
