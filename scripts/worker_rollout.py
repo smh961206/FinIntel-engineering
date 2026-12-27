@@ -72,6 +72,7 @@ FORMAT = " ".join(
         "{{.State.Status}}/{{.State.Health.Status}}",
         "{{.Image}}",
         '{{index .Config.Labels "com.docker.compose.config-hash"}}',
+        "{{range $name, $net := .NetworkSettings.Networks}}{{$name}}={{$net.NetworkID}},{{end}}",
         "{{json .Mounts}}",
     ]
 )
@@ -154,6 +155,7 @@ class Instance:
     restarts: int
     image: str
     config: str
+    networks: dict[str, str]
     mounts: dict[str, Json]
 
 
@@ -161,9 +163,11 @@ def inspect_instances(*ids: str, recovery: bool = False) -> dict[str, Instance]:
     rows = output("docker", "inspect", "--type", "container", "--format", FORMAT, *ids)
     found: dict[str, Instance] = {}
     for line in rows.splitlines():
-        cid, name, started, count, health, image, config, raw = line.split(" ", 7)
+        cid, name, started, count, health, image, config, links, raw = line.split(" ", 8)
+        networks = dict(item.split("=", 1) for item in links.rstrip(",").split(","))
         require(
             cid in ids
+            and all(HEX.fullmatch(value) for value in networks.values())
             and name not in found
             and (health == "running/healthy" or (recovery and health.startswith("running/")))
             and bool(HEX.fullmatch(config))
@@ -173,7 +177,7 @@ def inspect_instances(*ids: str, recovery: bool = False) -> dict[str, Instance]:
         volumes = json.loads(raw)
         mounts = {v["Destination"]: v for v in volumes}
         require(len(mounts) == len(volumes), "重复挂载")
-        found[name] = Instance(cid, started, int(count), image, config, mounts)
+        found[name] = Instance(cid, started, int(count), image, config, networks, mounts)
     require(len(found) == len(ids), "实例缺失")
     return found
 
@@ -353,6 +357,29 @@ def config_hash(service: str, config: Json) -> str:
     return digest
 
 
+def check_resources(old: Instance, service: Json, config: Json) -> None:
+    # 服务摘要不能证明顶层网络、卷和凭据引用仍指向原资源。只比对引用，不打开文件。
+    networks = {config["networks"][key]["name"] for key in service["networks"]}
+    require(networks == old.networks.keys(), "运行网络与回退配置不一致")
+    expected = {}
+    for volume in service["volumes"]:
+        kind = volume["type"]
+        require(kind in ("volume", "bind"), "无法确认挂载类型")
+        src = volume["source"]
+        if kind == "volume":
+            src = config["volumes"][src]["name"]
+        expected[volume["target"]] = (kind, src, not volume.get("read_only", False))
+    for secret in service.get("secrets", []):
+        dest = Path("/run/secrets") / secret.get("target", secret["source"])
+        expected[str(dest)] = ("bind", config["secrets"][secret["source"]]["file"], False)
+    actual = {
+        dest: (m["Type"], m["Name"] if m["Type"] == "volume" else m["Source"], m["RW"])
+        for dest, m in old.mounts.items()
+        if m["Type"] != "tmpfs"
+    }
+    require(actual == expected and not service.get("configs"), "挂载或凭据引用与现状不一致")
+
+
 @dataclass
 class Plan:
     old: Instance
@@ -412,6 +439,7 @@ def prepare(args: argparse.Namespace, *, draining: tuple[str, str] | None = None
         and not service.get("pre_stop"),
         "配置非单实例 Worker 或带额外操作",
     )
+    check_resources(old, service, config)
     # 不允许 Compose 管理、重建或清理已有共享网络和卷。
     for key in ("networks", "volumes"):
         for resource, spec in config.get(key, {}).items():
@@ -446,7 +474,11 @@ def restore(service: str, plan: Plan, owner: str) -> None:
         state["owner"] == owner and state["state"] in ("draining", "drained"),
         "排空归属变化，不发送恢复命令",
     )
-    control(old.cid, "resume", "--owner", owner)
+    try:
+        control(old.cid, "resume", "--owner", owner)
+    except Refused:
+        # 回执丢失不等于恢复失败。仅复查，不盲目重复发令。
+        require(inspect_instances(old.cid, recovery=True) == {service: old}, "恢复时实例变化")
     require(running(old.cid) == plan.worker, "无法确认原进程恢复")
 
 
@@ -459,6 +491,14 @@ def check_new(service: str, evidence: Json) -> None:
         and running(new.cid) == evidence["worker"],
         "新进程、版本或其他实例发生变化",
     )
+    quiescent(peers["db"].cid, evidence["old_worker"])
+
+
+def baseline_digest(path: Path) -> str:
+    require(not path.is_symlink() and path.is_file(), "缺少原始积压基线")
+    raw = path.read_bytes()
+    require(isinstance(json.loads(raw), dict), "积压基线格式错误")
+    return hashlib.sha256(raw).hexdigest()
 
 
 def verify_pending(service: str, pending: Path) -> int:
@@ -469,11 +509,9 @@ def verify_pending(service: str, pending: Path) -> int:
     gate(service)
     check_new(service, evidence)
     baseline = pending / "baseline.json"
-    require(
-        hashlib.sha256(baseline.read_bytes()).hexdigest() == evidence["baseline"],
-        "积压基线已变化",
-    )
+    require(baseline_digest(baseline) == evidence["baseline"], "积压基线已变化")
     code = backlog(baseline, verify=True)
+    require(baseline_digest(baseline) == evidence["baseline"], "复验时积压基线变化")
     check_new(service, evidence)
     if code == 0:
         pending.rename(pending.with_name("passed-" + evidence["instance"]))
@@ -489,7 +527,7 @@ def verify_pending(service: str, pending: Path) -> int:
     return code
 
 
-def switched(service: str, plan: Plan, pending: Path) -> None:
+def switched(service: str, plan: Plan, pending: Path, baseline_hash: str) -> None:
     new, peers = inventory(service)
     require(peers == plan.peers, "录制器或其他服务发生变化")
     old = plan.old
@@ -497,6 +535,7 @@ def switched(service: str, plan: Plan, pending: Path) -> None:
         new.cid != old.cid
         and new.restarts == 0
         and new.image == old.image
+        and new.networks == old.networks
         and new.config == plan.new_hash,
         "目标未按计划替换或发生重启",
     )
@@ -515,11 +554,12 @@ def switched(service: str, plan: Plan, pending: Path) -> None:
     evidence = dict(
         service=service,
         worker=worker,
+        old_worker=plan.worker,
         candidate=plan.candidate,
         instance=fingerprint(asdict(new)),
         target=new.cid,
         peers=fingerprint({k: asdict(v) for k, v in peers.items()}),
-        baseline=hashlib.sha256((pending / "baseline.json").read_bytes()).hexdigest(),
+        baseline=baseline_hash,
     )
     (pending / "switched.json").write_text(json.dumps(evidence))
 
@@ -533,10 +573,12 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
     baseline = pending / "baseline.json"
     try:
         backlog(baseline, verify=False)
+        baseline_hash = baseline_digest(baseline)
         require(prepare(args) == plan, "预检后现场已变化")
     except BaseException:
         pending.rename(pending.with_name("cancelled-" + secrets.token_hex(16)))
         raise
+    switch_requested = False
     try:
         response = control(
             cid,
@@ -557,7 +599,9 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
         quiescent(plan.peers["db"].cid, plan.worker)
         gate(service)
         require(inventory(service) == (plan.old, plan.peers), "切换前实例变化")
+        require(baseline_digest(baseline) == baseline_hash, "排空期间积压基线变化")
         drained(cid, owner, plan.worker)
+        switch_requested = True
         compose(
             service,
             plan.config,
@@ -571,9 +615,12 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
             "--wait-timeout",
             "95",
         )
-        switched(service, plan, pending)
+        switched(service, plan, pending, baseline_hash)
     except BaseException:
         restore(service, plan, owner)
+        if switch_requested:
+            # Compose 应答失败后，即使此刻仍是旧实例，也不能证明替换一定未发生。
+            raise Refused("已确认原进程接单，切换结果仍不明确，保留基线待核对") from None
         pending.rename(pending.with_name("cancelled-" + secrets.token_hex(16)))
         raise
     return verify_pending(service, pending)

@@ -138,7 +138,12 @@ class Simulation:
             assert "worker=worker-old" in cmd
             assert stdin == roll.CHECK
             assert "BEGIN READ ONLY" in stdin
-            assert self.state == "drained"
+            if self.changed:
+                assert self.state == "running"
+                if self.fault == "late_charge":
+                    return 0, "0|0|1"
+            else:
+                assert self.state == "drained"
             return 0, self.counts
         assert cmd[2] == self.ids[self.service]
         if cmd[3] == "sha256sum":
@@ -178,14 +183,25 @@ class Simulation:
                 health = "running/unhealthy"
             if self.changed and self.fault == "old_config":
                 config = OLD
+            mounts.append(
+                {
+                    "Source": "/refs/db",
+                    "Destination": "/run/secrets/db_app",
+                    "RW": False,
+                    "Type": "bind",
+                }
+            )
         if name == "collector":
             if self.fault == "collector_before" and self.owner:
                 restarts = 1
             if self.fault == "collector_after" and self.changed:
                 mounts = [{"Destination": "/new"}]
+        link = (
+            NEW if self.changed and self.fault == "network_after" and name == self.service else OLD
+        )
         return (
             f"{self.ids[name]} {name} {started} {restarts} {health} "
-            f"{IMAGE} {config} {json.dumps(mounts)}"
+            f"{IMAGE} {config} live-db={link}, {json.dumps(mounts)}"
         )
 
     def control(self, cmd: tuple[str, ...]) -> tuple[int, str]:
@@ -215,6 +231,8 @@ class Simulation:
                 raise KeyboardInterrupt
             if self.fault == "changed_files":
                 (self.new / "finintel/entrypoints/worker.py").write_text("# 变化")
+            if self.fault == "baseline_change":
+                (self.pending / "baseline.json").write_text('{"frozen":false}')
         else:
             assert action == "resume"
             assert not self.changed
@@ -224,6 +242,8 @@ class Simulation:
                 return 1, "failed"
             self.state = "running"
             self.owner = None
+            if self.fault == "lost_resume":
+                return 1, "丢失回执"
         return 0, json.dumps(dict(worker_id=self.worker, state=self.state, owner=self.owner))
 
     def compose(self, cmd: tuple[str, ...], stdin: str) -> tuple[int, str]:
@@ -231,6 +251,8 @@ class Simulation:
         if "--format" in cmd:
             service = dict(
                 image="image",
+                networks={"db": None},
+                secrets=[{"source": "database", "target": "db_app"}],
                 command=["python", "-m", "finintel.entrypoints.worker"],
                 volumes=[
                     dict(type="bind", source=str(self.old), target="/app/src", read_only=True)
@@ -241,7 +263,12 @@ class Simulation:
                 dict(
                     name=PROJECT,
                     services={self.service: service},
-                    networks={"db": {"name": "live-db"}},
+                    networks={
+                        "db": {"name": "other" if self.fault == "wrong_network" else "live-db"}
+                    },
+                    secrets={
+                        "database": {"file": "/other" if self.fault == "wrong_ref" else "/refs/db"}
+                    },
                 )
             )
         assert cmd[4:6] == ("-f", "-")
@@ -346,6 +373,7 @@ def test_lock_and_stale_plan(sim: Simulation, capsys: pytest.CaptureFixture[str]
         "up_error",
         "collector_before",
         "changed_files",
+        "baseline_change",
     ],
 )
 def test_failure_restores_owner(
@@ -357,7 +385,7 @@ def test_failure_restores_owner(
     assert sim.actions[-1] == "resume"
     assert ("up" in sim.actions) == (fault == "up_error")
     assert sim.state == "running"
-    assert not sim.pending.exists()
+    assert sim.pending.exists() == (fault == "up_error")
 
 
 @pytest.mark.parametrize(
@@ -368,6 +396,8 @@ def test_failure_restores_owner(
         "other_owner",
         "unhealthy",
         "old_config",
+        "network_after",
+        "late_charge",
         "collector_after",
         "container_source",
         "lost_reply",
@@ -442,3 +472,53 @@ def test_process_scoped_sql() -> None:
         assert db.execute(sql, {"worker": "c"}).fetchone() == (0, 1, 1)
     finally:
         db.close()
+
+
+@pytest.mark.parametrize("fault", ["wrong_ref", "wrong_network", "missing_baseline"])
+def test_reject_drift_before_drain(
+    sim: Simulation, capsys: pytest.CaptureFixture[str], fault: str
+) -> None:
+    args = sim.preflight(capsys)
+    sim.fault = fault
+    assert roll.main(args) == 3
+    assert "drain" not in sim.actions
+    assert not sim.pending.exists()
+
+
+@pytest.mark.parametrize("fault", ["resume_error", "lost_resume"])
+def test_ambiguous_resume(sim: Simulation, capsys: pytest.CaptureFixture[str], fault: str) -> None:
+    args = sim.preflight(capsys)
+    sim.counts = "0|0|1"
+    sim.fault = fault
+    assert roll.main(args) == 3
+    assert sim.actions == ["snapshot", "drain", "resume"]
+    assert sim.pending.exists() == (fault == "resume_error")
+    assert (sim.state == "running") == (fault == "lost_resume")
+
+
+@pytest.mark.parametrize("change", ["baseline", "identity", "process", "bad_verify"])
+def test_verify_requires_original_evidence(
+    sim: Simulation, capsys: pytest.CaptureFixture[str], change: str
+) -> None:
+    args = sim.preflight(capsys)
+    sim.verify_code = 2
+    assert roll.main(args) == 2
+    sim.verify_code = 0
+    if change == "baseline":
+        (sim.pending / "baseline.json").write_text("{}")
+    elif change == "identity":
+        sim.ids["collector"] = "6" * 64
+    elif change == "process":
+        sim.worker = "worker-restarted"
+    else:
+        sim.fault = change
+    assert roll.main(["--service", sim.service, "--verify"]) == 3
+    assert sim.pending.exists()
+    assert sim.actions.count("up") == 1
+    assert "resume" not in sim.actions
+
+
+def test_reject_source_links(sim: Simulation) -> None:
+    (sim.new / "finintel/shadow.py").symlink_to(sim.old / "finintel/entrypoints/worker.py")
+    assert roll.main(sim.args) == 3
+    assert not sim.actions
