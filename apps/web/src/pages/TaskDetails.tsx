@@ -122,7 +122,7 @@ function TaskAdvice({ task, error }: { task: Task; error: string | null }) {
             ? "/live/" + session
             : null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 @sm:pt-3">
       <p className="min-w-0 flex-1 basis-64 break-words text-sm leading-6 text-secondary">
         <span className="mr-2 font-medium text-ink">处理建议</span>
         {advice}
@@ -175,7 +175,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
       aria-label="任务状态"
       role={failed ? "alert" : undefined}
       className={cn(
-        "surface-panel space-y-3 p-4 text-sm",
+        "surface-panel space-y-2 p-3 text-sm @sm:space-y-3 @sm:p-4",
         failed
           ? "border-danger/25 bg-danger/5"
           : partialResult || waiting
@@ -260,7 +260,7 @@ function TaskSummary({ task, latest }: ExecutionProps) {
   const bill = taskBill(task);
   return (
     <section className="surface-panel min-w-0 space-y-3 px-4 py-3" aria-label="执行概况">
-      <dl className="grid grid-cols-2 gap-2 text-xs tabular-nums text-secondary sm:grid-cols-3">
+      <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-2 text-xs leading-5 tabular-nums text-secondary">
         {[
           [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", elapsed],
           ["费用", bill],
@@ -276,14 +276,9 @@ function TaskSummary({ task, latest }: ExecutionProps) {
         ].map(
           ([label, value]) =>
             value && (
-              <div
-                key={String(label)}
-                className="min-w-0 rounded-lg border border-border bg-surface-muted/35 px-3 py-2"
-              >
-                <dt className="text-[11px] leading-4 text-secondary">{label}</dt>
-                <dd className="mt-1 min-w-0 break-words text-sm font-medium leading-5 text-ink">
-                  {value}
-                </dd>
+              <div key={String(label)} className="flex min-w-0 max-w-full items-baseline gap-2">
+                <dt className="shrink-0">{label}</dt>
+                <dd className="min-w-0 font-medium wrap-anywhere text-ink">{value}</dd>
               </div>
             ),
         )}
@@ -752,7 +747,10 @@ function DetailGroup({ title, children }: { title: string; children: ReactNode }
 export function TaskMoreDetailsButton() {
   return (
     <DialogTrigger asChild>
-      <Button>
+      <Button
+        title="查看执行过程、调用信息和关联任务"
+        aria-description="查看执行过程、调用信息和关联任务"
+      >
         <ListTree aria-hidden />
         更多详情
       </Button>

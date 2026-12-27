@@ -727,6 +727,7 @@ it.each([
   expect(screen.queryByText("执行步骤")).not.toBeInTheDocument();
   const more = screen.getByRole("button", { name: "更多详情" });
   expect(more).toHaveAttribute("aria-haspopup", "dialog");
+  expect(more).toHaveAccessibleDescription("查看执行过程、调用信息和关联任务");
   expect(more.closest("header")).toHaveClass("detail-header");
   expect(screen.queryByRole("dialog", { name: "更多详情" })).not.toBeInTheDocument();
   await userEvent.click(more);
@@ -1442,6 +1443,104 @@ it("从逐字稿带入本场分片筛选", async () => {
   );
   await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("12"));
   expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId);
+});
+
+it("逐个撤销分片和未恢复筛选，保留场次、类型、失败和关键词", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  const sessionId = "00000000-0000-4000-8000-000000000222";
+  server.use(
+    http.get("*/api/v1/live-sessions/:id", () => HttpResponse.json(originLive(sessionId))),
+    http.get("*/api/v1/tasks", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [taskFixture], next_cursor: null, total_count: 1 });
+    }),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    "/tasks?live_session_id=" +
+      sessionId +
+      "&kind=live_segment.asr&state=failed&unrecovered=1&sequence=0",
+  );
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  await user.type(list.getByLabelText("搜索任务"), "海风");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toEqual("海风"));
+  expect(await list.findByText("筛选结果 1 项")).toBeVisible();
+  await user.click(list.getByRole("button", { name: "清除「分片 #0」筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.has("sequence")).toBe(false));
+  expect(requests.at(-1)?.get("unrecovered")).toBe("true");
+  await user.click(list.getByRole("button", { name: "清除「未恢复失败」筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.has("unrecovered")).toBe(false));
+  expect(requests.at(-1)?.get("states")).toBe("FAILED");
+  expect(requests.at(-1)?.get("live_session_id")).toBe(sessionId);
+  expect(requests.at(-1)?.get("kind")).toBe("live_segment.asr");
+  expect(requests.at(-1)?.get("q")).toBe("海风");
+  expect(await list.findByText(/失败列表包含历史失败/)).toBeVisible();
+  await user.click(list.getByRole("button", { name: "清除本场" }));
+  await waitFor(() => expect(requests.at(-1)?.has("live_session_id")).toBe(false));
+  expect(requests.at(-1)?.get("q")).toBe("海风");
+});
+
+it("从空结果查看本场全部任务，保留来源和视图，不在其他场次搜索", async () => {
+  const user = userEvent.setup();
+  const sessionId = "00000000-0000-4000-8000-000000000222";
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions/:id", () => HttpResponse.json({}, { status: 403 })),
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      requests.push(query);
+      const items = query.has("kind") || query.has("q") ? [] : [taskFixture];
+      return HttpResponse.json({ items, next_cursor: null, total_count: items.length });
+    }),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    "/tasks?live_session_id=" +
+      sessionId +
+      "&state=failed&kind=live_segment.asr&sequence=12&unrecovered=1",
+  );
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  const origin = within(await list.findByRole("region", { name: "来自直播的本场筛选" }));
+  expect(await origin.findByRole("button", { name: "重试本场直播信息" })).toBeVisible();
+  expect(origin.getByTitle(sessionId)).toHaveTextContent("#00000000");
+  await user.click(list.getByRole("button", { name: "平铺" }));
+  await user.type(list.getByLabelText("搜索任务"), "海风");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("海风"));
+  const previous = requests.length;
+  await user.click(await list.findByRole("button", { name: "查看本场全部任务" }));
+  expect(await list.findByText("本场共 1 项")).toBeVisible();
+  expect(list.getByLabelText("搜索任务")).toHaveValue("");
+  expect(list.getByRole("button", { name: "平铺" })).toHaveAttribute("aria-pressed", "true");
+  expect(location.search).toBe("?live_session_id=" + sessionId);
+  expect(requests.slice(previous).map((params) => Object.fromEntries(params))).toEqual([
+    { live_session_id: sessionId, limit: "25" },
+  ]);
+});
+
+it("精确状态移除后仍在进行中组，只加载有效的任务类型", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [], next_cursor: null, total_count: 0 });
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks?state=WAITING_AUTH&kind=constructor");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  await waitFor(() => expect(requests.at(-1)?.get("state")).toBe("WAITING_AUTH"));
+  expect(requests.at(-1)?.has("kind")).toBe(false);
+  await user.click(list.getByRole("button", { name: "清除「等待授权」筛选" }));
+  await waitFor(() =>
+    expect(requests.at(-1)?.get("states")).toBe(taskStatesForFilter("active").join(",")),
+  );
+  expect(requests.at(-1)?.has("state")).toBe(false);
 });
 
 it("任务中心不再提供最终时间轴筛选项", async () => {

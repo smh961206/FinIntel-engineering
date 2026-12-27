@@ -47,46 +47,58 @@ import {
   liveResultTarget,
   isPromptReviewKind,
   isTaskKindGroup,
-  isTaskStateFilter,
   promptReviewSourceLabel,
   taskKindTitle,
   taskKindGroups,
   taskKinds,
   taskKindsForFilter,
   taskSections,
-  taskStateFilterGroup,
   taskStateFilters,
   taskStatesForFilter,
 } from "./taskPresentation";
-import { useLayoutStore } from "../stores/layoutStore";
-import { useDebouncedValue } from "../lib/useDebouncedValue";
-import { useTabState } from "../stores/tabState";
+import { useTaskListScope, useTaskPageRestore } from "./taskListScope";
 import { TaskCreateSheet } from "./TaskCreateSheet";
 import { platform } from "./creatorConfig";
 import { SessionStatusBadge } from "./live/SessionInfo";
 import { sessionTimes } from "./live/sessionPresentation";
 import { liveTitle } from "./live/sessionTitle";
-import { readSequenceFilter, readSessionFilter, sliceLabel } from "./live/sessionTasks";
+import { readSessionFilter, sliceLabel } from "./live/sessionTasks";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
-
-function readStateFilter(requested: string | null, persisted: string) {
-  const allowed = (value: string) =>
-    taskStates.includes(value as Task["state"]) || isTaskStateFilter(value);
-  if (requested && allowed(requested)) return requested;
-  if (allowed(persisted)) return persisted;
-  return "";
-}
-
-function readKindFilter(value: string) {
-  if (!value || isTaskKindGroup(value) || value in taskKinds) return value;
-  return "";
-}
 
 function problemText(error: unknown): string {
   return isProblemError(error)
     ? `${error.problem.title}（${error.problem.code}）${error.problem.detail ?? ""}`
     : "请求失败，请检查本地 API 与网络连接。";
+}
+
+function TaskFilterChip({
+  label,
+  hint,
+  onRemove,
+  danger = false,
+}: {
+  label: string;
+  hint: string;
+  onRemove: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <Button
+      size="compact"
+      className={`h-7 pointer-coarse:min-h-11 gap-1 rounded-full px-2 [&_svg]:size-3.5 ${
+        danger
+          ? "border-danger/25 bg-danger/10 text-danger hover:border-danger/40 hover:bg-danger/15"
+          : "border-accent/20 text-accent"
+      }`}
+      aria-label={`清除「${label}」筛选`}
+      title={hint}
+      onClick={onRemove}
+    >
+      {label}
+      <X aria-hidden />
+    </Button>
+  );
 }
 
 function LiveOriginInfo({ sessionId }: { sessionId: string }) {
@@ -95,16 +107,22 @@ function LiveOriginInfo({ sessionId }: { sessionId: string }) {
     queryFn: ({ signal }) => getLive(sessionId, signal),
     refetchInterval: 15000,
   });
+  const identifier = (
+    <span className="shrink-0 font-mono text-xs tabular-nums text-muted" title={sessionId}>
+      #{sessionId.slice(0, 8)}
+    </span>
+  );
   if (query.isPending)
     return (
       <div role="status" aria-label="正在读取本场直播信息" className="grid min-w-0 gap-1.5 py-0.5">
-        <Skeleton className="h-4 w-44 max-w-full" />
+        {identifier}
         <Skeleton className="h-3 w-64 max-w-full" />
       </div>
     );
   if (!query.data)
     return (
-      <div className="min-w-0 py-0.5">
+      <div className="grid min-w-0 gap-1 py-0.5">
+        {identifier}
         <ReadFailure
           name="本场直播信息"
           retrying={query.isFetching}
@@ -124,9 +142,7 @@ function LiveOriginInfo({ sessionId }: { sessionId: string }) {
         >
           {liveTitle(session)}
         </span>
-        <span className="shrink-0 font-mono text-xs tabular-nums text-muted" title={session.id}>
-          #{session.id.slice(0, 8)}
-        </span>
+        {identifier}
         <SessionStatusBadge session={session} inLink />
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-secondary">
@@ -146,7 +162,7 @@ function LiveOriginInfo({ sessionId }: { sessionId: string }) {
         <time
           dateTime={times.time}
           title={`${times.startKind} ${times.start}`}
-          className="whitespace-nowrap tabular-nums"
+          className="max-w-full tabular-nums"
         >
           {times.startKind} {times.start}
         </time>
@@ -172,54 +188,37 @@ function TaskListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { csrfToken } = useSession();
-  const [searchParams, setSearchParams] = useSearchParams();
   const [createOpen, setCreateOpen] = useState(false);
-  const persistedState = useLayoutStore((store) => store.taskStateFilter);
-  const setPersistedState = useLayoutStore((store) => store.setTaskStateFilter);
-  const requestedState = searchParams.get("state");
-  const state = readStateFilter(requestedState, persistedState);
+  const {
+    state,
+    stateGroup,
+    kind,
+    search,
+    query,
+    serverQuery,
+    liveSessionId,
+    unrecovered,
+    sequence,
+    invalidScope,
+    collapsed,
+    setCollapsed,
+    setKind,
+    setSearch,
+    setStateFilter,
+    clearFilters,
+    grouped,
+    setGrouped,
+    pageKey,
+    removeSequence,
+    removeUnrecovered,
+    restore,
+    restoring,
+  } = useTaskListScope();
   const exactState = taskStates.includes(state as Task["state"]);
-  const stateGroup = taskStateFilterGroup(state);
-  const liveSessionId = readSessionFilter(searchParams.get("live_session_id"));
-  const unrecovered = stateGroup === "failed" && searchParams.get("unrecovered") === "1";
-  const sequence = liveSessionId ? readSequenceFilter(searchParams.get("sequence")) : null;
-  const invalidScope =
-    (searchParams.has("live_session_id") &&
-      (!liveSessionId || searchParams.getAll("live_session_id").length !== 1)) ||
-    (searchParams.has("sequence") &&
-      (sequence === null || searchParams.getAll("sequence").length !== 1));
-  const patchParams = (update: (next: URLSearchParams) => void) => {
-    const next = new URLSearchParams(searchParams);
-    update(next);
-    setSearchParams(next, { replace: true });
-  };
-  const setStateFilter = (nextState: string) => {
-    setPersistedState(nextState);
-    patchParams((next) => {
-      if (nextState === "") next.delete("state");
-      else next.set("state", nextState);
-      if (nextState !== "failed" && nextState !== "FAILED") next.delete("unrecovered");
-    });
-  };
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth(signal),
   });
-  const [grouped, setGrouped] = useTabState("tasks.grouped", true);
-  const [storedKind, setStoredKind] = useTabState("tasks.kind", "");
-  const requestedKind = searchParams.get("kind");
-  const kind = readKindFilter(requestedKind ?? storedKind);
-  const setKind = (nextKind: string) => {
-    setStoredKind(nextKind);
-    patchParams((next) => {
-      if (nextKind) next.set("kind", nextKind);
-      else next.delete("kind");
-    });
-  };
-  const [search, setSearch] = useTabState("tasks.search", "");
-  const query = search.trim().toLowerCase();
-  const debouncedQuery = useDebouncedValue(search.trim(), 220);
-  const serverQuery = query ? debouncedQuery : "";
   const tasksQuery = useInfiniteQuery({
     enabled: !invalidScope,
     queryKey: [
@@ -255,13 +254,10 @@ function TaskListPage() {
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
   });
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
-  const pagination = useCursorPagination(
-    "tasks.page",
-    JSON.stringify([state, kind, search, liveSessionId, unrecovered, sequence]),
-    tasksQuery,
-  );
+  const pageScope = JSON.stringify([state, kind, search, liveSessionId, unrecovered, sequence]);
+  const pagination = useCursorPagination(pageKey, pageScope, tasksQuery);
+  const restoreHint = useTaskPageRestore(restoring, pageScope, pagination.page, tasksQuery);
   const matches = cursorPageItems(tasksQuery.data?.pages ?? [], pagination.page);
-  const [collapsed, setCollapsed] = useTabState<string[]>("tasks.collapsed", []);
   const sections = taskSections(matches, grouped);
   const groupIds = sections.flatMap(({ id }) => (id === null ? [] : [id]));
   const collapsePage = groupIds.some((id) => !collapsed.includes(id));
@@ -272,16 +268,16 @@ function TaskListPage() {
     });
   };
   const forbidden = isProblemError(tasksQuery.error) && tasksQuery.error.forbidden;
-  const clearFilters = (scope: "ordinary" | "whole-session" | "remove-session") => {
-    setStoredKind("");
-    if (scope !== "remove-session") setSearch("");
-    setPersistedState("");
-    patchParams((next) => {
-      if (scope === "remove-session") next.delete("live_session_id");
-      if (scope !== "ordinary") next.delete("sequence");
-      for (const key of ["unrecovered", "kind", "state"]) next.delete(key);
-    });
-  };
+  const restoreAction = restore && (
+    <Button
+      size="compact"
+      variant="ghost"
+      className="text-accent pointer-coarse:min-h-11"
+      onClick={restore}
+    >
+      恢复之前的筛选
+    </Button>
+  );
   const ordinaryFilters = Boolean(state || kind || query || unrecovered);
   const extraFilters = ordinaryFilters || sequence !== null;
   const filtered = Boolean(liveSessionId || extraFilters);
@@ -292,9 +288,12 @@ function TaskListPage() {
         <EmptyState
           title="直播或分片来源无效，无法定位任务"
           action={
-            <Button size="compact" onClick={() => clearFilters("remove-session")}>
-              移除无效范围
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="compact" onClick={() => clearFilters("remove-session")}>
+                移除无效范围
+              </Button>
+              {restoreAction}
+            </div>
           }
         />
       </section>
@@ -337,6 +336,14 @@ function TaskListPage() {
           title="任务列表"
           summary={
             <div className="flex flex-wrap items-center gap-1 empty:hidden">
+              {filtered &&
+                !forbidden &&
+                pagination.controls.total != null &&
+                query === serverQuery && (
+                  <span className="mr-1 text-xs tabular-nums text-secondary">
+                    {extraFilters ? "筛选结果" : "本场共"} {pagination.controls.total} 项
+                  </span>
+                )}
               {!forbidden && groupIds.length > 0 && (
                 <Button
                   size="compact"
@@ -382,19 +389,19 @@ function TaskListPage() {
               </div>
               <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
                 {unrecovered && (
-                  <span className="rounded-full border border-danger/25 bg-danger/10 px-2 py-0.5 font-medium text-danger">
-                    未恢复失败
-                  </span>
+                  <TaskFilterChip
+                    label="未恢复失败"
+                    hint="保留失败状态，包含历史失败"
+                    danger
+                    onRemove={removeUnrecovered}
+                  />
                 )}
                 {sequence !== null && (
-                  <Button
-                    size="compact"
-                    className="h-7 gap-1 rounded-full border-accent/20 px-2 text-accent"
-                    aria-label={`清除「${sliceLabel(sequence)}」筛选`}
-                    onClick={() => patchParams((next) => next.delete("sequence"))}
-                  >
-                    {sliceLabel(sequence)} <X aria-hidden />
-                  </Button>
+                  <TaskFilterChip
+                    label={sliceLabel(sequence)}
+                    hint="包括本场其他分片"
+                    onRemove={removeSequence}
+                  />
                 )}
                 <Link
                   className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-accent transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
@@ -407,11 +414,13 @@ function TaskListPage() {
                   size="compact"
                   variant="ghost"
                   className="h-7 gap-1 px-2 text-secondary"
+                  title="清除本场、分片、类型与状态，保留搜索内容"
                   onClick={() => clearFilters("remove-session")}
                 >
                   <X aria-hidden className="size-3.5" />
                   清除本场
                 </Button>
+                {restoreAction}
               </span>
             </div>
           )}
@@ -435,9 +444,11 @@ function TaskListPage() {
                 options={taskStateFilters.map((item) => [item.id, item.label] as const)}
               />
               {exactState && stateGroup === "active" && (
-                <span className="text-xs text-secondary">
-                  {taskStateLabels[state as Task["state"]]}
-                </span>
+                <TaskFilterChip
+                  label={taskStateLabels[state as Task["state"]]}
+                  hint="查看全部进行中任务"
+                  onRemove={() => setStateFilter("active")}
+                />
               )}
               <Select
                 aria-label="任务类型筛选"
@@ -470,6 +481,11 @@ function TaskListPage() {
             </div>
           </div>
         </div>
+        {restoreHint && (
+          <p role="status" className="px-4 py-2 text-xs text-secondary">
+            {restoreHint}
+          </p>
+        )}
         {tasksQuery.isPending ? (
           <>
             <TaskColumns />
@@ -515,25 +531,27 @@ function TaskListPage() {
                 />
               ) : (
                 !matches.length && (
-                  <div className="grid justify-items-center gap-3 px-4 py-14 text-center text-sm">
-                    <h3 className="font-medium">
-                      {query ? "没有匹配的任务" : "当前筛选下没有任务"}
-                    </h3>
-                    {liveSessionId && sequence !== null && (
-                      <Button
-                        size="compact"
-                        variant="primary"
-                        onClick={() => clearFilters("whole-session")}
-                      >
-                        查看本场全部任务
-                      </Button>
-                    )}
-                    {ordinaryFilters && (
-                      <Button size="compact" onClick={() => clearFilters("ordinary")}>
-                        清除筛选
-                      </Button>
-                    )}
-                  </div>
+                  <EmptyState
+                    title={query ? "没有匹配的任务" : "当前筛选下没有任务"}
+                    action={
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {liveSessionId && sequence !== null && (
+                          <Button
+                            size="compact"
+                            variant="primary"
+                            onClick={() => clearFilters("whole-session")}
+                          >
+                            查看本场全部任务
+                          </Button>
+                        )}
+                        {ordinaryFilters && (
+                          <Button size="compact" onClick={() => clearFilters("ordinary")}>
+                            清除筛选
+                          </Button>
+                        )}
+                      </div>
+                    }
+                  />
                 )
               )}
             </div>
@@ -620,6 +638,21 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                   </Link>
                 </Button>
               )}
+              {!review && liveTarget && session && (
+                <Link
+                  className="inline-flex min-h-8 items-center gap-1 rounded-control px-2 text-xs font-medium text-accent hover:bg-accent-soft"
+                  to={`/live/${session}`}
+                  state={{
+                    taskSession: session,
+                    taskStart: task.context?.playback_start_ms,
+                    taskSequence: task.context?.sequence ?? undefined,
+                    livePanel: liveTarget.panel,
+                  }}
+                >
+                  <SquarePlay className="size-3.5" aria-hidden />
+                  {liveTarget.label}
+                </Link>
+              )}
               <TaskMoreDetailsButton />
             </>
           }
@@ -691,21 +724,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
               >
                 查看样本直播
                 <ArrowUpRight aria-hidden className="size-3.5" />
-              </Link>
-            )}
-            {!review && liveTarget && session && (
-              <Link
-                className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
-                to={`/live/${session}`}
-                state={{
-                  taskSession: session,
-                  taskStart: task.context?.playback_start_ms,
-                  taskSequence: task.context?.sequence ?? undefined,
-                  livePanel: liveTarget.panel,
-                }}
-              >
-                <SquarePlay className="size-3.5" aria-hidden />
-                {liveTarget.label}
               </Link>
             )}
           </div>

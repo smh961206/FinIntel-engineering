@@ -63,7 +63,9 @@ def task(index, kind="live_segment.correct"):
                     "pending": False,
                     "unknown": True,
                 }
-            ] if index == 2 else [],
+            ]
+            if index == 2
+            else [],
             "simulated": False,
         },
     }
@@ -156,11 +158,22 @@ def verify(browser, width: int, height: int) -> None:
             route.fulfill(json={"items": [row], "total_count": 1, "next_cursor": None})
         elif path == "/api/v1/tasks" and "kinds=" in urlsplit(route.request.url).query:
             route.fulfill(json={"items": items, "total_count": 6, "next_cursor": None})
-        elif path == "/api/v1/tasks" and "cursor=next" in urlsplit(route.request.url).query:
+        elif (
+            path == "/api/v1/tasks"
+            and "cursor=next" in urlsplit(route.request.url).query
+        ):
             if fail_next:
                 route.fulfill(status=400, json={"detail": "分页失败"})
             else:
-                route.fulfill(json={"items": [{**task(1), "id": "00000009-0000-4000-8000-000000000101"}], "total_count": 26, "next_cursor": None})
+                route.fulfill(
+                    json={
+                        "items": [
+                            {**task(1), "id": "00000009-0000-4000-8000-000000000101"}
+                        ],
+                        "total_count": 26,
+                        "next_cursor": None,
+                    }
+                )
         elif path.startswith("/api/v1/live-sessions/"):
             session_id = path.rsplit("/", 1)[-1]
             route.fulfill(json={**live_origin, "id": session_id})
@@ -192,14 +205,18 @@ def verify(browser, width: int, height: int) -> None:
 
     def check_layout():
         expect(rows.first).to_contain_text("#00000001")
-        expect(rows.first.locator('span[title="00000001-0000-4000-8000-000000000101"]')).to_have_text("#00000001")
+        expect(
+            rows.first.locator('span[title="00000001-0000-4000-8000-000000000101"]')
+        ).to_have_text("#00000001")
         expect(rows.nth(1)).to_contain_text("¥0.00000001 · 待对账")
         expect(rows.nth(1)).to_contain_text("用量 12,000 Token")
         expect(rows.first).not_to_contain_text("费用")
         expect(rows.nth(2)).to_contain_text("音频分片不可用")
         expect(rows.nth(2)).to_contain_text("缺失输入：分片 #55")
-        assert rows.nth(2).get_by_text("音频分片不可用", exact=False).evaluate(
-            "el => el.scrollHeight <= el.clientHeight + 1"
+        assert (
+            rows.nth(2)
+            .get_by_text("音频分片不可用", exact=False)
+            .evaluate("el => el.scrollHeight <= el.clientHeight + 1")
         )
         expect(rows.nth(3)).to_contain_text("72%")
         expect(rows.nth(4)).to_contain_text("最早重试")
@@ -311,9 +328,15 @@ def verify(browser, width: int, height: int) -> None:
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"tasks-live-{width}.png")
     controls = panel.get_by_role("group", name="状态筛选")
-    for label, status in [("部分完成", "部分完成"), ("已取消", "已取消"), ("已完成", "成功")]:
+    for label, status in [
+        ("部分完成", "部分完成"),
+        ("已取消", "已取消"),
+        ("已完成", "成功"),
+    ]:
         controls.get_by_role("button", name=label, exact=True).click()
-        expect(panel.get_by_role("link").filter(has_text="直播转写")).to_contain_text(status)
+        expect(panel.get_by_role("link").filter(has_text="直播转写")).to_contain_text(
+            status
+        )
         expect(panel).not_to_contain_text("失败列表包含历史失败")
         expect(origin).not_to_contain_text("未恢复失败")
         assert "unrecovered" not in urlsplit(page.url).query
@@ -328,6 +351,13 @@ def verify(browser, width: int, height: int) -> None:
         "live_session_id": [live_session],
         "sequence": ["12"],
     }
+    origin.get_by_role("button", name="恢复之前的筛选").click()
+    expect(origin).to_have_count(0)
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("live_segment.asr")
+    assert parse_qs(urlsplit(page.url).query) == {"kind": ["live_segment.asr"]}
+    page.goto("https://tasks.invalid/tasks?live_session_id=" + live_session)
+    expect(origin).to_be_visible()
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("")
     origin.get_by_role("button", name="清除本场").click()
     expect(origin).to_have_count(0)
     assert all(
