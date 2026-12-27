@@ -1325,6 +1325,7 @@ tasks:
     evidence: [docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     status: in_progress
+    read_candidate: 候选 f1a5dee1 含 b61d2f44 的同请求状态复用及 2beadaba 的查询次数断言。跨请求与跨场隔离、实机长场延迟待验。见 docs/development/consistency-20261228/README.md。
     delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。首轮 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。首轮实机遇到数据库超时，e0352930 仍超时，88378104 定向查询 3 场用时 1231 ms。fb2b8345 已单独部署，真实登录双宽度复验未再现数据库和 API 超时。筛选刷新与发布归属通过。4741e547 复验关闭前在途读取已结束，窄屏首次预载告警仍待复测。旧链接、缺末页及混合来源仍需专项覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-08.yaml
     remaining: UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
@@ -1345,6 +1346,7 @@ tasks:
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
     status: in_progress
+    browser_candidate: 3c62cfcd 原包三宽合成主流程通过，失权、过期与历史返回限 1440 和 320 像素。后续版本仍待验。见 docs/development/M1-09-bulk-read.md。
     delivery_316: bec666b1 已合入通知与直播共用的交付恢复核验。待真实故障和恢复验证。见 docs/development/M1-07-delivery-316.md。
     bulk_read: UI-029 候选 9ff3d74a 含后端 0a515ea3、Web c5bdb39d 和合成浏览器脚本 c1cdfbad。隔离 PG17 一批 18 项通过，新增用例待验。批量操作未部署，真实通知未验。见 docs/development/M1-09-bulk-read.md。
     history: docs/history/progress/M1-09.yaml
@@ -1533,6 +1535,7 @@ tasks:
     remaining: 正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
     status: in_progress
+    resume_candidate: 候选 f1a5dee1 含 87caea29 的可见合句分片定位和手动移开后首行续读，未据此认定发布或真机通过。见 docs/development/consistency-20261228/README.md。
     evidence: [docs/development/R1.md, docs/development/R2.md]
     completed_scope: UI-042 离线开发。总览任务范围隔离、监控直达及在播账号核对。近期直播带入平台与北京发现日，原查询隔离，复核最近三场本机续读。分来源恢复筛选及页码。桌面分栏、窄屏收起画面、自由阅读、按原分片跨页续读、主题与原句往返、回看倍速、快捷键、按证据连续观看和核对原始时间，以及独立字幕、原稿校时读取、三种逐字稿阅读方式、修改依据与待核对候选、跨稿定位见 R2.md。已修正失效引用、旧选区、续播首帧与同起点字幕。合入 cf79b71c，发布子集通过离线跨包回归，尚未切换。
     remaining: 按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机换稿与选区、按主题归集、真实长场断流和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
@@ -1547,6 +1550,7 @@ tasks:
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
     status: in_progress
+    handoff_candidate: ba8fd513 在排空前核对目标数据库、积压快照、采样回执及无归属费用。候选 f1a5dee1，旧 Worker 未切换，真实交接及回退待验。见 docs/development/consistency-20261228/README.md。
     bootstrap_20261228: 13db1851 补查首次排空回执与清单的文件别名复用，提示缺少兼容回退证据。离线 80 项通过、0 跳过，见 docs/development/M1-14-bootstrap.md。3d27fe55 复核切换及中止证据身份，离线 212 项和隔离临时套接字 7 项通过，排除 2 项内存 SQL 用例。旧实例未切换，真实首次交接仍阻塞。见 docs/development/consistency-20261228/README.md。
     delivery_316: 12 月 27 日隔离 PG17 已测分章中断和概览恢复。三个旧 Worker 缺可信排空回执，12 月 28 日首轮仅更新 API 与 Web。02:20 无积压不构成排空证据，真实续接仍待验。见 docs/development/M1-07-delivery-316.md。
     requirement_documents:
