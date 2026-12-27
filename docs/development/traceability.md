@@ -1,5 +1,7 @@
 # 产品及 UI 验收追踪 V1.0
 
+按[五个方向的验收标准](delivery-plan.md#五个方向怎样验收)核对用户结果，用[原任务对照表](delivery-map.md)定位 ID。完整验收编号仍以 [backlog.yaml](backlog.yaml) 为准，单次页面或模拟测试只覆盖实际验证范围。
+
 本表映射 [PRD](../product/PRD.md) 的 63 个 AT、7 个 NFR、6 个 AVAT 和 [UI](../design/ui-ux.md) 的 49 项验收。状态只描述已有证据范围。M5-04 保留全量回归。
 
 授权与房间绑定见 [M1-01 验收](M1-01/acceptance-20261218.md)，监控和录制见 [M1-02 分项审计](M1-02/completion-audit.md)。按[跨模块复核及后续修复](M1-live-audit-20261226.md)、[最新进度](progress.yaml)核对适用版本。

@@ -1,4 +1,5 @@
 version: '1.0'
+# 选题顺序及验收标准见 delivery-plan.md，按原 ID 定位 delivery-map.md。first_task 保留初始任务顺序。
 status: implementation_in_progress
 first_task: POC-00
 prompt_integration:
@@ -108,6 +109,7 @@ tasks:
   approval: explicit_provider_authorization_and_budget
   status: passed
 - id: POC-08
+  priority: P1
   title: 视频与直播音画联合分析验证
   depends_on: [POC-01, POC-04, POC-05]
   deliverable: 标注集、选帧对照、视觉信息召回率、数字及音画关联准确率、每小时成本和直播负载报告
@@ -564,6 +566,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-09
+  priority: P1
   title: 直播业务巡检与站内异常通知
   bulk_read:
     title: 通知中心批量已读与全部已读
@@ -581,6 +584,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M2-01
+  priority: P1
   task_followup: 按平台发布记录重新采集，复用授权、共享限流和去重，不改变其他账号游标。见 docs/development/M1-08.md。
   title: 增量作品及链接采集
   depends_on:
@@ -619,6 +623,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M2-02
+  priority: P1
   task_followup: 为重新处理预览提供阶段复用判断，新增图表不得仅据音频命中。见 docs/development/M1-08.md。
   title: 指纹、归并及阶段复用
   depends_on:
@@ -644,6 +649,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M2-03
+  priority: P1
   transcript_304: ADR-304，后续作品校对继承 M1-03 的全量模型原则和 M1-04 的分段来源约束，按分 P 独立处理及验收。禁止从直播实现推定作品已接入。
   task_followup: 按确认范围执行受影响的作品分析阶段，保持原始证据和人工版本。见 docs/development/M1-08.md。
   title: 视频图文文章流水线
@@ -669,6 +675,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M2-04
+  priority: P1
   task_followup: 预览核验可用媒体，受理后按已有依赖和 hold 保护，过期时按阶段解释影响。见 docs/development/M1-08.md。
   title: 媒体生命周期与导出基础
   depends_on:
@@ -694,6 +701,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M2-05
+  priority: P1
   task_followup: 内容详情单项重采与阶段重做，沿用 AT-011、UI-020 批量总结及版本回查，逐项确认影响与费用。见 docs/development/M1-08.md。
   title: 内容中心及人工版本
   depends_on:
@@ -712,6 +720,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M2-06
+  priority: P2
   task_followup: 在 POC-08 通过后接入同一直播入口的画面与音画综合重算，独立检查视觉输入。见 docs/development/M1-08.md。
   title: 直播异步画面分析与下播综合
   depends_on: [M1-04, M2-03, M2-04, POC-08]
@@ -729,6 +738,7 @@ tasks:
   approval: offline
   status: passed
 - id: M3-01
+  priority: P1
   reading_release_309: ADR-309 仅批准 finintel-demo 的 PT-026 V4 直接发布。没有真实同窗 A/B 证据，保留质量验收。
   transcript_304: ADR-304，PT-026 独立标注对照优先。区分句末与段末，必选点单独校验，合成样本和系统补偿不得证明模型质量。
   reading_gaps_308: ADR-308，跨片续读、同段收句和换题收段分别验证。排除输入变化的窗口及用于诊断的留出样本。真实评测须另行授权。
@@ -754,6 +764,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M3-02
+  priority: P2
   title: 财经情报与事件聚合
   depends_on:
   - M1-04
@@ -771,6 +782,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M3-03
+  priority: P2
   title: 事实核验与金融工具
   depends_on:
   - M3-02
@@ -792,6 +804,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M3-04
+  priority: P2
   title: 预测追踪及整场总结增强
   depends_on:
   - M3-03
@@ -809,6 +822,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M4-01
+  priority: P2
   title: 知识库混合检索
   depends_on:
   - M2-05
@@ -826,6 +840,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M4-02
+  priority: P2
   title: 三模式AI研究
   depends_on:
   - M4-01
@@ -842,6 +857,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M4-03
+  priority: P2
   title: 定时报告与预测调度
   depends_on:
   - M3-04
@@ -857,6 +873,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M4-04
+  priority: P2
   title: 批量导出与移动端
   depends_on:
   - M4-02
@@ -872,6 +889,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M5-01
+  priority: P2
   title: 备份与恢复演练
   depends_on:
   - M4-04
@@ -885,6 +903,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M5-02
+  priority: P2
   title: 可观测性及安全回归
   depends_on:
   - M4-04
@@ -906,6 +925,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M5-03
+  priority: P2
   title: 多架构与性能长跑
   depends_on:
   - M5-02
@@ -928,6 +948,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M5-04
+  priority: P2
   task_followup: 复核任务详情无写操作、导航降级、业务重做、版本保护和账单一致性。见 docs/development/M1-08.md。
   title: 全量验收和发布
   depends_on:
@@ -957,6 +978,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-P0
+  priority: P3
   title: 双端与媒体技术验证
   depends_on: [POC-01, M0-03, M0-F07]
   deliverable: 合成流、个人安装、会话、SSE、分片鉴权和后台播放验证
@@ -964,6 +986,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M1
+  priority: P3
   title: 应用框架与设备安全
   depends_on: [MOB-P0, M0-05]
   deliverable: 五栏导航、连接配置、登录、设备撤销和生物识别
@@ -971,6 +994,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M2
+  priority: P3
   title: 情报信息流与离线阅读
   depends_on: [MOB-M1, M2-05]
   deliverable: 时间流、搜索、来源聚合、阅读、收藏缓存和增量同步
@@ -978,6 +1002,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M3
+  priority: P3
   title: 统一播放、时移与离线媒体
   depends_on: [MOB-M1, M1-04, M2-04]
   deliverable: Web 与双端 HLS、Range、三档切换、进度同步、长期下载和清理保护
@@ -985,6 +1010,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M4
+  priority: P3
   title: 关注规则与系统通知
   depends_on: [MOB-M2, M3-02]
   deliverable: 主题匹配、通知偏好、补读、APNs/FCM 设备注册与撤销
@@ -992,6 +1018,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M5
+  priority: P3
   title: 全局研究问答
   depends_on: [MOB-M2, MOB-M3, M4-02]
   deliverable: 选区追问、会话、观点对比、引用与播放定位
@@ -1000,6 +1027,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M6
+  priority: P3
   title: 跨端研究、专题与片段
   depends_on: [MOB-M5, M3-04, M4-03]
   deliverable: 日报周报缓存、预测、专题、批注、独立片段和跨端同步
@@ -1008,6 +1036,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M7
+  priority: P3
   title: 系统分享与收件箱
   depends_on: [MOB-M2, M2-01, M2-03]
   deliverable: 链接、文字、图片、离线队列及自动处理规则
@@ -1015,6 +1044,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M8
+  priority: P3
   title: 推荐与每日播报
   depends_on: [MOB-M6, M0-06]
   deliverable: 推荐与时间流切换、版本化播报稿、TTS 及章节引用
@@ -1023,6 +1053,7 @@ tasks:
   approval: offline
   status: not_started
 - id: MOB-M9
+  priority: P3
   title: 跨端发布验收
   depends_on: [MOB-M4, MOB-M7, MOB-M8, M5-04]
   deliverable: 三端回归、设备证据、资源与安全报告、回滚演练
@@ -1050,6 +1081,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-10
+  priority: P1
   title: 来源范围、监控状态与跨页返回
   batch: R1
   decisions: "12:01-24 15:18-20 16:08 16:21 17:02-03 17:07 17:12"
@@ -1060,6 +1092,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-11
+  priority: P1
   title: 总览、直播及统一阅读
   batch: R2
   decisions: "01:04 05:01-11 05:14-21 07:01-20 08:01-24 16:17 17:05-06 17:09"
@@ -1070,6 +1103,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-12
+  priority: P1
   title: 博主、平台授权与异常处理
   batch: R3
   decisions: "03:05-06 04:01-16 06:01-17 15:01-04 15:13-17 17:04 17:16"
@@ -1080,6 +1114,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-13
+  priority: P1
   title: 三类工程与下播提速
   batch: R4
   decisions: "09:01-24 11:01-24 15:05-12 16:18"
@@ -1099,6 +1134,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M2-07
+  priority: P2
   title: 统一导入、内容与多来源回看
   batch: R5
   decisions: "03:07-12 10:01-24 17:01 17:17"
@@ -1109,6 +1145,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M3-05
+  priority: P2
   title: 情报、观点及预测回查
   batch: R6
   decisions: "13:01-24 17:18"
@@ -1118,6 +1155,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M4-05
+  priority: P2
   title: 跨内容搜索、研究与个人引用
   batch: R7
   decisions: "03:01-04 14:01-02 14:08-24"
@@ -1128,6 +1166,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M5-05
+  priority: P2
   title: 存储、设备与安全维护
   batch: R9
   decisions: "15:21-24"
@@ -1137,6 +1176,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M4-06
+  priority: P2
   title: 三端衔接、报告与导出体验
   batch: R8
   decisions: "05:12-13 14:03-07 16:19-20"

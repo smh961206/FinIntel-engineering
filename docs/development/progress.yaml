@@ -1,4 +1,5 @@
 version: '2.64'
+# 2026-12-28 仅调整排期。按 delivery-plan.md 选题，delivery-map.md 为基线对照，未改变任务验收状态。
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml

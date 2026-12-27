@@ -6,6 +6,9 @@
 - 看到 `CODEX_SANDBOX=seatbelt` 时不要试启动或循环重试。未获授权时明确记录浏览器测试未执行，继续其他可独立执行的检查。保留 Chrome 自身的沙箱和隔离的临时用户目录，禁止使用 `--no-sandbox`、清除沙箱标记或复用日常浏览器会话。真实平台访问、凭据和录制保护仍按下文执行。
 
 ## 任务入口
+
+后续开发严格按[五个方向的交付计划](docs/development/delivery-plan.md)和[73 项对照表](docs/development/delivery-map.md)选题。用户明确恢复前只做所要求的文档工作，不能沿用旧排程自动开工。恢复后默认单人、单任务，按需读目标行和相关验收段。先明确用户能验证的结果、依赖、用量边界和停止条件。执行[Token 控制规则](docs/development/delivery-plan.md#执行纪律与-token-开销)，不为保持并行度派工，不重复构建相同版本。按[交付记录](docs/development/delivery-plan.md#交付记录)区分合入、上线与真实验收。
+
 先读 [START-HERE.md](START-HERE.md)、`docs/architecture/decisions.md` 的修订表和 `docs/development/backlog.yaml` 中对应任务。用 `backend/.venv/bin/python scripts/task_context.py <ID>` 同查计划、依赖和待验项，需要完整任务字段时加 `--full`。每次只实现一个明确 ID（或用户明确批准的一组），遵守依赖与 POC gate；先读关联 PRD BR/AT、UI、领域契约和 ADR。用户新决策 > 已批准决策/PRD/UI > 对应版本化契约 > 建议参数；冲突记录 ADR，不自行扩大范围。ARCH-01～84 全部已批准，所有 POC 门槛保留；允许离线设计/POC准备，不自动运行真实服务。
 
 按[四层资料结构](START-HERE.md#四层资料结构)维护当前实现、产品目标、关键决策和历史证据。只读写本任务涉及的部分，其他位置用链接引用。仅在追溯测试、发布、故障或复盘时读取对应历史证据。

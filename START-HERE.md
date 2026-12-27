@@ -1,5 +1,7 @@
 # FinIntel 开发入口
 
+**下一轮按[五个方向的交付计划](docs/development/delivery-plan.md)执行。** 获准恢复后先查[73 项对照表](docs/development/delivery-map.md)目标行，核对实际状态。首选 M1-02 逐场录制基线，等样本时转 M1-14 首次安全交接。已有证据只补缺口，默认单任务，按计划控制 Token。文档排期不触发开发、定时或部署。
+
 先读 [AGENTS.md](AGENTS.md) 和[架构修订表](docs/architecture/decisions.md)，再按 ID 读取[任务](docs/development/backlog.yaml)及[进度](docs/development/progress.yaml)。在仓库根目录执行以下只读命令。省略 ID 会列出进行中的任务，追加 `--full` 可读该项全部要求。
 
 ```sh
