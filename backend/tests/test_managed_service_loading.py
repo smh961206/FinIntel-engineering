@@ -1,0 +1,131 @@
+"""管理中心运行版本的离线加载回归。仅使用合成设置和内存会话。"""
+
+import asyncio
+from copy import deepcopy
+from datetime import UTC, datetime
+from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
+
+import pytest
+
+from finintel.ai import service_runtime as runtime
+from finintel.ai.service_runtime import (
+    RuntimeServiceKey,
+    RuntimeServiceValues,
+    SharedCredentialVersion,
+    StoredRuntimeVersion,
+)
+
+NOW = datetime(2026, 12, 28, tzinfo=UTC)
+ASR, FLASH, PRO = runtime.SERVICE_KEYS
+LOADED: dict[RuntimeServiceKey, int] = {ASR: 2, FLASH: 4, PRO: 6}
+SHARED = "external_services.credentials.deepseek."
+
+
+def version(key: RuntimeServiceKey, revision: int) -> StoredRuntimeVersion:
+    if key == ASR:
+        values = RuntimeServiceValues(
+            endpoint="https://api.deepseek.com/v1/tools/asr",
+            model_id="deepseek-tools-asr",
+            price_version=f"asr-{revision}",
+            rate_per_hour=Decimal(revision),
+            preprocessing="gain-v1" if revision > 2 else "pcm16-v1",
+        )
+    else:
+        values = RuntimeServiceValues(
+            endpoint="https://api.deepseek.com/chat/completions",
+            model_id="deepseek-flash" if key == FLASH else "deepseek-v4-pro",
+            price_version=f"chat-{revision}",
+            input_per_million=Decimal(revision),
+            output_per_million=Decimal(revision * 2),
+        )
+    return StoredRuntimeVersion(key=key, revision=revision, published_at=NOW, values=values)
+
+
+@pytest.fixture
+def settings(monkeypatch: pytest.MonkeyPatch) -> dict[str, dict[str, object]]:
+    records: dict[str, dict[str, object]] = {}
+    for service, old in LOADED.items():
+        records[runtime._key(service, "loaded")] = {"revision": old}
+        records[runtime._key(service, f"version.{old}")] = version(service, old).model_dump(
+            mode="json"
+        )
+        records[runtime._key(service, "published")] = version(service, old + 1).model_dump(
+            mode="json"
+        )
+    records[SHARED + "loaded"] = {"revision": 8}
+    for name, revision in (("version.8", 8), ("published", 9)):
+        records[SHARED + name] = SharedCredentialVersion(
+            revision=revision, published_at=NOW, credential_ref=uuid4(), envelope="fixture"
+        ).model_dump(mode="json")
+
+    async def read(_db: object, name: str) -> dict[str, object] | None:
+        return records.get(name)
+
+    monkeypatch.setattr(runtime, "installation_id", AsyncMock(return_value="fixture"))
+    monkeypatch.setattr(runtime, "policies_lock", AsyncMock())
+    monkeypatch.setattr(runtime, "_setting", read)
+    monkeypatch.setattr(
+        runtime, "_set", AsyncMock(side_effect=AssertionError("选版不应提前写加载标记"))
+    )
+    monkeypatch.setattr(
+        runtime, "read_private_text", MagicMock(side_effect=AssertionError("禁止读取文件"))
+    )
+    return records
+
+
+@pytest.mark.parametrize("busy", [(), (ASR,), (FLASH,), (PRO,), (FLASH, PRO), (ASR, FLASH, PRO)])
+def test_select_loaded_versions_until_drained(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, dict[str, object]],
+    busy: tuple[RuntimeServiceKey, ...],
+) -> None:
+    pending = set(busy)
+    before = deepcopy(settings)
+    database = MagicMock()
+    deployment = MagicMock(pro_authorized=True)
+
+    async def has_pending(_db: object, key: RuntimeServiceKey) -> bool:
+        return key in pending
+
+    monkeypatch.setattr(runtime, "pending_tasks", has_pending)
+    _, selected, shared = asyncio.run(runtime.prepare_runtime(database, MagicMock(), deployment))
+    assert selected == {
+        k: version(k, old if k in pending else old + 1) for k, old in LOADED.items()
+    }
+    assert shared.revision == (8 if busy else 9)
+    pending.clear()
+    _, fresh, rotated = asyncio.run(runtime.prepare_runtime(database, MagicMock(), deployment))
+    assert fresh == {k: version(k, old + 1) for k, old in LOADED.items()}
+    assert rotated.revision == 9
+    assert settings == before
+    state = asyncio.run(runtime.shared_credential_state(MagicMock()))
+    assert state.loaded_revision == 8
+    assert state.published_revision == 9
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [runtime._key(k, f"version.{old}") for k, old in LOADED.items()] + [SHARED + "version.8"],
+)
+def test_missing_loaded_history_cannot_rebind_to_latest(
+    monkeypatch: pytest.MonkeyPatch, settings: dict[str, dict[str, object]], missing: str
+) -> None:
+    del settings[missing]
+    monkeypatch.setattr(runtime, "pending_tasks", AsyncMock(return_value=True))
+    with pytest.raises(ValueError, match="版本缺失"):
+        asyncio.run(
+            runtime.prepare_runtime(MagicMock(), MagicMock(), MagicMock(pro_authorized=True))
+        )
+
+
+def test_published_pro_does_not_override_authorization(
+    monkeypatch: pytest.MonkeyPatch, settings: dict[str, dict[str, object]]
+) -> None:
+    monkeypatch.setattr(runtime, "pending_tasks", AsyncMock(return_value=False))
+    _, selected, _ = asyncio.run(
+        runtime.prepare_runtime(MagicMock(), MagicMock(), MagicMock(pro_authorized=False))
+    )
+    assert selected == {ASR: version(ASR, 3), FLASH: version(FLASH, 5)}
+    assert settings[runtime._key(PRO, "loaded")] == {"revision": 6}
