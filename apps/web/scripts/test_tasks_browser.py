@@ -253,13 +253,18 @@ def verify(browser, width: int, height: int) -> None:
       const spacer = document.createElement("div");
       spacer.style.height = "150vh";
       bar.after(spacer);
+      const top = bar.getBoundingClientRect().top;
+      const sticky = bar.offsetHeight <= workspace.clientHeight * 0.4;
+      const start = workspace.scrollTop;
       workspace.scrollTop = 400;
-      const delta = bar.getBoundingClientRect().top - workspace.getBoundingClientRect().top;
+      const expected = sticky ? workspace.getBoundingClientRect().top : top - (workspace.scrollTop - start);
+      const delta = bar.getBoundingClientRect().top - expected;
       const footer = bar.parentElement.querySelector('[data-list-pagination]');
       const bottom = workspace.getBoundingClientRect().bottom - footer.getBoundingClientRect().bottom;
       workspace.scrollTop = 0;
       spacer.remove();
-      return Math.abs(delta) < 1 && Math.abs(bottom) < 1;
+      return getComputedStyle(bar).position === (sticky ? "sticky" : "static") &&
+        Math.abs(delta) < 1 && Math.abs(bottom) < 1;
     }""")
     page.set_viewport_size({"width": width, "height": 400})
     expect(toolbar).to_have_css("position", "static")
