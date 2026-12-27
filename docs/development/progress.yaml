@@ -1542,7 +1542,7 @@ tasks:
     - backend/tests/integration/test_worker_catchup_pg.py
     - backend/tests/integration/test_worker_terminal_fence.py
     - backend/tests/integration/test_worker_manifest_gap.py
-    remaining: 3ea4a9fd 离线联合 520 项、隔离 PG17 35 项通过。旧版首次切换仍因缺乏可信排空证据阻塞。未部署，实机版本、切换回退、持续积压、真实续接、费用与录制不受影响须另行核验。
+    remaining: 首个交接点 4fc668de 与 3ea4a9fd 代码一致，离线联合 520 项、隔离 PG17 35 项通过。其后六笔至 0f6de181 仅验定向离线 180 项及静态检查，未重新验 PG。旧版首次切换缺乏可信排空证据，保持阻塞。未部署，实机切换回退、持续积压、真实续接、费用与录制不受影响待核验。
   M2-07:
     status: not_started
     evidence: []
