@@ -19,6 +19,24 @@ function indexSentences(lines: readonly Segment[], gaps: Gaps) {
   return bySource;
 }
 
+// 同片只对齐了部分句首时，未对齐的邻句会共用一个播放区间。
+// 限于当前稿和当前分片，从已有边界取出完整文字，不根据字数推算时间。
+function captionText(
+  track: ReadingSentence[],
+  current: ReadingSentence | undefined,
+  chosen: ReadingSentence | undefined,
+  fragment: string | null | undefined,
+) {
+  if (!current || current === chosen || track.length < 2) return current?.text;
+  if (track.every((item) => !item.timing)) return fragment;
+  const first = track.findIndex((item) => item.start_ms === current.start_ms);
+  const next = track[first + 1];
+  if (!next || next.start_ms !== current.start_ms) return current.text;
+  const after = track.find((item) => item.start_ms > current.start_ms);
+  const start = first > 0 ? (track[first]?.sourceOffset ?? 0) : 0;
+  return fragment && Array.from(fragment).slice(start, after?.sourceOffset).join("");
+}
+
 export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
   const sources = new Map(lines.map((line) => [line.id, line]));
   const raw = indexSentences(originalSegments(lines), gaps);
@@ -53,9 +71,7 @@ export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
             )
           : undefined;
       const sentence = playingSentence(track, source, ms, chosen);
-      // 同片有多句但没有句首依据时，只能定位到分片。不要把第一句冒充整片的当前句。
-      const coarse = !chosen && track.length > 1 && track.every((item) => !item.timing);
-      const text = coarse ? fragment : sentence?.text;
+      const text = captionText(track, sentence, chosen, fragment);
       return { sentence, text: text?.replace(/\s+/gu, " ").trim() || undefined };
     };
     const rawText = source.corrected_version_id ? source.raw_text : source.text;

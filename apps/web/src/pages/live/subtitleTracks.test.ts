@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { advanceSubtitle, buildSubtitleTracks } from "./subtitleTracks";
+import { originalSegments } from "./readingEdition";
+import { transcriptSentences } from "./transcriptGroups";
 
 function line(index = 0): ApiSchemas["TranscriptSegment"] {
   return {
@@ -177,4 +179,54 @@ it("同片多句没有句首依据时，两轨按各自原分片展示，不用�
   for (const ms of [0, 2500, 9999]) {
     expect(at(input.id, ms)).toMatchObject({ raw: input.raw_text, corrected: input.text });
   }
+});
+
+it("只有部分句首有校时，两轨各自并排保留同一起点的未对齐句，下一可信句首再切换", () => {
+  const first = { offset: 0, until: 1, start_ms: 500, end_ms: 850 };
+  const input = {
+    ...revised,
+    raw_text: "回落。企稳。收盘。",
+    text: "回落。转涨。收盘。",
+    raw_word_times: [first, { offset: 6, until: 7, start_ms: 7000, end_ms: 7400 }],
+    word_times: [first, { offset: 3, until: 4, start_ms: 3000, end_ms: 3500 }],
+  };
+  const at = buildSubtitleTracks([input], []);
+  expect(at(input.id, 499)).toMatchObject({ raw: undefined, corrected: undefined });
+  expect(at(input.id, 500)).toMatchObject({ raw: "回落。企稳。", corrected: "回落。" });
+  expect(at(input.id, 3000)).toMatchObject({ raw: "回落。企稳。", corrected: "转涨。收盘。" });
+  expect(at(input.id, 7000)).toMatchObject({ raw: "收盘。", corrected: "转涨。收盘。" });
+  const clicked = transcriptSentences(originalSegments([input]), [])[1];
+  expect(at(input.id, 3000, clicked, true)).toMatchObject({
+    raw: "企稳。",
+    corrected: "转涨。收盘。",
+  });
+  expect(at(input.id, 7000, clicked, true)).toMatchObject({
+    raw: "收盘。",
+    corrected: "转涨。收盘。",
+  });
+});
+
+it("同片开头两句没有校时，末句有校时，不用第一句掩盖第二句", () => {
+  const input = {
+    ...source,
+    text: "先看📈。再比较。末句。",
+    word_times: [{ offset: 8, until: 9, start_ms: 8100, end_ms: 8500 }],
+  };
+  const at = buildSubtitleTracks([input], []);
+  expect(at(input.id, 8099).raw).toBe("先看📈。再比较。");
+  expect(at(input.id, 8100).raw).toBe("末句。");
+});
+
+it("后句可信起点正好在片头，不能丢掉同起点的未对齐首句", () => {
+  const input = {
+    ...source,
+    text: "先读。再读。最后。",
+    word_times: [
+      { offset: 3, until: 4, start_ms: 0, end_ms: 800 },
+      { offset: 6, until: 7, start_ms: 6300, end_ms: 7200 },
+    ],
+  };
+  const at = buildSubtitleTracks([input], []);
+  expect(at(input.id, 1250).raw).toBe("先读。再读。");
+  expect(at(input.id, 6300).raw).toBe("最后。");
 });
