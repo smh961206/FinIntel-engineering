@@ -1215,3 +1215,121 @@ it.each([
   expect(message).not.toHaveTextContent(/登录|权限|总结/);
   expect(within(message).getByRole("button", { name: "重试录像播放" })).toBeVisible();
 });
+
+it("播放已开始后，先前的自动播放拒绝不会覆盖当前播放状态", async () => {
+  window.localStorage.setItem("finintel.live.muted", "0");
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  let refuse!: (reason: unknown) => void;
+  const pending = new Promise<void>((_, reject) => {
+    refuse = reject;
+  });
+  try {
+    render(
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={null}
+        playback={livePlayback("run")}
+      />,
+    );
+    const video = screen.getByLabelText("录像播放器");
+    const play = vi.fn(() => pending);
+    Object.defineProperty(video, "play", { configurable: true, value: play });
+    fireEvent.loadedMetadata(video);
+    expect(play).toHaveBeenCalledOnce();
+    fireEvent.playing(video);
+    await act(async () => {
+      refuse(new DOMException("Autoplay blocked", "NotAllowedError"));
+      await pending.catch(() => undefined);
+    });
+    expect(screen.queryByText(/浏览器阻止了有声自动播放/)).toBeNull();
+    expect(screen.getByRole("button", { name: "暂停" })).toBeVisible();
+  } finally {
+    support.mockRestore();
+  }
+});
+
+it.each(["切片", "卸载"])("等待退出前一个画中画时%s，不再调用已失效的视频", async (action) => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 10000 },
+      { kind: "VIDEO", segment_id: "b", start_ms: 10000, end_ms: 30000 },
+    ],
+  };
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const exit = vi.fn(() => gate);
+  const enter = vi.fn().mockResolvedValue({});
+  const keys = ["pictureInPictureEnabled", "pictureInPictureElement", "exitPictureInPicture"];
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(document, key));
+  try {
+    Object.defineProperty(document, "pictureInPictureEnabled", { value: true, configurable: true });
+    Object.defineProperty(document, "pictureInPictureElement", {
+      value: document.createElement("video"),
+      configurable: true,
+    });
+    Object.defineProperty(document, "exitPictureInPicture", { value: exit, configurable: true });
+    const page = render(
+      <LiveWorkbench session={session} segments={[]} timeline={null} playback={playback} />,
+    );
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(video, "requestPictureInPicture", { value: enter, configurable: true });
+    fireEvent.click(screen.getByLabelText("画中画"));
+    expect(exit).toHaveBeenCalledOnce();
+    if (action === "卸载") page.unmount();
+    else fireEvent.change(screen.getByLabelText("会话回放位置"), { target: { value: "17000" } });
+    expect(video.isConnected).toBe(false);
+    await act(async () => {
+      finish();
+      await gate;
+    });
+    expect(enter).not.toHaveBeenCalled();
+  } finally {
+    finish();
+    keys.forEach((key, i) => {
+      const descriptor = previous[i];
+      if (descriptor) Object.defineProperty(document, key, descriptor);
+      else Reflect.deleteProperty(document, key);
+    });
+  }
+});
+
+it.each(["全屏", "画中画"])("再次打开%s成功后忽略旧请求的迟到拒绝", async (kind) => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 60000 }],
+  };
+  const full = kind === "全屏";
+  const enabled = full ? "fullscreenEnabled" : "pictureInPictureEnabled";
+  const previous = Object.getOwnPropertyDescriptor(document, enabled);
+  let fail!: (reason: unknown) => void;
+  const gate = new Promise<void>((_, reject) => {
+    fail = reject;
+  });
+  const open = vi.fn().mockReturnValueOnce(gate).mockResolvedValue(undefined);
+  try {
+    Object.defineProperty(document, enabled, { value: true, configurable: true });
+    render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={playback} />);
+    const video = screen.getByLabelText("录像播放器");
+    const target = full ? video.parentElement : video;
+    if (!target) throw new Error("应能找到播放器");
+    Object.defineProperty(target, full ? "requestFullscreen" : "requestPictureInPicture", {
+      value: open,
+      configurable: true,
+    });
+    fireEvent.click(screen.getByLabelText(kind));
+    fireEvent.click(screen.getByLabelText(kind));
+    expect(open).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      fail(new DOMException("blocked", "NotAllowedError"));
+      await gate.catch(() => undefined);
+    });
+    expect(screen.queryByText(/无法全屏播放|暂时无法打开画中画/)).toBeNull();
+  } finally {
+    if (previous) Object.defineProperty(document, enabled, previous);
+    else Reflect.deleteProperty(document, enabled);
+  }
+});

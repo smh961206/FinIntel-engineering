@@ -230,7 +230,13 @@ export function Playback({
   const [reloading, setReloading] = useState(false);
   const [outside, setOutside] = useState(false);
   const [error, setError] = useState("");
+  const playAttempt = useRef(0);
+  const pictureAttempt = useRef(0);
+  const fullscreenAttempt = useRef(0);
   const reportError = useCallback((message: string) => {
+    playAttempt.current++;
+    pictureAttempt.current++;
+    fullscreenAttempt.current++;
     setPlaying(false);
     setBuffering(false);
     setPendingSeek(null);
@@ -578,12 +584,16 @@ export function Playback({
     setTransition({ ...range, segment: after.segment_id, phase: "checking" });
     return true;
   }
+  function currentVideo(video: HTMLVideoElement) {
+    return video.isConnected && !video.hidden && frame.current?.contains(video);
+  }
   function playVideo(video: HTMLVideoElement) {
+    const attempt = ++playAttempt.current;
     void Promise.resolve(video.play()).catch((error: unknown) => {
       const blocked = !muted && error instanceof DOMException && error.name === "NotAllowedError";
       if (
-        video.isConnected &&
-        !video.hidden &&
+        attempt === playAttempt.current &&
+        currentVideo(video) &&
         !video.error &&
         !(error instanceof DOMException && error.name === "AbortError")
       ) {
@@ -669,6 +679,7 @@ export function Playback({
         setPendingSeek("play");
         playVideo(video);
       } else {
+        playAttempt.current++;
         const ready = video.readyState >= 2 && !video.seeking;
         setPendingSeek(ready ? null : "pause");
         if (ready) {
@@ -683,15 +694,25 @@ export function Playback({
         }
       }
     } else if (video.paused) playVideo(video);
-    else video.pause();
+    else {
+      playAttempt.current++;
+      video.pause();
+    }
   }
   function expand() {
     const box = frame.current;
     if (!box) return;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else if (document.fullscreenEnabled)
-      void box.requestFullscreen().catch(() => setHint("当前浏览器无法全屏播放。"));
-    else setFullscreen(!fullscreen);
+    const attempt = ++fullscreenAttempt.current;
+    const exiting = !!document.fullscreenElement;
+    if (!exiting && !document.fullscreenEnabled) {
+      setFullscreen(!fullscreen);
+      return;
+    }
+    const change = exiting ? document.exitFullscreen() : box.requestFullscreen();
+    void change.catch(() => {
+      if (attempt === fullscreenAttempt.current && box === frame.current && box.isConnected)
+        setHint(exiting ? "暂时无法退出全屏，请重试。" : "当前浏览器无法全屏播放。");
+    });
   }
 
   useEffect(() => {
@@ -802,6 +823,8 @@ export function Playback({
   async function picture() {
     const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
     if (!video) return;
+    const attempt = ++pictureAttempt.current;
+    const isCurrent = () => attempt === pictureAttempt.current && currentVideo(video);
     try {
       if (document.pictureInPictureElement === video) {
         markIntentionalPictureInPictureExit(video);
@@ -813,9 +836,9 @@ export function Playback({
         if (previous instanceof HTMLVideoElement) markIntentionalPictureInPictureExit(previous);
         await document.exitPictureInPicture().catch(() => undefined);
       }
-      await video.requestPictureInPicture();
+      if (isCurrent()) await video.requestPictureInPicture();
     } catch {
-      setHint("暂时无法打开画中画，请先播放视频或检查浏览器权限。");
+      if (isCurrent()) setHint("暂时无法打开画中画，请先播放视频或检查浏览器权限。");
     }
   }
   const notice = indexFailure && <div className="surface-panel px-4 py-3">{indexFailure}</div>;
@@ -896,6 +919,7 @@ export function Playback({
     : sources;
   function playbackStarted({ currentTarget: video }: React.SyntheticEvent<HTMLVideoElement>) {
     if (video.hidden || !current) return;
+    playAttempt.current++;
     setReloading(false);
     setBuffering(false);
     setPendingSeek(null);
