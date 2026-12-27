@@ -9,6 +9,7 @@ from sqlalchemy import (
     Numeric,
     Text,
     and_,
+    any_,
     case,
     cast,
     column,
@@ -17,9 +18,10 @@ from sqlalchemy import (
     or_,
     select,
 )
-from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, UUID, array
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH, UUID, array
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.selectable import CTE
 
 from finintel.db.models import (
     AgentRun,
@@ -358,26 +360,57 @@ def _empty_asr(task: Any) -> ColumnElement[bool]:
     )
 
 
+def _refusal_tasks() -> CTE:
+    # 预留与账本没有按运行、预留反查的索引。仅收集旧评测中待核的拒答，
+    # 两张表各自按这批 ID 过滤一次，不为每条历史任务重新关联全部已结算调用。
+    owner = aliased(Task, name="review_owner")
+    review = owner.result_manifest["prompt_review"]
+    candidate = review["candidate"]
+    runs = (
+        select(owner.id.label("task_id"), AgentRun.id.label("run_id"))
+        .join(AgentRun, AgentRun.id == _uuid(candidate["agent_run_id"].astext))
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(
+            owner.state == "PARTIAL_SUCCESS",
+            or_(owner.kind == "prompt.test", owner.kind.like("prompt.test.%")),
+            review["mode"].astext == "provider",
+            candidate.contains(_json({"valid": False, "output": None})),
+            TaskAttempt.task_id == owner.id,
+            AgentRun.agent_kind == review["task_code"].astext,
+            AgentRun.state == "PARTIAL",
+        )
+        .cte()
+    )
+
+    def ids(field: Any) -> Any:
+        return any_(cast(select(func.array_agg(field)).scalar_subquery(), ARRAY(UUID)))
+
+    settled = (
+        select(runs.c.task_id, UsageReservation.id.label("reservation_id"))
+        .join(UsageReservation, UsageReservation.agent_run_id == runs.c.run_id)
+        .where(
+            UsageReservation.state == "settled", UsageReservation.agent_run_id == ids(runs.c.run_id)
+        )
+        .cte()
+    )
+    return (
+        select(settled.c.task_id)
+        .join(UsageLedger, UsageLedger.reservation_id == settled.c.reservation_id)
+        .where(
+            UsageLedger.reservation_id == ids(settled.c.reservation_id),
+            UsageLedger.usage.contains(_json({"simulated": False, "real_supplier_spend": True})),
+        )
+        .cte()
+    )
+
+
+_refusals = _refusal_tasks()
+
+
 def _review(task: Any) -> ColumnElement[bool]:
     report = task.result_manifest["prompt_review"]
     baseline, candidate = report["baseline"], report["candidate"]
     # 旧版基线无输出时也会给候选写入“未调用”原因。只有实际运行的明确拒答可无正文。
-    refusal = (
-        select(AgentRun.id)
-        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-        .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
-        .join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
-        .where(
-            AgentRun.id == _uuid(candidate["agent_run_id"].astext),
-            TaskAttempt.task_id == task.id,
-            AgentRun.agent_kind == report["task_code"].astext,
-            AgentRun.state == "PARTIAL",
-            UsageReservation.state == "settled",
-            UsageLedger.usage.contains(_json({"simulated": False, "real_supplier_spend": True})),
-        )
-        .correlate(task)
-        .exists()
-    )
     return and_(
         report["mode"].astext.in_(("provider", "replay")),
         func.btrim(report["task_code"].astext) != "",
@@ -411,7 +444,7 @@ def _review(task: Any) -> ColumnElement[bool]:
                 candidate.contains(_json({"valid": False, "output": None})),
                 func.jsonb_typeof(candidate["reason"]) == "string",
                 candidate["reason"].astext.regexp_match("[^[:space:]]"),
-                refusal,
+                task.id.in_(select(_refusals.c.task_id)),
             ),
         ),
     )
