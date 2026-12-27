@@ -348,3 +348,29 @@ it("平铺排序按服务端范围生效，切换不复用原游标，耗时为�
   await waitFor(() => expect(requests.at(-1)?.get("kind")).toBe("live_segment.asr"));
   expect(requests.at(-1)?.has("sort")).toBe(false);
 });
+
+it.each([
+  [live, "&state=partial&focus=partial"],
+  [live, "&state=PARTIAL_SUCCESS"],
+  [overview, "&focus=partial"],
+])("兼容旧状态链接 %s%s，只移除已停用条件", async (url, legacy) => {
+  const path = url + legacy + "&period=week&kind=live.summary";
+  expect(canReopenTab(path)).toBe(true);
+  const requests = openTasks(path);
+  const bar = await screen.findByRole("region", { name: "任务状态统计" });
+  expect(bar).not.toHaveTextContent("部分完成");
+  expect(location.search).not.toMatch(/partial/i);
+  expect(requests.length).toBeGreaterThan(0);
+  for (const query of requests) {
+    expect(query.has("focus")).toBe(false);
+    expect(query.has("state")).toBe(false);
+    expect(query.get("kind")).toBe("live.summary");
+    expect(query.has("created_from")).toBe(true);
+    if (url === overview) expect(query.get("states")).toContain("RUNNING");
+    else {
+      expect(query.get("sequence")).toBe("0");
+      expect(query.get("live_session_id")).toBe(session);
+      expect(query.has("states")).toBe(false);
+    }
+  }
+});

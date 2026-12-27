@@ -2,6 +2,7 @@ import { taskPeriods, type TaskPeriod } from "./taskFilters";
 import { taskStateLabels } from "../components/taskStatus";
 import {
   type TaskLayout,
+  retiredState,
   taskKindGroups,
   taskKinds,
   taskStateFilterGroup,
@@ -75,11 +76,18 @@ export function readViews(): NamedTaskView[] {
     const data: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
     if (!Array.isArray(data)) return [];
     const seen = new Set<string>();
-    return data.filter(isView).filter(({ name }) => {
-      if (seen.has(name)) return false;
-      seen.add(name);
-      return true;
-    });
+    return data
+      .map((view: unknown) =>
+        view && typeof view === "object" && "state" in view && retiredState(view.state)
+          ? { ...view, state: "" }
+          : view,
+      )
+      .filter(isView)
+      .filter(({ name }) => {
+        if (seen.has(name)) return false;
+        seen.add(name);
+        return true;
+      });
   } catch {
     return [];
   }

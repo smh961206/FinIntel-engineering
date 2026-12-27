@@ -22,12 +22,11 @@ export function readTaskSort(value: string): TaskSort {
 
 export const taskPeriods = { today: "今天", yesterday: "昨天", week: "近七天" };
 export type TaskPeriod = keyof typeof taskPeriods;
-export type TaskFocus = NonNullable<TaskListQuery["focus"]>;
+export type TaskFocus = Exclude<NonNullable<TaskListQuery["focus"]>, "partial">;
 export const taskFocusLabels = {
   active: "进行中",
   waiting: "等待中",
   attention: "需要处理",
-  partial: "部分完成",
   completed_today: "今日完成",
 } satisfies Record<TaskFocus, string>;
 
@@ -49,13 +48,9 @@ export const taskModels = {
 
 export type TaskFilters = Pick<
   TaskListQuery,
-  | "platform"
-  | "account_id"
-  | "billing_state"
-  | "prompt_version_id"
-  | "glossary_version_id"
-  | "focus"
+  "platform" | "account_id" | "billing_state" | "prompt_version_id" | "glossary_version_id"
 > & {
+  focus?: TaskFocus;
   model_id?: Model;
   period?: TaskPeriod;
   created_from?: string;
@@ -119,6 +114,11 @@ export function readTaskFilters(params: URLSearchParams): TaskFilters | null {
     if (!values.length) continue;
     const [value] = values;
     if (values.length !== 1 || !value) return null;
+    // 来源校验按参数个数拒绝额外字段。保留旧键供校验，不传旧值给接口。
+    if (key === "focus" && value === "partial") {
+      Object.assign(result, { focus: undefined });
+      continue;
+    }
     if (key === "created_from" || key === "created_to") {
       if (!validDay(value)) return null;
     } else if (

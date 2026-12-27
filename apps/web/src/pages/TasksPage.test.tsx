@@ -18,9 +18,13 @@ import {
   taskUpdateLabeler,
 } from "./taskPresentation";
 
-it("每个服务端任务状态都只属于一个筛选项，精确状态链接可反查", () => {
+it("现行任务状态各属于一个筛选项，精确状态链接可反查", () => {
   const all = taskStateFilters.flatMap(({ id }) => taskStatesForFilter(id));
-  expect(all.sort()).toEqual(Object.keys(taskStateLabels).sort());
+  expect(all.sort()).toEqual(
+    Object.keys(taskStateLabels)
+      .filter((state) => state !== "PARTIAL_SUCCESS")
+      .sort(),
+  );
   for (const state of all) {
     const group = taskStateFilterGroup(state);
     expect(taskStatesForFilter(group)).toContain(state);
@@ -1327,7 +1331,7 @@ it("总结失败优先展示中文原因，悬停保留错误码，账单和尝�
   }
 });
 
-it("直播来源保留录制中断，失败、已完成、部分完成和已取消分别向服务端筛选", async () => {
+it("直播来源保留录制中断，失败、已完成和已取消分别向服务端筛选", async () => {
   const user = userEvent.setup();
   const requests: URLSearchParams[] = [];
   const sessionId = "00000000-0000-4000-8000-000000000222";
@@ -1368,9 +1372,9 @@ it("直播来源保留录制中断，失败、已完成、部分完成和已取�
     expect.stringContaining("EXECUTION_EXCEPTION"),
   );
   const filters = within(list.getByRole("group", { name: "状态筛选" }));
+  expect(filters.queryByText("部分完成")).toBeNull();
   for (const [name, state] of [
     ["已完成", "SUCCESS"],
-    ["部分完成", "PARTIAL_SUCCESS"],
     ["已取消", "CANCELLED"],
   ] as const) {
     await user.click(filters.getByRole("button", { name }));

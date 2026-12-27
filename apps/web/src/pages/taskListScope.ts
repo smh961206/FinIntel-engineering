@@ -24,11 +24,13 @@ import { readSequenceFilter, readSessionFilter } from "./live/sessionTasks";
 import {
   isTaskKindGroup,
   isTaskStateFilter,
+  retiredState,
   taskKinds,
   taskStateFilterGroup,
 } from "./taskPresentation";
 
 function readState(value: unknown) {
+  if (retiredState(value)) return "";
   return typeof value === "string" &&
     (Object.hasOwn(taskStateLabels, value) || isTaskStateFilter(value))
     ? value
@@ -51,14 +53,14 @@ interface PreviousFilters {
 function previousParams(saved: PreviousFilters | null) {
   if (
     !saved ||
-    readState(saved.state) !== saved.state ||
+    (!retiredState(saved.state) && readState(saved.state) !== saved.state) ||
     readKind(saved.kind) !== saved.kind ||
     typeof saved.unrecovered !== "boolean"
   )
     return null;
   // 不接受返回地址或额外参数。搜索词、分页和分组只读取普通任务列表自己的标签状态。
   const params = new URLSearchParams();
-  if (saved.state) params.set("state", saved.state);
+  if (readState(saved.state)) params.set("state", saved.state);
   if (saved.kind) params.set("kind", saved.kind);
   if (saved.unrecovered && taskStateFilterGroup(saved.state) === "failed")
     params.set("unrecovered", "1");
@@ -78,7 +80,12 @@ function previousParams(saved: PreviousFilters | null) {
 }
 
 export function useTaskListScope() {
-  const [params, setParams] = useSearchParams();
+  const [incoming, setParams] = useSearchParams();
+  const retired = incoming.getAll("state").length === 1 && retiredState(incoming.get("state"));
+  const oldFocus = incoming.getAll("focus").length === 1 && incoming.get("focus") === "partial";
+  const params = new URLSearchParams(incoming);
+  if (retired) params.delete("state");
+  if (oldFocus) params.delete("focus");
   const today = useTaskToday();
   const parsed = readTaskFilters(params);
   const invalidFilters = parsed === null || params.has("created_before");
@@ -120,7 +127,16 @@ export function useTaskListScope() {
     scoped ? scopeKey + ".collapsed" : "tasks.collapsed",
     [],
   );
-  const state = readState(params.get("state")) || (scoped ? "" : readState(storedState));
+  useEffect(() => {
+    if (!scoped && (retired || retiredState(storedState))) setStoredState("");
+    if (retired || oldFocus) {
+      const next = new URLSearchParams(incoming);
+      if (retired) next.delete("state");
+      if (oldFocus) next.delete("focus");
+      setParams(next, { replace: true });
+    }
+  }, [incoming, oldFocus, retired, scoped, setParams, setStoredState, storedState]);
+  const state = readState(params.get("state")) || (scoped || retired ? "" : readState(storedState));
   const kind = readKind(params.get("kind") ?? (scoped ? "" : storedKind));
   const stateGroup = taskStateFilterGroup(state);
   const unrecovered = stateGroup === "failed" && params.get("unrecovered") === "1";
