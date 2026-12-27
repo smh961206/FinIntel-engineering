@@ -609,3 +609,175 @@ it("称谓统一后同名的普通章节仍按发言顺序阅读和复制", asyn
     /早盘预计上涨。.*午间条件变化。.*尾盘转为谨慎。/s,
   );
 });
+
+it.each([true, false])(
+  "范围标题与正文去重，日常实质内容、混合主题与原稿均保留，旧汇编 %s",
+  async (legacy) => {
+    const user = userEvent.setup();
+    const scope = "本场直播没有涉及任何财经内容。";
+    const sections = [
+      {
+        heading: legacy ? "分章补充 · 无财经内容" : "结论｜无财经内容",
+        text: "周六上午九点集合。" + scope,
+        anchor_ids: ["a"],
+      },
+      {
+        heading: legacy ? "无财经内容｜午餐" : "详述｜无财经内容｜午餐",
+        text: "每人自费 35 元。",
+        anchor_ids: ["b"],
+      },
+      {
+        heading: legacy ? "无财经内容｜返程" : "详述｜无财经内容｜返程",
+        text: "坐地铁返程，没有涉及财经内容。",
+        anchor_ids: ["c"],
+      },
+      { heading: "专题｜无财经内容", text: scope, anchor_ids: ["d"] },
+      {
+        heading: "专题｜仓位管理",
+        text: "不建议满仓，若跌幅超过 5% 需注意风险。",
+        anchor_ids: ["e"],
+      },
+    ];
+    const source = {
+      ...report,
+      partial: legacy,
+      title: "无财经内容",
+      brief: { ...report.brief, text: scope },
+      sections,
+    };
+    const original = structuredClone(source);
+    const view = readingSummary(source);
+    expect(view.sections.map((item) => item.anchor_ids)).toEqual(
+      sections.map((item) => item.anchor_ids),
+    );
+    render(<LiveSummary summary={source} />);
+    const article = screen.getByRole("article");
+    expect(article).not.toHaveTextContent(/无财经内容|没有涉及|核心结论/);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("仓位管理");
+    expect(screen.getByRole("heading", { name: "一、午餐" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "二、返程" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+    const copy = await navigator.clipboard.readText();
+    expect(copy).not.toMatch(/无财经内容|没有涉及|核心结论|^\S+、$/mu);
+    for (const text of [
+      "周六上午九点集合。",
+      "每人自费 35 元。",
+      "坐地铁返程。",
+      "不建议满仓，若跌幅超过 5% 需注意风险。",
+    ]) {
+      expect(article).toHaveTextContent(text);
+      expect(copy).toContain(text);
+    }
+    await user.type(screen.getByRole("searchbox"), "财经内容");
+    expect(article.querySelector("mark")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "查看原稿" }));
+    expect(article.querySelector("mark")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "清空总结搜索" }));
+    await user.click(screen.getByRole("button", { name: "复制总结原稿" }));
+    expect(await navigator.clipboard.readText()).toBe(
+      [
+        source.title,
+        ...[source.brief, ...sections].map((item) => item.heading + "\n" + item.text),
+      ].join("\n\n"),
+    );
+    expect(source).toEqual(original);
+  },
+);
+
+it("全是范围说明时只留一条，不产生空栏目，真实缺口和引用不被改写", () => {
+  const text = "本场直播没有涉及任何财经内容。无财经内容。";
+  const source = {
+    ...report,
+    title: "没有涉及财经内容",
+    brief: { heading: "无财经内容", text, anchor_ids: ["a"] },
+    sections: ["结论｜无财经内容", "专题｜无财经内容", "内容范围"].map((heading) => ({
+      heading,
+      text,
+      anchor_ids: ["a"],
+    })),
+    gaps: [{ start_ms: 100, end_ms: 200, reason: "AUDIO_MISSING", precision: "SEGMENT" }],
+    limitations: ["录制缺口无法复原。"],
+  };
+  const reading = readingSummary(source);
+  expect(reading.gaps).toEqual(source.gaps);
+  expect(reading.limitations).toEqual(source.limitations);
+  expect(reading.sections).toHaveLength(3);
+  render(<LiveSummary summary={source} />);
+  const article = screen.getByRole("article");
+  expect(article.textContent?.match(/财经内容/gu)).toHaveLength(1);
+  expect(within(article).getAllByRole("heading")).toHaveLength(1);
+  expect(article.querySelector("details")).toBeNull();
+});
+
+it("原话、范围疑问、条件和带否定的财经观点不属于可消去的标题或说明", () => {
+  const sections = [
+    ["逐字稿原文", "本场直播没有涉及任何财经内容。"],
+    ["专题｜没有涉及财经内容？", "博主问“本场直播没有涉及任何财经内容？”"],
+    ["回应｜不涉及证券投资建议", "若没有涉及财经内容，也不能据此排除风险。"],
+    ["结论｜资金没有涉及地产板块", "公司公告没有涉及财经内容。"],
+    ["要点｜缺失区间", "音频缺失，无法判断是否涉及财经内容。"],
+  ].map(([heading = "", text = ""], i) => ({ heading, text, anchor_ids: [String(i)] }));
+  expect(readingSummary({ ...report, sections }).sections).toEqual(sections);
+});
+
+it("日常正文不能被拿来重复充当空标题，空白历史稿不拼出结论", async () => {
+  const user = userEvent.setup();
+  const source = {
+    ...report,
+    title: "本场直播没有涉及任何财经内容",
+    brief: { ...report.brief, text: "没有财经内容。" },
+    sections: [{ heading: "结论｜无财经内容", text: "今晚八点开门。", anchor_ids: ["a"] }],
+  };
+  const view = render(<LiveSummary summary={source} />);
+  expect(screen.getByRole("article").textContent?.match(/今晚八点开门/gu)).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect(await navigator.clipboard.readText()).toBe("整场总结\n\n今晚八点开门。");
+  view.rerender(
+    <LiveSummary
+      summary={{
+        ...source,
+        brief: { ...source.brief, text: "" },
+        sections: [{ heading: "无财经内容", text: " ", anchor_ids: ["b"] }],
+      }}
+    />,
+  );
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("整场总结");
+  expect(screen.getByRole("article")).not.toHaveTextContent(/结论|财经内容|今晚八点/);
+});
+
+it("长稿去掉范围标题后维持折叠，搜索与整场复制都保留后段实质信息", async () => {
+  const user = userEvent.setup();
+  const sections = Array.from({ length: 9 }, (_, i) => ({
+    heading: "详述｜行程安排｜无财经内容",
+    text: "第" + String(i + 1) + "站集合。本场直播没有涉及任何财经内容。",
+    anchor_ids: [String(i)],
+  }));
+  render(<LiveSummary summary={{ ...report, title: "行程安排", sections }} />);
+  const last = screen.getByText("第9站集合。").closest("details");
+  expect(last?.open).toBe(false);
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).not.toMatch(/财经内容|查看完整详述/);
+  expect(copy.match(/第\d站集合。/gu)).toHaveLength(9);
+  await user.type(screen.getByRole("searchbox"), "第9站");
+  expect(last?.open).toBe(true);
+  expect(last?.querySelector("mark[data-current]")).toHaveTextContent("第9站");
+});
+
+it("范围套话是唯一正文时，标题本身的判断、条件、数字和缺口仍可读可复制", async () => {
+  const user = userEvent.setup();
+  const facts = ["不建议追高", "若跌破 30 元则止损", "音频缺失，尾段无法确认", "周六 15 点集合"];
+  const sections = facts.map((fact, i) => ({
+    heading: "结论｜" + fact,
+    text: "本场直播没有涉及任何财经内容。",
+    anchor_ids: [String(i)],
+  }));
+  render(<LiveSummary summary={{ ...report, sections }} />);
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const text = await navigator.clipboard.readText();
+  expect(text).not.toContain("没有涉及任何财经内容");
+  for (const fact of facts) {
+    expect(screen.getByRole("article")).toHaveTextContent(fact);
+    expect(text).toContain(fact);
+  }
+});
