@@ -1,0 +1,394 @@
+"""M1-14 仅合成任务与内存样本。禁止连接实际数据库、容器、模型或平台。"""
+
+import json
+import os
+import sqlite3
+import stat
+import subprocess
+from contextlib import closing
+from dataclasses import asdict, replace
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+from uuid import UUID
+
+import check_live_recovery as gate
+import pytest
+import worker_backlog as wb
+
+T = 1_800_000_000_000_000
+M = wb.MINUTE
+ASR = "live_segment.asr"
+SUMMARY = "live.summary"
+SECRET = "sensitive-user-data"
+
+
+@pytest.fixture(autouse=True)
+def docker(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    monkeypatch.setattr(gate, "target", Mock(return_value="a" * 12))
+    fake = Mock(side_effect=AssertionError("没有设置离线场景"))
+    monkeypatch.setattr(gate, "docker", fake)
+    return fake
+
+
+def task(num: int, state: str = "QUEUED", minute: int = -1, **changes: Any) -> wb.Task:
+    when = T + minute * M
+    return replace(
+        wb.Task(
+            str(UUID(int=num)),
+            ASR,
+            state,
+            "none",
+            when,
+            when,
+            num,
+            num * 1000,
+            0,
+            0,
+            0,
+            False,
+            False,
+        ),
+        **changes,
+    )
+
+
+def snap(*tasks: wb.Task, minute: int = 0, total: int | None = None) -> wb.Snapshot:
+    return wb.Snapshot(
+        "a" * 64, T + minute * M, len(tasks) if total is None else total, 0, list(tasks)
+    )
+
+
+def raw(s: wb.Snapshot) -> str:
+    obj = asdict(s)
+    del obj["target"]
+    return json.dumps(obj)
+
+
+def run(capsys: pytest.CaptureFixture[str], *args: str, code: int) -> wb.Json:
+    assert wb.main(list(args)) == code
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert SECRET not in captured.out
+    data: wb.Json = json.loads(captured.out)
+    assert data["exit_code"] == code
+    return data
+
+
+def test_cli_freezes_ids_tracks_new_and_keeps_baseline_private(
+    docker: Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    first, second = task(7, minute=-6), task(6, minute=-2)
+    path = tmp_path / "private.json"
+    arrived = task(99, "SUCCESS", 1)
+    docker.side_effect = [
+        raw(snap(first, second, total=12)),
+        raw(
+            snap(
+                first,
+                replace(second, state="SUCCESS", updated_us=T + M),
+                arrived,
+                minute=2,
+                total=13,
+            )
+        ),
+        raw(
+            snap(
+                replace(first, state="SUCCESS", updated_us=T + 2 * M),
+                replace(second, state="SUCCESS", updated_us=T + M),
+                arrived,
+                task(101, minute=3),
+                minute=4,
+                total=14,
+            )
+        ),
+    ]
+    baseline = run(capsys, "snapshot", "--output", str(path), code=0)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert baseline["status"] == "snapshot"
+    assert baseline["old"]["total"] == 2
+    assert {t.id for t in wb.load(path).tasks} == {first.id, second.id}
+    original = path.read_bytes()
+    verify = ["verify", "--baseline", str(path)]
+    report = run(capsys, *verify, code=2)
+    assert report["status"] == "catching_up"
+    oldest = report["old"]["oldest_unfinished"]
+    assert (oldest["age_s"], oldest["sequence_no"], oldest["start_ms"]) == (480, 7, 7000)
+    assert report["old"]["success"] == 1
+    assert report["new"]["success"] == 1
+    assert report["stages"][ASR]["throughput_per_min"] == 1.0
+    assert first.id not in json.dumps(report)
+    done = run(capsys, *verify, code=0)
+    assert done["status"] == "complete"
+    assert done["old"]["success"] == 2
+    assert done["new"]["unfinished"] == 1
+    assert done["scope"] == "created_tasks_only"
+    assert not done["media_coverage_verified"]
+    assert path.read_bytes() == original
+    for i, call in enumerate(docker.call_args_list):
+        assert call.args[:5] == ("exec", "-i", "a" * 12, "psql", "-XwAtq")
+        query = call.kwargs["query"]
+        assert "REPEATABLE READ READ ONLY" in query
+        assert "SET LOCAL ROLE finintel_app" in query
+        assert "lock_timeout" in query
+        assert "statement_timeout" in query
+        assert f"LIMIT {wb.LIMIT + 1}" in query
+        assert "max_parallel_workers_per_gather = 0" in query
+        assert "FOR UPDATE" not in query
+        assert "pgmq" not in query
+        assert (first.id in query and second.id in query) == (i > 0)
+        assert arrived.id not in query
+        assert first.id not in " ".join(call.args)
+
+
+def test_completed_new_work_does_not_hide_starvation_even_with_heartbeats() -> None:
+    first = task(1, "RUNNING")
+    base = snap(first)
+    newer = [task(i, "SUCCESS", i) for i in range(2, 8)]
+    report = wb.report(snap(replace(first, updated_us=T + 10 * M), *newer, minute=10), base)
+    assert report["exit_code"] == 3
+    assert report["old"]["unfinished"] == 1
+    assert report["new"]["success"] == 6
+    assert "old_batch_not_draining" in report["alerts"]
+    assert not report["stages"][ASR]["stalled"]
+
+
+def test_missing_old_task_cannot_be_replaced_with_success_or_hidden_by_shrinking_queue() -> None:
+    base = snap(task(1), task(2))
+    result = wb.report(
+        snap(task(2, "SUCCESS", updated_us=T + M), task(3, "SUCCESS", 1), minute=2), base
+    )
+    assert result["exit_code"] == 3
+    assert result["old"]["missing"] == 1
+    assert result["stages"][ASR]["old"]["missing"] == 1
+    assert {"cohort_mismatch", "missing_tasks"} <= set(result["alerts"])
+
+
+def test_per_stage_sustained_growth_even_when_global_backlog_decreases() -> None:
+    history = [task(i, stage=SUMMARY) for i in range(1, 9)]
+    base = snap(*history)
+    finished = [replace(t, state="SUCCESS", updated_us=T + i * M) for i, t in enumerate(history, 1)]
+    arrivals = [task(30 + i, "QUEUED" if i % 3 else "SUCCESS", i) for i in range(1, 10)]
+    result = wb.report(snap(*finished, *arrivals, minute=10), base)
+    stage = result["stages"][ASR]
+    assert result["old"]["success"] == 8
+    assert result["new"]["unfinished"] == 6
+    assert (stage["arrivals_per_min"], stage["throughput_per_min"], stage["growth_per_min"]) == (
+        0.9,
+        0.3,
+        0.6,
+    )
+    assert result["alerts"] == ["sustained_backlog_growth"]
+    assert result["exit_code"] == 3
+    assert stage["sustained_growth"]
+    assert not result["stages"][SUMMARY]["sustained_growth"]
+
+
+def test_burst_does_not_imply_sustained_growth_or_completed_new_work() -> None:
+    result = wb.report(snap(task(1, minute=9), task(2, minute=9), minute=10), snap())
+    assert result["exit_code"] == 2
+    assert not result["alerts"]
+    assert result["new"]["unfinished"] == 2
+
+
+@pytest.mark.parametrize(
+    ("change", "alert"),
+    [
+        ({"state": "CANCELLED"}, "cancelled"),
+        ({"state": "FAILED"}, "failed"),
+        ({"state": "PARTIAL_SUCCESS"}, "partial"),
+        ({"state": "WAITING_AUTH"}, "blocked"),
+        ({"state": "WAITING_BUDGET"}, "blocked"),
+        ({"control": "paused"}, "blocked"),
+        ({"control": "pause_requested"}, "blocked"),
+        ({"control": "cancel_requested"}, "blocked"),
+        ({"hold": True}, "reconciliation_required"),
+        ({"state": "RUNNING", "unknown": 1}, "reconciliation_required"),
+        ({"state": "SUCCESS", "submitted": 1}, "reconciliation_required"),
+        ({"state": "SUCCESS", "reserved": 1}, "reconciliation_required"),
+        ({"state": "RUNNING", "lease_error": True}, "lease_errors"),
+    ],
+)
+@pytest.mark.parametrize("is_new", [True, False])
+def test_anomalies_in_either_batch(change: wb.Json, alert: str, is_new: bool) -> None:
+    base = snap() if is_new else snap(task(1))
+    current = task(1, minute=1 if is_new else -1, updated_us=T + M, **change)
+    result = wb.report(snap(current, minute=2), base)
+    assert result["exit_code"] == 3
+    assert alert in result["alerts"]
+    assert result["new" if is_new else "old"][alert] == 1
+
+
+def test_inflight_fees_wait_for_completion_and_settlement() -> None:
+    first = task(1, "RUNNING", submitted=1)
+    base = snap(first)
+    waiting = wb.report(snap(first, minute=1), base)
+    assert waiting["exit_code"] == 2
+    assert waiting["old"]["reservations"]["submitted"] == 1
+    settled = replace(first, submitted=0, state="SUCCESS", updated_us=T + 2 * M)
+    assert wb.report(snap(settled, minute=3), base)["exit_code"] == 0
+    unresolved = replace(snap(settled, minute=3), orphan_fees=1)
+    assert wb.report(unresolved, base)["alerts"] == ["unattributed_reservations"]
+
+
+def test_sql_fee_scope_covers_both_paths_all_attempts_and_prior_terminal_tasks() -> None:
+    # 直接执行生产选取 CTE 的 SQL 子集，兼容 SQLite 的聚合与 schema 名。
+    start = wb.SQL.index("WITH fees")
+    end = wb.SQL.index(", inputs AS")
+    sql = wb.SQL[start:end].replace("finintel.", "").replace("bool_or(", "max(")
+    sql = sql.replace("/* limit */", "100").replace("/* cohort */", "false")
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript("""
+        CREATE TABLE tasks(id int,state text,control_reason text);
+        CREATE TABLE task_attempts(id int,task_id int,state text);
+        CREATE TABLE agent_runs(id int,task_attempt_id int);
+        CREATE TABLE tool_calls(id int,agent_run_id int);
+        CREATE TABLE usage_reservations(state text,agent_run_id int,tool_call_id int);
+        INSERT INTO tasks VALUES (1,'SUCCESS',NULL),(2,'RUNNING',NULL),(3,'FAILED',NULL),
+            (4,'SUCCESS',NULL),(5,'RETRY_WAITING','unknown_external_side_effect');
+        INSERT INTO task_attempts VALUES(11,1,'SUCCEEDED'),(21,2,'LOST'),(22,2,'RUNNING'),
+            (31,3,'FAILED'),(41,4,'SUCCEEDED');
+        INSERT INTO agent_runs SELECT id*10,id FROM task_attempts;
+        INSERT INTO tool_calls VALUES (9,210);
+        INSERT INTO usage_reservations VALUES ('unknown',110,NULL),('submitted',NULL,9),
+            ('reserved',220,NULL),('released',310,NULL),('settled',410,NULL),('unknown',NULL,NULL);
+        """)
+        selected = db.execute(sql + " SELECT id FROM selected ORDER BY id").fetchall()
+        assert selected == [(1,), (2,), (5,)]
+        rows = db.execute(sql + " SELECT * FROM fees ORDER BY task_id").fetchall()
+        assert rows == [(None, 0, 0, 1, 1), (1, 0, 0, 1, 1), (2, 1, 1, 0, 1)]
+
+
+@pytest.mark.parametrize("fault", ["tamper", "symlink", "hardlink", "permissions", "empty", "fifo"])
+def test_invalid_baseline_never_reaches_docker(
+    docker: Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path, fault: str
+) -> None:
+    path = tmp_path / SECRET
+    wb.save(path, snap(task(1)))
+    if fault == "tamper":
+        path.write_bytes(path.read_bytes().replace(b"QUEUED", b"SUCCESS"))
+    elif fault == "symlink":
+        link = tmp_path / "link"
+        link.symlink_to(path)
+        path = link
+    elif fault == "hardlink":
+        (tmp_path / "another").hardlink_to(path)
+    elif fault == "permissions":
+        path.chmod(0o644)
+    elif fault == "fifo":
+        path = tmp_path / "pipe"
+        os.mkfifo(path)
+    else:
+        path.write_bytes(b"")
+    result = run(capsys, "verify", "--baseline", str(path), code=3)
+    assert result["status"] == "indeterminate"
+    docker.assert_not_called()
+
+
+@pytest.mark.parametrize("link", [True, False])
+def test_never_overwrites_existing_baseline(
+    docker: Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path, link: bool
+) -> None:
+    original = tmp_path / SECRET
+    original.write_text(SECRET)
+    output = original
+    if link:
+        output = tmp_path / "new"
+        output.symlink_to(original)
+    docker.side_effect = [raw(snap())]
+    run(capsys, "snapshot", "--output", str(output), code=3)
+    assert original.read_text() == SECRET
+
+
+@pytest.mark.parametrize(
+    "fault", ["timeout", "bad_data", "bad_id", "extra", "repeated", "overflow", "target"]
+)
+def test_indeterminate_no_leak_no_file(
+    docker: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    fault: str,
+) -> None:
+    valid = raw(snap(task(1)))
+    payload: str | Exception = valid
+    if fault == "timeout":
+        payload = subprocess.TimeoutExpired([SECRET], 10, stderr=SECRET)
+    elif fault == "bad_data":
+        payload = SECRET
+    elif fault == "bad_id":
+        payload = valid.replace(task(1).id, "invalid');" + SECRET)
+    elif fault == "extra":
+        payload = valid.replace('"stage":', f'"secret":"{SECRET}","stage":')
+    elif fault == "repeated":
+        d = json.loads(valid)
+        d["tasks"] *= 2
+        d["total"] = 2
+        payload = json.dumps(d)
+    elif fault == "overflow":
+        monkeypatch.setattr(wb, "LIMIT", 0)
+    else:
+        monkeypatch.setattr(gate, "target", Mock(side_effect=["a" * 12, "b" * 12]))
+    docker.side_effect = [payload]
+    path = tmp_path / SECRET
+    result = run(capsys, "snapshot", "--output", str(path), code=3)
+    assert result["status"] == "indeterminate"
+    assert not path.exists()
+
+
+def test_snapshot_from_different_target_cannot_be_used(
+    docker: Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    path = tmp_path / "before"
+    wb.save(path, snap(task(1)))
+    result = run(capsys, "verify", "--baseline", str(path), code=3)
+    assert result["alerts"] == ["target_changed"]
+    docker.assert_not_called()
+
+
+def test_empty_baseline_observes_arrivals_and_time_still_must_move(
+    docker: Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    path = tmp_path / "before"
+    docker.side_effect = [raw(snap()), raw(snap()), raw(snap(task(1, "SUCCESS", 1), minute=2))]
+    run(capsys, "snapshot", "--output", str(path), code=0)
+    report = run(capsys, "verify", "--baseline", str(path), code=3)
+    assert report["alerts"] == ["inconsistent_clock"]
+    done = run(capsys, "verify", "--baseline", str(path), code=0)
+    assert done["new"]["success"] == 1
+    assert "ARRAY[]::uuid[]" in docker.call_args.kwargs["query"]
+
+
+def test_errors_not_reinterpreted_as_progress() -> None:
+    base = snap(task(1))
+    late = wb.report(snap(task(1), task(2, "SUCCESS", minute=-2), minute=2), base)
+    assert "cohort_mismatch" in late["alerts"]
+    silent = wb.report(snap(task(1), total=2, minute=2), base)
+    assert "cohort_mismatch" in silent["alerts"]
+    moved = wb.report(snap(task(1, "SUCCESS", stage=SUMMARY, updated_us=T + M), minute=2), base)
+    assert "identity_mismatch" in moved["alerts"]
+    assert moved["exit_code"] == 3
+
+
+def test_no_longer_open_does_not_double_count_prior_settled_work() -> None:
+    done = task(1, "SUCCESS")
+    base = snap(replace(done, unknown=1))
+    result = wb.report(snap(done, minute=5), base)
+    assert result["exit_code"] == 0
+    assert result["stages"][ASR]["throughput_per_min"] == 0
+
+
+def test_no_heartbeat_or_placeholder_for_unknown_position() -> None:
+    waiting = task(1, "WAITING_DEPENDENCY", stage=SUMMARY, sequence_no=None, start_ms=None)
+    result = wb.report(snap(waiting, minute=11), snap(waiting))
+    assert result["exit_code"] == 3
+    assert "stalled_tasks" in result["alerts"]
+    assert result["old"]["oldest_unfinished"]["sequence_no"] is None
+    assert result["old"]["oldest_unfinished"]["start_ms"] is None
+
+
+def test_bad_arguments_are_json_and_do_not_echo_secrets(
+    docker: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(capsys, "verify", "--bas", SECRET, code=3)
+    docker.assert_not_called()
