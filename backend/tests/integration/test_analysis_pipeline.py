@@ -18,6 +18,7 @@ from fastapi import APIRouter, FastAPI
 from live_fixture import chat_tariff, temporary_summary_prompt, temporary_summary_route
 from pydantic import SecretStr
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
 from finintel.ai.budget import BudgetReservation, BudgetWaiting
@@ -59,6 +60,7 @@ from finintel.timeline.final_coalesce import final_timeline_entries
 from finintel.timeline.final_store import current
 from finintel.timeline.hierarchy import next_node, node_count
 from finintel.timeline.live_window import next_window
+from finintel.timeline.summary_view import LOCAL_ASSEMBLY_NOTE
 from finintel.timeline.transcript_final import freeze_report, windows
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -417,7 +419,22 @@ async def automatic_report(
         app.include_router(router)
         path = f"/contents/{coverage.content_id}/live-summary"
 
-        async def execute(live: bool, partial: bool = False) -> None:
+        async def assert_published(db: AsyncSession, task_id: UUID) -> Task:
+            """成功须有本次任务发布的可读版本，缺口仍来自原冻结材料。"""
+            _, version = await current(db, session, coverage.content_id)
+            assert version
+            publisher = await db.get(Task, task_id)
+            assert publisher
+            assert publisher.state == "SUCCESS"
+            assert publisher.result_manifest["result_version_ids"] == [str(version.id)]
+            assert version.payload["task_id"] == str(task_id)
+            assert version.payload["simulated"] is False
+            assert version.payload["coverage"] == coverage.model_dump(mode="json")
+            assert version.payload["view"]["sections"]
+            assert version.payload["view"]["citations"]
+            return publisher
+
+        async def execute(live: bool) -> None:
             produced.clear()
 
             async def queued() -> set[UUID]:
@@ -600,9 +617,7 @@ async def automatic_report(
                     if cut:
                         assert status == "failed:SUMMARY_TRUNCATED"
                         continue
-                    assert status == (
-                        "completed:PARTIAL_SUCCESS" if partial else "completed:SUCCESS"
-                    ), (
+                    assert status == "completed:SUCCESS", (
                         status,
                         len(calls),
                         (await worker.runtime.get_task(task_id)).task.result_manifest.get(
@@ -691,7 +706,14 @@ async def automatic_report(
                         )
                         with pytest.raises(RerunNotAllowed):
                             await reprocess(worker.runtime, session, request)
-                        await execute(False, True)
+                        assert (await client.get(path)).status_code == 204
+                        await execute(False)
+                        recovered = (await client.get(path)).json()
+                        assert LOCAL_ASSEMBLY_NOTE in recovered["limitations"]
+                        async with database.session() as db:
+                            publisher = await assert_published(db, UUID(recovered["task_id"]))
+                            assert publisher.result_manifest["source_task_id"] == str(held_id)
+                            assert not publisher.result_manifest["run_ids"]
                         assert (
                             await worker.runtime.get_task(held_id)
                         ).task.state == "RETRY_WAITING"
@@ -734,7 +756,9 @@ async def automatic_report(
                                     idempotency_key=str(uuid4()),
                                 )
                             )
-                    await execute(False, i == 2 and coverage.partial)
+                    await execute(False)
+                    if i < 2:
+                        assert (await client.get(path)).status_code == 204
                     if late_layout:
                         async with database.session_factory.begin() as db:
                             layout = await db.get(Task, layout_id)
@@ -744,6 +768,8 @@ async def automatic_report(
                 total_calls = 4 if two_pages else 3
                 assert len(calls) + int(kill_worker) == total_calls
                 view = (await client.get(path)).json()
+                assert view["gaps"] == [item.model_dump(mode="json") for item in coverage.gaps]
+                assert view["partial"] == coverage.partial
                 assert [s["heading"] for s in view["sections"]] == [
                     "结论｜判断",
                     "专题｜条件",
@@ -765,6 +791,10 @@ async def automatic_report(
                         "overview",
                         "detail",
                     ]
+                    assert all(t.state == "SUCCESS" for t in rows)
+                    assert all(not t.result_manifest.get("result_version_ids") for t in rows[:-1])
+                    assert view["task_id"] == str(rows[-1].id)
+                    await assert_published(db, rows[-1].id)
                     ledger = list(
                         await db.scalars(
                             select(UsageLedger)
@@ -950,11 +980,13 @@ async def automatic_report(
                         "brief_anchor_refs": refs,
                         "sections": [{**report["sections"][0], "anchor_refs": refs}],
                     }
-                    await execute(False, recovery.node.root and coverage.partial)
+                    await execute(False)
                 if repeat_cut:
                     cut = False
-                    await execute(False, coverage.partial)
+                    await execute(False)
                     first = (await client.get(path)).json()
+                    async with database.session() as db:
+                        await assert_published(db, UUID(first["task_id"]))
                     assert first["title"] == "整场总结 · 分章汇编"
                     assert first["brief"]["text"] == "本场依次谈到前半段、后半段。"
                     # 仅在临时库模拟上一版的冻结结果，验证幂等升级不重新外呼。
@@ -984,11 +1016,12 @@ async def automatic_report(
                         db.add(previous)
                         await db.flush()
                         doc.current_version_id = old_id = previous.id
-                    await execute(False, coverage.partial)
+                    await execute(False)
                     async with database.session() as db:
                         _, updated = await current(db, session, coverage.content_id)
                         assert updated
                         assert updated.parent_version_id == old_id
+                        await assert_published(db, UUID(updated.payload["task_id"]))
                         # task_id 由读取层绑定本次发布任务，不写入历史报告的 view。
                         assert updated.payload["view"] == {**first, "task_id": None}
                     reprojected = (await client.get(path)).json()
@@ -1062,7 +1095,7 @@ async def automatic_report(
                         reply = {**reply, "sections": [section("要点｜要点说明", "额外提示")]}
                         await execute(False)
                     reply = {**reply, "sections": [section("详述｜谈话｜条件", "条件分析")]}
-                    await execute(False, coverage.partial)
+                    await execute(False)
                     break
                 await execute(False)
                 saved.extend(produced)
@@ -1099,8 +1132,7 @@ async def automatic_report(
                 assert head
                 assert head.agent_run_id
                 assert view["task_id"] == head.payload["task_id"]
-                publisher = await db.get(Task, UUID(view["task_id"]))
-                assert publisher is not None
+                publisher = await assert_published(db, UUID(view["task_id"]))
                 assert publisher.kind == ("live.summary" if recurring else "live.analysis")
                 assert publisher.input_manifest["semantic_inputs"]["code"] == "PT-010"
                 assert await db.scalar(
@@ -1236,11 +1268,10 @@ async def automatic_report(
                     status = await worker.task_worker.execute(
                         task_id=receipt.task_id, dispatch_generation=1, worker_id="manual"
                     )
-                    assert status == (
-                        "completed:PARTIAL_SUCCESS"
-                        if request.stage == "summary" and coverage.partial
-                        else "completed:SUCCESS"
-                    ), (status, len(calls))
+                    assert status == "completed:SUCCESS", (status, len(calls))
+                    if request.stage == "summary":
+                        async with database.session() as db:
+                            await assert_published(db, receipt.task_id)
                     assert len(calls) == old_count + int(request.stage == "summary")
                 async with database.session() as db:
                     _, latest = await current(db, session, coverage.content_id)
