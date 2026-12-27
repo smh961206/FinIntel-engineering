@@ -1,11 +1,13 @@
 """按已登记媒体的区间核对逐字稿、分段来源、引用及任务进度。"""
 
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
 from sqlalchemy import Text, case, cast, func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 from sqlalchemy.orm import aliased
 
 from finintel.db.models import (
@@ -164,9 +166,26 @@ def summary_status(view: LiveAnalysisProgress, state: str, reason: str | None) -
         view.summary_message = "正在生成分章和整场总结…"
 
 
+type SummaryRow = tuple[UUID, str, str | None, str | None]
+
+
+@dataclass(frozen=True, slots=True)
+class SummarySnapshot:
+    """仅从同一详情请求的只读、一致性事务传入，不跨请求保存。"""
+
+    session: UUID
+    content: UUID
+    transaction: AsyncSessionTransaction
+    states: Mapping[UUID, tuple[int, str]]
+
+
 async def _summary_task(
-    db: AsyncSession, content: UUID
-) -> tuple[UUID, str, str | None, str | None] | None:
+    db: AsyncSession,
+    content: UUID,
+    *,
+    session: UUID | None = None,
+    snapshot: SummarySnapshot | None = None,
+) -> SummaryRow | None:
     """只读取整场总结阶段；最终时间轴沿用的 live.summary kind 不属于该状态。"""
     conditions = (
         Task.content_id == content,
@@ -190,15 +209,43 @@ async def _summary_task(
     ).first()
     if active:
         return active[0], active[1], active[2], active[3]
-    # 老版整场任务会并行生成多页，后完成的一页不能替代其余失败或待对账页。
+    if (
+        snapshot is not None
+        and snapshot.session == session
+        and snapshot.content == content
+        and snapshot.transaction is db.get_transaction()
+        and snapshot.transaction.is_active
+    ):
+        # 仍按数据库的创建顺序选择。只复用状态，阶段和报告归属均取本次查询。
+        versions = list(
+            await db.execute(
+                select(Task.id, Task.revision, Task.control_reason, stage)
+                .where(*conditions)
+                .order_by(*order)
+            )
+        )
+        known = snapshot.states
+        if len(versions) == len(known) and all(
+            key in known and known[key][0] == revision for key, revision, _, _ in versions
+        ):
+            return _terminal_summary(
+                (key, known[key][1], reason, step) for key, _, reason, step in versions
+            )
     terminal = (
-        select(Task.id, live_task_state(), Task.control_reason, stage)
+        select(Task.id, live_task_state([content]), Task.control_reason, stage)
         .where(*conditions)
         .order_by(*order)
     )
+    return _terminal_summary(
+        (key, state, reason, step) for key, state, reason, step in await db.execute(terminal)
+    )
+
+
+def _terminal_summary(rows: Iterable[SummaryRow]) -> SummaryRow | None:
+    # 老版整场任务会并行生成多页，后完成的一页不能替代其余失败或待对账页。
     latest = None
     failed = None
-    for key, state, reason, step in await db.execute(terminal):
+    for key, state, reason, step in rows:
         if state == RECONCILING:
             return key, "RETRY_WAITING", "unknown_external_side_effect", step
         if state == RECOVERED:
@@ -366,7 +413,13 @@ async def closeout_wait(
             view.summary_message = "关场文字处理已结束，已有可用逐字稿，等待调度创建整场总结任务。"
 
 
-async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveAnalysisProgress:
+async def read_progress(
+    db: AsyncSession,
+    session: UUID,
+    content: UUID,
+    *,
+    snapshot: SummarySnapshot | None = None,
+) -> LiveAnalysisProgress:
     timeline = select(Document.current_version_id).where(
         Document.content_id == content, Document.kind == "timeline", Document.state == "active"
     )
@@ -507,7 +560,7 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         timeline_gaps=timeline_gaps,
         timeline_gap_count=timeline_gap_count,
     )
-    latest = await _summary_task(db, content)
+    latest = await _summary_task(db, content, session=session, snapshot=snapshot)
     if latest:
         report = (
             await _current_summary(db, session, content, latest[0])

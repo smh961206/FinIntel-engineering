@@ -55,7 +55,7 @@ from finintel.recording.retirement import recording_files_retired
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import STAGE_ORDER, STAGE_SOURCE_KINDS, task_stage_expr
-from finintel.timeline.progress import LiveAnalysisProgress, read_progress
+from finintel.timeline.progress import LiveAnalysisProgress, SummarySnapshot, read_progress
 from finintel.transcription.failed_asr import (
     FAILED_ASR_DELETE_BLOCKER,
     failed_asr_abandonable_for_delete,
@@ -1043,6 +1043,8 @@ def build_live_router(
     @router.get("/live-sessions/{session_id}", operation_id="getLive")
     async def get_live(session_id: UUID) -> SessionDetail:
         async with database.session() as db:
+            await page_snapshot(db)
+            transaction = db.get_transaction()
             rows = list((await db.execute(detail_query(session_id))).mappings())
             if not rows:
                 raise HTTPException(404, "未找到直播会话")
@@ -1068,7 +1070,22 @@ def build_live_router(
             ):
                 # 仅扣除已与登记视频求交的双轨 PTS 空洞。停录间隔本就不在已录时长中。
                 quality.video_without_gaps_ms = view.recorded_ms - quality.verified_gap_ms
-            health, tasks = await stage_overview(db, view.content_id)
+            needs_progress = view.ended_at is not None and view.session_state in (
+                "FINALIZING",
+                "CLOSED",
+            )
+            states: dict[UUID, tuple[int, str]] = {}
+            health, tasks = await stage_overview(
+                db, view.content_id, summary_states=states if needs_progress else None
+            )
+            progress = None
+            if needs_progress:
+                snapshot = (
+                    SummarySnapshot(session_id, view.content_id, transaction, states)
+                    if transaction is not None
+                    else None
+                )
+                progress = await read_progress(db, session_id, view.content_id, snapshot=snapshot)
             view.ai_state = document_state([state for _, state, _ in tasks])
             return SessionDetail(
                 **view.model_dump(),
@@ -1077,9 +1094,7 @@ def build_live_router(
                 delete_blocker=blocker,
                 failed_asr_abandon_count=abandon_count,
                 recording_quality=quality,
-                analysis_progress=await read_progress(db, session_id, view.content_id)
-                if view.ended_at and view.session_state in ("FINALIZING", "CLOSED")
-                else None,
+                analysis_progress=progress,
             )
 
     mount_documents(router, database)
