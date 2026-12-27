@@ -67,6 +67,16 @@ def test_pcm_around_minus_60_dbfs_is_only_a_recovery_signal(level: int, recover:
     assert not verified_empty_asr(response.audio_quality, "VALIDATED")
 
 
+def test_zero_gain_can_repeat_identical_pcm_under_adr_246() -> None:
+    # 留存现行规则的风险样本。只在内存中对比输入，不发起第二次识别。
+    initial = _empty(4096)
+    original = _wav(4096)
+    enhanced, quality = enhance_pcm16(original)
+    assert persistence._needs_empty_recovery(initial)
+    assert quality.gain_db == 0
+    assert enhanced == original
+
+
 def test_progress_separates_adjacent_empty_results_text_and_missing_proof(
     recovered_empty: ASRResponse,
 ) -> None:
