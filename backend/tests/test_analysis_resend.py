@@ -255,3 +255,66 @@ def test_approved_timeline_attempt_can_finish_while_stale_retries_are_rejected(
         "submitted",
         "confirmed",
     ]
+
+
+def test_timeline_usage_requires_both_typed_supplier_flags() -> None:
+    from finintel.db.models import Task
+    from finintel.timeline.analysis import _may_send_analysis
+
+    db = AsyncMock(spec=AsyncSession)
+    db.execute.return_value = []
+    task = Task(id=uuid4(), result_manifest={})
+    assert asyncio.run(_may_send_analysis(db, task, 1, "PT-003"))
+    query = db.execute.await_args.args[0].compile(dialect=PG())
+    # JSONB 包含判断只接受真布尔，避免字符串 "true" 或缺失 simulated 也算真实。
+    assert "finintel.usage_ledger.usage @>" in str(query)
+    assert {"real_supplier_spend": True, "simulated": False} in query.params.values()
+
+
+@pytest.mark.parametrize(
+    "evidence", [None, "", "   ", "\t\n", "　", 123, ["fixture"], "按预留上限核对"]
+)
+def test_approval_needs_nonblank_operator_evidence(evidence: object) -> None:
+    import json
+
+    from sqlalchemy import create_engine
+
+    from finintel.db.models import Task
+    from finintel.timeline.analysis import _may_send_analysis
+
+    ledger = uuid4()
+    task = Task(id=uuid4(), result_manifest={"resend_ledger_id": str(ledger)})
+    db = AsyncMock(spec=AsyncSession)
+    db.execute.return_value = [("settled", ledger, "reconciled", True, 1, "PT-003")]
+    engine = create_engine("sqlite://")
+    with engine.connect() as conn:
+        # 仅代替 PG 的 JSON 类型检查，批准的 WHERE 表达式仍由生产查询构造和执行。
+        conn.connection.create_function(
+            "jsonb_typeof",
+            1,
+            lambda raw: "string" if isinstance(json.loads(raw or "null"), str) else "other",
+        )
+        q = conn.exec_driver_sql
+        q("ATTACH DATABASE ':memory:' AS finintel")
+        q(
+            "CREATE TABLE finintel.audit_log (id TEXT, object_id TEXT, "
+            "actor TEXT, operation TEXT, changes TEXT)"
+        )
+        changes: dict[str, object] = {"ledger_id": str(ledger)}
+        if evidence is not None:
+            changes["evidence"] = evidence
+        q(
+            "INSERT INTO finintel.audit_log VALUES ('a',?,'operator','live.retry_approved',?)",
+            (task.id.hex, json.dumps(changes)),
+        )
+        valid = json.dumps({"ledger_id": str(ledger), "evidence": "已有对账"})
+        q(
+            "INSERT INTO finintel.audit_log VALUES "
+            "('b',?,'operator','live.unknown_reconciled',?), "
+            "('c',?,'operator','live.retry_approved',?)",
+            (task.id.hex, valid, uuid4().hex, valid),
+        )
+        db.scalar.side_effect = conn.scalar
+        approved = asyncio.run(_may_send_analysis(db, task, 2, "PT-003"))
+        assert approved is (isinstance(evidence, str) and bool(evidence.strip()))
+    engine.dispose()

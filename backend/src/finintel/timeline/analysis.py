@@ -223,7 +223,7 @@ async def _may_send_analysis(db: AsyncSession, task: Task, attempt_no: int, code
                 UsageReservation.state,
                 UsageLedger.id,
                 UsageLedger.quality,
-                UsageLedger.usage["real_supplier_spend"].as_boolean(),
+                UsageLedger.usage.contains({"real_supplier_spend": True, "simulated": False}),
                 TaskAttempt.attempt_no,
                 AgentRun.agent_kind,
             )
@@ -259,8 +259,10 @@ async def _may_send_analysis(db: AsyncSession, task: Task, attempt_no: int, code
         AuditLog.operation == "live.retry_approved",
         AuditLog.object_id == task.id,
         AuditLog.changes["ledger_id"].astext == str(ledger),
+        func.jsonb_typeof(AuditLog.changes["evidence"]) == "string",
+        AuditLog.changes["evidence"].astext.regexp_match(r"\S"),
     )
-    return bool(await db.scalar(select(approval.exists())))
+    return await db.scalar(select(approval.exists())) is True
 
 
 class AnalysisHandler:
