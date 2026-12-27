@@ -1,7 +1,15 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
@@ -10,6 +18,8 @@ import { formatBeijingTime } from "../lib/utils";
 import { sessionFixture, snapshotFixture, taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
 import { BrowserEventSource } from "../test/setup";
+import { NotificationReadActions } from "./NotificationReadActions";
+import { useNotificationSelection } from "./useNotificationSelection";
 
 const id = "10000000-0000-4000-8000-000000000001";
 const item: Notice = {
@@ -859,4 +869,61 @@ it.each([
     expect(dialog).toHaveTextContent("平台状态 直播中");
     expect(dialog).not.toHaveTextContent("停录原因");
   }
+});
+
+it("批量已读只保留仍可见且版本未变的未读项，切页切范围不恢复旧选择", () => {
+  const second = { ...item, id: taskFixture.id };
+  const read = { ...item, id: "older", read_at: item.last_seen_at };
+  const rows = [item, second, read];
+  const { result, rerender } = renderHook(
+    ({ scope, visible }) => useNotificationSelection(scope, visible),
+    { initialProps: { scope: "active:0", visible: rows } },
+  );
+  act(() => result.current.selectPage());
+  expect(result.current.selected).toEqual([item, second]);
+  rerender({ scope: "active:0", visible: [{ ...item, revision: 2 }, second] });
+  expect(result.current.selected).toEqual([second]);
+  rerender({ scope: "active:0", visible: [item] });
+  rerender({ scope: "active:0", visible: rows });
+  expect(result.current.selected).toEqual([]);
+  for (const scope of ["active:1", "all:0"]) {
+    act(() => result.current.toggle(item));
+    expect(result.current.selected).toEqual([item]);
+    rerender({ scope, visible: rows });
+    expect(result.current.selected).toEqual([]);
+    rerender({ scope: "active:0", visible: rows });
+    expect(result.current.selected).toEqual([]);
+  }
+});
+
+it("全部已读明确当前筛选和跨页范围，键盘取消恢复焦点，确认前失去权限不能提交", async () => {
+  const user = userEvent.setup();
+  const readAll = vi.fn();
+  const props = {
+    scopeLabel: "已解除",
+    selected: 0,
+    available: 0,
+    selectPage: vi.fn(),
+    clear: vi.fn(),
+    readSelected: vi.fn(),
+    readAll,
+  };
+  const { rerender } = render(<NotificationReadActions {...props} disabled={false} />);
+  expect(screen.getByRole("button", { name: "批量已读" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "全选本页未读" })).toBeDisabled();
+  const trigger = screen.getByRole("button", { name: "全部已读" });
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const name = "确认全部已读";
+  const dialog = await screen.findByRole("dialog", { name });
+  expect(dialog).toHaveAccessibleDescription(/「已解除」.*所有页面.*尚未加载/);
+  expect(dialog).toHaveTextContent("标为已读不会解除异常");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+  await user.keyboard("{Enter}");
+  rerender(<NotificationReadActions {...props} disabled />);
+  const confirm = within(await screen.findByRole("dialog", { name })).getByRole("button", { name });
+  expect(confirm).toBeDisabled();
+  await user.click(confirm);
+  expect(readAll).not.toHaveBeenCalled();
 });
