@@ -24,7 +24,13 @@ from .coverage import Coverage, Line
 from .final_store import current, publish_report
 from .hierarchy import SummaryNode
 from .summary_plan import SUMMARY_WORKFLOW
-from .summary_view import LOCAL_ASSEMBLY_NOTE, LOCAL_CHAPTER_NOTE, partial_summary
+from .summary_view import (
+    _INDEX_NAME,
+    _NUMBER,
+    LOCAL_ASSEMBLY_NOTE,
+    LOCAL_CHAPTER_NOTE,
+    partial_summary,
+)
 from .transcript_final import (
     FrozenInput,
     assemble_report,
@@ -216,30 +222,58 @@ def chapter_page(coverage: Coverage, lines: tuple[Line, ...]) -> SummaryNode:
     return SummaryNode(lines, payload, False)
 
 
+def _excerpt_end(text: str, start: int, limit: int) -> int:
+    """沿用阅读端的数字和指数识别，避免截出原文中不存在的半个数值。"""
+    end = min(start + limit, len(text))
+    if end == len(text):
+        return end
+    for pattern in (_NUMBER, _INDEX_NAME):
+        for token in pattern.finditer(text, start):
+            if token.start() >= end:
+                break
+            if token.end() > end:
+                # 极端单个数值本身超限时仍须推进，保留阅读端的未匹配保护。
+                if token.start() > start:
+                    end = token.start()
+                break
+    return end
+
+
 def chapter_excerpt(lines: tuple[Line, ...]) -> Output:
-    """按 report v1 的条数、正文长度限制原样分组；摘要只引用实际摘录的首句。"""
+    """按 report v1 的引用数和正文长度分组，摘要只引用首条原文。"""
+    if not lines or any(not line.text.strip() for line in lines):
+        raise ValueError("分章摘录缺少采用稿正文")
+    text_limit = 20_000
     sections: list[Output] = []
     for line in lines:
+        ref = str(line.anchor_id)
         if (
-            not sections
-            or len(sections[-1]["anchor_refs"]) >= 50
-            or len(sections[-1]["text"]) + 1 + len(line.text) > 20000
+            sections
+            and len(sections[-1]["anchor_refs"]) < 50
+            and len(sections[-1]["text"]) + 1 + len(line.text) <= text_limit
         ):
+            sections[-1]["text"] += "\n" + line.text
+            sections[-1]["anchor_refs"].append(ref)
+            continue
+        # 单条采用稿也可能超出小节长度。只切摘录正文，每段仍回查同一原始锚点。
+        start = 0
+        while start < len(line.text):
+            end = _excerpt_end(line.text, start, text_limit)
             sections.append(
                 {
                     "heading": "逐字稿原文",
-                    "text": "",
+                    "text": line.text[start:end],
                     "kind": "creator_statement",
-                    "anchor_refs": [],
+                    "anchor_refs": [ref],
                     "evidence_refs": [],
                 }
             )
-        section = sections[-1]
-        section["text"] += ("\n" if section["text"] else "") + line.text
-        section["anchor_refs"].append(str(line.anchor_id))
+            start = end
+    first = lines[0].text
+    brief = first[: _excerpt_end(first, 0, 75)]
     return {
         "title": "逐字稿摘录",
-        "brief": "原文摘录：" + lines[0].text[:75],
+        "brief": "原文摘录：" + brief,
         "brief_anchor_refs": [str(lines[0].anchor_id)],
         "brief_evidence_refs": [],
         "sections": sections,

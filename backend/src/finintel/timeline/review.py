@@ -249,7 +249,8 @@ async def analysis_request(
     if code == "PT-010":
         envelope = analysis_envelope(snap, coverage, lines, payload)
         if compact_summary_refs(payload):
-            envelope = compact_envelope(envelope)
+            # ADR-311 前后均有 all-v1。按登记的整页或逐条导航还原短引用，再核对输入摘要。
+            envelope = compact_envelope(envelope, replay=True)
         versions = tuple(
             sorted(
                 {

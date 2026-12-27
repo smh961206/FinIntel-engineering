@@ -149,11 +149,11 @@ def assembly_fallback(job: TaskDraft) -> TaskDraft:
     )
 
 
-def compact_envelope(envelope: PromptEnvelope) -> PromptEnvelope:
+def compact_envelope(envelope: PromptEnvelope, *, replay: bool = False) -> PromptEnvelope:
     """只在单次请求使用短引用，登记原始定位供审计。"""
     refs = {a.ref: f"s{i}" for i, a in enumerate(envelope.anchors, 1)}
     payload = envelope.payload
-    if full_chapter_page(payload):
+    if full_chapter_page(payload) and not replay:
         # 每条冻结原文单列引用目标，避免按整页导航只选一个引用。
         # 不改变原始分页、检查点以及归并和综合阶段的主题结构。
         timeline = [
