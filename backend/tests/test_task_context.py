@@ -290,7 +290,7 @@ def test_local_recovery_is_distinguished_from_paid_generation() -> None:
         "external_side_effects": False,
         "semantic_inputs": {"summary_stage": "chapters", "recovered_from_task_id": str(uuid4())},
     }
-    assert task_scope(task) == "分章整理 · 本地补全 · 已完成 0 页 · 已归并 0 次"
+    assert task_scope(task) == "分章整理 · 已处理 0 页"
     task.state = "PARTIAL_SUCCESS"
     steps = {
         "chapter_page:0": {"run_id": str(uuid4())},
@@ -298,7 +298,8 @@ def test_local_recovery_is_distinguished_from_paid_generation() -> None:
         "chapter_merge:1:1": {"local": True},
     }
     task.result_manifest = {"workflows": {"summary-v1": {"steps": steps}}}
-    assert task_scope(task) == "分章整理 · 共 2 页 · 第 2 页使用本地摘录"
+    # 只有本地标记与运行编号，未保存可归属本次输入的正文或引用。
+    assert task_scope(task) == "分章整理 · 已处理 0 页"
     task.input_manifest["semantic_inputs"]["summary_stage"] = "overview"
     assert task_scope(task) == "已核验分章 · 本地汇编与发布"
 
