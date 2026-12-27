@@ -16,9 +16,10 @@ from sqlalchemy.engine import Dialect
 from finintel.db.models import Task
 from finintel.runtime.api import build_task_router, install_runtime_exception_handlers
 from finintel.runtime.models import TaskSummary
-from finintel.runtime.service import TaskRuntime, _encode_cursor
+from finintel.runtime.service import TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_filters import TaskFilters, focus_clauses
+from finintel.runtime.task_paging import encode_cursor
 
 PG: type[Dialect] = postgresql.dialect
 SUMMARY = TaskSummary(active=9, waiting=4, attention=2, partial=1, completed_today=3)
@@ -58,6 +59,7 @@ def test_focused_http_contract_guards_dates_and_duplicate_scope() -> None:
                 "/tasks",
                 params={
                     "include_summary": True,
+                    "sort": "duration",
                     "focus": "attention",
                     "platform": "douyin",
                     "account_id": str(account),
@@ -72,9 +74,11 @@ def test_focused_http_contract_guards_dates_and_duplicate_scope() -> None:
             assert page.status_code == 200
             assert page.json()["summary"] == SUMMARY.model_dump()
             assert page.json()["total_count"] == 2
+            assert page.json()["sort"] == "duration"
             assert query.await_args is not None
             assert query.await_args.args[0] == TaskFilters(
                 include_summary=True,
+                sort="duration",
                 focus="attention",
                 platform="douyin",
                 account_id=account,
@@ -93,6 +97,8 @@ def test_focused_http_contract_guards_dates_and_duplicate_scope() -> None:
                 "created_from=2026-01-01T00:00:00Z&created_before=2026-01-01T00:00:00Z",
                 "created_from=2026-01-02T00:00:00Z&created_before=2026-01-01T00:00:00Z",
                 "platform=other",
+                "sort=amount",
+                "sort=cost&sort=state",
                 "focus=error",
                 "billing_state=paid",
                 "model_id=%20",
@@ -180,7 +186,7 @@ def test_task_list_aggregates_before_cursor_and_uses_one_read_only_snapshot(
         created_from=start,
         created_before=start + timedelta(days=1),
     )
-    cursor = _encode_cursor(start + timedelta(hours=2), UUID(int=900))
+    cursor = encode_cursor("created", start + timedelta(hours=2), UUID(int=900), None)
     with patch("finintel.runtime.service.UnitOfWork") as unit:
         uow = unit.return_value.__aenter__.return_value
         uow.session.connection = AsyncMock()

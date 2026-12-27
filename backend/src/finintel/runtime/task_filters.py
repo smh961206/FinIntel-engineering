@@ -28,7 +28,7 @@ from finintel.live_health import (
 )
 from finintel.runtime.errors import InvalidTaskInput
 from finintel.runtime.ledger_usage import registered_bill_targets
-from finintel.runtime.models import TaskSummary
+from finintel.runtime.models import TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 from finintel.task_stages import task_stage_clause, task_stages_clause
 
@@ -55,6 +55,7 @@ class TaskFilters:
     prompt_version_id: UUID | None = None
     glossary_version_id: UUID | None = None
     billing_state: BillingState | None = None
+    sort: TaskSort | None = None
     focus: TaskFocus | None = None
     include_summary: bool = False
 

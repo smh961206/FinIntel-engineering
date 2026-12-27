@@ -7,7 +7,6 @@ the latest immutable dispatch generation and monotonic fence.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import random
@@ -78,6 +77,7 @@ from finintel.runtime.states import (
 )
 from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
 from finintel.runtime.task_filters import TaskFilters, scope_counts
+from finintel.runtime.task_paging import latest_attempt_times, task_page
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import (
     task_stage,
@@ -298,6 +298,7 @@ class TaskView:
     attempt_no: int
     delete_blocker: str | None = None
     context: TaskContext | None = None
+    duration_ms: int | None = None
 
     def dto(self) -> TaskDTO:
         manifest = dict(self.task.result_manifest)
@@ -326,6 +327,7 @@ class TaskView:
             reason=task_display_reason(self.task),
             progress=(None if self.task.progress is None else float(self.task.progress)),
             attempt_no=self.attempt_no,
+            duration_ms=self.duration_ms,
             available_at=self.task.available_at,
             updated_at=self.task.updated_at,
             revision=self.task.revision,
@@ -604,35 +606,19 @@ class TaskRuntime:
             if (search := task_search_filter(filters.q)) is not None:
                 query = query.where(search)
             query, total, summary = await scope_counts(uow.session, query, filters)
-            if cursor is not None:
-                created_at, task_id = _decode_cursor(cursor)
-                query = query.where(
-                    or_(
-                        Task.created_at < created_at,
-                        and_(Task.created_at == created_at, Task.id < task_id),
-                    )
-                )
-            rows = list(
-                (
-                    await uow.session.execute(
-                        query.order_by(Task.created_at.desc(), Task.id.desc()).limit(limit + 1)
-                    )
-                )
-                .scalars()
-                .all()
+            rows, next_cursor = await task_page(
+                uow.session, query, filters.sort or "created", cursor, limit
             )
-            next_cursor = None
-            if len(rows) > limit:
-                rows = rows[:limit]
-                last = rows[-1]
-                next_cursor = _encode_cursor(last.created_at, last.id)
-            attempts = await self._attempt_numbers(uow.session, [row.id for row in rows])
+            attempts = await latest_attempt_times(uow.session, [row.id for row in rows])
             contexts = await read_task_contexts(uow.session, rows)
             await uow.commit()
             return (
                 [
                     TaskView(
-                        task=row, attempt_no=attempts.get(row.id, 0), context=contexts.get(row.id)
+                        task=row,
+                        attempt_no=attempts[row.id][0] if row.id in attempts else 0,
+                        duration_ms=attempts[row.id][1] if row.id in attempts else None,
+                        context=contexts.get(row.id),
                     )
                     for row in rows
                 ],
@@ -2306,22 +2292,6 @@ class TaskRuntime:
         )
         return int(value or 0)
 
-    @staticmethod
-    async def _attempt_numbers(
-        session: AsyncSession,
-        task_ids: list[uuid.UUID],
-    ) -> dict[uuid.UUID, int]:
-        if not task_ids:
-            return {}
-        rows = (
-            await session.execute(
-                select(TaskAttempt.task_id, func.max(TaskAttempt.attempt_no))
-                .where(TaskAttempt.task_id.in_(task_ids))
-                .group_by(TaskAttempt.task_id)
-            )
-        ).all()
-        return {task_id: int(attempt_no) for task_id, attempt_no in rows}
-
     async def _get_task_by_idempotency_key(self, key: str) -> Task | None:
         async with UnitOfWork(self.database.session_factory) as uow:
             task = await uow.session.scalar(select(Task).where(Task.idempotency_key == key))
@@ -2350,24 +2320,6 @@ class TaskRuntime:
             )
             await uow.commit()
             return task
-
-
-def _encode_cursor(created_at: datetime, task_id: uuid.UUID) -> str:
-    raw = json.dumps(
-        [created_at.astimezone(UTC).isoformat(), str(task_id)],
-        separators=(",", ":"),
-    ).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-
-def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
-    try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        raw = base64.urlsafe_b64decode(padded)
-        timestamp, task_id = json.loads(raw)
-        return datetime.fromisoformat(timestamp).astimezone(UTC), uuid.UUID(task_id)
-    except (ValueError, TypeError, json.JSONDecodeError) as error:
-        raise InvalidTaskInput("invalid task cursor") from error
 
 
 __all__ = [

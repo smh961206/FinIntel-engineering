@@ -36,6 +36,7 @@ from finintel.runtime.models import (
     TaskDTO,
     TaskOutcomeDTO,
     TaskPage,
+    TaskSort,
 )
 from finintel.runtime.service import TaskRuntime
 from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
@@ -223,6 +224,7 @@ def build_task_router(
         prompt_version_id: uuid.UUID | None = None,
         glossary_version_id: uuid.UUID | None = None,
         billing_state: BillingState | None = None,
+        sort: TaskSort | None = None,
         focus: TaskFocus | None = None,
         include_summary: bool = False,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
@@ -247,6 +249,7 @@ def build_task_router(
             prompt_version_id=prompt_version_id,
             glossary_version_id=glossary_version_id,
             billing_state=billing_state,
+            sort=sort,
             focus=focus,
             include_summary=include_summary,
         )
@@ -257,6 +260,7 @@ def build_task_router(
             items=[row.dto() for row in rows],
             next_cursor=next_cursor,
             total_count=total,
+            sort=sort,
             summary=summary,
         )
 

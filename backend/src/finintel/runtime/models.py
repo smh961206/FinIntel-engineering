@@ -305,6 +305,7 @@ class TaskDTO(BaseModel):
     reason: str | None
     progress: float | None = Field(default=None, ge=0, le=1)
     attempt_no: int = Field(ge=0)
+    duration_ms: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
     available_at: AwareDatetime
     updated_at: AwareDatetime
     revision: int = Field(ge=0)
@@ -356,7 +357,11 @@ class TaskSummary(BaseModel):
     completed_today: int = Field(ge=0)
 
 
+type TaskSort = Literal["created", "updated", "state", "duration", "cost"]
+
+
 class TaskPage(BaseModel):
+    sort: TaskSort | None = Field(default=None, exclude_if=lambda value: value is None)
     total_count: int = Field(ge=0)
     summary: TaskSummary | None = Field(default=None, exclude_if=lambda value: value is None)
     model_config = ConfigDict(extra="forbid")

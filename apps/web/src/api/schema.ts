@@ -3634,6 +3634,8 @@ export interface components {
             reason: string | null;
             progress: number | null;
             attempt_no: number;
+            /** @description 列表中最近一次执行的实际耗时，按毫秒向下取整。未执行、尚未结束或时间不完整时为空或省略。 */
+            duration_ms?: number | null;
             /** Format: date-time */
             available_at: string;
             /** Format: date-time */
@@ -4386,6 +4388,11 @@ export interface components {
             items: components["schemas"]["Report"][];
             next_cursor: string | null;
         };
+        /**
+         * @description 创建时间、更新时间、状态、最近一次执行耗时、已入账人民币费用。除状态外从大到小。 状态依次为 FAILED、WAITING_AUTH、WAITING_BUDGET、RETRY_WAITING、RUNNING、QUEUED、 PENDING、WAITING_DEPENDENCY、PARTIAL_SUCCESS、SUCCESS、CANCELLED。 无耗时或费用不可比（无入账、非人民币、待结算或待对账）时置后。真实零保留。 同值按创建时间、任务编号倒序。跨请求发生状态变更或对账后应刷新列表。
+         * @enum {string}
+         */
+        TaskSort: "created" | "updated" | "state" | "duration" | "cost";
         /** @description 按可见任务计数，各项可交叉。与列表共用同一请求快照，忽略 focus、游标及页大小，保留其他筛选。 */
         TaskSummary: {
             /** @description 进行中，全部非终态任务。 */
@@ -4400,6 +4407,8 @@ export interface components {
             completed_today: number;
         };
         TaskPage: {
+            /** @description 显式请求排序时回显实际生效的排序方式。 */
+            sort?: components["schemas"]["TaskSort"];
             summary?: components["schemas"]["TaskSummary"];
             items: components["schemas"]["Task"][];
             /** @description 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。 */
@@ -7855,6 +7864,8 @@ export interface operations {
                 billing_state?: "reserved" | "submitted" | "unknown" | "settled" | "released";
                 /** @description 以摘要中的同一口径进一步筛选列表及 total_count，不缩小摘要自身的范围。 */
                 focus?: "active" | "waiting" | "attention" | "partial" | "completed_today";
+                /** @description 仅平铺视图需要切换。缺省按创建时间倒序，切换排序须重新从首页读取。 */
+                sort?: components["schemas"]["TaskSort"];
                 /** @description 计算并返回筛选范围内的跨页摘要。未开启时省略 summary。 */
                 include_summary?: boolean;
                 /** @description 为 true 时仅返回同一处理范围内尚未被后续成功或部分完成覆盖的失败任务。 */

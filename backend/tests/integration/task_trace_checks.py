@@ -214,7 +214,7 @@ async def _check_filters(
     start = datetime(2037, 2, 1, 16, tzinfo=UTC)
     end = start + timedelta(days=1)
     kind = f"fixture.filters.{uuid4().hex}"
-    wanted: set[str] = set()
+    wanted: dict[str, UUID] = {}
     async with database.session_factory.begin() as db:
         live, account = (
             await db.execute(
@@ -243,12 +243,32 @@ async def _check_filters(
                     idempotency_key=str(key),
                     control_reason=reason,
                     created_at=end if reason == "excluded_end" else start,
+                    updated_at=start + timedelta(seconds=len(wanted)),
                 )
             )
             if reason == "hidden":
                 db.add(Setting(key=f"history.deleted.task.{key}", value={}))
             if attention:
-                wanted.add(str(key))
+                wanted[state] = key
+        await db.flush()
+        # 旧尝试更长，最近一次仅 1.5 毫秒。真实零时长和没有执行时间必须分开。
+        for state, number, micros in (
+            ("FAILED", 1, 10_000_000),
+            ("FAILED", 2, 1500),
+            ("WAITING_AUTH", 1, 2000),
+            ("WAITING_BUDGET", 1, 0),
+        ):
+            db.add(
+                TaskAttempt(
+                    task_id=wanted[state],
+                    attempt_no=number,
+                    fence=number,
+                    dispatch_generation=0,
+                    state="FAILED",
+                    started_at=start,
+                    ended_at=start + timedelta(microseconds=micros),
+                )
+            )
 
     # 同一真实调用多笔账单及对账调整，仅记一个任务。快照中的自由文本不作为登记模型。
     linked = {
@@ -306,7 +326,43 @@ async def _check_filters(
             break
         params = scope | {"cursor": page["next_cursor"]}
     assert not page["next_cursor"]
-    assert set(found) == wanted
+    assert found == sorted(map(str, wanted.values()), reverse=True)
+    for sort, order in (
+        ("updated", ("FAILED", "WAITING_BUDGET", "WAITING_AUTH", "RETRY_WAITING")),
+        ("state", ("FAILED", "WAITING_AUTH", "WAITING_BUDGET", "RETRY_WAITING")),
+        ("duration", ("WAITING_AUTH", "FAILED", "WAITING_BUDGET", "RETRY_WAITING")),
+    ):
+        params = scope | {"sort": sort}
+        elapsed = []
+        for state in order:
+            page = (await client.get("/tasks", params=params)).json()
+            assert page["sort"] == sort
+            assert page["total_count"] == page["summary"]["attention"] == 4
+            (row,) = page["items"]
+            assert row["id"] == str(wanted[state])
+            elapsed.append(row.get("duration_ms"))
+            params = params | {"cursor": page["next_cursor"]}
+        assert not page["next_cursor"]
+        if sort == "duration":
+            assert elapsed == [2, 1, 0, None]
+
+    # 本场只有一个校对任务有真实入账；模拟任务无可比金额。跨页不能因流水多次入账重计。
+    cost_scope = {
+        "live_session_id": str(live),
+        "kind": "live_segment.correct",
+        "sort": "cost",
+        "limit": "1",
+    }
+    paid = (await client.get("/tasks", params=cost_scope)).json()
+    assert paid["total_count"] == 2
+    assert paid["items"][0]["id"] == str(task_id)
+    assert paid["next_cursor"]
+    missing = (
+        await client.get("/tasks", params=cost_scope | {"cursor": paid["next_cursor"]})
+    ).json()
+    assert missing["items"][0]["id"] != str(task_id)
+    assert not missing["items"][0]["context"]["bills"]
+    assert not missing["next_cursor"]
     page = (
         await client.get("/tasks", params=scope | {"states": "WAITING_AUTH", "focus": "partial"})
     ).json()

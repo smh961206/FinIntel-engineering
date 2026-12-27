@@ -904,7 +904,7 @@ async def read_registered_results(
     return results
 
 
-def task_charge_entries(ids: list[UUID]) -> Subquery:
+def task_charge_entries(ids: list[UUID] | Select[UUID]) -> Subquery:
     """每笔真实入账一行，未决请求保留空金额。汇总和明细共用过滤条件。"""
     from finintel.ai.service_policy import registered_provider_join
 

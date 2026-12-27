@@ -3949,6 +3949,12 @@ paths:
         schema:
           type: string
           enum: [active, waiting, attention, partial, completed_today]
+      - name: sort
+        in: query
+        required: false
+        description: 仅平铺视图需要切换。缺省按创建时间倒序，切换排序须重新从首页读取。
+        schema:
+          $ref: '#/components/schemas/TaskSort'
       - name: include_summary
         in: query
         required: false
@@ -10542,6 +10548,10 @@ components:
         attempt_no:
           type: integer
           minimum: 0
+        duration_ms:
+          type: [integer, 'null']
+          minimum: 0
+          description: 列表中最近一次执行的实际耗时，按毫秒向下取整。未执行、尚未结束或时间不完整时为空或省略。
         available_at:
           type: string
           format: date-time
@@ -12111,6 +12121,15 @@ components:
       required:
       - items
       - next_cursor
+    TaskSort:
+      type: string
+      enum: [created, updated, state, duration, cost]
+      description: >-
+        创建时间、更新时间、状态、最近一次执行耗时、已入账人民币费用。除状态外从大到小。
+        状态依次为 FAILED、WAITING_AUTH、WAITING_BUDGET、RETRY_WAITING、RUNNING、QUEUED、
+        PENDING、WAITING_DEPENDENCY、PARTIAL_SUCCESS、SUCCESS、CANCELLED。
+        无耗时或费用不可比（无入账、非人民币、待结算或待对账）时置后。真实零保留。
+        同值按创建时间、任务编号倒序。跨请求发生状态变更或对账后应刷新列表。
     TaskSummary:
       type: object
       additionalProperties: false
@@ -12141,6 +12160,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        sort:
+          description: 显式请求排序时回显实际生效的排序方式。
+          $ref: '#/components/schemas/TaskSort'
         summary:
           $ref: '#/components/schemas/TaskSummary'
         items:
