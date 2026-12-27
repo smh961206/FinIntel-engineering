@@ -1,4 +1,12 @@
-import { useCallback, useEffectEvent, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useMemo,
+  useLayoutEffect,
+  useEffectEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   CircleAlert,
   ChevronsDown,
@@ -21,6 +29,8 @@ import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { usePlayerWorkspace } from "./workspacePlayback";
+import { confirmedGap, isDiscontinuity } from "./confirmedGap";
+import { GapMode, type GapTransition } from "./GapMode";
 import { MediaVideo } from "./MediaVideo";
 import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { playbackArrowTarget, playbackKeyBlocked } from "./playbackKeys";
@@ -238,6 +248,9 @@ export function Playback({
   const mediaDuration = useRef(0);
   const [clipRetries, setClipRetries] = useState(0);
   const [archiveFallback, setArchiveFallback] = useState<string | null>(null);
+  const [automatic, setAutomatic] = useState(() => recall("continuous", 1, [0, 1]) === 1);
+  const [transition, setTransition] = useState<GapTransition | null>(null);
+  const checking = transition?.phase === "checking" ? transition : null;
   const mediaGaps = playback.media_gaps ?? [];
   const mediaGapAt = (ms: number) =>
     mediaGaps.find((span) => span.start_ms <= ms && span.end_ms !== null && ms < span.end_ms);
@@ -404,9 +417,11 @@ export function Playback({
   });
   const { muted } = workspace;
   const base = "/api/v1/live-sessions/" + encodeURIComponent(session_id);
-  const cursor = following ? end : position;
+  // 片尾只发起后片加载。进度、文字与续播记录在实际解码通过前都不能越过缺口。
+  const cursor = checking?.start ?? (following ? end : position);
   // 文字高亮跟随实际播放位置。直播进度条显示的直播边缘可能领先于画面。
   const readingTime =
+    !checking &&
     !gap &&
     playable &&
     current?.kind === "VIDEO" &&
@@ -419,11 +434,11 @@ export function Playback({
   useEffect(() => {
     onPosition(readingTime, playing && !following, wantsPlay, muted);
   }, [readingTime, playing, following, wantsPlay, muted, onPosition]);
-  function wake() {
+  const wake = useCallback(() => {
     setIdle(false);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setIdle(true), 2600);
-  }
+  }, []);
   useEffect(() => {
     const sync = () => setFullscreen(document.fullscreenElement === frame.current);
     document.addEventListener("fullscreenchange", sync);
@@ -454,7 +469,9 @@ export function Playback({
     const timeout = window.setTimeout(() => setReloading(false), 10000);
     return () => window.clearTimeout(timeout);
   }, [reloading]);
-  function jump(ms: number, play = wantsPlay, advance = false, retry = false) {
+  function jump(ms: number, play = wantsPlay, advance: boolean | "gap" = false, retry = false) {
+    // 连续归档跨到下一片时保留最近一次提示，显式跳转或再次遇到缺口时撤下。
+    if (advance !== true || !play) setTransition(null);
     if (source.failedEnd !== null) setSource((old) => ({ ...old, failedEnd: null }));
     if (!retry) setClipRetries(0);
     const edge = !!live && ms >= end;
@@ -476,8 +493,75 @@ export function Playback({
       ms: target,
       play: edge || play,
       follow: edge,
-      revision: old.revision + (advance ? 0 : 1),
+      revision: old.revision + (advance === true ? 0 : 1),
     }));
+  }
+  function stopAtGap(failed = false) {
+    if (!checking) return;
+    jump(checking.start, false, "gap");
+    if (failed) setTransition({ ...checking, phase: "failed" });
+  }
+  function changeMode(next: boolean) {
+    if (next === automatic) return;
+    stopAtGap();
+    setAutomatic(next);
+    remember("continuous", next ? 1 : 0);
+  }
+  const expireCheck = useEffectEvent(() => stopAtGap(true));
+  useEffect(() => {
+    if (!checking) return;
+    const timeout = window.setTimeout(expireCheck, 10000);
+    return () => window.clearTimeout(timeout);
+  }, [checking]);
+  const stillConfirmed = useMemo(
+    () => !!transition && confirmedGap(playback, transition.start)?.end === transition.end,
+    [playback, transition],
+  );
+  const invalidCheck =
+    checking &&
+    (!!error ||
+      outside ||
+      !!hint ||
+      !!indexFailure ||
+      archivePending ||
+      !playable ||
+      stream ||
+      gap ||
+      current?.segment_id !== checking.segment ||
+      !stillConfirmed);
+  // 派生索引失效、HLS 拒绝或浏览器拒绝自动播放时，不丢掉原来的缺口。
+  useLayoutEffect(() => {
+    if (invalidCheck) expireCheck();
+  }, [invalidCheck]);
+
+  function tryResume(video: HTMLVideoElement, startMs: number) {
+    if (
+      !automatic ||
+      !playing ||
+      !wantsPlay ||
+      pendingSeek !== null ||
+      stream ||
+      buffering ||
+      archivePending ||
+      indexFailure ||
+      video.error ||
+      video.seeking
+    )
+      return false;
+    const range = confirmedGap(playback, startMs);
+    if (!range) return false;
+    const after = playback.items.find(
+      (item) =>
+        item.kind === "VIDEO" &&
+        item.start_ms <= range.end &&
+        item.end_ms !== null &&
+        item.end_ms > range.end,
+    );
+    if (!after?.segment_id || !canLoadAt(range.end)) return false;
+    // 片内跳转也必须触发一次新的媒体定位，不能复用缺口前的播放头。
+    jump(range.end, true, "gap");
+    setTransition({ ...range, segment: after.segment_id, phase: "checking" });
+    return true;
   }
   function playVideo(video: HTMLVideoElement) {
     void Promise.resolve(video.play()).catch((error: unknown) => {
@@ -497,6 +581,7 @@ export function Playback({
   }
   function archiveFailure(video: HTMLVideoElement) {
     if (!video.isConnected || video.hidden) return;
+    if (checking) return stopAtGap(true);
     const programId = archiveProgram?.[0]?.segment_id;
     if (!archiveActive || !programId) return;
     const ms = resolve(position);
@@ -518,6 +603,7 @@ export function Playback({
   }
   function clipFailure(video: HTMLVideoElement) {
     if (!video.isConnected || video.hidden) return;
+    if (checking) return stopAtGap(true);
     if (stream) {
       if (following) setSource((old) => ({ ...old, failedEnd: end }));
       reportError(
@@ -543,6 +629,7 @@ export function Playback({
     setPendingSeek((pending) => (pending === "pause" ? null : pending));
   }
   function toggle() {
+    if (checking) return stopAtGap();
     const video = frame.current?.querySelector("video:not([hidden])");
     if (!(video instanceof HTMLVideoElement) || gap || error) return;
     if (!live && seek.follow) setSeek((old) => ({ ...old, follow: false }));
@@ -779,6 +866,39 @@ export function Playback({
         },
       ]
     : sources;
+  function playbackStarted({ currentTarget: video }: React.SyntheticEvent<HTMLVideoElement>) {
+    if (video.hidden || !current) return;
+    setReloading(false);
+    setBuffering(false);
+    setPendingSeek(null);
+    if (pendingSeek === "pause" || gap || error) {
+      video.pause();
+      setPlaying(false);
+      return;
+    }
+    if (checking) {
+      const mediaMs = Math.round(video.currentTime * 1000);
+      const resumeMs = renderArchive
+        ? archiveSessionMs(archiveProgram ?? [], mediaMs)
+        : current.start_ms + mediaMs;
+      if (
+        video.error ||
+        video.seeking ||
+        !Number.isFinite(resumeMs) ||
+        resumeMs < checking.end ||
+        resumeMs >= (current.end_ms ?? 0) ||
+        mediaGapAt(resumeMs)
+      ) {
+        video.pause();
+        stopAtGap(true);
+        return;
+      }
+      setTransition({ ...checking, phase: "played" });
+    }
+    setPlaying(true);
+    setHint("");
+    wake();
+  }
   const action = finished ? "重新播放" : wantsPlay ? "暂停" : "播放";
   // 收起只改变布局。保留原画面节点、音量、播放意图、进度和缺口处置能力。
   const collapsible = narrow && !fullscreen && !!playable && !gap && !error;
@@ -892,21 +1012,7 @@ export function Playback({
                 onSeeked={(event) => {
                   if (active) mediaReady(event.currentTarget);
                 }}
-                onPlaying={(event) => {
-                  if (active) {
-                    setReloading(false);
-                    setBuffering(false);
-                    setPendingSeek(null);
-                    if (pendingSeek === "pause" || gap || error) {
-                      event.currentTarget.pause();
-                      setPlaying(false);
-                      return;
-                    }
-                    setPlaying(true);
-                    setHint("");
-                    wake();
-                  }
-                }}
+                onPlaying={active ? playbackStarted : undefined}
                 onCanPlay={(event) => {
                   if (active) mediaReady(event.currentTarget);
                 }}
@@ -922,19 +1028,19 @@ export function Playback({
                   }
                 }}
                 onTimeUpdate={(event) => {
-                  if (!active || finished || gap || error) return;
+                  if (!active || finished || gap || error || checking) return;
                   const mediaMs = Math.round(event.currentTarget.currentTime * 1000);
                   const ms = renderArchive
                     ? archiveSessionMs(archiveProgram ?? [], mediaMs)
                     : span.start_ms + mediaMs;
-                  // 解码器可能一次更新就跨过整段 PTS 空洞，仍应停在第一处缺失，
-                  // 等待用户选择恢复点。显式定位已将 position 设为目标会话时间。
+                  // 一次解码更新可能越过整个 PTS 空洞。只处理第一处缺失，主动定位不进续播流程。
                   const crossed =
                     !stream &&
                     mediaGaps.find(
                       (item) => item.start_ms >= position && item.start_ms <= Math.min(stop, ms),
                     );
                   if (crossed) {
+                    if (tryResume(event.currentTarget, crossed.start_ms)) return;
                     event.currentTarget.pause();
                     setPosition(crossed.start_ms);
                     setPlaying(false);
@@ -960,8 +1066,24 @@ export function Playback({
                     setPosition(Math.min(stop, ms));
                   }
                 }}
-                onEnded={() => {
+                onEnded={(event) => {
                   if (!active || gap || error) return;
+                  if (checking) return stopAtGap(true);
+                  // 片尾不保证收到最后一次 timeupdate，不能漏掉此前未处理的片内缺口。
+                  const missed =
+                    !stream && mediaGaps.find((g) => g.start_ms >= position && g.start_ms < stop);
+                  if (missed) {
+                    if (!tryResume(event.currentTarget, missed.start_ms))
+                      jump(missed.start_ms, false, "gap");
+                    return;
+                  }
+                  const next = renderArchive ? programRight : right;
+                  if (
+                    next?.kind === "GAP" &&
+                    next.start_ms === stop &&
+                    tryResume(event.currentTarget, stop)
+                  )
+                    return;
                   if (renderArchive) {
                     setPosition(stop);
                     if (programRight) {
@@ -993,7 +1115,7 @@ export function Playback({
               />
             );
           })}
-        {!compact && subtitle && playable && !error && !gap && (
+        {!compact && subtitle && playable && !error && !gap && !checking && (
           <div
             className={cn(
               "pointer-events-none absolute inset-x-3 flex justify-center transition-[bottom] duration-200 motion-reduce:transition-none",
@@ -1272,7 +1394,7 @@ export function Playback({
                 ) : (
                   <>
                     <span className="sr-only">会话位置 </span>
-                    {shown(position)}
+                    {shown(cursor)}
                     <span className={cn("text-white/65", live && "@max-[21rem]:hidden")}>
                       {" "}
                       / {shown(end)}
@@ -1364,6 +1486,19 @@ export function Playback({
           </div>
         </div>
       </div>
+      {!playback.media_gap_pending &&
+        !archivePending &&
+        (mediaGaps.some(isDiscontinuity) || playback.items.some(isDiscontinuity)) && (
+          <GapMode
+            automatic={automatic}
+            change={changeMode}
+            transition={stillConfirmed ? transition : null}
+            origin={origin}
+            review={() => {
+              if (transition?.phase === "played") jump(transition.start, false);
+            }}
+          />
+        )}
     </section>
   );
 }

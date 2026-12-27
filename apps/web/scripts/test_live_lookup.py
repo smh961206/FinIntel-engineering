@@ -55,6 +55,7 @@ def verify(
     check_background: bool = False,
     check_reference: bool = False,
     check_resume: bool = False,
+    check_continuous: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -158,6 +159,12 @@ def verify(
                 {
                     "kind": "GAP",
                     "gap_cause": "DISCONNECT",
+                    # 仅两种播放模式的专项样本有确定边界，保留其余旧样本的缺精度覆盖。
+                    **(
+                        {"gap_precision": "PTS"}
+                        if not empty_documents and not check_background
+                        else {}
+                    ),
                     "segment_id": None,
                     "start_ms": 4000,
                     "end_ms": 7000,
@@ -327,6 +334,56 @@ def verify(
         tabs = page.get_by_role("group", name="切换工作区")
         expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
         expect(video).to_be_visible()
+        if not empty_documents and not check_background:
+            continuous = media.get_by_role("button", name="连续观看", exact=True)
+            original_time = media.get_by_role("button", name="核对原始时间", exact=True)
+            expect(continuous).to_have_attribute("aria-pressed", "true")
+            expect(original_time).to_have_attribute("aria-pressed", "false")
+            if check_continuous:
+                rail = media.get_by_role("slider", name="会话回放位置")
+                skipped = media.get_by_text("已略过 3 秒", exact=False)
+                review = media.get_by_role("button", name="回看缺口")
+                expect(rail).to_have_value("0")
+                expect(skipped).to_have_count(0)
+                check_width()
+                # 仅由用户启动一次。确认每片真正解码，不能把预载或更换 src 当成播放。
+                activate(media.get_by_role("button", name="播放", exact=True))
+                for segment in (10, 11, 12):
+                    page.wait_for_function(
+                        """id => {
+                            const v = document.querySelector(
+                                '[aria-label="媒体回放"] video:not([hidden])'
+                            );
+                            return v?.src.endsWith(id) && v.readyState >= 2 &&
+                                !v.paused && !v.seeking && v.currentTime > 0.05;
+                        }""",
+                        arg=key(segment),
+                    )
+                    if segment != 12:
+                        expect(skipped).to_have_count(0)
+                expect(skipped).to_be_visible()
+                expect(review).to_be_visible()
+                assert 7000 <= int(rail.input_value()) < 9000
+                check_width()
+                activate(review)
+                expect(rail).to_have_value("4000")
+                expect(media.get_by_text("此处断流，已停止回放")).to_be_visible()
+                expect(
+                    media.get_by_role("button", name="跳过缺口 · 00:00:07")
+                ).to_be_visible()
+                expect(video).to_have_count(0)
+                assert media.evaluate(
+                    "node => Array.from(node.querySelectorAll('video')).every(v => v.paused)"
+                )
+                check_width()
+                assert not errors, errors
+                context.close()
+                print(width, "连续观看跨断流至后片，回看缺口停在原始 4 秒通过")
+                return
+            # 原跨片停播、手动跳过与阅读位置断言继续在原始时间模式核验。
+            activate(original_time)
+            expect(original_time).to_have_attribute("aria-pressed", "true")
+            expect(continuous).to_have_attribute("aria-pressed", "false")
         if check_background:
 
             def leave_player() -> None:
@@ -1059,6 +1116,7 @@ if __name__ == "__main__":
             for w, h in [(390, 844), (320, 640), (1440, 900)]:
                 verify(browser, root, False, w, h, check_reference=True)
                 verify(browser, root, False, w, h, check_resume=True)
+                verify(browser, root, True, w, h, clip, check_continuous=True)
                 for stopped in (False, True):
                     verify(browser, root, stopped, w, h)
             for w, h in [(390, 844), (1440, 900)]:
