@@ -101,17 +101,21 @@ export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/fin
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
 if [[ "${1:-}" == "--worker-resume" ]]; then
-  # 先执行消费整个队列的故障注入，再创建按 task_id 领取的业务样本。
+  # 积压快照和调度翻页需要空库。随后是消费整个队列的故障注入，最后按任务隔离。
   M004_EVIDENCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finintel-worker-resume.XXXXXXXX")
   export M004_EVIDENCE_DIR FININTEL_MEDIA_DIR="$M004_EVIDENCE_DIR/media"
   mkdir "$FININTEL_MEDIA_DIR"
   echo "Worker 续接隔离报告 $M004_EVIDENCE_DIR/results.xml"
-  python -m pytest -q -p no:cacheprovider --tb=short -m integration \
+  python -m pytest -v -p no:cacheprovider --tb=short -m integration \
     --basetemp="$M004_EVIDENCE_DIR/pytest" --junitxml="$M004_EVIDENCE_DIR/results.xml" \
+    tests/integration/test_worker_backlog_pg.py \
+    tests/integration/test_worker_catchup_pg.py \
     tests/integration/test_runtime_integration.py::test_outbox_crash_windows_and_lost_job_reconciliation \
     tests/integration/test_runtime_integration.py::test_worker_sigkill_lease_recovery_requeues_only_safe_work \
     tests/integration/test_runtime_integration.py::test_lease_recovery_fences_old_results_and_holds_unknown_side_effects \
     tests/integration/test_worker_dispatch_recovery_pg.py \
+    tests/integration/test_worker_terminal_fence.py \
+    tests/integration/test_worker_manifest_gap.py \
     tests/integration/test_worker_resume.py \
     tests/integration/test_asr_checkpoint.py \
     tests/integration/test_asr_lost.py \
