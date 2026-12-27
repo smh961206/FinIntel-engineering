@@ -696,7 +696,8 @@ export function LiveWorkbench({
     if (tab === null) return;
     pendingReadingScroll.current.set(key, JSON.stringify(top));
     if (key === "live.reading.transcriptScroll") {
-      const anchor = top > 0 ? transcriptAnchor(transcript.current, session.content_id) : null;
+      const anchor =
+        top > 0 ? transcriptAnchor(transcript.current, session.content_id, original?.id) : null;
       pendingReadingScroll.current.set(transcriptAnchorKey, JSON.stringify(anchor));
     }
     if (readingScrollTimer.current !== null) return;
