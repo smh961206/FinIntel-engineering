@@ -14,8 +14,10 @@ from finintel.ai import prompt_review as review
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
 from finintel.ai.errors import AgentLimitExceeded, PromptVariableError, ProviderNotFound
 from finintel.ai.models import AgentRunOutcome, PromptEnvelope, RunMode
+from finintel.ai.prompts import _version_hash
 from finintel.ai.resources import canonical_sha256
 from finintel.config.models import CorrectionPilot, ReadingLayoutPilot
+from finintel.db.models import PromptVersion
 from finintel.runtime.worker import LeaseRevoked, WorkerExecutionError
 from finintel.transcription.reading_layout_jobs import Window
 from finintel.transcription.real_correction import RealCorrection
@@ -237,3 +239,96 @@ def test_revoked_lease_is_not_an_input_error(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(LeaseRevoked):
         asyncio.run(handler.execute(context))
     service.run.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "discarded",
+        "published",
+        "foreign",
+        "order",
+        "extra",
+        "draft_base",
+        "same",
+        "missing",
+        "changed",
+        "wrong_owner",
+        "other_task",
+    ],
+)
+def test_queued_snapshot_provenance_across_rollback(
+    monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    load = review.frozen_snapshots
+    handler, context, service, db = setup_review(monkeypatch, provider=True)
+    monkeypatch.setattr(review, "frozen_snapshots", load)
+    inputs = context.manifest["semantic_inputs"]
+    codes = ("G-001", "F-001", "PT-025")
+    # 三层正文刻意相同。回滚后的现行版本有新 ID，原基线仍可作为已冻结的历史输入。
+    baseline = [
+        PromptVersion(id=key, template_id=uuid4(), body="同文", variables={}, state="retired")
+        for key in inputs["baseline_ids"]
+    ]
+    target = 0 if change == "discarded" else 2
+    base = baseline[target]
+    candidate = PromptVersion(
+        id=uuid4(),
+        template_id=base.template_id,
+        body=base.body,
+        variables={},
+        state=change if change in {"discarded", "published"} else "draft",
+    )
+    inputs["template_id"] = base.template_id
+    inputs["request"].update(baseline_version_id=base.id, candidate_version_id=candidate.id)
+    rows = [*zip(codes, baseline, strict=True), (codes[target], candidate)]
+    newer = list(baseline)
+    newer[target] = candidate
+    if change == "foreign":
+        candidate.template_id = uuid4()
+        rows[-1] = ("PT-026", candidate)
+    elif change == "order":
+        for versions in (baseline, newer):
+            versions[0], versions[1] = versions[1], versions[0]
+    elif change == "extra":
+        newer[0] = PromptVersion(
+            id=uuid4(),
+            template_id=baseline[0].template_id,
+            body="同文",
+            variables={},
+            state="retired",
+        )
+        rows.append((codes[0], newer[0]))
+    elif change == "draft_base":
+        base.state = "draft"
+    elif change == "same":
+        newer[target] = base
+        inputs["request"]["candidate_version_id"] = base.id
+        rows.pop()
+    elif change == "missing":
+        rows.pop()
+    elif change == "wrong_owner":
+        inputs["template_id"] = uuid4()
+    elif change == "other_task":
+        inputs["request"]["task_code"] = "PT-026"
+        context.task_kind = review.REAL_KINDS["PT-026"]
+    for key, versions in (("baseline", baseline), ("candidate", newer)):
+        inputs[key + "_ids"] = [v.id for v in versions]
+        inputs[key + "_hashes"] = [_version_hash(v) for v in versions]
+    if change == "changed":
+        candidate.body = "不同内容"
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.all.return_value = rows
+    if change in {"discarded", "published"}:
+        old, new = asyncio.run(
+            load(db, service.resources, review.ReviewSpec.model_validate(inputs))
+        )
+        assert old.versions == tuple(baseline)
+        assert new.versions == tuple(newer)
+    else:
+        with pytest.raises(WorkerExecutionError) as failure:
+            asyncio.run(handler.execute(context))
+        assert failure.value.code == "PROMPT_REVIEW_SNAPSHOT_INVALID"
+        assert failure.value.side_effect_state == "not_sent"
+        assert not failure.value.retryable
+    service.run.assert_not_awaited()
