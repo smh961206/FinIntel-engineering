@@ -1,9 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
 import { App } from "../App";
 import type { Account, Creator } from "../api/creators";
+import { credentialPageFixture, healthFixture } from "../test/fixtures";
 import { server } from "../test/server";
 
 const creator: Creator = {
@@ -49,6 +51,19 @@ const douyin: Account = {
 };
 const base = "*/api/v1/creators";
 const profile = base + "/" + creator.id;
+
+function mockPlatformAuth() {
+  // B站授权可用，抖音授权已过期。两个账号的房间及监控配置独立保留。
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth,capture:off,paid:off,remote:off" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
+  );
+}
 
 function openDirectory(data: { creator: Creator; accounts: Account[] }) {
   server.use(
@@ -115,4 +130,96 @@ it("停用档案仅保留配置，历史在播状态不能开启已关闭的账�
     "直播监控未开启",
   );
   expect(article).not.toHaveTextContent(/已开启|正在监听|直播中|录制中/);
+});
+
+it("换绑按平台核验，冲突保留原绑定，成功后只重置新账号的监控", async () => {
+  const user = userEvent.setup();
+  const data = { creator, accounts: [bili, douyin] };
+  const replacement: Account = {
+    ...bili,
+    id: "00000000-0000-4000-8000-000000000064",
+    external_id: "654321",
+    profile_url: "https://space.bilibili.com/654321",
+    revision: 1,
+    live_enabled: false,
+    publication_enabled: false,
+    room_binding_state: "UNRESOLVED",
+    room_id_source: null,
+    room_id: null,
+    room_checked_at: null,
+    live_status: "UNKNOWN",
+  };
+  const writes: unknown[] = [];
+  mockPlatformAuth();
+  server.use(
+    http.post(profile + "/accounts/:id/replace", async ({ params, request }) => {
+      writes.push([params.id, request.headers.get("If-Match"), await request.json()]);
+      if (writes.length === 1)
+        return HttpResponse.json({ detail: "该账号已归属其他博主" }, { status: 409 });
+      data.accounts = [replacement, douyin];
+      return HttpResponse.json(replacement);
+    }),
+  );
+  openDirectory(data);
+  await user.click(await screen.findByRole("link", { name: "查看B站账号设置" }));
+  const change = await screen.findByRole("button", { name: "更换抖音账号" });
+  await waitFor(() => expect(change).toBeEnabled());
+  await user.click(change);
+  const blocked = within(await screen.findByRole("dialog", { name: "更换抖音账号" }));
+  expect(await blocked.findByRole("button", { name: "检查抖音授权" })).toBeVisible();
+  expect(blocked.getByRole("button", { name: "核验并更换" })).toBeDisabled();
+  await user.click(blocked.getByRole("button", { name: "取消" }));
+  expect(writes).toEqual([]);
+
+  await user.click(screen.getByRole("button", { name: "更换B站账号" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "更换B站账号" }));
+  const input = await dialog.findByRole("textbox", { name: "新B站主页" });
+  const submit = dialog.getByRole("button", { name: "核验并更换" });
+  const conflict = "https://space.bilibili.com/112233";
+  await user.click(input);
+  await user.paste(conflict);
+  await user.click(submit);
+  expect(await dialog.findByRole("alert")).toHaveTextContent("该账号已归属其他博主");
+  expect(input).toHaveValue(conflict);
+  expect(screen.getByText("UID · 123456")).toBeInTheDocument();
+  expect(screen.getByText("4567")).toBeInTheDocument();
+
+  await user.clear(input);
+  await user.paste(replacement.profile_url);
+  await user.click(submit);
+  expect(await screen.findByText("UID · 654321")).toBeVisible();
+  expect(writes).toEqual(
+    [conflict, replacement.profile_url].map((url) => [
+      bili.id,
+      '"account-revision-7"',
+      { platform: "bilibili", profile_url: url },
+    ]),
+  );
+  expect(screen.queryByText("UID · 123456")).toBeNull();
+  expect(screen.queryByText("4567")).toBeNull();
+  expect(screen.getByRole("group", { name: "标准直播间" })).toHaveTextContent("未绑定");
+  const updated = within(screen.getByRole("group", { name: "B站监控设置" }));
+  expect(updated.getByRole("checkbox")).not.toBeChecked();
+  expect(updated.getByRole("button", { name: "开启直播监控" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  const other = within(screen.getByRole("group", { name: "抖音监控设置" }));
+  expect(other.getByRole("checkbox")).toBeChecked();
+  expect(other.getByRole("button", { name: "关闭直播监控" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("group", { name: "长期直播间" })).toHaveTextContent("8765");
+
+  await user.click(screen.getByRole("tab", { name: "博主管理" }));
+  const link = await screen.findByRole("link", { name: "查看B站账号设置" });
+  await waitFor(() =>
+    expect(link).toHaveAttribute("href", "/creators/" + creator.id + "#account-" + replacement.id),
+  );
+  expect(
+    within(screen.getByRole("group", { name: "B站账号" })).getAllByText("未开启"),
+  ).toHaveLength(2);
+  await user.click(link);
+  await waitFor(() => expect(document.getElementById("account-" + replacement.id)).toHaveFocus());
 });
