@@ -162,7 +162,7 @@ async def exercise(
     active[1].resolved_at = NOW
     store.delete(active[2])
     store.flush()
-    record.request_digest = digest(request.model_dump_json().encode())
+    record.request_digest = db.scalar.await_args.args[0].compile().params["request_digest"]
     db.scalar.return_value = None
     assert await prepare_batch(db, digest, "key", request) == receipt
     with pytest.raises(HTTPException) as conflict:
@@ -291,3 +291,63 @@ def test_all_filters_span_pages_and_zero_matches(
     assert all(row.read_at is not None and row.revision == 2 for row in expected[2:])
     assert all(row.revision == 1 for row in set([*active, *history, *read, legacy]) - set(expected))
     assert notify.await_count == done.updated
+
+
+@pytest.mark.parametrize("completed", [False, True], ids=["prepared", "applied"])
+def test_same_id_changed_revision_and_expiry_never_refresh_scope(
+    completed: bool, batch_store: tuple[Session, AsyncMock, ApiIdempotency, AsyncMock]
+) -> None:
+    store, db, record, notify = batch_store
+    row = item()
+    store.add(row)
+    store.flush()
+
+    def selection(revision: int) -> NotificationReadBatchRequest:
+        return NotificationReadBatchRequest.model_validate(
+            {"mode": "selected", "filter": "all", "items": [{"id": row.id, "revision": revision}]}
+        )
+
+    request = selection(1)
+    receipt = asyncio.run(prepare_batch(db, digest, "original", request))
+    record.request_digest = db.scalar.await_args.args[0].compile().params["request_digest"]
+    db.scalar.return_value = None
+    if completed:
+        receipt = asyncio.run(apply_batch(db, digest, "original", receipt.batch_id))
+        assert receipt.updated == 1
+        row.read_at = None  # 用户标回未读
+    row.revision += 1
+    store.flush()
+    newer = selection(row.revision)
+    with pytest.raises(HTTPException) as conflict:
+        asyncio.run(prepare_batch(db, digest, "original", newer))
+    assert conflict.value.status_code == 409
+    assert asyncio.run(prepare_batch(db, digest, "original", request)) == receipt
+    assert asyncio.run(batch_receipt(db, digest, "original")) == receipt
+
+    record.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    assert record.response_body is not None
+    record.response_body["receipt"]["expires_at"] = record.expires_at.isoformat()
+    with pytest.raises(HTTPException) as expired_read:
+        asyncio.run(batch_receipt(db, digest, "original"))
+    with pytest.raises(HTTPException) as expired_prepare:
+        asyncio.run(prepare_batch(db, digest, "original", request))
+    with pytest.raises(HTTPException) as expired_apply:
+        asyncio.run(apply_batch(db, digest, "original", receipt.batch_id))
+    assert expired_read.value.status_code == expired_prepare.value.status_code == 409
+    assert expired_apply.value.status_code == 409
+    assert row.read_at is None
+    assert notify.await_count == int(completed)
+
+    # 重新确认只认新批次的键与编号，混用旧确认不能改变新版本。
+    replacement = ApiIdempotency(expires_at=datetime.now(UTC) + timedelta(days=7))
+    db.get.return_value = db.scalar.return_value = replacement
+    fresh = asyncio.run(prepare_batch(db, digest, "new", newer))
+    assert fresh.batch_id != receipt.batch_id
+    with pytest.raises(HTTPException) as mismatch:
+        asyncio.run(apply_batch(db, digest, "new", receipt.batch_id))
+    assert mismatch.value.status_code == 409
+    assert row.read_at is None
+    result = asyncio.run(apply_batch(db, digest, "new", fresh.batch_id))
+    assert result.updated == 1
+    assert store.scalar(select(Notification.read_at).where(Notification.id == row.id)) is not None
+    assert notify.await_count == int(completed) + 1
