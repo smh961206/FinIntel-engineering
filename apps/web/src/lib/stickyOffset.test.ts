@@ -89,3 +89,44 @@ it.each(["list-toolbar", "editor-toolbar", "prompt-toolbar"])(
     expect(bar).not.toHaveAttribute("data-flowing");
   },
 );
+
+it("手机阅读区按工作区、底部留白和间距计算，收起画面也不取消播放器吸顶", () => {
+  let update = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(onResize: () => void) {
+        update = onResize;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const workspace = document.createElement("div");
+  workspace.setAttribute("data-workspace-scroll", "");
+  const frame = document.createElement("div");
+  const grid = document.createElement("div");
+  const media = document.createElement("div");
+  document.body.append(workspace);
+  workspace.append(frame);
+  frame.append(grid);
+  grid.append(media);
+  frame.style.paddingBottom = "16px";
+  grid.style.rowGap = "12px";
+  let height = 704;
+  Object.defineProperty(workspace, "clientHeight", { get: () => height });
+  const box = vi.spyOn(media, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 210));
+  const cleanup = measurePlayer(media);
+  expect(grid.style.getPropertyValue("--reading-space")).toBe("676px");
+  expect(grid.style.getPropertyValue("--player-height")).toBe("210px");
+  height = 408;
+  update();
+  expect(grid.style.getPropertyValue("--reading-space")).toBe("380px");
+  expect(grid.style.getPropertyValue("--player-height")).toBe("210px");
+  box.mockReturnValue(new DOMRect(0, 0, 320, 140));
+  update();
+  expect(grid.style.getPropertyValue("--player-height")).toBe("140px");
+  cleanup?.();
+  expect(grid.style.getPropertyValue("--reading-space")).toBe("");
+  workspace.remove();
+});

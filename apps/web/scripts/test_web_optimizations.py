@@ -615,6 +615,15 @@ def run_checks(
     before = reading.bounding_box()
     sep_box = separator.bounding_box()
     assert before
+    expect(separator).to_have_attribute("aria-valuenow", "58")
+    assert (
+        abs(
+            before["width"]
+            - 0.58 * reading.evaluate("n => n.parentElement.clientWidth")
+        )
+        < 2
+    )
+    expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
     assert sep_box
     expect(separator.get_by_test_id("split-divider-line")).to_have_count(0)
     handle = separator.get_by_test_id("split-divider-handle")
@@ -677,8 +686,14 @@ def run_checks(
     separator.focus()
     page.keyboard.press("ArrowRight")
     page.keyboard.press("ArrowRight")
-    assert int(separator.get_attribute("aria-valuenow")) == 46
+    assert int(separator.get_attribute("aria-valuenow")) == 62
     remembered = reading.bounding_box()["width"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(separator).to_be_hidden()
+    page.set_viewport_size({"width": 1440, "height": 700})
+    expect(separator).to_be_visible()
+    expect(separator).to_have_attribute("aria-valuenow", "62")
+    assert abs(reading.bounding_box()["width"] - remembered) < 3
     page.reload()
     expect(page.get_by_label("逐字稿分片")).to_be_visible()
     page.wait_for_timeout(100)

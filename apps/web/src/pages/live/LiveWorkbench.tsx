@@ -445,7 +445,7 @@ export function LiveWorkbench({
   }
 
   const root = useRef<HTMLDivElement>(null);
-  const { splitLayout, splitPercent, separatorHandlers } = useWorkbenchSplit(root);
+  const { splitLayout, splitPercent, narrow, separatorHandlers } = useWorkbenchSplit(root);
   const reading = useReading();
   const showPlayback = useCallback(
     (ms: number) => {
@@ -799,7 +799,7 @@ export function LiveWorkbench({
       <div
         ref={splitLayout}
         style={{ "--split-left": `${splitPercent}%` } as React.CSSProperties}
-        className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:h-full @[48rem]:min-h-[26rem] @[48rem]:grid-cols-[minmax(18rem,var(--split-left))_0.75rem_minmax(22rem,1fr)] @[48rem]:grid-rows-[auto_minmax(0,1fr)] @[48rem]:gap-x-0 @[48rem]:gap-y-0"
+        className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:h-full @[48rem]:min-h-[26rem] @[48rem]:grid-cols-[minmax(18rem,var(--split-left))_0.75rem_minmax(22rem,1fr)] @[48rem]:grid-rows-[minmax(0,1fr)] @[48rem]:gap-x-0 @[48rem]:gap-y-0"
       >
         <div
           ref={hasVideo ? measurePlayer : undefined}
@@ -827,6 +827,7 @@ export function LiveWorkbench({
               )}
               <Playback
                 title={liveTitle(session)}
+                narrow={narrow}
                 topics={topicPlayback.markers}
                 subtitle={subtitle}
                 indexFailure={failures?.playback}
@@ -864,10 +865,10 @@ export function LiveWorkbench({
             } as React.CSSProperties
           }
           className={cn(
-            "surface-panel relative min-w-0 rounded-lg @[48rem]:col-start-1 @[48rem]:row-span-2 @[48rem]:row-start-1 @[48rem]:h-auto @[48rem]:min-h-0",
+            "surface-panel relative min-w-0 rounded-lg @[48rem]:col-start-1 @[48rem]:row-start-1 @[48rem]:h-auto @[48rem]:min-h-0",
             compact ? "h-64" : "h-[clamp(28rem,68dvh,46rem)]",
             hasVideo &&
-              "@max-[48rem]:h-[max(15rem,calc(100dvh_-_11rem_-_var(--detail-height,0px)_-_clamp(13rem,56.25cqw,68vh)))]",
+              "@max-[48rem]:h-[max(15rem,calc(var(--reading-space,calc(100dvh_-_11rem))_-_var(--detail-height,0px)_-_var(--player-height,clamp(13rem,56.25cqw,68vh))))]",
           )}
         >
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-lg">
@@ -1271,13 +1272,10 @@ export function LiveWorkbench({
           role="separator"
           aria-orientation="vertical"
           aria-label="调整逐字稿与播放器宽度"
-          aria-valuemin={25}
-          aria-valuemax={75}
-          aria-valuenow={Math.round(splitPercent)}
           tabIndex={0}
           title="拖动调整宽度；方向键微调；Home 或双击恢复默认"
           {...separatorHandlers}
-          className="group relative hidden min-h-0 cursor-col-resize touch-none items-stretch justify-center select-none @[48rem]:col-start-2 @[48rem]:row-span-2 @[48rem]:row-start-1 @[48rem]:flex"
+          className="group relative hidden min-h-0 cursor-col-resize touch-none items-stretch justify-center select-none @[48rem]:col-start-2 @[48rem]:row-start-1 @[48rem]:flex"
         >
           <span
             aria-hidden
@@ -1294,8 +1292,6 @@ export function LiveWorkbench({
             />
           </span>
         </div>
-        {/* 保留问答区的布局位置，未接入时不渲染空卡片。 */}
-        <section aria-label="AI 问答" className="min-h-1 @[48rem]:col-start-3" />
       </div>
     </div>
   );

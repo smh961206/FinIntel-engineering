@@ -46,7 +46,7 @@ it.each([
 it("直播详情左右分栏支持键盘、拖动调整并记住用户设置", () => {
   const view = render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
   let separator = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" });
-  expect(separator).toHaveAttribute("aria-valuenow", "42");
+  expect(separator).toHaveAttribute("aria-valuenow", "58");
   expect(within(separator).queryByTestId("split-divider-line")).toBeNull();
   const handle = within(separator).getByTestId("split-divider-handle");
   expect(handle).toHaveClass(
@@ -74,28 +74,104 @@ it("直播详情左右分栏支持键盘、拖动调整并记住用户设置", (
   Object.defineProperty(layout, "clientWidth", { configurable: true, value: 1000 });
   Object.defineProperty(reading, "getBoundingClientRect", {
     configurable: true,
-    value: () => ({ width: 420, left: 0, right: 420, top: 0, bottom: 500, height: 500 }),
+    value: () => ({ width: 600, left: 0, right: 600, top: 0, bottom: 500, height: 500 }),
   });
 
   fireEvent.keyDown(separator, { key: "ArrowRight" });
-  expect(separator).toHaveAttribute("aria-valuenow", "44");
-  expect(window.localStorage.getItem("finintel.live.split")).toBe("44");
+  expect(separator).toHaveAttribute("aria-valuenow", "60");
+  expect(window.localStorage.getItem("finintel.live.split")).toBe("60");
 
   fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 500 });
-  fireEvent.pointerMove(separator, { pointerId: 1, clientX: 550 });
-  fireEvent.pointerUp(separator, { pointerId: 1, clientX: 620 });
-  expect(separator).toHaveAttribute("aria-valuenow", "54");
-  expect(window.localStorage.getItem("finintel.live.split")).toBe("54");
+  fireEvent.pointerMove(separator, { pointerId: 1, clientX: 510 });
+  fireEvent.pointerUp(separator, { pointerId: 1, clientX: 520 });
+  expect(separator).toHaveAttribute("aria-valuenow", "62");
+  expect(window.localStorage.getItem("finintel.live.split")).toBe("62");
 
   fireEvent.pointerDown(separator, { button: 0, pointerId: 2, clientX: 500 });
+  fireEvent.pointerMove(separator, { pointerId: 2, clientX: 410 });
   fireEvent.pointerCancel(separator, { pointerId: 2, clientX: 0 });
-  expect(window.localStorage.getItem("finintel.live.split")).toBe("54");
+  expect(window.localStorage.getItem("finintel.live.split")).toBe("62");
   view.unmount();
   render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
   separator = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" });
-  expect(separator).toHaveAttribute("aria-valuenow", "54");
+  expect(separator).toHaveAttribute("aria-valuenow", "62");
   fireEvent.keyDown(separator, { key: "Home" });
+  expect(separator).toHaveAttribute("aria-valuenow", "58");
+});
+
+function resizeWorkbench(width: number) {
+  const layout = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" }).parentElement;
+  if (!layout) throw Error("没有分栏容器");
+  Object.defineProperty(layout, "clientWidth", { configurable: true, value: width });
+  fireEvent(window, new Event("resize"));
+}
+
+it("旧宽度保留，缩窄只限制实际显示，Home 与双击在还原宽屏后恢复 58%", () => {
+  localStorage.setItem("finintel.live.split", "42");
+  render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
+  expect(screen.queryByRole("region", { name: "AI 问答" })).toBeNull();
+  const separator = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" });
   expect(separator).toHaveAttribute("aria-valuenow", "42");
+  resizeWorkbench(1200);
+  fireEvent.keyDown(separator, { key: "ArrowRight", shiftKey: true });
+  expect(separator).toHaveAttribute("aria-valuenow", "46");
+  fireEvent.doubleClick(separator);
+  expect(separator).toHaveAttribute("aria-valuenow", "58");
+  fireEvent.keyDown(separator, { key: "ArrowRight", shiftKey: true });
+  resizeWorkbench(800);
+  expect(separator).toHaveAttribute("aria-valuemin", "36");
+  expect(separator).toHaveAttribute("aria-valuemax", "55");
+  expect(separator).toHaveAttribute("aria-valuenow", "55");
+  resizeWorkbench(390);
+  resizeWorkbench(1200);
+  expect(separator).toHaveAttribute("aria-valuenow", "62");
+  expect(localStorage.getItem("finintel.live.split")).toBe("62");
+  resizeWorkbench(800);
+  fireEvent.keyDown(separator, { key: "Home" });
+  expect(separator).toHaveAttribute("aria-valuenow", "55");
+  resizeWorkbench(1200);
+  expect(separator).toHaveAttribute("aria-valuenow", "58");
+  expect(localStorage.getItem("finintel.live.split")).toBe("58");
+});
+
+it("窄屏收起画面复用当前播放器、保留进度与控制，点击分片恢复画面", () => {
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[first]}
+      timeline={null}
+      playback={{
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: "video", start_ms: 0, end_ms: 40000 }],
+      }}
+    />,
+  );
+  resizeWorkbench(390);
+  const frame = screen.getByLabelText("录像播放器");
+  const slider = screen.getByRole("slider", { name: "会话回放位置" });
+  fireEvent.click(screen.getByRole("button", { name: "收起画面" }));
+  expect(screen.getByLabelText("录像播放器")).toBe(frame);
+  expect(frame).toHaveAttribute("aria-hidden", "true");
+  expect(screen.getByRole("button", { name: "展开画面" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toBe(slider);
+  expect(screen.getByRole("button", { name: "播放" })).toBeEnabled();
+  expect(screen.getByRole("slider", { name: "音量" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "播放视频" })).toBeNull();
+  resizeWorkbench(1200);
+  expect(screen.queryByRole("button", { name: "展开画面" })).toBeNull();
+  expect(screen.getByLabelText("录像播放器")).toBe(frame);
+  expect(frame).toHaveAttribute("aria-hidden", "false");
+  resizeWorkbench(390);
+  fireEvent.click(screen.getByRole("button", { name: "展开画面" }));
+  expect(screen.getByLabelText("录像播放器")).toBe(frame);
+  fireEvent.click(screen.getByRole("button", { name: "收起画面" }));
+  fireEvent.click(screen.getByRole("button", { name: first.text }));
+  expect(screen.getByRole("button", { name: "收起画面" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("1100");
+  expect(screen.getByRole("button", { name: "播放" })).toBeEnabled();
 });
 it("向上回看暂停跟随，重复事件和修订不重复计数，滚到底恢复跟随", () => {
   const view = (segments: ApiSchemas["TranscriptSegment"][]) => (

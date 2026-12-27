@@ -1,15 +1,24 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { recall, remember } from "./preferences";
 
-function clampedSplit(percent: number, total: number) {
-  const minLeft = 18 * 16;
-  const minRight = 22 * 16;
-  const splitter = 12;
-  if (total < minLeft + minRight + splitter) return Math.min(75, Math.max(25, percent));
-  return Math.min(
-    ((total - splitter - minRight) / total) * 100,
-    Math.max((minLeft / total) * 100, percent),
-  );
+const defaultSplit = 58;
+const minSplit = 25;
+const maxSplit = 75;
+
+function measure(total: number) {
+  // 与工作区的 48rem 断点、18rem 阅读区、22rem 媒体区和 0.75rem 把手一致。
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const narrow = total > 0 && total < 48 * rem;
+  if (narrow || total <= 0) return { narrow, min: minSplit, max: maxSplit };
+  return {
+    narrow,
+    min: Math.max(minSplit, ((18 * rem) / total) * 100),
+    max: Math.min(maxSplit, ((total - 22.75 * rem) / total) * 100),
+  };
+}
+
+function clamp(percent: number, range: ReturnType<typeof measure>) {
+  return Math.min(range.max, Math.max(range.min, percent));
 }
 
 export function useWorkbenchSplit(root: RefObject<HTMLDivElement | null>) {
@@ -18,35 +27,34 @@ export function useWorkbenchSplit(root: RefObject<HTMLDivElement | null>) {
     pointerId: number;
     startX: number;
     startWidth: number;
+    preferred: number;
     total: number;
   } | null>(null);
-  const [splitPercent, setSplitPercent] = useState(() => {
-    const stored = recall("split", 42);
-    return stored >= 25 && stored <= 75 ? stored : 42;
+  const [preferred, setPreferred] = useState(() => {
+    const stored = recall("split", defaultSplit);
+    return stored >= minSplit && stored <= maxSplit ? stored : defaultSplit;
   });
-  const splitPercentRef = useRef(splitPercent);
+  // 临时变窄时只调整显示值，回到宽屏或关闭对照栏时恢复原选择。
+  const [range, setRange] = useState(() => measure(0));
+  const splitPercent = clamp(preferred, range);
 
-  const applySplit = useCallback((percent: number, total: number) => {
-    const next = clampedSplit(percent, total);
-    splitPercentRef.current = next;
-    setSplitPercent(next);
-  }, []);
-
+  function commit(percent: number) {
+    setPreferred(percent);
+    remember("split", percent);
+  }
   function resetSplit() {
-    const total = splitLayout.current?.clientWidth ?? 0;
-    if (total > 0) applySplit(42, total);
-    else {
-      splitPercentRef.current = 42;
-      setSplitPercent(42);
-    }
-    remember("split", splitPercentRef.current);
+    commit(defaultSplit);
   }
 
   useEffect(() => {
     const node = splitLayout.current;
     if (!node) return;
     const adjust = () => {
-      if (node.clientWidth > 0) applySplit(splitPercentRef.current, node.clientWidth);
+      if (node.clientWidth <= 0) return;
+      const next = measure(node.clientWidth);
+      setRange((prev) =>
+        prev.narrow === next.narrow && prev.min === next.min && prev.max === next.max ? prev : next,
+      );
     };
     adjust();
     if (typeof ResizeObserver !== "undefined") {
@@ -56,17 +64,18 @@ export function useWorkbenchSplit(root: RefObject<HTMLDivElement | null>) {
     }
     window.addEventListener("resize", adjust);
     return () => window.removeEventListener("resize", adjust);
-  }, [applySplit]);
+  }, []);
 
   function startSplit(event: React.PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || splitDrag.current) return;
     const total = splitLayout.current?.clientWidth ?? 0;
     const left = root.current?.getBoundingClientRect().width ?? 0;
-    if (total <= 0 || left <= 0) return;
+    if (total <= 0 || left <= 0 || measure(total).narrow) return;
     splitDrag.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startWidth: left,
+      preferred,
       total,
     };
     try {
@@ -81,13 +90,20 @@ export function useWorkbenchSplit(root: RefObject<HTMLDivElement | null>) {
     const drag = splitDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const width = drag.startWidth + event.clientX - drag.startX;
-    applySplit((width / drag.total) * 100, drag.total);
+    const next =
+      event.clientX === drag.startX
+        ? drag.preferred
+        : clamp((width / drag.total) * 100, measure(drag.total));
+    // 释放坐标可能比最后一个 pointermove 更新，直接保存本次计算的值。
+    if (event.type === "pointerup") commit(next);
+    else setPreferred(next);
   }
 
   function finishSplit(event: React.PointerEvent<HTMLDivElement>) {
     const drag = splitDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (event.type === "pointerup") moveSplit(event);
+    else setPreferred(drag.preferred);
     splitDrag.current = null;
     try {
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -96,28 +112,34 @@ export function useWorkbenchSplit(root: RefObject<HTMLDivElement | null>) {
     } catch {
       /* 指针已由浏览器释放。 */
     }
-    remember("split", splitPercentRef.current);
   }
 
   function keyboardSplit(event: React.KeyboardEvent<HTMLDivElement>) {
-    const total = splitLayout.current?.clientWidth ?? 0;
     if (event.key === "Home") {
       event.preventDefault();
       resetSplit();
       return;
     }
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const total = splitLayout.current?.clientWidth ?? 0;
     if (total <= 0) return;
     event.preventDefault();
+    const bounds = measure(total);
+    if (bounds.narrow) return;
     const step = event.shiftKey ? 4 : 2;
-    applySplit(splitPercentRef.current + (event.key === "ArrowRight" ? step : -step), total);
-    remember("split", splitPercentRef.current);
+    const next = clamp(splitPercent + (event.key === "ArrowRight" ? step : -step), bounds);
+    if (next !== splitPercent) commit(next);
   }
 
   return {
     splitLayout,
     splitPercent,
+    narrow: range.narrow,
     separatorHandlers: {
+      "aria-valuemin": Math.round(range.min),
+      "aria-valuemax": Math.round(range.max),
+      "aria-valuenow": Math.round(splitPercent),
+      "aria-valuetext": "阅读区 " + String(Math.round(splitPercent)) + "%",
       onPointerDown: startSplit,
       onPointerMove: moveSplit,
       onPointerUp: finishSplit,

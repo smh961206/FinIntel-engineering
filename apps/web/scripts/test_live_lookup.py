@@ -31,10 +31,15 @@ def line(index: int) -> dict[str, object]:
         "start_ms": index * 1000,
         "end_ms": index * 1000 + 1000,
         "precision": "SEGMENT",
-        "text": f"离线分片 {index}" + (
-            (" 本段用于核对连续阅读和真实播放位置的合成文稿内容"
-             "组内保留不同分片完整文字以验证滚动跟随和分页恢复") * 2
-            if index not in (0, 3, 7, 51) else ""
+        "text": f"离线分片 {index}"
+        + (
+            (
+                " 本段用于核对连续阅读和真实播放位置的合成文稿内容"
+                "组内保留不同分片完整文字以验证滚动跟随和分页恢复"
+            )
+            * 2
+            if index not in (0, 3, 7, 51)
+            else ""
         ),
     }
 
@@ -196,7 +201,9 @@ def verify(
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
-        elif clip and path.startswith(playback.removesuffix("/playback") + "/archive-hls/"):
+        elif clip and path.startswith(
+            playback.removesuffix("/playback") + "/archive-hls/"
+        ):
             route.fulfill(status=404)
         elif clip and path in {playback + "/" + key(n) for n in (10, 11, 12)}:
             data = clip.read_bytes()
@@ -245,10 +252,10 @@ def verify(
         video = page.get_by_label("录像播放器")
         media = page.get_by_role("region", name="媒体回放")
         tabs = page.get_by_role("group", name="切换工作区")
-        blank = page.get_by_role("region", name="AI 问答")
-        expect(blank).to_be_empty()
+        expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
         expect(video).to_be_visible()
         if check_background:
+
             def leave_player() -> None:
                 page.evaluate("""() => {
                     history.pushState({}, "", "/contents");
@@ -273,7 +280,9 @@ def verify(
             leave_player()
             bar = page.get_by_role("region", name="后台播放器")
             expect(bar).to_be_visible()
-            assert node.evaluate("v=>v.isConnected && !!v.closest('[inert]') && !v.paused")
+            assert node.evaluate(
+                "v=>v.isConnected && !!v.closest('[inert]') && !v.paused"
+            )
             page.wait_for_function("v=>v.currentTime>0.2", arg=node)
             activate(bar.get_by_role("button", name="暂停后台播放"))
             page.wait_for_function("v=>v.paused", arg=node)
@@ -299,10 +308,14 @@ def verify(
             node = current_video()
             if not mobile and page.evaluate("document.pictureInPictureEnabled"):
                 activate(media.get_by_role("button", name="画中画", exact=True))
-                page.wait_for_function("v=>document.pictureInPictureElement===v", arg=node)
+                page.wait_for_function(
+                    "v=>document.pictureInPictureElement===v", arg=node
+                )
                 node.evaluate("v=>v.play()")
                 leave_player()
-                page.wait_for_function("v=>!!v.closest('[inert]') && !v.paused", arg=node)
+                page.wait_for_function(
+                    "v=>!!v.closest('[inert]') && !v.paused", arg=node
+                )
                 expect(bar).to_have_count(0)
                 page.evaluate("document.exitPictureInPicture()")
                 page.wait_for_function(
@@ -318,7 +331,9 @@ def verify(
             context.close()
             print(width, "默认切走暂停通过")
             return
-        expect(media.locator("[data-topic-node]")).to_have_count(0 if empty_documents else 1)
+        expect(media.locator("[data-topic-node]")).to_have_count(
+            0 if empty_documents else 1
+        )
         subtitle = media.get_by_role("note", name="视频字幕")
         if empty_documents:
             expect(subtitle).to_have_count(0)
@@ -333,25 +348,51 @@ def verify(
             expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
         for name in ("阅读设置", "导出逐字稿", "专注阅读"):
             expect(page.get_by_role("button", name=name, exact=True)).to_have_count(0)
-        left, player, chat = (node.bounding_box() for node in (tabs, media, blank))
+        left, player = (node.bounding_box() for node in (tabs, media))
         assert left
         assert player
-        assert chat
+        reading = page.locator("[data-reading-panel]")
+        bounds = reading.bounding_box()
+        assert bounds
+        collapse = media.get_by_role("button", name="收起画面")
+        expand = media.get_by_role("button", name="展开画面")
         if mobile:
-            assert player["y"] + player["height"] <= left["y"] < chat["y"]
+            assert player["y"] + player["height"] <= left["y"]
+            original_video = video.element_handle()
+            assert original_video
+            slider = media.get_by_role("slider", name="会话回放位置")
+            original_position = slider.input_value()
+            activate(collapse)
+            expect(expand).to_have_attribute("aria-expanded", "false")
+            expect(media.get_by_role("slider", name="音量")).to_be_visible()
+            expect(media.get_by_role("button", name="播放", exact=True)).to_be_enabled()
+            expect(slider).to_have_value(original_position)
+            assert original_video.evaluate("n=>n.isConnected && n.paused")
+            smaller = media.bounding_box()
+            assert smaller and smaller["height"] < player["height"] - 32
+            assert smaller["y"] + smaller["height"] <= tabs.bounding_box()["y"]
+            check_width()
+            activate(expand)
+            expect(collapse).to_have_attribute("aria-expanded", "true")
+            expect(slider).to_have_value(original_position)
+            assert original_video.evaluate("n=>n.isConnected && n.paused")
+            if not empty_documents:
+                expect(subtitle).to_have_text("离线分片 0")
         else:
+            expect(collapse).to_have_count(0)
             assert left["x"] + left["width"] < player["x"]
-            assert abs(chat["x"] - player["x"]) < 1
-            reading = page.locator("[data-reading-panel]")
-            bounds = reading.bounding_box()
-            assert bounds
+            total = reading.evaluate("n=>n.parentElement.clientWidth")
+            assert abs(bounds["width"] - min(0.58 * total, total - 364)) < 2, (
+                bounds,
+                total,
+            )
+            assert player["width"] >= 351
             bottom = page.locator("#app-workspace").evaluate("""node => {
                 const padding = parseFloat(getComputedStyle(node.firstElementChild).paddingBottom);
                 return node.getBoundingClientRect().bottom - padding;
             }""")
             assert abs(bounds["y"] - player["y"]) < 2, bounds
             assert abs(bounds["y"] + bounds["height"] - bottom) < 2, (bounds, bottom)
-        assert player["y"] + player["height"] <= chat["y"]
         if empty_documents:
             expect(media.locator("dl, h2")).to_have_count(0)
             assert media.evaluate(
@@ -416,7 +457,10 @@ def verify(
             box = rail.bounding_box()
             assert box
             assert skip_box
-            assert abs(skip_box["x"] + skip_box["width"] / 2 - box["x"] - box["width"] / 2) < 2
+            assert (
+                abs(skip_box["x"] + skip_box["width"] / 2 - box["x"] - box["width"] / 2)
+                < 2
+            )
             assert skip_box["y"] + skip_box["height"] <= box["y"]
             check_width()
             gap_point = {"x": 7 + (box["width"] - 14) * 5.5 / 9, "y": box["height"] / 2}
@@ -466,8 +510,19 @@ def verify(
             print(width, "空文稿、进度条缺口、延迟分片及 429 自动恢复通过")
             return
         expect(media.get_by_label("播放速度")).to_be_visible()
+        if mobile:
+            # 收起、展开会改变媒体高度。等待实际测量值写回，再检查吸顶几何。
+            page.wait_for_function(
+                """() => {
+                const el = document.querySelector('.live-player');
+                const offset = el?.parentElement.style.getPropertyValue('--player-height');
+                return el && Math.abs(parseFloat(offset) - el.getBoundingClientRect().height) < 1;
+            }""",
+                timeout=3500,
+            )
         # 补长工作区，验证外层滚动时页签紧贴工作区或播放器下沿。
-        delta = tabs.evaluate("""(tabs, mobile) => {
+        delta = tabs.evaluate(
+            """(tabs, mobile) => {
           const panel = tabs.closest('[data-reading-panel]');
           const ws = document.querySelector('#app-workspace');
           const spacer = document.createElement('div');
@@ -489,7 +544,9 @@ def verify(
           spacer.remove();
           ws.scrollTop = start;
           return delta;
-        }""", mobile)
+        }""",
+            mobile,
+        )
         assert max(map(abs, delta)) < 2, delta
         if mobile:
             workspace = page.locator("#app-workspace")
@@ -551,7 +608,9 @@ def verify(
         expect(transcript).to_be_visible()
         transcript.dispatch_event("wheel", {"deltaY": 120})
         page.wait_for_timeout(100)
-        transcript.evaluate("node => node.scrollTop = node.scrollHeight - node.clientHeight - 80")
+        transcript.evaluate(
+            "node => node.scrollTop = node.scrollHeight - node.clientHeight - 80"
+        )
         geometry = transcript.evaluate(
             "n => [n.scrollTop, n.scrollHeight, n.clientHeight, "
             "n.querySelectorAll('article').length]"
@@ -619,12 +678,16 @@ def verify(
         )
         after = transcript.evaluate("node => node.scrollTop")
         assert after == position, (
-            "手动阅读期间跨片播放抢走了阅读位置", position, after,
+            "手动阅读期间跨片播放抢走了阅读位置",
+            position,
+            after,
         )
         expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
         expect(video).to_have_count(0)
         # 连续正文接排后，桌面视口内可能已经完整显示跳过缺口后的分片。
-        next_visible = transcript.get_by_role("button", name="离线分片 7", exact=True).evaluate(
+        next_visible = transcript.get_by_role(
+            "button", name="离线分片 7", exact=True
+        ).evaluate(
             """node => {
                 const panel = node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect()
                 const rect = node.getBoundingClientRect()
@@ -648,12 +711,24 @@ def verify(
             "return v?.src.endsWith(id)&&Math.abs(v.currentTime-1)<0.25&&!v.seeking}",
             arg=key(11),
         )
-        expect(transcript.locator('[data-playing-transcript="true"]')).to_contain_text("离线分片 3")
-        page.wait_for_function("() => !document.querySelector('video:not([hidden])')?.paused")
+        expect(transcript.locator('[data-playing-transcript="true"]')).to_contain_text(
+            "离线分片 3"
+        )
+        page.wait_for_function(
+            "() => !document.querySelector('video:not([hidden])')?.paused"
+        )
         activate(media.get_by_role("button", name="暂停", exact=True))
-        expect(transcript.locator("[data-transcript-paragraph][data-selected]")).to_have_count(1)
+        expect(
+            transcript.locator("[data-transcript-paragraph][data-selected]")
+        ).to_have_count(1)
+        if mobile:
+            activate(collapse)
+            expect(expand).to_be_visible()
         activate(tabs.get_by_role("button", name="时间轴", exact=True))
         activate(page.get_by_role("button", name="定位主题录像 00:00:07", exact=True))
+        if mobile:
+            expect(collapse).to_have_attribute("aria-expanded", "true")
+            expect(expand).to_have_count(0)
         expect(video).to_have_attribute("src", playback + "/" + key(12))
         topic = page.get_by_role("button", name="跨页主题", exact=False)
         expect(topic).to_have_attribute("aria-current", "time")
@@ -666,7 +741,9 @@ def verify(
         expect(transcript.locator("mark")).to_have_text("离线分片 51")
         assert calls == [0, 25, 50], calls
         expect(transcript.get_by_role("article")).to_have_count(75)
-        expect(transcript.locator("mark[data-active-search-hit]")).to_have_text("离线分片 51")
+        expect(transcript.locator("mark[data-active-search-hit]")).to_have_text(
+            "离线分片 51"
+        )
         assert timeline_slider.input_value() == before_search
         expect(transcript.locator('article[aria-current="true"]')).to_have_count(0)
         active_paragraph = transcript.locator("[data-transcript-paragraph]").filter(
@@ -722,7 +799,7 @@ def verify(
         return
     switch = page.get_by_role("group", name="切换工作区")
     expect(switch).to_be_visible()
-    expect(page.get_by_role("region", name="AI 问答")).to_be_empty()
+    expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
     if mobile:
         footer = page.get_by_role("contentinfo")
         trigger = footer.get_by_test_id("platform-auth-trigger")

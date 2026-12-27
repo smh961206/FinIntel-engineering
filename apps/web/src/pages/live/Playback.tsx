@@ -1,6 +1,8 @@
 import { useCallback, useEffectEvent, useEffect, useRef, useState } from "react";
 import {
   CircleAlert,
+  ChevronsDown,
+  ChevronsUp,
   AudioLines,
   SkipForward,
   Film,
@@ -124,6 +126,7 @@ function mediaSessionOwner(frame: HTMLDivElement | null): HTMLVideoElement | nul
 export function Playback({
   playback,
   topics = [],
+  narrow = false,
   title,
   subtitle,
   start,
@@ -140,6 +143,7 @@ export function Playback({
 }: {
   title?: string;
   topics?: ApiSchemas["TimelineEntry"][];
+  narrow?: boolean;
   subtitle?: string | undefined;
   playback: PlaybackView;
   start: number | null;
@@ -223,6 +227,7 @@ export function Playback({
   const [overControls, setOverControls] = useState(false);
   const [idle, setIdle] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [delayed, setDelayed] = useState(false);
   const [pipEpoch, setPipEpoch] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
@@ -769,7 +774,10 @@ export function Playback({
       ]
     : sources;
   const action = finished ? "重新播放" : wantsPlay ? "暂停" : "播放";
-  const controlsHidden = idle && playing && !buffering && !overControls;
+  // 收起只改变布局。保留原画面节点、音量、播放意图、进度和缺口处置能力。
+  const collapsible = narrow && !fullscreen && !!playable && !gap && !error;
+  const compact = collapsible && collapsed;
+  const controlsHidden = !compact && idle && playing && !buffering && !overControls;
   return (
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
       {workspace.background}
@@ -783,7 +791,9 @@ export function Playback({
           "@container isolate flex items-center justify-center overflow-hidden bg-black text-white " +
           (fullscreen
             ? "fixed inset-0 z-50 h-dvh w-screen"
-            : "relative aspect-video max-h-[68vh] min-h-52 w-full rounded-[11px]")
+            : compact
+              ? "relative w-full flex-col rounded-[11px] pt-14"
+              : "relative aspect-video max-h-[68vh] min-h-52 w-full rounded-[11px]")
         }
       >
         {playable &&
@@ -821,9 +831,12 @@ export function Playback({
                       : base + "/playback/" + id
                 }
                 hidden={!active}
-                aria-hidden={!active}
+                aria-hidden={!active || compact}
                 aria-label={active ? "录像播放器" : undefined}
-                className="absolute inset-0 size-full object-contain"
+                className={cn(
+                  "absolute inset-0 size-full object-contain",
+                  compact && "pointer-events-none opacity-0",
+                )}
                 playsInline
                 preload={active ? "metadata" : "auto"}
                 muted={!active || muted}
@@ -956,7 +969,7 @@ export function Playback({
               />
             );
           })}
-        {subtitle && playable && !error && !gap && (
+        {!compact && subtitle && playable && !error && !gap && (
           <div
             className={cn(
               "pointer-events-none absolute inset-x-3 flex justify-center transition-[bottom] duration-200 motion-reduce:transition-none",
@@ -1022,6 +1035,13 @@ export function Playback({
               </Button>
             )}
           </div>
+        ) : compact ? (
+          (reloading || buffering || pendingSeek !== null) && (
+            <InlineLoading
+              className="text-white"
+              label={reloading ? "正在重新加载直播流" : "正在缓冲"}
+            />
+          )
         ) : playable ? (
           <button
             type="button"
@@ -1096,6 +1116,28 @@ export function Playback({
             </div>
           </div>
         )}
+        {collapsible && (
+          <button
+            type="button"
+            aria-expanded={!compact}
+            title={compact ? "展开画面" : "收起画面，保留声音和播放控制"}
+            className={cn(
+              "absolute top-2 left-2 inline-flex min-h-11 items-center gap-1 rounded-control bg-black/70 px-2 text-xs text-white hover:bg-black/90 focus-visible:opacity-100",
+              controlsHidden && "pointer-events-none opacity-0",
+            )}
+            onClick={() => {
+              setCollapsed(!compact);
+              wake();
+            }}
+          >
+            {compact ? (
+              <ChevronsDown aria-hidden className="size-4" />
+            ) : (
+              <ChevronsUp aria-hidden className="size-4" />
+            )}
+            {compact ? "展开画面" : "收起画面"}
+          </button>
+        )}
         {workspace.toggleBackground && (
           <button
             type="button"
@@ -1115,7 +1157,11 @@ export function Playback({
         {hint && (
           <span
             role="status"
-            className="absolute top-3 left-2 max-w-[calc(100%-8rem)] rounded-md bg-black/80 px-3 py-1 text-xs"
+            className={cn(
+              "rounded-md bg-black/80 px-3 py-1 text-xs",
+              !compact && "absolute left-2 max-w-[calc(100%-8rem)]",
+              !compact && (collapsible ? "top-14" : "top-3"),
+            )}
           >
             {hint}
           </span>
@@ -1123,10 +1169,11 @@ export function Playback({
         <div
           onPointerEnter={(event) => setOverControls(event.pointerType === "mouse")}
           onPointerLeave={() => setOverControls(false)}
-          className={
-            "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1 text-white transition-opacity has-[:focus-visible]:opacity-100 @md:px-4 @md:pb-2 " +
-            (controlsHidden ? "pointer-events-none opacity-0" : "")
-          }
+          className={cn(
+            "bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1 text-white transition-opacity has-[:focus-visible]:opacity-100 @md:px-4 @md:pb-2",
+            compact ? "relative w-full" : "absolute inset-x-0 bottom-0",
+            controlsHidden && "pointer-events-none opacity-0",
+          )}
         >
           <PlaybackRail
             topics={topics}

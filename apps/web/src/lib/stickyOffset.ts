@@ -4,11 +4,22 @@ function measureOffset(property: string) {
     const parent = element?.parentElement;
     if (!element || !parent || typeof ResizeObserver === "undefined") return;
     const toolbar = element.matches(".list-toolbar, .editor-toolbar, .prompt-toolbar");
-    const workspace = toolbar ? element.closest<HTMLElement>("[data-workspace-scroll]") : null;
+    const player = property === "--player-height";
+    const workspace =
+      toolbar || player ? element.closest<HTMLElement>("[data-workspace-scroll]") : null;
     const update = () => {
       const height = element.getBoundingClientRect().height;
       // 低高度或放大后筛选区可能占满一屏。让过高的区域随页滚动，表头同步贴顶。
-      const unpin = !!workspace?.clientHeight && height > workspace.clientHeight * 0.4;
+      const unpin = toolbar && !!workspace?.clientHeight && height > workspace.clientHeight * 0.4;
+      if (player && workspace?.clientHeight && workspace.firstElementChild) {
+        // 用实际滚动区扣除底部留白和媒体与正文之间的间距，兼容触控底栏、键盘和缩放。
+        const bottom = parseFloat(getComputedStyle(workspace.firstElementChild).paddingBottom) || 0;
+        const gap = parseFloat(getComputedStyle(parent).rowGap) || 0;
+        parent.style.setProperty(
+          "--reading-space",
+          `${Math.max(0, workspace.clientHeight - bottom - gap)}px`,
+        );
+      }
       if (toolbar) element.toggleAttribute("data-flowing", unpin);
       parent.style.setProperty(property, `${unpin ? 0 : height}px`);
     };
@@ -19,6 +30,7 @@ function measureOffset(property: string) {
     return () => {
       observer.disconnect();
       if (toolbar) element.removeAttribute("data-flowing");
+      if (player) parent.style.removeProperty("--reading-space");
       parent.style.removeProperty(property);
     };
   };
