@@ -11,6 +11,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { Tabs, TabsContent } from "../../components/ui/tabs";
+import { useTabState } from "../../stores/tabState";
 import { SummaryProfileTabs } from "../SummaryProfileTabs";
 import { summaryProfiles, type Profile } from "../summaryProfiles";
 import { editorRoute, MAX_ROUTE_OUTPUT_TOKENS, routeErrors, spendByModel } from "./sceneValidation";
@@ -117,7 +118,11 @@ export function SceneRouteEditor({
   update: (policy: ServicePolicy) => void;
 }) {
   const base = editorRoute(scene, policy);
-  const [profile, setProfile] = useState<Profile>("chapter_page");
+  const [selected, setProfile] = useTabState<Profile>(
+    `prompt-profile-${scene.code}`,
+    "chapter_page",
+  );
+  const profile = summaryProfiles.find(([key]) => key === selected)?.[0] ?? "chapter_page";
   const summary = scene.code === "PT-010";
   const initial = {
     model: base.model,

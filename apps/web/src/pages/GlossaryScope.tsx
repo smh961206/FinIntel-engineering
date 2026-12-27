@@ -11,7 +11,7 @@ import { InlineLoading } from "../components/ui/skeleton";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { cn } from "../lib/utils";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useLayoutStore } from "../stores/layoutStore";
 import { useTabIdentity, useTabState } from "../stores/tabState";
 import { accountIdentifier, platform, root } from "./creatorConfig";
@@ -22,7 +22,7 @@ type WorkingCopy = { dirty?: boolean; saved?: { revision?: number } | null };
 
 function glossaryHint(glossary: Glossary | undefined, copy: WorkingCopy | null) {
   if (copy?.dirty) return "未保存修改";
-  if (copy?.saved?.revision) return `草稿 V${copy.saved.revision} · 已保存`;
+  if (copy?.saved?.revision) return `上次选择草稿 V${copy.saved.revision}`;
   if (!glossary) return "读取版本";
   if (glossary.state === "published") return `已发布 V${glossary.revision}`;
   return "初始词库";
@@ -78,6 +78,17 @@ export function GlossaryScope({
   );
   const [search, setSearch] = useTabState("glossary.creators.search", "");
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  const directoryId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const directory = useRef<HTMLDivElement>(null);
+  function selectOwner(id: string | null) {
+    onSelect(id);
+    // 宽屏保留当前行焦点。触屏切换词库后，先把焦点送回可见的目录按钮再收起。
+    if (toggle.current?.getClientRects().length) {
+      toggle.current.focus({ preventScroll: true });
+      setDirectoryOpen(false);
+    }
+  }
   const query = useDebouncedValue(search.trim());
   const waiting = query !== search.trim();
   const creators = useInfiniteQuery({
@@ -115,7 +126,16 @@ export function GlossaryScope({
           词库目录
         </PanelHeading>
         <Button
-          className="lg:hidden"
+          ref={toggle}
+          className="min-h-11 lg:hidden"
+          aria-controls={directoryId}
+          onBlur={(event) => {
+            if (!event.relatedTarget && !event.currentTarget.getClientRects().length) {
+              directory.current
+                ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+                ?.focus({ preventScroll: true });
+            }
+          }}
           variant="ghost"
           size="compact"
           aria-expanded={directoryOpen}
@@ -131,7 +151,21 @@ export function GlossaryScope({
             : `${(creators.data?.pages[0]?.total_count ?? 0) + 1} 个词库`}
         </span>
       </div>
-      <div className={cn(!directoryOpen && "hidden lg:block")}>
+      <div
+        ref={directory}
+        id={directoryId}
+        className={cn(!directoryOpen && "hidden lg:block")}
+        onFocusCapture={() => setDirectoryOpen(true)}
+        onBlurCapture={(event) => {
+          if (
+            event.relatedTarget &&
+            !event.currentTarget.contains(event.relatedTarget) &&
+            !toggle.current?.getClientRects().length
+          ) {
+            setDirectoryOpen(false);
+          }
+        }}
+      >
         <div className="relative mt-3">
           <SearchInput
             label="搜索词库"
@@ -148,10 +182,7 @@ export function GlossaryScope({
             label="全局词库"
             hint={glossaryHint(global.data, globalCopy)}
             selected={owner === null}
-            onSelect={() => {
-              onSelect(null);
-              setDirectoryOpen(false);
-            }}
+            onSelect={() => selectOwner(null)}
           />
           <p className="px-2 pt-2 text-xs font-medium text-secondary">博主专用</p>
           {owner && !selectedVisible && pinned.data && (
@@ -161,10 +192,7 @@ export function GlossaryScope({
               selected
               glossary={selected.data}
               copy={readCopy(copies, owner)}
-              onSelect={() => {
-                onSelect(owner);
-                setDirectoryOpen(false);
-              }}
+              onSelect={() => selectOwner(owner)}
             />
           )}
           {loading ? (
@@ -192,10 +220,7 @@ export function GlossaryScope({
                   selected={owner === creator.id}
                   glossary={owner === creator.id ? selected.data : undefined}
                   copy={readCopy(copies, creator.id)}
-                  onSelect={() => {
-                    onSelect(creator.id);
-                    setDirectoryOpen(false);
-                  }}
+                  onSelect={() => selectOwner(creator.id)}
                 />
               ))}
             </>
@@ -249,7 +274,7 @@ function CreatorItem({
           : copy?.dirty
             ? "未保存修改"
             : copy?.saved
-              ? "草稿已保存"
+              ? "上次查看草稿"
               : "专用词库"
       }
       selected={selected}

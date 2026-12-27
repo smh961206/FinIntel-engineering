@@ -136,6 +136,27 @@ def check_scope(page) -> None:
     expect(page).to_have_url("https://glossary.invalid/glossary")
 
 
+def check_directory_focus(page, width: int, height: int) -> None:
+    directory = page.get_by_role("complementary", name="词库目录")
+    field = directory.get_by_role("textbox", name="搜索词库")
+    toggle = directory.get_by_role("button", name="词库目录")
+    field.fill("海风")
+    field.evaluate("el => el.setSelectionRange(0, 1, 'backward')")
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    assert toggle.evaluate("el => el.offsetHeight >= 44")
+    expect(field).to_be_focused()
+    assert field.evaluate(
+        "el => [el.selectionStart, el.selectionEnd, el.selectionDirection]"
+    ) == [0, 1, "backward"]
+    field.fill("")
+    directory.get_by_role("button", name="全局词库").click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(toggle).to_be_focused()
+    page.set_viewport_size({"width": width, "height": height})
+    expect(directory.get_by_role("button", name="全局词库")).to_be_focused()
+
+
 def check_term_position(page, width: int, height: int) -> None:
     directory = page.get_by_role("complementary", name="词库目录")
     owner = directory.get_by_role("button", name=creator["name"])
@@ -315,6 +336,7 @@ def verify(browser, width: int, height: int) -> None:
     check_scope(page)
     if width >= 1024:
         check_directory_sticky(page)
+        check_directory_focus(page, width, height)
         check_term_position(page, width, height)
     page.get_by_role("button", name="打开版本历史").click()
     history = page.get_by_role("dialog", name="版本历史")
@@ -331,7 +353,18 @@ def verify(browser, width: int, height: int) -> None:
     expect(history.get_by_role("list", name="版本历史")).to_be_visible()
     selected = history.get_by_role("button", name="草稿 V2")
     selected.click()
-    page.get_by_role("button", name="打开版本历史，当前为草稿 V2").click()
+    draft_switch = page.get_by_role("button", name="打开版本历史，当前为草稿 V2")
+    expect(draft_switch).to_be_visible()
+    if width >= 1024:
+        page.set_viewport_size({"width": 390, "height": 844})
+        with page.expect_response(f"**/api/v1/glossary/versions/{draft_id}"):
+            page.reload()
+        expect(draft_switch).to_be_visible()
+        expect(page.get_by_role("button", name="编辑 草稿词条")).to_be_visible()
+        expect(page.get_by_role("button", name="发布词库")).to_be_enabled()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": width, "height": height})
+    draft_switch.click()
     for revision in (3, 2):
         expect(selected).to_have_attribute("aria-pressed", "true")
         history.get_by_role("button", name=f"丢弃 V{revision} 草稿").click()

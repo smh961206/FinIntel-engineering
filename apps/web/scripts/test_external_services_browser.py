@@ -487,6 +487,21 @@ def verify(browser: Browser, width: int, height: int) -> None:
         expect(dialog.get_by_label(field, exact=True)).to_have_attribute(
             "type", "password"
         )
+    if width == 1440:
+        only_here = "fixture-dialog-memory-only"
+        secret = dialog.get_by_label("App Secret", exact=True)
+        secret.fill(only_here)
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(secret).to_have_value(only_here)
+        assert page.evaluate(
+            "marker => [localStorage,sessionStorage].every(s => "
+            "!JSON.stringify(s).includes(marker))",
+            only_here,
+        )
+        dialog.get_by_role("button", name="取消").click()
+        page.set_viewport_size({"width": width, "height": height})
+        page.get_by_role("button", name="Longbridge（长桥） 配置凭据").click()
+        expect(secret).to_have_value("")
     expect(dialog.get_by_role("button", name="保存凭据")).to_be_disabled()
     assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
     dialog.get_by_role("button", name="取消").click()
@@ -494,6 +509,13 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(page.get_by_text("未保存修改", exact=True)).to_be_visible()
+    if width == 1440:
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.reload()
+        expect(page.get_by_role("radio", name="Tushare")).to_be_checked()
+        expect(page.get_by_text("未保存修改", exact=True)).to_be_visible()
+        assert published["revision"] == 0 and next_revision == 1
+        page.set_viewport_size({"width": width, "height": height})
     expect(page.get_by_role("button", name="保存设置", exact=True)).to_be_in_viewport()
     page.get_by_role("button", name="保存设置", exact=True).click()
     expect(
@@ -537,6 +559,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
         current = history_dialog.get_by_role("button", name="草稿 V4", exact=True)
         current.click()
         expect(switch).to_have_accessible_name("打开版本历史，当前为草稿 V4")
+        page.set_viewport_size(
+            {"width": 390 if width == 1440 else 1440, "height": height}
+        )
+        page.reload()
+        expect(switch).to_have_accessible_name("打开版本历史，当前为草稿 V4")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert published["revision"] == 1 and next_revision == 2
+        page.set_viewport_size({"width": width, "height": height})
         switch.click()
         history_dialog.evaluate(
             "el => Promise.all(el.getAnimations().map(a => a.finished))"

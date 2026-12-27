@@ -1,3 +1,4 @@
+import { DraftRecovery } from "../../components/DraftRecovery";
 import { measureEditor } from "../../lib/stickyOffset";
 import { DraftDiscardAction, DraftDiscardConfirmation } from "../../components/DraftDiscard";
 import { useSaveShortcut } from "../../lib/useSaveShortcut";
@@ -194,9 +195,39 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const [discardDraft, setDiscardDraft] = useState<DiscardRequest | null>(null);
   const [notice, setNotice] = useState("");
   const published = data.published;
-  const working = draft
-    ? { ...draft, saved: draft.saved ?? null, dirty: draft.dirty ?? true }
-    : null;
+  const [restoredKey] = useState(() => draft?.key);
+  const restore = draft?.key === restoredKey && draft?.dirty === false ? draft.saved : null;
+  const history = useQuery({
+    refetchOnMount: restore ? "always" : true,
+    queryKey: [...root, "history"],
+    queryFn: ({ signal }) => loadPolicyHistory(signal),
+  });
+  const confirmed =
+    restore && history.isSuccess && history.isFetchedAfterMount
+      ? history.data.items.find(
+          (version) =>
+            version.revision === restore.revision &&
+            version.state === "draft" &&
+            (version.base_revision ?? published.revision) === draft?.base,
+        )
+      : undefined;
+  const working = restore
+    ? confirmed && draft
+      ? {
+          ...draft,
+          saved: confirmed,
+          policy: openPolicy(
+            {
+              ...confirmed.policy,
+              routes: confirmed.policy.routes ?? published.policy.routes ?? {},
+            },
+            data.a_share_provider,
+          ),
+        }
+      : null
+    : draft
+      ? { ...draft, saved: draft.saved ?? null, dirty: draft.dirty ?? true }
+      : null;
   const policy = preview?.policy ?? working?.policy ?? published.policy;
   const selected = policy.a_share_provider ?? data.a_share_provider;
   const stale = working !== null && working.base !== published.revision;
@@ -209,10 +240,6 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const deepseek = useQuery({
     queryKey: ["external-services", "deepseek-credential"],
     queryFn: ({ signal }) => loadDeepSeekCredential(signal),
-  });
-  const history = useQuery({
-    queryKey: [...root, "history"],
-    queryFn: ({ signal }) => loadPolicyHistory(signal),
   });
   const historyItems = (history.data?.items ?? []).filter((item) =>
     archivedHistory ? item.state === "discarded" : item.state !== "discarded",
@@ -359,6 +386,16 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
     setDraft(null);
     setNotice(`已回滚至 V${target.revision}`);
     await client.invalidateQueries({ queryKey: root });
+  }
+  if (restore && !confirmed) {
+    return (
+      <DraftRecovery
+        pending={history.isPending || history.isFetching}
+        destination="设置"
+        retry={() => void history.refetch()}
+        onReturn={() => setDraft(null)}
+      />
+    );
   }
   const deepseekServices = data.catalog.filter((service) => service.provider === "deepseek");
   const longbridge = data.catalog.find((service) => service.key === "longbridge.financial");

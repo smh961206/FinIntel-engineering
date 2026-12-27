@@ -21,8 +21,11 @@ export async function listGlossaryVersions(creatorId: string | null, signal: Abo
   return required((await api.GET("/glossary/versions", { params: scope(creatorId), signal })).data);
 }
 
-export async function readGlossaryVersion(id: string) {
-  return required((await api.GET("/glossary/versions/{id}", { params: { path: { id } } })).data);
+export async function readGlossaryVersion(id: string, signal?: AbortSignal) {
+  return required(
+    (await api.GET("/glossary/versions/{id}", { signal: signal ?? null, params: { path: { id } } }))
+      .data,
+  );
 }
 
 export async function saveGlossary(body: ApiSchemas["GlossaryWrite"], csrf: string, key: string) {

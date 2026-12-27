@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -690,3 +690,36 @@ it("配置状态页提示缺项，并说明录制仍可使用", async () => {
     ),
   );
 });
+
+it.each(["discarded", "denied", "updated"])(
+  "调用策略恢复草稿时核验历史，避免回显旧选择（%s）",
+  async (mode) => {
+    const user = userEvent.setup();
+    renderPolicyDrafts();
+    await user.click(await screen.findByRole("button", { name: /打开版本历史/ }));
+    await user.click(await screen.findByRole("button", { name: "草稿 V2" }));
+    expect(await screen.findByRole("radio", { name: "Tushare" })).toBeChecked();
+    cleanup();
+    server.use(
+      http.get("*/api/v1/external-services/versions", () =>
+        mode === "denied"
+          ? HttpResponse.json({ title: "无权访问" }, { status: 403 })
+          : HttpResponse.json({
+              items: [
+                {
+                  revision: 2,
+                  base_revision: 1,
+                  state: mode === "discarded" ? "discarded" : "draft",
+                  policy: { a_share_provider: "hithink" },
+                },
+              ],
+            }),
+      ),
+    );
+    render(<App />);
+    if (mode !== "updated")
+      await user.click(await screen.findByRole("button", { name: "返回当前设置" }));
+    expect(await screen.findByRole("radio", { name: "同花顺 Financial-API" })).toBeChecked();
+    if (mode !== "updated") expect(screen.getByRole("button", { name: "保存设置" })).toBeDisabled();
+  },
+);

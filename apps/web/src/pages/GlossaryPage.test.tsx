@@ -423,7 +423,7 @@ function renderGlossaryDrafts(count: number, published: boolean) {
     }),
   );
   window.history.replaceState({}, "", "/glossary");
-  render(<App />);
+  return { ...render(<App />), drafts };
 }
 
 it("保存草稿后可丢弃，已丢弃列表只读查看词条", async () => {
@@ -666,3 +666,38 @@ it("关闭词条弹窗后手动切到搜索，延迟回焦不抢占", async () =
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(search).toHaveFocus();
 });
+
+it.each(["discarded", "other", "denied", "updated"])(
+  "恢复词库已保存草稿须重新核验版本、归属和可读性（%s）",
+  async (mode) => {
+    const user = userEvent.setup();
+    const view = renderGlossaryDrafts(1, true);
+    await user.click(await screen.findByRole("button", { name: /打开版本历史/ }));
+    await user.click(await screen.findByRole("button", { name: "草稿 V2" }));
+    await screen.findByText("费半指数");
+    view.unmount();
+    const next = {
+      ...view.drafts[0],
+      terms: [{ term: "服务端原件", cues: [], approved_aliases: [] }],
+    };
+    server.use(
+      http.get("*/api/v1/glossary/versions/:id", () => {
+        if (mode === "denied") return HttpResponse.json({ title: "无权访问" }, { status: 403 });
+        if (mode === "other") return HttpResponse.json({ ...next, creator_id: "wrong" });
+        if (mode === "discarded") return HttpResponse.json({ ...next, state: "discarded" });
+        return HttpResponse.json(next);
+      }),
+    );
+    render(<App />);
+    if (mode === "updated") {
+      expect(await screen.findByText("服务端原件")).toBeVisible();
+      expect(screen.getByRole("button", { name: "发布词库" })).toBeEnabled();
+    } else {
+      await user.click(await screen.findByRole("button", { name: "返回当前词库" }));
+      expect(await screen.findByText("融资融券")).toBeVisible();
+      expect(screen.getByRole("button", { name: "发布词库" })).toBeDisabled();
+      expect(screen.queryByText("服务端原件")).toBeNull();
+    }
+    expect(screen.queryByText("费半指数")).toBeNull();
+  },
+);

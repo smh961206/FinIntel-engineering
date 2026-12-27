@@ -1,3 +1,4 @@
+import { DraftRecovery } from "../components/DraftRecovery";
 import { EmptyState } from "../components/states";
 import { useSaveShortcut } from "../lib/useSaveShortcut";
 import { SearchInput } from "../components/ui/search-input";
@@ -305,7 +306,33 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   });
   const saveButton = useSaveShortcut();
   const scope = owner ?? "global";
-  const [copy, setCopy] = useTabState<WorkingCopy | null>(`glossary-copy:${scope}`, null);
+  const [local, setCopy] = useTabState<WorkingCopy | null>(`glossary-copy:${scope}`, null);
+  // 本机选中的已保存草稿只用于定位。重新进入词库时须以服务端当前可读的内容为准。
+  const [restoredKey] = useState(() => local?.key);
+  const restoreId = local && local.key === restoredKey && !local.dirty ? local.saved?.id : null;
+  const restored = useQuery({
+    queryKey: ["glossary", owner, "restore", restoreId],
+    enabled: !!restoreId && current.isSuccess,
+    refetchOnMount: "always",
+    queryFn: ({ signal }) => {
+      if (!restoreId) throw new Error("没有可核对的草稿");
+      return readGlossaryVersion(restoreId, signal);
+    },
+  });
+  const record = restored.data;
+  const verified =
+    restoreId &&
+    restored.isSuccess &&
+    record?.id === restoreId &&
+    record.creator_id === owner &&
+    record.state === "draft" &&
+    record.revision === local?.saved?.revision &&
+    record.base_version_id === local.base;
+  const copy = !restoreId
+    ? local
+    : verified
+      ? { ...local, terms: record.terms, counts: record.call_counts, saved: record }
+      : null;
   const [search, setSearch] = useTabState(`glossary-search:${scope}`, "");
   const [editing, setEditing] = useState<GlossaryTerm | null>(null);
   const [removing, setRemoving] = useState<GlossaryTerm | null>(null);
@@ -416,7 +443,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const pagination = usePagination(
     filtered,
     // 同一应用标签可以切换多个词库。加载时尚未取得版本，不能清掉已保存的页码。
-    active ? `glossary.terms.page:${scope}` : "glossary.terms.pending",
+    active && (!restoreId || verified) ? `glossary.terms.page:${scope}` : "glossary.terms.pending",
     JSON.stringify([search, preview?.id ?? work]),
     pageSize,
   );
@@ -462,6 +489,16 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
         message={current.error.message}
       />
     );
+  if (restoreId && (!verified || !restored.isFetchedAfterMount)) {
+    return (
+      <DraftRecovery
+        pending={current.isSuccess && (restored.isFetching || restored.isPending)}
+        destination="词库"
+        retry={() => void (current.isSuccess ? restored.refetch() : current.refetch())}
+        onReturn={() => setCopy(null)}
+      />
+    );
+  }
   const selectedVersion = displayed ?? active;
   const fallback = active.state === "seed" ? "初始词库" : "当前发布版";
 
