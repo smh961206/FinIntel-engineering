@@ -30,10 +30,12 @@ import {
   GitFork,
   ReceiptText,
   ListTree,
+  Maximize2,
+  Minimize2,
   ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
 import { RowSkeletons } from "../components/Loading";
@@ -714,18 +716,22 @@ function TaskOutputs({ task }: { task: Task }) {
 }
 
 function DetailSection({
+  id,
   icon: Icon,
   title,
   children,
 }: {
+  id: string;
   icon: typeof History;
   title: string;
   children: ReactNode;
 }) {
   return (
     <section
+      id={id}
+      tabIndex={-1}
       aria-label={title}
-      className="min-w-0 space-y-3 rounded-[8px] border border-border bg-surface p-4"
+      className="min-w-0 scroll-mt-4 space-y-3 rounded-[8px] border border-border bg-surface p-4 focus-visible:outline-2 focus-visible:outline-accent"
     >
       <PanelHeading as="h3" icon={Icon}>
         {title}
@@ -759,6 +765,9 @@ export function TaskMoreDetailsButton() {
 }
 
 export function TaskPanels({ task }: { task: Task }) {
+  const prefix = useId();
+  const [wide, setWide] = useState(false);
+  const WidthIcon = wide ? Minimize2 : Maximize2;
   const history = useAttempts(task.id);
   const latest = history.data?.pages[0]?.items.find(
     (attempt) => attempt.attempt_no === task.attempt_no,
@@ -766,18 +775,56 @@ export function TaskPanels({ task }: { task: Task }) {
   return (
     <div className="space-y-4">
       <TaskStatus task={task} latest={latest} />
-      <TaskSummary task={task} latest={latest} />
       <TaskOutputs task={task} />
-      <DialogContent motion="right-sheet">
-        <DialogHeader>
-          <DialogTitle icon={ListTree}>更多详情</DialogTitle>
+      <TaskSummary task={task} latest={latest} />
+      <DialogContent
+        motion="right-sheet"
+        className={wide ? "sm:w-[min(840px,calc(100vw-16px))]" : undefined}
+        onCloseAutoFocus={() => setWide(false)}
+      >
+        <DialogHeader className="pb-2">
+          <div className="flex items-center justify-between">
+            <DialogTitle icon={ListTree}>更多详情</DialogTitle>
+            <Button
+              size="iconCompact"
+              variant="ghost"
+              aria-label={wide ? "恢复默认宽度" : "加宽详情"}
+              title={wide ? "恢复默认宽度" : "加宽详情"}
+              className="hidden sm:inline-flex pointer-coarse:size-11"
+              onClick={() => setWide(!wide)}
+            >
+              <WidthIcon aria-hidden />
+            </Button>
+          </div>
           <DialogDescription>
             {taskTitle(task.kind, task.stage)} ·{" "}
             {task.attempt_no ? `第 ${task.attempt_no} 次尝试` : "尚未开始"}
           </DialogDescription>
+          <nav aria-label="详情内定位" className="-ml-2 mt-1 -mr-7 flex flex-wrap">
+            {["执行过程", "调用信息", "关联任务"].map((title) => {
+              const target = prefix + title;
+              return (
+                <Button
+                  key={title}
+                  size="compact"
+                  variant="ghost"
+                  className="px-2 text-accent pointer-coarse:h-11"
+                  aria-label={"定位到" + title}
+                  aria-controls={target}
+                  onClick={() => {
+                    const section = document.getElementById(target);
+                    section?.focus({ preventScroll: true });
+                    section?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  {title}
+                </Button>
+              );
+            })}
+          </nav>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <DetailSection icon={History} title="执行过程">
+          <DetailSection id={prefix + "执行过程"} icon={History} title="执行过程">
             <ExecutionHistory history={history} task={task} />
             <DetailGroup title="执行步骤">
               <TaskTraceContent
@@ -789,7 +836,7 @@ export function TaskPanels({ task }: { task: Task }) {
               />
             </DetailGroup>
           </DetailSection>
-          <DetailSection icon={ReceiptText} title="调用信息">
+          <DetailSection id={prefix + "调用信息"} icon={ReceiptText} title="调用信息">
             <DetailGroup title="调用明细">
               <TaskTraceContent
                 id={task.id}
@@ -805,7 +852,7 @@ export function TaskPanels({ task }: { task: Task }) {
               </div>
             </DetailGroup>
           </DetailSection>
-          <DetailSection icon={GitFork} title="关联任务">
+          <DetailSection id={prefix + "关联任务"} icon={GitFork} title="关联任务">
             <TaskTraceContent id={task.id} section="relations" taskKind={task.kind} />
           </DetailSection>
         </DialogBody>

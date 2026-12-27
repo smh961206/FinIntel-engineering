@@ -781,6 +781,15 @@ it("更多详情收窄并去掉执行记录重复标题，保留紧凑的执行�
   const dialog = await screen.findByRole("dialog", { name: "更多详情" });
   expect(dialog).toHaveClass("w-[min(440px,calc(100vw-16px))]");
   const drawer = within(dialog);
+  const user = userEvent.setup();
+  await user.click(drawer.getByRole("button", { name: "加宽详情" }));
+  expect(dialog).toHaveClass("sm:w-[min(840px,calc(100vw-16px))]");
+  for (const title of ["关联任务", "调用信息", "执行过程"]) {
+    await user.click(drawer.getByRole("button", { name: "定位到" + title }));
+    expect(drawer.getByRole("region", { name: title })).toHaveFocus();
+  }
+  await user.click(drawer.getByRole("button", { name: "恢复默认宽度" }));
+  expect(dialog).not.toHaveClass("sm:w-[min(840px,calc(100vw-16px))]");
   expect(drawer.getByRole("heading", { name: "执行过程", level: 3 })).toBeVisible();
   const history = within(drawer.getByRole("region", { name: "执行记录" }));
   expect(await history.findByText("第 1 次尝试")).toBeVisible();
@@ -893,6 +902,10 @@ it("部分完成时保留已有结果并在摘要前说明缺失输入", async (
   const summary = screen.getByText("2 个实体提及");
   expect(summary).toBeVisible();
   expect(alert.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    summary.compareDocumentPosition(screen.getByRole("region", { name: "执行概况" })) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(outputs.getByRole("heading", { name: "财经实体识别" })).toBeVisible();
 });
