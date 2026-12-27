@@ -296,3 +296,55 @@ it("普通视图恢复高级条件与页码，跨北京零点刷新时只请求�
     now.mockRestore();
   }
 });
+
+it("平铺排序按服务端范围生效，切换不复用原游标，耗时为零仍能查看", async () => {
+  const requests: URLSearchParams[] = [];
+  const user = userEvent.setup();
+  openTasks("/tasks?period=week");
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      requests.push(query);
+      const sort = query.get("sort");
+      return HttpResponse.json({
+        items: [
+          {
+            ...taskFixture,
+            id: query.has("cursor") ? "next-item" : "old-item",
+            duration_ms: query.has("cursor") ? 1500 : sort ? 0 : 800,
+            attempt_no: 2,
+          },
+        ],
+        total_count: 26,
+        next_cursor: query.has("cursor") ? null : "page-2",
+        summary: { active: 1, waiting: 0, attention: 0, partial: 0, completed_today: 0 },
+        ...(sort && sort !== "cost" ? { sort } : {}),
+      });
+    }),
+  );
+  const list = within(await screen.findByTestId("tasks-page"));
+  expect(list.queryByLabelText("平铺排序")).toBeNull();
+  await user.click(list.getByRole("button", { name: "平铺" }));
+  const selector = list.getByLabelText("平铺排序");
+  expect(selector).toHaveValue("created");
+  await user.selectOptions(selector, "duration");
+  expect(await list.findByText("最近一次耗时 0 毫秒")).toBeVisible();
+  await user.click(list.getByRole("button", { name: "下一页" }));
+  expect(await list.findByText("最近一次耗时 1.5 秒")).toBeVisible();
+  expect(requests.at(-1)?.get("cursor")).toBe("page-2");
+  await user.selectOptions(selector, "state");
+  expect(await list.findByText("最近一次耗时 0 毫秒")).toBeVisible();
+  expect(requests.at(-1)?.get("sort")).toBe("state");
+  expect(requests.at(-1)?.has("cursor")).toBe(false);
+  await user.selectOptions(selector, "cost");
+  expect(await list.findByText("无法核验当前排序")).toBeVisible();
+  expect(list.queryByText("最近一次耗时 0 毫秒")).toBeNull();
+  expect(list.queryByRole("navigation", { name: "分页" })).toBeNull();
+  await user.click(list.getByRole("button", { name: "按内容" }));
+  // 返回分组时默认排序仍可能在缓存内，先核对实际行，再换条件核对新请求。
+  expect(await list.findByText("最近一次耗时 800 毫秒")).toBeVisible();
+  expect(requests.every((q) => q.has("created_before"))).toBe(true);
+  await user.selectOptions(list.getByLabelText("任务类型筛选"), "live_segment.asr");
+  await waitFor(() => expect(requests.at(-1)?.get("kind")).toBe("live_segment.asr"));
+  expect(requests.at(-1)?.has("sort")).toBe(false);
+});

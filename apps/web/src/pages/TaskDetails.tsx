@@ -56,6 +56,7 @@ import {
   taskProgressLabel,
   taskTitle,
   taskStatusInfo,
+  taskDuration,
 } from "./taskPresentation";
 import { offset } from "./live/playbackTime";
 
@@ -98,9 +99,7 @@ function CopyableReference({ label, value }: { label: string; value: string }) {
 }
 
 function duration(attempt: Attempt) {
-  const ms = attempt.duration_ms;
-  if (ms == null) return null;
-  return ms < 1000 ? `${ms} 毫秒` : `${ms / 1000} 秒`;
+  return taskDuration(attempt.duration_ms);
 }
 
 interface ExecutionProps {

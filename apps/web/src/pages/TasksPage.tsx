@@ -58,7 +58,14 @@ import {
 } from "./taskPresentation";
 import { TaskSummaryBar } from "./TaskSummaryBar";
 import { TaskFilterViews, TaskKindOptions } from "./TaskFilterViews";
-import { hasSummary, taskChips, taskPageScope, taskFilterQuery } from "./taskFilters";
+import {
+  hasSummary,
+  readTaskSort,
+  taskSortLabels,
+  taskChips,
+  taskPageScope,
+  taskFilterQuery,
+} from "./taskFilters";
 import { viewState } from "./taskViews";
 import { useTaskListScope, useTaskPageRestore } from "./taskListScope";
 import { TaskCreateSheet } from "./TaskCreateSheet";
@@ -233,6 +240,8 @@ function TaskListPage() {
     clearFilters,
     grouped,
     setGrouped,
+    sort,
+    setSort,
     pageKey,
     removeSequence,
     removeUnrecovered,
@@ -245,7 +254,10 @@ function TaskListPage() {
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth(signal),
   });
-  const advancedQuery = taskFilterQuery(filters, today);
+  const advancedQuery = {
+    ...taskFilterQuery(filters, today),
+    ...(sort === "created" ? {} : { sort }),
+  };
   const tasksQuery = useInfiniteQuery({
     enabled: !invalidScope,
     queryKey: [
@@ -283,7 +295,8 @@ function TaskListPage() {
       });
     },
     getNextPageParam: (lastPage) =>
-      hasAdvanced && !hasSummary(lastPage.summary)
+      (hasAdvanced && !hasSummary(lastPage.summary)) ||
+      (sort !== "created" && lastPage.sort !== sort)
         ? undefined
         : (lastPage.next_cursor ?? undefined),
   });
@@ -292,12 +305,15 @@ function TaskListPage() {
     [state, kind, search, liveSessionId, unrecovered, sequence],
     filters,
     today,
+    sort,
   );
   const pagination = useCursorPagination(pageKey, pageScope, tasksQuery);
   const restoreHint = useTaskPageRestore(restoring, pageScope, pagination.page, tasksQuery);
   // 旧 API 会忽略未知筛选参数。没有相应范围的统计回执时，不能把整页当作已筛选结果。
   const pages = tasksQuery.data?.pages;
-  const unsupported = hasAdvanced && pages?.some((page) => !hasSummary(page.summary));
+  const unsupportedSort = sort !== "created" && pages?.some((page) => page.sort !== sort);
+  const unsupported =
+    unsupportedSort || (hasAdvanced && pages?.some((page) => !hasSummary(page.summary)));
   const counts = pages?.at(-1)?.summary;
   const matches = unsupported ? [] : cursorPageItems(pages ?? [], pagination.page);
   const sections = taskSections(matches, grouped);
@@ -584,6 +600,36 @@ function TaskListPage() {
             </div>
           </div>
         </div>
+        {!grouped && !forbidden && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-xs text-secondary">
+            <label className="inline-flex min-w-0 items-center gap-2">
+              <span className="shrink-0">平铺排序</span>
+              <Select
+                className="min-w-0 max-w-full"
+                value={sort}
+                onChange={(event) => setSort(readTaskSort(event.target.value))}
+              >
+                {Object.entries(taskSortLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            {sort !== "created" && !unsupported && (
+              <span className="min-w-0 flex-1 basis-52 leading-5">
+                {sort === "cost"
+                  ? "仅比较可核算的人民币费用，待结算、待对账和不可比项置后。"
+                  : sort === "duration"
+                    ? "只比较最近一次执行，未结束或耗时未知的任务置后。"
+                    : sort === "state"
+                      ? "按状态分组排列，失败在前，包含已恢复的历史失败。"
+                      : null}
+                任务更新可能改变页内顺序或所在页。
+              </span>
+            )}
+          </div>
+        )}
         {!unsupported && restoreHint && (
           <p role="status" className="px-4 py-2 text-xs text-secondary">
             {restoreHint}
@@ -591,8 +637,12 @@ function TaskListPage() {
         )}
         {unsupported ? (
           <ErrorState
-            title="无法核验当前筛选"
-            description="任务服务尚未返回范围统计。请重试或移除高级条件，其他范围保持不变。"
+            title={unsupportedSort ? "无法核验当前排序" : "无法核验当前筛选"}
+            description={
+              unsupportedSort
+                ? "服务未确认排序方式。请重试或改为按创建时间排序。"
+                : "任务服务尚未返回范围统计。请重试或移除高级条件，其他范围保持不变。"
+            }
             onRetry={() => void tasksQuery.refetch()}
             retrying={tasksQuery.isFetching}
           />

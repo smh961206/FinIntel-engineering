@@ -4,6 +4,21 @@ import type { TaskListQuery } from "../api/tasks";
 import { platform } from "./creatorConfig";
 import { readSessionFilter } from "./live/sessionTasks";
 
+export type TaskSort = ApiSchemas["TaskSort"];
+export const taskSortLabels = {
+  created: "创建时间从新到旧",
+  updated: "更新时间从新到旧",
+  state: "按状态排列",
+  duration: "最近执行耗时从长到短",
+  cost: "人民币费用从高到低",
+} satisfies Record<TaskSort, string>;
+
+export function readTaskSort(value: string): TaskSort {
+  return typeof value === "string" && Object.hasOwn(taskSortLabels, value)
+    ? (value as TaskSort)
+    : "created";
+}
+
 export const taskPeriods = { today: "今天", yesterday: "昨天", week: "近七天" };
 export type TaskPeriod = keyof typeof taskPeriods;
 export type TaskFocus = NonNullable<TaskListQuery["focus"]>;
@@ -171,7 +186,13 @@ export function taskFilterQuery(filters: TaskFilters, today: string) {
   } satisfies TaskListQuery;
 }
 
-export function taskPageScope(base: readonly unknown[], filters: TaskFilters, today: string) {
+export function taskPageScope(
+  base: readonly unknown[],
+  filters: TaskFilters,
+  today: string,
+  sort: TaskSort = "created",
+) {
+  if (sort !== "created") base = [...base, sort];
   // 无高级条件时保持旧版标签的分页标识。
   if (!Object.keys(filters).length) return JSON.stringify(base);
   return JSON.stringify([

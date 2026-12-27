@@ -39,6 +39,11 @@ export function taskTitle(kind: string, stage?: string | null) {
   return taskKinds[key] ?? legacyTaskKinds[key] ?? key;
 }
 
+export function taskDuration(ms: number | null | undefined) {
+  if (ms == null || !Number.isSafeInteger(ms) || ms < 0) return null;
+  return ms < 1000 ? `${ms} 毫秒` : `${ms / 1000} 秒`;
+}
+
 export function taskKindTitle(task: Pick<Task, "kind" | "stage">) {
   return taskTitle(task.kind, task.stage);
 }

@@ -5,6 +5,8 @@ import { useSearchParams } from "react-router-dom";
 
 import {
   readTaskFilters,
+  readTaskSort,
+  type TaskSort,
   removeInvalidTaskFilters,
   writeTaskFilters,
   taskPageScope,
@@ -106,6 +108,8 @@ export function useTaskListScope() {
     "content",
   );
   const [grouped, setGrouped] = useTabState(scopeKey + ".grouped", regularGrouped);
+  const [regularSort, setRegularSort] = useTabState<TaskSort>("tasks.sort", "created");
+  const [originSort, setOriginSort] = useTabState<TaskSort>(scopeKey + ".sort", "created");
   const [scopedSearch, setScopedSearch] = useTabState<{ scope: string; value: string } | null>(
     scopeKey + ".search",
     null,
@@ -283,6 +287,7 @@ export function useTaskListScope() {
           ],
           readTaskFilters(target) ?? {},
           today,
+          regularGrouped ? "created" : readTaskSort(regularSort),
         );
         const pageNumber =
           page.scope === pageScope && Number.isSafeInteger(page.page) && page.page >= 0
@@ -321,6 +326,10 @@ export function useTaskListScope() {
     setStateFilter,
     applyView,
     clearFilters,
+    sort: (scoped ? grouped : regularGrouped)
+      ? "created"
+      : readTaskSort(scoped ? originSort : regularSort),
+    setSort: scoped ? setOriginSort : setRegularSort,
     grouped: scoped ? grouped : regularGrouped,
     setGrouped: scoped ? setGrouped : setRegularGrouped,
     pageKey: invalidScope ? "tasks.invalid.page" : scoped ? scopeKey + ".page" : "tasks.page",

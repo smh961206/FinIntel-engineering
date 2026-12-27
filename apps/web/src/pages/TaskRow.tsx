@@ -31,6 +31,7 @@ import {
   taskPlatform,
   taskProgressLabel,
   taskSource,
+  taskDuration,
 } from "./taskPresentation";
 
 function desktopColumns(grouped: boolean) {
@@ -112,6 +113,7 @@ export function TaskIcon({
 function TaskHighlight({ task }: { task: Task }) {
   const { terminal, failed, retry, reconcile, controlled, reason, title } = taskStatusInfo(task);
   const bill = taskBill(task);
+  const duration = taskDuration(task.duration_ms);
   const usage = taskUsage(task);
   const { preview, summary: label } = taskReadingLabels(task);
   const summary = label && compactTaskSummary(label);
@@ -178,7 +180,7 @@ function TaskHighlight({ task }: { task: Task }) {
           {primary}
         </span>
       )}
-      {(progress || showAttempts || bill || subline || task.context?.simulated) && (
+      {(progress || showAttempts || duration || bill || subline || task.context?.simulated) && (
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-secondary">
           {task.context?.simulated && <span className="shrink-0 text-warning">模拟结果</span>}
           {progress && (
@@ -211,6 +213,11 @@ function TaskHighlight({ task }: { task: Task }) {
           {bill && (
             <span className="inline-flex min-w-0 max-w-full items-center rounded-md border border-border/70 bg-surface-muted/30 px-1.5 py-0.5 break-words tabular-nums">
               用量 {usage}
+            </span>
+          )}
+          {duration && (
+            <span className="tabular-nums">
+              {task.attempt_no > 1 ? "最近一次耗时" : "执行耗时"} {duration}
             </span>
           )}
           {showAttempts && (
