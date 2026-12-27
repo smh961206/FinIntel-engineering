@@ -49,13 +49,13 @@ import {
   isTaskKindGroup,
   promptReviewSourceLabel,
   taskKindTitle,
-  taskKindGroups,
-  taskKinds,
   taskKindsForFilter,
   taskSections,
   taskStateFilters,
   taskStatesForFilter,
 } from "./taskPresentation";
+import { TaskFilterViews, TaskKindOptions } from "./TaskFilterViews";
+import { viewState } from "./taskViews";
 import { useTaskListScope, useTaskPageRestore } from "./taskListScope";
 import { TaskCreateSheet } from "./TaskCreateSheet";
 import { platform } from "./creatorConfig";
@@ -207,6 +207,7 @@ function TaskListPage() {
     setKind,
     setSearch,
     setStateFilter,
+    applyView,
     clearFilters,
     grouped,
     setGrouped,
@@ -359,6 +360,13 @@ function TaskListPage() {
                   {collapsePage ? "收起本页" : "展开本页"}
                 </Button>
               )}
+              {!forbidden && (
+                <TaskFilterViews
+                  current={{ state: viewState(state, unrecovered), kind, grouped }}
+                  overview={overview}
+                  onApply={applyView}
+                />
+              )}
               {matches.length > 0 && ordinaryFilters && (
                 <Button
                   size="compact"
@@ -471,6 +479,14 @@ function TaskListPage() {
                   options={taskStateFilters.map((item) => [item.id, item.label] as const)}
                 />
               )}
+              {unrecovered && !liveSessionId && (
+                <TaskFilterChip
+                  label="未恢复失败"
+                  hint="保留失败状态，包含历史失败"
+                  danger
+                  onRemove={removeUnrecovered}
+                />
+              )}
               {exactState && stateGroup === "active" && (
                 <TaskFilterChip
                   label={taskStateLabels[state as Task["state"]]}
@@ -484,17 +500,7 @@ function TaskListPage() {
                 value={kind}
                 onChange={(event) => setKind(event.target.value)}
               >
-                <option value="">全部类型</option>
-                {taskKindGroups.map((group) => (
-                  <optgroup key={group.id} label={group.label}>
-                    <option value={group.id}>全部{group.label}</option>
-                    {group.kinds.map((value) => (
-                      <option key={value} value={value}>
-                        {taskKinds[value]}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
+                <TaskKindOptions />
               </Select>
             </div>
             <div className="relative col-start-1 row-start-2 min-w-0 @[820px]:w-72">

@@ -351,6 +351,41 @@ def verify(browser, width: int, height: int) -> None:
         "live_session_id": [live_session],
         "sequence": ["12"],
     }
+    more = panel.get_by_role("button", name="更多筛选")
+    more.click()
+    filters = page.get_by_role("dialog", name="更多筛选")
+    filters.get_by_role("combobox", name="任务状态").select_option("unrecovered")
+    filters.get_by_role("combobox", name="任务类型").select_option("live_segment.asr")
+    filters.get_by_role("button", name="平铺").click()
+    filters.get_by_label("视图名称").fill("转写待核查")
+    filters.get_by_role("button", name="保存视图").click()
+    saved = filters.get_by_role("button", name="应用视图 转写待核查")
+    expect(saved).to_contain_text("未恢复失败")
+    assert filters.evaluate("""dialog => {
+        const body = dialog.querySelector('[data-dialog-section="body"]');
+        const box = dialog.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight + 1
+          && body.scrollWidth <= body.clientWidth + 1;
+    }""")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-views-{width}.png")
+    page.keyboard.press("Escape")
+    expect(more).to_be_focused()
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("")
+    more.click()
+    saved.click()
+    expect(filters).to_have_count(0)
+    expect(origin).to_contain_text("未恢复失败")
+    expect(panel.get_by_role("button", name="平铺")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    assert parse_qs(urlsplit(page.url).query) == {
+        "live_session_id": [live_session],
+        "sequence": ["12"],
+        "kind": ["live_segment.asr"],
+        "state": ["failed"],
+        "unrecovered": ["1"],
+    }
     origin.get_by_role("button", name="恢复之前的筛选").click()
     expect(origin).to_have_count(0)
     expect(panel.get_by_label("任务类型筛选")).to_have_value("live_segment.asr")

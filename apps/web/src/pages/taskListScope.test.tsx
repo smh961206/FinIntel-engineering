@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { readViews, writeViews } from "./taskViews";
 import { App } from "../App";
 import { useLayoutStore } from "../stores/layoutStore";
 import { taskFixture } from "../test/fixtures";
@@ -335,4 +336,159 @@ it("原有进行中链接保留普通筛选，来自总览的空结果仍可恢�
   expect(list.getByLabelText("搜索任务")).toHaveValue("之前");
   expect(list.getByLabelText("任务类型筛选")).toHaveValue("live.summary");
   expect(list.getByRole("group", { name: "状态筛选" })).toBeVisible();
+});
+
+it("个人视图仅保存筛选和布局，应用时保留当前场次、分片和关键词，恢复原普通查询", async () => {
+  const requests = intercept();
+  const user = userEvent.setup();
+  window.history.replaceState({}, "", "/tasks?state=done&kind=live.summary");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  await user.type(list.getByLabelText("搜索任务"), "原关键词");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("原关键词"));
+  go(sessionTasksHref(session, { sequence: 0 }));
+  await user.type(await list.findByLabelText("搜索任务"), "本场");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("本场"));
+  const before = requests.length;
+  const trigger = list.getByRole("button", { name: "更多筛选" });
+  await user.click(trigger);
+  const menu = within(await screen.findByRole("dialog", { name: "更多筛选" }));
+  await user.selectOptions(menu.getByRole("combobox", { name: "任务状态" }), "unrecovered");
+  await user.selectOptions(menu.getByRole("combobox", { name: "任务类型" }), "live_segment.asr");
+  await user.click(menu.getByRole("button", { name: "平铺" }));
+  await user.type(menu.getByLabelText("视图名称"), "查缺");
+  await user.click(menu.getByRole("button", { name: "保存视图" }));
+  expect(JSON.parse(localStorage.getItem("finintel.tasks.views.v1") ?? "[]")).toEqual([
+    { name: "查缺", state: "unrecovered", kind: "live_segment.asr", grouped: false },
+  ]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(requests).toHaveLength(before);
+  await user.click(trigger);
+  await user.click(await screen.findByRole("button", { name: "应用视图 查缺" }));
+  await waitFor(() =>
+    expect(requests.slice(before).map((p) => Object.fromEntries(p))).toEqual([
+      {
+        limit: "25",
+        live_session_id: session,
+        sequence: "0",
+        q: "本场",
+        kind: "live_segment.asr",
+        states: "FAILED",
+        unrecovered: "true",
+      },
+    ]),
+  );
+  expect(list.getByRole("button", { name: "平铺" })).toHaveAttribute("aria-pressed", "true");
+  expect(list.getByLabelText("搜索任务")).toHaveValue("本场");
+  await user.click(list.getByRole("button", { name: "恢复之前的筛选" }));
+  expect(location.search).toBe("?state=done&kind=live.summary");
+  expect(list.getByLabelText("搜索任务")).toHaveValue("原关键词");
+  expect(list.getByRole("button", { name: "分组" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("常用视图支持重命名、排序及确认删除，拒绝同名、未知选项和夹带的来源字段", async () => {
+  intercept();
+  const user = userEvent.setup();
+  const valid = { name: "直播转写", state: "", kind: "live_segment.asr", grouped: true };
+  const key = "finintel.tasks.views.v1";
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      valid,
+      { ...valid, name: "带范围", live_session_id: session },
+      { ...valid, name: "未知类型", kind: "not.real" },
+      { ...valid, name: "未知状态", state: "force" },
+    ]),
+  );
+  window.history.replaceState({}, "", "/tasks?state=failed");
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "更多筛选" }));
+  const menu = within(await screen.findByRole("dialog", { name: "更多筛选" }));
+  expect(menu.getAllByRole("button", { name: /应用视图/ })).toHaveLength(1);
+  const input = menu.getByLabelText("视图名称");
+  await user.type(input, "直播转写");
+  await user.click(menu.getByRole("button", { name: "保存视图" }));
+  expect(menu.getByRole("alert")).toHaveTextContent("已有同名视图");
+  await user.clear(input);
+  await user.type(input, "失败任务");
+  await user.click(menu.getByRole("button", { name: "保存视图" }));
+  await user.click(menu.getByRole("button", { name: "上移 失败任务" }));
+  expect(menu.getAllByRole("button", { name: /应用视图/ })[0]).toHaveTextContent("失败任务");
+  await user.click(menu.getByRole("button", { name: "改名 失败任务" }));
+  expect(input).toHaveFocus();
+  await user.clear(input);
+  await user.type(input, "查错{Enter}");
+  await user.click(menu.getByRole("button", { name: "删除 直播转写" }));
+  await user.click(menu.getByRole("button", { name: "取消删除" }));
+  expect(menu.getAllByRole("button", { name: /应用视图/ })).toHaveLength(2);
+  await user.click(menu.getByRole("button", { name: "删除 直播转写" }));
+  await user.click(menu.getByRole("button", { name: "确认删除" }));
+  expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([
+    { name: "查错", state: "failed", kind: "", grouped: true },
+  ]);
+  expect(location.search).toBe("?state=failed");
+});
+
+it("总览强制保留进行中范围，允许通用视图，不允许冲突的失败视图", async () => {
+  const requests = intercept();
+  const user = userEvent.setup();
+  localStorage.setItem(
+    "finintel.tasks.views.v1",
+    JSON.stringify([
+      { name: "直播转写", state: "", kind: "live_segment.asr", grouped: false },
+      { name: "失败项", state: "failed", kind: "", grouped: true },
+    ]),
+  );
+  window.history.replaceState({}, "", "/tasks?from=overview&state=active");
+  render(<App />);
+  await user.type(await screen.findByLabelText("搜索任务"), "关注");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("关注"));
+  await user.click(screen.getByRole("button", { name: "更多筛选" }));
+  expect(screen.getByRole("combobox", { name: "任务状态" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "应用视图 失败项" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "应用视图 直播转写" }));
+  await waitFor(() => expect(requests.at(-1)?.get("kind")).toBe("live_segment.asr"));
+  expect(requests.every((p) => p.get("states")?.includes("RUNNING"))).toBe(true);
+  expect(requests.at(-1)?.get("q")).toBe("关注");
+  expect(location.search).toContain("from=overview&state=active&search=1");
+});
+
+it("更多筛选精确查询等待授权并可取消，普通列表单独移除未恢复条件", async () => {
+  const requests = intercept();
+  const user = userEvent.setup();
+  window.history.replaceState({}, "", "/tasks?state=failed&unrecovered=1");
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "清除「未恢复失败」筛选" }));
+  expect(location.search).toBe("?state=failed");
+  await user.click(screen.getByRole("button", { name: "更多筛选" }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "任务状态" }), "WAITING_AUTH");
+  await user.click(screen.getByRole("button", { name: "应用筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.get("state")).toBe("WAITING_AUTH"));
+  expect(requests.at(-1)?.has("unrecovered")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "清除「等待授权」筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.get("states")).toContain("RUNNING"));
+});
+
+it("个人视图不会覆盖其他窗口刚保存的条件，也不持久化不受支持的任务选项", () => {
+  const current = { name: "常用", state: "active", kind: "live", grouped: true };
+  expect(writeViews([], [current])).toBe("");
+  expect(writeViews([], [])).toContain("其他窗口");
+  expect(writeViews([current], [{ ...current, kind: "runtime.fake" }])).toContain("不可保存");
+  expect(readViews()).toEqual([current]);
+});
+
+it("个人视图忽略损坏的缓存，存储不可用时明确提示失败", () => {
+  localStorage.setItem("finintel.tasks.views.v1", "{");
+  expect(readViews()).toEqual([]);
+  const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("denied");
+  });
+  try {
+    expect(
+      writeViews([], [{ name: "常用", state: "active", kind: "live", grouped: true }]),
+    ).toContain("无法保存");
+  } finally {
+    storage.mockRestore();
+  }
 });

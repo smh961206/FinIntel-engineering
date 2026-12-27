@@ -3,6 +3,7 @@ import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query
 import type { TaskPage } from "../api/tasks";
 import { useSearchParams } from "react-router-dom";
 
+import type { TaskView } from "./taskViews";
 import { taskStateLabels } from "../components/taskStatus";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { isOverviewTaskScope } from "../stores/closedTabPath";
@@ -159,6 +160,26 @@ export function useTaskListScope() {
     });
   };
 
+  const applyView = (view: TaskView) => {
+    if (invalidScope || (overview && view.state && view.state !== "active")) return;
+    const state = overview ? "active" : view.state === "unrecovered" ? "failed" : view.state;
+    if (scoped) setGrouped(view.grouped);
+    else {
+      setStoredState(state);
+      setStoredKind(view.kind);
+      setRegularGrouped(view.grouped);
+    }
+    // 一次导航更新全部条件，保留场次、分片、总览与当前范围的关键词。
+    patchParams((next) => {
+      if (state) next.set("state", state);
+      else next.delete("state");
+      if (view.kind) next.set("kind", view.kind);
+      else next.delete("kind");
+      if (view.state === "unrecovered") next.set("unrecovered", "1");
+      else next.delete("unrecovered");
+    });
+  };
+
   const clearFilters = (mode: "ordinary" | "whole-session" | "remove-scope") => {
     if (mode === "remove-scope") {
       // 显式移除只带走允许保留的普通条件，不把未知来源参数带回任务中心。
@@ -227,6 +248,7 @@ export function useTaskListScope() {
     setKind,
     setSearch,
     setStateFilter,
+    applyView,
     clearFilters,
     grouped: scoped ? grouped : regularGrouped,
     setGrouped: scoped ? setGrouped : setRegularGrouped,
