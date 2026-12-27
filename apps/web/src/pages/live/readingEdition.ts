@@ -27,9 +27,12 @@ export function originalSegments(lines: readonly Segment[]): Segment[] {
 
 // 重放与高亮必须使用相同的 Unicode 码点区间。不能用 UTF-16 下标推移句首。
 export function verifiedEdits(line: Segment) {
-  if (!line.raw_text || !line.correction_evidence) return undefined;
+  const proof = line.correction_evidence;
+  if (!line.raw_text?.trim() || !proof) return undefined;
+  if (proof.source === "legacy" && (proof.edits.length || proof.uncertain_terms.length))
+    return undefined;
   const raw = Array.from(line.raw_text);
-  const edits = [...line.correction_evidence.edits].sort((a, b) => a.start - b.start);
+  const edits = [...proof.edits].sort((a, b) => a.start - b.start);
   const rebuilt: string[] = [];
   let at = 0;
   for (const { start, end, original, replacement } of edits) {
@@ -37,7 +40,7 @@ export function verifiedEdits(line: Segment) {
       !Number.isSafeInteger(start) ||
       !Number.isSafeInteger(end) ||
       start < at ||
-      end < start ||
+      end <= start ||
       end > raw.length ||
       raw.slice(start, end).join("") !== original
     )
@@ -59,20 +62,22 @@ export function translateOffset(
   const edits = verifiedEdits(line);
   if (!edits) return undefined;
   let shift = 0;
+  let cursor = offset;
   for (const { start, end, replacement } of edits) {
     const size = Array.from(replacement).length;
     const begin = toRaw ? start + shift : start;
     const limit = toRaw ? begin + size : end;
-    if (offset < begin) break;
-    if (offset < limit) {
-      // 整句是纯新增或删除时，另一稿的相邻句不能继承选中状态。
-      const erased = toRaw ? start === end : size === 0;
-      if (erased && sentenceEnd !== undefined && sentenceEnd <= limit) return null;
-      return toRaw ? start : start + shift;
+    if (cursor < begin) break;
+    if (cursor < limit) {
+      if (toRaw) return start;
+      if (size) return start + shift;
+      // 连续删除的区间可能共同覆盖整句，不能把选中状态交给下一句。
+      if (sentenceEnd !== undefined && sentenceEnd <= end) return null;
+      cursor = end;
     }
     shift += size - (end - start);
   }
-  return offset + (toRaw ? -shift : shift);
+  return cursor + (toRaw ? -shift : shift);
 }
 
 export function editionSentence(

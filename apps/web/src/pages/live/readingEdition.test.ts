@@ -73,27 +73,29 @@ it("校对稿删除首句后，第零位映射到原稿第二句，重复同文�
   expect(editionSentence(choice, true, originals, sources, true)).toBe(originals[0]);
 });
 
-it.each([true, false])("纯增删的整句不把选中状态传给相邻句，切到原稿 %s", (toRaw) => {
-  const original = toRaw ? "" : "甲。";
-  const replacement = toRaw ? "甲。" : "";
+it.each([true, false])("整句删除时不把选中状态传给相邻句，分两处删除 %s", (split) => {
+  const deletion = { ...edit, start: 0, end: 2, original: "甲。", replacement: "" };
   const item = {
     ...revised,
-    raw_text: original + "乙。",
-    text: replacement + "乙。",
+    raw_text: "甲。乙。",
+    text: "乙。",
     correction_evidence: {
       ...evidence,
-      edits: [{ ...edit, start: 0, end: original.length, original, replacement }],
+      edits: split
+        ? [
+            { ...deletion, end: 1, original: "甲" },
+            { ...deletion, start: 1, original: "。" },
+          ]
+        : [deletion],
     },
   };
-  const raw = transcriptSentences(originalSegments([item]), []);
-  const revisedLines = transcriptSentences([item], []);
-  const selected = (toRaw ? revisedLines : raw)[0];
+  const selected = transcriptSentences(originalSegments([item]), [])[0];
   if (!selected) throw Error("缺首句");
-  const target = toRaw ? raw : revisedLines;
-  const choice = { line: selected, raw: !toRaw };
+  const target = transcriptSentences([item], []);
+  const choice = { line: selected, raw: true };
   const sources = new Map([[item.id, item]]);
-  expect(editionSentence(choice, toRaw, target, sources)).toBeUndefined();
-  expect(editionSentence(choice, toRaw, target, sources, true)).toBe(target[0]);
+  expect(editionSentence(choice, false, target, sources)).toBeUndefined();
+  expect(editionSentence(choice, false, target, sources, true)).toBe(target[0]);
 });
 
 it("重叠、非整数或正文不符的修改不影响定位，也不显示为核验成功", () => {

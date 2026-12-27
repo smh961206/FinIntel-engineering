@@ -42,10 +42,9 @@ function Change({ edit }: { edit: Edit }) {
     <li>
       {attention && <Attention />}
       <span className="mr-1 text-xs text-muted">{kinds[kind]}</span>
-      {!original && "新增"}
       {!replacement && "删除"}
-      {original && <del className="whitespace-pre-wrap text-danger">{original}</del>}
-      {original && replacement && <span className="mx-1 text-xs text-muted">改为</span>}
+      <del className="whitespace-pre-wrap text-danger">{original}</del>
+      {replacement && <span className="mx-1 text-xs text-muted">改为</span>}
       {replacement && (
         <ins className="whitespace-pre-wrap font-medium text-ink decoration-accent underline-offset-2">
           {replacement}

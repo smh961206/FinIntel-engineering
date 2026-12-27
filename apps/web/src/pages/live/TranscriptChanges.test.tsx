@@ -82,13 +82,13 @@ it("未校对不显示依据，原稿不可用、依据缺失和已核验零修�
   expect(group()).not.toHaveTextContent(/已审核|已确认|已通过/);
 });
 
-it("模拟结果明确标记，依次显示删除和新增，不重新排列原始证据", () => {
+it("模拟结果明确标记，依次显示删除和补标点，不重新排列原始证据", () => {
   const edits: ApiSchemas["TranscriptCorrectionEdit"][] = [
     {
-      start: 2,
+      start: 1,
       end: 2,
-      original: "",
-      replacement: "。",
+      original: "好",
+      replacement: "好。",
       kind: "punctuation",
       reason: "句末补标点",
       attention: false,
@@ -117,8 +117,8 @@ it("模拟结果明确标记，依次显示删除和新增，不重新排列原�
   );
   expect(group()).toHaveTextContent("模拟结果");
   expect(group()).toHaveTextContent("删除呃");
-  expect(group()).toHaveTextContent("新增。");
-  expect(edits[0]?.start).toBe(2);
+  expect(group()).toHaveTextContent("好改为好。");
+  expect(edits[0]?.start).toBe(1);
 });
 
 it("原文或校对结果变更时不猜测高亮、不沿用旧依据", () => {
@@ -131,4 +131,35 @@ it("原文或校对结果变更时不猜测高亮、不沿用旧依据", () => {
     expect(group().querySelector("mark,del,ins")).toBeNull();
     expect(group()).not.toHaveTextContent("本段未修改");
   }
+});
+
+it("空区间插入和来源不符的历史明细即使能重放也不能认领为依据", () => {
+  const invalid = {
+    ...source,
+    raw_text: "甲",
+    text: "甲。",
+    correction_evidence: {
+      ...proof,
+      edits: [
+        {
+          start: 1,
+          end: 1,
+          original: "",
+          replacement: "。",
+          kind: "punctuation" as const,
+          reason: "缺少对应原文",
+          attention: false,
+        },
+      ],
+    },
+  };
+  const legacy = {
+    ...source,
+    id: "legacy",
+    correction_evidence: { ...proof, source: "legacy" as const },
+  };
+  render(<TranscriptChanges lines={[invalid, legacy]} />);
+  expect(screen.getAllByText("暂无可核对的修改依据")).toHaveLength(2);
+  expect(screen.queryByRole("list", { name: "修改明细" })).toBeNull();
+  expect(screen.queryByRole("list", { name: "待核对候选" })).toBeNull();
 });
