@@ -19,6 +19,7 @@ export function NotificationReadActions({
   selected,
   available,
   disabled,
+  disableAll = false,
   selectPage,
   clear,
   readSelected,
@@ -28,6 +29,7 @@ export function NotificationReadActions({
   selected: number;
   available: number;
   disabled: boolean;
+  disableAll?: boolean;
   selectPage: () => void;
   clear: () => void;
   readSelected: () => void;
@@ -68,7 +70,12 @@ export function NotificationReadActions({
       </Button>
       <Dialog>
         <DialogTrigger asChild>
-          <Button ref={trigger} className="ml-auto" size="compact" disabled={disabled || canClear}>
+          <Button
+            ref={trigger}
+            className="ml-auto"
+            size="compact"
+            disabled={disabled || canClear || disableAll}
+          >
             <MailCheck aria-hidden />
             全部已读
           </Button>
@@ -98,7 +105,11 @@ export function NotificationReadActions({
               <Button>取消</Button>
             </DialogClose>
             <DialogClose asChild>
-              <Button variant="primary" disabled={disabled || canClear} onClick={readAll}>
+              <Button
+                variant="primary"
+                disabled={disabled || canClear || disableAll}
+                onClick={readAll}
+              >
                 确认全部已读
               </Button>
             </DialogClose>

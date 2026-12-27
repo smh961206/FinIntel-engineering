@@ -1,5 +1,5 @@
 import { newIdempotencyKey } from "../lib/utils";
-import { api, type ApiSchemas } from "./client";
+import { api, type ApiSchemas, isProblemError, writeHeaders } from "./client";
 import type { operations } from "./schema";
 
 export type Notice = ApiSchemas["Notification"];
@@ -51,4 +51,78 @@ export async function toggleNotificationRead(item: Notice, csrf: string) {
     },
   );
   if (!data?.ok) throw new Error("未确认通知状态");
+}
+
+export type NoticeBatch = ApiSchemas["NotificationReadBatch"];
+export type NoticeBatchRequest = ApiSchemas["NotificationReadBatchRequest"];
+
+export type ReadCommand = {
+  key: string;
+  request: NoticeBatchRequest;
+  step: "start" | "check" | "resume";
+  frozen?: NoticeBatch;
+};
+
+function verifyReceipt(data: NoticeBatch | undefined, { request, frozen }: ReadCommand) {
+  if (
+    !data ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(data.batch_id) ||
+    data.mode !== request.mode ||
+    data.filter !== request.filter ||
+    (frozen && (data.batch_id !== frozen.batch_id || data.total !== frozen.total)) ||
+    ![data.total, data.updated, data.already_read].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    ) ||
+    !Array.isArray(data.skipped_ids) ||
+    new Set(data.skipped_ids).size !== data.skipped_ids.length ||
+    (request.mode === "selected" &&
+      (data.total !== request.items.length ||
+        data.skipped_ids.some((id) => !request.items.some((item) => item.id === id)))) ||
+    !["prepared", "applied"].includes(data.status) ||
+    (data.status === "applied" &&
+      data.total !== data.updated + data.already_read + data.skipped_ids.length)
+  )
+    throw new Error("通知已读回执与本次操作不符");
+  return data;
+}
+
+async function readReceipt(command: ReadCommand) {
+  const { data } = await api.GET("/notifications/read-batches/receipt", {
+    params: { header: { "Idempotency-Key": command.key } },
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+  return verifyReceipt(data, command);
+}
+
+export async function markNotificationsRead(
+  command: ReadCommand,
+  csrf: string,
+  canApply: () => boolean,
+) {
+  if (command.step === "check") return readReceipt(command);
+  const header = writeHeaders(csrf, command.key);
+  let frozen = command.frozen;
+  try {
+    if (command.step === "start") {
+      const { data } = await api.POST("/notifications/read-batches/prepare", {
+        params: { header },
+        body: command.request,
+        signal: AbortSignal.timeout(10000),
+      });
+      frozen = verifyReceipt(data, command);
+    }
+    if (!frozen) throw new Error("未取得已读范围");
+    // 冻结期间可能退出登录、翻页、失权或收到新版本。不能替用户继续提交旧选择。
+    if (frozen.status === "applied" || !canApply()) return frozen;
+    const { data } = await api.POST("/notifications/read-batches/{id}/apply", {
+      params: { header, path: { id: frozen.batch_id } },
+      signal: AbortSignal.timeout(10000),
+    });
+    return verifyReceipt(data, { ...command, frozen });
+  } catch (error) {
+    if (isProblemError(error) && error.status < 500 && error.status !== 408) throw error;
+    // 响应丢失只查回执。即使仍为 prepared，也由用户决定是否继续原批次。
+    return readReceipt(frozen ? { ...command, frozen } : command);
+  }
 }

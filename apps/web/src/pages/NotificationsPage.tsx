@@ -1,6 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import {
+  queryOptions,
   skipToken,
+  useIsMutating,
+  useQueries,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -23,6 +26,9 @@ import { isProblemError } from "../api/client";
 import {
   getNotification,
   listNotifications,
+  markNotificationsRead,
+  type NoticeBatchRequest,
+  type ReadCommand,
   toggleNotificationRead,
   type Notice,
   type NoticeFilter,
@@ -50,8 +56,11 @@ import {
 import { RefreshLine } from "../components/ui/skeleton";
 import { useNotificationHealth } from "../lib/useNotificationHealth";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
-import { cn, formatBeijingTime } from "../lib/utils";
+import { cn, formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
+
+import { NotificationReadActions, NotificationReadChoice } from "./NotificationReadActions";
+import { useNotificationSelection } from "./useNotificationSelection";
 
 const filters = [
   ["all", "全部"],
@@ -332,28 +341,57 @@ function canViewIssues(item: Notice, listError: boolean) {
   return isEditorial(item) && !!validId(item.object_id) && !item.resolved_at && !listError;
 }
 
-function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
-  const { csrfToken } = useSession();
+const readMutationKey = [...queryKeys.notifications, "read"];
+
+function useRefreshNotifications() {
   const client = useQueryClient();
-  const { data: block } = useQuery<SourceBlock>({
-    queryKey: blockKey(item.id),
-    queryFn: skipToken,
-  });
+  const { isCurrentSession } = useSession();
+  return async () => {
+    if (!isCurrentSession()) return;
+    // 成功、冲突和回执不明都重查服务端。未读数、分页和未解除数不能从本地扣减。
+    await Promise.all([
+      client.invalidateQueries({ queryKey: queryKeys.notifications }),
+      client.invalidateQueries({ queryKey: queryKeys.snapshot }),
+    ]);
+  };
+}
+
+function NoticeRow({
+  item,
+  listError,
+  block,
+  disabled,
+  checked,
+  toggle,
+}: {
+  item: Notice;
+  listError: boolean;
+  block: SourceBlock | undefined;
+  disabled: boolean;
+  checked: boolean;
+  toggle: () => void;
+}) {
+  const { csrfToken } = useSession();
   const denied = block?.denied;
   const mutation = useMutation({
+    mutationKey: readMutationKey,
     mutationFn: (current: Notice) => toggleNotificationRead(current, csrfToken),
     retry: false,
-    onSettled: async () => {
-      // 读取或解除可能已在其他页面发生，冲突时也重新获取列表和计数。
-      await Promise.all([
-        client.invalidateQueries({ queryKey: queryKeys.notifications }),
-        client.invalidateQueries({ queryKey: queryKeys.snapshot }),
-      ]);
-    },
+    onSettled: useRefreshNotifications(),
   });
   const showIssues = !block && canViewIssues(item, listError);
   return (
-    <article className="grid min-w-0 items-center gap-x-5 gap-y-2 px-4 py-3 @3xl:grid-cols-[minmax(0,1fr)_auto]">
+    <article className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-y-2 pr-4 pl-1 py-3 @3xl:grid-cols-[auto_minmax(0,1fr)_auto]">
+      {denied ? (
+        <span />
+      ) : (
+        <NotificationReadChoice
+          title={item.title}
+          checked={checked}
+          disabled={disabled || !!item.read_at}
+          onChange={toggle}
+        />
+      )}
       <div className="min-w-0 space-y-1.5">
         {!denied && <NoticeStatus item={item} />}
         <Dialog>
@@ -385,7 +423,7 @@ function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
         )}
       </div>
       {!denied && (
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 @3xl:justify-end">
+        <div className="col-start-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 @3xl:col-start-3 @3xl:ml-5 @3xl:justify-end">
           {block ? (
             <span className="text-xs text-muted">来源已变化，请重新查看详情。</span>
           ) : (
@@ -396,7 +434,7 @@ function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
             variant="ghost"
             title={item.read_at ? "恢复未读提醒" : "标为已读不会解除异常"}
             loading={mutation.isPending}
-            disabled={!csrfToken}
+            disabled={disabled}
             onClick={() => mutation.mutate(item)}
           >
             {item.read_at ? <Mail aria-hidden /> : <MailOpen aria-hidden />}
@@ -419,7 +457,26 @@ function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
 
 export default function NotificationsPage() {
   const [params, setParams] = useSearchParams();
-  const filter = filters.find(([key]) => key === params.get("filter"))?.[0] ?? "all";
+  const range =
+    params.size === 0
+      ? filters[0]
+      : params.size === 1 && filters.find(([key]) => key === params.get("filter"));
+  if (!range)
+    return (
+      <div className="space-y-5">
+        <PageHeader />
+        <EmptyState
+          title="通知筛选范围无效"
+          description="请重新选择通知范围。"
+          action={<Button onClick={() => setParams({}, { replace: true })}>查看全部通知</Button>}
+        />
+      </div>
+    );
+  return <NotificationList range={range} />;
+}
+
+function NotificationList({ range: [filter, scopeLabel] }: { range: (typeof filters)[number] }) {
+  const [, setParams] = useSearchParams();
   const { query: health, state, stats, lastCheck } = useNotificationHealth();
   const list = useInfiniteQuery({
     queryKey: [...queryKeys.notifications, "list", filter],
@@ -523,11 +580,17 @@ export default function NotificationsPage() {
             />
           </div>
         )}
-        <div className="divide-y divide-border">
-          {rows.map((item) => (
-            <NoticeRow key={item.id} item={item} listError={list.isRefetchError} />
-          ))}
-        </div>
+        {list.data && (
+          <NoticeRecords
+            key={filter}
+            filter={filter}
+            scopeLabel={scopeLabel}
+            rows={rows}
+            page={pagination.page}
+            listError={list.isRefetchError}
+            unavailable={list.isRefetchError || list.isPaused}
+          />
+        )}
         {list.isSuccess && rows.length === 0 && (
           <EmptyState
             title={filter === "all" ? "暂无通知记录" : "没有符合筛选条件的通知"}
@@ -555,5 +618,166 @@ export default function NotificationsPage() {
         <Pagination sticky {...pagination.controls} />
       </section>
     </div>
+  );
+}
+
+function NoticeRecords({
+  rows,
+  filter,
+  scopeLabel,
+  page,
+  listError,
+  unavailable,
+}: {
+  rows: Notice[];
+  filter: NoticeFilter;
+  scopeLabel: string;
+  page: number;
+  listError: boolean;
+  unavailable: boolean;
+}) {
+  const { csrfToken, isCurrentSession } = useSession();
+  const blocks = useQueries({
+    queries: rows.map((item) =>
+      queryOptions<SourceBlock>({
+        queryKey: blockKey(item.id),
+        queryFn: skipToken,
+      }),
+    ),
+  });
+  const visible = rows.filter((_, index) => !blocks[index]?.data?.denied);
+  const selection = useNotificationSelection(`${filter}:${page}`, visible);
+  const busy = useIsMutating({ mutationKey: readMutationKey }) > 0;
+  const canWrite = !!csrfToken && !unavailable;
+  const matches = (request: NoticeBatchRequest) =>
+    canWrite &&
+    request.filter === filter &&
+    (request.mode === "all"
+      ? visible.length === rows.length && !selection.selected.length
+      : request.items.length === selection.selected.length &&
+        request.items.every(({ id, revision }) =>
+          selection.selected.some((row) => row.id === id && row.revision === revision),
+        ));
+  const latest = useRef(matches);
+  useLayoutEffect(() => {
+    latest.current = matches;
+    return () => {
+      latest.current = () => false;
+    };
+  });
+
+  const mutation = useMutation({
+    mutationKey: readMutationKey,
+    retry: false,
+    networkMode: "always",
+    mutationFn: (command: ReadCommand) =>
+      markNotificationsRead(
+        command,
+        csrfToken,
+        () => isCurrentSession() && latest.current(command.request),
+      ),
+    onSettled: useRefreshNotifications(),
+  });
+  const { data, variables, isPending, isError, error } = mutation;
+  const prepared = data?.status === "prepared";
+  const locked = busy || isPending || prepared || isError;
+  const start = (request: NoticeBatchRequest) => {
+    if (!locked && matches(request))
+      mutation.mutate({ key: newIdempotencyKey(), request, step: "start" });
+  };
+  return (
+    <>
+      <NotificationReadActions
+        scopeLabel={scopeLabel}
+        selected={selection.selected.length}
+        available={selection.available}
+        disabled={!canWrite || locked}
+        disableAll={visible.length !== rows.length}
+        selectPage={selection.selectPage}
+        clear={selection.clear}
+        readSelected={() =>
+          start({
+            mode: "selected",
+            filter,
+            items: selection.selected.map(({ id, revision }) => ({ id, revision })),
+          })
+        }
+        readAll={() => start({ mode: "all", filter })}
+      />
+      {isPending && (
+        <p role="status" className="px-4 py-2 text-sm text-secondary">
+          {variables.step === "check" ? "正在核实已读结果…" : "正在处理已读通知…"}
+        </p>
+      )}
+      {(prepared || isError) && variables && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm text-warning"
+        >
+          <span>
+            {prepared
+              ? matches(variables.request)
+                ? `已固定「${scopeLabel}」范围内的 ${data.total} 条通知，尚未确认已读。继续只处理原批次。`
+                : "可操作的通知已变化。请关闭本次操作，核对后重新选择。"
+              : isProblemError(error) && error.forbidden
+                ? "无权更改通知状态，请检查当前登录状态。"
+                : "未能确认本次已读结果。请先核实，系统不会自动重发。"}
+          </span>
+          {prepared && matches(variables.request) && (
+            <Button
+              size="compact"
+              disabled={busy}
+              onClick={() => mutation.mutate({ ...variables, step: "resume", frozen: data })}
+            >
+              继续本次已读
+            </Button>
+          )}
+          {isError && (
+            <Button
+              size="compact"
+              disabled={busy}
+              onClick={() => mutation.mutate({ ...variables, step: "check" })}
+            >
+              核实结果
+            </Button>
+          )}
+          <Button size="compact" variant="ghost" onClick={() => mutation.reset()}>
+            关闭本次操作
+          </Button>
+        </div>
+      )}
+      {data?.status === "applied" && (
+        <div role="status" className="px-4 py-2 text-sm text-secondary">
+          本次标为已读 {data.updated} 条，原已读 {data.already_read} 条，未处理{" "}
+          {data.skipped_ids.length} 条。
+          {data.skipped_ids.length > 0 && (
+            <details className="mt-1 text-warning">
+              <summary className="cursor-pointer">查看未处理项</summary>
+              <p>通知已变化或不可见，请核对最新状态后重新选择。</p>
+              <ul className="list-inside list-disc wrap-anywhere">
+                {data.skipped_ids.map((id) => (
+                  <li key={id}>
+                    {visible.find((item) => item.id === id)?.title ?? `通知编号 ${id}`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+      <div className="divide-y divide-border">
+        {rows.map((item, index) => (
+          <NoticeRow
+            key={item.id}
+            item={item}
+            listError={listError}
+            block={blocks[index]?.data}
+            disabled={!canWrite || locked}
+            checked={selection.selected.includes(item)}
+            toggle={() => selection.toggle(item)}
+          />
+        ))}
+      </div>
+    </>
   );
 }
