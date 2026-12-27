@@ -199,10 +199,8 @@ def test_old_attempt_cannot_overwrite_newer_chapter_or_clear_inflight() -> None:
     db.rollback.assert_awaited_once()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="M1-14 旧尝试覆盖恢复器已关闭的运行")
-def test_late_finish_preserves_recovery_terminal_state() -> None:
-    database, db = _database()
-    agent = AgentRuntime(
+def _agent(database: MagicMock) -> AgentRuntime:
+    return AgentRuntime(
         database,
         resources=MagicMock(),
         prompts=MagicMock(),
@@ -211,9 +209,72 @@ def test_late_finish_preserves_recovery_terminal_state() -> None:
         tools=MagicMock(),
         validator=MagicMock(),
     )
+
+
+def test_late_finish_preserves_recovery_terminal_state() -> None:
+    database, db = _database()
+    agent = _agent(database)
     # 租约回收已将 LOST 尝试的 AgentRun 关闭。旧进程收到迟到响应后才走到 _finish_run。
     closed = datetime(2026, 1, 1, tzinfo=UTC)
     run = AgentRun(id=uuid4(), state=AgentRunState.UNKNOWN_EXTERNAL.value, finished_at=closed)
     db.scalar.return_value = run
     asyncio.run(agent._finish_run(run.id, AgentRunState.VALIDATED))
     assert (run.state, run.finished_at) == (AgentRunState.UNKNOWN_EXTERNAL.value, closed)
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize("state", [s for s in AgentRunState if s != AgentRunState.RUNNING])
+def test_running_agent_finishes_normally_once(state: AgentRunState) -> None:
+    database, db = _database()
+    run = AgentRun(id=uuid4(), state=AgentRunState.RUNNING.value)
+    db.scalar.return_value = run
+    agent = _agent(database)
+    asyncio.run(agent._finish_run(run.id, state))
+    assert run.state == state.value
+    closed = run.finished_at
+    assert closed is not None
+    assert closed.tzinfo is UTC
+    asyncio.run(agent._finish_run(run.id, state))
+    assert run.finished_at == closed
+    db.commit.assert_awaited_once()
+
+
+@pytest.mark.parametrize("winner", [AgentRunState.VALIDATED, AgentRunState.UNKNOWN_EXTERNAL])
+def test_competing_finishes_observe_the_first_locked_result(winner: AgentRunState) -> None:
+    # 用两个独立会话模拟行锁，第二个结束请求在第一个提交前到达。
+    database, first = _database()
+    _, second = _database()
+    database.session_factory.side_effect = [first, second]
+    run = AgentRun(id=uuid4(), state=AgentRunState.RUNNING.value)
+    agent = _agent(database)
+    other = (
+        AgentRunState.UNKNOWN_EXTERNAL
+        if winner == AgentRunState.VALIDATED
+        else AgentRunState.VALIDATED
+    )
+
+    async def compete() -> None:
+        waiting, committed = asyncio.Event(), asyncio.Event()
+
+        async def commit() -> None:
+            await waiting.wait()
+            committed.set()
+
+        async def read_after_commit(statement: object) -> AgentRun:
+            waiting.set()
+            await committed.wait()
+            assert "FOR UPDATE" in str(statement)
+            return run
+
+        first.scalar.return_value = run
+        first.commit.side_effect = commit
+        second.scalar.side_effect = read_after_commit
+        async with asyncio.timeout(2):
+            await asyncio.gather(
+                agent._finish_run(run.id, winner), agent._finish_run(run.id, other)
+            )
+
+    asyncio.run(compete())
+    assert run.state == winner.value
+    first.commit.assert_awaited_once()
+    second.commit.assert_not_awaited()
