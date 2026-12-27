@@ -912,7 +912,7 @@ tasks:
       - docs/development/M0-04/evidence/MANIFEST.sha256
   M0-05:
     status: passed
-    search_20261228: 原验收范围保留。210520c4、72029ca0 修订三组首批 5 条、重开和键盘续页焦点。新包与真实页面另验，见 docs/development/consistency-20261228/README.md。
+    search_20261228: 原验收范围保留。210520c4、72029ca0 修订三组首批 5 条、重开和键盘续页焦点。首轮本机 Web 已发布，真实登录后页面验收退出 1，快速搜索各入口仍待复验。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M0-05.yaml
     acceptance:
       FLOW-09: passed_openapi_3_1_1_generated_types_and_real_contract_tests
@@ -1022,7 +1022,7 @@ tasks:
       - backend/tests/integration/test_ai_runtime_integration.py
   M0-F02:
     status: passed
-    delivery_316: 原验收状态保留。此前登录双宽度补验退出 1。含 32a89963 的静态包两种宽度各 17 项通过，82cdd6a5 原断言双宽合计 52 项通过，均为合成回归。新包严格断言、真实登录、日期与传输异常待复验。见 docs/development/consistency-20261228/README.md。
+    delivery_316: 原验收状态保留。此前登录双宽度补验退出 1。含 32a89963 的静态包两种宽度各 17 项通过，82cdd6a5 原断言双宽合计 52 项通过，均为合成回归。12 月 28 日首轮真实登录 HTTP 200，页面验收退出 1，直播 8 次及任务 4 次数据库超时。4e65295b 新版诊断合成 52 项通过，补丁上线及真实复验待确认。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M0-F02.yaml
     browser_followup: docs/development/M0-F02/login-browser-20261227.md
     evidence:
@@ -1265,10 +1265,10 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
     status: in_progress
-    delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。两种宽度合成回归仅覆盖部分交互，待上线及真实登录复验。见 docs/development/M1-07-delivery-316.md。
+    delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。12 月 28 日首轮本机 API 和 Web 已发布。真实登录后直播查询超时，待补丁上线复验。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-04.yaml
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md]
-    remaining: 11:08 场已用候选版本只读核对时间轴摘录提示，待统一发布与页面验收。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
+    remaining: 11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
     evidence:
       - docs/development/M1-02/douyin-live-20261227-1108.md
       - docs/development/M1-02/live-recovery-311.md
@@ -1317,14 +1317,14 @@ tasks:
     evidence: [docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     status: in_progress
-    delivery_316: 业务冻结 4ec0322f 已含分章逐页来源、跨页去重和人工复用校验。按原失败顺序隔离 PG17 复测 16 项通过，另有 513 段长场及手动恢复证据。见 docs/development/consistency-20261228/README.md。
+    delivery_316: 首轮冻结 4ec0322f 已含分章逐页来源、跨页去重和人工复用校验。12 月 28 日首轮仅本机 API 和 Web 更新，02:20 只读复核仍为 39/50，无积压或待核账。按原失败顺序隔离 PG17 复测 16 项通过，另有 513 段长场及手动恢复证据。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M1-07.yaml
     remaining: ADR-316 已于 12 月 27 日合入 bec666b1，当晚未部署。早期匿名查询 49/50。d23f85b7 只读复核 39/50 符合交付条件，含 28 个报告版本、4 次分章恢复和 7 次空识别。10 条旧评测及 1 条停顿验证证据不足，不自动重发。补验新旧分章缺末页、混合来源、当前页补引及真实双平台交付。11:08 场保留原部分报告，待录像补登后核对正式后台自动处理、覆盖变更及结算，禁止手动重发。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     status: in_progress
-    delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。候选 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。实际页面、旧链接、缺末页与混合来源待复验。见 docs/development/M1-07-delivery-316.md。
+    delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。首轮 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。首轮实机遇到数据库超时，e0352930 仍超时，88378104 定向查询 3 场用时 1231 ms。待核最新 API 版本、真实页面、旧链接、缺末页与混合来源。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-08.yaml
     remaining: UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md]
@@ -1525,7 +1525,7 @@ tasks:
     remaining: 旧会话迟到的鉴权错误已有离线回归，合并版构建和隔离浏览器复测见 R2.md，待发布。真实账号验收单列。真机输入法、移动系统小窗及原生端随移动任务验收。真实发布和账单按原业务前置执行。其他对象进入对照按 ADR-312 分别核验权限和写入。
   M1-10:
     status: in_progress
-    delivery_316: 86f8701f 已合入按交付状态搜索与模拟场景隔离。4ec0322f 含 e46adea5 与 7535c4ca，对齐直播计数与任务筛选。e46adea5 的 15 组共 30 个搜索计划达到原门槛。待实际复核追加条件、旧视图、重试次数与跨页任务数。见 docs/development/M1-07-delivery-316.md。
+    delivery_316: 86f8701f 已合入按交付状态搜索与模拟场景隔离。4ec0322f 含 e46adea5 与 7535c4ca，对齐直播计数与任务筛选。e46adea5 的 15 组共 30 个搜索计划达到原门槛。76442403 仅调整直播页链接断言。首轮本机发布后任务查询仍有 4 次数据库超时，待复验追加条件、旧视图、重试次数与跨页任务数。见 docs/development/M1-07-delivery-316.md。
     evidence: [docs/development/R1.md]
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断及 AI 处理进度只读，已结束且有录像的直播详情可单阶段预览和确认，真实重做待验。
     remaining: 正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
@@ -1546,7 +1546,7 @@ tasks:
   M1-14:
     status: in_progress
     bootstrap_20261228: 13db1851 补查首次排空回执与清单的文件别名复用，提示缺少兼容回退证据。离线 80 项通过、0 跳过，见 docs/development/M1-14-bootstrap.md。3d27fe55 复核切换及中止证据身份，离线 212 项和隔离临时套接字 7 项通过，排除 2 项内存 SQL 用例。旧实例未切换，真实首次交接仍阻塞。见 docs/development/consistency-20261228/README.md。
-    delivery_316: 12 月 27 日隔离 PG17 已测分章中断和概览恢复。三个旧 Worker 缺可信排空回执，当晚未切换，真实积压与续接仍待验。见 docs/development/M1-07-delivery-316.md。
+    delivery_316: 12 月 27 日隔离 PG17 已测分章中断和概览恢复。三个旧 Worker 缺可信排空回执，12 月 28 日首轮仅更新 API 与 Web。02:20 无积压不构成排空证据，真实续接仍待验。见 docs/development/M1-07-delivery-316.md。
     requirement_documents:
     - docs/adr/ADR-315.md
     - docs/architecture/deployment.md
