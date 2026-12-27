@@ -79,6 +79,24 @@ function previousParams(saved: PreviousFilters | null) {
   return params;
 }
 
+// 同一场次的不同处理阶段会生成相同的计数名，不能共享旧阶段的搜索或输入法草稿。
+function liveSearchKey(params: URLSearchParams) {
+  const metric = params.get("metric");
+  const part = readSequenceFilter(params.get("sequence"));
+  const legacy =
+    readSessionFilter(params.get("live_session_id")) +
+    "/" +
+    String(part) +
+    (metric ? "/" + metric : "");
+  const scope = JSON.stringify([
+    legacy,
+    readKind(params.get("kind")),
+    readState(params.get("state")),
+    params.get("unrecovered") === "1",
+  ]);
+  return { scope, legacy };
+}
+
 export function useTaskListScope() {
   const [incoming, setParams] = useSearchParams();
   const params = new URLSearchParams(incoming);
@@ -90,14 +108,33 @@ export function useTaskListScope() {
   }
   const today = useTaskToday();
   const parsed = readTaskFilters(params);
+  const liveSessionId = readSessionFilter(params.get("live_session_id"));
+  // 普通列表兼容旧类型，直播来源不能因类型或状态损坏而静默扩大范围。
+  const invalidKind =
+    !!liveSessionId &&
+    params.has("kind") &&
+    (params.getAll("kind").length !== 1 || !readKind(params.get("kind")));
+  const invalidState =
+    params.getAll("state").length > 1 ||
+    (!!liveSessionId && params.has("state") && !readState(params.get("state")));
+  const invalidUnrecovered =
+    !!liveSessionId &&
+    params.has("unrecovered") &&
+    (invalidState ||
+      params.getAll("unrecovered").length !== 1 ||
+      params.get("unrecovered") !== "1" ||
+      taskStateFilterGroup(readState(params.get("state"))) !== "failed");
   const invalidFilters =
-    parsed === null || params.has("created_before") || params.getAll("state").length > 1;
+    parsed === null ||
+    params.has("created_before") ||
+    invalidKind ||
+    invalidState ||
+    invalidUnrecovered;
   const filters = parsed ?? {};
   const hasAdvanced = Object.keys(filters).length > 0;
   const extra = new URLSearchParams(filters).toString();
   const overview = isOverviewTaskScope(params);
   const invalidOverview = params.has("from") && !overview;
-  const liveSessionId = readSessionFilter(params.get("live_session_id"));
   const sequence = liveSessionId ? readSequenceFilter(params.get("sequence")) : null;
   const invalidScope =
     invalidOverview ||
@@ -108,10 +145,8 @@ export function useTaskListScope() {
     (params.has("sequence") && (sequence === null || params.getAll("sequence").length !== 1));
   const scoped = invalidScope || overview || !!liveSessionId;
   const scopeKey = overview ? "tasks.overview" : "tasks.live";
-  const liveKey = (part: number | null, metric = filters.metric ?? "") =>
-    liveSessionId + "/" + String(part) + (metric ? "/" + metric : "");
-  const liveScope = liveSessionId ? liveKey(sequence) : "";
-  const scope = invalidScope ? "invalid" : overview ? "overview" : liveScope;
+  const live = liveSessionId ? liveSearchKey(params) : null;
+  const scope = invalidScope ? "invalid" : overview ? "overview" : (live?.scope ?? "");
   const storedState = useLayoutStore((store) => store.taskStateFilter);
   const setStoredState = useLayoutStore((store) => store.setTaskStateFilter);
   const [storedKind, setStoredKind] = useTabState("tasks.kind", "");
@@ -137,14 +172,34 @@ export function useTaskListScope() {
   const kind = readKind(params.get("kind") ?? (scoped ? "" : storedKind));
   const stateGroup = taskStateFilterGroup(state);
   const unrecovered = stateGroup === "failed" && params.get("unrecovered") === "1";
+  const sort = (scoped ? grouped : regularGrouped)
+    ? "created"
+    : readTaskSort(scoped ? originSort : regularSort);
+  const [livePage] = useTabState<{ scope: string } | null>("tasks.live.page", null);
+  // 旧标签的搜索记录缺少阶段，只有完整分页范围也相符才沿用。
+  const sameLegacyPage =
+    !invalidScope &&
+    live &&
+    scopedSearch?.scope === live.legacy &&
+    typeof scopedSearch.value === "string" &&
+    livePage?.scope ===
+      taskPageScope(
+        [state, kind, scopedSearch.value, liveSessionId, unrecovered, sequence],
+        filters,
+        today,
+        sort,
+      );
   // 总览的「查看全部」每次从无搜索的链接进入，标签自身刷新则可恢复关键词。
   const search = scoped
     ? (!overview || params.has("search")) &&
-      scopedSearch?.scope === scope &&
+      (scopedSearch?.scope === scope || sameLegacyPage) &&
       typeof scopedSearch.value === "string"
       ? scopedSearch.value
       : ""
     : regularSearch;
+  useEffect(() => {
+    if (sameLegacyPage) setScopedSearch({ scope, value: search });
+  }, [sameLegacyPage, scope, search, setScopedSearch]);
   const query = search.trim();
   const input = useMemo(() => ({ scope, query }), [scope, query]);
   const debounced = useDebouncedValue(input, 220);
@@ -177,9 +232,14 @@ export function useTaskListScope() {
     return () => setOffset(workspace.scrollTop);
   }, [scoped, setOffset]);
 
-  const patchParams = (update: (next: URLSearchParams) => void) => {
+  const patchParams = (update: (next: URLSearchParams) => void, keepSearch = true) => {
     const next = new URLSearchParams(params);
     update(next);
+    // 只有列表内主动调整才把已确认的关键词交给新范围。
+    if (live && !invalidScope && keepSearch) {
+      const target = liveSearchKey(next).scope;
+      if (scope !== target) setScopedSearch({ scope: target, value: search });
+    }
     setParams(next, { replace: true });
   };
 
@@ -212,7 +272,6 @@ export function useTaskListScope() {
 
   const changeSequence = (next: URLSearchParams, target: number | null) => {
     if (!liveSessionId || target === sequence) return;
-    setScopedSearch({ scope: liveKey(target), value: search });
     if (target === null) next.delete("sequence");
     else next.set("sequence", String(target));
   };
@@ -224,7 +283,6 @@ export function useTaskListScope() {
     });
   const removeFilters = (keys: readonly (keyof TaskFilters)[]) =>
     patchParams((next) => {
-      if (keys.includes("metric")) setScopedSearch({ scope: liveKey(sequence, ""), value: search });
       for (const key of keys) next.delete(key);
     });
   const applyView = (view: TaskView, target: number | null = sequence, draft?: TaskFilters) => {
@@ -258,7 +316,13 @@ export function useTaskListScope() {
 
   const clearFilters = (mode: "ordinary" | "whole-session" | "remove-scope") => {
     if (mode === "remove-scope") {
-      if (invalidFilters) return patchParams(removeInvalidTaskFilters);
+      if (invalidFilters)
+        return patchParams((next) => {
+          removeInvalidTaskFilters(next);
+          if (invalidKind) next.delete("kind");
+          if (invalidState) next.delete("state");
+          if (invalidUnrecovered) next.delete("unrecovered");
+        });
       // 显式移除只带走允许保留的普通条件，不把未知来源参数带回任务中心。
       const keepKind = overview ? kind : "";
       setStoredKind(keepKind);
@@ -284,7 +348,7 @@ export function useTaskListScope() {
       next.delete("kind");
       next.delete("unrecovered");
       next.delete("search");
-    });
+    }, false);
   };
   const removeSequence = () => patchParams((next) => changeSequence(next, null));
 
@@ -341,9 +405,7 @@ export function useTaskListScope() {
     setStateFilter,
     applyView,
     clearFilters,
-    sort: (scoped ? grouped : regularGrouped)
-      ? "created"
-      : readTaskSort(scoped ? originSort : regularSort),
+    sort,
     setSort: scoped ? setOriginSort : setRegularSort,
     grouped: scoped ? grouped : regularGrouped,
     setGrouped: scoped ? setGrouped : setRegularGrouped,

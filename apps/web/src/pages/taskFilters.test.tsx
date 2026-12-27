@@ -439,3 +439,50 @@ it.each([
   await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("abc"));
   expect(requests.at(-1)?.get("live_session_id")).toBe(session);
 });
+
+it.each([
+  ["metric=retries", "直播重试"],
+  ["state=RUNNING", ""],
+])("同场 %s 直接切换阶段隔离关键词和选字，主动改类型继续取交集", async (condition, term) => {
+  const user = userEvent.setup();
+  const path = live + "&" + condition + "&kind=";
+  const requests = openTasks(path + "live_segment.asr");
+  const old = await screen.findByLabelText("搜索任务");
+  fireEvent.change(old, { target: { value: "原词" } });
+  const keyword = [term, "原词"].filter(Boolean).join(" ");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe(keyword));
+  await user.selectOptions(screen.getByLabelText("任务类型筛选"), "live_segment.correct");
+  await waitFor(() => expect(requests.at(-1)?.get("kind")).toBe("live_segment.correct"));
+  expect(requests.at(-1)?.get("q")).toBe(keyword);
+  const composing = screen.getByLabelText("搜索任务");
+  fireEvent.compositionStart(composing);
+  fireEvent.change(composing, { target: { value: "xuan" } });
+  const before = requests.length;
+  go(path + "live.summary");
+  await waitFor(() => expect(requests.at(-1)?.get("kind")).toBe("live.summary"));
+  fireEvent.compositionEnd(composing, { target: { value: "选" } });
+  expect(screen.getByLabelText("搜索任务")).toHaveValue("");
+  expect(requests.slice(before).map((p) => p.get("q"))).toEqual([term || null]);
+});
+
+it.each([
+  "kind=unknown.stage",
+  "kind=live.summary&kind=live_segment.asr",
+  "state=stale",
+  "unrecovered=1",
+  "state=failed&unrecovered=1&unrecovered=1",
+])("直播计数拒绝损坏的条件 %s，主动移除后才查同场同指标", async (invalid) => {
+  const requests = openTasks(live + "&metric=history&" + invalid);
+  const remove = await screen.findByRole("button", { name: "移除无效范围" });
+  expect(requests).toHaveLength(0);
+  await userEvent.click(remove);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(Object.fromEntries(requests[0] ?? [])).toMatchObject({
+    live_session_id: session,
+    sequence: "0",
+    q: "直播历史异常",
+  });
+  expect(requests[0]?.has("kind")).toBe(false);
+  expect(requests[0]?.has("unrecovered")).toBe(false);
+  expect(requests[0]?.get("states")).toBe(invalid.includes("state=failed") ? "FAILED" : null);
+});
