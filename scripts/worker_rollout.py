@@ -340,7 +340,7 @@ def gate(service: str) -> None:
     output(sys.executable, "-B", str(script), "--service", service)
 
 
-def backlog(path: Path, *, verify: bool, aborted: bool = False) -> int:
+def backlog(path: Path, *, verify: bool) -> tuple[int, Json]:
     script = mainline() / "scripts/worker_backlog.py"
     mode = ("verify", "--baseline") if verify else ("snapshot", "--output")
     code, raw = run(sys.executable, "-B", str(script), *mode, str(path), verify=verify, timeout=60)
@@ -349,18 +349,7 @@ def backlog(path: Path, *, verify: bool, aborted: bool = False) -> int:
         isinstance(report, dict) and bool(report) and path.is_file() and path.stat().st_size > 0,
         "积压证据缺失",
     )
-    if aborted:
-        require(
-            report.get("status") == ("catching_up" if code else "complete")
-            and type(report.get("exit_code")) is int
-            and report["exit_code"] == code
-            and report.get("scope") == "created_tasks_only"
-            and report.get("alerts") == []
-            and report.get("unattributed_reservations") == 0
-            and report.get("baseline_unattributed_reservations") == 0,
-            "中止复核缺少有效积压或费用证据",
-        )
-    return code
+    return code, report
 
 
 def compose(service: str, config: Json, *args: str) -> str:
@@ -512,12 +501,13 @@ def restore(service: str, plan: Plan, owner: str) -> None:
 
 
 def check_worker(service: str, evidence: Json) -> None:
-    new, peers = inventory(service)
+    current, peers = inventory(service)
     require(
-        fingerprint(asdict(new)) == evidence["instance"]
+        current.cid == evidence["target"]
+        and fingerprint(asdict(current)) == evidence["instance"]
         and fingerprint({k: asdict(v) for k, v in peers.items()}) == evidence["peers"]
-        and source_digest(source(new), new.cid) == evidence["candidate"]
-        and running(new.cid) == evidence["worker"],
+        and source_digest(source(current), current.cid) == evidence["candidate"]
+        and running(current.cid) == evidence["worker"],
         "进程、版本或其他实例发生变化",
     )
     quiescent(peers["db"].cid, evidence["old_worker"])
@@ -533,13 +523,20 @@ def baseline_digest(path: Path) -> str:
 def aborted_evidence(service: str, pending: Path) -> Json:
     # 不能从缺少 switched.json 推断没有发起切换。只认本次排空失败的正向回执。
     require(
-        pending.resolve(strict=True) == pending and not os.path.lexists(pending / "switched.json"),
+        pending.resolve(strict=True) == pending
+        and pending.stat().st_uid == os.geteuid()
+        and not pending.stat().st_mode & 0o077
+        and not os.path.lexists(pending / "switched.json"),
         "路径异常或已有切换证据",
     )
     plan_path, decision_path = pending / "plan.json", pending / "decision.json"
     for path in (plan_path, decision_path):
         require(
-            path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1,
+            path.is_file()
+            and not path.is_symlink()
+            and path.stat().st_nlink == 1
+            and path.stat().st_uid == os.geteuid()
+            and not path.stat().st_mode & 0o022,
             "缺少原始计划或未切换证明，须人工核对",
         )
     plan = json.loads(plan_path.read_text())
@@ -547,6 +544,7 @@ def aborted_evidence(service: str, pending: Path) -> Json:
     require(
         decision["phase"] == "drain_timeout"
         and decision["plan"] == fingerprint(plan)
+        and decision["baseline"] == plan["baseline"]
         and plan["service"] == service
         and decision["worker"] == plan["worker"]
         and decision["owner_hash"] == plan["owner_hash"]
@@ -566,29 +564,89 @@ def aborted_evidence(service: str, pending: Path) -> Json:
     )
 
 
+def archive_aborted(pending: Path, evidence: Json, report: Json) -> None:
+    # 只归档复核摘要，保留原始基线。不得把旧任务消失或未结费用解释为完成。
+    old = report["old"]
+    tasks = json.loads((pending / "baseline.json").read_bytes())["tasks"]
+    require(
+        isinstance(tasks, list)
+        and report["version"] == 1
+        and report["status"] == "complete"
+        and type(report["exit_code"]) is int
+        and report["exit_code"] == 0
+        and report["scope"] == "created_tasks_only"
+        and report["alerts"] == []
+        and type(old["total"]) is int
+        and type(old["success"]) is int
+        and old["success"] == old["total"] == len(tasks)
+        and all(
+            type(n) is int and n == 0
+            for n in (
+                old["missing"],
+                old["unfinished"],
+                old["reconciliation_required"],
+                report["new"]["reconciliation_required"],
+                report["unattributed_reservations"],
+                report["baseline_unattributed_reservations"],
+            )
+        ),
+        "中止复核缺少有效积压或费用证据",
+    )
+    archive = pending.with_name("aborted-verified-" + evidence["decision"])
+    require(not os.path.lexists(archive), "已存在同一轮中止归档")
+    with (pending / "verification.json").open("x") as stream:
+        json.dump(
+            dict(
+                state="aborted_verified",
+                decision=evidence["decision"],
+                target=evidence["target"],
+                worker=evidence["worker"],
+                worker_state="running",
+                owner=None,
+                running_attempts=0,
+                orphan_running_tasks=0,
+                unsettled_reservations=0,
+                backlog_sha256=fingerprint(report),
+                completed_baseline_tasks=old["success"],
+            ),
+            stream,
+        )
+    pending.rename(archive)
+
+
 def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int:
     record = pending / "switched.json"
     if aborted:
         evidence = aborted_evidence(service, pending)
     else:
         require(record.is_file(), "缺少切换确认，须先人工核对现场")
+        decision = pending / "decision.json"
+        if os.path.lexists(decision):
+            require(
+                json.loads(decision.read_text()) == {"phase": "switch_requested"},
+                "切换记录与发布意图冲突",
+            )
         evidence = json.loads(record.read_text())
     require(service == evidence["service"], "只能复验上次切换的服务")
     gate(service)
     check_worker(service, evidence)
     baseline = pending / "baseline.json"
     require(baseline_digest(baseline) == evidence["baseline"], "积压基线已变化")
-    code = backlog(baseline, verify=True, aborted=aborted)
+    code, report = backlog(baseline, verify=True)
     require(baseline_digest(baseline) == evidence["baseline"], "复验时积压基线变化")
     if aborted:
         gate(service)
-        require(aborted_evidence(service, pending) == evidence, "中止复核期间证据变化")
     check_worker(service, evidence)
     state = "catching_up"
     if code == 0:
         if aborted:
             state = "aborted_verified"
-            pending.rename(pending.with_name("aborted-verified-" + evidence["decision"]))
+            require(
+                aborted_evidence(service, pending) == evidence
+                and baseline_digest(baseline) == evidence["baseline"],
+                "中止复核期间证据变化",
+            )
+            archive_aborted(pending, evidence, report)
         else:
             state = "verified"
             pending.rename(pending.with_name("passed-" + evidence["instance"]))
@@ -654,12 +712,14 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
         peers=fingerprint({k: asdict(v) for k, v in plan.peers.items()}),
         **plan.summary(),
     )
-    (pending / "plan.json").write_text(json.dumps(original))
     decision = pending / "decision.json"
     baseline = pending / "baseline.json"
     try:
         backlog(baseline, verify=False)
         baseline_hash = baseline_digest(baseline)
+        original["baseline"] = baseline_hash
+        with (pending / "plan.json").open("x") as stream:
+            json.dump(original, stream)
         require(prepare(args) == plan, "预检后现场已变化")
     except BaseException:
         pending.rename(pending.with_name("cancelled-" + secrets.token_hex(16)))

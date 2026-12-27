@@ -105,17 +105,30 @@ class Simulation:
             assert cmd[5] == str(self.pending / "baseline.json")
             if cmd[3:5] == ("snapshot", "--output"):
                 if self.fault != "missing_baseline":
-                    Path(cmd[5]).write_text('{"frozen":true}')
+                    Path(cmd[5]).write_text('{"tasks":[]}')
                 return 0, '{"snapshot":true}'
             assert cmd[3:5] == ("verify", "--baseline")
             if not self.changed:
                 assert self.state == "running"
+                if self.fault == "charge_during_verify":
+                    self.counts = "0|0|1"
+                if self.fault == "worker_during_verify":
+                    self.worker = "worker-restarted"
                 return self.verify_code, json.dumps(
                     dict(
+                        version=1,
                         status="catching_up" if self.verify_code == 2 else "complete",
                         exit_code=self.verify_code,
                         scope="created_tasks_only",
-                        alerts=[],
+                        alerts=["missing_tasks"] if self.fault == "alerts" else [],
+                        old=dict(
+                            total=1 if self.fault == "wrong_total" else 0,
+                            success=0,
+                            missing=0,
+                            unfinished=0,
+                            reconciliation_required=0,
+                        ),
+                        new=dict(reconciliation_required=1 if self.fault == "unsettled" else 0),
                         baseline_unattributed_reservations=0,
                         unattributed_reservations=0,
                     )
@@ -149,7 +162,7 @@ class Simulation:
             assert "worker=worker-old" in cmd
             assert stdin == roll.CHECK
             assert "BEGIN READ ONLY" in stdin
-            if self.changed or self.state == "running":
+            if self.changed or (self.pending / "decision.json").is_file():
                 assert self.state == "running"
                 if self.fault == "late_charge":
                     return 0, "0|0|1"
@@ -562,4 +575,101 @@ def test_confirm_aborted_drain_only_after_original_worker_resumes(
     assert not sim.pending.exists()
     (archived,) = sim.pending.parent.glob("aborted-verified-*")
     assert (archived / "baseline.json").is_file()
+    review = json.loads((archived / "verification.json").read_text())
+    assert review["state"] == "aborted_verified"
+    assert review["target"] == sim.before[sim.service]
+    assert review["unsettled_reservations"] == 0
     assert not list(sim.pending.parent.glob("passed-*"))
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "locked",
+        "other_service",
+        "other_owner",
+        "worker_replaced",
+        "container_replaced",
+        "collector_replaced",
+        "old_source_changed",
+        "running",
+        "charge",
+        "charge_during_verify",
+        "worker_during_verify",
+        "wrong_total",
+        "alerts",
+        "unsettled",
+        "indeterminate",
+        "owner_hash",
+        "plan",
+        "baseline",
+        "switch_requested",
+        "switched",
+        "legacy",
+    ],
+)
+def test_aborted_drain_requires_intact_proof(
+    sim: Simulation,
+    capsys: pytest.CaptureFixture[str],
+    fault: str,
+) -> None:
+    args = sim.preflight(capsys)
+    sim.fault = "drain_incomplete"
+    assert roll.main(args) == 3
+    verify = ["--service", sim.service, "--verify-aborted"]
+    sim.state, sim.owner = "running", None
+    sim.fault = fault
+    decision_path = sim.pending / "decision.json"
+    if fault == "locked":
+        with roll.locked():
+            assert roll.main(verify) == 3
+        assert sim.pending.exists()
+        return
+    if fault == "other_service":
+        verify[1] = "worker"
+    elif fault == "other_owner":
+        sim.owner = "a" * 32
+    elif fault == "worker_replaced":
+        sim.worker = "replacement"
+    elif fault == "container_replaced":
+        sim.ids[sim.service] = "a" * 64
+    elif fault == "collector_replaced":
+        sim.ids["collector"] = "a" * 64
+    elif fault == "old_source_changed":
+        (sim.old / "finintel/entrypoints/worker.py").write_text("# 不同版本")
+    elif fault in ("running", "charge"):
+        sim.counts = "1|0|0" if fault == "running" else "0|0|1"
+    elif fault == "indeterminate":
+        sim.verify_code = 3
+    elif fault in ("owner_hash", "plan", "switch_requested"):
+        data = json.loads(decision_path.read_text())
+        if fault == "switch_requested":
+            data["phase"] = fault
+        else:
+            data[fault] = "0" * 64
+        decision_path.write_text(json.dumps(data))
+    elif fault == "baseline":
+        (sim.pending / "baseline.json").write_text('{"tasks":[{}]}')
+    elif fault == "switched":
+        (sim.pending / "switched.json").write_text("{}")
+    elif fault == "legacy":
+        decision_path.rename(sim.pending / "unrecognized.json")
+    assert roll.main(verify) == 3
+    assert sim.pending.exists()
+    assert roll.main(args) == 3
+    assert not set(sim.actions) & {"resume", "up"}
+    assert sim.actions.count("drain") == 1
+
+
+def test_compose_failure_with_same_old_instance_cannot_use_aborted_path(
+    sim: Simulation,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = sim.preflight(capsys)
+    sim.fault = "up_error"
+    assert roll.main(args) == 3
+    assert sim.state == "running"
+    assert sim.ids == sim.before
+    assert roll.main(["--service", sim.service, "--verify-aborted"]) == 3
+    assert sim.pending.exists()
+    assert sim.actions == ["snapshot", "drain", "up", "resume"]
