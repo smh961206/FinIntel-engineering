@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 import pytest
+import worker_backlog as backlog
 import worker_rollout as roll
+from test_worker_backlog import M, T, snap, task
 from test_worker_rollout import Simulation
 
 
@@ -103,3 +107,85 @@ def test_cannot_start_drain_without_unique_process(
     monkeypatch.setattr(sim, "respond", substitute)
     assert roll.main(sim.args) == 3
     assert not sim.actions
+
+
+@pytest.mark.parametrize("service", roll.WORKERS)
+def test_handoff_and_rollback_with_new_work_and_late_settlement(
+    sim: Simulation,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    service: str,
+) -> None:
+    # 只替换外部观测，实际调用积压 CLI 的快照落盘、读回、按任务身份与费用分组。
+    sim.service = service
+    incoming = task(2, "SUCCESS", 1)
+    samples = iter(
+        [
+            snap(task(1)),
+            snap(task(1, "RUNNING", updated_us=T + M), incoming, minute=2),
+            snap(task(1, "SUCCESS", updated_us=T + 3 * M, unknown=1), incoming, minute=4),
+            snap(task(1, "SUCCESS", updated_us=T + 3 * M), incoming, minute=5),
+            snap(task(3, minute=6), minute=7, total=3),
+            snap(
+                task(3, "SUCCESS", 6, updated_us=T + 8 * M),
+                task(4, "SUCCESS", 8),
+                minute=9,
+                total=4,
+            ),
+        ]
+    )
+    reports: list[backlog.Json] = []
+    original = sim.respond
+
+    def observe(cmd: tuple[str, ...], stdin: str) -> tuple[int, str]:
+        if cmd[2:3] != (str(sim.root / "scripts/worker_backlog.py"),):
+            return original(cmd, stdin)
+        with redirect_stdout(StringIO()) as stream:
+            code = backlog.main(list(cmd[3:]))
+        reports.append(json.loads(stream.getvalue()))
+        return code, stream.getvalue()
+
+    monkeypatch.setattr(backlog, "observe", lambda base: next(samples))
+    monkeypatch.setattr(sim, "respond", observe)
+    forward = sim.preflight(capsys)
+    verify = ["--service", service, "--verify"]
+    assert roll.main(forward) == 2
+    assert reports[1]["old"]["unfinished"] == reports[1]["new"]["success"] == 1
+    first = json.loads((sim.pending / "plan.json").read_bytes())
+    assert roll.main(verify) == 3
+    assert reports[2]["old"]["reconciliation_required"] == 1
+    assert roll.main(forward) == 3
+    assert roll.main(verify) == 0
+    assert reports[3]["old"]["success"] == reports[3]["new"]["success"] == 1
+    assert roll.main(verify) == 3
+    assert sim.actions == ["snapshot", "drain", "up", "verify", "verify", "verify"]
+    assert not sim.pending.exists()
+
+    # 回退也要对在用进程重新预检、排空和重新取基线。第一次的许可不能复用。
+    sim.old, sim.new = sim.new, sim.old
+    sim.old_config, sim.new_config = sim.new_config, sim.old_config
+    sim.old_worker, sim.new_worker = sim.worker, "worker-" + "3" * 32
+    sim.new_id = "8" * 64
+    sim.before = sim.ids.copy()
+    sim.changed = False
+    sim.commands.clear()
+    sim.checked = 0
+    capsys.readouterr()
+    rollback = sim.preflight(capsys)
+    assert roll.main([*rollback[:-1], forward[-1]]) == 3
+    assert not sim.actions
+    assert roll.main(rollback) == 0
+    assert sim.actions == ["snapshot", "drain", "up", "verify"]
+    assert reports[-1]["old"]["success"] == reports[-1]["new"]["success"] == 1
+    plans = [
+        json.loads(path.read_bytes()) for path in sim.pending.parent.glob("passed-*/plan.json")
+    ]
+    assert len(plans) == 2
+    plans.remove(first)
+    second = plans[0]
+    assert second["candidate_sha256"] == first["rollback_sha256"]
+    assert second["rollback_sha256"] == first["candidate_sha256"]
+    assert second["peers"] == first["peers"]
+    for key in ("owner_hash", "target", "worker", "baseline"):
+        assert second[key] != first[key]
+    assert not sim.pending.exists()
