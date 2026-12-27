@@ -88,3 +88,71 @@ def test_timeline_requires_single_bound_reconciled_approval(
         assert not error.value.retryable
         agent.run.assert_not_awaited()
     ctx.runtime.record_side_effect_state.assert_not_awaited()
+
+
+@pytest.mark.parametrize("state", ["reserved", "submitted", "unknown", "released", "settled"])
+def test_manual_preview_checks_all_prior_attempts_even_without_checkpoints(state: str) -> None:
+    from sqlalchemy import create_engine
+
+    from finintel.ai.scene_routing import FrozenRoute, default_route
+    from finintel.db.models import Task
+    from finintel.runtime.errors import RerunNotAllowed
+    from finintel.timeline.manual import regeneration_resume
+    from test_summary_delivery import _publication
+
+    publisher, head, report, chapter = _publication("SUCCESS", "overview")
+    report = report.model_copy(update={"prompt_versions": {"PT-010": []}})
+    policy = FrozenRoute(code="PT-010", revision=1, route=default_route("PT-010")).model_dump(
+        mode="json"
+    )
+    prior = Task(
+        id=uuid4(),
+        state="FAILED",
+        kind="live.summary",
+        result_manifest={},
+        input_manifest={
+            "manual_live": {"stage": "summary"},
+            "chat_policy": policy,
+            "semantic_inputs": {
+                "code": "PT-010",
+                "session_id": str(report.coverage.session_id),
+                "digest": report.input_hash,
+                "chapter_task_id": str(chapter.id),
+                "summary_stage": "regenerate",
+                "report": str(head.id),
+            },
+        },
+    )
+    db = AsyncMock(spec=AsyncSession)
+    db.scalars.return_value = [prior]
+    engine = create_engine("sqlite://")
+    with engine.connect() as conn:
+        conn.exec_driver_sql("ATTACH DATABASE ':memory:' AS finintel")
+        conn.exec_driver_sql("CREATE TABLE finintel.task_attempts (id TEXT, task_id TEXT)")
+        conn.exec_driver_sql("CREATE TABLE finintel.agent_runs (id TEXT, task_attempt_id TEXT)")
+        conn.exec_driver_sql(
+            "CREATE TABLE finintel.usage_reservations (id TEXT, agent_run_id TEXT, state TEXT)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO finintel.task_attempts VALUES ('old',?),('new',?),('other',?)",
+            (prior.id.hex, prior.id.hex, uuid4().hex),
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO finintel.agent_runs VALUES ('a','old'),('b','new'),('c','other')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO finintel.usage_reservations VALUES "
+            "('1','a',?),('2','b','released'),('3','c','unknown')",
+            (state,),
+        )
+        db.scalar.side_effect = conn.scalar
+        preview = regeneration_resume(db, head, publisher, chapter, report, policy=policy)
+        if state in {"released", "settled"}:
+            meta, steps = asyncio.run(preview)
+            assert meta["retry_after"] == str(prior.id)
+            assert not steps
+            assert "resend_ledger_id" not in meta
+        else:
+            with pytest.raises(RerunNotAllowed, match="先核对费用"):
+                asyncio.run(preview)
+    engine.dispose()

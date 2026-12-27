@@ -214,6 +214,18 @@ async def regeneration_resume(
     )
     if not previous:
         return {}, {}
+    # 旧尝试可能只留下预留，尚无运行结果或检查点。换路由和新确认都不能跳过。
+    pending = (
+        select(UsageReservation.id)
+        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(
+            TaskAttempt.task_id.in_([task.id for task in previous]),
+            UsageReservation.state.in_(("reserved", "submitted", "unknown")),
+        )
+    )
+    if await db.scalar(select(pending.exists())):
+        raise RerunNotAllowed("上一次整场重算仍有未决预留，请先核对费用。")
     if policy is None:
         preview: dict[str, object] = {
             "runtime_handler": "live.analysis",
