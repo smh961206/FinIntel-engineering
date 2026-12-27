@@ -22,6 +22,9 @@ from finintel.db.models import (
 from finintel.db.pagination import count_matches
 from finintel.history import visible
 from finintel.live_health import (
+    RECONCILING,
+    RECOVERED,
+    live_task_state,
     task_sequence_clause,
     unknown_hold_clause,
 )
@@ -31,6 +34,26 @@ from finintel.runtime.models import TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 from finintel.runtime.task_delivery import center_state, recovered_failure_clause
 from finintel.task_stages import task_stage_clause, task_stages_clause
+
+
+def live_metric_clause(term: str) -> ColumnElement[bool] | None:
+    """只用于直播计数入口。普通失败筛选保留原始历史，不能反向套用直播统计。"""
+    if term == "直播待对账":
+        return live_task_state() == RECONCILING
+    if term == "直播历史异常":
+        return live_task_state().in_(("FAILED", "PARTIAL_SUCCESS", RECOVERED))
+    if term == "直播未恢复失败":
+        return live_task_state().in_(("FAILED", "PARTIAL_SUCCESS"))
+    if term == "直播积压":
+        return and_(
+            Task.state.not_in(sorted(TASK_TERMINAL_STATES)),
+            Task.state != "RUNNING",
+            unknown_hold_clause().is_not(True),
+        )
+    if term == "直播重试":
+        # 计数是追加尝试次数，列表中每项任务仍只返回一次。
+        return select(TaskAttempt.id).where(TaskAttempt.task_id == Task.id).offset(1).exists()
+    return None
 
 
 def _unrecovered() -> ColumnElement[bool]:

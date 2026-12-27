@@ -77,7 +77,7 @@ from finintel.runtime.states import (
 )
 from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
 from finintel.runtime.task_delivery import center_state, read_delivery, recovered_failure_clause
-from finintel.runtime.task_filters import TaskFilters, scope_counts
+from finintel.runtime.task_filters import TaskFilters, live_metric_clause, scope_counts
 from finintel.runtime.task_paging import latest_attempt_times, task_page
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import (
@@ -167,12 +167,18 @@ TASK_CONTROL_LABELS = {
 }
 
 
-def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
+def task_search_filter(
+    query: str | None, *, live_scope: bool = False
+) -> ColumnElement[bool] | None:
     """按编号、类型、状态、平台及页面显示文案搜索全量任务。"""
     terms = search_terms(query)
     if not terms:
         return None
     clauses: list[ColumnElement[bool]] = []
+    # 只有指定场次的首词可作为直播计数条件，其余关键词仍在该范围内求交集。
+    if live_scope and (metric := live_metric_clause(terms[0])) is not None:
+        clauses.append(metric)
+        terms = terms[1:]
     for term in terms:
         # 状态同名的博主或标题可加引号。非保留词仍按原来的字面搜索处理。
         if (term.startswith("“") and term.endswith("”")) or (
@@ -658,7 +664,11 @@ class TaskRuntime:
         async with UnitOfWork(self.database.session_factory) as uow:
             await page_snapshot(uow.session)
             query = filters.query()
-            if (search := task_search_filter(filters.q)) is not None:
+            if (
+                search := task_search_filter(
+                    filters.q, live_scope=filters.live_session_id is not None
+                )
+            ) is not None:
                 query = query.where(search)
             query, total, summary = await scope_counts(uow.session, query, filters)
             rows, next_cursor = await task_page(
