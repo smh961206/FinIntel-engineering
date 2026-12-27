@@ -125,19 +125,26 @@ async def refresh_bili_video(
             raise ValueError("复查检查点已变化或缺失")
 
         units = dict(prior.units) if prior else {}
-        # 清单缺席不代表来源已删除。锁内同时检查新出现、重现、调序及消失的单元。
+        # 即使只刷新时间或新增一个 P，也要复核快照内未改变的来源映射。
+        # 处置未变的历史来源不重建，变化或消失的来源须允许写入。
         affected = frozenset(change.cid for change in diff.changes)
-        if affected:
-            bindings = await tx.unit_bindings(affected)
-            for cid in affected:
-                expected = BiliUnitBinding(
-                    target, cid, units.get(cid), "ACTIVE" if cid in units else "NEW"
-                )
-                if bindings.get(cid) != expected:
-                    raise ValueError("分 P 来源受保护、已归并或身份不符")
-            for change in diff.changes:
-                if "ADDED" in change.kinds:
-                    units[change.cid] = uuid4()
+        included = affected.union(part.cid for part in diff.state.manifest.parts)
+        bindings = await tx.unit_bindings(included)
+        for cid in included:
+            binding = bindings.get(cid)
+            if (
+                binding is None
+                or binding.video != target
+                or binding.cid != cid
+                or binding.unit_id != units.get(cid)
+                or (cid not in units and binding.status != "NEW")
+                or (cid in units and binding.status in ("NEW", "UNKNOWN"))
+                or (cid in affected and binding.status in ("MERGED", "SUPPRESSED"))
+            ):
+                raise ValueError("分 P 来源受保护、已归并或身份不符")
+        for change in diff.changes:
+            if "ADDED" in change.kinds:
+                units[change.cid] = uuid4()
         checkpoint = BiliCheckpoint(diff.state, tuple(units.items()))
         if diff.changes:
             await tx.append_version(checkpoint, diff.changes)
