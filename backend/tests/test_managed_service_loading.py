@@ -4,18 +4,23 @@ import asyncio
 from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
 
 from finintel.ai import service_runtime as runtime
+from finintel.ai.models import ProviderCapability
+from finintel.ai.providers import ProviderRegistry
 from finintel.ai.service_runtime import (
     RuntimeServiceKey,
     RuntimeServiceValues,
     SharedCredentialVersion,
     StoredRuntimeVersion,
 )
+from finintel.config.models import CorrectionPilot, ReadingLayoutPilot
+from finintel.entrypoints import worker
 
 NOW = datetime(2026, 12, 28, tzinfo=UTC)
 ASR, FLASH, PRO = runtime.SERVICE_KEYS
@@ -129,3 +134,101 @@ def test_published_pro_does_not_override_authorization(
     )
     assert selected == {ASR: version(ASR, 3), FLASH: version(FLASH, 5)}
     assert settings[runtime._key(PRO, "loaded")] == {"revision": 6}
+
+
+def test_worker_registers_selected_versions_with_one_shared_revision(
+    monkeypatch: pytest.MonkeyPatch, settings: dict[str, dict[str, object]]
+) -> None:
+    database = MagicMock()
+    db = database.session_factory.begin.return_value.__aenter__.return_value
+    rows = {key: MagicMock(id=uuid4(), active=True) for key in LOADED}
+    db.scalar = AsyncMock(side_effect=[rows[FLASH], rows[PRO], rows[ASR]])
+    db.execute = AsyncMock()
+    session = uuid4()
+    deployment = MagicMock(
+        pro_authorized=True,
+        media_dir=Path("unused"),
+        correction_pilot=CorrectionPilot(session_id=session, limit_cny=Decimal(1), max_calls=2),
+        reading_layout_pilot=ReadingLayoutPilot(
+            session_id=session, limit_cny=Decimal(1), max_calls=2
+        ),
+    )
+
+    # 只有 ASR 在途。聊天服务可切换价格版本，三路凭据仍须保持旧版。
+    async def busy(_db: object, key: RuntimeServiceKey) -> bool:
+        return key == ASR
+
+    monkeypatch.setattr(runtime, "pending_tasks", busy)
+    opaque = object()
+    opened = MagicMock(return_value=opaque)
+    monkeypatch.setattr(worker, "open_shared_credential", opened)
+
+    def chat(
+        key: object, pilot: CorrectionPilot | ReadingLayoutPilot, **kwargs: object
+    ) -> MagicMock:
+        assert key is opaque
+        assert pilot.input_per_million == Decimal("5")
+        assert pilot.output_per_million == Decimal("10")
+        assert pilot.session_id == session
+        return MagicMock(pilot=pilot, pricing={"price_version": pilot.price_version}, **kwargs)
+
+    asr_factory = MagicMock(side_effect=lambda *args, **kwargs: MagicMock(**kwargs))
+    monkeypatch.setattr(worker, "DeepSeekASRProvider", asr_factory)
+    monkeypatch.setattr(worker, "DeepSeekCorrectionProvider", chat)
+    asr, correction, reading, selected, shared = asyncio.run(
+        worker.load_managed_providers(database, MagicMock(), deployment)
+    )
+    assert shared.revision == 8
+    assert opened.call_args.args[0] == shared
+    assert asr_factory.call_args.args[1] is opaque
+    assert asr.preprocessing == "pcm16-v1"
+    assert asr.rate_per_hour == Decimal("2")
+    assert correction is not None
+    assert reading is not None
+    assert correction.pilot.price_version == reading.pilot.price_version == "chat-5"
+    assert deployment.correction_pilot.price_version is None
+    pro = MagicMock(model_id="deepseek-v4-pro", pricing={"price_version": "chat-7"})
+    providers = ProviderRegistry()
+    stack = MagicMock(providers=providers)
+    monkeypatch.setattr(worker, "build_fake_ai_stack", AsyncMock(return_value=stack))
+    monkeypatch.setattr(worker, "build_runtime_worker", MagicMock())
+    monkeypatch.setattr(worker, "RealCorrectionHandler", MagicMock())
+    monkeypatch.setattr(worker, "PromptSeedImporter", MagicMock(return_value=AsyncMock()))
+    writes = AsyncMock()
+    monkeypatch.setattr(runtime, "_set", writes)
+    config = MagicMock()
+    config.queues.queues.__getitem__.return_value.concurrency = 1
+    asyncio.run(
+        worker.build_application_worker(
+            database=database,
+            queue_database_url="unused",
+            config=config,
+            config_dir=Path("unused"),
+            budget_limits=MagicMock(),
+            real_sessions=(session,),
+            real_asr=asr,
+            real_correction=correction,
+            real_reading=reading,
+            real_pro=pro,
+            runtime_configs=selected,
+            shared_credential=shared,
+            pro_loaded_state=True,
+        )
+    )
+    registrations = {
+        ASR: providers.registration(ProviderCapability.ASR),
+        FLASH: providers.registration_for_role("live_correction"),
+        PRO: providers.registration_for_role("live_correction.pro"),
+    }
+    for key, expected in ((ASR, 2), (FLASH, 5), (PRO, 7)):
+        item = registrations[key]
+        assert item.runtime_revision == expected
+        assert item.config_version == selected[key].adapter_version
+        assert item.provider_config_id == str(rows[key].id)
+        assert item.credential_revision == 8
+        assert rows[key].config["price_version"] == selected[key].values.price_version
+        writes.assert_any_await(db, runtime._key(key, "loaded"), {"revision": expected})
+    assert providers.registration_for_role("live_reading_layout") is registrations[FLASH]
+    assert providers.registration_for_role("live_reading_layout.pro") is registrations[PRO]
+    writes.assert_any_await(db, SHARED + "loaded", {"revision": 8})
+    assert settings[SHARED + "published"]["revision"] == 9
