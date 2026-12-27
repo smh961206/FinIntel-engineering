@@ -1,6 +1,13 @@
 import { Command, Sparkles, PanelsTopLeft } from "lucide-react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { isComposingKey } from "../lib/isComposingKey";
 import { useNavigate } from "react-router-dom";
 
@@ -121,6 +128,7 @@ function ResultSection({
   title: string;
   children: ReactNode;
   results?: {
+    data: { pages: readonly unknown[] } | undefined;
     hasNextPage: boolean;
     isFetching: boolean;
     isFetchingNextPage: boolean;
@@ -128,10 +136,31 @@ function ResultSection({
     fetchNextPage: () => Promise<unknown>;
   };
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  const pending = useRef<{ button: HTMLButtonElement; count: number } | null>(null);
+  const pageCount = results?.data?.pages.length;
+  useLayoutEffect(() => {
+    const request = pending.current;
+    if (!request || results?.isFetchingNextPage) return;
+    pending.current = null;
+    if (results?.isFetchNextPageError) return;
+    // 末页会卸载“更多”。仅延续本组的键盘操作，不能抢回已移到别处的焦点。
+    const { button, count } = request;
+    if (
+      document.activeElement !== button &&
+      (button.isConnected || document.activeElement !== document.body)
+    )
+      return;
+    const items = list.current?.querySelectorAll<HTMLButtonElement>("[data-destination]");
+    if (items?.length) (items[count] ?? items[items.length - 1])?.focus();
+  }, [pageCount, results?.isFetchingNextPage, results?.isFetchNextPageError]);
+
   return (
     <section aria-label={title} className="space-y-1">
       <h3 className="px-3 pt-2 text-[11px] font-medium tracking-wide text-muted">{title}</h3>
-      <ul className="space-y-0.5">{children}</ul>
+      <ul ref={list} className="space-y-0.5">
+        {children}
+      </ul>
       {results?.hasNextPage && (
         <div className="px-3 py-1 text-xs">
           {results.isFetchNextPageError && (
@@ -141,9 +170,16 @@ function ResultSection({
           )}
           <button
             type="button"
-            className="py-1 font-medium text-accent hover:underline disabled:opacity-60"
-            disabled={results.isFetching}
-            onClick={() => void results.fetchNextPage()}
+            className="py-1 font-medium text-accent hover:underline aria-disabled:opacity-60"
+            aria-disabled={results.isFetching}
+            onClick={(event) => {
+              if (results.isFetching) return;
+              pending.current =
+                event.detail === 0 && list.current
+                  ? { button: event.currentTarget, count: list.current.childElementCount }
+                  : null;
+              void results.fetchNextPage();
+            }}
           >
             {results.isFetchingNextPage
               ? "正在加载…"
@@ -185,29 +221,31 @@ export function CommandPalette({
   const waitingForQuery = open && normalized.length > 0 && query.trim() !== serverQuery;
   const enabled = open && normalized.length > 0 && serverQuery.length > 0 && !waitingForQuery;
   // 同一资源各关键词沿用列表的失权清理及删除失效通知，搜索结果仍独立分页。
+  // 离开关键词或关闭浮层就释放该组的续页，重开不能将历史翻页当作首批。
+  const paging = {
+    initialPageParam: null as string | null,
+    enabled,
+    retry: false,
+    staleTime: 10_000,
+    gcTime: 0,
+  };
   const creators = useInfiniteQuery({
     queryKey: ["creators", "list", "command-search", { q: serverQuery }],
-    initialPageParam: null as string | null,
+    ...paging,
     queryFn: ({ signal, pageParam }) =>
       listCreators(pageParam, signal, serverQuery, resultLimit(pageParam)),
     getNextPageParam: (page) => page.next_cursor,
-    enabled,
-    retry: false,
-    staleTime: 10_000,
   });
   const live = useInfiniteQuery({
     queryKey: ["live", "list", "command-search", { q: serverQuery }],
-    initialPageParam: null as string | null,
+    ...paging,
     queryFn: ({ signal, pageParam }) =>
       listLive(pageParam, signal, { q: serverQuery, limit: resultLimit(pageParam) }),
     getNextPageParam: (page) => page.next_cursor,
-    enabled,
-    retry: false,
-    staleTime: 10_000,
   });
   const tasks = useInfiniteQuery({
     queryKey: ["tasks", "list", "command-search", { q: serverQuery }],
-    initialPageParam: null as string | null,
+    ...paging,
     queryFn: ({ signal, pageParam }) =>
       listTasks({
         q: serverQuery,
@@ -216,9 +254,6 @@ export function CommandPalette({
         ...(pageParam ? { cursor: pageParam } : {}),
       }),
     getNextPageParam: (page) => page.next_cursor,
-    enabled,
-    retry: false,
-    staleTime: 10_000,
   });
   const filtered = useMemo(() => {
     const entries = visibleNavigation(showPlanned);
