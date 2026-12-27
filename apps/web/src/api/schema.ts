@@ -4503,6 +4503,10 @@ export interface components {
             /** Format: uuid */
             anchor_id: string;
             text: string;
+            /** @description 已校对且原稿归属可核对时提供 raw_version_id 对应的原文。未校对时直接读取 text。 */
+            raw_text?: string | null;
+            /** @description 仅提供与 raw_text 和原稿版本匹配的已有校时区间估计，非逐字时间戳。Unicode 码点左闭右开，毫秒为会话坐标。缺省或空数组表示原稿仅有分片时间。 */
+            raw_word_times?: components["schemas"]["TranscriptWordTime"][];
             /** @description 停顿检测所得的语音区间估计，非逐字时间戳。Unicode 码点左闭右开，毫秒为会话坐标。空数组表示仅有分片时间。 */
             word_times?: components["schemas"]["TranscriptWordTime"][];
             /** @description 本片与后一相邻分片之间是否存在影响逐字稿的已登记音频缺口。按音轨证据投影，与回放缺口分开。空值或省略表示无法判断。 */

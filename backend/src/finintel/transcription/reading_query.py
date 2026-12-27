@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import Select, and_, func, select, tuple_
+from sqlalchemy import Select, and_, case, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -78,7 +78,7 @@ async def audio_boundaries(
     )
 
 
-def line_query(content_id: UUID) -> Select[*tuple[Any, ...]]:
+def line_query(content_id: UUID, *, include_raw: bool = False) -> Select[*tuple[Any, ...]]:
     segment = TranscriptSegment
     corrected = aliased(Document)
     version = aliased(DocumentVersion)
@@ -96,7 +96,7 @@ def line_query(content_id: UUID) -> Select[*tuple[Any, ...]]:
         .correlate(segment, DocumentVersion)
         .scalar_subquery()
     )
-    return (
+    query = (
         select(
             segment.id,
             segment.part_no,
@@ -130,6 +130,19 @@ def line_query(content_id: UUID) -> Select[*tuple[Any, ...]]:
         .outerjoin(version, version.id == corrected.current_version_id)
         .where(segment.content_id == content_id)
         .order_by(segment.part_no, segment.sequence_no)
+    )
+    if not include_raw:
+        return query
+    # 仅阅读接口展示双稿。排版、摘要与提示词继续使用冻结的单稿投影。
+    return query.add_columns(
+        case(
+            (
+                and_(
+                    DocumentVersion.document_id == Document.id, version.document_id == corrected.id
+                ),
+                DocumentVersion.body,
+            )
+        ).label("raw_text")
     )
 
 
