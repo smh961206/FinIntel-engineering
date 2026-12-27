@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 from sqlalchemy.dialects.postgresql.psycopg import PGDialectAsync_psycopg
+from sqlalchemy.engine import Dialect
 from sqlalchemy.sql import Select
 
 from finintel.db.models import Task
@@ -15,11 +16,11 @@ from finintel.live_health import stage_overview
 from finintel.live_read import SessionView, _page_task_states
 from finintel.runtime.task_delivery import read_delivery
 
+PG_DIALECT: type[Dialect] = PGDialectAsync_psycopg
+
 
 def _sql(query: Select[tuple[Any, ...]]) -> str:
-    compiled = query.compile(
-        dialect=PGDialectAsync_psycopg(), compile_kwargs={"render_postcompile": True}
-    )
+    compiled = query.compile(dialect=PG_DIALECT(), compile_kwargs={"render_postcompile": True})
     sql = " ".join(str(compiled).split())
     assert "FOR UPDATE" not in sql
     assert "delivery_owner.state = 'PARTIAL_SUCCESS'" in sql
@@ -45,7 +46,7 @@ def test_list_and_detail_scope_both_materialized_sets() -> None:
         assert ".same_workflow IS NOT true" in sql
         assert "tasks_1.created_at > finintel.tasks.created_at" in sql
         assert str(first) not in sql
-        values = list(query.compile(dialect=PGDialectAsync_psycopg()).params.values())
+        values = list(query.compile(dialect=PG_DIALECT()).params.values())
         assert values.count(ids) >= 2
         assert [second] not in values
 
@@ -75,7 +76,7 @@ def test_failed_page_keeps_possible_successors_outside_page() -> None:
     assert "summary_publisher" in sql
     assert (
         "manual_reconciliation_required"
-        in db.execute.await_args.args[0].compile(dialect=PGDialectAsync_psycopg()).params.values()
+        in db.execute.await_args.args[0].compile(dialect=PG_DIALECT()).params.values()
     )
 
 
@@ -115,7 +116,7 @@ def test_overview_fetches_only_referenced_failed_correction_segments() -> None:
     health, _ = asyncio.run(stage_overview(db, content))
     assert db.execute.await_count == 2
     query = db.execute.await_args.args[0]
-    compiled = query.compile(dialect=PGDialectAsync_psycopg())
+    compiled = query.compile(dialect=PG_DIALECT())
     assert "transcript_segments.id IN" in str(compiled)
     assert "transcript_segments.content_id =" in str(compiled)
     assert [segment] in compiled.params.values()

@@ -739,7 +739,7 @@ async def read_delivery(db: AsyncSession, tasks: list[Task]) -> tuple[set[PyUUID
     if not ids:
         return set(), set()
     failed = [t.id for t in tasks if t.state == "FAILED"]
-    owner_scope = _owner.id.in_(ids)
+    owner_scope: ColumnElement[bool] = _owner.id.in_(ids)
     if failed:
         # 分页、搜索和详情都可能只返回原失败。后继不一定在当前页，按原任务内容取全。
         contents = select(Task.content_id).where(Task.id.in_(failed))
