@@ -153,7 +153,7 @@ function PromptEditor({
   setView: (view: View) => void;
   focusedReviewTask?: string | null;
 }) {
-  const { csrfToken } = useSession();
+  const { csrfToken, isCurrentSession } = useSession();
   const client = useQueryClient();
   const [sample, setSample] = useState<string | null>(null);
   const [savedStage, setStage] = useTabState("prompt-stage", "全文");
@@ -223,6 +223,7 @@ function PromptEditor({
       );
     },
     onSuccess: async (result) => {
+      if (!isCurrentSession()) return;
       client.setQueryData(["prompt-version", result.id], result);
       setCopy(null);
       setSelectedVersion(result.id);
@@ -233,6 +234,7 @@ function PromptEditor({
     },
   });
   function afterDiscard(draft: PromptVersion) {
+    if (!isCurrentSession()) return;
     if (draft.id !== activeId) {
       if (baseChoice === draft.id) setBaseChoice(null);
       return;
@@ -269,11 +271,13 @@ function PromptEditor({
       csrfToken,
       key,
     );
+    if (!isCurrentSession()) return;
     await Promise.all([
       client.invalidateQueries({ queryKey: historyKey(template.id) }),
       client.invalidateQueries({ queryKey: templateKey, exact: true }),
       client.invalidateQueries({ queryKey: ["prompt-version"] }),
     ]);
+    if (!isCurrentSession()) return;
     setCopy(null);
     setSelectedVersion(null);
     setBaseChoice(null);
@@ -527,11 +531,13 @@ function PromptEditor({
                   history={history}
                   editing={!!working || save.isPending}
                   onCreated={(id) => {
+                    if (!isCurrentSession()) return;
                     setCreatedReview(id);
                     revealEditorStart();
                     setView("history");
                   }}
                   onChanged={() => {
+                    if (!isCurrentSession()) return;
                     setSelectedVersion(null);
                     setCopy(null);
                     setCreatedReview(null);

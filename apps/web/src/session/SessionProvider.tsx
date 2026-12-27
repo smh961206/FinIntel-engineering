@@ -27,6 +27,7 @@ interface SessionContextValue {
   phase: SessionPhase;
   session: Session | null;
   csrfToken: string;
+  isCurrentSession: () => boolean;
   errorMessage: string | null;
   logoutPending: boolean;
   login: (password: string) => Promise<void>;
@@ -56,6 +57,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [logoutPending, setLogoutPending] = useState(false);
   const pendingCheck = useRef<{ kind: SessionCheck; controller: AbortController } | null>(null);
   const authenticatedRef = useRef(false);
+  // 清空 QueryClient 不会终止已发送写入的回调。只在会话结束时换代，
+  // 同会话内切换应用标签或刷新 CSRF 令牌仍应接收原操作的结果。
+  const activeGeneration = useRef(0);
+  const [generation, setGeneration] = useState(0);
+  const isCurrentSession = useCallback(
+    () => authenticatedRef.current && activeGeneration.current === generation,
+    [generation],
+  );
   const logoutInFlightRef = useRef(false);
 
   const clearQueryCache = useCallback(() => {
@@ -70,9 +79,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const applySession = useCallback(
     (next: Session | null) => {
       authenticatedRef.current = next?.authenticated === true;
-      if (!authenticatedRef.current) clearQueryCache();
+      if (!authenticatedRef.current) {
+        activeGeneration.current += 1;
+        clearQueryCache();
+      }
       setErrorMessage(null);
       if (next?.authenticated) {
+        setGeneration(activeGeneration.current);
         setSession(next);
         setPhase("authenticated");
       } else if (next?.password_required) {
@@ -133,7 +146,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void load("connect");
-    return cancelCheck;
+    return () => {
+      activeGeneration.current += 1;
+      cancelCheck();
+    };
   }, [cancelCheck, load]);
 
   useEffect(() => {
@@ -215,6 +231,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     phase,
     session,
     csrfToken: session?.csrf_token ?? "",
+    isCurrentSession,
     errorMessage,
     logoutPending,
     login,

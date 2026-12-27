@@ -182,7 +182,7 @@ function ServiceDetails({
 }
 
 function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
-  const { csrfToken } = useSession();
+  const { csrfToken, isCurrentSession } = useSession();
   const client = useQueryClient();
   const saveButton = useSaveShortcut();
   const [draft, setDraft] = useTabState<Draft | null>("external-service-policy-draft", null);
@@ -234,6 +234,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
         value.key,
       ),
     onSuccess: (version) => {
+      if (!isCurrentSession()) return;
       setDraft({
         base: version.base_revision ?? published.revision,
         policy: version.policy,
@@ -249,6 +250,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
     mutationFn: (version: PolicyVersion) =>
       publishExternalPolicyDraft(version.revision, csrfToken, newIdempotencyKey()),
     onSuccess: async (version) => {
+      if (!isCurrentSession()) return;
       client.setQueryData<ExternalServicesState>(root, (current) =>
         current
           ? {
@@ -268,6 +270,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
     mutationFn: ({ revision, key }: DiscardRequest) =>
       discardExternalPolicyDraft(revision, csrfToken, key),
     onSuccess: async (_, { revision }) => {
+      if (!isCurrentSession()) return;
       if (saved?.revision === revision) {
         setDraft(null);
         saving.reset();
@@ -355,6 +358,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       csrfToken,
       key,
     );
+    if (!isCurrentSession()) return;
     setPreview(null);
     setDraft(null);
     setNotice(`已回滚至 V${target.revision}`);

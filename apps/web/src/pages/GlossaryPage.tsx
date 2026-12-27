@@ -288,7 +288,7 @@ function DiscardedGlossaryVersion({ version }: { version: GlossaryVersion }) {
 }
 
 function GlossaryEditor({ owner }: { owner: string | null }) {
-  const { csrfToken } = useSession();
+  const { csrfToken, isCurrentSession } = useSession();
   const client = useQueryClient();
   const current = useQuery({
     queryKey: currentKey(owner),
@@ -336,6 +336,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
         working.key,
       ),
     onSuccess: (version) => {
+      if (!isCurrentSession()) return;
       setCopy({
         base: version.base_version_id,
         terms: version.terms,
@@ -351,7 +352,9 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const publishing = useMutation({
     mutationFn: (version: GlossaryVersion) => publishGlossary(version, csrfToken, publishKey),
     onSuccess: async () => {
+      if (!isCurrentSession()) return;
       await client.invalidateQueries({ queryKey: ["glossary", owner] });
+      if (!isCurrentSession()) return;
       setCopy(null);
       setConfirmPublish(false);
       setNotice("词库已发布");
@@ -361,6 +364,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const loadingVersion = useMutation({
     mutationFn: (id: string) => readGlossaryVersion(id),
     onSuccess: (version: Glossary) => {
+      if (!isCurrentSession()) return;
       if (version.state === "retired") {
         setPreview(version);
         setCopy(null);
@@ -392,7 +396,9 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
       csrfToken,
       key,
     );
+    if (!isCurrentSession()) return;
     await client.invalidateQueries({ queryKey: ["glossary", owner] });
+    if (!isCurrentSession()) return;
     setPreview(null);
     setCopy(null);
     setNotice(`已回滚至 V${target.revision}`);
@@ -466,6 +472,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const fallback = active.state === "seed" ? "初始词库" : "当前发布版";
 
   function afterDiscard(version: GlossaryVersion) {
+    if (!isCurrentSession()) return;
     if (showHistory) markDiscarded(version.revision);
     if (selectedId !== version.id) return;
     setCopy(null);

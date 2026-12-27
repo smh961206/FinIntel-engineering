@@ -28,7 +28,7 @@ import { SceneRouteEditor } from "./settings/SceneRoutes";
 import { editorRoute, invalidRoute } from "./settings/sceneValidation";
 
 export function PromptModelSettings({ templateKey }: { templateKey: string }) {
-  const { csrfToken } = useSession();
+  const { csrfToken, isCurrentSession } = useSession();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const query = useQuery({
@@ -64,6 +64,7 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
       );
     },
     onSuccess: async () => {
+      if (!isCurrentSession()) return;
       setDraft(null);
       setOpen(false);
       await client.invalidateQueries({ queryKey: ["external-services"] });
