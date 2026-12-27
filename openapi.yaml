@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: FinIntel API
-  version: 0.5.0-draft
+  version: 0.6.0-draft
   description: >-
     本契约覆盖已注册接口和规划接口。实际注册受运行模式和授权通道影响，详见 docs/architecture/api-current.md。
     请求与响应 DTO 按 API 定义，供应商及业务类型特有的载荷仍须执行领域校验。
@@ -5087,6 +5087,132 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotificationHealth'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /notifications/read-batches/prepare:
+    post:
+      operationId: prepareNotificationReadBatch
+      tags:
+      - system
+      summary: 冻结当前筛选下全部跨页未读或选中版本。重试须复用原幂等键，不更新快照。
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationReadBatchRequest'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationReadBatch'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /notifications/read-batches/{id}/apply:
+    post:
+      operationId: applyNotificationReadBatch
+      tags:
+      - system
+      summary: 按原幂等键与 batch_id 提交，跳过已变化或不再可见的版本，重复提交返回原结果。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationReadBatch'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /notifications/read-batches/receipt:
+    get:
+      operationId: getNotificationReadBatch
+      tags:
+      - system
+      summary: 用原幂等键核实批次。未找到回执时不得自动重发。
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationReadBatch'
         '400':
           $ref: '#/components/responses/HTTP400'
         '401':
@@ -12293,6 +12419,53 @@ components:
       required:
       - items
       - next_cursor
+    NotificationReadItem:
+      type: object
+      additionalProperties: false
+      required: [id, revision]
+      properties:
+        id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+    NotificationReadBatchRequest:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required: [mode, filter, items]
+        properties:
+          mode: {type: string, const: selected}
+          filter: {type: string, enum: [all, unread, active, resolved]}
+          items:
+            type: array
+            description: 当前可见页勾选的通知和版本，同一 ID 只能提交一次。
+            minItems: 1
+            maxItems: 100
+            uniqueItems: true
+            items:
+              $ref: '#/components/schemas/NotificationReadItem'
+      - type: object
+        additionalProperties: false
+        required: [mode, filter]
+        properties:
+          mode: {type: string, const: all}
+          filter: {type: string, enum: [all, unread, active, resolved]}
+    NotificationReadBatch:
+      type: object
+      additionalProperties: false
+      description: prepared 仅冻结范围。applied 时 total 等于 updated、already_read 和 skipped_ids 数量之和。回执不代表实时未读数。
+      required: [batch_id, mode, filter, status, total, updated, already_read, skipped_ids, expires_at]
+      properties:
+        batch_id: {type: string, format: uuid}
+        mode: {type: string, enum: [selected, all]}
+        filter: {type: string, enum: [all, unread, active, resolved]}
+        status: {type: string, enum: [prepared, applied]}
+        total: {type: integer, minimum: 0}
+        updated: {type: integer, minimum: 0}
+        already_read: {type: integer, minimum: 0}
+        skipped_ids:
+          type: array
+          uniqueItems: true
+          items: {type: string, format: uuid}
+        expires_at: {type: string, format: date-time}
     NotificationPage:
       type: object
       additionalProperties: false
