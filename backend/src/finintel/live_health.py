@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -13,12 +14,18 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from finintel.db.models import Task, TaskAttempt, TranscriptSegment
 from finintel.runtime.states import TASK_TERMINAL_STATES
-from finintel.runtime.task_delivery import _clear, delivery_state, recovered_failure_clause
+from finintel.runtime.task_delivery import (
+    _clear,
+    content_delivery,
+    delivery_state,
+    recovered_failure_clause,
+)
 from finintel.task_stages import (
     STAGE_LABELS,
     STAGE_ORDER,
     STAGE_SOURCE_KINDS,
     task_stage,
+    task_stage_expr,
 )
 
 UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
@@ -118,8 +125,13 @@ def blocks_text_closeout() -> ColumnElement[bool]:
     )
 
 
-def live_task_state() -> ColumnElement[str]:
+def live_task_state(contents: Sequence[UUID] | None = None) -> ColumnElement[str]:
     """只读聚合与任务中心共用交付、补救和对账核验。内部标记不写回 Task。"""
+    state, recovered = (
+        content_delivery(contents)
+        if contents is not None
+        else (delivery_state(Task), recovered_failure_clause())
+    )
     return case(
         (unknown_hold_clause(), RECONCILING),
         (
@@ -132,8 +144,8 @@ def live_task_state() -> ColumnElement[str]:
             ),
             RECONCILING,
         ),
-        (recovered_failure_clause(), RECOVERED),
-        else_=delivery_state(Task),
+        (recovered, RECOVERED),
+        else_=state,
     )
 
 
@@ -156,6 +168,15 @@ def _reason_code(value: str | None, state: str) -> str:
     return value if value and re.fullmatch("[A-Z][A-Z0-9_]{1,63}", value) else state
 
 
+def _correction_segment_id(manifest: object) -> UUID | None:
+    inputs = _mapping(_mapping(manifest).get("semantic_inputs"))
+    segment_id = inputs.get("segment_id")
+    try:
+        return UUID(segment_id) if isinstance(segment_id, str) else None
+    except ValueError:
+        return None
+
+
 def issue_from_task(
     *,
     kind: str,
@@ -176,11 +197,7 @@ def issue_from_task(
     if start is not None and end is None and samples:
         end = start + (samples + 15) // 16
     if kind == "live_segment.correct":
-        segment_id = inputs.get("segment_id")
-        try:
-            key = UUID(segment_id) if isinstance(segment_id, str) else None
-        except ValueError:
-            key = None
+        key = _correction_segment_id(manifest)
         if key and key in segments:
             sequence, start, end = segments[key]
     if kind == "transcript.reading_layout":
@@ -235,13 +252,14 @@ async def stage_overview(
     )
     q = (
         select(
-            Task.kind,
-            live_task_state(),
+            task_stage_expr(),
+            live_task_state([content]),
             Task.id,
             Task.updated_at,
             Task.created_at,
             Task.control_reason,
-            Task.input_manifest,
+            # 阶段已由 SQL 归类。仅可能进入异常列表的任务需要读取输入以定位分片。
+            case((Task.state.in_(("FAILED", "PARTIAL_SUCCESS")), Task.input_manifest)),
             attempts.c.n,
         )
         .outerjoin(attempts, Task.id == attempts.c.task_id)
@@ -249,17 +267,27 @@ async def stage_overview(
         .order_by(Task.updated_at.desc(), Task.id.desc())
     )
     rows = list(await db.execute(q))
-    segments = {
-        key: (sequence, start, end)
-        for key, sequence, start, end in await db.execute(
+    segment_ids = {
+        segment
+        for kind, state, _, _, _, _, manifest, _ in rows
+        if kind == "live_segment.correct"
+        and state in ("FAILED", "PARTIAL_SUCCESS")
+        and (segment := _correction_segment_id(manifest)) is not None
+    }
+    segments: dict[UUID, tuple[int, int, int]] = {}
+    if segment_ids:
+        positions = await db.execute(
             select(
                 TranscriptSegment.id,
                 TranscriptSegment.sequence_no,
                 TranscriptSegment.start_ms,
                 TranscriptSegment.end_ms,
-            ).where(TranscriptSegment.content_id == content)
+            ).where(
+                TranscriptSegment.content_id == content,
+                TranscriptSegment.id.in_(segment_ids),
+            )
         )
-    }
+        segments = {key: (sequence, start, end) for key, sequence, start, end in positions}
     tasks = [
         (stage, state, key)
         for kind, state, key, _, _, _, manifest, _ in rows
