@@ -163,6 +163,36 @@ def test_local_jump_checked_but_cannot_replace_repository_evidence(repo: Path) -
     assert check.main([]) == 1
 
 
+@pytest.mark.parametrize("ledger", ["progress", "backlog"])
+@pytest.mark.parametrize("intro", [False, True])
+def test_task_line_drift_is_checked_only_against_current_ledger(
+    repo: Path, ledger: str, intro: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = repo / check.AUDIT / "m0.md"
+    target = repo / check.DEV / f"{ledger}.yaml"
+    text = target.read_text()
+    start = next(i for i, row in enumerate(text.splitlines(), 1) if "M0-01" in row)
+    link = f"[任务 M0-01](../{ledger}.yaml#L{start})"
+    body = (
+        link + "\n\n" + HEADER + ROW if intro else HEADER + ROW.replace("已验收", link)
+    )
+    path.write_text(body)
+    assert check.main(["--current"]) == 0
+    # 前一任务增加字段，原链接依然在文件范围内，恰好落在含目标 ID 的前一任务正文。
+    indent = "    " if ledger == "progress" else "  "
+    target.write_text(
+        text.replace("status: passed", f"status: passed\n{indent}note: M0-01", 1)
+    )
+    assert check.main([]) == 0
+    assert check.main(["--current"]) == 1
+    assert "M0-01 行号已偏离" in capsys.readouterr().err
+    path.write_text(body.replace(f"#L{start}", ""))
+    assert check.main(["--current"]) == 0
+    # 可引用其他任务。不能把本行 ID 当成依赖链接的真实归属。
+    path.write_text(body.replace("任务 M0-01", "前置 M0-00"))
+    assert check.main(["--current"]) == 0
+
+
 @pytest.mark.parametrize(
     ("name", "content", "error"),
     [
