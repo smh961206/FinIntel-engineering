@@ -711,10 +711,11 @@ async def _page_task_states(db: AsyncSession, views: list[SessionView]) -> None:
     """只核对本页，按场次与状态去重，不拉取分片明细，也不增加快照轮询的开销。"""
     if not views:
         return
+    contents = list(dict.fromkeys(view.content_id for view in views))
     query = (
-        select(Task.content_id, live_task_state())
+        select(Task.content_id, live_task_state(contents))
         .where(
-            Task.content_id.in_([view.content_id for view in views]),
+            Task.content_id.in_(contents),
             Task.kind.in_(STAGE_SOURCE_KINDS),
             task_stage_expr().in_(STAGE_ORDER),
         )

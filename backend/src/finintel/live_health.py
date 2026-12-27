@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -13,7 +14,12 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from finintel.db.models import Task, TaskAttempt, TranscriptSegment
 from finintel.runtime.states import TASK_TERMINAL_STATES
-from finintel.runtime.task_delivery import _clear, delivery_state, recovered_failure_clause
+from finintel.runtime.task_delivery import (
+    _clear,
+    content_delivery,
+    delivery_state,
+    recovered_failure_clause,
+)
 from finintel.task_stages import (
     STAGE_LABELS,
     STAGE_ORDER,
@@ -118,8 +124,13 @@ def blocks_text_closeout() -> ColumnElement[bool]:
     )
 
 
-def live_task_state() -> ColumnElement[str]:
+def live_task_state(contents: Sequence[UUID] | None = None) -> ColumnElement[str]:
     """只读聚合与任务中心共用交付、补救和对账核验。内部标记不写回 Task。"""
+    state, recovered = (
+        content_delivery(contents)
+        if contents is not None
+        else (delivery_state(Task), recovered_failure_clause())
+    )
     return case(
         (unknown_hold_clause(), RECONCILING),
         (
@@ -132,8 +143,8 @@ def live_task_state() -> ColumnElement[str]:
             ),
             RECONCILING,
         ),
-        (recovered_failure_clause(), RECOVERED),
-        else_=delivery_state(Task),
+        (recovered, RECOVERED),
+        else_=state,
     )
 
 
@@ -236,7 +247,7 @@ async def stage_overview(
     q = (
         select(
             Task.kind,
-            live_task_state(),
+            live_task_state([content]),
             Task.id,
             Task.updated_at,
             Task.created_at,

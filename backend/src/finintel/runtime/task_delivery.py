@@ -1,6 +1,7 @@
 """任务中心、直播进度共用的只读交付投影。不得用于调度、重算或费用授权。"""
 
 import json
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID as PyUUID
 
@@ -13,6 +14,7 @@ from sqlalchemy import (
     case,
     cast,
     column,
+    false,
     func,
     literal,
     or_,
@@ -565,26 +567,37 @@ def _verified_state(task: Any) -> ColumnElement[str]:
 # 直播、通知与任务中心共用同一批历史证据。显式物化避免 PostgreSQL
 # 将单次引用的 CTE 内联到外层任务的相关子查询，重复核验正文和费用。
 _owner = aliased(Task, name="delivery_owner")
-_confirmed = (
-    select(_owner.id)
-    .where(_owner.state == _PARTIAL, _verified_state(_owner) == "SUCCESS")
-    .cte()
-    .prefix_with("MATERIALIZED")
-)
+_verified = _verified_state(_owner) == "SUCCESS"
+
+
+def _confirmed_tasks(scope: ColumnElement[bool]) -> CTE:
+    return (
+        select(_owner.id)
+        .where(_owner.state == _PARTIAL, scope, _verified)
+        .cte()
+        .prefix_with("MATERIALIZED")
+    )
+
+
+_confirmed = _confirmed_tasks(true())
+
+
+def _state_in(task: Any, confirmed: CTE) -> ColumnElement[str]:
+    return case(
+        (and_(task.state == _PARTIAL, task.id.in_(select(confirmed.c.id))), "SUCCESS"),
+        else_=task.state,
+    )
 
 
 def delivery_state(task: Any = Task) -> ColumnElement[str]:
     """支持 Task 和 aliased(Task)。只为历史部分完成核验交付，其他状态直接沿用。"""
-    return case(
-        (and_(task.state == _PARTIAL, task.id.in_(select(_confirmed.c.id))), "SUCCESS"),
-        else_=task.state,
-    )
+    return _state_in(task, _confirmed)
 
 
 center_state = delivery_state
 
 
-def _recovered_tasks() -> CTE:
+def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
     """只在失败任务和同范围的后继任务间核对恢复证据。"""
     task = Task
     later = aliased(Task)
@@ -631,10 +644,11 @@ def _recovered_tasks() -> CTE:
         .join(later, later.content_id == task.content_id)
         .where(
             task.state == _FAILED,
+            scope,
             _clear(task),
             later.created_at > task.created_at,
             task_stage_expr(later) == stage,
-            center_state(later) == "SUCCESS",
+            _state_in(later, confirmed) == "SUCCESS",
             _clear(later),
             or_(
                 and_(stage.not_in(("live.summary", "live.topics")), or_(same_scope, explicit)),
@@ -693,17 +707,30 @@ def _recovered_tasks() -> CTE:
     ).cte()
 
 
-_recovered = _recovered_tasks()
+_recovered = _recovered_tasks(_confirmed, true())
+
+
+def _resolved_in(task: Any, recovered: CTE, *, same_workflow: bool = False) -> ColumnElement[bool]:
+    ids = select(recovered.c.task_id)
+    if same_workflow:
+        ids = ids.where(recovered.c.same_workflow)
+    return and_(task.state == "FAILED", task.id.in_(ids))
 
 
 def recovered_failure_clause(
     task: Any = Task, *, same_workflow: bool = False
 ) -> ColumnElement[bool]:
     """原失败仍可查。新一次的无关分页、另一输入版本和未对账结果不能覆盖它。"""
-    ids = select(_recovered.c.task_id)
-    if same_workflow:
-        ids = ids.where(_recovered.c.same_workflow)
-    return and_(task.state == "FAILED", task.id.in_(ids))
+    return _resolved_in(task, _recovered, same_workflow=same_workflow)
+
+
+def content_delivery(
+    contents: Sequence[PyUUID],
+) -> tuple[ColumnElement[str], ColumnElement[bool]]:
+    """为已选场次创建一组共享证据。后继须同内容，不能限于同页任务。"""
+    confirmed = _confirmed_tasks(_owner.content_id.in_(contents))
+    recovered = _recovered_tasks(confirmed, Task.content_id.in_(contents))
+    return _state_in(Task, confirmed), _resolved_in(Task, recovered)
 
 
 async def read_delivery(db: AsyncSession, tasks: list[Task]) -> tuple[set[PyUUID], set[PyUUID]]:
@@ -711,8 +738,18 @@ async def read_delivery(db: AsyncSession, tasks: list[Task]) -> tuple[set[PyUUID
     ids = [t.id for t in tasks if t.state in ("FAILED", "PARTIAL_SUCCESS")]
     if not ids:
         return set(), set()
+    failed = [t.id for t in tasks if t.state == "FAILED"]
+    owner_scope = _owner.id.in_(ids)
+    if failed:
+        # 分页、搜索和详情都可能只返回原失败。后继不一定在当前页，按原任务内容取全。
+        contents = select(Task.content_id).where(Task.id.in_(failed))
+        owner_scope = or_(owner_scope, _owner.content_id.in_(contents))
+    confirmed = _confirmed_tasks(owner_scope)
+    resolved_clause = (
+        _resolved_in(Task, _recovered_tasks(confirmed, Task.id.in_(failed))) if failed else false()
+    )
     rows = await db.execute(
-        select(Task.id, center_state(), recovered_failure_clause()).where(Task.id.in_(ids))
+        select(Task.id, _state_in(Task, confirmed), resolved_clause).where(Task.id.in_(ids))
     )
     delivered, recovered = set[PyUUID](), set[PyUUID]()
     for task_id, state, resolved in rows:
