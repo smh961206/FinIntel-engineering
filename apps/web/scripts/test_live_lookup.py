@@ -626,7 +626,7 @@ def verify(
                 transcript.evaluate("n => getComputedStyle(n).overscrollBehaviorY")
                 == "contain"
             )
-        # 暂停时手动滚动优先，返回按钮和静默恢复都只移动逐字稿。
+        # 暂停时自由阅读不回跳，主动跟随后只移动逐字稿。
         timeline_slider = media.get_by_role("slider", name="会话回放位置")
         current_position = timeline_slider.input_value()
         return_to_playback = page.get_by_role("button", name="回到当前播放位置")
@@ -645,10 +645,18 @@ def verify(
             assert timeline_slider.input_value() == current_position
             transcript.evaluate(away)
             expect(return_to_playback).to_be_visible()
-            page.wait_for_function(visible_playback, timeout=7000)
+            free_position = transcript.evaluate("node=>node.scrollTop")
+            expect(page.get_by_role("status", name="阅读模式")).to_have_text("自由阅读")
+            # 跨过旧版的五秒计时，确认没有迟到的滚动。
+            page.wait_for_timeout(5300)
+            assert transcript.evaluate("node=>node.scrollTop") == free_position
+            expect(return_to_playback).to_be_visible()
+            activate(return_to_playback)
+            page.wait_for_function(visible_playback)
+            expect(page.get_by_role("status", name="阅读模式")).to_have_text("跟随播放")
             expect(return_to_playback).to_have_count(0)
             assert timeline_slider.input_value() == current_position
-            print(width, "手动阅读优先、返回按钮与五秒恢复跟随通过")
+            print(width, "手动阅读保持原位、主动恢复跟随通过")
             transcript.evaluate(away)
         search = page.get_by_role("searchbox", name="搜索整场逐字稿")
         expect(search).to_be_visible()
@@ -668,7 +676,7 @@ def verify(
             assert original.evaluate("node => node.isConnected")
         assert position > 0
         assert transcript.evaluate("node => node.scrollTop") == position
-        # 重新模拟手动阅读，保证跨片时仍在这次滚动的 5 秒保护期内。
+        # 手动阅读持续生效，播放跨片也只更新高亮。
         transcript.dispatch_event("wheel", {"deltaY": -40})
         transcript.evaluate("node => node.scrollTop -= 40")
         position = transcript.evaluate("node => node.scrollTop")

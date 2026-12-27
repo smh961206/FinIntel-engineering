@@ -173,7 +173,7 @@ it("窄屏收起画面复用当前播放器、保留进度与控制，点击分�
   expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("1100");
   expect(screen.getByRole("button", { name: "播放" })).toBeEnabled();
 });
-it("向上回看暂停跟随，重复事件和修订不重复计数，滚到底恢复跟随", () => {
+it("向上回看暂停跟随，重复事件和修订不重复计数，滚到底仍由用户主动恢复", () => {
   const view = (segments: ApiSchemas["TranscriptSegment"][]) => (
     <LiveWorkbench session={session} segments={segments} timeline={timeline} />
   );
@@ -187,8 +187,12 @@ it("向上回看暂停跟随，重复事件和修订不重复计数，滚到底�
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(panel.scrollTop).toBe(90);
   fireEvent.scroll(panel, { target: { scrollTop: 500 } });
-  expect(screen.queryByText(/段新内容/)).toBeNull();
   rerender(view([first, last, { ...last, id: "new" }]));
+  expect(panel.scrollTop).toBe(500);
+  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+  fireEvent.click(screen.getByRole("button", { name: "回到最新内容" }));
+  expect(screen.queryByText(/段新内容/)).toBeNull();
+  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
   expect(panel.scrollTop).toBe(600);
 });
 it("快照缺少回看分片时提示，不按时间猜测替代位置，原片恢复或手动关闭后清除", async () => {

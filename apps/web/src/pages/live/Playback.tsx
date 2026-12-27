@@ -592,7 +592,9 @@ export function Playback({
     const target = e.target instanceof Element ? e.target : null;
     if (
       target !== rail.current &&
-      target?.closest('input,textarea,select,[contenteditable],[role="textbox"]')
+      target?.closest(
+        'input,textarea,select,[contenteditable],[role="textbox"],[data-reading-panel]',
+      )
     )
       return;
     const key = e.key.toLowerCase();

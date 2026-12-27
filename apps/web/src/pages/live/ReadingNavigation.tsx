@@ -153,8 +153,10 @@ export function SearchableReading({
   active,
   revision,
   enabled = true,
+  onInspect,
 }: {
   enabled?: boolean;
+  onInspect?: () => void;
   panel: Panel;
   label: "总结" | "时间轴";
   copy: ReactNode;
@@ -173,6 +175,7 @@ export function SearchableReading({
   const before = useRef<number | null>(null);
   const selected = useRef<HTMLElement | null>(null);
   function change(value: string) {
+    onInspect?.();
     if (value.trim() && !query.trim()) before.current = panel.current?.scrollTop ?? 0;
     if (value.trim()) selected.current = null;
     setQuery(value);
@@ -224,7 +227,10 @@ export function SearchableReading({
           label={label}
           searchInput={input}
           composing={composing}
-          setComposing={setComposing}
+          setComposing={(active) => {
+            if (active) onInspect?.();
+            setComposing(active);
+          }}
           search={query}
           changeSearch={change}
           clearSearch={() => {
@@ -233,6 +239,7 @@ export function SearchableReading({
           }}
           moveResult={(d) => {
             if (count < 2) return;
+            onInspect?.();
             selected.current = null;
             setIndex((i) => (i + d + count) % count);
           }}

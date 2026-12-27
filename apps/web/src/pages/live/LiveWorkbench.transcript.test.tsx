@@ -85,7 +85,7 @@ it("键盘切换与空状态返回保留搜索，清空后焦点回到输入框"
   expect(screen.queryByText("正在回看")).toBeNull();
 });
 
-it("播放进度双向联动，手动滚动优先，返回按钮和五秒静止恢复跟随", async () => {
+it("播放进度双向联动，手动滚动后保持自由阅读，主动返回才恢复跟随", async () => {
   vi.useFakeTimers();
   try {
     const playback: ApiSchemas["LivePlayback"] = {
@@ -139,13 +139,13 @@ it("播放进度双向联动，手动滚动优先，返回按钮和五秒静止�
     await act(() => vi.advanceTimersByTimeAsync(4999));
     expect(panel.scrollTop).toBe(5);
     expect(returnButton()).toBeVisible();
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(panel.scrollTop).toBeGreaterThan(100);
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(panel.scrollTop).toBe(5);
     expect(slider).toHaveValue("3500");
-    expect(screen.queryByRole("button", { name: "回到当前播放位置" })).toBeNull();
-
-    fireEvent.scroll(panel, { target: { scrollTop: 0 } });
+    expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
     fireEvent.click(returnButton());
+    expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随播放");
+    expect(screen.queryByRole("button", { name: "回到当前播放位置" })).toBeNull();
     expect(panel.scrollTop).toBeGreaterThan(100);
     expect(slider).toHaveValue("3500");
     fireEvent.canPlay(screen.getByLabelText("录像播放器"));
@@ -1074,4 +1074,72 @@ it("转写的相邻空响应显示一次，不混入正文或显示成故障", (
     "true",
   );
   expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent("新稿");
+});
+
+it.each(["滚轮", "触屏", "空格", "翻页", "清空搜索"])(
+  "%s 后持续自由阅读，跨句只更新高亮，不改变暂停意图",
+  async (method) => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <LiveWorkbench
+          session={session}
+          segments={[first, last]}
+          timeline={timeline}
+          playback={{
+            session_id: session.id,
+            items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 90000 }],
+          }}
+        />,
+      );
+      const panel = screen.getByLabelText("逐字稿分片");
+      Object.defineProperties(panel, {
+        clientHeight: { value: 120 },
+        scrollHeight: { value: 900 },
+      });
+      panel.getBoundingClientRect = () => new DOMRect(0, 0, 320, 120);
+      const next = screen.getByRole("button", { name: last.text });
+      next.getBoundingClientRect = () => new DOMRect(0, 500 - panel.scrollTop, 320, 25);
+      const slider = screen.getByRole("slider", { name: "会话回放位置" });
+      fireEvent.change(slider, { target: { value: "1300" } });
+      if (method === "滚轮") fireEvent.wheel(panel, { deltaY: 50 });
+      else if (method === "触屏") fireEvent.touchMove(panel);
+      else if (method === "清空搜索") {
+        fireEvent.change(screen.getByLabelText("搜索整场逐字稿"), { target: { value: "目标" } });
+        fireEvent.click(screen.getByRole("button", { name: "清空逐字稿搜索" }));
+      } else fireEvent.keyDown(panel, { key: method === "空格" ? " " : "PageDown" });
+      const top = panel.scrollTop;
+      expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+      expect(screen.getByRole("button", { name: "播放" })).toBeEnabled();
+      fireEvent.change(slider, { target: { value: "62000" } });
+      await act(() => vi.advanceTimersByTimeAsync(12000));
+      expect(next).toHaveAttribute("data-playing-transcript", "true");
+      expect(panel.scrollTop).toBe(top);
+      fireEvent.click(screen.getByRole("button", { name: "回到当前播放位置" }));
+      expect(panel.scrollTop).toBeGreaterThan(top);
+      expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随播放");
+      expect(slider).toHaveValue("62000");
+      expect(screen.getByRole("button", { name: "播放" })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("时间轴和逐字稿独立保持自由阅读，主动回到最新内容不改变另一页签", () => {
+  render(<LiveWorkbench session={session} segments={[first, last]} timeline={timeline} />);
+  const panel = screen.getByLabelText("逐字稿分片");
+  fireEvent.touchMove(panel);
+  fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
+  const topic = screen.getByText("板块观察").closest(".app-scrollbar");
+  if (!topic) throw new Error("未找到时间轴");
+  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
+  fireEvent.keyDown(topic, { key: "PageDown" });
+  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+  fireEvent.click(screen.getByRole("button", { name: "回到最新内容" }));
+  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
+  fireEvent.click(screen.getByRole("button", { name: "逐字稿" }));
+  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+  fireEvent.click(screen.getByRole("button", { name: "回到最新内容" }));
+  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
 });
