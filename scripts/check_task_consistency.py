@@ -74,7 +74,36 @@ def _anchors(path: Path) -> set[str]:
     return anchors
 
 
-def check_link(root: Path, source: Path, href: str) -> bool:
+@lru_cache(maxsize=2)
+def _task_lines(path: Path) -> dict[str, range]:
+    """用 YAML 节点位置区分相邻任务，不能用正文中提及的依赖 ID 代替归属。"""
+    doc = yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    if not isinstance(doc, yaml.MappingNode):
+        raise TypeError(f"{path.name} 缺少任务映射")
+    tasks = next((value for key, value in doc.value if key.value == "tasks"), None)
+    if isinstance(tasks, yaml.MappingNode):
+        return {
+            key.value: range(
+                key.start_mark.line + 1,
+                max(key.start_mark.line + 1, item.end_mark.line) + 1,
+            )
+            for key, item in tasks.value
+        }
+    if isinstance(tasks, yaml.SequenceNode):
+        return {
+            value.value: range(
+                item.start_mark.line + 1,
+                max(item.start_mark.line + 1, item.end_mark.line) + 1,
+            )
+            for item in tasks.value
+            if isinstance(item, yaml.MappingNode)
+            for key, value in item.value
+            if key.value == "id"
+        }
+    raise ValueError(f"{path.name} 任务结构无效")
+
+
+def check_link(root: Path, source: Path, href: str, *, current_label: str = "") -> bool:
     """只认仓库内的相对路径，不访问网络。外链和纯页内跳转不计作仓库证据。"""
     url = urlsplit(href)
     if url.scheme or url.netloc:
@@ -94,6 +123,22 @@ def check_link(root: Path, source: Path, href: str) -> bool:
         end = int(line[2] or line[1])
         if not 1 <= start <= end <= _line_count(target):
             raise ValueError(f"行号越界 {href}")
+        if current_label and target in {
+            root / DEV / "progress.yaml",
+            root / DEV / "backlog.yaml",
+        }:
+            # 只对当前核验中明示的任务归属作判断。汇总、前置、历史引用不按所在行猜测。
+            ids = re.findall(
+                r"(?<![A-Za-z0-9-])[A-Z0-9]+-[A-Z0-9]+(?![A-Za-z0-9-])", current_label
+            )
+            if (
+                len(ids) == 1
+                and (scope := _task_lines(target).get(ids[0]))
+                and (start not in scope or end not in scope)
+            ):
+                raise ValueError(
+                    f"{ids[0]} 行号已偏离该任务 {href}，建议改用文件链接和任务 ID"
+                )
     elif fragment and target.suffix == ".md" and fragment not in _anchors(target):
         raise ValueError(f"未找到 Markdown 锚点 {href}")
     return True
@@ -103,10 +148,11 @@ def _visible(node: SyntaxTreeNode) -> str:
     return "".join(c for c in _text(node) if unicodedata.category(c) != "Cf").strip()
 
 
-def audit(root: Path, expected: dict[str, str]) -> list[str]:
+def audit(root: Path, expected: dict[str, str], *, current: bool = False) -> list[str]:
     root = root.resolve()
     _anchors.cache_clear()
     _line_count.cache_clear()
+    _task_lines.cache_clear()
     errors: list[str] = []
     seen: dict[str, str] = {}
     for group in GROUPS:
@@ -118,6 +164,26 @@ def audit(root: Path, expected: dict[str, str]) -> list[str]:
         tree = SyntaxTreeNode(MARKDOWN.parse(text))
         lines = text.splitlines()
         found = False
+        linked: set[int] = set()
+        # 表格与导语使用相同校验。只有当前行可见的本地链接可作为该行证据。
+        for block in tree.walk():
+            if block.type != "inline" or not block.map:
+                continue
+            for node in block.walk():
+                if node.type != "link":
+                    continue
+                label = _visible(node)
+                try:
+                    local = check_link(
+                        root,
+                        source,
+                        str(node.attrGet("href")),
+                        current_label=label if current else "",
+                    )
+                    if local and label:
+                        linked.add(block.map[0])
+                except (ValueError, OSError, RuntimeError) as exc:
+                    errors.append(f"{source.name}:{block.map[0] + 1} {exc}")
         for table in tree.walk():
             if table.type == "paragraph" and table.map:
                 # 空行会截断表格，后续任务行降为普通段落，不能静默跳过重复任务。
@@ -175,18 +241,7 @@ def audit(root: Path, expected: dict[str, str]) -> list[str]:
                         "待补",
                     }:
                         errors.append(f"{location} {key}「{column}」为空")
-                linked = False
-                for node in row.walk():
-                    if node.type != "link":
-                        continue
-                    try:
-                        if check_link(
-                            root, source, str(node.attrGet("href"))
-                        ) and _visible(node):
-                            linked = True
-                    except (ValueError, OSError, RuntimeError) as exc:
-                        errors.append(f"{location} {key} {exc}")
-                if not linked:
+                if row.map[0] not in linked:
                     errors.append(f"{location} {key} 缺少有效的仓库相对链接")
         if not found:
             errors.append(f"{source.name} 缺少指定表头或 Markdown 分隔行")
@@ -210,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
             label, expected = f"基线 {baseline['revision'][:8]}", baseline["tasks"]
         if not isinstance(expected, dict) or not expected:
             raise ValueError("缺少任务台账")
-        errors = audit(ROOT, expected)
+        errors = audit(ROOT, expected, current=args.current)
     except (KeyError, TypeError, ValueError, OSError, yaml.YAMLError) as exc:
         print(f"审计输入无效 {exc}", file=sys.stderr)
         return 1
