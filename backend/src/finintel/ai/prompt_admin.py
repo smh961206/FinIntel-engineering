@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -9,12 +10,12 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import Select, case, func, select
+from sqlalchemy import Select, and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.ai.errors import ResultVersionConflict
+from finintel.ai.errors import ResultVersionConflict, StrictJSONError
 from finintel.ai.models import PromptEnvelope, RunMode
 from finintel.ai.prompt_review import (
     REAL_KINDS,
@@ -29,6 +30,7 @@ from finintel.ai.prompt_review import (
 )
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService, _version_hash
 from finintel.ai.resources import AIResources, ResourceError
+from finintel.ai.strict_json import strict_dumps
 from finintel.ai.summary_history import SummaryHistory, read_history
 from finintel.ai.summary_stages import summary_profile
 from finintel.db.models import (
@@ -218,9 +220,77 @@ def version_etag(version: PromptVersion) -> str:
     return f'"prompt-{version.id}-{version.state}-{_version_hash(version)}"'
 
 
+def _consistent_report(task: Task, spec: ReviewSpec, report: ReviewResult) -> bool:
+    request = spec.request
+    sides = (report.baseline, report.candidate)
+    if (
+        task.state != TaskState.SUCCESS
+        or report.mode != request.mode
+        or report.task_code != request.task_code
+        or not report.sample_version_ids
+        or request.baseline_version_id not in spec.baseline_ids
+        or request.candidate_version_id == request.baseline_version_id
+        or spec.candidate_ids
+        != tuple(
+            request.candidate_version_id if v == request.baseline_version_id else v
+            for v in spec.baseline_ids
+        )
+        or report.baseline.model != report.candidate.model
+        or any(
+            not side.valid
+            or side.reason
+            or not side.output
+            or not side.model.strip()
+            or side.cost_unknown
+            for side in sides
+        )
+    ):
+        return False
+    if report.mode == "replay":
+        return (
+            task.kind == REVIEW_KIND
+            and report.sample_version_ids == request.sample_version_ids
+            and report.baseline.model == request.model_label
+            and report.baseline.output == request.baseline_output
+            and report.candidate.output == request.candidate_output
+        )
+    if (
+        task.kind != REAL_KINDS.get(report.task_code)
+        or report.baseline.agent_run_id == report.candidate.agent_run_id
+    ):
+        return False
+    for side in sides:
+        if (
+            side.agent_run_id is None
+            or "cost_unknown" not in side.model_fields_set
+            or not side.cost_cny
+        ):
+            return False
+        try:
+            amount = Decimal(side.cost_cny)
+        except InvalidOperation:
+            return False
+        if not amount.is_finite() or amount < 0:
+            return False
+    return True
+
+
+def _checked_report(task: Task, spec: ReviewSpec) -> ReviewResult | None:
+    """历史标志只能收紧，不能覆盖实际结论或把字符串当成布尔值。"""
+    raw = task.result_manifest.get("prompt_review")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        report = ReviewResult.model_validate_json(strict_dumps(raw), strict=True)
+    except (ValueError, StrictJSONError):
+        return None
+    if report.safe_to_review and not _consistent_report(task, spec, report):
+        return report.model_copy(update={"safe_to_review": False})
+    return report
+
+
 def review_view(task: Task) -> ReviewView:
     spec = ReviewSpec.model_validate(task.input_manifest["semantic_inputs"])
-    report = task.result_manifest.get("prompt_review")
     phase: str | None = spec.summary_phase
     if spec.request.task_code == "PT-010" and spec.request.envelope:
         payload = spec.request.envelope.payload
@@ -238,7 +308,7 @@ def review_view(task: Task) -> ReviewView:
         candidate_version_id=spec.request.candidate_version_id,
         baseline_version_id=spec.request.baseline_version_id,
         created_at=task.created_at,
-        result=ReviewResult.model_validate(report) if report else None,
+        result=_checked_report(task, spec),
         reason=task.control_reason,
     )
 
@@ -291,6 +361,48 @@ async def lock_template_versions(
     return template, version, versions
 
 
+async def _settled_review_costs(db: AsyncSession, report: ReviewResult) -> bool:
+    """每个有效预留恰好对应一笔真实结算，缺账不得计为零元。"""
+    expected = {
+        side.agent_run_id: Decimal(side.cost_cny)
+        for side in (report.baseline, report.candidate)
+        if side.agent_run_id is not None and side.cost_cny is not None
+    }
+    if len(expected) != 2:
+        return False
+    rows = await db.execute(
+        select(UsageReservation.agent_run_id, UsageReservation.id, UsageLedger.budget_amount)
+        .select_from(UsageReservation)
+        .outerjoin(
+            UsageLedger,
+            and_(
+                UsageLedger.reservation_id == UsageReservation.id,
+                UsageReservation.state == "settled",
+                UsageLedger.provider == "deepseek",
+                UsageLedger.budget_currency == "CNY",
+                UsageLedger.usage.contains({"simulated": False, "real_supplier_spend": True}),
+            ),
+        )
+        .where(
+            UsageReservation.agent_run_id.in_(expected.keys()), UsageReservation.state != "released"
+        )
+    )
+    seen: set[UUID] = set()
+    totals: dict[UUID, Decimal] = {}
+    for run_id, reservation_id, amount in rows:
+        if (
+            run_id is None
+            or reservation_id in seen
+            or amount is None
+            or not amount.is_finite()
+            or amount < 0
+        ):
+            return False
+        seen.add(reservation_id)
+        totals[run_id] = totals.get(run_id, Decimal(0)) + amount
+    return totals == expected
+
+
 async def check_release_evidence(
     db: AsyncSession,
     resources: AIResources,
@@ -308,11 +420,19 @@ async def check_release_evidence(
         task = await db.get(Task, id)
         if task is None or task.kind not in REVIEW_KINDS or task.state != TaskState.SUCCESS:
             continue
-        spec = ReviewSpec.model_validate(task.input_manifest["semantic_inputs"])
-        if spec.template_id != template.id or spec.request.candidate_version_id != candidate.id:
+        try:
+            spec = ReviewSpec.model_validate(task.input_manifest.get("semantic_inputs"))
+        except ValueError:
             continue
-        report = ReviewResult.model_validate(task.result_manifest.get("prompt_review"))
-        if not report.safe_to_review or spec.request.task_code not in required:
+        if (
+            spec.template_id != template.id
+            or spec.request.candidate_version_id != candidate.id
+            or spec.request.baseline_version_id != body.expected_published_version_id
+            or spec.request.task_code not in required
+        ):
+            continue
+        report = _checked_report(task, spec)
+        if report is None or not report.safe_to_review:
             continue
         active = await current_snapshot(db, resources, spec.request.task_code)
         if tuple(v.id for v in active.versions) != spec.baseline_ids:
@@ -322,17 +442,10 @@ async def check_release_evidence(
         except ValueError:
             continue
         # 已纳入真实试用的场景需要真实供应商测试，手动回放不能代替该门槛。
-        if report.mode != spec.request.mode:
+        if active.template.integration == "pilot" and report.mode != "provider":
             continue
-        if active.template.integration == "pilot":
-            if (
-                report.mode != "provider"
-                or task.kind != REAL_KINDS.get(spec.request.task_code)
-                or report.baseline.agent_run_id is None
-                or report.candidate.agent_run_id is None
-                or report.baseline.cost_unknown
-                or report.candidate.cost_unknown
-            ):
+        if report.mode == "provider":
+            if report.baseline.agent_run_id is None or report.candidate.agent_run_id is None:
                 continue
             old_run = await db.get(AgentRun, report.baseline.agent_run_id)
             new_run = await db.get(AgentRun, report.candidate.agent_run_id)
@@ -341,12 +454,14 @@ async def check_release_evidence(
                 or new_run is None
                 or not same_review_model(old_run.model_snapshot, new_run.model_snapshot)
                 or old_run.model_snapshot.get("provider") != "deepseek"
+                or old_run.model_snapshot.get("model_id") != report.baseline.model
+                or old_run.provider_config_id != new_run.provider_config_id
                 or old_run.state != "VALIDATED"
                 or new_run.state != "VALIDATED"
             ):
                 continue
-            # 真实分析评测必须由本次任务完成，不能借用其他草稿或其他场次的结果。
-            if spec.request.task_code in ("PT-003", "PT-004", "PT-010") and (
+            # 所有真实评测均须核验同一任务、尝试、输入和各自的冻结版本。
+            if (
                 old_run.id == new_run.id
                 or not old_run.input_manifest.get("envelope_hash")
                 or old_run.input_manifest["envelope_hash"]
@@ -368,6 +483,8 @@ async def check_release_evidence(
                     )
                 )
             ):
+                continue
+            if not await _settled_review_costs(db, report):
                 continue
             provider = (
                 await db.get(ProviderConfig, new_run.provider_config_id)
