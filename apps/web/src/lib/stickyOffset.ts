@@ -3,7 +3,7 @@ function measureOffset(property: string) {
   return (element: HTMLElement | null) => {
     const parent = element?.parentElement;
     if (!element || !parent || typeof ResizeObserver === "undefined") return;
-    const toolbar = element.matches(".list-toolbar, .editor-toolbar");
+    const toolbar = element.matches(".list-toolbar, .editor-toolbar, .prompt-toolbar");
     const workspace = toolbar ? element.closest<HTMLElement>("[data-workspace-scroll]") : null;
     const update = () => {
       const height = element.getBoundingClientRect().height;

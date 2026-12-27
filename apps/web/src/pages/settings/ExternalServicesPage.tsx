@@ -1,3 +1,4 @@
+import { measureEditor } from "../../lib/stickyOffset";
 import { DraftDiscardAction, DraftDiscardConfirmation } from "../../components/DraftDiscard";
 import { useSaveShortcut } from "../../lib/useSaveShortcut";
 import { PanelHeading } from "../../components/PanelHeader";
@@ -363,7 +364,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const longbridge = data.catalog.find((service) => service.key === "longbridge.financial");
   return (
     <div className="@container space-y-4">
-      <section className="editor-toolbar surface-panel p-4">
+      <section ref={measureEditor} className="editor-toolbar surface-panel p-4">
         <VersionedEditorHeader
           icon={History}
           title="调用策略"

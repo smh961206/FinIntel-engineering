@@ -504,7 +504,7 @@
       scroll-margin-block: calc(10rem + var(--detail-height, 0px)) 8rem;
     }
 
-    :is(.list-toolbar, .editor-toolbar)[data-flowing] {
+    :is(.list-toolbar, .editor-toolbar, .prompt-toolbar)[data-flowing] {
       position: static;
     }
     .list-toolbar ~ * :focus {

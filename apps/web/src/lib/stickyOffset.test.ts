@@ -52,7 +52,7 @@ it("同一容器内的吸顶区域分别按实际高度更新，换行和卸载�
   expect(updates.size).toBe(0);
 });
 
-it.each(["list-toolbar", "editor-toolbar"])(
+it.each(["list-toolbar", "editor-toolbar", "prompt-toolbar"])(
   "%s 按工作区高度决定是否固定，解除固定后表头不留白",
   (name) => {
     let update = () => {};
