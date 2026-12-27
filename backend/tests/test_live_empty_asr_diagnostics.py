@@ -221,3 +221,41 @@ def test_paid_empty_checkpoint_never_resends(recovered_empty: ASRResponse) -> No
     with pytest.raises(WorkerExecutionError, match="缺少唯一的已结算响应") as caught:
         _replay(recovered_empty, missing_checkpoint=True)
     assert not caught.value.retryable
+
+
+# 只读核验阶段的缺陷复现。用 --runxfail 查看原始失败，修复后移除对应标记。
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="M1-03 双次请求证据不完整或相互冲突仍被计入已核验空识别",
+)
+@pytest.mark.parametrize("damage", ["absent", "truncated", "duplicate", "cost_mismatch"])
+def test_two_calls_require_both_consistent_receipts(
+    recovered_empty: ASRResponse, damage: str
+) -> None:
+    payload = recovered_empty.model_dump(mode="json")
+    if damage == "absent":
+        payload.pop("attempts")
+    elif damage == "truncated":
+        payload["attempts"].pop()
+    elif damage == "duplicate":
+        payload["attempts"][1] = payload["attempts"][0]
+    else:
+        payload["actual_cost"] = "0.01"
+    assert not verified_empty_asr(payload, "VALIDATED")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="M1-03 已结算检查点重放缺少首次发布应保留的 empty_recovery",
+)
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("", "still_empty"), ("合成正文", "recovered")],
+    ids=["still-empty", "recovered"],
+)
+def test_paid_replay_preserves_recovery_outcome(text: str, expected: str) -> None:
+    second = _empty(256, gain=True).model_copy(update={"text": text})
+    outcome = _replay(persistence._merge_empty_recovery(_empty(256), second))
+    assert outcome.result_manifest.get("empty_recovery") == expected
