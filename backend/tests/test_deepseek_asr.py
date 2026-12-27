@@ -8,6 +8,8 @@ import wave
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import httpx
@@ -420,3 +422,213 @@ def test_repeated_aac_gaps_keep_all_samples_and_original_positions(
         packets[i]["pts"] = i * 1920 + 2700000 - 900
     with pytest.raises(ValueError, match="缺口"):
         _packet_clock((b"fixture",))
+
+
+@pytest.mark.parametrize(("profile", "rate"), [("HE-AAC", 48000), ("HE-AACv2", 44100)])
+def test_he_aac_positive_jumps_require_decoded_frame_evidence(
+    monkeypatch: pytest.MonkeyPatch, profile: str, rate: int
+) -> None:
+    from finintel.recording.audio import AudioSegment
+    from finintel.recording.dispatch import _packet_clock, _split_at_jumps
+
+    stream = {
+        "time_base": "1/90000",
+        "codec_name": "aac",
+        "sample_rate": str(rate),
+        "profile": profile,
+    }
+    ticks = Fraction(2048 * 90000, rate)
+    packets: list[dict[str, object]] = [
+        {
+            "pts": round(i * ticks) + (i >= 6) * 9000 + (i >= 12) * 18000,
+            "duration": int(ticks),
+            "data_hash": str(i),
+            "flags": "K_",
+        }
+        for i in range(18)
+    ]
+    frames = [{"pts": p["pts"], "nb_samples": 2048} for p in packets]
+    decoded: dict[str, object] = {"streams": [stream.copy()], "frames": frames}
+
+    def probe(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        assert kwargs["input"] == b"fixture"
+        assert "profile" in args[args.index("-show_entries") + 1]
+        if "-show_frames" in args:
+            assert "nb_samples" in args[args.index("-show_entries") + 1]
+            return subprocess.CompletedProcess(args, 0, json.dumps(decoded).encode(), b"")
+        data = {"streams": [stream], "packets": packets}
+        return subprocess.CompletedProcess(args, 0, json.dumps(data).encode(), b"")
+
+    monkeypatch.setattr(subprocess, "run", probe)
+    parts = (b"fix", b"ture")
+    clock = _packet_clock(parts)
+    assert [j.index for j in clock.jumps] == [6, 12]
+    assert [j.cut_ms for j in clock.jumps] == [
+        round(Fraction(2048 * i * 1000, rate)) for i in (6, 12)
+    ]
+    samples = round(Fraction(2048 * len(packets) * 16000, rate))
+    pcm = bytes(range(256)) * (samples // 128) + bytes(2 * (samples % 128))
+    source = AudioSegment(uuid4(), 4, 500, samples, bytes(44) + pcm)
+    assert abs(clock.pcm_span * 16000 - samples) < 1
+    cuts, chunks = _split_at_jumps(source, clock.jumps, None)
+    assert chunks[1].start_ms - chunks[0].end_ms == 100
+    assert chunks[2].start_ms - chunks[1].end_ms == 200
+    assert b"".join(c.wav[44:] for c in chunks) == pcm
+    assert _split_at_jumps(source, clock.jumps, cuts) == (cuts, chunks)
+    with pytest.raises(ValueError, match="历史切点"):
+        _split_at_jumps(source, clock.jumps, [0, samples])
+
+    # 即使时长为双倍也不能推断编码档次、每包帧数或使用另一音轨的解码结果。
+    for field, replacement in (
+        ("streams", [{**stream, "sample_rate": "24000"}]),
+        ("frames", frames[:-1]),
+        ("frames", [*frames, frames[-1]]),
+        ("frames", [{**frames[0], "nb_samples": 1024}, *frames[1:]]),
+        ("frames", [{"nb_samples": 2048}, *frames[1:]]),
+        ("frames", [frames[1], *frames[1:]]),
+    ):
+        with monkeypatch.context() as ctx:
+            ctx.setitem(decoded, field, replacement)
+            with pytest.raises(ValueError, match="逐帧采样"):
+                _packet_clock(parts)
+    for label in ("LC", "unknown", ""):
+        with monkeypatch.context() as ctx:
+            ctx.setitem(stream, "profile", label)
+            with pytest.raises(ValueError, match="包时长"):
+                _packet_clock(parts)
+    for index, key, value in (
+        (2, "duration", int(ticks) - 2),
+        (2, "data_hash", ""),
+        (2, "flags", "C"),
+        (6, "data_hash", "5"),
+    ):
+        with monkeypatch.context() as ctx:
+            ctx.setitem(packets[index], key, value)
+            with pytest.raises(ValueError, match="真实音轨"):
+                _packet_clock(parts)
+    # 2048 样本分支不允许单次重叠，也不接受多次重叠、混合方向或超过六处前跳。
+    for shifts in ((-900,), (-900, -900), (900, -900), (900,) * 7):
+        for i, p in enumerate(packets):
+            p["pts"] = frames[i]["pts"] = round(i * ticks) + sum(shifts[:i])
+        with pytest.raises(ValueError, match="缺口"):
+            _packet_clock(parts)
+    # 段内小偏移相加超限，以及两段反向偏移互相抵消，均不能通过。
+    for second_step, error in ((100, "累计时间偏差"), (-100, "两侧与样本时钟")):
+        for i, p in enumerate(packets):
+            drift = min(i, 8) * 100 + max(i - 9, 0) * second_step
+            p["pts"] = frames[i]["pts"] = round(i * ticks) + drift + (i >= 9) * 9000
+        with pytest.raises(ValueError, match=error):
+            _packet_clock(parts)
+
+
+@pytest.mark.parametrize(
+    ("batch", "count", "index", "jump", "samples", "cut", "end_ms"),
+    [
+        (0, 482, 372, 9390, 329045, 253952, 20670),
+        (2, 43, 33, 15975, 29355, 22528, 2013),
+        (16, 693, 485, 27705, 473088, 331088, 29876),
+    ],
+)
+def test_he_aac_frozen_cuts_and_sealed_input(
+    tmp_path: Path,
+    batch: int,
+    count: int,
+    index: int,
+    jump: int,
+    samples: int,
+    cut: int,
+    end_ms: int,
+) -> None:
+    from finintel.live_media import seal_audio
+    from finintel.recording.audio import AudioSegment as DecodedAudio
+    from finintel.recording.dispatch import _packet_clock, _split_at_jumps
+    from finintel.recording.speech import VERSION
+
+    # 仅用本场三批的计数和时钟参数合成输入，不读媒体、不访问数据库。
+    stream = {
+        "time_base": "1/90000",
+        "codec_name": "aac",
+        "profile": "HE-AAC",
+        "sample_rate": "48000",
+    }
+    packets = [
+        {"pts": i * 3840 + (i >= index) * jump, "duration": 3840, "data_hash": str(i)}
+        for i in range(count)
+    ]
+    frames = [{"pts": p["pts"], "nb_samples": 2048} for p in packets]
+
+    def result(**data: object) -> subprocess.CompletedProcess[bytes]:
+        body = json.dumps({"streams": [stream], **data}).encode()
+        return subprocess.CompletedProcess([], 0, body, b"")
+
+    with patch("subprocess.run", side_effect=[result(packets=packets), result(frames=frames)]):
+        clock = _packet_clock((b"fixture",))
+    assert clock.evidence() == {"packet_jump": str(Fraction(jump, 90000)), "packet_index": index}
+    assert abs(clock.pcm_span * 16000 - samples) < 1
+    pcm = b"\x03\x01" * samples
+    audio = DecodedAudio(uuid4(), 0, 0, samples, bytes(44) + pcm)
+    cuts, chunks = _split_at_jumps(audio, clock.jumps, [0, cut, samples])
+    assert chunks[0].end_ms == cut // 16
+    assert chunks[1].start_ms == cut // 16 + round(Fraction(jump, 90))
+    assert chunks[1].end_ms == end_ms
+    assert b"".join(c.wav[44:] for c in chunks) == pcm
+    # 第 16 批按原取整规则比历史空档多 1 ms，不能为回填而移动切点。
+    if batch == 16:
+        assert end_ms == 421601 - 391726 + 1
+    with pytest.raises(ValueError, match="历史切点"):
+        _split_at_jumps(audio, clock.jumps, [0, cut - 16, samples])
+
+    # 执行 seal_audio 既有证据复核分支。仅模拟存储边界，仍使用真实 WAV 校验。
+    database = MagicMock()
+    db = database.session.return_value.__aenter__.return_value
+    db.get = AsyncMock(return_value=SimpleNamespace(content_id=uuid4()))
+    db.begin = MagicMock()
+    row = MagicMock()
+    db.execute = AsyncMock(return_value=row)
+    run = SimpleNamespace(id=audio.run_id, session_id=uuid4(), state="INTERRUPTED")
+    with (
+        patch("finintel.live_media.recording_is_retired", return_value=False),
+        patch("finintel.live_media.lock_retained_run", return_value=run),
+        patch("finintel.live_media._persist"),
+    ):
+        for pos, piece in enumerate(chunks):
+            verified = AudioSegment.from_wav(
+                piece.wav,
+                run_id=piece.run_id,
+                seq=piece.seq,
+                start_ms=piece.start_ms,
+                sample_count=piece.sample_count,
+            )
+            plan = {
+                "version": VERSION,
+                "batch": batch,
+                "index": pos,
+                "points": cuts,
+                **clock.evidence(),
+            }
+            packet_end = clock.end if pos else None
+            source = {"speech": plan, **({"audio_packet_end": str(packet_end)} if pos else {})}
+            artifact = SimpleNamespace(id=uuid4(), released_at=None)
+            row.one_or_none.return_value = (
+                SimpleNamespace(
+                    start_ms=verified.start_ms, end_ms=verified.end_ms, source_pts=source
+                ),
+                artifact,
+                SimpleNamespace(sha256=verified.sha256, state="ready"),
+            )
+            reused = asyncio.run(
+                seal_audio(database, tmp_path, piece, packet_end=packet_end, speech_plan=plan)
+            )
+            assert reused == artifact.id
+            with pytest.raises(ValueError, match="切分计划冲突"):
+                asyncio.run(
+                    seal_audio(database, tmp_path, piece, speech_plan={**plan, "points": [0, cut]})
+                )
+            if pos:
+                with pytest.raises(ValueError, match="包终点冲突"):
+                    asyncio.run(
+                        seal_audio(
+                            database, tmp_path, piece, packet_end=clock.end + 1, speech_plan=plan
+                        )
+                    )
+    db.add.assert_not_called()

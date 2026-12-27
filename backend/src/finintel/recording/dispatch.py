@@ -212,6 +212,57 @@ def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction, Fraction]
     return clock.first, clock.pcm_span, clock.end
 
 
+def _verify_he_aac_frames(
+    parts: tuple[bytes, ...], stream: dict[str, object], packet_pts: list[int]
+) -> None:
+    """包时长不能证明 SBR 输出。只有同一音轨逐包解出对应的 2048 样本帧才采纳。"""
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-threads",
+                "1",
+                "-protocol_whitelist",
+                "pipe",
+                "-f",
+                "mpegts",
+                "-select_streams",
+                "a:0",
+                "-show_frames",
+                "-show_entries",
+                "frame=pts,nb_samples:stream=time_base,codec_name,sample_rate,profile",
+                "-of",
+                "json",
+                "pipe:0",
+            ],
+            input=b"".join(parts),
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
+        data = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ValueError("真实音轨 HE-AAC 解码核验失败") from exc
+    frames = data.get("frames") if isinstance(data, dict) else None
+    if (
+        result.stderr
+        or not isinstance(frames, list)
+        or data.get("streams") != [stream]
+        or len(frames) != len(packet_pts)
+        or any(
+            not isinstance(frame, dict)
+            or type(frame.get("pts")) is not int
+            or frame["pts"] != pts
+            or type(frame.get("nb_samples")) is not int
+            or frame["nb_samples"] != 2048
+            for frame, pts in zip(frames, packet_pts, strict=True)
+        )
+    ):
+        raise ValueError("真实音轨 HE-AAC 逐帧采样与包时钟不符")
+
+
 def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
     """逐包复核待识别的真实音轨，不能把片内丢帧压缩成连续文字时间。"""
     result = subprocess.run(
@@ -229,7 +280,7 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
             "-show_data_hash",
             "sha256",
             "-show_entries",
-            "packet=pts,duration,flags,data_hash:stream=time_base,codec_name,sample_rate",
+            "packet=pts,duration,flags,data_hash:stream=time_base,codec_name,sample_rate,profile",
             "-of",
             "json",
             "pipe:0",
@@ -254,6 +305,7 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
     tolerance = Fraction(5, 1000)
     jumps: list[PacketJump] = []
     stream = data["streams"][0]
+    frame_samples = 1024
     for index, packet in enumerate(packets):
         pts = Fraction(packet["pts"]) * time_base
         length = Fraction(packet["duration"]) * time_base
@@ -265,7 +317,15 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
             rate = int(stream.get("sample_rate", 0))
             delta = pts - previous
             if (
+                not jumps
+                and stream.get("profile") in ("HE-AAC", "HE-AACv2")
+                and rate in (44100, 48000)
+                and abs(length - Fraction(2048, rate)) <= time_base
+            ):
+                frame_samples = 2048
+            if (
                 len(jumps) >= 6
+                or (frame_samples == 2048 and delta < 0)
                 or (jumps and (delta < 0 or jumps[0].delta < 0))
                 or stream.get("codec_name") != "aac"
                 or rate not in (44100, 48000)
@@ -276,7 +336,8 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
                 or packet["data_hash"] == prior["data_hash"]
             ):
                 raise ValueError("真实音轨存在未解析的包边界或缺口")
-            jumps.append(PacketJump(index, round(Fraction(1024 * index * 1000, rate)), delta))
+            cut_ms = round(Fraction(frame_samples * index * 1000, rate))
+            jumps.append(PacketJump(index, cut_ms, delta))
         previous = pts + length
         duration += length
     assert previous is not None
@@ -286,7 +347,7 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
     if abs(span - duration) > max(tolerance, len(data["packets"]) * time_base):
         raise ValueError("真实音轨累计时间偏差超限")
     if jumps:
-        frame = Fraction(1024, int(stream["sample_rate"]))
+        frame = Fraction(frame_samples, int(stream["sample_rate"]))
         if any(abs(Fraction(p["duration"]) * time_base - frame) > time_base for p in packets):
             raise ValueError("真实音轨包时长与采样率不符")
         # 每个连续区间独立复核，禁止中间两段的误差相互抵消。
@@ -299,6 +360,12 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
             if abs(length - frame * (stop - start)) > tolerance:
                 raise ValueError("音频跳变两侧与样本时钟不符")
             start = stop
+        if frame_samples == 2048:
+            if abs(span - len(packets) * frame) > tolerance or any(
+                type(p["pts"]) is not int or not p.get("data_hash") for p in packets
+            ):
+                raise ValueError("真实音轨 HE-AAC 缺少可靠的采样或包证据")
+            _verify_he_aac_frames(parts, stream, [p["pts"] for p in packets])
     return PacketClock(
         first,
         span,
