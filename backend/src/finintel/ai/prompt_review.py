@@ -596,8 +596,12 @@ class PromptReviewHandler:
             else:
                 raise ValueError("真实评测模型与授权场景不匹配")
         envelope = envelope.model_copy(update={"as_of": source_as_of})
-        if canonical_sha256(envelope.model_dump(mode="json")) != run.input_manifest.get(
-            "envelope_hash"
+        # 同文也可能对应不同的原稿、相邻片或分段版本。与业务运行的有序清单逐项核对。
+        if (
+            not inputs
+            or run.input_manifest.get("input_version_ids") != [str(v) for v in inputs]
+            or canonical_sha256(envelope.model_dump(mode="json"))
+            != run.input_manifest.get("envelope_hash")
         ):
             raise ValueError("无法精确重建历史输入，请选择其他样本")
         return AgentRequest(
