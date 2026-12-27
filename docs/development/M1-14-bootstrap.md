@@ -1,8 +1,14 @@
 # M1-14 首次从旧 Worker 切换的准入与回退
 
-**结论为阻塞。** 在 `517d6130`，运行中的旧 Worker 没有可确认的排空接口。不能凭队列空、心跳正常、一次或连续多次在途为零、超时或新包里有控制代码放行。实际目标版本未知。本次只读审查仓库和本地锁定依赖，未查看运行环境。以下为待评审设计，不授予部署、恢复或付费权限。
+**首次接入仍阻塞。** 按 [ADR-315](../adr/ADR-315.md)、[M1-14](M1-14.md) 和[逐实例切换](../architecture/deployment.md#worker-逐实例切换)执行。下文的外部停机和交接流程仍待评审，未授权停机、切换、恢复或付费。2026-12-28 依据仓库基线 `bec666b1` 离线复核，未查看实际目标。队列空、心跳正常、在途连续为零、等待超时或新包中有控制代码都不能证明旧进程已排空。
 
-适用 [M0-04、M0-06](backlog.yaml)、[ADR-002](../adr/ADR-002.md)、[DB-06/09](../architecture/database/design.md)、[FLOW-02/03/06](../architecture/runtime-validation.md)、[BR-09、AT-015](../product/PRD.md) 和 [UI-038](../design/ui-ux.md)。本基线尚未登记 M1-14。控制接口和发布工具由各自任务维护。本文列的是核验所需证据，没有新增命令、接口、配置或数据库变更。
+## 现行入口与回退限制
+
+- [应用入口](../../backend/src/finintel/entrypoints/worker.py)已通过 [WorkerControl](../../backend/src/finintel/entrypoints/worker_control.py) 为消费者设置本次进程的 `worker_id`。确认能力须核对**在用进程**的身份和请求归属。新版消费者的排空回执只覆盖该消费者，不能代替维护扫描和其他消费者的交接。
+- [常规发布](../../scripts/worker_rollout.py)的 `prepare` 先要求原进程能响应控制请求。仅支持同镜像、独立只读绑定的 `/app/src` 切换。`source_digest` 要求原源码和候选均含 `worker.py` 及 `worker_control.py`。无控制入口的旧包无法用作该脚本的回退候选。即使旧进程已退出，也不能由此脚本直接完成首次安装。回退需另备兼容且可排空的版本，按相同门禁重新预检。`--verify-aborted` 仅复核有本轮排空超时记录、原进程已恢复且未切换的情况。
+- [首次接入检查](../../scripts/worker_bootstrap_check.py)只读已有私有证据，诊断始终返回 `blocked`、退出 3。前后清单及控制回执分别按路径和已打开文件身份检查重复使用。不同文件也不能证明独立采集。现有证据无法核验回退包、持锁采集、完整退出、防重启、请求期限、逐项交接和录制保护，详见输出 `missing_sources`。缺失记录不能由 `plan.json`、复制文件或手工标记补足。
+
+下一步可在隔离环境按下文第 4 步验证旧版本的单次停止与重启控制，核对最后一次取单、维护扫描和未决费用，并验证兼容回退包。实机维持原实例，等待独立获批且具备完整交接证据的窗口。
 
 ## 先判定当前实例
 
@@ -13,7 +19,9 @@
 | 旧进程已在独立获批的维护中退出，或目标从未启动 | 证实完整旧实例集已退出且不能被拉起，直接核对交接清单 | 仅缺心跳、目标查不到、容器暂停、重启中、数据库不可达都算未知。异常退出须先判定遗留工作 |
 | 任一状态无法归类 | 保持现状，返回缺失的具体证据 | 不发送试探信号，不自动重试切换 |
 
-## 基线证据与失效窗口
+## 旧版基线证据与失效窗口
+
+以下对应 `517d6130`，当时尚未登记 M1-14。原核验范围参见 [M0-04、M0-06](backlog.yaml)、[ADR-002](../adr/ADR-002.md)、[DB-06/09](../architecture/database/design.md)、[FLOW-02/03/06](../architecture/runtime-validation.md)、[BR-09、AT-015](../product/PRD.md) 和 [UI-038](../design/ui-ux.md)。旧版固定进程名、信号处理和恢复扫描的描述仅适用于该基线。现行[派发存活判断](../../backend/src/finintel/runtime/queue.py)对同代 `doing` 要求关联有效队列心跳，[恢复扫描](../../backend/src/finintel/runtime/recovery.py)据此核对丢失的派发。业务 Attempt 和费用仍须另查。
 
 1. [Compose](../../compose.yaml) 的三个服务继承 `init: true`、`restart: unless-stopped`、`stop_grace_period: 30s`，命令都是 `python -m finintel.entrypoints.worker`。主进程监听除 `batch_analysis` 外的七个队列，按[配置](../../config/runtime/queues.yaml)取并发最大值 8，运行维护扫描。两个批进程只监听 `batch_analysis`，各并发 1，关闭维护。命令行[另一入口](../../backend/src/finintel/runtime/worker.py)可用自定义名，队列未指定时全听。不能只枚举三个预期服务。
 2. [默认镜像](../../deploy/docker/backend.Dockerfile)构建目标为 `runtime`。[ASR 镜像](../../deploy/docker/asr-worker.Dockerfile)另从播放镜像复制源文件，构建时的导入和 FFmpeg 检查未覆盖停机。[本地覆盖](../../deploy/auth-local.compose.yaml)可让主 Worker 与 Collector 同挂 `./backend/src`，两个批进程没有同样的显式覆盖。须分开核对镜像、实际加载路径和挂载。不能原地写共享源码来给旧进程补接口。
@@ -58,9 +66,18 @@
 
 1. 候选尚未启动时保留当前安全状态。已退出的旧实例不能因候选失败就自动拉起。候选已启动时先查是否已写入配置、领单、调用或发布，先按其真实能力排空，再按相同发布锁、录制门禁和交接清单复核。控制接口不可用时停止，不能强制回退。
 2. 优先选择兼容且具备排空能力的已核验回退包。旧包若读不懂在途代次、回执、费用隔离或新计划，须先证明相关工作已安全完成或被持续隔离，否则保持阻塞。禁止恢复旧库、降级清表、回写旧输入或用旧 Worker 重新跑整批。
-3. 回退到无控制接口版本后，登记新的实际启动身份和能力。下次发布重新走首次切换，包括中途失败又重试、同名重建、容器重启或部分批进程已更新的情况。旧排空确认、锁、放行结果和旧零计数全部失效。
+3. 如在另行获批的维护中已回到无控制接口版本，登记新的实际启动身份和能力。下次发布重新走首次切换，包括中途失败又重试、同名重建、容器重启或部分批进程已更新的情况。旧排空确认、锁、放行结果和旧零计数全部失效。
 
 ## 验收与证据
+
+**2026-12-28 离线复核。** 对应 AT-012、NFR-06。新增用例在修复前复现父目录别名漏报。修复后首升诊断、旧版停机竞态、模拟发布拒绝和中止证据共 80 项通过，0 跳过，退出 0。验证缺控制入口的原包和回退候选均被拒绝。两个改动的 Python 文件通过 Ruff 检查、格式核验及 mypy。工作树复用主目录现有解释器，未连接数据库、容器或真实服务。
+
+```sh
+backend/.venv/bin/python -B -m pytest -q -p no:cacheprovider \
+  scripts/test_worker_bootstrap_check.py scripts/test_worker_bootstrap_contract.py \
+  scripts/test_worker_rollout.py::test_deny_preflight \
+  scripts/test_worker_rollout.py::test_aborted_drain_requires_intact_proof
+```
 
 **已完成的静态核对。** 在 `517d6130` 上用 PyYAML 展开仓库内的 YAML 锚点，核对服务命令、构建目标、重启策略、宽限期、队列分工和共享源码挂载。用 Python AST 读取入口的名称和信号选项，用 `tomllib`、`importlib.metadata` 对照锁文件、队列配置和本机依赖版本。一次性只读检查退出 0，得到主进程维护开启、并发 8，批进程维护关闭、并发各 1，依赖均为 3.12.0。此检查没有读取现场的 Compose 合并结果，不能证明实际运行参数。
 
@@ -83,7 +100,7 @@ backend/.venv/bin/python -B -m mypy --cache-dir=/dev/null --config-file backend/
 | B5 | 模拟首个停止信号，原处理器在停止回调之前恢复 |
 | B6 | 模拟旧注册消失，未完成的 `doing` 失去 owner，替代消费者无法直接捡起 |
 
-**集成与真机待验，全部未执行。** 以下需另行授权并沿用各自保护条件。先由集成方在隔离 PG 和 Fake 环境核对，再在获批目标逐服务取证。
+**首次切换的集成与真机待验。** 其他隔离测试的范围与版本见 [M1-14](M1-14.md)。以下需另行授权并沿用各自保护条件。先由集成方在隔离 PG 和 Fake 环境核对，再在获批目标逐服务取证。
 
 - 无法归属的同名批实例、额外旧消费者、滚动中重启、控制端失锁或崩溃、过期确认、共享挂载漂移均能阻止误切。实际镜像、init、信号转发、重启行为和超过 30 秒仍有在途时的自然退出须单独实测。
 - 隔离环境覆盖取单前后、业务提交前后、外呼前后、结算后发布前的中断，验证代次、fence、无主 job、未知费用、回执复用和人工修订。持续注入合成新任务并保留积压，逐项核对两组都有进展，无遗漏、无重复发布、无重复请求。真实计费需独立证据。
