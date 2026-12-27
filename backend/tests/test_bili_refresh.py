@@ -10,12 +10,20 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from finintel.collection.bili_parts import BiliManifest, BiliPart, BiliVideo, PartChange
+from finintel.collection.bili_parts import (
+    BiliManifest,
+    BiliManifestPage,
+    BiliPart,
+    BiliVideo,
+    PartChange,
+)
 from finintel.collection.bili_refresh import (
     BiliCheckpoint,
+    BiliDetail,
     BiliMediaInput,
     BiliRefreshTransaction,
     BiliTaskReceipt,
+    BiliUnitBinding,
     refresh_bili_video,
 )
 
@@ -46,6 +54,9 @@ def manifest(*cids: str, video: BiliVideo = VIDEO, media: str | None = "a") -> B
 @dataclass
 class Rows:
     current: BiliCheckpoint | None = None
+    units: dict[str, UUID] = field(default_factory=dict)
+    archived: set[str] = field(default_factory=set)
+    merged: dict[str, UUID] = field(default_factory=dict)
     versions: list[tuple[BiliCheckpoint, tuple[PartChange, ...]]] = field(default_factory=list)
     tasks: dict[BiliMediaInput, UUID] = field(default_factory=dict)
     outbox: list[UUID] = field(default_factory=list)
@@ -53,6 +64,7 @@ class Rows:
 
 @dataclass
 class Transaction:
+    video: BiliVideo
     rows: Rows
     step: Callable[[str], None]
     fault: str | None
@@ -61,9 +73,24 @@ class Transaction:
     def current(self) -> BiliCheckpoint | None:
         return self.rows.current
 
+    async def unit_bindings(self, cids: frozenset[str]) -> dict[str, BiliUnitBinding]:
+        bindings = {}
+        for cid in cids:
+            uid = self.rows.units.get(cid)
+            if cid in self.rows.archived:
+                binding = BiliUnitBinding(self.video, cid, uid, "SUPPRESSED")
+            elif cid in self.rows.merged:
+                binding = BiliUnitBinding(self.video, cid, uid, "MERGED")
+            else:
+                binding = BiliUnitBinding(self.video, cid, uid, "ACTIVE" if uid else "NEW")
+            bindings[cid] = binding
+        return bindings
+
     async def append_version(
         self, snapshot: BiliCheckpoint, changes: tuple[PartChange, ...]
     ) -> None:
+        for cid, unit_id in snapshot.units:
+            self.rows.units.setdefault(cid, unit_id)
         self.rows.versions.append((snapshot, changes))
         self.step("version")
 
@@ -106,7 +133,7 @@ class Store:
         self.locked = True
         try:
             rows = deepcopy(self.saved.get(target.bvid, Rows()))
-            yield Transaction(rows, self.step, self.fault)
+            yield Transaction(target, rows, self.step, self.fault)
             self.step("commit")
             self.saved[target.bvid] = rows
             self.step("ack")
@@ -115,7 +142,7 @@ class Store:
 
     def refresh(
         self,
-        detail: BiliManifest,
+        detail: BiliDetail,
         minute: int,
         prior: BiliCheckpoint | None = None,
         *,
@@ -123,7 +150,7 @@ class Store:
         stage: str = "download.v1",
         config: str = "fixture",
     ) -> BiliCheckpoint:
-        async def read(video: BiliVideo) -> tuple[BiliManifest, datetime]:
+        async def read(video: BiliVideo) -> tuple[BiliDetail, datetime]:
             assert video == target
             assert not self.locked
             self.step("read")
@@ -284,3 +311,107 @@ def test_missing_or_aliased_identity_after_absence_is_rejected() -> None:
     for identities in ((one,), (one, ("2", one[1])), (one, two, two), (one, ("2", UUID(int=0)))):
         with pytest.raises(ValueError, match="映射"):
             BiliCheckpoint(absent.state, identities)
+
+
+@pytest.mark.parametrize("protection", ["archived", "merged"])
+@pytest.mark.parametrize("previously_seen", [False, True])
+def test_protected_cid_cannot_be_recreated_or_revived(
+    protection: str, previously_seen: bool
+) -> None:
+    db = Store()
+    prior = db.refresh(manifest("1", "2") if previously_seen else manifest("1"), 0)
+    absent = db.refresh(manifest("1"), 1, prior)
+    rows = db.saved[VIDEO.bvid]
+    if protection == "archived":
+        rows.archived.add("2")
+    else:
+        rows.merged["2"] = uuid4()
+    before = deepcopy(db.saved)
+    with pytest.raises(ValueError, match="来源"):
+        db.refresh(manifest("1", "3", "2", media="b"), 2, absent)
+    assert db.saved == before
+    assert db.steps == ["read"]
+
+
+def test_swapped_cid_bindings_reject_reorder_before_writing_either_unit() -> None:
+    db = Store()
+    prior = db.refresh(manifest("1", "2"), 0)
+    units = db.saved[VIDEO.bvid].units
+    units["1"], units["2"] = units["2"], units["1"]
+    before = deepcopy(db.saved)
+    with pytest.raises(ValueError, match="来源"):
+        db.refresh(manifest("2", "1"), 1, prior)
+    assert db.saved == before
+    assert db.steps == ["read"]
+
+
+def test_partial_or_mixed_pages_do_not_publish_or_hide_later_cids() -> None:
+    db = Store()
+    full = manifest(*(str(n) for n in range(1, 24)))
+    old = db.refresh(manifest(*(str(n) for n in range(1, 23))), 0)
+    first = BiliManifestPage(
+        provider="bilibili",
+        kind="VIDEO",
+        video=VIDEO,
+        declared_total=23,
+        has_more=True,
+        parts=full.parts[:20],
+        source_revision="r2",
+    )
+    last = first.model_copy(update={"parts": full.parts[20:], "has_more": False})
+    other = BiliVideo(bvid="BVother", owner_mid=VIDEO.owner_mid)
+    wrong_owner = BiliVideo(bvid=VIDEO.bvid, owner_mid="999")
+    duplicate = last.parts[0].model_copy(update={"cid": "1"})
+    before = deepcopy(db.saved)
+    invalid: tuple[tuple[BiliManifestPage, ...], ...] = (
+        (),
+        (first,),
+        (first.model_copy(update={"declared_total": 20}),),
+        (first.model_copy(update={"has_more": False}),),
+        (first.model_copy(update={"has_more": False}), last),
+        (first, last.model_copy(update={"declared_total": 22})),
+        (first, last.model_copy(update={"video": other})),
+        (first, last.model_copy(update={"video": wrong_owner})),
+        (first, last.model_copy(update={"source_revision": "r3"})),
+        (
+            first.model_copy(update={"source_revision": None}),
+            last.model_copy(update={"source_revision": None}),
+        ),
+        (first, last.model_copy(update={"parts": (duplicate, *last.parts[1:])})),
+        (first, last.model_copy(update={"parts": tuple(reversed(last.parts))})),
+        (first, first, last),
+        (first, last.model_copy(update={"parts": last.parts[1:]})),
+    )
+    for pages in invalid:
+        with pytest.raises(ValueError, match="分 P"):
+            db.refresh(pages, 1, old)
+        assert db.saved == before
+        assert db.steps == ["read"]
+    recovered = db.refresh((first, last), 2, old)
+    assert recovered.state.manifest == full
+    assert recovered.units[:22] == old.units
+    assert db.steps == ["read", "version", "task-23", "outbox-23", "cursor", "commit", "ack"]
+
+
+def test_confirmed_twenty_is_not_a_magic_truncation_threshold() -> None:
+    db = Store()
+    full = manifest(*(str(n) for n in range(1, 23)))
+    old = db.refresh(full, 0)
+    confirmed = BiliManifestPage(
+        provider="bilibili",
+        kind="VIDEO",
+        video=VIDEO,
+        declared_total=20,
+        has_more=False,
+        parts=full.parts[:20],
+    )
+    shorter = db.refresh((confirmed,), 1, old)
+    assert shorter.units == old.units
+    assert shorter.state.manifest.part_count == 20
+    assert db.saved[VIDEO.bvid].versions[-1][1] == (
+        PartChange("21", ("UNAVAILABLE",)),
+        PartChange("22", ("UNAVAILABLE",)),
+    )
+    restored = db.refresh(full, 2, shorter)
+    assert restored.units == old.units
+    assert len(db.saved[VIDEO.bvid].outbox) == 22

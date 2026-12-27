@@ -75,6 +75,48 @@ class BiliManifest(_Value):
         return canonical_sha256({"schema": "bili-parts.v1", **self.model_dump(mode="json")})
 
 
+class BiliManifestPage(_Value):
+    """归一化的单页证据。总数来自独立声明，序号为全局位置，不能按解析结果补齐。"""
+
+    provider: Literal["bilibili"]
+    kind: Literal["VIDEO"]
+    video: BiliVideo
+    declared_total: int = Field(gt=0)
+    has_more: bool
+    parts: tuple[BiliPart, ...] = Field(min_length=1)
+    source_revision: str | None = None
+
+
+def assemble_bili_pages(target: BiliVideo, pages: tuple[BiliManifestPage, ...]) -> BiliManifest:
+    """仅拼接能证明同一清单的页，不推断平台能力或请求下一页。"""
+    if not pages:
+        raise ValueError("分 P 清单缺页")
+    first = BiliManifestPage.model_validate(pages[0])
+    if len(pages) > 1 and not (first.source_revision or "").strip():
+        raise ValueError("跨页分 P 清单缺少可核对的来源版本")
+    parts: list[BiliPart] = []
+    for index, raw in enumerate(pages):
+        page = BiliManifestPage.model_validate(raw)
+        if (
+            page.video != target
+            or page.declared_total != first.declared_total
+            or page.source_revision != first.source_revision
+        ):
+            raise ValueError("分 P 分页目标、总数或来源版本冲突")
+        if page.has_more != (index + 1 < len(pages)):
+            raise ValueError("分 P 分页未结束或末页后仍有数据")
+        parts.extend(page.parts)
+    # 共用完整清单校验，跨页重复 cid、序号跳跃、调序和截断必须整体失败。
+    return BiliManifest(
+        provider=first.provider,
+        kind=first.kind,
+        video=first.video,
+        complete=True,
+        part_count=first.declared_total,
+        parts=tuple(parts),
+    )
+
+
 class PartHistory(_Value):
     """每个曾见 cid 留一条对照记录，跨缺席和弱线索保留上次可比的媒体输入。"""
 

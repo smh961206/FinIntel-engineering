@@ -1,19 +1,24 @@
 """M2-01 单个 BV 的离线复查。只推进该投稿的成功检查点，不触碰列表分页或直播游标。"""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from finintel.collection.bili_parts import (
     BiliManifest,
+    BiliManifestPage,
     BiliPartState,
     BiliVideo,
     PartChange,
+    assemble_bili_pages,
     observe_bili_parts,
 )
+
+# 整份清单必须由适配器独立核实总数与完整性。分批返回时先统一验页。
+type BiliDetail = BiliManifest | tuple[BiliManifestPage, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,11 +56,25 @@ class BiliTaskReceipt:
     key: BiliMediaInput
 
 
+@dataclass(frozen=True, slots=True)
+class BiliUnitBinding:
+    """锁内读取的真实来源及历史处置。未查明时不能推断为新单元。"""
+
+    video: BiliVideo
+    cid: str
+    unit_id: UUID | None
+    status: Literal["NEW", "ACTIVE", "SUPPRESSED", "MERGED", "UNKNOWN"]
+
+
 class BiliRefreshTransaction(Protocol):
     """同一 BV 锁内读写。异常必须整笔回滚，禁止独立提交任务或在此下载媒体。"""
 
     @property
     def current(self) -> BiliCheckpoint | None: ...
+
+    async def unit_bindings(self, cids: frozenset[str]) -> Mapping[str, BiliUnitBinding]:
+        """独立核对历史来源、屏蔽和人工归并。仅证明确实从未登记才返回 NEW。"""
+        ...
 
     async def append_version(
         self, snapshot: BiliCheckpoint, changes: tuple[PartChange, ...]
@@ -78,7 +97,7 @@ async def refresh_bili_video(
     target: BiliVideo,
     *,
     expected_success_at: datetime | None,
-    read_detail: Callable[[BiliVideo], Awaitable[tuple[BiliManifest, datetime]]],
+    read_detail: Callable[[BiliVideo], Awaitable[tuple[BiliDetail, datetime]]],
     store: BiliRefreshStore,
     stage_contract: str,
     config_signature: str,
@@ -93,7 +112,8 @@ async def refresh_bili_video(
     if not stage_contract.strip() or not config_signature.strip():
         raise ValueError("分 P 任务缺少阶段契约或配置签名")
     target = BiliVideo.model_validate(target)
-    detail, observed_at = await read_detail(target)
+    result, observed_at = await read_detail(target)
+    detail = assemble_bili_pages(target, result) if isinstance(result, tuple) else result
     async with store.lock_video(target) as tx:
         prior = tx.current
         previous = prior.state if prior else None
@@ -105,9 +125,19 @@ async def refresh_bili_video(
             raise ValueError("复查检查点已变化或缺失")
 
         units = dict(prior.units) if prior else {}
-        for change in diff.changes:
-            if "ADDED" in change.kinds:
-                units[change.cid] = uuid4()
+        # 清单缺席不代表来源已删除。锁内同时检查新出现、重现、调序及消失的单元。
+        affected = frozenset(change.cid for change in diff.changes)
+        if affected:
+            bindings = await tx.unit_bindings(affected)
+            for cid in affected:
+                expected = BiliUnitBinding(
+                    target, cid, units.get(cid), "ACTIVE" if cid in units else "NEW"
+                )
+                if bindings.get(cid) != expected:
+                    raise ValueError("分 P 来源受保护、已归并或身份不符")
+            for change in diff.changes:
+                if "ADDED" in change.kinds:
+                    units[change.cid] = uuid4()
         checkpoint = BiliCheckpoint(diff.state, tuple(units.items()))
         if diff.changes:
             await tx.append_version(checkpoint, diff.changes)
