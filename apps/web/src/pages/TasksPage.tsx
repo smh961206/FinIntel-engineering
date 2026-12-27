@@ -197,6 +197,8 @@ function TaskListPage() {
     query,
     serverQuery,
     liveSessionId,
+    overview,
+    invalidOverview,
     unrecovered,
     sequence,
     invalidScope,
@@ -278,18 +280,20 @@ function TaskListPage() {
       恢复之前的筛选
     </Button>
   );
-  const ordinaryFilters = Boolean(state || kind || query || unrecovered);
+  const ordinaryFilters = Boolean((state && !overview) || kind || query || unrecovered);
   const extraFilters = ordinaryFilters || sequence !== null;
-  const filtered = Boolean(liveSessionId || extraFilters);
+  const filtered = Boolean(overview || liveSessionId || extraFilters);
 
   if (invalidScope)
     return (
       <section className="surface-panel" data-testid="tasks-page" aria-label="任务列表">
         <EmptyState
-          title="直播或分片来源无效，无法定位任务"
+          title={
+            invalidOverview ? "任务来源无效，无法定位任务" : "直播或分片来源无效，无法定位任务"
+          }
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              <Button size="compact" onClick={() => clearFilters("remove-session")}>
+              <Button size="compact" onClick={() => clearFilters("remove-scope")}>
                 移除无效范围
               </Button>
               {restoreAction}
@@ -341,7 +345,8 @@ function TaskListPage() {
                 pagination.controls.total != null &&
                 query === serverQuery && (
                   <span className="mr-1 text-xs tabular-nums text-secondary">
-                    {extraFilters ? "筛选结果" : "本场共"} {pagination.controls.total} 项
+                    {extraFilters ? "筛选结果" : overview ? "进行中共" : "本场共"}{" "}
+                    {pagination.controls.total} 项
                   </span>
                 )}
               {!forbidden && groupIds.length > 0 && (
@@ -371,6 +376,27 @@ function TaskListPage() {
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
+          {overview && (
+            <div
+              role="region"
+              aria-label="来自总览的进行中任务"
+              className="mb-3 flex flex-wrap items-center gap-2 text-xs"
+            >
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1 rounded-control px-2 py-1.5 font-medium text-accent hover:bg-accent-soft pointer-coarse:min-h-11"
+              >
+                <ArrowLeft aria-hidden className="size-3.5" />
+                返回总览
+              </Link>
+              <TaskFilterChip
+                label="进行中"
+                hint="查看全部状态，保留任务类型和搜索内容"
+                onRemove={() => clearFilters("remove-scope")}
+              />
+              {restoreAction}
+            </div>
+          )}
           {liveSessionId && (
             <div
               role="region"
@@ -415,7 +441,7 @@ function TaskListPage() {
                   variant="ghost"
                   className="h-7 gap-1 px-2 text-secondary"
                   title="清除本场、分片、类型与状态，保留搜索内容"
-                  onClick={() => clearFilters("remove-session")}
+                  onClick={() => clearFilters("remove-scope")}
                 >
                   <X aria-hidden className="size-3.5" />
                   清除本场
@@ -436,13 +462,15 @@ function TaskListPage() {
               onChange={setGrouped}
             />
             <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 @[820px]:ml-auto @[820px]:gap-3">
-              <SegmentedControl
-                label="状态筛选"
-                className="@max-[380px]:grid @max-[380px]:w-full @max-[380px]:grid-cols-3"
-                value={stateGroup}
-                onChange={setStateFilter}
-                options={taskStateFilters.map((item) => [item.id, item.label] as const)}
-              />
+              {!overview && (
+                <SegmentedControl
+                  label="状态筛选"
+                  className="@max-[380px]:grid @max-[380px]:w-full @max-[380px]:grid-cols-3"
+                  value={stateGroup}
+                  onChange={setStateFilter}
+                  options={taskStateFilters.map((item) => [item.id, item.label] as const)}
+                />
+              )}
               {exactState && stateGroup === "active" && (
                 <TaskFilterChip
                   label={taskStateLabels[state as Task["state"]]}

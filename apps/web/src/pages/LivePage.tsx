@@ -21,7 +21,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
-import { liveSessionPageRows, useLiveSessions } from "./useLiveSessions";
+import { liveSessionPageRows, useActiveLiveSessions, useLiveSessions } from "./useLiveSessions";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import {
@@ -476,6 +476,11 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
   );
   const pageRows = liveSessionPageRows(list.data?.pages ?? [], pagination.page);
   const preview = list.isPlaceholderData || value.search.trim() !== serverQuery;
+  const visibleFilter = monitor ? "all" : value.monitor;
+  const { active, query: activeSessions } = useActiveLiveSessions(
+    monitors,
+    !collapsed && (visibleFilter === "all" || visibleFilter === "LIVE"),
+  );
   // 输入防抖与旧接口期间保留即时预览。正式查询完成后完全采用服务端筛选和计数。
   const rows =
     preview || pagination.controls.total == null
@@ -487,18 +492,26 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
         )
       : pageRows;
   const records = useRef<HTMLElement>(null);
-  const reset = () => update({ ...value, scope: null, state: "all", search: "" });
-  const choose = ({ creator_id, platform }: Scope, name: string) => {
-    const scope = { creator_id, platform, name };
-    update({ ...value, scope: sameSource(value.scope, scope) ? null : scope });
+  const revealRecords = () => {
     records.current?.focus({ preventScroll: true });
     records.current?.scrollIntoView({ block: "start" });
   };
+  const reset = () => {
+    update({ ...value, scope: null, state: "all", search: "" });
+    revealRecords();
+  };
+  const choose = ({ creator_id, platform }: Scope, name: string) => {
+    const scope = { creator_id, platform, name };
+    update({ ...value, scope: sameSource(value.scope, scope) ? null : scope });
+    revealRecords();
+  };
   const query = value.search.trim();
+  const filtered = !!query || value.state !== "all" || !!value.scope;
+  const count = pagination.controls.total;
 
   return (
     <>
-      <PageHeader description="点「场次」按博主和平台查看直播记录。" />
+      <PageHeader description="点账号查看博主，点「场次」按博主和平台筛选直播记录。" />
       <div className="@container">
         <div
           className={cn(
@@ -508,9 +521,14 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
         >
           <LiveMonitors
             query={monitors}
-            filter={monitor ? "all" : value.monitor}
+            filter={visibleFilter}
+            activeSessions={activeSessions}
             source={monitor}
-            records={{ selected: (m) => sameSource(value.scope, m), choose }}
+            records={{
+              selected: (m) => sameSource(value.scope, m),
+              choose,
+              liveId: (m) => active.get(m.account_id)?.id,
+            }}
             collapsed={collapsed}
             toggle={() => {
               if (monitor) setParams({}, { replace: true });
@@ -536,11 +554,27 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
               value={value.state}
               onChange={(state) => update({ ...value, state })}
               summary={
-                list.data && (
-                  <span role="status" className="text-xs text-secondary">
-                    {query ? `本页匹配 ${rows.length} 场` : `本页 ${rows.length} 场`}
-                  </span>
-                )
+                <div className="flex flex-wrap items-center gap-2">
+                  {list.data && (
+                    <span role="status" className="text-xs tabular-nums text-secondary">
+                      {preview
+                        ? "正在查询全部记录…"
+                        : count == null
+                          ? `本页 ${rows.length} 场`
+                          : `共 ${count} 场`}
+                    </span>
+                  )}
+                  {filtered && rows.length > 0 && (
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      className="px-1.5 text-accent"
+                      onClick={reset}
+                    >
+                      清除筛选
+                    </Button>
+                  )}
+                </div>
               }
               tools={
                 <div className="relative w-full @[32rem]:w-72">
@@ -561,7 +595,10 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                   type="button"
                   className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/15"
                   aria-label="移除博主和平台筛选"
-                  onClick={() => update({ ...value, scope: null })}
+                  onClick={() => {
+                    update({ ...value, scope: null });
+                    records.current?.focus({ preventScroll: true });
+                  }}
                 >
                   <span className="truncate">{value.scope.name}</span>
                   <span className="shrink-0">· {platform[value.scope.platform]}</span>
@@ -590,17 +627,19 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                 title={
                   pageRows.length
                     ? "本页记录中没有匹配结果"
-                    : query || value.state !== "all" || value.scope
+                    : filtered
                       ? "没有匹配的直播记录"
                       : "暂无直播会话"
                 }
                 description={
-                  query || value.state !== "all" || value.scope
-                    ? "请尝试其他关键词或筛选条件。"
-                    : "发现直播并创建会话后，会在这里显示。"
+                  preview
+                    ? "正在查找其他场次，请稍候。"
+                    : filtered
+                      ? "请尝试其他关键词或筛选条件。"
+                      : "为博主开启直播监控后，新发现的场次会显示在这里。"
                 }
                 action={
-                  query || value.state !== "all" || value.scope ? (
+                  filtered ? (
                     <Button size="compact" onClick={reset}>
                       清除筛选
                     </Button>
@@ -626,6 +665,8 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
 
 export function LivePage() {
   const { sessionId } = useParams();
+  const [params] = useSearchParams();
+  const monitor = params.get("monitor");
   const [filters, setFilters] = useTabState<Filters>("live.filters", initial);
   const previous = useRef<string | undefined>(undefined);
   const root = useRef<HTMLElement>(null);
@@ -633,6 +674,10 @@ export function LivePage() {
     if (sessionId) {
       previous.current = sessionId;
       lastVisitedSessionId = sessionId;
+      return;
+    }
+    if (monitor) {
+      previous.current = lastVisitedSessionId = undefined;
       return;
     }
     const returningTo = previous.current ?? lastVisitedSessionId;
@@ -681,7 +726,7 @@ export function LivePage() {
     observer.observe(root.current ?? document.body, { childList: true, subtree: true });
     reveal();
     return stop;
-  }, [sessionId]);
+  }, [sessionId, monitor]);
   return (
     <section
       ref={root}

@@ -12,13 +12,20 @@ import { TaskStatusBadge } from "../components/taskStatus";
 import { RefreshLine } from "../components/ui/skeleton";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { TaskIcon } from "./TaskRow";
-import { taskProgressLabel, taskSource, taskStatesForFilter, taskTitle } from "./taskPresentation";
+import { taskGuidance } from "./taskGuidance";
+import {
+  taskKindTitle,
+  taskProgressLabel,
+  taskSource,
+  taskStatesForFilter,
+  taskStatusInfo,
+} from "./taskPresentation";
 
 const activeStates = taskStatesForFilter("active").join(",");
 const previewLimit = 5;
 
 function OverviewTaskRow({ task }: { task: Task }) {
-  const kind = taskTitle(task.kind);
+  const kind = taskKindTitle(task);
   const subject = task.context?.content_title?.trim() || kind;
   const source = taskSource(task);
   const detail = [subject === kind ? null : kind, task.context?.simulated ? "模拟结果" : null]
@@ -26,8 +33,15 @@ function OverviewTaskRow({ task }: { task: Task }) {
     .join(" · ");
   const updated = formatBeijingTime(task.updated_at);
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
-  const running = task.state === "RUNNING";
+  const { controlled, reconcile, retry } = taskStatusInfo(task);
+  const running = task.state === "RUNNING" && !controlled;
   const showProgress = percent !== null || running;
+  const guidance =
+    reconcile || task.state === "WAITING_AUTH" || task.state === "WAITING_BUDGET"
+      ? taskGuidance(task)?.advice
+      : retry
+        ? "最早重试 " + formatBeijingTime(task.available_at)
+        : null;
 
   return (
     <li>
@@ -36,7 +50,7 @@ function OverviewTaskRow({ task }: { task: Task }) {
         title={[subject, detail, source, task.id].filter(Boolean).join(" · ")}
         className="group flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-surface-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       >
-        <TaskIcon kind={task.kind} platform={task.context?.platform} compact />
+        <TaskIcon kind={task.kind} stage={task.stage} platform={task.context?.platform} compact />
         <span className="grid min-w-0 flex-1 basis-40 gap-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-sm font-medium text-ink group-hover:text-accent">
@@ -53,6 +67,7 @@ function OverviewTaskRow({ task }: { task: Task }) {
               {updated}
             </time>
           </span>
+          {guidance && <span className="text-xs leading-5 text-warning">{guidance}</span>}
         </span>
         {showProgress && (
           <span
@@ -113,7 +128,7 @@ export function OverviewTasksPanel() {
       <PanelTitle
         icon={ListChecks}
         title="任务动态"
-        link={{ to: "/tasks?state=active", label: "查看全部" }}
+        link={{ to: "/tasks?from=overview&state=active", label: "查看全部" }}
         summary={
           query.data ? (
             <span className="text-xs tabular-nums text-secondary">{total} 项进行中</span>
@@ -153,7 +168,7 @@ export function OverviewTasksPanel() {
         <div className="p-4">
           <ReadFailure
             name="任务动态"
-            message={query.error.message}
+            message="暂时无法读取任务动态"
             retrying={query.isFetching}
             retry={() => void query.refetch()}
           />

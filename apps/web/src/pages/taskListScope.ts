@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { taskStateLabels } from "../components/taskStatus";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { isOverviewTaskScope } from "../stores/closedTabPath";
 import { useLayoutStore } from "../stores/layoutStore";
 import { useTabState } from "../stores/tabState";
 import { readSequenceFilter, readSessionFilter } from "./live/sessionTasks";
@@ -53,41 +54,45 @@ function previousParams(saved: PreviousFilters | null) {
 
 export function useTaskListScope() {
   const [params, setParams] = useSearchParams();
+  const overview = isOverviewTaskScope(params);
+  const invalidOverview = params.has("from") && !overview;
   const liveSessionId = readSessionFilter(params.get("live_session_id"));
   const sequence = liveSessionId ? readSequenceFilter(params.get("sequence")) : null;
   const invalidScope =
+    invalidOverview ||
     (params.has("live_session_id") &&
       (!liveSessionId || params.getAll("live_session_id").length !== 1)) ||
     (params.has("sequence") && (sequence === null || params.getAll("sequence").length !== 1));
-  const scoped = invalidScope || !!liveSessionId;
-  const scope = invalidScope
-    ? "invalid"
-    : liveSessionId
-      ? liveSessionId + "/" + String(sequence)
-      : "";
+  const scoped = invalidScope || overview || !!liveSessionId;
+  const scopeKey = overview ? "tasks.overview" : "tasks.live";
+  const liveScope = liveSessionId ? liveSessionId + "/" + String(sequence) : "";
+  const scope = invalidScope ? "invalid" : overview ? "overview" : liveScope;
   const storedState = useLayoutStore((store) => store.taskStateFilter);
   const setStoredState = useLayoutStore((store) => store.setTaskStateFilter);
   const [storedKind, setStoredKind] = useTabState("tasks.kind", "");
   const [regularSearch, setRegularSearch] = useTabState("tasks.search", "");
   const [regularGrouped, setRegularGrouped] = useTabState("tasks.grouped", true);
-  const [grouped, setGrouped] = useTabState("tasks.live.grouped", regularGrouped);
-  const [liveSearch, setLiveSearch] = useTabState<{ scope: string; value: string } | null>(
-    "tasks.live.search",
+  const [grouped, setGrouped] = useTabState(scopeKey + ".grouped", regularGrouped);
+  const [scopedSearch, setScopedSearch] = useTabState<{ scope: string; value: string } | null>(
+    scopeKey + ".search",
     null,
   );
   const [previous, setPrevious] = useTabState<PreviousFilters | null>("tasks.previous", null);
   const [page] = useTabState("tasks.page", { scope: "", page: 0 });
   const [collapsed, setCollapsed] = useTabState<string[]>(
-    scoped ? "tasks.live.collapsed" : "tasks.collapsed",
+    scoped ? scopeKey + ".collapsed" : "tasks.collapsed",
     [],
   );
   const state = readState(params.get("state")) || (scoped ? "" : readState(storedState));
   const kind = readKind(params.get("kind") ?? (scoped ? "" : storedKind));
   const stateGroup = taskStateFilterGroup(state);
   const unrecovered = stateGroup === "failed" && params.get("unrecovered") === "1";
+  // 总览的「查看全部」每次从无搜索的链接进入，标签自身刷新则可恢复关键词。
   const search = scoped
-    ? liveSearch?.scope === scope && typeof liveSearch.value === "string"
-      ? liveSearch.value
+    ? (!overview || params.has("search")) &&
+      scopedSearch?.scope === scope &&
+      typeof scopedSearch.value === "string"
+      ? scopedSearch.value
       : ""
     : regularSearch;
   const query = search.trim();
@@ -128,8 +133,14 @@ export function useTaskListScope() {
   };
 
   const setSearch = (value: string) => {
-    if (scoped) setLiveSearch({ scope, value });
+    if (scoped) setScopedSearch({ scope, value });
     else setRegularSearch(value);
+    if (overview && !!value !== params.has("search")) {
+      patchParams((next) => {
+        if (value) next.set("search", "1");
+        else next.delete("search");
+      });
+    }
   };
 
   const setStateFilter = (value: string) => {
@@ -148,21 +159,33 @@ export function useTaskListScope() {
     });
   };
 
-  const clearFilters = (mode: "ordinary" | "whole-session" | "remove-session") => {
-    if (!scoped || mode === "remove-session") {
+  const clearFilters = (mode: "ordinary" | "whole-session" | "remove-scope") => {
+    if (mode === "remove-scope") {
+      // 显式移除只带走允许保留的普通条件，不把未知来源参数带回任务中心。
+      const keepKind = overview ? kind : "";
+      setStoredKind(keepKind);
+      setStoredState("");
+      setRegularSearch(search);
+      setScopedSearch(null);
+      setParams(keepKind ? { kind: keepKind } : {}, { replace: true });
+      return;
+    }
+    if (scoped) setScopedSearch(null);
+    else {
       setStoredKind("");
       setStoredState("");
-      setRegularSearch(mode === "remove-session" ? search : "");
+      setRegularSearch("");
     }
-    if (scoped) setLiveSearch(null);
     patchParams((next) => {
-      if (mode === "remove-session") next.delete("live_session_id");
-      if (mode !== "ordinary") next.delete("sequence");
-      for (const key of ["unrecovered", "kind", "state"]) next.delete(key);
+      if (mode === "whole-session") next.delete("sequence");
+      if (!overview) next.delete("state");
+      next.delete("kind");
+      next.delete("unrecovered");
+      next.delete("search");
     });
   };
   const removeSequence = () => {
-    setLiveSearch({ scope: liveSessionId + "/null", value: search });
+    setScopedSearch({ scope: liveSessionId + "/null", value: search });
     patchParams((next) => next.delete("sequence"));
   };
 
@@ -194,6 +217,8 @@ export function useTaskListScope() {
     query,
     serverQuery,
     liveSessionId,
+    overview,
+    invalidOverview,
     unrecovered,
     sequence,
     invalidScope,
@@ -205,7 +230,7 @@ export function useTaskListScope() {
     clearFilters,
     grouped: scoped ? grouped : regularGrouped,
     setGrouped: scoped ? setGrouped : setRegularGrouped,
-    pageKey: invalidScope ? "tasks.invalid.page" : scoped ? "tasks.live.page" : "tasks.page",
+    pageKey: invalidScope ? "tasks.invalid.page" : scoped ? scopeKey + ".page" : "tasks.page",
     removeSequence,
     removeUnrecovered: () => patchParams((next) => next.delete("unrecovered")),
     restore,

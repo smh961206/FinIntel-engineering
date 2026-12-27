@@ -24,6 +24,7 @@ def session(index: int, name: str, active: bool, date: str) -> dict[str, object]
         "id": key(index),
         "content_id": key(index + 20),
         "creator_id": key(index + 40),
+        "avatar_account_id": key(index + 59),
         "creator_name": f"博主{index}",
         "platform_nickname": f"{name}账号",
         "title": name,
@@ -83,7 +84,7 @@ def verify(
     )
     monitors = [
         {
-            "account_id": key(i + 60),
+            "account_id": row["avatar_account_id"],
             "creator_id": row["creator_id"],
             "name": row["creator_name"],
             "platform_nickname": row["platform_nickname"],
@@ -91,7 +92,7 @@ def verify(
             "state": "LIVE",
             "reason": None,
         }
-        for i, row in enumerate(active)
+        for row in active
     ]
     monitors.append(
         {
@@ -184,7 +185,13 @@ def verify(
             route.fulfill(path=bundle / path[1:])
         elif path in api:
             if path == "/api/v1/live-sessions":
-                list_limits.extend(parse_qs(parsed.query).get("limit", []))
+                params = parse_qs(parsed.query)
+                list_limits.extend(params.get("limit", []))
+                if params.get("limit") == ["100"]:
+                    if params.get("state") != ["ACTIVE"]:
+                        errors.append("在播查询未限定进行中场次")
+                    route.fulfill(json={"items": active, "next_cursor": None})
+                    return
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
             route.fulfill(status=204)
@@ -216,7 +223,7 @@ def verify(
         task_feed.get_by_role("progressbar", name="实时主题时间轴进度")
     ).to_have_attribute("aria-valuenow", "42")
     expect(task_feed.get_by_role("link", name="查看全部")).to_have_attribute(
-        "href", "/tasks?state=active"
+        "href", "/tasks?from=overview&state=active"
     )
     feed = page.get_by_role("region", name="近期直播")
     expect(feed).to_be_visible()
@@ -230,7 +237,7 @@ def verify(
         expect(active_row).to_contain_text("直播中 · 录制中")
         expect(active_row).to_contain_text("#" + key(1)[:8])
         fallback = live.get_by_role("link", name="候场平台昵称", exact=False)
-        expect(fallback).to_have_attribute("href", "/live")
+        expect(fallback).to_have_attribute("href", "/live?monitor=" + key(102))
         expect(fallback).to_contain_text("暂无场次")
         history_row = feed.get_by_role("link", name="市场研判", exact=False)
         expect(history_row).to_have_attribute("href", "/live/" + key(5))
@@ -268,7 +275,9 @@ def verify(
     )
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert page.locator("main").evaluate("n => n.scrollWidth <= n.clientWidth")
-    expect(page.get_by_test_id("overview-page").get_by_role("searchbox")).to_have_count(0)
+    expect(page.get_by_test_id("overview-page").get_by_role("searchbox")).to_have_count(
+        0
+    )
     if not empty:
         page.get_by_role("button", name="B站", exact=True).click()
         expect(feed.get_by_text("价值投资研究", exact=True)).to_be_visible()

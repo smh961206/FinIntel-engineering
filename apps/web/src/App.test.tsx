@@ -38,7 +38,7 @@ describe("application shell", () => {
     expect(taskFeed.getByText("1 项进行中")).toBeVisible();
     expect(taskFeed.getByRole("link", { name: "查看全部" })).toHaveAttribute(
       "href",
-      "/tasks?state=active",
+      "/tasks?from=overview&state=active",
     );
     for (const label of ["今日简报", "每日播报", "智能推荐", "正在直播", "关键指标"]) {
       expect(screen.queryByRole("region", { name: label })).toBeNull();
@@ -154,7 +154,9 @@ describe("application shell", () => {
     expect(
       await screen.findByRole("heading", { name: "任务中心" }, { timeout: 5000 }),
     ).toBeVisible();
-    expect(window.location.pathname + window.location.search).toBe("/tasks?state=active");
+    expect(window.location.pathname + window.location.search).toBe(
+      "/tasks?from=overview&state=active",
+    );
   });
 
   const active: ApiSchemas["LiveSession"] = {
@@ -236,7 +238,7 @@ describe("application shell", () => {
       http.get("*/api/v1/live-sessions", () =>
         HttpResponse.json({
           items: [
-            { ...active, platform_nickname: "本场抖音昵称" },
+            { ...active, avatar_account_id: "a", platform_nickname: "本场抖音昵称" },
             { ...archived, platform_nickname: "历史B站昵称" },
           ],
           next_cursor: null,
@@ -251,7 +253,10 @@ describe("application shell", () => {
         "/live/active-session",
       ),
     );
-    expect(live.getByRole("link", { name: /候场平台昵称/ })).toHaveAttribute("href", "/live");
+    expect(live.getByRole("link", { name: /候场平台昵称/ })).toHaveAttribute(
+      "href",
+      "/live?monitor=c",
+    );
     expect(live.queryByText("当前抖音昵称")).toBeNull();
     expect(live.queryByText("开播账号")).toBeNull();
     expect(live.getByText("抖音实时分析")).toBeVisible();

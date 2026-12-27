@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 
 import { LiveWorkbench } from "./live/LiveWorkbench";
+import { activeSessionsByAccount } from "./useLiveSessions";
 import { readingText } from "./live/readingExport";
 import { TRANSIENT_MEDIA_USE_BLOCKER, liveDetailInterval, livePlaybackInterval } from "../api/live";
 import { App } from "../App";
@@ -648,6 +649,164 @@ it("失效直播链接返回直播中心并关闭失效标签", async () => {
   await userEvent.click(screen.getByRole("button", { name: "关闭标签页" }));
   expect(await screen.findByText("暂无直播会话")).toBeVisible();
   expect(screen.queryByRole("tab", { name: /直播详情/ })).toBeNull();
+});
+
+const broadcasting: ApiSchemas["LiveMonitor"] = {
+  creator_id: session.creator_id,
+  name: "研究账号",
+  account_id: "current-account",
+  platform_nickname: "午后观察",
+  platform: session.platform,
+  state: "LIVE",
+  reason: null,
+  checked_at: session.detected_at,
+  last_success_at: null,
+  next_poll_at: null,
+};
+
+const confirmedLive: ApiSchemas["LiveSession"] = {
+  ...session,
+  platform_state: "LIVE",
+  avatar_account_id: broadcasting.account_id,
+};
+
+it("本场入口只接受身份一致且唯一的有效场次，按最新版本去重", () => {
+  const match = (...items: ApiSchemas["LiveSession"][]) =>
+    activeSessionsByAccount(
+      [broadcasting],
+      [{ items, total_count: items.length, next_cursor: null }],
+    );
+  expect(match(confirmedLive, confirmedLive).get(broadcasting.account_id)).toEqual(confirmedLive);
+  expect(match(confirmedLive, { ...confirmedLive, id: "second" }).size).toBe(0);
+  expect(
+    match(confirmedLive, { ...confirmedLive, revision: 10, session_state: "CLOSED" }).size,
+  ).toBe(0);
+  expect(match({ ...session, platform_state: "LIVE" }).size).toBe(0);
+  expect(match({ ...confirmedLive, avatar_account_id: null }).size).toBe(0);
+  expect(match({ ...confirmedLive, avatar_account_id: "former" }).size).toBe(0);
+  expect(match({ ...confirmedLive, platform: "douyin" }).size).toBe(0);
+  expect(match({ ...confirmedLive, creator_id: "other" }).size).toBe(0);
+  expect(match({ ...confirmedLive, platform_state: "UNKNOWN" }).size).toBe(0);
+  expect(match({ ...confirmedLive, ended_at: session.detected_at }).size).toBe(0);
+});
+
+it("监控可直达本场，组合筛选有结果也可一次清除，监控筛选保持独立", async () => {
+  const user = userEvent.setup();
+  let requests = 0;
+  server.use(
+    http.get("*/api/v1/live-monitors", () => HttpResponse.json({ items: [broadcasting] })),
+    http.get(directory, () => {
+      requests++;
+      return HttpResponse.json({ items: [confirmedLive], total_count: 1, next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const monitors = await screen.findByRole("region", { name: "直播监控" });
+  const panel = within(monitors);
+  const listing = screen.getByRole("region", { name: "全部直播记录" });
+  const records = within(listing);
+  expect(await panel.findByRole("link", { name: "进入直播 · 午后观察 · B站" })).toHaveAttribute(
+    "href",
+    "/live/" + session.id,
+  );
+  expect(requests).toBe(2);
+  expect(panel.getByText("午后观察").closest("a")).toHaveAttribute(
+    "href",
+    "/creators/" + session.creator_id + "#account-current-account",
+  );
+  await user.click(panel.getByRole("button", { name: "未开播" }));
+  await user.click(panel.getByRole("button", { name: "显示全部账号" }));
+  expect(monitors).toHaveFocus();
+  await user.click(panel.getByRole("button", { name: "直播中" }));
+  await user.click(panel.getByRole("button", { name: "查看直播记录 · 午后观察 · B站" }));
+  await user.click(records.getByRole("button", { name: "进行中" }));
+  const search = records.getByLabelText("搜索直播记录");
+  await user.type(search, "#abdcbabc");
+  expect(await records.findByText("共 1 场")).toBeVisible();
+  await user.click(records.getByRole("button", { name: "清除筛选" }));
+  expect(listing).toHaveFocus();
+  expect(search).toHaveValue("");
+  expect(records.queryByRole("button", { name: "移除博主和平台筛选" })).toBeNull();
+  expect(records.getByRole("button", { name: "全部" })).toHaveAttribute("aria-pressed", "true");
+  expect(panel.getByRole("button", { name: "直播中" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("在播关联独立翻页，历史只搜已结束的场次也不丢监控直达", async () => {
+  const user = userEvent.setup();
+  const activeRequests: URLSearchParams[] = [];
+  const history: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/live-monitors", () => HttpResponse.json({ items: [broadcasting] })),
+    http.get(directory, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (params.get("state") === "ACTIVE") {
+        activeRequests.push(params);
+        const more = !params.has("cursor");
+        return HttpResponse.json({
+          items: more
+            ? [{ ...confirmedLive, id: "finishing", session_state: "FINALIZING" }]
+            : [confirmedLive],
+          total_count: 2,
+          next_cursor: more ? "second" : null,
+        });
+      }
+      history.push(params);
+      return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const panel = within(await screen.findByRole("region", { name: "直播监控" }));
+  const live = await panel.findByRole("link", { name: /进入直播/ });
+  expect(live).toHaveAttribute("href", "/live/" + confirmedLive.id);
+  const listing = within(screen.getByRole("region", { name: "全部直播记录" }));
+  await user.click(listing.getByRole("button", { name: "已结束" }));
+  await user.type(listing.getByLabelText("搜索直播记录"), "过去一周");
+  await waitFor(() => expect(history.at(-1)?.get("q")).toBe("过去一周"));
+  expect(history.at(-1)?.get("state")).toBe("CLOSED");
+  expect(live).toBeVisible();
+  expect(activeRequests.map((p) => Object.fromEntries(p))).toEqual([
+    { limit: "100", state: "ACTIVE" },
+    { limit: "100", state: "ACTIVE", cursor: "second" },
+  ]);
+});
+
+it("监控深链展开已收起的监控并显示目标账号，保留右侧历史查询", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [
+          ...Array.from({ length: 7 }, (_, index) => ({
+            ...broadcasting,
+            account_id: String(index),
+            state: "OFFLINE",
+          })),
+          { ...broadcasting, platform_nickname: "等待确认", state: "UNKNOWN" },
+        ],
+      }),
+    ),
+    http.get(directory, () => HttpResponse.json({ items: [], total_count: 0, next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const panel = await screen.findByRole("region", { name: "直播监控" });
+  const listing = within(screen.getByRole("region", { name: "全部直播记录" }));
+  await user.click(within(panel).getByRole("button", { name: "未开播" }));
+  await user.click(listing.getByRole("button", { name: "已结束" }));
+  await user.type(listing.getByLabelText("搜索直播记录"), "早间");
+  await user.click(within(panel).getByRole("button", { name: "收起直播监控" }));
+  window.history.pushState({}, "", "/live?monitor=" + broadcasting.account_id);
+  fireEvent.popState(window);
+  expect(await within(panel).findByText("等待确认")).toBeVisible();
+  expect(panel).toHaveFocus();
+  expect(within(panel).getByRole("button", { name: "全部" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(listing.getByRole("button", { name: "已结束" })).toHaveAttribute("aria-pressed", "true");
+  expect(listing.getByLabelText("搜索直播记录")).toHaveValue("早间");
 });
 
 it("同名博主与跨平台场次按身份筛选，折叠监控不影响结果，清除条件后保留搜索", async () => {

@@ -20,6 +20,16 @@ const details = new Set([
 const settings = new Set(["/settings/status", "/settings/providers", "/settings/billing"]);
 const uuid = (value: string | null) => Boolean(readSessionFilter(value));
 
+// 总览和普通「进行中」共用任务列表，只有显式来源才能隔离普通筛选。
+export function isOverviewTaskScope(params: URLSearchParams): boolean {
+  if (params.get("from") !== "overview" || params.get("state") !== "active") return false;
+  const kind = params.get("kind");
+  if (kind !== null && !isTaskKindGroup(kind) && !Object.hasOwn(taskKinds, kind)) return false;
+  if (params.has("search") && params.get("search") !== "1") return false;
+  // 其余来源、重复字段或额外参数一律拒绝。
+  return params.size === 2 + Number(kind !== null) + Number(params.has("search"));
+}
+
 /** 仅记录能完整恢复的站内范围。剥掉无效参数再打开可能把单场任务变成全部任务。 */
 export function canReopenTab(path: string): boolean {
   if (path.length > 512 || /[\s#\\]/.test(path)) return false;
@@ -42,6 +52,7 @@ export function canReopenTab(path: string): boolean {
   if (page === "/live")
     return params.size === 1 && (get("monitor") === "all" || uuid(get("monitor")));
   if (page === "/tasks") {
+    if (params.has("from")) return isOverviewTaskScope(params);
     for (const [key, value] of params) {
       if (key === "live_session_id" && uuid(value)) continue;
       if (key === "sequence" && params.has("live_session_id") && readSequenceFilter(value) !== null)

@@ -1,19 +1,21 @@
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, usePagination } from "../lib/usePagination";
-import { useMemo } from "react";
-import { History, Radio, Wallet } from "lucide-react";
+import { useRef } from "react";
+import { ArrowDown, History, Radio, Wallet } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useLiveMonitors } from "./useLiveMonitors";
-import { liveSessionPageRows, liveSessionRows, useLiveSessions } from "./useLiveSessions";
+import { liveSessionPageRows, useActiveLiveSessions, useLiveSessions } from "./useLiveSessions";
 import { PageHeader } from "../components/PageHeader";
 import { PanelHeader, PanelTitle } from "../components/PanelHeader";
 import { EmptyState } from "../components/states";
+import { Button } from "../components/ui/button";
 import { DateRangePicker } from "../components/ui/date-range-picker";
 import { RowSkeletons } from "../components/Loading";
 import { ReadFailure } from "../components/ReadFailure";
 import { RefreshLine, Skeleton } from "../components/ui/skeleton";
 import { SessionColumns, SessionRecordRow, LiveMonitorRecordRow } from "./live/SessionInfo";
+import { liveSourceName } from "./live/sessionTitle";
 import { platform } from "./creatorConfig";
 import { formatBeijingTime } from "../lib/utils";
 import { UsageTotals } from "../components/UsageTotals";
@@ -23,9 +25,23 @@ import { externalServicesQueryKey, loadExternalServices } from "../api/externalS
 import { OverviewTasksPanel } from "./OverviewTasksPanel";
 
 type Session = ApiSchemas["LiveSession"];
+type Monitor = ApiSchemas["LiveMonitor"];
 
-function sourceKey(row: Pick<Session, "creator_id" | "platform">) {
-  return row.creator_id + "/" + row.platform;
+function liveSummary(live: Monitor[], active: Map<string, Session>, unknown: number) {
+  const names = live.slice(0, 2).map((monitor) => {
+    const source = active.get(monitor.account_id) ?? monitor;
+    const name = Array.from(liveSourceName(source));
+    const shortName = name.length > 12 ? name.slice(0, 12).join("") + "…" : name.join("");
+    return `${shortName}（${platform[monitor.platform]}）`;
+  });
+  const more = live.length > names.length ? `等 ${live.length} 个账号` : "";
+  const summary = names.length ? `${names.join("、")}${more}正在直播。` : "暂未确认有账号开播。";
+  return unknown ? `${summary}有 ${unknown} 个账号状态待确认。` : summary;
+}
+
+function reveal(section: HTMLElement | null) {
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: "start" });
 }
 
 function startOfDay(value: string) {
@@ -89,7 +105,7 @@ function UsageCard() {
         <div className="p-4">
           <ReadFailure
             name="用量与费用"
-            message={query.error.message}
+            message="暂时无法读取用量与费用"
             retrying={query.isFetching}
             retry={() => void query.refetch()}
           />
@@ -100,6 +116,8 @@ function UsageCard() {
 }
 
 export function OverviewPage() {
+  const liveSection = useRef<HTMLElement>(null);
+  const recentSection = useRef<HTMLElement>(null);
   const monitors = useLiveMonitors();
   const [site, setSite] = useTabState<"all" | Session["platform"]>("overview.site", "all");
   const [fromDate, setFromDate] = useTabState("overview.fromDate", "");
@@ -108,34 +126,19 @@ export function OverviewPage() {
   const from = invalidRange ? undefined : startOfDay(fromDate);
   const to = invalidRange ? undefined : endOfDayExclusive(toDate);
   const dateFilterActive = !!fromDate || !!toDate;
+  const filtered = site !== "all" || dateFilterActive;
   // 只有监控已确认开播时，才需要额外查询可跳转的场次。近期列表始终独立刷新。
   const liveMonitors = (monitors.data ?? []).filter((monitor) => monitor.state === "LIVE");
-  const activeSessions = useLiveSessions({ limit: 100 }, { enabled: liveMonitors.length > 0 });
-  const activeRows = useMemo(
-    () => liveSessionRows(activeSessions.data?.pages ?? []),
-    [activeSessions.data],
-  );
-  // 当前账号的确认开播状态决定直播区，只有实际存在的有效场次才链接到详情。
-  const active = new Map<string, Session>();
-  for (const row of activeRows) {
-    const key = sourceKey(row);
-    if (
-      !active.has(key) &&
-      row.session_state === "ACTIVE" &&
-      !row.ended_at &&
-      row.platform_state === "LIVE"
-    )
-      active.set(key, row);
-  }
-  const featuredIds = liveMonitors
-    .flatMap((monitor) => {
-      const session = active.get(sourceKey(monitor));
-      return session ? [session.id] : [];
-    })
-    .sort();
+  const unknown = monitors.data?.filter((monitor) => monitor.state === "UNKNOWN") ?? [];
+  const { active, query: activeSessions } = useActiveLiveSessions(monitors);
+  // 接口最多接收 100 个排除项。超过的场次仍在本地按编号去重。
+  const featuredIds = [...active.values()].map((session) => session.id).sort();
+  const [firstLive] = liveMonitors;
+  const onlyLive =
+    firstLive && liveMonitors.length === 1 ? active.get(firstLive.account_id) : undefined;
   const sessions = useLiveSessions({
     ...(site !== "all" ? { platform: site } : {}),
-    ...(featuredIds.length ? { exclude_id: featuredIds } : {}),
+    ...(featuredIds.length ? { exclude_id: featuredIds.slice(0, 100) } : {}),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
   });
@@ -150,8 +153,8 @@ export function OverviewPage() {
   const groups = new Map<string, Session[]>();
   for (const row of rows) {
     if (
-      (preview || pagination.controls.total == null) &&
-      (featuredIds.includes(row.id) || (site !== "all" && row.platform !== site))
+      featuredIds.includes(row.id) ||
+      ((preview || pagination.controls.total == null) && site !== "all" && row.platform !== site)
     )
       continue;
     const date = formatBeijingTime(row.detected_at).slice(0, 10);
@@ -160,20 +163,73 @@ export function OverviewPage() {
     groups.set(date, group);
   }
 
+  function clearFilters() {
+    setSite("all");
+    setFromDate("");
+    setToDate("");
+    reveal(recentSection.current);
+  }
+
   return (
     <div className="@container space-y-5" data-testid="overview-page">
-      <PageHeader description="浏览直播与近期记录" />
+      <PageHeader
+        description={
+          monitors.isPending
+            ? "正在检查直播状态…"
+            : monitors.isError
+              ? "暂时无法确认直播状态，请查看监控问题。"
+              : liveSummary(liveMonitors, active, unknown.length)
+        }
+      >
+        {unknown.length > 0 && !monitors.isError && (
+          <Button asChild>
+            <Link
+              to={
+                "/live?monitor=" +
+                (unknown.length === 1 && unknown[0]
+                  ? encodeURIComponent(unknown[0].account_id)
+                  : "all")
+              }
+            >
+              检查监控
+            </Link>
+          </Button>
+        )}
+        {onlyLive ? (
+          <Button asChild variant="primary">
+            <Link to={"/live/" + onlyLive.id}>
+              <Radio aria-hidden />
+              进入直播
+            </Link>
+          </Button>
+        ) : liveMonitors.length > 0 || monitors.isError ? (
+          <Button variant="primary" onClick={() => reveal(liveSection.current)}>
+            <ArrowDown aria-hidden />
+            {monitors.isError ? "查看监控问题" : "查看正在直播"}
+          </Button>
+        ) : (
+          <Button onClick={() => reveal(recentSection.current)}>
+            <ArrowDown aria-hidden />
+            查看近期直播
+          </Button>
+        )}
+      </PageHeader>
 
       <UsageCard />
       <OverviewTasksPanel />
 
       {(liveMonitors.length > 0 || monitors.isPending || monitors.isError) && (
-        <section aria-label="正在直播" className="@container surface-panel relative min-w-0">
-          <RefreshLine active={monitors.isRefetching} />
+        <section
+          ref={liveSection}
+          tabIndex={-1}
+          aria-label="正在直播"
+          className="@container surface-panel relative min-w-0 scroll-mt-4"
+        >
+          <RefreshLine active={monitors.isRefetching || activeSessions.isRefetching} />
           <PanelTitle
             icon={Radio}
             title="正在直播"
-            link={{ to: "/live", label: "查看全部" }}
+            link={{ to: "/live?monitor=all", label: "查看全部" }}
             summary={
               liveMonitors.length > 0 && (
                 <span className="text-xs tabular-nums text-secondary">
@@ -193,6 +249,17 @@ export function OverviewPage() {
               />
             </div>
           )}
+          {liveMonitors.length > 0 && activeSessions.isError && (
+            <div className="p-4">
+              <ReadFailure
+                name="在播场次"
+                stale={activeSessions.isRefetchError}
+                message="暂时无法读取场次详情，仍可查看直播监控。"
+                retry={() => void activeSessions.refetch()}
+                retrying={activeSessions.isFetching}
+              />
+            </div>
+          )}
           {(monitors.isPending || liveMonitors.length > 0) && (
             <div className="divide-y divide-border">
               <SessionColumns />
@@ -200,7 +267,7 @@ export function OverviewPage() {
                 <RowSkeletons label="正在读取直播监控" rows={2} layout="live" />
               )}
               {livePagination.items.map((monitor) => {
-                const session = active.get(sourceKey(monitor));
+                const session = active.get(monitor.account_id);
                 return session ? (
                   <SessionRecordRow key={monitor.account_id} session={session} />
                 ) : (
@@ -213,7 +280,12 @@ export function OverviewPage() {
         </section>
       )}
 
-      <section aria-label="近期直播" className="@container surface-panel relative min-w-0">
+      <section
+        ref={recentSection}
+        tabIndex={-1}
+        aria-label="近期直播"
+        className="@container surface-panel relative min-w-0 scroll-mt-4"
+      >
         <RefreshLine active={sessions.isRefetching} />
         <PanelHeader
           icon={History}
@@ -267,21 +339,25 @@ export function OverviewPage() {
           groups.size === 0 && (
             <EmptyState
               title={
-                site !== "all" || dateFilterActive
+                filtered
                   ? "本页记录中没有匹配的直播"
                   : featuredIds.length
                     ? "暂无其他直播记录"
                     : "暂无直播记录"
               }
               description={
-                site !== "all" || dateFilterActive
+                filtered
                   ? "请调整平台或日期范围。"
                   : featuredIds.length
                     ? "开播场次已在正在直播中展示。"
-                    : "发现直播并创建会话后，会在这里显示。"
+                    : "为博主开启直播监控后，新发现的场次会显示在这里。"
               }
               action={
-                site === "all" && !dateFilterActive && !featuredIds.length ? (
+                filtered ? (
+                  <Button size="compact" onClick={clearFilters}>
+                    清除筛选
+                  </Button>
+                ) : !featuredIds.length ? (
                   <Link to="/creators" className="text-xs text-accent hover:underline">
                     管理关注的博主
                   </Link>

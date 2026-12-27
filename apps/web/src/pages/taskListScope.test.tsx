@@ -220,3 +220,119 @@ it.each([
   expect(list.getByRole("link")).toHaveAttribute("href", "/tasks/row-" + String(limit));
   expect(list.getByRole("button", { name: "上一页" })).toBeEnabled();
 });
+
+const overviewTasks = "/tasks?from=overview&state=active";
+const activeStates =
+  "PENDING,QUEUED,RUNNING,WAITING_DEPENDENCY,WAITING_BUDGET,WAITING_AUTH,RETRY_WAITING";
+
+it("总览查看全部不继承普通关键词、任务类型或分页，清除条件仅作用于进行中范围", async () => {
+  const requests = intercept();
+  const user = userEvent.setup();
+  window.history.replaceState({}, "", "/tasks?state=done");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  await user.selectOptions(list.getByLabelText("任务类型筛选"), "live.summary");
+  fireEvent.change(list.getByLabelText("搜索任务"), { target: { value: "原关键词" } });
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("原关键词"));
+  await user.click(await list.findByRole("button", { name: "下一页" }));
+  await list.findByText(/第 2 \/ 2 页/);
+  const index = requests.length;
+  go(overviewTasks);
+  await waitFor(() => expect(requests.length).toBeGreaterThan(index));
+  expect(requests.slice(index).map((q) => Object.fromEntries(q))).toEqual([
+    { limit: "25", states: activeStates },
+  ]);
+  expect(list.getByLabelText("任务类型筛选")).toHaveValue("");
+  expect(list.getByLabelText("搜索任务")).toHaveValue("");
+  expect(list.getByRole("link", { name: "返回总览" })).toHaveAttribute("href", "/");
+  expect(list.queryByRole("button", { name: "清除筛选" })).toBeNull();
+  await user.selectOptions(list.getByLabelText("任务类型筛选"), "live.topics");
+  fireEvent.change(list.getByLabelText("搜索任务"), { target: { value: "一段临时文字" } });
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("一段临时文字"));
+  expect(decodeURIComponent(location.search)).not.toContain("一段临时文字");
+  await user.click(list.getByRole("button", { name: "清除筛选" }));
+  expect(location.pathname + location.search).toBe(overviewTasks);
+  expect(requests.slice(index).every((p) => p.get("states") === activeStates)).toBe(true);
+  await user.click(list.getByRole("button", { name: "恢复之前的筛选" }));
+  expect(location.search).toBe("?state=done&kind=live.summary");
+  expect(list.getByLabelText("搜索任务")).toHaveValue("原关键词");
+  expect(list.getByLabelText("任务类型筛选")).toHaveValue("live.summary");
+  expect(await list.findByText(/第 2 \/ 2 页/)).toBeVisible();
+});
+
+it("从总览再次查看全部清空上次临时查询，显式移除进行中范围保留当前类型和搜索", async () => {
+  const requests = intercept();
+  const user = userEvent.setup();
+  window.history.replaceState({}, "", overviewTasks);
+  const before = render(<App />);
+  const input = () => screen.getByLabelText("搜索任务");
+  await screen.findByTestId("tasks-page");
+  fireEvent.change(input(), { target: { value: "上次查询" } });
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("上次查询"));
+  before.unmount();
+  render(<App />);
+  await waitFor(() => expect(input()).toHaveValue("上次查询"));
+  go(overviewTasks);
+  await waitFor(() => expect(input()).toHaveValue(""));
+  await user.selectOptions(screen.getByLabelText("任务类型筛选"), "live.topics");
+  fireEvent.change(input(), { target: { value: "保留这次" } });
+  await user.click(screen.getByRole("button", { name: "清除「进行中」筛选" }));
+  await waitFor(() =>
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
+      limit: "25",
+      kind: "live.topics",
+      q: "保留这次",
+    }),
+  );
+  expect(location.search).toBe("?kind=live.topics");
+  expect(screen.getByRole("group", { name: "状态筛选" })).toBeVisible();
+  expect(input()).toHaveValue("保留这次");
+});
+
+it.each([
+  "&from=overview",
+  "&state=active",
+  "&live_session_id=" + session,
+  "&unrecovered=1",
+  "&kind=constructor",
+  "&search=text",
+])("总览来源参数冲突不会扩大查询 %s", async (extra) => {
+  const requests = intercept();
+  window.history.replaceState({}, "", overviewTasks + extra);
+  render(<App />);
+  await screen.findByRole("button", { name: "移除无效范围" });
+  expect(requests).toHaveLength(0);
+});
+
+it("原有进行中链接保留普通筛选，来自总览的空结果仍可恢复原条件", async () => {
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      requests.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+    }),
+  );
+  const user = userEvent.setup();
+  const { setTabValue } = useLayoutStore.getState();
+  setTabValue("/tasks", "tasks.kind", JSON.stringify("live.summary"));
+  setTabValue("/tasks", "tasks.search", JSON.stringify("之前"));
+  window.history.replaceState({}, "", "/tasks?state=active");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  expect(await list.findByText("没有匹配的任务")).toBeVisible();
+  expect(list.getByRole("group", { name: "状态筛选" })).toBeVisible();
+  expect(Object.fromEntries(requests[0] ?? [])).toEqual({
+    limit: "25",
+    states: activeStates,
+    kind: "live.summary",
+    q: "之前",
+  });
+  go(overviewTasks);
+  expect(await list.findByText("当前筛选下没有任务")).toBeVisible();
+  expect(list.getByRole("region", { name: "来自总览的进行中任务" })).toBeVisible();
+  expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({ limit: "25", states: activeStates });
+  await user.click(list.getByRole("button", { name: "恢复之前的筛选" }));
+  expect(list.getByLabelText("搜索任务")).toHaveValue("之前");
+  expect(list.getByLabelText("任务类型筛选")).toHaveValue("live.summary");
+  expect(list.getByRole("group", { name: "状态筛选" })).toBeVisible();
+});

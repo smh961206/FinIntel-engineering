@@ -381,7 +381,10 @@ export function SessionRecordRow({ session }: { session: Session }) {
 export function LiveMonitorRecordRow({ monitor }: { monitor: ApiSchemas["LiveMonitor"] }) {
   const name = liveSourceName(monitor);
   return (
-    <Link to="/live" className={recordLinkClass}>
+    <Link
+      to={"/live?monitor=" + encodeURIComponent(monitor.account_id)}
+      className={recordLinkClass}
+    >
       <SessionGrid
         identity={
           <>

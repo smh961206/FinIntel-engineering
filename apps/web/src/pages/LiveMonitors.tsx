@@ -4,7 +4,7 @@ import { usePagination } from "../lib/usePagination";
 import { ReadFailure } from "../components/ReadFailure";
 import { LiveHint } from "./live/LiveHint";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { RowSkeletons } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { PanelHeader } from "../components/PanelHeader";
@@ -14,8 +14,9 @@ import { listCreators } from "../api/creators";
 import { platform, root } from "./creatorConfig";
 import { Avatar, PlatformBadge } from "./creatorUi";
 import { Button } from "../components/ui/button";
+import type { useActiveLiveSessions } from "./useLiveSessions";
 import type { useLiveMonitors } from "./useLiveMonitors";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { formatBeijingTime, cn } from "../lib/utils";
 import { liveSourceName } from "./live/sessionTitle";
@@ -83,6 +84,7 @@ function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
 interface RecordFilter {
   selected: (monitor: Monitor) => boolean;
   choose: (monitor: Monitor, name: string) => void;
+  liveId: (monitor: Monitor) => string | undefined;
 }
 
 function MonitorRow({
@@ -97,6 +99,7 @@ function MonitorRow({
   const name = liveSourceName({ platform_nickname: nickname });
   const filterName = nickname || m.name;
   const accountLabel = `${filterName} · ${platform[m.platform]}`;
+  const liveId = records?.liveId(m);
   return (
     <div
       className={cn(
@@ -140,6 +143,15 @@ function MonitorRow({
               "暂无记录"
             )}
           </span>
+          {liveId && (
+            <Link
+              to={"/live/" + liveId}
+              className="relative z-10 ml-auto inline-flex min-h-7 shrink-0 items-center rounded px-1 font-medium text-accent hover:bg-accent/10"
+              aria-label={"进入直播 · " + accountLabel}
+            >
+              进入直播
+            </Link>
+          )}
           {records && (
             <button
               type="button"
@@ -162,6 +174,7 @@ export type MonitorFilter = "all" | Monitor["state"];
 
 export function LiveMonitors({
   query,
+  activeSessions,
   source,
   overview = false,
   filter,
@@ -175,11 +188,19 @@ export function LiveMonitors({
   collapsed?: boolean;
   toggle?: () => void;
   query: ReturnType<typeof useLiveMonitors>;
+  activeSessions?: ReturnType<typeof useActiveLiveSessions>["query"];
   overview?: boolean;
   filter: MonitorFilter;
   setFilter: (value: MonitorFilter) => void;
 }) {
+  const panel = useRef<HTMLElement>(null);
+  const sourceKey = useLocation().key;
   const rows = query.data ?? [];
+  useEffect(() => {
+    if (!source) return;
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "start" });
+  }, [source, sourceKey]);
   const directory = useInfiniteQuery({
     queryKey: [...root, "list"],
     initialPageParam: null as string | null,
@@ -208,11 +229,16 @@ export function LiveMonitors({
   const pagination = usePagination(
     sorted,
     "live.monitors.page",
-    source ? "source:" + source : filter,
+    source ? "source:" + source + ":" + sourceKey : filter,
     overview ? 5 : 6,
   );
   return (
-    <section className="@container surface-panel relative min-w-0" aria-label="直播监控">
+    <section
+      ref={panel}
+      tabIndex={-1}
+      className="@container surface-panel relative min-w-0"
+      aria-label="直播监控"
+    >
       <RefreshLine active={!collapsed && query.isRefetching} />
       <PanelHeader
         icon={Radio}
@@ -264,7 +290,7 @@ export function LiveMonitors({
         source !== "all" &&
         !rows.some((m) => m.account_id === source) && (
           <p role="status" className="px-4 py-3 text-xs text-secondary">
-            通知对应的账号已不在当前监控范围内。
+            指定账号已不在当前监控范围内。
           </p>
         )}
       {!collapsed && query.isError && (
@@ -275,6 +301,16 @@ export function LiveMonitors({
             message={query.data ? "刷新失败，以下为上次监控结果" : "暂时无法读取直播监控"}
             retrying={query.isFetching}
             retry={() => void query.refetch()}
+          />
+        </div>
+      )}
+      {!collapsed && activeSessions?.isError && (
+        <div className="p-4">
+          <ReadFailure
+            name="在播场次"
+            message="暂时无法核对在播场次，仍可查看监控和历史记录。"
+            retrying={activeSessions.isFetching}
+            retry={() => void activeSessions.refetch()}
           />
         </div>
       )}
@@ -322,6 +358,17 @@ export function LiveMonitors({
                   : filter === "OFFLINE"
                     ? "暂无未开播的账号"
                     : "暂无状态未知的账号"
+              }
+              action={
+                <Button
+                  size="compact"
+                  onClick={() => {
+                    setFilter("all");
+                    panel.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  显示全部账号
+                </Button>
               }
             />
           )}
