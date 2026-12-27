@@ -160,8 +160,17 @@ export function useTaskListScope() {
     });
   };
 
-  const applyView = (view: TaskView) => {
+  const changeSequence = (next: URLSearchParams, target: number | null) => {
+    if (!liveSessionId || target === sequence) return;
+    setScopedSearch({ scope: liveSessionId + "/" + String(target), value: search });
+    if (target === null) next.delete("sequence");
+    else next.set("sequence", String(target));
+  };
+
+  const applyView = (view: TaskView, target: number | null = sequence) => {
     if (invalidScope || (overview && view.state && view.state !== "active")) return;
+    if (target !== null && (!liveSessionId || readSequenceFilter(String(target)) !== target))
+      return;
     const state = overview ? "active" : view.state === "unrecovered" ? "failed" : view.state;
     if (scoped) setGrouped(view.grouped);
     else {
@@ -171,6 +180,7 @@ export function useTaskListScope() {
     }
     // 一次导航更新全部条件，保留场次、分片、总览与当前范围的关键词。
     patchParams((next) => {
+      changeSequence(next, target);
       if (state) next.set("state", state);
       else next.delete("state");
       if (view.kind) next.set("kind", view.kind);
@@ -205,10 +215,7 @@ export function useTaskListScope() {
       next.delete("search");
     });
   };
-  const removeSequence = () => {
-    setScopedSearch({ scope: liveSessionId + "/null", value: search });
-    patchParams((next) => next.delete("sequence"));
-  };
+  const removeSequence = () => patchParams((next) => changeSequence(next, null));
 
   const target = scoped ? previousParams(previous) : null;
   const restore = target
@@ -231,6 +238,7 @@ export function useTaskListScope() {
     : undefined;
 
   return {
+    scope,
     state,
     stateGroup,
     kind,

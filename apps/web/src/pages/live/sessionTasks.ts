@@ -11,10 +11,13 @@ export function sessionTasksHref(
   return "/tasks?" + params.toString();
 }
 
+// 服务端的转写分片 JSON 查询用 PostgreSQL INTEGER 绑定序号。
+export const maxTaskSequence = 2_147_483_647;
+
 export function readSequenceFilter(value: string | null) {
   if (!value || !/^\d+$/.test(value)) return null;
   const sequence = Number(value);
-  return Number.isSafeInteger(sequence) ? sequence : null;
+  return Number.isSafeInteger(sequence) && sequence <= maxTaskSequence ? sequence : null;
 }
 
 export function sliceLabel(sequence: number) {

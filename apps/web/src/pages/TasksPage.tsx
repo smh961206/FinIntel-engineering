@@ -102,12 +102,22 @@ function TaskFilterChip({
   );
 }
 
-function LiveOriginInfo({ sessionId }: { sessionId: string }) {
-  const query = useQuery({
+function useTaskLiveOrigin(sessionId: string) {
+  return useQuery({
+    enabled: !!sessionId,
     queryKey: ["live", "detail", sessionId],
     queryFn: ({ signal }) => getLive(sessionId, signal),
     refetchInterval: 15000,
   });
+}
+
+function LiveOriginInfo({
+  sessionId,
+  query,
+}: {
+  sessionId: string;
+  query: ReturnType<typeof useTaskLiveOrigin>;
+}) {
   const identifier = (
     <span className="shrink-0 font-mono text-xs tabular-nums text-muted" title={sessionId}>
       #{sessionId.slice(0, 8)}
@@ -120,7 +130,7 @@ function LiveOriginInfo({ sessionId }: { sessionId: string }) {
         <Skeleton className="h-3 w-64 max-w-full" />
       </div>
     );
-  if (!query.data)
+  if (query.data?.id !== sessionId)
     return (
       <div className="grid min-w-0 gap-1 py-0.5">
         {identifier}
@@ -191,6 +201,7 @@ function TaskListPage() {
   const { csrfToken } = useSession();
   const [createOpen, setCreateOpen] = useState(false);
   const {
+    scope,
     state,
     stateGroup,
     kind,
@@ -218,6 +229,7 @@ function TaskListPage() {
     restore,
     restoring,
   } = useTaskListScope();
+  const liveOrigin = useTaskLiveOrigin(invalidScope ? "" : liveSessionId);
   const exactState = taskStates.includes(state as Task["state"]);
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
@@ -365,6 +377,11 @@ function TaskListPage() {
                 <TaskFilterViews
                   current={{ state: viewState(state, unrecovered), kind, grouped }}
                   overview={overview}
+                  sequence={
+                    liveSessionId && liveOrigin.isSuccess && liveOrigin.data.id === liveSessionId
+                      ? sequence
+                      : undefined
+                  }
                   onApply={applyView}
                 />
               )}
@@ -419,7 +436,7 @@ function TaskListPage() {
                 </span>
                 <span aria-hidden className="mt-0.5 h-3.5 w-px shrink-0 bg-accent/20" />
                 <div className="min-w-0 flex-1">
-                  <LiveOriginInfo sessionId={liveSessionId} />
+                  <LiveOriginInfo sessionId={liveSessionId} query={liveOrigin} />
                 </div>
               </div>
               <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
@@ -506,6 +523,7 @@ function TaskListPage() {
             </div>
             <div className="relative col-start-1 row-start-2 min-w-0 @[820px]:w-72">
               <SearchInput
+                key={scope}
                 label="搜索任务"
                 placeholder="搜索任务"
                 title="搜索任务、博主、直播标题或编号"
@@ -700,7 +718,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
             </>
           }
           title={
-            session && !review && !liveTarget ? (
+            session && returnSession !== session && !review && !liveTarget ? (
               <Link
                 className="group/live inline-flex max-w-full items-center gap-1.5 rounded-sm text-accent underline decoration-accent/40 decoration-1 underline-offset-4 transition-colors hover:text-accent-hover hover:decoration-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 to={`/live/${session}`}

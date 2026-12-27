@@ -227,6 +227,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         )}
         <div className="grid min-w-0 gap-2 @2xl:flex @2xl:items-center">
           <SearchInput
+            key={scopeKey || "normal"}
             label="搜索调用记录"
             placeholder="搜索服务、模型、任务、直播标题或博主"
             maxLength={source ? maxQueryLength - source.length - 1 : maxQueryLength}

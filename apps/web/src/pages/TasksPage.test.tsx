@@ -1678,6 +1678,17 @@ it("没有可核验结果目标时由直播标题承担所属直播入口", asyn
   expect(titleLink).toHaveClass("text-accent", "underline");
   expect(titleLink.querySelector("svg")).toBeVisible();
   expect(within(header).queryByRole("link", { name: "定位时间轴" })).toBeNull();
+  act(() => {
+    window.history.pushState(
+      {},
+      "",
+      "/tasks/" + taskFixture.id + "?from=live&live_session_id=" + sessionId,
+    );
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  const back = await screen.findByRole("link", { name: "返回直播" });
+  expect(back).toHaveAttribute("href", "/live/" + sessionId);
+  expect(screen.queryByRole("link", { name: "盘后复盘与下周市场展望" })).toBeNull();
 });
 
 it("旧时间轴按阅读文案展示和复制，保留带时间的原文摘录及原始结果", async () => {

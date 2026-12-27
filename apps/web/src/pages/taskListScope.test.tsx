@@ -7,6 +7,7 @@ import { App } from "../App";
 import { useLayoutStore } from "../stores/layoutStore";
 import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
+import { canReopenTab } from "../stores/closedTabPath";
 import { sessionTasksHref } from "./live/sessionTasks";
 
 const session = "00000000-0000-4000-8000-000000000222";
@@ -491,4 +492,141 @@ it("个人视图忽略损坏的缓存，存储不可用时明确提示失败", (
   } finally {
     storage.mockRestore();
   }
+});
+
+it("明确调整本场分片保留关键词、类型和状态，不在个人视图保存分片", async () => {
+  const requests = intercept();
+  const user = userEvent.setup();
+  server.use(
+    http.get("*/api/v1/live-sessions/:id", () =>
+      HttpResponse.json({
+        id: session,
+        platform: "douyin",
+        session_state: "ACTIVE",
+        recording_state: "RECORDING",
+        title: "场次测试",
+        detected_at: "2026-12-18T02:59:00Z",
+      }),
+    ),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    sessionTasksHref(session, {
+      sequence: 12,
+      kind: "live_segment.asr",
+      state: "failed",
+      unrecovered: true,
+    }),
+  );
+  render(<App />);
+  await screen.findByText("场次测试");
+  const list = within(screen.getByTestId("tasks-page"));
+  await user.type(list.getByLabelText("搜索任务"), "校对");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("校对"));
+  const before = requests.length;
+  const more = list.getByRole("button", { name: "更多筛选" });
+  await user.click(more);
+  const field = screen.getByRole("textbox", { name: "本场分片" });
+  expect(field).toHaveValue("12");
+  for (const raw of ["-1", "3.14", "1e3", "2147483648", "12a", " 0"]) {
+    fireEvent.change(field, { target: { value: raw } });
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("0～2147483647");
+    expect(screen.getByRole("button", { name: "应用筛选" })).toBeDisabled();
+  }
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(more).toHaveFocus());
+  expect(requests).toHaveLength(before);
+  await user.click(more);
+  expect(screen.getByLabelText("本场分片")).toHaveValue("12");
+  fireEvent.change(screen.getByLabelText("本场分片"), { target: { value: "0" } });
+  await user.type(screen.getByLabelText("视图名称"), "失败转写");
+  await user.click(screen.getByRole("button", { name: "保存视图" }));
+  expect(JSON.parse(localStorage.getItem("finintel.tasks.views.v1") ?? "[]")).toEqual([
+    { name: "失败转写", state: "unrecovered", kind: "live_segment.asr", grouped: true },
+  ]);
+  // 应用已有视图时，尚未确认的分片草稿不能覆盖当前分片。
+  await user.click(screen.getByRole("button", { name: "应用视图 失败转写" }));
+  expect(list.getByText("分片 #12")).toBeVisible();
+  expect(new URLSearchParams(location.search).get("sequence")).toBe("12");
+  await user.click(more);
+  fireEvent.change(screen.getByLabelText("本场分片"), { target: { value: "0" } });
+  await user.click(screen.getByRole("button", { name: "应用筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("0"));
+  expect(list.getByLabelText("搜索任务")).toHaveValue("校对");
+  expect(list.getByText("分片 #0")).toBeVisible();
+  await user.click(more);
+  await user.click(screen.getByRole("button", { name: "清除分片" }));
+  await user.click(screen.getByRole("button", { name: "应用筛选" }));
+  await waitFor(() => expect(requests.at(-1)?.has("sequence")).toBe(false));
+  expect(requests.slice(before).map((p) => p.get("sequence"))).toEqual(["0", null]);
+  for (const p of requests.slice(before)) {
+    expect(Object.fromEntries(p)).toMatchObject({
+      q: "校对",
+      live_session_id: session,
+      kind: "live_segment.asr",
+      states: "FAILED",
+      unrecovered: "true",
+    });
+  }
+});
+
+it("无场次、未能核实场次时隐藏分片输入，超过服务端范围的旧址不恢复或扩大查询", async () => {
+  const requests = intercept();
+  const user = userEvent.setup();
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "更多筛选" }));
+  expect(screen.queryByLabelText("本场分片")).toBeNull();
+  await user.keyboard("{Escape}");
+  go(sessionTasksHref(session, { sequence: 0 }));
+  await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("0"));
+  await user.click(await screen.findByRole("button", { name: "更多筛选" }));
+  expect(screen.queryByLabelText("本场分片")).toBeNull();
+  await user.keyboard("{Escape}");
+  const before = requests.length;
+  const unsupported = sessionTasksHref(session, { sequence: 2147483648 });
+  expect(canReopenTab(unsupported)).toBe(false);
+  go(unsupported);
+  await screen.findByRole("button", { name: "移除无效范围" });
+  expect(requests).toHaveLength(before);
+  const upper = sessionTasksHref(session, { sequence: 2147483647 });
+  expect(canReopenTab(upper)).toBe(true);
+  go(upper);
+  await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("2147483647"));
+});
+
+it("响应场次不一致时不能使用其他场次的标题或分片入口", async () => {
+  intercept();
+  server.use(
+    http.get("*/api/v1/live-sessions/:id", () =>
+      HttpResponse.json({ id: "00000000-0000-4000-8000-000000000111", title: "其他场次" }),
+    ),
+  );
+  window.history.replaceState({}, "", sessionTasksHref(session, { sequence: 12 }));
+  const user = userEvent.setup();
+  render(<App />);
+  const origin = within(await screen.findByRole("region", { name: "来自直播的本场筛选" }));
+  // getLive 拒绝不匹配的响应，等待应用完成两次退避重试。
+  await origin.findByRole("button", { name: "重试本场直播信息" }, { timeout: 5000 });
+  expect(screen.queryByText("其他场次")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "更多筛选" }));
+  expect(screen.queryByLabelText("本场分片")).toBeNull();
+});
+
+it("切换直播分片时丢弃尚在选字中的旧查询", async () => {
+  const requests = intercept();
+  window.history.replaceState({}, "", sessionTasksHref(session, { sequence: 12 }));
+  render(<App />);
+  const old = await screen.findByLabelText("搜索任务");
+  fireEvent.compositionStart(old);
+  fireEvent.change(old, { target: { value: "shen" } });
+  go(sessionTasksHref(session, { sequence: 0 }));
+  const current = screen.getByLabelText("搜索任务");
+  expect(current).not.toBe(old);
+  fireEvent.compositionEnd(old, { target: { value: "申" } });
+  expect(current).toHaveValue("");
+  await waitFor(() => expect(requests.at(-1)?.get("sequence")).toBe("0"));
+  expect(requests.some((p) => p.has("q"))).toBe(false);
 });

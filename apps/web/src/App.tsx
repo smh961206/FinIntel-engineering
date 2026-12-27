@@ -21,7 +21,13 @@ function shouldRetry(failureCount: number, error: Error): boolean {
 function createQueryCache(): QueryCache {
   const cache = new QueryCache({
     onError(error, query) {
-      if (!isProblemError(error) || (!error.unauthenticated && !error.forbidden)) return;
+      if (!isProblemError(error)) return;
+      // 失效的直播可能仍在任务来源和对照窗口中可见，后续网络错误也不应使旧详情重新出现。
+      const missingLive =
+        error.status === 404 &&
+        query.queryKey[0] === "live" &&
+        (query.queryKey[1] === "detail" || query.queryKey[2] === "playback");
+      if (!error.unauthenticated && !error.forbidden && !missingLive) return;
       // 明确拒绝读取后，丢弃旧内容和续页标记，保留错误与手动重试入口。
       query.setState({ data: undefined, dataUpdatedAt: 0, fetchMeta: null });
       const [resource, scope] = query.queryKey;

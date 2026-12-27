@@ -391,6 +391,35 @@ def verify(browser, width: int, height: int) -> None:
         "state": ["failed"],
         "unrecovered": ["1"],
     }
+    search = panel.get_by_label("搜索任务")
+    search.fill("转写")
+    more.click()
+    sequence = filters.get_by_label("本场分片")
+    apply_filters = filters.get_by_role("button", name="应用筛选")
+    expect(sequence).to_have_value("12")
+    sequence.fill("2147483648")
+    expect(apply_filters).to_be_disabled()
+    expect(saved).to_be_disabled()
+    expect(filters.get_by_role("alert")).to_contain_text("0～2147483647")
+    page.keyboard.press("Escape")
+    expect(origin).to_contain_text("分片 #12")
+    more.click()
+    expect(sequence).to_have_value("12")
+    sequence.fill("0")
+    apply_filters.click()
+    expect(origin).to_contain_text("分片 #0")
+    expect(search).to_have_value("转写")
+    more.click()
+    filters.get_by_role("button", name="清除分片").click()
+    apply_filters.click()
+    expect(origin).not_to_contain_text("分片 #0")
+    expect(search).to_have_value("转写")
+    assert parse_qs(urlsplit(page.url).query) == {
+        "live_session_id": [live_session],
+        "kind": ["live_segment.asr"],
+        "state": ["failed"],
+        "unrecovered": ["1"],
+    }
     origin.get_by_role("button", name="恢复之前的筛选").click()
     expect(origin).to_have_count(0)
     expect(panel.get_by_label("任务类型筛选")).to_have_value("live_segment.asr")

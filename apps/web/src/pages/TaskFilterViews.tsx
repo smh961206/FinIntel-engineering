@@ -16,6 +16,7 @@ import {
 import { Input } from "../components/ui/input";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { Select } from "../components/ui/select";
+import { maxTaskSequence, readSequenceFilter } from "./live/sessionTasks";
 import { taskKindGroups, taskKinds } from "./taskPresentation";
 import {
   nameLimit,
@@ -49,10 +50,12 @@ export function TaskKindOptions() {
 interface Props {
   current: TaskView;
   overview: boolean;
-  onApply: (view: TaskView) => void;
+  // 未核实场次时不展示分片输入。null 表示已核实且不限制分片。
+  sequence: number | null | undefined;
+  onApply: (view: TaskView, sequence?: number | null) => void;
 }
 
-export function TaskFilterViews({ current, overview, onApply }: Props) {
+export function TaskFilterViews({ current, overview, sequence, onApply }: Props) {
   const { key } = useLocation();
   const [open, setOpen] = useState(false);
   return (
@@ -69,15 +72,16 @@ export function TaskFilterViews({ current, overview, onApply }: Props) {
           <DialogDescription>
             {overview
               ? "来自总览，仅限进行中任务。应用视图会保留搜索词。"
-              : "应用后保留当前搜索词、直播场次和分片。"}
+              : "应用后保留搜索词和来源范围。"}
           </DialogDescription>
         </DialogHeader>
         <ViewEditor
           key={key}
           current={current}
           overview={overview}
-          onApply={(view) => {
-            onApply(view);
+          sequence={sequence}
+          onApply={(view, target) => {
+            onApply(view, target);
             setOpen(false);
           }}
         />
@@ -86,9 +90,16 @@ export function TaskFilterViews({ current, overview, onApply }: Props) {
   );
 }
 
-function ViewEditor({ current, overview, onApply }: Props) {
+function ViewEditor({ current, overview, sequence, onApply }: Props) {
   const nameInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(current);
+  const [typedSlice, setSlice] = useState<string | null>(null);
+  const slice = typedSlice ?? sequence?.toString() ?? "";
+  const selected = readSequenceFilter(slice);
+  const invalid = sequence !== undefined && slice !== "" && selected === null;
+  function apply(view: TaskView) {
+    if (!invalid) onApply(view, sequence === undefined ? undefined : selected);
+  }
   const [views, setViews] = useState(readViews);
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -151,6 +162,40 @@ function ViewEditor({ current, overview, onApply }: Props) {
             </Select>
           </label>
         </div>
+        {sequence !== undefined && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-sm">
+              <label className="flex min-w-0 flex-1 items-center gap-3">
+                <span className="shrink-0">本场分片</span>
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className="min-w-0"
+                  aria-invalid={invalid}
+                  aria-describedby="task-sequence-hint"
+                  value={slice}
+                  onChange={(event) => setSlice(event.target.value)}
+                  placeholder="全部分片"
+                />
+              </label>
+              {slice !== "" && (
+                <Button variant="ghost" size="compact" onClick={() => setSlice("")}>
+                  清除分片
+                </Button>
+              )}
+            </div>
+            <p
+              id="task-sequence-hint"
+              role={invalid ? "alert" : undefined}
+              className={invalid ? "text-xs text-danger" : "text-xs text-secondary"}
+            >
+              {invalid
+                ? `请输入 0～${maxTaskSequence} 的整数，或清空查看本场全部分片。`
+                : "包含覆盖该分片的分段任务。分片序号不保存到个人视图。"}
+            </p>
+          </div>
+        )}
         <SegmentedControl
           label="列表布局"
           options={[
@@ -221,7 +266,7 @@ function ViewEditor({ current, overview, onApply }: Props) {
                       type="button"
                       title={blocked ? "总览仅支持进行中或不限状态的视图" : "应用此视图"}
                       aria-label={"应用视图 " + view.name}
-                      disabled={blocked}
+                      disabled={blocked || invalid}
                       className="min-h-11 min-w-0 flex-1 basis-52 rounded-control p-1.5 text-left wrap-anywhere hover:bg-surface-muted disabled:text-muted"
                       onClick={() => onApply(view)}
                     >
@@ -311,7 +356,7 @@ function ViewEditor({ current, overview, onApply }: Props) {
         <DialogClose asChild>
           <Button variant="ghost">关闭面板</Button>
         </DialogClose>
-        <Button variant="primary" onClick={() => onApply(draft)}>
+        <Button variant="primary" disabled={invalid} onClick={() => apply(draft)}>
           应用筛选
         </Button>
       </DialogFooter>
