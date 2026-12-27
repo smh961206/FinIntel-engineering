@@ -1,3 +1,4 @@
+import { isComposingKey } from "../../lib/isComposingKey";
 import { Search, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "./button";
@@ -52,7 +53,7 @@ export function SearchInput({
           else if (next !== value) onChange(next);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Escape" && value && preedit === null && !e.nativeEvent.isComposing) {
+          if (e.key === "Escape" && value && preedit === null && !isComposingKey(e.nativeEvent)) {
             e.preventDefault();
             e.stopPropagation();
             clear();

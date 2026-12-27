@@ -1,6 +1,7 @@
 import { Command, Sparkles, PanelsTopLeft } from "lucide-react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { isComposingKey } from "../lib/isComposingKey";
 import { useNavigate } from "react-router-dom";
 
 import { listCreators } from "../api/creators";
@@ -51,7 +52,7 @@ const settingsDestinations: Destination[] = [
 
 function moveResult(event: KeyboardEvent<HTMLElement>) {
   if (
-    event.nativeEvent.isComposing ||
+    isComposingKey(event.nativeEvent) ||
     event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
@@ -159,6 +160,8 @@ export function CommandPalette({
   onOpenChange: (open: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
+  const trigger = useRef<HTMLElement | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [background, setBackground] = useState(false);
   const [notice, setNotice] = useState("");
   function reset() {
@@ -176,8 +179,9 @@ export function CommandPalette({
   const serverQuery = useDebouncedValue(query.trim(), 180);
   const waitingForQuery = open && normalized.length > 0 && query.trim() !== serverQuery;
   const enabled = open && normalized.length > 0 && serverQuery.length > 0 && !waitingForQuery;
+  // 同一资源各关键词沿用列表的失权清理及删除失效通知，搜索结果仍独立分页。
   const creators = useInfiniteQuery({
-    queryKey: ["command-search", "creators", serverQuery],
+    queryKey: ["creators", "list", "command-search", { q: serverQuery }],
     initialPageParam: null as string | null,
     queryFn: ({ signal, pageParam }) => listCreators(pageParam, signal, serverQuery, 6),
     getNextPageParam: (page) => page.next_cursor,
@@ -186,7 +190,7 @@ export function CommandPalette({
     staleTime: 10_000,
   });
   const live = useInfiniteQuery({
-    queryKey: ["command-search", "live", serverQuery],
+    queryKey: ["live", "list", "command-search", { q: serverQuery }],
     initialPageParam: null as string | null,
     queryFn: ({ signal, pageParam }) => listLive(pageParam, signal, { q: serverQuery, limit: 6 }),
     getNextPageParam: (page) => page.next_cursor,
@@ -195,7 +199,7 @@ export function CommandPalette({
     staleTime: 10_000,
   });
   const tasks = useInfiniteQuery({
-    queryKey: ["command-search", "tasks", serverQuery],
+    queryKey: ["tasks", "list", "command-search", { q: serverQuery }],
     initialPageParam: null as string | null,
     queryFn: ({ signal, pageParam }) =>
       listTasks({ q: serverQuery, limit: 6, signal, ...(pageParam ? { cursor: pageParam } : {}) }),
@@ -272,6 +276,7 @@ export function CommandPalette({
       );
       return;
     }
+    trigger.current = null;
     void navigate(exactPath ? path : openedTabPath(path));
     onOpenChange(false);
     reset();
@@ -287,14 +292,27 @@ export function CommandPalette({
     >
       <DialogContent
         variant="search"
+        ref={panel}
+        onOpenAutoFocus={(event) => {
+          const previous = document.activeElement;
+          trigger.current = previous instanceof HTMLElement ? previous : null;
+          event.preventDefault();
+          panel.current?.querySelector<HTMLInputElement>("[data-search-field]")?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const previous = trigger.current;
+          if (!previous?.isConnected || previous.closest('[aria-hidden="true"], [inert]')) return;
+          if (document.activeElement === document.body) previous.focus({ preventScroll: true });
+        }}
         onKeyDown={moveResult}
         onEscapeKeyDown={(event) => {
-          if (event.isComposing || query) {
+          if (isComposingKey(event)) {
             event.preventDefault();
-            if (!event.isComposing) {
-              changeQuery("");
-              document.querySelector<HTMLInputElement>('[aria-label="全局搜索关键词"]')?.focus();
-            }
+          } else if (query) {
+            event.preventDefault();
+            changeQuery("");
+            panel.current?.querySelector<HTMLInputElement>("[data-search-field]")?.focus();
           }
         }}
       >
@@ -303,7 +321,6 @@ export function CommandPalette({
           <DialogDescription>搜索页面、博主、直播或任务。暂不支持搜索正文。</DialogDescription>
           <div className="mt-3 flex items-center gap-2">
             <SearchInput
-              autoFocus
               value={query}
               onChange={changeQuery}
               placeholder="搜索页面、博主、直播或任务…"
@@ -430,6 +447,7 @@ export function CommandPalette({
               <ReadFailure
                 name={name}
                 message={name + "暂不可用"}
+                stale={result.isRefetchError && !!result.data}
                 retrying={result.isFetching}
                 retry={() => void result.refetch()}
               />

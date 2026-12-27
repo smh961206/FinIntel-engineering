@@ -1,6 +1,7 @@
 import { comparisonLabel } from "./useComparison";
 import { Check, Columns2, ChevronDown, Pin, PinOff, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { isComposingKey } from "../lib/isComposingKey";
 import { useNavigate } from "react-router-dom";
 import { tabIdentity, type AppTab } from "../stores/layoutStore";
 import { navigationItemForPath } from "./navigation";
@@ -21,6 +22,7 @@ export function TabSwitcher({
   onClose: (path: string) => void;
 }) {
   const navigate = useNavigate();
+  const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLowerCase();
@@ -48,17 +50,21 @@ export function TabSwitcher({
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        ref={panel}
         align="end"
         className="w-96 p-0"
         aria-label="已打开的标签"
         onEscapeKeyDown={(event) => {
-          if (event.isComposing || filter) {
+          if (isComposingKey(event)) {
             event.preventDefault();
-            if (!event.isComposing) setFilter("");
+          } else if (filter) {
+            event.preventDefault();
+            setFilter("");
+            panel.current?.querySelector<HTMLInputElement>("[data-search-field]")?.focus();
           }
         }}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey)
+          if (isComposingKey(event.nativeEvent) || event.altKey || event.metaKey || event.ctrlKey)
             return;
           const input = event.currentTarget.querySelector<HTMLInputElement>("[data-search-field]");
           const buttons = Array.from(

@@ -1,3 +1,4 @@
+import { isComposingKey } from "./isComposingKey";
 import { useEffect, useRef } from "react";
 
 // 只触发原按钮，复用校验、确认与提交中的保护。
@@ -9,7 +10,7 @@ export function useSaveShortcut() {
       if (
         !button ||
         event.defaultPrevented ||
-        event.isComposing ||
+        isComposingKey(event) ||
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
         event.shiftKey ||

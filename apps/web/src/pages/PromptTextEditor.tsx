@@ -1,3 +1,4 @@
+import { isComposingKey } from "../lib/isComposingKey";
 import {
   FileText,
   ArrowDown,
@@ -144,7 +145,7 @@ export function PromptTextEditor({
     <div
       className="prompt-edit-area space-y-2"
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
+        if (isComposingKey(event.nativeEvent)) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && !event.altKey) {
           event.preventDefault();
           showSearch();
@@ -230,7 +231,7 @@ export function PromptTextEditor({
                 }}
                 onFocus={(e) => e.currentTarget.select()}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  if (e.key === "Enter" && !isComposingKey(e.nativeEvent)) {
                     e.preventDefault();
                     move(e.shiftKey ? -1 : 1);
                   }

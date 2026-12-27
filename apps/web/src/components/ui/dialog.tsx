@@ -1,3 +1,4 @@
+import { isComposingKey } from "../../lib/isComposingKey";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X, type LucideIcon } from "lucide-react";
 import type * as React from "react";
@@ -37,7 +38,7 @@ export function DialogContent({
         onEscapeKeyDown={(event) => {
           const target = event.target;
           if (
-            event.isComposing ||
+            isComposingKey(event) ||
             (target instanceof HTMLInputElement &&
               target.hasAttribute("data-search-field") &&
               target.value)

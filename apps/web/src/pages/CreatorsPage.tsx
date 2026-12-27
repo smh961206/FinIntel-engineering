@@ -1,3 +1,4 @@
+import { isComposingKey } from "../lib/isComposingKey";
 import { AfterLiveNotice, OperationHistory } from "./CreatorOperations";
 import { isProblemError } from "../api/client";
 import { DetailSkeleton } from "../components/Loading";
@@ -173,7 +174,7 @@ function Profile({ id }: { id: string }) {
             <DialogContent
               variant="form"
               onEscapeKeyDown={(event) => {
-                if (event.isComposing) event.preventDefault();
+                if (isComposingKey(event)) event.preventDefault();
               }}
             >
               <DialogHeader>

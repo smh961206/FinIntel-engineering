@@ -25,6 +25,8 @@ it("中文组合输入保留内容，Esc 先清空再关闭，点击清空恢复
   await user.click(field);
   fireEvent.keyDown(field, { key: "Escape", isComposing: true });
   expect(field).toHaveValue("沪深");
+  fireEvent.keyDown(field, { key: "Escape", keyCode: 229 });
+  expect(field).toHaveValue("沪深");
   await user.keyboard("{Escape}");
   expect(field).toHaveValue("");
   expect(field).toHaveFocus();

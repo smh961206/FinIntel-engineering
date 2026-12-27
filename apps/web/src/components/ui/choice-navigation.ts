@@ -1,3 +1,4 @@
+import { isComposingKey } from "../../lib/isComposingKey";
 import type { KeyboardEventHandler } from "react";
 
 // 内容切换与分段筛选共用横向键盘操作，沿用各自按钮的点击校验和选中语义。
@@ -13,7 +14,7 @@ export function choiceNavigation(
         event.ctrlKey ||
         event.metaKey ||
         event.shiftKey ||
-        event.nativeEvent.isComposing)
+        isComposingKey(event.nativeEvent))
     )
       return;
 

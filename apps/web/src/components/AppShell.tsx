@@ -1,3 +1,4 @@
+import { isComposingKey } from "../lib/isComposingKey";
 import { pendingDrafts } from "../stores/drafts";
 import { Skeleton } from "./ui/skeleton";
 import { PageLoading } from "./Loading";
@@ -1081,6 +1082,7 @@ function ShellContent() {
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || isComposingKey(event)) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === "k") {
         event.preventDefault();
         setCommandOpen((value) => !value);

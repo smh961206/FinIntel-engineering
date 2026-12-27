@@ -1,3 +1,4 @@
+import { isComposingKey } from "../../lib/isComposingKey";
 import {
   createContext,
   useContext,
@@ -59,9 +60,7 @@ export function ReadingSearch({
           onBlur={() => setComposing(false)}
           onChange={(event) => changeSearch(event.target.value)}
           onKeyDown={(event) => {
-            // 部分输入法先结束组词再发确认键，此时仅有 229 能区分普通回车。
-            // eslint-disable-next-line @typescript-eslint/no-deprecated
-            if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (composing || isComposingKey(event.nativeEvent)) return;
             if (event.key === "Escape" && search) {
               event.preventDefault();
               event.stopPropagation();

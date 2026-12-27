@@ -1,3 +1,4 @@
+import { isComposingKey } from "../lib/isComposingKey";
 import { businessTemplates } from "./promptCatalog";
 import { reviewAnchor } from "./promptReviewNavigation";
 import { chapterPhaseNames, profileLabels } from "./summaryProfiles";
@@ -583,7 +584,7 @@ function PromptEditor({
               event.key.toLowerCase() !== "s" ||
               event.altKey ||
               event.shiftKey ||
-              event.nativeEvent.isComposing
+              isComposingKey(event.nativeEvent)
             )
               return;
             event.preventDefault();
