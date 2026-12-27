@@ -394,7 +394,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
               {working?.dirty && <Badge className="text-warning">未保存修改</Badge>}
             </>
           }
-          description="修改调用策略后点击保存立即生效；新请求使用新设置，已有调用记录保留。"
+          description={working?.dirty ? undefined : "保存后立即用于新请求，已有调用记录保留。"}
           status={
             <div className="flex flex-wrap items-center gap-2">
               {working?.dirty ? (
