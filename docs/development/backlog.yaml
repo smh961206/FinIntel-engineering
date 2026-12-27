@@ -567,9 +567,9 @@ tasks:
   title: 直播业务巡检与站内异常通知
   bulk_read:
     title: 通知中心批量已读与全部已读
-    status: not_started
-    plan: docs/development/M1-09.md
-    acceptance: UI-029 补验多选、跨页范围、新到保护、未读数同步、幂等与失败恢复、已读不解除异常、窄屏和键盘自动化。
+    status: in_progress
+    plan: docs/development/M1-09-bulk-read.md
+    acceptance: UI-029 补验当前页多选、当前筛选跨页冻结、新到与新版本保护、未读数同步、同键查回执与幂等恢复、已读不解除异常、窄屏和键盘自动化。
   decision: ADR-300
   global_status: 全站共用底部系统状态和顶部通知铃铛。UI-029 验证未读与未解除独立、巡检未知、跨页同步、异常定位和窄屏可达。
   editorial_303: 正式直播时间轴和总结文案巡检，站内按场次定位并鉴权核对原文。沿用 ADR-299、303，不新增付费或重跑。
