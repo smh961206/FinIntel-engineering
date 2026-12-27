@@ -72,6 +72,7 @@ from .reading_layout import (
 )
 from .reading_query import audio_boundaries, line_query
 from .real_correction import corrections_pending, remaining_corrections
+from .resend import prior_usage_blocks
 
 KIND = "transcript.reading_layout"
 PROMPT = "PT-026"
@@ -592,41 +593,9 @@ class ReadingLayoutHandler:
             async with self.runtime.database.session() as db:
                 if pilot:
                     await _authorize(db, spec.content_id, pilot)
-                    resend_ledger = str(task.task.result_manifest.get("resend_ledger_id") or "")
-                    prior_rows = list(
-                        (
-                            await db.execute(
-                                select(
-                                    UsageReservation.state,
-                                    UsageLedger.id,
-                                    UsageLedger.quality,
-                                )
-                                .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                                .outerjoin(
-                                    UsageLedger,
-                                    UsageLedger.reservation_id == UsageReservation.id,
-                                )
-                                .where(
-                                    TaskAttempt.task_id == context.claim.task_id,
-                                    UsageReservation.state.in_(
-                                        ("reserved", "submitted", "unknown", "settled")
-                                    ),
-                                )
-                            )
-                        ).all()
-                    )
-                    blocking = [
-                        row
-                        for row in prior_rows
-                        if not (
-                            row[0] == "settled"
-                            and row[2] in ("reported", "reconciled")
-                            and resend_ledger
-                            and str(row[1]) == resend_ledger
-                        )
-                    ]
-                    if blocking:
+                    if await prior_usage_blocks(
+                        db, context.claim.task_id, task.task.result_manifest
+                    ):
                         raise WorkerExecutionError(
                             "READING_PRIOR_USAGE",
                             "已有分段费用需对账",
