@@ -19,7 +19,8 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { billingCall } from "./billingNavigation";
+import { Link, useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 
 import { PageHeader } from "../components/PageHeader";
 import { isProblemError } from "../api/client";
@@ -603,7 +604,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     queryKey: queryKeys.task(taskId),
     queryFn: ({ signal }) => getTask(taskId, signal),
   });
-  const [moreOpen, setMoreOpen] = useState(false);
+  const state: unknown = useLocation().state;
+  const [requestedCall, setRequestedCall] = useState(() => billingCall(state, taskId));
+  const [moreOpen, setMoreOpen] = useState(!!requestedCall);
   const reviewReturn = useReviewReturn(
     detailParams,
     taskQuery.data?.id === taskId ? taskQuery.data : undefined,
@@ -648,7 +651,13 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
       ? readSessionFilter(detailParams.get("live_session_id"))
       : null;
   return (
-    <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
+    <Dialog
+      open={moreOpen}
+      onOpenChange={(open) => {
+        if (!open) setRequestedCall(null);
+        setMoreOpen(open);
+      }}
+    >
       <div
         className="@container relative space-y-3 [&_h1]:@max-[20rem]:text-base"
         data-testid="task-detail-page"
@@ -765,7 +774,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         <RefreshWarning query={taskQuery} label="任务详情" />
         <div className="relative">
           <RefreshLine active={taskQuery.isRefetching} />
-          <TaskPanels task={task} />
+          <TaskPanels task={task} requestedCall={task.id === taskId ? requestedCall : null} />
         </div>
       </div>
     </Dialog>

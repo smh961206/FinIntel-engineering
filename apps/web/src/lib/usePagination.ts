@@ -53,6 +53,9 @@ export function useCursorPagination(key: string, scope: string, query: RemotePag
   const canNext = cached || (query.hasNextPage && (count == null || page + 1 < count));
   return {
     page,
+    goToLoadedPage: (index: number) => {
+      if (Number.isSafeInteger(index) && index >= 0 && index < available) go(index);
+    },
     controls: {
       page,
       count,

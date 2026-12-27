@@ -157,6 +157,28 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "currency": "CNY",
         "created_at": "2026-12-21T00:00:00Z",
     }
+    task_id = usage_row["task_id"]
+    task_path = f"/api/v1/tasks/{task_id}"
+    call = {
+        "id": usage_row["reservation_id"],
+        "run_id": "00000000-0000-4000-8000-000000000041",
+        "attempt_no": 2,
+        "service": "asr",
+        "provider": usage_row["provider"],
+        "model_id": usage_row["model_id"],
+        "model_version": None,
+        "tool": None,
+        "state": "settled",
+        "amount": usage_row["actual_amount"],
+        "estimated": False,
+        "currency": "CNY",
+        "audio_seconds": usage_row["audio_seconds"],
+        "input_tokens": None,
+        "output_tokens": None,
+        "pages": None,
+        "created_at": usage_row["created_at"],
+    }
+    empty_page = {"items": [], "next_cursor": None, "total_count": 0}
     runtime_version = {
         "key": "deepseek.asr",
         "revision": 1,
@@ -174,6 +196,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
     }
     responses = {
         **CONFIG_STATUS_API,
+        task_path: {
+            **fixtures["taskFixture"],
+            "kind": usage_row["task_kind"],
+            "state": "SUCCESS",
+            "attempt_no": 2,
+            "context": {"content_title": usage_row["content_title"]},
+        },
+        task_path + "/attempts": empty_page,
         "/api/v1/session": fixtures["sessionFixture"],
         "/api/v1/health": fixtures["healthFixture"],
         "/api/v1/snapshot": {**fixtures["snapshotFixture"], "budget": state["budget"]},
@@ -306,6 +336,20 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     "next_cursor": None,
                 }
             )
+        elif url.path == task_path + "/trace":
+            params = parse_qs(url.query)
+            if params.get("section") != ["calls"]:
+                route.fulfill(json=empty_page)
+            else:
+                more = "cursor" not in params
+                other = {**call, "id": call["run_id"], "attempt_no": 1}
+                route.fulfill(
+                    json={
+                        "items": [other if more else call],
+                        "total_count": 11,
+                        "next_cursor": "more" if more else None,
+                    }
+                )
         elif url.path in responses:
             route.fulfill(json=responses[url.path])
         elif url.path == "/api/v1/stream":
@@ -542,7 +586,6 @@ def verify(browser: Browser, width: int, height: int) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
         page.screenshot(path=Path(output) / f"billing-{width}.png", animations="disabled")
-    task_id = "00000000-0000-4000-8000-000000000101"
     usage_queries.clear()
     page.goto(f"https://settings.invalid/settings/billing?task={task_id}")
     remove = records.get_by_role("button", name="移除任务范围")
@@ -559,6 +602,20 @@ def verify(browser: Browser, width: int, height: int) -> None:
     remove.click()
     expect(remove).to_have_count(0)
     expect(page).to_have_url("https://settings.invalid/settings/billing")
+    records.get_by_role("link", name=re.compile("定位调用")).click()
+    drawer = page.get_by_role("dialog", name="更多详情")
+    target = drawer.get_by_text("账单对应调用 · 第 2 次尝试", exact=False)
+    expect(target).to_be_focused()
+    expect(target).to_be_in_viewport()
+    expect(drawer.get_by_role("button", name="关闭", exact=True)).to_be_in_viewport()
+    expect(drawer.get_by_text("第 2 / 2 页", exact=False)).to_be_visible()
+    assert drawer.evaluate("element => element.scrollWidth <= element.clientWidth")
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        page.screenshot(path=Path(output) / f"billing-call-{width}.png", animations="disabled")
+    drawer.get_by_role("link", name="查看该笔预留").click()
+    expect(page).to_have_url(f"https://settings.invalid/settings/billing?reservation={MODEL_ID}")
+    expect(records.get_by_role("button", name="移除预留范围")).to_be_visible()
+    expect(records.get_by_role("link", name="盘后复盘")).to_be_visible()
     assert not errors, errors
     print(f"{width}×{height} 分区导航、用量与费用、策略保存发布、版本历史及布局通过")
     context.close()

@@ -10,6 +10,7 @@ import {
   DialogTrigger,
 } from "../components/ui/dialog";
 import { needsReconciliation, safeErrorCode, taskGuidance, visibleSession } from "./taskGuidance";
+import { focusTaskDetail } from "./useCallLookup";
 import { TaskTraceContent } from "./TaskTrace";
 import { TaskReviewResult } from "./TaskReviewResult";
 import { taskBill, taskUsage } from "./taskBill";
@@ -764,7 +765,7 @@ export function TaskMoreDetailsButton() {
   );
 }
 
-export function TaskPanels({ task }: { task: Task }) {
+export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?: string | null }) {
   const prefix = useId();
   const [wide, setWide] = useState(false);
   const WidthIcon = wide ? Minimize2 : Maximize2;
@@ -811,11 +812,7 @@ export function TaskPanels({ task }: { task: Task }) {
                   className="px-2 text-accent pointer-coarse:h-11"
                   aria-label={"定位到" + title}
                   aria-controls={target}
-                  onClick={() => {
-                    const section = document.getElementById(target);
-                    section?.focus({ preventScroll: true });
-                    section?.scrollIntoView({ block: "start" });
-                  }}
+                  onClick={() => focusTaskDetail(document.getElementById(target))}
                 >
                   {title}
                 </Button>
@@ -841,6 +838,7 @@ export function TaskPanels({ task }: { task: Task }) {
               <TaskTraceContent
                 id={task.id}
                 section="calls"
+                requestedCall={requestedCall}
                 bill={taskBill(task)}
                 usage={taskUsage(task)}
                 task={task}

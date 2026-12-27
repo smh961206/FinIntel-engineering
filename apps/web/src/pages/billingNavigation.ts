@@ -25,6 +25,18 @@ export function reservationTask(origin: unknown, reservation: string) {
     : null;
 }
 
+// 定位目标只接受账单行带入的两个编号，最终以当前任务可见的调用明细为准。
+export function billingCall(origin: unknown, taskId: string) {
+  return origin &&
+    typeof origin === "object" &&
+    Object.keys(origin).length === 2 &&
+    "billingReservationId" in origin &&
+    isBillingId(origin.billingReservationId) &&
+    reservationTask(origin, origin.billingReservationId) === taskId
+    ? origin.billingReservationId
+    : null;
+}
+
 // 仅复用同一任务标签的明确来源，重建白名单参数。返回后由任务详情核对场次或评测权限。
 export function useTaskHref(taskId: string | null | undefined, requireOpen: boolean) {
   const path = isBillingId(taskId) ? "/tasks/" + taskId : null;

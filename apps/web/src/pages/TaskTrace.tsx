@@ -15,6 +15,7 @@ import { RowSkeletons } from "../components/Loading";
 import { useCursorPagination } from "../lib/usePagination";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { summaryProfiles } from "./summaryProfiles";
+import { useCallLookup, useVisibleRecords } from "./useCallLookup";
 import { reservationOrigin } from "./billingNavigation";
 import { billAmount } from "./taskBill";
 import { formatUsage } from "../lib/usage";
@@ -462,10 +463,12 @@ function CallSummary({
 }
 
 function CallGroup({
+  lookup,
   label,
   items,
   dense,
 }: {
+  lookup: Pick<ReturnType<typeof useCallLookup>, "highlight" | "target">;
   label: string;
   items: ApiSchemas["TaskCall"][];
   dense: boolean;
@@ -473,7 +476,9 @@ function CallGroup({
   const attention = items.filter((call) => call.state !== "settled");
   const settled = items.filter((call) => call.state === "settled");
   const collapsible = dense && settled.length > 0;
-  const [open, setOpen] = useState(!collapsible);
+  const [open, setOpen] = useState(
+    !collapsible || items.some((item) => item.id === lookup.highlight),
+  );
   const visible = collapsible && !open ? attention : items;
   const labelText = (
     <span className="min-w-0 flex-1">
@@ -525,6 +530,15 @@ function CallGroup({
         <ul className="space-y-2 px-1 pb-1 pt-2">
           {visible.map((call) => (
             <li key={call.id} className="min-w-0">
+              {call.id === lookup.highlight && (
+                <p
+                  ref={lookup.target}
+                  tabIndex={-1}
+                  className="mb-1 scroll-mt-3 rounded-control bg-accent-soft px-3 py-1 font-medium text-accent focus-visible:outline-accent"
+                >
+                  账单对应调用 · 第 {call.attempt_no} 次尝试 · 预留 #{call.id.slice(0, 8)}
+                </p>
+              )}
               <CallRow call={call} />
             </li>
           ))}
@@ -535,10 +549,12 @@ function CallGroup({
 }
 
 function AttemptCalls({
+  lookup,
   calls,
   total,
   paged,
 }: {
+  lookup: Pick<ReturnType<typeof useCallLookup>, "highlight" | "target">;
   calls: ApiSchemas["TaskCall"][];
   total: number;
   paged: boolean;
@@ -585,6 +601,7 @@ function AttemptCalls({
                 : "其他服务调用";
           return (
             <CallGroup
+              lookup={lookup}
               key={key}
               label={label}
               items={items}
@@ -756,7 +773,7 @@ type TraceProps = {
   taskKind?: string | undefined;
 } & (
   | { section: "timeline"; phase: string }
-  | { section: "calls"; task: ApiSchemas["Task"] }
+  | { section: "calls"; task: ApiSchemas["Task"]; requestedCall?: string | null | undefined }
   | { section: Exclude<TraceSection, "timeline" | "calls"> }
 );
 
@@ -795,7 +812,9 @@ function TaskTraceQuery(props: TraceProps) {
   const { id, section } = props;
   const { title } = sections[section];
   const empty = props.section === "calls" ? emptyCalls(props.task) : sections[section].empty;
+  const requestedCall = props.section === "calls" ? props.requestedCall : null;
   const query = useInfiniteQuery({
+    ...(requestedCall && { refetchOnMount: "always" as const }),
     // 单纯进度事件不会改变阶段，避免随每次进度刷新扫描事件表。
     queryKey:
       props.section === "timeline"
@@ -807,11 +826,27 @@ function TaskTraceQuery(props: TraceProps) {
     getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
   const pagination = useCursorPagination("task.trace." + section, id, query, tracePageSize);
-  const current = query.data?.pages[pagination.page];
-  if (query.isPending) return <RowSkeletons rows={2} label={"读取" + title} />;
+  const { status, message, highlight, target } = useCallLookup(
+    requestedCall,
+    query,
+    pagination.page,
+    pagination.goToLoadedPage,
+  );
+  const current = useVisibleRecords(query)?.pages[pagination.page];
   return (
     <>
-      {query.isError && !query.isFetchNextPageError && (
+      {message && (
+        <p
+          ref={status}
+          role="status"
+          tabIndex={-1}
+          className="mb-2 scroll-mt-3 text-xs text-secondary"
+        >
+          {message}
+        </p>
+      )}
+      {query.isPending && <RowSkeletons rows={2} label={"读取" + title} />}
+      {query.isError && (!current || !query.isFetchNextPageError) && (
         <div className="pb-2">
           <ReadFailure
             name={title}
@@ -848,7 +883,8 @@ function TaskTraceQuery(props: TraceProps) {
                       </p>
                     )}
                     <AttemptCalls
-                      key={pagination.page}
+                      lookup={{ highlight, target }}
+                      key={String(pagination.page) + (highlight ?? "")}
                       calls={current.items.filter((item) => "run_id" in item)}
                       total={current.total_count}
                       paged={current.total_count > tracePageSize}
@@ -873,7 +909,7 @@ function TaskTraceQuery(props: TraceProps) {
           )}
         </div>
       )}
-      {section !== "timeline" && <Pagination flush {...pagination.controls} />}
+      {current && section !== "timeline" && <Pagination flush {...pagination.controls} />}
     </>
   );
 }

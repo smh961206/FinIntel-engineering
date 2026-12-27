@@ -10,7 +10,7 @@ import { Pagination } from "../../components/Pagination";
 import { useCursorPagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, RefreshCw, Wallet, X } from "lucide-react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   externalServicesQueryKey,
   loadExternalServices,
@@ -29,7 +29,8 @@ import { formatBeijingTime, formatMoney } from "../../lib/utils";
 import { useTabState } from "../../stores/tabState";
 import { billableTaskKindGroups, taskKinds } from "../taskPresentation";
 import { TaskReference, TaskReturn } from "../TaskReference";
-import { isBillingId, reservationTask } from "../billingNavigation";
+import { useVisibleRecords } from "../useCallLookup";
+import { isBillingId, reservationTask, reservationOrigin, useTaskHref } from "../billingNavigation";
 import { billAmount } from "../taskBill";
 
 const root = externalServicesQueryKey;
@@ -66,6 +67,24 @@ function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
       <PanelTitle icon={Wallet} title="用量与费用" />
       <UsageTotals budget={budget} />
     </section>
+  );
+}
+
+function Reservation({ item }: { item: ServiceUsage }) {
+  const href = useTaskHref(item.task_id, false);
+  const origin = reservationOrigin(item.task_id ?? undefined, item.reservation_id);
+  const label = "预留 #" + item.reservation_id.slice(0, 8);
+  if (!href || !origin || !["settled", "submitted", "unknown"].includes(item.state))
+    return <span title={item.reservation_id}>{label}</span>;
+  return (
+    <Link
+      to={href}
+      state={origin}
+      title={item.reservation_id}
+      className="inline-flex min-h-8 flex-wrap items-center gap-x-1 rounded-control text-accent hover:underline focus-visible:outline-accent pointer-coarse:min-h-11"
+    >
+      <span>{label}</span>定位调用
+    </Link>
   );
 }
 
@@ -150,7 +169,8 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     usage,
     size,
   );
-  const rows = usage.data?.pages[pagination.page]?.items ?? [];
+  const records = useVisibleRecords(usage);
+  const rows = records?.pages[pagination.page]?.items ?? [];
   if (!validSource)
     return (
       <section aria-label="调用记录" className="surface-panel">
@@ -174,9 +194,9 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         icon={Activity}
         title="调用记录"
         summary={
-          usage.data ? (
+          records ? (
             <span className="text-xs tabular-nums text-secondary">
-              共 {usage.data.pages[0]?.total_count ?? 0} 笔
+              共 {records.pages[0]?.total_count ?? 0} 笔
             </span>
           ) : null
         }
@@ -287,11 +307,11 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         按北京时间的调用时间倒序显示。Token
         为输入与输出之和，音频按时长统计。预留上限和按供应商用量计价的金额均不代表实际扣款。
       </p>
-      {usage.isError && !usage.isFetchNextPageError && (
+      {usage.isError && (!records || !usage.isFetchNextPageError) && (
         <div className="px-4 py-3">
           <ReadFailure
             name="调用记录"
-            stale={!!usage.data}
+            stale={!!records}
             retrying={usage.isFetching}
             retry={() => void usage.refetch()}
           />
@@ -302,7 +322,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
           <InlineLoading label="读取调用记录" />
         </div>
       ) : (
-        usage.data && (
+        records && (
           <div className="[overflow-wrap:anywhere]">
             {rows.length ? (
               <table aria-label="调用记录" className="data-table w-full text-left @max-2xl:block">
@@ -324,8 +344,8 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                     >
                       <td className="px-4 py-3 text-muted @max-2xl:col-span-2 @max-2xl:px-0 @max-2xl:pb-1">
                         {formatBeijingTime(item.created_at)}
-                        <p className="mt-0.5 text-xs" title={item.reservation_id}>
-                          预留 #{item.reservation_id.slice(0, 8)}
+                        <p className="mt-0.5 text-xs">
+                          <Reservation item={item} />
                         </p>
                       </td>
                       <td className="px-3 py-3 @max-2xl:col-span-2 @max-2xl:px-0">
@@ -394,7 +414,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
           </div>
         )
       )}
-      {!searching && usage.data && (pagination.controls.count ?? 0) > 1 && (
+      {!searching && records && (pagination.controls.count ?? 0) > 1 && (
         <div className="border-t border-border px-4 py-3">
           <Pagination {...pagination.controls} />
         </div>
@@ -409,13 +429,14 @@ export function BillingPage() {
     queryFn: ({ signal }) => loadExternalServices(signal),
     refetchInterval: 10000,
   });
+  const data = useVisibleRecords(query);
   if (query.isPending) return <PanelLoading label="读取用量与费用" />;
-  if (!query.data)
+  if (!data)
     return (
       <section className="surface-panel p-4">
         <ReadFailure
           name="用量与费用"
-          message={query.error.message}
+          message={query.error?.message}
           retry={() => {
             void query.refetch();
           }}
@@ -425,8 +446,8 @@ export function BillingPage() {
     );
   return (
     <div className="@container space-y-4">
-      <UsageSummary budget={query.data.budget} />
-      <UsageRecords data={query.data} />
+      <UsageSummary budget={data.budget} />
+      <UsageRecords data={data} />
     </div>
   );
 }

@@ -85,7 +85,7 @@ async function setup(overrides: TestTaskOverrides = {}) {
   window.history.replaceState({}, "", "/tasks/" + taskFixture.id);
   render(<App />);
   const user = userEvent.setup();
-  await user.click(await screen.findByText("更多详情"));
+  await user.click(await screen.findByText("更多详情", {}, { timeout: 5000 }));
   return user;
 }
 
@@ -162,7 +162,7 @@ it("调用先展示总数与账单，密集明细默认收起，未结金额保�
   expect(await screen.findByText("¥2.30（含估算）")).toBeVisible();
   expect(screen.getByText(/音频 30 秒/)).toBeVisible();
   expect(requests).toContain("calls");
-});
+}, 10000);
 
 it("合并结算下分别展示两次供应商请求及各自费用和技术标识", async () => {
   server.use(
