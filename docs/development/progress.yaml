@@ -1161,6 +1161,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - docs/development/M1-02/douyin-live-20261227-1108.md
       - docs/development/M1-02/acceptance-20261227.md
       - scripts/check_live_samples.py
       - backend/tests/test_media_cooldown.py
@@ -1214,6 +1215,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md]
     remaining: 已有实播转写、校对与空识别恢复记录；补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-02/douyin-live-20261227-1108.md
       - docs/adr/ADR-304.md
       - docs/adr/ADR-298.md
       - backend/src/finintel/recording/retirement.py
@@ -1256,6 +1258,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md]
     remaining: 时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
     evidence:
+      - docs/development/M1-02/douyin-live-20261227-1108.md
       - docs/development/M1-02/live-recovery-311.md
       - docs/adr/ADR-304.md
       - docs/adr/ADR-308.md
@@ -1305,7 +1308,7 @@ tasks:
     history: docs/history/progress/M1-07.yaml
     remaining: 已有单场总结及恢复记录；补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
     requirement_documents: [docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
-    evidence: [docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
+    evidence: [docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     status: in_progress
     history: docs/history/progress/M1-08.yaml
