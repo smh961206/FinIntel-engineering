@@ -72,6 +72,12 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 回归 [ADR-311](../adr/ADR-311.md) 时，录制保护通过后运行 `bash scripts/test_m1_pipeline.sh --live-recovery`。临时 PG 覆盖录像续租和超时回滚、双轨同序号登记、过期分段的两种发送时点以及总结的冻结来源。共用临时库的用例应结束自己模拟的过期运行，避免影响后续对账。另跑 `pnpm --dir apps/web test TasksPage RecordingNotice taskGuidance`。六种宽度的状态切换已纳入 `apps/web/scripts/test_tasks_browser.py`，按本机浏览器规则执行。完整命令见[本次记录](M1-02/live-recovery-311.md)。
 
+## Worker 发布和自动续接
+
+依据 [ADR-315](../adr/ADR-315.md) 和 [M1-14 分项报告](M1-14.md)，先在当前主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`。本批重测只由集成负责人串行执行。录制保护未通过或资源余量不明时只做轻量离线检查。
+
+隔离回归拟使用 `bash scripts/test_m1_pipeline.sh --worker-resume`，入口交付前勿执行。只允许临时 PG17、本机随机回环端口、合成输入和 Fake 供应商。SIGKILL 仅针对用例启动的子进程。核对实际收集、通过、失败及跳过的用例，分别记录断点、失联、派发、费用、追赶与切换证据。尚未纳入的用例和真实环境不能随本次命令通过。
+
 ## 直播校对和语义分段
 
 按 [ADR-304](../adr/ADR-304.md) 核对 M1-03、M1-04、M1-08 和 M3-01。未来 M2-03 复用这些约束。只在现行任务字段登记保留、暂缓和取消的状态，历史验收记录不作新待办。

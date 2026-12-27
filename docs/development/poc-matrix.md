@@ -51,11 +51,11 @@
 | AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
 | AI-14 | A/B真实评测 | M3-01 | IN_PROGRESS，[M3-01](../history/progress/M3-01.yaml) 已有部分授权对照记录，完整评测待验。单次直接发布不计为 A/B 证据 |
 | FLOW-01 | PG/队列迁移 | POC-02, M0-02 | PASS（POC-02 验证空库 PG17、pgvector、pg_trgm 与 Procrastinate schema；M0-02 验证正式 Alembic 和失败恢复流程） |
-| FLOW-02 | Outbox故障窗口 | M0-F06（离线专项）, POC-02, M0-04 | PASS（T1 前/后、defer 后标记前、job 丢失四窗口） |
-| FLOW-03 | Lease/Fence | M0-F06（离线专项）, POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
+| FLOW-02 | Outbox故障窗口 | M0-F06（离线专项）, POC-02, M0-04, M1-14 | M0 基线 PASS（T1 前/后、defer 后标记前、job 丢失四窗口）。[M1-14](M1-14.md) 另验运行中补派 |
+| FLOW-03 | Lease/Fence | M0-F06（离线专项）, POC-02, M0-04, M1-14 | M0 基线 PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝）。M1-14 另验切换及连续中断 |
 | FLOW-04 | 实时隔离 | POC-04, M1-03 | POC PASS（ADR-048）批准的五路本地实时回放 + 真实 ASR 10/10，P95 33.231 秒，缺片 0。故障为离线注入，平台直播未测 |
 | FLOW-05 | DAG动态依赖 | M1-04 | NOT_RUN |
-| FLOW-06 | 预算/unknown | M0-F01, M0-F06（离线专项）, M0-06 | PASS（真实 PG17、Worker SIGKILL/Fence、旧结果拒绝；unknown 不释放且禁止盲重试，人工对账后结算） |
+| FLOW-06 | 预算/unknown | M0-F01, M0-F06（离线专项）, M0-06, M1-14 | M0 基线 PASS（真实 PG17、Worker SIGKILL/Fence、旧结果拒绝，unknown 不释放且禁止盲重试，人工对账后结算）。M1-14 另验跨阶段复用 |
 | FLOW-07 | 暂停取消重跑 | M0-F06（离线专项）, M4-02 | NOT_RUN（正式；M0-F06 取消、重跑限制及未知费用离线回归已通过） |
 | FLOW-08 | 定时补跑 | M4-03 | NOT_RUN |
 | FLOW-09 | OpenAPI/类型 | M0-05 | PASS（OpenAPI 3.1.1 官方验证、生成类型、真实子集契约测试） |
@@ -64,7 +64,7 @@
 | FLOW-12 | SSE回放/epoch | M0-04 | PASS（Last-Event-ID、心跳、断线、慢客户端、prune、epoch、cursor ahead、unknown schema 与 Snapshot 水位） |
 | FLOW-13 | 媒体Range/HLS | M1-02 | [回放定位](M1-02/acceptance.md)和 [HLS 恢复](../adr/ADR-306.md)已有分项记录，当前版本实播与完整跨片回查待验 |
 | FLOW-14 | API安全 | M5-02 | NOT_RUN |
-| FLOW-15 | 并发限流公平 | M5-03 | NOT_RUN |
+| FLOW-15 | 并发限流公平 | M5-03, M1-14 | 整体验收 NOT_RUN，M1-14 另验持续接单时积压有界追赶 |
 | FLOW-16 | 72h及恢复 | M5-03 | NOT_RUN |
 | FLOW-17 | 直播房间绑定与取流 | M1-02, M5-04 | [双平台实播](M1-02/completion-audit.md)有分项记录，按[当前监控](contract-status.md)补验身份、绑定、快速发现、回退和拒绝条件 |
 | SEC-01 | loopback/Host/CORS | M0-F02, M0-F07（补充专项）, M0-03, M5-02 | PASS_SCOPE（M0-03 loopback、Host、Origin、代理头与网络隔离；生产远程边界仍由 M5-02） |

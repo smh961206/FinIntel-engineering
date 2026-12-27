@@ -1080,6 +1080,15 @@ tasks:
   acceptance: [UI-044]
   approval: offline
   status: not_started
+- id: M1-14
+  title: Worker 安全发布与自动续接
+  priority: P0
+  depends_on: [M0-03, M0-04, M0-06]
+  scope: ADR-315。按实例排空与切换，从持久化断点接续，核对未建任务、丢失派发、租约、费用和新旧任务进度。保护录制器，保留各业务原验收。
+  deliverable: 单实例发布检查、续接与积压观测、PG17 隔离故障验证、旧版首次接入约束及逐阶段费用证据
+  acceptance: [AT-004, AT-012, NFR-06, FLOW-02, FLOW-03, FLOW-06, FLOW-15]
+  approval: offline
+  status: in_progress
 - id: M2-07
   title: 统一导入、内容与多来源回看
   batch: R5

@@ -1525,6 +1525,15 @@ tasks:
     status: not_started
     evidence: []
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
+  M1-14:
+    status: in_progress
+    requirement_documents:
+    - docs/adr/ADR-315.md
+    - docs/architecture/deployment.md
+    - docs/architecture/runtime-validation.md
+    evidence:
+    - docs/development/M1-14.md
+    remaining: 待分项集成与隔离 PG17 验证，含未建任务、派发丢失、重复中断、费用、排空、首次切换和新旧任务公平性。未部署，真实续接、费用与录制不受影响待另行核验。
   M2-07:
     status: not_started
     evidence: []
