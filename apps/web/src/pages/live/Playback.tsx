@@ -635,7 +635,20 @@ export function Playback({
       jump(cursor, wantsPlay, false, true);
       return;
     }
-    reportError("视频加载失败，请检查登录状态或文件是否可用。");
+    // 原生错误不提供 HTTP 状态。仅在取得明确的鉴权响应时提示重新登录。
+    switch (video.error?.code) {
+      case 2:
+        reportError("视频加载失败，请检查网络连接后重试。");
+        break;
+      case 3:
+        reportError("视频解码失败，请检查录像文件或更换浏览器。");
+        break;
+      case 4:
+        reportError("视频加载失败，录像暂不可用或浏览器不支持该格式。");
+        break;
+      default:
+        reportError("视频加载失败，请重试。");
+    }
   }
   function mediaReady(video: HTMLVideoElement) {
     if (video.seeking) return;

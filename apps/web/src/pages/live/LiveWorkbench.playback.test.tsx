@@ -1189,3 +1189,29 @@ it("历史录像尾部即使加速也不触发直播追上逻辑", () => {
   expect(video.playbackRate).toBe(3);
   expect(speed).toHaveValue("3");
 });
+
+it.each([
+  [2, "网络"],
+  [3, "解码"],
+  [4, "格式"],
+] as const)("录像原生错误 %i 无 HTTP 凭据时不推断登录失效", (code, reason) => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 30000 }],
+  };
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={playback} />);
+  const fail = () => {
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(video, "error", { value: { code }, configurable: true });
+    fireEvent.error(video);
+  };
+  fail();
+  if (code !== 3) {
+    expect(screen.queryByRole("alert")).toBeNull();
+    fail();
+  }
+  const message = screen.getByRole("alert");
+  expect(message).toHaveTextContent(reason);
+  expect(message).not.toHaveTextContent(/登录|权限|总结/);
+  expect(within(message).getByRole("button", { name: "重试录像播放" })).toBeVisible();
+});
