@@ -22,6 +22,8 @@ LOGIN = API + "session/login"
 SIZES = ((1440, 900), (390, 844))
 READS = re.compile(
     r"/api/v1/(session|health|snapshot|creators(?:/[a-f0-9-]{36}(?:/accounts)?)?|credentials|"
+    # 仅状态 DTO，服务端不解密供应商密钥。禁止运行配置、历史、发布等入口。
+    r"external-services(?:/deepseek-credential|/financial-credentials)?|"
     r"live-monitors|notifications(?:/health)?|"
     r"tasks(?:/[a-f0-9-]{36}(?:/attempts|/trace)?)?|live-sessions(?:/[a-f0-9-]{36}(?:/playback)?)?|"
     r"contents/[a-f0-9-]{36}/(?:transcript|timeline|live-summary))"
@@ -41,6 +43,8 @@ class Guard:
         self.target = ""
         self.today_ids: set[str] = set()
         self.denied: Counter[str] = Counter()
+        self.report_stage = False
+        self.target_verified = False
         self.loaded: Counter[str] = Counter()
 
     def route(self, route: Route) -> None:
@@ -57,12 +61,29 @@ class Guard:
             self.errors["writes_blocked"] += 1
             route.abort()
             return
-        elif path.startswith(API) and not READS.fullmatch(path):
+        elif (
+            path.startswith(API)
+            and not READS.fullmatch(path)
+            and not (
+                self.target_verified
+                and not url.query
+                and re.fullmatch(
+                    API
+                    + "live-sessions/"
+                    + self.target
+                    + r"/archive-hls/[a-f0-9-]{36}/index[.]m3u8",
+                    path,
+                )
+            )
+        ):
             # 头像可能经采集器外呼。媒体、长连接及未识别路由也不放行。
             if path.endswith("/avatar"):
                 kind = "avatar"
             elif path == API + "stream":
                 kind = "stream"
+            elif "/archive-hls/" in path or "/playback/" in path:
+                # TS 和派生片段服务端会写 MediaHold 并生成临时文件。
+                kind = "archive_part" if "/archive-hls/" in path else "derived_clip"
             elif request.resource_type in {"media", "image"} or "/media/" in path:
                 kind = "media"
             else:
@@ -80,6 +101,28 @@ class Guard:
                         "reports",
                         "settings",
                         "external-services",
+                        "glossary",
+                        "documents",
+                        "auth-sessions",
+                        "user",
+                        "events",
+                        "prompts",
+                        "system",
+                        "search",
+                        "ai",
+                        "agents",
+                        "budgets",
+                        "providers",
+                        "preferences",
+                        "transcripts",
+                        "workflows",
+                        "runtime",
+                        "audit",
+                        "platform-accounts",
+                        "overview",
+                        "monitoring",
+                        "platforms",
+                        "usage",
                     }
                     else "other"
                 )
@@ -120,14 +163,50 @@ class Guard:
                         row["platform"] == "bilibili"
                         and row["session_state"] == "CLOSED"
                         and "申明辉" in (row["creator_name"], row.get("platform_nickname"))
+                        and row["id"] in self.today_ids
                         and row.get("ended_at")
+                        and datetime.fromisoformat(row["ended_at"]).astimezone(zone).date()
+                        == datetime.now(zone).date()
                     ):
                         self.target = self.target or str(UUID(row["id"]))
+            elif self.target and path == API + "live-sessions/" + self.target:
+                detail = response.json()
+                self.target_verified = (
+                    detail["id"] == self.target
+                    and detail["platform"] == "bilibili"
+                    and detail["session_state"] == "CLOSED"
+                    and self.target in self.today_ids
+                )
+                self.report_stage = any(
+                    item.get("kind") in {"live.partial_report", "live.partial_report.index"}
+                    for item in detail.get("stage_health", [])
+                )
+                mark("today_closed_verified", self.target_verified)
+                mark("report_stage_registered", self.report_stage)
             if response.status == 200:
                 self.loaded[path] += 1
             route.fulfill(response=response)
-        except Exception:
+        except Exception as exc:
             self.errors["request_errors"] += 1
+            kind = (
+                "timeout"
+                if isinstance(exc, BrowserTimeout)
+                else "shape"
+                if isinstance(exc, (ValueError, KeyError, TypeError))
+                else "transport"
+            )
+            source = (
+                "assets"
+                if path.startswith("/assets/")
+                else "contents"
+                if path.startswith(API + "contents/")
+                else "live"
+                if path.startswith(API + "live-sessions")
+                else "services"
+                if path.startswith(API + "external-services")
+                else "other"
+            )
+            self.errors["failed_" + source + "_" + kind] += 1
             route.abort()
 
 
@@ -137,6 +216,23 @@ def measure(page: Page, name: str) -> bool:
     mark(name + "_overflow", overflow)
     alerts = page.locator("[role=alert]:visible").count()
     mark(name + "_alerts", alerts)
+    if alerts:
+        nodes = page.locator("[role=alert]:visible")
+        for category, pattern in (
+            ("media", "媒体|视频|回放|播放|录像|播放器|分片加载"),
+            ("transcript", "逐字稿|校对|转写"),
+            ("summary", "总结|报告|摘要"),
+            ("timeline", "时间轴"),
+            ("connection", "断开|连接|网络|实时更新"),
+            ("access", "认证|授权|登录|权限"),
+            ("read", "读取|加载|获取失败"),
+        ):
+            count = nodes.filter(has_text=re.compile(pattern)).count()
+            if count:
+                mark(name + "_alert_" + category, count)
+        mark(
+            name + "_dialog_alerts_only", page.locator("[role=dialog] [role=alert]:visible").count()
+        )
     return overflow == 0 and not alerts
 
 
@@ -187,6 +283,8 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     daily = f"/live?from=overview&start={today}&end={today}"
     guard.today_ids.clear()
     guard.target = ""
+    guard.target_verified = False
+    guard.report_stage = False
     ok = step(
         "creators", lambda: visit(page, guard, "creators", "/creators", "博主列表", "creators")
     )
@@ -214,7 +312,7 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
         page.locator(
             'button[aria-label="录制诊断"], button[aria-label="AI 处理进度"]'
         ).first.wait_for()
-        return measure(page, "detail")
+        return measure(page, "detail") and guard.target_verified
 
     def panel(title: str, fields: dict[str, str]) -> bool:
         if not guard.target or urlsplit(page.url).path != "/live/" + guard.target:
@@ -358,6 +456,9 @@ def main() -> int:
             ctx.close()
         finally:
             browser.close()
+            for kind, count in sorted(guard.errors.items()):
+                if kind.startswith("failed_"):
+                    mark(kind, count)
             for kind, count in sorted(guard.denied.items()):
                 mark("blocked_" + kind, count)
             for key in (
