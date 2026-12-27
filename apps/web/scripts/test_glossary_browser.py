@@ -171,7 +171,9 @@ def check_term_position(page, width: int, height: int) -> None:
     page.keyboard.press("Escape")
     expect(edit).to_be_focused()
     page.get_by_role("button", name="删除 分页词条51", exact=True).click()
-    page.get_by_role("dialog", name="删除词条").get_by_role("button", name="删除", exact=True).click()
+    page.get_by_role("dialog", name="删除词条").get_by_role(
+        "button", name="删除", exact=True
+    ).click()
     previous = page.get_by_role("button", name="编辑 分页词条50", exact=True)
     expect(previous).to_be_focused()
     expect(previous).to_be_in_viewport()
@@ -266,7 +268,11 @@ def verify(browser, width: int, height: int) -> None:
                     "terms": [
                         {"term": "博主词条", "cues": [], "approved_aliases": []},
                         *(
-                            {"term": f"分页词条{index}", "cues": [], "approved_aliases": []}
+                            {
+                                "term": f"分页词条{index}",
+                                "cues": [],
+                                "approved_aliases": [],
+                            }
                             for index in range(1, 52)
                         ),
                     ],

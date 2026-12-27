@@ -248,7 +248,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     if width >= 1200:
         paths = [
             "/",
-            "/live?view=history",
+            "/live?monitor=all",
             "/intelligence",
             "/contents",
             "/research",
@@ -258,15 +258,17 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             "/prompts",
             "/settings",
             "/contents/duplicates",
-            "/contents/example",
-            "/events/example",
+            "/contents/00000000-0000-4000-8000-000000000901",
+            "/events/00000000-0000-4000-8000-000000000902",
             "/tasks",
             "/creators",
         ]
         page.evaluate(
             """paths => {
             const saved=JSON.parse(localStorage.getItem('finintel-layout-v1'));
-            saved.state.tabs=paths.map(path=>({path,title:path}));
+            // 混入未登记参数与非 UUID 旧路径。恢复时仍应留下全部 15 个可用标签。
+            const old=["/live?view=history", "/contents/example", "/events/example"];
+            saved.state.tabs=[...old, ...paths].map(path=>({path,title:path}));
             localStorage.setItem('finintel-layout-v1',JSON.stringify(saved));
         }""",
             paths,
@@ -298,7 +300,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
                 )
                 == paths
             )
-            assert page.url.endswith("/live?view=history")
+            assert page.url.endswith("/live?monitor=all")
         page.get_by_role("navigation", name="主导航").get_by_role(
             "button", name="系统设置", exact=True
         ).click()

@@ -362,11 +362,20 @@ def verify(context, width, height, *, native_zoom=False):
         expect(split).to_have_attribute("aria-valuenow", "50")
         box = split.bounding_box()
         assert box is not None
-        page.mouse.move(box["x"] + 8, box["y"] + 64)
+        split.hover(position={"x": box["width"] / 2, "y": 64})
         page.mouse.down()
-        page.mouse.move(box["x"] + 58, box["y"] + 64, steps=6)
+        page.mouse.move(box["x"] + box["width"] / 2 + 50, box["y"] + 64, steps=6)
         page.mouse.up()
-        assert int(split.get_attribute("aria-valuenow")) > 50
+        # 连续指针事件可以推迟到下一帧。语义和实际分隔线位置都须向右变化。
+        page.wait_for_function(
+            """x => {
+                const bar = document.querySelector('[role="separator"][aria-label="调整对照列宽"]');
+                return bar && Number(bar.getAttribute('aria-valuenow')) > 50 &&
+                    bar.getBoundingClientRect().left > x;
+            }""",
+            arg=box["x"],
+            timeout=5000,
+        )
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert other.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
         if len(sys.argv) > 1:

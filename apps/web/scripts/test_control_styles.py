@@ -125,7 +125,9 @@ def verify(bundle: Path) -> None:
                     assert title.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
                     collapse.press("Space")
                     expect(expand).to_be_focused()
-                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= innerWidth"
+                    )
                     live, creators, tabs = styles
                     assert live == creators, styles
                     assert (
@@ -143,7 +145,9 @@ def verify(bundle: Path) -> None:
                 page.close()
             touch = browser.new_page(
                 viewport={"width": 320, "height": 640},
-                is_mobile=True, has_touch=True, service_workers="block",
+                is_mobile=True,
+                has_touch=True,
+                service_workers="block",
             )
             touch.route("**/*", intercept)
             touch.on("pageerror", lambda error: errors.append(str(error)))

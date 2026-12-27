@@ -264,9 +264,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
                 history.append(draft)
                 route.fulfill(json=draft)
                 return
-            if url.path.startswith("/api/v1/external-services/drafts/") and url.path.endswith(
-                "/publish"
-            ):
+            if url.path.startswith(
+                "/api/v1/external-services/drafts/"
+            ) and url.path.endswith("/publish"):
                 revision = int(url.path.split("/")[-2])
                 draft = next(item for item in history if item["revision"] == revision)
                 published = {
@@ -288,12 +288,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
                 )
                 route.fulfill(json=published)
                 return
-            if url.path.startswith("/api/v1/external-services/drafts/") and url.path.endswith(
-                "/discard"
-            ):
+            if url.path.startswith(
+                "/api/v1/external-services/drafts/"
+            ) and url.path.endswith("/discard"):
                 revision = int(url.path.split("/")[-2])
                 history[:] = [
-                    {**item, "state": "discarded"} if item["revision"] == revision else item
+                    {**item, "state": "discarded"}
+                    if item["revision"] == revision
+                    else item
                     for item in history
                 ]
                 route.fulfill(json={"ok": True})
@@ -309,9 +311,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
             "/settings/billing",
         ):
             route.fulfill(path=bundle / "index.html")
-        elif url.path.startswith("/assets/") and (bundle / url.path[1:]).resolve().is_relative_to(
-            bundle
-        ):
+        elif url.path.startswith("/assets/") and (
+            bundle / url.path[1:]
+        ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / url.path[1:])
         elif url.path == "/api/v1/external-services":
             route.fulfill(
@@ -376,7 +378,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     theme.get_by_role("button", name="深色主题").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     page.reload()
-    expect(theme.get_by_role("button", name="深色主题")).to_have_attribute("aria-pressed", "true")
+    expect(theme.get_by_role("button", name="深色主题")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     assert page.locator("html").get_attribute("data-density") is None
     nav = page.get_by_role("navigation", name="设置分区")
     external = nav.get_by_role("link", name="密钥与服务")
@@ -394,7 +398,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         toggle.click()
         if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
-            page.screenshot(path=Path(output) / f"sections-{width}.png", animations="disabled")
+            page.screenshot(
+                path=Path(output) / f"sections-{width}.png", animations="disabled"
+            )
     else:
         expect(toggle).not_to_be_visible()
         menu = nav.bounding_box()
@@ -433,14 +439,22 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("heading", name="用量与费用")).to_have_count(0)
     expect(page.get_by_text("真实费用汇总和逐笔调用记录在")).to_have_count(0)
     expect(
-        page.get_by_role("region", name="密钥与服务").get_by_role("link", name="用量与费用")
+        page.get_by_role("region", name="密钥与服务").get_by_role(
+            "link", name="用量与费用"
+        )
     ).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert page.locator("#app-workspace").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert page.locator("#app-workspace").evaluate(
+        "el => el.scrollWidth <= el.clientWidth + 1"
+    )
     if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
-        page.screenshot(path=Path(output) / f"settings-{width}-dark.png", animations="disabled")
+        page.screenshot(
+            path=Path(output) / f"settings-{width}-dark.png", animations="disabled"
+        )
         theme.get_by_role("button", name="浅色主题").click()
-        page.screenshot(path=Path(output) / f"settings-{width}.png", animations="disabled")
+        page.screenshot(
+            path=Path(output) / f"settings-{width}.png", animations="disabled"
+        )
     expect(page.get_by_role("button", name="保存设置", exact=True)).to_be_disabled()
     expect(page.get_by_text("已发布 V0", exact=True)).to_be_visible()
     page.get_by_text("接口与运行配置").first.click()
@@ -470,7 +484,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_text("配置密钥后可查看接口和运行配置。")).to_be_visible()
     page.get_by_role("button", name="Longbridge（长桥） 配置凭据").click()
     for field in ("App Key", "App Secret", "Access Token"):
-        expect(dialog.get_by_label(field, exact=True)).to_have_attribute("type", "password")
+        expect(dialog.get_by_label(field, exact=True)).to_have_attribute(
+            "type", "password"
+        )
     expect(dialog.get_by_role("button", name="保存凭据")).to_be_disabled()
     assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
     dialog.get_by_role("button", name="取消").click()
@@ -480,12 +496,16 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_text("未保存修改", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="保存设置", exact=True)).to_be_in_viewport()
     page.get_by_role("button", name="保存设置", exact=True).click()
-    expect(page.get_by_role("button", name="打开版本历史，当前为已发布 V1")).to_be_visible()
+    expect(
+        page.get_by_role("button", name="打开版本历史，当前为已发布 V1")
+    ).to_be_visible()
     assert published["policy"]["a_share_provider"] == "tushare"
     page.get_by_role("button", name="打开版本历史").click()
     history_dialog = page.get_by_role("dialog", name="版本历史")
     expect(history_dialog).to_be_visible()
-    history_dialog.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    history_dialog.evaluate(
+        "el => Promise.all(el.getAnimations().map(a => a.finished))"
+    )
     sheet = history_dialog.bounding_box()
     assert sheet is not None
     assert abs(sheet["x"] + sheet["width"] - width) < 1, sheet
@@ -518,7 +538,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
         current.click()
         expect(switch).to_have_accessible_name("打开版本历史，当前为草稿 V4")
         switch.click()
-        history_dialog.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+        history_dialog.evaluate(
+            "el => Promise.all(el.getAnimations().map(a => a.finished))"
+        )
         body = history_dialog.locator('[data-dialog-section="body"]')
         for revision in (5, 4):
             expect(current).to_have_attribute("aria-pressed", "true")
@@ -530,13 +552,17 @@ def verify(browser: Browser, width: int, height: int) -> None:
             confirm = page.get_by_role("dialog", name=f"丢弃草稿 V{revision}？")
             confirm.get_by_role("button", name="确认丢弃").click()
             expect(confirm).to_have_count(0)
-            expect(history_dialog.get_by_role("status")).to_contain_text(f"已丢弃草稿 V{revision}")
+            expect(history_dialog.get_by_role("status")).to_contain_text(
+                f"已丢弃草稿 V{revision}"
+            )
             expect(row).to_have_count(0)
-            expect(history_dialog.get_by_role("navigation")).to_contain_text("第 2 / 2 页")
+            expect(history_dialog.get_by_role("navigation")).to_contain_text(
+                "第 2 / 2 页"
+            )
             assert abs(body.evaluate("el => el.scrollTop") - top) < 1
-        expect(history_dialog.get_by_role("button", name="已发布 V1")).to_have_attribute(
-            "aria-pressed", "true"
-        )
+        expect(
+            history_dialog.get_by_role("button", name="已发布 V1")
+        ).to_have_attribute("aria-pressed", "true")
         page.keyboard.press("Escape")
         expect(switch).to_have_accessible_name("打开版本历史，当前为已发布 V1")
         expect(page.get_by_role("radio", name="Tushare")).to_be_checked()
@@ -562,7 +588,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(records.get_by_text("音频 31.125 秒", exact=False)).to_be_visible()
     expect(records.get_by_text("¥0.01", exact=True)).to_have_count(0)
     task_record = records.get_by_role("link", name="盘后复盘")
-    expect(task_record).to_have_attribute("href", "/tasks/00000000-0000-4000-8000-000000000101")
+    expect(task_record).to_have_attribute(
+        "href", "/tasks/00000000-0000-4000-8000-000000000101"
+    )
     expect(task_record.get_by_text("盘后复盘", exact=True)).to_be_visible()
     expect(task_record.get_by_text("直播转写 · 测试博主", exact=True)).to_be_visible()
     expect(task_record.get_by_text("#00000000", exact=True)).to_be_visible()
@@ -585,7 +613,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
-        page.screenshot(path=Path(output) / f"billing-{width}.png", animations="disabled")
+        page.screenshot(
+            path=Path(output) / f"billing-{width}.png", animations="disabled"
+        )
     usage_queries.clear()
     page.goto(f"https://settings.invalid/settings/billing?task={task_id}")
     remove = records.get_by_role("button", name="移除任务范围")
@@ -598,7 +628,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     assert usage_queries and all(item.get("q") == [task_id] for item in usage_queries)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
-        page.screenshot(path=Path(output) / f"billing-scope-{width}.png", animations="disabled")
+        page.screenshot(
+            path=Path(output) / f"billing-scope-{width}.png", animations="disabled"
+        )
     remove.click()
     expect(remove).to_have_count(0)
     expect(page).to_have_url("https://settings.invalid/settings/billing")
@@ -611,9 +643,13 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(drawer.get_by_text("第 2 / 2 页", exact=False)).to_be_visible()
     assert drawer.evaluate("element => element.scrollWidth <= element.clientWidth")
     if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
-        page.screenshot(path=Path(output) / f"billing-call-{width}.png", animations="disabled")
+        page.screenshot(
+            path=Path(output) / f"billing-call-{width}.png", animations="disabled"
+        )
     drawer.get_by_role("link", name="查看该笔预留").click()
-    expect(page).to_have_url(f"https://settings.invalid/settings/billing?reservation={MODEL_ID}")
+    expect(page).to_have_url(
+        f"https://settings.invalid/settings/billing?reservation={MODEL_ID}"
+    )
     expect(records.get_by_role("button", name="移除预留范围")).to_be_visible()
     expect(records.get_by_role("link", name="盘后复盘")).to_be_visible()
     assert not errors, errors
@@ -624,7 +660,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
 if __name__ == "__main__":
     require_local_browser()
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
+        browser = playwright.chromium.launch(
+            channel="chrome", chromium_sandbox=True, headless=True
+        )
         try:
             for width, height in ((1440, 900), (768, 1024), (390, 844), (320, 640)):
                 verify(browser, width, height)
