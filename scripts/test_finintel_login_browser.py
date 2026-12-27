@@ -161,6 +161,8 @@ def read_after(
     path: str,
     action: Callable[[], object],
     query_matches: Callable[[str], bool] | None = None,
+    *,
+    detail_guard: "Guard | None" = None,
 ) -> bool:
     """先订阅，再触发。只等本次请求，旧响应不能替新页面报到。"""
 
@@ -174,12 +176,114 @@ def read_after(
             and (query_matches is None or query_matches(url.query))
         )
 
-    with page.expect_request(matches) as started:
-        action()
-    # 真实请求由 Guard.route 的 8 秒上限约束；失败时 response() 直接返回 None。
-    response = started.value.response()
-    mark(name + "_response", response.status if response else 0)
-    return response is not None and response.status == 200
+    # 只对当前已绑定的关场详情识别组件重新挂载。列表、任务和其他 GET 不借用响应。
+    binding = detail_guard.media.identity if detail_guard else None
+    observed: list[Request] = []
+    finished: set[Request] = set()
+    deadline = 0.0
+    second_page = ""
+
+    def track(request: Request) -> None:
+        nonlocal deadline, second_page
+        if not matches(request):
+            return
+        if not observed:
+            deadline = monotonic() + FETCH_MS / 1000
+        if not observed or request.url == observed[0].url:
+            observed.append(request)
+            if len(observed) == 2 and current():
+                second_page = page.url
+
+    def complete(request: Request) -> None:
+        if request in observed:
+            finished.add(request)
+
+    def current() -> bool:
+        return bool(
+            binding
+            and detail_guard
+            and detail_guard.logged
+            and detail_guard.session
+            and detail_guard.media.page is page
+            and detail_guard.media.identity is binding
+            and not detail_guard.media.stopped
+            and path == API + "live-sessions/" + binding[0]
+            and urlsplit(page.url)._replace(query="", fragment="").geturl()
+            == ORIGIN + "/live/" + binding[0]
+        )
+
+    def replacement(first: Request) -> int:
+        if not binding or not observed or observed[0] is not first or not current():
+            return 0
+        # 不重发点击或网络请求。等待同次操作的第二笔浏览器请求实际完成，
+        # 即使它在第一笔 response() 返回前已完成也可识别。两笔共用首笔预算。
+        while monotonic() < deadline and current():
+            if len(observed) >= 2:
+                second = observed[1]
+                if (
+                    len(observed) != 2
+                    or second_page != page.url
+                    or second is first
+                    or second.failure
+                    or any(
+                        req.frame != page.main_frame
+                        or req.redirected_from is not None
+                        or req.is_navigation_request()
+                        or req.resource_type not in {"fetch", "xhr"}
+                        for req in (first, second)
+                    )
+                ):
+                    return 0
+                if second in finished:
+                    response = second.response()
+                    if (
+                        response is None
+                        or response.request is not second
+                        or response.url != first.url
+                    ):
+                        return 0
+                    if response.status != 200:
+                        return response.status
+                    data = response.json()
+                    if (
+                        monotonic() >= deadline
+                        or not current()
+                        or second_page != page.url
+                        or len(observed) != 2
+                        or not detail_guard
+                        or not detail_guard.media.verified
+                        or closed_identity(data) != binding
+                        or (
+                            binding == detail_guard.media.pinned.get("sample")
+                            and not sample_matches(data, detail_guard.sample_day)
+                        )
+                    ):
+                        return 0
+                    mark(name + "_replacement_verified", True)
+                    return 200
+            page.wait_for_timeout(20)
+        return 0
+
+    if binding:
+        page.on("request", track)
+        page.on("requestfinished", complete)
+    try:
+        with page.expect_request(matches) as started:
+            action()
+        first = started.value
+        response = first.response()
+        status = response.status if response else 0
+        if not response and binding:
+            cancelled = first.failure == "net::ERR_ABORTED"
+            mark(name + "_first_aborted", cancelled)
+            if cancelled:
+                status = replacement(first)
+        mark(name + "_response", status)
+        return status == 200
+    finally:
+        if binding:
+            page.remove_listener("request", track)
+            page.remove_listener("requestfinished", complete)
 
 
 def failure_kind(exc: Exception) -> str:
@@ -1228,7 +1332,9 @@ def follow_summary(page: Page, guard: Guard, sid: str, cta: Locator) -> bool:
     mark("summary_detail_cached", cached)
     if cached:
         cta.click()
-    elif not read_after(page, "summary_detail", API + "live-sessions/" + sid, cta.click):
+    elif not read_after(
+        page, "summary_detail", API + "live-sessions/" + sid, cta.click, detail_guard=guard
+    ):
         return False
     return drain_reads(page, guard)
 
@@ -1319,6 +1425,7 @@ def historical_headings(page: Page, guard: Guard) -> bool:
         "headings_detail",
         API + "live-sessions/" + sid,
         lambda: page.goto(ORIGIN + "/live/" + sid, wait_until="domcontentloaded"),
+        detail_guard=guard,
     ):
         return False
     if not drain_reads(page, guard):
@@ -1401,7 +1508,11 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
                 return False
             row.click()
         elif not read_after(
-            page, "sample_detail", API + "live-sessions/" + guard.target, row.click
+            page,
+            "sample_detail",
+            API + "live-sessions/" + guard.target,
+            row.click,
+            detail_guard=guard,
         ):
             return False
         page.locator(

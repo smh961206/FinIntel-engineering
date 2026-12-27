@@ -1134,3 +1134,138 @@ def test_early_player_waits_only_for_current_verified_detail(
         route.fetch.assert_not_called()
         route.abort.assert_called_once()
         assert set(guard.errors) - {"reads_blocked"}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "overlap",
+        "after_abort",
+        "historical",
+        "http",
+        "reset",
+        "missing_reason",
+        "first_http",
+        "other_url",
+        "other_query",
+        "old_response",
+        "foreign_frame",
+        "redirect",
+        "navigation",
+        "other_page",
+        "rebound",
+        "unverified",
+        "different_content",
+        "not_closed",
+        "late",
+        "duplicate",
+        "logged_out",
+        "expired",
+        "failed_second",
+        "cancelled_twice",
+        "stale_page",
+        "wrong_response",
+    ],
+)
+def test_cancelled_read_requires_new_same_bound_detail(
+    api: dict[str, Any],
+    case: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sid = SOURCE if case == "historical" else LIVE
+    guard = media_guard(api, sid)
+    page = guard.media.page
+    assert isinstance(page, MagicMock)
+    page.url = page.main_frame.url
+    path = API + "live-sessions/" + sid
+    url = ORIGIN + path + "?q=private"
+    first, second = fake(url).request, fake(url).request
+    for req in (first, second):
+        req.frame = page.main_frame
+        req.redirected_from = None
+        req.is_navigation_request.return_value = False
+    first.failure = "net::ERR_ABORTED"
+    first.response.return_value = None
+    second.failure = None
+    reply = second.response.return_value
+    reply.url, reply.status, reply.request = url, 200, second
+    reply.json.return_value = dict(api[path])
+    page.expect_request.return_value.__enter__.return_value.value = first
+    now = [1.0]
+    monkeypatch.setattr(browser, "monotonic", lambda: now[0])
+    events: dict[str, Any] = {}
+    page.on.side_effect = events.__setitem__
+
+    def send() -> None:
+        if case != "old_response":
+            events["request"](second)
+        events["requestfinished"](second)
+
+    def tick(_: int) -> None:
+        if case == "after_abort":
+            send()
+        now[0] += 1
+
+    page.wait_for_timeout.side_effect = tick
+
+    def click() -> None:
+        events["request"](first)
+        match case:
+            case "http":
+                reply.status = 503
+            case "reset":
+                first.failure = "net::ERR_CONNECTION_RESET"
+            case "missing_reason":
+                first.failure = None
+            case "first_http":
+                first.response.return_value = MagicMock(status=503)
+            case "other_url":
+                second.url = ORIGIN + API + "live-sessions/" + SOURCE
+            case "other_query":
+                second.url = url + "&cursor=other"
+            case "foreign_frame":
+                second.frame = MagicMock()
+            case "redirect":
+                second.redirected_from = first
+            case "navigation":
+                second.is_navigation_request.return_value = True
+            case "other_page":
+                page.url = ORIGIN + "/live/" + SOURCE
+            case "rebound":
+                guard.media.identity = tuple(list(guard.media.identity or ()))
+            case "unverified":
+                guard.media.verified = False
+            case "different_content":
+                reply.json.return_value["content_id"] = OLD
+            case "not_closed":
+                reply.json.return_value["session_state"] = "ACTIVE"
+            case "late":
+                now[0] += 8.1
+            case "duplicate":
+                events["request"](second)
+            case "logged_out":
+                guard.logged = False
+            case "expired":
+                guard.session = False
+            case "failed_second":
+                second.failure = "net::ERR_FAILED"
+            case "cancelled_twice":
+                second.failure = "net::ERR_ABORTED"
+            case "wrong_response":
+                reply.request = first
+        if case != "after_abort":
+            send()
+        if case == "stale_page":
+            page.url += "?other=1"
+
+    action = MagicMock(side_effect=click)
+    ok = read_after(page, "sample_detail", path, action, detail_guard=guard)
+    assert ok is (case in {"overlap", "after_abort", "historical"})
+    action.assert_called_once()
+    assert page.remove_listener.call_count == 2
+    assert page.wait_for_timeout.call_count <= 8
+    out = capsys.readouterr().out
+    assert ("sample_detail_replacement_verified=True" in out) is ok
+    assert "private" not in out
+    assert sid not in out
