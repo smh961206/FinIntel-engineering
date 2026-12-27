@@ -558,12 +558,12 @@ it("切换面板保留同一播放器，键盘按秒定位，缺口停止后仍�
   expect(screen.queryByLabelText("录像播放器")).toBeNull();
   expect(screen.getByText("此处断流，已停止回放")).toBeVisible();
   await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
-  expect(slider).toHaveValue("4000");
+  expect(slider).toHaveValue("0");
   expect(screen.getByLabelText("录像播放器")).toHaveAttribute(
     "src",
     "/api/v1/live-sessions/session/playback/a",
   );
-  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("4000");
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("0");
 });
 
 it("刷新只重建本地直播流，加载中防重复，失败可重试，回放刷新返回直播", () => {
@@ -1046,4 +1046,142 @@ it("已有其他画中画时先关闭旧小窗再切换到当前直播源", asyn
       else Reflect.deleteProperty(document, key);
     });
   }
+});
+
+it("页面与进度条方向键共用 5 秒和 Shift 30 秒，起点保留真实首片边界", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    playback_origin_ms: 8000,
+    items: [
+      { kind: "GAP", start_ms: 0, end_ms: 8000, segment_id: null, gap_cause: "CAPTURE_PAUSE" },
+      { kind: "VIDEO", start_ms: 8000, end_ms: 99000, segment_id: "rec" },
+    ],
+  };
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={playback} />);
+  const rail = screen.getByRole("slider", { name: "会话回放位置" });
+  expect(rail).toHaveValue("8000");
+  fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+  expect(rail).toHaveValue("38000");
+  fireEvent.keyDown(rail, { key: "ArrowRight" });
+  expect(rail).toHaveValue("43000");
+  fireEvent.keyDown(rail, { key: "ArrowLeft", shiftKey: true });
+  expect(rail).toHaveValue("13000");
+  fireEvent.keyDown(window, { key: "ArrowLeft", shiftKey: true });
+  expect(rail).toHaveValue("8000");
+});
+
+it("输入、组词、选区及浏览器组合键均不会误触播放器步进与静音", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 90000 }],
+  };
+  render(
+    <LiveWorkbench session={session} segments={[first]} timeline={null} playback={playback} />,
+  );
+  const rail = screen.getByRole("slider", { name: "会话回放位置" });
+  for (const target of [
+    screen.getByLabelText("搜索整场逐字稿"),
+    screen.getByLabelText("播放速度"),
+    screen.getByLabelText("音量"),
+  ]) {
+    fireEvent.keyDown(target, { key: "ArrowRight", shiftKey: true });
+  }
+  const panel = document.createElement("div");
+  panel.setAttribute("data-reading-panel", "transcript");
+  document.body.append(panel);
+  try {
+    fireEvent.keyDown(panel, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyDown(panel, { key: "m" });
+  } finally {
+    panel.remove();
+  }
+  for (const target of [window, rail]) {
+    for (const options of [
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+      { isComposing: true },
+      { keyCode: 229 },
+    ]) {
+      fireEvent.keyDown(target, { key: "ArrowRight", ...options });
+    }
+  }
+  fireEvent.keyDown(window, { key: "M", shiftKey: true });
+  fireEvent.keyDown(window, { key: "m", isComposing: true });
+  expect(screen.getByLabelText("静音")).toBeVisible();
+  const selection = window.getSelection();
+  try {
+    selection?.selectAllChildren(screen.getByRole("button", { name: "逐字稿" }));
+    expect(selection?.isCollapsed).toBe(false);
+    fireEvent.keyDown(rail, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(rail).toHaveValue("0");
+  } finally {
+    selection?.removeAllRanges();
+  }
+});
+
+it("回看最高 3 倍，追上本地直播同步位置仅恢复本次原速，画面不重建", () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    const page = (end: number) => (
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={null}
+        playback={livePlayback("live", end)}
+      />
+    );
+    const view = render(page(80_000));
+    const rail = screen.getByRole("slider", { name: "会话回放位置" });
+    fireEvent.change(rail, { target: { value: "20000" } });
+    const speed = screen.getByRole("combobox", { name: "播放速度" });
+    const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+    expect(within(speed).getByRole("option", { name: "0.5×" })).toBeVisible();
+    for (const rate of ["1.75", "2.5", "3"]) {
+      fireEvent.change(speed, { target: { value: rate } });
+      expect(video.playbackRate).toBe(Number(rate));
+    }
+    fireEvent.playing(video);
+    // 边界增长到 86 秒，18 秒预留后实际跟随目标为 68 秒。
+    view.rerender(page(86_000));
+    fireEvent.timeUpdate(video, { target: { currentTime: 63 } });
+    expect(video.playbackRate).toBe(3);
+    fireEvent.timeUpdate(video, { target: { currentTime: 68 } });
+    expect(video.playbackRate).toBe(1);
+    expect(screen.getByLabelText("录像播放器")).toBe(video);
+    expect(video.currentTime).toBe(68);
+    expect(speed).toHaveValue("1");
+    expect(rail).toHaveValue("68000");
+    expect(localStorage.getItem("finintel.live.rate")).toBe("3");
+    fireEvent.change(rail, { target: { value: "40000" } });
+    expect(speed).toHaveValue("3");
+    fireEvent.click(screen.getByRole("button", { name: "返回直播" }));
+    expect(screen.queryByLabelText("播放速度")).toBeNull();
+    expect(screen.getByLabelText<HTMLVideoElement>("录像播放器").playbackRate).toBe(1);
+  } finally {
+    support.mockRestore();
+  }
+});
+
+it("历史录像尾部即使加速也不触发直播追上逻辑", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 60000 }],
+  };
+  render(
+    <LiveWorkbench
+      session={{ ...session, recording_state: "STOPPED" }}
+      segments={[]}
+      timeline={null}
+      playback={playback}
+    />,
+  );
+  const speed = screen.getByRole("combobox", { name: "播放速度" });
+  const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+  fireEvent.change(speed, { target: { value: "3" } });
+  fireEvent.playing(video);
+  fireEvent.timeUpdate(video, { target: { currentTime: 59 } });
+  expect(video.playbackRate).toBe(3);
+  expect(speed).toHaveValue("3");
 });

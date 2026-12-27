@@ -422,6 +422,15 @@ def verify(
             volume = media.get_by_role("button", name="静音", exact=True)
             speed = media.get_by_role("combobox", name="播放速度")
             fullscreen = media.get_by_role("button", name="全屏", exact=True)
+            # 实际切换回看倍速，核对浏览器解码速率和原视频节点，避免只改选择框。
+            for value in ("0.5", "1.75", "2.5", "3", "1"):
+                speed.select_option(value)
+                expect(speed).to_have_value(value)
+                page.wait_for_function(
+                    """rate => document.querySelector('[aria-label="媒体回放"] video:not([hidden])')?.playbackRate === rate""",
+                    arg=float(value),
+                    timeout=3500,
+                )
             controls = [play, volume, speed]
             picture = media.get_by_role("button", name="画中画", exact=True)
             if picture.count():
@@ -453,6 +462,7 @@ def verify(
             expect(video).to_have_count(0)
             skip = media.get_by_role("button", name="跳过缺口 · 00:00:07")
             expect(skip).to_have_text("跳过缺口")
+            expect(media.get_by_role("tooltip")).to_have_count(0)
             skip_box = skip.bounding_box()
             box = rail.bounding_box()
             assert box
@@ -462,6 +472,8 @@ def verify(
                 < 2
             )
             assert skip_box["y"] + skip_box["height"] <= box["y"]
+            if mobile:
+                assert skip_box["height"] >= 44
             check_width()
             gap_point = {"x": 7 + (box["width"] - 14) * 5.5 / 9, "y": box["height"] / 2}
             if mobile:

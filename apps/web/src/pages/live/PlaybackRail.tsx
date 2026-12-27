@@ -2,6 +2,7 @@ import { useRef, useState, type Ref } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { cn } from "../../lib/utils";
 import { gapDescription, offset } from "./playbackTime";
+import { playbackArrowTarget, playbackKeyBlocked } from "./playbackKeys";
 import { railTopicLabel } from "./playbackTopicLabel";
 
 type Span = ApiSchemas["PlaybackSpan"];
@@ -168,7 +169,10 @@ export function PlaybackRail({
             }}
             onFocus={() => setHover(g.start_ms)}
             onBlur={() => setHover(null)}
-            onClick={() => seek(g.start_ms)}
+            onClick={() => {
+              setHover(null);
+              seek(g.start_ms);
+            }}
           />
         ))}
         {railNodes.map((item) => (
@@ -190,6 +194,8 @@ export function PlaybackRail({
         ref={ref}
         type="range"
         aria-label="会话回放位置"
+        aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End"
+        title="左右键调整 5 秒，按住 Shift 调整 30 秒"
         aria-valuetext={
           value < windowStart
             ? "此前片段暂不可回看"
@@ -242,15 +248,20 @@ export function PlaybackRail({
           }
         }}
         onKeyDown={(e) => {
+          if (
+            playbackKeyBlocked(e.nativeEvent) ||
+            e.currentTarget.closest('[data-pip-outlet="background"]')
+          )
+            return;
           if (e.key === "Home" || e.key === "End") {
             e.preventDefault();
             seek(e.key === "End" ? end : origin);
             return;
           }
-          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          const target = playbackArrowTarget(e.nativeEvent, value, origin, end);
+          if (target === null) return;
           e.preventDefault();
-          const delta = e.shiftKey ? 1000 : 5000;
-          seek(Math.min(end, Math.max(origin, value + (e.key === "ArrowLeft" ? -delta : delta))));
+          seek(target);
         }}
       />
     </div>

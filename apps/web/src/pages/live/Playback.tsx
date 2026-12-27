@@ -23,6 +23,7 @@ import { InlineLoading } from "../../components/ui/skeleton";
 import { usePlayerWorkspace } from "./workspacePlayback";
 import { MediaVideo } from "./MediaVideo";
 import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
+import { playbackArrowTarget, playbackKeyBlocked } from "./playbackKeys";
 import { PlaybackRail } from "./PlaybackRail";
 import {
   gapDuration,
@@ -38,11 +39,11 @@ import { ReadFailure } from "../../components/ReadFailure";
 import { recall, recallMutedChoice, remember, rememberMutedChoice } from "./preferences";
 
 type Span = ApiSchemas["PlaybackSpan"];
-const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
 const gapSkipButton =
-  "mt-1 rounded-full border-transparent bg-amber-300 px-4 text-zinc-950 transition-colors hover:bg-amber-200 focus-visible:ring-amber-300 active:bg-amber-400";
+  "mt-1 rounded-full border-transparent bg-amber-300 pointer-coarse:min-h-11 px-4 text-zinc-950 transition-colors hover:bg-amber-200 focus-visible:ring-amber-300 active:bg-amber-400";
 
 function archiveProgramAt(items: readonly Span[], index: number, resolve: (ms: number) => number) {
   const selected = items[index];
@@ -206,7 +207,8 @@ export function Playback({
     () => startMuted ?? mutedChoice ?? (!!live && start === null),
   );
   const [volume, setVolume] = useState(() => Math.max(0, Math.min(1, recall("volume", 1))));
-  const [rate, setRate] = useState(() => recall("rate", 1, rates));
+  const [preferredRate, setPreferredRate] = useState(() => recall("rate", 1, rates));
+  const [caughtUp, setCaughtUp] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [pendingSeek, setPendingSeek] = useState<"play" | "pause" | null>(() =>
     (live && start === null) || (start !== null && startPlaying) ? "play" : null,
@@ -286,6 +288,7 @@ export function Playback({
     stoppedWaiting ||
     retryPublishedWindow
   ) {
+    setCaughtUp(false);
     const wait = !live && recording && seek.follow && !delayed;
     setSource({ run: live?.run_id, start: live?.start_ms, waiting: wait, failedEnd: null });
     setReloading(false);
@@ -371,6 +374,11 @@ export function Playback({
       );
   const current = items[index];
   const stream = !!live && index === items.length - 1;
+  const rate = following || (stream && caughtUp) ? 1 : preferredRate;
+  useEffect(() => {
+    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
+    if (video && video.playbackRate !== rate) video.playbackRate = rate;
+  }, [rate]);
   const right = items[index + 1];
   // 片内缺口与 VIDEO 重叠。主动定位时停在所选时间，避免解码器自行跳到后续帧。
   const sourceGap = !followSource && current?.kind === "VIDEO" ? mediaGapAt(position) : undefined;
@@ -454,6 +462,7 @@ export function Playback({
     if (edge) onLive();
     else onReview(advance ? undefined : "seek");
     setDelayed(false);
+    if (!retry) setCaughtUp(false);
     setReloading(false);
     setPosition(target);
     setBuffering(false);
@@ -580,30 +589,25 @@ export function Playback({
     if (
       !frame.current ||
       frame.current.closest('[data-pip-outlet="background"]') ||
-      e.defaultPrevented ||
-      e.ctrlKey ||
-      e.altKey ||
-      e.metaKey ||
-      e.shiftKey ||
-      document.querySelector('[role="dialog"]') ||
-      window.getSelection()?.toString()
+      playbackKeyBlocked(e)
     )
       return;
-    const target = e.target instanceof Element ? e.target : null;
+    const target = e.target instanceof Element ? e.target : document.activeElement;
     if (
       target !== rail.current &&
       target?.closest(
-        'input,textarea,select,[contenteditable],[role="textbox"],[data-reading-panel]',
+        'input,textarea,select,[contenteditable],[role="textbox"],[role="combobox"],[role="tab"],[data-reading-panel]',
       )
     )
       return;
+    const arrowTarget = playbackArrowTarget(e, cursor, origin, end);
+    if (e.shiftKey && arrowTarget === null) return;
     const key = e.key.toLowerCase();
     if (key === " " && (e.repeat || target?.closest("button,a"))) {
       if (e.repeat && !target?.closest("button,a")) e.preventDefault();
       return;
     }
-    if (key === "arrowleft" || key === "arrowright")
-      jump(cursor + (key === "arrowright" ? 5000 : -5000));
+    if (arrowTarget !== null) jump(arrowTarget);
     else if (!e.repeat && key === " " && playable) toggle();
     else if (!e.repeat && key === "f") expand();
     else if (!e.repeat && key === "m") toggleMuted();
@@ -673,13 +677,13 @@ export function Playback({
       session.setPositionState({
         duration,
         position: Math.min(duration, Math.max(0, cursor / 1000)),
-        playbackRate: following ? 1 : rate,
+        playbackRate: rate,
       });
       mediaDuration.current = duration;
     } catch {
       mediaDuration.current = 0;
     }
-  }, [cursor, end, following, hasLiveWindow, pipEpoch, rate]);
+  }, [cursor, end, hasLiveWindow, pipEpoch, rate]);
   async function picture() {
     const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
     if (!video) return;
@@ -845,7 +849,7 @@ export function Playback({
                 prepare={(video) => {
                   video.muted = muted;
                   video.volume = volume;
-                  video.playbackRate = following ? 1 : rate;
+                  video.playbackRate = rate;
                   if (
                     !stream &&
                     !renderArchive &&
@@ -936,7 +940,25 @@ export function Playback({
                     setPlaying(false);
                     setBuffering(false);
                     setPendingSeek(null);
-                  } else setPosition(Math.min(stop, ms));
+                  } else {
+                    // 只按当前直播窗口的真实解码位置判断追上。保持当前帧和播放源，避免重载后倒退。
+                    if (
+                      stream &&
+                      recording &&
+                      !following &&
+                      playing &&
+                      wantsPlay &&
+                      !buffering &&
+                      !event.currentTarget.seeking &&
+                      rate > 1 &&
+                      ms > position &&
+                      ms >= stop - LIVE_SYNC_SECONDS * 1000
+                    ) {
+                      event.currentTarget.playbackRate = 1;
+                      setCaughtUp(true);
+                    }
+                    setPosition(Math.min(stop, ms));
+                  }
                 }}
                 onEnded={() => {
                   if (!active || gap || error) return;
@@ -1008,7 +1030,7 @@ export function Playback({
         ) : gap ? (
           <div
             role="status"
-            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-[76px] text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-24 text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
           >
             <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
               <CircleAlert aria-hidden className="size-4 text-amber-400 @md:size-5" />
@@ -1072,7 +1094,7 @@ export function Playback({
         ) : (
           <div
             role="status"
-            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-[76px] text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-24 text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
           >
             <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
               <CircleAlert aria-hidden className="size-4 text-amber-400 @md:size-5" />
@@ -1188,7 +1210,12 @@ export function Playback({
             live={!!live}
             seek={jump}
           />
-          <div className="flex items-center gap-0.5 @max-[32rem]:flex-wrap text-xs tabular-nums @md:gap-2 @md:text-sm @max-[20rem]:[&_.size-8]:w-7">
+          <div
+            className={cn(
+              "flex items-center gap-0.5 @max-[32rem]:flex-wrap text-xs tabular-nums @md:gap-2 @md:text-sm @max-[20rem]:[&_.size-8]:w-7",
+              live && !following && "@max-[38rem]:flex-wrap",
+            )}
+          >
             <button
               className={iconButton}
               aria-label={action}
@@ -1220,7 +1247,14 @@ export function Playback({
                 />
               </button>
             )}
-            <div className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap @max-[32rem]:order-first @max-[32rem]:flex-none @max-[32rem]:basis-full @max-[32rem]:justify-between @max-[24rem]:text-[11px]">
+            <div
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap @max-[32rem]:order-first @max-[32rem]:flex-none @max-[32rem]:basis-full @max-[32rem]:justify-between @max-[24rem]:text-[11px]",
+                live &&
+                  !following &&
+                  "@max-[38rem]:order-first @max-[38rem]:flex-none @max-[38rem]:basis-full @max-[38rem]:justify-between",
+              )}
+            >
               <span>
                 {following ? (
                   <span
@@ -1273,7 +1307,7 @@ export function Playback({
                   step="0.01"
                   aria-label="音量"
                   aria-valuetext={muted ? "0%（已静音）" : `${Math.round(volume * 100)}%`}
-                  className="player-volume mr-1 h-8 w-14 shrink-0 cursor-pointer @md:w-20"
+                  className="player-volume mr-1 h-8 w-14 shrink-0 cursor-pointer @max-[20rem]:w-11 @md:w-20"
                   style={{ backgroundSize: `${muted ? 0 : volume * 100}% 4px, 100% 4px` }}
                   value={muted ? 0 : volume}
                   onChange={(event) => {
@@ -1290,15 +1324,15 @@ export function Playback({
               </div>
               {!following && (
                 <select
-                  className="cursor-pointer appearance-none rounded bg-transparent p-1 text-center hover:bg-white/15"
+                  className="w-12 shrink-0 cursor-pointer appearance-none rounded bg-transparent p-1 text-center hover:bg-white/15 @md:w-14 pointer-coarse:min-h-11"
                   aria-label="播放速度"
                   value={rate}
                   onChange={(e) => {
                     const speed = Number(e.target.value);
-                    setRate(speed);
+                    if (!rates.includes(speed)) return;
+                    setCaughtUp(false);
+                    setPreferredRate(speed);
                     remember("rate", speed);
-                    const video = frame.current?.querySelector("video");
-                    if (video) video.playbackRate = speed;
                   }}
                 >
                   {rates.map((speed) => (
