@@ -1,5 +1,6 @@
 import asyncio
 from decimal import Decimal
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
@@ -23,6 +24,7 @@ from finintel.timeline.summary_view import (
     LiveTranscriptSummary,
 )
 from finintel.timeline.transcript_final import WORKFLOW, TranscriptUnavailable
+from test_coverage import gap, measure
 
 
 def _progress() -> LiveAnalysisProgress:
@@ -67,6 +69,22 @@ def _report(
             "limitations": [],
         }
     )
+
+
+def _published_row(
+    task: UUID, partial: bool, session: UUID, content: UUID
+) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    report = _report(task, partial, session, content)
+    snapshot = measure(
+        [(0, 1000)],
+        list(report.citations),
+        [gap(1000, 1500)] if partial else [],
+        extent=1500 if partial else 1000,
+    ).model_copy(update={"session_id": session, "content_id": content})
+    view = report.model_copy(
+        update={"transcribed_bps": snapshot.transcribed_bps, "gaps": snapshot.gaps}
+    )
+    return view.model_dump(mode="json"), snapshot.model_dump(mode="json"), False
 
 
 @pytest.mark.parametrize(
@@ -134,9 +152,9 @@ def test_summary_progress_reads_only_current_report_and_discloses_local_fallback
     session, content, task_id = uuid4(), uuid4(), uuid4()
     db = AsyncMock()
     published = MagicMock()
-    raw = _report(task_id, True, session, content).model_dump(mode="json")
+    raw, coverage, simulated = _published_row(task_id, True, session, content)
     raw["limitations"] = [LOCAL_CHAPTER_NOTE, "未受信任的模型备注", LOCAL_ASSEMBLY_NOTE]
-    published.first.return_value = (raw,)
+    published.first.return_value = (raw, coverage, simulated)
     db.execute.side_effect = [[], published]
     with patch(
         "finintel.timeline.progress._summary_task",
@@ -223,9 +241,7 @@ def test_hidden_summary_does_not_change_report_status_or_expose_an_old_task() ->
     session, content, task_id = uuid4(), uuid4(), uuid4()
     db = AsyncMock()
     published = MagicMock()
-    published.first.return_value = (
-        _report(task_id, False, session, content).model_dump(mode="json"),
-    )
+    published.first.return_value = _published_row(task_id, False, session, content)
     db.execute.side_effect = [[], published]
     db.scalar.return_value = None
     with patch(
@@ -252,18 +268,19 @@ def test_unreadable_report_is_not_delivery(fault: str) -> None:
     session, content, task = uuid4(), uuid4(), uuid4()
     db = AsyncMock()
     row = MagicMock()
-    raw = _report(task, False, session, content).model_dump(mode="json")
+    raw, coverage, simulated = _published_row(task, False, session, content)
     if fault == "malformed":
         raw.pop("brief")
     elif fault == "simulated":
         raw["simulated"] = True
     elif fault in {"session", "content"}:
-        raw[f"{fault}_id"] = str(uuid4())
+        # 正文与快照内部自洽，仍须拒绝属于其他场次或内容的完整报告。
+        raw[f"{fault}_id"] = coverage[f"{fault}_id"] = str(uuid4())
     elif fault == "citation":
         raw["citations"] = []
     elif fault == "empty":
         raw["sections"] = []
-    row.first.return_value = None if fault == "missing" else (raw,)
+    row.first.return_value = None if fault == "missing" else (raw, coverage, simulated)
     db.execute.return_value = row
     report = asyncio.run(_current_summary(db, session, content, task))
     assert report is None
