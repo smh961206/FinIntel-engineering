@@ -219,6 +219,7 @@ async def _current_summary(
 ) -> LiveTranscriptSummary | None:
     """同一版本取出正文与冻结覆盖，按报告页规则验收，省去分章等中间结果。"""
     payload = DocumentVersion.payload
+    inputs = Task.input_manifest["semantic_inputs"]
     row = (
         await db.execute(
             select(payload["view"], payload["coverage"], payload["simulated"])
@@ -233,6 +234,8 @@ async def _current_summary(
                 DocumentVersion.document_id == Document.id,
                 DocumentVersion.schema_version == WORKFLOW,
                 DocumentVersion.origin == "ai",
+                inputs["session_id"].astext == str(session),
+                DocumentVersion.input_hash == inputs["digest"].astext,
                 payload["task_id"].astext == str(task),
                 payload["simulated"].astext == "false",
                 Task.content_id == content,

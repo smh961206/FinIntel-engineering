@@ -50,6 +50,7 @@ def _diagnostics(notes: tuple[str, ...]) -> tuple[str, ...]:
 def _require_body(view: LiveTranscriptSummary) -> None:
     if (
         view.simulated
+        or not view.version.strip()
         or not view.title.strip()
         or not view.sections
         or all(section.text.strip() == _UNMATCHED for section in view.sections)
@@ -59,13 +60,20 @@ def _require_body(view: LiveTranscriptSummary) -> None:
         )
     ):
         raise ValueError("整场总结缺少可阅读的正文或有效引用")
+    if any(
+        gap.start_ms < 0 or (gap.end_ms is not None and gap.end_ms <= gap.start_ms)
+        for gap in view.gaps
+    ):
+        raise ValueError("整场总结缺口区间无效")
 
 
 def require_readable(view: LiveTranscriptSummary) -> None:
     """正式交付须有可阅读正文和可回查的原文。材料覆盖率和生成方式不参与判定。"""
     _require_body(view)
     refs = {
-        line.anchor_id for line in view.citations if line.text.strip() and line.raw_text.strip()
+        line.anchor_id
+        for line in view.citations
+        if line.text.strip() and line.raw_text.strip() and 0 <= line.start_ms < line.end_ms
     }
     if len(refs) != len(view.citations) or any(
         not refs.issuperset(block.anchor_ids) for block in (view.brief, *view.sections)
@@ -73,11 +81,20 @@ def require_readable(view: LiveTranscriptSummary) -> None:
         raise ValueError("整场总结缺少有效引用")
 
 
+def _check_rate(raw: object) -> None:
+    # JSON 的布尔值和数字字符串不能经类型转换后成为正式覆盖凭据。
+    if raw is not None and (type(raw) is not int or not 0 <= raw <= 10000):
+        raise ValueError("整场总结转写覆盖率无效")
+
+
 def published_summary(payload: dict[str, object]) -> LiveTranscriptSummary:
     """从冻结报告版本读取正文投影，并附上同版本的发布任务。"""
     raw = payload.get("view")
     if not isinstance(raw, dict):
         raise ValueError("总结版本缺少读取投影")
+    if raw.get("simulated") is not False:
+        raise ValueError("总结版本缺少正式发布凭据")
+    _check_rate(raw.get("transcribed_bps"))
     view = LiveTranscriptSummary.model_validate({**raw, "task_id": payload.get("task_id")})
     # 通知只取这两个字段。旧轻量投影可省去引用原文，完整报告丢失覆盖快照不能降级。
     compact = payload.keys() <= {"view", "task_id"}
@@ -88,12 +105,24 @@ def published_summary(payload: dict[str, object]) -> LiveTranscriptSummary:
     if not compact:
         if payload.get("simulated") is not False:
             raise ValueError("总结版本缺少正式发布凭据")
-        coverage = Coverage.model_validate(payload.get("coverage"))
+        snapshot = payload.get("coverage")
+        if not isinstance(snapshot, dict):
+            raise ValueError("总结版本缺少冻结逐字稿")
+        _check_rate(snapshot.get("transcribed_bps"))
+        coverage = Coverage.model_validate(snapshot)
+        # 两份比例可能同时损坏。沿用冻结时的整数计算，开放尾缺口时分母未知。
+        duration = coverage.duration_ms
+        if coverage.transcribed_ms < 0 or (
+            duration is not None and (duration <= 0 or coverage.transcribed_ms > duration)
+        ):
+            raise ValueError("冻结逐字稿时长无效")
+        expected = coverage.transcribed_ms * 10000 // duration if duration else None
         lines = {line.anchor_id: line for line in coverage.lines}
         if (
             coverage.session_id != view.session_id
             or coverage.content_id != view.content_id
             or coverage.gaps != view.gaps
+            or coverage.transcribed_bps != expected
             or coverage.transcribed_bps != view.transcribed_bps
             or len(lines) != len(coverage.lines)
             or any(lines.get(line.anchor_id) != line for line in view.citations)
