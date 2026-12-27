@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import signal
+import stat
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -513,34 +514,63 @@ def check_worker(service: str, evidence: Json) -> None:
     quiescent(peers["db"].cid, evidence["old_worker"])
 
 
+def check_record(info: os.stat_result) -> None:
+    require(
+        stat.S_ISREG(info.st_mode)
+        and info.st_nlink == 1
+        and info.st_uid == os.geteuid()
+        and not info.st_mode & 0o022,
+        "发布证据须为当前用户持有、无链接且其他用户不可写的普通文件",
+    )
+
+
+def read_record(path: Path) -> bytes:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        check_record(info)
+        # 积压快照沿用 worker_backlog 的上限，其他凭据仅含实例标识和摘要。
+        require(0 < info.st_size <= 4 * 1024 * 1024, "发布证据长度异常")
+        raw = stream.read(info.st_size + 1)
+        require(
+            os.fstat(fd).st_ctime_ns == info.st_ctime_ns and len(raw) == info.st_size,
+            "读取时发布证据变化",
+        )
+        return raw
+
+
+def pending_identity(pending: Path) -> dict[str, tuple[int, int, int]]:
+    # 同一份内容可以被复制到另一个文件。复核期间同时固定目录和各记录的身份。
+    info = pending.lstat()
+    require(
+        stat.S_ISDIR(info.st_mode)
+        and pending.resolve(strict=True) == pending
+        and info.st_uid == os.geteuid()
+        and not info.st_mode & 0o077,
+        "发布目录异常",
+    )
+    result = {".": (info.st_dev, info.st_ino, info.st_ctime_ns)}
+    for name in ("plan.json", "decision.json", "switched.json", "baseline.json"):
+        try:
+            entry = (pending / name).lstat()
+        except FileNotFoundError:
+            continue  # 中止和正常切换各自检查必需记录，兼容无 decision 的历史切换。
+        check_record(entry)
+        result[name] = (entry.st_dev, entry.st_ino, entry.st_ctime_ns)
+    return result
+
+
 def baseline_digest(path: Path) -> str:
-    require(not path.is_symlink() and path.is_file(), "缺少原始积压基线")
-    raw = path.read_bytes()
+    raw = read_record(path)
     require(isinstance(json.loads(raw), dict), "积压基线格式错误")
     return hashlib.sha256(raw).hexdigest()
 
 
 def aborted_evidence(service: str, pending: Path) -> Json:
     # 不能从缺少 switched.json 推断没有发起切换。只认本次排空失败的正向回执。
-    require(
-        pending.resolve(strict=True) == pending
-        and pending.stat().st_uid == os.geteuid()
-        and not pending.stat().st_mode & 0o077
-        and not os.path.lexists(pending / "switched.json"),
-        "路径异常或已有切换证据",
-    )
-    plan_path, decision_path = pending / "plan.json", pending / "decision.json"
-    for path in (plan_path, decision_path):
-        require(
-            path.is_file()
-            and not path.is_symlink()
-            and path.stat().st_nlink == 1
-            and path.stat().st_uid == os.geteuid()
-            and not path.stat().st_mode & 0o022,
-            "缺少原始计划或未切换证明，须人工核对",
-        )
-    plan = json.loads(plan_path.read_text())
-    decision = json.loads(decision_path.read_text())
+    require(not os.path.lexists(pending / "switched.json"), "已有切换证据")
+    plan = json.loads(read_record(pending / "plan.json"))
+    decision = json.loads(read_record(pending / "decision.json"))
     require(
         decision["phase"] == "drain_timeout"
         and decision["plan"] == fingerprint(plan)
@@ -567,7 +597,7 @@ def aborted_evidence(service: str, pending: Path) -> Json:
 def archive_aborted(pending: Path, evidence: Json, report: Json) -> None:
     # 只归档复核摘要，保留原始基线。不得把旧任务消失或未结费用解释为完成。
     old = report["old"]
-    tasks = json.loads((pending / "baseline.json").read_bytes())["tasks"]
+    tasks = json.loads(read_record(pending / "baseline.json"))["tasks"]
     require(
         isinstance(tasks, list)
         and report["version"] == 1
@@ -615,6 +645,7 @@ def archive_aborted(pending: Path, evidence: Json, report: Json) -> None:
 
 
 def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int:
+    identity = pending_identity(pending)
     record = pending / "switched.json"
     if aborted:
         evidence = aborted_evidence(service, pending)
@@ -623,10 +654,10 @@ def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int
         decision = pending / "decision.json"
         if os.path.lexists(decision):
             require(
-                json.loads(decision.read_text()) == {"phase": "switch_requested"},
+                json.loads(read_record(decision)) == {"phase": "switch_requested"},
                 "切换记录与发布意图冲突",
             )
-        evidence = json.loads(record.read_text())
+        evidence = json.loads(read_record(record))
     require(service == evidence["service"], "只能复验上次切换的服务")
     gate(service)
     check_worker(service, evidence)
@@ -637,6 +668,7 @@ def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int
     if aborted:
         gate(service)
     check_worker(service, evidence)
+    require(pending_identity(pending) == identity, "复核期间发布证据变化")
     state = "catching_up"
     if code == 0:
         if aborted:
@@ -696,7 +728,8 @@ def switched(service: str, plan: Plan, pending: Path, baseline_hash: str) -> Non
         peers=fingerprint({k: asdict(v) for k, v in peers.items()}),
         baseline=baseline_hash,
     )
-    (pending / "switched.json").write_text(json.dumps(evidence))
+    with (pending / "switched.json").open("x") as stream:
+        json.dump(evidence, stream)
 
 
 def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
@@ -720,7 +753,10 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
         original["baseline"] = baseline_hash
         with (pending / "plan.json").open("x") as stream:
             json.dump(original, stream)
+        identity = pending_identity(pending)
+        require(set(identity) == {".", "plan.json", "baseline.json"}, "出现未知切换记录")
         require(prepare(args) == plan, "预检后现场已变化")
+        require(pending_identity(pending) == identity, "排空前发布证据变化")
     except BaseException:
         pending.rename(pending.with_name("cancelled-" + secrets.token_hex(16)))
         raise
@@ -747,6 +783,7 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
         require(inventory(service) == (plan.old, plan.peers), "切换前实例变化")
         require(baseline_digest(baseline) == baseline_hash, "排空期间积压基线变化")
         drained(cid, owner, plan.worker)
+        require(pending_identity(pending) == identity, "排空期间发布证据变化")
         # 与超时分支互斥，先留切换意图。Compose 丢回执也不得按未切换解除阻断。
         with decision.open("x") as stream:
             json.dump({"phase": "switch_requested"}, stream)
@@ -833,7 +870,8 @@ def main(argv: list[str] | None = None) -> int:
                 pending = mainline() / "data/worker-rollout/pending"
                 if verify:
                     return verify_pending(args.service, pending, aborted=args.verify_aborted)
-                require(not pending.exists(), "前一台尚未验收，禁止切换")
+                require(not os.path.lexists(pending), "前一台尚未验收，禁止切换")
+                require(pending.resolve() == pending, "发布目录含链接")
                 plan = prepare(args)
                 require(plan.summary()["plan"] == args.expect_plan, "预检计划已变化")
                 return execute(args, plan, pending)
@@ -847,6 +885,7 @@ def main(argv: list[str] | None = None) -> int:
         KeyError,
         TypeError,
         OSError,
+        RuntimeError,
         AttributeError,
         subprocess.SubprocessError,
     ) as exc:
