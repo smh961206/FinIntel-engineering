@@ -3046,6 +3046,99 @@ it("时间轴版本已经变化时明确提示，缺少版本时不按起点推�
   expect(await screen.findByText("任务缺少可核对的结果版本，请以任务详情为准。")).toBeVisible();
 });
 
+const publishedReport: ApiSchemas["LiveTranscriptSummary"] = {
+  session_id: session.id,
+  content_id: session.content_id,
+  task_id: taskFixture.id,
+  version: "c".repeat(64),
+  title: "整场复盘",
+  brief: { heading: "开场", text: "内容", anchor_ids: [] },
+  sections: [],
+  citations: [],
+  partial: false,
+  simulated: false,
+  gaps: [],
+  limitations: [],
+  transcribed_bps: 10000,
+};
+
+const closedWithProgress: ApiSchemas["LiveSession"] = {
+  ...session,
+  ai_state: "SUCCESS",
+  platform_state: "OFFLINE",
+  session_state: "CLOSED",
+  ended_at: "2026-12-17T01:00:00Z",
+  analysis_progress: {
+    audio_bps: 9747,
+    transcript_bps: 8062,
+    correction_bps: 8062,
+    timeline_bps: 8000,
+    summary_state: "PARTIAL",
+    summary_message: "部分分章使用本地摘录。",
+    task_id: taskFixture.id,
+  },
+};
+
+it.each([
+  [publishedReport, "已完成", "部分分章使用本地摘录。"],
+  [null, "待核对", "暂未读到已发布的下播整场总结。"],
+  [
+    { ...publishedReport, task_id: first.id },
+    "待核对",
+    "本场总结发布记录尚未同步，暂时无法核对发布任务。",
+  ],
+  [{ ...publishedReport, session_id: first.id }, "待核对", "总结与当前场次不匹配。"],
+] as const)("分章仅导航本场总结，进度与正式报告交叉核对 %s", async (report, label, message) => {
+  const taskRead = vi.fn();
+  server.use(
+    http.get(originEndpoint, () => {
+      taskRead();
+      return HttpResponse.json(originTask);
+    }),
+    http.get(content + "/live-summary", () =>
+      report ? HttpResponse.json(report) : new HttpResponse(null, { status: 204 }),
+    ),
+  );
+  openTaskResult({ taskSession: session.id, livePanel: "总结" }, first, closedWithProgress);
+  expect(await screen.findByRole("button", { name: "总结", pressed: true })).toBeVisible();
+  expect(screen.queryByLabelText("来源任务")).toBeNull();
+  expect(screen.queryByText(/当前总结由这项任务发布|任务缺少可核对的结果版本/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  expect(await dialog.findByText(message)).toBeVisible();
+  expect(dialog.getByText(label)).toBeVisible();
+  if (label !== "已完成") expect(dialog.queryByText(/已完成/)).toBeNull();
+  expect(taskRead).not.toHaveBeenCalled();
+});
+
+it("正式来源任务与当前报告一致，但进度指向另一轮发布时不能确认交付", async () => {
+  server.use(
+    http.get(originEndpoint, () =>
+      HttpResponse.json({
+        ...originTask,
+        kind: "live.summary",
+        context: {
+          live_session_id: session.id,
+          result_detail: { title: "正式版", version_id: first.raw_version_id },
+        },
+      }),
+    ),
+    http.get(content + "/live-summary", () => HttpResponse.json(publishedReport)),
+  );
+  const progress = closedWithProgress.analysis_progress;
+  if (!progress) throw Error("缺少进度");
+  openTaskResult(
+    { taskSession: session.id, taskOriginId: taskFixture.id, livePanel: "总结" },
+    first,
+    {
+      ...closedWithProgress,
+      analysis_progress: { ...progress, task_id: first.id },
+    },
+  );
+  expect(await screen.findByText("本场总结发布记录尚未同步，暂时无法核对发布任务。")).toBeVisible();
+  expect(screen.queryByText("当前总结由这项任务发布。")).toBeNull();
+});
+
 it.each([
   [taskFixture.id, "当前总结由这项任务发布。"],
   [first.id, "当前总结由其他任务发布，请返回任务详情查看原结果。"],
@@ -3062,23 +3155,7 @@ it.each([
         },
       }),
     ),
-    http.get(content + "/live-summary", () =>
-      HttpResponse.json({
-        session_id: session.id,
-        content_id: session.content_id,
-        task_id,
-        version: "c".repeat(64),
-        title: "整场复盘",
-        brief: { heading: "开场", text: "内容", anchor_ids: [] },
-        sections: [],
-        citations: [],
-        partial: false,
-        simulated: false,
-        gaps: [],
-        limitations: [],
-        transcribed_bps: 10000,
-      }),
-    ),
+    http.get(content + "/live-summary", () => HttpResponse.json({ ...publishedReport, task_id })),
   );
   openTaskResult(
     { taskSession: session.id, taskOriginId: taskFixture.id, livePanel: "总结" },

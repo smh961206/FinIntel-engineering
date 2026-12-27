@@ -31,6 +31,22 @@ export function summaryPublished(progress: Progress | null | undefined) {
   return progress?.summary_state === "READY" || progress?.summary_state === "PARTIAL";
 }
 
+export function summaryReadIssue(
+  session: ApiSchemas["LiveSession"],
+  report: ApiSchemas["LiveTranscriptSummary"] | null | undefined,
+  readFailed: boolean,
+) {
+  const progress = session.analysis_progress;
+  if (!summaryPublished(progress)) return;
+  if (readFailed) return "整场总结读取失败，暂时无法核对发布结果。";
+  if (report === undefined) return "正在核对本场已发布的整场总结。";
+  if (!report) return "暂未读到已发布的下播整场总结。";
+  if (report.session_id !== session.id || report.content_id !== session.content_id)
+    return "总结与当前场次不匹配。";
+  if (progress?.task_id && report.task_id !== progress.task_id)
+    return "本场总结发布记录尚未同步，暂时无法核对发布任务。";
+}
+
 export function summaryTiming(progress: Progress) {
   const seconds = progress.summary_idle_seconds;
   if (progress.summary_state !== "WAITING" || seconds == null) return "";
