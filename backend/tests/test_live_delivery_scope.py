@@ -1,6 +1,7 @@
 """只编译合成任务，验证分页限制进入交付和恢复集合，而非只限制最外层。"""
 
 import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
@@ -76,3 +77,62 @@ def test_failed_page_keeps_possible_successors_outside_page() -> None:
         "manual_reconciliation_required"
         in db.execute.await_args.args[0].compile(dialect=PGDialectAsync_psycopg()).params.values()
     )
+
+
+def test_overview_skips_full_manifest_and_segment_scan_for_healthy_rows() -> None:
+    now = datetime(2026, 12, 27, tzinfo=UTC)
+    db = AsyncMock()
+    db.execute.side_effect = [
+        [
+            ("live.summary", "SUCCESS", UUID(int=1), now, now, None, None, 1),
+            ("live_segment.correct", "SUCCESS", UUID(int=2), now, now, None, None, 2),
+            ("live_segment.correct", "RECOVERED", UUID(int=3), now, now, None, {}, 1),
+            ("legacy.final_timeline", "SUCCESS", UUID(int=4), now, now, None, None, 1),
+        ],
+        [],
+    ]
+    health, tasks = asyncio.run(stage_overview(db, UUID(int=7)))
+    db.execute.assert_awaited_once()
+    assert {key for _, _, key in tasks} == {UUID(int=1), UUID(int=2)}
+    correct, summary = health
+    assert (correct.retries, correct.failures, summary.state) == (1, 1, "SUCCESS")
+    query = db.execute.await_args.args[0]
+    assert "THEN finintel.tasks.input_manifest END" in _sql(query)
+
+
+def test_overview_fetches_only_referenced_failed_correction_segments() -> None:
+    now = datetime(2026, 12, 27, tzinfo=UTC)
+    content, segment = UUID(int=7), UUID(int=9)
+    manifest = {"semantic_inputs": {"segment_id": str(segment)}}
+    db = AsyncMock()
+    db.execute.side_effect = [
+        [
+            ("live_segment.correct", state, UUID(int=i), now, now, None, manifest, 1)
+            for i, state in enumerate(("FAILED", "PARTIAL_SUCCESS"), 1)
+        ],
+        [(segment, 3, 1000, 2000)],
+    ]
+    health, _ = asyncio.run(stage_overview(db, content))
+    assert db.execute.await_count == 2
+    query = db.execute.await_args.args[0]
+    compiled = query.compile(dialect=PGDialectAsync_psycopg())
+    assert "transcript_segments.id IN" in str(compiled)
+    assert "transcript_segments.content_id =" in str(compiled)
+    assert [segment] in compiled.params.values()
+    assert content in compiled.params.values()
+    assert [item.sequence for item in health[0].issues] == [3, 3]
+
+
+def test_bad_correction_reference_never_falls_back_to_all_segments() -> None:
+    now = datetime(2026, 12, 27, tzinfo=UTC)
+    db = AsyncMock()
+    manifest = {"semantic_inputs": {"segment_id": "invalid", "sequence_no": 0}}
+    db.execute.return_value = [
+        ("live_segment.correct", "FAILED", UUID(int=1), now, now, None, manifest, 1),
+    ]
+    health, _ = asyncio.run(stage_overview(db, UUID(int=7)))
+    db.execute.assert_awaited_once()
+    issue = health[0].issues[0]
+    assert issue.sequence == 0
+    assert issue.start_ms is None
+    assert issue.end_ms is None

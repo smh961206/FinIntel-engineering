@@ -25,6 +25,7 @@ from finintel.task_stages import (
     STAGE_ORDER,
     STAGE_SOURCE_KINDS,
     task_stage,
+    task_stage_expr,
 )
 
 UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
@@ -167,6 +168,15 @@ def _reason_code(value: str | None, state: str) -> str:
     return value if value and re.fullmatch("[A-Z][A-Z0-9_]{1,63}", value) else state
 
 
+def _correction_segment_id(manifest: object) -> UUID | None:
+    inputs = _mapping(_mapping(manifest).get("semantic_inputs"))
+    segment_id = inputs.get("segment_id")
+    try:
+        return UUID(segment_id) if isinstance(segment_id, str) else None
+    except ValueError:
+        return None
+
+
 def issue_from_task(
     *,
     kind: str,
@@ -187,11 +197,7 @@ def issue_from_task(
     if start is not None and end is None and samples:
         end = start + (samples + 15) // 16
     if kind == "live_segment.correct":
-        segment_id = inputs.get("segment_id")
-        try:
-            key = UUID(segment_id) if isinstance(segment_id, str) else None
-        except ValueError:
-            key = None
+        key = _correction_segment_id(manifest)
         if key and key in segments:
             sequence, start, end = segments[key]
     if kind == "transcript.reading_layout":
@@ -246,13 +252,14 @@ async def stage_overview(
     )
     q = (
         select(
-            Task.kind,
+            task_stage_expr(),
             live_task_state([content]),
             Task.id,
             Task.updated_at,
             Task.created_at,
             Task.control_reason,
-            Task.input_manifest,
+            # 阶段已由 SQL 归类。仅可能进入异常列表的任务需要读取输入以定位分片。
+            case((Task.state.in_(("FAILED", "PARTIAL_SUCCESS")), Task.input_manifest)),
             attempts.c.n,
         )
         .outerjoin(attempts, Task.id == attempts.c.task_id)
@@ -260,17 +267,27 @@ async def stage_overview(
         .order_by(Task.updated_at.desc(), Task.id.desc())
     )
     rows = list(await db.execute(q))
-    segments = {
-        key: (sequence, start, end)
-        for key, sequence, start, end in await db.execute(
+    segment_ids = {
+        segment
+        for kind, state, _, _, _, _, manifest, _ in rows
+        if kind == "live_segment.correct"
+        and state in ("FAILED", "PARTIAL_SUCCESS")
+        and (segment := _correction_segment_id(manifest)) is not None
+    }
+    segments: dict[UUID, tuple[int, int, int]] = {}
+    if segment_ids:
+        positions = await db.execute(
             select(
                 TranscriptSegment.id,
                 TranscriptSegment.sequence_no,
                 TranscriptSegment.start_ms,
                 TranscriptSegment.end_ms,
-            ).where(TranscriptSegment.content_id == content)
+            ).where(
+                TranscriptSegment.content_id == content,
+                TranscriptSegment.id.in_(segment_ids),
+            )
         )
-    }
+        segments = {key: (sequence, start, end) for key, sequence, start, end in positions}
     tasks = [
         (stage, state, key)
         for kind, state, key, _, _, _, manifest, _ in rows
