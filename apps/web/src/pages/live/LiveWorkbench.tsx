@@ -67,7 +67,7 @@ function followLabel(held: boolean, playing: boolean, latest: boolean) {
   return latest ? "跟随最新" : "自由阅读";
 }
 
-const maxTaskLookupPages = 10;
+const maxSliceLookupPages = 10;
 
 interface Props {
   origin?: TaskResultOrigin | null;
@@ -303,6 +303,36 @@ export function LiveWorkbench({
   const summaryPanel = useRef<HTMLDivElement>(null);
   const [manualTimeline, setManualTimeline] = useState<string | null>(null);
   const chronology = useRef<HTMLDivElement>(null);
+  const [topicOrigin, setTopicOrigin] = useState<{
+    sessionId: string;
+    version: string;
+    entry: string;
+    anchor: string;
+  }>();
+  // 主题的第一个锚点才是原句出处。时间相同、次要引用命中均不能替代它。
+  const linked = useMemo(() => {
+    if (!topicOrigin) return;
+    const valid =
+      topicOrigin.sessionId === session.id &&
+      current?.version_id === topicOrigin.version &&
+      current.entries.some(
+        (item) => item.entry_key === topicOrigin.entry && item.anchor_ids[0] === topicOrigin.anchor,
+      );
+    const matches = valid ? lines.filter((item) => item.anchor_id === topicOrigin.anchor) : [];
+    const segment = matches.length === 1 ? matches[0] : undefined;
+    return { valid, ambiguous: matches.length > 1, segment, entry: topicOrigin.entry };
+  }, [current, lines, session.id, topicOrigin]);
+  const returnEntry = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const entry = returnEntry.current;
+    if (panelName !== "时间轴" || !entry) return;
+    returnEntry.current = null;
+    const button = Array.from(
+      chronology.current?.querySelectorAll<HTMLButtonElement>("[data-topic-entry]") ?? [],
+    ).find((item) => item.dataset.topicEntry === entry);
+    button?.scrollIntoView({ block: "nearest" });
+    button?.focus({ preventScroll: true });
+  }, [panelName]);
   const shouldLocate =
     openPanel !== "时间轴" &&
     openPanel !== "总结" &&
@@ -312,10 +342,15 @@ export function LiveWorkbench({
     "checking" | "pending" | "paused" | "missing" | "done"
   >(origin?.pending ? "checking" : shouldLocate ? "pending" : "done");
   // 连续补读分片时，来源失效也必须停止后续自动定位。
-  if (origin?.issue && sliceStatus !== "done") setSliceStatus("done");
+  if ((linked ? !linked.valid : origin?.issue) && sliceStatus !== "done") setSliceStatus("done");
   else if (sliceStatus === "checking" && !origin?.pending)
     setSliceStatus(shouldLocate ? "pending" : "done");
   const requestedCursors = useRef(new Set<string>());
+  const lookupSource = linked ? linked.segment : taskSource;
+  const lookupLine = useMemo(
+    () => lookupSource && sentences.find((item) => item.sourceIds.includes(lookupSource.id)),
+    [lookupSource, sentences],
+  );
   const transcriptPending = !!(
     loading?.transcript ||
     pagination?.busy ||
@@ -324,18 +359,20 @@ export function LiveWorkbench({
     failures?.transcript ||
     nextPageFailed
   );
+  // 已加载的主题原句可独立阅读，后续分页的失败不应阻止定位。
+  const waitForSlice = linked && lookupLine ? !!loading?.transcript : transcriptPending;
   useEffect(() => {
     if (
       (sliceStatus !== "pending" && sliceStatus !== "paused") ||
       panelName !== "逐字稿" ||
-      transcriptPending
+      waitForSlice
     )
       return;
-    const line = taskSource && sentences.find((item) => item.sourceIds.includes(taskSource.id));
+    const line = lookupLine;
     if (!line) {
-      if (!hasMore) setSliceStatus("missing");
+      if (!hasMore || linked?.ambiguous) setSliceStatus("missing");
       else if (sliceStatus === "paused") return;
-      else if (!pagination?.cursor || requestedCursors.current.size >= maxTaskLookupPages)
+      else if (!pagination?.cursor || requestedCursors.current.size >= maxSliceLookupPages)
         setSliceStatus("paused");
       else if (!requestedCursors.current.has(pagination.cursor)) {
         requestedCursors.current.add(pagination.cursor);
@@ -345,10 +382,25 @@ export function LiveWorkbench({
     }
     setSliceStatus("done");
     setClickedLine(line.id);
-    const row = transcript.current?.querySelector(`[data-segment-id="${line.id}"]`);
+    const row = Array.from(transcript.current?.getElementsByTagName("article") ?? []).find(
+      (item) => item.dataset.segmentId === line.id,
+    );
     row?.scrollIntoView({ block: "center" });
-  }, [hasMore, pagination, panelName, sentences, sliceStatus, taskSource, transcriptPending]);
+    if (linked) row?.querySelector<HTMLElement>("[data-source]")?.focus({ preventScroll: true });
+  }, [hasMore, pagination, panelName, sliceStatus, lookupLine, waitForSlice, linked]);
+
+  function topicStatus() {
+    if (!linked?.valid) return "时间轴已更新，无法返回原主题";
+    if (linked.ambiguous) return "关联分片不唯一，无法定位";
+    if (sliceStatus === "missing") return "未找到关联分片";
+    if (sliceStatus === "pending")
+      return pagination?.failed || failures?.transcript || nextPageFailed
+        ? "关联分片读取失败"
+        : "正在查找关联分片";
+    return lookupLine?.id === clickedLine ? "已定位关联分片" : "来自时间轴";
+  }
   const keyword = search.trim();
+  const searchMore = !!keyword && (!linked || transcriptHold === "inspect");
   const results = useMemo(() => {
     if (!keyword) return [];
     const pattern = keywordPattern(keyword);
@@ -390,11 +442,31 @@ export function LiveWorkbench({
   );
 
   function switchPanel(name: typeof panelName) {
+    setTopicOrigin(undefined);
     if (origin?.pending) openedPanel.current = true;
     setSliceStatus("done");
     setPanelName(name);
     const tab = name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab;
     tab.current?.focus({ preventScroll: true });
+  }
+
+  function openTopicTranscript(topic: Topic) {
+    const anchor = topic.anchor_ids[0];
+    if (!current || !anchor) return;
+    pause();
+    holdTranscript("manual");
+    setTimelineHold(true);
+    setClickedLine(null);
+    setMissingRow(null);
+    requestedCursors.current.clear();
+    switchPanel("逐字稿");
+    setTopicOrigin({
+      sessionId: session.id,
+      version: current.version_id,
+      entry: topic.entry_key,
+      anchor,
+    });
+    setSliceStatus("pending");
   }
 
   function changeSearch(value: string) {
@@ -420,6 +492,7 @@ export function LiveWorkbench({
     if (!results.length) return;
     const hit = results[(resultIndex + delta + results.length) % results.length];
     if (hit) {
+      setSliceStatus("done");
       holdTranscript("inspect");
       setResultId(hit.key);
     }
@@ -761,7 +834,7 @@ export function LiveWorkbench({
   const versionMessage = origin?.task
     ? failures?.[resource]
       ? "直播资料读取失败，暂时无法核对版本。"
-      : loading?.[resource] || (sliceStatus === "pending" && !taskSource && hasMore)
+      : loading?.[resource] || (!linked && sliceStatus === "pending" && !taskSource && hasMore)
         ? "正在核对任务结果版本…"
         : taskVersionMessage(origin.task, session, taskSource, current, summary)
     : undefined;
@@ -970,6 +1043,21 @@ export function LiveWorkbench({
               aria-label="逐字稿"
             >
               <div className="space-y-2 px-4 pt-1 pb-1.5 empty:hidden">
+                {linked && (
+                  <div className="flex items-center justify-between gap-1 text-xs text-muted">
+                    <span role="status">{topicStatus()}</span>
+                    <Button
+                      size="compact"
+                      className="pointer-coarse:min-h-11"
+                      onClick={() => {
+                        if (linked.valid) returnEntry.current = linked.entry;
+                        switchPanel("时间轴");
+                      }}
+                    >
+                      {linked.valid ? "返回原主题" : "查看当前时间轴"}
+                    </Button>
+                  </div>
+                )}
                 {(lines.length > 0 || hasMore || !!search) && (
                   <ReadingSearch
                     label="逐字稿"
@@ -992,11 +1080,15 @@ export function LiveWorkbench({
                     )}
                   </ReadingSearch>
                 )}
-                {sliceStatus === "missing" && !taskSource && !transcriptPending && !hasMore && (
-                  <p role="status" className="px-1 text-xs text-muted">
-                    无法确认任务对应的文字，已打开本场逐字稿。
-                  </p>
-                )}
+                {!linked &&
+                  sliceStatus === "missing" &&
+                  !taskSource &&
+                  !transcriptPending &&
+                  !hasMore && (
+                    <p role="status" className="px-1 text-xs text-muted">
+                      无法确认任务对应的文字，已打开本场逐字稿。
+                    </p>
+                  )}
                 {sliceStatus === "paused" && hasMore && !transcriptPending && (
                   <p role="status" className="px-1 text-xs text-muted">
                     已暂停自动加载。手动加载更多逐字稿可继续定位。
@@ -1008,7 +1100,7 @@ export function LiveWorkbench({
                   </p>
                 )}
               </div>
-              {keyword && !composing && hasMore && pagination && (
+              {searchMore && !composing && hasMore && pagination && (
                 <TranscriptSearchProgress
                   key={keyword}
                   pagination={pagination}
@@ -1121,7 +1213,7 @@ export function LiveWorkbench({
               {nextPageFailed && failures?.transcript && (
                 <div className="border-t border-border p-3">{failures.transcript}</div>
               )}
-              {!keyword && hasMore && pagination && !pagination.failed && (
+              {!searchMore && hasMore && pagination && !pagination.failed && (
                 <div className="border-t border-border p-2">
                   <Button
                     className="w-full"
@@ -1243,6 +1335,7 @@ export function LiveWorkbench({
                             key={topic.entry_key}
                             origin={playback?.origin_ms ?? 0}
                             topic={topic}
+                            onTranscript={openTopicTranscript}
                             playing={!!playback && topic.entry_key === playingTopic}
                             onSeek={target === undefined ? undefined : () => showPlayback(target)}
                           />

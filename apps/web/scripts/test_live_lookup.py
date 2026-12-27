@@ -53,6 +53,7 @@ def verify(
     clip: Path | None = None,
     empty_documents: bool = False,
     check_background: bool = False,
+    check_reference: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -120,7 +121,7 @@ def verify(
         "summary": "合成测试",
         "state": "OPEN",
         "part_no": 1,
-        "start_ms": 7000 if clip else 51000,
+        "start_ms": 7000 if clip else (50000 if check_reference else 51000),
         "end_ms": 9000 if clip else 52000,
         "anchor_ids": [key(207 if clip else 251)],
     }
@@ -231,7 +232,7 @@ def verify(
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
-            if stop or removed is not None:
+            if stop or check_reference or removed is not None:
                 route.fulfill(status=204)
             else:
                 streams.append(route)
@@ -248,6 +249,32 @@ def verify(
 
     context.route("**/*", intercept)
     page.goto(f"{ORIGIN}/live/{key(1)}")
+    if check_reference:
+        # 主引用在第 3 页，主题时间特意与引用错开，防止按邻近时间猜句。
+        tabs = page.get_by_role("group", name="切换工作区")
+        activate(tabs.get_by_role("button", name="时间轴", exact=True))
+        region = page.get_by_role("region", name="主题时间轴")
+        searchbox = region.get_by_role("searchbox", name="搜索整场时间轴")
+        searchbox.fill("合成")
+        reference = region.get_by_role("button", name="查看关联逐字稿", exact=True)
+        expect(reference).to_be_visible()
+        check_width()
+        activate(reference)
+        expect(page.get_by_text("已定位关联分片", exact=False)).to_be_visible()
+        pane = page.get_by_label("逐字稿分片", exact=True)
+        expect(pane.get_by_text("离线分片 51", exact=True)).to_be_in_viewport()
+        assert calls == [0, 25, 50], calls
+        check_width()
+        activate(page.get_by_role("button", name="返回原主题", exact=True))
+        expect(searchbox).to_have_value("合成")
+        expect(reference).to_be_focused()
+        expect(reference).to_be_in_viewport()
+        expect(pane).to_be_hidden()
+        check_width()
+        assert not errors, errors
+        context.close()
+        print(width, "无视频按主引用跨三页，返回原主题恢复搜索和焦点通过")
+        return
     if clip:
         video = page.get_by_label("录像播放器")
         media = page.get_by_role("region", name="媒体回放")
@@ -755,6 +782,16 @@ def verify(
         expect(transcript).to_be_hidden()
         activate(topic)
         expect(transcript).to_be_hidden()
+        prior_position = timeline_slider.input_value()
+        expect(video).to_have_js_property("paused", True)
+        activate(timeline.get_by_role("button", name="查看关联逐字稿", exact=True))
+        expect(page.get_by_text("已定位关联分片", exact=False)).to_be_visible()
+        expect(transcript.get_by_text("离线分片 7", exact=True)).to_be_in_viewport()
+        check_width()
+        activate(page.get_by_role("button", name="返回原主题", exact=True))
+        expect(transcript).to_be_hidden()
+        expect(video).to_have_js_property("paused", True)
+        assert timeline_slider.input_value() == prior_position
         activate(tabs.get_by_role("button", name="逐字稿", exact=True))
         before_search = timeline_slider.input_value()
         search.fill("离线分片 51")
@@ -974,6 +1011,7 @@ if __name__ == "__main__":
                 timeout=15,
             )
             for w, h in [(390, 844), (320, 640), (1440, 900)]:
+                verify(browser, root, False, w, h, check_reference=True)
                 for stopped in (False, True):
                     verify(browser, root, stopped, w, h)
             for w, h in [(390, 844), (1440, 900)]:
