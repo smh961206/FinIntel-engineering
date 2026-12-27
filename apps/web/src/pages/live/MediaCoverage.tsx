@@ -1,5 +1,7 @@
 import type { ApiSchemas } from "../../api/client";
 
+import { offset } from "./playbackTime";
+
 type Progress = ApiSchemas["LiveAnalysisProgress"];
 
 function coverageLabel(bps: number | null | undefined) {
@@ -20,6 +22,29 @@ const sources = [
   ["原文边界覆盖", "reading_deterministic_bps"],
   ["系统补偿覆盖", "reading_fallback_bps"],
 ] as const;
+
+function AudioGaps({ progress }: { progress: Progress }) {
+  const ranges = progress.audio_gaps ?? [];
+  const count = progress.audio_gap_count ?? ranges.length;
+  if (!count) return null;
+  const label = `音频缺口 ${count} 处`;
+  if (!ranges.length) return <p className="text-xs text-muted">{label}</p>;
+  return (
+    <details className="text-xs leading-5 text-secondary">
+      <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-accent">
+        {label}
+        {ranges.length < count && `（展示 ${ranges.length} 处）`}
+      </summary>
+      <ul className="flex flex-wrap gap-x-4 tabular-nums" aria-label="音频缺口区间">
+        {ranges.map(({ start_ms, end_ms }) => (
+          <li key={`${start_ms}-${end_ms}`}>
+            {offset(start_ms, true)}–{offset(end_ms, true)}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 export function MediaCoverage({ progress }: { progress: Progress }) {
   const emptyMs = progress.empty_asr_ms;
@@ -56,6 +81,7 @@ export function MediaCoverage({ progress }: { progress: Progress }) {
           );
         })}
       </dl>
+      <AudioGaps progress={progress} />
       {!!emptyMs && (
         <p className="text-xs leading-5 text-muted">
           已完成识别但未返回文字的音频共 {emptyMs / 1000} 秒，不计入正文覆盖率。

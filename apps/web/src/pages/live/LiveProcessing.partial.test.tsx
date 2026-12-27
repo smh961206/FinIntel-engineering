@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { expect, it } from "vitest";
 
 import type { ApiSchemas } from "../../api/client";
+import { sessionAINotices } from "./sessionPresentation";
 import { LiveProcessing } from "./LiveProcessing";
 
 const session: ApiSchemas["LiveSession"] = {
@@ -105,25 +106,123 @@ it("校对和分段按媒体时长分别展示总覆盖与来源，零覆盖与�
   expect(coverage.getByText(/覆盖率不代表质量/)).toBeVisible();
 });
 
-it("把已发布但覆盖不完整的总结显示为部分完成", async () => {
-  const user = userEvent.setup();
+it.each([
+  ["douyin", "PARTIAL", "PARTIAL_SUCCESS"],
+  ["bilibili", "READY", "FAILED"],
+] as const)(
+  "%s 已发布总结保留材料和本地来源诊断，已恢复异常不再提示",
+  async (platform, summary_state, state) => {
+    const progress = session.analysis_progress;
+    const row = session.stage_health?.[0];
+    if (!progress || !row) throw Error("缺少测试进度");
+    const live = {
+      ...session,
+      platform,
+      ai_state: "PARTIAL_SUCCESS",
+      stage_health: [{ ...row, state }],
+      analysis_progress: {
+        ...progress,
+        summary_state,
+        summary_message: "已按核验分章汇编，部分章节使用本地摘录。",
+        audio_gap_count: 3,
+        audio_gaps: [
+          { start_ms: 30123, end_ms: 32000 },
+          { start_ms: 66000, end_ms: 68000 },
+          { start_ms: 74000, end_ms: 76000 },
+        ],
+      },
+    };
+    expect(sessionAINotices(live)).toEqual([]);
+    render(
+      <MemoryRouter>
+        <LiveProcessing session={live} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("processing-error")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("status", { name: "本场处理概况" })).toHaveTextContent(
+      "共 1 个阶段 · 1 个已完成",
+    );
+    expect(dialog.getByText("已完成")).toBeVisible();
+    expect(dialog.queryByText(/部分完成|待关注/)).toBeNull();
+    expect(dialog.getByText(/本地摘录/)).toBeVisible();
+    expect(dialog.getByText("历史异常").closest("div")).toHaveTextContent("13");
+    expect(dialog.getByText("97.47%")).toBeVisible();
+    await userEvent.click(dialog.getByText("音频缺口 3 处"));
+    expect(dialog.getByRole("list", { name: "音频缺口区间" })).toHaveTextContent(
+      "00:00:30.123–00:00:32",
+    );
+  },
+);
+
+it.each([
+  ["RECONCILE", "待对账"],
+  ["BUDGET", "等待预算"],
+  ["QUEUE", "排队中"],
+] as const)("本轮%s 不使用已成功分章宣告发布", async (summary_wait_reason, label) => {
+  const progress = session.analysis_progress;
+  if (!progress) throw Error("缺少测试进度");
+  const live: ApiSchemas["LiveSession"] = {
+    ...session,
+    analysis_progress: {
+      ...progress,
+      summary_state: "WAITING",
+      summary_wait_reason,
+      summary_message: "尚未发布",
+    },
+  };
   render(
     <MemoryRouter>
-      <LiveProcessing session={session} />
+      <LiveProcessing session={live} />
     </MemoryRouter>,
   );
+  expect(!!screen.queryByTestId("processing-error")).toBe(summary_wait_reason === "RECONCILE");
+  await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText(label)).toBeVisible();
+  expect(dialog.queryByText(/已完成/)).toBeNull();
+});
 
-  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
-  expect(dialog.getByText("本场有阶段待对账或部分完成")).toBeVisible();
-  const card = dialog.getByText("下播整场总结").closest("li");
-  expect(card).not.toBeNull();
-  if (!card) throw new Error("缺少下播整场总结卡片");
-  expect(within(card).getByText("部分完成")).toBeVisible();
-  expect(
-    within(card).getByText("整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。"),
-  ).toBeVisible();
-  expect(within(card).queryByText("下播整场总结成功")).not.toBeInTheDocument();
+it("已交付仍单列其他阶段未恢复失败，补救后不再被历史分组触发红点", () => {
+  const row = session.stage_health?.[0];
+  if (!row) throw Error("缺少阶段");
+  const live: ApiSchemas["LiveSession"] = {
+    ...session,
+    ai_state: "PARTIAL_SUCCESS",
+    task_groups: [
+      { kind: "live_segment.asr", state: "FAILED", count: 1, task_id: row.last_task_id },
+    ],
+    stage_health: [row, { ...row, kind: "live_segment.asr", unrecovered_failures: 1 }],
+  };
+  const view = (value: ApiSchemas["LiveSession"]) => (
+    <MemoryRouter>
+      <LiveProcessing session={value} />
+    </MemoryRouter>
+  );
+  const { rerender } = render(view(live));
+  expect(screen.getByTestId("processing-error")).toBeInTheDocument();
+  expect(sessionAINotices(live)).toContainEqual({ text: "AI 处理失败", warning: true });
+  const recovered = { ...live, stage_health: [row, { ...row, kind: "live_segment.asr" }] };
+  rerender(view(recovered));
+  expect(screen.queryByTestId("processing-error")).toBeNull();
+  expect(sessionAINotices(recovered)).toEqual([]);
+});
+
+it("仅有旧列表混合状态或分章成功记录时不推测整场交付", async () => {
+  const { analysis_progress, stage_health, ...listed } = session;
+  expect(analysis_progress).toBeTruthy();
+  expect(sessionAINotices({ ...listed, ai_state: "PARTIAL_SUCCESS" })).toEqual([
+    { text: "AI 结果待核对", warning: false },
+  ]);
+  render(
+    <MemoryRouter>
+      <LiveProcessing session={{ ...listed, stage_health: stage_health ?? [] }} defaultOpen />
+    </MemoryRouter>,
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText("待核对")).toBeVisible();
+  expect(dialog.queryByText(/已完成|部分完成/)).toBeNull();
 });
 
 it("空识别结束后显示无可用逐字稿，不再保留进行中动画", async () => {
@@ -157,7 +256,7 @@ it("空识别结束后显示无可用逐字稿，不再保留进行中动画", a
   expect(trigger.querySelector("[data-testid=processing-active]")).toBeNull();
   await user.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
-  expect(dialog.getByText("本场有阶段待对账或部分完成")).toBeVisible();
+  expect(dialog.getByText("本场有阶段需要关注")).toBeVisible();
   expect(dialog.getAllByText("0.00%").length).toBe(3);
   const card = dialog.getByText("下播整场总结").closest("li");
   expect(card).not.toBeNull();

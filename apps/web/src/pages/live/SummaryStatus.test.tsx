@@ -86,16 +86,16 @@ it.each([
   "CANCELLED",
   "NONE",
   "UNAVAILABLE",
-] as const)("总结状态 %s 仅在执行和读取时显示加载反馈", (summary_state) => {
+] as const)("总结状态 %s 仅在执行时显示加载反馈", (summary_state) => {
   const { container } = render(<SummaryStatus progress={{ ...progress, summary_state }} />);
   expect(container.querySelector("[data-reading-placeholder]") !== null).toBe(
     ["WAITING", "PROCESSING"].includes(summary_state),
   );
   expect(container.querySelector("svg.motion-safe\\:animate-spin") !== null).toBe(
-    ["PROCESSING", "READY"].includes(summary_state),
+    summary_state === "PROCESSING",
   );
   expect(container.querySelector("[data-summary-state-icon]") !== null).toBe(
-    !["WAITING", "PROCESSING", "READY"].includes(summary_state),
+    !["WAITING", "PROCESSING"].includes(summary_state),
   );
 });
 
@@ -202,19 +202,15 @@ it("跨阶段等待、执行共用图标与操作，指示环不闪烁，任务�
   expect(screen.getByText("/tasks?live_session_id=live&kind=live.summary")).toBeVisible();
 });
 
-it("本地汇编显示部分完成，不凭状态推测有录制或覆盖缺口", () => {
-  render(
-    <SummaryStatus
-      progress={{
-        ...progress,
-        summary_state: "PARTIAL",
-        summary_message: "详述未完成，按已校验的分章汇编。",
-      }}
-    />,
-  );
-  expect(screen.getByRole("status")).toHaveTextContent("详述未完成");
-  expect(screen.getByRole("status")).not.toHaveTextContent("覆盖不完整");
-});
+it.each(["READY", "PARTIAL"] as const)(
+  "进度 %s 但读取结束仍无正文时不能声称已完成",
+  (summary_state) => {
+    render(<SummaryStatus progress={{ ...progress, summary_state, summary_message: "已发布" }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("暂未读到已发布的下播整场总结");
+    expect(screen.getByRole("status")).toHaveTextContent("待核对");
+    expect(screen.getByRole("status")).not.toHaveTextContent(/已完成|部分完成/);
+  },
+);
 
 it("同时提供时间轴和任务入口时一个主按钮、一个次按钮", () => {
   render(

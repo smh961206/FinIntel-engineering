@@ -12,8 +12,29 @@ function knownState(state: string): state is Task["state"] {
   return Object.hasOwn(taskStateLabels, state);
 }
 
+export function stageFailed(row: Stage) {
+  // state 来自最近更新的任务，已恢复的失败仍可能最后更新。
+  return row.unrecovered_failures > 0 || (row.state === "FAILED" && row.failures === 0);
+}
+
+export function failedGroups(session: ApiSchemas["LiveSession"]) {
+  return (session.task_groups ?? []).filter(
+    (group) =>
+      group.state === "FAILED" && !session.stage_health?.some((row) => row.kind === group.kind),
+  );
+}
+
 function stageActivity(row: Stage) {
   const title = stageName(row);
+  if (row.reconciling > 0)
+    return {
+      badge: "待对账",
+      tone: "warning" as const,
+      text:
+        title +
+        "调用结果待对账，暂不重发" +
+        (row.reconciling > 1 ? `（${row.reconciling} 项）` : ""),
+    };
   if (row.running > 0) {
     const extra = row.pending > 0 ? `，另有 ${row.pending} 项等待处理` : "";
     return {
@@ -28,15 +49,6 @@ function stageActivity(row: Stage) {
       tone: "neutral" as const,
       text: title + "等待处理" + (row.pending > 1 ? `（${row.pending} 项）` : ""),
     };
-  if (row.reconciling > 0)
-    return {
-      badge: "待对账",
-      tone: "warning" as const,
-      text:
-        title +
-        "调用结果待对账，暂不重发" +
-        (row.reconciling > 1 ? `（${row.reconciling} 项）` : ""),
-    };
   return null;
 }
 
@@ -44,18 +56,13 @@ export function stageCurrentStatus(row: Stage) {
   const activity = stageActivity(row);
   if (activity) return activity;
   const title = stageName(row);
-  if (row.unrecovered_failures > 0 && row.state === "SUCCESS")
-    return {
-      badge: "成功",
-      tone: "success" as const,
-      text: `${title}成功，仍有 ${row.unrecovered_failures} 项未恢复失败`,
-    };
+  if (stageFailed(row)) return { badge: "失败", tone: "danger" as const, text: title + "失败" };
+  if (row.state === "PARTIAL_SUCCESS" || (row.kind === "live.summary" && row.state === "SUCCESS"))
+    return { badge: "待核对", tone: "neutral" as const, text: title + "交付结果待核对" };
   if (row.state === "FAILED")
-    return { badge: "失败", tone: "danger" as const, text: title + "失败" };
-  if (row.state === "PARTIAL_SUCCESS")
-    return { badge: "部分完成", tone: "warning" as const, text: title + "部分完成" };
+    return { badge: "已恢复", tone: "success" as const, text: title + "已恢复" };
   if (row.state === "SUCCESS")
-    return { badge: "成功", tone: "success" as const, text: title + "成功" };
+    return { badge: "已完成", tone: "success" as const, text: title + "成功" };
   const label = knownState(row.state) ? taskStateLabels[row.state] : row.state;
   return { badge: label, tone: "neutral" as const, text: title + label };
 }

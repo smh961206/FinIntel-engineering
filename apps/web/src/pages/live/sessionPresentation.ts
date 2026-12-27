@@ -1,6 +1,7 @@
 import type { ApiSchemas } from "../../api/client";
 import { formatBeijingTime } from "../../lib/utils";
 import { platform } from "../creatorConfig";
+import { failedGroups, stageFailed } from "./stageStatus";
 import { offset } from "./playbackTime";
 import { liveSourceName, liveTitle } from "./sessionTitle";
 
@@ -133,8 +134,20 @@ export function liveDelay(s: Session) {
 
 export function sessionAINotices(s: Session) {
   const notices: { text: string; warning: boolean }[] = [];
-  if (s.ai_state === "FAILED") notices.push({ text: "AI 处理失败", warning: true });
-  else if (s.ai_state === "PARTIAL_SUCCESS") notices.push({ text: "AI 部分完成", warning: true });
+  const progress = s.analysis_progress;
+  const failed =
+    progress?.summary_state === "FAILED" ||
+    s.stage_health?.some(stageFailed) ||
+    failedGroups(s).length > 0;
+  const reconcile =
+    progress?.summary_wait_reason === "RECONCILE" ||
+    s.stage_health?.some((row) => row.reconciling > 0);
+  if (failed || (s.ai_state === "FAILED" && !s.stage_health?.length && !progress))
+    notices.push({ text: "AI 处理失败", warning: true });
+  if (reconcile) notices.push({ text: "AI 待对账", warning: true });
+  // 旧列表的混合汇总不能单独证明成功或失败。
+  else if (s.ai_state === "PARTIAL_SUCCESS" && !s.stage_health?.length && !progress && !failed)
+    notices.push({ text: "AI 结果待核对", warning: false });
   else if (["RUNNING", "PROCESSING"].includes(s.ai_state))
     notices.push({ text: "AI 处理中", warning: false });
   const delay = liveDelay(s);
