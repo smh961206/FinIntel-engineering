@@ -11,6 +11,8 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import Connection, Select, create_engine
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Session
 
 from finintel.db.models import Task
@@ -88,7 +90,7 @@ def test_scheduler_entrypoint_uses_fair_selection(
         patch.object(scheduler, "ProcrastinateGateway"),
         patch.object(scheduler, "OutboxDispatcher", autospec=True) as dispatcher,
         patch.object(scheduler, "resume_live_media_cleanup"),
-        patch.object(TaskRuntime, "_lock_task", return_value=None) as lock,
+        patch.object(TaskRuntime, "_lock_waiting_candidate", return_value=None) as lock,
     ):
         database.return_value.session_factory = runtime_for(db).database.session_factory
         dispatcher.return_value.dispatch_once.return_value = DispatchReport()
@@ -135,6 +137,33 @@ def test_sweep_wraps_despite_arrivals_and_restart_does_not_skip(db: Connection) 
     assert asyncio.run(runtime_for(db)._waiting_task_ids(limit=6))[0].int == 1
 
 
+def test_only_waiting_candidates_skip_locked_rows() -> None:
+    session = AsyncMock()
+    database = Mock()
+    database.session_factory.return_value = session
+    runtime = SchedulerRuntime(database, limits=load_runtime_config().queues.limits)
+    head, peer = UUID(int=1), UUID(int=2)
+    # 第一项争用，第二项在取候选后暂停。两项都不得写入 Outbox。
+    session.scalar.side_effect = [None, Task(id=peer, control="paused"), None]
+    with (
+        patch.object(runtime, "_waiting_task_ids", return_value=[head, peer]),
+        patch("finintel.runtime.service.task_and_outbox") as enqueue,
+    ):
+        assert asyncio.run(runtime.release_waiting_tasks()) == 0
+    enqueue.assert_not_awaited()
+    # 非候选路径仍阻塞加锁，不能把争用误判为任务不存在。
+    asyncio.run(runtime._lock_task(session, head))
+    dialect: type[Dialect] = postgresql.dialect
+    first, second, ordinary = [
+        call.args[0].compile(dialect=dialect()) for call in session.scalar.await_args_list
+    ]
+    assert head in first.params.values()
+    assert peer in second.params.values()
+    assert str(first).endswith("FOR UPDATE SKIP LOCKED")
+    assert str(second).endswith("FOR UPDATE SKIP LOCKED")
+    assert str(ordinary).endswith("FOR UPDATE")
+
+
 def test_tick_rechecks_budget_dependencies_and_unknown_charges(db: Connection) -> None:
     runtime = runtime_for(db)
     insert(db, range(1, 7), "a")
@@ -175,7 +204,7 @@ def test_tick_rechecks_budget_dependencies_and_unknown_charges(db: Connection) -
     dispatcher = Mock(spec=OutboxDispatcher)
     dispatcher.dispatch_once.return_value = DispatchReport(published=1)
     with (
-        patch.object(runtime, "_lock_task", side_effect=lambda _, key: tasks[key]),
+        patch.object(runtime, "_lock_waiting_candidate", side_effect=lambda _, key: tasks[key]),
         patch("finintel.runtime.service.task_and_outbox") as enqueue,
         patch.object(runtime, "_append_task_event") as event,
     ):

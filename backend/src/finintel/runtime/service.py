@@ -1770,13 +1770,21 @@ class TaskRuntime:
                 await uow.commit()
         return queued
 
+    async def _lock_waiting_candidate(
+        self, session: AsyncSession, task_id: uuid.UUID
+    ) -> Task | None:
+        # 仅到期扫描允许跳过争用行，后续轮次会重新检查，避免阻塞同批其他待办。
+        return await session.scalar(
+            select(Task).where(Task.id == task_id).with_for_update(skip_locked=True)
+        )
+
     async def release_waiting_tasks(self, *, limit: int = 100) -> int:
         """Scheduler entry point; never waits inside a worker slot."""
         candidates = await self._waiting_task_ids(limit=limit)
         queued = 0
         for task_id in candidates:
             async with UnitOfWork(self.database.session_factory) as uow:
-                task = await self._lock_task(uow.session, task_id)
+                task = await self._lock_waiting_candidate(uow.session, task_id)
                 if task is None or task.control != TaskControl.NONE:
                     continue
                 if self.retry_approval_required(task) or await self.reconciliation_required(
