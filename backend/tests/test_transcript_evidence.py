@@ -54,7 +54,7 @@ def api(*, allowed: bool = True) -> tuple[TestClient, MagicMock]:
 
 def test_dual_text_requires_session_and_original_anchor() -> None:
     client, db = api(allowed=False)
-    assert client.get(URL).status_code == 401
+    assert client.get(URL, params={"include_raw": True}).status_code == 401
     db.scalar.assert_not_awaited()
     db.execute.assert_not_awaited()
     client, db = api()
@@ -117,7 +117,7 @@ def test_independent_alignment_and_unchanged_reading_page(
         dict(LINE.model_dump(), id=uuid4(), sequence_no=1),
     ]
     db.execute.side_effect = [rows, [(LINE.id, [80])]]
-    response = client.get(URL, params={"limit": 1})
+    response = client.get(URL, params={"limit": 1, "include_raw": True})
     assert response.status_code == 200
     assert "raw_text" in db.execute.await_args_list[0].args[0].selected_columns
     page = response.json()
@@ -147,7 +147,7 @@ def test_legacy_pauses_only_apply_to_displayed_text(
         row.update(text=RAW, corrected_version_id=None, raw_text=None)
     rows.mappings.return_value.all.return_value = [row]
     db.execute.side_effect = [rows, [(LINE.id, [80])]]
-    item = client.get(URL).json()["items"][0]
+    item = client.get(URL, params={"include_raw": True}).json()["items"][0]
     assert item["word_times"] == [{"offset": 0, "until": 1, "start_ms": 90, "end_ms": 1000}]
     assert "raw_word_times" not in item
     if corrected:
@@ -156,3 +156,23 @@ def test_legacy_pauses_only_apply_to_displayed_text(
     else:
         assert "raw_text" not in item
         assert item["text"] == RAW
+
+
+@pytest.mark.parametrize("params", [{}, {"include_raw": False}])
+def test_default_page_preserves_strict_single_text_response(
+    params: dict[str, bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live_documents, "audio_boundaries", AsyncMock(return_value=None))
+    monkeypatch.setattr(live_documents, "current_layouts", AsyncMock(return_value={}))
+    monkeypatch.setattr(live_documents, "read_alignment", lambda *args: [])
+    client, db = api()
+    rows = MagicMock()
+    rows.mappings.return_value.all.return_value = [LINE.model_dump()]
+    db.execute.side_effect = [rows, []]
+    response = client.get(URL, params=params)
+    assert response.status_code == 200
+    assert "raw_text" not in db.execute.await_args_list[0].args[0].selected_columns
+    (item,) = response.json()["items"]
+    assert item["text"] == LINE.text
+    assert "raw_text" not in item
+    assert "raw_word_times" not in item

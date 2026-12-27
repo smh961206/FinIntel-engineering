@@ -88,6 +88,7 @@ def mount_documents(router: APIRouter, database: Database) -> None:
     async def transcript(
         content_id: UUID,
         version_id: UUID | None = None,
+        include_raw: bool = False,
         part_no: Annotated[int | None, Query(ge=0)] = None,
         from_ms: Annotated[int | None, Query(ge=0)] = None,
         to_ms: Annotated[int | None, Query(ge=0)] = None,
@@ -98,7 +99,7 @@ def mount_documents(router: APIRouter, database: Database) -> None:
             raise HTTPException(501, "尚未接入逐字稿历史版本清单")
         if from_ms is not None and to_ms is not None and from_ms >= to_ms:
             raise HTTPException(422, "时间范围无效")
-        query = line_query(content_id, include_raw=True)
+        query = line_query(content_id, include_raw=include_raw)
         segment = TranscriptSegment
         if part_no is not None:
             query = query.where(segment.part_no == part_no)

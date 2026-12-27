@@ -10359,6 +10359,8 @@ export interface operations {
         parameters: {
             query?: {
                 version_id?: string;
+                /** @description 直播阅读需要双稿时显式请求同源原文及已有的原稿校时。默认保留单稿响应。 */
+                include_raw?: boolean;
                 part_no?: number;
                 from_ms?: number;
                 to_ms?: number;

@@ -190,6 +190,11 @@ def verify(
         items = [line(i) for i in range(n, n + 25)]
         items = [item for item in items if item["id"] != removed]
         if check_captions and n == 0:
+            query = parse_qs(urlsplit(route.request.url).query)
+            if query.get("include_raw") != ["true"]:
+                errors.append("双行字幕未请求原稿")
+                route.fulfill(json={"items": [], "next_cursor": None})
+                return
             # 同一分片各一整句，不用合成的逐字时间戳假定校对前后的对应关系。
             original = {**line(0), "text": "样本原文"}
             items = [

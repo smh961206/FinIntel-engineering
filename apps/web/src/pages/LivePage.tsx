@@ -193,10 +193,10 @@ function Documents({ session, origin }: { session: Session; origin: TaskResultOr
     refetchInterval: ({ state }) => livePlaybackInterval(session, !!state.data?.live),
   });
   const transcript = useInfiniteQuery({
-    queryKey: ["documents", id, "transcript"],
+    queryKey: ["documents", id, "transcript", "reading"],
     refetchOnMount: checking === "逐字稿" ? "always" : true,
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => getTranscript(id, pageParam, signal),
+    queryFn: ({ pageParam, signal }) => getTranscript(id, pageParam, signal, "reading"),
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: refreshing ? 30000 : false,
   });

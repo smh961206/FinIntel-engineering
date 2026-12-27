@@ -50,11 +50,15 @@ export async function getTranscript(
   content_id: string,
   cursor: string | null,
   signal: AbortSignal,
+  view: "reading" | "text" = "text",
 ) {
   return required(
     (
       await api.GET("/contents/{content_id}/transcript", {
-        params: { path: { content_id }, query: page(cursor) },
+        params: {
+          path: { content_id },
+          query: view === "reading" ? { ...page(cursor), include_raw: true } : page(cursor),
+        },
         signal,
       })
     ).data,
