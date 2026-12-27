@@ -3,6 +3,7 @@
 import argparse
 import re
 import sys
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -48,20 +49,39 @@ def _line_count(path: Path) -> int:
         return sum(1 for _ in stream)
 
 
+def _text(node: SyntaxTreeNode) -> str:
+    return "".join(n.content for n in node.walk() if n.type in {"text", "code_inline"})
+
+
 @lru_cache(maxsize=128)
 def _anchors(path: Path) -> set[str]:
-    text = path.read_text(encoding="utf-8")
-    headings = re.findall(r"^#{1,6} (.+)$", text, re.MULTILINE)
-    return {
-        re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-")
-        for heading in headings
-    } | set(re.findall(r'<a (?:id|name)="([^"]+)"', text))
+    # 仅解析实际标题和显式锚点，代码示例中的同名字符串不构成跳转目标。
+    tree = SyntaxTreeNode(MARKDOWN.parse(path.read_text(encoding="utf-8")))
+    anchors: set[str] = set()
+    for node in tree.walk():
+        if node.type == "heading":
+            slug = re.sub(r"[^\w -]", "", _text(node).lower()).replace(" ", "-")
+            name = slug
+            suffix = 0
+            while name in anchors:
+                suffix += 1
+                name = f"{slug}-{suffix}"
+            anchors.add(name)
+        elif node.type in {"html_inline", "html_block"} and (
+            match := re.match(r"""<a\s+(?:id|name)=["']([^"']+)["']""", node.content)
+        ):
+            anchors.add(match[1])
+    return anchors
 
 
 def check_link(root: Path, source: Path, href: str) -> bool:
     """只认仓库内的相对路径，不访问网络。外链和纯页内跳转不计作仓库证据。"""
     url = urlsplit(href)
-    if url.scheme or url.netloc or not url.path:
+    if url.scheme or url.netloc:
+        return False
+    if not url.path:
+        if url.fragment and unquote(url.fragment) not in _anchors(source):
+            raise ValueError(f"未找到 Markdown 锚点 {href}")
         return False
     path = Path(unquote(url.path))
     target = (source.parent / path).resolve()
@@ -79,12 +99,12 @@ def check_link(root: Path, source: Path, href: str) -> bool:
     return True
 
 
-def _empty(cell: SyntaxTreeNode) -> bool:
-    text = "".join(n.content for n in cell.walk() if n.type in {"text", "code_inline"})
-    return text.strip(" \t—–-…").lower() in {"", "todo", "tbd", "n/a", "待补"}
+def _visible(node: SyntaxTreeNode) -> str:
+    return "".join(c for c in _text(node) if unicodedata.category(c) != "Cf").strip()
 
 
 def audit(root: Path, expected: dict[str, str]) -> list[str]:
+    root = root.resolve()
     _anchors.cache_clear()
     _line_count.cache_clear()
     errors: list[str] = []
@@ -98,10 +118,26 @@ def audit(root: Path, expected: dict[str, str]) -> list[str]:
         tree = SyntaxTreeNode(MARKDOWN.parse(text))
         lines = text.splitlines()
         found = False
-        for table in (node for node in tree.children if node.type == "table"):
+        for table in tree.walk():
+            if table.type == "paragraph" and table.map:
+                # 空行会截断表格，后续任务行降为普通段落，不能静默跳过重复任务。
+                for number, raw in enumerate(
+                    table.children[0].content.splitlines(), table.map[0] + 1
+                ):
+                    fields = raw.strip().removeprefix("|").split("|")
+                    if len(fields) >= len(HEADER) and fields[0].strip() in expected:
+                        errors.append(
+                            f"{source.name}:{number} 任务 {fields[0].strip()} 在审计表外"
+                        )
+            if table.type != "table":
+                continue
             rows = [node for node in table.walk() if node.type == "tr"]
             header = tuple(cell.children[0].content for cell in rows[0].children)
             if header != HEADER:
+                if header[:2] == HEADER[:2] or any(
+                    row.children[0].children[0].content in expected for row in rows[1:]
+                ):
+                    errors.append(f"{source.name} 任务表头不符 {header}")
                 continue
             found = True
             if len(rows) == 1:
@@ -112,7 +148,13 @@ def audit(root: Path, expected: dict[str, str]) -> list[str]:
                 assert row.map is not None
                 location = f"{source.name}:{row.map[0] + 1}"
                 # GFM 会截去多出的列，避免漏查最后一个链接。
-                raw = lines[row.map[0]].strip().removeprefix("|").removesuffix("|")
+                raw = (
+                    lines[row.map[0]]
+                    .lstrip(" >\t")
+                    .rstrip()
+                    .removeprefix("|")
+                    .removesuffix("|")
+                )
                 if len(re.split(r"(?<!\\)\|", raw)) != len(HEADER):
                     errors.append(f"{location} {key} 列数不符")
                 if key in seen:
@@ -125,14 +167,22 @@ def audit(root: Path, expected: dict[str, str]) -> list[str]:
                         f"{location} {key} 状态 {status!r} 应为 {expected[key]}"
                     )
                 for column, cell in zip(HEADER[2:], cells[2:], strict=True):
-                    if _empty(cell):
+                    if _visible(cell).strip(" —–-…").lower() in {
+                        "",
+                        "todo",
+                        "tbd",
+                        "n/a",
+                        "待补",
+                    }:
                         errors.append(f"{location} {key}「{column}」为空")
                 linked = False
                 for node in row.walk():
                     if node.type != "link":
                         continue
                     try:
-                        if check_link(root, source, str(node.attrGet("href"))):
+                        if check_link(
+                            root, source, str(node.attrGet("href"))
+                        ) and _visible(node):
                             linked = True
                     except (ValueError, OSError, RuntimeError) as exc:
                         errors.append(f"{location} {key} {exc}")
