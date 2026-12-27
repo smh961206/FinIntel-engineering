@@ -20,6 +20,7 @@ from finintel.live_read import (
 )
 from finintel.runtime.service import TaskRuntime, task_search_filter
 from finintel.runtime.states import TaskState
+from finintel.runtime.task_delivery import center_state
 from finintel.search import like_pattern, search_terms
 
 PG_DIALECT: type[Dialect] = postgresql.dialect
@@ -127,8 +128,14 @@ def test_task_list_filters_by_state_and_kind_groups() -> None:
                 limit=25,
             )
         ) == ([], None, 0)
-        query = postgres(uow.session.execute.await_args.args[0])
-        assert "finintel.tasks.state IN ('FAILED', 'PARTIAL_SUCCESS')" in query
+        statement = uow.session.execute.await_args.args[0]
+        expected = center_state().in_(["FAILED", "PARTIAL_SUCCESS"])
+        assert any(expected.compare(term) for term in statement.whereclause.get_children())
+        query = postgres(statement)
+        assert (
+            "THEN 'SUCCESS' ELSE finintel.tasks.state END IN ('FAILED', 'PARTIAL_SUCCESS')" in query
+        )
+        assert "finintel.tasks.state IN ('FAILED', 'PARTIAL_SUCCESS')" not in query
         assert "finintel.tasks.kind IN ('live_segment.correct', 'live_segment.asr')" in query
 
 
