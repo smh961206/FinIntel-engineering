@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ async function openWorkspace() {
       </>
     );
   }
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <SessionProvider>
         <Workspace />
@@ -44,7 +44,7 @@ async function openWorkspace() {
   );
   await screen.findByText(sessionFixture.csrf_token);
   client.setQueryData(cacheKey, "原会话");
-  return { client, user, waitForCheck: () => check };
+  return { client, user, unmount, waitForCheck: () => check };
 }
 
 function deferSessionCheck(result: sessionApi.Session) {
@@ -66,6 +66,28 @@ function rejectWrite() {
   return requests;
 }
 
+async function deferWriteProblem(status: 401 | 403) {
+  const code = status === 401 ? "AUTHENTICATION_REQUIRED" : "CSRF_REJECTED";
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const write = vi.fn(async () => {
+    await gate;
+    return HttpResponse.json({ code }, { status });
+  });
+  server.use(http.post("*/api/v1/credentials/bilibili/recheck", write));
+  const result = recheckCredential("bilibili", sessionFixture.csrf_token);
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  return async () => {
+    await act(async () => {
+      release();
+      await expect(result).rejects.toMatchObject({ status, problem: { code } });
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+  };
+}
+
 async function submitWrite() {
   await act(async () => {
     await expect(recheckCredential("bilibili", sessionFixture.csrf_token)).rejects.toMatchObject({
@@ -75,6 +97,71 @@ async function submitWrite() {
 }
 
 describe("工作区会话恢复", () => {
+  it.each([401, 403] as const)("注销后迟到的 %i 不会重新申请本机会话", async (status) => {
+    const { user } = await openWorkspace();
+    const finish = await deferWriteProblem(status);
+    server.use(http.post("*/api/v1/session/logout", () => new HttpResponse(null, { status: 204 })));
+    await user.click(screen.getByText("注销"));
+    await screen.findByText("已安全注销");
+    const check = vi.spyOn(sessionApi, "getSession");
+    await finish();
+    expect(check).not.toHaveBeenCalled();
+    expect(screen.getByText("已安全注销")).toBeVisible();
+  });
+
+  it.each([401, 403] as const)("重新登录后忽略旧请求的 %i，保留新输入和缓存", async (status) => {
+    const { client, user } = await openWorkspace();
+    const finish = await deferWriteProblem(status);
+    server.use(
+      http.post("*/api/v1/session/logout", () => new HttpResponse(null, { status: 204 })),
+      http.get("*/api/v1/session", () => HttpResponse.json(signedOut)),
+      http.post("*/api/v1/session/login", () =>
+        HttpResponse.json({ ...sessionFixture, csrf_token: "new-login" }),
+      ),
+    );
+    await user.click(screen.getByText("注销"));
+    await user.click(await screen.findByText("重新连接"));
+    await user.type(await screen.findByLabelText("本地密码"), "fixture");
+    await user.click(screen.getByText("进入 FinIntel"));
+    await screen.findByText("new-login");
+    await user.type(screen.getByLabelText("草稿"), "新输入");
+    client.setQueryData(cacheKey, "新会话");
+    const check = vi.spyOn(sessionApi, "getSession");
+    await finish();
+    expect(check).not.toHaveBeenCalled();
+    expect(screen.getByText("new-login")).toBeVisible();
+    expect(screen.getByLabelText("草稿")).toHaveValue("新输入");
+    expect(client.getQueryData(cacheKey)).toBe("新会话");
+  });
+
+  it("卸载后迟到的 401 不交给新挂载的工作区", async () => {
+    const first = await openWorkspace();
+    const finish = await deferWriteProblem(401);
+    first.unmount();
+    const next = await openWorkspace();
+    const check = vi.spyOn(sessionApi, "getSession");
+    await finish();
+    expect(check).not.toHaveBeenCalled();
+    expect(next.client.getQueryData(cacheKey)).toBe("原会话");
+  });
+
+  it("仅刷新 CSRF 令牌后，在途请求返回的同会话 401 仍触发失权处理", async () => {
+    const { client } = await openWorkspace();
+    const finish = await deferWriteProblem(401);
+    rejectWrite();
+    server.use(
+      http.get("*/api/v1/session", () =>
+        HttpResponse.json({ ...sessionFixture, csrf_token: "fresh" }),
+      ),
+    );
+    await submitWrite();
+    await screen.findByText("fresh");
+    server.use(http.get("*/api/v1/session", () => HttpResponse.json(signedOut)));
+    await finish();
+    await screen.findByLabelText("本地密码");
+    expect(client.getQueryData(cacheKey)).toBeUndefined();
+  });
+
   it("注销后迟到的实时连接检查不能重新打开工作区", async () => {
     const { client, user, waitForCheck } = await openWorkspace();
     const release = deferSessionCheck(sessionFixture);
