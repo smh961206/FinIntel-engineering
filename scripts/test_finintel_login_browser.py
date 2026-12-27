@@ -1060,6 +1060,44 @@ def task_filters(page: Page, guard: Guard) -> bool:
     return standard and not old and not partial and layout and valid
 
 
+def separate_sample(page: Page, guard: Guard) -> bool:
+    """卸载旧组件及其轮询。空文档仅提供同源环境，所有样本查询仍经过原拦截器。"""
+    if guard.media.stopped or not drain_reads(page, guard):
+        return False
+    blank = ORIGIN + "/__finintel_smoke_idle__"
+
+    def document(route: Route) -> None:
+        request = route.request
+        if (
+            request.method == "GET"
+            and request.url == blank
+            and request.is_navigation_request()
+            and request.frame == page.main_frame
+        ):
+            route.fulfill(
+                content_type="text/html",
+                body="<!doctype html><title></title>",
+                headers={
+                    "Content-Security-Policy": "default-src 'none'; connect-src 'self'",
+                    "Cache-Control": "no-store",
+                },
+            )
+        else:
+            route.abort()
+            guard.errors["failed_idle_navigation"] += 1
+
+    page.route(blank, document, times=1)
+    page.goto(blank, wait_until="domcontentloaded")
+    if page.url != blank or not drain_reads(page, guard):
+        return False
+    if guard.media.enabled:
+        # 仅在空页冷却一次，不在请求中休眠，也不重试门禁或业务请求。
+        delay = 12000 if os.getloadavg()[0] >= (os.cpu_count() or 0) * 0.8 else 3000
+        mark("sample_cooldown_ms", delay)
+        page.wait_for_timeout(delay)
+    return not guard.media.stopped
+
+
 def history_id(page: Page, prefix: str, session: str = "", *, guard: Guard | None = None) -> str:
     # 只定位交接中已知的三个前缀。撞号、跨场或已隐藏时不猜测。
     if (prefix, session) not in {
@@ -1122,6 +1160,19 @@ def confirmed_origin(origin: Locator) -> bool:
     return not replaced and origin.get_by_text("当前总结由这项任务发布。", exact=True).is_visible()
 
 
+def follow_summary(page: Page, guard: Guard, sid: str, cta: Locator) -> bool:
+    # 本样本已核验的场次可命中 React Query 缓存，否则必须收到点击触发的同场详情。
+    if not drain_reads(page, guard):
+        return False
+    cached = sid in guard.releases
+    mark("summary_detail_cached", cached)
+    if cached:
+        cta.click()
+    elif not read_after(page, "summary_detail", API + "live-sessions/" + sid, cta.click):
+        return False
+    return drain_reads(page, guard)
+
+
 def summary_task(page: Page, guard: Guard, chapter: bool) -> bool:
     guard.clear_reports()
     result = history_id(page, "c72f8197" if chapter else "3715a0df", "697109fc", guard=guard)
@@ -1142,6 +1193,8 @@ def summary_task(page: Page, guard: Guard, chapter: bool) -> bool:
         return False
     panel = page.get_by_test_id("task-detail-page")
     panel.wait_for()
+    if not drain_reads(page, guard):
+        return False
     header = panel.locator("header").first
     done = header.get_by_text("已完成", exact=True).count() == 1
     mark("task_completed", done)
@@ -1169,7 +1222,8 @@ def summary_task(page: Page, guard: Guard, chapter: bool) -> bool:
     if href.netloc or href.path != "/live/" + sid:
         return False
     ok &= cta.locator("svg").count() == 1 and not cta.locator("svg.lucide-square-play").count()
-    cta.click()
+    if not follow_summary(page, guard, sid, cta):
+        return False
     page.locator('[aria-label="整场总结"]:visible article').first.wait_for()
     origin = page.locator('[aria-label="来源任务"]')
     ok &= page.evaluate(
@@ -1206,6 +1260,8 @@ def historical_headings(page: Page, guard: Guard) -> bool:
         API + "live-sessions/" + sid,
         lambda: page.goto(ORIGIN + "/live/" + sid, wait_until="domcontentloaded"),
     ):
+        return False
+    if not drain_reads(page, guard):
         return False
     page.get_by_role("button", name="总结", exact=True).click()
     article = page.locator('[aria-label="整场总结"]:visible article').first
@@ -1384,9 +1440,14 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     ok &= step("refresh", refresh)
     ok &= step("filters", lambda: task_filters(page, guard))
     ok &= step("retired_filter", lambda: retired_filter(page, guard))
-    ok &= step("chapter", lambda: summary_task(page, guard, True))
-    ok &= step("published", lambda: summary_task(page, guard, False))
-    ok &= step("headings", lambda: historical_headings(page, guard))
+    for name, check in (
+        ("chapter", lambda: summary_task(page, guard, True)),
+        ("published", lambda: summary_task(page, guard, False)),
+        ("headings", lambda: historical_headings(page, guard)),
+    ):
+        if not step(name + "_prepare", lambda: separate_sample(page, guard)):
+            return False
+        ok &= step(name, check)
     return ok
 
 
@@ -1505,6 +1566,9 @@ def main() -> int:
                     return 1
                 field.wait_for(state="hidden")
                 for width, height in SIZES:
+                    if width != SIZES[0][0] and not separate_sample(page, guard):
+                        success = False
+                        break
                     mark("width", width)
                     page.set_viewport_size({"width": width, "height": height})
                     guard.media.delivered.clear()
