@@ -26,7 +26,7 @@ import { liveDelay } from "./sessionPresentation";
 import { sessionTasksHref } from "./sessionTasks";
 
 type Stage = ApiSchemas["LiveStageHealth"];
-type Progress = NonNullable<ApiSchemas["LiveSession"]["analysis_progress"]>;
+type Progress = ApiSchemas["LiveAnalysisProgress"] & { reportIssue?: string | undefined };
 
 const stageOrder = [
   "live_segment.asr",
@@ -79,6 +79,7 @@ function processingErrorKey(session: ApiSchemas["LiveSession"]) {
 
 function summaryStageBadge(progress: Progress, row?: Stage) {
   if (row && row.reconciling > 0) return { label: "待对账", tone: "warning" as const };
+  if (progress.reportIssue) return { label: "待核对", tone: "warning" as const };
   return summaryBadge(progress);
 }
 
@@ -120,7 +121,7 @@ function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId?: 
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/80 bg-surface-muted/60 px-2.5 py-2 text-xs">
       {busy && <Spinner className="size-3.5 shrink-0 text-accent" />}
       <p role="status" className="min-w-[13rem] flex-1 leading-5 text-secondary">
-        {progress.summary_message}
+        {progress.reportIssue ?? progress.summary_message}
         {summaryTiming(progress) && <span className="block">{summaryTiming(progress)}</span>}
       </p>
       {progress.task_id && (
@@ -240,7 +241,7 @@ function StageCard({
 }
 
 function SummaryOnlyCard({ progress, sessionId }: { progress: Progress; sessionId: string }) {
-  const badge = summaryBadge(progress);
+  const badge = summaryStageBadge(progress);
   return (
     <li className={cn("rounded-xl border px-3.5 py-3", cardTones[badge.tone])}>
       <div className="flex items-start gap-x-3">
@@ -358,12 +359,14 @@ function ProcessingOverview({
 export function LiveProcessing({
   session,
   defaultOpen = false,
+  reportIssue,
 }: {
   session: ApiSchemas["LiveSession"];
   defaultOpen?: boolean;
+  reportIssue?: string | undefined;
 }) {
   const rawRows = session.stage_health;
-  const progress = session.analysis_progress;
+  const progress = session.analysis_progress && { ...session.analysis_progress, reportIssue };
   const rows = [...(rawRows ?? [])]
     .filter((row) => row.kind !== "live.final_timeline")
     .sort((left, right) => stageRank(left.kind) - stageRank(right.kind));

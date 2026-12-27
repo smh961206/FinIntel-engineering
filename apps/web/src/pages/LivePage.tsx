@@ -2,13 +2,19 @@ import { useReadingVisit } from "./live/useReadingVisit";
 import { useTaskResultOrigin, type TaskResultOrigin } from "./live/useTaskResultOrigin";
 import { TaskResultNotice } from "./live/TaskResultNotice";
 import { LiveReprocess } from "./live/LiveReprocess";
-import { summaryBusy } from "./live/summaryState";
+import { summaryBusy, summaryPublished, summaryReadIssue } from "./live/summaryState";
 import { LiveProcessing } from "./live/LiveProcessing";
 import { RecordingDiagnostics } from "./live/RecordingDiagnostics";
 import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
 import { useLivePagination } from "./live/useLivePagination";
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  skipToken,
+  useInfiniteQuery,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useSession } from "../session/SessionProvider";
 import { stopRecording } from "../api/recordingStop";
 import {
@@ -208,19 +214,26 @@ function Documents({ session, origin }: { session: Session; origin: TaskResultOr
   });
   const ended = canReadSummary(session);
   const summaryActive = summaryBusy(session.analysis_progress);
-  const summary = useQuery({
-    queryKey: ["documents", id, "summary"],
-    refetchOnMount: checking === "总结" ? "always" : true,
-    queryFn: ({ signal }) => getLiveSummary(id, signal),
-    enabled: ended,
-    refetchInterval: ({ state }) =>
-      state.data !== null && !processing && !summaryActive ? false : summaryActive ? 5000 : 30000,
-  });
-  const publishedTask = ["READY", "PARTIAL"].includes(
-    session.analysis_progress?.summary_state ?? "",
-  )
+  const publishedTask = summaryPublished(session.analysis_progress)
     ? session.analysis_progress?.task_id
     : null;
+  const summary = useQuery({
+    queryKey: ["documents", id, "summary"],
+    refetchOnMount: checking === "总结" || requestedPanel === "总结" ? "always" : true,
+    queryFn: ({ signal }) => getLiveSummary(id, signal),
+    enabled: ended,
+    refetchInterval: ({ state }) => {
+      if (isProblemError(state.error) && [401, 403, 404].includes(state.error.status)) return false;
+      if (summaryActive) return 5000;
+      if (
+        processing ||
+        state.data === null ||
+        (publishedTask && publishedTask !== state.data?.task_id)
+      )
+        return 30000;
+      return false;
+    },
+  });
   const loadedTask = summary.data?.task_id;
   useEffect(() => {
     if (ended && publishedTask && publishedTask !== loadedTask) {
@@ -359,6 +372,11 @@ function LiveRecord({ id }: { id: string }) {
     isProblemError(detail.error) && [401, 403, 404].includes(detail.error.status)
       ? undefined
       : detail.data;
+  // 与阅读区共用一次请求。进度接口可能先于正文刷新，不把上一轮报告当成本轮交付。
+  const report = useQuery<ApiSchemas["LiveTranscriptSummary"] | null>({
+    queryKey: ["documents", session?.content_id, "summary"],
+    queryFn: skipToken,
+  });
   useReadingVisit(session, detail.error);
   const origin = useTaskResultOrigin(state, session, id);
   if (isProblemError(detail.error) && detail.error.status === 404)
@@ -405,6 +423,11 @@ function LiveRecord({ id }: { id: string }) {
                 key={"process-" + session.id}
                 session={session}
                 defaultOpen={panel === "processing"}
+                reportIssue={
+                  canReadSummary(session)
+                    ? summaryReadIssue(session, report.data, report.isError)
+                    : undefined
+                }
               />
               {!detail.isError && <LiveReprocess key={"redo-" + session.id} session={session} />}
               <StopRecording key={session.id} session={session} />

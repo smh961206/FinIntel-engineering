@@ -4,6 +4,7 @@ import { getTask, type Task } from "../../api/tasks";
 import { queryKeys } from "../../api/queryKeys";
 import { visibleSession } from "../taskGuidance";
 import { liveResultTarget } from "../taskPresentation";
+import { summaryReadIssue } from "./summaryState";
 import { maxTaskSequence, readSessionFilter } from "./sessionTasks";
 
 type Session = ApiSchemas["LiveSession"];
@@ -50,7 +51,7 @@ export function useTaskResultOrigin(
   session: Session | undefined,
   routeId: string,
 ): TaskResultOrigin | null {
-  // 旧链接只有时间和分片，仍按原规则打开。不借旧地址或通知推断任务。
+  // 分章中间结果只导航到同场总结。只有显式来源才核对发布任务，不从场次或通知推断。
   const explicit = !!state && Object.hasOwn(state, "taskOriginId");
   const id = explicit && session?.id === routeId ? sourceId(state, routeId) : "";
   const [query] = useQueries({
@@ -113,13 +114,8 @@ export function taskVersionMessage(
       !readSessionFilter(summary.task_id)
     )
       return "无法核对当前总结的发布任务。";
-    const progress = session.analysis_progress;
-    if (
-      progress?.task_id &&
-      ["READY", "PARTIAL"].includes(progress.summary_state) &&
-      summary.task_id !== progress.task_id
-    )
-      return "本场总结发布记录尚未同步，暂时无法核对发布任务。";
+    const issue = summaryReadIssue(session, summary, false);
+    if (issue) return issue;
     if (summary.task_id !== task.id) return "当前总结由其他任务发布，请返回任务详情查看原结果。";
     return "当前总结由这项任务发布。";
   }
