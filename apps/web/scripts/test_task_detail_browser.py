@@ -1,6 +1,7 @@
 """仅使用静态包和合成接口检查任务详情及跳转，禁止外网请求。"""
 
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -10,14 +11,30 @@ from playwright.sync_api import expect, sync_playwright
 from test_tasks_browser import bundle, fixtures, task
 
 
-def verify(browser, width, height):
-    context = browser.new_context(
-        service_workers="block",
-        viewport={"width": width, "height": height},
-        reduced_motion="reduce",
-        is_mobile=width < 700,
-        has_touch=width < 700,
-    )
+def check_zoom(page, width):
+    """仅在独立临时 Chrome 配置中改变原生缩放，验证分栏折回单栏时的焦点。"""
+    settings = page.context.new_page()
+    settings.goto("chrome://settings/appearance")
+    zoom = settings.locator("#zoomLevel")
+    workspace = page.locator("#app-workspace")
+    for factor in (2, 1.25, 1):
+        zoom.select_option(value=str(factor))
+        page.bring_to_front()
+        page.wait_for_function(
+            "([w,d]) => innerWidth === w && devicePixelRatio === d",
+            arg=[width / factor, factor],
+            timeout=5000,
+        )
+        expect(page.get_by_role("region", name="对照视图")).to_have_count(0)
+        expect(workspace.get_by_text("差异 1 / 2")).to_be_visible()
+        expect(workspace).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert workspace.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    settings.close()
+    print("Chrome 原生缩放 100% → 200% → 125% → 100%，保留差异、焦点和单栏")
+
+
+def verify(context, width, height, *, native_zoom=False):
     item = task(2)
     task_path = "/tasks/" + item["id"]
     endpoint = "/api/v1" + task_path
@@ -307,7 +324,8 @@ def verify(browser, width, height):
 
     def check():
         assert panel.evaluate(
-            """el => [el, ...el.querySelectorAll('section, details[open]')].every(x => x.scrollWidth <= x.clientWidth + 1)"""
+            """el => [el, ...el.querySelectorAll('section, details[open]')]
+            .every(x => x.scrollWidth <= x.clientWidth + 1)"""
         ), width
 
     check()
@@ -320,6 +338,21 @@ def verify(browser, width, height):
         other = page.get_by_role("region", name="对照视图")
         expect(other.get_by_role("button", name="退出对照")).to_be_focused()
         expect(other.locator('p[aria-label="校对后逐字稿"]')).to_be_visible()
+        page.wait_for_function(
+            """() => {
+                const panes = document.querySelectorAll('[data-workspace-scroll]');
+                return panes.length === 2 && [...panes].every(pane => {
+                    const title = pane.querySelector('.detail-header');
+                    if (!title) return false;
+                    const h = title.getBoundingClientRect().height;
+                    const fits = innerHeight >= 620 && h <= pane.clientHeight / 4;
+                    const offset = title.parentElement.style.getPropertyValue('--detail-height');
+                    return title.hasAttribute('data-pinned') === fits &&
+                        Math.abs(parseFloat(offset) - (fits ? h : 0)) < 1;
+                });
+            }""",
+            timeout=5000,
+        )
         other.get_by_role("button", name="原文", exact=True).click()
         expect(other.locator('p[aria-label="原文"]')).to_be_visible()
         expect(page.locator("#app-workspace").get_by_text("差异 1 / 2")).to_be_visible()
@@ -338,7 +371,11 @@ def verify(browser, width, height):
         assert other.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
         if len(sys.argv) > 1:
             page.screenshot(path=Path(sys.argv[1]) / f"task-compare-{width}.png")
-        other.get_by_role("button", name="退出对照").click()
+        if native_zoom:
+            split.focus()
+            check_zoom(page, width)
+        else:
+            other.get_by_role("button", name="退出对照").click()
         expect(other).to_have_count(0)
         expect(page.locator("#app-workspace")).to_be_focused()
         expect(current).to_have_count(1)
@@ -356,7 +393,8 @@ def verify(browser, width, height):
     expect(trigger).to_have_attribute("aria-haspopup", "dialog")
     panel_box = panel.bounding_box()
     trigger_box = trigger.bounding_box()
-    assert panel_box and trigger_box
+    assert panel_box
+    assert trigger_box
     assert (
         trigger_box["x"] + trigger_box["width"]
         > panel_box["x"] + panel_box["width"] * 0.7
@@ -368,7 +406,8 @@ def verify(browser, width, height):
     expect(drawer).to_be_in_viewport(ratio=1)
     drawer_box = drawer.bounding_box()
     viewport = page.viewport_size
-    assert drawer_box and viewport
+    assert drawer_box
+    assert viewport
     right_gap = viewport["width"] - (drawer_box["x"] + drawer_box["width"])
     assert 0 <= right_gap <= 20, (right_gap, drawer_box, viewport)
     assert drawer_box["height"] >= viewport["height"] - 1
@@ -640,7 +679,6 @@ def verify(browser, width, height):
         page.screenshot(path=Path(sys.argv[1]) / f"task-review-{width}.png")
     assert not errors, errors
     print(f"{width}×{height} 任务详情、评测结果、按需追溯及缺口提示通过")
-    context.close()
 
 
 if __name__ == "__main__":
@@ -652,12 +690,33 @@ if __name__ == "__main__":
         try:
             for width, height in [
                 (320, 640),
-                (1440, 900),
                 (1280, 800),
                 (1024, 768),
                 (768, 1024),
                 (390, 844),
             ]:
-                verify(browser, width, height)
+                context = browser.new_context(
+                    service_workers="block",
+                    viewport={"width": width, "height": height},
+                    reduced_motion="reduce",
+                    is_mobile=width < 700,
+                    has_touch=width < 700,
+                )
+                verify(context, width, height)
+                context.close()
         finally:
             browser.close()
+        with tempfile.TemporaryDirectory() as profile:
+            isolated = pw.chromium.launch_persistent_context(
+                profile,
+                channel="chrome",
+                chromium_sandbox=True,
+                headless=True,
+                service_workers="block",
+                reduced_motion="reduce",
+                viewport={"width": 1440, "height": 900},
+            )
+            try:
+                verify(isolated, 1440, 900, native_zoom=True)
+            finally:
+                isolated.close()

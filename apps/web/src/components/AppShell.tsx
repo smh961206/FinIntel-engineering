@@ -58,6 +58,7 @@ import {
 } from "../stores/layoutStore";
 import { liveTabTitle } from "../pages/live/sessionTitle";
 import { useWorkspacePlayback, WorkspacePlaybackContext } from "../pages/live/workspacePlayback";
+import { restoreWorkspaceScroll } from "./workspaceScroll";
 import { comparisonLabel, useComparison } from "./useComparison";
 import { WorkspaceComparison } from "./WorkspaceComparison";
 import { taskTitle } from "../pages/taskPresentation";
@@ -1024,8 +1025,6 @@ function ShellContent() {
   const currentPath = `${location.pathname}${location.search}`;
   const currentIdentity = tabIdentity(currentPath);
   const workspace = useRef<HTMLDivElement>(null);
-  const scrollTimer = useRef<number | null>(null);
-  const pendingScroll = useRef<{ identity: string; top: number } | null>(null);
   const currentOutlet = useOutlet();
   const { pinned, controls, bar } = useWorkspacePlayback({
     workspace,
@@ -1056,43 +1055,29 @@ function ShellContent() {
     const node = workspace.current;
     if (!node) return;
     const saved = useLayoutStore.getState().viewStates[currentIdentity]?.scrollTop ?? 0;
-    node.scrollTop = saved;
-    if (saved <= 0) return;
-    let attempts = 0;
-    let frame = 0;
-    const retry = () => {
-      if (!workspace.current) return;
-      if (workspace.current.scrollHeight - workspace.current.clientHeight >= saved) return;
-      if (attempts >= 8) return;
-      attempts += 1;
-      frame = window.requestAnimationFrame(() => {
-        if (workspace.current) workspace.current.scrollTop = saved;
-        retry();
-      });
+    let pending: number | undefined;
+    let timer: number | undefined;
+    function flush() {
+      if (pending !== undefined) setTabScroll(currentIdentity, pending);
+      window.clearTimeout(timer);
+      pending = undefined;
+      timer = undefined;
+    }
+    function remember() {
+      pending = restoration.position();
+      timer ??= window.setTimeout(flush, 120);
+    }
+    const restoration = restoreWorkspaceScroll(node, saved, remember);
+    node.addEventListener("scroll", remember);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      node.removeEventListener("scroll", remember);
+      window.removeEventListener("pagehide", flush);
+      restoration.stop();
+      // 标签复用同一 DOM。换页前写回原标签，避免新标签的滚动覆盖它。
+      flush();
     };
-    frame = window.requestAnimationFrame(retry);
-    return () => window.cancelAnimationFrame(frame);
-  }, [currentIdentity]);
-
-  useEffect(
-    () => () => {
-      if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current);
-      const pending = pendingScroll.current;
-      if (pending) setTabScroll(pending.identity, pending.top);
-    },
-    [setTabScroll],
-  );
-
-  function rememberWorkspaceScroll(top: number) {
-    const identity = currentIdentity;
-    pendingScroll.current = { identity, top };
-    if (scrollTimer.current !== null) return;
-    scrollTimer.current = window.setTimeout(() => {
-      scrollTimer.current = null;
-      const pending = pendingScroll.current;
-      if (pending) setTabScroll(pending.identity, pending.top);
-    }, 120);
-  }
+  }, [currentIdentity, setTabScroll]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -1263,10 +1248,10 @@ function ShellContent() {
                 <div
                   ref={workspace}
                   id="app-workspace"
+                  data-workspace-scroll=""
                   role="tabpanel"
                   aria-labelledby={`app-tab-${currentTabIndex}`}
                   tabIndex={0}
-                  onScroll={(event) => rememberWorkspaceScroll(event.currentTarget.scrollTop)}
                   className="@container/workspace app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-canvas"
                 >
                   <div

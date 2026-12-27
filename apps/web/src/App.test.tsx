@@ -1173,6 +1173,22 @@ describe("application shell", () => {
     expect(await screen.findByRole("link", { name: /远端年度复盘/ })).toBeVisible();
   });
 
+  it("连续滚动后立即切换和刷新，两个标签分别写回最后一次位置", async () => {
+    render(<App />);
+    await screen.findByTestId("overview-page");
+    const workspace = screen.getByRole("tabpanel");
+    workspace.scrollTop = 470;
+    fireEvent.scroll(workspace);
+    const nav = within(screen.getByRole("navigation", { name: "主导航" }));
+    fireEvent.click(nav.getByRole("button", { name: "任务中心" }));
+    await screen.findByTestId("tasks-page");
+    workspace.scrollTop = 126;
+    fireEvent.scroll(workspace);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(useLayoutStore.getState().viewStates["/"]?.scrollTop).toBe(470);
+    expect(useLayoutStore.getState().viewStates["/tasks"]?.scrollTop).toBe(126);
+  });
+
   it("切换标签页恢复总览和任务筛选以及工作区滚动位置", async () => {
     const user = userEvent.setup();
     render(<App />);

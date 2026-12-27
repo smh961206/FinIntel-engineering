@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router-dom";
 import { minPanel, handleWidth, type Comparison } from "./useComparison";
 import { tabIdentity, useLayoutStore } from "../stores/layoutStore";
 import { TabIdentityContext } from "../stores/tabState";
+import { restoreWorkspaceScroll } from "./workspaceScroll";
 import { PageLoading } from "./Loading";
 import { Button } from "./ui/button";
 
@@ -30,6 +31,18 @@ export function WorkspaceComparison({
   const split = clamp(percent);
   const body = useRef<HTMLDivElement>(null);
   const exit = useRef<HTMLButtonElement>(null);
+  const divider = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const splitHandle = divider.current;
+    const comparison = panel.current;
+    return () => {
+      const focus = document.activeElement;
+      if (focus && (focus === splitHandle || comparison?.contains(focus))) {
+        document.getElementById("app-workspace")?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
   useLayoutEffect(() => {
     const el = body.current;
     if (!el) return;
@@ -40,31 +53,20 @@ export function WorkspaceComparison({
       : useLayoutStore.getState().viewStates[identity]?.scrollTop;
     const target =
       saved ?? (duplicate ? document.getElementById("app-workspace")?.scrollTop : 0) ?? 0;
-    let observer: ResizeObserver | undefined;
-    const cancel = () => observer?.disconnect();
-    const restore = () => {
-      el.scrollTop = target;
-      if (el.scrollTop >= target - 1) cancel();
-    };
-    if (target > 0 && el.firstElementChild && typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(restore);
-      observer.observe(el.firstElementChild);
-    }
-    restore();
-    const events = ["keydown", "wheel", "pointerdown", "touchstart"];
-    for (const name of events) el.addEventListener(name, cancel);
+    const restoration = restoreWorkspaceScroll(el, target);
     return () => {
-      cancel();
-      for (const name of events) el.removeEventListener(name, cancel);
+      const top = restoration.position();
+      restoration.stop();
       const state = useLayoutStore.getState();
       if (!state.tabs.some((tab) => tabIdentity(tab.path) === identity)) return;
-      if (duplicate) positions.set(identity, el.scrollTop);
-      else state.setTabScroll(identity, el.scrollTop);
+      if (duplicate) positions.set(identity, top);
+      else state.setTabScroll(identity, top);
     };
   }, [copies, duplicate, identity]);
   return (
     <>
       <div
+        ref={divider}
         role="separator"
         aria-label="调整对照列宽"
         aria-orientation="vertical"
@@ -111,6 +113,7 @@ export function WorkspaceComparison({
         <GripVertical aria-hidden className="size-4" />
       </div>
       <section
+        ref={panel}
         aria-label="对照视图"
         style={{ width: ((width - handleWidth) * (100 - split)) / 100 }}
         className="flex min-w-0 shrink-0 flex-col bg-canvas"
@@ -127,6 +130,7 @@ export function WorkspaceComparison({
         </div>
         <div
           ref={body}
+          data-workspace-scroll=""
           tabIndex={0}
           role="region"
           aria-label="对照内容"

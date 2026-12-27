@@ -83,8 +83,11 @@ it("用两个任务标签对照，保留各自位置，分隔条键盘可调，�
     expect(primary.scrollTop).toBe(80);
     expect(primary).toHaveFocus();
     expect((await open()).scrollTop).toBe(247);
+    const activeTab = screen.getByRole("tab", { selected: true });
+    activeTab.focus();
     act(() => useLayoutStore.getState().closeTab(right));
     await waitFor(() => expect(screen.queryByRole("region", { name: "对照内容" })).toBeNull());
+    expect(activeTab).toHaveFocus();
     expect(window.location.pathname).toBe(left);
   } finally {
     width.mockRestore();

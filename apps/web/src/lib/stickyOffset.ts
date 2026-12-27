@@ -24,7 +24,7 @@ export const measureDraft = measureOffset("--draft-height");
 // 标题换行过多时优先保留阅读空间。仅在尺寸变化时测量，不监听滚动。
 export function measureDetail(header: HTMLElement | null) {
   const page = header?.parentElement;
-  const workspace = page?.closest<HTMLElement>("#app-workspace");
+  const workspace = page?.closest<HTMLElement>("[data-workspace-scroll]");
   if (!header || !page || !workspace || typeof ResizeObserver === "undefined") return;
   const update = () => {
     const height = header.getBoundingClientRect().height;
