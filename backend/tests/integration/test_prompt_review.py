@@ -392,6 +392,19 @@ async def scenario() -> None:
                 entry = (await client.get(summary_path + "/tests")).json()["items"][0]
                 assert entry["summary_phase"] == phase
                 assert status == "completed:SUCCESS", entry
+            # 只丢弃本用例的 PT-010 草稿，后续整场流程仍应能基于已发布版本建稿。
+            published_summary = await stack.prompts.published_snapshot("PT-010")
+            discarded = await client.post(
+                f"/prompt-versions/{new.json()['id']}/discard",
+                headers={**key(), "If-Match": new.json()["etag"]},
+                json={"expected_published_version_id": str(published_summary.task.id)},
+            )
+            assert discarded.status_code == 200, discarded.text
+            restored = (await client.get(summary_path + "/versions?limit=1")).json()["items"]
+            assert restored[0]["id"] == current["id"]
+            assert (await stack.prompts.published_snapshot("PT-010")).task.id == (
+                published_summary.task.id
+            )
             async with db.session() as session:
                 assert (
                     await session.scalar(
