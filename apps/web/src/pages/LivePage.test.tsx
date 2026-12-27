@@ -2497,10 +2497,8 @@ it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {
   expect(
     modal.getAllByRole("link", { name: "2" }).map((link) => link.getAttribute("href")),
   ).toEqual([
-    "/tasks?live_session_id=" + session.id + "&kind=live_segment.correct&state=failed",
-    "/tasks?live_session_id=" +
-      session.id +
-      "&kind=live_segment.correct&state=failed&unrecovered=1",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.correct&metric=history",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.correct&metric=unresolved",
   ]);
   expect(modal.getByRole("list", { name: "本场任务状态" })).toBeVisible();
   expect(modal.getByText("逐字稿校对失败")).toBeVisible();
@@ -2719,8 +2717,8 @@ it("处理进度只按阶段统计错误，不列出失败分片或重试入口"
       .getAllByRole("link", { name: "5" })
       .map((link) => link.getAttribute("href")),
   ).toEqual([
-    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&state=failed",
-    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&state=failed&unrecovered=1",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&metric=history",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&metric=unresolved",
   ]);
   expect(modal.queryByText(/^分片 #/)).toBeNull();
   expect(modal.queryByText("ASR_INPUT_INVALID")).toBeNull();
