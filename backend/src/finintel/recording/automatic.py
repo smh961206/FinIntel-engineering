@@ -58,6 +58,7 @@ class AutoRecorder:
         self.reflow_hints: dict[UUID, tuple[datetime, str, dict[str, object]]] = {}
         self.standby: dict[UUID, FlvHandoff] = {}
         self.recheck: Callable[[PlatformAccount, UUID, datetime], Awaitable[None]] | None = None
+        self.report_limit: Callable[[PlatformAccount, float | None], Awaitable[None]] | None = None
 
     def _expire_standby(self, session_id: UUID, run_id: UUID) -> None:
         current = self.standby.get(session_id)
@@ -254,6 +255,7 @@ class AutoRecorder:
             if isinstance(prior_host, str) and len(prior_host) == 64
             else None,
             recheck=self.recheck,
+            report_limit=self.report_limit,
             direct=recovery is None,
             platform=self.platform,
             provider_room_id=live.external_session_key,
