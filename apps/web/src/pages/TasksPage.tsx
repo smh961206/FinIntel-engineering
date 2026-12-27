@@ -610,7 +610,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     : null;
   const liveTarget = liveResultTarget(task);
   const returnSession =
-    detailParams.get("from") === "live"
+    detailParams.size === 2 && detailParams.get("from") === "live"
       ? readSessionFilter(detailParams.get("live_session_id"))
       : null;
   return (

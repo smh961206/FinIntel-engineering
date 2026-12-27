@@ -1568,7 +1568,13 @@ it("任务中心不再提供最终时间轴筛选项", async () => {
   ]);
 });
 
-it.each([true, false])("仅在明确来自直播时提供返回直播，显式来源=%s", async (fromLive) => {
+it.each([
+  ["from=live", true],
+  ["", false],
+  ["from=live&from=notice", false],
+  ["from=live&live_session_id=invalid", false],
+  ["from=live&next=other", false],
+] as const)("仅在明确来自直播时提供返回直播，来源参数=%s", async (origin, fromLive) => {
   const sessionId = "00000000-0000-4000-8000-000000000282";
   const task = {
     ...taskFixture,
@@ -1605,7 +1611,7 @@ it.each([true, false])("仅在明确来自直播时提供返回直播，显式�
   window.history.replaceState(
     {},
     "",
-    `/tasks/${task.id}` + (fromLive ? `?from=live&live_session_id=${sessionId}` : ""),
+    `/tasks/${task.id}` + (origin ? `?live_session_id=${sessionId}&${origin}` : ""),
   );
   render(<App />);
   const header = (await screen.findByTestId("task-detail-page")).querySelector("header");

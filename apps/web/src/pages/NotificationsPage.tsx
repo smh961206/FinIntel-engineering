@@ -1,5 +1,22 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Bell, FileText, Inbox, Mail, MailOpen, RefreshCw } from "lucide-react";
+import { useEffect } from "react";
+import {
+  skipToken,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  ArrowRight,
+  Bell,
+  CircleCheck,
+  FileText,
+  Inbox,
+  Mail,
+  MailOpen,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { isProblemError } from "../api/client";
@@ -23,7 +40,9 @@ import { Button } from "../components/ui/button";
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -60,49 +79,28 @@ function validId(id?: string | null) {
   return id && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id) ? id : null;
 }
 
-function NoticeSource({ item }: { item: Notice }) {
-  const { setPanel } = usePlatformAuthPanel();
-  // 只按契约内的对象和固定路由构造入口。标题、正文和解除依据一律作为纯文本。
+// 列表与详情只接受契约内的对象及固定路由。标题、正文和解除依据一律作为纯文本。
+function sourceLink(item: Notice) {
   const id = validId(item.object_id);
-  const linkClass =
-    "inline-flex min-h-8 items-center gap-1 text-xs font-medium text-accent hover:underline";
-  const icon = <ArrowUpRight aria-hidden className="size-3.5" />;
   switch (item.target) {
-    case "auth":
-      return (
-        <button
-          type="button"
-          className={linkClass}
-          onClick={() => setPanel(item.platform ?? "all")}
-        >
-          平台授权 {icon}
-        </button>
-      );
     case "monitors":
-      return (
-        <Link className={linkClass} to={`/live?monitor=${id ?? "all"}`}>
-          直播监控 {icon}
-        </Link>
-      );
+      if (item.object_id === null) return { to: "/live?monitor=all", label: "查看全部监控" };
+      if (!id) return "无法定位该监控账号";
+      return { to: "/live?monitor=" + id, label: "直播监控" };
     case "billing": {
       const reservation = validId(item.reservation_id);
-      const lookup = reservation ? "reservation=" + reservation : id ? "task=" + id : null;
-      if (!lookup) return <span className="text-xs text-muted">没有可定位的预留或任务编号</span>;
-      return (
-        <Link className={linkClass} to={"/settings/billing?" + lookup}>
-          {reservation ? "查看该笔预留" : "用量与费用"} {icon}
-        </Link>
-      );
+      if (reservation)
+        return { to: "/settings/billing?reservation=" + reservation, label: "查看该笔预留" };
+      // 仅旧通知没有预留编号时可按任务核对；损坏的预留不能扩大到整项任务。
+      if (item.reservation_id == null && id)
+        return { to: "/settings/billing?task=" + id, label: "查看该任务费用" };
+      return "没有可定位的预留或任务编号";
     }
     case "live":
     case "task": {
-      if (!id) return <span className="text-xs text-muted">来源已删除或无权查看</span>;
-      if (item.target === "task")
-        return (
-          <Link className={linkClass} to={`/tasks/${id}`}>
-            任务详情 {icon}
-          </Link>
-        );
+      if (!id) return "来源已删除或无权查看";
+      if (item.target === "task") return { to: `/tasks/${id}`, label: "任务详情" };
+      const to = `/live/${id}`;
       if (isEditorial(item)) {
         const livePanel =
           item.reason === "EDITORIAL_TIMELINE"
@@ -110,27 +108,63 @@ function NoticeSource({ item }: { item: Notice }) {
             : item.reason === "EDITORIAL_SUMMARY"
               ? "总结"
               : undefined;
-        return (
-          <Link className={linkClass} to={`/live/${id}`} state={{ noticeSession: id, livePanel }}>
-            查看场次正文 {icon}
-          </Link>
-        );
+        return { to, state: { noticeSession: id, livePanel }, label: "查看场次正文" };
       }
       const recording =
         item.reason.startsWith("RECORDING_") || item.reason === "PIPELINE_AUDIO_INPUT_FAILED";
-      return (
-        <Link
-          className={linkClass}
-          to={`/live/${id}`}
-          state={{ noticeSession: id, noticePanel: recording ? "recording" : "processing" }}
-        >
-          {recording ? "录制诊断" : "AI 处理进度"} {icon}
-        </Link>
-      );
+      return {
+        to,
+        state: { noticeSession: id, noticePanel: recording ? "recording" : "processing" },
+        label: recording ? "录制诊断" : "AI 处理进度",
+      };
     }
     default:
       return null;
   }
+}
+
+function NoticeSource({ item, inDialog = false }: { item: Notice; inDialog?: boolean }) {
+  const { setPanel } = usePlatformAuthPanel();
+  const link = sourceLink(item);
+  if (typeof link === "string") return <span className="text-xs text-muted">{link}</span>;
+  const variant = inDialog ? "primary" : "secondary";
+  const action = link ? (
+    <Button asChild size="compact" variant={variant}>
+      <Link to={link.to} state={link.state}>
+        {link.label}
+        <ArrowRight aria-hidden />
+      </Link>
+    </Button>
+  ) : item.target === "auth" ? (
+    <Button size="compact" variant={variant} onClick={() => setPanel(item.platform ?? "all")}>
+      平台授权
+      <ArrowRight aria-hidden />
+    </Button>
+  ) : null;
+  return inDialog && action ? <DialogClose asChild>{action}</DialogClose> : action;
+}
+
+function NoticeStatus({ item }: { item: Notice }) {
+  const resolved = !!item.resolved_at;
+  const urgent = !resolved && item.severity === "critical";
+  const source = item.platform === "bilibili" ? "B 站" : item.platform === "douyin" ? "抖音" : null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
+      <StatusBadge
+        tone={
+          resolved ? "success" : urgent ? "danger" : item.severity === "info" ? "accent" : "warning"
+        }
+      >
+        {resolved ? "已解除" : "未解除"}
+      </StatusBadge>
+      <span className={cn("inline-flex items-center gap-1", urgent && "font-medium text-danger")}>
+        {urgent && <TriangleAlert aria-hidden className="size-3.5" />}
+        {severity[item.severity]}
+      </span>
+      <span>{[source, targetNames[item.target]].filter(Boolean).join(" · ")}</span>
+      {!item.read_at && <span className="font-medium text-accent">未读</span>}
+    </div>
+  );
 }
 
 function Evidence({ item }: { item: Notice }) {
@@ -145,8 +179,11 @@ function Evidence({ item }: { item: Notice }) {
         <span>共 {item.occurrences} 次</span>
       </div>
       {item.resolved_at && (
-        <p className="text-xs leading-5 wrap-anywhere text-secondary">
-          {formatBeijingTime(item.resolved_at)} 解除{item.resolution && ` · ${item.resolution}`}
+        <p className="flex items-start gap-1.5 text-xs leading-5 text-secondary">
+          <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+          <span className="wrap-anywhere">
+            {formatBeijingTime(item.resolved_at)} 解除{item.resolution && ` · ${item.resolution}`}
+          </span>
         </p>
       )}
     </>
@@ -161,13 +198,19 @@ function readError(error: unknown) {
 
 const issueLimit = 20;
 
-function QualityIssues({ summary, item }: { summary: Notice; item: Notice }) {
-  const current =
+function matchesSource(summary: Notice, item: Notice) {
+  return (
     item.revision >= summary.revision &&
     item.target === summary.target &&
     item.reason === summary.reason &&
-    item.object_id === summary.object_id;
-  const issues = current ? item.quality_issues?.slice(0, issueLimit) : null;
+    item.object_id === summary.object_id &&
+    item.platform === summary.platform &&
+    item.reservation_id === summary.reservation_id
+  );
+}
+
+function QualityIssues({ item }: { item: Notice }) {
+  const issues = item.quality_issues?.slice(0, issueLimit);
   if (!issues?.length) return <p className="text-sm text-muted">暂无可查看的问题原文。</p>;
   return (
     <section aria-label="问题原文" className="border-t border-border pt-3">
@@ -193,8 +236,22 @@ function QualityIssues({ summary, item }: { summary: Notice; item: Notice }) {
   );
 }
 
-function NoticeDetail({ summary, showIssues }: { summary: Notice; showIssues: boolean }) {
+// 各筛选和分页共享详情核验结论。仅存当前会话中的阻断标记，禁止回填通知正文。
+type SourceBlock = { revision: number; denied: boolean } | null;
+const blockKey = (id: string) => [...queryKeys.notifications, "source-block", id] as const;
+
+function NoticeDetail({
+  summary,
+  listError,
+  previouslyDenied,
+}: {
+  summary: Notice;
+  listError: boolean;
+  previouslyDenied: boolean;
+}) {
+  const client = useQueryClient();
   const editorial = isEditorial(summary);
+  const showIssues = canViewIssues(summary, listError);
   const detail = useQuery({
     queryKey: [...queryKeys.notifications, "detail", summary.id, summary.revision, showIssues],
     queryFn: ({ signal }) => getNotification(summary.id, signal),
@@ -209,9 +266,28 @@ function NoticeDetail({ summary, showIssues }: { summary: Notice; showIssues: bo
     }),
     retry: false,
   });
+  const denied =
+    isProblemError(detail.error) &&
+    (detail.error.unauthenticated || detail.error.forbidden || detail.error.status === 404);
+  const matched = detail.isSuccess && matchesSource(summary, detail.data);
+  const checked = detail.isFetchedAfterMount && !detail.isPaused && !detail.isFetching;
+  useEffect(() => {
+    // 临时网络错误不能恢复此前已失效的入口。只有本次详情重新匹配后才恢复。
+    if (!checked || (!denied && !detail.isSuccess)) return;
+    client.setQueryData<SourceBlock>(blockKey(summary.id), (previous) => {
+      if (previous && previous.revision > summary.revision) return previous;
+      if (matched) return previous ? null : undefined;
+      return { revision: summary.revision, denied };
+    });
+  }, [client, checked, denied, detail.isSuccess, matched, summary.id, summary.revision]);
   // 原文仅取本次成功的详情。列表更新、来源隐藏或解除时，不沿用此前的原文。
   const item =
-    editorial && (!detail.isFetchedAfterMount || detail.isError) ? undefined : detail.data;
+    denied ||
+    (previouslyDenied && !checked) ||
+    ((editorial || previouslyDenied) && (!detail.isFetchedAfterMount || detail.isError))
+      ? undefined
+      : detail.data;
+  const verified = item && !listError && detail.isFetchedAfterMount && !detail.isPaused && matched;
   return (
     <>
       <DialogHeader>
@@ -231,24 +307,39 @@ function NoticeDetail({ summary, showIssues }: { summary: Notice; showIssues: bo
         )}
         {item && (
           <div className="space-y-3">
+            <NoticeStatus item={item} />
             <h3 className="text-sm font-semibold wrap-anywhere">{item.title}</h3>
             <Evidence item={item} />
-            <p className="text-xs text-muted">
-              {item.read_at ? `已读于 ${formatBeijingTime(item.read_at)}` : "未读"}
-            </p>
-            {showIssues && !detail.isStale && !detail.isPaused && !item.resolved_at && (
-              <QualityIssues summary={summary} item={item} />
+            {item.read_at && (
+              <p className="text-xs text-muted">已读于 {formatBeijingTime(item.read_at)}</p>
+            )}
+            {verified && showIssues && !detail.isStale && !item.resolved_at && (
+              <QualityIssues item={item} />
             )}
           </div>
         )}
       </DialogBody>
+      {verified && item.target !== "system" && !detail.isFetching && (
+        <DialogFooter>
+          <NoticeSource item={item} inDialog />
+        </DialogFooter>
+      )}
     </>
   );
+}
+
+function canViewIssues(item: Notice, listError: boolean) {
+  return isEditorial(item) && !!validId(item.object_id) && !item.resolved_at && !listError;
 }
 
 function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
+  const { data: block } = useQuery<SourceBlock>({
+    queryKey: blockKey(item.id),
+    queryFn: skipToken,
+  });
+  const denied = block?.denied;
   const mutation = useMutation({
     mutationFn: (current: Notice) => toggleNotificationRead(current, csrfToken),
     retry: false,
@@ -260,39 +351,21 @@ function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
       ]);
     },
   });
-  const resolved = !!item.resolved_at;
-  const showIssues = isEditorial(item) && !!validId(item.object_id) && !resolved && !listError;
-  const source = item.platform === "bilibili" ? "B 站" : item.platform === "douyin" ? "抖音" : null;
+  const showIssues = !block && canViewIssues(item, listError);
   return (
-    <article className="grid min-w-0 items-center gap-x-5 gap-y-2 px-4 py-4 @3xl:grid-cols-[minmax(0,1fr)_auto]">
+    <article className="grid min-w-0 items-center gap-x-5 gap-y-2 px-4 py-3 @3xl:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0 space-y-1.5">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-          <StatusBadge
-            tone={
-              resolved
-                ? "success"
-                : item.severity === "critical"
-                  ? "danger"
-                  : item.severity === "info"
-                    ? "accent"
-                    : "warning"
-            }
-          >
-            {resolved ? "已解除" : "未解除"}
-          </StatusBadge>
-          <span>{severity[item.severity]}</span>
-          <span>{[source, targetNames[item.target]].filter(Boolean).join(" · ")}</span>
-          {!item.read_at && <span className="font-medium text-accent">未读</span>}
-        </div>
+        {!denied && <NoticeStatus item={item} />}
         <Dialog>
           <h3 className="text-sm">
             <DialogTrigger
+              title="查看通知详情"
               className={cn(
                 "text-left wrap-anywhere hover:text-accent hover:underline",
                 item.read_at ? "font-medium" : "font-semibold",
               )}
             >
-              <span>{item.title}</span>
+              <span>{denied ? "重新核验通知" : item.title}</span>
               {showIssues && (
                 <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs font-medium text-accent">
                   <FileText aria-hidden className="size-3.5" />
@@ -302,24 +375,36 @@ function NoticeRow({ item, listError }: { item: Notice; listError: boolean }) {
             </DialogTrigger>
           </h3>
           <DialogContent variant={isEditorial(item) ? "large" : "form"}>
-            <NoticeDetail summary={item} showIssues={showIssues} />
+            <NoticeDetail summary={item} listError={listError} previouslyDenied={!!denied} />
           </DialogContent>
         </Dialog>
-        <Evidence item={item} />
+        {denied ? (
+          <p className="text-xs text-muted">通知已不存在或无权查看。</p>
+        ) : (
+          <Evidence item={item} />
+        )}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 @3xl:justify-end">
-        <NoticeSource item={item} />
-        <Button
-          size="compact"
-          loading={mutation.isPending}
-          disabled={!csrfToken}
-          onClick={() => mutation.mutate(item)}
-        >
-          {item.read_at ? <Mail aria-hidden /> : <MailOpen aria-hidden />}
-          {item.read_at ? "标为未读" : "标为已读"}
-        </Button>
-      </div>
-      {mutation.isError && (
+      {!denied && (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 @3xl:justify-end">
+          {block ? (
+            <span className="text-xs text-muted">来源已变化，请重新查看详情。</span>
+          ) : (
+            <NoticeSource item={item} />
+          )}
+          <Button
+            size="compact"
+            variant="ghost"
+            title={item.read_at ? "恢复未读提醒" : "标为已读不会解除异常"}
+            loading={mutation.isPending}
+            disabled={!csrfToken}
+            onClick={() => mutation.mutate(item)}
+          >
+            {item.read_at ? <Mail aria-hidden /> : <MailOpen aria-hidden />}
+            {item.read_at ? "标为未读" : "标为已读"}
+          </Button>
+        </div>
+      )}
+      {!denied && mutation.isError && (
         <p role="alert" className="col-span-full text-xs text-danger">
           {isProblemError(mutation.error) && mutation.error.preconditionFailed
             ? "通知已发生变化，请核对最新状态后重试。"
@@ -347,6 +432,20 @@ export default function NotificationsPage() {
   const pagination = useCursorPagination("notifications.page", filter, list, pageSize);
   const rows = cursorPageItems(list.data?.pages ?? [], pagination.page);
   const client = useQueryClient();
+  function selectFilter(next: NoticeFilter) {
+    setParams(next === "all" ? {} : { filter: next }, { replace: true });
+  }
+  // 计数来自全站巡检，不受当前分页限制。过期时保留上次数据，不据此建议处理对象。
+  const otherRecords =
+    state === "attention" && filter === "unread" && stats?.active
+      ? ({ filter: "active", label: "查看未解除异常", hint: "标为已读不会解除异常。" } as const)
+      : state === "ok" && filter === "active" && stats?.unread
+        ? ({
+            filter: "unread",
+            label: "查看未读通知",
+            hint: "异常解除后，未读记录仍会保留。",
+          } as const)
+        : null;
   return (
     <div className="@container min-w-0 space-y-5">
       <PageHeader />
@@ -358,14 +457,14 @@ export default function NotificationsPage() {
           summary={
             list.data && (
               <span className="text-xs tabular-nums text-secondary">
-                共 {pagination.controls.total} 条
+                {filter === "all" ? "共" : "筛选结果"} {pagination.controls.total} 条
               </span>
             )
           }
           filterLabel="筛选通知"
           options={filters}
           value={filter}
-          onChange={(next) => setParams(next === "all" ? {} : { filter: next }, { replace: true })}
+          onChange={selectFilter}
           tools={
             <Button
               size="compact"
@@ -381,14 +480,23 @@ export default function NotificationsPage() {
           role="status"
           className="flex flex-wrap gap-x-4 gap-y-1 border-b border-border bg-surface-muted/50 px-4 py-2.5 text-xs tabular-nums text-secondary"
         >
-          {state === "unknown" && <span className="font-medium text-warning">业务状态未知</span>}
+          {state === "unknown" && (
+            <span className="inline-flex items-center gap-1 font-medium text-warning">
+              <TriangleAlert aria-hidden className="size-3.5" />
+              业务状态未知
+            </span>
+          )}
           {stats && (
             <>
+              <span className="inline-flex flex-wrap items-center gap-x-1">
+                <span className={cn(stats.active > 0 && "font-medium text-ink")}>
+                  {stats.active} 条未解除
+                </span>
+                {stats.critical > 0 && (
+                  <span className="font-medium text-danger">其中 {stats.critical} 条紧急</span>
+                )}
+              </span>
               <span>{stats.unread} 条未读</span>
-              <span>{stats.active} 条未解除</span>
-              {stats.critical > 0 && (
-                <span className="font-medium text-danger">{stats.critical} 条紧急</span>
-              )}
             </>
           )}
           <span className="sm:ml-auto">{lastCheck}</span>
@@ -423,12 +531,23 @@ export default function NotificationsPage() {
         {list.isSuccess && rows.length === 0 && (
           <EmptyState
             title={filter === "all" ? "暂无通知记录" : "没有符合筛选条件的通知"}
-            description={state === "unknown" ? "巡检状态待确认，请稍后刷新。" : null}
+            description={state === "unknown" ? "巡检状态待确认，请稍后刷新。" : otherRecords?.hint}
             action={
               filter !== "all" ? (
-                <Button size="compact" onClick={() => setParams({}, { replace: true })}>
-                  查看全部通知
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {otherRecords && (
+                    <Button
+                      size="compact"
+                      variant="primary"
+                      onClick={() => selectFilter(otherRecords.filter)}
+                    >
+                      {otherRecords.label}
+                    </Button>
+                  )}
+                  <Button size="compact" onClick={() => selectFilter("all")}>
+                    查看全部通知
+                  </Button>
+                </div>
               ) : null
             }
           />

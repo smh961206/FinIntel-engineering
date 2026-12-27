@@ -118,13 +118,20 @@ it("文案巡检只在打开详情后逐条展示原文、位置与原因，保�
   expect(rows[1]).toHaveTextContent(second.location);
   expect(rows[1]).toHaveTextContent("内容重复");
   expect(rows[1]).toHaveTextContent(second.text);
-  expect(dialog.queryByRole("link")).toBeNull();
+  expect(within(original).queryByRole("link")).toBeNull();
+  // 原文即使包含链接也不解析。详情底部只能从服务端核验的场次标识构造站内路径。
+  expect(dialog.getAllByRole("link")).toHaveLength(1);
+  expect(dialog.getByRole("link", { name: "查看场次正文" })).toHaveAttribute(
+    "href",
+    "/live/" + taskFixture.id,
+  );
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
   server.use(http.get(api + "/" + id, () => HttpResponse.json({}, { status: 403 })));
   await user.click(trigger);
   expect(await screen.findByText("无权查看通知，请确认当前登录状态。")).toBeVisible();
   expect(screen.queryByText(issue.text)).toBeNull();
+  expect(within(screen.getByRole("dialog")).queryByRole("link")).toBeNull();
 });
 
 it("总结文案只展示前 20 处，收到变更后在新详情返回前撤下原文", async () => {
@@ -195,6 +202,8 @@ it.each(["详情失败", "原文缺失", "来源隐藏", "通知解除", "列表
     else await screen.findByText("最新通知详情");
     await waitFor(() => expect(screen.queryByText(issue.text)).toBeNull());
     if (scenario === "原文缺失") expect(screen.getByText("暂无可查看的问题原文。")).toBeVisible();
+    if (["来源隐藏", "详情失败", "列表版本更新", "列表刷新失败"].includes(scenario))
+      expect(within(screen.getByRole("dialog")).queryByRole("link")).toBeNull();
   },
 );
 
@@ -222,15 +231,21 @@ it("从任意页面用键盘进入通知、查看详情，已读与解除独立�
   });
   expect(bell.textContent).toBe("1");
   expect(bell).toHaveClass("text-danger");
+  expect(bell).not.toHaveAttribute("aria-current");
+  expect(bell).toHaveAttribute("title", expect.stringContaining("标为已读不会解除异常"));
   bell.focus();
   await user.keyboard("{Enter}");
   const title = await screen.findByRole("button", { name: item.title }, { timeout: 5000 });
+  expect(bell).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("tab", { name: "通知中心" })).toBeVisible();
   expect(screen.getByText("首次 2026/12/26 14:53:20")).toBeVisible();
   expect(screen.getByText("共 2 次")).toBeVisible();
   await user.click(title);
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByText(item.body)).toBeVisible();
+  expect(within(dialog).getByText("未解除")).toBeVisible();
+  expect(within(dialog).getByText("未读")).toBeVisible();
+  expect(within(dialog).getByText("抖音 · 平台授权")).toBeVisible();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(title).toHaveFocus());
   await user.click(screen.getByRole("button", { name: "标为已读" }));
@@ -250,6 +265,67 @@ it("从任意页面用键盘进入通知、查看详情，已读与解除独立�
   expect(headers[0]?.get("Idempotency-Key")).not.toBe(headers[1]?.get("Idempotency-Key"));
   await user.click(screen.getByRole("button", { name: "平台授权" }));
   expect(await screen.findByTestId("platform-credential-douyin")).toBeVisible();
+});
+
+it("从详情直接打开对应平台授权，只关闭本次详情，不标为已读", async () => {
+  const user = userEvent.setup();
+  let writes = 0;
+  server.use(
+    http.get(api, () => page([item])),
+    http.get(api + "/" + id, () => HttpResponse.json(item)),
+    http.post(api + "/" + id + "/read", () => {
+      writes++;
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  open();
+  await user.click(await screen.findByRole("button", { name: item.title }));
+  const dialog = within(await screen.findByRole("dialog", { name: "通知详情" }));
+  await user.click(await dialog.findByRole("button", { name: "平台授权" }));
+  expect(await screen.findByTestId("platform-credential-douyin")).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "通知详情" })).toBeNull();
+  expect(writes).toBe(0);
+});
+
+it.each([
+  ["unread", "active", "查看未解除异常", "标为已读不会解除异常。"],
+  ["active", "unread", "查看未读通知", "异常解除后，未读记录仍会保留。"],
+] as const)("当前 %s 为空时，按巡检结果切换到 %s", async (from, to, action, hint) => {
+  const user = userEvent.setup();
+  const active = to === "active";
+  const current = active
+    ? { ...item, read_at: item.last_seen_at }
+    : { ...item, resolved_at: item.last_seen_at, resolution: "已恢复检测" };
+  server.use(
+    http.get(api + "/health", () =>
+      HttpResponse.json(health(active ? { unread: 0 } : { status: "ok", active: 0, critical: 0 })),
+    ),
+    http.get(api, ({ request }) =>
+      page(new URL(request.url).searchParams.get("filter") === to ? [current] : []),
+    ),
+  );
+  open("/notifications?filter=" + from);
+  expect(await screen.findByText(hint)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: action }));
+  expect(await screen.findByText(item.title)).toBeVisible();
+  expect(location.search).toBe("?filter=" + to);
+  expect(screen.getByRole("button", { name: active ? "标为未读" : "标为已读" })).toBeVisible();
+});
+
+it("核验过期时保留计数，空列表不按旧计数建议切换", async () => {
+  server.use(
+    http.get(api + "/health", () =>
+      HttpResponse.json(
+        health({ unread: 0, checked_at: new Date(Date.now() - 91_000).toISOString() }),
+      ),
+    ),
+    http.get(api, () => page([])),
+  );
+  open("/notifications?filter=unread");
+  expect(await screen.findByText("巡检状态待确认，请稍后刷新。")).toBeVisible();
+  expect(await screen.findByText("1 条未解除")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "查看未解除异常" })).toBeNull();
+  expect(screen.getByRole("button", { name: "查看全部通知" })).toBeVisible();
 });
 
 it("系统状态和通知中心共用核验结果，详情可直达未解除，恢复后仍保留未读", async () => {
@@ -456,9 +532,47 @@ it("来源只使用允许的路由和 UUID，账单按任务定位，无效目�
   ] as const)
     expect(list.getByRole("link", { name: label })).toHaveAttribute("href", path);
   expect(list.getAllByRole("link")).toHaveLength(5);
-  await user.click(list.getByRole("link", { name: "用量与费用" }));
+  await user.click(list.getByRole("link", { name: "查看该任务费用" }));
   await waitFor(() => expect(q).toBe(task), { timeout: 5000 });
   expect(screen.getByText(/已按任务编号筛选/)).toBeVisible();
+});
+
+it("损坏的单笔或单账号定位不能扩大范围，聚合监控与旧账单明确标注范围", async () => {
+  const rows = [
+    { ...item, target: "billing", reservation_id: "not-an-id", object_id: taskFixture.id },
+    { ...item, target: "billing", reservation_id: null, object_id: taskFixture.id },
+    { ...item, target: "monitors", object_id: "bad" },
+    { ...item, target: "monitors", reason: "MONITOR_LIMITED", object_id: null },
+  ] satisfies Notice[];
+  const notices = rows.map((row, i) => ({ ...row, id: id.slice(0, -1) + String(i) }));
+  server.use(
+    http.get(api, () => page(notices)),
+    http.get(api + "/:id", ({ params }) =>
+      HttpResponse.json(notices.find((row) => row.id === params.id)),
+    ),
+  );
+  open();
+  const articles = await screen.findAllByRole("article");
+  const actions = ["查看该任务费用", "查看全部监控"] as const;
+  expect(screen.getByRole("link", { name: actions[0] })).toHaveAttribute(
+    "href",
+    "/settings/billing?task=" + taskFixture.id,
+  );
+  expect(screen.getByRole("link", { name: actions[1] })).toHaveAttribute(
+    "href",
+    "/live?monitor=all",
+  );
+  for (const index of [0, 2]) {
+    const article = articles[index];
+    if (!article) throw new Error("缺少无效定位样本");
+    expect(within(article).queryByRole("link")).toBeNull();
+    await userEvent.click(within(article).getByRole("button", { name: item.title }));
+    const detail = within(await screen.findByRole("dialog"));
+    expect(await detail.findByText(item.body)).toBeVisible();
+    expect(detail.queryByRole("link")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
 });
 
 it("同一任务的多笔预留逐笔定位，任务不可见时仍能按预留核账", async () => {
@@ -586,6 +700,71 @@ it("已有通知详情刷新遇到 503 保留上次结果与重试，明确拒�
   await userEvent.click(retry);
   await dialog.findByText("无权查看通知，请确认当前登录状态。");
   expect(dialog.queryByText(item.body)).toBeNull();
+});
+
+it.each([403, 404])(
+  "详情返回 %i 后撤下原文和过期操作，关闭及切换筛选后仍受保护，成功重查后恢复",
+  async (status) => {
+    let result = 200;
+    const user = userEvent.setup();
+    server.use(
+      http.get(api, () => page([item])),
+      http.get(api + "/" + id, () =>
+        result === 200 ? HttpResponse.json(item) : HttpResponse.json({}, { status: result }),
+      ),
+    );
+    open();
+    await user.click(await screen.findByRole("button", { name: item.title }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText(item.body);
+    result = status;
+    reconnect();
+    await dialog.findByText(
+      status === 403 ? "无权查看通知，请确认当前登录状态。" : "通知已不存在，请刷新列表。",
+    );
+    expect(dialog.queryByText(item.body)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "平台授权" })).toBeNull();
+    result = 503;
+    await user.click(dialog.getByRole("button", { name: "重试通知详情" }));
+    expect(await dialog.findByText("通知详情读取失败")).toBeVisible();
+    expect(dialog.queryByText(item.body)).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const filters = within(screen.getByRole("group", { name: "筛选通知" }));
+    await user.click(filters.getByRole("button", { name: "未读" }));
+    const retry = await screen.findByRole("button", { name: "重新核验通知" });
+    expect(screen.queryByText(item.body)).toBeNull();
+    expect(screen.queryByText(item.title)).toBeNull();
+    expect(screen.queryByRole("button", { name: "平台授权" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "标为已读" })).toBeNull();
+    result = 200;
+    await user.click(retry);
+    const again = within(await screen.findByRole("dialog"));
+    expect(await again.findByRole("button", { name: "平台授权" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("button", { name: item.title })).toBeVisible();
+    expect(screen.getByRole("button", { name: "标为已读" })).toBeVisible();
+  },
+);
+
+it("详情返回来源已隐藏，列表不能再打开旧任务，其他通知仍可定位", async () => {
+  const user = userEvent.setup();
+  const task = { ...item, target: "task", object_id: taskFixture.id } satisfies Notice;
+  const other = { ...item, id: id.slice(0, -1) + "2", title: "另一条通知" };
+  server.use(
+    http.get(api, () => page([task, other])),
+    http.get(api + "/" + id, () => HttpResponse.json({ ...task, object_id: null })),
+  );
+  open();
+  expect(await screen.findByRole("link", { name: "任务详情" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: item.title }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText(item.body);
+  expect(dialog.queryByRole("link")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("link", { name: "任务详情" })).toBeNull();
+  expect(screen.getByRole("button", { name: "平台授权" })).toBeVisible();
 });
 
 it("通知列表刷新收到 401 时回到登录页，不保留历史正文与操作", async () => {

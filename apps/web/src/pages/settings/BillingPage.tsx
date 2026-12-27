@@ -54,6 +54,11 @@ const initialUsageFilters = {
   kind: "",
   state: "" as NonNullable<UsageQuery["state"]> | "",
 };
+const ordinaryPageKey = "services.usage.page";
+
+function hasUsageFilters({ dates, search, provider, kind, state }: typeof initialUsageFilters) {
+  return !!(search || dates.from || dates.to || provider || kind || state);
+}
 
 function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
   return (
@@ -79,6 +84,7 @@ function TaskCell({ item }: { item: ServiceUsage }) {
 function UsageRecords({ data }: { data: ExternalServicesState }) {
   const client = useQueryClient();
   const [saved, saveFilters] = useTabState("services.usage.filters", initialUsageFilters);
+  const [ordinaryPage] = useTabState(ordinaryPageKey, { page: 0 });
   const [scoped, saveScoped] = useTabState("services.usage.scope", {
     source: "",
     filters: initialUsageFilters,
@@ -87,25 +93,27 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
   const origin: unknown = useLocation().state;
   const reservation = url.get("reservation");
   const source = reservation ?? url.get("task");
+  const scopeKey =
+    source === null ? "" : (reservation !== null ? "reservation:" : "task:") + source;
   const validSource =
     source === null ||
     (url.getAll("task").length <= 1 &&
       url.getAll("reservation").length <= 1 &&
       isBillingId(source));
-  const filters = source
-    ? scoped.source === source
+  const filters = scopeKey
+    ? scoped.source === scopeKey
       ? scoped.filters
       : initialUsageFilters
     : saved;
   function setFilters(next: typeof initialUsageFilters) {
-    if (source) saveScoped({ source, filters: next });
+    if (scopeKey) saveScoped({ source: scopeKey, filters: next });
     else saveFilters(next);
   }
-  function removeSource() {
+  function removeSource(restorePrevious = false) {
     const next = new URLSearchParams(url);
     next.delete("reservation");
     next.delete("task");
-    if (validSource) saveFilters(filters);
+    if (validSource && !restorePrevious) saveFilters(filters);
     setUrl(next, { replace: true });
   }
   const { dates, search, provider, kind, state } = filters;
@@ -113,7 +121,8 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
   const debounced = useDebouncedValue(keyword);
   const searching = !!keyword && debounced !== keyword;
   // 服务端按空白拆词并取交集，完整 UUID 只匹配任务或预留编号。
-  const q = [source, keyword ? debounced : ""].filter(Boolean).join(" ");
+  // 输入防抖只控制发请求的时机，切换范围时分页身份立即按新条件计算。
+  const q = [source, keyword].filter(Boolean).join(" ");
   const params: UsageQuery = {
     ...(q && { q }),
     ...(dates.from && { date_from: dates.from }),
@@ -124,7 +133,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     }),
     ...(state && { state }),
   };
-  const clearable = !!(search || dates.from || dates.to || provider || kind || state);
+  const clearable = hasUsageFilters(filters);
   const size = 10;
   const usage = useInfiniteQuery({
     queryKey: [...root, "usage", params],
@@ -136,8 +145,8 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     refetchInterval: 10000,
   });
   const pagination = useCursorPagination(
-    "services.usage.page",
-    JSON.stringify(params),
+    scopeKey ? "services.usage.scope.page" : ordinaryPageKey,
+    JSON.stringify(scopeKey ? [scopeKey, params] : params),
     usage,
     size,
   );
@@ -149,7 +158,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
           compact
           title="来源编号无效，无法定位调用记录"
           action={
-            <Button size="compact" onClick={removeSource}>
+            <Button size="compact" onClick={() => removeSource(true)}>
               移除无效范围
             </Button>
           }
@@ -174,20 +183,27 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
       />
       <div ref={measureToolbar} className="list-toolbar grid gap-2">
         {source && (
-          <Button
-            variant="ghost"
-            size="compact"
-            className="min-w-0 max-w-full justify-self-start bg-accent-soft text-accent hover:bg-accent/15"
-            aria-label={reservation ? "移除预留范围" : "移除任务范围"}
-            title={source}
-            onClick={removeSource}
-          >
-            <span className="shrink-0">
-              {reservation ? "已按预留编号定位" : "已按任务编号筛选"}
-            </span>
-            <span className="truncate">{source}</span>
-            <X aria-hidden className="shrink-0" />
-          </Button>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Button
+              variant="ghost"
+              size="compact"
+              className="min-w-0 max-w-full justify-self-start bg-accent-soft text-accent hover:bg-accent/15"
+              aria-label={reservation ? "移除预留范围" : "移除任务范围"}
+              title={source}
+              onClick={() => removeSource()}
+            >
+              <span className="shrink-0">
+                {reservation ? "已按预留编号定位" : "已按任务编号筛选"}
+              </span>
+              <span className="truncate">{source}</span>
+              <X aria-hidden className="shrink-0" />
+            </Button>
+            {(hasUsageFilters(saved) || ordinaryPage.page > 0) && (
+              <Button size="compact" variant="ghost" onClick={() => removeSource(true)}>
+                恢复之前的筛选
+              </Button>
+            )}
+          </div>
         )}
         <div className="grid min-w-0 gap-2 @2xl:flex @2xl:items-center">
           <SearchInput

@@ -451,3 +451,48 @@ it("预留来源不匹配，即使打开同名任务也不显示返回入口", a
   expect(await screen.findByText("没有匹配的调用记录")).toBeVisible();
   expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
 });
+
+it("账单普通查询与两种来源独立，恢复保留缓存页且不串用待搜索词", async () => {
+  const user = userEvent.setup();
+  const calls: string[] = [];
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const keyword = params.get("q") ?? "";
+      calls.push(keyword);
+      const more = keyword === "之前" && !params.has("cursor");
+      return HttpResponse.json({
+        items: [{ ...usageRow, content_title: params.has("cursor") ? "之前的第二页" : "第一页" }],
+        total_count: keyword === "之前" ? 11 : 1,
+        next_cursor: more ? "second" : null,
+      });
+    }),
+  );
+  const go = (type: string) => {
+    window.history.pushState({}, "", "/settings/billing?from=notice&" + type + "=" + taskId);
+    fireEvent.popState(window);
+  };
+  window.history.replaceState({}, "", "/settings/billing");
+  render(<App />);
+  const search = () => screen.getByLabelText("搜索调用记录");
+  await screen.findByRole("table", { name: "调用记录" }, { timeout: 5000 });
+  fireEvent.change(search(), { target: { value: "之前" } });
+  await user.click(await screen.findByRole("button", { name: "下一页" }));
+  await screen.findByText("之前的第二页");
+  go("task");
+  await screen.findByRole("button", { name: "移除任务范围" });
+  expect(search()).toHaveValue("");
+  fireEvent.change(search(), { target: { value: "当前任务" } });
+  await waitFor(() => expect(calls.at(-1)).toBe(taskId + " 当前任务"));
+  go("reservation");
+  await screen.findByRole("button", { name: "移除预留范围" });
+  expect(search()).toHaveValue("");
+  fireEvent.change(search(), { target: { value: "新预留" } });
+  await user.click(screen.getByRole("button", { name: "恢复之前的筛选" }));
+  expect(search()).toHaveValue("之前");
+  expect(await screen.findByText("之前的第二页")).toBeVisible();
+  expect(window.location.search).toBe("?from=notice");
+  expect(calls).not.toContain("当前任务");
+  expect(calls).not.toContain(taskId + " 之前");
+  expect(calls).not.toContain("新预留");
+});
