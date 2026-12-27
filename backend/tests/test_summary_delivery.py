@@ -17,7 +17,7 @@ from finintel.runtime.events import DomainEventWriter
 from finintel.timeline import final_store, manual
 from finintel.timeline.hierarchy import next_transcript_node
 from finintel.timeline.summary_tasks import WORKFLOW
-from finintel.timeline.summary_view import LOCAL_ASSEMBLY_NOTE, published_summary
+from finintel.timeline.summary_view import LOCAL_ASSEMBLY_NOTE, published_summary, summary_view
 from finintel.timeline.transcript_final import FrozenInput, ReplayReport
 from finintel.timeline.whole_session import WholeSessionRunner, _Step
 from test_ai_prompts import resources, snapshot
@@ -249,6 +249,51 @@ def test_publish_and_read_preserve_frozen_diagnostics(
     historic["view"]["sections"] = []
     with pytest.raises(ValueError, match="正文"):
         published_summary(historic)
+
+
+def _legacy_report() -> dict[str, Any]:
+    _, head, report, _ = _publication("PARTIAL_SUCCESS", "detail")
+    view = summary_view(
+        report, session_id=report.coverage.session_id, content_id=report.coverage.content_id
+    )
+    # 初版报告没有 projection，历史覆盖快照也没有无语音时长。
+    payload = head.payload
+    payload["coverage"].pop("no_speech_ms")
+    payload["partial"] = view.partial
+    payload["view"] = {**view.model_dump(mode="json"), "simulated": False}
+    return payload
+
+
+def test_legacy_report_and_compact_projection_keep_readable_body() -> None:
+    payload = _legacy_report()
+    view = published_summary(payload)
+    assert view.sections[0].text == "内容"
+    compact = {"view": payload["view"], "task_id": payload["task_id"]}
+    assert published_summary(compact) == view
+    compact["view"]["sections"] = []
+    with pytest.raises(ValueError, match="正文"):
+        published_summary(compact)
+
+
+@pytest.mark.parametrize("damage", ["empty", "missing", "null", "invalid", "lines", "gaps", "bps"])
+def test_damaged_report_cannot_be_read_as_compact_projection(damage: str) -> None:
+    payload = _legacy_report()
+    if damage in ("empty", "missing"):
+        del payload["coverage"]
+        if damage == "empty":
+            payload["view"]["sections"] = []
+    elif damage == "null":
+        payload["coverage"] = None
+    elif damage == "invalid":
+        payload["coverage"] = {}
+    elif damage == "lines":
+        payload["coverage"]["lines"] = []
+    elif damage == "gaps":
+        payload["coverage"]["gaps"] = []
+    elif damage == "bps":
+        payload["coverage"]["transcribed_bps"] = 10000
+    with pytest.raises(ValueError, match=r"正文|Coverage|冻结逐字稿"):
+        published_summary(payload)
 
 
 @pytest.mark.parametrize(

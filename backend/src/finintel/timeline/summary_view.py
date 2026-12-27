@@ -47,26 +47,30 @@ def _diagnostics(notes: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(_COVERAGE_NOTE if note == _LEGACY_COVERAGE_NOTE else note for note in notes)
 
 
-def require_readable(view: LiveTranscriptSummary) -> None:
-    """正式交付须有可阅读正文和可回查的原文。材料覆盖率和生成方式不参与判定。"""
-    refs = {
-        line.anchor_id for line in view.citations if line.text.strip() and line.raw_text.strip()
-    }
+def _require_body(view: LiveTranscriptSummary) -> None:
     if (
         view.simulated
         or not view.title.strip()
         or not view.sections
-        or len(refs) != len(view.citations)
-        or all(section.text == _UNMATCHED for section in view.sections)
+        or all(section.text.strip() == _UNMATCHED for section in view.sections)
         or any(
-            not block.heading.strip()
-            or not block.text.strip()
-            or not block.anchor_ids
-            or not refs.issuperset(block.anchor_ids)
+            not block.heading.strip() or not block.text.strip() or not block.anchor_ids
             for block in (view.brief, *view.sections)
         )
     ):
         raise ValueError("整场总结缺少可阅读的正文或有效引用")
+
+
+def require_readable(view: LiveTranscriptSummary) -> None:
+    """正式交付须有可阅读正文和可回查的原文。材料覆盖率和生成方式不参与判定。"""
+    _require_body(view)
+    refs = {
+        line.anchor_id for line in view.citations if line.text.strip() and line.raw_text.strip()
+    }
+    if len(refs) != len(view.citations) or any(
+        not refs.issuperset(block.anchor_ids) for block in (view.brief, *view.sections)
+    ):
+        raise ValueError("整场总结缺少有效引用")
 
 
 def published_summary(payload: dict[str, object]) -> LiveTranscriptSummary:
@@ -75,16 +79,22 @@ def published_summary(payload: dict[str, object]) -> LiveTranscriptSummary:
     if not isinstance(raw, dict):
         raise ValueError("总结版本缺少读取投影")
     view = LiveTranscriptSummary.model_validate({**raw, "task_id": payload.get("task_id")})
-    if "coverage" in payload:
-        # 通知等轻量投影只传 view 和 task_id，完整冻结报告还应核对来源。
+    # 通知只取这两个字段。旧轻量投影可省去引用原文，完整报告丢失覆盖快照不能降级。
+    compact = payload.keys() <= {"view", "task_id"}
+    if compact and not view.citations:
+        _require_body(view)
+    else:
+        require_readable(view)
+    if not compact:
         if payload.get("simulated") is not False:
             raise ValueError("总结版本缺少正式发布凭据")
-        require_readable(view)
-        coverage = Coverage.model_validate(payload["coverage"])
+        coverage = Coverage.model_validate(payload.get("coverage"))
         lines = {line.anchor_id: line for line in coverage.lines}
         if (
             coverage.session_id != view.session_id
             or coverage.content_id != view.content_id
+            or coverage.gaps != view.gaps
+            or coverage.transcribed_bps != view.transcribed_bps
             or len(lines) != len(coverage.lines)
             or any(lines.get(line.anchor_id) != line for line in view.citations)
         ):
