@@ -5,7 +5,28 @@ from unittest.mock import MagicMock
 from urllib.parse import urlencode
 
 import pytest
-from test_finintel_login_browser import API, LOGIN, ORIGIN, Guard, day_bounds, report_check
+from check_finintel_delivery_fixture import (
+    CHAPTER,
+    LIVE,
+    MISSING,
+    MIXED,
+    PUBLISHED,
+    SOURCE,
+    UNKNOWN,
+    samples,
+    task_listing,
+)
+from test_finintel_login_browser import (
+    API,
+    LOGIN,
+    ORIGIN,
+    Guard,
+    confirmed_origin,
+    day_bounds,
+    pending_scope,
+    report_check,
+    summary_task,
+)
 
 
 def test_date_range() -> None:
@@ -126,6 +147,8 @@ def test_today_requires_matching_session_and_delivered_version() -> None:
         {"content_id": "different"},
         {"version": ""},
         {"sections": None},
+        {"sections": [{"text": "  "}], "brief": {"text": " "}},
+        {"version": " "},
         {"session_id": "different"},
     ):
         guard.observe(guard.summary_path, "", summary | change)
@@ -136,15 +159,135 @@ def test_today_requires_matching_session_and_delivered_version() -> None:
         path + "/" + session, "", detail | {"stage_health": [{"kind": "live.partial_report"}]}
     )
     assert guard.report_stage
+    assert guard.summary_readable
+    guard.observe(
+        path + "/" + session,
+        "",
+        detail | {"analysis_progress": {"summary_state": "READY", "task_id": "new"}},
+    )
+    assert not bool(guard.summary_readable)
+    guard.observe(guard.summary_path, "", summary)
+    assert not bool(guard.summary_readable)
 
 
 def test_scope_and_filtered_items() -> None:
     guard = Guard()
     guard.target = "synthetic"
     path = API + "tasks"
+    guard.check_pending = True
     guard.observe(path, "live_session_id=synthetic&focus=partial", {"items": []})
-    assert guard.legacy_queries == 1
+    assert guard.pending_queries == 1
+    assert guard.pending_mismatches == 0
+    guard.check_pending = False
     guard.observe(path, "states=SUCCESS", {"items": [{"state": "FAILED"}]})
     assert not bool(guard.completed_rows_valid)
     guard.observe(path, "states=SUCCESS", {"items": [{"state": "SUCCESS"}]})
     assert guard.completed_rows_valid
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"state": ["PARTIAL_SUCCESS"]},
+        {"states": ["PARTIAL_SUCCESS"]},
+        {"focus": ["partial"]},
+        {"state": ["PARTIAL_SUCCESS"], "focus": ["partial"]},
+    ],
+)
+def test_pending_scope_preserves_exact_intersection(condition: dict[str, list[str]]) -> None:
+    params = {"live_session_id": [LIVE], **condition}
+    assert pending_scope(params, LIVE)
+    assert not pending_scope(params, SOURCE)
+    assert not pending_scope(params | {"states": ["PARTIAL_SUCCESS,SUCCESS"]}, LIVE)
+    assert not pending_scope(params | {"focus": ["partial", "attention"]}, LIVE)
+
+
+def test_pending_scope_cannot_expand_or_cross_sessions() -> None:
+    guard = Guard()
+    guard.target = LIVE
+    guard.check_pending = True
+    scope = "live_session_id=" + LIVE
+    old = {"live_session_id": [LIVE], "state": ["partial"]}
+    assert pending_scope(old, LIVE, link=True)
+    assert not pending_scope(old, LIVE)
+    row = {"state": "PARTIAL_SUCCESS", "context": {"live_session_id": LIVE}}
+    for query, rows in (
+        (scope, []),
+        ("state=PARTIAL_SUCCESS", []),
+        (scope + "&focus=partial", [row | {"state": "SUCCESS"}]),
+        (scope + "&focus=partial", [row | {"context": {"live_session_id": SOURCE}}]),
+    ):
+        guard.observe(API + "tasks", query, {"items": rows})
+    guard.observe(API + "tasks", scope + "&state=PARTIAL_SUCCESS", {"items": [row]})
+    assert guard.pending_queries == 5
+    assert guard.pending_mismatches == 4
+
+
+def test_synthetic_task_projection_and_search() -> None:
+    templates = (
+        "taskFixture",
+        "sessionFixture",
+        "healthFixture",
+        "snapshotFixture",
+        "credentialPageFixture",
+    )
+    api = samples(Guard(), {key: {} for key in templates})
+    rows = api[API + "tasks"]["items"]
+
+    def ids(**params: str) -> set[str]:
+        data = task_listing(rows, {k: [v] for k, v in params.items()})
+        return {item["id"] for item in data["items"]}
+
+    assert ids(q="待核验") == ids(q="部分完成") == {MISSING, UNKNOWN}
+    assert ids(q="已完成") == ids(states="SUCCESS") == {CHAPTER, PUBLISHED, MIXED}
+    assert ids(q="待核验", states="SUCCESS") == set()
+    assert ids(live_session_id=LIVE, focus="partial") == {MISSING}
+    assert ids(live_session_id=SOURCE, state="PARTIAL_SUCCESS") == {UNKNOWN}
+    assert ids(q=CHAPTER[:8]) == {CHAPTER}
+    mixed = api[API + "tasks/" + MIXED]["context"]
+    assert "待核验" in mixed["content_title"]
+    assert "7/7 页" in mixed["scope"]
+    assert "第 3 页使用本地摘录" in mixed["scope"]
+    assert "第 5 页使用本地补引" in mixed["scope"]
+    for tid in (MISSING, UNKNOWN):
+        task = api[API + "tasks/" + tid]
+        assert task["state"] == "PARTIAL_SUCCESS"
+        assert not task["result_version_ids"]
+        assert task["context"]["result_detail"]["version_id"] is None
+        scope = task["context"]["scope"]
+        if tid == MISSING:
+            assert "6/7 页" in scope
+        else:
+            assert "已处理 6 页" in scope
+            assert "/" not in scope
+
+
+def test_unavailable_history_does_not_navigate_or_disclose(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    page = MagicMock()
+    page.evaluate.return_value = None
+    assert not summary_task(page, False)
+    page.goto.assert_not_called()
+    assert capsys.readouterr().out.splitlines() == [
+        "historical_task_found=False",
+        "published_sample_unavailable=True",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("current", "replaced", "accepted"),
+    [(True, False, True), (False, True, False), (True, True, False), (False, False, False)],
+)
+def test_only_current_publication_passes(current: bool, replaced: bool, accepted: bool) -> None:
+    origin = MagicMock()
+
+    def locate(label: object, *, exact: bool = False) -> MagicMock:
+        item = MagicMock()
+        item.is_visible.return_value = (
+            current if exact and label == "当前总结由这项任务发布。" else replaced
+        )
+        return item
+
+    origin.get_by_text.side_effect = locate
+    assert confirmed_origin(origin) is accepted
