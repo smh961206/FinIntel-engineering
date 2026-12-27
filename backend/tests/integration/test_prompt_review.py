@@ -18,7 +18,14 @@ from finintel.ai.prompt_admin import build_prompt_admin_router
 from finintel.ai.prompt_review import PromptReviewHandler
 from finintel.ai.prompts import PromptSeedImporter
 from finintel.ai.resources import AIResources
-from finintel.db.models import AgentRun, AuditLog, Document, DocumentVersion, UsageLedger
+from finintel.db.models import (
+    AgentRun,
+    AuditLog,
+    Document,
+    DocumentVersion,
+    UsageLedger,
+    UsageReservation,
+)
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
@@ -39,6 +46,14 @@ def test_review_publish_rollback_and_frozen_snapshots() -> None:
 async def scenario() -> None:
     db = Database(DatabaseSettings(os.environ["M301_PROMPT_TEST_DSN"]))
     try:
+        # 同一隔离库可以先跑 HTTP Mock。离线评测不得新增、替换或移除已有调用和费用记录。
+        runs = select(AgentRun.id, AgentRun.state)
+        reservations = select(UsageReservation.id, UsageReservation.state)
+        ledger = select(UsageLedger.id, UsageLedger.reservation_id, UsageLedger.budget_amount)
+        async with db.session() as session:
+            prior_runs = set(await session.execute(runs))
+            prior_reservations = set(await session.execute(reservations))
+            prior_ledger = set(await session.execute(ledger))
         resources = AIResources(ROOT)
         await PromptSeedImporter(db, resources).import_all(publish=True)
         stack = await build_fake_ai_stack(db, repo_root=ROOT, budget_limits=FAKE_BUDGET_LIMITS)
@@ -389,7 +404,8 @@ async def scenario() -> None:
                     )
                     == 1
                 )
-                assert await session.scalar(select(func.count()).select_from(AgentRun)) == 0
-                assert await session.scalar(select(func.count()).select_from(UsageLedger)) == 0
+                assert set(await session.execute(runs)) == prior_runs
+                assert set(await session.execute(reservations)) == prior_reservations
+                assert set(await session.execute(ledger)) == prior_ledger
     finally:
         await db.dispose()
