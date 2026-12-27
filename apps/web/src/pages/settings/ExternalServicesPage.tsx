@@ -19,7 +19,7 @@ import {
   Save,
   Check,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import {
   loadDeepSeekCredential,
@@ -186,6 +186,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const saveButton = useSaveShortcut();
   const [draft, setDraft] = useTabState<Draft | null>("external-service-policy-draft", null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyTrigger = useRef<HTMLButtonElement>(null);
   const [archivedHistory, setArchivedHistory] = useState(false);
   const [preview, setPreview] = useState<PolicyVersion | null>(null);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
@@ -369,6 +370,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           badges={
             <>
               <VersionHistoryTag
+                ref={historyTrigger}
                 tone={
                   displayed.state === "published"
                     ? "success"
@@ -591,9 +593,8 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           onArchivedChange={setArchivedHistory}
           rows={historyPage.items}
           pagination={historyPage.controls}
-          pending={history.isPending}
-          failed={history.isError && !history.data}
-          retry={() => void history.refetch()}
+          triggerRef={historyTrigger}
+          query={history}
           discarded={discarded}
           busy={pending}
         >

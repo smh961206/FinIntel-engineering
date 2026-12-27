@@ -419,6 +419,7 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
     await screen.findByRole("button", { name: "打开版本历史，当前为历史版本 V0" }),
   ).toBeVisible();
   expect(screen.getByText("当前为历史版本 V0。")).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: /打开版本历史/ })).toHaveFocus());
   expect(screen.getByRole("radio", { name: "同花顺 Financial-API" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "回滚至此版本" }));
   const rollbackDialog = await screen.findByRole("dialog", { name: "确认回滚历史版本" });

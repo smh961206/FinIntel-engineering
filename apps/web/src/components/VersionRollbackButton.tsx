@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { newIdempotencyKey } from "../lib/utils";
@@ -36,6 +37,7 @@ export function VersionRollbackButton({
 }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const hintId = useId();
   const request = useRef<{ fingerprint: string; key: string } | null>(null);
   const rollback = useMutation({
     mutationFn: ({ reason, key }: Request) => onRollback(reason.trim(), key),
@@ -68,19 +70,20 @@ export function VersionRollbackButton({
         }
       }}
     >
-      <Button
-        size="compact"
-        disabled={disabled || rollback.isPending}
-        title={disabledReason}
-        onClick={() => {
-          rollback.reset();
-          setReason("");
-          request.current = null;
-          setOpen(true);
-        }}
-      >
-        <RotateCcw aria-hidden /> 回滚至此版本
-      </Button>
+      <DialogTrigger asChild>
+        <Button
+          size="compact"
+          disabled={disabled || rollback.isPending}
+          aria-describedby={disabled && disabledReason ? hintId : undefined}
+        >
+          <RotateCcw aria-hidden /> 回滚至此版本
+        </Button>
+      </DialogTrigger>
+      {disabled && disabledReason && (
+        <span id={hintId} className="text-xs wrap-anywhere text-secondary">
+          {disabledReason}
+        </span>
+      )}
       <DialogContent variant="form">
         <DialogHeader>
           <DialogTitle icon={RotateCcw}>确认回滚历史版本</DialogTitle>
@@ -111,7 +114,7 @@ export function VersionRollbackButton({
           </DialogClose>
           <Button
             variant="primary"
-            disabled={!reason.trim() || rollback.isPending}
+            disabled={!reason.trim() || disabled || rollback.isPending}
             loading={rollback.isPending}
             onClick={submit}
           >

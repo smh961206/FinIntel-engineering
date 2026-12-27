@@ -170,9 +170,15 @@ it("历史词库版本只读查看，并可通过统一确认回滚为新发布�
   ).toBeVisible();
   expect(screen.getByText("旧版术语")).toBeVisible();
   expect(screen.getByText("当前为历史版本 V1。")).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: /打开版本历史/ })).toHaveFocus());
   expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "新增词条" })).toBeDisabled();
-  await user.click(screen.getByRole("button", { name: "回滚至此版本" }));
+  const rollback = screen.getByRole("button", { name: "回滚至此版本" });
+  await user.click(rollback);
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(rollback).toHaveFocus());
+  expect(rollbackCount).toBe(0);
+  await user.click(rollback);
   const dialog = await screen.findByRole("dialog", { name: "确认回滚历史版本" });
   expect(dialog).toHaveTextContent("已冻结的任务保持原版本");
   await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "恢复旧版词库");

@@ -307,6 +307,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const [editing, setEditing] = useState<GlossaryTerm | null>(null);
   const [removing, setRemoving] = useState<GlossaryTerm | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const historyTrigger = useRef<HTMLButtonElement>(null);
   const [archivedHistory, setArchivedHistory] = useState(false);
   const [preview, setPreview] = useState<Glossary | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
@@ -469,6 +470,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           badges={
             <>
               <VersionHistoryTag
+                ref={historyTrigger}
                 tone={
                   selectedVersion.state === "published"
                     ? "success"
@@ -521,7 +523,9 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                   targetRevision={preview.revision}
                   effect="后续校对任务使用该版本，已冻结的任务保持原版本。"
                   disabled={busy || !active.id}
-                  disabledReason={busy ? "请等待当前操作完成" : undefined}
+                  disabledReason={
+                    busy ? "请等待当前操作完成" : !active.id ? "缺少发布基线" : undefined
+                  }
                   onRollback={rollbackVersion}
                 />
               )}
@@ -776,9 +780,8 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           onArchivedChange={setArchivedHistory}
           rows={historyPagination.items}
           pagination={historyPagination.controls}
-          pending={history.isPending}
-          failed={history.isError && !history.data}
-          retry={() => void history.refetch()}
+          triggerRef={historyTrigger}
+          query={history}
           discarded={discarded}
           busy={busy}
           afterList={
@@ -936,7 +939,7 @@ export function GlossaryPage() {
   }, [creatorId, location.key, setOwner]);
   return (
     <div className="@container space-y-5">
-      <PageHeader description="维护财经术语、博主专用词和自动校对错词映射。" />
+      <PageHeader description="维护通用词和博主专用词。保存草稿后，发布才会用于新的校对任务。" />
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[252px_minmax(0,1fr)]">
         <GlossaryScope owner={owner} onSelect={setOwner} />
         <GlossaryEditor key={owner ?? "global"} owner={owner} />

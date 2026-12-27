@@ -126,7 +126,10 @@ def check_scope(page) -> None:
     assert directory.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     search.fill("")
-    if toggle.is_visible() and not directory.get_by_role("button", name="全局词库").is_visible():
+    if (
+        toggle.is_visible()
+        and not directory.get_by_role("button", name="全局词库").is_visible()
+    ):
         toggle.click()
     directory.get_by_role("button", name="全局词库").click()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
@@ -202,7 +205,9 @@ def verify(browser, width: int, height: int) -> None:
             return
         if path == "/glossary":
             route.fulfill(path=bundle / "index.html")
-        elif path.startswith("/assets/") and (bundle / path[1:]).resolve().is_relative_to(bundle):
+        elif path.startswith("/assets/") and (
+            bundle / path[1:]
+        ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
         elif path == "/api/v1/creators" and query.get("q", [""])[0] in ("", "海风"):
             route.fulfill(json={**api[path], "items": [creator], "total_count": 1})
@@ -321,7 +326,9 @@ def verify(browser, width: int, height: int) -> None:
     expect(dialog).to_be_visible()
     check_dialog_title(dialog, "新增词条")
     body = dialog.locator('[data-dialog-section="body"]')
-    assert dialog.evaluate("el => el.offsetHeight < parseFloat(getComputedStyle(el).maxHeight)")
+    assert dialog.evaluate(
+        "el => el.offsetHeight < parseFloat(getComputedStyle(el).maxHeight)"
+    )
     assert dialog.evaluate("el => el.offsetWidth") == min(width - 24, 480)
     header = dialog.locator('[data-dialog-section="header"]')
     expect(header).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
@@ -362,7 +369,9 @@ def verify(browser, width: int, height: int) -> None:
     page.set_viewport_size({"width": width, "height": height})
     expect(header).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
     assert dialog.evaluate("el => el.offsetHeight") == natural_height
-    assert body.evaluate("el => el.scrollTop === 0 && el.scrollHeight === el.clientHeight")
+    assert body.evaluate(
+        "el => el.scrollTop === 0 && el.scrollHeight === el.clientHeight"
+    )
     first.fill("测试词")
     dialog.get_by_role("textbox", name="关联词、简称").fill("关联")
     dialog.get_by_role("textbox", name="核准错词").fill("测式词")
@@ -382,9 +391,12 @@ def verify(browser, width: int, height: int) -> None:
     before = search.bounding_box()["y"]
     expect(dialog.get_by_text("上一页", exact=True)).to_have_count(0)
     expect(dialog.get_by_text("下一页", exact=True)).to_have_count(0)
-    settings = dialog.get_by_text("系统设置", exact=True)
-    settings.scroll_into_view_if_needed()
-    expect(settings).to_be_in_viewport()
+    expect(dialog.get_by_text("系统设置", exact=True)).to_have_count(1)
+    last_entry = (
+        dialog.get_by_role("region", name="导航入口").get_by_role("button").last
+    )
+    last_entry.scroll_into_view_if_needed()
+    expect(last_entry).to_be_in_viewport()
     assert body.evaluate("el => el.scrollTop > 0")
     assert abs(search.bounding_box()["y"] - before) < 1
     initial_height = dialog.evaluate("el => el.offsetHeight")
@@ -402,7 +414,9 @@ def verify(browser, width: int, height: int) -> None:
 if __name__ == "__main__":
     require_local_browser()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
+        browser = pw.chromium.launch(
+            channel="chrome", chromium_sandbox=True, headless=True
+        )
         try:
             for width, height in [(1440, 900), (768, 1024), (390, 844), (320, 640)]:
                 verify(browser, width, height)

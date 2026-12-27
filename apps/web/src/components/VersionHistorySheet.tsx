@@ -1,3 +1,4 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import {
   useEffect,
@@ -6,7 +7,9 @@ import {
   useState,
   type ComponentProps,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { isProblemError } from "../api/client";
 import type { HistoryDiscard } from "../lib/useHistoryDiscard";
 import { cn } from "../lib/utils";
 import { Pagination } from "./Pagination";
@@ -43,9 +46,14 @@ type Props<T extends Version> = {
   archivedHint?: string;
   rows: readonly T[];
   pagination: ComponentProps<typeof Pagination>;
-  pending: boolean;
-  failed: boolean;
-  retry: () => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  query: Pick<
+    UseQueryResult,
+    "isPending" | "isError" | "isRefetchError" | "isRefetching" | "error"
+  > & {
+    isFetchNextPageError?: boolean;
+    refetch: () => Promise<unknown>;
+  };
   busy?: boolean;
   discarded: HistoryDiscard | null;
   beforeList?: ReactNode;
@@ -60,9 +68,8 @@ export function VersionHistorySheet<T extends Version>({
   archivedHint = "仅供查看，不能发布或继续编辑。",
   rows,
   pagination,
-  pending,
-  failed,
-  retry,
+  triggerRef,
+  query,
   busy,
   discarded,
   beforeList,
@@ -72,6 +79,12 @@ export function VersionHistorySheet<T extends Version>({
   const list = useRef<HTMLOListElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
   const handled = useRef<HistoryDiscard | null>(null);
+  const { isPending: pending, error } = query;
+  const restricted = isProblemError(error) && (error.forbidden || error.unauthenticated);
+  // 续页失败由分页栏提供重试。权限失效时连同缓存的版本、说明和总数一起隐藏。
+  const failed =
+    restricted || (query.isError && !query.isRefetchError && !query.isFetchNextPageError);
+  const stale = !failed && query.isRefetchError && !query.isFetchNextPageError;
   useLayoutEffect(() => {
     if (!discarded || handled.current === discarded) return;
     if (archived) {
@@ -88,7 +101,17 @@ export function VersionHistorySheet<T extends Version>({
   }, [archived, busy, discarded, failed, pending, rows]);
 
   return (
-    <DialogContent motion="right-sheet">
+    <DialogContent
+      motion="right-sheet"
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        // 选择版本可能接着打开“放弃修改”确认框，不把焦点移回已遮挡的编辑器。
+        const trigger = triggerRef.current;
+        if (!trigger?.isConnected || trigger.closest('[aria-hidden="true"], [inert]')) return;
+        if (document.activeElement !== document.body) return;
+        trigger.focus({ preventScroll: true });
+      }}
+    >
       <DialogHeader>
         <div className="flex flex-wrap items-center justify-between gap-1">
           <DialogTitle icon={History}>版本历史</DialogTitle>
@@ -108,12 +131,20 @@ export function VersionHistorySheet<T extends Version>({
             [true, "已丢弃"],
           ]}
         />
-        {archived ? <p className="text-xs text-secondary">{archivedHint}</p> : beforeList}
+        {!failed &&
+          (archived ? <p className="text-xs text-secondary">{archivedHint}</p> : beforeList)}
+        {(failed || stale) && (
+          <ReadFailure
+            name="版本历史"
+            stale={stale}
+            message={restricted ? error.message : undefined}
+            retrying={query.isRefetching}
+            retry={() => void query.refetch()}
+          />
+        )}
         {pending ? (
           <InlineLoading label="读取版本历史" />
-        ) : failed ? (
-          <ReadFailure name="版本历史" retry={retry} />
-        ) : !rows.length ? (
+        ) : failed ? null : !rows.length ? (
           <p ref={empty} tabIndex={-1} className="py-6 text-center text-sm text-secondary">
             {archived ? "暂无已丢弃草稿" : "暂无保存版本。"}
           </p>
@@ -144,9 +175,9 @@ export function VersionHistorySheet<T extends Version>({
             ))}
           </ol>
         )}
-        {afterList}
+        {!failed && afterList}
       </DialogBody>
-      <Pagination {...pagination} />
+      {!failed && <Pagination {...pagination} />}
     </DialogContent>
   );
 }

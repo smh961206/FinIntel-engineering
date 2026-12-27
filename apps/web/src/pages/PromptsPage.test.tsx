@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import type { PromptTemplate, PromptVersion } from "../api/prompts";
+import { useLayoutStore } from "../stores/layoutStore";
 import { server } from "../test/server";
 
 it("仅显示业务模板，保存独立草稿、对比和编译预览，保护未保存修改", async () => {
@@ -379,6 +380,7 @@ it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async
     "true",
   );
   await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.getByRole("button", { name: /打开版本历史/ })).toHaveFocus());
   expect(screen.getByRole("button", { name: "新建评测" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "评测历史" }));
   expect(await screen.findByText("暂无评测记录")).toBeVisible();
@@ -664,6 +666,23 @@ it("整场总结保留离线输入，历史参考只带入版本，切换评测�
   expect(screen.getByLabelText("历史输入 envelope")).toHaveValue(input);
 });
 
+it("从版本历史进入放弃修改确认时焦点留在弹窗，继续编辑保留草稿", async () => {
+  const user = userEvent.setup();
+  withDraft("PT-025");
+  const editor = await screen.findByRole("textbox", { name: "模板正文" });
+  await user.type(editor, "待保存的修改");
+  await user.click(screen.getByRole("button", { name: /打开版本历史/ }));
+  await user.click(await screen.findByRole("button", { name: /草稿 V3/ }));
+  const confirm = await screen.findByRole("dialog", { name: "放弃未保存的修改？" });
+  const cancel = within(confirm).getByRole("button", { name: "继续编辑" });
+  await waitFor(() => expect(cancel).toHaveFocus());
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "模板正文" }).value).toContain(
+    "待保存的修改",
+  );
+});
+
 it("草稿丢弃需确认，阻止丢失本地修改，失败重试沿用幂等键，成功回到发布版并可只读查看", async () => {
   const user = userEvent.setup();
   const { base, draft, requests } = withDraft("PT-025", { failFirst: true });
@@ -842,11 +861,18 @@ it("整场总结分阶段编辑并保留公共规则，不再提供历史总结�
   const editor = screen.getByRole("textbox", { name: "模板正文" });
   expect(editor).toHaveValue("经历");
   await user.type(editor, "和条件");
+  if (!(editor instanceof HTMLTextAreaElement)) throw new Error("未找到正文");
+  editor.setSelectionRange(1, 4, "backward");
   await user.click(group.getByRole("button", { name: "全文" }));
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(
     version.body.replace("经历", "经历和条件"),
   );
   await user.click(group.getByRole("button", { name: "详述" }));
+  expect(screen.getByRole("textbox", { name: "模板正文" })).toMatchObject({
+    selectionStart: 1,
+    selectionEnd: 4,
+    selectionDirection: "backward",
+  });
   await user.click(screen.getByRole("textbox", { name: "模板正文" }));
   await user.keyboard("{End}{Backspace}{Backspace}{Backspace}");
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("经历");
@@ -1089,4 +1115,62 @@ it("切换提示词模板时保留当前编辑页签", async () => {
     ),
   );
   expect(screen.getByRole("button", { name: "版本对比" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("从对比返回保留正文选区，确认放弃后重开不恢复已放弃的正文和选区", async () => {
+  const user = userEvent.setup();
+  const { base, requests } = withDraft();
+  const editor = await screen.findByRole("textbox", { name: "模板正文" });
+  if (!(editor instanceof HTMLTextAreaElement)) throw new Error("未找到正文");
+  await user.type(editor, "未保存副本");
+  editor.setSelectionRange(1, 3, "backward");
+  await user.click(screen.getByRole("button", { name: "版本对比" }));
+  const saved = useLayoutStore.getState().viewStates["/prompts"]?.values["prompt-position:全文"];
+  expect(saved).toBeTruthy();
+  expect(saved).not.toContain("未保存副本");
+  const back = screen.getByRole("button", { name: "提示词正文" });
+  await user.click(back);
+  expect(back).toHaveFocus();
+  expect(screen.getByRole("textbox", { name: "模板正文" })).toMatchObject({
+    selectionStart: 1,
+    selectionEnd: 3,
+    selectionDirection: "backward",
+  });
+  await user.click(screen.getByRole("button", { name: "关闭 提示词工程" }));
+  await user.click(screen.getByRole("button", { name: "放弃并关闭" }));
+  await user.click(await screen.findByRole("button", { name: "重新打开关闭的标签" }));
+  const restored = await screen.findByRole("textbox", { name: "模板正文" });
+  expect(restored).toHaveValue(base.body);
+  expect(restored).not.toMatchObject({ selectionStart: 1, selectionEnd: 3 });
+  expect(requests).toHaveLength(0);
+});
+
+it("刷新仅在同版本且边界有效时恢复，损坏的位置不干扰读取", async () => {
+  const user = userEvent.setup();
+  const { base } = withDraft();
+  const editor = await screen.findByRole("textbox", { name: "模板正文" });
+  if (!(editor instanceof HTMLTextAreaElement)) throw new Error("未找到正文");
+  editor.setSelectionRange(2, 4, "forward");
+  window.dispatchEvent(new Event("pagehide"));
+  const key = "prompt-position:全文";
+  const store = useLayoutStore.getState();
+  const saved = JSON.parse(store.viewStates["/prompts"]?.values[key] ?? "null") as Record<
+    string,
+    unknown
+  >;
+  expect(saved).toMatchObject({ start: 2, end: 4 });
+  for (const patch of [
+    { revision: "失效版本" },
+    { end: 9999999 },
+    { direction: "未知" },
+    { line: 1.5 },
+    { fraction: null },
+  ]) {
+    await user.click(screen.getByRole("button", { name: "版本对比" }));
+    store.setTabValue("/prompts", key, JSON.stringify({ ...saved, ...patch }));
+    await user.click(screen.getByRole("button", { name: "提示词正文" }));
+    const restored = screen.getByRole("textbox", { name: "模板正文" });
+    expect(restored).toHaveValue(base.body);
+    expect(restored).not.toMatchObject({ selectionStart: 2, selectionEnd: 4 });
+  }
 });

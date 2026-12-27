@@ -22,6 +22,7 @@ import {
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { useTabState } from "../stores/tabState";
+import type { PromptPositionKey } from "./usePromptPosition";
 import { PromptSource } from "./PromptSource";
 
 function occurrences(body: string, query: string) {
@@ -38,6 +39,7 @@ function occurrences(body: string, query: string) {
 
 export function PromptTextEditor({
   title,
+  position,
   value,
   onChange,
   disabled,
@@ -46,6 +48,7 @@ export function PromptTextEditor({
   feedback,
 }: {
   title: string;
+  position?: PromptPositionKey;
   value: string;
   onChange: (body: string) => void;
   disabled: boolean;
@@ -63,7 +66,12 @@ export function PromptTextEditor({
   const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const find = useRef<HTMLInputElement>(null);
-  const selection = useRef<{ start: number; end: number; scroll: number } | null>(null);
+  const selection = useRef<{
+    start: number;
+    end: number;
+    direction: HTMLTextAreaElement["selectionDirection"];
+    scroll: number | null;
+  } | null>(null);
   const matches = useMemo(() => occurrences(value, search ? query : ""), [value, search, query]);
   const index = Math.max(
     0,
@@ -76,7 +84,12 @@ export function PromptTextEditor({
   function resize(open: boolean) {
     const el = field.current;
     if (el)
-      selection.current = { start: el.selectionStart, end: el.selectionEnd, scroll: el.scrollTop };
+      selection.current = {
+        start: el.selectionStart,
+        end: el.selectionEnd,
+        direction: el.selectionDirection,
+        scroll: position ? null : el.scrollTop,
+      };
     setLarge(open);
   }
   function restoreSelection() {
@@ -84,8 +97,8 @@ export function PromptTextEditor({
     const previous = selection.current;
     if (!el || !previous) return;
     el.focus({ preventScroll: true });
-    el.setSelectionRange(previous.start, previous.end);
-    el.scrollTop = previous.scroll;
+    el.setSelectionRange(previous.start, previous.end, previous.direction);
+    if (previous.scroll !== null) el.scrollTop = previous.scroll;
     selection.current = null;
   }
   useLayoutEffect(() => {
@@ -309,6 +322,7 @@ export function PromptTextEditor({
       </div>
       <PromptSource
         input={field}
+        position={position}
         value={value}
         onChange={(text) => {
           setUndo(null);

@@ -18,6 +18,53 @@ VERSION = "00000000-0000-4000-8000-000000000125"
 DRAFT = "00000000-0000-4000-8000-000000000225"
 
 
+def check_editor_return(page: Page, body: str, width: int, height: int) -> None:
+    editor = page.get_by_role("textbox", name="模板正文")
+    # 正文包含大量软换行。按原始行验证复位，避免相同像素偏移掩盖窄屏错位。
+    start = body.index("中文测试", len(body) // 3)
+    line = body[:start].count("\n") + 1
+    editor.evaluate(
+        """(field, [line, start]) => {
+            field.focus();
+            field.setSelectionRange(start, start + 4, "backward");
+            field.scrollTop = field.previousElementSibling.children[line - 1].offsetTop;
+        }""",
+        [line, start],
+    )
+
+    def check_position() -> None:
+        expect(editor).to_have_value(body)
+        expect(editor).to_have_js_property("selectionStart", start)
+        expect(editor).to_have_js_property("selectionEnd", start + 4)
+        expect(editor).to_have_js_property("selectionDirection", "backward")
+        page.wait_for_function(
+            """line => {
+                const field = document.querySelector('.prompt-source textarea');
+                const mirror = field.previousElementSibling;
+                return Math.abs(field.scrollTop - mirror.children[line - 1].offsetTop) <= 1 &&
+                    Math.abs(field.scrollTop - mirror.scrollTop) <= 1;
+            }""",
+            arg=line,
+        )
+
+    check_position()
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(editor).to_be_focused()
+    check_position()
+    page.evaluate("""() => {
+        history.pushState({}, "", "/contents");
+        dispatchEvent(new PopStateEvent("popstate"));
+    }""")
+    expect(editor).to_have_count(0)
+    page.set_viewport_size({"width": width, "height": height})
+    page.get_by_role("tab", name="提示词工程", exact=True).click()
+    check_position()
+    expect(editor).not_to_be_focused()
+    page.reload()
+    check_position()
+    expect(editor).not_to_be_focused()
+
+
 def check_continuous_discard(page: Page) -> None:
     page.reload()
     switch = page.get_by_role("button", name=re.compile("^打开版本历史"))
@@ -40,7 +87,9 @@ def check_continuous_discard(page: Page) -> None:
         assert top > 0
         row.click()
         confirm = page.get_by_role("dialog", name=f"丢弃草稿 V{revision}？")
-        message = "丢弃后将切回当前发布版" if revision == 6 else "丢弃后仍保留当前查看的版本"
+        message = (
+            "丢弃后将切回当前发布版" if revision == 6 else "丢弃后仍保留当前查看的版本"
+        )
         expect(confirm).to_contain_text(message)
         confirm.get_by_role("button", name="确认丢弃").click()
         expect(confirm).to_have_count(0)
@@ -50,7 +99,9 @@ def check_continuous_discard(page: Page) -> None:
         expect(sheet.get_by_role("listitem")).to_have_count(10 - discarded)
         after = body.evaluate("el => el.scrollTop")
         assert abs(top - after) < 1, (revision, top, after)
-    expect(sheet.get_by_role("button", name="已发布 V1")).to_have_attribute("aria-pressed", "true")
+    expect(sheet.get_by_role("button", name="已发布 V1")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     page.keyboard.press("Escape")
     expect(switch).to_have_accessible_name("打开版本历史，当前为已发布 V1")
 
@@ -115,9 +166,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
             route.abort()
         elif url.path == "/prompts":
             route.fulfill(path=bundle / "index.html")
-        elif url.path.startswith("/assets/") and (bundle / url.path[1:]).resolve().is_relative_to(
-            bundle
-        ):
+        elif url.path.startswith("/assets/") and (
+            bundle / url.path[1:]
+        ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / url.path[1:])
         elif url.path == "/api/v1/prompts":
             route.fulfill(
@@ -160,15 +211,21 @@ def verify(browser: Browser, width: int, height: int) -> None:
                         else None,
                     }
                 )
-        elif url.path.startswith("/api/v1/prompt-versions/") and url.path.endswith("/discard"):
+        elif url.path.startswith("/api/v1/prompt-versions/") and url.path.endswith(
+            "/discard"
+        ):
             draft = next(v for v in versions if v["id"] == url.path.split("/")[-2])
             assert draft["state"] == "draft"
             assert route.request.headers["if-match"] == draft["etag"]
-            assert route.request.post_data_json == {"expected_published_version_id": VERSION}
+            assert route.request.post_data_json == {
+                "expected_published_version_id": VERSION
+            }
             draft.update(state="discarded", etag="fixture-discarded")
             route.fulfill(json={"ok": True})
         elif url.path.startswith("/api/v1/prompt-versions/"):
-            route.fulfill(json=next(v for v in versions if v["id"] == url.path.split("/")[-1]))
+            route.fulfill(
+                json=next(v for v in versions if v["id"] == url.path.split("/")[-1])
+            )
         elif url.path == f"/api/v1/prompts/{TEMPLATE}/runs":
             route.fulfill(
                 json={
@@ -214,7 +271,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
                             "id": f"00000000-0000-4000-8000-{325 + i:012d}",
                             "task_code": "PT-025",
                             "content_id": TEMPLATE,
-                            "content_title": "收盘复盘" if not i else "合成历史样本" * 8 + str(i),
+                            "content_title": "收盘复盘"
+                            if not i
+                            else "合成历史样本" * 8 + str(i),
                             "created_at": original["created_at"],
                             "provider": "deepseek",
                             "input_version_ids": [VERSION],
@@ -296,13 +355,17 @@ def verify(browser: Browser, width: int, height: int) -> None:
 
     def preview(name: str) -> None:
         if path := os.environ.get("PROMPTS_WEB_PREVIEW"):
-            page.screenshot(path=Path(path) / f"{name}-{width}.png", animations="disabled")
+            page.screenshot(
+                path=Path(path) / f"{name}-{width}.png", animations="disabled"
+            )
 
     page.set_default_timeout(5000)
     page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
     page.goto("https://prompts.invalid/prompts")
     expect(page.get_by_role("heading", name="提示词工程")).to_be_visible()
-    expect(page.get_by_text("AI 模板、审阅草稿、版本与编译预览", exact=True)).to_be_visible()
+    expect(
+        page.get_by_text("AI 模板、审阅草稿、版本与编译预览", exact=True)
+    ).to_be_visible()
     editor = page.get_by_role("textbox", name="模板正文")
     expect(editor).to_have_value(original["body"])
     directory = page.get_by_role(
@@ -360,7 +423,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="放大正文").click()
     expect(page.get_by_role("dialog", name=template["name"])).to_be_visible()
     expect(editor).to_be_focused()
-    assert editor.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)") == "PT-025"
+    assert (
+        editor.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)")
+        == "PT-025"
+    )
     editor.press("Meta+f")
     keyword = page.get_by_role("textbox", name="查找内容")
     expect(keyword).to_have_value("PT-025")
@@ -375,8 +441,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_be_hidden()
     expect(editor).to_have_value("放大窗口中的未保存修改")
-    long_text = "# 起点\n" + ("中文测试 `payload.value` **约束** " * 8 + "\n\n") * 160 + "末尾定位"
+    long_text = (
+        "# 起点\n"
+        + ("中文测试 `payload.value` **约束** " * 8 + "\n\n") * 160
+        + "末尾定位"
+    )
     editor.fill(long_text)
+    if width == 1440:
+        check_editor_return(page, long_text, width, height)
     editor.press("Control+f")
     keyword.fill("末尾定位")
     hit = page.locator(".prompt-mirror mark")
@@ -413,7 +485,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     entry = page.get_by_role("button", name=template["name"], exact=True)
     expect(entry).to_have_text(template["name"])
     expect(entry).to_have_attribute("title", f"{template['name']}（PT-025）")
-    expect(page.get_by_role("heading", name=template["name"])).to_have_attribute("title", "PT-025")
+    expect(page.get_by_role("heading", name=template["name"])).to_have_attribute(
+        "title", "PT-025"
+    )
     page.get_by_role("button", name="清空搜索").click()
     expect(search).to_have_value("")
     expect(entry).to_be_visible()
@@ -460,7 +534,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     }""")
     assert region.evaluate("el => el.scrollWidth <= el.clientWidth")
     page.get_by_role("button", name="下一处变更").click()
-    expect(region.locator('[data-change="2"]')).to_have_attribute("aria-current", "true")
+    expect(region.locator('[data-change="2"]')).to_have_attribute(
+        "aria-current", "true"
+    )
     unified.click()
     page.get_by_label("只看变更").uncheck()
     page.get_by_role("button", name="放大对比").click()
@@ -568,13 +644,17 @@ def verify(browser: Browser, width: int, height: int) -> None:
     dialog.get_by_role("button", name="真实模型").click()
     expect(cost).to_have_value("")
     cost.fill("0")
-    expect(dialog.get_by_role("button", name="授权并开始真实 A/B 测试")).to_be_disabled()
+    expect(
+        dialog.get_by_role("button", name="授权并开始真实 A/B 测试")
+    ).to_be_disabled()
     cost.fill("0.1")
     assert body.evaluate("el => el.scrollWidth <= el.clientWidth")
     preview("provider")
     page.get_by_role("button", name="授权并开始真实 A/B 测试").click()
     expect(page.get_by_role("button", name="确认发布")).to_be_enabled()
-    expect(page.get_by_role("button", name="评测历史")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name="评测历史")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     expect(page.get_by_text("发布证据已齐备，共 1 条有效记录")).to_be_visible()
     expect(page.get_by_text("随发布提交", exact=True)).to_be_visible()
     expect(page.get_by_text("发布基线 A")).to_have_count(0)
@@ -611,7 +691,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
         page.get_by_role("button", name="模板目录", exact=True).click()
         expect(search).to_be_hidden()
     expect(discard).to_be_in_viewport(ratio=1)
-    assert page.locator(".prompt-toolbar").evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert page.locator(".prompt-toolbar").evaluate(
+        "el => el.scrollWidth <= el.clientWidth"
+    )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name=re.compile("^打开版本历史")).click()
     discard_row = page.get_by_role("button", name="丢弃 V2 草稿", exact=True)
@@ -646,7 +728,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
                 "revision": revision,
                 "state": "draft",
                 "body": f"合成提示词 V{revision}",
-                "change_reason": "合成样本，检查跨页丢弃后当前版本和阅读位置保持一致。" * 3,
+                "change_reason": "合成样本，检查跨页丢弃后当前版本和阅读位置保持一致。"
+                * 3,
                 "etag": f"fixture-draft-{revision}",
             }
             for revision in range(21, 2, -1)
@@ -660,6 +743,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="放弃修改", exact=True).click()
     page.get_by_role("button", name="继续编辑").click()
     expect(editor).to_have_value("未保存文本")
+    if width < 768:
+        page.get_by_title("查看已打开的标签").click()
     page.get_by_role("button", name="关闭 提示词工程").click()
     expect(page.get_by_role("dialog")).to_be_visible()
     page.get_by_role("button", name="取消关闭").click()
@@ -677,7 +762,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
 if __name__ == "__main__":
     require_local_browser()
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
+        browser = playwright.chromium.launch(
+            channel="chrome", chromium_sandbox=True, headless=True
+        )
         try:
             for size in ((1440, 900), (1280, 800), (820, 1024), (390, 844), (320, 700)):
                 verify(browser, *size)

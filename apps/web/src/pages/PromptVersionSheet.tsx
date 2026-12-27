@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { type PromptTemplate, type PromptVersion } from "../api/prompts";
 import { VersionHistorySheet } from "../components/VersionHistorySheet";
 import { StatusBadge } from "../components/ui/badge";
@@ -26,12 +26,14 @@ export function VersionBadge({ version }: { version: PromptVersion }) {
 }
 
 export function PromptVersionSheet({
+  triggerRef,
   template,
   selectedId,
   editing,
   onChoose,
   onDiscarded,
 }: {
+  triggerRef: RefObject<HTMLButtonElement | null>;
   template: PromptTemplate;
   selectedId: string;
   editing: boolean;
@@ -58,9 +60,8 @@ export function PromptVersionSheet({
       archivedHint="仅供查看，不能评测、发布或回滚。"
       rows={rows}
       pagination={pagination.controls}
-      pending={versions.isPending}
-      failed={versions.isError && !versions.data}
-      retry={() => void versions.refetch()}
+      triggerRef={triggerRef}
+      query={versions}
       discarded={discarded}
       beforeList={
         rows.some((row) => row.state === "draft") &&

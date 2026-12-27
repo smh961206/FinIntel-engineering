@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { usePromptPosition, type PromptPositionKey } from "./usePromptPosition";
 import { cn } from "../lib/utils";
 import "./promptSource.css";
 
@@ -63,6 +64,7 @@ function renderLines(text: string, start: number, length: number, syntax: boolea
 
 export function PromptSource({
   input,
+  position,
   value,
   disabled,
   onChange,
@@ -73,6 +75,7 @@ export function PromptSource({
   height,
 }: {
   input: RefObject<HTMLTextAreaElement | null>;
+  position: PromptPositionKey | undefined;
   value: string;
   disabled: boolean;
   onChange: (text: string) => void;
@@ -83,6 +86,7 @@ export function PromptSource({
   height: string;
 }) {
   const mirror = useRef<HTMLDivElement>(null);
+  usePromptPosition(input, mirror, position);
   // 装饰层只渲染文本和固定标签。输入、光标、选区和输入法都由原生文本框处理。
   const lines = useMemo(
     () => (numbers || syntax || start >= 0 ? renderLines(value, start, length, syntax) : null),

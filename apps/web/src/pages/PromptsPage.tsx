@@ -155,8 +155,10 @@ function PromptEditor({
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [sample, setSample] = useState<string | null>(null);
-  const [stage, setStage] = useState("全文");
+  const [savedStage, setStage] = useTabState("prompt-stage", "全文");
+  const stage = stageOptions.find(([name]) => name === savedStage)?.[0] ?? "全文";
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyTrigger = useRef<HTMLButtonElement>(null);
   const [discarded, setDiscarded] = useState(false);
   const [createdReview, setCreatedReview] = useState<string | null>(null);
   const editorSection = useRef<HTMLElement>(null);
@@ -304,6 +306,7 @@ function PromptEditor({
         <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
           {historyOpen && activeId && (
             <PromptVersionSheet
+              triggerRef={historyTrigger}
               template={template}
               selectedId={activeId}
               editing={!!working || save.isPending}
@@ -434,6 +437,7 @@ function PromptEditor({
             badges={
               <>
                 <VersionHistoryTag
+                  ref={historyTrigger}
                   tone={
                     version.state === "published"
                       ? "success"
@@ -494,7 +498,13 @@ function PromptEditor({
                     effect="已启动的任务不受影响。"
                     disabled={!!working || save.isPending || !publishedId}
                     disabledReason={
-                      working ? "请先保存或放弃当前修改" : publishedId ? undefined : "缺少发布基线"
+                      save.isPending
+                        ? "请等待保存完成"
+                        : working
+                          ? "请先保存或放弃当前修改"
+                          : publishedId
+                            ? undefined
+                            : "缺少发布基线"
                     }
                     onRollback={rollbackVersion}
                   />
@@ -608,7 +618,11 @@ function PromptEditor({
             </Button>
           )}
           <PromptTextEditor
-            key={selectedStage ? stage : "全文"}
+            key={JSON.stringify([version.id, selectedStage ? stage : "全文"])}
+            position={{
+              stage: selectedStage ? stage : "全文",
+              revision: JSON.stringify([template.id, version.id, working?.key]),
+            }}
             title={selectedStage ? template.name + " · " + stage : template.name}
             value={selectedStage?.text ?? edited}
             focused={focused}
@@ -1062,7 +1076,7 @@ export function PromptsPage() {
         <ReadFailure name="提示词目录" retry={() => void query.refetch()} />
       ) : !items.length ? (
         <div className={cn(panel, "p-6 text-sm text-secondary")}>
-          暂无可展示的业务模板，请检查 AI Worker 的模板导入状态。
+          还没有可用的模板，请检查后台是否已导入模板。
         </div>
       ) : (
         <div
