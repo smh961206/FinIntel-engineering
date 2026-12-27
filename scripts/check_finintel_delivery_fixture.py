@@ -346,7 +346,6 @@ def verify(browser: Browser, width: int, height: int) -> bool:
             elif path == API + "live-sessions":
                 data = live_listing(data["items"], values)
             guard.observe(path, url.query, data)
-            guard.loaded[path] += 1
             route.fulfill(json=data)
         else:
             guard.errors["unmapped"] += 1

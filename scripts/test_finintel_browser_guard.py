@@ -27,7 +27,9 @@ from test_finintel_login_browser import (
     Guard,
     confirmed_origin,
     day_bounds,
+    history_id,
     pending_scope,
+    read_after,
     readable_report,
     report_check,
     summary_task,
@@ -481,3 +483,92 @@ def test_historical_reports_require_matching_source_and_fresh_body(
     assert guard.report_matches(SOURCE)
     guard.clear_reports()
     assert not guard.report_matches(SOURCE)
+
+
+@pytest.mark.parametrize(
+    ("route_name", "params", "category"),
+    [
+        ("live-sessions", "from=private&to=private", "live_day"),
+        ("live-sessions", "from=private&to=private&q=private", "live_day_search"),
+        ("live-sessions", "limit=3&q=private", "live_lookup"),
+        ("live-sessions", "cursor=private", "live_cursor"),
+        ("tasks", "include_summary=true", "tasks_list"),
+        ("tasks", "live_session_id=private&focus=partial", "tasks_pending"),
+        ("tasks", "live_session_id=private", "tasks_live"),
+        ("tasks", "states=SUCCESS", "tasks_filter"),
+        ("tasks", "limit=3&q=private", "tasks_lookup"),
+        ("tasks", "cursor=private", "tasks_cursor"),
+        ("tasks/" + SOURCE, "", "task_detail"),
+        ("tasks/" + SOURCE + "/attempts", "", "task_attempts"),
+    ],
+)
+def test_read_timeouts_keep_budget_and_never_expose_params(
+    route_name: str, params: str, category: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    guard = Guard()
+    route = fake(ORIGIN + API + route_name + "?" + params)
+    route.fetch.side_effect = RuntimeError("Timeout 8000 private")
+    guard.route(route)
+    route.fetch.assert_called_once_with(max_redirects=0, timeout=8000)
+    route.abort.assert_called_once()
+    assert guard.errors["request_errors"] == 1
+    assert guard.active_reads == 0
+    output = capsys.readouterr().out
+    assert f"read_1_{category}_fetch_timeout_ms=" in output
+    assert "private" not in output
+    assert SOURCE not in output
+
+
+@pytest.mark.parametrize("status", [200, 503, None])
+def test_new_read_only_accepts_its_own_response(status: int | None) -> None:
+    page = MagicMock()
+    path = API + "live-sessions"
+    request = page.expect_request.return_value.__enter__.return_value.value
+    request.response.return_value = MagicMock(status=status) if status else None
+
+    def action() -> None:
+        matches = page.expect_request.call_args.args[0]
+        assert not matches(fake(ORIGIN + path + "?q=old").request)
+        assert not matches(fake(ORIGIN + API + "tasks?q=new").request)
+        assert not matches(fake("https://example.invalid" + path + "?q=new").request)
+        assert not matches(fake(ORIGIN + path + "?q=new", "POST").request)
+        assert matches(fake(ORIGIN + path + "?q=new").request)
+
+    assert read_after(page, "sample_day", path, action, lambda q: q == "q=new") is (status == 200)
+    request.response.assert_called_once()
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_legacy_observation_uses_request_start_not_completion(pending: bool) -> None:
+    guard = Guard()
+    guard.check_pending = pending
+    guard.target = LIVE
+    route = fake(ORIGIN + API + "tasks?include_summary=true")
+
+    def finish(**kwargs: object) -> MagicMock:
+        guard.check_pending = not pending
+        response = MagicMock(status=200)
+        response.json.return_value = {"items": []}
+        return response
+
+    route.fetch.side_effect = finish
+    guard.route(route)
+    assert guard.pending_queries == int(pending)
+    assert guard.pending_mismatches == int(pending)
+    assert not guard.errors
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["paged", "ambiguous", "missing", "unbound", "source_paged", "source_mismatch", "private"],
+)
+def test_history_lookup_fails_closed_and_logs_only_fixed_reasons(
+    reason: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = MagicMock()
+    page.evaluate.return_value = reason
+    assert not history_id(page, CHAPTER[:8], SOURCE[:8])
+    output = capsys.readouterr().out
+    assert "private" not in output
+    if reason != "private":
+        assert output == f"history_{reason}=True\n"

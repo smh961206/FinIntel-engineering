@@ -11,6 +11,7 @@ import warnings
 from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from time import monotonic
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -18,13 +19,14 @@ from zoneinfo import ZoneInfo
 
 from finintel.timeline.summary_view import LiveTranscriptSummary, require_readable
 from playwright.sync_api import Error as BrowserError
-from playwright.sync_api import Locator, Page, Route, sync_playwright
+from playwright.sync_api import Locator, Page, Request, Route, sync_playwright
 from playwright.sync_api import TimeoutError as BrowserTimeout
 
 ORIGIN = "http://127.0.0.1:8080"
 API = "/api/v1/"
 LOGIN = API + "session/login"
 SIZES = ((1440, 900), (390, 844))
+FETCH_MS = 8000
 SESSION_DETAIL = re.compile(r"/api/v1/live-sessions/[a-f0-9-]{36}")
 READS = re.compile(
     r"/api/v1/(session|health|snapshot|creators(?:/[a-f0-9-]{36}(?:/accounts)?)?|credentials|"
@@ -113,6 +115,63 @@ def endpoint(path: str) -> str:
     return "asset" if path.startswith("/assets/") else "other"
 
 
+def probe_kind(path: str, query: str) -> str:
+    """只输出固定枚举。禁止把关键词、编号和分页游标拼进诊断。"""
+    params = parse_qs(query)
+    if path == API + "live-sessions":
+        if "cursor" in params:
+            return "live_cursor"
+        if "from" in params or "to" in params:
+            return "live_day_search" if "q" in params else "live_day"
+        return "live_lookup" if "q" in params else "live_list"
+    if path == API + "tasks":
+        if "cursor" in params:
+            return "tasks_cursor"
+        if "q" in params:
+            return "tasks_lookup" if params.get("limit") == ["3"] else "tasks_search"
+        if "live_session_id" in params:
+            return (
+                "tasks_pending"
+                if "focus" in params or "state" in params or "states" in params
+                else "tasks_live"
+            )
+        return "tasks_filter" if "states" in params or "state" in params else "tasks_list"
+    if path.startswith(API + "tasks/"):
+        if path.endswith("/attempts"):
+            return "task_attempts"
+        return "task_trace" if path.endswith("/trace") else "task_detail"
+    if path.endswith("/live-summary"):
+        return "report"
+    return "live_detail" if SESSION_DETAIL.fullmatch(path) else ""
+
+
+def read_after(
+    page: Page,
+    name: str,
+    path: str,
+    action: Callable[[], object],
+    query_matches: Callable[[str], bool] | None = None,
+) -> bool:
+    """先订阅，再触发。只等本次请求，旧响应不能替新页面报到。"""
+
+    def matches(request: Request) -> bool:
+        url = urlsplit(request.url)
+        return (
+            request.method == "GET"
+            and url.scheme == "http"
+            and url.netloc == "127.0.0.1:8080"
+            and url.path == path
+            and (query_matches is None or query_matches(url.query))
+        )
+
+    with page.expect_request(matches) as started:
+        action()
+    # 真实请求由 Guard.route 的 8 秒上限约束；失败时 response() 直接返回 None。
+    response = started.value.response()
+    mark(name + "_response", response.status if response else 0)
+    return response is not None and response.status == 200
+
+
 def failure_kind(exc: Exception) -> str:
     if isinstance(exc, BrowserTimeout):
         return "timeout"
@@ -190,7 +249,8 @@ class Guard:
         self.denied: Counter[str] = Counter()
         self.report_stage = False
         self.target_verified = False
-        self.loaded: Counter[str] = Counter()
+        self.read_number = 0
+        self.active_reads = 0
 
         self.empty_ranges = False
         self.summary_ready = False
@@ -223,7 +283,9 @@ class Guard:
     def summary_readable(self) -> bool:
         return self.target_verified and self.summary_ready and self.report_matches(self.target)
 
-    def observe(self, path: str, query: str, data: dict[str, Any]) -> None:
+    def observe(
+        self, path: str, query: str, data: dict[str, Any], *, pending: bool | None = None
+    ) -> None:
         if path == API + "live-sessions":
             rows = data["items"]
             if not day_bounds(query, self.list_day):
@@ -287,7 +349,8 @@ class Guard:
                 self.reports[path] = (data["session_id"], data["task_id"])
         elif path == API + "tasks":
             params = parse_qs(query)
-            if self.check_pending:
+            check_pending = self.check_pending if pending is None else pending
+            if check_pending:
                 self.pending_queries += 1
                 if not pending_scope(params, self.target) or any(
                     row["state"] != "PARTIAL_SUCCESS"
@@ -397,9 +460,24 @@ class Guard:
             route.abort()
             return
         phase = "fetch"
+        pending = self.check_pending
+        kind = probe_kind(path, url.query)
+        if kind:
+            self.read_number += 1
+            tag = f"read_{self.read_number}_{kind}"
+            self.active_reads += 1
+            mark(tag + "_inflight", self.active_reads)
+            if path in (API + "live-sessions", API + "tasks"):
+                params = parse_qs(url.query)
+                mark(tag + "_summary", params.get("include_summary") == ["true"])
+                mark(tag + "_small_lookup", params.get("limit") == ["3"])
+        start = monotonic()
         try:
-            response = route.fetch(max_redirects=0, timeout=8000)
+            response = route.fetch(max_redirects=0, timeout=FETCH_MS)
             phase = "inspect"
+            if kind:
+                mark(tag + "_fetch_ms", round((monotonic() - start) * 1000))
+                mark(tag + "_status", response.status)
             if response.status != 200:
                 if path.endswith("/live-summary"):
                     self.reports.pop(path, None)
@@ -429,18 +507,28 @@ class Guard:
                 or path == API + "tasks"
                 or path.endswith("/live-summary")
             ):
-                self.observe(path, url.query, response.json())
-            if response.status == 200:
-                self.loaded[path] += 1
+                data = response.json()
+                if kind and path in (API + "live-sessions", API + "tasks"):
+                    mark(tag + "_rows", len(data["items"]))
+                    mark(tag + "_has_next", bool(data.get("next_cursor")))
+                self.observe(path, url.query, data, pending=pending)
             phase = "fulfill"
             route.fulfill(response=response)
         except Exception as exc:
+            if kind:
+                mark(
+                    tag + "_" + phase + "_" + failure_kind(exc) + "_ms",
+                    round((monotonic() - start) * 1000),
+                )
             self.errors["request_errors"] += 1
             self.errors[f"failed_{endpoint(path)}_{phase}_{failure_kind(exc)}"] += 1
             try:
                 route.abort()
             except BrowserError:
                 self.errors["failed_abort"] += 1
+        finally:
+            if kind:
+                self.active_reads -= 1
 
 
 def measure(page: Page, name: str) -> bool:
@@ -477,8 +565,15 @@ def measure(page: Page, name: str) -> bool:
 
 
 def visit(page: Page, guard: Guard, name: str, path: str, label: str, api: str) -> bool:
-    before = guard.loaded[API + api]
-    page.goto(ORIGIN + path, wait_until="domcontentloaded")
+    ready = read_after(
+        page,
+        name,
+        API + api,
+        lambda: page.goto(ORIGIN + path, wait_until="domcontentloaded"),
+        (lambda query: day_bounds(query, guard.list_day) and "q" not in parse_qs(query))
+        if api == "live-sessions"
+        else None,
+    )
     selector = f'[aria-label="{label}"]:visible'
     if name in {"today", "sample_day"}:
         selector += (
@@ -486,11 +581,6 @@ def visit(page: Page, guard: Guard, name: str, path: str, label: str, api: str) 
             'input[aria-label="搜索直播记录"]:visible, a[href^="/live/"]:visible'
         )
     page.locator(selector).first.wait_for(timeout=3000)
-    for _ in range(30):
-        if guard.loaded[API + api] > before:
-            break
-        page.wait_for_timeout(100)
-    ready = guard.loaded[API + api] > before
     mark(name + "_loaded", ready)
     layout = measure(page, name)
     if name in {"today", "sample_day"}:
@@ -521,14 +611,17 @@ def visit(page: Page, guard: Guard, name: str, path: str, label: str, api: str) 
 
 
 def step(name: str, check: Callable[[], bool]) -> bool:
+    start = monotonic()
     try:
         ok = check()
     except BrowserTimeout:
         mark(name + "_timeout", True)
         ok = False
-    except Exception:
+    except Exception as exc:
         mark(name + "_error", True)
+        mark(name + "_error_" + failure_kind(exc), True)
         ok = False
+    mark(name + "_ms", round((monotonic() - start) * 1000))
     mark(name + "_ok", ok)
     return ok
 
@@ -541,7 +634,13 @@ def live_tasks(page: Page, guard: Guard) -> bool:
     if link.get_attribute("href") != "/tasks?live_session_id=" + guard.target:
         page.keyboard.press("Escape")
         return False
-    link.click()
+    loaded = read_after(
+        page,
+        "scoped_tasks",
+        API + "tasks",
+        link.click,
+        lambda query: parse_qs(query).get("live_session_id") == [guard.target],
+    )
     region = page.get_by_role("region", name="来自直播的本场筛选")
     region.wait_for()
     back = region.get_by_role("link", name="返回直播", exact=True)
@@ -550,7 +649,7 @@ def live_tasks(page: Page, guard: Guard) -> bool:
     layout = measure(page, "scoped_tasks")
     back.click()
     page.get_by_role("button", name="录制诊断", exact=True).wait_for()
-    return layout and urlsplit(page.url).path == "/live/" + guard.target
+    return loaded and layout and urlsplit(page.url).path == "/live/" + guard.target
 
 
 def empty_asr(page: Page, guard: Guard) -> bool:
@@ -597,14 +696,20 @@ def retired_filter(
     before, invalid = guard.pending_queries, guard.pending_mismatches
     guard.check_pending = True
     try:
-        page.goto(
-            ORIGIN + "/tasks?live_session_id=" + guard.target + "&" + constraint,
-            wait_until="domcontentloaded",
+        loaded = read_after(
+            page,
+            "legacy_link",
+            API + "tasks",
+            lambda: page.goto(
+                ORIGIN + "/tasks?live_session_id=" + guard.target + "&" + constraint,
+                wait_until="domcontentloaded",
+            ),
         )
         page.get_by_role("region", name="来自直播的本场筛选").wait_for()
         layout = measure(page, "legacy_link")
         restored = (
-            pending_scope(parse_qs(urlsplit(page.url).query), guard.target, link=True)
+            loaded
+            and pending_scope(parse_qs(urlsplit(page.url).query), guard.target, link=True)
             and guard.pending_queries > before
             and guard.pending_mismatches == invalid
         )
@@ -649,12 +754,14 @@ def task_filters(page: Page, guard: Guard) -> bool:
     mark("legacy_partial_controls", old)
     controls.get_by_role("button", name="全部", exact=True).click()
     before = guard.completed_filter
-    controls.get_by_role("button", name="已完成", exact=True).click()
-    for _ in range(30):
-        if guard.completed_filter > before:
-            break
-        page.wait_for_timeout(100)
-    valid = guard.completed_filter > before and guard.completed_rows_valid
+    loaded = read_after(
+        page,
+        "completed",
+        API + "tasks",
+        controls.get_by_role("button", name="已完成", exact=True).click,
+        lambda query: any(parse_qs(query).get(key) == ["SUCCESS"] for key in ("state", "states")),
+    )
+    valid = loaded and guard.completed_filter > before and guard.completed_rows_valid
     mark("success_filter_verified", valid)
     layout = measure(page, "completed")
     partial = (
@@ -678,27 +785,32 @@ def history_id(page: Page, prefix: str, session: str = "") -> str:
         const res = await fetch("/api/v1/"+type+"?limit=3&q="+prefix,{redirect:"error"});
         if (!res.ok) throw Error();
         const data = await res.json();
-        if (data.next_cursor) return null;
+        if (data.next_cursor) return "paged";
         const ids = data.items.filter(x => x.id.startsWith(prefix) && (session ?
             x.kind === "live.summary" && x.context?.live_session_id?.startsWith(session) :
             x.platform === "bilibili" && x.session_state === "CLOSED"));
-        if (ids.length !== 1) return null;
+        if (ids.length !== 1) return ids.length ? "ambiguous" : "missing";
         const row = ids[0];
         if (!session) return [row.id];
         // 任务仍可见不代表来源场次仍可见。只使用固定的短编号检索可见列表。
-        if (!row.content_id) return null;
+        if (!row.content_id) return "unbound";
         const live = await fetch("/api/v1/live-sessions?limit=3&q="+session,{redirect:"error"});
         if (!live.ok) throw Error();
         const list = await live.json();
         const matches = list.items.filter(x => x.id.startsWith(session));
-        if (list.next_cursor || matches.length !== 1 ||
+        if (list.next_cursor) return "source_paged";
+        if (matches.length !== 1 ||
             matches[0].id !== row.context.live_session_id ||
             matches[0].content_id !== row.content_id || matches[0].session_state !== "CLOSED")
-            return null;
+            return "source_mismatch";
         return [row.id,row.context.live_session_id];
     }""",
         [prefix, session],
     )
+    if isinstance(value, str):
+        if value in {"paged", "ambiguous", "missing", "unbound", "source_paged", "source_mismatch"}:
+            mark("history_" + value, True)
+        return ""
     if not value:
         return ""
     return str(UUID(value[0])) + ("/" + str(UUID(value[1])) if session else "")
@@ -719,13 +831,18 @@ def summary_task(page: Page, guard: Guard, chapter: bool) -> bool:
     if not result:
         return False
     task, sid = result.split("/")
-    page.goto(
-        ORIGIN + "/tasks/" + task + "?from=live&live_session_id=" + sid,
-        wait_until="domcontentloaded",
-    )
+    if not read_after(
+        page,
+        "historical_detail",
+        API + "tasks/" + task,
+        lambda: page.goto(
+            ORIGIN + "/tasks/" + task + "?from=live&live_session_id=" + sid,
+            wait_until="domcontentloaded",
+        ),
+    ):
+        return False
     panel = page.get_by_test_id("task-detail-page")
     panel.wait_for()
-    page.wait_for_timeout(350)
     header = panel.locator("header").first
     done = header.get_by_text("已完成", exact=True).count() == 1
     mark("task_completed", done)
@@ -739,6 +856,11 @@ def summary_task(page: Page, guard: Guard, chapter: bool) -> bool:
         mark("chapter_pages", pages)
         ok &= pages and panel.get_by_text(re.compile("本地摘录")).count() > 0
     cta = panel.get_by_role("link", name="查看整场总结", exact=True)
+    try:
+        cta.first.wait_for()
+    except BrowserTimeout:
+        mark("summary_link_unavailable", True)
+        raise
     mark("summary_cta_count", cta.count())
     if not cta.count():
         mark("summary_link_unavailable", True)
@@ -778,7 +900,13 @@ def historical_headings(page: Page, guard: Guard) -> bool:
     mark("headings_sample_unavailable", not sid)
     if not sid:
         return False
-    page.goto(ORIGIN + "/live/" + sid, wait_until="domcontentloaded")
+    if not read_after(
+        page,
+        "headings_detail",
+        API + "live-sessions/" + sid,
+        lambda: page.goto(ORIGIN + "/live/" + sid, wait_until="domcontentloaded"),
+    ):
+        return False
     page.get_by_role("button", name="总结", exact=True).click()
     article = page.locator('[aria-label="整场总结"]:visible article').first
     article.wait_for()
@@ -799,15 +927,13 @@ def visit_day(page: Page, guard: Guard, day: date, name: str) -> bool:
 
 
 def search_sample(page: Page, day: date) -> bool:
-    with page.expect_response(
-        lambda res: (
-            urlsplit(res.url).path == API + "live-sessions"
-            and day_bounds(urlsplit(res.url).query, day)
-            and parse_qs(urlsplit(res.url).query).get("q") == [SAMPLE_TITLE]
-        )
-    ) as result:
-        page.get_by_label("搜索直播记录", exact=True).fill(SAMPLE_TITLE)
-    return result.value.status == 200
+    return read_after(
+        page,
+        "live_search",
+        API + "live-sessions",
+        lambda: page.get_by_label("搜索直播记录", exact=True).fill(SAMPLE_TITLE),
+        lambda query: day_bounds(query, day) and parse_qs(query).get("q") == [SAMPLE_TITLE],
+    )
 
 
 def empty_today(page: Page, guard: Guard) -> bool:
@@ -848,10 +974,19 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
         row.first.wait_for()
         return row.count() == 1 and row.get_by_text(SAMPLE_TITLE, exact=True).is_visible()
 
-    def detail() -> bool:
+    def detail(*, returning: bool = False) -> bool:
         if not guard.target:
             return False
-        page.locator(f'a[href="/live/{guard.target}"]:visible').click()
+        row = page.locator(f'a[href="/live/{guard.target}"]:visible')
+        if returning:
+            # 同一页返回可命中 React Query 的缓存。首次打开必须已核对同场详情。
+            if not guard.target_verified:
+                return False
+            row.click()
+        elif not read_after(
+            page, "sample_detail", API + "live-sessions/" + guard.target, row.click
+        ):
+            return False
         page.locator(
             '[data-live-detail], button[aria-label="录制诊断"], button[aria-label="AI 处理进度"]'
         ).first.wait_for()
@@ -909,14 +1044,11 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     def refresh() -> bool:
         if urlsplit(page.url).path != "/tasks":
             return False
-        before = guard.loaded[API + "tasks"]
-        page.reload(wait_until="domcontentloaded")
+        ready = read_after(
+            page, "refresh", API + "tasks", lambda: page.reload(wait_until="domcontentloaded")
+        )
         page.locator('[aria-label="任务列表"]:visible').first.wait_for()
-        for _ in range(30):
-            if guard.loaded[API + "tasks"] > before:
-                break
-            page.wait_for_timeout(100)
-        return measure(page, "refresh") and guard.loaded[API + "tasks"] > before
+        return measure(page, "refresh") and ready
 
     found = step("closed_bilibili", find_closed)
     ok &= found
@@ -945,7 +1077,7 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     returned = step("back", go_back)
     ok &= returned
     if verified and returned:
-        ok &= step("task_return", lambda: detail() and live_tasks(page, guard))
+        ok &= step("task_return", lambda: detail(returning=True) and live_tasks(page, guard))
     ok &= step("tasks", lambda: visit(page, guard, "tasks", "/tasks", "任务列表", "tasks"))
     ok &= step("refresh", refresh)
     ok &= step("filters", lambda: task_filters(page, guard))
