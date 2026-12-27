@@ -155,12 +155,32 @@ async def frozen_snapshots(
         )
 
     ids = set(spec.baseline_ids + spec.candidate_ids)
-    versions = {
-        row.id: row
-        for row in (await db.scalars(select(PromptVersion).where(PromptVersion.id.in_(ids)))).all()
-    }
+    rows = (
+        await db.execute(
+            select(PromptTemplate.code, PromptVersion)
+            .join(PromptVersion, PromptVersion.template_id == PromptTemplate.id)
+            .where(PromptVersion.id.in_(ids))
+        )
+    ).all()
+    versions = {version.id: version for _, version in rows}
     if set(versions) != ids:
         raise ValueError("评测版本已不存在")
+    codes = {version.id: code for code, version in rows}
+    request = spec.request
+    changes = [
+        (old, new)
+        for old, new in zip(spec.baseline_ids, spec.candidate_ids, strict=True)
+        if old != new
+    ]
+    # 回滚会追加新版。允许原基线退役、已排队的候选被丢弃，仍须只替换同一模板的一层。
+    if (
+        tuple(codes[id] for id in spec.baseline_ids) != ("G-001", "F-001", request.task_code)
+        or any(versions[id].state not in ("published", "retired") for id in spec.baseline_ids)
+        or changes != [(request.baseline_version_id, request.candidate_version_id)]
+        or versions[request.baseline_version_id].template_id != spec.template_id
+        or versions[request.candidate_version_id].template_id != spec.template_id
+    ):
+        raise ValueError("评测基线、候选或模板归属不一致")
     return build(spec.baseline_ids, spec.baseline_hashes), build(
         spec.candidate_ids, spec.candidate_hashes
     )
@@ -418,7 +438,15 @@ class PromptReviewHandler:
                         retryable=False,
                         side_effect_state="unknown",
                     )
-            baseline, candidate = await frozen_snapshots(db, self.runtime.resources, spec)
+            try:
+                baseline, candidate = await frozen_snapshots(db, self.runtime.resources, spec)
+            except ValueError as error:
+                raise WorkerExecutionError(
+                    "PROMPT_REVIEW_SNAPSHOT_INVALID",
+                    str(error)[:500],
+                    retryable=False,
+                    side_effect_state="not_sent" if spec.request.mode == "provider" else "none",
+                ) from error
         body = spec.request
         if body.mode == "replay":
             if context.task_kind != REVIEW_KIND:
