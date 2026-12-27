@@ -156,11 +156,19 @@ def _needs_empty_recovery(response: ASRResponse) -> bool:
     )
 
 
-def _known_usage(response: ASRResponse, *, simulated: bool, currency: str) -> bool:
+def _known_usage(
+    response: ASRResponse, *, simulated: bool, currency: str, duration: Decimal
+) -> bool:
+    """核验一次调用的回执，计费时长仍以供应商报告为准。"""
     return (
         response.simulated == simulated
         and response.actual_cost is not None
         and response.cost_currency == currency
+        and response.actual_cost >= 0
+        and response.duration_seconds == duration
+        and bool((response.provider_request_id or "").strip())
+        and response.usage.requests == 1
+        and not response.attempts
     )
 
 
@@ -482,6 +490,51 @@ class ASRHandler:
         self.real_sessions = real_sessions
         self.next_live = next_live
 
+    async def _check_send(
+        self,
+        context: ExecutionContext,
+        spec: Input,
+        registration: ProviderRegistration,
+        session_id: UUID | None,
+        *,
+        recovery: bool,
+    ) -> None:
+        """首调和补调均在发送前核对授权。是否可释放预留由调用方按首调进度决定。"""
+        context.lease.check()
+        if not isinstance(registration.provider, FakeProvider):
+            async with context.runtime.database.session() as db:
+                if recovery:
+                    await _authority(db, spec, context.claim.task_id)
+                if self.next_live is not None or self.budgets.account_mode:
+                    still_allowed = (
+                        await resolve_next_live(db, self.next_live)
+                        if self.next_live
+                        else await authorized_session(db, spec.content_id, "asr")
+                    )
+                    if still_allowed is None or still_allowed != session_id:
+                        raise ProviderCallError(
+                            "ASR_SCOPE_CHANGED",
+                            "真实识别授权场次已变化",
+                            stage=FailureStage.BEFORE_SEND,
+                            retryable=False,
+                        )
+        authority = await context.runtime.heartbeat(context.claim)
+        if not authority.valid:
+            raise LeaseRevoked(authority.reason)
+        context.lease.check()
+        current = self.providers.registration(
+            ProviderCapability.ASR,
+            provider_name=registration.provider_name,
+            model_id=registration.model_id,
+        )
+        if current is not registration:
+            raise ProviderCallError(
+                "ASR_CONFIG_CHANGED",
+                "识别配置已变化",
+                stage=FailureStage.BEFORE_SEND,
+                retryable=False,
+            )
+
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         try:
             spec = Input.model_validate(context.manifest["semantic_inputs"])
@@ -506,6 +559,7 @@ class ASRHandler:
                 manual=manual,
             )
             model_snapshot = {"signature": signature, "simulated": simulated}
+            session_id: UUID | None = None
             provider_config_id = None
             if not simulated:
                 if registration.provider_config_id is None:
@@ -586,7 +640,15 @@ class ASRHandler:
                         raise ValueError("识别输入已存在其他业务任务，需核对原任务")
                 assert task
                 assert attempt
-                previous = await receipt(db, task, attempt)
+                try:
+                    previous = await receipt(db, task, attempt)
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise WorkerExecutionError(
+                        "ASR_CHECKPOINT_INVALID",
+                        "缺少唯一的已结算响应或检查点不符，需核对原账单",
+                        retryable=False,
+                        side_effect_state="unknown",
+                    ) from exc
                 if previous:
 
                     async def replay(session: AsyncSession, locked: Task) -> dict[str, object]:
@@ -658,43 +720,10 @@ class ASRHandler:
                 await self.budgets.release_before_send(reservation.id)
                 raise
             await self.budgets.mark_submitted(reservation.id)
-            # 预算锁等待期间可能已失去权限，发送前按数据库时间复核。
-            authority = await context.runtime.heartbeat(context.claim)
-            if not authority.valid:
-                state = AgentRunState.UNKNOWN_EXTERNAL
-                raise LeaseRevoked(authority.reason)
-            if not simulated and (self.next_live is not None or self.budgets.account_mode):
-                async with context.runtime.database.session() as db:
-                    still_allowed = (
-                        await resolve_next_live(db, self.next_live)
-                        if self.next_live
-                        else await authorized_session(db, spec.content_id, "asr")
-                    )
-                if still_allowed != session_id:
-                    await self.budgets.release_confirmed_not_sent(reservation.id)
-                    raise WorkerExecutionError(
-                        "ASR_SCOPE_CHANGED",
-                        "真实识别授权场次已变化",
-                        retryable=False,
-                        side_effect_state="not_sent",
-                    )
-            # 提交与调用之间不得因注册表默认项切换而访问其他适配器。
-            if (
-                self.providers.registration(
-                    ProviderCapability.ASR,
-                    provider_name=registration.provider_name,
-                    model_id=registration.model_id,
-                ).provider
-                is not provider
-            ):
-                await self.budgets.release_confirmed_not_sent(reservation.id)
-                raise WorkerExecutionError(
-                    "ASR_CONFIG_CHANGED",
-                    "识别配置已变化",
-                    retryable=False,
-                    side_effect_state="not_sent",
-                )
+            # 租约撤销或进程异常时保留 submitted，由失联恢复在任务锁内核对。
+            state = AgentRunState.UNKNOWN_EXTERNAL
             try:
+                await self._check_send(context, spec, registration, session_id, recovery=False)
                 initial_response = await self.providers.transcribe(
                     request,
                     provider_name=registration.provider_name,
@@ -704,11 +733,11 @@ class ASRHandler:
                 before = exc.stage == FailureStage.BEFORE_SEND and not exc.cost_unknown
                 if before:
                     await self.budgets.release_confirmed_not_sent(reservation.id)
-                    if exc.retryable:
-                        state = AgentRunState.RETRYABLE_FAILURE
+                    state = (
+                        AgentRunState.RETRYABLE_FAILURE if exc.retryable else AgentRunState.FAILED
+                    )
                 else:
                     await self.budgets.mark_unknown(reservation.id)
-                    state = AgentRunState.UNKNOWN_EXTERNAL
                 raise WorkerExecutionError(
                     exc.code,
                     "识别失败",
@@ -716,14 +745,14 @@ class ASRHandler:
                     side_effect_state="not_sent" if before else "unknown",
                     retry_after_seconds=exc.retry_after_seconds,
                 ) from exc
+            duration = Decimal(spec.audio.sample_count) / 16000
             initial_known = _known_usage(
-                initial_response, simulated=simulated, currency=estimate.currency
+                initial_response, simulated=simulated, currency=estimate.currency, duration=duration
             )
             if not initial_known or (
                 isinstance(provider, FakeProvider) and provider.settings.unknown_actual_cost
             ):
                 await self.budgets.mark_unknown(reservation.id)
-                state = AgentRunState.UNKNOWN_EXTERNAL
                 raise WorkerExecutionError(
                     "ASR_USAGE_UNKNOWN",
                     "识别费用待对账",
@@ -734,24 +763,32 @@ class ASRHandler:
             recovery_attempted = False
             if recovery_request is not None and _needs_empty_recovery(initial_response):
                 try:
+                    await self._check_send(context, spec, registration, session_id, recovery=True)
                     recovered = await self.providers.transcribe(
                         recovery_request,
                         provider_name=registration.provider_name,
                         model_id=registration.model_id,
                     )
-                except ProviderCallError as exc:
+                except (AIError, ValueError) as exc:
                     # 首次调用已经提交并取得空响应，恢复调用失败时不能释放或只记一次。
                     await self.budgets.mark_unknown(reservation.id)
-                    state = AgentRunState.UNKNOWN_EXTERNAL
                     raise WorkerExecutionError(
                         "ASR_EMPTY_RECOVERY_UNKNOWN",
                         "空识别恢复请求费用待对账",
                         retryable=False,
                         side_effect_state="unknown",
                     ) from exc
-                if not _known_usage(recovered, simulated=simulated, currency=estimate.currency):
+                if (
+                    not _known_usage(
+                        recovered,
+                        simulated=simulated,
+                        currency=estimate.currency,
+                        duration=duration,
+                    )
+                    or (recovered.provider_request_id or "").strip()
+                    == (initial_response.provider_request_id or "").strip()
+                ):
                     await self.budgets.mark_unknown(reservation.id)
-                    state = AgentRunState.UNKNOWN_EXTERNAL
                     raise WorkerExecutionError(
                         "ASR_USAGE_UNKNOWN",
                         "空识别恢复费用待对账",
@@ -774,8 +811,6 @@ class ASRHandler:
                 usage=usage,
                 simulated=simulated,
             )
-            if response.duration_seconds != Decimal(spec.audio.sample_count) / 16000:
-                raise ValueError("音频时长不一致")
             state = AgentRunState.VALIDATED
         except AIError as exc:
             raise WorkerExecutionError(
