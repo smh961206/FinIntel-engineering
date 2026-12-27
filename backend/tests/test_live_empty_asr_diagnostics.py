@@ -245,11 +245,11 @@ def test_two_calls_require_both_consistent_receipts(
     assert not verified_empty_asr(payload, "VALIDATED")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="M1-03 已结算检查点重放缺少首次发布应保留的 empty_recovery",
-)
+def test_single_paid_replay_does_not_infer_a_gain_attempt() -> None:
+    outcome = _replay(_empty(256))
+    assert outcome.result_manifest == {"replayed": True}
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [("", "still_empty"), ("合成正文", "recovered")],
@@ -258,4 +258,6 @@ def test_two_calls_require_both_consistent_receipts(
 def test_paid_replay_preserves_recovery_outcome(text: str, expected: str) -> None:
     second = _empty(256, gain=True).model_copy(update={"text": text})
     outcome = _replay(persistence._merge_empty_recovery(_empty(256), second))
+    assert outcome.state == TaskState.SUCCESS
+    assert outcome.result_manifest["replayed"] is True
     assert outcome.result_manifest.get("empty_recovery") == expected
