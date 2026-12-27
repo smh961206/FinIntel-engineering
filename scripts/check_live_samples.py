@@ -45,6 +45,7 @@ SELECT dense_rank() OVER (ORDER BY s.detected_at DESC, s.id DESC) AS sample_no,
        r.process_info->>'input_first_media_at' AS first_media,
        r.process_info->'media_attempts' AS attempts,
        r.process_info->'stream_reconnect_count' AS reconnects,
+       r.process_info->'last_stream_gap_ms' AS stream_gap_ms,
        CASE WHEN r.id IS NOT NULL THEN
            (SELECT count(*) FROM finintel.media_segments m
              WHERE m.run_id=r.id AND m.track='video') END AS video,
@@ -118,23 +119,34 @@ def sample(row: dict[str, object], queried: datetime) -> dict[str, object]:
     end = timestamp(row.get("run_end"))
     protocol = choice(row.get("protocol"), {"FLV", "HLS"})
 
-    def elapsed_ms(value: object) -> float | None:
+    def event_time(value: object) -> datetime | None:
         at = timestamp(value)
-        if not at or not start or not detected <= start <= at <= queried or (end and at > end):
+        if not at or not start or not detected <= start <= at <= queried:
             return None
-        return round((at - detected).total_seconds() * 1000, 3)
+        if row.get("run_end") is not None and (not end or at > end):
+            return None
+        return at
+
+    def elapsed_ms(at: datetime | None) -> float | None:
+        return round((at - detected).total_seconds() * 1000, 3) if at else None
 
     # media_opened_at 会被同一运行的后续重连覆盖，首份媒体另有独立证据。
+    opened = event_time(row.get("opened")) if protocol else None
+    reconnects = count(row.get("reconnects"))
     result["录制运行"] = {
         "序号": run_no,
         "状态": choice(row.get("run_state"), RUN_STATES),
         "开始": local_time(start),
         "结束": local_time(end),
         "最近成功打开协议": protocol,
-        "发现至本运行最近成功打开毫秒": elapsed_ms(row.get("opened")) if protocol else None,
-        "发现至本运行首份媒体毫秒": elapsed_ms(row.get("first_media")),
+        "最近成功打开时间": local_time(opened),
+        "发现至本运行最近成功打开毫秒": elapsed_ms(opened),
+        "发现至本运行首份媒体毫秒": elapsed_ms(event_time(row.get("first_media"))),
         "媒体尝试次数": count(row.get("attempts")),
-        "流重连次数": count(row.get("reconnects")),
+        "流重连次数": reconnects,
+        "FLV 最近重连估算间隔毫秒": (
+            count(row.get("stream_gap_ms")) if protocol == "FLV" and opened and reconnects else None
+        ),
         "已登记视频分片数": count(row.get("video")),
         "已登记音频分片数": count(row.get("audio")),
     }
@@ -170,6 +182,7 @@ def snapshot(since: datetime) -> dict[str, object]:
         "已截断": len(rows) > LIMIT,
         "说明": "按发现时间倒序，每运行一行，同场缺口数不累加。null 表示无记录或无法核实。"
         "最近成功打开可能是重连，不能据此判定首次连接或验收通过。"
+        "FLV 间隔按本机收件估算，首包到达时可更新，需另查分片边界和封存缺口。"
         "在录时视频登记为 0 无法判定是否已采集画面，需封存后核对。",
         "样本": [sample(row, queried) for row in rows[:LIMIT]],
     }

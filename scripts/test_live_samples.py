@@ -102,7 +102,8 @@ def test_selection_counts_and_rows() -> None:
               (10,1,99,NULL,NULL,'CLOSED'), (20,2,100,NULL,NULL,'ACTIVE'),
               (30,1,100,NULL,NULL,'CLOSED'), (40,3,101,NULL,NULL,'ACTIVE');
             INSERT INTO finintel.recording_runs VALUES
-              (101,30,1,'INTERRUPTED',100,105,'{"input_protocol":"FLV","media_attempts":2}'),
+              (101,30,1,'INTERRUPTED',100,105,
+                '{"input_protocol":"FLV","media_attempts":2,"last_stream_gap_ms":1507}'),
               (102,30,2,'STOPPED',106,111,'{}');
             INSERT INTO finintel.media_segments VALUES
               (101,'video'), (101,'video'), (101,'audio'), (102,'video');
@@ -115,6 +116,8 @@ def test_selection_counts_and_rows() -> None:
         assert second["run_no"] == 2
         assert first["protocol"] == "FLV"
         assert first["attempts"] == "2"
+        assert first["stream_gap_ms"] == "1507"
+        assert second["stream_gap_ms"] is None
         assert first["video"] == 2
         assert first["audio"] == second["video"] == 1
         assert second["audio"] == 0
@@ -137,6 +140,7 @@ def test_reconnect_is_not_first_open(docker: MagicMock, capsys: pytest.CaptureFi
         **ROW,
         "run_no": 2,
         "protocol": "HLS",
+        "stream_gap_ms": 1234,
         "reconnects": 1,
         "attempts": 3,
         "opened": "2026-12-27T00:00:20Z",
@@ -156,8 +160,44 @@ def test_reconnect_is_not_first_open(docker: MagicMock, capsys: pytest.CaptureFi
     assert run["发现至本运行最近成功打开毫秒"] == 20000
     assert run["发现至本运行首份媒体毫秒"] == 1000
     assert run["最近成功打开协议"] == "HLS"
+    assert run["最近成功打开时间"] == "2026-12-27T08:00:20+08:00"
+    assert run["FLV 最近重连估算间隔毫秒"] is None
     assert run["流重连次数"] == 1
     assert not any("首次" in key for key in run)
+
+
+@pytest.mark.parametrize(
+    ("reconnects", "gap", "expected"),
+    [
+        (1, 1507, 1507),
+        (2, 0, 0),
+        (0, 1507, None),
+        (None, 1507, None),
+        (1, -1, None),
+        (1, True, None),
+        (1, PRIVATE, None),
+        (1, None, None),
+    ],
+)
+def test_reconnect_estimate_is_separate_from_registered_gaps(
+    reconnects: int | None, gap: object, expected: int | None
+) -> None:
+    now = samples.timestamp(QUERIED)
+    assert now
+    row = {
+        **ROW,
+        "reconnects": reconnects,
+        "stream_gap_ms": gap,
+        "attempts": 3,
+        "opened": "2026-12-27T00:00:20.581610Z",
+    }
+    result = samples.sample(row, now)
+    run = result["录制运行"]
+    assert isinstance(run, dict)
+    assert run["最近成功打开时间"] == "2026-12-27T08:00:20.581610+08:00"
+    assert run["FLV 最近重连估算间隔毫秒"] == expected
+    assert result["全场已登记缺口数"] == 0
+    assert PRIVATE not in str(result)
 
 
 def test_never_echo_invalid_fields(docker: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
@@ -188,10 +228,29 @@ def test_never_echo_invalid_fields(docker: MagicMock, capsys: pytest.CaptureFixt
 def test_time_outside_run(opened: str) -> None:
     now = samples.timestamp(QUERIED)
     assert now
-    row = {**ROW, "run_end": "2026-12-27T00:00:30Z", "opened": opened}
+    row = {
+        **ROW,
+        "run_end": "2026-12-27T00:00:30Z",
+        "opened": opened,
+        "reconnects": 1,
+        "stream_gap_ms": 1507,
+    }
     run = samples.sample(row, now)["录制运行"]
     assert isinstance(run, dict)
     assert run["发现至本运行最近成功打开毫秒"] is None
+    assert run["最近成功打开时间"] is None
+    assert run["FLV 最近重连估算间隔毫秒"] is None
+
+
+def test_malformed_end_does_not_turn_a_closed_run_into_an_open_interval() -> None:
+    now = samples.timestamp(QUERIED)
+    assert now
+    row = {**ROW, "run_end": PRIVATE, "reconnects": 1, "stream_gap_ms": 1507}
+    run = samples.sample(row, now)["录制运行"]
+    assert isinstance(run, dict)
+    assert run["最近成功打开时间"] is None
+    assert run["发现至本运行首份媒体毫秒"] is None
+    assert run["FLV 最近重连估算间隔毫秒"] is None
 
 
 @pytest.mark.parametrize(

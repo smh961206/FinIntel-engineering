@@ -16,7 +16,7 @@
 |---|---|---|
 | AT-001 | 旧版两平台有实播，临时库有自动录制。12 月 27 日在用版本新增两路抖音并发收件 | 新版各连续两场，含同博主双平台隔离、重复 LIVE、手停、封存和恢复 |
 | AT-002 | 旧版合成五路有实际重叠、内存及封存统计 | 五场业务并发，逐场核验可看、互不阻塞 |
-| AT-003 | 旧场有 7 片视频按轨恢复，临时库覆盖续租与恢复 | 新版自然断流到同场续录、真实缺口两侧解码、下播封存 |
+| AT-003 | 旧场有 7 片视频按轨恢复，临时库覆盖续租与恢复。10:54 抖音场在首轮内自然重连并继续登记音频 | 复核本场封存、缺口和两侧解码，候选版本仍需实播 |
 | AT-012 | 临时容器重建、租约接管有历史证据 | 授权的真实恢复窗口、旧代拒写和可见中断 |
 | AT-018 | 登录流程和隔离验证有记录 | 已登录监听自然触发本人验证，核对单次交接、取消、原任务恢复 |
 | AT-044 | 两平台守卫与异常分类有离线回归 | 实际身份、房间、租约和过期媒体拒绝链路 |
@@ -89,3 +89,29 @@ backend/.venv/bin/python -B scripts/check_live_samples.py --since 2026-12-27T10:
 - [扩展临时库用例](../../../backend/tests/integration/test_collector_credentials.py)已加两平台取流守卫的 89/90 秒边界。前次 4 项通过覆盖的是扩展前的用例。10:54:58 起李大霄在抖音的直播会话、直播监控、录制运行和租约均受保护。11:08:55 复查仅豁免申明辉的抖音四类对象，门禁退出 2。未在录制期间执行扩展 PG17、整链路重测、构建或部署。
 - `backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q scripts/test_live_samples.py` 21 项通过，退出 0。覆盖无运行、重连、非法时间、快照截断、脱敏和非本机拒绝。查询选择逻辑使用内存数据，真实本机快照另见上表。
 - 待保护解除，先跑 `bash scripts/test_m1_pipeline.sh --live-recovery`，再核对待发提交、运行挂载及合并版本，仅切换 Collector 所需文件。保留原版本用于同样受门禁保护的回退。无迁移，无清理。本轮未执行回退。
+
+### 11:08 场中断与原件核验准备
+
+北京时间 11:45:38，按上文同一下限复查，查询退出 0、无截断。10:54 场首轮仍在录制，音频登记增至 536 片。11:08 场首轮在 11:15:58.442 中断，场次于 11:18:01.664 关闭。录制运行仍为 `INTERRUPTED`，已登记 39 片音频、0 片视频。已登记缺口数为 0，不能证明录像无缺失。AT-001、AT-003 和 AT-054 保留待验。
+
+11:37 的只读运行元数据可以唯一定位首轮，输入记录为 FLV、95,138,505 字节，媒体校验仍为 `PENDING`。原始输入记录了 18,600 个媒体标签，时间跨度 454,853 ms。原件观测使用 `repair=False`，派生会另外检查时间戳和重播。仅凭计数与异常类别无法断定中断原因，也没有对真实文件作摘要确认。
+
+- `2d8b51bc` 新增[只读入口](../../../scripts/check_closed_flv.py)和[派生诊断](../../../scripts/inspect_flv_timeline.py)。复用现有输入核验和 FLV 解析器，不改录制、修整阈值或恢复判定。首个被拒标签与触发解析的当前位置分开记录，覆盖缓存重放和文件末尾。输出不含媒体内容。
+- 在合入 `8515d6fa` 的 `bea75f55` 快照执行 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q --tb=short scripts/test_check_closed_flv.py scripts/test_inspect_flv_timeline.py scripts/test_live_recovery_check.py scripts/test_live_samples.py backend/tests/test_flv_timeline.py`，117 项通过，退出 0。其中[入口测试](../../../scripts/test_check_closed_flv.py) 19 项、[合成解析测试](../../../scripts/test_inspect_flv_timeline.py) 30 项。四份新脚本的 Ruff 检查、格式检查和严格 mypy 均退出 0。
+- 11:47:51 从本机仓库执行[关场检查](../testing.md#关场后只读检查-flv)，门禁退出 2。李大霄的抖音直播会话、直播监控、录制运行和租约仍受保护，未使用豁免。没有读取真实媒体，未运行扩展临时库测试、部署、恢复写入、迁移或清理。诊断脚本独立于运行服务，撤回脚本即可停用。
+- 待保护自然结束，先核验原件，再独立复查已封存的 7 片、索引所示第 8 片尾段和跨片双轨边界。首个派生拒绝位置即使得到复现，仍需与实际出错阶段对齐。回放登记和下游覆盖率必须分别验证。
+
+### 10:54 场自然重连与分片边界
+
+北京时间 11:51:10 和 11:53:42 复查同一下限，均未截断。运行挂载仍指向 Collector `0d3f108d` 和 Web `0b8e2853`。与本地主线相比，Collector 的 `reconcile`、`bili_trial` 摘要不同，本次观察只归属在用版本。
+
+| 证据 | 实际观察 | 验收边界 |
+|---|---|---|
+| 同场连续运行 | 发现时间 10:54:24.609465，首轮 10:54:24.660553 启动。11:50:30.581610 再次打开 FLV，媒体尝试 2 次、流重连 1 次。11:53:42 仍是同一轮 RECORDING，音频已登记 623 片 | 发现至首份媒体仍是 378.719 ms。再次打开距发现的 3,365,972.145 ms 不能当作重连耗时 |
+| 连接估算 | [FLV 连续性处理](../../../backend/src/finintel/recording/flv_continuity.py)按本机收件时钟估算最近接续间隔为 1,507 ms | 首个完整媒体标签到达时可更新。连接打开、更新计数与接收媒体分步写入 |
+| 音频登记 | 11:51:45 时 602 片序号连续，无重叠。唯一正间隔出现在序号 594 的终点 3,363,598 ms 和 595 的起点 3,365,317 ms 之间，相差 1,719 ms。11:53:43 再查边界未变 | 登记时刻与媒体时钟分开。音频分片间隔不能代替双轨核验 |
+| 封存与缺口 | 11:53:43 全场已登记缺口数为 0，未登记视频。该时刻门禁退出 2，李大霄抖音四类对象仍受保护，无豁免 | [延后归档](../../../backend/src/finintel/recording/deferred_archive.py)完成后再查。未读取媒体、未部署 |
+
+复核方法为只读事务，角色 `finintel_app`，锁等待 300 ms，语句限时 3 秒。按完整发现时刻和运行序号 1 关联分片。每轨按 `sequence_no` 排序，以 `lag(end_ms)` 与当前 `start_ms` 对照。封存后以区间 `[3363598, 3365317)` 定位两轨相邻分片和重叠的 `recording_gaps`，核对起止、原因、精度与可播放边界。若没有重叠记录，需结合实际解码与时间映射核实，不能根据两次观察直接补写。
+
+[采样脚本](../../../scripts/check_live_samples.py)增加最近成功打开时间和 FLV 最近重连估算，HLS、未确认重连及无效时间不套用该估算。执行 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q --tb=short scripts/test_live_samples.py scripts/test_check_closed_flv.py scripts/test_inspect_flv_timeline.py scripts/test_live_recovery_check.py backend/tests/test_flv_timeline.py`，126 项通过，含 30 项[样本测试](../../../scripts/test_live_samples.py)。两份脚本 Ruff、严格 mypy 和本机只读样本查询均退出 0。无需迁移，可单独撤回这次采样变更。
