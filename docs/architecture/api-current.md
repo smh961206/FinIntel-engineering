@@ -2,11 +2,11 @@
 
 由[契约测试](../../backend/tests/test_openapi_contract.py)按启动配置生成。参见[更新方式与限制](api-endpoints.md)，勿手改。路径省略 `/api/v1`。
 
-契约共 176 项操作，其中 99 项已注册。无授权通道时 Fake 模式注册 90 项（含测试专用），其他模式注册 84 项。指定授权通道时统一注册 95 项。
+契约共 179 项操作，其中 102 项已注册。无授权通道时 Fake 模式注册 93 项（含测试专用），其他模式注册 87 项。指定授权通道时统一注册 98 项。
 
 注册仅说明路由存在。权限、参数支持、服务部署和业务验收另行核实。
 
-## 所有模式共有（84）
+## 所有模式共有（87）
 
 - `DELETE /accounts/{account_id}` · `unlinkAccount`
 - `PATCH /accounts/{account_id}` · `updateAccount`
@@ -60,6 +60,9 @@
 - `POST /live-sessions/{session_id}/reprocess` · `reprocessLiveStage`
 - `GET /notifications` · `listNotifications`
 - `GET /notifications/health` · `getNotificationHealth`
+- `POST /notifications/read-batches/prepare` · `prepareNotificationReadBatch`
+- `GET /notifications/read-batches/receipt` · `getNotificationReadBatch`
+- `POST /notifications/read-batches/{id}/apply` · `applyNotificationReadBatch`
 - `GET /notifications/{id}` · `getNotificationsItem`
 - `POST /notifications/{id}/read` · `readNotification`
 - `POST /notifications/{id}/unread` · `unreadNotification`

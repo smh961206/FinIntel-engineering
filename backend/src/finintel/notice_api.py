@@ -24,12 +24,20 @@ from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.history import visible
 from finintel.notice_editorial import DETAIL_LIMIT, PREFIX, EditorialIssue, editorial_detail
+from finintel.notice_read import (
+    Filter,
+    NotificationReadBatch,
+    NotificationReadBatchRequest,
+    apply_batch,
+    batch_receipt,
+    matching_notices,
+    prepare_batch,
+)
 from finintel.notices import HEARTBEAT_KEY, Target, notify_change
 from finintel.runtime.api import Dependency
 from finintel.runtime.ledger_usage import bill_targets
 from finintel.runtime.models import Ack
 
-Filter = Literal["all", "active", "unread", "resolved"]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 Match = Annotated[str, Header(alias="If-Match", min_length=1, max_length=128)]
 STALE_AFTER = timedelta(seconds=90)
@@ -139,13 +147,7 @@ async def _page(
     db: AsyncSession, selected: Filter, limit: int, cursor: str | None
 ) -> NotificationPage:
     await page_snapshot(db)
-    query = select(Row)
-    if selected == "active":
-        query = query.where(Row.incident_key.is_not(None), Row.resolved_at.is_(None))
-    elif selected == "resolved":
-        query = query.where(Row.resolved_at.is_not(None))
-    elif selected == "unread":
-        query = query.where(Row.read_at.is_(None))
+    query = matching_notices(selected)
     total = await count_matches(db, query)
     if cursor is not None:
         try:
@@ -231,6 +233,26 @@ def build_notice_router(
     async def get_health() -> NotificationHealth:
         async with database.session() as db:
             return await _health(db)
+
+    @router.post(
+        "/read-batches/prepare", operation_id="prepareNotificationReadBatch", dependencies=writes
+    )
+    async def prepare(request: NotificationReadBatchRequest, key: Key) -> NotificationReadBatch:
+        async with database.session_factory.begin() as db:
+            return await prepare_batch(db, digest, key, request)
+
+    @router.post(
+        "/read-batches/{id}/apply", operation_id="applyNotificationReadBatch", dependencies=writes
+    )
+    async def apply(id: UUID, key: Key) -> NotificationReadBatch:
+        async with database.session_factory.begin() as db:
+            return await apply_batch(db, digest, key, id)
+
+    @router.get("/read-batches/receipt", operation_id="getNotificationReadBatch")
+    async def receipt(key: Key, response: Response) -> NotificationReadBatch:
+        response.headers["Cache-Control"] = "no-store"
+        async with database.session() as db:
+            return await batch_receipt(db, digest, key)
 
     @router.get("/{id}", operation_id="getNotificationsItem")
     async def get_notification(id: UUID, response: Response) -> Notification:

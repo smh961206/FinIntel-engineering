@@ -57,6 +57,9 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations(tmp_path
     expected = {
         ("/notifications", "get"): ("listNotifications", "200"),
         ("/notifications/health", "get"): ("getNotificationHealth", "200"),
+        ("/notifications/read-batches/prepare", "post"): ("prepareNotificationReadBatch", "200"),
+        ("/notifications/read-batches/{id}/apply", "post"): ("applyNotificationReadBatch", "200"),
+        ("/notifications/read-batches/receipt", "get"): ("getNotificationReadBatch", "200"),
         ("/notifications/{id}", "get"): ("getNotificationsItem", "200"),
         ("/notifications/{id}/read", "post"): ("readNotification", "200"),
         ("/notifications/{id}/unread", "post"): ("unreadNotification", "200"),
