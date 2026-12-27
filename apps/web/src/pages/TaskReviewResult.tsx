@@ -95,6 +95,7 @@ export function TaskReviewResult({ review }: { review: Review }) {
   const failed = [!review.baseline.valid && "基线 A", !review.candidate.valid && "候选 B"].filter(
     Boolean,
   );
+  const passed = review.safe_to_review && !failed.length;
   const samples = review.sample_version_ids.length;
   const context = [
     review.mode === "provider" ? "真实模型" : "离线回放",
@@ -105,20 +106,18 @@ export function TaskReviewResult({ review }: { review: Review }) {
   return (
     <div className="@container/review-result space-y-3">
       <div className="flex items-start gap-2.5">
-        {review.safe_to_review ? (
+        {passed ? (
           <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
         ) : (
           <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-            <p className="font-medium text-ink">
-              {review.safe_to_review ? "A/B 评测通过" : "A/B 评测需要复核"}
-            </p>
+            <p className="font-medium text-ink">{passed ? "A/B 评测通过" : "A/B 评测需要复核"}</p>
             <span className="text-xs text-muted">{context}</span>
           </div>
           <p className="mt-0.5 break-words text-xs leading-5 text-secondary">
-            {review.safe_to_review
+            {passed
               ? "基线 A 与候选 B 均通过结构与语义校验。"
               : `${failed.join("、") || "评测结果"} 未通过校验，请核对失败原因或评测记录。`}
           </p>

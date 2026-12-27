@@ -1,20 +1,25 @@
+import { taskDisplayState } from "../pages/taskGuidance";
 import type { Task } from "../api/tasks";
-import { controlLabels, terminalTaskStates } from "../pages/taskPresentation";
+import {
+  controlLabels,
+  taskStateLabels,
+  taskCenterLabels,
+  terminalTaskStates,
+} from "../pages/taskPresentation";
 import { StatusBadge } from "./ui/badge";
 
-export const taskStateLabels: Record<Task["state"], string> = {
-  PENDING: "等待登记",
-  QUEUED: "排队中",
-  RUNNING: "运行中",
-  WAITING_DEPENDENCY: "等待依赖",
-  WAITING_BUDGET: "等待预算",
-  WAITING_AUTH: "等待授权",
-  RETRY_WAITING: "重试等待",
-  PARTIAL_SUCCESS: "待核验",
-  FAILED: "失败",
-  CANCELLED: "已取消",
-  SUCCESS: "成功",
-};
+export { taskStateLabels };
+
+export function TaskCenterBadge({ task }: { task: Task }) {
+  const state = taskDisplayState(task);
+  if (state === "UNDELIVERED")
+    return <StatusBadge tone="danger">{taskCenterLabels[state]}</StatusBadge>;
+  if (state === "RECONCILE")
+    return <StatusBadge tone="warning">{taskCenterLabels[state]}</StatusBadge>;
+  if (state === "SUCCESS")
+    return <StatusBadge tone="success">{taskCenterLabels[state]}</StatusBadge>;
+  return <TaskStatusBadge state={state} control={task.control} />;
+}
 
 export function TaskStatusBadge({
   state,

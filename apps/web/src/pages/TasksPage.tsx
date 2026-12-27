@@ -34,7 +34,7 @@ import { ReadFailure } from "../components/ReadFailure";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine, Skeleton } from "../components/ui/skeleton";
 import { EmptyState, ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
-import { taskStateLabels, TaskStatusBadge } from "../components/taskStatus";
+import { taskStateLabels, TaskCenterBadge } from "../components/taskStatus";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
@@ -45,7 +45,6 @@ import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails
 import { visibleSession } from "./taskGuidance";
 import { useReviewReturn } from "./promptReviewNavigation";
 import {
-  terminalTaskStates,
   liveResultTarget,
   isPromptReviewKind,
   isTaskKindGroup,
@@ -761,7 +760,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   }
 
   const task = taskQuery.data;
-  const terminal = terminalTaskStates.includes(task.state);
   const session = visibleSession(task);
   const review = isPromptReviewKind(task.kind);
   const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
@@ -848,7 +846,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           showAvatarOnMobile
           status={
             <>
-              <TaskStatusBadge state={task.state} control={terminal ? "none" : task.control} />
+              <TaskCenterBadge task={task} />
               <TaskIdentifier id={task.id} />
               {task.context?.simulated === true && (
                 <Badge className="border-warning/35 text-warning">模拟结果</Badge>

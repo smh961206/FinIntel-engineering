@@ -1,5 +1,5 @@
 import { taskReadingLabels } from "./live/taskReading";
-import { safeErrorCode, visibleSession } from "./taskGuidance";
+import { safeErrorCode, taskDisplayState, visibleSession } from "./taskGuidance";
 import { taskBill, taskUsage } from "./taskBill";
 import {
   AudioLines,
@@ -13,7 +13,7 @@ import {
 import { Link } from "react-router-dom";
 import type { Task } from "../api/tasks";
 import { PlatformLogo } from "../components/PlatformLogo";
-import { TaskStatusBadge, taskStateLabels } from "../components/taskStatus";
+import { TaskCenterBadge } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
 import {
   compactTaskRange,
@@ -25,6 +25,7 @@ import {
   promptReviewSourceLabel,
   registeredResultLabel,
   taskStatusInfo,
+  taskCenterLabels,
   taskUpdateLabeler,
   taskAttemptLabel,
   taskKindTitle,
@@ -111,7 +112,8 @@ export function TaskIcon({
 }
 
 function TaskHighlight({ task }: { task: Task }) {
-  const { terminal, failed, retry, reconcile, controlled, reason, title } = taskStatusInfo(task);
+  const { terminal, completed, failed, retry, reconcile, controlled, reason, title } =
+    taskStatusInfo(task);
   const bill = taskBill(task);
   const duration = taskDuration(task.duration_ms);
   const usage = taskUsage(task);
@@ -131,7 +133,7 @@ function TaskHighlight({ task }: { task: Task }) {
             : "已登记评测报告"
           : "已登记结果资源"
         : null);
-  const progress = task.progress !== null && (!terminal || task.progress < 1);
+  const progress = !completed && task.progress !== null && (!terminal || task.progress < 1);
   const running = task.state === "RUNNING" && !controlled;
   const showAttempts = task.attempt_no > 1 || (!terminal && task.attempt_no > 0);
   const secondary: string[] = [];
@@ -381,7 +383,7 @@ function TaskRow({
           grouped && "@[600px]:@max-[920px]:col-start-3",
         )}
       >
-        <TaskStatusBadge state={task.state} control={task.control} />
+        <TaskCenterBadge task={task} />
       </span>
       <ChevronRight
         aria-hidden
@@ -405,8 +407,11 @@ function TaskGroupHeader({
   expanded: boolean;
   toggle: () => void;
 }) {
-  const counts = new Map<Task["state"], number>();
-  for (const { state } of tasks) counts.set(state, (counts.get(state) ?? 0) + 1);
+  const counts = new Map<keyof typeof taskCenterLabels, number>();
+  for (const task of tasks) {
+    const state = taskDisplayState(task);
+    counts.set(state, (counts.get(state) ?? 0) + 1);
+  }
   const changed = tasks.filter(hasAcceptedEdits).length;
   const review = isPromptReviewKind(first.kind);
   const subject = review
@@ -460,12 +465,12 @@ function TaskGroupHeader({
             className={cn(
               "whitespace-nowrap",
               state === "SUCCESS" && "text-success",
-              state === "FAILED" && "text-danger",
-              state === "PARTIAL_SUCCESS" && "text-warning",
+              (state === "FAILED" || state === "UNDELIVERED") && "text-danger",
+              (state === "PARTIAL_SUCCESS" || state === "RECONCILE") && "text-warning",
               state === "RUNNING" && "text-accent",
             )}
           >
-            {taskStateLabels[state]} {count}
+            {taskCenterLabels[state]} {count}
           </span>
         ))}
       </span>

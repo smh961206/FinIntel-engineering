@@ -641,7 +641,7 @@ it("默认按内容区分场次和平台，按类型保留原分组，平铺保�
   expect(list.getAllByRole("link")).toHaveLength(2);
   await user.click(list.getByRole("button", { name: "按类型" }));
   const group = await list.findByRole("button", { name: /校对.*本页 2 条/ });
-  expect(group).toHaveTextContent("成功 1");
+  expect(group).toHaveTextContent("已完成 1");
   expect(group).toHaveTextContent("失败 1");
   expect(list.getAllByRole("link")[0]).toHaveAccessibleName(/海风/);
   expect(list.getAllByRole("link")[0]).toHaveTextContent("未采纳修改");
@@ -891,7 +891,7 @@ it("重试等待优先显示失败原因、计划时间，不显示空结果", a
   expect(screen.queryByText("暂无进度")).toBeNull();
 });
 
-it("部分完成时保留已有结果并在摘要前说明缺失输入", async () => {
+it("真实缺失时保留已有结果并在摘要前说明缺失输入", async () => {
   server.use(
     http.get(endpoint, () =>
       HttpResponse.json({
@@ -908,6 +908,7 @@ it("部分完成时保留已有结果并在摘要前说明缺失输入", async (
   renderDetail();
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("分片 3");
+  expect(screen.getByText("未交付")).toBeVisible();
   expect(within(alert).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "60");
   const summary = screen.getByText("2 个实体提及");
   expect(summary).toBeVisible();
