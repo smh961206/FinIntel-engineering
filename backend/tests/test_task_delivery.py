@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import dialect
+from sqlalchemy.dialects.postgresql.asyncpg import dialect as asyncpg_dialect
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import aliased
 
@@ -25,6 +26,7 @@ from finintel.runtime.task_delivery import (
 from finintel.runtime.task_filters import TaskFilters, focus_clauses
 
 PG: type[Dialect] = dialect
+ASYNC_PG: type[Dialect] = asyncpg_dialect
 
 
 def _task(kind: str = "live.summary", state: str = "PARTIAL_SUCCESS") -> Task:
@@ -201,3 +203,21 @@ def test_live_notification_workflow_and_task_summary_share_delivery_evidence() -
     assert sql.count("jsonb_agg(DISTINCT") == 1
     assert "FROM jsonb_path_query(" not in sql
     assert "GROUP BY chapter_owner.id" in sql
+
+
+def test_bound_live_and_task_queries_keep_rare_internal_states_visible_to_planner() -> None:
+    focus = focus_clauses(datetime.now(UTC))
+    term = "external.kind"
+    for query in (
+        select(Task.id, live_task_state()).where(Task.kind == term),
+        select(Task.id, focus["attention"], focus["partial"]).where(Task.kind == term),
+    ):
+        compiled = query.compile(dialect=ASYNC_PG(), compile_kwargs={"render_postcompile": True})
+        sql = str(compiled)
+        for alias in ("delivery_owner", "chapter_owner", "review_owner"):
+            assert f"{alias}.state = 'PARTIAL_SUCCESS'" in sql
+        assert "finintel.tasks.state = 'FAILED'" in sql
+        assert "usage_reservations.state IN ('reserved', 'submitted', 'unknown')" in sql
+        assert "agent_runs.state = 'PARTIAL'" in sql
+        assert term not in sql
+        assert term in compiled.params.values()
