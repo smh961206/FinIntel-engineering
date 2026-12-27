@@ -47,6 +47,7 @@ def verify(
     height: int,
     clip: Path | None = None,
     empty_documents: bool = False,
+    check_background: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -247,6 +248,76 @@ def verify(
         blank = page.get_by_role("region", name="AI 问答")
         expect(blank).to_be_empty()
         expect(video).to_be_visible()
+        if check_background:
+            def leave_player() -> None:
+                page.evaluate("""() => {
+                    history.pushState({}, "", "/contents");
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                }""")
+
+            def current_video():
+                # 首次加载可能用就绪的录像分片替换初始节点。
+                page.wait_for_function(
+                    """()=>document.querySelector('video[aria-label=录像播放器]')?.readyState >= 2"""
+                )
+                current = video.element_handle()
+                assert current
+                return current
+
+            button = page.get_by_role("button", name="允许后台播放")
+            expect(button).to_have_attribute("aria-pressed", "false")
+            activate(button)
+            expect(button).to_have_attribute("aria-pressed", "true")
+            node = current_video()
+            node.evaluate("v=>v.play()")
+            leave_player()
+            bar = page.get_by_role("region", name="后台播放器")
+            expect(bar).to_be_visible()
+            assert node.evaluate("v=>v.isConnected && !!v.closest('[inert]') && !v.paused")
+            page.wait_for_function("v=>v.currentTime>0.2", arg=node)
+            activate(bar.get_by_role("button", name="暂停后台播放"))
+            page.wait_for_function("v=>v.paused", arg=node)
+            mute = bar.get_by_role("button", name="后台静音", exact=True)
+            if not mute.count():
+                activate(bar.get_by_role("button", name="取消后台静音"))
+            activate(mute)
+            page.wait_for_function("v=>v.muted", arg=node)
+            activate(bar.get_by_role("button", name="继续后台播放"))
+            page.wait_for_function("v=>!v.paused", arg=node)
+            activate(bar.get_by_role("button", name="返回播放页面"))
+            expect(bar).to_have_count(0)
+            expect(video).to_be_visible()
+            assert node.evaluate("v=>v.isConnected && !v.closest('[inert]')")
+            leave_player()
+            activate(bar.get_by_role("button", name="结束后台播放"))
+            page.wait_for_function("v=>!v.isConnected && v.paused", arg=node)
+            expect(bar).to_have_count(0)
+            print(width, "允许后台播放、暂停、静音、继续、返回原节点和结束通过")
+
+            page.go_back()
+            expect(button).to_have_attribute("aria-pressed", "false")
+            node = current_video()
+            if not mobile and page.evaluate("document.pictureInPictureEnabled"):
+                activate(media.get_by_role("button", name="画中画", exact=True))
+                page.wait_for_function("v=>document.pictureInPictureElement===v", arg=node)
+                node.evaluate("v=>v.play()")
+                leave_player()
+                page.wait_for_function("v=>!!v.closest('[inert]') && !v.paused", arg=node)
+                expect(bar).to_have_count(0)
+                page.evaluate("document.exitPictureInPicture()")
+                page.wait_for_function(
+                    "v=>v.isConnected && !v.closest('[inert]') && !v.paused", arg=node
+                )
+                print(width, "画中画退出恢复原标签和播放通过")
+            else:
+                node.evaluate("v=>v.play()")
+            leave_player()
+            page.wait_for_function("v=>!v.isConnected && v.paused", arg=node)
+            expect(bar).to_have_count(0)
+            assert not errors, errors
+            context.close()
+            print(width, "默认切走暂停通过")
+            return
         expect(media.locator("[data-topic-node]")).to_have_count(0 if empty_documents else 1)
         subtitle = media.get_by_role("note", name="视频字幕")
         if empty_documents:
@@ -406,11 +477,15 @@ def verify(
           const top = ws.getBoundingClientRect().top;
           const media = document.querySelector('[aria-label="媒体回放"]');
           const header = ws.querySelector('.detail-header');
-          const offset = header.getBoundingClientRect().height +
-            (mobile ? media.getBoundingClientRect().height : 0);
+          const height = header.getBoundingClientRect().height;
+          const pin = innerHeight >= 620 && height <= ws.clientHeight / 4;
+          if (header.hasAttribute('data-pinned') !== pin) throw Error("标题吸顶条件不符");
+          const offset = (pin ? height : 0) + (mobile ? media.getBoundingClientRect().height : 0);
           ws.scrollTop += panel.getBoundingClientRect().top - top - offset + 36;
-          const delta = [header.getBoundingClientRect().top - top,
+          const box = header.getBoundingClientRect();
+          const delta = [pin ? box.top - top : Math.max(0, box.bottom - top),
             tabs.getBoundingClientRect().top - top - offset];
+          if (mobile) delta.push(media.getBoundingClientRect().bottom - top - offset);
           spacer.remove();
           ws.scrollTop = start;
           return delta;
@@ -420,7 +495,9 @@ def verify(
             workspace = page.locator("#app-workspace")
             workspace.evaluate("n=>n.scrollTop=n.scrollHeight")
             assert media.evaluate(
-                "n=>Math.abs(n.getBoundingClientRect().top-document.querySelector('.detail-header').getBoundingClientRect().bottom)<2"
+                """n=>Math.abs(n.getBoundingClientRect().top -
+                    (document.querySelector('.detail-header[data-pinned]')?.getBoundingClientRect().bottom ??
+                     document.querySelector('#app-workspace').getBoundingClientRect().top))<2"""
             )
             assert tabs.evaluate(
                 """n=>n.getBoundingClientRect().top>=document.querySelector('[aria-label="媒体回放"]').getBoundingClientRect().bottom"""
@@ -801,6 +878,7 @@ if __name__ == "__main__":
                 for stopped in (False, True):
                     verify(browser, root, stopped, w, h)
             for w, h in [(390, 844), (1440, 900)]:
+                verify(browser, root, True, w, h, clip, check_background=True)
                 verify(browser, root, True, w, h, clip)
             for w, h in [(320, 640), (390, 844), (768, 900), (1120, 800), (1440, 900)]:
                 verify(browser, root, True, w, h, clip, empty_documents=True)
