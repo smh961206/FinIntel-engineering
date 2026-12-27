@@ -1,15 +1,22 @@
 """用合成 90 kHz 时钟复现批间 1 ms 与尾部 33 ms 同时存在的登记差。"""
 
 import asyncio
+import hashlib
 from datetime import UTC, datetime
 from fractions import Fraction
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 
-from finintel.db.models import LiveSession, MediaArtifact, MediaSegment, RecordingRun
+from finintel.ai.deepseek_asr import DeepSeekASRProvider
+from finintel.db.models import LiveSession, MediaArtifact, MediaBlob, MediaSegment, RecordingRun
+from finintel.live_media import seal_audio
+from finintel.recording.audio import AudioSegment
 from finintel.recording.audio_boundary import verified_audio_gaps
+from finintel.recording.dispatch import PacketClock, dispatch_audio
+from finintel.recording.speech import divide
 from finintel.timeline.coverage import read_coverage
 from test_coverage import gap, line
 
@@ -198,3 +205,74 @@ def test_unknown_or_discontinuous_packets_never_clear_gaps(case: str) -> None:
     db.scalars.return_value = MagicMock(all=lambda: [run, _run()] if case == "reconnect" else [run])
     db.execute.return_value = rows
     assert not asyncio.run(verified_audio_gaps(db, run.session_id, holes, 102520))
+
+
+def test_new_batch_seals_only_edges_and_retry_never_rewrites_start(tmp_path: Path) -> None:
+    run = RecordingRun(id=uuid4(), session_id=uuid4(), run_no=1, state="RECORDING", process_info={})
+    runtime, providers = MagicMock(), MagicMock()
+    providers.registration.return_value.provider = MagicMock(spec=DeepSeekASRProvider)
+    db = runtime.database.session.return_value.__aenter__.return_value
+    db.begin = MagicMock()
+    db.add = MagicMock()
+    # 两片合成零值 PCM 共用同一个内容摘要，只有批首、批尾有独立的包证据。
+    raw = AudioSegment(run.id, 0, 0, 32000, bytes(44 + 64000))
+    cuts = [0, 16000, 32000]
+    first = divide(raw, cuts, 0)[0]
+    digest = hashlib.sha256(first.wav).hexdigest()
+    blob = MediaBlob(
+        id=uuid4(),
+        sha256=digest,
+        state="ready",
+        size_bytes=len(first.wav),
+        relative_path=f"audio/{digest[:2]}/{digest}.wav",
+    )
+    db.scalar = AsyncMock(side_effect=[run, blob, blob])
+    db.scalars = AsyncMock(return_value=[])
+    db.execute = AsyncMock(return_value=MagicMock(all=lambda: [], one_or_none=lambda: None))
+    db.get = AsyncMock(return_value=LiveSession(id=run.session_id, content_id=uuid4()))
+    db.flush = AsyncMock()
+    clock = PacketClock(Fraction(3, 2), Fraction(2), Fraction(7, 2))
+    with (
+        patch("finintel.recording.dispatch._manifest", return_value=[(0, 2000, 188, DIGEST)]),
+        patch("finintel.recording.dispatch._read", return_value=(b"fixture",)),
+        patch("finintel.recording.dispatch._packet_clock", return_value=clock),
+        patch("finintel.recording.dispatch.decode_spools", return_value=raw),
+        patch("finintel.recording.dispatch.pauses", return_value=[]),
+        patch("finintel.recording.dispatch.split_points", return_value=cuts),
+        patch("finintel.recording.dispatch.speech_edges", return_value=[]),
+        patch("finintel.recording.dispatch.enqueue_asr", new_callable=AsyncMock) as enqueue,
+        patch("finintel.live_media._persist"),
+        patch("finintel.live_media.recording_is_retired", return_value=False),
+        patch("finintel.live_media.lock_retained_run", return_value=run),
+    ):
+        asyncio.run(
+            dispatch_audio(runtime, providers, tmp_path, run.id, real_sessions=(run.session_id,))
+        )
+        parts = [
+            call.args[0] for call in db.add.call_args_list if isinstance(call.args[0], MediaSegment)
+        ]
+        left, right = parts
+        assert left.source_pts["audio_packet_start"] == "3/2"
+        assert "audio_packet_end" not in left.source_pts
+        assert right.source_pts["audio_packet_end"] == "7/2"
+        assert "audio_packet_start" not in right.source_pts
+        artifact = MediaArtifact(id=uuid4())
+        db.execute.return_value = MagicMock(one_or_none=lambda: (left, artifact, blob))
+        plan = left.source_pts["speech"]
+        with pytest.raises(ValueError, match="包起点冲突"):
+            asyncio.run(
+                seal_audio(
+                    runtime.database, tmp_path, first, packet_start=Fraction(2), speech_plan=plan
+                )
+            )
+        assert left.source_pts["audio_packet_start"] == "3/2"
+        # 旧任务仅重用原片，不把本轮得到的包起点补进历史版本。
+        left.source_pts = {k: v for k, v in left.source_pts.items() if k != "audio_packet_start"}
+        reused = asyncio.run(
+            seal_audio(
+                runtime.database, tmp_path, first, packet_start=clock.first, speech_plan=plan
+            )
+        )
+        assert reused == artifact.id
+        assert "audio_packet_start" not in left.source_pts
+        assert enqueue.await_count == 2
