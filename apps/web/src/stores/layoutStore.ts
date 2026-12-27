@@ -84,7 +84,11 @@ export function tabsToClose(tabs: readonly AppTab[], scope: CloseScope, path?: s
   );
 }
 
-function stringTabs(value: unknown): AppTab[] {
+function canPersistPath(path: unknown): path is string {
+  return typeof path === "string" && (path === "/" || canReopenTab(path));
+}
+
+function restorableTabs(value: unknown): AppTab[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -93,12 +97,7 @@ function stringTabs(value: unknown): AppTab[] {
       return [];
     }
     const candidate = item as { path?: unknown; title?: unknown; pinned?: unknown };
-    if (
-      typeof candidate.path !== "string" ||
-      typeof candidate.title !== "string" ||
-      !candidate.path.startsWith("/") ||
-      candidate.path.startsWith("//")
-    ) {
+    if (!canPersistPath(candidate.path) || typeof candidate.title !== "string") {
       return [];
     }
     return [
@@ -157,6 +156,8 @@ function normalizeViewStates(value: unknown): Record<string, TabViewState> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   const result: Record<string, TabViewState> = {};
   for (const [tab, raw] of Object.entries(value)) {
+    // 视图偏好按规范身份独立保存，已关闭标签的筛选和阅读位置仍可复用。
+    if (!canPersistPath(tab) || tab !== tabIdentity(tab)) continue;
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
     const candidate = raw as { scrollTop?: unknown; values?: unknown };
     const values: Record<string, string> = {};
@@ -174,6 +175,20 @@ function normalizeViewStates(value: unknown): Record<string, TabViewState> {
     result[tab] = { values, ...(scrollTop === undefined ? {} : { scrollTop }) };
   }
   return result;
+}
+
+function persistedWorkspace(
+  state: Partial<Pick<LayoutState, "tabs" | "tabHistory" | "viewStates" | "favoritePaths">>,
+) {
+  // 写入和恢复都先校验完整地址，再按身份去重，避免剥掉来源后扩大查询范围。
+  const tabs = normalizeTabs(restorableTabs(state.tabs));
+  const history = Array.isArray(state.tabHistory) ? state.tabHistory.filter(canPersistPath) : [];
+  return {
+    tabs,
+    tabHistory: normalizeTabHistory(history, tabs),
+    viewStates: normalizeViewStates(state.viewStates),
+    favoritePaths: favoritePaths(state.favoritePaths),
+  };
 }
 
 function openWorkspaceTab(state: LayoutState, tab: AppTab, background: boolean) {
@@ -374,12 +389,11 @@ export const useLayoutStore = create<LayoutState>()(
             | "viewStates"
           >
         >;
-        const tabs = normalizeTabs(stringTabs(persisted.tabs));
         return {
           ...currentState,
           closedPaths: [],
           closedPinnedPaths: [],
-          favoritePaths: favoritePaths(persisted.favoritePaths),
+          ...persistedWorkspace(persisted),
           showPlanned: persisted.showPlanned === true,
           expandedGroups: persisted.expandedGroups ?? {},
           ...(persisted.sidebarCollapsed === undefined
@@ -389,21 +403,15 @@ export const useLayoutStore = create<LayoutState>()(
           ...(persisted.taskStateFilter === undefined
             ? {}
             : { taskStateFilter: persisted.taskStateFilter }),
-          tabs,
-          tabHistory: normalizeTabHistory(persisted.tabHistory, tabs),
-          viewStates: normalizeViewStates(persisted.viewStates),
         };
       },
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         showPlanned: state.showPlanned,
-        favoritePaths: state.favoritePaths,
         expandedGroups: state.expandedGroups,
         theme: state.theme,
         taskStateFilter: state.taskStateFilter,
-        tabs: normalizeTabs(state.tabs),
-        tabHistory: normalizeTabHistory(state.tabHistory, normalizeTabs(state.tabs)),
-        viewStates: state.viewStates,
+        ...persistedWorkspace(state),
       }),
     },
   ),

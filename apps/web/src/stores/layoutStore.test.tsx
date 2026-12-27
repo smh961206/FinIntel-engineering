@@ -10,6 +10,10 @@ import {
   useLayoutStore,
 } from "./layoutStore";
 
+const taskPath = (index: number) =>
+  "/tasks/00000000-0000-0000-0000-" + String(index).padStart(12, "0");
+const sessionId = "ba4d2954-aa94-403e-8cd8-796992cff161";
+
 describe("layout preferences", () => {
   it("keeps one tab per primary page and one unique tab per detail content ID", () => {
     useLayoutStore.setState({
@@ -23,16 +27,16 @@ describe("layout preferences", () => {
     useLayoutStore.getState().openTab({ path: "/tasks", title: "任务中心" });
     useLayoutStore.getState().openTab({ path: "/tasks/", title: "任务中心" });
     useLayoutStore.getState().openTab({ path: "/tasks?state=WAITING_AUTH", title: "任务中心" });
-    useLayoutStore.getState().openTab({ path: "/tasks/task-1", title: "任务中心" });
-    useLayoutStore.getState().openTab({ path: "/tasks/task-1", title: "任务中心" });
-    useLayoutStore.getState().openTab({ path: "/tasks/task-2", title: "任务中心" });
+    useLayoutStore.getState().openTab({ path: taskPath(1), title: "任务中心" });
+    useLayoutStore.getState().openTab({ path: taskPath(1), title: "任务中心" });
+    useLayoutStore.getState().openTab({ path: taskPath(2), title: "任务中心" });
     useLayoutStore.getState().setSidebarCollapsed(true);
 
     expect(useLayoutStore.getState().tabs).toEqual([
       { path: "/", title: "总览" },
       { path: "/tasks?state=WAITING_AUTH", title: "任务中心" },
-      { path: "/tasks/task-1", title: "任务中心" },
-      { path: "/tasks/task-2", title: "任务中心" },
+      { path: taskPath(1), title: "任务中心" },
+      { path: taskPath(2), title: "任务中心" },
     ]);
     const persisted = JSON.parse(window.localStorage.getItem("finintel-layout-v1") ?? "{}") as {
       state?: { sidebarCollapsed?: boolean; tabs?: unknown[]; tabHistory?: unknown[] };
@@ -43,7 +47,7 @@ describe("layout preferences", () => {
       path: "/tasks?state=WAITING_AUTH",
       title: "任务中心",
     });
-    expect(persisted.state?.tabHistory).toEqual(["/tasks/task-2", "/tasks/task-1", "/tasks"]);
+    expect(persisted.state?.tabHistory).toEqual([taskPath(2), taskPath(1), "/tasks"]);
     expect(openedTabPath("/tasks")).toBe("/tasks?state=WAITING_AUTH");
     expect(persisted.state).toMatchObject({ taskStateFilter: "" });
   });
@@ -189,6 +193,93 @@ describe("layout preferences", () => {
     expect(useLayoutStore.getState().tabHistory).toEqual(["/tasks", "/contents"]);
   });
 
+  it("直接访问含未登记参数的地址时只在内存保留，刷新不扩大任务范围", async () => {
+    const { openTab, toggleTabPin, setTabScroll } = useLayoutStore.getState();
+    const unsafe = [
+      "/tasks?live_session_id=" + sessionId + "&sequence=0&token=fixture",
+      "/settings/providers?key=fixture",
+      "/live?monitor=all&returnUrl=fixture",
+    ];
+    openTab({ path: "/notifications?filter=unread", title: "通知" });
+    for (const path of unsafe) {
+      openTab({ path, title: "临时标签" });
+      toggleTabPin(path);
+      setTabScroll(path, 123);
+    }
+    expect(useLayoutStore.getState().tabs.map((tab) => tab.path)).toContain(unsafe[0]);
+    const saved = localStorage.getItem("finintel-layout-v1");
+    expect(saved).not.toContain("fixture");
+    expect(saved).not.toContain("临时标签");
+    await useLayoutStore.persist.rehydrate();
+    expect(useLayoutStore.getState()).toMatchObject({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/notifications?filter=unread", title: "通知" },
+      ],
+      tabHistory: ["/notifications"],
+    });
+    expect(useLayoutStore.getState().viewStates).toEqual({});
+  });
+
+  it("总览来源、费用定位和固定首页刷新后保持原有范围", async () => {
+    const overview = "/tasks?from=overview&state=active&kind=live.summary&search=1";
+    const billing = "/settings/billing?task=" + sessionId;
+    const { openTab } = useLayoutStore.getState();
+    openTab({ path: overview, title: "总览任务" });
+    openTab({ path: billing, title: "费用" });
+    openTab({ path: "/", title: "总览" });
+    await useLayoutStore.persist.rehydrate();
+    expect(useLayoutStore.getState().tabs.map((tab) => tab.path)).toEqual(["/", overview, billing]);
+    expect(useLayoutStore.getState().tabHistory).toEqual(["/", "/settings", "/tasks"]);
+  });
+
+  it("旧记录按完整路径恢复，拒绝未登记的来源、历史和视图键，保留合法的独立偏好", async () => {
+    const unsafe = taskPath(3) + "?from=live&live_session_id=" + sessionId + "&token=fixture";
+    const scoped = "/tasks?live_session_id=" + sessionId + "&sequence=0";
+    const detail = taskPath(1) + "?from=live&live_session_id=" + sessionId;
+    const preferred = {
+      "/": { values: {}, scrollTop: 9 },
+      "/tasks": { values: { "tasks.search": '"原筛选"' } },
+      "/prompts": { values: { "prompt-editor-view": '"editor"' } },
+    };
+    localStorage.setItem(
+      "finintel-layout-v1",
+      JSON.stringify({
+        version: 0,
+        state: {
+          tabs: [
+            { path: unsafe, title: "异常详情", pinned: true },
+            { path: "/settings/providers?key=fixture", title: "设置" },
+            { path: "/unknown", title: "未知" },
+            { path: scoped, title: "单场任务", pinned: true },
+            { path: detail, title: "来源任务" },
+          ],
+          tabHistory: ["/tasks?token=fixture", unsafe, "/settings", detail, "/", "/tasks"],
+          viewStates: {
+            ...preferred,
+            [unsafe]: { values: { query: "fixture" } },
+            "/live?monitor=all": { values: {} },
+            "/unknown": { values: {} },
+          },
+        },
+      }),
+    );
+    await useLayoutStore.persist.rehydrate();
+    expect(useLayoutStore.getState().tabs).toEqual([
+      { path: "/", title: "总览" },
+      { path: scoped, title: "单场任务", pinned: true },
+      { path: detail, title: "来源任务" },
+    ]);
+    expect(useLayoutStore.getState().tabHistory).toEqual([taskPath(1), "/", "/tasks"]);
+    expect(useLayoutStore.getState().viewStates).toEqual(preferred);
+    useLayoutStore.getState().setTheme("dark");
+    expect(localStorage.getItem("finintel-layout-v1")).not.toContain("fixture");
+    await useLayoutStore.persist.rehydrate();
+    expect(openedTabPath("/tasks")).toBe(scoped);
+    expect(openedTabPath(taskPath(1))).toBe(detail);
+    expect(useLayoutStore.getState().viewStates).toEqual(preferred);
+  });
+
   it("inserts each new tab directly after the tab it was opened from", () => {
     useLayoutStore.setState({
       tabs: [
@@ -248,20 +339,20 @@ describe("layout preferences", () => {
         { path: "/", title: "总览" },
         { path: "/live", title: "直播中心" },
         ...Array.from({ length: 14 }, (_, index) => ({
-          path: `/tasks/${index + 1}`,
+          path: taskPath(index + 1),
           title: `任务 ${index + 1}`,
         })),
       ],
     });
 
-    useLayoutStore.getState().openTab({ path: "/tasks/15", title: "任务 15" });
+    useLayoutStore.getState().openTab({ path: taskPath(15), title: "任务 15" });
     useLayoutStore.getState().openTab({ path: "/live", title: "直播中心" });
 
     const tabs = useLayoutStore.getState().tabs;
     expect(tabs).toHaveLength(17);
     expect(tabs[0]).toEqual({ path: "/", title: "总览" });
     expect(tabs[1]).toEqual({ path: "/live", title: "直播中心" });
-    expect(tabs.at(-1)).toEqual({ path: "/tasks/15", title: "任务 15" });
+    expect(tabs.at(-1)).toEqual({ path: taskPath(15), title: "任务 15" });
     await useLayoutStore.persist.rehydrate();
     expect(useLayoutStore.getState().tabs).toEqual(tabs);
   });
