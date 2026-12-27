@@ -78,3 +78,73 @@ def test_failed_route_never_exposes_arguments(phase: str) -> None:
     assert guard.errors["request_errors"] == 1
     assert guard.errors[f"failed_live_list_{phase}_aborted"] == 1
     assert "private" not in str(guard.errors)
+
+
+def test_today_requires_matching_session_and_delivered_version() -> None:
+    guard = Guard()
+    guard.day = date(2026, 12, 27)
+    session = "12345678-1111-4222-8333-012345678901"
+    row = {
+        "id": session,
+        "content_id": "12345678-1111-4222-8333-012345678902",
+        "creator_name": "申明辉",
+        "session_state": "CLOSED",
+        "platform": "bilibili",
+        "detected_at": "2026-12-26T16:00:00Z",
+        "ended_at": "2026-12-27T00:05:00Z",
+    }
+    path = API + "live-sessions"
+    query = urlencode({"from": "2026-12-26T16:00:00Z", "to": "2026-12-27T16:00:00Z"})
+    guard.observe(path, query, {"items": [row | {"detected_at": "2026-12-26T15:59:59Z"}]})
+    assert guard.scoped
+    assert not bool(guard.in_range)
+    assert not bool(guard.target)
+    for patch in (
+        {"platform": "douyin"},
+        {"creator_name": "其他"},
+        {"session_state": "FINALIZING"},
+        {"ended_at": "2026-12-27T16:00:00Z"},
+    ):
+        guard.observe(path, query, {"items": [row | patch]})
+        assert not bool(guard.target)
+    guard.observe(path, query, {"items": [row]})
+    assert guard.target == session
+    assert guard.in_range
+    detail = row | {"analysis_progress": {"summary_state": "READY", "task_id": "published"}}
+    guard.observe(path + "/" + session, "", detail)
+    assert guard.target_verified
+    assert not bool(guard.report_stage)
+    summary = {
+        "task_id": "published",
+        "content_id": row["content_id"],
+        "session_id": session,
+        "version": "v1",
+        "sections": [{"text": "合成摘要"}],
+    }
+    for change in (
+        {"task_id": "prior"},
+        {"content_id": "different"},
+        {"version": ""},
+        {"sections": None},
+        {"session_id": "different"},
+    ):
+        guard.observe(guard.summary_path, "", summary | change)
+        assert not bool(guard.summary_readable)
+    guard.observe(guard.summary_path, "", summary)
+    assert guard.summary_readable
+    guard.observe(
+        path + "/" + session, "", detail | {"stage_health": [{"kind": "live.partial_report"}]}
+    )
+    assert guard.report_stage
+
+
+def test_scope_and_filtered_items() -> None:
+    guard = Guard()
+    guard.target = "synthetic"
+    path = API + "tasks"
+    guard.observe(path, "live_session_id=synthetic&focus=partial", {"items": []})
+    assert guard.legacy_queries == 1
+    guard.observe(path, "states=SUCCESS", {"items": [{"state": "FAILED"}]})
+    assert not bool(guard.completed_rows_valid)
+    guard.observe(path, "states=SUCCESS", {"items": [{"state": "SUCCESS"}]})
+    assert guard.completed_rows_valid
