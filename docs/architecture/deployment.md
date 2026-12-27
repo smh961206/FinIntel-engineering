@@ -23,7 +23,7 @@ PG 用 named volume `/var/lib/postgresql/data`（PG17）；媒体、模型、exp
 1. 生成并安全保存密钥；`docker compose config --quiet`（勿公开展开后的 secret paths）；检查镜像、卷权限与宿主资源。
 2. 构建锁定版本镜像；空 PG 环境执行迁移、回滚/恢复演练；全量离线集成测试。
 3. 全新隔离实例首次启动可执行 `docker compose up -d --build`（真实 adapter/付费仍关闭），检查 `docker compose ps`、health 及业务快照；已有实例按下文 ADR-104 保护门禁仅更新必要服务。仅经明确授权开启实际服务。
-4. 升级：先按 ADR-104 只读检查实际目标，发现受保护对象则等待自然结束或取得该次明确授权。门禁通过后确认一致备份、按评审范围运行 migrate/recover、仅更新必要服务；失败回到兼容版本或隔离恢复，禁止自动破坏性 downgrade。停止现有服务同样遵守门禁；禁止以整栈重建或 `down -v` 绕过保护。
+4. 升级：先按 ADR-104 只读检查实际目标，仅录制器及会影响录制的变更等待所有直播自然结束，其他服务可立即独立更新。门禁通过后确认一致备份、按评审范围运行 migrate/recover、仅更新必要服务；失败回到兼容版本或隔离恢复，禁止自动破坏性 downgrade。停止现有服务同样遵守门禁；禁止以整栈重建或 `down -v` 绕过保护。
 
 POC-00 确认 Docker Desktop、daemon、Compose 和 Buildx 可用，并完成 `docker compose config --quiet` 与最小 `hello-world` 容器 smoke。M0-01 已实际构建并在 linux/arm64 冒烟 backend、Playwright collector 和只读 web 镜像，基础镜像使用 manifest digest；AMD64 仍未实际运行。M0-02 增加独立 `finintel-maintenance` 镜像，固定 Ubuntu 24.04 digest 和
 PostgreSQL client 17.12 包版本，以 UID 10001 运行，仅提供 `psql/pg_dump/pg_restore`；
@@ -37,7 +37,7 @@ M0-03 验证了当时的 Fake 启动链。当前 [API 健康检查](../../backen
 
 ## 开发测试部署保护门禁
 
-[ADR-104](../adr/ADR-104.md) 约束通过 Codex 对话执行的开发测试部署。提交、推送和构建镜像不改运行实例，可以直接进行；会停止、重启、重建或替换 `collector`，或可能通过修改挂载、网络、数据库锁和共享资源影响在途录制的部署，执行前必须对实际目标只读检查并按本节处理。
+[ADR-104](../adr/ADR-104.md) 自 2026-12-27 起对抖音和 B 站所有账号统一生效，包括申明辉。下列任一对象存在时，禁止切换录制器或间接打断录制。无关服务可立即独立部署。
 
 | 对象 | 判定为仍受保护的条件 |
 | --- | --- |
@@ -46,6 +46,16 @@ M0-03 验证了当时的 Fake 启动链。当前 [API 健康检查](../../backen
 | 录制运行 | `recording_runs.ended_at IS NULL`，包括启动、录制、等待续录和停止封存 |
 | 录制租约 | `recording_leases.expires_at > clock_timestamp()` |
 
-平台只涉及抖音和 B 站。除唯一豁免外，任一对象存在即阻止本次 Collector 更新。唯一豁免必须同时满足 `creators.name = '申明辉'`，且抖音账号 `platform_accounts.platform='douyin'`、`web_rid='15600057606'`，或 B 站账号 `platform='bilibili'`、`room_id='8877477'`。仅有相同名称或相同房间号不构成豁免；平台昵称、直播标题、历史会话房间号不得用于豁免。
+### 逐服务检查
 
-发现受保护对象时，在发出停止或部署命令前退出并报告阻碍项，不得停录、封存、清理或强制重启。只能等待其自然结束并重新检查通过，或取得用户对该次操作范围的明确新授权。通过后只更新必要服务，避免整栈重建顺带替换 Collector。该门禁是指令约束，不会拦截绕过 Codex 的 Docker 命令，也未消除检查后新直播开始的竞态；程序强制与运行期排空机制需另行评审。
+使用当前主线的[只读检查](../../scripts/check_live_recovery.py)。在本机 `finintel-demo` 执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`，按下表选择参数。每次只检查一个目标。
+
+| 操作范围 | 参数 | 有直播时 |
+| --- | --- | --- |
+| 录制器代码、镜像、环境、挂载、网络或重启 | 不加参数或 `--service collector` | 退出 2，待全部自然结束并复查四类对象清零 |
+| 确认不打断录制的独立更新，如 Web、API、Worker、两个批处理 Worker、Scheduler | `--service api` 等实际服务名 | 仍列出受保护对象，退出 0 仅适用于该服务独立切换 |
+| 可能打断录制或影响未明确，如共享挂载变更、断开在用授权出口或数据库连接 | 服务名后加 `--affects-collector` | 按录制器检查，退出 2 |
+
+1. 取得[发布锁](../development/R1.md#并行开发与本轮交付核对)后核对运行版本、依赖、共享挂载、在途任务和回退包。脚本读取实际状态，不能推断拟执行命令的副作用。查询失败退出 3，禁止据此放行。不得沿用旧工作树、历史发布包或其他服务的放行结论。
+2. 混合发布先切换可以独立运行的服务。切换前再次复查，Compose 更新指定单一服务并使用 `--no-deps`，避免重建依赖。切换后核对目标健康及 Collector 容器 ID、启动时间、重启次数和挂载。旧录制器必须能与新版本共存。涉及录制器的部分单独记录待发布版本，严禁用停录、清理或整栈重启换取空闲。
+3. 回退同样逐项检查。直接手工执行 Docker 不受脚本拦截，检查到切换之间也仍有新开播的可能。

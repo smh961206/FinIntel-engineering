@@ -2,6 +2,13 @@
 
 2026-12-27，按[任务表](../backlog.yaml)的 24 个 ID 复核。结论为 `in_progress`。保留 [12 月 19 日快照](completion-audit.md)，后续以[产品场景](../../product/PRD.md)、[监控节奏](../../adr/ADR-123.md)、[跨轨边界](../../adr/ADR-306.md)和[恢复要求](../../adr/ADR-311.md)为准。五路、72 小时、业务卷容量及真实中断接管仍需各自证据。
 
+## 12 月 27 日部署规则修订
+
+按 [ADR-104](../../adr/ADR-104.md) 和[逐服务检查](../../architecture/deployment.md#逐服务检查)，所有账号均保护录制器。下文早先的账号豁免和全局等待只反映当时的操作。独立更新其他服务不再等待下播。保留原有四类对象只读查询，去除房间和绑定匹配，无新增依赖。
+
+- 旧规则下，申明辉两平台各四类对象单独出现均误放行。修订后运行 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -m pytest -q scripts/test_live_recovery_check.py scripts/test_check_closed_flv.py scripts/test_live_samples.py`，84 项通过，退出 0。模拟有直播时独立服务通过，录制器及间接打断路径返回 2，关联信息缺失返回 3。空闲时可通过。
+- 北京时间 13:37:42 至 13:37:43，使用 `scripts/check_live_recovery.py` 逐次只读检查本机 `finintel-demo`。分别指定 `--service collector`、`api`、`web`、`worker` 和 `--service api --affects-collector`，均无保护对象并退出 0。13:37:50 另查李大霄抖音会话已在 13:35:52 关闭，录制已停止。没有切换服务或验证真实在播期间的发布。以上检查不替代下次部署前的复查。
+
 ## 本机只读观察
 
 - 北京时间 10:28:27，以只读事务、500ms 锁等待和 3 秒语句时限，按账号关联场次并统计非空场次 ID。B 站 26 场，抖音 53 场，均有结束时间。从 12 月 26 日 23:17 的[恢复复验](live-recovery-311.md)至快照时两平台新增场次均为 0。启用直播监控且有游标的 B 站 1 个、抖音 2 个，均为 OFFLINE。历史场数不能证明连续录制成功。未读取凭据、媒体或发起平台探测。

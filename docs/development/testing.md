@@ -38,6 +38,12 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 
 新增同类入口时扩展共用定义和参数化用例。测试至少覆盖一条原始复现路径、一条同因路径和应保留的例外。历史记录保留验收时的行为与时间，后续差异注明现行说明的链接。
 
+## 录制器与独立服务的发布检查
+
+按[逐服务检查](../architecture/deployment.md#逐服务检查)核对实际目标。录制器、可能打断录制的操作和 `--verify` 仍要求四类对象清零。其他服务可在直播中独立更新。不要将独立服务的放行结果用于录制器、媒体扫描或共享资源压力测试。
+
+离线运行 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -m pytest -q scripts/test_live_recovery_check.py scripts/test_check_closed_flv.py scripts/test_live_samples.py`。覆盖两平台原指定账号单独在播、混合账号、独立服务、间接影响、无效快照、空闲放行及分组复查。不触发真实部署。
+
 ## 直播监控限频
 
 离线执行 `cd backend && .venv/bin/python -m pytest -q tests/test_auto_capture.py tests/test_media_cooldown.py tests/test_hls_input.py`。模拟时钟验证无期限退避、过期轮次合并和双平台的请求顺序。媒体测试覆盖首连、预取、换线、HLS 完整分片和限频写回，使用内存适配器，不接触真实平台。

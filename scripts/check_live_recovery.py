@@ -1,4 +1,4 @@
-"""FinIntel 本机验收。默认只读核对录制，--verify 另跑临时库和合成页面，绝不部署。"""
+"""FinIntel 只读检查。默认按录制器检查，--service 指定单项部署范围。绝不执行部署。"""
 
 import argparse
 import json
@@ -7,37 +7,44 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
 from pathlib import Path
 from typing import IO
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "finintel-demo"
 KINDS = {"直播会话", "直播监控", "录制运行", "录制租约"}
-ROOMS = {"douyin": "15600057606", "bilibili": "8877477"}
+PLATFORMS = {"douyin", "bilibili"}
+OTHER_SERVICES = {
+    "web",
+    "api",
+    "worker",
+    "batch-worker-1",
+    "batch-worker-2",
+    "scheduler",
+    "db",
+    "auth-egress",
+}
 
-# 四类对象在同一条查询中读取。会话、运行或租约的历史房间也必须符合当前绑定。
+# 四类对象一律保护录制器。名称和平台仅用于报告，关联信息缺失时也不能漏掉在途对象。
 OBJECTS = """
 WITH active AS (
-    SELECT account_id, '直播会话' AS kind, room_id AS room, NULL AS revision
+    SELECT account_id, '直播会话' AS kind
       FROM finintel.live_sessions WHERE state IN ('ACTIVE','SUSPECT_END','FINALIZING')
     UNION ALL
-    SELECT account_id, '直播监控', NULL, CAST(cursor_data->>'revision' AS text)
+    SELECT account_id, '直播监控'
       FROM finintel.monitor_cursors
      WHERE kind='live' AND (state IN ('LIVE','UNKNOWN') OR cursor_data->>'last_known'='LIVE')
     UNION ALL
-    SELECT s.account_id, '录制运行', s.room_id, NULL
-      FROM finintel.recording_runs r JOIN finintel.live_sessions s ON r.session_id=s.id
+    SELECT s.account_id, '录制运行'
+      FROM finintel.recording_runs r LEFT JOIN finintel.live_sessions s ON r.session_id=s.id
      WHERE r.ended_at IS NULL
     UNION ALL
-    SELECT l.account_id, '录制租约', s.room_id, NULL
-      FROM finintel.recording_leases l JOIN finintel.live_sessions s ON l.session_id=s.id
-     WHERE l.expires_at > clock_timestamp()
+    SELECT account_id, '录制租约'
+      FROM finintel.recording_leases WHERE expires_at > clock_timestamp()
 )
-SELECT c.name, a.platform, x.kind, x.room, x.revision,
-       a.room_binding_revision, a.room_binding_state, a.room_id, a.web_rid
-  FROM active x JOIN finintel.platform_accounts a ON a.id=x.account_id
-  JOIN finintel.creators c ON c.id=a.creator_id
+SELECT c.name, a.platform, x.kind
+  FROM active x LEFT JOIN finintel.platform_accounts a ON a.id=x.account_id
+  LEFT JOIN finintel.creators c ON c.id=a.creator_id
 """
 CHECK = f"""
 BEGIN READ ONLY;
@@ -48,18 +55,6 @@ SELECT json_build_object('time', clock_timestamp(), 'objects',
     COALESCE(json_agg(item), '[]'::json)) FROM ({OBJECTS}) item;
 COMMIT;
 """
-
-
-def exempt(row: Mapping[str, object]) -> bool:
-    platform = row["platform"]
-    if row["name"] != "申明辉" or row["room_binding_state"] != "VERIFIED":
-        return False
-    room = row["web_rid"] if platform == "douyin" else row["room_id"]
-    if room != ROOMS[str(platform)]:
-        return False
-    if row["kind"] == "直播监控":
-        return row["revision"] == str(row["room_binding_revision"])
-    return row["room"] == room
 
 
 def docker(*args: str, query: str | None = None) -> str:
@@ -118,30 +113,27 @@ def inspect_recording(report: IO[str] | None = None) -> bool:
     if not isinstance(rows, list) or not snapshot["time"]:
         raise ValueError("缺少快照")
     print(f"{PROJECT} 录制保护检查 {snapshot['time']}", flush=True)
-    protected = 0
     for row in rows:
-        if row["kind"] not in KINDS or row["platform"] not in ROOMS:
-            raise ValueError("对象类型或平台未知")
-        skip = exempt(row)
-        protected += int(not skip)
+        if (
+            row["kind"] not in KINDS
+            or row["platform"] not in PLATFORMS
+            or not row["name"]
+        ):
+            raise ValueError("保护对象信息不完整")
         name = json.dumps(row["name"], ensure_ascii=False)
-        print(
-            "豁免" if skip else "保护", name, row["platform"], row["kind"], flush=True
-        )
+        print("保护", name, row["platform"], row["kind"], flush=True)
     if not rows:
-        print("无受保护对象，未使用豁免。", flush=True)
+        print("无受保护对象。", flush=True)
     if report is not None:
         print(
             "录制保护检查",
             snapshot["time"],
             "受保护",
-            protected,
-            "豁免",
-            len(rows) - protected,
+            len(rows),
             file=report,
             flush=True,
         )
-    return not protected
+    return not rows
 
 
 def evidence(line: str) -> str | None:
@@ -183,11 +175,28 @@ def run_suite(command: list[str], report: IO[str]) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument(
+        "--service",
+        choices=["collector", *sorted(OTHER_SERVICES)],
+        action="append",
+        help="仅检查一个服务。非 collector 仅限已确认可独立切换且不会打断录制的操作。",
+    )
     parser.add_argument(
+        "--affects-collector",
+        action="store_true",
+        help="目标可能间接打断录制或影响不明，按 collector 严格检查。",
+    )
+    scope.add_argument(
         "--verify", action="store_true", help="通过检查后运行本机隔离验收"
     )
     args = parser.parse_args()
+    if args.service and len(args.service) != 1:
+        parser.error("每次只能检查一个服务，混合发布请逐个检查")
+    service = args.service[0] if args.service else "collector"
+    if args.affects_collector:
+        service = "collector"
     steps = (
         [
             ["bash", "scripts/test_m1_pipeline.sh", "--live-recovery"],
@@ -229,7 +238,7 @@ def main() -> int:
         else []
     )
     if not steps:
-        return verify([], sys.stdout)
+        return verify([], sys.stdout, service=service)
     with tempfile.NamedTemporaryFile(
         mode="w",
         encoding="utf-8",
@@ -243,12 +252,21 @@ def main() -> int:
         return code
 
 
-def verify(steps: list[list[str]], report: IO[str]) -> int:
+def verify(
+    steps: list[list[str]], report: IO[str], *, service: str = "collector"
+) -> int:
     failed = False
     for command in [*steps, None]:
         try:
-            if not inspect_recording(report if steps else None):
-                print("存在受保护对象，停止后续检查。", file=sys.stderr)
+            idle = inspect_recording(report if steps else None)
+            if not steps and service in OTHER_SERVICES:
+                print(f"仅允许独立更新 {service}，不得打断 collector。未执行部署。")
+                return 0
+            if not idle:
+                print(
+                    "存在受保护对象，禁止打断 collector，停止后续检查。",
+                    file=sys.stderr,
+                )
                 return 2
         except (
             OSError,

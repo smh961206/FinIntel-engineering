@@ -1152,6 +1152,7 @@ tasks:
       - docs/adr/ADR-030.md
       - docs/adr/ADR-058.md
       - docs/adr/ADR-102.md
+      - docs/adr/ADR-104.md
       - docs/adr/ADR-123.md
       - docs/adr/ADR-149.md
       - docs/adr/ADR-150.md
@@ -1161,6 +1162,8 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - scripts/check_live_recovery.py
+      - scripts/test_live_recovery_check.py
       - docs/development/M1-02/douyin-live-20261227-1108.md
       - docs/development/M1-02/acceptance-20261227.md
       - scripts/check_live_samples.py

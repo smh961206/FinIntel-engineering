@@ -33,10 +33,10 @@ def test_protected_objects() -> None:
             CREATE TABLE finintel.monitor_cursors(account_id,kind,state,cursor_data);
             CREATE TABLE finintel.recording_runs(session_id,ended_at);
             CREATE TABLE finintel.recording_leases(session_id,account_id,expires_at);
-            INSERT INTO finintel.creators VALUES (1,'申明辉'), (2,'其他');
+            INSERT INTO finintel.creators VALUES (1,'申明辉');
             INSERT INTO finintel.platform_accounts VALUES
               (1,1,'douyin',3,'VERIFIED',NULL,'15600057606'),
-              (2,2,'bilibili',1,'VERIFIED','8877477',NULL);
+              (2,1,'bilibili',1,'VERIFIED','8877477',NULL);
             INSERT INTO finintel.live_sessions VALUES
               (1,1,'15600057606','ACTIVE'), (2,2,'8877477','SUSPECT_END'),
               (3,1,'999','FINALIZING'), (4,2,'8877477','CLOSED');
@@ -48,40 +48,140 @@ def test_protected_objects() -> None:
             INSERT INTO finintel.recording_leases VALUES (4,2,100), (4,2,101);
         """)
         rows = [dict(row) for row in db.execute(gate.OBJECTS)]
-        assert len(rows) == 8
-        assert sorted(row["kind"] for row in rows if gate.exempt(row)) == [
+        assert sorted(row["kind"] for row in rows if row["platform"] == "douyin") == [
+            "直播会话",
             "直播会话",
             "直播监控",
+            "直播监控",
         ]
-        assert sorted(row["kind"] for row in rows if not gate.exempt(row)) == sorted(
-            ["直播会话", "直播会话", "直播监控", "直播监控", "录制运行", "录制租约"]
-        )
+        assert sorted(
+            row["kind"] for row in rows if row["platform"] == "bilibili"
+        ) == sorted(["直播会话", "直播监控", "录制运行", "录制租约"])
+        assert all(set(row) == {"name", "platform", "kind"} for row in rows)
+        # 即使账号关联丢失，仍需返回保护对象并让门禁停止。
+        db.execute("DELETE FROM finintel.platform_accounts")
+        unresolved = [dict(row) for row in db.execute(gate.OBJECTS)]
+        assert len(unresolved) == len(rows)
+        with (
+            patch.object(gate, "target", return_value="fixture"),
+            patch.object(
+                gate,
+                "docker",
+                return_value=json.dumps({"time": "now", "objects": unresolved}),
+            ),
+            patch.object(gate, "run_suite") as run,
+        ):
+            assert gate.verify([["fixture"]], StringIO()) == 3
+            run.assert_not_called()
     finally:
         db.close()
 
 
-@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
-def test_exact_binding_required(platform: str) -> None:
-    field = "room_id" if platform == "bilibili" else "web_rid"
-    room = gate.ROOMS[platform]
+@pytest.mark.parametrize("kind", ["直播会话", "直播监控", "录制运行", "录制租约"])
+@pytest.mark.parametrize(
+    ("platform", "field", "room"),
+    [("douyin", "web_rid", "15600057606"), ("bilibili", "room_id", "8877477")],
+)
+def test_former_exception_alone_blocks_collector_and_verification(
+    platform: str, field: str, room: str, kind: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 即使旧快照的实名、账号、房间和绑定版本全部命中，也必须单独阻断。
     row = {
         "name": "申明辉",
         "platform": platform,
-        "kind": "录制运行",
+        "kind": kind,
         field: room,
         "room_binding_state": "VERIFIED",
         "room": room,
+        "room_binding_revision": 3,
+        "revision": "3",
     }
-    assert gate.exempt(row)
-    for change in (
-        {"name": "申明辉 "},
-        {field: None},
-        {field: "111"},
-        {"room": None},
-        {"room": "123"},
-        {"room_binding_state": "UNKNOWN"},
+    with (
+        patch.object(gate, "target", return_value="fixture"),
+        patch.object(
+            gate, "docker", return_value=json.dumps({"time": "now", "objects": [row]})
+        ),
+        patch.object(gate, "run_suite", return_value=0) as run,
     ):
-        assert not gate.exempt({**row, **change})
+        assert gate.verify([], StringIO()) == 2
+        assert gate.verify([["fixture"]], StringIO()) == 2
+        run.assert_not_called()
+    out = capsys.readouterr().out
+    assert f'保护 "申明辉" {platform} {kind}' in out
+    assert room not in out
+
+
+@pytest.mark.parametrize(
+    "service",
+    [
+        "web",
+        "api",
+        "worker",
+        "batch-worker-1",
+        "batch-worker-2",
+        "scheduler",
+        "db",
+        "auth-egress",
+    ],
+)
+def test_independent_deploy_does_not_wait_for_live(
+    service: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with (
+        patch("sys.argv", ["check_live_recovery.py", "--service", service]),
+        patch.object(gate, "inspect_recording", return_value=False) as inspect,
+        patch.object(gate, "run_suite") as run,
+    ):
+        assert gate.main() == 0
+        inspect.assert_called_once()
+        run.assert_not_called()
+    assert f"仅允许独立更新 {service}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        ["--service", "collector"],
+        ["--service", "api", "--affects-collector"],
+        ["--service", "auth-egress", "--affects-collector"],
+    ],
+)
+@pytest.mark.parametrize(("idle", "expected"), [(False, 2), (True, 0)])
+def test_direct_and_indirect_collector_changes_require_idle(
+    target: list[str], idle: bool, expected: int
+) -> None:
+    with (
+        patch("sys.argv", ["check_live_recovery.py", *target]),
+        patch.object(gate, "inspect_recording", return_value=idle),
+    ):
+        assert gate.main() == expected
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        ["--service", "collectro"],
+        ["--service", "collector", "--service", "web"],
+        ["--verify", "--service", "web"],
+    ],
+)
+def test_reject_ambiguous_deployment_scope(target: list[str]) -> None:
+    with (
+        patch("sys.argv", ["check_live_recovery.py", *target]),
+        patch.object(gate, "inspect_recording") as inspect,
+        pytest.raises(SystemExit) as error,
+    ):
+        gate.main()
+    assert error.value.code == 2
+    inspect.assert_not_called()
+
+
+def test_unknown_snapshot_never_means_idle() -> None:
+    with (
+        patch("sys.argv", ["check_live_recovery.py", "--service", "web"]),
+        patch.object(gate, "inspect_recording", side_effect=ValueError()),
+    ):
+        assert gate.main() == 3
 
 
 @pytest.mark.parametrize(
@@ -162,7 +262,7 @@ def test_saved_summary_includes_gate_counts_without_creator_or_room(
         run.assert_not_called()
     (report,) = tmp_path.glob("finintel-live-check-*.log")
     assert report.read_text().splitlines() == [
-        "录制保护检查 now 受保护 1 豁免 1",
+        "录制保护检查 now 受保护 2",
         "验收退出码 2",
     ]
 
