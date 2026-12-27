@@ -5,7 +5,15 @@ import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FileText, ListTree, Film, AudioLines, ArrowRight, LocateFixed, X } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
@@ -13,13 +21,7 @@ import { LiveSummary } from "./LiveSummary";
 import { ReadingPlaceholder } from "./ReadingPlaceholder";
 import { liveTitle } from "./sessionTitle";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
-import {
-  playingSentence,
-  groupTranscript,
-  keywordPattern,
-  transcriptSentences,
-  type ReadingSentence,
-} from "./transcriptGroups";
+import { playingSentence, keywordPattern, type ReadingSentence } from "./transcriptGroups";
 import { TranscriptSearchProgress, type TranscriptPagination } from "./TranscriptSearch";
 import { useReading } from "./useReading";
 import { SelectionActions } from "./ReadingTools";
@@ -44,6 +46,10 @@ import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
 import { useLayoutStore } from "../../stores/layoutStore";
+import { SegmentedControl } from "../../components/ui/segmented-control";
+import { editionSentence, editions, type Edition, type ReadingChoice } from "./readingEdition";
+import { useTranscriptEdition } from "./useTranscriptEdition";
+import { TranscriptChanges } from "./TranscriptChanges";
 import { TranscriptPanel } from "./TranscriptPanel";
 import { transcriptAnchor, transcriptAnchorKey, useTranscriptResume } from "./useTranscriptResume";
 import { useWorkbenchSplit } from "./useWorkbenchSplit";
@@ -132,8 +138,20 @@ export function LiveWorkbench({
     }),
     [gaps],
   );
-  const sentences = useMemo(() => transcriptSentences(lines, gaps.transcript), [lines, gaps]);
-  const paragraphs = useMemo(() => groupTranscript(sentences, gaps.transcript), [sentences, gaps]);
+  const {
+    edition,
+    setEdition,
+    raw,
+    sources,
+    rows,
+    sentences,
+    paragraphs,
+    comparisons,
+    hasCorrections,
+    mixed,
+    missingRaw,
+    copyLines,
+  } = useTranscriptEdition(lines, gaps.transcript);
   const topics = useMemo(
     () => (current?.entries ?? []).map(readingTopic).sort((a, b) => a.position - b.position),
     [current],
@@ -179,7 +197,7 @@ export function LiveWorkbench({
   const [subtitle, setSubtitle] = useState<SubtitleCue>();
   const [needsPlaybackPage, setNeedsPlaybackPage] = useState(false);
   const lastPlaybackCursor = useRef<string | null>(null);
-  const preferredPlaybackLine = useRef<string | undefined>(undefined);
+  const preferredPlaybackLine = useRef<ReadingChoice | undefined>(undefined);
   const [playingTopic, setPlayingTopic] = useState<string | undefined>();
   const [replaying, setReplaying] = useState(false);
   const playbackIntent = useRef({ play: false, muted: null as boolean | null });
@@ -202,9 +220,9 @@ export function LiveWorkbench({
       playbackIntent.current = { play: wantsPlay, muted };
       setReplaying(playing);
       setNeedsPlaybackPage(ms !== null && hasMore && ms >= loadedEnd);
-      const preferredId = preferredPlaybackLine.current;
-      const preferredSentence = preferredId
-        ? sentences.find((sentence) => sentence.id === preferredId)
+      const preferred = preferredPlaybackLine.current;
+      const preferredSentence = preferred
+        ? editionSentence(preferred, raw, sentences, sources)
         : undefined;
       const source =
         (preferredSentence &&
@@ -216,13 +234,18 @@ export function LiveWorkbench({
         source && ms !== null
           ? playingSentence(sentences, source, ms, preferredSentence)
           : undefined;
-      if (activeSentence?.id !== preferredId) preferredPlaybackLine.current = undefined;
-      const cue = source && ms !== null ? subtitleAt(source.id, ms, preferredSentence) : undefined;
+      const selected = preferred?.line.sourceIds.includes(source?.id ?? "") ? preferred : undefined;
+      if (!selected || (preferredSentence && activeSentence?.id !== preferredSentence.id))
+        preferredPlaybackLine.current = undefined;
+      const cue =
+        source && ms !== null
+          ? subtitleAt(source.id, ms, selected?.line, selected?.raw)
+          : undefined;
       setSubtitle((previous) => advanceSubtitle(previous, cue, wantsPlay));
       setPlayingLine(activeSentence?.id);
       setPlayingTopic(topics.find((topic) => covers(topic, ms))?.entry_key);
     },
-    [lines, sentences, subtitleAt, topics, hasMore, loadedEnd],
+    [lines, sources, raw, sentences, subtitleAt, topics, hasMore, loadedEnd],
   );
   const tab = useTabIdentity();
   const savedTranscriptScroll = readTabValue<number>(tab, "live.reading.transcriptScroll", 0);
@@ -292,12 +315,18 @@ export function LiveWorkbench({
   const [search, setSearch] = useTabState("live.reading.search", "");
   const [composing, setComposing] = useState(false);
   const restoreSearch = useRef<{ top: number; id?: string } | null>(null);
-  const [resultId, setResultId] = useState<string | null>(null);
-  const [clickedLine, setClickedLine] = useState<string | null>(null);
+  const [resultId, setResultId] = useState<
+    string | (ReadingChoice & { occurrence: number }) | null
+  >(null);
+  const [clicked, setClickedLine] = useState<ReadingChoice | null>(null);
+  const clickedLine = useMemo(
+    () => (clicked ? editionSentence(clicked, raw, sentences, sources)?.id : undefined),
+    [clicked, raw, sentences, sources],
+  );
   const [missingRow, setMissingRow] = useState<string | null>(null);
   // 原行重新出现即结束本次提示，避免它以后在别处消失时再次误报。
   if (missingRow && sentences.some((line) => line.id === missingRow)) setMissingRow(null);
-  if (clickedLine && !sentences.some((line) => line.id === clickedLine)) setClickedLine(null);
+  if (clicked && !clickedLine && clicked.raw === raw) setClickedLine(null);
   const transcript = useRef<HTMLDivElement>(null);
   const summaryPanel = useRef<HTMLDivElement>(null);
   const [manualTimeline, setManualTimeline] = useState<string | null>(null);
@@ -369,6 +398,19 @@ export function LiveWorkbench({
       return;
     const line = lookupLine;
     if (!line) {
+      if (
+        raw &&
+        lookupSource &&
+        lookupSource.corrected_version_id &&
+        !lookupSource.raw_text?.trim()
+      ) {
+        // 原分片已经读到，继续翻页也不会补出缺少的原稿。
+        setSliceStatus("missing");
+        Array.from(transcript.current?.getElementsByTagName("article") ?? [])
+          .find((item) => item.dataset.segmentId === lookupSource.id)
+          ?.scrollIntoView({ block: "center" });
+        return;
+      }
       if (!hasMore || linked?.ambiguous) setSliceStatus("missing");
       else if (sliceStatus === "paused") return;
       else if (!pagination?.cursor || requestedCursors.current.size >= maxSliceLookupPages)
@@ -380,18 +422,29 @@ export function LiveWorkbench({
       return;
     }
     setSliceStatus("done");
-    setClickedLine(line.id);
+    setClickedLine({ line, raw });
     const row = Array.from(transcript.current?.getElementsByTagName("article") ?? []).find(
       (item) => item.dataset.segmentId === line.id,
     );
     row?.scrollIntoView({ block: "center" });
     if (linked) row?.querySelector<HTMLElement>("[data-source]")?.focus({ preventScroll: true });
-  }, [hasMore, pagination, panelName, sliceStatus, lookupLine, waitForSlice, linked]);
+  }, [
+    hasMore,
+    pagination,
+    panelName,
+    sliceStatus,
+    lookupLine,
+    lookupSource,
+    waitForSlice,
+    linked,
+    raw,
+  ]);
 
   function topicStatus() {
     if (!linked?.valid) return "时间轴已更新，无法返回原主题";
     if (linked.ambiguous) return "关联分片不唯一，无法定位";
-    if (sliceStatus === "missing") return "未找到关联分片";
+    if (sliceStatus === "missing")
+      return raw && lookupSource ? "关联原稿暂不可用，可切换校对稿" : "未找到关联分片";
     if (sliceStatus === "pending")
       return pagination?.failed || failures?.transcript || nextPageFailed
         ? "关联分片读取失败"
@@ -411,10 +464,24 @@ export function LiveWorkbench({
       })),
     );
   }, [sentences, keyword]);
-  const resultIndex = Math.max(
-    0,
-    results.findIndex((hit) => hit.key === resultId),
-  );
+  const resultIndex = useMemo(() => {
+    if (typeof resultId === "string")
+      return Math.max(
+        0,
+        results.findIndex((hit) => hit.key === resultId),
+      );
+    if (!resultId) return 0;
+    const mapped = editionSentence(resultId, raw, sentences, sources);
+    const same = results.findIndex(
+      (hit) => hit.lineId === mapped?.id && hit.occurrence === resultId.occurrence,
+    );
+    return same >= 0
+      ? same
+      : Math.max(
+          0,
+          results.findIndex((hit) => hit.lineId === mapped?.id),
+        );
+  }, [resultId, results, raw, sentences, sources]);
   const result = results[resultIndex];
   // 迟到的修订可能在当前命中之前插入文字，继续保留当前命中。
   if (result && result.key !== resultId) setResultId(result.key);
@@ -526,17 +593,17 @@ export function LiveWorkbench({
       pause();
       const target = lineTargets.get(line.start_ms);
       const playable = target !== undefined && target < line.end_ms;
-      setClickedLine(playable ? null : line.id);
+      setClickedLine(playable ? null : { line, raw });
       if (keyword && keywordPattern(keyword).test(line.text) && result?.lineId !== line.id) {
         setResultId(`${line.id}:0`);
       }
       if (playable) {
-        preferredPlaybackLine.current = line.id;
+        preferredPlaybackLine.current = { line, raw };
         setPlayingLine(line.id);
         seek(target, true);
       } else holdTranscript("inspect");
     },
-    [pause, lineTargets, keyword, seek, result?.lineId, holdTranscript],
+    [pause, lineTargets, keyword, seek, result?.lineId, holdTranscript, raw],
   );
 
   const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
@@ -635,6 +702,22 @@ export function LiveWorkbench({
     setSliceStatus("done");
     pause();
     if (!(keyword && transcriptHoldRef.current === "inspect")) holdTranscript("manual");
+  }
+
+  function switchEdition(next: Edition) {
+    if (next === edition) return;
+    // 切换文字只接管阅读位置，不通过播放器重新定位。
+    resume.cancel();
+    pause();
+    holdTranscript("manual");
+    setSliceStatus("done");
+    setMissingRow(null);
+    if (raw !== (next === "raw")) {
+      const line = result && sentences.find((item) => item.id === result.lineId);
+      setResultId(line ? { line, raw, occurrence: result.occurrence } : null);
+      restoreSearch.current = null;
+    }
+    setEdition(next);
   }
 
   function reviewScroll({ currentTarget: panel }: React.UIEvent<HTMLDivElement>) {
@@ -1039,7 +1122,7 @@ export function LiveWorkbench({
                 )}
               </section>
             )}
-            <SelectionActions root={root} id={session.id} />
+            <SelectionActions key={edition} root={root} id={session.id} />
             <span role="status" aria-label="逐字稿更新" className="sr-only">
               {unseen > 0 && `有 ${unseen} 段新内容`}
             </span>
@@ -1067,6 +1150,30 @@ export function LiveWorkbench({
                     </Button>
                   </div>
                 )}
+                {(hasCorrections || edition !== "corrected") && (
+                  <div className="space-y-1">
+                    <SegmentedControl
+                      label="逐字稿版本"
+                      options={editions}
+                      value={edition}
+                      onChange={switchEdition}
+                      className="grid w-full grid-cols-3 [&_button]:px-1 pointer-coarse:[&_button]:min-h-11"
+                    />
+                    {edition === "corrected" && mixed && (
+                      <p className="px-1 text-xs text-muted">未校对的部分显示原稿。</p>
+                    )}
+                    {missingRaw && (
+                      <p role="status" className="px-1 text-xs text-muted">
+                        部分原稿暂不可用，搜索和复制仅包含可用原稿。
+                      </p>
+                    )}
+                    {edition === "compare" && (
+                      <p className="px-1 text-xs text-muted">
+                        搜索和复制以校对稿为准，待核对的候选词未写入正文。
+                      </p>
+                    )}
+                  </div>
+                )}
                 {(lines.length > 0 || hasMore || !!search) && (
                   <ReadingSearch
                     label="逐字稿"
@@ -1080,11 +1187,21 @@ export function LiveWorkbench({
                     composing={composing}
                     setComposing={setComposing}
                   >
-                    {lines.length > 0 && (
+                    {sentences.length > 0 && (
                       <TranscriptCopy
                         className="-mr-1"
-                        label={hasMore || pagination?.failed ? "已加载逐字稿" : "整场逐字稿"}
-                        lines={sentences.some((s) => s.timing) ? sentences : lines}
+                        label={
+                          raw
+                            ? hasMore || pagination?.failed
+                              ? "已加载的可用原稿"
+                              : missingRaw
+                                ? "可用原稿"
+                                : "整场原稿"
+                            : hasMore || pagination?.failed
+                              ? "已加载逐字稿"
+                              : "整场逐字稿"
+                        }
+                        lines={copyLines}
                       />
                     )}
                   </ReadingSearch>
@@ -1110,7 +1227,7 @@ export function LiveWorkbench({
                 )}
                 {keyword && !composing && !result && !searchIncomplete && (
                   <p role="status" className="px-1 text-xs text-muted">
-                    没有找到匹配的内容
+                    {missingRaw ? "可用原稿中未找到匹配内容" : "没有找到匹配的内容"}
                   </p>
                 )}
               </div>
@@ -1141,6 +1258,12 @@ export function LiveWorkbench({
               )}
               <div className="relative flex min-h-0 flex-1 flex-col">
                 <TranscriptPanel
+                  edition={edition}
+                  sources={sources}
+                  sentences={sentences}
+                  onEditionPosition={(top) =>
+                    saveReadingScroll("live.reading.transcriptScroll", top)
+                  }
                   panel={transcript}
                   onAutoScroll={recordAutoScroll}
                   onManualScroll={holdManualReading}
@@ -1184,33 +1307,49 @@ export function LiveWorkbench({
                     </ReadingPlaceholder>
                   ) : null}
                   {withGaps(
-                    paragraphs,
+                    rows,
                     loading?.transcript || !lines.length ? [] : listGaps.transcript,
-                    (paragraph) => (
-                      <TranscriptParagraph
-                        key={paragraph.lines[0]?.id}
-                        lines={paragraph.lines}
-                        origin={playback?.origin_ms ?? 0}
-                        currentId={
-                          paragraph.lines.some((line) => line.id === currentLineId)
-                            ? currentLineId
-                            : undefined
-                        }
-                        playingId={
-                          paragraph.lines.some((line) => line.id === playingLineId)
-                            ? playingLineId
-                            : undefined
-                        }
-                        keyword={keyword}
-                        activeHit={
-                          !composing && paragraph.lines.some((line) => line.id === result?.lineId)
-                            ? result
-                            : undefined
-                        }
-                        onSelect={selectLine}
-                        canSeek={canSeekLine}
-                      />
-                    ),
+                    (paragraph) =>
+                      "missing" in paragraph ? (
+                        <article
+                          key={paragraph.missing}
+                          data-segment-id={paragraph.missing}
+                          data-source-segment-ids={paragraph.missing}
+                          data-source-char-start={0}
+                          className="my-2 rounded-md bg-surface-muted px-3 py-2 text-xs text-secondary"
+                        >
+                          {offset(paragraph.start_ms - (playback?.origin_ms ?? 0))} · 原稿暂不可用
+                        </article>
+                      ) : (
+                        <Fragment key={paragraph.lines[0]?.id}>
+                          <TranscriptParagraph
+                            lines={paragraph.lines}
+                            origin={playback?.origin_ms ?? 0}
+                            currentId={
+                              paragraph.lines.some((line) => line.id === currentLineId)
+                                ? currentLineId
+                                : undefined
+                            }
+                            playingId={
+                              paragraph.lines.some((line) => line.id === playingLineId)
+                                ? playingLineId
+                                : undefined
+                            }
+                            keyword={keyword}
+                            activeHit={
+                              !composing &&
+                              paragraph.lines.some((line) => line.id === result?.lineId)
+                                ? result
+                                : undefined
+                            }
+                            onSelect={selectLine}
+                            canSeek={canSeekLine}
+                          />
+                          {comparisons?.has(paragraph) && (
+                            <TranscriptChanges lines={comparisons.get(paragraph) ?? []} />
+                          )}
+                        </Fragment>
+                      ),
                     playback?.origin_ms,
                     (gap) => {
                       const target = readingTarget(playback, gap);

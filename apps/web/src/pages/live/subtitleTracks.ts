@@ -1,4 +1,5 @@
 import type { ApiSchemas } from "../../api/client";
+import { originalSegments } from "./readingEdition";
 import { covers } from "./playbackTime";
 import { playingSentence, transcriptSentences, type ReadingSentence } from "./transcriptGroups";
 
@@ -20,22 +21,13 @@ function indexSentences(lines: readonly Segment[], gaps: Gaps) {
 
 export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
   const sources = new Map(lines.map((line) => [line.id, line]));
-  // 缺稿保留空片，阻断前后文合句。校对的字位、语义断点不能投到原稿。
-  const raw = indexSentences(
-    lines.map((line) => ({
-      ...line,
-      text: line.corrected_version_id ? (line.raw_text ?? "") : line.text,
-      word_times: (line.corrected_version_id ? line.raw_word_times : line.word_times) ?? [],
-      reading_breaks: null,
-    })),
-    gaps,
-  );
+  const raw = indexSentences(originalSegments(lines), gaps);
   const corrected = indexSentences(
     lines.map((line) => (line.corrected_version_id ? line : { ...line, text: "" })),
     gaps,
   );
 
-  return (sourceId: string, ms: number, preferred?: ReadingSentence) => {
+  return (sourceId: string, ms: number, preferred?: ReadingSentence, preferOriginal = false) => {
     const source = sources.get(sourceId);
     if (
       !source ||
@@ -69,12 +61,12 @@ export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
     const rawText = source.corrected_version_id ? source.raw_text : source.text;
     const { sentence: original, text: rawCaption } = inTrack(
       raw.get(sourceId) ?? [],
-      !source.corrected_version_id,
+      preferOriginal || !source.corrected_version_id,
       rawText,
     );
     const { sentence: revised, text: correctedCaption } = inTrack(
       corrected.get(sourceId) ?? [],
-      !!source.corrected_version_id,
+      !preferOriginal && !!source.corrected_version_id,
       source.text,
     );
     // 仅原稿本片可信句首能推进替换边界，迟到的校对、临时收句不会改变键。

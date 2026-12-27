@@ -57,6 +57,7 @@ def verify(
     check_resume: bool = False,
     check_continuous: bool = False,
     check_captions: bool = False,
+    check_editions: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -189,12 +190,43 @@ def verify(
     def respond(route: Route, n: int) -> None:
         items = [line(i) for i in range(n, n + 25)]
         items = [item for item in items if item["id"] != removed]
-        if check_captions and n == 0:
+        if (check_captions or check_editions) and n == 0:
             query = parse_qs(urlsplit(route.request.url).query)
             if query.get("include_raw") != ["true"]:
-                errors.append("双行字幕未请求原稿")
+                errors.append(
+                    "逐字稿版本未请求原稿" if check_editions else "双行字幕未请求原稿"
+                )
                 route.fulfill(json={"items": [], "next_cursor": None})
                 return
+        if check_editions and n == 0:
+            items[0].update(
+                corrected_version_id=key(502),
+                raw_text="财静观察华兴。",
+                text="财经观察华兴。",
+                correction_evidence={
+                    "source": "model",
+                    "edits": [
+                        {
+                            "start": 0,
+                            "end": 2,
+                            "original": "财静",
+                            "replacement": "财经",
+                            "reason": "财经术语同音误识",
+                            "kind": "term",
+                            "attention": False,
+                        }
+                    ],
+                    "uncertain_terms": [
+                        {
+                            "text": "华兴",
+                            "reason": "公司简称待确认",
+                            "candidates": ["华星", "华新"],
+                            "attention": True,
+                        }
+                    ],
+                },
+            )
+        if check_captions and n == 0:
             # 同一分片各一整句，不用合成的逐字时间戳假定校对前后的对应关系。
             original = {**line(0), "text": "样本原文"}
             items = [
@@ -212,7 +244,7 @@ def verify(
             json={
                 "items": items,
                 "next_cursor": None
-                if check_captions or (clip and n >= 50)
+                if check_editions or check_captions or (clip and n >= 50)
                 else str(n + 25),
             }
         )
@@ -353,6 +385,89 @@ def verify(
         tabs = page.get_by_role("group", name="切换工作区")
         expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
         expect(video).to_be_visible()
+        if check_editions:
+            versions = page.get_by_role("group", name="逐字稿版本", exact=True)
+            pane = page.get_by_label("逐字稿分片", exact=True)
+            first = pane.locator(
+                f'article[data-source-segment-ids~="{key(100)}"] [data-source]'
+            ).first
+            evidence = page.get_by_role("group", name="修改依据", exact=True)
+            subtitle = media.get_by_role("note", name="视频字幕")
+            rail = media.get_by_role("slider", name="会话回放位置")
+            expect(
+                versions.get_by_role("button", name="校对稿", exact=True)
+            ).to_have_attribute("aria-pressed", "true")
+            expect(first).to_have_text("财经观察华兴。")
+            expect(evidence).to_have_count(0)
+            expect(subtitle).to_have_text("财经观察华兴。")
+            # 保持暂停，先停在非零位置，避免重挂播放器后回到零点也通过测试。
+            page.wait_for_function("""() => {
+                const v = document.querySelector('video[aria-label="录像播放器"]');
+                return v?.readyState >= 2 && !v.seeking && v.paused;
+            }""")
+            node = video.element_handle()
+            assert node
+            node.evaluate("v => {v.currentTime = 0.4}")
+            expect(rail).to_have_value("400")
+            page.wait_for_function("v => !v.seeking && v.paused", arg=node)
+            before = node.evaluate("v => v.currentTime")
+
+            def choose_edition(label: str, expected: str) -> None:
+                button = versions.get_by_role("button", name=label, exact=True)
+                activate(button)
+                expect(button).to_have_attribute("aria-pressed", "true")
+                expect(first).to_have_text(expected)
+                expect(subtitle).to_have_text("财经观察华兴。")
+                expect(rail).to_have_value("400")
+                assert node.evaluate("v => v.isConnected && v.paused && !v.seeking")
+                assert node.evaluate("v => v.currentTime") == before
+                assert versions.evaluate("v => v.scrollWidth <= v.clientWidth + 1")
+                check_width()
+
+            choose_edition("原稿", "财静观察华兴。")
+            expect(evidence).to_have_count(0)
+            choose_edition("修改对照", "财经观察华兴。")
+            expect(evidence).to_be_visible()
+            for detail in ("财静观察华兴。", "财经术语同音误识", "华星", "华新"):
+                expect(evidence).to_contain_text(detail)
+            assert evidence.evaluate("v => v.scrollWidth <= v.clientWidth + 1")
+            pane.scroll_into_view_if_needed()
+            # 对照说明处于视口开头时，应回到这段的原文，不应定位下一段。
+            pane.dispatch_event("wheel", {"deltaY": 120})
+            evidence.evaluate("""node => {
+                const panel = node.closest('[aria-label="逐字稿分片"]');
+                panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top + 15;
+            }""")
+            choose_edition("原稿", "财静观察华兴。")
+            # 手机点按版本按钮可能移动外层工作区，只检验逐字稿独立滚动区的同源位置。
+            expect(first).to_be_visible()
+            first_offset = first.evaluate("""node => node.getBoundingClientRect().top -
+                node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top""")
+            assert abs(first_offset) <= 1, first_offset
+            choose_edition("修改对照", "财经观察华兴。")
+            # 移除首片修改依据会改变上文高度。自由阅读时按真实来源测量当前行。
+            pane.dispatch_event("wheel", {"deltaY": 120})
+            target = pane.locator(
+                f'article[data-source-segment-ids~="{key(111)}"]'
+            ).first
+            target.evaluate("""node => {
+                const panel = node.closest('[aria-label="逐字稿分片"]');
+                panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top + 8;
+            }""")
+            offset = """node => node.getBoundingClientRect().top -
+                node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top"""
+            expect(page.get_by_role("status", name="阅读模式")).to_have_text("自由阅读")
+            top = target.evaluate(offset)
+            assert abs(top + 8) <= 1, top
+            choose_edition("校对稿", "财经观察华兴。")
+            expect(evidence).to_have_count(0)
+            restored = target.evaluate(offset)
+            assert abs(restored - top) <= 1, (top, restored)
+            assert calls == [0], calls
+            assert not errors, errors
+            context.close()
+            print(width, "逐字稿版本、修改依据与候选、同源阅读位置及字幕播放隔离通过")
+            return
         if check_captions:
             subtitle = media.get_by_role("note", name="视频字幕")
             rail = media.get_by_role("slider", name="会话回放位置")
@@ -1264,6 +1379,7 @@ if __name__ == "__main__":
                 verify(browser, root, False, w, h, check_resume=True)
                 verify(browser, root, True, w, h, clip, check_continuous=True)
                 verify(browser, root, True, w, h, clip, check_captions=True)
+                verify(browser, root, True, w, h, clip, check_editions=True)
                 for stopped in (False, True):
                     verify(browser, root, stopped, w, h)
             for w, h in [(390, 844), (1440, 900)]:
