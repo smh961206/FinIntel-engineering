@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import case, func, select
+from sqlalchemy import Text, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -32,7 +32,12 @@ from finintel.transcription.reading_query import current_layouts
 
 from .closeout import pending_archive, pending_audio, pending_text
 from .coverage import AUDIO_CLOCK_NOTE, _duration, _merge, _subtract, verified_empty_asr
-from .summary_view import LOCAL_ASSEMBLY_NOTE, LOCAL_CHAPTER_NOTE
+from .summary_view import (
+    LOCAL_ASSEMBLY_NOTE,
+    LOCAL_CHAPTER_NOTE,
+    LiveTranscriptSummary,
+    published_summary,
+)
 from .transcript_final import WORKFLOW
 
 
@@ -167,14 +172,17 @@ async def _summary_task(
         Task.content_id == content,
         task_stage_clause("live.summary"),
     )
-    stage = Task.input_manifest["semantic_inputs"]["summary_stage"].astext
+    stage = case(
+        (Task.result_manifest["result_version_ids"][0].astext.is_not(None), "published"),
+        else_=Task.input_manifest["semantic_inputs"]["summary_stage"].astext,
+    )
     query = select(Task.id, Task.state, Task.control_reason, stage).where(*conditions)
     order = (Task.created_at.desc(), Task.id.desc())
     # 并行的分章任务可能一成一败。只要还有活跃任务，就展示处理中；
     # 不按最新创建的那一条终态来回跳成失败或等待汇编。
     active = (
         await db.execute(
-            query.where(Task.state.in_(_SUMMARY_ACTIVE_STATES), ~unknown_hold_clause())
+            query.where(Task.state.in_(_SUMMARY_ACTIVE_STATES), unknown_hold_clause().is_not(True))
             .order_by(*order)
             .limit(1)
         )
@@ -183,28 +191,70 @@ async def _summary_task(
     return (row[0], row[1], row[2], row[3]) if row else None
 
 
+async def _current_summary(
+    db: AsyncSession, session: UUID, content: UUID, task: UUID
+) -> LiveTranscriptSummary | None:
+    """只读本轮发布的冻结投影，与报告页共用读取校验，不加载完整原始材料。"""
+    row = (
+        await db.execute(
+            select(DocumentVersion.payload["view"])
+            .select_from(Document)
+            .join(Report, Report.document_id == Document.id)
+            .join(DocumentVersion, DocumentVersion.id == Document.current_version_id)
+            .join(Task, Task.id == task)
+            .where(
+                Report.report_key == f"{WORKFLOW}:{session}",
+                Report.content_id == content,
+                Report.kind == "live_transcript",
+                DocumentVersion.document_id == Document.id,
+                DocumentVersion.schema_version == WORKFLOW,
+                DocumentVersion.origin == "ai",
+                DocumentVersion.payload["task_id"].astext == str(task),
+                DocumentVersion.payload["simulated"].astext == "false",
+                Task.content_id == content,
+                Task.result_manifest["result_version_ids"]
+                == func.jsonb_build_array(cast(DocumentVersion.id, Text)),
+                Document.content_id == content,
+                Document.kind == "report",
+                Document.state == "active",
+            )
+        )
+    ).first()
+    if not row:
+        return None
+    try:
+        report = published_summary({"task_id": str(task), "view": row[0]})
+    except ValueError:
+        return None
+    if report.simulated or report.session_id != session or report.content_id != content:
+        return None
+    anchors = {line.anchor_id for line in report.citations}
+    if not report.sections or any(
+        not block.text.strip() or not block.anchor_ids or not anchors.issuperset(block.anchor_ids)
+        for block in (report.brief, *report.sections)
+    ):
+        return None
+    return report
+
+
 def _apply_summary_task(
     view: LiveAnalysisProgress,
     latest: tuple[UUID, str, str | None, str | None],
-    published_partial: bool | None,
-    published_task: str | None = None,
+    report: LiveTranscriptSummary | None,
 ) -> None:
     view.task_id = latest[0]
     state = latest[1]
-    # 分章与概览之间可能仍有上一版正式稿，不能据旧稿提前宣告本轮完成。
-    if latest[3] and published_task != str(view.task_id):
-        published_partial = None
-    if state in ("SUCCESS", "PARTIAL_SUCCESS") and published_partial is not None:
-        incomplete = published_partial or state == "PARTIAL_SUCCESS"
-        view.summary_state = "PARTIAL" if incomplete else "READY"
-        view.summary_message = (
-            "整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。"
-            if incomplete
-            else "整场总结已生成。"
+    # 交付只认本轮可读正式稿。材料缺口与本地补救均保留为诊断。
+    if state in ("SUCCESS", "PARTIAL_SUCCESS") and report and report.task_id == view.task_id:
+        view.summary_state = "READY"
+        view.summary_message = "整场总结已生成。" + "".join(
+            note for note in (LOCAL_CHAPTER_NOTE, LOCAL_ASSEMBLY_NOTE) if note in report.limitations
         )
+    elif state in ("SUCCESS", "PARTIAL_SUCCESS") and latest[3] in ("published", "regenerate"):
+        view.summary_state = "UNAVAILABLE"
+        view.summary_message = "本轮总结发布版本不可用，请核对任务结果和报告引用。"
     elif state in ("SUCCESS", "PARTIAL_SUCCESS"):
-        # 分章/详述任务成功不等于整场报告已发布。保持等待状态，
-        # 避免把两次计划之间的汇编间隙误报为仍在调用模型。
+        # 历史逐页任务和分阶段任务在两次调度之间只表示本步已完成。
         view.summary_state = "WAITING"
         view.summary_wait_reason = "CONTINUE"
         view.summary_message = {
@@ -435,56 +485,21 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         timeline_gaps=timeline_gaps,
         timeline_gap_count=timeline_gap_count,
     )
-    report = (
-        await db.execute(
-            select(
-                DocumentVersion.payload["task_id"].astext,
-                func.coalesce(
-                    DocumentVersion.payload["partial"].as_boolean(),
-                    False,
-                ),
-                DocumentVersion.payload["limitations"],
-            )
-            .select_from(Document)
-            .join(Report, Report.document_id == Document.id)
-            .join(DocumentVersion, DocumentVersion.id == Document.current_version_id)
-            .where(
-                Report.report_key == f"{WORKFLOW}:{session}",
-                Report.content_id == content,
-                Report.kind == "live_transcript",
-                DocumentVersion.document_id == Document.id,
-                DocumentVersion.schema_version == WORKFLOW,
-                DocumentVersion.origin == "ai",
-                Document.content_id == content,
-                Document.kind == "report",
-                Document.state == "active",
-                Document.current_version_id.is_not(None),
-            )
-        )
-    ).first()
     latest = await _summary_task(db, content)
     if latest:
-        _apply_summary_task(
-            view, latest, bool(report[1]) if report else None, report[0] if report else None
+        report = (
+            await _current_summary(db, session, content, latest[0])
+            if latest[1] in ("SUCCESS", "PARTIAL_SUCCESS")
+            else None
         )
-    elif report:
-        view.summary_state = "PARTIAL" if report[1] else "READY"
-        view.summary_message = (
-            "整场总结已生成，但覆盖不完整；缺失范围见覆盖率和报告说明。"
-            if report[1]
-            else "整场总结已生成。"
-        )
+        _apply_summary_task(view, latest, report)
     elif await authorized_session(db, content, "summary") == session:
         view.summary_state = "WAITING"
         view.summary_wait_reason = "LIVE"
         view.summary_message = "下播后，尾片封存和逐字稿处理完成时自动生成。"
     if clock_tail and view.summary_state == "READY":
         view.summary_message += AUDIO_CLOCK_NOTE
-    if view.summary_state == "PARTIAL" and report and isinstance(report[2], list):
-        notes = [note for note in (LOCAL_CHAPTER_NOTE, LOCAL_ASSEMBLY_NOTE) if note in report[2]]
-        if notes:
-            view.summary_message = "".join(notes)
-    if view.summary_state in ("WAITING", "PROCESSING"):
+    if view.summary_state in ("WAITING", "PROCESSING") and view.summary_wait_reason != "RECONCILE":
         await closeout_wait(db, session, content, view)
         if view.summary_wait_reason in ("DISPATCH", "CONTINUE", "QUEUE"):
             target = (
