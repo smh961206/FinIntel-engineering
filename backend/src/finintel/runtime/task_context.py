@@ -50,6 +50,7 @@ from finintel.runtime.models import (
 from finintel.search import contains, label_selected
 from finintel.summary_phases import (
     EDITIONS,
+    LIVE_EXCERPT_HEADING,
     LOCAL_ASSEMBLY_NOTE,
     LOCAL_CHAPTER_NOTE,
     PROFILE_PHASES,
@@ -854,6 +855,14 @@ async def read_registered_results(
                 if not sections:
                     continue
                 brief = f"本次登记版本包含 {len(entries)} 个主题节点"
+                warning = task.result_manifest.get("timeline_warning")
+                if (
+                    isinstance(warning, str)
+                    and warning
+                    and any(entry[0] == LIVE_EXCERPT_HEADING for entry in entries)
+                ):
+                    # 登记成功只代表已发布该版本。旧版本中的摘录不能归到后续正常批次。
+                    brief = f"本批主题分析未完成，已发布逐字稿摘录。{brief}"
                 text = "\n\n".join(f"{item.heading}\n{item.text}" for item in sections)
                 results[task.id] = (
                     brief,

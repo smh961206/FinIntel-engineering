@@ -516,3 +516,26 @@ def test_compact_summary_rejects_verbatim_material_in_repair_and_review(field: s
         )
     with pytest.raises(ValueError, match="专题格式"):
         validate_domain("PT-010", envelope, output)
+
+
+@pytest.mark.parametrize(
+    ("raw", "hint"),
+    [
+        ('{"output":{"text":"}{"}', "缺少一个右花括号"),
+        ('{"output":{}} }  ', "多出一个右花括号"),
+        ('{"output":{}}{"decision":"refuse"}', "还有非空白内容"),
+        ('{"output":{}}private', "还有非空白内容"),
+    ],
+)
+def test_boundary_diagnostic_never_accepts_or_echoes_output(raw: str, hint: str) -> None:
+    with pytest.raises(StrictJSONError, match=hint) as exc:
+        parse_strict_json(raw)
+    assert "private" not in str(exc.value)
+    assert "column" in str(exc.value)
+
+
+@pytest.mark.parametrize("raw", ['{"x":{"a":1', '{"x":[1', '{"x":1 "y":2}', '{"x":1,"x":2'])
+def test_no_single_brace_diagnosis_for_other_failures(raw: str) -> None:
+    with pytest.raises(StrictJSONError) as exc:
+        parse_strict_json(raw)
+    assert "右花括号" not in str(exc.value)
