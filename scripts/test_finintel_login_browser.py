@@ -599,6 +599,7 @@ class Guard:
             return
         media = MEDIA.fullmatch(path)
         expected = None
+        fetch_ms = FETCH_MS
         login = request.method == "POST" and path == LOGIN and self.allow_login and not url.query
         if login:
             self.allow_login = False
@@ -607,7 +608,51 @@ class Guard:
             route.abort()
             return
         elif media and self.logged and self.session and not url.query:
-            expected = self.media.authorize(request, media)
+            # 窄屏可先用列表缓存渲染播放器。只等当前绑定的同源详情回执，
+            # 由 Playwright 分派其他路由，不阻塞线程、不等待包含自身的 active_reads。
+            identity, page = self.media.identity, self.media.page
+            waiting = (
+                self.media.enabled
+                and not self.media.verified
+                and not self.media.stopped
+                and identity is not None
+                and identity[0] == media[1]
+                and self.media.index is not None
+                and page is not None
+                and request.frame == page.main_frame
+            )
+            started = monotonic()
+            if waiting and page is not None:
+                detail_url = ORIGIN + API + "live-sessions/" + media[1]
+                try:
+                    reply = page.wait_for_event(
+                        "response",
+                        lambda r: (
+                            r.url == detail_url
+                            and r.request.method == "GET"
+                            and r.request.frame == page.main_frame
+                        ),
+                        timeout=FETCH_MS,
+                    )
+                    mark("preload_detail_status", reply.status)
+                    if reply.status != 200:
+                        self.errors["failed_preload_detail_status"] += 1
+                        route.abort()
+                        return
+                except BrowserTimeout:
+                    self.errors["failed_preload_detail_timeout"] += 1
+                    route.abort()
+                    return
+            if self.logged and self.session and identity is self.media.identity:
+                expected = self.media.authorize(request, media)
+            if waiting:
+                elapsed = int((monotonic() - started) * 1000)
+                mark("preload_detail_wait_ms", elapsed)
+                fetch_ms -= elapsed
+                if fetch_ms <= 0:
+                    self.errors["failed_preload_detail_timeout"] += 1
+                    route.abort()
+                    return
         if path.startswith(API) and not READS.fullmatch(path) and expected is None and not login:
             # 头像可能经采集器外呼。媒体、长连接及未识别路由也不放行。
             if path == API + "auth-sessions/verification":
@@ -693,7 +738,7 @@ class Guard:
         binding = self.media.identity
         media_index = self.media.index
         try:
-            response = route.fetch(max_redirects=0, timeout=FETCH_MS)
+            response = route.fetch(max_redirects=0, timeout=fetch_ms)
             phase = "inspect"
             if kind:
                 mark(tag + "_fetch_ms", round((monotonic() - start) * 1000))
@@ -724,7 +769,7 @@ class Guard:
                 phase = "media"
                 if (
                     not binding
-                    or binding != self.media.identity
+                    or binding is not self.media.identity
                     or not self.media.verified
                     or media_index != self.media.index
                 ):
@@ -763,7 +808,7 @@ class Guard:
                     mark(tag + "_has_next", bool(data.get("next_cursor")))
                 if (
                     not (PLAYBACK.fullmatch(path) or SESSION_DETAIL.fullmatch(path))
-                    or binding == self.media.identity
+                    or binding is self.media.identity
                 ):
                     self.observe(path, url.query, data, pending=pending)
             phase = "fulfill"
