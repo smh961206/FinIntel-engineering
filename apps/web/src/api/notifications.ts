@@ -63,10 +63,22 @@ export type ReadCommand = {
   frozen?: NoticeBatch;
 };
 
+// 首次核实也可能断网。人工再次核实时沿用已知的批次编号和总数。
+export class NoticeReadError extends Error {
+  constructor(
+    readonly command: ReadCommand,
+    cause: unknown,
+  ) {
+    super("通知已读结果未确认", { cause });
+  }
+}
+
+const noticeUuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
 function verifyReceipt(data: NoticeBatch | undefined, { request, frozen }: ReadCommand) {
   if (
     !data ||
-    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(data.batch_id) ||
+    !noticeUuid.test(data.batch_id) ||
     data.mode !== request.mode ||
     data.filter !== request.filter ||
     (frozen && (data.batch_id !== frozen.batch_id || data.total !== frozen.total)) ||
@@ -74,6 +86,7 @@ function verifyReceipt(data: NoticeBatch | undefined, { request, frozen }: ReadC
       (n) => Number.isSafeInteger(n) && n >= 0,
     ) ||
     !Array.isArray(data.skipped_ids) ||
+    data.skipped_ids.some((id) => !noticeUuid.test(id)) ||
     new Set(data.skipped_ids).size !== data.skipped_ids.length ||
     (request.mode === "selected" &&
       (data.total !== request.items.length ||
@@ -99,7 +112,9 @@ export async function markNotificationsRead(
   command: ReadCommand,
   csrf: string,
   canApply: () => boolean,
+  isCurrentSession: () => boolean,
 ) {
+  if (!isCurrentSession()) throw new Error("当前会话已失效");
   if (command.step === "check") return readReceipt(command);
   const header = writeHeaders(csrf, command.key);
   let frozen = command.frozen;
@@ -114,15 +129,24 @@ export async function markNotificationsRead(
     }
     if (!frozen) throw new Error("未取得已读范围");
     // 冻结期间可能退出登录、翻页、失权或收到新版本。不能替用户继续提交旧选择。
-    if (frozen.status === "applied" || !canApply()) return frozen;
+    if (frozen.status === "applied" || !isCurrentSession() || !canApply()) return frozen;
     const { data } = await api.POST("/notifications/read-batches/{id}/apply", {
       params: { header, path: { id: frozen.batch_id } },
       signal: AbortSignal.timeout(10000),
     });
     return verifyReceipt(data, { ...command, frozen });
   } catch (error) {
-    if (isProblemError(error) && error.status < 500 && error.status !== 408) throw error;
+    const original = frozen ? { ...command, frozen } : command;
+    if (
+      !isCurrentSession() ||
+      (isProblemError(error) && error.status < 500 && error.status !== 408)
+    )
+      throw new NoticeReadError(original, error);
     // 响应丢失只查回执。即使仍为 prepared，也由用户决定是否继续原批次。
-    return readReceipt(frozen ? { ...command, frozen } : command);
+    try {
+      return await readReceipt(original);
+    } catch (cause) {
+      throw new NoticeReadError(original, cause);
+    }
   }
 }

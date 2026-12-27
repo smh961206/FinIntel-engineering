@@ -27,6 +27,7 @@ import {
   getNotification,
   listNotifications,
   markNotificationsRead,
+  NoticeReadError,
   type NoticeBatchRequest,
   type ReadCommand,
   toggleNotificationRead,
@@ -674,11 +675,16 @@ function NoticeRecords({
       markNotificationsRead(
         command,
         csrfToken,
-        () => isCurrentSession() && latest.current(command.request),
+        () => latest.current(command.request),
+        isCurrentSession,
       ),
     onSettled: useRefreshNotifications(),
   });
   const { data, variables, isPending, isError, error } = mutation;
+  const problem = error instanceof NoticeReadError ? error.cause : error;
+  const original = error instanceof NoticeReadError ? error.command : variables;
+  // 幂等键冲突时，查询到的可能是另一组同数量的选择，不能拿它继续提交。
+  const conflict = isProblemError(problem) && problem.conflict;
   const prepared = data?.status === "prepared";
   const locked = busy || isPending || prepared || isError;
   const start = (request: NoticeBatchRequest) => {
@@ -719,9 +725,11 @@ function NoticeRecords({
               ? matches(variables.request)
                 ? `已固定「${scopeLabel}」范围内的 ${data.total} 条通知，尚未确认已读。继续只处理原批次。`
                 : "可操作的通知已变化。请关闭本次操作，核对后重新选择。"
-              : isProblemError(error) && error.forbidden
+              : isProblemError(problem) && problem.forbidden
                 ? "无权更改通知状态，请检查当前登录状态。"
-                : "未能确认本次已读结果。请先核实，系统不会自动重发。"}
+                : conflict
+                  ? "本次已读批次已过期或范围不符。请关闭后重新核对通知。"
+                  : "未能确认本次已读结果。请先核实，系统不会自动重发。"}
           </span>
           {prepared && matches(variables.request) && (
             <Button
@@ -732,11 +740,11 @@ function NoticeRecords({
               继续本次已读
             </Button>
           )}
-          {isError && (
+          {isError && original && !conflict && (
             <Button
               size="compact"
               disabled={busy}
-              onClick={() => mutation.mutate({ ...variables, step: "check" })}
+              onClick={() => mutation.mutate({ ...original, step: "check" })}
             >
               核实结果
             </Button>
