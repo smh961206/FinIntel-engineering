@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import httpx
@@ -351,3 +351,64 @@ def test_same_id_changed_revision_and_expiry_never_refresh_scope(
     assert result.updated == 1
     assert store.scalar(select(Notification.read_at).where(Notification.id == row.id)) is not None
     assert notify.await_count == int(completed) + 1
+
+
+def test_abandoned_confirmation_never_applies_or_renews_on_reopen(
+    batch_store: tuple[Session, AsyncMock, ApiIdempotency, AsyncMock],
+) -> None:
+    store, db, _, notify = batch_store
+    initial, read, resolved = item(), item(read=True), item(active=False)
+    store.add_all([initial, read, resolved])
+    store.flush()
+    request = NotificationReadBatchRequest.model_validate({"mode": "all", "filter": "active"})
+    records: dict[str, ApiIdempotency] = {}
+
+    def claim(statement: Mock) -> ApiIdempotency | None:
+        values = statement.compile().params
+        key = values["idempotency_key"]
+        if key in records:
+            return None
+        records[key] = ApiIdempotency(**values)
+        return records[key]
+
+    db.scalar.side_effect = claim
+    db.get.side_effect = lambda model, scope, **kwargs: records.get(scope[2])
+    with patch.object(notice_read, "datetime") as clock:
+        clock.now.return_value = NOW
+        abandoned = asyncio.run(prepare_batch(db, digest, "cancel", request))
+        assert abandoned.total == 1
+        assert abandoned.expires_at == NOW + timedelta(days=7)
+        late = item()
+        store.add(late)
+        store.flush()
+        # 关闭窗口没有 apply。再次打开同一筛选使用新键，各自的快照独立。
+        clock.now.return_value = abandoned.expires_at - timedelta(microseconds=1)
+        assert asyncio.run(prepare_batch(db, digest, "cancel", request)) == abandoned
+        fresh = asyncio.run(prepare_batch(db, digest, "reopen", request))
+        assert fresh.batch_id != abandoned.batch_id
+        assert fresh.total == 2
+        assert len(records) == 2
+        assert asyncio.run(batch_receipt(db, digest, "cancel")) == abandoned
+        db.scalars.assert_not_awaited()
+        db.flush.assert_not_awaited()
+        notify.assert_not_awaited()
+        assert not store.dirty
+        assert all(row.read_at is None and row.revision == 1 for row in (initial, late, resolved))
+        assert read.read_at == NOW
+        # 到期时刻本身即失效。临界点前读回执或重试准备不能延长旧有效期。
+        clock.now.return_value = abandoned.expires_at
+        with pytest.raises(HTTPException) as expired:
+            asyncio.run(apply_batch(db, digest, "cancel", abandoned.batch_id))
+        assert expired.value.status_code == 409
+        db.scalars.assert_not_awaited()
+        notify.assert_not_awaited()
+        assert asyncio.run(batch_receipt(db, digest, "reopen")) == fresh
+        done = asyncio.run(apply_batch(db, digest, "reopen", fresh.batch_id))
+        assert done.updated == 2
+        assert notify.await_count == 2
+        assert all(row.read_at and row.revision == 2 for row in (initial, late))
+        assert all(
+            row.resolved_at is None and row.severity == "critical" for row in (initial, late)
+        )
+        assert resolved.read_at is None
+        assert read.read_at == NOW

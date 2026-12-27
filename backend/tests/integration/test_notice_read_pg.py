@@ -16,7 +16,14 @@ from test_notice_pipeline import _fixture
 from test_notices import API, ORIGIN, _app, _signal
 
 from finintel import notice_api, notice_read, notices
-from finintel.db.models import DomainEvent, Notification, Outbox, Task, UsageReservation
+from finintel.db.models import (
+    ApiIdempotency,
+    DomainEvent,
+    Notification,
+    Outbox,
+    Task,
+    UsageReservation,
+)
 from finintel.db.session import Database, DatabaseSettings
 from finintel.notices import Signal, sync_notices
 from finintel.runtime.snapshot import SnapshotService
@@ -219,3 +226,86 @@ async def _concurrent(prefix: str) -> None:
             await emit(1)
         finally:
             await database.dispose()
+
+
+def test_close_after_prepare_and_reopen_same_filter(heartbeat: str) -> None:
+    asyncio.run(_close_and_reopen(heartbeat))
+
+
+async def _close_and_reopen(prefix: str) -> None:
+    async with _fixture() as (database, db, _, now):
+        app = _app(database)
+        first = _signal(prefix)
+        late = replace(first, key=prefix + "later")
+        await sync_notices(db, [first], now, prefix=prefix)
+        request = {"mode": "all", "filter": "active"}
+        original_key = {"Idempotency-Key": str(uuid4())}
+
+        def window() -> httpx.AsyncClient:
+            return httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers={"Origin": ORIGIN}
+            )
+
+        async def prepare(
+            client: httpx.AsyncClient, key: dict[str, str]
+        ) -> notice_read.NotificationReadBatch:
+            token = (await client.get("/api/v1/session")).json()["csrf_token"]
+            response = await client.post(
+                BATCHES + "/prepare", json=request, headers={**key, "X-CSRF-Token": token}
+            )
+            assert response.status_code == 200
+            return notice_read.NotificationReadBatch.model_validate(response.json())
+
+        async def state() -> tuple[int, int]:
+            async with database.session() as session:
+                events = await session.scalar(select(func.count()).select_from(DomainEvent))
+                receipts = await session.scalar(select(func.count()).select_from(ApiIdempotency))
+                rows = (
+                    await session.scalars(
+                        select(Notification).where(Notification.incident_key.startswith(prefix))
+                    )
+                ).all()
+                assert rows
+                for row in rows:
+                    assert row.revision == 1
+                    assert row.read_at is None
+                    assert row.resolved_at is None
+                    assert row.severity == first.severity
+                    assert row.occurrences == 1
+                return events or 0, receipts or 0
+
+        async with app.router.lifespan_context(app):
+            events, receipts = await state()
+            async with window() as client:
+                original = await prepare(client, original_key)
+                assert original.status == "prepared"
+                assert original.total >= 1
+            # HTTP 已成功返回，关窗不发送 apply。一次准备只提交一份幂等记录。
+            assert await state() == (events, receipts + 1)
+            await sync_notices(db, [first, late], now + timedelta(seconds=1), prefix=prefix)
+            assert await state() == (events + 1, receipts + 1)
+            async with window() as reopened:
+                current = await prepare(reopened, {"Idempotency-Key": str(uuid4())})
+                assert current.status == "prepared"
+                assert current.total == original.total + 1
+                assert current.batch_id != original.batch_id
+                assert await prepare(reopened, original_key) == original
+                saved = await reopened.get(BATCHES + "/receipt", headers=original_key)
+                assert saved.json() == original.model_dump(mode="json")
+            assert await state() == (events + 1, receipts + 2)
+
+            # 另一请求在准备写入且 flush 后被取消，整个请求的保存点必须回滚。
+            async def cancel_before_commit() -> None:
+                async with database.session_factory.begin() as tx:
+                    await notice_read.prepare_batch(
+                        tx,
+                        app.state.runtime.require_session_service().auth_request_digest,
+                        str(uuid4()),
+                        notice_read.NotificationReadBatchRequest.model_validate(request),
+                    )
+                    await tx.flush()
+                    raise asyncio.CancelledError
+
+            with pytest.raises(asyncio.CancelledError):
+                await cancel_before_commit()
+            assert await state() == (events + 1, receipts + 2)
