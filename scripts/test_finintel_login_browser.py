@@ -15,7 +15,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from playwright.sync_api import Error as BrowserError
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Locator, Page, Route, sync_playwright
 from playwright.sync_api import TimeoutError as BrowserTimeout
 
 ORIGIN = "http://127.0.0.1:8080"
@@ -104,6 +104,33 @@ def failure_kind(exc: Exception) -> str:
     return "playwright" if isinstance(exc, BrowserError) else "unknown"
 
 
+def readable_report(data: dict[str, Any]) -> bool:
+    version = data.get("version")
+    sections = data.get("sections") or []
+    return (
+        isinstance(version, str)
+        and bool(version.strip())
+        and isinstance(sections, list)
+        and any(
+            isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()
+            for item in [data.get("brief"), *sections]
+        )
+    )
+
+
+def pending_scope(params: dict[str, list[str]], session: str, *, link: bool = False) -> bool:
+    """旧链接可以规范化，但不能丢失场次或把待核验扩大成全部。"""
+    if link and params.get("state") == ["partial"]:
+        params = {**params, "state": ["PARTIAL_SUCCESS"]}
+    required = {"state": ["PARTIAL_SUCCESS"], "states": ["PARTIAL_SUCCESS"], "focus": ["partial"]}
+    return (
+        bool(session)
+        and params.get("live_session_id") == [session]
+        and any(key in params for key in required)
+        and all(params.get(key, value) == value for key, value in required.items())
+    )
+
+
 class Guard:
     def __init__(self) -> None:
         self.errors: Counter[str] = Counter()
@@ -126,8 +153,9 @@ class Guard:
         self.summary_task = ""
         self.summary_readable = False
         self.summary_path = ""
-        self.legacy_queries = 0
-        self.scoped_queries = 0
+        self.check_pending = False
+        self.pending_queries = 0
+        self.pending_mismatches = 0
         self.completed_filter = 0
         self.completed_rows_valid = False
 
@@ -177,29 +205,33 @@ class Guard:
             progress = detail.get("analysis_progress") or {}
             self.empty_ranges = bool(progress.get("empty_asr_ranges"))
             self.summary_ready = progress.get("summary_state") == "READY"
-            self.summary_task = progress.get("task_id") or ""
-            self.summary_path = (
-                API + "contents/" + str(UUID(detail["content_id"])) + "/live-summary"
-            )
+            task = progress.get("task_id") or ""
+            summary_path = API + "contents/" + str(UUID(detail["content_id"])) + "/live-summary"
+            if not self.summary_ready or (task, summary_path) != (
+                self.summary_task,
+                self.summary_path,
+            ):
+                self.summary_readable = False
+            self.summary_task, self.summary_path = task, summary_path
         elif self.summary_path and path == self.summary_path:
             self.summary_readable = bool(
                 data.get("session_id") == self.target
                 and path == API + "contents/" + str(data.get("content_id")) + "/live-summary"
                 and self.summary_task
                 and data.get("task_id") == self.summary_task
-                and data.get("version")
-                and (data.get("sections") or (data.get("brief") or {}).get("text"))
+                and self.summary_ready
+                and readable_report(data)
             )
         elif path == API + "tasks":
             params = parse_qs(query)
-            if params.get("live_session_id") == [self.target]:
-                self.scoped_queries += 1
-                if (
-                    params.get("state", [""])[0] in {"PARTIAL_SUCCESS", "partial"}
-                    or "PARTIAL_SUCCESS" in params.get("states", [""])[0].split(",")
-                    or params.get("focus") == ["partial"]
+            if self.check_pending:
+                self.pending_queries += 1
+                if not pending_scope(params, self.target) or any(
+                    row["state"] != "PARTIAL_SUCCESS"
+                    or (row.get("context") or {}).get("live_session_id") != self.target
+                    for row in data["items"]
                 ):
-                    self.legacy_queries += 1
+                    self.pending_mismatches += 1
             if "SUCCESS" in params.get("states", [""])[0].split(",") or params.get("state") == [
                 "SUCCESS"
             ]:
@@ -305,6 +337,8 @@ class Guard:
         try:
             response = route.fetch(max_redirects=0, timeout=8000)
             phase = "inspect"
+            if path == self.summary_path and response.status != 200:
+                self.summary_readable = False
             if 300 <= response.status < 400:
                 self.errors["redirects_blocked"] += 1
                 route.abort()
@@ -479,22 +513,27 @@ def empty_asr(page: Page, guard: Guard) -> bool:
     )
 
 
-def retired_filter(page: Page, guard: Guard) -> bool:
+def retired_filter(
+    page: Page, guard: Guard, constraint: str = "state=PARTIAL_SUCCESS&focus=partial"
+) -> bool:
     if not guard.target_verified:
         return False
-    before, stale = guard.scoped_queries, guard.legacy_queries
-    page.goto(
-        ORIGIN + "/tasks?live_session_id=" + guard.target + "&state=PARTIAL_SUCCESS&focus=partial",
-        wait_until="domcontentloaded",
-    )
-    page.get_by_role("region", name="来自直播的本场筛选").wait_for()
-    layout = measure(page, "legacy_link")
-    params = parse_qs(urlsplit(page.url).query)
-    restored = (
-        params == {"live_session_id": [guard.target]}
-        and guard.scoped_queries > before
-        and stale == guard.legacy_queries
-    )
+    before, invalid = guard.pending_queries, guard.pending_mismatches
+    guard.check_pending = True
+    try:
+        page.goto(
+            ORIGIN + "/tasks?live_session_id=" + guard.target + "&" + constraint,
+            wait_until="domcontentloaded",
+        )
+        page.get_by_role("region", name="来自直播的本场筛选").wait_for()
+        layout = measure(page, "legacy_link")
+        restored = (
+            pending_scope(parse_qs(urlsplit(page.url).query), guard.target, link=True)
+            and guard.pending_queries > before
+            and guard.pending_mismatches == invalid
+        )
+    finally:
+        guard.check_pending = False
     mark("legacy_scope_preserved", restored)
     return restored and layout
 
@@ -520,10 +559,17 @@ def task_filters(page: Page, guard: Guard) -> bool:
         expand.click()
     stats = page.get_by_role("region", name="任务状态统计")
     stats.wait_for()
-    old = (
-        controls.get_by_text("部分完成", exact=True).count()
-        + stats.get_by_text("部分完成", exact=True).count()
+    old = sum(
+        group.get_by_text(label, exact=True).count()
+        for group in (controls, stats)
+        for label in ("部分完成", "待核验")
     )
+    count = controls.get_by_role("button").count()
+    standard = count == 5 and all(
+        controls.get_by_role("button", name=label, exact=True).is_visible()
+        for label in ("全部", "进行中", "失败", "已完成", "已取消")
+    )
+    mark("main_filter_count", count)
     mark("legacy_partial_controls", old)
     controls.get_by_role("button", name="全部", exact=True).click()
     before = guard.completed_filter
@@ -539,7 +585,7 @@ def task_filters(page: Page, guard: Guard) -> bool:
         page.locator('[aria-label="任务列表"]:visible').get_by_text("部分完成", exact=True).count()
     )
     controls.get_by_role("button", name="全部", exact=True).click()
-    return not old and not partial and layout and valid
+    return standard and not old and not partial and layout and valid
 
 
 def history_id(page: Page, prefix: str, session: str = "") -> str:
@@ -556,11 +602,24 @@ def history_id(page: Page, prefix: str, session: str = "") -> str:
         const res = await fetch("/api/v1/"+type+"?limit=3&q="+prefix,{redirect:"error"});
         if (!res.ok) throw Error();
         const data = await res.json();
-        if (data.next_cursor) return "";
+        if (data.next_cursor) return null;
         const ids = data.items.filter(x => x.id.startsWith(prefix) && (session ?
             x.kind === "live.summary" && x.context?.live_session_id?.startsWith(session) :
             x.platform === "bilibili" && x.session_state === "CLOSED"));
-        return ids.length === 1 ? [ids[0].id,ids[0].context?.live_session_id] : null;
+        if (ids.length !== 1) return null;
+        const row = ids[0];
+        if (!session) return [row.id];
+        // 任务仍可见不代表来源场次仍可见。只使用固定的短编号检索可见列表。
+        if (!row.content_id) return null;
+        const live = await fetch("/api/v1/live-sessions?limit=3&q="+session,{redirect:"error"});
+        if (!live.ok) throw Error();
+        const list = await live.json();
+        const matches = list.items.filter(x => x.id.startsWith(session));
+        if (list.next_cursor || matches.length !== 1 ||
+            matches[0].id !== row.context.live_session_id ||
+            matches[0].content_id !== row.content_id || matches[0].session_state !== "CLOSED")
+            return null;
+        return [row.id,row.context.live_session_id];
     }""",
         [prefix, session],
     )
@@ -569,9 +628,17 @@ def history_id(page: Page, prefix: str, session: str = "") -> str:
     return str(UUID(value[0])) + ("/" + str(UUID(value[1])) if session else "")
 
 
+def confirmed_origin(origin: Locator) -> bool:
+    origin.get_by_text(re.compile("当前总结由这项任务发布|当前总结由其他任务发布")).wait_for()
+    replaced = origin.get_by_text(re.compile("当前总结由其他任务发布")).is_visible()
+    mark("published_replaced", replaced)
+    return not replaced and origin.get_by_text("当前总结由这项任务发布。", exact=True).is_visible()
+
+
 def summary_task(page: Page, chapter: bool) -> bool:
     result = history_id(page, "c72f8197" if chapter else "3715a0df", "697109fc")
     mark("historical_task_found", bool(result))
+    mark(("chapter" if chapter else "published") + "_sample_unavailable", not result)
     if not result:
         return False
     task, sid = result.split("/")
@@ -596,6 +663,8 @@ def summary_task(page: Page, chapter: bool) -> bool:
         ok &= pages and panel.get_by_text(re.compile("本地摘录")).count() > 0
     cta = panel.get_by_role("link", name="查看整场总结", exact=True)
     mark("summary_cta_count", cta.count())
+    if not cta.count():
+        mark("summary_link_unavailable", True)
     if cta.count() != 1 or not cta.is_visible():
         return False
     href = urlsplit(cta.get_attribute("href") or "")
@@ -605,17 +674,25 @@ def summary_task(page: Page, chapter: bool) -> bool:
     cta.click()
     page.locator('[aria-label="整场总结"]:visible article').first.wait_for()
     origin = page.locator('[aria-label="来源任务"]')
+    ok &= page.evaluate(
+        """([sid, task]) => {
+            const state = history.state?.usr;
+            return state?.taskSession === sid && state.livePanel === "总结" &&
+                (task ? state.taskOriginId === task : !Object.hasOwn(state, "taskOriginId"));
+        }""",
+        [sid, None if chapter else task],
+    )
     if chapter:
-        ok &= not page.evaluate("() => Boolean(history.state?.usr?.taskOriginId)")
         ok &= not origin.count()
     else:
-        origin.get_by_text(re.compile("当前总结由这项任务发布|当前总结由其他任务发布")).wait_for()
+        ok &= confirmed_origin(origin)
     return measure(page, "summary_target") and ok and urlsplit(page.url).path == "/live/" + sid
 
 
 def historical_headings(page: Page) -> bool:
     sid = history_id(page, "60f2c9e0")
     mark("historical_live_found", bool(sid))
+    mark("headings_sample_unavailable", not sid)
     if not sid:
         return False
     page.goto(ORIGIN + "/live/" + sid, wait_until="domcontentloaded")
@@ -719,6 +796,7 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
         return measure(page, "refresh") and guard.loaded[API + "tasks"] > before
 
     ok &= step("closed_bilibili", find_closed)
+    mark("today_sample_unavailable", not guard.target)
     ok &= step("detail", detail)
     ok &= step(
         "recording",
