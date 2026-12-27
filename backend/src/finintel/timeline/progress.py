@@ -217,10 +217,11 @@ async def _summary_task(
 async def _current_summary(
     db: AsyncSession, session: UUID, content: UUID, task: UUID
 ) -> LiveTranscriptSummary | None:
-    """只读本轮发布的冻结投影，与报告页共用读取校验，不加载完整原始材料。"""
+    """同一版本取出正文与冻结覆盖，按报告页规则验收，省去分章等中间结果。"""
+    payload = DocumentVersion.payload
     row = (
         await db.execute(
-            select(DocumentVersion.payload["view"])
+            select(payload["view"], payload["coverage"], payload["simulated"])
             .select_from(Document)
             .join(Report, Report.document_id == Document.id)
             .join(DocumentVersion, DocumentVersion.id == Document.current_version_id)
@@ -232,8 +233,8 @@ async def _current_summary(
                 DocumentVersion.document_id == Document.id,
                 DocumentVersion.schema_version == WORKFLOW,
                 DocumentVersion.origin == "ai",
-                DocumentVersion.payload["task_id"].astext == str(task),
-                DocumentVersion.payload["simulated"].astext == "false",
+                payload["task_id"].astext == str(task),
+                payload["simulated"].astext == "false",
                 Task.content_id == content,
                 Task.result_manifest["result_version_ids"]
                 == func.jsonb_build_array(cast(DocumentVersion.id, Text)),
@@ -246,16 +247,13 @@ async def _current_summary(
     if not row:
         return None
     try:
-        report = published_summary({"task_id": str(task), "view": row[0]})
+        # 即使缺键也传入 NULL，不能把损坏的正式稿降级为通知用轻量投影。
+        report = published_summary(
+            {"task_id": str(task), "view": row[0], "coverage": row[1], "simulated": row[2]}
+        )
     except ValueError:
         return None
-    if report.simulated or report.session_id != session or report.content_id != content:
-        return None
-    anchors = {line.anchor_id for line in report.citations}
-    if not report.sections or any(
-        not block.text.strip() or not block.anchor_ids or not anchors.issuperset(block.anchor_ids)
-        for block in (report.brief, *report.sections)
-    ):
+    if report.session_id != session or report.content_id != content:
         return None
     return report
 
