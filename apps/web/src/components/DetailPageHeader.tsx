@@ -4,7 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
 
-function DetailTitle({ children }: { children: ReactNode }) {
+function DetailTitle({ children, edit }: { children: ReactNode; edit?: ReactNode }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -51,6 +51,7 @@ function DetailTitle({ children }: { children: ReactNode }) {
           <ChevronDown aria-hidden className={expanded ? "rotate-180" : undefined} />
         </Button>
       )}
+      {edit}
     </div>
   );
 }
@@ -84,10 +85,7 @@ export function DetailPageHeader({
         )}
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-col gap-1 @lg:flex-row @lg:items-center @lg:gap-2">
-            <div className="flex min-w-0 items-center gap-1">
-              <DetailTitle>{title}</DetailTitle>
-              {edit}
-            </div>
+            <DetailTitle edit={edit}>{title}</DetailTitle>
             {status && (
               <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
                 {status}
