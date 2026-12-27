@@ -8,7 +8,6 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from math import ceil
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -40,6 +39,7 @@ from finintel.auth.poll_errors import (
     VerificationStopped,
 )
 from finintel.collection.live_poll import probe_started_after
+from finintel.collection.monitor_limits import platform_cooldown
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
@@ -350,6 +350,10 @@ class BiliTrial:
         self.socket = socket
         self.used = False
 
+    async def _cooling_down(self) -> bool:
+        async with self.db.session() as db:
+            return await db.scalar(platform_cooldown(self.platform, datetime.now(UTC))) is not None
+
     async def _live(self, binding: BiliBinding, *, observed_after: datetime | None = None) -> bool:
         async with self.db.session() as db:
             cursor = await db.scalar(
@@ -427,6 +431,12 @@ class BiliTrial:
         source_locked = False
         hls_terminal: Limited | None = None
 
+        async def before_request() -> None:
+            # 限频前取得的 LIVE 不能再放行新请求。沿用可恢复的失新分类，
+            # 避免当成新收到的 429 再次写回期限或取消原流的续录资格。
+            if await self._cooling_down():
+                raise PreflightBlocked("STATUS_STALE")
+
         async def guard() -> None:
             record = await _require_current(self.sessions, previous)
             if continuous and not await self._live(binding):
@@ -485,11 +495,8 @@ class BiliTrial:
                     ):
                         raise PreflightBlocked("OFFLINE")
                 if not draining and cursor.cursor_data.get("reason") == "LIMITED":
-                    # 主动预取不能跨过监控已登记的平台冷却期限。
-                    remaining = (
-                        (cursor.next_poll_at - now).total_seconds() if cursor.next_poll_at else 0
-                    )
-                    raise Limited(str(max(0, ceil(remaining))))
+                    # 本账号尚无新鲜观测，期限届满后也不能直接消费旧候选。
+                    raise PreflightBlocked("STATUS_STALE")
                 fresh = status_fresh(cursor.last_success_at, now, status_grace_until)
                 if not current.grace and cursor.state == "LIVE" and fresh:
                     status_grace_until = None
@@ -512,11 +519,17 @@ class BiliTrial:
             if source_locked and connected_host is not None:
                 discouraged.add(connected_host)
 
+            async def request_guard() -> None:
+                await check()
+                await before_request()
+
             async def fetch(read: PlayReader) -> dict[str, object]:
                 async def refresh(state: bytes) -> dict[str, object]:
                     return await read(room, state)
 
-                return await self.sessions.request(self.platform, lease, refresh, guard=check)
+                return await self.sessions.request(
+                    self.platform, lease, refresh, guard=request_guard
+                )
 
             if self.platform == "douyin":
                 enter_key = (
@@ -562,7 +575,7 @@ class BiliTrial:
                                     lambda state: reflow(
                                         self.provider_room_id or "", a.external_uid, state
                                     ),
-                                    guard=check,
+                                    guard=request_guard,
                                 )
                             await check()
                             candidate_payload = (
@@ -1054,6 +1067,7 @@ class BiliTrial:
                             continue
                         tried_urls.add(url)
                         await check()
+                        await before_request()
                         candidate_started = asyncio.get_running_loop().time()
                         media_connections += 1
                         is_hls = urlsplit(url).path.endswith(".m3u8")
@@ -1086,6 +1100,7 @@ class BiliTrial:
                                     await ongoing()
                                 else:
                                     await check()
+                                await before_request()
                                 return await fetch_resource(
                                     self.socket,
                                     self.scope,
@@ -1136,6 +1151,7 @@ class BiliTrial:
                             source_hls, input_format = candidate, fmt
                             await connected(source, url, "HLS")
                             return
+                        await before_request()
                         try:
                             async with asyncio.timeout(FAST_CONNECT_SECONDS if fast else 22):
                                 reader, writer = await asyncio.open_unix_connection(self.socket)
@@ -1726,7 +1742,7 @@ class BiliTrial:
                 if self.original is not None and identity != self.original:
                     log.warning("取消续录 reason=TARGET_CHANGED attempt=%d", self.restarts)
                     return
-                if not await self._live(binding):
+                if not await self._live(binding) or await self._cooling_down():
                     # 旧回调或尚无断流后的新观测。不消耗录制机会，也不发起取流。
                     self.used = False
                     return

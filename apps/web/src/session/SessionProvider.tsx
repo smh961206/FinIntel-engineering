@@ -38,6 +38,8 @@ interface SessionContextValue {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
+type SessionCheck = "connect" | "unauthorized" | "csrf" | "stream";
+
 export function useSession(): SessionContextValue {
   const value = useContext(SessionContext);
   if (value === null) {
@@ -52,38 +54,68 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [logoutPending, setLogoutPending] = useState(false);
-  const recoveringRef = useRef(false);
+  const pendingCheck = useRef<{ kind: SessionCheck; controller: AbortController } | null>(null);
+  const authenticatedRef = useRef(false);
   const logoutInFlightRef = useRef(false);
 
   const clearQueryCache = useCallback(() => {
     queryClient.clear();
   }, [queryClient]);
 
-  const applySession = useCallback((next: Session) => {
-    setSession(next);
-    setErrorMessage(null);
-    if (next.authenticated) {
-      setPhase("authenticated");
-    } else if (next.password_required) {
-      setPhase("password_required");
-    } else {
-      setSession(null);
-      setPhase("logged_out");
-    }
+  const cancelCheck = useCallback(() => {
+    pendingCheck.current?.controller.abort();
+    pendingCheck.current = null;
   }, []);
 
+  const applySession = useCallback(
+    (next: Session | null) => {
+      authenticatedRef.current = next?.authenticated === true;
+      if (!authenticatedRef.current) clearQueryCache();
+      setErrorMessage(null);
+      if (next?.authenticated) {
+        setSession(next);
+        setPhase("authenticated");
+      } else if (next?.password_required) {
+        setSession(next);
+        setPhase("password_required");
+      } else {
+        setSession(null);
+        setPhase("logged_out");
+      }
+    },
+    [clearQueryCache],
+  );
+
   const load = useCallback(
-    async (showLoading: boolean): Promise<boolean> => {
-      if (showLoading) {
+    async (kind: SessionCheck): Promise<boolean> => {
+      const pending = pendingCheck.current?.kind;
+      if (kind === "unauthorized" && pending !== "unauthorized") {
+        // 注销在途时也立即撤下失权内容，后续核验由注销流程负责。
+        applySession(null);
+        setPhase("recovering");
+      }
+      // 断流只做后台检查，不能覆盖注销、失权重验或令牌刷新。
+      if (
+        logoutInFlightRef.current ||
+        ((kind === "stream" || kind === "csrf") && pending && pending !== "stream") ||
+        (kind === "unauthorized" && pending === "unauthorized")
+      ) {
+        return authenticatedRef.current;
+      }
+      cancelCheck();
+      const controller = new AbortController();
+      pendingCheck.current = { kind, controller };
+      if (kind === "connect") {
         setPhase("loading");
       }
       try {
-        const next = await getSession();
+        const next = await getSession(controller.signal);
+        if (controller.signal.aborted) return authenticatedRef.current;
         applySession(next);
         return next.authenticated;
       } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          throw error;
+        if (controller.signal.aborted || kind === "stream") {
+          return authenticatedRef.current;
         }
         setErrorMessage(
           isProblemError(error)
@@ -92,73 +124,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         );
         setPhase("unavailable");
         return false;
+      } finally {
+        if (!controller.signal.aborted) pendingCheck.current = null;
       }
     },
-    [applySession],
+    [applySession, cancelCheck],
   );
 
-  const recoverAfterAuthenticationLoss = useCallback(async () => {
-    if (recoveringRef.current) {
-      return false;
-    }
-    recoveringRef.current = true;
-    clearQueryCache();
-    setSession(null);
-    setPhase("recovering");
-    try {
-      return await load(false);
-    } finally {
-      recoveringRef.current = false;
-    }
-  }, [clearQueryCache, load]);
-
   useEffect(() => {
-    let active = true;
-    void getSession()
-      .then((next) => {
-        if (active) {
-          applySession(next);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setErrorMessage("无法连接本地服务，请确认 Compose 服务已启动。");
-          setPhase("unavailable");
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [applySession]);
+    void load("connect");
+    return cancelCheck;
+  }, [cancelCheck, load]);
 
   useEffect(() => {
     setProblemListener((problem) => {
       if (problem.status === 401) {
-        void recoverAfterAuthenticationLoss();
-      } else if (
-        problem.status === 403 &&
-        problem.problem.code === "CSRF_REJECTED" &&
-        !logoutInFlightRef.current &&
-        !recoveringRef.current
-      ) {
+        void load("unauthorized");
+      } else if (problem.status === 403 && problem.problem.code === "CSRF_REJECTED") {
         // 刷新令牌，保留页面输入，交由用户决定是否重新提交。
-        recoveringRef.current = true;
-        void load(false).finally(() => {
-          recoveringRef.current = false;
-        });
+        void load("csrf");
       }
     });
     return () => setProblemListener(null);
-  }, [load, recoverAfterAuthenticationLoss]);
+  }, [load]);
 
   const login = useCallback(
     async (password: string) => {
       if (session === null || session.csrf_token.length === 0) {
         throw new Error("预认证会话尚未建立");
       }
+      cancelCheck();
       setErrorMessage(null);
       try {
         const next = await loginRequest(password, session.csrf_token);
+        cancelCheck();
         applySession(next);
       } catch (error) {
         if (isProblemError(error)) {
@@ -171,7 +170,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         throw error;
       }
     },
-    [applySession, session],
+    [applySession, cancelCheck, session],
   );
 
   const logout = useCallback(async () => {
@@ -180,26 +179,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     logoutInFlightRef.current = true;
+    cancelCheck();
     setLogoutPending(true);
     setErrorMessage(null);
     try {
       await logoutRequest(current.csrf_token, newIdempotencyKey());
-      clearQueryCache();
-      setSession(null);
-      setPhase("logged_out");
-      setErrorMessage(null);
+      applySession(null);
     } catch (error) {
       let confirmedLogout = false;
       try {
         const confirmed = await getSession();
         applySession(confirmed);
-        if (!confirmed.authenticated) {
-          clearQueryCache();
-          setPhase(confirmed.password_required ? "password_required" : "logged_out");
-          confirmedLogout = true;
-        }
+        confirmedLogout = !confirmed.authenticated;
       } catch {
-        // The server could not be queried; keep the authenticated state visible.
+        // 未确认注销时保留原会话，已收到 401 则必须重新连接。
+        if (!authenticatedRef.current) setPhase("unavailable");
       }
       if (!confirmedLogout) {
         setErrorMessage("注销未被服务端确认，当前会话可能仍然有效。请重试或关闭浏览器。");
@@ -209,24 +203,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       logoutInFlightRef.current = false;
       setLogoutPending(false);
     }
-  }, [applySession, clearQueryCache, session]);
+  }, [applySession, cancelCheck, session]);
 
   const reconnect = useCallback(async () => {
-    await load(true);
+    await load("connect");
   }, [load]);
 
-  const recoverAfterStreamInterruption = useCallback(async () => {
-    try {
-      const next = await getSession();
-      applySession(next);
-      if (!next.authenticated) {
-        clearQueryCache();
-      }
-      return next.authenticated;
-    } catch {
-      return phase === "authenticated";
-    }
-  }, [applySession, clearQueryCache, phase]);
+  const recoverAfterStreamInterruption = useCallback(() => load("stream"), [load]);
 
   const contextValue: SessionContextValue = {
     phase,
