@@ -29,6 +29,18 @@ export function WorkspaceComparison({
   const min = Math.ceil((100 * minPanel) / (width - handleWidth));
   const clamp = (n: number) => Math.min(100 - min, Math.max(min, n));
   const split = clamp(percent);
+  const drag = useRef<{ id: number; x: number; start: number; span: number } | null>(null);
+  function dragTo(event: React.PointerEvent<HTMLDivElement>) {
+    const from = drag.current;
+    if (!from || from.id !== event.pointerId) return;
+    setPercent(clamp(Math.round(from.start + (100 * (event.clientX - from.x)) / from.span)));
+  }
+  function endDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (drag.current?.id !== event.pointerId) return;
+    // 快速松手时浏览器可能合并移动事件。取消和意外失去捕获不使用终止坐标。
+    if (event.type === "pointerup") dragTo(event);
+    drag.current = null;
+  }
   const body = useRef<HTMLDivElement>(null);
   const exit = useRef<HTMLButtonElement>(null);
   const divider = useRef<HTMLDivElement>(null);
@@ -79,20 +91,14 @@ export function WorkspaceComparison({
         className="group flex shrink-0 cursor-col-resize touch-none items-center justify-center border-x border-border bg-surface-muted text-muted hover:text-accent focus-visible:text-accent"
         style={{ width: handleWidth }}
         onPointerDown={(e) => {
-          if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
+          if (e.button !== 0 || drag.current || width <= handleWidth) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { id: e.pointerId, x: e.clientX, start: split, span: width - handleWidth };
         }}
-        onPointerMove={(e) => {
-          const handle = e.currentTarget;
-          const rect = handle.parentElement?.getBoundingClientRect();
-          if (rect && handle.hasPointerCapture(e.pointerId))
-            setPercent(
-              clamp(
-                Math.round(
-                  (100 * (e.clientX - rect.left - handleWidth / 2)) / (rect.width - handleWidth),
-                ),
-              ),
-            );
-        }}
+        onPointerMove={dragTo}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
         onDoubleClick={() => setPercent(50)}
         onKeyDown={(e) => {
           const next = (

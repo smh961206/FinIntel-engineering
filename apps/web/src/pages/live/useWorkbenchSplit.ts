@@ -87,6 +87,7 @@ export function useWorkbenchSplit(root: RefObject<HTMLDivElement | null>) {
   function finishSplit(event: React.PointerEvent<HTMLDivElement>) {
     const drag = splitDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.type === "pointerup") moveSplit(event);
     splitDrag.current = null;
     try {
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -121,6 +122,7 @@ export function useWorkbenchSplit(root: RefObject<HTMLDivElement | null>) {
       onPointerMove: moveSplit,
       onPointerUp: finishSplit,
       onPointerCancel: finishSplit,
+      onLostPointerCapture: finishSplit,
       onDoubleClick: resetSplit,
       onKeyDown: keyboardSplit,
     },

@@ -78,6 +78,17 @@ it("用两个任务标签对照，保留各自位置，分隔条键盘可调，�
     );
     fireEvent.doubleClick(separator);
     expect(separator).toHaveAttribute("aria-valuenow", "50");
+    Object.defineProperty(separator, "setPointerCapture", { configurable: true, value: vi.fn() });
+    fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 500 });
+    fireEvent.pointerUp(separator, { pointerId: 2, clientX: 900 });
+    expect(separator).toHaveAttribute("aria-valuenow", "50");
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 554 });
+    expect(separator).toHaveAttribute("aria-valuenow", "55");
+    fireEvent.pointerDown(separator, { button: 0, pointerId: 3, clientX: 554 });
+    fireEvent.pointerMove(separator, { pointerId: 3, clientX: 500 });
+    fireEvent.pointerCancel(separator, { pointerId: 3, clientX: 0 });
+    fireEvent.pointerUp(separator, { pointerId: 3, clientX: 20 });
+    expect(separator).toHaveAttribute("aria-valuenow", "50");
     secondary.scrollTop = 247;
     await user.click(screen.getByRole("button", { name: "退出对照" }));
     expect(primary.scrollTop).toBe(80);

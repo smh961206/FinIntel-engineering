@@ -82,11 +82,14 @@ it("直播详情左右分栏支持键盘、拖动调整并记住用户设置", (
   expect(window.localStorage.getItem("finintel.live.split")).toBe("44");
 
   fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 500 });
-  fireEvent.pointerMove(separator, { pointerId: 1, clientX: 620 });
+  fireEvent.pointerMove(separator, { pointerId: 1, clientX: 550 });
   fireEvent.pointerUp(separator, { pointerId: 1, clientX: 620 });
   expect(separator).toHaveAttribute("aria-valuenow", "54");
   expect(window.localStorage.getItem("finintel.live.split")).toBe("54");
 
+  fireEvent.pointerDown(separator, { button: 0, pointerId: 2, clientX: 500 });
+  fireEvent.pointerCancel(separator, { pointerId: 2, clientX: 0 });
+  expect(window.localStorage.getItem("finintel.live.split")).toBe("54");
   view.unmount();
   render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
   separator = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" });
