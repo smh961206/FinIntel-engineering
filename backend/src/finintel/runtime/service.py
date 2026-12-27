@@ -158,6 +158,8 @@ _DELIVERY_TERMS = {
     "SUCCESS": "SUCCESS",
 }
 
+_RECOVERED_TERMS = ("已恢复", "历史失败，已恢复", "历史失败已恢复")
+
 TASK_CONTROL_LABELS = {
     "pause_requested": "暂停中",
     "paused": "已暂停",
@@ -172,8 +174,19 @@ def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
         return None
     clauses: list[ColumnElement[bool]] = []
     for term in terms:
+        # 状态同名的博主或标题可加引号。非保留词仍按原来的字面搜索处理。
+        if (term.startswith("“") and term.endswith("”")) or (
+            term.startswith('"') and term.endswith('"')
+        ):
+            name = term[1:-1]
+            if name.upper() in _DELIVERY_TERMS or name in _RECOVERED_TERMS or name == "输入缺失":
+                clauses.append(context_search(name))
+                continue
         if state_term := _DELIVERY_TERMS.get(term.upper()):
             clauses.append(center_state() == state_term)
+            continue
+        if term in _RECOVERED_TERMS:
+            clauses.append(recovered_failure_clause())
             continue
         if term == "输入缺失":
             clauses.append(

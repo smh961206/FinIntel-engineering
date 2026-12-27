@@ -194,6 +194,10 @@ it("原失败保留诊断，已恢复不再提示修复，未知费用仍需核�
   });
   expect(taskGuidance(task)).toBeNull();
   expect(taskDisplayState(task, "UNKNOWN_EXTERNAL_EFFECT")).toBe("RECONCILE");
+  task.context.scope = "整场 · 历史失败，已恢复 · 材料覆盖不完整";
+  expect(taskDisplayState(task)).toBe("RECOVERED");
+  expect(taskGuidance(task)).toBeNull();
+  expect(taskDisplayState({ ...task, state: "PARTIAL_SUCCESS" })).toBe("PARTIAL_SUCCESS");
   task.context.scope = "历史失败，已恢复待确认";
   expect(taskDisplayState(task)).toBe("FAILED");
 });

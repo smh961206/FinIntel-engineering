@@ -19,12 +19,14 @@ function SideCard({
   label,
   side,
   expanded,
+  skipped = false,
   onToggle,
 }: {
   id: string;
   label: string;
   side: ReviewSide;
   expanded: boolean;
+  skipped?: boolean;
   onToggle: () => void;
 }) {
   const usage =
@@ -46,15 +48,23 @@ function SideCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium text-ink">{label}</span>
-        <StatusBadge tone={side.valid ? "success" : "danger"}>
-          {side.valid ? "校验通过" : "校验失败"}
-        </StatusBadge>
+        {skipped ? (
+          <StatusBadge>未调用</StatusBadge>
+        ) : side.cost_unknown && !side.output ? (
+          <StatusBadge tone="warning">待对账</StatusBadge>
+        ) : (
+          <StatusBadge tone={side.valid ? "success" : "danger"}>
+            {side.valid ? "校验通过" : "校验失败"}
+          </StatusBadge>
+        )}
       </div>
       <p className="mt-1.5 truncate text-xs font-medium text-secondary" title={side.model}>
         {side.model}
       </p>
-      <p className="mt-1 break-words text-xs leading-5 tabular-nums text-muted">{meta}</p>
-      {!side.valid && side.reason && (
+      {!skipped && (
+        <p className="mt-1 break-words text-xs leading-5 tabular-nums text-muted">{meta}</p>
+      )}
+      {!skipped && !side.valid && side.reason && (
         <p className="mt-2 break-words text-xs leading-5 text-danger">{side.reason}</p>
       )}
       {side.output !== null && (
@@ -92,23 +102,43 @@ function SideCard({
 export function TaskReviewResult({ review, completed }: { review: Review; completed: boolean }) {
   const id = useId();
   const [expanded, setExpanded] = useState({ baseline: false, candidate: false });
-  const failed = [!review.baseline.valid && "基线 A", !review.candidate.valid && "候选 B"].filter(
-    Boolean,
-  );
+  // 仅识别旧版明确写入的未调用占位。已结算的真实拒答也可能没有正文。
+  const { baseline, candidate } = review;
+  const skipped =
+    review.mode === "provider" &&
+    !candidate.valid &&
+    baseline.output === null &&
+    candidate.reason === "基线未获得可比输出，候选模型未调用" &&
+    candidate.agent_run_id === null &&
+    candidate.output === null &&
+    candidate.cost_cny === null &&
+    !candidate.cost_unknown &&
+    candidate.input_tokens === null &&
+    candidate.output_tokens === null &&
+    candidate.elapsed_ms === 0;
+  const pending = [baseline, candidate].some((side) => side.cost_unknown && !side.output);
+  const failed = [!baseline.valid && "基线 A", !candidate.valid && "候选 B"].filter(Boolean);
   const samples = review.sample_version_ids.length;
-  const passed = completed && review.safe_to_review && !failed.length && samples > 0;
-  const conclusion = failed.length
-    ? "A/B 评测未通过"
-    : passed
-      ? "A/B 评测通过"
-      : "A/B 评测需要复核";
-  const explanation = failed.length
-    ? `${failed.join("、")} 未通过校验，请核对失败原因或评测记录。`
-    : passed
-      ? "基线 A 与候选 B 均通过结构与语义校验。"
-      : !samples
-        ? "缺少复核样本，无法确认评测通过。"
-        : "评测结果仍需核验，请核对任务状态及费用。";
+  const passed = completed && review.safe_to_review && !failed.length && samples > 0 && !pending;
+  const conclusion =
+    skipped || pending
+      ? "A/B 评测尚未完成"
+      : failed.length
+        ? "A/B 评测未通过"
+        : passed
+          ? "A/B 评测通过"
+          : "A/B 评测需要复核";
+  const explanation = skipped
+    ? candidate.reason
+    : pending
+      ? "调用费用待对账，暂时无法核验评测结果。"
+      : failed.length
+        ? `${failed.join("、")} 未通过校验，请核对失败原因或评测记录。`
+        : passed
+          ? "基线 A 与候选 B 均通过结构与语义校验。"
+          : !samples
+            ? "缺少复核样本，无法确认评测通过。"
+            : "评测结果仍需核验，请核对任务状态及费用。";
   const context = [
     review.mode === "provider" ? "真实模型" : "离线回放",
     samples > 0 && `${samples} 个历史样本`,
@@ -143,6 +173,7 @@ export function TaskReviewResult({ review, completed }: { review: Review; comple
           id={`${id}-candidate`}
           label="候选 B"
           side={review.candidate}
+          skipped={skipped}
           expanded={expanded.candidate}
           onToggle={() => setExpanded((open) => ({ ...open, candidate: !open.candidate }))}
         />

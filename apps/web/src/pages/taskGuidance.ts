@@ -42,7 +42,7 @@ export function needsReconciliation(task: Task, error?: string | null) {
 // 任务中心由服务端核验交付、引用和费用后返回 SUCCESS。缓存里的预览、版本号
 // 和评测校验结果不具备同等证据，不能让列表、详情和统计产生三种判定。
 export function taskDisplayState(task: Task, error?: string | null) {
-  if (task.state === "FAILED" && /(?:^| · )历史失败，已恢复$/u.test(task.context?.scope ?? ""))
+  if (task.state === "FAILED" && task.context?.scope?.split(" · ").includes("历史失败，已恢复"))
     return needsReconciliation(task, error) ? "RECONCILE" : "RECOVERED";
   if (task.state !== "SUCCESS" && task.state !== "PARTIAL_SUCCESS") return task.state;
   if (needsReconciliation(task, error)) return "RECONCILE";

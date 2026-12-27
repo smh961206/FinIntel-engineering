@@ -600,7 +600,7 @@ function TaskListPage() {
                 key={scope}
                 label="搜索任务"
                 placeholder="搜索任务"
-                title="搜索任务、博主、直播标题或编号"
+                title="搜索任务、博主、直播标题或编号。同名标题或博主可加引号，如“已恢复”"
                 value={search}
                 onChange={setSearch}
                 maxLength={200}
