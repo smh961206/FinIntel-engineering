@@ -321,3 +321,24 @@ it("旧声学缓存把句末引号留在锚点外时仍按同一句界定位", (
     ["第二句。", 1500, "sentence"],
   ]);
 });
+
+it.each([
+  { head: "📈甲。", mark: 2, expected: 4200 },
+  { head: "📉甲。乙", mark: 3, expected: 0 },
+])("补充平面字符后的句界按码点检查，只跨标点，不跨正文 $head", ({ head, mark, expected }) => {
+  const source = segment(0, [head, "后句。"]);
+  source.word_times = [{ offset: mark, until: mark + 1, start_ms: 4200, end_ms: 4800 }];
+  const sentence = transcriptSentences([source], [])[1];
+  expect(sentence?.start_ms).toBe(expected);
+  expect(sentence?.timing).toBe(expected ? "sentence" : undefined);
+});
+
+it("分数码点不能作为片头或后句发声锚点", () => {
+  const source = segment(0, ["甲。", "乙。"]);
+  source.word_times = [
+    { offset: 0, until: 0.5, start_ms: 600, end_ms: 1000 },
+    { offset: 1.5, until: 2, start_ms: 2500, end_ms: 2700 },
+  ];
+  expect(anchorTime(source)).toBe(0);
+  expect(transcriptSentences([source], []).map((item) => item.start_ms)).toEqual([0, 0]);
+});

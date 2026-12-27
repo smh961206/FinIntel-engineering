@@ -80,11 +80,13 @@ function validatedBreaks(line: Segment, size: number) {
   return item;
 }
 
-function wordStart(line: Segment, from: number, until: number) {
+function wordStart(line: Segment, chars: readonly string[], from: number, until = chars.length) {
   const words = line.word_times;
   if (!words?.length) return undefined;
   const valid = words.filter(
     (word) =>
+      Number.isSafeInteger(word.offset) &&
+      Number.isSafeInteger(word.until) &&
       word.offset >= 0 &&
       word.offset < word.until &&
       word.start_ms >= line.start_ms &&
@@ -103,7 +105,7 @@ function wordStart(line: Segment, from: number, until: number) {
         point.until <= from &&
         point.until <= until &&
         from - point.offset <= 3 &&
-        /^[。！？!?.…；;，,：:、…”’」』）)】\s]*$/u.test(line.text.slice(point.offset, from)),
+        /^[。！？!?.…；;，,：:、…”’」』）)】\s]*$/u.test(chars.slice(point.offset, from).join("")),
     )
     .at(-1);
   if (boundary) return { start_ms: boundary.start_ms, timing: "sentence" as const };
@@ -111,7 +113,7 @@ function wordStart(line: Segment, from: number, until: number) {
 }
 
 export function anchorTime(line: Segment) {
-  return wordStart(line, 0, Array.from(line.text).length)?.start_ms ?? line.start_ms;
+  return wordStart(line, Array.from(line.text), 0)?.start_ms ?? line.start_ms;
 }
 
 export function playingSentence(
@@ -181,7 +183,7 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
       const text = chars.slice(start, end).join("");
       if (!pending) {
         const priorSentence = sentences.at(-1);
-        const estimated = wordStart(line, start, end);
+        const estimated = wordStart(line, chars, start, end);
         const anchor =
           estimated && (!priorSentence || estimated.start_ms >= priorSentence.start_ms)
             ? estimated
