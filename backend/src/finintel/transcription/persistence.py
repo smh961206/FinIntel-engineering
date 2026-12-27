@@ -52,7 +52,7 @@ from finintel.runtime.worker import (
 )
 
 from .audio import AudioSegment
-from .checkpoint import DIGEST, receipt, stage
+from .checkpoint import DIGEST, receipt, stage, valid_call_evidence
 from .pilot import resolve_next_live
 
 
@@ -162,13 +162,10 @@ def _known_usage(
     """核验一次调用的回执，计费时长仍以供应商报告为准。"""
     return (
         response.simulated == simulated
-        and response.actual_cost is not None
         and response.cost_currency == currency
-        and response.actual_cost >= 0
         and response.duration_seconds == duration
-        and bool((response.provider_request_id or "").strip())
-        and response.usage.requests == 1
         and not response.attempts
+        and valid_call_evidence(response)
     )
 
 

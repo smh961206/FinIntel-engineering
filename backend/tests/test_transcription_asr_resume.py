@@ -193,3 +193,28 @@ def test_damaged_paid_checkpoint_is_never_classified_as_not_sent() -> None:
         _replay(_empty(256), missing_checkpoint=True)
     assert error.value.side_effect_state == "unknown"
     assert not error.value.retryable
+
+
+@pytest.mark.parametrize("damage", ["duplicate", "truncated", "price", "wrong_outcome", "clean"])
+def test_replay_checks_call_evidence_even_when_ledger_digest_matches(damage: str) -> None:
+    merged = persistence._merge_empty_recovery(
+        _empty(256), _empty(256, gain=True).model_copy(update={"text": "原始结果"})
+    )
+    first, second = merged.attempts
+    if damage == "duplicate":
+        first = first.model_copy(update={"provider_request_id": " second "})
+    elif damage == "price":
+        first = first.model_copy(update={"actual_cost": Decimal("0.99")})
+    elif damage == "wrong_outcome":
+        second = second.model_copy(update={"outcome": "empty"})
+    attempts = () if damage == "truncated" else (first, second)
+    saved = merged.model_copy(update={"attempts": attempts})
+    if damage == "clean":
+        outcome = _replay(saved)
+        assert outcome.publish is not None
+        assert outcome.result_manifest == {"replayed": True, "empty_recovery": "recovered"}
+        return
+    with pytest.raises(WorkerExecutionError) as error:
+        _replay(saved)
+    assert error.value.side_effect_state == "unknown"
+    assert not error.value.retryable

@@ -77,6 +77,37 @@ async def receipt(
     return response, run.id, ledger.id
 
 
+def valid_call_evidence(response: ASRResponse) -> bool:
+    """摘要只能证明落盘内容未变，还要核对单次或一次增益恢复的逐笔证据。"""
+    if (
+        not (response.provider_request_id or "").strip()
+        or response.actual_cost is None
+        or response.actual_cost < 0
+        or not (response.cost_currency or "").strip()
+    ):
+        return False
+    if not response.attempts:
+        return response.usage.requests == 1
+    if response.simulated or len(response.attempts) != 2 or response.usage.requests != 2:
+        return False
+    first, second = response.attempts
+    return (
+        (first.role, first.preprocessing, first.outcome) == ("initial", "pcm16-v1", "empty")
+        and (second.role, second.preprocessing) == ("empty_recovery", "gain-v1")
+        and second.outcome == ("text" if response.text.strip() else "empty")
+        and bool(first.provider_request_id.strip())
+        and first.provider_request_id.strip() != second.provider_request_id.strip()
+        and second.provider_request_id == response.provider_request_id
+        and first.usage.requests == second.usage.requests == 1
+        and first.duration_seconds == second.duration_seconds == response.duration_seconds
+        and first.usage.audio_seconds + second.usage.audio_seconds == response.usage.audio_seconds
+        and first.cost_currency == second.cost_currency == response.cost_currency
+        and first.actual_cost >= 0
+        and second.actual_cost >= 0
+        and first.actual_cost + second.actual_cost == response.actual_cost
+    )
+
+
 def verify_response(
     task: Task,
     current: TaskAttempt,
@@ -100,7 +131,15 @@ def verify_response(
     simulated = provider == "fake"
     original = attempt.id == current.id
     if (
-        ledger.usage.get(DIGEST) != canonical_sha256(data)
+        current.task_id != task.id
+        or attempt.task_id != task.id
+        or run.task_attempt_id != attempt.id
+        or reservation.agent_run_id != run.id
+        or ledger.reservation_id != reservation.id
+        or ledger.quality != "reported"
+        or not isinstance(ledger.usage, dict)
+        or not isinstance(run.model_snapshot, dict)
+        or ledger.usage.get(DIGEST) != canonical_sha256(data)
         or data["task_id"] != str(task.id)
         or data["attempt_id"] != str(attempt.id)
         or data["run_id"] != str(run.id)
@@ -129,7 +168,7 @@ def verify_response(
         or ledger.native_amount != response.actual_cost
         or ledger.native_currency != response.cost_currency
         or response.simulated is not simulated
-        or not response.provider_request_id
+        or not valid_call_evidence(response)
         or response.provider_request_id != ledger.provider_request_id
         or response.duration_seconds != Decimal(spec["audio"]["sample_count"]) / 16000
     ):
