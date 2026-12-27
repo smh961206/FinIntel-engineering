@@ -9,11 +9,16 @@ from uuid import UUID, uuid4
 
 from finintel.collection.bili_parts import (
     BiliManifest,
+    BiliManifestPage,
     BiliPartState,
     BiliVideo,
     PartChange,
+    assemble_bili_pages,
     observe_bili_parts,
 )
+
+# 整份清单必须由适配器独立核实总数与完整性。分批返回时先统一验页。
+type BiliDetail = BiliManifest | tuple[BiliManifestPage, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +97,7 @@ async def refresh_bili_video(
     target: BiliVideo,
     *,
     expected_success_at: datetime | None,
-    read_detail: Callable[[BiliVideo], Awaitable[tuple[BiliManifest, datetime]]],
+    read_detail: Callable[[BiliVideo], Awaitable[tuple[BiliDetail, datetime]]],
     store: BiliRefreshStore,
     stage_contract: str,
     config_signature: str,
@@ -107,7 +112,8 @@ async def refresh_bili_video(
     if not stage_contract.strip() or not config_signature.strip():
         raise ValueError("分 P 任务缺少阶段契约或配置签名")
     target = BiliVideo.model_validate(target)
-    detail, observed_at = await read_detail(target)
+    result, observed_at = await read_detail(target)
+    detail = assemble_bili_pages(target, result) if isinstance(result, tuple) else result
     async with store.lock_video(target) as tx:
         prior = tx.current
         previous = prior.state if prior else None

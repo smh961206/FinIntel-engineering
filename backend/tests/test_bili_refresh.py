@@ -10,9 +10,16 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from finintel.collection.bili_parts import BiliManifest, BiliPart, BiliVideo, PartChange
+from finintel.collection.bili_parts import (
+    BiliManifest,
+    BiliManifestPage,
+    BiliPart,
+    BiliVideo,
+    PartChange,
+)
 from finintel.collection.bili_refresh import (
     BiliCheckpoint,
+    BiliDetail,
     BiliMediaInput,
     BiliRefreshTransaction,
     BiliTaskReceipt,
@@ -135,7 +142,7 @@ class Store:
 
     def refresh(
         self,
-        detail: BiliManifest,
+        detail: BiliDetail,
         minute: int,
         prior: BiliCheckpoint | None = None,
         *,
@@ -143,7 +150,7 @@ class Store:
         stage: str = "download.v1",
         config: str = "fixture",
     ) -> BiliCheckpoint:
-        async def read(video: BiliVideo) -> tuple[BiliManifest, datetime]:
+        async def read(video: BiliVideo) -> tuple[BiliDetail, datetime]:
             assert video == target
             assert not self.locked
             self.step("read")
@@ -336,3 +343,75 @@ def test_swapped_cid_bindings_reject_reorder_before_writing_either_unit() -> Non
         db.refresh(manifest("2", "1"), 1, prior)
     assert db.saved == before
     assert db.steps == ["read"]
+
+
+def test_partial_or_mixed_pages_do_not_publish_or_hide_later_cids() -> None:
+    db = Store()
+    full = manifest(*(str(n) for n in range(1, 24)))
+    old = db.refresh(manifest(*(str(n) for n in range(1, 23))), 0)
+    first = BiliManifestPage(
+        provider="bilibili",
+        kind="VIDEO",
+        video=VIDEO,
+        declared_total=23,
+        has_more=True,
+        parts=full.parts[:20],
+        source_revision="r2",
+    )
+    last = first.model_copy(update={"parts": full.parts[20:], "has_more": False})
+    other = BiliVideo(bvid="BVother", owner_mid=VIDEO.owner_mid)
+    wrong_owner = BiliVideo(bvid=VIDEO.bvid, owner_mid="999")
+    duplicate = last.parts[0].model_copy(update={"cid": "1"})
+    before = deepcopy(db.saved)
+    invalid: tuple[tuple[BiliManifestPage, ...], ...] = (
+        (),
+        (first,),
+        (first.model_copy(update={"declared_total": 20}),),
+        (first.model_copy(update={"has_more": False}),),
+        (first.model_copy(update={"has_more": False}), last),
+        (first, last.model_copy(update={"declared_total": 22})),
+        (first, last.model_copy(update={"video": other})),
+        (first, last.model_copy(update={"video": wrong_owner})),
+        (first, last.model_copy(update={"source_revision": "r3"})),
+        (
+            first.model_copy(update={"source_revision": None}),
+            last.model_copy(update={"source_revision": None}),
+        ),
+        (first, last.model_copy(update={"parts": (duplicate, *last.parts[1:])})),
+        (first, last.model_copy(update={"parts": tuple(reversed(last.parts))})),
+        (first, first, last),
+        (first, last.model_copy(update={"parts": last.parts[1:]})),
+    )
+    for pages in invalid:
+        with pytest.raises(ValueError, match="分 P"):
+            db.refresh(pages, 1, old)
+        assert db.saved == before
+        assert db.steps == ["read"]
+    recovered = db.refresh((first, last), 2, old)
+    assert recovered.state.manifest == full
+    assert recovered.units[:22] == old.units
+    assert db.steps == ["read", "version", "task-23", "outbox-23", "cursor", "commit", "ack"]
+
+
+def test_confirmed_twenty_is_not_a_magic_truncation_threshold() -> None:
+    db = Store()
+    full = manifest(*(str(n) for n in range(1, 23)))
+    old = db.refresh(full, 0)
+    confirmed = BiliManifestPage(
+        provider="bilibili",
+        kind="VIDEO",
+        video=VIDEO,
+        declared_total=20,
+        has_more=False,
+        parts=full.parts[:20],
+    )
+    shorter = db.refresh((confirmed,), 1, old)
+    assert shorter.units == old.units
+    assert shorter.state.manifest.part_count == 20
+    assert db.saved[VIDEO.bvid].versions[-1][1] == (
+        PartChange("21", ("UNAVAILABLE",)),
+        PartChange("22", ("UNAVAILABLE",)),
+    )
+    restored = db.refresh(full, 2, shorter)
+    assert restored.units == old.units
+    assert len(db.saved[VIDEO.bvid].outbox) == 22
