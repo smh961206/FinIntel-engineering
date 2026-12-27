@@ -56,7 +56,7 @@ export function useGlossarySelection(scope: string, revision: string) {
 
 // 重命名、删除或过滤会卸载原按钮。此时选择同一行或上一行的编辑操作，避免误触连续删除。
 export function useTermFocus() {
-  const table = useRef<HTMLTableElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const source = useRef<{ button: HTMLButtonElement; index: number } | null>(null);
   function remember(button: HTMLButtonElement, index = -1) {
@@ -67,12 +67,21 @@ export function useTermFocus() {
     const action = source.current;
     if (!action || document.activeElement !== document.body) return;
     source.current = null;
-    const rows = table.current?.querySelectorAll<HTMLButtonElement>("[data-edit-term]");
-    const near = rows?.[Math.min(action.index, rows.length - 1)];
-    const target = action.button.isConnected ? action.button : (near ?? add.current);
-    if (target?.isConnected && !target.closest('[aria-hidden="true"], [inert]')) {
-      target.focus({ preventScroll: true });
-    }
+    // 末页消失时使用筛选结果中的绝对序号，回到上一页最后一个可编辑词条。
+    const rows = panel.current?.querySelectorAll<HTMLButtonElement>("[data-edit-term]");
+    const near =
+      action.index < 0
+        ? null
+        : (panel.current?.querySelector<HTMLButtonElement>(
+            `[data-edit-term="${String(action.index)}"]`,
+          ) ?? rows?.[rows.length - 1]);
+    const search = panel.current?.querySelector<HTMLInputElement>("input[data-search-field]");
+    const target = [action.button, near, add.current, search].find(
+      (el) => el?.isConnected && !el.disabled && !el.closest('[aria-hidden="true"], [inert]'),
+    );
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (target !== action.button) target.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
-  return { table, add, remember, restore };
+  return { panel, add, remember, restore };
 }

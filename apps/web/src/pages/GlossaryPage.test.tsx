@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -594,4 +594,75 @@ it("词条搜索刷新时不额外保存搜索内容，忽略过期版本或非�
     expect(restored).not.toHaveFocus();
     view.unmount();
   }
+});
+
+function mockTermCount(count: number) {
+  const glossary: Glossary = {
+    id: null,
+    creator_id: null,
+    base_version_id: null,
+    revision: 0,
+    state: "seed",
+    created_at: null,
+    published_at: null,
+    terms: Array.from({ length: count }, (_, index) => ({
+      term: "指标" + String(index + 1),
+      cues: [],
+      approved_aliases: [],
+    })),
+  };
+  server.use(
+    http.get("*/api/v1/glossary", () => HttpResponse.json(glossary)),
+    http.get("*/api/v1/glossary/versions", () => HttpResponse.json({ items: [] })),
+  );
+  window.history.replaceState({}, "", "/glossary");
+}
+
+it.each(["删除", "改名"])("末页只剩一条，%s后不再匹配时回到上一页末行", async (action) => {
+  const user = userEvent.setup();
+  mockTermCount(51);
+  render(<App />);
+  await user.type(await screen.findByRole("textbox", { name: "搜索词条" }), "指标");
+  await user.click(screen.getByRole("button", { name: "下一页" }));
+  if (action === "删除") {
+    await user.click(screen.getByRole("button", { name: "删除 指标51" }));
+    await user.click(screen.getByRole("button", { name: "删除" }));
+  } else {
+    await user.click(screen.getByRole("button", { name: "编辑 指标51" }));
+    const edit = within(screen.getByRole("dialog"));
+    const name = edit.getByRole("textbox", { name: "标准词" });
+    await user.clear(name);
+    await user.type(name, "已更名");
+    await user.click(edit.getByRole("button", { name: "确认" }));
+  }
+  const last = screen.getByRole("button", { name: "编辑 指标50" });
+  await waitFor(() => expect(last).toHaveFocus());
+});
+
+it("新增达到词条上限，返回可继续操作的搜索框", async () => {
+  const user = userEvent.setup();
+  mockTermCount(4999);
+  render(<App />);
+  const add = await screen.findByRole("button", { name: "新增词条" });
+  await user.click(add);
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByRole("textbox", { name: "标准词" }), "新增词");
+  await user.click(dialog.getByRole("button", { name: "确认" }));
+  expect(add).toBeDisabled();
+  const search = screen.getByRole("textbox", { name: "搜索词条" });
+  await waitFor(() => expect(search).toHaveFocus());
+});
+
+it("关闭词条弹窗后手动切到搜索，延迟回焦不抢占", async () => {
+  const user = userEvent.setup();
+  mockTermCount(2);
+  render(<App />);
+  const edit = await screen.findByRole("button", { name: "编辑 指标1" });
+  const search = screen.getByRole("textbox", { name: "搜索词条" });
+  await user.click(edit);
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  search.focus();
+  // Radix 的关闭回调在下一次事件循环执行。
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(search).toHaveFocus();
 });

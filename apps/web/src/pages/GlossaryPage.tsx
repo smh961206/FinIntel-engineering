@@ -402,7 +402,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const conflicts = conflictAliases(owner ? [...(global.data?.terms ?? []), ...terms] : terms);
   const selection = useGlossarySelection(scope, displayed?.id ?? work ?? "seed");
   const {
-    table: termTable,
+    panel: termPanel,
     add: addTerm,
     remember: rememberTrigger,
     restore: restoreTermFocus,
@@ -420,6 +420,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
     JSON.stringify([search, preview?.id ?? work]),
     pageSize,
   );
+  const termOffset = pagination.controls.page * pageSize;
   const historyItems = (history.data?.items ?? []).filter((item) =>
     archivedHistory ? item.state === "discarded" : item.state !== "discarded",
   );
@@ -604,7 +605,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           />
         )}
       </div>
-      <div className="surface-panel overflow-clip">
+      <div ref={termPanel} className="surface-panel overflow-clip">
         <PanelTitle
           icon={ListTree}
           title="词条列表"
@@ -656,11 +657,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           </div>
         )}
         <div className="[overflow-wrap:anywhere]">
-          <table
-            ref={termTable}
-            aria-label="词条列表"
-            className="data-table w-full text-left @max-2xl:block"
-          >
+          <table aria-label="词条列表" className="data-table w-full text-left @max-2xl:block">
             <thead className="column-heading bg-surface-muted text-xs font-medium text-secondary @max-2xl:sr-only">
               <tr>
                 <th className="w-[23%] px-4 py-3">标准词</th>
@@ -704,9 +701,9 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                         aria-label={`编辑 ${item.term}`}
                         title="编辑词条"
                         disabled={locked}
-                        data-edit-term=""
+                        data-edit-term={termOffset + index}
                         onClick={(event) => {
-                          rememberTrigger(event.currentTarget, index);
+                          rememberTrigger(event.currentTarget, termOffset + index);
                           setEditing(item);
                         }}
                       >
@@ -719,7 +716,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                         title="删除词条"
                         disabled={locked}
                         onClick={(event) => {
-                          rememberTrigger(event.currentTarget, index);
+                          rememberTrigger(event.currentTarget, termOffset + index);
                           setRemoving(item);
                         }}
                       >

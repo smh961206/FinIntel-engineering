@@ -170,6 +170,15 @@ def check_term_position(page, width: int, height: int) -> None:
     expect(page.get_by_role("dialog", name="编辑词条")).to_be_visible()
     page.keyboard.press("Escape")
     expect(edit).to_be_focused()
+    page.get_by_role("button", name="删除 分页词条51", exact=True).click()
+    page.get_by_role("dialog", name="删除词条").get_by_role("button", name="删除", exact=True).click()
+    previous = page.get_by_role("button", name="编辑 分页词条50", exact=True)
+    expect(previous).to_be_focused()
+    expect(previous).to_be_in_viewport()
+    assert previous.evaluate("""button => {
+      const r = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }""")
     global_row.click()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
 
