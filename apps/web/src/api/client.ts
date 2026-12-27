@@ -6,11 +6,16 @@ export type ApiSchemas = components["schemas"];
 export type Problem = ApiSchemas["Problem"];
 
 type ProblemListener = (problem: ProblemError) => void;
+type ProblemOwner = { notify: ProblemListener; generation: () => number };
 
-let problemListener: ProblemListener | null = null;
+let problemOwner: ProblemOwner | null = null;
+const requestOwners = new WeakMap<Request, { owner: ProblemOwner; generation: number }>();
 
-export function setProblemListener(listener: ProblemListener | null): void {
-  problemListener = listener;
+export function setProblemListener(
+  listener: ProblemListener | null,
+  generation: () => number = () => 0,
+): void {
+  problemOwner = listener ? { notify: listener, generation } : null;
 }
 
 export class ProblemError extends Error {
@@ -93,10 +98,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const problemMiddleware: Middleware = {
-  async onResponse({ response }) {
+  onRequest({ request }) {
+    if (problemOwner) {
+      requestOwners.set(request, { owner: problemOwner, generation: problemOwner.generation() });
+    }
+  },
+  async onResponse({ request, response }) {
     if (!response.ok) {
       const problem = await parseProblem(response.clone());
-      problemListener?.(problem);
+      // 原调用始终收到错误。只有发起请求的工作区和会话仍有效时才通知全局监听器。
+      const source = requestOwners.get(request);
+      if (
+        source &&
+        source.owner === problemOwner &&
+        source.generation === problemOwner.generation()
+      ) {
+        problemOwner.notify(problem);
+      }
       throw problem;
     }
   },

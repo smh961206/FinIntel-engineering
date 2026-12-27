@@ -145,24 +145,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
+    setProblemListener(
+      (problem) => {
+        if (problem.status === 401) {
+          void load("unauthorized");
+        } else if (problem.status === 403 && problem.problem.code === "CSRF_REJECTED") {
+          // 刷新令牌，保留页面输入，交由用户决定是否重新提交。
+          void load("csrf");
+        }
+      },
+      () => activeGeneration.current,
+    );
     void load("connect");
     return () => {
+      setProblemListener(null);
       activeGeneration.current += 1;
       cancelCheck();
     };
   }, [cancelCheck, load]);
-
-  useEffect(() => {
-    setProblemListener((problem) => {
-      if (problem.status === 401) {
-        void load("unauthorized");
-      } else if (problem.status === 403 && problem.problem.code === "CSRF_REJECTED") {
-        // 刷新令牌，保留页面输入，交由用户决定是否重新提交。
-        void load("csrf");
-      }
-    });
-    return () => setProblemListener(null);
-  }, [load]);
 
   const login = useCallback(
     async (password: string) => {
