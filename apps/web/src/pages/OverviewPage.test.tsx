@@ -1,8 +1,9 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
+import { useLayoutStore } from "../stores/layoutStore";
 import { canReopenTab } from "../stores/closedTabPath";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
@@ -365,4 +366,270 @@ it.each([
 it("恢复总览范围只接受明确的平台、日期和标签内的筛选标记", () => {
   for (const suffix of ["", "&platform=bilibili", "&start=2024-02-29", "&end=2025-12-31&refined=1"])
     expect(canReopenTab("/live?from=overview" + suffix)).toBe(true);
+});
+
+const limited = "/live?from=overview&platform=douyin&start=2026-12-24";
+const savedFilters = {
+  search: "库存",
+  monitor: "all",
+  scope: null,
+  collapsed: false,
+  state: "ACTIVE",
+};
+
+it.each([
+  { source: "/live?from=overview", snapshot: null, action: "查看全部直播" },
+  {
+    source: limited,
+    snapshot: { source: "/live?from=overview", value: savedFilters },
+    action: "仅按总览范围查看",
+  },
+  {
+    source: limited,
+    snapshot: {
+      source: limited,
+      value: {
+        ...savedFilters,
+        scope: { platform: "bilibili", name: "旧博主", creator_id: "old" },
+      },
+    },
+    action: "仅按总览范围查看",
+  },
+  {
+    source: limited,
+    snapshot: { source: limited, value: { ...savedFilters, state: "invalid" } },
+    action: "仅按总览范围查看",
+  },
+])(
+  "筛选快照失效时先停止，用户确认后才重新查询 $source ($snapshot)",
+  async ({ source, snapshot, action }) => {
+    const user = userEvent.setup();
+    const requests: URLSearchParams[] = [];
+    server.use(
+      http.get("*/api/v1/live-sessions", ({ request }) => {
+        requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ items: [session], total_count: 1, next_cursor: null });
+      }),
+    );
+    if (snapshot)
+      useLayoutStore
+        .getState()
+        .setTabValue("/live", "live.overview.filters", JSON.stringify(snapshot));
+    window.history.replaceState({}, "", source + "&refined=1");
+    render(<App />);
+    expect(await screen.findByText("此前的直播筛选已失效")).toBeVisible();
+    expect(requests).toHaveLength(0);
+    await user.click(screen.getByRole("link", { name: action }));
+    expect(await screen.findByText(session.title ?? "")).toBeVisible();
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual(
+      source === limited
+        ? { limit: "25", platform: "douyin", from: "2026-12-23T16:00:00.000Z" }
+        : { limit: "25" },
+    );
+  },
+);
+
+it("旧版单份快照及其页码可恢复，改动全部直播后后退和前进各自恢复，不把搜索词写入地址", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      const second = params.has("cursor");
+      return HttpResponse.json({
+        items: [
+          {
+            ...session,
+            id: second ? "second" : "first",
+            title: (params.get("q") ?? "全部") + (second ? "次页" : "首页"),
+          },
+        ],
+        total_count: 26,
+        next_cursor: second ? null : "new",
+      });
+    }),
+  );
+  const { setTabValue } = useLayoutStore.getState();
+  setTabValue(
+    "/live",
+    "live.overview.filters",
+    JSON.stringify({ source: limited, value: savedFilters }),
+  );
+  setTabValue(
+    "/live",
+    "live.overview.page",
+    JSON.stringify({ scope: JSON.stringify(["库存", null, "ACTIVE", limited]), page: 1 }),
+  );
+  window.history.replaceState({}, "", limited + "&refined=1");
+  render(<App />);
+  await screen.findByText("库存次页");
+  expect(requests.map((params) => params.get("cursor"))).toEqual([null, "new"]);
+  const origin = within(screen.getByRole("region", { name: "来自总览的直播范围" }));
+  await user.click(origin.getByRole("link", { name: "全部直播" }));
+  await screen.findByText("全部首页");
+  await user.type(screen.getByLabelText("搜索直播记录"), "另一场");
+  await screen.findByText("另一场首页");
+  expect(location.search).toBe("?from=overview&refined=1");
+  act(() => window.history.back());
+  await screen.findByText("库存次页");
+  expect(screen.getByLabelText("搜索直播记录")).toHaveValue("库存");
+  expect(location.pathname + location.search).toBe(limited + "&refined=1");
+  act(() => window.history.forward());
+  await screen.findByText("另一场首页");
+  expect(screen.getByLabelText("搜索直播记录")).toHaveValue("另一场");
+});
+
+it.each([true, false])(
+  "总览冷缓存用新游标恢复页码，人工滚动后不再抢位置，中断=%s",
+  async (interrupted) => {
+    const user = userEvent.setup();
+    const cursors: (string | null)[] = [];
+    let cold = false;
+    let finish = () => {};
+    const ready = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    server.use(
+      http.get("*/api/v1/live-sessions", async ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        cursors.push(cursor);
+        if (cold && cursor) await ready;
+        return HttpResponse.json({
+          items: [
+            { ...session, id: cursor ? "second" : "first", title: cursor ? "第二页" : "第一页" },
+          ],
+          total_count: 26,
+          next_cursor: cursor ? null : cold ? "new" : "old",
+        });
+      }),
+    );
+    const first = render(<App />);
+    await user.click(await screen.findByRole("button", { name: "下一页" }));
+    await screen.findByText("第二页");
+    first.unmount();
+    cold = true;
+    const page = await overview();
+    await page.findByText("正在恢复之前的页码…");
+    await waitFor(() => expect(cursors).toEqual([null, "old", null, "new"]));
+    if (interrupted) fireEvent.wheel(window);
+    finish();
+    await waitFor(() => expect(page.queryByText("正在恢复之前的页码…")).toBeNull());
+    if (interrupted)
+      await waitFor(() => expect(page.getByRole("button", { name: "下一页" })).toBeEnabled());
+    expect(await page.findByText(interrupted ? "第一页" : "第二页")).toBeVisible();
+  },
+);
+
+it.each(["重复", "上限", "末页"])("总览页码补读遇到%s停止，并明确告知", async (reason) => {
+  const cursors: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions", ({ request }) => {
+      cursors.push(new URL(request.url).searchParams.get("cursor"));
+      return HttpResponse.json({
+        items: [{ ...session, id: "id-" + String(cursors.length) }],
+        total_count: 1000,
+        next_cursor:
+          reason === "重复" ? "repeat" : reason === "末页" ? null : String(cursors.length),
+      });
+    }),
+  );
+  useLayoutStore
+    .getState()
+    .setTabValue(
+      "/",
+      "overview.recent.page",
+      JSON.stringify({ scope: JSON.stringify(["all", "", ""]), page: 35 }),
+    );
+  const page = await overview();
+  await page.findByText(/原页暂时无法定位/);
+  expect(cursors).toHaveLength(reason === "重复" ? 2 : reason === "末页" ? 1 : 10);
+});
+
+it("总览回到同一平台，换场后按新的在播排除项恢复第二页", async () => {
+  const user = userEvent.setup();
+  let current = "live-before";
+  const pages: [string | null, string | null][] = [];
+  server.use(
+    http.get("*/api/v1/live-monitors", () => HttpResponse.json({ items: [monitor] })),
+    http.get("*/api/v1/live-sessions", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (params.has("state"))
+        return HttpResponse.json({
+          items: [{ ...session, id: current }],
+          total_count: 1,
+          next_cursor: null,
+        });
+      const cursor = params.get("cursor");
+      const excluded = params.get("exclude_id");
+      if (cursor) pages.push([excluded, cursor]);
+      return HttpResponse.json({
+        items: [
+          {
+            ...session,
+            id: cursor ? "past-2" : "past-1",
+            title: (excluded ?? "pending") + (cursor ? "次页" : "首页"),
+          },
+        ],
+        total_count: 26,
+        next_cursor: cursor ? null : "next-" + String(excluded),
+      });
+    }),
+  );
+  useLayoutStore.getState().setTabValue("/", "overview.site", JSON.stringify("douyin"));
+  const feed = within((await overview()).getByRole("region", { name: "近期直播" }));
+  await feed.findByText("live-before首页");
+  await user.click(feed.getByRole("button", { name: "下一页" }));
+  await feed.findByText("live-before次页");
+  await user.click(feed.getByRole("link", { name: "查看更多" }));
+  const back = await screen.findByRole("link", { name: "返回总览" });
+  current = "live-after";
+  await user.click(back);
+  const resumed = within(await screen.findByRole("region", { name: "近期直播" }));
+  expect(await resumed.findByText("live-after次页")).toBeVisible();
+  expect(resumed.getByRole("button", { name: "抖音" })).toHaveAttribute("aria-pressed", "true");
+  expect(pages).toEqual([
+    ["live-before", "next-live-before"],
+    ["live-after", "next-live-after"],
+  ]);
+});
+
+it("直播范围恢复失败保留已读取的场次，手动重试沿用平台和日期", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      const next = params.has("cursor");
+      if (next && requests.length === 2) return new HttpResponse(null, { status: 404 });
+      return HttpResponse.json({
+        items: [{ ...session, id: next ? "after" : "before", title: next ? "重试成功" : "已读取" }],
+        total_count: 26,
+        next_cursor: next ? null : "continue",
+      });
+    }),
+  );
+  window.history.replaceState({}, "", limited);
+  useLayoutStore
+    .getState()
+    .setTabValue(
+      "/live",
+      "live.overview.page",
+      JSON.stringify([
+        { source: limited, scope: JSON.stringify(["", null, "all", limited]), page: 1 },
+      ]),
+    );
+  render(<App />);
+  const retry = await screen.findByRole("button", { name: "重试加载" });
+  expect(screen.getByText("已读取")).toBeVisible();
+  expect(requests).toHaveLength(2);
+  await user.click(retry);
+  expect(await screen.findByText("重试成功")).toBeVisible();
+  expect(requests.map((params) => params.get("cursor"))).toEqual([null, "continue", "continue"]);
+  for (const params of requests)
+    expect(Object.fromEntries(params)).toMatchObject({
+      platform: "douyin",
+      from: "2026-12-23T16:00:00.000Z",
+    });
 });

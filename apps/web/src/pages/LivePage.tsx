@@ -7,7 +7,7 @@ import { LiveProcessing } from "./live/LiveProcessing";
 import { RecordingDiagnostics } from "./live/RecordingDiagnostics";
 import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
-import { useCursorPagination } from "../lib/usePagination";
+import { useLivePagination } from "./live/useLivePagination";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "../session/SessionProvider";
 import { stopRecording } from "../api/recordingStop";
@@ -26,7 +26,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionPageRows, useActiveLiveSessions, useLiveSessions } from "./useLiveSessions";
-import { allOverviewLive, readOverviewRange, type OverviewRange } from "./live/overviewRange";
+import {
+  allOverviewLive,
+  rangeSnapshots,
+  readOverviewRange,
+  type OverviewRange,
+} from "./live/overviewRange";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import {
@@ -491,6 +496,29 @@ const initial: Filters = {
   search: "",
 };
 
+type LiveSnapshot = { source: string; value: Filters };
+
+function validSnapshot(filters: Partial<Filters> | undefined, range: OverviewRange) {
+  if (!filters || typeof filters.search !== "string" || typeof filters.collapsed !== "boolean")
+    return false;
+  if (
+    !sessionFilters.some(([state]) => state === filters.state) ||
+    typeof filters.monitor !== "string" ||
+    !["all", "LIVE", "OFFLINE", "UNKNOWN"].includes(filters.monitor)
+  )
+    return false;
+  const { scope } = filters;
+  // 限定范围隐藏监控栏，失效的博主筛选不能覆盖总览指定的平台。
+  return (
+    scope === null ||
+    (!range.limited &&
+      typeof scope?.creator_id === "string" &&
+      !!scope.creator_id.trim() &&
+      typeof scope.name === "string" &&
+      ["douyin", "bilibili"].includes(scope.platform))
+  );
+}
+
 let lastVisitedSessionId: string | undefined;
 
 function Directory({
@@ -513,10 +541,11 @@ function Directory({
     ...(value.scope ? { creator_id: value.scope.creator_id, platform: value.scope.platform } : {}),
     ...(value.state !== "all" ? { state: value.state } : {}),
   });
-  const pagination = useCursorPagination(
+  const pagination = useLivePagination(
     range ? "live.overview.page" : "live.page",
     JSON.stringify([value.search, value.scope, value.state, ...(range ? [range.href] : [])]),
     list,
+    { source: range?.href, ready: value.search.trim() === serverQuery },
   );
   const pageRows = liveSessionPageRows(list.data?.pages ?? [], pagination.page).filter(
     (row) => !range || range.matches(row),
@@ -742,6 +771,11 @@ function Directory({
                 ))}
               </div>
             )}
+            {!preview && pagination.hint && (
+              <p role="status" className="px-4 py-2 text-xs text-secondary">
+                {pagination.hint}
+              </p>
+            )}
             {!preview && <Pagination sticky {...pagination.controls} />}
           </section>
         </div>
@@ -756,13 +790,13 @@ export function LivePage() {
   const monitor = params.get("monitor");
   const [filters, setFilters] = useTabState<Filters>("live.filters", initial);
   const range = readOverviewRange(params);
-  const [recent, saveRecent] = useTabState<{ source: string; value: Filters } | null>(
+  const [recent, saveRecent] = useTabState<LiveSnapshot | LiveSnapshot[] | null>(
     "live.overview.filters",
     null,
   );
   const [, setParams] = useSearchParams();
-  const fromOverview =
-    range && params.has("refined") && recent?.source === range.href ? recent.value : initial;
+  const snapshots = rangeSnapshots(recent, range?.href);
+  const fromOverview = params.has("refined") ? snapshots.current?.value : initial;
   const previous = useRef<string | undefined>(undefined);
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -844,13 +878,28 @@ export function LivePage() {
             </Link>
           }
         />
-      ) : range ? (
+      ) : range && (!fromOverview || !validSnapshot(fromOverview, range)) ? (
+        <EmptyState
+          title="此前的直播筛选已失效"
+          description="本机没有对应的筛选记录，请选择要重新查看的范围。"
+          action={
+            <div className="flex flex-wrap justify-center gap-4">
+              <Link to="/" className="text-accent">
+                返回总览
+              </Link>
+              <Link to={range.href} replace className="text-accent">
+                {range.limited ? "仅按总览范围查看" : "查看全部直播"}
+              </Link>
+            </div>
+          }
+        />
+      ) : range && fromOverview ? (
         <Directory
           key={range.href}
           range={range}
           value={fromOverview}
           update={(next) => {
-            saveRecent({ source: range.href, value: next });
+            saveRecent(snapshots.save({ source: range.href, value: next }));
             if (!params.has("refined"))
               setParams({ ...Object.fromEntries(params), refined: "1" }, { replace: true });
           }}

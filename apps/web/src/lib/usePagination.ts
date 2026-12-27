@@ -10,7 +10,7 @@ interface RemotePages {
   fetchNextPage: () => Promise<{ isSuccess: boolean }>;
 }
 
-function usePageIndex(key: string, scope: string, count: number) {
+function usePageIndex(key: string, scope: string, count = Infinity) {
   const [saved, setSaved] = useTabState(key, { scope, page: 0 });
   const page = saved.scope === scope ? Math.min(saved.page, Math.max(0, count - 1)) : 0;
   const currentScope = useRef(scope);
@@ -42,13 +42,22 @@ export function usePagination<T>(items: readonly T[], key: string, scope = "", s
 }
 
 export function useCursorPagination(key: string, scope: string, query: RemotePages, size = 25) {
+  return cursorPagination(query, usePageIndex(key, scope), size);
+}
+
+export function cursorPagination(
+  query: RemotePages,
+  index: { page: number; go: (page: number) => void },
+  size = 25,
+) {
   const pages = query.data?.pages;
   const loaded = pages?.length ?? 0;
   const total = pages?.at(-1)?.total_count;
   // 总页数用于展示；只有已取回的页可以直接切换，后续页仍通过游标获取。
   const count = total == null ? undefined : Math.ceil(total / size);
   const available = Math.min(loaded, count ?? loaded);
-  const { page, go } = usePageIndex(key, scope, available);
+  const page = Math.min(index.page, Math.max(0, available - 1));
+  const { go } = index;
   const cached = page + 1 < available;
   const canNext = cached || (query.hasNextPage && (count == null || page + 1 < count));
   return {

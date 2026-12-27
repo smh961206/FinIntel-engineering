@@ -1,7 +1,8 @@
 import { OverviewResume } from "./OverviewResume";
 import { allOverviewLive, overviewRange } from "./live/overviewRange";
 import { Pagination } from "../components/Pagination";
-import { useCursorPagination, usePagination } from "../lib/usePagination";
+import { usePagination } from "../lib/usePagination";
+import { useLivePagination } from "./live/useLivePagination";
 import { useRef } from "react";
 import { ArrowDown, History, Radio, Wallet } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -133,10 +134,13 @@ export function OverviewPage() {
     },
     { enabled: !!range },
   );
-  const pagination = useCursorPagination(
+  const pagination = useLivePagination(
     "overview.recent.page",
     JSON.stringify([site, fromDate, toDate]),
     sessions,
+    {
+      ready: !!range && !monitors.isPending && (!liveMonitors.length || !activeSessions.isFetching),
+    },
   );
   const rows = liveSessionPageRows(sessions.data?.pages ?? [], pagination.page);
   const livePagination = usePagination(liveMonitors, "overview.active.page");
@@ -385,6 +389,11 @@ export function OverviewPage() {
               </div>
             ))}
           </div>
+        )}
+        {!invalidRange && !preview && pagination.hint && (
+          <p role="status" className="px-4 py-2 text-xs text-secondary">
+            {pagination.hint}
+          </p>
         )}
         {!invalidRange && !preview && <Pagination sticky {...pagination.controls} />}
       </section>

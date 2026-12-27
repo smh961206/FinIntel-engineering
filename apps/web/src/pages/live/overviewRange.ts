@@ -65,3 +65,19 @@ export function readOverviewRange(params: URLSearchParams) {
     params.get("end") ?? "",
   );
 }
+
+// 每个来源只记最后一次选择，限制历史长度。旧版只保存单份快照。
+export function rangeSnapshots<T extends { source?: string }>(
+  saved: T | T[] | null,
+  source: string | undefined,
+) {
+  const entries = (Array.isArray(saved) ? saved : [saved]).filter(
+    (item): item is T => !!item && typeof item === "object",
+  );
+  return {
+    current: entries.find((item) => item.source === source),
+    save(next: T) {
+      return [next, ...entries.filter((item) => item.source !== source)].slice(0, 10);
+    },
+  };
+}

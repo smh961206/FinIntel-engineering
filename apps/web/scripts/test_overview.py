@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID
 
 from browser_preflight import require_local_browser
@@ -299,6 +299,10 @@ def verify(
         expect(source.get_by_role("link", name="返回总览")).to_have_attribute(
             "href", "/"
         )
+        search = page.get_by_label("搜索直播记录", exact=True)
+        search.fill("价值投资")
+        page.wait_for_url("**/live?from=overview&platform=bilibili&refined=1")
+        assert "价值投资" not in unquote(urlsplit(page.url).query)
         source.get_by_role("link", name="全部直播", exact=True).click()
         records = page.get_by_role("region", name="全部直播记录")
         row = records.get_by_role("link", name="市场研判", exact=False)
@@ -315,6 +319,15 @@ def verify(
         expect(monitors_region.get_by_text("海风说财经账号", exact=True)).to_have_count(
             0
         )
+        search.fill("市场研判")
+        page.wait_for_url("**/live?from=overview&refined=1")
+        assert "市场研判" not in unquote(urlsplit(page.url).query)
+        page.go_back()
+        expect(narrowed).to_be_visible()
+        expect(search).to_have_value("价值投资")
+        page.go_forward()
+        expect(records).to_be_visible()
+        expect(search).to_have_value("市场研判")
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert "25" in list_limits
     assert ("100" in list_limits) == (not empty), list_limits
