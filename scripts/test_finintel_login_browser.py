@@ -7,20 +7,23 @@ import re
 import sys
 import warnings
 from collections import Counter
+from collections.abc import Callable
 from datetime import datetime
 from urllib.parse import urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import TimeoutError as BrowserTimeout
 
 ORIGIN = "http://127.0.0.1:8080"
 API = "/api/v1/"
 LOGIN = API + "session/login"
 SIZES = ((1440, 900), (390, 844))
 READS = re.compile(
-    r"/api/v1/(session|health|snapshot|creators|credentials|live-monitors|notifications(?:/health)?|"
-    r"tasks|live-sessions(?:/[a-f0-9-]{36}(?:/playback)?)?|"
+    r"/api/v1/(session|health|snapshot|creators(?:/[a-f0-9-]{36}(?:/accounts)?)?|credentials|"
+    r"live-monitors|notifications(?:/health)?|"
+    r"tasks(?:/[a-f0-9-]{36}(?:/attempts|/trace)?)?|live-sessions(?:/[a-f0-9-]{36}(?:/playback)?)?|"
     r"contents/[a-f0-9-]{36}/(?:transcript|timeline|live-summary))"
 )
 
@@ -36,6 +39,8 @@ class Guard:
         self.logged = False
         self.session = False
         self.target = ""
+        self.today_ids: set[str] = set()
+        self.denied: Counter[str] = Counter()
         self.loaded: Counter[str] = Counter()
 
     def route(self, route: Route) -> None:
@@ -53,6 +58,33 @@ class Guard:
             route.abort()
             return
         elif path.startswith(API) and not READS.fullmatch(path):
+            # 头像可能经采集器外呼。媒体、长连接及未识别路由也不放行。
+            if path.endswith("/avatar"):
+                kind = "avatar"
+            elif path == API + "stream":
+                kind = "stream"
+            elif request.resource_type in {"media", "image"} or "/media/" in path:
+                kind = "media"
+            else:
+                family = path.removeprefix(API).split("/")[0]
+                kind = (
+                    family
+                    if family
+                    in {
+                        "contents",
+                        "live-sessions",
+                        "accounts",
+                        "tasks",
+                        "notifications",
+                        "creators",
+                        "reports",
+                        "settings",
+                        "external-services",
+                    }
+                    else "other"
+                )
+                self.errors["unexpected_reads"] += 1
+            self.denied[kind.replace("-", "_")] += 1
             self.errors["reads_blocked"] += 1
             route.abort()
             return
@@ -61,6 +93,7 @@ class Guard:
             or path in ("/", "/live", "/creators", "/tasks")
             or re.fullmatch(r"/live/[a-f0-9-]{36}", path)
         ):
+            self.denied["static_or_page"] += 1
             route.abort()
             return
         try:
@@ -79,14 +112,17 @@ class Guard:
                 self.logged = data.get("authenticated") is True
             elif path == API + "live-sessions":
                 for row in response.json()["items"]:
+                    moment = datetime.fromisoformat(row["detected_at"])
+                    zone = ZoneInfo("Asia/Shanghai")
+                    if moment.astimezone(zone).date() == datetime.now(zone).date():
+                        self.today_ids.add(str(UUID(row["id"])))
                     if (
                         row["platform"] == "bilibili"
                         and row["session_state"] == "CLOSED"
-                        and row["creator_name"] == "申明辉"
+                        and "申明辉" in (row["creator_name"], row.get("platform_nickname"))
                         and row.get("ended_at")
                     ):
-                        self.target = str(UUID(row["id"]))
-                        break
+                        self.target = self.target or str(UUID(row["id"]))
             if response.status == 200:
                 self.loaded[path] += 1
             route.fulfill(response=response)
@@ -107,64 +143,142 @@ def measure(page: Page, name: str) -> bool:
 def visit(page: Page, guard: Guard, name: str, path: str, label: str, api: str) -> bool:
     before = guard.loaded[API + api]
     page.goto(ORIGIN + path, wait_until="domcontentloaded")
-    page.locator(f'[aria-label="{label}"]:visible').first.wait_for()
+    selector = f'[aria-label="{label}"]:visible'
+    if name == "today":
+        selector += (
+            ', [aria-label="全部直播记录"]:visible, [aria-label="来自总览的直播范围"]:visible, '
+            'input[aria-label="搜索直播记录"]:visible, a[href^="/live/"]:visible'
+        )
+    page.locator(selector).first.wait_for(timeout=3000)
     for _ in range(30):
         if guard.loaded[API + api] > before:
             break
         page.wait_for_timeout(100)
     ready = guard.loaded[API + api] > before
     mark(name + "_loaded", ready)
-    return measure(page, name) and ready
+    layout = measure(page, name)
+    if name == "today":
+        scoped = page.locator('[aria-label="总览直播记录"]:visible').count() > 0
+        # 旧版页面可能只显示全部场次。用实际列表链接和北京时间发现日期交叉核对。
+        displayed = sum(
+            page.locator(f'a[href^="/live/{sid}"]:visible').count() > 0 for sid in guard.today_ids
+        )
+        mark("today_scoped", scoped)
+        mark("today_rows", displayed)
+        ready &= displayed > 0 or (scoped and not guard.today_ids)
+    return layout and ready
+
+
+def step(name: str, check: Callable[[], bool]) -> bool:
+    try:
+        ok = check()
+    except BrowserTimeout:
+        mark(name + "_timeout", True)
+        ok = False
+    except Exception:
+        mark(name + "_error", True)
+        ok = False
+    mark(name + "_ok", ok)
+    return ok
 
 
 def inspect_pages(page: Page, guard: Guard) -> bool:
     today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
     daily = f"/live?from=overview&start={today}&end={today}"
-    ok = visit(page, guard, "creators", "/creators", "博主列表", "creators")
-    ok &= visit(page, guard, "today", daily, "总览直播记录", "live-sessions")
-    if not guard.target:
-        page.locator('[aria-label="搜索直播记录"]').first.fill("申明辉")
-        page.wait_for_timeout(950)
-    mark("closed_bilibili", bool(guard.target))
-    if guard.target:
-        sid = guard.target
-        page.goto(ORIGIN + "/live/" + sid, wait_until="domcontentloaded")
-        page.get_by_role("button", name="AI 处理进度", exact=True).wait_for()
-        ok &= measure(page, "detail")
-        for name, fields in (
-            ("录制诊断", (("recording", "录制结果与核验|尚未创建录制|暂无录制核验记录"),)),
-            (
-                "AI 处理进度",
-                (
-                    ("asr", "转写|语音识别"),
-                    ("correction", "校对"),
-                    ("segments", "分段"),
-                    ("report", "阶段报告|报告索引"),
-                    ("summary", "整场总结|直播总结"),
-                ),
-            ),
-        ):
-            page.get_by_role("button", name=name, exact=True).click()
+    guard.today_ids.clear()
+    guard.target = ""
+    ok = step(
+        "creators", lambda: visit(page, guard, "creators", "/creators", "博主列表", "creators")
+    )
+    ok &= step("today", lambda: visit(page, guard, "today", daily, "总览直播记录", "live-sessions"))
+
+    def find_closed() -> bool:
+        if not guard.target:
+            # 页面分页或旧版筛选不包含目标时，仅补查最多三条已结束的同名 B 站记录。
+            # 经过同一浏览器路由守卫，禁止跳转，结果仅用于核对场次归属。
+            page.evaluate("""async () => {
+              const q = new URLSearchParams({
+                state:"CLOSED",platform:"bilibili",q:"申明辉",limit:"3"});
+              const response = await fetch("/api/v1/live-sessions?"+q,{redirect:"error"});
+              return response.ok;
+            }""")
+        return bool(guard.target)
+
+    def detail() -> bool:
+        if not guard.target:
+            return False
+        page.goto(ORIGIN + "/live/" + guard.target, wait_until="domcontentloaded")
+        page.locator(
+            '[data-live-detail], button[aria-label="录制诊断"], button[aria-label="AI 处理进度"]'
+        ).first.wait_for()
+        page.locator(
+            'button[aria-label="录制诊断"], button[aria-label="AI 处理进度"]'
+        ).first.wait_for()
+        return measure(page, "detail")
+
+    def panel(title: str, fields: dict[str, str]) -> bool:
+        if not guard.target or urlsplit(page.url).path != "/live/" + guard.target:
+            return False
+        try:
+            page.get_by_role("button", name=title, exact=True).click(timeout=2300)
             dialog = page.get_by_role("dialog").last
-            dialog.wait_for()
-            ok &= measure(page, fields[0][0] + "_dialog")
-            for key, pattern in fields:
+            dialog.wait_for(timeout=1800)
+            good = measure(page, next(iter(fields)) + "_dialog")
+            for key, pattern in fields.items():
                 seen = dialog.get_by_text(re.compile(pattern)).first.is_visible()
                 mark(key + "_visible", seen)
-                ok &= seen
-            page.keyboard.press("Escape")
-            dialog.wait_for(state="hidden")
+                good &= seen
+            return good
+        finally:
+            if page.get_by_role("dialog").count():
+                page.keyboard.press("Escape")
+                page.get_by_role("dialog").last.wait_for(state="hidden", timeout=1500)
+
+    def go_back() -> bool:
+        if not guard.target or urlsplit(page.url).path != "/live/" + guard.target:
+            return False
         page.go_back(wait_until="domcontentloaded")
-        returned = page.locator('[aria-label="总览直播记录"]').first
-        returned.wait_for()
+        page.locator(
+            '[aria-label="总览直播记录"]:visible, [aria-label="全部直播记录"]:visible, '
+            'a[href^="/live/"]:visible'
+        ).first.wait_for()
         mark("back_today", page.url.startswith(ORIGIN + daily))
-        ok &= page.url.startswith(ORIGIN + daily) and measure(page, "back")
-    else:
-        ok = False
-    ok &= visit(page, guard, "tasks", "/tasks", "任务列表", "tasks")
-    page.reload(wait_until="domcontentloaded")
-    page.locator('[aria-label="任务列表"]:visible').first.wait_for()
-    ok &= measure(page, "refresh")
+        return measure(page, "back") and page.url.startswith(ORIGIN + daily)
+
+    def refresh() -> bool:
+        if urlsplit(page.url).path != "/tasks":
+            return False
+        before = guard.loaded[API + "tasks"]
+        page.reload(wait_until="domcontentloaded")
+        page.locator('[aria-label="任务列表"]:visible').first.wait_for()
+        for _ in range(30):
+            if guard.loaded[API + "tasks"] > before:
+                break
+            page.wait_for_timeout(100)
+        return measure(page, "refresh") and guard.loaded[API + "tasks"] > before
+
+    ok &= step("closed_bilibili", find_closed)
+    ok &= step("detail", detail)
+    ok &= step(
+        "recording",
+        lambda: panel("录制诊断", {"recording": "录制结果与核验|尚未创建录制|暂无录制核验记录"}),
+    )
+    ok &= step(
+        "processing",
+        lambda: panel(
+            "AI 处理进度",
+            {
+                "asr": "转写|语音识别",
+                "correction": "校对",
+                "segments": "分段",
+                "report": "阶段报告|报告索引",
+                "summary": "整场总结|直播总结",
+            },
+        ),
+    )
+    ok &= step("back", go_back)
+    ok &= step("tasks", lambda: visit(page, guard, "tasks", "/tasks", "任务列表", "tasks"))
+    ok &= step("refresh", refresh)
     return ok
 
 
@@ -244,6 +358,8 @@ def main() -> int:
             ctx.close()
         finally:
             browser.close()
+            for kind, count in sorted(guard.denied.items()):
+                mark("blocked_" + kind, count)
             for key in (
                 "page_errors",
                 "http_errors",
