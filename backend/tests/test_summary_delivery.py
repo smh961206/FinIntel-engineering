@@ -1,19 +1,27 @@
 """M1-07 发布回执、重算和恢复不依赖材料诊断或新旧成功枚举。"""
 
 import asyncio
+from copy import deepcopy
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Dialect
 
-from finintel.db.models import DocumentVersion, Task
-from finintel.timeline import manual
+from finintel.ai.errors import SemanticValidationError
+from finintel.ai.prompts import PromptCompiler
+from finintel.db.models import Document, DocumentVersion, Task
+from finintel.runtime.events import DomainEventWriter
+from finintel.timeline import final_store, manual
+from finintel.timeline.hierarchy import next_transcript_node
 from finintel.timeline.summary_tasks import WORKFLOW
-from finintel.timeline.summary_view import LOCAL_ASSEMBLY_NOTE
-from finintel.timeline.transcript_final import ReplayReport
+from finintel.timeline.summary_view import LOCAL_ASSEMBLY_NOTE, published_summary
+from finintel.timeline.transcript_final import FrozenInput, ReplayReport
+from finintel.timeline.whole_session import WholeSessionRunner, _Step
+from test_ai_prompts import resources, snapshot
+from test_ai_strict_validation import validator
 from test_coverage import gap, line, measure
 
 
@@ -189,3 +197,140 @@ def test_recovered_publication_must_be_linked_and_reconciled(
     assert asyncio.run(manual.only_recovered_holds(db, chapter, report))
     db.scalar.return_value = None
     assert not asyncio.run(manual.only_recovered_holds(db, chapter, report))
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_publish_and_read_preserve_frozen_diagnostics(
+    monkeypatch: pytest.MonkeyPatch, local: bool
+) -> None:
+    publisher, _, report, _ = _publication("SUCCESS", "detail")
+    legacy = "部分完成，缺失范围见冻结覆盖清单。"
+    notes = (legacy, LOCAL_ASSEMBLY_NOTE) if local else (legacy,)
+    report = report.model_copy(
+        update={"limitations": notes, "report": {**report.report, "limitations": list(notes)}}
+    )
+    db = MagicMock()
+    db.flush = AsyncMock()
+    saved: list[DocumentVersion] = []
+
+    def add(row: object) -> None:
+        if isinstance(row, (Document, DocumentVersion)):
+            row.id = uuid4()
+        if isinstance(row, DocumentVersion):
+            saved.append(row)
+
+    db.add.side_effect = add
+    monkeypatch.setattr(final_store, "ready_coverage", AsyncMock(return_value=report.coverage))
+    monkeypatch.setattr(final_store, "current", AsyncMock(return_value=(None, None)))
+    monkeypatch.setattr(DomainEventWriter, "append", AsyncMock())
+    run = None if local else uuid4()
+    receipt = asyncio.run(final_store.publish_report(db, report, None, publisher.id, run))
+    (version,) = saved
+    assert receipt == {"result_version_ids": [str(version.id)], "partial": True}
+    assert version.agent_run_id == run
+    assert version.input_hash == report.input_hash
+    assert legacy not in version.body
+    view = published_summary(version.payload)
+    assert view.task_id == publisher.id
+    assert view.transcribed_bps == report.coverage.transcribed_bps
+    assert view.gaps == report.coverage.gaps
+    assert view.citations == report.coverage.lines
+    assert (LOCAL_ASSEMBLY_NOTE in view.limitations) is local
+    assert view.partial
+    # 历史读取只调整固定说明，冻结版本、摘要、引用和原始内容不能改写。
+    historic = deepcopy(version.payload)
+    historic["view"]["limitations"] = list(notes)
+    before = deepcopy(historic)
+    assert published_summary(historic) == view
+    assert historic == before
+    historic["view"]["citations"][0]["text"] = "不属于该版本的原文"
+    with pytest.raises(ValueError, match="冻结逐字稿"):
+        published_summary(historic)
+    historic["view"]["sections"] = []
+    with pytest.raises(ValueError, match="正文"):
+        published_summary(historic)
+
+
+@pytest.mark.parametrize(
+    "bad", ["coverage", "base", "brief", "empty", "foreign", "source", "numbers"]
+)
+def test_unusable_report_is_not_written(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    publisher, head, report, _ = _publication("SUCCESS", "overview")
+    coverage = report.coverage
+    if bad == "coverage":
+        coverage = coverage.model_copy(update={"content_id": uuid4()})
+    elif bad == "brief":
+        report.report["brief"] = "  "
+    elif bad == "empty":
+        report.report["sections"] = []
+    elif bad == "foreign":
+        report.report["sections"][0]["anchor_refs"] = [str(uuid4())]
+    elif bad == "source":
+        report.report["limitations"] = []
+    elif bad == "numbers":
+        report.report["sections"][0]["text"] = "未经原文证实的100元。"
+    db = MagicMock()
+    current = (None, head if bad == "base" else None)
+    monkeypatch.setattr(final_store, "ready_coverage", AsyncMock(return_value=coverage))
+    monkeypatch.setattr(final_store, "current", AsyncMock(return_value=current))
+    with pytest.raises(ValueError, match=r"覆盖|基线|正文|引用|来源"):
+        asyncio.run(final_store.publish_report(db, report, None, publisher.id, None))
+    db.add.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["page", "overview", "detail"])
+def test_legacy_resume_revalidates_saved_output_without_sending(phase: str) -> None:
+    _, _, report, _ = _publication("SUCCESS", "detail")
+    coverage = report.coverage
+    handler = MagicMock()
+    handler.stack.runtime.compiler = PromptCompiler(resources())
+    handler.stack.validator = validator()
+    handler.stack.runtime.run = AsyncMock()
+    ctx = MagicMock()
+    ctx.runtime.begin_workflow_step = AsyncMock()
+    runner = WholeSessionRunner(handler, ctx, {"session_id": str(coverage.session_id)})
+    runner.content = coverage.content_id
+    runner.frozen = FrozenInput(coverage, snapshot("PT-004"), snapshot("PT-010"), report.input_hash)
+    root = next_transcript_node(coverage, ())
+    refs = [str(coverage.lines[0].anchor_id)]
+
+    def output(headings: list[str]) -> dict[str, Any]:
+        return {
+            "title": "风险与交易条件",
+            "brief": "主要讨论交易条件",
+            "brief_anchor_refs": refs,
+            "brief_evidence_refs": [],
+            "limitations": [],
+            "sections": [
+                {
+                    "heading": heading,
+                    "kind": "creator_statement",
+                    "text": f"原文谈到{heading}",
+                    "anchor_refs": refs,
+                    "evidence_refs": [],
+                }
+                for heading in headings
+            ],
+        }
+
+    overview = output(["结论｜风险", "专题｜条件"])
+    detail = output(["详述｜风险｜约束"])
+    page = output(["分章"])
+    invalid = {"page": page, "overview": overview, "detail": detail}[phase]
+    invalid["sections"][0]["anchor_refs"] = [str(uuid4())]
+    runner.steps = {
+        "summary.page.0": _Step(page, str(uuid4())),
+        "summary.edition.综述": _Step(overview, str(uuid4())),
+        "summary.edition.详述": _Step(detail, str(uuid4())),
+    }
+    resume = runner._summary_page(0, root) if phase == "page" else runner._editions(root, ())
+    with pytest.raises(SemanticValidationError, match="unknown_ref"):
+        asyncio.run(resume)
+    invalid["sections"][0]["anchor_refs"] = refs
+    valid = runner._summary_page(0, root) if phase == "page" else runner._editions(root, ())
+    restored = asyncio.run(valid)
+    assert restored.output["sections"] == (
+        page["sections"] if phase == "page" else overview["sections"] + detail["sections"]
+    )
+    ctx.runtime.begin_workflow_step.assert_not_awaited()
+    handler.stack.runtime.run.assert_not_awaited()

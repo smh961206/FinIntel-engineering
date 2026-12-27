@@ -1,4 +1,4 @@
-"""同一份报告的重新发布、整场任务与阅读投影使用一致的完整性判定。"""
+"""报告交付与材料诊断分别判断，最终状态由发布事务提交。"""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
@@ -15,19 +15,19 @@ from test_coverage import line, measure
 
 
 @pytest.mark.parametrize(
-    ("corrected", "notes", "expected"),
+    ("corrected", "notes", "diagnostic"),
     [
-        (True, (), TaskState.SUCCESS),
-        (False, (), TaskState.PARTIAL_SUCCESS),
-        (True, (LOCAL_CHAPTER_NOTE,), TaskState.PARTIAL_SUCCESS),
-        (True, (LOCAL_ASSEMBLY_NOTE,), TaskState.PARTIAL_SUCCESS),
+        (True, (), False),
+        (False, (), True),
+        (True, (LOCAL_CHAPTER_NOTE,), True),
+        (True, (LOCAL_ASSEMBLY_NOTE,), True),
     ],
 )
 def test_published_task_matches_summary_even_with_full_audio(
     monkeypatch: pytest.MonkeyPatch,
     corrected: bool,
     notes: tuple[str, ...],
-    expected: TaskState,
+    diagnostic: bool,
 ) -> None:
     source = line(0, 1000, corrected=corrected)
     coverage = measure([(0, 1000)], [source], [])
@@ -48,12 +48,16 @@ def test_published_task_matches_summary_even_with_full_audio(
         limitations=notes,
     )
     view = summary_view(report, session_id=coverage.session_id, content_id=coverage.content_id)
-    assert view.partial is (expected == TaskState.PARTIAL_SUCCESS)
+    assert view.partial is diagnostic
+    assert view.limitations == notes
+    assert view.gaps == coverage.gaps
 
     handler = AnalysisHandler(MagicMock(), MagicMock())
     context = MagicMock()
     plan = Plan(MagicMock(), MagicMock(), coverage.content_id, reproject=report)
-    assert handler.republish(plan, context).state == expected
+    republished = handler.republish(plan, context)
+    assert republished.state == TaskState.SUCCESS
+    assert republished.publish is not None
 
     runner = WholeSessionRunner(handler, context, {"session_id": str(coverage.session_id)})
     runner.frozen = FrozenInput(coverage, MagicMock(), MagicMock(), report.input_hash)
@@ -61,4 +65,6 @@ def test_published_task_matches_summary_even_with_full_audio(
     monkeypatch.setattr(runner, "_prepare", AsyncMock())
     monkeypatch.setattr(runner, "_timeline", AsyncMock())
     monkeypatch.setattr(runner, "_summary", AsyncMock(return_value=(report, str(uuid4()))))
-    assert asyncio.run(runner.execute()).state == expected
+    outcome = asyncio.run(runner.execute())
+    assert outcome.state == TaskState.SUCCESS
+    assert outcome.publish is not None

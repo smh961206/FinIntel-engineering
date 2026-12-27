@@ -69,7 +69,7 @@ from .summary_plan import (
     resolve_node,
     settled_failures,
 )
-from .summary_view import ASSEMBLY_NOTE, partial_summary
+from .summary_view import ASSEMBLY_NOTE
 from .transcript_final import (
     NO_TOOLS,
     WORKFLOW,
@@ -929,7 +929,7 @@ class AnalysisHandler:
             return {**result, "source_version_id": str(plan.base)}
 
         return ExecutionOutcome(
-            TaskState.PARTIAL_SUCCESS if partial_summary(report) else TaskState.SUCCESS,
+            TaskState.SUCCESS,
             {},
             publish=promote,
         )
@@ -1253,7 +1253,7 @@ class AnalysisHandler:
             return {"output": output, "run_id": str(run)}
 
         return ExecutionOutcome(
-            TaskState.PARTIAL_SUCCESS if report and partial_summary(report) else TaskState.SUCCESS,
+            TaskState.SUCCESS,
             {"side_effect_state": "confirmed" if provider_confirmed else "none"}
             if plan.batch
             else {},
