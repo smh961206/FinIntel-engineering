@@ -1,4 +1,4 @@
-"""使用本地构建和合成响应检查直播自动处理入口、排版来源和窄屏布局。"""
+"""使用本地构建和合成响应检查直播自动处理入口、排版来源、重新处理预览和窄屏布局。"""
 
 import json
 import os
@@ -145,6 +145,88 @@ def verify_reading(page: Page, routes: dict[str, object]) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
+    # 第二部分有同号分片，向导只能选择第一部分。重载以隔离上一项的逐字稿缓存。
+    routes[f"/contents/{key(2)}/transcript"] = {
+        "items": [
+            line(0),
+            {**line(1), "part_no": 2, "sequence_no": 0, "text": "第二部分同号分片。"},
+        ],
+        "next_cursor": None,
+    }
+    receipt = {
+        "digest": "a" * 64,
+        "scope": "分片 #0",
+        "impact": "保留当前稿，生成候选版本。",
+        "cost": "按实际使用量结算。",
+        "task_id": None,
+    }
+    previews: list[object] = []
+    blocked: list[str] = []
+
+    def preview_only(route: Route) -> None:
+        request = route.request
+        if not request.url.startswith(ORIGIN + "/"):
+            blocked.append("外部请求")
+            route.abort()
+        elif request.method == "GET":
+            route.fallback()  # 仍由本地构建及合成响应处理。
+        elif (
+            request.method == "POST"
+            and request.url == f"{ORIGIN}/api/v1/live-sessions/{key(1)}/reprocess"
+            and request.post_data_json == {"stage": "asr", "sequence": 0}
+            and request.headers.get("x-csrf-token") == FIXTURES["sessionFixture"]["csrf_token"]
+            and request.headers.get("idempotency-key") not in (None, "", receipt["digest"])
+        ):
+            previews.append(request.post_data_json)
+            route.fulfill(json=receipt)
+        else:
+            blocked.append(request.method + " " + urlsplit(request.url).path)
+            route.abort()
+
+    page.route("**/*", preview_only)
+    page.reload()
+    trigger = page.get_by_role("button", name="重新处理", exact=True)
+    trigger.click()
+    dialog = page.get_by_role("dialog")
+
+    def check_layout() -> None:
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert dialog.evaluate("""root => [root, ...root.querySelectorAll(
+            '[data-dialog-section], dl, dd, select, button'
+        )].every(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.left >= -1 && rect.right <= innerWidth + 1
+                && el.scrollWidth <= el.clientWidth + 1;
+        })""")
+
+    stage = dialog.get_by_label("处理阶段")
+    expect(stage).to_have_value("summary")
+    stage.select_option("asr")
+    segment = dialog.get_by_label("起始分片")
+    expect(segment.locator("option")).to_have_count(2)
+    preview = dialog.get_by_role("button", name="预览影响和费用")
+    expect(preview).to_be_disabled()
+    segment.select_option(key(100))
+    expect(preview).to_be_enabled()
+    check_layout()
+    assert not previews
+    preview.click()
+    expect(dialog.get_by_role("heading", name="确认处理范围")).to_be_visible()
+    for field in ("scope", "impact", "cost"):
+        expect(dialog.get_by_text(str(receipt[field]), exact=True)).to_be_visible()
+    # 只做可点击性检查，不触发确认。
+    dialog.get_by_role("button", name="确认并提交").click(trial=True)
+    check_layout()
+    dialog.get_by_role("button", name="修改范围").click()
+    expect(segment).to_have_value(key(100))
+    dialog.get_by_role("button", name="取消").click()
+    expect(dialog).to_be_hidden()
+    expect(trigger).to_be_focused()
+    assert previews == [{"stage": "asr", "sequence": 0}]
+    assert not blocked, blocked
+
+
 def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> None:
     page = browser.new_page(
         viewport={"width": width, "height": height},
@@ -209,9 +291,10 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
     expect(page).to_have_url(ORIGIN + "/settings/providers")
     expect(page.get_by_role("link", name="直播自动处理")).to_have_count(0)
     verify_reading(page, routes)
+    verify_reprocess(page, routes)
     assert not errors, errors
     page.close()
-    print(f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制与布局通过")
+    print(f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制、重新处理预览与布局通过")
 
 
 if __name__ == "__main__":
