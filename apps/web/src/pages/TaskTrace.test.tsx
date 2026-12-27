@@ -544,3 +544,119 @@ it("从任务调用查看单笔预留，明细为空仍能回到已打开的同�
   await user.click(back);
   expect(await screen.findByTestId("task-detail-page")).toBeVisible();
 });
+
+it.each(["命中", "不完整", "重复", "拒绝", "接管", "重试"])(
+  "按供应商请求号在当前任务精确查找，合并预留只记一笔（%s）",
+  async (mode) => {
+    const target = "Request-X2";
+    const urls: string[] = [];
+    const requestRow = {
+      ...call,
+      service: "asr",
+      attempt_no: 3,
+      supplier_attempts: [
+        {
+          role: "initial",
+          preprocessing: "pcm16-v1",
+          provider_request_id: "Request-X1",
+          outcome: "empty",
+          duration_seconds: "3.037",
+          amount: "0.00086667",
+          currency: "CNY",
+          input_tokens: 0,
+          output_tokens: 0,
+          audio_seconds: "3.037",
+          pages: 0,
+        },
+        {
+          role: "empty_recovery",
+          preprocessing: "gain-v1",
+          provider_request_id: target,
+          outcome: "text",
+          duration_seconds: "3.037",
+          amount: "0.00086667",
+          currency: "CNY",
+          input_tokens: 0,
+          output_tokens: 0,
+          audio_seconds: "3.037",
+          pages: 0,
+        },
+      ],
+      amount: "0.00173334",
+    };
+    let resume!: () => void;
+    const release = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    server.use(
+      http.get(endpoint + "/trace", async ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (params.get("section") !== "calls")
+          return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+        urls.push(request.url);
+        if (!params.has("cursor"))
+          return HttpResponse.json({
+            items: [{ ...(mode === "重复" ? requestRow : call), id: template }],
+            total_count: 11,
+            next_cursor: "page-2",
+          });
+        if (mode === "拒绝")
+          return HttpResponse.json({ title: "已失权", status: 403 }, { status: 403 });
+        if (mode === "接管") await release;
+        if (mode === "重试" && urls.length === 2) return new HttpResponse(null, { status: 422 });
+        return HttpResponse.json({ items: [requestRow], total_count: 11, next_cursor: null });
+      }),
+    );
+    const user = await setup();
+    const region = within(await screen.findByRole("region", { name: "调用明细" }));
+    await user.click(await region.findByRole("button", { name: "按请求号查找" }));
+    const input = region.getByRole("textbox", { name: "供应商请求号" });
+    await user.type(input, mode === "不完整" ? "Request-X" : target);
+    expect(urls).toHaveLength(1);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(urls).toHaveLength(2));
+    expect(urls.join("")).not.toContain(target);
+    expect(JSON.stringify(window.localStorage)).not.toContain(target);
+    expect(window.location.href).not.toContain(target);
+    if (mode === "拒绝") {
+      await region.findByRole("button", { name: "重试外部服务调用明细" });
+      expect(input).not.toBeInTheDocument();
+      expect(region.queryByText(/共 11 条调用记录/)).toBeNull();
+      return;
+    }
+    if (mode === "接管") {
+      await user.click(input);
+      resume();
+      await region.findByText(/已停止自动定位/);
+      await waitFor(() => expect(region.getByRole("button", { name: "查找" })).toBeEnabled());
+      expect(input).toHaveFocus();
+      expect(region.queryByText(/匹配请求/)).toBeNull();
+      return;
+    }
+    if (mode === "不完整" || mode === "重复") {
+      await region.findByText(mode === "重复" ? /多个请求使用同一编号/ : /未找到完整匹配/);
+      expect(region.queryByText(/匹配请求/)).toBeNull();
+      return;
+    }
+    if (mode === "重试") {
+      await region.findByText(/未能核对该笔调用/);
+      await user.click(region.getByRole("button", { name: "查找" }));
+    }
+    const match = await region.findByText("匹配请求 · 第 3 次尝试 · 空文本恢复");
+    expect(match).toHaveFocus();
+    expect(region.getByText("供应商请求 #" + target)).toBeVisible();
+    expect(region.queryByText("供应商请求 #Request-X1")).toBeNull();
+    const bill = region.getByRole("link", { name: "查看该笔预留" });
+    expect(bill).toHaveAttribute("href", "/settings/billing?reservation=" + call.id);
+    await user.click(region.getByRole("button", { name: "复制空文本恢复的供应商请求号" }));
+    expect(await navigator.clipboard.readText()).toBe(target);
+    await user.click(region.getByRole("button", { name: /查看调用 #00000000 技术标识/ }));
+    for (const [label, value] of [
+      ["预留编号", call.id],
+      ["运行编号", call.run_id],
+    ] as const) {
+      await user.click(region.getByRole("button", { name: "复制" + label }));
+      expect(await navigator.clipboard.readText()).toBe(value);
+    }
+  },
+);

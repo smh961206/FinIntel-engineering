@@ -248,6 +248,23 @@ def verify(context, width, height, *, native_zoom=False):
             for index in range(1, 5)
         ],
     }
+    request_id = "fixture-request-" + "A" * 79
+    trace["calls"][2]["supplier_attempts"] = [
+        {
+            "role": "empty_recovery" if retry else "initial",
+            "preprocessing": "gain-v1" if retry else "pcm16-v1",
+            "provider_request_id": request_id if retry else "fixture-initial",
+            "outcome": "text" if retry else "empty",
+            "duration_seconds": "2.22",
+            "audio_seconds": "2.22",
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "pages": 0,
+            "amount": "0.00000000",
+            "currency": "CNY",
+        }
+        for retry in (False, True)
+    ]
     api["/api/v1/prompt-versions/" + version] = {
         "id": version,
         "template_id": live,
@@ -460,6 +477,27 @@ def verify(context, width, height, *, native_zoom=False):
     expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_have_count(0)
     technical.click()
     expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_be_visible()
+    expect(drawer.get_by_role("button", name="复制运行编号")).to_be_visible()
+    count = trace_reads.count("calls")
+    expect(drawer.get_by_text(request_id, exact=False)).to_have_count(0)
+    drawer.get_by_role("button", name="按请求号查找").click()
+    request = drawer.get_by_role("textbox", name="供应商请求号")
+    request.fill(request_id)
+    request.press("Enter")
+    marker = drawer.get_by_text("匹配请求 · 第 1 次尝试 · 空文本恢复")
+    expect(marker).to_be_focused()
+    expect(marker).to_be_in_viewport()
+    expect(drawer.get_by_text("供应商请求 #" + request_id)).to_be_visible()
+    expect(drawer.get_by_text("供应商请求 #fixture-initial")).to_have_count(0)
+    expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_be_visible()
+    assert page.evaluate(
+        "value => ![location.href, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some(text => text.includes(value))",
+        request_id,
+    )
+    assert trace_reads.count("calls") == count
+    assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    drawer.get_by_role("button", name="按请求号查找").click()
+    expect(marker).to_have_count(0)
     expect(drawer.get_by_role("link", name="上游", exact=False)).to_have_attribute(
         "href", "/tasks/" + version
     )

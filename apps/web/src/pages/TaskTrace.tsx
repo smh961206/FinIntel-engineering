@@ -6,6 +6,8 @@ import type { ApiSchemas } from "../api/client";
 import { readPromptVersion } from "../api/prompts";
 import { queryKeys } from "../api/queryKeys";
 import { getTaskTrace, tracePageSize, type TraceSection } from "../api/tasks";
+import { CopyValue, ManualCopy } from "../components/CopyValue";
+import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
 import { PanelHeading } from "../components/PanelHeader";
 import { ReadFailure } from "../components/ReadFailure";
@@ -15,7 +17,7 @@ import { RowSkeletons } from "../components/Loading";
 import { useCursorPagination } from "../lib/usePagination";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { summaryProfiles } from "./summaryProfiles";
-import { useCallLookup, useVisibleRecords } from "./useCallLookup";
+import { useCallLookup } from "./useCallLookup";
 import { reservationOrigin } from "./billingNavigation";
 import { billAmount } from "./taskBill";
 import { formatUsage } from "../lib/usage";
@@ -89,11 +91,34 @@ function InfoPill({
   );
 }
 
-function SupplierAttemptRow({ attempt }: { attempt: ApiSchemas["TaskSupplierAttempt"] }) {
-  const [showId, setShowId] = useState(false);
+type CallLookup = Pick<ReturnType<typeof useCallLookup>, "highlight" | "target" | "matchedRequest">;
+type RequestTarget = { id: string; attemptNo: number; target: CallLookup["target"] } | undefined;
+
+function SupplierAttemptRow({
+  attempt,
+  matchedAttempt,
+  target,
+}: {
+  attempt: ApiSchemas["TaskSupplierAttempt"];
+  matchedAttempt: number | undefined;
+  target: CallLookup["target"] | undefined;
+}) {
+  const matched = matchedAttempt !== undefined;
+  const [showId, setShowId] = useState(matched);
   const role = supplierRoles[attempt.role];
   return (
-    <li className="space-y-0.5 border-l-2 border-border pl-2.5">
+    <li
+      className={cn("space-y-0.5 border-l-2 pl-2.5", matched ? "border-accent" : "border-border")}
+    >
+      {matched && (
+        <p
+          ref={target}
+          tabIndex={-1}
+          className="rounded-control bg-accent-soft px-2 py-1 font-medium text-accent focus-visible:outline-accent"
+        >
+          匹配请求 · 第 {matchedAttempt} 次尝试 · {role}
+        </p>
+      )}
       <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-secondary">
         <span>
           {role} · {preprocessingLabels.get(attempt.preprocessing) ?? attempt.preprocessing} ·
@@ -109,7 +134,7 @@ function SupplierAttemptRow({ attempt }: { attempt: ApiSchemas["TaskSupplierAtte
           type="button"
           variant="ghost"
           size="compact"
-          className="h-5 px-1 text-[11px] text-muted"
+          className="h-6 px-1 text-[11px] text-muted pointer-coarse:h-11"
           aria-expanded={showId}
           aria-label={`${showId ? "收起" : "查看"}${role}的供应商请求标识`}
           onClick={() => setShowId((open) => !open)}
@@ -119,22 +144,41 @@ function SupplierAttemptRow({ attempt }: { attempt: ApiSchemas["TaskSupplierAtte
         </Button>
       </p>
       {showId && (
-        <p className="break-all font-mono text-muted" title={attempt.provider_request_id}>
-          供应商请求 #{attempt.provider_request_id}
-        </p>
+        <div className="flex items-center gap-1">
+          <p className="min-w-0 break-all font-mono text-muted">
+            供应商请求 #{attempt.provider_request_id}
+          </p>
+          <CopyValue
+            label={role + "的供应商请求号"}
+            value={attempt.provider_request_id}
+            compact
+            className="pointer-coarse:size-11"
+          />
+        </div>
       )}
     </li>
   );
 }
 
-function SupplierAttempts({ attempts }: { attempts: ApiSchemas["TaskSupplierAttempt"][] }) {
+function SupplierAttempts({
+  attempts,
+  match,
+}: {
+  attempts: ApiSchemas["TaskSupplierAttempt"][];
+  match: RequestTarget;
+}) {
   if (!attempts.length) return null;
   return (
     <div className="space-y-1 rounded-control bg-surface-muted/50 px-2.5 py-2">
       <p className="text-muted">合并结算含 {attempts.length} 次供应商请求</p>
       <ol className="space-y-1.5">
-        {attempts.map((attempt) => (
-          <SupplierAttemptRow key={attempt.role + attempt.provider_request_id} attempt={attempt} />
+        {attempts.map((attempt, index) => (
+          <SupplierAttemptRow
+            key={attempt.role + String(index)}
+            attempt={attempt}
+            matchedAttempt={match?.id === attempt.provider_request_id ? match.attemptNo : undefined}
+            target={match?.target}
+          />
         ))}
       </ol>
     </div>
@@ -188,9 +232,10 @@ function PromptSnapshot({ snapshot }: { snapshot: ApiSchemas["TaskPromptSnapshot
   );
 }
 
-function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
+function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: RequestTarget }) {
   const { taskId } = useParams();
   const [showIds, setShowIds] = useState(false);
+  const [manual, setManual] = useState<string | null>(null);
   const supplierAttempts = call.supplier_attempts ?? [];
   const tokens =
     call.input_tokens == null && call.output_tokens == null
@@ -275,12 +320,12 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
         ) : (
           <p className="text-muted">该调用未保存编译后的提示词。</p>
         ))}
-      <SupplierAttempts attempts={supplierAttempts} />
+      <SupplierAttempts attempts={supplierAttempts} match={match} />
       <Button
         type="button"
         variant="ghost"
         size="compact"
-        className="h-6 px-1 text-[11px] text-muted"
+        className="h-6 px-1 text-[11px] text-muted pointer-coarse:h-11"
         aria-expanded={showIds}
         aria-label={`${showIds ? "收起" : "查看"}调用 #${call.id.slice(0, 8)} 技术标识`}
         onClick={() => setShowIds((open) => !open)}
@@ -294,9 +339,28 @@ function CallRow({ call }: { call: ApiSchemas["TaskCall"] }) {
         />
       </Button>
       {showIds && (
-        <p className="break-all font-mono text-muted" title={call.id}>
-          调用 #{call.id.slice(0, 8)} · 运行 #{call.run_id.slice(0, 8)}
-        </p>
+        <div className="space-y-1">
+          <p className="break-all font-mono text-muted">
+            调用 #{call.id.slice(0, 8)} · 运行 #{call.run_id.slice(0, 8)}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <CopyValue
+              label="预留编号"
+              value={call.id}
+              showLabel
+              onBlocked={setManual}
+              className="pointer-coarse:min-h-11"
+            />
+            <CopyValue
+              label="运行编号"
+              value={call.run_id}
+              showLabel
+              onBlocked={setManual}
+              className="pointer-coarse:min-h-11"
+            />
+          </div>
+          <ManualCopy text={manual} close={() => setManual(null)} />
+        </div>
       )}
     </div>
   );
@@ -440,6 +504,57 @@ function RunRow({ run, dense }: { run: ApiSchemas["TaskRun"]; dense: boolean }) 
   );
 }
 
+function RequestFinder({ find, busy }: { find: (value: string) => void; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  function change(next: string) {
+    setValue(next);
+    find("");
+  }
+  return (
+    <div className="mb-2">
+      <Button
+        size="compact"
+        variant="ghost"
+        className="pointer-coarse:h-11"
+        aria-expanded={open}
+        onClick={() => {
+          if (open) change("");
+          setOpen(!open);
+        }}
+      >
+        按请求号查找
+        <ChevronDown aria-hidden className={open ? "rotate-180" : undefined} />
+      </Button>
+      {open && (
+        <form
+          autoComplete="off"
+          className="space-y-1.5 p-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (value.trim() && !busy) find(value.trim());
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <SearchInput
+              label="供应商请求号"
+              placeholder="完整供应商请求号"
+              clearLabel="清空请求号"
+              value={value}
+              onChange={change}
+              autoFocus
+            />
+            <Button type="submit" className="pointer-coarse:h-11" disabled={!value.trim() || busy}>
+              查找
+            </Button>
+          </div>
+          <p className="text-muted">仅查本任务已留存请求号的合并结算记录。最多自动读取 10 页。</p>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function CallSummary({
   total,
   bill,
@@ -468,7 +583,7 @@ function CallGroup({
   items,
   dense,
 }: {
-  lookup: Pick<ReturnType<typeof useCallLookup>, "highlight" | "target">;
+  lookup: CallLookup;
   label: string;
   items: ApiSchemas["TaskCall"][];
   dense: boolean;
@@ -530,7 +645,7 @@ function CallGroup({
         <ul className="space-y-2 px-1 pb-1 pt-2">
           {visible.map((call) => (
             <li key={call.id} className="min-w-0">
-              {call.id === lookup.highlight && (
+              {call.id === lookup.highlight && !lookup.matchedRequest && (
                 <p
                   ref={lookup.target}
                   tabIndex={-1}
@@ -539,7 +654,18 @@ function CallGroup({
                   账单对应调用 · 第 {call.attempt_no} 次尝试 · 预留 #{call.id.slice(0, 8)}
                 </p>
               )}
-              <CallRow call={call} />
+              <CallRow
+                call={call}
+                match={
+                  call.id === lookup.highlight && lookup.matchedRequest
+                    ? {
+                        id: lookup.matchedRequest,
+                        attemptNo: call.attempt_no,
+                        target: lookup.target,
+                      }
+                    : undefined
+                }
+              />
             </li>
           ))}
         </ul>
@@ -554,7 +680,7 @@ function AttemptCalls({
   total,
   paged,
 }: {
-  lookup: Pick<ReturnType<typeof useCallLookup>, "highlight" | "target">;
+  lookup: CallLookup;
   calls: ApiSchemas["TaskCall"][];
   total: number;
   paged: boolean;
@@ -602,7 +728,7 @@ function AttemptCalls({
           return (
             <CallGroup
               lookup={lookup}
-              key={key}
+              key={items.some((item) => item.id === lookup.highlight) ? key + ":matched" : key}
               label={label}
               items={items}
               dense={total > 3 || total > calls.length}
@@ -805,7 +931,7 @@ export function TaskTraceContent(props: TraceProps) {
   if (props.section === "timeline" && props.taskKind && props.taskKind in auxiliarySteps) {
     return <AuxiliarySteps taskKind={props.taskKind as keyof typeof auxiliarySteps} />;
   }
-  return <TaskTraceQuery {...props} />;
+  return <TaskTraceQuery key={props.id + props.section} {...props} />;
 }
 
 function TaskTraceQuery(props: TraceProps) {
@@ -826,13 +952,17 @@ function TaskTraceQuery(props: TraceProps) {
     getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
   const pagination = useCursorPagination("task.trace." + section, id, query, tracePageSize);
-  const { status, message, highlight, target, resumeAfterError } = useCallLookup(
-    requestedCall,
-    query,
-    pagination.page,
-    pagination.goToLoadedPage,
-  );
-  const current = useVisibleRecords(query)?.pages[pagination.page];
+  const {
+    records,
+    status,
+    message,
+    highlight,
+    target,
+    matchedRequest,
+    findRequest,
+    resumeAfterError,
+  } = useCallLookup(requestedCall, query, pagination.page, pagination.goToLoadedPage);
+  const current = records?.pages[pagination.page];
   return (
     <>
       {message && (
@@ -885,9 +1015,13 @@ function TaskTraceQuery(props: TraceProps) {
                         真实模型校对会在同一次请求中携带冻结的财经词库，词库核对不单独产生外部调用。
                       </p>
                     )}
+                    {(current.total_count > tracePageSize ||
+                      current.items.some(
+                        (item) => "run_id" in item && item.supplier_attempts?.length,
+                      )) && <RequestFinder find={findRequest} busy={query.isFetching} />}
                     <AttemptCalls
-                      lookup={{ highlight, target }}
-                      key={String(pagination.page) + (highlight ?? "")}
+                      lookup={{ highlight, target, matchedRequest }}
+                      key={pagination.page}
                       calls={current.items.filter((item) => "run_id" in item)}
                       total={current.total_count}
                       paged={current.total_count > tracePageSize}
