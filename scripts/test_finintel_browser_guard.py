@@ -1,11 +1,15 @@
 """仅注入合成路由，禁止本机连接、启动浏览器或读取真实会话。"""
 
+import os
+import subprocess
+import sys
 from datetime import date
 from typing import Any
 from unittest.mock import MagicMock
 from urllib.parse import urlencode
 
 import pytest
+import test_finintel_login_browser as browser
 from check_finintel_delivery_fixture import (
     CHAPTER,
     LIVE,
@@ -19,6 +23,8 @@ from check_finintel_delivery_fixture import (
     samples,
     task_listing,
 )
+from finintel.recording.playback import archive_playlist
+from playwright.sync_api import TimeoutError as BrowserTimeout
 from test_finintel_login_browser import (
     API,
     LOGIN,
@@ -572,3 +578,396 @@ def test_history_lookup_fails_closed_and_logs_only_fixed_reasons(
     assert "private" not in output
     if reason != "private":
         assert output == f"history_{reason}=True\n"
+
+
+@pytest.mark.parametrize(
+    ("args", "terminal", "ok"),
+    [
+        (["--sample-day", "2026-12-27", "--local-media-preload"], True, True),
+        (["--sample-day", "2026-12-27", "--local-media-preload"], False, False),
+        (["--local-media-preload"], True, False),
+        (["--preflight", "--local-media-preload"], True, False),
+        (["--sample-day", "2026-12-28", "--local-media-preload"], True, False),
+    ],
+)
+def test_preload_opt_in_only(args: list[str], terminal: bool, ok: bool) -> None:
+    assert valid_args(args, terminal=terminal) is ok
+
+
+def media_guard(api: dict[str, Any], sid: str, *, enabled: bool = True) -> Guard:
+    guard = Guard(browser.AUTHORIZED_SAMPLE, preload=enabled)
+    guard.list_day = guard.sample_day
+    guard.session = guard.logged = True
+    page = MagicMock()
+    guard.media.page = page
+    page.main_frame.url = ORIGIN + "/live/" + sid
+    page.main_frame.evaluate.return_value = True
+    path = API + "live-sessions/" + sid
+    row = api[path]
+    if sid == LIVE:
+        row["detected_at"] = row["started_at"] = "2026-12-27T12:00:00+08:00"
+        row["ended_at"] = "2026-12-27T12:00:05+08:00"
+        query = urlencode(
+            {
+                "q": SAMPLE_TITLE,
+                "from": "2026-12-27T00:00:00+08:00",
+                "to": "2026-12-28T00:00:00+08:00",
+            }
+        )
+        guard.observe(API + "live-sessions", query, {"items": [row]})
+    else:
+        page.evaluate.return_value = [CHAPTER if sid == SOURCE else OLD, row]
+        assert history_id(
+            page,
+            CHAPTER[:8] if sid == SOURCE else OLD[:8],
+            SOURCE[:8] if sid == SOURCE else "",
+            guard=guard,
+        )
+    guard.observe(path, "", row)
+    index = api[path + "/playback"]
+    index["items"] = [
+        {"kind": "VIDEO", "segment_id": key, "start_ms": n * 2000, "end_ms": (n + 1) * 2000}
+        for n, key in enumerate((MIXED, MISSING))
+    ]
+    guard.observe(path + "/playback", "", index)
+    return guard
+
+
+def player(guard: Guard, sid: str, suffix: str) -> MagicMock:
+    route = fake(ORIGIN + API + "live-sessions/" + sid + "/" + suffix)
+    assert guard.media.page is not None
+    route.request.frame = guard.media.page.main_frame
+    route.request.is_navigation_request.return_value = False
+    route.request.redirected_from = None
+    response = route.fetch.return_value
+    if suffix.endswith("m3u8"):
+        response.headers = {"content-type": "application/vnd.apple.mpegurl"}
+        assert guard.media.index is not None
+        response.body.return_value = archive_playlist(tuple(guard.media.index.items))
+    else:
+        response.headers = {
+            "content-type": "video/mp2t" if suffix.endswith(".ts") else "video/mp4",
+            "content-length": "1",
+        }
+    return route
+
+
+PLAYLIST = f"archive-hls/{MIXED}/index.m3u8"
+PART = f"archive-hls/{MIXED}/0.ts"
+CLIP = f"playback/{MIXED}"
+
+
+@pytest.fixture
+def idle(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    check = MagicMock(return_value=True)
+    monkeypatch.setattr(browser, "preload_ready", check)
+    return check
+
+
+@pytest.mark.parametrize("sid", [LIVE, SOURCE, OLD])
+def test_default_does_not_derive_or_open_historical_media(
+    api: dict[str, Any], idle: MagicMock, sid: str
+) -> None:
+    guard = media_guard(api, sid, enabled=False)
+    for suffix in (PLAYLIST, PART, CLIP):
+        route = player(guard, sid, suffix)
+        guard.route(route)
+        assert route.fetch.called is (sid == LIVE and suffix == PLAYLIST)
+    idle.assert_not_called()
+    assert guard.denied["archive_part"] == guard.denied["derived_clip"] == 1
+
+
+@pytest.mark.parametrize("sid", [LIVE, SOURCE, OLD])
+def test_only_native_current_player_and_registered_segments(
+    api: dict[str, Any], idle: MagicMock, sid: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    guard = media_guard(api, sid)
+    for suffix in (PLAYLIST, PART, CLIP):
+        route = player(guard, sid, suffix)
+        if suffix == CLIP:
+            route.fetch.return_value.status = 206
+        guard.route(route)
+        route.fetch.assert_called_once_with(timeout=8000, max_redirects=0)
+        route.fulfill.assert_called_once_with(response=route.fetch.return_value)
+        route.fetch.return_value.dispose.assert_called_once()
+        if suffix != PLAYLIST:
+            route.fetch.return_value.body.assert_not_called()
+    assert guard.media.delivered == {sid}
+    assert not guard.errors
+    assert idle.call_count == guard.media.count == 3
+    out = capsys.readouterr().out
+    assert sid not in out
+    assert MIXED not in out
+    assert "EXTM3U" not in out
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "identity",
+        "unbound",
+        "hidden",
+        "live",
+        "recording",
+        "wrong_ended",
+        "ended_missing",
+        "no_auth",
+        "other_session",
+        "live_index",
+        "wrong_index",
+        "other_segment",
+        "not_anchor",
+        "no_playlist",
+        "bad_sequence",
+        "query",
+        "post",
+        "redirect",
+        "link",
+        "frame",
+        "wrong_page",
+        "not_player",
+        "limit",
+        "gate",
+        "foreign",
+        "new_sample",
+        "no_metadata",
+        "no_detail",
+    ],
+)
+def test_preload_denies_without_proof(api: dict[str, Any], idle: MagicMock, damage: str) -> None:
+    guard = media_guard(api, SOURCE)
+    path = API + "live-sessions/" + SOURCE
+    row = api[path]
+    index = api[path + "/playback"]
+    route = player(guard, SOURCE, CLIP)
+    match damage:
+        case "identity":
+            guard.observe(path, "", row | {"creator_id": LIVE})
+        case "unbound":
+            guard.observe(path, "", row | {"content_id": LIVE})
+        case "hidden":
+            hidden = fake(ORIGIN + path)
+            hidden.fetch.return_value.status = 404
+            guard.route(hidden)
+        case "live":
+            guard.observe(path, "", row | {"session_state": "ACTIVE"})
+        case "recording":
+            guard.observe(path, "", row | {"recording_state": "RECORDING"})
+        case "wrong_ended":
+            guard.observe(path, "", row | {"ended_at": "2026-12-12T00:00:00Z"})
+        case "ended_missing":
+            guard.observe(path, "", row | {"ended_at": None})
+        case "no_auth":
+            guard.logged = False
+        case "other_session":
+            route = player(guard, LIVE, CLIP)
+        case "live_index":
+            guard.observe(path + "/playback", "", index | {"live": {}})
+        case "wrong_index":
+            guard.observe(path + "/playback", "", index | {"session_id": OLD})
+        case "other_segment":
+            route = player(guard, SOURCE, "playback/" + UNKNOWN)
+        case "not_anchor":
+            route = player(guard, SOURCE, PLAYLIST.replace(MIXED, MISSING))
+        case "no_playlist":
+            route = player(guard, SOURCE, PART)
+        case "bad_sequence":
+            guard.media.playlists.add(MIXED)
+            route = player(guard, SOURCE, PART.replace("0.ts", "2.ts"))
+        case "query":
+            route.request.url += "?secret=private"
+        case "post":
+            route.request.method = "POST"
+        case "redirect":
+            route.request.redirected_from = MagicMock()
+        case "link":
+            route.request.is_navigation_request.return_value = True
+        case "frame":
+            route.request.frame = MagicMock()
+        case "wrong_page":
+            route.request.frame.url = ORIGIN + "/live/" + OLD
+        case "not_player":
+            route.request.frame.evaluate.return_value = False
+        case "limit":
+            guard.media.count = browser.MEDIA_LIMIT
+        case "gate":
+            idle.return_value = False
+        case "foreign":
+            route.request.url = route.request.url.replace(ORIGIN, "https://example.invalid")
+        case "new_sample":
+            guard.media.select(SOURCE[:8], row | {"content_id": LIVE})
+            guard.observe(path, "", row | {"content_id": LIVE})
+            guard.observe(path + "/playback", "", index)
+        case "no_metadata":
+            guard.media.index = None
+        case "no_detail":
+            guard.media.verified = False
+    guard.route(route)
+    route.fetch.assert_not_called()
+    route.abort.assert_called_once()
+    assert set(guard.errors) - {"reads_blocked"}
+    if damage in {"gate", "limit"}:
+        assert guard.media.stopped
+        idle.return_value = True
+        again = player(guard, SOURCE, CLIP)
+        guard.route(again)
+        again.fetch.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "damage", ["remote_playlist", "redirect", "empty", "wrong_type", "http", "disposed"]
+)
+def test_preload_failure_never_passes(api: dict[str, Any], idle: MagicMock, damage: str) -> None:
+    guard = media_guard(api, OLD)
+    route = player(guard, OLD, PLAYLIST if damage == "remote_playlist" else CLIP)
+    response = route.fetch.return_value
+    match damage:
+        case "remote_playlist":
+            response.body.return_value = b"#EXTM3U\nhttps://example.invalid"
+        case "redirect":
+            response.status = 302
+        case "empty":
+            response.headers["content-length"] = "0"
+        case "wrong_type":
+            response.headers["content-type"] = "text/html"
+        case "http":
+            response.status = 403
+        case "disposed":
+            route.fetch.side_effect = RuntimeError("Request context disposed")
+    guard.route(route)
+    assert not guard.media.delivered
+    assert not guard.media.playlists
+    assert set(guard.errors) - {"reads_blocked"}
+    if damage != "http":
+        route.fulfill.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["ok", "busy", "memory", "protected", "not_master"])
+def test_gate_fails_closed_no_terminal_or_live_docker(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(os, "getloadavg", lambda: (99 if mode == "busy" else 0, 0, 0))
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    calls = []
+
+    def command(cmd: tuple[str, ...], **kwargs: Any) -> MagicMock:
+        assert kwargs["stdin"] == kwargs["stderr"] == subprocess.DEVNULL
+        calls.append(cmd)
+        if cmd[0] == "/usr/bin/memory_pressure":
+            return MagicMock(
+                stdout=b"free percentage: 3%" if mode == "memory" else b"free percentage: 58%"
+            )
+        if cmd[0] == "/usr/bin/git":
+            return MagicMock(stdout=b"test" if mode == "not_master" else b"master\n")
+        assert cmd[1:] == ("-IB", "scripts/check_live_recovery.py", "--service", "collector")
+        if mode == "protected":
+            raise subprocess.CalledProcessError(2, cmd)
+        return MagicMock(stdout=b"")
+
+    monkeypatch.setattr(subprocess, "run", command)
+    assert browser.preload_ready() is (mode == "ok")
+    assert any("collector" in c for c in calls) is (mode in {"ok", "protected"})
+
+
+def test_close_waits_for_handlers_and_preserves_real_disposed() -> None:
+    guard = Guard()
+    ctx, page = MagicMock(), MagicMock()
+    page.is_closed.return_value = False
+    ctx.pages = []
+    guard.active_reads = 1
+    events = []
+
+    def tick(_: int) -> None:
+        events.append("tick")
+        if len(events) == 2:
+            guard.active_reads = 0
+            route = fake(ORIGIN + API + "live-sessions/" + LIVE)
+            route.fetch.side_effect = RuntimeError("Request context disposed")
+            guard.route(route)
+
+    page.wait_for_timeout.side_effect = tick
+    page.close.side_effect = lambda: events.append("page")
+    ctx.unroute_all.side_effect = lambda **kw: events.append(kw["behavior"])
+    ctx.close.side_effect = lambda: events.append("context")
+    browser.close_context(ctx, page, guard)
+    assert events == ["tick", "tick", "tick", "page", "wait", "context"]
+    assert guard.errors["request_errors"] == guard.errors["failed_live_detail_fetch_disposed"] == 1
+
+
+def test_drain_timeout_still_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    guard = Guard()
+    guard.active_reads = 1
+    monkeypatch.setattr(browser, "monotonic", MagicMock(side_effect=[0, 0, 20]))
+    assert not browser.drain_reads(MagicMock(), guard)
+    assert guard.errors["failed_drain_timeout"] == 1
+
+
+@pytest.mark.parametrize(
+    ("delivered", "status", "ready"),
+    [
+        (True, "ready", True),
+        (False, "ready", False),
+        (True, "error", False),
+        (True, "timeout", False),
+    ],
+)
+def test_native_metadata_and_response_both_required(
+    api: dict[str, Any], delivered: bool, status: str, ready: bool
+) -> None:
+    guard = media_guard(api, OLD)
+    page = MagicMock()
+    if delivered:
+        guard.media.delivered.add(OLD)
+    if status == "timeout":
+        page.wait_for_function.side_effect = BrowserTimeout("private")
+    else:
+        page.wait_for_function.return_value.json_value.return_value = status
+    assert browser.player_ready(page, guard, OLD) is ready
+    page.evaluate.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["during_check", "during_fetch"])
+def test_changed_scope_never_reuses_preload(
+    api: dict[str, Any], idle: MagicMock, phase: str
+) -> None:
+    guard = media_guard(api, SOURCE)
+    route = player(guard, SOURCE, CLIP)
+
+    def switch(*args: object, **kwargs: object) -> Any:
+        guard.clear_reports()
+        return True if phase == "during_check" else route.fetch.return_value
+
+    if phase == "during_check":
+        route.request.frame.evaluate.side_effect = switch
+    else:
+        route.fetch.side_effect = switch
+    guard.route(route)
+    assert route.fetch.called is (phase == "during_fetch")
+    route.fulfill.assert_not_called()
+    assert not guard.media.delivered
+    assert set(guard.errors) - {"reads_blocked"}
+
+
+@pytest.mark.parametrize(
+    ("message", "tag"),
+    [
+        ("视频加载失败，请检查登录状态或文件是否可用。", "clip_failed"),
+        ("当前无权播放，请检查登录状态。", "playback_access"),
+    ],
+)
+def test_alert_classification_still_fails(
+    message: str, tag: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = MagicMock()
+    page.evaluate.return_value = 0
+    nodes = page.locator.return_value
+    nodes.count.return_value = 1
+    nodes.evaluate.return_value = 0
+    nodes.filter.side_effect = lambda has_text: MagicMock(
+        count=lambda: int(bool(has_text.search(message)))
+    )
+    assert not browser.measure(page, "detail")
+    out = capsys.readouterr().out
+    assert "detail_alert_" + tag + "=1" in out
+    assert message not in out
