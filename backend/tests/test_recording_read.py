@@ -1,7 +1,7 @@
 """直播只读 API 离线验证。模拟数据库响应并检查 PostgreSQL 查询，不连接服务。"""
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -144,7 +144,7 @@ def test_pagination_tiebreak_and_half_open_range() -> None:
     first = client.get("/live-sessions", params=filters).json()
     assert [r["id"] for r in first["items"]] == [str(UUID(int=i)) for i in (3, 2)]
     assert first["next_cursor"] == str(UUID(int=2))
-    query = sql(db)
+    query = sql(db, -2)
     assert f"creator_id = '{CREATOR}'" in query
     assert "detected_at >= '2026-12-17 01:00:00+00:00'" in query
     assert "detected_at < '2026-12-17 02:00:00+00:00'" in query
@@ -155,7 +155,7 @@ def test_pagination_tiebreak_and_half_open_range() -> None:
     assert first["total_count"] == second["total_count"] == 3
     assert second["next_cursor"] is None
     assert second["items"][0]["id"] == str(UUID(int=1))
-    query = sql(db)
+    query = sql(db, -2)
     assert "detected_at, finintel.live_sessions.id) < (" in query
     assert first["next_cursor"] in query
 
@@ -503,7 +503,7 @@ def test_session_nickname_normalizes_original_account_profile(
     data = client.get("/live-sessions").json()["items"][0]
     assert data["creator_name"] == "测试博主"
     assert data["platform_nickname"] == expected
-    assert "platform_accounts.id = finintel.live_sessions.account_id" in sql(db)
+    assert "platform_accounts.id = finintel.live_sessions.account_id" in sql(db, -2)
 
 
 @pytest.mark.parametrize(
@@ -664,29 +664,41 @@ def test_timeline_requires_known_version_and_explicit_gaps() -> None:
         (["WAITING_BUDGET"], "PENDING"),
         (["FAILED", "RUNNING"], "RUNNING"),
         (["FAILED"], "FAILED"),
-        (["FAILED", "SUCCESS"], "PARTIAL_SUCCESS"),
+        (["FAILED", "SUCCESS"], "FAILED"),
+        (["FAILED", "WAITING_AUTH"], "PENDING"),
+        (["PARTIAL_SUCCESS", "SUCCESS"], "FAILED"),
+        (["RECONCILING", "SUCCESS"], "PENDING"),
         (["SUCCESS"], "SUCCESS"),
     ],
 )
 def test_detail_document_state(states: list[str] | None, expected: str) -> None:
     client, db = api()
-    groups = [
-        dict(
-            kind="live_segment.asr",
-            state="PENDING" if state in ("QUEUED", "WAITING_BUDGET") else state,
-            count=1,
-            task_id=str(UUID(int=2)),
-        )
-        for state in states or []
+    tasks = [("live_segment.asr", state, uuid4()) for state in states or []]
+    db.execute.return_value.mappings.return_value = [row(1)]
+    with patch("finintel.live_read.stage_overview", AsyncMock(return_value=([], tasks))):
+        result = client.get(f"/live-sessions/{UUID(int=1)}").json()
+    assert result["ai_state"] == expected
+    assert all(group["state"] != "PARTIAL_SUCCESS" for group in result["task_groups"])
+
+
+def test_list_checks_only_current_page_and_keeps_failures_by_content() -> None:
+    client, db = api()
+    first, second, extra = row(3), row(2), row(1)
+    db.execute.return_value.mappings.return_value = [first, second, extra]
+    db.execute.return_value.__iter__.return_value = [
+        (first["content_id"], "SUCCESS"),
+        (first["content_id"], "RECOVERED"),
+        (second["content_id"], "SUCCESS"),
+        (second["content_id"], "FAILED"),
     ]
-    db.execute.return_value.mappings.return_value = [dict(row(1), document_states=groups)]
-    assert client.get(f"/live-sessions/{UUID(int=1)}").json()["ai_state"] == expected
-    query = sql(db, 0)
-    assert "tasks.content_id = finintel.live_sessions.content_id" in query
-    assert "jsonb_agg" in query
-    assert "GROUP BY finintel.tasks.kind" in query
-    assert "'live_segment.asr', 'live_segment.correct', 'timeline.delta'" in query
-    assert "SUCCESS" in query
+    result = client.get("/live-sessions?limit=2").json()
+    assert [item["ai_state"] for item in result["items"]] == ["SUCCESS", "FAILED"]
+    compiled = db.execute.await_args.args[0].compile(dialect=PG_DIALECT())
+    assert "SELECT DISTINCT" in str(compiled)
+    params = list(compiled.params.values())
+    assert [first["content_id"], second["content_id"]] in params
+    assert "legacy.final_timeline" in params
+    assert "still_empty" in params
 
 
 def test_detail_quality_distinguishes_receipts_recovery_and_verified_media() -> None:
@@ -743,7 +755,7 @@ def test_detail_quality_distinguishes_receipts_recovery_and_verified_media() -> 
     assert "MEDIA_DISCONTINUITY" in sql(db, 0)
     assert "jsonb_agg" in sql(db, 0)
     assert "recording_quality" not in client.get("/live-sessions").json()["items"][0]
-    assert "jsonb_agg" not in sql(db)
+    assert "jsonb_agg" not in sql(db, -2)
 
 
 def test_quality_unknown_and_within_run_gap() -> None:
@@ -806,12 +818,14 @@ def test_progress_excludes_confirmed_and_unbatched_breaks_even_during_backfill()
 def test_detail_task_groups_keep_failures_separate_from_summary() -> None:
     client, db = api()
     failed = dict(kind="live_segment.correct", state="FAILED", count=2, task_id=str(UUID(int=2)))
-    groups = [
-        failed,
-        dict(failed, kind="live.summary"),
-        dict(failed, kind="live.topics", state="SUCCESS"),
+    tasks = [
+        ("live_segment.correct", "FAILED", UUID(int=2)),
+        ("live_segment.correct", "FAILED", UUID(int=3)),
+        ("live.summary", "FAILED", UUID(int=4)),
+        ("live.topics", "SUCCESS", UUID(int=5)),
     ]
-    db.execute.return_value.mappings.return_value = [dict(row(1), document_states=groups)]
-    data = client.get(f"/live-sessions/{UUID(int=1)}").json()
+    db.execute.return_value.mappings.return_value = [row(1)]
+    with patch("finintel.live_read.stage_overview", AsyncMock(return_value=([], tasks))):
+        data = client.get(f"/live-sessions/{UUID(int=1)}").json()
     assert data["task_groups"] == [failed]
-    assert data["ai_state"] == "PARTIAL_SUCCESS"
+    assert data["ai_state"] == "FAILED"

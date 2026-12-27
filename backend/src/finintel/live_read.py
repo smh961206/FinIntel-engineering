@@ -22,7 +22,6 @@ from sqlalchemy import (
     tuple_,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from finintel.collection.binding import public_nickname
 from finintel.collection.live_sessions import NOT_RECORDED
@@ -43,12 +42,19 @@ from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
-from finintel.live_health import StageHealth, stage_health
+from finintel.live_health import (
+    RECONCILING,
+    RECOVERED,
+    StageHealth,
+    live_task_state,
+    stage_overview,
+)
 from finintel.recording.live_hls import published_tail
 from finintel.recording.quality import RecordingQuality, quality_columns, summarize
 from finintel.recording.retirement import recording_files_retired
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
+from finintel.task_stages import STAGE_ORDER, STAGE_SOURCE_KINDS, task_stage_expr
 from finintel.timeline.progress import LiveAnalysisProgress, read_progress
 from finintel.transcription.failed_asr import (
     FAILED_ASR_DELETE_BLOCKER,
@@ -665,72 +671,61 @@ PENDING_STATES = {
 
 
 def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
-    # 只在详情按内容索引读取任务状态，避免列表和快照逐场扫描所有分片。
-    # 同一次扫描保留各阶段的状态，按组返回一个可查的任务，避免传输所有分片。
-    state = case((Task.state.in_(PENDING_STATES), "PENDING"), else_=Task.state)
-    later = aliased(Task)
-    recovered = (
-        select(later.id)
-        .where(
-            later.content_id == Task.content_id,
-            later.kind == Task.kind,
-            later.state.in_(("SUCCESS", "PARTIAL_SUCCESS")),
-            later.created_at > Task.created_at,
-            or_(
-                later.input_manifest["scope_key"].astext == Task.input_manifest["scope_key"].astext,
-                Task.kind == "live.summary",
-            ),
-        )
-        .correlate(Task)
-        .exists()
-    )
-    groups = (
-        select(
-            Task.kind.label("kind"),
-            state.label("state"),
-            func.count().label("count"),
-            func.min(cast(Task.id, Text)).label("task_id"),
-        )
-        .where(
-            Task.content_id == LiveSession.content_id,
-            Task.kind.in_(
-                (
-                    "live_segment.asr",
-                    "live_segment.correct",
-                    "timeline.delta",
-                    "live.topics",
-                    "live.summary",
-                    "transcript.reading_layout",
-                )
-            ),
-            or_(Task.state.not_in(("FAILED", "PARTIAL_SUCCESS")), ~recovered),
-        )
-        .group_by(Task.kind, state)
-        .correlate(LiveSession)
-        .subquery()
-    )
-    states = select(func.jsonb_agg(groups.table_valued())).scalar_subquery()
-    return (
-        session_query()
-        .add_columns(states.label("document_states"), *quality_columns())
-        .where(LiveSession.id == session_id)
-    )
+    return session_query().add_columns(*quality_columns()).where(LiveSession.id == session_id)
+
+
+def _group_state(state: str) -> str:
+    if state in PENDING_STATES or state == RECONCILING:
+        return "PENDING"
+    if state == "PARTIAL_SUCCESS":
+        return "FAILED"
+    return state
 
 
 def document_state(states: list[str]) -> str:
-    """汇总已登记的任务。某段失败不代表整份文稿失败。"""
-    observed = set(states) - {"CANCELLED"}
-    if "RUNNING" in observed:
-        return "RUNNING"
-    if observed & PENDING_STATES:
-        return "PENDING"
-    if "PARTIAL_SUCCESS" in observed or {"SUCCESS", "FAILED"} <= observed:
-        return "PARTIAL_SUCCESS"
-    if observed == {"FAILED"}:
-        return "FAILED"
-    if observed == {"SUCCESS"}:
-        return "SUCCESS"
+    """只汇总当前交付。仍有在途任务时展示运行或等待，保留逐阶段真实失败。"""
+    observed = {_group_state(state) for state in states} - {"CANCELLED", RECOVERED}
+    for state in ("RUNNING", "PENDING", "FAILED", "SUCCESS"):
+        if state in observed:
+            return state
     return "UNKNOWN"
+
+
+def _task_groups(tasks: list[tuple[str, str, UUID]]) -> list[LiveTaskGroup]:
+    groups: dict[tuple[str, str], LiveTaskGroup] = {}
+    for kind, raw_state, task_id in tasks:
+        state = _group_state(raw_state)
+        if kind == "live.summary" or state in ("SUCCESS", "CANCELLED", RECOVERED):
+            continue
+        key = kind, state
+        if key in groups:
+            groups[key].count += 1
+        else:
+            groups[key] = LiveTaskGroup.model_validate(
+                {"kind": kind, "state": state, "count": 1, "task_id": task_id}
+            )
+    return list(groups.values())
+
+
+async def _page_task_states(db: AsyncSession, views: list[SessionView]) -> None:
+    """只核对本页，按场次与状态去重，不拉取分片明细，也不增加快照轮询的开销。"""
+    if not views:
+        return
+    query = (
+        select(Task.content_id, live_task_state())
+        .where(
+            Task.content_id.in_([view.content_id for view in views]),
+            Task.kind.in_(STAGE_SOURCE_KINDS),
+            task_stage_expr().in_(STAGE_ORDER),
+        )
+        .distinct()
+    )
+    states: dict[UUID, list[str]] = {}
+    for content, state in await db.execute(query):
+        if content is not None:
+            states.setdefault(content, []).append(state)
+    for view in views:
+        view.ai_state = document_state(states.get(view.content_id, []))
 
 
 def _automatic_retry_pending(view: SessionView, row: Any) -> bool:
@@ -822,8 +817,6 @@ def _session_view(row: Any) -> SessionView:
         view.recording_stop_reason = None
     elif _automatic_retry_pending(view, row):
         view.recording_state = "RETRY_WAIT"
-    if row.get("document_states"):
-        view.ai_state = document_state([group["state"] for group in row["document_states"]])
     if (
         view.recording_state in ("RECORDING", "STOPPING")
         and row["run_ended"] is None
@@ -1039,6 +1032,7 @@ def build_live_router(
                     tuple_(LiveSession.detected_at, LiveSession.id) < (detected, cursor)
                 )
             rows = await sessions(db, query.limit(limit + 1))
+            await _page_task_states(db, rows[:limit])
         return SessionPage(
             total_count=total,
             items=rows[:limit],
@@ -1073,15 +1067,12 @@ def build_live_router(
             ):
                 # 仅扣除已与登记视频求交的双轨 PTS 空洞。停录间隔本就不在已录时长中。
                 quality.video_without_gaps_ms = view.recorded_ms - quality.verified_gap_ms
+            health, tasks = await stage_overview(db, view.content_id)
+            view.ai_state = document_state([state for _, state, _ in tasks])
             return SessionDetail(
                 **view.model_dump(),
-                stage_health=await stage_health(db, view.content_id),
-                task_groups=[
-                    LiveTaskGroup.model_validate(group)
-                    for group in row.get("document_states") or []
-                    if group["kind"] != "live.summary"
-                    and group["state"] not in ("SUCCESS", "CANCELLED")
-                ],
+                stage_health=health,
+                task_groups=_task_groups(tasks),
                 delete_blocker=blocker,
                 failed_asr_abandon_count=abandon_count,
                 recording_quality=quality,

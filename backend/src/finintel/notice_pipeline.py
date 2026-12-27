@@ -40,6 +40,7 @@ from finintel.recording.retirement import (
     session_processing_blocked,
 )
 from finintel.runtime.states import TASK_TERMINAL_STATES
+from finintel.runtime.task_delivery import delivery_state
 from finintel.task_stages import STAGE_LABELS, STAGE_SOURCE_KINDS, task_stage_expr
 from finintel.timeline.closeout import pending_archive, pending_audio, pending_text
 
@@ -162,7 +163,8 @@ async def _tasks(db: AsyncSession, now: datetime) -> list[Signal]:
         .where(
             other.content_id == Task.content_id,
             other.updated_at > cutoff,
-            other.state.in_(("RUNNING", "SUCCESS", "PARTIAL_SUCCESS")),
+            # 只有真实推进或已核实交付才可暂缓积压提醒，未交付的旧部分结果不算。
+            delivery_state(other).in_(("RUNNING", "SUCCESS")),
             task_stage_expr(other) == stage,
         )
         .correlate(Task)
