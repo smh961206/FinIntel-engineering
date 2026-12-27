@@ -427,6 +427,7 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
   await user.click(silver);
   expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("3000");
   expect(silver).toHaveAttribute("data-playing-transcript", "true");
+  expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent(/^再看白银。$/);
   expect(gold).not.toHaveAttribute("data-playing-transcript");
   await user.click(full);
   expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue(String(first.start_ms));

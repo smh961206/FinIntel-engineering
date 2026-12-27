@@ -1,16 +1,42 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { offset } from "./playbackTime";
 
+type SelectedSource = {
+  node: HTMLElement;
+  content: string | null;
+  stamp: string | undefined;
+};
+
 export function SelectionActions({
   root,
+  revision,
   id,
 }: {
   root: RefObject<HTMLDivElement | null>;
+  revision: readonly unknown[];
   id: string;
 }) {
   const [manual, setManual] = useState<string | null>(null);
-  const [selected, setSelected] = useState<{ text: string; quote: string | null }>();
+  const [selected, setSelected] = useState<{
+    text: string;
+    quote: string | null;
+    sources: SelectedSource[];
+  }>();
+
+  // 后台修订不一定触发 selectionchange。只核对本次选择涉及的正文，不因直播阶段、
+  // 高亮或下一页变化而丢失仍有效的选文。
+  useLayoutEffect(() => {
+    if (
+      selected?.sources.some(
+        ({ node, content, stamp }) =>
+          !root.current?.contains(node) ||
+          node.textContent !== content ||
+          node.dataset.source !== stamp,
+      )
+    )
+      setSelected(undefined);
+  }, [root, revision, selected]);
   useEffect(() => {
     function update() {
       const selection = window.getSelection();
@@ -25,6 +51,7 @@ export function SelectionActions({
       const range = selection.getRangeAt(0);
       const parts: string[] = [];
       const quotes: string[] = [];
+      const sources: SelectedSource[] = [];
       for (const node of root.current.querySelectorAll<HTMLElement>("[data-source]")) {
         if (!range.intersectsNode(node)) continue;
         const part = range.cloneRange();
@@ -33,6 +60,7 @@ export function SelectionActions({
         const text = part.toString().trim();
         if (!text) continue;
         parts.push(text);
+        sources.push({ node, content: node.textContent, stamp: node.dataset.source });
         if (node.closest("[data-transcript-paragraph]")) continue;
         const stamp = node.dataset.source;
         quotes.push(
@@ -44,6 +72,7 @@ export function SelectionActions({
       setSelected(
         parts.length
           ? {
+              sources,
               text: parts.join("\n"),
               quote:
                 quotes.length === parts.length

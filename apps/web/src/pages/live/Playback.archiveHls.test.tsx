@@ -159,7 +159,7 @@ it("归档间仅有数值差而缺少明确 PTS 间隔时不合并 HLS 清单", 
   expect(screen.getByText("此处没有已登记录像")).toBeVisible();
 });
 
-it("片内媒体缺口在回放提示并可跳到恢复点，保留原始可播放分片", async () => {
+it("核对原始时间时，片内媒体缺口在回放提示并可跳到恢复点，保留原始可播放分片", async () => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const withGap: ApiSchemas["LivePlayback"] = {
     ...playback,
@@ -176,6 +176,7 @@ it("片内媒体缺口在回放提示并可跳到恢复点，保留原始可播�
   };
   render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={withGap} />);
   await waitFor(() => expect(engines).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "核对原始时间" }));
   const video = screen.getByLabelText("录像播放器");
   fireEvent.playing(video);
   fireEvent.timeUpdate(video, { target: { currentTime: 25 } });
@@ -224,10 +225,11 @@ const interrupted: ApiSchemas["LivePlayback"] = {
   })),
 };
 
-it("媒体播放器一次跳过缺口仍在缺失起点停止，用户恢复后允许继续播放", async () => {
+it("核对原始时间时，媒体播放器一次跳过缺口仍在缺失起点停止，用户恢复后允许继续播放", async () => {
   const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={interrupted} />);
   await waitFor(() => expect(engines).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "核对原始时间" }));
   const video = screen.getByLabelText("录像播放器");
   fireEvent.playing(video);
   fireEvent.timeUpdate(video, { target: { currentTime: 108.5 } });
@@ -360,4 +362,31 @@ it("真实断流不并入连续清单，恢复点的新连续段另起清单", a
   });
   await waitFor(() => expect(engines).toHaveLength(1));
   expect(engines[0]?.url).toBe("/api/v1/live-sessions/session/archive-hls/second/index.m3u8");
+});
+
+it.each([200, 403, 503])("连续观看归档 HLS 按原始刻度确认下一帧，后片状态 %i", async (status) => {
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={interrupted} />);
+  await waitFor(() => expect(engines).toHaveLength(1));
+  const rail = screen.getByLabelText("会话回放位置");
+  const original = screen.getByLabelText("录像播放器");
+  fireEvent.playing(original);
+  fireEvent.timeUpdate(original, { target: { currentTime: 108.5 } });
+  fireEvent.timeUpdate(original, { target: { currentTime: 138.9 } });
+  await waitFor(() => expect(engines[1]?.options).toEqual({ startPosition: 138.764 }));
+  expect(rail).toHaveValue("108769");
+  expect(screen.queryByText(/已略过/)).toBeNull();
+  if (status === 200) {
+    const active = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+    active.currentTime = 138.764;
+    fireEvent.playing(active);
+    expect(rail).toHaveValue("138764");
+    expect(screen.getByRole("button", { name: "回看缺口" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "回看缺口" }));
+  } else {
+    act(() => engines[1]?.error?.("error", { fatal: true, response: { code: status } }));
+    expect(screen.getByText(/后续录像未能播放/)).toBeVisible();
+  }
+  expect(screen.getByText("此处漏录")).toBeVisible();
+  expect(rail).toHaveValue("108769");
+  expect(screen.queryByText(/已略过/)).toBeNull();
 });

@@ -21,6 +21,10 @@ from finintel.db.session import Database
 from finintel.timeline.final_store import current
 from finintel.timeline.summary_view import LiveTranscriptSummary, published_summary
 from finintel.transcription.alignment import TranscriptWordTime, read_alignment
+from finintel.transcription.correction_evidence import (
+    TranscriptCorrectionEvidence,
+    attach_correction_evidence,
+)
 from finintel.transcription.pause_alignment import speech_times
 from finintel.transcription.reading_layout import WINDOW_SIZE, ReadingBreaks, SourceLine
 from finintel.transcription.reading_query import audio_boundaries, current_layouts
@@ -38,6 +42,13 @@ class Line(BaseModel):
     corrected_version_id: UUID | None
     anchor_id: UUID
     text: str
+    raw_text: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    correction_evidence: TranscriptCorrectionEvidence | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    raw_word_times: list[TranscriptWordTime] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     word_times: list[TranscriptWordTime] = Field(default_factory=list)
     reading_breaks: ReadingBreaks | None = None
     audio_gap_after: bool | None = None
@@ -84,6 +95,7 @@ def mount_documents(router: APIRouter, database: Database) -> None:
     async def transcript(
         content_id: UUID,
         version_id: UUID | None = None,
+        include_raw: bool = False,
         part_no: Annotated[int | None, Query(ge=0)] = None,
         from_ms: Annotated[int | None, Query(ge=0)] = None,
         to_ms: Annotated[int | None, Query(ge=0)] = None,
@@ -94,7 +106,7 @@ def mount_documents(router: APIRouter, database: Database) -> None:
             raise HTTPException(501, "尚未接入逐字稿历史版本清单")
         if from_ms is not None and to_ms is not None and from_ms >= to_ms:
             raise HTTPException(422, "时间范围无效")
-        query = line_query(content_id)
+        query = line_query(content_id, include_raw=include_raw)
         segment = TranscriptSegment
         if part_no is not None:
             query = query.where(segment.part_no == part_no)
@@ -133,6 +145,8 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                 )
             )
             timings = {key: value for key, value in onsets}
+            if include_raw:
+                await attach_correction_evidence(db, content_id, items)
             windows = {(line.part_no, line.sequence_no // WINDOW_SIZE) for line in items}
             gaps = await audio_boundaries(db, content_id) if windows else None
             layouts = await current_layouts(db, content_id, windows, boundaries=gaps or frozenset())
@@ -140,13 +154,22 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                 if gaps is not None:
                     line.audio_gap_after = (line.part_no, line.sequence_no) in gaps
                 entry = layouts.get(line.id)
-                if entry and entry[0] == SourceLine.model_validate(
-                    line.model_dump(exclude={"reading_breaks", "word_times", "audio_gap_after"})
-                ):
+                if entry and entry[0] == SourceLine.model_validate(line, from_attributes=True):
                     line.reading_breaks = entry[1]
 
         def attach_times() -> None:
             for item in items:
+                # 原稿仅取独立的原版校时证据，禁止套用校对稿偏移或按停顿推算。
+                if item.raw_text and item.raw_text.strip():
+                    item.raw_word_times = read_alignment(
+                        content_id,
+                        item.id,
+                        item.raw_version_id,
+                        None,
+                        item.start_ms,
+                        item.end_ms,
+                        item.raw_text,
+                    )
                 # 仅精确匹配版本、正文和媒体范围的离线复核结果可覆盖旧停顿。
                 if not item.text.strip():
                     continue

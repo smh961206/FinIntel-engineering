@@ -1,0 +1,190 @@
+import { act, fireEvent, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import type { ApiSchemas } from "../../api/client";
+import { render, session } from "../../test/liveWorkbench";
+import { LiveWorkbench } from "./LiveWorkbench";
+
+const gap = {
+  kind: "GAP",
+  start_ms: 4000,
+  end_ms: 7000,
+  segment_id: null,
+  gap_precision: "PTS",
+  gap_cause: "DISCONNECT",
+} as const;
+const before = { kind: "VIDEO", start_ms: 0, end_ms: 4000, segment_id: "before" } as const;
+const after = { kind: "VIDEO", start_ms: 7000, end_ms: 12000, segment_id: "after" } as const;
+const archive: ApiSchemas["LivePlayback"] = { session_id: session.id, items: [before, gap, after] };
+function view(data = archive) {
+  return <LiveWorkbench session={session} segments={[]} timeline={null} playback={data} />;
+}
+function video() {
+  return screen.getByLabelText<HTMLVideoElement>("录像播放器");
+}
+function slider() {
+  return screen.getByRole("slider", { name: "会话回放位置" });
+}
+function action(name: string) {
+  return screen.getByRole("button", { name });
+}
+function start() {
+  const page = render(view());
+  fireEvent.playing(video());
+  fireEvent.ended(video());
+  expect(slider()).toHaveValue("4000");
+  expect(screen.getByText("正在核对后续录像…")).toBeVisible();
+  expect(video()).toHaveAttribute("src", expect.stringMatching(/after$/));
+  return page;
+}
+
+it("下一片确实播放前不推进进度或显示略过，回查停在原始刻度", () => {
+  start();
+  fireEvent.canPlay(video());
+  expect(slider()).toHaveValue("4000");
+  expect(screen.queryByText(/已略过/)).toBeNull();
+  fireEvent.playing(video());
+  expect(screen.getByText("已略过 3 秒")).toBeVisible();
+  expect(slider()).toHaveValue("7000");
+  fireEvent.click(action("回看缺口"));
+  expect(slider()).toHaveValue("4000");
+  expect(screen.getByText("此处断流，已停止回放")).toBeVisible();
+  expect(screen.queryByText(/已略过/)).toBeNull();
+});
+
+it.each(["请求失败", "暂停", "切换模式", "重新核验", "超时"] as const)(
+  "后片核验期间%s停留在原缺口，迟到事件不能重启播放",
+  async (reason) => {
+    vi.useFakeTimers();
+    try {
+      const page = start();
+      const pending = video();
+      switch (reason) {
+        case "暂停":
+          fireEvent.click(action("暂停"));
+          break;
+        case "切换模式":
+          fireEvent.click(action("核对原始时间"));
+          break;
+        case "重新核验":
+          page.rerender(view({ ...archive, media_gap_pending: true }));
+          break;
+        case "请求失败":
+          fireEvent.error(pending);
+          break;
+        case "超时":
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(10000);
+          });
+          break;
+      }
+      fireEvent.playing(pending);
+      expect(slider()).toHaveValue("4000");
+      expect(screen.queryByLabelText("录像播放器")).toBeNull();
+      expect(screen.queryByText(/已略过/)).toBeNull();
+      expect(action("跳过缺口 · 00:00:07")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("主动定位即使连续观看也保留缺口，切换模式不改变位置，重新打开保留偏好", () => {
+  const page = render(view());
+  fireEvent.playing(video());
+  fireEvent.change(slider(), { target: { value: "5100" } });
+  expect(slider()).toHaveValue("5100");
+  fireEvent.click(action("核对原始时间"));
+  expect(slider()).toHaveValue("5100");
+  page.unmount();
+  render(view());
+  expect(action("核对原始时间")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.playing(video());
+  fireEvent.ended(video());
+  expect(slider()).toHaveValue("4000");
+  expect(screen.queryByLabelText("录像播放器")).toBeNull();
+});
+
+it.each(["解码跳跃", "末帧未更新"] as const)(
+  "片内%s先核对第一处缺口的恢复位置，不能直接跳到片尾",
+  (reason) => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    render(
+      view({ session_id: session.id, items: [{ ...before, end_ms: 12000 }], media_gaps: [gap] }),
+    );
+    const first = video();
+    fireEvent.playing(first);
+    if (reason === "解码跳跃") {
+      first.currentTime = 9;
+      fireEvent.timeUpdate(first);
+    } else fireEvent.ended(first);
+    expect(video()).not.toBe(first);
+    expect(slider()).toHaveValue("4000");
+    video().currentTime = 7;
+    fireEvent.playing(video());
+    expect(slider()).toHaveValue("7000");
+    expect(screen.getByText("已略过 3 秒")).toBeVisible();
+  },
+);
+
+it("后片实际起播点还在缺口之前，不把定位失败计为成功", () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  render(
+    view({ session_id: session.id, items: [{ ...before, end_ms: 12000 }], media_gaps: [gap] }),
+  );
+  fireEvent.playing(video());
+  video().currentTime = 9;
+  fireEvent.timeUpdate(video());
+  fireEvent.playing(video());
+  expect(slider()).toHaveValue("4000");
+  expect(screen.queryByText(/已略过/)).toBeNull();
+  expect(screen.getByText(/后续录像未能播放/)).toBeVisible();
+});
+
+it("自然播放跨到下一片仍能回查，索引撤回证据后不能再沿用旧缺口", () => {
+  const data = {
+    ...archive,
+    items: [...archive.items, { ...after, segment_id: "third", start_ms: 12000, end_ms: 15000 }],
+  };
+  const page = render(view(data));
+  fireEvent.playing(video());
+  fireEvent.ended(video());
+  fireEvent.playing(video());
+  fireEvent.ended(video());
+  expect(slider()).toHaveValue("12000");
+  expect(action("回看缺口")).toBeVisible();
+  page.rerender(
+    view({ ...data, items: [before, { ...gap, gap_cause: "UNKNOWN" }, ...data.items.slice(2)] }),
+  );
+  expect(screen.queryByRole("button", { name: "回看缺口" })).toBeNull();
+  expect(slider()).toHaveValue("12000");
+});
+
+it("后片首帧解码在片内时立刻采用实测位置，缺口仍按原始起点回查", () => {
+  start();
+  video().currentTime = 1.375;
+  fireEvent.timeUpdate(video());
+  expect(slider()).toHaveValue("4000");
+  fireEvent.playing(video());
+  expect(slider()).toHaveValue("8375");
+  expect(screen.getByText("已略过 3 秒")).toBeVisible();
+  fireEvent.click(action("回看缺口"));
+  expect(slider()).toHaveValue("4000");
+});
+
+it("首帧越过第二个片内缺口时拒绝确认第一处续播", () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  render(
+    view({
+      ...archive,
+      media_gaps: [{ ...gap, start_ms: 8000, end_ms: 9000, gap_precision: "WALL_CLOCK_ESTIMATE" }],
+    }),
+  );
+  fireEvent.playing(video());
+  fireEvent.ended(video());
+  expect(screen.getByText("正在核对后续录像…")).toBeVisible();
+  video().currentTime = 2.2;
+  fireEvent.playing(video());
+  expect(slider()).toHaveValue("4000");
+  expect(screen.queryByText(/已略过/)).toBeNull();
+  expect(screen.getByText(/后续录像未能播放/)).toBeVisible();
+});

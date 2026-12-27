@@ -4489,6 +4489,32 @@ export interface components {
             start_ms: number;
             end_ms: number;
         };
+        /** @description 已采纳修改。start、end 为 raw_text 的 Unicode 码点偏移，左闭右开。 */
+        TranscriptCorrectionEdit: {
+            start: number;
+            end: number;
+            original: string;
+            replacement: string;
+            reason: string;
+            /** @enum {string} */
+            kind: "punctuation" | "term" | "asr" | "format";
+            /** @description 涉及数字、单位、方向、否定、相对日期和不确定性等变化时提示重点复核，无审核状态含义。 */
+            attention: boolean;
+        };
+        /** @description 本版中未采纳的待核对候选。仅供查看，无可靠的字符位置。 */
+        TranscriptUncertainTerm: {
+            text: string;
+            reason: string;
+            candidates: string[];
+            /** @description 建议重点复核，不代表实际采纳、风险评分或人工审核状态。 */
+            attention: boolean;
+        };
+        TranscriptCorrectionEvidence: {
+            /** @enum {string} */
+            source: "model" | "legacy" | "simulated";
+            edits: components["schemas"]["TranscriptCorrectionEdit"][];
+            uncertain_terms: components["schemas"]["TranscriptUncertainTerm"][];
+        };
         TranscriptSegment: {
             /** Format: uuid */
             id: string;
@@ -4503,6 +4529,12 @@ export interface components {
             /** Format: uuid */
             anchor_id: string;
             text: string;
+            /** @description 已校对且原稿归属可核对时提供 raw_version_id 对应的原文。未校对时直接读取 text。 */
+            raw_text?: string | null;
+            /** @description 仅显式请求双稿且当前原稿、校对版、来源和锚点均可核对时提供。缺省表示无可核对依据，空数组表示该版本已核验零项。 */
+            correction_evidence?: components["schemas"]["TranscriptCorrectionEvidence"];
+            /** @description 仅提供与 raw_text 和原稿版本匹配的已有校时区间估计，非逐字时间戳。Unicode 码点左闭右开，毫秒为会话坐标。缺省或空数组表示原稿仅有分片时间。 */
+            raw_word_times?: components["schemas"]["TranscriptWordTime"][];
             /** @description 停顿检测所得的语音区间估计，非逐字时间戳。Unicode 码点左闭右开，毫秒为会话坐标。空数组表示仅有分片时间。 */
             word_times?: components["schemas"]["TranscriptWordTime"][];
             /** @description 本片与后一相邻分片之间是否存在影响逐字稿的已登记音频缺口。按音轨证据投影，与回放缺口分开。空值或省略表示无法判断。 */
@@ -10355,6 +10387,8 @@ export interface operations {
         parameters: {
             query?: {
                 version_id?: string;
+                /** @description 直播阅读需要双稿时显式请求同源原文、已有的原稿校时及可核验的校对依据。默认保留单稿响应。 */
+                include_raw?: boolean;
                 part_no?: number;
                 from_ms?: number;
                 to_ms?: number;

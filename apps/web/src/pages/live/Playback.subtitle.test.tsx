@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
@@ -101,5 +101,76 @@ it("控制条自动隐藏时字幕下移，指针唤醒后回到控制条上方"
     expect(controls).not.toHaveClass("opacity-0");
   } finally {
     vi.useRealTimers();
+  }
+});
+
+const revised = {
+  ...segment,
+  corrected_version_id: "revised",
+  text: "校对甲。校对乙。",
+  raw_text: segment.text,
+  raw_word_times: segment.word_times ?? [],
+};
+
+function workbench(line: ApiSchemas["TranscriptSegment"]) {
+  return (
+    <MemoryRouter>
+      <LiveWorkbench session={session} segments={[line]} timeline={null} playback={playback} />
+    </MemoryRouter>
+  );
+}
+
+it("播放中首次校对在原稿句界接入，暂停、回看和重新切换不固化旧字幕", () => {
+  const view = render(workbench(segment));
+  const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+  fireEvent.playing(video);
+  fireEvent.timeUpdate(video, { target: { currentTime: 2 } });
+  const note = screen.getByRole("note", { name: "视频字幕" });
+  expect(note).toHaveTextContent(/^第一句。$/);
+  view.rerender(workbench(revised));
+  fireEvent.timeUpdate(video, { target: { currentTime: 3 } });
+  expect(note).toHaveTextContent(/^第一句。$/);
+  fireEvent.timeUpdate(video, { target: { currentTime: 5 } });
+  expect(note).toHaveTextContent(/^校对乙。$/);
+  fireEvent.pause(video);
+  fireEvent.timeUpdate(video, { target: { currentTime: 2.5 } });
+  expect(note).toHaveTextContent(/^校对甲。$/);
+});
+
+it("旧响应缺原稿时不冒用校对稿，补齐原稿后独立恢复选项并保留播放器", async () => {
+  const keys = ["track", "position", "size"].map((k) => "finintel.live.subtitle." + k);
+  try {
+    const view = render(workbench({ ...revised, raw_text: null }));
+    const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+    fireEvent.timeUpdate(video, { target: { currentTime: 2 } });
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("字幕设置");
+    const dialog = await screen.findByRole("dialog", { name: "字幕设置" });
+    const choose = (name: string) => fireEvent.click(within(dialog).getByRole("button", { name }));
+    choose("原稿");
+    expect(dialog).toHaveTextContent("此处没有可用的原稿，暂不显示字幕");
+    expect(screen.queryByRole("note", { name: "视频字幕" })).toBeNull();
+    choose("双行对照");
+    expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent(/^校对甲。$/);
+    choose("上方");
+    choose("大");
+    fireEvent.keyDown(document, { key: "Escape" });
+    view.rerender(workbench(revised));
+    const note = screen.getByRole("note", { name: "视频字幕" });
+    expect(note).toHaveTextContent(/^第一句。校对甲。$/);
+    expect(screen.getByLabelText("录像播放器")).toBe(video);
+    expect(video.currentTime).toBe(2);
+    view.unmount();
+    render(workbench(revised));
+    click("字幕设置");
+    const settings = await screen.findByRole("dialog", { name: "字幕设置" });
+    for (const name of ["双行对照", "大", "上方"])
+      expect(within(settings).getByRole("button", { name })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    for (const key of keys) expect(localStorage.getItem(key)).toMatch(/^\d$/);
+  } finally {
+    keys.forEach((key) => localStorage.removeItem(key));
   }
 });

@@ -55,6 +55,9 @@ def verify(
     check_background: bool = False,
     check_reference: bool = False,
     check_resume: bool = False,
+    check_continuous: bool = False,
+    check_captions: bool = False,
+    check_editions: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -158,6 +161,12 @@ def verify(
                 {
                     "kind": "GAP",
                     "gap_cause": "DISCONNECT",
+                    # 仅两种播放模式的专项样本有确定边界，保留其余旧样本的缺精度覆盖。
+                    **(
+                        {"gap_precision": "PTS"}
+                        if not empty_documents and not check_background
+                        else {}
+                    ),
                     "segment_id": None,
                     "start_ms": 4000,
                     "end_ms": 7000,
@@ -181,13 +190,62 @@ def verify(
     def respond(route: Route, n: int) -> None:
         items = [line(i) for i in range(n, n + 25)]
         items = [item for item in items if item["id"] != removed]
+        if (check_captions or check_editions) and n == 0:
+            query = parse_qs(urlsplit(route.request.url).query)
+            if query.get("include_raw") != ["true"]:
+                errors.append(
+                    "逐字稿版本未请求原稿" if check_editions else "双行字幕未请求原稿"
+                )
+                route.fulfill(json={"items": [], "next_cursor": None})
+                return
+        if check_editions and n == 0:
+            items[0].update(
+                corrected_version_id=key(502),
+                raw_text="财静观察华兴。",
+                text="财经观察华兴。",
+                correction_evidence={
+                    "source": "model",
+                    "edits": [
+                        {
+                            "start": 0,
+                            "end": 2,
+                            "original": "财静",
+                            "replacement": "财经",
+                            "reason": "财经术语同音误识",
+                            "kind": "term",
+                            "attention": False,
+                        }
+                    ],
+                    "uncertain_terms": [
+                        {
+                            "text": "华兴",
+                            "reason": "公司简称待确认",
+                            "candidates": ["华星", "华新"],
+                            "attention": True,
+                        }
+                    ],
+                },
+            )
+        if check_captions and n == 0:
+            # 同一分片各一整句，不用合成的逐字时间戳假定校对前后的对应关系。
+            original = {**line(0), "text": "样本原文"}
+            items = [
+                {
+                    **original,
+                    "corrected_version_id": key(501),
+                    "raw_text": original["text"],
+                    "text": "样本校对",
+                }
+            ]
         if rebuilt and n == 0:
             items[0]["text"] = "快照补回的校对稿\n" * 6
             items[0]["corrected_version_id"] = key(500)
         route.fulfill(
             json={
                 "items": items,
-                "next_cursor": None if clip and n >= 50 else str(n + 25),
+                "next_cursor": None
+                if check_editions or check_captions or (clip and n >= 50)
+                else str(n + 25),
             }
         )
 
@@ -327,6 +385,263 @@ def verify(
         tabs = page.get_by_role("group", name="切换工作区")
         expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
         expect(video).to_be_visible()
+        if check_editions:
+            versions = page.get_by_role("group", name="逐字稿版本", exact=True)
+            pane = page.get_by_label("逐字稿分片", exact=True)
+            first = pane.locator(
+                f'article[data-source-segment-ids~="{key(100)}"] [data-source]'
+            ).first
+            evidence = page.get_by_role("group", name="修改依据", exact=True)
+            subtitle = media.get_by_role("note", name="视频字幕")
+            rail = media.get_by_role("slider", name="会话回放位置")
+            expect(
+                versions.get_by_role("button", name="校对稿", exact=True)
+            ).to_have_attribute("aria-pressed", "true")
+            expect(first).to_have_text("财经观察华兴。")
+            expect(evidence).to_have_count(0)
+            expect(subtitle).to_have_text("财经观察华兴。")
+            # 保持暂停，先停在非零位置，避免重挂播放器后回到零点也通过测试。
+            page.wait_for_function("""() => {
+                const v = document.querySelector('video[aria-label="录像播放器"]');
+                return v?.readyState >= 2 && !v.seeking && v.paused;
+            }""")
+            node = video.element_handle()
+            assert node
+            node.evaluate("v => {v.currentTime = 0.4}")
+            expect(rail).to_have_value("400")
+            page.wait_for_function("v => !v.seeking && v.paused", arg=node)
+            before = node.evaluate("v => v.currentTime")
+
+            def choose_edition(label: str, expected: str) -> None:
+                button = versions.get_by_role("button", name=label, exact=True)
+                activate(button)
+                expect(button).to_have_attribute("aria-pressed", "true")
+                expect(first).to_have_text(expected)
+                expect(subtitle).to_have_text("财经观察华兴。")
+                expect(rail).to_have_value("400")
+                assert node.evaluate("v => v.isConnected && v.paused && !v.seeking")
+                assert node.evaluate("v => v.currentTime") == before
+                assert versions.evaluate("v => v.scrollWidth <= v.clientWidth + 1")
+                check_width()
+
+            choose_edition("原稿", "财静观察华兴。")
+            expect(evidence).to_have_count(0)
+            choose_edition("修改对照", "财经观察华兴。")
+            expect(evidence).to_be_visible()
+            for detail in ("财静观察华兴。", "财经术语同音误识", "华星", "华新"):
+                expect(evidence).to_contain_text(detail)
+            assert evidence.evaluate("v => v.scrollWidth <= v.clientWidth + 1")
+            pane.scroll_into_view_if_needed()
+            # 对照说明处于视口开头时，应回到这段的原文，不应定位下一段。
+            pane.dispatch_event("wheel", {"deltaY": 120})
+            evidence.evaluate("""node => {
+                const panel = node.closest('[aria-label="逐字稿分片"]');
+                panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top + 15;
+            }""")
+            choose_edition("原稿", "财静观察华兴。")
+            # 除了逐字稿面板内的位置，手机点按版本按钮后还应能在外层工作区读到原句。
+            expect(first).to_be_in_viewport()
+            first_offset = first.evaluate("""node => node.getBoundingClientRect().top -
+                node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top""")
+            assert abs(first_offset) <= 1, first_offset
+            choose_edition("修改对照", "财经观察华兴。")
+            # 移除首片修改依据会改变上文高度。自由阅读时按真实来源测量当前行。
+            pane.dispatch_event("wheel", {"deltaY": 120})
+            target = pane.locator(
+                f'article[data-source-segment-ids~="{key(111)}"]'
+            ).first
+            target.evaluate("""node => {
+                const panel = node.closest('[aria-label="逐字稿分片"]');
+                panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top + 8;
+            }""")
+            offset = """node => node.getBoundingClientRect().top -
+                node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top"""
+            expect(page.get_by_role("status", name="阅读模式")).to_have_text("自由阅读")
+            top = target.evaluate(offset)
+            assert abs(top + 8) <= 1, top
+            choose_edition("校对稿", "财经观察华兴。")
+            expect(evidence).to_have_count(0)
+            restored = target.evaluate(offset)
+            assert abs(restored - top) <= 1, (top, restored)
+            assert calls == [0], calls
+            assert not errors, errors
+            context.close()
+            print(width, "逐字稿版本、修改依据与候选、同源阅读位置及字幕播放隔离通过")
+            return
+        if check_captions:
+            subtitle = media.get_by_role("note", name="视频字幕")
+            rail = media.get_by_role("slider", name="会话回放位置")
+            settings = media.get_by_role("button", name="字幕设置", exact=True)
+            dialog = page.get_by_role("dialog", name="字幕设置", exact=True)
+            page.wait_for_function("""() => {
+                const v = document.querySelector('video[aria-label="录像播放器"]');
+                return v?.readyState >= 2 && !v.seeking && v.paused;
+            }""")
+            before = video.evaluate("v => v.currentTime")
+            position = rail.input_value()
+
+            def choose_captions(*labels: str) -> None:
+                activate(settings)
+                expect(dialog).to_be_visible()
+                assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth + 1")
+                check_width()
+                for label in labels:
+                    option = dialog.get_by_role("button", name=label, exact=True)
+                    activate(option)
+                    expect(option).to_have_attribute("aria-pressed", "true")
+                if "关闭字幕" in labels:
+                    # 弹层可能暂时从无障碍树隐藏整个播放器，直接检查字幕元素。
+                    expect(
+                        page.locator('[role="note"][aria-label="视频字幕"]')
+                    ).to_be_hidden()
+                page.keyboard.press("Escape")
+                expect(dialog).to_be_hidden()
+                expect(video).to_have_js_property("paused", True)
+                expect(video).to_have_js_property("currentTime", before)
+                expect(rail).to_have_value(position)
+                check_width()
+
+            def caption_rows(*lines: str) -> list[dict[str, float]]:
+                expect(subtitle).to_be_visible()
+                for text in lines:
+                    expect(subtitle).to_contain_text(text)
+                # 量实际字形所在的行，不能用 DOM 顺序替代视觉顺序。
+                rows = subtitle.evaluate(
+                    """async (note, lines) => {
+                    await Promise.all(note.parentElement.getAnimations().map(a => a.finished));
+                    const media = note.closest('[aria-label="媒体回放"]');
+                    const frame = media.querySelector('video:not([hidden])').getBoundingClientRect();
+                    const bounds = note.getBoundingClientRect();
+                    if (bounds.top < frame.top - 1 || bounds.bottom > frame.bottom + 1 ||
+                        bounds.left < frame.left - 1 || bounds.right > frame.right + 1 ||
+                        note.scrollWidth > note.clientWidth + 1 || note.scrollHeight > note.clientHeight + 1)
+                        throw Error("字幕超出播放画面或文字被裁剪");
+                    const controls = [...media.querySelectorAll('button, input[type="range"]')].map(
+                        button => button.getAttribute('aria-label') === "播放视频"
+                            ? button.querySelector("svg") : button
+                    ).filter(el => el?.checkVisibility({opacityProperty: true, visibilityProperty: true}));
+                    return lines.map(text => {
+                        const walker = document.createTreeWalker(note, NodeFilter.SHOW_TEXT);
+                        let node;
+                        while (node = walker.nextNode()) {
+                            const offset = node.data.indexOf(text);
+                            if (offset < 0) continue;
+                            const range = document.createRange();
+                            range.setStart(node, offset);
+                            range.setEnd(node, offset + text.length);
+                            const rect = range.getBoundingClientRect();
+                            if (!rect.height || !rect.width) throw Error("字幕未实际显示");
+                            for (const control of controls) {
+                                const box = control.getBoundingClientRect();
+                                if (rect.left < box.right && rect.right > box.left &&
+                                    rect.top < box.bottom && rect.bottom > box.top)
+                                    throw Error("字幕与播放控件重叠 " +
+                                        (control.closest('button')?.ariaLabel || control.ariaLabel));
+                            }
+                            return {top: rect.top - frame.top, bottom: rect.bottom - frame.top,
+                                size: parseFloat(getComputedStyle(node.parentElement).fontSize)};
+                        }
+                        throw Error("没有找到字幕行 " + text);
+                    });
+                }""",
+                    list(lines),
+                )
+                return rows
+
+            choose_captions("原稿", "小", "上方")
+            expect(subtitle).to_have_text("样本原文")
+            upper = caption_rows("样本原文")[0]
+            choose_captions("校对稿", "中", "下方")
+            expect(subtitle).to_have_text("样本校对")
+            lower = caption_rows("样本校对")[0]
+            assert upper["top"] < lower["top"], (upper, lower)
+            choose_captions("双行对照", "大", "上方")
+            raw, corrected = caption_rows("样本原文", "样本校对")
+            assert raw["bottom"] <= corrected["top"] + 1, (raw, corrected)
+            assert raw["size"] > upper["size"], (upper, raw)
+            choose_captions("下方")
+            bottom_raw, bottom_corrected = caption_rows("样本原文", "样本校对")
+            assert bottom_raw["bottom"] <= bottom_corrected["top"] + 1, (
+                bottom_raw,
+                bottom_corrected,
+            )
+            assert bottom_raw["top"] > raw["top"], (raw, bottom_raw)
+            choose_captions("关闭字幕")
+            expect(subtitle).to_be_hidden()
+            if not mobile:
+                # 全屏时挂在 body 上的浮层不可交互。检查真实顶层容器和键盘行为。
+                activate(media.get_by_role("button", name="全屏", exact=True))
+                page.wait_for_function("() => !!document.fullscreenElement")
+                activate(settings)
+                expect(dialog).to_be_visible()
+                assert dialog.evaluate("d => document.fullscreenElement.contains(d)")
+                page.keyboard.press("ArrowLeft")
+                expect(dialog.get_by_role("button", name="双行对照")).to_have_attribute(
+                    "aria-pressed", "true"
+                )
+                page.keyboard.press("Escape")
+                expect(dialog).to_be_hidden()
+                expect(settings).to_be_focused()
+                expect(rail).to_have_value(position)
+                expect(video).to_have_js_property("paused", True)
+                expect(video).to_have_js_property("currentTime", before)
+                caption_rows("样本原文", "样本校对")
+                activate(media.get_by_role("button", name="退出全屏"))
+                page.wait_for_function("() => !document.fullscreenElement")
+            assert not errors, errors
+            context.close()
+            print(width, "暂停时切换字幕、原稿在上双行对照、字号位置和关闭字幕通过")
+            return
+        if not empty_documents and not check_background:
+            continuous = media.get_by_role("button", name="连续观看", exact=True)
+            original_time = media.get_by_role("button", name="核对原始时间", exact=True)
+            expect(continuous).to_have_attribute("aria-pressed", "true")
+            expect(original_time).to_have_attribute("aria-pressed", "false")
+            if check_continuous:
+                rail = media.get_by_role("slider", name="会话回放位置")
+                skipped = media.get_by_text("已略过 3 秒", exact=False)
+                review = media.get_by_role("button", name="回看缺口")
+                expect(rail).to_have_value("0")
+                expect(skipped).to_have_count(0)
+                check_width()
+                # 仅由用户启动一次。确认每片真正解码，不能把预载或更换 src 当成播放。
+                activate(media.get_by_role("button", name="播放", exact=True))
+                for segment in (10, 11, 12):
+                    page.wait_for_function(
+                        """id => {
+                            const v = document.querySelector(
+                                '[aria-label="媒体回放"] video:not([hidden])'
+                            );
+                            return v?.src.endsWith(id) && v.readyState >= 2 &&
+                                !v.paused && !v.seeking && v.currentTime > 0.05;
+                        }""",
+                        arg=key(segment),
+                    )
+                    if segment != 12:
+                        expect(skipped).to_have_count(0)
+                expect(skipped).to_be_visible()
+                expect(review).to_be_visible()
+                assert 7000 <= int(rail.input_value()) < 9000
+                check_width()
+                activate(review)
+                expect(rail).to_have_value("4000")
+                expect(media.get_by_text("此处断流，已停止回放")).to_be_visible()
+                expect(
+                    media.get_by_role("button", name="跳过缺口 · 00:00:07")
+                ).to_be_visible()
+                expect(video).to_have_count(0)
+                assert media.evaluate(
+                    "node => Array.from(node.querySelectorAll('video')).every(v => v.paused)"
+                )
+                check_width()
+                assert not errors, errors
+                context.close()
+                print(width, "连续观看跨断流至后片，回看缺口停在原始 4 秒通过")
+                return
+            # 原跨片停播、手动跳过与阅读位置断言继续在原始时间模式核验。
+            activate(original_time)
+            expect(original_time).to_have_attribute("aria-pressed", "true")
+            expect(continuous).to_have_attribute("aria-pressed", "false")
         if check_background:
 
             def leave_player() -> None:
@@ -1056,15 +1371,19 @@ if __name__ == "__main__":
                 check=True,
                 timeout=15,
             )
+            for w, h in [(320, 640), (390, 844), (768, 900), (1120, 800), (1440, 900)]:
+                verify(browser, root, True, w, h, clip, empty_documents=True)
+            verify(browser, root, True, 568, 844, clip, check_captions=True)
             for w, h in [(390, 844), (320, 640), (1440, 900)]:
                 verify(browser, root, False, w, h, check_reference=True)
                 verify(browser, root, False, w, h, check_resume=True)
+                verify(browser, root, True, w, h, clip, check_continuous=True)
+                verify(browser, root, True, w, h, clip, check_captions=True)
+                verify(browser, root, True, w, h, clip, check_editions=True)
                 for stopped in (False, True):
                     verify(browser, root, stopped, w, h)
             for w, h in [(390, 844), (1440, 900)]:
                 verify(browser, root, True, w, h, clip, check_background=True)
                 verify(browser, root, True, w, h, clip)
-            for w, h in [(320, 640), (390, 844), (768, 900), (1120, 800), (1440, 900)]:
-                verify(browser, root, True, w, h, clip, empty_documents=True)
         finally:
             browser.close()

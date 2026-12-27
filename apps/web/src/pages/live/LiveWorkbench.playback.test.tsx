@@ -216,6 +216,10 @@ it.each([
   render(
     <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
   );
+  if (gap_cause === "DISCONNECT") {
+    expect(gap_precision).toBe("PTS");
+    fireEvent.click(screen.getByRole("button", { name: "核对原始时间" }));
+  }
   const video = screen.getByLabelText("录像播放器");
   fireEvent.playing(video);
   expect(document.querySelector("video[hidden]")).toBeNull();

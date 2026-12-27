@@ -150,3 +150,67 @@ it("关联定位保留两栏搜索，暂停旧搜索补页并沿用十页上限�
   expect(topicSearch).toHaveValue("板块");
   expect(open()).toHaveFocus();
 });
+
+it.each(["撤下", "替换主锚点", "重复主锚点"])(
+  "刷新后%s时撤下旧的关联高亮，不再声称已定位",
+  (change) => {
+    const page = (segments: (typeof first)[]) => (
+      <LiveWorkbench session={session} segments={segments} timeline={topics} openPanel="时间轴" />
+    );
+    const view = render(page([first, last]));
+    fireEvent.click(open());
+    expect(screen.getByText("已定位关联分片")).toBeVisible();
+    expect(screen.getByText(last.text)).toHaveAttribute("aria-pressed", "true");
+    view.rerender(
+      page(
+        change === "撤下"
+          ? [first]
+          : change === "替换主锚点"
+            ? [first, { ...last, anchor_id: "new" }]
+            : [{ ...first, anchor_id: last.anchor_id }, last],
+      ),
+    );
+    expect(screen.queryByText("已定位关联分片")).toBeNull();
+    expect(
+      screen.getByText(change === "重复主锚点" ? "关联分片不唯一，无法定位" : "未找到关联分片"),
+    ).toBeVisible();
+    expect(screen.queryByText(last.text)?.getAttribute("aria-pressed")).not.toBe("true");
+    view.rerender(page([first, last]));
+    expect(screen.queryByText("未找到关联分片")).toBeNull();
+    expect(screen.getByText(last.text)).toHaveAttribute("aria-pressed", "false");
+    expect(back()).toBeEnabled();
+  },
+);
+
+it("刷新后找回主锚点时清除过期提示，不自动跳过用户正在阅读的句子", () => {
+  const view = (segments: (typeof first)[]) => (
+    <LiveWorkbench session={session} segments={segments} timeline={topics} openPanel="时间轴" />
+  );
+  const { rerender } = render(view([first]));
+  fireEvent.click(open());
+  expect(screen.getByText("未找到关联分片")).toBeVisible();
+  rerender(view([first, last]));
+  expect(screen.queryByText("未找到关联分片")).toBeNull();
+  expect(screen.queryByText("已定位关联分片")).toBeNull();
+  expect(screen.getByText(last.text)).not.toHaveFocus();
+});
+
+it("合句的次片主锚点被替换后，同一句首不能保留错误来源", () => {
+  const page = (anchor: string) => (
+    <LiveWorkbench
+      session={session}
+      timeline={topics}
+      openPanel="时间轴"
+      segments={[
+        { ...first, audio_gap_after: false },
+        { ...last, sequence_no: 1, start_ms: first.end_ms, anchor_id: anchor },
+      ]}
+    />
+  );
+  const view = render(page(last.anchor_id));
+  fireEvent.click(open());
+  expect(screen.getByText(first.text + last.text)).toHaveFocus();
+  view.rerender(page("new"));
+  expect(screen.getByText(first.text + last.text)).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByText("未找到关联分片")).toBeVisible();
+});

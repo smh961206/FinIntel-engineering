@@ -188,12 +188,14 @@ it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后�
 it("逐字稿续页失败保留已读数据和时间轴，重试使用相同游标并去重", async () => {
   const user = userEvent.setup();
   const cursors: (string | null)[] = [];
+  const requested: (string | null)[] = [];
   let ready = false;
   server.use(
     detail,
     http.get(content + "/timeline", () => HttpResponse.json(timeline)),
     http.get(content + "/transcript", ({ request }) => {
       const cursor = new URL(request.url).searchParams.get("cursor");
+      requested.push(new URL(request.url).searchParams.get("include_raw"));
       cursors.push(cursor);
       if (!cursor) return HttpResponse.json({ items: [first], next_cursor: "segments-2" });
       if (!ready) return missing();
@@ -219,6 +221,7 @@ it("逐字稿续页失败保留已读数据和时间轴，重试使用相同游�
   await user.click(retry);
   expect(await screen.findByText("尾段")).toBeVisible();
   expect(screen.getAllByRole("article")).toHaveLength(2);
+  expect(requested).toEqual(["true", "true", "true"]);
   expect(cursors).toEqual([null, "segments-2", "segments-2"]);
   expect(screen.queryByRole("button", { name: "加载更多逐字稿" })).not.toBeInTheDocument();
 });
@@ -1571,8 +1574,10 @@ it("重复游标时截断整场搜索并提示重读，避免重复请求", asyn
 
 it("逐字稿导出读到末页，按分片去重，重复游标时不生成残缺文件", async () => {
   let repeat = false;
+  const requested: boolean[] = [];
   server.use(
     http.get(content + "/transcript", ({ request }) => {
+      requested.push(new URL(request.url).searchParams.has("include_raw"));
       const later = new URL(request.url).searchParams.has("cursor");
       return HttpResponse.json({
         items: later ? [first, { ...first, id: "next", text: "第二页", start_ms: 33000 }] : [first],
@@ -1590,6 +1595,7 @@ it("逐字稿导出读到末页，按分片去重，重复游标时不生成残�
   };
   const signal = new AbortController().signal;
   const text = await readingText(data, false, signal);
+  expect(requested).not.toContain(true);
   expect(text.split(first.text)).toHaveLength(2);
   expect(text).toContain("00:00:33 第二页");
   repeat = true;

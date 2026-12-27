@@ -6,14 +6,15 @@ export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 
 export function PopoverContent({
+  container,
   align = "center",
   sideOffset = 6,
   collisionPadding = 8,
   className,
   ...props
-}: ComponentProps<typeof PopoverPrimitive.Content>) {
+}: ComponentProps<typeof PopoverPrimitive.Content> & { container?: Element | null }) {
   return (
-    <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Portal container={container ?? null}>
       <PopoverPrimitive.Content
         data-slot="popover-content"
         align={align}
