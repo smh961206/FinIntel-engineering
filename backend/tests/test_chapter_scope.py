@@ -1,0 +1,187 @@
+"""M1-07/08 分章任务展示。只使用冻结合成输入和本地补救，不调用供应商。"""
+
+import asyncio
+from copy import deepcopy
+from dataclasses import replace
+from typing import Any
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from finintel.db.models import Task
+from finintel.runtime.task_context import read_summary_results, task_scope
+from finintel.timeline.coverage import Missing
+from finintel.timeline.summary_tasks import WORKFLOW, next_stage
+from test_summary_stage_recovery import _execution, _fixture, _publish, _task
+from test_transcript_summary_plan import _jobs
+
+
+@pytest.fixture(scope="module")
+def seven() -> Task:
+    frozen = _fixture(14)
+    lines = frozen.coverage.lines
+    gaps = tuple(
+        Missing(
+            start_ms=lines[i - 1].end_ms,
+            end_ms=lines[i].start_ms,
+            reason="ASR_MISSING",
+            precision="SEGMENT",
+        )
+        for i in range(2, 14, 2)
+    )
+    frozen = replace(
+        frozen, coverage=frozen.coverage.model_copy(update={"gaps": gaps, "partial": True})
+    )
+    base = _jobs(frozen.coverage)[0]
+    initial = next_stage(base, frozen, None, [], settled=set())
+    assert initial
+    failed = _task(initial, "FAILED")
+    plan = next_stage(base, frozen, None, [failed], settled={failed.idempotency_key})
+    assert plan
+    current = _task(plan, "RUNNING")
+    with pytest.MonkeyPatch.context() as patch:
+        stage, run, _ = _execution(plan, current, failed, patch)
+        outcome = asyncio.run(stage.execute())
+        current.result_manifest = asyncio.run(_publish(outcome, current))
+        current.state = outcome.state
+        run.assert_not_called()
+    assert len(_steps(current)) == 7
+    return current
+
+
+def _steps(task: Task) -> dict[str, Any]:
+    steps: dict[str, Any] = task.result_manifest["workflows"][WORKFLOW]["steps"]
+    return steps
+
+
+@pytest.mark.parametrize("missing", [6, 0, 3])
+def test_missing_page_is_not_complete(seven: Task, missing: int) -> None:
+    task = deepcopy(seven)
+    assert task_scope(task) == "分章整理 · 已处理 7/7 页 · 本地摘录"
+    del _steps(task)[f"chapter_page:{missing}"]
+    assert task.state == "SUCCESS"
+    assert task_scope(task) == "分章整理 · 已处理 6/7 页 · 本地摘录"
+
+
+def test_simulated_missing_input_keeps_legacy_mode() -> None:
+    task = Task(kind="runtime.fake", input_manifest={"fake_mode": "partial_success"})
+    assert task_scope(task) == "模拟场景 · 输入缺失"
+    assert task.input_manifest["fake_mode"] == "partial_success"
+
+
+def test_old_recovery_needs_external_verification(seven: Task) -> None:
+    task = deepcopy(seven)
+    del task.result_manifest["chapter_plan"]
+    assert task_scope(task) == "分章整理 · 已处理 7 页 · 本地摘录"
+    task.state = "PARTIAL_SUCCESS"
+    assert task_scope(task, delivered=True) == "分章整理 · 已处理 7/7 页 · 本地摘录"
+    task.result_manifest["source_task_id"] = str(uuid4())
+    assert task_scope(task, delivered=True) == "分章整理 · 已处理 7 页 · 本地摘录"
+    task.state = "SUCCESS"
+    del _steps(task)["chapter_page:6"]
+    assert task_scope(task, delivered=True) == "分章整理 · 已处理 6 页 · 本地摘录"
+
+
+@pytest.mark.parametrize("fault", ["digest", "duplicate", "anchor", "brief", "empty", "run"])
+def test_invalid_or_shifted_checkpoint_not_counted(seven: Task, fault: str) -> None:
+    task = deepcopy(seven)
+    steps = _steps(task)
+    step = steps["chapter_page:1"]
+    if fault == "digest":
+        step["digest"] = "earlier"
+    elif fault == "duplicate":
+        steps["chapter_page:1"] = steps["chapter_page:0"]
+    elif fault == "anchor":
+        step["output"]["sections"][0]["anchor_refs"].pop()
+    elif fault == "brief":
+        step["output"]["brief_anchor_refs"] = [str(uuid4())]
+    elif fault == "empty":
+        step["output"]["sections"][0]["text"] = "  "
+    else:
+        step["local"] = False
+        step["run_id"] = "not-a-uuid"
+    assert task_scope(task) == "分章整理 · 已处理 6/7 页 · 本地摘录"
+
+
+def test_other_plan_does_not_supply_a_denominator(seven: Task) -> None:
+    task = deepcopy(seven)
+    task.result_manifest["chapter_plan"]["digest"] = "prior"
+    assert task_scope(task) == "分章整理 · 已处理 7 页 · 本地摘录"
+    task.input_manifest["semantic_inputs"]["digest"] = "changed"
+    assert task_scope(task) == "分章整理 · 已处理 0 页"
+
+
+def _model(task: Task, page: int) -> None:
+    step = _steps(task)[f"chapter_page:{page - 1}"]
+    step.pop("local")
+    step["run_id"] = str(uuid4())
+    step["output"].update(title="模型小结", brief="本页观点", limitations=[])
+    step["output"]["sections"][0].update(heading="观点", text="模型正文")
+
+
+def test_mixed_sources_show_sorted_local_page_numbers_and_preserve_preview(seven: Task) -> None:
+    task = deepcopy(seven)
+    for i in (1, 3, 5):
+        _model(task, i)
+    assert task_scope(task) == "分章整理 · 已处理 7/7 页 · 第 2、4、6 页等 4 页使用本地摘录"
+    _model(task, 7)
+    assert task_scope(task) == "分章整理 · 已处理 7/7 页 · 第 2、4、6 页使用本地摘录"
+    _check_preview(task, "本页观点")
+
+
+def _check_preview(task: Task, expected: str | None) -> None:
+    for detail in (False, True):
+        results = asyncio.run(read_summary_results(AsyncMock(), [task], detail=detail))
+        preview, _, body, _ = results[task.id]
+        assert preview == expected
+        if detail:
+            assert body
+            assert body.brief == expected
+
+
+def test_only_remove_an_actual_duplicate_excerpt(seven: Task) -> None:
+    task = deepcopy(seven)
+    _check_preview(task, None)
+    task.result_manifest["output"]["brief"] = "原文摘录：未在正文重复的事实"
+    _check_preview(task, "原文摘录：未在正文重复的事实")
+
+
+def test_local_anchor_supplement_does_not_make_the_whole_page_local(seven: Task) -> None:
+    task = deepcopy(seven)
+    for i in range(1, 8):
+        _model(task, i)
+    step = _steps(task)["chapter_page:0"]
+    section = step["output"]["sections"][0]
+    ref = section["anchor_refs"].pop()
+    step["output"]["sections"].append(
+        {"heading": "逐字稿原文", "text": "原文", "anchor_refs": [ref]}
+    )
+    step.update(local=True, local_anchor_refs=[ref], model_failure="uncited_chapter_anchors")
+    assert task_scope(task) == "分章整理 · 已处理 7/7 页 · 第 1 页使用本地补引"
+    _check_preview(task, "本页观点")
+    task.input_manifest["external_side_effects"] = True
+    task.result_manifest.pop("chapters")
+    task.result_manifest["next_request"] = "chapter_page:1"
+    assert task_scope(task) == "分章分页 · 第 1 页 · 本地补引"
+    step["local_anchor_refs"] = [str(uuid4())]
+    assert task_scope(task) == "分章分页 · 第 1 页"
+
+
+def test_supplement_is_a_full_excerpt_only_if_it_replaces_all_model_text(seven: Task) -> None:
+    task = deepcopy(seven)
+    step = _steps(task)["chapter_page:0"]
+    refs = step["output"]["sections"][0]["anchor_refs"]
+    step.update(
+        run_id=str(uuid4()), local_anchor_refs=refs, model_failure="uncited_chapter_anchors"
+    )
+    assert task_scope(task) == "分章整理 · 已处理 7/7 页 · 本地摘录"
+    step["output"]["sections"][0]["heading"] = "模型观点"
+    assert task_scope(task) == "分章整理 · 已处理 6/7 页 · 本地摘录"
+
+
+def test_model_preview_is_preserved_even_if_it_mentions_the_first_line(seven: Task) -> None:
+    task = deepcopy(seven)
+    _model(task, 1)
+    task.result_manifest["output"]["brief"] = "原文摘录：模型正文"
+    _check_preview(task, "原文摘录：模型正文")

@@ -138,50 +138,157 @@ def playback_start_ms(task: Task, segment: TranscriptSegment | None) -> int | No
     return None
 
 
+def _uuid_text(value: object) -> bool:
+    try:
+        return isinstance(value, str) and str(UUID(value)) == value
+    except ValueError:
+        return False
+
+
+def _page_source(
+    step: dict[str, object], digest: object, expected: str | None = None
+) -> str | None:
+    """空字符串表示模型页，None 表示缺少可用的分章凭据。"""
+    if not _plain(digest) or step.get("digest") != digest:
+        return None
+    output = _mapping(step.get("output"))
+    sections = output.get("sections")
+    if not isinstance(sections, list) or not sections:
+        return None
+    refs: set[str] = set()
+    for item in sections:
+        row = _mapping(item)
+        anchors = row.get("anchor_refs")
+        if not (
+            _plain(row.get("text"))
+            and isinstance(anchors, list)
+            and anchors
+            and all(_uuid_text(a) for a in anchors)
+        ):
+            return None
+        refs.update(anchors)
+    if expected is not None:
+        from finintel.ai.resources import canonical_sha256
+
+        if canonical_sha256(sorted(refs)) != expected:
+            return None
+    brief = output.get("brief_anchor_refs")
+    if brief is not None and not (
+        isinstance(brief, list) and brief and all(isinstance(a, str) and a in refs for a in brief)
+    ):
+        return None
+    run = _uuid_text(step.get("run_id"))
+    if "local_anchor_refs" in step or "model_failure" in step or (run and step.get("local")):
+        local = step.get("local_anchor_refs")
+        if not (
+            run
+            and step.get("local") is True
+            and step.get("model_failure") == "uncited_chapter_anchors"
+            and isinstance(local, list)
+            and local
+            and all(isinstance(a, str) and a in refs for a in local)
+            and len(set(local)) == len(local)
+        ):
+            return None
+        # 补引只追加独立的原文小节。标记与实际小节冲突时不能报成整页本地。
+        local_refs = set(local)
+        found: set[str] = set()
+        for section in sections:
+            anchors = set(section["anchor_refs"])
+            if anchors & local_refs:
+                if section.get("heading") != "逐字稿原文" or not anchors <= local_refs:
+                    return None
+                found.update(anchors)
+            elif found:
+                return None
+        if found != local_refs:
+            return None
+        return "本地摘录" if local_refs == refs else "本地补引"
+    if step.get("local") is True and not step.get("run_id"):
+        return "本地摘录"
+    return "" if run else None
+
+
+def _chapter_hashes(plan: object, digest: object) -> list[str] | None:
+    data = _mapping(plan)
+    hashes = data.get("anchor_hashes")
+    if (
+        not _plain(digest)
+        or data.get("digest") != digest
+        or not isinstance(hashes, list)
+        or not hashes
+        or _number(data.get("page_count")) != len(hashes)
+        or not all(isinstance(h, str) and re.fullmatch("[0-9a-f]{64}", h) for h in hashes)
+        or len(set(hashes)) != len(hashes)
+    ):
+        return None
+    return hashes
+
+
+def _source_label(pages: list[int], label: str) -> str:
+    which = "、".join(map(str, sorted(pages)[:3]))
+    suffix = f"等 {len(pages)} 页" if len(pages) > 3 else ""
+    return f"第 {which} 页{suffix}使用{label}"
+
+
 def chapter_scope(task: Task, *, delivered: bool) -> str:
-    """只统计有来源、有正文和引用的检查点。未核实末页时不从最大页码猜总数。"""
+    """只有冻结分页计划或由正式报告逐页核实的历史交付，才能提供分母。"""
     spec = _mapping(task.input_manifest.get("semantic_inputs"))
-    workflow = _mapping(_mapping(task.result_manifest.get("workflows")).get("summary-v1"))
-    pages = set[int]()
-    local = False
+    digest = spec.get("digest")
+    result = task.result_manifest
+    workflow = _mapping(_mapping(result.get("workflows")).get("summary-v1"))
+    hashes = _chapter_hashes(result.get("chapter_plan"), digest)
+    pages: dict[int, str] = {}
+    page_keys = 0
     for key, value in _mapping(workflow.get("steps")).items():
+        if not key.startswith("chapter_page:"):
+            continue
+        page_keys += 1
         match = re.fullmatch(r"chapter_page:(0|[1-9][0-9]{0,6})", key)
         if not match:
             continue
-        step = _mapping(value)
-        if not spec.get("digest") or step.get("digest") != spec["digest"]:
+        index = int(match[1])
+        if hashes and index >= len(hashes):
             continue
-        if step.get("local") is not True:
-            try:
-                UUID(str(step.get("run_id")))
-            except ValueError:
-                continue
-        sections = _mapping(step.get("output")).get("sections")
-        if (
-            not isinstance(sections, list)
-            or not sections
-            or not all(
-                isinstance(item, dict)
-                and _plain(item.get("text"))
-                and isinstance(refs := item.get("anchor_refs"), list)
-                and refs
-                and all(_plain(ref) for ref in refs)
-                for item in sections
-            )
-        ):
-            continue
-        pages.add(int(match[1]))
-        local |= step.get("local") is True
+        source = _page_source(_mapping(value), digest, hashes[index] if hashes else None)
+        if source is not None:
+            pages[index] = source
     count = len(pages)
-    full = (
-        (delivered or task.state == "SUCCESS")
+    total = len(hashes) if hashes else None
+    # delivered 只来自 task_delivery 对同场、同输入已发布报告及全部引用的核对。
+    if (
+        delivered
+        and task.state == "PARTIAL_SUCCESS"
+        and "chapter_plan" not in result
         and count
-        and pages == set(range(count))
-        and not workflow.get("inflight")
-        and not task.result_manifest.get("next_request")
-    )
-    number = f"{count}/{count}" if full else str(count)
-    return f"分章整理 · 已处理 {number} 页" + (" · 本地摘录" if local else "")
+        and spec.get("recovered_from_task_id")
+    ):
+        total = count
+    source_id = spec.get("recovered_from_task_id")
+    if count == total and (
+        (task.state != "SUCCESS" and not delivered)
+        or (
+            source_id is not None
+            and (
+                not _uuid_text(source_id)
+                or source_id != result.get("source_task_id")
+                or task.input_manifest.get("external_side_effects") is not False
+            )
+        )
+        or page_keys != count
+        or set(pages) != set(range(count))
+        or workflow.get("inflight") != []
+        or result.get("next_request")
+        or not result.get("chapters")
+    ):
+        total = None
+    number = f"{count}/{total}" if total else str(count)
+    labels = [f"分章整理 · 已处理 {number} 页"]
+    for label in ("本地摘录", "本地补引"):
+        selected = [i + 1 for i, source in pages.items() if source == label]
+        if selected:
+            labels.append(label if len(selected) == count else _source_label(selected, label))
+    return " · ".join(labels)
 
 
 def task_scope(
@@ -206,7 +313,7 @@ def task_scope(
         mode = task.input_manifest.get("fake_mode")
         modes = {
             "success": "正常完成",
-            "partial_success": "部分完成",
+            "partial_success": "输入缺失",
             "transient_failure": "临时失败",
             "terminal_failure": "最终失败",
         }
@@ -231,12 +338,19 @@ def task_scope(
             and task.input_manifest.get("external_side_effects") is False
         )
         key = data.get("request_key")
+        if data.get("summary_stage") == "chapters" and task.result_manifest.get("chapters"):
+            return chapter_scope(task, delivered=delivered)
         if isinstance(key, str) and not recovery:
             parts = key.split(":")
             if parts[-1].isdigit():
                 index = int(parts[-1]) + 1
                 if parts[0] == "chapter_page":
-                    return f"{PROFILE_PHASES['chapter_page']} · 第 {index} 页"
+                    workflows = _mapping(task.result_manifest.get("workflows"))
+                    steps = _mapping(_mapping(workflows.get("summary-v1")).get("steps"))
+                    source = _page_source(_mapping(steps.get(key)), data.get("digest"))
+                    return f"{PROFILE_PHASES['chapter_page']} · 第 {index} 页" + (
+                        f" · {source}" if source else ""
+                    )
                 if parts[0] == "chapter_merge" and len(parts) == 3:
                     return f"{PROFILE_PHASES['chapter_merge']} · 第 {parts[1]} 层 · 第 {index} 组"
                 if parts[0] == "detail":
@@ -244,25 +358,7 @@ def task_scope(
                         " · 汇编与发布" if task.result_manifest.get("result_version_ids") else ""
                     )
         if data.get("summary_stage") == "chapters":
-            if data.get("code") == "PT-010" or data.get("digest"):
-                return chapter_scope(task, delivered=delivered)
-            workflows = _mapping(task.result_manifest.get("workflows"))
-            steps = _mapping(_mapping(workflows.get("summary-v1")).get("steps"))
-            pages = sum(key.startswith("chapter_page:") for key in steps)
-            merges = sum(key.startswith("chapter_merge:") for key in steps)
-            if recovery and task.state == "PARTIAL_SUCCESS":
-                local = sorted(
-                    int(match[1]) + 1
-                    for key, step in steps.items()
-                    if (match := re.fullmatch(r"chapter_page:([0-9]{1,7})", key))
-                    and _mapping(step).get("local") is True
-                )
-                if local:
-                    which = "、".join(map(str, local[:3]))
-                    suffix = f"等 {len(local)} 页" if len(local) > 3 else ""
-                    return f"分章整理 · 共 {pages} 页 · 第 {which} 页{suffix}使用本地摘录"
-            label = "分章整理 · 本地补全" if recovery else "分章整理"
-            return f"{label} · 已完成 {pages} 页 · 已归并 {merges} 次"
+            return chapter_scope(task, delivered=delivered)
         if recovery and data.get("summary_stage") in ("overview", "detail"):
             return "已核验分章 · 本地汇编与发布"
         if data.get("summary_stage") == "regenerate":
@@ -781,8 +877,21 @@ async def read_summary_results(
             partial_summary_scope(row[4], row[5]),
         )
     for task_id, parsed in parsed_outputs.items():
+        task = tasks_by_id[task_id]
+        spec = _mapping(task.input_manifest.get("semantic_inputs"))
         title, brief, sections = parsed
         preview = _preview(brief or title or (sections[0].text if sections else ""))
+        if (
+            spec.get("summary_stage") == "chapters"
+            and title == "逐字稿摘录"
+            and brief
+            and brief.startswith("原文摘录：")
+            and sections
+            and (excerpt := brief.removeprefix("原文摘录：").strip())
+            and sections[0].text.startswith(excerpt)
+        ):
+            preview = None
+            parsed = (title, None, sections)
         results[task_id] = (
             preview,
             title,
@@ -1104,16 +1213,6 @@ async def read_task_contexts(
                 scope = f"{scope} · {partial_scope}" if scope else partial_scope
             if summary_title:
                 summary = summary_title
-            if scope and scope.startswith("分章整理 · 已处理") and "本地摘录" in scope:
-                preview = None
-                if (
-                    result_detail
-                    and result_detail.brief
-                    and result_detail.brief.startswith("原文摘录：")
-                ):
-                    result_detail = _summary_detail(
-                        None, (result_detail.title, None, result_detail.sections or [])
-                    )
         if task.id in registered_results:
             preview, result_detail = registered_results[task.id]
         if task.id in auxiliary_results:

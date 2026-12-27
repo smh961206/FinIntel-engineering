@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.errors import ProviderNotFound, SchemaValidationError, SemanticValidationError
 from finintel.ai.models import AgentOutcomeKind
+from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import IncompleteChapter
 from finintel.ai.scene_routing import FrozenRoute
 from finintel.ai.summary_stages import compact_summary_refs, full_chapter_page
@@ -389,6 +390,7 @@ class SummaryStage:
         self.coverage = self.frozen.coverage
         self.route = FrozenRoute.model_validate(context.manifest["chat_policy"]).route
         self.saved: dict[str, Output] = {}
+        self.chapter_plan: Output | None = None
         self.source = plan.draft.semantic_inputs.get("recovered_from_task_id")
         config = context.runtime.config
         self.width = config.queues.queues["batch_analysis"].concurrency if config else 1
@@ -564,6 +566,14 @@ class SummaryStage:
             self.coverage,
             self.route.resolve("chapter_page").max_tokens,
         )
+        # 来自冻结原文和本次路由预算，独立于后续实际留存的检查点及归并结果。
+        self.chapter_plan = {
+            "digest": self.frozen.digest,
+            "page_count": len(pages),
+            "anchor_hashes": [
+                canonical_sha256(sorted(str(line.anchor_id) for line in page)) for page in pages
+            ],
+        }
         chapters = await self.layer(
             "chapter_page",
             [chapter_page(self.coverage, lines) for lines in pages],
@@ -845,6 +855,8 @@ class SummaryStage:
                     raise ValueError("整场总结未取得本次发布版本")
                 result.update(published)
             else:
+                if self.chapter_plan is not None:
+                    result["chapter_plan"] = self.chapter_plan
                 request_key = str(self.plan.draft.semantic_inputs.get("request_key", ""))
                 result.update(
                     output=self.saved[request_key]["output"]
