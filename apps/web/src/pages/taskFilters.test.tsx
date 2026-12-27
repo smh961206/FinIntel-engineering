@@ -352,6 +352,7 @@ it("平铺排序按服务端范围生效，切换不复用原游标，耗时为�
 it.each([
   [live, "&state=partial&focus=partial"],
   [live, "&state=PARTIAL_SUCCESS"],
+  [live, "&state=" + encodeURIComponent("部分完成")],
   [overview, "&focus=partial"],
 ])("旧状态链接 %s%s 精确限定待核验，保留来源及其他条件", async (url, legacy) => {
   const path = url + legacy + "&period=week&kind=live.summary";

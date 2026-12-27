@@ -385,8 +385,14 @@ export function retiredState(value: unknown) {
 }
 
 // 旧地址仍能重开，待核验只作精确条件，不增加常用状态分组。
-export function isTaskStateFilter(value: string): value is TaskStateFilter | "partial" {
-  return value === "partial" || taskStateFilters.some((item) => item.id === value);
+export function isTaskStateFilter(
+  value: string,
+): value is TaskStateFilter | "partial" | "部分完成" {
+  return (
+    value === "partial" ||
+    value === "部分完成" ||
+    taskStateFilters.some((item) => item.id === value)
+  );
 }
 
 export function taskStatesForFilter(value: string): Task["state"][] {
@@ -398,7 +404,7 @@ export function taskStatesForFilter(value: string): Task["state"][] {
 }
 
 export function taskStateFilterGroup(value: string): TaskStateFilter {
-  if (isTaskStateFilter(value) && value !== "partial") return value;
+  if (isTaskStateFilter(value) && value !== "partial" && value !== "部分完成") return value;
   for (const group of taskStateFilters) {
     if ("states" in group && (group.states as readonly string[]).includes(value)) return group.id;
   }
