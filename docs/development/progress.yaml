@@ -1022,7 +1022,7 @@ tasks:
       - backend/tests/integration/test_ai_runtime_integration.py
   M0-F02:
     status: passed
-    delivery_316: 原验收状态保留。此前登录双宽度补验退出 1。含 32a89963 的静态包两种宽度各 17 项通过，82cdd6a5 原断言双宽合计 52 项通过，均为合成回归。12 月 28 日首轮真实登录 HTTP 200，页面验收退出 1，直播 8 次及任务 4 次数据库超时。4e65295b 新版诊断合成 52 项通过。fb2b8345 上线后真实登录 200，两档宽度数据库和 API 超时归零。媒体预载告警及两条详情请求随上下文销毁中断，整体仍退出 1。普通页面预载专项待验。见 docs/development/consistency-20261228/README.md。
+    delivery_316: 原验收状态保留。此前登录双宽度补验退出 1。含 32a89963 的静态包两种宽度各 17 项通过，82cdd6a5 原断言双宽合计 52 项通过，均为合成回归。12 月 28 日首轮真实登录 HTTP 200，页面验收退出 1，直播 8 次及任务 4 次数据库超时。4e65295b 新版诊断合成 52 项通过。fb2b8345 上线后真实登录 200，两档宽度数据库和 API 超时归零。媒体预载告警及两条详情请求随上下文销毁中断，整体仍退出 1。02:50 受限预载专项 4741e547 两档各 3 场，放行 22 次。读取正常结束，1440 通过，390 首次详情告警，重返通过，整体退出 1。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M0-F02.yaml
     browser_followup: docs/development/M0-F02/login-browser-20261227.md
     evidence:
@@ -1265,7 +1265,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
     status: in_progress
-    delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。12 月 28 日首轮本机 API 和 Web 已发布。首轮真实登录后直播查询超时，fb2b8345 上线后未再现。分组标题与总结发布归属通过，页面预载仍待验。见 docs/development/M1-07-delivery-316.md。
+    delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。12 月 28 日首轮本机 API 和 Web 已发布。首轮真实登录后直播查询超时，fb2b8345 上线后未再现。分组标题与总结发布归属通过。02:50 受限预载中 390 像素首次访问样本时索引先到，3 次预载被隔离，首次告警待复验。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-04.yaml
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md]
     remaining: 11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
@@ -1324,7 +1324,7 @@ tasks:
     evidence: [docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     status: in_progress
-    delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。首轮 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。首轮实机遇到数据库超时，e0352930 仍超时，88378104 定向查询 3 场用时 1231 ms。fb2b8345 已单独部署，真实登录双宽度复验未再现数据库和 API 超时。筛选刷新与发布归属通过，旧链接、缺末页及混合来源仍需专项覆盖。见 docs/development/M1-07-delivery-316.md。
+    delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。首轮 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。首轮实机遇到数据库超时，e0352930 仍超时，88378104 定向查询 3 场用时 1231 ms。fb2b8345 已单独部署，真实登录双宽度复验未再现数据库和 API 超时。筛选刷新与发布归属通过。4741e547 复验关闭前在途读取已结束，窄屏首次预载告警仍待复测。旧链接、缺末页及混合来源仍需专项覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-08.yaml
     remaining: UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md]
