@@ -1,5 +1,6 @@
 """只核验已提交的合成前缀。"""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -8,9 +9,36 @@ import pytest
 from finintel.db.models import RecordingRun
 from finintel.recording.lease import Ticket
 from finintel.recording.live_hls import LiveWindow, Snapshot, render
-from finintel.recording.reconcile import verify_prefix
+from finintel.recording.reconcile import _same_recovery_evidence, verify_prefix
 from finintel.recording.rolling import RollingIndex
 from finintel.recording.supervisor import _sealed
+
+
+def test_only_matching_audio_confirmation_can_arrive_during_video_recovery() -> None:
+    info = {"manifest_sha256": "a" * 64, "audio_unverified_batches": [0, 2, 16]}
+    confirmed = {
+        **info,
+        "audio_dispatch_complete": True,
+        "audio_dispatch_sha256": info["manifest_sha256"],
+    }
+    snapshot = RecordingRun(state="INTERRUPTED", ended_at=datetime.now(UTC), process_info=info)
+    current = RecordingRun(process_info=confirmed)
+    assert _same_recovery_evidence(snapshot, current)
+    changes: tuple[dict[str, object], ...] = (
+        {"audio_dispatch_complete": 1},
+        {"audio_dispatch_sha256": "b" * 64},
+        {"manifest_sha256": "b" * 64, "audio_dispatch_sha256": "b" * 64},
+        {"sealed_videos": []},
+        {"audio_unverified_batches": []},
+        {"manual_stop": True},
+    )
+    for change in changes:
+        assert not _same_recovery_evidence(snapshot, RecordingRun(process_info=confirmed | change))
+    snapshot.process_info = {**info, "audio_dispatch_sha256": "stale"}
+    assert not _same_recovery_evidence(snapshot, current)
+    snapshot.process_info = info
+    snapshot.ended_at = None
+    assert not _same_recovery_evidence(snapshot, current)
 
 
 def test_no_checkpoint(tmp_path: Path) -> None:
