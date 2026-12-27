@@ -87,6 +87,18 @@ class _Step:
     run_id: str
 
 
+def _saved_steps(workflows: dict[str, Any], digest: str) -> dict[str, _Step]:
+    state = workflows.get(WORKFLOW_STATE) or {}
+    if state.get("digest") not in (None, digest):
+        raise TaskSuperseded("整场检查点摘要不一致")
+    steps: dict[str, _Step] = {}
+    for key, value in (state.get("steps") or {}).items():
+        if value.get("digest") != digest:
+            raise TaskSuperseded("整场步骤检查点摘要不一致")
+        steps[key] = _Step(dict(value["output"]), str(value["run_id"]))
+    return steps
+
+
 class WholeSessionRunner:
     def __init__(
         self,
@@ -163,22 +175,16 @@ class WholeSessionRunner:
         self.frozen = frozen
         current = await self.context.runtime.get_task(self.context.claim.task_id)
         resume = self.context.manifest.get("resume_workflows")
-        workflows = (
-            resume
-            if isinstance(resume, dict)
-            else current.task.result_manifest.get("workflows") or {}
-        )
-        state = workflows.get(WORKFLOW_STATE) or {}
-        if state.get("digest") not in (None, frozen.digest):
-            raise TaskSuperseded("整场检查点摘要不一致")
-        self.steps = {
-            key: _Step(dict(value["output"]), str(value["run_id"]))
-            for key, value in (state.get("steps") or {}).items()
-            if value.get("digest") == frozen.digest
-        }
+        inherited = _saved_steps(resume, frozen.digest) if isinstance(resume, dict) else {}
+        persisted = _saved_steps(current.task.result_manifest.get("workflows") or {}, frozen.digest)
+        # 首次恢复可能只落盘了部分继承页，后续尝试还可能已经完成了新页。
+        if any(inherited[key] != persisted[key] for key in inherited.keys() & persisted.keys()):
+            raise TaskSuperseded("同一整场步骤的检查点来源或输出冲突")
+        self.steps = {**inherited, **persisted}
         await self.context.runtime.resume_workflow(self.context.claim, WORKFLOW_STATE)
-        # 恢复任务把不可变输入中的检查点重新落到新任务，后续本地发布若中断仍可再次恢复。
-        for key, step in self.steps.items():
+        for key, step in inherited.items():
+            if key in persisted:
+                continue
             await self.context.runtime.save_workflow_checkpoint(
                 self.context.claim,
                 WORKFLOW_STATE,

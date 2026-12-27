@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock
 from uuid import UUID, uuid4
 
@@ -250,26 +251,24 @@ def test_already_queued_topic_rechecks_unresolved_sibling_before_sending(
     ctx.runtime.record_side_effect_state.assert_not_awaited()
 
 
-@pytest.mark.xfail(
-    strict=True, raises=UnsafeResume, reason="M1-14 旧版整场恢复忽略本任务新增检查点"
-)
-def test_legacy_restart_keeps_pages_saved_after_first_resume(
+def _legacy_runner(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+    inherited: dict[str, Any],
+    persisted: dict[str, Any],
+) -> tuple[WholeSessionRunner, MagicMock, MagicMock]:
     frozen = _fixture(20)
     ctx, handler = MagicMock(), MagicMock()
     spec = {"session_id": str(frozen.coverage.session_id), "digest": frozen.digest}
-    inherited = {"output": {"title": "继承页"}, "digest": frozen.digest, "run_id": str(uuid4())}
-    extra = {"output": {"title": "新增页"}, "digest": frozen.digest, "run_id": str(uuid4())}
-    steps = {"summary.page.0": inherited, "summary.page.1": extra}
     ctx.manifest = {
         "report_prompt_versions": {
             snap.template.code: [str(v.id) for v in snap.versions]
             for snap in (frozen.rebuild, frozen.summary)
         },
-        "resume_workflows": {WORKFLOW_STATE: {"steps": {"summary.page.0": inherited}}},
     }
-    task = Task(result_manifest={"workflows": {WORKFLOW_STATE: {"steps": steps, "inflight": []}}})
+    if inherited:
+        ctx.manifest["resume_workflows"] = {WORKFLOW_STATE: inherited}
+    task = Task(id=uuid4(), result_manifest={"workflows": {WORKFLOW_STATE: persisted}})
+    ctx.claim.task_id = task.id
     ctx.runtime.get_task = AsyncMock(return_value=SimpleNamespace(task=task))
     ctx.runtime.resume_workflow = AsyncMock()
     ctx.runtime.save_workflow_checkpoint = AsyncMock()
@@ -277,13 +276,69 @@ def test_legacy_restart_keeps_pages_saved_after_first_resume(
         side_effect=[frozen.rebuild, frozen.summary]
     )
     handler.allowed = AsyncMock(return_value=frozen.coverage.content_id)
+    handler.stack.runtime.run = AsyncMock()
     monkeypatch.setattr(whole_session, "freeze_report", AsyncMock(return_value=frozen))
-    runner = WholeSessionRunner(handler, ctx, spec)
+    return WholeSessionRunner(handler, ctx, spec), ctx, handler
+
+
+def _page(title: str) -> dict[str, Any]:
+    return {"output": {"title": title}, "digest": "fixture", "run_id": str(uuid4())}
+
+
+@pytest.mark.parametrize("copy", ["both", "partial", "persisted", "initial"])
+def test_legacy_restart_keeps_pages_saved_after_first_resume(
+    copy: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first, extra = _page("继承页"), _page("新增页")
+    steps = {"summary.page.0": first, "summary.page.1": extra}
+    inherited = {"summary.page.0": first} if copy != "persisted" else {}
+    persisted = dict(steps)
+    if copy == "initial":
+        inherited, persisted = steps, {}
+    elif copy == "partial":
+        inherited, persisted = steps, {"summary.page.0": first}
+    runner, ctx, handler = _legacy_runner(
+        monkeypatch, {"steps": inherited} if inherited else {}, {"steps": persisted}
+    )
     asyncio.run(runner._prepare())
-    assert runner.steps["summary.page.0"].run_id == inherited["run_id"]
-    if "summary.page.1" not in runner.steps:
-        raise UnsafeResume("二次恢复遗漏已保存的 summary.page.1")
-    assert runner.steps["summary.page.1"].run_id == extra["run_id"]
+    saved = ctx.runtime.save_workflow_checkpoint
+    assert [item.args[2] for item in saved.await_args_list] == [
+        key for key in inherited if key not in persisted
+    ]
+    for key, source in steps.items():
+        result = asyncio.run(runner._step(key, MagicMock(), validate=Mock()))
+        assert result.run_id == source["run_id"]
+        assert result.output == source["output"]
+    handler.stack.runtime.run.assert_not_awaited()
+    assert runner._manifest_workflow()["steps"] == steps
+
+
+@pytest.mark.parametrize("conflict", ["source", "output", "digest", "workflow_digest"])
+def test_legacy_restart_never_overwrites_conflicting_checkpoint(
+    conflict: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = _page("同页")
+    current = dict(page)
+    if conflict == "source":
+        current["run_id"] = str(uuid4())
+    elif conflict == "output":
+        current["output"] = {"title": "另一份结果"}
+    elif conflict == "digest":
+        current["digest"] = "stale"
+    runner, ctx, handler = _legacy_runner(
+        monkeypatch,
+        {"steps": {"summary.page.0": page}},
+        {
+            "digest": "stale" if conflict == "workflow_digest" else "fixture",
+            "steps": {"summary.page.0": current},
+        },
+    )
+    with pytest.raises(TaskSuperseded, match="检查点"):
+        asyncio.run(runner._prepare())
+    ctx.runtime.resume_workflow.assert_not_awaited()
+    ctx.runtime.save_workflow_checkpoint.assert_not_awaited()
+    handler.stack.runtime.run.assert_not_awaited()
 
 
 @pytest.mark.xfail(
