@@ -148,7 +148,15 @@ function StopRecording({ session }: { session: Session }) {
   );
 }
 
-function Documents({ session, origin }: { session: Session; origin: TaskResultOrigin | null }) {
+function Documents({
+  session,
+  origin,
+  playbackAllowed,
+}: {
+  session: Session;
+  origin: TaskResultOrigin | null;
+  playbackAllowed: boolean;
+}) {
   const { state: incoming, key } = useLocation() as {
     key: string;
     state: {
@@ -193,7 +201,12 @@ function Documents({ session, origin }: { session: Session; origin: TaskResultOr
       void client.invalidateQueries({ queryKey: ["documents", id] });
     wasProcessing.current = refreshing;
   }, [client, id, refreshing]);
+  // 跨场返回可能同时命中详情与索引缓存。先等本次详情成功，再取本次索引。
+  // 已核验的播放可跨过短暂轮询失败，但权限撤回后不能再使用旧索引。
+  const [verified, setVerified] = useState(false);
   const playback = useQuery({
+    enabled: playbackAllowed || verified,
+    ...(!verified && { staleTime: 0 }),
     queryKey: ["live", session.id, "playback"],
     queryFn: ({ signal }) => getPlayback(session.id, signal),
     refetchInterval: ({ state }) => livePlaybackInterval(session, !!state.data?.live),
@@ -254,6 +267,10 @@ function Documents({ session, origin }: { session: Session; origin: TaskResultOr
   const repeated = cursor !== null && transcript.data?.pageParams.includes(cursor);
   const playbackDenied =
     isProblemError(playback.error) && [401, 403, 404].includes(playback.error.status);
+  const canPlay =
+    !playbackDenied &&
+    (verified || (playbackAllowed && playback.isFetchedAfterMount && playback.isSuccess));
+  if (canPlay !== verified) setVerified(canPlay);
   const transcriptFailed = transcript.isError || !!repeated;
   // 已经读到末页时，新增文字可能刚好滚入下一页。首次打开长场仍按需翻页。
   const caughtUp = useRef<string | null>(null);
@@ -304,10 +321,10 @@ function Documents({ session, origin }: { session: Session; origin: TaskResultOr
             retry={() => void timeline.refetch()}
           />
         ),
-        playback: playback.isError && (
+        playback: playback.isFetchedAfterMount && playback.isError && (
           <ReadFailure
             name="录像索引"
-            stale={!playbackDenied && playback.isRefetchError}
+            stale={canPlay && playback.isRefetchError}
             retrying={playback.isFetching}
             retry={() => void playback.refetch()}
           />
@@ -317,7 +334,7 @@ function Documents({ session, origin }: { session: Session; origin: TaskResultOr
       key={origin ? key : session.id}
       origin={origin}
       session={session}
-      playback={playbackDenied ? undefined : playback.data}
+      playback={canPlay ? playback.data : undefined}
       segments={rows}
       timeline={timeline.data}
       summary={ended ? (summary.data ?? undefined) : undefined}
@@ -333,7 +350,7 @@ function Documents({ session, origin }: { session: Session; origin: TaskResultOr
         timeline:
           timeline.isPending ||
           (checking === "时间轴" && timeline.isFetching && !timeline.isFetchedAfterMount),
-        playback: playback.isPending,
+        playback: playbackAllowed && !playback.isFetchedAfterMount,
       }}
       pagination={{
         cursor,
@@ -354,6 +371,7 @@ function LiveRecord({ id }: { id: string }) {
   const panel = state?.noticeSession === id ? state.noticePanel : null;
   const [manual, setManual] = useState<string | null>(null);
   const detail = useQuery({
+    refetchOnMount: "always",
     queryKey: ["live", "detail", id],
     queryFn: ({ signal }) => getLive(id, signal),
     refetchInterval: ({ state }) =>
@@ -482,7 +500,11 @@ function LiveRecord({ id }: { id: string }) {
               description="仅记录了直播状态，暂无录像、逐字稿或时间轴。"
             />
           ) : (
-            <Documents session={session} origin={origin} />
+            <Documents
+              session={session}
+              origin={origin}
+              playbackAllowed={detail.isFetchedAfterMount && detail.isSuccess}
+            />
           )}
         </>
       )}
