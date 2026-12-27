@@ -1218,8 +1218,10 @@ tasks:
     status: in_progress
     history: docs/history/progress/M1-03.yaml
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md]
-    remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
+    remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-03/empty-asr-candidate-20261227.md
+      - backend/tests/test_live_empty_asr_diagnostics.py
       - docs/development/M1-02/douyin-live-20261227-1108.md
       - docs/adr/ADR-304.md
       - docs/adr/ADR-298.md
