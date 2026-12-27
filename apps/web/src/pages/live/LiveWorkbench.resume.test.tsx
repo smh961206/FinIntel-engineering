@@ -232,3 +232,105 @@ it("从时间轴显式查原句时不会同时补读上次停留的逐字稿", (
   expect(screen.getByText("已定位关联分片")).toBeVisible();
   expect(load).not.toHaveBeenCalled();
 });
+
+const proofSegment = {
+  ...head,
+  corrected_version_id: id(6),
+  text: "校对句。",
+  raw_text: "原句。",
+  correction_evidence: {
+    source: "model" as const,
+    edits: [
+      {
+        start: 0,
+        end: 1,
+        original: "原",
+        replacement: "校对",
+        reason: "依据内容不应保存",
+        kind: "term" as const,
+        attention: false,
+      },
+    ],
+    uncertain_terms: [],
+  },
+};
+
+function compareReader() {
+  const page = (busy: boolean) => (
+    <TabIdentityContext value={tab}>
+      <LiveWorkbench
+        session={live}
+        segments={[proofSegment]}
+        timeline={null}
+        pagination={{ cursor: null, count: 1, busy, load: vi.fn() }}
+      />
+    </TabIdentityContext>
+  );
+  const view = render(page(true));
+  const panel = screen.getByLabelText("逐字稿分片");
+  const choose = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name, exact: true }));
+  const measure = (top: number, proofTop: number) => {
+    Object.defineProperties(panel, {
+      clientHeight: { configurable: true, value: 100 },
+      scrollHeight: { configurable: true, value: 1000 },
+    });
+    panel.getBoundingClientRect = () => new DOMRect(0, top, 300, 100);
+    const article = panel.querySelector("article");
+    if (!article) throw Error("缺少原句");
+    article.getBoundingClientRect = () => new DOMRect(0, top + 50 - panel.scrollTop, 300, 21);
+    const evidence = panel.querySelector("[data-comparison-source]");
+    if (evidence)
+      evidence.getBoundingClientRect = () =>
+        new DOMRect(0, top + proofTop - panel.scrollTop, 300, 300);
+  };
+  return { panel, choose, measure, unmount: view.unmount, ready: () => view.rerender(page(false)) };
+}
+
+it("对照依据独占一屏时按同源依据恢复，弃用依据时定位正文，续读记录不含明文", () => {
+  const view = compareReader();
+  view.choose("修改对照");
+  view.measure(20, 260);
+  fireEvent.scroll(view.panel, { target: { scrollTop: 315 } });
+  view.unmount();
+  const saved = useLayoutStore.getState().viewStates[tab]?.values;
+  expect(JSON.parse(saved?.[transcriptAnchorKey] ?? "null")).toEqual({
+    content: live.content_id,
+    source: head.id,
+    start: 0,
+    comparison: true,
+    offset: -55,
+  });
+  expect(JSON.stringify(saved)).not.toContain("依据内容不应保存");
+  const next = compareReader();
+  next.measure(20, 430);
+  next.ready();
+  expect(next.panel.scrollTop).toBe(485);
+  next.unmount();
+  useLayoutStore.getState().setTabValue(tab, "live.reading.edition", JSON.stringify("corrected"));
+  const plain = compareReader();
+  plain.measure(20, 430);
+  plain.ready();
+  expect(plain.panel.scrollTop).toBe(50);
+});
+
+it.each([true, false])("从依据切回原稿时只有工作区遮住原句才移动外层视口，遮挡 %s", (hidden) => {
+  const view = compareReader();
+  view.choose("修改对照");
+  view.measure(hidden ? window.innerHeight + 12 : 30, 260);
+  view.panel.scrollTop = 315;
+  const reveal = vi.spyOn(view.panel, "scrollIntoView");
+  view.choose("原稿");
+  expect(view.panel.scrollTop).toBe(50);
+  expect(reveal).toHaveBeenCalledTimes(hidden ? 1 : 0);
+  if (hidden) expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+  expect(screen.getByRole("button", { name: "原句。" })).toBeVisible();
+});
+
+it.each(["true", 1, false])("续读不接受伪造的依据定位标记 %s", (comparison) => {
+  remember({ ...position, ...{ comparison } });
+  const view = reader();
+  view.update("later");
+  expect(screen.getByText(/位置无效/)).toBeVisible();
+  expect(view.load).not.toHaveBeenCalled();
+});

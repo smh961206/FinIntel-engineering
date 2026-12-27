@@ -1,4 +1,5 @@
 import { Component } from "react";
+import { firstReadingRow } from "./useTranscriptResume";
 
 import type { ApiSchemas } from "../../api/client";
 import { editionSentence, type Edition } from "./readingEdition";
@@ -63,21 +64,7 @@ export class TranscriptPanel extends Component<TranscriptProps> {
         return snapshot(preferred, rect.top - top, true);
       }
     }
-    let left = 0;
-    // 对照明细可能独占一屏。退出对照时回到这条依据的来源，不能跳到下一段。
-    const articles =
-      switching && previous.edition === "compare"
-        ? node.querySelectorAll<HTMLElement>("article, [data-comparison-source]")
-        : node.getElementsByTagName("article");
-    let right = articles.length;
-    while (left < right) {
-      const mid = Math.floor((left + right) / 2);
-      const child = articles.item(mid);
-      if (!child) return null;
-      if (child.getBoundingClientRect().bottom <= top) left = mid + 1;
-      else right = mid;
-    }
-    const row = articles.item(left);
+    const row = firstReadingRow(node, top, switching && previous.edition === "compare");
     if (!row) return null;
     const offset = row.getBoundingClientRect().top - top;
     if (row.dataset.comparisonSource) {
@@ -130,12 +117,32 @@ export class TranscriptPanel extends Component<TranscriptProps> {
       return;
     }
     const measured = position.useText ? (row.querySelector("[data-source]") ?? row) : row;
-    const offset = measured.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    if (offset !== position.offset) {
-      panel.scrollTop += offset - position.offset;
+    const rect = measured.getBoundingClientRect();
+    const offset = rect.top - panel.getBoundingClientRect().top;
+    const switching = _prev.edition !== this.props.edition;
+    // 长句换成短句后，原来的负偏移可能让整句消失。
+    const desired =
+      switching && (position.offset + rect.height <= 0 || position.offset >= panel.clientHeight)
+        ? 0
+        : position.offset;
+    if (offset !== desired) {
+      panel.scrollTop += offset - desired;
       this.props.onAutoScroll(panel);
     }
-    if (_prev.edition !== this.props.edition) this.props.onEditionPosition(panel.scrollTop);
+    if (switching) {
+      // 窄屏点按版本按钮可能只露出工具栏。仅在对应句落到工作区下方时滚动外层，
+      // 不移动仍在视口内的段落，不改变播放器的位置或焦点。
+      const bottom =
+        panel.closest("#app-workspace")?.getBoundingClientRect().bottom ?? window.innerHeight;
+      const visibleTop = Math.max(
+        panel.getBoundingClientRect().top,
+        measured.getBoundingClientRect().top,
+      );
+      if (visibleTop >= Math.min(bottom, window.innerHeight) - 1) {
+        panel.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      this.props.onEditionPosition(panel.scrollTop);
+    }
   }
 
   override render() {
@@ -154,6 +161,7 @@ export class TranscriptPanel extends Component<TranscriptProps> {
         }}
         tabIndex={0}
         aria-label="逐字稿分片"
+        data-reading-compare={this.props.edition === "compare" || undefined}
         className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 text-sm empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
       >
         {this.props.children}

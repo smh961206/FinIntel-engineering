@@ -439,8 +439,8 @@ def verify(
                 panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top + 15;
             }""")
             choose_edition("原稿", "财静观察华兴。")
-            # 手机点按版本按钮可能移动外层工作区，只检验逐字稿独立滚动区的同源位置。
-            expect(first).to_be_visible()
+            # 除了逐字稿面板内的位置，手机点按版本按钮后还应能在外层工作区读到原句。
+            expect(first).to_be_in_viewport()
             first_offset = first.evaluate("""node => node.getBoundingClientRect().top -
                 node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top""")
             assert abs(first_offset) <= 1, first_offset

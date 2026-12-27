@@ -5,35 +5,45 @@ import type { TranscriptPagination } from "./TranscriptSearch";
 
 export const transcriptAnchorKey = "live.reading.transcriptAnchor";
 const maxPages = 10;
-type Anchor = { content: string; source: string; start: number; offset: number };
+type Anchor = { content: string; source: string; start: number; offset: number; comparison?: true };
 
-// 仅记录原分片编号和句首位置。正文、搜索词和分页游标都不进入续读记录。
-export function transcriptAnchor(panel: HTMLDivElement | null, content: string): Anchor | null {
-  if (!panel?.clientHeight || !readSessionFilter(content)) return null;
-  const bounds = panel.getBoundingClientRect();
-  const rows = panel.getElementsByTagName("article");
+// 修改依据本身不是正文。只有查看对照时才把它作为独立的阅读位置。
+export function firstReadingRow(panel: HTMLDivElement, top: number, compare: boolean) {
+  const rows = compare
+    ? panel.querySelectorAll<HTMLElement>("article, [data-comparison-source]")
+    : panel.getElementsByTagName("article");
   let lo = 0;
   let hi = rows.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
     const row = rows.item(mid);
     if (!row) return null;
-    if (row.getBoundingClientRect().bottom <= bounds.top) lo = mid + 1;
+    if (row.getBoundingClientRect().bottom <= top) lo = mid + 1;
     else hi = mid;
   }
-  const row = rows.item(lo);
+  return rows.item(lo);
+}
+
+// 正文、候选词、搜索词和分页游标都不进入续读记录。
+export function transcriptAnchor(panel: HTMLDivElement | null, content: string): Anchor | null {
+  if (!panel?.clientHeight || !readSessionFilter(content)) return null;
+  const bounds = panel.getBoundingClientRect();
+  const row = firstReadingRow(panel, bounds.top, panel.hasAttribute("data-reading-compare"));
   if (!row) return null;
-  const source = readSessionFilter(row.dataset.sourceSegmentIds?.split(" ")[0] ?? null);
-  const start = Number(row.dataset.sourceCharStart);
+  const evidence = row.dataset.comparisonSource;
+  const source = readSessionFilter(evidence ?? row.dataset.sourceSegmentIds?.split(" ")[0] ?? null);
+  const start = evidence ? 0 : Number(row.dataset.sourceCharStart);
   const offset = row.getBoundingClientRect().top - bounds.top;
   if (!source || !Number.isSafeInteger(start) || start < 0 || offset >= panel.clientHeight)
     return null;
-  return { content, source, start, offset };
+  return evidence
+    ? { content, source, start, offset, comparison: true }
+    : { content, source, start, offset };
 }
 
 function validAnchor(value: unknown, content: string): value is Anchor {
   if (!value || typeof value !== "object") return false;
-  const a = value as Partial<Anchor>;
+  const a = value as Partial<Record<keyof Anchor, unknown>>;
   return (
     a.content === content &&
     !!readSessionFilter(content) &&
@@ -43,7 +53,8 @@ function validAnchor(value: unknown, content: string): value is Anchor {
     Number.isSafeInteger(a.start) &&
     a.start >= 0 &&
     typeof a.offset === "number" &&
-    Number.isFinite(a.offset)
+    Number.isFinite(a.offset) &&
+    (a.comparison === undefined || (a.comparison === true && a.start === 0))
   );
 }
 
@@ -57,8 +68,15 @@ function locate(panel: HTMLDivElement, anchor: Anchor) {
     found = row;
   }
   if (!found) return null;
-  const rect = found.getBoundingClientRect();
-  const offset = Math.min(panel.clientHeight - 1, Math.max(1 - rect.height, anchor.offset));
+  // 只有当前仍有同源正文时才允许续读依据。若依据已撤下，回到原句开头。
+  const proof =
+    anchor.comparison &&
+    Array.from(panel.querySelectorAll<HTMLElement>("[data-comparison-source]")).find(
+      (node) => node.dataset.comparisonSource === anchor.source,
+    );
+  const rect = (proof || found).getBoundingClientRect();
+  const oldOffset = anchor.comparison && !proof ? 0 : anchor.offset;
+  const offset = Math.min(panel.clientHeight - 1, Math.max(1 - rect.height, oldOffset));
   return Math.max(0, panel.scrollTop + rect.top - panel.getBoundingClientRect().top - offset);
 }
 
