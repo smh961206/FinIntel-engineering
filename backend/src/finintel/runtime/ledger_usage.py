@@ -8,6 +8,7 @@ from sqlalchemy import (
     ColumnElement,
     Numeric,
     RowMapping,
+    Select,
     SQLColumnExpression,
     case,
     cast,
@@ -97,29 +98,37 @@ def cost_sources(row: RowMapping) -> list[CostSource]:
     ]
 
 
-async def bill_targets(
-    db: AsyncSession, ids: set[UUID], legacy_tasks: set[UUID]
-) -> dict[UUID, UUID | None]:
-    """按页验证账单入口，与服务管理中心共用调用归属及登记范围。"""
+def registered_bill_targets() -> Select[UUID, UUID]:
+    """任务筛选和账单入口共用真实调用的可见性及归属。"""
     from finintel.ai.service_policy import registered_provider_join
 
-    if not ids and not legacy_tasks:
-        return {}
     real = exists().where(
         UsageLedger.reservation_id == UsageReservation.id,
         UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True),
     )
-    rows = await db.execute(
+    return (
         select(UsageReservation.id, TaskAttempt.task_id)
         .select_from(reservation_runs())
         .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
         .join(ProviderConfig, registered_provider_join())
         .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
         .where(
-            or_(UsageReservation.id.in_(ids), TaskAttempt.task_id.in_(legacy_tasks)),
             ProviderConfig.provider != "fake",
             AgentRun.model_snapshot["simulated"].as_boolean().is_not(True),
             or_(UsageReservation.state != "settled", real),
+        )
+    )
+
+
+async def bill_targets(
+    db: AsyncSession, ids: set[UUID], legacy_tasks: set[UUID]
+) -> dict[UUID, UUID | None]:
+    """按页验证账单入口，与服务管理中心共用调用归属及登记范围。"""
+    if not ids and not legacy_tasks:
+        return {}
+    rows = await db.execute(
+        registered_bill_targets().where(
+            or_(UsageReservation.id.in_(ids), TaskAttempt.task_id.in_(legacy_tasks))
         )
     )
     return {reservation: task for reservation, task in rows}

@@ -29,7 +29,6 @@ from finintel.db.models import (
     AgentRun,
     AuditLog,
     DomainEvent,
-    LiveSession,
     MediaArtifact,
     MediaBlob,
     MediaHold,
@@ -48,7 +47,6 @@ from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.history import task_delete_blocker, visible
-from finintel.live_health import task_sequence_clause, unrecovered_failure_clause
 from finintel.live_policy import LIVE_TASK_KINDS
 from finintel.recording.retirement import lock_processable_session
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits
@@ -67,7 +65,7 @@ from finintel.runtime.errors import (
     TaskNotFound,
 )
 from finintel.runtime.events import DomainEventWriter
-from finintel.runtime.models import EventTopic, TaskContext, TaskDTO, TaskPayload
+from finintel.runtime.models import EventTopic, TaskContext, TaskDTO, TaskPayload, TaskSummary
 from finintel.runtime.states import (
     TASK_TERMINAL_STATES,
     AttemptState,
@@ -79,11 +77,11 @@ from finintel.runtime.states import (
     is_terminal_task_state,
 )
 from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
+from finintel.runtime.task_filters import TaskFilters, scope_counts
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import (
     task_stage,
     task_stage_clause,
-    task_stages_clause,
 )
 from finintel.transcription.capacity import asr_capacity
 
@@ -575,40 +573,37 @@ class TaskRuntime:
         limit: int = 50,
         cursor: str | None = None,
     ) -> tuple[list[TaskView], str | None, int]:
+        rows, next_cursor, total, _ = await self.query_tasks(
+            TaskFilters(
+                state=state,
+                states=states,
+                kind=kind,
+                kinds=kinds,
+                q=q,
+                live_session_id=live_session_id,
+                unrecovered=unrecovered,
+                sequence=sequence,
+            ),
+            limit=limit,
+            cursor=cursor,
+        )
+        return rows, next_cursor, total
+
+    async def query_tasks(
+        self,
+        filters: TaskFilters,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[TaskView], str | None, int, TaskSummary | None]:
         if not 1 <= limit <= 100:
             raise ValueError("task limit must be between 1 and 100")
         async with UnitOfWork(self.database.session_factory) as uow:
             await page_snapshot(uow.session)
-            query = select(Task).where(visible("task", Task.id))
-            if kind is not None:
-                query = query.where(task_stage_clause(kind))
-            if kinds:
-                kinds_clause = task_stages_clause(kinds)
-                if kinds_clause is not None:
-                    query = query.where(kinds_clause)
-            if state is not None:
-                query = query.where(Task.state == state.value)
-            if states:
-                query = query.where(Task.state.in_([item.value for item in states]))
-            if live_session_id is not None:
-                content_id = await uow.session.scalar(
-                    select(LiveSession.content_id).where(
-                        LiveSession.id == live_session_id, visible("live", LiveSession.id)
-                    )
-                )
-                if content_id is None:
-                    await uow.commit()
-                    return [], None, 0
-                query = query.where(Task.content_id == content_id)
-            if unrecovered:
-                query = query.where(unrecovered_failure_clause())
-            if sequence is not None:
-                if live_session_id is None:
-                    raise ValueError("sequence filter requires live_session_id")
-                query = query.where(task_sequence_clause(sequence))
-            if (search := task_search_filter(q)) is not None:
+            query = filters.query()
+            if (search := task_search_filter(filters.q)) is not None:
                 query = query.where(search)
-            total = await count_matches(uow.session, query)
+            query, total, summary = await scope_counts(uow.session, query, filters)
             if cursor is not None:
                 created_at, task_id = _decode_cursor(cursor)
                 query = query.where(
@@ -643,6 +638,7 @@ class TaskRuntime:
                 ],
                 next_cursor,
                 total,
+                summary,
             )
 
     async def list_attempts(

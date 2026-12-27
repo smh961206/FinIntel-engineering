@@ -4386,7 +4386,21 @@ export interface components {
             items: components["schemas"]["Report"][];
             next_cursor: string | null;
         };
+        /** @description 按可见任务计数，各项可交叉。与列表共用同一请求快照，忽略 focus、游标及页大小，保留其他筛选。 */
+        TaskSummary: {
+            /** @description 进行中，全部非终态任务。 */
+            active: number;
+            /** @description 等待前置、预算、授权或重试。 */
+            waiting: number;
+            /** @description 未恢复失败、等待预算或授权，以及外部结果未知待对账的重试等待。普通自动重试不算需要处理。 */
+            attention: number;
+            /** @description 部分完成。 */
+            partial: number;
+            /** @description 状态成功且更新时间在北京时间今天内。 */
+            completed_today: number;
+        };
         TaskPage: {
+            summary?: components["schemas"]["TaskSummary"];
             items: components["schemas"]["Task"][];
             /** @description 同一查询快照下符合全部筛选条件的记录数，不受当前游标或每页条数限制。 */
             total_count: number;
@@ -7823,6 +7837,26 @@ export interface operations {
                 q?: string;
                 /** @description 仅返回该直播场次关联内容下的任务。场次不可见时返回空列表。 */
                 live_session_id?: string;
+                /** @description 任务创建时间下界，含边界，必须带时区。 */
+                created_from?: string;
+                /** @description 任务创建时间上界，不含边界，须晚于下界并带时区。 */
+                created_before?: string;
+                /** @description 按可见直播关联的平台筛选。 */
+                platform?: "douyin" | "bilibili";
+                /** @description 按可见直播关联的平台账号内部编号筛选。 */
+                account_id?: string;
+                /** @description 精确匹配实际关联运行的登记模型 ID。 */
+                model_id?: string;
+                /** @description 运行实际使用的提示词版本编号。与模型、费用状态同时提供时要求命中同一次运行。 */
+                prompt_version_id?: string;
+                /** @description 按直播校对任务冻结的词库版本编号筛选。 */
+                glossary_version_id?: string;
+                /** @description 真实调用的费用预留状态。已结算要求存在真实用量账本记录。 */
+                billing_state?: "reserved" | "submitted" | "unknown" | "settled" | "released";
+                /** @description 以摘要中的同一口径进一步筛选列表及 total_count，不缩小摘要自身的范围。 */
+                focus?: "active" | "waiting" | "attention" | "partial" | "completed_today";
+                /** @description 计算并返回筛选范围内的跨页摘要。未开启时省略 summary。 */
+                include_summary?: boolean;
                 /** @description 为 true 时仅返回同一处理范围内尚未被后续成功或部分完成覆盖的失败任务。 */
                 unrecovered?: boolean;
                 /** @description 仅返回该直播场次中属于此转写分片，或覆盖该分片的分段窗口任务。须同时提供 live_session_id。 */

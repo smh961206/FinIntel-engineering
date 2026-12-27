@@ -344,8 +344,21 @@ class TaskOutcomeDTO(BaseModel):
     coverage_gaps: list[CoverageGapDTO] = Field(default_factory=list)
 
 
+class TaskSummary(BaseModel):
+    """筛选范围内各项可交叉，每个业务任务在同一项只计一次。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    active: int = Field(ge=0)
+    waiting: int = Field(ge=0)
+    attention: int = Field(ge=0)
+    partial: int = Field(ge=0)
+    completed_today: int = Field(ge=0)
+
+
 class TaskPage(BaseModel):
     total_count: int = Field(ge=0)
+    summary: TaskSummary | None = Field(default=None, exclude_if=lambda value: value is None)
     model_config = ConfigDict(extra="forbid")
 
     items: list[TaskDTO]

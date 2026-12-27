@@ -1,0 +1,187 @@
+"""任务中心只读筛选。范围使用业务任务身份，汇总不依赖已加载页或尝试数。"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, time, timedelta
+from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.models import (
+    AgentPromptVersion,
+    AgentRun,
+    LiveSession,
+    PlatformAccount,
+    ProviderConfig,
+    Task,
+    TaskAttempt,
+    UsageReservation,
+)
+from finintel.db.pagination import count_matches
+from finintel.history import visible
+from finintel.live_health import (
+    task_sequence_clause,
+    unknown_hold_clause,
+    unrecovered_failure_clause,
+)
+from finintel.runtime.errors import InvalidTaskInput
+from finintel.runtime.ledger_usage import registered_bill_targets
+from finintel.runtime.models import TaskSummary
+from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
+from finintel.task_stages import task_stage_clause, task_stages_clause
+
+type TaskFocus = Literal["active", "waiting", "attention", "partial", "completed_today"]
+type BillingState = Literal["reserved", "submitted", "unknown", "settled", "released"]
+type TaskPlatform = Literal["douyin", "bilibili"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TaskFilters:
+    state: TaskState | None = None
+    states: list[TaskState] | None = None
+    kind: str | None = None
+    kinds: list[str] | None = None
+    q: str | None = None
+    live_session_id: UUID | None = None
+    unrecovered: bool = False
+    sequence: int | None = None
+    created_from: datetime | None = None
+    created_before: datetime | None = None
+    platform: TaskPlatform | None = None
+    account_id: UUID | None = None
+    model_id: str | None = None
+    prompt_version_id: UUID | None = None
+    glossary_version_id: UUID | None = None
+    billing_state: BillingState | None = None
+    focus: TaskFocus | None = None
+    include_summary: bool = False
+
+    def __post_init__(self) -> None:
+        if self.sequence is not None and self.live_session_id is None:
+            raise InvalidTaskInput("分片筛选需要指定直播场次。")
+        for value in (self.created_from, self.created_before):
+            if value is None:
+                continue
+            if value.utcoffset() is None:
+                raise InvalidTaskInput("创建时间必须带时区。")
+            try:
+                value.astimezone(UTC)
+            except OverflowError as exc:
+                raise InvalidTaskInput("创建时间超出范围。") from exc
+        if self.created_from and self.created_before and self.created_from >= self.created_before:
+            raise InvalidTaskInput("创建时间上界须晚于下界。")
+        if self.model_id is not None and (not self.model_id.strip() or "\0" in self.model_id):
+            raise InvalidTaskInput("模型编号无效。")
+
+    def query(self) -> Select[Task]:
+        query = select(Task).where(visible("task", Task.id))
+        if self.kind is not None:
+            query = query.where(task_stage_clause(self.kind))
+        if self.kinds and (stages := task_stages_clause(self.kinds)) is not None:
+            query = query.where(stages)
+        if self.state is not None:
+            query = query.where(Task.state == self.state.value)
+        if self.states:
+            query = query.where(Task.state.in_([item.value for item in self.states]))
+        if self.created_from:
+            query = query.where(Task.created_at >= self.created_from.astimezone(UTC))
+        if self.created_before:
+            query = query.where(Task.created_at < self.created_before.astimezone(UTC))
+        if self.live_session_id or self.platform or self.account_id:
+            # 用同一场次验证来源、平台和账号。隐藏场次不能靠账号过滤再次暴露。
+            live = select(LiveSession.id).where(
+                LiveSession.content_id == Task.content_id, visible("live", LiveSession.id)
+            )
+            if self.live_session_id:
+                live = live.where(LiveSession.id == self.live_session_id)
+            if self.account_id:
+                live = live.where(LiveSession.account_id == self.account_id)
+            if self.platform:
+                live = live.join(
+                    PlatformAccount, PlatformAccount.id == LiveSession.account_id
+                ).where(PlatformAccount.platform == self.platform)
+            query = query.where(live.exists())
+        if self.unrecovered:
+            query = query.where(unrecovered_failure_clause())
+        if self.sequence is not None:
+            query = query.where(task_sequence_clause(self.sequence))
+        if self.glossary_version_id:
+            inputs = Task.input_manifest["semantic_inputs"]
+            query = query.where(
+                Task.kind == "live_segment.correct",
+                inputs["glossary_versions"].contains([str(self.glossary_version_id)]),
+            )
+        if self.model_id or self.billing_state or self.prompt_version_id:
+            query = query.where(self._run_match())
+        return query
+
+    def _run_match(self) -> ColumnElement[bool]:
+        from finintel.ai.service_policy import registered_provider_join
+
+        # 先限定同一运行，再对任务做 EXISTS，防止跨尝试拼出匹配或多笔账单重复计数。
+        if self.billing_state:
+            runs = (
+                registered_bill_targets()
+                .where(UsageReservation.state == self.billing_state)
+                .exists()
+            )
+        else:
+            run = select(AgentRun.id).join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            if self.model_id:
+                run = run.join(ProviderConfig, registered_provider_join())
+            runs = run.exists()
+        runs = runs.where(TaskAttempt.task_id == Task.id)
+        if self.model_id:
+            runs = runs.where(ProviderConfig.model_id == self.model_id)
+        if self.prompt_version_id:
+            runs = runs.where(
+                select(AgentPromptVersion.agent_run_id)
+                .where(
+                    AgentPromptVersion.agent_run_id == AgentRun.id,
+                    AgentPromptVersion.prompt_version_id == self.prompt_version_id,
+                )
+                .exists()
+            )
+        return runs
+
+
+def focus_clauses(now: datetime) -> dict[TaskFocus, ColumnElement[bool]]:
+    zone = ZoneInfo("Asia/Shanghai")
+    today = datetime.combine(now.astimezone(zone).date(), time.min, zone)
+    return {
+        "active": Task.state.not_in(sorted(TASK_TERMINAL_STATES)),
+        "waiting": Task.state.in_(
+            ("WAITING_DEPENDENCY", "WAITING_BUDGET", "WAITING_AUTH", "RETRY_WAITING")
+        ),
+        "attention": or_(
+            unrecovered_failure_clause(),
+            Task.state.in_(("WAITING_BUDGET", "WAITING_AUTH")),
+            unknown_hold_clause(),
+        ),
+        "partial": Task.state == "PARTIAL_SUCCESS",
+        "completed_today": and_(
+            Task.state == "SUCCESS",
+            Task.updated_at >= today,
+            Task.updated_at < today + timedelta(days=1),
+        ),
+    }
+
+
+async def scope_counts(
+    session: AsyncSession, query: Select[Task], filters: TaskFilters
+) -> tuple[Select[Task], int, TaskSummary | None]:
+    """调用方已开启只读一致性快照。所有计数均在游标、页大小生效前完成。"""
+    clauses = focus_clauses(datetime.now(UTC)) if filters.include_summary or filters.focus else {}
+    focused = query.where(clauses[filters.focus]) if filters.focus else query
+    if not filters.include_summary:
+        return focused, await count_matches(session, focused), None
+    counts = query.with_only_columns(
+        func.count().label("total"),
+        *(func.count().filter(clause).label(key) for key, clause in clauses.items()),
+        maintain_column_froms=True,
+    )
+    row = (await session.execute(counts)).mappings().one()
+    summary = TaskSummary.model_validate({key: row[key] for key in clauses})
+    return focused, row[filters.focus or "total"], summary

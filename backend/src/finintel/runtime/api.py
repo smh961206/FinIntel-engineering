@@ -10,6 +10,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import AwareDatetime, BeforeValidator
 
 from finintel.db.models import DocumentVersion, Task, TaskAttempt
 from finintel.db.session import Database
@@ -39,6 +40,7 @@ from finintel.runtime.models import (
 from finintel.runtime.service import TaskRuntime
 from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
 from finintel.runtime.states import TaskState
+from finintel.runtime.task_filters import BillingState, TaskFilters, TaskFocus, TaskPlatform
 from finintel.runtime.task_trace import read_task_trace
 from finintel.runtime.trace_models import TaskTracePage, TraceSection
 from finintel.transcription.failed_asr import retry_failed_asr
@@ -108,6 +110,16 @@ def _parse_task_kinds(value: str | None) -> list[str] | None:
     if any(len(item) > 200 for item in items):
         raise InvalidTaskInput("任务类型筛选无效。")
     return items
+
+
+def _iso_time(value: object) -> object:
+    # Pydantic 默认把纯数字字符串解释为时间戳，任务查询只允许带时区的 ISO 日期时间。
+    if not isinstance(value, str) or "T" not in value.upper():
+        raise ValueError("请输入带时区的 ISO 日期时间。")
+    return value
+
+
+TaskTimestamp = Annotated[AwareDatetime, BeforeValidator(_iso_time)]
 
 
 def build_task_router(
@@ -194,6 +206,7 @@ def build_task_router(
         dependencies=auth,
     )
     async def list_tasks(
+        request: Request,
         state: TaskState | None = None,
         states: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
         kind: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
@@ -201,13 +214,23 @@ def build_task_router(
         q: Annotated[str | None, Query(max_length=200)] = None,
         live_session_id: uuid.UUID | None = None,
         unrecovered: bool = False,
-        sequence: Annotated[int | None, Query(ge=0)] = None,
+        sequence: Annotated[int | None, Query(ge=0, le=2_147_483_647)] = None,
+        created_from: TaskTimestamp | None = None,
+        created_before: TaskTimestamp | None = None,
+        platform: TaskPlatform | None = None,
+        account_id: uuid.UUID | None = None,
+        model_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+        prompt_version_id: uuid.UUID | None = None,
+        glossary_version_id: uuid.UUID | None = None,
+        billing_state: BillingState | None = None,
+        focus: TaskFocus | None = None,
+        include_summary: bool = False,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         cursor: str | None = None,
     ) -> TaskPage:
-        if sequence is not None and live_session_id is None:
-            raise InvalidTaskInput("分片筛选需要指定直播场次。")
-        rows, next_cursor, total = await runtime.list_tasks(
+        if len(request.query_params.multi_items()) != len(request.query_params):
+            raise InvalidTaskInput("任务查询参数不能重复。")
+        filters = TaskFilters(
             state=state,
             states=_parse_task_states(states),
             kind=kind,
@@ -216,13 +239,25 @@ def build_task_router(
             live_session_id=live_session_id,
             unrecovered=unrecovered,
             sequence=sequence,
-            limit=limit,
-            cursor=cursor,
+            created_from=created_from,
+            created_before=created_before,
+            platform=platform,
+            account_id=account_id,
+            model_id=model_id,
+            prompt_version_id=prompt_version_id,
+            glossary_version_id=glossary_version_id,
+            billing_state=billing_state,
+            focus=focus,
+            include_summary=include_summary,
+        )
+        rows, next_cursor, total, summary = await runtime.query_tasks(
+            filters, limit=limit, cursor=cursor
         )
         return TaskPage(
             items=[row.dto() for row in rows],
             next_cursor=next_cursor,
             total_count=total,
+            summary=summary,
         )
 
     @router.get(

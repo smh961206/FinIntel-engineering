@@ -12,6 +12,7 @@ from sqlalchemy import select
 from finintel.db.invariants import append_domain_event
 from finintel.db.models import (
     AgentPromptVersion,
+    LiveSession,
     PromptTemplate,
     PromptVersion,
     Setting,
@@ -128,6 +129,7 @@ async def check_trace(database: Database, task_id: UUID, run_id: UUID, simulated
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
+        await _check_filters(database, client, task_id, old)
         history = f"/tasks/{original}/trace"
         response = await client.get(history, params={"section": "timeline", "limit": 4})
         assert response.status_code == 200
@@ -204,3 +206,110 @@ async def check_trace(database: Database, task_id: UUID, run_id: UUID, simulated
             await read_task_trace(database, hidden, "relations", 1, None)
         with pytest.raises(InvalidTaskInput):
             await read_task_trace(database, task_id, "calls", 1, "bad")
+
+
+async def _check_filters(
+    database: Database, client: httpx.AsyncClient, task_id: UUID, version: UUID
+) -> None:
+    start = datetime(2037, 2, 1, 16, tzinfo=UTC)
+    end = start + timedelta(days=1)
+    kind = f"fixture.filters.{uuid4().hex}"
+    wanted: set[str] = set()
+    async with database.session_factory.begin() as db:
+        live, account = (
+            await db.execute(
+                select(LiveSession.id, LiveSession.account_id)
+                .join(Task, Task.content_id == LiveSession.content_id)
+                .where(Task.id == task_id)
+            )
+        ).one()
+        for state, reason, attention in (
+            ("RETRY_WAITING", None, False),
+            ("RETRY_WAITING", "unknown_external_side_effect", True),
+            ("WAITING_AUTH", None, True),
+            ("WAITING_BUDGET", None, True),
+            ("WAITING_DEPENDENCY", None, False),
+            ("FAILED", None, True),
+            ("PARTIAL_SUCCESS", None, False),
+            ("FAILED", "hidden", False),
+            ("FAILED", "excluded_end", False),
+        ):
+            key = uuid4()
+            db.add(
+                Task(
+                    id=key,
+                    state=state,
+                    kind=kind,
+                    idempotency_key=str(key),
+                    control_reason=reason,
+                    created_at=end if reason == "excluded_end" else start,
+                )
+            )
+            if reason == "hidden":
+                db.add(Setting(key=f"history.deleted.task.{key}", value={}))
+            if attention:
+                wanted.add(str(key))
+
+    # 同一真实调用多笔账单及对账调整，仅记一个任务。快照中的自由文本不作为登记模型。
+    linked = {
+        "include_summary": "true",
+        "account_id": str(account),
+        "live_session_id": str(live),
+        "platform": "bilibili",
+        "prompt_version_id": str(version),
+        "model_id": "management-test-model",
+        "billing_state": "settled",
+    }
+    response = await client.get("/tasks", params=linked)
+    assert response.status_code == 200
+    assert "DO-NOT-RETURN" not in response.text
+    page = response.json()
+    assert page["total_count"] == page["summary"]["active"] == 1
+    assert [row["id"] for row in page["items"]] == [str(task_id)]
+    for mismatch in (
+        {"account_id": str(uuid4())},
+        {"live_session_id": str(uuid4())},
+        {"platform": "douyin"},
+        {"model_id": "frozen-model"},
+        {"billing_state": "unknown"},
+        {"prompt_version_id": str(uuid4())},
+    ):
+        empty = (await client.get("/tasks", params=linked | mismatch)).json()
+        assert empty["total_count"] == 0
+        assert not empty["items"]
+        assert not any(empty["summary"].values())
+
+    scope = {
+        "kind": kind,
+        "include_summary": "true",
+        "created_from": start.isoformat(),
+        "created_before": end.isoformat(),
+        "limit": "1",
+        "focus": "attention",
+    }
+    # 同一创建时刻跨页按主键排序。焦点仅缩小列表，状态和时间范围同时缩小列表及摘要。
+    found: list[str] = []
+    params = scope
+    for _ in range(len(wanted)):
+        page = (await client.get("/tasks", params=params)).json()
+        assert page["total_count"] == 4
+        assert page["summary"] == {
+            "active": 5,
+            "waiting": 5,
+            "attention": 4,
+            "partial": 1,
+            "completed_today": 0,
+        }
+        (row,) = page["items"]
+        found.append(row["id"])
+        if not page["next_cursor"]:
+            break
+        params = scope | {"cursor": page["next_cursor"]}
+    assert not page["next_cursor"]
+    assert set(found) == wanted
+    page = (
+        await client.get("/tasks", params=scope | {"states": "WAITING_AUTH", "focus": "partial"})
+    ).json()
+    assert page["total_count"] == 0
+    assert not page["items"]
+    assert page["summary"]["attention"] == page["summary"]["active"] == 1
