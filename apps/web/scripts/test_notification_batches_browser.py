@@ -516,14 +516,16 @@ def boundaries(page: Page, store: Notices) -> None:
     press(third, "Space")
     press(batch)
     alert = panel.get_by_role("alert")
-    expect(alert).to_contain_text(re.compile("已过期|未能确认"))
+    expect(alert).to_contain_text("本次已读批次已过期或范围不符。请关闭后重新核对通知。")
+    expect(panel.get_by_role("button", name="核实结果")).to_have_count(0)
+    layout(page, "批次已过期或范围不符")
     expect(chosen).to_have_text("已选 1 条")
     expect(panel.get_by_role("button", name="继续本次已读")).to_have_count(0)
     expect(panel.get_by_role("status").filter(has_text="本次标为已读")).to_have_count(0)
     counts(page, 15, 12)
     assert store.calls == ["prepare", "apply"]
     assert len(set(store.keys)) == 1
-    print("expiry_explained=", "过期" in alert.inner_text(), flush=True)
+    print("expiry_explained=True", flush=True)
     press(panel.get_by_role("button", name="关闭本次操作"))
     expect(batch).to_be_enabled()
     assert store.calls == ["prepare", "apply"]
