@@ -15,14 +15,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel import live_documents
 from finintel.db.session import Database
+from finintel.live_documents import Line
 from finintel.live_read import build_live_router
 from finintel.transcription import alignment
+from finintel.transcription.correction_evidence import project_evidence
 from finintel.transcription.reading_layout import ReadingBreaks, SourceLine
 from finintel.transcription.reading_query import line_query
 
 CONTENT = uuid4()
 URL = f"/contents/{CONTENT}/transcript"
 PG: type[Dialect] = postgresql.dialect
+VERSION = uuid4()
 LINE = SourceLine(
     id=uuid4(),
     part_no=1,
@@ -31,11 +34,19 @@ LINE = SourceLine(
     end_ms=1000,
     precision="segment",
     raw_version_id=uuid4(),
-    corrected_version_id=uuid4(),
+    corrected_version_id=VERSION,
     anchor_id=uuid4(),
     text="成交额",
 )
 RAW = "成郊"
+EDIT = dict(start=0, end=2, original=RAW, replacement=LINE.text, reason="核准词对", kind="term")
+CANDIDATE = dict(text="三元", reason="未满足自动采纳条件", candidates=["三亿"])
+SEGMENT = dict(
+    segment_ref=str(LINE.id),
+    corrected_text=LINE.text,
+    edits=[EDIT],
+    uncertain_terms=[CANDIDATE],
+)
 
 
 def api(*, allowed: bool = True) -> tuple[TestClient, MagicMock]:
@@ -114,9 +125,12 @@ def test_independent_alignment_and_unchanged_reading_page(
     rows = MagicMock()
     rows.mappings.return_value.all.return_value = [
         dict(LINE.model_dump(), raw_text=original),
-        dict(LINE.model_dump(), id=uuid4(), sequence_no=1),
+        dict(
+            LINE.model_dump(), id=uuid4(), sequence_no=1, corrected_version_id=uuid4(), raw_text=RAW
+        ),
     ]
-    db.execute.side_effect = [rows, [(LINE.id, [80])]]
+    proof = [(VERSION, LINE.raw_version_id, LINE.anchor_id, "model", SEGMENT)]
+    db.execute.side_effect = [rows, [(LINE.id, [80])], proof]
     response = client.get(URL, params={"limit": 1, "include_raw": True})
     assert response.status_code == 200
     assert "raw_text" in db.execute.await_args_list[0].args[0].selected_columns
@@ -127,9 +141,30 @@ def test_independent_alignment_and_unchanged_reading_page(
     assert item["reading_breaks"] == breaks.model_dump(mode="json")
     assert item["word_times"] == [{"offset": 1, "until": 3, "start_ms": 400, "end_ms": 880}]
     assert item.get("raw_text") == original
+    assert db.execute.await_count == (3 if original else 2)
     if original == RAW:
+        assert item["correction_evidence"] == {
+            "source": "model",
+            "edits": [dict(EDIT, attention=False)],
+            "uncertain_terms": [dict(CANDIDATE, attention=True)],
+        }
+        compiled = db.execute.await_args_list[2].args[0].compile(dialect=PG())
+        sql = str(compiled)
+        assert [VERSION] in compiled.params.values()
+        assert list(compiled.params.values()).count(CONTENT) == 3
+        assert "PT-025" in compiled.params.values()
+        assert "VALIDATED" in compiled.params.values()
+        assert "segment" in compiled.params.values()
+        assert "proposals" not in compiled.params.values()
+        assert "version_inputs.role =" in sql
+        assert "version_citations.position =" in sql
+        assert "source_anchors.source_version_id = document_versions_1.id" in sql
+        assert "source_anchors.quote_text = document_versions_1.body" in sql
+        assert "documents.current_version_id = finintel.document_versions.id" in sql
+        assert "documents_1.current_version_id = document_versions_1.id" in sql
         assert item["raw_word_times"] == [{"offset": 0, "until": 2, "start_ms": 90, "end_ms": 390}]
     else:
+        assert "correction_evidence" not in item
         assert "raw_word_times" not in item
 
 
@@ -146,10 +181,12 @@ def test_legacy_pauses_only_apply_to_displayed_text(
     if not corrected:
         row.update(text=RAW, corrected_version_id=None, raw_text=None)
     rows.mappings.return_value.all.return_value = [row]
-    db.execute.side_effect = [rows, [(LINE.id, [80])]]
+    db.execute.side_effect = [rows, [(LINE.id, [80])], []]
     item = client.get(URL, params={"include_raw": True}).json()["items"][0]
     assert item["word_times"] == [{"offset": 0, "until": 1, "start_ms": 90, "end_ms": 1000}]
     assert "raw_word_times" not in item
+    assert db.execute.await_count == (3 if corrected else 2)
+    assert "correction_evidence" not in item
     if corrected:
         assert item["raw_text"] == RAW
         assert item["text"] == LINE.text
@@ -171,8 +208,90 @@ def test_default_page_preserves_strict_single_text_response(
     db.execute.side_effect = [rows, []]
     response = client.get(URL, params=params)
     assert response.status_code == 200
+    assert db.execute.await_count == 2
     assert "raw_text" not in db.execute.await_args_list[0].args[0].selected_columns
     (item,) = response.json()["items"]
     assert item["text"] == LINE.text
     assert "raw_text" not in item
     assert "raw_word_times" not in item
+    assert "correction_evidence" not in item
+
+
+@pytest.mark.parametrize("source", ["model", "legacy", "simulated"])
+def test_verified_zero_edits_has_a_distinct_response(source: str) -> None:
+    line = Line(**LINE.model_dump(), raw_text=LINE.text)
+    segment = dict(SEGMENT, edits=[], uncertain_terms=[])
+    result = project_evidence(line, VERSION, LINE.raw_version_id, LINE.anchor_id, source, segment)
+    assert result is not None
+    assert result.model_dump() == {"source": source, "edits": [], "uncertain_terms": []}
+
+
+def test_edits_replay_in_code_points_and_protected_changes_get_a_read_only_hint() -> None:
+    line = Line(**dict(LINE.model_dump(), text="😀昨日下跌"), raw_text="😀今天上涨")
+    edits = [
+        dict(EDIT, start=3, end=5, original="上涨", replacement="下跌"),
+        dict(EDIT, start=1, end=3, original="今天", replacement="昨日"),
+    ]
+    terms = [
+        dict(CANDIDATE, text="可买", candidates=["不可买"]),
+        dict(CANDIDATE, text="美元", candidates=["人民币"]),
+        dict(CANDIDATE, text="甲", candidates=["乙"]),
+        dict(CANDIDATE, text="可能企稳", candidates=["企稳"]),
+        dict(CANDIDATE, text="看多", candidates=["看空"]),
+        dict(CANDIDATE, text="下周", candidates=["本周"]),
+        dict(CANDIDATE, text="大约企稳", candidates=["大约站稳"]),
+    ]
+    segment = dict(SEGMENT, corrected_text=line.text, edits=edits, uncertain_terms=terms)
+    result = project_evidence(
+        line, VERSION, LINE.raw_version_id, LINE.anchor_id, "simulated", segment
+    )
+    assert result is not None
+    body = result.model_dump()
+    assert [e["attention"] for e in body["edits"]] == [True, True]
+    assert [e["attention"] for e in body["uncertain_terms"]] == [
+        True,
+        True,
+        False,
+        True,
+        True,
+        True,
+        False,
+    ]
+    assert all("attention" not in edit for edit in edits)
+
+
+def test_evidence_requires_matching_versions_anchor_and_source() -> None:
+    line = Line(**LINE.model_dump(), raw_text=RAW)
+    for key, raw, anchor, source in [
+        (uuid4(), LINE.raw_version_id, LINE.anchor_id, "model"),
+        (VERSION, uuid4(), LINE.anchor_id, "model"),
+        (VERSION, LINE.raw_version_id, uuid4(), "model"),
+        (VERSION, LINE.raw_version_id, LINE.anchor_id, "unknown"),
+        (VERSION, LINE.raw_version_id, LINE.anchor_id, "legacy"),
+    ]:
+        assert project_evidence(line, key, raw, anchor, source, SEGMENT) is None
+
+
+@pytest.mark.parametrize(
+    "segment",
+    [
+        None,
+        dict(SEGMENT, segment_ref=str(uuid4())),
+        dict(SEGMENT, unexpected={}),
+        dict(SEGMENT, corrected_text="旧版"),
+        dict(SEGMENT, edits=[dict(EDIT, start=False)]),
+        dict(SEGMENT, edits=[dict(EDIT, end=3)]),
+        dict(SEGMENT, edits=[dict(EDIT, original="错词")]),
+        dict(SEGMENT, edits=[dict(EDIT, replacement="错误重放")]),
+        dict(SEGMENT, edits=[EDIT, EDIT]),
+        dict(SEGMENT, edits=[dict(EDIT, attention=True)]),
+        dict(SEGMENT, uncertain_terms=[dict(CANDIDATE, candidates=[None])]),
+        dict(SEGMENT, uncertain_terms=[CANDIDATE] * 201),
+    ],
+)
+def test_invalid_evidence_is_omitted_in_full(segment: object) -> None:
+    line = Line(**LINE.model_dump(), raw_text=RAW)
+    assert (
+        project_evidence(line, VERSION, LINE.raw_version_id, LINE.anchor_id, "model", segment)
+        is None
+    )

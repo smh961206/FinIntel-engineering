@@ -21,6 +21,10 @@ from finintel.db.session import Database
 from finintel.timeline.final_store import current
 from finintel.timeline.summary_view import LiveTranscriptSummary, published_summary
 from finintel.transcription.alignment import TranscriptWordTime, read_alignment
+from finintel.transcription.correction_evidence import (
+    TranscriptCorrectionEvidence,
+    attach_correction_evidence,
+)
 from finintel.transcription.pause_alignment import speech_times
 from finintel.transcription.reading_layout import WINDOW_SIZE, ReadingBreaks, SourceLine
 from finintel.transcription.reading_query import audio_boundaries, current_layouts
@@ -39,6 +43,9 @@ class Line(BaseModel):
     anchor_id: UUID
     text: str
     raw_text: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    correction_evidence: TranscriptCorrectionEvidence | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     raw_word_times: list[TranscriptWordTime] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
@@ -138,6 +145,8 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                 )
             )
             timings = {key: value for key, value in onsets}
+            if include_raw:
+                await attach_correction_evidence(db, content_id, items)
             windows = {(line.part_no, line.sequence_no // WINDOW_SIZE) for line in items}
             gaps = await audio_boundaries(db, content_id) if windows else None
             layouts = await current_layouts(db, content_id, windows, boundaries=gaps or frozenset())

@@ -7468,7 +7468,7 @@ paths:
       - name: include_raw
         in: query
         required: false
-        description: 直播阅读需要双稿时显式请求同源原文及已有的原稿校时。默认保留单稿响应。
+        description: 直播阅读需要双稿时显式请求同源原文、已有的原稿校时及可核验的校对依据。默认保留单稿响应。
         schema:
           type: boolean
           default: false
@@ -12442,6 +12442,48 @@ components:
         until: {type: integer, minimum: 1}
         start_ms: {type: integer, minimum: 0}
         end_ms: {type: integer, minimum: 1}
+    TranscriptCorrectionEdit:
+      type: object
+      additionalProperties: false
+      description: 已采纳修改。start、end 为 raw_text 的 Unicode 码点偏移，左闭右开。
+      required: [start, end, original, replacement, reason, kind, attention]
+      properties:
+        start: {type: integer, minimum: 0}
+        end: {type: integer, minimum: 1}
+        original: {type: string, minLength: 1, maxLength: 2000}
+        replacement: {type: string, maxLength: 2000}
+        reason: {type: string, minLength: 1, maxLength: 4000}
+        kind: {type: string, enum: [punctuation, term, asr, format]}
+        attention: {type: boolean, description: 涉及数字、单位、方向、否定、相对日期和不确定性等变化时提示重点复核，无审核状态含义。}
+    TranscriptUncertainTerm:
+      type: object
+      additionalProperties: false
+      description: 本版中未采纳的待核对候选。仅供查看，无可靠的字符位置。
+      required: [text, reason, candidates, attention]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 4000}
+        reason: {type: string, minLength: 1, maxLength: 4000}
+        candidates:
+          type: array
+          maxItems: 10
+          items: {type: string, minLength: 1, maxLength: 4000}
+        attention: {type: boolean, description: 建议重点复核，不代表实际采纳、风险评分或人工审核状态。}
+    TranscriptCorrectionEvidence:
+      type: object
+      additionalProperties: false
+      required: [source, edits, uncertain_terms]
+      properties:
+        source: {type: string, enum: [model, legacy, simulated]}
+        edits:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/TranscriptCorrectionEdit'
+        uncertain_terms:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/TranscriptUncertainTerm'
     TranscriptSegment:
       type: object
       additionalProperties: false
@@ -12481,6 +12523,9 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        correction_evidence:
+          description: 仅显式请求双稿且当前原稿、校对版、来源和锚点均可核对时提供。缺省表示无可核对依据，空数组表示该版本已核验零项。
+          $ref: '#/components/schemas/TranscriptCorrectionEvidence'
         raw_word_times:
           description: 仅提供与 raw_text 和原稿版本匹配的已有校时区间估计，非逐字时间戳。Unicode 码点左闭右开，毫秒为会话坐标。缺省或空数组表示原稿仅有分片时间。
           type: array
