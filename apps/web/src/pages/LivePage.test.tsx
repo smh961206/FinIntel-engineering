@@ -2731,3 +2731,48 @@ it("时间轴导出与阅读正文一致，原始数据不变", async () => {
   }
   expect(topic.heading).toBe("主播回应");
 });
+
+it.each([403, 404])("后台播放失去回放索引（%s）时移除浮条和隐藏播放器", async (status) => {
+  let denied = false;
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({ ...session, session_state: "CLOSED", ended_at: session.detected_at }),
+    ),
+    http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(directory + "/" + session.id + "/playback", () =>
+      denied
+        ? HttpResponse.json({}, { status })
+        : HttpResponse.json({
+            session_id: session.id,
+            items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 30000 }],
+          }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  const user = userEvent.setup();
+  render(<App />);
+  const video = await screen.findByLabelText("录像播放器");
+  const tab = screen.getByRole("tab", { selected: true });
+  fireEvent.contextMenu(tab);
+  await user.click(screen.getByRole("menuitem", { name: "标签静音" }));
+  await waitFor(() => expect(video).toHaveProperty("muted", true));
+  await user.click(screen.getByRole("button", { name: "允许后台播放" }));
+  act(() => {
+    window.history.pushState({}, "", "/contents");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(await screen.findByRole("region", { name: "后台播放器" })).toBeVisible();
+  expect(video.closest('[data-pip-outlet="background"]')).toHaveAttribute("inert");
+  denied = true;
+  const source = BrowserEventSource.instances.at(-1);
+  if (!source) throw new Error("没有事件连接");
+  act(() => {
+    source.dispatchEvent(
+      new MessageEvent("stream.reset", { data: JSON.stringify({ reason: "cursor_expired" }) }),
+    );
+  });
+  await waitFor(() => expect(video).not.toBeInTheDocument());
+  expect(screen.queryByRole("region", { name: "后台播放器" })).toBeNull();
+  expect(window.location.pathname).toBe("/contents");
+});

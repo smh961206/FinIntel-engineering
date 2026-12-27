@@ -222,6 +222,8 @@ function Documents({ session }: { session: Session }) {
   );
   const cursor = transcript.data?.pages.at(-1)?.next_cursor ?? null;
   const repeated = cursor !== null && transcript.data?.pageParams.includes(cursor);
+  const playbackDenied =
+    isProblemError(playback.error) && [401, 403, 404].includes(playback.error.status);
   const transcriptFailed = transcript.isError || !!repeated;
   // 已经读到末页时，新增文字可能刚好滚入下一页。首次打开长场仍按需翻页。
   const caughtUp = useRef<string | null>(null);
@@ -275,7 +277,7 @@ function Documents({ session }: { session: Session }) {
         playback: playback.isError && (
           <ReadFailure
             name="录像索引"
-            stale={playback.isRefetchError}
+            stale={!playbackDenied && playback.isRefetchError}
             retrying={playback.isFetching}
             retry={() => void playback.refetch()}
           />
@@ -284,7 +286,7 @@ function Documents({ session }: { session: Session }) {
       nextPageFailed={transcript.isFetchNextPageError || !!repeated}
       key={session.id}
       session={session}
-      playback={playback.data}
+      playback={playbackDenied ? undefined : playback.data}
       segments={rows}
       timeline={timeline.data}
       summary={ended ? (summary.data ?? undefined) : undefined}
@@ -330,7 +332,10 @@ function LiveRecord({ id }: { id: string }) {
   });
   if (isProblemError(detail.error) && detail.error.status === 404)
     return <DetailNotFound backTo="/live" />;
-  const session = detail.data;
+  const session =
+    isProblemError(detail.error) && [401, 403].includes(detail.error.status)
+      ? undefined
+      : detail.data;
   const name = session ? liveSourceName(session) : undefined;
   return (
     <>
@@ -400,26 +405,26 @@ function LiveRecord({ id }: { id: string }) {
                 ? "无权查看该直播会话。"
                 : undefined
             }
-            stale={detail.isRefetchError}
+            stale={!!session && detail.isRefetchError}
             retrying={detail.isFetching}
             retry={() => void detail.refetch()}
           />
         </section>
       )}
-      {detail.data && (
+      {session && (
         <>
-          {detail.data.recording_state === "PERMISSION_REVIEW" && detail.data.recorded_ms === 0 ? (
+          {session.recording_state === "PERMISSION_REVIEW" && session.recorded_ms === 0 ? (
             <EmptyState
               title="媒体服务器拒绝访问"
               description="本场未录制。请核查直播间的公开播放与录制权限。系统不会自动重试。"
             />
-          ) : detail.data.recording_state === "NOT_RECORDED" ? (
+          ) : session.recording_state === "NOT_RECORDED" ? (
             <EmptyState
               title="本场未录制"
               description="仅记录了直播状态，暂无录像、逐字稿或时间轴。"
             />
           ) : (
-            <Documents session={detail.data} />
+            <Documents session={session} />
           )}
         </>
       )}

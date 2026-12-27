@@ -804,6 +804,7 @@ export function LiveWorkbench({
                 </p>
               )}
               <Playback
+                title={liveTitle(session)}
                 topics={topicPlayback.markers}
                 subtitle={subtitle}
                 indexFailure={failures?.playback}

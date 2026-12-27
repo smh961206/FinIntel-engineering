@@ -311,6 +311,39 @@ def verify(browser, width, height):
         ), width
 
     check()
+    # 对照只复制只读视图，原任务的差异定位、标签和网址保持不变。
+    if width >= 1024:
+        current = page.get_by_role("tab", selected=True)
+        current.press("Shift+F10")
+        page.get_by_role("menuitem", name="复制视图并对照").click()
+        split = page.get_by_role("separator", name="调整对照列宽")
+        other = page.get_by_role("region", name="对照视图")
+        expect(other.get_by_role("button", name="退出对照")).to_be_focused()
+        expect(other.locator('p[aria-label="校对后逐字稿"]')).to_be_visible()
+        other.get_by_role("button", name="原文", exact=True).click()
+        expect(other.locator('p[aria-label="原文"]')).to_be_visible()
+        expect(page.locator("#app-workspace").get_by_text("差异 1 / 2")).to_be_visible()
+        split.press("ArrowLeft")
+        expect(split).not_to_have_attribute("aria-valuenow", "50")
+        split.press("Enter")
+        expect(split).to_have_attribute("aria-valuenow", "50")
+        box = split.bounding_box()
+        assert box is not None
+        page.mouse.move(box["x"] + 8, box["y"] + 64)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 58, box["y"] + 64, steps=6)
+        page.mouse.up()
+        assert int(split.get_attribute("aria-valuenow")) > 50
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert other.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        if len(sys.argv) > 1:
+            page.screenshot(path=Path(sys.argv[1]) / f"task-compare-{width}.png")
+        other.get_by_role("button", name="退出对照").click()
+        expect(other).to_have_count(0)
+        expect(page.locator("#app-workspace")).to_be_focused()
+        expect(current).to_have_count(1)
+        expect(page).to_have_url("https://tasks.invalid" + task_path)
+        expect(panel.get_by_text("差异 1 / 2")).to_be_visible()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-detail-{width}.png")
     overview = panel.get_by_role("region", name="执行概况")

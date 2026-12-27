@@ -57,10 +57,9 @@ import {
   type ThemePreference,
 } from "../stores/layoutStore";
 import { liveTabTitle } from "../pages/live/sessionTitle";
-import {
-  markIntentionalPictureInPictureExit,
-  takeIntentionalPictureInPictureExit,
-} from "../pages/live/pictureInPicture";
+import { useWorkspacePlayback, WorkspacePlaybackContext } from "../pages/live/workspacePlayback";
+import { comparisonLabel, useComparison } from "./useComparison";
+import { WorkspaceComparison } from "./WorkspaceComparison";
 import { taskTitle } from "../pages/taskPresentation";
 import { root as creatorRoot } from "../pages/creatorConfig";
 import { cn, formatMoney } from "../lib/utils";
@@ -295,7 +294,13 @@ function revealTab(button: Element | null | undefined) {
     list.scrollLeft += Math.min(rect.right - bounds.right, rect.left - left);
 }
 
-function AppTabs({ onSearch }: { onSearch: () => void }) {
+function AppTabs({
+  onSearch,
+  compare,
+}: {
+  onSearch: () => void;
+  compare: ((path: string) => void) | undefined;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   const tabs = useLayoutStore((state) => state.tabs);
@@ -640,6 +645,7 @@ function AppTabs({ onSearch }: { onSearch: () => void }) {
     focusTab(next.path);
   }
 
+  const compareMenu = tabMenu && compare && comparisonLabel(tabMenu.tab.path, currentIdentity);
   const labeledTabs = tabs.map((tab) => {
     const active = currentIdentity === tabIdentity(tab.path);
     const pinned = isPinnedTab(tab);
@@ -828,6 +834,7 @@ function AppTabs({ onSearch }: { onSearch: () => void }) {
         </Button>
         <TabSwitcher
           items={labeledTabs}
+          compare={compare}
           onClose={(path) => closeSingleTab(tabs.findIndex((tab) => tab.path === path))}
           onTogglePin={toggleTabPin}
         />
@@ -879,6 +886,17 @@ function AppTabs({ onSearch }: { onSearch: () => void }) {
         <TabContextMenu
           key={`${tabMenu.tab.path}-${tabMenu.x}-${tabMenu.y}`}
           tab={tabMenu.tab}
+          comparison={
+            compareMenu
+              ? {
+                  label: compareMenu,
+                  onSelect: () => {
+                    dismissTabMenu(false);
+                    compare(tabMenu.tab.path);
+                  },
+                }
+              : undefined
+          }
           tabs={tabs}
           x={tabMenu.x}
           y={tabMenu.y}
@@ -1009,16 +1027,15 @@ function ShellContent() {
   const scrollTimer = useRef<number | null>(null);
   const pendingScroll = useRef<{ identity: string; top: number } | null>(null);
   const currentOutlet = useOutlet();
-  const currentOutletRef = useRef(currentOutlet);
-  const [pinned, setPinned] = useState<{
-    identity: string;
-    path: string;
-    node: ReactNode;
-    video: HTMLVideoElement;
-    width: number | null;
-    active: boolean;
-  } | null>(null);
-  const pipOwner = pinned?.identity ?? null;
+  const { pinned, controls, bar } = useWorkspacePlayback({
+    workspace,
+    currentIdentity,
+    currentPath,
+    currentOutlet,
+    tabs,
+  });
+  const frame = useRef<HTMLDivElement>(null);
+  const { pair, open: compare, width, copies, exit } = useComparison(currentIdentity, tabs, frame);
   const currentTabIndex = Math.max(
     0,
     tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(currentPath)),
@@ -1028,71 +1045,6 @@ function ShellContent() {
     queryFn: ({ signal }) => getHealth(signal),
     refetchInterval: 30_000,
   });
-
-  useEffect(() => {
-    currentOutletRef.current = currentOutlet;
-  }, [currentOutlet]);
-
-  useEffect(() => {
-    const enter = (event: Event) => {
-      if (!(event.target instanceof HTMLVideoElement)) return;
-      const video = event.target;
-      const active = workspace.current?.querySelector<HTMLElement>('[data-pip-outlet="active"]');
-      const width = active?.getBoundingClientRect().width ?? 0;
-      setPinned({
-        identity: currentIdentity,
-        path: currentPath,
-        node: currentOutletRef.current,
-        video,
-        width: width > 0 ? width : null,
-        active: true,
-      });
-    };
-    const leave = (event: Event) => {
-      if (!(event.target instanceof HTMLVideoElement)) return;
-      const video = event.target;
-      if (takeIntentionalPictureInPictureExit(video)) {
-        setPinned((current) => (current?.video === video ? null : current));
-        return;
-      }
-      const owner = pinned;
-      if (!owner) return;
-      window.setTimeout(() => {
-        if (document.pictureInPictureElement && document.pictureInPictureElement !== video) {
-          return;
-        }
-        if (!video.paused && !video.ended) {
-          setPinned((current) =>
-            current?.video === video ? { ...current, active: false } : current,
-          );
-          if (owner.identity !== currentIdentity) void navigate(owner.path);
-        } else {
-          setPinned((current) => (current?.video === video ? null : current));
-        }
-      }, 0);
-    };
-    document.addEventListener("enterpictureinpicture", enter, true);
-    document.addEventListener("leavepictureinpicture", leave, true);
-    return () => {
-      document.removeEventListener("enterpictureinpicture", enter, true);
-      document.removeEventListener("leavepictureinpicture", leave, true);
-    };
-  }, [currentIdentity, currentPath, navigate, pinned]);
-
-  useEffect(() => {
-    if (pinned && !pinned.active && pinned.identity === currentIdentity) setPinned(null);
-  }, [currentIdentity, pinned]);
-
-  useEffect(() => {
-    if (pipOwner !== null && !tabs.some((tab) => tabIdentity(tab.path) === pipOwner)) {
-      const picture = document.pictureInPictureElement;
-      if (picture instanceof HTMLVideoElement) markIntentionalPictureInPictureExit(picture);
-      if (picture && typeof document.exitPictureInPicture === "function") {
-        void document.exitPictureInPicture().catch(() => undefined);
-      }
-      setPinned(null);
-    }
-  }, [pipOwner, tabs]);
 
   useEffect(() => {
     const label = navigationLabelForPath(tabIdentity(location.pathname));
@@ -1298,40 +1250,67 @@ function ShellContent() {
           </Button>
         </aside>
         <main className="flex min-h-0 min-w-0 flex-col">
-          <AppTabs onSearch={() => setCommandOpen(true)} />
-          <div
-            ref={workspace}
-            id="app-workspace"
-            role="tabpanel"
-            aria-labelledby={`app-tab-${currentTabIndex}`}
-            tabIndex={0}
-            onScroll={(event) => rememberWorkspaceScroll(event.currentTarget.scrollTop)}
-            className="@container/workspace app-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-canvas"
-          >
-            <div className="mx-auto min-h-full w-full max-w-[1600px] p-4 sm:p-6 @[51rem]/workspace:has-[>[data-live-detail]]:h-full">
-              {outletEntries.map((entry) => {
-                const background = !entry.active;
-                return (
-                  <div
-                    key={entry.identity}
-                    data-pip-outlet={background ? "background" : "active"}
-                    data-live-detail={entry.active && liveDetail ? "" : undefined}
-                    aria-hidden={background || undefined}
-                    className={cn(
-                      background
-                        ? "pointer-events-none fixed top-0 left-[-200vw] select-none"
-                        : liveDetail && "@[51rem]/workspace:h-full",
-                    )}
-                    style={background ? { width: pinned?.width ?? "100vw" } : undefined}
-                  >
-                    <TabIdentityContext value={entry.identity}>
-                      <Suspense fallback={<PageLoading />}>{entry.node}</Suspense>
-                    </TabIdentityContext>
+          <WorkspacePlaybackContext value={controls}>
+            <AppTabs onSearch={() => setCommandOpen(true)} compare={compare} />
+            {bar}
+            <div className="flex min-h-0 min-w-0 flex-1" ref={frame}>
+              <div className="flex flex-col min-w-0 min-h-0 flex-1">
+                {pair && (
+                  <div className="flex h-[41px] shrink-0 items-center border-b border-border bg-surface px-4 text-xs text-secondary">
+                    当前页 · {navigationLabelForPath(currentIdentity)}
                   </div>
-                );
-              })}
+                )}
+                <div
+                  ref={workspace}
+                  id="app-workspace"
+                  role="tabpanel"
+                  aria-labelledby={`app-tab-${currentTabIndex}`}
+                  tabIndex={0}
+                  onScroll={(event) => rememberWorkspaceScroll(event.currentTarget.scrollTop)}
+                  className="@container/workspace app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-canvas"
+                >
+                  <div
+                    className={cn(
+                      "mx-auto min-h-full w-full max-w-[1600px] p-4 @[51rem]/workspace:has-[>[data-live-detail]]:h-full",
+                      !pair && "sm:p-6",
+                    )}
+                  >
+                    {outletEntries.map((entry) => {
+                      const background = !entry.active;
+                      return (
+                        <div
+                          key={entry.identity}
+                          data-pip-outlet={background ? "background" : "active"}
+                          data-live-detail={entry.active && liveDetail ? "" : undefined}
+                          aria-hidden={background || undefined}
+                          inert={background || undefined}
+                          className={cn(
+                            background
+                              ? "pointer-events-none fixed top-0 left-[-200vw] select-none"
+                              : liveDetail && "@[51rem]/workspace:h-full",
+                          )}
+                          style={background ? { width: pinned?.width ?? "100vw" } : undefined}
+                        >
+                          <TabIdentityContext value={entry.identity}>
+                            <Suspense fallback={<PageLoading />}>{entry.node}</Suspense>
+                          </TabIdentityContext>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+              {pair && (
+                <WorkspaceComparison
+                  key={pair.path}
+                  pair={pair}
+                  width={width}
+                  copies={copies}
+                  onExit={exit}
+                />
+              )}
             </div>
-          </div>
+          </WorkspacePlaybackContext>
         </main>
       </div>
       <StatusBar health={healthQuery.data} healthState={healthState} fakeMode={fakeMode} />

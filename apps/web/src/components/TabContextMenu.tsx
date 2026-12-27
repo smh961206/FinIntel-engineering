@@ -8,11 +8,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { useTabAudio } from "../pages/live/workspacePlayback";
 import { cn } from "../lib/utils";
 import { tabsToClose, type AppTab } from "../stores/layoutStore";
 
 interface TabContextMenuProps {
   tab: AppTab;
+  comparison?: Pick<MenuAction, "label" | "onSelect"> | undefined;
   tabs: AppTab[];
   x: number;
   y: number;
@@ -37,6 +39,7 @@ export function TabContextMenu({
   tabs,
   x,
   y,
+  comparison,
   onTogglePin,
   onCloseCurrent,
   onCloseOthers,
@@ -49,6 +52,7 @@ export function TabContextMenu({
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [position, setPosition] = useState({ left: x, top: y });
 
+  const audio = useTabAudio(tab.path);
   const keepPinned = tabs.some((item) => item.pinned);
   const actions: MenuAction[] = [
     {
@@ -72,6 +76,19 @@ export function TabContextMenu({
       onSelect: onTogglePin,
       separated: true,
     },
+    ...(comparison ? [{ ...comparison, disabled: false }] : []),
+    ...(audio
+      ? [
+          {
+            label: audio.muted ? "取消标签静音" : "标签静音",
+            disabled: false,
+            onSelect: () => {
+              audio.toggle();
+              onDismiss(true);
+            },
+          },
+        ]
+      : []),
     {
       label: keepPinned ? "关闭全部未固定标签" : "关闭全部",
       disabled: !tabsToClose(tabs, "all").length,

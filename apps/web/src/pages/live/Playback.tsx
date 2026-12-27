@@ -1,6 +1,7 @@
 import { useCallback, useEffectEvent, useEffect, useRef, useState } from "react";
 import {
   CircleAlert,
+  AudioLines,
   SkipForward,
   Film,
   PictureInPicture2,
@@ -17,6 +18,7 @@ import {
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { InlineLoading } from "../../components/ui/skeleton";
+import { usePlayerWorkspace } from "./workspacePlayback";
 import { MediaVideo } from "./MediaVideo";
 import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { PlaybackRail } from "./PlaybackRail";
@@ -122,6 +124,7 @@ function mediaSessionOwner(frame: HTMLDivElement | null): HTMLVideoElement | nul
 export function Playback({
   playback,
   topics = [],
+  title,
   subtitle,
   start,
   startPlaying = false,
@@ -135,6 +138,7 @@ export function Playback({
   liveConfirmed,
   retrying,
 }: {
+  title?: string;
   topics?: ApiSchemas["TimelineEntry"][];
   subtitle?: string | undefined;
   playback: PlaybackView;
@@ -194,7 +198,9 @@ export function Playback({
   );
   const [playing, setPlaying] = useState(false);
   const [mutedChoice, setMutedChoice] = useState<boolean | null>(() => recallMutedChoice());
-  const [muted, setMuted] = useState(() => startMuted ?? mutedChoice ?? (!!live && start === null));
+  const [localMuted, setMuted] = useState(
+    () => startMuted ?? mutedChoice ?? (!!live && start === null),
+  );
   const [volume, setVolume] = useState(() => Math.max(0, Math.min(1, recall("volume", 1))));
   const [rate, setRate] = useState(() => recall("rate", 1, rates));
   const [buffering, setBuffering] = useState(false);
@@ -239,6 +245,7 @@ export function Playback({
         ms < span.end_ms,
     );
   function chooseMuted(next: boolean) {
+    workspace.choose(next);
     setMuted(next);
     if (mutedChoice !== next) {
       setMutedChoice(next);
@@ -375,6 +382,14 @@ export function Playback({
     !(sourceGap && sourceGap.start_ms <= seek.ms && seek.ms < (sourceGap.end_ms ?? Infinity)) &&
     (archiveActive ||
       (current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside));
+  const workspace = usePlayerWorkspace({
+    title: title || "直播详情 · #" + session_id.slice(0, 8),
+    localMuted,
+    available: !!playable && !gap && !error,
+    playing: wantsPlay,
+    toggle,
+  });
+  const { muted } = workspace;
   const base = "/api/v1/live-sessions/" + encodeURIComponent(session_id);
   const cursor = following ? end : position;
   // 文字高亮跟随实际播放位置。直播进度条显示的直播边缘可能领先于画面。
@@ -757,6 +772,7 @@ export function Playback({
   const controlsHidden = idle && playing && !buffering && !overControls;
   return (
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
+      {workspace.background}
       {notice}
       <div
         ref={frame}
@@ -837,6 +853,11 @@ export function Playback({
                   } else if (video.readyState >= 2 && !video.seeking) {
                     mediaReady(video);
                   }
+                }}
+                onVolumeChange={(event) => {
+                  const video = event.currentTarget;
+                  if (!active || video.hidden) return;
+                  if (video.muted !== muted) chooseMuted(video.muted);
                 }}
                 onPlay={() => {
                   if (!active || following) return;
@@ -1075,8 +1096,27 @@ export function Playback({
             </div>
           </div>
         )}
+        {workspace.toggleBackground && (
+          <button
+            type="button"
+            className={cn(
+              "absolute top-2 right-2 inline-flex min-h-8 items-center gap-1 rounded-control bg-black/70 px-2 text-xs text-white transition-opacity hover:bg-black/90 focus-visible:opacity-100 pointer-coarse:min-h-11",
+              controlsHidden && "pointer-events-none opacity-0",
+            )}
+            aria-pressed={workspace.enabled}
+            aria-label="允许后台播放"
+            title={workspace.enabled ? "关闭后台播放，切走时暂停" : "切换应用标签后继续播放"}
+            onClick={workspace.toggleBackground}
+          >
+            <AudioLines aria-hidden className="size-4" />
+            {workspace.enabled ? "后台播放已开" : "后台播放"}
+          </button>
+        )}
         {hint && (
-          <span role="status" className="absolute top-3 rounded-md bg-black/80 px-3 py-1 text-xs">
+          <span
+            role="status"
+            className="absolute top-3 left-2 max-w-[calc(100%-8rem)] rounded-md bg-black/80 px-3 py-1 text-xs"
+          >
             {hint}
           </span>
         )}

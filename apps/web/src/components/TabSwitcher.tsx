@@ -1,4 +1,5 @@
-import { Check, ChevronDown, Pin, PinOff, X } from "lucide-react";
+import { comparisonLabel } from "./useComparison";
+import { Check, Columns2, ChevronDown, Pin, PinOff, X } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { tabIdentity, type AppTab } from "../stores/layoutStore";
@@ -10,10 +11,12 @@ import { SearchInput } from "./ui/search-input";
 type Item = AppTab & { active: boolean; dirty: boolean };
 export function TabSwitcher({
   items,
+  compare,
   onTogglePin,
   onClose,
 }: {
   items: readonly Item[];
+  compare?: ((path: string) => void) | undefined;
   onTogglePin: (path: string) => void;
   onClose: (path: string) => void;
 }) {
@@ -92,6 +95,8 @@ export function TabSwitcher({
         <ul className="p-1">
           {visible.map((item) => {
             const Icon = navigationItemForPath(tabIdentity(item.path)).icon;
+            const label =
+              compare && comparisonLabel(item.path, item.active ? tabIdentity(item.path) : "");
             const PinIcon = item.pinned ? PinOff : Pin;
             return (
               <li key={tabIdentity(item.path)} className="flex items-center gap-0.5">
@@ -108,6 +113,21 @@ export function TabSwitcher({
                   {item.dirty && <span className="shrink-0 text-xs text-warning">未保存</span>}
                   {item.active && <Check aria-hidden className="size-4 shrink-0" />}
                 </button>
+                {label && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-11"
+                    title={label}
+                    aria-label={label + " " + item.title}
+                    onClick={() => {
+                      changeOpen(false);
+                      compare(item.path);
+                    }}
+                  >
+                    <Columns2 aria-hidden />
+                  </Button>
+                )}
                 {item.path !== "/" && (
                   <>
                     <Button

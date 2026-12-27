@@ -1,4 +1,10 @@
-import { useEffect, useEffectEvent, useRef, type VideoHTMLAttributes } from "react";
+import {
+  useLayoutEffect,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  type VideoHTMLAttributes,
+} from "react";
 import flvjs from "flv.js";
 import { LIVE_SYNC_SECONDS } from "./playbackTime";
 
@@ -28,6 +34,12 @@ export function MediaVideo({
 }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
   const failRequest = useEffectEvent(onFailure);
+  useLayoutEffect(() => {
+    const video = ref.current;
+    return () => {
+      if (video && !video.paused) video.pause();
+    };
+  }, []);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
