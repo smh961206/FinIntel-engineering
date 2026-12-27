@@ -161,7 +161,8 @@ def test_missing_old_task_cannot_be_replaced_with_success_or_hidden_by_shrinking
     assert result["exit_code"] == 3
     assert result["old"]["missing"] == 1
     assert result["stages"][ASR]["old"]["missing"] == 1
-    assert {"cohort_mismatch", "missing_tasks"} <= set(result["alerts"])
+    assert {"cohort_mismatch", "missing_tasks"} == set(result["alerts"])
+    assert result["old"]["missing_with_unverified_fees"] == 0
 
 
 def test_per_stage_sustained_growth_even_when_global_backlog_decreases() -> None:
@@ -451,3 +452,40 @@ def test_unknown_earlier_attempt_blocks_even_if_current_attempt_runs() -> None:
     result = wb.report(snap(old, minute=1), snap(old))
     assert result["old"]["reconciliation_required"] == 1
     assert result["exit_code"] == 3
+
+
+@pytest.mark.parametrize(
+    "pending",
+    [{"unknown": 1}, {"hold": True}, {"submitted": 1}, {"reserved": 1}],
+)
+def test_missing_task_preserves_unverified_fee_warning_after_same_size_replacement(
+    pending: wb.Json,
+) -> None:
+    # 前后均为两行。新任务在基线时刻创建，与失踪任务的分片位置也相同。
+    first = task(10, "RUNNING", **pending)
+    second = task(11, stage=SUMMARY)
+    base = snap(first, second)
+    replacement = replace(
+        first,
+        id=task(20).id,
+        state="SUCCESS",
+        created_us=T,
+        updated_us=T + M,
+        reserved=0,
+        submitted=0,
+        unknown=0,
+        hold=False,
+    )
+    result = wb.report(
+        snap(replacement, replace(second, state="SUCCESS", updated_us=T + M), minute=2), base
+    )
+    assert result["exit_code"] == 3
+    assert result["old"]["missing"] == 1
+    assert result["new"]["success"] == 1
+    assert "unverified_baseline_reservations" in result["alerts"]
+    assert result["old"]["missing_with_unverified_fees"] == 1
+    assert result["stages"][ASR]["old"]["missing_with_unverified_fees"] == 1
+    assert result["stages"][SUMMARY]["old"]["missing_with_unverified_fees"] == 0
+    assert result["new"]["missing_with_unverified_fees"] == 0
+    # 不能把失踪前的费用数量当成新的观测值。
+    assert sum(result["old"]["reservations"].values()) == 0

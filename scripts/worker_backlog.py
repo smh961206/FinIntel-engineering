@@ -18,6 +18,7 @@ import os
 import stat
 import subprocess
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -320,7 +321,7 @@ def position(t: Task, now: int) -> Json:
     }
 
 
-def counts(tasks: list[Task], now: int, missing: int = 0) -> Json:
+def counts(tasks: list[Task], now: int, missing: Sequence[Task] = ()) -> Json:
     states = Counter(t.state for t in tasks)
     pending = [t for t in tasks if t.open]
     oldest = min(pending, key=lambda t: (t.created_us, t.id), default=None)
@@ -331,13 +332,17 @@ def counts(tasks: list[Task], now: int, missing: int = 0) -> Json:
         default=None,
     )
     return {
-        "total": len(tasks) + missing,
+        "total": len(tasks) + len(missing),
         "success": states["SUCCESS"],
         "unfinished": sum(t.open for t in tasks),
         "failed": states["FAILED"],
         "cancelled": states["CANCELLED"],
         "partial": states["PARTIAL_SUCCESS"],
-        "missing": missing,
+        "missing": len(missing),
+        # 失踪任务的在途预留也无法确认结算，单列任务数，避免混入当前费用观测。
+        "missing_with_unverified_fees": sum(
+            bool(t.hold or t.unknown or t.submitted or t.reserved) for t in missing
+        ),
         "blocked": sum(t.blocked for t in tasks),
         "reconciliation_required": sum(t.reconcile for t in tasks),
         "reservations": {
@@ -379,14 +384,13 @@ def report(snap: Snapshot, base: Snapshot | None = None) -> Json:
             alerts.add("identity_mismatch")
         if not prior.open and t.state != prior.state:
             alerts.add("terminal_changed")
-    if previous.orphan_fees and not snap.orphan_fees:
-        # 基线没有可归属任务，无法用 Task ID 证明费用为何消失。
+    old_stats = counts(old, snap.at_us, missing)
+    new_stats = counts(new, snap.at_us)
+    if (previous.orphan_fees and not snap.orphan_fees) or old_stats["missing_with_unverified_fees"]:
         alerts.add("unverified_baseline_reservations")
     if snap.orphan_fees:
         alerts.add("unattributed_reservations")
 
-    old_stats = counts(old, snap.at_us, len(missing))
-    new_stats = counts(new, snap.at_us)
     for stats in (old_stats, new_stats):
         for name in (
             "failed",
@@ -405,7 +409,7 @@ def report(snap: Snapshot, base: Snapshot | None = None) -> Json:
         # 即便存在异常换阶段，也按原阶段对账，防止错把同一 ID 算成另一阶段的完成。
         prior_batch = [t for t in old if before[t.id].stage == stage]
         arrivals = [t for t in new if t.stage == stage]
-        stage_old = counts(prior_batch, snap.at_us, len(initial) - len(prior_batch))
+        stage_old = counts(prior_batch, snap.at_us, [t for t in missing if t.stage == stage])
         stage_new = counts(arrivals, snap.at_us)
         if stage_new["unfinished"] and not stage_new["success"]:
             catching_up = True
