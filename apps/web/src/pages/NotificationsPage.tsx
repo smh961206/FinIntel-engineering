@@ -685,7 +685,10 @@ function NoticeRecords({
       markNotificationsRead(
         command,
         csrfToken,
-        () => latest.current(command.request),
+        // 全部已读首次只冻结。只有用户核对范围和数量后才能提交原批次。
+        () =>
+          (command.request.mode !== "all" || command.step === "resume") &&
+          latest.current(command.request),
         isCurrentSession,
       ),
     "always",
@@ -696,6 +699,16 @@ function NoticeRecords({
   // 幂等键冲突时，查询到的可能是另一组同数量的选择，不能拿它继续提交。
   const conflict = isProblemError(problem) && problem.conflict;
   const prepared = data?.status === "prepared";
+  const allBatch =
+    isPending && variables.request.mode === "all" && variables.step === "start"
+      ? "preparing"
+      : prepared && data.mode === "all"
+        ? data
+        : undefined;
+  const confirmAll: ReadCommand | undefined =
+    !busy && prepared && data.mode === "all" && variables && matches(variables.request)
+      ? { ...variables, step: "resume", frozen: data }
+      : undefined;
   const locked = busy || isPending || prepared || isError;
   const start = (request: NoticeBatchRequest) => {
     if (!locked && matches(request)) submit({ key: newIdempotencyKey(), request, step: "start" });
@@ -718,14 +731,22 @@ function NoticeRecords({
             items: selection.selected.map(({ id, revision }) => ({ id, revision })),
           })
         }
-        readAll={() => start({ mode: "all", filter })}
+        all={{
+          batch: allBatch,
+          start: () => start({ mode: "all", filter }),
+          cancel: mutation.reset,
+          canConfirm: !!confirmAll,
+          confirm: () => {
+            if (confirmAll) submit(confirmAll);
+          },
+        }}
       />
-      {isPending && (
+      {isPending && !allBatch && (
         <p role="status" className="px-4 py-2 text-sm text-secondary">
           {variables.step === "check" ? "正在核实已读结果…" : "正在处理已读通知…"}
         </p>
       )}
-      {(prepared || isError) && variables && (
+      {((prepared && !allBatch) || isError) && variables && (
         <div
           role="alert"
           className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm text-warning"

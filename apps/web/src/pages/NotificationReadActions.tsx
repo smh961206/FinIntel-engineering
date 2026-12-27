@@ -1,6 +1,7 @@
 import { MailCheck } from "lucide-react";
-import { useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
+import type { NoticeBatch } from "../api/notifications";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -24,7 +25,7 @@ export function NotificationReadActions({
   selectPage,
   clear,
   readSelected,
-  readAll,
+  all,
 }: {
   group: RefObject<HTMLDivElement | null>;
   scopeLabel: string;
@@ -35,10 +36,31 @@ export function NotificationReadActions({
   selectPage: () => void;
   clear: () => void;
   readSelected: () => void;
-  readAll: () => void;
+  all: {
+    batch: NoticeBatch | "preparing" | undefined;
+    start: () => void;
+    confirm: () => void;
+    cancel: () => void;
+    canConfirm: boolean;
+  };
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const canClear = selected > 0;
+  const frozen = all.batch === "preparing" ? undefined : all.batch;
+  const expires = frozen ? Date.parse(frozen.expires_at) : NaN;
+  const [checkedAt, setCheckedAt] = useState(() => Date.now());
+  useEffect(() => {
+    if (!Number.isFinite(expires)) return;
+    const now = Date.now();
+    setCheckedAt(now);
+    if (expires <= now) return;
+    const timer = window.setTimeout(
+      () => setCheckedAt(Date.now()),
+      Math.min(expires - now, 2147483647),
+    );
+    return () => window.clearTimeout(timer);
+  }, [expires]);
+  const expired = !Number.isFinite(expires) || expires <= checkedAt;
   return (
     <div
       ref={group}
@@ -69,7 +91,10 @@ export function NotificationReadActions({
       >
         批量已读
       </Button>
-      <Dialog>
+      <Dialog
+        open={all.batch !== undefined}
+        onOpenChange={(open) => (open ? all.start() : all.cancel())}
+      >
         <DialogTrigger asChild>
           <Button
             ref={trigger}
@@ -94,26 +119,39 @@ export function NotificationReadActions({
             <DialogTitle icon={MailCheck}>确认全部已读</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>
-              将「{scopeLabel}」范围内所有页面的未读通知标为已读，包括尚未加载的页面。
+            <DialogDescription role="status">
+              {!frozen
+                ? `正在固定「${scopeLabel}」范围内所有页面的未读通知…`
+                : `已固定「${scopeLabel}」范围内所有页面的 ${frozen.total} 条未读通知，包括尚未加载的页面。`}
             </DialogDescription>
-            <p className="text-sm text-secondary">
-              只处理本次提交时的未读通知。之后新到的通知和新发生的提醒仍为未读。标为已读不会解除异常。
-            </p>
+            {frozen && (
+              <p className="text-sm text-secondary">
+                {expired
+                  ? "本批次已失效，请取消后重新获取范围。"
+                  : !all.canConfirm
+                    ? "通知范围或权限已变化，请取消后重新核对。"
+                    : frozen.total === 0
+                      ? "此范围暂无未读通知，未作更改。"
+                      : "只处理以上通知。范围固定后新到的通知和新发生的提醒仍为未读。标为已读不会解除异常。"}
+              </p>
+            )}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
               <Button>取消</Button>
             </DialogClose>
-            <DialogClose asChild>
-              <Button
-                variant="primary"
-                disabled={disabled || canClear || disableAll}
-                onClick={readAll}
-              >
-                确认全部已读
-              </Button>
-            </DialogClose>
+            <Button
+              variant="primary"
+              disabled={!frozen?.total || expired || !all.canConfirm}
+              onClick={() => {
+                // 休眠后计时器可能尚未触发，再查一次时间。
+                const now = Date.now();
+                if (now >= expires) setCheckedAt(now);
+                else all.confirm();
+              }}
+            >
+              确认全部已读
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

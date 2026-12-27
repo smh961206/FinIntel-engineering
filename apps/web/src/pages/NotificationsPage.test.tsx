@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { expect, it, vi } from "vitest";
 
 import { App } from "../App";
@@ -917,9 +917,24 @@ it("全部已读明确当前筛选和跨页范围，键盘取消恢复焦点，�
     selectPage: vi.fn(),
     clear: vi.fn(),
     readSelected: vi.fn(),
-    readAll,
   };
-  const { rerender } = render(<NotificationReadActions {...props} disabled={false} />);
+  function Toolbar({ disabled }: { disabled: boolean }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <NotificationReadActions
+        {...props}
+        disabled={disabled || open}
+        all={{
+          batch: open ? { ...batch, mode: "all", filter: "resolved" } : undefined,
+          start: () => setOpen(true),
+          cancel: () => setOpen(false),
+          confirm: readAll,
+          canConfirm: !disabled,
+        }}
+      />
+    );
+  }
+  const { rerender } = render(<Toolbar disabled={false} />);
   expect(screen.getByRole("button", { name: "批量已读" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "全选本页未读" })).toBeDisabled();
   const trigger = screen.getByRole("button", { name: "全部已读" });
@@ -932,7 +947,7 @@ it("全部已读明确当前筛选和跨页范围，键盘取消恢复焦点，�
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
   await user.keyboard("{Enter}");
-  rerender(<NotificationReadActions {...props} disabled />);
+  rerender(<Toolbar disabled />);
   const confirm = within(await screen.findByRole("dialog", { name })).getByRole("button", { name });
   expect(confirm).toBeDisabled();
   await user.click(confirm);
@@ -1070,6 +1085,9 @@ it("全部已读只冻结未读筛选所有页，丢失提交响应核实后保�
   const dialog = await screen.findByRole("dialog", { name: "确认全部已读" });
   expect(dialog).toHaveAccessibleDescription(/「未读」.*所有页面/);
   const submit = within(dialog).getByRole("button", { name: "确认全部已读" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  expect(dialog).toHaveAccessibleDescription(/已固定.*11 条未读通知/);
+  expect(requests).toHaveLength(1);
   submit.focus();
   await user.keyboard("{Enter}");
   await screen.findByText(/本次标为已读 10 条，原已读 0 条，未处理 1 条/);
@@ -1267,7 +1285,9 @@ it("提交和核实都丢失后，人工查询仍校验原批次编号和总数�
   );
   open("/notifications?filter=active");
   await user.click(await screen.findByRole("button", { name: "全部已读" }));
-  await user.click(screen.getByRole("button", { name: "确认全部已读" }));
+  const confirm = screen.getByRole("button", { name: "确认全部已读" });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  await user.click(confirm);
   for (const expected of [1, 2, 3]) {
     const check = await screen.findByRole("button", { name: "核实结果" });
     expect(checks).toBe(expected);
@@ -1313,7 +1333,8 @@ it("幂等键冲突不查询或继续另一批次，关闭后需重新确认全�
     http.get(api, () => page([item])),
     http.post(preparePath, () => {
       prepares();
-      return HttpResponse.json({}, { status: 409 });
+      if (prepares.mock.calls.length === 1) return HttpResponse.json({}, { status: 409 });
+      return HttpResponse.json({ ...batch, mode: "all" });
     }),
     http.get(receiptPath, () => {
       calls();
@@ -1325,12 +1346,11 @@ it("幂等键冲突不查询或继续另一批次，关闭后需重新确认全�
     }),
   );
   open("/notifications?filter=active");
-  await user.click(await screen.findByRole("button", { name: "全部已读" }));
-  const confirm = screen.getByRole("button", { name: "确认全部已读" });
+  const prepare = await screen.findByRole("button", { name: "全部已读" });
   // 模拟禁用状态渲染前连续收到两次激活。
   act(() => {
-    confirm.click();
-    confirm.click();
+    prepare.click();
+    prepare.click();
   });
   await screen.findByText(/批次已过期或范围不符/);
   expect(prepares).toHaveBeenCalledTimes(1);
@@ -1346,3 +1366,211 @@ it("幂等键冲突不查询或继续另一批次，关闭后需重新确认全�
   );
   expect(calls).not.toHaveBeenCalled();
 });
+
+it("打开全部已读时固定范围，确认前另一标签新增和换版的提醒保持未读", async () => {
+  const user = userEvent.setup();
+  let rows = [item, otherNotice];
+  const writes: Request[] = [];
+  let frozen: Notice[] = [];
+  server.use(
+    http.get(api, () => page(rows)),
+    http.get(api + "/health", () =>
+      HttpResponse.json(health({ unread: rows.filter((row) => !row.read_at).length })),
+    ),
+    http.post(preparePath, ({ request }) => {
+      writes.push(request);
+      frozen = rows;
+      return HttpResponse.json({ ...batch, mode: "all", total: frozen.length });
+    }),
+    http.post(applyPath, ({ request }) => {
+      writes.push(request);
+      const skipped_ids = frozen
+        .filter((old) => !rows.some((row) => row.id === old.id && row.revision === old.revision))
+        .map((old) => old.id);
+      rows = rows.map((row) =>
+        frozen.includes(row)
+          ? { ...row, revision: row.revision + 1, read_at: item.last_seen_at }
+          : row,
+      );
+      return HttpResponse.json({
+        ...batch,
+        mode: "all",
+        status: "applied",
+        total: frozen.length,
+        updated: frozen.length - skipped_ids.length,
+        skipped_ids,
+      });
+    }),
+  );
+  open("/notifications?filter=active");
+  await user.click(await screen.findByRole("button", { name: "全部已读" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "确认全部已读" }));
+  const confirm = dialog.getByRole("button", { name: "确认全部已读" });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  expect(writes).toHaveLength(1);
+  expect(dialog.getByText(/已固定.*2 条未读通知/)).toBeVisible();
+  rows = [
+    { ...item, revision: 2, title: "同一通知的新提醒" },
+    otherNotice,
+    { ...item, id: batch.batch_id, title: "新到提醒" },
+  ];
+  notificationUpdated();
+  await screen.findByText("新到提醒");
+  expect(dialog.getByText(/已固定.*2 条未读通知/)).toBeVisible();
+  act(() => {
+    confirm.click();
+    confirm.click();
+  });
+  await screen.findByText(/本次标为已读/);
+  expect(rows.filter((row) => !row.read_at).map((row) => row.id)).toEqual([
+    item.id,
+    batch.batch_id,
+  ]);
+  expect(writes).toHaveLength(2);
+  expect(writes[0]?.headers.get("Idempotency-Key")).toBe(writes[1]?.headers.get("Idempotency-Key"));
+  expect(
+    screen.getByRole("link", { name: "通知中心，2 条未读，1 条未解除，1 条紧急" }),
+  ).toBeVisible();
+});
+
+it("全部已读准备中取消，迟到回执不再弹窗或提交，再次发起只提交新批次", async () => {
+  const user = userEvent.setup();
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const keys: (string | null)[] = [];
+  const applied: (string | null)[] = [];
+  server.use(
+    http.get(api, () => page([item])),
+    http.post(preparePath, async ({ request }) => {
+      keys.push(request.headers.get("Idempotency-Key"));
+      const first = keys.length === 1;
+      if (first) await pending;
+      return HttpResponse.json({
+        ...batch,
+        mode: "all",
+        total: 1,
+        batch_id: first ? otherNotice.id : batch.batch_id,
+      });
+    }),
+    http.post(batchPath + "/:id/apply", ({ params, request }) => {
+      applied.push(request.headers.get("Idempotency-Key"));
+      return HttpResponse.json({
+        ...batch,
+        batch_id: params.id,
+        mode: "all",
+        status: "applied",
+        total: 1,
+        updated: 1,
+      });
+    }),
+  );
+  open("/notifications?filter=active");
+  const trigger = await screen.findByRole("button", { name: "全部已读" });
+  await user.click(trigger);
+  try {
+    await screen.findByText(/正在固定「未解除」/);
+    expect(screen.getByRole("button", { name: "确认全部已读" })).toBeDisabled();
+    await waitFor(() => expect(keys).toHaveLength(1));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(trigger).toBeEnabled());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(applied).toEqual([]);
+  await user.click(trigger);
+  await screen.findByText(/已固定.*1 条未读通知/);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBeTruthy();
+  expect(keys[0]).not.toBe(keys[1]);
+  expect(applied).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "确认全部已读" }));
+  await screen.findByText(/本次标为已读 1 条/);
+  expect(applied).toEqual([keys[1]]);
+});
+
+it.each([
+  ["零条", { total: 0 }, "此范围暂无未读通知，未作更改。"],
+  ["过期", { expires_at: "2001-01-01T00:00:00Z" }, "本批次已失效，请取消后重新获取范围。"],
+] as const)("全部已读冻结%s时不提交也不误报成功", async (_, changes, hint) => {
+  const user = userEvent.setup();
+  const apply = vi.fn();
+  server.use(
+    http.get(api, () => page([item])),
+    http.post(preparePath, () => HttpResponse.json({ ...batch, mode: "all", ...changes })),
+    http.post(applyPath, () => {
+      apply();
+      return HttpResponse.error();
+    }),
+  );
+  open("/notifications?filter=active");
+  const trigger = await screen.findByRole("button", { name: "全部已读" });
+  await user.click(trigger);
+  await screen.findByText(hint);
+  const confirm = screen.getByRole("button", { name: "确认全部已读" });
+  expect(confirm).toBeDisabled();
+  await user.click(confirm);
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(screen.queryByText(/本次标为已读/)).toBeNull();
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it.each(["切换筛选", "列表失权"])(
+  "全部已读找回准备回执只允许人工确认，%s后旧批次作废",
+  async (transition) => {
+    const user = userEvent.setup();
+    let denied = false;
+    const requests: Request[] = [];
+    const apply = vi.fn();
+    server.use(
+      http.get(api, ({ request }) => {
+        if (denied) return HttpResponse.json({}, { status: 403 });
+        return page(
+          new URL(request.url).searchParams.get("filter") === "active"
+            ? [item, otherNotice]
+            : [otherNotice],
+        );
+      }),
+      http.post(preparePath, ({ request }) => {
+        requests.push(request);
+        return HttpResponse.error();
+      }),
+      http.get(receiptPath, ({ request }) => {
+        requests.push(request);
+        return HttpResponse.json({ ...batch, mode: "all" });
+      }),
+      http.post(applyPath, () => {
+        apply();
+        return HttpResponse.error();
+      }),
+    );
+    open("/notifications?filter=active");
+    await user.click(await screen.findByRole("button", { name: "全部已读" }));
+    await screen.findByText(/已固定「未解除」.*2 条未读通知/);
+    expect(requests.map((req) => req.method)).toEqual(["POST", "GET"]);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBe(
+      requests[1]?.headers.get("Idempotency-Key"),
+    );
+    expect(screen.getByRole("button", { name: "确认全部已读" })).toBeEnabled();
+    expect(apply).not.toHaveBeenCalled();
+    if (transition === "列表失权") {
+      denied = true;
+      notificationUpdated();
+      await screen.findByText("无权查看通知，请确认当前登录状态。");
+    } else {
+      act(() => {
+        window.history.replaceState({}, "", "/notifications?filter=unread");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await screen.findByText("筛选结果 1 条");
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "继续本次已读" })).toBeNull();
+    expect(screen.queryByText(/本次标为已读/)).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+  },
+);
