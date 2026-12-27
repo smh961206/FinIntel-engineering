@@ -502,6 +502,117 @@ it("账单普通查询与两种来源独立，恢复保留缓存页且不串用�
   expect(calls).not.toContain("新预留");
 });
 
+it("同一编号在任务、预留和普通搜索中分开核验，移除来源后可正常搜索", async () => {
+  const user = userEvent.setup();
+  const queries: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      queries.push(new URL(request.url).searchParams.get("q"));
+      return HttpResponse.json({ items: [usageRow], total_count: 1, next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/billing?task=" + taskId);
+  render(<App />);
+  const region = within(await screen.findByRole("region", { name: "调用记录" }));
+  expect(await region.findByRole("link", { name: /定位调用/ })).toBeVisible();
+  window.history.pushState({}, "", "/settings/billing?reservation=" + taskId);
+  fireEvent.popState(window);
+  expect(await region.findByRole("alert")).toHaveTextContent("调用记录与来源编号不匹配");
+  expect(queries).toEqual([taskId, taskId]);
+  expect(region.queryByText("共 1 笔")).toBeNull();
+  expect(region.queryByRole("table")).toBeNull();
+  expect(region.queryByRole("link")).toBeNull();
+  await user.click(region.getByRole("button", { name: "移除预留范围" }));
+  await region.findByRole("table");
+  fireEvent.change(region.getByLabelText("搜索调用记录"), { target: { value: taskId } });
+  await waitFor(() => expect(queries).toEqual([taskId, taskId, null, taskId]));
+  expect(await region.findByRole("link", { name: /定位调用/ })).toBeVisible();
+});
+
+it("任务范围拒绝错填的预留编号和无归属记录，重试后只显示核验一致的结果", async () => {
+  const user = userEvent.setup();
+  const id = usageRow.reservation_id;
+  const scope = "?task=" + id;
+  let items = [usageRow];
+  server.use(
+    http.get("*/api/v1/external-services/usage", () =>
+      HttpResponse.json({ items, total_count: items.length, next_cursor: null }),
+    ),
+  );
+  window.history.replaceState({}, "", "/settings/billing" + scope);
+  render(<App />);
+  const region = within(await screen.findByRole("region", { name: "调用记录" }));
+  expect(await region.findByRole("alert")).toHaveTextContent("调用记录与来源编号不匹配");
+  expect(region.queryByRole("table")).toBeNull();
+  const match = { ...usageRow, task_id: id, reservation_id: session };
+  items = [match, { ...usageRow, task_id: null }];
+  await user.click(region.getByRole("button", { name: "重试调用记录" }));
+  await waitFor(() => expect(region.getByRole("button", { name: "重试调用记录" })).toBeEnabled());
+  expect(region.queryByRole("table")).toBeNull();
+  expect(region.queryByText("共 2 笔")).toBeNull();
+  expect(region.queryByRole("link")).toBeNull();
+  items = [match];
+  await user.click(region.getByRole("button", { name: "重试调用记录" }));
+  expect(await region.findByRole("link", { name: /定位调用/ })).toHaveAttribute(
+    "href",
+    "/tasks/" + id,
+  );
+  expect(region.queryByRole("alert")).toBeNull();
+  expect(location.search).toBe(scope);
+});
+
+it("合法编号不区分十六进制大小写，按预留定位时允许尚未关联任务的记录", async () => {
+  const id = "ABCDEF12-ABCD-4ABC-8ABC-ABCDEF123456";
+  const queries: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      queries.push(new URL(request.url).searchParams.get("q"));
+      return HttpResponse.json({
+        items: [{ ...usageRow, reservation_id: id, task_id: null, task_kind: null }],
+        total_count: 1,
+        next_cursor: null,
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/billing?reservation=" + id.replace("ABC", "abc"));
+  render(<App />);
+  const region = within(await screen.findByRole("region", { name: "调用记录" }));
+  expect(await region.findByText("未关联任务")).toBeVisible();
+  expect(queries).toEqual([id.toLowerCase()]);
+  expect(region.queryByRole("link")).toBeNull();
+  expect(region.queryByRole("alert")).toBeNull();
+});
+
+it("续页发现其他任务后撤下所有已加载页、总数和分页，刷新失败不恢复旧行", async () => {
+  const user = userEvent.setup();
+  let retry = false;
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      if (retry) return HttpResponse.json({}, { status: 400 });
+      const next = new URL(request.url).searchParams.has("cursor");
+      return HttpResponse.json({
+        items: next ? [{ ...usageRow, task_id: session, reservation_id: version }] : [usageRow],
+        total_count: 11,
+        next_cursor: next ? null : "second",
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/billing?task=" + taskId);
+  render(<App />);
+  const region = within(await screen.findByRole("region", { name: "调用记录" }));
+  await region.findByText("共 11 笔");
+  await user.click(region.getByRole("button", { name: "下一页" }));
+  expect(await region.findByRole("alert")).toHaveTextContent("调用记录与来源编号不匹配");
+  retry = true;
+  await user.click(region.getByRole("button", { name: "重试调用记录" }));
+  await waitFor(() => expect(region.getByRole("button", { name: "重试调用记录" })).toBeEnabled());
+  expect(region.queryByText("共 11 笔")).toBeNull();
+  expect(region.queryByRole("table")).toBeNull();
+  expect(region.queryByRole("link")).toBeNull();
+  expect(region.queryByRole("navigation")).toBeNull();
+  expect(region.getByRole("button", { name: "移除任务范围" })).toBeVisible();
+});
+
 const taskCall: ApiSchemas["TaskCall"] = {
   id: usageRow.reservation_id,
   run_id: version,
@@ -676,4 +787,29 @@ it("续读调用失去权限后移除旧页，不错误标记为已定位", asyn
   expect(screen.queryByText(/账单对应调用/)).toBeNull();
   expect(screen.queryByRole("link", { name: "查看该笔预留" })).toBeNull();
   expect(screen.queryByText(/共 11 条调用记录/)).toBeNull();
+});
+it.each([false, true])("定位请求失败后显式重试重新核对预留（续页 %s）", async (nextPage) => {
+  let fail = true;
+  const user = userEvent.setup();
+  installCallTest((cursor) => {
+    if (nextPage && !cursor)
+      return HttpResponse.json({
+        items: [{ ...taskCall, id: template }],
+        total_count: 11,
+        next_cursor: "next",
+      });
+    if (fail) return HttpResponse.json({ title: "请稍后重试" }, { status: 403 });
+    return HttpResponse.json({
+      items: [taskCall],
+      total_count: nextPage ? 11 : 1,
+      next_cursor: null,
+    });
+  });
+  await user.click(await screen.findByRole("link", { name: /定位调用/ }));
+  expect(await screen.findByText(/未能核对该笔调用/)).toBeVisible();
+  expect(screen.queryByText(/账单对应调用/)).toBeNull();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "重试外部服务调用明细" }));
+  expect(await screen.findByText(/账单对应调用 · 第 3 次尝试/)).toHaveFocus();
+  expect(screen.queryByText(/未能核对该笔调用/)).toBeNull();
 });

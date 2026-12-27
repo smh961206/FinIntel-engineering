@@ -86,6 +86,8 @@ export function useCallLookup(
   };
   return {
     status,
+    resumeAfterError:
+      outcome === "failed" && reservation ? () => setOutcome("searching") : undefined,
     message: reservation ? message[outcome] : "",
     highlight: outcome === "matched" ? reservation : null,
     target,

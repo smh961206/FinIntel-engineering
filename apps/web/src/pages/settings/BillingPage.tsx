@@ -111,7 +111,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
   const [url, setUrl] = useSearchParams();
   const origin: unknown = useLocation().state;
   const reservation = url.get("reservation");
-  const source = reservation ?? url.get("task");
+  const source = (reservation ?? url.get("task"))?.toLowerCase() ?? null;
   const scopeKey =
     source === null ? "" : (reservation !== null ? "reservation:" : "task:") + source;
   const validSource =
@@ -155,7 +155,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
   const clearable = hasUsageFilters(filters);
   const size = 10;
   const usage = useInfiniteQuery({
-    queryKey: [...root, "usage", params],
+    queryKey: [...root, "usage", scopeKey, params],
     enabled: validSource && !searching,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
@@ -169,7 +169,13 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     usage,
     size,
   );
-  const records = useVisibleRecords(usage);
+  const visible = useVisibleRecords(usage);
+  // q 对完整编号同时匹配任务和预留。任一页出现其他归属时，整组结果和总数都不可信。
+  const field = reservation !== null ? "reservation_id" : "task_id";
+  const mismatch =
+    source !== null &&
+    visible?.pages.some((page) => page.items.some((item) => item[field]?.toLowerCase() !== source));
+  const records = mismatch ? undefined : visible;
   const rows = records?.pages[pagination.page]?.items ?? [];
   if (!validSource)
     return (
@@ -213,7 +219,13 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
               onClick={() => removeSource()}
             >
               <span className="shrink-0">
-                {reservation ? "已按预留编号定位" : "已按任务编号筛选"}
+                {mismatch
+                  ? reservation
+                    ? "预留编号"
+                    : "任务编号"
+                  : reservation
+                    ? "已按预留编号定位"
+                    : "已按任务编号筛选"}
               </span>
               <span className="truncate">{source}</span>
               <X aria-hidden className="shrink-0" />
@@ -308,10 +320,11 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         按北京时间的调用时间倒序显示。Token
         为输入与输出之和，音频按时长统计。预留上限和按供应商用量计价的金额均不代表实际扣款。
       </p>
-      {usage.isError && (!records || !usage.isFetchNextPageError) && (
+      {(mismatch || (usage.isError && (!records || !usage.isFetchNextPageError))) && (
         <div className="px-4 py-3">
           <ReadFailure
             name="调用记录"
+            message={mismatch ? "调用记录与来源编号不匹配，请重试或移除范围。" : undefined}
             stale={!!records}
             retrying={usage.isFetching}
             retry={() => void usage.refetch()}

@@ -826,7 +826,7 @@ function TaskTraceQuery(props: TraceProps) {
     getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
   const pagination = useCursorPagination("task.trace." + section, id, query, tracePageSize);
-  const { status, message, highlight, target } = useCallLookup(
+  const { status, message, highlight, target, resumeAfterError } = useCallLookup(
     requestedCall,
     query,
     pagination.page,
@@ -852,7 +852,10 @@ function TaskTraceQuery(props: TraceProps) {
             name={title}
             stale={!!current}
             retrying={query.isFetching}
-            retry={() => void query.refetch()}
+            retry={() => {
+              void query.refetch();
+              resumeAfterError?.();
+            }}
           />
         </div>
       )}
@@ -909,7 +912,17 @@ function TaskTraceQuery(props: TraceProps) {
           )}
         </div>
       )}
-      {current && section !== "timeline" && <Pagination flush {...pagination.controls} />}
+      {current && section !== "timeline" && (
+        <Pagination
+          flush
+          {...pagination.controls}
+          next={() => {
+            const pending = pagination.controls.next();
+            if (pagination.controls.failed) resumeAfterError?.();
+            return pending;
+          }}
+        />
+      )}
     </>
   );
 }
