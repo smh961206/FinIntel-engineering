@@ -276,6 +276,9 @@ class WholeSessionRunner:
         lane: str = "summary",
     ) -> _Step:
         if saved := self.steps.get(key):
+            # 同摘要只证明输入一致。恢复页仍要通过原冻结协议和引用检查；
+            # 不可用时停止，不把失败检查点当成空位重新付费。
+            validate(saved.output)
             return saved
         await self._authority()
         request = await plan.request(self.stack, self.context, self.handler.pilot)
@@ -463,18 +466,6 @@ class WholeSessionRunner:
             node = step.pending.node
             phase = str(draft.semantic_inputs["edition"])
             key = f"summary.edition.{phase}"
-            if saved := self.steps.get(key):
-                if phase != edition.DETAIL:
-                    tasks[draft.idempotency_key()] = SimpleNamespace(
-                        state=TaskState.SUCCESS.value,
-                        result_manifest={"output": saved.output, "run_id": saved.run_id},
-                    )
-                    continue
-                final = _Step(
-                    edition.combined(cast(dict[str, Any], step.overview), saved.output),
-                    saved.run_id,
-                )
-                break
 
             def validate(output: dict[str, Any], node: SummaryNode = node) -> None:
                 assert self.frozen is not None

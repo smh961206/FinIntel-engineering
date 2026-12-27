@@ -10,12 +10,18 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Dialect
 
+from finintel.ai.errors import SemanticValidationError
+from finintel.ai.prompts import PromptCompiler
 from finintel.db.models import Document, DocumentVersion, Task
 from finintel.runtime.events import DomainEventWriter
 from finintel.timeline import final_store, manual
+from finintel.timeline.hierarchy import next_transcript_node
 from finintel.timeline.summary_tasks import WORKFLOW
 from finintel.timeline.summary_view import LOCAL_ASSEMBLY_NOTE, published_summary
-from finintel.timeline.transcript_final import ReplayReport
+from finintel.timeline.transcript_final import FrozenInput, ReplayReport
+from finintel.timeline.whole_session import WholeSessionRunner, _Step
+from test_ai_prompts import resources, snapshot
+from test_ai_strict_validation import validator
 from test_coverage import gap, line, measure
 
 
@@ -270,3 +276,61 @@ def test_unusable_report_is_not_written(monkeypatch: pytest.MonkeyPatch, bad: st
     with pytest.raises(ValueError, match=r"覆盖|基线|正文|引用|来源"):
         asyncio.run(final_store.publish_report(db, report, None, publisher.id, None))
     db.add.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["page", "overview", "detail"])
+def test_legacy_resume_revalidates_saved_output_without_sending(phase: str) -> None:
+    _, _, report, _ = _publication("SUCCESS", "detail")
+    coverage = report.coverage
+    handler = MagicMock()
+    handler.stack.runtime.compiler = PromptCompiler(resources())
+    handler.stack.validator = validator()
+    handler.stack.runtime.run = AsyncMock()
+    ctx = MagicMock()
+    ctx.runtime.begin_workflow_step = AsyncMock()
+    runner = WholeSessionRunner(handler, ctx, {"session_id": str(coverage.session_id)})
+    runner.content = coverage.content_id
+    runner.frozen = FrozenInput(coverage, snapshot("PT-004"), snapshot("PT-010"), report.input_hash)
+    root = next_transcript_node(coverage, ())
+    refs = [str(coverage.lines[0].anchor_id)]
+
+    def output(headings: list[str]) -> dict[str, Any]:
+        return {
+            "title": "风险与交易条件",
+            "brief": "主要讨论交易条件",
+            "brief_anchor_refs": refs,
+            "brief_evidence_refs": [],
+            "limitations": [],
+            "sections": [
+                {
+                    "heading": heading,
+                    "kind": "creator_statement",
+                    "text": f"原文谈到{heading}",
+                    "anchor_refs": refs,
+                    "evidence_refs": [],
+                }
+                for heading in headings
+            ],
+        }
+
+    overview = output(["结论｜风险", "专题｜条件"])
+    detail = output(["详述｜风险｜约束"])
+    page = output(["分章"])
+    invalid = {"page": page, "overview": overview, "detail": detail}[phase]
+    invalid["sections"][0]["anchor_refs"] = [str(uuid4())]
+    runner.steps = {
+        "summary.page.0": _Step(page, str(uuid4())),
+        "summary.edition.综述": _Step(overview, str(uuid4())),
+        "summary.edition.详述": _Step(detail, str(uuid4())),
+    }
+    resume = runner._summary_page(0, root) if phase == "page" else runner._editions(root, ())
+    with pytest.raises(SemanticValidationError, match="unknown_ref"):
+        asyncio.run(resume)
+    invalid["sections"][0]["anchor_refs"] = refs
+    valid = runner._summary_page(0, root) if phase == "page" else runner._editions(root, ())
+    restored = asyncio.run(valid)
+    assert restored.output["sections"] == (
+        page["sections"] if phase == "page" else overview["sections"] + detail["sections"]
+    )
+    ctx.runtime.begin_workflow_step.assert_not_awaited()
+    handler.stack.runtime.run.assert_not_awaited()
