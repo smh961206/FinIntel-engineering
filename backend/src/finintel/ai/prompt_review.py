@@ -13,7 +13,13 @@ from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
-from finintel.ai.errors import AgentLimitExceeded, AIError
+from finintel.ai.errors import (
+    AgentLimitExceeded,
+    AIError,
+    PromptTemplateUnsafe,
+    PromptVariableError,
+    ProviderNotFound,
+)
 from finintel.ai.models import (
     AgentLimits,
     AgentOutcomeKind,
@@ -367,6 +373,9 @@ NO_TOOLS = ApprovalSet(
 )
 
 
+type _ModelIdentity = tuple[str, str, str, str | None, int | None, int | None]
+
+
 class PromptReviewHandler:
     def __init__(
         self, runtime: AgentRuntime, seed_path: Path, analysis_pilot: AnalysisPilot | None = None
@@ -375,10 +384,40 @@ class PromptReviewHandler:
         self.runtime = runtime
         self.seed_path = seed_path
 
+    def _model_identity(self, role: str) -> _ModelIdentity:
+        registration = self.runtime.providers.registration_for_role(role)
+        return (
+            registration.provider_name,
+            registration.model_id,
+            registration.config_version,
+            registration.provider_config_id,
+            registration.runtime_revision,
+            registration.credential_revision,
+        )
+
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         context.lease.check()
         spec = ReviewSpec.model_validate(context.manifest["semantic_inputs"])
         async with self.runtime.database.session() as db:
+            # 即使历史授权或输入已经失效，也不能把已有预留误报为未发送。
+            if spec.request.mode == "provider":
+                prior = await db.scalar(
+                    select(UsageReservation.id)
+                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .where(
+                        TaskAttempt.task_id == context.claim.task_id,
+                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+                    )
+                    .limit(1)
+                )
+                if prior:
+                    raise WorkerExecutionError(
+                        "PROMPT_REVIEW_PRIOR_USAGE",
+                        "历史评测已经有费用或预留，请对账后新建评测",
+                        retryable=False,
+                        side_effect_state="unknown",
+                    )
             baseline, candidate = await frozen_snapshots(db, self.runtime.resources, spec)
         body = spec.request
         if body.mode == "replay":
@@ -407,8 +446,8 @@ class PromptReviewHandler:
             try:
                 request = await self.provider_request(spec)
                 # 两侧使用同一份冻结输入。候选不支持该阶段时，在基线计费前退出。
-                if body.task_code == "PT-010":
-                    self.runtime.compiler.compile(candidate, request.envelope)
+                self.runtime.compiler.compile(candidate, request.envelope)
+                model_identity = self._model_identity(request.model_role)
             except (AIError, ValueError, KeyError, TypeError) as error:
                 raise WorkerExecutionError(
                     "PROMPT_REVIEW_SOURCE_UNAVAILABLE",
@@ -417,32 +456,6 @@ class PromptReviewHandler:
                     side_effect_state="not_sent",
                 ) from error
             samples = request.input_version_ids
-            # Avoid duplicate paid calls after a retry, recovery, or partial result.
-            async with self.runtime.database.session() as db:
-                prior = await db.scalar(
-                    select(UsageReservation.id)
-                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                    .where(
-                        TaskAttempt.task_id == context.claim.task_id,
-                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
-                    )
-                    .limit(1)
-                )
-            if prior:
-                raise WorkerExecutionError(
-                    "PROMPT_REVIEW_PRIOR_USAGE",
-                    "历史评测已经有费用或预留，请对账后新建评测",
-                    retryable=False,
-                    side_effect_state="unknown",
-                )
-            registration = self.runtime.providers.registration_for_role(request.model_role)
-            model_identity = (
-                registration.provider_name,
-                registration.model_id,
-                registration.config_version,
-                registration.provider_config_id,
-            )
             old = await self.provider_side(context, spec, baseline, request, model_identity, "基线")
             new = await self.provider_side(
                 context, spec, candidate, request, model_identity, "候选"
@@ -622,29 +635,36 @@ class PromptReviewHandler:
         spec: ReviewSpec,
         snapshot: PromptSnapshot,
         request: AgentRequest,
-        model_identity: tuple[str, str, str, str | None],
+        model_identity: _ModelIdentity,
         label: Literal["基线", "候选"],
     ) -> ReviewSide:
         start = perf_counter()
         max_cost = spec.request.max_cost_cny
         assert max_cost is not None
 
+        submitted = False
+
+        def check_model() -> None:
+            try:
+                identity = self._model_identity(request.model_role)
+            except ProviderNotFound as error:
+                raise AgentLimitExceeded("评测模型已不可用") from error
+            if identity != model_identity:
+                raise AgentLimitExceeded("评测模型配置已变化")
+
         async def check() -> None:
             context.lease.check()
-            registration = self.runtime.providers.registration_for_role(request.model_role)
-            if (
-                registration.provider_name,
-                registration.model_id,
-                registration.config_version,
-                registration.provider_config_id,
-            ) != model_identity:
-                raise AgentLimitExceeded("评测模型配置已变化")
-            # Revalidate pilot and frozen sample immediately before each provider send.
-            current = await self.provider_request(spec)
+            try:
+                current = await self.provider_request(spec)
+            except (ProviderNotFound, ValueError, KeyError, TypeError) as error:
+                # AgentRuntime 在预留后仍会复核。走其明确未发送的释放和运行终止路径。
+                raise AgentLimitExceeded("历史样本或授权无法复核") from error
             if current != request:
                 raise AgentLimitExceeded("历史样本或授权发生变化")
+            check_model()
 
         async def before_send() -> None:
+            nonlocal submitted
             async with self.runtime.database.session() as db:
                 reserved = await db.scalar(
                     select(func.coalesce(func.sum(UsageReservation.estimated_amount), 0))
@@ -658,15 +678,36 @@ class PromptReviewHandler:
             if reserved is None or reserved > max_cost:
                 raise AgentLimitExceeded("超过本次评测费用上限")
             await context.runtime.record_side_effect_state(context.claim, "submitted")
+            check_model()
+            submitted = True
 
-        model = self.runtime.providers.registration_for_role(request.model_role).model_id
-        result = await self.runtime.run(
-            request,
-            context.claim,
-            authority_check=check,
-            before_send=before_send,
-            frozen_snapshot=snapshot,
-        )
+        try:
+            result = await self.runtime.run(
+                request,
+                context.claim,
+                authority_check=check,
+                before_send=before_send,
+                frozen_snapshot=snapshot,
+            )
+        except (
+            AgentLimitExceeded,
+            ProviderNotFound,
+            PromptVariableError,
+            PromptTemplateUnsafe,
+        ) as error:
+            if submitted:
+                raise WorkerExecutionError(
+                    "PROMPT_REVIEW_UNKNOWN_USAGE",
+                    f"{label}已提交，请先对账",
+                    retryable=False,
+                    side_effect_state="unknown",
+                ) from error
+            raise WorkerExecutionError(
+                "PROMPT_REVIEW_SOURCE_UNAVAILABLE",
+                str(error)[:500],
+                retryable=False,
+                side_effect_state="confirmed" if label == "候选" else "not_sent",
+            ) from error
         trace = result.trace
         if trace.cost_unknown or result.kind == AgentOutcomeKind.UNKNOWN_EXTERNAL:
             raise WorkerExecutionError(
@@ -746,7 +787,7 @@ class PromptReviewHandler:
             output=result.output,
             reason=reason,
             elapsed_ms=round((perf_counter() - start) * 1000),
-            model=model,
+            model=model_identity[1],
             agent_run_id=result.trace.agent_run_id,
             input_tokens=result.trace.token_usage.input_tokens,
             output_tokens=result.trace.token_usage.output_tokens,

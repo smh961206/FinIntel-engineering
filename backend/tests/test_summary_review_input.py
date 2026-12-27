@@ -121,6 +121,9 @@ def test_incompatible_candidate_stops_before_baseline_spend(
         prompt_review, "frozen_snapshots", AsyncMock(return_value=(baseline, candidate))
     )
     service = MagicMock()
+    service.database.session.return_value.__aenter__.return_value.scalar = AsyncMock(
+        return_value=None
+    )
     service.compiler.compile.side_effect = PromptVariableError("候选不兼容概览")
     handler = prompt_review.PromptReviewHandler(service, Path("unused"))
     request = MagicMock()
