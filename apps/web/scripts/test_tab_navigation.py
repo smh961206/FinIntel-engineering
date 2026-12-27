@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
-from playwright.sync_api import Browser, Route, expect, sync_playwright
+from playwright.sync_api import Browser, Locator, Route, expect, sync_playwright
+from test_overview import session as overview_session
 
 WEB = Path(__file__).resolve().parents[1]
 ORIGIN = "https://tabs.invalid"
@@ -45,7 +46,17 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/creators": {"items": [], "accounts": [], "next_cursor": None},
         "/api/v1/live-monitors": {"items": []},
-        "/api/v1/live-sessions": {"items": [], "next_cursor": None},
+        "/api/v1/live-sessions": {
+            "items": [
+                overview_session(
+                    index, f"触控返回第{index}场", False, "2026-12-24T02:00:00Z"
+                )
+                for index in range(1, 11)
+            ]
+            if width < 768
+            else [],
+            "next_cursor": None,
+        },
         "/api/v1/tasks": {"items": [], "next_cursor": None},
         "/api/v1/prompts": {"items": [], "next_cursor": None},
         **CONFIG_STATUS_API,
@@ -75,6 +86,17 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     page.goto(ORIGIN + "/contents")
     expect(page.get_by_role("tab", name="内容中心", exact=True)).to_be_visible()
 
+    def activate(target: Locator) -> None:
+        if width >= 768:
+            target.click()
+            return
+        expect(target).to_be_visible()
+        label, w, h = target.evaluate(
+            "el => [el.getAttribute('aria-label') || el.innerText, el.offsetWidth, el.offsetHeight]"
+        )
+        assert min(w, h) >= 44, (width, label, w, h)
+        target.tap()
+
     def check_touch_targets(container) -> None:
         if width >= 768:
             return
@@ -87,18 +109,14 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
 
     if width < 768:
         trigger = page.get_by_role("button", name="打开导航")
-        expect(trigger).to_be_visible()
-        assert trigger.evaluate(
-            "button => button.offsetWidth >= 44 && button.offsetHeight >= 44"
-        )
-        trigger.click()
+        activate(trigger)
         check_touch_targets(page.get_by_role("dialog", name="FinIntel 导航"))
     nav = page.get_by_role("navigation", name="主导航")
     manage = nav.get_by_role("button", name="管理常用入口")
-    manage.click()
+    activate(manage)
     editor = page.get_by_role("dialog", name="管理常用入口")
-    editor.get_by_role("button", name="固定任务中心", exact=True).click()
-    editor.get_by_role("button", name="固定直播中心", exact=True).click()
+    activate(editor.get_by_role("button", name="固定任务中心", exact=True))
+    activate(editor.get_by_role("button", name="固定直播中心", exact=True))
     editor.get_by_role("button", name="上移直播中心", exact=True).press("Enter")
     expect(editor.get_by_role("button", name="上移直播中心")).to_have_attribute(
         "aria-disabled", "true"
@@ -114,13 +132,13 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     ).to_have_accessible_name("直播中心")
     page.reload()
     if width < 768:
-        page.get_by_role("button", name="打开导航").click()
+        activate(page.get_by_role("button", name="打开导航"))
     expect(
         nav.get_by_role("list", name="常用").get_by_role("button").first
     ).to_have_accessible_name("直播中心")
-    manage.click()
+    activate(manage)
     for key in ("直播中心", "任务中心"):
-        editor.get_by_role("button", name="取消固定" + key).click()
+        activate(editor.get_by_role("button", name="取消固定" + key))
     page.keyboard.press("Escape")
     expect(editor).to_have_count(0)
     if width < 768:
@@ -192,17 +210,16 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     popup = page.get_by_role("dialog", name="已打开的标签")
 
     def open_tabs() -> None:
-        opener.click()
+        activate(opener)
         expect(popup).to_be_visible()
         if width < 768:
-            assert opener.evaluate("b => b.offsetWidth >= 44 && b.offsetHeight >= 44")
             check_touch_targets(popup)
             assert popup.evaluate("node => node.scrollWidth <= node.clientWidth")
 
     def switch_tab(title: str) -> None:
         if width < 768:
             open_tabs()
-            popup.locator("[data-switch-tab]").filter(has_text=title).first.click()
+            activate(popup.locator("[data-switch-tab]").filter(has_text=title).first)
         else:
             tabs.get_by_role("tab", name=title, exact=True).click()
         expect(tabs.get_by_role("tab", name=title, exact=True)).to_have_attribute(
@@ -212,9 +229,11 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     def close_tab(title: str) -> None:
         if width < 768:
             open_tabs()
-        (popup if width < 768 else tabs).get_by_role(
-            "button", name="关闭 " + title, exact=True
-        ).click()
+        activate(
+            (popup if width < 768 else tabs).get_by_role(
+                "button", name="关闭 " + title, exact=True
+            )
+        )
         expect(popup).to_have_count(0)
 
     # 首次关闭前没有历史记录。右键总览仍显示禁用项，Esc 不改变当前标签。
@@ -280,9 +299,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     assert sorted(paths()) == ["/", "/reports", "/research"]
 
     restore = page.get_by_role("button", name="重新打开关闭的标签", exact=True)
-    if width < 768:
-        assert restore.evaluate("b => b.offsetWidth >= 44 && b.offsetHeight >= 44")
-    restore.click()
+    activate(restore)
     expect(page).to_have_url(ORIGIN + "/knowledge")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -310,7 +327,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(page).to_have_url(ORIGIN + "/prompts")
     close_tab("提示词工程")
     confirm = page.get_by_role("dialog", name="关闭包含未保存提示词的标签？")
-    confirm.get_by_role("button", name="放弃并关闭", exact=True).click()
+    activate(confirm.get_by_role("button", name="放弃并关闭", exact=True))
     expect(confirm).to_have_count(0)
     expect(prompts).to_have_count(0)
     expect(page).to_have_url(ORIGIN + "/contents")
@@ -328,10 +345,10 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(page).to_have_url(ORIGIN + "/")
 
     if width < 768:
-        page.get_by_role("button", name="打开导航").click()
+        activate(page.get_by_role("button", name="打开导航"))
     planned = page.get_by_role("button", name="显示规划中页面")
     expect(planned).to_have_attribute("aria-pressed", "false")
-    planned.click()
+    activate(planned)
     expect(planned).to_have_attribute("aria-pressed", "true")
     if width < 768:
         page.keyboard.press("Escape")
@@ -354,7 +371,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(page.get_by_role("link", name="查看直播记录")).to_have_attribute(
         "href", "/live"
     )
-    page.get_by_title("查看已打开的标签").click()
+    activate(page.get_by_title("查看已打开的标签"))
     picker = page.get_by_label("查找已打开的标签")
     picker.fill("总览")
     picker.press("Enter")
@@ -373,12 +390,33 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     search.press("Escape")
     expect(search).to_have_count(0)
     open_tabs()
-    popup.get_by_role("button", name="固定标签 内容中心", exact=True).click()
+    activate(popup.get_by_role("button", name="固定标签 内容中心", exact=True))
     expect(popup.get_by_role("button", name="取消固定标签 内容中心")).to_be_visible()
     page.keyboard.press("Escape")
     expect(popup).to_have_count(0)
     expect(opener).to_be_focused()
     assert paths() == ["/", "/contents", "/reports"]
+    if width < 768:
+        # 用实际总览的合成列表制造滚动，切到另一标签后检查原行和阅读位置。
+        workspace = page.locator("#app-workspace")
+        row = page.get_by_role("region", name="近期直播").get_by_role(
+            "link", name="触控返回第8场"
+        )
+        row.scroll_into_view_if_needed()
+        expect(row).to_be_in_viewport()
+        saved = workspace.evaluate("node => node.scrollTop")
+        assert saved > 0, (width, saved)
+        switch_tab("内容中心")
+        expect(page).to_have_url(ORIGIN + "/contents")
+        expect(workspace).to_have_js_property("scrollTop", 0)
+        switch_tab("总览")
+        expect(page).to_have_url(ORIGIN + "/")
+        page.wait_for_function(
+            "y => Math.abs(document.querySelector('#app-workspace').scrollTop - y) <= 1",
+            arg=saved,
+        )
+        expect(row).to_be_in_viewport()
+        assert paths() == ["/", "/contents", "/reports"]
     home.press("Shift+F10")
     menu.get_by_role("menuitem", name="关闭全部未固定标签").click()
     assert paths() == ["/", "/contents"]
