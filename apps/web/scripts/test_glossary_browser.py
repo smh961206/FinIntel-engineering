@@ -136,6 +136,44 @@ def check_scope(page) -> None:
     expect(page).to_have_url("https://glossary.invalid/glossary")
 
 
+def check_term_position(page, width: int, height: int) -> None:
+    directory = page.get_by_role("complementary", name="词库目录")
+    owner = directory.get_by_role("button", name=creator["name"])
+    global_row = directory.get_by_role("button", name="全局词库")
+    field = page.get_by_role("textbox", name="搜索词条")
+    owner.click()
+    expect(page.get_by_text("博主词条", exact=True)).to_be_visible()
+    field.fill("分页词条")
+    page.get_by_role("button", name="下一页", exact=True).click()
+    edit = page.get_by_role("button", name="编辑 分页词条51", exact=True)
+    expect(edit).to_be_visible()
+    field.focus()
+    field.evaluate("el => el.setSelectionRange(1, 3, 'backward')")
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(edit).to_be_visible()
+    page.set_viewport_size({"width": width, "height": height})
+    global_row.click()
+    expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
+    expect(field).to_have_value("")
+    owner.click()
+    expect(edit).to_be_visible()
+    expect(owner).to_be_focused()
+    for refresh in (False, True):
+        if refresh:
+            page.reload()
+            expect(edit).to_be_visible()
+        expect(field).to_have_value("分页词条")
+        assert field.evaluate(
+            "el => [el.selectionStart, el.selectionEnd, el.selectionDirection]"
+        ) == [1, 3, "backward"]
+    edit.click()
+    expect(page.get_by_role("dialog", name="编辑词条")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(edit).to_be_focused()
+    global_row.click()
+    expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
+
+
 def check_dialog_title(dialog, name: str) -> None:
     expect(dialog).to_have_accessible_name(name)
     title = dialog.get_by_role("heading", name=name, exact=True)
@@ -216,7 +254,13 @@ def verify(browser, width: int, height: int) -> None:
                 json={
                     **initial,
                     "creator_id": creator["id"],
-                    "terms": [{"term": "博主词条", "cues": [], "approved_aliases": []}],
+                    "terms": [
+                        {"term": "博主词条", "cues": [], "approved_aliases": []},
+                        *(
+                            {"term": f"分页词条{index}", "cues": [], "approved_aliases": []}
+                            for index in range(1, 52)
+                        ),
+                    ],
                 }
             )
         elif path == f"/api/v1/glossary/versions/{published_id}":
@@ -256,6 +300,7 @@ def verify(browser, width: int, height: int) -> None:
     check_scope(page)
     if width >= 1024:
         check_directory_sticky(page)
+        check_term_position(page, width, height)
     page.get_by_role("button", name="打开版本历史").click()
     history = page.get_by_role("dialog", name="版本历史")
     expect(history).to_be_visible()
@@ -378,6 +423,7 @@ def verify(browser, width: int, height: int) -> None:
 
     dialog.get_by_role("button", name="确认", exact=True).click()
     expect(page.get_by_text("测试词", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="新增词条")).to_be_focused()
     expect(page.get_by_role("button", name="保存草稿", exact=True)).to_be_enabled()
     page.set_viewport_size({"width": width, "height": height})
     expect(dialog).to_have_count(0)

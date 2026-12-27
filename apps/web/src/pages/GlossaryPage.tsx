@@ -55,6 +55,7 @@ import { PanelLoading } from "../components/Loading";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { useTabState } from "../stores/tabState";
+import { useGlossarySelection, useTermFocus } from "./useGlossaryPosition";
 import { GlossaryScope } from "./GlossaryScope";
 import { DiscardGlossaryDraftButton } from "./DiscardGlossaryDraftButton";
 
@@ -111,11 +112,13 @@ function TermDialog({
   item,
   terms,
   onClose,
+  onCloseAutoFocus,
   onSave,
 }: {
   item: GlossaryTerm;
   terms: GlossaryTerm[];
   onClose: () => void;
+  onCloseAutoFocus: (event: Event) => void;
   onSave: (term: GlossaryTerm) => void;
 }) {
   const [name, setName] = useState(item.term);
@@ -142,7 +145,7 @@ function TermDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent variant="form">
+      <DialogContent variant="form" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle icon={item.term ? Pencil : Plus}>
             {item.term ? "编辑词条" : "新增词条"}
@@ -397,6 +400,13 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   const busy = saving.isPending || publishing.isPending || loadingVersion.isPending;
   const locked = busy || preview !== null;
   const conflicts = conflictAliases(owner ? [...(global.data?.terms ?? []), ...terms] : terms);
+  const selection = useGlossarySelection(scope, displayed?.id ?? work ?? "seed");
+  const {
+    table: termTable,
+    add: addTerm,
+    remember: rememberTrigger,
+    restore: restoreTermFocus,
+  } = useTermFocus();
   const normalized = search.trim().toLocaleLowerCase();
   const filtered = terms.filter((term) =>
     [term.term, ...term.cues, ...term.approved_aliases].some((value) =>
@@ -405,8 +415,9 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
   );
   const pagination = usePagination(
     filtered,
-    "glossary.terms.page",
-    JSON.stringify([owner, search, work]),
+    // 同一应用标签可以切换多个词库。加载时尚未取得版本，不能清掉已保存的页码。
+    active ? `glossary.terms.page:${scope}` : "glossary.terms.pending",
+    JSON.stringify([search, preview?.id ?? work]),
     pageSize,
   );
   const historyItems = (history.data?.items ?? []).filter((item) =>
@@ -607,7 +618,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           ref={measureToolbar}
           className="list-toolbar flex flex-wrap items-center gap-2 border-b border-border"
         >
-          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+          <div ref={selection} className="relative min-w-0 flex-1 sm:max-w-sm">
             <SearchInput
               label="搜索词条"
               placeholder="搜索标准词、关联词、错词"
@@ -619,7 +630,11 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             className="ml-auto"
             variant="primary"
             disabled={locked || terms.length >= 5000}
-            onClick={() => setEditing(emptyTerm)}
+            ref={addTerm}
+            onClick={(event) => {
+              rememberTrigger(event.currentTarget);
+              setEditing(emptyTerm);
+            }}
           >
             <Plus aria-hidden />
             新增词条
@@ -641,7 +656,11 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           </div>
         )}
         <div className="[overflow-wrap:anywhere]">
-          <table aria-label="词条列表" className="data-table w-full text-left @max-2xl:block">
+          <table
+            ref={termTable}
+            aria-label="词条列表"
+            className="data-table w-full text-left @max-2xl:block"
+          >
             <thead className="column-heading bg-surface-muted text-xs font-medium text-secondary @max-2xl:sr-only">
               <tr>
                 <th className="w-[23%] px-4 py-3">标准词</th>
@@ -657,7 +676,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border @max-2xl:block">
-              {pagination.items.map((item) => (
+              {pagination.items.map((item, index) => (
                 <tr
                   key={item.term}
                   className="interactive-row @max-2xl:grid @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:gap-y-2 @max-2xl:px-4 @max-2xl:py-3"
@@ -685,7 +704,11 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                         aria-label={`编辑 ${item.term}`}
                         title="编辑词条"
                         disabled={locked}
-                        onClick={() => setEditing(item)}
+                        data-edit-term=""
+                        onClick={(event) => {
+                          rememberTrigger(event.currentTarget, index);
+                          setEditing(item);
+                        }}
                       >
                         <Pencil aria-hidden />
                       </Button>
@@ -695,7 +718,10 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
                         aria-label={`删除 ${item.term}`}
                         title="删除词条"
                         disabled={locked}
-                        onClick={() => setRemoving(item)}
+                        onClick={(event) => {
+                          rememberTrigger(event.currentTarget, index);
+                          setRemoving(item);
+                        }}
                       >
                         <Trash2 aria-hidden />
                       </Button>
@@ -725,6 +751,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
           item={editing}
           terms={terms}
           onClose={() => setEditing(null)}
+          onCloseAutoFocus={restoreTermFocus}
           onSave={(term) => {
             changeTerms(
               editing.term
@@ -742,7 +769,7 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
             if (!open) setRemoving(null);
           }}
         >
-          <DialogContent variant="confirm">
+          <DialogContent variant="confirm" onCloseAutoFocus={restoreTermFocus}>
             <DialogHeader>
               <DialogTitle icon={Trash2}>删除词条</DialogTitle>
             </DialogHeader>

@@ -6,6 +6,7 @@ import { App } from "../App";
 import type { Glossary } from "../api/glossary";
 import type { ApiSchemas } from "../api/client";
 import { server } from "../test/server";
+import { useLayoutStore } from "../stores/layoutStore";
 
 it("搜索、新增错词、保存草稿、确认发布及打开历史版本", async () => {
   const user = userEvent.setup();
@@ -492,3 +493,105 @@ it.each([
     expect(screen.queryByText("费半指数")).not.toBeInTheDocument();
   },
 );
+
+it("不同词库独立保留词条分页和搜索选区，返回时焦点仍在目录", async () => {
+  const user = userEvent.setup();
+  mockGlossaries();
+  server.use(
+    http.get("*/api/v1/creators", () =>
+      HttpResponse.json({ items: [first], accounts: [], next_cursor: null, total_count: 1 }),
+    ),
+    http.get("*/api/v1/glossary", ({ request }) => {
+      const owner = new URL(request.url).searchParams.get("creator_id");
+      return HttpResponse.json({
+        id: null,
+        creator_id: owner,
+        base_version_id: null,
+        revision: 0,
+        state: "seed",
+        created_at: null,
+        published_at: null,
+        terms: Array.from({ length: 51 }, (_, index) => ({
+          term: (owner ? "专用术语" : "全局术语") + String(index + 1),
+          cues: [],
+          approved_aliases: [],
+        })),
+      } satisfies Glossary);
+    }),
+  );
+  window.history.replaceState({}, "", "/glossary");
+  render(<App />);
+  const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "搜索词条" });
+  await user.type(field, "全局术语");
+  await user.click(screen.getByRole("button", { name: "下一页" }));
+  expect(screen.getByText("全局术语51")).toBeVisible();
+  await user.click(field);
+  field.setSelectionRange(1, 3, "backward");
+  const directory = within(screen.getByRole("complementary", { name: "词库目录" }));
+  await user.click(await directory.findByRole("button", { name: /第一页博主/ }));
+  expect(await screen.findByText("专用术语1")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "搜索词条" })).toHaveValue("");
+  const global = directory.getByRole("button", { name: /全局词库/ });
+  await user.click(global);
+  expect(screen.getByText("全局术语51")).toBeVisible();
+  const restored = screen.getByRole<HTMLInputElement>("textbox", { name: "搜索词条" });
+  expect(restored).toHaveValue("全局术语");
+  expect([restored.selectionStart, restored.selectionEnd, restored.selectionDirection]).toEqual([
+    1,
+    3,
+    "backward",
+  ]);
+  expect(global).toHaveFocus();
+});
+
+it("词条弹窗取消回到触发按钮，重命名后跟随新词条，删空后回到新增", async () => {
+  const user = userEvent.setup();
+  mockGlossaries();
+  window.history.replaceState({}, "", "/glossary");
+  render(<App />);
+  const edit = await screen.findByRole("button", { name: "编辑 公共术语" });
+  await user.click(edit);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(edit).toHaveFocus());
+  await user.click(edit);
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByRole("textbox", { name: "标准词" }), "修改");
+  await user.click(dialog.getByRole("button", { name: "确认" }));
+  const renamed = screen.getByRole("button", { name: "编辑 公共术语修改" });
+  await waitFor(() => expect(renamed).toHaveFocus());
+  const remove = screen.getByRole("button", { name: "删除 公共术语修改" });
+  await user.click(remove);
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(remove).toHaveFocus());
+  await user.click(remove);
+  await user.click(screen.getByRole("button", { name: "删除" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "新增词条" })).toHaveFocus());
+});
+
+it("词条搜索刷新时不额外保存搜索内容，忽略过期版本或非法选区", async () => {
+  const user = userEvent.setup();
+  mockGlossaries();
+  window.history.replaceState({}, "", "/glossary");
+  const current = render(<App />);
+  const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "搜索词条" });
+  await user.type(field, "公共术语");
+  field.setSelectionRange(1, 3, "forward");
+  window.dispatchEvent(new Event("pagehide"));
+  const key = "glossary-selection:global";
+  const store = useLayoutStore.getState();
+  const saved = JSON.parse(store.viewStates["/glossary"]?.values[key] ?? "null") as Record<
+    string,
+    unknown
+  >;
+  expect(saved).toEqual({ revision: "seed", length: 4, start: 1, end: 3, direction: "forward" });
+  current.unmount();
+  for (const patch of [{ revision: "旧版本" }, { direction: "错误" }, { start: -1 }, { end: 5 }]) {
+    store.setTabValue("/glossary", key, JSON.stringify({ ...saved, ...patch }));
+    const view = render(<App />);
+    const restored = await screen.findByRole<HTMLInputElement>("textbox", { name: "搜索词条" });
+    expect(restored).toHaveValue("公共术语");
+    expect(restored.selectionStart).toBe(restored.selectionEnd);
+    expect(restored).not.toHaveFocus();
+    view.unmount();
+  }
+});
