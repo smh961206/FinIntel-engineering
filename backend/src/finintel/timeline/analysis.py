@@ -43,6 +43,7 @@ from .final_policy import (
     LEGACY_FINAL_TIMELINE_ASSEMBLY,
 )
 from .final_store import (
+    LIVE_EXCERPT_HEADING,
     current,
     has_complete_timeline_inputs,
     needs_final_timeline,
@@ -1269,7 +1270,7 @@ def excerpt_batch(batch: Batch, request: AgentRequest, code: str) -> Batch:
                         "op": "APPEND",
                         "local_key": str(i),
                         "entry": {
-                            "heading": "逐字稿摘录（主题待重建）",
+                            "heading": LIVE_EXCERPT_HEADING,
                             "summary": text[ref][:4000],
                             "state": "closed",
                             "anchor_refs": [str(ref)],

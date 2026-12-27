@@ -31,6 +31,7 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .audio_status import audio_dispatch_confirmed
 from .input_journal import InputEvidence, materialize_checkpoint
 from .input_recovery import recover_input
 from .lease import LeaseConflict, Ticket, Video, _register_video, register_capture
@@ -354,6 +355,27 @@ def recoverable_tail_videos(
     return tuple(videos), gaps
 
 
+def _same_recovery_evidence(snapshot: RecordingRun, current: RecordingRun) -> bool:
+    """视频核验期间，只允许已结束运行首次确认同一份清单的音频派发。"""
+    before, after = snapshot.process_info, current.process_info
+    if before == after:
+        return True
+    if (
+        snapshot.state != "INTERRUPTED"
+        or snapshot.ended_at is None
+        or "audio_dispatch_complete" in before
+        or "audio_dispatch_sha256" in before
+        or not audio_dispatch_confirmed(after)
+    ):
+        return False
+    # 发布时从锁内最新值合并，不能抹掉 Worker 刚写入的完成标记。
+    return after == {
+        **before,
+        "audio_dispatch_complete": True,
+        "audio_dispatch_sha256": before.get("manifest_sha256"),
+    }
+
+
 async def recover_real_prefix(
     database: Database,
     root: Path,
@@ -655,7 +677,7 @@ async def recover_real_prefix(
                 or run.run_no != snapshot.run_no
                 or run.state != snapshot.state
                 or run.ended_at != snapshot.ended_at
-                or run.process_info != snapshot.process_info
+                or not _same_recovery_evidence(snapshot, run)
                 or await db.scalar(
                     select(RecordingRun.id)
                     .where(
