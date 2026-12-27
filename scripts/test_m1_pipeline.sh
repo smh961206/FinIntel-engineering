@@ -105,11 +105,14 @@ if [[ "${1:-}" == "--worker-resume" ]]; then
   M004_EVIDENCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finintel-worker-resume.XXXXXXXX")
   export M004_EVIDENCE_DIR FININTEL_MEDIA_DIR="$M004_EVIDENCE_DIR/media"
   mkdir "$FININTEL_MEDIA_DIR"
+  echo "Worker 续接隔离报告 $M004_EVIDENCE_DIR/results.xml"
   python -m pytest -q -p no:cacheprovider --tb=short -m integration \
     --basetemp="$M004_EVIDENCE_DIR/pytest" --junitxml="$M004_EVIDENCE_DIR/results.xml" \
     tests/integration/test_runtime_integration.py::test_outbox_crash_windows_and_lost_job_reconciliation \
     tests/integration/test_runtime_integration.py::test_worker_sigkill_lease_recovery_requeues_only_safe_work \
     tests/integration/test_runtime_integration.py::test_lease_recovery_fences_old_results_and_holds_unknown_side_effects \
+    tests/integration/test_worker_dispatch_recovery_pg.py \
+    tests/integration/test_worker_resume.py \
     tests/integration/test_asr_checkpoint.py \
     tests/integration/test_asr_lost.py \
     tests/integration/test_analysis_pipeline.py::test_three_summary_tasks \

@@ -153,6 +153,8 @@ def test_isolated_selection_and_teardown(
     assert "test_asr_checkpoint.py" in suite
     assert "test_asr_lost.py" in suite
     assert "test_worker_sigkill_lease_recovery" in suite
+    assert "test_worker_resume.py" in suite
+    assert "test_worker_dispatch_recovery_pg.py" in suite
     assert "test_three_summary_tasks" in suite
     assert "test_local_transcript" not in suite
     assert "test_collector_credentials" not in suite

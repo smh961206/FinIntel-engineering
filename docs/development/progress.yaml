@@ -1534,7 +1534,11 @@ tasks:
     - docs/architecture/runtime-validation.md
     evidence:
     - docs/development/M1-14.md
-    remaining: 待分项集成与隔离 PG17 验证，含未建任务、派发丢失、重复中断、费用、排空、首次切换和新旧任务公平性。未部署，真实续接、费用与录制不受影响待另行核验。
+    - docs/development/M1-14-bootstrap.md
+    - scripts/test_m1_pipeline.sh
+    - backend/tests/integration/test_worker_resume.py
+    - backend/tests/integration/test_worker_dispatch_recovery_pg.py
+    remaining: 首两批离线 248 项、隔离 PG17 25 项通过。旧版首次排空切换阻塞。待补已建任务观测、持续到件调度和未建任务等专项验证。未部署，真实续接、费用与录制不受影响待另行核验。
   M2-07:
     status: not_started
     evidence: []

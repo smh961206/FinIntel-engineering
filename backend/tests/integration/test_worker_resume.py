@@ -213,8 +213,17 @@ async def _scenario(database: Database, root: Path, cut: str) -> None:
     await arrive()
     await dispatch()
     first, interrupted = pieces
-    for piece in pieces:
-        assert await queue.is_live(task_id=piece.task, dispatch_generation=1)
+    async with database.session() as db:
+        active = await db.scalars(
+            select(Task.id).where(
+                Task.id.in_([first.task, interrupted.task]),
+                Task.dispatch_generation == 1,
+                queue.live_dispatch_clause(
+                    stalled_seconds=max(3.0, old.limits.heartbeat_seconds * 3)
+                ),
+            )
+        )
+        assert sorted(active) == sorted([first.task, interrupted.task])
     with patch.object(fake, "transcribe", wraps=fake.transcribe) as sent:
         assert (
             await prior.task_worker.execute(

@@ -78,6 +78,17 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 从仓库根目录执行 `bash scripts/test_m1_pipeline.sh --worker-resume`，不追加参数。入口不继承外部 PG、FinIntel 和 pytest 选择配置，仅使用本地 Docker 套接字、临时 PG17、随机回环端口、合成输入与 Fake 或 MockTransport。临时库限 1 CPU、512 MiB。SIGKILL 仅针对用例启动的子进程。空结果、跳过或失败不能通过。证据放在本次专用的临时目录内，保留 JUnit 报告和运行时故障记录。执行 `backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q scripts/test_worker_resume_entry.py` 可离线检查参数、选例、隔离、失败退出及临时库释放，无需 Docker。
 
+首两批联合离线回归在仓库根目录执行以下命令。排空测试会绑定临时 Unix 套接字。若沙箱禁止绑定，记录环境失败并按本机授权流程单独复测。脚本测试使用替身，不访问部署目标。
+
+```sh
+PYTHONPATH=backend/src:backend/tests:scripts backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q --tb=short \
+  scripts/test_worker_resume_entry.py scripts/test_worker_backlog.py \
+  scripts/test_worker_bootstrap_contract.py scripts/test_worker_rollout.py \
+  backend/tests/test_worker_catchup.py backend/tests/test_worker_charge_resume.py \
+  backend/tests/test_worker_charge_resume_stages.py backend/tests/test_worker_control.py \
+  backend/tests/test_worker_dispatch_recovery.py backend/tests/test_worker_manifest_resume.py
+```
+
 ## 直播校对和语义分段
 
 按 [ADR-304](../adr/ADR-304.md) 核对 M1-03、M1-04、M1-08 和 M3-01。未来 M2-03 复用这些约束。只在现行任务字段登记保留、暂缓和取消的状态，历史验收记录不作新待办。
