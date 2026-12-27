@@ -12,8 +12,9 @@ from finintel.db.models import Document, DocumentVersion, LiveSession, Report, T
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_health import stage_health
 from finintel.live_read import _page_task_states, session_query, sessions
+from finintel.timeline.coverage import Coverage
 from finintel.timeline.progress import read_progress
-from finintel.timeline.summary_view import LOCAL_CHAPTER_NOTE
+from finintel.timeline.summary_view import LOCAL_CHAPTER_NOTE, published_summary
 from finintel.timeline.transcript_final import WORKFLOW
 
 pytestmark = [
@@ -26,7 +27,11 @@ def test_live_delivery_recovered_history_current_report_and_new_round() -> None:
     asyncio.run(_exercise())
 
 
-async def _exercise() -> None:
+def test_unverified_citations_do_not_recover_failed_chapter() -> None:
+    asyncio.run(_exercise(missing_lines=True))
+
+
+async def _exercise(*, missing_lines: bool = False) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         _, content, session = await create_live(database)
@@ -77,7 +82,7 @@ async def _exercise() -> None:
                         "raw_version_id": str(uuid4()),
                         "corrected_version_id": None,
                         "start_ms": 0,
-                        "end_ms": 1000,
+                        "end_ms": 870,
                         "precision": "segment",
                         "raw_text": "已核验的正文",
                         "text": "已核验的正文",
@@ -87,6 +92,25 @@ async def _exercise() -> None:
                 "limitations": [LOCAL_CHAPTER_NOTE],
                 "gaps": [],
             }
+            ended = start + timedelta(seconds=1)
+            coverage = Coverage.model_validate(
+                {
+                    "session_id": session,
+                    "content_id": content,
+                    "ended_at": ended,
+                    "sealed_at": ended,
+                    "duration_ms": 1000,
+                    "audio_ms": 1000,
+                    "transcribed_ms": 870,
+                    "corrected_ms": 0,
+                    "audio_bps": 10000,
+                    "transcribed_bps": 8700,
+                    "corrected_bps": 0,
+                    "partial": True,
+                    "gaps": [],
+                    "lines": [] if missing_lines else view["citations"],
+                }
+            )
             version = DocumentVersion(
                 id=uuid4(),
                 document_id=doc.id,
@@ -98,7 +122,7 @@ async def _exercise() -> None:
                     "task_id": str(publisher.id),
                     "partial": True,
                     "simulated": False,
-                    "coverage": {"session_id": str(session), "content_id": str(content)},
+                    "coverage": coverage.model_dump(mode="json"),
                     "view": view,
                 },
             )
@@ -117,6 +141,13 @@ async def _exercise() -> None:
             await db.flush()
             page = await sessions(db, session_query().where(LiveSession.id == session))
             await _page_task_states(db, page)
+            if missing_lines:
+                with pytest.raises(ValueError, match="总结引用与冻结逐字稿不匹配"):
+                    published_summary(version.payload)
+                assert page[0].ai_state == "FAILED"
+                await db.rollback()
+                return
+            assert published_summary(version.payload).task_id == publisher.id
             assert page[0].ai_state == "SUCCESS"
             (health,) = await stage_health(db, content)
             assert health.state == "SUCCESS"
