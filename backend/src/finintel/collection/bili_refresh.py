@@ -16,6 +16,10 @@ from finintel.collection.bili_parts import (
     assemble_bili_pages,
     observe_bili_parts,
 )
+from finintel.collection.video_tasks import VideoMediaInput, VideoTaskReceipt, ensure_video_tasks
+
+BiliMediaInput = VideoMediaInput
+BiliTaskReceipt = VideoTaskReceipt
 
 # 整份清单必须由适配器独立核实总数与完整性。分批返回时先统一验页。
 type BiliDetail = BiliManifest | tuple[BiliManifestPage, ...]
@@ -36,24 +40,6 @@ class BiliCheckpoint:
             or any(not isinstance(uid, UUID) or not uid.int for uid in ids.values())
         ):
             raise ValueError("分 P 历史身份映射缺失或冲突")
-
-
-@dataclass(frozen=True, slots=True)
-class BiliMediaInput:
-    """单 P 任务的幂等输入。仅首次可用时允许无指纹，不以标题、位置或整份清单派生。"""
-
-    unit_id: UUID
-    media_sha256: str | None
-    stage_contract: str
-    config_signature: str
-
-
-@dataclass(frozen=True, slots=True)
-class BiliTaskReceipt:
-    """从已登记的业务任务读取实际输入，不得用本次请求原样回填。"""
-
-    task_id: UUID
-    key: BiliMediaInput
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,17 +135,12 @@ async def refresh_bili_video(
         if diff.changes:
             await tx.append_version(checkpoint, diff.changes)
         media = {part.cid: part.media_sha256 for part in diff.state.manifest.parts}
-        receipts: set[UUID] = set()
-        for cid in diff.media_candidates:
-            key = BiliMediaInput(units[cid], media[cid], stage_contract, config_signature)
-            receipt = await tx.ensure_task(key)
-            if (
-                receipt is None
-                or receipt.key != key
-                or not receipt.task_id.int
-                or receipt.task_id in receipts
-            ):
-                raise RuntimeError("分 P 业务任务回执缺失或冲突")
-            receipts.add(receipt.task_id)
+        await ensure_video_tasks(
+            tx.ensure_task,
+            (
+                BiliMediaInput(units[cid], media[cid], stage_contract, config_signature)
+                for cid in diff.media_candidates
+            ),
+        )
         await tx.advance(checkpoint)
     return checkpoint

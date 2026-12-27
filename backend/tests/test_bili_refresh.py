@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 import pytest
@@ -439,3 +440,23 @@ def test_unchanged_archived_sibling_is_not_reactivated_by_a_new_part() -> None:
     assert rows.archived == {"1"}
     assert updated.units[:1] == prior.units
     assert [key.unit_id for key in rows.tasks] == list(dict(updated.units).values())
+
+
+def test_identical_audio_does_not_hide_new_chart_or_new_part() -> None:
+    audio = b"fixture-same-audio"
+    old_hash = sha256(audio + b"chart:1").hexdigest()
+    new_hash = sha256(audio + b"chart:2").hexdigest()
+    original = manifest("1")
+    first_part = original.parts[0].model_copy(update={"media_sha256": old_hash})
+    db = Store()
+    prior = db.refresh(original.model_copy(update={"parts": (first_part,)}), 0)
+    updated = manifest("1", "2")
+    parts = tuple(p.model_copy(update={"media_sha256": new_hash}) for p in updated.parts)
+    current = db.refresh(updated.model_copy(update={"parts": parts}), 1, prior)
+    tasks = db.saved[VIDEO.bvid].tasks
+    assert prior.units == current.units[:1]
+    assert [(key.unit_id, key.media_sha256) for key in tasks] == [
+        (prior.units[0][1], old_hash),
+        (prior.units[0][1], new_hash),
+        (current.units[1][1], new_hash),
+    ]
