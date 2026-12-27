@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { createRef } from "react";
 import { expect, it, vi } from "vitest";
 
 import { App } from "../App";
@@ -461,7 +462,10 @@ it("过期巡检和刷新失败均保留上次核验及未读，冲突不乐观�
   open();
   await screen.findByRole("button", { name: "状态未知" });
   const toggle = await screen.findByRole("button", { name: "标为已读" });
-  await user.click(toggle);
+  act(() => {
+    toggle.click();
+    toggle.click();
+  });
   expect(await screen.findByText(/通知已发生变化/)).toBeVisible();
   expect(writes).toBe(1);
   expect(toggle).toBeEnabled();
@@ -487,10 +491,13 @@ it("其他标签的通知更新、断线重连、游标重建均重读通知与�
   );
   open();
   await screen.findByText(item.title);
+  await userEvent.click(screen.getByRole("checkbox", { name: "选择通知：" + item.title }));
+  expect(screen.getByText("已选 1 条")).toBeVisible();
   current = { ...item, read_at: item.last_seen_at, revision: 2 };
   const source = notificationUpdated();
   await screen.findByRole("button", { name: "标为未读" });
   await screen.findByRole("link", { name: "通知中心，0 条未读，1 条未解除，1 条紧急" });
+  expect(screen.getByText("已选 0 条")).toBeVisible();
   expect(snapshots).toBeGreaterThan(1);
   const count = snapshots;
   current = { ...item, title: "断线补读", revision: 3 };
@@ -499,6 +506,9 @@ it("其他标签的通知更新、断线重连、游标重建均重读通知与�
     source.onopen?.(new Event("open"));
   });
   await screen.findByText("断线补读");
+  await screen.findByRole("link", { name: "通知中心，1 条未读，1 条未解除，1 条紧急" });
+  expect(screen.getByRole("checkbox", { name: "选择通知：断线补读" })).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "批量已读" })).toBeDisabled();
   expect(snapshots).toBeGreaterThan(count);
   current = { ...current, title: "游标重建后补读", revision: 4 };
   act(() => {
@@ -900,6 +910,7 @@ it("全部已读明确当前筛选和跨页范围，键盘取消恢复焦点，�
   const user = userEvent.setup();
   const readAll = vi.fn();
   const props = {
+    group: createRef<HTMLDivElement>(),
     scopeLabel: "已解除",
     selected: 0,
     available: 0,
@@ -1126,11 +1137,15 @@ it("冻结响应丢失且回执暂缺只核实，保留选择，找回批次后�
   ).toBeVisible();
   expect(calls).toEqual(["prepare", "receipt"]);
   found = true;
-  await user.click(check);
+  check.focus();
+  await user.keyboard("{Enter}");
   const resume = await screen.findByRole("button", { name: "继续本次已读" });
+  const toolbar = screen.getByRole("group", { name: "通知已读操作" });
+  expect(toolbar).toHaveFocus();
   expect(calls).toEqual(["prepare", "receipt", "receipt"]);
   await user.dblClick(resume);
   await screen.findByText(/本次标为已读 1 条，原已读 1 条，未处理 0 条/);
+  expect(toolbar).toHaveFocus();
   expect(calls).toEqual(["prepare", "receipt", "receipt", "apply"]);
   expect(keys.size).toBe(1);
   expect(keys.has(null)).toBe(false);
@@ -1293,9 +1308,13 @@ it("旧会话在提交期间结束，响应丢失也不能用新会话核实原�
 it("幂等键冲突不查询或继续另一批次，关闭后需重新确认全部已读范围", async () => {
   const user = userEvent.setup();
   const calls = vi.fn();
+  const prepares = vi.fn();
   server.use(
     http.get(api, () => page([item])),
-    http.post(preparePath, () => HttpResponse.json({}, { status: 409 })),
+    http.post(preparePath, () => {
+      prepares();
+      return HttpResponse.json({}, { status: 409 });
+    }),
     http.get(receiptPath, () => {
       calls();
       return HttpResponse.json(batch);
@@ -1307,11 +1326,20 @@ it("幂等键冲突不查询或继续另一批次，关闭后需重新确认全�
   );
   open("/notifications?filter=active");
   await user.click(await screen.findByRole("button", { name: "全部已读" }));
-  await user.click(screen.getByRole("button", { name: "确认全部已读" }));
+  const confirm = screen.getByRole("button", { name: "确认全部已读" });
+  // 模拟禁用状态渲染前连续收到两次激活。
+  act(() => {
+    confirm.click();
+    confirm.click();
+  });
   await screen.findByText(/批次已过期或范围不符/);
+  expect(prepares).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "核实结果" })).toBeNull();
   expect(screen.queryByRole("button", { name: "继续本次已读" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "关闭本次操作" }));
+  const close = screen.getByRole("button", { name: "关闭本次操作" });
+  close.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("group", { name: "通知已读操作" })).toHaveFocus();
   await user.click(screen.getByRole("button", { name: "全部已读" }));
   expect(await screen.findByRole("dialog", { name: "确认全部已读" })).toHaveAccessibleDescription(
     /「未解除」/,

@@ -1,5 +1,5 @@
 import { MailCheck } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type RefObject } from "react";
 
 import { Button } from "../components/ui/button";
 import {
@@ -15,6 +15,7 @@ import {
 } from "../components/ui/dialog";
 
 export function NotificationReadActions({
+  group,
   scopeLabel,
   selected,
   available,
@@ -25,6 +26,7 @@ export function NotificationReadActions({
   readSelected,
   readAll,
 }: {
+  group: RefObject<HTMLDivElement | null>;
   scopeLabel: string;
   selected: number;
   available: number;
@@ -35,7 +37,6 @@ export function NotificationReadActions({
   readSelected: () => void;
   readAll: () => void;
 }) {
-  const group = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const canClear = selected > 0;
   return (

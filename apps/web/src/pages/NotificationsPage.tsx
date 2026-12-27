@@ -344,17 +344,31 @@ function canViewIssues(item: Notice, listError: boolean) {
 
 const readMutationKey = [...queryKeys.notifications, "read"];
 
-function useRefreshNotifications() {
+function useNoticeWrite<T, R>(
+  mutationFn: (value: T) => Promise<R>,
+  networkMode: "online" | "always",
+) {
   const client = useQueryClient();
   const { isCurrentSession } = useSession();
-  return async () => {
-    if (!isCurrentSession()) return;
-    // 成功、冲突和回执不明都重查服务端。未读数、分页和未解除数不能从本地扣减。
-    await Promise.all([
-      client.invalidateQueries({ queryKey: queryKeys.notifications }),
-      client.invalidateQueries({ queryKey: queryKeys.snapshot }),
-    ]);
+  const mutation = useMutation({
+    mutationKey: readMutationKey,
+    mutationFn,
+    retry: false,
+    networkMode,
+    onSettled: async () => {
+      if (!isCurrentSession()) return;
+      // 成功、冲突和回执不明都重查服务端。未读数、分页和未解除数不能从本地扣减。
+      await Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.notifications }),
+        client.invalidateQueries({ queryKey: queryKeys.snapshot }),
+      ]);
+    },
+  });
+  const submit = (value: T) => {
+    // 按钮禁用要等下一次渲染。连续激活时直接查当前写入，阻止发出第二次请求。
+    if (!client.isMutating({ mutationKey: readMutationKey })) mutation.mutate(value);
   };
+  return { mutation, submit };
 }
 
 function NoticeRow({
@@ -374,12 +388,10 @@ function NoticeRow({
 }) {
   const { csrfToken } = useSession();
   const denied = block?.denied;
-  const mutation = useMutation({
-    mutationKey: readMutationKey,
-    mutationFn: (current: Notice) => toggleNotificationRead(current, csrfToken),
-    retry: false,
-    onSettled: useRefreshNotifications(),
-  });
+  const { mutation, submit } = useNoticeWrite(
+    (current: Notice) => toggleNotificationRead(current, csrfToken),
+    "online",
+  );
   const showIssues = !block && canViewIssues(item, listError);
   return (
     <article className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-y-2 pr-4 pl-1 py-3 @3xl:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -436,7 +448,7 @@ function NoticeRow({
             title={item.read_at ? "恢复未读提醒" : "标为已读不会解除异常"}
             loading={mutation.isPending}
             disabled={disabled}
-            onClick={() => mutation.mutate(item)}
+            onClick={() => submit(item)}
           >
             {item.read_at ? <Mail aria-hidden /> : <MailOpen aria-hidden />}
             {item.read_at ? "标为未读" : "标为已读"}
@@ -667,19 +679,17 @@ function NoticeRecords({
     };
   });
 
-  const mutation = useMutation({
-    mutationKey: readMutationKey,
-    retry: false,
-    networkMode: "always",
-    mutationFn: (command: ReadCommand) =>
+  const group = useRef<HTMLDivElement>(null);
+  const { mutation, submit } = useNoticeWrite(
+    (command: ReadCommand) =>
       markNotificationsRead(
         command,
         csrfToken,
         () => latest.current(command.request),
         isCurrentSession,
       ),
-    onSettled: useRefreshNotifications(),
-  });
+    "always",
+  );
   const { data, variables, isPending, isError, error } = mutation;
   const problem = error instanceof NoticeReadError ? error.cause : error;
   const original = error instanceof NoticeReadError ? error.command : variables;
@@ -688,12 +698,12 @@ function NoticeRecords({
   const prepared = data?.status === "prepared";
   const locked = busy || isPending || prepared || isError;
   const start = (request: NoticeBatchRequest) => {
-    if (!locked && matches(request))
-      mutation.mutate({ key: newIdempotencyKey(), request, step: "start" });
+    if (!locked && matches(request)) submit({ key: newIdempotencyKey(), request, step: "start" });
   };
   return (
     <>
       <NotificationReadActions
+        group={group}
         scopeLabel={scopeLabel}
         selected={selection.selected.length}
         available={selection.available}
@@ -735,7 +745,10 @@ function NoticeRecords({
             <Button
               size="compact"
               disabled={busy}
-              onClick={() => mutation.mutate({ ...variables, step: "resume", frozen: data })}
+              onClick={() => {
+                group.current?.focus();
+                submit({ ...variables, step: "resume", frozen: data });
+              }}
             >
               继续本次已读
             </Button>
@@ -744,12 +757,22 @@ function NoticeRecords({
             <Button
               size="compact"
               disabled={busy}
-              onClick={() => mutation.mutate({ ...original, step: "check" })}
+              onClick={() => {
+                group.current?.focus();
+                submit({ ...original, step: "check" });
+              }}
             >
               核实结果
             </Button>
           )}
-          <Button size="compact" variant="ghost" onClick={() => mutation.reset()}>
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => {
+              group.current?.focus();
+              mutation.reset();
+            }}
+          >
             关闭本次操作
           </Button>
         </div>
