@@ -159,16 +159,18 @@ async def _check(platform: str) -> None:
             side = {
                 "cost_unknown": False,
                 "valid": False,
+                "output": {"text": "校验未通过的输出"},
+                "cost_cny": "0.0001",
                 "reason": "校验失败",
                 "model": "fixture",
                 "elapsed_ms": 3,
             }
-            review = {
+            review: dict[str, Any] = {
                 "mode": "provider",
                 "task_code": "PT-010",
                 "sample_version_ids": [str(uuid4())],
-                "baseline": side,
-                "candidate": side,
+                "baseline": {**side, "agent_run_id": str(uuid4())},
+                "candidate": {**side, "agent_run_id": str(uuid4())},
                 "safe_to_review": False,
             }
             assessed = add({"prompt_review": review}, kind="prompt.test.summary")
@@ -378,6 +380,17 @@ async def _check(platform: str) -> None:
                         body="已交付",
                         payload=frozen,
                     )
+                )
+            for change in (
+                {"baseline": {**review["baseline"], "output": None}},
+                {"candidate": {**review["candidate"], "output": {}, "valid": True}},
+                {"candidate": {**review["candidate"], "output": None, "reason": "未调用"}},
+                {"candidate": {**review["candidate"], "cost_unknown": True}},
+                {"candidate": {**review["candidate"], "cost_cny": None}},
+                {"candidate": review["baseline"]},
+            ):
+                historical.append(
+                    add({"prompt_review": {**review, **change}}, kind="prompt.test.summary")
                 )
             await db.flush()
             assert await read_delivery(db, historical) == ({historical[0].id}, set())
