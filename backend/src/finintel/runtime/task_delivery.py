@@ -17,6 +17,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH, UUID, array
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -74,8 +75,9 @@ def _clear(task: Any) -> ColumnElement[bool]:
     )
 
 
-def _pages(task: Any) -> ColumnElement[bool]:
-    """历史本地补救须有连续页、逐页产出和同输入已发布报告的全部原文引用。"""
+def _chapter_pages() -> CTE:
+    """先按历史分章任务核验分页，不为每份可能匹配的报告重新展开全部检查点。"""
+    task = aliased(Task, name="chapter_owner")
     result = task.result_manifest
     spec = task.input_manifest["semantic_inputs"]
     workflow = result["workflows"]["summary-v1"]
@@ -103,51 +105,71 @@ def _pages(task: Any) -> ColumnElement[bool]:
             )
         ),
     )
-    # 逐行聚合，只扫描该任务的检查点。缺失字段也必须计作无效。
-    refs = func.jsonb_path_query_array(
-        func.jsonb_agg(case((page, sections))),
-        cast(literal("$[*][*].anchor_refs[*]"), JSONPATH),
-        type_=JSONB,
-    )
-    # 与 chapter_material 的逐页去重一致。同页可多次引用，跨页不能共用一行。
-    # JSONB 互包含已验证合集，逐页去重后的总数还须等于冻结行数。
-    anchors = (
-        func.jsonb_path_query(sections, cast(literal("$[*].anchor_refs[*]"), JSONPATH))
-        .table_valued(column("anchor", JSONB))
-        .render_derived()
-    )
-    page_size = (
-        select(func.count(anchors.c.anchor.distinct()))
+    # 同页不同小节可共享原文。只展开锚点数组，逐页去重一次，同时用于合集和总数。
+    anchors = func.jsonb_array_elements(
+        func.jsonb_path_query_array(
+            case((page, sections), else_=_json([])), cast(literal("$[*].anchor_refs[*]"), JSONPATH)
+        )
+    ).table_valued(column("value", JSONB))
+    unique = (
+        select(func.coalesce(func.jsonb_agg(anchors.c.value.distinct()), _json([])).label("refs"))
         .select_from(anchors)
         .correlate(entries)
-        .scalar_subquery()
+        .lateral()
     )
+    return (
+        select(
+            task.id.label("task_id"),
+            func.sum(func.jsonb_array_length(unique.c.refs)).label("total"),
+            func.jsonb_path_query_array(
+                func.jsonb_agg(unique.c.refs),
+                cast(literal("$[*][*]"), JSONPATH),
+                type_=JSONB,
+            ).label("refs"),
+        )
+        .select_from(task)
+        .join(entries, true())
+        .join(unique, true())
+        .where(
+            task.state == "PARTIAL_SUCCESS",
+            task.kind.in_(("live.summary", "live.analysis")),
+            spec["code"].astext == "PT-010",
+            spec["summary_stage"].astext == "chapters",
+            task.input_manifest.contains(_json({"external_side_effects": False})),
+            result["source_task_id"].astext == spec["recovered_from_task_id"].astext,
+            _uuid(spec["recovered_from_task_id"].astext).is_not(None),
+            result["next_request"].astext.is_(None),
+            result["chapters"][0]["sections"][0].is_not(None),
+            workflow["inflight"] == _json([]),
+        )
+        .group_by(task.id)
+        .having(func.bool_and(valid.is_(True)), func.max(index) + 1 == func.count(index))
+        .cte()
+        .prefix_with("MATERIALIZED")
+    )
+
+
+_pages = _chapter_pages()
+
+
+def _matching_pages(task: Any) -> ColumnElement[bool]:
+    # 互包含核对合集，逐页去重后的总数还须等于冻结行数，防止跨页重复。
     expected = func.jsonb_path_query_array(
         DocumentVersion.payload,
         cast(literal("$.coverage.lines[*].anchor_id"), JSONPATH),
         type_=JSONB,
     )
-    complete = (
-        select(
-            func.bool_and(valid.is_(True))
-            & (func.max(index) + 1 == func.count(index))
-            & (func.sum(case((page, page_size), else_=0)) == func.jsonb_array_length(expected))
-            & refs.contains(expected)
-            & refs.contained_by(expected)
+    return (
+        select(_pages.c.task_id)
+        .where(
+            _pages.c.task_id == task.id,
+            DocumentVersion.payload["coverage"]["lines"][0]["anchor_id"].astext.is_not(None),
+            _pages.c.total == func.jsonb_array_length(expected),
+            _pages.c.refs.contains(expected),
+            _pages.c.refs.contained_by(expected),
         )
-        .select_from(entries)
         .correlate(task, DocumentVersion)
-        .scalar_subquery()
-    )
-    return and_(
-        task.input_manifest.contains(_json({"external_side_effects": False})),
-        result["source_task_id"].astext == spec["recovered_from_task_id"].astext,
-        _uuid(spec["recovered_from_task_id"].astext).is_not(None),
-        result["next_request"].astext.is_(None),
-        result["chapters"][0]["sections"][0].is_not(None),
-        workflow["inflight"] == _json([]),
-        DocumentVersion.payload["coverage"]["lines"][0]["anchor_id"].astext.is_not(None),
-        complete,
+        .exists()
     )
 
 
@@ -333,7 +355,7 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
             ),
             publisher.result_manifest["result_version_ids"]
             == func.jsonb_build_array(cast(version.id, Text)),
-            _pages(task),
+            _matching_pages(task),
         )
     else:
         ids = task.result_manifest["result_version_ids"]
