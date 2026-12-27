@@ -54,7 +54,7 @@ class WorkerControl:
     """在同一事件循环中串行运行消费者。只有 run 正常返回才允许确认排空。"""
 
     def __init__(self) -> None:
-        self._started_ns = time.monotonic_ns()
+        self._phase_ns = time.monotonic_ns()
         self.worker_id = f"worker-{uuid4().hex}"
         self._worker: Consumer | None = None
         self._owner: str | None = None
@@ -79,6 +79,7 @@ class WorkerControl:
                 self._idle.clear()
                 self._resume.clear()
                 self._worker = factory(self.worker_id)
+                self._phase_ns = time.monotonic_ns()
                 self._running.set()
                 # run 在首次 await 之前会清除 stop 标记，此处不能另建异步任务。
                 await self._worker.run()
@@ -94,7 +95,12 @@ class WorkerControl:
             self.terminate()
 
     async def _apply(self, command: Command, deadline: float, reader: asyncio.StreamReader) -> bool:
-        if self._closing.is_set() or reader.at_eof() or time.monotonic() >= deadline:
+        if (
+            self._closing.is_set()
+            or reader.at_eof()
+            or reader.exception() is not None
+            or time.monotonic() >= deadline
+        ):
             return False
         if command.action == "status":
             return self._running.is_set() or self._owner is not None
@@ -126,6 +132,8 @@ class WorkerControl:
                 and reader.exception() is None
                 and time.monotonic() < deadline
             )
+            if self._drained:
+                self._phase_ns = time.monotonic_ns()
             return self._drained
         except TimeoutError:
             return False
@@ -142,7 +150,10 @@ class WorkerControl:
             # 本地进程共享单调时钟，排队和建连耗时也计入期限。
             issued_ns = int(started)
             age = (time.monotonic_ns() - issued_ns) / 1e9
-            if issued_ns < self._started_ns or not 0 <= age < _IO_TIMEOUT:
+            # 旧一轮的 drain 不能暂停刚续接的消费者；屏障前发出的 resume
+            # 即使在排空成功后才送达，也不得解除刚获得的切换保护。
+            stale = command.action != "status" and issued_ns < self._phase_ns
+            if stale or not 0 <= age < _IO_TIMEOUT:
                 raise ValueError("控制请求过期")
             ok = await self._apply(command, issued_ns / 1e9 + command.timeout, reader)
             if self._closing.is_set():

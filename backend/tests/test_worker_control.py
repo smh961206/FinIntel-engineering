@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -413,3 +414,84 @@ def test_cli_rejects_invalid_arguments(
     assert len(output.out.splitlines()) == 1
     assert json.loads(output.out) == {"worker_id": None, "state": None, "owner": None}
     assert not output.err
+
+
+def test_delayed_commands_cannot_cross_drain_or_resume(path: Path) -> None:
+    async def scenario() -> None:
+        control = WorkerControl()
+        first, second = HeldConsumer(), HeldConsumer()
+        factory = Mock(side_effect=[first, second])
+        process = asyncio.create_task(control.serve(factory, path))
+        await first.started.wait()
+
+        async def delayed(issued: int, args: list[str]) -> None:
+            reader, writer = await asyncio.open_unix_connection(path)
+            writer.write(f"{issued} {' '.join(args)}\n".encode())
+            await writer.drain()
+            assert not await reader.read()
+            writer.close()
+            await writer.wait_closed()
+
+        draining = asyncio.create_task(request(DRAIN, path))
+        await first.stopping.wait()
+        premature_resume = time.monotonic_ns()
+        first.finish.set()
+        assert (await draining)[0]
+        await delayed(premature_resume, RESUME)
+        assert (await request(["status"], path))[1]["state"] == "drained"
+        previous_drain = time.monotonic_ns()
+        assert (await request(RESUME, path))[0]
+        await delayed(previous_drain, ["drain", "--owner", OTHER, "--timeout", "1"])
+        assert not second.stopping.is_set()
+        assert (await request(["status"], path))[1]["state"] == "running"
+        second.finish.set()
+        control.terminate()
+        await process
+
+    asyncio.run(asyncio.wait_for(scenario(), 4))
+
+
+def test_cli_json_and_exit_codes_including_lost_response(
+    path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def scenario() -> None:
+        control = WorkerControl()
+        first, second = HeldConsumer(), HeldConsumer()
+        process = asyncio.create_task(control.serve(Mock(side_effect=[first, second]), path))
+        await first.started.wait()
+        monkeypatch.setattr(worker_control, "request", partial(request, path=path))
+
+        async def cli(args: list[str], status: int, state: str | None, owner: str | None) -> None:
+            monkeypatch.setattr(sys, "argv", ["worker_control", *args])
+            assert await asyncio.to_thread(worker_control.main) == status
+            output = capsys.readouterr()
+            assert not output.err
+            assert len(output.out.splitlines()) == 1
+            assert json.loads(output.out) == {
+                "worker_id": control.worker_id if state else None,
+                "state": state,
+                "owner": owner,
+            }
+
+        await cli(["status"], 0, "running", None)
+        # 对端已确认，调用方未收到回执时只能按原 owner 查验并恢复。
+        _, writer = await asyncio.open_unix_connection(path)
+        writer.write(f"{time.monotonic_ns()} {' '.join(DRAIN)}\n".encode())
+        await writer.drain()
+        await first.stopping.wait()
+        await cli(["status"], 0, "draining", OWNER)
+        first.finish.set()
+        while (await request(["status"], path))[1]["state"] != "drained":
+            assert not process.done()
+        writer.close()
+        await writer.wait_closed()
+        await cli(["status"], 0, "drained", OWNER)
+        await cli(["resume", "--owner", OTHER], 1, "drained", OWNER)
+        await cli(RESUME, 0, "running", None)
+        second.finish.set()
+        await cli(["drain", "--owner", OTHER, "--timeout", "2"], 0, "drained", OTHER)
+        control.terminate()
+        await process
+        await cli(["status"], 1, None, None)
+
+    asyncio.run(asyncio.wait_for(scenario(), 5))
