@@ -354,3 +354,58 @@ it("归档登记期间空索引显示进度，归档到达后显示播放器", (
   view.rerender(page(archive, "STOPPED"));
   expect(video()).toBeInTheDocument();
 });
+
+it.each(["新运行", "同一运行新片"])(
+  "断线后%s首帧只显示实际解码处字幕，不使用预设跟随点",
+  (kind) => {
+    const next =
+      kind === "新运行"
+        ? restored
+        : {
+            ...initial,
+            live: { run_id: "old", start_ms: 0, end_ms: 120834 },
+          };
+    const row = {
+      id: "source",
+      part_no: 1,
+      sequence_no: 0,
+      start_ms: 95834,
+      end_ms: 120834,
+      precision: "SEGMENT" as const,
+      raw_version_id: "original",
+      anchor_id: "anchor",
+      corrected_version_id: null,
+      text: "先到原句。稍后新句。",
+      word_times: [
+        { offset: 0, until: 1, start_ms: 95834, end_ms: 96200 },
+        { offset: 5, until: 6, start_ms: 101000, end_ms: 102000 },
+      ],
+    };
+    const reader = (playback: Playback) => (
+      <LiveWorkbench session={session} playback={playback} segments={[row]} timeline={null} />
+    );
+    const view = render(reader(initial));
+    const old = video();
+    fireEvent.playing(old);
+    fireEvent.error(old);
+    expect(screen.queryByRole("note", { name: "视频字幕" })).toBeNull();
+    view.rerender(reader(next));
+    const fresh = video();
+    expect(fresh).not.toBe(old);
+    fireEvent.loadedMetadata(fresh);
+    expect(play).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("note", { name: "视频字幕" })).toBeNull();
+    const origin = next.live?.start_ms ?? 0;
+    Object.defineProperty(fresh, "readyState", { value: 3 });
+    // 串流恢复时浏览器可以停在邻近关键帧，playing 会先于第一次 timeupdate。
+    fireEvent.playing(fresh, { target: { currentTime: (98000 - origin) / 1000 } });
+    expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent(/^先到原句。$/);
+    expect(screen.getByText("先到原句。", { selector: "[data-source]" })).toHaveAttribute(
+      "data-playing-transcript",
+      "true",
+    );
+    expect(rail()).toHaveValue("120834");
+    fireEvent.timeUpdate(fresh, { target: { currentTime: (104500 - origin) / 1000 } });
+    expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent(/^稍后新句。$/);
+  },
+);

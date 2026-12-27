@@ -902,13 +902,24 @@ export function Playback({
         !Number.isFinite(resumeMs) ||
         resumeMs < checking.end ||
         resumeMs >= (current.end_ms ?? 0) ||
-        mediaGapAt(resumeMs)
+        // 实测首帧也可能直接越过另一处断流，不能据此确认中间录像可播。
+        mediaGaps.some(
+          (item) =>
+            item.start_ms <= resumeMs && (item.end_ms === null || item.end_ms > checking.end),
+        )
       ) {
         video.pause();
         stopAtGap(true);
         return;
       }
+      setPosition(resumeMs);
       setTransition({ ...checking, phase: "played" });
+    } else if (stream && !video.seeking && !video.error && video.readyState >= 2) {
+      // 串流重连后首个 playing 可能先于 timeupdate，解码位置也可能与请求的同步点不同。
+      // 进度条仍显示直播边缘，字幕和正文立即跟随真实画面。
+      const ms = current.start_ms + Math.round(video.currentTime * 1000);
+      if (Number.isSafeInteger(ms) && ms >= current.start_ms && current.end_ms !== null)
+        setPosition(Math.min(ms, current.end_ms));
     }
     setPlaying(true);
     setHint("");

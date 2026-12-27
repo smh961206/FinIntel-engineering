@@ -158,3 +158,33 @@ it("自然播放跨到下一片仍能回查，索引撤回证据后不能再沿�
   expect(screen.queryByRole("button", { name: "回看缺口" })).toBeNull();
   expect(slider()).toHaveValue("12000");
 });
+
+it("后片首帧解码在片内时立刻采用实测位置，缺口仍按原始起点回查", () => {
+  start();
+  video().currentTime = 1.375;
+  fireEvent.timeUpdate(video());
+  expect(slider()).toHaveValue("4000");
+  fireEvent.playing(video());
+  expect(slider()).toHaveValue("8375");
+  expect(screen.getByText("已略过 3 秒")).toBeVisible();
+  fireEvent.click(action("回看缺口"));
+  expect(slider()).toHaveValue("4000");
+});
+
+it("首帧越过第二个片内缺口时拒绝确认第一处续播", () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  render(
+    view({
+      ...archive,
+      media_gaps: [{ ...gap, start_ms: 8000, end_ms: 9000, gap_precision: "WALL_CLOCK_ESTIMATE" }],
+    }),
+  );
+  fireEvent.playing(video());
+  fireEvent.ended(video());
+  expect(screen.getByText("正在核对后续录像…")).toBeVisible();
+  video().currentTime = 2.2;
+  fireEvent.playing(video());
+  expect(slider()).toHaveValue("4000");
+  expect(screen.queryByText(/已略过/)).toBeNull();
+  expect(screen.getByText(/后续录像未能播放/)).toBeVisible();
+});
