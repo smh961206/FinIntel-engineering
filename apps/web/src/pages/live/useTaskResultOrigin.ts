@@ -1,4 +1,5 @@
 import { queryOptions, useQueries } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import { isProblemError, type ApiSchemas } from "../../api/client";
 import { getTask, type Task } from "../../api/tasks";
 import { queryKeys } from "../../api/queryKeys";
@@ -54,10 +55,13 @@ export function useTaskResultOrigin(
   // 分章中间结果只导航到同场总结。只有显式来源才核对发布任务，不从场次或通知推断。
   const explicit = !!state && Object.hasOwn(state, "taskOriginId");
   const id = explicit && session?.id === routeId ? sourceId(state, routeId) : "";
+  const { key: visit } = useLocation();
   const [query] = useQueries({
     queries: (id ? [id] : []).map((taskId) =>
       queryOptions({
-        queryKey: queryKeys.task(taskId),
+        // 重复跳入同一场次时组件未必卸载。每次导航独立核验，沿用任务前缀接收失效事件。
+        queryKey: [...queryKeys.task(taskId), "live-origin", routeId, session?.content_id, visit],
+        gcTime: 0,
         queryFn: ({ signal }) => getTask(taskId, signal),
         refetchOnMount: "always",
         retry: false,
