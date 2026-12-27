@@ -28,6 +28,9 @@ from finintel.transcription.lost import recover_asr_effect
         "approved",
         "mixed",
         "wrong_source",
+        "older",
+        "wrong_task",
+        "wrong_attempt",
         "fake",
         "lost_submitted",
     ],
@@ -38,13 +41,25 @@ def test_asr_prior_reservations_are_not_invisible_without_reported_usage(case: s
     provider = "fake" if fake else "deepseek"
     spec = {"signature": f"pcm16-v1:{provider}:fixture"}
     task = Task(id=uuid4(), input_manifest={"semantic_inputs": spec}, result_manifest={})
-    current = TaskAttempt(id=uuid4(), task_id=task.id, fence=2, dispatch_generation=2)
-    old = TaskAttempt(id=uuid4(), task_id=task.id, fence=1, dispatch_generation=1)
+    current = TaskAttempt(
+        id=uuid4(),
+        task_id=task.id,
+        attempt_no=3 if case == "older" else 2,
+        fence=2,
+        dispatch_generation=2,
+    )
+    old = TaskAttempt(
+        id=uuid4(),
+        task_id=uuid4() if case == "wrong_task" else task.id,
+        attempt_no=1,
+        fence=1,
+        dispatch_generation=1,
+    )
     recovering = case == "lost_submitted"
     attempt = current if recovering else old
     run = AgentRun(
         id=uuid4(),
-        task_attempt_id=attempt.id,
+        task_attempt_id=uuid4() if case == "wrong_attempt" else attempt.id,
         agent_kind="asr",
         input_manifest=spec,
         model_snapshot={"signature": spec["signature"], "simulated": fake},
@@ -70,7 +85,14 @@ def test_asr_prior_reservations_are_not_invisible_without_reported_usage(case: s
     result = Mock()
     result.all.return_value = rows
     db.execute.return_value = result
-    db.scalar.return_value = case in ("approved", "mixed", "wrong_source")
+    db.scalar.return_value = case in (
+        "approved",
+        "mixed",
+        "wrong_source",
+        "older",
+        "wrong_task",
+        "wrong_attempt",
+    )
     operation = receipt(db, task, current, recovering=recovering)
     if case in ("new", "released", "approved", "fake", "lost_submitted"):
         assert asyncio.run(operation) is None

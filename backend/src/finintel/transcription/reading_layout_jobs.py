@@ -594,7 +594,11 @@ class ReadingLayoutHandler:
                 if pilot:
                     await _authorize(db, spec.content_id, pilot)
                     if await prior_usage_blocks(
-                        db, context.claim.task_id, task.task.result_manifest
+                        db,
+                        context.claim.task_id,
+                        task.task.result_manifest,
+                        attempt_no=context.claim.attempt_no,
+                        prompt=PROMPT,
                     ):
                         raise WorkerExecutionError(
                             "READING_PRIOR_USAGE",

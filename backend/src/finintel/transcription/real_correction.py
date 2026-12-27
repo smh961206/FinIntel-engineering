@@ -522,7 +522,11 @@ class RealCorrectionHandler:
                 line, raw, nearby, selected, personal, approved = await self._inputs(db, spec)
                 current_task = (await context.runtime.get_task(context.claim.task_id)).task
                 if await prior_usage_blocks(
-                    db, context.claim.task_id, current_task.result_manifest
+                    db,
+                    context.claim.task_id,
+                    current_task.result_manifest,
+                    attempt_no=context.claim.attempt_no,
+                    prompt=PROMPT,
                 ):
                     raise WorkerExecutionError(
                         "CORRECTION_PRIOR_USAGE",

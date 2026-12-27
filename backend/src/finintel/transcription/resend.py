@@ -22,7 +22,7 @@ async def has_resend_approval(db: AsyncSession, task_id: UUID, ledger_id: UUID) 
 
 
 async def prior_usage_blocks(
-    db: AsyncSession, task_id: UUID, manifest: Mapping[str, object]
+    db: AsyncSession, task_id: UUID, manifest: Mapping[str, object], *, attempt_no: int, prompt: str
 ) -> bool:
     rows = (
         await db.execute(
@@ -31,7 +31,11 @@ async def prior_usage_blocks(
                 UsageLedger.id,
                 UsageLedger.quality,
                 UsageLedger.usage.contains({"real_supplier_spend": True, "simulated": False}),
+                TaskAttempt.task_id,
+                TaskAttempt.attempt_no,
+                AgentRun.agent_kind,
             )
+            .select_from(UsageReservation)
             .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
             .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
             .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
@@ -48,12 +52,15 @@ async def prior_usage_blocks(
     approved = manifest.get("resend_ledger_id")
     if not approved or len(rows) != 1:
         return True
-    state, ledger_id, quality, real_spend = rows[0]
+    state, ledger_id, quality, real_spend, owner, previous, kind = rows[0]
     return not (
         state == "settled"
         and quality == "reconciled"
         and real_spend is True
         and ledger_id is not None
         and str(ledger_id) == approved
+        and owner == task_id
+        and previous == attempt_no - 1
+        and kind == prompt
         and await has_resend_approval(db, task_id, ledger_id)
     )
