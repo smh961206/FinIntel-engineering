@@ -77,6 +77,70 @@ it("无旧状态标记也能识别成对的两段标题，孤立竖线、引语�
   ]);
 });
 
+it("日常对话概览省去纯范围栏目，原稿仍可检索和复制全部原话及原始顺序", async () => {
+  const user = userEvent.setup();
+  const source = {
+    ...report,
+    title: "家庭聚餐",
+    brief: { ...report.brief, text: "博主分享了聚餐安排。本场直播不涉及财经话题。" },
+    sections: [
+      { heading: "结论｜内容范围", text: "无财经内容。", anchor_ids: ["a"] },
+      { heading: "专题｜闲聊", text: "未出现证券市场投资表述。", anchor_ids: ["b"] },
+      { heading: "回应｜晚餐时间", text: "周六晚上见，不涉及财经话题。", anchor_ids: ["c"] },
+    ],
+    limitations: ["仅据逐字稿整理"],
+  };
+  const reading = readingSummary(source);
+  expect(reading.sections.map((row) => row.anchor_ids)).toEqual([["a"], ["b"], ["c"]]);
+  expect(reading.limitations).toEqual(source.limitations);
+  render(<LiveSummary summary={source} />);
+  const article = screen.getByRole("article");
+  expect(article).toHaveTextContent("博主分享了聚餐安排。");
+  expect(article).toHaveTextContent("周六晚上见。");
+  expect(article).not.toHaveTextContent(/财经|证券市场|核心结论|重点专题/);
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect(await navigator.clipboard.readText()).not.toMatch(/财经|证券市场/);
+  await user.click(screen.getByRole("button", { name: "查看原稿" }));
+  await user.type(screen.getByRole("searchbox"), "不涉及财经话题");
+  expect(screen.getAllByText("不涉及财经话题", { selector: "mark" })).toHaveLength(2);
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "复制总结原稿" }));
+  expect(await navigator.clipboard.readText()).toBe(
+    [
+      source.title,
+      ...[source.brief, ...source.sections].map((row) => row.heading + "\n" + row.text),
+    ].join("\n\n"),
+  );
+  await user.click(screen.getByRole("button", { name: "返回概览" }));
+  expect(article).not.toHaveTextContent("无财经内容");
+});
+
+it("不把投资风险、引语、条件和原文摘录当作日常对话的范围套话", () => {
+  const sections = [
+    "不建议买入。不要追高。",
+    "未出现证券市场投资表述，不能据此判断风险。",
+    "若不涉及财经话题，仍须遵守披露要求。",
+    "博主说“不涉及财经话题。未出现证券市场投资表述。”",
+    "不涉及财经话题？",
+    "无财经内容。",
+  ].map((text, i) => ({
+    heading: i === 5 ? "逐字稿原文" : "风险提示",
+    text,
+    anchor_ids: [String(i)],
+  }));
+  expect(readingSummary({ ...report, sections }).sections).toEqual(sections);
+});
+
+it("极短场只有范围说明时最多展示一次，保留原稿入口", () => {
+  const brief = { ...report.brief, text: "未涉及财经内容。" };
+  render(
+    <LiveSummary summary={{ ...report, brief, sections: [{ ...brief, heading: "专题｜内容" }] }} />,
+  );
+  expect(screen.getByText("未涉及财经内容。")).toBeVisible();
+  expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+  expect(screen.getByRole("button", { name: "查看原稿" })).toBeVisible();
+});
+
 it("历史章节不按位置虚构专题和互动，保留完整复制", async () => {
   const user = userEvent.setup();
   render(<LiveSummary summary={report} liveTitle="夜间复盘直播" />);

@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type RefObject } from "react";
 
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
+import { Button } from "../../components/ui/button";
 import { chapterHeading, summaryGroups, summarySection } from "./summaryTitle";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
@@ -19,25 +20,26 @@ export function LiveSummary({
   panel?: RefObject<HTMLDivElement | null>;
   active?: boolean;
 }) {
-  const summary = useMemo(() => readingSummary(original), [original]);
+  const [raw, setRaw] = useState(false);
+  const summary = useMemo(() => (raw ? original : readingSummary(original)), [original, raw]);
   const fallback = useRef<HTMLDivElement>(null);
   const [manual, setManual] = useState<string | null>(null);
   const { brief, title } = summary;
   const sessionTitle = liveTitle?.trim() ?? "";
   const copyLiveTitle = !!sessionTitle && sessionTitle !== title;
-  const body = useMemo(() => organize(summary), [summary]);
+  const body = useMemo(() => organize(summary, raw), [summary, raw]);
 
   function copyText() {
     return [
       ...(copyLiveTitle ? [sessionTitle] : []),
       title,
-      brief.heading + "\n" + brief.text,
+      ...(brief.text ? [brief.heading + "\n" + brief.text] : []),
       ...body.groups.map(({ label, items }) =>
         [label, ...items.map((row) => "- " + row.heading + "：" + row.text)].join("\n"),
       ),
       ...body.chapters.map(([name, items], i) =>
         [
-          sectionTitle(i, name),
+          raw ? name : sectionTitle(i, name),
           ...items.map(
             (row, j) =>
               (row.heading ? subheading(row.heading, j, items.length) + "\n" : "") + row.text,
@@ -53,7 +55,14 @@ export function LiveSummary({
       panel={panel ?? fallback}
       active={active}
       revision={summary}
-      copy={<CopyValue compact label="整场总结" value={copyText} onBlocked={setManual} />}
+      copy={
+        <CopyValue
+          compact
+          label={raw ? "总结原稿" : "整场总结"}
+          value={copyText}
+          onBlocked={setManual}
+        />
+      }
     >
       <div
         ref={panel ?? fallback}
@@ -65,14 +74,24 @@ export function LiveSummary({
             <h2 className="min-w-0 text-xl font-semibold leading-8 tracking-tight">
               <ReadingText text={title} />
             </h2>
+            <Button
+              variant="ghost"
+              size="compact"
+              className="shrink-0"
+              onClick={() => setRaw(!raw)}
+            >
+              {raw ? "返回概览" : "查看原稿"}
+            </Button>
           </header>
           <ManualCopy text={manual} close={() => setManual(null)} />
-          <p className="whitespace-pre-wrap text-secondary">
-            <strong className="font-semibold text-ink">
-              <ReadingText text={brief.heading} />：
-            </strong>
-            <ReadingText text={brief.text} />
-          </p>
+          {brief.text && (
+            <p className="whitespace-pre-wrap text-secondary">
+              <strong className="font-semibold text-ink">
+                <ReadingText text={brief.heading} />：
+              </strong>
+              <ReadingText text={brief.text} />
+            </p>
+          )}
           {body.groups.map((group) => (
             <SummaryGroup key={group.label} {...group} />
           ))}
@@ -81,7 +100,7 @@ export function LiveSummary({
               {body.chapters.map(([name, items], i) => (
                 <section key={i} className="space-y-3">
                   <h3 className="text-base font-semibold leading-7">
-                    <ReadingText text={sectionTitle(i, name)} />
+                    <ReadingText text={raw ? name : sectionTitle(i, name)} />
                   </h3>
                   {items.map((row, j) => (
                     <div className="space-y-1" key={j}>
@@ -127,10 +146,15 @@ function subheading(heading: string, index: number, count: number) {
 
 type Group = { label: (typeof summaryGroups)[number][1]; items: Row[] };
 
-function organize(summary: Summary) {
+function organize(summary: Summary, raw: boolean) {
   const chapters: [string, Row[]][] = [];
   const overview = new Map<string, Row[]>();
   for (const block of summary.sections) {
+    if (raw) {
+      chapters.push([block.heading, [{ ...block, heading: "" }]]);
+      continue;
+    }
+    if (!block.text.trim()) continue;
     const section = summarySection(block.heading);
     if (!section) {
       // 普通章节即使统一称谓后同名，也须保留原顺序和引用。
