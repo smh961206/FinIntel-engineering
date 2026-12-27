@@ -1040,3 +1040,64 @@ def test_unsettled_request_stops_before_navigation(monkeypatch: pytest.MonkeyPat
     assert not browser.separate_sample(page, guard)
     cta.click.assert_not_called()
     page.goto.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "case", ["playlist", "clip", "invalid", "switched", "timeout", "expired", "forbidden", "logout"]
+)
+def test_early_player_waits_only_for_current_verified_detail(
+    case: str,
+    api: dict[str, Any],
+    idle: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guard = media_guard(api, LIVE)
+    guard.media.verified = False
+    page = guard.media.page
+    assert isinstance(page, MagicMock)
+    route = player(guard, LIVE, PLAYLIST if case == "playlist" else CLIP)
+    path = API + "live-sessions/" + LIVE
+    now = [1.0]
+    monkeypatch.setattr(browser, "monotonic", lambda: now[0])
+
+    def wait(event: str, predicate: Any, *, timeout: int) -> MagicMock:
+        assert event == "response"
+        assert timeout == 8000
+        route.fetch.assert_not_called()
+        idle.assert_not_called()
+        assert guard.active_reads == 1
+        if case == "timeout":
+            raise BrowserTimeout("private")
+        reply = MagicMock(url=ORIGIN + path, status=403 if case == "forbidden" else 200)
+        reply.request.method = "GET"
+        reply.request.frame = page.main_frame
+        assert not predicate(MagicMock(url=ORIGIN + path + "/playback"))
+        assert not predicate(MagicMock(url=ORIGIN + API + "live-sessions/" + SOURCE))
+        assert predicate(reply)
+        if case == "switched":
+            guard.media.select("sample", api[path])
+            guard.observe(path + "/playback", "", api[path + "/playback"])
+        if case == "logout":
+            guard.logged = False
+        detail = fake(ORIGIN + path)
+        detail.fetch.return_value.status = reply.status
+        detail.fetch.return_value.json.return_value = api[path] | (
+            {"content_id": SOURCE} if case == "invalid" else {}
+        )
+        guard.route(detail)
+        now[0] += 8 if case == "expired" else 2
+        return reply
+
+    page.wait_for_event.side_effect = wait
+    guard.route(route)
+    page.wait_for_event.assert_called_once()
+    assert guard.active_reads == 0
+    if case in {"playlist", "clip"}:
+        idle.assert_called_once()
+        route.fetch.assert_called_once_with(max_redirects=0, timeout=6000)
+        route.fulfill.assert_called_once()
+        assert not guard.errors
+    else:
+        route.fetch.assert_not_called()
+        route.abort.assert_called_once()
+        assert set(guard.errors) - {"reads_blocked"}
