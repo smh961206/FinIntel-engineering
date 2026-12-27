@@ -1153,7 +1153,14 @@ export function LiveWorkbench({
                 )}
               </section>
             )}
-            <SelectionActions key={edition} root={root} id={session.id} />
+            {panelName !== "总结" && (
+              <SelectionActions
+                key={[session.id, session.content_id, panelName, edition].join(":")}
+                root={panelName === "逐字稿" ? transcript : chronology}
+                revision={panelName === "逐字稿" ? rows : topics}
+                id={session.id}
+              />
+            )}
             <span role="status" aria-label="逐字稿更新" className="sr-only">
               {unseen > 0 && `有 ${unseen} 段新内容`}
             </span>
