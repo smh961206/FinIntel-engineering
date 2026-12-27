@@ -2,7 +2,7 @@
 
 import os
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -17,7 +17,9 @@ from config_status import CONFIG_STATUS_API  # type: ignore[import-not-found]  #
 from test_finintel_login_browser import (  # noqa: E402
     API,
     ORIGIN,
+    SAMPLE_TITLE,
     SIZES,
+    ZONE,
     Guard,
     inspect_pages,
     mark,
@@ -66,9 +68,10 @@ def samples(guard: Guard, fixtures: dict[str, Any]) -> dict[str, Any]:
     sessions = []
     for index, sid in enumerate((LIVE, SOURCE, OLD)):
         content = key(f"1100000{index}")
-        day = (guard.day - timedelta(days=index)).isoformat()
+        day = (guard.sample_day - timedelta(days=index)).isoformat()
         session: dict[str, Any] = {
             "id": sid,
+            "title": SAMPLE_TITLE if sid == LIVE else "合成历史直播",
             "content_id": content,
             "creator_id": key("01020304"),
             "creator_name": "申明辉" if sid == LIVE else "离线合成博主",
@@ -174,6 +177,16 @@ def samples(guard: Guard, fixtures: dict[str, Any]) -> dict[str, Any]:
     return api
 
 
+def live_listing(rows: list[dict[str, Any]], params: dict[str, list[str]]) -> dict[str, Any]:
+    query = params.get("q", [""])[0]
+    if query:
+        rows = [row for row in rows if row["id"].startswith(query) or row["title"] == query]
+    if "from" in params and "to" in params:
+        start, end = (datetime.fromisoformat(params[key][0]) for key in ("from", "to"))
+        rows = [row for row in rows if start <= datetime.fromisoformat(row["detected_at"]) < end]
+    return listing(rows)
+
+
 def task_listing(rows: list[dict[str, Any]], params: dict[str, list[str]]) -> dict[str, Any]:
     query = params.get("q", [""])[0]
     state = {"待核验": "PARTIAL_SUCCESS", "部分完成": "PARTIAL_SUCCESS", "已完成": "SUCCESS"}.get(
@@ -255,7 +268,8 @@ def chapter_detail(page: Page, tid: str) -> bool:
 
 
 def verify(browser: Browser, width: int, height: int) -> bool:
-    guard = Guard()
+    # 昨日有合成样本，今日空列表。日期按北京时间动态生成。
+    guard = Guard(datetime.now(ZONE).date() - timedelta(days=1))
     # 该模块导入时用 Node 加载前端样本。纯 Python 离线单测无需启动它。
     from test_tasks_browser import fixtures  # type: ignore[import-not-found]
 
@@ -291,12 +305,7 @@ def verify(browser: Browser, width: int, height: int) -> bool:
             if path == API + "tasks":
                 data = task_listing(data["items"], values)
             elif path == API + "live-sessions":
-                rows = data["items"]
-                if "q" in values:
-                    rows = [r for r in rows if r["id"].startswith(values["q"][0])]
-                if "from" in values:
-                    rows = [r for r in rows if r["id"] == LIVE]
-                data = listing(rows)
+                data = live_listing(data["items"], values)
             guard.observe(path, url.query, data)
             guard.loaded[path] += 1
             route.fulfill(json=data)

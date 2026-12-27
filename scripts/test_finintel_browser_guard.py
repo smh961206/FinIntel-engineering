@@ -13,6 +13,7 @@ from check_finintel_delivery_fixture import (
     PUBLISHED,
     SOURCE,
     UNKNOWN,
+    live_listing,
     samples,
     task_listing,
 )
@@ -20,12 +21,14 @@ from test_finintel_login_browser import (
     API,
     LOGIN,
     ORIGIN,
+    SAMPLE_TITLE,
     Guard,
     confirmed_origin,
     day_bounds,
     pending_scope,
     report_check,
     summary_task,
+    valid_args,
 )
 
 
@@ -101,12 +104,14 @@ def test_failed_route_never_exposes_arguments(phase: str) -> None:
     assert "private" not in str(guard.errors)
 
 
-def test_today_requires_matching_session_and_delivered_version() -> None:
-    guard = Guard()
-    guard.day = date(2026, 12, 27)
+def test_empty_today_and_previous_day_require_matching_session_and_delivered_version() -> None:
+    guard = Guard(date(2026, 12, 27))
+    guard.day = guard.list_day = date(2026, 12, 28)
     session = "12345678-1111-4222-8333-012345678901"
     row = {
         "id": session,
+        "title": SAMPLE_TITLE,
+        "creator_id": "12345678-1111-4222-8333-012345678903",
         "content_id": "12345678-1111-4222-8333-012345678902",
         "creator_name": "申明辉",
         "session_state": "CLOSED",
@@ -115,13 +120,32 @@ def test_today_requires_matching_session_and_delivered_version() -> None:
         "ended_at": "2026-12-27T00:05:00Z",
     }
     path = API + "live-sessions"
-    query = urlencode({"from": "2026-12-26T16:00:00Z", "to": "2026-12-27T16:00:00Z"})
+    params = {"from": "2026-12-26T16:00:00Z", "to": "2026-12-27T16:00:00Z"}
+    query = urlencode(params | {"q": SAMPLE_TITLE})
+    today = {"from": "2026-12-27T16:00:00Z", "to": "2026-12-28T16:00:00Z"}
+    assert not live_listing([row], {k: [v] for k, v in today.items()})["items"]
+    guard.observe(path, urlencode(today), {"items": []})
+    assert guard.scoped
+    assert guard.in_range
+    assert not guard.scoped_ids
+    guard.observe(path, query, {"items": [row]})
+    assert not bool(guard.target)
+    guard.list_day = guard.sample_day
+    guard.observe(path, urlencode(params), {"items": [row]})
+    assert not bool(guard.target)
+    guard.observe(path, query, {"items": [row], "next_cursor": "more"})
+    assert not bool(guard.target)
+    guard.observe(path, query, {"items": [row, row]})
+    assert not bool(guard.target)
     guard.observe(path, query, {"items": [row | {"detected_at": "2026-12-26T15:59:59Z"}]})
     assert guard.scoped
     assert not bool(guard.in_range)
     assert not bool(guard.target)
     for patch in (
+        {"title": SAMPLE_TITLE + "其他"},
         {"platform": "douyin"},
+        {"ended_at": "2026-12-27T08:00:00"},
+        {"started_at": "2026-12-26T15:59:59Z"},
         {"creator_name": "其他"},
         {"session_state": "FINALIZING"},
         {"ended_at": "2026-12-27T16:00:00Z"},
@@ -132,6 +156,14 @@ def test_today_requires_matching_session_and_delivered_version() -> None:
     assert guard.target == session
     assert guard.in_range
     detail = row | {"analysis_progress": {"summary_state": "READY", "task_id": "published"}}
+    for patch in (
+        {"creator_id": LIVE},
+        {"content_id": SOURCE},
+        {"title": "其他"},
+        {"session_state": "ACTIVE"},
+    ):
+        guard.observe(path + "/" + session, "", detail | patch)
+        assert not bool(guard.target_verified)
     guard.observe(path + "/" + session, "", detail)
     assert guard.target_verified
     assert not bool(guard.report_stage)
@@ -291,3 +323,19 @@ def test_only_current_publication_passes(current: bool, replaced: bool, accepted
 
     origin.get_by_text.side_effect = locate
     assert confirmed_origin(origin) is accepted
+
+
+@pytest.mark.parametrize(
+    ("args", "terminal", "allowed"),
+    [
+        (["--sample-day", "2026-12-27"], True, True),
+        (["--sample-day", "2026-12-27"], False, False),
+        (["--sample-day", "2026-12-26"], True, False),
+        (["--sample-day", "2026-12-27", "extra"], True, False),
+        (["--password", "synthetic"], True, False),
+        (["--preflight"], False, True),
+        ([], False, False),
+    ],
+)
+def test_login_arguments(args: list[str], terminal: bool, allowed: bool) -> None:
+    assert valid_args(args, terminal=terminal) is allowed
