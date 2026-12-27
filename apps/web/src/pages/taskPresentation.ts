@@ -1,9 +1,12 @@
 import {
+  visibleSession,
   isPlatformAuth,
   needsReconciliation,
   taskDisplayState,
   safeErrorCode,
 } from "./taskGuidance";
+import type { ApiSchemas } from "../api/client";
+import { readSessionFilter } from "./live/sessionTasks";
 import type { Task } from "../api/tasks";
 import { formatBeijingTime } from "../lib/utils";
 
@@ -104,7 +107,7 @@ export function liveResultTarget(task: Task) {
     task.kind === "live.topics"
       ? { label: "定位时间轴", panel: "时间轴" }
       : task.kind === "live.summary"
-        ? { label: "查看直播总结", panel: "总结" }
+        ? { label: "查看整场总结", panel: "总结" }
         : ["live_segment.asr", "live_segment.correct", "transcript.reading_layout"].includes(
               task.kind,
             )
@@ -113,9 +116,51 @@ export function liveResultTarget(task: Task) {
   if (!target) return null;
   const available =
     task.kind === "live.summary"
-      ? hasStructuredSummaryResult(task.context?.result_detail)
+      ? hasStructuredSummaryResult(task.context?.result_detail) &&
+        task.result_version_ids.length === 1 &&
+        !!readSessionFilter(task.result_version_ids[0] ?? null) &&
+        task.context?.result_detail?.version_id === task.result_version_ids[0]
       : task.context?.playback_start_ms != null;
   return available ? target : null;
+}
+
+// 正式发布任务保留来源，供直播页核对当前版本；中间产出仅定位同场页签。
+export function taskLiveLink(task: Task, summary?: ApiSchemas["LiveTranscriptSummary"] | null) {
+  const session = visibleSession(task);
+  if (!session) return null;
+  const target = liveResultTarget(task);
+  if (task.kind === "live.summary") {
+    if (
+      !summary ||
+      summary.content_id !== task.content_id ||
+      summary.session_id !== session ||
+      !readSessionFilter(summary.task_id) ||
+      !summary.version ||
+      !summary.title ||
+      !(summary.brief.text.trim() || summary.sections.some((section) => section.text.trim()))
+    )
+      return null;
+    if (!target) {
+      if (
+        task.result_version_ids.length ||
+        task.context?.result_detail?.version_id != null ||
+        summary.task_id === task.id
+      )
+        return null;
+      return { label: "查看整场总结", state: { taskSession: session, livePanel: "总结" } };
+    }
+  }
+  if (!target) return null;
+  return {
+    label: target.label,
+    state: {
+      taskSession: session,
+      taskOriginId: task.id,
+      taskStart: task.context?.playback_start_ms,
+      taskSequence: task.context?.sequence ?? undefined,
+      livePanel: target.panel,
+    },
+  };
 }
 
 export function registeredResultLabel(kind: string, count: number) {
