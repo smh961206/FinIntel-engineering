@@ -3,14 +3,19 @@
 import asyncio
 import os
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from finintel.ai.models import ASRResponse
 from finintel.db.models import (
+    AgentRun,
+    BudgetPeriod,
     Content,
     Creator,
     Document,
@@ -19,6 +24,9 @@ from finintel.db.models import (
     PlatformAccount,
     Report,
     Task,
+    TaskAttempt,
+    UsageLedger,
+    UsageReservation,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.states import TaskState
@@ -26,7 +34,7 @@ from finintel.runtime.task_context import read_task_contexts
 from finintel.runtime.task_delivery import delivery_state, read_delivery
 from finintel.runtime.task_filters import TaskFilters, scope_counts
 from finintel.runtime.task_paging import task_page
-from finintel.timeline.coverage import Coverage
+from finintel.timeline.coverage import Coverage, verified_empty_asr
 from finintel.timeline.summary_view import published_summary
 
 pytestmark = [
@@ -394,6 +402,160 @@ async def _check(platform: str) -> None:
                 )
             await db.flush()
             assert await read_delivery(db, historical) == ({historical[0].id}, set())
+            await _check_receipts(db, content, review)
             await db.rollback()
     finally:
         await database.dispose()
+
+
+async def _check_receipts(db: AsyncSession, content: UUID, review: dict[str, Any]) -> None:
+    now = datetime.now(UTC)
+    periods = [
+        BudgetPeriod(
+            kind=kind,
+            period_start=now,
+            period_end=now + timedelta(days=1),
+            currency="CNY",
+            limit_amount=Decimal("1"),
+        )
+        for kind in ("day", "month")
+    ]
+    doc = Document(content_id=content, kind="raw_asr")
+    db.add_all([doc, *periods])
+    await db.flush()
+
+    async def charge(
+        task: Task,
+        run: AgentRun,
+        amount: Decimal,
+        usage: dict[str, Any],
+        request: str | None = None,
+    ) -> UsageLedger:
+        db.add(task)
+        await db.flush()
+        attempt = TaskAttempt(
+            task_id=task.id, attempt_no=1, fence=1, state="SUCCEEDED", ended_at=now
+        )
+        db.add(attempt)
+        await db.flush()
+        run.task_attempt_id = attempt.id
+        db.add(run)
+        await db.flush()
+        reservation = UsageReservation(
+            agent_run_id=run.id,
+            request_key=str(uuid4()),
+            day_budget_id=periods[0].id,
+            month_budget_id=periods[1].id,
+            estimated_amount=amount,
+            state="settled",
+        )
+        db.add(reservation)
+        await db.flush()
+        ledger = UsageLedger(
+            reservation_id=reservation.id,
+            entry_key=str(uuid4()),
+            provider="fixture",
+            provider_request_id=request,
+            native_amount=amount,
+            native_currency="CNY",
+            budget_amount=amount,
+            budget_currency="CNY",
+            fx_rate=Decimal("1"),
+            pricing_snapshot={},
+            quality="reported",
+            usage={"simulated": False, "real_supplier_spend": True, **usage},
+        )
+        db.add(ledger)
+        await db.flush()
+        return ledger
+
+    def record(kind: str, result: dict[str, Any]) -> Task:
+        return Task(
+            kind=kind,
+            content_id=content,
+            state="PARTIAL_SUCCESS",
+            idempotency_key=str(uuid4()),
+            result_manifest=result,
+        )
+
+    refused = {
+        **review["candidate"],
+        "agent_run_id": str(uuid4()),
+        "output": None,
+        "reason": "证据不足，拒绝回答",
+    }
+    task = record("prompt.test.summary", {"prompt_review": {**review, "candidate": refused}})
+    candidate = AgentRun(
+        id=UUID(refused["agent_run_id"]),
+        agent_kind="PT-010",
+        model_snapshot={},
+        input_manifest={},
+        state="PARTIAL",
+    )
+    await charge(task, candidate, Decimal("0.0001"), {})
+    assert await read_delivery(db, [task]) == ({task.id}, set())
+
+    attempt = {
+        "outcome": "empty",
+        "duration_seconds": "1",
+        "usage": {"audio_seconds": "1", "requests": 1},
+        "cost_currency": "CNY",
+        "actual_cost": "0.01",
+    }
+    response = ASRResponse.model_validate(
+        {
+            "text": "",
+            "provider_request_id": "gain",
+            "cost_currency": "CNY",
+            "actual_cost": "0.02",
+            "duration_seconds": "1",
+            "usage": {"audio_seconds": "2", "requests": 2},
+            "attempts": [
+                {
+                    **attempt,
+                    "role": "initial",
+                    "preprocessing": "pcm16-v1",
+                    "provider_request_id": "raw",
+                },
+                {
+                    **attempt,
+                    "role": "empty_recovery",
+                    "preprocessing": "gain-v1",
+                    "provider_request_id": "gain",
+                },
+            ],
+        }
+    ).model_dump(mode="json")
+    assert verified_empty_asr(response, "VALIDATED")
+    cases: list[Task] = []
+    for revision, (request, amount) in enumerate(
+        [("gain", "0.02"), ("other", "0.02"), ("gain", "0.01")], 1
+    ):
+        vid = uuid4()
+        owner = record(
+            "live_segment.asr",
+            {
+                "empty_recovery": "still_empty",
+                "raw_version_id": str(vid),
+                "result_version_ids": [str(vid)],
+            },
+        )
+        run = AgentRun(agent_kind="asr", model_snapshot={}, input_manifest={}, state="VALIDATED")
+        receipt = await charge(owner, run, Decimal(amount), response["usage"], request)
+        owner.result_manifest = {**owner.result_manifest, "ledger_id": str(receipt.id)}
+        db.add(
+            DocumentVersion(
+                id=vid,
+                document_id=doc.id,
+                revision=revision,
+                origin="source",
+                schema_version="raw_asr.v1",
+                input_hash="fixture",
+                body="",
+                payload=response,
+                agent_run_id=run.id,
+            )
+        )
+        cases.append(owner)
+    await db.flush()
+    assert await read_delivery(db, cases) == ({cases[0].id}, set())
