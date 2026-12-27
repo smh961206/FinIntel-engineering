@@ -10,8 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.errors import ProviderNotFound, SchemaValidationError, SemanticValidationError
 from finintel.ai.models import AgentOutcomeKind
+from finintel.ai.runtime import IncompleteChapter
 from finintel.ai.scene_routing import FrozenRoute
-from finintel.ai.summary_stages import compact_summary_refs
+from finintel.ai.summary_stages import compact_summary_refs, full_chapter_page
 from finintel.db.models import AgentRun, Task, TaskAttempt, UsageReservation
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
@@ -20,6 +21,7 @@ from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerEx
 
 from . import edition
 from .analysis import AnalysisHandler, Plan
+from .chapter_receipts import chapter_receipts_match
 from .coverage import Coverage, Line
 from .final_store import current, publish_report
 from .hierarchy import SummaryNode
@@ -29,7 +31,7 @@ from .summary_view import (
     _NUMBER,
     LOCAL_ASSEMBLY_NOTE,
     LOCAL_CHAPTER_NOTE,
-    partial_summary,
+    numbers,
 )
 from .transcript_final import (
     FrozenInput,
@@ -281,6 +283,33 @@ def chapter_excerpt(lines: tuple[Line, ...]) -> Output:
     }
 
 
+def supplement_chapter(lines: tuple[Line, ...], model: Output) -> tuple[Output, list[str]]:
+    """保留末轮合规小节。缺项从本页冻结采用稿另列摘录，不向原观点追加引用。"""
+    sources = {str(line.anchor_id): numbers(line.text) for line in lines}
+    if len(sources) != len(lines):
+        raise ValueError("本页原文引用重复")
+    cited: set[str] = set()
+    for section in model["sections"]:
+        refs = section["anchor_refs"]
+        if numbers(section["text"]) - set().union(*(sources[ref] for ref in refs)):
+            raise ValueError("分章正文数字缺少引用依据")
+        cited.update(refs)
+    if numbers(model["brief"]) - set().union(*(sources[r] for r in model["brief_anchor_refs"])):
+        raise ValueError("分章摘要数字缺少引用依据")
+    missing = tuple(line for line in lines if str(line.anchor_id) not in cited)
+    if not cited or not missing:
+        raise ValueError("分章缺引范围无效")
+    local = chapter_excerpt(missing)
+    sections = [*model["sections"], *local["sections"]]
+    notes = list(dict.fromkeys([*model["limitations"], LOCAL_CHAPTER_NOTE]))
+    if len(sections) > 100 or len(notes) > 50:
+        # report v1 无法容纳额外小节时也只替换当前页，不截断正文和证据。
+        return chapter_excerpt(lines), list(sources)
+    return {**model, "sections": sections, "limitations": notes}, [
+        str(line.anchor_id) for line in missing
+    ]
+
+
 class ContinueStage(Exception):
     def __init__(self, key: str):
         self.key = key
@@ -325,8 +354,21 @@ class SummaryStage:
 
     async def call(self, key: str, node: SummaryNode) -> Output:
         if key in self.saved:
-            output = dict(self.saved[key]["output"])
+            step = self.saved[key]
+            output = dict(step["output"])
             self.validate(node, output)
+            if "local_anchor_refs" in step:
+                refs = step["local_anchor_refs"]
+                local = chapter_excerpt(tuple(x for x in node.lines if str(x.anchor_id) in refs))
+                tail = len(local["sections"])
+                model_refs = {r for s in output["sections"][:-tail] for r in s["anchor_refs"]}
+                if (
+                    refs
+                    != [str(x.anchor_id) for x in node.lines if str(x.anchor_id) not in model_refs]
+                    or output["sections"][-tail:] != local["sections"]
+                    or LOCAL_CHAPTER_NOTE not in output["limitations"]
+                ):
+                    raise ValueError("分章检查点摘录与冻结原文不一致")
             return output
         if self.source:
             # 只补缺页，保留已完成的分页与归并。没有模型运行的本地结果不填 run_id。
@@ -363,7 +405,24 @@ class SummaryStage:
                 retryable=False,
                 side_effect_state="unknown",
             )
-        if (
+        supplement = (
+            isinstance(result, IncompleteChapter)
+            and result.kind == AgentOutcomeKind.FAILURE
+            and full_chapter_page(node.payload)
+            and key.startswith("chapter_page:")
+            and self.plan.draft.semantic_inputs.get("summary_stage") == "chapters"
+        )
+        if supplement:
+            async with ctx.runtime.database.session() as db:
+                if not await chapter_receipts_match(db, ctx.claim, request, result.trace):
+                    raise WorkerExecutionError(
+                        "UNKNOWN_EXTERNAL_EFFECT",
+                        "分章补引缺少完整结算凭据",
+                        retryable=False,
+                        side_effect_state="unknown",
+                    )
+            await self.authority()
+        elif (
             result.kind != AgentOutcomeKind.VALIDATED
             or not result.output
             or result.trace.simulated_cost
@@ -385,10 +444,16 @@ class SummaryStage:
                 retry_after_seconds=result.retry_after_seconds,
                 side_effect_state="confirmed",
             )
-        output = result.output
+        local_refs: list[str] = []
         try:
-            if compact_summary_refs(node.payload):
-                output = edition.restore(output, request.envelope)
+            if supplement and isinstance(result, IncompleteChapter):
+                model = edition.restore(result.candidate, request.envelope)
+                output, local_refs = supplement_chapter(node.lines, model)
+            else:
+                assert result.output
+                output = result.output
+                if compact_summary_refs(node.payload):
+                    output = edition.restore(output, request.envelope)
             self.validate(node, output)
         except (KeyError, ValueError, SchemaValidationError, SemanticValidationError) as exc:
             await ctx.runtime.abort_workflow_step(
@@ -405,6 +470,10 @@ class SummaryStage:
             "run_id": str(result.trace.agent_run_id),
             "output": output,
         }
+        if local_refs:
+            checkpoint.update(
+                local=True, local_anchor_refs=local_refs, model_failure="uncited_chapter_anchors"
+            )
         await ctx.runtime.save_workflow_checkpoint(ctx.claim, WORKFLOW, key, checkpoint)
         self.saved[key] = checkpoint
         return output
@@ -721,7 +790,10 @@ class SummaryStage:
                 result["run_id"] = (runs or inherited)[-1]
             if report:
                 run_id = None if self.source else UUID((runs or inherited)[-1])
-                result.update(await publish_report(db, report, self.plan.base, task.id, run_id))
+                published = await publish_report(db, report, self.plan.base, task.id, run_id)
+                if not published.get("result_version_ids"):
+                    raise ValueError("整场总结未取得本次发布版本")
+                result.update(published)
             else:
                 request_key = str(self.plan.draft.semantic_inputs.get("request_key", ""))
                 result.update(
@@ -732,13 +804,8 @@ class SummaryStage:
                 )
             return result
 
-        return ExecutionOutcome(
-            TaskState.PARTIAL_SUCCESS
-            if self.source or (report and partial_summary(report))
-            else TaskState.SUCCESS,
-            {},
-            publish=promote,
-        )
+        # 业务完成以本步有效产出及发布事务提交为准。来源及材料缺口另存诊断。
+        return ExecutionOutcome(TaskState.SUCCESS, {}, publish=promote)
 
 
 def fits(node: SummaryNode) -> bool:

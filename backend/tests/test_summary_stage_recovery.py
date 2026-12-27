@@ -349,7 +349,7 @@ def test_scanner_resumes_a_failed_v13_chapter_then_dispatches_overview_and_detai
         task.state = outcome.state
         if phase == "chapters":
             run.assert_not_awaited()
-    assert records[-1].state == TaskState.PARTIAL_SUCCESS
+    assert records[-1].state == TaskState.SUCCESS
     assert run.await_count == 2
     assert asyncio.run(handler.scan(runtime, live=False, selected=coverage.session_id)) is None
     assert runtime.create_task.await_count == 3
@@ -428,7 +428,7 @@ def test_settled_page_failure_reuses_checkpoint_and_advances_once(
     assert repeat.draft.idempotency_key() == current.idempotency_key
     stage, run, _ = _execution(recovery, current, failed, monkeypatch)
     result = asyncio.run(stage.execute())
-    assert result.state == TaskState.PARTIAL_SUCCESS
+    assert result.state == TaskState.SUCCESS
     current.result_manifest = asyncio.run(_publish(result, current))
     current.state = result.state
     assert current.result_manifest["source_task_id"] == str(failed.id)
@@ -452,7 +452,7 @@ def test_settled_page_failure_reuses_checkpoint_and_advances_once(
 
 
 @pytest.mark.parametrize("phase", ["overview", "detail"])
-def test_failed_edition_publishes_only_checked_material_as_partial(
+def test_failed_edition_publishes_only_checked_material_with_diagnostics(
     phase: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     frozen = _fixture(3)
@@ -501,14 +501,13 @@ def test_failed_edition_publishes_only_checked_material_as_partial(
     publish = AsyncMock(return_value={"result_version_ids": [str(uuid4())]})
     monkeypatch.setattr(summary_tasks, "publish_report", publish)
     result = asyncio.run(stage.execute())
-    assert result.state == TaskState.PARTIAL_SUCCESS
+    assert result.state == TaskState.SUCCESS
     asyncio.run(_publish(result, current))
     assert publish.await_args is not None
     report = publish.await_args.args[1]
     assert publish.await_args.args[-1] is None
     run.assert_not_called()
     view = summary_view(report, session_id=coverage.session_id, content_id=coverage.content_id)
-    assert view.partial
     assert not coverage.partial
     assert LOCAL_ASSEMBLY_NOTE in view.limitations
     assert view.citations == coverage.lines
@@ -610,7 +609,7 @@ def test_reclaimed_incomplete_step_never_resends(
     run.assert_not_called()
 
 
-def test_detail_after_local_merge_is_still_partial(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_detail_after_local_merge_keeps_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
     frozen = _fixture(3)
     coverage = frozen.coverage
     base = _jobs(coverage)[0]
@@ -641,12 +640,11 @@ def test_detail_after_local_merge_is_still_partial(monkeypatch: pytest.MonkeyPat
         trace=SimpleNamespace(cost_unknown=False, simulated_cost=False, agent_run_id=uuid4()),
     )
     result = asyncio.run(stage.execute())
-    assert result.state == TaskState.PARTIAL_SUCCESS
+    assert result.state == TaskState.SUCCESS
     asyncio.run(_publish(result, current))
     assert publish.await_args is not None
     report = publish.await_args.args[1]
     view = summary_view(report, session_id=coverage.session_id, content_id=coverage.content_id)
-    assert view.partial
     assert not coverage.partial
     assert LOCAL_CHAPTER_NOTE in view.limitations
 
