@@ -104,6 +104,11 @@ function ResultButton({
   );
 }
 
+// D03-02 首批每组展示五条，主动加载更多沿用原有分页大小。
+function resultLimit(cursor: string | null) {
+  return cursor ? 6 : 5;
+}
+
 function uniqueResults<T extends { id: string }>(items: T[]) {
   return [...new Map(items.map((item) => [item.id, item])).values()];
 }
@@ -183,7 +188,8 @@ export function CommandPalette({
   const creators = useInfiniteQuery({
     queryKey: ["creators", "list", "command-search", { q: serverQuery }],
     initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) => listCreators(pageParam, signal, serverQuery, 6),
+    queryFn: ({ signal, pageParam }) =>
+      listCreators(pageParam, signal, serverQuery, resultLimit(pageParam)),
     getNextPageParam: (page) => page.next_cursor,
     enabled,
     retry: false,
@@ -192,7 +198,8 @@ export function CommandPalette({
   const live = useInfiniteQuery({
     queryKey: ["live", "list", "command-search", { q: serverQuery }],
     initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) => listLive(pageParam, signal, { q: serverQuery, limit: 6 }),
+    queryFn: ({ signal, pageParam }) =>
+      listLive(pageParam, signal, { q: serverQuery, limit: resultLimit(pageParam) }),
     getNextPageParam: (page) => page.next_cursor,
     enabled,
     retry: false,
@@ -202,7 +209,12 @@ export function CommandPalette({
     queryKey: ["tasks", "list", "command-search", { q: serverQuery }],
     initialPageParam: null as string | null,
     queryFn: ({ signal, pageParam }) =>
-      listTasks({ q: serverQuery, limit: 6, signal, ...(pageParam ? { cursor: pageParam } : {}) }),
+      listTasks({
+        q: serverQuery,
+        limit: resultLimit(pageParam),
+        signal,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
     getNextPageParam: (page) => page.next_cursor,
     enabled,
     retry: false,
