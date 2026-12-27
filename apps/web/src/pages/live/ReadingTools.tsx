@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState, type RefObject } from "react";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { offset } from "./playbackTime";
 
@@ -11,10 +11,12 @@ type SelectedSource = {
 export function SelectionActions({
   root,
   revision,
+  onSelection,
   id,
 }: {
   root: RefObject<HTMLDivElement | null>;
   revision: readonly unknown[];
+  onSelection: () => void;
   id: string;
 }) {
   const [manual, setManual] = useState<string | null>(null);
@@ -37,6 +39,7 @@ export function SelectionActions({
     )
       setSelected(undefined);
   }, [root, revision, selected]);
+  const holdReading = useEffectEvent(onSelection);
   useEffect(() => {
     function update() {
       const selection = window.getSelection();
@@ -69,6 +72,8 @@ export function SelectionActions({
             text.replaceAll("\n", "\n> "),
         );
       }
+      // 长按或键盘选文不一定触发滚动。只让当前面板中可复制的正文暂停跟随。
+      if (parts.length) holdReading();
       setSelected(
         parts.length
           ? {

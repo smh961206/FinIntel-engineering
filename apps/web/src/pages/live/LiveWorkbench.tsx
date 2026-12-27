@@ -1171,6 +1171,9 @@ export function LiveWorkbench({
                 key={[session.id, session.content_id, panelName, edition].join(":")}
                 root={panelName === "逐字稿" ? transcript : chronology}
                 revision={panelName === "逐字稿" ? rows : topics}
+                onSelection={
+                  panelName === "逐字稿" ? holdManualReading : () => setTimelineHold(true)
+                }
                 id={session.id}
               />
             )}

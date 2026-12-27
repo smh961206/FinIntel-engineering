@@ -27,6 +27,7 @@ it("页签切换时关闭选文工具，隐藏的旧选区事件不能带到新�
   expect(copy()).toBeNull();
   select(old);
   expect(copy()).toBeNull();
+  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
   select(screen.getByText("板块观察"));
   expect(quote()).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "逐字稿" }));
@@ -92,3 +93,38 @@ it("从在播到收尾，未变的选文仍能复制，后页内容不混入原�
   expect(await navigator.clipboard.readText()).toBe(first.text);
   expect(quote()).toBeNull();
 });
+
+it.each(["逐字稿", "时间轴"] as const)(
+  "%s 无需先滚动，选中正文后新内容不抢位置，主动恢复才跟随",
+  (panel) => {
+    const page = (more: boolean) => (
+      <LiveWorkbench
+        session={session}
+        openPanel={panel}
+        segments={more ? [first, last] : [first]}
+        timeline={{ ...timeline, entries: [...timeline.entries] }}
+      />
+    );
+    const view = render(page(false));
+    const text = screen.getByText(panel === "逐字稿" ? first.text : "板块观察");
+    const scroller = text.closest<HTMLElement>(".app-scrollbar");
+    if (!scroller) throw Error("缺少阅读滚动区");
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 160 },
+      scrollHeight: { value: 800 },
+    });
+    scroller.scrollTop = 93;
+    select(text);
+    view.rerender(page(true));
+    expect(scroller.scrollTop).toBe(93);
+    expect(copy()).toBeVisible();
+    const mode = screen.getByRole("status", { name: "阅读模式" });
+    expect(mode).toHaveTextContent("自由阅读");
+    window.getSelection()?.removeAllRanges();
+    fireEvent(document, new Event("selectionchange"));
+    expect(copy()).toBeNull();
+    expect(mode).toHaveTextContent("自由阅读");
+    fireEvent.click(screen.getByRole("button", { name: "回到最新内容" }));
+    expect(mode).toHaveTextContent("跟随最新");
+  },
+);
