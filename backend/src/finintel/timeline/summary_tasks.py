@@ -440,6 +440,11 @@ class SummaryStage:
         config = context.runtime.config
         self.width = config.queues.queues["batch_analysis"].concurrency if config else 1
 
+    async def _check_chapter_base(self, db: AsyncSession, *, lock: bool = False) -> None:
+        _, head = await current(db, self.coverage.session_id, self.plan.content, lock=lock)
+        if (head.id if head else None) != self.plan.base:
+            raise ValueError("分章报告基线已变化")
+
     async def authority(self) -> None:
         self.context.lease.check()
         async with self.handler.stack.runtime.database.session() as db:
@@ -448,7 +453,13 @@ class SummaryStage:
                 or await ready_coverage(db, self.coverage.session_id, frozen=True) != self.coverage
             ):
                 raise TaskSuperseded("总结授权或冻结输入已变化")
-            if self.plan.draft.semantic_inputs.get("summary_stage") == "regenerate":
+            stage = self.plan.draft.semantic_inputs.get("summary_stage")
+            if stage == "chapters":
+                try:
+                    await self._check_chapter_base(db)
+                except ValueError as exc:
+                    raise TaskSuperseded("分章报告基线已变化") from exc
+            if stage == "regenerate":
                 _, head = await current(db, self.coverage.session_id, self.plan.content)
                 if not head or head.id != self.plan.base:
                     raise TaskSuperseded("重新生成前报告已经更新")
@@ -518,7 +529,6 @@ class SummaryStage:
                         retryable=False,
                         side_effect_state="unknown",
                     )
-            await self.authority()
         elif (
             result.kind != AgentOutcomeKind.VALIDATED
             or not result.output
@@ -541,6 +551,12 @@ class SummaryStage:
                 retry_after_seconds=result.retry_after_seconds,
                 side_effect_state="confirmed",
             )
+        if self.plan.draft.semantic_inputs.get("summary_stage") == "chapters":
+            # 返回及补引结算核验后再检查人工改版。过期不能抹去已确认的调用。
+            try:
+                await self.authority()
+            except TaskSuperseded as exc:
+                raise TaskSuperseded(str(exc), confirmed=True) from exc
         local_refs: list[str] = []
         try:
             if supplement and isinstance(result, IncompleteChapter):
@@ -895,6 +911,8 @@ class SummaryStage:
                 != self.coverage
             ):
                 raise ValueError("总结发布基线已变化")
+            if self.chapter_plan is not None:
+                await self._check_chapter_base(db, lock=True)
             result: dict[str, object] = {
                 "workflows": {WORKFLOW: {"steps": self.saved, "inflight": []}}
                 if self.source or earlier
