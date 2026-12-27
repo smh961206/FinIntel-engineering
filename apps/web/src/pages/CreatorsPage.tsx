@@ -42,7 +42,7 @@ import { useSession } from "../session/SessionProvider";
 import { platform, publicationMonitorNotice, root, roomErrorMessage } from "./creatorConfig";
 import { Avatar, StateBadge, Failure } from "./creatorUi";
 import { ReadFailure } from "../components/ReadFailure";
-import { BindForm, RoomBinding } from "./CreatorBinding";
+import { AccountAuthorization, BindForm, RoomBinding } from "./CreatorBinding";
 import { ManagementAction } from "./CreatorManagement";
 import { CreatorDirectory } from "./CreatorDirectory";
 
@@ -71,12 +71,18 @@ function Profile({ id }: { id: string }) {
   });
   const { hash } = useLocation();
   const selected = detail.data?.accounts.find((account) => hash === "#account-" + account.id)?.id;
+  const bindSelected =
+    hash === "#bind" &&
+    detail.data?.creator.active &&
+    !detail.data.accounts.length &&
+    !health.isPending;
   useEffect(() => {
-    if (!selected) return;
-    const card = document.getElementById("account-" + selected);
-    card?.focus({ preventScroll: true });
+    if (!selected && !bindSelected) return;
+    const card = document.getElementById(selected ? "account-" + selected : "bind");
+    const target = bindSelected ? (card?.querySelector("input") ?? card) : card;
+    target?.focus({ preventScroll: true });
     card?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
+  }, [selected, bindSelected]);
   const [switchTarget, setSwitchTarget] = useState<{
     creator: Creator;
     account: Account;
@@ -333,6 +339,11 @@ function Profile({ id }: { id: string }) {
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
+              {switchTarget && (
+                <span className="mb-2 block break-all font-medium text-ink">
+                  {switchTarget.creator.name} · {platform[switchTarget.account.platform]}账号
+                </span>
+              )}
               {closing
                 ? "本场正在等待下播确认或封存，为保证录像和正常关场状态，暂不能立即关闭监控。"
                 : switchTarget?.session
@@ -486,6 +497,7 @@ function Profile({ id }: { id: string }) {
                     {roomErrorMessage(account, canManage)}
                   </p>
                 ) : null}
+                {canManage && <AccountAuthorization account={account} />}
               </div>
               <div
                 role="group"

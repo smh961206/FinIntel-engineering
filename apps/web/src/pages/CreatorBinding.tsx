@@ -41,6 +41,51 @@ import { CopyValue } from "../components/CopyValue";
 import { validProfileUrl, platform, root, roomBase, roomNumberFor } from "./creatorConfig";
 import { Failure, PlatformBadge } from "./creatorUi";
 
+export function AccountAuthorization({ account }: { account: Account }) {
+  const { setPanel } = usePlatformAuthPanel();
+  // 只订阅底栏读回的授权状态，账号卡片不单独轮询或触发平台复核。
+  const credentials = useQuery({
+    queryKey: [...queryKeys.credentials, "platform"],
+    queryFn: ({ signal }) => listCredentials(signal),
+    enabled: false,
+  });
+  const needsCheck =
+    account.room_binding_state !== "VERIFIED" && account.room_error_code === "WAITING_AUTH";
+  const credential =
+    credentials.isSuccess && !credentials.isPaused
+      ? credentials.data.items.find((item) => item.platform === account.platform)
+      : undefined;
+  if (
+    !needsCheck &&
+    (credentials.isPending || (credential?.state === "valid" && credential.reusable))
+  )
+    return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-warning">
+      {!needsCheck && (
+        <span>
+          {credential?.state === "expired"
+            ? "平台授权已过期"
+            : credential?.state === "missing" || credential?.state === "revoked"
+              ? "尚未授权"
+              : "平台授权待确认"}
+        </span>
+      )}
+      <Button
+        type="button"
+        size="compact"
+        variant="ghost"
+        className="px-1 text-accent"
+        aria-haspopup="dialog"
+        onClick={() => setPanel(account.platform)}
+      >
+        <ShieldCheck aria-hidden />
+        查看{platform[account.platform]}授权
+      </Button>
+    </div>
+  );
+}
+
 export function BindForm({
   mode,
   creator,
@@ -107,11 +152,14 @@ export function BindForm({
     return "绑定后自动查找直播间。直播监控需手动开启，作品监控暂时只保存设置。";
   }
   const valid = validProfileUrl(target, url);
+  const existing = !valid && accounts.find((row) => validProfileUrl(row.platform, url));
   return (
     <div
+      id="bind"
+      tabIndex={-1}
       aria-label="添加平台账号"
       role="group"
-      className="surface-panel @container/bind min-w-0 space-y-3 p-3 @[740px]:p-4"
+      className="surface-panel @container/bind min-w-0 scroll-m-4 space-y-3 p-3 focus:outline-none focus:ring-2 focus:ring-accent @[740px]:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         {!accounts.length && mode !== "auth" && (
@@ -207,7 +255,10 @@ export function BindForm({
                     : "https://www.douyin.com/user/sec_uid"
               }
               onChange={(e) => {
-                setUrl(e.target.value);
+                const value = e.target.value;
+                const detected = available.find((kind) => validProfileUrl(kind, value));
+                if (detected) setSelected(detected);
+                setUrl(value);
                 setKey(newIdempotencyKey());
                 bind.reset();
               }}
@@ -224,7 +275,9 @@ export function BindForm({
           </div>
           {url && !valid && (
             <p id="profile-help" className="text-xs text-warning">
-              请粘贴个人主页或官方分享短链，可保留分享参数。直播间链接不可用。
+              {existing
+                ? "已绑定" + platform[existing.platform] + "账号。如需更换，请点对应账号旁的铅笔。"
+                : "请粘贴个人主页或官方分享短链，可保留分享参数。直播间链接不可用。"}
             </p>
           )}
           <Failure error={bind.error} />

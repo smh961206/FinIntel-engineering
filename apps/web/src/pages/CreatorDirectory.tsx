@@ -6,13 +6,14 @@ import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, cursorPageItems } from "../lib/usePagination";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { UserPlus, ChevronRight, Plus, UsersRound, Radio } from "lucide-react";
+import { UserPlus, ChevronRight, Plus, UsersRound, CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isProblemError } from "../api/client";
 import { PageHeader } from "../components/PageHeader";
 import { createCreator, listCreators, type Account, type Creator } from "../api/creators";
 import { Button } from "../components/ui/button";
+import { StatusBadge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
 import { RefreshLine } from "../components/ui/skeleton";
 import { RowSkeletons } from "../components/Loading";
@@ -132,16 +133,47 @@ function AccountHeadings() {
   );
 }
 
+function bindingNotice(account: Account) {
+  if (account.room_binding_state === "VERIFIED" || account.room_binding_state === "RESOLVING")
+    return null;
+  if (account.room_error_code === "WAITING_AUTH") return "直播间核验需要授权";
+  if (account.room_binding_state === "CONFLICT" || account.room_error_code === "TARGET_MISMATCH")
+    return "请核对直播间归属";
+  if (account.room_binding_state === "INVALID") return "请核对直播间号";
+  if (account.room_error_code || account.room_binding_state === "UNKNOWN")
+    return "直播间核验未完成";
+  return account.live_enabled ? "直播间待绑定" : null;
+}
+
+function MonitorSetting({
+  label,
+  enabled,
+  active,
+  notice,
+}: {
+  label: string;
+  enabled: boolean;
+  active: boolean;
+  notice?: string;
+}) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span className="@[740px]:sr-only">{label}</span>
+      {!enabled || notice ? (
+        <span className="text-balance text-muted">{enabled ? notice : "未开启"}</span>
+      ) : (
+        <StatusBadge tone={active ? "accent" : "neutral"}>
+          {active ? "已开启" : "已配置"}
+        </StatusBadge>
+      )}
+    </span>
+  );
+}
+
 function AccountLine({ creator, account }: { creator: Creator; account: Account }) {
   const id = accountIdentifier(account);
   const displayId = id ? id.label + " · " + id.value : account.external_id;
-  const live = account.live_enabled;
-  const issue = ["INVALID", "CONFLICT"].includes(account.room_binding_state)
-    ? "绑定需检查"
-    : account.room_binding_state !== "VERIFIED" &&
-        (account.room_error_code || account.room_binding_state === "UNKNOWN")
-      ? "核验异常"
-      : null;
+  const issue = bindingNotice(account);
   return (
     <div
       role="group"
@@ -157,39 +189,33 @@ function AccountLine({ creator, account }: { creator: Creator; account: Account 
           to={"/creators/" + creator.id + "#account-" + account.id}
           title={platform[account.platform]}
           aria-label={"查看" + platform[account.platform] + "账号设置"}
+          aria-describedby={"account-info-" + account.id}
         >
           <PlatformBadge kind={account.platform} />
         </Link>
-        <span
-          className="min-w-0 flex-1 truncate font-mono text-xs text-secondary"
-          title={displayId}
-        >
-          {displayId}
-        </span>
-        {issue && <span className="basis-full text-warning">{issue}</span>}
-      </span>
-      <span className="inline-flex flex-wrap items-center gap-x-1.5">
-        <span className="@[740px]:sr-only">作品监控</span>
-        <span className="text-balance text-muted">
-          {account.publication_enabled ? publicationMonitorNotice : "未开启"}
-        </span>
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="@[740px]:sr-only">直播监控</span>
-        {live ? (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-medium",
-              creator.active ? "bg-accent-soft text-accent" : "bg-surface-muted text-secondary",
-            )}
-          >
-            <Radio aria-hidden className="size-3.5" />
-            {creator.active ? "已开启" : "已配置"}
+        <span id={"account-info-" + account.id} className="min-w-0 flex-1">
+          <span className="block truncate font-mono text-xs text-secondary" title={displayId}>
+            {displayId}
           </span>
-        ) : (
-          <span className="text-muted">未开启</span>
-        )}
+          {issue && (
+            <span className="mt-1 flex items-start gap-1 text-warning">
+              <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              {issue}
+            </span>
+          )}
+        </span>
       </span>
+      <MonitorSetting
+        label="作品监控"
+        enabled={account.publication_enabled}
+        notice={publicationMonitorNotice}
+        active={creator.active}
+      />
+      <MonitorSetting
+        label="直播监控"
+        enabled={account.live_enabled}
+        active={creator.active && account.room_binding_state === "VERIFIED"}
+      />
     </div>
   );
 }
@@ -221,7 +247,19 @@ function CreatorRow({ row, accounts }: { row: Creator; accounts: Account[] | und
           </div>
         ) : (
           <div className={cn(accountColumns, "py-4 text-xs text-muted")}>
-            <span>{accounts ? "未绑定" : "信息不可用"}</span>
+            <span className="flex flex-wrap items-center gap-x-2">
+              {accounts ? "未绑定" : "信息不可用"}
+              {accounts && row.active && (
+                <Link
+                  className="relative inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                  to={"/creators/" + row.id + "#bind"}
+                  aria-label={"为" + row.name + "绑定账号"}
+                >
+                  <Plus aria-hidden className="size-3.5" />
+                  绑定账号
+                </Link>
+              )}
+            </span>
             <span className="hidden @[740px]:inline" aria-hidden>
               —
             </span>
@@ -295,7 +333,7 @@ export function CreatorDirectory({
   );
   return (
     <div className="@container space-y-5">
-      <PageHeader description="管理博主档案、平台账号与监控设置">
+      <PageHeader description="点博主名称管理档案，点平台账号调整监控。作品监控暂时只保存设置。">
         <CreateDialog />
       </PageHeader>
       {alerts.isError && !alerts.isFetchNextPageError && (
@@ -326,7 +364,11 @@ export function CreatorDirectory({
       )}
       <section className="surface-panel relative overflow-clip" aria-label="博主列表">
         <RefreshLine active={list.isRefetching} />
-        <PanelTitle icon={UsersRound} title="博主列表" />
+        <PanelTitle
+          icon={UsersRound}
+          title="博主列表"
+          link={{ to: "/live", label: "查看直播中心" }}
+        />
         <div
           ref={measureToolbar}
           className="list-toolbar flex flex-wrap items-center justify-between gap-3"
