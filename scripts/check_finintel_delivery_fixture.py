@@ -69,6 +69,7 @@ def samples(guard: Guard, fixtures: dict[str, Any]) -> dict[str, Any]:
     for index, sid in enumerate((LIVE, SOURCE, OLD)):
         content = key(f"1100000{index}")
         day = (guard.sample_day - timedelta(days=index)).isoformat()
+        publisher = PUBLISHED if sid == SOURCE else key(f"9999000{index}")
         session: dict[str, Any] = {
             "id": sid,
             "title": SAMPLE_TITLE if sid == LIVE else "合成历史直播",
@@ -91,7 +92,7 @@ def samples(guard: Guard, fixtures: dict[str, Any]) -> dict[str, Any]:
             "analysis_progress": {
                 "summary_state": "READY",
                 "summary_message": "整场总结已生成。",
-                "task_id": PUBLISHED if sid == SOURCE else key("99990000"),
+                "task_id": publisher,
                 "audio_bps": 10000,
                 "transcript_bps": 8000,
                 "correction_bps": 8000,
@@ -106,7 +107,41 @@ def samples(guard: Guard, fixtures: dict[str, Any]) -> dict[str, Any]:
         api[detail] = session
         api[detail + "/playback"] = {"session_id": sid, "items": [], "media_gaps": []}
         path = API + "contents/" + content
-        api[path + "/transcript"] = listing([line(0), line(2), line(3), line(4)])
+        transcript = []
+        for i, text in (
+            (0, "先观察流入。"),
+            (2, "再观察走势。"),
+            (3, "注意风险。"),
+            (4, "收盘复核。"),
+        ):
+            transcript.append(
+                {
+                    **line(i),
+                    "text": text,
+                    "raw_text": text,
+                    "id": key(f"1200{index:02d}{i:02d}"),
+                    "anchor_id": key(f"1300{index:02d}{i:02d}"),
+                    "raw_version_id": key(f"1400{index:02d}{i:02d}"),
+                }
+            )
+        api[path + "/transcript"] = listing(transcript)
+        citations = [
+            {
+                field: row[field]
+                for field in (
+                    "anchor_id",
+                    "raw_version_id",
+                    "corrected_version_id",
+                    "start_ms",
+                    "end_ms",
+                    "precision",
+                    "text",
+                    "raw_text",
+                )
+            }
+            for row in transcript[:2]
+        ]
+        first, second = (item["anchor_id"] for item in citations)
         api[path + "/timeline"] = {
             "content_id": content,
             "version_id": key("99000000"),
@@ -114,19 +149,23 @@ def samples(guard: Guard, fixtures: dict[str, Any]) -> dict[str, Any]:
             "missing_ranges": [{"start_ms": 1000, "end_ms": 2000, "reason": "ASR_MISSING"}],
         }
         api[path + "/live-summary"] = {
-            "task_id": PUBLISHED if sid == SOURCE else key("99990000"),
+            "task_id": publisher,
             "session_id": sid,
             "content_id": content,
-            "version": "1" * 64,
+            "version": str(index + 1) * 64,
             "partial": sid == OLD,
             "simulated": False,
             "title": "下播分章汇编",
-            "brief": {"heading": "核心摘要", "text": "合成摘要正文。", "anchor_ids": []},
+            "brief": {
+                "heading": "核心摘要",
+                "text": "观察流入与走势。",
+                "anchor_ids": [first, second],
+            },
             "sections": [
-                {"heading": "资金观察｜流入方向", "text": "先观察流入。", "anchor_ids": []},
-                {"heading": "资金观察｜盘后走势", "text": "再观察走势。", "anchor_ids": []},
+                {"heading": "资金观察｜流入方向", "text": "先观察流入。", "anchor_ids": [first]},
+                {"heading": "资金观察｜盘后走势", "text": "再观察走势。", "anchor_ids": [second]},
             ],
-            "citations": [],
+            "citations": citations,
             "gaps": [],
             "transcribed_bps": 8000,
             "limitations": ["本地摘录"],

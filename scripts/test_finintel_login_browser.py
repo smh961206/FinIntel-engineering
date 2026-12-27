@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from finintel.timeline.summary_view import LiveTranscriptSummary, require_readable
 from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import Locator, Page, Route, sync_playwright
 from playwright.sync_api import TimeoutError as BrowserTimeout
@@ -24,6 +25,7 @@ ORIGIN = "http://127.0.0.1:8080"
 API = "/api/v1/"
 LOGIN = API + "session/login"
 SIZES = ((1440, 900), (390, 844))
+SESSION_DETAIL = re.compile(r"/api/v1/live-sessions/[a-f0-9-]{36}")
 READS = re.compile(
     r"/api/v1/(session|health|snapshot|creators(?:/[a-f0-9-]{36}(?:/accounts)?)?|credentials|"
     # 仅状态 DTO，服务端不解密供应商密钥。禁止运行配置、历史、发布等入口。
@@ -134,15 +136,26 @@ def failure_kind(exc: Exception) -> str:
 
 
 def readable_report(data: dict[str, Any]) -> bool:
-    version = data.get("version")
-    sections = data.get("sections") or []
+    # 浏览器拿到的是完整阅读投影，不能套用通知允许省略原文的兼容例外。
+    # 冻结 coverage 不在响应中，逐行一致性由服务端 published_summary 核验。
+    rate = data.get("transcribed_bps")
+    if data.get("simulated") is not False or (
+        rate is not None and (type(rate) is not int or not 0 <= rate <= 10000)
+    ):
+        return False
+    try:
+        view = LiveTranscriptSummary.model_validate(data)
+        require_readable(view)
+    except ValueError:
+        # 校验错误可能含原文，禁止记录异常详情。
+        return False
+    # 同时兼容尚未升级 ca499651 的本机验证包，拒绝倒置区间和空版本。
     return (
-        isinstance(version, str)
-        and bool(version.strip())
-        and isinstance(sections, list)
-        and any(
-            isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()
-            for item in [data.get("brief"), *sections]
+        bool(view.version.strip() and view.task_id)
+        and all(0 <= item.start_ms < item.end_ms for item in view.citations)
+        and all(
+            gap.start_ms >= 0 and (gap.end_ms is None or gap.start_ms < gap.end_ms)
+            for gap in view.gaps
         )
     )
 
@@ -181,14 +194,34 @@ class Guard:
 
         self.empty_ranges = False
         self.summary_ready = False
-        self.summary_task = ""
-        self.summary_readable = False
-        self.summary_path = ""
+        # 只保留归属，不缓存正文。任务页可先读报告，详情页可先读场次。
+        self.releases: dict[str, tuple[str, str]] = {}
+        self.reports: dict[str, tuple[str, str]] = {}
         self.check_pending = False
         self.pending_queries = 0
         self.pending_mismatches = 0
         self.completed_filter = 0
         self.completed_rows_valid = False
+
+    def clear_reports(self) -> None:
+        self.releases.clear()
+        self.reports.clear()
+
+    def report_matches(self, sid: str, *, publisher: str = "", chapter: str = "") -> bool:
+        release = self.releases.get(sid)
+        if not release:
+            return False
+        path, task = release
+        return (
+            bool(task)
+            and self.reports.get(path) == (sid, task)
+            and (not publisher or task == publisher)
+            and task != chapter
+        )
+
+    @property
+    def summary_readable(self) -> bool:
+        return self.target_verified and self.summary_ready and self.report_matches(self.target)
 
     def observe(self, path: str, query: str, data: dict[str, Any]) -> None:
         if path == API + "live-sessions":
@@ -212,9 +245,25 @@ class Guard:
                     )
                     self.target = str(UUID(row["id"]))
                 if original != (self.target, self.target_identity):
-                    self.target_verified = self.summary_readable = False
-        elif self.target and path == API + "live-sessions/" + self.target:
+                    self.target_verified = False
+                    self.clear_reports()
+        elif SESSION_DETAIL.fullmatch(path):
+            sid = path.rsplit("/", 1)[1]
             detail = data
+            progress = detail.get("analysis_progress") or {}
+            previous = self.releases.pop(sid, None)
+            if (
+                detail.get("id") == sid
+                and detail.get("session_state") == "CLOSED"
+                and progress.get("summary_state") in {"READY", "PARTIAL"}
+                and progress.get("task_id")
+            ):
+                report_path = API + "contents/" + str(UUID(detail["content_id"])) + "/live-summary"
+                self.releases[sid] = (report_path, progress["task_id"])
+            if previous and previous != self.releases.get(sid):
+                self.reports.pop(previous[0], None)
+            if sid != self.target:
+                return
             self.target_verified = (
                 detail["id"] == self.target
                 and sample_matches(detail, self.sample_day)
@@ -222,7 +271,6 @@ class Guard:
             )
             mark("sample_closed_verified", self.target_verified)
             if not self.target_verified:
-                self.summary_readable = False
                 return
             self.report_stage = any(
                 item.get("kind") in {"live.partial_report", "live.partial_report.index"}
@@ -230,27 +278,13 @@ class Guard:
             )
             mark("report_stage_registered", self.report_stage)
 
-            progress = detail.get("analysis_progress") or {}
             self.empty_ranges = bool(progress.get("empty_asr_ranges"))
             self.summary_ready = progress.get("summary_state") == "READY"
-            task = progress.get("task_id") or ""
-            summary_path = API + "contents/" + str(UUID(detail["content_id"])) + "/live-summary"
-            if not self.summary_ready or (task, summary_path) != (
-                self.summary_task,
-                self.summary_path,
-            ):
-                self.summary_readable = False
-            self.summary_task, self.summary_path = task, summary_path
-        elif self.summary_path and path == self.summary_path:
-            self.summary_readable = bool(
-                data.get("session_id") == self.target
-                and path == API + "contents/" + str(data.get("content_id")) + "/live-summary"
-                and self.summary_task
-                and data.get("task_id") == self.summary_task
-                and self.target_verified
-                and self.summary_ready
-                and readable_report(data)
-            )
+        elif path.endswith("/live-summary"):
+            self.reports.pop(path, None)
+            expected_path = f"{API}contents/{data.get('content_id')}/live-summary"
+            if path == expected_path and readable_report(data):
+                self.reports[path] = (data["session_id"], data["task_id"])
         elif path == API + "tasks":
             params = parse_qs(query)
             if self.check_pending:
@@ -366,8 +400,16 @@ class Guard:
         try:
             response = route.fetch(max_redirects=0, timeout=8000)
             phase = "inspect"
-            if path == self.summary_path and response.status != 200:
-                self.summary_readable = False
+            if response.status != 200:
+                if path.endswith("/live-summary"):
+                    self.reports.pop(path, None)
+                elif SESSION_DETAIL.fullmatch(path):
+                    sid = path.rsplit("/", 1)[1]
+                    release = self.releases.pop(sid, None)
+                    if release:
+                        self.reports.pop(release[0], None)
+                    if sid == self.target:
+                        self.target_verified = False
             if 300 <= response.status < 400:
                 self.errors["redirects_blocked"] += 1
                 route.abort()
@@ -383,9 +425,9 @@ class Guard:
                 self.logged = data.get("authenticated") is True
             elif response.status == 200 and (
                 path == API + "live-sessions"
-                or path == API + "live-sessions/" + self.target
+                or SESSION_DETAIL.fullmatch(path)
                 or path == API + "tasks"
-                or path == self.summary_path
+                or path.endswith("/live-summary")
             ):
                 self.observe(path, url.query, response.json())
             if response.status == 200:
@@ -669,7 +711,8 @@ def confirmed_origin(origin: Locator) -> bool:
     return not replaced and origin.get_by_text("当前总结由这项任务发布。", exact=True).is_visible()
 
 
-def summary_task(page: Page, chapter: bool) -> bool:
+def summary_task(page: Page, guard: Guard, chapter: bool) -> bool:
+    guard.clear_reports()
     result = history_id(page, "c72f8197" if chapter else "3715a0df", "697109fc")
     mark("historical_task_found", bool(result))
     mark(("chapter" if chapter else "published") + "_sample_unavailable", not result)
@@ -720,10 +763,16 @@ def summary_task(page: Page, chapter: bool) -> bool:
         ok &= not origin.count()
     else:
         ok &= confirmed_origin(origin)
+    matched = guard.report_matches(
+        sid, publisher="" if chapter else task, chapter=task if chapter else ""
+    )
+    mark("chapter_report_verified" if chapter else "published_report_verified", matched)
+    ok &= matched
     return measure(page, "summary_target") and ok and urlsplit(page.url).path == "/live/" + sid
 
 
-def historical_headings(page: Page) -> bool:
+def historical_headings(page: Page, guard: Guard) -> bool:
+    guard.clear_reports()
     sid = history_id(page, "60f2c9e0")
     mark("historical_live_found", bool(sid))
     mark("headings_sample_unavailable", not sid)
@@ -736,7 +785,9 @@ def historical_headings(page: Page) -> bool:
     headings = article.locator("h3").filter(has_text="资金观察")
     mark("funds_headings", headings.count())
     grouped = headings.count() == 1 and headings.first.locator("..").locator("h4").count() >= 2
-    return measure(page, "historical_summary") and grouped
+    matched = guard.report_matches(sid)
+    mark("headings_report_verified", matched)
+    return measure(page, "historical_summary") and grouped and matched
 
 
 def visit_day(page: Page, guard: Guard, day: date, name: str) -> bool:
@@ -775,8 +826,8 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     guard.target = ""
     guard.target_verified = False
     guard.report_stage = False
-    guard.summary_readable = guard.summary_ready = guard.empty_ranges = False
-    guard.summary_path = guard.summary_task = ""
+    guard.summary_ready = guard.empty_ranges = False
+    guard.clear_reports()
     ok = step(
         "creators", lambda: visit(page, guard, "creators", "/creators", "博主列表", "creators")
     )
@@ -899,9 +950,9 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     ok &= step("refresh", refresh)
     ok &= step("filters", lambda: task_filters(page, guard))
     ok &= step("retired_filter", lambda: retired_filter(page, guard))
-    ok &= step("chapter", lambda: summary_task(page, True))
-    ok &= step("published", lambda: summary_task(page, False))
-    ok &= step("headings", lambda: historical_headings(page))
+    ok &= step("chapter", lambda: summary_task(page, guard, True))
+    ok &= step("published", lambda: summary_task(page, guard, False))
+    ok &= step("headings", lambda: historical_headings(page, guard))
     return ok
 
 
