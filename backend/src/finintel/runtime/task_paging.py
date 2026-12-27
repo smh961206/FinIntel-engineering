@@ -28,6 +28,7 @@ from finintel.db.models import Task, TaskAttempt
 from finintel.runtime.errors import InvalidTaskInput
 from finintel.runtime.models import TaskSort
 from finintel.runtime.task_context import task_charge_entries
+from finintel.runtime.task_delivery import center_state
 
 STATE_ORDER = (
     "FAILED",
@@ -155,7 +156,12 @@ def _order_key(query: Select[Task], sort: TaskSort) -> tuple[Select[Task], Colum
         return query, Task.updated_at.expression
     if sort == "state":
         ranks = {name: index for index, name in enumerate(reversed(STATE_ORDER), start=1)}
-        return query, case(ranks, value=Task.state)
+        state = (
+            Task.state
+            if query.get_execution_options().get("raw_task_state_order")
+            else center_state()
+        )
+        return query, case(ranks, value=state)
     if sort == "cost":
         return _cost_order(query)
     if sort == "duration":

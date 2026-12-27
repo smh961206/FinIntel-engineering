@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, text
+from sqlalchemy import ColumnElement, and_, case, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,6 +76,7 @@ from finintel.runtime.states import (
     is_terminal_task_state,
 )
 from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
+from finintel.runtime.task_delivery import center_state, read_delivery, recovered_failure_clause
 from finintel.runtime.task_filters import TaskFilters, scope_counts
 from finintel.runtime.task_paging import latest_attempt_times, task_page
 from finintel.search import contains, label_selected, search_terms
@@ -160,7 +161,6 @@ def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
         options: list[ColumnElement[bool]] = [
             contains(Task.id, term),
             contains(Task.kind, term),
-            contains(Task.state, term),
             contains(Task.control, term),
             contains(Task.control_reason, term),
             contains(Task.content_id, term),
@@ -185,8 +185,14 @@ def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
             if label_selected(term, kind, label, *aliases):
                 options.append(task_stage_clause(kind))
         for state, label in TASK_STATE_LABELS.items():
-            if label_selected(term, label):
-                options.append(Task.state == state)
+            aliases = ("已完成",) if state == "SUCCESS" else ()
+            if label_selected(term, state, label, *aliases):
+                options.append(
+                    (center_state() if state in ("SUCCESS", "PARTIAL_SUCCESS") else Task.state)
+                    == state
+                )
+        if label_selected(term, "已恢复"):
+            options.append(recovered_failure_clause())
         for control, label in TASK_CONTROL_LABELS.items():
             if label_selected(term, label):
                 options.append(Task.control == control)
@@ -299,6 +305,7 @@ class TaskView:
     delete_blocker: str | None = None
     context: TaskContext | None = None
     duration_ms: int | None = None
+    delivered: bool = False
 
     def dto(self) -> TaskDTO:
         manifest = dict(self.task.result_manifest)
@@ -322,7 +329,9 @@ class TaskView:
             stage=task_stage(self.task.kind, self.task.input_manifest),
             content_id=self.task.content_id,
             context=self.context,
-            state=TaskState(self.task.state),
+            state=TaskState.SUCCESS
+            if self.delivered and self.task.state == "PARTIAL_SUCCESS"
+            else TaskState(self.task.state),
             control=TaskControl(self.task.control),
             reason=task_display_reason(self.task),
             progress=(None if self.task.progress is None else float(self.task.progress)),
@@ -539,6 +548,8 @@ class TaskRuntime:
 
     async def get_task(self, task_id: uuid.UUID, *, visible_only: bool = False) -> TaskView:
         async with UnitOfWork(self.database.session_factory) as uow:
+            if visible_only:
+                await page_snapshot(uow.session)
             task = (
                 await uow.session.scalar(
                     select(Task).where(Task.id == task_id, visible("task", Task.id))
@@ -550,8 +561,13 @@ class TaskRuntime:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             attempt_no = await self._latest_attempt_no(uow.session, task_id)
             blocker = await task_delete_blocker(uow.session, task) if visible_only else None
+            delivered, recovered = await read_delivery(uow.session, [task] if visible_only else [])
             contexts = (
-                await read_task_contexts(uow.session, [task], detail=True) if visible_only else {}
+                await read_task_contexts(
+                    uow.session, [task], detail=True, delivered=delivered, recovered=recovered
+                )
+                if visible_only
+                else {}
             )
             await uow.commit()
             return TaskView(
@@ -559,6 +575,7 @@ class TaskRuntime:
                 attempt_no=attempt_no,
                 delete_blocker=blocker,
                 context=contexts.get(task.id),
+                delivered=task.id in delivered,
             )
 
     async def list_tasks(
@@ -610,7 +627,10 @@ class TaskRuntime:
                 uow.session, query, filters.sort or "created", cursor, limit
             )
             attempts = await latest_attempt_times(uow.session, [row.id for row in rows])
-            contexts = await read_task_contexts(uow.session, rows)
+            delivered, recovered = await read_delivery(uow.session, rows)
+            contexts = await read_task_contexts(
+                uow.session, rows, delivered=delivered, recovered=recovered
+            )
             await uow.commit()
             return (
                 [
@@ -619,6 +639,7 @@ class TaskRuntime:
                         attempt_no=attempts[row.id][0] if row.id in attempts else 0,
                         duration_ms=attempts[row.id][1] if row.id in attempts else None,
                         context=contexts.get(row.id),
+                        delivered=row.id in delivered,
                     )
                     for row in rows
                 ],
@@ -2255,17 +2276,18 @@ class TaskRuntime:
     ) -> None:
         if task.workflow_run_id is None:
             return
-        states = list(
-            (
-                await session.execute(
-                    select(Task.state).where(Task.workflow_run_id == task.workflow_run_id)
-                )
-            )
-            .scalars()
-            .all()
-        )
+        scope = Task.workflow_run_id == task.workflow_run_id
+        states = list(await session.scalars(select(Task.state).where(scope)))
         if not states or not all(is_terminal_task_state(state) for state in states):
             return
+        if any(state in ("FAILED", "PARTIAL_SUCCESS") for state in states):
+            # 只对已收尾的混合工作流核验交付，其他工作流不能抵销本次失败。
+            state_expr = case(
+                (recovered_failure_clause(same_workflow=True), "SUCCESS"), else_=center_state()
+            )
+            states = list(await session.scalars(select(state_expr).where(scope)))
+            if not states or not all(is_terminal_task_state(state) for state in states):
+                return
         workflow_run = await session.scalar(
             select(WorkflowRun).where(WorkflowRun.id == task.workflow_run_id).with_for_update()
         )
