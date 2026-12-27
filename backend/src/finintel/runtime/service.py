@@ -138,10 +138,24 @@ TASK_STATE_LABELS = {
     "WAITING_BUDGET": "等待预算",
     "WAITING_AUTH": "等待授权",
     "RETRY_WAITING": "重试等待",
-    "PARTIAL_SUCCESS": "部分完成",
+    "PARTIAL_SUCCESS": "待核验",
     "FAILED": "失败",
     "CANCELLED": "已取消",
     "SUCCESS": "成功",
+}
+
+# 完整交付状态词只查投影，不能被内容标题、旧错误码或相邻状态的子串扩大。
+# 旧文案只做精确兼容，避免“完成”同时命中待核验任务。
+_DELIVERY_TERMS = {
+    "待核验": "PARTIAL_SUCCESS",
+    "结果待核验": "PARTIAL_SUCCESS",
+    "任务结果待核验": "PARTIAL_SUCCESS",
+    "部分完成": "PARTIAL_SUCCESS",
+    "PARTIAL_SUCCESS": "PARTIAL_SUCCESS",
+    "已完成": "SUCCESS",
+    "完成": "SUCCESS",
+    "成功": "SUCCESS",
+    "SUCCESS": "SUCCESS",
 }
 
 TASK_CONTROL_LABELS = {
@@ -158,6 +172,17 @@ def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
         return None
     clauses: list[ColumnElement[bool]] = []
     for term in terms:
+        if state_term := _DELIVERY_TERMS.get(term.upper()):
+            clauses.append(center_state() == state_term)
+            continue
+        if term == "输入缺失":
+            clauses.append(
+                and_(
+                    Task.kind == "runtime.fake",
+                    Task.input_manifest["fake_mode"].astext == "partial_success",
+                )
+            )
+            continue
         options: list[ColumnElement[bool]] = [
             contains(Task.id, term),
             contains(Task.kind, term),
