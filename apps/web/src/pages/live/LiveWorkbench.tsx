@@ -44,6 +44,7 @@ import { cn } from "../../lib/utils";
 import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
 import { useLayoutStore } from "../../stores/layoutStore";
 import { TranscriptPanel } from "./TranscriptPanel";
+import { transcriptAnchor, transcriptAnchorKey, useTranscriptResume } from "./useTranscriptResume";
 import { useWorkbenchSplit } from "./useWorkbenchSplit";
 
 type Segment = ApiSchemas["TranscriptSegment"];
@@ -195,7 +196,7 @@ export function LiveWorkbench({
     },
     [recordAutoScroll],
   );
-  const pendingReadingScroll = useRef<{ key: string; top: number } | null>(null);
+  const pendingReadingScroll = useRef(new Map<string, string>());
   const readingScrollTimer = useRef<number | null>(null);
   const trackPosition = useCallback(
     (ms: number | null, playing: boolean, wantsPlay: boolean, muted: boolean) => {
@@ -225,10 +226,7 @@ export function LiveWorkbench({
   const tab = useTabIdentity();
   const savedTranscriptScroll = readTabValue<number>(tab, "live.reading.transcriptScroll", 0);
   const savedTimelineScroll = readTabValue<number>(tab, "live.reading.timelineScroll", 0);
-  const savedReadingScroll = useRef({
-    transcript: savedTranscriptScroll,
-    timeline: savedTimelineScroll,
-  });
+  const initialTimelineScroll = useRef(savedTimelineScroll);
   const [transcriptHold, setTranscriptHold] = useState<"manual" | "inspect" | null>(() =>
     readTabValue<string>(tab, "live.reading.search", "").trim() ? "inspect" : null,
   );
@@ -453,6 +451,7 @@ export function LiveWorkbench({
   function openTopicTranscript(topic: Topic) {
     const anchor = topic.anchor_ids[0];
     if (!current || !anchor) return;
+    resume.cancel();
     pause();
     holdTranscript("manual");
     setTimelineHold(true);
@@ -549,16 +548,45 @@ export function LiveWorkbench({
     setClickedLine(null);
     setSearch("");
   }
+  const resume = useTranscriptResume({
+    tab: tab === "/live/" + session.id ? tab : null,
+    content: session.content_id,
+    savedTop: savedTranscriptScroll,
+    root,
+    panel: transcript,
+    active: panelName === "逐字稿",
+    interrupted: !!(
+      origin ||
+      openPanel ||
+      keyword ||
+      composing ||
+      taskStart !== null ||
+      taskSequence !== null
+    ),
+    pending: !!(loading?.transcript || pagination?.busy || pagination?.loadingMore),
+    failed: !!(failures?.transcript || pagination?.failed || nextPageFailed),
+    hasMore,
+    pagination,
+    hold: holdTranscript,
+    scroll: scrollPanel,
+  });
+  const flushReadingScroll = useCallback(() => {
+    if (tab === null) return;
+    for (const [key, value] of pendingReadingScroll.current)
+      useLayoutStore.getState().setTabValue(tab, key, value);
+    pendingReadingScroll.current.clear();
+  }, [tab]);
   function saveReadingScroll(key: string, top: number) {
     if (tab === null) return;
-    pendingReadingScroll.current = { key, top };
+    pendingReadingScroll.current.set(key, JSON.stringify(top));
+    if (key === "live.reading.transcriptScroll") {
+      const anchor = top > 0 ? transcriptAnchor(transcript.current, session.content_id) : null;
+      pendingReadingScroll.current.set(transcriptAnchorKey, JSON.stringify(anchor));
+    }
     if (readingScrollTimer.current !== null) return;
     readingScrollTimer.current = window.setTimeout(() => {
       readingScrollTimer.current = null;
-      const pending = pendingReadingScroll.current;
-      if (pending) {
-        useLayoutStore.getState().setTabValue(tab, pending.key, JSON.stringify(pending.top));
-      }
+      flushReadingScroll();
     }, 160);
   }
   // 按实际播放句定位，尽量在视口上三分之一留出后续文稿的阅读空间。
@@ -591,6 +619,7 @@ export function LiveWorkbench({
   );
 
   function followTranscript() {
+    resume.cancel();
     setSliceStatus("done");
     setClickedLine(null);
     setMissingRow(null);
@@ -601,6 +630,7 @@ export function LiveWorkbench({
   }
 
   function holdManualReading() {
+    resume.cancel();
     setSliceStatus("done");
     pause();
     if (!(keyword && transcriptHoldRef.current === "inspect")) holdTranscript("manual");
@@ -621,58 +651,36 @@ export function LiveWorkbench({
     }
     saveReadingScroll(
       isTranscript ? "live.reading.transcriptScroll" : "live.reading.timelineScroll",
-      distance > 24 ? panel.scrollTop : 0,
+      distance > 24 ||
+        (isTranscript && (hasMore || (session.ended_at && (pagination?.count ?? 0) > 1)))
+        ? panel.scrollTop
+        : 0,
     );
   }
 
   useEffect(
     () => () => {
       if (readingScrollTimer.current !== null) window.clearTimeout(readingScrollTimer.current);
-      const pending = pendingReadingScroll.current;
-      if (tab !== null && pending) {
-        useLayoutStore.getState().setTabValue(tab, pending.key, JSON.stringify(pending.top));
-      }
+      flushReadingScroll();
     },
-    [tab],
+    [flushReadingScroll],
   );
 
-  const restoredReading = useRef({ transcript: false, timeline: false });
+  const restoredTimeline = useRef(false);
   useLayoutEffect(() => {
-    if (tab === null) return;
-    const transcriptPanel = transcript.current;
-    if (
-      !restoredReading.current.transcript &&
-      savedReadingScroll.current.transcript > 0 &&
-      transcriptPanel &&
-      transcriptPanel.scrollHeight > transcriptPanel.clientHeight
-    ) {
-      if (!keyword && !composing) {
-        scrollPanel(transcriptPanel, savedReadingScroll.current.transcript);
-        holdTranscript("manual");
-      }
-      restoredReading.current.transcript = true;
-    }
     const timelinePanel = chronology.current;
     if (
-      !restoredReading.current.timeline &&
-      savedReadingScroll.current.timeline > 0 &&
+      tab !== null &&
+      !restoredTimeline.current &&
+      initialTimelineScroll.current > 0 &&
       timelinePanel &&
       timelinePanel.scrollHeight > timelinePanel.clientHeight
     ) {
       if (!timelinePanel.hasAttribute("data-searching"))
-        scrollPanel(timelinePanel, savedReadingScroll.current.timeline);
-      restoredReading.current.timeline = true;
+        scrollPanel(timelinePanel, initialTimelineScroll.current);
+      restoredTimeline.current = true;
     }
-  }, [
-    tab,
-    lines.length,
-    topics.length,
-    panelName,
-    scrollPanel,
-    holdTranscript,
-    keyword,
-    composing,
-  ]);
+  }, [tab, topics.length, panelName, scrollPanel]);
 
   useLayoutEffect(() => {
     if (session.ended_at || replaying) return;
@@ -1079,6 +1087,11 @@ export function LiveWorkbench({
                       />
                     )}
                   </ReadingSearch>
+                )}
+                {!linked && resume.notice && (
+                  <p role="status" className="px-1 text-xs text-muted">
+                    {resume.notice}
+                  </p>
                 )}
                 {!linked &&
                   sliceStatus === "missing" &&

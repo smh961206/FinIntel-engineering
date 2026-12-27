@@ -54,6 +54,7 @@ def verify(
     empty_documents: bool = False,
     check_background: bool = False,
     check_reference: bool = False,
+    check_resume: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -232,7 +233,7 @@ def verify(
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
-            if stop or check_reference or removed is not None:
+            if stop or check_reference or check_resume or removed is not None:
                 route.fulfill(status=204)
             else:
                 streams.append(route)
@@ -249,6 +250,51 @@ def verify(
 
     context.route("**/*", intercept)
     page.goto(f"{ORIGIN}/live/{key(1)}")
+    if check_resume:
+        tabs = page.get_by_role("group", name="切换工作区")
+        activate(tabs.get_by_role("button", name="逐字稿", exact=True))
+        pane = page.get_by_label("逐字稿分片", exact=True)
+        more = page.get_by_role("button", name="加载更多逐字稿")
+        target = pane.locator(f'article[data-source-segment-ids~="{key(155)}"]').first
+        for n in (25, 50):
+            with page.expect_request(f"**/transcript?*cursor={n}*"):
+                activate(more)
+            expect(pane.get_by_text(f"离线分片 {n} ")).to_be_attached()
+        target.evaluate("""node => {
+          const pane = node.closest('[aria-label="逐字稿分片"]');
+          pane.scrollTop += node.getBoundingClientRect().top - pane.getBoundingClientRect().top + 42
+        }""")
+        expect(target).to_be_in_viewport()
+        page.wait_for_function(
+            """() => {
+              const view = JSON.parse(localStorage.getItem("finintel-layout-v1") ?? "null")
+                ?.state?.viewStates?.[location.pathname]?.values;
+              return JSON.parse(view?.["live.reading.transcriptScroll"] || "0") > 800
+                && !!JSON.parse(view?.["live.reading.transcriptAnchor"] || "null")?.source;
+            }"""
+        )
+        offset = """node => node.getBoundingClientRect().top -
+            node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top"""
+        # 保存的是首个可见原分片，重排后其余句子可能重新换行。
+        first = pane.evaluate("""p => Array.from(p.querySelectorAll("article")).find(
+            row => row.getBoundingClientRect().bottom > p.getBoundingClientRect().top
+        )?.dataset.sourceSegmentIds.split(' ')[0]""")
+        assert first in {key(i) for i in range(150, 156)}, first
+        anchor = pane.locator(f'article[data-source-segment-ids~="{first}"]').first
+        before = anchor.evaluate(offset)
+        # 清空内存缓存，前文增加六行，验证按分片续读，不靠旧滚动高度。
+        rebuilt = True
+        page.reload()
+        expect(target).to_be_attached()
+        expect(target).to_be_in_viewport()
+        after = anchor.evaluate(offset)
+        assert abs(after - before) <= 1, (before, after)
+        assert calls == [0, 25, 50] * 2, calls
+        assert not errors, errors
+        check_width()
+        context.close()
+        print(width, "重载后按原分片跨三页恢复位置通过")
+        return
     if check_reference:
         # 主引用在第 3 页，主题时间特意与引用错开，防止按邻近时间猜句。
         tabs = page.get_by_role("group", name="切换工作区")
@@ -1012,6 +1058,7 @@ if __name__ == "__main__":
             )
             for w, h in [(390, 844), (320, 640), (1440, 900)]:
                 verify(browser, root, False, w, h, check_reference=True)
+                verify(browser, root, False, w, h, check_resume=True)
                 for stopped in (False, True):
                     verify(browser, root, stopped, w, h)
             for w, h in [(390, 844), (1440, 900)]:
