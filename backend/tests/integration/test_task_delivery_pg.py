@@ -320,6 +320,67 @@ async def _check(platform: str) -> None:
             assert fixed == {old.id, excerpt.id}
             assert set(await db.scalars(pending)) == {unrelated, different}
             assert not db.dirty
+
+            # 已冻结版本不可更新。每项损坏都建一份独立历史版本，对照正式读取入口。
+            legacy = {**coverage}
+            legacy.pop("no_speech_ms")
+            empty_line = [{**lines[0], "text": "\t "}, lines[1]]
+            incomplete = {**lines[0]}
+            incomplete.pop("raw_version_id")
+            placeholder = {**block, "text": " 此段含未匹配的数字，请查看下方引用。 "}
+            damaged = [
+                ({**coverage, "transcribed_bps": 10000}, view),
+                (
+                    {
+                        **coverage,
+                        "gaps": [
+                            {"start_ms": 0, "end_ms": 20, "reason": "缺口", "precision": "segment"}
+                        ],
+                    },
+                    view,
+                ),
+                ({**coverage, "lines": lines + lines[:1]}, view),
+                ({**coverage, "lines": {}}, view),
+                ({**coverage, "lines": empty_line}, {**view, "citations": empty_line}),
+                (coverage, {**view, "citations": lines + lines[:1]}),
+                (coverage, {**view, "citations": [incomplete, lines[1]]}),
+                (coverage, {**view, "brief": {**block, "text": "\n"}}),
+                (coverage, {**view, "sections": [placeholder]}),
+            ]
+            historical: list[Task] = []
+            for revision, (snapshot, reading) in enumerate([(legacy, view), *damaged], 3):
+                vid, digest = uuid4(), f"history-{revision}"
+                owner = add(
+                    {"result_version_ids": [str(vid)]}, digest=digest, summary_stage="detail"
+                )
+                historical.append(owner)
+                frozen = {
+                    **payload,
+                    "task_id": str(owner.id),
+                    "coverage": snapshot,
+                    "view": reading,
+                }
+                if snapshot is legacy:
+                    assert published_summary(frozen).task_id == owner.id
+                else:
+                    with pytest.raises(
+                        ValueError, match=r"正文|引用|冻结逐字稿|Coverage|LiveTranscriptSummary"
+                    ):
+                        published_summary(frozen)
+                db.add(
+                    DocumentVersion(
+                        id=vid,
+                        document_id=doc_id,
+                        revision=revision,
+                        origin="ai",
+                        schema_version=schema,
+                        input_hash=digest,
+                        body="已交付",
+                        payload=frozen,
+                    )
+                )
+            await db.flush()
+            assert await read_delivery(db, historical) == ({historical[0].id}, set())
             await db.rollback()
     finally:
         await database.dispose()

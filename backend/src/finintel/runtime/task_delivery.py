@@ -17,7 +17,7 @@ from sqlalchemy import (
     or_,
     select,
 )
-from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, UUID
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, UUID, array
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -135,6 +135,35 @@ def _pages(task: Any) -> ColumnElement[bool]:
     )
 
 
+def _unique_lines(lines: Any) -> ColumnElement[bool]:
+    # JSONB 包含判断忽略重复项，且会接受只剩部分字段的引用。坏快照不能令整页查询报错。
+    items = func.jsonb_array_elements(
+        case((func.jsonb_typeof(lines) == "array", lines), else_=_json([]))
+    ).table_valued(column("value", JSONB))
+    line = items.c.value
+    fields = array(
+        [
+            "anchor_id",
+            "raw_version_id",
+            "corrected_version_id",
+            "start_ms",
+            "end_ms",
+            "precision",
+            "raw_text",
+            "text",
+        ]
+    )
+    return (
+        select(
+            (func.count(func.distinct(_uuid(line["anchor_id"].astext))) == func.count())
+            & func.bool_and(line.has_all(fields))
+        )
+        .select_from(items)
+        .correlate(DocumentVersion)
+        .scalar_subquery()
+    )
+
+
 def _readable(view: Any) -> ColumnElement[bool]:
     """阅读正文必须来自正式投影。封面、摘要和引用记录不能单独证明交付。"""
     sections = view["sections"]
@@ -155,29 +184,42 @@ def _readable(view: Any) -> ColumnElement[bool]:
     )
     return and_(
         view.contains(_json({"simulated": False})),
-        func.btrim(view["version"].astext) != "",
-        func.btrim(view["title"].astext) != "",
-        func.btrim(view["brief"]["heading"].astext) != "",
-        func.btrim(view["brief"]["text"].astext) != "",
+        *(
+            and_(func.jsonb_typeof(field) == "string", field.astext.regexp_match("[^[:space:]]"))
+            for field in (
+                view["version"],
+                view["title"],
+                view["brief"]["heading"],
+                view["brief"]["text"],
+            )
+        ),
         view["brief"]["anchor_ids"][0].astext.is_not(None),
         func.jsonb_typeof(sections) == "array",
         sections[0]["text"].astext.is_not(None),
         ~sections.path_exists(invalid),
         sections.path_exists(
-            cast(literal('$[*] ? (@.text != "此段含未匹配的数字，请查看下方引用。")'), JSONPATH)
+            cast(
+                literal(
+                    '$[*] ? (!(@.text like_regex "^[[:space:]]*'
+                    '此段含未匹配的数字，请查看下方引用。[[:space:]]*$"))'
+                ),
+                JSONPATH,
+            )
         ),
         ~view["citations"].path_exists(
             cast(
                 literal(
                     "$[*] ? (!exists(@.raw_text) || !exists(@.text) "
-                    '|| @.raw_text == "" || @.text == "")'
+                    '|| @.raw_text.type() != "string" || @.text.type() != "string" '
+                    '|| @.raw_text like_regex "^[[:space:]]*$" '
+                    '|| @.text like_regex "^[[:space:]]*$")'
                 ),
                 JSONPATH,
             )
         ),
         citations.contains(view["brief"]["anchor_ids"]),
         citations.contains(section_refs),
-        _uuid(view["citations"][0]["anchor_id"].astext).is_not(None),
+        _unique_lines(view["citations"]),
     )
 
 
@@ -186,6 +228,7 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
     version = DocumentVersion
     payload = version.payload
     view = payload["view"]
+    coverage = payload["coverage"]
     session = spec["session_id"].astext
     query = (
         select(version.id)
@@ -208,12 +251,15 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
             version.origin == "ai",
             version.schema_version == _SCHEMA,
             version.input_hash == spec["digest"].astext,
-            payload["coverage"]["session_id"].astext == session,
-            payload["coverage"]["content_id"].astext == cast(task.content_id, Text),
+            coverage["session_id"].astext == session,
+            coverage["content_id"].astext == cast(task.content_id, Text),
+            coverage["gaps"] == view["gaps"],
+            coverage["transcribed_bps"] == view["transcribed_bps"],
+            _unique_lines(coverage["lines"]),
             payload.contains(_json({"simulated": False})),
             view["content_id"].astext == cast(task.content_id, Text),
             view["session_id"].astext == session,
-            payload["coverage"]["lines"].contains(view["citations"]),
+            coverage["lines"].contains(view["citations"]),
             _readable(view),
         )
         .correlate(task)
