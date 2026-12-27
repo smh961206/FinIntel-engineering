@@ -1,6 +1,6 @@
 import { readingSummary } from "./digestText";
 import { ReadingText, SearchableReading } from "./ReadingNavigation";
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
@@ -92,35 +92,63 @@ export function LiveSummary({
               <ReadingText text={brief.text} />
             </p>
           )}
-          {body.groups.map((group) => (
-            <SummaryGroup key={group.label} {...group} />
+          {body.overview.map((group) => (
+            <SummaryGroup key={group.label} {...group} compact={body.compact} />
           ))}
-          {body.chapters.length > 0 && (
-            <div className="space-y-6 border-t border-border pt-5">
-              {body.chapters.map(([name, items], i) => (
-                <section key={i} className="space-y-3">
-                  <h3 className="text-base font-semibold leading-7">
-                    <ReadingText text={raw ? name : sectionTitle(i, name)} />
-                  </h3>
-                  {items.map((row, j) => (
-                    <div className="space-y-1" key={j}>
-                      {row.heading && (
-                        <h4 className="font-semibold">
-                          <ReadingText text={subheading(row.heading, j, items.length)} />
-                        </h4>
-                      )}
-                      <p className="whitespace-pre-wrap text-secondary">
-                        <ReadingText text={row.text} />
-                      </p>
-                    </div>
-                  ))}
-                </section>
-              ))}
-            </div>
-          )}
+          <ReadingFold label="查看完整详述" count={body.compact ? body.detailCount : 0}>
+            {body.supplements.map((group) => (
+              <SummaryGroup key={group.label} {...group} />
+            ))}
+            {body.chapters.length > 0 && (
+              <div className="space-y-6 border-t border-border pt-5">
+                {body.chapters.map(([name, items], i) => (
+                  <section key={i} className="space-y-3">
+                    <h3 className="text-base font-semibold leading-7">
+                      <ReadingText text={raw ? name : sectionTitle(i, name)} />
+                    </h3>
+                    {items.map((row, j) => (
+                      <div className="space-y-1" key={j}>
+                        {row.heading && (
+                          <h4 className="font-semibold">
+                            <ReadingText text={subheading(row.heading, j, items.length)} />
+                          </h4>
+                        )}
+                        <p className="whitespace-pre-wrap text-secondary">
+                          <ReadingText text={row.text} />
+                        </p>
+                      </div>
+                    ))}
+                  </section>
+                ))}
+              </div>
+            )}
+          </ReadingFold>
         </article>
       </div>
     </SearchableReading>
+  );
+}
+
+function ReadingFold({
+  label,
+  count,
+  children,
+}: {
+  label: string;
+  count: number;
+  children: ReactNode;
+}) {
+  if (!count) return children;
+  return (
+    <details data-reading-fold className="group space-y-4">
+      <summary className="cursor-pointer rounded-md border border-border bg-surface-muted px-3 py-2 font-medium text-accent focus-visible:outline-2 focus-visible:outline-accent">
+        <span className="group-open:hidden">
+          {label}（{count} 条）
+        </span>
+        <span className="hidden group-open:inline">收起{label.replace(/^查看/u, "")}</span>
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -173,22 +201,52 @@ function organize(summary: Summary, raw: boolean) {
       else chapters.push([topic, [row]]);
     }
   }
+  const groups = summaryGroups.flatMap(([key, label]) => {
+    const items = overview.get(key);
+    return items ? [{ label, items }] : [];
+  });
+  const main = ({ label }: Group) => label === "核心结论" || label === "重点专题";
+  const supplements = groups.filter((group) => !main(group));
+  const detailCount =
+    chapters.reduce((n, [, rows]) => n + rows.length, 0) +
+    supplements.reduce((n, group) => n + group.items.length, 0);
+  // 短稿直接读完。长稿先读摘要、结论和例证，按整条折叠，不截断数字或条件。
+  const visible = summary.sections.filter((row) => row.text.trim());
+  const compact =
+    !raw && (visible.length > 8 || visible.reduce((n, row) => n + row.text.length, 0) > 800);
   return {
-    groups: summaryGroups.flatMap(([key, label]) => {
-      const items = overview.get(key);
-      return items ? [{ label, items }] : [];
-    }),
+    groups,
+    overview: groups.filter(main),
+    supplements,
+    detailCount,
+    compact,
     chapters,
   };
 }
 
-function SummaryGroup({ label, items }: Group) {
+function SummaryGroup({ label, items, compact = false }: Group & { compact?: boolean }) {
+  if (compact && items.length > 2) {
+    return (
+      <section className="space-y-3">
+        <GroupRows label={label} items={items.slice(0, 2)} />
+        <ReadingFold label={`查看其余${label}`} count={items.length - 2}>
+          <GroupRows label={label} items={items.slice(2)} offset={2} />
+        </ReadingFold>
+      </section>
+    );
+  }
+  return <GroupRows label={label} items={items} />;
+}
+
+function GroupRows({ label, items, offset = 0 }: Group & { offset?: number }) {
   if (label === "重点专题")
     return (
       <section className="space-y-2.5">
-        <h3 className="text-base font-semibold">
-          <ReadingText text={label} />
-        </h3>
+        {!offset && (
+          <h3 className="text-base font-semibold">
+            <ReadingText text={label} />
+          </h3>
+        )}
         <div className={items.length > 1 ? "grid gap-3 @min-[26rem]:grid-cols-2" : ""}>
           {items.map((row, i) => (
             <div
@@ -200,9 +258,9 @@ function SummaryGroup({ label, items }: Group) {
               }
             >
               <h4 className="mb-2 flex items-baseline gap-2 border-b border-dotted border-current/30 pb-2 font-semibold">
-                {items.length > 1 && (
+                {items.length + offset > 1 && (
                   <span className="shrink-0 rounded-xs bg-current px-1 text-[11px] leading-4 tabular-nums">
-                    <span className="text-surface">{String(i + 1).padStart(2, "0")}</span>
+                    <span className="text-surface">{String(i + offset + 1).padStart(2, "0")}</span>
                   </span>
                 )}
                 <ReadingText text={row.heading} />
@@ -259,9 +317,11 @@ function SummaryGroup({ label, items }: Group) {
           : "bg-surface-muted px-4 py-3"
       }
     >
-      <h3 className="mb-2 border-b border-dotted border-current/30 pb-2 font-semibold">
-        <ReadingText text={label} />
-      </h3>
+      {!offset && (
+        <h3 className="mb-2 border-b border-dotted border-current/30 pb-2 font-semibold">
+          <ReadingText text={label} />
+        </h3>
+      )}
       <ul className="list-disc space-y-1.5 pl-4 text-secondary marker:text-accent">
         {items.map((row, i) => (
           <li key={i}>
