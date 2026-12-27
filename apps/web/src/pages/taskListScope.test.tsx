@@ -697,3 +697,61 @@ it("旧服务忽略高级查询时隐藏不可信的行、计数和分页，允�
   expect(await screen.findByRole("button", { name: "下一页" })).toBeEnabled();
   expect(requests.at(-1)?.has("focus")).toBe(false);
 });
+
+it.each(["live_segment.asr", "live_segment.correct"])(
+  "旧标签按已保存分页核验同场重试阶段 %s，改变排序仍保持已核验关键词",
+  async (kind) => {
+    const { setTabValue } = useLayoutStore.getState();
+    setTabValue(
+      "/tasks",
+      "tasks.live.search",
+      JSON.stringify({ scope: session + "/0/retries", value: "旧词" }),
+    );
+    setTabValue(
+      "/tasks",
+      "tasks.live.page",
+      JSON.stringify({
+        scope: JSON.stringify([
+          "",
+          "live_segment.asr",
+          "旧词",
+          session,
+          false,
+          0,
+          { q: "直播重试" },
+          null,
+        ]),
+        page: 0,
+      }),
+    );
+    const requests: URLSearchParams[] = [];
+    intercept();
+    server.use(
+      http.get("*/api/v1/tasks", ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push(params);
+        return HttpResponse.json({
+          items: [],
+          total_count: 0,
+          next_cursor: null,
+          sort: params.get("sort") ?? "created",
+          summary: { active: 0, waiting: 0, attention: 0, partial: 0, completed_today: 0 },
+        });
+      }),
+    );
+    window.history.replaceState(
+      {},
+      "",
+      sessionTasksHref(session, { kind, sequence: 0, metric: "retries" }),
+    );
+    render(<App />);
+    const user = userEvent.setup();
+    const expected = kind === "live_segment.asr" ? "旧词" : "";
+    expect(await screen.findByLabelText("搜索任务")).toHaveValue(expected);
+    await user.click(screen.getByRole("button", { name: "平铺" }));
+    await user.selectOptions(screen.getByLabelText("平铺排序"), "cost");
+    await waitFor(() => expect(requests.at(-1)?.get("sort")).toBe("cost"));
+    expect(screen.getByLabelText("搜索任务")).toHaveValue(expected);
+    for (const params of requests) expect(params.get("q")).toBe(("直播重试 " + expected).trim());
+  },
+);
