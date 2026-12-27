@@ -318,7 +318,12 @@ export function LiveWorkbench({
   const [resultId, setResultId] = useState<
     string | (ReadingChoice & { occurrence: number }) | null
   >(null);
-  const [clicked, setClickedLine] = useState<ReadingChoice | null>(null);
+  const [clicked, setClickedLine] = useState<
+    | (ReadingChoice & {
+        topicSource?: { id: string; anchor: string; rawVersion: string };
+      })
+    | null
+  >(null);
   const clickedLine = useMemo(
     () => (clicked ? editionSentence(clicked, raw, sentences, sources)?.id : undefined),
     [clicked, raw, sentences, sources],
@@ -326,7 +331,6 @@ export function LiveWorkbench({
   const [missingRow, setMissingRow] = useState<string | null>(null);
   // 原行重新出现即结束本次提示，避免它以后在别处消失时再次误报。
   if (missingRow && sentences.some((line) => line.id === missingRow)) setMissingRow(null);
-  if (clicked && !clickedLine && clicked.raw === raw) setClickedLine(null);
   const transcript = useRef<HTMLDivElement>(null);
   const summaryPanel = useRef<HTMLDivElement>(null);
   const [manualTimeline, setManualTimeline] = useState<string | null>(null);
@@ -379,6 +383,19 @@ export function LiveWorkbench({
     () => lookupSource && sentences.find((item) => item.sourceIds.includes(lookupSource.id)),
     [lookupSource, sentences],
   );
+  // 合句的首片没变也可能失去主引用。引用失效后只取消这次关联选中，不抢回手动阅读。
+  const original = clicked?.topicSource;
+  if (
+    clicked &&
+    ((!clickedLine && clicked.raw === raw) ||
+      (original &&
+        (!linked?.valid ||
+          linked.segment?.id !== original.id ||
+          linked.segment.anchor_id !== original.anchor ||
+          linked.segment.raw_version_id !== original.rawVersion ||
+          (clickedLine && lookupLine?.id !== clickedLine))))
+  )
+    setClickedLine(null);
   const transcriptPending = !!(
     loading?.transcript ||
     pagination?.busy ||
@@ -388,7 +405,7 @@ export function LiveWorkbench({
     nextPageFailed
   );
   // 已加载的主题原句可独立阅读，后续分页的失败不应阻止定位。
-  const waitForSlice = linked && lookupLine ? !!loading?.transcript : transcriptPending;
+  const waitForSlice = linked && lookupSource ? !!loading?.transcript : transcriptPending;
   useEffect(() => {
     if (
       (sliceStatus !== "pending" && sliceStatus !== "paused") ||
@@ -422,7 +439,19 @@ export function LiveWorkbench({
       return;
     }
     setSliceStatus("done");
-    setClickedLine({ line, raw });
+    setClickedLine({
+      line,
+      raw,
+      ...(linked?.segment
+        ? {
+            topicSource: {
+              id: linked.segment.id,
+              anchor: linked.segment.anchor_id,
+              rawVersion: linked.segment.raw_version_id,
+            },
+          }
+        : {}),
+    });
     const row = Array.from(transcript.current?.getElementsByTagName("article") ?? []).find(
       (item) => item.dataset.segmentId === line.id,
     );
@@ -443,13 +472,15 @@ export function LiveWorkbench({
   function topicStatus() {
     if (!linked?.valid) return "时间轴已更新，无法返回原主题";
     if (linked.ambiguous) return "关联分片不唯一，无法定位";
-    if (sliceStatus === "missing")
-      return raw && lookupSource ? "关联原稿暂不可用，可切换校对稿" : "未找到关联分片";
+    if (raw && lookupSource?.corrected_version_id && !lookupSource.raw_text?.trim())
+      return "关联原稿暂不可用，可切换校对稿";
     if (sliceStatus === "pending")
       return pagination?.failed || failures?.transcript || nextPageFailed
         ? "关联分片读取失败"
         : "正在查找关联分片";
-    return lookupLine?.id === clickedLine ? "已定位关联分片" : "来自时间轴";
+    if (!lookupLine && (sliceStatus === "missing" || (!hasMore && !transcriptPending)))
+      return "未找到关联分片";
+    return lookupLine && lookupLine.id === clickedLine ? "已定位关联分片" : "来自时间轴";
   }
   const keyword = search.trim();
   const searchMore = !!keyword && (!linked || transcriptHold === "inspect");
