@@ -13,7 +13,7 @@ import pytest
 
 from finintel.ai.models import AgentRequest, AgentRunState, ProviderUsage
 from finintel.ai.runtime import AgentRuntime
-from finintel.runtime.errors import TaskSuperseded
+from finintel.runtime.errors import StaleFence, TaskSuperseded
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import WorkerExecutionError
 from finintel.timeline.coverage import Missing
@@ -163,6 +163,10 @@ def test_six_omissions_in_382_preserve_model_and_resume_next_page(
     assert overview.leaf_chapters[0] == output
     assert all(not ch["limitations"] for ch in overview.leaf_chapters[1:])
     assert overview.source_runs.count(str(run_id)) == 1
+    # 即使前一任务有 SUCCESS 字样，丢失最后一页也不能据此派发概览。
+    records[-1].result_manifest["workflows"][WORKFLOW]["steps"].pop("chapter_page:7")
+    with pytest.raises(ValueError, match="未覆盖全部"):
+        next_stage(base, frozen, None, records, settled=set())
 
 
 def test_short_page_restart_checks_digest_and_excerpt_before_reuse(
@@ -180,15 +184,27 @@ def test_short_page_restart_checks_digest_and_excerpt_before_reuse(
     manifest = asyncio.run(_publish(result, task))
     assert manifest["chapters"] == [steps["chapter_page:0"]["output"]]
     assert "next_request" not in manifest
-    for fault in ("digest", "excerpt", "source"):
+    for fault in ("digest", "excerpt", "source", "failure", "foreign"):
         step = deepcopy(stage.saved["chapter_page:0"])
         if fault == "digest":
             step["digest"] = "different"
         elif fault == "excerpt":
             step["output"]["sections"][-1]["text"] = "替换摘录"
-        else:
+        elif fault == "source":
             step["local_anchor_refs"] = [str(frozen.coverage.lines[0].anchor_id)]
+        elif fault == "failure":
+            del step["model_failure"]
+        else:
+            step["output"]["brief_anchor_refs"] = [str(uuid4())]
         steps["chapter_page:0"] = step
+        task.state = "SUCCESS"
+        task.result_manifest = manifest
+        base = replace(_jobs(frozen.coverage)[0], handler="live.analysis")
+        with pytest.raises(ValueError, match="检查点"):
+            next_stage(base, frozen, None, [task], settled=set())
+        if fault == "foreign":
+            continue
+        task.state = "RUNNING"
         resumed, run, _ = _execution(stage.plan, task, None, monkeypatch)
         with pytest.raises(ValueError, match="检查点"):
             asyncio.run(resumed.execute())
@@ -196,7 +212,8 @@ def test_short_page_restart_checks_digest_and_excerpt_before_reuse(
 
 
 @pytest.mark.parametrize(
-    "problem", ["unknown", "kind", "brief", "schema", "empty", "blank", "number"]
+    "problem",
+    ["unknown", "kind", "brief", "schema", "empty", "blank", "number", "heading", "title"],
 )
 def test_mixed_validation_failures_never_use_local_omission_path(
     problem: str, monkeypatch: pytest.MonkeyPatch
@@ -215,6 +232,10 @@ def test_mixed_validation_failures_never_use_local_omission_path(
         section["anchor_refs"] = []
     elif problem == "blank":
         section["text"] = " "
+    elif problem == "heading":
+        section["heading"] = "涨幅999%"
+    elif problem == "title":
+        candidate["title"] = "收入达999亿元"
     else:
         section["text"] = "收入达999亿元"
     stage, agent, ctx, _ = _stage(_fixture(3), candidate, monkeypatch)
@@ -263,3 +284,40 @@ def test_stale_input_after_final_response_cannot_save_an_excerpt(
     with pytest.raises(TaskSuperseded):
         asyncio.run(stage.execute())
     ctx.runtime.save_workflow_checkpoint.assert_not_called()
+
+
+def test_lease_loss_before_checkpoint_keeps_settled_page_from_resending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stage, agent, ctx, _ = _stage(_fixture(3), _chapter(["s1"]), monkeypatch)
+    ctx.runtime.save_workflow_checkpoint.side_effect = StaleFence()
+    with pytest.raises(StaleFence):
+        asyncio.run(stage.execute())
+    assert not stage.saved
+    db = ctx.runtime.database.session.return_value.__aenter__.return_value
+    db.scalar.return_value = "settled"
+    with pytest.raises(WorkerExecutionError) as error:
+        asyncio.run(stage.execute())
+    assert error.value.code == "INVALID_ANALYSIS"
+    assert error.value.side_effect_state == "confirmed"
+    assert agent._chat_with_budget.await_count == 2
+    ctx.runtime.save_workflow_checkpoint.assert_awaited_once()
+
+
+@pytest.mark.parametrize("limit", ["sections", "limitations"])
+def test_no_room_for_extra_section_uses_only_frozen_page(
+    limit: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frozen = _fixture(3)
+    candidate = _chapter(["s1"])
+    if limit == "sections":
+        candidate["sections"] *= 100
+    else:
+        candidate["limitations"] = [f"说明{i}" for i in range(50)]
+    stage, agent, _, _ = _stage(frozen, candidate, monkeypatch)
+    assert asyncio.run(stage.execute()).state == TaskState.SUCCESS
+    step = stage.saved["chapter_page:0"]
+    assert step["local_anchor_refs"] == [str(line.anchor_id) for line in frozen.coverage.lines]
+    assert step["output"]["sections"][0]["text"] == "\n".join(x.text for x in frozen.coverage.lines)
+    assert step["output"]["limitations"] == [LOCAL_CHAPTER_NOTE]
+    assert agent._chat_with_budget.await_count == 2
