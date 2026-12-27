@@ -23,7 +23,7 @@ async function fail(client: QueryClient, queryKey: QueryKey, status: number) {
     },
     null,
   );
-  await expect(client.fetchQuery({ queryKey, queryFn: () => Promise.reject(error) })).rejects.toBe(
+  await expect(client.query({ queryKey, queryFn: () => Promise.reject(error) })).rejects.toBe(
     error,
   );
 }
@@ -47,7 +47,7 @@ describe("任务列表失权与调用记录失效", () => {
       const late = new Promise<string>((resolve) => {
         finish = resolve;
       });
-      const pending = client.prefetchQuery({ queryKey: list, queryFn: () => late });
+      const pending = client.query({ queryKey: list, queryFn: () => late }).catch(() => undefined);
       expect(observer.getCurrentResult().isFetching).toBe(true);
       await fail(client, search, status);
       finish("迟到的旧数据");
