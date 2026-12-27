@@ -7823,7 +7823,7 @@ export interface operations {
                 q?: string;
                 /** @description 仅返回该直播场次关联内容下的任务。场次不可见时返回空列表。 */
                 live_session_id?: string;
-                /** @description 为 true 时排除已被同范围后续成功覆盖的失败和部分完成任务。 */
+                /** @description 为 true 时仅返回同一处理范围内尚未被后续成功或部分完成覆盖的失败任务。 */
                 unrecovered?: boolean;
                 /** @description 仅返回该直播场次中属于此转写分片，或覆盖该分片的分段窗口任务。须同时提供 live_session_id。 */
                 sequence?: number;

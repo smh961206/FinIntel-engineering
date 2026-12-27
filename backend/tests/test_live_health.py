@@ -63,6 +63,7 @@ def test_unrecovered_clause_excludes_later_success_of_same_scope() -> None:
     )
     assert "tasks.state = 'FAILED'" in sql
     assert "tasks.state IN ('FAILED', 'PARTIAL_SUCCESS')" not in sql
+    assert "IN ('SUCCESS', 'PARTIAL_SUCCESS')" in sql
     assert "scope_key" in sql
     assert "live.summary" in sql
     assert "live.final_timeline" in sql
