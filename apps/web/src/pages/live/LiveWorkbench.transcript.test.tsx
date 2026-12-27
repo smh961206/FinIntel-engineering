@@ -393,6 +393,7 @@ it("空白小段和全空大段不可见，仍可选择无录像的非空小段"
   expect(screen.queryByRole("article")).toBeNull();
   expect(screen.queryByText("说话人")).toBeNull();
   expect(screen.getByText("暂无逐字稿")).toBeVisible();
+  expect(screen.queryByRole("switch", { name: "显示无文字时段" })).toBeNull();
 });
 
 it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后高亮整句", async () => {
@@ -1024,20 +1025,22 @@ it("时间轴延后变得可滚动时，旧页签阅读位置不覆盖本次搜�
   expect(panel.scrollTop).toBe(320);
 });
 
-it("转写的相邻空响应显示一次，不混入正文或显示成故障", () => {
-  const progress = {
-    audio_bps: 10000,
-    transcript_bps: 5000,
-    correction_bps: null,
-    timeline_bps: null,
-    empty_asr_ranges: [{ start_ms: 25544, end_ms: 62998 }],
-    summary_state: "NONE" as const,
-    task_id: null,
-    summary_message: "",
-  };
+const emptyProgress = {
+  audio_bps: 10000,
+  transcript_bps: 5000,
+  correction_bps: null,
+  timeline_bps: null,
+  empty_asr_ranges: [{ start_ms: 25544, end_ms: 62998 }],
+  summary_state: "NONE" as const,
+  task_id: null,
+  summary_message: "",
+};
+
+it("相邻空识别默认隐藏，按需显示一次，补稿后以正文为准", async () => {
+  const user = userEvent.setup();
   const view = (restored: boolean) => (
     <LiveWorkbench
-      session={{ ...session, analysis_progress: progress }}
+      session={{ ...session, analysis_progress: emptyProgress }}
       playback={livePlayback("run")}
       segments={[
         { ...first, end_ms: 25544 },
@@ -1062,12 +1065,34 @@ it("转写的相邻空响应显示一次，不混入正文或显示成故障", (
     />
   );
   const { rerender } = render(view(false));
+  const toggle = screen.getByRole("switch", { name: "显示无文字时段" });
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByText("已识别，未返回文字")).toBeNull();
+  expect(screen.queryByText("转写缺失")).toBeNull();
+  expect(screen.queryByRole("button", { name: /定位未返回文字的录像/ })).toBeNull();
+  await user.click(toggle);
+  expect(toggle).toBeChecked();
   expect(screen.getByText("已识别，未返回文字")).toBeVisible();
   expect(screen.getByTitle("00:00:25.544 – 00:01:02.998")).toBeVisible();
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(screen.queryByText("转写缺失")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "复制整场逐字稿" }));
+  expect(await navigator.clipboard.readText()).toBe(first.text + "\n\n" + last.text);
+  const selection = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(screen.getByLabelText("逐字稿分片"));
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  fireEvent(document, new Event("selectionchange"));
+  await user.click(screen.getByLabelText("复制选文"));
+  expect(await navigator.clipboard.readText()).toBe(first.text + "\n" + last.text);
+  selection?.removeAllRanges();
+  await user.type(screen.getByRole("searchbox"), "未返回文字");
+  expect(screen.getByText("没有找到匹配的内容")).toBeVisible();
+  await user.keyboard("{Escape}");
   fireEvent.click(screen.getByRole("button", { name: /定位未返回文字的录像/ }));
   rerender(view(true));
+  expect(toggle).not.toBeInTheDocument();
   expect(screen.queryByText("已识别，未返回文字")).toBeNull();
   expect(screen.queryByText("转写缺失")).toBeNull();
   expect(screen.getByRole("button", { name: "新稿" })).toHaveAttribute(
@@ -1075,6 +1100,90 @@ it("转写的相邻空响应显示一次，不混入正文或显示成故障", (
     "true",
   );
   expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent("新稿");
+});
+
+it("全空旧场次读完后仍能定位无文字时段，窄屏键盘操作保留焦点，选择不带到另一场", async () => {
+  const user = userEvent.setup();
+  const view = (id: string, hasMore = false) => (
+    <LiveWorkbench
+      session={{
+        ...session,
+        id,
+        ended_at: session.detected_at,
+        session_state: "CLOSED",
+        platform_state: "OFFLINE",
+        analysis_progress: { ...emptyProgress, transcript_bps: 0, summary_state: "UNAVAILABLE" },
+      }}
+      segments={[]}
+      timeline={null}
+      hasMore={hasMore}
+      playback={{
+        session_id: id,
+        items: [{ kind: "VIDEO", segment_id: "video", start_ms: 0, end_ms: 70000 }],
+      }}
+    />
+  );
+  const { rerender } = render(view("old", true));
+  const name = "显示无文字时段";
+  expect(screen.queryByRole("switch", { name })).toBeNull();
+  rerender(view("old"));
+  const layout = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" }).parentElement;
+  Object.defineProperty(layout, "clientWidth", { configurable: true, value: 320 });
+  fireEvent(window, new Event("resize"));
+  const toggle = screen.getByRole("switch", { name });
+  toggle.focus();
+  await user.keyboard(" ");
+  expect(toggle).toHaveFocus();
+  expect(toggle).toBeChecked();
+  expect(screen.getByText("未形成可用逐字稿")).toBeVisible();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: /复制整场逐字稿/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /定位未返回文字的录像/ }));
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("25544");
+  rerender(view("other"));
+  expect(screen.getByRole("switch", { name })).not.toBeChecked();
+  expect(screen.queryByText("已识别，未返回文字")).toBeNull();
+});
+
+it("开关只控制核验空识别，真实转写缺失和播放器断流标记始终可见", async () => {
+  const user = userEvent.setup();
+  const empty = { start_ms: first.end_ms, end_ms: 40000 };
+  render(
+    <LiveWorkbench
+      session={{ ...session, analysis_progress: { ...emptyProgress, empty_asr_ranges: [empty] } }}
+      segments={[first, last]}
+      timeline={{
+        ...timeline,
+        missing_ranges: [
+          { ...empty, reason: "转写缺失" },
+          { start_ms: 40000, end_ms: last.start_ms, reason: "ASR_MISSING" },
+        ],
+      }}
+      playback={{
+        session_id: session.id,
+        items: [
+          { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: first.end_ms },
+          {
+            kind: "GAP",
+            segment_id: null,
+            start_ms: first.end_ms,
+            end_ms: last.start_ms,
+            gap_cause: "DISCONNECT",
+          },
+          { kind: "VIDEO", segment_id: "b", start_ms: last.start_ms, end_ms: last.end_ms },
+        ],
+      }}
+    />,
+  );
+  const toggle = screen.getByRole("switch", { name: "显示无文字时段" });
+  const panel = within(screen.getByLabelText("逐字稿分片"));
+  for (const checked of [false, true, false]) {
+    if (toggle.getAttribute("aria-checked") !== String(checked)) await user.click(toggle);
+    expect(panel.getByText("转写缺失")).toBeVisible();
+    expect(screen.getByRole("button", { name: /断流 ·/ })).toBeVisible();
+    expect(!!panel.queryByText("已识别，未返回文字")).toBe(checked);
+    expect(panel.queryByRole("button", { name: /定位未返回文字的录像/ })).toBeNull();
+  }
 });
 
 it.each(["滚轮", "触屏", "空格", "翻页", "清空搜索"])(

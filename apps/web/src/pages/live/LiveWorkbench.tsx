@@ -47,6 +47,7 @@ import { cn } from "../../lib/utils";
 import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
 import { useLayoutStore } from "../../stores/layoutStore";
 import { SegmentedControl } from "../../components/ui/segmented-control";
+import { Switch } from "../../components/ui/switch-track";
 import { editionSentence, editions, type Edition, type ReadingChoice } from "./readingEdition";
 import { useTranscriptEdition } from "./useTranscriptEdition";
 import { TranscriptChanges } from "./TranscriptChanges";
@@ -123,20 +124,32 @@ export function LiveWorkbench({
     session.analysis_progress?.summary_state === "UNAVAILABLE" && lines.length === 0;
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const reportedEmpty = session.analysis_progress?.empty_asr_ranges;
+  const [showEmptyFor, setShowEmptyFor] = useState<string | null>(null);
+  const showEmpty = showEmptyFor === session.id;
+  // 旧场次可能没有空白分片行。只有全稿读取完成后才可使用末行以后的已核验时段。
+  const limitToLoaded =
+    hasMore ||
+    loading?.transcript ||
+    !!failures?.transcript ||
+    pagination?.failed ||
+    nextPageFailed;
   const loadedEnd = useMemo(
-    () => segments.reduce((end, line) => Math.max(end, line.end_ms), 0),
-    [segments],
+    () =>
+      limitToLoaded ? segments.reduce((end, line) => Math.max(end, line.end_ms), 0) : Infinity,
+    [segments, limitToLoaded],
   );
   const gaps = useMemo(
     () => documentGaps(current, playback, reportedEmpty, lines, loadedEnd),
     [current, playback, reportedEmpty, lines, loadedEnd],
   );
+  // 仅过滤阅读提示。排版和字幕仍使用完整边界。
   const listGaps = useMemo(
     () => ({
-      transcript: readingListGaps(gaps.transcript),
+      hasEmpty: gaps.transcript.some((gap) => gap.emptyAsr),
+      transcript: readingListGaps(gaps.transcript, showEmpty),
       topics: readingListGaps(gaps.topics),
     }),
-    [gaps],
+    [gaps, showEmpty],
   );
   const {
     edition,
@@ -1244,6 +1257,16 @@ export function LiveWorkbench({
                     )}
                   </ReadingSearch>
                 )}
+                {listGaps.hasEmpty && !loading?.transcript && (
+                  <Switch
+                    label="显示无文字时段"
+                    checked={showEmpty}
+                    onChange={(checked) => setShowEmptyFor(checked ? session.id : null)}
+                    className="max-w-full px-1 text-xs text-secondary pointer-coarse:min-h-11"
+                  >
+                    显示无文字时段
+                  </Switch>
+                )}
                 {!linked && resume.notice && (
                   <p role="status" className="px-1 text-xs text-muted">
                     {resume.notice}
@@ -1312,41 +1335,10 @@ export function LiveWorkbench({
                     transcriptHold === "inspect" ? (result?.lineId ?? currentLineId) : currentLineId
                   }
                 >
-                  {loading?.transcript ? (
-                    <TextSkeleton label="正在加载分片" />
-                  ) : !keyword &&
-                    !hasMore &&
-                    !lines.length &&
-                    !failures?.transcript &&
-                    !pagination?.failed &&
-                    !missingRow ? (
-                    <ReadingPlaceholder
-                      icon={AudioLines}
-                      sessionId={session.id}
-                      stage={session.stage_health?.find((s) => s.kind === "live_segment.asr")}
-                      title={transcriptUnavailable ? "未形成可用逐字稿" : "暂无逐字稿"}
-                      description={
-                        transcriptUnavailable
-                          ? "已登记的音频没有形成可用文字，可能为静音、空识别或分片未完成。"
-                          : hasVideo
-                            ? "可以先通过播放器回看本场录像。"
-                            : "转写完成后，可在这里阅读和搜索原文。"
-                      }
-                    >
-                      {topics.length > 0 && (
-                        <Button
-                          variant="primary"
-                          size="compact"
-                          onClick={() => switchPanel("时间轴")}
-                        >
-                          查看时间轴 <ArrowRight aria-hidden />
-                        </Button>
-                      )}
-                    </ReadingPlaceholder>
-                  ) : null}
+                  {loading?.transcript && <TextSkeleton label="正在加载分片" />}
                   {withGaps(
                     rows,
-                    loading?.transcript || !lines.length ? [] : listGaps.transcript,
+                    loading?.transcript ? [] : listGaps.transcript,
                     (paragraph) =>
                       "missing" in paragraph ? (
                         <article
@@ -1394,6 +1386,37 @@ export function LiveWorkbench({
                       return target === null ? undefined : () => showPlayback(target);
                     },
                   )}
+                  {!loading?.transcript &&
+                  !keyword &&
+                  !hasMore &&
+                  !lines.length &&
+                  !failures?.transcript &&
+                  !pagination?.failed &&
+                  !missingRow ? (
+                    <ReadingPlaceholder
+                      icon={AudioLines}
+                      sessionId={session.id}
+                      stage={session.stage_health?.find((s) => s.kind === "live_segment.asr")}
+                      title={transcriptUnavailable ? "未形成可用逐字稿" : "暂无逐字稿"}
+                      description={
+                        transcriptUnavailable
+                          ? "已登记的音频没有形成可用文字，可能为静音、空识别或分片未完成。"
+                          : hasVideo
+                            ? "可以先通过播放器回看本场录像。"
+                            : "转写完成后，可在这里阅读和搜索原文。"
+                      }
+                    >
+                      {topics.length > 0 && (
+                        <Button
+                          variant="primary"
+                          size="compact"
+                          onClick={() => switchPanel("时间轴")}
+                        >
+                          查看时间轴 <ArrowRight aria-hidden />
+                        </Button>
+                      )}
+                    </ReadingPlaceholder>
+                  ) : null}
                 </TranscriptPanel>
                 {panelName === "逐字稿" &&
                   ((playbackOutside && followLine) ||
