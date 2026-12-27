@@ -1,0 +1,128 @@
+"""M2-01 单个 BV 的离线复查。只推进该投稿的成功检查点，不触碰列表分页或直播游标。"""
+
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+from uuid import UUID, uuid4
+
+from finintel.collection.bili_parts import (
+    BiliManifest,
+    BiliPartState,
+    BiliVideo,
+    PartChange,
+    observe_bili_parts,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class BiliCheckpoint:
+    state: BiliPartState
+    # 包括暂时消失的 cid。历史映射缺失时禁止按当前 P 号猜测或重建。
+    units: tuple[tuple[str, UUID], ...]
+
+    def __post_init__(self) -> None:
+        ids = dict(self.units)
+        if (
+            len(ids) != len(self.units)
+            or ids.keys() != {item.cid for item in self.state.history}
+            or len(set(ids.values())) != len(ids)
+            or any(not isinstance(uid, UUID) or not uid.int for uid in ids.values())
+        ):
+            raise ValueError("分 P 历史身份映射缺失或冲突")
+
+
+@dataclass(frozen=True, slots=True)
+class BiliMediaInput:
+    """单 P 任务的幂等输入。仅首次可用时允许无指纹，不以标题、位置或整份清单派生。"""
+
+    unit_id: UUID
+    media_sha256: str | None
+    stage_contract: str
+    config_signature: str
+
+
+@dataclass(frozen=True, slots=True)
+class BiliTaskReceipt:
+    """从已登记的业务任务读取实际输入，不得用本次请求原样回填。"""
+
+    task_id: UUID
+    key: BiliMediaInput
+
+
+class BiliRefreshTransaction(Protocol):
+    """同一 BV 锁内读写。异常必须整笔回滚，禁止独立提交任务或在此下载媒体。"""
+
+    @property
+    def current(self) -> BiliCheckpoint | None: ...
+
+    async def append_version(
+        self, snapshot: BiliCheckpoint, changes: tuple[PartChange, ...]
+    ) -> None: ...
+
+    async def ensure_task(self, key: BiliMediaInput) -> BiliTaskReceipt | None:
+        """按完整输入复用已有业务任务或同事务登记任务与 Outbox。无有效回执返回 None。"""
+        ...
+
+    async def advance(self, checkpoint: BiliCheckpoint) -> None: ...
+
+
+class BiliRefreshStore(Protocol):
+    def lock_video(self, target: BiliVideo) -> AbstractAsyncContextManager[BiliRefreshTransaction]:
+        """按平台和 BV 串行，核对账号归属。进入后读取最新成功检查点。"""
+        ...
+
+
+async def refresh_bili_video(
+    target: BiliVideo,
+    *,
+    expected_success_at: datetime | None,
+    read_detail: Callable[[BiliVideo], Awaitable[tuple[BiliManifest, datetime]]],
+    store: BiliRefreshStore,
+    stage_contract: str,
+    config_signature: str,
+) -> BiliCheckpoint:
+    """直接复查已知 BV。仅明确纳入采集的首次发现传 None，不用于首次启用时回溯历史。
+
+    调用方负责授权、租约、限流及调度。读取失败向上传递，不将异常解释为空清单。
+    expected_success_at 取发起复查时的检查点，防止迟到的结果仅凭返回时间覆盖新版本。
+    """
+    if expected_success_at is not None and expected_success_at.utcoffset() is None:
+        raise ValueError("复查检查点缺少时区")
+    if not stage_contract.strip() or not config_signature.strip():
+        raise ValueError("分 P 任务缺少阶段契约或配置签名")
+    target = BiliVideo.model_validate(target)
+    detail, observed_at = await read_detail(target)
+    async with store.lock_video(target) as tx:
+        prior = tx.current
+        previous = prior.state if prior else None
+        diff = observe_bili_parts(target, detail, previous=previous, observed_at=observed_at)
+        if prior and diff.state == prior.state:
+            # 已提交后丢失回执，同一份观测可直接返回，不再次写入。
+            return prior
+        if (previous.last_success_at if previous else None) != expected_success_at:
+            raise ValueError("复查检查点已变化或缺失")
+
+        units = dict(prior.units) if prior else {}
+        for change in diff.changes:
+            if "ADDED" in change.kinds:
+                units[change.cid] = uuid4()
+        checkpoint = BiliCheckpoint(diff.state, tuple(units.items()))
+        if diff.changes:
+            await tx.append_version(checkpoint, diff.changes)
+        media = {part.cid: part.media_sha256 for part in diff.state.manifest.parts}
+        receipts: set[UUID] = set()
+        for cid in diff.media_candidates:
+            key = BiliMediaInput(units[cid], media[cid], stage_contract, config_signature)
+            receipt = await tx.ensure_task(key)
+            if (
+                receipt is None
+                or receipt.key != key
+                or not receipt.task_id.int
+                or receipt.task_id in receipts
+            ):
+                raise RuntimeError("分 P 业务任务回执缺失或冲突")
+            receipts.add(receipt.task_id)
+        await tx.advance(checkpoint)
+    return checkpoint
