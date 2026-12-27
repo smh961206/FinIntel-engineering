@@ -17,7 +17,9 @@ from test_worker_charge_resume_stages import _stage
 @pytest.mark.parametrize(
     ("code", "blocked"), [("PT-025", "CORRECTION_PRIOR_USAGE"), ("PT-026", "READING_PRIOR_USAGE")]
 )
-@pytest.mark.parametrize("case", ["reported", "simulated", "missing", "other", "mixed", "approved"])
+@pytest.mark.parametrize(
+    "case", ["reported", "simulated", "missing", "other", "mixed", "unapproved", "approved"]
+)
 def test_reconciled_retry_never_spends_a_reported_or_unrelated_receipt(
     code: str, blocked: str, case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -43,6 +45,7 @@ def test_reconciled_retry_never_spends_a_reported_or_unrelated_receipt(
         rows.append(("settled", uuid4(), "reported", True))
     db.execute.return_value = MagicMock()
     db.execute.return_value.all.return_value = rows
+    db.scalar.return_value = case == "approved"
 
     if case == "approved":
         assert asyncio.run(handler.execute(ctx)).state == TaskState.WAITING_BUDGET
