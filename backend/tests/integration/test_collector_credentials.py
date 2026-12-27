@@ -1219,6 +1219,115 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown(
 
 @pytest.mark.usefixtures("collector_env")
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("source", ["live", "publication"])
+def test_monitor_cooldown_rechecks_waiters_across_accounts(platform: Platform, source: str) -> None:
+    """AT-055/058：不连接平台，作品只注入游标，模拟另一账号请求排队后才收到 429。"""
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import select
+
+    from finintel.collection.live_poll import Changed, LivePoll
+    from finintel.collection.monitor_limits import platform_cooldown
+    from finintel.collection.rooms import Observation
+    from finintel.db.models import Creator, MonitorCursor
+
+    async def exercise() -> None:
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            sessions = await context.platform_sessions(FixtureAdapter())
+            other: Platform = "douyin" if platform == "bilibili" else "bilibili"
+            owners = [Creator(id=uuid4(), name=f"冷却测试 {uuid4()}") for _ in range(3)]
+            sender, waiting, independent = accounts = [
+                PlatformAccount(
+                    id=uuid4(),
+                    creator_id=owner.id,
+                    platform=site,
+                    external_uid=str(uuid4().int),
+                    live_enabled=True,
+                    publication_enabled=True,
+                )
+                for owner, site in zip(owners, (platform, platform, other), strict=True)
+            ]
+            async with context.database.session_factory.begin() as db:
+                db.add_all(owners)
+                await db.flush()
+                db.add_all(accounts)
+            poll = LivePoll(context.database, sessions, Profiles(), platform)
+            with patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock:
+                base = datetime.now(UTC) + timedelta(days=1)
+                clock.now.return_value = base
+                await poll.current(waiting)
+                if source == "live":
+                    await poll.save(sender, Observation(), "LIMITED", 5)
+                    await poll.save(
+                        sender, Observation(), "LIMITED", 90, started=base - timedelta(seconds=1)
+                    )
+                    await poll.save(sender, Observation(), "LIMITED", 5)
+                else:
+                    async with context.database.session_factory.begin() as db:
+                        db.add(
+                            MonitorCursor(
+                                account_id=sender.id,
+                                kind=source,
+                                state="UNKNOWN",
+                                cursor_data={"reason": "LIMITED", "checkpoint": "unchanged"},
+                                next_poll_at=base + timedelta(seconds=90),
+                            )
+                        )
+                async with context.database.session_factory.begin() as db:
+                    row = await db.get(PlatformAccount, sender.id)
+                    assert row
+                    row.live_enabled = row.publication_enabled = False
+                restarted = LivePoll(context.database, sessions, Profiles(), platform)
+                clock.now.return_value = base + timedelta(seconds=89)
+                with pytest.raises(Changed):
+                    await poll.current(waiting)
+                with patch.object(restarted, "observe", AsyncMock()) as observe:
+                    assert await restarted.poll(waiting) is None
+                    observe.assert_not_awaited()
+                with patch.object(restarted, "poll", AsyncMock()) as submit:
+                    await restarted.tick()
+                    submit.assert_not_awaited()
+                await LivePoll(context.database, sessions, Profiles(), other).current(independent)
+                async with context.database.session_factory.begin() as db:
+                    row = await db.get(PlatformAccount, sender.id)
+                    assert row
+                    row.live_enabled = row.publication_enabled = True
+                with pytest.raises(Changed):
+                    await restarted.current(sender)
+                # M2-01 仅验证候选查询可复用同一个条件，不启动作品读取或创建任务。
+                async with context.database.session() as db:
+                    candidates = select(PlatformAccount.id).where(
+                        PlatformAccount.id.in_([sender.id, waiting.id]),
+                        PlatformAccount.publication_enabled,
+                    )
+                    for second, expected in [(89, set()), (90, {sender.id, waiting.id})]:
+                        gate = platform_cooldown(platform, base + timedelta(seconds=second))
+                        assert set(await db.scalars(candidates.where(~gate.exists()))) == expected
+                clock.now.return_value = base + timedelta(seconds=90)
+                await restarted.current(waiting)
+                async with context.database.session_factory.begin() as db:
+                    cursor = await db.scalar(
+                        select(MonitorCursor).where(MonitorCursor.account_id == sender.id)
+                    )
+                    assert cursor
+                    assert cursor.next_poll_at == base + timedelta(seconds=90)
+                    if source == "publication":
+                        assert cursor.cursor_data["checkpoint"] == "unchanged"
+                    # 仅还原本例的临时游标和开关，后续测试不继承模拟时间和待调度账号。
+                    cursor.next_poll_at = datetime.now(UTC) - timedelta(seconds=1)
+                    for target in accounts:
+                        row = await db.get(PlatformAccount, target.id)
+                        assert row
+                        row.live_enabled = row.publication_enabled = False
+        finally:
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_transient_poll_failure_persists_shared_fast_retry_and_respects_rate_limit(
     platform: Platform,
 ) -> None:
@@ -1263,7 +1372,7 @@ def test_transient_poll_failure_persists_shared_fast_retry_and_respects_rate_lim
                         str(cursor.cursor_data["checked"])
                     ) == timedelta(seconds=expected)
             await poll.save(account, Observation(), "LIMITED", 120)
-            async with context.database.session() as db:
+            async with context.database.session_factory.begin() as db:
                 cursor = await db.scalar(
                     select(MonitorCursor).where(MonitorCursor.account_id == account.id)
                 )
@@ -1273,6 +1382,8 @@ def test_transient_poll_failure_persists_shared_fast_retry_and_respects_rate_lim
                 assert cursor.next_poll_at - datetime.fromisoformat(
                     str(cursor.cursor_data["checked"])
                 ) == timedelta(seconds=120)
+                # 此用例与后续监控验收共用临时库，不向其他用例遗留平台级冷却。
+                cursor.next_poll_at = datetime.now(UTC) - timedelta(seconds=1)
         finally:
             await context.close()
 

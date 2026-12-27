@@ -22,7 +22,7 @@ from finintel.auth.poll_errors import (
     VerificationStopped,
     temporary_http_error,
 )
-from finintel.collection.live_poll import LivePoll, enter_failure_code, hot_retry_delay
+from finintel.collection.live_poll import Changed, LivePoll, enter_failure_code, hot_retry_delay
 from finintel.collection.rooms import Observation
 from finintel.config.loader import ConfigLoadError, load_effective_settings
 from finintel.config.models import Role
@@ -1440,6 +1440,25 @@ def test_same_platform_parallel() -> None:
                 assert set(poller.captures) == {first, second}
         assert callback.await_count == 2
         assert not poller.captures
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_hot_retry_exits_without_publishing_when_monitor_guard_changes(platform: Platform) -> None:
+    async def run() -> None:
+        account = PlatformAccount(id=uuid4(), platform=platform)
+        callback = AsyncMock()
+        async with asyncio.TaskGroup() as group:
+            poll = LivePoll(Mock(), Mock(), Mock(), platform, background=group, on_live=callback)
+            with (
+                patch.object(poll, "_hot_retry_delay", AsyncMock(side_effect=[0, None])),
+                patch.object(poll, "current", AsyncMock(side_effect=Changed)),
+                patch.object(poll, "save", AsyncMock()) as save,
+            ):
+                await poll._capture(account, Mock(spec=SessionLease), uuid4())
+                callback.assert_awaited_once()
+                save.assert_not_awaited()
 
     asyncio.run(run())
 

@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
@@ -30,6 +30,7 @@ from finintel.auth.read_timeouts import (
 from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
+from finintel.collection.monitor_limits import platform_cooldown
 from finintel.collection.rooms import (
     Observation,
     bilibili_room,
@@ -115,6 +116,11 @@ def probe_started_after(cursor: MonitorCursor, cutoff: datetime) -> bool:
 
 def backoff(errors: int, *, base: float = PERIOD) -> float:
     return min(900.0, base * (1 << min(errors, 5)) * random.uniform(0.9, 1.1))
+
+
+def poll_deadline(now: datetime, wait: float) -> datetime:
+    maximum = (datetime.max.replace(tzinfo=UTC) - now).total_seconds() - 1
+    return now + timedelta(seconds=min(wait, maximum))
 
 
 def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
@@ -223,6 +229,8 @@ class LivePoll:
                     Creator.active,
                     Creator.archived_at.is_(None),
                     Account.live_enabled,
+                    # tick 之后排队、热重试和授权等待期间，另一账号也可能收到 429。
+                    ~platform_cooldown(self.platform, datetime.now(UTC)).exists(),
                 )
             )
             if not row or configuration(row) != configuration(target):
@@ -756,21 +764,18 @@ class LivePoll:
                     or probe_started_after(cursor, observed_after)
                 ):
                     return
-                blocked = await db.scalar(
+                verifying = (
                     select(MonitorCursor.id)
                     .join(Account)
                     .where(
                         Account.platform == self.platform,
                         MonitorCursor.kind == "live",
-                        or_(
-                            MonitorCursor.cursor_data["reason"].astext == "VERIFY",
-                            (MonitorCursor.cursor_data["reason"].astext == "LIMITED")
-                            & (MonitorCursor.next_poll_at > now),
-                        ),
+                        MonitorCursor.cursor_data["reason"].astext == "VERIFY",
                     )
-                    .limit(1)
                 )
-                if blocked is not None:
+                if await db.scalar(
+                    select(verifying.exists() | platform_cooldown(self.platform, now).exists())
+                ):
                     return
             self.capture_rechecks[session_id] = now
             await self._poll(a)
@@ -839,6 +844,10 @@ class LivePoll:
                     else "INVALID_RESPONSE"
                 )
                 reason = "BINDING" if result.error in ("TARGET_MISMATCH", "BINDING") else "ERROR"
+        except Changed:
+            # 排队后目标失效或进入冷却，热重试和 EOF 复核也须安静退出，
+            # 不能让异常向上取消同一任务组的其他录制，或写入虚假的失败观测。
+            return None
         except SessionBlocked as exc:
             # 只有身份复核导致的暂停能在身份恢复后解除。房间权限拒绝和业务验证保持暂停。
             identity_blocked = lease is None or exc.identity
@@ -1022,6 +1031,15 @@ class LivePoll:
                 and prior.get("checked")
                 and datetime.fromisoformat(prior["checked"]) > started
             ):
+                # 旧轮次不能改写新观测。但多次限频按响应附带的最晚期限恢复。
+                if (
+                    reason == "LIMITED"
+                    and prior.get("reason") == "LIMITED"
+                    and cursor.next_poll_at
+                    and delay
+                    and delay > 0
+                ):
+                    cursor.next_poll_at = max(cursor.next_poll_at, poll_deadline(now, delay))
                 return None
             if result.status != "UNKNOWN":
                 if verified is None:
@@ -1114,14 +1132,13 @@ class LivePoll:
                 elif reason == "ERROR" and not delay:
                     # 普通读取失败不永久停检。平台限频与授权复核的明确等待时间优先。
                     wait = min(wait, 10 if session_data.get("session_id") else 300)
+            previous_limit = cursor.next_poll_at if prior.get("reason") == "LIMITED" else None
             cursor.next_poll_at = (
-                None
-                if reason in ("PAUSED", "VERIFY", "BINDING")
-                else now
-                + timedelta(
-                    seconds=min(wait, (datetime.max.replace(tzinfo=UTC) - now).total_seconds() - 1)
-                )
+                None if reason in ("PAUSED", "VERIFY", "BINDING") else poll_deadline(now, wait)
             )
+            if reason == "LIMITED" and previous_limit and cursor.next_poll_at:
+                # 并发请求后到的短等待指令不能缩短已经承诺的冷却。
+                cursor.next_poll_at = max(previous_limit, cursor.next_poll_at)
             # 只审计已确认的状态变化，未知和重复采样不重复报告开播。
             last = prior.get("last_known", cursor.state)
             if prior.get("revision") != a.room_binding_revision:
@@ -1201,18 +1218,7 @@ class LivePoll:
             ).all()
             if not rows:
                 return 5
-            limited = await db.scalar(
-                select(MonitorCursor.next_poll_at)
-                .join(Account)
-                .where(
-                    Account.platform == self.platform,
-                    MonitorCursor.kind == "live",
-                    MonitorCursor.cursor_data["reason"].astext == "LIMITED",
-                    MonitorCursor.next_poll_at > now,
-                )
-                .limit(1)
-            )
-            if limited:
+            if await db.scalar(platform_cooldown(self.platform, now)):
                 return 5
 
             def session_paused(a: Account, c: MonitorCursor) -> bool:

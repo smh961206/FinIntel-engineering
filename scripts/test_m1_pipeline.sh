@@ -47,6 +47,11 @@ fi
 python -m finintel.db.maintenance apply-queue-schema
 python -m finintel.db.maintenance grant-runtime
 python -m finintel.db.maintenance verify
+if [[ "${1:-}" == "--monitor-check" || "${1:-}" == "--live-recovery" ]]; then
+  M101_TEST_PORT="$port" python -m pytest -q --tb=short -m integration \
+    tests/integration/test_collector_credentials.py::test_monitor_cooldown_rechecks_waiters_across_accounts
+  if [[ "$1" == "--monitor-check" ]]; then exit 0; fi
+fi
 if [[ "${1:-}" == "--live-recovery" ]]; then
   # 专用角色测试需要刚创建的临时口令和随机端口。限定在本次测试进程。
   M101_TEST_PORT="$port" python -m pytest -q --tb=short -m integration \
