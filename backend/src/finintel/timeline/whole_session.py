@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
@@ -47,6 +48,25 @@ class _Deferred(Exception):
 
 class _Truncated(Exception):
     pass
+
+
+class _SiblingStopped(RuntimeError):
+    """另一分支已经失败或等待，本分支没有新的失败原因。"""
+
+
+def _branch_error(results: Sequence[object]) -> BaseException | None:
+    """两层并发都等兄弟步骤收尾。未决外呼优先，普通等待不能覆盖实际故障。"""
+    errors = [item for item in results if isinstance(item, BaseException)]
+    for error in errors:
+        if isinstance(error, WorkerExecutionError) and error.side_effect_state in (
+            "unknown",
+            "submitted",
+        ):
+            return error
+    for error in errors:
+        if not isinstance(error, (_Deferred, _SiblingStopped)):
+            return error
+    return next((e for e in errors if isinstance(e, _Deferred)), errors[0] if errors else None)
 
 
 class _Slots:
@@ -281,6 +301,13 @@ class WholeSessionRunner:
             raise _Deferred(TaskState.WAITING_AUTH, "analysis_model_unavailable") from error
         finally:
             await self._slots.release(lane)
+        if result.trace.cost_unknown:
+            raise WorkerExecutionError(
+                "UNKNOWN_EXTERNAL_EFFECT",
+                "内部模型调用费用未知，需先对账",
+                retryable=False,
+                side_effect_state="unknown",
+            )
         if result.kind == AgentOutcomeKind.WAITING_BUDGET:
             await self.context.runtime.abort_workflow_step(
                 self.context.claim, WORKFLOW_STATE, key, side_effect_state="none"
@@ -291,13 +318,6 @@ class WholeSessionRunner:
                 self.context.claim, WORKFLOW_STATE, key, side_effect_state="none"
             )
             raise _Deferred(TaskState.WAITING_AUTH, result.reason or "analysis_model_unavailable")
-        if result.trace.cost_unknown:
-            raise WorkerExecutionError(
-                "UNKNOWN_EXTERNAL_EFFECT",
-                "内部模型调用费用未知，需先对账",
-                retryable=False,
-                side_effect_state="unknown",
-            )
         if (
             result.kind != AgentOutcomeKind.VALIDATED
             or not result.output
@@ -339,7 +359,7 @@ class WholeSessionRunner:
             pages = windows(self.frozen.coverage)
             for index, _lines in enumerate(pages):
                 if self.abort.is_set():
-                    raise RuntimeError("另一分支已停止")
+                    raise _SiblingStopped("另一分支已停止")
 
                 def validate(output: dict[str, Any], index: int = index) -> None:
                     assert self.frozen is not None
@@ -511,7 +531,7 @@ class WholeSessionRunner:
 
             async def leaf(index: int) -> _Step:
                 if self.abort.is_set():
-                    raise RuntimeError("另一分支已停止")
+                    raise _SiblingStopped("另一分支已停止")
                 node = SummaryNode(
                     pages[index],
                     transcript_page_payload(coverage, pages[index]),
@@ -522,13 +542,13 @@ class WholeSessionRunner:
             leaves = await asyncio.gather(
                 *(leaf(index) for index in range(len(pages))), return_exceptions=True
             )
-            error = next((item for item in leaves if isinstance(item, BaseException)), None)
+            error = _branch_error(leaves)
             if error is not None:
                 raise error
             saved.extend(cast(_Step, item).output for item in leaves)
             while True:
                 if self.abort.is_set():
-                    raise RuntimeError("另一分支已停止")
+                    raise _SiblingStopped("另一分支已停止")
                 node = next_transcript_node(self.frozen.coverage, tuple(saved))
                 if node.root:
                     break
@@ -562,7 +582,7 @@ class WholeSessionRunner:
         if self._timeline_error is not None:
             raise self._timeline_error
         if self.abort.is_set():
-            raise RuntimeError("另一分支已停止")
+            raise _SiblingStopped("另一分支已停止")
         final = await self._editions(node, tuple(saved[: len(pages)]))
         assert self.frozen is not None
         report = await assemble_report(
@@ -589,18 +609,17 @@ class WholeSessionRunner:
         timeline = asyncio.create_task(guarded(self._timeline))
         summary = asyncio.create_task(guarded(self._summary))
         results = await asyncio.gather(timeline, summary, return_exceptions=True)
-        errors = [item for item in results if isinstance(item, BaseException)]
-        if errors:
-            deferred = next((item for item in errors if isinstance(item, _Deferred)), None)
-            if deferred is not None:
-                return ExecutionOutcome(
-                    deferred.state,
-                    {
-                        "wait_reason": deferred.reason,
-                        "workflows": {WORKFLOW_STATE: self._manifest_workflow()},
-                    },
-                )
-            raise errors[0]
+        error = _branch_error(results)
+        if isinstance(error, _Deferred):
+            return ExecutionOutcome(
+                error.state,
+                {
+                    "wait_reason": error.reason,
+                    "workflows": {WORKFLOW_STATE: self._manifest_workflow()},
+                },
+            )
+        if error is not None:
+            raise error
         report, final_run = cast(tuple[ReplayReport, str], results[1])
         assert self.content is not None
 

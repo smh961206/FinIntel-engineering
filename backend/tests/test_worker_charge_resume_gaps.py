@@ -13,6 +13,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
+from finintel.ai.models import AgentOutcomeKind
 from finintel.ai.resources import canonical_sha256
 from finintel.db.models import Task
 from finintel.runtime.errors import TaskSuperseded
@@ -26,10 +27,6 @@ from finintel.timeline.recovery import topic_draft, topic_window_hash
 from finintel.timeline.whole_session import WORKFLOW_STATE, WholeSessionRunner
 from test_analysis_round_policy import pilot, snapshot
 from test_summary_stage_recovery import _fixture, _publish
-
-
-class UnsafeResume(AssertionError):
-    """仅将已复现的接续缺口标为预期失败。"""
 
 
 def _topic_handler(window: LiveWindow, monkeypatch: pytest.MonkeyPatch) -> AnalysisHandler:
@@ -341,28 +338,124 @@ def test_legacy_restart_never_overwrites_conflicting_checkpoint(
     handler.stack.runtime.run.assert_not_awaited()
 
 
-@pytest.mark.xfail(
-    strict=True, raises=UnsafeResume, reason="M1-14 旧版整场并发分支等待掩盖费用未知"
-)
-def test_legacy_unknown_takes_precedence_over_budget_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    frozen = _fixture(3)
-    runner = WholeSessionRunner(
-        MagicMock(), MagicMock(), {"session_id": str(frozen.coverage.session_id)}
-    )
-    runner.frozen = frozen
-    unknown = WorkerExecutionError(
+def _unknown() -> WorkerExecutionError:
+    return WorkerExecutionError(
         "UNKNOWN_EXTERNAL_EFFECT", "费用待对账", retryable=False, side_effect_state="unknown"
     )
-    waiting = whole_session._Deferred(TaskState.WAITING_BUDGET, "budget_waiting")
-    monkeypatch.setattr(runner, "_prepare", AsyncMock())
-    monkeypatch.setattr(runner, "_timeline", AsyncMock(side_effect=unknown))
-    monkeypatch.setattr(runner, "_summary", AsyncMock(side_effect=waiting))
-    try:
-        outcome = asyncio.run(runner.execute())
-    except WorkerExecutionError as error:
-        if error.side_effect_state != "unknown":
-            raise
-        return
-    if outcome.state == TaskState.WAITING_BUDGET:
-        raise UnsafeResume("同一轮另有未知费用，整场任务只返回预算等待")
-    pytest.fail("整场任务没有报告未知费用")
+
+
+@pytest.mark.parametrize("state", [TaskState.WAITING_BUDGET, TaskState.WAITING_AUTH])
+@pytest.mark.parametrize("unknown_lane", ["timeline", "summary", "first_page", "second_page"])
+def test_legacy_unknown_takes_precedence_over_wait(
+    state: TaskState, unknown_lane: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner, _, _ = _legacy_runner(monkeypatch, {}, {})
+    unknown = _unknown()
+    waiting = whole_session._Deferred(state, "waiting")
+    if unknown_lane in ("first_page", "second_page"):
+        monkeypatch.setattr(runner, "_timeline", AsyncMock(return_value=None))
+        leaves = [unknown, waiting] if unknown_lane == "first_page" else [waiting, unknown]
+        monkeypatch.setattr(runner, "_summary_page", AsyncMock(side_effect=leaves))
+    else:
+        timeline, summary = (unknown, waiting) if unknown_lane == "timeline" else (waiting, unknown)
+        monkeypatch.setattr(runner, "_timeline", AsyncMock(side_effect=timeline))
+        monkeypatch.setattr(runner, "_summary", AsyncMock(side_effect=summary))
+    with pytest.raises(WorkerExecutionError) as failure:
+        asyncio.run(runner.execute())
+    assert failure.value is unknown
+    assert not failure.value.retryable
+    assert failure.value.side_effect_state == "unknown"
+
+
+@pytest.mark.parametrize("state", [TaskState.WAITING_BUDGET, TaskState.WAITING_AUTH])
+def test_legacy_wait_still_defers_when_other_branch_only_stopped(
+    state: TaskState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner, _, handler = _legacy_runner(monkeypatch, {}, {})
+    waiting = whole_session._Deferred(state, "waiting")
+    monkeypatch.setattr(runner, "_timeline", AsyncMock(side_effect=waiting))
+    outcome = asyncio.run(runner.execute())
+    assert outcome.state == state
+    assert outcome.result_manifest["wait_reason"] == "waiting"
+    handler.stack.runtime.run.assert_not_awaited()
+
+
+@pytest.mark.parametrize("unknown", [False, True])
+def test_legacy_parallel_completion_keeps_settled_sibling_checkpoint(
+    unknown: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner, ctx, handler = _legacy_runner(monkeypatch, {}, {})
+    ctx.runtime.begin_workflow_step = AsyncMock()
+    ctx.runtime.abort_workflow_step = AsyncMock()
+    monkeypatch.setattr(runner, "_authority", AsyncMock())
+    run_id = uuid4()
+    output = {"title": "已结算的并行页"}
+    plan = MagicMock()
+    plan.request = AsyncMock()
+    started, waiting = asyncio.Event(), asyncio.Event()
+
+    async def finish(*args: object, **kwargs: object) -> SimpleNamespace:
+        started.set()
+        await waiting.wait()
+        return SimpleNamespace(
+            kind=AgentOutcomeKind.VALIDATED,
+            output=output,
+            trace=SimpleNamespace(cost_unknown=False, simulated_cost=False, agent_run_id=run_id),
+        )
+
+    async def timeline() -> None:
+        await runner._step("timeline.page.0", plan, validate=Mock(), lane="timeline")
+
+    async def summary() -> None:
+        await started.wait()
+        waiting.set()
+        if unknown:
+            raise _unknown()
+        raise whole_session._Deferred(TaskState.WAITING_BUDGET, "budget_waiting")
+
+    handler.stack.runtime.run.side_effect = finish
+    monkeypatch.setattr(runner, "_timeline", timeline)
+    monkeypatch.setattr(runner, "_summary", summary)
+
+    async def execute() -> None:
+        async with asyncio.timeout(2):
+            if unknown:
+                with pytest.raises(WorkerExecutionError, match="费用待对账"):
+                    await runner.execute()
+            else:
+                outcome = await runner.execute()
+                assert outcome.state == TaskState.WAITING_BUDGET
+                assert outcome.result_manifest["workflows"] == {
+                    WORKFLOW_STATE: runner._manifest_workflow()
+                }
+
+    asyncio.run(execute())
+    ctx.runtime.save_workflow_checkpoint.assert_awaited_once()
+    assert ctx.runtime.save_workflow_checkpoint.await_args.args[2:] == (
+        "timeline.page.0",
+        {"digest": "fixture", "output": output, "run_id": str(run_id)},
+    )
+    handler.stack.runtime.run.assert_awaited_once()
+    ctx.runtime.abort_workflow_step.assert_not_awaited()
+
+
+@pytest.mark.parametrize("kind", [AgentOutcomeKind.WAITING_BUDGET, AgentOutcomeKind.WAITING_AUTH])
+def test_legacy_unconfirmed_step_never_clears_inflight(
+    kind: AgentOutcomeKind,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, ctx, handler = _legacy_runner(monkeypatch, {}, {})
+    ctx.runtime.begin_workflow_step = AsyncMock()
+    ctx.runtime.abort_workflow_step = AsyncMock()
+    monkeypatch.setattr(runner, "_authority", AsyncMock())
+    plan = MagicMock()
+    plan.request = AsyncMock()
+    handler.stack.runtime.run.return_value = SimpleNamespace(
+        kind=kind, trace=SimpleNamespace(cost_unknown=True)
+    )
+    with pytest.raises(WorkerExecutionError) as failure:
+        asyncio.run(runner._step("summary.page.0", plan, validate=Mock()))
+    assert failure.value.side_effect_state == "unknown"
+    ctx.runtime.begin_workflow_step.assert_awaited_once()
+    ctx.runtime.abort_workflow_step.assert_not_awaited()
+    ctx.runtime.save_workflow_checkpoint.assert_not_awaited()
