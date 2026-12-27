@@ -321,8 +321,14 @@ def _empty_asr(task: Any) -> ColumnElement[bool]:
             func.btrim(DocumentVersion.body) == "",
             TaskAttempt.task_id == task.id,
             AgentRun.state == "VALIDATED",
+            AgentRun.agent_kind == "asr",
             UsageLedger.id == _uuid(result["ledger_id"].astext),
             UsageReservation.state == "settled",
+            UsageLedger.provider_request_id == p[request].astext,
+            UsageLedger.native_amount == _amount(p["actual_cost"].astext),
+            UsageLedger.native_currency == p["cost_currency"].astext,
+            UsageLedger.usage.contains(_json({"simulated": False, "real_supplier_spend": True})),
+            UsageLedger.usage.contains(p["usage"]),
             p.contains(_json({"simulated": False, "text": "", "usage": {"requests": 2}})),
             p["attempts"][2].is_(None),
             func.btrim(p[request].astext) != "",
@@ -354,26 +360,59 @@ def _empty_asr(task: Any) -> ColumnElement[bool]:
 
 def _review(task: Any) -> ColumnElement[bool]:
     report = task.result_manifest["prompt_review"]
+    baseline, candidate = report["baseline"], report["candidate"]
+    # 旧版基线无输出时也会给候选写入“未调用”原因。只有实际运行的明确拒答可无正文。
+    refusal = (
+        select(AgentRun.id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+        .join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+        .where(
+            AgentRun.id == _uuid(candidate["agent_run_id"].astext),
+            TaskAttempt.task_id == task.id,
+            AgentRun.agent_kind == report["task_code"].astext,
+            AgentRun.state == "PARTIAL",
+            UsageReservation.state == "settled",
+            UsageLedger.usage.contains(_json({"simulated": False, "real_supplier_spend": True})),
+        )
+        .correlate(task)
+        .exists()
+    )
     return and_(
         report["mode"].astext.in_(("provider", "replay")),
         func.btrim(report["task_code"].astext) != "",
         func.jsonb_typeof(report["sample_version_ids"]) == "array",
         func.jsonb_typeof(report["safe_to_review"]) == "boolean",
+        or_(
+            report["mode"].astext == "replay",
+            and_(
+                _uuid(baseline["agent_run_id"].astext) != _uuid(candidate["agent_run_id"].astext),
+                _amount(baseline["cost_cny"].astext).is_not(None),
+                _amount(candidate["cost_cny"].astext).is_not(None),
+            ),
+        ),
         *(
             and_(
                 func.jsonb_typeof(side["valid"]) == "boolean",
                 side["cost_unknown"].astext.is_distinct_from("true"),
                 func.btrim(side["model"].astext) != "",
                 side["elapsed_ms"].astext.regexp_match("^[0-9]+$"),
-                or_(
-                    func.jsonb_typeof(side["output"]) == "object",
-                    and_(
-                        side.contains(_json({"valid": False})),
-                        func.btrim(side["reason"].astext) != "",
-                    ),
-                ),
             )
-            for side in (report["baseline"], report["candidate"])
+            for side in (baseline, candidate)
+        ),
+        func.jsonb_typeof(baseline["output"]) == "object",
+        baseline["output"] != _json({}),
+        or_(
+            and_(
+                func.jsonb_typeof(candidate["output"]) == "object", candidate["output"] != _json({})
+            ),
+            and_(
+                report["mode"].astext == "provider",
+                candidate.contains(_json({"valid": False, "output": None})),
+                func.jsonb_typeof(candidate["reason"]) == "string",
+                candidate["reason"].astext.regexp_match("[^[:space:]]"),
+                refusal,
+            ),
         ),
     )
 
