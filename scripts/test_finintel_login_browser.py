@@ -1,4 +1,6 @@
-"""仅从授权终端验收本机页面。--preflight 仅核对登录页，不输入密码。"""
+"""仅从授权终端验收本机页面。--preflight 仅核对登录页。
+--sample-day 2026-12-27 单独核对已授权历史场次，今天的日期筛选始终独立验收。
+"""
 
 import getpass
 import logging
@@ -37,6 +39,33 @@ def mark(label: str, value: bool | int) -> None:
 
 
 ZONE = ZoneInfo("Asia/Shanghai")
+SAMPLE_TITLE = "测试直播录制"
+AUTHORIZED_SAMPLE = date(2026, 12, 27)
+
+
+def on_day(value: object, day: date) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        stamp = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return stamp.tzinfo is not None and stamp.astimezone(ZONE).date() == day
+
+
+def sample_matches(row: dict[str, Any], day: date) -> bool:
+    if (
+        row.get("platform") != "bilibili"
+        or row.get("session_state") != "CLOSED"
+        or row.get("creator_name") != "申明辉"
+        or row.get("title") != SAMPLE_TITLE
+    ):
+        return False
+    return (
+        on_day(row.get("detected_at"), day)
+        and on_day(row.get("ended_at"), day)
+        and (row.get("started_at") is None or on_day(row["started_at"], day))
+    )
 
 
 def day_bounds(query: str, day: date) -> bool:
@@ -132,17 +161,19 @@ def pending_scope(params: dict[str, list[str]], session: str, *, link: bool = Fa
 
 
 class Guard:
-    def __init__(self) -> None:
+    def __init__(self, sample_day: date | None = None) -> None:
         self.errors: Counter[str] = Counter()
         self.allow_login = False
         self.logged = False
         self.session = False
         self.day = datetime.now(ZONE).date()
+        self.sample_day = sample_day or self.day
+        self.list_day = self.day
         self.scoped = False
         self.in_range = False
         self.scoped_ids: set[str] = set()
         self.target = ""
-        self.today_ids: set[str] = set()
+        self.target_identity: tuple[str, str] | None = None
         self.denied: Counter[str] = Counter()
         self.report_stage = False
         self.target_verified = False
@@ -162,44 +193,41 @@ class Guard:
     def observe(self, path: str, query: str, data: dict[str, Any]) -> None:
         if path == API + "live-sessions":
             rows = data["items"]
-            scoped = day_bounds(query, self.day)
-            if scoped:
-                self.scoped = True
-                self.scoped_ids = {str(UUID(item["id"])) for item in rows}
-                self.in_range = all(
-                    datetime.fromisoformat(item["detected_at"]).astimezone(ZONE).date() == self.day
-                    for item in rows
-                )
-            for row in rows:
-                moment = datetime.fromisoformat(row["detected_at"])
-                if moment.astimezone(ZONE).date() == self.day:
-                    self.today_ids.add(str(UUID(row["id"])))
-                if (
-                    row["platform"] == "bilibili"
-                    and row["session_state"] == "CLOSED"
-                    and "申明辉" in (row["creator_name"], row.get("platform_nickname"))
-                    and row["id"] in self.today_ids
-                    and row.get("ended_at")
-                    and datetime.fromisoformat(row["ended_at"]).astimezone(ZONE).date() == self.day
-                ):
-                    self.target = self.target or str(UUID(row["id"]))
+            if not day_bounds(query, self.list_day):
+                return
+            self.scoped = True
+            self.scoped_ids = {str(UUID(item["id"])) for item in rows}
+            self.in_range = all(on_day(item["detected_at"], self.list_day) for item in rows)
+            # 只从指定日期页面的精确标题搜索认领场次，不从全局列表或补查猜测。
+            if self.list_day == self.sample_day and parse_qs(query).get("q") == [SAMPLE_TITLE]:
+                matches = [r for r in rows if sample_matches(r, self.sample_day)]
+                original = self.target, self.target_identity
+                self.target = ""
+                self.target_identity = None
+                if self.in_range and len(matches) == 1 and not data.get("next_cursor"):
+                    row = matches[0]
+                    self.target_identity = (
+                        str(UUID(row["creator_id"])),
+                        str(UUID(row["content_id"])),
+                    )
+                    self.target = str(UUID(row["id"]))
+                if original != (self.target, self.target_identity):
+                    self.target_verified = self.summary_readable = False
         elif self.target and path == API + "live-sessions/" + self.target:
             detail = data
             self.target_verified = (
                 detail["id"] == self.target
-                and detail["platform"] == "bilibili"
-                and detail["session_state"] == "CLOSED"
-                and self.target in self.today_ids
-                and "申明辉" in (detail.get("creator_name"), detail.get("platform_nickname"))
-                and datetime.fromisoformat(detail["detected_at"]).astimezone(ZONE).date()
-                == self.day
-                and datetime.fromisoformat(detail["ended_at"]).astimezone(ZONE).date() == self.day
+                and sample_matches(detail, self.sample_day)
+                and self.target_identity == (detail.get("creator_id"), detail.get("content_id"))
             )
+            mark("sample_closed_verified", self.target_verified)
+            if not self.target_verified:
+                self.summary_readable = False
+                return
             self.report_stage = any(
                 item.get("kind") in {"live.partial_report", "live.partial_report.index"}
                 for item in detail.get("stage_health", [])
             )
-            mark("today_closed_verified", self.target_verified)
             mark("report_stage_registered", self.report_stage)
 
             progress = detail.get("analysis_progress") or {}
@@ -219,6 +247,7 @@ class Guard:
                 and path == API + "contents/" + str(data.get("content_id")) + "/live-summary"
                 and self.summary_task
                 and data.get("task_id") == self.summary_task
+                and self.target_verified
                 and self.summary_ready
                 and readable_report(data)
             )
@@ -409,7 +438,7 @@ def visit(page: Page, guard: Guard, name: str, path: str, label: str, api: str) 
     before = guard.loaded[API + api]
     page.goto(ORIGIN + path, wait_until="domcontentloaded")
     selector = f'[aria-label="{label}"]:visible'
-    if name == "today":
+    if name in {"today", "sample_day"}:
         selector += (
             ', [aria-label="全部直播记录"]:visible, [aria-label="来自总览的直播范围"]:visible, '
             'input[aria-label="搜索直播记录"]:visible, a[href^="/live/"]:visible'
@@ -422,24 +451,29 @@ def visit(page: Page, guard: Guard, name: str, path: str, label: str, api: str) 
     ready = guard.loaded[API + api] > before
     mark(name + "_loaded", ready)
     layout = measure(page, name)
-    if name == "today":
+    if name in {"today", "sample_day"}:
         scoped = page.locator('[aria-label="总览直播记录"]:visible').count() > 0
         bounds = page.locator('[aria-label="来自总览的直播范围"]:visible').filter(
-            has_text=guard.day.isoformat()
+            has_text=guard.list_day.isoformat()
         )
         displayed = sum(
             page.locator(f'a[href^="/live/{sid}"]:visible').count() > 0 for sid in guard.scoped_ids
         )
-        mark("today_scoped", scoped)
-        mark("today_query_scoped", guard.scoped)
-        mark("today_in_range", guard.in_range)
-        mark("today_rows", displayed)
+        mark(name + "_scoped", scoped)
+        mark(name + "_query_scoped", guard.scoped)
+        mark(name + "_in_range", guard.in_range)
+        mark(name + "_rows", displayed)
         ready &= (
             scoped
             and bounds.count() == 1
             and guard.scoped
             and guard.in_range
-            and (displayed > 0 or not guard.scoped_ids)
+            and (
+                displayed > 0
+                if guard.scoped_ids
+                else page.get_by_text("暂无直播会话", exact=True).is_visible()
+                and not page.locator('a[href^="/live/"]:visible').count()
+            )
         )
     return layout and ready
 
@@ -705,12 +739,39 @@ def historical_headings(page: Page) -> bool:
     return measure(page, "historical_summary") and grouped
 
 
-def inspect_pages(page: Page, guard: Guard) -> bool:
-    today = guard.day.isoformat()
+def visit_day(page: Page, guard: Guard, day: date, name: str) -> bool:
+    guard.list_day = day
     guard.scoped = guard.in_range = False
     guard.scoped_ids.clear()
-    daily = f"/live?from=overview&start={today}&end={today}"
-    guard.today_ids.clear()
+    path = f"/live?from=overview&start={day}&end={day}"
+    return visit(page, guard, name, path, "总览直播记录", "live-sessions")
+
+
+def search_sample(page: Page, day: date) -> bool:
+    with page.expect_response(
+        lambda res: (
+            urlsplit(res.url).path == API + "live-sessions"
+            and day_bounds(urlsplit(res.url).query, day)
+            and parse_qs(urlsplit(res.url).query).get("q") == [SAMPLE_TITLE]
+        )
+    ) as result:
+        page.get_by_label("搜索直播记录", exact=True).fill(SAMPLE_TITLE)
+    return result.value.status == 200
+
+
+def empty_today(page: Page, guard: Guard) -> bool:
+    if not search_sample(page, guard.day):
+        return False
+    page.get_by_text("没有匹配的直播记录", exact=True).wait_for()
+    if guard.scoped_ids:
+        return False
+    page.get_by_role("button", name="清除筛选", exact=True).click()
+    page.get_by_text("暂无直播会话", exact=True).wait_for()
+    return not page.get_by_label("搜索直播记录", exact=True).input_value()
+
+
+def inspect_pages(page: Page, guard: Guard) -> bool:
+    guard.target_identity = None
     guard.target = ""
     guard.target_verified = False
     guard.report_stage = False
@@ -719,24 +780,27 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     ok = step(
         "creators", lambda: visit(page, guard, "creators", "/creators", "博主列表", "creators")
     )
-    ok &= step("today", lambda: visit(page, guard, "today", daily, "总览直播记录", "live-sessions"))
+    today_ok = step("today", lambda: visit_day(page, guard, guard.day, "today"))
+    ok &= today_ok
+    empty = today_ok and not guard.scoped_ids
+    mark("today_empty", empty)
+    if empty:
+        ok &= step("today_empty_search", lambda: empty_today(page, guard))
+    mark("sample_is_today", guard.sample_day == guard.day)
+    if guard.sample_day != guard.day:
+        ok &= step("sample_day", lambda: visit_day(page, guard, guard.sample_day, "sample_day"))
 
     def find_closed() -> bool:
-        if not guard.target:
-            # 页面分页或旧版筛选不包含目标时，仅补查最多三条已结束的同名 B 站记录。
-            # 经过同一浏览器路由守卫，禁止跳转，结果仅用于核对场次归属。
-            page.evaluate("""async () => {
-              const q = new URLSearchParams({
-                state:"CLOSED",platform:"bilibili",q:"申明辉",limit:"3"});
-              const response = await fetch("/api/v1/live-sessions?"+q,{redirect:"error"});
-              return response.ok;
-            }""")
-        return bool(guard.target)
+        if not search_sample(page, guard.sample_day) or not guard.target:
+            return False
+        row = page.locator(f'a[href="/live/{guard.target}"]:visible')
+        row.first.wait_for()
+        return row.count() == 1 and row.get_by_text(SAMPLE_TITLE, exact=True).is_visible()
 
     def detail() -> bool:
         if not guard.target:
             return False
-        page.goto(ORIGIN + "/live/" + guard.target, wait_until="domcontentloaded")
+        page.locator(f'a[href="/live/{guard.target}"]:visible').click()
         page.locator(
             '[data-live-detail], button[aria-label="录制诊断"], button[aria-label="AI 处理进度"]'
         ).first.wait_for()
@@ -746,7 +810,7 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
         return measure(page, "detail") and guard.target_verified
 
     def panel(title: str, fields: dict[str, str]) -> bool:
-        if not guard.target or urlsplit(page.url).path != "/live/" + guard.target:
+        if not guard.target_verified or urlsplit(page.url).path != "/live/" + guard.target:
             return False
         try:
             trigger = page.get_by_role("button", name=title, exact=True)
@@ -775,13 +839,21 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     def go_back() -> bool:
         if not guard.target or urlsplit(page.url).path != "/live/" + guard.target:
             return False
+        original = guard.target
         page.go_back(wait_until="domcontentloaded")
-        page.locator(
-            '[aria-label="总览直播记录"]:visible, [aria-label="全部直播记录"]:visible, '
-            'a[href^="/live/"]:visible'
-        ).first.wait_for()
-        mark("back_today", page.url.startswith(ORIGIN + daily))
-        return measure(page, "back") and page.url.startswith(ORIGIN + daily)
+        page.get_by_role("region", name="总览直播记录").wait_for()
+        page.locator(f'a[href="/live/{original}"]:visible').wait_for()
+        day = guard.sample_day.isoformat()
+        url = urlsplit(page.url)
+        params = parse_qs(url.query)
+        returned = url.path == "/live" and all(
+            params.get(key) == [value]
+            for key, value in (("from", "overview"), ("start", day), ("end", day))
+        )
+        restored = page.get_by_label("搜索直播记录", exact=True).input_value() == SAMPLE_TITLE
+        mark("back_sample_day", returned)
+        mark("back_sample_search", restored)
+        return measure(page, "back") and returned and restored and original == guard.target
 
     def refresh() -> bool:
         if urlsplit(page.url).path != "/tasks":
@@ -795,9 +867,10 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
             page.wait_for_timeout(100)
         return measure(page, "refresh") and guard.loaded[API + "tasks"] > before
 
-    ok &= step("closed_bilibili", find_closed)
-    mark("today_sample_unavailable", not guard.target)
-    ok &= step("detail", detail)
+    found = step("closed_bilibili", find_closed)
+    ok &= found
+    mark("sample_unavailable", not guard.target)
+    ok &= step("detail", lambda: found and detail())
     ok &= step(
         "recording",
         lambda: panel("录制诊断", {"recording": "录制结果与核验|尚未创建录制|暂无录制核验记录"}),
@@ -817,8 +890,10 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     )
     ok &= step("published_summary", lambda: published_summary(page, guard))
     ok &= step("empty_asr", lambda: empty_asr(page, guard))
-    ok &= step("back", go_back)
-    if guard.target_verified:
+    verified = guard.target_verified
+    returned = step("back", go_back)
+    ok &= returned
+    if verified and returned:
         ok &= step("task_return", lambda: detail() and live_tasks(page, guard))
     ok &= step("tasks", lambda: visit(page, guard, "tasks", "/tasks", "任务列表", "tasks"))
     ok &= step("refresh", refresh)
@@ -830,17 +905,25 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     return ok
 
 
+def valid_args(args: list[str], *, terminal: bool) -> bool:
+    return args == ["--preflight"] or (
+        terminal and (not args or args == ["--sample-day", AUTHORIZED_SAMPLE.isoformat()])
+    )
+
+
 def main() -> int:
-    preflight = sys.argv[1:] == ["--preflight"]
+    args = sys.argv[1:]
+    preflight = args == ["--preflight"]
     if (
-        not preflight and (len(sys.argv) != 1 or not sys.stdin.isatty() or not sys.stderr.isatty())
-    ) or os.environ.get("CODEX_SANDBOX") == "seatbelt":
+        not valid_args(args, terminal=sys.stdin.isatty() and sys.stderr.isatty())
+        or os.environ.get("CODEX_SANDBOX") == "seatbelt"
+    ):
         return 2
     logging.disable(logging.CRITICAL)
     warnings.simplefilter("error", getpass.GetPassWarning)
     for key in ("DEBUG", "PWDEBUG", "NODE_DEBUG", "SSLKEYLOGFILE", "CHROME_LOG_FILE"):
         os.environ.pop(key, None)
-    guard = Guard()
+    guard = Guard(AUTHORIZED_SAMPLE if args and not preflight else None)
     success = True
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
