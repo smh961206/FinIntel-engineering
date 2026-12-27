@@ -51,14 +51,44 @@ PAGE_BYTES = INPUT_BYTES - 1024
 MAX_PAGE_ANCHORS = 500
 
 
-def chapter_material(task: Task) -> tuple[tuple[Output, ...], tuple[Output, ...]]:
+def chapter_material(
+    task: Task, frozen: FrozenInput | None = None
+) -> tuple[tuple[Output, ...], tuple[Output, ...]]:
     """自动接续和人工重算共用已发布的归并结果及有序分页。"""
     result = task.result_manifest
-    steps = result["workflows"][WORKFLOW]["steps"]
-    leaves = tuple(
-        steps[f"chapter_page:{i}"]["output"]
-        for i in range(sum(key.startswith("chapter_page:") for key in steps))
-    )
+    workflow = result["workflows"][WORKFLOW]
+    steps = workflow["steps"]
+    keys = {key for key in steps if key.startswith("chapter_page:")}
+    if (
+        not keys
+        or not result["chapters"]
+        or workflow.get("inflight")
+        or keys != {f"chapter_page:{i}" for i in range(len(keys))}
+    ):
+        raise ValueError("分章检查点缺页或尚未完成")
+    pages = tuple(steps[f"chapter_page:{i}"] for i in range(len(keys)))
+    leaves = tuple(step["output"] for step in pages)
+    if frozen:
+        # 旧记录没有分页预算快照时也沿用原切页，不按今天的配置重新装箱。
+        lines = frozen.coverage.lines
+        offset = 0
+        for step in pages:
+            output = step["output"]
+            refs = {r for section in output["sections"] for r in section["anchor_refs"]}
+            page = lines[offset : offset + len(refs)]
+            if (
+                step.get("digest") != frozen.digest
+                or not refs
+                or refs != {str(line.anchor_id) for line in page}
+                or not output["brief_anchor_refs"]
+                or not refs.issuperset(output["brief_anchor_refs"])
+                or not (step.get("run_id") or step.get("local") is True)
+            ):
+                raise ValueError("分章检查点来源或引用不完整")
+            _check_supplement(step, page)
+            offset += len(refs)
+        if offset != len(lines):
+            raise ValueError("分章检查点未覆盖全部冻结原文")
     return tuple(result["chapters"]), leaves
 
 
@@ -153,7 +183,7 @@ def next_stage(
         if result.get("result_version_ids"):
             return None
         if stage == "chapters":
-            chapters, leaves = chapter_material(task)
+            chapters, leaves = chapter_material(task, frozen)
             runs.extend(chapter_run_ids(task))
         elif stage == "overview":
             overview = result["output"]
@@ -291,9 +321,12 @@ def supplement_chapter(lines: tuple[Line, ...], model: Output) -> tuple[Output, 
     cited: set[str] = set()
     for section in model["sections"]:
         refs = section["anchor_refs"]
-        if numbers(section["text"]) - set().union(*(sources[ref] for ref in refs)):
+        values = numbers(section["text"]) | numbers(section["heading"])
+        if values - set().union(*(sources[ref] for ref in refs)):
             raise ValueError("分章正文数字缺少引用依据")
         cited.update(refs)
+    if numbers(model["title"]) - set().union(*(sources[r] for r in cited)):
+        raise ValueError("分章标题数字缺少引用依据")
     if numbers(model["brief"]) - set().union(*(sources[r] for r in model["brief_anchor_refs"])):
         raise ValueError("分章摘要数字缺少引用依据")
     missing = tuple(line for line in lines if str(line.anchor_id) not in cited)
@@ -308,6 +341,34 @@ def supplement_chapter(lines: tuple[Line, ...], model: Output) -> tuple[Output, 
     return {**model, "sections": sections, "limitations": notes}, [
         str(line.anchor_id) for line in missing
     ]
+
+
+def _check_supplement(step: Output, lines: tuple[Line, ...]) -> None:
+    if not (
+        "local_anchor_refs" in step
+        or "model_failure" in step
+        or (step.get("local") and step.get("run_id"))
+    ):
+        return  # 兼容已验证的模型检查点和无运行编号的旧本地摘录。
+    refs = step.get("local_anchor_refs")
+    if (
+        not isinstance(refs, list)
+        or not refs
+        or step.get("local") is not True
+        or not step.get("run_id")
+        or step.get("model_failure") != "uncited_chapter_anchors"
+    ):
+        raise ValueError("分章检查点缺少补引来源")
+    output = step["output"]
+    local = chapter_excerpt(tuple(x for x in lines if str(x.anchor_id) in refs))
+    tail = len(local["sections"])
+    model_refs = {r for s in output["sections"][:-tail] for r in s["anchor_refs"]}
+    if (
+        refs != [str(x.anchor_id) for x in lines if str(x.anchor_id) not in model_refs]
+        or output["sections"][-tail:] != local["sections"]
+        or LOCAL_CHAPTER_NOTE not in output["limitations"]
+    ):
+        raise ValueError("分章检查点摘录与冻结原文不一致")
 
 
 class ContinueStage(Exception):
@@ -357,18 +418,7 @@ class SummaryStage:
             step = self.saved[key]
             output = dict(step["output"])
             self.validate(node, output)
-            if "local_anchor_refs" in step:
-                refs = step["local_anchor_refs"]
-                local = chapter_excerpt(tuple(x for x in node.lines if str(x.anchor_id) in refs))
-                tail = len(local["sections"])
-                model_refs = {r for s in output["sections"][:-tail] for r in s["anchor_refs"]}
-                if (
-                    refs
-                    != [str(x.anchor_id) for x in node.lines if str(x.anchor_id) not in model_refs]
-                    or output["sections"][-tail:] != local["sections"]
-                    or LOCAL_CHAPTER_NOTE not in output["limitations"]
-                ):
-                    raise ValueError("分章检查点摘录与冻结原文不一致")
+            _check_supplement(step, node.lines)
             return output
         if self.source:
             # 只补缺页，保留已完成的分页与归并。没有模型运行的本地结果不填 run_id。

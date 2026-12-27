@@ -511,6 +511,9 @@ def test_failed_edition_publishes_only_checked_material_with_diagnostics(
     assert not coverage.partial
     assert LOCAL_ASSEMBLY_NOTE in view.limitations
     assert view.citations == coverage.lines
+    publish.return_value = {"result_version_ids": []}
+    with pytest.raises(ValueError, match="本次发布版本"):
+        asyncio.run(_publish(result, current))
     if phase == "detail":
         assert view.title == "市场与风险"
         assert view.brief.heading == "主题摘要"
