@@ -14,6 +14,7 @@ from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import IncompleteChapter
 from finintel.ai.scene_routing import FrozenRoute
 from finintel.ai.summary_stages import compact_summary_refs, full_chapter_page
+from finintel.chapter_evidence import chapter_hashes, chapter_origin_matches, page_source
 from finintel.db.models import AgentRun, Task, TaskAttempt, UsageReservation
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
@@ -60,37 +61,45 @@ def chapter_material(
     workflow = result["workflows"][WORKFLOW]
     steps = workflow["steps"]
     keys = {key for key in steps if key.startswith("chapter_page:")}
+    digest = task.input_manifest["semantic_inputs"].get("digest")
     if (
         not keys
-        or not result["chapters"]
+        or not result.get("chapters")
+        or result.get("next_request")
         or workflow.get("inflight")
         or keys != {f"chapter_page:{i}" for i in range(len(keys))}
+        or not chapter_origin_matches(task)
+        or (frozen and digest != frozen.digest)
     ):
-        raise ValueError("分章检查点缺页或尚未完成")
-    pages = tuple(steps[f"chapter_page:{i}"] for i in range(len(keys)))
-    leaves = tuple(step["output"] for step in pages)
-    if frozen:
-        # 旧记录没有分页预算快照时也沿用原切页，不按今天的配置重新装箱。
-        lines = frozen.coverage.lines
-        offset = 0
-        for step in pages:
-            output = step["output"]
-            refs = {r for section in output["sections"] for r in section["anchor_refs"]}
-            page = lines[offset : offset + len(refs)]
-            if (
-                step.get("digest") != frozen.digest
-                or not refs
-                or refs != {str(line.anchor_id) for line in page}
-                or not output["brief_anchor_refs"]
-                or not refs.issuperset(output["brief_anchor_refs"])
-                or not (step.get("run_id") or step.get("local") is True)
-            ):
-                raise ValueError("分章检查点来源或引用不完整")
+        raise ValueError("分章检查点来源不符、缺页或尚未完成")
+    hashes = chapter_hashes(result.get("chapter_plan"), digest)
+    if "chapter_plan" in result and (not hashes or len(hashes) != len(keys)):
+        raise ValueError("分章检查点未覆盖全部冻结分页")
+
+    # 旧记录沿用原切页，不按今天的配置重新装箱。同页可多次引用，跨页不能重复。
+    seen: set[str] = set()
+    leaves: list[Output] = []
+    for i in range(len(keys)):
+        step = steps[f"chapter_page:{i}"]
+        if (
+            not isinstance(step, dict)
+            or page_source(step, digest, hashes[i] if hashes else None) is None
+        ):
+            raise ValueError("分章检查点来源或引用不完整")
+        output = step["output"]
+        refs = {r for section in output["sections"] for r in section["anchor_refs"]}
+        if not output.get("brief_anchor_refs") or seen.intersection(refs):
+            raise ValueError("分章检查点摘要引用缺失或跨页引用重复")
+        if frozen:
+            page = frozen.coverage.lines[len(seen) : len(seen) + len(refs)]
+            if refs != {str(line.anchor_id) for line in page}:
+                raise ValueError("分章检查点与冻结原文不一致")
             _check_supplement(step, page)
-            offset += len(refs)
-        if offset != len(lines):
-            raise ValueError("分章检查点未覆盖全部冻结原文")
-    return tuple(result["chapters"]), leaves
+        seen.update(refs)
+        leaves.append(output)
+    if frozen and len(seen) != len(frozen.coverage.lines):
+        raise ValueError("分章检查点未覆盖全部冻结原文")
+    return tuple(result["chapters"]), tuple(leaves)
 
 
 def chapter_run_ids(task: Task) -> tuple[str, ...]:
