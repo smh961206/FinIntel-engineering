@@ -871,10 +871,25 @@ def measure(page: Page, name: str) -> bool:
     if alerts:
         nodes = page.locator("[role=alert]:visible")
         for category, pattern in (
-            ("media", "媒体|视频|回放|播放|录像|播放器|分片加载"),
-            ("clip_failed", "视频加载失败，请检查登录状态或文件是否可用。"),
-            ("playback_access", "当前无权播放，请检查登录状态。"),
-            ("transcript", "逐字稿|校对|转写"),
+            # Playback.clipFailure 的原生错误不提供 HTTP 状态。保留旧版加载失败
+            # 的统计，但不能从旧文案里的“检查登录”推断 401 或 403。
+            (
+                "media",
+                r"媒体|视频|回放|播放|录像|直播源暂不可用|直播片段暂不可用|(?<!后续)分片加载",
+            ),
+            ("clip_failed", "视频(?:加载|解码)失败"),
+            ("clip_network", "视频加载失败，请检查网络连接"),
+            ("clip_decode", "视频解码失败"),
+            ("clip_format", "视频加载失败，录像暂不可用或浏览器不支持该格式"),
+            # MediaVideo 在明确收到授权失败、资源过期时给出不同提示。
+            ("playback_access", "登录已失效，请重新登录后播放|当前无权播放"),
+            ("playback_login", "登录已失效，请重新登录后播放"),
+            ("playback_forbidden", "当前无权播放"),
+            ("playback_expired", "录像已过期"),
+            ("playback_unsupported", r"浏览器不支持\s*HLS\s*播放"),
+            ("stream_unavailable", "直播(?:源|片段)暂不可用"),
+            ("playback_index", "录像索引读取失败"),
+            ("transcript", "逐字稿|校对|转写|后续分片加载失败"),
             ("summary", "总结|报告|摘要"),
             ("timeline", "时间轴"),
             ("connection", "断开|连接|网络|实时更新"),

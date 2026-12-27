@@ -950,14 +950,31 @@ def test_changed_scope_never_reuses_preload(
 
 
 @pytest.mark.parametrize(
-    ("message", "tag"),
+    ("message", "tags"),
     [
-        ("视频加载失败，请检查登录状态或文件是否可用。", "clip_failed"),
-        ("当前无权播放，请检查登录状态。", "playback_access"),
+        ("视频加载失败，请检查登录状态或文件是否可用。", {"media", "clip_failed"}),
+        ("视频加载失败，请检查网络连接后重试。", {"media", "clip_failed", "clip_network"}),
+        ("视频解码失败，请检查录像文件或更换浏览器。", {"media", "clip_failed", "clip_decode"}),
+        (
+            "视频加载失败，录像暂不可用或浏览器不支持该格式。",
+            {"media", "clip_failed", "clip_format"},
+        ),
+        ("视频加载失败，请重试。", {"media", "clip_failed"}),
+        ("登录已失效，请重新登录后播放。", {"media", "playback_access", "playback_login"}),
+        ("当前无权播放，请检查登录状态。", {"media", "playback_access", "playback_forbidden"}),
+        ("录像已过期，无法播放。", {"media", "playback_expired"}),
+        ("浏览器不支持 HLS 播放，请使用支持媒体扩展的浏览器。", {"media", "playback_unsupported"}),
+        ("直播源暂不可用，新的直播片段就绪后将自动重试。", {"media", "stream_unavailable"}),
+        ("当前直播片段暂不可用，请稍后重试。", {"media", "stream_unavailable"}),
+        ("录像索引读取失败", {"media", "playback_index"}),
+        ("后续分片加载失败", {"transcript"}),
+        ("平台登录已失效", set()),
+        ("总结与当前场次不匹配。", {"summary"}),
+        ("未知告警不得展示原文", set()),
     ],
 )
 def test_alert_classification_still_fails(
-    message: str, tag: str, capsys: pytest.CaptureFixture[str]
+    message: str, tags: set[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     page = MagicMock()
     page.evaluate.return_value = 0
@@ -969,7 +986,23 @@ def test_alert_classification_still_fails(
     )
     assert not browser.measure(page, "detail")
     out = capsys.readouterr().out
-    assert "detail_alert_" + tag + "=1" in out
+    categories = {
+        "media",
+        "clip_failed",
+        "clip_network",
+        "clip_decode",
+        "clip_format",
+        "playback_access",
+        "playback_login",
+        "playback_forbidden",
+        "playback_expired",
+        "playback_unsupported",
+        "stream_unavailable",
+        "playback_index",
+        "transcript",
+        "summary",
+    }
+    assert {tag for tag in categories if f"detail_alert_{tag}=1" in out} == tags
     assert message not in out
 
 
