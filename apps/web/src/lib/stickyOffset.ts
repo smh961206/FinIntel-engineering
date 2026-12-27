@@ -3,13 +3,22 @@ function measureOffset(property: string) {
   return (element: HTMLElement | null) => {
     const parent = element?.parentElement;
     if (!element || !parent || typeof ResizeObserver === "undefined") return;
-    const update = () =>
-      parent.style.setProperty(property, `${element.getBoundingClientRect().height}px`);
+    const toolbar = element.matches(".list-toolbar, .editor-toolbar");
+    const workspace = toolbar ? element.closest<HTMLElement>("[data-workspace-scroll]") : null;
+    const update = () => {
+      const height = element.getBoundingClientRect().height;
+      // 低高度或放大后筛选区可能占满一屏。让过高的区域随页滚动，表头同步贴顶。
+      const unpin = !!workspace?.clientHeight && height > workspace.clientHeight * 0.4;
+      if (toolbar) element.toggleAttribute("data-flowing", unpin);
+      parent.style.setProperty(property, `${unpin ? 0 : height}px`);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element, { box: "border-box" });
+    if (workspace) observer.observe(workspace);
     return () => {
       observer.disconnect();
+      if (toolbar) element.removeAttribute("data-flowing");
       parent.style.removeProperty(property);
     };
   };

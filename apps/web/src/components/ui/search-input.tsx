@@ -1,5 +1,5 @@
 import { Search, X } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Button } from "./button";
 import { Input } from "./input";
 
@@ -21,7 +21,10 @@ export function SearchInput({
   type?: "search";
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  // 组词阶段只更新输入框，拼音和候选词不改变搜索范围、页码与已保存的查询。
+  const [preedit, setPreedit] = useState<string | null>(null);
   function clear() {
+    setPreedit(null);
     onChange("");
     ref.current?.focus();
   }
@@ -36,24 +39,33 @@ export function SearchInput({
         ref={ref}
         data-search-field=""
         aria-label={label}
-        value={value}
-        className="px-9 [&::-webkit-search-cancel-button]:hidden"
-        onChange={(e) => onChange(e.currentTarget.value)}
+        value={preedit ?? value}
+        className="px-9 pointer-coarse:h-11 pointer-coarse:pr-12 [&::-webkit-search-cancel-button]:hidden"
+        onCompositionStart={(e) => setPreedit(e.currentTarget.value)}
+        onCompositionEnd={(e) => {
+          setPreedit(null);
+          if (e.currentTarget.value !== value) onChange(e.currentTarget.value);
+        }}
+        onChange={(e) => {
+          const next = e.currentTarget.value;
+          if (preedit !== null) setPreedit(next);
+          else if (next !== value) onChange(next);
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Escape" && value && !e.nativeEvent.isComposing) {
+          if (e.key === "Escape" && value && preedit === null && !e.nativeEvent.isComposing) {
             e.preventDefault();
             e.stopPropagation();
             clear();
           }
         }}
       />
-      {value && (
+      {(preedit ?? value) && (
         <Button
           type="button"
           size="iconCompact"
           variant="ghost"
           aria-label={clearLabel}
-          className="absolute right-0.5 top-1/2 -translate-y-1/2"
+          className="absolute right-0.5 top-1/2 -translate-y-1/2 pointer-coarse:right-0 pointer-coarse:size-11"
           onClick={clear}
         >
           <X aria-hidden />

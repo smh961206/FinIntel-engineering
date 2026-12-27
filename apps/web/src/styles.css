@@ -504,8 +504,11 @@
       scroll-margin-block: calc(10rem + var(--detail-height, 0px)) 8rem;
     }
 
+    :is(.list-toolbar, .editor-toolbar)[data-flowing] {
+      position: static;
+    }
     .list-toolbar ~ * :focus {
-      scroll-margin-top: 9rem;
+      scroll-margin-top: calc(var(--editor-height, 0px) + var(--toolbar-height, 0px) + 3rem);
     }
   }
 
@@ -631,6 +634,8 @@
   @media (pointer: coarse) {
     :is(.page-header, .detail-header, .editor-actions, [data-dialog-section="footer"])
       :is(button, a),
+    .list-toolbar button,
+    nav[aria-label="分页"] button,
     [data-destination] {
       min-height: 44px;
       min-width: 44px;

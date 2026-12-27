@@ -51,3 +51,41 @@ it("同一容器内的吸顶区域分别按实际高度更新，换行和卸载�
   }
   expect(updates.size).toBe(0);
 });
+
+it.each(["list-toolbar", "editor-toolbar"])(
+  "%s 按工作区高度决定是否固定，解除固定后表头不留白",
+  (name) => {
+    let update = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          update = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const ws = document.createElement("div");
+    ws.setAttribute("data-workspace-scroll", "");
+    const panel = document.createElement("section");
+    const bar = document.createElement("div");
+    bar.className = name;
+    ws.append(panel);
+    panel.append(bar);
+    let height = 500;
+    Object.defineProperty(ws, "clientHeight", { get: () => height });
+    vi.spyOn(bar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 290, 210));
+    const cleanup = measureToolbar(bar);
+    expect(bar).toHaveAttribute("data-flowing");
+    expect(panel.style.getPropertyValue("--toolbar-height")).toBe("0px");
+    height = 800;
+    update();
+    expect(bar).not.toHaveAttribute("data-flowing");
+    expect(panel.style.getPropertyValue("--toolbar-height")).toBe("210px");
+    height = 400;
+    update();
+    cleanup?.();
+    expect(bar).not.toHaveAttribute("data-flowing");
+  },
+);

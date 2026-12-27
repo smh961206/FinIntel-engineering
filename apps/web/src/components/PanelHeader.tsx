@@ -2,6 +2,7 @@ import { SegmentedControl } from "./ui/segmented-control";
 import { ArrowRight, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
+import { measureToolbar } from "../lib/stickyOffset";
 import { Link } from "react-router-dom";
 
 export function PanelHeading({
@@ -50,11 +51,11 @@ export function PanelTitle({
     >
       <PanelHeading icon={Icon}>{title}</PanelHeading>
       {link ? (
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           {summary}
           <Link
             to={link.to}
-            className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+            className="inline-flex items-center gap-1 text-xs text-accent hover:underline pointer-coarse:min-h-11"
           >
             {link.label}
             <ArrowRight className="size-3.5" aria-hidden />
@@ -85,7 +86,10 @@ export function PanelHeader<T extends string>({
     <>
       <PanelTitle {...title} />
       {!title.collapsed && (
-        <div className="list-toolbar flex flex-wrap items-center justify-between gap-3">
+        <div
+          ref={measureToolbar}
+          className="list-toolbar flex flex-wrap items-center justify-between gap-3"
+        >
           <SegmentedControl
             label={filterLabel}
             options={options}

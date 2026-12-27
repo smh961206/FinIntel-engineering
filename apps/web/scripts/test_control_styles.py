@@ -38,7 +38,7 @@ def verify(bundle: Path) -> None:
     require_local_browser()
     data = fixture_state()
     fixtures = data["fixtures"]
-    session = data["detail"]
+    session = {**data["detail"], "title": "跨市场收盘回顾与明日交易日程" * 8}
     path = "/live/" + session["id"]
     detail = "/api/v1/live-sessions/" + session["id"]
     content = "/api/v1/contents/" + session["content_id"]
@@ -115,6 +115,17 @@ def verify(bundle: Path) -> None:
                         assert page.evaluate(
                             "document.documentElement.scrollWidth <= innerWidth"
                         )
+                    expand = page.get_by_role("button", name="展开完整标题")
+                    expect(expand).to_be_visible()
+                    title = page.locator(".detail-header h1")
+                    assert title.evaluate("el => el.scrollWidth > el.clientWidth")
+                    expand.press("Enter")
+                    collapse = page.get_by_role("button", name="收起标题")
+                    expect(collapse).to_be_focused()
+                    assert title.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+                    collapse.press("Space")
+                    expect(expand).to_be_focused()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     live, creators, tabs = styles
                     assert live == creators, styles
                     assert (
@@ -130,6 +141,30 @@ def verify(bundle: Path) -> None:
                         theme, width, live["color"], "筛选样式、内容页签与键盘焦点通过"
                     )
                 page.close()
+            touch = browser.new_page(
+                viewport={"width": 320, "height": 640},
+                is_mobile=True, has_touch=True, service_workers="block",
+            )
+            touch.route("**/*", intercept)
+            touch.on("pageerror", lambda error: errors.append(str(error)))
+            touch.goto("https://controls.invalid/creators")
+            field = touch.get_by_label("搜索博主", exact=True)
+            field.fill("沪深")
+            clear = touch.get_by_role("button", name="清空搜索", exact=True)
+            for target in (field, clear):
+                box = target.bounding_box()
+                assert box and min(box["width"], box["height"]) >= 44, box
+            clear.tap()
+            expect(field).to_be_focused()
+            bar = touch.locator(".list-toolbar")
+            expect(bar).to_have_css("position", "sticky")
+            bar.evaluate("el => el.style.minHeight='240px'")
+            expect(bar).to_have_css("position", "static")
+            touch.set_viewport_size({"width": 390, "height": 844})
+            expect(bar).to_have_css("position", "sticky")
+            assert not errors, errors
+            touch.close()
+            print("触屏搜索、过高工具栏释放及尺寸恢复通过")
         finally:
             browser.close()
 
