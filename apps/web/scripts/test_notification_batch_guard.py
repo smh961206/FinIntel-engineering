@@ -139,3 +139,46 @@ def test_synthetic_routes_never_use_network(store: Notices, method: str, url: st
     route.fetch.assert_not_called()
     route.continue_.assert_not_called()
     route.fulfill.assert_not_called()
+
+
+@pytest.mark.parametrize(("fault", "status"), [("expired", 409), ("forbidden", 403)])
+def test_rejected_apply_never_touches_rows(store: Notices, fault: str, status: int) -> None:
+    receipt = store.command(
+        "POST", BATCH + "/prepare", HEADERS, {"mode": "all", "filter": "active"}
+    )
+    store.fault = fault
+    route = MagicMock()
+    req = route.request
+    req.url = ORIGIN + BATCH + "/" + receipt["batch_id"] + "/apply"
+    req.headers = HEADERS
+    req.method = "POST"
+    req.post_data = None
+    store.serve(route, Path("."), {})
+    assert route.fulfill.call_args.kwargs["status"] == status
+    assert store.health()["unread"] == 15
+    assert receipt["status"] == "prepared"
+    assert store.calls == ["prepare", "apply"]
+    assert len(set(store.keys)) == 1
+
+
+@pytest.mark.parametrize(("fault", "status"), [("denied", 403), ("revoked", 401)])
+def test_list_and_session_loss_are_distinct(store: Notices, fault: str, status: int) -> None:
+    store.fault = fault
+    route = MagicMock()
+    route.request.url = ORIGIN + NOTICES + "?filter=active&limit=10"
+    route.request.method = "GET"
+    fixtures = {"sessionFixture": {"authenticated": True, "password_required": False}}
+    store.serve(route, Path("."), fixtures)
+    assert route.fulfill.call_args.kwargs["status"] == status
+    assert "items" not in route.fulfill.call_args.kwargs["json"]
+    route.request.url = ORIGIN + "/api/v1/session"
+    store.serve(route, Path("."), fixtures)
+    assert route.fulfill.call_args.kwargs["json"]["authenticated"] is (status == 403)
+    store.fault = ""
+    store.csrf = "session-two"
+    store.serve(route, Path("."), fixtures)
+    assert route.fulfill.call_args.kwargs["json"]["authenticated"] is True
+    with pytest.raises(AssertionError):
+        store.command("POST", BATCH + "/prepare", HEADERS, {"mode": "all", "filter": "active"})
+    assert not store.calls
+    route.fetch.assert_not_called()

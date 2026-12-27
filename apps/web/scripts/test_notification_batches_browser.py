@@ -187,7 +187,7 @@ class Notices:
         if path.startswith(BATCH + "/"):
             assert not url.query
             body = req.post_data_json if req.post_data else None
-            if self.fault in ("prepared", "forbidden") and path.endswith("/apply"):
+            if self.fault in ("expired", "forbidden") and path.endswith("/apply"):
                 assert req.method == "POST"
                 assert body is None
                 assert req.headers["x-csrf-token"] == self.csrf
@@ -198,7 +198,10 @@ class Notices:
                 if self.fault == "forbidden":
                     route.fulfill(status=403, json={"status": 403, "title": "禁止操作"})
                 else:
-                    route.abort("timedout")
+                    route.fulfill(
+                        status=409,
+                        json={"status": 409, "title": "批次已过期，请刷新并重新确认范围"},
+                    )
                 return
             receipt = self.command(req.method, path, req.headers, body)
             if self.fault == "lost" and path.endswith("/prepare"):
@@ -218,6 +221,17 @@ class Notices:
             assert file.is_relative_to(bundle / "assets")
             assert file.is_file()
             route.fulfill(path=file)
+        elif path == NOTICES and self.fault in ("denied", "revoked"):
+            code = 401 if self.fault == "revoked" else 403
+            route.fulfill(status=code, json={"status": code, "title": "无权查看"})
+        elif path == "/api/v1/session":
+            route.fulfill(
+                json={
+                    **fixtures["sessionFixture"],
+                    "authenticated": self.fault != "revoked",
+                    "csrf_token": self.csrf,
+                }
+            )
         elif path == NOTICES:
             route.fulfill(json=self.listing(url.query))
         elif path == NOTICES + "/health":
@@ -232,7 +246,6 @@ class Notices:
         else:
             data = {
                 **CONFIG_STATUS_API,
-                "/api/v1/session": fixtures["sessionFixture"],
                 "/api/v1/health": fixtures["healthFixture"],
                 "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
             }
@@ -434,7 +447,92 @@ def exercise(page: Page, other: Page, store: Notices, fixtures: Row) -> None:
     assert len(set(store.keys)) == 4
 
 
-def verify(browser: Browser, bundle: Path, fixtures: Row, width: int, height: int) -> None:
+def boundaries(page: Page, store: Notices) -> None:
+    """真实路由前进后退、授权代次更换和服务端过期。绝不请求登录或注销。"""
+    panel = page.get_by_role("region", name="站内通知")
+    controls = panel.get_by_role("group", name="通知已读操作")
+    chosen = controls.get_by_role("status")
+    batch = controls.get_by_role("button", name="批量已读", exact=True)
+    refresh = panel.get_by_role("button", name="刷新", exact=True)
+    first = panel.get_by_role("checkbox", name="选择通知：合成提醒 01")
+    third = panel.get_by_role("checkbox", name="选择通知：合成提醒 03")
+    active = ORIGIN + "/notifications?filter=active"
+    all_url = ORIGIN + "/notifications"
+    page.goto(active)
+    counts(page, 15, 12)
+    press(first, "Space")
+    expect(chosen).to_have_text("已选 1 条")
+    # 顶部铃铛会压入新的历史记录，分段筛选器本身采用 replace。
+    press(page.get_by_role("banner").get_by_role("link", name=re.compile("^通知中心")))
+    expect(page).to_have_url(all_url)
+    expect(chosen).to_have_text("已选 0 条")
+    press(third, "Space")
+    page.go_back()
+    expect(page).to_have_url(active)
+    expect(panel.get_by_text("筛选结果 12 条", exact=True)).to_be_visible()
+    expect(first).not_to_be_checked()
+    expect(chosen).to_have_text("已选 0 条")
+    page.go_forward()
+    expect(page).to_have_url(all_url)
+    expect(third).not_to_be_checked()
+    expect(batch).to_be_disabled()
+    # 版本推进只移除失效选择。列表权限消失时同时撤下操作及结果。
+    press(first, "Space")
+    press(third, "Space")
+    expect(chosen).to_have_text("已选 2 条")
+    store.rows[0].update(revision=9, occurrences=2)
+    press(refresh)
+    expect(first).not_to_be_checked()
+    expect(third).to_be_checked()
+    expect(chosen).to_have_text("已选 1 条")
+    store.fault = "denied"
+    press(refresh)
+    expect(panel.get_by_text("无权查看通知，请确认当前登录状态。", exact=True)).to_be_visible()
+    expect(panel.get_by_role("checkbox")).to_have_count(0)
+    expect(controls).to_have_count(0)
+    expect(panel.get_by_role("button", name="核实结果")).to_have_count(0)
+    layout(page, "无权查看通知")
+    store.fault = ""
+    press(panel.get_by_role("button", name="重试通知列表"))
+    expect(chosen).to_have_text("已选 0 条")
+    expect(third).not_to_be_checked()
+    # 401 撤下整个工作区，仅用无密码的合成会话重新连接，同 ID 也不能继承旧选择。
+    press(third, "Space")
+    store.fault = "revoked"
+    press(refresh)
+    reconnect = page.get_by_role("button", name="重新连接")
+    expect(reconnect).to_be_visible()
+    expect(panel).to_have_count(0)
+    store.csrf = "synthetic-session-two"
+    store.fault = ""
+    press(reconnect)
+    expect(chosen).to_have_text("已选 0 条")
+    expect(third).not_to_be_checked()
+    expect(batch).to_be_disabled()
+    counts(page, 15, 12)
+    assert not store.calls
+    # 过期只能重新确认，不能把 409 当成已处理，也不能扩大到新快照。
+    store.fault = "expired"
+    press(third, "Space")
+    press(batch)
+    alert = panel.get_by_role("alert")
+    expect(alert).to_contain_text(re.compile("已过期|未能确认"))
+    expect(chosen).to_have_text("已选 1 条")
+    expect(panel.get_by_role("button", name="继续本次已读")).to_have_count(0)
+    expect(panel.get_by_role("status").filter(has_text="本次标为已读")).to_have_count(0)
+    counts(page, 15, 12)
+    assert store.calls == ["prepare", "apply"]
+    assert len(set(store.keys)) == 1
+    print("expiry_explained=", "过期" in alert.inner_text(), flush=True)
+    press(panel.get_by_role("button", name="关闭本次操作"))
+    expect(batch).to_be_enabled()
+    assert store.calls == ["prepare", "apply"]
+    layout(page)
+
+
+def verify(
+    browser: Browser, bundle: Path, fixtures: Row, width: int, height: int, *, edges: bool = False
+) -> None:
     context = browser.new_context(
         viewport={"width": width, "height": height},
         has_touch=width < 768,
@@ -460,15 +558,19 @@ def verify(browser: Browser, bundle: Path, fixtures: Row, width: int, height: in
       close(){}
     }""")
     try:
-        page, other = context.new_page(), context.new_page()
-        for tab in (page, other):
+        page = context.new_page()
+        other = None if edges else context.new_page()
+        for tab in context.pages:
             tab.set_default_timeout(5000)
             tab.on("pageerror", lambda _: store.failed.append("page_error"))
-        exercise(page, other, store, fixtures)
+        if other is None:
+            boundaries(page, store)
+        else:
+            exercise(page, other, store, fixtures)
     finally:
         context.close()
         assert not store.failed, store.failed
-    print(f"UI-029 width={width} passed", flush=True)
+    print(f"UI-029 width={width} boundaries={edges} passed", flush=True)
 
 
 if __name__ == "__main__":
@@ -502,5 +604,7 @@ if __name__ == "__main__":
         try:
             for w, h in ((1440, 900), (390, 844), (320, 640)):
                 verify(chrome, bundle, fixtures, w, h)
+                if w in (1440, 320):
+                    verify(chrome, bundle, fixtures, w, h, edges=True)
         finally:
             chrome.close()
