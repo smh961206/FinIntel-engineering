@@ -62,7 +62,7 @@ function ResetRoute({ reset }: { reset: () => void }) {
 }
 
 export function PromptModelSettings({ templateKey }: { templateKey: string }) {
-  const { csrfToken } = useSession();
+  const { csrfToken, isCurrentSession } = useSession();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [openedWith, setOpenedWith] = useState(0);
@@ -113,6 +113,7 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
       );
     },
     onSuccess: async () => {
+      if (!isCurrentSession()) return;
       setDraft(null);
       setOpen(false);
       await client.invalidateQueries({ queryKey: ["external-services"] });

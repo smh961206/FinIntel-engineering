@@ -6,6 +6,7 @@ import os
 import wave
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from live_fixture import create_live
@@ -18,7 +19,8 @@ from finintel.recording.audio import AudioSegment
 from finintel.recording.dispatch import dispatchable
 from finintel.recording.lease import LeaseConflict, PgLeaseStore, RecordingDatabaseBusy
 from finintel.recording.playback import playback_index
-from finintel.recording.reconcile import reconcile_page, recover_real_prefix
+from finintel.recording.reconcile import reconcile_page, recover_real_prefix, verify_prefix
+from finintel.recording.retirement import lock_retained_run
 from finintel.recording.rolling import RollingIndex
 from finintel.recording.supervisor import _claim
 
@@ -65,11 +67,12 @@ def test_recording_update_rolls_back_under_real_statement_timeout() -> None:
     asyncio.run(scenario())
 
 
-def test_real_interrupted_prefix(tmp_path: Path) -> None:
-    asyncio.run(_real_interrupted_prefix(tmp_path))
+@pytest.mark.parametrize("confirm_during_check", [False, True])
+def test_real_interrupted_prefix(tmp_path: Path, confirm_during_check: bool) -> None:
+    asyncio.run(_real_interrupted_prefix(tmp_path, confirm_during_check))
 
 
-async def _real_interrupted_prefix(root: Path) -> None:
+async def _real_interrupted_prefix(root: Path, confirm_during_check: bool) -> None:
     database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     try:
         creator, _, session = await create_live(database)
@@ -107,9 +110,33 @@ async def _real_interrupted_prefix(root: Path) -> None:
         with pytest.raises(ValueError, match="摘要"):
             await recover_real_prefix(database, root, session, ticket.run_id)
         video.write_bytes(raw)
-        await recover_real_prefix(database, root, session, ticket.run_id)
+        loop = asyncio.get_running_loop()
+
+        async def confirm_audio() -> None:
+            async with database.session_factory.begin() as db:
+                current = await lock_retained_run(db, ticket.run_id)
+                assert current
+                current.process_info = {
+                    **current.process_info,
+                    "audio_dispatch_complete": True,
+                    "audio_dispatch_sha256": current.process_info["manifest_sha256"],
+                }
+
+        def check(folder: Path, snapshot: RecordingRun) -> str:
+            state = verify_prefix(folder, snapshot)
+            if confirm_during_check:
+                asyncio.run_coroutine_threadsafe(confirm_audio(), loop).result(timeout=5)
+            return state
+
+        with patch("finintel.recording.reconcile.verify_prefix", side_effect=check):
+            await recover_real_prefix(database, root, session, ticket.run_id)
         await recover_real_prefix(database, root, session, ticket.run_id)
         async with database.session() as db:
+            if confirm_during_check:
+                run = await db.get(RecordingRun, ticket.run_id)
+                assert run
+                assert run.process_info["audio_dispatch_complete"] is True
+                assert run.process_info["audio_dispatch_sha256"] == prefix["manifest_sha256"]
             tracks = list(
                 await db.scalars(
                     select(MediaSegment)

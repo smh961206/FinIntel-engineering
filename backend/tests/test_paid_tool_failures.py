@@ -186,3 +186,36 @@ def test_configured_second_round_repairs_invalid_decision(runtime: Mock) -> None
     assert outcome.output == {"ok": True}
     repair.assert_called_once()
     assert runtime._chat_with_budget.await_count == 2
+
+
+def test_timeline_extra_data_after_repair_rejects_both_outputs(runtime: Mock) -> None:
+    runtime.prompts.published_snapshot.return_value.template.code = "PT-003"
+    valid = '{"decision":"final","output":{"operations":[{"op":"APPEND"}]}}'
+    reservations = (uuid.uuid4(), uuid.uuid4())
+    runtime._chat_with_budget.side_effect = [
+        Mock(
+            reservation_id=reservation,
+            cost_unknown=False,
+            simulated_cost=True,
+            response=Mock(usage=ProviderUsage(), finish_reason="stop", content=content),
+        )
+        for reservation, content in zip(reservations, [valid[:-1], valid + "}"], strict=True)
+    ]
+    request = Mock(
+        task_code="PT-003",
+        model_role="fast",
+        limits=AgentLimits(max_rounds=3, max_tool_calls=0, max_repairs=1),
+        fake_chat_outputs=(),
+    )
+    with patch("finintel.ai.runtime._initial_messages", return_value=[]):
+        outcome = asyncio.run(AgentRuntime.run(runtime, request, Mock()))
+    assert runtime._chat_with_budget.await_count == 2
+    repair = runtime._chat_with_budget.await_args_list[1].kwargs["messages"]
+    assert repair[-2].content == valid[:-1]
+    assert "缺少一个右花括号" in repair[-1].content
+    assert outcome.kind == AgentOutcomeKind.FAILURE
+    assert "多出一个右花括号" in (outcome.reason or "")
+    assert outcome.trace.repair_attempts == 1
+    assert outcome.trace.reservation_ids == reservations
+    assert outcome.output is None
+    runtime._create_tool_call.assert_not_awaited()

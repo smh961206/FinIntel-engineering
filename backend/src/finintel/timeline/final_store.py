@@ -19,6 +19,7 @@ from finintel.db.models import (
 )
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
+from finintel.summary_phases import LIVE_EXCERPT_HEADING as LIVE_EXCERPT_HEADING
 
 from .coverage import Coverage
 from .delta import Batch
@@ -32,7 +33,6 @@ from .transcript_final import WORKFLOW, ReplayReport, ready_coverage
 LEGACY_REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题（大主题 3 分钟归并 v2）"
 REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题（保留大主题边界，约 3～5 分钟）"
 FINAL_REBUILD_NOTES = (REBUILD_NOTE, LEGACY_REBUILD_NOTE)
-LIVE_EXCERPT_HEADING = "逐字稿摘录（主题待重建）"
 FINAL_EXCERPT_HEADING = "逐字稿摘录"
 
 

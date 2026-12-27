@@ -326,3 +326,42 @@ def test_summary_requests_use_profile_labels_but_keep_legacy_editions() -> None:
     for edition in ("综述", "补充", "概览", "详述"):
         task.input_manifest = {"semantic_inputs": {"code": "PT-010", "page": 3, "edition": edition}}
         assert task_scope(task) == f"整场 · {edition}"
+
+
+def test_timeline_warning_only_marks_the_batch_that_published_excerpts() -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from finintel.runtime.task_context import read_registered_results
+
+    content, version = uuid4(), uuid4()
+    plain = "本次登记版本包含 1 个主题节点"
+    fallback = "本批主题分析未完成，已发布逐字稿摘录。" + plain
+    for warning, heading, expected in (
+        ("SETTLED_ANALYSIS_FAILED", "逐字稿摘录（主题待重建）", fallback),
+        ("ANCHOR_COVERAGE", "逐字稿摘录（主题待重建）", fallback),
+        (None, "逐字稿摘录（主题待重建）", plain),
+        ("SETTLED_ANALYSIS_FAILED", "新主题", plain),
+    ):
+        task = Task(
+            id=uuid4(),
+            kind="live.topics",
+            content_id=content,
+            state="SUCCESS",
+            result_manifest={"result_version_ids": [str(version)], "timeline_warning": warning},
+        )
+        for detail in (False, True):
+            db = AsyncMock()
+            db.execute.side_effect = [
+                [(version, content, "timeline", "timeline-live-v1", {})],
+                [(version, heading, "原始文字", 0, 1000)],
+            ]
+            results = asyncio.run(read_registered_results(db, [task], detail=detail))
+            preview, result = results[task.id]
+            assert preview == expected
+            if detail:
+                assert result is not None
+                assert result.brief == expected
+                assert result.text.endswith("原始文字")
+            else:
+                assert result is None
