@@ -30,6 +30,14 @@ class ValidationIssue:
     message: str
 
 
+class ChapterOmission(SemanticValidationError):
+    """仅整页正文漏引。其余任一错误都不能使用此类型。"""
+
+    def __init__(self, message: str, candidate: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.candidate = candidate
+
+
 @dataclass(frozen=True, slots=True)
 class SemanticContext:
     envelope: PromptEnvelope
@@ -126,6 +134,8 @@ class OutputValidator:
             message = "; ".join(
                 f"{issue.code}@{issue.path}: {issue.message}" for issue in issues[:20]
             )
+            if len(issues) == 1 and issues[0].code == "uncited_chapter_anchors":
+                raise ChapterOmission(message, output)
             raise SemanticValidationError(message)
 
 
@@ -836,6 +846,17 @@ def _validate_live_summary(
     if not sections:
         issues.append(ValidationIssue("summary_sections", "sections", "整场总结至少包含一个主题"))
     if full_chapter_page(envelope.payload):
+        if (
+            not str(output.get("title", "")).strip()
+            or not str(output.get("brief", "")).strip()
+            or any(
+                not str(section.get("heading", "")).strip()
+                or not str(section.get("text", "")).strip()
+                for section in sections
+                if isinstance(section, dict)
+            )
+        ):
+            issues.append(ValidationIssue("blank_chapter", "sections", "分章正文和标题不能为空"))
         missing = [anchor.ref for anchor in envelope.anchors if anchor.ref not in cited]
         if missing:
             # 一页最多 500 个短编号，唯一一次修复需要拿到全部遗漏项。旧长引用
@@ -1109,6 +1130,7 @@ def _number_multiset(value: str) -> list[str]:
 
 
 __all__ = [
+    "ChapterOmission",
     "OutputValidator",
     "SemanticContext",
     "ValidationIssue",

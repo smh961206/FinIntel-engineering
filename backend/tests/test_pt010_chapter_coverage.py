@@ -14,7 +14,7 @@ from finintel.ai.errors import PromptVariableError, SchemaValidationError, Seman
 from finintel.ai.models import AgentOutcomeKind, ProviderUsage
 from finintel.ai.prompt_governance import PROMPT_OWNED_RULES
 from finintel.ai.prompts import PromptCompiler
-from finintel.ai.runtime import AgentRuntime
+from finintel.ai.runtime import AgentRuntime, IncompleteChapter
 from finintel.ai.scene_routing import default_route
 from finintel.ai.summary_stages import compact_summary_refs, summary_profile
 from finintel.ai.validation import SemanticContext
@@ -132,6 +132,7 @@ def test_382_anchors_one_repair_rechecks_the_whole_page(over_limit: bool, repair
         job, frozen.summary, coverage.content_id, frozen=frozen, node=chapter_page(coverage, page)
     )
     request = asyncio.run(plan.request(MagicMock(), MagicMock(), pilot(coverage.session_id)))
+    request = request.model_copy(update={"extra_metadata": {"request_profile": "chapter_page"}})
     refs = [f"s{i}" for i in range(1, 383)]
     assert [row["anchor_refs"] for row in request.envelope.payload["timeline"]] == [
         [r] for r in refs
@@ -189,6 +190,9 @@ def test_382_anchors_one_repair_rechecks_the_whole_page(over_limit: bool, repair
     else:
         assert result.kind == AgentOutcomeKind.FAILURE
         assert result.output is None
+        assert isinstance(result, IncompleteChapter)
+        assert result.candidate == final
+        assert "candidate" not in result.model_dump()
         assert "分章缺少 6 条原文引用：s2, s3, s4, s5, s6, s7。" in (result.reason or "")
 
 

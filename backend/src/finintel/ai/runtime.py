@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from sqlalchemy import select
 
 from finintel.ai.budget import (
@@ -57,7 +57,7 @@ from finintel.ai.service_policy import read_policy
 from finintel.ai.strict_json import strict_dumps
 from finintel.ai.summary_stages import compact_summary_refs, summary_profile
 from finintel.ai.tools import ToolRegistry, ToolRunContext
-from finintel.ai.validation import OutputValidator, SemanticContext
+from finintel.ai.validation import ChapterOmission, OutputValidator, SemanticContext
 from finintel.db.models import AgentPromptVersion, AgentRun, ToolCall
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
@@ -65,6 +65,12 @@ from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import ClaimedAttempt
 
 AuthorityCheck = Callable[[], Awaitable[None]]
+
+
+class IncompleteChapter(AgentRunOutcome):
+    """未通过整页校验的末轮候选。仅供当前分章在内存中补救，不能作为有效模型输出。"""
+
+    candidate: dict[str, Any] = Field(exclude=True, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -520,7 +526,7 @@ class AgentRuntime:
             )
         except (SchemaValidationError, SemanticValidationError, AgentLimitExceeded) as error:
             await self._finish_run(run_id, AgentRunState.FAILED)
-            return _outcome(
+            failed = _outcome(
                 AgentOutcomeKind.FAILURE,
                 run_id,
                 rounds,
@@ -534,6 +540,18 @@ class AgentRuntime:
                 cost_unknown,
                 reason=str(error),
             )
+            if (
+                isinstance(error, ChapterOmission)
+                and request.task_code == "PT-010"
+                and request.extra_metadata.get("request_profile") == "chapter_page"
+                and claim.input_manifest.get("runtime_handler") == "live.analysis"
+                and rounds == request.limits.max_rounds
+                and repairs == 1
+                and not simulated_cost
+                and not cost_unknown
+            ):
+                return IncompleteChapter(**failed.model_dump(), candidate=error.candidate)
+            return failed
         except TimeoutError:
             await self._finish_run(run_id, AgentRunState.UNKNOWN_EXTERNAL)
             return _outcome(
@@ -1229,4 +1247,4 @@ async def _noop_authority() -> None:
     return None
 
 
-__all__ = ["AgentRuntime", "AuthorityCheck"]
+__all__ = ["AgentRuntime", "AuthorityCheck", "IncompleteChapter"]
