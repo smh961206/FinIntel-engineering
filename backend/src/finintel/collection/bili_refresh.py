@@ -43,6 +43,14 @@ class BiliMediaInput:
     config_signature: str
 
 
+@dataclass(frozen=True, slots=True)
+class BiliTaskReceipt:
+    """从已登记的业务任务读取实际输入，不得用本次请求原样回填。"""
+
+    task_id: UUID
+    key: BiliMediaInput
+
+
 class BiliRefreshTransaction(Protocol):
     """同一 BV 锁内读写。异常必须整笔回滚，禁止独立提交任务或在此下载媒体。"""
 
@@ -53,7 +61,7 @@ class BiliRefreshTransaction(Protocol):
         self, snapshot: BiliCheckpoint, changes: tuple[PartChange, ...]
     ) -> None: ...
 
-    async def ensure_task(self, key: BiliMediaInput) -> UUID | None:
+    async def ensure_task(self, key: BiliMediaInput) -> BiliTaskReceipt | None:
         """按完整输入复用已有业务任务或同事务登记任务与 Outbox。无有效回执返回 None。"""
         ...
 
@@ -84,6 +92,7 @@ async def refresh_bili_video(
         raise ValueError("复查检查点缺少时区")
     if not stage_contract.strip() or not config_signature.strip():
         raise ValueError("分 P 任务缺少阶段契约或配置签名")
+    target = BiliVideo.model_validate(target)
     detail, observed_at = await read_detail(target)
     async with store.lock_video(target) as tx:
         prior = tx.current
@@ -106,9 +115,14 @@ async def refresh_bili_video(
         receipts: set[UUID] = set()
         for cid in diff.media_candidates:
             key = BiliMediaInput(units[cid], media[cid], stage_contract, config_signature)
-            task_id = await tx.ensure_task(key)
-            if not task_id or not task_id.int or task_id in receipts:
+            receipt = await tx.ensure_task(key)
+            if (
+                receipt is None
+                or receipt.key != key
+                or not receipt.task_id.int
+                or receipt.task_id in receipts
+            ):
                 raise RuntimeError("分 P 业务任务回执缺失或冲突")
-            receipts.add(task_id)
+            receipts.add(receipt.task_id)
         await tx.advance(checkpoint)
     return checkpoint

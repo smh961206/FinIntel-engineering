@@ -15,6 +15,7 @@ from finintel.collection.bili_refresh import (
     BiliCheckpoint,
     BiliMediaInput,
     BiliRefreshTransaction,
+    BiliTaskReceipt,
     refresh_bili_video,
 )
 
@@ -66,9 +67,9 @@ class Transaction:
         self.rows.versions.append((snapshot, changes))
         self.step("version")
 
-    async def ensure_task(self, key: BiliMediaInput) -> UUID | None:
+    async def ensure_task(self, key: BiliMediaInput) -> BiliTaskReceipt | None:
         if key in self.rows.tasks:
-            return self.rows.tasks[key]
+            return BiliTaskReceipt(self.rows.tasks[key], key)
         task_id = uuid4()
         self.rows.tasks[key] = task_id
         self.step(f"task-{len(self.rows.tasks)}")
@@ -77,8 +78,10 @@ class Transaction:
         if self.fault == "missing":
             return None
         if self.fault == "duplicate":
-            return self.rows.outbox[0]
-        return task_id
+            return BiliTaskReceipt(self.rows.outbox[0], next(iter(self.rows.tasks)))
+        if self.fault == "duplicate_id":
+            return BiliTaskReceipt(self.rows.outbox[0], key)
+        return BiliTaskReceipt(task_id, key)
 
     async def advance(self, checkpoint: BiliCheckpoint) -> None:
         self.rows.current = checkpoint
@@ -202,3 +205,82 @@ def test_lost_commit_ack_and_late_response_do_not_republish() -> None:
     with pytest.raises(ValueError, match="检查点"):
         db.refresh(manifest("1", "3"), 2, first)
     assert db.saved == committed
+
+
+def test_old_receipt_for_only_one_new_cid_must_not_advance() -> None:
+    db = Store()
+    first = db.refresh(manifest("1"), 0)
+    before = deepcopy(db.saved)
+    db.fault = "duplicate"
+    with pytest.raises(RuntimeError, match="回执"):
+        db.refresh(manifest("1", "2"), 1, first)
+    assert db.saved == before
+    assert "cursor" not in db.steps
+
+
+def test_same_task_id_for_two_different_inputs_cannot_satisfy_both() -> None:
+    db = Store()
+    db.fault = "duplicate_id"
+    with pytest.raises(RuntimeError, match="回执"):
+        db.refresh(manifest("1", "2"), 0)
+    assert db.saved == {}
+    assert "cursor" not in db.steps
+
+
+def test_same_cid_in_other_container_is_independent_and_owner_mismatch_is_rejected() -> None:
+    db = Store()
+    first = db.refresh(manifest("1"), 0)
+    other = BiliVideo(bvid="BVother", owner_mid=VIDEO.owner_mid)
+    second = db.refresh(manifest("1", video=other), 0, target=other)
+    assert first.units != second.units
+    before = deepcopy(db.saved)
+    wrong = BiliVideo(bvid=VIDEO.bvid, owner_mid="999")
+    for target, detail in (
+        (VIDEO, manifest("1", video=wrong)),
+        (VIDEO, manifest("1", video=other)),
+        (wrong, manifest("1", video=wrong)),
+        (VIDEO, manifest("1", "2").model_copy(update={"part_count": 3})),
+        (VIDEO, manifest("1", "2").model_copy(update={"complete": False})),
+    ):
+        with pytest.raises(ValueError, match=r"复查目标|不完整"):
+            db.refresh(detail, 1, first, target=target)
+        assert db.saved == before
+        assert db.steps == ["read"]
+
+
+@pytest.mark.parametrize(
+    ("stage", "config", "expected"),
+    [("download.v1", "fixture", 2), ("download.v2", "fixture", 3), ("download.v1", "other", 3)],
+)
+def test_return_to_previously_seen_media_reuses_only_identical_task_input(
+    stage: str, config: str, expected: int
+) -> None:
+    db = Store()
+    first = db.refresh(manifest("1"), 0)
+    changed = db.refresh(manifest("1", media="b"), 1, first)
+    restored = db.refresh(manifest("1"), 2, changed, stage=stage, config=config)
+    rows = db.saved[VIDEO.bvid]
+    assert len(rows.versions) == 3
+    assert restored.units == first.units
+    assert len(rows.tasks) == len(rows.outbox) == expected
+    assert {k.media_sha256 for k in rows.tasks} == {"a" * 64, "b" * 64}
+    assert BiliMediaInput(first.units[0][1], "a" * 64, stage, config) in rows.tasks
+
+
+def test_known_bv_missing_previous_checkpoint_never_turns_into_an_initial_import() -> None:
+    db = Store()
+    prior = Store().refresh(manifest("1"), 0)
+    with pytest.raises(ValueError, match="检查点"):
+        db.refresh(manifest("1", "2"), 1, prior)
+    assert db.saved == {}
+    assert db.steps == ["read"]
+
+
+def test_missing_or_aliased_identity_after_absence_is_rejected() -> None:
+    db = Store()
+    prior = db.refresh(manifest("1", "2"), 0)
+    absent = db.refresh(manifest("1"), 1, prior)
+    one, two = absent.units
+    for identities in ((one,), (one, ("2", one[1])), (one, two, two), (one, ("2", UUID(int=0)))):
+        with pytest.raises(ValueError, match="映射"):
+            BiliCheckpoint(absent.state, identities)
