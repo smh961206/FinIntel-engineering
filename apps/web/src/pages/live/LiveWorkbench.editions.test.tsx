@@ -124,3 +124,107 @@ it("播放时版本切换不替换视频、不套用校对字位、不改变字�
   expect(screen.getByLabelText("录像播放器")).toBe(video);
   expect(video.currentTime).toBe(6);
 });
+
+const joined: Segment = {
+  ...first,
+  text: "📈甲",
+  raw_text: "📈甲。",
+  corrected_version_id: "v1",
+  audio_gap_after: false,
+  correction_evidence: {
+    source: "model",
+    edits: [
+      {
+        start: 2,
+        end: 3,
+        original: "。",
+        replacement: "",
+        kind: "punctuation",
+        attention: false,
+        reason: "连续发言",
+      },
+    ],
+    uncertain_terms: [],
+  },
+};
+const nextPart = { ...last, sequence_no: 1, start_ms: first.end_ms, text: "甲乙。" };
+const linkedTimeline = {
+  ...timeline,
+  missing_ranges: [],
+  entries: timeline.entries.map((e) => ({
+    ...e,
+    anchor_ids: [nextPart.anchor_id, first.anchor_id],
+  })),
+};
+
+it.each(["主引用", "分片定位"])("%s 从合句切回原稿，仍定位到实际指定的次片", (origin) => {
+  const fromTopic = origin === "主引用";
+  const page = (part: Segment) => (
+    <LiveWorkbench
+      session={session}
+      segments={[joined, part]}
+      timeline={linkedTimeline}
+      openPanel={fromTopic ? "时间轴" : "逐字稿"}
+      taskSequence={fromTopic ? null : part.sequence_no}
+    />
+  );
+  const view = render(page(nextPart));
+  if (fromTopic) fireEvent.click(screen.getByRole("button", { name: "查看关联逐字稿" }));
+  expect(row("📈甲甲乙。")).toHaveAttribute("aria-pressed", "true");
+  for (const name of ["原稿", "修改对照", "校对稿", "原稿"]) {
+    choose(name);
+    expect(row(name === "原稿" ? "甲乙。" : "📈甲甲乙。")).toHaveAttribute("aria-pressed", "true");
+    if (fromTopic) expect(screen.getByText("已定位关联分片")).toBeVisible();
+  }
+  view.rerender(page({ ...nextPart, raw_version_id: "other" }));
+  expect(row("甲乙。")).toHaveAttribute("aria-pressed", "false");
+});
+
+it.each(["同片", "跨片"])("%s 合句与拆句后搜索继续命中同一处原文", (kind) => {
+  const segments =
+    kind === "跨片"
+      ? [joined, nextPart]
+      : [{ ...joined, text: "📈甲甲乙。", raw_text: "📈甲。甲乙。" }];
+  render(<LiveWorkbench session={session} segments={segments} timeline={null} />);
+  keyword("甲");
+  fireEvent.click(screen.getByRole("button", { name: "下一处匹配" }));
+  expect(screen.getByText("2 / 2")).toBeVisible();
+  for (const name of ["原稿", "校对稿", "原稿", "修改对照"]) {
+    choose(name);
+    expect(screen.getByText("2 / 2")).toBeVisible();
+    const hit = body().querySelector("[data-active-search-hit=true]");
+    expect(hit?.closest("[data-source]")?.textContent).toBe(
+      name === "原稿" ? "甲乙。" : "📈甲甲乙。",
+    );
+  }
+});
+
+it("窄屏从跨片合句换稿后，按主引用所在行保存可见位置", () => {
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[joined, nextPart]}
+      timeline={linkedTimeline}
+      openPanel="时间轴"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "查看关联逐字稿" }));
+  const panel = body();
+  Object.defineProperty(panel, "clientHeight", { configurable: true, value: 110 });
+  panel.scrollTop = 80;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const article = this.closest("article");
+    if (article && panel.contains(article)) {
+      const y = article.dataset.segmentId === nextPart.id ? 300 : 100;
+      return new DOMRect(0, y - panel.scrollTop, 300, 30);
+    }
+    return new DOMRect(0, 0, 300, 110);
+  });
+  choose("原稿");
+  expect(row(nextPart.text).getBoundingClientRect().top).toBe(20);
+  expect(panel.scrollTop).toBe(280);
+  choose("修改对照");
+  expect(panel.scrollTop).toBe(80);
+});

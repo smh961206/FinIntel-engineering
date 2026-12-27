@@ -49,7 +49,16 @@ export class TranscriptPanel extends Component<TranscriptProps> {
           true,
         );
       const source = row.dataset.sourceSegmentIds?.split(" ")[0];
-      const target = mapped?.id ?? source;
+      // 优先保留已核对的显式分片或搜索命中，不能把合句首片当成用户选中的来源。
+      const preferred = useText && this.props.keepVisibleId;
+      const sameSource =
+        preferred &&
+        line &&
+        this.props.sentences.some(
+          (item) =>
+            item.id === preferred && item.sourceIds.some((id) => line.sourceIds.includes(id)),
+        );
+      const target = sameSource ? preferred : (mapped?.id ?? source);
       return target ? { ...position, target } : position;
     };
     const bounds = node.getBoundingClientRect();
