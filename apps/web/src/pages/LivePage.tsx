@@ -25,7 +25,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionPageRows, useActiveLiveSessions, useLiveSessions } from "./useLiveSessions";
-import { useLocation, useParams, useSearchParams } from "react-router-dom";
+import { allOverviewLive, readOverviewRange, type OverviewRange } from "./live/overviewRange";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import {
   getLive,
@@ -490,23 +491,34 @@ const initial: Filters = {
 
 let lastVisitedSessionId: string | undefined;
 
-function Directory({ value, update }: { value: Filters; update: (value: Filters) => void }) {
+function Directory({
+  value,
+  update,
+  range,
+}: {
+  value: Filters;
+  update: (value: Filters) => void;
+  range?: OverviewRange;
+}) {
   const [params, setParams] = useSearchParams();
   const monitor = params.get("monitor");
-  const collapsed = !monitor && value.collapsed;
-  const monitors = useLiveMonitors();
+  const collapsed = !!range?.limited || (!monitor && value.collapsed);
+  const monitors = useLiveMonitors(!range?.limited);
   const serverQuery = useDebouncedValue(value.search.trim(), 220);
   const list = useLiveSessions({
+    ...range?.query,
     ...(serverQuery ? { q: serverQuery } : {}),
     ...(value.scope ? { creator_id: value.scope.creator_id, platform: value.scope.platform } : {}),
     ...(value.state !== "all" ? { state: value.state } : {}),
   });
   const pagination = useCursorPagination(
-    "live.page",
-    JSON.stringify([value.search, value.scope, value.state]),
+    range ? "live.overview.page" : "live.page",
+    JSON.stringify([value.search, value.scope, value.state, ...(range ? [range.href] : [])]),
     list,
   );
-  const pageRows = liveSessionPageRows(list.data?.pages ?? [], pagination.page);
+  const pageRows = liveSessionPageRows(list.data?.pages ?? [], pagination.page).filter(
+    (row) => !range || range.matches(row),
+  );
   const preview = list.isPlaceholderData || value.search.trim() !== serverQuery;
   const visibleFilter = monitor ? "all" : value.monitor;
   const { active, query: activeSessions } = useActiveLiveSessions(
@@ -539,11 +551,50 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
   };
   const query = value.search.trim();
   const filtered = !!query || value.state !== "all" || !!value.scope;
-  const count = pagination.controls.total;
+  const count = preview ? null : pagination.controls.total;
 
   return (
     <>
-      <PageHeader description="点账号查看博主，点「场次」按博主和平台筛选直播记录。" />
+      <PageHeader
+        description={
+          range?.limited
+            ? "按总览的发现时间查找，包含符合条件的在播场次。"
+            : "点账号查看博主，点「场次」按博主和平台筛选直播记录。"
+        }
+      />
+      {range && (
+        <div
+          role="region"
+          aria-label="来自总览的直播范围"
+          className="surface-panel flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm"
+        >
+          <Link
+            className="inline-flex items-center text-accent hover:underline pointer-coarse:min-h-11"
+            to="/"
+          >
+            返回总览
+          </Link>
+          <span className="min-w-0 break-words">
+            {range.platform ? platform[range.platform] : "全部平台"}
+            {(range.start || range.end) &&
+              ` · 发现日期（北京时间）${range.start || "不限"} 至 ${range.end || "不限"}`}
+          </span>
+          {range.limited && (
+            <Link
+              className="inline-flex items-center text-accent hover:underline pointer-coarse:min-h-11"
+              to={allOverviewLive}
+            >
+              全部直播
+            </Link>
+          )}
+          <Link
+            to="/live"
+            className="inline-flex items-center text-secondary hover:underline pointer-coarse:min-h-11"
+          >
+            返回原直播列表
+          </Link>
+        </div>
+      )}
       <div className="@container">
         <div
           className={cn(
@@ -551,36 +602,38 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
             !collapsed && "@[61rem]:grid-cols-[minmax(19rem,27%)_minmax(0,1fr)]",
           )}
         >
-          <LiveMonitors
-            query={monitors}
-            filter={visibleFilter}
-            activeSessions={activeSessions}
-            source={monitor}
-            records={{
-              selected: (m) => sameSource(value.scope, m),
-              choose,
-              liveId: (m) => active.get(m.account_id)?.id,
-            }}
-            collapsed={collapsed}
-            toggle={() => {
-              if (monitor) setParams({}, { replace: true });
-              update({ ...value, collapsed: !collapsed });
-            }}
-            setFilter={(next) => {
-              if (monitor) setParams({}, { replace: true });
-              update({ ...value, collapsed: false, monitor: next });
-            }}
-          />
+          {!range?.limited && (
+            <LiveMonitors
+              query={monitors}
+              filter={visibleFilter}
+              activeSessions={activeSessions}
+              source={monitor}
+              records={{
+                selected: (m) => sameSource(value.scope, m),
+                choose,
+                liveId: (m) => active.get(m.account_id)?.id,
+              }}
+              collapsed={collapsed}
+              toggle={() => {
+                if (monitor) setParams({}, { replace: true });
+                update({ ...value, collapsed: !collapsed });
+              }}
+              setFilter={(next) => {
+                if (monitor) setParams({}, { replace: true });
+                update({ ...value, collapsed: false, monitor: next });
+              }}
+            />
+          )}
           <section
             ref={records}
             tabIndex={-1}
-            aria-label="全部直播记录"
+            aria-label={range?.limited ? "总览直播记录" : "全部直播记录"}
             className="@container surface-panel relative min-w-0 scroll-mt-4"
           >
             <RefreshLine active={list.isRefetching} />
             <PanelHeader
               icon={History}
-              title="全部直播记录"
+              title={range?.limited ? "总览直播记录" : "全部直播记录"}
               filterLabel="筛选直播记录"
               options={sessionFilters}
               value={value.state}
@@ -700,6 +753,14 @@ export function LivePage() {
   const [params] = useSearchParams();
   const monitor = params.get("monitor");
   const [filters, setFilters] = useTabState<Filters>("live.filters", initial);
+  const range = readOverviewRange(params);
+  const [recent, saveRecent] = useTabState<{ source: string; value: Filters } | null>(
+    "live.overview.filters",
+    null,
+  );
+  const [, setParams] = useSearchParams();
+  const fromOverview =
+    range && params.has("refined") && recent?.source === range.href ? recent.value : initial;
   const previous = useRef<string | undefined>(undefined);
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -771,6 +832,27 @@ export function LivePage() {
     >
       {sessionId ? (
         <LiveRecord key={sessionId} id={sessionId} />
+      ) : range === null ? (
+        <EmptyState
+          title="总览的直播范围无效"
+          description="请返回总览重新选择平台和日期。"
+          action={
+            <Link to="/" className="text-accent">
+              返回总览
+            </Link>
+          }
+        />
+      ) : range ? (
+        <Directory
+          key={range.href}
+          range={range}
+          value={fromOverview}
+          update={(next) => {
+            saveRecent({ source: range.href, value: next });
+            if (!params.has("refined"))
+              setParams({ ...Object.fromEntries(params), refined: "1" }, { replace: true });
+          }}
+        />
       ) : (
         <Directory value={filters} update={setFilters} />
       )}

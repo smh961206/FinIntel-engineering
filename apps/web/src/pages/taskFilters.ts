@@ -1,3 +1,4 @@
+import { validDay } from "../lib/beijingDay";
 import { useSyncExternalStore } from "react";
 import type { ApiSchemas } from "../api/client";
 import type { TaskListQuery } from "../api/tasks";
@@ -100,12 +101,6 @@ function watchBeijingDay(onChange: () => void) {
 // 应用条件时也要读取当前业务日，避免后台限时导致零点定时器尚未执行。
 export function useTaskToday() {
   return useSyncExternalStore(watchBeijingDay, beijingDay);
-}
-
-function validDay(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "0001-01-02") return false;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
 }
 
 const options = {

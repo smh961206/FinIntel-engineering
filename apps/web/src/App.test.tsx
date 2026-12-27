@@ -1188,7 +1188,7 @@ describe("application shell", () => {
     const overview = within(await screen.findByTestId("overview-page"));
     await userEvent.click(
       within(overview.getByRole("region", { name: "近期直播" })).getByRole("link", {
-        name: "查看全部",
+        name: "全部直播",
       }),
     );
     await userEvent.type(await screen.findByLabelText("搜索直播记录"), "远端年度");

@@ -284,7 +284,22 @@ def verify(
         expect(feed.get_by_text("市场研判")).to_have_count(0)
         expect(active_row).to_be_visible()
         expect(fallback).to_be_visible()
-        feed.get_by_role("link", name="查看全部", exact=True).click()
+        more = feed.get_by_role("link", name="查看更多", exact=True)
+        expect(more).to_have_attribute("href", "/live?from=overview&platform=bilibili")
+        more.click()
+        narrowed = page.get_by_role("region", name="总览直播记录")
+        expect(
+            narrowed.get_by_role("link").filter(has_text="价值投资研究")
+        ).to_be_visible()
+        expect(narrowed.get_by_role("link").filter(has_text="市场研判")).to_have_count(
+            0
+        )
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        source = page.get_by_role("region", name="来自总览的直播范围")
+        expect(source.get_by_role("link", name="返回总览")).to_have_attribute(
+            "href", "/"
+        )
+        source.get_by_role("link", name="全部直播", exact=True).click()
         records = page.get_by_role("region", name="全部直播记录")
         row = records.get_by_role("link", name="市场研判", exact=False)
         expect(row).to_be_visible()

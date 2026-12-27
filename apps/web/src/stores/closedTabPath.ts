@@ -1,6 +1,7 @@
 import { readTaskFilters, taskFilterKeys } from "../pages/taskFilters";
 import { navigationItems } from "../components/navigation";
 import { taskStateLabels } from "../components/taskStatus";
+import { readOverviewRange } from "../pages/live/overviewRange";
 import { readSequenceFilter, readSessionFilter } from "../pages/live/sessionTasks";
 import { isTaskKindGroup, isTaskStateFilter, taskKinds } from "../pages/taskPresentation";
 
@@ -56,7 +57,10 @@ export function canReopenTab(path: string): boolean {
   if (page === "/settings/billing")
     return params.size === 1 && (uuid(get("task")) || uuid(get("reservation")));
   if (page === "/live")
-    return params.size === 1 && (get("monitor") === "all" || uuid(get("monitor")));
+    return (
+      !!readOverviewRange(params) ||
+      (params.size === 1 && (get("monitor") === "all" || uuid(get("monitor"))))
+    );
   if (page === "/tasks") {
     if (params.has("from")) return isOverviewTaskScope(params);
     if (!readTaskFilters(params)) return false;

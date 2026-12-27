@@ -1,3 +1,4 @@
+import { allOverviewLive, overviewRange } from "./live/overviewRange";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, usePagination } from "../lib/usePagination";
 import { useRef } from "react";
@@ -42,17 +43,6 @@ function liveSummary(live: Monitor[], active: Map<string, Session>, unknown: num
 function reveal(section: HTMLElement | null) {
   section?.focus({ preventScroll: true });
   section?.scrollIntoView({ block: "start" });
-}
-
-function startOfDay(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
-  const time = Date.parse(value + "T00:00:00+08:00");
-  return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
-}
-
-function endOfDayExclusive(value: string) {
-  const start = startOfDay(value);
-  return start === undefined ? undefined : new Date(Date.parse(start) + 86_400_000).toISOString();
 }
 
 function UsageCard() {
@@ -122,9 +112,8 @@ export function OverviewPage() {
   const [site, setSite] = useTabState<"all" | Session["platform"]>("overview.site", "all");
   const [fromDate, setFromDate] = useTabState("overview.fromDate", "");
   const [toDate, setToDate] = useTabState("overview.toDate", "");
-  const invalidRange = !!fromDate && !!toDate && fromDate > toDate;
-  const from = invalidRange ? undefined : startOfDay(fromDate);
-  const to = invalidRange ? undefined : endOfDayExclusive(toDate);
+  const range = overviewRange(site, fromDate, toDate);
+  const invalidRange = !range;
   const dateFilterActive = !!fromDate || !!toDate;
   const filtered = site !== "all" || dateFilterActive;
   // 只有监控已确认开播时，才需要额外查询可跳转的场次。近期列表始终独立刷新。
@@ -136,12 +125,13 @@ export function OverviewPage() {
   const [firstLive] = liveMonitors;
   const onlyLive =
     firstLive && liveMonitors.length === 1 ? active.get(firstLive.account_id) : undefined;
-  const sessions = useLiveSessions({
-    ...(site !== "all" ? { platform: site } : {}),
-    ...(featuredIds.length ? { exclude_id: featuredIds.slice(0, 100) } : {}),
-    ...(from ? { from } : {}),
-    ...(to ? { to } : {}),
-  });
+  const sessions = useLiveSessions(
+    {
+      ...range?.query,
+      ...(featuredIds.length ? { exclude_id: featuredIds.slice(0, 100) } : {}),
+    },
+    { enabled: !!range },
+  );
   const pagination = useCursorPagination(
     "overview.recent.page",
     JSON.stringify([site, fromDate, toDate]),
@@ -152,11 +142,7 @@ export function OverviewPage() {
   const preview = sessions.isPlaceholderData;
   const groups = new Map<string, Session[]>();
   for (const row of rows) {
-    if (
-      featuredIds.includes(row.id) ||
-      ((preview || pagination.controls.total == null) && site !== "all" && row.platform !== site)
-    )
-      continue;
+    if (featuredIds.includes(row.id) || !range?.matches(row)) continue;
     const date = formatBeijingTime(row.detected_at).slice(0, 10);
     const group = groups.get(date) ?? [];
     group.push(row);
@@ -290,7 +276,21 @@ export function OverviewPage() {
         <PanelHeader
           icon={History}
           title="近期直播"
-          link={{ to: "/live", label: "查看全部" }}
+          summary={
+            range?.limited && (
+              <Link
+                to={allOverviewLive}
+                className="inline-flex items-center text-xs text-accent hover:underline pointer-coarse:min-h-11"
+              >
+                全部直播
+              </Link>
+            )
+          }
+          link={
+            range?.limited
+              ? { to: range.href, label: "查看更多" }
+              : { to: allOverviewLive, label: "全部直播" }
+          }
           filterLabel="筛选直播平台"
           options={
             [
@@ -316,7 +316,10 @@ export function OverviewPage() {
             role="alert"
             className="border-t border-warning/20 bg-warning/5 px-4 py-2 text-xs text-warning"
           >
-            开始日期晚于结束日期，日期范围尚未应用。
+            平台或日期范围无效。
+            <Button variant="ghost" size="compact" onClick={clearFilters}>
+              清除筛选
+            </Button>
           </p>
         )}
         {sessions.isError && !sessions.isFetchNextPageError && (
@@ -329,7 +332,7 @@ export function OverviewPage() {
             />
           </div>
         )}
-        {sessions.isPending ? (
+        {invalidRange ? null : sessions.isPending ? (
           <div className="mt-3 divide-y divide-border border-t border-border">
             <SessionColumns />
             <RowSkeletons label="正在读取直播记录" rows={4} layout="live" />
@@ -381,7 +384,7 @@ export function OverviewPage() {
             ))}
           </div>
         )}
-        {!preview && <Pagination sticky {...pagination.controls} />}
+        {!invalidRange && !preview && <Pagination sticky {...pagination.controls} />}
       </section>
     </div>
   );

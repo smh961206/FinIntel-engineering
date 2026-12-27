@@ -1,8 +1,9 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
+import { canReopenTab } from "../stores/closedTabPath";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { taskFixture } from "../test/fixtures";
@@ -272,4 +273,96 @@ it("在播分页重复游标时撤回未核实的直达，重试从首页重新�
     "/live/session-a",
   );
   expect(cursors).toEqual([null, "repeat", null]);
+});
+
+it("发现日期按北京时间半开区间。保留平台和日期，移除范围后不带入上次搜索", async () => {
+  const user = userEvent.setup();
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      return HttpResponse.json({
+        items: [
+          {
+            ...session,
+            title: "次日发现",
+            started_at: "2024-02-28T15:59:00Z",
+            detected_at: "2024-02-28T16:00:00Z",
+          },
+          {
+            ...session,
+            id: "other-site",
+            platform: "bilibili",
+            title: "其他平台",
+            detected_at: "2024-02-28T16:00:00Z",
+          },
+          { ...session, id: "outside", title: "已过午夜", detected_at: "2024-02-29T16:00:00Z" },
+        ],
+        next_cursor: null,
+      });
+    }),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    "/live?from=overview&platform=douyin&start=2024-02-29&end=2024-02-29",
+  );
+  render(<App />);
+  const source = within(await screen.findByRole("region", { name: "来自总览的直播范围" }));
+  expect(source.getByText(/发现日期/)).toHaveTextContent("北京时间");
+  const panel = within(await screen.findByRole("region", { name: "总览直播记录" }));
+  expect(await panel.findByText("次日发现")).toBeVisible();
+  expect(panel.queryByText("已过午夜")).toBeNull();
+  expect(panel.queryByText("其他平台")).toBeNull();
+  const expected = {
+    platform: "douyin",
+    from: "2024-02-28T16:00:00.000Z",
+    to: "2024-02-29T16:00:00.000Z",
+  };
+  expect(Object.fromEntries(requests.at(-1) ?? [])).toMatchObject(expected);
+  await user.type(panel.getByLabelText("搜索直播记录"), "复盘");
+  await waitFor(() =>
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toMatchObject({ ...expected, q: "复盘" }),
+  );
+  expect(location.search).not.toContain(encodeURIComponent("复盘"));
+  await user.click(source.getByRole("link", { name: "全部直播" }));
+  const all = within(await screen.findByRole("region", { name: "全部直播记录" }));
+  expect(all.getByLabelText("搜索直播记录")).toHaveValue("");
+  expect(await all.findByText("其他平台")).toBeVisible();
+  expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({ limit: "25" });
+  await user.click(screen.getByRole("link", { name: "返回总览" }));
+  expect(await screen.findByTestId("overview-page")).toBeVisible();
+});
+
+it.each([
+  "start=2026-02-30",
+  "start=2026-04-02&end=2026-04-01",
+  "start=0000-12-31",
+  "end=",
+  "platform=all",
+  "platform=douyin&platform=bilibili",
+  "cursor=other",
+  "from=overview",
+  "monitor=all",
+])("总览带入的无效范围 %s 不扩大到全部场次", async (tail) => {
+  const path = "/live?from=overview&" + tail;
+  expect(canReopenTab(path)).toBe(false);
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/live-sessions", () => {
+      calls++;
+      return HttpResponse.json({ items: [], next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", path);
+  render(<App />);
+  expect(await screen.findByText("总览的直播范围无效")).toBeVisible();
+  expect(screen.queryByLabelText("搜索直播记录")).toBeNull();
+  expect(calls).toBe(0);
+});
+
+it("恢复总览范围只接受明确的平台、日期和标签内的筛选标记", () => {
+  for (const suffix of ["", "&platform=bilibili", "&start=2024-02-29", "&end=2025-12-31&refined=1"])
+    expect(canReopenTab("/live?from=overview" + suffix)).toBe(true);
 });
