@@ -1,6 +1,11 @@
 import type { ApiSchemas } from "../../api/client";
 import { railTopicLabel } from "./playbackTopicLabel";
-import { normalizeChapterHeadings, summarySection, summaryTitle } from "./summaryTitle";
+import {
+  chapterHeading,
+  normalizeChapterHeadings,
+  summarySection,
+  summaryTitle,
+} from "./summaryTitle";
 
 // 只处理生成文字。时间轴重建、分章汇编和数字复核失败时都可能直接返回证据。
 function isExcerpt(heading: string, text: string) {
@@ -227,7 +232,15 @@ export function readingBlock<T extends { heading: string; text: string }>(item: 
 // 旧总结会在日常对话的多个栏目重复交代财经范围。只去掉独立的范围说明，
 // 不按“不”“未”等关键词过滤判断，也不改写引语、摘录或带条件的句子。
 const financeScope =
-  /^(?:(?:本场|全场|整场|本段|该段|全程|此次|本次)(?:直播|对话|交流|内容)?|直播内容)?(?:无|没有|未涉及|不涉及|未出现|未提及)(?:任何|具体|实质性?|相关)?(?:财经(?:类|相关)?(?:内容|话题|信息|讨论)|证券市场(?:投资)?(?:相关)?(?:表述|话题|讨论))[。！]?$/u;
+  /^(?:(?:本场|全场|整场|本段|该段|全程|此次|本次)(?:直播|对话|交流|内容)?|直播内容)?(?:无|没有(?:涉及|提及|出现)?|未涉及|不涉及|未出现|未提及)(?:任何)?(?:具体|实质性?|相关)?(?:财经(?:类|相关)?(?:内容|话题|信息|讨论)|证券市场(?:投资)?(?:相关)?(?:表述|话题|讨论))[。！]?$/u;
+
+// 只识别完整范围标题。保留有内容的子标题，不把普通竖线标题当成栏目。
+function summaryHeading(heading: string) {
+  const tag = summarySection(heading);
+  if (!tag) return financeScope.test(chapterHeading(heading).trim()) ? "" : heading;
+  if (financeScope.test(tag.topic)) return financeScope.test(tag.sub) ? "" : tag.sub;
+  return financeScope.test(tag.sub) ? tag.topic : heading;
+}
 
 function summaryBlock(row: ApiSchemas["LiveSummaryBlock"]) {
   if (isExcerpt(row.heading, row.text)) return readingBlock(row);
@@ -244,7 +257,21 @@ function summaryBlock(row: ApiSchemas["LiveSummaryBlock"]) {
       return parts.length ? parts.join("") + end : "";
     })
     .replace(/\uE000/gu, () => originals[index++] ?? "");
-  return readingBlock({ ...row, text });
+  const heading = summaryHeading(row.heading);
+  if (!text.trim() && row.text.trim() && heading) {
+    // 旧稿有时把唯一的实质信息写在标题。只删明确的栏目名，其余按原文保留。
+    const tag = summarySection(heading);
+    const parts = tag ? [tag.topic, tag.sub] : [chapterHeading(heading)];
+    const facts = parts.filter(
+      (part) =>
+        part &&
+        !/^(?:核心摘要|主题摘要|摘要|整场总结|核心结论|结论|内容范围|财经范围|内容|闲聊|日常对话|无实质内容)$/u.test(
+          part.trim(),
+        ),
+    );
+    if (facts.length) return { ...row, heading: "", text: facts.join(" · ") };
+  }
+  return readingBlock({ ...row, heading, text });
 }
 
 function shortBrief(row: ApiSchemas["LiveSummaryBlock"]) {
@@ -252,7 +279,7 @@ function shortBrief(row: ApiSchemas["LiveSummaryBlock"]) {
   const sentences = row.text.trim().match(/[^。！？\n]+[。！？]?/gu);
   const first = sentences?.[0];
   if (first && sentences.every((part) => financeScope.test(part.trim()))) {
-    return { ...row, text: first };
+    return { ...row, heading: summaryHeading(row.heading), text: first };
   }
   return row;
 }
@@ -280,10 +307,14 @@ export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
   const structured = kinds.has("结论") && (kinds.has("专题") || kinds.has("详述"));
   const reading = {
     ...summary,
-    title: digestText(summary.title),
+    title: summaryHeading(digestText(summary.title)),
     brief: structured && brief.heading === "核心摘要" ? { ...brief, heading: "主题摘要" } : brief,
     sections,
   };
-  const title = summaryTitle({ ...reading, sections: visible });
-  return { ...reading, title: financeScope.test(title) ? "整场总结" : title };
+  // 范围标题已撤下且没有可用小标题时，避免把正文首句再显示为主标题。
+  const title =
+    !reading.title && !visible.some((row) => row.heading)
+      ? "整场总结"
+      : summaryTitle({ ...reading, sections: visible });
+  return { ...reading, title: !title || financeScope.test(title) ? "整场总结" : title };
 }

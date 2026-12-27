@@ -33,13 +33,13 @@ export function LiveSummary({
     return [
       ...(copyLiveTitle ? [sessionTitle] : []),
       title,
-      ...(brief.text ? [brief.heading + "\n" + brief.text] : []),
+      ...(brief.text ? [[brief.heading, brief.text].filter(Boolean).join("\n")] : []),
       ...body.groups.map(({ label, items }) =>
         [label, ...items.map((row) => "- " + row.heading + "：" + row.text)].join("\n"),
       ),
-      ...body.chapters.map(([name, items], i) =>
+      ...body.chapters.map(([name, items]) =>
         [
-          raw ? name : sectionTitle(i, name),
+          ...(name ? [name] : []),
           ...items.map(
             (row, j) =>
               (row.heading ? subheading(row.heading, j, items.length) + "\n" : "") + row.text,
@@ -86,9 +86,11 @@ export function LiveSummary({
           <ManualCopy text={manual} close={() => setManual(null)} />
           {brief.text && (
             <p className="whitespace-pre-wrap text-secondary">
-              <strong className="font-semibold text-ink">
-                <ReadingText text={brief.heading} />：
-              </strong>
+              {brief.heading && (
+                <strong className="font-semibold text-ink">
+                  <ReadingText text={brief.heading} />：
+                </strong>
+              )}
               <ReadingText text={brief.text} />
             </p>
           )}
@@ -103,9 +105,11 @@ export function LiveSummary({
               <div className="space-y-6 border-t border-border pt-5">
                 {body.chapters.map(([name, items], i) => (
                   <section key={i} className="space-y-3">
-                    <h3 className="text-base font-semibold leading-7">
-                      <ReadingText text={raw ? name : sectionTitle(i, name)} />
-                    </h3>
+                    {name && (
+                      <h3 className="text-base font-semibold leading-7">
+                        <ReadingText text={name} />
+                      </h3>
+                    )}
                     {items.map((row, j) => (
                       <div className="space-y-1" key={j}>
                         {row.heading && (
@@ -199,6 +203,13 @@ function organize(summary: Summary, raw: boolean) {
       const row = { ...block, heading: sub };
       if (previous?.[0] === topic && previous[1][0]?.heading) previous[1].push(row);
       else chapters.push([topic, [row]]);
+    }
+  }
+  // 去掉纯范围标题后，正文和来源仍按原顺序保留。页面和复制共用连续编号。
+  if (!raw) {
+    let index = 0;
+    for (const chapter of chapters) {
+      if (chapter[0]) chapter[0] = sectionTitle(index++, chapter[0]);
     }
   }
   const groups = summaryGroups.flatMap(([key, label]) => {
