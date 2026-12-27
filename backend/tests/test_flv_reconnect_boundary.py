@@ -3,10 +3,12 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import pytest
@@ -16,10 +18,14 @@ from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionLease
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.recording import bili_trial as media
-from finintel.recording.flv_continuity import with_timestamp
+from finintel.recording.flv_continuity import FlvContinuity, timestamp, with_timestamp
+from finintel.recording.flv_timeline import FlvTimeline
 from finintel.recording.lease import Ticket
+from finintel.recording.media_discontinuity import MEDIA_DISCONTINUITY
 from finintel.recording.preflight import ManualStop
-from finintel.recording.supervisor import TrialStream
+from finintel.recording.rolling import RollingIndex
+from finintel.recording.session import Gap, Session
+from finintel.recording.supervisor import TrialStream, _prepare_manifest
 from test_flv_continuity import tag
 
 CONFIG = tag(8, 0, b"\xaf\x00aac") + tag(9, 0, b"\x17\x00\0\0\0avc")
@@ -31,7 +37,20 @@ EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("platform", ["douyin", "bilibili"])
-@pytest.mark.parametrize("scenario", ["normal", "slow_tail", "slow_head", "manual_stop", "partial"])
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "normal",
+        "slow_tail",
+        "slow_head",
+        "manual_stop",
+        "partial",
+        "old_probe",
+        "empty",
+        "changed",
+        "regressed",
+    ],
+)
 def test_flv_reconnect_receipt_clock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: Platform, scenario: str
 ) -> None:
@@ -58,6 +77,11 @@ def test_flv_reconnect_receipt_clock(
     first_after = 5507 if scenario in ("slow_head", "manual_stop") else 3507
     tail_wait = 300 if scenario == "slow_tail" else 0
     partial = AFTER_VIDEO[:13] if scenario == "partial" else b""
+    resumed = {
+        "empty": tag(18, 999999, b"script") + tag(9, 900000, b"\x17\x02\0\0\0"),
+        "changed": tag(8, 0, b"\xaf\x00changed") + AFTER_AUDIO,
+        "regressed": AFTER_AUDIO + with_timestamp(AFTER_VIDEO, 698000),
+    }.get(scenario, AFTER_AUDIO + AFTER_VIDEO)
 
     @asynccontextmanager
     async def session() -> AsyncIterator[AsyncMock]:
@@ -77,9 +101,11 @@ def test_flv_reconnect_receipt_clock(
 
     async def recheck(*args: Any) -> None:
         nonlocal now_ms
-        now_ms += 1
+        # 旧探测迟到，完成时间晚于 EOF 仍不足以放行。只推进测试时钟。
+        now_ms += 8001 if scenario == "old_probe" else 1
         cursor.last_success_at = EPOCH + timedelta(milliseconds=now_ms)
-        cursor.cursor_data["probe_started_at"] = cursor.last_success_at.isoformat()
+        started = EPOCH if scenario == "old_probe" else cursor.last_success_at
+        cursor.cursor_data["probe_started_at"] = started.isoformat()
 
     class Reader(asyncio.StreamReader):
         async def readexactly(self, n: int) -> bytes:
@@ -103,7 +129,7 @@ def test_flv_reconnect_receipt_clock(
             writers[-1].close.assert_called_once()
             now_ms = 3500
         reader = Reader()
-        body = AFTER_AUDIO + AFTER_VIDEO if writers else BEFORE_VIDEO + BEFORE_AUDIO + partial
+        body = resumed if writers else BEFORE_VIDEO + BEFORE_AUDIO + partial
         reader.feed_data(MEDIA_OK + media.HEADER + CONFIG + body)
         reader.feed_eof()
         writers.append(Mock(drain=AsyncMock(), wait_closed=AsyncMock()))
@@ -168,17 +194,22 @@ def test_flv_reconnect_receipt_clock(
     asyncio.run(run())
     recovery.assert_not_awaited()
     sessions.request.assert_not_awaited()
-    assert info["media_attempts"] == len(writers) == 2
-    assert info["stream_reconnect_count"] == 1
+    expected_opens = 1 if scenario == "old_probe" else 2
+    assert info["media_attempts"] == len(writers) == expected_opens
+    assert info.get("stream_reconnect_count", 0) == expected_opens - 1
     writers[-1].close.assert_called_once()
     prefix = media.HEADER + CONFIG + BEFORE_VIDEO + BEFORE_AUDIO
-    if scenario == "manual_stop":
+    if scenario in ("manual_stop", "old_probe", "empty", "changed"):
         assert b"".join(received) == prefix
         assert "stream_first_media_after_reconnect_at" not in info
         assert "last_stream_input_gap_ms" not in info
         assert "last_stream_recovery_ms" not in info
+        if scenario == "old_probe":
+            assert info["stop_reason"] == "STREAM_ENDED"
+        if scenario == "changed":
+            assert info["source_config_changed_track"] == "audio"
+            assert trial.continue_from is not None
         return
-    assert info["stop_reason"] == "OFFLINE"
     gap = first_after - 2000
     assert info["last_stream_input_gap_ms"] == info["last_stream_gap_ms"] == gap
     assert info["max_stream_input_gap_ms"] == gap
@@ -187,6 +218,100 @@ def test_flv_reconnect_receipt_clock(
         info["stream_first_media_after_reconnect_at"]
         == (EPOCH + timedelta(milliseconds=first_after)).isoformat()
     )
-    assert b"".join(received) == (
-        prefix + with_timestamp(AFTER_AUDIO, 1000 + gap) + with_timestamp(AFTER_VIDEO, 1030 + gap)
-    )
+    with_audio = prefix + with_timestamp(AFTER_AUDIO, 1000 + gap)
+    if scenario == "regressed":
+        assert info["source_clock_regression_track"] == "video"
+        assert trial.continue_from is not None
+        assert b"".join(received) == with_audio
+        return
+    assert info["stop_reason"] == "OFFLINE"
+    assert b"".join(received) == with_audio + with_timestamp(AFTER_VIDEO, 1030 + gap)
+
+
+@pytest.mark.parametrize(
+    ("boundary", "interval_ms", "dual_ms"),
+    [
+        ("inside", 1507, 1444),
+        ("adjacent", 1507, 1444),
+        ("outer", 1507, 1444),
+        ("one_track", 1507, None),
+        ("unverified", 1507, None),
+        ("inside", 313, 250),
+        ("inside", 312, None),
+    ],
+)
+def test_reconnect_gap_uses_sealed_packet_intersection(
+    tmp_path: Path, boundary: str, interval_ms: int, dual_ms: int | None
+) -> None:
+    # 合成 DTS、展示偏移与包时长，仅验证不同计量能同时成立，不还原真实场次。
+    continuity = FlvContinuity()
+    for value in (BEFORE_VIDEO, BEFORE_AUDIO):
+        assert continuity.accept(value, now=2.0) == value
+    first = 2.0 + interval_ms / 1000
+    assert continuity.begin(resumed=True, now=first - 0.007) == interval_ms - 7
+    audio = continuity.accept(AFTER_AUDIO, now=first)
+    video = continuity.accept(AFTER_VIDEO, now=first + 0.001)
+    assert audio is not None
+    assert video is not None
+    assert continuity.inserted_gap_ms == interval_ms
+    source = media.HEADER + CONFIG + BEFORE_VIDEO + BEFORE_AUDIO + audio + video
+    timeline = FlvTimeline(repair=True)
+    assert timeline.feed(source) + timeline.finish() == source
+    assert timeline.media_tags == 4
+
+    def packet(value: bytes, duration: int) -> tuple[Decimal, Decimal]:
+        cts = int.from_bytes(value[13:16], signed=True) if value[0] == 9 else 0
+        pts = Decimal(timestamp(value) + cts)
+        return pts, pts + duration
+
+    left = {"audio": [packet(BEFORE_AUDIO, 23)], "video": [packet(BEFORE_VIDEO, 40)]}
+    right = {"audio": [packet(audio, 23)], "video": [packet(video, 40)]}
+    origin = 9000
+    finish = 1000 + interval_ms + 30 + 40
+    if boundary in ("outer", "adjacent"):
+        end, start = (1063, 2507) if boundary == "outer" else (1750, 1750)
+        spans = [(0, end), (start, finish)]
+        ranges = [left, right]
+    else:
+        spans = [(0, finish)]
+        ranges = [{track: left[track] + right[track] for track in left}]
+        if boundary == "one_track":
+            # 独立的音轨连续样本，只有视频有空档。
+            ranges[0]["audio"] = [
+                (Decimal(t), Decimal(t + 23)) for t in range(1000, finish - 22, 23)
+            ]
+
+    # 只用临时目录内的占位字节和合成包范围。走实际 CSV、摘要、会话和封存清单逻辑。
+    for kind, ext in (("video", "mkv"), ("spool", "ts")):
+        with (tmp_path / f"{kind}.csv").open("w", encoding="utf-8") as csv:
+            for i, (a, b) in enumerate(spans):
+                name = f"{kind}-{i:06d}.{ext}"
+                (tmp_path / name).write_bytes(name.encode())
+                csv.write(f"{name},{Decimal(a) / 1000},{Decimal(b) / 1000}\n")
+    state = Session(uuid4(), EPOCH, last_end_ms=origin, run_no=1).begin_run()
+    ticket = Ticket(uuid4(), state.session_id, uuid4(), state.run_no, 1, trial=True)
+    index = RollingIndex(tmp_path, ticket, origin)
+    with patch("finintel.recording.media_discontinuity._packet_ranges") as probe:
+        probe.side_effect = ValueError("缺少包证据") if boundary == "unverified" else ranges
+        result, videos, manifest = _prepare_manifest(
+            tmp_path, ticket, state, origin, index, continuous=True
+        )
+    assert [(v.start_ms, v.end_ms) for v in videos] == [(origin + a, origin + b) for a, b in spans]
+    assert result.session.last_end_ms == origin + finish
+    if boundary == "unverified":
+        assert not result.gaps
+        assert manifest["media_gap_validation"] == "PENDING"
+        assert "media_gaps" not in manifest
+        return
+    assert manifest["media_gap_validation"] == "VERIFIED"
+    outer = boundary == "outer"
+    start_ms = origin + 1063
+    if dual_ms is None:
+        assert result.gaps == ()
+        assert manifest["media_gaps"] == []
+        return
+    reason = "MEDIA_GAP" if outer else MEDIA_DISCONTINUITY
+    expected = Gap(start_ms, start_ms + dual_ms, reason, "PTS")
+    assert result.gaps == (expected,)
+    assert manifest["media_gaps"] == ([] if outer else [asdict(expected)])
+    assert manifest["spool_gaps"] == ([[expected.start_ms, expected.end_ms]] if outer else [])
