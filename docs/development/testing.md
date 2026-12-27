@@ -40,7 +40,11 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 
 ## 直播监控限频
 
+离线执行 `cd backend && .venv/bin/python -m pytest -q tests/test_auto_capture.py tests/test_media_cooldown.py tests/test_hls_input.py`。模拟时钟验证无期限退避、过期轮次合并和双平台的请求顺序。媒体测试覆盖首连、预取、换线、HLS 完整分片和限频写回，使用内存适配器，不接触真实平台。
+
 通过录制保护后运行 `bash scripts/test_m1_pipeline.sh --monitor-check`。仅用临时 PG17 和模拟时钟核对双平台各自的直播及作品游标、停用重开、迟到限频与另一平台隔离。这组测试也在 `--live-recovery` 内运行。作品候选 SQL 仅验证共享条件，联合接入仍按[准备矩阵](M2-preimplementation/acceptance-matrix.md)验收。
+
+只读复核 [M1-02 自然场样本](M1-02/acceptance-20261227.md)可在仓库根目录执行 `backend/.venv/bin/python scripts/check_live_samples.py --since 2026-12-27T10:46:11+08:00`，按实际发布时刻调整带时区的下限。最多显示最近 30 行，按运行区分打开连接和首份媒体。观察中不读取媒体、不主动探测房间。退出 0 只表示查询成功。发布前另跑 `scripts/check_live_recovery.py`。
 
 ## 直播时钟、转写和发布回归
 
