@@ -109,6 +109,19 @@ def _pages(task: Any) -> ColumnElement[bool]:
         cast(literal("$[*][*].anchor_refs[*]"), JSONPATH),
         type_=JSONB,
     )
+    # 与 chapter_material 的逐页去重一致。同页可多次引用，跨页不能共用一行。
+    # JSONB 互包含已验证合集，逐页去重后的总数还须等于冻结行数。
+    anchors = (
+        func.jsonb_path_query(sections, cast(literal("$[*].anchor_refs[*]"), JSONPATH))
+        .table_valued(column("anchor", JSONB))
+        .render_derived()
+    )
+    page_size = (
+        select(func.count(anchors.c.anchor.distinct()))
+        .select_from(anchors)
+        .correlate(entries)
+        .scalar_subquery()
+    )
     expected = func.jsonb_path_query_array(
         DocumentVersion.payload,
         cast(literal("$.coverage.lines[*].anchor_id"), JSONPATH),
@@ -118,6 +131,7 @@ def _pages(task: Any) -> ColumnElement[bool]:
         select(
             func.bool_and(valid.is_(True))
             & (func.max(index) + 1 == func.count(index))
+            & (func.sum(case((page, page_size), else_=0)) == func.jsonb_array_length(expected))
             & refs.contains(expected)
             & refs.contained_by(expected)
         )

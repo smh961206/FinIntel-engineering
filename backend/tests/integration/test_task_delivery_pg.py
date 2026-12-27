@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -140,17 +141,22 @@ async def _check(platform: str) -> None:
                 for ref in refs
             ]
 
-            def chapters(second: int) -> Task:
+            def chapters(second: int, extra_ref: str | None = None) -> Task:
+                page_outputs: list[dict[str, Any]] = deepcopy(outputs)
+                if extra_ref:
+                    page_outputs[1]["sections"].append(
+                        {"heading": "补充", "text": "补充说明", "anchor_refs": [extra_ref]}
+                    )
                 steps = {
                     f"chapter_page:{i}": {"local": True, "digest": "frozen", "output": output}
-                    for i, output in zip((0, second), outputs, strict=True)
+                    for i, output in zip((0, second), page_outputs, strict=True)
                 }
                 return add(
                     {
                         "workflows": {"summary-v1": {"steps": steps, "inflight": []}},
                         "source_task_id": str(failed.id),
-                        "chapters": outputs,
-                        "output": outputs[0],
+                        "chapters": page_outputs,
+                        "output": page_outputs[0],
                     },
                     recovered_from_task_id=str(failed.id),
                     summary_stage="chapters",
@@ -402,6 +408,11 @@ async def _check(platform: str) -> None:
                 )
             await db.flush()
             assert await read_delivery(db, historical) == ({historical[0].id}, set())
+            # 同页不同小节可以引用同一原文。两页同时占用该原文，即使合集完整也不能判齐。
+            within_page = chapters(1, refs[1])
+            overlap = chapters(1, refs[0])
+            await db.flush()
+            assert await read_delivery(db, [within_page, overlap]) == ({within_page.id}, set())
             await _check_receipts(db, content, review)
             await db.rollback()
     finally:
