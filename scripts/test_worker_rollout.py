@@ -673,3 +673,95 @@ def test_compose_failure_with_same_old_instance_cannot_use_aborted_path(
     assert roll.main(["--service", sim.service, "--verify-aborted"]) == 3
     assert sim.pending.exists()
     assert sim.actions == ["snapshot", "drain", "up", "resume"]
+
+
+@pytest.mark.parametrize("aborted", [False, True])
+@pytest.mark.parametrize(
+    "fault", ["parent", "directory", "receipt", "decision", "hardlink", "baseline", "replaced"]
+)
+def test_verify_rejects_aliased_or_replaced_evidence(
+    sim: Simulation,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    aborted: bool,
+    fault: str,
+) -> None:
+    args = sim.preflight(capsys)
+    if aborted:
+        sim.fault = "drain_incomplete"
+        assert roll.main(args) == 3
+        sim.state, sim.owner, sim.fault = "running", None, ""
+    else:
+        sim.verify_code = 2
+        assert roll.main(args) == 2
+        sim.verify_code = 0
+
+    receipt = sim.pending / ("plan.json" if aborted else "switched.json")
+    alternate = sim.root / "other"
+    if fault == "replaced":
+        original = roll.backlog
+
+        def replace_after_observation(path: Path, *, verify: bool) -> tuple[int, roll.Json]:
+            result = original(path, verify=verify)
+            alternate.write_bytes(receipt.read_bytes())
+            alternate.replace(receipt)
+            return result
+
+        monkeypatch.setattr(roll, "backlog", replace_after_observation)
+    elif fault in {"hardlink", "baseline"}:
+        alternate.hardlink_to(receipt if fault == "hardlink" else sim.pending / "baseline.json")
+    else:
+        path = {
+            "parent": sim.pending.parent,
+            "directory": sim.pending,
+            "receipt": receipt,
+            "decision": sim.pending / "decision.json",
+        }[fault]
+        path.rename(alternate)
+        path.symlink_to(alternate, target_is_directory=alternate.is_dir())
+
+    previous = sim.actions
+    assert roll.main(["--service", sim.service, "--verify-aborted" if aborted else "--verify"]) == 3
+    assert sim.pending.exists()
+    assert sim.actions == previous + (["verify"] if fault == "replaced" else [])
+    assert not (sim.pending / "verification.json").exists()
+
+
+def test_execute_rejects_aliased_evidence_root(
+    sim: Simulation, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = sim.preflight(capsys)
+    alternate = sim.root / "other"
+    alternate.mkdir()
+    (sim.root / "data").symlink_to(alternate, target_is_directory=True)
+    assert roll.main(args) == 3
+    assert not sim.actions
+    assert not list(alternate.iterdir())
+
+
+@pytest.mark.parametrize("when", ["drain", "up"])
+def test_never_follow_injected_switch_receipt(
+    sim: Simulation,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    when: str,
+) -> None:
+    args = sim.preflight(capsys)
+    original = sim.respond
+    saved = sim.root / "prior"
+    saved.write_text("原有记录")
+
+    def inject(cmd: tuple[str, ...], stdin: str) -> tuple[int, str]:
+        response = original(cmd, stdin)
+        if when in cmd:
+            (sim.pending / "switched.json").symlink_to(saved)
+        return response
+
+    monkeypatch.setattr(sim, "respond", inject)
+    assert roll.main(args) == 3
+    assert saved.read_text() == "原有记录"
+    if when == "drain":
+        assert sim.actions == ["snapshot", "drain", "resume"]
+    else:
+        assert sim.actions == ["snapshot", "drain", "up"]
+        assert sim.pending.exists()
