@@ -23,6 +23,7 @@ import {
 import { TranscriptSearchProgress, type TranscriptPagination } from "./TranscriptSearch";
 import { useReading } from "./useReading";
 import { SelectionActions } from "./ReadingTools";
+import { advanceSubtitle, buildSubtitleTracks, type SubtitleCue } from "./subtitleTracks";
 import { Playback } from "./Playback";
 import {
   canReadSummary,
@@ -174,10 +175,8 @@ export function LiveWorkbench({
       (openPanel === "时间轴" ? loading?.timeline : loading?.transcript));
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();
-  const subtitle = useMemo(() => {
-    const sentence = playingLine ? sentences.find((item) => item.id === playingLine) : undefined;
-    return sentence?.text.replace(/\s+/g, " ").trim() || undefined;
-  }, [playingLine, sentences]);
+  const subtitleAt = useMemo(() => buildSubtitleTracks(lines, gaps.transcript), [lines, gaps]);
+  const [subtitle, setSubtitle] = useState<SubtitleCue>();
   const [needsPlaybackPage, setNeedsPlaybackPage] = useState(false);
   const lastPlaybackCursor = useRef<string | null>(null);
   const preferredPlaybackLine = useRef<string | undefined>(undefined);
@@ -218,10 +217,12 @@ export function LiveWorkbench({
           ? playingSentence(sentences, source, ms, preferredSentence)
           : undefined;
       if (activeSentence?.id !== preferredId) preferredPlaybackLine.current = undefined;
+      const cue = source && ms !== null ? subtitleAt(source.id, ms, preferredSentence) : undefined;
+      setSubtitle((previous) => advanceSubtitle(previous, cue, wantsPlay));
       setPlayingLine(activeSentence?.id);
       setPlayingTopic(topics.find((topic) => covers(topic, ms))?.entry_key);
     },
-    [lines, sentences, topics, hasMore, loadedEnd],
+    [lines, sentences, subtitleAt, topics, hasMore, loadedEnd],
   );
   const tab = useTabIdentity();
   const savedTranscriptScroll = readTabValue<number>(tab, "live.reading.transcriptScroll", 0);
@@ -924,7 +925,7 @@ export function LiveWorkbench({
             "surface-panel relative min-w-0 rounded-lg @[48rem]:col-start-1 @[48rem]:row-start-1 @[48rem]:h-auto @[48rem]:min-h-0",
             compact ? "h-64" : "h-[clamp(28rem,68dvh,46rem)]",
             hasVideo &&
-              "@max-[48rem]:h-[max(15rem,calc(var(--reading-space,calc(100dvh_-_11rem))_-_var(--detail-height,0px)_-_var(--player-height,clamp(13rem,56.25cqw,68vh))))]",
+              "@max-[48rem]:h-[max(15rem,calc(var(--reading-space,calc(100dvh_-_11rem))_-_var(--detail-height,0px)_-_var(--player-height,clamp(15rem,56.25cqw,68vh))))]",
           )}
         >
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-lg">

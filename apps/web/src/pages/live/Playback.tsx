@@ -46,6 +46,9 @@ import {
 import { cn } from "../../lib/utils";
 import { ReadFailure } from "../../components/ReadFailure";
 
+import type { SubtitleCue } from "./subtitleTracks";
+import { useSubtitles } from "./useSubtitles";
+import { SubtitleOverlay, SubtitleSettings } from "./SubtitleSettings";
 import { recall, recallMutedChoice, remember, rememberMutedChoice } from "./preferences";
 
 type Span = ApiSchemas["PlaybackSpan"];
@@ -155,7 +158,7 @@ export function Playback({
   title?: string;
   topics?: ApiSchemas["TimelineEntry"][];
   narrow?: boolean;
-  subtitle?: string | undefined;
+  subtitle?: SubtitleCue | undefined;
   playback: PlaybackView;
   start: number | null;
   startPlaying?: boolean;
@@ -238,6 +241,18 @@ export function Playback({
   const [finished, setFinished] = useState(false);
   const [overControls, setOverControls] = useState(false);
   const [idle, setIdle] = useState(false);
+  const subtitles = useSubtitles(subtitle);
+  const [controlsHeight, setControlsHeight] = useState(0);
+  const [focusedControls, setFocusedControls] = useState(false);
+  // 直播回看、触屏和分栏可能让控件换行，按实际高度给字幕让位。
+  const measureControls = useCallback((node: HTMLDivElement | null) => {
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const measure = () => setControlsHeight(node.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const [fullscreen, setFullscreen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [delayed, setDelayed] = useState(false);
@@ -796,7 +811,7 @@ export function Playback({
       <div>
         {notice}
         <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
-          <div className="relative isolate grid aspect-video max-h-[68vh] min-h-52 w-full place-items-center overflow-hidden rounded-[11px] bg-surface px-4 py-6 text-center">
+          <div className="relative isolate grid aspect-video max-h-[68vh] min-h-60 w-full place-items-center overflow-hidden rounded-[11px] bg-surface px-4 py-6 text-center">
             <div
               aria-hidden
               className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface via-surface to-surface-muted/75"
@@ -903,7 +918,15 @@ export function Playback({
   // 收起只改变布局。保留原画面节点、音量、播放意图、进度和缺口处置能力。
   const collapsible = narrow && !fullscreen && !!playable && !gap && !error;
   const compact = collapsible && collapsed;
-  const controlsHidden = !compact && idle && playing && !buffering && !overControls;
+  const statusPadding = controlsHeight ? { paddingBottom: controlsHeight + 4 } : undefined;
+  const controlsHidden =
+    !compact &&
+    !subtitles.open &&
+    !focusedControls &&
+    idle &&
+    playing &&
+    !buffering &&
+    !overControls;
   return (
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
       {workspace.background}
@@ -919,7 +942,7 @@ export function Playback({
             ? "fixed inset-0 z-50 h-dvh w-screen"
             : compact
               ? "relative w-full flex-col rounded-[11px] pt-14"
-              : "relative aspect-video max-h-[68vh] min-h-52 w-full rounded-[11px]")
+              : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-[11px]")
         }
       >
         {playable &&
@@ -1115,24 +1138,12 @@ export function Playback({
               />
             );
           })}
-        {!compact && subtitle && playable && !error && !gap && !checking && (
-          <div
-            className={cn(
-              "pointer-events-none absolute inset-x-3 flex justify-center transition-[bottom] duration-200 motion-reduce:transition-none",
-              controlsHidden
-                ? "bottom-4 @min-[32rem]:bottom-5"
-                : "bottom-24 @min-[32rem]:bottom-[4.5rem]",
-            )}
-          >
-            <p
-              role="note"
-              aria-label="视频字幕"
-              lang="zh-CN"
-              className="max-w-full rounded-md bg-black/80 px-3 py-1 text-center text-sm leading-5 font-medium text-balance text-white shadow-[0_2px_10px_rgba(0,0,0,0.45)] @md:text-base @md:leading-6"
-            >
-              {subtitle}
-            </p>
-          </div>
+        {!compact && playable && !error && !gap && !checking && readingTime !== null && (
+          <SubtitleOverlay
+            state={subtitles}
+            hidden={controlsHidden}
+            controlsHeight={controlsHeight}
+          />
         )}
         {waiting ? (
           <div role="status" className="z-10 mb-14 space-y-2 px-3 text-center text-sm">
@@ -1152,6 +1163,7 @@ export function Playback({
         ) : gap ? (
           <div
             role="status"
+            style={statusPadding}
             className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-24 text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
           >
             <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
@@ -1203,7 +1215,12 @@ export function Playback({
               />
             ) : (
               !playing && (
-                <span className="grid size-12 place-items-center rounded-full bg-white/95 text-zinc-700 shadow-lg transition-transform hover:scale-105 @lg:size-16">
+                <span
+                  className={cn(
+                    "grid size-12 place-items-center rounded-full bg-white/95 text-zinc-700 shadow-lg transition-transform hover:scale-105 @lg:size-16",
+                    subtitles.first && "@max-[42rem]:hidden",
+                  )}
+                >
                   {finished ? (
                     <RotateCcw className="size-6" />
                   ) : (
@@ -1216,6 +1233,7 @@ export function Playback({
         ) : (
           <div
             role="status"
+            style={statusPadding}
             className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-24 text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
           >
             <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
@@ -1297,7 +1315,9 @@ export function Playback({
             onClick={workspace.toggleBackground}
           >
             <AudioLines aria-hidden className="size-4" />
-            {workspace.enabled ? "后台播放已开" : "后台播放"}
+            <span className={cn((gap || !playable) && "@max-[32rem]:sr-only")}>
+              {workspace.enabled ? "后台播放已开" : "后台播放"}
+            </span>
           </button>
         )}
         {hint && (
@@ -1313,6 +1333,9 @@ export function Playback({
           </span>
         )}
         <div
+          ref={measureControls}
+          onFocusCapture={(event) => setFocusedControls(event.target.matches(":focus-visible"))}
+          onBlurCapture={() => setFocusedControls(false)}
           onPointerEnter={(event) => setOverControls(event.pointerType === "mouse")}
           onPointerLeave={() => setOverControls(false)}
           className={cn(
@@ -1411,6 +1434,14 @@ export function Playback({
                   返回直播
                 </button>
               )}
+              <SubtitleSettings
+                state={subtitles}
+                className={cn(
+                  iconButton,
+                  "ml-auto pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+                )}
+                container={fullscreen ? document.fullscreenElement : null}
+              />
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-0.5 @md:gap-2">
               <div className="flex shrink-0 items-center">
