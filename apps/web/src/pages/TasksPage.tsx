@@ -20,7 +20,7 @@ import {
   SquarePlay,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { billingCall } from "./billingNavigation";
 import { Link, useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 
@@ -742,8 +742,20 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const taskQuery = useQuery({
     queryKey: queryKeys.task(taskId),
     queryFn: ({ signal }) => getTask(taskId, signal),
+    refetchOnMount: "always",
   });
-  const source = taskQuery.isSuccess && taskQuery.data.id === taskId ? taskQuery.data : null;
+  // 标签标题也会缓存任务。每次进入详情先核对本次读取，再允许追踪执行、费用和业务结果。
+  // 同次阅读中已核验的记录遇到临时刷新错误，仍保留原有刷新提示。
+  const [verified, setVerified] = useState(false);
+  const current = taskQuery.isSuccess && taskQuery.isFetchedAfterMount && !taskQuery.isFetching;
+  const matches =
+    taskQuery.data?.id === taskId ||
+    (!!readSessionFilter(taskId) && taskQuery.data?.id === taskId.toLowerCase());
+  useEffect(() => {
+    if (current) setVerified(matches);
+  }, [current, matches]);
+  const task = (current || verified) && matches ? taskQuery.data : undefined;
+  const source = taskQuery.isSuccess ? task : undefined;
   const contentId =
     source?.kind === "live.summary" && visibleSession(source)
       ? readSessionFilter(source.content_id)
@@ -758,12 +770,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const state: unknown = useLocation().state;
   const [requestedCall, setRequestedCall] = useState(() => billingCall(state, taskId));
   const [moreOpen, setMoreOpen] = useState(!!requestedCall);
-  const reviewReturn = useReviewReturn(
-    detailParams,
-    taskQuery.data?.id === taskId ? taskQuery.data : undefined,
-  );
+  const reviewReturn = useReviewReturn(detailParams, task);
   if (
-    !taskQuery.data ||
+    !task ||
     (isProblemError(taskQuery.error) &&
       (taskQuery.error.status === 404 || taskQuery.error.forbidden))
   ) {
@@ -772,12 +781,16 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     }
     return (
       <div className="@container space-y-5">
-        {taskQuery.isPending ? (
+        {taskQuery.isPending || taskQuery.isFetching ? (
           <DetailSkeleton layout="task" label="正在加载任务详情" />
         ) : (
           <ErrorState
             title="任务详情加载失败"
-            description={problemText(taskQuery.error)}
+            description={
+              current && !matches
+                ? "返回的任务编号与当前记录不一致，请重新加载。"
+                : problemText(taskQuery.error)
+            }
             onRetry={() => void taskQuery.refetch()}
             retrying={taskQuery.isFetching}
           />
@@ -786,7 +799,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     );
   }
 
-  const task = taskQuery.data;
   const session = visibleSession(task);
   const review = isPromptReviewKind(task.kind);
   const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
