@@ -24,13 +24,25 @@ from finintel.history import visible
 from finintel.live_health import (
     task_sequence_clause,
     unknown_hold_clause,
-    unrecovered_failure_clause,
 )
 from finintel.runtime.errors import InvalidTaskInput
 from finintel.runtime.ledger_usage import registered_bill_targets
 from finintel.runtime.models import TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
+from finintel.runtime.task_delivery import center_state, recovered_failure_clause
 from finintel.task_stages import task_stage_clause, task_stages_clause
+
+
+def _unrecovered() -> ColumnElement[bool]:
+    return and_(Task.state == "FAILED", ~recovered_failure_clause())
+
+
+def _states(states: list[TaskState]) -> ColumnElement[bool]:
+    values = [item.value for item in states]
+    if ("SUCCESS" in values) == ("PARTIAL_SUCCESS" in values):
+        return Task.state.in_(values)
+    return center_state().in_(values)
+
 
 type TaskFocus = Literal["active", "waiting", "attention", "partial", "completed_today"]
 type BillingState = Literal["reserved", "submitted", "unknown", "settled", "released"]
@@ -80,12 +92,19 @@ class TaskFilters:
         query = select(Task).where(visible("task", Task.id))
         if self.kind is not None:
             query = query.where(task_stage_clause(self.kind))
+            if self.kind not in (
+                "live.summary",
+                "live.analysis",
+                "live_segment.asr",
+                "prompt.test",
+            ) and not self.kind.startswith("prompt.test."):
+                query = query.execution_options(raw_task_state_order=True)
         if self.kinds and (stages := task_stages_clause(self.kinds)) is not None:
             query = query.where(stages)
         if self.state is not None:
-            query = query.where(Task.state == self.state.value)
+            query = query.where(_states([self.state]))
         if self.states:
-            query = query.where(Task.state.in_([item.value for item in self.states]))
+            query = query.where(_states(self.states))
         if self.created_from:
             query = query.where(Task.created_at >= self.created_from.astimezone(UTC))
         if self.created_before:
@@ -105,7 +124,7 @@ class TaskFilters:
                 ).where(PlatformAccount.platform == self.platform)
             query = query.where(live.exists())
         if self.unrecovered:
-            query = query.where(unrecovered_failure_clause())
+            query = query.where(_unrecovered())
         if self.sequence is not None:
             query = query.where(task_sequence_clause(self.sequence))
         if self.glossary_version_id:
@@ -157,13 +176,13 @@ def focus_clauses(now: datetime) -> dict[TaskFocus, ColumnElement[bool]]:
             ("WAITING_DEPENDENCY", "WAITING_BUDGET", "WAITING_AUTH", "RETRY_WAITING")
         ),
         "attention": or_(
-            unrecovered_failure_clause(),
+            _unrecovered(),
             Task.state.in_(("WAITING_BUDGET", "WAITING_AUTH")),
             unknown_hold_clause(),
         ),
-        "partial": Task.state == "PARTIAL_SUCCESS",
+        "partial": center_state() == "PARTIAL_SUCCESS",
         "completed_today": and_(
-            Task.state == "SUCCESS",
+            or_(Task.state == "SUCCESS", center_state() == "SUCCESS"),
             Task.updated_at >= today,
             Task.updated_at < today + timedelta(days=1),
         ),

@@ -1,9 +1,24 @@
 """任务中心、直播进度共用的只读交付投影。不得用于调度、重算或费用授权。"""
 
+import json
 from typing import Any
+from uuid import UUID as PyUUID
 
-from sqlalchemy import ColumnElement, Numeric, Text, and_, case, cast, column, func, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Numeric,
+    Text,
+    and_,
+    case,
+    cast,
+    column,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, UUID
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from finintel.db.models import (
@@ -17,8 +32,13 @@ from finintel.db.models import (
     UsageReservation,
 )
 from finintel.runtime.ledger_usage import reservation_runs
+from finintel.task_stages import task_stage_expr
 
 _SCHEMA = "transcript_final_v1"
+
+
+def _json(value: object) -> ColumnElement[Any]:
+    return cast(literal(json.dumps(value, ensure_ascii=False)), JSONB)
 
 
 def _uuid(value: Any) -> Any:
@@ -28,17 +48,19 @@ def _uuid(value: Any) -> Any:
     )
 
 
+_pending = (
+    select(TaskAttempt.task_id)
+    .select_from(reservation_runs())
+    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+    .where(UsageReservation.state.in_(("reserved", "submitted", "unknown")))
+    .cte()
+)
+
+
 def _clear(task: Any) -> ColumnElement[bool]:
     result = task.result_manifest
-    pending = (
-        select(TaskAttempt.task_id)
-        .select_from(reservation_runs())
-        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-        .where(UsageReservation.state.in_(("reserved", "submitted", "unknown")))
-        .correlate(None)
-    )
     return and_(
-        task.id.not_in(pending),
+        task.id.not_in(select(_pending.c.task_id)),
         task.control_reason.is_distinct_from("unknown_external_side_effect"),
         result["manual_reconciliation_required"].astext.is_distinct_from("true"),
         *(
@@ -64,28 +86,34 @@ def _pages(task: Any) -> ColumnElement[bool]:
     valid = and_(
         or_(page, key.regexp_match("^chapter_merge:[0-9]+:[0-9]+$")),
         step["digest"].astext == spec["digest"].astext,
-        or_(step.contains({"local": True}), _uuid(step["run_id"].astext).is_not(None)),
+        or_(step.contains(_json({"local": True})), _uuid(step["run_id"].astext).is_not(None)),
         func.jsonb_typeof(sections) == "array",
         sections[0].is_not(None),
         ~sections.path_exists(
             cast(
-                '$[*] ? (!exists(@.anchor_refs[0]) || @.anchor_refs.type() != "array" '
-                '|| !exists(@.text) || @.text.type() != "string" || @.text == "")',
+                literal(
+                    '$[*] ? (!exists(@.anchor_refs[0]) || @.anchor_refs.type() != "array" '
+                    '|| !exists(@.text) || @.text.type() != "string" || @.text == "")'
+                ),
                 JSONPATH,
             )
         ),
     )
     # 逐行聚合，只扫描该任务的检查点。缺失字段也必须计作无效。
     refs = func.jsonb_path_query_array(
-        func.jsonb_agg(sections).filter(page), cast("$[*][*].anchor_refs[*]", JSONPATH), type_=JSONB
+        func.jsonb_agg(case((page, sections))),
+        cast(literal("$[*][*].anchor_refs[*]"), JSONPATH),
+        type_=JSONB,
     )
     expected = func.jsonb_path_query_array(
-        DocumentVersion.payload, cast("$.coverage.lines[*].anchor_id", JSONPATH), type_=JSONB
+        DocumentVersion.payload,
+        cast(literal("$.coverage.lines[*].anchor_id"), JSONPATH),
+        type_=JSONB,
     )
     complete = (
         select(
             func.bool_and(valid.is_(True))
-            & (func.max(index) + 1 == func.count().filter(page))
+            & (func.max(index) + 1 == func.count(index))
             & refs.contains(expected)
             & refs.contained_by(expected)
         )
@@ -94,12 +122,12 @@ def _pages(task: Any) -> ColumnElement[bool]:
         .scalar_subquery()
     )
     return and_(
-        task.input_manifest.contains({"external_side_effects": False}),
+        task.input_manifest.contains(_json({"external_side_effects": False})),
         result["source_task_id"].astext == spec["recovered_from_task_id"].astext,
         _uuid(spec["recovered_from_task_id"].astext).is_not(None),
         result["next_request"].astext.is_(None),
         result["chapters"][0]["sections"][0].is_not(None),
-        workflow["inflight"] == [],
+        workflow["inflight"] == _json([]),
         DocumentVersion.payload["coverage"]["lines"][0]["anchor_id"].astext.is_not(None),
         complete,
     )
@@ -128,7 +156,7 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
             version.input_hash == spec["digest"].astext,
             payload["coverage"]["session_id"].astext == session,
             payload["coverage"]["content_id"].astext == cast(task.content_id, Text),
-            payload.contains({"simulated": False}),
+            payload.contains(_json({"simulated": False})),
             view["content_id"].astext == cast(task.content_id, Text),
             view["session_id"].astext == session,
             func.btrim(view["title"].astext) != "",
@@ -138,13 +166,14 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
         .correlate(task)
     )
     if chapters:
-        publisher = aliased(Task)
+        publisher = aliased(Task, name="summary_publisher")
         query = query.join(publisher, publisher.id == _uuid(payload["task_id"].astext)).where(
             publisher.kind == "live.summary",
             publisher.content_id == task.content_id,
             publisher.input_manifest["semantic_inputs"]["digest"].astext == spec["digest"].astext,
             publisher.input_manifest["semantic_inputs"]["session_id"].astext == session,
             publisher.state.in_(("SUCCESS", "PARTIAL_SUCCESS")),
+            _clear(publisher),
             publisher.input_manifest["semantic_inputs"]["base"].astext.is_not_distinct_from(
                 spec["base"].astext
             ),
@@ -195,18 +224,18 @@ def _empty_asr(task: Any) -> ColumnElement[bool]:
             AgentRun.state == "VALIDATED",
             UsageLedger.id == _uuid(result["ledger_id"].astext),
             UsageReservation.state == "settled",
-            p.contains({"simulated": False, "text": "", "usage": {"requests": 2}}),
+            p.contains(_json({"simulated": False, "text": "", "usage": {"requests": 2}})),
             p["attempts"][2].is_(None),
             func.btrim(p[request].astext) != "",
             func.btrim(first[request].astext) != "",
             func.btrim(first[request].astext) != func.btrim(p[request].astext),
             second[request].astext == p[request].astext,
-            first.contains({"role": "initial", "preprocessing": "pcm16-v1"}),
-            second.contains({"role": "empty_recovery", "preprocessing": "gain-v1"}),
+            first.contains(_json({"role": "initial", "preprocessing": "pcm16-v1"})),
+            second.contains(_json({"role": "empty_recovery", "preprocessing": "gain-v1"})),
             func.btrim(p["cost_currency"].astext) != "",
             *(
                 and_(
-                    attempt.contains({"outcome": "empty", "usage": {"requests": 1}}),
+                    attempt.contains(_json({"outcome": "empty", "usage": {"requests": 1}})),
                     attempt["cost_currency"].astext == p["cost_currency"].astext,
                     _amount(attempt["duration_seconds"].astext)
                     == _amount(p["duration_seconds"].astext),
@@ -239,7 +268,10 @@ def _review(task: Any) -> ColumnElement[bool]:
                 side["elapsed_ms"].astext.regexp_match("^[0-9]+$"),
                 or_(
                     func.jsonb_typeof(side["output"]) == "object",
-                    and_(side.contains({"valid": False}), func.btrim(side["reason"].astext) != ""),
+                    and_(
+                        side.contains(_json({"valid": False})),
+                        func.btrim(side["reason"].astext) != "",
+                    ),
                 ),
             )
             for side in (report["baseline"], report["candidate"])
@@ -273,3 +305,75 @@ def delivery_state(task: Any = Task) -> ColumnElement[str]:
         (and_(evidence, _clear(task)), "SUCCESS"),
         else_=task.state,
     )
+
+
+# 一条任务中心查询中，搜索、分面、排序和恢复判断共享这组 ID，避免重复核验历史大字段。
+# 直播聚合可直接使用 delivery_state(alias)，只检查该场次任务。
+_confirmed = (
+    select(Task.id).where(Task.state == "PARTIAL_SUCCESS", delivery_state(Task) == "SUCCESS").cte()
+)
+
+
+def center_state(task: Any = Task) -> ColumnElement[str]:
+    return case(
+        (and_(task.state == "PARTIAL_SUCCESS", task.id.in_(select(_confirmed.c.id))), "SUCCESS"),
+        else_=task.state,
+    )
+
+
+def recovered_failure_clause(
+    task: Any = Task, *, same_workflow: bool = False
+) -> ColumnElement[bool]:
+    """原失败仍可查。新一次的无关分页、另一输入版本和未对账结果不能覆盖它。"""
+    later = aliased(Task)
+    stage = task_stage_expr(task)
+    prior = task.input_manifest["semantic_inputs"]
+    new = later.input_manifest["semantic_inputs"]
+    source = cast(task.id, Text)
+    explicit = or_(
+        later.rerun_of_task_id == task.id,
+        later.result_manifest["source_task_id"].astext == source,
+        new["recovered_from_task_id"].astext == source,
+        new["page_excerpt_after"].astext == source,
+    )
+    same_scope = and_(
+        task.input_manifest["scope_key"].astext != "",
+        later.input_manifest["scope_key"].astext == task.input_manifest["scope_key"].astext,
+    )
+    replacement = select(later.id).where(
+        later.content_id == task.content_id,
+        later.created_at > task.created_at,
+        task_stage_expr(later) == stage,
+        center_state(later) == "SUCCESS",
+        _clear(later),
+        or_(
+            and_(stage != "live.summary", or_(same_scope, explicit)),
+            and_(
+                stage == "live.summary",
+                prior["digest"].astext == new["digest"].astext,
+                prior["session_id"].astext == new["session_id"].astext,
+                prior["base"].astext.is_not_distinct_from(new["base"].astext),
+                or_(explicit, _summary(later, chapters=False)),
+            ),
+        ),
+    )
+    if same_workflow:
+        replacement = replacement.where(later.workflow_run_id == task.workflow_run_id)
+    return and_(task.state == "FAILED", _clear(task), replacement.correlate(task).exists())
+
+
+async def read_delivery(db: AsyncSession, tasks: list[Task]) -> tuple[set[PyUUID], set[PyUUID]]:
+    """只为本页需要投影的行读取证据。原 ORM 对象不赋值，防止查询导致回写。"""
+    ids = [t.id for t in tasks if t.state in ("FAILED", "PARTIAL_SUCCESS")]
+    if not ids:
+        return set(), set()
+    rows = await db.execute(
+        select(Task.id, center_state(), recovered_failure_clause()).where(Task.id.in_(ids))
+    )
+    delivered, recovered = set[PyUUID](), set[PyUUID]()
+    for task_id, state, resolved in rows:
+        if state == "SUCCESS":
+            delivered.add(task_id)
+        if resolved:
+            recovered.add(task_id)
+    return delivered, recovered

@@ -138,7 +138,55 @@ def playback_start_ms(task: Task, segment: TranscriptSegment | None) -> int | No
     return None
 
 
-def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | None:
+def chapter_scope(task: Task, *, delivered: bool) -> str:
+    """只统计有来源、有正文和引用的检查点。未核实末页时不从最大页码猜总数。"""
+    spec = _mapping(task.input_manifest.get("semantic_inputs"))
+    workflow = _mapping(_mapping(task.result_manifest.get("workflows")).get("summary-v1"))
+    pages = set[int]()
+    local = False
+    for key, value in _mapping(workflow.get("steps")).items():
+        match = re.fullmatch(r"chapter_page:(0|[1-9][0-9]{0,6})", key)
+        if not match:
+            continue
+        step = _mapping(value)
+        if not spec.get("digest") or step.get("digest") != spec["digest"]:
+            continue
+        if step.get("local") is not True:
+            try:
+                UUID(str(step.get("run_id")))
+            except ValueError:
+                continue
+        sections = _mapping(step.get("output")).get("sections")
+        if (
+            not isinstance(sections, list)
+            or not sections
+            or not all(
+                isinstance(item, dict)
+                and _plain(item.get("text"))
+                and isinstance(refs := item.get("anchor_refs"), list)
+                and refs
+                and all(_plain(ref) for ref in refs)
+                for item in sections
+            )
+        ):
+            continue
+        pages.add(int(match[1]))
+        local |= step.get("local") is True
+    count = len(pages)
+    full = (
+        (delivered or task.state == "SUCCESS")
+        and count
+        and pages == set(range(count))
+        and not workflow.get("inflight")
+        and not task.result_manifest.get("next_request")
+    )
+    number = f"{count}/{count}" if full else str(count)
+    return f"分章整理 · 已处理 {number} 页" + (" · 本地摘录" if local else "")
+
+
+def task_scope(
+    task: Task, segment: TranscriptSegment | None = None, *, delivered: bool = False
+) -> str | None:
     data = _mapping(task.input_manifest.get("semantic_inputs"))
     if segment is not None and segment.content_id == task.content_id:
         return (
@@ -196,6 +244,8 @@ def task_scope(task: Task, segment: TranscriptSegment | None = None) -> str | No
                         " · 汇编与发布" if task.result_manifest.get("result_version_ids") else ""
                     )
         if data.get("summary_stage") == "chapters":
+            if data.get("code") == "PT-010" or data.get("digest"):
+                return chapter_scope(task, delivered=delivered)
             workflows = _mapping(task.result_manifest.get("workflows"))
             steps = _mapping(_mapping(workflows.get("summary-v1")).get("steps"))
             pages = sum(key.startswith("chapter_page:") for key in steps)
@@ -271,8 +321,18 @@ def task_display_reason(task: Task) -> str | None:
     return code
 
 
-def result_summary(task: Task) -> str | None:
+def result_summary(task: Task, *, delivered: bool = False) -> str | None:
     manifest = task.result_manifest
+    if delivered or task.state == "SUCCESS":
+        if task.kind == "live_segment.asr" and manifest.get("empty_recovery") == "still_empty":
+            return "识别已完成，增益重试后仍无文字"
+        review = task_review_detail(task, detail=True)
+        if review is not None:
+            if review.baseline.cost_unknown or review.candidate.cost_unknown:
+                return "评测费用待对账"
+            if not review.baseline.valid or not review.candidate.valid:
+                return "评测已完成，校验未通过"
+            return "评测已完成，校验通过" if review.safe_to_review else "评测已完成，缺少复核样本"
     if task.kind == "live_segment.correct":
         count = _number(manifest.get("accepted_edits"))
         if count is not None:
@@ -718,7 +778,7 @@ async def read_summary_results(
             preview,
             title,
             _summary_detail(version_id, parsed) if detail else None,
-            partial_summary_scope(row[4], row[5]) if task.state == "PARTIAL_SUCCESS" else None,
+            partial_summary_scope(row[4], row[5]),
         )
     for task_id, parsed in parsed_outputs.items():
         title, brief, sections = parsed
@@ -983,7 +1043,12 @@ async def read_task_bills(db: AsyncSession, tasks: list[Task]) -> dict[UUID, lis
 
 
 async def read_task_contexts(
-    db: AsyncSession, tasks: list[Task], *, detail: bool = False
+    db: AsyncSession,
+    tasks: list[Task],
+    *,
+    detail: bool = False,
+    delivered: set[UUID] | None = None,
+    recovered: set[UUID] | None = None,
 ) -> dict[UUID, TaskContext]:
     content_ids = {task.content_id for task in tasks if task.content_id is not None}
     subjects = {}
@@ -1021,9 +1086,12 @@ async def read_task_contexts(
         subject = subjects.get(task.content_id) if task.content_id is not None else None
         segment_id = segment_ids[task.id]
         segment = segments.get(segment_id) if segment_id is not None else None
-        scope = task_scope(task, segment)
+        confirmed = delivered is not None and task.id in delivered
+        scope = task_scope(task, segment, delivered=confirmed)
+        if recovered and task.id in recovered:
+            scope = f"{scope} · 历史失败，已恢复" if scope else "历史失败，已恢复"
         session_id = subject[3] if subject and subject[3] in visible_sessions else None
-        summary = result_summary(task)
+        summary = result_summary(task, delivered=confirmed)
         review = task_review_detail(task, detail=detail)
         preview, result_detail, source = text_results.get(task.id, (None, None, None))
         if task.kind == "live_segment.correct" and source is None:
@@ -1036,6 +1104,16 @@ async def read_task_contexts(
                 scope = f"{scope} · {partial_scope}" if scope else partial_scope
             if summary_title:
                 summary = summary_title
+            if scope and scope.startswith("分章整理 · 已处理") and "本地摘录" in scope:
+                preview = None
+                if (
+                    result_detail
+                    and result_detail.brief
+                    and result_detail.brief.startswith("原文摘录：")
+                ):
+                    result_detail = _summary_detail(
+                        None, (result_detail.title, None, result_detail.sections or [])
+                    )
         if task.id in registered_results:
             preview, result_detail = registered_results[task.id]
         if task.id in auxiliary_results:
