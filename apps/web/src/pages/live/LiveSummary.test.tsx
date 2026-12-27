@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import type { ApiSchemas } from "../../api/client";
+import { readingSummary } from "./digestText";
 import { LiveSummary } from "./LiveSummary";
 
 const report: ApiSchemas["LiveTranscriptSummary"] = {
@@ -24,6 +25,57 @@ const report: ApiSchemas["LiveTranscriptSummary"] = {
   limitations: [],
   transcribed_bps: 10000,
 };
+
+it("旧汇编的相邻资金观察和三段详述共用编号，跨章节不回并", async () => {
+  const user = userEvent.setup();
+  const sections = [
+    "资金观察｜早盘流入",
+    "资金观察 | 午间变化",
+    "详述｜资金观察｜尾盘流出",
+    "风险提示",
+    "详述｜资金观察｜收盘核对",
+  ].map((heading, i) => ({ heading, text: `证据${i}。`, anchor_ids: [`a${i}`] }));
+  const source = { ...report, partial: true, sections };
+  const projected = readingSummary(source);
+  expect(projected.sections.map((row) => row.anchor_ids)).toEqual(
+    sections.map((row) => row.anchor_ids),
+  );
+  expect(source.sections[0]?.heading).toBe("资金观察｜早盘流入");
+  render(<LiveSummary summary={source} />);
+  expect(screen.getAllByRole("heading", { level: 3 }).map((item) => item.textContent)).toEqual([
+    "一、资金观察",
+    "二、风险提示",
+    "三、资金观察",
+  ]);
+  await user.type(screen.getByRole("searchbox"), "午间变化");
+  expect(screen.getByText("午间变化", { selector: "mark" })).toHaveAttribute("data-current");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect(await navigator.clipboard.readText()).toContain(
+    "一、资金观察\n1. 早盘流入\n证据0。\n2. 午间变化\n证据1。\n3. 尾盘流出\n证据2。\n\n二、风险提示\n证据3。\n\n三、资金观察\n收盘核对\n证据4。",
+  );
+});
+
+it("无旧状态标记也能识别成对的两段标题，孤立竖线、引语和摘录不拆", () => {
+  const headings = [
+    "资金观察｜增量",
+    "资金观察｜存量",
+    "普通｜完整标题",
+    "“甲｜乙”",
+    "“甲｜丙”",
+    "逐字稿原文｜话题一",
+    "逐字稿原文｜话题二",
+    "详述｜仅有主标题",
+    "详述｜残缺字段",
+  ];
+  const sections = headings.map((heading) => ({ ...report.brief, heading }));
+  const reading = readingSummary({ ...report, sections });
+  expect(reading.sections.map((row) => row.heading)).toEqual([
+    "详述｜资金观察｜增量",
+    "详述｜资金观察｜存量",
+    ...headings.slice(2),
+  ]);
+});
 
 it("历史章节不按位置虚构专题和互动，保留完整复制", async () => {
   const user = userEvent.setup();

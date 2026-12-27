@@ -1,6 +1,6 @@
 import type { ApiSchemas } from "../../api/client";
 import { railTopicLabel } from "./playbackTopicLabel";
-import { summarySection, summaryTitle } from "./summaryTitle";
+import { normalizeChapterHeadings, summarySection, summaryTitle } from "./summaryTitle";
 
 // 只处理生成文字。时间轴重建、分章汇编和数字复核失败时都可能直接返回证据。
 function isExcerpt(heading: string, text: string) {
@@ -228,7 +228,7 @@ export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
   // 部分汇编会同时带上概览和分章。只在阅读投影去掉原文、栏目和非空引用都相同的重复项。
   // 要在精简称谓前比较，保留同名分章、摘录及不同出处的相同表述。
   const seen = new Set<string>();
-  const sections = summary.sections
+  const sections = normalizeChapterHeadings(summary.sections)
     .filter(({ heading, text, anchor_ids }) => {
       if (!summary.partial || !anchor_ids.length || isExcerpt(heading, text)) return true;
       const tag = summarySection(heading);

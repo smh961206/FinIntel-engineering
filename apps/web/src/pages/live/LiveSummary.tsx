@@ -129,7 +129,6 @@ type Group = { label: (typeof summaryGroups)[number][1]; items: Row[] };
 
 function organize(summary: Summary) {
   const chapters: [string, Row[]][] = [];
-  const details = new Map<string, Row[]>();
   const overview = new Map<string, Row[]>();
   for (const block of summary.sections) {
     const section = summarySection(block.heading);
@@ -144,13 +143,10 @@ function organize(summary: Summary) {
       list.push({ ...block, heading: topic });
       overview.set(kind, list);
     } else {
-      let list = details.get(topic);
-      if (!list) {
-        list = [];
-        details.set(topic, list);
-        chapters.push([topic, list]);
-      }
-      list.push({ ...block, heading: sub });
+      const previous = chapters.at(-1);
+      const row = { ...block, heading: sub };
+      if (previous?.[0] === topic && previous[1][0]?.heading) previous[1].push(row);
+      else chapters.push([topic, [row]]);
     }
   }
   return {

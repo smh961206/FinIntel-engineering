@@ -25,6 +25,40 @@ export function chapterHeading(heading: string) {
   return heading.replace(/^分章补充\s*·\s*(?=\S)/u, "");
 }
 
+// 旧汇编没有“详述”前缀。单独的竖线也可能是标题正文，只有相邻同主题
+// 的不同小节，或已登记的专题、详述能印证层级时，才补足阅读协议。
+export function normalizeChapterHeadings(sections: Summary["sections"]) {
+  const known = new Set<string>();
+  const candidates = sections.map(({ heading }) => {
+    const tag = summarySection(heading);
+    if (tag?.kind === "专题" || tag?.kind === "详述") known.add(tag.topic);
+    if (tag || /["“”‘’「」『』《》【】（）()\n]/u.test(heading)) return null;
+    const parts = chapterHeading(heading)
+      .split(/[|｜]/u)
+      .map((part) => part.trim());
+    const [topic, sub] = parts;
+    if (
+      parts.length !== 2 ||
+      !topic ||
+      !sub ||
+      topic === "详述" ||
+      summaryGroups.some(([kind]) => kind === topic) ||
+      /逐字稿原文|逐字稿摘录|原文摘录/u.test(heading)
+    )
+      return null;
+    return { topic, sub };
+  });
+  return sections.map((row, index) => {
+    const part = candidates[index];
+    if (!part) return row;
+    const adjacent = [candidates[index - 1], candidates[index + 1]].some(
+      (other) => other?.topic === part.topic && other.sub !== part.sub,
+    );
+    if (!adjacent && !known.has(part.topic)) return row;
+    return { ...row, heading: `详述｜${part.topic}｜${part.sub}` };
+  });
+}
+
 function topic(value: string) {
   const text = chapterHeading(value.replace(/^#+\s*/, "")).trim();
   return /^(?:(?:整场|本场)?(?:直播)?(?:总结|回顾|摘要)(?:\s*[·・]\s*分章汇编)?|总结标题|核心摘要|待核对主题|开场|收尾|结束语|问答|观点|近况|(?:下播)?分章汇编)$/.test(
