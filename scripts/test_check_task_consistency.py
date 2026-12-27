@@ -110,6 +110,60 @@ def test_real_markdown_parsing(repo: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        (ROW, "审计表外"),
+        (HEADER.replace("差异与处置", "差异") + ROW, "表头不符"),
+        ("\n".join("> " + line for line in (HEADER + ROW).splitlines()), "重复任务"),
+    ],
+)
+def test_valid_table_cannot_hide_extra_rows(
+    repo: Path, extra: str, reason: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = repo / check.AUDIT / "m0.md"
+    path.write_text(HEADER + ROW + "\n" + extra)
+    for args in ([], ["--current"]):
+        assert check.main(args) == 1
+        assert reason in capsys.readouterr().err
+    path.write_text(HEADER + ROW + "\n~~~md\n" + extra + "\n~~~\n")
+    assert check.main([]) == 0
+
+
+@pytest.mark.parametrize("blank", ["&nbsp;", "\u3000", "\u200b", "&#xfeff;"])
+def test_invisible_evidence_and_link_labels(repo: Path, blank: str) -> None:
+    path = repo / check.AUDIT / "m0.md"
+    proof = "[核验](../proof.md#范围)"
+    path.write_text(HEADER + ROW.replace(proof, blank).replace("已验收", proof))
+    errors = check.audit(repo, check.current_tasks(repo))
+    assert any("「实现与证据」为空" in msg for msg in errors)
+    path.write_text(HEADER + ROW.replace("[核验]", f"已查阅[{blank}]"))
+    assert check.main(["--current"]) == 1
+
+
+@pytest.mark.parametrize("fragment", ["示例标题", "fake", "inline"])
+def test_fenced_or_inline_code_is_not_an_anchor(repo: Path, fragment: str) -> None:
+    proof = repo / check.DEV / "proof.md"
+    proof.write_text(
+        '# 范围\n\n~~~\n# 示例标题\n<a id="fake"></a>\n~~~\n\n`<a id="inline"></a>`\n'
+    )
+    (repo / check.AUDIT / "m0.md").write_text(HEADER + ROW.replace("范围", fragment))
+    assert check.main([]) == 1
+    proof.write_text(f"# 范围\n\n# **{fragment}**\n")
+    assert check.main(["--current"]) == 0
+
+
+def test_local_jump_checked_but_cannot_replace_repository_evidence(repo: Path) -> None:
+    path = repo / check.AUDIT / "m0.md"
+    body = "# 范围\n\n" + HEADER + ROW.replace("已验收", "[复核](#范围)")
+    path.write_text(body)
+    assert check.main([]) == 0
+    path.write_text(body.replace("复核](#范围)", "复核](#失效)"))
+    assert check.main([]) == 1
+    path.write_text(body.replace("../proof.md", ""))
+    assert check.main([]) == 1
+
+
+@pytest.mark.parametrize(
     ("name", "content", "error"),
     [
         ("progress", "tasks: {}", "任务不一致"),
