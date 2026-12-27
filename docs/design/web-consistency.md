@@ -28,10 +28,11 @@
 
 ## 3. 列表、表格和搜索
 
-- 标准结构为标题、工具栏、列名、数据、分页。工具栏使用 list-toolbar 与 measureToolbar，左右 16px、上下 12px。长列表表头使用 column-heading。整体页面只保留工作区滚动，弹窗和阅读区可独立滚动。
+- 公共详情页头只在文字实际截断时提供展开和收起。保留标题本身的链接，展开按钮独立，并关联标题和展开状态。
+- 标准结构为标题、工具栏、列名、数据、分页。工具栏使用 list-toolbar 与 measureToolbar，左右 16px、上下 12px。长列表表头使用 column-heading。经测量的列表、编辑和提示词工具栏超过当前工作区可用高度的 40% 时随页滚动，该层吸顶偏移同时归零。恢复空间后重新测量。整体页面只保留工作区滚动，弹窗和阅读区可独立滚动。
 - 表格提供 aria-label 或 aria-labelledby 并使用 data-table。列头左对齐，数值列右对齐，时间和数字用 tabular-nums，操作靠右。标准表头上下 10px，普通数据行上下 12px。紧凑日志缩短水平间距。自适应 Grid 共用列模板和表头、行内边距。窄屏把关键字段放在首行，补回隐藏表头对应的字段标签。
 - 进入详情用 Link，展开使用带 aria-expanded 的按钮或 details/summary。展开行同时提供键盘入口。整行热区用 interactive-row，行内复制、编辑和删除独立响应。不得把交互元素嵌在另一按钮中。
-- 列表搜索使用 SearchInput。输入框和清空按钮共享更新函数。输入法组词中保留内容，Esc 先清空非空查询，再允许关闭弹窗，点击清空后恢复焦点。远端查询复用 useDebouncedValue，本地过滤即时更新。日期用 DateRangePicker，按北京时间处理边界。
+- 列表搜索使用 SearchInput。输入框和清空按钮共享更新函数。输入法组词期间只保留预编辑文本，确认后才触发筛选或请求。快捷键共用 [isComposingKey](../../apps/web/src/lib/isComposingKey.ts)，选字期间及键码 229 不抢确认、退出、导航或保存操作。组词结束后 Esc 先清空非空查询，再允许关闭弹窗，点击清空后恢复焦点。远端查询复用 useDebouncedValue，本地过滤即时更新。日期用 DateRangePicker，按北京时间处理边界。
 - 用 SegmentedControl 切换筛选或模式，ContentTabs 以选中线切换内容，应用标签由 AppShell 管理。选中态、展开态和悬停态可区分。
 - 使用 usePagination 或 useCursorPagination 配合 Pagination。筛选变化重置页码，返回标签恢复视图。按 ADR-171 展示全量计数，续页失败原地重试。全局搜索、连续文稿和媒体定位沿用专用机制。
 
