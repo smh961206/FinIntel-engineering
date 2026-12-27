@@ -594,7 +594,14 @@ class ASRHandler:
                             raise ValueError("响应检查点已变化")
                         return await _publish(session, locked, context, spec, *previous)
 
-                    return ExecutionOutcome(TaskState.SUCCESS, {"replayed": True}, publish=replay)
+                    # 只按已核验的响应还原原调用结果，不能从本次增益配置推断曾经恢复。
+                    saved = previous[0]
+                    replay_state = TaskState.SUCCESS
+                    replay_details: dict[str, object] = {"replayed": True}
+                    if tuple(item.role for item in saved.attempts) == ("initial", "empty_recovery"):
+                        replay_state, recovery = _empty_recovery_outcome(saved.text)
+                        replay_details.update(recovery)
+                    return ExecutionOutcome(replay_state, replay_details, publish=replay)
                 db.add(run)
         except (AIError, KeyError, ValueError) as exc:
             message = str(exc)

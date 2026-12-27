@@ -74,13 +74,37 @@ class Coverage(_Snapshot):
 
 def _verified_no_speech(response: ASRResponse, run_state: str | None) -> bool:
     """只认真实结算且最终为空的识别响应。不能据此断定原始音轨静音。"""
+    if (
+        run_state != "VALIDATED"
+        or response.simulated
+        or response.text.strip()
+        or not (response.provider_request_id or "").strip()
+        or response.actual_cost is None
+        or response.actual_cost < 0
+        or not (response.cost_currency or "").strip()
+    ):
+        return False
+    # 历史单次响应没有 attempts。双次合并记录不能在明细丢失后降级为单次。
+    if not response.attempts:
+        return response.usage.requests == 1
+    if response.usage.requests != 2 or len(response.attempts) != 2:
+        return False
+    initial, recovery = response.attempts
+    billed_seconds = initial.usage.audio_seconds + recovery.usage.audio_seconds
     return (
-        not response.text.strip()
-        and not response.simulated
-        and response.actual_cost is not None
-        and response.cost_currency is not None
-        and all(attempt.outcome == "empty" for attempt in response.attempts)
-        and run_state == "VALIDATED"
+        (initial.role, initial.preprocessing) == ("initial", "pcm16-v1")
+        and (recovery.role, recovery.preprocessing) == ("empty_recovery", "gain-v1")
+        and bool(initial.provider_request_id.strip())
+        and initial.provider_request_id.strip() != recovery.provider_request_id.strip()
+        and recovery.provider_request_id == response.provider_request_id
+        and initial.outcome == recovery.outcome == "empty"
+        and initial.usage.requests == recovery.usage.requests == 1
+        and initial.duration_seconds == recovery.duration_seconds == response.duration_seconds
+        and billed_seconds == response.usage.audio_seconds
+        and initial.cost_currency == recovery.cost_currency == response.cost_currency
+        and initial.actual_cost >= 0
+        and recovery.actual_cost >= 0
+        and initial.actual_cost + recovery.actual_cost == response.actual_cost
     )
 
 
