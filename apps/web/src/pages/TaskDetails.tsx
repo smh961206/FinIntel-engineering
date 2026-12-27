@@ -440,6 +440,27 @@ const resultTitles: Record<string, string> = {
   "live.summary": "下播整场总结结果",
 };
 
+// 旧分章的“原文摘录”摘要取自第一行前 75 字。只在正文确实以它开头时去重。
+function summaryReading(
+  kind: string,
+  original: NonNullable<NonNullable<Task["context"]>["result_detail"]>,
+) {
+  const reading = taskReadingDetail(kind, original);
+  const first = reading.sections?.[0];
+  const excerpt = reading.brief?.match(/^原文摘录[：:]\s*(.+)$/u)?.[1]?.trim();
+  if (
+    kind !== "live.summary" ||
+    reading.version_id != null ||
+    reading.title !== "逐字稿摘录" ||
+    first?.heading !== "逐字稿原文" ||
+    !excerpt ||
+    !first.text.trimStart().startsWith(excerpt)
+  )
+    return reading;
+  const parts = (reading.sections ?? []).map(({ heading, text }) => [heading, text].join("\n"));
+  return { ...reading, brief: null, text: [reading.title, ...parts].join("\n\n") };
+}
+
 function TaskSummaryResult({
   kind,
   original,
@@ -450,7 +471,7 @@ function TaskSummaryResult({
   const [manual, setManual] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   if (!original) return null;
-  const reading = taskReadingDetail(kind, original);
+  const reading = summaryReading(kind, original);
   const result = raw ? original : reading;
   const sections = result.sections ?? [];
   return (

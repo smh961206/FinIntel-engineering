@@ -12,6 +12,7 @@ import {
   ArrowUpRight,
   Layers,
   Files,
+  FileText,
   List,
   ListChecks,
   Plus,
@@ -25,7 +26,7 @@ import { Link, useNavigate, useParams, useSearchParams, useLocation } from "reac
 
 import { PageHeader } from "../components/PageHeader";
 import { isProblemError } from "../api/client";
-import { getLive } from "../api/live";
+import { getLive, getLiveSummary } from "../api/live";
 import { queryKeys } from "../api/queryKeys";
 import { getHealth, runtimeMode } from "../api/session";
 import { getTask, listTasks, type Task } from "../api/tasks";
@@ -45,7 +46,7 @@ import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails
 import { visibleSession } from "./taskGuidance";
 import { useReviewReturn } from "./promptReviewNavigation";
 import {
-  liveResultTarget,
+  taskLiveLink,
   isPromptReviewKind,
   isTaskKindGroup,
   promptReviewSourceLabel,
@@ -728,6 +729,18 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     queryKey: queryKeys.task(taskId),
     queryFn: ({ signal }) => getTask(taskId, signal),
   });
+  const source = taskQuery.isSuccess && taskQuery.data.id === taskId ? taskQuery.data : null;
+  const contentId =
+    source?.kind === "live.summary" && visibleSession(source)
+      ? readSessionFilter(source.content_id)
+      : "";
+  const report = useQuery({
+    queryKey: ["documents", contentId, "summary"],
+    enabled: !!contentId,
+    queryFn: ({ signal }) => getLiveSummary(contentId, signal),
+    refetchOnMount: "always",
+    retry: false,
+  });
   const state: unknown = useLocation().state;
   const [requestedCall, setRequestedCall] = useState(() => billingCall(state, taskId));
   const [moreOpen, setMoreOpen] = useState(!!requestedCall);
@@ -768,7 +781,10 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const reviewSource = review
     ? promptReviewSourceLabel(task.kind, task.context?.content_title, creatorName)
     : null;
-  const liveTarget = liveResultTarget(task);
+  const liveTarget = taskLiveLink(
+    task,
+    contentId && report.isSuccess && !report.isFetching ? report.data : null,
+  );
   const returnSession =
     detailParams.size === 2 && detailParams.get("from") === "live"
       ? readSessionFilter(detailParams.get("live_session_id"))
@@ -805,20 +821,16 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 </Button>
               )}
               {!review && liveTarget && session && (
-                <Link
-                  className="inline-flex min-h-8 items-center gap-1 rounded-control px-2 text-xs font-medium text-accent hover:bg-accent-soft"
-                  to={`/live/${session}`}
-                  state={{
-                    taskSession: session,
-                    taskOriginId: task.id,
-                    taskStart: task.context?.playback_start_ms,
-                    taskSequence: task.context?.sequence ?? undefined,
-                    livePanel: liveTarget.panel,
-                  }}
-                >
-                  <SquarePlay className="size-3.5" aria-hidden />
-                  {liveTarget.label}
-                </Link>
+                <Button asChild size="compact" variant="secondary">
+                  <Link to={`/live/${session}`} state={liveTarget.state}>
+                    {task.kind === "live.summary" ? (
+                      <FileText aria-hidden />
+                    ) : (
+                      <SquarePlay aria-hidden />
+                    )}
+                    {liveTarget.label}
+                  </Link>
+                </Button>
               )}
               <TaskMoreDetailsButton />
             </>

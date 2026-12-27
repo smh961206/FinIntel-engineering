@@ -10,6 +10,8 @@ import { server } from "../test/server";
 import { BrowserEventSource } from "../test/setup";
 import {
   taskKindsForFilter,
+  taskLiveLink,
+  liveResultTarget,
   taskPlatform,
   taskStateFilterGroup,
   taskStateFilters,
@@ -1244,9 +1246,151 @@ it("模拟调用结果未知时不引导核对真实账单", async () => {
   expect(within(status).queryByRole("link")).toBeNull();
 });
 
+const report: ApiSchemas["LiveTranscriptSummary"] = {
+  session_id: "00000000-0000-4000-8000-000000000222",
+  content_id: "00000000-0000-4000-8000-000000000333",
+  task_id: "00000000-0000-4000-8000-000000000444",
+  version: "f".repeat(64),
+  title: "本场正式报告",
+  brief: { heading: "概览", text: "追溯至本场逐字稿。", anchor_ids: [] },
+  sections: [],
+  citations: [],
+  gaps: [],
+  limitations: [],
+  transcribed_bps: null,
+  partial: true,
+  simulated: false,
+};
+const reportEndpoint = "*/api/v1/contents/" + report.content_id + "/live-summary";
+const excerpt = "第一句原文。";
+const excerptDetail = {
+  version_id: null,
+  title: "逐字稿摘录",
+  brief: "原文摘录：" + excerpt,
+  sections: [{ heading: "逐字稿原文", text: excerpt + "\n后续原文。" }],
+  text: "逐字稿摘录\n\n原文摘录：" + excerpt + "\n\n逐字稿原文\n" + excerpt + "\n后续原文。",
+  edits: null,
+  source_text: null,
+};
+const chapter = {
+  ...taskFixture,
+  state: "SUCCESS",
+  kind: "live.summary",
+  content_id: report.content_id,
+  reason: "SUMMARY_CITATIONS_MISSING",
+  progress: 0.45,
+  context: {
+    live_session_id: report.session_id,
+    content_title: "本场标题",
+    creator_name: "测试博主",
+    scope: "分章整理 · 已处理 7/7 页 · 本地摘录",
+    platform: "bilibili",
+    sequence: 0,
+    playback_start_ms: 1,
+    result_detail: excerptDetail,
+    result_summary: "逐字稿摘录",
+    result_preview: excerptDetail.brief,
+    simulated: false,
+    bills: [],
+  },
+} satisfies ApiSchemas["Task"];
+
+it("分章只定位同场总结，正式发布保留版本核对，缺少可读报告与归属冲突均不跳转", () => {
+  expect(liveResultTarget(chapter)).toBeNull();
+  expect(taskLiveLink(chapter, report)?.state).toStrictEqual({
+    taskSession: report.session_id,
+    livePanel: "总结",
+  });
+  for (const invalid of [
+    null,
+    { ...report, session_id: taskFixture.id },
+    { ...report, content_id: taskFixture.id },
+    { ...report, task_id: null },
+    { ...report, task_id: chapter.id },
+    { ...report, brief: { ...report.brief, text: " " } },
+  ])
+    expect(taskLiveLink(chapter, invalid)).toBeNull();
+  const version = "00000000-0000-4000-8000-000000000456";
+  const formal = {
+    ...chapter,
+    reason: null,
+    result_version_ids: [version],
+    context: { ...chapter.context, result_detail: { ...excerptDetail, version_id: version } },
+  };
+  expect(taskLiveLink(formal, { ...report, task_id: formal.id })?.state).toMatchObject({
+    taskSession: report.session_id,
+    livePanel: "总结",
+    taskOriginId: formal.id,
+  });
+  expect(taskLiveLink({ ...formal, result_version_ids: [taskFixture.id] }, report)).toBeNull();
+});
+
+it("补齐 7/7 页后无历史误告警，返回和阅读分开，复制去重且原文可查", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get(reportEndpoint, () => HttpResponse.json(report)),
+    http.get(endpoint, () => HttpResponse.json(chapter)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  window.history.replaceState(
+    {},
+    "",
+    "/tasks/" + chapter.id + "?from=live&live_session_id=" + report.session_id,
+  );
+  render(<App />);
+  const link = await screen.findByRole("link", { name: "查看整场总结" });
+  expect(link).toHaveAttribute("href", "/live/" + report.session_id);
+  expect(link.querySelector("svg.lucide-file-text")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "返回直播" })).toHaveAttribute(
+    "href",
+    "/live/" + report.session_id,
+  );
+  expect(screen.getByText(chapter.context.scope)).toBeVisible();
+  expect(screen.getByText("已完成")).toBeVisible();
+  expect(screen.queryByLabelText("任务状态")).toBeNull();
+  const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
+  expect(outputs.queryByText(excerptDetail.brief)).toBeNull();
+  await user.click(outputs.getByRole("button", { name: "复制总结正文" }));
+  expect(await navigator.clipboard.readText()).toBe(
+    "逐字稿摘录\n\n逐字稿原文\n" + excerpt + "\n后续原文。",
+  );
+  await user.click(outputs.getByRole("button", { name: "查看原始结果" }));
+  expect(outputs.getByText(excerptDetail.brief)).toBeVisible();
+});
+
+it("未发布时只保留直播入口，缺页数量原样显示，不同的摘录不删除", async () => {
+  let queried = false;
+  const scope = "分章整理 · 已处理 6/7 页 · 本地摘录";
+  const brief = "原文摘录：不同的事实。";
+  server.use(
+    http.get(reportEndpoint, () => {
+      queried = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...chapter,
+        state: "FAILED",
+        context: { ...chapter.context, scope, result_detail: { ...excerptDetail, brief } },
+      }),
+    ),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  expect(await screen.findByText(scope)).toBeVisible();
+  await waitFor(() => expect(queried).toBe(true));
+  expect(screen.getByText(brief)).toBeVisible();
+  expect(screen.getByRole("link", { name: "本场标题" })).toHaveAttribute(
+    "href",
+    "/live/" + report.session_id,
+  );
+  expect(screen.queryByRole("link", { name: "查看整场总结" })).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent("任务执行失败");
+});
+
 it("总结详情展示本步正文，并可进入直播总结页签", async () => {
   const user = userEvent.setup();
-  const live = "00000000-0000-4000-8000-000000000222";
+  const live = report.session_id;
   const task = {
     ...taskFixture,
     kind: "live.summary",
@@ -1275,18 +1419,17 @@ it("总结详情展示本步正文，并可进入直播总结页签", async () =
     },
   };
   server.use(
+    http.get(reportEndpoint, () => HttpResponse.json(report)),
     http.get(endpoint, () => HttpResponse.json(task)),
     http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
   );
   renderDetail();
   const header = (await screen.findByTestId("task-detail-page")).querySelector("header");
   if (!header) throw new Error("任务详情应有页头");
+  const action = await within(header).findByRole("link", { name: "查看整场总结" });
   const liveTitle = within(header).getByRole("heading", { name: "李大霄正在直播", level: 1 });
   expect(within(liveTitle).queryByRole("link")).toBeNull();
-  expect(within(header).getByRole("link", { name: "查看直播总结" })).toHaveAttribute(
-    "href",
-    `/live/${live}`,
-  );
+  expect(action).toHaveAttribute("href", `/live/${live}`);
   expect(header).toHaveTextContent("整场 · 补充");
   const outputs = within(screen.getByRole("region", { name: "实际处理结果" }));
   expect(outputs.getByText("本步产出")).toBeVisible();
@@ -1297,7 +1440,7 @@ it("总结详情展示本步正文，并可进入直播总结页签", async () =
   expect(outputs.queryByText("暂无可展示的结果")).toBeNull();
   await user.click(outputs.getByRole("button", { name: "复制总结正文" }));
   expect(await navigator.clipboard.readText()).toBe(task.context.result_detail.text);
-  expect(outputs.queryByRole("link", { name: "查看直播总结" })).toBeNull();
+  expect(outputs.queryByRole("link", { name: "查看整场总结" })).toBeNull();
 });
 
 it("总结失败优先展示中文原因，悬停保留错误码，账单和尝试次数同行", async () => {

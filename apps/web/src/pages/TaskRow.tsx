@@ -251,6 +251,11 @@ function TaskScope({ task, compact = false }: { task: Task; compact?: boolean })
       </span>
     );
   }
+  // 分章页数与来源都属于核验结果，窄列允许换行，不截掉后半段。
+  if (task.kind === "live.summary")
+    return (
+      <span className="break-words text-xs leading-5 tabular-nums text-secondary">{scope}</span>
+    );
   const boundary = scope.lastIndexOf(" · ");
   const range = boundary >= 0 ? compactTaskRange(scope.slice(boundary + 3)) : null;
   return (
