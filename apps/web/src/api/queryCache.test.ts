@@ -68,8 +68,9 @@ describe("任务列表失权与调用记录失效", () => {
     }
   });
 
-  it("调用和用量 404 只清当前查询，后续网络错误不恢复旧记录", async () => {
+  it("详情、调用和用量 404 只清当前查询，后续网络错误不恢复旧记录", async () => {
     const client = createClient();
+    const detail = ["task", "42"];
     const calls = ["task", "42", "trace", "calls"];
     const usage = ["external-services", "usage", "task:42", { q: "42" }];
     const kept = [
@@ -79,8 +80,8 @@ describe("任务列表失权与调用记录失效", () => {
       ["external-services", "usage", "task:43", { q: "43" }],
       ["external-services"],
     ];
-    for (const key of [calls, usage, ...kept]) client.setQueryData(key, "旧数据");
-    for (const key of [calls, usage]) {
+    for (const key of [detail, calls, usage, ...kept]) client.setQueryData(key, "旧数据");
+    for (const key of [detail, calls, usage]) {
       await fail(client, key, 404);
       await fail(client, key, 503);
       expect(client.getQueryData(key)).toBeUndefined();

@@ -11,7 +11,8 @@ export function createQueryCache(): QueryCache {
       const missing =
         error.status === 404 &&
         ((resource === "live" && (scope === "detail" || section === "playback")) ||
-          (resource === "task" && section === "trace" && kind === "calls") ||
+          (resource === "task" &&
+            (query.queryKey.length === 2 || (section === "trace" && kind === "calls"))) ||
           (resource === "external-services" && scope === "usage"));
       if (!error.unauthenticated && !error.forbidden && !missing) return;
       // 明确拒绝读取后，丢弃旧内容和续页标记，保留错误与手动重试入口。
