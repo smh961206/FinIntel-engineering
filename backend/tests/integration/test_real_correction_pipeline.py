@@ -1100,8 +1100,13 @@ async def _scenario(
                         dispatch_generation=denied.dispatch_generation,
                         worker_id="prompt-review-cap-fixture",
                     )
-                    == "completed:PARTIAL_SUCCESS"
+                    == "failed:PROMPT_REVIEW_INCOMPLETE"
                 )
+                blocked = (await app.runtime.get_task(denied.id)).task
+                assert blocked.state == "FAILED"
+                assert blocked.result_manifest["failure"]["retryable"] is False
+                assert blocked.result_manifest["failure"]["side_effect_state"] == "not_sent"
+                assert "prompt_review" not in blocked.result_manifest
                 assert len(chat_calls) == 1
                 started = await client.post(
                     path + "/test",

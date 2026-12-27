@@ -156,6 +156,35 @@ async def scenario() -> None:
             assert report["result"]["mode"] == "replay"
             assert report["result"]["candidate"]["cost_cny"] is None
             assert (await stack.prompts.published_snapshot("PT-020")).task.id == original.task.id
+            # 已交付的负面评测仍需保存双侧结论，不能凭任务成功放行发布。
+            invalid = await client.post(
+                path + "/test",
+                json={**body, "candidate_output": {"sections": "格式不符"}},
+                headers=key(),
+            )
+            assert invalid.status_code == 202, invalid.text
+            negative = (await runtime.get_task(UUID(invalid.json()["task_id"]))).task
+            assert (
+                await worker.execute(
+                    task_id=negative.id,
+                    dispatch_generation=negative.dispatch_generation,
+                    worker_id="prompt-review-invalid-candidate",
+                )
+                == "completed:SUCCESS"
+            )
+            assessed = (await runtime.get_task(negative.id)).task
+            evaluation = assessed.result_manifest["prompt_review"]
+            assert evaluation["baseline"]["valid"] is True
+            assert evaluation["candidate"]["valid"] is False
+            assert evaluation["candidate"]["reason"]
+            assert evaluation["safe_to_review"] is False
+            refused_publish = await client.post(
+                publish_path,
+                json={**publish, "test_task_ids": [str(negative.id)]},
+                headers={**key(), "If-Match": candidate["etag"]},
+            )
+            assert refused_publish.status_code == 409, refused_publish.text
+            assert (await stack.prompts.published_snapshot("PT-020")).task.id == original.task.id
             publish["test_task_ids"] = [id]
             headers = {**key(), "If-Match": candidate["etag"]}
             released = await client.post(publish_path, json=publish, headers=headers)

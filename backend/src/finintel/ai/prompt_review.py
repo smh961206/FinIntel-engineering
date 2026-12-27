@@ -9,7 +9,7 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
@@ -387,6 +387,13 @@ class PromptReviewHandler:
             assert body.envelope is not None
             assert body.baseline_output is not None
             assert body.candidate_output is not None
+            if not body.baseline_output or not body.candidate_output:
+                raise WorkerExecutionError(
+                    "PROMPT_REVIEW_INCOMPLETE",
+                    "离线回放缺少基线或候选输出",
+                    retryable=False,
+                    side_effect_state="none",
+                )
             samples = body.sample_version_ids
             old = self.replay_side(
                 baseline, body.envelope, body.baseline_output, body.model_label or ""
@@ -436,27 +443,14 @@ class PromptReviewHandler:
                 registration.config_version,
                 registration.provider_config_id,
             )
-            old = await self.provider_side(context, spec, baseline, request, model_identity)
-            if old.cost_unknown:
+            old = await self.provider_side(context, spec, baseline, request, model_identity, "基线")
+            new = await self.provider_side(
+                context, spec, candidate, request, model_identity, "候选"
+            )
+            if old.agent_run_id == new.agent_run_id:
                 raise WorkerExecutionError(
-                    "PROMPT_REVIEW_UNKNOWN_USAGE",
-                    "基线调用费用未知，请先对账",
-                    retryable=False,
-                    side_effect_state="unknown",
-                )
-            if old.output is None:
-                new = ReviewSide(
-                    valid=False,
-                    reason="基线未获得可比输出，候选模型未调用",
-                    elapsed_ms=0,
-                    model=old.model,
-                )
-            else:
-                new = await self.provider_side(context, spec, candidate, request, model_identity)
-            if new.cost_unknown:
-                raise WorkerExecutionError(
-                    "PROMPT_REVIEW_UNKNOWN_USAGE",
-                    "候选调用费用未知，请先对账",
+                    "PROMPT_REVIEW_INCOMPLETE",
+                    "基线和候选不能使用同一运行，请核对两侧记录",
                     retryable=False,
                     side_effect_state="unknown",
                 )
@@ -469,7 +463,8 @@ class PromptReviewHandler:
             safe_to_review=old.valid and new.valid and bool(samples),
         )
         return ExecutionOutcome(
-            TaskState.SUCCESS if old.valid and new.valid else TaskState.PARTIAL_SUCCESS,
+            # 任务交付的是双侧评测报告。发布仍须单独核验 safe_to_review 和冻结证据。
+            TaskState.SUCCESS,
             {
                 "prompt_review": report.model_dump(mode="json"),
                 "result_resource_url": f"/prompts/{spec.template_id}",
@@ -483,6 +478,14 @@ class PromptReviewHandler:
         reason = None
         try:
             compiled = self.runtime.compiler.compile(snapshot, envelope)
+        except (AIError, ValueError, KeyError, TypeError) as error:
+            raise WorkerExecutionError(
+                "PROMPT_REVIEW_COMPILE_FAILED",
+                str(error)[:500],
+                retryable=False,
+                side_effect_state="none",
+            ) from error
+        try:
             self.runtime.validator.validate_output(output, schema=compiled.output_schema)
             self.runtime.validator.semantic(
                 snapshot.template.code,
@@ -616,6 +619,7 @@ class PromptReviewHandler:
         snapshot: PromptSnapshot,
         request: AgentRequest,
         model_identity: tuple[str, str, str, str | None],
+        label: Literal["基线", "候选"],
     ) -> ReviewSide:
         start = perf_counter()
         max_cost = spec.request.max_cost_cny
@@ -659,22 +663,79 @@ class PromptReviewHandler:
             before_send=before_send,
             frozen_snapshot=snapshot,
         )
-        reason = result.reason
-        valid = (
-            result.kind == AgentOutcomeKind.VALIDATED
-            and not result.trace.simulated_cost
-            and result.output is not None
+        trace = result.trace
+        if trace.cost_unknown or result.kind == AgentOutcomeKind.UNKNOWN_EXTERNAL:
+            raise WorkerExecutionError(
+                "PROMPT_REVIEW_UNKNOWN_USAGE",
+                f"{label}调用费用未知，请先对账",
+                retryable=False,
+                side_effect_state="unknown",
+            )
+        # 只有运行时解析出的明确拒绝可作为候选结论。基线无输出仍不发起候选调用。
+        refusal = (
+            result.kind == AgentOutcomeKind.PARTIAL
+            and result.output is None
+            and bool(result.reason and result.reason.strip())
+            and result.limitations == (result.reason,)
         )
+        valid = result.kind == AgentOutcomeKind.VALIDATED and bool(result.output)
+        if trace.simulated_cost or not (valid or (label == "候选" and refusal)):
+            raise WorkerExecutionError(
+                "PROMPT_REVIEW_INCOMPLETE",
+                f"{label}未获得可比输出：{result.reason or result.kind.value}"[:500],
+                retryable=False,
+                side_effect_state="confirmed"
+                if label == "候选" or trace.reservation_ids
+                else "not_sent",
+            )
+        reason = result.reason
         if valid and result.output is not None:
             try:
                 validate_domain(request.task_code, request.envelope, result.output)
             except (ValueError, KeyError, TypeError) as error:
                 reason, valid = str(error), False
+        # 保留未结算和缺账本的预留，避免只看已结算的子集便放行下一侧。
+        versions = spec.baseline_ids if label == "基线" else spec.candidate_ids
         async with self.runtime.database.session() as db:
-            cost = await db.scalar(
-                select(func.coalesce(func.sum(UsageLedger.budget_amount), 0)).where(
-                    UsageLedger.reservation_id.in_(result.trace.reservation_ids),
+            receipts = list(
+                await db.execute(
+                    select(UsageReservation.id, UsageLedger.budget_amount)
+                    .select_from(UsageReservation)
+                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                    .outerjoin(
+                        UsageLedger,
+                        and_(
+                            UsageLedger.reservation_id == UsageReservation.id,
+                            UsageReservation.state == "settled",
+                            UsageLedger.usage.contains(
+                                {"simulated": False, "real_supplier_spend": True}
+                            ),
+                        ),
+                    )
+                    .where(
+                        AgentRun.task_attempt_id == context.claim.attempt_id,
+                        AgentRun.id == trace.agent_run_id,
+                        AgentRun.agent_kind == request.task_code,
+                        AgentRun.state == ("PARTIAL" if refusal else "VALIDATED"),
+                        AgentRun.input_manifest["prompt_version_ids"] == [str(v) for v in versions],
+                        AgentRun.input_manifest["input_version_ids"]
+                        == [str(v) for v in request.input_version_ids],
+                        UsageReservation.state != "released",
+                    )
                 )
+            )
+        if (
+            not receipts
+            or len(receipts) != len(trace.reservation_ids)
+            or len(receipts) != len(set(trace.reservation_ids))
+            or any(amount is None for _, amount in receipts)
+            or {key for key, _ in receipts} != set(trace.reservation_ids)
+        ):
+            raise WorkerExecutionError(
+                "PROMPT_REVIEW_UNKNOWN_USAGE",
+                f"{label}调用缺少可核对的结算凭据，请先对账",
+                retryable=False,
+                side_effect_state="unknown",
             )
         return ReviewSide(
             valid=valid,
@@ -685,6 +746,5 @@ class PromptReviewHandler:
             agent_run_id=result.trace.agent_run_id,
             input_tokens=result.trace.token_usage.input_tokens,
             output_tokens=result.trace.token_usage.output_tokens,
-            cost_cny=None if result.trace.cost_unknown else str(cost or 0),
-            cost_unknown=result.trace.cost_unknown,
+            cost_cny=str(sum(amount for _, amount in receipts)),
         )
