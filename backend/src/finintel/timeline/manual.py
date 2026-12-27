@@ -33,7 +33,7 @@ from .final_store import current, publish_report, rebuild_timeline
 from .hierarchy import SummaryNode
 from .summary_plan import Output, settled_failures
 from .summary_tasks import WORKFLOW, SummaryStage, chapter_material, chapter_run_ids
-from .summary_view import LOCAL_ASSEMBLY_NOTE, partial_summary
+from .summary_view import LOCAL_ASSEMBLY_NOTE
 from .transcript_final import WORKFLOW as REPORT_WORKFLOW
 from .transcript_final import (
     ReplayReport,
@@ -502,7 +502,7 @@ class ManualReport(AnalysisHandler):
             return await publish_report(db, report, base, locked.id, result.trace.agent_run_id)
 
         return ExecutionOutcome(
-            TaskState.PARTIAL_SUCCESS if partial_summary(report) else TaskState.SUCCESS,
+            TaskState.SUCCESS,
             {},
             publish=promote,
         )

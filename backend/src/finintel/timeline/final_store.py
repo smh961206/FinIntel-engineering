@@ -27,7 +27,13 @@ from .final_coalesce import final_timeline_entries
 from .persistence import publish
 from .report_index import segment
 from .revision import read_inputs
-from .summary_view import PROJECTION, summary_view
+from .summary_view import (
+    ASSEMBLY_NOTE,
+    LOCAL_ASSEMBLY_NOTE,
+    PROJECTION,
+    require_readable,
+    summary_view,
+)
 from .transcript_final import WORKFLOW, ReplayReport, ready_coverage
 
 LEGACY_REBUILD_NOTE = "下播后按冻结逐字稿重建全场主题（大主题 3 分钟归并 v2）"
@@ -110,6 +116,15 @@ async def publish_report(
     doc, head = await current(db, session, content, lock=True)
     if (head.id if head else None) != base:
         raise ValueError("报告基线已变化")
+    # 与任务成功写入同一事务。即使是本地汇编也须有正式来源、正文、引用和版本。
+    if run_id is None and not any(
+        note in result.report["limitations"] for note in (ASSEMBLY_NOTE, LOCAL_ASSEMBLY_NOTE)
+    ):
+        raise ValueError("总结缺少模型运行或本地汇编来源")
+    view = summary_view(result, session_id=session, content_id=content).model_copy(
+        update={"simulated": False}
+    )
+    require_readable(view)
     if not doc:
         doc = Document(kind="report", content_id=content)
         db.add(doc)
@@ -122,9 +137,6 @@ async def publish_report(
                 report_key=f"{WORKFLOW}:{session}",
             )
         )
-    view = summary_view(result, session_id=session, content_id=content).model_copy(
-        update={"simulated": False}
-    )
     blocks = (view.brief, *view.sections)
     texts = [f"{b.heading}\n{b.text}" for b in blocks]
     version = DocumentVersion(

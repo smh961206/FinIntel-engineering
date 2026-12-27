@@ -9,7 +9,7 @@ from finintel.ai.resources import canonical_sha256
 from finintel.summary_phases import LOCAL_ASSEMBLY_NOTE as LOCAL_ASSEMBLY_NOTE
 from finintel.summary_phases import LOCAL_CHAPTER_NOTE as LOCAL_CHAPTER_NOTE
 
-from .coverage import Line, Missing
+from .coverage import Coverage, Line, Missing
 from .transcript_final import ReplayReport
 
 
@@ -37,12 +37,59 @@ class LiveTranscriptSummary(BaseModel):
     limitations: tuple[str, ...]
 
 
+_LEGACY_COVERAGE_NOTE = "部分完成，缺失范围见冻结覆盖清单。"
+_COVERAGE_NOTE = "源材料存在缺口，缺失范围见冻结覆盖清单。"
+_UNMATCHED = "此段含未匹配的数字，请查看下方引用。"
+
+
+def _diagnostics(notes: tuple[str, ...]) -> tuple[str, ...]:
+    # 只替换历史系统固定文案，保留原始快照、模型说明及其版本摘要。
+    return tuple(_COVERAGE_NOTE if note == _LEGACY_COVERAGE_NOTE else note for note in notes)
+
+
+def require_readable(view: LiveTranscriptSummary) -> None:
+    """正式交付须有可阅读正文和可回查的原文。材料覆盖率和生成方式不参与判定。"""
+    refs = {
+        line.anchor_id for line in view.citations if line.text.strip() and line.raw_text.strip()
+    }
+    if (
+        view.simulated
+        or not view.title.strip()
+        or not view.sections
+        or len(refs) != len(view.citations)
+        or all(section.text == _UNMATCHED for section in view.sections)
+        or any(
+            not block.heading.strip()
+            or not block.text.strip()
+            or not block.anchor_ids
+            or not refs.issuperset(block.anchor_ids)
+            for block in (view.brief, *view.sections)
+        )
+    ):
+        raise ValueError("整场总结缺少可阅读的正文或有效引用")
+
+
 def published_summary(payload: dict[str, object]) -> LiveTranscriptSummary:
     """从冻结报告版本读取正文投影，并附上同版本的发布任务。"""
     raw = payload.get("view")
     if not isinstance(raw, dict):
         raise ValueError("总结版本缺少读取投影")
-    return LiveTranscriptSummary.model_validate({**raw, "task_id": payload.get("task_id")})
+    view = LiveTranscriptSummary.model_validate({**raw, "task_id": payload.get("task_id")})
+    if "coverage" in payload:
+        # 通知等轻量投影只传 view 和 task_id，完整冻结报告还应核对来源。
+        if payload.get("simulated") is not False:
+            raise ValueError("总结版本缺少正式发布凭据")
+        require_readable(view)
+        coverage = Coverage.model_validate(payload["coverage"])
+        lines = {line.anchor_id: line for line in coverage.lines}
+        if (
+            coverage.session_id != view.session_id
+            or coverage.content_id != view.content_id
+            or len(lines) != len(coverage.lines)
+            or any(lines.get(line.anchor_id) != line for line in view.citations)
+        ):
+            raise ValueError("总结引用与冻结逐字稿不匹配")
+    return view.model_copy(update={"limitations": _diagnostics(view.limitations)})
 
 
 # 比较原文中的完整数值和单位，避免把 15% 的尾数当成 5%。
@@ -61,6 +108,7 @@ PROJECTION = "topic-brief-v3"
 
 
 def partial_summary(result: ReplayReport) -> bool:
+    """保留历史阅读投影的材料及来源诊断，不能据此推断任务状态。"""
     return result.coverage.partial or any(
         note in result.limitations for note in (LOCAL_CHAPTER_NOTE, LOCAL_ASSEMBLY_NOTE)
     )
@@ -94,8 +142,6 @@ def summary_view(
             return " ".join(safe) or fallback
         return text
 
-    unmatched = "此段含未匹配的数字，请查看下方引用。"
-
     def block(heading: str, text: str, refs: list[str]) -> SummaryBlock:
         if not refs or not set(refs).issubset(index):
             raise ValueError("总结包含未登记的引用")
@@ -103,7 +149,7 @@ def summary_view(
         ids = sorted(dict.fromkeys(refs), key=lambda ref: index[ref].start_ms)
         return SummaryBlock(
             heading=checked(heading, refs, "待核对主题"),
-            text=checked(text, refs, unmatched),
+            text=checked(text, refs, _UNMATCHED),
             anchor_ids=tuple(index[k].anchor_id for k in ids),
         )
 
@@ -128,7 +174,7 @@ def summary_view(
             block(s["heading"].replace("|", "｜"), s["text"], s["anchor_refs"])
             for s in data["sections"]
         )
-        if any(b.text == unmatched or b.heading == "待核对主题" for b in (brief, *sections)):
+        if any(b.text == _UNMATCHED or b.heading == "待核对主题" for b in (brief, *sections)):
             raise ValueError("专题数字或标题缺少依据")
     elif assembled:
         chapter_notes = {note for ch in result.chapters for note in ch["limitations"]}
@@ -137,7 +183,7 @@ def summary_view(
         for entry in result.timeline:
             refs = entry["anchor_refs"]
             topic = block(entry["heading"], entry["summary"], refs)
-            if topic.text == unmatched:
+            if topic.text == _UNMATCHED:
                 # 分章只能回填到原始引用完全落在本主题的条目，逐节独立复核。
                 parts = [
                     checked(section["text"], section["anchor_refs"], "")
@@ -192,5 +238,5 @@ def summary_view(
         citations=tuple(line for ref, line in index.items() if ref in cited),
         gaps=coverage.gaps,
         transcribed_bps=coverage.transcribed_bps,
-        limitations=tuple(dict.fromkeys(warnings)),
+        limitations=_diagnostics(tuple(dict.fromkeys(warnings))),
     )

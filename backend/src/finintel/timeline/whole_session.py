@@ -22,7 +22,6 @@ from .final_coalesce import final_timeline_entries
 from .final_policy import FINAL_TIMELINE_POLICY
 from .final_store import publish_report, rebuild_timeline_entries
 from .hierarchy import SummaryNode, next_transcript_node, node_count
-from .summary_view import partial_summary
 from .transcript_final import (
     WORKFLOW,
     FrozenInput,
@@ -628,9 +627,8 @@ class WholeSessionRunner:
                 raise TaskSuperseded("下播总结授权已变化")
             return await publish_report(db, report, self.base, task.id, UUID(final_run))
 
-        state = TaskState.PARTIAL_SUCCESS if partial_summary(report) else TaskState.SUCCESS
         return ExecutionOutcome(
-            state,
+            TaskState.SUCCESS,
             {"workflows": {WORKFLOW_STATE: self._manifest_workflow()}},
             publish=promote,
         )
