@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from contextlib import redirect_stdout
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 
@@ -145,7 +146,9 @@ def test_handoff_and_rollback_with_new_work_and_late_settlement(
         reports.append(json.loads(stream.getvalue()))
         return code, stream.getvalue()
 
-    monkeypatch.setattr(backlog, "observe", lambda base: next(samples))
+    monkeypatch.setattr(
+        backlog, "observe", lambda base: replace(next(samples), target=sim.db_target)
+    )
     monkeypatch.setattr(sim, "respond", observe)
     forward = sim.preflight(capsys)
     verify = ["--service", service, "--verify"]
@@ -252,3 +255,30 @@ def test_lock_replaced_during_recheck_cannot_archive(
     assert roll.main(args) == 3
     assert sim.pending.exists()
     assert sim.actions[-1] == "verify"
+
+
+@pytest.mark.parametrize(
+    "fault", ["other_database", "altered_baseline", "prior_receipt", "orphan_fee"]
+)
+def test_snapshot_must_match_this_database_and_saved_cohort_before_drain(
+    sim: Simulation, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    original = sim.respond
+
+    def substitute(cmd: tuple[str, ...], stdin: str) -> tuple[int, str]:
+        if "snapshot" not in cmd:
+            return original(cmd, stdin)
+        path = Path(cmd[-1])
+        sample = replace(snap(), target="b" * 64 if fault == "other_database" else sim.db_target)
+        if fault == "orphan_fee":
+            sample = replace(sample, orphan_fees=1)
+        backlog.save(path, sample)
+        if fault == "altered_baseline":
+            path.write_bytes(path.read_bytes().replace(b'"total":0', b'"total":1'))
+        if fault == "prior_receipt":
+            sample = replace(sample, tasks=[task(1)], total=1)
+        return 0, json.dumps(backlog.report(sample))
+
+    monkeypatch.setattr(sim, "respond", substitute)
+    assert roll.main(sim.preflight(capsys)) == 3
+    assert sim.actions == ["snapshot"]

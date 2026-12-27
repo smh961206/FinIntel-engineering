@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+import worker_backlog
 from check_live_recovery import PROJECT, target
 from runtime_baseline import SERVICES
 
@@ -798,8 +799,19 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path, lock_fd: int) -
     decision = pending / "decision.json"
     baseline = pending / "baseline.json"
     try:
-        backlog(baseline, verify=False)
+        _, snapshot_report = backlog(baseline, verify=False)
         baseline_hash = baseline_digest(baseline)
+        # 采样进程单独定位数据库。排空前用同一格式核对项目、快照校验和及分组回执。
+        snapshot = worker_backlog.load(baseline)
+        db = target()
+        require(
+            plan.peers["db"].cid.startswith(db)
+            and snapshot.target == hashlib.sha256(f"{PROJECT}/{db}".encode()).hexdigest()
+            and snapshot.orphan_fees == 0
+            and fingerprint(snapshot_report) == fingerprint(worker_backlog.report(snapshot))
+            and baseline_digest(baseline) == baseline_hash,
+            "数据库、积压基线或回执不一致，或存在无归属费用",
+        )
         original["baseline"] = baseline_hash
         with (pending / "plan.json").open("x") as stream:
             json.dump(original, stream)

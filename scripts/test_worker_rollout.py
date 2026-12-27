@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import worker_backlog
 import worker_rollout as roll
 from check_live_recovery import PROJECT
 from runtime_baseline import SERVICES
@@ -49,6 +50,7 @@ class Simulation:
         self.counts = "0|0|0"
         self.ids = {name: f"{i:064x}" for i, name in enumerate(sorted(SERVICES), 1)}
         self.before = self.ids.copy()
+        self.db_target = hashlib.sha256(f"{PROJECT}/{self.ids['db'][:12]}".encode()).hexdigest()
 
     @property
     def args(self) -> list[str]:
@@ -108,9 +110,10 @@ class Simulation:
             assert cmd[2] == str(self.root / "scripts/worker_backlog.py")
             assert cmd[5] == str(self.pending / "baseline.json")
             if cmd[3:5] == ("snapshot", "--output"):
+                sample = worker_backlog.Snapshot(self.db_target, 1_800_000_000_000_000, 0, 0, [])
                 if self.fault != "missing_baseline":
-                    Path(cmd[5]).write_text('{"tasks":[]}')
-                return 0, '{"snapshot":true}'
+                    worker_backlog.save(Path(cmd[5]), sample)
+                return 0, json.dumps(worker_backlog.report(sample))
             assert cmd[3:5] == ("verify", "--baseline")
             if not self.changed:
                 assert self.state == "running"
