@@ -160,7 +160,7 @@ def test_alias_query_and_filters_share_one_verified_cohort() -> None:
     )
     query2 = filtered.add_columns(center_state(), recovered_failure_clause(), clauses["partial"])
     sql = str(query2.compile(dialect=PG(), compile_kwargs={"literal_binds": True}))
-    assert sql.count("JOIN jsonb_each") == 1
+    assert sql.count("jsonb_each(") == 1
     # 搜索、分面和恢复核验共用一批拒答。两张费用表都要先限制 ID，
     # 防止退化成对每条历史记录顺扫所有已结算的预留和账本。
     assert sql.count("FROM finintel.tasks AS review_owner") == 1
@@ -191,7 +191,7 @@ def test_live_notification_workflow_and_task_summary_share_delivery_evidence() -
         recovered_failure_clause(same_workflow=True),
     )
     sql = str(query.compile(dialect=PG(), compile_kwargs={"literal_binds": True}))
-    assert sql.count("JOIN jsonb_each") == 1
+    assert sql.count("jsonb_each(") == 1
     assert sql.count("FROM finintel.tasks AS delivery_owner") == 1
     assert sql.count("FROM finintel.tasks JOIN finintel.tasks AS") == 1
     assert "finintel.tasks.state = 'FAILED'" in sql

@@ -49,7 +49,7 @@ def test_legacy_term_intersects_source_sequence_and_other_terms_before_paging() 
     assert "sequence_no" in sql
     assert "%%abcd%%" in sql
     assert "%%部分完成%%" not in sql
-    assert sql.count("FROM jsonb_each") == 1
+    assert sql.count("jsonb_each(") == 1
     assert "FOR UPDATE" not in sql
     contradictory = task_search_filter("待核验 已完成")
     assert contradictory is not None
@@ -102,7 +102,7 @@ def test_ordinary_titles_and_quoted_status_names_are_searchable(query: str, name
     assert "finintel.contents.title" in sql
     assert "finintel.creators.name" in sql
     assert f"%%{name}%%" in sql
-    assert "FROM jsonb_each" not in sql
+    assert "jsonb_each(" not in sql
 
 
 @pytest.mark.parametrize(
