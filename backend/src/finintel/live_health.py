@@ -240,7 +240,10 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
 
 
 async def stage_overview(
-    db: AsyncSession, content: UUID
+    db: AsyncSession,
+    content: UUID,
+    *,
+    summary_states: dict[UUID, tuple[int, str]] | None = None,
 ) -> tuple[list[StageHealth], list[tuple[str, str, UUID]]]:
     """详情的阶段健康与任务分组复用同批已核实状态，避免两次扫描和状态漂移。"""
     attempts = (
@@ -256,7 +259,7 @@ async def stage_overview(
             live_task_state([content]),
             Task.id,
             Task.updated_at,
-            Task.created_at,
+            Task.revision,
             Task.control_reason,
             # 阶段已由 SQL 归类。仅可能进入异常列表的任务需要读取输入以定位分片。
             case((Task.state.in_(("FAILED", "PARTIAL_SUCCESS")), Task.input_manifest)),
@@ -267,6 +270,14 @@ async def stage_overview(
         .order_by(Task.updated_at.desc(), Task.id.desc())
     )
     rows = list(await db.execute(q))
+    if summary_states is not None:
+        # 恢复过的失败也要保留，供进度按原创建顺序判断，不能使用已过滤的任务分组。
+        summary_states.clear()
+        summary_states.update(
+            (key, (revision, state))
+            for stage, state, key, _, revision, _, _, _ in rows
+            if stage == "live.summary"
+        )
     segment_ids = {
         segment
         for kind, state, _, _, _, _, manifest, _ in rows
@@ -303,7 +314,7 @@ def _summarize_stage_health(
     priority = {"CANCELLED": 0, "SUCCESS": 1, "FAILED": 2, "RETRY_WAITING": 4, "RUNNING": 5}
     stats: dict[str, StageHealth] = {}
     pending_issues: dict[str, list[StageIssue]] = {}
-    for kind, state, key, updated, _created, reason, manifest, count in rows:
+    for kind, state, key, updated, _revision, reason, manifest, count in rows:
         stage = task_stage(kind, manifest)
         if stage not in LABELS:
             continue
