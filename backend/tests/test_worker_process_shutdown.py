@@ -74,6 +74,18 @@ async def _child(case: str) -> None:
         if case == "inflight":
             await barrier("cleanup")
 
+    async def bootstrap(_role: object) -> Mock:
+        if case == "bootstrap":
+            await barrier("bootstrap")
+        return context
+
+    register = app.job_manager.register_worker
+
+    async def register_worker() -> int:
+        if case == "register":
+            await barrier("register")
+        return await register()
+
     context = Mock(close=AsyncMock(side_effect=close))
     context.settings.runtime = SimpleNamespace(
         mode="fake", capture_enabled=False, paid_calls_enabled=False
@@ -89,7 +101,8 @@ async def _child(case: str) -> None:
     control = ObservedControl()
     build = AsyncMock(return_value=(Mock(app=app), Mock()))
     with (
-        patch.object(RuntimeContext, "build", AsyncMock(return_value=context)),
+        patch.object(RuntimeContext, "build", bootstrap),
+        patch.object(app.job_manager, "register_worker", register_worker),
         patch.object(worker, "require_recovery_marker", AsyncMock()),
         patch.object(worker, "runtime_config_from_environment", return_value=config),
         patch.object(worker, "queue_database_url", return_value="unused"),
@@ -101,15 +114,18 @@ async def _child(case: str) -> None:
         await asyncio.wait_for(worker.run_worker(), 12)
 
     context.close.assert_awaited_once()
-    assert started == [1]
-    assert finished == [1]
-    assert connector.jobs[first]["status"] == "succeeded"
+    startup = case in {"bootstrap", "register"}
+    if case == "bootstrap":
+        build.assert_not_called()
+    assert started == ([] if startup else [1])
+    assert finished == started
+    assert connector.jobs[first]["status"] == ("todo" if startup else "succeeded")
     assert connector.jobs[second]["status"] == "todo"
     assert not connector.workers
     queries = [name for name, _ in connector.queries]
-    assert queries.count("register_worker") == 1
-    assert queries.count("unregister_worker") == 1
-    assert queries.count("fetch_job") == 1
+    assert queries.count("register_worker") == int(case != "bootstrap")
+    assert queries.count("unregister_worker") == int(case != "bootstrap")
+    assert queries.count("fetch_job") == int(not startup)
     print("closed", flush=True)
 
 
@@ -155,12 +171,17 @@ async def _exercise(directory: Path, case: str, queue: str) -> None:
 
     try:
         async with asyncio.timeout(20):
-            await expect("inflight")
-            ok, running = await request(["status"], path)
-            assert ok
-            assert running["state"] == "running"
-            assert running["owner"] is None
-            if case == "inflight":
+            startup = case in {"bootstrap", "register"}
+            await expect(case if startup else "inflight")
+            if case != "bootstrap":
+                ok, running = await request(["status"], path)
+                assert ok
+                assert running["state"] == "running"
+                assert running["owner"] is None
+            if startup:
+                await signal_while_blocked(case)
+                stdin.write(b"continue\n")
+            elif case == "inflight":
                 await signal_while_blocked("inflight")
                 stdin.write(b"continue\n")
                 await expect("cleanup")
@@ -209,6 +230,8 @@ async def _exercise(directory: Path, case: str, queue: str) -> None:
 @pytest.mark.parametrize(
     ("case", "queue"),
     [
+        ("bootstrap", "realtime_analysis"),
+        ("register", "batch_analysis"),
         ("inflight", "realtime_analysis"),
         ("drained", "batch_analysis"),
         ("unregister", "realtime_analysis"),

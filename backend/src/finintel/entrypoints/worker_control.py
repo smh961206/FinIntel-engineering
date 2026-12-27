@@ -108,6 +108,9 @@ class WorkerControl:
         self._drained = False
         self._closing = asyncio.Event()
 
+    def is_closing(self) -> bool:
+        return self._closing.is_set()
+
     def terminate(self) -> None:
         self._closing.set()
         if self._worker is not None:
@@ -118,7 +121,7 @@ class WorkerControl:
 
     async def run(self, factory: Callable[[str], Consumer]) -> None:
         try:
-            while not self._closing.is_set():
+            while not self.is_closing():
                 self._idle.clear()
                 self._resume.clear()
                 self._worker = factory(self.worker_id)
@@ -127,7 +130,7 @@ class WorkerControl:
                 # run 在首次 await 之前会清除 stop 标记，此处不能另建异步任务。
                 await self._worker.run()
                 self._worker = None
-                if self._closing.is_set():
+                if self.is_closing():
                     return
                 if self._owner is None:
                     raise RuntimeError("Worker 消费者异常停止")
@@ -139,7 +142,7 @@ class WorkerControl:
 
     async def _apply(self, command: Command, deadline: float, reader: asyncio.StreamReader) -> bool:
         if (
-            self._closing.is_set()
+            self.is_closing()
             or reader.at_eof()
             or reader.exception() is not None
             or time.monotonic() >= deadline
@@ -155,7 +158,7 @@ class WorkerControl:
             self._drained = False
             self._resume.set()
             await self._running.wait()
-            return not self._closing.is_set() and self._owner is None
+            return not self.is_closing() and self._owner is None
         if self._worker is None or self._owner is not None or owner in self._used:
             return False
         self._owner = owner
@@ -170,7 +173,7 @@ class WorkerControl:
             # 确认前已经观察到调用方掉线则自动续接。确认后即使回执丢失也保持，
             # 由同 owner 查状态再显式恢复，不能让已放行的切换与领新任务并发。
             self._drained = (
-                not self._closing.is_set()
+                not self.is_closing()
                 and not reader.at_eof()
                 and reader.exception() is None
                 and time.monotonic() < deadline
@@ -199,7 +202,7 @@ class WorkerControl:
             if stale or not 0 <= age < _IO_TIMEOUT:
                 raise ValueError("控制请求过期")
             ok = await self._apply(command, issued_ns / 1e9 + command.timeout, reader)
-            if self._closing.is_set():
+            if self.is_closing():
                 return
             state = "running" if self._owner is None else "draining"
             result = {
@@ -222,6 +225,8 @@ class WorkerControl:
             writer.close()
 
     async def serve(self, factory: Callable[[str], Consumer], path: Path = SOCKET) -> None:
+        if self.is_closing():
+            return
         with _control_socket(path) as sock:
             server = await asyncio.start_unix_server(self._handle, sock=sock, limit=512)
             async with server:
