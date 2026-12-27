@@ -127,6 +127,20 @@ async def receipt(
         # 结算成功后、结束 AgentRun 之前进程失联。
         run.state = "VALIDATED"
         run.finished_at = datetime.now(UTC)
+    elif (
+        recovering
+        and original
+        and task.state == current.state == "RUNNING"
+        and task.control == "none"
+        and task.result_manifest.get("side_effect_state") == "submitted"
+        and run.state in ("FAILED", "UNKNOWN_EXTERNAL")
+        and run.finished_at is not None
+        and (reservation.request_key or "").startswith(f"asr:{current.id}:")
+        and ledger.entry_key == f"{reservation.request_key}:settle"
+    ):
+        # 结算事务提交后、调用方收到结果前取消，finally 可能先写入失败或未知。
+        # 仅在回收当前失联尝试时按上方已核验的原响应和正式结算更正，保留结束时间。
+        run.state = "VALIDATED"
     if run.state != "VALIDATED" or not run.finished_at:
         raise ValueError("识别运行未核验")
     return response, run.id, ledger.id
