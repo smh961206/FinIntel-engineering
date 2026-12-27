@@ -1,4 +1,5 @@
 """仅从授权终端验收本机页面。--preflight 仅核对登录页。
+--local-media-preload 显式允许三场本机原生预载，可能产生临时 MediaHold 和转封装。
 --sample-day 2026-12-27 单独核对已授权历史场次，今天的日期筛选始终独立验收。
 """
 
@@ -6,20 +7,23 @@ import getpass
 import logging
 import os
 import re
+import subprocess
 import sys
 import warnings
 from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from time import monotonic
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from finintel.recording.playback import LivePlayback, archive_playlist, archive_program
 from finintel.timeline.summary_view import LiveTranscriptSummary, require_readable
+from playwright.sync_api import BrowserContext, Locator, Page, Request, Route, sync_playwright
 from playwright.sync_api import Error as BrowserError
-from playwright.sync_api import Locator, Page, Request, Route, sync_playwright
 from playwright.sync_api import TimeoutError as BrowserTimeout
 
 ORIGIN = "http://127.0.0.1:8080"
@@ -98,6 +102,10 @@ def report_check(registered: bool, visible: bool) -> bool:
 
 def endpoint(path: str) -> str:
     if path.startswith(API + "live-sessions"):
+        if "/playback/" in path:
+            return "derived_clip"
+        if path.endswith(".ts"):
+            return "archive_part"
         if path.endswith("/playback"):
             return "playback_index"
         if "/archive-hls/" in path:
@@ -142,6 +150,8 @@ def probe_kind(path: str, query: str) -> str:
         return "task_trace" if path.endswith("/trace") else "task_detail"
     if path.endswith("/live-summary"):
         return "report"
+    if PLAYBACK.fullmatch(path) or MEDIA.fullmatch(path):
+        return endpoint(path)
     return "live_detail" if SESSION_DETAIL.fullmatch(path) else ""
 
 
@@ -232,8 +242,205 @@ def pending_scope(params: dict[str, list[str]], session: str, *, link: bool = Fa
     )
 
 
+PLAYBACK = re.compile(r"/api/v1/live-sessions/([a-f0-9-]{36})/playback")
+MEDIA = re.compile(
+    r"/api/v1/live-sessions/([a-f0-9-]{36})/"
+    r"(?:archive-hls/([a-f0-9-]{36})/(index[.]m3u8|(?:0|[1-9][0-9]{0,3})[.]ts)"
+    r"|playback/([a-f0-9-]{36}))"
+)
+PRELOAD = "--local-media-preload"
+MEDIA_LIMIT = 32  # 两个宽度合计，含清单和重试；跨页不重置。
+
+
+def preload_ready() -> bool:
+    """授权终端在主线运行。启动前及每次预载前复核，子进程不继承终端输入。"""
+    root = Path(__file__).resolve().parents[1]
+
+    def check(*cmd: str) -> bytes:
+        return subprocess.run(
+            cmd,
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=8,
+        ).stdout
+
+    try:
+        if sys.platform != "darwin" or os.getloadavg()[0] >= (os.cpu_count() or 0):
+            mark("preload_cpu_busy", True)
+            return False
+        free = re.search(rb"free percentage:\s*(\d+)%", check("/usr/bin/memory_pressure", "-Q"))
+        if not free or int(free[1]) < 20:
+            mark("preload_memory_busy", True)
+            return False
+        if check("/usr/bin/git", "branch", "--show-current").strip() != b"master":
+            return False
+        gate = "scripts/check_live_recovery.py"
+        check(
+            "/usr/bin/git", "diff", "--quiet", "HEAD", "--", gate, "scripts/" + Path(__file__).name
+        )
+        check(sys.executable, "-IB", gate, "--service", "collector")
+        return True
+    except (OSError, subprocess.SubprocessError):
+        mark("preload_gate_unavailable_or_protected", True)
+        return False
+
+
+def closed_identity(row: dict[str, Any]) -> tuple[str, ...] | None:
+    try:
+        ended = datetime.fromisoformat(row["ended_at"])
+        if (
+            row["session_state"] != "CLOSED"
+            or ended.tzinfo is None
+            or row["platform"] not in ("bilibili", "douyin")
+            or row.get("recording_state") not in {"STOPPED", "RECOVERED"}
+        ):
+            return None
+        return (
+            str(UUID(row["id"])),
+            str(UUID(row["content_id"])),
+            str(UUID(row["creator_id"])),
+            row["platform"],
+            ended.isoformat(),
+        )
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return None
+
+
+class PreloadGuard:
+    """只接收当前页面已经取得的列表、详情和回放索引，不构造或主动发起媒体请求。"""
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+        self.page: Page | None = None
+        self.pinned: dict[str, tuple[str, ...]] = {}
+        self.count = 0
+        self.delivered: set[str] = set()
+        self.stopped = False
+        self.reset()
+
+    def reset(self) -> None:
+        self.identity: tuple[str, ...] | None = None
+        self.verified = False
+        self.index: LivePlayback | None = None
+        self.playlists: set[str] = set()
+
+    def select(self, key: str, row: dict[str, Any]) -> None:
+        self.reset()
+        identity = closed_identity(row)
+        if not identity:
+            return
+        if key == "sample":
+            if not sample_matches(row, AUTHORIZED_SAMPLE):
+                return
+        elif (
+            key not in {"697109fc", "60f2c9e0"}
+            or not identity[0].startswith(key)
+            or (key == "60f2c9e0" and identity[3] != "bilibili")
+        ):
+            return
+        if self.pinned.setdefault(key, identity) == identity:
+            self.identity = identity
+
+    def observe(self, path: str, data: dict[str, Any]) -> None:
+        if not self.identity:
+            return
+        sid = self.identity[0]
+        base = API + "live-sessions/" + sid
+        if path == base:
+            self.verified = closed_identity(data) == self.identity and (
+                self.identity != self.pinned.get("sample")
+                or sample_matches(data, AUTHORIZED_SAMPLE)
+            )
+            if not self.verified:
+                self.reset()
+        elif path == base + "/playback":
+            previous = self.index
+            self.index = None
+            if data.get("session_id") != sid or data.get("live") is not None:
+                self.reset()
+                return
+            index = LivePlayback.model_validate(data)
+            if index != previous:
+                self.playlists.clear()
+            self.index = index
+
+    def authorize(self, request: Request, match: re.Match[str]) -> bytes | None:
+        """None 表示拒绝，非空字节仅用于比对正式服务端清单，不作为响应。"""
+        sid, anchor, part, clip = match.groups()
+        index = self.index
+        if (
+            self.stopped
+            or not self.identity
+            or self.identity[0] != sid
+            or not self.verified
+            or not index
+            or str(index.session_id) != sid
+            or request.url != ORIGIN + match[0]
+            or request.method != "GET"
+            or request.resource_type not in {"fetch", "xhr", "media"}
+            or request.redirected_from is not None
+            or request.is_navigation_request()
+            or self.page is None
+            or request.frame != self.page.main_frame
+            or urlsplit(request.frame.url)._replace(query="", fragment="").geturl()
+            != ORIGIN + "/live/" + sid
+        ):
+            return None
+        if not self.enabled and (
+            part != "index.m3u8" or self.identity != self.pinned.get("sample")
+        ):
+            return None
+        if not any(
+            span.kind == "VIDEO"
+            and str(span.segment_id) == (anchor or clip)
+            and span.end_ms is not None
+            and span.end_ms > span.start_ms
+            for span in index.items
+        ):
+            return None
+        expected = b""
+        if anchor:
+            program = archive_program(index, UUID(anchor))
+            if not program or str(program[0].segment_id) != anchor:
+                return None
+            if part == "index.m3u8":
+                expected = archive_playlist(program)
+            elif anchor not in self.playlists or int(part[:-3]) >= len(program):
+                return None
+        if self.count >= MEDIA_LIMIT:
+            mark("preload_limit", True)
+            self.stopped = True
+            return None
+        if self.enabled:
+            # Hls.js 和 flv.js 分别使用 XHR / Fetch，原生 video 则为 media。
+            if not request.frame.evaluate("""() => {
+                const video = document.querySelector('video[aria-label="录像播放器"]');
+                return !!video && video.paused && !video.autoplay;
+            }"""):
+                return None
+            # evaluate 可让出控制权；期间发生换页、索引替换或其他请求耗尽预算时拒绝。
+            if (
+                self.index is not index
+                or not self.verified
+                or self.stopped
+                or self.count >= MEDIA_LIMIT
+                or urlsplit(request.frame.url)._replace(query="", fragment="").geturl()
+                != ORIGIN + "/live/" + sid
+            ):
+                return None
+            if not preload_ready():
+                self.stopped = True
+                return None
+        self.count += 1
+        return expected
+
+
 class Guard:
-    def __init__(self, sample_day: date | None = None) -> None:
+    def __init__(self, sample_day: date | None = None, *, preload: bool = False) -> None:
+        self.media = PreloadGuard(preload and sample_day == AUTHORIZED_SAMPLE)
         self.errors: Counter[str] = Counter()
         self.allow_login = False
         self.logged = False
@@ -264,6 +471,7 @@ class Guard:
         self.completed_rows_valid = False
 
     def clear_reports(self) -> None:
+        self.media.reset()
         self.releases.clear()
         self.reports.clear()
 
@@ -286,6 +494,7 @@ class Guard:
     def observe(
         self, path: str, query: str, data: dict[str, Any], *, pending: bool | None = None
     ) -> None:
+        self.media.observe(path, data)
         if path == API + "live-sessions":
             rows = data["items"]
             if not day_bounds(query, self.list_day):
@@ -309,6 +518,8 @@ class Guard:
                 if original != (self.target, self.target_identity):
                     self.target_verified = False
                     self.clear_reports()
+                    if self.target:
+                        self.media.select("sample", matches[0])
         elif SESSION_DETAIL.fullmatch(path):
             sid = path.rsplit("/", 1)[1]
             detail = data
@@ -365,6 +576,20 @@ class Guard:
                 self.completed_rows_valid = all(row["state"] == "SUCCESS" for row in data["items"])
 
     def route(self, route: Route) -> None:
+        self.active_reads += 1
+        try:
+            self._route(route)
+        except Exception as exc:
+            self.errors["request_errors"] += 1
+            self.errors["failed_guard_" + failure_kind(exc)] += 1
+            try:
+                route.abort()
+            except BrowserError:
+                self.errors["failed_abort"] += 1
+        finally:
+            self.active_reads -= 1
+
+    def _route(self, route: Route) -> None:
         request = route.request
         url = urlsplit(request.url)
         path = url.path
@@ -372,27 +597,18 @@ class Guard:
             self.errors["external_blocked"] += 1
             route.abort()
             return
-        if request.method == "POST" and path == LOGIN and self.allow_login and not url.query:
+        media = MEDIA.fullmatch(path)
+        expected = None
+        login = request.method == "POST" and path == LOGIN and self.allow_login and not url.query
+        if login:
             self.allow_login = False
         elif request.method != "GET":
             self.errors["writes_blocked"] += 1
             route.abort()
             return
-        elif (
-            path.startswith(API)
-            and not READS.fullmatch(path)
-            and not (
-                self.target_verified
-                and not url.query
-                and re.fullmatch(
-                    API
-                    + "live-sessions/"
-                    + self.target
-                    + r"/archive-hls/[a-f0-9-]{36}/index[.]m3u8",
-                    path,
-                )
-            )
-        ):
+        elif media and self.logged and self.session and not url.query:
+            expected = self.media.authorize(request, media)
+        if path.startswith(API) and not READS.fullmatch(path) and expected is None and not login:
             # 头像可能经采集器外呼。媒体、长连接及未识别路由也不放行。
             if path == API + "auth-sessions/verification":
                 # 该接口走采集器，验收不接管或探查平台授权。
@@ -403,7 +619,9 @@ class Guard:
                 kind = "stream"
             elif "/archive-hls/" in path or "/playback/" in path:
                 # TS 和派生片段服务端会写 MediaHold 并生成临时文件。
-                kind = "archive_part" if "/archive-hls/" in path else "derived_clip"
+                kind = endpoint(path) if media else "unrecognized_media"
+                if self.media.enabled:
+                    self.errors["failed_media_denied"] += 1
             elif request.resource_type in {"media", "image"} or "/media/" in path:
                 kind = "media"
             else:
@@ -465,13 +683,15 @@ class Guard:
         if kind:
             self.read_number += 1
             tag = f"read_{self.read_number}_{kind}"
-            self.active_reads += 1
             mark(tag + "_inflight", self.active_reads)
             if path in (API + "live-sessions", API + "tasks"):
                 params = parse_qs(url.query)
                 mark(tag + "_summary", params.get("include_summary") == ["true"])
                 mark(tag + "_small_lookup", params.get("limit") == ["3"])
         start = monotonic()
+        response = None
+        binding = self.media.identity
+        media_index = self.media.index
         try:
             response = route.fetch(max_redirects=0, timeout=FETCH_MS)
             phase = "inspect"
@@ -479,6 +699,11 @@ class Guard:
                 mark(tag + "_fetch_ms", round((monotonic() - start) * 1000))
                 mark(tag + "_status", response.status)
             if response.status != 200:
+                if binding and path in {
+                    API + "live-sessions/" + binding[0],
+                    API + "live-sessions/" + binding[0] + "/playback",
+                }:
+                    self.media.reset()
                 if path.endswith("/live-summary"):
                     self.reports.pop(path, None)
                 elif SESSION_DETAIL.fullmatch(path):
@@ -495,6 +720,30 @@ class Guard:
             if response.status >= 400:
                 self.errors["http_errors"] += 1
                 self.errors[f"failed_{endpoint(path)}_http_{response.status}"] += 1
+            elif media:
+                phase = "media"
+                if (
+                    not binding
+                    or binding != self.media.identity
+                    or not self.media.verified
+                    or media_index != self.media.index
+                ):
+                    raise ValueError
+                mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
+                if expected:
+                    if (
+                        response.status != 200
+                        or mime != "application/vnd.apple.mpegurl"
+                        or response.body() != expected
+                    ):
+                        raise ValueError
+                    self.media.playlists.add(media[2])
+                elif (
+                    response.status not in (200, 206)
+                    or mime != ("video/mp4" if media[4] else "video/mp2t")
+                    or int(response.headers.get("content-length", "0")) <= 0
+                ):
+                    raise ValueError
             elif path == API + "session" or path == LOGIN:
                 data = response.json()
                 self.session = data.get("password_required") is True and bool(
@@ -504,6 +753,7 @@ class Guard:
             elif response.status == 200 and (
                 path == API + "live-sessions"
                 or SESSION_DETAIL.fullmatch(path)
+                or PLAYBACK.fullmatch(path)
                 or path == API + "tasks"
                 or path.endswith("/live-summary")
             ):
@@ -511,10 +761,21 @@ class Guard:
                 if kind and path in (API + "live-sessions", API + "tasks"):
                     mark(tag + "_rows", len(data["items"]))
                     mark(tag + "_has_next", bool(data.get("next_cursor")))
-                self.observe(path, url.query, data, pending=pending)
+                if (
+                    not (PLAYBACK.fullmatch(path) or SESSION_DETAIL.fullmatch(path))
+                    or binding == self.media.identity
+                ):
+                    self.observe(path, url.query, data, pending=pending)
             phase = "fulfill"
             route.fulfill(response=response)
+            if media and not expected and response.status in (200, 206):
+                self.media.delivered.add(media[1])
         except Exception as exc:
+            if binding and path in {
+                API + "live-sessions/" + binding[0],
+                API + "live-sessions/" + binding[0] + "/playback",
+            }:
+                self.media.reset()
             if kind:
                 mark(
                     tag + "_" + phase + "_" + failure_kind(exc) + "_ms",
@@ -527,8 +788,33 @@ class Guard:
             except BrowserError:
                 self.errors["failed_abort"] += 1
         finally:
-            if kind:
-                self.active_reads -= 1
+            if media and response is not None:
+                response.dispose()
+
+
+def player_ready(page: Page, guard: Guard, sid: str) -> bool:
+    """只观察页面原生预载。媒体响应到达和播放器可读取元数据必须同时成立。"""
+    if not guard.media.enabled:
+        return True
+    ready = False
+    if not guard.media.stopped:
+        try:
+            state = page.wait_for_function(
+                """() => {
+                const video = document.querySelector('video[aria-label="录像播放器"]');
+                const alerts = [...document.querySelectorAll('[role=alert]')];
+                if (video?.error || alerts.some(a => a.getClientRects().length)) return "error";
+                return video && video.paused && !video.autoplay && video.readyState >= 1 && "ready";
+            }""",
+                timeout=FETCH_MS,
+            )
+            ready = state.json_value() == "ready"
+        except BrowserTimeout:
+            mark("preload_metadata_timeout", True)
+    settled = drain_reads(page, guard)
+    ready = ready and settled and sid in guard.media.delivered and guard.media.verified
+    mark("preload_metadata_ready", ready)
+    return ready
 
 
 def measure(page: Page, name: str) -> bool:
@@ -541,6 +827,8 @@ def measure(page: Page, name: str) -> bool:
         nodes = page.locator("[role=alert]:visible")
         for category, pattern in (
             ("media", "媒体|视频|回放|播放|录像|播放器|分片加载"),
+            ("clip_failed", "视频加载失败，请检查登录状态或文件是否可用。"),
+            ("playback_access", "当前无权播放，请检查登录状态。"),
             ("transcript", "逐字稿|校对|转写"),
             ("summary", "总结|报告|摘要"),
             ("timeline", "时间轴"),
@@ -649,7 +937,8 @@ def live_tasks(page: Page, guard: Guard) -> bool:
     layout = measure(page, "scoped_tasks")
     back.click()
     page.get_by_role("button", name="录制诊断", exact=True).wait_for()
-    return loaded and layout and urlsplit(page.url).path == "/live/" + guard.target
+    ready = player_ready(page, guard, guard.target)
+    return loaded and layout and ready and urlsplit(page.url).path == "/live/" + guard.target
 
 
 def empty_asr(page: Page, guard: Guard) -> bool:
@@ -771,7 +1060,7 @@ def task_filters(page: Page, guard: Guard) -> bool:
     return standard and not old and not partial and layout and valid
 
 
-def history_id(page: Page, prefix: str, session: str = "") -> str:
+def history_id(page: Page, prefix: str, session: str = "", *, guard: Guard | None = None) -> str:
     # 只定位交接中已知的三个前缀。撞号、跨场或已隐藏时不猜测。
     if (prefix, session) not in {
         ("c72f8197", "697109fc"),
@@ -791,7 +1080,11 @@ def history_id(page: Page, prefix: str, session: str = "") -> str:
             x.platform === "bilibili" && x.session_state === "CLOSED"));
         if (ids.length !== 1) return ids.length ? "ambiguous" : "missing";
         const row = ids[0];
-        if (!session) return [row.id];
+        const binding = x => ({
+            id:x.id, content_id:x.content_id, creator_id:x.creator_id, platform:x.platform,
+            session_state:x.session_state, recording_state:x.recording_state, ended_at:x.ended_at
+        });
+        if (!session) return [row.id,binding(row)];
         // 任务仍可见不代表来源场次仍可见。只使用固定的短编号检索可见列表。
         if (!row.content_id) return "unbound";
         const live = await fetch("/api/v1/live-sessions?limit=3&q="+session,{redirect:"error"});
@@ -803,7 +1096,7 @@ def history_id(page: Page, prefix: str, session: str = "") -> str:
             matches[0].id !== row.context.live_session_id ||
             matches[0].content_id !== row.content_id || matches[0].session_state !== "CLOSED")
             return "source_mismatch";
-        return [row.id,row.context.live_session_id];
+        return [row.id,binding(matches[0])];
     }""",
         [prefix, session],
     )
@@ -813,7 +1106,13 @@ def history_id(page: Page, prefix: str, session: str = "") -> str:
         return ""
     if not value:
         return ""
-    return str(UUID(value[0])) + ("/" + str(UUID(value[1])) if session else "")
+    ident, row = str(UUID(value[0])), value[1]
+    sid = str(UUID(row["id"]))
+    if not ident.startswith(prefix) or not (sid.startswith(session) if session else sid == ident):
+        return ""
+    if guard is not None:
+        guard.media.select(session or prefix, row)
+    return ident + ("/" + sid if session else "")
 
 
 def confirmed_origin(origin: Locator) -> bool:
@@ -825,7 +1124,7 @@ def confirmed_origin(origin: Locator) -> bool:
 
 def summary_task(page: Page, guard: Guard, chapter: bool) -> bool:
     guard.clear_reports()
-    result = history_id(page, "c72f8197" if chapter else "3715a0df", "697109fc")
+    result = history_id(page, "c72f8197" if chapter else "3715a0df", "697109fc", guard=guard)
     mark("historical_task_found", bool(result))
     mark(("chapter" if chapter else "published") + "_sample_unavailable", not result)
     if not result:
@@ -890,12 +1189,13 @@ def summary_task(page: Page, guard: Guard, chapter: bool) -> bool:
     )
     mark("chapter_report_verified" if chapter else "published_report_verified", matched)
     ok &= matched
+    ok &= player_ready(page, guard, sid)
     return measure(page, "summary_target") and ok and urlsplit(page.url).path == "/live/" + sid
 
 
 def historical_headings(page: Page, guard: Guard) -> bool:
     guard.clear_reports()
-    sid = history_id(page, "60f2c9e0")
+    sid = history_id(page, "60f2c9e0", guard=guard)
     mark("historical_live_found", bool(sid))
     mark("headings_sample_unavailable", not sid)
     if not sid:
@@ -915,7 +1215,8 @@ def historical_headings(page: Page, guard: Guard) -> bool:
     grouped = headings.count() == 1 and headings.first.locator("..").locator("h4").count() >= 2
     matched = guard.report_matches(sid)
     mark("headings_report_verified", matched)
-    return measure(page, "historical_summary") and grouped and matched
+    ready = player_ready(page, guard, sid)
+    return measure(page, "historical_summary") and grouped and matched and ready
 
 
 def visit_day(page: Page, guard: Guard, day: date, name: str) -> bool:
@@ -993,7 +1294,8 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
         page.locator(
             'button[aria-label="录制诊断"], button[aria-label="AI 处理进度"]'
         ).first.wait_for()
-        return measure(page, "detail") and guard.target_verified
+        ready = player_ready(page, guard, guard.target)
+        return measure(page, "detail") and guard.target_verified and ready
 
     def panel(title: str, fields: dict[str, str]) -> bool:
         if not guard.target_verified or urlsplit(page.url).path != "/live/" + guard.target:
@@ -1088,9 +1390,43 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     return ok
 
 
+def drain_reads(page: Page, guard: Guard) -> bool:
+    # 让 Playwright 派发剩余回调。只有连续两次空闲才关页，超时仍判失败。
+    deadline = monotonic() + FETCH_MS / 1000 + 1
+    quiet = 0
+    while monotonic() < deadline:
+        page.wait_for_timeout(75)
+        quiet = 0 if guard.active_reads else quiet + 1
+        if quiet == 2:
+            return True
+    mark("pending_at_timeout", guard.active_reads)
+    guard.errors["failed_drain_timeout"] += 1
+    return False
+
+
+def close_context(ctx: BrowserContext, page: Page, guard: Guard) -> None:
+    try:
+        if not page.is_closed():
+            mark("close_drained", drain_reads(page, guard))
+            page.close()
+        # 页面存在时绝不能移除白名单。最后等待已接管的 handler 返回，再释放请求上下文。
+        if not ctx.pages:
+            ctx.unroute_all(behavior="wait")
+    finally:
+        ctx.close()
+
+
 def valid_args(args: list[str], *, terminal: bool) -> bool:
     return args == ["--preflight"] or (
-        terminal and (not args or args == ["--sample-day", AUTHORIZED_SAMPLE.isoformat()])
+        terminal
+        and (
+            not args
+            or args
+            in (
+                ["--sample-day", AUTHORIZED_SAMPLE.isoformat()],
+                ["--sample-day", AUTHORIZED_SAMPLE.isoformat(), PRELOAD],
+            )
+        )
     )
 
 
@@ -1106,7 +1442,11 @@ def main() -> int:
     warnings.simplefilter("error", getpass.GetPassWarning)
     for key in ("DEBUG", "PWDEBUG", "NODE_DEBUG", "SSLKEYLOGFILE", "CHROME_LOG_FILE"):
         os.environ.pop(key, None)
-    guard = Guard(AUTHORIZED_SAMPLE if args and not preflight else None)
+    preload = PRELOAD in args
+    mark("local_media_preload", preload)
+    if preload and not preload_ready():
+        return 1
+    guard = Guard(AUTHORIZED_SAMPLE if args and not preflight else None, preload=preload)
     success = True
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
@@ -1119,6 +1459,8 @@ def main() -> int:
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
             ],
         )
+        ctx = None
+        page = None
         try:
             ctx = browser.new_context(
                 service_workers="block",
@@ -1129,6 +1471,7 @@ def main() -> int:
             ctx.route("**/*", guard.route)
             ctx.route_web_socket("**/*", lambda ws: ws.close())
             page = ctx.new_page()
+            guard.media.page = page
             page.set_default_timeout(4500)
             page.on("pageerror", lambda _: guard.errors.update(["page_errors"]))
             page.goto(ORIGIN + "/creators", wait_until="domcontentloaded")
@@ -1164,14 +1507,27 @@ def main() -> int:
                 for width, height in SIZES:
                     mark("width", width)
                     page.set_viewport_size({"width": width, "height": height})
+                    guard.media.delivered.clear()
                     try:
                         success &= inspect_pages(page, guard)
                     except Exception:
                         mark("view_complete", False)
                         success = False
-            ctx.close()
+                    success &= drain_reads(page, guard)
+                    if preload:
+                        mark("preloaded_sessions", len(guard.media.delivered))
+                        success &= len(guard.media.delivered) == 3
+                        success &= measure(page, "preload_final")
+                        if guard.media.stopped:
+                            success = False
+                            break
         finally:
-            browser.close()
+            try:
+                if ctx is not None and page is not None:
+                    close_context(ctx, page, guard)
+            finally:
+                browser.close()
+            mark("media_requests", guard.media.count)
             for kind, count in sorted(guard.errors.items()):
                 if kind.startswith("failed_"):
                     mark(kind, count)
