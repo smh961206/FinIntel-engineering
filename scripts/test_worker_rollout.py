@@ -40,7 +40,11 @@ class Simulation:
         self.changed = False
         self.state = "running"
         self.owner: str | None = None
-        self.worker = "worker-old"
+        self.old_worker = "worker-" + "1" * 32
+        self.new_worker = "worker-" + "2" * 32
+        self.worker = self.old_worker
+        self.old_config, self.new_config = OLD, NEW
+        self.new_id = "9" * 64
         self.verify_code = 0
         self.counts = "0|0|0"
         self.ids = {name: f"{i:064x}" for i, name in enumerate(sorted(SERVICES), 1)}
@@ -114,26 +118,28 @@ class Simulation:
                     self.counts = "0|0|1"
                 if self.fault == "worker_during_verify":
                     self.worker = "worker-restarted"
-                return self.verify_code, json.dumps(
-                    dict(
-                        version=1,
-                        status="catching_up" if self.verify_code == 2 else "complete",
-                        exit_code=self.verify_code,
-                        scope="created_tasks_only",
-                        alerts=["missing_tasks"] if self.fault == "alerts" else [],
-                        old=dict(
-                            total=1 if self.fault == "wrong_total" else 0,
-                            success=0,
-                            missing=0,
-                            unfinished=0,
-                            reconciliation_required=0,
-                        ),
-                        new=dict(reconciliation_required=1 if self.fault == "unsettled" else 0),
-                        baseline_unattributed_reservations=0,
-                        unattributed_reservations=0,
-                    )
+            if self.fault == "bad_verify":
+                return self.verify_code, "bad"
+            return self.verify_code, json.dumps(
+                dict(
+                    version=1,
+                    status="catching_up" if self.verify_code == 2 else "complete",
+                    exit_code=self.verify_code,
+                    scope="created_tasks_only",
+                    alerts=["missing_tasks"] if self.fault == "alerts" else [],
+                    old=dict(
+                        total=1 if self.fault == "wrong_total" else 0,
+                        success=0,
+                        missing=0,
+                        unfinished=0,
+                        reconciliation_required=0,
+                    ),
+                    new=dict(reconciliation_required=1 if self.fault == "unsettled" else 0),
+                    baseline_unattributed_reservations=0,
+                    unattributed_reservations=0,
                 )
-            return self.verify_code, "bad" if self.fault == "bad_verify" else '{"checked":true}'
+            )
+
         assert cmd[0] == "docker"
         if cmd[1] == "context":
             return 0, "unix:///fake"
@@ -159,7 +165,7 @@ class Simulation:
         if cmd[2] == "-i":
             assert cmd[3] == self.ids["db"]
             assert cmd[4] == "psql"
-            assert "worker=worker-old" in cmd
+            assert f"worker={self.old_worker}" in cmd
             assert stdin == roll.CHECK
             assert "BEGIN READ ONLY" in stdin
             if self.changed or (self.pending / "decision.json").is_file():
@@ -191,7 +197,7 @@ class Simulation:
         started = "start1"
         mounts = []
         if name == self.service:
-            config = NEW if self.changed else OLD
+            config = self.new_config if self.changed else self.old_config
             path = self.new if self.changed else self.old
             mounts = [
                 {
@@ -265,7 +271,7 @@ class Simulation:
         else:
             assert action == "resume"
             assert not self.changed
-            assert self.worker == "worker-old"
+            assert self.worker == self.old_worker
             assert cmd[7:] == ("--owner", self.owner)
             if self.fault == "resume_error":
                 return 1, "failed"
@@ -306,7 +312,9 @@ class Simulation:
         assert config["networks"]["db"] == {"external": True, "name": "live-db"}
         path = config["services"][self.service]["volumes"][0]["source"]
         if "--hash" in cmd:
-            return 0, self.service + " " + (OLD if path == str(self.old) else NEW)
+            return 0, self.service + " " + (
+                self.old_config if path == str(self.old) else self.new_config
+            )
         assert cmd[6:] == (
             "up",
             "-d",
@@ -326,10 +334,10 @@ class Simulation:
         if self.fault == "up_error":
             return 1, "failed"
         self.changed = True
-        self.worker = "worker-new"
+        self.worker = self.new_worker
         self.state = "running"
         self.owner = None
-        self.ids[self.service] = "9" * 64
+        self.ids[self.service] = self.new_id
         return (1 if self.fault == "lost_reply" else 0), ""
 
 

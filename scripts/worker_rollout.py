@@ -98,6 +98,17 @@ def require(ok: bool, reason: str) -> None:
         raise Refused(reason)
 
 
+def receipt(raw: str | bytes) -> Json:
+    def unique(pairs: list[tuple[str, Any]]) -> Json:
+        data = dict(pairs)
+        require(len(data) == len(pairs), "回执字段重复")
+        return data
+
+    data: Json = json.loads(raw, object_pairs_hook=unique)
+    require(isinstance(data, dict), "回执格式异常")
+    return data
+
+
 def run(
     *args: str, stdin: str = "", timeout: int = 20, verify: bool = False, drain: bool = False
 ) -> tuple[int, str]:
@@ -212,9 +223,11 @@ def inventory(service: str) -> tuple[Instance, dict[str, Instance]]:
     ids = []
     for line in rows.splitlines():
         cid, name = line.split()
-        if name in SERVICES:
-            require(bool(HEX.fullmatch(cid)), "实例标识不完整")
-            ids.append(cid)
+        if name in ("migrate", "recover"):
+            continue  # Compose 启动时的一次性任务
+        require(name in SERVICES, "发现清单外的服务，无法排除额外消费者")
+        require(bool(HEX.fullmatch(cid)) and cid not in ids, "实例标识不完整或重复")
+        ids.append(cid)
     require(len(ids) == len(SERVICES), "常驻实例缺失或重复")
     found = inspect_instances(*ids)
     require(found.keys() == SERVICES and found["db"].cid.startswith(db), "项目实例变化")
@@ -235,14 +248,20 @@ def control(cid: str, action: str = "status", *options: str, timeout: int = 10) 
             timeout=timeout,
             drain=action == "drain",
         )
-        data: Json = json.loads(raw)
+        data = receipt(raw)
         worker = data["worker_id"]
+        owner = data["owner"]
         require(
             len(raw.splitlines()) == 1
+            and set(data) == {"worker_id", "owner", "state"}
             and isinstance(worker, str)
-            and bool(worker.strip())
+            and re.fullmatch("worker-[0-9a-f]{32}", worker) is not None
             and data["state"] in ("running", "draining", "drained")
-            and "owner" in data,
+            and (
+                owner is None
+                if data["state"] == "running"
+                else isinstance(owner, str) and re.fullmatch("[0-9a-f]{32}", owner) is not None
+            ),
             "控制响应无效",
         )
     except (
@@ -345,7 +364,7 @@ def backlog(path: Path, *, verify: bool) -> tuple[int, Json]:
     script = mainline() / "scripts/worker_backlog.py"
     mode = ("verify", "--baseline") if verify else ("snapshot", "--output")
     code, raw = run(sys.executable, "-B", str(script), *mode, str(path), verify=verify, timeout=60)
-    report = json.loads(raw)
+    report = receipt(raw)
     require(
         isinstance(report, dict) and bool(report) and path.is_file() and path.stat().st_size > 0,
         "积压证据缺失",
@@ -554,7 +573,7 @@ def pending_identity(pending: Path) -> dict[str, tuple[int, int, int]]:
         try:
             entry = (pending / name).lstat()
         except FileNotFoundError:
-            continue  # 中止和正常切换各自检查必需记录，兼容无 decision 的历史切换。
+            continue  # 中止和正常切换分别核对本轮必需记录。
         check_record(entry)
         result[name] = (entry.st_dev, entry.st_ino, entry.st_ctime_ns)
     return result
@@ -562,15 +581,15 @@ def pending_identity(pending: Path) -> dict[str, tuple[int, int, int]]:
 
 def baseline_digest(path: Path) -> str:
     raw = read_record(path)
-    require(isinstance(json.loads(raw), dict), "积压基线格式错误")
+    receipt(raw)
     return hashlib.sha256(raw).hexdigest()
 
 
 def aborted_evidence(service: str, pending: Path) -> Json:
     # 不能从缺少 switched.json 推断没有发起切换。只认本次排空失败的正向回执。
     require(not os.path.lexists(pending / "switched.json"), "已有切换证据")
-    plan = json.loads(read_record(pending / "plan.json"))
-    decision = json.loads(read_record(pending / "decision.json"))
+    plan = receipt(read_record(pending / "plan.json"))
+    decision = receipt(read_record(pending / "decision.json"))
     require(
         decision["phase"] == "drain_timeout"
         and decision["plan"] == fingerprint(plan)
@@ -594,12 +613,13 @@ def aborted_evidence(service: str, pending: Path) -> Json:
     )
 
 
-def archive_aborted(pending: Path, evidence: Json, report: Json) -> None:
-    # 只归档复核摘要，保留原始基线。不得把旧任务消失或未结费用解释为完成。
+def require_complete(pending: Path, report: Json) -> None:
+    # 正常切换和中止复核都不能将旧任务消失、未结费用或单独的退出码当作完成。
     old = report["old"]
-    tasks = json.loads(read_record(pending / "baseline.json"))["tasks"]
+    tasks = receipt(read_record(pending / "baseline.json"))["tasks"]
     require(
         isinstance(tasks, list)
+        and type(report["version"]) is int
         and report["version"] == 1
         and report["status"] == "complete"
         and type(report["exit_code"]) is int
@@ -620,8 +640,11 @@ def archive_aborted(pending: Path, evidence: Json, report: Json) -> None:
                 report["baseline_unattributed_reservations"],
             )
         ),
-        "中止复核缺少有效积压或费用证据",
+        "复核缺少有效积压或费用证据",
     )
+
+
+def archive_aborted(pending: Path, evidence: Json, report: Json) -> None:
     archive = pending.with_name("aborted-verified-" + evidence["decision"])
     require(not os.path.lexists(archive), "已存在同一轮中止归档")
     with (pending / "verification.json").open("x") as stream:
@@ -637,11 +660,29 @@ def archive_aborted(pending: Path, evidence: Json, report: Json) -> None:
                 orphan_running_tasks=0,
                 unsettled_reservations=0,
                 backlog_sha256=fingerprint(report),
-                completed_baseline_tasks=old["success"],
+                completed_baseline_tasks=report["old"]["success"],
             ),
             stream,
         )
     pending.rename(archive)
+
+
+def switched_evidence(pending: Path) -> Json:
+    # --verify 可能来自后续进程。现场恰好匹配一份孤立的切换回执，不能证明本轮曾排空。
+    plan = receipt(read_record(pending / "plan.json"))
+    decision = receipt(read_record(pending / "decision.json"))
+    evidence = receipt(read_record(pending / "switched.json"))
+    require(
+        decision == {"phase": "switch_requested", "plan": fingerprint(plan)}
+        and evidence["plan"] == decision["plan"]
+        and HEX.fullmatch(plan["owner_hash"]) is not None
+        and evidence["old_worker"] == plan["worker"] != evidence["worker"]
+        and evidence["target"] != plan["target"]
+        and evidence["candidate"] == plan["candidate_sha256"] != plan["rollback_sha256"]
+        and all(evidence[key] == plan[key] for key in ("service", "peers", "baseline")),
+        "切换记录未绑定本轮排空、旧进程和候选版本，保留现场待核对",
+    )
+    return evidence
 
 
 def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int:
@@ -651,22 +692,17 @@ def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int
         evidence = aborted_evidence(service, pending)
     else:
         require(record.is_file(), "缺少切换确认，须先人工核对现场")
-        decision = pending / "decision.json"
-        if os.path.lexists(decision):
-            require(
-                json.loads(read_record(decision)) == {"phase": "switch_requested"},
-                "切换记录与发布意图冲突",
-            )
-        evidence = json.loads(read_record(record))
+        evidence = switched_evidence(pending)
     require(service == evidence["service"], "只能复验上次切换的服务")
     gate(service)
     check_worker(service, evidence)
     baseline = pending / "baseline.json"
     require(baseline_digest(baseline) == evidence["baseline"], "积压基线已变化")
     code, report = backlog(baseline, verify=True)
+    if code == 0:
+        require_complete(pending, report)
     require(baseline_digest(baseline) == evidence["baseline"], "复验时积压基线变化")
-    if aborted:
-        gate(service)
+    gate(service)
     check_worker(service, evidence)
     require(pending_identity(pending) == identity, "复核期间发布证据变化")
     state = "catching_up"
@@ -694,7 +730,7 @@ def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int
     return code
 
 
-def switched(service: str, plan: Plan, pending: Path, baseline_hash: str) -> None:
+def switched(service: str, plan: Plan, pending: Path, baseline_hash: str, plan_hash: str) -> None:
     new, peers = inventory(service)
     require(peers == plan.peers, "录制器或其他服务发生变化")
     old = plan.old
@@ -720,6 +756,7 @@ def switched(service: str, plan: Plan, pending: Path, baseline_hash: str) -> Non
     require(worker != plan.worker, "未确认新进程身份")
     evidence = dict(
         service=service,
+        plan=plan_hash,
         worker=worker,
         old_worker=plan.worker,
         candidate=plan.candidate,
@@ -785,8 +822,9 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
         drained(cid, owner, plan.worker)
         require(pending_identity(pending) == identity, "排空期间发布证据变化")
         # 与超时分支互斥，先留切换意图。Compose 丢回执也不得按未切换解除阻断。
+        plan_hash = fingerprint(original)
         with decision.open("x") as stream:
-            json.dump({"phase": "switch_requested"}, stream)
+            json.dump({"phase": "switch_requested", "plan": plan_hash}, stream)
         switch_requested = True
         compose(
             service,
@@ -801,7 +839,7 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
             "--wait-timeout",
             "95",
         )
-        switched(service, plan, pending, baseline_hash)
+        switched(service, plan, pending, baseline_hash, plan_hash)
     except DrainTimeout as exc:
         receipt = exc.receipt
         require(
