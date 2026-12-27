@@ -3,7 +3,7 @@
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
@@ -156,3 +156,102 @@ def test_manual_preview_checks_all_prior_attempts_even_without_checkpoints(state
             with pytest.raises(RerunNotAllowed, match="先核对费用"):
                 asyncio.run(preview)
     engine.dispose()
+
+
+def test_approved_timeline_attempt_can_finish_while_stale_retries_are_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """合成审批和异步回执。旧审批不能放行另一尝试，也不能取消合法的新响应。"""
+    from collections.abc import Awaitable, Callable
+
+    from finintel.timeline import analysis
+
+    ctx, agent = MagicMock(), MagicMock()
+    db = Mock(spec=AsyncSession)
+    agent.database.session.return_value.__aenter__.return_value = db
+    handler = _stage("PT-003", ctx, agent, monkeypatch)
+    assert isinstance(handler, analysis.AnalysisHandler)
+    ctx.claim.attempt_no = 2
+    task = ctx.runtime.get_task.return_value.task
+    task.input_manifest = ctx.manifest
+    old_ledger, paid, run, version = uuid4(), uuid4(), uuid4(), uuid4()
+    task.result_manifest = {"resend_ledger_id": str(old_ledger)}
+    prior = ("settled", old_ledger, "reconciled", True, 1, "PT-003")
+    submitted = ("submitted", None, None, None, 2, "PT-003")
+    reported = ("settled", paid, "reported", True, 2, "PT-003")
+    db.scalar.return_value = True
+    db.execute.side_effect = [
+        [],
+        [prior],
+        [],  # 合法尝试进入发送前复核
+        [],
+        [prior],  # 租约过期后仍带旧批准，尚无新的已提交预留
+        [],
+        [submitted, prior],  # 预留已提交，响应仍在途
+        [],
+        [prior, reported],  # 响应入账后再次收到过期唤醒
+    ]
+    plan = asyncio.run(
+        handler.plan(live=True, selected=UUID(ctx.manifest["semantic_inputs"]["session_id"]))
+    )
+    assert plan
+    assert plan.batch
+    ref = str(plan.batch.anchor_ids[0])
+    request = MagicMock(task_code="PT-003")
+    request.envelope.payload = {"allowed_operations": ["APPEND"]}
+    monkeypatch.setattr(analysis.Plan, "request", AsyncMock(return_value=request))
+    publish = AsyncMock(return_value=version)
+    monkeypatch.setattr(analysis, "publish", publish)
+    sent, release = asyncio.Event(), asyncio.Event()
+
+    async def reply(
+        *args: object, before_send: Callable[[], Awaitable[None]], **kwargs: object
+    ) -> SimpleNamespace:
+        await before_send()
+        sent.set()
+        await release.wait()
+        entry = {"anchor_refs": [ref], "heading": "合成主题", "summary": "已确认内容"}
+        return SimpleNamespace(
+            kind=AgentOutcomeKind.VALIDATED,
+            output={"operations": [{"op": "APPEND", "entry": entry, "local_key": "1"}]},
+            trace=SimpleNamespace(
+                reservation_ids=(paid,), cost_unknown=False, simulated_cost=False, agent_run_id=run
+            ),
+        )
+
+    agent.run = AsyncMock(side_effect=reply)
+    retry = MagicMock(task_kind=ctx.task_kind, manifest=ctx.manifest, runtime=ctx.runtime)
+    retry.claim.task_id = task.id
+    retry.claim.attempt_no = 3
+
+    async def blocked() -> None:
+        with pytest.raises(WorkerExecutionError) as error:
+            await handler.execute(retry)
+        assert error.value.code == "ANALYSIS_PRIOR_USAGE"
+
+    async def scenario() -> None:
+        async with asyncio.timeout(3):
+            active = asyncio.create_task(handler.execute(ctx))
+            try:
+                await sent.wait()
+                await blocked()
+                await blocked()
+                assert not active.done()
+            finally:
+                release.set()
+                result = await active
+            assert result.state == TaskState.SUCCESS
+            assert result.result_manifest["side_effect_state"] == "confirmed"
+            assert result.publish
+            assert await result.publish(db, task) == {"result_version_ids": [str(version)]}
+            await blocked()
+
+    asyncio.run(scenario())
+    agent.run.assert_awaited_once()
+    publish.assert_awaited_once()
+    assert publish.await_args is not None
+    assert publish.await_args.kwargs["agent_run_id"] == run
+    assert [c.args[1] for c in ctx.runtime.record_side_effect_state.await_args_list] == [
+        "submitted",
+        "confirmed",
+    ]
