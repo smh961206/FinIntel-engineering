@@ -3,8 +3,7 @@ import { Link } from "react-router-dom";
 
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
-import { Spinner } from "../../components/ui/skeleton";
-import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
+import { summaryBadge, summaryBusy, summaryPublished, summaryTiming } from "./summaryState";
 import { StatusBadge } from "../../components/ui/badge";
 import { cn } from "../../lib/utils";
 import { PlaceholderArt } from "./ReadingPlaceholder";
@@ -16,16 +15,17 @@ const titles = {
   NONE: "暂无下播整场总结",
   WAITING: "下播整场总结",
   PROCESSING: "下播整场总结",
-  PARTIAL: "下播整场总结部分完成",
+  PARTIAL: "暂未读到已发布的下播整场总结",
   FAILED: "下播整场总结生成失败",
   CANCELLED: "下播整场总结已取消",
-  READY: "正在读取已发布的下播整场总结",
+  READY: "暂未读到已发布的下播整场总结",
   UNAVAILABLE: "暂无可总结的逐字稿",
 };
 
 const stateIcons: Partial<Record<Progress["summary_state"], LucideIcon>> = {
   NONE: FileText,
   PARTIAL: CircleAlert,
+  READY: CircleAlert,
   FAILED: CircleAlert,
   CANCELLED: CircleAlert,
   UNAVAILABLE: CircleAlert,
@@ -44,7 +44,9 @@ export function SummaryStatus({
   const failed = progress.summary_state === "FAILED";
   const warning = Icon === CircleAlert;
   const loading = summaryBusy(progress);
-  const badge = summaryBadge(progress);
+  // 实际加载态由工作台渲染。到这里时本次读取已结束，仍没有正文。
+  const missing = summaryPublished(progress);
+  const badge = missing ? { label: "待核对", tone: "warning" as const } : summaryBadge(progress);
   const timing = summaryTiming(progress);
   const showTimeline = Boolean(openTimeline) && (loading || failed);
   const showTasks = !!progress.task_id || !!(sessionId && progress.summary_wait_reason);
@@ -56,7 +58,6 @@ export function SummaryStatus({
           <PlaceholderArt icon={FileText} animated={progress.summary_state === "PROCESSING"} />
         )}
         <div className="flex flex-wrap items-center justify-center gap-2">
-          {progress.summary_state === "READY" && <Spinner className="text-accent" />}
           {Icon && (
             <Icon
               aria-hidden
@@ -74,7 +75,7 @@ export function SummaryStatus({
         <div
           className={cn("mt-2 max-w-md text-sm leading-6 text-secondary", loading && "min-h-12")}
         >
-          <p>{progress.summary_message}</p>
+          <p>{missing ? "请稍后重新查看，或核对本场任务记录。" : progress.summary_message}</p>
           {timing && <p className="mt-1 text-xs tabular-nums text-muted">{timing}</p>}
         </div>
       </div>

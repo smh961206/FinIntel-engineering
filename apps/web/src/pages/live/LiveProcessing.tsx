@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { CircleAlert, CircleCheck, ListChecks } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
-import { stageName, stageCurrentStatus } from "./stageStatus";
+import { failedGroups, stageFailed, stageName, stageCurrentStatus } from "./stageStatus";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/skeleton";
@@ -53,46 +53,33 @@ function sessionTasksActive(session: ApiSchemas["LiveSession"]) {
   );
 }
 
-function hasProcessingError(session: ApiSchemas["LiveSession"]) {
-  return (
-    !!session.stage_health?.some(
-      (row) =>
-        row.unrecovered_failures > 0 ||
-        row.reconciling > 0 ||
-        row.state === "FAILED" ||
-        row.state === "PARTIAL_SUCCESS",
-    ) ||
-    !!session.task_groups?.some(
-      (group) => group.state === "FAILED" || group.state === "PARTIAL_SUCCESS",
-    ) ||
-    session.analysis_progress?.summary_state === "FAILED" ||
-    session.analysis_progress?.summary_state === "PARTIAL"
+function processingErrorKey(session: ApiSchemas["LiveSession"]) {
+  const groups = failedGroups(session);
+  const stages = (session.stage_health ?? []).filter(
+    (row) => stageFailed(row) || row.reconciling > 0,
   );
+  const progress = session.analysis_progress;
+  const summary =
+    progress?.summary_state === "FAILED" || progress?.summary_wait_reason === "RECONCILE"
+      ? [progress.summary_state, progress.task_id, progress.summary_wait_reason]
+      : null;
+  if (!groups.length && !stages.length && !summary) return "";
+  return JSON.stringify({
+    groups: groups.map((group) => [group.kind, group.task_id, group.count]),
+    stages: stages.map((row) => [
+      row.kind,
+      row.last_task_id,
+      row.last_error,
+      row.unrecovered_failures,
+      row.reconciling,
+    ]),
+    summary,
+  });
 }
 
-function processingErrorKey(session: ApiSchemas["LiveSession"]) {
-  return JSON.stringify({
-    groups: (session.task_groups ?? [])
-      .filter((group) => group.state === "FAILED" || group.state === "PARTIAL_SUCCESS")
-      .map((group) => [group.kind, group.state, group.task_id, group.count]),
-    stages: (session.stage_health ?? [])
-      .filter(
-        (row) =>
-          row.unrecovered_failures > 0 ||
-          row.reconciling > 0 ||
-          row.state === "FAILED" ||
-          row.state === "PARTIAL_SUCCESS",
-      )
-      .map((row) => [
-        row.kind,
-        row.state,
-        row.last_task_id,
-        row.last_error,
-        row.unrecovered_failures,
-        row.reconciling,
-      ]),
-    summary: session.analysis_progress?.summary_state ?? null,
-  });
+function summaryStageBadge(progress: Progress, row?: Stage) {
+  if (row && row.reconciling > 0) return { label: "待对账", tone: "warning" as const };
+  return summaryBadge(progress);
 }
 
 function seenProcessingError(sessionId: string, key: string) {
@@ -162,7 +149,7 @@ function StageCard({
   summary?: Progress | null | undefined;
 }) {
   const title = stageName(row);
-  const badge = summary ? summaryBadge(summary) : null;
+  const badge = summary ? summaryStageBadge(summary, row) : null;
   const status = badge
     ? { badge: badge.label, tone: badge.tone, text: "" }
     : stageCurrentStatus(row);
@@ -285,65 +272,45 @@ function ProcessingOverview({
   rows: Stage[];
   progress?: Progress | null | undefined;
 }) {
-  const summaryOnly = progress;
   const summaryRow = rows.find((row) => row.kind === "live.summary");
-  if (progress) rows = rows.filter((row) => row.kind !== "live.summary");
-  const total = rows.length + (summaryOnly ? 1 : 0);
+  const stages = rows.filter((row) => !progress || row !== summaryRow);
+  const total = stages.length + (progress ? 1 : 0);
   if (!total) return null;
-  const activeRows = rows.filter(
-    (row) => row.running > 0 || row.pending > 0 || row.reconciling > 0,
-  ).length;
-  const active = activeRows + (summaryBusy(summaryOnly) ? 1 : 0);
-  const failed =
-    rows.some((row) => row.unrecovered_failures > 0 || row.state === "FAILED") ||
-    summaryOnly?.summary_state === "FAILED";
-  const summaryWarning =
-    (summaryOnly?.summary_state === "WAITING" && summaryBadge(summaryOnly).tone === "warning") ||
-    summaryOnly?.summary_state === "UNAVAILABLE" ||
-    summaryOnly?.summary_state === "PARTIAL" ||
-    Boolean(summaryRow?.unrecovered_failures || summaryRow?.reconciling);
-  const warning =
-    rows.some(
-      (row) =>
-        row.reconciling > 0 ||
-        row.state === "PARTIAL_SUCCESS" ||
-        (row.unrecovered_failures > 0 && row.state === "SUCCESS"),
-    ) || summaryWarning;
+  const active =
+    stages.filter((row) => row.running > 0 || row.pending > 0).length +
+    (summaryBusy(progress) ? 1 : 0);
+  const failed = rows.some(stageFailed) || progress?.summary_state === "FAILED";
+  const badge = progress && summaryStageBadge(progress, summaryRow);
+  const summaryAttention =
+    progress &&
+    (badge?.tone === "warning" ||
+      badge?.tone === "danger" ||
+      progress.summary_state === "UNAVAILABLE" ||
+      (summaryRow && stageFailed(summaryRow)));
   const attention =
-    rows.filter(
-      (row) =>
-        row.unrecovered_failures > 0 ||
-        row.reconciling > 0 ||
-        row.state === "FAILED" ||
-        row.state === "PARTIAL_SUCCESS",
-    ).length + (summaryOnly?.summary_state === "FAILED" || summaryWarning ? 1 : 0);
+    stages.filter((row) => stageFailed(row) || row.reconciling > 0).length +
+    (summaryAttention ? 1 : 0);
   const done =
-    rows.filter(
-      (row) =>
-        row.running === 0 &&
-        row.pending === 0 &&
-        row.reconciling === 0 &&
-        row.unrecovered_failures === 0 &&
-        ["SUCCESS", "PARTIAL_SUCCESS"].includes(row.state),
-    ).length + (summaryOnly?.summary_state === "READY" ? 1 : 0);
+    stages.filter((row) => stageCurrentStatus(row).tone === "success").length +
+    (badge?.tone === "success" && !summaryAttention ? 1 : 0);
   const tone: StatusTone = failed
     ? "danger"
-    : warning || attention > 0
+    : attention
       ? "warning"
-      : active > 0
+      : active
         ? "accent"
-        : "success";
-  const headline = failed
-    ? active > 0
+        : done === total
+          ? "success"
+          : "neutral";
+  const headline = attention
+    ? failed && active
       ? "本场处理中，存在需要关注的异常"
       : "本场有阶段需要关注"
-    : warning || attention > 0
-      ? summaryOnly?.summary_state === "WAITING"
-        ? "本场有阶段需要关注"
-        : "本场有阶段待对账或部分完成"
-      : active > 0
-        ? "本场正在处理"
-        : "本场阶段任务已结束";
+    : active
+      ? "本场正在处理"
+      : done === total
+        ? "本场阶段任务已结束"
+        : "本场处理进度";
   const counts = [
     `共 ${total} 个阶段`,
     active > 0 ? `${active} 个进行中` : null,
@@ -400,8 +367,8 @@ export function LiveProcessing({
   const rows = [...(rawRows ?? [])]
     .filter((row) => row.kind !== "live.final_timeline")
     .sort((left, right) => stageRank(left.kind) - stageRank(right.kind));
-  const error = hasProcessingError(session);
   const errorKey = processingErrorKey(session);
+  const error = !!errorKey;
   const delay = liveDelay(session);
   const active = sessionTasksActive(session);
   const [seenError, setSeenError] = useState(() => seenProcessingError(session.id, errorKey));

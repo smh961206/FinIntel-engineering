@@ -5,9 +5,9 @@ const states = {
   NONE: ["暂无状态", "neutral"],
   WAITING: ["等待处理", "accent"],
   PROCESSING: ["处理中", "accent"],
-  PARTIAL: ["部分完成", "warning"],
+  PARTIAL: ["已完成", "success"],
   FAILED: ["失败", "danger"],
-  READY: ["已生成", "success"],
+  READY: ["已完成", "success"],
   CANCELLED: ["已取消", "neutral"],
   UNAVAILABLE: ["无可用逐字稿", "neutral"],
 } satisfies Record<Progress["summary_state"], [string, StatusTone]>;
@@ -26,6 +26,11 @@ const reasons = {
   RECOVERY: "等待恢复",
   CONTINUE: "等待下一步调度",
 } satisfies Record<NonNullable<Progress["summary_wait_reason"]>, string>;
+// 旧进度接口仅对已发布报告返回 PARTIAL，任务行的 PARTIAL_SUCCESS 不提供同等证明。
+export function summaryPublished(progress: Progress | null | undefined) {
+  return progress?.summary_state === "READY" || progress?.summary_state === "PARTIAL";
+}
+
 export function summaryTiming(progress: Progress) {
   const seconds = progress.summary_idle_seconds;
   if (progress.summary_state !== "WAITING" || seconds == null) return "";
