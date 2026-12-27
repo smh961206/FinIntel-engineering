@@ -129,6 +129,9 @@ def test_worker_checks_all_previous_attempts_before_model(
     result.all.return_value = rows
     result.__iter__.return_value = rows
     db.execute.return_value = result
+    if code == "PT-003":
+        # 同窗其他任务没有未决预留，随后才核验本任务的所有尝试。
+        db.execute.side_effect = [[], result]
     if prior == "new":
         # 无既往费用的独立单位可到达准入检查，首次预算不足保留等待。
         assert asyncio.run(handler.execute(ctx)).state == TaskState.WAITING_BUDGET

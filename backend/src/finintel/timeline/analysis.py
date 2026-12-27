@@ -58,7 +58,7 @@ from .live_summary import apply_single_live_window
 from .live_window import next_window
 from .page_recovery import recover_page_draft, reusable_pages, successful_page
 from .persistence import active_session_content, publish
-from .recovery import excerpt_draft, recoverable
+from .recovery import pending_topic_sources, topic_digest, topic_draft, topic_window_hash
 from .revision import TimelineInputChanged
 from .summary_plan import (
     Pending,
@@ -389,12 +389,8 @@ class AnalysisHandler:
                 return None
             batch = window.replay({"base_version_ref": str(window.base) if window.base else None})
             snapshot = await self.stack.prompts.published_snapshot("PT-003")
-            digest = canonical_sha256(
-                {
-                    "batch": batch.model_dump(mode="json"),
-                    "versions": [str(v.id) for v in snapshot.versions],
-                }
-            )
+            digest = topic_digest(batch, [str(v.id) for v in snapshot.versions])
+            prompt_manifest["topic_window_hash"] = topic_window_hash(batch)
             return Plan(draft("PT-003", digest, 0, window.base), snapshot, content, batch=batch)
         rebuild, summary = await self.report_snapshots(session, content)
         try:
@@ -843,9 +839,10 @@ class AnalysisHandler:
                 if pending and (not plan.parallel_leaf or len(pending) >= 2):
                     break
                 if live and plan.batch:
-                    failed = await recoverable(db, plan.draft)
-                    if failed:
-                        plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
+                    candidate = await topic_draft(db, plan.draft, plan.batch)
+                    if candidate is None:
+                        break
+                    plan = replace(plan, draft=candidate)
                 if not live and plan.draft.node_id == "PT-004":
                     plan = replace(plan, draft=await recover_page_draft(db, plan.draft))
             with observe_submission(plan.draft):
@@ -953,12 +950,17 @@ class AnalysisHandler:
                 selected=UUID(str(spec.get("session_id"))),
                 expected=spec,
             )
-            if plan and plan.batch and "excerpt_after" in spec:
+            if plan and plan.batch:
+                batch = plan.batch
                 async with self.stack.runtime.database.session() as db:
-                    failed = await recoverable(db, plan.draft)
-                if not failed:
-                    raise ValueError("原任务尚不可本地摘录")
-                plan = replace(plan, draft=excerpt_draft(plan.draft, failed))
+                    if "excerpt_after" in spec:
+                        candidate = await topic_draft(db, plan.draft, batch)
+                        if candidate is None or candidate.external_side_effects:
+                            raise TaskSuperseded("原主题任务已不符合本地摘录条件")
+                        plan = replace(plan, draft=candidate)
+                    elif await pending_topic_sources(db, plan.draft, batch):
+                        # 已排队的旧任务及每轮实际发送前均重查，不能只依赖扫描时的快照。
+                        raise TaskSuperseded("同一主题窗口已有其他未决请求，禁止再次发送")
             if plan and plan.frozen and ("page_after" in spec or "page_excerpt_after" in spec):
                 async with self.stack.runtime.database.session() as db:
                     recovered_draft = await recover_page_draft(db, plan.draft)
