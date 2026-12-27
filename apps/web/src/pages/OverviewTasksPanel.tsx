@@ -110,7 +110,7 @@ function OverviewTaskRow({ task }: { task: Task }) {
 
 export function OverviewTasksPanel() {
   const query = useQuery({
-    queryKey: [...queryKeys.tasks, "overview", "active"],
+    queryKey: [...queryKeys.tasks, "list", "overview", "active"],
     queryFn: ({ signal }) => listTasks({ states: activeStates, limit: previewLimit, signal }),
     refetchInterval: 10000,
   });

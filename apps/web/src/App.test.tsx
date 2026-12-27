@@ -159,6 +159,29 @@ describe("application shell", () => {
     );
   });
 
+  it("任务列表失权时同步清除总览中仍在展示的任务和计数", async () => {
+    server.use(
+      http.get("*/api/v1/tasks", ({ request }) =>
+        new URL(request.url).searchParams.has("q")
+          ? HttpResponse.json({ code: "FORBIDDEN" }, { status: 403 })
+          : HttpResponse.json({ items: [taskFixture], total_count: 1, next_cursor: null }),
+      ),
+    );
+    render(<App />);
+    const feed = within(await screen.findByRole("region", { name: "任务动态" }));
+    expect(await feed.findByText("运行时模拟任务")).toBeVisible();
+    expect(feed.getByText("1 项进行中")).toBeVisible();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    fireEvent.change(await screen.findByPlaceholderText("搜索页面、博主、直播或任务…"), {
+      target: { value: "任务" },
+    });
+    expect(
+      await feed.findByText("暂时无法读取任务动态", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(feed.queryByText("运行时模拟任务")).toBeNull();
+    expect(feed.queryByText("1 项进行中")).toBeNull();
+  });
+
   const active: ApiSchemas["LiveSession"] = {
     id: "active-session",
     creator_id: "1",
