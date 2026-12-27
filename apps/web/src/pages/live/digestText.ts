@@ -1,6 +1,6 @@
 import type { ApiSchemas } from "../../api/client";
 import { railTopicLabel } from "./playbackTopicLabel";
-import { summarySection, summaryTitle } from "./summaryTitle";
+import { normalizeChapterHeadings, summarySection, summaryTitle } from "./summaryTitle";
 
 // 只处理生成文字。时间轴重建、分章汇编和数字复核失败时都可能直接返回证据。
 function isExcerpt(heading: string, text: string) {
@@ -224,11 +224,34 @@ export function readingBlock<T extends { heading: string; text: string }>(item: 
   };
 }
 
+// 旧总结会在日常对话的多个栏目重复交代财经范围。只去掉独立的范围说明，
+// 不按“不”“未”等关键词过滤判断，也不改写引语、摘录或带条件的句子。
+const financeScope =
+  /^(?:(?:本场|全场|整场|本段|该段|全程|此次|本次)(?:直播|对话|交流|内容)?|直播内容)?(?:无|没有|未涉及|不涉及|未出现|未提及)(?:任何|具体|实质性?|相关)?(?:财经(?:类|相关)?(?:内容|话题|信息|讨论)|证券市场(?:投资)?(?:相关)?(?:表述|话题|讨论))[。！]?$/u;
+
+function summaryBlock(row: ApiSchemas["LiveSummaryBlock"]) {
+  if (isExcerpt(row.heading, row.text)) return readingBlock(row);
+  const originals: string[] = [];
+  let index = 0;
+  const text = maskQuotes(row.text, originals)
+    .replace(/([^。！？\n]+)([。！？]+|\n|$)/gu, (source, body: string, end: string) => {
+      if (end.includes("？") || evidence.test(body) || body.includes("\uE000")) return source;
+      const parts = body.split(/([，；])/u);
+      while (parts.length && financeScope.test(parts.at(-1)?.trim() ?? "")) {
+        parts.pop();
+        parts.pop();
+      }
+      return parts.length ? parts.join("") + end : "";
+    })
+    .replace(/\uE000/gu, () => originals[index++] ?? "");
+  return readingBlock({ ...row, text });
+}
+
 export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
   // 部分汇编会同时带上概览和分章。只在阅读投影去掉原文、栏目和非空引用都相同的重复项。
   // 要在精简称谓前比较，保留同名分章、摘录及不同出处的相同表述。
   const seen = new Set<string>();
-  const sections = summary.sections
+  const sections = normalizeChapterHeadings(summary.sections)
     .filter(({ heading, text, anchor_ids }) => {
       if (!summary.partial || !anchor_ids.length || isExcerpt(heading, text)) return true;
       const tag = summarySection(heading);
@@ -238,9 +261,12 @@ export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
       seen.add(key);
       return true;
     })
-    .map(readingBlock);
-  const brief = readingBlock(summary.brief);
-  const kinds = new Set(sections.map(({ heading }) => summarySection(heading)?.kind));
+    .map(summaryBlock);
+  // 离线原文索引也读取 sections，空栏目只从概览中隐藏，不能丢掉引用关系。
+  const visible = sections.filter((row) => row.text.trim());
+  const cleaned = summaryBlock(summary.brief);
+  const brief = cleaned.text || visible.length ? cleaned : summary.brief;
+  const kinds = new Set(visible.map(({ heading }) => summarySection(heading)?.kind));
   const structured = kinds.has("结论") && (kinds.has("专题") || kinds.has("详述"));
   const reading = {
     ...summary,
@@ -248,5 +274,5 @@ export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
     brief: structured && brief.heading === "核心摘要" ? { ...brief, heading: "主题摘要" } : brief,
     sections,
   };
-  return { ...reading, title: summaryTitle(reading) };
+  return { ...reading, title: summaryTitle({ ...reading, sections: visible }) };
 }
