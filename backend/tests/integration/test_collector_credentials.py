@@ -1220,7 +1220,9 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown(
 @pytest.mark.usefixtures("collector_env")
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 @pytest.mark.parametrize("source", ["live", "publication"])
-def test_monitor_cooldown_rechecks_waiters_across_accounts(platform: Platform, source: str) -> None:
+def test_monitor_cooldown_rechecks_waiters_across_accounts(
+    platform: Platform, source: str, tmp_path: Path
+) -> None:
     """AT-055/058：不连接平台，作品只注入游标，模拟另一账号请求排队后才收到 429。"""
     from unittest.mock import AsyncMock
 
@@ -1230,6 +1232,7 @@ def test_monitor_cooldown_rechecks_waiters_across_accounts(platform: Platform, s
     from finintel.collection.monitor_limits import platform_cooldown
     from finintel.collection.rooms import Observation
     from finintel.db.models import Creator, MonitorCursor
+    from finintel.recording.bili_trial import BiliTrial
 
     async def exercise() -> None:
         context = await RuntimeContext.build(Role.COLLECTOR)
@@ -1253,10 +1256,29 @@ def test_monitor_cooldown_rechecks_waiters_across_accounts(platform: Platform, s
                 await db.flush()
                 db.add_all(accounts)
             poll = LivePoll(context.database, sessions, Profiles(), platform)
-            with patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock:
+
+            def media(site: Platform) -> BiliTrial:
+                return BiliTrial(
+                    uuid4(),
+                    context.database,
+                    sessions,
+                    AsyncMock(),
+                    tmp_path,
+                    tmp_path / "unused",
+                    direct=True,
+                    platform=site,
+                    provider_room_id="2",
+                )
+
+            with (
+                patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock,
+                patch("finintel.recording.bili_trial.datetime", clock),
+            ):
                 base = datetime.now(UTC) + timedelta(days=1)
                 clock.now.return_value = base
                 await poll.current(waiting)
+                trial = media(platform)
+                assert not await trial._cooling_down()
                 if source == "live":
                     await poll.save(sender, Observation(), "LIMITED", 5)
                     await poll.save(
@@ -1280,6 +1302,8 @@ def test_monitor_cooldown_rechecks_waiters_across_accounts(platform: Platform, s
                     row.live_enabled = row.publication_enabled = False
                 restarted = LivePoll(context.database, sessions, Profiles(), platform)
                 clock.now.return_value = base + timedelta(seconds=89)
+                assert await trial._cooling_down()
+                assert not await media(other)._cooling_down()
                 with pytest.raises(Changed):
                     await poll.current(waiting)
                 with patch.object(restarted, "observe", AsyncMock()) as observe:
@@ -1306,6 +1330,7 @@ def test_monitor_cooldown_rechecks_waiters_across_accounts(platform: Platform, s
                         assert set(await db.scalars(candidates.where(~gate.exists()))) == expected
                 clock.now.return_value = base + timedelta(seconds=90)
                 await restarted.current(waiting)
+                assert not await trial._cooling_down()
                 async with context.database.session_factory.begin() as db:
                     cursor = await db.scalar(
                         select(MonitorCursor).where(MonitorCursor.account_id == sender.id)
