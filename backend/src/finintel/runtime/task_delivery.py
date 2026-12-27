@@ -180,6 +180,44 @@ def _unique_lines(lines: Any) -> ColumnElement[bool]:
     )
 
 
+def _coverage_matches(coverage: Any, view: Any) -> ColumnElement[bool]:
+    """与 published_summary 一样按冻结时长重算整数基点。开放尾缺口可无分母。"""
+
+    def integer(field: Any) -> Any:
+        return case((field.astext.regexp_match("^[0-9]{1,18}$"), cast(field.astext, Numeric)))
+
+    duration = integer(coverage["duration_ms"])
+    transcribed = integer(coverage["transcribed_ms"])
+    rate = coverage["transcribed_bps"]
+    gaps = coverage["gaps"]
+    return and_(
+        rate == view["transcribed_bps"],
+        transcribed.is_not(None),
+        or_(
+            and_(coverage["duration_ms"] == _json(None), rate == _json(None)),
+            and_(
+                duration > 0,
+                transcribed <= duration,
+                func.jsonb_typeof(rate) == "number",
+                rate.astext == view["transcribed_bps"].astext,
+                integer(rate) == func.div(transcribed * 10000, func.nullif(duration, 0)),
+            ),
+        ),
+        gaps == view["gaps"],
+        func.jsonb_typeof(gaps) == "array",
+        ~gaps.path_exists(
+            cast(
+                literal(
+                    '$[*] ? (!exists(@.start_ms) || @.start_ms.type() != "number" '
+                    '|| @.start_ms < 0 || !exists(@.end_ms) || (@.end_ms.type() != "null" && '
+                    '(@.end_ms.type() != "number" || @.end_ms <= @.start_ms)))'
+                ),
+                JSONPATH,
+            )
+        ),
+    )
+
+
 def _readable(view: Any) -> ColumnElement[bool]:
     """阅读正文必须来自正式投影。封面、摘要和引用记录不能单独证明交付。"""
     sections = view["sections"]
@@ -226,6 +264,8 @@ def _readable(view: Any) -> ColumnElement[bool]:
             cast(
                 literal(
                     "$[*] ? (!exists(@.raw_text) || !exists(@.text) "
+                    '|| @.start_ms.type() != "number" || @.end_ms.type() != "number" '
+                    "|| @.start_ms < 0 || @.end_ms <= @.start_ms "
                     '|| @.raw_text.type() != "string" || @.text.type() != "string" '
                     '|| @.raw_text like_regex "^[[:space:]]*$" '
                     '|| @.text like_regex "^[[:space:]]*$")'
@@ -269,8 +309,7 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
             version.input_hash == spec["digest"].astext,
             coverage["session_id"].astext == session,
             coverage["content_id"].astext == cast(task.content_id, Text),
-            coverage["gaps"] == view["gaps"],
-            coverage["transcribed_bps"] == view["transcribed_bps"],
+            _coverage_matches(coverage, view),
             _unique_lines(coverage["lines"]),
             payload.contains(_json({"simulated": False})),
             view["content_id"].astext == cast(task.content_id, Text),
