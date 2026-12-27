@@ -23,8 +23,10 @@ from sqlalchemy.orm import aliased
 
 from finintel.db.models import (
     AgentRun,
+    Content,
     Document,
     DocumentVersion,
+    LiveSession,
     Report,
     Task,
     TaskAttempt,
@@ -133,6 +135,52 @@ def _pages(task: Any) -> ColumnElement[bool]:
     )
 
 
+def _readable(view: Any) -> ColumnElement[bool]:
+    """阅读正文必须来自正式投影。封面、摘要和引用记录不能单独证明交付。"""
+    sections = view["sections"]
+    citations = func.jsonb_path_query_array(
+        view, cast(literal("$.citations[*].anchor_id"), JSONPATH), type_=JSONB
+    )
+    section_refs = func.jsonb_path_query_array(
+        sections, cast(literal("$[*].anchor_ids[*]"), JSONPATH), type_=JSONB
+    )
+    invalid = cast(
+        literal(
+            '$[*] ? (!exists(@.heading) || @.heading.type() != "string" '
+            '|| @.heading like_regex "^[[:space:]]*$" || !exists(@.text) '
+            '|| @.text.type() != "string" || @.text like_regex "^[[:space:]]*$" '
+            '|| !exists(@.anchor_ids[0]) || @.anchor_ids.type() != "array")'
+        ),
+        JSONPATH,
+    )
+    return and_(
+        view.contains(_json({"simulated": False})),
+        func.btrim(view["version"].astext) != "",
+        func.btrim(view["title"].astext) != "",
+        func.btrim(view["brief"]["heading"].astext) != "",
+        func.btrim(view["brief"]["text"].astext) != "",
+        view["brief"]["anchor_ids"][0].astext.is_not(None),
+        func.jsonb_typeof(sections) == "array",
+        sections[0]["text"].astext.is_not(None),
+        ~sections.path_exists(invalid),
+        sections.path_exists(
+            cast(literal('$[*] ? (@.text != "此段含未匹配的数字，请查看下方引用。")'), JSONPATH)
+        ),
+        ~view["citations"].path_exists(
+            cast(
+                literal(
+                    "$[*] ? (!exists(@.raw_text) || !exists(@.text) "
+                    '|| @.raw_text == "" || @.text == "")'
+                ),
+                JSONPATH,
+            )
+        ),
+        citations.contains(view["brief"]["anchor_ids"]),
+        citations.contains(section_refs),
+        _uuid(view["citations"][0]["anchor_id"].astext).is_not(None),
+    )
+
+
 def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
     spec = task.input_manifest["semantic_inputs"]
     version = DocumentVersion
@@ -143,7 +191,13 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
         select(version.id)
         .join(Document, Document.id == version.document_id)
         .join(Report, Report.document_id == Document.id)
+        .join(Content, Content.id == Document.content_id)
+        .join(LiveSession, LiveSession.content_id == Content.id)
         .where(
+            Content.kind == "live",
+            Content.archived_at.is_(None),
+            Content.merged_into_id.is_(None),
+            LiveSession.id == _uuid(session),
             Document.content_id == task.content_id,
             Document.kind == "report",
             Document.state == "active",
@@ -159,9 +213,8 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
             payload.contains(_json({"simulated": False})),
             view["content_id"].astext == cast(task.content_id, Text),
             view["session_id"].astext == session,
-            func.btrim(view["title"].astext) != "",
-            func.btrim(view["brief"]["text"].astext) != "",
-            view["citations"][0]["anchor_id"].astext.is_not(None),
+            payload["coverage"]["lines"].contains(view["citations"]),
+            _readable(view),
         )
         .correlate(task)
     )
@@ -340,6 +393,23 @@ def recovered_failure_clause(
         task.input_manifest["scope_key"].astext != "",
         later.input_manifest["scope_key"].astext == task.input_manifest["scope_key"].astext,
     )
+    # PT-003 的 scope_key 是整个场次。新任务优先核对去掉 fence 的窗口摘要。
+    window = task.input_manifest["topic_window_hash"].astext
+    next_window = later.input_manifest["topic_window_hash"].astext
+    same_window = or_(
+        explicit,
+        new["excerpt_after"].astext == source,
+        and_(window != "", window == next_window),
+        and_(
+            or_(window.is_(None), next_window.is_(None)),
+            or_(
+                *(
+                    and_(prior[k].astext != "", prior[k].astext == new[k].astext)
+                    for k in ("digest", "batch_hash")
+                )
+            ),
+        ),
+    )
     replacement = select(later.id).where(
         later.content_id == task.content_id,
         later.created_at > task.created_at,
@@ -347,7 +417,8 @@ def recovered_failure_clause(
         center_state(later) == "SUCCESS",
         _clear(later),
         or_(
-            and_(stage != "live.summary", or_(same_scope, explicit)),
+            and_(stage.not_in(("live.summary", "live.topics")), or_(same_scope, explicit)),
+            and_(stage == "live.topics", same_window),
             and_(
                 stage == "live.summary",
                 prior["digest"].astext == new["digest"].astext,

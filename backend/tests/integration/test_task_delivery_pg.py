@@ -10,13 +10,24 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import aliased
 
-from finintel.db.models import Content, Creator, Document, DocumentVersion, Report, Task
+from finintel.db.models import (
+    Content,
+    Creator,
+    Document,
+    DocumentVersion,
+    LiveSession,
+    PlatformAccount,
+    Report,
+    Task,
+)
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import read_task_contexts
 from finintel.runtime.task_delivery import delivery_state, read_delivery
 from finintel.runtime.task_filters import TaskFilters, scope_counts
 from finintel.runtime.task_paging import task_page
+from finintel.timeline.coverage import Coverage
+from finintel.timeline.summary_view import published_summary
 
 pytestmark = [
     pytest.mark.integration,
@@ -24,11 +35,12 @@ pytestmark = [
 ]
 
 
-def test_delivery_projection_and_recovery_pg() -> None:
-    asyncio.run(_check())
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_delivery_projection_and_recovery_pg(platform: str) -> None:
+    asyncio.run(_check(platform))
 
 
-async def _check() -> None:
+async def _check(platform: str) -> None:
     database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     try:
         async with database.session() as db:
@@ -41,6 +53,32 @@ async def _check() -> None:
                 )
             )
             await db.flush()
+            account = uuid4()
+            db.add(
+                PlatformAccount(
+                    id=account,
+                    creator_id=creator,
+                    platform=platform,
+                    external_uid=str(account.int),
+                    live_enabled=False,
+                )
+            )
+            await db.flush()
+            now = datetime.now(UTC)
+            db.add(
+                LiveSession(
+                    id=session,
+                    content_id=content,
+                    creator_id=creator,
+                    account_id=account,
+                    room_id="123",
+                    platform_state="OFFLINE",
+                    state="CLOSED",
+                    detected_at=now,
+                    clock_origin_at=now,
+                    ended_at=now,
+                )
+            )
             doc = Document(id=doc_id, kind="report", content_id=content)
             db.add(doc)
             await db.flush()
@@ -72,6 +110,7 @@ async def _check() -> None:
                     created_at=now + timedelta(microseconds=len(tasks)),
                     idempotency_key=str(uuid4()),
                     input_manifest={
+                        "scope_key": str(session),
                         "external_side_effects": False,
                         "semantic_inputs": {**spec, **fields},
                     },
@@ -139,7 +178,57 @@ async def _check() -> None:
             )
             add({"prompt_review": review}, kind="prompt.test.summary", state="RUNNING")
             subject = {"content_id": str(content), "session_id": str(session)}
-            lines = [{"anchor_id": ref} for ref in refs]
+            lines = [
+                {
+                    "anchor_id": ref,
+                    "raw_version_id": str(uuid4()),
+                    "corrected_version_id": None,
+                    "start_ms": 0,
+                    "end_ms": 100,
+                    "precision": "segment",
+                    "raw_text": "正文",
+                    "text": "正文",
+                }
+                for ref in refs
+            ]
+            block = {"heading": "观点", "text": "已交付", "anchor_ids": refs}
+            view = {
+                **subject,
+                "version": "v1",
+                "simulated": False,
+                "partial": True,
+                "title": "早间",
+                "brief": block,
+                "sections": [block],
+                "citations": lines,
+                "limitations": [],
+                "gaps": [],
+                "transcribed_bps": 9000,
+            }
+            coverage = Coverage.model_validate(
+                {
+                    **subject,
+                    "partial": True,
+                    "lines": lines,
+                    "ended_at": now,
+                    "sealed_at": now,
+                    "duration_ms": 200,
+                    "audio_ms": 200,
+                    "transcribed_ms": 180,
+                    "corrected_ms": 0,
+                    "audio_bps": 10000,
+                    "transcribed_bps": 9000,
+                    "corrected_bps": 0,
+                    "gaps": [],
+                }
+            ).model_dump(mode="json")
+            payload = {
+                "task_id": str(publisher.id),
+                "simulated": False,
+                "coverage": coverage,
+                "view": view,
+            }
+            assert published_summary(payload).task_id == publisher.id
             db.add(
                 DocumentVersion(
                     id=version_id,
@@ -149,21 +238,17 @@ async def _check() -> None:
                     schema_version=schema,
                     input_hash="frozen",
                     body="已交付",
-                    payload={
-                        "task_id": str(publisher.id),
-                        "simulated": False,
-                        "coverage": {**subject, "partial": True, "lines": lines},
-                        "view": {
-                            **subject,
-                            "title": "早间",
-                            "brief": {"text": "已交付"},
-                            "citations": lines,
-                        },
-                    },
+                    payload=payload,
                 )
             )
             await db.flush()
             newer = uuid4()
+            blank = add(
+                {"result_version_ids": [str(newer)]},
+                digest="another",
+                summary_stage="detail",
+                base=str(version_id),
+            )
             db.add(
                 DocumentVersion(
                     id=newer,
@@ -173,7 +258,12 @@ async def _check() -> None:
                     origin="ai",
                     schema_version=schema,
                     input_hash="another",
-                    payload={},
+                    payload={
+                        "task_id": str(blank.id),
+                        "simulated": False,
+                        "coverage": coverage,
+                        "view": {**view, "sections": []},
+                    },
                 )
             )
             await db.flush()
@@ -193,7 +283,7 @@ async def _check() -> None:
             _, total, counts = await scope_counts(db, query, filters)
             assert total == len(tasks)
             assert counts is not None
-            assert counts.partial == 6
+            assert counts.partial == 7
             assert counts.attention == 1
             success = TaskFilters(state=TaskState.SUCCESS).query().where(Task.content_id == content)
             rows, cursor = await task_page(db, success, "state", None, 20)
@@ -214,6 +304,21 @@ async def _check() -> None:
             assert "已恢复" in str(contexts[failed.id].scope)
             assert contexts[assessed.id].result_summary == "评测已完成，校验未通过"
             assert publisher.state == "PARTIAL_SUCCESS"
+
+            def topic(state: str, digest: str, **fields: Any) -> Task:
+                return add(
+                    {}, state=state, kind="live.topics", code="PT-003", digest=digest, **fields
+                )
+
+            old = topic("FAILED", "one")
+            different = topic("FAILED", "two")
+            excerpt = topic("FAILED", "three")
+            topic("SUCCESS", "one")
+            topic("SUCCESS", "four", excerpt_after=str(excerpt.id))
+            await db.flush()
+            _, fixed = await read_delivery(db, [old, different, excerpt])
+            assert fixed == {old.id, excerpt.id}
+            assert set(await db.scalars(pending)) == {unrelated, different}
             assert not db.dirty
             await db.rollback()
     finally:
