@@ -328,6 +328,15 @@ class PromptVersionService:
     ) -> PromptVersion:
         if target.state != "retired":
             raise PromptVariableError("只能回滚到曾发布的历史版本")
+        if target not in versions or any(item.template_id != template.id for item in versions):
+            raise PromptVariableError("回滚版本不属于当前锁定的模板")
+        published = [item for item in versions if item.state == "published"]
+        if len(published) != 1:
+            raise PromptVariableError("回滚需要唯一的当前发布版本")
+        # 与 HTTP 入口一致，按完整输出契约比较，公共层允许两侧均为空。
+        current = published[0]
+        if target.output_schema != current.output_schema:
+            raise PromptVariableError("历史版本与当前输出契约不兼容，请重新评测")
         _reject_unsafe_template(target.body)
         if target.output_schema:
             _validate_output_schema(target.output_schema)
@@ -345,9 +354,7 @@ class PromptVersionService:
             state="published",
             published_at=datetime.now(UTC),
         )
-        for current in versions:
-            if current.state == "published":
-                current.state = "retired"
+        current.state = "retired"
         await session.flush()
         session.add(rollback)
         await session.flush()
