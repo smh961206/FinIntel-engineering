@@ -865,6 +865,8 @@ def verify(
     assert calls == [0, 25, 50], calls
     if not stop:
         # 模拟没有原生滚动锚定的浏览器，验证真实 EventSource 重建三页快照。
+        # 点中后手动滚动但仍看得到该句，重建时也应保留这句的位置。
+        pane.evaluate("node => node.dispatchEvent(new Event('scroll'))")
         pane.evaluate("node => node.style.overflowAnchor = 'none'")
         offset = """node => node.getBoundingClientRect().top -
             node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top"""

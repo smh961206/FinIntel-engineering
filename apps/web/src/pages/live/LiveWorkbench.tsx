@@ -1042,7 +1042,7 @@ export function LiveWorkbench({
                   onScroll={reviewScroll}
                   reviewFilter={read ? keyword : null}
                   keepVisibleId={
-                    transcriptHold === "inspect" ? (result?.lineId ?? currentLineId) : undefined
+                    transcriptHold === "inspect" ? (result?.lineId ?? currentLineId) : currentLineId
                   }
                 >
                   {loading?.transcript ? (
