@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from procrastinate import App, exceptions
-from sqlalchemy import func, select, text
+from sqlalchemy import ColumnElement, Text, cast, column, func, literal_column, select, table, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import Outbox, Task
@@ -29,12 +29,7 @@ class QueueGateway(Protocol):
         priority: int,
     ) -> QueueDeferResult: ...
 
-    async def is_live(
-        self,
-        *,
-        task_id: uuid.UUID,
-        dispatch_generation: int,
-    ) -> bool: ...
+    def live_dispatch_clause(self, *, stalled_seconds: float) -> ColumnElement[bool]: ...
 
 
 class ProcrastinateGateway:
@@ -85,16 +80,42 @@ class ProcrastinateGateway:
                     raise
                 return QueueDeferResult(job_id=live[-1].id, already_enqueued=True)
 
-    async def is_live(
-        self,
-        *,
-        task_id: uuid.UUID,
-        dispatch_generation: int,
-    ) -> bool:
-        queueing_lock = f"task:{task_id}:{dispatch_generation}"
-        async with self._app.open_async():
-            jobs = list(await self._app.job_manager.list_jobs_async(queueing_lock=queueing_lock))
-        return any(job.status in {"todo", "doing"} for job in jobs)
+    def live_dispatch_clause(self, *, stalled_seconds: float) -> ColumnElement[bool]:
+        """只在业务 PG 会话中读取同代派发，不开关常驻 Worker 的共享连接池。
+
+        分开查询以匹配 3.12.0 的 todo 和 doing 部分索引。旧 doing 可与
+        新 todo 并存。队列心跳只证明派发存活，不能撤销业务 Attempt。
+        """
+        jobs = table(
+            "procrastinate_jobs",
+            column("queueing_lock"),
+            column("status"),
+            column("worker_id"),
+            schema="procrastinate",
+        )
+        workers = table(
+            "procrastinate_workers", column("id"), column("last_heartbeat"), schema="procrastinate"
+        )
+        lock = "task:" + cast(Task.id, Text) + ":" + cast(Task.dispatch_generation, Text)
+        todo = (
+            select(1)
+            .select_from(jobs)
+            .where(jobs.c.queueing_lock == lock, jobs.c.status == literal_column("'todo'"))
+            .correlate(Task)
+        )
+        doing = (
+            select(1)
+            .select_from(jobs.join(workers, jobs.c.worker_id == workers.c.id))
+            .where(
+                jobs.c.queueing_lock == lock,
+                jobs.c.status == literal_column("'doing'"),
+                workers.c.last_heartbeat
+                >= func.statement_timestamp()
+                - func.make_interval(0, 0, 0, 0, 0, 0, stalled_seconds),
+            )
+            .correlate(Task)
+        )
+        return todo.exists() | doing.exists()
 
 
 @dataclass(frozen=True, slots=True)

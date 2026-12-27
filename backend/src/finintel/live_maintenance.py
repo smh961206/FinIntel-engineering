@@ -551,6 +551,20 @@ async def live_maintenance(
                 )
                 for name, scan in stages.items()
             ]
+            if recovery is not None:
+                # 与租约检查同周期，独立运行，队列表故障不阻断业务租约处理。
+                async def dispatches(_: UUID | None) -> None:
+                    repaired = await recovery.recover_lost_dispatches(limit=32, live_only=True)
+                    count_activity("scan.lost-dispatches.repaired", repaired)
+
+                tasks.append(
+                    group.create_task(
+                        _poll(
+                            "lost-dispatches", dispatches, interval=SCAN_SECONDS["expired-leases"]
+                        ),
+                        name="live-lost-dispatches",
+                    )
+                )
             if notification_dsn or account_mode:
                 tasks.append(
                     group.create_task(observer.publish(runtime.database), name="pipeline-evidence")

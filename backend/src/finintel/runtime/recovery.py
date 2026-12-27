@@ -4,14 +4,24 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, Text, and_, cast, func, or_, select, tuple_
 
 from finintel.ai.models import AgentRunState
 from finintel.db.invariants import task_and_outbox
-from finintel.db.models import AgentRun, Task, TaskAttempt
+from finintel.db.models import (
+    AgentRun,
+    Outbox,
+    Task,
+    TaskAttempt,
+    ToolCall,
+    UsageLedger,
+    UsageReservation,
+)
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
+from finintel.live_policy import STAGES
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic, TaskPayload
 from finintel.runtime.queue import QueueGateway
@@ -52,6 +62,7 @@ class RecoveryManager:
         self.gateway = gateway
         self.dispatch_reconcile_seconds = dispatch_reconcile_seconds
         self.events = event_writer or DomainEventWriter()
+        self._dispatch_after: dict[bool, tuple[datetime, uuid.UUID]] = {}
 
     async def recover_expired_leases(
         self, *, limit: int = 100, task_id: uuid.UUID | None = None, live_only: bool = False
@@ -76,6 +87,7 @@ class RecoveryManager:
                 if (
                     task.state != TaskState.RUNNING.value
                     or attempt.state != AttemptState.RUNNING.value
+                    or task.dispatch_generation != attempt.dispatch_generation
                 ):
                     continue
                 # 使用已锁定的尝试和数据库时钟，避免查询到其他任务的租约。
@@ -178,45 +190,41 @@ class RecoveryManager:
                 recovered += 1
         return recovered, safe_retries, unknown_holds, cancelled, paused
 
-    async def recover_lost_dispatches(self, *, limit: int = 100) -> int:
-        candidates = await self._queued_dispatch_candidates(limit)
+    async def recover_lost_dispatches(self, *, limit: int = 100, live_only: bool = False) -> int:
+        """仅补发已发布、逾期且本代从未认领的唤醒。不得重跑业务尝试。"""
+        if not 1 <= limit <= 500:
+            raise ValueError("派发恢复批量必须在 1 到 500 之间")
+        candidates = await self._queued_dispatch_candidates(limit, live_only)
         recovered = 0
-        for task_id, generation in candidates:
-            if await self.gateway.is_live(
-                task_id=task_id,
-                dispatch_generation=generation,
-            ):
-                continue
+        for task_id, generation, _ in candidates:
             async with UnitOfWork(self.database.session_factory) as uow:
                 task = await uow.session.scalar(
-                    select(Task).where(Task.id == task_id).with_for_update()
+                    select(Task).where(Task.id == task_id).with_for_update(skip_locked=True)
                 )
-                if task is None:
+                if task is None or task.dispatch_generation != generation:
                     continue
-                if task.state != TaskState.QUEUED.value or task.dispatch_generation != generation:
+                if not _safe_dispatch_manifest(task):
                     continue
-                active_attempt = await uow.session.scalar(
-                    select(TaskAttempt.id).where(
-                        TaskAttempt.task_id == task_id,
-                        TaskAttempt.state == AttemptState.RUNNING.value,
+                # 锁后另起语句，以新的 READ COMMITTED 快照复查队列、任务和全部尝试。
+                # 预留经尝试关联到任务。首次派发没有旧尝试，无需扫描费用表。
+                attempt_no = await self.runtime._latest_attempt_no(uow.session, task.id)
+                if not await uow.session.scalar(
+                    select(Task.id).where(
+                        Task.id == task_id,
+                        self._missing_dispatch(live_only),
+                        *([~_has_provider_risk(task_id)] if attempt_no else []),
                     )
-                )
-                if active_attempt is not None:
+                ):
                     continue
                 now = (await uow.session.execute(select(func.clock_timestamp()))).scalar_one()
                 task.dispatch_generation += 1
-                task.available_at = now
                 task.updated_at = now
                 await task_and_outbox(
                     uow.session,
                     task=task,
                     topic="task.dispatch",
-                    outbox_payload={
-                        "task_id": str(task.id),
-                        "dispatch_generation": task.dispatch_generation,
-                    },
+                    outbox_payload=self.runtime._dispatch_payload(task),
                 )
-                attempt_no = await self.runtime._latest_attempt_no(uow.session, task.id)
                 await self._append_event(
                     uow.session,
                     task,
@@ -226,6 +234,12 @@ class RecoveryManager:
                 )
                 await uow.commit()
                 recovered += 1
+        # 锁竞争和待核费任务不能反复占满首页。末页后回到开头，异常保留原游标。
+        if len(candidates) == limit:
+            last_id, _, updated_at = candidates[-1]
+            self._dispatch_after[live_only] = updated_at, last_id
+        else:
+            self._dispatch_after.pop(live_only, None)
         return recovered
 
     async def startup_recovery(self) -> RecoveryReport:
@@ -265,21 +279,8 @@ class RecoveryManager:
                         TaskAttempt.lease_expires_at.is_not(None),
                         TaskAttempt.lease_expires_at <= func.clock_timestamp(),
                         *([Task.id == task_id] if task_id else []),
-                        *(
-                            [
-                                Task.kind.in_(
-                                    (
-                                        "live_segment.asr",
-                                        "live_segment.correct",
-                                        "transcript.reading_layout",
-                                        "live.topics",
-                                        "live.summary",
-                                    )
-                                )
-                            ]
-                            if live_only
-                            else []
-                        ),
+                        Task.dispatch_generation == TaskAttempt.dispatch_generation,
+                        *([Task.kind.in_(tuple(STAGES))] if live_only else []),
                     )
                     .order_by(TaskAttempt.lease_expires_at, Task.id)
                     .limit(limit)
@@ -288,40 +289,49 @@ class RecoveryManager:
             await uow.commit()
             return [(task_id, attempt_id) for task_id, attempt_id in rows]
 
+    def _missing_dispatch(self, live_only: bool) -> ColumnElement[bool]:
+        key = cast(Task.id, Text) + ":" + cast(Task.dispatch_generation, Text)
+        published = select(Outbox.id).where(
+            Outbox.dedup_key == key,
+            Outbox.topic == "task.dispatch",
+            Outbox.published_at.is_not(None),
+        )
+        claimed = select(TaskAttempt.id).where(
+            TaskAttempt.task_id == Task.id,
+            or_(
+                TaskAttempt.dispatch_generation == Task.dispatch_generation,
+                TaskAttempt.state == AttemptState.RUNNING.value,
+                TaskAttempt.error["side_effect_state"].astext.in_(
+                    ("submitted", "unknown", "confirmed")
+                ),
+            ),
+        )
+        return and_(
+            Task.state == TaskState.QUEUED.value,
+            Task.control == TaskControl.NONE.value,
+            Task.available_at <= func.statement_timestamp(),
+            Task.updated_at
+            <= func.statement_timestamp() - timedelta(seconds=self.dispatch_reconcile_seconds),
+            *([Task.kind.in_(tuple(STAGES))] if live_only else []),
+            published.exists(),
+            ~claimed.exists(),
+            ~self.gateway.live_dispatch_clause(
+                stalled_seconds=max(3.0, self.runtime.limits.heartbeat_seconds * 3)
+            ),
+        )
+
     async def _queued_dispatch_candidates(
-        self,
-        limit: int,
-    ) -> list[tuple[uuid.UUID, int]]:
-        async with UnitOfWork(self.database.session_factory) as uow:
-            rows = (
-                await uow.session.execute(
-                    select(Task.id, Task.dispatch_generation)
-                    .where(
-                        Task.state == TaskState.QUEUED.value,
-                        Task.updated_at
-                        <= func.clock_timestamp()
-                        - func.make_interval(
-                            0,
-                            0,
-                            0,
-                            0,
-                            0,
-                            0,
-                            self.dispatch_reconcile_seconds,
-                        ),
-                        ~select(TaskAttempt.id)
-                        .where(
-                            TaskAttempt.task_id == Task.id,
-                            TaskAttempt.state == AttemptState.RUNNING.value,
-                        )
-                        .exists(),
-                    )
-                    .order_by(Task.updated_at, Task.id)
-                    .limit(limit)
-                )
-            ).all()
-            await uow.commit()
-            return [(task_id, int(generation)) for task_id, generation in rows]
+        self, limit: int, live_only: bool
+    ) -> list[tuple[uuid.UUID, int, datetime]]:
+        # 在 LIMIT 之前排除仍有队列保障的任务，避免大量健康任务遮住后面的丢派发。
+        query = select(Task.id, Task.dispatch_generation, Task.updated_at).where(
+            self._missing_dispatch(live_only)
+        )
+        if after := self._dispatch_after.get(live_only):
+            query = query.where(tuple_(Task.updated_at, Task.id) > after)
+        async with self.database.session() as db:
+            rows = await db.execute(query.order_by(Task.updated_at, Task.id).limit(limit))
+            return [(task_id, generation, updated_at) for task_id, generation, updated_at in rows]
 
     @staticmethod
     def _side_effect_state(task: Task, attempt: TaskAttempt) -> str:
@@ -360,6 +370,52 @@ class RecoveryManager:
             object_id=task.id,
             payload=payload.model_dump(mode="json"),
         )
+
+
+def _safe_dispatch_manifest(task: Task) -> bool:
+    """旧代有未决或已确认的调用时，保留检查点，交由专用恢复流程核验。"""
+    if TaskRuntime._unknown_effect(task):
+        return False
+    data = task.result_manifest
+    for info in (data, data.get("failure"), data.get("recovery")):
+        if isinstance(info, dict) and info.get("side_effect_state") not in (
+            None,
+            "none",
+            "not_sent",
+        ):
+            return False
+    workflows = data.get("workflows", {})
+    return isinstance(workflows, dict) and all(
+        isinstance(flow, dict) and not flow.get("inflight") for flow in workflows.values()
+    )
+
+
+def _has_provider_risk(task_id: uuid.UUID) -> ColumnElement[bool]:
+    # 工具预留可能只关联 ToolCall。已有账本时不能单凭 released 覆盖收费证据。
+    charged = (
+        select(UsageReservation.id)
+        .outerjoin(ToolCall, ToolCall.id == UsageReservation.tool_call_id)
+        .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+        .where(
+            or_(UsageReservation.agent_run_id == AgentRun.id, ToolCall.agent_run_id == AgentRun.id),
+            or_(UsageReservation.state != "released", UsageLedger.id.is_not(None)),
+        )
+        .correlate(AgentRun)
+    )
+    return (
+        select(AgentRun.id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(
+            TaskAttempt.task_id == task_id,
+            or_(
+                AgentRun.state.in_(
+                    (AgentRunState.RUNNING.value, AgentRunState.UNKNOWN_EXTERNAL.value)
+                ),
+                charged.exists(),
+            ),
+        )
+        .exists()
+    )
 
 
 __all__ = ["RecoveryManager", "RecoveryReport"]
