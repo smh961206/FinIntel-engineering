@@ -262,14 +262,13 @@ function compareReader() {
         session={live}
         segments={[proofSegment]}
         timeline={null}
-        pagination={{ cursor: null, count: 1, busy, load: vi.fn() }}
+        pagination={{ cursor: null, count: 1, busy, failed: false, load: vi.fn() }}
       />
     </TabIdentityContext>
   );
   const view = render(page(true));
   const panel = screen.getByLabelText("逐字稿分片");
-  const choose = (name: string) =>
-    fireEvent.click(screen.getByRole("button", { name, exact: true }));
+  const choose = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   const measure = (top: number, proofTop: number) => {
     Object.defineProperties(panel, {
       clientHeight: { configurable: true, value: 100 },
