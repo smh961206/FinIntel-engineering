@@ -198,7 +198,12 @@ def test_live_notification_workflow_and_task_summary_share_delivery_evidence() -
     assert sql.count("FROM finintel.tasks JOIN finintel.tasks AS") == 1
     assert "finintel.tasks.state = 'FAILED'" in sql
     assert "workflow_run_id = finintel.tasks.workflow_run_id" in sql
-    assert sql.count("AS MATERIALIZED") == 3
+    assert sql.count("AS MATERIALIZED") == 5
+    # 只按尚未恢复的不同后继 ID 读取正式报告，不能回到逐个候选对重复核验。
+    assert ".direct IS NOT true" in sql
+    assert ".same_workflow IS NOT true" in sql
+    assert ".later_id AS later_id" in sql
+    assert "UNION ALL" in sql
     assert sql.count("FROM finintel.tasks AS chapter_owner") == 1
     assert sql.count("jsonb_agg(DISTINCT") == 1
     assert "FROM jsonb_path_query(" not in sql

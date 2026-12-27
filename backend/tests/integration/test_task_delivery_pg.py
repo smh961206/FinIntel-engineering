@@ -28,11 +28,12 @@ from finintel.db.models import (
     TaskAttempt,
     UsageLedger,
     UsageReservation,
+    WorkflowRun,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import read_task_contexts
-from finintel.runtime.task_delivery import delivery_state, read_delivery
+from finintel.runtime.task_delivery import delivery_state, read_delivery, recovered_failure_clause
 from finintel.runtime.task_filters import TaskFilters, scope_counts
 from finintel.runtime.task_paging import task_page
 from finintel.timeline.coverage import Coverage, verified_empty_asr
@@ -129,7 +130,17 @@ async def _check(platform: str) -> None:
                 db.add(task)
                 return task
 
+            flow = WorkflowRun(
+                workflow_key="test-summary",
+                workflow_version="1",
+                scope_key=str(session),
+                run_key=str(uuid4()),
+                state="RUNNING",
+            )
+            db.add(flow)
+            await db.flush()
             failed = add({}, state="FAILED", summary_stage="chapters")
+            failed.workflow_run_id = flow.id
             unrelated = add({}, state="FAILED", digest="different")
             refs = [str(uuid4()), str(uuid4())]
             outputs = [
@@ -166,6 +177,7 @@ async def _check(platform: str) -> None:
             missing = chapters(2)
             version_id = uuid4()
             publisher = add({"result_version_ids": [str(version_id)]}, summary_stage="detail")
+            publisher.workflow_run_id = flow.id
             add({"result_version_ids": [str(version_id)]}, summary_stage="detail")
             add({"result_version_ids": ["broken"]})
             add({}, kind="transcript.pause_check")
@@ -336,6 +348,25 @@ async def _check(platform: str) -> None:
             assert fixed == {old.id, excerpt.id}
             assert set(await db.scalars(pending)) == {unrelated, different}
             assert not db.dirty
+
+            # 显式分章补救不属于该工作流，同工作流仍须核验后续正式发布。
+            # 多个历史失败共享同一发布，缺显式来源的 NULL 不能被过滤掉。
+            siblings = [add({}, state="FAILED", summary_stage="chapters") for _ in range(4)]
+            for sibling in siblings:
+                sibling.created_at = failed.created_at
+                sibling.workflow_run_id = flow.id
+            only_cross = add({}, state="FAILED", digest="cross")
+            only_cross.workflow_run_id = flow.id
+            add({"source_task_id": str(only_cross.id)}, state="SUCCESS", digest="cross")
+            await db.flush()
+            same_flow = select(Task.id).where(
+                Task.content_id == content, recovered_failure_clause(same_workflow=True)
+            )
+            assert set(await db.scalars(same_flow)) == {failed.id, *(s.id for s in siblings)}
+            assert await read_delivery(db, [only_cross, *siblings]) == (
+                set(),
+                {only_cross.id, *(s.id for s in siblings)},
+            )
 
             # 已冻结版本不可更新。每项损坏都建一份独立历史版本，对照正式读取入口。
             legacy = {**coverage}
