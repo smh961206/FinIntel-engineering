@@ -949,6 +949,10 @@ class LivePoll:
             return None
         return hot_retry_delay(run, datetime.now(UTC))
 
+    async def capture_limited(self, a: Account, delay: float | None) -> None:
+        """预取时原流可能仍在交付，不能等录制结束才登记平台限频。"""
+        await self.save(a, Observation(), "LIMITED", delay)
+
     async def _capture(self, a: Account, lease: SessionLease, session_id: UUID) -> None:
         assert self.on_live
         while True:
@@ -965,7 +969,7 @@ class LivePoll:
             try:
                 await self.on_live(a, lease, session_id)
             except Limited as exc:
-                await self.save(a, Observation(), "LIMITED", exc.delay)
+                await self.capture_limited(a, exc.delay)
                 stop_hot = True
             except VerificationStopped:
                 await self.save(a, Observation(), "VERIFY", None)

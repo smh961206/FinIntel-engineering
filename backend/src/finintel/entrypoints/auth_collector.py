@@ -227,6 +227,7 @@ async def authorization_service(
                                     )
                                     if recorder is not None:
                                         recorder.recheck = poller.recheck_capture
+                                        recorder.report_limit = poller.capture_limited
                                     workers.append(group.create_task(poller.run()))
                             try:
                                 yield server, browser

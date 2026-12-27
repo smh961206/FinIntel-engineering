@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from finintel.auth.bili_media import (
     MEDIA_DENIED,
@@ -294,6 +295,7 @@ class BiliTrial:
         hls_previous: dict[str, object] | None = None,
         defer_archive: bool = False,
         recheck: Callable[[PlatformAccount, UUID, datetime], Awaitable[None]] | None = None,
+        report_limit: Callable[[PlatformAccount, float | None], Awaitable[None]] | None = None,
     ):
         if direct and (continue_from or rejected_preflight):
             raise ValueError("持续首录不能复用旧运行")
@@ -322,6 +324,7 @@ class BiliTrial:
         self.hls_previous = hls_previous
         self.defer_archive = defer_archive
         self.recheck = recheck
+        self.report_limit = report_limit
         self.disconnected_at: datetime | None = (
             resume.since
             if resume
@@ -429,9 +432,25 @@ class BiliTrial:
         hls_prefix: list[bytes] = []
         input_format = "flv"
         source_locked = False
-        hls_terminal: Limited | None = None
+        deferred_limit: Limited | None = None
+
+        async def record_limit(exc: Limited) -> None:
+            nonlocal deferred_limit
+            if deferred_limit is not None:
+                return
+            if self.report_limit is not None:
+                try:
+                    await self.report_limit(a, exc.delay)
+                    return
+                except (SQLAlchemyError, TimeoutError, ConnectionError) as failure:
+                    log.warning("限频登记未确认 reason=%s", type(failure).__name__)
+            # 登记未确认时，本运行不得再外发。仍让已接收的媒体正常封存，
+            # 随后把限频交还给轮询器，沿用未配置回调时的处理方式。
+            deferred_limit = exc
 
         async def before_request() -> None:
+            if deferred_limit is not None:
+                raise deferred_limit
             # 限频前取得的 LIVE 不能再放行新请求。沿用可恢复的失新分类，
             # 避免当成新收到的 429 再次写回期限或取消原流的续录资格。
             if await self._cooling_down():
@@ -780,6 +799,7 @@ class BiliTrial:
 
         prefetched_routes: AsyncGenerator[tuple[str, str], None] | None = None
         prefetched_first: asyncio.Task[tuple[str, str]] | None = None
+        reporting_prefetch_limit = False
         prepared_at: datetime | None = None
         last_prefetch: float | None = None
         prefetch_attempts = 0
@@ -787,8 +807,10 @@ class BiliTrial:
         def warn_source() -> None:
             nonlocal prefetched_routes, prefetched_first, last_prefetch, prefetch_attempts
             now = asyncio.get_running_loop().time()
-            if prefetched_first is not None or (
-                last_prefetch is not None and now - last_prefetch < 5
+            if (
+                deferred_limit is not None
+                or prefetched_first is not None
+                or (last_prefetch is not None and now - last_prefetch < 5)
             ):
                 return
             last_prefetch = now
@@ -797,14 +819,23 @@ class BiliTrial:
             prefetched_routes = candidates
 
             async def first_candidate() -> tuple[str, str]:
-                nonlocal prepared_at
-                async for candidate in candidates:
-                    if candidate[1] in rejected_urls:
-                        continue
-                    expiry = _expiry(candidate[1])
-                    if expiry is None or expiry > datetime.now(UTC):
-                        prepared_at = datetime.now(UTC)
-                        return candidate
+                nonlocal prepared_at, reporting_prefetch_limit
+                try:
+                    async for candidate in candidates:
+                        if candidate[1] in rejected_urls:
+                            continue
+                        expiry = _expiry(candidate[1])
+                        if expiry is None or expiry > datetime.now(UTC):
+                            prepared_at = datetime.now(UTC)
+                            return candidate
+                except Limited as exc:
+                    # 预取被限频只放弃本次候选，原连接仍须接收完整媒体。
+                    reporting_prefetch_limit = True
+                    try:
+                        await record_limit(exc)
+                    finally:
+                        reporting_prefetch_limit = False
+                    raise PreflightBlocked("STATUS_STALE") from None
                 raise StopAsyncIteration
 
             # 只预取并核验官方候选，当前媒体连接继续读取，绝不并行连接 CDN。
@@ -816,7 +847,8 @@ class BiliTrial:
             prefetched_first = prefetched_routes = None
             if first is None or candidates is None:
                 return None
-            if not first.done():
+            # 原流此时恰好恢复也要等已收到的限频写回，不能取消落库。
+            if not first.done() and not reporting_prefetch_limit:
                 first.cancel()
             result = (await asyncio.gather(first, return_exceptions=True))[0]
             await candidates.aclose()
@@ -1293,13 +1325,7 @@ class BiliTrial:
 
         async def chunks() -> AsyncIterator[bytes]:
             max_stream_gap = 0
-            nonlocal \
-                disconnected, \
-                stream_reconnects, \
-                writer, \
-                hls_terminal, \
-                source_hls, \
-                media_connections
+            nonlocal disconnected, stream_reconnects, writer, source_hls, media_connections
             if source_hls is not None:
                 prior = None
                 for attempt in range(3):
@@ -1312,7 +1338,8 @@ class BiliTrial:
                     except ManualStop:
                         return
                     except Limited as exc:
-                        hls_terminal, reason, retryable = exc, "LIMITED", False
+                        await record_limit(exc)
+                        reason, retryable = "LIMITED", False
                         break
                     except (ConnectionError, TimeoutError, SessionBlocked, PreflightBlocked) as exc:
                         reason, retryable = stop_reason(exc)
@@ -1384,7 +1411,8 @@ class BiliTrial:
                     except ManualStop:
                         return
                     except Limited as exc:
-                        hls_terminal, reason, retryable = exc, "LIMITED", False
+                        await record_limit(exc)
+                        reason, retryable = "LIMITED", False
                         break
                     except (PollTemporary, EnterUnavailable):
                         break
@@ -1694,6 +1722,10 @@ class BiliTrial:
                             stream_reconnects += 1
                             resume_at = loop.time()
                             break
+                        except Limited as exc:
+                            await record_limit(exc)
+                            await store.update(ticket, {"stop_reason": "LIMITED"})
+                            return
                         except ManualStop:
                             return
                         except (
@@ -1796,8 +1828,8 @@ class BiliTrial:
                     before_start=prepare,
                 )
             log.warning("录制已封存 segments=%d", len(result.videos))
-            if hls_terminal is not None:
-                raise hls_terminal
+            if deferred_limit is not None:
+                raise deferred_limit
             if continuous and disconnected:
                 self.restarts += 1
                 self.reviewed_run = None
