@@ -9,13 +9,18 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { canReopenTab } from "../stores/closedTabPath";
 import { taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
 import { readTaskFilters, taskFilterQuery, taskPageScope, useTaskToday } from "./taskFilters";
 import { readViews } from "./taskViews";
+
+// 先加载真实路由模块，避免把首次转换代码的时间计入界面交互等待。
+beforeAll(async () => {
+  await import("./TasksPage");
+});
 
 const session = "00000000-0000-4000-8000-000000000222";
 const account = "12345678-0000-4000-8000-000000000333";

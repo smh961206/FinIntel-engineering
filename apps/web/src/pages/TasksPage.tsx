@@ -309,7 +309,13 @@ function TaskListPage() {
     sort,
   );
   const pagination = useCursorPagination(pageKey, pageScope, tasksQuery);
-  const restoreHint = useTaskPageRestore(restoring, pageScope, pagination.page, tasksQuery);
+  const restoreHint = useTaskPageRestore(
+    restoring,
+    pageKey,
+    pageScope,
+    pagination.page,
+    tasksQuery,
+  );
   // 旧 API 会忽略未知筛选参数。没有相应范围的统计回执时，不能把整页当作已筛选结果。
   const pages = tasksQuery.data?.pages;
   const unsupportedSort = sort !== "created" && pages?.some((page) => page.sort !== sort);
