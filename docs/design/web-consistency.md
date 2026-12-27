@@ -76,6 +76,8 @@
 
 ### 版本历史与草稿丢弃
 
+提示词、词库与调用策略共用版本历史。失去权限时隐藏缓存行、总数和分页，只提供重新读取。普通续页失败保留当前页。丢弃成功后优先将焦点放回附近的有效版本，不能回滚时显示原因，允许回滚时先确认。
+
 按 [ADR-268](../adr/ADR-268.md)，所有可丢弃草稿的版本历史复用 [VersionHistorySheet](../../apps/web/src/components/VersionHistorySheet.tsx)、[DraftDiscardAction 和 DraftDiscardConfirmation](../../apps/web/src/components/DraftDiscard.tsx)、[useHistoryDiscard](../../apps/web/src/lib/useHistoryDiscard.ts)。业务页提供版本行、分页、发布基线、权限及写入校验。成功后在抽屉内反馈版本号，保留抽屉与浏览位置。仅丢弃当前草稿时切回发布版或业务初始状态。
 
 新增入口应验证从非首页连续丢弃其他草稿和当前草稿、末页清空、取消、重试、未保存保护、只读归档与焦点恢复。删除整个详情实体时，按该实体的生命周期规则处理已失效的详情标签。

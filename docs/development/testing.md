@@ -30,7 +30,7 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 常规 CI 的 `make check` 经 `make test` 运行 Web 与后端两组检查。只修改相关功能时可从仓库根目录定向执行。
 
 1. 修改导航、直播阅读页签、提示词目录、请求阶段、编辑分区或任务分组后，执行 `pnpm --dir apps/web docs:sync`，复核[生成清单](../design/web-current.md)的差异。同步功能只写清单，现行需求、界面说明、验收条目和计划仍需逐项复核。
-2. `pnpm --dir apps/web docs:check` 只读比对清单和指定的产品、界面说明。另用 `pnpm --dir apps/web test PageHeader` 打开每个一级入口，核对导航状态与实际占位页。修改交互还要运行对应的组件和业务回归。
+2. `pnpm --dir apps/web docs:check` 只读比对清单和指定的产品、界面说明。另由 `experience.test.ts` 核对实际路由、设置分区与场景表一一对应，验收编号双向一致，浅色、深色与圆角匹配设计变量，业务页面使用语义色，固定色例外须登记。另用 `pnpm --dir apps/web test PageHeader` 打开每个一级入口，核对导航状态与实际占位页。修改交互还要运行对应的组件和业务回归。
 3. `(cd backend && uv run --frozen --extra browser pytest tests/test_web_current.py)` 以运行时加载的 manifest、评测权限、请求模型和任务阶段核对清单。前后端检查需同时通过。真实试用、外部调用和部署仍按各自门槛验收。
 4. 任务与文档调整后，在[无本机凭据的快照](../../README.md#本地验证)中执行 `backend/.venv/bin/python scripts/validate_final_design.py`（外置虚拟环境用对应解释器的绝对路径）。检查 YAML 重复字段、归档索引、依赖、验收编号、任务映射、决策状态与文档相对路径。另在 backend 下运行 `.venv/bin/python -m pytest -q ../scripts/test_task_context.py`，核对双平台常态监控周期、离线前置与正式前置、任务摘要和拒绝重复字段。跟踪新文件时将本次新增的文档和脚本纳入快照。
 
