@@ -598,6 +598,33 @@ describe("application shell", () => {
     });
   });
 
+  it("关闭后立即重开标签菜单，上一帧的回焦不能抢走菜单键盘焦点", async () => {
+    window.history.replaceState({}, "", "/contents");
+    render(<App />);
+    const tab = await screen.findByRole("tab", { name: "内容中心" });
+    fireEvent.keyDown(tab, { key: "F10", shiftKey: true });
+    const menu = await screen.findByRole("menu", { name: "标签页操作" });
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((fn) => frames.push(fn));
+    try {
+      fireEvent.keyDown(menu, { key: "Escape" });
+      fireEvent.keyDown(tab, { key: "F10", shiftKey: true });
+      const first = screen.getByRole("menuitem", { name: "关闭当前" });
+      fireEvent.keyDown(first, { key: "End" });
+      const end = screen.getByRole("menuitem", { name: "关闭全部" });
+      expect(end).toHaveFocus();
+      expect(frames.length).toBeGreaterThan(0);
+      act(() => {
+        for (const run of frames.splice(0)) run(performance.now());
+      });
+      expect(end).toHaveFocus();
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
   it("关闭右侧可取消，放弃后恢复任务来源和焦点，保留左侧草稿，离开会话清空记录", async () => {
     const user = userEvent.setup();
     const source = "/tasks?state=SUCCESS";

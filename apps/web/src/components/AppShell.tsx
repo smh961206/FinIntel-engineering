@@ -442,9 +442,14 @@ function AppTabs({ onSearch }: { onSearch: () => void }) {
     return () => window.cancelAnimationFrame(frame);
   }, [currentPath, location.key, tabs.length]);
 
+  // 关闭、恢复、排序后才轮到下一帧。此时用户可能已打开新的菜单或对话框。
+  function overlayHasFocus() {
+    return document.activeElement?.closest('[role="dialog"], [role="menu"]');
+  }
+
   function focusCurrentTab() {
     window.requestAnimationFrame(() => {
-      if (document.activeElement?.closest('[role="dialog"]')) return;
+      if (overlayHasFocus()) return;
       const button = tabList.current?.querySelector<HTMLButtonElement>(
         '[role="tab"][aria-selected="true"]',
       );
@@ -455,7 +460,7 @@ function AppTabs({ onSearch }: { onSearch: () => void }) {
 
   function focusTab(path: string) {
     window.requestAnimationFrame(() => {
-      if (document.activeElement?.closest('[role="dialog"]')) return;
+      if (overlayHasFocus()) return;
       for (const tabButton of tabList.current?.querySelectorAll<HTMLButtonElement>(
         '[role="tab"]',
       ) ?? []) {
