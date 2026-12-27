@@ -2,6 +2,12 @@ version: '2.64'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+release_20261228_0328:
+  revision: f0c9fa27
+  scope: 本机 API 定向更新 7 个文件，03:28:07 核验通过。03:28:17 Web 恢复，最终文件 88/88 一致。9 服务健康，全账号零豁免，录制器及 Worker 未切换。仅本机回环可用。
+  evidence: docs/development/consistency-20261228/iteration-report.md
+  checks: 前端 100 项、后端与脚本 154 项通过。真实登录 200，桌面 3/3。390 像素首入同一详情双请求时脚本提前失败，复测另记。
+  remaining: 跨场不一致数据的覆盖与预览核验、执行记录非法游标 500、405 缺 Allow 头、真实通知复验、旧 Worker 首次交接。
 live_recovery_311:
   scope: M1-02、M1-04、M1-07 及共用任务运行时和任务中心
   status: deployed_pending_live_acceptance
@@ -1021,6 +1027,7 @@ tasks:
       - backend/tests/test_paid_tool_failures.py
       - backend/tests/integration/test_ai_runtime_integration.py
   M0-F02:
+    release_f0c9fa27: 真实登录 200，桌面 3/3，390 像素首次进入同一详情时两次请求，脚本提前失败。待复测。
     status: passed
     delivery_316: 原验收状态保留。此前登录双宽度补验退出 1。含 32a89963 的静态包两种宽度各 17 项通过，82cdd6a5 原断言双宽合计 52 项通过，均为合成回归。12 月 28 日首轮真实登录 HTTP 200，页面验收退出 1，直播 8 次及任务 4 次数据库超时。4e65295b 新版诊断合成 52 项通过。fb2b8345 上线后真实登录 200，两档宽度数据库和 API 超时归零。媒体预载告警及两条详情请求随上下文销毁中断，整体仍退出 1。02:50 受限预载专项 4741e547 两档各 3 场，放行 22 次。读取正常结束，1440 通过，390 首次详情告警，重返通过，整体退出 1。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M0-F02.yaml
@@ -1265,6 +1272,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
+    release_f0c9fa27: 跨场返回时先复核场次详情与回放索引再预载已上线。窄屏首入双请求及跨场不一致数据仍待核验。
     status: in_progress
     delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。12 月 28 日首轮本机 API 和 Web 已发布。首轮真实登录后直播查询超时，fb2b8345 上线后未再现。分组标题与总结发布归属通过。02:50 受限预载中 390 像素首次访问样本时索引先到，3 次预载被隔离，首次告警待复验。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-04.yaml
@@ -1324,6 +1332,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
+    release_f0c9fa27: 同次详情读取复用交付核验、任务返回已上线。非法游标返回 500，真实长场延迟待验。
     status: in_progress
     read_candidate: 候选 f1a5dee1 含 b61d2f44 的同请求状态复用及 2beadaba 的查询次数断言。跨请求与跨场隔离、实机长场延迟待验。见 docs/development/consistency-20261228/README.md。
     delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。首轮 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。首轮实机遇到数据库超时，e0352930 仍超时，88378104 定向查询 3 场用时 1231 ms。fb2b8345 已单独部署，真实登录双宽度复验未再现数据库和 API 超时。筛选刷新与发布归属通过。4741e547 复验关闭前在途读取已结束，窄屏首次预载告警仍待复测。旧链接、缺末页及混合来源仍需专项覆盖。见 docs/development/M1-07-delivery-316.md。
@@ -1345,12 +1354,13 @@ tasks:
       - apps/web/src/pages/TaskTrace.test.tsx
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
+    release_f0c9fa27: 94c892bc 先冻结再确认已上线。e9664980 合成 1440、390、320 像素通过，双标签保留两条新提醒，取消、过期与防重通过。通知页 CsBcgRZD 更新为 Cb0_XBVn，与验收文件逐字节一致。未改真实通知。
     status: in_progress
-    browser_candidate: 3c62cfcd 原包三宽合成主流程通过，失权、过期与历史返回限 1440 和 320 像素。后续版本仍待验。见 docs/development/M1-09-bulk-read.md。
+    browser_candidate: 3c62cfcd 原包三宽合成主流程通过，失权、过期与历史返回限 1440 和 320 像素。本轮另见 release_f0c9fa27。
     delivery_316: bec666b1 已合入通知与直播共用的交付恢复核验。待真实故障和恢复验证。见 docs/development/M1-07-delivery-316.md。
-    bulk_read: UI-029 候选 9ff3d74a 含后端 0a515ea3、Web c5bdb39d 和合成浏览器脚本 c1cdfbad。隔离 PG17 一批 18 项通过，新增用例待验。批量操作未部署，真实通知未验。见 docs/development/M1-09-bulk-read.md。
+    bulk_read: UI-029 候选 9ff3d74a 含后端 0a515ea3、Web c5bdb39d 和合成浏览器脚本 c1cdfbad。隔离 PG17 一批 18 项通过。该候选当时未部署，最新发布另记。见 docs/development/M1-09-bulk-read.md。
     history: docs/history/progress/M1-09.yaml
-    remaining: 已有站内通知、巡检与恢复证据。待补通知批次冲突与过期、点击至冻结间新到事件、跨页及多标签联验、部署和授权真实通知复验、登录态多标签、自然故障及恢复留史验收，站外推送不计入本项。
+    remaining: 已有站内通知、巡检与恢复证据。待授权真实通知复验、登录态多标签、自然故障及恢复留史验收，405 响应缺 Allow 头待修复，站外推送不计入本项。
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
     evidence: [docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
@@ -1534,6 +1544,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断及 AI 处理进度只读，已结束且有录像的直播详情可单阶段预览和确认，真实重做待验。
     remaining: 正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    release_f0c9fa27: 总结去重、换稿与续读定位已随 Web 更新。真机和跨端待验。
     status: in_progress
     resume_candidate: 候选 f1a5dee1 含 87caea29 的可见合句分片定位和手动移开后首行续读，未据此认定发布或真机通过。见 docs/development/consistency-20261228/README.md。
     evidence: [docs/development/R1.md, docs/development/R2.md]
@@ -1549,6 +1560,7 @@ tasks:
     evidence: []
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
+    release_f0c9fa27: 交接保护已合主线，旧 Worker 未切换，首次排空证据仍缺失，真实续接和防重复计费待验。
     status: in_progress
     handoff_candidate: ba8fd513 在排空前核对目标数据库、积压快照、采样回执及无归属费用。候选 f1a5dee1，旧 Worker 未切换，真实交接及回退待验。见 docs/development/consistency-20261228/README.md。
     bootstrap_20261228: 13db1851 补查首次排空回执与清单的文件别名复用，提示缺少兼容回退证据。离线 80 项通过、0 跳过，见 docs/development/M1-14-bootstrap.md。3d27fe55 复核切换及中止证据身份，离线 212 项和隔离临时套接字 7 项通过，排除 2 项内存 SQL 用例。旧实例未切换，真实首次交接仍阻塞。见 docs/development/consistency-20261228/README.md。
