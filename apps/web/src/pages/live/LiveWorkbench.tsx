@@ -1,3 +1,5 @@
+import { taskVersionMessage, type TaskResultOrigin } from "./useTaskResultOrigin";
+import { TaskResultNotice } from "./TaskResultNotice";
 import { readingTopic } from "./digestText";
 import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
@@ -63,6 +65,7 @@ const transcriptIdleMs = 5000;
 const maxTaskLookupPages = 10;
 
 interface Props {
+  origin?: TaskResultOrigin | null;
   summary?: ApiSchemas["LiveTranscriptSummary"] | undefined;
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
@@ -79,6 +82,7 @@ interface Props {
 }
 
 export function LiveWorkbench({
+  origin,
   summary,
   taskStart = null,
   taskSequence = null,
@@ -158,9 +162,10 @@ export function LiveWorkbench({
   const taskPosition = readingTarget(playback, { start_ms: taskStart, end_ms: taskEnd ?? null });
   // 首次回放定位落在音画边界时，需要等目标行给出终点，防止先挂载在错误位置。
   const awaitingTarget =
-    taskStart !== null &&
-    playback?.media_gaps?.some((item) => covers(item, taskStart)) &&
-    (openPanel === "时间轴" ? loading?.timeline : loading?.transcript);
+    origin?.pending ||
+    (taskStart !== null &&
+      playback?.media_gaps?.some((item) => covers(item, taskStart)) &&
+      (openPanel === "时间轴" ? loading?.timeline : loading?.transcript));
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();
   const subtitle = useMemo(() => {
@@ -311,14 +316,18 @@ export function LiveWorkbench({
   const summaryPanel = useRef<HTMLDivElement>(null);
   const [manualTimeline, setManualTimeline] = useState<string | null>(null);
   const chronology = useRef<HTMLDivElement>(null);
-  const [sliceStatus, setSliceStatus] = useState<"pending" | "paused" | "missing" | "done">(
+  const shouldLocate =
     openPanel !== "时间轴" &&
-      openPanel !== "总结" &&
-      (taskStart !== null || taskSequence !== null) &&
-      !search.trim()
-      ? "pending"
-      : "done",
-  );
+    openPanel !== "总结" &&
+    (taskStart !== null || taskSequence !== null) &&
+    !search.trim();
+  const [sliceStatus, setSliceStatus] = useState<
+    "checking" | "pending" | "paused" | "missing" | "done"
+  >(origin?.pending ? "checking" : shouldLocate ? "pending" : "done");
+  // 连续补读分片时，来源失效也必须停止后续自动定位。
+  if (origin?.issue && sliceStatus !== "done") setSliceStatus("done");
+  else if (sliceStatus === "checking" && !origin?.pending)
+    setSliceStatus(shouldLocate ? "pending" : "done");
   const requestedCursors = useRef(new Set<string>());
   const transcriptPending = !!(
     loading?.transcript ||
@@ -399,6 +408,7 @@ export function LiveWorkbench({
   );
 
   function switchPanel(name: typeof panelName) {
+    if (origin?.pending) openedPanel.current = true;
     setSliceStatus("done");
     setPanelName(name);
     const tab = name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab;
@@ -406,6 +416,7 @@ export function LiveWorkbench({
   }
 
   function changeSearch(value: string) {
+    if (origin?.pending) openedPanel.current = true;
     setSliceStatus("done");
     if (!keyword && value.trim())
       restoreSearch.current = { top: transcript.current?.scrollTop ?? 0 };
@@ -772,8 +783,19 @@ export function LiveWorkbench({
 
   const compact = !lines.length && !topics.length && !listGaps.topics.length && !missingRow;
 
+  const resource =
+    openPanel === "总结" ? "summary" : openPanel === "时间轴" ? "timeline" : "transcript";
+  const versionMessage = origin?.task
+    ? failures?.[resource]
+      ? "直播资料读取失败，暂时无法核对版本。"
+      : loading?.[resource] || (sliceStatus === "pending" && !taskSource && hasMore)
+        ? "正在核对任务结果版本…"
+        : taskVersionMessage(origin.task, session, taskSource, current, summary)
+    : undefined;
+
   return (
-    <div className="@container min-h-0 flex-1">
+    <div className={cn("@container min-h-0 flex-1", origin && "flex flex-col gap-2")}>
+      {origin && <TaskResultNotice origin={origin} message={versionMessage} />}
       <div
         ref={splitLayout}
         style={{ "--split-left": `${splitPercent}%` } as React.CSSProperties}
@@ -785,7 +807,7 @@ export function LiveWorkbench({
         >
           {(loading?.playback || awaitingTarget) && (
             <div className="surface-panel flex items-center px-4 py-3">
-              <InlineLoading label="正在读取录像索引" />
+              <InlineLoading label={origin?.pending ? "正在核对定位信息" : "正在读取录像索引"} />
             </div>
           )}
           {!playback && failures?.playback && (

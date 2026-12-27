@@ -10,7 +10,12 @@ import { TRANSIENT_MEDIA_USE_BLOCKER, liveDetailInterval, livePlaybackInterval }
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { BrowserEventSource } from "../test/setup";
-import { credentialPageFixture, healthFixture, snapshotFixture } from "../test/fixtures";
+import {
+  taskFixture,
+  credentialPageFixture,
+  healthFixture,
+  snapshotFixture,
+} from "../test/fixtures";
 import { server } from "../test/server";
 
 const session: ApiSchemas["LiveSession"] = {
@@ -2920,3 +2925,287 @@ it.each([409, 503, 200])(
     ]);
   },
 );
+
+const originState = {
+  taskSession: session.id,
+  taskOriginId: taskFixture.id,
+  taskStart: 0,
+  taskSequence: 0,
+  livePanel: "逐字稿",
+};
+const originTask = {
+  ...taskFixture,
+  kind: "live_segment.asr",
+  state: "SUCCESS",
+  content_id: session.content_id,
+  context: { live_session_id: session.id, playback_start_ms: 0, sequence: 0 },
+  result_version_ids: [first.raw_version_id],
+};
+const originEndpoint = "*/api/v1/tasks/" + taskFixture.id;
+
+function openTaskResult(state: object = originState, segment = first, live = session) {
+  server.use(
+    http.get(directory + "/" + session.id, () => HttpResponse.json(live)),
+    http.get(directory + "/" + session.id + "/playback", () =>
+      HttpResponse.json({ session_id: session.id, items: [] }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [segment], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({ usr: state }, "", "/live/" + session.id);
+  render(<App />);
+}
+
+it.each([
+  ["live_segment.asr", first.raw_version_id, "原始转写版本一致，逐字稿显示当前校对稿。"],
+  ["live_segment.correct", first.anchor_id, "当前校对版本与任务结果一致。"],
+  ["transcript.reading_layout", first.id, "当前分段版本与任务结果一致。"],
+  ["live_segment.correct", first.raw_version_id, "当前校对版本与任务结果不同，请以任务详情为准。"],
+  ["transcript.reading_layout", first.anchor_id, "当前分段版本与任务结果不同，请以任务详情为准。"],
+])("任务定位按实际分片的对应字段核对 %s · %s", async (kind, id, message) => {
+  server.use(
+    http.get(originEndpoint, () =>
+      HttpResponse.json({ ...originTask, kind, result_version_ids: [id] }),
+    ),
+  );
+  openTaskResult(originState, {
+    ...first,
+    corrected_version_id: first.anchor_id,
+    reading_breaks: {
+      layout_version_id: first.id,
+      paragraph_ends: [],
+      sentence_ends: [],
+      simulated: false,
+    },
+  });
+  expect(await screen.findByText(message, {}, { timeout: 5000 })).toBeVisible();
+  expect(screen.getByRole("link", { name: "返回任务详情" })).toHaveAttribute(
+    "href",
+    "/tasks/" + taskFixture.id + "?from=live&live_session_id=" + session.id,
+  );
+  expect(location.search).toBe("");
+});
+
+it("来源任务稍后通过核验时，按任务和场次返回原详情；同一标题没有参与版本判断", async () => {
+  let done!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  server.use(
+    http.get(originEndpoint, async () => {
+      await gate;
+      return HttpResponse.json({
+        ...originTask,
+        kind: "live.topics",
+        result_version_ids: [timeline.version_id],
+      });
+    }),
+    http.get(originEndpoint + "/attempts", () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+  );
+  openTaskResult({ ...originState, livePanel: "时间轴" });
+  try {
+    expect(await screen.findByText(first.text)).toBeVisible();
+    expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
+  } finally {
+    done();
+  }
+  expect(await screen.findByText("当前时间轴版本与任务结果一致。")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "时间轴", pressed: true })).toBeVisible();
+  await userEvent.click(screen.getByRole("link", { name: "返回任务详情" }));
+  expect(await screen.findByTestId("task-detail-page")).toBeVisible();
+  expect(location.pathname).toBe("/tasks/" + taskFixture.id);
+});
+
+it("时间轴版本已经变化时明确提示，缺少版本时不按起点推断", async () => {
+  let ids = [first.id];
+  server.use(
+    http.get(originEndpoint, () =>
+      HttpResponse.json({ ...originTask, kind: "live.topics", result_version_ids: ids }),
+    ),
+  );
+  openTaskResult({ ...originState, livePanel: "时间轴" });
+  expect(await screen.findByText("当前时间轴版本与任务结果不同，请以任务详情为准。")).toBeVisible();
+  ids = [];
+  const source = BrowserEventSource.instances.at(-1);
+  if (!source) throw Error("没有事件连接");
+  act(() => {
+    source.dispatchEvent(
+      new MessageEvent("stream.reset", { data: JSON.stringify({ reason: "cursor_expired" }) }),
+    );
+  });
+  expect(await screen.findByText("任务缺少可核对的结果版本，请以任务详情为准。")).toBeVisible();
+});
+
+it.each([
+  [taskFixture.id, "当前总结由这项任务发布。"],
+  [first.id, "当前总结由其他任务发布，请返回任务详情查看原结果。"],
+  [null, "无法核对当前总结的发布任务。"],
+] as const)("总结使用发布任务核验，不比较正文摘要与版本编号 %s", async (task_id, message) => {
+  server.use(
+    http.get(originEndpoint, () =>
+      HttpResponse.json({
+        ...originTask,
+        kind: "live.summary",
+        context: {
+          live_session_id: session.id,
+          result_detail: { title: "发布时内容", version_id: first.raw_version_id },
+        },
+      }),
+    ),
+    http.get(content + "/live-summary", () =>
+      HttpResponse.json({
+        session_id: session.id,
+        content_id: session.content_id,
+        task_id,
+        version: "c".repeat(64),
+        title: "整场复盘",
+        brief: { heading: "开场", text: "内容", anchor_ids: [] },
+        sections: [],
+        citations: [],
+        partial: false,
+        simulated: false,
+        gaps: [],
+        limitations: [],
+        transcribed_bps: 10000,
+      }),
+    ),
+  );
+  openTaskResult(
+    { taskSession: session.id, taskOriginId: taskFixture.id, livePanel: "总结" },
+    first,
+    {
+      ...session,
+      ai_state: "SUCCESS",
+      platform_state: "OFFLINE",
+      session_state: "CLOSED",
+      ended_at: "2026-12-17T01:00:00Z",
+    },
+  );
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(await screen.findByRole("button", { name: "总结", pressed: true })).toBeVisible();
+});
+
+it.each([
+  { taskOriginId: "not-an-id" },
+  { taskSession: first.id },
+  { taskSequence: -1 },
+  { taskStart: "0" },
+  { noticeSession: session.id },
+])("任务来源参数无效时不读取任务，更不沿用定位 %j", async (bad) => {
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/tasks/:id", () => {
+      calls++;
+      return HttpResponse.json(originTask);
+    }),
+  );
+  openTaskResult({ ...originState, livePanel: "时间轴", ...bad });
+  expect(await screen.findByText("任务来源无效，已打开本场直播。")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
+  expect(screen.getByRole("button", { name: "逐字稿", pressed: true })).toBeVisible();
+  expect(calls).toBe(0);
+});
+
+it.each([
+  { id: first.id },
+  { content_id: first.id },
+  { context: { ...originTask.context, live_session_id: first.id } },
+  { context: { ...originTask.context, playback_start_ms: 500 } },
+  { context: { ...originTask.context, sequence: 5 } },
+  { kind: "live.topics" },
+])("来源任务实际响应和场次或定位不符时隐藏返回 %j", async (changes) => {
+  server.use(http.get(originEndpoint, () => HttpResponse.json({ ...originTask, ...changes })));
+  openTaskResult();
+  expect(await screen.findByText("任务来源或定位信息与本场不符，未自动定位。")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
+});
+
+it.each([
+  [403, "无权查看来源任务，已打开本场直播。"],
+  [404, "来源任务已清理或不存在，已打开本场直播。"],
+] as const)("任务权限或有效性变化后撤下旧返回和核验结论 %s", async (status, message) => {
+  let revoked = false;
+  server.use(
+    http.get(originEndpoint, () =>
+      revoked ? HttpResponse.json({}, { status }) : HttpResponse.json(originTask),
+    ),
+  );
+  openTaskResult();
+  const match = await screen.findByText("当前原始转写版本与任务结果一致。");
+  revoked = true;
+  const source = BrowserEventSource.instances.at(-1);
+  if (!source) throw Error("没有事件连接");
+  act(() => {
+    source.dispatchEvent(
+      new MessageEvent("stream.reset", { data: JSON.stringify({ reason: "cursor_expired" }) }),
+    );
+  });
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(match).not.toHaveTextContent("版本与任务结果一致");
+  expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
+});
+
+it("同一任务详情仍在缓存时，等待再次核权才允许从直播返回任务", async () => {
+  let revoked = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get(originEndpoint, async () => {
+      if (!revoked) return HttpResponse.json(originTask);
+      await gate;
+      return HttpResponse.json({}, { status: 403 });
+    }),
+    http.get(originEndpoint + "/attempts", () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+    detail,
+    http.get(directory + "/" + session.id + "/playback", () =>
+      HttpResponse.json({ session_id: session.id, items: [] }),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/tasks/" + taskFixture.id);
+  render(<App />);
+  await screen.findByRole("link", { name: "定位分片" }, { timeout: 5000 });
+  revoked = true;
+  act(() => {
+    window.history.pushState({ usr: originState, key: "from-detail" }, "", "/live/" + session.id);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  try {
+    await screen.findByText(first.text);
+    expect(screen.getByText("正在核对来源任务…")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
+  } finally {
+    release();
+  }
+  expect(await screen.findByText("无权查看来源任务，已打开本场直播。")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
+});
+
+it("暂时无法读取任务时可原地重试，当前分片没有校对版本时保留未知", async () => {
+  let offline = true;
+  server.use(
+    http.get(originEndpoint, () =>
+      offline
+        ? HttpResponse.json({}, { status: 503 })
+        : HttpResponse.json({ ...originTask, kind: "live_segment.correct" }),
+    ),
+  );
+  openTaskResult();
+  const retry = await screen.findByRole("button", { name: "重新核对" });
+  expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
+  offline = false;
+  await userEvent.click(retry);
+  expect(await screen.findByText("无法核对当前校对版本，请以任务详情为准。")).toBeVisible();
+  expect(screen.getByRole("link", { name: "返回任务详情" })).toBeVisible();
+});

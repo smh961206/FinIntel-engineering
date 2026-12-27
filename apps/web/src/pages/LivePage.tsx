@@ -1,3 +1,5 @@
+import { useTaskResultOrigin, type TaskResultOrigin } from "./live/useTaskResultOrigin";
+import { TaskResultNotice } from "./live/TaskResultNotice";
 import { LiveReprocess } from "./live/LiveReprocess";
 import { summaryBusy } from "./live/summaryState";
 import { LiveProcessing } from "./live/LiveProcessing";
@@ -133,8 +135,9 @@ function StopRecording({ session }: { session: Session }) {
   );
 }
 
-function Documents({ session }: { session: Session }) {
-  const { state } = useLocation() as {
+function Documents({ session, origin }: { session: Session; origin: TaskResultOrigin | null }) {
+  const { state: incoming, key } = useLocation() as {
+    key: string;
     state: {
       noticeSession?: unknown;
       taskSession?: unknown;
@@ -143,6 +146,9 @@ function Documents({ session }: { session: Session }) {
       livePanel?: unknown;
     } | null;
   };
+  const state = origin && !origin.task ? null : incoming;
+  // 来源任务可能刚完成重跑。只对本次要核对的文档复读，不能把上次打开的缓存当作当前版本。
+  const checking = origin && !origin.issue ? incoming?.livePanel : undefined;
   const taskStart =
     state?.taskSession === session.id &&
     typeof state.taskStart === "number" &&
@@ -181,6 +187,7 @@ function Documents({ session }: { session: Session }) {
   });
   const transcript = useInfiniteQuery({
     queryKey: ["documents", id, "transcript"],
+    refetchOnMount: checking === "逐字稿" ? "always" : true,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => getTranscript(id, pageParam, signal),
     getNextPageParam: (page) => page.next_cursor,
@@ -188,6 +195,7 @@ function Documents({ session }: { session: Session }) {
   });
   const timeline = useQuery({
     queryKey: ["documents", id, "timeline"],
+    refetchOnMount: checking === "时间轴" ? "always" : true,
     queryFn: ({ signal }) => getTimeline(id, signal),
     refetchInterval: refreshing ? 30000 : false,
   });
@@ -195,6 +203,7 @@ function Documents({ session }: { session: Session }) {
   const summaryActive = summaryBusy(session.analysis_progress);
   const summary = useQuery({
     queryKey: ["documents", id, "summary"],
+    refetchOnMount: checking === "总结" ? "always" : true,
     queryFn: ({ signal }) => getLiveSummary(id, signal),
     enabled: ended,
     refetchInterval: ({ state }) =>
@@ -285,7 +294,8 @@ function Documents({ session }: { session: Session }) {
         ),
       }}
       nextPageFailed={transcript.isFetchNextPageError || !!repeated}
-      key={session.id}
+      key={origin ? key : session.id}
+      origin={origin}
       session={session}
       playback={playbackDenied ? undefined : playback.data}
       segments={rows}
@@ -293,9 +303,16 @@ function Documents({ session }: { session: Session }) {
       summary={ended ? (summary.data ?? undefined) : undefined}
       hasMore={transcript.hasNextPage}
       loading={{
-        transcript: transcript.isPending,
-        summary: ended && summary.isPending,
-        timeline: timeline.isPending,
+        transcript:
+          transcript.isPending ||
+          (checking === "逐字稿" && transcript.isFetching && !transcript.isFetchedAfterMount),
+        summary:
+          ended &&
+          (summary.isPending ||
+            (checking === "总结" && summary.isFetching && !summary.isFetchedAfterMount)),
+        timeline:
+          timeline.isPending ||
+          (checking === "时间轴" && timeline.isFetching && !timeline.isFetchedAfterMount),
         playback: playback.isPending,
       }}
       pagination={{
@@ -331,12 +348,17 @@ function LiveRecord({ id }: { id: string }) {
     enabled: false,
     select: (index) => !!index.media_gap_pending,
   });
-  if (isProblemError(detail.error) && detail.error.status === 404)
-    return <DetailNotFound backTo="/live" />;
   const session =
-    isProblemError(detail.error) && [401, 403].includes(detail.error.status)
+    isProblemError(detail.error) && [401, 403, 404].includes(detail.error.status)
       ? undefined
       : detail.data;
+  const origin = useTaskResultOrigin(state, session, id);
+  if (isProblemError(detail.error) && detail.error.status === 404)
+    return <DetailNotFound backTo="/live" />;
+  const noRecording =
+    session &&
+    (session.recording_state === "NOT_RECORDED" ||
+      (session.recording_state === "PERMISSION_REVIEW" && session.recorded_ms === 0));
   const name = session ? liveSourceName(session) : undefined;
   return (
     <>
@@ -415,6 +437,9 @@ function LiveRecord({ id }: { id: string }) {
       )}
       {session && (
         <>
+          {noRecording && origin && (
+            <TaskResultNotice origin={origin} message="本场无可读资料，无法核对任务结果版本。" />
+          )}
           {session.recording_state === "PERMISSION_REVIEW" && session.recorded_ms === 0 ? (
             <EmptyState
               title="媒体服务器拒绝访问"
@@ -426,7 +451,7 @@ function LiveRecord({ id }: { id: string }) {
               description="仅记录了直播状态，暂无录像、逐字稿或时间轴。"
             />
           ) : (
-            <Documents session={session} />
+            <Documents session={session} origin={origin} />
           )}
         </>
       )}
