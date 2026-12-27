@@ -1546,6 +1546,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/read-batches/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 冻结当前筛选下全部跨页未读或选中版本。重试须复用原幂等键，不更新快照。 */
+        post: operations["prepareNotificationReadBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read-batches/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按原幂等键与 batch_id 提交，跳过已变化或不再可见的版本，重复提交返回原结果。 */
+        post: operations["applyNotificationReadBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read-batches/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 用原幂等键核实批次。未找到回执时不得自动重发。 */
+        get: operations["getNotificationReadBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications/{id}": {
         parameters: {
             query?: never;
@@ -4442,6 +4493,41 @@ export interface components {
         ExportPage: {
             items: components["schemas"]["Export"][];
             next_cursor: string | null;
+        };
+        NotificationReadItem: {
+            /** Format: uuid */
+            id: string;
+            revision: number;
+        };
+        NotificationReadBatchRequest: {
+            /** @constant */
+            mode: "selected";
+            /** @enum {string} */
+            filter: "all" | "unread" | "active" | "resolved";
+            /** @description 当前可见页勾选的通知和版本，同一 ID 只能提交一次。 */
+            items: components["schemas"]["NotificationReadItem"][];
+        } | {
+            /** @constant */
+            mode: "all";
+            /** @enum {string} */
+            filter: "all" | "unread" | "active" | "resolved";
+        };
+        /** @description prepared 仅冻结范围。applied 时 total 等于 updated、already_read 和 skipped_ids 数量之和。回执不代表实时未读数。 */
+        NotificationReadBatch: {
+            /** Format: uuid */
+            batch_id: string;
+            /** @enum {string} */
+            mode: "selected" | "all";
+            /** @enum {string} */
+            filter: "all" | "unread" | "active" | "resolved";
+            /** @enum {string} */
+            status: "prepared" | "applied";
+            total: number;
+            updated: number;
+            already_read: number;
+            skipped_ids: string[];
+            /** Format: date-time */
+            expires_at: string;
         };
         NotificationPage: {
             total: number;
@@ -8723,6 +8809,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationHealth"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    prepareNotificationReadBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationReadBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadBatch"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    applyNotificationReadBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadBatch"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getNotificationReadBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadBatch"];
                 };
             };
             400: components["responses"]["HTTP400"];
