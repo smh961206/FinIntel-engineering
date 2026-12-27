@@ -1342,9 +1342,12 @@ tasks:
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
     evidence: [docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md]
   M2-01:
-    status: not_started
-    evidence: []
-    remaining: 仅完成 AT-057～059 接入准备和临时库冷却条件核对。正式作品轮询、分页、入库、任务、验证恢复和双向联合调度尚未实现。
+    status: in_progress
+    evidence:
+      - docs/development/M2-01/bili-parts-offline-20261227.md
+      - backend/src/finintel/collection/bili_parts.py
+      - backend/tests/test_bili_parts.py
+    remaining: 正在离线开发。B 站 BV 分 P 清单差异和稳定 cid 比较已通过合成回归，AT-046、AT-047 产品验收未执行。AT-057～059 已有接入准备和临时库冷却证据。正式作品轮询、分页、已知 BV 详情复查、入库、任务、验证恢复和双向联合调度待完成。
     douyin_monitor_acceptance: 抖音作品监听按 backlog.yaml 的 AT-018 补充条件验收，尚未验收。
     requirement_documents:
       - docs/adr/ADR-057.md

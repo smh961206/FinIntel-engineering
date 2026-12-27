@@ -609,7 +609,7 @@ tasks:
       - 本人验证通过后复核授权并自动恢复原监听任务。优先接收原响应，缺失时最多重试一次原只读 GET，不重放有副作用的操作。
       - 等待验证、取消、超时或无可操作控件时，不得判定无新作品或推进采集游标。恢复时从原检查点继续，不得漏采或重复创建下载任务。
   approval: offline
-  status: not_started
+  status: in_progress
 - id: M2-02
   task_followup: 为重新处理预览提供阶段复用判断，新增图表不得仅据音频命中。见 docs/development/M1-08.md。
   title: 指纹、归并及阶段复用

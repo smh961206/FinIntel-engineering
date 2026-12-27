@@ -63,21 +63,11 @@ python_bin=/Users/shenminghui/FinIntel-engineering/backend/.venv/bin/python
   同属一个 BV 不生成系列关系，AT-048 未执行。
 - 无迁移和服务切换，无需部署门禁或运行时回退。可按逆序回退上述两个代码提交。
 
-## 串行集成建议
+## 本地候选登记
 
-本分支未写共享文件。合入后由集成人在 `docs/development/progress.yaml` 的
-`tasks.M2-01` 合并以下字段，保留原有授权和联合验收记录。
+合并至 `601414a2` 后复测清单差异，44 项通过。[任务清单](../backlog.yaml)与[进度](../progress.yaml)同步为 `in_progress`。
+[验收映射](../traceability.md)中的 AT-046、AT-047 保留 `NOT_RUN`，正式采集及持久化未验。
+[分 P 规格](../../architecture/bilibili-video-parts.md)已区分清单比较和正式接入。
 
-```yaml
-status: in_progress
-evidence:
-  - docs/development/M2-01/bili-parts-offline-20261227.md
-remaining: B 站分 P 差异已有离线单测。AT-057～059 已有接入准备和部分冷却证据。正式作品轮询、分页、详情复查、入库、任务、验证恢复、双向联合调度与产品验收待完成。
-```
-
-同步 `docs/development/backlog.yaml` 的 M2-01 状态。
-`docs/development/traceability.md` 的 AT-046、AT-047 建议保留 `NOT_RUN`，追加
-`[分 P 领域层离线证据](M2-01/bili-parts-offline-20261227.md)，正式采集及持久化未验`。
-`docs/architecture/bilibili-video-parts.md` 状态建议改为“清单差异已有离线实现，正式采集待接入”。
 本轮沿用 ADR-037，无新增架构决定。下一步可评审稳定身份映射与完整清单输入契约，
 明确历史缺项处理及短事务内的幂等边界，后续实施另按授权范围安排。
