@@ -3,6 +3,8 @@
 --service、--compose-file（按现行顺序重复）、--env-file、--candidate-src 默认只读预检。
 审核实例、回退和候选源码摘要后，同参数追加 --execute --expect-plan <plan>。
 积压仍在追赶时退出 2，使用 --service 原服务 --verify 重验，不再次切换。
+排空超时且旧消费者已自动恢复时，用 --service 原服务 --verify-aborted 核验中止。
+中止核验仅归档未切换的现场，不能作为新版发布通过的依据。
 异常或证据不全退出 3。切换结果不明时保留主线 data/worker-rollout 中的记录，
 须人工核对，绝不自动重建、重发或对新进程执行 resume。回退须重新逐台预检。
 """
@@ -82,12 +84,22 @@ class Refused(Exception):
     """仅含可以报告给操作者的固定原因。"""
 
 
+class DrainTimeout(Refused):
+    """控制端明确返回失败且仍在收尾。传输超时不构成此证据。"""
+
+    def __init__(self, receipt: Json) -> None:
+        super().__init__("排空超时，原进程自行续接后请用 --verify-aborted 复核")
+        self.receipt = receipt
+
+
 def require(ok: bool, reason: str) -> None:
     if not ok:
         raise Refused(reason)
 
 
-def run(*args: str, stdin: str = "", timeout: int = 20, verify: bool = False) -> tuple[int, str]:
+def run(
+    *args: str, stdin: str = "", timeout: int = 20, verify: bool = False, drain: bool = False
+) -> tuple[int, str]:
     # 禁止继承 COMPOSE_REMOVE_ORPHANS 等会扩大操作范围的变量。
     result = subprocess.run(
         args,
@@ -102,7 +114,9 @@ def run(*args: str, stdin: str = "", timeout: int = 20, verify: bool = False) ->
         },
     )
     require(
-        result.returncode == 0 or (verify and result.returncode == 2),
+        result.returncode == 0
+        or (verify and result.returncode == 2)
+        or (drain and result.returncode == 1),
         "子命令失败，无法确认检查或切换结果",
     )
     return result.returncode, result.stdout.strip()
@@ -208,7 +222,7 @@ def inventory(service: str) -> tuple[Instance, dict[str, Instance]]:
 
 def control(cid: str, action: str = "status", *options: str, timeout: int = 10) -> Json:
     try:
-        raw = output(
+        code, raw = run(
             "docker",
             "exec",
             cid,
@@ -218,6 +232,7 @@ def control(cid: str, action: str = "status", *options: str, timeout: int = 10) 
             action,
             *options,
             timeout=timeout,
+            drain=action == "drain",
         )
         data: Json = json.loads(raw)
         worker = data["worker_id"]
@@ -229,7 +244,6 @@ def control(cid: str, action: str = "status", *options: str, timeout: int = 10) 
             and "owner" in data,
             "控制响应无效",
         )
-        return data
     except (
         Refused,
         KeyError,
@@ -239,6 +253,10 @@ def control(cid: str, action: str = "status", *options: str, timeout: int = 10) 
         subprocess.SubprocessError,
     ) as exc:
         raise Refused(f"{action} 无有效回执，旧版无控制能力或进程不可达，停止发布") from exc
+    if code:
+        require(data["state"] == "draining", "排空请求被拒绝，未确认持有排空权")
+        raise DrainTimeout(data)
+    return data
 
 
 def running(cid: str) -> str:
@@ -322,7 +340,7 @@ def gate(service: str) -> None:
     output(sys.executable, "-B", str(script), "--service", service)
 
 
-def backlog(path: Path, *, verify: bool) -> int:
+def backlog(path: Path, *, verify: bool, aborted: bool = False) -> int:
     script = mainline() / "scripts/worker_backlog.py"
     mode = ("verify", "--baseline") if verify else ("snapshot", "--output")
     code, raw = run(sys.executable, "-B", str(script), *mode, str(path), verify=verify, timeout=60)
@@ -331,6 +349,17 @@ def backlog(path: Path, *, verify: bool) -> int:
         isinstance(report, dict) and bool(report) and path.is_file() and path.stat().st_size > 0,
         "积压证据缺失",
     )
+    if aborted:
+        require(
+            report.get("status") == ("catching_up" if code else "complete")
+            and type(report.get("exit_code")) is int
+            and report["exit_code"] == code
+            and report.get("scope") == "created_tasks_only"
+            and report.get("alerts") == []
+            and report.get("unattributed_reservations") == 0
+            and report.get("baseline_unattributed_reservations") == 0,
+            "中止复核缺少有效积压或费用证据",
+        )
     return code
 
 
@@ -482,14 +511,14 @@ def restore(service: str, plan: Plan, owner: str) -> None:
     require(running(old.cid) == plan.worker, "无法确认原进程恢复")
 
 
-def check_new(service: str, evidence: Json) -> None:
+def check_worker(service: str, evidence: Json) -> None:
     new, peers = inventory(service)
     require(
         fingerprint(asdict(new)) == evidence["instance"]
         and fingerprint({k: asdict(v) for k, v in peers.items()}) == evidence["peers"]
         and source_digest(source(new), new.cid) == evidence["candidate"]
         and running(new.cid) == evidence["worker"],
-        "新进程、版本或其他实例发生变化",
+        "进程、版本或其他实例发生变化",
     )
     quiescent(peers["db"].cid, evidence["old_worker"])
 
@@ -501,26 +530,74 @@ def baseline_digest(path: Path) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def verify_pending(service: str, pending: Path) -> int:
+def aborted_evidence(service: str, pending: Path) -> Json:
+    # 不能从缺少 switched.json 推断没有发起切换。只认本次排空失败的正向回执。
+    require(
+        pending.resolve(strict=True) == pending and not os.path.lexists(pending / "switched.json"),
+        "路径异常或已有切换证据",
+    )
+    plan_path, decision_path = pending / "plan.json", pending / "decision.json"
+    for path in (plan_path, decision_path):
+        require(
+            path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1,
+            "缺少原始计划或未切换证明，须人工核对",
+        )
+    plan = json.loads(plan_path.read_text())
+    decision = json.loads(decision_path.read_text())
+    require(
+        decision["phase"] == "drain_timeout"
+        and decision["plan"] == fingerprint(plan)
+        and plan["service"] == service
+        and decision["worker"] == plan["worker"]
+        and decision["owner_hash"] == plan["owner_hash"]
+        and bool(HEX.fullmatch(plan["owner_hash"])),
+        "未确认本次排空失败、原进程或排空归属",
+    )
+    return dict(
+        service=service,
+        instance=plan["instance"],
+        peers=plan["peers"],
+        target=plan["target"],
+        worker=plan["worker"],
+        old_worker=plan["worker"],
+        candidate=plan["rollback_sha256"],
+        baseline=decision["baseline"],
+        decision=fingerprint(decision),
+    )
+
+
+def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int:
     record = pending / "switched.json"
-    require(record.is_file(), "缺少切换确认，须先人工核对现场")
-    evidence = json.loads(record.read_text())
+    if aborted:
+        evidence = aborted_evidence(service, pending)
+    else:
+        require(record.is_file(), "缺少切换确认，须先人工核对现场")
+        evidence = json.loads(record.read_text())
     require(service == evidence["service"], "只能复验上次切换的服务")
     gate(service)
-    check_new(service, evidence)
+    check_worker(service, evidence)
     baseline = pending / "baseline.json"
     require(baseline_digest(baseline) == evidence["baseline"], "积压基线已变化")
-    code = backlog(baseline, verify=True)
+    code = backlog(baseline, verify=True, aborted=aborted)
     require(baseline_digest(baseline) == evidence["baseline"], "复验时积压基线变化")
-    check_new(service, evidence)
+    if aborted:
+        gate(service)
+        require(aborted_evidence(service, pending) == evidence, "中止复核期间证据变化")
+    check_worker(service, evidence)
+    state = "catching_up"
     if code == 0:
-        pending.rename(pending.with_name("passed-" + evidence["instance"]))
+        if aborted:
+            state = "aborted_verified"
+            pending.rename(pending.with_name("aborted-verified-" + evidence["decision"]))
+        else:
+            state = "verified"
+            pending.rename(pending.with_name("passed-" + evidence["instance"]))
     print(
         json.dumps(
             {
                 "service": service,
                 "target": evidence["target"],
-                "state": "catching_up" if code else "verified",
+                "state": state,
             }
         )
     )
@@ -569,7 +646,16 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
     owner = secrets.token_hex(16)
     cid = plan.old.cid
     pending.mkdir(parents=True, mode=0o700)
-    (pending / "plan.json").write_text(json.dumps({"service": service, **plan.summary()}))
+    original = dict(
+        service=service,
+        worker=plan.worker,
+        owner_hash=fingerprint(owner),
+        instance=fingerprint(asdict(plan.old)),
+        peers=fingerprint({k: asdict(v) for k, v in plan.peers.items()}),
+        **plan.summary(),
+    )
+    (pending / "plan.json").write_text(json.dumps(original))
+    decision = pending / "decision.json"
     baseline = pending / "baseline.json"
     try:
         backlog(baseline, verify=False)
@@ -601,6 +687,9 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
         require(inventory(service) == (plan.old, plan.peers), "切换前实例变化")
         require(baseline_digest(baseline) == baseline_hash, "排空期间积压基线变化")
         drained(cid, owner, plan.worker)
+        # 与超时分支互斥，先留切换意图。Compose 丢回执也不得按未切换解除阻断。
+        with decision.open("x") as stream:
+            json.dump({"phase": "switch_requested"}, stream)
         switch_requested = True
         compose(
             service,
@@ -616,6 +705,24 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
             "95",
         )
         switched(service, plan, pending, baseline_hash)
+    except DrainTimeout as exc:
+        receipt = exc.receipt
+        require(
+            receipt["worker_id"] == plan.worker and receipt["owner"] == owner,
+            "排空超时回执与原进程或持有人不符",
+        )
+        with decision.open("x") as stream:
+            json.dump(
+                dict(
+                    phase="drain_timeout",
+                    plan=fingerprint(original),
+                    worker=receipt["worker_id"],
+                    owner_hash=fingerprint(receipt["owner"]),
+                    baseline=baseline_hash,
+                ),
+                stream,
+            )
+        raise
     except BaseException:
         restore(service, plan, owner)
         if switch_requested:
@@ -650,20 +757,22 @@ def main(argv: list[str] | None = None) -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--execute", action="store_true")
     modes.add_argument("--verify", action="store_true")
+    modes.add_argument("--verify-aborted", action="store_true")
     args = parser.parse_args(argv)
     if len(args.service) != 1 or args.timeout <= 0:
         parser.error("每次仅一个 Worker，排空超时须为正整数秒")
     args.service = args.service[0]
-    if not args.verify and not (args.compose_file and args.env_file and args.candidate_src):
+    verify = args.verify or args.verify_aborted
+    if not verify and not (args.compose_file and args.env_file and args.candidate_src):
         parser.error("预检和执行须提供当前 Compose 配置链、环境文件和候选源码绝对路径")
     if args.execute and not HEX.fullmatch(args.expect_plan or ""):
         parser.error("执行须绑定只读预检返回的 --expect-plan")
     try:
-        if args.execute or args.verify:
+        if args.execute or verify:
             with locked():
                 pending = mainline() / "data/worker-rollout/pending"
-                if args.verify:
-                    return verify_pending(args.service, pending)
+                if verify:
+                    return verify_pending(args.service, pending, aborted=args.verify_aborted)
                 require(not pending.exists(), "前一台尚未验收，禁止切换")
                 plan = prepare(args)
                 require(plan.summary()["plan"] == args.expect_plan, "预检计划已变化")

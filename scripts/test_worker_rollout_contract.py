@@ -114,7 +114,7 @@ class Contract(Simulation):
 
     def respond(self, cmd: tuple[str, ...], stdin: str) -> tuple[int, str]:
         if cmd[:3] == (sys.executable, "-B", str(self.root / "scripts/worker_backlog.py")):
-            mode = ("verify", "--baseline") if self.changed else ("snapshot", "--output")
+            mode = ("verify", "--baseline") if self.reports else ("snapshot", "--output")
             assert cmd[3:] == (*mode, str(self.pending / "baseline.json"))
             with redirect_stdout(StringIO()) as stdout:
                 code = backlog.main(list(cmd[3:]))
@@ -126,7 +126,8 @@ class Contract(Simulation):
             if stdin == rollout.CHECK:
                 assert cmd[3] == self.before["db"]
                 assert f"worker={self.original}" in cmd
-                assert self.state == ("running" if self.changed else "drained")
+                aborted = (self.pending / "decision.json").exists() and not self.changed
+                assert self.state == ("running" if self.changed or aborted else "drained")
                 return 0, self.counts
             assert cmd[3:5] == (self.before["db"][:12], "psql")
             assert "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" in stdin
@@ -263,7 +264,8 @@ def test_drain_timeout_blocks_rollout_until_consumer_can_finish(
     sim = harness
     args = sim.preflight(capsys)
     args[args.index("--timeout") + 1] = "1"
-    sim.samples = [raw(snap(task(1)))]
+    sim.samples = [raw(snap(task(1))), raw(snap(task(1, "SUCCESS", updated_us=T + M), minute=2))]
+    verify = ["--service", sim.service, "--verify-aborted"]
     old = sim.consumer
     old.finish.clear()
     assert rollout.main(args) == 3
@@ -272,6 +274,7 @@ def test_drain_timeout_blocks_rollout_until_consumer_can_finish(
     owner = sim.owner
     assert owner is not None
     assert ("drain", 1, "draining", owner) in sim.replies
+    assert rollout.main(verify) == 3
     before_finish = sim.replies[-1]
     assert before_finish == ("status", 0, "draining", owner)
     assert not sim.changed
@@ -283,6 +286,11 @@ def test_drain_timeout_blocks_rollout_until_consumer_can_finish(
     assert sim.pending.exists()
     assert rollout.main(args) == 3
     assert sim.actions.count("drain") == 1
+    capsys.readouterr()
+    assert rollout.main(verify) == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "aborted_verified"
+    assert sim.actions == ["snapshot", "drain", "verify"]
+    assert not sim.pending.exists()
 
 
 def test_late_unknown_cost_keeps_successful_task_unverified(

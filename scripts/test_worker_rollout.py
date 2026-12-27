@@ -108,7 +108,18 @@ class Simulation:
                     Path(cmd[5]).write_text('{"frozen":true}')
                 return 0, '{"snapshot":true}'
             assert cmd[3:5] == ("verify", "--baseline")
-            assert self.changed
+            if not self.changed:
+                assert self.state == "running"
+                return self.verify_code, json.dumps(
+                    dict(
+                        status="catching_up" if self.verify_code == 2 else "complete",
+                        exit_code=self.verify_code,
+                        scope="created_tasks_only",
+                        alerts=[],
+                        baseline_unattributed_reservations=0,
+                        unattributed_reservations=0,
+                    )
+                )
             return self.verify_code, "bad" if self.fault == "bad_verify" else '{"checked":true}'
         assert cmd[0] == "docker"
         if cmd[1] == "context":
@@ -138,7 +149,7 @@ class Simulation:
             assert "worker=worker-old" in cmd
             assert stdin == roll.CHECK
             assert "BEGIN READ ONLY" in stdin
-            if self.changed:
+            if self.changed or self.state == "running":
                 assert self.state == "running"
                 if self.fault == "late_charge":
                     return 0, "0|0|1"
@@ -225,6 +236,11 @@ class Simulation:
             if self.fault == "drain_timeout":
                 self.state = "draining"
                 raise subprocess.TimeoutExpired(cmd, 12)
+            if self.fault == "drain_incomplete":
+                self.state = "draining"
+                return 1, json.dumps(
+                    dict(worker_id=self.worker, state=self.state, owner=self.owner)
+                )
             if self.fault == "broken_drain":
                 return 0, "{"
             if self.fault == "interrupt":
@@ -522,3 +538,28 @@ def test_reject_source_links(sim: Simulation) -> None:
     (sim.new / "finintel/shadow.py").symlink_to(sim.old / "finintel/entrypoints/worker.py")
     assert roll.main(sim.args) == 3
     assert not sim.actions
+
+
+def test_confirm_aborted_drain_only_after_original_worker_resumes(
+    sim: Simulation, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = sim.preflight(capsys)
+    sim.fault = "drain_incomplete"
+    verify = ["--service", sim.service, "--verify-aborted"]
+    assert roll.main(args) == 3
+    assert roll.main(verify) == 3
+    sim.state, sim.owner = "running", None
+    assert roll.main(["--service", sim.service, "--verify"]) == 3
+    assert roll.main(args) == 3
+    sim.verify_code = 2
+    assert roll.main(verify) == 2
+    assert sim.pending.exists()
+    capsys.readouterr()
+    sim.verify_code = 0
+    assert roll.main(verify) == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "aborted_verified"
+    assert sim.actions == ["snapshot", "drain", "verify", "verify"]
+    assert not sim.pending.exists()
+    (archived,) = sim.pending.parent.glob("aborted-verified-*")
+    assert (archived / "baseline.json").is_file()
+    assert not list(sim.pending.parent.glob("passed-*"))
