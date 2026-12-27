@@ -164,14 +164,24 @@ def mainline() -> Path:
     return root
 
 
+def check_lock(fd: int) -> None:
+    # flock 跟随已打开的文件。路径被删后重建时，另一进程可同时持有新文件的锁。
+    info = os.fstat(fd)
+    require(
+        stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and os.path.samestat(info, LOCK.lstat()),
+        "发布锁文件已变化，停止操作并核对现场",
+    )
+
+
 @contextmanager
-def locked() -> Iterator[None]:
+def locked() -> Iterator[int]:
     with os.fdopen(os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise Refused("已有发布持锁") from exc
-        yield
+        check_lock(handle.fileno())
+        yield handle.fileno()
 
 
 @dataclass(frozen=True)
@@ -498,12 +508,13 @@ def prepare(args: argparse.Namespace, *, draining: tuple[str, str] | None = None
     return Plan(old, peers, worker, rollback, digest, config, new_hash, str(candidate))
 
 
-def restore(service: str, plan: Plan, owner: str) -> None:
+def restore(service: str, plan: Plan, owner: str, lock_fd: int) -> None:
     # 即使 drain 超时或应答损坏也复查。绝不用服务名寻址，避免误恢复新进程。
     old = plan.old
     require(
         inspect_instances(old.cid, recovery=True) == {service: old}, "原实例变化，不发送恢复命令"
     )
+    require(source_digest(source(old), old.cid) == plan.rollback, "原源码变化，不发送恢复命令")
     state = control(old.cid)
     require(state["worker_id"] == plan.worker, "进程已更换，不发送恢复命令")
     if state["state"] == "running" and state["owner"] is None:
@@ -512,6 +523,7 @@ def restore(service: str, plan: Plan, owner: str) -> None:
         state["owner"] == owner and state["state"] in ("draining", "drained"),
         "排空归属变化，不发送恢复命令",
     )
+    check_lock(lock_fd)
     try:
         control(old.cid, "resume", "--owner", owner)
     except Refused:
@@ -685,7 +697,7 @@ def switched_evidence(pending: Path) -> Json:
     return evidence
 
 
-def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int:
+def verify_pending(service: str, pending: Path, lock_fd: int, *, aborted: bool = False) -> int:
     identity = pending_identity(pending)
     record = pending / "switched.json"
     if aborted:
@@ -705,6 +717,7 @@ def verify_pending(service: str, pending: Path, *, aborted: bool = False) -> int
     gate(service)
     check_worker(service, evidence)
     require(pending_identity(pending) == identity, "复核期间发布证据变化")
+    check_lock(lock_fd)
     state = "catching_up"
     if code == 0:
         if aborted:
@@ -769,7 +782,7 @@ def switched(service: str, plan: Plan, pending: Path, baseline_hash: str, plan_h
         json.dump(evidence, stream)
 
 
-def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
+def execute(args: argparse.Namespace, plan: Plan, pending: Path, lock_fd: int) -> int:
     service = args.service
     owner = secrets.token_hex(16)
     cid = plan.old.cid
@@ -795,8 +808,10 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
         require(prepare(args) == plan, "预检后现场已变化")
         require(pending_identity(pending) == identity, "排空前发布证据变化")
     except BaseException:
+        check_lock(lock_fd)
         pending.rename(pending.with_name("cancelled-" + secrets.token_hex(16)))
         raise
+    check_lock(lock_fd)
     switch_requested = False
     try:
         response = control(
@@ -818,13 +833,22 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
         quiescent(plan.peers["db"].cid, plan.worker)
         gate(service)
         require(inventory(service) == (plan.old, plan.peers), "切换前实例变化")
+        # 门禁和盘点会跨进程耗时，期间回退包、候选包及旧进程费用都可能变化。
+        require(
+            source_digest(source(plan.old), cid) == plan.rollback
+            and source_digest(args.candidate_src) == plan.candidate,
+            "切换前回退或候选源码变化",
+        )
         require(baseline_digest(baseline) == baseline_hash, "排空期间积压基线变化")
+        quiescent(plan.peers["db"].cid, plan.worker)
         drained(cid, owner, plan.worker)
         require(pending_identity(pending) == identity, "排空期间发布证据变化")
+        check_lock(lock_fd)
         # 与超时分支互斥，先留切换意图。Compose 丢回执也不得按未切换解除阻断。
         plan_hash = fingerprint(original)
         with decision.open("x") as stream:
             json.dump({"phase": "switch_requested", "plan": plan_hash}, stream)
+        check_lock(lock_fd)
         switch_requested = True
         compose(
             service,
@@ -839,8 +863,10 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
             "--wait-timeout",
             "95",
         )
+        check_lock(lock_fd)
         switched(service, plan, pending, baseline_hash, plan_hash)
     except DrainTimeout as exc:
+        check_lock(lock_fd)
         receipt = exc.receipt
         require(
             receipt["worker_id"] == plan.worker and receipt["owner"] == owner,
@@ -859,13 +885,15 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
             )
         raise
     except BaseException:
-        restore(service, plan, owner)
+        check_lock(lock_fd)
+        restore(service, plan, owner, lock_fd)
+        check_lock(lock_fd)
         if switch_requested:
             # Compose 应答失败后，即使此刻仍是旧实例，也不能证明替换一定未发生。
             raise Refused("已确认原进程接单，切换结果仍不明确，保留基线待核对") from None
         pending.rename(pending.with_name("cancelled-" + secrets.token_hex(16)))
         raise
-    return verify_pending(service, pending)
+    return verify_pending(service, pending, lock_fd)
 
 
 def drained(cid: str, owner: str, worker: str) -> str:
@@ -904,15 +932,17 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("执行须绑定只读预检返回的 --expect-plan")
     try:
         if args.execute or verify:
-            with locked():
+            with locked() as lock_fd:
                 pending = mainline() / "data/worker-rollout/pending"
                 if verify:
-                    return verify_pending(args.service, pending, aborted=args.verify_aborted)
+                    return verify_pending(
+                        args.service, pending, lock_fd, aborted=args.verify_aborted
+                    )
                 require(not os.path.lexists(pending), "前一台尚未验收，禁止切换")
                 require(pending.resolve() == pending, "发布目录含链接")
                 plan = prepare(args)
                 require(plan.summary()["plan"] == args.expect_plan, "预检计划已变化")
-                return execute(args, plan, pending)
+                return execute(args, plan, pending, lock_fd)
         print(json.dumps(prepare(args).summary()))
         return 0
     except Refused as exc:

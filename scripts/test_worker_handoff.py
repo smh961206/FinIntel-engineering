@@ -189,3 +189,66 @@ def test_handoff_and_rollback_with_new_work_and_late_settlement(
     for key in ("owner_hash", "target", "worker", "baseline"):
         assert second[key] != first[key]
     assert not sim.pending.exists()
+
+
+@pytest.mark.parametrize("fault", ["late_charge", "late_attempt", "candidate", "rollback", "lock"])
+def test_evidence_changes_during_last_gate_must_stop_before_compose(
+    sim: Simulation, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    original = sim.respond
+    first_clear = changed = False
+
+    def race(cmd: tuple[str, ...], stdin: str) -> tuple[int, str]:
+        nonlocal first_clear, changed
+        result = original(cmd, stdin)
+        if stdin == roll.CHECK:
+            first_clear = True
+            if changed and fault in {"late_charge", "late_attempt"}:
+                return 0, "0|0|1" if fault == "late_charge" else "1|0|0"
+        if first_clear and not changed and str(sim.root / "scripts/check_live_recovery.py") in cmd:
+            changed = True
+            if fault in {"candidate", "rollback"}:
+                src = sim.new if fault == "candidate" else sim.old
+                (src / "finintel/entrypoints/worker.py").write_text("# 换包")
+            if fault == "lock":
+                roll.LOCK.unlink()
+                roll.LOCK.touch()
+        return result
+
+    monkeypatch.setattr(sim, "respond", race)
+    assert roll.main(sim.preflight(capsys)) == 3
+    assert changed
+    assert "up" not in sim.actions
+    if fault in {"lock", "rollback"}:
+        assert sim.pending.exists()
+        assert "resume" not in sim.actions
+    else:
+        assert sim.actions == ["snapshot", "drain", "resume"]
+
+
+@pytest.mark.parametrize("aborted", [False, True])
+def test_lock_replaced_during_recheck_cannot_archive(
+    sim: Simulation,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    aborted: bool,
+) -> None:
+    original = sim.respond
+
+    def replace_lock(cmd: tuple[str, ...], stdin: str) -> tuple[int, str]:
+        result = original(cmd, stdin)
+        if "verify" in cmd:
+            roll.LOCK.unlink()
+            roll.LOCK.touch()
+        return result
+
+    monkeypatch.setattr(sim, "respond", replace_lock)
+    args = sim.preflight(capsys)
+    if aborted:
+        sim.fault = "drain_incomplete"
+        assert roll.main(args) == 3
+        sim.state, sim.owner = "running", None
+        args = ["--service", sim.service, "--verify-aborted"]
+    assert roll.main(args) == 3
+    assert sim.pending.exists()
+    assert sim.actions[-1] == "verify"
