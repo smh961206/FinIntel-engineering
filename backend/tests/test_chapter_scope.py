@@ -12,13 +12,14 @@ import pytest
 from finintel.db.models import Task
 from finintel.runtime.task_context import read_summary_results, task_scope
 from finintel.timeline.coverage import Missing
-from finintel.timeline.summary_tasks import WORKFLOW, next_stage
+from finintel.timeline.summary_tasks import WORKFLOW, chapter_material, next_stage
+from finintel.timeline.transcript_final import FrozenInput
 from test_summary_stage_recovery import _execution, _fixture, _publish, _task
 from test_transcript_summary_plan import _jobs
 
 
 @pytest.fixture(scope="module")
-def seven() -> Task:
+def frozen_seven() -> FrozenInput:
     frozen = _fixture(14)
     lines = frozen.coverage.lines
     gaps = tuple(
@@ -30,9 +31,14 @@ def seven() -> Task:
         )
         for i in range(2, 14, 2)
     )
-    frozen = replace(
+    return replace(
         frozen, coverage=frozen.coverage.model_copy(update={"gaps": gaps, "partial": True})
     )
+
+
+@pytest.fixture(scope="module")
+def seven(frozen_seven: FrozenInput) -> Task:
+    frozen = frozen_seven
     base = _jobs(frozen.coverage)[0]
     initial = next_stage(base, frozen, None, [], settled=set())
     assert initial
@@ -185,3 +191,72 @@ def test_model_preview_is_preserved_even_if_it_mentions_the_first_line(seven: Ta
     _model(task, 1)
     task.result_manifest["output"]["brief"] = "原文摘录：模型正文"
     _check_preview(task, "原文摘录：模型正文")
+
+
+@pytest.mark.parametrize("fault", ["last", "shift", "duplicate", "source", "stale", "incomplete"])
+def test_chapter_reuse_checks_frozen_and_manual_paths(
+    seven: Task, frozen_seven: FrozenInput, fault: str
+) -> None:
+    task = deepcopy(seven)
+    assert len(chapter_material(task)[1]) == len(chapter_material(task, frozen_seven)[1]) == 7
+    steps = _steps(task)
+    if fault == "last":
+        del steps["chapter_page:6"]
+    elif fault == "shift":
+        a, b = steps["chapter_page:0"]["output"], steps["chapter_page:1"]["output"]
+        b["sections"][0]["anchor_refs"].append(a["sections"][0]["anchor_refs"].pop())
+    elif fault == "duplicate":
+        task.result_manifest.pop("chapter_plan")
+        steps["chapter_page:1"]["output"]["sections"][0]["anchor_refs"].append(
+            steps["chapter_page:0"]["output"]["sections"][0]["anchor_refs"][0]
+        )
+    elif fault == "source":
+        task.result_manifest["source_task_id"] = str(task.id)
+    elif fault == "stale":
+        task.result_manifest["chapter_plan"]["digest"] = "other"
+    else:
+        task.result_manifest["next_request"] = "chapter_page:7"
+    with pytest.raises(ValueError, match="检查点"):
+        chapter_material(task)
+    with pytest.raises(ValueError, match="检查点"):
+        chapter_material(task, frozen_seven)
+
+
+@pytest.mark.parametrize("fault", ["self", "run", "orphan"])
+def test_recovery_provenance_agrees_in_display_and_reuse(seven: Task, fault: str) -> None:
+    task = deepcopy(seven)
+    spec = task.input_manifest["semantic_inputs"]
+    if fault == "self":
+        spec["recovered_from_task_id"] = task.result_manifest["source_task_id"] = str(task.id)
+    elif fault == "run":
+        task.result_manifest["run_ids"] = [str(uuid4())]
+    else:
+        del spec["recovered_from_task_id"]
+    assert task_scope(task) == "分章整理 · 已处理 7 页 · 本地摘录"
+    with pytest.raises(ValueError, match="检查点"):
+        chapter_material(task)
+
+
+def test_legacy_reuse_allows_repeated_citations_inside_page(
+    seven: Task, frozen_seven: FrozenInput
+) -> None:
+    task = deepcopy(seven)
+    task.result_manifest.pop("chapter_plan")
+    _model(task, 1)
+    sections = _steps(task)["chapter_page:0"]["output"]["sections"]
+    sections.append({**sections[0], "text": "同一段的第二个观点"})
+    assert chapter_material(task) == chapter_material(task, frozen_seven)
+
+
+def test_manual_reuse_rejects_duplicate_refs_even_if_union_matches() -> None:
+    from finintel.timeline.manual import published_chapters
+    from test_summary_delivery import _publication
+
+    publisher, head, report, chapter = _publication("SUCCESS", "overview")
+    steps = _steps(chapter)
+    steps["chapter_page:1"] = deepcopy(steps["chapter_page:0"])
+    steps["chapter_page:1"]["run_id"] = str(uuid4())
+    db = AsyncMock()
+    db.scalars.return_value = [chapter]
+    with pytest.raises(ValueError, match="检查点"):
+        asyncio.run(published_chapters(db, head, publisher, report))

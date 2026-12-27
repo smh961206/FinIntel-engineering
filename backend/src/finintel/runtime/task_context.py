@@ -8,6 +8,7 @@ from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Subquery
 
+from finintel.chapter_evidence import chapter_hashes, chapter_origin_matches, page_source
 from finintel.db.models import (
     AgentRun,
     BudgetPeriod,
@@ -138,93 +139,6 @@ def playback_start_ms(task: Task, segment: TranscriptSegment | None) -> int | No
     return None
 
 
-def _uuid_text(value: object) -> bool:
-    try:
-        return isinstance(value, str) and str(UUID(value)) == value
-    except ValueError:
-        return False
-
-
-def _page_source(
-    step: dict[str, object], digest: object, expected: str | None = None
-) -> str | None:
-    """空字符串表示模型页，None 表示缺少可用的分章凭据。"""
-    if not _plain(digest) or step.get("digest") != digest:
-        return None
-    output = _mapping(step.get("output"))
-    sections = output.get("sections")
-    if not isinstance(sections, list) or not sections:
-        return None
-    refs: set[str] = set()
-    for item in sections:
-        row = _mapping(item)
-        anchors = row.get("anchor_refs")
-        if not (
-            _plain(row.get("text"))
-            and isinstance(anchors, list)
-            and anchors
-            and all(_uuid_text(a) for a in anchors)
-        ):
-            return None
-        refs.update(anchors)
-    if expected is not None:
-        from finintel.ai.resources import canonical_sha256
-
-        if canonical_sha256(sorted(refs)) != expected:
-            return None
-    brief = output.get("brief_anchor_refs")
-    if brief is not None and not (
-        isinstance(brief, list) and brief and all(isinstance(a, str) and a in refs for a in brief)
-    ):
-        return None
-    run = _uuid_text(step.get("run_id"))
-    if "local_anchor_refs" in step or "model_failure" in step or (run and step.get("local")):
-        local = step.get("local_anchor_refs")
-        if not (
-            run
-            and step.get("local") is True
-            and step.get("model_failure") == "uncited_chapter_anchors"
-            and isinstance(local, list)
-            and local
-            and all(isinstance(a, str) and a in refs for a in local)
-            and len(set(local)) == len(local)
-        ):
-            return None
-        # 补引只追加独立的原文小节。标记与实际小节冲突时不能报成整页本地。
-        local_refs = set(local)
-        found: set[str] = set()
-        for section in sections:
-            anchors = set(section["anchor_refs"])
-            if anchors & local_refs:
-                if section.get("heading") != "逐字稿原文" or not anchors <= local_refs:
-                    return None
-                found.update(anchors)
-            elif found:
-                return None
-        if found != local_refs:
-            return None
-        return "本地摘录" if local_refs == refs else "本地补引"
-    if step.get("local") is True and not step.get("run_id"):
-        return "本地摘录"
-    return "" if run else None
-
-
-def _chapter_hashes(plan: object, digest: object) -> list[str] | None:
-    data = _mapping(plan)
-    hashes = data.get("anchor_hashes")
-    if (
-        not _plain(digest)
-        or data.get("digest") != digest
-        or not isinstance(hashes, list)
-        or not hashes
-        or _number(data.get("page_count")) != len(hashes)
-        or not all(isinstance(h, str) and re.fullmatch("[0-9a-f]{64}", h) for h in hashes)
-        or len(set(hashes)) != len(hashes)
-    ):
-        return None
-    return hashes
-
-
 def _source_label(pages: list[int], label: str) -> str:
     which = "、".join(map(str, sorted(pages)[:3]))
     suffix = f"等 {len(pages)} 页" if len(pages) > 3 else ""
@@ -237,7 +151,7 @@ def chapter_scope(task: Task, *, delivered: bool) -> str:
     digest = spec.get("digest")
     result = task.result_manifest
     workflow = _mapping(_mapping(result.get("workflows")).get("summary-v1"))
-    hashes = _chapter_hashes(result.get("chapter_plan"), digest)
+    hashes = chapter_hashes(result.get("chapter_plan"), digest)
     pages: dict[int, str] = {}
     page_keys = 0
     for key, value in _mapping(workflow.get("steps")).items():
@@ -250,7 +164,7 @@ def chapter_scope(task: Task, *, delivered: bool) -> str:
         index = int(match[1])
         if hashes and index >= len(hashes):
             continue
-        source = _page_source(_mapping(value), digest, hashes[index] if hashes else None)
+        source = page_source(_mapping(value), digest, hashes[index] if hashes else None)
         if source is not None:
             pages[index] = source
     count = len(pages)
@@ -264,17 +178,9 @@ def chapter_scope(task: Task, *, delivered: bool) -> str:
         and spec.get("recovered_from_task_id")
     ):
         total = count
-    source_id = spec.get("recovered_from_task_id")
     if count == total and (
         (task.state != "SUCCESS" and not delivered)
-        or (
-            source_id is not None
-            and (
-                not _uuid_text(source_id)
-                or source_id != result.get("source_task_id")
-                or task.input_manifest.get("external_side_effects") is not False
-            )
-        )
+        or not chapter_origin_matches(task)
         or page_keys != count
         or set(pages) != set(range(count))
         or workflow.get("inflight") != []
@@ -347,7 +253,7 @@ def task_scope(
                 if parts[0] == "chapter_page":
                     workflows = _mapping(task.result_manifest.get("workflows"))
                     steps = _mapping(_mapping(workflows.get("summary-v1")).get("steps"))
-                    source = _page_source(_mapping(steps.get(key)), data.get("digest"))
+                    source = page_source(_mapping(steps.get(key)), data.get("digest"))
                     return f"{PROFILE_PHASES['chapter_page']} · 第 {index} 页" + (
                         f" · {source}" if source else ""
                     )
