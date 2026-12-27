@@ -1,0 +1,46 @@
+"""PT-025、PT-026 在外呼前核验本任务全部尝试的费用和重发许可。"""
+
+from collections.abc import Mapping
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.models import AgentRun, TaskAttempt, UsageLedger, UsageReservation
+
+
+async def prior_usage_blocks(
+    db: AsyncSession, task_id: UUID, manifest: Mapping[str, object]
+) -> bool:
+    rows = (
+        await db.execute(
+            select(
+                UsageReservation.state,
+                UsageLedger.id,
+                UsageLedger.quality,
+                UsageLedger.usage.contains({"real_supplier_spend": True}),
+            )
+            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+            .where(
+                TaskAttempt.task_id == task_id,
+                UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+            )
+            .limit(2)
+        )
+    ).all()
+    if not rows:
+        return "resend_ledger_id" in manifest
+    # 一次许可仅对应一笔真实对账。普通回执、其他未决预留或孤立许可均不能放行。
+    approved = manifest.get("resend_ledger_id")
+    if not approved or len(rows) != 1:
+        return True
+    state, ledger_id, quality, real_spend = rows[0]
+    return not (
+        state == "settled"
+        and quality == "reconciled"
+        and real_spend is True
+        and ledger_id is not None
+        and str(ledger_id) == approved
+    )

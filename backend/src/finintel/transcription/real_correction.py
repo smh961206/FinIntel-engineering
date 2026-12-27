@@ -35,8 +35,6 @@ from finintel.db.models import (
     Task,
     TaskAttempt,
     TranscriptSegment,
-    UsageLedger,
-    UsageReservation,
     VersionCitation,
     VersionInput,
 )
@@ -51,6 +49,7 @@ from .candidates import Term, apply_proposals, load_seed, relevant_terms
 from .correction import CorrectionInput, _snapshot
 from .pilot import bind_text_pilot
 from .reading_layout import SourceLine
+from .resend import prior_usage_blocks
 
 KIND = "live_segment.correct"
 HANDLER = "live_correct_real"
@@ -522,41 +521,9 @@ class RealCorrectionHandler:
             async with self.runtime.database.session() as db:
                 line, raw, nearby, selected, personal, approved = await self._inputs(db, spec)
                 current_task = (await context.runtime.get_task(context.claim.task_id)).task
-                resend_ledger = str(current_task.result_manifest.get("resend_ledger_id") or "")
-                prior_rows = list(
-                    (
-                        await db.execute(
-                            select(
-                                UsageReservation.state,
-                                UsageLedger.id,
-                                UsageLedger.quality,
-                            )
-                            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                            .outerjoin(
-                                UsageLedger,
-                                UsageLedger.reservation_id == UsageReservation.id,
-                            )
-                            .where(
-                                TaskAttempt.task_id == context.claim.task_id,
-                                UsageReservation.state.in_(
-                                    ("reserved", "submitted", "unknown", "settled")
-                                ),
-                            )
-                        )
-                    ).all()
-                )
-                blocking = [
-                    row
-                    for row in prior_rows
-                    if not (
-                        row[0] == "settled"
-                        and row[2] in ("reported", "reconciled")
-                        and resend_ledger
-                        and str(row[1]) == resend_ledger
-                    )
-                ]
-                if blocking:
+                if await prior_usage_blocks(
+                    db, context.claim.task_id, current_task.result_manifest
+                ):
                     raise WorkerExecutionError(
                         "CORRECTION_PRIOR_USAGE",
                         "已有校对费用或未完成预留，需核对后恢复",
