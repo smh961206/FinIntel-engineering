@@ -1,0 +1,275 @@
+"""任务中心、直播进度共用的只读交付投影。不得用于调度、重算或费用授权。"""
+
+from typing import Any
+
+from sqlalchemy import ColumnElement, Numeric, Text, and_, case, cast, column, func, or_, select
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, UUID
+from sqlalchemy.orm import aliased
+
+from finintel.db.models import (
+    AgentRun,
+    Document,
+    DocumentVersion,
+    Report,
+    Task,
+    TaskAttempt,
+    UsageLedger,
+    UsageReservation,
+)
+from finintel.runtime.ledger_usage import reservation_runs
+
+_SCHEMA = "transcript_final_v1"
+
+
+def _uuid(value: Any) -> Any:
+    # 保护坏清单，保持版本主键列可用索引。
+    return case(
+        (value.regexp_match("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"), cast(value, UUID))
+    )
+
+
+def _clear(task: Any) -> ColumnElement[bool]:
+    result = task.result_manifest
+    pending = (
+        select(TaskAttempt.task_id)
+        .select_from(reservation_runs())
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(UsageReservation.state.in_(("reserved", "submitted", "unknown")))
+        .correlate(None)
+    )
+    return and_(
+        task.id.not_in(pending),
+        task.control_reason.is_distinct_from("unknown_external_side_effect"),
+        result["manual_reconciliation_required"].astext.is_distinct_from("true"),
+        *(
+            func.coalesce(item["side_effect_state"].astext, "").not_in(("submitted", "unknown"))
+            for item in (result, result["failure"], result["recovery"])
+        ),
+    )
+
+
+def _pages(task: Any) -> ColumnElement[bool]:
+    """历史本地补救须有连续页、逐页产出和同输入已发布报告的全部原文引用。"""
+    result = task.result_manifest
+    spec = task.input_manifest["semantic_inputs"]
+    workflow = result["workflows"]["summary-v1"]
+    steps = workflow["steps"]
+    entries = func.jsonb_each(
+        case((func.jsonb_typeof(steps) == "object", steps), else_=func.jsonb_build_object())
+    ).table_valued(column("key", Text), column("value", JSONB))
+    key, step = entries.c.key, entries.c.value
+    page = key.regexp_match("^chapter_page:(0|[1-9][0-9]{0,6})$")
+    index = case((page, cast(func.split_part(key, ":", 2), Numeric)))
+    sections = step["output"]["sections"]
+    valid = and_(
+        or_(page, key.regexp_match("^chapter_merge:[0-9]+:[0-9]+$")),
+        step["digest"].astext == spec["digest"].astext,
+        or_(step.contains({"local": True}), _uuid(step["run_id"].astext).is_not(None)),
+        func.jsonb_typeof(sections) == "array",
+        sections[0].is_not(None),
+        ~sections.path_exists(
+            cast(
+                '$[*] ? (!exists(@.anchor_refs[0]) || @.anchor_refs.type() != "array" '
+                '|| !exists(@.text) || @.text.type() != "string" || @.text == "")',
+                JSONPATH,
+            )
+        ),
+    )
+    # 逐行聚合，只扫描该任务的检查点。缺失字段也必须计作无效。
+    refs = func.jsonb_path_query_array(
+        func.jsonb_agg(sections).filter(page), cast("$[*][*].anchor_refs[*]", JSONPATH), type_=JSONB
+    )
+    expected = func.jsonb_path_query_array(
+        DocumentVersion.payload, cast("$.coverage.lines[*].anchor_id", JSONPATH), type_=JSONB
+    )
+    complete = (
+        select(
+            func.bool_and(valid.is_(True))
+            & (func.max(index) + 1 == func.count().filter(page))
+            & refs.contains(expected)
+            & refs.contained_by(expected)
+        )
+        .select_from(entries)
+        .correlate(task, DocumentVersion)
+        .scalar_subquery()
+    )
+    return and_(
+        task.input_manifest.contains({"external_side_effects": False}),
+        result["source_task_id"].astext == spec["recovered_from_task_id"].astext,
+        _uuid(spec["recovered_from_task_id"].astext).is_not(None),
+        result["next_request"].astext.is_(None),
+        result["chapters"][0]["sections"][0].is_not(None),
+        workflow["inflight"] == [],
+        DocumentVersion.payload["coverage"]["lines"][0]["anchor_id"].astext.is_not(None),
+        complete,
+    )
+
+
+def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
+    spec = task.input_manifest["semantic_inputs"]
+    version = DocumentVersion
+    payload = version.payload
+    view = payload["view"]
+    session = spec["session_id"].astext
+    query = (
+        select(version.id)
+        .join(Document, Document.id == version.document_id)
+        .join(Report, Report.document_id == Document.id)
+        .where(
+            Document.content_id == task.content_id,
+            Document.kind == "report",
+            Document.state == "active",
+            Document.current_version_id.is_not(None),
+            Report.content_id == task.content_id,
+            Report.kind == "live_transcript",
+            Report.report_key == _SCHEMA + ":" + session,
+            version.origin == "ai",
+            version.schema_version == _SCHEMA,
+            version.input_hash == spec["digest"].astext,
+            payload["coverage"]["session_id"].astext == session,
+            payload["coverage"]["content_id"].astext == cast(task.content_id, Text),
+            payload.contains({"simulated": False}),
+            view["content_id"].astext == cast(task.content_id, Text),
+            view["session_id"].astext == session,
+            func.btrim(view["title"].astext) != "",
+            func.btrim(view["brief"]["text"].astext) != "",
+            view["citations"][0]["anchor_id"].astext.is_not(None),
+        )
+        .correlate(task)
+    )
+    if chapters:
+        publisher = aliased(Task)
+        query = query.join(publisher, publisher.id == _uuid(payload["task_id"].astext)).where(
+            publisher.kind == "live.summary",
+            publisher.content_id == task.content_id,
+            publisher.input_manifest["semantic_inputs"]["digest"].astext == spec["digest"].astext,
+            publisher.input_manifest["semantic_inputs"]["session_id"].astext == session,
+            publisher.state.in_(("SUCCESS", "PARTIAL_SUCCESS")),
+            publisher.input_manifest["semantic_inputs"]["base"].astext.is_not_distinct_from(
+                spec["base"].astext
+            ),
+            publisher.result_manifest["result_version_ids"]
+            == func.jsonb_build_array(cast(version.id, Text)),
+            _pages(task),
+        )
+    else:
+        ids = task.result_manifest["result_version_ids"]
+        query = query.where(
+            version.id == _uuid(ids[0].astext),
+            ids[1].is_(None),
+            payload["task_id"].astext == cast(task.id, Text),
+        )
+    return query.exists()
+
+
+def _amount(value: Any) -> Any:
+    return case(
+        (
+            value.regexp_match("^[0-9]{1,18}([.][0-9]{1,18})?([Ee]-?[0-9]{1,2})?$"),
+            cast(value, Numeric),
+        )
+    )
+
+
+def _empty_asr(task: Any) -> ColumnElement[bool]:
+    """与 coverage._verified_no_speech 的双请求分支对齐，并核对版本、运行和账本归属。"""
+    result = task.result_manifest
+    p = DocumentVersion.payload
+    first, second = p["attempts"][0], p["attempts"][1]
+    request = "provider_request_id"
+    return (
+        select(DocumentVersion.id)
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .join(AgentRun, AgentRun.id == DocumentVersion.agent_run_id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+        .join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+        .where(
+            DocumentVersion.id == _uuid(result["raw_version_id"].astext),
+            result["result_version_ids"] == func.jsonb_build_array(cast(DocumentVersion.id, Text)),
+            Document.kind == "raw_asr",
+            Document.content_id == task.content_id,
+            DocumentVersion.schema_version == "raw_asr.v1",
+            func.btrim(DocumentVersion.body) == "",
+            TaskAttempt.task_id == task.id,
+            AgentRun.state == "VALIDATED",
+            UsageLedger.id == _uuid(result["ledger_id"].astext),
+            UsageReservation.state == "settled",
+            p.contains({"simulated": False, "text": "", "usage": {"requests": 2}}),
+            p["attempts"][2].is_(None),
+            func.btrim(p[request].astext) != "",
+            func.btrim(first[request].astext) != "",
+            func.btrim(first[request].astext) != func.btrim(p[request].astext),
+            second[request].astext == p[request].astext,
+            first.contains({"role": "initial", "preprocessing": "pcm16-v1"}),
+            second.contains({"role": "empty_recovery", "preprocessing": "gain-v1"}),
+            func.btrim(p["cost_currency"].astext) != "",
+            *(
+                and_(
+                    attempt.contains({"outcome": "empty", "usage": {"requests": 1}}),
+                    attempt["cost_currency"].astext == p["cost_currency"].astext,
+                    _amount(attempt["duration_seconds"].astext)
+                    == _amount(p["duration_seconds"].astext),
+                )
+                for attempt in (first, second)
+            ),
+            *(
+                _amount(first[path].astext) + _amount(second[path].astext)
+                == _amount(p[path].astext)
+                for path in (("usage", "audio_seconds"), ("actual_cost",))
+            ),
+        )
+        .correlate(task)
+        .exists()
+    )
+
+
+def _review(task: Any) -> ColumnElement[bool]:
+    report = task.result_manifest["prompt_review"]
+    return and_(
+        report["mode"].astext.in_(("provider", "replay")),
+        func.btrim(report["task_code"].astext) != "",
+        func.jsonb_typeof(report["sample_version_ids"]) == "array",
+        func.jsonb_typeof(report["safe_to_review"]) == "boolean",
+        *(
+            and_(
+                func.jsonb_typeof(side["valid"]) == "boolean",
+                side["cost_unknown"].astext.is_distinct_from("true"),
+                func.btrim(side["model"].astext) != "",
+                side["elapsed_ms"].astext.regexp_match("^[0-9]+$"),
+                or_(
+                    func.jsonb_typeof(side["output"]) == "object",
+                    and_(side.contains({"valid": False}), func.btrim(side["reason"].astext) != ""),
+                ),
+            )
+            for side in (report["baseline"], report["candidate"])
+        ),
+    )
+
+
+def delivery_state(task: Any = Task) -> ColumnElement[str]:
+    """支持 Task 和 aliased(Task)。只为历史部分完成核验交付，其他状态直接沿用。"""
+    spec = task.input_manifest["semantic_inputs"]
+    evidence = case(
+        (
+            and_(task.kind.in_(("live.summary", "live.analysis")), spec["code"].astext == "PT-010"),
+            case(
+                (spec["summary_stage"].astext == "chapters", _summary(task, chapters=True)),
+                else_=_summary(task, chapters=False),
+            ),
+        ),
+        (
+            and_(
+                task.kind == "live_segment.asr",
+                task.result_manifest["empty_recovery"].astext == "still_empty",
+            ),
+            _empty_asr(task),
+        ),
+        (or_(task.kind == "prompt.test", task.kind.like("prompt.test.%")), _review(task)),
+        else_=False,
+    )
+    return case(
+        (task.state != "PARTIAL_SUCCESS", task.state),
+        (and_(evidence, _clear(task)), "SUCCESS"),
+        else_=task.state,
+    )
