@@ -1,0 +1,644 @@
+"""M1-14 本机单实例发布。仅替换已有 /app/src 只读绑定，保持镜像及其他配置。
+
+--service、--compose-file（按现行顺序重复）、--env-file、--candidate-src 默认只读预检。
+审核实例、回退和候选源码摘要后，同参数追加 --execute --expect-plan <plan>。
+积压仍在追赶时退出 2，使用 --service 原服务 --verify 重验，不再次切换。
+异常或证据不全退出 3。切换结果不明时保留主线 data/worker-rollout 中的记录，
+须人工核对，绝不自动重建、重发或对新进程执行 resume。回退须重新逐台预检。
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import secrets
+import signal
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from check_live_recovery import PROJECT, target
+from runtime_baseline import SERVICES
+
+WORKERS = ("worker", "batch-worker-1", "batch-worker-2")
+LOCK = Path("/private/tmp/finintel-demo-deploy.lock")
+ROOT = Path(__file__).resolve().parents[1]
+HEX = re.compile("[a-f0-9]{64}")
+Json = dict[str, Any]
+
+# 与任务运行时及 notice_pipeline 共用归属口径。结束的尝试也可能仍在等账单。
+# 缺少归属的在途记录不能证明属于别的进程，保守阻断。
+COUNTS = """
+SELECT
+ (SELECT count(*) FROM finintel.task_attempts
+   WHERE state='RUNNING' AND (worker_id=:'worker' OR nullif(worker_id,'') IS NULL)),
+ (SELECT count(*) FROM finintel.tasks t
+   WHERE t.state='RUNNING' AND NOT EXISTS (
+       SELECT 1 FROM finintel.task_attempts a WHERE a.task_id=t.id AND a.state='RUNNING')),
+ (SELECT count(*) FROM finintel.usage_reservations r
+    LEFT JOIN finintel.tool_calls c ON c.id=r.tool_call_id
+    LEFT JOIN finintel.agent_runs g ON g.id=coalesce(r.agent_run_id,c.agent_run_id)
+    LEFT JOIN finintel.task_attempts a ON a.id=g.task_attempt_id
+   WHERE r.state NOT IN ('released','settled')
+     AND (a.worker_id=:'worker' OR nullif(a.worker_id,'') IS NULL
+          OR (r.agent_run_id IS NOT NULL AND c.agent_run_id<>r.agent_run_id)));
+"""
+CHECK = (
+    """
+BEGIN READ ONLY;
+SET LOCAL ROLE finintel_app;
+SET LOCAL lock_timeout='500ms';
+SET LOCAL statement_timeout='4s';
+"""
+    + COUNTS
+    + "COMMIT;"
+)
+
+# 不读取容器环境或完整 inspect，尤其不把凭据或平台配置写入日志。
+FORMAT = " ".join(
+    [
+        "{{.Id}}",
+        '{{index .Config.Labels "com.docker.compose.service"}}',
+        "{{.State.StartedAt}}",
+        "{{.RestartCount}}",
+        "{{.State.Status}}/{{.State.Health.Status}}",
+        "{{.Image}}",
+        '{{index .Config.Labels "com.docker.compose.config-hash"}}',
+        "{{json .Mounts}}",
+    ]
+)
+
+
+class Refused(Exception):
+    """仅含可以报告给操作者的固定原因。"""
+
+
+def require(ok: bool, reason: str) -> None:
+    if not ok:
+        raise Refused(reason)
+
+
+def run(*args: str, stdin: str = "", timeout: int = 20, verify: bool = False) -> tuple[int, str]:
+    # 禁止继承 COMPOSE_REMOVE_ORPHANS 等会扩大操作范围的变量。
+    result = subprocess.run(
+        args,
+        input=stdin,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        env={
+            **{k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")},
+            "COMPOSE_REMOVE_ORPHANS": "false",
+            "COMPOSE_DISABLE_ENV_FILE": "true",
+        },
+    )
+    require(
+        result.returncode == 0 or (verify and result.returncode == 2),
+        "子命令失败，无法确认检查或切换结果",
+    )
+    return result.returncode, result.stdout.strip()
+
+
+def output(*args: str, **kwargs: Any) -> str:
+    return run(*args, **kwargs)[1]
+
+
+def fingerprint(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def mainline() -> Path:
+    common = output(
+        "git",
+        "-C",
+        str(ROOT),
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    )
+    root = Path(common).parent
+    git = ("git", "-C", str(root))
+    require(output(*git, "branch", "--show-current") == "master", "未定位当前主线")
+    for name in ("check_live_recovery", "worker_backlog"):
+        path = f"scripts/{name}.py"
+        expected = output(*git, "rev-parse", f"HEAD:{path}")
+        require(
+            expected == output(*git, "hash-object", path),
+            "主线门禁或积压脚本有未提交变化",
+        )
+    return root
+
+
+@contextmanager
+def locked() -> Iterator[None]:
+    with os.fdopen(os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Refused("已有发布持锁") from exc
+        yield
+
+
+@dataclass(frozen=True)
+class Instance:
+    cid: str
+    started: str
+    restarts: int
+    image: str
+    config: str
+    mounts: dict[str, Json]
+
+
+def inspect_instances(*ids: str, recovery: bool = False) -> dict[str, Instance]:
+    rows = output("docker", "inspect", "--type", "container", "--format", FORMAT, *ids)
+    found: dict[str, Instance] = {}
+    for line in rows.splitlines():
+        cid, name, started, count, health, image, config, raw = line.split(" ", 7)
+        require(
+            cid in ids
+            and name not in found
+            and (health == "running/healthy" or (recovery and health.startswith("running/")))
+            and bool(HEX.fullmatch(config))
+            and bool(re.fullmatch(r"sha256:[a-f0-9]{64}", image)),
+            "容器不健康、重复或版本不可判定",
+        )
+        volumes = json.loads(raw)
+        mounts = {v["Destination"]: v for v in volumes}
+        require(len(mounts) == len(volumes), "重复挂载")
+        found[name] = Instance(cid, started, int(count), image, config, mounts)
+    require(len(found) == len(ids), "实例缺失")
+    return found
+
+
+def inventory(service: str) -> tuple[Instance, dict[str, Instance]]:
+    db = target()  # 复用门禁的本机 Unix socket、唯一数据库及录制器检查。
+    rows = output(
+        "docker",
+        "ps",
+        "-a",
+        "--no-trunc",
+        "--filter",
+        f"label=com.docker.compose.project={PROJECT}",
+        "--format",
+        '{{.ID}} {{.Label "com.docker.compose.service"}}',
+    )
+    ids = []
+    for line in rows.splitlines():
+        cid, name = line.split()
+        if name in SERVICES:
+            require(bool(HEX.fullmatch(cid)), "实例标识不完整")
+            ids.append(cid)
+    require(len(ids) == len(SERVICES), "常驻实例缺失或重复")
+    found = inspect_instances(*ids)
+    require(found.keys() == SERVICES and found["db"].cid.startswith(db), "项目实例变化")
+    return found.pop(service), found
+
+
+def control(cid: str, action: str = "status", *options: str, timeout: int = 10) -> Json:
+    try:
+        raw = output(
+            "docker",
+            "exec",
+            cid,
+            "python",
+            "-m",
+            "finintel.entrypoints.worker_control",
+            action,
+            *options,
+            timeout=timeout,
+        )
+        data: Json = json.loads(raw)
+        worker = data["worker_id"]
+        require(
+            len(raw.splitlines()) == 1
+            and isinstance(worker, str)
+            and bool(worker.strip())
+            and data["state"] in ("running", "draining", "drained")
+            and "owner" in data,
+            "控制响应无效",
+        )
+        return data
+    except (
+        Refused,
+        KeyError,
+        TypeError,
+        ValueError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as exc:
+        raise Refused(f"{action} 无有效回执，旧版无控制能力或进程不可达，停止发布") from exc
+
+
+def running(cid: str) -> str:
+    data = control(cid)
+    require(data["state"] == "running" and data["owner"] is None, "实例非正常接单状态")
+    return str(data["worker_id"])
+
+
+def quiescent(db: str, worker: str) -> None:
+    counts = output(
+        "docker",
+        "exec",
+        "-i",
+        db,
+        "psql",
+        "-XwAtq",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-v",
+        f"worker={worker}",
+        "-U",
+        "postgres",
+        "-d",
+        "finintel",
+        stdin=CHECK,
+    )
+    require(counts == "0|0|0", "存在运行中任务、未结费用或无法确认归属")
+
+
+def source_digest(src: Path, cid: str | None = None) -> str:
+    require(
+        src.is_absolute() and src.resolve(strict=True) == src,
+        "源码目录必须为真实绝对路径",
+    )
+    package = src / "finintel"
+    require(
+        package.is_dir()
+        and not package.is_symlink()
+        and (package / "entrypoints/worker_control.py").is_file()
+        and (package / "entrypoints/worker.py").is_file(),
+        "源码不完整或旧版无控制能力",
+    )
+    files = {}
+    for directory, _dirs, names in src.walk(on_error=raise_io):
+        for name in names:
+            path = directory / name
+            require(not path.is_symlink(), "源码含链接")
+            require(
+                path.is_file()
+                and path.stat().st_nlink == 1
+                and path.suffix == ".py"
+                and path.is_relative_to(package),
+                "仅支持独立、纯 Python 源码快照",
+            )
+            files[str(path.relative_to(src))] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if cid:
+        paths = ["/app/src/" + rel for rel in files]
+        actual = output("docker", "exec", cid, "sha256sum", *paths)
+        expected = "\n".join(f"{sha}  /app/src/{rel}" for rel, sha in files.items())
+        require(actual == expected, "容器内源码与发布快照不一致")
+    return fingerprint(files)
+
+
+def raise_io(exc: OSError) -> None:
+    raise exc
+
+
+def source(instance: Instance) -> Path:
+    bind = instance.mounts["/app/src"]
+    require(
+        bind["Type"] == "bind"
+        and bind["RW"] is False
+        and not any(p.startswith("/app/src/") for p in instance.mounts),
+        "源码挂载非只读或被遮挡",
+    )
+    return Path(bind["Source"])
+
+
+def gate(service: str) -> None:
+    script = mainline() / "scripts/check_live_recovery.py"
+    output(sys.executable, "-B", str(script), "--service", service)
+
+
+def backlog(path: Path, *, verify: bool) -> int:
+    script = mainline() / "scripts/worker_backlog.py"
+    mode = ("verify", "--baseline") if verify else ("snapshot", "--output")
+    code, raw = run(sys.executable, "-B", str(script), *mode, str(path), verify=verify, timeout=60)
+    report = json.loads(raw)
+    require(
+        isinstance(report, dict) and bool(report) and path.is_file() and path.stat().st_size > 0,
+        "积压证据缺失",
+    )
+    return code
+
+
+def compose(service: str, config: Json, *args: str) -> str:
+    # 只向 Compose 传内存中的已解析快照，不落盘、不再读取可变的配置链。
+    frozen = json.dumps(config).replace("$", "$$")
+    return output(
+        "docker",
+        "compose",
+        "-p",
+        PROJECT,
+        "-f",
+        "-",
+        *args,
+        service,
+        stdin=frozen,
+        timeout=150,
+    )
+
+
+def config_hash(service: str, config: Json) -> str:
+    name, digest = compose(service, config, "config", "--hash").split()
+    require(name == service and bool(HEX.fullmatch(digest)), "无法核对 Compose 服务摘要")
+    return digest
+
+
+@dataclass
+class Plan:
+    old: Instance
+    peers: dict[str, Instance]
+    worker: str
+    rollback: str
+    candidate: str
+    config: Json
+    new_hash: str
+    candidate_path: str
+
+    def summary(self) -> Json:
+        return dict(
+            plan=fingerprint(asdict(self)),
+            target=self.old.cid,
+            rollback_sha256=self.rollback,
+            candidate_sha256=self.candidate,
+            collector=self.peers["collector"].cid,
+        )
+
+
+def prepare(args: argparse.Namespace, *, draining: tuple[str, str] | None = None) -> Plan:
+    name = args.service
+    old, peers = inventory(name)
+    gate(name)
+    worker = running(old.cid) if draining is None else drained(old.cid, *draining)
+    original = source(old)
+    candidate = args.candidate_src
+    require(
+        not candidate.is_relative_to(original) and not original.is_relative_to(candidate),
+        "候选与回退源码目录重叠",
+    )
+    rollback = source_digest(original, old.cid)
+    digest = source_digest(candidate)
+    require(rollback != digest, "候选已在运行或与回退相同")
+    files = [arg for file in args.compose_file for arg in ("-f", str(file))]
+    raw = output(
+        "docker",
+        "compose",
+        "-p",
+        PROJECT,
+        "--env-file",
+        str(args.env_file),
+        *files,
+        "config",
+        "--format",
+        "json",
+    )
+    config = json.loads(raw)
+    service = config["services"][name]
+    require(
+        config["name"] == PROJECT
+        and service.get("scale", 1) == 1
+        and service.get("deploy", {}).get("replicas", 1) == 1
+        and service["command"] == ["python", "-m", "finintel.entrypoints.worker"]
+        and not service.get("post_start")
+        and not service.get("pre_stop"),
+        "配置非单实例 Worker 或带额外操作",
+    )
+    # 不允许 Compose 管理、重建或清理已有共享网络和卷。
+    for key in ("networks", "volumes"):
+        for resource, spec in config.get(key, {}).items():
+            config[key][resource] = {"external": True, "name": spec["name"]}
+    image = output("docker", "image", "inspect", "--format", "{{.Id}}", service["image"])
+    require(
+        image == old.image and config_hash(name, config) == old.config,
+        "回退配置或镜像与在用实例不一致",
+    )
+    (bind,) = (v for v in service["volumes"] if v["target"] == "/app/src")
+    require(
+        bind["type"] == "bind" and bind["read_only"] is True and bind["source"] == str(original),
+        "回退挂载不一致",
+    )
+    bind["source"] = str(candidate)
+    new_hash = config_hash(name, config)
+    require(new_hash != old.config, "候选配置未生效")
+    return Plan(old, peers, worker, rollback, digest, config, new_hash, str(candidate))
+
+
+def restore(service: str, plan: Plan, owner: str) -> None:
+    # 即使 drain 超时或应答损坏也复查。绝不用服务名寻址，避免误恢复新进程。
+    old = plan.old
+    require(
+        inspect_instances(old.cid, recovery=True) == {service: old}, "原实例变化，不发送恢复命令"
+    )
+    state = control(old.cid)
+    require(state["worker_id"] == plan.worker, "进程已更换，不发送恢复命令")
+    if state["state"] == "running" and state["owner"] is None:
+        return
+    require(
+        state["owner"] == owner and state["state"] in ("draining", "drained"),
+        "排空归属变化，不发送恢复命令",
+    )
+    control(old.cid, "resume", "--owner", owner)
+    require(running(old.cid) == plan.worker, "无法确认原进程恢复")
+
+
+def check_new(service: str, evidence: Json) -> None:
+    new, peers = inventory(service)
+    require(
+        fingerprint(asdict(new)) == evidence["instance"]
+        and fingerprint({k: asdict(v) for k, v in peers.items()}) == evidence["peers"]
+        and source_digest(source(new), new.cid) == evidence["candidate"]
+        and running(new.cid) == evidence["worker"],
+        "新进程、版本或其他实例发生变化",
+    )
+
+
+def verify_pending(service: str, pending: Path) -> int:
+    record = pending / "switched.json"
+    require(record.is_file(), "缺少切换确认，须先人工核对现场")
+    evidence = json.loads(record.read_text())
+    require(service == evidence["service"], "只能复验上次切换的服务")
+    gate(service)
+    check_new(service, evidence)
+    baseline = pending / "baseline.json"
+    require(
+        hashlib.sha256(baseline.read_bytes()).hexdigest() == evidence["baseline"],
+        "积压基线已变化",
+    )
+    code = backlog(baseline, verify=True)
+    check_new(service, evidence)
+    if code == 0:
+        pending.rename(pending.with_name("passed-" + evidence["instance"]))
+    print(
+        json.dumps(
+            {
+                "service": service,
+                "target": evidence["target"],
+                "state": "catching_up" if code else "verified",
+            }
+        )
+    )
+    return code
+
+
+def switched(service: str, plan: Plan, pending: Path) -> None:
+    new, peers = inventory(service)
+    require(peers == plan.peers, "录制器或其他服务发生变化")
+    old = plan.old
+    require(
+        new.cid != old.cid
+        and new.restarts == 0
+        and new.image == old.image
+        and new.config == plan.new_hash,
+        "目标未按计划替换或发生重启",
+    )
+    expected = {
+        **old.mounts,
+        "/app/src": {**old.mounts["/app/src"], "Source": plan.candidate_path},
+    }
+    require(
+        new.mounts == expected
+        and source_digest(source(new), new.cid) == plan.candidate
+        and source_digest(source(old)) == plan.rollback,
+        "候选、回退或挂载变化",
+    )
+    worker = running(new.cid)
+    require(worker != plan.worker, "未确认新进程身份")
+    evidence = dict(
+        service=service,
+        worker=worker,
+        candidate=plan.candidate,
+        instance=fingerprint(asdict(new)),
+        target=new.cid,
+        peers=fingerprint({k: asdict(v) for k, v in peers.items()}),
+        baseline=hashlib.sha256((pending / "baseline.json").read_bytes()).hexdigest(),
+    )
+    (pending / "switched.json").write_text(json.dumps(evidence))
+
+
+def execute(args: argparse.Namespace, plan: Plan, pending: Path) -> int:
+    service = args.service
+    owner = secrets.token_hex(16)
+    cid = plan.old.cid
+    pending.mkdir(parents=True, mode=0o700)
+    (pending / "plan.json").write_text(json.dumps({"service": service, **plan.summary()}))
+    baseline = pending / "baseline.json"
+    try:
+        backlog(baseline, verify=False)
+        require(prepare(args) == plan, "预检后现场已变化")
+    except BaseException:
+        pending.rename(pending.with_name("cancelled-" + secrets.token_hex(16)))
+        raise
+    try:
+        response = control(
+            cid,
+            "drain",
+            "--owner",
+            owner,
+            "--timeout",
+            str(args.timeout),
+            timeout=args.timeout + 10,
+        )
+        require(
+            response["state"] == "drained"
+            and response["owner"] == owner
+            and response["worker_id"] == plan.worker,
+            "未确认原进程排空",
+        )
+        require(prepare(args, draining=(owner, plan.worker)) == plan, "排空期间发布基线变化")
+        quiescent(plan.peers["db"].cid, plan.worker)
+        gate(service)
+        require(inventory(service) == (plan.old, plan.peers), "切换前实例变化")
+        drained(cid, owner, plan.worker)
+        compose(
+            service,
+            plan.config,
+            "up",
+            "-d",
+            "--no-deps",
+            "--no-build",
+            "--pull",
+            "never",
+            "--wait",
+            "--wait-timeout",
+            "95",
+        )
+        switched(service, plan, pending)
+    except BaseException:
+        restore(service, plan, owner)
+        pending.rename(pending.with_name("cancelled-" + secrets.token_hex(16)))
+        raise
+    return verify_pending(service, pending)
+
+
+def drained(cid: str, owner: str, worker: str) -> str:
+    status = control(cid)
+    require(
+        status["state"] == "drained" and status["owner"] == owner and status["worker_id"] == worker,
+        "原进程排空状态已变化",
+    )
+    return worker
+
+
+def interrupted(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--service", choices=WORKERS, required=True, action="append")
+    parser.add_argument("--compose-file", type=Path, action="append")
+    parser.add_argument("--env-file", type=Path)
+    parser.add_argument("--candidate-src", type=Path)
+    parser.add_argument("--expect-plan")
+    parser.add_argument("--timeout", type=int, default=300)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--execute", action="store_true")
+    modes.add_argument("--verify", action="store_true")
+    args = parser.parse_args(argv)
+    if len(args.service) != 1 or args.timeout <= 0:
+        parser.error("每次仅一个 Worker，排空超时须为正整数秒")
+    args.service = args.service[0]
+    if not args.verify and not (args.compose_file and args.env_file and args.candidate_src):
+        parser.error("预检和执行须提供当前 Compose 配置链、环境文件和候选源码绝对路径")
+    if args.execute and not HEX.fullmatch(args.expect_plan or ""):
+        parser.error("执行须绑定只读预检返回的 --expect-plan")
+    try:
+        if args.execute or args.verify:
+            with locked():
+                pending = mainline() / "data/worker-rollout/pending"
+                if args.verify:
+                    return verify_pending(args.service, pending)
+                require(not pending.exists(), "前一台尚未验收，禁止切换")
+                plan = prepare(args)
+                require(plan.summary()["plan"] == args.expect_plan, "预检计划已变化")
+                return execute(args, plan, pending)
+        print(json.dumps(prepare(args).summary()))
+        return 0
+    except Refused as exc:
+        print(f"停止发布，{exc}", file=sys.stderr)
+    except (
+        KeyboardInterrupt,
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        AttributeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        print(f"停止发布，检查未完成（{type(exc).__name__}）", file=sys.stderr)
+    return 3
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    sys.exit(main())
