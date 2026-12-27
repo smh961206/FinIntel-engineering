@@ -93,7 +93,11 @@ it("不能将校对稿的词时或模型断点移给原稿，未对齐的句子�
     sourceKey: source.id,
   });
   const withoutTimes = buildSubtitleTracks([{ ...segment, raw_text: "一。二。" }], []);
-  expect(withoutTimes(source.id, 9999)).toMatchObject({ raw: "一。", sourceKey: source.id });
+  expect(withoutTimes(source.id, 9999)).toMatchObject({
+    raw: "一。二。",
+    corrected: "丙丁",
+    sourceKey: source.id,
+  });
 });
 
 it("跨页合句可从两片定位，缺原稿、断序、已确认音频间隔均中断合句", () => {
@@ -165,4 +169,12 @@ it("补页与校对同时到达、再次校对时均保持正在播放的句子�
     300,
   );
   expect(advanceSubtitle(held, replaced, true)).toBe(replaced);
+});
+
+it("同片多句没有句首依据时，两轨按各自原分片展示，不用第一句代替整片", () => {
+  const input = { ...revised, raw_text: "回落。企稳。", text: "回落。转涨。" };
+  const at = buildSubtitleTracks([input], []);
+  for (const ms of [0, 2500, 9999]) {
+    expect(at(input.id, ms)).toMatchObject({ raw: input.raw_text, corrected: input.text });
+  }
 });

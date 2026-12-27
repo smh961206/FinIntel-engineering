@@ -18,10 +18,6 @@ function indexSentences(lines: readonly Segment[], gaps: Gaps) {
   return bySource;
 }
 
-function caption(sentence?: ReadingSentence) {
-  return sentence?.text.replace(/\s+/gu, " ").trim() || undefined;
-}
-
 export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
   const sources = new Map(lines.map((line) => [line.id, line]));
   // 缺稿保留空片，阻断前后文合句。校对的字位、语义断点不能投到原稿。
@@ -48,7 +44,11 @@ export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
     )
       return { raw: undefined, corrected: undefined, sourceKey: "" };
     // 同片多句只有分片起点时，用户选句优先。只对读的是同一版本的轨道应用字位。
-    const inTrack = (track: ReadingSentence[], sameVersion: boolean) => {
+    const inTrack = (
+      track: ReadingSentence[],
+      sameVersion: boolean,
+      fragment: string | null | undefined,
+    ) => {
       const chosen =
         sameVersion && preferred
           ? track.find(
@@ -60,10 +60,23 @@ export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
                   preferred.firstSource.corrected_version_id,
             )
           : undefined;
-      return playingSentence(track, source, ms, chosen);
+      const sentence = playingSentence(track, source, ms, chosen);
+      // 同片有多句但没有句首依据时，只能定位到分片。不要把第一句冒充整片的当前句。
+      const coarse = !chosen && track.length > 1 && track.every((item) => !item.timing);
+      const text = coarse ? fragment : sentence?.text;
+      return { sentence, text: text?.replace(/\s+/gu, " ").trim() || undefined };
     };
-    const original = inTrack(raw.get(sourceId) ?? [], !source.corrected_version_id);
-    const revised = inTrack(corrected.get(sourceId) ?? [], !!source.corrected_version_id);
+    const rawText = source.corrected_version_id ? source.raw_text : source.text;
+    const { sentence: original, text: rawCaption } = inTrack(
+      raw.get(sourceId) ?? [],
+      !source.corrected_version_id,
+      rawText,
+    );
+    const { sentence: revised, text: correctedCaption } = inTrack(
+      corrected.get(sourceId) ?? [],
+      !!source.corrected_version_id,
+      source.text,
+    );
     // 仅原稿本片可信句首能推进替换边界，迟到的校对、临时收句不会改变键。
     const sourceKey =
       original?.timing === "sentence" &&
@@ -72,8 +85,8 @@ export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
         ? sourceId + ":" + String(original.start_ms)
         : sourceId;
     return {
-      raw: caption(original),
-      corrected: caption(revised),
+      raw: rawCaption,
+      corrected: correctedCaption,
       sourceKey,
       rawVersion: source.raw_version_id,
       revision: source.corrected_version_id,
