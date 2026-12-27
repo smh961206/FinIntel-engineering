@@ -122,8 +122,26 @@ import sys
 from xml.etree import ElementTree
 
 cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
-if not cases or any(case.find("skipped") is not None for case in cases):
-    sys.exit("Worker 续接回归没有执行或存在跳过项，请核对测试报告")
+if not cases or any(case.find(tag) is not None for case in cases for tag in ("skipped", "failure", "error")):
+    sys.exit("Worker 续接回归没有执行或存在未通过项，请核对测试报告")
+# 标记误删可能使整组用例被 -m 静默排除，pytest 仍可退出 0。
+expected = {
+    "test_worker_resume": {
+        f"test_worker_resume[{cut}]" for cut in ("claimed", "before_settle", "before_publish")
+    },
+    "test_worker_dispatch_recovery_pg": {
+        "test_healthy_prefix_orphan_jobs_and_late_claim",
+        "test_recheck_after_selection_and_atomic_rollback",
+        "test_prior_costs_and_active_attempts_do_not_block_next_page",
+        "test_lease_recovery_rechecks_generation_and_expiry",
+    },
+}
+for module, names in expected.items():
+    executed = {
+        case.get("name") for case in cases if case.get("classname", "").split(".")[-1] == module
+    }
+    if missing := names - executed:
+        sys.exit(f"{module} 缺少必验场景 {sorted(missing)}")
 PY
   exit 0
 fi

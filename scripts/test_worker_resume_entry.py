@@ -8,6 +8,19 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+SCENARIOS = {
+    "test_worker_resume": [
+        "test_worker_resume[claimed]",
+        "test_worker_resume[before_settle]",
+        "test_worker_resume[before_publish]",
+    ],
+    "test_worker_dispatch_recovery_pg": [
+        "test_healthy_prefix_orphan_jobs_and_late_claim",
+        "test_recheck_after_selection_and_atomic_rollback",
+        "test_prior_costs_and_active_attempts_do_not_block_next_page",
+        "test_lease_recovery_rechecks_generation_and_expiry",
+    ],
+}
 
 
 def run_entry(tmp: Path, *args: str, **settings: str) -> subprocess.CompletedProcess[str]:
@@ -44,7 +57,7 @@ case "${0##*/}" in
           test "$FININTEL_MEDIA_DIR" = "$M004_EVIDENCE_DIR/media"
           test -z "${PGHOSTADDR-}${PGSERVICE-}${FININTEL_MAINTENANCE_DSN-}${PYTEST_ADDOPTS-}"
           echo "$*" >> "$TMPDIR/pytest.log"
-          echo "<testsuite><testcase>${RESULT-}</testcase></testsuite>" \
+          echo "<testsuite>$REPORTED<testcase>${RESULT-}</testcase></testsuite>" \
             > "$M004_EVIDENCE_DIR/results.xml"
           exit "${STUB_STATUS:-0}"
         fi ;;
@@ -64,6 +77,12 @@ esac
             "PATH": "/usr/bin:/bin",
             "TMPDIR": str(tmp),
             "INTERPRETER": sys.executable,
+            "REPORTED": "".join(
+                f'<testcase classname="tests.integration.{module}" name="{case}"/>'
+                for module, cases in SCENARIOS.items()
+                for case in cases
+                if case != settings.get("OMIT")
+            ),
             "PGHOSTADDR": "192.0.2.1",
             "PGSERVICE": "unused",
             "FININTEL_DATABASE_URL": "unused",
@@ -138,13 +157,22 @@ def test_remote_docker_is_rejected(tmp_path: Path, key: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("settings", "code"), [({}, 0), ({"RESULT": "<skipped/>"}, 1), ({"STUB_STATUS": "5"}, 5)]
+    ("settings", "code"),
+    [
+        ({}, 0),
+        ({"RESULT": "<skipped/>"}, 1),
+        ({"STUB_STATUS": "5"}, 5),
+        ({"OMIT": "test_worker_resume[before_settle]"}, 1),
+        ({"OMIT": "test_recheck_after_selection_and_atomic_rollback"}, 1),
+    ],
 )
 def test_isolated_selection_and_teardown(
     tmp_path: Path, settings: dict[str, str], code: int
 ) -> None:
     result = run_entry(tmp_path, "--worker-resume", **settings)
     assert result.returncode == code, result.stderr
+    if "OMIT" in settings:
+        assert settings["OMIT"] in result.stderr
     calls = (tmp_path / "docker.log").read_text()
     assert "--pull=never --rm -d -p 127.0.0.1::5432" in calls
     assert "--tmpfs /var/lib/postgresql/data" in calls
