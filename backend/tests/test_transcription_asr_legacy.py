@@ -2,6 +2,7 @@
 
 import asyncio
 from copy import deepcopy
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, Mock
 from uuid import uuid4
 
@@ -170,4 +171,60 @@ def test_previous_approval_is_no_substitute_for_a_later_receipt(later: str) -> N
     else:
         with pytest.raises(ValueError, match="未决预留"):
             asyncio.run(receipt(db, task, retry))
+    db.scalar.assert_not_awaited()
+
+
+@pytest.mark.parametrize("state", ["FAILED", "UNKNOWN_EXTERNAL"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "settled",
+        "historical",
+        "cancelled",
+        "lost",
+        "unknown",
+        "other_key",
+        "other_call",
+        "unconfirmed",
+        "tampered",
+    ],
+)
+def test_settlement_committed_before_cancellation_is_recoverable_only_for_current_attempt(
+    state: str, case: str
+) -> None:
+    db, task, old, run, ledger = _legacy(gain=True)
+    task.state = "FAILED" if case == "historical" else "RUNNING"
+    task.control = "cancel_requested" if case == "cancelled" else "none"
+    task.result_manifest["side_effect_state"] = "unknown" if case == "unconfirmed" else "submitted"
+    if case == "lost":
+        old.state = "LOST"
+    run.state = state
+    finished = run.finished_at = datetime.now(UTC)
+    _, _, reservation, _ = db.execute.return_value.all.return_value[0]
+    reservation.request_key = f"asr:{uuid4() if case == 'other_call' else old.id}:frozen"
+    ledger.entry_key = reservation.request_key + (
+        ":reconcile" if case == "other_key" else ":settle"
+    )
+    if case == "unknown":
+        reservation.state = "unknown"
+    if case == "tampered":
+        task.result_manifest[KEY]["response"]["text"] = "与结算摘要不符"
+    immutable = deepcopy((task.result_manifest, ledger.usage, ledger.native_amount))
+    effect = asyncio.run(recover_asr_effect(db, task, old))
+    if case == "settled":
+        assert effect == "confirmed"
+        assert run.state == "VALIDATED"
+        old.state = "LOST"
+        task.dispatch_generation = 2
+        current = TaskAttempt(
+            id=uuid4(), task_id=task.id, dispatch_generation=2, fence=2, state="RUNNING"
+        )
+        saved = asyncio.run(receipt(db, task, current))
+        assert saved is not None
+        assert saved[1:] == (run.id, ledger.id)
+    else:
+        assert effect == "unknown"
+        assert run.state == state
+    assert run.finished_at == finished
+    assert (task.result_manifest, ledger.usage, ledger.native_amount) == immutable
     db.scalar.assert_not_awaited()
