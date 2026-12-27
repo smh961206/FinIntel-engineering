@@ -1022,6 +1022,8 @@ tasks:
   M0-F02:
     status: passed
     history: docs/history/progress/M0-F02.yaml
+    delivery_316: 原验收状态保留。12 月 27 日登录双宽度补验退出 1，待复核阶段报告适用范围、日期与传输异常。
+    browser_followup: docs/development/M0-F02/login-browser-20261227.md
     evidence:
       - docs/adr/ADR-043.md
       - backend/src/finintel/auth/service.py
@@ -1216,6 +1218,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
     status: in_progress
+    delivery_316: 关联 docs/development/M1-07-delivery-316.md 分项回归，待集成实证。
     history: docs/history/progress/M1-03.yaml
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md]
     remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
@@ -1261,6 +1264,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
     status: in_progress
+    delivery_316: 关联 docs/development/M1-07-delivery-316.md 分项回归，待集成实证。
     history: docs/history/progress/M1-04.yaml
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md]
     remaining: 11:08 场已用候选版本只读核对时间轴摘录提示，待统一发布与页面验收。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
@@ -1313,11 +1317,12 @@ tasks:
   M1-07:
     status: in_progress
     history: docs/history/progress/M1-07.yaml
-    remaining: 11:08 场保留原部分报告，待录像补登后核对正式后台自动处理、覆盖变更及结算，禁止手动重发。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
-    requirement_documents: [docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
-    evidence: [docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
+    remaining: ADR-316 已决策。f5ee1050 匿名查询 49/50 投影成功，评测候选通过 0。后续修订、整合、上线、双平台与登录页面待实证。11:08 场保留原部分报告，待录像补登后核对正式后台自动处理、覆盖变更及结算，禁止手动重发。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
+    requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
+    evidence: [docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     status: in_progress
+    delivery_316: 关联 docs/development/M1-07-delivery-316.md 分项回归，待集成实证。
     history: docs/history/progress/M1-08.yaml
     remaining: UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md]
@@ -1337,6 +1342,7 @@ tasks:
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
     status: in_progress
+    delivery_316: 关联 docs/development/M1-07-delivery-316.md 分项回归，待集成实证。
     history: docs/history/progress/M1-09.yaml
     remaining: 已有站内通知、巡检与恢复证据。待登录态多标签、自然故障及恢复留史验收，站外推送不计入本项。
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
@@ -1535,6 +1541,7 @@ tasks:
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
     status: in_progress
+    delivery_316: 关联 docs/development/M1-07-delivery-316.md 分项回归，待集成实证。
     requirement_documents:
     - docs/adr/ADR-315.md
     - docs/architecture/deployment.md
