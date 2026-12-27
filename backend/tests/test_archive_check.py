@@ -1,5 +1,6 @@
 """单场封存验收不能把空档、缺片或重复事件算作通过。"""
 
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -10,6 +11,8 @@ from finintel.auth.platform_credentials import Platform
 from finintel.db.models import MediaBlob, RecordingRun
 from finintel.recording.archive_check import (
     archive_platform,
+    check_deferred_corrections,
+    check_independent_additions,
     check_reconnections,
     check_run,
     check_timeline,
@@ -364,3 +367,45 @@ def test_video_correction_requires_one_matching_event() -> None:
     for changes in ([], [original], [corrected, corrected]):
         with pytest.raises(ValueError, match="补登记事件"):
             check_correction([original], changes, 60000)
+
+
+def test_closed_independent_recovery_binds_audit_and_event_to_registered_duration() -> None:
+    index, event = timeline()
+    original = event.model_copy(update={"recording_state": "INTERRUPTED", "recorded_ms": 0})
+    corrected = original.model_copy(update={"recorded_ms": 80066})
+    run = str(uuid4())
+    proof = {
+        "csv_sha256": "c" * 64,
+        "videos": [
+            asdict(Video("video-000000.mkv", "a" * 64, 123, 0, 20066)),
+            asdict(Video("video-000001.mkv", "b" * 64, 456, 60000, 120000)),
+        ],
+        "after_end": {"event_id": 112, "added_ms": 80066},
+    }
+    log = {"run": run, **proof}
+    pre_close = {"run": str(uuid4()), "videos": proof["videos"]}
+    changes = check_independent_additions({run: proof}, [pre_close, log])
+    assert changes == {run: proof["after_end"]}
+    by_event = {item["event_id"]: item["added_ms"] for item in changes.values()}
+    updates = [(112, corrected)]
+    effective = check_deferred_corrections([original], updates, by_event, 0)
+    assert check_timeline(index, effective) == 80066
+    assert original.recorded_ms == 0
+    for invalid in ([], updates * 2, [(113, corrected)], [(112, event)]):
+        with pytest.raises(ValueError, match=r"更正事件|补登记事件"):
+            check_deferred_corrections([original], invalid, by_event, 0)
+    for bad_logs in (
+        [],
+        [log, log],
+        [dict(log, run=str(uuid4()))],
+        [dict(log, csv_sha256="f" * 64)],
+        [dict(log, videos=[])],
+        [dict(log, after_end={"event_id": 113, "added_ms": 80066})],
+    ):
+        with pytest.raises(ValueError, match="补登记审计"):
+            check_independent_additions({run: proof}, bad_logs)
+    # 即使运行和审计被同步改坏，也不能把空档计入实录或使用无效的事件号。
+    for event_id, added_ms in ((112, 120000), (0, 80066), (True, 80066)):
+        bad = dict(proof, after_end={"event_id": event_id, "added_ms": added_ms})
+        with pytest.raises(ValueError, match="更正依据"):
+            check_independent_additions({run: bad}, [{"run": run, **bad}])

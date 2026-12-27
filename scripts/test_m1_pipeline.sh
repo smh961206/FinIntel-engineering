@@ -148,6 +148,7 @@ if [[ "${1:-}" == "--live-recovery" ]]; then
     tests/integration/test_playback.py::test_live_window \
     tests/integration/test_timeline.py \
     tests/integration/test_recording_reconcile.py \
+    tests/integration/test_recording_tail.py::test_deferred_spool_recovers_independently_closed_video \
     tests/integration/test_coverage_db.py \
     tests/integration/test_transcript_final.py \
     tests/integration/test_live_closeout.py \

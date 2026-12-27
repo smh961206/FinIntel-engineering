@@ -503,16 +503,23 @@ async def _published_first_segment(root: Path, expired: bool) -> None:
         await database.dispose()
 
 
-@pytest.mark.parametrize("expired", [False, True])
-def test_deferred_spool_recovers_independently_closed_video(tmp_path: Path, expired: bool) -> None:
-    """没有任何已公布 TS 时，原运行异常结束仍可核验完整 MKV，保留失败事实。"""
+@pytest.mark.parametrize(("expired", "closed"), [(False, False), (True, False), (False, True)])
+def test_deferred_spool_recovers_independently_closed_video(
+    tmp_path: Path, expired: bool, closed: bool
+) -> None:
+    """覆盖未公布 TS 和关场时仅有 7 片录像前缀两种情形，均保留原失败事实。"""
     import subprocess
+    from unittest.mock import patch
 
-    from finintel.db.models import AuditLog
+    from finintel.collection.live_sessions import notify_session
+    from finintel.db.models import AuditLog, DomainEvent, LiveSession
+    from finintel.recording.archive_check import audit
     from finintel.recording.playback import playback_index
     from finintel.recording.reconcile import recover_real_prefix
-    from finintel.recording.supervisor import _claim, _output
+    from finintel.recording.rolling import RollingIndex
+    from finintel.recording.supervisor import _claim, _output, verify_closed_videos
     from finintel.recording.tail import verify_tail
+    from finintel.runtime.models import EventTopic
 
     async def exercise() -> None:
         database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
@@ -543,22 +550,43 @@ def test_deferred_spool_recovers_independently_closed_video(tmp_path: Path, expi
                         "mpegts",
                         "-i",
                         "pipe:0",
-                        *_output("video", "mkv", 60),
+                        *_output("video", "mkv", 4 if closed else 60),
+                        *(_output("spool", "ts", 2) if closed else []),
                     ],
-                    input=synthetic(12),
+                    input=synthetic(32 if closed else 12),
                     cwd=folder,
                     check=True,
                     timeout=20,
                 )
+                if closed:
+                    prefix = RollingIndex(folder, ticket, 0).checkpoint()
+                    assert prefix
+                    assert len(prefix["sealed_videos"]) == 7
+                    await store.update(ticket, prefix)
                 await store.update(
                     ticket, {"media_started": True, "media_validation_state": "PENDING"}
                 )
                 if not expired:
+                    cause = (
+                        {"stop_error_type": "FlvContinuityError"}
+                        if closed
+                        else {"recoverable_failure": "SpoolTimelineError"}
+                    )
                     await store.update(
                         ticket,
-                        {"stop_reason": "FAILURE", "recoverable_failure": "SpoolTimelineError"},
+                        {"stop_reason": "FAILURE", **cause},
                         terminal="FAILED",
                     )
+            if closed:
+                async with database.session_factory.begin() as db:
+                    live = await db.get(LiveSession, session, with_for_update=True)
+                    assert live
+                    live.state, live.platform_state, live.ended_at = (
+                        "CLOSED",
+                        "OFFLINE",
+                        datetime.now(UTC),
+                    )
+                    await notify_session(db, live, live.ended_at)
             if expired:
                 async with database.session() as db, db.begin():
                     lease = await db.scalar(
@@ -568,18 +596,52 @@ def test_deferred_spool_recovers_independently_closed_video(tmp_path: Path, expi
                     lease.heartbeat_at = datetime.now(UTC) - timedelta(seconds=40)
                     lease.expires_at = datetime.now(UTC) - timedelta(seconds=10)
             originals = {p: p.read_bytes() for p in folder.iterdir()}
-            await recover_real_prefix(database, tmp_path, session, ticket.run_id, expired=expired)
+            expected = None
+            if closed:
+                expected = await asyncio.to_thread(verify_closed_videos, folder, 0)
+                assert len(expected[0]) == 8
+                # 预检后完整核验仍有可能失败。不能因此把可补齐的 8 片冻结为 7 片。
+                for failed in (ValueError("解码失败"), (expected[0][:-1], expected[1])):
+                    with (
+                        patch(
+                            "finintel.recording.reconcile.verify_closed_videos",
+                            side_effect=[failed],
+                        ),
+                        pytest.raises(LeaseConflict, match="整批录像与关场预检不符"),
+                    ):
+                        await recover_real_prefix(
+                            database,
+                            tmp_path,
+                            session,
+                            ticket.run_id,
+                            expected_closed_videos=expected,
+                        )
+                async with database.session() as db:
+                    assert not await db.scalar(
+                        select(MediaSegment.id).where(MediaSegment.run_id == ticket.run_id)
+                    )
+            await recover_real_prefix(
+                database,
+                tmp_path,
+                session,
+                ticket.run_id,
+                expired=expired,
+                expected_closed_videos=expected,
+            )
             index = await playback_index(database, session)
-            assert len(index.items) == 1
-            assert index.items[0].kind == "VIDEO"
-            assert index.items[0].end_ms == 12064
-            await recover_real_prefix(database, tmp_path, session, ticket.run_id)
+            end = 32064 if closed else 12064
+            assert len(index.items) == (8 if closed else 1)
+            assert all(item.kind == "VIDEO" for item in index.items)
+            assert index.items[-1].end_ms == end
+            await recover_real_prefix(
+                database, tmp_path, session, ticket.run_id, expected_closed_videos=expected
+            )
             async with database.session() as db:
                 run = await db.get(RecordingRun, ticket.run_id)
                 assert run
                 assert run.state == "INTERRUPTED"
                 assert run.process_info["media_validation_state"] == "PARTIAL"
-                assert verify_tail(tmp_path, run).videos[0].end_ms == 12064
+                assert verify_tail(tmp_path, run).videos[-1].end_ms == end
                 audits = (
                     await db.scalars(
                         select(AuditLog).where(
@@ -589,6 +651,28 @@ def test_deferred_spool_recovers_independently_closed_video(tmp_path: Path, expi
                     )
                 ).all()
                 assert len(audits) == 1
+                proof = run.process_info["independent_video_recovery"]
+                assert audits[0].changes == {"run": str(ticket.run_id), **proof}
+                if closed:
+                    events = list(
+                        await db.scalars(
+                            select(DomainEvent)
+                            .where(
+                                DomainEvent.object_id == session,
+                                DomainEvent.payload["session_state"].astext == "CLOSED",
+                            )
+                            .order_by(DomainEvent.event_id)
+                        )
+                    )
+                    assert [(e.topic, e.payload["recorded_ms"]) for e in events] == [
+                        (EventTopic.LIVE_ENDED.value, 0),
+                        (EventTopic.LIVE_RECORDING_UPDATED.value, end),
+                    ]
+                    assert proof["after_end"] == {"event_id": events[1].event_id, "added_ms": end}
+                else:
+                    assert "after_end" not in proof
+            if closed:
+                assert await audit(database, tmp_path, session) == 0
             assert all(p.read_bytes() == raw for p, raw in originals.items())
         finally:
             await database.dispose()

@@ -3,12 +3,13 @@
 import argparse
 import asyncio
 import subprocess
+from collections.abc import Iterable
 from dataclasses import asdict
 from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -111,6 +112,33 @@ def check_deferred_corrections(
     if pending or legacy_ms:
         raise ValueError("缺少补登记更正事件")
     return events
+
+
+def check_independent_additions(
+    evidence: dict[str, dict[str, Any]], audits: Iterable[dict[str, Any]]
+) -> dict[str, dict[str, int]]:
+    """只承认与本次运行、CSV 和逐片证据完全一致的关场后独立补登。"""
+    pending = dict(evidence)
+    additions: dict[str, dict[str, int]] = {}
+    for log in audits:
+        run = log["run"]
+        if "after_end" not in log and run not in evidence:
+            continue  # 关场前的独立核验不构成更正。
+        proof = pending.pop(run, None)
+        if not proof or log != {"run": run, **proof}:
+            raise ValueError("独立录像补登记审计不匹配")
+        correction = proof.get("after_end")
+        if (
+            not isinstance(correction, dict)
+            or set(correction) != {"event_id", "added_ms"}
+            or any(type(n) is not int or n <= 0 for n in correction.values())
+            or correction["added_ms"] != sum(v["end_ms"] - v["start_ms"] for v in proof["videos"])
+        ):
+            raise ValueError("独立录像补登记更正依据不符")
+        additions[run] = correction
+    if pending:
+        raise ValueError("缺少独立录像补登记审计")
+    return additions
 
 
 def check_reconnections(
@@ -527,7 +555,23 @@ async def audit(
             for r in sealed
             if r.process_info.get("deferred_after_end")
         }
-        if changes or tail_changes or deferred:
+        independent = {
+            str(r.id): proof
+            for r in sealed
+            if (proof := r.process_info.get("independent_video_recovery")) and "after_end" in proof
+        }
+        after_end = dict(deferred)
+        if independent:
+            if independent.keys() & deferred.keys():
+                raise ValueError("同一运行存在多种整批补登记")
+            logs = await tx.scalars(
+                select(AuditLog.changes).where(
+                    AuditLog.operation == "recording.independent_video_recovery",
+                    AuditLog.object_id == sid,
+                )
+            )
+            after_end.update(check_independent_additions(independent, logs))
+        if changes or tail_changes or after_end:
             deferred_audits = await tx.scalars(
                 select(AuditLog.changes).where(
                     AuditLog.operation == "recording.deferred_archive",
@@ -540,9 +584,9 @@ async def audit(
                 or {log["run"]: log["after_end"] for log in audited} != deferred
             ):
                 raise ValueError("旧运行补登记审计不匹配")
-            additions = {item["event_id"]: item["added_ms"] for item in deferred.values()}
-            if len(additions) != len(deferred):
-                raise ValueError("旧运行补登记更正事件重复")
+            additions = {item["event_id"]: item["added_ms"] for item in after_end.values()}
+            if len(additions) != len(after_end):
+                raise ValueError("整批补登记更正事件重复")
             audits = await tx.scalars(
                 select(AuditLog.changes).where(
                     AuditLog.operation == "recording.video_backfill", AuditLog.object_id == sid
@@ -618,10 +662,10 @@ async def audit(
                 (Video(name, blob.sha256, blob.size_bytes, seg.start_ms, seg.end_ms), blob)
             )
         for run_id, group in groups.items():
-            if str(run_id) in deferred and deferred[str(run_id)]["added_ms"] != sum(
+            if str(run_id) in after_end and after_end[str(run_id)]["added_ms"] != sum(
                 v.end_ms - v.start_ms for v, _ in group
             ):
-                raise ValueError("旧运行补登记时长与录像不符")
+                raise ValueError("整批补登记时长与录像不符")
     index = await playback_index(db, sid)
     expected_media_gaps = sorted(
         (g["start_ms"], g["end_ms"])

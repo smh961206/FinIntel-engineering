@@ -152,6 +152,23 @@ def test_extended_rewind_requires_a_unique_dual_track_anchor(case: str) -> None:
     assert timeline.rebased_epochs == 0
 
 
+def test_repeated_tail_does_not_prove_the_first_video_rewind() -> None:
+    # 11:08 场。脚本头后音频与此前相同，视频负载不同，第二组又重复第一组。
+    # 后两组相同不能反证首次回拨安全，也不能以音频摘要删除新画面。
+    first = long_group(1539)
+    changed = [label(9, timestamp(t), t[11:-4] + b"-changed") if t[0] == 9 else t for t in first]
+    suffix = [label(18, 0, b"metadata"), *changed]
+    source = HEADER + b"".join(first + suffix + suffix)
+    original = FlvTimeline(repair=False)
+    assert original.feed(source) == b""
+    assert not original.buffer
+    assert original.media_tags == 3 * len(first)
+    derived = FlvTimeline(repair=True)
+    with pytest.raises(FlvContinuityError, match="修整超限"):
+        derived.feed(source)
+    assert derived.rebased_epochs == derived.duplicate_tags == 0
+
+
 def test_exactly_forty_ms_rewind_needs_one_extra_tick_for_strict_dts() -> None:
     tags = [
         label(9, 1500, b"\x17\x01\0\0\0first"),

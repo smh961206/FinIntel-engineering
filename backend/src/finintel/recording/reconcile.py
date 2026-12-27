@@ -385,8 +385,9 @@ async def recover_real_prefix(
     expired: bool = False,
     reviewed_spool: str | None = None,
     reviewed_raw_tail: bool = False,
+    expected_closed_videos: tuple[tuple[Video, ...], str] | None = None,
 ) -> None:
-    """持原博主锁核对已结束的真实运行，或过期且原进程已退出的常态录制。"""
+    """持原博主锁复核。指定关场独立核验结果时，必须整批一致，禁止退回只登记前缀。"""
     async with database.session() as db:
         live = await db.get(LiveSession, session_id)
         snapshot = await db.get(RecordingRun, run_id)
@@ -394,6 +395,16 @@ async def recover_real_prefix(
             raise LeaseConflict("恢复场次与运行不匹配")
         if snapshot.ended_at and await recording_is_retired(db, run_id):
             raise LeaseConflict("已删除的录制不能恢复前缀")
+        if expected_closed_videos is not None and (
+            expired
+            or reviewed_spool is not None
+            or reviewed_raw_tail
+            or live.state != "CLOSED"
+            or live.platform_state != "OFFLINE"
+            or not live.ended_at
+            or not expected_closed_videos[0]
+        ):
+            raise LeaseConflict("整批录像复核仅适用于正常关场后的独立补登记")
         creator_id = live.creator_id
         account_id = live.account_id
         scope = original_lock_scope(live, snapshot)
@@ -581,6 +592,11 @@ async def recover_real_prefix(
                 subprocess.SubprocessError,
             ) as exc:
                 logger.warning("独立录像待复核 run=%s error=%s", run_id, type(exc).__name__)
+        if expected_closed_videos is not None:
+            # 预检只约束核验结果，不能跳过锁内重读、解码和摘要校验。
+            proof = independent or snapshot.process_info.get("independent_video_recovery")
+            if not proof or (tail.videos, proof.get("csv_sha256")) != expected_closed_videos:
+                raise LeaseConflict("整批录像与关场预检不符，未登记前缀")
         if raw_recovery is None and independent is None and tail.videos and not tail.final:
             try:
                 videos, extra_gaps = await asyncio.to_thread(
@@ -666,6 +682,14 @@ async def recover_real_prefix(
             now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
             if (
                 not current
+                or (
+                    expected_closed_videos is not None
+                    and (
+                        current.state != "CLOSED"
+                        or current.platform_state != "OFFLINE"
+                        or current.ended_at != live.ended_at
+                    )
+                )
                 or not run
                 or not lease
                 or lease.expires_at > now
@@ -781,16 +805,7 @@ async def recover_real_prefix(
             if spool_evidence:
                 info["ts_recovery"] = spool_evidence
             if independent is not None:
-                info["independent_video_recovery"] = independent
                 info["media_validation_state"] = "PARTIAL"
-                db.add(
-                    AuditLog(
-                        actor="collector",
-                        operation="recording.independent_video_recovery",
-                        object_id=session_id,
-                        changes={"run": str(run_id), **independent},
-                    )
-                )
             if raw_recovery is not None:
                 info["raw_recovery"] = raw_recovery
                 info["input_capture"] = raw_recovery["input"]
@@ -836,7 +851,20 @@ async def recover_real_prefix(
             if version:
                 version.revision += 1
                 version.updated_at = now
-            await DomainEventWriter().append(
+            added_ms = sum(v.end_ms - v.start_ms for v in tail.videos)
+            recorded_ms = added_ms
+            if independent is not None and current.state == "CLOSED":
+                # 本运行首次登记，增量是整批录像。更正事件仍投影全场实录时长。
+                await db.flush()
+                recorded_ms = (
+                    await db.scalar(
+                        select(func.sum(MediaSegment.end_ms - MediaSegment.start_ms))
+                        .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
+                        .where(RecordingRun.session_id == session_id, MediaSegment.track == "video")
+                    )
+                    or 0
+                )
+            event = await DomainEventWriter().append(
                 db,
                 topic=EventTopic.LIVE_RECORDING_UPDATED,
                 object_id=session_id,
@@ -844,9 +872,21 @@ async def recover_real_prefix(
                     "session_id": session_id,
                     "recording_state": run.state,
                     "session_state": current.state,
-                    "recorded_ms": sum(v.end_ms - v.start_ms for v in tail.videos),
+                    "recorded_ms": recorded_ms,
                 },
             )
+            if independent is not None:
+                if current.state == "CLOSED":
+                    independent["after_end"] = {"event_id": event.event_id, "added_ms": added_ms}
+                run.process_info = {**run.process_info, "independent_video_recovery": independent}
+                db.add(
+                    AuditLog(
+                        actor="collector",
+                        operation="recording.independent_video_recovery",
+                        object_id=session_id,
+                        changes={"run": str(run_id), **independent},
+                    )
+                )
 
 
 async def reconcile_expired(database: Database, root: Path) -> None:
