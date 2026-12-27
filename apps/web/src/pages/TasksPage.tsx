@@ -53,6 +53,7 @@ import {
   taskKindTitle,
   taskKindsForFilter,
   taskSections,
+  taskScopeLabel,
   taskStateFilters,
   taskStatesForFilter,
 } from "./taskPresentation";
@@ -558,7 +559,7 @@ function TaskListPage() {
                 <SegmentedControl
                   label="状态筛选"
                   className="@max-[380px]:grid @max-[380px]:w-full @max-[380px]:grid-cols-3"
-                  value={stateGroup}
+                  value={state === "PARTIAL_SUCCESS" ? state : stateGroup}
                   onChange={setStateFilter}
                   options={taskStateFilters.map((item) => [item.id, item.label] as const)}
                 />
@@ -569,6 +570,13 @@ function TaskListPage() {
                   hint="保留失败状态，包含历史失败"
                   danger
                   onRemove={removeUnrecovered}
+                />
+              )}
+              {state === "PARTIAL_SUCCESS" && (
+                <TaskFilterChip
+                  label={taskStateLabels[state]}
+                  hint="移除待核验条件，保留其他筛选"
+                  onRemove={() => setStateFilter("")}
                 />
               )}
               {exactState && stateGroup === "active" && (
@@ -893,7 +901,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
               </span>
             )}
             {!review && task.context?.scope && (
-              <span className="min-w-0 tabular-nums">{task.context.scope}</span>
+              <span className="min-w-0 tabular-nums">{taskScopeLabel(task)}</span>
             )}
             {review && session && task.context?.content_title && (
               <Link

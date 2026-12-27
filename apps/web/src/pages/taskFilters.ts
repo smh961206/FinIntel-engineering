@@ -50,7 +50,7 @@ export type TaskFilters = Pick<
   TaskListQuery,
   "platform" | "account_id" | "billing_state" | "prompt_version_id" | "glossary_version_id"
 > & {
-  focus?: TaskFocus;
+  focus?: TaskFocus | "partial";
   model_id?: Model;
   period?: TaskPeriod;
   created_from?: string;
@@ -114,9 +114,9 @@ export function readTaskFilters(params: URLSearchParams): TaskFilters | null {
     if (!values.length) continue;
     const [value] = values;
     if (values.length !== 1 || !value) return null;
-    // 来源校验按参数个数拒绝额外字段。保留旧键供校验，不传旧值给接口。
+    // 历史摘要仍按服务端待核验投影取交集，不再提供独立统计按钮。
     if (key === "focus" && value === "partial") {
-      Object.assign(result, { focus: undefined });
+      result.focus = value;
       continue;
     }
     if (key === "created_from" || key === "created_to") {
@@ -139,6 +139,7 @@ export function readTaskFilters(params: URLSearchParams): TaskFilters | null {
 // 仅在用户选择移除无效条件后调用，避免一个错误参数带走有效的筛选和来源。
 export function removeInvalidTaskFilters(params: URLSearchParams) {
   params.delete("created_before");
+  if (params.getAll("state").length > 1) params.delete("state");
   for (const key of taskFilterKeys) {
     if (!params.has(key)) continue;
     const single = new URLSearchParams();
@@ -233,7 +234,11 @@ export function taskChips(filters: TaskFilters) {
       hint: "清除费用状态",
     });
   if (focus)
-    chips.push({ keys: ["focus"], label: "摘要 " + taskFocusLabels[focus], hint: "清除摘要条件" });
+    chips.push({
+      keys: ["focus"],
+      label: focus === "partial" ? "待核验" : "摘要 " + taskFocusLabels[focus],
+      hint: "清除摘要条件",
+    });
   for (const [key, label, id] of [
     ["account_id", "账号", account_id],
     ["prompt_version_id", "提示词版本", prompt_version_id],

@@ -38,12 +38,13 @@ for (const group of taskKindGroups) {
 
 export function viewState(state: string, unrecovered: boolean) {
   if (unrecovered) return "unrecovered";
+  if (retiredState(state)) return "PARTIAL_SUCCESS";
   return viewStates.has(state) ? state : taskStateFilterGroup(state);
 }
 
 export function viewSummary(view: TaskView) {
   return [
-    viewStates.get(view.state),
+    retiredState(view.state) ? taskStateLabels.PARTIAL_SUCCESS : viewStates.get(view.state),
     kinds.get(view.kind),
     view.grouped === "content" ? "按内容" : view.grouped ? "按类型" : "平铺",
     ...(view.period ? [taskPeriods[view.period]] : []),
@@ -64,7 +65,7 @@ function isView(value: unknown): value is NamedTaskView {
     typeof name === "string" &&
     validName(name) &&
     typeof state === "string" &&
-    viewStates.has(state) &&
+    (viewStates.has(state) || state === "PARTIAL_SUCCESS") &&
     typeof kind === "string" &&
     kinds.has(kind) &&
     (grouped === "content" || typeof grouped === "boolean")
@@ -79,7 +80,7 @@ export function readViews(): NamedTaskView[] {
     return data
       .map((view: unknown) =>
         view && typeof view === "object" && "state" in view && retiredState(view.state)
-          ? { ...view, state: "" }
+          ? { ...view, state: "PARTIAL_SUCCESS" }
           : view,
       )
       .filter(isView)

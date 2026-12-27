@@ -353,24 +353,63 @@ it.each([
   [live, "&state=partial&focus=partial"],
   [live, "&state=PARTIAL_SUCCESS"],
   [overview, "&focus=partial"],
-])("兼容旧状态链接 %s%s，只移除已停用条件", async (url, legacy) => {
+])("旧状态链接 %s%s 精确限定待核验，保留来源及其他条件", async (url, legacy) => {
   const path = url + legacy + "&period=week&kind=live.summary";
   expect(canReopenTab(path)).toBe(true);
   const requests = openTasks(path);
   const bar = await screen.findByRole("region", { name: "任务状态统计" });
   expect(bar).not.toHaveTextContent("部分完成");
-  expect(location.search).not.toMatch(/partial/i);
+  const chip = screen.getByRole("button", { name: "清除「待核验」筛选" });
+  expect(chip).toBeVisible();
+  expect(within(bar).queryByText("待核验")).toBeNull();
   expect(requests.length).toBeGreaterThan(0);
   for (const query of requests) {
-    expect(query.has("focus")).toBe(false);
-    expect(query.has("state")).toBe(false);
     expect(query.get("kind")).toBe("live.summary");
     expect(query.has("created_from")).toBe(true);
-    if (url === overview) expect(query.get("states")).toContain("RUNNING");
-    else {
+    if (url === overview) {
+      expect(query.get("states")).toContain("RUNNING");
+      expect(query.get("focus")).toBe("partial");
+    } else {
+      expect(query.get("state")).toBe("PARTIAL_SUCCESS");
+      expect(query.has("focus")).toBe(false);
       expect(query.get("sequence")).toBe("0");
       expect(query.get("live_session_id")).toBe(session);
       expect(query.has("states")).toBe(false);
     }
   }
+  await userEvent.click(chip);
+  await waitFor(() => expect(requests.at(-1)?.has("focus")).toBe(false));
+  await waitFor(() => expect(requests.at(-1)?.has("state")).toBe(false));
+  expect(requests.at(-1)?.get("kind")).toBe("live.summary");
+  if (url === overview) expect(requests.at(-1)?.get("states")).toContain("RUNNING");
+  else expect(requests.at(-1)?.get("live_session_id")).toBe(session);
+});
+
+it("旧视图和高级条件不把待核验改为全量，五个主筛选保持不变", async () => {
+  const user = userEvent.setup();
+  localStorage.setItem(
+    "finintel.tasks.views.v1",
+    JSON.stringify([{ name: "旧版", kind: "live.summary", state: "partial", grouped: true }]),
+  );
+  expect(readViews()[0]?.state).toBe("PARTIAL_SUCCESS");
+  const requests = openTasks(live + "&state=partial");
+  const group = await screen.findByRole("group", { name: "状态筛选" });
+  expect(within(group).getAllByRole("button")).toHaveLength(5);
+  expect(within(group).queryByRole("button", { pressed: true })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "更多筛选" }));
+  const menu = within(await screen.findByRole("dialog"));
+  expect(menu.getByLabelText("任务状态")).toHaveValue("PARTIAL_SUCCESS");
+  await user.click(menu.getByRole("button", { name: "应用视图 旧版" }));
+  await waitFor(() => expect(requests.at(-1)?.get("kind")).toBe("live.summary"));
+  for (const query of requests) {
+    expect(query.get("state")).toBe("PARTIAL_SUCCESS");
+    expect(query.get("live_session_id")).toBe(session);
+    expect(query.get("sequence")).toBe("0");
+  }
+});
+
+it("重复状态不能静默忽略待核验限制", async () => {
+  const requests = openTasks(live + "&state=active&state=partial");
+  expect(await screen.findByText("筛选条件无效，无法定位任务")).toBeVisible();
+  expect(requests).toEqual([]);
 });

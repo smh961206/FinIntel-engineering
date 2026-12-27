@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { Task } from "../api/tasks";
 import { taskFixture } from "../test/fixtures";
 import { taskDisplayState, taskGuidance } from "./taskGuidance";
-import { taskStatusInfo } from "./taskPresentation";
+import { taskScopeLabel, taskStatusInfo } from "./taskPresentation";
 
 function failedTask(
   kind: string,
@@ -96,7 +96,9 @@ it.each(["douyin", "bilibili"] as const)(
   (platform) => {
     const context = { ...published.context, platform };
     for (const result_detail of [context.result_detail, null]) {
-      const task = { ...published, context: { ...context, result_detail } };
+      const cached = { ...published, context: { ...context, result_detail } };
+      expect(taskDisplayState(cached)).toBe("PARTIAL_SUCCESS");
+      const task = { ...cached, state: "SUCCESS" as const };
       expect(taskStatusInfo(task)).toMatchObject({
         failed: false,
         completed: true,
@@ -179,4 +181,29 @@ it("直播转写未识别失败回到直播详情，供应商配置失败进入�
   expect(taskGuidance(failedTask("live.summary", "PROVIDER_NOT_FOUND"))?.destination).toBe(
     "外部服务",
   );
+});
+
+it("原失败保留诊断，已恢复不再提示修复，未知费用仍需核对", () => {
+  const task = failedTask("live.summary", "SUMMARY_CITATIONS_MISSING");
+  task.context.scope = "整场 · 历史失败，已恢复";
+  expect(taskDisplayState(task)).toBe("RECOVERED");
+  expect(taskStatusInfo(task)).toMatchObject({
+    completed: false,
+    failed: false,
+    title: "历史失败已恢复",
+  });
+  expect(taskGuidance(task)).toBeNull();
+  expect(taskDisplayState(task, "UNKNOWN_EXTERNAL_EFFECT")).toBe("RECONCILE");
+  task.context.scope = "历史失败，已恢复待确认";
+  expect(taskDisplayState(task)).toBe("FAILED");
+});
+
+it("缓存里的模拟输入缺失不能冒充已交付，也不改写普通业务范围", () => {
+  const task = failedTask("runtime.fake", "PARTIAL_SUCCESS");
+  task.state = "PARTIAL_SUCCESS";
+  task.context.scope = "模拟场景 · 部分完成";
+  task.missing_inputs = ["synthetic_optional_input"];
+  expect(taskScopeLabel(task)).toBe("模拟场景 · 输入缺失");
+  expect(taskDisplayState(task)).toBe("UNDELIVERED");
+  expect(taskScopeLabel({ ...task, kind: "live.summary" })).toBe(task.context.scope);
 });

@@ -180,13 +180,13 @@ it("评测任务从普通列表进入不补造来源，从评测历史进入可�
   );
 });
 
-it("评测成功后在任务详情显示 A/B 结论、双方指标并按需展开输出", async () => {
+it.each(["SUCCESS", "PARTIAL_SUCCESS"] as const)("评测交付状态 %s", async (state) => {
   const user = userEvent.setup();
   const task = {
     ...taskFixture,
     id: "00000000-0000-4000-8000-000000000731",
     kind: "prompt.test.topics",
-    state: "SUCCESS" as const,
+    state,
     progress: 1,
     attempt_no: 1,
     result_resource_url: "/prompts/00000000-0000-4000-8000-000000000732",
@@ -244,9 +244,16 @@ it("评测成功后在任务详情显示 A/B 结论、双方指标并按需展�
   render(<App />);
 
   const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
-  expect(outputs.getByText("A/B 评测通过")).toBeVisible();
+  if (state === "SUCCESS") {
+    expect(outputs.getByText("A/B 评测通过")).toBeVisible();
+    expect(outputs.getByText("基线 A 与候选 B 均通过结构与语义校验。")).toBeVisible();
+  } else {
+    expect(screen.getByText("待核验")).toBeVisible();
+    expect(outputs.queryByText("A/B 评测通过")).toBeNull();
+    expect(outputs.getByText("A/B 评测需要复核")).toBeVisible();
+    expect(outputs.getByText("评测结果仍需核验，请核对任务状态及费用。")).toBeVisible();
+  }
   expect(outputs.getByText("真实模型 · 3 个历史样本")).toBeVisible();
-  expect(outputs.getByText("基线 A 与候选 B 均通过结构与语义校验。")).toBeVisible();
   const baseline = within(outputs.getByRole("region", { name: "基线 A" }));
   const candidate = within(outputs.getByRole("region", { name: "候选 B" }));
   expect(baseline.getByText("校验通过")).toBeVisible();
@@ -271,12 +278,15 @@ it("评测成功后在任务详情显示 A/B 结论、双方指标并按需展�
   expect(candidate.getByText(/"op": "add"/)).toBeVisible();
 });
 
-it("评测未通过时直接说明哪一侧失败及原因", async () => {
+it.each([
+  ["SUCCESS", "已完成"],
+  ["PARTIAL_SUCCESS", "待核验"],
+] as const)("评测未通过时单列校验结论并保留任务交付状态 %s", async (state, label) => {
   const task = {
     ...taskFixture,
     id: "00000000-0000-4000-8000-000000000751",
     kind: "prompt.test.rebuild",
-    state: "PARTIAL_SUCCESS" as const,
+    state,
     progress: 1,
     attempt_no: 1,
     result_resource_url: "/prompts/00000000-0000-4000-8000-000000000752",
@@ -330,7 +340,8 @@ it("评测未通过时直接说明哪一侧失败及原因", async () => {
   render(<App />);
 
   const outputs = within(await screen.findByRole("region", { name: "实际处理结果" }));
-  expect(outputs.getByText("A/B 评测需要复核")).toBeVisible();
+  expect(screen.getByText(label)).toBeVisible();
+  expect(outputs.getByText("A/B 评测未通过")).toBeVisible();
   expect(outputs.getByText("候选 B 未通过校验，请核对失败原因或评测记录。")).toBeVisible();
   expect(outputs.getByText("离线回放")).toBeVisible();
   expect(outputs.getByText("最终时间轴缺少有序闭合的引用")).toBeVisible();

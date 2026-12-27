@@ -30,7 +30,7 @@ import {
 } from "./taskPresentation";
 
 function readState(value: unknown) {
-  if (retiredState(value)) return "";
+  if (retiredState(value)) return "PARTIAL_SUCCESS";
   return typeof value === "string" &&
     (Object.hasOwn(taskStateLabels, value) || isTaskStateFilter(value))
     ? value
@@ -60,7 +60,7 @@ function previousParams(saved: PreviousFilters | null) {
     return null;
   // 不接受返回地址或额外参数。搜索词、分页和分组只读取普通任务列表自己的标签状态。
   const params = new URLSearchParams();
-  if (readState(saved.state)) params.set("state", saved.state);
+  if (saved.state) params.set("state", readState(saved.state));
   if (saved.kind) params.set("kind", saved.kind);
   if (saved.unrecovered && taskStateFilterGroup(saved.state) === "failed")
     params.set("unrecovered", "1");
@@ -81,14 +81,17 @@ function previousParams(saved: PreviousFilters | null) {
 
 export function useTaskListScope() {
   const [incoming, setParams] = useSearchParams();
-  const retired = incoming.getAll("state").length === 1 && retiredState(incoming.get("state"));
-  const oldFocus = incoming.getAll("focus").length === 1 && incoming.get("focus") === "partial";
   const params = new URLSearchParams(incoming);
-  if (retired) params.delete("state");
-  if (oldFocus) params.delete("focus");
+  // 旧状态只作为精确条件保留。与同义的摘要条件合并，其他条件仍取交集。
+  if (params.getAll("state").length === 1 && retiredState(params.get("state"))) {
+    params.set("state", "PARTIAL_SUCCESS");
+    if (params.getAll("focus").length === 1 && params.get("focus") === "partial")
+      params.delete("focus");
+  }
   const today = useTaskToday();
   const parsed = readTaskFilters(params);
-  const invalidFilters = parsed === null || params.has("created_before");
+  const invalidFilters =
+    parsed === null || params.has("created_before") || params.getAll("state").length > 1;
   const filters = parsed ?? {};
   const hasAdvanced = Object.keys(filters).length > 0;
   const extra = new URLSearchParams(filters).toString();
@@ -127,16 +130,7 @@ export function useTaskListScope() {
     scoped ? scopeKey + ".collapsed" : "tasks.collapsed",
     [],
   );
-  useEffect(() => {
-    if (!scoped && (retired || retiredState(storedState))) setStoredState("");
-    if (retired || oldFocus) {
-      const next = new URLSearchParams(incoming);
-      if (retired) next.delete("state");
-      if (oldFocus) next.delete("focus");
-      setParams(next, { replace: true });
-    }
-  }, [incoming, oldFocus, retired, scoped, setParams, setStoredState, storedState]);
-  const state = readState(params.get("state")) || (scoped || retired ? "" : readState(storedState));
+  const state = readState(params.get("state")) || (scoped ? "" : readState(storedState));
   const kind = readKind(params.get("kind") ?? (scoped ? "" : storedKind));
   const stateGroup = taskStateFilterGroup(state);
   const unrecovered = stateGroup === "failed" && params.get("unrecovered") === "1";
@@ -318,7 +312,7 @@ export function useTaskListScope() {
     scope,
     filters,
     today,
-    focus: filters.focus,
+    focus: filters.focus === "partial" ? undefined : filters.focus,
     setFocus,
     removeFilters,
     hasAdvanced,

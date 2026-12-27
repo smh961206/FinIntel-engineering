@@ -32,6 +32,7 @@ import {
   taskPlatform,
   taskProgressLabel,
   taskSource,
+  taskScopeLabel,
   taskDuration,
 } from "./taskPresentation";
 
@@ -243,7 +244,7 @@ function TaskHighlight({ task }: { task: Task }) {
 }
 
 function TaskScope({ task, compact = false }: { task: Task; compact?: boolean }) {
-  const scope = task.context?.scope;
+  const scope = taskScopeLabel(task);
   if (!scope) {
     return (
       <span className="truncate font-mono text-xs text-muted" title={task.id}>
