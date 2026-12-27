@@ -1,6 +1,7 @@
 """仅注入合成路由，禁止本机连接、启动浏览器或读取真实会话。"""
 
 from datetime import date
+from typing import Any
 from unittest.mock import MagicMock
 from urllib.parse import urlencode
 
@@ -10,6 +11,7 @@ from check_finintel_delivery_fixture import (
     LIVE,
     MISSING,
     MIXED,
+    OLD,
     PUBLISHED,
     SOURCE,
     UNKNOWN,
@@ -26,6 +28,7 @@ from test_finintel_login_browser import (
     confirmed_origin,
     day_bounds,
     pending_scope,
+    readable_report,
     report_check,
     summary_task,
     valid_args,
@@ -104,7 +107,9 @@ def test_failed_route_never_exposes_arguments(phase: str) -> None:
     assert "private" not in str(guard.errors)
 
 
-def test_empty_today_and_previous_day_require_matching_session_and_delivered_version() -> None:
+def test_empty_today_and_previous_day_require_matching_session_and_delivered_version(
+    api: dict[str, Any],
+) -> None:
     guard = Guard(date(2026, 12, 27))
     guard.day = guard.list_day = date(2026, 12, 28)
     session = "12345678-1111-4222-8333-012345678901"
@@ -155,7 +160,7 @@ def test_empty_today_and_previous_day_require_matching_session_and_delivered_ver
     guard.observe(path, query, {"items": [row]})
     assert guard.target == session
     assert guard.in_range
-    detail = row | {"analysis_progress": {"summary_state": "READY", "task_id": "published"}}
+    detail = row | {"analysis_progress": {"summary_state": "READY", "task_id": PUBLISHED}}
     for patch in (
         {"creator_id": LIVE},
         {"content_id": SOURCE},
@@ -167,25 +172,24 @@ def test_empty_today_and_previous_day_require_matching_session_and_delivered_ver
     guard.observe(path + "/" + session, "", detail)
     assert guard.target_verified
     assert not bool(guard.report_stage)
-    summary = {
-        "task_id": "published",
+    summary_path = API + "contents/" + row["content_id"] + "/live-summary"
+    original = api[API + "live-sessions/" + SOURCE]
+    summary = api[API + "contents/" + original["content_id"] + "/live-summary"] | {
         "content_id": row["content_id"],
         "session_id": session,
-        "version": "v1",
-        "sections": [{"text": "合成摘要"}],
     }
     for change in (
-        {"task_id": "prior"},
+        {"task_id": CHAPTER},
         {"content_id": "different"},
         {"version": ""},
         {"sections": None},
         {"sections": [{"text": "  "}], "brief": {"text": " "}},
         {"version": " "},
-        {"session_id": "different"},
+        {"session_id": OLD},
     ):
-        guard.observe(guard.summary_path, "", summary | change)
+        guard.observe(summary_path, "", summary | change)
         assert not bool(guard.summary_readable)
-    guard.observe(guard.summary_path, "", summary)
+    guard.observe(summary_path, "", summary)
     assert guard.summary_readable
     guard.observe(
         path + "/" + session, "", detail | {"stage_health": [{"kind": "live.partial_report"}]}
@@ -198,7 +202,7 @@ def test_empty_today_and_previous_day_require_matching_session_and_delivered_ver
         detail | {"analysis_progress": {"summary_state": "READY", "task_id": "new"}},
     )
     assert not bool(guard.summary_readable)
-    guard.observe(guard.summary_path, "", summary)
+    guard.observe(summary_path, "", summary)
     assert not bool(guard.summary_readable)
 
 
@@ -255,7 +259,8 @@ def test_pending_scope_cannot_expand_or_cross_sessions() -> None:
     assert guard.pending_mismatches == 4
 
 
-def test_synthetic_task_projection_and_search() -> None:
+@pytest.fixture
+def api() -> dict[str, Any]:
     templates = (
         "taskFixture",
         "sessionFixture",
@@ -263,7 +268,10 @@ def test_synthetic_task_projection_and_search() -> None:
         "snapshotFixture",
         "credentialPageFixture",
     )
-    api = samples(Guard(), {key: {} for key in templates})
+    return samples(Guard(), {key: {} for key in templates})
+
+
+def test_synthetic_task_projection_and_search(api: dict[str, Any]) -> None:
     rows = api[API + "tasks"]["items"]
 
     def ids(**params: str) -> set[str]:
@@ -299,7 +307,7 @@ def test_unavailable_history_does_not_navigate_or_disclose(
 ) -> None:
     page = MagicMock()
     page.evaluate.return_value = None
-    assert not summary_task(page, False)
+    assert not summary_task(page, Guard(), False)
     page.goto.assert_not_called()
     assert capsys.readouterr().out.splitlines() == [
         "historical_task_found=False",
@@ -339,3 +347,137 @@ def test_only_current_publication_passes(current: bool, replaced: bool, accepted
 )
 def test_login_arguments(args: list[str], terminal: bool, allowed: bool) -> None:
     assert valid_args(args, terminal=terminal) is allowed
+
+
+@pytest.mark.parametrize("sid", [LIVE, SOURCE, OLD])
+def test_each_report_uses_its_own_transcript(api: dict[str, Any], sid: str) -> None:
+    session = api[API + "live-sessions/" + sid]
+    path = API + "contents/" + session["content_id"]
+    report = api[path + "/live-summary"]
+    assert readable_report(report)
+    assert report["task_id"] == session["analysis_progress"]["task_id"]
+    transcript = {row["anchor_id"]: row for row in api[path + "/transcript"]["items"]}
+    for citation in report["citations"]:
+        evidence = transcript[citation["anchor_id"]]
+        assert all(evidence[key] == value for key, value in citation.items())
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "only_brief",
+        "no_citations",
+        "duplicate",
+        "unmatched",
+        "no_title",
+        "empty_brief",
+        "empty_section",
+        "no_heading",
+        "no_anchors",
+        "foreign_brief",
+        "foreign_section",
+        "no_raw",
+        "no_text",
+        "invalid_range",
+        "invalid_gap",
+        "no_task",
+        "simulated",
+        "bad_rate",
+    ],
+)
+def test_incomplete_reports_rejected_without_disclosure(
+    api: dict[str, Any], damage: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def report_of(sid: str) -> dict[str, Any]:
+        content = api[API + "live-sessions/" + sid]["content_id"]
+        return dict(api[API + "contents/" + content + "/live-summary"])
+
+    report = report_of(SOURCE)
+    foreign = report_of(LIVE)["citations"][0]["anchor_id"]
+    citation = report["citations"][0]
+    section = report["sections"][0]
+    match damage:
+        case "only_brief":
+            report["sections"] = []
+        case "no_citations":
+            report["citations"] = []
+        case "duplicate":
+            report["citations"].append(citation)
+        case "unmatched":
+            for item in report["sections"]:
+                item["text"] = "此段含未匹配的数字，请查看下方引用。"
+        case "no_title":
+            report["title"] = " "
+        case "empty_brief":
+            report["brief"]["text"] = " "
+        case "empty_section":
+            section["text"] = " "
+        case "no_heading":
+            section["heading"] = " "
+        case "no_anchors":
+            section["anchor_ids"] = []
+        case "foreign_brief":
+            report["brief"]["anchor_ids"] = [foreign]
+        case "foreign_section":
+            section["anchor_ids"] = [foreign]
+        case "no_raw":
+            citation["raw_text"] = " "
+        case "no_text":
+            citation["text"] = " "
+        case "invalid_range":
+            citation["start_ms"] = citation["end_ms"]
+        case "invalid_gap":
+            report["gaps"] = [
+                {"start_ms": 2, "end_ms": 1, "precision": "SEGMENT", "reason": "ASR_MISSING"}
+            ]
+        case "no_task":
+            report["task_id"] = None
+        case "simulated":
+            report["simulated"] = True
+        case "bad_rate":
+            report["transcribed_bps"] = True
+    assert not readable_report(report)
+    output = capsys.readouterr()
+    assert not output.out
+    assert not output.err
+
+
+@pytest.mark.parametrize("detail_first", [True, False])
+def test_historical_reports_require_matching_source_and_fresh_body(
+    api: dict[str, Any], detail_first: bool
+) -> None:
+    guard = Guard()
+    detail = API + "live-sessions/" + SOURCE
+    path = API + "contents/" + api[detail]["content_id"] + "/live-summary"
+    for key in (detail, path) if detail_first else (path, detail):
+        guard.observe(key, "", api[key])
+    assert guard.report_matches(SOURCE, publisher=PUBLISHED)
+    assert guard.report_matches(SOURCE, chapter=CHAPTER)
+    assert not guard.report_matches(OLD)
+    assert not guard.report_matches(SOURCE, chapter=PUBLISHED)
+    assert not guard.report_matches(SOURCE, publisher=CHAPTER)
+    changes: tuple[dict[str, object], ...] = (
+        {"sections": []},
+        {"session_id": OLD},
+        {"task_id": CHAPTER},
+        {"content_id": LIVE},
+    )
+    for change in changes:
+        guard.observe(path, "", api[path] | change)
+        assert not guard.report_matches(SOURCE)
+    guard.observe(path, "", api[path])
+    missing = fake(ORIGIN + path)
+    missing.fetch.return_value.status = 204
+    guard.route(missing)
+    assert not guard.report_matches(SOURCE)
+    guard.observe(path, "", api[path])
+    hidden = fake(ORIGIN + detail)
+    hidden.fetch.return_value.status = 404
+    guard.route(hidden)
+    assert not guard.report_matches(SOURCE)
+    guard.observe(detail, "", api[detail])
+    assert not guard.report_matches(SOURCE)
+    guard.observe(path, "", api[path])
+    assert guard.report_matches(SOURCE)
+    guard.clear_reports()
+    assert not guard.report_matches(SOURCE)
