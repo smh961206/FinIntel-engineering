@@ -516,6 +516,7 @@ async def dispatch_audio(
     previous_clock: PacketClock | None = None
     previous_span: tuple[int, list[tuple[int, int, int, str]]] | None = None
     samples = 0
+    registered_ms = 0
     previous_end = records[0][0]
     next_seq = 0
     for batch_id, (index, end) in enumerate(_batches(records)):
@@ -552,6 +553,7 @@ async def dispatch_audio(
             owned = matched or [done[i] for i in range(sequence, sequence + width)]
             next_seq = prior_piece.sequence_no + 1 if matched else sequence + width
             samples += sum(int(piece.source_pts["sample_count"]) for piece in owned)
+            registered_ms += sum(piece.end_ms - piece.start_ms for piece in owned)
             previous_end = prior_piece.end_ms
             if real:
                 stored = prior_piece.source_pts.get("audio_packet_end")
@@ -662,6 +664,7 @@ async def dispatch_audio(
                     logging.getLogger(__name__).warning("停顿检测不可用，保留完整批次 %s", batch_id)
             chunks = divide(sealed, cuts, sequence) if use_plan else [sealed]
         next_seq += len(chunks)
+        registered_ms += sum(chunk.end_ms - chunk.start_ms for chunk in chunks)
         for pos, chunk in enumerate(chunks):
             if chunk.seq in done:
                 continue
@@ -681,6 +684,8 @@ async def dispatch_audio(
                 runtime.database,
                 root,
                 chunk,
+                # 仅批首保存原始包时钟。片内发生跳变的批次不能证明连续。
+                packet_start=clock.first if pos == 0 and clock and not clock.jumps else None,
                 packet_end=next_packet_end if pos == len(chunks) - 1 else None,
                 speech_plan=meta,
             )
@@ -717,7 +722,8 @@ async def dispatch_audio(
             proof = await asyncio.to_thread(
                 _boundary, folder, records, dispatched_digest, samples, next_seq
             )
-            if proof and not proof.matches(previous_end, records[-1][1], packet_end):
+            # 累计样本只与登记片长比较。片间空档由读取方逐个复核原始包边界。
+            if proof and not proof.matches(registered_ms, records[-1][1], packet_end):
                 proof = None
         async with runtime.database.session_factory.begin() as db:
             current = await lock_retained_run(db, run.id)

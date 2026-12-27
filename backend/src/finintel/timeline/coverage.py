@@ -21,7 +21,7 @@ from finintel.db.models import (
     SourceAnchor,
     TranscriptSegment,
 )
-from finintel.recording.audio_boundary import verified_audio_tail
+from finintel.recording.audio_boundary import verified_audio_gaps
 
 from .audio_gaps import audio_gaps
 from .revision import read_inputs
@@ -167,6 +167,7 @@ def summarize(
     gaps: list[Missing],
     silent: Iterable[Span] = (),
     verified_tail: Span | None = None,
+    verified_joins: tuple[Span, ...] = (),
 ) -> Coverage:
     sound = _merge(audio)
     raw = _merge((line.start_ms, line.end_ms) for line in lines)
@@ -190,10 +191,12 @@ def summarize(
     if (
         verified_tail is not None
         and not gaps
-        and sound == [(0, verified_tail[0])]
-        and audio_missing == [verified_tail]
+        and sound
+        and sound[0][0] == 0
+        and (sound[-1][1], end) == verified_tail
+        and audio_missing == [*verified_joins, verified_tail]
     ):
-        # 仅移除由音轨归零推导的假尾缺。保留原始时间分母、登记样本和转写范围。
+        # 只排除完整匹配的时钟差，登记片长、转写范围及覆盖率分母保持不变。
         audio_missing = []
     for reason, spans in (
         ("AUDIO_MISSING", audio_missing),
@@ -395,19 +398,19 @@ async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fals
             )
         )
     lines, silent = await _lines(db, live.content_id, audio, lock=lock)
-    pcm_end = max((item.end_ms for item in audio.values()), default=0)
-    verified = (
-        not gaps and pcm_end > 0 and await verified_audio_tail(db, session_id, pcm_end, extent)
-    )
+    spans = [(seg.start_ms, seg.end_ms) for seg in audio.values()]
+    holes = _subtract([(0, extent)], _merge(spans)) if spans and not gaps else []
+    verified = bool(holes) and await verified_audio_gaps(db, session_id, holes, extent)
     return summarize(
         session_id=session_id,
         content_id=live.content_id,
         ended_at=live.ended_at,
         sealed_at=sealed_at,
         extent=extent,
-        audio=[(seg.start_ms, seg.end_ms) for seg in audio.values()],
+        audio=spans,
         lines=lines,
         gaps=gaps,
         silent=silent,
-        verified_tail=(pcm_end, extent) if verified else None,
+        verified_tail=holes[-1] if verified else None,
+        verified_joins=tuple(holes[:-1]) if verified else (),
     )

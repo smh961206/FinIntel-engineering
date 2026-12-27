@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from collections.abc import Sequence
 from fractions import Fraction
 from typing import Any
 from uuid import UUID
@@ -129,7 +130,17 @@ def sealed_audio(info: dict[str, Any]) -> bool:
 
 
 async def verified_audio_tail(db: AsyncSession, session: UUID, pcm_end: int, extent: int) -> bool:
-    """冻结覆盖和进度投影共用。无证据、重连或原始登记缺口均保留缺口。"""
+    """兼容仅核验唯一尾差的调用方。"""
+    return await verified_audio_gaps(db, session, [(pcm_end, extent)], extent)
+
+
+async def verified_audio_gaps(
+    db: AsyncSession, session: UUID, gaps: Sequence[tuple[int, int]], extent: int
+) -> bool:
+    """逐项核对完整差集。旧场缺少批首时钟，只能沿用唯一尾差核验。"""
+    if not gaps or gaps[-1][1] != extent:
+        return False
+    pcm_end = gaps[-1][0]
     if not 0 < extent - pcm_end <= MAX_START_OFFSET_MS + CLOCK_TOLERANCE_MS:
         return False
     runs = (
@@ -169,36 +180,63 @@ async def verified_audio_tail(db: AsyncSession, session: UUID, pcm_end: int, ext
                 MediaSegment.source_pts["sample_rate"],
                 MediaSegment.source_pts["sample_count"],
                 MediaSegment.source_pts["audio_packet_end"],
+                MediaSegment.source_pts["audio_packet_start"],
             )
             .where(MediaSegment.run_id == run.id)
             .order_by(MediaSegment.sequence_no)
         )
-        video_end = previous = pieces = samples = 0
+        video_end = previous = pieces = samples = registered_ms = 0
+        joins: list[tuple[int, int]] = []
         packet = None
-        for track, seq, start, end, rate, count, packet_end in rows:
+        for track, seq, start, end, rate, count, packet_end, packet_start in rows:
             if track == "video":
                 video_end = max(video_end, end)
                 continue
             if (
                 track != "audio"
                 or seq != pieces
-                or start != previous
+                or start < previous
                 or end <= start
                 or rate != 16000
                 or type(count) is not int
                 or not 0 <= (end - start) * 16 - count < 16
             ):
                 return False
+            if len(gaps) > 1:
+                # 每一批均需有连续包链。停顿切出的批内小片没有独立首末包。
+                if not pieces or packet is not None:
+                    if not isinstance(packet_start, str):
+                        return False
+                    first = Fraction(packet_start)
+                    ticks = first * 90000
+                    if ticks.denominator != 1:
+                        return False
+                    if not pieces:
+                        if ticks != proof.audio_pts:
+                            return False
+                    elif not isinstance(packet, str) or first != Fraction(packet):
+                        return False
+                    elapsed = (ticks - proof.audio_pts) / TICKS_PER_MS
+                    # 包起点按毫秒四舍五入，PCM 片长向上取整。两套时钟必须
+                    # 从首包及累计样本独立还原该接头，不能仅凭缺口大小放行。
+                    if abs(elapsed * 16 - samples) >= 16 or start != max(previous, round(elapsed)):
+                        return False
+                elif packet_start is not None or start != previous:
+                    return False
+            if start > previous:
+                joins.append((previous, start))
             previous, packet = end, packet_end
             samples += count
+            registered_ms += end - start
             pieces += 1
         return (
             previous == pcm_end
+            and joins == list(gaps[:-1])
             and video_end == extent
             and samples == proof.samples
             and pieces == proof.pieces
             and isinstance(packet, str)
-            and proof.matches(pcm_end, extent, Fraction(packet))
+            and proof.matches(registered_ms, extent, Fraction(packet))
         )
     except (ValueError, ZeroDivisionError):
         return False

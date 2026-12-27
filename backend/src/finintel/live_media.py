@@ -48,6 +48,7 @@ async def seal_audio(
     root: Path,
     audio: AudioSegment,
     *,
+    packet_start: Fraction | None = None,
     packet_end: Fraction | None = None,
     speech_plan: dict[str, object] | None = None,
 ) -> UUID:
@@ -95,6 +96,10 @@ async def seal_audio(
                 raise ValueError("音频分片冲突或已释放")
             if segment.source_pts.get("speech") != speech_plan:
                 raise ValueError("音频切分计划冲突")
+            # 旧片不补写首包证据。已有证据在恢复时不可改变。
+            first = segment.source_pts.get("audio_packet_start")
+            if packet_start is not None and first is not None and first != str(packet_start):
+                raise ValueError("封存音频包起点冲突")
             if packet_end is not None:
                 old = segment.source_pts.get("audio_packet_end")
                 if old is not None and old != str(packet_end):
@@ -148,6 +153,11 @@ async def seal_audio(
                     "sample_count": audio.sample_count,
                     "sample_rate": 16000,
                     **({"speech": speech_plan} if speech_plan else {}),
+                    **(
+                        {"audio_packet_start": str(packet_start)}
+                        if packet_start is not None
+                        else {}
+                    ),
                     **({"audio_packet_end": str(packet_end)} if packet_end is not None else {}),
                 },
             )
