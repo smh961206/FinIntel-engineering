@@ -48,7 +48,7 @@ def _failure(task: Task) -> dict[str, Any]:
 
 
 async def _eligible_holds(
-    db: AsyncSession, live: LiveSession, *, lock: bool = False
+    db: AsyncSession, live: LiveSession, *, lock: bool = False, source_id: UUID | None = None
 ) -> list[FailedAsrHold]:
     statement = (
         select(MediaHold, MediaArtifact, MediaBlob, Task)
@@ -67,6 +67,8 @@ async def _eligible_holds(
         )
         .order_by(MediaHold.id)
     )
+    if source_id is not None:
+        statement = statement.where(Task.id == source_id)
     if lock:
         statement = statement.with_for_update(of=MediaHold)
     rows = [
@@ -83,16 +85,18 @@ async def _eligible_holds(
     attempts = (
         await db.execute(
             select(
-                TaskAttempt.id,
                 TaskAttempt.task_id,
                 TaskAttempt.state,
                 TaskAttempt.ended_at,
+                TaskAttempt.error["side_effect_state"].astext,
             ).where(TaskAttempt.task_id.in_(task_ids))
         )
     ).all()
-    by_task: dict[UUID, list[tuple[UUID, str, Any]]] = defaultdict(list)
-    for attempt_id, task_id, state, ended_at in attempts:
-        by_task[task_id].append((attempt_id, state, ended_at))
+    by_task: dict[UUID, list[bool]] = defaultdict(list)
+    for task_id, state, ended_at, effect in attempts:
+        by_task[task_id].append(
+            state == "FAILED" and ended_at is not None and effect in (None, "none", "not_sent")
+        )
 
     external = set(
         await db.scalars(
@@ -116,9 +120,7 @@ async def _eligible_holds(
         task_attempts = by_task.get(task.id, [])
         if (
             task_attempts
-            and all(
-                state == "FAILED" and ended_at is not None for _, state, ended_at in task_attempts
-            )
+            and all(task_attempts)
             and task.id not in external
             and task.id not in reserved
         ):
@@ -221,6 +223,58 @@ def _retry_draft(source: Task, request_key: str) -> Any:
         handler="live_asr",
         hold_artifact_id=parsed_artifact,
     )
+
+
+async def verified_retry_sources(
+    db: AsyncSession, task: Task, session_id: UUID, artifact_id: UUID
+) -> set[UUID]:
+    """只排除由 retry_failed_asr 建立且仍能证明未外发的同片祖先。"""
+    from .checkpoint import KEY
+
+    if "failed_asr_retry" not in task.input_manifest and (
+        task.rerun_of_task_id is None or task.input_manifest.get("manual_live")
+    ):
+        return set()
+    live = await db.get(LiveSession, session_id)
+    if live is None or live.content_id != task.content_id:
+        raise ValueError("重试场次归属不符")
+    child = task
+    verified: set[UUID] = set()
+    while child.rerun_of_task_id is not None or "failed_asr_retry" in child.input_manifest:
+        source_id = child.rerun_of_task_id
+        marker = child.input_manifest.get("failed_asr_retry")
+        if (
+            not source_id
+            or source_id == task.id
+            or source_id in verified
+            or not isinstance(marker, dict)
+            or marker.get("source_task_id") != str(source_id)
+            or not isinstance(marker.get("request_key"), str)
+            or not marker["request_key"].strip()
+        ):
+            raise ValueError("重试来源标记缺失或归属不符")
+        matches = [
+            row.task
+            for row in await _eligible_holds(db, live, lock=True, source_id=source_id)
+            if row.task.id == source_id and row.hold.artifact_id == artifact_id
+        ]
+        if len(matches) != 1:
+            raise ValueError("无法确认原任务未外发或仍持有同一音频")
+        source = matches[0]
+        expected = _retry_draft(source, marker["request_key"])
+        if (
+            child.kind != expected.kind
+            or child.content_id != source.content_id
+            or child.input_manifest != expected.manifest()
+            or child.idempotency_key != expected.idempotency_key()
+            or source.input_manifest.get("manual_live")
+            or source.result_manifest.get("side_effect_state") not in (None, "none", "not_sent")
+            or KEY in source.result_manifest
+        ):
+            raise ValueError("重试任务与原任务冻结输入不匹配")
+        verified.add(source_id)
+        child = source
+    return verified
 
 
 async def retry_failed_asr(runtime: TaskRuntime, task_id: UUID, request_key: str) -> TaskView:

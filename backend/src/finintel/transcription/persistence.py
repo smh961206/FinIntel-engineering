@@ -41,6 +41,7 @@ from finintel.db.models import (
 from finintel.live_policy import authorized_session
 from finintel.pipeline_observation import observe_submission
 from finintel.recording.retirement import recording_is_retired
+from finintel.runtime.errors import RerunNotAllowed
 from finintel.runtime.models import EventTopic, TranscriptPayload
 from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
 from finintel.runtime.states import TaskState
@@ -53,6 +54,7 @@ from finintel.runtime.worker import (
 
 from .audio import AudioSegment
 from .checkpoint import DIGEST, receipt, stage, valid_call_evidence
+from .failed_asr import verified_retry_sources
 from .pilot import resolve_next_live
 
 
@@ -613,14 +615,29 @@ class ASRHandler:
                     if self.next_live is not None:
                         selected = await resolve_next_live(db, self.next_live)
                         allowed = (selected,) if selected is not None else ()
-                    if session_id not in allowed:
+                    if session_id is None or session_id not in allowed:
                         raise ValueError("场次不在真实识别授权范围内")
+                    assert task
+                    try:
+                        if task.input_manifest != context.manifest:
+                            raise ValueError("领取后冻结输入已变化")
+                        parents = await verified_retry_sources(
+                            db, task, session_id, spec.artifact_id
+                        )
+                    except (ValueError, RerunNotAllowed) as exc:
+                        raise WorkerExecutionError(
+                            "ASR_RETRY_SOURCE_INVALID",
+                            "无法确认失败重试来源与未外发证据，需核对原任务",
+                            retryable=False,
+                            side_effect_state="unknown",
+                        ) from exc
                     # 不同录制补登或配置变化不可让同一序号/媒体另起一条付费识别。
                     inputs = Task.input_manifest["semantic_inputs"]
                     collision = await db.scalar(
                         select(Task.id)
                         .where(
                             Task.id != context.claim.task_id,
+                            Task.id.not_in(parents) if parents else true(),
                             Task.state.not_in(("SUCCESS", "FAILED", "CANCELLED"))
                             if context.manifest.get("manual_live")
                             else true(),

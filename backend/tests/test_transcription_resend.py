@@ -18,7 +18,19 @@ from test_worker_charge_resume_stages import _stage
     ("code", "blocked"), [("PT-025", "CORRECTION_PRIOR_USAGE"), ("PT-026", "READING_PRIOR_USAGE")]
 )
 @pytest.mark.parametrize(
-    "case", ["reported", "simulated", "missing", "other", "mixed", "unapproved", "approved"]
+    "case",
+    [
+        "reported",
+        "simulated",
+        "missing",
+        "other",
+        "mixed",
+        "unapproved",
+        "older",
+        "foreign",
+        "wrong_agent",
+        "approved",
+    ],
 )
 def test_reconciled_retry_never_spends_a_reported_or_unrelated_receipt(
     code: str, blocked: str, case: str, monkeypatch: pytest.MonkeyPatch
@@ -34,18 +46,24 @@ def test_reconciled_retry_never_spends_a_reported_or_unrelated_receipt(
         )
     )
     handler = _stage(code, ctx, agent, monkeypatch)
+    ctx.claim.attempt_no = 3
     ledger = uuid4()
     task = ctx.runtime.get_task.return_value.task
     task.result_manifest = {"resend_ledger_id": str(uuid4() if case == "other" else ledger)}
     quality = "reported" if case == "reported" else "reconciled"
-    rows = [("settled", ledger, quality, case != "simulated")]
+    identity = (
+        uuid4() if case == "foreign" else task.id,
+        1 if case == "older" else 2,
+        "PT-003" if case == "wrong_agent" else code,
+    )
+    rows = [("settled", ledger, quality, case != "simulated", *identity)]
     if case == "missing":
         rows.clear()
     if case == "mixed":
-        rows.append(("settled", uuid4(), "reported", True))
+        rows.append(("settled", uuid4(), "reported", True, *identity))
     db.execute.return_value = MagicMock()
     db.execute.return_value.all.return_value = rows
-    db.scalar.return_value = case == "approved"
+    db.scalar.return_value = case != "unapproved"
 
     if case == "approved":
         assert asyncio.run(handler.execute(ctx)).state == TaskState.WAITING_BUDGET

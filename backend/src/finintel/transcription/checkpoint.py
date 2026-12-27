@@ -61,7 +61,7 @@ async def receipt(
         )
     ).all()
     rows = []
-    approvals: set[UUID] = set()
+    approvals: dict[int, UUID] = {}
     unfinished = False
     for attempt, run, reservation, ledger in history:
         if ledger is None and reservation.state == "released":
@@ -84,6 +84,10 @@ async def receipt(
         simulated = str(spec["signature"]).startswith("pcm16-v1:fake:")
         if (
             ledger.quality != "reconciled"
+            or attempt.task_id != task.id
+            or run.task_attempt_id != attempt.id
+            or reservation.agent_run_id != run.id
+            or ledger.reservation_id != reservation.id
             or not isinstance(ledger.usage, dict)
             or ledger.usage.get("simulated") is not simulated
             or ledger.usage.get("real_supplier_spend") is not (not simulated)
@@ -96,14 +100,18 @@ async def receipt(
         ):
             raise ValueError("识别费用来源或对账凭据不符")
         if not simulated:
-            approvals.add(ledger.id)
+            if attempt.attempt_no in approvals:
+                raise ValueError("同一识别尝试存在多笔对账")
+            approvals[attempt.attempt_no] = ledger.id
     if unfinished and rows:
         raise ValueError("识别回执与未决预留并存")
     if not rows and (recovering or KEY not in task.result_manifest):
-        if not recovering:
+        if not recovering and approvals:
+            if current.task_id != task.id or max(approvals) != current.attempt_no - 1:
+                raise ValueError("识别批准与本任务上一次尝试不符")
             # 领取已消费 asr_resend_ledger_id。真实外呼仍需同任务、同账本的原人工批准。
             # Fake 由 reschedule_asr 单独核准，不借用真实费用记录。
-            for ledger_id in approvals:
+            for ledger_id in approvals.values():
                 if not await has_resend_approval(db, task.id, ledger_id):
                     raise ValueError("已对账但缺少本任务的重发批准")
         return None
