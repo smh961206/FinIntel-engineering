@@ -53,7 +53,10 @@ it.each(navigationItems)(
       expect(header).toContainElement(main.getByRole("button", { name: "添加博主" }));
     if (path === "/") {
       const feed = within(main.getByRole("region", { name: "近期直播" }));
-      expect(feed.getByRole("link", { name: "查看全部" })).toHaveAttribute("href", "/live");
+      expect(feed.getByRole("link", { name: "全部直播" })).toHaveAttribute(
+        "href",
+        "/live?from=overview",
+      );
       expect(main.queryByRole("searchbox")).toBeNull();
     }
   },
