@@ -41,6 +41,14 @@ from finintel.task_stages import task_stage_expr
 
 _SCHEMA = "transcript_final_v1"
 
+# 仅限固定的内部状态。历史记录、失败和未决预留都远少于成功记录。
+# 通用计划必须看到常量才能使用真实分布估算行数，业务筛选值仍走参数绑定。
+_PARTIAL = literal("PARTIAL_SUCCESS", literal_execute=True)
+_FAILED = literal("FAILED", literal_execute=True)
+_UNSETTLED = tuple(
+    literal(state, literal_execute=True) for state in ("reserved", "submitted", "unknown")
+)
+
 
 def _json(value: object) -> ColumnElement[Any]:
     return cast(literal(json.dumps(value, ensure_ascii=False)), JSONB)
@@ -57,7 +65,7 @@ _pending = (
     select(TaskAttempt.task_id)
     .select_from(reservation_runs())
     .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-    .where(UsageReservation.state.in_(("reserved", "submitted", "unknown")))
+    .where(UsageReservation.state.in_(_UNSETTLED))
     .cte()
 )
 
@@ -131,7 +139,7 @@ def _chapter_pages() -> CTE:
         .join(entries, true())
         .join(unique, true())
         .where(
-            task.state == "PARTIAL_SUCCESS",
+            task.state == _PARTIAL,
             task.kind.in_(("live.summary", "live.analysis")),
             spec["code"].astext == "PT-010",
             spec["summary_stage"].astext == "chapters",
@@ -446,13 +454,13 @@ def _refusal_tasks() -> CTE:
         .join(AgentRun, AgentRun.id == _uuid(candidate["agent_run_id"].astext))
         .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
         .where(
-            owner.state == "PARTIAL_SUCCESS",
+            owner.state == _PARTIAL,
             or_(owner.kind == "prompt.test", owner.kind.like("prompt.test.%")),
             review["mode"].astext == "provider",
             candidate.contains(_json({"valid": False, "output": None})),
             TaskAttempt.task_id == owner.id,
             AgentRun.agent_kind == review["task_code"].astext,
-            AgentRun.state == "PARTIAL",
+            AgentRun.state == literal("PARTIAL", literal_execute=True),
         )
         .cte()
     )
@@ -558,7 +566,7 @@ def _verified_state(task: Any) -> ColumnElement[str]:
 _owner = aliased(Task, name="delivery_owner")
 _confirmed = (
     select(_owner.id)
-    .where(_owner.state == "PARTIAL_SUCCESS", _verified_state(_owner) == "SUCCESS")
+    .where(_owner.state == _PARTIAL, _verified_state(_owner) == "SUCCESS")
     .cte()
     .prefix_with("MATERIALIZED")
 )
@@ -567,7 +575,7 @@ _confirmed = (
 def delivery_state(task: Any = Task) -> ColumnElement[str]:
     """支持 Task 和 aliased(Task)。只为历史部分完成核验交付，其他状态直接沿用。"""
     return case(
-        (and_(task.state == "PARTIAL_SUCCESS", task.id.in_(select(_confirmed.c.id))), "SUCCESS"),
+        (and_(task.state == _PARTIAL, task.id.in_(select(_confirmed.c.id))), "SUCCESS"),
         else_=task.state,
     )
 
@@ -621,7 +629,7 @@ def _recovered_tasks() -> CTE:
         )
         .join(later, later.content_id == task.content_id)
         .where(
-            task.state == "FAILED",
+            task.state == _FAILED,
             _clear(task),
             later.created_at > task.created_at,
             task_stage_expr(later) == stage,
