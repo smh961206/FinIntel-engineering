@@ -13,6 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 import worker_bootstrap_check as check
+import worker_rollout
 from runtime_baseline import SERVICES
 
 NOW = 1_800_000_000_000_000
@@ -121,6 +122,8 @@ def blocked(capsys: pytest.CaptureFixture[str], args: list[str]) -> set[str]:
         "deadline_unverified",
         "handoff_unbound",
         "isolation_unverified",
+        "source_unbound",
+        "rollback_unverified",
     } <= result["missing_sources"].keys()
     return set(result["blockers"])
 
@@ -295,3 +298,24 @@ def test_reused_paths_are_not_two_observations(
     args = arguments(tmp_path, before=inventory(), control=control())
     args.extend(["--after", args[-3], "--recheck", args[-1]])
     assert {"inventory_reused", "receipt_reused", "not_exited"} <= blocked(capsys, args)
+
+
+def test_same_file_through_parent_alias_is_not_a_recheck(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    args = arguments(tmp_path, before=inventory(), control=control())
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path, target_is_directory=True)
+    args.extend(
+        ["--after", str(alias / Path(args[-3]).name), "--recheck", str(alias / Path(args[-1]).name)]
+    )
+    assert {"inventory_reused", "receipt_reused", "not_exited"} <= blocked(capsys, args)
+
+
+def test_uncontrolled_source_is_ineligible_for_rollout_or_rollback(tmp_path: Path) -> None:
+    src = tmp_path / "finintel/entrypoints"
+    src.mkdir(parents=True)
+    (src / "worker.py").write_text("# 旧入口")
+    for cid in (None, IDS["worker"]):
+        with pytest.raises(worker_rollout.Refused, match="旧版无控制能力"):
+            worker_rollout.source_digest(tmp_path.resolve(), cid)

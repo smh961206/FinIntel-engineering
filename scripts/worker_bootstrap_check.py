@@ -42,6 +42,7 @@ GAPS = {
     "restart_unfenced": "缺重启策略及其他控制者持续禁止旧实例再起的证据",
     "deadline_unverified": "缺同一请求的起止时刻、截止时间和退出码，无法排除超时",
     "handoff_unbound": "缺旧进程与全部消费者、在途尝试、无主作业、未结调用的逐项交接",
+    "rollback_unverified": "缺兼容回退包、加载版本和回退所需排空能力的独立核验",
     "source_unbound": "原始记录未绑定同一次持锁采集、项目、目标容器和进程启动身份",
     "isolation_unverified": "缺持锁期间逐服务录制门禁、真实挂载来源和版本复核",
 }
@@ -53,7 +54,7 @@ def require(valid: bool) -> None:
         raise ValueError
 
 
-def read(path: Path) -> str:
+def read(path: Path) -> tuple[str, os.stat_result]:
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(fd)
@@ -66,7 +67,7 @@ def read(path: Path) -> str:
         )
         raw = stream.read(MAX_BYTES + 1)
         require(len(raw) == info.st_size and os.fstat(fd).st_ctime_ns == info.st_ctime_ns)
-        return raw.decode("utf-8")
+        return raw.decode("utf-8"), info
 
 
 def unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -310,13 +311,14 @@ class Parser(argparse.ArgumentParser):
 def diagnose(args: argparse.Namespace, issues: Issues) -> None:
     inventories = {}
     controls = {}
+    files: dict[str, os.stat_result] = {}
     for label in FILES:
         path = getattr(args, label)
         if path is None:
             issues[f"{label}_missing"] = f"缺少 {label} 记录，不能据此推断空闲或无控制能力"
             continue
         try:
-            raw = read(path)
+            raw, files[label] = read(path)
             if label in ("before", "after"):
                 rows = instances(raw, args.service, label, issues)
                 if rows[args.service].cid != args.target:
@@ -339,9 +341,17 @@ def diagnose(args: argparse.Namespace, issues: Issues) -> None:
             OverflowError,
         ):
             issues[f"{label}_invalid"] = f"{label} 证据不可读、不完整或格式无效"
-    if args.before is not None and args.before == args.after:
+
+    # 以实际读到的文件身份识别父目录别名，不重新按路径打开或推断两次采集独立。
+    def reused(first: str, second: str) -> bool:
+        path = getattr(args, first)
+        return (path is not None and path == getattr(args, second)) or (
+            first in files and second in files and os.path.samestat(files[first], files[second])
+        )
+
+    if reused("before", "after"):
         issues["inventory_reused"] = "复核复用了同一份实例记录"
-    if args.control is not None and args.control == args.recheck:
+    if reused("control", "recheck"):
         issues["receipt_reused"] = "复核复用了同一份控制回执"
     if len(inventories) == 2:
         for name, old in inventories["before"].items():
