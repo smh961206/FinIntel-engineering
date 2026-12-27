@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import signal
+import socket
 import sys
 import tempfile
 import time
@@ -495,3 +496,62 @@ def test_cli_json_and_exit_codes_including_lost_response(
         await cli(["status"], 1, None, None)
 
     asyncio.run(asyncio.wait_for(scenario(), 5))
+
+
+def test_restart_reclaims_abandoned_socket_but_rejects_old_owner(path: Path) -> None:
+    async def scenario() -> None:
+        old, current = WorkerControl(), WorkerControl()
+        first, second = HeldConsumer(), HeldConsumer()
+        previous = asyncio.create_task(old.serve(lambda _: first, path))
+        await first.started.wait()
+        first.finish.set()
+        assert (await request(DRAIN, path))[0]
+        old.terminate()
+        await previous
+        # 模拟异常退出，内核已关闭监听端，但私有 tmpfs 上仍留有 socket 节点。
+        with socket.socket(socket.AF_UNIX) as abandoned:
+            abandoned.bind(str(path))
+            abandoned.listen()
+
+        factory = Mock(return_value=second)
+        process = asyncio.create_task(current.serve(factory, path))
+        ready = asyncio.create_task(second.started.wait())
+        await asyncio.wait({process, ready}, return_when=asyncio.FIRST_COMPLETED)
+        if process.done():
+            await process
+            pytest.fail("重启后未恢复控制通道")
+        assert current.worker_id != old.worker_id
+        assert not (await request(RESUME, path))[0]
+        second.finish.set()
+        ok, snapshot = await request(["drain", "--owner", OTHER, "--timeout", "2"], path)
+        assert ok
+        assert snapshot == {"worker_id": current.worker_id, "owner": OTHER, "state": "drained"}
+        assert await request(RESUME, path) == (False, snapshot)
+        assert await request(["status"], path) == (True, snapshot)
+        current.terminate()
+        await process
+        factory.assert_called_once_with(current.worker_id)
+
+    asyncio.run(asyncio.wait_for(scenario(), 4))
+
+
+@pytest.mark.parametrize("kind", ["listening", "file", "symlink"])
+def test_restart_does_not_replace_live_or_unexpected_path(path: Path, kind: str) -> None:
+    with socket.socket(socket.AF_UNIX) as listener:
+        if kind == "listening":
+            listener.bind(str(path))
+            listener.listen()
+        elif kind == "symlink":
+            path.symlink_to(path.with_suffix(".other"))
+        else:
+            path.write_text("保留")
+        original = path.lstat()
+        factory = Mock(side_effect=AssertionError("不应启动消费者"))
+        with pytest.raises(OSError, match="Address already in use"):
+            asyncio.run(WorkerControl().serve(factory, path))
+        factory.assert_not_called()
+        assert path.lstat().st_ino == original.st_ino
+        if kind == "listening":
+            with socket.socket(socket.AF_UNIX) as probe:
+                probe.settimeout(1)
+                probe.connect(str(path))

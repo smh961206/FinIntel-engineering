@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import errno
+import fcntl
 import json
+import os
 import re
 import socket
+import stat
 import sys
 import time
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import NamedTuple, Protocol
 from uuid import uuid4
@@ -48,6 +52,45 @@ class Consumer(Protocol):
     def stop(self) -> None: ...
 
     async def run(self) -> None: ...
+
+
+@contextmanager
+def _control_socket(path: Path) -> Iterator[socket.socket]:
+    # 在容器私有 tmpfs 内按路径互斥，覆盖 bind 到 listen 的间隙和最终清理。
+    # 锁文件保留，进程退出由内核释放锁，避免重建文件造成两个独立锁。
+    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(path.with_name(path.name + ".lock"), flags, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise OSError(errno.EADDRINUSE, os.strerror(errno.EADDRINUSE)) from exc
+        try:
+            previous = path.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISSOCK(previous.st_mode) or previous.st_uid != os.geteuid():
+                raise OSError(errno.EADDRINUSE, os.strerror(errno.EADDRINUSE))
+            # 兼容没有路径锁的旧实例。只有明确拒绝连接才允许回收遗留节点。
+            with socket.socket(socket.AF_UNIX) as probe:
+                probe.setblocking(False)
+                if probe.connect_ex(str(path)) != errno.ECONNREFUSED:
+                    raise OSError(errno.EADDRINUSE, os.strerror(errno.EADDRINUSE))
+            if not os.path.samestat(previous, path.lstat()):
+                raise OSError(errno.EADDRINUSE, os.strerror(errno.EADDRINUSE))
+            path.unlink()
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(path))
+            owned = path.lstat()
+            try:
+                yield sock
+            finally:
+                with suppress(FileNotFoundError):
+                    if os.path.samestat(owned, path.lstat()):
+                        path.unlink()
+    finally:
+        os.close(fd)
 
 
 class WorkerControl:
@@ -179,15 +222,10 @@ class WorkerControl:
             writer.close()
 
     async def serve(self, factory: Callable[[str], Consumer], path: Path = SOCKET) -> None:
-        # 手动 bind 防止 start_unix_server(path=...) 移除另一进程的活动套接字。
-        with socket.socket(socket.AF_UNIX) as sock:
-            sock.bind(str(path))
-            try:
-                server = await asyncio.start_unix_server(self._handle, sock=sock, limit=512)
-                async with server:
-                    await self.run(factory)
-            finally:
-                await asyncio.to_thread(path.unlink, missing_ok=True)
+        with _control_socket(path) as sock:
+            server = await asyncio.start_unix_server(self._handle, sock=sock, limit=512)
+            async with server:
+                await self.run(factory)
 
 
 async def request(args: list[str], path: Path = SOCKET) -> tuple[bool, dict[str, str | None]]:
