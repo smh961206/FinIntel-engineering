@@ -5,7 +5,7 @@ import contextlib
 import logging
 import subprocess
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -114,6 +114,14 @@ class FlvBoundaryEOF(asyncio.IncompleteReadError):
     """对端在读取下一个标签头之前关闭，区别于已接收标签头的截断。"""
 
 
+@dataclass(slots=True)
+class _FlvReceipt:
+    """只记录本条连接的完整媒体标签，守卫通过后才用于续录。"""
+
+    last_media: float | None = None
+    first_media_at: datetime | None = None
+
+
 async def _douyin_header(reader: asyncio.StreamReader, budget: float = 8) -> bool:
     """仅在媒体 200 后，首包网络中断或有效前缀被截断时允许等待同场换线。"""
     try:
@@ -137,6 +145,7 @@ async def flv_tags(
     continuous: bool = False,
     warn: Callable[[], None] | None = None,
     recovered: FeedGuard | None = None,
+    receipt: _FlvReceipt | None = None,
 ) -> AsyncIterator[bytes]:
     """逐枚读取完整 FLV 标签；不自行补头，供首连和同进程换线共用。"""
     first = None
@@ -198,7 +207,13 @@ async def flv_tags(
         complete = tag + payload
         track = media_track(complete)
         if track:
-            progress.observe(track, stamp, loop.time())
+            arrived = loop.time()
+            progress.observe(track, stamp, arrived)
+            # 预取收尾和守卫可能阻塞。先记完整标签读毕时刻，仍待检查通过才交付。
+            if receipt is not None:
+                receipt.last_media = arrived
+                if receipt.first_media_at is None:
+                    receipt.first_media_at = datetime.now(UTC)
         if warned and loop.time() < progress.warning_at():
             warned = False
             if recovered:
@@ -1505,7 +1520,6 @@ class BiliTrial:
             resume_at = loop.time()
             interrupted_at: float | None = None
             previous_media_at: float | None = None
-            last_actual_media_at: float | None = None
             stall_count = 0
             reconnect_reason = "STREAM_ENDED"
             stall_check: asyncio.Task[None] | None = None
@@ -1540,6 +1554,7 @@ class BiliTrial:
                     retryable = True
                     clean_eof_at = None
                     stalled = False
+                    receipt = _FlvReceipt()
                     try:
                         async for tag in flv_tags(
                             reader,
@@ -1547,8 +1562,13 @@ class BiliTrial:
                             continuous=True,
                             warn=warn_source,
                             recovered=recovered_source,
+                            receipt=receipt,
                         ):
-                            arrived = loop.time()
+                            arrived = (
+                                receipt.last_media
+                                if receipt.last_media is not None
+                                else loop.time()
+                            )
                             try:
                                 normalized = continuity.accept(tag, now=arrived)
                             except (FlvConfigurationChanged, FlvClockRegression) as exc:
@@ -1579,16 +1599,11 @@ class BiliTrial:
                                     "FLV 同流续接失败", category="FLV_CONTINUITY"
                                 ) from exc
                             if normalized is not None:
-                                resumed_media = media_track(tag) != ""
-                                if resumed_media:
-                                    last_actual_media_at = arrived
-                                resumed_at = (
-                                    datetime.now(UTC)
-                                    if interrupted_at is not None and resumed_media
-                                    else None
-                                )
                                 yield normalized
-                                if interrupted_at is not None and resumed_at is not None:
+                                if (
+                                    interrupted_at is not None
+                                    and receipt.first_media_at is not None
+                                ):
                                     if previous_media_at is not None:
                                         max_stream_gap = max(
                                             max_stream_gap,
@@ -1600,7 +1615,7 @@ class BiliTrial:
                                             "max_stream_input_gap_ms": max_stream_gap,
                                             "last_stream_gap_ms": continuity.inserted_gap_ms,
                                             "stream_first_media_after_reconnect_at": (
-                                                resumed_at.isoformat()
+                                                receipt.first_media_at.isoformat()
                                             ),
                                             "last_stream_recovery_ms": round(
                                                 (arrived - interrupted_at) * 1000
@@ -1624,7 +1639,7 @@ class BiliTrial:
                     ) as exc:
                         if interrupted_at is None:
                             interrupted_at = loop.time()
-                            previous_media_at = last_actual_media_at
+                            previous_media_at = continuity.last_arrival
                         reason, _ = stop_reason(exc)
                         if isinstance(exc, MediaStalled):
                             stalled = True
