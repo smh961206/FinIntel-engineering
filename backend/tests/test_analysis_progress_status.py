@@ -331,3 +331,30 @@ def test_audio_clock_requires_all_gaps_and_preserves_registered_coverage(verifie
     assert [(gap.start_ms, gap.end_ms) for gap in view.audio_gaps] == ([] if verified else gaps)
     assert view.summary_state == "READY"
     assert ("时钟" in view.summary_message) is verified
+
+
+@pytest.mark.parametrize(
+    ("older", "latest", "expected"),
+    [
+        ("FAILED", "chapters", "FAILED"),
+        ("PARTIAL_SUCCESS", "overview", "FAILED"),
+        ("RECOVERED", "chapters", "SUCCESS"),
+        ("RECONCILING", "published", "RETRY_WAITING"),
+        ("RECOVERED", "published", "SUCCESS"),
+    ],
+)
+def test_parallel_summary_keeps_unresolved_work(older: str, latest: str, expected: str) -> None:
+    db = AsyncMock()
+    active = MagicMock()
+    active.first.return_value = None
+    original, newer = uuid4(), uuid4()
+    db.execute.side_effect = [
+        active,
+        [(newer, "SUCCESS", None, latest), (original, older, "INVALID_ANALYSIS", "chapters")],
+    ]
+    selected = asyncio.run(_summary_task(db, uuid4()))
+    assert selected is not None
+    assert selected[1] == expected
+    assert selected[0] == (newer if expected == "SUCCESS" else original)
+    if expected == "RETRY_WAITING":
+        assert selected[2] == "unknown_external_side_effect"

@@ -1,5 +1,6 @@
 """处理进度阶段汇总的离线字段提取。"""
 
+import re
 from uuid import UUID
 
 from sqlalchemy import select
@@ -85,3 +86,26 @@ def test_unknown_hold_clause_matches_retry_waiting_reconcile() -> None:
     )
     assert "RETRY_WAITING" in sql
     assert "unknown_external_side_effect" in sql
+
+
+def test_pipeline_backlog_does_not_count_unverified_partial_as_progress() -> None:
+    import asyncio
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock, MagicMock
+
+    from finintel.notice_pipeline import _tasks
+
+    db = AsyncMock()
+    result = MagicMock()
+    result.all.return_value = []
+    db.execute.return_value = result
+    assert asyncio.run(_tasks(db, datetime.now(UTC))) == []
+    query = db.execute.await_args.args[0]
+    compiled = query.compile(dialect=PG_DIALECT())
+    values = list(compiled.params.values())
+    assert ["RUNNING", "SUCCESS"] in values
+    assert ["RUNNING", "SUCCESS", "PARTIAL_SUCCESS"] not in values
+    assert "still_empty" in values
+    assert "result_version_ids" in values
+    assert "unknown_external_side_effect" in values
+    assert re.search(r"tasks_\d+\.content_id = finintel\.tasks\.content_id", str(compiled))
