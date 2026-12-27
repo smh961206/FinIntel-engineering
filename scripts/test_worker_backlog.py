@@ -392,3 +392,62 @@ def test_bad_arguments_are_json_and_do_not_echo_secrets(
 ) -> None:
     run(capsys, "verify", "--bas", SECRET, code=3)
     docker.assert_not_called()
+
+
+def test_earliest_media_position_and_longest_wait_are_independent() -> None:
+    late = task(3, minute=-5)
+    early = task(1, minute=-1)
+    base = snap(late, early)
+    result = wb.report(snap(late, early, minute=1), base)
+    old = result["stages"][ASR]["old"]
+    assert old["oldest_unfinished"]["sequence_no"] == 3
+    assert old["oldest_unfinished"]["age_s"] == 360
+    assert old["earliest_position"]["sequence_no"] == 1
+    assert old["earliest_position"]["start_ms"] == 1000
+    assert old["earliest_position"]["age_s"] == 120
+
+
+def test_redispatch_is_not_new_work_or_success() -> None:
+    old = task(1, "RUNNING", dispatch_generation=1)
+    resumed = replace(old, state="RETRY_WAITING", dispatch_generation=2, updated_us=T + M)
+    base = snap(old)
+    result = wb.report(snap(resumed, minute=1), base)
+    assert result["exit_code"] == 2
+    assert result["old"]["unfinished"] == 1
+    stage = result["stages"][ASR]
+    assert stage["new"]["total"] == 0
+    assert stage["redispatched_old"] == 1
+    assert stage["completed"] == 0
+    completed = replace(resumed, state="SUCCESS", updated_us=T + 2 * M)
+    result = wb.report(snap(completed, minute=2), base)
+    assert result["exit_code"] == 0
+    assert result["stages"][ASR]["completed"] == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"stage": SUMMARY}, {"sequence_no": 7}, {"start_ms": 99}, {"dispatch_generation": 1}],
+)
+def test_original_identity_cannot_regress(changes: wb.Json) -> None:
+    first = task(1, dispatch_generation=2)
+    second = task(2, stage=SUMMARY)
+    moved = replace(first, state="SUCCESS", updated_us=T + M, **changes)
+    result = wb.report(snap(moved, second, minute=2), snap(first, second))
+    assert result["exit_code"] == 3
+    assert result["alerts"] == ["identity_mismatch"]
+    assert result["stages"][SUMMARY]["old"]["missing"] == 0
+    assert result["stages"][ASR]["old"]["total"] == 1
+
+
+def test_unattributed_fee_disappearing_does_not_prove_resolution() -> None:
+    base = replace(snap(), orphan_fees=1)
+    observed = wb.report(snap(minute=1), base)
+    assert observed["exit_code"] == 3
+    assert observed["alerts"] == ["unverified_baseline_reservations"]
+
+
+def test_unknown_earlier_attempt_blocks_even_if_current_attempt_runs() -> None:
+    old = task(1, "RUNNING", submitted=1, hold=True)
+    result = wb.report(snap(old, minute=1), snap(old))
+    assert result["old"]["reconciliation_required"] == 1
+    assert result["exit_code"] == 3

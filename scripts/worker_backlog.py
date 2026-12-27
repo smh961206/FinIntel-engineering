@@ -80,6 +80,7 @@ class Task:
     unknown: int
     hold: bool
     lease_error: bool
+    dispatch_generation: int = 0
 
     def __post_init__(self) -> None:
         require(isinstance(self.id, str) and str(UUID(self.id)) == self.id)
@@ -87,6 +88,7 @@ class Task:
         require(self.control in CONTROLS)
         require(type(self.hold) is bool and type(self.lease_error) is bool)
         for n in (
+            self.dispatch_generation,
             self.created_us,
             self.updated_us,
             self.reserved,
@@ -148,6 +150,7 @@ class Snapshot:
 SQL = """
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL ROLE finintel_app;
+SET LOCAL search_path = pg_catalog;
 SET LOCAL statement_timeout = '3s';
 SET LOCAL lock_timeout = '250ms';
 SET LOCAL max_parallel_workers_per_gather = 0;
@@ -184,7 +187,7 @@ WITH fees AS MATERIALIZED (
              WHEN t.kind IN ('live_segment.asr','live_segment.correct',
                              'transcript.reading_layout','live.topics') THEN t.kind
              ELSE 'other' END AS stage,
-        t.state, t.control,
+        t.state, t.control, t.dispatch_generation,
         (extract(epoch FROM t.created_at)*1000000)::bigint AS created_us,
         (extract(epoch FROM t.updated_at)*1000000)::bigint AS updated_us,
         CASE WHEN t.kind='live_segment.asr' AND t.sem->>'sequence_no' ~ '^[0-9]{1,12}$'
@@ -309,6 +312,7 @@ def position(t: Task, now: int) -> Json:
     return {
         "ref": hashlib.sha256(t.id.encode()).hexdigest()[:12],
         "state": t.state,
+        "dispatch_generation": t.dispatch_generation,
         "age_s": round((now - t.created_us) / 1e6, 3),
         "unchanged_s": round((now - t.updated_us) / 1e6, 3),
         "sequence_no": t.sequence_no,
@@ -318,7 +322,14 @@ def position(t: Task, now: int) -> Json:
 
 def counts(tasks: list[Task], now: int, missing: int = 0) -> Json:
     states = Counter(t.state for t in tasks)
-    oldest = min((t for t in tasks if t.open), key=lambda t: (t.created_us, t.id), default=None)
+    pending = [t for t in tasks if t.open]
+    oldest = min(pending, key=lambda t: (t.created_us, t.id), default=None)
+    # 到达顺序可能和分片顺序相反。位置是各自素材内的相对偏移，不能相加为覆盖率。
+    earliest = min(
+        (t for t in pending if t.start_ms is not None or t.sequence_no is not None),
+        key=lambda t: (t.start_ms is None, t.start_ms, t.sequence_no is None, t.sequence_no, t.id),
+        default=None,
+    )
     return {
         "total": len(tasks) + missing,
         "success": states["SUCCESS"],
@@ -335,6 +346,7 @@ def counts(tasks: list[Task], now: int, missing: int = 0) -> Json:
         "lease_errors": sum(t.lease_error for t in tasks),
         "states": dict(states),
         "oldest_unfinished": position(oldest, now) if oldest else None,
+        "earliest_position": position(earliest, now) if earliest else None,
     }
 
 
@@ -358,13 +370,18 @@ def report(snap: Snapshot, base: Snapshot | None = None) -> Json:
         prior = before[t.id]
         if prior.open and not t.open and t.updated_us < previous.at_us:
             alerts.add("inconsistent_clock")
-        if (t.stage, t.created_us) != (
-            prior.stage,
-            prior.created_us,
-        ) or t.updated_us < prior.updated_us:
+        if (
+            (t.stage, t.created_us, t.sequence_no, t.start_ms)
+            != (prior.stage, prior.created_us, prior.sequence_no, prior.start_ms)
+            or t.updated_us < prior.updated_us
+            or t.dispatch_generation < prior.dispatch_generation
+        ):
             alerts.add("identity_mismatch")
         if not prior.open and t.state != prior.state:
             alerts.add("terminal_changed")
+    if previous.orphan_fees and not snap.orphan_fees:
+        # 基线没有可归属任务，无法用 Task ID 证明费用为何消失。
+        alerts.add("unverified_baseline_reservations")
     if snap.orphan_fees:
         alerts.add("unattributed_reservations")
 
@@ -385,7 +402,8 @@ def report(snap: Snapshot, base: Snapshot | None = None) -> Json:
     catching_up = bool(old_stats["unfinished"])
     for stage in sorted({t.stage for t in [*previous.tasks, *new]}):
         initial = [t for t in previous.tasks if t.stage == stage]
-        prior_batch = [t for t in old if t.stage == stage]
+        # 即便存在异常换阶段，也按原阶段对账，防止错把同一 ID 算成另一阶段的完成。
+        prior_batch = [t for t in old if before[t.id].stage == stage]
         arrivals = [t for t in new if t.stage == stage]
         stage_old = counts(prior_batch, snap.at_us, len(initial) - len(prior_batch))
         stage_new = counts(arrivals, snap.at_us)
@@ -425,6 +443,9 @@ def report(snap: Snapshot, base: Snapshot | None = None) -> Json:
             "old": stage_old,
             "new": stage_new,
             "initial_unfinished": start_open,
+            "redispatched_old": sum(
+                t.dispatch_generation > before[t.id].dispatch_generation for t in prior_batch
+            ),
             "backlog_delta": growth,
             "completed": len(successes),
             "arrivals_per_min": round(len(arrivals) * MINUTE / elapsed, 4) if elapsed else None,
@@ -456,6 +477,7 @@ def report(snap: Snapshot, base: Snapshot | None = None) -> Json:
         "new": new_stats,
         "stages": stages,
         "unattributed_reservations": snap.orphan_fees,
+        "baseline_unattributed_reservations": previous.orphan_fees,
         "alerts": sorted(alerts),
     }
 
