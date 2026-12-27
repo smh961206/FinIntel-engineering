@@ -39,6 +39,7 @@ from .media_discontinuity import MAX_AUDIO_JOIN_MS, MEDIA_DISCONTINUITY
 LIMIT = 64 * 1024**2
 MAX_SPANS = 8192
 MAX_JOIN_MS = 34
+_PLAYBACK_CONFLICT = "录像范围冲突或超过回放上限"
 
 
 class PlaybackSpan(BaseModel):
@@ -419,8 +420,11 @@ async def playback_index(
                     end_ms=seg.end_ms,
                 )
             )
+        # 同表缺口分属 items 和 media_gaps，两者各有独立上限。多取一条检测溢出。
         gaps = await db.scalars(
-            select(RecordingGap).where(RecordingGap.session_id == session_id).limit(MAX_SPANS + 1)
+            select(RecordingGap)
+            .where(RecordingGap.session_id == session_id)
+            .limit(2 * MAX_SPANS + 1)
         )
         runs = (
             await db.scalars(
@@ -429,10 +433,18 @@ async def playback_index(
                 .order_by(RecordingRun.run_no)
             )
         ).all()
-        media_gaps = []
+        media_gaps: list[PlaybackSpan] = []
         boundaries = _audio_boundaries(runs, owners, starts)
         for g in gaps:
             if g.reason == MEDIA_DISCONTINUITY:
+                if (
+                    len(media_gaps) >= MAX_SPANS
+                    or g.precision != "PTS"
+                    or type(g.start_ms) is not int
+                    or type(g.end_ms) is not int
+                    or not 0 <= g.start_ms < g.end_ms
+                ):
+                    raise HTTPException(409, _PLAYBACK_CONFLICT)
                 media_gaps.append(
                     PlaybackSpan(
                         kind="GAP",
@@ -470,7 +482,7 @@ async def playback_index(
     if len(spans) > MAX_SPANS or any(
         a.end_ms is None or a.end_ms > b.start_ms for a, b in pairwise(spans)
     ):
-        raise HTTPException(409, "录像范围冲突或超过回放上限")
+        raise HTTPException(409, _PLAYBACK_CONFLICT)
     window = active.window if active else None
     if active and root is not None:
         window = await asyncio.to_thread(playable_window, root, active)
@@ -479,6 +491,8 @@ async def playback_index(
         if end is None or end > window.start_ms:
             window = None
         elif end < window.start_ms:
+            if len(spans) >= MAX_SPANS:
+                raise HTTPException(409, _PLAYBACK_CONFLICT)
             spans.append(_live_gap(end, window, runs, owners.get(end)))
     return LivePlayback(
         session_id=session_id,
