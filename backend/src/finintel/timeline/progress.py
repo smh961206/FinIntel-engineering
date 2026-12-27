@@ -25,7 +25,7 @@ from finintel.db.models import (
 from finintel.history import visible
 from finintel.live_health import unknown_hold_clause
 from finintel.live_policy import authorized_session
-from finintel.recording.audio_boundary import verified_audio_tail
+from finintel.recording.audio_boundary import verified_audio_gaps
 from finintel.task_stages import STAGE_LABELS, task_stage, task_stage_clause
 from finintel.transcription.provenance import correction_source
 from finintel.transcription.reading_query import current_layouts
@@ -452,13 +452,11 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
 
     audio, transcript, correction, topics = map(coverage, tracks)
     audio_gaps, audio_gap_count = _gap_view([(0, duration)] if duration else [], tracks[0])
-    clock_tail = (
-        audio_gap_count == 1
-        and audio_gaps[0].end_ms == duration
-        and audio_gaps[0].start_ms > 0
-        and await verified_audio_tail(db, session, audio_gaps[0].start_ms, duration)
+    # 仅完整差集核验通过时移除表观缺口。覆盖率仍按原登记区间计算。
+    clock_verified = bool(audio_gaps) and await verified_audio_gaps(
+        db, session, [(gap.start_ms, gap.end_ms) for gap in audio_gaps], duration
     )
-    if clock_tail:
+    if clock_verified:
         audio_gaps, audio_gap_count = [], 0
     empty = _subtract(_merge(empty), _merge(tracks[1]))
     transcript_gaps, transcript_gap_count = _gap_view(tracks[0], tracks[1] + empty)
@@ -497,7 +495,7 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         view.summary_state = "WAITING"
         view.summary_wait_reason = "LIVE"
         view.summary_message = "下播后，尾片封存和逐字稿处理完成时自动生成。"
-    if clock_tail and view.summary_state == "READY":
+    if clock_verified and view.summary_state == "READY":
         view.summary_message += AUDIO_CLOCK_NOTE
     if view.summary_state in ("WAITING", "PROCESSING") and view.summary_wait_reason != "RECONCILE":
         await closeout_wait(db, session, content, view)

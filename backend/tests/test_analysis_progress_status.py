@@ -294,3 +294,40 @@ def test_summary_reconciliation_keeps_priority_over_closeout_wait() -> None:
         progress = asyncio.run(read_progress(db, uuid4(), uuid4()))
     closeout.assert_not_awaited()
     assert progress.summary_wait_reason == "RECONCILE"
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_audio_clock_requires_all_gaps_and_preserves_registered_coverage(verified: bool) -> None:
+    session, content, task = uuid4(), uuid4(), uuid4()
+    db = AsyncMock()
+    rows = [
+        (start, end, track, None, None, None, False, None, None, None, None)
+        for start, end, track in (
+            (0, 10000, "video"),
+            (5001, 9900, "audio"),
+            (0, 3000, "audio"),
+            (3001, 5000, "audio"),
+        )
+    ]
+    db.execute.return_value = rows
+    with (
+        patch(
+            "finintel.timeline.progress.verified_audio_gaps", AsyncMock(return_value=verified)
+        ) as check,
+        patch(
+            "finintel.timeline.progress._summary_task",
+            AsyncMock(return_value=(task, "SUCCESS", None, "published")),
+        ),
+        patch(
+            "finintel.timeline.progress._current_summary",
+            AsyncMock(return_value=_report(task, True, session, content)),
+        ),
+    ):
+        view = asyncio.run(read_progress(db, session, content))
+    gaps = [(3000, 3001), (5000, 5001), (9900, 10000)]
+    check.assert_awaited_once_with(db, session, gaps, 10000)
+    assert view.audio_bps == 9898
+    assert view.audio_gap_count == (0 if verified else 3)
+    assert [(gap.start_ms, gap.end_ms) for gap in view.audio_gaps] == ([] if verified else gaps)
+    assert view.summary_state == "READY"
+    assert ("时钟" in view.summary_message) is verified
