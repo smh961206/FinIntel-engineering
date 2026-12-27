@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -140,17 +141,22 @@ async def _check(platform: str) -> None:
                 for ref in refs
             ]
 
-            def chapters(second: int) -> Task:
+            def chapters(second: int, extra_ref: str | None = None) -> Task:
+                page_outputs: list[dict[str, Any]] = deepcopy(outputs)
+                if extra_ref:
+                    page_outputs[1]["sections"].append(
+                        {"heading": "补充", "text": "补充说明", "anchor_refs": [extra_ref]}
+                    )
                 steps = {
                     f"chapter_page:{i}": {"local": True, "digest": "frozen", "output": output}
-                    for i, output in zip((0, second), outputs, strict=True)
+                    for i, output in zip((0, second), page_outputs, strict=True)
                 }
                 return add(
                     {
                         "workflows": {"summary-v1": {"steps": steps, "inflight": []}},
                         "source_task_id": str(failed.id),
-                        "chapters": outputs,
-                        "output": outputs[0],
+                        "chapters": page_outputs,
+                        "output": page_outputs[0],
                     },
                     recovered_from_task_id=str(failed.id),
                     summary_stage="chapters",
@@ -338,7 +344,18 @@ async def _check(platform: str) -> None:
             incomplete = {**lines[0]}
             incomplete.pop("raw_version_id")
             placeholder = {**block, "text": " 此段含未匹配的数字，请查看下方引用。 "}
+            inverted = [{"start_ms": 100, "end_ms": 10, "reason": "倒置", "precision": "segment"}]
+            invalid_line = [{**lines[0], "end_ms": 0}, lines[1]]
             damaged = [
+                (coverage, {**view, "version": "  "}),
+                ({**coverage, "duration_ms": 0}, view),
+                ({**coverage, "transcribed_ms": 50}, view),
+                ({**coverage, "gaps": inverted}, {**view, "gaps": inverted}),
+                ({**coverage, "lines": invalid_line}, {**view, "citations": invalid_line}),
+                *(
+                    ({**coverage, "transcribed_bps": rate}, {**view, "transcribed_bps": rate})
+                    for rate in (-1, "9000", True, 10001, 8000)
+                ),
                 ({**coverage, "transcribed_bps": 10000}, view),
                 (
                     {
@@ -358,7 +375,11 @@ async def _check(platform: str) -> None:
                 (coverage, {**view, "sections": [placeholder]}),
             ]
             historical: list[Task] = []
-            for revision, (snapshot, reading) in enumerate([(legacy, view), *damaged], 3):
+            tail = [{"start_ms": 200, "end_ms": None, "reason": "待核实", "precision": "segment"}]
+            open_tail = {**legacy, "duration_ms": None, "transcribed_bps": None, "gaps": tail}
+            open_view = {**view, "transcribed_bps": None, "gaps": tail}
+            valid = [(legacy, view), (open_tail, open_view)]
+            for revision, (snapshot, reading) in enumerate([*valid, *damaged], 3):
                 vid, digest = uuid4(), f"history-{revision}"
                 owner = add(
                     {"result_version_ids": [str(vid)]}, digest=digest, summary_stage="detail"
@@ -370,11 +391,12 @@ async def _check(platform: str) -> None:
                     "coverage": snapshot,
                     "view": reading,
                 }
-                if snapshot is legacy:
+                if snapshot is legacy or snapshot is open_tail:
                     assert published_summary(frozen).task_id == owner.id
                 else:
                     with pytest.raises(
-                        ValueError, match=r"正文|引用|冻结逐字稿|Coverage|LiveTranscriptSummary"
+                        ValueError,
+                        match=r"正文|引用|冻结逐字稿|缺口|覆盖率|Coverage|LiveTranscriptSummary",
                     ):
                         published_summary(frozen)
                 db.add(
@@ -401,7 +423,15 @@ async def _check(platform: str) -> None:
                     add({"prompt_review": {**review, **change}}, kind="prompt.test.summary")
                 )
             await db.flush()
-            assert await read_delivery(db, historical) == ({historical[0].id}, set())
+            assert await read_delivery(db, historical) == (
+                {item.id for item in historical[:2]},
+                set(),
+            )
+            # 同页不同小节可以引用同一原文。两页同时占用该原文，即使合集完整也不能判齐。
+            within_page = chapters(1, refs[1])
+            overlap = chapters(1, refs[0])
+            await db.flush()
+            assert await read_delivery(db, [within_page, overlap]) == ({within_page.id}, set())
             await _check_receipts(db, content, review)
             await db.rollback()
     finally:
