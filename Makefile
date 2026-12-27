@@ -20,7 +20,8 @@ typecheck:
 test:
 	cd backend && uv run --frozen --extra browser pytest
 	cd backend && uv run --frozen pytest -q ../scripts/test_runtime_baseline.py ../scripts/test_runtime_watch.py ../scripts/test_task_context.py \
-		../scripts/test_adr_relations.py ../scripts/test_ui_docs.py ../scripts/test_evidence_archive.py ../scripts/test_repo_audit.py
+		../scripts/test_adr_relations.py ../scripts/test_ui_docs.py ../scripts/test_evidence_archive.py ../scripts/test_repo_audit.py \
+		../scripts/test_check_task_consistency.py
 	pnpm --dir apps/web run test
 
 test-db:
@@ -42,6 +43,7 @@ build:
 
 contracts:
 	cd backend && uv run --frozen python ../scripts/adr_relations.py --check
+	cd backend && uv run --frozen python -B ../scripts/check_task_consistency.py
 	cd backend && uv run --frozen python ../scripts/validate_openapi_official.py
 	cd backend && uv run --frozen python ../scripts/validate_ai_contracts.py
 	cd backend && uv run --frozen python ../scripts/validate_runtime_contracts.py
