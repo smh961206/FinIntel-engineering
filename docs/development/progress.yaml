@@ -1344,11 +1344,12 @@ tasks:
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
     status: in_progress
-    delivery_316: bec666b1 已合入通知与直播共用的交付恢复核验。待真实故障和恢复验证。通知批量已读与跨页全部已读仅排期。见 docs/development/M1-07-delivery-316.md。
+    delivery_316: bec666b1 已合入通知与直播共用的交付恢复核验。待真实故障和恢复验证。见 docs/development/M1-07-delivery-316.md。
+    bulk_read: UI-029 离线开发中。0a416b9c 已提交批次契约和生成类型。执行范围按准备时的筛选和版本冻结，未据此认定上线。
     history: docs/history/progress/M1-09.yaml
-    remaining: 已有站内通知、巡检与恢复证据。待登录态多标签、自然故障及恢复留史验收，站外推送不计入本项。
+    remaining: 已有站内通知、巡检与恢复证据。待批量已读与跨页全部已读联验、授权真实通知复验、登录态多标签、自然故障及恢复留史验收，站外推送不计入本项。
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
-    evidence: [docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md]
+    evidence: [docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
     status: in_progress
     evidence:
