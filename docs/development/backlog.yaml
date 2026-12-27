@@ -1039,7 +1039,7 @@ tasks:
   deliverable: 六组导航、常用和规划入口，按模板统一外观及交互。切换主题与尺寸，已打开对象去重，非敏感草稿和焦点保留。验证快捷键、缩放、触控及窄屏
   acceptance: [UI-040]
   approval: offline
-  status: in_progress
+  status: passed
 - id: M1-10
   title: 来源范围、监控状态与跨页返回
   batch: R1
@@ -1059,7 +1059,7 @@ tasks:
   deliverable: 从总览一次续读，查看更多保留平台日期；三端布局无重叠，选区不抢滚动。连续观看保留缺口证据，导出、发布需独立确认。核对单双栏及断线恢复
   acceptance: [UI-042]
   approval: offline
-  status: blocked
+  status: in_progress
 - id: M1-12
   title: 博主、平台授权与异常处理
   batch: R3
@@ -1069,7 +1069,7 @@ tasks:
   deliverable: 主页只填一次，复核已有绑定、冲突和账号隔离。通知直达受影响对象，请求组与尝试逐笔可查，脱敏、积压、冷却及容量门槛不影响录制
   acceptance: [UI-043]
   approval: offline
-  status: blocked
+  status: in_progress
 - id: M1-13
   title: 三类工程与下播提速
   batch: R4
