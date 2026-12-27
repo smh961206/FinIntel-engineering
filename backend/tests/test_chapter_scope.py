@@ -260,3 +260,71 @@ def test_manual_reuse_rejects_duplicate_refs_even_if_union_matches() -> None:
     db.scalars.return_value = [chapter]
     with pytest.raises(ValueError, match="检查点"):
         asyncio.run(published_chapters(db, head, publisher, report))
+
+
+@pytest.mark.parametrize("fault", ["wrong", "extra", "outside"])
+def test_retry_checks_owned_page_before_any_call(
+    seven: Task, frozen_seven: FrozenInput, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    plan = next_stage(_jobs(frozen_seven.coverage)[0], frozen_seven, None, [], settled=set())
+    assert plan
+    task = _task(plan, "RUNNING")
+    prior = deepcopy(seven)
+    _model(prior, 1)
+    _model(prior, 2)
+    steps = {
+        "chapter_page:1" if fault != "outside" else "chapter_page:7": _steps(prior)[
+            "chapter_page:1"
+        ]
+    }
+    if fault != "wrong":
+        steps["chapter_page:0"] = _steps(prior)["chapter_page:0"]
+    task.result_manifest = {"workflows": {WORKFLOW: {"steps": steps, "inflight": []}}}
+    stage, send, ctx = _execution(plan, task, None, monkeypatch)
+    send.side_effect = AssertionError("已结算的错页不能触发再次调用")
+    ctx.runtime.save_workflow_checkpoint = AsyncMock()
+    with pytest.raises(ValueError, match="检查点"):
+        asyncio.run(stage.execute())
+    send.assert_not_awaited()
+    ctx.runtime.save_workflow_checkpoint.assert_not_awaited()
+
+
+@pytest.mark.parametrize("fault", ["copy", "inflight", "run", "cycle", "skip"])
+def test_intermediate_chapter_must_prove_exactly_one_completed_request(
+    frozen_seven: FrozenInput, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from test_pt010_page_delivery import _stage
+    from test_summary_stage_recovery import _chapter
+
+    stage, agent, ctx, _ = _stage(frozen_seven, _chapter(["s1"]), monkeypatch)
+    result = asyncio.run(stage.execute())
+    task = asyncio.run(ctx.runtime.get_task(ctx.claim.task_id)).task
+    task.state = result.state
+    task.result_manifest = result.result_manifest
+    assert task.result_manifest["next_request"] == "chapter_page:1"
+    assert agent._chat_with_budget.await_count == 2
+    base = replace(_jobs(frozen_seven.coverage)[0], handler="live.analysis")
+    assert next_stage(base, frozen_seven, None, [task], settled=set())
+    if fault == "copy":
+        _steps(task)["chapter_page:1"] = deepcopy(_steps(task)["chapter_page:0"])
+    elif fault == "inflight":
+        task.result_manifest["workflows"][WORKFLOW]["inflight"] = ["chapter_page:0"]
+    elif fault == "run":
+        _steps(task)["chapter_page:0"]["run_id"] = str(uuid4())
+    elif fault == "cycle":
+        task.result_manifest["next_request"] = "chapter_page:0"
+    else:
+        task.result_manifest["next_request"] = "chapter_page:2"
+    with pytest.raises(ValueError, match="检查点"):
+        next_stage(base, frozen_seven, None, [task], settled=set())
+    assert agent._chat_with_budget.await_count == 2
+
+
+def test_distinct_runs_required_for_different_pages(seven: Task, frozen_seven: FrozenInput) -> None:
+    task = deepcopy(seven)
+    _model(task, 1)
+    _model(task, 2)
+    _steps(task)["chapter_page:1"]["run_id"] = _steps(task)["chapter_page:0"]["run_id"]
+    for frozen in (None, frozen_seven):
+        with pytest.raises(ValueError, match="检查点"):
+            chapter_material(task, frozen)

@@ -53,6 +53,20 @@ PAGE_BYTES = INPUT_BYTES - 1024
 MAX_PAGE_ANCHORS = 500
 
 
+def _check_chapter_runs(steps: dict[str, Output]) -> None:
+    """一个已结算运行只能证明一项分章请求，纯本地补全没有运行编号。"""
+    seen: set[str] = set()
+    for step in steps.values():
+        if not isinstance(step, dict):
+            raise ValueError("分章检查点损坏")
+        run = step.get("run_id")
+        if run is None and step.get("local") is True:
+            continue
+        if not isinstance(run, str) or not run or run in seen:
+            raise ValueError("分章检查点运行编号缺失或重复")
+        seen.add(run)
+
+
 def chapter_material(
     task: Task, frozen: FrozenInput | None = None
 ) -> tuple[tuple[Output, ...], tuple[Output, ...]]:
@@ -72,6 +86,7 @@ def chapter_material(
         or (frozen and digest != frozen.digest)
     ):
         raise ValueError("分章检查点来源不符、缺页或尚未完成")
+    _check_chapter_runs(steps)
     hashes = chapter_hashes(result.get("chapter_plan"), digest)
     if "chapter_plan" in result and (not hashes or len(hashes) != len(keys)):
         raise ValueError("分章检查点未覆盖全部冻结分页")
@@ -158,13 +173,34 @@ def next_stage(
                 ):
                     job = unit
                     break
-                steps = task.result_manifest["workflows"][WORKFLOW]["steps"]
+                workflow = task.result_manifest["workflows"][WORKFLOW]
+                steps = workflow["steps"]
                 if key in prior_steps or key not in steps:
                     raise ValueError("总结接续检查点重复或缺失")
+                following = task.result_manifest["next_request"]
+                if stage == "chapters":
+                    run = task.result_manifest.get("run_id")
+                    if (
+                        set(steps) != {key}
+                        or workflow.get("inflight")
+                        or not isinstance(steps[key], dict)
+                        or steps[key].get("digest") != frozen.digest
+                        or not run
+                        or steps[key].get("run_id") != run
+                        or task.result_manifest.get("run_ids") != [run]
+                        or not isinstance(following, str)
+                        or following in prior_steps
+                        or following == key
+                        or (
+                            following.startswith("chapter_page:")
+                            and following != f"chapter_page:{len(prior_steps) + 1}"
+                        )
+                    ):
+                        raise ValueError("分章接续检查点与本次请求不符")
                 prior_steps[key] = steps[key]
                 root = root or str(task.id)
                 previous = str(task.id)
-                key = task.result_manifest["next_request"]
+                key = following
         # 原失败任务保留。仅为已核实结算的同一阶段派发一个无外呼的恢复任务。
         if task and task.state in ("FAILED", "RETRY_WAITING") and task.idempotency_key in settled:
             job = replace(
@@ -575,6 +611,19 @@ class SummaryStage:
             self.coverage,
             self.route.resolve("chapter_page").max_tokens,
         )
+        _check_chapter_runs(self.saved)
+        page_keys = {f"chapter_page:{i}" for i in range(len(pages))}
+        if any(key.startswith("chapter_page:") and key not in page_keys for key in self.saved):
+            raise ValueError("分章检查点超出冻结范围")
+        target = self.plan.draft.semantic_inputs.get("request_key")
+        if target and not self.source:
+            # 增量任务只拥有本次请求。错页的已结算记录不能当成当前页尚未调用。
+            prior = self.plan.prior_steps or {}
+            if self.saved.keys() - prior.keys() - {target} or (
+                str(target).startswith("chapter_page:")
+                and (target not in page_keys or target != f"chapter_page:{len(prior)}")
+            ):
+                raise ValueError("分章检查点与本次请求不符")
         # 来自冻结原文和本次路由预算，独立于后续实际留存的检查点及归并结果。
         self.chapter_plan = {
             "digest": self.frozen.digest,
