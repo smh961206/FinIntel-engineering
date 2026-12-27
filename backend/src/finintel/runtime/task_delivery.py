@@ -450,8 +450,8 @@ def _review(task: Any) -> ColumnElement[bool]:
     )
 
 
-def delivery_state(task: Any = Task) -> ColumnElement[str]:
-    """支持 Task 和 aliased(Task)。只为历史部分完成核验交付，其他状态直接沿用。"""
+def _verified_state(task: Any) -> ColumnElement[str]:
+    """仅由历史任务集合调用，禁止在列表或关联查询中逐行展开大字段。"""
     spec = task.input_manifest["semantic_inputs"]
     evidence = case(
         (
@@ -478,24 +478,31 @@ def delivery_state(task: Any = Task) -> ColumnElement[str]:
     )
 
 
-# 一条任务中心查询中，搜索、分面、排序和恢复判断共享这组 ID，避免重复核验历史大字段。
-# 直播聚合可直接使用 delivery_state(alias)，只检查该场次任务。
+# 直播、通知与任务中心共用同一批历史证据。显式物化避免 PostgreSQL
+# 将单次引用的 CTE 内联到外层任务的相关子查询，重复核验正文和费用。
+_owner = aliased(Task, name="delivery_owner")
 _confirmed = (
-    select(Task.id).where(Task.state == "PARTIAL_SUCCESS", delivery_state(Task) == "SUCCESS").cte()
+    select(_owner.id)
+    .where(_owner.state == "PARTIAL_SUCCESS", _verified_state(_owner) == "SUCCESS")
+    .cte()
+    .prefix_with("MATERIALIZED")
 )
 
 
-def center_state(task: Any = Task) -> ColumnElement[str]:
+def delivery_state(task: Any = Task) -> ColumnElement[str]:
+    """支持 Task 和 aliased(Task)。只为历史部分完成核验交付，其他状态直接沿用。"""
     return case(
         (and_(task.state == "PARTIAL_SUCCESS", task.id.in_(select(_confirmed.c.id))), "SUCCESS"),
         else_=task.state,
     )
 
 
-def recovered_failure_clause(
-    task: Any = Task, *, same_workflow: bool = False
-) -> ColumnElement[bool]:
-    """原失败仍可查。新一次的无关分页、另一输入版本和未对账结果不能覆盖它。"""
+center_state = delivery_state
+
+
+def _recovered_tasks() -> CTE:
+    """只在失败任务和同范围的后继任务间核对恢复证据。"""
+    task = Task
     later = aliased(Task)
     stage = task_stage_expr(task)
     prior = task.input_manifest["semantic_inputs"]
@@ -528,27 +535,61 @@ def recovered_failure_clause(
             ),
         ),
     )
-    replacement = select(later.id).where(
-        later.content_id == task.content_id,
-        later.created_at > task.created_at,
-        task_stage_expr(later) == stage,
-        center_state(later) == "SUCCESS",
-        _clear(later),
-        or_(
-            and_(stage.not_in(("live.summary", "live.topics")), or_(same_scope, explicit)),
-            and_(stage == "live.topics", same_window),
-            and_(
-                stage == "live.summary",
-                prior["digest"].astext == new["digest"].astext,
-                prior["session_id"].astext == new["session_id"].astext,
-                prior["base"].astext.is_not_distinct_from(new["base"].astext),
-                or_(explicit, _summary(later, chapters=False)),
+    # 先按来源、范围与输入缩小到候选对，再核验少数缺显式来源的整场报告。
+    # 避免列表、通知及统计对每条任务重复关联同场历史和冻结正文。
+    matches = (
+        select(
+            task.id.label("task_id"),
+            later.id.label("later_id"),
+            (later.workflow_run_id == task.workflow_run_id).label("same_workflow"),
+            or_(stage != "live.summary", explicit).label("direct"),
+        )
+        .join(later, later.content_id == task.content_id)
+        .where(
+            task.state == "FAILED",
+            _clear(task),
+            later.created_at > task.created_at,
+            task_stage_expr(later) == stage,
+            center_state(later) == "SUCCESS",
+            _clear(later),
+            or_(
+                and_(stage.not_in(("live.summary", "live.topics")), or_(same_scope, explicit)),
+                and_(stage == "live.topics", same_window),
+                and_(
+                    stage == "live.summary",
+                    prior["digest"].astext == new["digest"].astext,
+                    prior["session_id"].astext == new["session_id"].astext,
+                    prior["base"].astext.is_not_distinct_from(new["base"].astext),
+                ),
             ),
-        ),
+        )
+        .cte()
+        .prefix_with("MATERIALIZED")
     )
+    published = (
+        select(later.id)
+        .where(later.id == matches.c.later_id, _summary(later, chapters=False))
+        .correlate(matches)
+        .exists()
+    )
+    return (
+        select(matches.c.task_id, matches.c.same_workflow)
+        .where(or_(matches.c.direct, published))
+        .cte()
+    )
+
+
+_recovered = _recovered_tasks()
+
+
+def recovered_failure_clause(
+    task: Any = Task, *, same_workflow: bool = False
+) -> ColumnElement[bool]:
+    """原失败仍可查。新一次的无关分页、另一输入版本和未对账结果不能覆盖它。"""
+    ids = select(_recovered.c.task_id)
     if same_workflow:
-        replacement = replacement.where(later.workflow_run_id == task.workflow_run_id)
-    return and_(task.state == "FAILED", _clear(task), replacement.correlate(task).exists())
+        ids = ids.where(_recovered.c.same_workflow)
+    return and_(task.state == "FAILED", task.id.in_(ids))
 
 
 async def read_delivery(db: AsyncSession, tasks: list[Task]) -> tuple[set[PyUUID], set[PyUUID]]:

@@ -12,6 +12,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import aliased
 
 from finintel.db.models import Task
+from finintel.live_health import live_task_state
 from finintel.runtime.service import TaskView, task_search_filter
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import result_summary, task_scope
@@ -166,3 +167,33 @@ def test_alias_query_and_filters_share_one_verified_cohort() -> None:
     for key in ("usage_reservations.agent_run_id", "usage_ledger.reservation_id"):
         assert sql.count(f"{key} = ANY (CAST((SELECT array_agg(") == 1
     assert "FOR UPDATE" not in sql
+
+
+def test_live_notification_workflow_and_task_summary_share_delivery_evidence() -> None:
+    other = aliased(Task)
+    moving = (
+        select(other.id)
+        .where(
+            other.content_id == Task.content_id, delivery_state(other).in_(("RUNNING", "SUCCESS"))
+        )
+        .correlate(Task)
+        .exists()
+    )
+    attention = focus_clauses(datetime.now(UTC))["attention"]
+    search = task_search_filter("已恢复")
+    assert search is not None
+    query = select(
+        Task.id,
+        live_task_state(),
+        moving,
+        attention,
+        search,
+        recovered_failure_clause(same_workflow=True),
+    )
+    sql = str(query.compile(dialect=PG(), compile_kwargs={"literal_binds": True}))
+    assert sql.count("FROM jsonb_each") == 1
+    assert sql.count("FROM finintel.tasks AS delivery_owner") == 1
+    assert sql.count("FROM finintel.tasks JOIN finintel.tasks AS") == 1
+    assert "finintel.tasks.state = 'FAILED'" in sql
+    assert "workflow_run_id = finintel.tasks.workflow_run_id" in sql
+    assert sql.count("AS MATERIALIZED") == 2
