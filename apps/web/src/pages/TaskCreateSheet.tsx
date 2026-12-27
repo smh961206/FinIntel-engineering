@@ -46,8 +46,8 @@ const runtimeModes: ReadonlyArray<{
   normalRuntimeMode,
   {
     value: "partial_success",
-    label: "部分完成",
-    description: "保留缺失输入，并以部分完成状态结束。",
+    label: "输入缺失",
+    description: "模拟输入缺失，保留诊断记录。",
   },
   {
     value: "transient_failure",

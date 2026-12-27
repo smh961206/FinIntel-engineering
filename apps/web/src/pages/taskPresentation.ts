@@ -303,25 +303,29 @@ export const taskStateFilters = [
   },
   { id: "failed", label: "失败", states: ["FAILED"] },
   { id: "done", label: "已完成", states: ["SUCCESS"] },
-  { id: "partial", label: "部分完成", states: ["PARTIAL_SUCCESS"] },
   { id: "cancelled", label: "已取消", states: ["CANCELLED"] },
 ] as const;
 
 export type TaskStateFilter = (typeof taskStateFilters)[number]["id"];
 
-export function isTaskStateFilter(value: string): value is TaskStateFilter {
-  return taskStateFilters.some((item) => item.id === value);
+export function retiredState(value: unknown) {
+  return value === "partial" || value === "PARTIAL_SUCCESS";
+}
+
+// 已关闭标签的旧地址仍可恢复，进入列表后只移除已停用的筛选。
+export function isTaskStateFilter(value: string): value is TaskStateFilter | "partial" {
+  return value === "partial" || taskStateFilters.some((item) => item.id === value);
 }
 
 export function taskStatesForFilter(value: string): Task["state"][] {
-  if (!value) return [];
+  if (!value || retiredState(value)) return [];
   const group = taskStateFilters.find((item) => item.id === value);
   if (group && "states" in group) return [...group.states];
   return [value as Task["state"]];
 }
 
 export function taskStateFilterGroup(value: string): TaskStateFilter {
-  if (isTaskStateFilter(value)) return value;
+  if (isTaskStateFilter(value) && value !== "partial") return value;
   for (const group of taskStateFilters) {
     if ("states" in group && (group.states as readonly string[]).includes(value)) return group.id;
   }

@@ -10,7 +10,7 @@ export const taskStateLabels: Record<Task["state"], string> = {
   WAITING_BUDGET: "等待预算",
   WAITING_AUTH: "等待授权",
   RETRY_WAITING: "重试等待",
-  PARTIAL_SUCCESS: "部分完成",
+  PARTIAL_SUCCESS: "待核验",
   FAILED: "失败",
   CANCELLED: "已取消",
   SUCCESS: "成功",
