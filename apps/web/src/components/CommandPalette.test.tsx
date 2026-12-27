@@ -4,6 +4,8 @@ import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 import { App } from "../App";
 import { useLayoutStore } from "../stores/layoutStore";
+import { taskFixture } from "../test/fixtures";
+import { session } from "../test/liveWorkbench";
 import { server } from "../test/server";
 
 it("从匹配项清空搜索并退出后归还触发点，输入法确认不会误跳", async () => {
@@ -112,4 +114,57 @@ it("已打开列表从结果按 Esc 清词并回输入框，可继续输入，�
   expect(input).toHaveValue("总览");
   await user.keyboard("{Escape}{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("快速搜索三组首批各显示五条，键盘可跨组，显示更多按游标追加并去重", async () => {
+  const user = userEvent.setup();
+  const sources = [
+    ["creators", "博主"],
+    ["live-sessions", "直播场次"],
+    ["tasks", "任务"],
+  ] as const;
+  for (const [path] of sources) {
+    server.use(
+      http.get(`*/api/v1/${path}`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (!params.has("q"))
+          return HttpResponse.json({ items: [], accounts: [], next_cursor: null });
+        const next = params.get("cursor") === `${path}-next`;
+        // 续页与首批重叠一条，防止翻页后重复渲染。
+        const ids = (next ? [5, 6, 7, 8, 9, 10] : [1, 2, 3, 4, 5, 6]).slice(
+          0,
+          Number(params.get("limit")),
+        );
+        const items = ids.map((i) => {
+          const id = `${String(i).padStart(8, "0")}-0000-4000-8000-000000000000`;
+          if (path === "creators") return { id, name: `山海博主${i}`, active: true, revision: 1 };
+          if (path === "live-sessions") return { ...session, id, title: `山海直播${i}` };
+          return { ...taskFixture, id };
+        });
+        return HttpResponse.json({
+          items,
+          accounts: [],
+          next_cursor: next ? null : `${path}-next`,
+        });
+      }),
+    );
+  }
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "搜索或跳转" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "全局搜索" }));
+  await user.type(dialog.getByLabelText("全局搜索关键词"), "山海");
+  const groups = [];
+  for (const [, name] of sources) {
+    const group = within(await dialog.findByRole("region", { name }));
+    groups.push(group);
+  }
+  expect(groups.map((group) => group.getAllByRole("listitem").length)).toEqual([5, 5, 5]);
+  await user.keyboard("{ArrowDown>6/}");
+  expect(dialog.getByRole("button", { name: /山海直播1/ })).toHaveFocus();
+  for (const [, name] of sources) {
+    const group = within(dialog.getByRole("region", { name }));
+    await user.click(group.getByRole("button", { name: `显示更多${name}` }));
+    await waitFor(() => expect(group.getAllByRole("listitem")).toHaveLength(10));
+    expect(group.queryByRole("button", { name: `显示更多${name}` })).toBeNull();
+  }
 });
