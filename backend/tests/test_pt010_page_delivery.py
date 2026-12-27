@@ -281,8 +281,9 @@ def test_stale_input_after_final_response_cannot_save_an_excerpt(
 ) -> None:
     stage, agent, ctx, _ = _stage(_fixture(3), _chapter(["s1"]), monkeypatch)
     agent._finish_run.side_effect = lambda *_: setattr(stage.handler.allowed, "return_value", None)
-    with pytest.raises(TaskSuperseded):
+    with pytest.raises(TaskSuperseded) as error:
         asyncio.run(stage.execute())
+    assert error.value.confirmed
     ctx.runtime.save_workflow_checkpoint.assert_not_called()
 
 
@@ -321,3 +322,43 @@ def test_no_room_for_extra_section_uses_only_frozen_page(
     assert step["output"]["sections"][0]["text"] == "\n".join(x.text for x in frozen.coverage.lines)
     assert step["output"]["limitations"] == [LOCAL_CHAPTER_NOTE]
     assert agent._chat_with_budget.await_count == 2
+
+
+@pytest.mark.parametrize("when", ["before", "supplement", "model", "publish"])
+def test_new_report_version_blocks_late_chapter_without_losing_receipts(
+    when: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from finintel.timeline import summary_tasks
+
+    final = _chapter(["s1", "s2", "s3"] if when == "model" else ["s1"])
+    stage, agent, ctx, _ = _stage(_fixture(3), final, monkeypatch)
+    current = AsyncMock(return_value=(None, None))
+    monkeypatch.setattr(summary_tasks, "current", current)
+
+    def changed(*_: Any) -> None:
+        if when == "model":
+            current.return_value = (None, SimpleNamespace(id=uuid4()))
+        else:
+            current.side_effect = ValueError("报告已人工修改、归档或版本不兼容")
+
+    if when == "publish":
+        outcome = asyncio.run(stage.execute())
+        task = asyncio.run(ctx.runtime.get_task(ctx.claim.task_id)).task
+        task.result_manifest = {"workflows": {WORKFLOW: {"steps": deepcopy(stage.saved)}}}
+        changed()
+        with pytest.raises(ValueError, match="人工修改"):
+            asyncio.run(_publish(outcome, task))
+        assert current.await_args is not None
+        assert current.await_args.kwargs["lock"] is True
+        assert agent._chat_with_budget.await_count == 2
+        ctx.runtime.save_workflow_checkpoint.assert_awaited_once()
+        return
+    if when == "before":
+        changed()
+    else:
+        agent._finish_run.side_effect = changed
+    with pytest.raises(TaskSuperseded) as error:
+        asyncio.run(stage.execute())
+    assert error.value.confirmed is (when != "before")
+    assert agent._chat_with_budget.await_count == (0 if when == "before" else 2)
+    ctx.runtime.save_workflow_checkpoint.assert_not_awaited()

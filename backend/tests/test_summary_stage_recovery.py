@@ -239,6 +239,9 @@ def _execution(
     handler.pilot = pilot(coverage.session_id)
     for module in (summary_tasks, transcript_final):
         monkeypatch.setattr(module, "ready_coverage", AsyncMock(return_value=coverage))
+    if plan.draft.semantic_inputs.get("summary_stage") == "chapters":
+        head = SimpleNamespace(id=plan.base) if plan.base else None
+        monkeypatch.setattr(summary_tasks, "current", AsyncMock(return_value=(None, head)))
     return SummaryStage(handler, ctx, plan), run, ctx
 
 
@@ -263,6 +266,7 @@ def test_scanner_resumes_a_failed_v13_chapter_then_dispatches_overview_and_detai
     )
     monkeypatch.setattr(analysis, "freeze_report", AsyncMock(return_value=frozen))
     monkeypatch.setattr(analysis, "current", AsyncMock(return_value=(None, None)))
+    monkeypatch.setattr(summary_tasks, "current", AsyncMock(return_value=(None, None)))
     for module in (summary_tasks, transcript_final):
         monkeypatch.setattr(module, "ready_coverage", AsyncMock(return_value=coverage))
     publish = AsyncMock(return_value={"result_version_ids": [str(uuid4())]})
