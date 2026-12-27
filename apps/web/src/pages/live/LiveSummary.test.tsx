@@ -132,11 +132,20 @@ it("不把投资风险、引语、条件和原文摘录当作日常对话的范�
 });
 
 it("极短场只有范围说明时最多展示一次，保留原稿入口", () => {
-  const brief = { ...report.brief, text: "未涉及财经内容。" };
+  const brief = { ...report.brief, text: "未涉及财经内容。未出现证券市场投资表述。" };
   render(
-    <LiveSummary summary={{ ...report, brief, sections: [{ ...brief, heading: "专题｜内容" }] }} />,
+    <LiveSummary
+      summary={{
+        ...report,
+        title: "整场总结",
+        brief,
+        sections: [{ ...brief, heading: "专题｜内容" }],
+      }}
+    />,
   );
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("整场总结");
   expect(screen.getByText("未涉及财经内容。")).toBeVisible();
+  expect(screen.getByRole("article")).not.toHaveTextContent("未出现证券市场投资表述");
   expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
   expect(screen.getByRole("button", { name: "查看原稿" })).toBeVisible();
 });

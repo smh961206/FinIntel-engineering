@@ -247,6 +247,16 @@ function summaryBlock(row: ApiSchemas["LiveSummaryBlock"]) {
   return readingBlock({ ...row, text });
 }
 
+function shortBrief(row: ApiSchemas["LiveSummaryBlock"]) {
+  // 极短场可能只有同义的范围说明。没有其他正文可展示时，保留首句原话。
+  const sentences = row.text.trim().match(/[^。！？\n]+[。！？]?/gu);
+  const first = sentences?.[0];
+  if (first && sentences.every((part) => financeScope.test(part.trim()))) {
+    return { ...row, text: first };
+  }
+  return row;
+}
+
 export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
   // 部分汇编会同时带上概览和分章。只在阅读投影去掉原文、栏目和非空引用都相同的重复项。
   // 要在精简称谓前比较，保留同名分章、摘录及不同出处的相同表述。
@@ -265,7 +275,7 @@ export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
   // 离线原文索引也读取 sections，空栏目只从概览中隐藏，不能丢掉引用关系。
   const visible = sections.filter((row) => row.text.trim());
   const cleaned = summaryBlock(summary.brief);
-  const brief = cleaned.text || visible.length ? cleaned : summary.brief;
+  const brief = cleaned.text || visible.length ? cleaned : shortBrief(summary.brief);
   const kinds = new Set(visible.map(({ heading }) => summarySection(heading)?.kind));
   const structured = kinds.has("结论") && (kinds.has("专题") || kinds.has("详述"));
   const reading = {
@@ -274,5 +284,6 @@ export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
     brief: structured && brief.heading === "核心摘要" ? { ...brief, heading: "主题摘要" } : brief,
     sections,
   };
-  return { ...reading, title: summaryTitle({ ...reading, sections: visible }) };
+  const title = summaryTitle({ ...reading, sections: visible });
+  return { ...reading, title: financeScope.test(title) ? "整场总结" : title };
 }
