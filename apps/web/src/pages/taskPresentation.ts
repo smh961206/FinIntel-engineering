@@ -1,6 +1,32 @@
-import { isPlatformAuth, needsReconciliation, safeErrorCode } from "./taskGuidance";
+import {
+  isPlatformAuth,
+  needsReconciliation,
+  taskDisplayState,
+  safeErrorCode,
+} from "./taskGuidance";
 import type { Task } from "../api/tasks";
 import { formatBeijingTime } from "../lib/utils";
+
+export const taskStateLabels: Record<Task["state"], string> = {
+  PENDING: "等待登记",
+  QUEUED: "排队中",
+  RUNNING: "运行中",
+  WAITING_DEPENDENCY: "等待依赖",
+  WAITING_BUDGET: "等待预算",
+  WAITING_AUTH: "等待授权",
+  RETRY_WAITING: "重试等待",
+  PARTIAL_SUCCESS: "待核验",
+  FAILED: "失败",
+  CANCELLED: "已取消",
+  SUCCESS: "成功",
+};
+
+export const taskCenterLabels = {
+  ...taskStateLabels,
+  SUCCESS: "已完成",
+  RECONCILE: "待对账",
+  UNDELIVERED: "未交付",
+};
 
 export const controlLabels = {
   none: "—",
@@ -375,7 +401,7 @@ const reasonLabels = new Map([
   ["READING_LAYOUT_INPUT_INVALID", "分段输入已失效或场次未授权"],
   ["READING_LAYOUT_FAILED", "语义分段未取得可用结果"],
   ["READING_LAYOUT_INVALID", "分段结果未通过校验"],
-  ["PARTIAL_SUCCESS", "部分完成"],
+  ["PARTIAL_SUCCESS", "结果待核验"],
   ["FAILED", "处理失败"],
   ["CORRECTION_INPUT_INVALID", "校对输入无效"],
   ["CORRECTION_REFERENCE_INVALID", "校对结果引用无效"],
@@ -417,12 +443,10 @@ export function taskReasonLabel(reason?: string | null) {
 
 export function taskStatusInfo(task: Task, error?: string | null) {
   const terminal = terminalTaskStates.includes(task.state);
-  const partialResult =
-    task.state === "PARTIAL_SUCCESS" &&
-    (task.outcome?.execution_state === "SUCCEEDED" ||
-      (task.stage === "live.summary" && Boolean(task.context?.result_preview)));
-  const partialCoverage = partialResult && task.outcome?.coverage_state === "PARTIAL";
-  const failed = task.state === "FAILED" || (task.state === "PARTIAL_SUCCESS" && !partialResult);
+  const display = taskDisplayState(task, error);
+  const completed = display === "SUCCESS";
+  const partialCoverage = task.outcome?.coverage_state === "PARTIAL";
+  const failed = display === "FAILED" || display === "UNDELIVERED";
   const retry = task.state === "RETRY_WAITING" && task.control === "none";
   const reconcile = needsReconciliation(task, error);
   const controlled =
@@ -431,13 +455,20 @@ export function taskStatusInfo(task: Task, error?: string | null) {
     controlled &&
     ["pause_requested", "user_paused", "cancel_requested"].includes(task.reason ?? "");
   const reason =
-    !task.reason || redundant || (reconcile && task.reason === "unknown_external_side_effect")
+    completed ||
+    !task.reason ||
+    redundant ||
+    (reconcile && task.reason === "unknown_external_side_effect")
       ? null
       : taskReasonLabel(task.reason);
   const title =
-    reconcile && retry
+    reconcile && (retry || terminal)
       ? "外部调用结果尚未确认，需先人工核对。"
-      : (controlled ?? (partialCoverage ? "处理已完成，内容部分覆盖" : taskStateDescription(task)));
+      : completed
+        ? "材料覆盖说明"
+        : display === "UNDELIVERED"
+          ? "任务未交付"
+          : (controlled ?? taskStateDescription(task));
   return {
     terminal,
     failed,
@@ -446,7 +477,7 @@ export function taskStatusInfo(task: Task, error?: string | null) {
     controlled,
     reason,
     title,
-    partialResult,
+    completed,
     partialCoverage,
   };
 }
@@ -470,7 +501,7 @@ function taskStateDescription(task: Task) {
     case "RETRY_WAITING":
       return "本次尝试未完成，正在等待系统重试。";
     case "PARTIAL_SUCCESS":
-      return "任务仅部分完成";
+      return "任务结果待核验";
     case "SUCCESS":
       return "任务已完成，结果版本与执行记录均已保留。";
     case "FAILED":

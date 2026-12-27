@@ -1,4 +1,5 @@
 import type { Task } from "../api/tasks";
+import { readSessionFilter } from "./live/sessionTasks";
 
 const uncertainCalls = new Set([
   "unknown_external_side_effect",
@@ -29,11 +30,45 @@ const promptDrivenTasks = new Set([
 ]);
 
 export function needsReconciliation(task: Task, error?: string | null) {
+  const review = task.context?.review_detail;
   return (
+    !!review?.baseline.cost_unknown ||
+    !!review?.candidate.cost_unknown ||
     Boolean(task.context?.bills?.some((bill) => bill.unknown)) ||
     uncertainCalls.has(task.reason ?? "") ||
     uncertainCalls.has(error ?? "")
   );
+}
+
+// 旧列表只在同内容的正式报告版本解析成功后返回预览。分章正文、进度和
+// outcome 本身都不能证明已发布。空识别与补救页的核验由服务端负责。
+export function hasPublishedSummary(task: Task) {
+  const result = task.context?.result_detail;
+  const [version] = task.result_version_ids;
+  return (
+    task.kind === "live.summary" &&
+    !!task.content_id &&
+    task.result_version_ids.length === 1 &&
+    !!readSessionFilter(version ?? null) &&
+    (result
+      ? result.version_id === version && !!result.text.trim()
+      : !!task.context?.result_preview?.trim())
+  );
+}
+
+export function taskDisplayState(task: Task, error?: string | null) {
+  if (task.state !== "SUCCESS" && task.state !== "PARTIAL_SUCCESS") return task.state;
+  if (needsReconciliation(task, error)) return "RECONCILE";
+  if (task.missing_inputs.length || task.reason === "PUBLICATION_FAILED") return "UNDELIVERED";
+  if (task.state === "SUCCESS" || hasPublishedSummary(task)) return "SUCCESS";
+  const review = task.context?.review_detail;
+  if (
+    task.kind.startsWith("prompt.test.") &&
+    typeof review?.baseline.valid === "boolean" &&
+    typeof review.candidate.valid === "boolean"
+  )
+    return "SUCCESS";
+  return "PARTIAL_SUCCESS";
 }
 
 export function visibleSession(task: Task) {
@@ -57,7 +92,6 @@ interface Guidance {
 }
 
 export function taskGuidance(task: Task, error?: string | null): Guidance | null {
-  if (task.outcome?.execution_state === "SUCCEEDED") return null;
   if (needsReconciliation(task, error)) {
     if (task.context?.simulated || task.kind === "ai.fake") {
       return { advice: "模拟调用结果未确认，请检查执行记录。模拟用量和费用不计入实际统计。" };
@@ -67,8 +101,11 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
       destination: "用量与费用",
     };
   }
+  const display = taskDisplayState(task, error);
+  if (display === "UNDELIVERED" && task.missing_inputs.length)
+    return { advice: "请核对缺失输入和已有结果的覆盖范围。" };
   if (
-    task.state === "SUCCESS" ||
+    display === "SUCCESS" ||
     task.state === "CANCELLED" ||
     (task.control !== "none" && task.state !== "FAILED" && task.state !== "PARTIAL_SUCCESS")
   )
@@ -79,7 +116,10 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
   if (task.state === "WAITING_DEPENDENCY") {
     return { advice: "请等待前置任务结束，已生成的结果仍可查看。" };
   }
-  if (!["FAILED", "PARTIAL_SUCCESS", "WAITING_AUTH", "WAITING_BUDGET"].includes(task.state))
+  if (
+    display !== "UNDELIVERED" &&
+    !["FAILED", "PARTIAL_SUCCESS", "WAITING_AUTH", "WAITING_BUDGET"].includes(task.state)
+  )
     return null;
 
   if (isPlatformAuth(task)) {

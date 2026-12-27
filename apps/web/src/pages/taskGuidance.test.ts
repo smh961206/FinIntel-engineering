@@ -1,10 +1,13 @@
 import { expect, it } from "vitest";
 import type { Task } from "../api/tasks";
 import { taskFixture } from "../test/fixtures";
-import { taskGuidance } from "./taskGuidance";
+import { taskDisplayState, taskGuidance } from "./taskGuidance";
 import { taskStatusInfo } from "./taskPresentation";
 
-function failedTask(kind: string, reason: string): Task {
+function failedTask(
+  kind: string,
+  reason: string,
+): Task & { context: NonNullable<Task["context"]> } {
   return {
     ...taskFixture,
     kind,
@@ -71,45 +74,67 @@ it("分段输入更新时说明旧任务被拦截，并引导核对自动生成�
   });
 });
 
-it("覆盖缺口导致的 PARTIAL_SUCCESS 表示处理完成，不是执行失败", () => {
-  const task = {
-    ...taskFixture,
-    kind: "live.summary",
-    stage: "live.summary",
-    state: "PARTIAL_SUCCESS" as const,
-    outcome: {
-      execution_state: "SUCCEEDED" as const,
-      coverage_state: "PARTIAL" as const,
-      coverage_gaps: [{ reason: "MEDIA_DISCONTINUITY", start_ms: 129112, end_ms: 135559 }],
-    },
-  };
+const version = "00000000-0000-4000-8000-000000000912";
+const published = {
+  ...failedTask("live.summary", "PARTIAL_SUCCESS"),
+  state: "PARTIAL_SUCCESS" as const,
+  result_version_ids: [version],
+  context: {
+    ...failedTask("live.summary", "").context,
+    result_preview: "已发布的报告",
+    result_detail: { version_id: version, text: "已发布的报告", source_text: null, edits: null },
+  },
+  outcome: {
+    execution_state: "SUCCEEDED" as const,
+    coverage_state: "PARTIAL" as const,
+    coverage_gaps: [{ reason: "MEDIA_DISCONTINUITY", start_ms: 129112, end_ms: 135559 }],
+  },
+};
 
-  expect(taskStatusInfo(task)).toMatchObject({
-    failed: false,
-    title: "处理已完成，内容部分覆盖",
-  });
-  expect(taskGuidance(task)).toBeNull();
+it.each(["douyin", "bilibili"] as const)(
+  "%s 已发布的旧报告在列表和详情中均已完成，保留材料诊断",
+  (platform) => {
+    const context = { ...published.context, platform };
+    for (const result_detail of [context.result_detail, null]) {
+      const task = { ...published, context: { ...context, result_detail } };
+      expect(taskStatusInfo(task)).toMatchObject({
+        failed: false,
+        completed: true,
+        partialCoverage: true,
+        reason: null,
+        title: "材料覆盖说明",
+      });
+      expect(taskGuidance(task)).toBeNull();
+      expect(taskGuidance(task, "ASR_USAGE_UNKNOWN")?.destination).toBe("用量与费用");
+    }
+  },
+);
+
+it("旧接口不能仅凭覆盖信息、预览或进度判为已交付", () => {
+  expect(taskDisplayState({ ...published, progress: 1, result_version_ids: [] })).toBe(
+    "PARTIAL_SUCCESS",
+  );
+  expect(taskDisplayState({ ...published, result_version_ids: [taskFixture.id] })).toBe(
+    "PARTIAL_SUCCESS",
+  );
+  expect(taskDisplayState({ ...published, state: "RUNNING" })).toBe("RUNNING");
+  expect(taskDisplayState({ ...published, reason: "PUBLICATION_FAILED" })).toBe("UNDELIVERED");
+  expect(taskDisplayState({ ...published, missing_inputs: ["缺第 4 页"] })).toBe("UNDELIVERED");
+  expect(taskDisplayState({ ...published, reason: "UNKNOWN_EXTERNAL_RESULT" })).toBe("RECONCILE");
 });
 
-it("本地汇编部分完成可与材料完整并存，正常成功也不显示覆盖缺口", () => {
-  const task: Task = {
-    ...taskFixture,
-    kind: "live.summary",
-    stage: "live.summary",
-    state: "PARTIAL_SUCCESS",
-    outcome: { execution_state: "SUCCEEDED", coverage_state: "COMPLETE", coverage_gaps: [] },
-  };
-  expect(taskStatusInfo(task)).toMatchObject({
-    failed: false,
-    partialResult: true,
-    partialCoverage: false,
-    title: "任务仅部分完成",
-  });
-  expect(taskStatusInfo({ ...task, state: "SUCCESS" })).toMatchObject({
-    failed: false,
-    partialResult: false,
-    partialCoverage: false,
-  });
+it("服务端核验的空识别、补救完成不重复提示历史错误，未核验的旧空结果不推断成功", () => {
+  for (const kind of ["live_segment.asr", "live.summary"]) {
+    const task = {
+      ...taskFixture,
+      kind,
+      reason: "SUMMARY_CITATIONS_MISSING",
+      state: "SUCCESS" as const,
+    };
+    expect(taskStatusInfo(task)).toMatchObject({ completed: true, reason: null, failed: false });
+    expect(taskGuidance(task)).toBeNull();
+    expect(taskStatusInfo({ ...task, state: "PARTIAL_SUCCESS" }).completed).toBe(false);
+  }
 });
 
 it("输入更新导致的自动取消显示中文原因，不暴露内部状态码", () => {

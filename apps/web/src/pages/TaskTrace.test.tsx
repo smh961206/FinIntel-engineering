@@ -143,7 +143,7 @@ it("调用先展示总数与账单，密集明细默认收起，未结金额保�
   expect(screen.getByText("第 2 次尝试 · 本页 1 次供应商调用")).toBeVisible();
   expect(screen.getAllByText("fixture 调用 · 1 条记录")).toHaveLength(2);
   expect(screen.queryByText("输入 24 Token · 输出 3 Token")).not.toBeInTheDocument();
-  expect(screen.getByText("待对账")).toBeVisible();
+  expect(callsSection.getByText("待对账")).toBeVisible();
   await user.click(callsSection.getByRole("button", { name: "展开fixture 调用 1 条记录明细" }));
   expect(screen.getByText("输入 24 Token · 输出 3 Token")).toBeVisible();
   expect(screen.queryByText(/调用 #00000000/)).toBeNull();
@@ -490,7 +490,7 @@ it("无尝试记录仍直接展示入队、重试和完成步骤，未知耗时�
     "重试等待耗时 1.25 秒",
     "入队耗时 20 毫秒",
     "第 2 次执行耗时 300 毫秒",
-    "成功时间未知",
+    "已完成时间未知",
   ];
   expect(rows).toHaveLength(labels.length);
   labels.forEach((label, i) => expect(rows[i]).toContain(label));

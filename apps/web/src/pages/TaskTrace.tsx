@@ -12,6 +12,7 @@ import { Pagination } from "../components/Pagination";
 import { PanelHeading } from "../components/PanelHeader";
 import { ReadFailure } from "../components/ReadFailure";
 import { Button } from "../components/ui/button";
+import { taskDisplayState } from "./taskGuidance";
 import { TaskStatusBadge, taskStateLabels } from "../components/taskStatus";
 import { RowSkeletons } from "../components/Loading";
 import { useCursorPagination } from "../lib/usePagination";
@@ -21,7 +22,12 @@ import { useCallLookup } from "./useCallLookup";
 import { reservationOrigin } from "./billingNavigation";
 import { billAmount } from "./taskBill";
 import { formatUsage } from "../lib/usage";
-import { taskStatusInfo, taskTitle, terminalTaskStates } from "./taskPresentation";
+import {
+  taskStatusInfo,
+  taskCenterLabels,
+  taskTitle,
+  terminalTaskStates,
+} from "./taskPresentation";
 
 const sections = {
   timeline: { title: "执行步骤", icon: ListOrdered, empty: "暂无可用的执行步骤记录。" },
@@ -805,11 +811,23 @@ function RunList({ runs, dense }: { runs: ApiSchemas["TaskRun"][]; dense: boolea
   );
 }
 
-function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"][] }) {
+function ExecutionTimeline({
+  points,
+  task,
+}: {
+  points: ApiSchemas["TaskTimelinePoint"][];
+  task?: ApiSchemas["Task"] | undefined;
+}) {
   return (
     <ol aria-label="任务阶段" className="pb-2 pt-1">
       {points.map(({ point_id, state, recorded_at, duration_ms, attempt_no }) => {
         const terminal = terminalTaskStates.includes(state);
+        const display =
+          task &&
+          (state === "PARTIAL_SUCCESS" || state === "SUCCESS") &&
+          (task.state === "PARTIAL_SUCCESS" || task.state === "SUCCESS")
+            ? taskDisplayState(task)
+            : null;
         const label =
           state === "RUNNING"
             ? attempt_no
@@ -817,7 +835,9 @@ function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"]
               : "执行"
             : state === "QUEUED"
               ? "入队"
-              : taskStateLabels[state];
+              : display
+                ? taskCenterLabels[display]
+                : taskStateLabels[state];
         return (
           <li
             key={point_id}
@@ -828,8 +848,8 @@ function ExecutionTimeline({ points }: { points: ApiSchemas["TaskTimelinePoint"]
               className={cn(
                 "absolute -left-1 top-1.5 size-2 rounded-full bg-muted",
                 state === "RUNNING" && "bg-accent",
-                state === "SUCCESS" && "bg-success",
-                (state === "FAILED" || state === "PARTIAL_SUCCESS") && "bg-danger",
+                (display ?? state) === "SUCCESS" && "bg-success",
+                state === "FAILED" && "bg-danger",
               )}
             />
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -898,7 +918,7 @@ type TraceProps = {
   usage?: string | undefined;
   taskKind?: string | undefined;
 } & (
-  | { section: "timeline"; phase: string }
+  | { section: "timeline"; phase: string; task?: ApiSchemas["Task"] }
   | { section: "calls"; task: ApiSchemas["Task"]; requestedCall?: string | null | undefined }
   | { section: Exclude<TraceSection, "timeline" | "calls"> }
 );
@@ -994,7 +1014,10 @@ function TaskTraceQuery(props: TraceProps) {
           {section === "timeline" ? (
             current.total_count > 0 ? (
               <>
-                <ExecutionTimeline points={current.items.filter((item) => "point_id" in item)} />
+                <ExecutionTimeline
+                  task={props.task}
+                  points={current.items.filter((item) => "point_id" in item)}
+                />
                 <Pagination flush {...pagination.controls} />
               </>
             ) : (

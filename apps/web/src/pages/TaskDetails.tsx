@@ -163,15 +163,16 @@ function TaskStatus({ task, latest }: ExecutionProps) {
     reason,
     controlled,
     title,
-    partialResult,
+    completed,
     partialCoverage,
   } = taskStatusInfo(task, error);
   const missing = task.missing_inputs.length > 0;
   const waiting = task.state.startsWith("WAITING_") || retry || missing || reconcile;
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
-  const showProgress = percent !== null && (!terminal || percent < 100);
+  const showProgress = !completed && percent !== null && (!terminal || percent < 100);
   const working = task.state === "RUNNING" && !controlled;
-  if (task.state === "SUCCESS" && !missing && !reason && !showProgress) return null;
+  if (!partialCoverage && (completed || (task.state === "SUCCESS" && needsReconciliation(task))))
+    return null;
   return (
     <section
       aria-label="任务状态"
@@ -180,7 +181,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         "surface-panel space-y-2 p-3 text-sm @sm:space-y-3 @sm:p-4",
         failed
           ? "border-danger/25 bg-danger/5"
-          : partialResult || waiting
+          : waiting
             ? "border-warning/30 bg-warning/5"
             : undefined,
       )}
@@ -222,9 +223,6 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         <div role="progressbar" aria-label="执行进度" className="fi-track h-1.5" />
       )}
       <div className="space-y-1 break-words text-secondary empty:hidden">
-        {partialResult && task.stage === "live.summary" && (
-          <p>已保存部分结果。请在直播详情的「AI 处理进度」查看总结说明。</p>
-        )}
         {partialCoverage && (
           <div className="space-y-1.5">
             <p>以下缺口来自生成结果时使用的源材料。</p>
@@ -244,7 +242,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         )}
         {reason && <p>状态说明：{reason}</p>}
         {missing && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
-        {error && error !== reason && <p>最近一次错误码：{error}</p>}
+        {!completed && error && error !== reason && <p>最近一次错误码：{error}</p>}
         {retry && !reconcile && (
           <p className="font-medium tabular-nums text-ink">
             最早重试时间：{formatBeijingTime(task.available_at)}
@@ -252,7 +250,9 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         )}
         {failed && !reason && !error && !missing && !reconcile && <p>请查看执行记录。</p>}
       </div>
-      {task.state !== "SUCCESS" && !partialResult && <TaskAdvice task={task} error={error} />}
+      {!completed && !(task.state === "SUCCESS" && needsReconciliation(task)) && (
+        <TaskAdvice task={task} error={error} />
+      )}
     </section>
   );
 }
@@ -827,6 +827,7 @@ export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?
                 key={task.id}
                 id={task.id}
                 section="timeline"
+                task={task}
                 taskKind={task.kind}
                 phase={task.state + "/" + String(task.attempt_no)}
               />
