@@ -23,7 +23,7 @@ from finintel.db.models import (
     VersionCitation,
 )
 from finintel.history import visible
-from finintel.live_health import unknown_hold_clause
+from finintel.live_health import RECONCILING, RECOVERED, live_task_state, unknown_hold_clause
 from finintel.live_policy import authorized_session
 from finintel.recording.audio_boundary import verified_audio_gaps
 from finintel.task_stages import STAGE_LABELS, task_stage, task_stage_clause
@@ -170,6 +170,7 @@ async def _summary_task(
     """只读取整场总结阶段；最终时间轴沿用的 live.summary kind 不属于该状态。"""
     conditions = (
         Task.content_id == content,
+        Task.kind.in_(("live.summary", "live.analysis")),
         task_stage_clause("live.summary"),
     )
     stage = case(
@@ -187,8 +188,30 @@ async def _summary_task(
             .limit(1)
         )
     ).first()
-    row = active or (await db.execute(query.order_by(*order).limit(1))).first()
-    return (row[0], row[1], row[2], row[3]) if row else None
+    if active:
+        return active[0], active[1], active[2], active[3]
+    # 老版整场任务会并行生成多页，后完成的一页不能替代其余失败或待对账页。
+    terminal = (
+        select(Task.id, live_task_state(), Task.control_reason, stage)
+        .where(*conditions)
+        .order_by(*order)
+    )
+    latest = None
+    failed = None
+    for key, state, reason, step in await db.execute(terminal):
+        if state == RECONCILING:
+            return key, "RETRY_WAITING", "unknown_external_side_effect", step
+        if state == RECOVERED:
+            continue
+        if state == "PARTIAL_SUCCESS":
+            state = "FAILED"
+        if latest is None:
+            latest = key, state, reason, step
+        if state == "FAILED" and failed is None:
+            failed = key, state, reason, step
+    if latest and latest[1] == "SUCCESS" and latest[3] == "published":
+        return latest
+    return failed or latest
 
 
 async def _current_summary(

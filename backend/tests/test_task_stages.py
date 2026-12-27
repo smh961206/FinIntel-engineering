@@ -8,7 +8,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Dialect
 
 from finintel.db.models import Task
-from finintel.live_health import _recovered, _summarize_stage_health
+from finintel.live_health import RECOVERED, _summarize_stage_health
 from finintel.task_stages import STAGE_LABELS, STAGE_ORDER, task_stage, task_stages_clause
 
 PG_DIALECT: type[Dialect] = postgresql.dialect
@@ -70,11 +70,38 @@ def test_task_type_filter_classifies_summary_tasks_by_input_code() -> None:
 
 def test_recovered_failure_is_scoped_to_the_same_business_stage() -> None:
     created = datetime(2026, 12, 23, tzinfo=UTC)
-    later = created + timedelta(minutes=1)
-    assert _recovered("live.summary", created, "session", [("live.summary", later, "session")])
-    assert not _recovered(
-        "live.final_timeline", created, "session", [("live.summary", later, "session")]
-    )
+    rows = [
+        ("live.summary", "SUCCESS", UUID(int=2), created, created, None, manifest("PT-010"), 1),
+        (
+            "live.summary",
+            RECOVERED,
+            UUID(int=1),
+            created,
+            created,
+            "ANALYSIS_FAILED",
+            manifest("PT-010"),
+            2,
+        ),
+        (
+            "live.analysis",
+            "FAILED",
+            UUID(int=3),
+            created,
+            created,
+            "ANALYSIS_FAILED",
+            manifest("PT-003"),
+            1,
+        ),
+    ]
+    topic, summary = _summarize_stage_health(rows, {})
+    assert topic.state == "FAILED"
+    assert topic.unrecovered_failures == 1
+    assert summary.state == "SUCCESS"
+    assert summary.failures == 1
+    assert summary.retries == 1
+    assert summary.last_error is None
+    assert not summary.issues
+    assert not summary.unrecovered_failures
 
 
 def test_stage_health_splits_shared_summary_kind_and_does_not_cross_recover() -> None:

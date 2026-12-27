@@ -3,24 +3,22 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import String, and_, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from finintel.db.models import Task, TaskAttempt, TranscriptSegment
 from finintel.runtime.states import TASK_TERMINAL_STATES
+from finintel.runtime.task_delivery import _clear, delivery_state, recovered_failure_clause
 from finintel.task_stages import (
     STAGE_LABELS,
     STAGE_ORDER,
     STAGE_SOURCE_KINDS,
     task_stage,
-    task_stage_expr,
 )
 
 UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
@@ -61,8 +59,9 @@ def task_sequence_clause(sequence: int) -> ColumnElement[bool]:
 
 LABELS = STAGE_LABELS
 ISSUE_LIMIT = 8
-FAILED_STATES = ("FAILED", "PARTIAL_SUCCESS")
-SUCCESS_STATES = ("SUCCESS", "PARTIAL_SUCCESS")
+# 仅用于只读聚合，不是 Task 状态。
+RECOVERED = "RECOVERED"
+RECONCILING = "RECONCILING"
 
 
 class StageIssue(BaseModel):
@@ -119,26 +118,23 @@ def blocks_text_closeout() -> ColumnElement[bool]:
     )
 
 
-def unrecovered_failure_clause() -> ColumnElement[bool]:
-    """未恢复失败只包含尚未被同范围后续成功覆盖的 FAILED 任务。"""
-    later = aliased(Task)
-    stage = task_stage_expr(Task)
-    recovered = (
-        select(later.id)
-        .where(
-            later.content_id == Task.content_id,
-            task_stage_expr(later) == stage,
-            later.state.in_(SUCCESS_STATES),
-            later.created_at > Task.created_at,
-            or_(
-                later.input_manifest["scope_key"].astext == Task.input_manifest["scope_key"].astext,
-                stage.in_(("live.summary", "live.final_timeline")),
+def live_task_state() -> ColumnElement[str]:
+    """只读聚合与任务中心共用交付、补救和对账核验。内部标记不写回 Task。"""
+    return case(
+        (unknown_hold_clause(), RECONCILING),
+        (
+            and_(
+                Task.state.in_(("SUCCESS", "FAILED", "PARTIAL_SUCCESS")),
+                or_(
+                    ~_clear(Task),
+                    Task.control_reason.in_(("UNKNOWN_EXTERNAL_EFFECT", "ANALYSIS_PRIOR_USAGE")),
+                ),
             ),
-        )
-        .correlate(Task)
-        .exists()
+            RECONCILING,
+        ),
+        (recovered_failure_clause(), RECOVERED),
+        else_=delivery_state(Task),
     )
-    return and_(Task.state == "FAILED", ~recovered)
 
 
 def _mapping(value: object) -> dict[str, Any]:
@@ -147,11 +143,6 @@ def _mapping(value: object) -> dict[str, Any]:
 
 def _number(value: object) -> int | None:
     return value if type(value) is int and value >= 0 else None
-
-
-def _scope_key(manifest: dict[str, Any]) -> str | None:
-    value = manifest.get("scope_key")
-    return value if isinstance(value, str) and value else None
 
 
 def _offset(ms: int) -> str:
@@ -226,23 +217,15 @@ def issue_from_task(
     )
 
 
-def _recovered(
-    stage: str,
-    created_at: datetime,
-    scope_key: str | None,
-    successes: list[tuple[str, datetime, str | None]],
-) -> bool:
-    for success_stage, success_at, success_scope in successes:
-        if success_stage != stage or success_at <= created_at:
-            continue
-        if stage in ("live.summary", "live.final_timeline") or (
-            scope_key and success_scope == scope_key
-        ):
-            return True
-    return False
-
-
 async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
+    health, _ = await stage_overview(db, content)
+    return health
+
+
+async def stage_overview(
+    db: AsyncSession, content: UUID
+) -> tuple[list[StageHealth], list[tuple[str, str, UUID]]]:
+    """详情的阶段健康与任务分组复用同批已核实状态，避免两次扫描和状态漂移。"""
     attempts = (
         select(TaskAttempt.task_id, func.count().label("n"))
         .join(Task, Task.id == TaskAttempt.task_id)
@@ -253,7 +236,7 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
     q = (
         select(
             Task.kind,
-            Task.state,
+            live_task_state(),
             Task.id,
             Task.updated_at,
             Task.created_at,
@@ -277,24 +260,36 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
             ).where(TranscriptSegment.content_id == content)
         )
     }
-    return _summarize_stage_health(rows, segments)
+    tasks = [
+        (stage, state, key)
+        for kind, state, key, _, _, _, manifest, _ in rows
+        if (stage := task_stage(kind, manifest)) in LABELS and state != RECOVERED
+    ]
+    return _summarize_stage_health(rows, segments), tasks
 
 
 def _summarize_stage_health(
     rows: Any, segments: dict[UUID, tuple[int, int, int]]
 ) -> list[StageHealth]:
     """按业务阶段聚合任务行；同场最终时间轴与整场总结分别统计。"""
-    successes: list[tuple[str, datetime, str | None]] = []
-    for kind, state, _key, _updated, created, _reason, manifest, _count in rows:
-        stage = task_stage(kind, manifest)
-        if state in SUCCESS_STATES and stage in LABELS:
-            successes.append((stage, created, _scope_key(_mapping(manifest))))
+    priority = {"CANCELLED": 0, "SUCCESS": 1, "FAILED": 2, "RETRY_WAITING": 4, "RUNNING": 5}
     stats: dict[str, StageHealth] = {}
     pending_issues: dict[str, list[StageIssue]] = {}
-    for kind, state, key, updated, created, reason, manifest, count in rows:
+    for kind, state, key, updated, _created, reason, manifest, count in rows:
         stage = task_stage(kind, manifest)
         if stage not in LABELS:
             continue
+        recovered = state == RECOVERED
+        reconciling = state == RECONCILING or (
+            state == "RETRY_WAITING" and reason == UNKNOWN_SIDE_EFFECT_REASON
+        )
+        if recovered:
+            state = "SUCCESS"
+        elif reconciling:
+            state = "RETRY_WAITING"
+        elif state == "PARTIAL_SUCCESS":
+            # 能核实交付的记录已在 SQL 中投影为 SUCCESS。
+            state = "FAILED"
         if stage not in stats:
             stats[stage] = StageHealth(
                 kind=stage,
@@ -312,31 +307,31 @@ def _summarize_stage_health(
             )
             pending_issues[stage] = []
         row = stats[stage]
-        if state == "RUNNING":
+        if priority.get(state, 3) > priority.get(row.state, 3):
+            row.state = state
+        if recovered:
+            row.failures += 1
+        elif state == "RUNNING":
             row.running += 1
-        elif state == "RETRY_WAITING" and reason == UNKNOWN_SIDE_EFFECT_REASON:
+        elif reconciling:
             row.reconciling += 1
         elif state not in TASK_TERMINAL_STATES:
             row.pending += 1
-        elif state in FAILED_STATES:
-            if not row.failures:
+        elif state == "FAILED":
+            if not row.unrecovered_failures:
                 row.last_error = _reason_code(reason, state)
             row.failures += 1
-            recovered = state != "FAILED" or _recovered(
-                stage, created, _scope_key(_mapping(manifest)), successes
-            )
-            if not recovered:
-                row.unrecovered_failures += 1
-                pending_issues[stage].append(
-                    issue_from_task(
-                        kind=kind,
-                        task_id=key,
-                        state=state,
-                        reason=reason,
-                        manifest=_mapping(manifest),
-                        segments=segments,
-                    )
+            row.unrecovered_failures += 1
+            pending_issues[stage].append(
+                issue_from_task(
+                    kind=kind,
+                    task_id=key,
+                    state=state,
+                    reason=reason,
+                    manifest=_mapping(manifest),
+                    segments=segments,
                 )
+            )
         row.retries += max(0, (count or 0) - 1)
     for stage, issues in pending_issues.items():
         issues.sort(key=lambda item: (item.sequence is None, item.sequence or 0, str(item.task_id)))

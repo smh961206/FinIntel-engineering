@@ -7,7 +7,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Dialect
 
 from finintel.db.models import Task
-from finintel.live_health import issue_from_task, unrecovered_failure_clause
+from finintel.live_health import issue_from_task, live_task_state
 
 PG_DIALECT: type[Dialect] = postgresql.dialect
 
@@ -53,20 +53,24 @@ def test_issue_from_asr_and_reading_inputs() -> None:
     assert correction.asr_retry_available is False
 
 
-def test_unrecovered_clause_excludes_later_success_of_same_scope() -> None:
-    sql = " ".join(
-        str(
-            select(Task.id)
-            .where(unrecovered_failure_clause())
-            .compile(dialect=PG_DIALECT(), compile_kwargs={"literal_binds": True})
-        ).split()
-    )
-    assert "tasks.state = 'FAILED'" in sql
-    assert "tasks.state IN ('FAILED', 'PARTIAL_SUCCESS')" not in sql
-    assert "IN ('SUCCESS', 'PARTIAL_SUCCESS')" in sql
-    assert "scope_key" in sql
-    assert "live.summary" in sql
-    assert "live.final_timeline" in sql
+def test_stage_and_list_reuse_verified_delivery_and_recovery() -> None:
+    compiled = select(Task.id, live_task_state()).compile(dialect=PG_DIALECT())
+    sql = str(compiled)
+    params = list(compiled.params.values())
+    assert "FAILED" in params
+    assert "RECOVERED" in params
+    assert "RECONCILING" in params
+    assert "scope_key" in params
+    assert "summary_stage" in params
+    assert "digest" in params
+    assert "base" in params
+    assert "source_task_id" in params
+    assert "live.summary" in params
+    assert "still_empty" in params
+    assert "manual_reconciliation_required" in params
+    assert "finintel.usage_reservations" in sql
+    assert "tasks_1.created_at > finintel.tasks.created_at" in sql
+    assert "tasks_1.content_id = finintel.tasks.content_id" in sql
 
 
 def test_unknown_hold_clause_matches_retry_waiting_reconcile() -> None:
