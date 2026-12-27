@@ -408,7 +408,9 @@ function TaskGroupHeader({
   const source = review
     ? promptReviewSourceLabel(first.kind, first.context?.content_title, first.context?.creator_name)
     : taskSource(first);
-  const kindLabel = review ? null : taskKindTitle(first);
+  const stages = new Set(tasks.map((task) => task.stage ?? task.kind));
+  const mixed = stages.size > 1;
+  const kindLabel = review ? null : mixed ? `${stages.size} 类任务` : taskKindTitle(first);
   return (
     <button
       type="button"
@@ -429,7 +431,7 @@ function TaskGroupHeader({
           {subject}
         </span>
         {kindLabel && (
-          <span className="truncate text-secondary" title={first.kind}>
+          <span className="truncate text-secondary" title={mixed ? undefined : first.kind}>
             {kindLabel}
           </span>
         )}
@@ -481,6 +483,8 @@ export function TaskRows({
     if (!first) return null;
     const grouped = id !== null;
     const expanded = !grouped || !collapsed.includes(id);
+    const mixed =
+      grouped && items.some((task) => (task.stage ?? task.kind) !== (first.stage ?? first.kind));
     return (
       <div key={first.id} className="divide-y divide-border">
         {grouped && (
@@ -493,13 +497,13 @@ export function TaskRows({
         )}
         {expanded && (
           <>
-            <TaskColumns grouped={grouped} />
+            <TaskColumns grouped={grouped && !mixed} />
             {items.map((task) => (
               <TaskRow
                 key={task.id}
                 liveSessionId={liveSessionId}
                 task={task}
-                grouped={grouped}
+                grouped={grouped && !mixed}
                 updateLabel={updateLabel}
               />
             ))}

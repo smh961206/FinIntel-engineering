@@ -174,12 +174,16 @@ export function taskSource(task: Task) {
   return task.context?.creator_name ?? "";
 }
 
-function sameTaskContext(previous: Task | undefined, task: Task) {
+// true 和 false 分别是旧版类型分组和平铺，已保存的个人视图继续按原布局读取。
+export type TaskLayout = "content" | boolean;
+
+function sameTaskContext(previous: Task | undefined, task: Task, byContent: boolean) {
   return (
     !!previous &&
     !!task.content_id &&
     previous.content_id === task.content_id &&
-    (previous.stage ?? previous.kind) === (task.stage ?? task.kind) &&
+    ((previous.stage ?? previous.kind) === (task.stage ?? task.kind) ||
+      (byContent && !isPromptReviewKind(previous.kind) && !isPromptReviewKind(task.kind))) &&
     taskSource(previous) === taskSource(task) &&
     previous.context?.content_title === task.context?.content_title &&
     previous.context?.live_session_id === task.context?.live_session_id &&
@@ -188,10 +192,10 @@ function sameTaskContext(previous: Task | undefined, task: Task) {
 }
 
 /** 仅对当前游标页分组，保留组首次出现顺序和组内原始顺序。 */
-function groupPageTasks(tasks: Task[]) {
+function groupPageTasks(tasks: Task[], byContent: boolean) {
   const groups: Task[][] = [];
   for (const task of tasks) {
-    const group = groups.find(([first]) => sameTaskContext(first, task));
+    const group = groups.find(([first]) => sameTaskContext(first, task, byContent));
     if (group) group.push(task);
     else groups.push([task]);
   }
@@ -204,9 +208,11 @@ export interface TaskSection {
 }
 
 // 相邻的单条任务共用表头。仅多条任务组成的分组支持收展。
-export function taskSections(tasks: Task[], grouped: boolean) {
+export function taskSections(tasks: Task[], grouped: TaskLayout) {
   const sections: TaskSection[] = [];
-  for (const items of grouped ? groupPageTasks(tasks) : tasks.map((task) => [task])) {
+  for (const items of grouped
+    ? groupPageTasks(tasks, grouped === "content")
+    : tasks.map((task) => [task])) {
     const first = items[0];
     if (!first) continue;
     const previous = sections.at(-1);
@@ -217,7 +223,9 @@ export function taskSections(tasks: Task[], grouped: boolean) {
     const id =
       items.length > 1
         ? JSON.stringify([
-            first.stage ?? first.kind,
+            grouped === "content" && !isPromptReviewKind(first.kind)
+              ? "content"
+              : (first.stage ?? first.kind),
             first.content_id,
             first.context?.live_session_id,
             first.context?.platform,

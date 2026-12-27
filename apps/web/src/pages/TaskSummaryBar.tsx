@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { type ApiSchemas } from "../api/client";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
@@ -22,9 +24,20 @@ export function TaskSummaryBar({
   focus: TaskFocus | undefined;
   onChange: (key: TaskFocus) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   return (
     <section aria-label="任务状态统计" className="border-b border-border px-4 py-3">
-      <div className="grid grid-cols-2 gap-1.5 @[32rem]:grid-cols-5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 @[32rem]:grid-cols-5">
+        <Button
+          variant="ghost"
+          size="compact"
+          aria-expanded={expanded}
+          className="order-2 h-auto min-h-10 px-2 text-muted pointer-coarse:min-h-11 @[32rem]:hidden"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? "收起统计" : "全部统计"}
+          <ChevronDown aria-hidden className={cn(expanded && "rotate-180")} />
+        </Button>
         {keys.map((key) => (
           <Button
             key={key}
@@ -34,7 +47,11 @@ export function TaskSummaryBar({
             title={meaning[key]}
             onClick={() => onChange(key)}
             className={cn(
-              "h-auto min-h-10 min-w-0 flex-wrap justify-between gap-1 border-border px-2 py-1.5 text-secondary last:col-span-2 pointer-coarse:min-h-11 @[32rem]:last:col-span-1 @[48rem]:px-3",
+              "h-auto min-h-10 min-w-0 flex-wrap justify-between gap-1 border-border px-2 py-1.5 text-secondary pointer-coarse:min-h-11 @[48rem]:px-3",
+              key !== (focus ?? "attention") &&
+                (expanded
+                  ? "@max-[32rem]:order-3 @max-[32rem]:col-span-full"
+                  : "@max-[32rem]:hidden"),
               key === focus && "border-accent/40 bg-accent-soft text-accent hover:bg-accent-soft",
             )}
           >
@@ -52,8 +69,8 @@ export function TaskSummaryBar({
         ))}
       </div>
       <p className="mt-2 text-xs leading-5 text-muted">
-        按全部匹配任务统计，各项可重叠。{focus ? "再次点击取消筛选。" : "点击数字筛选。"}
-        {focus && meaning[focus]}
+        全范围统计，各项可重叠。{focus ? "再点取消。" : "点击筛选。"}
+        {focus && <span className="block">{meaning[focus]}</span>}
       </p>
     </section>
   );

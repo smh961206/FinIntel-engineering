@@ -220,6 +220,12 @@ def verify(browser, width: int, height: int) -> None:
     page.goto("https://tasks.invalid/tasks")
     panel = page.get_by_test_id("tasks-page")
     rows = panel.get_by_role("link")
+    content_group = panel.get_by_role("button").filter(has_text="2 类任务")
+    expect(content_group).to_contain_text("本页 6 条")
+    expect(rows).to_have_count(6)
+    content_group.click()
+    expect(rows).to_have_count(0)
+    panel.get_by_role("button", name="按类型", exact=True).click()
     group = panel.get_by_role("button", name="逐字稿校对", exact=False)
     expect(group).to_contain_text("本页 5 条")
     expect(group).to_contain_text("成功 2")
@@ -310,7 +316,7 @@ def verify(browser, width: int, height: int) -> None:
     expect(panel.get_by_role("button", name="平铺")).to_have_attribute(
         "aria-pressed", "true"
     )
-    panel.get_by_role("button", name="分组").click()
+    panel.get_by_role("button", name="按类型").click()
     expect(group).to_have_attribute("aria-expanded", "false")
     group.click()
     expect(rows).to_have_count(6)
@@ -385,6 +391,12 @@ def verify(browser, width: int, height: int) -> None:
     more = panel.get_by_role("button", name="更多筛选")
     more.click()
     filters = page.get_by_role("dialog", name="更多筛选")
+    if width < 640:
+        # 即使减少动画已开启，第一帧也可能仍在过渡。
+        filters.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+        assert filters.evaluate(
+            "el => Math.abs(el.getBoundingClientRect().bottom - innerHeight) < 2"
+        )
     filters.get_by_role("combobox", name="任务状态").select_option("unrecovered")
     filters.get_by_role("combobox", name="任务类型").select_option("live_segment.asr")
     filters.get_by_role("button", name="平铺").click()
@@ -466,6 +478,13 @@ def verify(browser, width: int, height: int) -> None:
     summary = panel.get_by_role("region", name="任务状态统计")
     attention = summary.get_by_role("button").filter(has_text="需要处理")
     expect(attention).to_contain_text("1")
+    if width < 640:
+        summary.get_by_role("button", name="全部统计").click()
+        expect(
+            summary.get_by_role("button").filter(has_text="今日完成")
+        ).to_be_visible()
+        summary.get_by_role("button", name="收起统计").click()
+        expect(summary.get_by_role("button").filter(has_text="今日完成")).to_be_hidden()
     expect(rows).to_have_count(2)
     attention.click()
     expect(attention).to_have_attribute("aria-pressed", "true")

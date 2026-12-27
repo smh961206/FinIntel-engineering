@@ -177,7 +177,7 @@ it("更多筛选整组应用到单场分片，个人视图只保存基础项与�
   await user.type(menu.getByLabelText("视图名称"), "最近");
   await user.click(menu.getByRole("button", { name: "保存视图" }));
   expect(readViews()).toEqual([
-    { name: "最近", kind: "", state: "", grouped: true, period: "week" },
+    { name: "最近", kind: "", state: "", grouped: "content", period: "week" },
   ]);
   expect(requests).toHaveLength(1);
   await user.click(apply);
@@ -229,15 +229,16 @@ it("自定义日期只保存为当前条件，旧视图保留绝对日期，相�
   await user.selectOptions(menu.getByRole("combobox", { name: /创建日期/ }), "custom");
   expect(menu.getByRole("button", { name: "应用筛选" })).toBeDisabled();
   await user.click(menu.getByRole("button", { name: /选择任务创建日期/ }));
-  const calendar = within(await screen.findByRole("dialog", { name: "选择任务创建日期" }));
-  fireEvent.change(await calendar.findByLabelText("开始日期", {}, { timeout: 4000 }), {
+  await screen.findByLabelText("开始日期", {}, { timeout: 4000 });
+  const calendar = within(screen.getByRole("dialog", { name: "选择任务创建日期" }));
+  fireEvent.change(calendar.getByLabelText("开始日期"), {
     target: { value: "2024-02-29" },
   });
   fireEvent.change(calendar.getByLabelText("结束日期"), { target: { value: "2024-03-02" } });
   await user.click(calendar.getByRole("button", { name: "应用" }));
   await user.type(menu.getByLabelText("视图名称"), "自定义");
   await user.click(menu.getByRole("button", { name: "保存视图" }));
-  expect(readViews().at(-1)).toEqual({ ...base, name: "自定义" });
+  expect(readViews().at(-1)).toEqual({ ...base, grouped: "content", name: "自定义" });
   await user.click(menu.getByRole("button", { name: "应用筛选" }));
   await waitFor(() =>
     expect(requests.at(-1)?.get("created_before")).toBe("2024-03-02T16:00:00.000Z"),

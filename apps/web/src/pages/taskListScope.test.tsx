@@ -65,7 +65,7 @@ it("复用任务标签时隔离来源和普通筛选，恢复原查询、缓存�
     { limit: "25", include_summary: "true", live_session_id: session, sequence: "0" },
   ]);
   expect(list.getByLabelText("搜索任务")).toHaveValue("");
-  await user.click(list.getByRole("button", { name: "分组" }));
+  await user.click(list.getByRole("button", { name: "按类型" }));
   await user.type(list.getByLabelText("搜索任务"), "本场专用");
   await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("本场专用"));
   await user.click(list.getByRole("button", { name: "清除筛选" }));
@@ -396,7 +396,7 @@ it("个人视图仅保存筛选和布局，应用时保留当前场次、分片�
   await user.click(list.getByRole("button", { name: "恢复之前的筛选" }));
   expect(location.search).toBe("?state=done&kind=live.summary");
   expect(list.getByLabelText("搜索任务")).toHaveValue("原关键词");
-  expect(list.getByRole("button", { name: "分组" })).toHaveAttribute("aria-pressed", "true");
+  expect(list.getByRole("button", { name: "按内容" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("常用视图支持重命名、排序及确认删除，拒绝同名、未知选项和夹带的来源字段", async () => {
@@ -437,7 +437,7 @@ it("常用视图支持重命名、排序及确认删除，拒绝同名、未知�
   await user.click(menu.getByRole("button", { name: "删除 直播转写" }));
   await user.click(menu.getByRole("button", { name: "确认删除" }));
   expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([
-    { name: "查错", state: "failed", kind: "", grouped: true },
+    { name: "查错", state: "failed", kind: "", grouped: "content" },
   ]);
   expect(location.search).toBe("?state=failed");
 });
@@ -555,7 +555,7 @@ it("明确调整本场分片保留关键词、类型和状态，不在个人视�
   await user.type(screen.getByLabelText("视图名称"), "失败转写");
   await user.click(screen.getByRole("button", { name: "保存视图" }));
   expect(JSON.parse(localStorage.getItem("finintel.tasks.views.v1") ?? "[]")).toEqual([
-    { name: "失败转写", state: "unrecovered", kind: "live_segment.asr", grouped: true },
+    { name: "失败转写", state: "unrecovered", kind: "live_segment.asr", grouped: "content" },
   ]);
   // 应用已有视图时，尚未确认的分片草稿不能覆盖当前分片。
   await user.click(screen.getByRole("button", { name: "应用视图 失败转写" }));

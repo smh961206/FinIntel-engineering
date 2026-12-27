@@ -586,7 +586,7 @@ it("展示真实任务的处理对象、范围、产出并可按博主和任务�
   expect(drawer.queryByText("任务版本")).not.toBeInTheDocument();
 });
 
-it("分组只合并本页同类型同场次任务，平铺保留原顺序，类型和状态可组合搜索", async () => {
+it("默认按内容区分场次和平台，按类型保留原分组，平铺保留原顺序，类型和状态可组合搜索", async () => {
   const user = userEvent.setup();
   const requests: URLSearchParams[] = [];
   const task = {
@@ -630,6 +630,12 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
+  const byContent = await list.findByRole("button", { name: /收盘复盘.*2 类任务.*本页 3 条/ });
+  expect(list.getByRole("button", { name: "按内容" })).toHaveAttribute("aria-pressed", "true");
+  expect(list.getAllByRole("link")[1]).toHaveAttribute("href", "/tasks/other");
+  await user.click(byContent);
+  expect(list.getAllByRole("link")).toHaveLength(2);
+  await user.click(list.getByRole("button", { name: "按类型" }));
   const group = await list.findByRole("button", { name: /校对.*本页 2 条/ });
   expect(group).toHaveTextContent("成功 1");
   expect(group).toHaveTextContent("失败 1");
@@ -648,7 +654,7 @@ it("分组只合并本页同类型同场次任务，平铺保留原顺序，类�
   expect(list.getAllByRole("link").map((el) => el.getAttribute("href"))).toEqual(
     items.map((t) => "/tasks/" + t.id),
   );
-  await user.click(list.getByRole("button", { name: "分组" }));
+  await user.click(list.getByRole("button", { name: "按类型" }));
   expect(list.getByRole("button", { name: /本页 2 条/ })).toHaveAttribute("aria-expanded", "false");
   await user.selectOptions(list.getByLabelText("任务类型筛选"), "live_segment.correct");
   await user.click(

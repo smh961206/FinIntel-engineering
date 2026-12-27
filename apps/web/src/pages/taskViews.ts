@@ -1,6 +1,7 @@
 import { taskPeriods, type TaskPeriod } from "./taskFilters";
 import { taskStateLabels } from "../components/taskStatus";
 import {
+  type TaskLayout,
   taskKindGroups,
   taskKinds,
   taskStateFilterGroup,
@@ -11,7 +12,7 @@ import {
 export interface TaskView {
   state: string;
   kind: string;
-  grouped: boolean;
+  grouped: TaskLayout;
   period?: TaskPeriod;
 }
 
@@ -43,7 +44,7 @@ export function viewSummary(view: TaskView) {
   return [
     viewStates.get(view.state),
     kinds.get(view.kind),
-    view.grouped ? "分组" : "平铺",
+    view.grouped === "content" ? "按内容" : view.grouped ? "按类型" : "平铺",
     ...(view.period ? [taskPeriods[view.period]] : []),
   ].join(" · ");
 }
@@ -65,7 +66,7 @@ function isView(value: unknown): value is NamedTaskView {
     viewStates.has(state) &&
     typeof kind === "string" &&
     kinds.has(kind) &&
-    typeof grouped === "boolean"
+    (grouped === "content" || typeof grouped === "boolean")
   );
 }
 

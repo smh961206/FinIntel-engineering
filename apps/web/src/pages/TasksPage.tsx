@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Layers,
+  Files,
   List,
   ListChecks,
   Plus,
@@ -527,9 +528,10 @@ function TaskListPage() {
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[820px]:flex @[820px]:gap-3">
             <SegmentedControl
               label="任务视图"
-              className="col-start-2 row-start-2 @max-[420px]:[&_svg]:hidden"
+              className="col-start-2 row-start-2 @max-[70rem]:[&_svg]:hidden @max-[25rem]:col-span-full @max-[25rem]:row-start-3 @max-[25rem]:grid @max-[25rem]:w-full @max-[25rem]:grid-cols-3"
               options={[
-                [true, "分组", Layers],
+                ["content", "按内容", Files],
+                [true, "按类型", Layers],
                 [false, "平铺", List],
               ]}
               value={grouped}
@@ -562,14 +564,14 @@ function TaskListPage() {
               )}
               <Select
                 aria-label="任务类型筛选"
-                className="w-full min-w-0 truncate @[820px]:w-44"
+                className="w-full min-w-0 truncate @[820px]:w-36 @[70rem]:w-44"
                 value={kind}
                 onChange={(event) => setKind(event.target.value)}
               >
                 <TaskKindOptions />
               </Select>
             </div>
-            <div className="relative col-start-1 row-start-2 min-w-0 @[820px]:w-72">
+            <div className="relative col-start-1 row-start-2 min-w-0 @max-[25rem]:col-span-full @[820px]:w-48 @[70rem]:w-72">
               <SearchInput
                 key={scope}
                 label="搜索任务"

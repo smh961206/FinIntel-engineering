@@ -101,7 +101,10 @@ export function useTaskListScope() {
   const setStoredState = useLayoutStore((store) => store.setTaskStateFilter);
   const [storedKind, setStoredKind] = useTabState("tasks.kind", "");
   const [regularSearch, setRegularSearch] = useTabState("tasks.search", "");
-  const [regularGrouped, setRegularGrouped] = useTabState("tasks.grouped", true);
+  const [regularGrouped, setRegularGrouped] = useTabState<TaskView["grouped"]>(
+    "tasks.grouped",
+    "content",
+  );
   const [grouped, setGrouped] = useTabState(scopeKey + ".grouped", regularGrouped);
   const [scopedSearch, setScopedSearch] = useTabState<{ scope: string; value: string } | null>(
     scopeKey + ".search",

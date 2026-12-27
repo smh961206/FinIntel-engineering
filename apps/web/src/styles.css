@@ -613,6 +613,16 @@
       padding-bottom: env(safe-area-inset-bottom);
     }
 
+    .fi-dialog-center[data-mobile-sheet] {
+      --cap: min(92dvh, var(--available) - 12px);
+      top: calc(var(--visible-top, 0px) + var(--available));
+      translate: -50% -100%;
+      width: 100%;
+      max-width: 100%;
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+
     .fi-dialog-center:is([data-variant="large"], [data-variant="detail"]) {
       --cap: var(--available);
       width: 100%;

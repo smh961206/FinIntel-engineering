@@ -69,7 +69,7 @@ export function TaskFilterViews({ current, overview, sequence, filters, onApply 
           更多筛选
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent data-mobile-sheet="">
         <DialogHeader>
           <DialogTitle icon={SlidersHorizontal}>更多筛选</DialogTitle>
           <DialogDescription>
@@ -207,7 +207,8 @@ function ViewEditor({ current, overview, sequence, filters, onApply }: Props) {
         <SegmentedControl
           label="列表布局"
           options={[
-            [true, "分组"],
+            ["content", "按内容"],
+            [true, "按类型"],
             [false, "平铺"],
           ]}
           value={draft.grouped}
