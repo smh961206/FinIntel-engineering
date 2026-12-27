@@ -1141,7 +1141,7 @@ tasks:
   M1-02:
     status: in_progress
     history: docs/history/progress/M1-02.yaml
-    remaining: 已有双平台录制、续录及回放记录；补齐真实平台守卫、播放器和重启恢复验收，核查五路、72 小时与业务卷硬配额证据。冗余回收归 M1-05，完整媒体生命周期归 M2-04。
+    remaining: 按 12 月 27 日矩阵补双平台各连续两场、真实守卫、本人验证、播放器及中断接管，核查五路、72 小时与业务卷硬配额。监控冷却有离线回归，作品联合调度待接入。冗余回收归 M1-05，完整生命周期归 M2-04。
     requirement_documents:
       - docs/adr/ADR-057.md
       - docs/adr/ADR-016.md
@@ -1161,6 +1161,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - docs/development/M1-02/acceptance-20261227.md
       - docs/development/M1-02/live-recovery-311.md
       - docs/adr/ADR-140.md
       - docs/development/M1-02/fast-recovery-140-recheck.md
@@ -1331,6 +1332,7 @@ tasks:
   M2-01:
     status: not_started
     evidence: []
+    remaining: 仅完成 AT-057～059 接入准备和临时库冷却条件核对。正式作品轮询、分页、入库、任务、验证恢复和双向联合调度尚未实现。
     douyin_monitor_acceptance: 抖音作品监听按 backlog.yaml 的 AT-018 补充条件验收，尚未验收。
     requirement_documents:
       - docs/adr/ADR-057.md
@@ -1494,8 +1496,8 @@ tasks:
   M0-08:
     status: in_progress
     evidence: [docs/development/R1.md]
-    completed_scope: 六组导航、常用排序、旧名及设置分区搜索、普通标签固定、后台打开、移动 Web 标签查找和切换、连续找回 20 个标签。只读任务可并排对照或复制阅读，直播标签支持静音、后台播放和返回原播放器。提示词按版本恢复选区与阅读位置，三类版本历史统一失权与回滚反馈。发布记录见 R1.md。
-    remaining: UI-040 继续核验八类页面模板、跨尺寸草稿及焦点、实际浏览器缩放和真机触控。对照右栏暂限任务详情，其他对象、真实媒体切换和系统画中画、跨会话工作区与原生端仍待验。
+    completed_scope: 六组导航、常用排序、旧名及设置分区搜索、普通标签固定、后台打开、移动 Web 标签查找和切换、连续找回 20 个标签。只读任务可并排对照或复制阅读，直播标签支持静音、后台播放和返回原播放器。提示词按版本恢复选区与阅读位置，三类版本历史统一失权与回滚反馈。快速切换保留各自阅读位置，任务对照在原生缩放下恢复焦点。发布记录见 R1.md。
+    remaining: UI-040 已核对八类模板的证据边界。继续补其他只读对象、跨尺寸草稿、真机触控、系统画中画与跨会话权限重验。研究页面和原生端留待所属任务。
   M1-10:
     status: in_progress
     evidence: [docs/development/R1.md]

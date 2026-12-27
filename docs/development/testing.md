@@ -38,6 +38,10 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 
 新增同类入口时扩展共用定义和参数化用例。测试至少覆盖一条原始复现路径、一条同因路径和应保留的例外。历史记录保留验收时的行为与时间，后续差异注明现行说明的链接。
 
+## 直播监控限频
+
+通过录制保护后运行 `bash scripts/test_m1_pipeline.sh --monitor-check`。仅用临时 PG17 和模拟时钟核对双平台各自的直播及作品游标、停用重开、迟到限频与另一平台隔离。这组测试也在 `--live-recovery` 内运行。作品候选 SQL 仅验证共享条件，联合接入仍按[准备矩阵](M2-preimplementation/acceptance-matrix.md)验收。
+
 ## 直播时钟、转写和发布回归
 
 按 [ADR-306](../adr/ADR-306.md) 复核同一运行的超长片、连续空识别、跨轨边界及总结发布并发。检查实际录制保护后再执行可能影响采集的测试。
