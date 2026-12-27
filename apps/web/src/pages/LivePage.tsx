@@ -1,3 +1,4 @@
+import { useReadingVisit } from "./live/useReadingVisit";
 import { useTaskResultOrigin, type TaskResultOrigin } from "./live/useTaskResultOrigin";
 import { TaskResultNotice } from "./live/TaskResultNotice";
 import { LiveReprocess } from "./live/LiveReprocess";
@@ -353,6 +354,7 @@ function LiveRecord({ id }: { id: string }) {
     isProblemError(detail.error) && [401, 403, 404].includes(detail.error.status)
       ? undefined
       : detail.data;
+  useReadingVisit(session, detail.error);
   const origin = useTaskResultOrigin(state, session, id);
   if (isProblemError(detail.error) && detail.error.status === 404)
     return <DetailNotFound backTo="/live" />;

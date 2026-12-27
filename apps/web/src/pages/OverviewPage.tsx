@@ -1,3 +1,4 @@
+import { OverviewResume } from "./OverviewResume";
 import { allOverviewLive, overviewRange } from "./live/overviewRange";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, usePagination } from "../lib/usePagination";
@@ -266,6 +267,7 @@ export function OverviewPage() {
         </section>
       )}
 
+      <OverviewResume />
       <section
         ref={recentSection}
         tabIndex={-1}
