@@ -9,6 +9,7 @@ import warnings
 from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -119,6 +120,91 @@ class Guard:
         self.report_stage = False
         self.target_verified = False
         self.loaded: Counter[str] = Counter()
+
+        self.empty_ranges = False
+        self.summary_ready = False
+        self.summary_task = ""
+        self.summary_readable = False
+        self.summary_path = ""
+        self.legacy_queries = 0
+        self.scoped_queries = 0
+        self.completed_filter = 0
+        self.completed_rows_valid = False
+
+    def observe(self, path: str, query: str, data: dict[str, Any]) -> None:
+        if path == API + "live-sessions":
+            rows = data["items"]
+            scoped = day_bounds(query, self.day)
+            if scoped:
+                self.scoped = True
+                self.scoped_ids = {str(UUID(item["id"])) for item in rows}
+                self.in_range = all(
+                    datetime.fromisoformat(item["detected_at"]).astimezone(ZONE).date() == self.day
+                    for item in rows
+                )
+            for row in rows:
+                moment = datetime.fromisoformat(row["detected_at"])
+                if moment.astimezone(ZONE).date() == self.day:
+                    self.today_ids.add(str(UUID(row["id"])))
+                if (
+                    row["platform"] == "bilibili"
+                    and row["session_state"] == "CLOSED"
+                    and "申明辉" in (row["creator_name"], row.get("platform_nickname"))
+                    and row["id"] in self.today_ids
+                    and row.get("ended_at")
+                    and datetime.fromisoformat(row["ended_at"]).astimezone(ZONE).date() == self.day
+                ):
+                    self.target = self.target or str(UUID(row["id"]))
+        elif self.target and path == API + "live-sessions/" + self.target:
+            detail = data
+            self.target_verified = (
+                detail["id"] == self.target
+                and detail["platform"] == "bilibili"
+                and detail["session_state"] == "CLOSED"
+                and self.target in self.today_ids
+                and "申明辉" in (detail.get("creator_name"), detail.get("platform_nickname"))
+                and datetime.fromisoformat(detail["detected_at"]).astimezone(ZONE).date()
+                == self.day
+                and datetime.fromisoformat(detail["ended_at"]).astimezone(ZONE).date() == self.day
+            )
+            self.report_stage = any(
+                item.get("kind") in {"live.partial_report", "live.partial_report.index"}
+                for item in detail.get("stage_health", [])
+            )
+            mark("today_closed_verified", self.target_verified)
+            mark("report_stage_registered", self.report_stage)
+
+            progress = detail.get("analysis_progress") or {}
+            self.empty_ranges = bool(progress.get("empty_asr_ranges"))
+            self.summary_ready = progress.get("summary_state") == "READY"
+            self.summary_task = progress.get("task_id") or ""
+            self.summary_path = (
+                API + "contents/" + str(UUID(detail["content_id"])) + "/live-summary"
+            )
+        elif self.summary_path and path == self.summary_path:
+            self.summary_readable = bool(
+                data.get("session_id") == self.target
+                and path == API + "contents/" + str(data.get("content_id")) + "/live-summary"
+                and self.summary_task
+                and data.get("task_id") == self.summary_task
+                and data.get("version")
+                and (data.get("sections") or (data.get("brief") or {}).get("text"))
+            )
+        elif path == API + "tasks":
+            params = parse_qs(query)
+            if params.get("live_session_id") == [self.target]:
+                self.scoped_queries += 1
+                if (
+                    params.get("state", [""])[0] in {"PARTIAL_SUCCESS", "partial"}
+                    or "PARTIAL_SUCCESS" in params.get("states", [""])[0].split(",")
+                    or params.get("focus") == ["partial"]
+                ):
+                    self.legacy_queries += 1
+            if "SUCCESS" in params.get("states", [""])[0].split(",") or params.get("state") == [
+                "SUCCESS"
+            ]:
+                self.completed_filter += 1
+                self.completed_rows_valid = all(row["state"] == "SUCCESS" for row in data["items"])
 
     def route(self, route: Route) -> None:
         request = route.request
@@ -232,50 +318,13 @@ class Guard:
                     data.get("csrf_token")
                 )
                 self.logged = data.get("authenticated") is True
-            elif path == API + "live-sessions":
-                rows = response.json()["items"]
-                scoped = day_bounds(url.query, self.day)
-                if scoped:
-                    self.scoped = True
-                    self.scoped_ids = {str(UUID(item["id"])) for item in rows}
-                    self.in_range = all(
-                        datetime.fromisoformat(item["detected_at"]).astimezone(ZONE).date()
-                        == self.day
-                        for item in rows
-                    )
-                for row in rows:
-                    moment = datetime.fromisoformat(row["detected_at"])
-                    if moment.astimezone(ZONE).date() == self.day:
-                        self.today_ids.add(str(UUID(row["id"])))
-                    if (
-                        row["platform"] == "bilibili"
-                        and row["session_state"] == "CLOSED"
-                        and "申明辉" in (row["creator_name"], row.get("platform_nickname"))
-                        and row["id"] in self.today_ids
-                        and row.get("ended_at")
-                        and datetime.fromisoformat(row["ended_at"]).astimezone(ZONE).date()
-                        == self.day
-                    ):
-                        self.target = self.target or str(UUID(row["id"]))
-            elif self.target and path == API + "live-sessions/" + self.target:
-                detail = response.json()
-                self.target_verified = (
-                    detail["id"] == self.target
-                    and detail["platform"] == "bilibili"
-                    and detail["session_state"] == "CLOSED"
-                    and self.target in self.today_ids
-                    and "申明辉" in (detail.get("creator_name"), detail.get("platform_nickname"))
-                    and datetime.fromisoformat(detail["detected_at"]).astimezone(ZONE).date()
-                    == self.day
-                    and datetime.fromisoformat(detail["ended_at"]).astimezone(ZONE).date()
-                    == self.day
-                )
-                self.report_stage = any(
-                    item.get("kind") in {"live.partial_report", "live.partial_report.index"}
-                    for item in detail.get("stage_health", [])
-                )
-                mark("today_closed_verified", self.target_verified)
-                mark("report_stage_registered", self.report_stage)
+            elif response.status == 200 and (
+                path == API + "live-sessions"
+                or path == API + "live-sessions/" + self.target
+                or path == API + "tasks"
+                or path == self.summary_path
+            ):
+                self.observe(path, url.query, response.json())
             if response.status == 200:
                 self.loaded[path] += 1
             phase = "fulfill"
@@ -374,6 +423,211 @@ def step(name: str, check: Callable[[], bool]) -> bool:
     return ok
 
 
+def live_tasks(page: Page, guard: Guard) -> bool:
+    if not guard.target_verified:
+        return False
+    page.get_by_role("button", name="AI 处理进度", exact=True).click()
+    link = page.get_by_role("dialog").get_by_role("link", name="查看本场全部任务", exact=True)
+    if link.get_attribute("href") != "/tasks?live_session_id=" + guard.target:
+        page.keyboard.press("Escape")
+        return False
+    link.click()
+    region = page.get_by_role("region", name="来自直播的本场筛选")
+    region.wait_for()
+    back = region.get_by_role("link", name="返回直播", exact=True)
+    if back.get_attribute("href") != "/live/" + guard.target:
+        return False
+    layout = measure(page, "scoped_tasks")
+    back.click()
+    page.get_by_role("button", name="录制诊断", exact=True).wait_for()
+    return layout and urlsplit(page.url).path == "/live/" + guard.target
+
+
+def empty_asr(page: Page, guard: Guard) -> bool:
+    if not guard.target_verified:
+        return False
+    mark("empty_asr_triggered", guard.empty_ranges)
+    if not guard.empty_ranges:
+        mark("empty_asr_skipped", True)
+        return True
+    page.get_by_role("button", name="逐字稿", exact=True).click()
+    panel = page.locator('[aria-label="逐字稿分片"]:visible').first
+    panel.wait_for()
+    toggle = page.get_by_role("switch", name="显示无文字时段", exact=True)
+    mark("empty_toggle_count", toggle.count())
+    if toggle.count() != 1 or toggle.get_attribute("aria-checked") != "false":
+        return False
+    labels = panel.get_by_text("已识别，未返回文字", exact=True)
+    missing = panel.get_by_text(re.compile("转写缺失|音频缺失"))
+    before = missing.count()
+    if labels.count():
+        return False
+    toggle.press("Space")
+    labels.first.wait_for(timeout=1800)
+    shown = toggle.get_attribute("aria-checked") == "true" and missing.count() == before
+    toggle.press("Space")
+    labels.first.wait_for(state="hidden", timeout=1800)
+    focused = toggle.evaluate("node=>node===document.activeElement")
+    mark("empty_focus", focused)
+    mark("empty_visible_changed", shown)
+    return (
+        shown
+        and focused
+        and toggle.get_attribute("aria-checked") == "false"
+        and missing.count() == before
+        and measure(page, "empty")
+    )
+
+
+def retired_filter(page: Page, guard: Guard) -> bool:
+    if not guard.target_verified:
+        return False
+    before, stale = guard.scoped_queries, guard.legacy_queries
+    page.goto(
+        ORIGIN + "/tasks?live_session_id=" + guard.target + "&state=PARTIAL_SUCCESS&focus=partial",
+        wait_until="domcontentloaded",
+    )
+    page.get_by_role("region", name="来自直播的本场筛选").wait_for()
+    layout = measure(page, "legacy_link")
+    params = parse_qs(urlsplit(page.url).query)
+    restored = (
+        params == {"live_session_id": [guard.target]}
+        and guard.scoped_queries > before
+        and stale == guard.legacy_queries
+    )
+    mark("legacy_scope_preserved", restored)
+    return restored and layout
+
+
+def published_summary(page: Page, guard: Guard) -> bool:
+    if not guard.target_verified:
+        return False
+    mark("summary_ready", guard.summary_ready)
+    if not guard.summary_ready:
+        # 本次指定的是已完成的验收样本。在途、未发布不能按交付成功验收。
+        return False
+    page.get_by_role("button", name="总结", exact=True).click()
+    page.locator('[aria-label="整场总结"]:visible article').first.wait_for()
+    mark("summary_readable", guard.summary_readable)
+    return guard.summary_readable and measure(page, "published_summary")
+
+
+def task_filters(page: Page, guard: Guard) -> bool:
+    controls = page.get_by_role("group", name="状态筛选")
+    controls.wait_for()
+    expand = page.get_by_role("button", name="全部统计", exact=True)
+    if expand.is_visible():
+        expand.click()
+    stats = page.get_by_role("region", name="任务状态统计")
+    stats.wait_for()
+    old = (
+        controls.get_by_text("部分完成", exact=True).count()
+        + stats.get_by_text("部分完成", exact=True).count()
+    )
+    mark("legacy_partial_controls", old)
+    controls.get_by_role("button", name="全部", exact=True).click()
+    before = guard.completed_filter
+    controls.get_by_role("button", name="已完成", exact=True).click()
+    for _ in range(30):
+        if guard.completed_filter > before:
+            break
+        page.wait_for_timeout(100)
+    valid = guard.completed_filter > before and guard.completed_rows_valid
+    mark("success_filter_verified", valid)
+    layout = measure(page, "completed")
+    partial = (
+        page.locator('[aria-label="任务列表"]:visible').get_by_text("部分完成", exact=True).count()
+    )
+    controls.get_by_role("button", name="全部", exact=True).click()
+    return not old and not partial and layout and valid
+
+
+def history_id(page: Page, prefix: str, session: str = "") -> str:
+    # 只定位交接中已知的三个前缀。撞号、跨场或已隐藏时不猜测。
+    if (prefix, session) not in {
+        ("c72f8197", "697109fc"),
+        ("3715a0df", "697109fc"),
+        ("60f2c9e0", ""),
+    }:
+        raise ValueError
+    value = page.evaluate(
+        """async ([prefix,session]) => {
+        const type = session ? "tasks" : "live-sessions";
+        const res = await fetch("/api/v1/"+type+"?limit=3&q="+prefix,{redirect:"error"});
+        if (!res.ok) throw Error();
+        const data = await res.json();
+        if (data.next_cursor) return "";
+        const ids = data.items.filter(x => x.id.startsWith(prefix) && (session ?
+            x.kind === "live.summary" && x.context?.live_session_id?.startsWith(session) :
+            x.platform === "bilibili" && x.session_state === "CLOSED"));
+        return ids.length === 1 ? [ids[0].id,ids[0].context?.live_session_id] : null;
+    }""",
+        [prefix, session],
+    )
+    if not value:
+        return ""
+    return str(UUID(value[0])) + ("/" + str(UUID(value[1])) if session else "")
+
+
+def summary_task(page: Page, chapter: bool) -> bool:
+    result = history_id(page, "c72f8197" if chapter else "3715a0df", "697109fc")
+    mark("historical_task_found", bool(result))
+    if not result:
+        return False
+    task, sid = result.split("/")
+    page.goto(
+        ORIGIN + "/tasks/" + task + "?from=live&live_session_id=" + sid,
+        wait_until="domcontentloaded",
+    )
+    panel = page.get_by_test_id("task-detail-page")
+    panel.wait_for()
+    page.wait_for_timeout(350)
+    header = panel.locator("header").first
+    done = header.get_by_text("已完成", exact=True).count() == 1
+    mark("task_completed", done)
+    ok = (
+        measure(page, "historical_task")
+        and done
+        and not panel.get_by_text("部分完成", exact=True).count()
+    )
+    if chapter:
+        pages = panel.get_by_text(re.compile(r"7\s*/\s*7\s*页")).count() > 0
+        mark("chapter_pages", pages)
+        ok &= pages and panel.get_by_text(re.compile("本地摘录")).count() > 0
+    cta = panel.get_by_role("link", name="查看整场总结", exact=True)
+    mark("summary_cta_count", cta.count())
+    if cta.count() != 1 or not cta.is_visible():
+        return False
+    href = urlsplit(cta.get_attribute("href") or "")
+    if href.netloc or href.path != "/live/" + sid:
+        return False
+    ok &= cta.locator("svg").count() == 1 and not cta.locator("svg.lucide-square-play").count()
+    cta.click()
+    page.locator('[aria-label="整场总结"]:visible article').first.wait_for()
+    origin = page.locator('[aria-label="来源任务"]')
+    if chapter:
+        ok &= not page.evaluate("() => Boolean(history.state?.usr?.taskOriginId)")
+        ok &= not origin.count()
+    else:
+        origin.get_by_text(re.compile("当前总结由这项任务发布|当前总结由其他任务发布")).wait_for()
+    return measure(page, "summary_target") and ok and urlsplit(page.url).path == "/live/" + sid
+
+
+def historical_headings(page: Page) -> bool:
+    sid = history_id(page, "60f2c9e0")
+    mark("historical_live_found", bool(sid))
+    if not sid:
+        return False
+    page.goto(ORIGIN + "/live/" + sid, wait_until="domcontentloaded")
+    page.get_by_role("button", name="总结", exact=True).click()
+    article = page.locator('[aria-label="整场总结"]:visible article').first
+    article.wait_for()
+    headings = article.locator("h3").filter(has_text="资金观察")
+    mark("funds_headings", headings.count())
+    grouped = headings.count() == 1 and headings.first.locator("..").locator("h4").count() >= 2
+    return measure(page, "historical_summary") and grouped
+
+
 def inspect_pages(page: Page, guard: Guard) -> bool:
     today = guard.day.isoformat()
     guard.scoped = guard.in_range = False
@@ -383,6 +637,8 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
     guard.target = ""
     guard.target_verified = False
     guard.report_stage = False
+    guard.summary_readable = guard.summary_ready = guard.empty_ranges = False
+    guard.summary_path = guard.summary_task = ""
     ok = step(
         "creators", lambda: visit(page, guard, "creators", "/creators", "博主列表", "creators")
     )
@@ -416,7 +672,8 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
         if not guard.target or urlsplit(page.url).path != "/live/" + guard.target:
             return False
         try:
-            page.get_by_role("button", name=title, exact=True).click(timeout=2300)
+            trigger = page.get_by_role("button", name=title, exact=True)
+            trigger.press("Enter", timeout=2300)
             dialog = page.get_by_role("dialog").last
             dialog.wait_for(timeout=1800)
             good = measure(page, next(iter(fields)) + "_dialog")
@@ -424,7 +681,15 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
                 seen = dialog.get_by_text(re.compile(pattern)).first.is_visible()
                 mark(key + "_visible", seen)
                 good &= report_check(guard.report_stage, seen) if key == "report" else seen
-            return good
+            if title == "AI 处理进度":
+                clean = dialog.get_by_text(re.compile("部分完成")).count() == 0
+                mark("processing_no_partial", clean)
+                good &= clean
+            page.keyboard.press("Escape")
+            dialog.wait_for(state="hidden", timeout=1500)
+            focused = trigger.evaluate("node=>node===document.activeElement")
+            mark(next(iter(fields)) + "_focus", focused)
+            return good and focused
         finally:
             if page.get_by_role("dialog").count():
                 page.keyboard.press("Escape")
@@ -472,9 +737,18 @@ def inspect_pages(page: Page, guard: Guard) -> bool:
             },
         ),
     )
+    ok &= step("published_summary", lambda: published_summary(page, guard))
+    ok &= step("empty_asr", lambda: empty_asr(page, guard))
     ok &= step("back", go_back)
+    if guard.target_verified:
+        ok &= step("task_return", lambda: detail() and live_tasks(page, guard))
     ok &= step("tasks", lambda: visit(page, guard, "tasks", "/tasks", "任务列表", "tasks"))
     ok &= step("refresh", refresh)
+    ok &= step("filters", lambda: task_filters(page, guard))
+    ok &= step("retired_filter", lambda: retired_filter(page, guard))
+    ok &= step("chapter", lambda: summary_task(page, True))
+    ok &= step("published", lambda: summary_task(page, False))
+    ok &= step("headings", lambda: historical_headings(page))
     return ok
 
 
