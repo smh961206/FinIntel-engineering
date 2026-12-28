@@ -1314,7 +1314,9 @@ tasks:
     history: docs/history/progress/M1-04.yaml
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md, docs/adr/ADR-319.md]
     remaining: ADR-320 已发布并核对三场历史数据。自然实播待验同场任务统计、连续位置、覆盖、异常定位及三类产出。11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
+    reading_states: 三页签共用静态插图、单句进展与文字操作。离线回归和隔离 Chrome 通过，未部署，待真实场次和移动真机复验。
     evidence:
+      - docs/development/M1-04/reading-states.md
       - docs/development/R2.md
       - docs/development/M1-07-topic-recovery-20261228.md
       - docs/development/M1-02/douyin-live-20261227-1108.md

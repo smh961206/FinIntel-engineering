@@ -51,6 +51,13 @@ export type ReadingStatus = {
   needsCheck?: boolean;
 };
 
+const actions: Record<string, string> = {
+  "live_segment.asr": "转写音频",
+  "live_segment.correct": "校对文字",
+  "transcript.reading_layout": "整理段落",
+  "live.topics": "整理主题",
+};
+
 function taskStatus(row: Stage, title: string): ReadingStatus {
   const { kind, state } = row;
   const [label, tone] = (
@@ -64,10 +71,17 @@ function taskStatus(row: Stage, title: string): ReadingStatus {
       CANCELLED: ["已取消", "neutral"],
     } as const
   )[state];
+  const action = actions[kind];
+  const detail =
+    action && state === "RUNNING"
+      ? "正在" + action
+      : action && state === "PENDING"
+        ? "等待" + action
+        : title + label;
   return {
     label,
     tone,
-    detail: title + label,
+    detail,
     kind,
     spinning: state === "RUNNING",
     recovered: state === "RECOVERED",
@@ -156,7 +170,6 @@ export function panelStatus(
       const badge = summaryBadge(progress);
       return {
         ...badge,
-        label: progress.summary_state === "UNAVAILABLE" ? "无逐字稿" : badge.label,
         detail: progress.summary_message || badge.label,
         spinning: progress.summary_state === "PROCESSING",
         kind: "live.summary",

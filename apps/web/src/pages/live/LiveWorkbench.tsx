@@ -3,6 +3,7 @@ import { panelStatus } from "./readingStatus";
 import { taskVersionMessage, type TaskResultOrigin } from "./useTaskResultOrigin";
 import { TaskResultNotice } from "./TaskResultNotice";
 import { readingTopic } from "./digestText";
+import { summaryHasNoTranscript } from "./summaryState";
 import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
@@ -17,10 +18,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { FileText, ListTree, Film, AudioLines, ArrowRight, LocateFixed, X } from "lucide-react";
+import { FileText, ListTree, Film, AudioLines, LocateFixed, X } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
 import { LiveSummary } from "./LiveSummary";
+import { sessionTasksHref } from "./sessionTasks";
 import { ReadingPlaceholder } from "./ReadingPlaceholder";
 import { liveTitle } from "./sessionTitle";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
@@ -125,7 +127,7 @@ export function LiveWorkbench({
     [segments],
   );
   const transcriptUnavailable =
-    session.analysis_progress?.summary_state === "UNAVAILABLE" && lines.length === 0;
+    summaryHasNoTranscript(session.analysis_progress) && lines.length === 0;
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const reportedEmpty = session.analysis_progress?.empty_asr_ranges;
   // 旧场次可能没有空白分片行。只有全稿读取完成后才可使用末行以后的已核验时段。
@@ -331,6 +333,21 @@ export function LiveWorkbench({
       loading: !!loading?.summary,
     }),
   };
+  function emptyStage(panel: "逐字稿" | "时间轴", fallbackTitle: string, hint?: string) {
+    const status = statuses[panel];
+    const kind = status.kind ?? (panel === "逐字稿" ? "live_segment.asr" : "live.topics");
+    const hasTasks =
+      session.stage_health?.some((row) => row.kind === kind) ||
+      session.task_groups?.some((row) => row.kind === kind);
+    return {
+      title: status.kind ? status.detail : fallbackTitle,
+      description: status.kind ? undefined : hint,
+      label: status.label,
+      tone: status.tone,
+      taskHref: hasTasks ? sessionTasksHref(session.id, { kind }) : undefined,
+    };
+  }
+  const openTimeline = topics.length > 0 ? () => switchPanel("时间轴") : undefined;
   const showUpdate =
     panelName === "总结"
       ? !!summary
@@ -1064,7 +1081,10 @@ export function LiveWorkbench({
                 aria-label="整场总结"
                 className={
                   panelName === "总结"
-                    ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+                    ? cn(
+                        "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+                        !summary && "[container:reading/size]",
+                      )
                     : "hidden"
                 }
               >
@@ -1073,29 +1093,13 @@ export function LiveWorkbench({
                   <div className="px-4 pt-1 sm:px-6">
                     <TextSkeleton label="正在读取整场总结" />
                   </div>
-                ) : !summary && !failures?.summary && session.analysis_progress ? (
-                  <SummaryStatus
-                    progress={session.analysis_progress}
-                    sessionId={session.id}
-                    openTimeline={topics.length > 0 ? () => switchPanel("时间轴") : undefined}
-                  />
                 ) : !summary ? (
-                  failures?.summary ? null : (
-                    <ReadingPlaceholder
-                      icon={FileText}
-                      title="暂无下播整场总结"
-                      description="生成后，可查看核心结论和专题详解。"
-                    >
-                      {topics.length > 0 ? (
-                        <Button
-                          variant="primary"
-                          size="compact"
-                          onClick={() => switchPanel("时间轴")}
-                        >
-                          查看时间轴 <ArrowRight aria-hidden />
-                        </Button>
-                      ) : null}
-                    </ReadingPlaceholder>
+                  !failures?.summary && (
+                    <SummaryStatus
+                      progress={session.analysis_progress}
+                      sessionId={session.id}
+                      openTimeline={openTimeline}
+                    />
                   )
                 ) : summary.session_id !== session.id ||
                   summary.content_id !== session.content_id ? (
@@ -1131,7 +1135,10 @@ export function LiveWorkbench({
             <section
               className={
                 panelName === "逐字稿"
-                  ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+                  ? cn(
+                      "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+                      !lines.length && "[container:reading/size]",
+                    )
                   : "hidden"
               }
               aria-label="逐字稿"
@@ -1266,32 +1273,17 @@ export function LiveWorkbench({
                   !missingRow ? (
                     <ReadingPlaceholder
                       icon={AudioLines}
-                      sessionId={session.id}
-                      status={statuses.逐字稿}
-                      taskKind={
-                        session.stage_health?.find(
-                          (s) => s.kind === (statuses.逐字稿.kind ?? "live_segment.asr"),
-                        )?.kind
-                      }
-                      title={transcriptUnavailable ? "未形成可用逐字稿" : "暂无逐字稿"}
-                      description={
+                      {...emptyStage(
+                        "逐字稿",
+                        transcriptUnavailable ? "未形成可用逐字稿" : "暂无逐字稿",
                         transcriptUnavailable
-                          ? "已登记的音频没有形成可用文字，可能为静音、空识别或分片未完成。"
-                          : hasVideo
-                            ? "可以先通过播放器回看本场录像。"
-                            : "校对完成后，可在这里阅读和搜索。"
-                      }
-                    >
-                      {topics.length > 0 && (
-                        <Button
-                          variant="primary"
-                          size="compact"
-                          onClick={() => switchPanel("时间轴")}
-                        >
-                          查看时间轴 <ArrowRight aria-hidden />
-                        </Button>
+                          ? "可能为静音、空识别或分片未完成。"
+                          : hasVideo && !topics.length
+                            ? "可以先回看本场录像。"
+                            : undefined,
                       )}
-                    </ReadingPlaceholder>
+                      openTimeline={openTimeline}
+                    />
                   ) : null}
                 </TranscriptPanel>
                 {panelName === "逐字稿" &&
@@ -1321,7 +1313,10 @@ export function LiveWorkbench({
             <section
               className={
                 panelName === "时间轴"
-                  ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+                  ? cn(
+                      "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+                      !topics.length && "[container:reading/size]",
+                    )
                   : "hidden"
               }
               aria-label="主题时间轴"
@@ -1384,28 +1379,22 @@ export function LiveWorkbench({
                       !topics.length && (
                         <ReadingPlaceholder
                           icon={ListTree}
-                          sessionId={session.id}
-                          status={statuses.时间轴}
-                          taskKind={
-                            session.stage_health?.find((s) => s.kind === "live.topics")?.kind
-                          }
-                          title={
+                          {...emptyStage(
+                            "时间轴",
                             transcriptUnavailable
                               ? "未生成时间轴"
                               : current
                                 ? "暂无时间轴主题"
                                 : timeline === null
                                   ? "时间轴尚未生成"
-                                  : "时间轴数据不可用"
-                          }
-                          description={
+                                  : "时间轴数据不可用",
                             transcriptUnavailable
                               ? "本场没有可用于生成主题时间轴的逐字稿，请查看 AI 处理进度中的转写状态。"
                               : timeline === null && !session.ended_at
                                 ? "直播期间约每 3～5 分钟生成一次主题更新。"
-                                : "主题生成后，可按时间查看内容摘要。"
-                          }
-                        ></ReadingPlaceholder>
+                                : undefined,
+                          )}
+                        />
                       )
                     )}
                     {withGaps(
