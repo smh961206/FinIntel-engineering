@@ -1355,7 +1355,7 @@ tasks:
   M1-08:
     pending_review_20261228: UI-037 ef46d8f2 已部署本机 API 和 Web。旧时间轴 3 条核验归档，8 条已补交保留原响应待核，1 条交付待核。无额外调用。测试范围和实查见 docs/development/M1-08.md。
     deleted_live_review_20261228: 已删除直播的同场提示词重建输入不可用失败沿用归档与撤销。执行及核验见 docs/development/M1-08.md。
-    task_center_321: UI-037 手选直播、提示词版本与用途交集、同片五阶段追溯、校对逐处差异与输入稿版本对照、统一异常与恢复历史已做离线回归。未部署，真实跨页、账单与后续批次未验。见 docs/development/M1-08/task-center.md。
+    task_center_321: UI-037 手选直播、提示词版本与用途交集、同片五阶段追溯、校对逐处差异与输入稿版本对照、统一异常与恢复历史、列表及详情精简已做离线回归。未部署，真实跨页、账单与后续批次未验。见 docs/development/M1-08/task-center.md。
     exception_review_20261228: 41a2348f 本机分服务上线。五阶段 254 条历史失败中 204 条已恢复、41 条未恢复、9 条原响应待核。三场均可读。未付费重做，合成归档和只读验证范围见 docs/development/M1-08.md。
     history_projection_20261228: 177ee628 已部署至 API、Web 和三台 Worker，bd7adeac 仅补发 API。PG17 隔离回归 12 项通过，三场 12 条已恢复、8 条已替代、报告均可读。全库剩余和未验见 docs/development/M1-08.md。
     report_owner_20261228: UI-037 已修复整场总结及阶段报告跨场预览与覆盖。隔离 PG17 原路径两项复现后 6 项通过，单测 74 项、在用 Web 包合成浏览器 6 种宽度通过。真实只读聚合 28/28 报告归属一致。11:33 本机 API 定向发布 9bd06289 的 2 个文件，容器内 299/299 一致，九服务健康，其他八实例不变。上线后 4/4 真实只读投影、匿名登录页双宽通过。登录后真实页面待验。新旧 API 包的分章续跑测试均 9 项失败，未切换 Worker。见 docs/development/M1-08.md。
@@ -1364,7 +1364,7 @@ tasks:
     read_candidate: 候选 f1a5dee1 含 b61d2f44 的同请求状态复用及 2beadaba 的查询次数断言。跨请求与跨场隔离、实机长场延迟待验。见 docs/development/consistency-20261228/README.md。
     delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。首轮 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。首轮实机遇到数据库超时，e0352930 仍超时，88378104 定向查询 3 场用时 1231 ms。fb2b8345 已单独部署，真实登录双宽度复验未再现数据库和 API 超时。筛选刷新与发布归属通过。4741e547 复验关闭前在途读取已结束，当次窄屏首次预载告警保留，b089cd4f 终验通过。旧链接、缺末页及混合来源仍需专项覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-08.yaml
-    remaining: ADR-321 手选场次、提示词使用入口、同片追溯、校对版本对照和异常恢复历史待真实验证。其余分类详情与四区等新增内容待开发。原 UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
+    remaining: ADR-321 手选场次、提示词使用入口、同片追溯、校对版本对照、异常恢复历史和精简后的三区定位待真实验证。其余分类证据按已有结果与调用逐项补齐，暂缓复杂关系图。原 UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md, docs/development/M1-08/task-center.md, docs/adr/ADR-321.md]
     evidence:
       - docs/development/M1-08/task-center.md
@@ -1388,6 +1388,8 @@ tasks:
       - backend/tests/integration/test_task_result_context.py
       - apps/web/src/pages/TaskCorrectionCompare.test.tsx
       - apps/web/src/pages/TaskIssueHistory.test.tsx
+      - apps/web/src/pages/TaskSummaryBar.tsx
+      - apps/web/scripts/test_tasks_browser.py
       - backend/src/finintel/runtime/task_issues.py
       - backend/tests/integration/test_task_delivery_pg.py
       - backend/src/finintel/runtime/task_timeline.py
@@ -1585,7 +1587,7 @@ tasks:
     delivery_316: 86f8701f 已合入按交付状态搜索与模拟场景隔离。4ec0322f 含 e46adea5 与 7535c4ca，对齐直播计数与任务筛选。e46adea5 的 15 组共 30 个搜索计划达到原门槛。76442403 仅调整直播页链接断言。首轮任务查询 4 次数据库超时。fb2b8345 上线后本次超时 0，筛选与刷新通过。旧视图、重试次数与跨页任务数仍待专项复验。见 docs/development/M1-07-delivery-316.md。
     evidence: [docs/development/R1.md]
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
-    remaining: ADR-321 的选场、版本交集与四区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
+    remaining: ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
     playback_real: 2026-12-28 17:58 UI-042，progress-fast-f68196d9 真实登录，160 段已封存长场抽测、跨片、断流恢复、音频切换、循环和同机双会话收藏读写通过。未连续播完整场。第二台实体设备当前不可用，双机待验。本次无服务变更，见 docs/development/R2.md。
     playback_preload: 2026-12-28 17:46 UI-042，549c7c53 修复当前直播与任务标签抢先读取详情，整组连续两轮 690/690 通过。仅独立发布 Web，录制器不变。部署前后隔离 Chrome 两种宽度延迟加载验证通过，见 docs/development/R2.md。

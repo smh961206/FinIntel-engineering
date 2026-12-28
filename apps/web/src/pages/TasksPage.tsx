@@ -417,7 +417,7 @@ function TaskListPage() {
       </section>
     );
   return (
-    <div className="@container space-y-5" data-testid="tasks-page">
+    <div className="@container space-y-3 [&>.page-header>p]:sr-only" data-testid="tasks-page">
       <PageHeader
         description="查看执行进度，关闭页面不影响后台任务"
         badge={
@@ -425,9 +425,15 @@ function TaskListPage() {
         }
       >
         {fakeMode ? (
-          <Button variant="secondary" onClick={() => setCreateOpen(true)}>
+          <Button
+            variant="secondary"
+            aria-label="新建模拟任务"
+            title="新建模拟任务"
+            className="@max-[22rem]:size-11 @max-[22rem]:p-0"
+            onClick={() => setCreateOpen(true)}
+          >
             <Plus aria-hidden="true" />
-            新建模拟任务
+            <span className="@max-[22rem]:hidden">新建模拟任务</span>
           </Button>
         ) : null}
       </PageHeader>
@@ -446,13 +452,16 @@ function TaskListPage() {
         />
       )}
 
-      <section className="surface-panel relative overflow-clip" aria-label="任务列表">
+      <section
+        className="surface-panel relative overflow-clip @max-[34rem]:[&>div:has(>h2)]:px-2 @max-[34rem]:[&>div:has(>h2)]:py-1 @max-[34rem]:[&>div>h2]:sr-only"
+        aria-label="任务列表"
+      >
         <RefreshLine active={tasksQuery.isRefetching} />
         <PanelTitle
           icon={ListChecks}
           title="任务列表"
           summary={
-            <div className="flex flex-wrap items-center gap-1 empty:hidden">
+            <div className="flex flex-wrap items-center gap-1 empty:hidden @max-[34rem]:w-full @max-[34rem]:justify-between">
               {filtered &&
                 !unsupported &&
                 !forbidden &&
@@ -510,7 +519,7 @@ function TaskListPage() {
         {!forbidden && !unsupported && query === serverQuery && hasSummary(counts) && (
           <TaskSummaryBar summary={counts} focus={focus} onChange={setFocus} />
         )}
-        <div ref={measureToolbar} className="list-toolbar">
+        <div ref={measureToolbar} className="list-toolbar @max-[34rem]:p-2">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
@@ -549,17 +558,20 @@ function TaskListPage() {
               aria-label={picked ? "选定的直播场次" : "来自直播的本场筛选"}
               className="mb-3 flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-accent/20 bg-accent-soft px-3 py-2.5 text-xs"
             >
-              <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5">
+              <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5 @max-[25rem]:flex-col @max-[25rem]:gap-1">
                 <span className="inline-flex h-5 shrink-0 items-center gap-1.5 font-medium text-accent">
                   <RadioTower aria-hidden className="size-3.5" />
                   {picked ? "已选直播" : "来自直播"}
                 </span>
-                <span aria-hidden className="mt-0.5 h-3.5 w-px shrink-0 bg-accent/20" />
-                <div className="min-w-0 flex-1">
+                <span
+                  aria-hidden
+                  className="mt-0.5 h-3.5 w-px shrink-0 bg-accent/20 @max-[25rem]:hidden"
+                />
+                <div className="min-w-0 max-w-full flex-1">
                   <LiveOriginInfo sessionId={liveSessionId} query={liveOrigin} />
                 </div>
               </div>
-              <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+              <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 @max-[25rem]:ml-0 @max-[25rem]:justify-start">
                 {unrecovered && (
                   <TaskFilterChip
                     label="未恢复失败"
@@ -576,7 +588,7 @@ function TaskListPage() {
                   />
                 )}
                 <Link
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-accent transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-accent pointer-coarse:min-h-11 transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                   to={"/live/" + liveSessionId}
                 >
                   {picked ? (
@@ -616,7 +628,7 @@ function TaskListPage() {
               ))}
             </div>
           )}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[820px]:flex @[820px]:gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @max-[25rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] @[820px]:flex @[820px]:gap-3">
             <SegmentedControl
               label="任务视图"
               className="col-start-2 row-start-2 @max-[70rem]:[&_svg]:hidden @max-[25rem]:col-span-full @max-[25rem]:row-start-3 @max-[25rem]:grid @max-[25rem]:w-full @max-[25rem]:grid-cols-3"
@@ -628,11 +640,11 @@ function TaskListPage() {
               value={grouped}
               onChange={setGrouped}
             />
-            <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 @[820px]:ml-auto @[820px]:gap-3">
+            <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 @max-[25rem]:contents @[820px]:ml-auto @[820px]:gap-3">
               {!overview && (
                 <SegmentedControl
                   label="状态筛选"
-                  className="@max-[380px]:grid @max-[380px]:w-full @max-[380px]:grid-cols-3"
+                  className="col-span-full @max-[26rem]:grid @max-[26rem]:w-full @max-[26rem]:grid-cols-5 @max-[26rem]:[&>button]:px-0 @max-[16rem]:grid-cols-3"
                   value={state === "PARTIAL_SUCCESS" ? state : stateGroup}
                   onChange={setStateFilter}
                   options={taskStateFilters.map((item) => [item.id, item.label] as const)}
@@ -660,16 +672,18 @@ function TaskListPage() {
                   onRemove={() => setStateFilter("active")}
                 />
               )}
-              <Select
-                aria-label="任务类型筛选"
-                className="w-full min-w-0 truncate @[820px]:w-36 @[70rem]:w-44"
-                value={kind}
-                onChange={(event) => setKind(event.target.value)}
-              >
-                <TaskKindOptions />
-              </Select>
+              <div className="w-full min-w-0 @max-[25rem]:col-start-1 @max-[25rem]:row-start-2 @[820px]:w-36 @[70rem]:w-44">
+                <Select
+                  aria-label="任务类型筛选"
+                  className="w-full truncate pointer-coarse:h-11"
+                  value={kind}
+                  onChange={(event) => setKind(event.target.value)}
+                >
+                  <TaskKindOptions />
+                </Select>
+              </div>
             </div>
-            <div className="relative col-start-1 row-start-2 min-w-0 @max-[25rem]:col-span-full @[820px]:w-48 @[70rem]:w-72">
+            <div className="relative col-start-1 row-start-2 min-w-0 @max-[25rem]:col-start-2 @[820px]:w-48 @[70rem]:w-72">
               <SearchInput
                 key={scope}
                 label="搜索任务"
@@ -1054,7 +1068,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           <TaskPanels
             task={task}
             openSlice={openSlice}
-            openHistory={() => setMoreOpen(true)}
+            openDetails={() => setMoreOpen(true)}
             restoreSliceFocus={() => sliceTrigger.current?.focus()}
             requestedCall={task.id === taskId ? requestedCall : null}
           />

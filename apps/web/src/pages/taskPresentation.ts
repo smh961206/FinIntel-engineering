@@ -521,8 +521,7 @@ export function historyAvailable(task: Task) {
     !!task.context?.issue_history ||
     task.state === "FAILED" ||
     task.state === "RETRY_WAITING" ||
-    taskDisplayState(task) === "REPLACED" ||
-    needsReconciliation(task)
+    taskDisplayState(task) === "REPLACED"
   );
 }
 

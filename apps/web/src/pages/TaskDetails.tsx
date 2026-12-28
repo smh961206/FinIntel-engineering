@@ -35,6 +35,7 @@ import {
   Activity,
   FilePenLine,
   ChevronDown,
+  ChevronRight,
   CircleAlert,
   ExternalLink,
   History,
@@ -259,10 +260,10 @@ function TaskStatus({ task, latest }: ExecutionProps) {
             )}
           </div>
         )}
-        {reason && <p>状态说明：{reason}</p>}
+        {reason && <p className="font-medium text-ink">{reason}</p>}
         {missing && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
         {!historical && !completed && error && error !== reason && (
-          <p>
+          <p className="text-xs wrap-anywhere text-muted">
             {latest?.state === "ABORTED" ? "中止原因" : "最近一次错误码"}：{error}
           </p>
         )}
@@ -280,17 +281,19 @@ function TaskStatus({ task, latest }: ExecutionProps) {
   );
 }
 
+type SummaryTarget = "执行过程" | "调用信息";
+
 function TaskSummary({
   task,
   latest,
-  onHistory,
-}: ExecutionProps & { onHistory: (trigger: HTMLButtonElement) => void }) {
+  onDetails,
+}: ExecutionProps & { onDetails: (target: SummaryTarget, trigger: HTMLButtonElement) => void }) {
   const { retryDelivered, impact } = taskStatusInfo(task, safeErrorCode(latest?.error_code));
   const elapsed = latest && duration(latest);
   const bill = taskBill(task);
   return (
     <section className="surface-panel min-w-0 space-y-3 px-4 py-3" aria-label="执行概况">
-      <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-2 text-xs leading-5 tabular-nums text-secondary">
+      <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs leading-5 tabular-nums text-secondary">
         {[
           [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", elapsed],
           ["费用", bill],
@@ -308,7 +311,23 @@ function TaskSummary({
             value && (
               <div key={String(label)} className="flex min-w-0 max-w-full items-baseline gap-2">
                 <dt className="shrink-0">{label}</dt>
-                <dd className="min-w-0 font-medium wrap-anywhere text-ink">{value}</dd>
+                <dd className="min-w-0 font-medium wrap-anywhere text-ink">
+                  {label === "费用" ? (
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      className="h-auto max-w-full gap-1 px-0 py-0 text-left text-accent pointer-coarse:min-h-11"
+                      aria-haspopup="dialog"
+                      aria-label={`查看调用信息，费用 ${value}`}
+                      onClick={(e) => onDetails("调用信息", e.currentTarget)}
+                    >
+                      <span className="min-w-0 wrap-anywhere">{value}</span>
+                      <ChevronRight aria-hidden className="shrink-0" />
+                    </Button>
+                  ) : (
+                    value
+                  )}
+                </dd>
               </div>
             ),
         )}
@@ -324,7 +343,7 @@ function TaskSummary({
             size="compact"
             aria-haspopup="dialog"
             className="text-accent"
-            onClick={(e) => onHistory(e.currentTarget)}
+            onClick={(e) => onDetails("执行过程", e.currentTarget)}
           >
             <History aria-hidden />
             查看异常记录
@@ -434,6 +453,8 @@ function ExecutionHistory({
   task: Task;
   history: ReturnType<typeof useAttempts>;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const attemptId = useId();
   const pagination = useCursorPagination("task.attempts.page", task.id, history);
   const attempts = cursorPageItems(history.data?.pages ?? [], pagination.page);
   const singlePage = history.isSuccess && !history.hasNextPage && history.data.pages.length === 1;
@@ -441,7 +462,8 @@ function ExecutionHistory({
   if (
     singlePage &&
     attempts.length === 1 &&
-    task.state === "SUCCESS" &&
+    taskDisplayState(task) === "SUCCESS" &&
+    !task.context?.issue_history &&
     task.attempt_no === 1 &&
     first?.attempt_no === 1 &&
     first.state === "SUCCEEDED" &&
@@ -450,7 +472,20 @@ function ExecutionHistory({
     return (
       <section aria-label="执行记录" className="relative min-w-0 overflow-clip">
         <RefreshLine active={history.isRefetching} />
-        <AttemptRow attempt={first} />
+        <Button
+          size="compact"
+          variant="ghost"
+          className="my-1 px-1 text-secondary pointer-coarse:min-h-11"
+          aria-expanded={expanded}
+          aria-controls={attemptId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronRight aria-hidden className={cn(expanded && "rotate-90")} />
+          {expanded ? "隐藏执行记录" : "执行成功 · 查看执行记录"}
+        </Button>
+        <ul id={attemptId} hidden={!expanded}>
+          {expanded && <AttemptRow attempt={first} />}
+        </ul>
       </section>
     );
   }
@@ -472,11 +507,11 @@ function ExecutionHistory({
               />
             </div>
           )}
-          <div className="divide-y divide-border">
+          <ul className="divide-y divide-border">
             {attempts.map((attempt) => (
               <AttemptRow attempt={attempt} key={attempt.id} />
             ))}
-          </div>
+          </ul>
           <Pagination sticky flush {...pagination.controls} />
         </>
       )}
@@ -880,15 +915,15 @@ export function TaskPanels({
   requestedCall,
   openSlice,
   restoreSliceFocus,
-  openHistory,
+  openDetails,
 }: {
   task: Task;
   requestedCall?: string | null;
   openSlice: boolean;
   restoreSliceFocus: () => void;
-  openHistory: () => void;
+  openDetails: () => void;
 }) {
-  const historyTrigger = useRef<HTMLButtonElement | null>(null);
+  const shortcut = useRef<{ target: SummaryTarget; trigger: HTMLButtonElement } | null>(null);
   const openedFromSlice = useRef(false);
   const prefix = useId();
   const [wide, setWide] = useState(false);
@@ -904,9 +939,9 @@ export function TaskPanels({
       <TaskSummary
         task={task}
         latest={latest}
-        onHistory={(trigger) => {
-          historyTrigger.current = trigger;
-          openHistory();
+        onDetails={(target, trigger) => {
+          shortcut.current = { target, trigger };
+          openDetails();
         }}
       />
       <DialogContent
@@ -914,9 +949,9 @@ export function TaskPanels({
         className={wide ? "sm:w-[min(840px,calc(100vw-16px))]" : undefined}
         onOpenAutoFocus={(event) => {
           openedFromSlice.current = openSlice && canTraceSlice(task);
-          if (historyTrigger.current) {
+          if (shortcut.current) {
             event.preventDefault();
-            focusTaskDetail(document.getElementById(prefix + "执行过程"));
+            focusTaskDetail(document.getElementById(prefix + shortcut.current.target));
           } else if (openedFromSlice.current) {
             event.preventDefault();
             focusTaskDetail(document.getElementById(prefix + "关联任务"));
@@ -924,12 +959,12 @@ export function TaskPanels({
         }}
         onCloseAutoFocus={(event) => {
           setWide(false);
-          if (historyTrigger.current) {
-            if (historyTrigger.current.isConnected) {
+          if (shortcut.current) {
+            if (shortcut.current.trigger.isConnected) {
               event.preventDefault();
-              historyTrigger.current.focus();
+              shortcut.current.trigger.focus();
             }
-            historyTrigger.current = null;
+            shortcut.current = null;
           } else if (openedFromSlice.current) {
             event.preventDefault();
             restoreSliceFocus();

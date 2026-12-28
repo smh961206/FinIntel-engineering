@@ -486,6 +486,19 @@ def verify(context, width, height, *, native_zoom=False):
     assert abs(overview.bounding_box()["width"] - outputs.bounding_box()["width"]) < 2
     assert outputs.bounding_box()["y"] < overview.bounding_box()["y"]
     expect(panel.get_by_text("执行步骤", exact=True)).to_be_hidden()
+    # 费用待核可直接查调用，未发生失败时不显示空的异常记录入口。
+    expect(overview.get_by_role("button", name="查看异常记录")).to_have_count(0)
+    fee = overview.get_by_role("button", name="查看调用信息")
+    fee.press("Enter")
+    calls = page.get_by_role("dialog", name="更多详情").get_by_role(
+        "region", name="调用信息"
+    )
+    expect(calls).to_be_focused()
+    expect(
+        calls.get_by_role("heading", name="调用信息", exact=True)
+    ).to_be_in_viewport()
+    page.keyboard.press("Escape")
+    expect(fee).to_be_focused()
     trigger = panel.locator("header").first.get_by_role("button", name="更多详情")
     expect(trigger).to_be_visible()
     expect(trigger).to_have_attribute("aria-haspopup", "dialog")
@@ -805,6 +818,18 @@ def verify(context, width, height, *, native_zoom=False):
     check()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-summary-{width}.png")
+
+    trigger.click()
+    execution = drawer.get_by_role("region", name="执行记录")
+    attempt_toggle = execution.get_by_role("button", name="执行成功 · 查看执行记录")
+    expect(attempt_toggle).to_have_attribute("aria-expanded", "false")
+    expect(execution.get_by_text("执行 ID", exact=True)).to_have_count(0)
+    attempt_toggle.press("Enter")
+    expect(execution.get_by_text("执行 ID", exact=True)).to_be_visible()
+    execution.get_by_role("button", name="隐藏执行记录").press("Space")
+    expect(attempt_toggle).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
 
     # 任务声明了结果版本，但 API 未能核对归属。不能借同场另一报告显示预览或覆盖。
     item.update(result_version_ids=[version], outcome=None)

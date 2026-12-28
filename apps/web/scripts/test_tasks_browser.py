@@ -172,6 +172,10 @@ def verify(browser, width: int, height: int) -> None:
                         "attention": 1,
                         "partial": 0,
                         "completed_today": 0,
+                        "recovered": 3,
+                        "reconciling": 1,
+                        "billing_pending": 1,
+                        "delivered_pending": 0,
                     },
                 }
             )
@@ -235,6 +239,15 @@ def verify(browser, width: int, height: int) -> None:
     content_group = panel.get_by_role("button").filter(has_text="2 类任务")
     expect(content_group).to_contain_text("本页 6 条")
     expect(rows).to_have_count(6)
+    # 混合组保留每行的类型与短编号，场次和平台在组头只显示一次。
+    expect(rows.first.get_by_text("逐字稿校对", exact=True)).to_be_visible()
+    expect(rows.last.get_by_text("直播转写", exact=True)).to_be_visible()
+    expect(rows.first).to_contain_text("盘后复盘与下周市场展望")
+    expect(rows.first.get_by_title("盘后复盘与下周市场展望", exact=True)).to_have_count(
+        0
+    )
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"tasks-content-{width}.png")
     content_group.click()
     expect(rows).to_have_count(0)
     panel.get_by_role("button", name="按类型", exact=True).click()
@@ -292,6 +305,23 @@ def verify(browser, width: int, height: int) -> None:
           return controls.every((rect, i) => i === 0 ||
             (controls[i - 1].right < rect.left && Math.abs(rect.top - controls[0].top) < 1));
         }""")
+    if width in (320, 390):
+        states = toolbar.get_by_role("group", name="状态筛选")
+        assert states.get_by_role("button").evaluate_all(
+            """items => items.length === 5 && items.every(el =>
+            el.offsetTop === items[0].offsetTop && el.clientWidth >= 44 &&
+            el.scrollWidth <= el.clientWidth + 1)"""
+        )
+        assert toolbar.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        search = toolbar.get_by_label("搜索任务")
+        kind = toolbar.get_by_label("任务类型筛选")
+        assert abs(search.bounding_box()["y"] - kind.bounding_box()["y"]) < 2
+        footer = panel.get_by_role("navigation", name="分页")
+        badge = rows.first.get_by_text("已完成", exact=True).bounding_box()
+        assert badge["y"] + badge["height"] <= footer.bounding_box()["y"]
+        if width == 390:
+            first = rows.first.bounding_box()
+            assert first["y"] + first["height"] < footer.bounding_box()["y"]
     # 临时加长列表，分别验证吸顶和矮屏退回自然滚动。
     assert toolbar.evaluate("""bar => {
       const workspace = document.getElementById("app-workspace");
@@ -519,12 +549,18 @@ def verify(browser, width: int, height: int) -> None:
     summary = panel.get_by_role("region", name="任务状态统计")
     attention = summary.get_by_role("button").filter(has_text="需要处理")
     expect(attention).to_contain_text("1")
+    more = summary.get_by_role("button", name="全部统计")
+    expect(summary.get_by_text("已恢复", exact=True)).to_have_count(0)
+    more.press("Enter")
+    expect(summary.get_by_text("已恢复", exact=True)).to_be_visible()
     if width < 640:
-        summary.get_by_role("button", name="全部统计").click()
         expect(
             summary.get_by_role("button").filter(has_text="今日完成")
         ).to_be_visible()
-        summary.get_by_role("button", name="收起统计").click()
+    summary.get_by_role("button", name="收起统计").click()
+    expect(more).to_be_focused()
+    expect(summary.get_by_text("已恢复", exact=True)).to_have_count(0)
+    if width < 640:
         expect(summary.get_by_role("button").filter(has_text="今日完成")).to_be_hidden()
     expect(rows).to_have_count(2)
     attention.click()

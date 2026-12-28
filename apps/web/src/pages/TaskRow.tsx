@@ -262,15 +262,17 @@ function TaskHighlight({ task }: { task: Task }) {
   );
 }
 
-function TaskScope({ task, compact = false }: { task: Task; compact?: boolean }) {
+function TaskShortId({ id }: { id: string }) {
+  return (
+    <span className="shrink-0 font-mono text-xs tabular-nums text-muted" title={id}>
+      #{id.slice(0, 8)}
+    </span>
+  );
+}
+
+function TaskScope({ task }: { task: Task }) {
   const scope = taskScopeLabel(task);
-  if (!scope) {
-    return (
-      <span className="truncate font-mono text-xs text-muted" title={task.id}>
-        #{task.id.slice(0, 8)}
-      </span>
-    );
-  }
+  if (!scope) return null;
   // 分章页数与来源都属于核验结果，窄列允许换行，不截掉后半段。
   if (task.kind === "live.summary")
     return (
@@ -280,9 +282,9 @@ function TaskScope({ task, compact = false }: { task: Task; compact?: boolean })
   const range = boundary >= 0 ? compactTaskRange(scope.slice(boundary + 3)) : null;
   return (
     <span className="min-w-0 tabular-nums text-xs leading-5 text-secondary" title={scope}>
-      {compact && range ? (
+      {range ? (
         <span className="block break-words @[920px]:truncate">
-          {scope.slice(0, boundary)} · {range}
+          {scope.slice(0, boundary)} · <span className="inline-block max-w-full">{range}</span>
         </span>
       ) : boundary >= 0 ? (
         <>
@@ -300,11 +302,13 @@ function TaskRow({
   liveSessionId,
   task,
   grouped,
+  showKind,
   updateLabel,
 }: {
   liveSessionId: string;
   task: Task;
   grouped: boolean;
+  showKind: boolean;
   updateLabel: (full: string) => string;
 }) {
   const fullTime = formatBeijingTime(task.updated_at);
@@ -331,7 +335,7 @@ function TaskRow({
         .filter(Boolean)
         .join(" · ")}
       className={cn(
-        "group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors interactive-row focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent @[920px]:gap-x-2.5",
+        "group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm @max-[25rem]:items-start @max-[25rem]:gap-x-1.5 @max-[25rem]:px-3 @max-[25rem]:py-2 transition-colors interactive-row focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent @[920px]:gap-x-2.5",
         grouped &&
           "@[600px]:@max-[920px]:grid-cols-[minmax(8rem,.9fr)_minmax(0,1fr)_auto_1rem] @[600px]:@max-[920px]:gap-y-1",
         desktopColumns(grouped),
@@ -342,15 +346,21 @@ function TaskRow({
         {grouped ? (
           <span className="grid min-w-0 gap-1">
             <span className="sr-only">
-              {title} {subject} {sourceLabel}
+              {subject} {sourceLabel}
             </span>
-            <span className="text-xs text-muted @[920px]:sr-only">处理范围</span>
-            <TaskScope task={task} compact />
-            {context?.scope && (
-              <span className="truncate font-mono text-xs leading-5 text-muted" title={task.id}>
-                #{task.id.slice(0, 8)}
+            <span className={showKind ? "flex min-w-0 items-baseline gap-2" : "sr-only"}>
+              <span className="truncate font-medium" title={title}>
+                {title}
               </span>
+              {showKind && <TaskShortId id={task.id} />}
+            </span>
+            {context?.scope && (
+              <>
+                <span className="sr-only">处理范围</span>
+                <TaskScope task={task} />
+              </>
             )}
+            {!showKind && <TaskShortId id={task.id} />}
           </span>
         ) : (
           <span className="grid min-w-0 gap-1">
@@ -358,9 +368,7 @@ function TaskRow({
               <span className="truncate font-semibold group-hover:text-accent" title={subject}>
                 {subject}
               </span>
-              <span className="shrink-0 font-mono text-xs tabular-nums text-muted" title={task.id}>
-                #{task.id.slice(0, 8)}
-              </span>
+              <TaskShortId id={task.id} />
             </span>
             <span
               className="truncate text-xs text-secondary"
@@ -374,7 +382,7 @@ function TaskRow({
             >
               {secondary}
             </span>
-            {context?.scope && <TaskScope task={task} compact />}
+            {context?.scope && <TaskScope task={task} />}
           </span>
         )}
       </span>
@@ -385,7 +393,7 @@ function TaskRow({
             "@[600px]:@max-[920px]:col-start-2 @[600px]:@max-[920px]:col-end-3 @[600px]:@max-[920px]:row-start-1 @[600px]:@max-[920px]:row-end-3",
         )}
       >
-        <span className="text-xs text-muted @[920px]:sr-only">结果</span>
+        <span className="sr-only">结果</span>
         <TaskHighlight task={task} />
       </span>
       <span
@@ -453,7 +461,7 @@ function TaskGroupHeader({
       type="button"
       aria-expanded={expanded}
       onClick={toggle}
-      className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 bg-surface-muted/65 px-4 py-3 text-left text-sm hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+      className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 bg-surface-muted/65 px-4 py-2.5 @max-[34rem]:gap-x-2 @max-[34rem]:px-3 text-left text-sm hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
     >
       <ChevronRight
         aria-hidden
@@ -463,12 +471,15 @@ function TaskGroupHeader({
         )}
       />
       <TaskIcon kind={first.kind} stage={first.stage} platform={first.context?.platform} compact />
-      <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-1 @[700px]:flex-row @[700px]:items-center">
-        <span className="truncate font-semibold" title={subject}>
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 @[700px]:flex-nowrap @[700px]:items-center">
+        <span className="truncate font-semibold @max-[700px]:basis-full" title={subject}>
           {subject}
         </span>
         {kindLabel && (
-          <span className="truncate text-secondary" title={mixed ? undefined : first.kind}>
+          <span
+            className="truncate text-secondary @max-[700px]:text-xs"
+            title={mixed ? undefined : first.kind}
+          >
             {kindLabel}
           </span>
         )}
@@ -481,7 +492,7 @@ function TaskGroupHeader({
           </span>
         )}
       </span>
-      <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 pl-7 text-xs tabular-nums text-secondary @[700px]:w-auto @[700px]:max-w-[42%] @[700px]:justify-end @[700px]:pl-0">
+      <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-secondary @[700px]:w-auto @[700px]:max-w-[42%] @[700px]:justify-end @[700px]:pl-0">
         <span>本页 {tasks.length} 条</span>
         {changed > 0 && <span className="text-accent">有修改 {changed} 条</span>}
         {Array.from(counts, ([state, count]) => (
@@ -489,6 +500,12 @@ function TaskGroupHeader({
             key={state}
             className={cn(
               "whitespace-nowrap",
+              expanded &&
+                (state === "SUCCESS" ||
+                  state === "CANCELLED" ||
+                  state === "RUNNING" ||
+                  state === "RETRY_WAITING") &&
+                "@max-[700px]:sr-only",
               state === "SUCCESS" && "text-success",
               (state === "FAILED" || state === "UNDELIVERED") && "text-danger",
               (state === "PARTIAL_SUCCESS" ||
@@ -539,13 +556,14 @@ export function TaskRows({
         )}
         {expanded && (
           <>
-            <TaskColumns grouped={grouped && !mixed} />
+            <TaskColumns grouped={grouped} />
             {items.map((task) => (
               <TaskRow
                 key={task.id}
                 liveSessionId={liveSessionId}
                 task={task}
-                grouped={grouped && !mixed}
+                grouped={grouped}
+                showKind={mixed}
                 updateLabel={updateLabel}
               />
             ))}
