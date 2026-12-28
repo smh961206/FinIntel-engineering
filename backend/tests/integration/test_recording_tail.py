@@ -568,7 +568,12 @@ def test_deferred_spool_recovers_independently_closed_video(
                 )
                 if not expired:
                     cause = (
-                        {"stop_error_type": "FlvContinuityError"}
+                        {
+                            "stop_error_type": "FlvContinuityError",
+                            "stop_error_stage": "FINALIZE",
+                            "input_protocol": "FLV",
+                            "input_capture": {"format": "flv"},
+                        }
                         if closed
                         else {"recoverable_failure": "SpoolTimelineError"}
                     )
@@ -620,14 +625,56 @@ def test_deferred_spool_recovers_independently_closed_video(
                     assert not await db.scalar(
                         select(MediaSegment.id).where(MediaSegment.run_id == ticket.run_id)
                     )
-            await recover_real_prefix(
-                database,
-                tmp_path,
-                session,
-                ticket.run_id,
-                expired=expired,
-                expected_closed_videos=expected,
-            )
+            if closed:
+                from finintel.live_read import _session_view, detail_query
+                from finintel.recording.cleanup_preview import cleanup_preview
+                from finintel.recording.flv_retry import retry_closed_flv
+
+                attempted: set[UUID] = set()
+                with patch("finintel.recording.flv_retry.recording_protected", return_value=True):
+                    await retry_closed_flv(database, tmp_path, attempted)
+                assert not attempted
+                assert not (await playback_index(database, session)).items
+                # 全套临时库还可能保有别的测试创建的直播。此时必须让行，
+                # 使用原有指定运行的整批预检路径完成本测试的对账验证。
+                from finintel.recording.reclaim_status import recording_protected
+
+                async with database.session() as db:
+                    busy = await recording_protected(db)
+                with patch(
+                    "finintel.recording.reconcile.recover_input", side_effect=AssertionError
+                ):
+                    await retry_closed_flv(database, tmp_path, attempted)
+                    if busy:
+                        assert not attempted
+                        assert not (await playback_index(database, session)).items
+                        await recover_real_prefix(
+                            database,
+                            tmp_path,
+                            session,
+                            ticket.run_id,
+                            expected_closed_videos=expected,
+                        )
+                    else:
+                        assert attempted == {ticket.run_id}
+                async with database.session() as db:
+                    row = (await db.execute(detail_query(session))).mappings().one()
+                    view = _session_view(row)
+                    assert view.recording_state == "RECOVERED"
+                    assert view.recording_validation_state == "PARTIAL"
+                preview = await cleanup_preview(database, tmp_path, session)
+                assert preview.blocks
+                assert preview.releasable_bytes == 0
+                assert not preview.groups
+            else:
+                await recover_real_prefix(
+                    database,
+                    tmp_path,
+                    session,
+                    ticket.run_id,
+                    expired=expired,
+                    expected_closed_videos=expected,
+                )
             index = await playback_index(database, session)
             end = 32064 if closed else 12064
             assert len(index.items) == (8 if closed else 1)

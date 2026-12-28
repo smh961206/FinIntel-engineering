@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { TaskSummaryBar } from "./TaskSummaryBar";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
@@ -20,6 +20,11 @@ import {
   compactTaskRange,
   taskUpdateLabeler,
 } from "./taskPresentation";
+
+// 与同片追溯测试一致，先加载路由模块，避免首次编译占用交互断言的等待时间。
+beforeAll(async () => {
+  await import("./TasksPage");
+});
 
 it("现行任务状态各属于一个筛选项，精确状态链接可反查", () => {
   const all = taskStateFilters.flatMap(({ id }) => taskStatesForFilter(id));
@@ -811,10 +816,16 @@ it("更多详情收窄并去掉执行记录重复标题，保留紧凑的执行�
   expect(dialog).toHaveClass("w-[min(440px,calc(100vw-16px))]");
   const drawer = within(dialog);
   const user = userEvent.setup();
+  const navigation = within(drawer.getByRole("navigation", { name: "详情内定位" }));
+  expect(navigation.getByRole("button", { current: "location" })).toHaveAccessibleName(
+    "定位到执行过程",
+  );
   await user.click(drawer.getByRole("button", { name: "加宽详情" }));
   expect(dialog).toHaveClass("sm:w-[min(840px,calc(100vw-16px))]");
   for (const title of ["关联任务", "调用信息", "执行过程"]) {
-    await user.click(drawer.getByRole("button", { name: "定位到" + title }));
+    const jump = navigation.getByRole("button", { name: "定位到" + title });
+    await user.click(jump);
+    expect(navigation.getByRole("button", { current: "location" })).toBe(jump);
     expect(drawer.getByRole("region", { name: title })).toHaveFocus();
   }
   await user.click(drawer.getByRole("button", { name: "恢复默认宽度" }));

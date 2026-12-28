@@ -63,7 +63,18 @@ export function recordingInputStalled(s: Session) {
   return !s.ended_at && s.recording_state === "RECORDING" && s.recording_input_stalled === true;
 }
 
+// 只归因当前运行。历史失败不能覆盖后续成功续录，已登记片段仍以回放索引为准。
+export function archiveFailure(s: Session) {
+  const run = s.recording_runs?.at(-1);
+  if (!["INTERRUPTED", "FAILED"].includes(s.recording_state) || run?.retired) return false;
+  const error = run ? run.stop_error : s.recording_quality?.stop_error;
+  return error?.stage === "FINALIZE" || error?.stage === "PUBLISH";
+}
+
 export function recordingStatus(s: Session) {
+  if (archiveFailure(s)) return { manual: false, label: "录像封存失败" };
+  if (s.recording_state === "RECOVERED" && s.recording_validation_state === "PARTIAL")
+    return { manual: false, label: "录像已恢复" };
   if (recordingInputStalled(s)) return { manual: false, label: "媒体接收停滞" };
   // 累计重试次数只说明过去发生过重试。只有服务端明确返回 RETRY_WAIT 才预告续录。
   const interrupted =

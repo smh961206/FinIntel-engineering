@@ -409,3 +409,49 @@ it.each(["新运行", "同一运行新片"])(
     expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent(/^稍后新句。$/);
   },
 );
+
+it.each(["douyin", "bilibili"] as const)(
+  "%s 封存失败显示恢复提示，已登记的一段仍可回放",
+  (platform) => {
+    const failed: ApiSchemas["LiveSession"] = {
+      ...session,
+      platform,
+      session_state: "CLOSED",
+      platform_state: "OFFLINE",
+      ended_at: "2026-12-20T09:10:00Z",
+      recorded_ms: 0,
+      recording_state: "INTERRUPTED",
+      recording_validation_state: "PENDING",
+      recording_stop_reason: "FAILURE",
+      recording_runs: [
+        {
+          run_no: 1,
+          started_at: session.detected_at,
+          ended_at: "2026-12-20T09:08:00Z",
+          archive: "PENDING",
+          retired: false,
+          stop_error: {
+            stage: "FINALIZE",
+            exception_type: "FlvContinuityError",
+            ffmpeg_error_code: "EARLY_EXIT",
+          },
+        },
+      ],
+    };
+    const view = render(
+      <LiveWorkbench
+        session={failed}
+        segments={[]}
+        timeline={null}
+        playback={{ session_id: session.id, items: [] }}
+      />,
+    );
+    expect(screen.getByText("录像封存失败，回放暂不可用")).toBeVisible();
+    expect(screen.queryByText("暂无可播放的本地视频")).toBeNull();
+    view.rerender(
+      <LiveWorkbench session={failed} segments={[]} timeline={null} playback={archive} />,
+    );
+    expect(video()).toBeVisible();
+    expect(screen.queryByText("录像封存失败，回放暂不可用")).toBeNull();
+  },
+);

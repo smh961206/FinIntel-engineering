@@ -629,6 +629,12 @@ def session_query(
                     and_(
                         RecordingRun.state == "INTERRUPTED",
                         RecordingRun.process_info["stop_error_stage"].astext == "FINALIZE",
+                        ~select(MediaSegment.id)
+                        .where(
+                            MediaSegment.run_id == RecordingRun.id, MediaSegment.track == "video"
+                        )
+                        .correlate(RecordingRun)
+                        .exists(),
                     ),
                 ),
             )
@@ -864,6 +870,25 @@ def _recovered_tail(view: SessionView, row: Any) -> bool:
         or not isinstance(info, dict)
     ):
         return False
+    independent = info.get("independent_video_recovery")
+    if isinstance(independent, dict):
+        # 独立录像恢复只改变回放投影，原失败及清理保护继续保留。
+        videos = independent.get("videos")
+        correction = independent.get("after_end")
+        return bool(
+            row.get("registered") is True
+            and view.recorded_ms > 0
+            and view.ended_at
+            and info.get("media_validation_state") == "PARTIAL"
+            and isinstance(correction, dict)
+            and correction.get("event_id")
+            and isinstance(videos, list)
+            and videos
+            and len(videos) == info.get("recovered_videos")
+            and isinstance(videos[-1], dict)
+            and type(info.get("recovered_video_end_ms")) is int
+            and videos[-1].get("end_ms") == info["recovered_video_end_ms"]
+        )
     recovery = info.get("video_tail_recovery")
     return bool(
         isinstance(recovery, dict)
@@ -1053,7 +1078,10 @@ async def _filter_sessions(
                 and_(
                     LiveSession.state == "CLOSED",
                     latest.c.state == "INTERRUPTED",
-                    latest.c.run_info["video_tail_recovery"].is_not(None),
+                    or_(
+                        latest.c.run_info["video_tail_recovery"].is_not(None),
+                        latest.c.run_info["independent_video_recovery"].is_not(None),
+                    ),
                 ),
             )
         )

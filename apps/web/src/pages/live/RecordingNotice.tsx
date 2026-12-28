@@ -3,7 +3,12 @@ import type { ApiSchemas } from "../../api/client";
 import { cn } from "../../lib/utils";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
 import { LiveHint } from "./LiveHint";
-import { recordingInputStalled, recordingStatus, sessionStatus } from "./sessionPresentation";
+import {
+  archiveFailure,
+  recordingInputStalled,
+  recordingStatus,
+  sessionStatus,
+} from "./sessionPresentation";
 
 type Session = ApiSchemas["LiveSession"];
 export function RecordingNotice({
@@ -41,7 +46,12 @@ export function RecordingNotice({
           ? "详情请查看录制诊断"
           : "";
   const stallMessage = stalled ? "暂未收到新媒体，已录时长仅显示已确认的进度" : "";
-  const sealing = session.recording_validation_state === "PENDING" ? "本地流已保存，正在封存" : "";
+  const sealing =
+    session.recording_validation_state === "PENDING" &&
+    !archiveFailure(session) &&
+    reason !== "FAILURE"
+      ? "本地流已保存，正在封存"
+      : "";
   const retryExplanation = "系统会在下一轮确认仍在直播后继续自动尝试，不需要手动操作。";
   const heading = retrying
     ? live

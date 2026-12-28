@@ -639,8 +639,8 @@ it("正式总结生成期间显示加载引导，发布后自动由正式稿替�
   expect(
     within(screen.getByRole("region", { name: "整场总结" })).queryByText("银行板块率先走强。"),
   ).toBeNull();
-  expect(screen.getByRole("heading", { name: "下播整场总结" })).toBeVisible();
-  expect(screen.getByText("正在生成分章和整场总结…")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "正在生成分章和整场总结…" })).toBeVisible();
+  expect(screen.queryByText("下播整场总结")).toBeNull();
   expect(screen.queryByText(/可以先查看已发布的实时主题时间轴/)).toBeNull();
   expect(screen.getByRole("button", { name: "查看时间轴" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
@@ -755,4 +755,36 @@ it("阅读列表不插入断流，播放器仍标记缺口", async () => {
   expect(within(topics).queryByText("MEDIA_GAP")).toBeNull();
   expect(within(topics).queryByText("录像缺口")).toBeNull();
   expect(within(topics).getByText("转写缺失")).toBeVisible();
+});
+
+it("总结发布版本不可用时不据此将空的时间轴与逐字稿判为无输入", async () => {
+  const user = userEvent.setup();
+  render(
+    <LiveWorkbench
+      session={{
+        ...session,
+        session_state: "CLOSED",
+        platform_state: "OFFLINE",
+        ended_at: session.detected_at,
+        analysis_progress: {
+          audio_bps: 9800,
+          transcript_bps: 9500,
+          correction_bps: 9500,
+          timeline_bps: 9400,
+          summary_state: "UNAVAILABLE",
+          summary_message: "本轮总结发布版本不可用，请核对任务结果和报告引用。",
+          task_id: "summary",
+        },
+      }}
+      segments={[]}
+      timeline={null}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "总结" }));
+  expect(screen.getByRole("heading", { name: "本轮总结发布版本不可用" })).toBeVisible();
+  expect(screen.getByText("请核对任务结果和报告引用。")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "逐字稿" }));
+  expect(screen.getByText("暂无逐字稿")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "时间轴" }));
+  expect(screen.getByText("时间轴尚未生成")).toBeVisible();
 });

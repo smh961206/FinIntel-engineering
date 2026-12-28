@@ -383,6 +383,7 @@ async def recover_real_prefix(
     run_id: UUID,
     *,
     expired: bool = False,
+    idle_retry: bool = False,
     reviewed_spool: str | None = None,
     reviewed_raw_tail: bool = False,
     expected_closed_videos: tuple[tuple[Video, ...], str] | None = None,
@@ -408,6 +409,23 @@ async def recover_real_prefix(
         creator_id = live.creator_id
         account_id = live.account_id
         scope = original_lock_scope(live, snapshot)
+    if idle_retry:
+        from .flv_retry import RecordingBusy, eligible, require_idle
+
+        if (
+            expired
+            or reviewed_spool is not None
+            or reviewed_raw_tail
+            or expected_closed_videos
+            or not eligible(live, snapshot)
+        ):
+            raise LeaseConflict("非关场 FLV 独立重试")
+        await require_idle(database)
+        loop = asyncio.get_running_loop()
+
+        def check_idle() -> None:
+            asyncio.run_coroutine_threadsafe(require_idle(database), loop).result()
+
     with claim_existing(root, scope, account_scope=account_id) as (fd, lock_id):
         async with database.session() as db:
             lease = await db.scalar(
@@ -472,8 +490,18 @@ async def recover_real_prefix(
         extra_count = 0
         independent: dict[str, object] | None = None
         raw_recovery: dict[str, object] | None = None
+        # 同一份 FLV 在最终重放时已被确定性解析器拒绝。优先独立解码已关闭的
+        # MKV，避免再走一次相同的全量派生而错过收尾。不得放宽原件和前缀核验。
+        failed_flv = (
+            snapshot.process_info.get("stop_error_stage") == "FINALIZE"
+            and snapshot.process_info.get("stop_error_type") == "FlvContinuityError"
+            and snapshot.process_info.get("input_protocol") == "FLV"
+            and bool(snapshot.process_info.get("input_capture"))
+            and not reviewed_raw_tail
+        )
         if (
-            reviewed_spool is None
+            not failed_flv
+            and reviewed_spool is None
             and not tail.final
             and (
                 snapshot.process_info.get("input_capture")
@@ -553,16 +581,21 @@ async def recover_real_prefix(
             reviewed_spool is None
             and not tail.final
             and raw_recovery is None
-            and snapshot.process_info.get("media_validation_state") == "PENDING"
+            and (failed_flv or snapshot.process_info.get("media_validation_state") == "PENDING")
             and not snapshot.process_info.get("recovered_video_end_ms")
         ):
             try:
                 from .session import Session
 
                 origin = snapshot.process_info["start_ms"]
-                videos, csv_digest = await asyncio.to_thread(
-                    verify_closed_videos, root / run_id.hex, origin
-                )
+                if idle_retry:
+                    videos, csv_digest = await asyncio.to_thread(
+                        verify_closed_videos, root / run_id.hex, origin, check_idle=check_idle
+                    )
+                else:
+                    videos, csv_digest = await asyncio.to_thread(
+                        verify_closed_videos, root / run_id.hex, origin
+                    )
                 if videos[: len(tail.videos)] != tail.videos:
                     raise ValueError("独立核验与已公布录像冲突")
                 session = Session(
@@ -592,6 +625,10 @@ async def recover_real_prefix(
                 subprocess.SubprocessError,
             ) as exc:
                 logger.warning("独立录像待复核 run=%s error=%s", run_id, type(exc).__name__)
+        if idle_retry:
+            if not independent:
+                raise LeaseConflict("独立重试不能只登记未核验的录像前缀")
+            await require_idle(database)
         if expected_closed_videos is not None:
             # 预检只约束核验结果，不能跳过锁内重读、解码和摘要校验。
             proof = independent or snapshot.process_info.get("independent_video_recovery")
@@ -658,6 +695,7 @@ async def recover_real_prefix(
                 tail.videos,
                 snapshot.process_info["start_ms"],
                 gap_evidence,
+                check_idle=check_idle if idle_retry else None,
             )
             if gap_evidence.get("media_gap_validation") == "VERIFIED":
                 tail = Tail(
@@ -669,6 +707,11 @@ async def recover_real_prefix(
                     tail.final,
                 )
         async with database.session() as db, db.begin():
+            if idle_retry:
+                from .reclaim_status import recording_protected
+
+                if await recording_protected(db):
+                    raise RecordingBusy("其他录制已启动，暂停关场恢复")
             await db.get(Creator, creator_id, with_for_update=True)
             current = await db.get(LiveSession, session_id, with_for_update=True)
             if snapshot.ended_at and await recording_is_retired(db, run_id):
@@ -683,7 +726,7 @@ async def recover_real_prefix(
             if (
                 not current
                 or (
-                    expected_closed_videos is not None
+                    (expected_closed_videos is not None or idle_retry)
                     and (
                         current.state != "CLOSED"
                         or current.platform_state != "OFFLINE"

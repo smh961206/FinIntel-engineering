@@ -180,7 +180,10 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/api/v1/live-monitors": {"items": []},
         "/api/v1/live-sessions": {"items": [], "next_cursor": None},
         "/api/v1/live-sessions/" + session_id: session,
-        "/api/v1/live-sessions/" + session_id + "/bookmarks": {"revision": 0, "items": []},
+        "/api/v1/live-sessions/" + session_id + "/bookmarks": {
+            "revision": 0,
+            "items": [],
+        },
         "/api/v1/live-sessions/" + session_id + "/playback": {
             "session_id": session_id,
             "media_gaps": [
@@ -418,10 +421,13 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             button.offsetTop === buttons[0].offsetTop &&
             button.scrollWidth <= button.clientWidth + 1);
     }""")
-    waiting = page.get_by_role("status").filter(has_text="等待处理")
+    waiting = page.get_by_role("region", name="整场总结").get_by_role("status")
     expect(waiting.locator("[data-reading-placeholder]")).to_be_visible()
     expect(waiting.locator("[class*=animate-spin]")).to_have_count(0)
-    expect(waiting).to_contain_text(session["analysis_progress"]["summary_message"])
+    expect(waiting).to_have_attribute("aria-description", "等待处理")
+    expect(waiting).to_have_text(
+        session["analysis_progress"]["summary_message"].rstrip("。")
+    )
     expect(page.get_by_role("article", name="下播速报")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
@@ -430,15 +436,28 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         summary_message="正在生成详述并汇编发布。",
         task_id="00000000-0000-4000-8000-000000000126",
     )
-    processing = page.get_by_role("status").filter(has_text="正在生成详述并汇编发布。")
-    ring = processing.locator("[data-reading-placeholder] [class*=animate-spin]")
+    processing = page.get_by_role("status").filter(has_text="正在生成详述并汇编发布")
+    expect(processing).to_have_text("正在生成详述并汇编发布", timeout=8000)
+    expect(processing).to_have_attribute("aria-description", "处理中")
+    panel = page.get_by_role("region", name="整场总结")
+    assert panel.evaluate(
+        "e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight"
+    )
+    actions = panel.locator("button, a")
+    expect(actions).to_have_count(2)
+    assert actions.evaluate_all("""items => items.every(el =>
+        getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        el.scrollWidth <= el.clientWidth + 1)""")
+    expect(processing.locator("svg")).to_have_count(1)
+    expect(processing.locator("[class*=animate-spin]")).to_have_count(0)
+    ring = summary_tab.locator('[class*="animate-spin"]')
     expect(ring).to_be_visible(timeout=8000)
     expect(summary_tab).to_have_attribute("aria-description", "处理中")
     expect(summary_tab.locator("svg")).to_have_count(1)
     expect(summary_tab.locator("svg")).to_have_css("width", "16px")
     expect(ring).to_have_css("animation-name", "spin")
     page.emulate_media(reduced_motion="reduce")
-    expect(ring).to_be_hidden()
+    expect(ring).to_be_visible()
     expect(summary_tab.locator('[class*="animate-spin"]')).to_have_css(
         "animation-name", "none"
     )
@@ -471,6 +490,43 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         expect(page.get_by_text("下播分章汇编")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     expect(page.get_by_role("article", name="下播速报")).to_have_count(0)
+    # 复用同场夹具，确认另外两个空页签只有一个进度提示，任务链接按实际阶段筛选。
+    api[content_path + "/timeline"] = {**timeline, "entries": []}
+    session["stage_health"] = [
+        {
+            "kind": kind,
+            "stage": kind,
+            "running": 1,
+            "pending": 0,
+            "failures": 0,
+            "unrecovered_failures": 0,
+            "reconciling": 0,
+            "retries": 0,
+            "last_at": session["ended_at"],
+            "last_error": None,
+            "last_task_id": session_id,
+            "state": "RUNNING",
+            "issues": [],
+        }
+        for kind in ("live_segment.asr", "live.topics")
+    ]
+    page.reload()
+    for name, region, title, kind in [
+        ("逐字稿", "逐字稿", "正在转写音频", "live_segment.asr"),
+        ("时间轴", "主题时间轴", "正在整理主题", "live.topics"),
+    ]:
+        tab = tabs.get_by_role("button", name=name, exact=True)
+        tab.click()
+        panel = page.get_by_role("region", name=region)
+        expect(tab.locator('[class*="animate-spin"]')).to_have_count(1)
+        expect(panel.locator('[class*="animate-spin"]')).to_have_count(0)
+        expect(
+            panel.get_by_role("status").filter(has=page.get_by_role("heading"))
+        ).to_have_text(title)
+        expect(panel.get_by_role("link", name="查看任务")).to_have_attribute(
+            "href", "/tasks?live_session_id=" + session_id + "&kind=" + kind
+        )
+        assert panel.evaluate("e => e.scrollWidth <= e.clientWidth")
     assert not errors, errors
     context.close()
     print(width, "音量、主题换行、等待与运行提示、减少动态效果、正式稿替换通过")

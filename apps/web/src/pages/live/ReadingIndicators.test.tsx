@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { first, render, session, timeline } from "../../test/liveWorkbench";
@@ -203,4 +203,39 @@ it("没有本场报告版本时，不用时间轴已处理掩盖待核对的总�
   );
   expect(screen.getByText("总结待核对")).toBeVisible();
   expect(screen.queryByText("有总结")).toBeNull();
+});
+
+it("逐字稿和时间轴只在页签显示任务图标，正文只写一次具体阶段，任务链接随页签变化", () => {
+  render(
+    <LiveWorkbench
+      session={{
+        ...session,
+        stage_health: [
+          stage,
+          { ...stage, kind: "live.topics", state: "PENDING", running: 0, pending: 1 },
+        ],
+      }}
+      segments={[]}
+      timeline={null}
+    />,
+  );
+  const transcript = screen.getByRole("button", { name: "逐字稿", pressed: true });
+  expect(transcript.querySelectorAll('[class*="animate-spin"]')).toHaveLength(1);
+  for (const [name, title, kind, icon] of [
+    ["逐字稿", "正在校对文字", "live_segment.correct", "lucide-audio-lines"],
+    ["时间轴", "等待整理主题", "live.topics", "lucide-list-tree"],
+  ] as const) {
+    if (name === "时间轴") fireEvent.keyDown(transcript, { key: "Home" });
+    const panel = screen.getByRole("region", { name: name === "逐字稿" ? name : "主题时间轴" });
+    expect(panel).not.toHaveClass("hidden");
+    const heading = within(panel).getByRole("heading", { name: title });
+    const status = heading.closest('[role="status"]');
+    expect(status?.textContent).toBe(title);
+    expect(status?.querySelectorAll("svg")).toHaveLength(1);
+    expect(status?.querySelector("svg")).toHaveClass(icon);
+    expect(status?.querySelector('[class*="animate-spin"]')).toBeNull();
+    const link = within(panel).getByRole("link", { name: "查看任务" });
+    expect(link).toHaveAttribute("href", "/tasks?live_session_id=session&kind=" + kind);
+    expect(link).toHaveClass("bg-transparent", "text-accent");
+  }
 });

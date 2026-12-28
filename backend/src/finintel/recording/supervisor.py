@@ -335,7 +335,9 @@ def _prepare_manifest(
     )
 
 
-def verify_closed_videos(folder: Path, origin: int) -> tuple[tuple[Video, ...], str]:
+def verify_closed_videos(
+    folder: Path, origin: int, *, check_idle: Callable[[], None] | None = None
+) -> tuple[tuple[Video, ...], str]:
     """仅核验已关闭 CSV 中的原始 MKV，独立于 TS；不修改原件。"""
     csv_path = folder / "video.csv"
     if (
@@ -351,6 +353,8 @@ def verify_closed_videos(folder: Path, origin: int) -> tuple[tuple[Video, ...], 
     rows = list(csv.reader(csv_path.read_text().splitlines()))
     verified = []
     for i, (segment, row) in enumerate(zip(segments, rows, strict=True)):
+        if check_idle:
+            check_idle()
         digest = sealed_digest(segment.path)
         size = segment.path.stat().st_size
         tracks = edges(segment.path)

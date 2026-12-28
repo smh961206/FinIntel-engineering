@@ -28,6 +28,7 @@ from finintel.notices import Signal
 
 FRESH = timedelta(seconds=75)
 MISSING = timedelta(seconds=60)
+STALL_CONFIRMATION = timedelta(seconds=30)
 PLATFORMS = {"douyin": "抖音", "bilibili": "B 站"}
 COLLECTOR = "live:collector"
 COLLECTOR_WAIT = "live:collector:expected"
@@ -330,7 +331,7 @@ def monitor_signals(
 
 
 def _reset_recording(memory: dict[str, Any]) -> None:
-    for key in ("session", "missing_since", "reported", "stalled_since"):
+    for key in ("session", "missing_since", "reported", "stalled_since", "stall_pending"):
         memory.pop(key, None)
 
 
@@ -419,7 +420,10 @@ def recording_signals(
             )
         if stalled and not stamp(memory.get("stalled_since")):
             # SQL _input_stalled 已验证时间及运行。持久化起点，不以新运行的编号重复计次。
-            memory["stalled_since"] = (stamp(info.get("media_stall_at")) or now).isoformat()
+            since = stamp(info.get("media_stall_at")) or now
+            memory["stalled_since"] = since.isoformat()
+            # 下播时最后一次 LIVE 可能来自停滞之前。既有告警沿用原解除条件。
+            memory["stall_pending"] = True
 
     interrupted = stamp(memory.get("stalled_since"))
     if interrupted:
@@ -430,6 +434,33 @@ def recording_signals(
             or (run.session_id and run.session_id != live.id)
             or not _received_after(run, interrupted, now)
         ):
+            if memory.get("stall_pending"):
+                cursor = w.cursor
+                same = w.info.get("session_id") == session
+                fresh = same and w.fresh(now)
+                if (
+                    live.state in {"SUSPECT_END", "FINALIZING"}
+                    or live.platform_state == "OFFLINE"
+                    or (fresh and cursor and cursor.state == "OFFLINE")
+                ):
+                    return result
+                # 有开始时刻时必须是停滞后发起的探测。旧游标仅有完成时间。
+                confirmed_live = (
+                    fresh
+                    and cursor
+                    and cursor.state == "LIVE"
+                    and live.platform_state == "LIVE"
+                    and (
+                        probe_started_after(cursor, interrupted)
+                        or (
+                            "probe_started_at" not in w.info
+                            and cursor.last_success_at == interrupted
+                        )
+                    )
+                )
+                if not confirmed_live and now - interrupted < STALL_CONFIRMATION and not lease_lost:
+                    return result
+                memory.pop("stall_pending", None)
             result.append(
                 alert(
                     "RECORDING_STALLED",

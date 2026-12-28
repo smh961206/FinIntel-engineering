@@ -29,7 +29,10 @@ export function ConfigStatusPage() {
           <StatusBadge tone={ready ? "success" : "warning"}>{label}</StatusBadge>
         </div>
         <p className="mt-2 text-sm text-secondary">
-          录制和已有内容仍可使用。已保存只表示凭据已登记，实际调用仍需授权和预算。
+          录制和已有内容仍可使用。
+          {items.some((item) => item.status === "未配置") &&
+            "缺少密钥的直播转写、分析和财经查询会等待配置。"}
+          已保存只表示凭据已登记，实际调用仍需授权和预算。
         </p>
       </section>
       <section className="surface-panel divide-y divide-border">

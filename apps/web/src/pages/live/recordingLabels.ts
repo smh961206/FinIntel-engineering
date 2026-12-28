@@ -27,6 +27,7 @@ export function stopErrorLabel(error: ApiSchemas["RecordingStopError"]) {
   const exceptionLabels: Record<string, string> = {
     InputJournalReadIncomplete: "原始媒体缓冲读取不完整",
     InputJournalWriteInterrupted: "原始媒体缓冲写入中断",
+    FlvContinuityError: "FLV 连续性核验失败",
     SpoolTimelineError: "媒体分片时间轴校验失败",
     RecorderProcessFailed: "录制子进程异常退出",
     MediaPermissionDenied: "媒体访问权限被拒绝",
@@ -40,7 +41,10 @@ export function stopErrorLabel(error: ApiSchemas["RecordingStopError"]) {
     error.stage && stages[error.stage],
     exception,
     error.errno != null && [error.errno_name, `errno ${error.errno}`].filter(Boolean).join(" / "),
-    error.ffmpeg_error_code && `FFmpeg ${error.ffmpeg_error_code}`,
+    error.ffmpeg_error_code &&
+      (kind === "FlvContinuityError"
+        ? `另有处理器记录（FFmpeg ${error.ffmpeg_error_code}）`
+        : `FFmpeg ${error.ffmpeg_error_code}`),
     error.ffmpeg_exit_code != null && `退出码 ${error.ffmpeg_exit_code}`,
   ]
     .filter(Boolean)
