@@ -2,7 +2,7 @@
 
 2026-12-28 · [ADR-321](../../adr/ADR-321.md) · [FR-11.1](../../product/PRD.md#fr-111-任务中心与任务详情) · [交互分册](../../design/ui-ux/tasks.md) · [D11、D12](../../product/confirmed/research.md)
 
-**全部建议已确认，手选直播、提示词使用记录和同片追溯已进入离线验证。** 复用 [M1-08](../M1-08.md) 的任务、调用与交付证据。下列批次是现有任务内的交付顺序，不新增任务、全局优先级或调度依赖。与现有功能重合的部分只验差额。本轮已授权进入开发，不含部署、真实平台或付费调用。
+**全部建议已确认，手选直播、提示词使用记录、同片追溯和校对版本对照已进入离线验证。** 复用 [M1-08](../M1-08.md) 的任务、调用与交付证据。下列批次是现有任务内的交付顺序，不新增任务、全局优先级或调度依赖。与现有功能重合的部分只验差额。本轮已授权进入开发，不含部署、真实平台或付费调用。
 
 ## 核对基线
 
@@ -124,3 +124,23 @@
 | Web | 在 apps/web 执行 `pnpm api:check`、`pnpm docs:check`（8 项）及 `pnpm build`。构建仍有既有大包提示。合并前本次页面文件通过 ESLint 与 Prettier 检查 |
 | 组件与返回 | `pnpm exec vitest run --maxWorkers=1 src/pages/TaskSliceTrace.test.tsx src/pages/TaskTrace.test.tsx src/pages/TasksPage.test.tsx src/pages/taskListScope.test.tsx src/pages/promptUsage.test.tsx` 通过 141 项。合并前多次联跑出现首屏等待失败（退出 1），同片文件单跑 4 项通过。保留原等待时限和断言，合并后的五文件联跑通过 |
 | 浏览器 | `python -B scripts/test_task_detail_browser.py` 使用隔离 Chrome、构建产物和模拟响应。320、390、768、1024、1280、1440 像素及原生缩放回归通过 |
+
+## 第四批校对逐处差异与输入稿版本对照
+
+2026-12-28，M1-08 / UI-037，覆盖 D12-13 校对对照部分。功能提交 `2b0eb151`，独立分支同步主线 `549c7c53` 后补全文点选及键盘回归。沿用已有任务详情、直播阅读校验、文本比对、复制与页签组件，无新依赖、写操作或模型调用。
+
+- [读取与版本核验](../../../backend/src/finintel/runtime/task_correction.py)在任务详情的 `result_detail.correction_versions` 返回原稿编号与修订号、本次结果修订号、当前版本关系。沿用 `version_id` 标识本次结果。按任务登记版本检查场次和分片，先确认 `raw_asr` 输入唯一，再核对文档、版本和分片。不能把邻片上下文、人工新版或重新转写稿当作本次输入。任务与结果分片矛盾时列表与详情均不展示错片正文。原稿不明时仍保留已核实的结果。
+- [修改位置](../../../backend/src/finintel/transcription/correction_evidence.py)沿用直播阅读的整组重放。核验原稿码点、区间、词对及最终全文，成功才返回 `edits[].start/end`（左闭右开）。旧词对没有位置时仍可单独查看，只有采纳数时保留计数。未证实的候选、私有字段不进入比较。不会从文字变化反推词库命中或费用。
+- [逐处对照](../../../apps/web/src/pages/TaskCorrectionCompare.tsx)与[全文视图](../../../apps/web/src/pages/TaskResultText.tsx)共用定位。前端按码点复核，不能完整重放时仅做文本差异。查看第几处与已采纳数分别计算。全文点选或回车可转到对应位置。交互与兼容说明见[任务详情](../../design/ui-ux/tasks.md#只读任务详情)。
+- 无数据库迁移。上线先 API 后 Web，回退反向。未部署，未验真实登录、历史缺证比例、长场性能、真机与实际账单。UI-037 保持进行中，直播原音精度与定位、词库实际召回、上下文、候选拦截及正式实体联查仍按原分工验收。下一项可独立开发异常恢复历史。
+
+### 校对对照离线证据
+
+以下命令退出 0。用隔离库和合成响应验证，不访问真实平台。同步主线只涉及 Web 与文档，随后复测 Web 并核对文档快照。
+
+| 范围 | 命令与结果 |
+| --- | --- |
+| 后端 | 改动文件的 Ruff、mypy 通过。`python -B -m pytest -q -p no:cacheprovider backend/tests/test_task*.py backend/tests/test_openapi_contract.py backend/tests/test_transcript_evidence.py backend/tests/test_real_correction.py backend/tests/test_correction_inputs.py` 通过 188 项，有 Starlette TestClient 依赖弃用提示。[采纳重放](../../../backend/tests/test_task_correction.py)覆盖重复词、错位、重叠、越界、不完整和缺位置 |
+| 临时 PG17.12 | `bash scripts/test_m1_pipeline.sh --auxiliary-display` 通过 9 项，按 integration 标记未选 3 项。[冻结结果回归](../../../backend/tests/integration/test_task_result_context.py)核对原始输入换版、人工新稿、跨场多来源、错分片、原稿编号冲突及 Unicode 位置 |
+| Web | apps/web 下 `pnpm api:check`、`pnpm docs:check`（8 项）、`pnpm build` 和改动文件 ESLint、Prettier 检查通过。构建保留已有大包提示。`pnpm exec vitest run --maxWorkers=1 src/pages/{TaskCorrectionCompare,TaskSliceTrace,TaskTrace,TasksPage,taskListScope,promptUsage}.test.tsx` 通过 148 项。见[校对对照回归](../../../apps/web/src/pages/TaskCorrectionCompare.test.tsx) |
+| 浏览器 | `python -B scripts/test_task_detail_browser.py` 使用隔离 Chrome 和构建产物。320、390、768、1024、1280、1440 像素及原生缩放回归通过。核对两份版本、人工更新提示、前后切换、全文回车定位、分栏与窄屏。见[浏览器脚本](../../../apps/web/scripts/test_task_detail_browser.py) |

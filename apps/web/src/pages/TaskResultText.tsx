@@ -107,7 +107,7 @@ export function TaskResultText({
           </div>
         </div>
       )}
-      <div ref={body}>
+      <div ref={body} tabIndex={-1} className="rounded-lg">
         {current === "差异对比" && focused && comparison ? (
           <CorrectionFocus comparison={comparison} position={index} />
         ) : (
@@ -122,31 +122,38 @@ export function TaskResultText({
                     const { old, added, common } = block;
                     return (
                       <Fragment key={index}>
-                        <span
-                          data-change={old.length || added.length ? "" : undefined}
-                          className={
-                            current === "差异对比" && active === block
-                              ? "rounded-sm outline outline-2 outline-offset-2 outline-accent"
-                              : undefined
-                          }
-                        >
-                          {old.length > 0 && current === "差异对比" && (
-                            <del className="rounded-sm bg-danger/10 text-danger">
-                              {old.join("")}
-                            </del>
-                          )}
-                          {added.length > 0 && (
-                            <ins
-                              className={
-                                current === "差异对比"
-                                  ? "rounded-sm bg-success/10 text-success underline underline-offset-4"
-                                  : "rounded-sm bg-success/10 text-success no-underline"
-                              }
-                            >
+                        {current === "差异对比" && (old.length > 0 || added.length > 0) ? (
+                          <button
+                            type="button"
+                            data-change=""
+                            title="查看此处修改"
+                            className={`inline max-w-full whitespace-pre-wrap break-words rounded-sm text-left align-baseline hover:bg-accent-soft ${active === block ? "outline outline-2 outline-offset-2 outline-accent" : ""}`}
+                            onClick={() => {
+                              setPosition(differences.findIndex((item) => item.block === block));
+                              setFocused(true);
+                              body.current?.focus({ preventScroll: true });
+                              body.current?.scrollIntoView({ block: "center" });
+                            }}
+                          >
+                            <span className="sr-only">查看修改</span>
+                            {old.length > 0 && (
+                              <del className="rounded-sm bg-danger/10 text-danger">
+                                {old.join("")}
+                              </del>
+                            )}
+                            {added.length > 0 && (
+                              <ins className="rounded-sm bg-success/10 text-success underline underline-offset-4">
+                                {added.join("")}
+                              </ins>
+                            )}
+                          </button>
+                        ) : (
+                          added.length > 0 && (
+                            <ins className="rounded-sm bg-success/10 text-success no-underline">
                               {added.join("")}
                             </ins>
-                          )}
-                        </span>
+                          )
+                        )}
                         {common.join("")}
                       </Fragment>
                     );

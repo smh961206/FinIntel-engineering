@@ -384,7 +384,7 @@ def verify(context, width, height, *, native_zoom=False):
     expect(focus).to_contain_text("指数名称校对")
     assert focus.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     if len(sys.argv) > 1:
-        page.screenshot(path=Path(sys.argv[1]) / f"task-correction-{width}.png")
+        focus.screenshot(path=Path(sys.argv[1]) / f"task-correction-{width}.png")
     panel.get_by_role("button", name="下一处", exact=True).click()
     expect(focus).to_contain_text("财经术语校对")
     panel.get_by_role("button", name="上一处", exact=True).click()
@@ -398,6 +398,10 @@ def verify(context, width, height, *, native_zoom=False):
     panel.get_by_role("button", name="差异对比").click()
     panel.get_by_role("button", name="全文", exact=True).click()
     expect(panel.locator('p[aria-label="差异对比"] del')).to_have_count(2)
+    panel.locator("button[data-change]").nth(1).press("Enter")
+    expect(focus).to_contain_text("财经术语校对")
+    panel.get_by_role("button", name="上一处", exact=True).click()
+    panel.get_by_role("button", name="全文", exact=True).click()
 
     expect(panel.get_by_text("差异 1 / 2")).to_be_visible()
     panel.get_by_role("button", name="上一处", exact=True).click()

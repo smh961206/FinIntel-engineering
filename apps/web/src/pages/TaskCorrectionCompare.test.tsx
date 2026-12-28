@@ -51,7 +51,12 @@ it("复核两份冻结稿，按码点定位重复词、变长替换和删除，�
   expect(full.querySelectorAll("del")).toHaveLength(2);
   expect(full.querySelectorAll("ins")).toHaveLength(1);
   expect(screen.getByText("差异 2 / 2")).toBeVisible();
-  await user.click(button("只看修改"));
+  const first = within(full).getByRole("button", { name: /查看修改.*中心/ });
+  first.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByText(/第二处指公司/)).toBeVisible();
+  expect(screen.getByText("差异 1 / 2")).toBeVisible();
+  await user.click(button("上一处"));
   await user.click(button("下一处"));
   expect(screen.getByText("差异 1 / 2")).toBeVisible();
   await user.click(button("复制前后文本"));
