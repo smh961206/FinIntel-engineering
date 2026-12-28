@@ -55,33 +55,48 @@ afterEach(() => {
 });
 
 it("首次进入等待详情，不提前请求索引或录像", async () => {
+  const requested = deferred();
   const gate = deferred();
+  const indexGate = deferred();
   const read = vi.fn();
   const listing = vi.fn();
   server.use(
     http.get(detail, async () => {
       read();
+      requested.release();
       await gate.promise;
       return HttpResponse.json(live);
     }),
-    http.get(index, () => {
+    http.get(index, async () => {
       listing();
+      await indexGate.promise;
       return HttpResponse.json(clip("first"));
     }),
   );
   const sources = begin();
   try {
-    await waitFor(() => expect(read).toHaveBeenCalled());
+    // 冷启动包含路由分包加载。以实际请求为界，确认请求发出时详情页已经挂载。
+    await requested.promise;
+    expect(screen.getByRole("status", { name: "正在读取直播详情" })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledOnce();
     expect(listing).not.toHaveBeenCalled();
     expect(sources).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
+    gate.release();
+    await waitFor(() => expect(listing).toHaveBeenCalledOnce());
+    expect(screen.getByText("正在读取录像索引")).toBeInTheDocument();
+    expect(screen.queryByLabelText("录像播放器")).toBeNull();
+    expect(sources).not.toHaveBeenCalled();
   } finally {
     gate.release();
+    indexGate.release();
   }
   expect(await screen.findByLabelText("录像播放器")).toHaveAttribute(
     "src",
     expect.stringContaining("/playback/first"),
   );
+  expect(read).toHaveBeenCalledOnce();
+  expect(listing).toHaveBeenCalledOnce();
   expect(sources).toHaveBeenCalledOnce();
 });
 

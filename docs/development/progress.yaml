@@ -1285,6 +1285,7 @@ tasks:
       acceptance: IN_PROGRESS
       scope: 2026-12-28 API 和 Web 已部署 P0、纠错、分句分段和主题统计。三场历史数据计数与页面回放通过，待自然实播与移动真机。
       deployment: 2023ef8b 定向发布，保留 rec-e0a5a509 已有功能。API 332e2a352f1d、Web b40c816797d7，录制器未切换。
+      performance: 1794a492 本机已发布。三场已结束直播进度查询中位耗时分别下降 50.0%、61.4%、54.3%，同场摘要一致。高负载尾延迟和实播待验。
       evidence: docs/development/M1-04/ai-progress.md
     release_f0c9fa27: 跨场返回时先复核场次详情与回放索引再预载已上线。窄屏首次详情替代响应已核验，跨场不一致数据仍待核验。
     playback_controls_319: 5e25f5a4 已部署本机 Web。字幕一键开关与五档回看经隔离 Chrome 合成视频复验通过，真机与真实长场待验。见 docs/development/R2.md。
@@ -1351,7 +1352,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
-    pending_review_20261228: UI-037 待核分类和旧时间轴发布失败的证据核查，执行范围及验收见 docs/development/M1-08.md。
+    pending_review_20261228: UI-037 ef46d8f2 已部署本机 API 和 Web。旧时间轴 3 条核验归档，8 条已补交保留原响应待核，1 条交付待核。无额外调用。测试范围和实查见 docs/development/M1-08.md。
     deleted_live_review_20261228: 已删除直播的同场提示词重建输入不可用失败沿用归档与撤销。执行及核验见 docs/development/M1-08.md。
     task_center_321: UI-037 手选直播、提示词版本与用途交集、同片五阶段追溯已做离线回归。未部署，真实跨页、账单与后续批次未验。见 docs/development/M1-08/task-center.md。
     exception_review_20261228: 41a2348f 本机分服务上线。五阶段 254 条历史失败中 204 条已恢复、41 条未恢复、9 条原响应待核。三场均可读。未付费重做，合成归档和只读验证范围见 docs/development/M1-08.md。
@@ -1579,7 +1580,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-321 的选场、版本交集与四区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
-    playback_sync: UI-042，ADR-324 同一服务内收藏同步、备注和 A-B 循环通过临时 PG17 与隔离浏览器分层验证。真实双设备和长场待验，见 docs/development/R2.md。
+    playback_sync: 2026-12-28 17:34 UI-042，ADR-324，8887e7f0 在 progress-1794a492 上独立发布 API 和 Web。收藏同步、备注和 A-B 循环已分层验证。整组预加载等待未通过，单文件复测通过，真实双设备和长场待验，见 docs/development/R2.md。
     playback_p1: 2026-12-28 17:13 UI-042，ADR-323，04fd9a2c 在 ai-320-2023ef8b 基础上独立更新本机 API 和 Web，纯音频、剧场模式、本机重点收藏已通过挂载包合成样本验证。录制器不变。真实长场及真机待验，见 docs/development/R2.md。
     recording_process: UI-042、D07-09、D07-15。3d218ad1 合入，诊断、轮询历史及封存统计按 e0a5a509 范围本机部署。待自然实播和真机，外部上传和生产回收未接入。见 docs/development/M1-05.md。
     playback_controls: 2026-12-28 16:34 UI-042 播放器 P0 随 eace112b 本机 Web 独立上线，含 0bc66ad8 移除底栏和 e1fb14e7 四项优化。挂载包通过合成 MP4、HLS 浏览器回归。真实长场、登录态及真机待验，见 R2.md。
@@ -1588,6 +1589,7 @@ tasks:
       acceptance: IN_PROGRESS
       scope: 2026-12-28 API 和 Web 已部署 P0、纠错、分句分段和主题统计。三场历史数据计数与页面回放通过，待自然实播与移动真机。
       deployment: 2023ef8b 定向发布，保留 rec-e0a5a509 已有功能。API 332e2a352f1d、Web b40c816797d7，录制器未切换。
+      performance: 1794a492 本机已发布。三场已结束直播进度查询中位耗时分别下降 50.0%、61.4%、54.3%，同场摘要一致。高负载尾延迟和实播待验。
       evidence: docs/development/M1-04/ai-progress.md
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md]
     reading_tab_icons_317: 2026-12-28 阅读页签等宽排列，状态图标原位切换，列表保留一枚总结标签。Web 022ead97 已上线，后续 e1fb14e7 保留此改动。可访问的页面资源和三场只读数据经隔离浏览器复验，见 R2.md。登录后与真机待验。
