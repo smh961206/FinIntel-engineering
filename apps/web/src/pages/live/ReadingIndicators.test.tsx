@@ -5,6 +5,7 @@ import type { ApiSchemas } from "../../api/client";
 import { first, render, session, timeline } from "../../test/liveWorkbench";
 import { LiveWorkbench } from "./LiveWorkbench";
 import { SessionRecordRow } from "./SessionInfo";
+import { ReadingStages } from "./ReadingIndicators";
 import { listStatus } from "./readingStatus";
 
 const stage: ApiSchemas["LiveStageHealth"] = {
@@ -42,6 +43,7 @@ it("列表按分项提示，整行仍只有一个链接，保留延迟及旧接�
   );
   const row = screen.getByRole("link");
   expect(row).toHaveAccessibleName(/逐字稿.*失败.*时间轴.*已恢复.*总结.*待下播/);
+  expect(screen.getByText("逐字稿失败")).toBeVisible();
   expect(row).toHaveTextContent("AI 延迟 92.0 秒");
   expect(row).toHaveAttribute("href", "/live/session");
   expect(screen.queryByRole("button")).toBeNull();
@@ -86,7 +88,7 @@ it("已生成内容继续可读，分项状态与任务入口跟随键盘切换�
     />,
   );
   const text = screen.getByRole("button", { name: "逐字稿", pressed: true });
-  expect(text).toHaveTextContent("处理中");
+  expect(text).toHaveAttribute("aria-description", "处理中");
   expect(screen.getByText(first.text)).toBeVisible();
   expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
     "href",
@@ -94,7 +96,7 @@ it("已生成内容继续可读，分项状态与任务入口跟随键盘切换�
   );
   fireEvent.keyDown(text, { key: "Home" });
   const topics = screen.getByRole("button", { name: "时间轴", pressed: true });
-  expect(topics).toHaveTextContent("等待处理");
+  expect(topics).toHaveAttribute("aria-description", "等待处理");
   expect(topics.querySelector('[class*="animate-spin"]')).toBeNull();
   expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
     "href",
@@ -108,7 +110,7 @@ it("已生成内容继续可读，分项状态与任务入口跟随键盘切换�
       timeline={timeline}
     />,
   );
-  expect(topics).toHaveTextContent("读取失败");
+  expect(topics).toHaveAttribute("aria-description", "读取失败");
   expect(screen.getByText("请重试")).toBeVisible();
   expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
 });
@@ -123,12 +125,14 @@ it("同一阶段待对账和失败优先于活动，恢复后仍可核查历史"
   );
   const view = render(workbench({ reconciling: 1, unrecovered_failures: 1 }));
   const tab = screen.getByRole("button", { name: "逐字稿" });
-  expect(tab).toHaveTextContent("待对账");
+  expect(tab).toHaveAttribute("aria-description", "待对账");
   view.rerender(workbench({ unrecovered_failures: 1 }));
-  expect(tab).toHaveTextContent("失败");
+  expect(tab).toHaveAttribute("aria-description", "失败");
   view.rerender(workbench({ state: "SUCCESS", running: 0 }));
-  expect(tab).toHaveTextContent("已恢复");
-  expect(screen.getByRole("link", { name: "查看任务" })).toBeVisible();
+  expect(tab).toHaveAttribute("aria-description", "已恢复");
+  expect(tab).toHaveTextContent(/^逐字稿$/);
+  expect(tab.querySelector("svg")).toBeNull();
+  expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
 });
 
 it("转写任务成功但没有可读正文时，空态和页签都不显示完成", () => {
@@ -142,8 +146,56 @@ it("转写任务成功但没有可读正文时，空态和页签都不显示完�
       timeline={null}
     />,
   );
-  expect(screen.getByRole("button", { name: "逐字稿" })).toHaveTextContent("暂无");
+  expect(screen.getByRole("button", { name: "逐字稿" })).toHaveAttribute(
+    "aria-description",
+    "暂无",
+  );
   expect(screen.getByText("暂无逐字稿")).toBeVisible();
   expect(screen.queryByText("已完成")).toBeNull();
   expect(screen.getByRole("link", { name: "查看任务" })).toBeVisible();
+});
+
+it("三项已处理或恢复时，列表只显示一条总结提示，悬停可查看分项", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <SessionRecordRow
+        session={{
+          ...session,
+          session_state: "CLOSED",
+          platform_state: "OFFLINE",
+          ended_at: session.detected_at,
+          recording_state: "STOPPED",
+          reading_stages: [
+            { kind: "live_segment.correct", state: "SUCCESS" },
+            { kind: "live.topics", state: "RECOVERED" },
+            { kind: "live.summary", state: "RECOVERED", has_report: true },
+          ],
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  const hint = screen.getByText("有总结");
+  expect(hint).toBeVisible();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.pointerEnter(hint, { pointerType: "mouse" });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("时间轴已恢复");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+it("没有本场报告版本时，不用时间轴已处理掩盖待核对的总结", () => {
+  render(
+    <ReadingStages
+      session={{
+        ...session,
+        reading_stages: [
+          { kind: "live.topics", state: "SUCCESS" },
+          { kind: "live.summary", state: "SUCCESS", has_report: false },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByText("总结待核对")).toBeVisible();
+  expect(screen.queryByText("有总结")).toBeNull();
 });

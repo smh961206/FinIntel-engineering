@@ -3337,7 +3337,10 @@ it.each([
   openTaskResult({ taskSession: session.id, livePanel: "总结" }, first, closedWithProgress);
   expect(await screen.findByRole("button", { name: "总结", pressed: true })).toBeVisible();
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "总结", pressed: true })).toHaveTextContent(label),
+    expect(screen.getByRole("button", { name: "总结", pressed: true })).toHaveAttribute(
+      "aria-description",
+      label,
+    ),
   );
   expect(screen.queryByLabelText("来源任务")).toBeNull();
   expect(screen.queryByText(/当前总结由这项任务发布|任务缺少可核对的结果版本/)).toBeNull();

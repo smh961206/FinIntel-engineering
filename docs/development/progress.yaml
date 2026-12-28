@@ -1572,6 +1572,7 @@ tasks:
       acceptance: NOT_RUN
       scope: 2026-12-28 仅确认需求、交互和计划。P0 全量及纠错、分句分段、主题统计纳入，其他另排。
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md]
+    reading_status_compact_317: 2026-12-28 列表单条提示与单行阅读页签已通过本地构建、181 项回归和三场数据隔离浏览器验证。未发布，登录后与真机待验。详见 R2.md。
     reading_status_317: 2026-12-28 16:05 已核对本机 API 定向更新 58e9330f 和 Web 8daa3a77。三场的分项状态、正文、恢复链接和五阶段统计经运行服务只读查询及隔离 Chrome 验证。证据见 R2.md，登录后端到端与真机待验。
     reading_actions_317: 2026-12-28 15:36 本机 Web 独立上线 4b218899。在总结页直接预览重新生成，其余四个阶段从处理进度进入。详见 R2.md，真实重做与账单待验。
     processing_dialog_317: 2026-12-28 16:01 本机 Web 独立上线 8daa3a77，含 58e9330f 前端。处理进度与选片、预览共用一个弹窗。离线及发布证据见 R2.md，登录态及真机待验。

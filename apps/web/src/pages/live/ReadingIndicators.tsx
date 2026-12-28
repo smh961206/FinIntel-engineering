@@ -1,13 +1,4 @@
-import {
-  CircleAlert,
-  CircleCheck,
-  CircleMinus,
-  CircleX,
-  Clock3,
-  FileText,
-  LoaderCircle,
-  RotateCcw,
-} from "lucide-react";
+import { CircleAlert, CircleX, Clock3, LoaderCircle } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
@@ -18,28 +9,66 @@ import { sessionTasksHref } from "./sessionTasks";
 
 const tones = {
   accent: "text-accent",
-  neutral: "text-muted",
-  success: "text-success",
+  neutral: "text-secondary",
+  success: "text-secondary",
   danger: "text-danger",
   warning: "text-warning",
 };
 
-const icons = {
-  accent: Clock3,
-  neutral: CircleMinus,
-  success: CircleCheck,
-  danger: CircleX,
-  warning: CircleAlert,
-};
+export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] }) {
+  const statuses = (["逐字稿", "时间轴", "总结"] as const).map((name) => ({
+    name,
+    ...listStatus(session, name),
+  }));
+  const [transcript, timeline, summary] = statuses;
+  const issue =
+    statuses.find((s) => s.tone === "danger") ?? statuses.find((s) => s.tone === "warning");
+  const active = statuses.find((s) => s.spinning) ?? statuses.find((s) => s.tone === "accent");
+  const needsCheck = statuses.find((s) => s.needsCheck);
+  const current = issue ?? active ?? needsCheck;
+  const available =
+    summary?.tone === "success"
+      ? "有总结"
+      : timeline?.tone === "success"
+        ? "时间轴已处理"
+        : transcript?.tone === "success"
+          ? "逐字稿已处理"
+          : null;
+  const label = current ? current.name + current.label : available;
+  const details = statuses.map((s) => s.name + " " + s.label).join("，");
+  if (!label) return <span className="sr-only">{details}</span>;
+  return (
+    <LiveHint
+      inLink
+      className="inline-flex items-center whitespace-nowrap"
+      description={
+        <span className="grid gap-1">
+          {statuses.map((s) => (
+            <span className="flex justify-between gap-4" key={s.name}>
+              {s.name}
+              <span className={tones[s.tone]}>{s.label}</span>
+            </span>
+          ))}
+        </span>
+      }
+    >
+      <span aria-hidden className={current ? tones[current.tone] : "text-muted"}>
+        {label}
+      </span>
+      <span className="sr-only">{details}</span>
+    </LiveHint>
+  );
+}
 
-function Mark({ status }: { status: ReadingStatus }) {
+export function TabStatus({ status }: { status: ReadingStatus }) {
+  if (status.tone === "success" || status.tone === "neutral") return null;
   const Icon = status.spinning
     ? LoaderCircle
-    : status.recovered
-      ? RotateCcw
-      : status.label === "有报告"
-        ? FileText
-        : icons[status.tone];
+    : status.tone === "accent"
+      ? Clock3
+      : status.tone === "danger"
+        ? CircleX
+        : CircleAlert;
   return (
     <Icon
       aria-hidden
@@ -53,68 +82,14 @@ function Mark({ status }: { status: ReadingStatus }) {
   );
 }
 
-export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] }) {
-  const statuses = (["逐字稿", "时间轴", "总结"] as const).map((name) => ({
-    name,
-    ...listStatus(session, name),
-  }));
-  return (
-    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 @max-[48rem]:col-span-full @max-[48rem]:row-start-4 @max-[48rem]:grid @max-[48rem]:grid-cols-3 @max-[48rem]:justify-items-center @max-[48rem]:rounded-md @max-[48rem]:bg-surface-muted/70 @max-[48rem]:py-1.5">
-      {statuses.map((status) => (
-        <LiveHint
-          key={status.name}
-          inLink
-          description={status.detail}
-          className={cn(
-            "inline-flex items-center gap-1 whitespace-nowrap @max-[48rem]:flex-col @max-[48rem]:gap-0.5",
-            status.tone === "neutral"
-              ? "text-muted"
-              : status.tone === "success"
-                ? "text-secondary"
-                : tones[status.tone],
-          )}
-        >
-          <span className="inline-flex items-center gap-1">
-            <Mark status={status} />
-            {status.name}
-          </span>
-          <span className="@[48rem]:sr-only">{status.label}</span>
-        </LiveHint>
-      ))}
-    </span>
-  );
-}
-
-export function TabStatus({ status }: { status: ReadingStatus }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap text-xs font-normal",
-        tones[status.tone],
-      )}
-    >
-      <Mark status={status} />
-      {status.label}
-    </span>
-  );
-}
-
 export function ReadingUpdate({ status, sessionId }: { status: ReadingStatus; sessionId: string }) {
-  if (!status.kind || (status.tone === "success" && !status.recovered)) return null;
+  if (!status.kind || status.tone === "success") return null;
   return (
-    <div
-      className={cn(
-        "mx-3 mb-2 flex shrink-0 items-center gap-2 rounded-md bg-surface-muted px-3 text-xs leading-5",
-        tones[status.tone],
-      )}
-    >
-      <span role="status" className="min-w-0 flex-1 py-1.5">
-        <span className="line-clamp-2" title={status.detail}>
-          {status.spinning ? "正在更新，可继续阅读现有内容" : status.detail}
-        </span>
+    <div className="mx-4 mb-2 flex shrink-0 items-center gap-2 text-xs leading-5">
+      <span role="status" className={cn("min-w-0 flex-1", tones[status.tone])}>
+        {status.spinning ? "正在更新，可继续阅读现有内容" : status.detail}
       </span>
-      <Button asChild variant="ghost" size="compact" className="-mr-2 text-current">
+      <Button asChild variant="ghost" size="compact" className="-mr-2 text-accent">
         <Link to={sessionTasksHref(sessionId, { kind: status.kind })}>查看任务</Link>
       </Button>
     </div>

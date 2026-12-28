@@ -237,10 +237,10 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     page.get_by_role("button", name="总结", exact=True).click()
     tabs = page.get_by_role("group", name="切换工作区")
     summary_tab = tabs.get_by_role("button", name="总结", exact=True)
-    expect(summary_tab).to_contain_text("等待处理")
+    expect(summary_tab).to_have_attribute("aria-description", "等待处理")
     expect(summary_tab.locator('[class*="animate-spin"]')).to_have_count(0)
-    expect(tabs.get_by_role("button", name="时间轴", exact=True)).to_contain_text(
-        "可阅读"
+    expect(tabs.get_by_role("button", name="时间轴", exact=True)).to_have_attribute(
+        "aria-description", "可阅读"
     )
     assert tabs.evaluate("""el => {
         const buttons = Array.from(el.querySelectorAll("button"));
@@ -262,7 +262,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     processing = page.get_by_role("status").filter(has_text="正在生成详述并汇编发布。")
     ring = processing.locator("[data-reading-placeholder] [class*=animate-spin]")
     expect(ring).to_be_visible(timeout=8000)
-    expect(summary_tab).to_contain_text("处理中")
+    expect(summary_tab).to_have_attribute("aria-description", "处理中")
     expect(ring).to_have_css("animation-name", "spin")
     page.emulate_media(reduced_motion="reduce")
     expect(ring).to_be_hidden()
@@ -277,7 +277,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     title = "早盘板块、尾盘表现" if assembled else "正式整场总结"
     expect(page.get_by_role("heading", name=title)).to_be_visible(timeout=8000)
     expect(processing).to_have_count(0)
-    expect(summary_tab).to_contain_text("已完成", timeout=8000)
+    expect(summary_tab).to_have_attribute("aria-description", "已完成", timeout=8000)
+    expect(summary_tab).to_have_text("总结")
+    expect(summary_tab.locator("svg")).to_have_count(0)
     if assembled:
         article = page.get_by_role("region", name="整场总结").get_by_role("article")
         expect(article.get_by_role("listitem")).to_have_text(
