@@ -62,7 +62,7 @@ import {
 type Span = ApiSchemas["PlaybackSpan"];
 const rates = [0.5, 1, 1.5, 2, 3];
 const iconButton =
-  "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
+  "inline-flex size-8 shrink-0 items-center justify-center rounded-control text-white transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white disabled:opacity-40 pointer-coarse:h-11 [&_svg]:size-[18px]";
 const gapSkipButton =
   "mt-1 rounded-full border-transparent bg-amber-300 pointer-coarse:min-h-11 px-4 text-zinc-950 transition-colors hover:bg-amber-200 focus-visible:ring-amber-300 active:bg-amber-400";
 
@@ -269,6 +269,7 @@ export function Playback({
     return () => observer.disconnect();
   }, []);
   const [fullscreen, setFullscreen] = useState(false);
+  const [portrait, setPortrait] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [delayed, setDelayed] = useState(false);
   const [pipEpoch, setPipEpoch] = useState(0);
@@ -986,6 +987,8 @@ export function Playback({
     : reloading
       ? "正在重新加载直播流"
       : "正在缓冲";
+  const captionVisible =
+    !!caption && !compact && !!playable && !error && !gap && !checking && readingTime !== null;
   const statusPadding = controlsHeight ? { paddingBottom: controlsHeight + 4 } : undefined;
   const controlsHidden =
     !compact && !focusedControls && idle && playing && !buffering && !overControls;
@@ -999,12 +1002,16 @@ export function Playback({
         onPointerDown={wake}
         onFocus={wake}
         className={
-          "@container isolate flex items-center justify-center overflow-hidden bg-black text-white " +
+          "@container player-frame isolate flex items-center justify-center overflow-hidden bg-black text-white " +
           (fullscreen
             ? "fixed inset-0 z-50 h-dvh w-screen"
             : compact
               ? "relative w-full flex-col rounded-[11px] pt-14"
-              : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-[11px]")
+              : portrait
+                ? narrow
+                  ? "relative aspect-[3/4] max-h-[44dvh] min-h-60 w-full rounded-[11px]"
+                  : "relative aspect-[3/4] max-h-[68dvh] min-h-60 w-full rounded-[11px]"
+                : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-[11px]")
         }
       >
         {playable &&
@@ -1028,6 +1035,7 @@ export function Playback({
                   (stream ? ":" + String(span.start_ms) : "")
                 }
                 active={active}
+                onAspect={setPortrait}
                 archiveHls={renderArchive}
                 stream={stream}
                 follow={followSource}
@@ -1200,7 +1208,7 @@ export function Playback({
               />
             );
           })}
-        {caption && !compact && playable && !error && !gap && !checking && readingTime !== null && (
+        {captionVisible && caption && (
           <SubtitleOverlay text={caption} hidden={controlsHidden} controlsHeight={controlsHeight} />
         )}
         {waiting ? (
@@ -1275,14 +1283,14 @@ export function Playback({
               !playing && (
                 <span
                   className={cn(
-                    "grid size-12 place-items-center rounded-full bg-white/95 text-zinc-700 shadow-lg transition-transform hover:scale-105 @lg:size-16",
+                    "grid size-11 place-items-center rounded-full border border-white/30 bg-black/55 text-white shadow-md backdrop-blur-sm transition-colors hover:bg-black/70 @lg:size-12",
                     caption && "@max-[42rem]:hidden",
                   )}
                 >
                   {finished ? (
-                    <RotateCcw className="size-6" />
+                    <RotateCcw className="size-5" />
                   ) : (
-                    <Play className="ml-1 size-6 fill-current @lg:size-8" />
+                    <Play className="ml-0.5 size-5 fill-current @lg:size-6" />
                   )}
                 </span>
               )
@@ -1340,7 +1348,7 @@ export function Playback({
         )}
         <div
           className={cn(
-            "pointer-events-none absolute inset-x-2 top-2 flex items-center gap-1 text-xs transition-opacity [&>*]:pointer-events-auto",
+            "player-actions pointer-events-none absolute inset-x-2 top-2 flex items-center gap-1 text-xs transition-opacity [&>*]:pointer-events-auto",
             controlsHidden &&
               "opacity-0 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [&:not(:focus-within)>*]:pointer-events-none",
           )}
@@ -1424,12 +1432,18 @@ export function Playback({
           onPointerEnter={(event) => setOverControls(event.pointerType === "mouse")}
           onPointerLeave={() => setOverControls(false)}
           className={cn(
-            "bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1 text-white transition-opacity has-[:focus-visible]:opacity-100 @md:px-4 @md:pb-2",
+            "player-controls bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2 pb-1 text-white transition-opacity has-[:focus-visible]:opacity-100 @md:px-4 @md:pb-2",
             compact ? "relative w-full" : "absolute inset-x-0 bottom-0",
             controlsHidden && "pointer-events-none opacity-0",
           )}
         >
           <PlaybackRail
+            previewBase={
+              compact || indexFailure || error || archivePending || playback.media_gap_pending
+                ? undefined
+                : base
+            }
+            captionVisible={captionVisible}
             topics={topics}
             ref={rail}
             items={[...items, ...mediaGaps]}
@@ -1570,7 +1584,7 @@ export function Playback({
               </div>
               {!following && (
                 <select
-                  className="w-12 shrink-0 cursor-pointer appearance-none rounded bg-transparent p-1 text-center hover:bg-white/15 @md:w-14 pointer-coarse:min-h-11"
+                  className="h-8 w-12 shrink-0 cursor-pointer appearance-none rounded-control bg-transparent p-1 text-center text-xs font-medium hover:bg-white/15 @md:w-14 pointer-coarse:min-h-11"
                   aria-label="播放速度"
                   value={rate}
                   onChange={(e) => {

@@ -1,7 +1,8 @@
 import { useRef, useState, type Ref } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { cn } from "../../lib/utils";
-import { gapDescription, offset } from "./playbackTime";
+import { DragPreview } from "./DragPreview";
+import { covers, gapDescription, offset } from "./playbackTime";
 import { playbackArrowTarget, playbackKeyBlocked } from "./playbackKeys";
 import { railTopicLabel } from "./playbackTopicLabel";
 
@@ -22,6 +23,8 @@ export function PlaybackRail({
   position,
   live,
   seek,
+  previewBase,
+  captionVisible,
 }: {
   topics: ApiSchemas["TimelineEntry"][];
   ref: Ref<HTMLInputElement>;
@@ -31,10 +34,13 @@ export function PlaybackRail({
   windowStart?: number;
   position: number;
   live: boolean;
+  previewBase?: string | undefined;
+  captionVisible?: boolean;
   seek: (ms: number, play?: boolean) => void;
 }) {
   const [drag, setDrag] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const nextRequest = useRef(0);
   const draggedToEnd = useRef(false);
   const edgeFollowRequested = useRef(false);
   const value = Math.max(origin, Math.min(end, drag ?? position));
@@ -85,8 +91,17 @@ export function PlaybackRail({
     point === null
       ? null
       : gaps.find((g) => point >= g.start_ms && (g.end_ms === null || point < g.end_ms));
+  const target =
+    drag !== null && previewBase && !hit && drag >= windowStart
+      ? items.find((item) => item.kind === "VIDEO" && item.segment_id && covers(item, drag))
+      : undefined;
+  const stream = live && target === items.at(-1);
+  const id = target?.segment_id && encodeURIComponent(target.segment_id);
+  const url =
+    previewBase && id && previewBase + (stream ? "/hls/" + id + "/index.m3u8" : "/playback/" + id);
   return (
     <div
+      data-dragging={drag !== null || undefined}
       className="group/rail relative flex h-7 items-center"
       onPointerLeave={() => setHover(null)}
       onPointerMove={(e) => {
@@ -105,9 +120,12 @@ export function PlaybackRail({
           role="tooltip"
           className={cn(
             "pointer-events-none absolute bottom-full z-20 max-w-full rounded-lg border border-white/10 bg-zinc-950/95 px-2.5 py-1.5 text-xs leading-4 tabular-nums text-white shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md",
-            topic && !hit
-              ? "flex w-max max-w-[min(18rem,100%)] flex-col items-center gap-0.5 whitespace-nowrap @min-[18rem]:flex-row @min-[18rem]:gap-2"
-              : "w-max whitespace-normal text-center",
+            captionVisible && "mb-16",
+            drag !== null && !hit
+              ? "flex w-max items-center gap-2 px-1.5 py-1 text-left"
+              : topic && !hit
+                ? "flex w-max max-w-[min(18rem,100%)] flex-col items-center gap-0.5 whitespace-nowrap @min-[18rem]:flex-row @min-[18rem]:gap-2"
+                : "w-max whitespace-normal text-center",
           )}
           style={{
             left: pct(point),
@@ -118,6 +136,26 @@ export function PlaybackRail({
             gapDescription(hit, origin)
           ) : point < windowStart ? (
             "此前片段暂不可回看"
+          ) : drag !== null && point < end ? (
+            <>
+              {url && (
+                <DragPreview
+                  key={url + ":" + String(drag) + ":" + String(target.start_ms)}
+                  url={url}
+                  seconds={(drag - target.start_ms) / 1000}
+                  stream={stream}
+                  nextRequest={nextRequest}
+                />
+              )}
+              <span className="flex min-w-0 flex-col px-1">
+                <span>{offset(point - origin)}</span>
+                {topic && (
+                  <span className="truncate font-medium text-white/85">
+                    {railTopicLabel(topic.heading)}
+                  </span>
+                )}
+              </span>
+            </>
           ) : topic ? (
             <>
               <span className="shrink-0 text-[11px] font-medium text-white/80">
@@ -214,6 +252,10 @@ export function PlaybackRail({
           setDrag(value);
           draggedToEnd.current = value >= end;
           edgeFollowRequested.current = false;
+        }}
+        onLostPointerCapture={() => {
+          setDrag(null);
+          setHover(null);
         }}
         onPointerCancel={() => {
           setDrag(null);

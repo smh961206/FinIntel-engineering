@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { PlaybackRail } from "./PlaybackRail";
@@ -245,4 +245,60 @@ it("进度条只显示最多十五字且不带省略号的短主题名", () => {
   expect(tooltip).toHaveClass("w-max", "flex-col", "@min-[18rem]:flex-row");
   expect(screen.getByText("开篇闲谈")).toHaveClass("whitespace-nowrap");
   expect(screen.getByText("开篇闲谈")).not.toHaveClass("truncate");
+});
+
+it("拖动时只为停留的可播点请求静音预览，跨缺口或取消不沿用旧画面", async () => {
+  vi.useFakeTimers();
+  const load = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const seek = vi.fn();
+  const src = vi.spyOn(HTMLMediaElement.prototype, "src", "set");
+  try {
+    render(
+      <PlaybackRail
+        ref={createRef<HTMLInputElement>()}
+        previewBase="/api/v1/live-sessions/s"
+        items={[
+          { kind: "VIDEO", segment_id: "part", start_ms: 20000, end_ms: 40000 },
+          { kind: "GAP", segment_id: null, start_ms: 25000, end_ms: 28000 },
+        ]}
+        topics={[topic("x", 20000, 40000, "原始主题")]}
+        origin={20000}
+        end={40000}
+        position={20000}
+        live={false}
+        seek={seek}
+      />,
+    );
+    const rail = screen.getByRole("slider");
+    Object.defineProperty(rail, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(rail, { pointerId: 1 });
+    const move = (value: string) => fireEvent.change(rail, { target: { value } });
+    move("21300");
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    move("24000");
+    expect(src).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(330));
+    expect(src).toHaveBeenCalledExactlyOnceWith("/api/v1/live-sessions/s/playback/part");
+    const probe = src.mock.instances[0] as HTMLVideoElement;
+    expect(probe.muted).toBe(true);
+    fireEvent.loadedMetadata(probe);
+    expect(probe.currentTime).toBe(4);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:04原始主题");
+    move("26000");
+    expect(load).toHaveBeenCalledOnce();
+    expect(screen.getByRole("tooltip")).toHaveTextContent("录像缺口");
+    expect(document.querySelector("canvas")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(src).toHaveBeenCalledOnce();
+    move("30000");
+    fireEvent.pointerCancel(rail);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(src).toHaveBeenCalledOnce();
+    expect(seek).not.toHaveBeenCalled();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  } finally {
+    load.mockRestore();
+    src.mockRestore();
+    vi.useRealTimers();
+  }
 });

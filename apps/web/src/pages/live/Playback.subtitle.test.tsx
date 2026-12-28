@@ -175,3 +175,26 @@ it.each(["1", "2"])("旧字幕版本 %s 回到下方中号和校对优先，只�
   expect(restored.currentTime).toBe(6);
   expect(localStorage.getItem("finintel.live.subtitle.track")).toBe("0");
 });
+
+it("根据正在播放的画面切换竖屏高度，恢复横屏不换源", () => {
+  render(
+    <MemoryRouter>
+      <LiveWorkbench session={session} segments={[segment]} timeline={null} playback={playback} />
+    </MemoryRouter>,
+  );
+  const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+  const frame = video.parentElement;
+  expect(frame).toHaveClass("aspect-video");
+  for (const [width, height] of [
+    [360, 640],
+    [640, 360],
+  ] as const) {
+    Object.defineProperties(video, {
+      videoWidth: { configurable: true, value: width },
+      videoHeight: { configurable: true, value: height },
+    });
+    fireEvent(video, new Event("resize"));
+    expect(frame).toHaveClass(height > width ? "aspect-[3/4]" : "aspect-video");
+    expect(screen.getByLabelText("录像播放器")).toBe(video);
+  }
+});

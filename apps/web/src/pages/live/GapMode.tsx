@@ -29,8 +29,8 @@ export function GapMode({
         >
           <Settings aria-hidden className="size-4" />
         </PopoverTrigger>
-        <PopoverContent container={container} align="end" aria-label="回放设置" className="p-3">
-          <p className="mb-2 text-sm font-medium">遇到断流时</p>
+        <PopoverContent container={container} align="end" aria-label="回放设置" className="p-2">
+          <p className="mb-1.5 text-sm font-medium">遇到断流时</p>
           <SegmentedControl<boolean>
             label="回放缺口处理"
             value={automatic}
@@ -41,7 +41,7 @@ export function GapMode({
             className="pointer-coarse:[&_button]:min-h-11"
             onChange={change}
           />
-          <p className="mt-2 text-xs text-muted">
+          <p className="mt-1.5 text-xs text-muted">
             {automatic ? "确认后续录像可播后自动跳过缺口" : "停在缺口起点，手动继续播放"}
           </p>
         </PopoverContent>

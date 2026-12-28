@@ -11,6 +11,7 @@ import { LIVE_SYNC_SECONDS } from "./playbackTime";
 type Props = VideoHTMLAttributes<HTMLVideoElement> & {
   active: boolean;
   archiveHls?: boolean;
+  onAspect?: (portrait: boolean) => void;
   prepare: (video: HTMLVideoElement) => void;
   url: string;
   stream: boolean;
@@ -23,6 +24,7 @@ type Props = VideoHTMLAttributes<HTMLVideoElement> & {
 export function MediaVideo({
   active,
   archiveHls = false,
+  onAspect,
   prepare,
   url,
   stream,
@@ -33,6 +35,21 @@ export function MediaVideo({
   ...props
 }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
+  // 预载片切为主片、HLS 中途切换画幅时都按当前解码尺寸更新。
+  useLayoutEffect(() => {
+    const video = ref.current;
+    if (!video || !active || !onAspect) return;
+    const measure = () => {
+      if (video.videoWidth && video.videoHeight) onAspect(video.videoHeight > video.videoWidth);
+    };
+    measure();
+    video.addEventListener("loadedmetadata", measure);
+    video.addEventListener("resize", measure);
+    return () => {
+      video.removeEventListener("loadedmetadata", measure);
+      video.removeEventListener("resize", measure);
+    };
+  }, [active, onAspect]);
   const failRequest = useEffectEvent(onFailure);
   // HLS 明确拒绝或过期后，浏览器还可能上报同一次加载的原生 error。
   const terminal = useRef(false);
