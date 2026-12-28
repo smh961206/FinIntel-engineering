@@ -142,13 +142,57 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
         "content_id": key(2),
         "kind": "live_segment.correct",
         "state": "RECONCILING",
+        "attempt_no": 2,
+        "updated_at": AT,
         "context": {
             "live_session_id": key(1),
             "content_title": "盘后复盘",
             "sequence": 119,
             "playback_start_ms": 4760000,
-            "bills": [],
+            "bills": [
+                {
+                    "currency": "CNY",
+                    "amount": None,
+                    "estimated": False,
+                    "pending": False,
+                    "unknown": True,
+                }
+            ],
         },
+    }
+    reservation = key(501)
+    bill = {
+        "provider": "deepseek",
+        "model_id": "fixture-model",
+        "state": "unknown",
+        "currency": "CNY",
+        "audio_seconds": None,
+        "created_at": AT,
+    }
+    call = {
+        **bill,
+        "id": reservation,
+        "run_id": key(502),
+        "attempt_no": 2,
+        "service": "llm",
+        "model_version": None,
+        "tool": None,
+        "amount": None,
+        "estimated": False,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "pages": None,
+    }
+    usage = {
+        **bill,
+        "reservation_id": reservation,
+        "task_id": task["id"],
+        "task_kind": task["kind"],
+        "content_title": task["context"]["content_title"],
+        "creator_name": "海风",
+        "estimated_amount": "0.01",
+        "actual_amount": None,
+        "tokens": 0,
     }
     errors = []
     requests = []
@@ -185,6 +229,18 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
                         "completed_today": 0,
                     },
                 }
+            elif path == task_path + "/trace":
+                # 同模型、同时间、相同短编号，必须用完整预留编号定位到第二次尝试。
+                calls = []
+                if parse_qs(url.query)["section"] == ["calls"]:
+                    calls = [
+                        {**call, "attempt_no": 1, "id": key(503), "run_id": key(504)},
+                        call,
+                    ]
+                value = {"items": calls, "total_count": len(calls), "next_cursor": None}
+            elif path == "/external-services/usage":
+                assert parse_qs(url.query)["q"] in ([reservation], [task["id"]])
+                value = {"items": [usage], "total_count": 1, "next_cursor": None}
             elif path == task_path:
                 value = task
             elif path.endswith("/transcript"):
@@ -285,6 +341,46 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
     )
     row.click()
     task_page = page.get_by_test_id("task-detail-page")
+    # 任务范围只显示明细，点击标题回到正文。
+    task_page.get_by_role("link", name="前往处理 · 用量与费用").click()
+    expect(page).to_have_url(ORIGIN + "/settings/billing?task=" + task["id"])
+    records = page.get_by_role("table", name="调用记录")
+    title = records.get_by_role("link", name="盘后复盘")
+    expect(title).to_be_in_viewport()
+    expect(records.get_by_role("link", name="定位调用")).not_to_be_focused()
+    title.click()
+    expect(task_page).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    # 按单笔预留进入费用页，再定位本次尝试，关闭抽屉返回原场。
+    fee = task_page.get_by_role("button", name="查看调用信息，费用 待对账")
+    fee.click()
+    drawer = page.get_by_role("dialog", name="更多详情")
+    target_bill = drawer.locator(
+        f'a[href="/settings/billing?reservation={reservation}"]'
+    )
+    expect(target_bill).to_have_text("查看该笔预留")
+    target_bill.click()
+    expect(page).to_have_url(ORIGIN + "/settings/billing?reservation=" + reservation)
+    locate = records.get_by_role("link", name="定位调用")
+    expect(locate).to_have_attribute(
+        "href", task_path + "?from=live&live_session_id=" + key(1)
+    )
+    expect(locate).to_be_focused()
+    expect(locate).to_be_in_viewport()
+    assert locate.evaluate("""el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))
+    }""")
+    page.keyboard.press("Enter")
+    hit = drawer.get_by_text("账单对应调用 · 第 2 次尝试", exact=False)
+    expect(hit).to_be_focused()
+    expect(hit).to_be_in_viewport()
+    expect(
+        hit.locator("..").get_by_role("link", name="查看该笔预留")
+    ).to_have_attribute("href", "/settings/billing?reservation=" + reservation)
+    page.keyboard.press("Escape")
+    expect(drawer).to_be_hidden()
+    expect(task_page.get_by_role("button", name="更多详情")).to_be_focused()
     task_page.get_by_role("link", name="返回直播", exact=True).click()
     expect(page).to_have_url(ORIGIN + "/live/" + key(1))
     expect(link).to_be_focused()
