@@ -4,11 +4,13 @@ import asyncio
 import os
 from uuid import uuid4
 
+import httpx
 import pytest
+from fastapi import FastAPI
+from live_fixture import create_live
 
 from finintel.db.models import (
     Content,
-    Creator,
     Document,
     DocumentVersion,
     FinancialEntity,
@@ -19,6 +21,9 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.runtime.api import build_task_router
+from finintel.runtime.config import load_runtime_config
+from finintel.runtime.service import TaskRuntime
 from finintel.runtime.task_context import read_task_contexts
 from finintel.runtime.task_trace import _relations
 from finintel.summary_phases import LOCAL_CHAPTER_NOTE
@@ -36,17 +41,13 @@ def test_task_result_uses_frozen_version() -> None:
 async def _read_frozen_version() -> None:
     database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     try:
+        creator, content, session = await create_live(database)
+        identity = {"session_id": str(session), "content_id": str(content)}
+        partial_id, summary_id = uuid4(), uuid4()
         async with database.session() as db, db.begin():
-            creator, content, other = uuid4(), uuid4(), uuid4()
-            db.add(Creator(id=creator, name="任务产出测试"))
-            await db.flush()
-            db.add_all(
-                [
-                    Content(
-                        id=key, creator_id=creator, kind="live", title="合成文稿", state="active"
-                    )
-                    for key in (content, other)
-                ]
+            other = uuid4()
+            db.add(
+                Content(id=other, creator_id=creator, kind="live", title="合成文稿", state="active")
             )
             await db.flush()
             source_doc, corrected_doc = uuid4(), uuid4()
@@ -272,12 +273,14 @@ async def _read_frozen_version() -> None:
                     schema_version="live-partial-offline-v1",
                     input_hash="partial",
                     payload={
+                        "task_id": str(partial_id),
                         "report": {
                             "title": "直播摘录（部分报告）",
                             "brief": "只覆盖开头",
                             "limitations": ["其余范围尚未覆盖"],
                         },
                         "coverage": {
+                            **identity,
                             "duration_ms": 3000,
                             "transcribed_bps": 3333,
                             "corrected_bps": 0,
@@ -288,12 +291,12 @@ async def _read_frozen_version() -> None:
             )
             await db.flush()
             partial_task = Task(
-                id=uuid4(),
+                id=partial_id,
                 kind="live.partial_report",
                 content_id=content,
                 state="PARTIAL_SUCCESS",
                 idempotency_key=str(uuid4()),
-                input_manifest={},
+                input_manifest={"semantic_inputs": {**identity, "digest": "partial"}},
                 result_manifest={"result_version_ids": [str(partial_version)], "simulated": True},
             )
             summary_version = uuid4()
@@ -308,19 +311,22 @@ async def _read_frozen_version() -> None:
                     schema_version="transcript_final_v1",
                     input_hash="summary",
                     payload={
-                        "view": {"content_id": str(content), "title": "整场", "brief": "原文摘要"},
+                        "task_id": str(summary_id),
+                        "view": {**identity, "title": "整场", "brief": "原文摘要"},
                         "limitations": [LOCAL_CHAPTER_NOTE, "未登记信息"],
-                        "coverage": {"partial": True},
+                        "coverage": {**identity, "partial": True},
                     },
                 )
             )
             await db.flush()
             summary_task = Task(
-                id=uuid4(),
+                id=summary_id,
                 kind="live.summary",
                 content_id=content,
                 state="PARTIAL_SUCCESS",
-                input_manifest={"semantic_inputs": {"summary_stage": "detail"}},
+                input_manifest={
+                    "semantic_inputs": {**identity, "digest": "summary", "summary_stage": "detail"}
+                },
                 result_manifest={"result_version_ids": [str(summary_version)]},
             )
             for detail_mode in (False, True):
@@ -458,5 +464,146 @@ async def _read_frozen_version() -> None:
                 and getattr(item, "business_role", None) == "source_report"
                 for item in index_relations
             )
+    finally:
+        await database.dispose()
+
+
+@pytest.mark.parametrize("kind", ["live.summary", "live.partial_report"])
+def test_report_projection_requires_matching_owner(kind: str) -> None:
+    asyncio.run(_check_report_owner(kind))
+
+
+async def _check_report_owner(kind: str) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, content, session = await create_live(database)
+        _, other, foreign = await create_live(database)
+        summary = kind == "live.summary"
+        schema = "transcript_final_v1" if summary else "live-partial-offline-v1"
+        cases = [
+            "ok",
+            "document",
+            "task",
+            "session",
+            "coverage",
+            "content",
+            "digest",
+            "missing",
+            "complete",
+            "multi",
+            "invalid",
+            "coherent_foreign",
+        ]
+        if summary:
+            cases.extend(["view", "publisher"])
+        tasks = {}
+        async with database.session_factory.begin() as db:
+            for case in cases:
+                job, version = uuid4(), uuid4()
+                tasks[case] = job
+                doc = Document(
+                    id=uuid4(), kind="report", content_id=other if case == "document" else content
+                )
+                db.add(doc)
+                await db.flush()
+                spec = {
+                    "session_id": str(
+                        foreign if case in ("session", "coherent_foreign") else session
+                    ),
+                    "digest": "frozen",
+                }
+                identity = {"session_id": str(session), "content_id": str(content)}
+                coverage = {
+                    "session_id": str(
+                        foreign if case in ("coverage", "coherent_foreign") else session
+                    ),
+                    "content_id": str(other if case == "content" else content),
+                    "partial": case != "complete",
+                    "gaps": []
+                    if case == "complete"
+                    else [{"reason": "AUDIO_MISSING", "start_ms": 4, "end_ms": 8}],
+                }
+                if case == "missing":
+                    del coverage["session_id"]
+                preview = {"title": "标题", "brief": "摘要"}
+                payload = {
+                    "task_id": str(uuid4() if case == "task" else job),
+                    "coverage": coverage,
+                    "view" if summary else "report": {
+                        **identity,
+                        **preview,
+                        "session_id": str(
+                            foreign if case in ("view", "coherent_foreign") else session
+                        ),
+                        "task_id": str(uuid4()) if case == "publisher" else None,
+                    }
+                    if summary
+                    else preview,
+                }
+                db.add(
+                    DocumentVersion(
+                        id=version,
+                        document_id=doc.id,
+                        revision=1,
+                        origin="ai",
+                        body="正文",
+                        schema_version=schema,
+                        input_hash="other" if case == "digest" else "frozen",
+                        payload=payload,
+                    )
+                )
+                versions = [str(version)]
+                if case == "multi":
+                    versions.append(str(uuid4()))
+                if case == "invalid":
+                    versions = ["invalid"]
+                db.add(
+                    Task(
+                        id=job,
+                        kind=kind,
+                        content_id=content,
+                        state="PARTIAL_SUCCESS",
+                        idempotency_key=str(job),
+                        input_manifest={"semantic_inputs": spec},
+                        result_manifest={"result_version_ids": versions, "output": preview},
+                    )
+                )
+
+        async def allow() -> None:
+            pass
+
+        app = FastAPI()
+        runtime = TaskRuntime(database, limits=load_runtime_config().queues.limits)
+        app.include_router(build_task_router(runtime, require_session=allow, require_csrf=allow))
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            page = await client.get("/tasks", params={"live_session_id": str(session)})
+            assert page.status_code == 200
+            items = {item["id"]: item["context"] for item in page.json()["items"]}
+            leaked = []
+            for case, key in tasks.items():
+                response = await client.get(f"/tasks/{key}")
+                assert response.status_code == 200
+                detail = response.json()
+                contexts = [items[str(key)], detail["context"]]
+                if case in ("ok", "complete"):
+                    assert all(ctx["result_preview"] == "摘要" for ctx in contexts)
+                    assert detail["context"]["result_detail"]["text"]
+                    if case == "complete":
+                        assert detail["outcome"]["coverage_state"] == "COMPLETE"
+                        assert not detail["outcome"]["coverage_gaps"]
+                        continue
+                    assert detail["outcome"]["coverage_state"] == "PARTIAL"
+                    assert detail["outcome"]["coverage_gaps"][0]["reason"] == "AUDIO_MISSING"
+                else:
+                    if detail["outcome"] is not None:
+                        leaked.append((case, "coverage"))
+                    if any(
+                        ctx["result_preview"] or ctx["result_detail"] or ctx["result_summary"]
+                        for ctx in contexts
+                    ):
+                        leaked.append((case, "preview"))
+            assert not leaked, leaked
     finally:
         await database.dispose()

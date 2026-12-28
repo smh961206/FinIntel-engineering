@@ -598,6 +598,21 @@ def verify(context, width, height, *, native_zoom=False):
         check()
         if len(sys.argv) > 1:
             page.screenshot(path=Path(sys.argv[1]) / f"task-running-{width}.png")
+    api[contents + "/live-summary"] = {
+        "session_id": live,
+        "content_id": item["content_id"],
+        "task_id": "00000000-0000-4000-8000-000000000444",
+        "version": "f" * 64,
+        "title": "本场正式报告",
+        "brief": {"heading": "概览", "text": "追溯至本场逐字稿。", "anchor_ids": []},
+        "sections": [],
+        "citations": [],
+        "gaps": [],
+        "limitations": [],
+        "transcribed_bps": None,
+        "partial": True,
+        "simulated": False,
+    }
     item.update(
         kind="live.summary",
         state="SUCCESS",
@@ -647,9 +662,9 @@ def verify(context, width, height, *, native_zoom=False):
     expect(outputs).to_contain_text("本步产出")
     expect(outputs).to_contain_text("办公室相配与表态顾虑的补充")
     expect(outputs).to_contain_text("办公室不必金碧辉煌。")
-    expect(outputs.get_by_role("link", name="查看直播总结")).to_have_count(0)
+    expect(outputs.get_by_role("link", name="查看整场总结")).to_have_count(0)
     expect(
-        panel.locator("header").get_by_role("link", name="查看直播总结")
+        panel.locator("header").get_by_role("link", name="查看整场总结")
     ).to_have_attribute("href", "/live/" + live)
     overview = panel.get_by_role("region", name="执行概况")
     expect(overview).to_contain_text("¥0.053984")
@@ -663,7 +678,21 @@ def verify(context, width, height, *, native_zoom=False):
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-summary-{width}.png")
 
+    # 任务声明了结果版本，但 API 未能核对归属。不能借同场另一报告显示预览或覆盖。
+    item.update(result_version_ids=[version], outcome=None)
+    meta.update(result_detail=None, result_preview=None, result_summary=None)
+    page.reload()
+    expect(panel.locator("h1").get_by_role("link")).to_have_attribute(
+        "href", "/live/" + live
+    )
+    expect(panel.get_by_role("link", name="查看整场总结")).to_have_count(0)
+    expect(panel.get_by_text("办公室宜与身份相称。")).to_have_count(0)
+    expect(panel.get_by_text("追溯至本场逐字稿。")).to_have_count(0)
+    expect(panel.get_by_text("以下缺口来自生成结果时使用的源材料。")).to_have_count(0)
+    check()
+
     item.update(
+        result_version_ids=[],
         kind="prompt.test.topics",
         state="SUCCESS",
         progress=1,

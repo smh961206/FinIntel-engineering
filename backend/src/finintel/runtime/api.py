@@ -11,8 +11,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime, BeforeValidator
+from sqlalchemy import select
 
-from finintel.db.models import DocumentVersion, Task, TaskAttempt
+from finintel.db.models import DocumentVersion, TaskAttempt
 from finintel.db.session import Database
 from finintel.history import delete_record
 from finintel.live_reprocess import LiveReprocessRequest, LiveReprocessResult, reprocess
@@ -38,7 +39,7 @@ from finintel.runtime.models import (
     TaskPage,
     TaskSort,
 )
-from finintel.runtime.service import TaskRuntime
+from finintel.runtime.service import TaskRuntime, TaskView
 from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_filters import BillingState, TaskFilters, TaskFocus, TaskPlatform
@@ -55,34 +56,43 @@ class TaskDetail(TaskDTO):
     outcome: TaskOutcomeDTO | None = None
 
 
-async def _task_outcome(runtime: TaskRuntime, task: Task) -> TaskOutcomeDTO | None:
-    if task.state not in (TaskState.SUCCESS.value, TaskState.PARTIAL_SUCCESS.value):
+async def _task_outcome(runtime: TaskRuntime, view: TaskView) -> TaskOutcomeDTO | None:
+    """只读任务上下文已核对归属的不可变报告版本，不沿原始版本列表回查其他结果。"""
+    task = view.task
+    detail = view.context.result_detail if view.context else None
+    if (
+        task.kind not in ("live.summary", "live.partial_report")
+        or task.state not in (TaskState.SUCCESS.value, TaskState.PARTIAL_SUCCESS.value)
+        or detail is None
+        or detail.version_id is None
+    ):
         return None
-    ids = task.result_manifest.get("result_version_ids")
-    if not isinstance(ids, list):
-        return None
+    coverage = DocumentVersion.payload["coverage"]
     async with runtime.database.session() as db:
-        for value in reversed(ids):
-            try:
-                version = await db.get(DocumentVersion, uuid.UUID(str(value)))
-            except ValueError:
-                continue
-            coverage = version.payload.get("coverage") if version else None
-            if not isinstance(coverage, dict) or type(coverage.get("partial")) is not bool:
-                continue
-            gaps = coverage.get("gaps")
-            parsed = [
-                CoverageGapDTO.model_validate(
-                    {key: item[key] for key in ("reason", "start_ms", "end_ms") if key in item}
+        row = (
+            await db.execute(
+                select(coverage["partial"], coverage["gaps"]).where(
+                    DocumentVersion.id == detail.version_id
                 )
-                for item in (gaps if isinstance(gaps, list) else [])
-                if isinstance(item, dict)
-            ]
-            return TaskOutcomeDTO(
-                coverage_state="PARTIAL" if coverage["partial"] else "COMPLETE",
-                coverage_gaps=parsed if coverage["partial"] else [],
             )
-    return None
+        ).one_or_none()
+    if row is None or type(row[0]) is not bool:
+        return None
+    partial, gaps = row
+    try:
+        parsed = [
+            CoverageGapDTO.model_validate(
+                {key: item[key] for key in ("reason", "start_ms", "end_ms") if key in item}
+            )
+            for item in (gaps if partial and isinstance(gaps, list) else [])
+            if isinstance(item, dict)
+        ]
+    except ValueError:
+        return None
+    return TaskOutcomeDTO(
+        coverage_state="PARTIAL" if partial else "COMPLETE",
+        coverage_gaps=parsed,
+    )
 
 
 def _parse_csv(value: str | None) -> list[str] | None:
@@ -275,7 +285,7 @@ def build_task_router(
         return TaskDetail(
             **view.dto().model_dump(),
             delete_blocker=view.delete_blocker,
-            outcome=await _task_outcome(runtime, view.task),
+            outcome=await _task_outcome(runtime, view),
         )
 
     @router.get("/tasks/{id}/trace", operation_id="getTaskTrace", dependencies=auth)

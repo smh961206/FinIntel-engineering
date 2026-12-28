@@ -1,63 +1,48 @@
 import asyncio
-from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import pytest
+
 from finintel.runtime.api import _task_outcome
+from finintel.runtime.service import TaskRuntime, TaskView
 
 
-class _Session:
-    def __init__(self, version: object) -> None:
-        self.version = version
-
-    async def __aenter__(self) -> "_Session":
-        return self
-
-    async def __aexit__(self, *args: object) -> None:
-        return None
-
-    async def get(self, model: object, key: object) -> object:
-        return self.version
+def _runtime(partial: bool, gaps: list[dict[str, object]]) -> Mock:
+    runtime = Mock(spec=TaskRuntime)
+    runtime.database = Mock()
+    session = AsyncMock()
+    runtime.database.session.return_value = session
+    result = Mock()
+    result.one_or_none.return_value = (partial, gaps)
+    session.__aenter__.return_value.execute.return_value = result
+    return runtime
 
 
-class _Database:
-    def __init__(self, version: object) -> None:
-        self.version = version
-
-    def session(self) -> _Session:
-        return _Session(self.version)
-
-
-def _runtime(version: object) -> SimpleNamespace:
-    return SimpleNamespace(database=_Database(version))
+def _view() -> Mock:
+    view = Mock(spec=TaskView)
+    view.task.state = "PARTIAL_SUCCESS"
+    view.task.kind = "live.summary"
+    version_id = uuid4()
+    view.task.result_manifest = {"result_version_ids": [str(version_id)]}
+    view.context.result_detail.version_id = version_id
+    return view
 
 
 def test_partial_coverage_is_reported_separately_from_execution_success() -> None:
-    version_id = uuid4()
-    task = SimpleNamespace(
-        state="PARTIAL_SUCCESS",
-        result_manifest={"result_version_ids": [str(version_id)]},
-    )
     runtime = _runtime(
-        SimpleNamespace(
-            payload={
-                "coverage": {
-                    "partial": True,
-                    "gaps": [
-                        {
-                            "reason": "MEDIA_DISCONTINUITY",
-                            "start_ms": 129112,
-                            "end_ms": 135559,
-                            "precision": "SEGMENT",
-                        },
-                        {"reason": "AUDIO_MISSING", "start_ms": 199626, "end_ms": 199642},
-                    ],
-                }
-            }
-        )
+        True,
+        [
+            {
+                "reason": "MEDIA_DISCONTINUITY",
+                "start_ms": 129112,
+                "end_ms": 135559,
+                "precision": "SEGMENT",
+            },
+            {"reason": "AUDIO_MISSING", "start_ms": 199626, "end_ms": 199642},
+        ],
     )
-
-    outcome = asyncio.run(_task_outcome(runtime, task))  # type: ignore[arg-type]
-
+    outcome = asyncio.run(_task_outcome(runtime, _view()))
     assert outcome is not None
     assert outcome.execution_state == "SUCCEEDED"
     assert outcome.coverage_state == "PARTIAL"
@@ -68,6 +53,33 @@ def test_partial_coverage_is_reported_separately_from_execution_success() -> Non
 
 
 def test_partial_success_without_published_coverage_keeps_legacy_semantics() -> None:
-    task = SimpleNamespace(state="PARTIAL_SUCCESS", result_manifest={"result_version_ids": []})
+    view = _view()
+    view.task.result_manifest = {"result_version_ids": []}
+    view.context = None
+    runtime = _runtime(False, [])
+    assert asyncio.run(_task_outcome(runtime, view)) is None
+    runtime.database.session.assert_not_called()
 
-    assert asyncio.run(_task_outcome(_runtime(None), task)) is None  # type: ignore[arg-type]
+
+@pytest.mark.parametrize("kind", ["live.summary", "live.partial_report"])
+def test_only_verified_report_versions_can_show_complete_coverage(kind: str) -> None:
+    view = _view()
+    view.task.kind = kind
+    runtime = _runtime(False, [])
+    result = asyncio.run(_task_outcome(runtime, view))
+    assert result is not None
+    assert result.coverage_state == "COMPLETE"
+    assert not result.coverage_gaps
+    view.context.result_detail = None
+    assert asyncio.run(_task_outcome(runtime, view)) is None
+    runtime.database.session.assert_called_once()
+
+
+def test_report_index_does_not_inherit_coverage_and_invalid_gaps_are_not_displayed() -> None:
+    view = _view()
+    view.task.kind = "live.partial_report.index"
+    runtime = _runtime(True, [{"reason": "AUDIO_MISSING"}])
+    assert asyncio.run(_task_outcome(runtime, view)) is None
+    runtime.database.session.assert_not_called()
+    view.task.kind = "live.summary"
+    assert asyncio.run(_task_outcome(runtime, view)) is None

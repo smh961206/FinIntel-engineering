@@ -1,10 +1,10 @@
 """任务中心只读展示；只提取明确允许展示的业务字段。"""
 
 import re
-from typing import Literal, cast
+from typing import Literal, NamedTuple, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, func, or_, select
+from sqlalchemy import ColumnElement, Select, Text, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Subquery
 
@@ -372,16 +372,18 @@ def task_review_detail(task: Task, *, detail: bool) -> TaskReviewDetail | None:
 _TEXT_RESULTS = {
     "live_segment.asr": ("raw_asr", "raw_asr.v1"),
     "live_segment.correct": ("transcript", "transcript-correction.v1"),
-    "live.partial_report": ("report", "live-partial-offline-v1"),
 }
-_SUMMARY_SCHEMA = "transcript_final_v1"
+_REPORT_SCHEMAS = {
+    "live.summary": "transcript_final_v1",
+    "live.partial_report": "live-partial-offline-v1",
+}
 _PREVIEW_LENGTH = 160
 _MAX_SUMMARY_SECTIONS = 80
 
 
-def _text_result_id(task: Task) -> UUID | None:
+def _single_result_id(task: Task) -> UUID | None:
     ids = task.result_manifest.get("result_version_ids")
-    if task.kind not in _TEXT_RESULTS or not isinstance(ids, list) or len(ids) != 1:
+    if not isinstance(ids, list) or len(ids) != 1:
         return None
     try:
         return UUID(ids[0]) if isinstance(ids[0], str) else None
@@ -440,32 +442,88 @@ def _coverage_summary(value: object) -> str:
     return "；".join(parts) or "覆盖范围未知"
 
 
+class _ReportResult(NamedTuple):
+    version_id: UUID
+    data: dict[str, object]
+    body: str
+    coverage: object
+    limitations: object
+
+
+async def _owned_reports(
+    db: AsyncSession, tasks: list[Task], kind: str, *, detail: bool
+) -> dict[UUID, _ReportResult]:
+    """按冻结版本批量核对归属。允许历史版本，不用当前报告替代任务产物。"""
+    owners = {
+        task.id: (task, version)
+        for task in tasks
+        if task.kind == kind
+        and task.content_id is not None
+        and (version := _single_result_id(task)) is not None
+    }
+    if not owners:
+        return {}
+    summary = kind == "live.summary"
+    payload = DocumentVersion.payload
+    coverage = payload["coverage"]
+    view = payload["view"]
+    query = (
+        select(
+            DocumentVersion.id,
+            Document.content_id,
+            LiveSession.id,
+            DocumentVersion.input_hash,
+            payload["task_id"].astext,
+            view if summary else payload["report"],
+            DocumentVersion.body if detail and not summary else literal(""),
+            coverage["partial"] if summary else coverage,
+            payload["limitations"],
+        )
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .join(LiveSession, LiveSession.content_id == Document.content_id)
+        .where(
+            DocumentVersion.id.in_({version for _, version in owners.values()}),
+            Document.kind == "report",
+            DocumentVersion.schema_version == _REPORT_SCHEMAS[kind],
+            coverage["session_id"].astext == LiveSession.id.cast(Text),
+            coverage["content_id"].astext == Document.content_id.cast(Text),
+        )
+    )
+    if summary:
+        query = query.where(
+            view["session_id"].astext == LiveSession.id.cast(Text),
+            view["content_id"].astext == Document.content_id.cast(Text),
+            or_(
+                view["task_id"].astext.is_(None),
+                view["task_id"].astext == payload["task_id"].astext,
+            ),
+        )
+    rows = {row[0]: row for row in await db.execute(query)}
+    results = {}
+    for task_id, (task, version) in owners.items():
+        row = rows.get(version)
+        if row is None:
+            continue
+        _, content, session, digest, publisher, data, body, scope, limits = row
+        spec = _mapping(task.input_manifest.get("semantic_inputs"))
+        if (
+            content == task.content_id
+            and spec.get("session_id") == str(session)
+            and spec.get("content_id", str(content)) == str(content)
+            and publisher == str(task_id)
+            and digest
+            and spec.get("digest") == digest
+        ):
+            results[task_id] = _ReportResult(version, _mapping(data), body, scope, limits)
+    return results
+
+
 async def read_auxiliary_results(
     db: AsyncSession, tasks: list[Task], *, detail: bool
 ) -> dict[UUID, tuple[str | None, TaskResultDetail | None, str | None]]:
     """阶段报告和报告索引只展示冻结产物、覆盖与来源计数，不提供正式结果定位。"""
 
-    report_ids = {
-        task.id: _text_result_id(task) for task in tasks if task.kind == "live.partial_report"
-    }
-    report_versions = {
-        version_id: task_id for task_id, version_id in report_ids.items() if version_id is not None
-    }
-    rows = {}
-    if report_versions:
-        for row in await db.execute(
-            select(
-                DocumentVersion.id,
-                Document.content_id,
-                Document.kind,
-                DocumentVersion.schema_version,
-                DocumentVersion.body,
-                DocumentVersion.payload,
-            )
-            .join(Document, Document.id == DocumentVersion.document_id)
-            .where(DocumentVersion.id.in_(set(report_versions)))
-        ):
-            rows[row[0]] = row
+    reports = await _owned_reports(db, tasks, "live.partial_report", detail=detail)
     index_specs: dict[UUID, tuple[UUID, str, str]] = {}
     for task in tasks:
         if task.kind != "live.partial_report.index":
@@ -508,26 +566,17 @@ async def read_auxiliary_results(
             chunk_counts[(version_id, revision)] = (int(total), int(linked))
     results: dict[UUID, tuple[str | None, TaskResultDetail | None, str | None]] = {}
     for task in tasks:
-        report_version_id = report_ids.get(task.id)
-        if report_version_id is not None:
-            report_row = rows.get(report_version_id)
-            if (
-                report_row is None
-                or task.content_id is None
-                or report_row[1] != task.content_id
-                or (report_row[2], report_row[3]) != ("report", "live-partial-offline-v1")
-            ):
-                continue
-            payload = _mapping(report_row[5])
-            report = _mapping(payload.get("report"))
+        if task.id in reports:
+            owned = reports[task.id]
+            report = owned.data
             title = _plain(report.get("title")) or "阶段报告"
             preview = _plain(report.get("brief")) or title
-            coverage = _coverage_summary(payload.get("coverage"))
+            coverage = _coverage_summary(owned.coverage)
             results[task.id] = (
                 preview,
                 TaskResultDetail(
-                    version_id=report_row[0],
-                    text=report_row[4],
+                    version_id=owned.version_id,
+                    text=owned.body,
                     source_text=None,
                     edits=None,
                     title=title,
@@ -624,16 +673,6 @@ def format_summary_text(
     return "\n\n".join(parts)
 
 
-def _summary_version_id(task: Task) -> UUID | None:
-    ids = task.result_manifest.get("result_version_ids")
-    if task.kind != "live.summary" or not isinstance(ids, list) or len(ids) != 1:
-        return None
-    try:
-        return UUID(ids[0]) if isinstance(ids[0], str) else None
-    except ValueError:
-        return None
-
-
 def _summary_detail(
     version_id: UUID | None,
     parsed: tuple[str | None, str | None, list[TaskResultSection]],
@@ -653,7 +692,7 @@ def _summary_detail(
 async def read_text_results(
     db: AsyncSession, tasks: list[Task], *, detail: bool
 ) -> dict[UUID, tuple[str | None, TaskResultDetail | None, CorrectionSource | None]]:
-    result_ids = {task.id: _text_result_id(task) for task in tasks}
+    result_ids = {task.id: _single_result_id(task) for task in tasks if task.kind in _TEXT_RESULTS}
     ids = {key for key in result_ids.values() if key is not None}
     if not ids:
         return {}
@@ -673,7 +712,7 @@ async def read_text_results(
     versions = {row[0]: row for row in rows}
     results = {}
     for task in tasks:
-        key = result_ids[task.id]
+        key = result_ids.get(task.id)
         row = versions.get(key) if key is not None else None
         if row is None or row[1] != task.content_id or task.content_id is None:
             continue
@@ -732,49 +771,25 @@ def partial_summary_scope(limitations: object, coverage_partial: object) -> str 
 async def read_summary_results(
     db: AsyncSession, tasks: list[Task], *, detail: bool
 ) -> dict[UUID, tuple[str | None, str | None, TaskResultDetail | None, str | None]]:
-    published: dict[UUID, UUID] = {}
+    published = await _owned_reports(db, tasks, "live.summary", detail=detail)
     parsed_outputs: dict[UUID, tuple[str | None, str | None, list[TaskResultSection]]] = {}
     for task in tasks:
         if task.kind != "live.summary" or task.content_id is None:
             continue
-        version_id = _summary_version_id(task)
-        if version_id is not None:
-            published[task.id] = version_id
+        # 版本登记不完整或归属不符时，不能退回未核对的阶段输出。
+        if task.result_manifest.get("result_version_ids") not in (None, []):
             continue
         if task.state not in ("SUCCESS", "PARTIAL_SUCCESS"):
             continue
         parsed = summary_from_output(task.result_manifest.get("output"))
         if parsed is not None:
             parsed_outputs[task.id] = parsed
-    views: dict[UUID, tuple[UUID | None, str, str, object, object, object]] = {}
-    if published:
-        rows = await db.execute(
-            select(
-                DocumentVersion.id,
-                Document.content_id,
-                Document.kind,
-                DocumentVersion.schema_version,
-                DocumentVersion.payload["view"],
-                DocumentVersion.payload["limitations"],
-                DocumentVersion.payload["coverage"]["partial"],
-            )
-            .join(Document, Document.id == DocumentVersion.document_id)
-            .where(DocumentVersion.id.in_(set(published.values())))
-        )
-        views = {row[0]: (row[1], row[2], row[3], row[4], row[5], row[6]) for row in rows}
     results: dict[UUID, tuple[str | None, str | None, TaskResultDetail | None, str | None]] = {}
     tasks_by_id = {task.id: task for task in tasks}
-    for task_id, version_id in published.items():
+    for task_id, owned in published.items():
         task = tasks_by_id[task_id]
-        row = views.get(version_id)
-        if (
-            row is None
-            or task.content_id is None
-            or row[0] != task.content_id
-            or (row[1], row[2]) != ("report", _SUMMARY_SCHEMA)
-        ):
-            continue
-        parsed = summary_from_view(row[3], task.content_id)
+        assert task.content_id is not None
+        parsed = summary_from_view(owned.data, task.content_id)
         if parsed is None:
             continue
         title, brief, sections = parsed
@@ -782,8 +797,8 @@ async def read_summary_results(
         results[task_id] = (
             preview,
             title,
-            _summary_detail(version_id, parsed) if detail else None,
-            partial_summary_scope(row[4], row[5]),
+            _summary_detail(owned.version_id, parsed) if detail else None,
+            partial_summary_scope(owned.limitations, owned.coverage),
         )
     for task_id, parsed in parsed_outputs.items():
         task = tasks_by_id[task_id]
