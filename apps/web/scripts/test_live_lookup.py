@@ -61,6 +61,7 @@ def verify(
     check_captions: bool = False,
     check_editions: bool = False,
     check_preview: bool = False,
+    live_sample: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -213,6 +214,12 @@ def verify(
                 },
             ],
         }
+    if live_sample:
+        api[playback] = {
+            "session_id": key(1),
+            "items": [],
+            "live": {"run_id": key(4), "start_ms": 0, "end_ms": 30000},
+        }
     calls: list[int] = []
     pending: list[Route] = []
     streams: list[Route] = []
@@ -297,6 +304,20 @@ def verify(
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif (
+            live_sample
+            and clip
+            and path.startswith(
+                playback.removesuffix("/playback") + "/hls/" + key(4) + "/"
+            )
+        ):
+            part = clip.parent / Path(path).name
+            route.fulfill(
+                body=part.read_bytes(),
+                content_type="application/vnd.apple.mpegurl"
+                if part.suffix == ".m3u8"
+                else "video/mp2t",
+            )
         elif clip and path.startswith(
             playback.removesuffix("/playback") + "/archive-hls/"
         ):
@@ -420,6 +441,33 @@ def verify(
         tabs = page.get_by_role("group", name="切换工作区")
         expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
         expect(video).to_be_visible()
+        if live_sample:
+            # 直播窗口与已封存 MP4 分别验收。原生 HLS 能力探测阳性也未必能回看早期位置。
+            page.wait_for_function(
+                """() => {
+                const v=document.querySelector("video:not([hidden])");
+                return v?.readyState>=2 && !v.paused;
+            }""",
+                timeout=12000,
+            )
+            original = video.element_handle()
+            rail = media.get_by_role("slider", name="会话回放位置")
+            box = rail.bounding_box()
+            assert box and original
+            y = box["y"] + box["height"] / 2
+            page.mouse.move(box["x"] + box["width"] - 7, y)
+            page.mouse.down()
+            page.mouse.move(box["x"] + 7 + (box["width"] - 14) * 7.5 / 30, y, steps=4)
+            tooltip = media.get_by_role("tooltip")
+            expect(tooltip).to_contain_text("跨页主题")
+            expect(tooltip).to_contain_text("00:00:07")
+            expect(tooltip.locator("canvas")).to_be_visible()
+            assert original.evaluate("v=>v.isConnected && !v.paused && v.currentTime>9")
+            page.mouse.up()
+            assert not errors, errors
+            context.close()
+            print(width, "合成 HLS 直播拖动目标帧解码通过，原播放保留")
+            return
         if check_preview:
             caption = media.get_by_role("note", name="视频字幕")
             expect(caption).to_contain_text("竖屏回放")
@@ -1454,6 +1502,39 @@ if __name__ == "__main__":
             )
             for w, h in [(320, 640), (390, 844), (1440, 900)]:
                 verify(browser, root, True, w, h, portrait, check_preview=True)
+            playlist = Path(folder) / "index.m3u8"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=160x90:rate=10:duration=30",
+                    "-c:v",
+                    "libx264",
+                    "-threads",
+                    "1",
+                    "-g",
+                    "60",
+                    "-sc_threshold",
+                    "0",
+                    "-f",
+                    "hls",
+                    "-hls_time",
+                    "6",
+                    "-hls_playlist_type",
+                    "event",
+                    "-hls_flags",
+                    "omit_endlist",
+                    str(playlist),
+                ],
+                check=True,
+                timeout=15,
+            )
+            verify(browser, root, True, 1440, 900, playlist, live_sample=True)
             if "--player-only" in sys.argv:
                 for w, h in [(320, 640), (1440, 900)]:
                     verify(browser, root, True, w, h, clip, check_continuous=True)

@@ -957,7 +957,7 @@ export function LiveWorkbench({
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-lg">
             <ContentTabs
               aria-label="切换工作区"
-              className="reading-tabs mb-3 flex-nowrap items-center gap-1 border-b border-border bg-surface px-2 pt-1.5"
+              className="reading-tabs mb-2 flex-nowrap items-center gap-1 border-b border-border bg-surface px-2 pt-1.5"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel(panels[0] ?? defaultReadingPanel);
                 else if (event.key === "End") switchPanel(panels.at(-1) ?? defaultReadingPanel);

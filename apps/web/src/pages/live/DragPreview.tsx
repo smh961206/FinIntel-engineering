@@ -64,12 +64,21 @@ export function DragPreview({
         if (!video || seconds >= video.duration) return release();
         video.currentTime = seconds;
       };
-      if (!stream || video.canPlayType("application/vnd.apple.mpegurl")) {
+      // 与主播放器保持相同的时间轴。部分浏览器宣称支持原生 HLS，却会将早期位置钳制在直播边缘。
+      if (
+        !stream ||
+        (typeof MediaSource === "undefined" && video.canPlayType("application/vnd.apple.mpegurl"))
+      ) {
         video.src = url;
         return;
       }
       const { default: Hls } = await import("hls.js");
-      if (disposed || !Hls.isSupported()) return release();
+      if (disposed) return;
+      if (!Hls.isSupported()) {
+        if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = url;
+        else release();
+        return;
+      }
       engine = new Hls({
         startPosition: seconds,
         maxBufferLength: 1,
