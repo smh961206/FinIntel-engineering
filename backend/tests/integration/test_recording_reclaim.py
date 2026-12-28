@@ -25,7 +25,7 @@ from finintel.db.models import (
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_read import detail_query
 from finintel.recording.archive_check import check_run
-from finintel.recording.input_journal import InputEvidence, verify_input
+from finintel.recording.input_journal import InputEvidence, input_name, verify_input
 from finintel.recording.lease import Video
 from finintel.recording.reclaim import advance, prepare
 from finintel.recording.replicas import _remux, rebuild
@@ -37,11 +37,12 @@ pytestmark = [
 ]
 
 
-def test_reclaim(tmp_path: Path) -> None:
-    asyncio.run(_exercise(tmp_path.resolve()))
+@pytest.mark.parametrize("container", ["flv", "mp4", "mpegts"])
+def test_reclaim(tmp_path: Path, container: str) -> None:
+    asyncio.run(_exercise(tmp_path.resolve(), container))
 
 
-async def _exercise(root: Path) -> None:
+async def _exercise(root: Path, container: str) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         _, content, sid = await create_live(database)
@@ -85,9 +86,9 @@ async def _exercise(root: Path) -> None:
             timeout=15,
         )
         ts = folder / "spool-000000.ts"
-        raw = folder / "capture-input.flv"
+        raw = folder / input_name(container)
         _remux(mkv, ts, "mpegts", 0, 4000)
-        _remux(mkv, raw, "flv", 0, 4000)
+        _remux(mkv, raw, container, 0, 4000)
         source = raw.read_bytes()
         raw.write_bytes(source[:1000])
         part = folder / "capture-input-000001.part"
@@ -95,6 +96,7 @@ async def _exercise(root: Path) -> None:
         identity = {"run": str(rid), "session": str(sid), "fence": 1}
         original = {
             "name": raw.name,
+            **({"format": container} if container != "flv" else {}),
             "size": len(source),
             "parts": [1000, len(source) - 1000],
             "sha256": hashlib.sha256(source).hexdigest(),
@@ -298,6 +300,61 @@ async def _exercise(root: Path) -> None:
         )
         assert not ts.exists()
         assert not raw.exists()
-        print("合成 TS 和分卷回收并重建通过", total, "字节")
+        print("合成 TS 和分卷回收并重建通过", container, total, "字节")
+    finally:
+        await database.dispose()
+
+
+def test_poll_history_scope() -> None:
+    asyncio.run(_history())
+
+
+async def _history() -> None:
+    from datetime import timedelta
+
+    from fastapi import HTTPException
+
+    from finintel.collection.poll_history import poll_entry, poll_page
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, sid = await create_live(database)
+        _, _, other = await create_live(database)
+        now = datetime.now(UTC)
+        async with database.session() as db, db.begin():
+            account = (await db.get_one(LiveSession, sid)).account_id
+            for n in range(37):
+                end = now + timedelta(seconds=n // 2)
+                db.add(
+                    poll_entry(
+                        sid,
+                        account,
+                        "UNKNOWN",
+                        "LIMITED",
+                        end - timedelta(milliseconds=258),
+                        end,
+                        end + timedelta(seconds=30),
+                    )
+                )
+            db.add(poll_entry(sid, uuid4(), "LIVE", None, None, now, None))
+            foreign = poll_entry(other, account, "OFFLINE", None, None, now, None)
+            db.add(foreign)
+        async with database.session() as db:
+            one = await poll_page(db, sid, None)
+        assert len(one.items) == 30
+        assert one.next_cursor
+        async with database.session() as db:
+            two = await poll_page(db, sid, one.next_cursor)
+        assert len(two.items) == 7
+        assert two.next_cursor is None
+        items = [*one.items, *two.items]
+        assert len({i.id for i in items}) == 37
+        assert all(i.reason == "LIMITED" and i.duration_ms == 258 for i in items)
+        assert all(i.status == "UNKNOWN" for i in items)
+        assert str(account) not in one.model_dump_json()
+        async with database.session() as db:
+            with pytest.raises(HTTPException) as exc:
+                await poll_page(db, sid, foreign.id)
+            assert exc.value.status_code == 400
     finally:
         await database.dispose()

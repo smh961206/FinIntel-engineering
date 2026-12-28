@@ -39,6 +39,10 @@ class Store:
 
 @pytest.fixture(scope="module")
 def flv() -> bytes:
+    return _sample(8, "flv")
+
+
+def _sample(seconds: int, container: str) -> bytes:
     return subprocess.run(
         [
             "ffmpeg",
@@ -47,11 +51,11 @@ def flv() -> bytes:
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=size=160x90:rate=5:duration=8",
+            f"testsrc2=size=160x90:rate=5:duration={seconds}",
             "-f",
             "lavfi",
             "-i",
-            "sine=sample_rate=16000:duration=8",
+            f"sine=sample_rate=16000:duration={seconds}",
             "-c:v",
             "libx264",
             "-threads",
@@ -65,7 +69,7 @@ def flv() -> bytes:
             "-c:a",
             "aac",
             "-f",
-            "flv",
+            container,
             "pipe:1",
         ],
         check=True,
@@ -357,3 +361,56 @@ def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path, part_byte
         },
     )
     assert verify_tail(tmp_path, run).videos == videos
+
+
+@pytest.mark.parametrize("container", ["mpegts", "flv"])
+def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) -> None:
+    """走录制器双输出，不能用转封装后时长相似代替原始摘要。"""
+
+    from finintel.recording.lease import Video
+    from finintel.recording.replicas import prove_replicas
+    from finintel.recording.rolling import sealed_digest, spool_inventory
+
+    root = tmp_path.resolve()
+    live = Session(uuid4(), datetime.now(UTC))
+    sample = _sample(68, container)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for offset in range(0, len(sample), 32768):
+            yield sample[offset : offset + 32768]
+
+    async def prepare(ticket: Ticket) -> None:
+        return None
+
+    store = Store()
+    capture = asyncio.run(
+        RecorderSupervisor(root, store).capture(
+            live,
+            uuid4(),
+            TrialStream(chunks(), continuous=True, input_format=lambda: container),
+            start_ms=0,
+            before_start=prepare,
+        )
+    )
+    folder = root / capture.run_id.hex
+    m = folder / "manifest.json"
+    doc = json.loads(m.read_bytes())
+    clips = tuple(Video(**row) for row in doc["videos"])
+    assert len(clips) == 2
+    assert len(capture.spools) == 12
+    info = spool_inventory(doc)
+    assert info == {"ts_count": 12, "ts_bytes": sum(p.path.stat().st_size for p in capture.spools)}
+    run = RecordingRun(
+        id=capture.run_id,
+        session_id=live.session_id,
+        fence=doc["fence"],
+        process_info=store.info,
+    )
+    assert store.info["ts_bytes"] == info["ts_bytes"]
+    raw = folder / store.info["input_capture"]["name"]
+    assert raw.read_bytes() == sample
+    paths = [m, raw, *(p.path for p in capture.spools), *(p.path for p in capture.videos)]
+    before = [sealed_digest(p) for p in paths]
+    with pytest.raises(ValueError, match="TS 无法逐字节重建"):
+        prove_replicas(folder, run, include_input=False)
+    assert [sealed_digest(p) for p in paths] == before

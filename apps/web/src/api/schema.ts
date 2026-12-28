@@ -515,6 +515,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live-sessions/{session_id}/polls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本场已提交的逐次轮询，按时间倒序，每页 30 条 */
+        get: operations["listLivePolls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/live-sessions/{session_id}/playback": {
         parameters: {
             query?: never;
@@ -3171,6 +3188,26 @@ export interface components {
             errno_name?: string | null;
             ffmpeg_error_code?: string | null;
             ffmpeg_exit_code?: number | null;
+        };
+        LivePollEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            checked_at: string;
+            duration_ms: number | null;
+            /** @enum {string} */
+            status: "LIVE" | "OFFLINE" | "UNKNOWN";
+            /** @enum {string|null} */
+            reason: "AUTH" | "BINDING" | "ERROR" | "LIMITED" | "PAUSED" | "VERIFY" | null;
+            /** Format: date-time */
+            next_at: string | null;
+        };
+        LivePollPage: {
+            /** Format: uuid */
+            session_id: string;
+            items: components["schemas"]["LivePollEntry"][];
+            /** Format: uuid */
+            next_cursor: string | null;
         };
         /**
          * @description 按运行序号返回的本场录制证据。字节数为清单或登记值，不代表磁盘实占或可回收量。时间缺失不补算。
@@ -6628,6 +6665,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listLivePolls: {
+        parameters: {
+            query?: {
+                before?: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅返回本场和本账号的轮询结果，旧场次不回填。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LivePollPage"];
+                };
             };
             400: components["responses"]["HTTP400"];
             401: components["responses"]["HTTP401"];

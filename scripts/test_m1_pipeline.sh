@@ -101,6 +101,10 @@ fi
 if [[ "${1:-}" == "--business-notices" ]]; then
   temporary_owner_password="$PGPASSWORD"
 fi
+if [[ "${1:-}" == --recording-reclaim ]]; then
+  M101_TEST_PORT="$port" python -m pytest -q --tb=short -m integration \
+    tests/integration/test_collector_credentials.py::test_live_poll_renews_before_slow_query_and_can_confirm_end
+fi
 export PGUSER=finintel_app PGPASSWORD="$POSTGRES_PASSWORD-app"
 unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"

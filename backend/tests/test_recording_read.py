@@ -66,6 +66,7 @@ def test_access_denied_before_lookup() -> None:
     client, db = api(allowed=False)
     assert client.get("/live-sessions", params={"cursor": str(uuid4())}).status_code == 401
     assert client.get(f"/live-sessions/{uuid4()}").status_code == 401
+    assert client.get(f"/live-sessions/{uuid4()}/polls").status_code == 401
     db.execute.assert_not_awaited()
     db.scalar.assert_not_awaited()
 

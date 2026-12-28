@@ -18,7 +18,8 @@ from finintel.db.models import (
     VersionCitation,
 )
 from finintel.history import visible
-from finintel.runtime.task_delivery import _clear, _json, _uuid
+from finintel.runtime.exception_receipts import receipt_uuid as _uuid
+from finintel.runtime.task_delivery import _clear, _json
 
 
 def replacements(ids: list[UUID] | None = None) -> CTE:
