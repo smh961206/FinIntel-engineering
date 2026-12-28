@@ -6,7 +6,7 @@ from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import Field
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import String, func, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -134,6 +134,33 @@ async def _session(db: AsyncSession, pilot: CorrectionPilot) -> LiveSession | No
     return None if blocked else live
 
 
+async def raw_anchor(
+    db: AsyncSession, line: TranscriptSegment, raw: DocumentVersion, *, require_receipt: bool
+) -> SourceAnchor | None:
+    """校对按成功识别回执选原始引用。校时派生版本另行核验父版本。"""
+    query = select(SourceAnchor).where(
+        SourceAnchor.source_version_id == raw.id,
+        SourceAnchor.artifact_id == line.artifact_id,
+        SourceAnchor.part_no == line.part_no,
+        SourceAnchor.start_ms == line.start_ms,
+        SourceAnchor.end_ms == line.end_ms,
+        SourceAnchor.precision == line.precision,
+        SourceAnchor.quote_text == raw.body,
+    )
+    if require_receipt:
+        query = query.join(
+            Task, Task.result_manifest["anchor_id"].astext == SourceAnchor.id.cast(String)
+        ).where(
+            Task.content_id == line.content_id,
+            Task.kind == "live_segment.asr",
+            Task.state == "SUCCESS",
+            Task.result_manifest.contains(
+                {"raw_version_id": str(raw.id), "segment_id": str(line.id), "simulated": False}
+            ),
+        )
+    return await db.scalar(query.order_by(SourceAnchor.id).limit(1))
+
+
 async def _asr_source(
     db: AsyncSession, content_id: UUID, line_id: UUID, raw_id: UUID, anchor_id: UUID
 ) -> UUID | None:
@@ -168,6 +195,7 @@ async def _neighbors(db: AsyncSession, line: TranscriptSegment) -> dict[str, tup
                 TranscriptSegment.sequence_no.in_((line.sequence_no - 1, line.sequence_no + 1)),
                 Document.state == "active",
                 Document.kind == "raw_asr",
+                Document.content_id == line.content_id,
             )
         )
     ).all()
@@ -278,20 +306,19 @@ async def scan_real_correction(
         )
         if remaining is not None and remaining <= 0:
             return None
-        rows = select(TranscriptSegment, DocumentVersion, SourceAnchor.id).join(
+        # 分页单位是分片。引用是一对多关系，直接联表会挤占同页其他分片。
+        rows = select(TranscriptSegment, DocumentVersion).join(
             Document, Document.id == TranscriptSegment.raw_document_id
         )
-        rows = rows.join(DocumentVersion, DocumentVersion.id == Document.current_version_id).join(
-            SourceAnchor, SourceAnchor.source_version_id == DocumentVersion.id
-        )
+        rows = rows.join(DocumentVersion, DocumentVersion.id == Document.current_version_id)
         rows = rows.where(
             TranscriptSegment.content_id == session.content_id,
             TranscriptSegment.corrected_document_id.is_(None),
             Document.state == "active",
             DocumentVersion.body != "",
             DocumentVersion.payload["simulated"].as_boolean().is_(False),
-            SourceAnchor.start_ms == TranscriptSegment.start_ms,
-            SourceAnchor.end_ms == TranscriptSegment.end_ms,
+            Document.content_id == session.content_id,
+            Document.kind == "raw_asr",
         )
         if after is not None:
             cursor = await db.get(TranscriptSegment, after)
@@ -306,23 +333,23 @@ async def scan_real_correction(
             )
         ).all()
         # 一页最多八段，仅取已有的确定任务 ID。实际创建仍走任务运行时的幂等核验。
-        ids = [task_id(raw.id) for _, raw, _ in page if raw.body.strip()]
+        ids = [task_id(raw.id) for _, raw in page if raw.body.strip()]
         existing = set(await db.scalars(select(Task.id).where(Task.id.in_(ids)))) if ids else set()
-        for line, raw, anchor_id in page:
+        for line, raw in page:
             if remaining is not None and len(drafts) >= remaining:
                 break
             if not raw.body.strip() or task_id(raw.id) in existing:
                 continue
             # 确认原稿由同一场已成功的真实 ASR Task 发布。
-            source = await _asr_source(db, session.content_id, line.id, raw.id, anchor_id)
-            if not source:
+            anchor = await raw_anchor(db, line, raw, require_receipt=True)
+            if anchor is None:
                 continue
             spec = RealCorrection(
                 session_id=session.id,
                 content_id=session.content_id,
                 segment_id=line.id,
                 raw_version_id=raw.id,
-                anchor_id=anchor_id,
+                anchor_id=anchor.id,
                 neighbor_versions={
                     side: pair[0] for side, pair in (await _neighbors(db, line)).items()
                 },

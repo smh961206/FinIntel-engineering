@@ -110,6 +110,8 @@ PYTHONPATH=backend/src:backend/tests:scripts backend/.venv/bin/python -B -m pyte
 
 ## 直播校对和语义分段
 
+录制保护通过后执行 `bash scripts/test_m1_pipeline.sh --correction-isolation`。使用临时 PG17、HTTP 替身及两个独立进程验证[跨场校对、重做和实体交接](M1-03/correction-isolation-20261228.md)。
+
 按 [ADR-304](../adr/ADR-304.md) 核对 M1-03、M1-04、M1-08 和 M3-01。未来 M2-03 复用这些约束。只在现行任务字段登记保留、暂缓和取消的状态，历史验收记录不作新待办。
 
 1. 在 backend 下运行 `.venv/bin/python -m pytest -q tests/test_web_current.py tests/test_live_reading_schedule.py tests/test_transcript_prompt_examples.py tests/test_reading_layout.py`。检查任务计划、现行 PRD、路由、OpenAPI 来源、窗口失效和断点校验。修改策略时要同步更新测试依据和批准记录。

@@ -35,6 +35,7 @@ from finintel.ai.validation import SemanticContext
 from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
     AgentRun,
+    Document,
     DocumentVersion,
     LiveSession,
     PromptTemplate,
@@ -588,12 +589,17 @@ class PromptReviewHandler:
                 source = RealCorrection.model_validate(task.input_manifest["semantic_inputs"])
                 line = await db.get(TranscriptSegment, source.segment_id)
                 raw = await db.get(DocumentVersion, source.raw_version_id)
+                doc = await db.get(Document, line.raw_document_id) if line else None
                 anchor = await db.get(SourceAnchor, source.anchor_id)
                 if (
                     source.session_id != live.id
                     or source.content_id != live.content_id
                     or line is None
                     or line.content_id != live.content_id
+                    or doc is None
+                    or doc.content_id != live.content_id
+                    or doc.kind != "raw_asr"
+                    or doc.state != "active"
                     or raw is None
                     or raw.document_id != line.raw_document_id
                     or anchor is None

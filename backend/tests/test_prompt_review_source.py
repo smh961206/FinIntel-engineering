@@ -82,7 +82,8 @@ def test_reconstruct_exact_source(monkeypatch: pytest.MonkeyPatch, code: str, ch
             id=first, document_id=line.raw_document_id, body="原稿", payload={"simulated": False}
         )
         anchor = SimpleNamespace(id=source.anchor_id, source_version_id=first, quote_text=raw.body)
-        db.get = AsyncMock(side_effect=[live, line, raw, anchor])
+        doc = SimpleNamespace(kind="raw_asr", state="active", content_id=content)
+        db.get = AsyncMock(side_effect=[live, line, raw, doc, anchor])
         monkeypatch.setattr(review, "_session", AsyncMock(return_value=live))
         monkeypatch.setattr(review, "_asr_source", AsyncMock(return_value=uuid4()))
         monkeypatch.setattr(

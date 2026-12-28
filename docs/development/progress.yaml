@@ -1251,14 +1251,16 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
     release_2150_20261228: 三台 Worker 已加载重试和人工核准修复，待实播和真实账单。见 docs/development/M1-14.md。
+    correction_isolation_20261228: 临时 PG 双场双进程校对及实体交接 25 项通过。修复文档归属与锚点分页，未部署。
     status: in_progress
     silent_packets_318: b67ef211 已发布本机主 Worker 和 Web，容器解码与隔离 Chrome 复验通过。747c087f 两段原声已独立提取，保留历史跳过标记。另两场无缺批。待真实新场次验证。
     retry_approval: 集成候选 9ff3d74a 含 f87421b3，真实识别、校对和分段重发均增加同任务同账本人工批准复核。旧许可、错业务类型和批准后尝试变化仍待交叉验证，未切换 Worker。见 docs/development/M1-07-delivery-316.md。
     delivery_316: bec666b1 已合入首尾时钟、累计采样与相邻包核验。历史 1 ms、33 ms 成因未定，待实播核对，不改原始覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-03.yaml
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-318.md]
-    remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
+    remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、实播跨场自动校对、正式实体任务编排、长时多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-03/correction-isolation-20261228.md
       - docs/development/M1-03/retry-evidence-20261228.md
       - docs/development/M1-03/audio-20261228.md
       - backend/tests/test_silent_packet_gaps.py

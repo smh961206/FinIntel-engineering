@@ -24,6 +24,7 @@ from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
 from finintel.ai.glossary_usage import glossary_counts
 from finintel.ai.prompt_admin import build_prompt_admin_router
+from finintel.ai.prompt_review import PromptReviewHandler, ReviewSpec
 from finintel.ai.resources import canonical_sha256
 from finintel.collection.creator_api import build_creator_router
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
@@ -1122,6 +1123,23 @@ async def _scenario(
                 )
                 assert started.status_code == 202, started.text
                 test = (await app.runtime.get_task(UUID(started.json()["task_id"]))).task
+                # 历史样本可保留旧版本，但原稿文档必须仍属于原场，且未归档。
+                handler = app.task_worker.handlers["prompt.review"]
+                assert isinstance(handler, PromptReviewHandler)
+                review_spec = ReviewSpec.model_validate(test.input_manifest["semantic_inputs"])
+                async with database.session_factory.begin() as db:
+                    original = await db.get(DocumentVersion, raw_version_ids[0])
+                    assert original
+                    doc = await db.get(Document, original.document_id)
+                    assert doc
+                    doc.state = "archived"
+                with pytest.raises(ValueError, match="历史校对原稿证据"):
+                    await handler.provider_request(review_spec)
+                async with database.session_factory.begin() as db:
+                    doc = await db.get(Document, original.document_id)
+                    assert doc
+                    doc.state = "active"
+                assert len(chat_calls) == 1
                 assert (
                     await app.task_worker.execute(
                         task_id=test.id,

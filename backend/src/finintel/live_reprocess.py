@@ -18,7 +18,6 @@ from finintel.db.models import (
     MediaSegment,
     PromptTemplate,
     PromptVersion,
-    SourceAnchor,
     Task,
     TaskAttempt,
     TranscriptSegment,
@@ -43,7 +42,7 @@ from finintel.transcription.reading_layout import (
 )
 from finintel.transcription.reading_layout_jobs import Window, prompt_versions, read_window
 from finintel.transcription.reading_query import audio_boundaries
-from finintel.transcription.real_correction import RealCorrection, _neighbors
+from finintel.transcription.real_correction import RealCorrection, _neighbors, raw_anchor
 
 
 class LiveReprocessRequest(BaseModel):
@@ -68,9 +67,15 @@ class Prepared:
     preview: LiveReprocessResult
 
 
-async def _head(db: AsyncSession, key: UUID) -> DocumentVersion:
+async def _head(db: AsyncSession, key: UUID, content_id: UUID, kind: str) -> DocumentVersion:
     doc = await db.get(Document, key)
-    if doc and doc.state == "active" and doc.current_version_id:
+    if (
+        doc
+        and doc.content_id == content_id
+        and doc.kind == kind
+        and doc.state == "active"
+        and doc.current_version_id
+    ):
         v = await db.get(DocumentVersion, doc.current_version_id)
         if v and v.origin != "human":
             return v
@@ -142,7 +147,7 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
             )
             if not key:
                 raise RerunNotAllowed("没有可重建的主题基线。")
-            extra["timeline"] = str((await _head(db, key)).id)
+            extra["timeline"] = str((await _head(db, key, cid, "timeline")).id)
             impact = "复用总结内的最终主题和原文引用，重建机器时间轴，保留旧版本。"
             cost = "本地重建，不调用模型。"
         else:
@@ -159,16 +164,11 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
         )
         if not line:
             raise RerunNotAllowed("找不到已登记的分片，请核对从 0 开始的序号。")
-        raw = await _head(db, line.raw_document_id)
+        raw = await _head(db, line.raw_document_id, cid, "raw_asr")
         if raw.payload.get("simulated") is not False:
             raise RerunNotAllowed("仅允许真实已登记的转写。")
-        anchor = await db.scalar(
-            select(SourceAnchor).where(
-                SourceAnchor.source_version_id == raw.id,
-                SourceAnchor.artifact_id == line.artifact_id,
-                SourceAnchor.start_ms == line.start_ms,
-                SourceAnchor.end_ms == line.end_ms,
-            )
+        anchor = await raw_anchor(
+            db, line, raw, require_receipt=stage == "correction" and raw.parent_version_id is None
         )
         if not anchor:
             raise RerunNotAllowed("原始引用不完整。")
@@ -184,7 +184,7 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
         elif stage == "correction":
             if not raw.body.strip() or not line.corrected_document_id:
                 raise RerunNotAllowed("需要非空原稿和已发布的机器校对版本。")
-            base = (await _head(db, line.corrected_document_id)).id
+            base = (await _head(db, line.corrected_document_id, cid, "transcript")).id
             search = search.where(
                 field["segment_id"].astext == str(line.id), Task.state == "SUCCESS"
             )
@@ -194,7 +194,7 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
             key = document_id(cid, 1, w)
             search = search.where(Task.input_manifest["scope_key"].astext == str(key))
             doc = await db.get(Document, key)
-            base = (await _head(db, key)).id if doc else None
+            base = (await _head(db, key, cid, "transcript")).id if doc else None
             lines = await read_window(db, cid, 1, w)
             targets = target_lines(lines, w)
             if not any(x.text.strip() for x in targets):
