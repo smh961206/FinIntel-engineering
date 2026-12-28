@@ -378,10 +378,15 @@ class TaskSummary(BaseModel):
     completed_today: int = Field(ge=0)
 
 
+type PromptUsage = Literal["production", "review"]
 type TaskSort = Literal["created", "updated", "state", "duration", "cost"]
 
 
 class TaskPage(BaseModel):
+    prompt_usage: PromptUsage | None = Field(default=None, exclude_if=lambda value: value is None)
+    prompt_version_id: uuid.UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     sort: TaskSort | None = Field(default=None, exclude_if=lambda value: value is None)
     total_count: int = Field(ge=0)
     summary: TaskSummary | None = Field(default=None, exclude_if=lambda value: value is None)

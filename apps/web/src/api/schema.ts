@@ -4692,6 +4692,8 @@ export interface components {
             items: components["schemas"]["Report"][];
             next_cursor: string | null;
         };
+        /** @enum {string} */
+        PromptUsage: "production" | "review";
         /**
          * @description 创建时间、更新时间、状态、最近一次执行耗时、已入账人民币费用。除状态外从大到小。 状态依次为 FAILED、WAITING_AUTH、WAITING_BUDGET、RETRY_WAITING、RUNNING、QUEUED、 PENDING、WAITING_DEPENDENCY、PARTIAL_SUCCESS、SUCCESS、CANCELLED。 无耗时或费用不可比（无入账、非人民币、待结算或待对账）时置后。真实零保留。 同值按创建时间、任务编号倒序。跨请求发生状态变更或对账后应刷新列表。
          * @enum {string}
@@ -4723,6 +4725,12 @@ export interface components {
             completed_today: number;
         };
         TaskPage: {
+            prompt_usage?: components["schemas"]["PromptUsage"];
+            /**
+             * Format: uuid
+             * @description 按用途查询时与 prompt_usage 一同回显。
+             */
+            prompt_version_id?: string;
             /** @description 显式请求排序时回显实际生效的排序方式。 */
             sort?: components["schemas"]["TaskSort"];
             summary?: components["schemas"]["TaskSummary"];
@@ -8275,8 +8283,13 @@ export interface operations {
                 account_id?: string;
                 /** @description 精确匹配实际关联运行的登记模型 ID。 */
                 model_id?: string;
-                /** @description 运行实际使用的提示词版本编号。与模型、费用状态同时提供时要求命中同一次运行。 */
+                /** @description 提示词版本编号，默认匹配实际关联运行。与模型、费用状态同时提供时要求命中同一次运行。 */
                 prompt_version_id?: string;
+                /**
+                 * @description 须指定 prompt_version_id。production 限定登记非模拟的业务运行。review 按评测冻结的基线、候选或运行匹配，叠加模型或费用时仍要求对应版本的同一运行。
+                 * @example review
+                 */
+                prompt_usage?: components["schemas"]["PromptUsage"];
                 /** @description 按直播校对任务冻结的词库版本编号筛选。 */
                 glossary_version_id?: string;
                 /** @description 真实调用的费用预留状态。已结算要求存在真实用量账本记录。 */

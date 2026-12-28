@@ -3967,10 +3967,17 @@ paths:
       - name: prompt_version_id
         in: query
         required: false
-        description: 运行实际使用的提示词版本编号。与模型、费用状态同时提供时要求命中同一次运行。
+        description: 提示词版本编号，默认匹配实际关联运行。与模型、费用状态同时提供时要求命中同一次运行。
         schema:
           type: string
           format: uuid
+      - name: prompt_usage
+        in: query
+        required: false
+        description: 须指定 prompt_version_id。production 限定登记非模拟的业务运行。review 按评测冻结的基线、候选或运行匹配，叠加模型或费用时仍要求对应版本的同一运行。
+        schema:
+          $ref: '#/components/schemas/PromptUsage'
+        example: review
       - name: glossary_version_id
         in: query
         required: false
@@ -12573,6 +12580,9 @@ components:
       required:
       - items
       - next_cursor
+    PromptUsage:
+      type: string
+      enum: [production, review]
     TaskSort:
       type: string
       enum: [created, updated, state, duration, cost]
@@ -12636,6 +12646,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        prompt_usage:
+          $ref: '#/components/schemas/PromptUsage'
+        prompt_version_id:
+          type: string
+          format: uuid
+          description: 按用途查询时与 prompt_usage 一同回显。
         sort:
           description: 显式请求排序时回显实际生效的排序方式。
           $ref: '#/components/schemas/TaskSort'

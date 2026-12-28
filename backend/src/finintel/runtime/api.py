@@ -32,6 +32,7 @@ from finintel.runtime.models import (
     AttemptPage,
     CoverageGapDTO,
     Problem,
+    PromptUsage,
     RerunRequest,
     SnapshotDTO,
     TaskDTO,
@@ -246,6 +247,7 @@ def build_task_router(
         account_id: uuid.UUID | None = None,
         model_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
         prompt_version_id: uuid.UUID | None = None,
+        prompt_usage: PromptUsage | None = None,
         glossary_version_id: uuid.UUID | None = None,
         billing_state: BillingState | None = None,
         sort: TaskSort | None = None,
@@ -271,6 +273,7 @@ def build_task_router(
             account_id=account_id,
             model_id=model_id,
             prompt_version_id=prompt_version_id,
+            prompt_usage=prompt_usage,
             glossary_version_id=glossary_version_id,
             billing_state=billing_state,
             sort=sort,
@@ -281,6 +284,8 @@ def build_task_router(
             filters, limit=limit, cursor=cursor
         )
         return TaskPage(
+            prompt_usage=prompt_usage,
+            prompt_version_id=prompt_version_id if prompt_usage else None,
             items=[row.dto() for row in rows],
             next_cursor=next_cursor,
             total_count=total,
