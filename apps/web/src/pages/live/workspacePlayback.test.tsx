@@ -105,6 +105,8 @@ function current() {
 }
 
 function click(name: string) {
+  if (name === "允许后台播放")
+    fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
   fireEvent.click(screen.getByRole("button", { name }));
 }
 

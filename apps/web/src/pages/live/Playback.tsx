@@ -9,17 +9,13 @@ import {
 } from "react";
 import {
   Headphones,
-  RectangleHorizontal,
-  PanelsTopLeft,
   Captions,
   CaptionsOff,
   CircleAlert,
   ChevronsDown,
   ChevronsUp,
-  AudioLines,
   SkipForward,
   Film,
-  PictureInPicture2,
   Maximize,
   Minimize,
   Pause,
@@ -35,7 +31,8 @@ import { Button } from "../../components/ui/button";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { usePlayerWorkspace } from "./workspacePlayback";
 import { confirmedGap, isDiscontinuity } from "./confirmedGap";
-import { GapMode, type GapTransition } from "./GapMode";
+import type { GapTransition } from "./GapMode";
+import { PlaybackOptions } from "./PlaybackOptions";
 import { BookmarkActions } from "./BookmarkActions";
 import { canLoop, type PlaybackLoop } from "./playbackLoop";
 import type { SyncedBookmarks } from "./useSyncedBookmarks";
@@ -1110,6 +1107,9 @@ export function Playback({
       <div
         ref={frame}
         onPointerMove={wake}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse") setIdle(true);
+        }}
         onPointerDown={wake}
         onFocus={wake}
         className={
@@ -1478,7 +1478,7 @@ export function Playback({
           className={cn(
             "player-actions pointer-events-none absolute inset-x-2 @max-[20rem]:inset-x-1 @max-[20rem]:gap-0.5 top-2 flex items-center gap-1 text-xs transition-opacity [&>*]:pointer-events-auto",
             controlsHidden &&
-              "opacity-0 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [&:not(:focus-within)>*]:pointer-events-none",
+              "opacity-0 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100 [&:not(:has([data-state=open],:focus-visible))>*]:pointer-events-none",
           )}
         >
           {collapsible && (
@@ -1525,7 +1525,21 @@ export function Playback({
               <span className="text-sky-300">回看缺口</span>
             </button>
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-1 @max-[20rem]:gap-0.5">
+          <div className="ml-auto flex shrink-0 items-center rounded-full bg-black/65 p-0.5 text-white shadow-sm ring-1 ring-inset ring-white/15">
+            {changeModeView && !fullscreen && (
+              <button
+                type="button"
+                className="inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-full px-2 hover:bg-white/15 aria-pressed:bg-white/10 aria-pressed:text-sky-300 disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:min-w-11"
+                title={audio ? "恢复视频" : "纯音频，仅传输声音"}
+                aria-label={audio ? "恢复视频" : "纯音频"}
+                aria-pressed={audio}
+                disabled={!audio && (!playable || !!gap || !!checking || !!error)}
+                onClick={toggleAudio}
+              >
+                <Headphones aria-hidden className="size-[18px]" />
+                {audio && <span className="@max-[22rem]:sr-only">恢复视频</span>}
+              </button>
+            )}
             <BookmarkActions
               bookmarks={bookmarks}
               sync={syncedBookmarks}
@@ -1540,58 +1554,25 @@ export function Playback({
               jump={(ms) => jump(ms, true)}
               fullscreen={fullscreen}
             />
-            {changeModeView && !fullscreen && (
-              <>
-                <button
-                  type="button"
-                  className="inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90 aria-pressed:text-sky-300 disabled:opacity-40 pointer-coarse:h-11"
-                  title={audio ? "恢复视频" : "纯音频，仅传输声音"}
-                  aria-label={audio ? "恢复视频" : "纯音频"}
-                  aria-pressed={audio}
-                  disabled={!audio && (!playable || !!gap || !!checking || !!error)}
-                  onClick={toggleAudio}
-                >
-                  <Headphones aria-hidden className="size-4" />
-                  <span className="@max-[36rem]:sr-only">{audio ? "恢复视频" : "纯音频"}</span>
-                </button>
-                {!audio && (
-                  <button
-                    type="button"
-                    className="grid size-8 place-items-center rounded-control bg-black/70 hover:bg-black/90 aria-pressed:text-sky-300 pointer-coarse:h-11"
-                    title={theater ? "退出剧场模式（Esc）" : "剧场模式"}
-                    aria-label={theater ? "退出剧场模式" : "剧场模式"}
-                    aria-pressed={theater}
-                    onClick={() => {
+            <PlaybackOptions
+              compact={compact}
+              theater={theater}
+              toggleTheater={
+                changeModeView && !audio && !fullscreen
+                  ? () => {
                       setCollapsed(false);
                       changeModeView(theater ? "normal" : "theater");
                       wake();
-                    }}
-                  >
-                    {theater ? (
-                      <PanelsTopLeft aria-hidden className="size-4" />
-                    ) : (
-                      <RectangleHorizontal aria-hidden className="size-4" />
-                    )}
-                  </button>
-                )}
-              </>
-            )}
-            {workspace.toggleBackground && (
-              <button
-                type="button"
-                className="inline-flex min-h-8 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90 pointer-coarse:min-h-11 pointer-coarse:min-w-8"
-                aria-pressed={workspace.enabled}
-                aria-label="允许后台播放"
-                title={workspace.enabled ? "关闭后台播放，切走时暂停" : "切换应用标签后继续播放"}
-                onClick={workspace.toggleBackground}
-              >
-                <AudioLines aria-hidden className="size-4" />
-                <span className="@max-[36rem]:sr-only">
-                  {workspace.enabled ? "后台播放已开" : "后台播放"}
-                </span>
-              </button>
-            )}
-            {showGapMode && <GapMode compact={compact} automatic={automatic} change={changeMode} />}
+                    }
+                  : null
+              }
+              picture={
+                !audio && document.pictureInPictureEnabled && playable ? () => void picture() : null
+              }
+              background={workspace.enabled}
+              toggleBackground={workspace.toggleBackground}
+              gapMode={showGapMode ? { automatic, change: changeMode } : null}
+            />
           </div>
         </div>
         {hint && (
@@ -1791,16 +1772,6 @@ export function Playback({
                     </option>
                   ))}
                 </select>
-              )}
-              {!audio && document.pictureInPictureEnabled && playable && (
-                <button
-                  className={iconButton}
-                  aria-label="画中画"
-                  title="画中画"
-                  onClick={() => void picture()}
-                >
-                  <PictureInPicture2 />
-                </button>
               )}
               {!audio && (
                 <button

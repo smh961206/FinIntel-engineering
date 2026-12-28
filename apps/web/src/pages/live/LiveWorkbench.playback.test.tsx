@@ -218,7 +218,7 @@ it.each([
   );
   if (gap_cause === "DISCONNECT") {
     expect(gap_precision).toBe("PTS");
-    fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
     fireEvent.click(screen.getByRole("button", { name: "核对原始时间" }));
   }
   const video = screen.getByLabelText("录像播放器");
@@ -981,7 +981,7 @@ it("画中画只操作正在显示的录像，退出调用浏览器接口", asyn
       screen.getByRole("button", { name: "字幕" }),
       screen.getByRole("button", { name: "静音" }),
       screen.getByLabelText("播放速度"),
-      screen.getByLabelText("画中画"),
+
       screen.getByLabelText("全屏"),
     ];
     for (let i = 1; i < controls.length; i++) {
@@ -992,6 +992,8 @@ it("画中画只操作正在显示的录像，退出调用浏览器接口", asyn
         previousControl.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
+    expect(screen.queryByLabelText("画中画")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "更多播放选项" }));
     await user.click(screen.getByLabelText("画中画"));
     expect(enter).toHaveBeenCalledOnce();
     Object.defineProperty(document, "pictureInPictureElement", {
@@ -999,6 +1001,8 @@ it("画中画只操作正在显示的录像，退出调用浏览器接口", asyn
       configurable: true,
     });
     Object.defineProperty(document, "exitPictureInPicture", { value: exit, configurable: true });
+    expect(screen.queryByLabelText("画中画")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "更多播放选项" }));
     await user.click(screen.getByLabelText("画中画"));
     expect(exit).toHaveBeenCalledOnce();
   } finally {
@@ -1042,6 +1046,8 @@ it("已有其他画中画时先关闭旧小窗再切换到当前直播源", asyn
     );
     const video = screen.getByLabelText("录像播放器");
     Object.defineProperty(video, "requestPictureInPicture", { value: enter, configurable: true });
+    expect(screen.queryByLabelText("画中画")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "更多播放选项" }));
     await user.click(screen.getByLabelText("画中画"));
     expect(calls).toEqual(["exit", "enter"]);
   } finally {
@@ -1287,6 +1293,7 @@ it.each(["切片", "卸载"])("等待退出前一个画中画时%s，不再调�
     );
     const video = screen.getByLabelText("录像播放器");
     Object.defineProperty(video, "requestPictureInPicture", { value: enter, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
     fireEvent.click(screen.getByLabelText("画中画"));
     expect(exit).toHaveBeenCalledOnce();
     if (action === "卸载") page.unmount();
@@ -1330,7 +1337,9 @@ it.each(["全屏", "画中画"])("再次打开%s成功后忽略旧请求的迟�
       value: open,
       configurable: true,
     });
+    if (!full) fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
     fireEvent.click(screen.getByLabelText(kind));
+    if (!full) fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
     fireEvent.click(screen.getByLabelText(kind));
     expect(open).toHaveBeenCalledTimes(2);
     await act(async () => {

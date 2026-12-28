@@ -2799,6 +2799,7 @@ it.each([403, 404])("后台播放失去回放索引（%s）时移除浮条和隐
   fireEvent.contextMenu(tab);
   await user.click(screen.getByRole("menuitem", { name: "标签静音" }));
   await waitFor(() => expect(video).toHaveProperty("muted", true));
+  await user.click(screen.getByRole("button", { name: "更多播放选项" }));
   await user.click(screen.getByRole("button", { name: "允许后台播放" }));
   act(() => {
     window.history.pushState({}, "", "/contents");
