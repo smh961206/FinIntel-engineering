@@ -348,13 +348,15 @@ function AppTabs({
     const id = /^\/live\/([^/]+)$/.exec(tabIdentity(tab.path))?.[1];
     return id ? [{ path: tab.path, id }] : [];
   });
-  // 复用详情缓存；恢复的后台标签只补读缺失的会话或尚未取得标题的活跃场次。
+  // 直播和任务详情在挂载时必须重新核验。当前标签只订阅标题，避免在路由加载时抢先读一次。
+  // 恢复的后台标签仍补读缺失的会话或尚未取得标题的活跃场次。
   const liveDetails = useQueries({
-    queries: liveTabs.map(({ id }) =>
+    queries: liveTabs.map(({ id, path }) =>
       queryOptions({
         queryKey: ["live", "detail", id],
         queryFn: ({ signal }) => getLive(id, signal),
         enabled: (query) =>
+          tabIdentity(path) !== currentIdentity &&
           query.state.error === null &&
           (!query.state.data ||
             (!query.state.data.title &&
@@ -422,11 +424,14 @@ function AppTabs({
     return id ? [{ path: tab.path, id }] : [];
   });
   const taskDetails = useQueries({
-    queries: taskTabs.map(({ id }) =>
+    queries: taskTabs.map(({ id, path }) =>
       queryOptions({
         queryKey: queryKeys.task(id),
         queryFn: ({ signal }) => getTask(id, signal),
-        enabled: (query) => query.state.data === undefined && query.state.error === null,
+        enabled: (query) =>
+          tabIdentity(path) !== currentIdentity &&
+          query.state.data === undefined &&
+          query.state.error === null,
         refetchOnWindowFocus: false,
       }),
     ),

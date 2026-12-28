@@ -262,12 +262,14 @@ function renderDetail() {
 
 it("任务复核被拒绝后隐藏标题、详情和已打开的追踪抽屉", async () => {
   let denied = false;
+  let reads = 0;
   server.use(
-    http.get(endpoint, () =>
-      denied
+    http.get(endpoint, () => {
+      reads++;
+      return denied
         ? HttpResponse.json({}, { status: 403 })
-        : HttpResponse.json({ ...taskFixture, context: { content_title: "受限任务标题" } }),
-    ),
+        : HttpResponse.json({ ...taskFixture, context: { content_title: "受限任务标题" } });
+    }),
     http.get(endpoint + "/attempts", () =>
       HttpResponse.json({ items: [], next_cursor: null, total_count: 0 }),
     ),
@@ -279,6 +281,7 @@ it("任务复核被拒绝后隐藏标题、详情和已打开的追踪抽屉", a
   await userEvent.click(await screen.findByRole("button", { name: "更多详情" }, { timeout: 5000 }));
   await screen.findByRole("dialog", { name: "更多详情" });
   expect(screen.getAllByText("受限任务标题").length).toBeGreaterThan(0);
+  expect(reads).toBe(1);
   denied = true;
   const source = BrowserEventSource.instances.at(-1);
   if (!source) throw new Error("没有事件连接");
