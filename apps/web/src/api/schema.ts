@@ -3286,6 +3286,94 @@ export interface components {
             /** Format: uuid */
             task_id: string | null;
         };
+        LiveStageCounts: {
+            completed: number;
+            cancelled: number;
+            checking: number;
+            executions: number;
+            replaced: number;
+            registering: number;
+            queued: number;
+            dependency: number;
+            retrying: number;
+            auth: number;
+            budget: number;
+            other: number;
+        };
+        /**
+         * @description 按需返回同场只读快照。位置截至首个未核验区间，缺口终点未知时不推算。统计缺证据返回 null。
+         * @example {
+         *       "duration_ms": 4800000,
+         *       "audio_ms": 4800000,
+         *       "text_ms": 4800000,
+         *       "recognized": 120,
+         *       "audio_pieces": 120,
+         *       "corrected": 118,
+         *       "text_pieces": 120,
+         *       "proposals": null,
+         *       "accepted": 0,
+         *       "unchanged": 118,
+         *       "edit_samples": 118,
+         *       "proposal_samples": 0,
+         *       "layout_windows": 19,
+         *       "layout_total": 20,
+         *       "sentences": null,
+         *       "paragraphs": null,
+         *       "sentence_breaks": 43,
+         *       "paragraph_breaks": 12,
+         *       "topics": null,
+         *       "excerpts": null,
+         *       "latest_topic_ms": null,
+         *       "topic_windows": 0,
+         *       "topic_waiting": 1,
+         *       "topic_failed": 0,
+         *       "asr_until_ms": 4800000,
+         *       "correct_until_ms": 4760000,
+         *       "correct_gap_end_ms": 4800000,
+         *       "layout_until_ms": 4560000,
+         *       "topics_until_ms": 0
+         *     }
+         */
+        LiveProcessingSnapshot: {
+            asr_gap_end_ms?: number | null;
+            correct_gap_end_ms?: number | null;
+            layout_gap_end_ms?: number | null;
+            topics_gap_end_ms?: number | null;
+            layout_unknown?: number | null;
+            layout_simulated?: number | null;
+            layout_pending?: number | null;
+            duration_ms: number | null;
+            audio_ms: number | null;
+            text_ms: number | null;
+            recognized: number | null;
+            audio_pieces: number | null;
+            corrected: number | null;
+            text_pieces: number | null;
+            proposals: number | null;
+            accepted: number | null;
+            unchanged: number | null;
+            edit_samples: number | null;
+            proposal_samples: number | null;
+            layout_windows: number | null;
+            layout_total: number | null;
+            sentences: number | null;
+            paragraphs: number | null;
+            sentence_breaks: number | null;
+            paragraph_breaks: number | null;
+            topics: number | null;
+            excerpts: number | null;
+            latest_topic_ms: number | null;
+            topic_windows: number | null;
+            topic_waiting: number | null;
+            topic_failed: number | null;
+            asr_until_ms: number | null;
+            correct_until_ms: number | null;
+            layout_until_ms: number | null;
+            topics_until_ms: number | null;
+            /** Format: uuid */
+            timeline_version_id?: string | null;
+            valid_topic_keys?: string[];
+        };
         LiveStageIssue: {
             /** Format: uuid */
             task_id: string;
@@ -3295,6 +3383,8 @@ export interface components {
             start_ms: number | null;
             end_ms: number | null;
             scope: string | null;
+            /** @description 本场唯一且与来源版本及范围匹配，定位仍须核对回放索引。 */
+            verified_start?: boolean;
             /** @description 已知错误发生在外部请求之前、且满足受控重试条件时为真；确认时服务端仍重新核对保护、成本和尝试。 */
             asr_retry_available?: boolean;
         };
@@ -3322,6 +3412,7 @@ export interface components {
             pending: number;
             running: number;
             failures: number;
+            counts?: components["schemas"]["LiveStageCounts"] | null;
             unrecovered_failures: number;
             reconciling: number;
             retries: number;
@@ -3423,6 +3514,9 @@ export interface components {
             reading_stages?: components["schemas"]["LiveReadingStage"][];
             /** @description 仅详情返回逐字稿和时间轴任务，按类型与处理状态分组，省略成功和取消。 */
             task_groups?: components["schemas"]["LiveTaskGroup"][];
+            /** @description 直播中按需读取的时长、覆盖和缺口，仅供进度窗口使用。总结状态仍取 analysis_progress。 */
+            processing_media?: components["schemas"]["LiveAnalysisProgress"] | null;
+            processing?: components["schemas"]["LiveProcessingSnapshot"] | null;
             stage_health?: components["schemas"]["LiveStageHealth"][];
             analysis_progress?: components["schemas"]["LiveAnalysisProgress"] | null;
             /**
@@ -6476,7 +6570,10 @@ export interface operations {
     };
     getLive: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 打开单场进度时请求与详情同快照的任务分类和当前版本产出。未知值返回 null。 */
+                include_processing?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;

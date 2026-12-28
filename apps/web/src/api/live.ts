@@ -37,10 +37,17 @@ export async function listLive(
   );
 }
 
-export async function getLive(session_id: string, signal: AbortSignal) {
+export async function getLive(session_id: string, signal: AbortSignal, processing = false) {
   const session = required(
-    (await api.GET("/live-sessions/{session_id}", { params: { path: { session_id } }, signal }))
-      .data,
+    (
+      await api.GET("/live-sessions/{session_id}", {
+        params: {
+          path: { session_id },
+          ...(processing ? { query: { include_processing: true } } : {}),
+        },
+        signal,
+      })
+    ).data,
   );
   if (session.id !== session_id) throw new Error("直播会话不匹配");
   return session;

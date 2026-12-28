@@ -27,6 +27,7 @@ from finintel.db.models import (
 from finintel.history import visible
 from finintel.live_health import RECONCILING, RECOVERED, live_task_state, unknown_hold_clause
 from finintel.live_policy import authorized_session
+from finintel.processing_results import ProcessingSnapshot, populate_results
 from finintel.recording.audio_boundary import verified_audio_gaps
 from finintel.task_stages import STAGE_LABELS, task_stage, task_stage_clause
 from finintel.transcription.provenance import correction_source
@@ -437,6 +438,8 @@ async def read_progress(
     content: UUID,
     *,
     snapshot: SummarySnapshot | None = None,
+    processing: ProcessingSnapshot | None = None,
+    media_only: bool = False,
 ) -> LiveAnalysisProgress:
     timeline = select(Document.current_version_id).where(
         Document.content_id == content, Document.kind == "timeline", Document.state == "active"
@@ -578,6 +581,20 @@ async def read_progress(
         timeline_gaps=timeline_gaps,
         timeline_gap_count=timeline_gap_count,
     )
+    if processing is not None:
+        await populate_results(
+            db,
+            session,
+            content,
+            processing,
+            duration,
+            layouts,
+            empty,
+            _duration(_merge(tracks[0])),
+            clock_verified,
+        )
+    if media_only:
+        return view
     latest = await _summary_task(db, content, session=session, snapshot=snapshot)
     if latest:
         report = (

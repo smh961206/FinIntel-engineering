@@ -4,19 +4,14 @@ import { TaskResultNotice } from "./live/TaskResultNotice";
 import { canReprocess } from "./live/stageStatus";
 import { LiveReprocess } from "./live/LiveReprocess";
 import { summaryBusy, summaryPublished, summaryReadIssue } from "./live/summaryState";
+import { readableSummary } from "./live/digestText";
 import { LiveProcessing } from "./live/LiveProcessing";
 import type { GapPlayer } from "./live/confirmedGap";
 import { RecordingDiagnostics } from "./live/RecordingDiagnostics";
 import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
 import { useLivePagination } from "./live/useLivePagination";
-import {
-  skipToken,
-  useInfiniteQuery,
-  useQuery,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "../session/SessionProvider";
 import { stopRecording } from "../api/recordingStop";
 import {
@@ -151,12 +146,14 @@ function StopRecording({ session }: { session: Session }) {
 }
 
 function Documents({
+  progressSeek,
   diagnosticPlayer,
   session,
   origin,
   playbackAllowed,
 }: {
   session: Session;
+  progressSeek: React.RefObject<((ms: number) => void) | null>;
   origin: TaskResultOrigin | null;
   playbackAllowed: boolean;
   diagnosticPlayer: React.RefObject<GapPlayer | null>;
@@ -288,6 +285,7 @@ function Documents({
   }, [cursor, id, transcript, transcriptFailed]);
   return (
     <LiveWorkbench
+      progressSeek={progressSeek}
       diagnosticPlayer={diagnosticPlayer}
       taskStart={taskStart}
       taskSequence={taskSequence}
@@ -386,29 +384,49 @@ function LiveRecord({ id }: { id: string }) {
   };
   const panel = state?.noticeSession === id ? state.noticePanel : null;
   const [manual, setManual] = useState<string | null>(null);
+  const progressSeek = useRef<((ms: number) => void) | null>(null);
+  const [inspecting, setInspecting] = useState(panel === "processing");
   const detail = useQuery({
     refetchOnMount: "always",
     queryKey: ["live", "detail", id],
-    queryFn: ({ signal }) => getLive(id, signal),
+    queryFn: ({ signal }) => getLive(id, signal, inspecting),
     refetchInterval: ({ state }) =>
       isProblemError(state.error) && [401, 403, 404].includes(state.error.status)
         ? false
         : liveDetailInterval(state.data),
   });
-  // 只订阅 Documents 已取得的回放索引，未录制的场次不额外请求。
+  const refreshDetail = detail.refetch;
+  const wasInspecting = useRef(inspecting);
+  useEffect(() => {
+    if (inspecting && !wasInspecting.current) void refreshDetail();
+    wasInspecting.current = inspecting;
+  }, [inspecting, refreshDetail]);
+  // 与 Documents 共用查询函数，断线重建快照时任一订阅者都能安全重读。
   const playbackEvidence = useQuery({
     queryKey: ["live", id, "playback"],
-    queryFn: ({ signal }) => getPlayback(id, signal),
     enabled: false,
+    queryFn: ({ signal }) => getPlayback(id, signal),
   });
   const session =
     isProblemError(detail.error) && [401, 403, 404].includes(detail.error.status)
       ? undefined
       : detail.data;
+  const topicIndex = useQuery({
+    queryKey: ["documents", session?.content_id, "timeline"],
+    enabled: false,
+    queryFn: ({ signal }) => {
+      if (!session) throw new Error("缺少场次");
+      return getTimeline(session.content_id, signal);
+    },
+  });
   // 与阅读区共用一次请求。进度接口可能先于正文刷新，不把上一轮报告当成本轮交付。
   const report = useQuery<ApiSchemas["LiveTranscriptSummary"] | null>({
     queryKey: ["documents", session?.content_id, "summary"],
-    queryFn: skipToken,
+    enabled: false,
+    queryFn: ({ signal }) => {
+      if (!session) throw new Error("缺少场次");
+      return getLiveSummary(session.content_id, signal);
+    },
   });
   useReadingVisit(session, detail.error);
   const origin = useTaskResultOrigin(state, session, id);
@@ -463,11 +481,37 @@ function LiveRecord({ id }: { id: string }) {
                 key={"process-" + session.id}
                 session={session}
                 defaultOpen={panel === "processing"}
+                onInspect={setInspecting}
+                inspection={{
+                  synced: detail.dataUpdatedAt,
+                  failed: detail.isRefetchError,
+                  retry: () => void refreshDetail(),
+                  playback:
+                    detail.isSuccess &&
+                    playbackEvidence.isSuccess &&
+                    playbackEvidence.isFetchedAfterMount &&
+                    !playbackEvidence.data.media_gap_pending &&
+                    playbackEvidence.data.session_id === id
+                      ? playbackEvidence.data
+                      : undefined,
+                  timeline:
+                    topicIndex.isSuccess && topicIndex.data?.content_id === session.content_id
+                      ? topicIndex.data
+                      : undefined,
+                  seek: progressSeek,
+                  previousReadable:
+                    !!report.data &&
+                    !report.isError &&
+                    report.data.session_id === id &&
+                    report.data.content_id === session.content_id &&
+                    !report.data.simulated &&
+                    !!readableSummary(report.data),
+                }}
                 allowReprocess={
                   detail.isFetchedAfterMount && detail.isSuccess && canReprocess(session)
                 }
                 reportIssue={
-                  canReadSummary(session)
+                  session.processing || canReadSummary(session)
                     ? summaryReadIssue(session, report.data, report.isError)
                     : undefined
                 }
@@ -525,6 +569,7 @@ function LiveRecord({ id }: { id: string }) {
             />
           ) : (
             <Documents
+              progressSeek={progressSeek}
               diagnosticPlayer={diagnosticPlayer}
               session={session}
               origin={origin}

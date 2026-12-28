@@ -23,6 +23,10 @@ const tones = {
   warning: "text-warning",
 };
 
+function statusColor(status: ReadingStatus) {
+  return status.tone === "accent" && !status.spinning ? "text-warning" : tones[status.tone];
+}
+
 export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] }) {
   const statuses = (["逐字稿", "时间轴", "总结"] as const).map((name) => ({
     name,
@@ -54,7 +58,7 @@ export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] 
           {statuses.map((s) => (
             <span className="flex justify-between gap-4" key={s.name}>
               {s.name}
-              <span className={tones[s.tone]}>{s.label}</span>
+              <span className={statusColor(s)}>{s.label}</span>
             </span>
           ))}
         </span>
@@ -66,7 +70,7 @@ export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] 
           {label}
         </Badge>
       ) : (
-        <span aria-hidden className={current ? tones[current.tone] : "text-muted"}>
+        <span aria-hidden className={current ? statusColor(current) : "text-muted"}>
           {label}
         </span>
       )}
@@ -95,7 +99,7 @@ export function TabStatus({
     <Icon
       aria-hidden
       strokeWidth={2}
-      className={cn("shrink-0", tones[status.tone], status.spinning && "motion-safe:animate-spin")}
+      className={cn("shrink-0", statusColor(status), status.spinning && "motion-safe:animate-spin")}
     />
   );
 }
@@ -104,7 +108,7 @@ export function ReadingUpdate({ status, sessionId }: { status: ReadingStatus; se
   if (!status.kind || status.tone === "success") return null;
   return (
     <div className="mx-4 mb-2 flex shrink-0 items-center gap-2 text-xs leading-5">
-      <span role="status" className={cn("min-w-0 flex-1", tones[status.tone])}>
+      <span role="status" className={cn("min-w-0 flex-1", statusColor(status))}>
         {status.spinning ? "正在更新，可继续阅读现有内容" : status.detail}
       </span>
       <Button asChild variant="ghost" size="compact" className="-mr-2 text-accent">

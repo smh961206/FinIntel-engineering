@@ -1,12 +1,9 @@
+import { coverageLabel } from "./progressModel";
 import type { ApiSchemas } from "../../api/client";
 
 import { offset } from "./playbackTime";
 
 type Progress = ApiSchemas["LiveAnalysisProgress"];
-
-function coverageLabel(bps: number | null | undefined) {
-  return bps == null ? "暂无数据" : (bps / 100).toFixed(2) + "%";
-}
 
 const items = [
   ["音频覆盖", "audio_bps"],
@@ -23,7 +20,7 @@ const sources = [
   ["系统补偿覆盖", "reading_fallback_bps"],
 ] as const;
 
-function AudioGaps({ progress }: { progress: Progress }) {
+export function AudioGaps({ progress }: { progress: Progress }) {
   const ranges = progress.audio_gaps ?? [];
   const count = progress.audio_gap_count ?? ranges.length;
   if (!count) return null;
