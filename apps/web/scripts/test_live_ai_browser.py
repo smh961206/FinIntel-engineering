@@ -185,27 +185,38 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
         elif (
             request.method == "POST"
             and request.url == f"{ORIGIN}/api/v1/live-sessions/{key(1)}/reprocess"
-            and request.post_data_json == {"stage": "asr", "sequence": 0}
+            and request.post_data_json
+            in ({"stage": "asr", "sequence": 0}, {"stage": "summary"})
             and request.headers.get("x-csrf-token")
             == FIXTURES["sessionFixture"]["csrf_token"]
             and request.headers.get("idempotency-key")
             not in (None, "", receipt["digest"])
         ):
             previews.append(request.post_data_json)
-            route.fulfill(json=receipt)
+            if request.post_data_json["stage"] == "summary":
+                route.fulfill(
+                    json={
+                        **receipt,
+                        "scope": "整场",
+                        "impact": "保留已有总结和时间轴。",
+                    }
+                )
+            else:
+                route.fulfill(json=receipt)
         else:
             blocked.append(request.method + " " + urlsplit(request.url).path)
             route.abort()
 
     page.route("**/*", preview_only)
     page.reload()
-    trigger = page.get_by_role("button", name="重新处理", exact=True)
-    expect(trigger).to_be_visible()
+    progress = page.get_by_role("button", name="AI 处理进度", exact=True)
+    expect(progress).to_be_visible()
+    expect(page.get_by_role("button", name="重新处理", exact=True)).to_have_count(0)
     header = page.locator("header.detail-header")
-    for name in ("录制诊断", "AI 处理进度", "重新处理", "删除直播记录"):
+    for name in ("录制诊断", "AI 处理进度", "删除直播记录"):
         expect(header.get_by_role("button", name=name, exact=True)).to_be_visible()
-    # 页面恢复滚动位置时，分四次读取可能跨帧。一次测量同一行的所有操作。
-    metrics = trigger.evaluate("""trigger => Array.from(
+    # 页面恢复滚动位置时，分次读取可能跨帧。一次测量同一行的所有操作。
+    metrics = progress.evaluate("""trigger => Array.from(
         trigger.parentElement.querySelectorAll("button"), el => {
             const rect = el.getBoundingClientRect();
             const style = getComputedStyle(el);
@@ -214,12 +225,15 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
             return [rect.top, rect.height, style.fontSize, style.paddingLeft,
                     style.columnGap, icon.width, icon.height, label.width > 1];
         })""")
-    assert len(metrics) == 4, metrics
+    assert len(metrics) == 3, metrics
     assert all(item == metrics[0] for item in metrics), metrics
     assert metrics[0][-1] == (header.evaluate("el => el.clientWidth") >= 576), metrics
     if page.evaluate("matchMedia('(pointer: coarse)').matches"):
         assert metrics[0][1] >= 44, metrics
     assert header.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    progress.click()
+    parent = page.get_by_role("dialog", name="AI 处理进度")
+    trigger = parent.get_by_role("button", name="重新处理", exact=True)
     trigger.click()
     dialog = page.get_by_role("dialog")
 
@@ -234,7 +248,8 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
         })""")
 
     stage = dialog.get_by_label("处理阶段")
-    expect(stage).to_have_value("summary")
+    expect(stage).to_have_value("timeline")
+    expect(stage.locator('option[value="summary"]')).to_have_count(0)
     stage.select_option("asr")
     segment = dialog.get_by_label("起始分片")
     expect(segment.locator("option")).to_have_count(2)
@@ -254,9 +269,47 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     dialog.get_by_role("button", name="修改范围").click()
     expect(segment).to_have_value(key(100))
     dialog.get_by_role("button", name="取消").click()
-    expect(dialog).to_be_hidden()
+    expect(parent).to_be_visible()
     expect(trigger).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(parent).to_be_hidden()
+    expect(progress).to_be_focused()
+    routes[f"/contents/{key(2)}/live-summary"] = {
+        "session_id": key(1),
+        "content_id": key(2),
+        "task_id": key(3),
+        "version": "c" * 64,
+        "title": "整场复盘与下一阶段的关键问题",
+        "brief": {
+            "heading": "开场",
+            "text": "复盘本周讨论的关键问题。",
+            "anchor_ids": [],
+        },
+        "sections": [],
+        "citations": [],
+        "partial": False,
+        "simulated": False,
+        "gaps": [],
+        "limitations": [],
+        "transcribed_bps": 10000,
+    }
+    page.reload()
+    page.get_by_role("button", name="总结", exact=True).click()
+    regenerate = page.get_by_role("button", name="重新生成总结", exact=True)
+    expect(regenerate).to_be_visible()
+    assert regenerate.evaluate(
+        "el => el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1"
+    )
     assert previews == [{"stage": "asr", "sequence": 0}]
+    regenerate.click()
+    expect(dialog.get_by_label("处理阶段")).to_have_count(0)
+    expect(dialog.get_by_text(str(receipt["cost"]), exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="确认重新生成").click(trial=True)
+    check_layout()
+    dialog.get_by_role("button", name="取消").click()
+    expect(dialog).to_be_hidden()
+    expect(regenerate).to_be_focused()
+    assert previews == [{"stage": "asr", "sequence": 0}, {"stage": "summary"}]
     assert not blocked, blocked
 
 
@@ -298,7 +351,7 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
             route.abort()
         elif url.path.startswith("/api/v1/"):
             path = url.path.removeprefix("/api/v1")
-            if path in (
+            if path not in routes and path in (
                 "/stream",
                 f"/contents/{key(2)}/timeline",
                 f"/contents/{key(2)}/live-summary",
@@ -331,7 +384,7 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
     assert not errors, errors
     page.close()
     print(
-        f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制、重新处理预览与布局通过"
+        f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制、两处预览、取消与布局通过"
     )
 
 

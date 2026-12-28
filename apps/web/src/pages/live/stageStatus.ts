@@ -64,3 +64,24 @@ export function stageCurrentStatus(row: Stage) {
   const label = knownState(row.state) ? taskStateLabels[row.state] : row.state;
   return { badge: label, tone: "neutral" as const, text: title + label };
 }
+
+export function sessionTasksActive(session: ApiSchemas["LiveSession"]) {
+  return (
+    !!session.stage_health?.some(
+      (row) => row.running > 0 || (row.kind !== "live.summary" && row.pending > 0),
+    ) ||
+    !!session.task_groups?.some(
+      (group) => group.state === "PENDING" || group.state === "RUNNING",
+    ) ||
+    session.analysis_progress?.summary_state === "PROCESSING"
+  );
+}
+
+export function canReprocess(session: ApiSchemas["LiveSession"]) {
+  return (
+    session.session_state === "CLOSED" &&
+    !!session.ended_at &&
+    !!session.recorded_ms &&
+    session.recording_state !== "NOT_RECORDED"
+  );
+}

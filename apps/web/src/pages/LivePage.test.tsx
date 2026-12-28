@@ -2826,7 +2826,10 @@ const previewReceipt = {
 };
 const redoTask = "8416a2f2-4ef7-47e8-95f3-455ffd9d8e9a";
 
-async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
+async function renderReprocess(
+  extra: Partial<ApiSchemas["LiveSession"]>,
+  report?: ApiSchemas["LiveTranscriptSummary"],
+) {
   server.use(
     http.get(directory + "/" + session.id, () =>
       HttpResponse.json({
@@ -2845,7 +2848,9 @@ async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
       }),
     ),
     http.get(content + "/timeline", () => HttpResponse.json(timeline)),
-    http.get(content + "/live-summary", () => new HttpResponse(null, { status: 204 })),
+    http.get(content + "/live-summary", () =>
+      report ? HttpResponse.json(report) : new HttpResponse(null, { status: 204 }),
+    ),
     http.get(directory + "/" + session.id + "/playback", () =>
       HttpResponse.json({ session_id: session.id, items: [] }),
     ),
@@ -2853,7 +2858,18 @@ async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
   window.history.replaceState({}, "", "/live/" + session.id);
   const user = userEvent.setup();
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "重新处理" }));
+  await screen.findByRole("button", { name: "AI 处理进度" });
+  expect(screen.queryByRole("button", { name: "重新处理" })).toBeNull();
+  return user;
+}
+
+async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
+  const user = await renderReprocess(extra);
+  expect(screen.queryByRole("button", { name: "重新生成总结" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  await user.click(await dialog.findByRole("button", { name: "重新处理" }));
+  expect(screen.queryByRole("option", { name: "整场总结" })).toBeNull();
   return user;
 }
 
@@ -3106,6 +3122,66 @@ const closedWithProgress: ApiSchemas["LiveSession"] = {
     task_id: taskFixture.id,
   },
 };
+
+it("只从总结页重新生成，打开仅预览一次，取消不提交，确认绑定本次摘要", async () => {
+  const bodies: unknown[] = [];
+  server.use(
+    http.post(reprocessPath, async ({ request }) => {
+      const body = await request.json();
+      bodies.push(body);
+      return HttpResponse.json({
+        ...previewReceipt,
+        scope: "整场",
+        task_id: bodies.length === 3 ? redoTask : null,
+      });
+    }),
+  );
+  const user = await renderReprocess(closedWithProgress, publishedReport);
+  await user.click(await screen.findByRole("button", { name: "总结" }));
+  const trigger = await screen.findByRole("button", { name: "重新生成总结" });
+  expect(bodies).toEqual([]);
+  await user.click(trigger);
+  expect(await screen.findByText(previewReceipt.cost)).toBeVisible();
+  expect(screen.queryByLabelText("处理阶段")).toBeNull();
+  expect(screen.queryByText("修改范围")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  expect(bodies).toEqual([{ stage: "summary" }]);
+  await user.click(trigger);
+  await user.click(await screen.findByRole("button", { name: "确认重新生成" }));
+  expect(await screen.findByText(/已受理「整场总结」/)).toBeVisible();
+  expect(bodies).toEqual([
+    { stage: "summary" },
+    { stage: "summary" },
+    { stage: "summary", confirm: previewReceipt.digest },
+  ]);
+});
+
+it.each(["模拟报告", "发布任务不同步", "等待重试"])("%s 时不开放手动生成", async (reason) => {
+  const progress = closedWithProgress.analysis_progress;
+  if (!progress) throw Error("缺少进度");
+  const user = await renderReprocess(
+    {
+      ...closedWithProgress,
+      analysis_progress:
+        reason === "等待重试"
+          ? { ...progress, summary_state: "WAITING", summary_wait_reason: "RETRY" }
+          : progress,
+    },
+    {
+      ...publishedReport,
+      simulated: reason === "模拟报告",
+      task_id: reason === "发布任务不同步" ? first.id : taskFixture.id,
+    },
+  );
+  await user.click(await screen.findByRole("button", { name: "总结" }));
+  await screen.findByText("整场复盘");
+  expect(screen.queryByRole("button", { name: "重新生成总结" })).toBeNull();
+  if (reason === "等待重试") {
+    await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+    expect(dialog.queryByRole("button", { name: "重新处理" })).toBeNull();
+  }
+});
 
 it.each([
   [publishedReport, "已完成", "部分分章使用本地摘录。"],

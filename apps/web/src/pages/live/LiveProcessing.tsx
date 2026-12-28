@@ -3,7 +3,13 @@ import { useEffect, useState } from "react";
 import { CircleAlert, CircleCheck, ListChecks } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
-import { failedGroups, stageFailed, stageName, stageCurrentStatus } from "./stageStatus";
+import {
+  sessionTasksActive,
+  failedGroups,
+  stageFailed,
+  stageName,
+  stageCurrentStatus,
+} from "./stageStatus";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/skeleton";
@@ -39,18 +45,6 @@ const stageOrder = [
 function stageRank(kind: string) {
   const index = (stageOrder as readonly string[]).indexOf(kind);
   return index < 0 ? stageOrder.length : index;
-}
-
-function sessionTasksActive(session: ApiSchemas["LiveSession"]) {
-  return (
-    !!session.stage_health?.some(
-      (row) => row.running > 0 || (row.kind !== "live.summary" && row.pending > 0),
-    ) ||
-    !!session.task_groups?.some(
-      (group) => group.state === "PENDING" || group.state === "RUNNING",
-    ) ||
-    session.analysis_progress?.summary_state === "PROCESSING"
-  );
 }
 
 function processingErrorKey(session: ApiSchemas["LiveSession"]) {
@@ -375,8 +369,10 @@ export function LiveProcessing({
   session,
   defaultOpen = false,
   reportIssue,
+  reprocess,
 }: {
   session: ApiSchemas["LiveSession"];
+  reprocess?: React.ReactNode;
   defaultOpen?: boolean;
   reportIssue?: string | undefined;
 }) {
@@ -393,7 +389,7 @@ export function LiveProcessing({
   useEffect(() => {
     setSeenError(seenProcessingError(session.id, errorKey));
   }, [session.id, errorKey]);
-  if (!rawRows && !session.task_groups?.length && !delay && !progress) return null;
+  if (!rawRows && !session.task_groups?.length && !delay && !progress && !reprocess) return null;
   const hasSummaryRow = rows.some((row) => row.kind === "live.summary");
   return (
     <Dialog
@@ -485,9 +481,12 @@ export function LiveProcessing({
               查看本场全部任务
             </Link>
           </DialogClose>
-          <DialogClose asChild>
-            <Button>关闭</Button>
-          </DialogClose>
+          <div className="flex flex-wrap gap-2">
+            {reprocess}
+            <DialogClose asChild>
+              <Button>关闭</Button>
+            </DialogClose>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

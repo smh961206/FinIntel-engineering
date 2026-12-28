@@ -63,6 +63,7 @@ const maxSliceLookupPages = 10;
 
 interface Props {
   origin?: TaskResultOrigin | null;
+  summaryAction?: React.ReactNode;
   summary?: ApiSchemas["LiveTranscriptSummary"] | undefined;
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
@@ -81,6 +82,7 @@ interface Props {
 export function LiveWorkbench({
   origin,
   summary,
+  summaryAction,
   taskStart = null,
   taskSequence = null,
   openPanel,
@@ -979,6 +981,7 @@ export function LiveWorkbench({
                   </p>
                 ) : (
                   <LiveSummary
+                    action={summaryAction}
                     panel={summaryPanel}
                     active={panelName === "总结"}
                     key={summary.version}

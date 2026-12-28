@@ -1,6 +1,7 @@
 import { useReadingVisit } from "./live/useReadingVisit";
 import { useTaskResultOrigin, type TaskResultOrigin } from "./live/useTaskResultOrigin";
 import { TaskResultNotice } from "./live/TaskResultNotice";
+import { canReprocess } from "./live/stageStatus";
 import { LiveReprocess } from "./live/LiveReprocess";
 import { summaryBusy, summaryPublished, summaryReadIssue } from "./live/summaryState";
 import { LiveProcessing } from "./live/LiveProcessing";
@@ -338,6 +339,16 @@ function Documents({
       segments={rows}
       timeline={timeline.data}
       summary={ended ? (summary.data ?? undefined) : undefined}
+      summaryAction={
+        playbackAllowed &&
+        canReprocess(session) &&
+        summary.isSuccess &&
+        summary.data &&
+        !summary.data.simulated &&
+        !summaryReadIssue(session, summary.data, false) ? (
+          <LiveReprocess session={session} mode="summary" />
+        ) : null
+      }
       hasMore={transcript.hasNextPage}
       loading={{
         transcript:
@@ -441,13 +452,17 @@ function LiveRecord({ id }: { id: string }) {
                 key={"process-" + session.id}
                 session={session}
                 defaultOpen={panel === "processing"}
+                reprocess={
+                  detail.isFetchedAfterMount && detail.isSuccess && canReprocess(session) ? (
+                    <LiveReprocess session={session} mode="stages" />
+                  ) : null
+                }
                 reportIssue={
                   canReadSummary(session)
                     ? summaryReadIssue(session, report.data, report.isError)
                     : undefined
                 }
               />
-              {!detail.isError && <LiveReprocess key={"redo-" + session.id} session={session} />}
               <StopRecording key={session.id} session={session} />
               <DeleteRecord
                 kind="live"

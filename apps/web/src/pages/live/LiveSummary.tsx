@@ -67,14 +67,17 @@ function plainText(view: SummaryLayout, liveTitle?: string) {
     .join("\n\n");
 }
 
-function SummaryArticle({ view }: { view: SummaryLayout }) {
+function SummaryArticle({ view, action }: { view: SummaryLayout; action?: React.ReactNode }) {
   const { title, lead, points, topics, notes, responses, chapters, notice } = view;
   return (
     <>
       <header className="space-y-1.5">
-        <h2 className="text-xl font-semibold leading-7 tracking-tight">
-          <ReadingText text={title} />
-        </h2>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <h2 className="min-w-0 flex-[1_1_14rem] text-xl font-semibold leading-7 tracking-tight">
+            <ReadingText text={title} />
+          </h2>
+          {action}
+        </div>
         {lead && (
           <p className="whitespace-pre-line text-secondary">
             <ReadingText text="主题摘要：" />
@@ -213,11 +216,13 @@ function SummaryArticle({ view }: { view: SummaryLayout }) {
 }
 
 export function LiveSummary({
+  action,
   summary,
   liveTitle,
   panel,
   active = true,
 }: {
+  action?: React.ReactNode;
   summary: ApiSchemas["LiveTranscriptSummary"];
   liveTitle?: string;
   panel?: RefObject<HTMLDivElement | null>;
@@ -233,9 +238,10 @@ export function LiveSummary({
     )
   ) {
     return (
-      <p role="status" className="px-4 py-6 text-sm text-secondary">
-        暂无可用总结。
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-secondary">
+        <p role="status">暂无可用总结。</p>
+        {action}
+      </div>
     );
   }
   return (
@@ -260,7 +266,7 @@ export function LiveSummary({
       >
         <article className="@container min-w-0 space-y-5 px-4 pt-4 pb-6 text-[13px] leading-[1.75] text-ink [overflow-wrap:anywhere] sm:px-5">
           <ManualCopy text={manual} close={() => setManual(null)} />
-          <SummaryArticle view={view} />
+          <SummaryArticle view={view} action={action} />
         </article>
       </div>
     </SearchableReading>
