@@ -326,6 +326,7 @@ function TaskRow({
   const secondary = review ? reviewSource : [title, source].filter(Boolean).join(" · ");
   return (
     <Link
+      data-task-id={task.id}
       to={
         liveSessionId && !review && visibleSession(task) === liveSessionId
           ? liveTaskHref(task.id, liveSessionId)

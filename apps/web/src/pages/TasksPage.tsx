@@ -324,7 +324,7 @@ function TaskListPage() {
     sort,
   );
   const pagination = useCursorPagination(pageKey, pageScope, tasksQuery);
-  const restoreHint = useTaskPageRestore(
+  const { restoreHint, rememberRow } = useTaskPageRestore(
     restoring,
     pageKey,
     pageScope,
@@ -775,7 +775,10 @@ function TaskListPage() {
                   : "失败列表包含历史失败。同一对象若已有后续成功，直播详情只统计尚未恢复的失败。"}
               </p>
             )}
-            <div className="divide-y divide-border border-t border-border">
+            <div
+              className="divide-y divide-border border-t border-border"
+              onClickCapture={rememberRow}
+            >
               <TaskRows
                 sections={sections}
                 collapsed={collapsed}

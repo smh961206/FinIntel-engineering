@@ -192,6 +192,64 @@ it.each([false, true])(
   },
 );
 
+it.each(["原行", "已移出", "已换筛选", "正在搜索", "主动滚动"])(
+  "详情返回时只在原页恢复一次焦点，%s",
+  async (scenario) => {
+    const scope = JSON.stringify(["done", "", "", "", false, null]);
+    const { setTabValue } = useLayoutStore.getState();
+    setTabValue("/tasks", "tasks.page", JSON.stringify({ scope, page: 1 }));
+    setTabValue(
+      "/tasks",
+      "tasks.returnRow",
+      JSON.stringify({
+        key: "tasks.page",
+        scope: scenario === "已换筛选" ? "other" : scope,
+        page: 1,
+        id: "target",
+        top: 0,
+      }),
+    );
+    let release = () => {};
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("*/api/v1/tasks", async ({ request }) => {
+        const second = new URL(request.url).searchParams.has("cursor");
+        if (second) await barrier;
+        return HttpResponse.json({
+          items: [
+            { ...taskFixture, id: second ? (scenario === "已移出" ? "other" : "target") : "first" },
+          ],
+          next_cursor: second ? null : "second",
+          total_count: 26,
+        });
+      }),
+    );
+    window.history.replaceState({}, "", "/tasks?state=done");
+    render(<App />);
+    const list = within(await screen.findByTestId("tasks-page"));
+    await list.findByText(/正在恢复之前的页码/);
+    const search = list.getByLabelText("搜索任务");
+    if (scenario === "正在搜索") search.focus();
+    if (scenario === "主动滚动") fireEvent.wheel(window);
+    release();
+    const interrupted = scenario === "正在搜索" || scenario === "主动滚动";
+    if (interrupted)
+      await waitFor(() => expect(list.getByRole("button", { name: "下一页" })).toBeEnabled());
+    else await list.findByText(/第 2 \/ 2 页/);
+    const link = list.getByRole("link");
+    expect(link).toHaveAttribute(
+      "href",
+      "/tasks/" + (interrupted ? "first" : scenario === "已移出" ? "other" : "target"),
+    );
+    if (scenario === "原行") expect(link).toHaveFocus();
+    else expect(link).not.toHaveFocus();
+    if (scenario === "正在搜索") expect(search).toHaveFocus();
+    expect(useLayoutStore.getState().viewStates["/tasks"]?.values["tasks.returnRow"]).toBe("null");
+  },
+);
+
 it.each([
   ["重复游标", 2],
   ["页数上限", 10],

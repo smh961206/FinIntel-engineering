@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type MouseEvent } from "react";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
 import type { TaskPage } from "../api/tasks";
 import { useSearchParams } from "react-router-dom";
@@ -496,10 +496,29 @@ export function useTaskListScope() {
   };
 }
 
+interface TaskPosition {
+  id: string;
+  top: number;
+}
+
 interface RestoreGoal {
   scope: string;
   page: number;
   offset?: number;
+  row?: TaskPosition;
+}
+
+function focusTaskRow(workspace: HTMLElement, position: TaskPosition) {
+  const row = Array.from(workspace.querySelectorAll<HTMLAnchorElement>("a[data-task-id]")).find(
+    (link) => link.dataset.taskId === position.id,
+  );
+  if (!row) return;
+  row.focus({ preventScroll: true });
+  if (Number.isFinite(position.top))
+    workspace.scrollTop +=
+      row.getBoundingClientRect().top - workspace.getBoundingClientRect().top - position.top;
+  // 屏幕大小变化时避开吸顶筛选栏和底部分页。
+  row.scrollIntoView({ block: "nearest" });
 }
 
 // 主动恢复普通筛选或重新进入原标签时，只沿新查询的游标续读。标签滚动由应用外壳恢复。
@@ -511,12 +530,47 @@ export function useTaskPageRestore(
   query: UseInfiniteQueryResult<InfiniteData<TaskPage>>,
 ) {
   const [saved, setPage] = useTabState(pageKey, { scope, page });
-  // 仅在挂载时读取一次，筛选变更和手动翻页不能触发自动续读。
-  const [initial] = useState<RestoreGoal | null>(() =>
-    saved.scope === scope && Number.isSafeInteger(saved.page) && saved.page > page
-      ? { scope, page: saved.page }
-      : null,
-  );
+  const [position, setPosition] = useTabState<
+    (TaskPosition & { scope: string; page: number; key: string }) | null
+  >("tasks.returnRow", null);
+  // 只消费进入列表时的记录。新点击留给下次返回，筛选和翻页不重新定位。
+  const [entry] = useState(position);
+  useLayoutEffect(() => {
+    if (entry) setPosition(null);
+  }, [entry, setPosition]);
+  function rememberRow(event: MouseEvent<HTMLDivElement>) {
+    if (
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.defaultPrevented
+    )
+      return;
+    const row =
+      event.target instanceof Element
+        ? event.target.closest<HTMLAnchorElement>("a[data-task-id]")
+        : null;
+    const workspace = row?.closest("[data-workspace-scroll]");
+    if (!workspace || !row?.dataset.taskId) return;
+    setPosition({
+      key: pageKey,
+      scope,
+      page,
+      id: row.dataset.taskId,
+      top: row.getBoundingClientRect().top - workspace.getBoundingClientRect().top,
+    });
+  }
+  const [initial] = useState<RestoreGoal | null>(() => {
+    const target =
+      saved.scope === scope && Number.isSafeInteger(saved.page) && saved.page > page
+        ? saved.page
+        : page;
+    if (entry?.key === pageKey && entry.scope === scope && entry.page === target)
+      return { scope, page: target, row: entry };
+    return target > page ? { scope, page: target } : null;
+  });
   const goal = requested ?? initial;
   const [finished, setFinished] = useState<RestoreGoal | null>(null);
   const [hint, setHint] = useState("");
@@ -529,14 +583,15 @@ export function useTaskPageRestore(
       setFinished(goal);
       setHint("");
     };
-    const events = ["wheel", "keydown", "pointerdown", "touchstart"];
+    const events = ["wheel", "keydown", "pointerdown", "touchstart", "focusin"];
     for (const event of events) window.addEventListener(event, stop, true);
     return () => {
       for (const event of events) window.removeEventListener(event, stop, true);
     };
   }, [active, goal, scope, page, setPage]);
 
-  useLayoutEffect(() => {
+  // 外壳先恢复标签的滚动距离，再按任务编号校正重排后的行位置。
+  useEffect(() => {
     if (!goal || !active) {
       if (goal && goal.scope !== scope) setFinished(goal);
       setHint("");
@@ -548,7 +603,9 @@ export function useTaskPageRestore(
     }
     if (!query.data) return;
     if (page === goal.page) {
+      if (goal.row && query.isFetching) return;
       const workspace = document.getElementById("app-workspace");
+      if (workspace && goal.row) focusTaskRow(workspace, goal.row);
       if (
         workspace &&
         goal.offset !== undefined &&
@@ -573,5 +630,5 @@ export function useTaskPageRestore(
       setHint("已恢复筛选，原页暂时无法定位，当前显示已加载的最后一页。");
     }
   }, [active, goal, page, query, scope]);
-  return active ? hint : "";
+  return { restoreHint: active ? hint : "", rememberRow };
 }

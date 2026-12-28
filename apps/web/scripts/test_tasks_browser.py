@@ -143,7 +143,7 @@ def verify(browser, width: int, height: int) -> None:
         if urlsplit(route.request.url).netloc != "tasks.invalid":
             route.abort()
             return
-        if path == "/tasks":
+        if path == "/tasks" or path.startswith("/tasks/"):
             route.fulfill(path=bundle / "index.html")
         elif path.startswith("/assets/") and (
             bundle / path[1:]
@@ -573,6 +573,55 @@ def verify(browser, width: int, height: int) -> None:
     attention.click()
     expect(attention).to_have_attribute("aria-pressed", "false")
     expect(rows).to_have_count(2)
+    if width in (390, 1280):
+        # 同名长标题，按任务编号找回原行。桌面端刷新详情后重排，再从工作区标签返回。
+        long_list = [
+            {**task(1), "id": f"{i:08d}-0000-4000-8000-000000000102"} for i in range(25)
+        ]
+        for item in long_list:
+            item["context"]["content_title"] *= 6
+        target = long_list[16]
+        href = "/tasks/" + target["id"]
+        api["/api/v1/tasks"] = {
+            "items": long_list,
+            "total_count": 25,
+            "next_cursor": None,
+        }
+        api["/api/v1" + href] = target
+        api["/api/v1" + href + "/attempts"] = {
+            "items": [],
+            "next_cursor": None,
+            "total_count": 0,
+        }
+        page.goto("https://tasks.invalid/tasks?state=done")
+        view = "平铺" if width == 1280 else "按内容"
+        panel.get_by_role("button", name=view, exact=True).click()
+        if width == 390:
+            # 上一轮已收起同一内容，主动展开后再从详情返回。
+            panel.get_by_role("button").filter(has_text="本页 25 条").click()
+        expect(rows).to_have_count(25)
+        row = panel.locator(f'a[href="{href}"]')
+        row.evaluate("el => el.scrollIntoView({block:'center'})")
+        top = row.evaluate("el => el.getBoundingClientRect().top")
+        assert page.locator("#app-workspace").evaluate("el => el.scrollTop") > height
+        if width == 1280:
+            row.press("Enter")
+        else:
+            row.click()
+        detail = page.get_by_test_id("task-detail-page")
+        expect(detail).to_be_visible()
+        if width == 1280:
+            long_list.insert(8, long_list.pop(16))
+            page.reload()
+            expect(detail).to_be_visible()
+            page.get_by_role("tab", name="任务中心").click()
+        else:
+            page.go_back()
+        expect(row).to_be_focused()
+        expect(panel.get_by_role("button", name=view, exact=True)).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        assert abs(row.evaluate("el => el.getBoundingClientRect().top") - top) <= 2
     assert not errors, errors
     print(f"{width}×{height} 任务分组、平铺、展开状态及布局通过")
     context.close()
